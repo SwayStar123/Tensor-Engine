@@ -2140,10 +2140,8 @@ def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
 
 @pytest.mark.parametrize("opt", [MUON, HYPERP], ids=lambda o: o.name)
 def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
-    """Under scale-invariant updates, with the router's init held at its per-axis product (given: its derived
-    crossed-fan init lifts its scores to Theta(1) on joint rays, where nothing degenerates), the router's per-axis
-    product reads its scores degenerately where width and the experts grow together. At the sampled rule its attained
-    change reaches Theta(1), as a fresh evaluation there finds: nondegenerate."""
+    """With the router init held at its product, the sampled update attains Theta(1) scores on joint rays where the
+    per-axis update product gives vanishing scores."""
     derived, _ = _moe_derived("sqrt_softplus", opt)
     sigma = derived.params["W_router"].sigma
     held = Mono.from_dict({axis: sigma.get(axis) for axis in sigma.axes})
@@ -2159,7 +2157,13 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     scales = {name: replace(s, mu=product, grown=product) if name == "W_router" else s for name, s in d.scales.items()}
     evaluated = evaluate(d.graph, scales, d.assumptions, d.factors)
     product_reads = {read.tensor: verdict for read, verdict in evaluated.regimes().items() if not read.ratio}
-    assert product_reads["W_router"] == {"experts": Fraction(1, 2), "width": Fraction(1, 2)}
+    ray = product_reads["W_router"]
+    assert isinstance(ray, dict)
+    fan_in, fan_out = read_fans(_op_of(evaluated.graph, router_read.tensor))
+    assert fan_in.at(ray) > 0 and fan_out.at(ray) > 0
+    product_scale, sampled_scale = (router_read.scale(e) for e in (evaluated, fresh))
+    assert all(product_scale.get(axis) == sampled_scale.get(axis) for axis in product_scale.axes | sampled_scale.axes)
+    assert product_scale.at(ray) < 0 <= sampled_scale.at(ray)
     assert product_reads["W_gate"] is None       # its attained Theta(1) change keeps it nondegenerate
 
 
@@ -3617,10 +3621,13 @@ def test_only_flat_route_crosses_init_gains_on_selected_rows():
     assert isinstance(issue, NotDerived) and f"exceeds the largest stable init of its uses {selected_bound}" in issue
 
 
-@pytest.mark.parametrize("axis", ["experts", "granularity"], ids=["fixed-k", "growing-k"])
-def test_flat_router_init_reads_the_active_fan_out(axis):
-    # Grow the fan-in faster than the total rows so the CLT init cap does not hide the built bound.
-    graph = moe_block("sqrt_softplus", shared_act="softplus").along({"width": F_(2), axis: F_(1)})
+@pytest.mark.parametrize("rates", [
+    pytest.param({"width": 2, "experts": 1}, id="fixed-k"),
+    pytest.param({"width": 3, "experts": 1, "granularity": 1}, id="growing-k"),
+])
+def test_flat_router_init_reads_the_active_fan_out(rates):
+    # Grow fan-in faster than total rows, and total rows faster than k.
+    graph = moe_block("sqrt_softplus", shared_act="softplus").along(rates)
     d = derive_for(graph, MUON)
     router = _op_of(d.graph, "W_router")
     fan_in, fan_out = read_fans(router)

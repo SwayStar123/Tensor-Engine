@@ -1994,7 +1994,7 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
     if share == UNRECORDED:
         raise DerivationError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the "
                               "rank")
-    size, base = use_terms(geometry.uses, geometry.base_uses, share)
+    size, base = use_terms(geometry.uses, geometry.base_uses, share, whole=True)
     return (BaseCount("uses", f"its routed share k / N of the {what}", size, base),
             (RANK_READING, BALANCED_EXPOSURE))
 

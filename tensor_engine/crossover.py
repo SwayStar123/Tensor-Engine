@@ -14,7 +14,7 @@ from functools import cache
 
 from .assumptions import Stated
 from .errors import DerivationError
-from .exponents import Mono
+from .exponents import Envelope, Mono
 from .graph import Dim, Op, Tensor
 from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
 
@@ -34,12 +34,12 @@ REGIMES = ("any", "step one", "past step one")
 @dataclass(frozen=True)
 class BaseCount:
     """A count a primitive's rules pass to a claim as its argument ``input`` (`Primitive.base_counts`): ``what`` it is
-    in graph terms, its scale ``size`` and its value at the trace's base build (None: unknown). ``bound``: the claim
-    reads a quantity at most this count (a P_eff bounded by the hard use count)."""
+    in graph terms, its scale ``size`` and its value at the trace's base build (None: unknown). A count read in
+    expectation can be fractional. ``bound``: the claim reads a quantity at most this count."""
     input: str
     what: str
-    size: Mono
-    base: int | None
+    size: Mono | Envelope
+    base: int | Fraction | None
     bound: bool = False
 
     def reads(self, name: str, value) -> bool:

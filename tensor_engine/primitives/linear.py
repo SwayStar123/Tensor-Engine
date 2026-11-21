@@ -575,10 +575,14 @@ class Linear(Primitive):
         fans = (1 if selects else _base_size(summed), _base_size(other))
         over = op.attrs.get("support_over")
         uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
-        # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
-        # unrecorded share leaves its base unknown
-        terms = use_terms(*uses, member_share(op))
-        terms = terms or (uses[0], None)
+        routed = member_share(op)
+        terms = use_terms(*uses, routed)
+        if terms is None:
+            terms = uses[0], None
+        elif routed is not None:
+            # The cap is read on a hit, with the one-term floor of ROUTED_EFFECTIVE_POSITIONS.
+            size, base = terms
+            terms = size.max(ONE), None if base is None else max(1, base)
         counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
                             fans[0]),
                   BaseCount("fan_out", f"fan-out {_names(other)}", fan_out, fans[1]),

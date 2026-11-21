@@ -797,7 +797,7 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
 
 def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
     """Where the members a parameter use's output gradient carries a route's selection for (a member's matrix, the
-    router's column) go unselected at some steps (`ROUTED_SELECTION`): along each axis c = P k / N shrinks along, a
+    router's column) go unselected at some steps (`ROUTED_SELECTION`): along each axis the mean c = P k / N shrinks, a
     "below" crossover of its change at c = 1, of the coverage P(selected) = 1 - (1 - k / N)^P (each of its P positions
     selects it independently, `BALANCED_EXPOSURE`), terms 1 and c; none for an unrecorded exposure (its growth
     unknown: stated only)."""

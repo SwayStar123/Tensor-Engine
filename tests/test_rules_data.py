@@ -145,6 +145,23 @@ def test_crossovers_reach_the_export_and_load_back():
     assert load_rules(data).crossovers == derivation.crossovers
 
 
+def test_one_position_routes_keep_fractional_coverage_in_json():
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.route import MOE_BASE, moe_block, selection_crossovers
+    from tensor_engine.rules_data import _crossover, _load_crossover
+    from tensor_engine.validate import at_measurement
+
+    base = {**MOE_BASE, "experts": 3 * MOE_BASE["topk"]}
+    graph = at_measurement(moe_block(), base, {}, batch=1, seq=1)
+    member = graph.tensors["W_down"].producer
+    (cap,) = (c for c in of(member).base_counts(member, graph) if c.input == "cap")
+    (coverage,) = selection_crossovers(member, graph)
+    expected_hits, draws = coverage.base
+    assert expected_hits.base == draws.base * member.attrs["exposure_constant"] < cap.base == draws.base == 1
+    assert coverage.max_ratio(float(abs(coverage.dropped) / 2)) == pytest.approx(coverage.crossover)
+    assert _load_crossover(json.loads(json.dumps(_crossover(coverage)))) == coverage
+
+
 def test_derivation_diagnostics_reach_the_export():
     graph = mlp(depth=2, biases=False)
     graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
