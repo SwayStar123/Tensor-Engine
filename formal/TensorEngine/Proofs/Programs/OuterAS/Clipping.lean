@@ -225,7 +225,9 @@ theorem clipping_defect_stage (hs : ∀ n, ‖s n‖ ≤ B) (a e : ℕ) :
   -- With the same G on both sides, only the defects on the original rows propagate.
   have hΔ : vn Δ ≤ (∑ b, g b) * (D ^ a * K ^ (ps * a)) := by
     have hz (c : Fin a) : vn (fun i => G i c - G i c) = 0 := by
-      simpa only [sub_self] using (ClipMom.vn_zero (n := n))
+      -- Pointwise cancellation leaves the constant column with value zero.
+      simp only [sub_self]
+      rw [ClipMom.vn_const, abs_zero, zero_mul]
     have h := vn_reg_sub_le (ψ := ψ) (ψ' := clipK K ψ) hℓ hr hLip G G
     simp only [hz, sum_const_zero, mul_zero, zero_add] at h
     exact h.trans (mul_le_mul_of_nonneg_left hamp (sum_nonneg fun _ _ => vn_nonneg _))

@@ -157,7 +157,9 @@ theorem gaussian_completion (M V n : ℕ) :
     coefOf (IV.splitLin (M := M + 1) (d := V) (n := n)) (.inl b)
   have hQ : Q * Qᵀ = 1 := by
     funext b b'
-    simpa only [Q, Matrix.mul_apply, Matrix.transpose_apply, Matrix.one_apply, Sum.inl.injEq] using
+    -- Each entry is the inner product of the two selected rows of splitLin.
+    change (∑ a : Idx ((M + 1) + V) n, Q b a * Q b' a) = (if b = b' then 1 else 0)
+    simpa only [Q, Sum.inl.injEq] using
       IV.splitLin_orthonormal (M := M + 1) (d := V) (n := n) (.inl b) (.inl b')
   have hread (W : Idx ((M + 1) + V) n → ℝ) (i : Fin n) (v : Fin V) :
       IV.xiOf (M := M + 1) W i v = (Q *ᵥ W) (i, v) :=
@@ -194,7 +196,10 @@ theorem rows_of_completion {n : ℕ} {W : Idx ((M + 1) + V) n → ℝ} {x : Prim
     | zero => rfl
     | succ k ih =>
       funext i
-      rw [GenX.gvarsT, PrimitiveProgram.gvars, ih, Outer.xin_xO _ _ le_rfl]
+      rw [GenX.gvarsT, PrimitiveProgram.gvars]
+      -- Reduce the successor lambdas so the induction hypothesis matches the prefix at W.
+      dsimp only
+      rw [ih, Outer.xin_xO (r := P.order) (ψ := P.lineKernel c) P.encoded.scale (P.gvars c x k) le_rfl]
       apply congrArg (Fin.snoc (α := fun _ => ℝ) (P.gvars c x k i))
       cases hs : P.step k with
       | register =>

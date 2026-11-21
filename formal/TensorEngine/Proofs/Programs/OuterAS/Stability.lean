@@ -171,8 +171,8 @@ theorem outerColumn_clip_ms (hF : PLn F L p) :
     calc Δ i ^ 2 = |Δ i| ^ 2 := (sq_abs _).symm
          _ ≤ (A / T * (1 + ‖X i‖) ^ t) ^ 2 := pow_le_pow_left₀ (abs_nonneg _) (hrow i) 2
          _ = _ := by ring
-  change (∑ i, Δ i ^ 2) / (n : ℝ) < ε
-  calc _ ≤ (∑ i, (A / T) ^ 2 * (1 + ‖X i‖) ^ (2 * t)) / n :=
+  -- Average the squared bounds with the same real denominator as the row moment.
+  calc Stab.ms Δ ≤ (∑ i, (A / T) ^ 2 * (1 + ‖X i‖) ^ (2 * t)) / (n : ℝ) :=
          div_le_div_of_nonneg_right (sum_le_sum fun i _ => hsq i) (Nat.cast_nonneg n)
        _ = (A / T) ^ 2 * Outer.momA (2 * t) X := by
          rw [← mul_sum, mul_div_assoc, Outer.momA]
@@ -312,8 +312,12 @@ theorem rows_l2_near_reference (K : ℕ) :
   | zero =>
     refine ⟨1, 1, le_rfl, le_rfl, ?_⟩
     intro n R c c' W V hR _ _ _ _ _ _
-    have he : P.rows 0 c' n V = P.rows 0 c n W := Subsingleton.elim _ _
-    simpa [he, l2] using (zero_le_one.trans hR)
+    -- At stage zero there are no coordinates on which the two rows can differ.
+    have he (i : Fin n) : P.rows 0 c' n V i = P.rows 0 c n W i := by
+      funext b
+      exact Fin.elim0 b
+    simpa only [he, sub_self, norm_zero, ProgramsAS.l2_const, abs_zero, mul_zero, pow_one,
+      one_mul] using (zero_le_one.trans hR)
   | succ k ih =>
     obtain ⟨C, D, hC, hD, hind⟩ := ih
     let F := fun u : (Fin d → ℝ) × Slots k (P.order k) => P.kernel u.1 k u.2.1 u.2.2
