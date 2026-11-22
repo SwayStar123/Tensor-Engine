@@ -202,6 +202,12 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_kimi_k3_muon.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
     "test_frontier_replicas_kimi_k3_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_fuzz_understate_copy_axis_clt.py::test_a_planted_control_is_detected_where_it_changes_the_derivation",
+    "test_fuzz_understate_held_out.py::test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds",
+    "test_fuzz_understate_long_hunt.py::test_a_longer_hunt_confirms_exactly_the_known_under_statements",
+    "test_fuzz_understate_pipeline.py::"
+    "test_the_hunt_pipeline_has_a_false_positive_rate_below_the_ceiling_on_held_out_conformance_runs",
+    "test_fuzz_understate_planted_controls.py::test_a_planted_control_is_detected_where_it_changes_the_derivation",
     "test_gpu_experiment_smoke.py::test_gpu_harness_cpu_smoke[experiments.frontier_transfer-arguments2-smoke wrote]",
     "test_gpu_experiment_smoke.py::"
     "test_gpu_harness_cpu_smoke[experiments.lora_coord_check-arguments0-coord-median h.3.c_out]",
