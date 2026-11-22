@@ -1,0 +1,40 @@
+........................................................................ [ 23%]
+........................................................................ [ 27%]
+........................................................................ [ 32%]
+........................................................................ [ 37%]
+........................................................................ [ 41%]
+........................................................................ [ 46%]
+....................................xx.......x.......................... [ 51%]
+........................................................................ [ 55%]
+........................................................................ [ 60%]
+........................................................................ [ 65%]
+........................................................................ [ 69%]
+........................................................................ [ 74%]
+........................................................................ [ 79%]
+........................................................................ [ 83%]
+........................................................................ [ 88%]
+........................................................................ [ 93%]
+........................................................................ [ 97%]
+....................................                                     [100%]
+=============================== warnings summary ===============================
+tests/test_constants.py::test_hardsigmoid_zero_and_piecewise_activation_moments
+  /home/user/Tensor-Engine/tests/test_constants.py:87: IntegrationWarning: The occurrence of roundoff error is detected, which prevents 
+    the requested tolerance from being achieved.  The error may be 
+    underestimated.
+    moment = quad(lambda z: float(f(r * z)) ** 2 * math.exp(-z * z / 2) / math.sqrt(2 * math.pi),
+
+tests/test_lineage.py::test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct
+  /home/user/Tensor-Engine/tests/test_lineage.py:1473: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return math.sqrt(sum(squares) / len(squares))
+
+tests/test_claims_schedules.py::test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step
+  /home/user/Tensor-Engine/tests/test_claims_schedules.py:224: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float((w * (-lr * g)).sum()) == pytest.approx(lr * q)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_07/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 20
+=========== 1545 passed, 3 xfailed, 3 warnings in 782.54s (0:13:02) ============
