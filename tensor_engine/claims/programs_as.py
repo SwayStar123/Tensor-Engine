@@ -27,7 +27,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEn
                                  "TensorEngine.Proofs.ProgramsAS.WitnessDefs",
                                  "TensorEngine.Proofs.ProgramsAS.YangDefs",
                                  "TensorEngine.Proofs.Programs.Initial.BPLikeDefs",
-                                 "TensorEngine.Proofs.ProgramsAS.ScalarDefs")
+                                 "TensorEngine.Proofs.ProgramsAS.ScalarDefs",
+                                 "TensorEngine.Proofs.Programs.BPLikePlus.Square")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "scoped MatrixOrder")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

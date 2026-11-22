@@ -23,12 +23,15 @@ namespace TensorEngine
 #print axioms cdc_channel_witness_identity_holds
 #print axioms cdc_master_commensurate_identity_holds
 #print axioms cdc_zdot_identification_identity_holds
+#print axioms cdc_plus_zdot_identification_identity_holds
+#print axioms cdc_plus_zdot_derivative_identity_holds
 #print axioms cdc_plus_master_commensurate_identity_holds
 #print axioms cdc_moment_feedback_witness_identity_holds
 #print axioms cdc_silu_universality_witness_identity_holds
 #print axioms cdc_master_real_ratios_identity_holds
 #print axioms cdc_plus_master_real_ratios_identity_holds
 #print axioms cdc_plus_real_ratio_witness_identity_holds
+#print axioms cdc_bplike_plus_master_real_ratios_identity_holds
 #print axioms Blocks.RectMLP.executed
 #print axioms Blocks.RectMLP.limit_energy
 #print axioms Blocks.block_univ_expansion

@@ -9,13 +9,16 @@ import TensorEngine.Proofs.Blocks.CDCBackpropStacked
 import TensorEngine.Proofs.VardimPL.PlusWitness
 import TensorEngine.Proofs.Blocks.CDCFrozen
 import TensorEngine.Proofs.Blocks.CDCMomentWitness
+import TensorEngine.Proofs.Programs.BPLikePlus.ClassTests
+import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
 open MeasureTheory
 open Filter
 open Topology
+open scoped Matrix
 
 namespace TensorEngine
 
-/-- Dense block NETSOR-transpose programs with fixed integer block dimensions m*dO by m*dI, arbitrary matrix reuse and transposes, moment-free pseudo-Lipschitz input maps whose derivatives of every order have polynomial growth. For any fixed standardized iid entry law with every absolute moment finite, every pseudo-Lipschitz block statistic of every degree converges in probability to the existing Gaussian blockLimit. The evaluator is Blocks.bvars, built from Ops.linear/linearT with normalization 1/sqrt(m*dI) in both orientations. NOT covered: moment-dependent inputs, nonsmooth activations, arbitrary asymptotic dimension ratios, or identification with TP3's CDC ZVarDim recursion.
+/-- Dense block NETSOR-transpose programs with fixed integer block dimensions m*dO by m*dI, arbitrary matrix reuse and transposes, moment-free pseudo-Lipschitz input maps whose derivatives of every order have polynomial growth. For any fixed standardized iid entry law with every absolute moment finite, every pseudo-Lipschitz block statistic of every degree converges in probability to the existing Gaussian blockLimit. The evaluator is Blocks.bvars, built from Ops.linear/linearT with normalization 1/sqrt(m*dI) in both orientations. NOT covered: moment-dependent inputs, nonsmooth activations, arbitrary asymptotic dimension ratios. The Gaussian real-ratio ZVarDim identification with moment feedback is stated separately in cdc_plus_zdot_identification.
     Used by: Validation of rectangular hidden-matrix initialization; no rule consumes this claim.. -/
 def rectangular_master_univ_identity : Prop :=
   ∀ {D : ℕ} (S : Blocks.Spec D) {μ : Measure ℝ}, Programs.Univ.Std μ →
@@ -174,7 +177,7 @@ def cdc_master_commensurate_identity : Prop :=
       (∫ ξ, f (Blocks.CDC.canonicalClassRow S (Blocks.CDC.blockPL_of_jointPL hφ hψ) K c ξ)
         ∂Programs.stdPi (K * (D * D)))
 
-/-- For moment-free jointly pseudo-Lipschitz CDC programs, the actual embedded row equals canonicalRow pointwise in its Gaussian stream. Its correction lies in the span of earlier opposite-use scalar inputs and satisfies E[X_i*dot_k] = (inD/outD)*E[hat_i*X_k], where X is source-normalized. These equations uniquely determine the correction function even for singular Grams; they do not assert unique regression coefficients. This is TP3's derivative-free covariance/Gram-Schmidt characterization. No Moore-Penrose operator implementation is claimed.
+/-- For moment-free jointly pseudo-Lipschitz CDC programs, the actual embedded row equals canonicalRow pointwise in its Gaussian stream. Its correction lies in the span of earlier opposite-use scalar inputs and satisfies E[X_i*dot_k] = (inD/outD)*E[hat_i*X_k], where X is source-normalized. These equations uniquely determine the correction function even for singular Grams; they do not assert unique regression coefficients. This is TP3's derivative-free covariance/Gram-Schmidt characterization. No Moore-Penrose operator implementation is claimed. For jointly pseudo-Lipschitz moment feedback at real ratios, see cdc_plus_zdot_identification and cdc_plus_zdot_derivative.
     Used by: Identification of the actual dense program's limiting transpose correction.. -/
 def cdc_zdot_identification_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] {D : ℕ} (S : Blocks.CDC.Spec C D)
@@ -189,6 +192,44 @@ def cdc_zdot_identification_identity : Prop :=
       ((S.blocks.inD k : ℝ) / S.blocks.outD k) *
         Programs.GenX.l2Form (K * (D * D)) (Blocks.CDC.regressionHat S K i)
           (Blocks.CDC.regressionInput S (Blocks.CDC.blockPL_of_jointPL hφ hψ) K k))
+
+/-- TP3's derivative-free ZVarDim recursion ([A:321], [A:346]) for Gaussian CDC programs with jointly pseudo-Lipschitz moment feedback at arbitrary positive real ratios, including a pseudo-Lipschitz terminal moment. It identifies the positive semidefinite hat covariance with the orientation-adjusted input second moments and proves independence across matrix/orientation classes. Each scalar limit is its recursive expectation in its own CDC. The correction is the combination of earlier opposite-use inputs that satisfies the aspect-ratio-scaled normal equations, with almost-sure uniqueness of the correction even at singular Grams. The result concerns the frozen limit recursion for computed moments. External scalars and non-pseudo-Lipschitz feedback are outside its scope.
+    Used by: No rule consumes this claim. -/
+def cdc_plus_zdot_identification_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) (ρ : C → ℝ) {T : ℕ} {L : ℝ} {p : ℕ},
+    VardimReal.FeedbackPLProgram S T L p → (∀ c, 0 < ρ c) → S.MomentPL T →
+    let F := S.freeze (S.alpha ρ)
+    let ν := S.feedbackHats ρ T
+    let X := S.feedbackInput ρ (T := T)
+    let D := S.feedbackDot ρ (T := T)
+    ((F.stage ρ T).hatCov T).PosSemidef ∧
+    (∀ i j : Fin T, (F.stage ρ T).hatCov T i j = if S.sameClass i j then
+      S.hatScale ρ i * ∫ h, X i h * X j h ∂ν else 0) ∧
+    ProbabilityTheory.iIndepFun (fun a : Fin S.M × Bool => fun h : EuclideanSpace ℝ (Fin T) =>
+      fun i : {i : Fin T // (S.mat i, S.tr i) = a} => h i.val) ν ∧
+    (∀ b (hb : b ≤ T), S.alpha ρ b = ∫ h, S.ψ b (fun j => S.alpha ρ j)
+      (fun i => S.feedbackRow ρ T (S.momentClass b) h (Fin.castLE hb i)) ∂ν) ∧
+    ∀ k : Fin T,
+      (∀ h, S.feedbackRow ρ T (S.outputClass k) h k = h k + ∑ i : Fin k, if S.reverse k i then
+        (F.stage ρ k).coefVec F ρ k i * X (Fin.castLE k.isLt.le i) h else 0) ∧
+      (∀ i : Fin k, S.reverse k i →
+        (∫ h, X (Fin.castLE k.isLt.le i) h * D k h ∂ν) =
+          (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * X k h ∂ν) ∧
+      ∀ (a : Fin k → ℝ) (Y : EuclideanSpace ℝ (Fin T) → ℝ),
+        (∀ h, Y h = ∑ j : Fin k, if S.reverse k j then a j * X (Fin.castLE k.isLt.le j) h else 0) →
+        (∀ i : Fin k, S.reverse k i →
+          (∫ h, X (Fin.castLE k.isLt.le i) h * Y h ∂ν) =
+            (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * X k h ∂ν) → Y =ᵐ[ν] D k
+
+/-- TP3's expected-partial formula for Ż ([A:321], [A:338], [A:346]) at arbitrary positive real ratios with jointly pseudo-Lipschitz moment feedback. When all frozen input maps through the instruction are differentiable in their row arguments, Ż equals almost surely the sum over earlier opposite uses of their frozen inputs times the expected partial of the program's own unwinding in the corresponding Gaussian hat, scaled by the current orientation's variance factor. This is an identity of correction functions, including for singular Grams. For nonsmooth maps the derivative-free identification is in cdc_plus_zdot_identification.
+    Used by: No rule consumes this claim. -/
+def cdc_plus_zdot_derivative_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) (ρ : C → ℝ) {T : ℕ} {L : ℝ} {p : ℕ},
+    VardimReal.FeedbackPLProgram S T L p → (∀ c, 0 < ρ c) → ∀ k : Fin T,
+    (∀ j ≤ k.val, Differentiable ℝ (fun u => S.σ j * S.φ j (fun b => S.alpha ρ b) u)) →
+    S.feedbackDot ρ k =ᵐ[S.feedbackHats ρ T] fun h => ∑ j : Fin k, if S.reverse k j then
+      S.hatScale ρ k * S.hatPartial ρ k (S.feedbackUnwinding ρ k) j *
+        S.feedbackInput ρ (Fin.castLE k.isLt.le j) h else 0
 
 /-- For a scalar CDC program with fixed positive natural class sizes and jointly pseudo-Lipschitz maps, assume rank stability of the original embedded program. Moment feedback is allowed. Every pseudo-Lipschitz class average converges in probability to its test expectation under the canonical Gaussian-plus-adjoint-regression law of the program frozen at its own computed limiting moments. Freezing is proved to preserve the original limit exactly; neither the limiting moments nor the desired convergence are hypotheses. No arbitrary dimension-sequence or non-Gaussian moment-feedback theorem is claimed.
     Used by: Rank-stable Gaussian NETSOR-plus on fixed commensurate CDC dimensions.. -/
@@ -238,7 +279,7 @@ def cdc_master_real_ratios_identity : Prop :=
       Programs.CvP (fun m => VardimReal.law S (n m))
         (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ)
 
-/-- P71 Theorem 1 (real-ratio convergence) on the shipped evaluator. For an engine CDC program (VardimReal.execute) with no external inputs (initial vectors are constants), causal scalar moments (moment b, VardimReal.outMoment, averages psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment maps psi_b jointly pseudo-Lipschitz of any degree p in (moments, history row) (VardimReal.FeedbackPLProgram, sup norm on R^(k+k); arbitrary matrix reuse and transposes), a test psi pseudo-Lipschitz of any degree and widths n_c(m)/m -> rho_c > 0: the class average of psi converges to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and every scalar mu_b converges to alpha_b, in probability and in every L^r (r >= 1 natural; the r-th absolute deviations are eventually integrable). No rank hypothesis. The l1 feedback class VardimReal.FeedbackProgram (inputs l1-Lipschitz in the history with constant L (1 + |mu|_1 + |mu'|_1), moment maps jointly degree-1 pseudo-Lipschitz) is in it with degree 1 and constant 2 L T (1 + 2T) (FeedbackProgram.toPL), so its proved members apply: (1 + mu_a) u_j, RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and Lipschitz (g = 1 / sqrt(max x 0 + eps), eps > 0), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2. Proof: the executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap, P71 Prop 12); the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. NOT covered: normalisation without eps (only locally pseudo-Lipschitz; P71 Thm 2 / Prop 13, in probability at a fixed ratio, not formalised), initial arrays, almost-sure convergence.
+/-- P71 Theorem 1 (real-ratio convergence) on the shipped evaluator. For an engine CDC program (VardimReal.execute) with no external inputs (initial vectors are constants), causal scalar moments (moment b, VardimReal.outMoment, averages psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment maps psi_b jointly pseudo-Lipschitz of any degree p in (moments, history row) (VardimReal.FeedbackPLProgram, sup norm on R^(k+k); arbitrary matrix reuse and transposes), a test psi pseudo-Lipschitz of any degree and widths n_c(m)/m -> rho_c > 0: the class average of psi converges to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and every scalar mu_b converges to alpha_b, in probability and in every L^r (r >= 1 natural; the r-th absolute deviations are eventually integrable). No rank hypothesis. The l1 feedback class VardimReal.FeedbackProgram (inputs l1-Lipschitz in the history with constant L (1 + |mu|_1 + |mu'|_1), moment maps jointly degree-1 pseudo-Lipschitz) is in it with degree 1 and constant 2 L T (1 + 2T) (FeedbackProgram.toPL), so its proved members apply: (1 + mu_a) u_j, RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and Lipschitz (g = 1 / sqrt(max x 0 + eps), eps > 0), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2. Proof: the executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap, P71 Prop 12); the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. NOT covered: normalisation without eps (only locally pseudo-Lipschitz; P71 Thm 2 / Prop 13, in probability at a fixed ratio, not formalised), initial arrays and almost-sure convergence. The BP-like specialization with Gaussian initial rows and TP2's extended covariance is cdc_bplike_plus_master_real_ratios.
     Used by: No rule consumes this claim; it extends cdc_master_real_ratios and netsor_master_vardim_real_pl to scalar moment feedback (normalisation statistics read back by the nonlinearities).. -/
 def cdc_plus_master_real_ratios_identity : Prop :=
   (∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ},
@@ -282,5 +323,29 @@ def cdc_plus_real_ratio_witness_identity : Prop :=
       atTop (𝓝 0)) ∧
   0 < 9 * (VardimReal.tanhRatio true / VardimReal.tanhRatio false) * Real.tanh 1 ^ 8 ∧
   9 * (VardimReal.tanhRatio true / VardimReal.tanhRatio false) * Real.tanh 1 ^ 8 ≠ 9 * ((1 : ℝ) / 1) * Real.tanh 1 ^ 8
+
+/-- BP-like VarDim NETSOR⊤⁺ (TP2 [F:520-541], [F:577-636]) with jointly pseudo-Lipschitz input and moment maps, including the terminal moment, and no rank hypothesis. Gaussian initial rows are independent across classes and of the remaining matrices. Centered readouts are independent of the other inputs. Under the joint flip with moments recomputed, forward inputs are even and transposed inputs are odd. Marked matrices are used only forward. Along any width sequence normalized by a diverging common scale with positive real class limits, the class row laws are Gaussian with TP2's extended covariance and the orientation-adjusted variance. Jointly pseudo-Lipschitz tests of a class row with computed moments, pseudo-Lipschitz tests of affine row projections, and all computed moments converge in probability and in every integral Lʳ for r ≥ 1. Almost-sure convergence, external parameters, initial scalars and tests spanning different classes are outside its scope.
+    Used by: No rule consumes this claim. -/
+def cdc_bplike_plus_master_real_ratios_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {D T : ℕ}
+    (E : VardimReal.ClassSeeds S D T) (ρ : C → ℝ) {L : ℝ} {p : ℕ},
+    VardimReal.FeedbackPLProgram E.body T L p → E.body.MomentPL T → (∀ c, 0 < ρ c) →
+    ∀ (rd : Fin S.M → Bool), E.BPLike rd →
+    ∀ (n : ℕ → C → ℕ) (w : ℕ → ℕ), Tendsto w atTop atTop →
+    (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
+    let α := E.encoded.alpha ρ
+    E.Covariance ρ ∧
+    (∀ (b : ℕ) (hb : b ≤ T), α b = ∫ u : Fin T → ℝ,
+      E.body.ψ b (fun j : Fin b => α j) (fun i => u (Fin.castLE hb i)) ∂(E.rowLaw ρ (S.momentClass b))) ∧
+    (∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+      VardimReal.CvPAndLr.{0} (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
+        (fun m q => E.average (n m) q c f) (∫ u : Fin T → ℝ, f (fun b : Fin T => α b) u ∂(E.rowLaw ρ c))) ∧
+    (∀ (c : C) {d : ℕ} (v : Fin d → ℝ) (B : Matrix (Fin d) (Fin T) ℝ) (f : (Fin d → ℝ) → ℝ)
+      {Lf : ℝ} {pf : ℕ}, Limits.PseudoLipschitz f Lf pf →
+      VardimReal.CvPAndLr.{0} (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
+        (fun m q => VardimReal.empiricalAverage S (n m) (E.run (n m) q T) c (fun u => f (v + B *ᵥ u)))
+        (∫ z : Fin d → ℝ, f z ∂(Programs.IV.ivRow (d := d) (v + B *ᵥ E.rowMean c) (B * E.rowCov ρ c * Bᵀ)))) ∧
+    ∀ (b : ℕ), b ≤ T → VardimReal.CvPAndLr.{0} (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
+      (fun m q => E.moment (n m) q b) (α b)
 
 end TensorEngine
