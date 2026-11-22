@@ -1,0 +1,40 @@
+........................................................................ [ 94%]
+....................................................                     [100%]--write-file-times: unexpected failures ['tests/test_propagation_measured.py::test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[sgd]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_ test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[sgd] _
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+
+    @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
+    def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight(optimizer):
+        """W acts on a stop-gradient copy of W^T c: its gain on that change grows with the width when the transposed use is W's
+        own (the forward pass through the opposite orientation builds the input), and does not when it is another weight (the
+        control): the share the derivation gives each (`test_propagation.py`: 0 and None)."""
+        tied, b_tied = _fit("roundtrip", optimizer, 32, (1, 2, 4, 8, 16, 32), 3)
+        untied, b_untied = _fit("roundtrip_untied", optimizer, 32, (1, 2, 4, 8, 16, 32), 3)
+        assert tied["W"][-1] > 2.5 and untied["W"][-1] < 1.6
+>       assert b_tied["W"] > 10 * abs(b_untied["W"])
+E       assert 0.006520101253463209 > (10 * 0.0006602209649722419)
+E        +  where 0.0006602209649722419 = abs(0.0006602209649722419)
+
+tests/test_propagation_measured.py:82: AssertionError
+=============================== warnings summary ===============================
+tests/test_release_tools.py: 16 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1b3_accepts_the_trainers_stop_and_resume
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_10/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 18
+=========================== short test summary info ============================
+FAILED tests/test_propagation_measured.py::test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[sgd]
+====== 1 failed, 985 passed, 2 xfailed, 19 warnings in 1366.00s (0:22:46) ======
