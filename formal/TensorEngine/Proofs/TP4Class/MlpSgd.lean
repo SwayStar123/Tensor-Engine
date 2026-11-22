@@ -443,8 +443,9 @@ theorem smallerReadout_costs {δ : ℝ} (hδ : 0 ≤ δ) :
   let p := readAbc x 0
   change p.Pseudostable ∧ (∀ j, p.MaxUpdated j) ∧
     p.initCost (Fin.last 2) + p.r = 1 + δ ∧ (p.ReadoutMaxInit ↔ δ = 0)
-  obtain ⟨hs₀, hs₁, hs₂, hm₀, hm₁, hm₂⟩ := smallerReadout_matrixValues δ
-  obtain ⟨hg₀, hg₁, hg₂⟩ := smallerReadout_gradients hδ
+  obtain ⟨hs₀, hs₁, hs₂, hm₀, hm₁, hm₂⟩ : sigma x 0 = 0 ∧ sigma x 1 = -1 / 2 ∧ sigma x 2 = -1 - δ ∧
+      mu x 0 = 0 ∧ mu x 1 = -1 ∧ mu x 2 = -1 := smallerReadout_matrixValues δ
+  obtain ⟨hg₀, hg₁, hg₂⟩ : grad x 0 = -1 ∧ grad x 1 = -1 ∧ grad x 2 = 0 := smallerReadout_gradients hδ
   have hinit (j : Fin 3) : p.initCost j = -sigma x j := readAbc_initCost x 0 j
   have hstep (j : Fin 3) : p.stepCost j = grad x j - mu x j := by
     change 2 * ((grad x j - mu x j - 0) / 2) + 0 = _
