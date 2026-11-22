@@ -53,8 +53,11 @@ theorem signed : SignedMomentFeedback (width := id) seeds.body.φ seeds.body.ψ
     interval_cases k <;> intro m u
     · exact (one_mul (1 : ℝ)).symm
     · exact (one_mul (1 : ℝ)).symm
-    · exact (one_mul (u 0)).symm
-    · -- Only the readout at slot 1 changes sign in the transpose input.
+    · -- Expose the concrete row width so the slot numeral has type Fin 2.
+      change Fin 2 → ℝ at u
+      exact (one_mul (u 0)).symm
+    · change Fin 3 → ℝ at u
+      -- Only the readout at slot 1 changes sign in the transpose input.
       change (1 + m 2) * (-u 1) * u 2 = (-1) * ((1 + m 2) * u 1 * u 2)
       simp only [mul_neg, neg_mul, one_mul]
   · intro k hk

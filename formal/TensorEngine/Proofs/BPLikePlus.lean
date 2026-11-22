@@ -22,6 +22,8 @@ private lemma ivRow_coord_secondMoment {d : ℕ} (m : Fin d → ℝ)
     change (∫ z, (EuclideanSpace.proj (𝕜 := ℝ) i) z ∂G) = _
     rw [ContinuousLinearMap.integral_comp_id_comm IsGaussian.integrable_id,
       integral_id_multivariateGaussian]
+    -- Projecting the bundled mean evaluates the original function at i.
+    rfl
   have hv := (variance_eq_sub hmem).symm.trans
     (variance_eval_multivariateGaussian (μ := WithLp.toLp 2 m) hC i)
   change (∫ z, z i ^ 2 ∂G) - (∫ z, z i ∂G) ^ 2 = C i i at hv

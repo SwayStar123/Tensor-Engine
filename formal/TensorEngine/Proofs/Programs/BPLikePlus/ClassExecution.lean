@@ -311,7 +311,9 @@ theorem bplike_of_signed [Fintype C] (rd : Fin S.M → Bool) (scalarOdd : ℕ �
         have read (p : E.Sample N) : E.moment N p a =
             (∑ j : Fin (N (E.body.momentClass a)), E.body.ψ a (regs p) (row p (E.body.momentClass a) j)) /
               (N (E.body.momentClass a) : ℝ) := by
-          rw [moment, moments, dif_pos (le_refl a)]
+          rw [moment, moments, dite_eq_left (le_refl a)]
+          -- Restricting the history to its full prefix fixes every instruction index.
+          simp only [Fin.castLE_refl, regs, row]
         rw [read q', read q]
         simp only [hregs, hrow, hp.2 a ha, ← Finset.mul_sum, mul_div_assoc]
       · intro i
@@ -331,20 +333,23 @@ theorem bplike_of_signed [Fintype C] (rd : Fin S.M → Bool) (scalarOdd : ℕ �
         · -- Actual matrix entries come from the complementary weight sample.
           simp only [dif_neg hs]
           have fresh : ∀ s : Fin D, S.mat a ≠ S.mat s := E.reserved ⟨a, ha⟩ (Nat.le_of_not_gt hs)
-          have hw (r : Fin (N (S.target (S.mat a)))) (l : Fin (N (S.source (S.mat a)))) :
-              matrix E.body (E.sampleWeight N q') (E.body.mat a) r l =
-                if rd (S.mat a) then -(matrix E.body (E.sampleWeight N q) (E.body.mat a) r l)
+          have hw : matrix E.body (E.sampleWeight N q') (E.body.mat a) =
+              fun r l => if rd (S.mat a) then -(matrix E.body (E.sampleWeight N q) (E.body.mat a) r l)
                 else matrix E.body (E.sampleWeight N q) (E.body.mat a) r l := by
+            funext r l
             have entry (p : E.Sample N) :
                 matrix E.body (E.sampleWeight N p) (E.body.mat a) r l = p.2 ⟨⟨S.mat a, r, l⟩, fresh⟩ :=
               dite_eq_left fresh
             rw [entry q', entry q]
+          -- Substitute the reflected matrix before either primitive expands into a sum.
+          unfold next
+          rw [hw]
           cases ht : S.tr a with
           | false =>
             -- A forward input is even, so only the weight can contribute a minus sign.
             have ht' : E.body.tr a = false := ht
             by_cases hi : i < N (E.body.target (E.body.mat a)) <;> cases hr : rd (S.mat a) <;>
-              simp [next, ht', eg, hi, Ops.linear_apply, hw, hx, oddG, ht, hr, pm, neg_mul,
+              simp [ht', eg, hi, Ops.linear_apply, hx, oddG, ht, hr, pm, neg_mul,
                 Finset.sum_neg_distrib]
           | true =>
             -- A transposed matrix is unmarked and carries the odd input sign through its sum.
@@ -352,7 +357,7 @@ theorem bplike_of_signed [Fintype C] (rd : Fin S.M → Bool) (scalarOdd : ℕ �
             have hr : rd (S.mat a) ≠ true := fun h =>
               Bool.noConfusion (ht.symm.trans (hrd a ha (Nat.le_of_not_gt hs) h))
             by_cases hi : i < N (E.body.source (E.body.mat a)) <;>
-              simp [next, ht', eg, hi, Ops.linearT_apply, hw, hx, oddG, ht, hr, pm, neg_mul,
+              simp [ht', eg, hi, Ops.linearT_apply, hx, oddG, ht, hr, pm, neg_mul,
                 Finset.sum_neg_distrib]
   exact fun j => (stage k hk).2.1 j
 
