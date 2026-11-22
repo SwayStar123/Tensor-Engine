@@ -1,4 +1,8 @@
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
+import Mathlib.MeasureTheory.Measure.LevyConvergence
+import Mathlib.MeasureTheory.Measure.TightNormed
+import TensorEngine.Proofs.Limits.PLMono
+import TensorEngine.Proofs.Programs.Univ.Markov
 import TensorEngine.Proofs.ProgramsModes.Dist
 import TensorEngine.Proofs.ProgramsModes.WidthConditioning
 
@@ -7,89 +11,10 @@ open scoped ENNReal
 
 noncomputable section
 
-namespace TensorEngine.ProgramsModes
-
-open Rate
-
-/-- The finite row array and the seed of one limiting row, with their sampling laws. -/
-structure RowModel (A : ℕ → Type) [∀ m, MeasurableSpace (A m)] (Ξ : Type) [MeasurableSpace Ξ]
-    (width : ℕ → ℕ) (d : ℕ) where
-  law : ∀ m, Measure (A m)
-  row : ∀ m, A m → Fin (width m) → Fin d → ℝ
-  noise : Measure Ξ
-  limitRow : Ξ → Fin d → ℝ
-  law_prob : ∀ m, IsProbabilityMeasure (law m)
-  noise_prob : IsProbabilityMeasure noise
-
-namespace RowModel
-
-universe u
+namespace TensorEngine.ProgramsModes.RowModel
 
 variable {A : ℕ → Type} [∀ m, MeasurableSpace (A m)] {Ξ : Type} [MeasurableSpace Ξ]
   {width : ℕ → ℕ} {d : ℕ} (D : RowModel A Ξ width d)
-
-def average (f : (Fin d → ℝ) → ℝ) (m : ℕ) (a : A m) : ℝ :=
-  (∑ i, f (D.row m a i)) / width m
-
-def expectation (f : (Fin d → ℝ) → ℝ) : ℝ := ∫ ξ, f (D.limitRow ξ) ∂D.noise
-
-def ForPL (Q : ((Fin d → ℝ) → ℝ) → Prop) : Prop :=
-  ∀ (f : (Fin d → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → Q f
-
-/-- Sampling without replacement from the executed array, compared with independent limit seeds. -/
-def SampleLimit {r : ℕ} (F : (Fin r → Fin d → ℝ) → ℝ) : Prop :=
-  ∀ ε > 0, ∀ᶠ m in atTop, ∀ β : Fin r ↪ Fin (width m),
-    |∫ a, F (fun i => D.row m a (β i)) ∂D.law m -
-      ∫ ξ, F (fun i => D.limitRow (ξ i)) ∂Measure.pi (fun _ : Fin r => D.noise)| < ε
-
-def SingleMean (f : (Fin d → ℝ) → ℝ) : Prop :=
-  (∀ m (i : Fin (width m)),
-    Integrable (fun a => f (D.row m a i)) (D.law m) ∧
-      (∫ a, f (D.row m a i) ∂D.law m) = ∫ a, D.average f m a ∂D.law m) ∧
-    ∀ ε > 0, ∀ᶠ m in atTop, ∀ i : Fin (width m),
-      |∫ a, f (D.row m a i) ∂D.law m - D.expectation f| < ε
-
-def IntegrableRows : Prop :=
-  ForPL fun f => ∀ m (i : Fin (width m)), Integrable (fun a => f (D.row m a i)) (D.law m)
-
-def PowerMeans : Prop :=
-  ForPL fun f => ∀ r : ℕ, 1 ≤ r → MeanPower D.law (D.average f) (D.expectation f) r
-
-def RealPowerMeans : Prop :=
-  ForPL fun f => ∀ r : ℝ, 1 ≤ r →
-    let Y := fun m (a : A m) => D.average f m a - D.expectation f
-    (∀ᶠ m in atTop, MemLp (Y m) (ENNReal.ofReal r) (D.law m)) ∧
-      Tendsto (fun m => lpNorm (Y m) (ENNReal.ofReal r) (D.law m)) atTop (𝓝 0)
-
-def CompleteAverages : Prop :=
-  ForPL fun f => CvI InvSqRate D.law (D.average f) (D.expectation f)
-
-structure SymmetricRows : Prop where
-  measurable_row : ∀ m, Measurable (D.row m)
-  measurable_limit : Measurable D.limitRow
-  integrable_limit : ForPL fun f => Integrable (f ∘ D.limitRow) D.noise
-  exchangeable : ∀ m, Blocks.Exchangeable ((D.law m).map (D.row m))
-
-/-- P71's mean and TP3's sampling conclusions along a diverging width sequence. -/
-structure MeanModes : Prop where
-  exchangeable : ∀ m, Blocks.Exchangeable ((D.law m).map (D.row m))
-  integrable_limit : ForPL fun f => Integrable (f ∘ D.limitRow) D.noise
-  averages : D.PowerMeans
-  averages_real : D.RealPowerMeans
-  mean : ForPL D.SingleMean
-  conditionalL1 : ForPL fun f => ∀ {Ω : Type u} [mΩ : MeasurableSpace Ω] (P : Measure Ω)
-    [IsProbabilityMeasure P] (W : ∀ m, Ω → A m), (∀ m, MeasurePreserving (W m) P (D.law m)) →
-    ∀ B : ℕ → MeasurableSpace Ω, (∀ m, B m ≤ mΩ) →
-      Tendsto (fun m => ∫ ω, |condExp (B m) P (D.average f m ∘ W m) ω - D.expectation f| ∂P)
-        atTop (𝓝 0)
-  distinct : ∀ r (F : BoundedContinuousFunction (Fin r → Fin d → ℝ) ℝ), D.SampleLimit F
-
-/-- The inverse-square rate also controls moving conditional means almost surely. -/
-structure Modes : Prop extends MeanModes.{u} D where
-  conditionalAS : ForPL fun f => ∀ {Ω : Type u} [mΩ : MeasurableSpace Ω] (P : Measure Ω)
-    [IsProbabilityMeasure P] (W : ∀ m, Ω → A m), (∀ m, MeasurePreserving (W m) P (D.law m)) →
-    ∀ B : ℕ → MeasurableSpace Ω, (∀ m, B m ≤ mΩ) →
-      ∀ᵐ ω ∂P, Tendsto (fun m => condExp (B m) P (D.average f m ∘ W m) ω) atTop (𝓝 (D.expectation f))
 
 theorem measurable_average {f : (Fin d → ℝ) → ℝ} (hf : Measurable f) (m : ℕ) (hrow : Measurable (D.row m)) :
     Measurable (D.average f m) :=
@@ -364,18 +289,18 @@ theorem sampleLimit_of_products (h : D.SymmetricRows) (hmean : ForPL D.SingleMea
   exact (hβ j) hj
 
 /-- Conditional contraction and exchangeable sampling use only the marginal mean estimates. -/
-theorem meanModes_of_estimates (hw : Tendsto width atTop atTop) (h : D.SymmetricRows)
-    (hi : D.IntegrableRows) (hm : D.PowerMeans) : D.MeanModes := by
+theorem meanModes_of_estimates.{u} (hw : Tendsto width atTop atTop) (h : D.SymmetricRows)
+    (hi : D.IntegrableRows) (hm : D.PowerMeans) : MeanModes.{u} D := by
   have hmean := D.singleMean_of_exchangeable h hi hm
-  refine ⟨h.exchangeable, h.integrable_limit, hm, D.realMean_of_powerMeans h.measurable_row hm, hmean, ?_, fun r F =>
+  refine ⟨h, hm, D.realMean_of_powerMeans h.measurable_row hm, hmean, ?_, fun r F =>
     D.sampleLimit_of_products h hmean (fun G hG => D.sampleLimit_products hw h hm G hG) F⟩
   intro f L p hf Ω mΩ P hP W hW B hB
   exact condMean_l1_of_meanPower (fun m => D.measurable_average hf.continuous.measurable m (h.measurable_row m))
     (hm f L p hf 1 le_rfl) hW hB
 
-/-- P68's inverse-square estimate adds the moving-field a.s. clause of TP3 [X:24]. -/
-theorem modes_of_estimates (hw : Tendsto width atTop atTop) (h : D.SymmetricRows)
-    (hi : D.IntegrableRows) (hm : D.PowerMeans) (hc : D.CompleteAverages) : D.Modes := by
+/-- The inverse-square estimate strengthens TP3 [X:24] to almost-sure convergence with varying fields. -/
+theorem modes_of_estimates.{u} (hw : Tendsto width atTop atTop) (h : D.SymmetricRows)
+    (hi : D.IntegrableRows) (hm : D.PowerMeans) (hc : D.CompleteAverages) : Modes.{u} D := by
   haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
   refine ⟨D.meanModes_of_estimates hw h hi hm, ?_⟩
   intro f L p hf Ω mΩ P hP W hW B hB
@@ -385,5 +310,4 @@ theorem modes_of_estimates (hw : Tendsto width atTop atTop) (h : D.SymmetricRows
 #print axioms realMean_of_powerMeans
 #print axioms singleMean_of_exchangeable
 
-end RowModel
-end TensorEngine.ProgramsModes
+end TensorEngine.ProgramsModes.RowModel

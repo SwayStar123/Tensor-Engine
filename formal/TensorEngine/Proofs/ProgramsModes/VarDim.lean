@@ -518,8 +518,8 @@ theorem classAverage_complete (c : C) : (classRowModel S T c ρ n).CompleteAvera
 
 include P hρ hn in
 /-- P71 mean and sampling modes along any diverging reindexing of a real-ratio profile (TP3 [A:311]). -/
-theorem vardim_modes_reindex (c : C) {s : ℕ → ℕ} (hs : Tendsto s atTop atTop) :
-    (classRowModel S T c ρ (n ∘ s)).MeanModes := by
+theorem vardim_modes_reindex.{u} (c : C) {s : ℕ → ℕ} (hs : Tendsto s atTop atTop) :
+    RowModel.MeanModes.{u} (classRowModel S T c ρ (n ∘ s)) := by
   apply (classRowModel S T c ρ (n ∘ s)).meanModes_of_estimates (((widths_of_ratio hρ hn).1 c).comp hs)
     (classRows_symmetric c P) (classRows_integrable c P)
   intro f Lf pf hf r hr
@@ -527,20 +527,10 @@ theorem vardim_modes_reindex (c : C) {s : ℕ → ℕ} (hs : Tendsto s atTop atT
 
 include P hρ hn in
 /-- Linear width growth in the experiment index gives moving-field a.s. convergence by P68 (27). -/
-theorem vardim_modes (c : C) : (classRowModel S T c ρ n).Modes :=
+theorem vardim_modes.{u} (c : C) : RowModel.Modes.{u} (classRowModel S T c ρ n) :=
   (classRowModel S T c ρ n).modes_of_estimates ((widths_of_ratio hρ hn).1 c)
     (classRows_symmetric c P) (classRows_integrable c P)
     (classAverage_powerMeans c P hρ hn) (classAverage_complete P hρ hn c)
-
-/-- The original VarDim history when the vector instructions ignore the scalar registers. -/
-def historyRowModel (S : Spec C) (T : ℕ) (c : C) (ρ : C → ℝ) (n : ℕ → C → ℕ) :
-    RowModel (fun m => WIdx S (n m) → ℝ) (EuclideanSpace ℝ (Fin T)) (fun m => n m c) T where
-  law m := law S (n m)
-  row m W i := history S c (execute S (n m) W T) i
-  noise := ProbabilityTheory.multivariateGaussian 0 ((S.stage ρ T).hatCov T)
-  limitRow := S.realRow ρ T c
-  law_prob _ := inferInstance
-  noise_prob := inferInstance
 
 /-- Permutations act on the original moment-free history even with arbitrary unused moment maps. -/
 theorem historyRows_symmetric (Q : PLProgram S T L p) (c : C) :
@@ -597,32 +587,6 @@ theorem historyRows_symmetric (Q : PLProgram S T L p) (c : C) :
     change ((law S (n m)).map (D.row m)).map perm = (law S (n m)).map (D.row m)
     rw [Measure.map_map hp (hm m), he, ← Measure.map_map (hm m) hτ.measurable, hτ.map_eq]
 
-/-- Dropping unused moment maps preserves every finite-width vector read. -/
-theorem historyRows_integrable (Q : PLProgram S T L p) (c : C) :
-    (historyRowModel S T c ρ n).IntegrableRows := by
-  intro f Lf pf hf m i
-  let g : (Fin (T + T) → ℝ) → ℝ := fun v => f (fun t => v (Fin.natAdd T t))
-  have hg : Limits.PseudoLipschitz g |Lf| pf :=
-    pseudoLipschitz_comp_natAdd hf.abs_const (abs_nonneg Lf)
-  -- Dropping the moment maps leaves the seed indices and Gaussian law definitionally equal.
-  have h : Integrable (fun W : WIdx S (n m) → ℝ => g (classRows S.dropMoments T c (n m) W i))
-      (law S (n m)) :=
-    classRows_integrable (ρ := ρ) (n := n) c Q.dropMoments g |Lf| pf hg m i
-  have htest : (fun W : WIdx S (n m) → ℝ => g (classRows S.dropMoments T c (n m) W i)) =
-      (fun W : WIdx S (n m) → ℝ => f (history S c (execute S (n m) W T) i)) := by
-    funext W
-    calc
-      g (classRows S.dropMoments T c (n m) W i) =
-          f (history S.dropMoments c (execute S.dropMoments (n m) W T) i) := by
-        -- The right half of the class row is its vector history.
-        simp only [g, classRows, Fin.append_right]
-      _ = f (history S c (execute S (n m) W T) i) :=
-        -- Both histories use the same class mask, so transport only the execution.
-        congrArg (fun G : Fin T → ℕ → ℝ => f (history S c G i))
-          (execute_dropMoments S Q.momentFree (n m) W (k := T) le_rfl)
-  rw [htest] at h
-  exact h
-
 include hρ hn in
 private theorem historyAverage_powerMeans (Q : PLProgram S T L p) (c : C) :
     (historyRowModel S T c ρ n).PowerMeans :=
@@ -661,8 +625,8 @@ theorem historyAverage_complete (Q : PLProgram S T L p) (c : C) :
 
 include hρ hn in
 /-- TP3 [X:11-32], [X:103-116] on a reindexed moment-free profile, including repeated widths. -/
-theorem vardim_momentFree_modes_reindex (Q : PLProgram S T L p) (c : C) {s : ℕ → ℕ}
-    (hs : Tendsto s atTop atTop) : (historyRowModel S T c ρ (n ∘ s)).MeanModes := by
+theorem vardim_moment_free_modes_reindex.{u} (Q : PLProgram S T L p) (c : C) {s : ℕ → ℕ}
+    (hs : Tendsto s atTop atTop) : RowModel.MeanModes.{u} (historyRowModel S T c ρ (n ∘ s)) := by
   apply (historyRowModel S T c ρ (n ∘ s)).meanModes_of_estimates (((widths_of_ratio hρ hn).1 c).comp hs)
     (historyRows_symmetric Q c) (historyRows_integrable Q c)
   intro f Lf pf hf r hr
@@ -670,7 +634,7 @@ theorem vardim_momentFree_modes_reindex (Q : PLProgram S T L p) (c : C) {s : ℕ
 
 include hρ hn in
 /-- The moving-field a.s. upgrade for the moment-free program uses the rate in the experiment index. -/
-theorem vardim_momentFree_modes (Q : PLProgram S T L p) (c : C) : (historyRowModel S T c ρ n).Modes :=
+theorem vardim_moment_free_modes.{u} (Q : PLProgram S T L p) (c : C) : RowModel.Modes.{u} (historyRowModel S T c ρ n) :=
   (historyRowModel S T c ρ n).modes_of_estimates ((widths_of_ratio hρ hn).1 c)
     (historyRows_symmetric Q c) (historyRows_integrable Q c) (historyAverage_powerMeans hρ hn Q c)
     (historyAverage_complete hρ hn Q c)
@@ -678,7 +642,7 @@ theorem vardim_momentFree_modes (Q : PLProgram S T L p) (c : C) : (historyRowMod
 #print axioms clipped_moment_sensitivity
 #print axioms vardim_modes
 #print axioms vardim_modes_reindex
-#print axioms vardim_momentFree_modes
-#print axioms vardim_momentFree_modes_reindex
+#print axioms vardim_moment_free_modes
+#print axioms vardim_moment_free_modes_reindex
 
 end TensorEngine.ProgramsModes

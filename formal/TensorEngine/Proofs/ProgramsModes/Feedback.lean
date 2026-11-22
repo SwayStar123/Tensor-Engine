@@ -12,18 +12,6 @@ open Programs
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ)
 
-/-- Square NETSOR⊤⁺ with a broadcast copy of its moments on each executed G-var row. -/
-def feedbackRowModel : RowModel (fun n => Idx M n → ℝ) (Fin K → ℝ) id (K + K) where
-  law := matsLaw M
-  row n W i :=
-    let G := GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K W
-    Fin.append (ProgramsAS.momV ψ G) (G i)
-  noise := stdPi K
-  limitRow ξ := Fin.append (fun b : Fin K => GenX.momStar mat tr σ φ ψ K b)
-    (GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ ψ K K) ξ)
-  law_prob _ := inferInstance
-  noise_prob := inferInstance
-
 open VardimReal in
 /-- Relabelling the one-class seed identifies the joint row, including its broadcast moments. -/
 theorem feedbackRows_eq_classRows (n : ℕ) (W : WIdx (sqSpec mat tr σ φ ψ) (wd n) → ℝ) (i : Fin n) :
@@ -155,7 +143,7 @@ theorem feedbackAverage_complete : (feedbackRowModel mat tr σ φ ψ K).Complete
   simpa only [Fin.append_castAdd_natAdd] using hf
 
 /-- PL NETSOR⊤⁺ modes with moment feedback (P67 Theorem 1, P68 (4)–(5), TP3 [X:103-116], [X:148-161]). -/
-theorem netsor_plus_modes : (feedbackRowModel mat tr σ φ ψ K).Modes :=
+theorem netsor_plus_modes.{u} : RowModel.Modes.{u} (feedbackRowModel mat tr σ φ ψ K) :=
   (feedbackRowModel mat tr σ φ ψ K).modes_of_estimates tendsto_id
     (feedbackRows_symmetric mat tr σ K hφ hψ) (feedbackRows_integrable mat tr σ K hφ hψ)
     (feedbackAverage_powerMeans mat tr σ K hφ hψ)

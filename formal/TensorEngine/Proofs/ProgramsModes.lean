@@ -1,19 +1,33 @@
-/- Proofs of the generated claim statements of area ProgramsModes (`TensorEngine/Generated/ProgramsModes.lean`,
-   generated from `tensor_engine/claims/programs_modes.py`). Lemmas under `ProgramsModes/`: `Bridge` (the program as
-   the one-class VarDim program, row exchangeability), `Mean` (L^r, one row's mean), `Cond` (conditional means),
-   `Dist` (convergence in distribution of r rows). -/
+/- Proofs of the seven TP3 row-mode identities generated from `tensor_engine/claims/programs_modes.py`.
+   The square and classwise estimates instantiate the common row-model theorems in `ProgramsModes/RowLimits.lean`. -/
 import TensorEngine.Generated.ProgramsModes
+import TensorEngine.Proofs.ProgramsModes.Initial
+import TensorEngine.Proofs.ProgramsModes.Mean
+import TensorEngine.Proofs.ProgramsModes.VarDim
 
 namespace TensorEngine
 
-open ProgramsModes
+universe u
 
-theorem netsor_general_modes_identity_holds : netsor_general_modes_identity := by
-  intro M mat tr σ φ hφ K
-  refine ⟨fun n π => rows_exchangeable mat tr σ φ (measurable_phi hφ) π K, fun ψ L p hψ => ⟨fun r hr =>
-    (master_lr (mat := mat) (tr := tr) (σ := σ) hφ hψ).2 r hr, fun ε hε => row_mean hφ hψ hε,
-    @fun _ mΩ _ _ hW hlaw _ hB => ⟨cond_l1 (mΩ := mΩ) hφ hψ hW hlaw hB,
-      fun ⟨_, hC⟩ => cond_ae (mΩ := mΩ) hφ hψ hC hW hlaw hB⟩⟩,
-    fun r F ε hε => rows_dist hφ F hε⟩
+theorem netsor_general_modes_identity_holds : netsor_general_modes_identity.{u} :=
+  @ProgramsModes.netsor_general_modes.{u}
+
+theorem netsor_initial_vectors_modes_identity_holds : netsor_initial_vectors_modes_identity.{u} :=
+  @ProgramsModes.netsor_initial_vectors_modes.{u}
+
+theorem netsor_plus_modes_identity_holds : netsor_plus_modes_identity.{u} :=
+  @ProgramsModes.netsor_plus_modes.{u}
+
+theorem vardim_modes_identity_holds : vardim_modes_identity.{u} :=
+  @ProgramsModes.vardim_modes.{u}
+
+theorem vardim_modes_reindex_identity_holds : vardim_modes_reindex_identity.{u} :=
+  @ProgramsModes.vardim_modes_reindex.{u}
+
+theorem vardim_moment_free_modes_identity_holds : vardim_moment_free_modes_identity.{u} :=
+  @ProgramsModes.vardim_moment_free_modes.{u}
+
+theorem vardim_moment_free_modes_reindex_identity_holds : vardim_moment_free_modes_reindex_identity.{u} :=
+  @ProgramsModes.vardim_moment_free_modes_reindex.{u}
 
 end TensorEngine

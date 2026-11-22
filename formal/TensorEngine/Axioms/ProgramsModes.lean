@@ -7,7 +7,6 @@ import TensorEngine.Proofs.ProgramsModes
 namespace TensorEngine
 
 #print axioms netsor_general_modes_identity_holds
-#print axioms netsor_conditional_modes_identity_holds
 #print axioms netsor_initial_vectors_modes_identity_holds
 #print axioms netsor_plus_modes_identity_holds
 #print axioms vardim_modes_identity_holds

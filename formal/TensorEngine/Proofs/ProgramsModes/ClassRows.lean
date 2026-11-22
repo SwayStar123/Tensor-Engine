@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.ProgramsModes.Models
 import TensorEngine.Proofs.ProgramsModes.RowLimits
 import TensorEngine.Proofs.StableDegree.Upgrade
 import TensorEngine.Proofs.VardimPL.PlusMaster
@@ -11,20 +12,6 @@ namespace TensorEngine.ProgramsModes
 open Programs VardimReal
 
 variable {C : Type} [DecidableEq C] (S : Spec C) (T : ℕ) (c : C)
-
-/-- A class row carries the shared moment reads along with its class-masked vector history. -/
-def classRows (N : C → ℕ) (W : WIdx S N → ℝ) (i : Fin (N c)) : Fin (T + T) → ℝ :=
-  Fin.append (fun b : Fin T => outMoment S N W b) (history S c (execute S N W T) i)
-
-/-- The hats of the frozen real-ratio recursion supply one limit seed per sampled row. -/
-def classRowModel (ρ : C → ℝ) (n : ℕ → C → ℕ) :
-    RowModel (fun m => WIdx S (n m) → ℝ) (EuclideanSpace ℝ (Fin T)) (fun m => n m c) (T + T) where
-  law m := law S (n m)
-  row m := classRows S T c (n m)
-  noise := multivariateGaussian 0 (((S.freeze (S.alpha ρ)).stage ρ T).hatCov T)
-  limitRow h := Fin.append (fun b : Fin T => S.alpha ρ b) ((S.freeze (S.alpha ρ)).realRow ρ T c h)
-  law_prob _ := inferInstance
-  noise_prob := inferInstance
 
 variable {S T} {L : ℝ} {p : ℕ} (P : FeedbackPLProgram S T L p)
   {ρ : C → ℝ} {n : ℕ → C → ℕ}
@@ -206,6 +193,33 @@ theorem classRows_integrable : (classRowModel S T c ρ n).IntegrableRows := by
   exact (hi.const_mul H).mono' (hf.continuous.measurable.comp
     ((measurable_pi_apply i).comp (hs.measurable_row m))).aestronglyMeasurable
     (ae_of_all _ fun W => (Real.norm_eq_abs _).trans_le (hg W))
+
+omit P in
+/-- Dropping unused moment maps preserves every finite-width vector read. -/
+theorem historyRows_integrable (Q : PLProgram S T L p) (c : C) :
+    (historyRowModel S T c ρ n).IntegrableRows := by
+  intro f Lf pf hf m i
+  let g : (Fin (T + T) → ℝ) → ℝ := fun v => f (fun t => v (Fin.natAdd T t))
+  have hg : Limits.PseudoLipschitz g |Lf| pf :=
+    pseudoLipschitz_comp_natAdd hf.abs_const (abs_nonneg Lf)
+  -- Dropping the moment maps leaves the seed indices and Gaussian law definitionally equal.
+  have h : Integrable (fun W : WIdx S (n m) → ℝ => g (classRows S.dropMoments T c (n m) W i))
+      (law S (n m)) :=
+    classRows_integrable (ρ := ρ) (n := n) c Q.dropMoments g |Lf| pf hg m i
+  have htest : (fun W : WIdx S (n m) → ℝ => g (classRows S.dropMoments T c (n m) W i)) =
+      (fun W : WIdx S (n m) → ℝ => f (history S c (execute S (n m) W T) i)) := by
+    funext W
+    calc
+      g (classRows S.dropMoments T c (n m) W i) =
+          f (history S.dropMoments c (execute S.dropMoments (n m) W T) i) := by
+        -- The right half of the class row is its vector history.
+        simp only [g, classRows, Fin.append_right]
+      _ = f (history S c (execute S (n m) W T) i) :=
+        -- Both histories use the same class mask, so transport only the execution.
+        congrArg (fun G : Fin T → ℕ → ℝ => f (history S c G i))
+          (execute_dropMoments S Q.momentFree (n m) W (k := T) le_rfl)
+  rw [htest] at h
+  exact h
 
 variable [Fintype C] (hρ : ∀ a, 0 < ρ a)
   (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a)))

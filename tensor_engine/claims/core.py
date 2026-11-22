@@ -355,7 +355,6 @@ class Claim:
     conditional_on: tuple[str, ...] = ()
     witness: History | None = None
     discharges: tuple[str, ...] = ()
-    lean_identity_proof: str | None = None  # existing Lean theorem checked against the generated identity
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -480,9 +479,6 @@ class Claim:
                        if self.name in found)
         out = (f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/\n"
                f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
-        if self.lean_identity_proof is not None:
-            out += (f"\ntheorem {self.name}_identity_holds : {self.name}_identity :=\n"
-                    f"  @{self.lean_identity_proof}\n")
         if self.lean_scaling is not None:
             regime = "" if self.regime is None else f"\n    Conditional: {self.regime.statement}"
             out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine)."

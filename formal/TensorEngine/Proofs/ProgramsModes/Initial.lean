@@ -14,19 +14,6 @@ variable {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ
   (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin (d + k) → ℝ) → ℝ)
   (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (K : ℕ)
 
-/-- The initial-vector modes are on the actual independent pair of Gaussian inputs and matrices. -/
-def initialRowModel :
-    RowModel (fun n => (Fin n → Fin d → ℝ) × (Idx M n → ℝ)) (Fin (d + K) → ℝ) id (K + (d + K)) where
-  law n := IV.ivLaw M n μ S
-  row n q i :=
-    let G := IV.gvarsV mat tr σ φ ψ n q.1 K q.2
-    Fin.append (fun b : Fin K => IV.momV ψ q.1 G b) (Fin.append (q.1 i) (G i))
-  noise := stdPi (d + K)
-  limitRow ξ := Fin.append (fun b : Fin K => IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) K b)
-    (IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ)
-  law_prob _ := inferInstance
-  noise_prob := inferInstance
-
 /-- Discard the synthetic prefix moments and read the affine Gaussian inputs from the encoded history. -/
 def decodeInitialRow (v : Fin ((d + K) + (d + K)) → ℝ) : Fin (K + (d + K)) → ℝ :=
   Fin.append (fun b : Fin K => v (Fin.castAdd (d + K) (Fin.natAdd d b)))
@@ -212,7 +199,7 @@ theorem initialAverage_complete : (initialRowModel mat tr σ φ ψ μ S K).Compl
   simpa only [Fin.append_castAdd_natAdd] using hf
 
 /-- Gaussian input modes (P67 Theorem 1, P68 (5), TP3 [N:54], [X:11-32], [X:103-116], [X:148-161]). -/
-theorem netsor_initial_vectors_modes : (initialRowModel mat tr σ φ ψ μ S K).Modes :=
+theorem netsor_initial_vectors_modes.{u} : RowModel.Modes.{u} (initialRowModel mat tr σ φ ψ μ S K) :=
   (initialRowModel mat tr σ φ ψ μ S K).modes_of_estimates tendsto_id
     (initialRows_symmetric mat tr σ μ S K hφ hψ) (initialRows_integrable mat tr σ μ S K hφ hψ)
     (initialAverage_powerMeans mat tr σ μ S K hφ hψ)
