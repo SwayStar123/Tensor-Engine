@@ -1056,10 +1056,11 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   B_n form of the a.s. clause; the NETSOR⊤⁺ and VarDim modes [X:148-149] (PL versions reachable now); bounded
   discontinuous and quadratically bounded ψ (G5a).
 - **G7 DONE** `netsor_moment_master_joint_pl`: `MomBdd` for every JointPL program, no rank hypothesis
-  (`netsor_moment_mom_bdd_jointPL`), so every degree and every moment in probability. P71 clipping and Markov give
-  `Outer.momBdd_xO` for the interleaved program at horizon `2*K`. At each draw `Outer.gvarsT_embed` identifies
-  column `b` with outer column `2*b+1`. Projecting to those odd columns bounds each original row norm by the outer
-  row norm. Tight initial scalars are covered by `netsor_moment_random_scalars`. A3(1) is open under G1.
+  (`netsor_moment_mom_bdd_jointPL`), so every degree and every moment in probability. `ClipMom.momBdd_of_clippable`
+  applies Markov to the P71 expectation bounds from `ClipMom.profile_moment_tables`. This gives `Outer.momBdd_xO`
+  for the interleaved program at horizon `2*K`. By `Outer.gvarsT_embed`, projecting to columns `2*b+1` recovers
+  the original rows and can only decrease their norm. For tight initial scalars, `netsor_moment_random_scalars`
+  uses the same tables uniformly over bounded cubes of fixed scalars. A3(1) is open under G1.
 - **G8 DONE** `netsor_moment_master_complete`: O(n⁻²) bad events and a.s. under every coupling, every PL test, every
   jointly PL (moments, row) test and every moment, no rank hypothesis. Route: P68: deterministic execution stability
   (`execErr_le`, P68 (9) with repair R1), Gaussian distance moments E d_A^(2k) ≤ (k + √2)^(2k) for γ(A) ≥ ½ (from the
@@ -1068,8 +1069,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 - **G9 (math closed (refereed); Lean: G9a done but ε-free norms, G9b open)** VarDim. G9a (P71) in Lean:
   `cdc_plus_master_real_ratios` (`netsor_plus_master_vardim_real_feedback_pl`): jointly PL feedback of any degree, PL
   tests of any degree, prob. and every Lʳ at every real ratio vector, no rank hypothesis; from Prop 9
-  (`uniform_moments_feedback`), Lemma 11 (`rowGap_sq_le`) and Prop 12 (`executed_frozen_gap`); witness
-  `cdc_plus_real_ratio_witness` (degree-3 moment map u⁴, read at (√2, 1) and (1, 1), different limits). Open: ε-free
+  (`uniform_moments_feedback` uses `ClipMom.profile_moment_tables` on balanced profiles), Lemma 11 (`rowGap_sq_le`)
+  and Prop 12 (`executed_frozen_gap`). In `cdc_plus_real_ratio_witness` the degree-3 moment map u⁴ gives different
+  limits at (√2, 1) and (1, 1). Open: ε-free
   norms (P71 Thm 2 / Prop 13, in prob. at a fixed ratio; Props 15–17 refute more). G9b (P72): forward-only,
   P(dev ≥ ε) ≤ C (min_c n_c)^-s uniformly over all profiles; a.s. under Σ_m N(m)^-s < ∞ (P72 Thm 1(3), BC I =
   `ProgramsAS.ae_tendsto_of_summable` once the rate holds) or the shared-innovation coupling (Prop 20); balanced
@@ -1084,8 +1086,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   dequivalence to iid ket rows when the initial scalars are Õ(n^-1/2) completely; the coupling-free rate from a.s.-only
   initial scalars is refuted. Lean (`nexort_*`): the language, the frozen limit, the outer LLN of every order (uniform
   conditional LLN by peeling summed rows, not P73's Wasserstein route), `MomBdd` for any orientations (P71 Prop 9's
-  clipping for an abstract input map, `Programs.ClipMom`; not P73 §3's Schatten route) and the master theorem in prob.
-  (`GenX.Good` of the ket rows). `Outer.outer_lln` (degree-1 rows, any base law, `Regular` kernels whose
+  clipping for an abstract input map, `ClipMom.momBdd_of_clippable`) and the master theorem in prob.
+  (`GenX.Good` of the ket rows). P73 §3 obtains its moment bounds via Schatten norms.
+  `Outer.outer_lln` (degree-1 rows, any base law, `Regular` kernels whose
   pseudo-Lipschitz constant in w may grow with u) is not an instance of `ms_vstat` (every-degree rows, jointly
   pseudo-Lipschitz kernels). Open: random initial scalars (§4), a.s. / complete, P74. The non-Gaussian L^p form joins
   "L4 — universality".
@@ -2000,8 +2003,9 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   `vardim_pl_law_stability`, `truncation_l1`, `pl_master_witnesses`, on `uniform_moments_pl`): moment-free programs with
   pseudo-Lipschitz φ of any degree (SiLU(a)b, GELU(a)b, W-transpose reuse) and pseudo-Lipschitz tests of any degree,
   real ratios, in probability and every Lʳ (r ∈ ℕ≥1), continuity in ρ. Route: clip at K (ℓ¹-Lipschitz, degree-1 test),
-  L¹ error Ctr/K from the uniform moments, clipped limits converge by law stability, ε/3; Lʳ from eventually bounded
-  2r-th moments (p7c (9.8)). Witnesses `swiglu_real_pl_instance`, `geglu_real_pl_instance` at (√2, 1).
+  L¹ error Ctr/K from the uniform moments and `ClipMom.FeedbackCase.mean_gap`, then law stability and ε/3.
+  Eventually bounded 2r-th moments give Lʳ convergence (p7c (9.8)). Witnesses `swiglu_real_pl_instance`,
+  `geglu_real_pl_instance` at (√2, 1).
 - **Open:** RMSNorm / LayerNorm without ε (P71 Thm 2); inputs with initial arrays.
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
   separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios

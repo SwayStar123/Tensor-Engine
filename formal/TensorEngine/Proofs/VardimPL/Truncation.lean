@@ -102,7 +102,7 @@ private theorem gap_avg_le (W : WIdx S N → ℝ) (K : ℝ) (c : C) (j : Fin T) 
           linear_combination ‖d‖ * Real.mul_self_sqrt hn'.le
   · simpa [history, hc, hcl] using hg
 
-variable {L Lψ R ν : ℝ} {p pψ : ℕ}
+variable {L Lψ : ℝ} {p pψ : ℕ}
 
 /-- Pathwise: tail of the test against the instructions' empirical moments, plus clipped part against `clipGap`. -/
 private theorem abs_sub_le_majorant {ψ : (Fin T → ℝ) → ℝ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) {c : C}
@@ -189,12 +189,6 @@ private theorem continuous_clipGap (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤
   simp only [EuclideanSpace.norm_eq, Real.norm_eq_abs, sq_abs]
   exact (continuous_finsetSum _ fun i _ => ((h1 i).sub (h2 i)).pow 2).sqrt
 
-private theorem clipErr_nonneg (hL : 0 ≤ L) (R J : ℝ) (Mo Ms : ℕ → ℕ → ℝ) (k β : ℕ) :
-    0 ≤ clipErr R J L p Mo Ms k β := by
-  have := Kstar_nonneg R J
-  unfold clipErr budgetBound
-  positivity
-
 variable {S} in
 /-- A moment-free program's clipping gap is that without its moment maps. -/
 private theorem PLProgram.clipGap_dropMoments (P : PLProgram S T L p) {K : ℝ} (hK : 0 ≤ K) {k : ℕ} (hk : k < T)
@@ -204,68 +198,6 @@ private theorem PLProgram.clipGap_dropMoments (P : PLProgram S T L p) {K : ℝ} 
   unfold clipGap
   rw [outVec_dropMoments S P.momentFree N W hk, e]
   rfl
-
-/-- Without its moment maps a program's moments vanish. -/
-private theorem outMoment_dropMoments (W : WIdx S.dropMoments N → ℝ) (b : ℕ) :
-    outMoment S.dropMoments N W b = 0 :=
-  (outMoment_eq S.dropMoments N W b).trans (by simp [Spec.dropMoments])
-
-/-- `L¹` bound of the clipping gap by AM-GM against its second moment (p7c (5.7)). -/
-private theorem integral_clipGap_le (P : PLProgram S T L p) (hB : Balanced N R ν) {J : ℝ}
-    (hJ : (S.M : ℝ) ≤ J) (hJ1 : 1 ≤ J) {k : ℕ} (hk : k < T) {Mo : ℕ → ℕ → ℝ}
-    (hMo : ∀ j < k, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (empMoment S N W j r) ∂law S N ≤
-        ENNReal.ofReal (Mo j r))
-    (β : ℕ) {K : ℝ} (hK : 1 ≤ K) :
-    Integrable (fun W => clipGap S N K W k) (law S N) ∧
-      ∫ W, clipGap S N K W k ∂law S N ≤
-        (1 + clipErr R J L p Mo (fun _ _ => 1) k β) / 2 * (K ^ ((k + 1) * p) / K ^ β) := by
-  have hK0 : 0 < K := by linarith
-  set t := K ^ ((k + 1) * p) / K ^ β with ht
-  have ht0 : 0 < t := by positivity
-  have hL := P.L_nonneg
-  have hE := clipErr_nonneg (p := p) hL R J Mo (fun _ _ => 1) k β
-  set E := clipErr R J L p Mo (fun _ _ => 1) k β
-  have hg0 : ∀ W, 0 ≤ clipGap S N K W k := fun W => by unfold clipGap; positivity
-  have hgc := continuous_clipGap S (N := N) P (by linarith : 0 ≤ K) hk
-  have hgm := hgc.measurable
-  have hMs : ∀ b < k, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (|outMoment S.dropMoments N W b| ^ r)
-      ∂law S.dropMoments N ≤ ENNReal.ofReal 1 := fun b _ r => by
-    refine (lintegral_mono fun W => ENNReal.ofReal_le_ofReal (show |outMoment S.dropMoments N W b| ^ r ≤ 1 by
-      rw [outMoment_dropMoments, abs_zero]
-      exact pow_le_one₀ le_rfl zero_le_one)).trans ?_
-    rw [lintegral_const, measure_univ, mul_one]
-  have h2 : ∫⁻ W, ENNReal.ofReal (clipGap S N K W k ^ 2) ∂law S N ≤
-      ENNReal.ofReal (E * K ^ (2 * ((k + 1) * p)) / K ^ (2 * β)) :=
-    (lintegral_congr fun W => by rw [P.clipGap_dropMoments hK0.le hk W]).trans_le
-      (prefix_clipping_error_from_predecessor_moments N P.dropMoments hB hJ hJ1 hk
-        (fun j hj r => (lintegral_congr fun W => by
-          rw [empMoment_dropMoments S P.momentFree N W (hj.trans hk) r]).trans_le (hMo j hj r)) hMs β hK)
-  have hEt : E * K ^ (2 * ((k + 1) * p)) / K ^ (2 * β) = E * t ^ 2 := by
-    rw [ht, div_pow, ← pow_mul, ← pow_mul, mul_div_assoc, mul_comm 2 ((k + 1) * p), mul_comm 2 β]
-  rw [hEt] at h2
-  have hm2 : Measurable fun W : WIdx S N → ℝ => clipGap S N K W k ^ 2 := (hgc.pow 2).measurable
-  have hc2 : 0 ≤ E * t ^ 2 := by positivity
-  obtain ⟨hi2, hv2⟩ := integrable_integral_le (μ := law S N) hm2 (fun W => sq_nonneg _) hc2 h2
-  have hdom : ∀ W, clipGap S N K W k ≤ (t + clipGap S N K W k ^ 2 / t) / 2 := fun W => by
-    have : 2 * clipGap S N K W k - t ≤ clipGap S N K W k ^ 2 / t := by
-      rw [le_div_iff₀ ht0]
-      nlinarith [sq_nonneg (clipGap S N K W k - t)]
-    linarith
-  have hr : Integrable (fun W => (t + clipGap S N K W k ^ 2 / t) / 2) (law S N) :=
-    ((integrable_const t).add (hi2.div_const t)).div_const 2
-  have hi : Integrable (fun W => clipGap S N K W k) (law S N) :=
-    hr.mono' hgm.aestronglyMeasurable (ae_of_all _ fun W => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (hg0 W)]
-      exact hdom W)
-  refine ⟨hi, (integral_mono hi hr hdom).trans ?_⟩
-  rw [integral_div, integral_add (integrable_const t) (hi2.div_const t), integral_div]
-  rw [integral_const, probReal_univ, one_smul]
-  have : (∫ W, clipGap S N K W k ^ 2 ∂law S N) / t ≤ E * t := by
-    rw [div_le_iff₀ ht0]
-    nlinarith
-  have e : ∫ W, clipGap S N K W k ^ 2 / t ∂law S N = (∫ W, clipGap S N K W k ^ 2 ∂law S N) / t :=
-    integral_div _ _
-  linarith [ht, e]
 
 /-- p7c Lemma `whole_program_and_test_clipping_L1` (7.3) / p7 `execution_clip_l1` (3.5). -/
 theorem truncation_l1 (S : Spec C) {T : ℕ} {L Lψ R : ℝ} {p pψ : ℕ} (P : PLProgram S T L p)
