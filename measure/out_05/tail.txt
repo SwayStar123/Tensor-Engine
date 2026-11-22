@@ -1,0 +1,40 @@
+                    for opt in (one_optimizer, optimizer)]
+        damping = _damping_change(name, r, optimizer, one_optimizer, axis)
+        sign_change = readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1])
+        if damping is None and readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
+            return None         # the same action and entry: the rules already read the first step's rank
+        manifold = optimizer.manifold_for(r.param, r.geometry)
+        if manifold is not None and not manifold.rank_one_gain_from(optimizer.transform_for(r.param, r.geometry)):
+            raise UnsupportedMeasurementError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
+                             "rank-one gain certificate, and its rules read another rank; keep its stated step "
+                             "assumptions")
+    
+        def gain(opt, how, rank):
+            lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
+            if isinstance(lr, Undetermined):
+                raise UnsupportedMeasurementError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
+            return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
+        lift = gain(*readings[0]) - gain(*readings[1])
+        if lift == 0 and damping is None and not sign_change:
+            return None
+        if damping is not None:
+            raise UnsupportedMeasurementError(damping)
+        if sign_change:
+>           raise UnsupportedMeasurementError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
+                             "use's P_eff; its first-step lift is not derived")
+E           tensor_engine.errors.UnsupportedMeasurementError: W_in: a rank-one step changes its structure to or from sign, whose action reads the use's P_eff; its first-step lift is not derived
+
+tensor_engine/bounds.py:203: UnsupportedMeasurementError
+=============================== warnings summary ===============================
+tests/test_pretrained_pins.py::test_the_limit_agrees_a_pretrained_head_starts_at_order_one
+tests/test_sinkhorn_quadrature.py::test_the_quadrature_at_the_largest_admitted_size_is_a_doubly_stochastic_map_with_the_shift_invariance
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_05/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 21
+=========================== short test summary info ============================
+FAILED tests/test_conformance.py::test_mlp_width[balanced-gaussian] - tensor_...
+====== 1 failed, 1399 passed, 8 xfailed, 2 warnings in 2584.28s (0:43:04) ======

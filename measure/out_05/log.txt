@@ -1,0 +1,118 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1408 items]
+
+........................................................................ [  5%]
+........................................................................ [ 10%]
+........................................................................ [ 15%]
+...............x........................................................ [ 20%]
+..........F............................................................. [ 25%]
+........................................................................ [ 30%]
+........................................................................ [ 35%]
+.........xx............................................................. [ 40%]
+........................................................................ [ 46%]
+........................................................................ [ 51%]
+........................................................................ [ 56%]
+........................................................................ [ 61%]
+........................................................................ [ 66%]
+........................................................................ [ 71%]
+........................................................................ [ 76%]
+........................................................................ [ 81%]
+...........................................x............................ [ 86%]
+.....x.......................................................x.......... [ 92%]
+.........x..x........................................................... [ 97%]
+........................................                                 [100%]--write-file-times: unexpected failures ['tests/test_conformance.py::test_mlp_width[balanced-gaussian]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+______________________ test_mlp_width[balanced-gaussian] _______________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+opt = Chain(transform=Balanced(rank='auto', momentum=0.95, tau=0.001, iterations=11, side='in'), vectors=Elementwise(power=1...ory_class='fixed', moment='entry'), name='balanced', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+init_law = 'gaussian'
+
+    @pytest.mark.parametrize("opt, init_law", [(_reading(Chain(t)), "gaussian") for t in executed_transforms()]
+                             + [(_reading(DUAL), "gaussian"), (ADAM, "orthogonal"), (_reading(MUON), "orthogonal"),
+                                (_reading(Chain(Orthogonal(orthogonaliser="exact_polar"), "muon_exact_polar")),
+                                 "gaussian"),
+                                (ADAM, "uniform"), (SGD, "uniform")],
+                             ids=lambda v: getattr(v, "name", v))
+    def test_mlp_width(opt, init_law):
+        """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
+        DUAL's step is resolved per parameter (no bare executed instance).
+        The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
+        noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). No init law changes an exponent
+        (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
+        checks it is undetermined), so its biases start at unit scale."""
+        graph = mlp(zero_bias=not opt.transform.weight_relative)
+>       checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_conformance.py:224: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:915: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:775: in measure
+    lifted = rank_one_lifts(d, axis, first) if first is not None else {}
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/bounds.py:147: in rank_one_lifts
+    lift = _lift(name, r, optimizer, axis)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'W_in'
+r = ParamResult(param=Param(name='W_in', out_dims=(Dim(name='hidden', size=n, base_size=32),), in_dims=(Dim(name='in', siz...nt_support='columns', lookup_side='out', class_readout_side=None), structure='sign', grad_peak=None, eps_gradient=None)
+optimizer = Chain(transform=Balanced(rank='auto', momentum=0.95, tau=0.001, iterations=11, side='in'), vectors=Elementwise(power=1...ory_class='fixed', moment='entry'), name='balanced', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width'
+
+    def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
+        """``name``'s first-step lift at rank one (`rank_one_lifts`); None where the readings show none. Refuses a lift
+        they do not derive (a damping-regime change, a sign structure change, coupled L2)."""
+        one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one").first_step_probe()
+        fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
+        readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
+                    for opt in (one_optimizer, optimizer)]
+        damping = _damping_change(name, r, optimizer, one_optimizer, axis)
+        sign_change = readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1])
+        if damping is None and readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
+            return None         # the same action and entry: the rules already read the first step's rank
+        manifold = optimizer.manifold_for(r.param, r.geometry)
+        if manifold is not None and not manifold.rank_one_gain_from(optimizer.transform_for(r.param, r.geometry)):
+            raise UnsupportedMeasurementError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
+                             "rank-one gain certificate, and its rules read another rank; keep its stated step "
+                             "assumptions")
+    
+        def gain(opt, how, rank):
+            lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
+            if isinstance(lr, Undetermined):
+                raise UnsupportedMeasurementError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
+            return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
+        lift = gain(*readings[0]) - gain(*readings[1])
+        if lift == 0 and damping is None and not sign_change:
+            return None
+        if damping is not None:
+            raise UnsupportedMeasurementError(damping)
+        if sign_change:
+>           raise UnsupportedMeasurementError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
+                             "use's P_eff; its first-step lift is not derived")
+E           tensor_engine.errors.UnsupportedMeasurementError: W_in: a rank-one step changes its structure to or from sign, whose action reads the use's P_eff; its first-step lift is not derived
+
+tensor_engine/bounds.py:203: UnsupportedMeasurementError
+=============================== warnings summary ===============================
+tests/test_pretrained_pins.py::test_the_limit_agrees_a_pretrained_head_starts_at_order_one
+tests/test_sinkhorn_quadrature.py::test_the_quadrature_at_the_largest_admitted_size_is_a_doubly_stochastic_map_with_the_shift_invariance
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_05/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 21
+=========================== short test summary info ============================
+FAILED tests/test_conformance.py::test_mlp_width[balanced-gaussian] - tensor_...
+====== 1 failed, 1399 passed, 8 xfailed, 2 warnings in 2584.28s (0:43:04) ======
