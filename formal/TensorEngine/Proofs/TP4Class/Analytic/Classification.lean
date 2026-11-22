@@ -3,20 +3,101 @@ import TensorEngine.Proofs.TP4Class.Analytic.Witnesses
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic
 
-open Filter
+open Filter MeasureTheory
 
 variable {k d : ℕ}
 
+/-- A positive eventual lower bound survives squaring and passage to the limit. -/
+private theorem not_starLower_of_sq_limit_zero (N : Network k d) (s : Statistic k d)
+    (hzero : AtLimit (fun n z => (s n z) ^ 2) 0) : ¬ StarLower N s := by
+  rintro ⟨A, hA⟩
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  unfold AtLimit at hzero
+  have hbad : ∀ᵐ z ∂widthLaw k d, False := by
+    filter_upwards [hzero, hA] with z hz hAz
+    obtain ⟨hpos, hlower⟩ := hAz
+    have hsq : ∀ᶠ n in atTop, (A (initialHistory N z)) ^ 2 ≤ (s n (z n)) ^ 2 := by
+      filter_upwards [hlower] with n hn
+      rw [← sq_abs (s n (z n))]
+      exact pow_le_pow_left₀ hpos.le hn 2
+    exact (not_le_of_gt (pow_pos hpos 2)) (ge_of_tendsto hz hsq)
+  obtain ⟨_, h⟩ := hbad.exists
+  exact h
+
 theorem incompatible_observations (N : Network k d) (kind o) (l : Layer k) :
     Fixes N kind o l → ¬ Moves N kind o l := by
-  sorry
+  intro hfix hmove
+  cases o with
+  | displacement =>
+    obtain ⟨u, t, _, ξ, hlower⟩ := hmove
+    exact not_starLower_of_sq_limit_zero N _ (hfix u t ξ) hlower
+  | kernel =>
+    obtain ⟨u, t, _, ξ, ζ, hlower⟩ := hmove
+    have hlimit : AtLimit (gramChange N kind u t l ξ ζ) 0 := hfix u t ξ ζ
+    have hsq : AtLimit (fun n z => (gramChange N kind u t l ξ ζ n z) ^ 2) 0 := by
+      unfold AtLimit at hlimit ⊢
+      filter_upwards [hlimit] with z hz
+      simpa only [zero_pow (show (2 : ℕ) ≠ 0 from Nat.succ_ne_zero 1)] using hz.pow 2
+    exact not_starLower_of_sq_limit_zero N _ hsq hlower
+
+/-- The last hidden layer includes the entire body in its prefix. -/
+private theorem prefixRate_last (p : AbcParam (k + 1)) :
+    prefixRate p (Fin.last k) = p.r := by
+  simp [prefixRate, AbcParam.r, Fin.le_last]
+
+/-- Enlarging a prefix can only decrease its minimum. -/
+private theorem prefixRate_antitone (p : AbcParam (k + 1)) : Antitone (prefixRate p) := by
+  intro l j hlj
+  have hl : (Finset.univ.filter (· ≤ l)).Nonempty :=
+    ⟨l, Finset.mem_filter.mpr ⟨Finset.mem_univ l, le_rfl⟩⟩
+  unfold prefixRate
+  refine (Finset.le_inf'_iff hl p.layerR).2 ?_
+  intro i hi
+  have hi' : i ∈ Finset.univ.filter (· ≤ j) :=
+    Finset.mem_filter.mpr ⟨Finset.mem_univ i, (Finset.mem_filter.mp hi).2.trans hlj⟩
+  exact Finset.inf'_le p.layerR hi'
+
+/-- The full-body minimum bounds each prefix from below. -/
+private theorem r_le_prefixRate (p : AbcParam (k + 1)) (l : Layer k) :
+    p.r ≤ prefixRate p l := by
+  rw [← prefixRate_last p]
+  exact prefixRate_antitone p (Fin.le_last l)
 
 /-- Local form of thm:main (1)–(3), detecting the first maximally updated layer [MP:612–618, 1086–1104]. -/
 theorem layer_modes (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
     (hs : 1/2 < p.initCost (Fin.last _)) : ∀ᶠ φ in paperActivations, ∀ l kind o,
     (Moves (model p d φ) kind o l ↔ prefixRate p l = 0) ∧
     (Fixes (model p d φ) kind o l ↔ 0 < prefixRate p l) := by
-  sorry
+  have diagonal : ∀ l : Layer k, ∀ᶠ φ in paperActivations, prefixRate p l = 0 →
+      ∀ kind, ∃ t : ℕ, 0 < t ∧ DiagonalWitness (model p d φ) l kind t := by
+    intro l
+    by_cases hzero : prefixRate p l = 0
+    · rcases le_or_gt (p.initCost (Fin.last _)) (p.stepCost (Fin.last _)) with hn | hn
+      · filter_upwards [immediate_diagonal p d hp hn l hzero] with φ hw
+        exact fun _ kind => ⟨1, by norm_num, hw kind⟩
+      · filter_upwards [delayed_diagonal p d hp hn l hzero] with φ hw
+        exact fun _ kind => ⟨2, by norm_num, hw kind⟩
+    · exact Eventually.of_forall fun _ h => (hzero h).elim
+  filter_upwards [smooth_paper, activation_witnesses, Filter.eventually_all.2 diagonal] with φ hφ ha hd
+  have hstable : Stable (model p d φ) := stable_of_conditions (model p d φ) hφ ha.1 hp hs
+  intro l kind o
+  have hnonneg : 0 ≤ prefixRate p l := le_trans hp.2.1 (r_le_prefixRate p l)
+  have move_of_zero (hzero : prefixRate p l = 0) : Moves (model p d φ) kind o l := by
+    obtain ⟨t, ht, hw⟩ := hd l hzero kind
+    exact moves_of_diagonal (model p d φ) hstable ht hw o
+  have fix_of_pos (hpos : 0 < prefixRate p l) : Fixes (model p d φ) kind o l :=
+    fixes_of_prefix_pos (model p d φ) hφ hp hs l hpos kind o
+  refine ⟨⟨?_, move_of_zero⟩, ⟨?_, fix_of_pos⟩⟩
+  · intro hm
+    refine le_antisymm (le_of_not_gt ?_) hnonneg
+    intro hpos
+    exact incompatible_observations (model p d φ) kind o l (fix_of_pos hpos) hm
+  · intro hf
+    refine lt_of_le_of_ne hnonneg ?_
+    intro hzero
+    exact incompatible_observations (model p d φ) kind o l hf (move_of_zero hzero.symm)
 
 /-- TP4 Thm 3.4, thm:nontriviality [TP4:711–713, MP:84–87]. -/
 theorem nontriviality_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
@@ -62,7 +143,27 @@ structure LayerClassification (N : Network k d) : Prop where
 theorem classify_prefixes (N : Network k d) (hp : N.param.Pseudostable)
     (hl : ∀ l kind o, (Moves N kind o l ↔ prefixRate N.param l = 0) ∧
       (Fixes N kind o l ↔ 0 < prefixRate N.param l)) : LayerClassification N := by
-  sorry
+  have hr_nonneg : 0 ≤ N.param.r := hp.2.1
+  have zero_of_le (l j : Layer k) (hlj : l ≤ j) (hz : prefixRate N.param l = 0) :
+      prefixRate N.param j = 0 := by
+    exact le_antisymm ((prefixRate_antitone N.param hlj).trans_eq hz)
+      (hr_nonneg.trans (r_le_prefixRate N.param j))
+  refine ⟨?_, ?_, ?_⟩
+  · intro kind o
+    have hlast : Moves N kind o (Fin.last k) ↔ N.param.r = 0 := by
+      simpa only [prefixRate_last] using (hl (Fin.last k) kind o).1
+    refine ⟨⟨?_, fun hr => ⟨Fin.last k, hlast.mpr hr⟩⟩, hlast⟩
+    rintro ⟨l, hm⟩
+    rw [← prefixRate_last N.param]
+    exact zero_of_le l (Fin.last k) (Fin.le_last l) ((hl l kind o).1.mp hm)
+  · intro kind o
+    have hlast : Fixes N kind o (Fin.last k) ↔ 0 < N.param.r := by
+      simpa only [prefixRate_last] using (hl (Fin.last k) kind o).2
+    refine ⟨⟨fun hf => hlast.mp (hf (Fin.last k)), ?_⟩, hlast⟩
+    intro hr l
+    exact (hl l kind o).2.mpr (hr.trans_le (r_le_prefixRate N.param l))
+  · rintro l j hlj ⟨kind, o, hm⟩ kind' o'
+    exact (hl j kind' o').1.mpr (zero_of_le l j hlj ((hl l kind o).1.mp hm))
 
 /-- TP4 thm:main (1)–(5) [MP:146–178], with the NNGP recursion on the readout-only face. -/
 theorem classification (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
