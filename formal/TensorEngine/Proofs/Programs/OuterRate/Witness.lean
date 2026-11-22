@@ -113,26 +113,46 @@ private lemma gaussianMean_sharp {η : ℝ} (hη : 0 < η) :
   have hz := Rate.rateIdeal_summableRate.null hs
   exact (not_lt_of_ge (le_of_tendsto_of_tendsto' tendsto_const_nhds hz lower)) hp
 
+set_option maxHeartbeats 800000 in
 /-- P74 §8: allowing ε = η leaves a fixed positive Gaussian tail at every improved order. -/
 theorem nexort_scalar_rate_witness :
     RootRate gaussianMeanLaw gaussianMean ∧
     (∀ n : ℕ, 0 < n →
       (gaussianMeanLaw n).map (fun x => Real.sqrt n * gaussianMean n x) = gaussianReal 0 1) ∧
     ∀ η : ℝ, 0 < η → ¬ CompleteOrder gaussianMeanLaw (-(1 / 2 : ℝ) - η) gaussianMean := by
-  have hG : GaussianInputs gaussianMeanLaw := fun n => by
-    rw [gaussianMeanLaw, Measure.map_fst_prod, measure_univ, one_smul]
-  have hi : RootRate gaussianMeanLaw (fun _ x => ‖x.2‖) := by
-    have h0 (n : ℕ) (x : Input 2 0 n) : ‖x.2‖ = 0 := by
-      rw [show x.2 = 0 from Subsingleton.elim _ _, norm_zero]
-    simpa only [h0] using rootRate_zero gaussianMeanLaw
-  let f := fun q : (Fin 0 → ℝ) × (Fin (1 + 1) → ℝ) => firstColumn q.2
-  have hf : Limits.PLn f 1 0 := fun x y => by
-    simpa [f, firstColumn, Real.norm_eq_abs] using
-      (norm_le_pi_norm (x.2 - y.2) (Fin.castAdd 1 (0 : Fin 1))).trans (norm_snd_le (x - y))
-  have h := encoded_scalar_rate avgInputProgram.encoded hG hi 1 hf
-  have he (n : ℕ) (x : Input 2 0 n) : avgInputProgram.encoded.avg (K := 1) firstColumn x.2 n x.1 = gaussianMean n x :=
-    avg_of_completion avgInputProgram (x := (decodeVectorInput x).1) ⟨fun _ => rfl, rfl⟩ firstColumn x.2
   refine ⟨?_, fun _ hn => gaussianMean_scaled_law hn, fun _ hη => gaussianMean_sharp hη⟩
-  simpa only [f, he, gaussianMean_center, sub_zero] using h
+  -- The first marginal of the product law is the Gaussian matrix law at each width.
+  have hG : GaussianInputs (M := 2) (d := 0) gaussianMeanLaw := fun n =>
+    (measurePreserving_fst (μ := matsLaw 2 n) (ν := Measure.dirac (0 : Fin 0 → ℝ))).map_eq
+  letI : ∀ n : ℕ, IsProbabilityMeasure (gaussianMeanLaw n) := fun n =>
+    inferInstanceAs (IsProbabilityMeasure ((matsLaw 2 n).prod (Measure.dirac (0 : Fin 0 → ℝ))))
+  -- With no scalar coordinates the input norm is the zero process.
+  have hi : RootRate gaussianMeanLaw (fun _ x => ‖x.2‖) := by
+    have h0 : (fun (n : ℕ) (x : Input 2 0 n) => ‖x.2‖) = (fun _ _ => (0 : ℝ)) := by
+      funext n x
+      rw [show x.2 = 0 from Subsingleton.elim _ _, norm_zero]
+    exact (congrArg (RootRate gaussianMeanLaw) h0).mpr (rootRate_zero gaussianMeanLaw)
+  let f := fun q : (Fin 0 → ℝ) × (Fin (1 + 1) → ℝ) => firstColumn q.2
+  -- The coordinate difference is bounded first by the row norm, then by the product norm.
+  have hf : Limits.PLn f 1 0 := fun x y => by
+    simp only [pow_zero, one_mul]
+    calc
+      |f x - f y| = ‖(x.2 - y.2) (Fin.castAdd 1 (0 : Fin 1))‖ := (Real.norm_eq_abs _).symm
+      _ ≤ ‖x.2 - y.2‖ := norm_le_pi_norm (x.2 - y.2) (Fin.castAdd 1 (0 : Fin 1))
+      _ ≤ ‖x - y‖ := norm_snd_le (x - y)
+  -- Specialize the encoded rate to the first column at prefix one.
+  let e (n : ℕ) (x : Input 2 0 n) : ℝ :=
+    avgInputProgram.encoded.avg (K := 1) firstColumn x.2 n x.1 -
+      avgInputProgram.encoded.ketAvg (K := 1) firstColumn 0
+  have hr : RootRate gaussianMeanLaw e :=
+    encoded_scalar_rate (μ := gaussianMeanLaw) avgInputProgram.encoded hG hi 1 (f := f) hf
+  -- Decoding preserves the executed average, and its ket center is zero.
+  have he : e = gaussianMean := by
+    funext n x
+    have havg : avgInputProgram.encoded.avg (K := 1) firstColumn x.2 n x.1 = gaussianMean n x :=
+      avg_of_completion avgInputProgram (W := x.1) (x := (decodeVectorInput (M := 0) (V := 1) x).1)
+        ⟨fun _ => rfl, rfl⟩ (K := 1) firstColumn x.2
+    exact (congrArg₂ (fun a b : ℝ => a - b) havg gaussianMean_center).trans (sub_zero _)
+  exact (congrArg (RootRate gaussianMeanLaw) he).mp hr
 
 end TensorEngine.Programs.OuterRate

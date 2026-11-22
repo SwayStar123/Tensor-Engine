@@ -39,6 +39,34 @@ def shiftInput (n : ℕ) (ω : ShiftSpace) : VectorInput 1 1 1 n :=
 
 abbrev shiftTest (u : Fin (2 + 2) → ℝ) := u (Fin.natAdd 2 (1 : Fin 2))
 
+private lemma shiftInput_rate : ASRootRate shiftLaw (fun n ω => ‖(shiftInput n ω).2‖) := by
+  refine Eventually.of_forall fun ω ε hε => ?_
+  let a : ℝ := 1 + (ω.1 : ℝ)
+  -- At fixed sample the amplitude is constant, and the negative power tends to zero along ℕ.
+  have hpow : Tendsto (fun n : ℕ => (n : ℝ) ^ (-ε)) atTop (𝓝 0) :=
+    (tendsto_rpow_neg_atTop hε).comp tendsto_natCast_atTop_atTop
+  have h : Tendsto (fun n : ℕ => a * (n : ℝ) ^ (-ε)) atTop (𝓝 0) := by
+    simpa only [mul_zero] using hpow.const_mul a
+  apply h.congr'
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  -- The scalar vector is constant and its entry is nonnegative.
+  have ha : 0 ≤ a := add_nonneg zero_le_one ω.1.property.1
+  have hθ : 0 ≤ a * (n : ℝ) ^ (-(1 / 2 : ℝ)) := mul_nonneg ha (Real.rpow_nonneg hn'.le _)
+  have hnorm : ‖(shiftInput n ω).2‖ = a * (n : ℝ) ^ (-(1 / 2 : ℝ)) := by
+    change ‖fun _ : Fin 1 => a * (n : ℝ) ^ (-(1 / 2 : ℝ))‖ = _
+    rw [pi_norm_const, Real.norm_eq_abs, abs_of_nonneg hθ]
+  -- At positive widths the two half powers cancel in the scaled norm.
+  calc
+    a * (n : ℝ) ^ (-ε) =
+        a * ((n : ℝ) ^ ((1 / 2 : ℝ) - ε) * (n : ℝ) ^ (-(1 / 2 : ℝ))) := by
+      rw [← Real.rpow_add hn' ((1 / 2 : ℝ) - ε) (-(1 / 2 : ℝ)),
+        show (1 / 2 : ℝ) - ε + -(1 / 2 : ℝ) = -ε by ring]
+    _ = (n : ℝ) ^ ((1 / 2 : ℝ) - ε) * ‖(shiftInput n ω).2‖ := by
+      rw [hnorm]
+      exact mul_left_comm _ _ _
+
+set_option maxHeartbeats 1000000 in
 /-- The order-one register averages the Gaussian entries with a shared uniform shift of size n⁻¹ᐟ². -/
 theorem nexort_shifted_avg_rate_witness :
     shiftedAvgProgram.order 1 = 1 ∧
@@ -48,26 +76,19 @@ theorem nexort_shifted_avg_rate_witness :
   have hm (n : ℕ) : Measurable (shiftInput n) := by
     unfold shiftInput
     fun_prop
+  -- The Gaussian draw is evaluation at width n on the second product factor.
   have hg (n : ℕ) : (shiftLaw.map (shiftInput n)).map Prod.fst = primitiveLaw 1 1 n := by
     rw [Measure.map_map measurable_fst (hm n)]
     exact ((measurePreserving_eval_infinitePi (fun m => primitiveLaw 1 1 m) n).comp
       measurePreserving_snd).map_eq
-  have hi : ASRootRate shiftLaw (fun n ω => ‖(shiftInput n ω).2‖) := by
-    refine Eventually.of_forall fun ω ε hε => ?_
-    have h := ((tendsto_rpow_neg_atTop hε).comp tendsto_natCast_atTop_atTop).const_mul (1 + (ω.1 : ℝ))
-    rw [mul_zero] at h
-    apply h.congr'
-    filter_upwards [eventually_gt_atTop 0] with n hn
-    have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
-    have hθ := mul_nonneg (show 0 ≤ 1 + (ω.1 : ℝ) by linarith [ω.1.property.1])
-      (Real.rpow_nonneg hn'.le (-(1 / 2 : ℝ)))
-    simp only [shiftInput, pi_norm_const, Real.norm_eq_abs, abs_of_nonneg hθ]
-    rw [mul_left_comm ((n : ℝ) ^ ((1 / 2 : ℝ) - ε)), ← Real.rpow_add hn',
-      show (1 / 2 : ℝ) - ε + -(1 / 2 : ℝ) = -ε by ring]
+  -- Reading one coordinate of the row has Lipschitz constant one on the product.
   let f := fun q : (Fin 1 → ℝ) × (Fin (2 + 2) → ℝ) => shiftTest q.2
   have hf : Limits.PLn f 1 0 := fun x y => by
-    simpa [f, shiftTest, Real.norm_eq_abs] using
-      (norm_le_pi_norm (x.2 - y.2) (Fin.natAdd 2 (1 : Fin 2))).trans (norm_snd_le (x - y))
-  exact ⟨rfl, hi, nexort_scalar_rate_as shiftedAvgProgram shiftLaw shiftInput hm hg hi 2 hf⟩
+    rw [pow_zero, mul_one, one_mul]
+    exact (norm_le_pi_norm (x.2 - y.2) (Fin.natAdd 2 (1 : Fin 2))).trans (norm_snd_le (x - y))
+  -- Specialize the scalar rate theorem to the two-line prefix and this coordinate test.
+  have hAvg := nexort_scalar_rate_as shiftedAvgProgram shiftLaw shiftInput hm hg shiftInput_rate 2
+    (f := f) hf
+  exact ⟨rfl, shiftInput_rate, hAvg⟩
 
 end TensorEngine.Programs.OuterRate
