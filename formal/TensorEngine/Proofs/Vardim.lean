@@ -101,13 +101,18 @@ private lemma gaussian_coord_second_moment {d : ℕ} (m : EuclideanSpace ℝ (Fi
     (∫ z, z i ^ 2 ∂(multivariateGaussian m K)) = K i i + m i ^ 2 := by
   have hL : MemLp (fun z : EuclideanSpace ℝ (Fin d) => z i) 2 (multivariateGaussian m K) :=
     IsGaussian.memLp_dual _ (EuclideanSpace.proj i) 2 (by norm_num)
-  -- Project the Gaussian mean before expanding the diagonal covariance.
+  -- Project the Gaussian mean onto the same coordinate as the variance.
   have hm : (∫ z, z i ∂(multivariateGaussian m K)) = m i := by
-    change (∫ z, (EuclideanSpace.proj (𝕜 := ℝ) i) z ∂(multivariateGaussian m K)) = _
+    change (∫ z, (EuclideanSpace.proj (𝕜 := ℝ) i) z ∂(multivariateGaussian m K)) =
+      (EuclideanSpace.proj (𝕜 := ℝ) i) m
     rw [(EuclideanSpace.proj (𝕜 := ℝ) i).integral_comp_id_comm
       (IsGaussian.integrable_id (μ := multivariateGaussian m K)), integral_id_multivariateGaussian]
-  have h := (covariance_eq_sub hL hL).symm.trans (covariance_eval_multivariateGaussian (μ := m) hK i i)
-  simpa only [pow_two, hm] using sub_eq_iff_eq_add.mp h
+  -- Write the pointwise square under the integral before restoring the squared mean.
+  have hv := (variance_eq_sub hL).symm.trans (variance_eval_multivariateGaussian (μ := m) hK i)
+  change (∫ z, z i ^ 2 ∂(multivariateGaussian m K)) -
+    (∫ z, z i ∂(multivariateGaussian m K)) ^ 2 = K i i at hv
+  rw [hm] at hv
+  exact sub_eq_iff_eq_add.mp hv
 
 open Filter Topology MeasureTheory ProbabilityTheory VardimReal VardimReal.VarDimWitness in
 theorem cdc_bplike_plus_witness_identity_holds : cdc_bplike_plus_witness_identity := by
@@ -115,9 +120,16 @@ theorem cdc_bplike_plus_witness_identity_holds : cdc_bplike_plus_witness_identit
   have hBP : seeds.BPLike rd := by
     refine seeds.bplike_of_signed rd (fun _ => false) ?_ ?_ ?_ signed
     · intro c i
-      fin_cases c <;> simp [seeds, spec, rd]
+      -- The slot is the class index, so only class 1 carries a readout.
+      change rd (spec.mat c.val) = true → (if c = 0 then (1 : ℝ) else 0) = 0
+      fin_cases c
+      · intro h
+        change false = true at h
+        cases h
+      · exact fun _ => rfl
     · intro c i j h
-      obtain rfl : (i : Fin 1) = j := Subsingleton.elim _ _
+      -- Both coordinates in a class have the same readout label.
+      change rd (spec.mat c.val) ≠ rd (spec.mat c.val) at h
       exact (h rfl).elim
     · intro k hk hd
       interval_cases k <;> decide
@@ -145,20 +157,31 @@ theorem cdc_bplike_plus_witness_identity_holds : cdc_bplike_plus_witness_identit
     have hrowSq (c : Fin 2) (i : Fin 4) :
         (∫ u, u i ^ 2 ∂(seeds.rowLaw ρ c)) = seeds.rowCov ρ c i i + seeds.rowMean c i ^ 2 :=
       (hread c (fun u => u i ^ 2) (by fun_prop)).trans (hsq c i)
-    have hxMean : seeds.rowMean 0 0 = 1 := hc.mean_inputs 0 0 0
-    have hxVar : seeds.rowCov ρ 0 0 0 = 1 := (hc.inputs 0 0 0).trans (Matrix.one_apply_eq (0 : Fin 1))
+    -- Each class has one seed, placed at its class index in the four-slot row.
+    let s : Fin 1 := 0
+    have hseedVar (c : Fin 2) :
+        seeds.rowCov ρ c (Fin.castLE seeds.prefix_le c) (Fin.castLE seeds.prefix_le c) = 1 := calc
+      _ = (1 : Matrix (Fin 1) (Fin 1) ℝ) s s := hc.inputs c s s
+      _ = 1 := Matrix.one_apply_eq s
+    have hxMean : seeds.rowMean 0 0 = 1 := hc.mean_inputs 0 0 s
+    have hxVar : seeds.rowCov ρ 0 0 0 = 1 := hseedVar 0
     have hx : (∫ u, u 0 ^ 2 ∂(seeds.rowLaw ρ 0)) = 2 := by
       norm_num only [hrowSq 0 0, hxMean, hxVar]
     -- Both register 2 and the forward variance use the uncentered second moment of x.
     have hθ : seeds.encoded.alpha ρ 2 = 2 := (hm 2 (by decide)).trans hx
-    have hfwd : seeds.rowCov ρ 1 2 2 = 2 := by
-      rw [hc.matmuls 1 2 2 (by decide) (by decide),
-        if_pos (show spec.outputClass 2 = 1 ∧ spec.sameClass 2 2 from ⟨rfl, rfl, rfl⟩)]
-      change (1 / 1 : ℝ) * (∫ u, (1 * u 0) * (1 * u 0) ∂(seeds.rowLaw ρ 0)) = 2
-      simpa only [div_one, one_mul, pow_two] using hx
-    have hvMean : seeds.rowMean 1 1 = 0 := hc.mean_inputs 1 1 0
-    have hvVar : seeds.rowCov ρ 1 1 1 = 1 := (hc.inputs 1 0 0).trans (Matrix.one_apply_eq (0 : Fin 1))
-    have hmixed : seeds.rowCov ρ 1 1 2 = 0 := hc.mixed 1 0 2 (by decide)
+    -- On the output-class diagonal the covariance recursion integrates a squared input.
+    have hdiag (i : Fin 4) (hi : 2 ≤ i.val) :
+        seeds.rowCov ρ (spec.outputClass i) i i = spec.hatScale ρ i *
+          ∫ u, (spec.σ i * spec.φ i (fun b => seeds.encoded.alpha ρ b)
+            (fun t => u (Fin.castLE i.isLt.le t))) ^ 2 ∂(seeds.rowLaw ρ (spec.inputClass i)) := by
+      have hclass : spec.outputClass i = spec.outputClass i ∧ spec.sameClass i i := ⟨rfl, rfl, rfl⟩
+      simpa only [pow_two] using (hc.matmuls (spec.outputClass i) i i hi hi).trans (ite_eq_left hclass)
+    have hfwd : seeds.rowCov ρ 1 2 2 = 2 := calc
+      _ = (1 / 1 : ℝ) * (∫ u, (1 * u 0) ^ 2 ∂(seeds.rowLaw ρ 0)) := hdiag 2 (by decide)
+      _ = 2 := by simpa only [div_one, one_mul] using hx
+    have hvMean : seeds.rowMean 1 1 = 0 := hc.mean_inputs 1 1 s
+    have hvVar : seeds.rowCov ρ 1 1 1 = 1 := hseedVar 1
+    have hmixed : seeds.rowCov ρ 1 1 2 = 0 := hc.mixed 1 s 2 (by decide)
     -- The two class-1 coordinates form a Gaussian pair with zero covariance.
     have hpair : HasGaussianLaw (fun z : EuclideanSpace ℝ (Fin 4) => (z 1, z 2)) (γ 1) :=
       IsGaussian.hasGaussianLaw_id.map_fun
@@ -175,16 +198,15 @@ theorem cdc_bplike_plus_witness_identity_holds : cdc_bplike_plus_witness_identit
       norm_num only [hsq 1 1, hsq 1 2, hvVar, hvMean, hfwd, hc.mean_outputs 1 2 (by decide)]
     -- The transpose reads (1 + θ) v g₀ in class 1 and retains W's original fan-in.
     have hback : seeds.rowCov ρ 0 3 3 = 18 * r := by
-      rw [hc.matmuls 0 3 3 (by decide) (by decide),
-        if_pos (show spec.outputClass 3 = 0 ∧ spec.sameClass 3 3 from ⟨rfl, rfl, rfl⟩)]
-      let a := seeds.encoded.alpha ρ 2
-      change (r / 1) * (∫ u, (1 * ((1 + a) * u 1 * u 2)) * (1 * ((1 + a) * u 1 * u 2))
-        ∂(seeds.rowLaw ρ 1)) = 18 * r
-      have hfactor (x y : ℝ) : ((1 + a) * x * y) * ((1 + a) * x * y) = 9 * (x ^ 2 * y ^ 2) := by
-        rw [show a = 2 from hθ]
+      have hfactor (x y : ℝ) :
+          ((1 + seeds.encoded.alpha ρ 2) * x * y) ^ 2 = 9 * (x ^ 2 * y ^ 2) := by
+        rw [hθ]
         ring
-      simp only [div_one, one_mul, hfactor, integral_const_mul, hprod]
-      ring
+      calc
+        _ = (r / 1) * (∫ u, (1 * ((1 + seeds.encoded.alpha ρ 2) * u 1 * u 2)) ^ 2
+            ∂(seeds.rowLaw ρ 1)) := hdiag 3 (by decide)
+        _ = r * (9 * 2) := by simp only [div_one, one_mul, hfactor, integral_const_mul, hprod]
+        _ = 18 * r := by ring
     refine ⟨hc, hθ, hfwd, hback, (hm 4 le_rfl).trans ?_⟩
     -- The terminal register is the second moment of the centered transpose output.
     change (∫ u, u 3 ^ 2 ∂(seeds.rowLaw ρ 0)) = 18 * r
