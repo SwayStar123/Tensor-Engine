@@ -27,41 +27,71 @@ structure BackwardPass (α : Type) (b : ℕ) where
   adjoint : Fin b → Fin uses → α
   vector : Fin b → Fin vectors → α
 
-variable {M d k b : ℕ} (P : RowProgram M d) (B : BackwardPass (Signal (d + k)) b)
-
-def matrixGradient {n : ℕ} (q : Draw M d n) (a : Fin b) (w : Fin B.matrices)
-    (i j : Fin n) : ℝ :=
-  (∑ s : Fin B.uses, if B.owner s = w then
-    (B.adjoint a s).val (P.row k q i) * (B.source a s).val (P.row k q j) else 0) / n
-
-def vectorGradient {n : ℕ} (q : Draw M d n) (a : Fin b) (v : Fin B.vectors) (i : Fin n) : ℝ :=
-  (B.vector a v).val (P.row k q i) / Real.sqrt n
-
-/-- Gram of the finite gradients with respect to the factored trainable parameters [M:345-347]. -/
-def empirical {n : ℕ} (q : Draw M d n) : Matrix (Fin b) (Fin b) ℝ := fun a a' =>
-  (∑ w, ∑ i, ∑ j, matrixGradient P B q a w i j * matrixGradient P B q a' w i j) +
-    ∑ v, ∑ i, vectorGradient P B q a v i * vectorGradient P B q a' v i
-
 def assemble {u m v : ℕ} (owner : Fin u → Fin m) (D C : Fin u → Fin u → ℝ) (V : Fin v → ℝ) : ℝ :=
   (∑ s, ∑ t, if owner s = owner t then D s t * C s t else 0) + ∑ j, V j
 
-/-- Shared weights contribute all ordered pairs of uses in TP2's `eqn:NTKlimit` [M:382-384]. -/
-def contraction {α : Type} {b : ℕ} (B : BackwardPass α b) (pair : α → α → ℝ) (a a' : Fin b) : ℝ :=
-  assemble B.owner (fun s t => pair (B.adjoint a s) (B.adjoint a' t))
-    (fun s t => pair (B.source a s) (B.source a' t)) (fun v => pair (B.vector a v) (B.vector a' v))
+/-- Physical axes of the trainable tensors in [M:340-365]. -/
+structure Axes (C : Type) (m v : ℕ) where
+  dst : Fin m → C
+  src : Fin m → C
+  vec : Fin v → C
+
+namespace Axes
+
+variable {α C : Type} {b m v : ℕ}
+
+abbrev Parameter (A : Axes C m v) (N : C → ℕ) :=
+  (Σ w : Fin m, Fin (N (A.dst w)) × Fin (N (A.src w))) ⊕ (Σ j : Fin v, Fin (N (A.vec j)))
+
+variable (B : BackwardPass α b) (A : Axes C B.matrices B.vectors)
+
+def coordinate (N : C → ℕ) (read : (c : C) → Fin (N c) → α → ℝ) (a : Fin b) :
+    A.Parameter N → ℝ
+  | .inl ⟨w, i, j⟩ =>
+    (∑ s, if B.owner s = w then
+      read (A.dst w) i (B.adjoint a s) * read (A.src w) j (B.source a s) else 0) /
+      (Real.sqrt (N (A.dst w)) * Real.sqrt (N (A.src w)))
+  | .inr ⟨v, i⟩ => read (A.vec v) i (B.vector a v) / Real.sqrt (N (A.vec v))
+
+/-- Shared parameters contribute all ordered pairs of uses on their physical axes [M:382-384]. -/
+def contraction (pair : C → α → α → ℝ) (a a' : Fin b) : ℝ :=
+  assemble B.owner (fun s t => pair (A.dst (B.owner s)) (B.adjoint a s) (B.adjoint a' t))
+    (fun s t => pair (A.src (B.owner s)) (B.source a s) (B.source a' t))
+    (fun v => pair (A.vec v) (B.vector a v) (B.vector a' v))
+
+end Axes
+
+/-- Factor the finite Gram in physical parameter coordinates, including rectangular and empty blocks. -/
+theorem empirical_eq_contraction {α C : Type} {b : ℕ} (B : BackwardPass α b)
+    (A : Axes C B.matrices B.vectors) (N : C → ℕ) (read : (c : C) → Fin (N c) → α → ℝ)
+    (a a' : Fin b) :
+    (∑ j, Axes.coordinate B A N read a j * Axes.coordinate B A N read a' j) =
+      Axes.contraction B A (fun c x y =>
+        Rates.meanProd (N c) (fun i => read c i x) (fun i => read c i y)) a a' := by
+  sorry
+
+variable {M d k b : ℕ} (P : RowProgram M d) (B : BackwardPass (Signal (d + k)) b)
+
+private abbrev squareAxes (m v : ℕ) : Axes Unit m v := ⟨fun _ => (), fun _ => (), fun _ => ()⟩
+
+abbrev Parameter (m v n : ℕ) := (squareAxes m v).Parameter (fun _ => n)
+
+def coordinate {n : ℕ} (q : Draw M d n) (a : Fin b) : Parameter B.matrices B.vectors n → ℝ :=
+  Axes.coordinate B (squareAxes _ _) (fun _ => n) (fun _ i f => f.val (P.row k q i)) a
+
+def empirical {n : ℕ} (q : Draw M d n) (a a' : Fin b) : ℝ :=
+  ∑ j, coordinate P B q a j * coordinate P B q a' j
+
+def contraction {α : Type} {b : ℕ} (B : BackwardPass α b) (pair : α → α → ℝ) :=
+  Axes.contraction B (squareAxes _ _) (fun _ => pair)
 
 def samplePair {n : ℕ} (q : Draw M d n) (x y : Signal (d + k)) : ℝ :=
   Rates.meanProd n (fun i => x.val (P.row k q i)) (fun i => y.val (P.row k q i))
 
 def limitPair (x y : Signal (d + k)) : ℝ := P.meanTest (fun u => x.val u * y.val u)
 
-/-- Factor the executed weight-gradient Gram before taking limits [M:359-365]. -/
-theorem empirical_eq_contraction {n : ℕ} (q : Draw M d n) (a a' : Fin b) :
-    empirical P B q a a' = contraction B (samplePair P q) a a' := by
-  sorry
-
 variable {ro : Fin d → Bool} (hb : P.BackpropLike ro k)
-  (hφ : ∀ t, Programs.Measurable.PolyBounded (P.φ t))
+  (hφ : ∀ t < k, Programs.Measurable.PolyBounded (P.φ t))
   {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) (q : ∀ n, Ω → Draw M d n)
   (hq : GaussianDraws (fun _ => ν) P.μ P.S q)
 
@@ -80,39 +110,30 @@ theorem contraction_ae (h : ∀ x y : Signal (d + k), ∀ᵐ ω ∂ν,
   sorry
 
 include hb hφ hq in
-/-- TP2 `cor:NTKConvergence` [M:651-660], for a finite batch's BP-like gradient program [F:201-214]. -/
+/-- The Gram assembled from the BP-like tape converges on every coupling [F:201-214]. -/
 theorem bplike_ntk_at_init :
     ∀ᵐ ω ∂ν, ∀ a a', Tendsto (fun n => empirical P B (q n ω) a a') atTop
       (𝓝 (contraction B (limitPair P) a a')) :=
   contraction_ae P B ν q (signal_pair_ae P hb hφ ν q hq)
-
-/-- An embedding matrix of fixed fan-in contributes one vector block per input coordinate. -/
-abbrev Parameter (m v n : ℕ) := Idx m n ⊕ (Fin v × Fin n)
-
-def coordinate {n : ℕ} (z : Draw M d n) (a : Fin b) :
-    Parameter B.matrices B.vectors n → ℝ
-  | .inl (m,i,j) => matrixGradient P B z a m i j
-  | .inr (v,i) => vectorGradient P B z a v i
 
 /-- The interpretation of a backward program as a derivative is a finite-width chain-rule identity [M:345-365]. -/
 theorem tangentKernel_eq_empirical {n : ℕ} {u : Parameter B.matrices B.vectors n → ℝ}
     {f : (Parameter B.matrices B.vectors n → ℝ) → Fin b → ℝ} {z : Draw M d n}
     (h : ∀ a j, gradient f u a j = coordinate P B z a j) (a a' : Fin b) :
     tangentKernel f u a a' = empirical P B z a a' := by
-  classical
-  simp only [tangentKernel, h, Fintype.sum_sum_type, Fintype.sum_prod_type, coordinate, empirical]
+  simp only [tangentKernel, h, empirical]
 
 include hb hφ hq in
 /-- TP2 `cor:NTKConvergence` [M:651-660] for a network represented by its forward and reverse program. -/
 theorem network_ntk_at_init
     (f : ∀ n, (Parameter B.matrices B.vectors n → ℝ) → Fin b → ℝ)
     (u : ∀ n, Ω → Parameter B.matrices B.vectors n → ℝ)
-    (hgrad : ∀ n, ∀ᵐ ω ∂ν, ∀ a j, gradient (f n) (u n ω) a j = coordinate P B (q n ω) a j) :
+    (hgrad : ∀ n, ∀ᵐ ω ∂ν, ∀ a, HasCoordinates (fun w => f n w a) (u n ω) (coordinate P B (q n ω) a)) :
     ∀ᵐ ω ∂ν, ∀ a a', Tendsto (fun n => tangentKernel (f n) (u n ω) a a') atTop
       (𝓝 (contraction B (limitPair P) a a')) := by
   filter_upwards [ae_all_iff.2 hgrad, bplike_ntk_at_init P B hb hφ ν q hq] with ω hg hK
   intro a a'
   exact (hK a a').congr' (Filter.Eventually.of_forall fun n =>
-    (tangentKernel_eq_empirical P B (hg n) a a').symm)
+    (tangentKernel_eq_empirical P B (fun i j => (hg n i).gradient_eq j) a a').symm)
 
 end TensorEngine.TPCor.NTK

@@ -2,7 +2,7 @@ import TensorEngine.Proofs.TPCor.GaussianInnovation
 import TensorEngine.Proofs.NoRank.Initial.Program
 import TensorEngine.Proofs.Programs.Initial.BPLike
 import TensorEngine.Proofs.Programs.Measurable.Master
-import TensorEngine.Proofs.Programs.Rate.Ideal
+import TensorEngine.Proofs.Programs.Rate.CvI
 import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open MeasureTheory Filter Topology
@@ -17,7 +17,8 @@ open Programs.NoRank.Initial (Draw GaussianDraws)
 
 /-- Moment-free instructions after inlining LinComb, with the joint Gaussian input row of TP1 [L:403]. -/
 structure RowProgram (M d : ℕ) where
-  mat : ℕ → Fin M
+  /-- The last index is the virtual zero matrix of the IV evaluator. -/
+  mat : ℕ → Fin (M + 1)
   tr : ℕ → Bool
   σ : ℕ → ℝ
   φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ
@@ -30,35 +31,36 @@ namespace RowProgram
 
 variable {M d : ℕ} (P : RowProgram M d)
 
+def scale (j : ℕ) : ℝ := if P.mat j = Fin.last M then 0 else P.σ j
+
 abbrev row (k : ℕ) {n : ℕ} (q : Draw M d n) (i : Fin n) : Fin (d + k) → ℝ :=
-  Fin.append (q.1 i) (IV.gvarsV P.mat P.tr P.σ (IV.liftV P.φ) IV.zeroV n q.1 k q.2 i)
+  Fin.append (q.1 i) (IV.gvarsV P.mat P.tr P.scale (IV.liftV P.φ) IV.zeroV n q.1 k (NoRank.Initial.zeroExtend q.2) i)
 
 abbrev gaussianRow (k : ℕ) :=
-  IV.zBP P.mat P.tr P.σ P.φ P.μ (CFC.sqrt P.S) k
+  IV.zBP P.mat P.tr P.scale P.φ P.μ (CFC.sqrt P.S) k
 
 def meanTest {k : ℕ} (f : (Fin (d + k) → ℝ) → ℝ) : ℝ :=
   ∫ z, f (P.gaussianRow k z) ∂stdPi (d + k)
 
 abbrev encodedLaw (k : ℕ) :=
-  Programs.Measurable.limLaw (IV.encMat P.mat d) (IV.encTr P.tr d) (IV.encSig P.σ d)
+  Programs.Measurable.limLaw (IV.encMat P.mat d) (IV.encTr P.tr d) (IV.encSig P.scale d)
     (IV.encPhiP P.μ (CFC.sqrt P.S) P.φ) (d + k)
 
 def regressionMean {k : ℕ} (f : (Fin (d + k) → ℝ) → ℝ) : ℝ :=
   ∫ u, f (IV.encRow P.μ (CFC.sqrt P.S) u k) ∂P.encodedLaw k
 
 def TestRate {k : ℕ} (f : (Fin (d + k) → ℝ) → ℝ) (c : ℝ) : Prop :=
-  ∀ ε > 0, Rate.InvSqRate fun n => IV.ivLaw M n P.μ P.S
-    {q | ε ≤ |(∑ i, f (P.row k q i)) / n - c|}
+  Rate.CvI Rate.InvSqRate (fun n => IV.ivLaw M n P.μ P.S) (fun n q => (∑ i, f (P.row k q i)) / n) c
 
 /-- The fresh-matrix input encoding transports P76 Thm B to TP1's correlated initial vectors [L:403,490]. -/
-theorem controlled_test_rate (htr : ∀ k, P.tr k = false)
-    (hφ : ∀ k, Programs.Measurable.Controlled (P.φ k)) {k : ℕ}
+theorem controlled_test_rate {k : ℕ} (htr : ∀ j < k, P.tr j = false)
+    (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j))
     {f : (Fin (d + k) → ℝ) → ℝ} (hm : Measurable f) (hf : Programs.Measurable.Controlled f) :
     P.TestRate f (P.regressionMean f) := by
   sorry
 
 /-- P76 Thm A with the input-vector encoding of TP2 [F:191-214]. -/
-theorem polynomial_test_rate (hφ : ∀ k, Programs.Measurable.PolyBounded (P.φ k)) {k : ℕ}
+theorem polynomial_test_rate {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j))
     {f : (Fin (d + k) → ℝ) → ℝ} (hm : Measurable f) (hf : Programs.Measurable.PolyBounded f) :
     P.TestRate f (P.regressionMean f) := by
   sorry
@@ -71,12 +73,12 @@ structure BackpropLike (ro : Fin d → Bool) (k : ℕ) : Prop where
 
 abbrev encMat := IV.encMat P.mat d
 abbrev encTr := IV.encTr P.tr d
-abbrev encScale := IV.encSig P.σ d
+abbrev encScale := IV.encSig P.scale d
 abbrev encGate := IV.encPhiP P.μ (CFC.sqrt P.S) P.φ
 
 /-- Pulling a Borel gate back through the input factor preserves subquadratic growth (P76 (6.1)-(6.5)). -/
-theorem encoded_moments (hφ : ∀ j, Programs.Measurable.Controlled (P.φ j)) :
-    (∀ j, Measurable (P.encGate j)) ∧ ∀ j t, t ≤ j →
+theorem encoded_moments {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j)) :
+    (∀ j, Measurable (P.encGate j)) ∧ ∀ j < d + k, ∀ t ≤ j,
       MemLp (inp P.encScale P.encGate j t) 2 (choleskyLaw P.encMat P.encTr P.encScale P.encGate j) := by
   sorry
 
@@ -87,49 +89,54 @@ theorem decode_measurable (k : ℕ) :
   exact hpl.continuous.measurable
 
 theorem decoded_gaussian (k : ℕ) (hm : ∀ j, Measurable (P.encGate j))
-    (h₂ : ∀ j t, t ≤ j →
+    (h₂ : ∀ j < d + k, ∀ t ≤ j,
       MemLp (inp P.encScale P.encGate j t) 2 (choleskyLaw P.encMat P.encTr P.encScale P.encGate j))
     (ho : ∀ j < d + k, OppositeOrthogonal P.encMat P.encTr P.encScale P.encGate j) :
     (P.encodedLaw k).map (fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) =
       (stdPi (d + k)).map (P.gaussianRow k) := by
   have h := regression_law_eq_cholesky P.encMat P.encTr P.encScale P.encGate hm (d + k)
-    (fun j _ => h₂ j) ho
+    h₂ ho
   unfold encodedLaw
   rw [h]
   unfold choleskyLaw
   exact Measure.map_map (P.decode_measurable k) (continuous_mv _).measurable
 
 /-- The forward regression recursion is the Cholesky Gaussian recursion, including zero pivots (P76 (6.6), TP1 [L:466]). -/
-theorem forward_row_law (htr : ∀ k, P.tr k = false)
-    (hφ : ∀ k, Programs.Measurable.Controlled (P.φ k)) (k : ℕ) :
+theorem forward_row_law {k : ℕ} (htr : ∀ j < k, P.tr j = false)
+    (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j)) :
     (P.encodedLaw k).map (fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) =
       (stdPi (d + k)).map (P.gaussianRow k) := by
   obtain ⟨hm, h₂⟩ := P.encoded_moments hφ
   apply P.decoded_gaussian k hm h₂
-  have htr' (j : ℕ) : P.encTr j = false := by simp [encTr, IV.encTr, htr]
-  have ho : Programs.Measurable.OneOrientation P.encMat P.encTr := fun j l _ => (htr' j).trans (htr' l).symm
-  intro j _ t ht
-  exact (Programs.Measurable.cls_ne_oppClass ho t j (Programs.Measurable.mem_retained_iff.mp ht).2.1).elim
+  have htr' (j : ℕ) (hj : j < d + k) : P.encTr j = false := by
+    by_cases h : j < d
+    · exact IV.encTr_lt P.tr h
+    · exact (IV.encTr_ge P.tr (show d ≤ j by omega)).trans (htr _ (by omega))
+  intro j hj t ht
+  obtain ⟨htj, he, _⟩ := Programs.Measurable.mem_retained_iff.mp ht
+  rw [cls_fwd P.encMat P.encTr (htr' t (htj.trans hj))] at he
+  have hop : oppClass P.encMat P.encTr j = bClass (P.encMat j) := by simp [oppClass, htr' j hj]
+  exact (fClass_ne_bClass _ _ (he.trans hop)).elim
 
 theorem polynomial_controlled {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hf : Programs.Measurable.PolyBounded f) :
     Programs.Measurable.Controlled f := by
   sorry
 
-theorem encoded_polynomial (hφ : ∀ j, Programs.Measurable.PolyBounded (P.φ j)) :
-    ∀ j, Programs.Measurable.PolyBounded (P.encGate j) := by
+theorem encoded_polynomial {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j)) :
+    ∀ j < d + k, Programs.Measurable.PolyBounded (P.encGate j) := by
   sorry
 
 /-- Joint sign symmetry kills the opposite-orientation regression in TP2's Gaussian recursion [F:179-189]. -/
-theorem backprop_row_law (hφ : ∀ k, Programs.Measurable.PolyBounded (P.φ k))
-    {ro : Fin d → Bool} {k : ℕ} (hb : P.BackpropLike ro k) :
+theorem backprop_row_law {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j))
+    {ro : Fin d → Bool} (hb : P.BackpropLike ro k) :
     (P.encodedLaw k).map (fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) =
       (stdPi (d + k)).map (P.gaussianRow k) := by
-  obtain ⟨hm,h₂⟩ := P.encoded_moments (fun j => polynomial_controlled (hφ j))
+  obtain ⟨hm, h₂⟩ := P.encoded_moments (fun j hj => polynomial_controlled (hφ j hj))
   have hB := IV.bplike_enc P.mat P.tr P.φ hb.centered (IV.sqrt_block ro hb.independent) hb.parity
   apply P.decoded_gaussian k hm h₂
   intro j hj
-  exact opposite_orthogonal_of_parity P.encMat P.encTr P.encScale P.encGate hm (P.encoded_polynomial hφ)
-    (IV.encRd ro) (fun t ht => hB t (lt_of_lt_of_le ht hj))
+  exact opposite_orthogonal_of_parity P.encMat P.encTr P.encScale P.encGate hm
+    (fun t ht => P.encoded_polynomial hφ t (ht.trans_lt hj)) (IV.encRd ro) (fun t ht => hB t (lt_of_lt_of_le ht hj))
 
 theorem regressionMean_eq {k : ℕ} {f : (Fin (d + k) → ℝ) → ℝ} (hf : Measurable f)
     (h : (P.encodedLaw k).map (fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) =

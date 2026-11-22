@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.CLT.GramPositive
 import TensorEngine.Proofs.NoRank.Initial.Master
+import TensorEngine.Proofs.Programs.Rate.CvI
 
 open MeasureTheory Matrix Filter Topology
 
@@ -11,7 +12,7 @@ open Programs Programs.NoRank.Initial
 
 variable {ι : ℕ → Type} [∀ n, Fintype (ι n)]
 
-/-- An initialization observable computed by an actual scalar register of a finite NETSOR⊤⁺ program. -/
+/-- An initialization observable computed by a Moment or averaged terminal test [T:1014-1027]. -/
 structure MomentEncoding (Y : ∀ n, (ι n → ℝ) → ℝ) where
   matrices : ℕ
   seeds : ℕ
@@ -28,7 +29,7 @@ structure MomentEncoding (Y : ∀ n, (ι n → ℝ) → ℝ) where
   execution : ∀ n w, prog.eval read 0 (q n w) = Y n w
 
 def CompleteLimit (Y : ∀ n, (ι n → ℝ) → ℝ) (c : ℝ) : Prop :=
-  ∀ ε > 0, Rate.SummableRate fun n => stdG (ι n) {w | ε ≤ |Y n w - c|}
+  Rate.CvI Rate.SummableRate (fun n => stdG (ι n)) Y c
 
 /-- TP2b [T:1014-1027] applied to an executed statistic through the existing rank-free IV Master Theorem. -/
 theorem encoded_moment_limit {Y : ∀ n, (ι n → ℝ) → ℝ} (E : MomentEncoding Y) :

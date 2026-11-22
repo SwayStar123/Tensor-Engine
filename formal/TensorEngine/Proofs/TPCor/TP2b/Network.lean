@@ -18,6 +18,19 @@ structure Network (d s e v M K : ℕ) where
   last : Test 0 (s + v) K
   trainVector : Fin v → Bool
 
+/-- A matrix-free body with one seed-row Moment and a terminal feature [T:566,937-951]. -/
+def oneMomentNetwork {d s e : ℕ} (embed : Fin s → Fin e)
+    (moment : (Fin (s + 0) → ℝ) → ℝ) (last : Test 0 (s + 0) 0) : Network d s e 0 0 0 where
+  embed := embed
+  body := {
+    mat := fun _ => none
+    tr := fun _ => false
+    σ := fun _ => 0
+    φ := fun _ _ _ => 0
+    ψ := fun k _ u => moment (fun i => u (Fin.castAdd k i)) }
+  last := last
+  trainVector := Fin.elim0
+
 abbrev Parameters (d e v M n : ℕ) :=
   (Fin e × Fin n × Fin d) ⊕ (Idx M n ⊕ ((Fin v × Fin n) ⊕ Fin n))
 

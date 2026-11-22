@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.General.BPLikeDefs
 import TensorEngine.Proofs.Programs.Kernel
 import TensorEngine.Proofs.Programs.Measurable.Master
 
@@ -24,10 +25,12 @@ def OppositeOrthogonal (j : ℕ) : Prop :=
 
 /-- One singular-or-nonsingular regression step of [L:466,F:179-189] on the retained population basis. -/
 theorem gaussian_innovation_step (hm : ∀ j, Measurable (φ j)) (j : ℕ)
-    (h₂ : ∀ t ≤ j, MemLp (inp σ φ j t) 2 (choleskyLaw mat tr σ φ j))
-    (horth : OppositeOrthogonal mat tr σ φ j) :
+    (h₂ : ∀ t ≤ j, MemLp (inp σ φ j t) 2 (choleskyLaw mat tr σ φ j)) :
     let γ := choleskyLaw mat tr σ φ j
-    (γ.prod (gaussianReal 0 1)).map (stepRow mat tr σ φ γ) = choleskyLaw mat tr σ φ (j + 1) := by
+    let γ' := choleskyLaw mat tr σ φ (j + 1)
+    (∀ t : Fin (j + 1), (∫ u, u (Fin.last j) * u t ∂γ') =
+      if cls mat tr j = cls mat tr t then popGram σ φ γ j t else 0) ∧
+    (OppositeOrthogonal mat tr σ φ j → (γ.prod (gaussianReal 0 1)).map (stepRow mat tr σ φ γ) = γ') := by
   sorry
 
 theorem regression_law_eq_cholesky (hm : ∀ j, Measurable (φ j)) (k : ℕ)
@@ -43,11 +46,11 @@ theorem regression_law_eq_cholesky (hm : ∀ j, Measurable (φ j)) (k : ℕ)
     have hk := ih (fun j hj => h₂ j (Nat.lt_succ_of_lt hj))
       (fun j hj => ho j (Nat.lt_succ_of_lt hj))
     rw [limLaw, hk]
-    exact gaussian_innovation_step mat tr σ φ hm k (h₂ k k.lt_succ_self) (ho k k.lt_succ_self)
+    exact (gaussian_innovation_step mat tr σ φ hm k (h₂ k k.lt_succ_self)).2 (ho k k.lt_succ_self)
 
 /-- Simultaneous readout sign reversal makes each opposite output times the new residual odd [F:157-165]. -/
 theorem opposite_orthogonal_of_parity (hm : ∀ j, Measurable (φ j))
-    (hφ : ∀ j, Programs.Measurable.PolyBounded (φ j)) (rd : Fin m → Bool) {k : ℕ}
+    {k : ℕ} (hφ : ∀ j ≤ k, Programs.Measurable.PolyBounded (φ j)) (rd : Fin m → Bool)
     (hb : BPLike mat tr φ rd (k + 1)) : OppositeOrthogonal mat tr σ φ k := by
   sorry
 

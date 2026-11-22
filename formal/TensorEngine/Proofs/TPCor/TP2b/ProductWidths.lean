@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.CLT.GaussianMixture
-import TensorEngine.Proofs.Programs.Training.Defs
+import TensorEngine.Proofs.TPCor.TP2b.Network
 import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -10,17 +10,16 @@ namespace TensorEngine.TPCor.TP2b
 
 open Programs
 
-abbrev OneLayerDraw (n : ℕ) := (Fin (n + 1) → ℝ) × (Fin (n + 1) → ℝ)
+private def constantNetwork : Network 1 1 1 0 0 0 :=
+  oneMomentNetwork id (fun _ => 0) (fun _ _ => 1)
 
-def oneLayerLaw (n : ℕ) : Measure (OneLayerDraw n) := (stdPi (n + 1)).prod (stdPi (n + 1))
+abbrev OneLayerDraw (n : ℕ) := Parameters 1 1 0 0 (n + 1) → ℝ
 
-instance (n : ℕ) : IsProbabilityMeasure (oneLayerLaw n) := by
-  unfold oneLayerLaw
-  infer_instance
+abbrev oneLayerLaw (n : ℕ) := stdG (Parameters 1 1 0 0 (n + 1))
 
-/-- The input and output matrices are both sampled and trainable in this instance of [T:581-588]. -/
+/-- Both physical layers train in this instance of [T:581-588]. -/
 def constantFeatureOutput (n : ℕ) (u : OneLayerDraw n) : ℝ :=
-  Training.out (fun _ => 1) (1 / Real.sqrt (n + 1 : ℕ)) (fun i (_ : Fin 1) => u.1 i) u.2 (fun _ => 1)
+  output constantNetwork u (fun _ _ => 1)
 
 theorem constant_feature_law (n : ℕ) :
     (oneLayerLaw n).map (constantFeatureOutput n) = gaussianReal 0 1 := by

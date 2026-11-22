@@ -16,7 +16,8 @@ variable {φ Dφ : ℝ → ℝ} (h : Activation φ Dφ) (x : Fin b → Fin d →
 
 include h in
 theorem gradient_gram_identity (n : ℕ) :
-    ∀ᵐ u ∂stdG (Param L d n), ∀ i j, tangentKernel (output φ) u (x i) (x j) =
+    ∀ᵐ u ∂stdG (Param L d n), (∀ i, DifferentiableAt ℝ (fun w => output φ w (x i)) u) ∧
+      ∀ i j, tangentKernel (output φ) u (x i) (x j) =
       activationGram φ u x (L + 1) i j + ∑ s : Fin (L + 1),
         (activationGram φ u x s i j + 1) * deltaGram φ Dφ u x (L - s) i j := by
   sorry
@@ -44,7 +45,7 @@ theorem mlp_ntk_at_init :
     intro n
     have he := gradient_gram_identity (L := L) h x n
     rw [← hlaw n] at he
-    exact ae_of_ae_map (hm n).aemeasurable he
+    exact ae_of_ae_map (hm n).aemeasurable (he.mono fun _ hu => hu.2)
   have hC := ae_all_iff.2 fun s : Fin (L + 2) => ae_all_iff.2 fun i : Fin b =>
     ae_all_iff.2 fun j : Fin b => activation_gram_ae h x ν w hm hlaw s (by omega) i j
   have hD := ae_all_iff.2 fun r : Fin (L + 1) => ae_all_iff.2 fun i : Fin b =>

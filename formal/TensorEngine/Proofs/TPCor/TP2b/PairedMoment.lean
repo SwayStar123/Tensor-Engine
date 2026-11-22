@@ -41,9 +41,26 @@ def PairedMoment.draw (u w : I n → ℝ) : Draw (M + M) E.seeds n :=
 
 def PairedMoment.eval (u w : I n → ℝ) : ℝ := E.prog.eval E.read 0 (E.draw u w)
 
-/-- Relabel both matrix blocks to the same symbols before applying the IV master theorem on the diagonal. -/
+def PairedMoment.diagonalProgram : Program M E.seeds 0 where
+  mat k := (E.prog.mat k).map (Fin.addCases (motive := fun _ => Fin M) id id)
+  tr := E.prog.tr
+  σ := E.prog.σ
+  φ := E.prog.φ
+  ψ := E.prog.ψ
+
+def PairedMoment.diagonalDraw (w : I n → ℝ) : Draw M E.seeds n :=
+  ((E.draw w w).1, fun j => w (.inr (.inl j)))
+
+def PairedMoment.diagonalLoading : Matrix (Fin E.seeds) (RowKey d e v) ℝ :=
+  fun a j => E.loading a false j + E.loading a true j
+
+/-- One physical draw preserves every diagonal read, including the powers used by the reference event. -/
 theorem diagonal_encoding :
-    Nonempty (MomentEncoding (fun n (w : I n → ℝ) => E.eval w w)) := by
+    GaussianDraws (fun n => stdG (I n)) 0 (E.diagonalLoading * E.diagonalLoading.transpose)
+      (fun n w => E.diagonalDraw (n := n) w) ∧
+    (∀ j < E.horizon, Joint (E.diagonalProgram.input j)) ∧
+    ∀ n (w : I n → ℝ) (o : Readout 0 E.seeds E.horizon),
+      E.diagonalProgram.eval o 0 (E.diagonalDraw w) = E.prog.eval o 0 (E.draw w w) := by
   sorry
 
 def sqDist {ι : Type*} [Fintype ι] (u w : ι → ℝ) : ℝ := ∑ i, (u i - w i) ^ 2
