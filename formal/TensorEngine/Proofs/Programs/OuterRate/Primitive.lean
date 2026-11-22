@@ -75,16 +75,19 @@ variable {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasu
 include hm hμ hi
 
 private lemma process_lift :
-    let λ₀ := ρ.prod (Measure.infinitePi fun m => matsLaw (V + 1) m)
+    let extensionLaw := ρ.prod (Measure.infinitePi fun m => matsLaw (V + 1) m)
     ∃ Y : ∀ n, Ω × (∀ m, Residual V m) → Input ((M + 1) + V) d n,
-      (∀ n, Measurable (Y n)) ∧ GaussianInputs (fun n => λ₀.map (Y n)) ∧
-      ASRootRate λ₀ (fun n z => ‖(Y n z).2‖) ∧
+      (∀ n, Measurable (Y n)) ∧ GaussianInputs (fun n => extensionLaw.map (Y n)) ∧
+      ASRootRate extensionLaw (fun n z => ‖(Y n z).2‖) ∧
       ∀ n z, Completes (Y n z).1 (X n z.1).1 ∧ (Y n z).2 = (X n z.1).2 := by
+  -- The first coordinate of the input has the primitive Gaussian law at each width.
   have hg (n : ℕ) : MeasurePreserving (fun ω => (X n ω).1) ρ (primitiveLaw M V n) :=
     ⟨(hm n).fst, (Measure.map_map measurable_fst (hm n)).symm.trans (hμ n)⟩
   obtain ⟨W, hW, hmatch⟩ := lift_gaussian_vector_process hg
+  -- Pair each completed matrix draw with the scalars from the same original sample.
   let Y (n : ℕ) (z : Ω × (∀ m, Residual V m)) : Input ((M + 1) + V) d n := (W n z, (X n z.1).2)
   have hY (n : ℕ) : Measurable (Y n) := (hW n).measurable.prodMk ((hm n).snd.comp measurable_fst)
+  -- Pull the scalar rate event back along the first projection of the product law.
   have hfst : MeasurePreserving (Prod.fst : Ω × (∀ m, Residual V m) → Ω)
       (ρ.prod (Measure.infinitePi fun m => matsLaw (V + 1) m)) ρ := measurePreserving_fst
   exact ⟨Y, hY, fun n => (Measure.map_map measurable_fst (hY n)).trans (hW n).map_eq,
@@ -97,6 +100,7 @@ theorem nexort_scalar_rate_as (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) →
       P.encoded.ketAvg (fun u => f (0, u)) 0 := by
   obtain ⟨Y, hY, hG, ht, he⟩ := process_lift ρ X hm hμ hi
   have h := encoded_scalar_rate_as P.encoded _ Y hY hG ht K hf
+  -- For almost every original sample, one residual realizes convergence for every allowance.
   filter_upwards [Measure.ae_ae_of_ae_prod h] with ω hω
   obtain ⟨z, hz⟩ := hω.exists
   intro ε hε
@@ -140,15 +144,16 @@ theorem nexort_vector_rate_as (K : ℕ) :
     ∃ Q : Measure (Ω × (∀ n, Rows n (K + K))), Q.map Prod.fst = ρ ∧
       (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => ketLaw P.encoded K) ∧
       ASRootRate Q (fun n z => traceDistance (P.rows K (X n z.1).2 (X n z.1).1) (z.2 n)) := by
-  let λ₀ := ρ.prod (Measure.infinitePi fun m => matsLaw (V + 1) m)
+  let extensionLaw := ρ.prod (Measure.infinitePi fun m => matsLaw (V + 1) m)
   obtain ⟨Y, hY, hG, ht, he⟩ := process_lift ρ X hm hμ hi
-  obtain ⟨Q, hQ, hk, hd⟩ := encoded_vector_rate_as P.encoded λ₀ Y hY hG ht K
+  obtain ⟨Q, hQ, hk, hd⟩ := encoded_vector_rate_as P.encoded extensionLaw Y hY hG ht K
+  -- Forget the completion noise while retaining the original sample and all comparison rows.
   let drop (z : (Ω × (∀ m, Residual V m)) × (∀ n, Rows n (K + K))) := (z.1.1, z.2)
   have hdrop : Measurable drop := (measurable_fst.comp measurable_fst).prodMk measurable_snd
   refine ⟨Q.map drop, ?_, fun n => ?_, ?_⟩
   · calc
       _ = (Q.map Prod.fst).map Prod.fst := (Measure.map_map measurable_fst hdrop).trans
-        (Measure.map_map measurable_fst measurable_fst).symm
+        (Measure.map_map (μ := Q) measurable_fst measurable_fst).symm
       _ = ρ := by
         rw [hQ]
         exact measurePreserving_fst.map_eq
@@ -165,6 +170,7 @@ theorem nexort_vector_rate_as (K : ℕ) :
         fun_prop
       exact hD.comp (hR.prodMk ((measurable_pi_apply n).comp measurable_snd))
     apply asRootRate_map drop hdrop e hme
+    -- Completion gives pointwise equality of the encoded and primitive trace errors.
     apply hd.congr_eventually
     exact Filter.Eventually.of_forall fun z => Filter.Eventually.of_forall fun n => by
       change traceDistance (P.encoded.rows K (Y n z.1).2 n (Y n z.1).1) (z.2 n) = _
