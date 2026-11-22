@@ -1,5 +1,8 @@
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.TP4bLimits.NT.Limit
+import TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 import TensorEngine.Proofs.Programs.Tight
+import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import Mathlib.Probability.ProductMeasure
 
 open MeasureTheory Filter Topology
@@ -388,11 +391,218 @@ theorem nonresonant_exclusion (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.
     linarith
   · exact h ⟨hout, δ, hδ, by simpa only [if_neg hout, add_zero] using hs⟩
 
+/-- The canonical representative realizes its own uniform scales. -/
+private theorem uniform_self (s : ℝ) (hs : 0 ≤ s) (hs' : s ≤ 1/2) :
+    (AbcdParam.uniform (H+1) s).UniformConditions s := by
+  apply (AbcdParam.uniform_unique _ hs hs').mpr
+  exact ⟨0, by simp [AbcdParam.shift]⟩
+
+/-- Stable initializations differ in their logits only by the readout multiplier. -/
+private theorem initial_logits_rescale {q : AbcdParam (H+1)} (hi : p.InitStable)
+    (hq : q.InitStable) {n : ℕ} (hn : 0 < n) (z : Draw H d n) (a : Fin B) :
+    logits E.φ E.data (initial p z) a =
+      (n : ℝ) ^ (q.outInit - p.outInit) * logits E.φ E.data (initial q z) a := by
+  have hhidden (l : Fin (H+1)) (e : Edge H d n) (he : e.layer = l.castSucc) :
+      initial p z e = initial q z e := by
+    simp only [initial, he, hi.1 l, hq.1 l]
+  have hpre (k : ℕ) : preact E.φ E.data (initial p z) k a =
+      preact E.φ E.data (initial q z) k a := by
+    induction k with
+    | zero =>
+      have hw : (fun (i : Fin n) (j : Fin d) => initial p z (.input i j)) =
+          (fun i j => initial q z (.input i j)) := by
+        funext i j
+        exact hhidden 0 (.input i j) rfl
+      simp only [preact, hw]
+    | succ k ih =>
+      by_cases hk : k < H
+      · have hw : (fun i j : Fin n => initial p z (.middle ⟨k,hk⟩ i j)) =
+            (fun i j => initial q z (.middle ⟨k,hk⟩ i j)) := by
+          funext i j
+          exact hhidden (Fin.succ ⟨k, hk⟩) (.middle ⟨k,hk⟩ i j) rfl
+        simp only [preact, dif_pos hk, hw, ih]
+      · simp only [preact, dif_neg hk]
+  have hout (j : Fin n) : initial p z (.output j) =
+      (n : ℝ) ^ (q.outInit - p.outInit) * initial q z (.output j) := by
+    have hn' : 0 < (n : ℝ) := by exact_mod_cast hn
+    change (n : ℝ) ^ (-p.outInit) * Edge.noise z (.output j) =
+      (n : ℝ) ^ (q.outInit - p.outInit) * ((n : ℝ) ^ (-q.outInit) * Edge.noise z (.output j))
+    have hexp : q.outInit - p.outInit + -q.outInit = -p.outInit := by ring
+    rw [← mul_assoc, ← Real.rpow_add hn', hexp]
+  simp only [logits, Ops.linear_apply, mul_one, hpre H, hout, Finset.mul_sum, mul_assoc]
+
+/-- At unit readout exponent the executed history is μP with width-dependent gains. -/
+private theorem history_eq_mu_gains (hi : p.InitStable) (hg : p.InitFaithful)
+    (ho : p.outInit = 1) (S : Schedule B) {n : ℕ} (hn : 0 < n) (z : Draw H d n) (t : ℕ) :
+    history p E.φ E.data (E.routine S) 0 (plain H d) z t =
+      history (AbcdParam.mup (H+1)) E.φ E.data (E.routine S) 0
+        (fun _ _ _ _ l => ((n : ℝ) ^ (-p.radius l))⁻¹) z t := by
+  let m := AbcdParam.mup (H+1)
+  obtain ⟨hm, hmQ, hmHidden, hmLast, hmOut⟩ := uniform_self (H := H) 0 (by norm_num) (by norm_num)
+  change m.InitStable at hm
+  change m.InitFaithful at hmQ
+  change (∀ l : Fin (H+1), m.radius l.castSucc = 0) at hmHidden
+  change m.radius (Fin.last (H+1)) = 0 at hmLast
+  have hmOut' : m.outInit = 1 := by simpa only [sub_zero] using hmOut
+  have hinit (l : Layer H) : p.a l + p.b l = m.a l + m.b l := by
+    rcases Fin.eq_castSucc_or_eq_last l with ⟨j, rfl⟩ | rfl
+    · exact (hi.1 j).trans (hm.1 j).symm
+    · exact ho.trans hmOut'.symm
+  have hgrad (l : Layer H) : p.d l - p.a l = m.d l - m.a l := by
+    rcases Fin.eq_castSucc_or_eq_last l with ⟨j, rfl⟩ | rfl
+    · rw [hg.1 j, hmQ.1 j, ho, hmOut']
+      ring
+    · simp only [hg.2, hmQ.2, sub_self]
+  have hstep (l : Layer H) : (n : ℝ) ^ (-(m.a l + m.c l)) * (n : ℝ) ^ (-p.radius l) =
+      (n : ℝ) ^ (-(p.a l + p.c l)) := by
+    have hrad : m.radius l = 0 := by
+      rcases Fin.eq_castSucc_or_eq_last l with ⟨j, rfl⟩ | rfl
+      · exact hmHidden j
+      · exact hmLast
+    have hexp : -(m.a l + m.c l) + -p.radius l = -(p.a l + p.c l) := by
+      unfold AbcdParam.radius at hrad ⊢
+      linarith
+    have hn' : 0 < (n : ℝ) := by exact_mod_cast hn
+    rw [← Real.rpow_add hn', hexp]
+  have hraw (s : ℕ) (past : Fin (s+1) → Weights H d n) (e : Edge H d n) :
+      rawUpdate p E.φ E.data (E.routine S) s past e =
+        rawUpdate m E.φ E.data (E.routine S) s past e := by
+    simp only [rawUpdate, optimizerInput, hgrad e.layer]
+  change history p E.φ E.data (E.routine S) 0 (plain H d) z t =
+    history m E.φ E.data (E.routine S) 0 (fun _ _ _ _ l => ((n : ℝ) ^ (-p.radius l))⁻¹) z t
+  induction t with
+  | zero =>
+    funext s e
+    simp only [history, initial, hinit e.layer]
+  | succ t ih =>
+    simp only [history, ih, hraw, plain, sub_zero, one_mul, div_one, div_inv_eq_mul]
+    congr 1
+    funext e
+    rw [← hstep e.layer]
+    ring
+
+/-- The canonical μ readout starts at zero by comparison on the Gaussian baseline coupling. -/
+private theorem mu_initial_ket_zero (S : Schedule B) (hs : Smooth E.φ (E.routine S))
+    (A : Clip.KetTable H d B) (hA : Clip.Represents A E.φ E.data (E.routine S) 1)
+    (γ : Clip.Gains H) (a : Fin B) : (A γ 0 (.logit a)).ket = 0 := by
+  let m := AbcdParam.mup (H+1)
+  let q := AbcdParam.ntp (H+1)
+  obtain ⟨hm, _, _, _, hmOut⟩ := uniform_self (H := H) 0 (by norm_num) (by norm_num)
+  obtain ⟨hq, _, _, _, hqOut⟩ := uniform_self (H := H) (1/2) (by norm_num) (by norm_num)
+  have hexp : q.outInit - m.outInit = -(1/2 : ℝ) := by
+    change m.outInit = 1 - 0 at hmOut
+    change q.outInit = 1 - 1/2 at hqOut
+    rw [hmOut, hqOut]
+    ring
+  have hscale : Tendsto (fun n : ℕ => (n : ℝ) ^ (q.outInit - m.outInit)) atTop (𝓝 0) := by
+    rw [hexp]
+    exact (Real.tendsto_rpow_neg_atTop (by norm_num : 0 < (1/2 : ℝ))).comp
+      tendsto_natCast_atTop_atTop
+  obtain ⟨μ, hZ, _, hbase⟩ := NT.baseline_coupling H 0 E.φ E.data (E.routine S) hs 1
+  letI : IsProbabilityMeasure μ := ⟨by
+    simpa only [Set.preimage_univ, measure_univ] using
+      (hZ 0).measure_preimage MeasurableSet.univ.nullMeasurableSet⟩
+  have hread := (A γ 0 (.logit a)).ae (fun n (z : NT.Coupled H d B 0) => z.1 n) hZ
+  obtain ⟨z, hz, hket⟩ := (hbase.and hread).exists
+  have hnt : Tendsto (fun n => logits E.φ E.data (initial q (z.1 n)) a) atTop
+      (𝓝 (z.2.ofLp (0,a))) := by
+    simpa only [one_pow, one_mul, q] using (tendsto_pi_nhds.1 hz (0,a))
+  have hprod : Tendsto (fun n => (n : ℝ) ^ (q.outInit - m.outInit) *
+      logits E.φ E.data (initial q (z.1 n)) a) atTop (𝓝 0) := by
+    simpa only [zero_mul] using hscale.mul hnt
+  have hzero : Tendsto (fun n => (A γ 0 (.logit a)).eval (z.1 n)) atTop (𝓝 0) := by
+    refine hprod.congr' ?_
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    have hμ : (A γ 0 (.logit a)).eval (z.1 n) = logits E.φ E.data (initial m (z.1 n)) a :=
+      hA γ 0 (.logit a) n hn (z.1 n)
+    rw [hμ, E.initial_logits_rescale m hm hq hn]
+  exact tendsto_nhds_unique hket hzero
+
 /-- The feature-learning branch has deterministic logits on every fixed horizon [item:FLDeterministic]. -/
 theorem feature_output_limit (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (hr : p.r = 0) (S : Schedule B) : ∃ y : ℕ → Rows B, y 0 = 0 ∧
       ∀ᵐ z ∂widthLaw H d, ∀ t, Tendsto (fun n => E.f p S t (z n)) atTop (𝓝 (y t)) := by
-  sorry
+  have hs : Smooth E.φ (E.routine S) :=
+    ⟨E.activation.diff, E.activation.derivative, S.regular, E.optimizer.regular⟩
+  obtain ⟨A, hA⟩ := Clip.frozen_readouts E.φ E.data (E.routine S) hs 1
+  have hZ (n : ℕ) : MeasurePreserving (fun z : (n : ℕ) → Draw H d n => z n)
+      (widthLaw H d) (primitiveLaw H (d+1) n) :=
+    measurePreserving_eval_infinitePi (fun n => primitiveLaw H (d+1) n) n
+  have hout : 1 ≤ p.outInit := by linarith [hb.2.1]
+  rcases eq_or_lt_of_le hout with ho | ho
+  · let γ (n : ℕ) : Clip.Gains H := fun _ l => (n : ℝ) ^ (-p.radius l)
+    let γ₀ : Clip.Gains H := fun _ l => if p.radius l = 0 then 1 else 0
+    have hγ (s : ℕ) : Tendsto (fun n => γ n s) atTop (𝓝 (γ₀ s)) := by
+      apply tendsto_pi_nhds.2
+      intro l
+      change Tendsto (fun n : ℕ => (n : ℝ) ^ (-p.radius l)) atTop
+        (𝓝 (if p.radius l = 0 then (1 : ℝ) else 0))
+      by_cases hz : p.radius l = 0
+      · rw [if_pos hz, hz, neg_zero]
+        simpa only [Real.rpow_zero] using
+          (tendsto_const_nhds : Tendsto (fun _ : ℕ => (1 : ℝ)) atTop (𝓝 1))
+      · have hp : 0 < p.radius l := lt_of_le_of_ne (hb.1 l) hz.symm
+        rw [if_neg hz]
+        exact (Real.tendsto_rpow_neg_atTop hp).comp tendsto_natCast_atTop_atTop
+    let y : ℕ → Rows B := fun t a => (A γ₀ t (.logit a)).ket
+    refine ⟨y, funext (E.mu_initial_ket_zero S hs A hA γ₀), ?_⟩
+    have hcoord (t : ℕ) (a : Fin B) : ∀ᵐ z ∂widthLaw H d,
+        Tendsto (fun n => E.f p S t (z n) a) atTop (𝓝 (y t a)) := by
+      have hread := Clip.adapted_readout E.φ E.data (E.routine S) hs 1 A hA t (.logit a)
+        (widthLaw H d) (fun n z => z n) hZ (fun n _ => γ n) γ₀
+        (ae_of_all _ fun _ s _ => hγ s)
+      filter_upwards [hread] with z hz
+      refine hz.congr' ?_
+      filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+      have hw := E.history_eq_mu_gains p hi hg ho.symm S hn (z n) t
+      simp only [Clip.frozenStatistic, f, weights, trained, one_sub_one, γ, hw]
+    have hall := ae_all_iff.2 (fun t => ae_all_iff.2 (hcoord t))
+    exact hall.mono fun _ hz t => tendsto_pi_nhds.2 (hz t)
+  · have hinactive : ¬ p.ActiveOutput := by
+      rintro (h | h)
+      · have hlast := hb.2.2
+        change p.a (Fin.last (H+1)) + p.b (Fin.last (H+1)) > 1 at ho
+        have hne : (Fin.last (H+1)).val ≠ 0 := by
+          change H + 1 ≠ 0
+          omega
+        rw [AbcdParam.radius, if_neg hne] at h
+        linarith
+      · linarith
+    have hinc (t : ℕ) : Vanishes (fun _ z => ‖E.f p S t z - E.f p S 0 z‖) := by
+      by_contra h
+      exact hinactive ((E.nontrivial_iff p hi hg hb).mp ⟨S, t, h⟩)
+    let m := AbcdParam.mup (H+1)
+    obtain ⟨hm, _, _, _, hmOut⟩ := uniform_self (H := H) 0 (by norm_num) (by norm_num)
+    have hexp : m.outInit - p.outInit = -(p.outInit - 1) := by
+      change m.outInit = 1 - 0 at hmOut
+      rw [hmOut]
+      ring
+    have hscale : Tendsto (fun n : ℕ => (n : ℝ) ^ (m.outInit - p.outInit)) atTop (𝓝 0) := by
+      rw [hexp]
+      exact (Real.tendsto_rpow_neg_atTop (sub_pos.mpr ho)).comp tendsto_natCast_atTop_atTop
+    have hcoord (a : Fin B) : ∀ᵐ z ∂widthLaw H d,
+        Tendsto (fun n => E.f p S 0 (z n) a) atTop (𝓝 0) := by
+      filter_upwards [(A 0 0 (.logit a)).ae (fun n z => z n) hZ] with z hz
+      have hp : Tendsto (fun n => (n : ℝ) ^ (m.outInit - p.outInit) *
+          (A 0 0 (.logit a)).eval (z n)) atTop (𝓝 0) := by
+        simpa only [zero_mul] using hscale.mul hz
+      refine hp.congr' ?_
+      filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+      have hμ : (A 0 0 (.logit a)).eval (z n) = logits E.φ E.data (initial m (z n)) a :=
+        hA 0 0 (.logit a) n hn (z n)
+      rw [hμ]
+      exact (E.initial_logits_rescale p hi hm hn (z n) a).symm
+    refine ⟨fun _ => 0, rfl, ?_⟩
+    have hall : ∀ᵐ z ∂widthLaw H d, ∀ t,
+        Tendsto (fun n => ‖E.f p S t (z n) - E.f p S 0 (z n)‖) atTop (𝓝 0) :=
+      ae_all_iff.2 hinc
+    filter_upwards [ae_all_iff.2 hcoord, hall] with z hz hzt
+    intro t
+    have hinit : Tendsto (fun n => E.f p S 0 (z n)) atTop (𝓝 0) :=
+      tendsto_pi_nhds.2 hz
+    have hdiff : Tendsto (fun n => E.f p S t (z n) - E.f p S 0 (z n)) atTop (𝓝 0) :=
+      tendsto_zero_iff_norm_tendsto_zero.mpr (hzt t)
+    simpa only [sub_add_cancel, zero_add] using hdiff.add hinit
 
 /-- An eventual positive lower bound survives passage to the limit. -/
 private theorem not_learns_of_fixes {post kernel : Bool} {l : Fin (H+1)}
