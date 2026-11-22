@@ -1,5 +1,8 @@
 import Mathlib.Algebra.FreeAlgebra
+import Mathlib.Data.List.Chain
+import Mathlib.Data.List.FinRange
 import Mathlib.Probability.Independence.Integration
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Initial.Defs
 import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.TPCor.RMT.GaussianWords
@@ -30,6 +33,70 @@ def center {n : ℕ} (A : Square n) : Square n := A - normalizedTrace A • (1 :
 def centeredTrace {n : ℕ} (factors : List (Square n)) : ℝ :=
   normalizedTrace ((factors.map center).reverse.prod)
 
+/-- Integrating independent matrix factors preserves the order of their product. -/
+private lemma probe_prod_entries {n t : ℕ} (F : Fin t → (Fin n → ℝ) → Square n)
+    (E : Fin t → Square n)
+    (hi : ∀ a i j, Integrable (fun x => F a x i j) (Programs.stdPi n))
+    (he : ∀ a i j, (∫ x, F a x i j ∂(Programs.stdPi n)) = E a i j) (i j : Fin n) :
+    let μ := Measure.pi fun _ : Fin t => Programs.stdPi n
+    let entry := fun u : Fin t → Fin n → ℝ => (List.ofFn fun a => F a (u a)).reverse.prod i j
+    Integrable entry μ ∧ (∫ u, entry u ∂μ) = (List.ofFn E).reverse.prod i j := by
+  classical
+  induction t generalizing i j with
+  | zero => simp [integrable_const]
+  | succ t ih =>
+    let ν := Programs.stdPi n
+    let μ := Measure.pi fun _ : Fin t => ν
+    let e := MeasurableEquiv.piFinSuccAbove (fun _ : Fin (t + 1) => Fin n → ℝ) 0
+    have hp : MeasurePreserving e (Measure.pi fun _ => ν) (ν.prod μ) :=
+      measurePreserving_piFinSuccAbove (fun _ => ν) 0
+    let head := fun k (x : Fin n → ℝ) => F 0 x k j
+    let tail := fun k (u : Fin t → Fin n → ℝ) =>
+      (List.ofFn fun a : Fin t => F a.succ (u a)).reverse.prod i k
+    have ht := fun k => ih (fun a x => F a.succ x) (fun a => E a.succ)
+      (fun a => hi a.succ) (fun a => he a.succ) i k
+    let term := fun k (z : (Fin n → ℝ) × (Fin t → Fin n → ℝ)) => head k z.1 * tail k z.2
+    have hterm (k : Fin n) : Integrable (term k ∘ e) (Measure.pi fun _ => ν) :=
+      (hp.integrable_comp_emb e.measurableEmbedding).2 ((hi 0 k j).mul_prod (ht k).1)
+    have expand (u : Fin (t + 1) → Fin n → ℝ) :
+        (List.ofFn fun a => F a (u a)).reverse.prod i j = ∑ k, term k (e u) := by
+      have split_u : e u = (u 0, fun a : Fin t => u a.succ) := rfl
+      simp only [List.ofFn_succ, List.reverse_cons, List.prod_append, List.prod_singleton,
+        Matrix.mul_apply, term, head, tail, split_u]
+      exact Finset.sum_congr rfl fun k _ => mul_comm _ _
+    dsimp only
+    simp_rw [expand]
+    refine ⟨integrable_finsetSum _ fun k _ => hterm k, ?_⟩
+    rw [integral_finsetSum _ fun k _ => hterm k]
+    simp only [List.ofFn_succ (f := E), List.reverse_cons, List.prod_append, List.prod_singleton,
+      Matrix.mul_apply]
+    apply Finset.sum_congr rfl
+    intro k _
+    rw [hp.integral_comp' (term k)]
+    change (∫ z, head k z.1 * tail k z.2 ∂ν.prod μ) = _
+    rw [integral_prod_mul]
+    exact (congrArg₂ (· * ·) (he 0 k j) (ht k).2).trans (mul_comm _ _)
+
+/-- A fresh quadratic probe is integrable entrywise even for a nonsymmetric factor. -/
+private lemma probe_integrable {n : ℕ} (A : Square n) :
+    Integrable (fun x : Fin n → ℝ => (∑ i, x i * A.mulVec x i) / n) (Programs.stdPi n) := by
+  apply Integrable.div_const
+  apply integrable_finsetSum
+  intro i _
+  simp only [Matrix.mulVec, dotProduct, Finset.mul_sum]
+  apply integrable_finsetSum
+  intro j _
+  have h : Integrable (fun x : Fin n → ℝ => x i * x j) (Programs.stdPi n) :=
+    (Programs.memLp_coord i).integrable_mul (Programs.memLp_coord j)
+  simpa only [mul_left_comm] using h.const_mul (A i j)
+
+/-- Applying factors successively puts the last one on the left. -/
+private lemma fold_mulVec {n : ℕ} {ι : Type*} (F : ι → Square n) (l : List ι) (v : Fin n → ℝ) :
+    l.foldl (fun z a => (F a).mulVec z) v = (l.map F).reverse.prod.mulVec v := by
+  induction l generalizing v with
+  | nil => simp
+  | cons a l ih => simp [ih, Matrix.mulVec_mulVec]
+
 /-- Fresh independent probes implement the Moment centering at each program step [FP:210–225, eq:MixedMomentConverges]. -/
 theorem centered_trace_probes {n t : ℕ} (A : Fin t → Square n) :
     centeredTrace (List.ofFn A) =
@@ -38,7 +105,37 @@ theorem centered_trace_probes {n t : ℕ} (A : Fin t → Square n) :
           let a := (∑ i, u j i * ((A j).mulVec (u j)) i) / n
           fun i => ((A j).mulVec z) i - a * z i) v
         (∑ i, v i * out i) / n ∂(Programs.stdPi n) ∂(Measure.pi fun _ => Programs.stdPi n) := by
-  sorry
+  classical
+  let q := fun (a : Fin t) (x : Fin n → ℝ) => (∑ i, x i * (A a).mulVec x i) / n
+  let F := fun a x => A a - q a x • (1 : Square n)
+  have hi (a : Fin t) (i j : Fin n) : Integrable (fun x => F a x i j) (Programs.stdPi n) :=
+    (integrable_const (A a i j)).sub ((probe_integrable (A a)).mul_const ((1 : Square n) i j))
+  have he (a : Fin t) (i j : Fin n) : (∫ x, F a x i j ∂(Programs.stdPi n)) = center (A a) i j := by
+    change (∫ x, A a i j - q a x * (1 : Square n) i j ∂_) = _
+    rw [integral_sub (integrable_const _) ((probe_integrable (A a)).mul_const _),
+      integral_const, integral_mul_const]
+    simp [q, gaussian_probe_trace, center]
+  let Q := fun u : Fin t → Fin n → ℝ => (List.ofFn fun a => F a (u a)).reverse.prod
+  have out (u : Fin t → Fin n → ℝ) (v : Fin n → ℝ) :
+      (List.finRange t).foldl (fun z a i => (A a).mulVec z i - q a (u a) * z i) v =
+        (Q u).mulVec v := by
+    have step : (fun (z : Fin n → ℝ) (a : Fin t) i => (A a).mulVec z i - q a (u a) * z i) =
+        (fun z a => (F a (u a)).mulVec z) := by
+      funext z a i
+      simp [F, Matrix.sub_mulVec, Matrix.smul_mulVec, Matrix.one_mulVec]
+    rw [step]
+    simpa only [Q, ← List.ofFn_id, List.map_ofFn, Function.comp_def, id_eq] using
+      fold_mulVec (fun a => F a (u a)) (List.finRange t) v
+  change _ = ∫ u : Fin t → Fin n → ℝ, ∫ v : Fin n → ℝ, (∑ i, v i * ((List.finRange t).foldl
+    (fun z a b => (A a).mulVec z b - q a (u a) * z b) v) i) / n
+    ∂(Programs.stdPi n) ∂(Measure.pi fun _ => Programs.stdPi n)
+  simp_rw [out, gaussian_probe_trace]
+  change _ = ∫ u, normalizedTrace (Q u) ∂(Measure.pi fun _ => Programs.stdPi n)
+  have hentry := fun i => probe_prod_entries F (fun a => center (A a)) hi he i i
+  unfold centeredTrace normalizedTrace
+  simp only [Matrix.trace, Matrix.diag_apply, List.map_ofFn, Function.comp_def]
+  rw [integral_div, integral_finsetSum _ fun i _ => (hentry i).1]
+  exact congrArg (fun s : ℝ => s / n) (Finset.sum_congr rfl fun i _ => (hentry i).2.symm)
 
 variable {Ω : Type*} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [IsProbabilityMeasure P]
 
@@ -63,19 +160,589 @@ def centeredPlanar {n : ℕ} (B : Fin D → Square n) (prefixWord : List (Letter
   | [] => planarTrace prefixWord B
   | w :: ws => centeredPlanar B (prefixWord ++ w) ws - planarTrace w B * centeredPlanar B prefixWord ws
 
+/-- Unclosed Gaussian occurrences retain the external product on the enclosing face. -/
+private abbrev Frames (M n : ℕ) := List (Fin M × Bool × Square n)
+
+/-- A continuation evaluates the current face together with its enclosing faces. -/
+private abbrev Payoff (M n : ℕ) := Square n → Frames M n → ℝ
+
+/-- The matrix saved at an opening is resumed when its opposite orientation closes. -/
+private def matchWeight (w : Fin M) (t : Bool) : Letter M D → ℝ
+  | .weight w' t' => if w = w' ∧ t ≠ t' then 1 else 0
+  | .external _ => 0
+
+/-- Only a diagram with every Gaussian occurrence paired contributes to the final trace. -/
+private def vacuum {n : ℕ} : Payoff M n
+  | A, [] => normalizedTrace A
+  | _, _ :: _ => 0
+
+/-- A Gaussian occurrence either opens a face or closes the most recently opened face. -/
+private def scan {n : ℕ} (B : Fin D → Square n) :
+    List (Letter M D) → Payoff M n → Payoff M n
+  | [], f, A, s => f A s
+  | .external d :: v, f, A, s => scan B v f (A * B d) s
+  | .weight w t :: v, f, A, s =>
+    scan B v f 1 ((w, t, A) :: s) + match s with
+      | [] => 0
+      | (b, u, C) :: r => matchWeight (D := D) b u (.weight w t) * normalizedTrace A * scan B v f C r
+
+/-- Split a word at the letter which closes a designated face. -/
+private def cuts (v : List (Letter M D)) (inside : List (Letter M D) → ℝ)
+    (outside : Letter M D → List (Letter M D) → ℝ) : ℝ :=
+  ∑ j : Fin v.length, inside (v.take j.val) * outside (v.get j) (v.drop (j.val + 1))
+
+/-- The marked closing letter is either the head or a letter in the tail. -/
+private lemma cuts_cons (a : Letter M D) (v : List (Letter M D))
+    (f : List (Letter M D) → ℝ) (g : Letter M D → List (Letter M D) → ℝ) :
+    cuts (a :: v) f g = f [] * g a v + cuts v (fun l => f (a :: l)) g := by
+  unfold cuts
+  rw [Fin.sum_univ_succ] <;> rfl
+
+/-- Before the designated opening closes, the path above it is a complete vacuum diagram. -/
+private lemma scan_first_close {n : ℕ} (B : Fin D → Square n) (v : List (Letter M D))
+    (A : Square n) (above : Frames M n) (b : Fin M) (u : Bool) (C : Square n) (s : Frames M n) :
+    scan B v vacuum A (above ++ (b, u, C) :: s) =
+      cuts v (fun l => scan B l vacuum A above)
+        (fun a r => matchWeight b u a * scan B r vacuum C s) := by
+  induction v generalizing A above with
+  | nil => cases above <;> simp [scan, vacuum, cuts]
+  | cons a v ih =>
+    rw [cuts_cons]
+    cases a with
+    | external d =>
+      simpa only [scan, matchWeight, zero_mul, mul_zero, zero_add] using ih (A * B d) above
+    | weight w t =>
+      cases above with
+      | nil =>
+        simp only [List.nil_append, scan, vacuum, add_zero]
+        have push := ih 1 [(w, t, A)]
+        simp only [List.cons_append, List.nil_append] at push
+        rw [push]
+        ring
+      | cons h above =>
+        obtain ⟨w', t', X⟩ := h
+        simp only [List.cons_append, scan, vacuum, zero_mul, zero_add]
+        have push := ih 1 ((w, t, A) :: (w', t', X) :: above)
+        simp only [List.cons_append] at push
+        rw [push, ih X above]
+        simp only [cuts, add_mul, Finset.sum_add_distrib, mul_assoc, Finset.mul_sum]
+
+/-- Sufficient recursion fuel gives the vacuum value of the face walk. -/
+private lemma planar_eq_scan {n : ℕ} (B : Fin D → Square n) (k : ℕ)
+    (v : List (Letter M D)) (hk : v.length ≤ k) (A : Square n) :
+    planar B k A v = scan B v vacuum A [] := by
+  induction k generalizing v A with
+  | zero =>
+    have hv : v = [] := List.length_eq_zero_iff.mp (by omega)
+    subst v
+    rfl
+  | succ k ih =>
+    cases v with
+    | nil => rfl
+    | cons a v =>
+      have hv : v.length ≤ k := by simpa using hk
+      cases a with
+      | external d => exact ih v hv _
+      | weight w t =>
+        simp only [planar, scan, add_zero]
+        have close := scan_first_close B v 1 [] w t A []
+        simp only [List.nil_append] at close
+        rw [close]
+        unfold cuts
+        apply Finset.sum_congr rfl
+        intro j _
+        rw [ih (v.take j.val) (by simp <;> omega) 1,
+          ih (v.drop (j.val + 1)) (by simp <;> omega) A]
+        let x := scan B (v.take j.val) vacuum 1 []
+        let y := scan B (v.drop (j.val + 1)) vacuum A []
+        cases h : v.get j with
+        | external d =>
+          change (if false = true then x * y else 0) = x * (0 * y)
+          simp
+        | weight b u =>
+          change (if decide (w = b ∧ t ≠ u) = true then x * y else 0) =
+            x * (matchWeight (D := D) w t (.weight b u) * y)
+          by_cases hm : w = b ∧ t ≠ u <;> simp [matchWeight, hm]
+
+/-- Scanning adjoining intervals composes their actions on the terminal value. -/
+private lemma scan_append {n : ℕ} (B : Fin D → Square n) (l r : List (Letter M D)) (f : Payoff M n) :
+    scan B (l ++ r) f = scan B l (scan B r f) := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    funext A s
+    rcases s with _ | ⟨⟨b, t, C⟩, s⟩ <;> cases a <;> simp [scan, ih]
+
+/-- A fixed interval acts linearly on the terminal value. -/
+private lemma scan_sub {n : ℕ} (B : Fin D → Square n) (l : List (Letter M D))
+    (f g : Payoff M n) (c : ℝ) (A : Square n) (s : Frames M n) :
+    scan B l (fun X r => f X r - c * g X r) A s =
+      scan B l f A s - c * scan B l g A s := by
+  induction l generalizing A s with
+  | nil => rfl
+  | cons a l ih =>
+    rcases s with _ | ⟨⟨b, t, C⟩, s⟩ <;> cases a <;> simp [scan, ih] <;> ring
+
+/-- Inclusion–exclusion on marked monomial intervals acts on the terminal payoff. -/
+private def centeredScan {n : ℕ} (B : Fin D → Square n) :
+    List (List (Letter M D)) → Payoff M n
+  | [] => vacuum
+  | w :: ws => fun A s => scan B w (centeredScan B ws) A s - planarTrace w B * centeredScan B ws A s
+
+/-- Retaining or omitting a marked interval gives the two terms of planar centering. -/
+private lemma centeredPlanar_eq_scan {n : ℕ} (B : Fin D → Square n) (pre : List (Letter M D))
+    (ws : List (List (Letter M D))) :
+    centeredPlanar B pre ws = scan B pre (centeredScan B ws) 1 [] := by
+  induction ws generalizing pre with
+  | nil => exact planar_eq_scan B _ pre le_rfl 1
+  | cons w ws ih => simp only [centeredPlanar, ih, scan_append, centeredScan, scan_sub]
+
+/-- Each face matrix occurs linearly in the value of a complete diagram. -/
+private lemma planar_face_sub {n : ℕ} (B : Fin D → Square n) (k : ℕ) (v : List (Letter M D))
+    (A X : Square n) (c : ℝ) :
+    planar B k (A - c • X) v = planar B k A v - c * planar B k X v := by
+  induction k generalizing A X v with
+  | zero =>
+    cases v <;> simp [planar, normalizedTrace, Matrix.trace_sub, Matrix.trace_smul, smul_eq_mul] <;> ring
+  | succ k ih =>
+    cases v with
+    | nil => simp [planar, normalizedTrace, Matrix.trace_sub, Matrix.trace_smul, smul_eq_mul] <;> ring
+    | cons a v =>
+      cases a with
+      | external d => simpa [planar, sub_mul, smul_mul_assoc] using ih v (A * B d) (X * B d)
+      | weight w t =>
+        simp only [planar, ih, Finset.mul_sum, ← Finset.sum_sub_distrib]
+        apply Finset.sum_congr rfl
+        intro j _
+        split_ifs <;> ring
+
+/-- The first closure isolates the initial face even above a nonempty stack. -/
+private lemma scan_face_sub {n : ℕ} (B : Fin D → Square n) (v : List (Letter M D))
+    (A X : Square n) (c : ℝ) (s : Frames M n) :
+    scan B v vacuum (A - c • X) s = scan B v vacuum A s - c * scan B v vacuum X s := by
+  have empty (l : List (Letter M D)) (U : Square n) := (planar_eq_scan B l.length l le_rfl U).symm
+  cases s with
+  | nil => simp only [empty, planar_face_sub]
+  | cons h s =>
+    obtain ⟨b, t, C⟩ := h
+    have close (Y : Square n) := scan_first_close B v Y [] b t C s
+    simp only [List.nil_append] at close
+    simp only [close, cuts, empty,
+      planar_face_sub, Finset.mul_sum, ← Finset.sum_sub_distrib]
+    apply Finset.sum_congr rfl
+    intro j _
+    ring
+
+/-- Interval centering preserves linearity in the initial face matrix. -/
+private lemma centeredScan_face_sub {n : ℕ} (B : Fin D → Square n) (ws : List (List (Letter M D)))
+    (pre : List (Letter M D)) (A X : Square n) (c : ℝ) (s : Frames M n) :
+    scan B pre (centeredScan B ws) (A - c • X) s =
+      scan B pre (centeredScan B ws) A s - c * scan B pre (centeredScan B ws) X s := by
+  induction ws generalizing pre with
+  | nil => exact scan_face_sub B pre A X c s
+  | cons w ws ih =>
+    simp only [centeredScan, scan_sub, ← scan_append, ih]
+    ring
+
+/-- At a change of colour the old stack cannot supply the first Gaussian closure. -/
+private def ready {n : ℕ} : Option (Fin M) → Square n → Frames M n → Prop
+  | none, A, _ => A = 1
+  | some _, _, [] => True
+  | some w, A, (b, _, _) :: _ => b ≠ w ∨ normalizedTrace A = 0
+
+/-- An external block leaves a traceless face; an open Gaussian block leaves its own colour on top. -/
+private def kills {n : ℕ} (f : Payoff M n) : Option (Fin M) → Prop
+  | none => ∀ A s, normalizedTrace A = 0 → f A s = 0
+  | some w => ∀ t A s, f 1 ((w, t, A) :: s) = 0
+
+/-- Neither a traceless face nor an unmatched pair contributes at termination. -/
+private lemma vacuum_kills {n : ℕ} (c : Option (Fin M)) : kills (vacuum (n := n)) c := by
+  cases c with
+  | none =>
+    intro A s h
+    cases s <;> simp [vacuum, h]
+  | some w =>
+    intro t A s
+    rfl
+
+/-- Each surviving state is an admissible starting state for the next colour. -/
+private lemma kills_of_ready {n : ℕ} {c d : Option (Fin M)} {f : Payoff M n} (h : c ≠ d)
+    (hf : ∀ A s, ready d A s → f A s = 0) : kills f c := by
+  cases c with
+  | none =>
+    cases d with
+    | none => exact (h rfl).elim
+    | some w =>
+      intro A s hA
+      apply hf
+      rcases s with _ | ⟨⟨b, t, C⟩, s⟩ <;> simp [ready, hA]
+  | some w =>
+    intro t A s
+    apply hf
+    cases d <;> simp_all [ready]
+
+/-- Reopen a list of same-colour faces above an arbitrary boundary state. -/
+private def opened {n : ℕ} (w : Fin M) (A : Square n) (s : Frames M n) :
+    List Bool → Square n × Frames M n
+  | [] => (A, s)
+  | t :: ts =>
+    let z := opened w A s ts
+    (1, (w, t, z.1) :: z.2)
+
+/-- A single Gaussian colour closes internally with precisely its vacuum coefficient. -/
+private lemma scan_one_weight {n : ℕ} (hn : 0 < n) (B : Fin D → Square n) (w : Fin M)
+    (l : List (Letter M D)) (hl : ∀ a ∈ l, a.color = some w) (f : Payoff M n)
+    (hf : kills f (some w)) (A : Square n) (s : Frames M n) (hs : ready (some w) A s) :
+    scan B l f A s = planarTrace l B * f A s := by
+  have hI : normalizedTrace (1 : Square n) = 1 := by simp [normalizedTrace, hn.ne']
+  have aux (v : List (Letter M D)) (hv : ∀ a ∈ v, a.color = some w) (ts : List Bool) :
+      scan B v f (opened w A s ts).1 (opened w A s ts).2 =
+        scan B v vacuum (opened w (1 : Square n) [] ts).1 (opened w 1 [] ts).2 * f A s := by
+    induction v generalizing ts with
+    | nil =>
+      cases ts with
+      | nil => simp [scan, opened, vacuum, hI]
+      | cons t ts => simpa [opened, scan, vacuum] using hf t (opened w A s ts).1 (opened w A s ts).2
+    | cons a v ih =>
+      have ha := hv a (by simp)
+      have hrest := fun x (hx : x ∈ v) => hv x (List.mem_cons_of_mem _ hx)
+      cases a with
+      | external d => simp [Letter.color] at ha
+      | weight b t =>
+        obtain rfl : b = w := Option.some.inj ha
+        have push := ih hrest (t :: ts)
+        cases ts with
+        | nil =>
+          cases s with
+          | nil => simpa [opened, scan] using push
+          | cons z s =>
+            obtain ⟨b, u, C⟩ := z
+            rcases hs with hbw | hA
+            · simpa [opened, scan, matchWeight, hbw] using push
+            · simpa [opened, scan, hA] using push
+        | cons u ts =>
+          have pop := ih hrest ts
+          simp only [opened, scan] at push ⊢
+          rw [push, pop]
+          ring
+  simpa only [opened, planarTrace, planar_eq_scan B l.length l le_rfl] using aux l hl []
+
+/-- Consecutive external letters multiply on the current face in their word order. -/
+private lemma scan_externals {n : ℕ} (B : Fin D → Square n) (l : List (Letter M D))
+    (hl : ∀ a ∈ l, a.color = none) (f : Payoff M n) (A : Square n) (s : Frames M n) :
+    scan B l f A s = f (A * (l.map (Letter.eval (fun _ => 0) B)).prod) s := by
+  induction l generalizing A with
+  | nil => simp [scan]
+  | cons a l ih =>
+    have ha := hl a (by simp)
+    cases a with
+    | weight w t => simp [Letter.color] at ha
+    | external d =>
+      simpa [scan, Letter.eval, mul_assoc] using ih (fun x hx => hl x (List.mem_cons_of_mem _ hx)) (A * B d)
+
+/-- Subtracting the vacuum term removes every way of closing the block internally. -/
+private lemma centeredScan_block {n : ℕ} (hn : 0 < n) (B : Fin D → Square n)
+    (c : Option (Fin M)) (w : List (Letter M D)) (ws : List (List (Letter M D)))
+    (hw : ∀ a ∈ w, a.color = c) (A : Square n) (s : Frames M n)
+    (hs : ready c A s) (hf : kills (centeredScan B ws) c) :
+    centeredScan B (w :: ws) A s = 0 := by
+  cases c with
+  | some b =>
+    exact sub_eq_zero.mpr (scan_one_weight hn B b w hw _ hf A s hs)
+  | none =>
+    change A = 1 at hs
+    subst A
+    let T := (w.map (Letter.eval (fun _ => (0 : Square n)) B)).prod
+    have hwT : planarTrace w B = normalizedTrace T := by
+      simp [planarTrace, planar_eq_scan B w.length w le_rfl, scan_externals B w hw, vacuum, T]
+    have ht : normalizedTrace (T - normalizedTrace T • 1) = 0 := by
+      have hpos : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+      simp [normalizedTrace, Matrix.trace_sub, Matrix.trace_smul, smul_eq_mul, hpos, div_mul_cancel₀]
+    simp only [centeredScan, scan_externals B w hw, one_mul, hwT]
+    exact (centeredScan_face_sub B ws [] T 1 (normalizedTrace T) s).symm.trans (hf _ s ht)
+
+/-- Work backwards from the terminal trace across the changes of colour. -/
+private lemma centeredScan_ready {n : ℕ} (hn : 0 < n) (B : Fin D → Square n)
+    (p : Option (Fin M) × List (Letter M D)) (v : List (Option (Fin M) × List (Letter M D)))
+    (hc : (p :: v).IsChain (fun a b => a.1 ≠ b.1))
+    (hl : ∀ q ∈ p :: v, ∀ a ∈ q.2, a.color = q.1) (A : Square n) (s : Frames M n)
+    (hs : ready p.1 A s) :
+    centeredScan B ((p :: v).map Prod.snd) A s = 0 := by
+  induction v generalizing p A s with
+  | nil => exact centeredScan_block hn B p.1 p.2 [] (hl p (by simp)) A s hs (vacuum_kills _)
+  | cons q v ih =>
+    apply centeredScan_block hn B p.1 p.2 ((q :: v).map Prod.snd) (hl p (by simp)) A s hs
+    exact kills_of_ready (List.isChain_cons_cons.mp hc).1 (fun X r h =>
+      ih q (List.isChain_cons_cons.mp hc).2 (fun b hb => hl b (List.mem_cons_of_mem _ hb)) X r h)
+
 theorem alternating_planar_zero {n : ℕ} (hn : 0 < n) (B : Fin D → Square n)
     (v : List (Option (Fin M) × List (Letter M D))) (hv : v ≠ [])
     (hc : v.IsChain (fun a b => a.1 ≠ b.1))
     (hl : ∀ pair ∈ v, ∀ a ∈ pair.2, a.color = pair.1) :
     centeredPlanar B [] (v.map Prod.snd) = 0 := by
-  sorry
+  cases v with
+  | nil => exact (hv rfl).elim
+  | cons p v =>
+    rw [centeredPlanar_eq_scan]
+    exact centeredScan_ready hn B p v hc hl 1 [] (by cases p.1 <;> simp [ready])
+
+/-- Testing on coordinate vectors bounds the normalized trace uniformly in the width. -/
+private lemma abs_trace_of_opBound {n : ℕ} (A : Square (n + 1)) {S : ℝ}
+    (hA : Programs.Stab.OpNormLe A S) : |normalizedTrace A| ≤ |S| := by
+  classical
+  have hd (i : Fin (n + 1)) : |A i i| ≤ |S| := by
+    have hx := hA (Pi.single i 1)
+    change ∑ k, A.mulVec (Pi.single i 1) k ^ 2 ≤ _ at hx
+    simp [Matrix.mulVec_single_one, Pi.single_apply, ite_pow] at hx
+    exact sq_le_sq.mp ((Finset.single_le_sum (fun k _ => sq_nonneg (A k i))
+      (Finset.mem_univ i)).trans hx)
+  rw [normalizedTrace, abs_div, abs_of_nonneg (Nat.cast_nonneg _)]
+  apply (div_le_iff₀ (by positivity)).2
+  calc
+    |A.trace| ≤ ∑ i, |A i i| := Finset.abs_sum_le_sum_abs _ _
+    _ ≤ ∑ _i : Fin (n + 1), |S| := Finset.sum_le_sum fun i _ => hd i
+    _ = _ := by simp [mul_comm]
+
+/-- Compose the two squared Euclidean norm estimates. -/
+private lemma opBound_prod {n : ℕ} (A B : Square n) {S R : ℝ}
+    (ha : Programs.Stab.OpNormLe A S) (hb : Programs.Stab.OpNormLe B R) :
+    Programs.Stab.OpNormLe (A * B) (S * R) := by
+  intro x
+  change ∑ i, (A * B).mulVec x i ^ 2 ≤ _
+  rw [← Matrix.mulVec_mulVec, mul_pow, mul_assoc]
+  exact (ha (B.mulVec x)).trans (mul_le_mul_of_nonneg_left (hb x) (sq_nonneg S))
+
+/-- A newly opened face starts with operator bound one. -/
+private lemma opBound_identity (n : ℕ) : Programs.Stab.OpNormLe (1 : Square n) 1 := by
+  intro x
+  change ∑ i, (1 : Square n).mulVec x i ^ 2 ≤ _
+  simp
+
+/-- Each cut gives a finite width-independent bound, even if the face traces oscillate. -/
+private lemma planar_envelope (k : ℕ) (v : List (Letter M D)) (R S : ℝ) :
+    ∃ C : ℝ, ∀ (n : ℕ) (B : Fin D → Square (n + 1)) (A : Square (n + 1)),
+      (∀ d, Programs.Stab.OpNormLe (B d) R) → Programs.Stab.OpNormLe A S →
+      |planar B k A v| ≤ C := by
+  induction k generalizing v S with
+  | zero =>
+    cases v with
+    | nil => exact ⟨|S|, fun _ _ A _ hA => abs_trace_of_opBound A hA⟩
+    | cons => exact ⟨0, fun _ _ _ _ _ => by simp [planar]⟩
+  | succ k ih =>
+    cases v with
+    | nil => exact ⟨|S|, fun _ _ A _ hA => abs_trace_of_opBound A hA⟩
+    | cons a v =>
+      cases a with
+      | external d =>
+        obtain ⟨C, hC⟩ := ih v (S * R)
+        exact ⟨C, fun n B A hB hA => hC n B _ hB (opBound_prod A (B d) hA (hB d))⟩
+      | weight w t =>
+        choose I hI using fun j : Fin v.length => ih (v.take j.val) 1
+        choose O hO using fun j : Fin v.length => ih (v.drop (j.val + 1)) S
+        refine ⟨∑ j, |I j| * |O j|, fun n B A hB hA => ?_⟩
+        rw [planar]
+        refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => ?_)
+        split
+        · rw [abs_mul]
+          exact mul_le_mul ((hI j n B 1 hB (opBound_identity _)).trans (le_abs_self _))
+            ((hO j n B A hB hA).trans (le_abs_self _)) (abs_nonneg _) (abs_nonneg _)
+        · simp only [abs_zero]
+          positivity
+
+/-- Centering needs a uniform bound on the moving comparison values and a pathwise vanishing error. -/
+private def Tracks (P : Measure Ω) (x y : ℕ → Ω → ℝ) : Prop :=
+  (∃ C : ℝ, ∀ n ω, |y n ω| ≤ C) ∧ ASLimit P (fun n ω => x n ω - y n ω) 0
+
+/-- Subtracting the centering term only multiplies vanishing errors by bounded planar traces. -/
+private lemma track_center {a b c x y z : ℕ → Ω → ℝ}
+    (ha : Tracks P a x) (hb : Tracks P b y) (hc : Tracks P c z) :
+    Tracks P (fun n ω => a n ω - b n ω * c n ω) (fun n ω => x n ω - y n ω * z n ω) := by
+  obtain ⟨⟨A, hA⟩, ea⟩ := ha
+  obtain ⟨⟨B, hB⟩, eb⟩ := hb
+  obtain ⟨⟨C, hC⟩, ec⟩ := hc
+  constructor
+  · refine ⟨A + |B| * |C|, fun n ω => ?_⟩
+    refine (abs_sub _ _).trans (add_le_add (hA n ω) ?_)
+    rw [abs_mul]
+    exact mul_le_mul ((hB n ω).trans (le_abs_self _)) ((hC n ω).trans (le_abs_self _))
+      (abs_nonneg _) (abs_nonneg _)
+  · filter_upwards [ea, eb, ec] with ω h₁ h₂ h₃
+    have u := bdd_le_mul_tendsto_zero' B (.of_forall (fun n => hB n ω)) h₃
+    have v := bdd_le_mul_tendsto_zero' C (.of_forall (fun n => hC n ω)) h₂
+    have h := h₁.sub ((h₂.mul h₃).add (u.add v))
+    simp only [mul_zero, add_zero, sub_zero] at h
+    apply h.congr
+    intro n
+    dsimp
+    ring
+
+/-- Evaluate a monomial before taking its trace. -/
+private def wordMatrix {n : ℕ} (W : Fin M → Square n) (B : Fin D → Square n)
+    (w : List (Letter M D)) := (w.map (Letter.eval W B)).prod
+
+/-- Trace the finite matrix product with an uncentered prefix and marked intervals. -/
+private def markedTrace {n : ℕ} (W : Fin M → Square n) (B : Fin D → Square n)
+    (pre : List (Letter M D)) (ws : List (List (Letter M D))) : ℝ :=
+  normalizedTrace (wordMatrix W B pre * (ws.map (fun w => center (wordMatrix W B w))).prod)
+
+/-- Expand the first empirical centering scalar while keeping the prefix on the left. -/
+private lemma markedTrace_cons {n : ℕ} (W : Fin M → Square n) (B : Fin D → Square n)
+    (pre w : List (Letter M D)) (ws : List (List (Letter M D))) :
+    markedTrace W B pre (w :: ws) = markedTrace W B (pre ++ w) ws -
+      wordTrace w W B * markedTrace W B pre ws := by
+  simp [markedTrace, wordTrace, wordMatrix, center, normalizedTrace, sub_mul, mul_sub,
+    smul_mul_assoc, mul_smul_comm, Matrix.trace_sub, Matrix.trace_smul, mul_assoc]
+  <;> ring
+
+/-- Ordinary word comparison extends to the whole inclusion–exclusion expansion. -/
+private lemma markedTrace_tracks {W : (n : ℕ) → Ω → Fin M → Square (n + 1)}
+    {B : (n : ℕ) → Ω → Fin D → Square (n + 1)} (h : PlanarAS P W B)
+    (R : ℝ) (hB : ∀ n ω d, Programs.Stab.OpNormLe (B n ω d) R)
+    (pre : List (Letter M D)) (ws : List (List (Letter M D))) :
+    Tracks P (fun n ω => markedTrace (W n ω) (B n ω) pre ws)
+      (fun n ω => centeredPlanar (B n ω) pre ws) := by
+  have raw (w : List (Letter M D)) :
+      Tracks P (fun n ω => wordTrace w (W n ω) (B n ω)) (fun n ω => planarTrace w (B n ω)) := by
+    obtain ⟨C, hC⟩ := planar_envelope w.length w R 1
+    exact ⟨⟨C, fun n ω => hC n _ 1 (hB n ω) (opBound_identity _)⟩, h w⟩
+  induction ws generalizing pre with
+  | nil => simpa [markedTrace, wordMatrix, centeredPlanar, wordTrace] using raw pre
+  | cons w ws ih =>
+    simpa only [centeredPlanar, markedTrace_cons] using track_center (ih (pre ++ w)) (raw w) (ih pre)
+
+/-- In a linear test it suffices to evaluate words in the free generators. -/
+private lemma freeAlgebra_words {ι : Type*} (Q : FreeAlgebra ℝ ι → Prop)
+    (ha : ∀ x y, Q x → Q y → Q (x + y)) (hs : ∀ (r : ℝ) x, Q x → Q (r • x))
+    (hw : ∀ l : List ι, Q ((l.map (FreeAlgebra.ι ℝ)).prod)) (p : FreeAlgebra ℝ ι) : Q p := by
+  have expand (a : FreeAlgebra ℝ ι) (x y : FreeAlgebra ℝ ι)
+      (h : ∀ l : List ι, Q (x * (l.map (FreeAlgebra.ι ℝ)).prod * y)) : Q (x * a * y) := by
+    induction a generalizing x y with
+    | grade0 r =>
+      simpa [Algebra.algebraMap_eq_smul_one, mul_smul_comm, smul_mul_assoc] using
+        hs r (x * y) (by simpa using h [])
+    | grade1 i => simpa using h [i]
+    | add a b ia ib => simpa [mul_add, add_mul] using ha _ _ (ia x y h) (ib x y h)
+    | mul a b ia ib =>
+      have inside (u : List ι) : Q (x * (u.map (FreeAlgebra.ι ℝ)).prod * (b * y)) := by
+        simpa only [mul_assoc] using ib (x * (u.map (FreeAlgebra.ι ℝ)).prod) y
+          (fun v => by simpa [mul_assoc] using h (u ++ v))
+      simpa only [mul_assoc] using ia x (b * y) inside
+  simpa using expand p 1 1 (fun l => by simpa using hw l)
+
+/-- Scaling each generator contributes one factor per letter, including at scale zero. -/
+private lemma lift_scaled_word {ι : Type*} {n : ℕ} (g : ι → Square n) (r : ℝ) (l : List ι) :
+    (FreeAlgebra.lift ℝ (fun i => r • g i)) ((l.map (FreeAlgebra.ι ℝ)).prod) =
+      r ^ l.length • (l.map g).prod := by
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    simp only [List.map_cons, List.prod_cons, map_mul, FreeAlgebra.lift_ι_apply, ih,
+      smul_mul_assoc, mul_smul_comm, smul_smul, List.length_cons, pow_succ']
+
+/-- Fixed polynomial coefficients act pointwise on the whole sequence of draws. -/
+private abbrev MatrixFamily (Ω : Type*) := (n : ℕ) → Ω → Square (n + 1)
+
+/-- Extend a linear matrix test from one-colour words to a scaled polynomial block. -/
+private lemma block_words (W : (n : ℕ) → Ω → Fin M → Square (n + 1))
+    (B : (n : ℕ) → Ω → Fin D → Square (n + 1)) (σ : Fin M → ℝ) (b : Block M D)
+    (Q : MatrixFamily Ω → Prop) (ha : ∀ x y, Q x → Q y → Q (x + y))
+    (hs : ∀ (r : ℝ) x, Q x → Q (r • x))
+    (hw : ∀ w : List (Letter M D), (∀ a ∈ w, a.color = b.color) →
+      Q (fun n ω => wordMatrix (W n ω) (B n ω) w)) :
+    Q (fun n ω => Block.eval (fun i => σ i • W n ω i) (B n ω) b) := by
+  have liftCase {ι : Type} (tag : ι → Letter M D) (hc : ∀ i, (tag i).color = b.color)
+      (r : ℝ) (p : FreeAlgebra ℝ ι) :
+      Q (fun n ω => (FreeAlgebra.lift ℝ (fun i => r • Letter.eval (W n ω) (B n ω) (tag i))) p) := by
+    refine freeAlgebra_words (fun z => Q (fun n ω =>
+      (FreeAlgebra.lift ℝ (fun i => r • Letter.eval (W n ω) (B n ω) (tag i))) z)) ?_ ?_ ?_ p
+    · intro x y hx hy
+      simpa only [map_add] using ha _ _ hx hy
+    · intro c x hx
+      simpa only [map_smul] using hs c _ hx
+    · intro l
+      have hm := hw (l.map tag) (by
+        intro a ha
+        obtain ⟨i, _, rfl⟩ := List.mem_map.mp ha
+        exact hc i)
+      simpa only [lift_scaled_word, wordMatrix, List.map_map, Function.comp_def,
+        Pi.smul_apply] using hs (r ^ l.length) _ hm
+  cases b with
+  | external p =>
+    simpa [Block.eval, Letter.eval] using liftCase Letter.external (fun _ => rfl) 1 p
+  | weight w p =>
+    simpa [Block.eval, Letter.eval, Matrix.conjTranspose_smul, smul_ite] using
+      liftCase (Letter.weight w) (fun _ => rfl) (σ w) p
+
+/-- Fixing the other factors gives a real-linear functional of the remaining block. -/
+private def centeredSlot {n : ℕ} (U V : Square n) : Square n →ₗ[ℝ] ℝ where
+  toFun A := normalizedTrace (U * (center A * V))
+  map_add' A B := by
+    have hc : center (A + B) = center A + center B := by
+      simp only [center, normalizedTrace, Matrix.trace_add, add_div, add_smul]
+      abel
+    simp [hc, add_mul, mul_add, normalizedTrace, add_div]
+  map_smul' r A := by
+    have hc : center (r • A) = r • center A := by
+      simp [center, normalizedTrace, smul_sub, smul_smul, smul_eq_mul, mul_div_assoc]
+    simp [hc, smul_mul_assoc, mul_smul_comm, normalizedTrace, smul_eq_mul, mul_div_assoc]
 
 /-- Each weight's fixed initialization scale can be substituted into its two polynomial generators. -/
 theorem free_of_planar {W : (n : ℕ) → Ω → Fin M → Square (n + 1)}
     {B : (n : ℕ) → Ω → Fin D → Square (n + 1)} (h : PlanarAS P W B)
     (R : ℝ) (hB : ∀ n ω d, Programs.Stab.OpNormLe (B n ω d) R) (σ : Fin M → ℝ) :
     AsymptoticallyFree P (fun n ω w => σ w • W n ω w) B := by
-  sorry
+  let eval := fun n ω => Block.eval (fun i => σ i • W n ω i) (B n ω)
+  let product := fun (l : List (Block M D)) n ω => (l.map (fun b => center (eval n ω b))).prod
+  let words := fun (v : List (Option (Fin M) × List (Letter M D))) n ω =>
+    (v.map (fun p => center (wordMatrix (W n ω) (B n ω) p.2))).prod
+  have reduce (l : List (Block M D)) (U : MatrixFamily Ω)
+      (hm : ∀ v : List (Option (Fin M) × List (Letter M D)),
+        v.map Prod.fst = l.map Block.color → (∀ p ∈ v, ∀ a ∈ p.2, a.color = p.1) →
+        ASLimit P (fun n ω => normalizedTrace (U n ω * words v n ω)) 0) :
+      ASLimit P (fun n ω => normalizedTrace (U n ω * product l n ω)) 0 := by
+    induction l generalizing U with
+    | nil => simpa [words, product] using hm [] rfl (by simp)
+    | cons b l ih =>
+      let L := fun n ω => centeredSlot (U n ω) (product l n ω)
+      change ASLimit P (fun n ω => L n ω (eval n ω b)) 0
+      refine block_words W B σ b (fun X => ASLimit P (fun n ω => L n ω (X n ω)) 0) ?_ ?_ ?_
+      · intro X Y hx hy
+        filter_upwards [hx, hy] with ω hX hY
+        simpa only [Pi.add_apply, map_add, add_zero] using hX.add hY
+      · intro r X hx
+        filter_upwards [hx] with ω hX
+        simpa only [Pi.smul_apply, map_smul, smul_eq_mul, mul_zero] using hX.const_mul r
+      · intro w hw
+        let U' := fun n ω => U n ω * center (wordMatrix (W n ω) (B n ω) w)
+        have htail := ih U' (by
+          intro v hcol hv
+          have hs := hm ((b.color, w) :: v) (by simpa using hcol)
+            (by
+              intro q hq
+              rcases List.mem_cons.mp hq with rfl | hq
+              · exact hw
+              · exact hv q hq)
+          simpa only [words, U', List.map_cons, List.prod_cons, mul_assoc] using hs)
+        simpa only [L, centeredSlot, LinearMap.coe_mk, AddHom.coe_mk, U', mul_assoc] using htail
+  intro k hk l hlen hc
+  have revChain : (l.reverse.map Block.color).IsChain (· ≠ ·) := by
+    rw [List.isChain_map, List.isChain_reverse]
+    exact hc.imp (fun _ _ h => Ne.symm h)
+  have result := reduce l.reverse (fun _ _ => 1) (by
+    intro v hcol hv
+    have hne : v ≠ [] := by
+      intro he
+      have hlen' := congrArg List.length hcol
+      simp [he, hlen] at hlen'
+      omega
+    have hvChain : v.IsChain (fun a b => a.1 ≠ b.1) := by
+      have hh : (v.map Prod.fst).IsChain (· ≠ ·) := by rwa [hcol]
+      simpa only [List.isChain_map] using hh
+    have hz := fun n ω => alternating_planar_zero (Nat.succ_pos n) (B n ω) v hne hvChain hv
+    have hh := (markedTrace_tracks h R hB [] (v.map Prod.snd)).2
+    simpa only [hz, sub_zero, markedTrace, wordMatrix, List.map_nil, List.prod_nil, one_mul,
+      List.map_map, Function.comp_def, words] using hh)
+  simpa [centeredTrace, product, eval, List.map_map, Function.comp_def] using result
 
 /-- The deterministic-matrix specialization uses one external algebra and the centering of [F:10–27]. -/
 theorem gaussian_deterministic_free (X : SquareDraw P M) (B : (n : ℕ) → Fin D → Square (n + 1))
