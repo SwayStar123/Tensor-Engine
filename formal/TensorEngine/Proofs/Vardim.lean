@@ -133,10 +133,12 @@ theorem cdc_bplike_plus_witness_identity_holds : cdc_bplike_plus_witness_identit
     have hread (c : Fin 2) (f : (Fin 4 → ℝ) → ℝ) (hf : Measurable f) :
         (∫ u, f u ∂(seeds.rowLaw ρ c)) = ∫ z, f z.ofLp ∂(γ c) :=
       integral_map (μ := γ c) (WithLp.measurable_ofLp 2 (Fin 4 → ℝ)).aemeasurable hf.aestronglyMeasurable
+    have hsq (c : Fin 2) (i : Fin 4) :
+        (∫ z, z i ^ 2 ∂(γ c)) = seeds.rowCov ρ c i i + seeds.rowMean c i ^ 2 :=
+      CLT.gaussian_coord_second_moment (WithLp.toLp 2 (seeds.rowMean c)) (hc.psd c) i
     have hrowSq (c : Fin 2) (i : Fin 4) :
         (∫ u, u i ^ 2 ∂(seeds.rowLaw ρ c)) = seeds.rowCov ρ c i i + seeds.rowMean c i ^ 2 :=
-      (hread c (fun u => u i ^ 2) (by fun_prop)).trans
-        (CLT.gaussian_coord_second_moment (WithLp.toLp 2 (seeds.rowMean c)) (hc.psd c) i)
+      (hread c (fun u => u i ^ 2) (by fun_prop)).trans (hsq c i)
     -- Each class has one seed, placed at its class index in the four-slot row.
     let s : Fin 1 := 0
     have hseedVar (c : Fin 2) :
