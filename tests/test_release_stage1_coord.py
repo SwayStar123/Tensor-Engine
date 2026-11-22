@@ -7,7 +7,7 @@ from scipy import stats
 from experiments.release import coord, design
 from tensor_engine import Mono
 from tensor_engine.validate import n_tests
-from tests.release_coord import _CHECKS, _derivation, _row, _run_coord
+from tests.release_coord import _CHECKS, _derivation, _row, _run_coord, release_stage1_baselines
 
 # at 3 seeds the μP and engine rows' slope checks need up to 4 (`Check.seeds_needed`, design 1 × 32); 5 power them all
 COORD_RUN_SEEDS = 5
@@ -39,7 +39,7 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run, _der
     assert {row["arm"] for row in result["criteria"]} == {"sp", "mup", "engine"}
     assert {(row["quantity"], row["tensor"]) for row in result["criteria"]} == {
         (quantity, tensor) for quantity in ("forward", "delta") for tensor in ("blocks.stream", "out.weight")}
-    derivations = {arm: _derivation(arm)[1] for arm in ("sp", "mup", "engine")}
+    derivations = {arm: _derivation(arm) for arm in ("sp", "mup", "engine")}
     unsound = derivations["sp"].unsound_along({"width": Fraction(1)})
     fitted = 0
     powered, refused = [], []
@@ -73,7 +73,7 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run, _der
     assert not any(row["passed"] for row in refused), refused
     for arm in ("engine", "mup"):    # the logits' init scale and one-step change derived for the μP family
         assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
-        assert _derivation(arm)[1].delta["out.weight"] == Mono()
+        assert _derivation(arm).delta["out.weight"] == Mono()
     assert _row(result, "sp", "forward", "out.weight")["predicted"] != pytest.approx(-0.5)
     assert result["issues"]["sp"] and not result["issues"]["engine"]
     assert result["conformance_failures"] == []

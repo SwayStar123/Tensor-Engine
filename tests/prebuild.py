@@ -1,6 +1,5 @@
-"""The run's shared disk-cache builds (`tests.disk_cache`), each declared by a fixture (`shared_build`): in a test run,
-only a test requesting it (directly or through its fixtures) reads its entries. The run starts selected builds in the
-background unless they build on demand. Conftest hands their files out last and keeps them in one `--shard` unit."""
+"""Shared disk-cache builds, each read only by tests requesting its fixture. Registered builds are scheduled together
+and start in the background unless on demand. A local fixture can build on demand without affecting scheduling."""
 import contextlib
 import json
 import os
@@ -26,15 +25,17 @@ ON_DEMAND: set[str] = set()
 READERS = pytest.StashKey[dict]()   # the xdist controller's readers ({build: node ids}), from its workers
 
 
-def shared_build(builder: str, entries: tuple[str, ...], *, on_demand=False):
+def shared_build(builder: str | None, entries: tuple[str, ...], *, on_demand=False):
     """Decorates a function into the session fixture declaring a shared build: ``builder`` builds (or reads) its
     `tests.disk_cache` ``entries``, which a test reads only by requesting the fixture (`disk_cache.payload` checks).
-    An on-demand build takes arguments from its readers and runs only when they request an entry."""
+    An on-demand build runs only when a reader requests an entry. Pass ``None`` for a local fixture whose build the
+    scheduler need not know about."""
     def declare(function):
         name = function.__name__
-        assert BUILDS.setdefault(name, builder) == builder, f"two builders for {name}"
-        if on_demand:
-            ON_DEMAND.add(name)
+        if builder is not None:
+            assert BUILDS.setdefault(name, builder) == builder, f"two builders for {name}"
+            if on_demand:
+                ON_DEMAND.add(name)
         for entry in entries:
             assert disk_cache.DECLARED.setdefault(entry, name) == name, f"two builds declare the entry {entry}"
         return pytest.fixture(scope="session")(function)
@@ -58,7 +59,7 @@ def guard() -> None:
 @contextlib.contextmanager
 def running(item):
     """Around ``item``'s setup, call and teardown: it reads the entries of the builds it requests."""
-    outer, disk_cache.reading = disk_cache.reading, frozenset(builds_of(item))
+    outer, disk_cache.reading = disk_cache.reading, frozenset(getattr(item, "fixturenames", ()))
     try:
         yield
     finally:
@@ -66,7 +67,7 @@ def running(item):
 
 
 def builds_of(item) -> set[str]:
-    """The shared builds ``item`` requests, directly or through its fixtures (their closure)."""
+    """The scheduled builds ``item`` requests, directly or through its fixtures."""
     return BUILDS.keys() & set(getattr(item, "fixturenames", ()))
 
 

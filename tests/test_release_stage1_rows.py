@@ -21,6 +21,7 @@ from tests.release_coord import (
     _judged,
     _seeds,
     _slope_holds,
+    release_stage1_baselines,
 )
 
 
@@ -38,7 +39,7 @@ def test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermine
     its SiLU reads an input growing with width: the stream's scales, and the logits' change, rest on those violations
     (`Derivation.unsound`) and read undetermined with them; the logits' init scale (behind the final norm) is
     compared."""
-    derivation = _derivation("sp")[1]
+    derivation = _derivation("sp")
     unsound = derivation.unsound_along({"width": Fraction(1)})
     rows = _criteria("sp", derivation)
     assert {key for key, row in rows.items() if row["undetermined"]} == set(unsound) & set(rows) == {
@@ -60,8 +61,8 @@ def test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermine
 def test_coord_reports_only_the_baselines_rows_resting_on_violated_requirements(_derivation):
     """SP (`UNSOUND_REPORTED`) is outside the theory's domain: its rows resting on violated requirements are reported,
     not failed. The same violations on the μP arm, and an SP row undetermined for another reason, are not."""
-    sp = _derivation("sp")[1]
-    mup = replace(_derivation("mup")[1], unsound=sp.unsound)
+    sp = _derivation("sp")
+    mup = replace(_derivation("mup"), unsound=sp.unsound)
     key = ("delta", "out.weight")
     assert _criteria("sp", sp)[key]["reported"] is True and coord.UNSOUND_REPORTED == ("sp",)
     row = _criteria("mup", mup)[key]
@@ -87,7 +88,7 @@ def test_coord_compares_a_row_resting_on_crossovers_one_sided(_derivation):
     a + b1 n^-1 + ... + b4 n^-4) is fitted (a steep decay fails it). Each crossover's own minimum width is reported,
     not gated."""
     cfg = coord._config(_coord_args(log2_lr=-10), "llama", "mup", 128, 1, [128, 256, 512])
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
     assert {(r.crossover.claim, r.crossover.base[0].base) for r in found if r.crossover.tensor == "out.weight"} == {
@@ -129,7 +130,7 @@ def test_coord_compares_a_row_its_crossovers_raise_one_sided_below(_derivation):
     slope: the slope check passes down to SLOPE_TOLERANCE below the derived exponent, however far above; above, the
     mirrored law (`Reach.law`: coefficient -1/2 on the logits' sign law, RMS^-4 = a + b n^-1) is fitted, and must hold
     with a significantly positive (FIRST_ORDER_SEEDS: its lack-of-fit test needs more seeds than its 3 df)."""
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     key = ("delta", "out.weight")
     (first, *_) = derivation.crossover_reach("width")[key]
     derivation = _reached(derivation, key, crossover.Reach(first.crossover, crossover.RAISES, Fraction(-1, 2)))
@@ -178,7 +179,7 @@ def test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined(case,
     """A crossover moving the row's slope both ways (`crossover.MIXED`), crossovers lowering and raising it, or one
     whose coefficient is not derived (a breakpoint, a diverging raised sweep) give no one-sided reading or law:
     undetermined, naming each crossover with its cause (`crossover.reach`)."""
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     key = ("delta", "out.weight")
     (first, *_) = derivation.crossover_reach("width")[key]
     c = first.crossover
@@ -208,7 +209,7 @@ def test_a_diverging_raised_probe_names_its_cause_in_the_gate(monkeypatch):
     logits' change without a coefficient; coord's row names the crossovers and the cause."""
     _unsettled_raise(monkeypatch)
     monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
-    derivation = _fresh_derivation("mup")[1]
+    derivation = _fresh_derivation("mup")
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
     assert found and all(r.coefficient is None and "do not grow periodically" in r.why for r in found)
@@ -219,9 +220,9 @@ def test_a_diverging_raised_probe_names_its_cause_in_the_gate(monkeypatch):
 def test_a_raised_sweep_reported_unsettled_whose_hops_settle_derives_the_same_coefficients(monkeypatch, _derivation):
     """Llama's raised probes settle: read hop by hop (`solve._hop_rates`) they rise by nothing, so the coefficients
     are those of the settled sweeps."""
-    expected = _derivation("mup")[1].crossover_reach("width")
+    expected = _derivation("mup").crossover_reach("width")
     _unsettled_raise(monkeypatch)
-    derivation = _fresh_derivation("mup")[1]
+    derivation = _fresh_derivation("mup")
     assert derivation.crossover_reach("width") == expected
     assert any(r.coefficient is not None for rs in expected.values() for r in rs)
     assert crossover.CYCLE_RATE not in derivation.stated
@@ -240,7 +241,7 @@ def test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe(mon
         return rows, False
 
     monkeypatch.setattr(solve, "_probed_rows", failing_whole_gap)
-    derivation = _fresh_derivation("mup")[1]
+    derivation = _fresh_derivation("mup")
     key = ("delta", "out.weight")
     why = ("its whole-gap probe's sweep fails (a test failure)" if failure == "fails"
            else f"its whole-gap probe's sweep does not settle within {solve.PROBE_SWEEPS} sweeps")
@@ -250,7 +251,7 @@ def test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe(mon
 
 
 def test_coord_keeps_the_two_sided_check_for_a_row_without_crossovers(_derivation):
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     key = ("forward", "out.weight")
     assert _slope_criteria("mup", derivation, key, 1.0)["predicted"] == pytest.approx(-0.5)
     assert coord.SLOPE_TOLERANCE == 0.15
@@ -283,7 +284,7 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term(_derivation):
     checks, and two low-side fits, the stream's and the logits' change), the t-test's the look's pass share; the
     lack-of-fit D² is the distance of the seeds' residuals to
     the tie's null cone (`coord.mix_atoms`, the two-cone T±) against Hotelling's T²(1, 2) quantile."""
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     key = ("delta", "out.weight")
     rng = np.random.default_rng(0)
     kept = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 3, rng)
@@ -328,7 +329,7 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix(_derivation):
         assert coord.law_drops(gaps, mixed, len(LLAMA_WIDTHS)) == (
             (Fraction(1, 2), Fraction(1), Fraction(3, 2), Fraction(2)), 4, None)
     key = ("delta", "out.weight")
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     (first, *rest) = derivation.crossover_reach("width")[key]
     reaches = (replace(first, tied=False, cycle=True), *(replace(r, tied=False) for r in rest))
     row = _law_row(_reached(derivation, key, *reaches), key, lambda r: 0.05 + 0.15 / r, 3, np.random.default_rng(0))
@@ -347,7 +348,7 @@ def test_a_mix_of_five_reaches_leaves_the_decay_not_excluded_at_ten_seeds(_deriv
     fraction of one reach's), so the decay exclusion does not reject and the row does not pass; with one of those
     reaches the same exclusion is certified and the row passes. Both laws hold."""
     key = ("delta", "out.weight")
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
 
     def reach(tensor, ratio):
         found = crossover.Crossover(tensor, "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
@@ -375,7 +376,7 @@ def test_coord_reads_a_mixed_row_through_its_rms_squared_whatever_its_coefficien
     p (leading - dropped) / 2 whatever coefficient its reaches carry: tied reaches of coefficients 1/2 and 1 (unmixed
     laws of powers 4 and 2, undetermined together) give one RMS^2 law."""
     key = ("delta", "out.weight")
-    first, second = _derivation("mup")[1].crossover_reach("width")[key]
+    first, second = _derivation("mup").crossover_reach("width")[key]
     halved = replace(first, coefficient=Fraction(1, 2))
     gap = Fraction(first.crossover.power) * (first.crossover.leading - first.crossover.dropped) / 2
     assert coord.row_law((halved, second)) == (crossover.LOWERS, 2, (gap,), None, True)
@@ -388,7 +389,7 @@ def test_coord_reads_a_row_without_a_mix_to_first_order(_derivation):
     (K = {0}: its D² is Hotelling's T²); a mixed one at three widths, which identify only the first order, is
     undetermined."""
     key = ("delta", "out.weight")
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     found = derivation.crossover_reach("width")[key]
     assert all(r.tied and not r.cycle for r in found)
     row = _law_row(_reached(derivation, key, *(replace(r, tied=False) for r in found)), key,
@@ -404,7 +405,7 @@ def test_coord_reads_a_row_without_a_mix_to_first_order(_derivation):
     assert "normaliser" not in fit and np.asarray(fit["map"]) == pytest.approx(coord.lack_of_fit_basis(
         fit["exponents"], fit["ratios"], np.ones(len(LLAMA_WIDTHS))))
     assert crossover.PATH_MIX.name not in row["stated"]
-    mixed = _slope_criteria("mup", _derivation("mup")[1], key, -0.5)
+    mixed = _slope_criteria("mup", _derivation("mup"), key, -0.5)
     assert mixed["passed"] is False and mixed["low_side"] == []
     assert mixed["undetermined"] == ("its 3 widths do not identify the second order of its path mix, where a mix first "
                                      "departs from a pure power (`crossover.PATH_MIX`)")
@@ -413,7 +414,7 @@ def test_coord_reads_a_row_without_a_mix_to_first_order(_derivation):
 def test_coord_reads_a_mixed_row_of_several_gaps_as_undetermined(_derivation):
     """The null set is derived for one gap (`crossover.PATH_MIX`): a tie of gaps 1/2 and 1, whose second order
     six widths identify, is undetermined, naming why."""
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     key = ("delta", "out.weight")
     first, second = derivation.crossover_reach("width")[key]
     changed = replace(second, crossover=replace(second.crossover, dropped=Fraction(0)))
@@ -437,7 +438,7 @@ def test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_insi
     unpowered there too); on its exponent both bounds reject and the row passes, and with only that side's bound
     swapped for a moved draw's, which does not reject, `coord.judge` fails it although its slope check still holds:
     the pass needs the bound."""
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     key = ("forward", "blocks.stream")
     assert key not in derivation.crossover_reach("width")
     widths = LLAMA_WIDTHS
@@ -463,7 +464,7 @@ def test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_insi
 
 def _look_row(_derivation, mean_square, seeds, rng, noise=NOISE):
     """The judged mup logits' change (a tie at Llama's widths) measured as ``mean_square`` at ``seeds`` seeds."""
-    return _law_row(_derivation("mup")[1], ("delta", "out.weight"), mean_square, seeds, rng, noise)
+    return _law_row(_derivation("mup"), ("delta", "out.weight"), mean_square, seeds, rng, noise)
 
 
 def test_a_look_fails_on_a_rejection_passes_when_every_row_passes_and_otherwise_continues_to_the_cap(_derivation):
@@ -504,7 +505,7 @@ def test_a_look_fails_on_a_rejection_passes_when_every_row_passes_and_otherwise_
 def test_coord_reads_a_row_resting_on_a_crossover_of_a_claim_not_an_identity_as_undetermined(kind, _derivation):
     """The one-sided reading is derived only for identities: one crossover of another kind makes the row undetermined,
     naming it."""
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     key = ("delta", "out.weight")
     first, *rest = derivation.crossover_reach("width")[key]
     changed = replace(first, crossover=replace(first.crossover, kind=kind))
@@ -517,7 +518,7 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
     """A crossover below which the exponent holds (the rank reading's) bounds the measured widths (128-512 here):
     measured past it, or with it unknown, the row is undetermined, naming it; within it, the row is compared as if
     it rested on nothing (two-sided: the exponent holds exactly there) and still reports it."""
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     key = ("forward", "out.weight")
     assert key not in derivation.crossovers_along("width", step=coord.STEPS)
     (first, *_) = derivation.crossovers[("delta", "out.weight")]
@@ -541,7 +542,7 @@ def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_min
     (`coord.family_end_ratio`), so an unmixed row it reaches holds every check but has no closed-bound power on K
     (`design._bounded`) and does not pass. A path mix's null set needs the crossover (`coord.mix_atoms`), so a mixed
     row reached by an unknown crossover is undetermined."""
-    derivation = _derivation("mup")[1]
+    derivation = _derivation("mup")
     key = ("delta", "out.weight")
     first, *rest = derivation.crossover_reach("width")[key]
     unknown = replace(first, crossover=replace(first.crossover, crossover=None))

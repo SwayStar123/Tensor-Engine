@@ -367,12 +367,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
 HEAVY_SCOPE = "heavy files"
 
 
-@shared_build("tests.release_coord:build_baselines", ("release-stage1-baselines",), on_demand=True)
-def release_stage1_baselines():
-    from tests.release_coord import baseline_payload
-    return baseline_payload()
-
-
 @shared_build("tests.rulecheck_differential_shared:prebuild", ("corpus", "witnesses"))
 def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the builder it declares)
     """Requested by the tests that read the rulecheck attribute corpus or its encoding witnesses
