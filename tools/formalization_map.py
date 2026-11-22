@@ -94,7 +94,7 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import claim_readers
-from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_stem
+from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims.core import TERMS_BOUNDS, History
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1363,8 +1363,9 @@ def file_areas() -> dict[str, str]:
         imports[module] = re.findall(r"^import\s+(\S+)", path.read_text(encoding="utf-8"), re.M)
     owner: dict[str, set[str]] = defaultdict(set)
     stems = {proof_stem(area, library): area for area in AREAS for library in libraries(area)}
-    for stem, area in stems.items():
-        todo, seen = [f"TensorEngine.Proofs.{stem}"], set()
+    proofs = {proof_module(area, library): area for area in AREAS for library in libraries(area)}
+    for module, area in proofs.items():
+        todo, seen = [f"TensorEngine.Proofs.{module}"], set()
         while todo:
             m = todo.pop()
             if m in seen or m not in imports:

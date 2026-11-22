@@ -1118,6 +1118,15 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   Open in Lean are P73’s empirical W_q convergence for finite q ≥ 1 and TP4b’s non-Gaussian setup, including L^p.
 
 ### Applications (not in the contract)
+
+TP3 matrix laws (`claims/tp_rmt.py`, `Proofs/TPCor/RMT/`). Lean proves almost-sure limits in `semicircle_trace_moments`,
+`semicircle_esd`, `marchenkoPastur_trace_moments`, `marchenkoPastur_esd`, `netsor_asymptotically_free`
+for square programs with bounded diagonals in one algebra, and `gaussian_deterministic_free` for one
+uniformly operator-bounded deterministic family. The corrected body proofs `bodyGram_trace_moments`,
+`mlp_body_gate_spectra` and `mlp_body_derivative_esd` use squared gates and await closure of
+`planar_gram_faces`. Weak ESD convergence is almost sure for each compactly supported continuous test.
+The five refutations are recorded in [TP3 §9a](papers/tp3.md#9a-errors-typos-inconsistencies-in-the-paper).
+
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training
 input, test inputs at t = 1 only, φ, φ′ Lipschitz. TP4 Cor 6.2 / Thm D.1, Thm 6.3: instances of the general theorems,
