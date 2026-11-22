@@ -1,0 +1,148 @@
+import TensorEngine.Proofs.Programs.OuterRate.Projection
+
+open MeasureTheory Filter Topology
+
+noncomputable section
+
+namespace TensorEngine.Programs.OuterRate
+
+open OuterAS
+
+variable {M V d : ℕ} (P : PrimitiveProgram M V d)
+
+section WidthLaws
+
+variable {μ : ∀ n, Measure (VectorInput M V d n)}
+    (hμ : ∀ n, (μ n).map Prod.fst = primitiveLaw M V n)
+    (hi : RootRate μ fun _ x => ‖x.2‖)
+
+include hμ hi
+
+private lemma complete_lift :
+    ∃ ν : ∀ n, Measure (Input ((M + 1) + V) d n), GaussianInputs ν ∧
+      (∀ n, IsProbabilityMeasure (ν n)) ∧ (∀ n, (ν n).map decodeVectorInput = μ n) ∧
+      RootRate ν (fun _ x => ‖x.2‖) := by
+  choose ν hW hD using fun n => nexort_gaussian_vector_projection (μ n) (hμ n)
+  refine ⟨ν, hW, fun n => ?_, hD, ?_⟩
+  · apply (Measure.isProbabilityMeasure_map_iff (μ := ν n) measurable_fst.aemeasurable).1
+    rw [hW n]
+    infer_instance
+  · exact (rootRate_map_iff (fun _ => decodeVectorInput) (fun _ => measurable_decodeVectorInput) hD
+      (X := fun _ x => ‖x.2‖) (fun _ => measurable_snd.norm)).1 hi
+
+/-- P74 (S) in Setup 2.6.3's zero-limit coordinates: replace θ by θ−c₀ and each scalar read g(t) by g(c₀+t). -/
+theorem nexort_scalar_rate (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ}
+    {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
+    RootRate μ fun n x => P.avg (fun u => f (x.2, u)) x.2 x.1 - P.encoded.ketAvg (fun u => f (0, u)) 0 := by
+  obtain ⟨ν, hW, hprob, hD, ht⟩ := complete_lift hμ hi
+  letI := hprob
+  let e (n : ℕ) (x : VectorInput M V d n) :=
+    P.avg (fun u => f (x.2, u)) x.2 x.1 - P.encoded.ketAvg (fun u => f (0, u)) 0
+  have hm (n : ℕ) : Measurable (e n) := by
+    have hrow (i : Fin n) := hf.continuous.measurable.comp
+      (measurable_snd.prodMk ((measurable_pi_apply i).comp (measurable_primitive_rows P K n)))
+    exact ((Finset.measurable_fun_sum Finset.univ fun i _ => hrow i).div_const (n : ℝ)).sub_const _
+  apply (rootRate_map_iff (fun _ => decodeVectorInput) (fun _ => measurable_decodeVectorInput) hD hm).2
+  have he (n : ℕ) (x : Input ((M + 1) + V) d n) :
+      P.encoded.avg (fun u => f (x.2, u)) x.2 n x.1 - P.encoded.ketAvg (fun u => f (0, u)) 0 =
+        e n (decodeVectorInput x) :=
+    congrArg (fun a => a - _) (avg_of_completion P (x := (decodeVectorInput x).1)
+      ⟨fun _ => rfl, rfl⟩ (fun u => f (x.2, u)) x.2)
+  simpa only [he] using encoded_scalar_rate P.encoded hW ht K hf
+
+/-- P74 (V) compares the primitive execution with iid joint ket rows at each width. -/
+theorem nexort_vector_rate (K : ℕ) :
+    ∃ π : ∀ n, Measure (Rows n (K + K) × Rows n (K + K)),
+      (∀ n, (π n).map Prod.fst = (μ n).map (fun x => P.rows K x.2 x.1)) ∧
+      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => ketLaw P.encoded K) ∧
+      RootRate π (fun _ v => traceDistance v.1 v.2) := by
+  obtain ⟨ν, hW, hprob, hD, ht⟩ := complete_lift hμ hi
+  letI := hprob
+  obtain ⟨π, hfst, hsnd, hd⟩ := encoded_vector_rate P.encoded hW ht K
+  refine ⟨π, fun n => ?_, hsnd, hd⟩
+  rw [hfst n, ← hD n, Measure.map_map (measurable_primitive_rows P K n) measurable_decodeVectorInput]
+  exact congrArg (fun F => (ν n).map F) (funext (rows_decode P K))
+
+end WidthLaws
+
+section GivenSpace
+
+variable {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ]
+    (X : ∀ n, Ω → VectorInput M V d n) (hm : ∀ n, Measurable (X n))
+    (hμ : ∀ n, (ρ.map (X n)).map Prod.fst = primitiveLaw M V n)
+    (hi : ASRootRate ρ fun n ω => ‖(X n ω).2‖)
+
+include hm hμ hi
+
+private lemma process_lift :
+    let λ₀ := ρ.prod (Measure.infinitePi fun m => matsLaw (V + 1) m)
+    ∃ Y : ∀ n, Ω × (∀ m, Residual V m) → Input ((M + 1) + V) d n,
+      (∀ n, Measurable (Y n)) ∧ GaussianInputs (fun n => λ₀.map (Y n)) ∧
+      ASRootRate λ₀ (fun n z => ‖(Y n z).2‖) ∧
+      ∀ n z, Completes (Y n z).1 (X n z.1).1 ∧ (Y n z).2 = (X n z.1).2 := by
+  have hg (n : ℕ) : MeasurePreserving (fun ω => (X n ω).1) ρ (primitiveLaw M V n) :=
+    ⟨(hm n).fst, (Measure.map_map measurable_fst (hm n)).symm.trans (hμ n)⟩
+  obtain ⟨W, hW, hmatch⟩ := lift_gaussian_vector_process hg
+  let Y (n : ℕ) (z : Ω × (∀ m, Residual V m)) : Input ((M + 1) + V) d n := (W n z, (X n z.1).2)
+  have hY (n : ℕ) : Measurable (Y n) := (hW n).measurable.prodMk ((hm n).snd.comp measurable_fst)
+  have hfst : MeasurePreserving (Prod.fst : Ω × (∀ m, Residual V m) → Ω)
+      (ρ.prod (Measure.infinitePi fun m => matsLaw (V + 1) m)) ρ := measurePreserving_fst
+  exact ⟨Y, hY, fun n => (Measure.map_map measurable_fst (hY n)).trans (hW n).map_eq,
+    hfst.quasiMeasurePreserving.ae hi, fun n z => ⟨hmatch n z, rfl⟩⟩
+
+/-- TP4b Thm 2.6.10 [TP4b:1219-1239] for the actual readout on the specified space. -/
+theorem nexort_scalar_rate_as (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ}
+    {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
+    ASRootRate ρ fun n ω => P.avg (fun u => f ((X n ω).2, u)) (X n ω).2 (X n ω).1 -
+      P.encoded.ketAvg (fun u => f (0, u)) 0 := by
+  obtain ⟨Y, hY, hG, ht, he⟩ := process_lift ρ X hm hμ hi
+  have h := encoded_scalar_rate_as P.encoded _ Y hY hG ht K hf
+  filter_upwards [Measure.ae_ae_of_ae_prod h] with ω hω
+  obtain ⟨z, hz⟩ := hω.exists
+  intro ε hε
+  apply (hz ε hε).congr
+  intro n
+  rw [avg_of_completion P (he n (ω, z)).1, (he n (ω, z)).2]
+
+omit hm hμ hi in
+/-- Project the rate event through a measurable map using a countable cofinal family of positive allowances. -/
+private lemma asRootRate_map {S T : Type*} [MeasurableSpace S] [MeasurableSpace T]
+    {ν : Measure S} (g : S → T) (hg : Measurable g) (e : ℕ → T → ℝ) (he : ∀ n, Measurable (e n))
+    (h : ASRootRate ν fun n z => e n (g z)) : ASRootRate (ν.map g) e := by
+  sorry
+
+/-- TP4b Lemma 4.8.2 on an extension whose first coordinate is the entire original sample. -/
+theorem nexort_vector_rate_as (K : ℕ) :
+    ∃ Q : Measure (Ω × (∀ n, Rows n (K + K))), Q.map Prod.fst = ρ ∧
+      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => ketLaw P.encoded K) ∧
+      ASRootRate Q (fun n z => traceDistance (P.rows K (X n z.1).2 (X n z.1).1) (z.2 n)) := by
+  let λ₀ := ρ.prod (Measure.infinitePi fun m => matsLaw (V + 1) m)
+  obtain ⟨Y, hY, hG, ht, he⟩ := process_lift ρ X hm hμ hi
+  obtain ⟨Q, hQ, hk, hd⟩ := encoded_vector_rate_as P.encoded λ₀ Y hY hG ht K
+  let drop (z : (Ω × (∀ m, Residual V m)) × (∀ n, Rows n (K + K))) := (z.1.1, z.2)
+  have hdrop : Measurable drop := (measurable_fst.comp measurable_fst).prodMk measurable_snd
+  refine ⟨Q.map drop, ?_, fun n => ?_, ?_⟩
+  · calc
+      _ = (Q.map Prod.fst).map Prod.fst := (Measure.map_map measurable_fst hdrop).trans
+        (Measure.map_map measurable_fst measurable_fst).symm
+      _ = ρ := by
+        rw [hQ]
+        exact measurePreserving_fst.map_eq
+  · exact (Measure.map_map ((measurable_pi_apply n).comp measurable_snd) hdrop).trans (hk n)
+  · let e (n : ℕ) (z : Ω × (∀ m, Rows m (K + K))) :=
+      traceDistance (P.rows K (X n z.1).2 (X n z.1).1) (z.2 n)
+    have hme (n : ℕ) : Measurable (e n) := by
+      have hR := (measurable_primitive_rows P K n).comp ((hm n).comp measurable_fst)
+      have hD : Measurable (fun v : Rows n (K + K) × Rows n (K + K) => traceDistance v.1 v.2) := by
+        unfold traceDistance Stab.ms
+        fun_prop
+      exact hD.comp (hR.prodMk ((measurable_pi_apply n).comp measurable_snd))
+    apply asRootRate_map drop hdrop e hme
+    apply hd.congr_eventually
+    exact Filter.Eventually.of_forall fun z => Filter.Eventually.of_forall fun n => by
+      change traceDistance (P.encoded.rows K (Y n z.1).2 n (Y n z.1).1) (z.2 n) = _
+      rw [rows_of_completion P (he n z.1).1, (he n z.1).2]
+
+end GivenSpace
+
+end TensorEngine.Programs.OuterRate

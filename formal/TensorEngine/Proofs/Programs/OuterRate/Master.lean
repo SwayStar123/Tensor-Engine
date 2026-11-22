@@ -7,19 +7,16 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterRate
 
+open OuterAS
+
 variable {M d : ℕ} (P : ScalarProgram M d) {μ : ∀ n, Measure (Input M d n)}
     [∀ n, IsProbabilityMeasure (μ n)] {K : ℕ}
 
 /-- The joint law of all vector kets, including the registers, for a single row. -/
-def ScalarProgram.ketLaw (K : ℕ) : Measure (Fin (K + K) → ℝ) :=
-  (stdPi K).map (P.ketRow K K)
+def ketLaw (K : ℕ) : Measure (Fin (K + K) → ℝ) :=
+  (stdPi K).map (P.ketRow 0 K K)
 
-/-- TP4b Avg after a coordinatewise nonlinearity on the current scalar inputs and vector trace. -/
-def ScalarProgram.scalarReadout (K : ℕ) (f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ)
-    (n : ℕ) (x : Input M d n) : ℝ :=
-  (∑ i, f (x.2, P.executedRows K n x i)) / n
-
-private theorem rootRate_map_iff {A B : ℕ → Type*}
+theorem rootRate_map_iff {A B : ℕ → Type*}
     [∀ n, MeasurableSpace (A n)] [∀ n, MeasurableSpace (B n)]
     {ρ : ∀ n, Measure (A n)} {ν : ∀ n, Measure (B n)}
     (F : ∀ n, A n → B n) (hF : ∀ n, Measurable (F n)) (hν : ∀ n, (ρ n).map (F n) = ν n)
@@ -32,33 +29,33 @@ private theorem rootRate_map_iff {A B : ℕ → Type*}
     exact Measure.map_apply (hF n) (measurableSet_le measurable_const (hX n).abs)
   simp only [RootRate, CompleteOrder, htail]
 
-private theorem ketRow_coordPL : Outer.CoordPL (P.ketRow K K) :=
-  (Outer.frRows_good (mat := P.mat) (tr := P.tr) (σ := P.σ) P.zeroKernPL (K := K) le_rfl).1
+private theorem ketRow_coordPL : Outer.CoordPL (P.ketRow 0 K K) :=
+  (Outer.frRows_good (mat := P.mat) (tr := P.tr) (σ := P.scale) (kernPL_at P 0) (K := K) le_rfl).1
 
 /-- Mapping the common driver to its ket rows gives the product of the one-row joint laws. -/
 theorem ket_coupling_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
     (hc : DriverCoupling μ γ) (hx : ExecutedApprox P γ (k := K) le_rfl) :
     ∃ π : ∀ n, Measure (Rows n (K + K) × Rows n (K + K)),
-      (∀ n, (π n).map Prod.fst = (μ n).map (P.executedRows K n)) ∧
-      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => P.ketLaw K) ∧
+      (∀ n, (π n).map Prod.fst = (μ n).map (inputRows P K n)) ∧
+      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => ketLaw P K) ∧
       RootRate π (fun _ v => traceDistance v.1 v.2) := by
-  let rows := fun n (E : Rows n K) (i : Fin n) => P.ketRow K K (E i)
-  have hk : Measurable (P.ketRow K K) := (ketRow_coordPL P).continuous.measurable
+  let rows := fun n (E : Rows n K) (i : Fin n) => P.ketRow 0 K K (E i)
+  have hk : Measurable (P.ketRow 0 K K) := (ketRow_coordPL P).continuous.measurable
   have hrows (n : ℕ) : Measurable (rows n) :=
     measurable_pi_iff.2 fun i => hk.comp (measurable_pi_apply i)
-  let pair := fun n (v : CoupledInput M d K n) => (P.executedRows K n v.1, rows n v.2)
+  let pair := fun n (v : CoupledInput M d K n) => (inputRows P K n v.1, rows n v.2)
   have hp (n : ℕ) : Measurable (pair n) :=
-    ((P.measurable_executedRows K n).comp measurable_fst).prodMk ((hrows n).comp measurable_snd)
+    ((measurable_inputRows P K n).comp measurable_fst).prodMk ((hrows n).comp measurable_snd)
   refine ⟨fun n => (γ n).map (pair n), ?_, ?_, ?_⟩
   · intro n
     calc
       ((γ n).map (pair n)).map Prod.fst = (γ n).map (Prod.fst ∘ pair n) :=
         Measure.map_map measurable_fst (hp n)
       -- The first component of the pair depends only on the original input.
-      _ = (γ n).map (P.executedRows K n ∘ Prod.fst) := rfl
-      _ = ((γ n).map Prod.fst).map (P.executedRows K n) :=
-        (Measure.map_map (P.measurable_executedRows K n) measurable_fst).symm
-      _ = _ := congrArg (Measure.map (P.executedRows K n)) (hc.input n)
+      _ = (γ n).map (inputRows P K n ∘ Prod.fst) := rfl
+      _ = ((γ n).map Prod.fst).map (inputRows P K n) :=
+        (Measure.map_map (measurable_inputRows P K n) measurable_fst).symm
+      _ = _ := congrArg (Measure.map (inputRows P K n)) (hc.input n)
   · intro n
     calc
       ((γ n).map (pair n)).map Prod.snd = (γ n).map (Prod.snd ∘ pair n) :=
@@ -68,7 +65,7 @@ theorem ket_coupling_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
       _ = ((γ n).map Prod.snd).map (rows n) := (Measure.map_map (hrows n) measurable_snd).symm
       _ = (Limits.weightLaw n K).map (rows n) := congrArg (Measure.map (rows n)) (hc.driver n)
       _ = _ := Measure.pi_map_pi (μ := fun _ : Fin n => stdPi K)
-        (f := fun _ => P.ketRow K K) (fun _ => hk.aemeasurable)
+        (f := fun _ => P.ketRow 0 K K) (fun _ => hk.aemeasurable)
   · -- Pulling the trace distance back along the pair recovers the full-prefix error.
     have hd (n : ℕ) : Measurable (fun v : Rows n (K + K) × Rows n (K + K) =>
         traceDistance v.1 v.2) := by
@@ -77,10 +74,10 @@ theorem ket_coupling_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
     exact (rootRate_map_iff (ρ := γ) pair hp (fun _ => rfl) hd).2 hx
 
 /-- P74 Thm 1.2 (V), complete dequivalence in TP4b Rem 2.6.11 [TP4b:1241-1246] and Lem 4.8.2 (`lem:otimes_tp_comparison`). -/
-theorem nexort_vector_rate (hμ : GaussianInputs μ) (hi : RootRate μ fun _ x => ‖x.2‖) (K : ℕ) :
+theorem encoded_vector_rate (hμ : GaussianInputs μ) (hi : RootRate μ fun _ x => ‖x.2‖) (K : ℕ) :
     ∃ π : ∀ n, Measure (Rows n (K + K) × Rows n (K + K)),
-      (∀ n, (π n).map Prod.fst = (μ n).map (P.executedRows K n)) ∧
-      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => P.ketLaw K) ∧
+      (∀ n, (π n).map Prod.fst = (μ n).map (inputRows P K n)) ∧
+      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => ketLaw P K) ∧
       RootRate π (fun _ v => traceDistance v.1 v.2) := by
   obtain ⟨γ, hc, hx⟩ := executed_driver_rate P hμ hi K
   exact ket_coupling_of_driver P hc hx
@@ -90,7 +87,7 @@ theorem readout_rate_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
     (hc : DriverCoupling μ γ) (hx : ExecutedApprox P γ (k := K) le_rfl)
     (hi : RootRate μ fun _ x => ‖x.2‖) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ}
     {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
-    RootRate μ fun n x => P.scalarReadout K f n x - ∫ ξ, f (0, P.ketRow K K ξ) ∂(stdPi K) := by
+    RootRate μ fun n x => P.avg (fun u => f (x.2, u)) x.2 n x.1 - P.ketAvg (fun u => f (0, u)) 0 := by
   -- Avg is a one-slot outer kernel reading the summed row and ignoring the anchor.
   let A : ((Fin d → ℝ) × ((Fin (K + K) → ℝ) × Rows 1 (K + K))) →+
       ((Fin d → ℝ) × (Fin (K + K) → ℝ)) :=
@@ -112,25 +109,25 @@ theorem readout_rate_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
     infer_instance
   have hr := coupled_outer_register_rate (E := fun n (v : CoupledInput M d K n) => v.2)
     (fun _ => measurable_snd) hc.driver (ketRow_coordPL P (K := K))
-    (R := fun n v => P.executedRows K n v.1) hx (t := fun _ v => v.1.2) ht hq
+    (R := fun n v => inputRows P K n v.1) hx (t := fun _ v => v.1.2) ht hq
   -- Peeling the single slot gives the executed average and the population ket integral.
   have havg (n : ℕ) (x : Input M d n) :
-      Outer.vstat (fun w : Rows 1 (K + K) => f (x.2, w 0)) (P.executedRows K n x) =
-        P.scalarReadout K f n x := by
+      Outer.vstat (fun w : Rows 1 (K + K) => f (x.2, w 0)) (inputRows P K n x) =
+        P.avg (fun u => f (x.2, u)) x.2 n x.1 := by
     rw [Outer.vstat_succ (r := 0)]
-    simp only [Outer.vstat_zero, Fin.cons_zero, ScalarProgram.scalarReadout]
-  let center := ∫ ξ, f (0, P.ketRow K K ξ) ∂(stdPi K)
-  have hlim : Outer.vlim (P.ketRow K K) 1 (fun w => f (0, w 0)) = center := by
+    simp only [Outer.vstat_zero, Fin.cons_zero, ScalarProgram.avg]
+  let center := ∫ ξ, f (0, P.ketRow 0 K K ξ) ∂(stdPi K)
+  have hlim : Outer.vlim (P.ketRow 0 K K) 1 (fun w => f (0, w 0)) = center := by
     simp only [Outer.vlim, Fin.cons_zero, center]
   change RootRate γ (fun n v => Real.sqrt (Stab.ms (n := n) (fun _ =>
-    Outer.vstat (fun w : Rows 1 (K + K) => f (v.1.2, w 0)) (P.executedRows K n v.1) -
-      Outer.vlim (P.ketRow K K) 1 (fun w => f (0, w 0))))) at hr
+    Outer.vstat (fun w : Rows 1 (K + K) => f (v.1.2, w 0)) (inputRows P K n v.1) -
+      Outer.vlim (P.ketRow 0 K K) 1 (fun w => f (0, w 0))))) at hr
   simp only [havg, hlim] at hr
   -- The centered readout is measurable on the original input space.
-  have hm (n : ℕ) : Measurable (fun x => P.scalarReadout K f n x - center) := by
-    have hrow (i : Fin n) : Measurable (fun x : Input M d n => f (x.2, P.executedRows K n x i)) :=
+  have hm (n : ℕ) : Measurable (fun x : Input M d n => P.avg (fun u => f (x.2, u)) x.2 n x.1 - center) := by
+    have hrow (i : Fin n) : Measurable (fun x : Input M d n => f (x.2, inputRows P K n x i)) :=
       hf.continuous.measurable.comp
-        (measurable_snd.prodMk ((measurable_pi_apply i).comp (P.measurable_executedRows K n)))
+        (measurable_snd.prodMk ((measurable_pi_apply i).comp (measurable_inputRows P K n)))
     exact ((Finset.measurable_fun_sum Finset.univ fun i _ => hrow i).div_const (n : ℝ)).sub_const center
   apply (rootRate_map_iff input (fun _ => measurable_fst) hc.input hm).2
   -- On every positive width the RMS of a constant column is its absolute value.
@@ -141,9 +138,9 @@ theorem readout_rate_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
   simpa only [hms, Real.sqrt_sq_eq_abs, abs_abs, input] using hr ε hε δ hδ
 
 /-- P74 Thm 1.2 (S), the complete-rate form of TP4b Thm 2.6.10 [TP4b:1219-1239] for Gaussian initialization. -/
-theorem nexort_scalar_rate (hμ : GaussianInputs μ) (hi : RootRate μ fun _ x => ‖x.2‖)
+theorem encoded_scalar_rate (hμ : GaussianInputs μ) (hi : RootRate μ fun _ x => ‖x.2‖)
     (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
-    RootRate μ fun n x => P.scalarReadout K f n x - ∫ ξ, f (0, P.ketRow K K ξ) ∂(stdPi K) := by
+    RootRate μ fun n x => P.avg (fun u => f (x.2, u)) x.2 n x.1 - P.ketAvg (fun u => f (0, u)) 0 := by
   obtain ⟨γ, hc, hx⟩ := executed_driver_rate P hμ hi K
   exact readout_rate_of_driver P hc hx hi hf
 
@@ -156,27 +153,27 @@ variable {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasu
 include hm hμ hi
 
 /-- TP4b Thm 2.6.10 [TP4b:1219-1239], the scalar rate on the given Gaussian input space. -/
-theorem nexort_scalar_rate_as (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ}
+theorem encoded_scalar_rate_as (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ}
     {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
-    ASRootRate ρ fun n ω => P.scalarReadout K f n (X n ω) - ∫ ξ, f (0, P.ketRow K K ξ) ∂(stdPi K) := by
+    ASRootRate ρ fun n ω => P.avg (fun u => f ((X n ω).2, u)) (X n ω).2 n (X n ω).1 - P.ketAvg (fun u => f (0, u)) 0 := by
   obtain ⟨Y, hY, hG, hI, he⟩ := complete_input_modification X hm hμ hi
-  have h := asRootRate_of_complete (ρ := ρ) (nexort_scalar_rate P hG hI K hf) Y hY (fun _ => rfl)
+  have h := asRootRate_of_complete (ρ := ρ) (encoded_scalar_rate P hG hI K hf) Y hY (fun _ => rfl)
   -- Eventually equal inputs give equal readouts with the same deterministic centering.
   apply h.congr_eventually
   exact he.mono fun ω hω => hω.mono fun n hn =>
-    congrArg (fun x => P.scalarReadout K f n x - ∫ ξ, f (0, P.ketRow K K ξ) ∂(stdPi K)) hn
+    congrArg (fun x : Input M d n => P.avg (fun u => f (x.2, u)) x.2 n x.1 - P.ketAvg (fun u => f (0, u)) 0) hn
 
 /-- TP4b Rem 2.6.11 and P74 §8, with the entire original sample retained on the extension. -/
-theorem nexort_vector_rate_as (K : ℕ) :
+theorem encoded_vector_rate_as (K : ℕ) :
     ∃ Q : Measure (Ω × (∀ n, Rows n (K + K))), Q.map Prod.fst = ρ ∧
-      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => P.ketLaw K) ∧
-      ASRootRate Q (fun n z => traceDistance (P.executedRows K n (X n z.1)) (z.2 n)) := by
+      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => ketLaw P K) ∧
+      ASRootRate Q (fun n z => traceDistance (inputRows P K n (X n z.1)) (z.2 n)) := by
   obtain ⟨Y, hY, hG, hI, he⟩ := complete_input_modification X hm hμ hi
-  obtain ⟨π, hfst, hsnd, hd⟩ := nexort_vector_rate P hG hI K
-  let R := fun n ω => P.executedRows K n (Y n ω)
-  have hR (n : ℕ) : Measurable (R n) := (P.measurable_executedRows K n).comp (hY n)
+  obtain ⟨π, hfst, hsnd, hd⟩ := encoded_vector_rate P hG hI K
+  let R := fun n ω => inputRows P K n (Y n ω)
+  have hR (n : ℕ) : Measurable (R n) := (measurable_inputRows P K n).comp (hY n)
   obtain ⟨Q, hQ, hpair⟩ := extend_width_couplings ρ R hR π (fun n =>
-    (hfst n).trans (Measure.map_map (P.measurable_executedRows K n) (hY n)))
+    (hfst n).trans (Measure.map_map (measurable_inputRows P K n) (hY n)))
   let pair := fun n (z : Ω × (∀ n, Rows n (K + K))) => (R n z.1, z.2 n)
   have hmPair (n : ℕ) : Measurable (pair n) :=
     ((hR n).comp measurable_fst).prodMk ((measurable_pi_apply n).comp measurable_snd)
@@ -191,7 +188,7 @@ theorem nexort_vector_rate_as (K : ℕ) :
       ae_of_ae_map (p := fun ω => ∀ᶠ n in atTop, Y n ω = X n ω)
         measurable_fst.aemeasurable (hQ.symm ▸ he)
     exact h.congr_eventually (heQ.mono fun z hz => hz.mono fun n hn => by
-      change traceDistance (P.executedRows K n (Y n z.1)) (z.2 n) = _
+      change traceDistance (inputRows P K n (Y n z.1)) (z.2 n) = _
       rw [hn])
 
 end Pathwise

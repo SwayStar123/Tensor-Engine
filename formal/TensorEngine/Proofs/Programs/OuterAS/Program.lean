@@ -34,9 +34,13 @@ abbrev ScalarProgram.rows (K : ℕ) (c : Fin d → ℝ) :=
 def ScalarProgram.avg {K : ℕ} (f : (Fin (K + K) → ℝ) → ℝ) (c : Fin d → ℝ) (n : ℕ)
     (W : Idx M n → ℝ) : ℝ := (∑ i, f (P.rows K c n W i)) / n
 
+/-- The frozen prefix uses the same deterministic scalar tuple as its ket average. -/
+abbrev ScalarProgram.ketRow (c : Fin d → ℝ) (K k : ℕ) :=
+  Outer.ket P.mat P.tr P.scale P.order (P.kernel c) K k
+
 /-- The integration uses the ket of the program at the deterministic limiting scalars. -/
 def ScalarProgram.ketAvg {K : ℕ} (f : (Fin (K + K) → ℝ) → ℝ) (c : Fin d → ℝ) : ℝ :=
-  ∫ ξ, f (Outer.ket P.mat P.tr P.scale P.order (P.kernel c) K K ξ) ∂stdPi K
+  ∫ ξ, f (P.ketRow c K K ξ) ∂stdPi K
 
 /-- Avg of an executed register is a coordinate test of the full row. -/
 theorem avg_register {K : ℕ} (b : Fin K) (c : Fin d → ℝ) (n : ℕ) (W : Idx M n → ℝ) :

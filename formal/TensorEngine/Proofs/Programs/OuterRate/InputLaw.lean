@@ -1,6 +1,4 @@
 import Mathlib.Probability.Kernel.Disintegration.StandardBorel
-import TensorEngine.Proofs.Programs.Initial.Law
-import TensorEngine.Proofs.Programs.OuterRate.Program
 
 open MeasureTheory
 
@@ -50,60 +48,5 @@ theorem couple_over_image {A B T : Type*} [MeasurableSpace A] [MeasurableSpace B
         (Filter.Eventually.of_forall fun _ => rfl)
     rw [← hjoint] at heq
     exact ae_of_ae_map hq.aemeasurable heq
-
-abbrev VectorInput (M v d n : ℕ) := (Rows n v × (Idx M n → ℝ)) × (Fin d → ℝ)
-
-/-- Read the real matrices, fresh Gaussian columns and realized scalars, dropping any padding matrices. -/
-def decodeVectorInput {M v d n : ℕ} (pad : ℕ) (x : Input (M + v + pad) d n) : VectorInput M v d n :=
-  let W := IV.restr (M := M + v) (d := pad) x.1
-  ((IV.xiOf (M := M) (d := v) W, IV.restr (M := M) (d := v) W), x.2)
-
-private lemma measurePreserving_xiOf_restr {M v n : ℕ} :
-    MeasurePreserving (fun W : Idx (M + v) n → ℝ =>
-      (IV.xiOf (M := M) (d := v) W, IV.restr (M := M) (d := v) W))
-      (matsLaw (M + v) n) ((Limits.weightLaw n v).prod (matsLaw M n)) := by
-  -- Zero mean and the identity matrix leave each fresh Gaussian row unchanged.
-  have hrows (W : Idx (M + v) n → ℝ) :
-      IV.vOf (M := M) (0 : Fin v → ℝ) 1 W = IV.xiOf (M := M) (d := v) W := by
-    funext j
-    change (0 : Fin v → ℝ) + Matrix.mulVec 1 (IV.xiOf (M := M) (d := v) W j) = _
-    rw [Matrix.one_mulVec, zero_add]
-  constructor
-  · simpa only [hrows] using
-      (IV.measurable_encSplit (M := M) (n := n) (0 : Fin v → ℝ) 1)
-  · -- Each standard Gaussian row is pushed forward by the identity.
-    simpa only [hrows, Matrix.one_mulVec, zero_add, Measure.map_id', Limits.weightLaw, stdPi] using
-      (IV.map_encSplit (M := M) (n := n) (0 : Fin v → ℝ) 1)
-
-/-- Fresh matrices encode the vectors while preserving their entire joint law with the scalars. -/
-theorem lift_gaussian_vector_inputs {M v d n : ℕ}
-    (ν : Measure (VectorInput M v d n)) [IsProbabilityMeasure ν]
-    (hν : ν.map Prod.fst = (Limits.weightLaw n v).prod (matsLaw M n)) (pad : ℕ := 0) :
-    ∃ μ : Measure (Input (M + v + pad) d n), μ.map Prod.fst = matsLaw (M + v + pad) n ∧
-      μ.map (decodeVectorInput (M := M) (v := v) pad) = ν := by
-  -- Project away the fresh rows of the padding block to obtain the unpadded matrix law.
-  have hdrop : MeasurePreserving (IV.restr (M := M + v) (d := pad) (n := n))
-      (matsLaw (M + v + pad) n) (matsLaw (M + v) n) :=
-    (measurePreserving_snd (μ := Limits.weightLaw n pad) (ν := matsLaw (M + v) n)).comp
-      (measurePreserving_xiOf_restr (M := M + v) (v := pad) (n := n))
-  have hobs := (measurePreserving_xiOf_restr (M := M) (v := v) (n := n)).comp hdrop
-  -- Match the joint vector and matrix observation before copying the scalar tuple.
-  obtain ⟨π, hmat, hinput, hmatch⟩ := couple_over_image (matsLaw (M + v + pad) n) ν
-    hobs.measurable measurable_fst (hobs.map_eq.trans hν.symm)
-  let pack : ((Idx (M + v + pad) n → ℝ) × VectorInput M v d n) → Input (M + v + pad) d n :=
-    fun p => (p.1, p.2.2)
-  have hpack : Measurable pack := measurable_fst.prodMk (measurable_snd.comp measurable_snd)
-  refine ⟨π.map pack, (Measure.map_map measurable_fst hpack).trans hmat, ?_⟩
-  have hdecode : Measurable (decodeVectorInput (M := M) (v := v) (d := d) (n := n) pad) :=
-    (hobs.measurable.comp measurable_fst).prodMk measurable_snd
-  -- On the matching event, decoding recovers the entire original input.
-  calc
-    (π.map pack).map _ = π.map (decodeVectorInput (M := M) (v := v) pad ∘ pack) :=
-      Measure.map_map hdecode hpack
-    _ = π.map Prod.snd := by
-      apply Measure.map_congr
-      filter_upwards [hmatch] with p hp
-      exact Prod.ext hp rfl
-    _ = ν := hinput
 
 end TensorEngine.Programs.OuterRate

@@ -1,6 +1,7 @@
 import Mathlib.Analysis.PSeries
 import Mathlib.MeasureTheory.Constructions.UnitInterval
 import TensorEngine.Proofs.Programs.OuterAS.Copy
+import TensorEngine.Proofs.Programs.OuterRate.Complete
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
@@ -38,16 +39,18 @@ abbrev copyAvg (n : ℕ) (ω : CopySpace) : ℝ :=
 private theorem copyAvg_eq (n : ℕ) (hn : 1 ≤ n) (ω : CopySpace) : copyAvg n ω = copyParam n ω 0 :=
   (copy_values 1 0 0 (copyParam n ω)).1 n hn (ω.2 n)
 
-theorem copyParam_tendsto (ω : CopySpace) : Tendsto (fun n => copyParam n ω) atTop (𝓝 0) := by
+private lemma copyParam_eventually_zero (ω : CopySpace) : ∀ᶠ n in atTop, copyParam n ω = 0 := by
   have hav : ∀ᶠ n in atTop, ω ∉ copyEvent n := by
     by_cases h : 0 < (ω.1 : ℝ)
     · filter_upwards [tendsto_one_div_add_atTop_nhds_zero_nat.eventually (gt_mem_nhds h)] with n hn
       exact fun hmem => (not_le_of_gt hn) hmem.2
     · exact Eventually.of_forall fun _ hmem => h hmem.1
-  apply tendsto_const_nhds.congr'
   filter_upwards [hav] with n hn
   funext i
   simp only [copyParam, if_neg hn, Pi.zero_apply]
+
+theorem copyParam_tendsto (ω : CopySpace) : Tendsto (fun n => copyParam n ω) atTop (𝓝 0) :=
+  tendsto_const_nhds.congr' ((copyParam_eventually_zero ω).mono fun _ hn => hn.symm)
 
 private theorem copyEvent_mass (n : ℕ) : copyLaw (copyEvent n) = ENNReal.ofReal (1 / ((n : ℝ) + 1)) := by
   have hfst : MeasurePreserving (Prod.fst : CopySpace → unitInterval) copyLaw volume := measurePreserving_fst
@@ -108,18 +111,29 @@ theorem nexort_as_init_not_complete :
     Limits.PseudoLipschitz copyTest 1 0 ∧
     (∀ n, MeasurePreserving (fun ω : CopySpace => ω.2 n) copyLaw (primitiveLaw 1 0 n)) ∧
     (∀ᵐ ω ∂copyLaw, Tendsto (fun n => copyParam n ω) atTop (𝓝 0)) ∧
+    OuterRate.ASRootRate copyLaw (fun n ω => ‖copyParam n ω‖) ∧
+    (∀ᵐ ω ∂copyLaw, Tendsto (fun n => copyAvg n ω) atTop
+      (𝓝 ((copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) copyTest 0))) ∧
+    (∀ n, 1 ≤ n → copyLaw {ω | (1 / 2 : ℝ) ≤ |copyAvg n ω -
+      (copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) copyTest 0|} =
+        ENNReal.ofReal (1 / ((n : ℝ) + 1))) ∧
     ¬ Rate.CvI Rate.SummableRate (fun _ => copyLaw) copyAvg
       ((copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) copyTest 0) := by
   refine ⟨Outer.pl_coord (Fin.natAdd 1 (0 : Fin 1)),
     fun n => (measurePreserving_eval_infinitePi (fun k => primitiveLaw 1 0 k) n).comp
-    measurePreserving_snd, Eventually.of_forall copyParam_tendsto, ?_⟩
-  intro h
-  have hlim := ProgramsAS.ae_tendsto_of_summable h (Measure.infinitePi fun _ : ℕ => copyLaw)
-    (fun n ω => ω n) (fun n => measurable_pi_apply n) (Measure.infinitePi_map_eval fun _ : ℕ => copyLaw)
-  obtain ⟨ω, hω, hdiv⟩ := (hlim.and nexort_copy_product_diverges).exists
-  exact hdiv ⟨_, hω⟩
-
-#print axioms nexort_as_init_not_complete
-#print axioms nexort_copy_product_diverges
+    measurePreserving_snd, Eventually.of_forall copyParam_tendsto, ?_, ?_, copy_deviation, ?_⟩
+  · refine Eventually.of_forall fun ω ε _ => tendsto_const_nhds.congr' ?_
+    filter_upwards [copyParam_eventually_zero ω] with n hn
+    rw [hn, norm_zero, mul_zero]
+  · refine Eventually.of_forall fun ω => ?_
+    rw [(copy_values 1 0 (0 : Fin 1) 0).2]
+    apply tendsto_const_nhds.congr'
+    filter_upwards [copyParam_eventually_zero ω, eventually_ge_atTop 1] with n hθ hn
+    rw [copyAvg_eq n hn, hθ]
+  · intro h
+    have hlim := ProgramsAS.ae_tendsto_of_summable h (Measure.infinitePi fun _ : ℕ => copyLaw)
+      (fun n ω => ω n) (fun n => measurable_pi_apply n) (Measure.infinitePi_map_eval fun _ : ℕ => copyLaw)
+    obtain ⟨ω, hω, hdiv⟩ := (hlim.and nexort_copy_product_diverges).exists
+    exact hdiv ⟨_, hω⟩
 
 end TensorEngine.Programs.OuterAS

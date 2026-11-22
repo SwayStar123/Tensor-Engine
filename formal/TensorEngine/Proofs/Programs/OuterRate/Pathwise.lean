@@ -11,11 +11,6 @@ namespace TensorEngine.Programs.OuterRate
 
 variable {Ω : Type*} [MeasurableSpace Ω] {ρ : Measure Ω}
 
-/-- TP4b Def 1.2.5 [TP4b:433] on one specified space, simultaneously for all exponent allowances. -/
-def ASRootRate (ρ : Measure Ω) (X : ℕ → Ω → ℝ) : Prop :=
-  ∀ᵐ ω ∂ρ, ∀ ε : ℝ, 0 < ε →
-    Tendsto (fun n : ℕ => (n : ℝ) ^ ((1 / 2 : ℝ) - ε) * X n ω) atTop (𝓝 0)
-
 theorem ASRootRate.congr_eventually {X Y : ℕ → Ω → ℝ} (hX : ASRootRate ρ X)
     (he : ∀ᵐ ω ∂ρ, ∀ᶠ n in atTop, X n ω = Y n ω) : ASRootRate ρ Y := by
   filter_upwards [hX, he] with ω hω hxy

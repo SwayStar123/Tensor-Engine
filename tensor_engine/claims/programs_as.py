@@ -11,8 +11,8 @@ theorems (the bridge to the engine: `netsor_general_master_theorem`, `netsor_mom
 probabilities in a rate ideal: O(n⁻²), hence summable, hence a.s. under EVERY coupling of the widths and, under the
 product coupling, equivalent to a.s. Yang's nonlinearities and test functions are polynomially bounded; ours are
 jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). The fourth-moment
-LLN gives O(n⁻²) at fixed tolerance. O(n^-q) for every q remains open here. Area Outer proves TP4b Thm 2.6.10's
-Gaussian Õ(n^-1/2) scalar rate under the corresponding a.s. or complete rate for the initial scalars
+LLN gives O(n⁻²) at fixed tolerance. O(n^-q) for every q remains open here. Area Outer states TP4b Thm 2.6.10's
+Gaussian Õ(n^-1/2) scalar rate on primitive programs under the corresponding a.s. or complete input rate
 (`nexort_scalar_rate_as`, `nexort_scalar_rate`). No rule computes from these claims and they have no exponent reading.
 """
 from __future__ import annotations
@@ -991,7 +991,7 @@ NETSOR_INITIAL_SCALARS = Claim(
                "program at c₀; (2) a.s. under any coupling. Proof: `scalar_close_I` (`frozen_close_I` is its "
                "scalar-free case). On the JointPL route the in-probability case, random scalars included, is "
                "`netsor_moment_random_scalars`. In the outer-program formulation, `nexort_ae` gives the given-space "
-               "a.s. conclusion and `nexort_scalar_rate_as` propagates an a.s. Õ(n^-1/2) input rate around zero. "
+               "a.s. conclusion and `nexort_scalar_rate_as` propagates the a.s. Õ(n^-1/2) rate with Gaussian vector inputs. "
                "Initial vectors on the StableLipAt route remain open."),
     terms=(),
     lean_identity=f"""

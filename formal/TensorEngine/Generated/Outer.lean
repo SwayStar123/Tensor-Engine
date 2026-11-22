@@ -2,7 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Outer.lean. -/
 import TensorEngine.Proofs.Programs.Outer.Witness
 import TensorEngine.Proofs.Programs.OuterAS.Counterexample
-import TensorEngine.Proofs.Programs.OuterRate.Copy
+import TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg
 import TensorEngine.Proofs.Programs.OuterRate.Witness
 open MeasureTheory
 open Filter
@@ -79,27 +79,27 @@ def nexort_tight_moments_identity : Prop :=
       Programs.Tight μ (fun n ω => ‖θ n ω‖) → ∀ K q : ℕ,
       Programs.Tight μ (fun n ω => Programs.Outer.momA q (P.rows K (θ n ω) n (W n ω)))
 
-/-- For a fixed Gaussian matrix-encoded NE⊗OR⊤ program with jointly PL kernels of any order and degree, arbitrary reuse and transposes, and no rank hypothesis, coordinatewise convergence in probability of the initial scalars to a fixed vector gives convergence in probability of each PL empirical readout (including Avg scalars) to its frozen ket expectation. Initial scalars may depend on the weights. This is P73 Thm 1.1(i)'s PL readout clause in the matrix encoding. Empirical Wasserstein convergence is open.
+/-- For a fixed NE⊗OR⊤ program with Gaussian initial vectors and matrices with jointly PL kernels of any order and degree, arbitrary reuse and transposes, and no rank hypothesis, coordinatewise convergence in probability of the initial scalars to a fixed vector gives convergence in probability of each PL empirical readout (including Avg scalars) to its frozen ket expectation. Initial scalars may depend on the Gaussian draws. This is P73 Thm 1.1(i)'s PL readout clause in Setup 2.6.3. Empirical Wasserstein convergence is open.
     Used by: No rule consumes this claim. -/
 def nexort_in_probability_identity : Prop :=
-  ∀ {M d K : ℕ} (P : Programs.OuterAS.ScalarProgram M d) {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+  ∀ {M V d K : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
       {c₀ : Fin d → ℝ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-      {W : ∀ n, Ω n → Programs.Idx M n → ℝ} {θ : ∀ n, Ω n → Fin d → ℝ},
+      {X : ∀ n, Ω n → Programs.OuterAS.PrimitiveDraw M V n} {θ : ∀ n, Ω n → Fin d → ℝ},
       Limits.PseudoLipschitz f L p →
-      (∀ n, MeasurePreserving (W n) (μ n) (Programs.matsLaw M n)) →
+      (∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterAS.primitiveLaw M V n)) →
       (∀ i, Programs.CvP μ (fun n ω => θ n ω i) (c₀ i)) →
-      Programs.CvP μ (fun n ω => P.avg f (θ n ω) n (W n ω)) (P.ketAvg f c₀)
+      Programs.CvP μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀)
 
-/-- For a fixed Gaussian matrix-encoded NE⊗OR⊤ program with jointly PL kernels of any order and degree, arbitrary reuse and transposes, and no rank hypothesis, coordinatewise complete convergence of the initial scalars to a fixed vector gives complete convergence of each PL empirical readout, including Avg scalars, to its frozen ket expectation. For each fixed positive tolerance the readout deviation probabilities are summable. The scalars may depend on the weights. This is P73 Thm 1.1(iii)'s PL readout clause in the matrix encoding. Empirical Wasserstein convergence is open.
+/-- For a fixed NE⊗OR⊤ program with Gaussian initial vectors and matrices with jointly PL kernels of any order and degree, arbitrary reuse and transposes, and no rank hypothesis, coordinatewise complete convergence of the initial scalars to a fixed vector gives complete convergence of each PL empirical readout, including Avg scalars, to its frozen ket expectation. For each fixed positive tolerance the readout deviation probabilities are summable. The scalars may depend on the Gaussian draws. This is P73 Thm 1.1(iii)'s PL readout clause in Setup 2.6.3. Empirical Wasserstein convergence is open.
     Used by: No rule consumes this claim. -/
 def nexort_complete_identity : Prop :=
-  ∀ {M d K : ℕ} (P : Programs.OuterAS.ScalarProgram M d) {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+  ∀ {M V d K : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
       {c₀ : Fin d → ℝ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-      {W : ∀ n, Ω n → Programs.Idx M n → ℝ} {θ : ∀ n, Ω n → Fin d → ℝ},
+      {X : ∀ n, Ω n → Programs.OuterAS.PrimitiveDraw M V n} {θ : ∀ n, Ω n → Fin d → ℝ},
       Limits.PseudoLipschitz f L p →
-      (∀ n, MeasurePreserving (W n) (μ n) (Programs.matsLaw M n)) →
+      (∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterAS.primitiveLaw M V n)) →
       (∀ i, Rate.CvI Rate.SummableRate μ (fun n ω => θ n ω i) (c₀ i)) →
-      Rate.CvI Rate.SummableRate μ (fun n ω => P.avg f (θ n ω) n (W n ω)) (P.ketAvg f c₀)
+      Rate.CvI Rate.SummableRate μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀)
 
 /-- For a fixed NE⊗OR⊤ program with independent Gaussian initial vectors and matrices at each width, jointly PL kernels of any order and degree, arbitrary matrix reuse and transposes, and no rank hypothesis, almost-sure convergence of the initial scalars to a fixed vector gives almost-sure convergence of the PL empirical readouts (including Avg scalars) to their frozen ket expectations on the given space. For each fixed prefix, the almost-sure event works simultaneously for all PL tests. Scalars may depend on the draws, and widths may be dependent. This covers the Gaussian scalar conclusion of TP4b Thm 2.6.10 [TP4b:1219-1239] and the PL readouts of P73 Thm 1.1(ii). `nexort_scalar_rate_as` gives the Gaussian rate when the initial scalars have the paper's a.s. Õ(n^-1/2) rate. Empirical Wasserstein convergence and non-Gaussian L^p convergence remain open.
     Used by: No rule consumes this claim. -/
@@ -127,13 +127,18 @@ def nexort_ae_every_coupling_identity : Prop :=
       ∀ᵐ ω ∂ν, ∀ (f : (Fin (K + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
         Tendsto (fun n => P.avg f (θ n (U n ω)) (X n (U n ω))) atTop (𝓝 (P.encoded.ketAvg f c₀))
 
-/-- A Gaussian NE⊗OR⊤ copy program refutes complete convergence of PL readouts under the almost-sure initial-scalar hypothesis (P73 and P70 §4). A single uniform U, independent of the Gaussian arrays, gives the scalar 1{0 < U ≤ 1/(n+1)}, which tends to zero almost surely. An order-zero register broadcasts it, and the Lipschitz coordinate test averages it back. Deviations from the zero ket limit have probability 1/(n+1) at tolerance 1/2 for n ≥ 1. The readout still converges almost surely on this space.
+/-- A Gaussian NE⊗OR⊤ copy program refutes complete convergence of PL readouts under the almost-sure initial-scalar hypothesis (P73 and P70 §4). A single uniform U, independent of the Gaussian arrays, gives the scalar 1{0 < U ≤ 1/(n+1)}, which vanishes eventually and satisfies the a.s. Õ(n^-1/2) rate. An order-zero register broadcasts it, and the Lipschitz coordinate test averages it back. Deviations from the zero ket limit have probability 1/(n+1) at tolerance 1/2 for n ≥ 1. The readout still converges almost surely on this space.
     Used by: No rule consumes this claim. -/
 def nexort_as_init_not_complete_identity : Prop :=
   Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
     (∀ n, MeasurePreserving (fun ω : Programs.OuterAS.CopySpace => ω.2 n) Programs.OuterAS.copyLaw
       (Programs.OuterAS.primitiveLaw 1 0 n)) ∧
     (∀ᵐ ω ∂Programs.OuterAS.copyLaw, Tendsto (fun n => Programs.OuterAS.copyParam n ω) atTop (𝓝 0)) ∧
+    Programs.OuterRate.ASRootRate Programs.OuterAS.copyLaw (fun n ω => ‖Programs.OuterAS.copyParam n ω‖) ∧
+    (∀ᵐ ω ∂Programs.OuterAS.copyLaw, Tendsto (fun n => Programs.OuterAS.copyAvg n ω) atTop
+      (𝓝 ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0))) ∧
+    (∀ n, 1 ≤ n → Programs.OuterAS.copyLaw {ω | (1 / 2 : ℝ) ≤ |Programs.OuterAS.copyAvg n ω -
+      ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0)|} = ENNReal.ofReal (1 / ((n : ℝ) + 1))) ∧
     ¬ Rate.CvI Rate.SummableRate (fun _ => Programs.OuterAS.copyLaw) Programs.OuterAS.copyAvg
       ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0)
 
@@ -143,81 +148,69 @@ def nexort_copy_product_diverges_identity : Prop :=
   ∀ᵐ ω ∂(Measure.infinitePi fun _ : ℕ => Programs.OuterAS.copyLaw), ¬ ∃ c : ℝ,
     Tendsto (fun n => Programs.OuterAS.copyAvg n (ω n)) atTop (𝓝 c)
 
-/-- Fix a Gaussian NE⊗OR⊤ program with jointly pseudo-Lipschitz kernels of any order and degree, arbitrary matrix reuse and transposes, and no rank hypothesis. If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then each jointly PL average of the scalars and executed rows has that rate around its frozen ket expectation. For every ε, δ > 0 the probabilities of absolute error at least δ n^(-1/2+ε) sum to a finite value over positive widths. The scalars may depend on the matrices. The non-Gaussian case of TP4b Thm 2.6.10 remains open.
+/-- Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any order and degree, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then each jointly PL average of the scalars and executed rows has that rate around its frozen ket expectation. For every ε, δ > 0 the probabilities of absolute error at least δ n^(-1/2+ε) sum to a finite value over positive widths. The scalars may depend on the matrices. The non-Gaussian case of TP4b Thm 2.6.10 remains open.
     Used by: No rule consumes this claim. -/
 def nexort_scalar_rate_identity : Prop :=
-  ∀ {M d : ℕ} (P : Programs.OuterRate.ScalarProgram M d)
-      {μ : ∀ n, Measure (Programs.OuterRate.Input M d n)} [∀ n, IsProbabilityMeasure (μ n)],
-      Programs.OuterRate.GaussianInputs μ → Programs.OuterRate.RootRate μ (fun _ x => ‖x.2‖) →
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
+      {μ : ∀ n, Measure (Programs.OuterRate.VectorInput M V d n)},
+      (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate μ (fun _ x => ‖x.2‖) →
       ∀ (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}, Limits.PLn f L p →
       Programs.OuterRate.RootRate μ fun n x =>
-        P.scalarReadout K f n x - ∫ ξ, f (0, P.ketRow K K ξ) ∂(Programs.stdPi K)
+        P.avg (fun u => f (x.2, u)) x.2 x.1 - P.encoded.ketAvg (fun u => f (0, u)) 0
 
-/-- Fix a Gaussian NE⊗OR⊤ program with jointly pseudo-Lipschitz kernels of any order and degree, arbitrary matrix reuse and transposes, and no rank hypothesis. If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then at each width the executed trace of any fixed prefix couples to n iid rows with the joint ket law of its G-vars and registers. The Frobenius distance divided by √n has the same complete rate across widths. This proves the Gaussian vector comparison of TP4b Thm 4.7.2 and Lemma 4.8.2. Convergence of the empirical measure in Wasserstein distance remains open.
+/-- Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any order and degree, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. If the initial scalar norm has the complete Õ(n^-1/2) rate around zero, then at each width the executed trace of any fixed prefix couples to n iid rows with the joint ket law of its G-vars and registers. The Frobenius distance divided by √n has the same complete rate across widths. This is the Gaussian vector comparison of TP4b Thm 4.7.2 and Lemma 4.8.2. Convergence of the empirical measure in Wasserstein distance remains open.
     Used by: No rule consumes this claim. -/
 def nexort_vector_rate_identity : Prop :=
-  ∀ {M d : ℕ} (P : Programs.OuterRate.ScalarProgram M d)
-      {μ : ∀ n, Measure (Programs.OuterRate.Input M d n)} [∀ n, IsProbabilityMeasure (μ n)],
-      Programs.OuterRate.GaussianInputs μ → Programs.OuterRate.RootRate μ (fun _ x => ‖x.2‖) →
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
+      {μ : ∀ n, Measure (Programs.OuterRate.VectorInput M V d n)},
+      (∀ n, (μ n).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) → Programs.OuterRate.RootRate μ (fun _ x => ‖x.2‖) →
       ∀ K : ℕ, ∃ π : ∀ n, Measure (Programs.OuterRate.Rows n (K + K) × Programs.OuterRate.Rows n (K + K)),
-        (∀ n, (π n).map Prod.fst = (μ n).map (P.executedRows K n)) ∧
-        (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => P.ketLaw K) ∧
+        (∀ n, (π n).map Prod.fst = (μ n).map (fun x => P.rows K x.2 x.1)) ∧
+        (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded K) ∧
         Programs.OuterRate.RootRate π (fun _ v => Programs.OuterRate.traceDistance v.1 v.2)
 
-/-- Fix a Gaussian NE⊗OR⊤ program with jointly pseudo-Lipschitz kernels of any order and degree, arbitrary matrix reuse and transposes, and no rank hypothesis. On the given probability space, suppose the initial scalar norm is Õ(n^-1/2) almost surely in TP4b Def 1.2.5's sense. For each fixed prefix and jointly PL readout, n^(1/2−ε) times the difference between its executed average and frozen ket expectation tends to zero almost surely for every ε > 0. Widths may be dependent. This proves the rate clause of Thm 2.6.10 in Setup 2.6.3. Setup 2.6.4 remains open.
+/-- Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any order and degree, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. On the given probability space, suppose the initial scalar norm is Õ(n^-1/2) almost surely in TP4b Def 1.2.5's sense. For each fixed prefix and jointly PL readout, n^(1/2−ε) times the difference between its executed average and frozen ket expectation tends to zero almost surely for every ε > 0. Widths may be dependent. This is the rate clause of Thm 2.6.10 in Setup 2.6.3. Setup 2.6.4 remains open.
     Used by: No rule consumes this claim. -/
 def nexort_scalar_rate_as_identity : Prop :=
-  ∀ {M d : ℕ} (P : Programs.OuterRate.ScalarProgram M d)
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
       {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ]
-      (X : ∀ n, Ω → Programs.OuterRate.Input M d n), (∀ n, Measurable (X n)) →
-      Programs.OuterRate.GaussianInputs (fun n => ρ.map (X n)) →
+      (X : ∀ n, Ω → Programs.OuterRate.VectorInput M V d n), (∀ n, Measurable (X n)) →
+      (∀ n, (ρ.map (X n)).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) →
       Programs.OuterRate.ASRootRate ρ (fun n ω => ‖(X n ω).2‖) →
       ∀ (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}, Limits.PLn f L p →
       Programs.OuterRate.ASRootRate ρ fun n ω =>
-        P.scalarReadout K f n (X n ω) - ∫ ξ, f (0, P.ketRow K K ξ) ∂(Programs.stdPi K)
+        P.avg (fun u => f ((X n ω).2, u)) (X n ω).2 (X n ω).1 - P.encoded.ketAvg (fun u => f (0, u)) 0
 
-/-- Fix a Gaussian NE⊗OR⊤ program with jointly pseudo-Lipschitz kernels of any order and degree, arbitrary matrix reuse and transposes, and no rank hypothesis. If the initial scalar norm is Õ(n^-1/2) almost surely on the given space, then for each fixed prefix an extension of that space carries comparison rows with the iid joint ket law at each width. The extension preserves the entire original sample, and the Frobenius distance from the executed trace divided by √n is Õ(n^-1/2) almost surely. The conclusion allows dependence across widths. Empirical Wasserstein convergence remains open in Lean.
+/-- Fix a NE⊗OR⊤ program with Gaussian initial vectors and matrices, jointly PL kernels of any order and degree, and arbitrary matrix reuse and transposes. Setup 2.6.3 [TP4b:1058-1071] centres initial scalars at zero WLOG by using θ−c₀ and translating every scalar argument by c₀. If the initial scalar norm is Õ(n^-1/2) almost surely on the given space, then for each fixed prefix an extension of that space carries comparison rows with the iid joint ket law at each width. The extension preserves the entire original sample, and the Frobenius distance from the executed trace divided by √n is Õ(n^-1/2) almost surely. The conclusion allows dependence across widths. Empirical Wasserstein convergence remains open in Lean.
     Used by: No rule consumes this claim. -/
 def nexort_vector_rate_as_identity : Prop :=
-  ∀ {M d : ℕ} (P : Programs.OuterRate.ScalarProgram M d)
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d)
       {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ]
-      (X : ∀ n, Ω → Programs.OuterRate.Input M d n), (∀ n, Measurable (X n)) →
-      Programs.OuterRate.GaussianInputs (fun n => ρ.map (X n)) →
+      (X : ∀ n, Ω → Programs.OuterRate.VectorInput M V d n), (∀ n, Measurable (X n)) →
+      (∀ n, (ρ.map (X n)).map Prod.fst = Programs.OuterAS.primitiveLaw M V n) →
       Programs.OuterRate.ASRootRate ρ (fun n ω => ‖(X n ω).2‖) →
       ∀ K : ℕ, ∃ Q : Measure (Ω × (∀ n, Programs.OuterRate.Rows n (K + K))), Q.map Prod.fst = ρ ∧
-        (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => P.ketLaw K) ∧
+        (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => Programs.OuterRate.ketLaw P.encoded K) ∧
         Programs.OuterRate.ASRootRate Q
-          (fun n z => Programs.OuterRate.traceDistance (P.executedRows K n (X n z.1)) (z.2 n))
+          (fun n z => Programs.OuterRate.traceDistance (P.rows K (X n z.1).2 (X n z.1).1) (z.2 n))
 
-/-- At each width, a program with iid standard Gaussian initial vectors and independent Gaussian matrices admits a matrix encoding that preserves the full joint input law, including dependent initial scalars. Projecting the encoded trace recovers the executed rows and every Avg readout exactly, and projecting the one-row ket gives the original ket law. This connects the rate theorems to the vector inputs of TP4b Setup 2.6.3.
-    Used by: No rule consumes this claim. -/
-def nexort_gaussian_vector_projection_identity : Prop :=
-  ∀ {M v d n : ℕ} (P : Programs.OuterRate.VectorProgram M v d)
-      (ν : Measure (Programs.OuterRate.VectorInput M v d n)) [IsProbabilityMeasure ν],
-      ν.map Prod.fst = (Limits.weightLaw n v).prod (Programs.matsLaw M n) →
-      ∀ (k : ℕ) (f : (Fin d → ℝ) × (Fin (v + k + k) → ℝ) → ℝ),
-      ∃ μ : Measure (Programs.OuterRate.Input (M + v + 1) d n), μ.map Prod.fst = Programs.matsLaw (M + v + 1) n ∧
-        μ.map (Programs.OuterRate.decodeVectorInput (M := M) (v := v) 1) = ν ∧
-        (∀ x, (fun i => Programs.OuterRate.VectorProgram.projectRow v k (P.encoded.executedRows (v + k) n x i)) =
-          P.executedRows (Programs.OuterRate.decodeVectorInput 1 x) k) ∧
-        (∀ x, P.encoded.scalarReadout (v + k) (Programs.OuterRate.VectorProgram.projectTest f) n x =
-          P.scalarReadout k f (Programs.OuterRate.decodeVectorInput 1 x)) ∧
-        (P.encoded.ketLaw (v + k)).map (Programs.OuterRate.VectorProgram.projectRow v k) =
-          (Programs.stdPi (v + k)).map (P.ketRow k)
-
-/-- One uniform U on (0, 1] gives initial scalars 1{U ≤ 1/n} that vanish eventually almost surely and satisfy TP4b Def 1.2.5. An order-zero register copies the scalar and Avg returns it at each positive width. The output is one with probability 1/n, so its unit-deviation probabilities have divergent sum. Thus almost-sure input rates alone cannot give the complete scalar rate.
-    Used by: No rule consumes this claim. -/
-def nexort_as_init_counterexample_identity : Prop :=
-  (∀ᵐ u ∂Programs.OuterRate.uniformCopyLaw, ∀ ε : ℝ, 0 < ε →
-    Tendsto (fun n : ℕ => (n : ℝ) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterRate.rareScalar n u) atTop (𝓝 0)) ∧
-    ¬ Programs.OuterRate.RootRate (fun _ => Programs.OuterRate.uniformCopyLaw)
-      (fun n u => Programs.OuterRate.copyReadout n (Programs.OuterRate.rareScalar n u))
-
-/-- Avg of one initial vector with iid standard Gaussian entries satisfies the complete Õ(n^-1/2) rate around zero. At every positive width n, √n times this same executed average has law N(0, 1). This witnesses sharpness of the exponent 1/2 for the Gaussian scalar rate.
+/-- Avg of one initial vector with iid standard Gaussian entries satisfies the complete Õ(n^-1/2) rate around zero. At every positive width n, √n times this same executed average has law N(0, 1). For every η > 0 the complete order −1/2−η fails.
     Used by: No rule consumes this claim. -/
 def nexort_scalar_rate_witness_identity : Prop :=
   Programs.OuterRate.RootRate Programs.OuterRate.gaussianMeanLaw Programs.OuterRate.gaussianMean ∧
-    ∀ n : ℕ, 0 < n → (Programs.OuterRate.gaussianMeanLaw n).map
-      (fun x => Real.sqrt n * Programs.OuterRate.gaussianMean n x) = ProbabilityTheory.gaussianReal 0 1
+    (∀ n : ℕ, 0 < n → (Programs.OuterRate.gaussianMeanLaw n).map
+      (fun x => Real.sqrt n * Programs.OuterRate.gaussianMean n x) = ProbabilityTheory.gaussianReal 0 1) ∧
+    ∀ η : ℝ, 0 < η → ¬ Programs.OuterRate.CompleteOrder Programs.OuterRate.gaussianMeanLaw
+      (-(1 / 2 : ℝ) - η) Programs.OuterRate.gaussianMean
+
+/-- The order-one register averages a supplied Gaussian vector and adds (1+U)/√n, with one shared uniform U on [0,1]. It feeds a MatMul. The scalar input norm and the executed register average centred at its frozen ket expectation both have the a.s. Õ(n^-1/2) rate on the original space.
+    Used by: No rule consumes this claim. -/
+def nexort_shifted_avg_rate_witness_identity : Prop :=
+  Programs.OuterRate.shiftedAvgProgram.order 1 = 1 ∧
+    Programs.OuterRate.ASRootRate Programs.OuterRate.shiftLaw (fun n ω => ‖(Programs.OuterRate.shiftInput n ω).2‖) ∧
+    Programs.OuterRate.ASRootRate Programs.OuterRate.shiftLaw (fun n ω =>
+      Programs.OuterRate.shiftedAvgProgram.avg Programs.OuterRate.shiftTest
+        (Programs.OuterRate.shiftInput n ω).2 (Programs.OuterRate.shiftInput n ω).1 -
+      Programs.OuterRate.shiftedAvgProgram.encoded.ketAvg Programs.OuterRate.shiftTest 0)
 
 end TensorEngine

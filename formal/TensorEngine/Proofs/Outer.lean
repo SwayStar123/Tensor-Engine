@@ -54,13 +54,10 @@ theorem nexort_scalar_rate_as_identity_holds : nexort_scalar_rate_as_identity :=
 theorem nexort_vector_rate_as_identity_holds : nexort_vector_rate_as_identity :=
   @Programs.OuterRate.nexort_vector_rate_as
 
-theorem nexort_gaussian_vector_projection_identity_holds : nexort_gaussian_vector_projection_identity :=
-  @Programs.OuterRate.nexort_gaussian_vector_projection
-
-theorem nexort_as_init_counterexample_identity_holds : nexort_as_init_counterexample_identity :=
-  Programs.OuterRate.nexort_as_init_counterexample
-
 theorem nexort_scalar_rate_witness_identity_holds : nexort_scalar_rate_witness_identity :=
   Programs.OuterRate.nexort_scalar_rate_witness
+
+theorem nexort_shifted_avg_rate_witness_identity_holds : nexort_shifted_avg_rate_witness_identity :=
+  Programs.OuterRate.nexort_shifted_avg_rate_witness
 
 end TensorEngine

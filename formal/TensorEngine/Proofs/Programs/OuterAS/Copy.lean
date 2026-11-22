@@ -84,7 +84,4 @@ theorem nexort_ae_every_coupling_iff {M V d : ℕ} {Ω : ℕ → Type u} [∀ n,
   · intro hc P K S _ ν U hU
     exact nexort_ae_every_coupling P K hX hc ν U hU
 
-#print axioms copy_values
-#print axioms complete_inputs_of_all_programs
-
 end TensorEngine.Programs.OuterAS

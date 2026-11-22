@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.Programs.OuterRate.Projection
+import TensorEngine.Proofs.Programs.General.X.MlpStep
+import TensorEngine.Proofs.Programs.OuterRate.Primitive
 
 open MeasureTheory ProbabilityTheory
 
@@ -6,53 +7,54 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterRate
 
-/-- TP4b's Avg of one initial vector, at horizon zero with no original matrices or scalars. -/
-def avgInputProgram : VectorProgram 0 1 0 where
-  mat := fun _ => none
-  tr := fun _ => false
-  σ := fun _ => 0
+open OuterAS
+open Filter Topology
+
+/-- A single Gaussian input line, observed by Avg at prefix one. -/
+def avgInputProgram : PrimitiveProgram 0 1 0 where
+  step := fun _ => .input 0
   order := fun _ => 0
-  kernel := fun _ _ _ _ => 0
-  kernel_pl := fun _ => ⟨0, 0, fun _ _ => by simp⟩
+  kernel := fun _ _ _ _ => 1
+  regular := fun _ => ⟨0, 0, fun _ _ => by simp⟩
 
-private def firstColumn (q : (Fin 0 → ℝ) × (Fin 1 → ℝ)) : ℝ := q.2 0
-
-private theorem firstColumn_pl : Limits.PLn firstColumn 1 0 := by
-  intro x y
-  simpa [firstColumn, Real.norm_eq_abs] using
-    (norm_le_pi_norm (x.2 - y.2) 0).trans (norm_snd_le (x - y))
+private abbrev firstColumn (u : Fin (1 + 1) → ℝ) := u (Fin.castAdd 1 (0 : Fin 1))
 
 abbrev gaussianMeanLaw (n : ℕ) : Measure (Input 2 0 n) :=
   (matsLaw 2 n).prod (Measure.dirac 0)
 
 def gaussianMean (n : ℕ) : Input 2 0 n → ℝ :=
-  avgInputProgram.encoded.scalarReadout 1 (VectorProgram.projectTest (v := 1) (k := 0) firstColumn) n
+  fun x => avgInputProgram.avg (K := 1) firstColumn x.2 (decodeVectorInput x).1
 
-/-- Only the first Gaussian matrix occurs in the executed mean. -/
+/-- The fresh vector block follows the dummy register-only matrix. -/
 theorem gaussianMean_eq (n : ℕ) (x : Input 2 0 n) :
-    gaussianMean n x = (∑ i : Fin n, Ops.linear (1 / Real.sqrt n) (blk x.1 0) (fun _ => 1) i) / n :=
-  avgInputProgram.project_scalarReadout 0 n firstColumn x
+    gaussianMean n x = (∑ i : Fin n, Ops.linear (1 / Real.sqrt n) (blk x.1 1) (fun _ => 1) i) / n := by
+  unfold gaussianMean PrimitiveProgram.avg
+  congr 1
+  apply Finset.sum_congr rfl
+  intro i _
+  simp only [firstColumn, PrimitiveProgram.rows, Outer.row, Fin.append_left]
+  exact Fin.snoc_last (α := fun _ => ℝ) _ _
 
 /-- The normalized readout is a linear functional with squared coefficient norm one. -/
 theorem gaussianMean_scaled_sum {n : ℕ} (hn : 0 < n) (x : Input 2 0 n) :
-    Real.sqrt n * gaussianMean n x = ∑ k : Idx 2 n, x.1 k * (if k.1 = 0 then (1 : ℝ) / n else 0) := by
+    Real.sqrt n * gaussianMean n x = ∑ k : Idx 2 n, x.1 k * (if k.1 = 1 then (1 : ℝ) / n else 0) := by
   have hnR : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
   have hs : Real.sqrt (n : ℝ) ≠ 0 := (Real.sqrt_pos.2 (Nat.cast_pos.mpr hn)).ne'
-  let S := ∑ i : Fin n, ∑ j : Fin n, x.1 (0, i, j)
-  -- Only block zero contributes to the linear functional.
-  have hsum : (∑ k : Idx 2 n, x.1 k * (if k.1 = 0 then (1 : ℝ) / n else 0)) = S * (1 / n) := by
+  let S := ∑ i : Fin n, ∑ j : Fin n, x.1 (1, i, j)
+  -- Only the fresh vector block contributes to the linear functional.
+  have hsum : (∑ k : Idx 2 n, x.1 k * (if k.1 = 1 then (1 : ℝ) / n else 0)) = S * (1 / n) := by
     simp [S, Fintype.sum_prod_type, Fin.sum_univ_two, Finset.sum_mul]
   -- Factor the common matrix normalization out of the sum of executed rows.
-  have hrows : (∑ i : Fin n, Ops.linear (1 / Real.sqrt n) (blk x.1 0) (fun _ => 1) i) =
+  have hrows : (∑ i : Fin n, Ops.linear (1 / Real.sqrt n) (blk x.1 1) (fun _ => 1) i) =
       S * (1 / Real.sqrt n) := by
     simp only [Ops.linear_apply, blk, mul_one]
-    exact (Finset.sum_mul Finset.univ (fun i : Fin n => ∑ j : Fin n, x.1 (0, i, j)) (1 / Real.sqrt n)).symm
+    exact (Finset.sum_mul Finset.univ (fun i : Fin n => ∑ j : Fin n, x.1 (1, i, j)) (1 / Real.sqrt n)).symm
   rw [gaussianMean_eq, hrows, hsum]
   field_simp [hs, hnR] <;> ring
 
 theorem gaussianMean_scaled_law {n : ℕ} (hn : 0 < n) :
     (gaussianMeanLaw n).map (fun x => Real.sqrt n * gaussianMean n x) = gaussianReal 0 1 := by
-  let c := fun k : Idx 2 n => if k.1 = 0 then (1 : ℝ) / n else 0
+  let c := fun k : Idx 2 n => if k.1 = 1 then (1 : ℝ) / n else 0
   let F := fun W : Idx 2 n → ℝ => ∑ k, W k * c k
   have hm : Measurable F := by
     refine Finset.measurable_sum (f := fun k (W : Idx 2 n → ℝ) => W k * c k) Finset.univ ?_
@@ -72,25 +74,66 @@ theorem gaussianMean_scaled_law {n : ℕ} (hn : 0 < n) :
     measure_univ, one_smul]
   exact (Stab.map_sum_gaussian c).trans (by rw [hc, Real.toNNReal_one])
 
-/-- P74 §8 sharpness, with the complete rate instantiated on the very same executed Gaussian mean. -/
+private lemma gaussianMean_center : avgInputProgram.encoded.ketAvg (K := 1) firstColumn 0 = 0 := by
+  let P := avgInputProgram.encoded
+  let φ := Outer.phiH (Outer.frz P.mat P.tr P.scale P.order (P.kernel 0) 1)
+  let θ := GenX.thetaStarG P.mat P.tr P.scale φ Outer.psi0 1 1
+  have hz (ξ : Fin 1 → ℝ) : firstColumn (P.ketRow 0 1 1 ξ) = GenX.pg θ 0 0 0 * ξ 0 := by
+    unfold firstColumn ScalarProgram.ketRow Outer.ket Outer.rowF
+    rw [Fin.append_left]
+    exact GenX.zG_first_use P.mat P.tr P.scale φ (k := 0)
+      (fun s hs => absurd hs (Nat.not_lt_zero s)) 1 le_rfl θ ξ
+  change (∫ ξ, firstColumn (P.ketRow 0 1 1 ξ) ∂stdPi 1) = 0
+  simp only [hz, integral_const_mul, integral_coord, mul_zero]
+
+private lemma gaussianMean_sharp {η : ℝ} (hη : 0 < η) :
+    ¬ CompleteOrder gaussianMeanLaw (-(1 / 2 : ℝ) - η) gaussianMean := by
+  intro h
+  have hs := h η hη 1 zero_lt_one
+  simp only [sub_add_cancel, one_mul] at hs
+  let γ := gaussianReal 0 1
+  haveI : γ.IsOpenPosMeasure :=
+    (gaussianReal_absolutelyContinuous' 0 (by norm_num : (1 : NNReal) ≠ 0)).isOpenPosMeasure
+  have hp : 0 < γ (Set.Ioi 1) := isOpen_Ioi.measure_pos γ Set.nonempty_Ioi
+  have lower (m : ℕ) : γ (Set.Ioi 1) ≤ gaussianMeanLaw (m + 1)
+      {x | ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ)) ≤ |gaussianMean (m + 1) x|} := by
+    let n := m + 1
+    have hn : (0 : ℝ) < n := by exact_mod_cast Nat.succ_pos m
+    let g := fun x : Input 2 0 n => Real.sqrt n * gaussianMean n x
+    have hm : Measurable g := by
+      simp only [g, gaussianMean_scaled_sum (Nat.succ_pos m)]
+      fun_prop
+    change (gaussianReal 0 1) (Set.Ioi 1) ≤ _
+    rw [← gaussianMean_scaled_law (Nat.succ_pos m), Measure.map_apply hm measurableSet_Ioi]
+    apply measure_mono
+    intro x hx
+    change 1 < Real.sqrt n * gaussianMean n x at hx
+    change (n : ℝ) ^ (-(1 / 2 : ℝ)) ≤ |gaussianMean n x|
+    rw [Real.rpow_neg hn.le, ← Real.sqrt_eq_rpow, ← one_div]
+    exact ((div_le_iff₀ (Real.sqrt_pos.2 hn)).2 (by linarith only [hx])).trans (le_abs_self _)
+  have hz := Rate.rateIdeal_summableRate.null hs
+  exact (not_lt_of_ge (le_of_tendsto_of_tendsto' tendsto_const_nhds hz lower)) hp
+
+/-- P74 §8: allowing ε = η leaves a fixed positive Gaussian tail at every improved order. -/
 theorem nexort_scalar_rate_witness :
-    RootRate gaussianMeanLaw gaussianMean ∧ ∀ n : ℕ, 0 < n →
-      (gaussianMeanLaw n).map (fun x => Real.sqrt n * gaussianMean n x) = gaussianReal 0 1 := by
+    RootRate gaussianMeanLaw gaussianMean ∧
+    (∀ n : ℕ, 0 < n →
+      (gaussianMeanLaw n).map (fun x => Real.sqrt n * gaussianMean n x) = gaussianReal 0 1) ∧
+    ∀ η : ℝ, 0 < η → ¬ CompleteOrder gaussianMeanLaw (-(1 / 2 : ℝ) - η) gaussianMean := by
   have hG : GaussianInputs gaussianMeanLaw := fun n => by
     rw [gaussianMeanLaw, Measure.map_fst_prod, measure_univ, one_smul]
   have hi : RootRate gaussianMeanLaw (fun _ x => ‖x.2‖) := by
     have h0 (n : ℕ) (x : Input 2 0 n) : ‖x.2‖ = 0 := by
       rw [show x.2 = 0 from Subsingleton.elim _ _, norm_zero]
-    simpa only [h0] using (rootRate_zero gaussianMeanLaw)
-  let f := VectorProgram.projectTest (v := 1) (k := 0) firstColumn
-  have hk (ξ : Fin 1 → ℝ) : f (0, avgInputProgram.encoded.ketRow 1 1 ξ) = ξ 0 := by
-    change (VectorProgram.projectRow 1 0 (avgInputProgram.encoded.ketRow 1 1 ξ)) 0 = ξ 0
-    rw [avgInputProgram.project_ketRow 0 ξ, avgInputProgram.ketRow_zero]
-  have h := nexort_scalar_rate avgInputProgram.encoded hG hi 1
-    (VectorProgram.projectTest_pl (v := 1) (k := 0) firstColumn_pl)
-  refine ⟨?_, fun _ hn => gaussianMean_scaled_law hn⟩
-  change RootRate gaussianMeanLaw (fun n x => gaussianMean n x -
-    ∫ ξ, f (0, avgInputProgram.encoded.ketRow 1 1 ξ) ∂(stdPi 1)) at h
-  simpa only [hk, integral_coord, sub_zero] using h
+    simpa only [h0] using rootRate_zero gaussianMeanLaw
+  let f := fun q : (Fin 0 → ℝ) × (Fin (1 + 1) → ℝ) => firstColumn q.2
+  have hf : Limits.PLn f 1 0 := fun x y => by
+    simpa [f, firstColumn, Real.norm_eq_abs] using
+      (norm_le_pi_norm (x.2 - y.2) (Fin.castAdd 1 (0 : Fin 1))).trans (norm_snd_le (x - y))
+  have h := encoded_scalar_rate avgInputProgram.encoded hG hi 1 hf
+  have he (n : ℕ) (x : Input 2 0 n) : avgInputProgram.encoded.avg (K := 1) firstColumn x.2 n x.1 = gaussianMean n x :=
+    avg_of_completion avgInputProgram (x := (decodeVectorInput x).1) ⟨fun _ => rfl, rfl⟩ firstColumn x.2
+  refine ⟨?_, fun _ hn => gaussianMean_scaled_law hn, fun _ hη => gaussianMean_sharp hη⟩
+  simpa only [f, he, gaussianMean_center, sub_zero] using h
 
 end TensorEngine.Programs.OuterRate

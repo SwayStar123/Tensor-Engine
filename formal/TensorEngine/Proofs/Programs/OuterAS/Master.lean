@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.Programs.OuterAS.Concentration
-import TensorEngine.Proofs.Programs.OuterAS.Primitive
+import TensorEngine.Proofs.Programs.OuterAS.Completion
 import TensorEngine.Proofs.Programs.OuterAS.Simultaneous
 
 open MeasureTheory Filter Topology
@@ -76,21 +76,55 @@ theorem avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop}
   exact (measure_mono hsub).trans ((measure_union_le _ _).trans
     (add_le_add le_rfl ((hW n).measure_preimage_le (A n))))
 
-/-- P73 Thm 1.1(i), [TP4b:1219-1239], gives convergence in probability of PL readouts and Avg scalars. -/
-theorem nexort_in_probability (hf : PseudoLipschitz f L p)
-    (hW : ∀ n, MeasurePreserving (W n) (μ n) (matsLaw M n))
-    (hθ : ∀ i, CvP μ (fun n ω => θ n ω i) (c₀ i)) :
-    CvP μ (fun n ω => P.avg f (θ n ω) n (W n ω)) (P.ketAvg f c₀) :=
-  avg_cvI P hf rateIdeal_probRate hW hθ
-
-/-- P73 Thm 1.1(iii), [TP4b:1219-1239], gives summable deviations of PL readouts and Avg scalars. -/
-theorem nexort_complete (hf : PseudoLipschitz f L p)
-    (hW : ∀ n, MeasurePreserving (W n) (μ n) (matsLaw M n))
-    (hθ : ∀ i, CvI SummableRate μ (fun n ω => θ n ω i) (c₀ i)) :
-    CvI SummableRate μ (fun n ω => P.avg f (θ n ω) n (W n ω)) (P.ketAvg f c₀) :=
-  avg_cvI P hf rateIdeal_summableRate hW hθ
-
 end WidthLaws
+
+section PrimitiveLaws
+
+variable {M V d K : ℕ} (P : PrimitiveProgram M V d)
+    {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ} {c₀ : Fin d → ℝ}
+    {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    {X : ∀ n, Ω n → PrimitiveDraw M V n} {θ : ∀ n, Ω n → Fin d → ℝ}
+
+/-- Product cylinders have their original outer measure even for nonmeasurable scalar inputs. -/
+private lemma primitive_avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I)
+    (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))
+    (hθ : ∀ a, CvI I μ (fun n ω => θ n ω a) (c₀ a)) :
+    CvI I μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) := by
+  choose W hW hmatch using fun n => lift_gaussian_vector_inputs (hX n)
+  have mass (n : ℕ) (s : Set (Ω n)) :
+      ((μ n).prod (matsLaw (V + 1) n)) (Prod.fst ⁻¹' s) = μ n s := by
+    rw [← Set.prod_univ, Measure.prod_prod, measure_univ, mul_one]
+  have hinput (a : Fin d) : CvI I (fun n => (μ n).prod (matsLaw (V + 1) n))
+      (fun n z => θ n z.1 a) (c₀ a) := by
+    intro ε hε
+    change I (fun n => ((μ n).prod _) (Prod.fst ⁻¹' {ω | ε ≤ |θ n ω a - c₀ a|}))
+    simpa only [mass] using hθ a ε hε
+  have h := avg_cvI P.encoded hf hI hW hinput
+  have havg (n : ℕ) (z : Ω n × Residual V n) :
+      P.encoded.avg f (θ n z.1) n (W n z) = P.avg f (θ n z.1) (X n z.1) :=
+    avg_of_completion P (hmatch n z) f (θ n z.1)
+  intro ε hε
+  have ht := h ε hε
+  simp only [havg] at ht
+  change I (fun n => ((μ n).prod _) (Prod.fst ⁻¹' {ω | ε ≤
+    |P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀|})) at ht
+  simpa only [mass] using ht
+
+/-- P73 Thm 1.1(i) for the supplied Gaussian vectors and matrices. -/
+theorem nexort_in_probability (hf : PseudoLipschitz f L p)
+    (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))
+    (hθ : ∀ a, CvP μ (fun n ω => θ n ω a) (c₀ a)) :
+    CvP μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) :=
+  primitive_avg_cvI P hf rateIdeal_probRate hX hθ
+
+/-- P73 Thm 1.1(iii) preserves complete convergence at every fixed tolerance. -/
+theorem nexort_complete (hf : PseudoLipschitz f L p)
+    (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))
+    (hθ : ∀ a, CvI SummableRate μ (fun n ω => θ n ω a) (c₀ a)) :
+    CvI SummableRate μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) :=
+  primitive_avg_cvI P hf rateIdeal_summableRate hX hθ
+
+end PrimitiveLaws
 
 section GivenSpace
 
@@ -143,11 +177,8 @@ theorem nexort_ae {M V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ)
     apply (Measure.isProbabilityMeasure_map_iff (hX 0).measurable.aemeasurable).1
     rw [(hX 0).map_eq]
     infer_instance
-  choose lift hlaw hmatch using gaussian_completion M V
+  obtain ⟨W, hW, hmatch⟩ := lift_gaussian_vector_process hX
   let ρ := Measure.infinitePi fun n => matsLaw (V + 1) n
-  let W := fun n (z : S × (∀ m, Idx (V + 1) m → ℝ)) => lift n (X n z.1, z.2 n)
-  have hW (n : ℕ) : MeasurePreserving (W n) (ν.prod ρ) (matsLaw ((M + 1) + V) n) :=
-    (hlaw n).comp ((hX n).prod (measurePreserving_eval_infinitePi (fun m => matsLaw (V + 1) m) n))
   have hfst : MeasurePreserving (Prod.fst : S × (∀ m, Idx (V + 1) m → ℝ) → S) (ν.prod ρ) ν :=
     measurePreserving_fst
   have hae := encoded_ae P.encoded K hW (θ := fun n z => θ n z.1) (hfst.quasiMeasurePreserving.ae hθ)
@@ -157,7 +188,7 @@ theorem nexort_ae {M V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ)
   refine Tendsto.congr ?_ (hz f L p hf)
   intro n
   exact congrArg (fun R : Fin n → Fin (K + K) → ℝ => (∑ i, f (R i)) / n)
-    (rows_of_completion P (hmatch n (X n ω) (z n)) K (θ n ω))
+    (rows_of_completion P (hmatch n (ω, z)) K (θ n ω))
 
 /-- P73 Thm 1.1(iii) transports complete inputs along any recoupling of their full one-width draws. -/
 theorem nexort_ae_every_coupling {M V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ)

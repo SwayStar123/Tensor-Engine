@@ -21,8 +21,11 @@ namespace TensorEngine
 #print axioms nexort_vector_rate_identity_holds
 #print axioms nexort_scalar_rate_as_identity_holds
 #print axioms nexort_vector_rate_as_identity_holds
-#print axioms nexort_gaussian_vector_projection_identity_holds
-#print axioms nexort_as_init_counterexample_identity_holds
 #print axioms nexort_scalar_rate_witness_identity_holds
+#print axioms nexort_shifted_avg_rate_witness_identity_holds
+#print axioms Programs.OuterAS.copy_values
+#print axioms Programs.OuterAS.complete_inputs_of_all_programs
+#print axioms Programs.OuterAS.nexort_as_init_not_complete
+#print axioms Programs.OuterAS.nexort_copy_product_diverges
 
 end TensorEngine

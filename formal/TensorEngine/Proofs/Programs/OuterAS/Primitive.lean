@@ -221,4 +221,10 @@ theorem rows_of_completion {n : ℕ} {W : Idx ((M + 1) + V) n → ℝ} {x : Prim
           IV.xiOf] using congrFun (congrFun h.vectors i) v
   exact congrArg (fun G => Outer.row P.order (P.lineKernel c) G K le_rfl) (hg K)
 
+lemma avg_of_completion {n : ℕ} {W : Idx ((M + 1) + V) n → ℝ}
+    {x : PrimitiveDraw M V n} (h : Completes W x) {K : ℕ} (f : (Fin (K + K) → ℝ) → ℝ)
+    (c : Fin d → ℝ) : P.encoded.avg f c n W = P.avg f c x := by
+  unfold ScalarProgram.avg PrimitiveProgram.avg
+  rw [rows_of_completion P h]
+
 end TensorEngine.Programs.OuterAS

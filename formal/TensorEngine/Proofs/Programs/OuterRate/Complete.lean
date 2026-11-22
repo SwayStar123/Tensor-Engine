@@ -2,13 +2,18 @@ import TensorEngine.Proofs.Programs.Rate.Ideal
 import TensorEngine.Proofs.Programs.Stability.Defs
 import TensorEngine.Proofs.Programs.Univ.Markov
 
-open MeasureTheory
+open MeasureTheory Filter Topology
 
 noncomputable section
 
 namespace TensorEngine.Programs.OuterRate
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+
+/-- TP4b Def 1.2.5 [TP4b:433] on one specified space, simultaneously for all exponent allowances. -/
+def ASRootRate {S : Type*} [MeasurableSpace S] (ρ : Measure S) (X : ℕ → S → ℝ) : Prop :=
+  ∀ᵐ ω ∂ρ, ∀ ε : ℝ, 0 < ε →
+    Tendsto (fun n : ℕ => (n : ℝ) ^ ((1 / 2 : ℝ) - ε) * X n ω) atTop (𝓝 0)
 
 /-- P74 (CR), summing the one-width tail probabilities over positive widths. -/
 def CompleteOrder (μ : ∀ n, Measure (Ω n)) (a : ℝ) (X : ∀ n, Ω n → ℝ) : Prop :=
