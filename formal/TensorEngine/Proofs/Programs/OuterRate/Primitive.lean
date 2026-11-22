@@ -109,7 +109,31 @@ omit hm hμ hi in
 private lemma asRootRate_map {S T : Type*} [MeasurableSpace S] [MeasurableSpace T]
     {ν : Measure S} (g : S → T) (hg : Measurable g) (e : ℕ → T → ℝ) (he : ∀ n, Measurable (e n))
     (h : ASRootRate ν fun n z => e n (g z)) : ASRootRate (ν.map g) e := by
-  sorry
+  let q (j : ℕ) : ℝ := 1 / ((j : ℝ) + 1)
+  let scale (ε : ℝ) (n : ℕ) : ℝ := (n : ℝ) ^ ((1 / 2 : ℝ) - ε)
+  -- At each reciprocal allowance, convergence is a measurable event on the target.
+  have hgood (j : ℕ) : ∀ᵐ y ∂ν.map g,
+      Tendsto (fun n => scale (q j) n * e n y) atTop (𝓝 0) := by
+    apply (ae_map_iff hg.aemeasurable (measurableSet_tendsto (l := atTop) (𝓝 (0 : ℝ))
+      (fun n => (he n).const_mul (scale (q j) n)))).2
+    filter_upwards [h] with z hz
+    apply hz (q j)
+    dsimp only [q]
+    positivity
+  -- Intersect the countably many events before choosing an arbitrary allowance.
+  filter_upwards [ae_all_iff.2 hgood] with y hy
+  intro ε hε
+  obtain ⟨j, hj⟩ := exists_nat_one_div_lt hε
+  -- For positive widths the smaller allowance bounds the absolute scaled error.
+  refine squeeze_zero_norm' ?_ ((tendsto_zero_iff_abs_tendsto_zero _).1 (hy j))
+  filter_upwards [eventually_ge_atTop (1 : ℕ)] with n hn
+  change ‖scale ε n * e n y‖ ≤ |scale (q j) n * e n y|
+  have hn' : (1 : ℝ) ≤ n := by exact_mod_cast hn
+  have hscale : scale ε n ≤ scale (q j) n :=
+    Real.rpow_le_rpow_of_exponent_le hn' (sub_le_sub_left hj.le _)
+  have hs (a : ℝ) : 0 ≤ scale a n := Real.rpow_nonneg (Nat.cast_nonneg n) _
+  simp only [Real.norm_eq_abs, abs_mul, abs_of_nonneg (hs ε), abs_of_nonneg (hs (q j))]
+  exact mul_le_mul_of_nonneg_right hscale (abs_nonneg _)
 
 /-- TP4b Lemma 4.8.2 on an extension whose first coordinate is the entire original sample. -/
 theorem nexort_vector_rate_as (K : ℕ) :
