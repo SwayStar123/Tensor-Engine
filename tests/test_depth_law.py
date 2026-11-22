@@ -194,25 +194,41 @@ def test_extreme_drifts_neither_overflow_nor_underflow():
 
 
 def test_rho_t_equal_to_one_is_decided_exactly():
-    """At the boundary the sign is exact: rho_0 = 1/1000, g = -3 reaches exactly 1 at L / L0 = 10; a drift 1e-55
-    steeper is past 1 and refused, one 1e-55 shallower is below 1 (1.0 in float)."""
-    assert RunCoherence(Fraction(1, 1000), Fraction(-3)).at(40, 4) == 1
-    with pytest.raises(ValueError, match="> 1"):
-        RunCoherence(Fraction(1, 1000), -3 - Fraction(1, 10 ** 55)).at(40, 4)
-    assert RunCoherence(Fraction(1, 1000), -3 + Fraction(1, 10 ** 55)).at(40, 4) == 1
+    """The boundary is exact: rho_T = 1 is admitted (ratio 10, g = -3; a float depth's ratio near 1, g = -2; a
+    fractional g = 1/2 below the base depth); a drift steeper by delta (past EXACT_POWERS, so decided in logs) is
+    refused, one shallower by delta admitted (1.0 in float). delta = 1e-30 at the float depth (ln ratio 2e-4)."""
+    depth = 4.000844421851525
+    endpoints = [(Fraction(1, 1000), Fraction(-3), 40, 4, Fraction(1, 10 ** 55)),
+                 ((Fraction(depth) / 4) ** -2, Fraction(-2), depth, 4, Fraction(1, 10 ** 30)),
+                 (Fraction(1, 4), Fraction(1, 2), 1, 16, Fraction(1, 10 ** 55))]
+    for rho, drift, target, base, delta in endpoints:
+        assert RunCoherence(rho, drift).at(target, base) == 1, drift
+        steeper = drift + (delta if drift > 0 else -delta)
+        with pytest.raises(ValueError, match="> 1"):
+            RunCoherence(rho, steeper).at(target, base)
+        assert RunCoherence(rho, 2 * drift - steeper).at(target, base) == 1, drift
     with pytest.raises(ValueError, match="> 1"):
         RunCoherence(Fraction(1, 1000), Fraction(-3)).at(41, 4)
 
 
+def test_an_undecidable_boundary_is_refused():
+    """g past EXACT_POWERS with rho_T within the logs' rounding bound of 1: refused, not guessed."""
+    with pytest.raises(ValueError, match="too close to 1"):
+        RunCoherence(Fraction(1, 2 ** 20001), Fraction(-20001)).at(8, 4)
+
+
 def test_the_callers_decimal_context_is_not_read():
     """rho_T's logs run in their own context: a caller's low precision and trapped signals change nothing."""
-    expected = [RunCoherence(Fraction(1, 2), g).at(8, 4) for g in (Fraction(0), Fraction(1, 2), Fraction(10 ** 400))]
+    drifts = (Fraction(0), Fraction(1, 2), Fraction(10 ** 400), Fraction(-1, 2))     # the last: rho_T = 1 exactly
+    expected = [RunCoherence(Fraction(1, 2), g).at(16, 4) for g in drifts]
     with decimal.localcontext() as ctx:
         ctx.prec = 3
         for signal in (decimal.Inexact, decimal.Rounded, decimal.Underflow, decimal.Subnormal, decimal.Clamped):
             ctx.traps[signal] = True
-        assert [RunCoherence(Fraction(1, 2), g).at(8, 4)
-                for g in (Fraction(0), Fraction(1, 2), Fraction(10 ** 400))] == expected == [0.5, 0.5 * 2 ** -0.5, 0.0]
+        assert [RunCoherence(Fraction(1, 2), g).at(16, 4) for g in drifts] == expected == [0.5, 0.25, 0.0, 1.0]
+        for coherence in (RunCoherence(Fraction(1, 2), g) for g in (Fraction(-1), -Fraction(10 ** 400))):
+            with pytest.raises(ValueError, match="> 1"):
+                coherence.at(16, 4)
 
 
 def test_the_drift_is_an_exact_rational_of_either_sign():

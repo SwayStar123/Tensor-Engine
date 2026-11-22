@@ -26,7 +26,7 @@ from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, param
 OP_FACTOR = "op multiplier"             # the field of a derived op multiplier (`Derivation.factors`), keyed by its op
 INTERIOR = (Beta("1/4"), Beta("1/2"), Beta("3/4"))      # the betas the affinity is checked at
 LOGS = Context(prec=60, Emax=MAX_EMAX, Emin=MIN_EMIN, traps=[])   # rho_T's logs: no caller precision or traps
-EXACT_POWERS = 10 ** 6      # the largest drift numerator or denominator rho_T = 1 is decided at by exact powers
+EXACT_POWERS = 10 ** 4      # the largest drift numerator or denominator rho_T's bound is decided at by exact powers
 
 RUN_DEPTH_COHERENCE = Stated(
     "run depth coherence",
@@ -70,23 +70,27 @@ class RunCoherence:
 
     def at(self, depth: float, base_depth: int) -> float:
         """rho_T at ``depth``; ValueError past 1 (a positive drift below the base depth, a negative one above it).
-        Evaluated in 60-digit logs (no float overflow); where they cannot tell the sign of log rho_T, rho_T^q =
-        rho_0^q (L / L0)^-p (g = p / q) decides it exactly."""
+        Whether rho_T exceeds 1 is decided exactly, by rho_T^q = rho_0^q (L / L0)^-p (g = p / q), for p and q up to
+        EXACT_POWERS, else by 60-digit logs outside their rounding bound (refused inside it); the value is the logs'."""
         ratio = Fraction(depth) / base_depth
         if self.rho == 0 or self.drift == 0 or ratio == 1:
             return float(self.rho)
         p, q = self.drift.numerator, self.drift.denominator
-        log_rho0 = LOGS.subtract(LOGS.ln(Decimal(self.rho.numerator)), LOGS.ln(Decimal(self.rho.denominator)))
-        log_ratio = LOGS.subtract(LOGS.ln(Decimal(ratio.numerator)), LOGS.ln(Decimal(ratio.denominator)))
-        shift = LOGS.multiply(LOGS.divide(Decimal(p), Decimal(q)), log_ratio)
-        log_rho = LOGS.subtract(log_rho0, shift)
-        rounding = LOGS.multiply(LOGS.add(LOGS.abs(log_rho0), LOGS.abs(shift)), Decimal(f"1e{4 - LOGS.prec}"))
-        if LOGS.abs(log_rho) <= rounding:
-            if max(abs(p), q) > EXACT_POWERS:
-                raise ValueError(f"rho_T({depth}) is within {rounding:.1e} of 1 in logs; g = {self.drift} is too large "
-                                 "to decide it by exact powers")
+        logs = [LOGS.ln(Decimal(n)) for n in (self.rho.numerator, self.rho.denominator, ratio.numerator,
+                                              ratio.denominator)]
+        g = LOGS.divide(Decimal(p), Decimal(q))
+        log_rho = LOGS.subtract(LOGS.subtract(logs[0], logs[1]),
+                                LOGS.multiply(g, LOGS.subtract(logs[2], logs[3])))
+        if max(abs(p), q) <= EXACT_POWERS:
             excess = self.rho ** q - ratio ** p             # the sign of rho_T^q - 1, times ratio^p > 0
-            log_rho = Decimal(1) if excess > 0 else Decimal(0) if excess == 0 else min(log_rho, Decimal(0))
+            if excess > 0:
+                raise ValueError(f"rho_T({depth}) > 1 under rho_0 = {self.rho}, g = {self.drift}")
+            return 1.0 if excess == 0 else min(float(LOGS.exp(log_rho)), 1.0)
+        # each of the 9 roundings errs by at most 5e-60 of its result, the results bounded by these magnitudes
+        scale = LOGS.add(LOGS.add(logs[0], logs[1]), LOGS.multiply(LOGS.abs(g), LOGS.add(logs[2], logs[3])))
+        if LOGS.abs(log_rho) <= LOGS.multiply(scale, Decimal("1e-57")):
+            raise ValueError(f"rho_T({depth}) is too close to 1 to decide in 60-digit logs, and g = {self.drift} is "
+                             "too large for exact powers")
         if log_rho > 0:
             raise ValueError(f"rho_T({depth}) > 1 under rho_0 = {self.rho}, g = {self.drift}")
         return float(LOGS.exp(log_rho))
