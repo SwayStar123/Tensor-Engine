@@ -1,0 +1,62 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1045 items]
+
+........................................................................ [  6%]
+........................................................................ [ 13%]
+........................................................................ [ 20%]
+........................................................................ [ 27%]
+........................................................................ [ 34%]
+........................................................................ [ 41%]
+...F.................................................................... [ 48%]
+........................................................................ [ 55%]
+........................................................................ [ 62%]
+........................................................................ [ 68%]
+........................................................................ [ 75%]
+........................................................................ [ 82%]
+........................................................................ [ 89%]
+........................................................................ [ 96%]
+.....................................                                    [100%]--write-file-times: unexpected failures ['tests/test_tp_lora.py::test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+____ test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps ____
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps():
+        """With scale-aware epsilon, B's first gradient and A's later gradient remain visible below the damping order."""
+        g = lora_stack()
+        d = derive_for(g, ADAM)
+        rules = parameterize(d, ADAM)
+        trace = LimitModel(g, d, rules, ADAM, {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2},
+                           base_lr=0.02, base_eps=1.0, virtual=64, sample=64).train(TOKENS[:4], TARGETS[:4], 2)
+        for name in ("W_up", "W_down"):
+            assert trace.updates[0][f"{name}_A__0"] is None
+>           assert trace.updates[0][f"{name}_B__0"][0] == Fraction(-1, 2)
+E           assert Fraction(0, 1) == Fraction(-1, 2)
+E            +  where Fraction(-1, 2) = Fraction(-1, 2)
+
+tests/test_tp_lora.py:266: AssertionError
+=============================== warnings summary ===============================
+tests/test_claims_blocks.py::test_tp_limit_with_expansion_matches_finite_width[sgd-0.5]
+tests/test_tp_lora.py::test_the_adapters_move_in_the_limit
+tests/test_normalized_stream_attention.py::test_token_tangent_projection
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_fuzz_clocks.py: 32 warnings
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=24026) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_06/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 22
+=========================== short test summary info ============================
+FAILED tests/test_tp_lora.py::test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps
+=========== 1 failed, 1044 passed, 35 warnings in 1961.71s (0:32:41) ===========
