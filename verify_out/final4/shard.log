@@ -1,0 +1,105 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2205 items]
+
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+........................................................................ [ 13%]
+...........................xxxxxxxxxxxxxxx........x..................... [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 22%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+.........................................F.............................. [ 94%]
+........................................................................ [ 97%]
+.............................................                            [100%]--write-file-times: unexpected failures ['tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_________________ test_the_band_is_the_one_calibration_selects _________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_the_band_is_the_one_calibration_selects():
+        reselected = understate.reselect(understate.CONFIRM_SPAN)
+>       assert reselected == CONFIRMATION, reselected
+E       AssertionError: OneSided(tolerance=0.17, alpha=0.05, provenance='calibrate(closed=growth, shrinkage) on the runs of split()[0] at seed...experts', 'width', 'depth', 'groups'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'}), over_tolerance=0.54)
+E       assert OneSided(tole...olerance=0.54) == OneSided(tole...olerance=0.19)
+E         
+E         Omitting 5 identical items, use -vv to show
+E         Differing attributes:
+E         ['tolerance', 'over_tolerance']
+E         
+E         Drill down into differing attribute tolerance:
+E           tolerance: 0.17 != 0.24...
+E         
+E         ...Full output truncated (3 lines hidden), use '-vv' to show
+
+tests/test_fuzz_understate_calibration.py:13: AssertionError
+=============================== warnings summary ===============================
+tests/test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new[gqa_fixed_kv]
+tests/test_frozen.py::test_engine_agrees_with_the_tp_limit[W_h1]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_lint_gauge.py::test_rules_hold_on_the_executed_ops[0]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:98: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+tests/test_claims_schedules.py::test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step
+  /home/user/Tensor-Engine/tests/test_claims_schedules.py:224: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float((w * (-lr * g)).sum()) == pytest.approx(lr * q)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+1892.11s call     tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects
+250.33s call     tests/test_routing.py::test_the_shared_low_side_checks_err_at_their_level[lowers]
+232.40s call     tests/test_routing.py::test_the_shared_low_side_checks_err_at_their_level[raises]
+204.38s call     tests/test_routing.py::test_the_shared_low_side_checks_err_at_their_level[joint]
+149.35s call     tests/test_primcheck_coverage_controls_names.py::test_unknown_rhs_operation_blocks_composition
+145.35s call     tests/test_precision_accumulation.py::test_conformance[softmax-weighted gradient]
+135.81s call     tests/test_update_norms.py::test_adamuon_step_three_is_flat_only_below_a_width_window
+129.33s call     tests/test_frontier_replicas_deepseek_v4_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v4-muon]
+125.72s call     tests/test_frontier_replicas_deepseek_v4_muon.py::test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability
+118.23s call     tests/test_primcheck_coverage_controls_names.py::test_polymorphic_decoy_theorem_cannot_certify_shipped_namesake
+116.69s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[local-binder]
+115.02s setup    tests/test_primcheck_coverage_controls_names.py::test_unknown_rhs_operation_blocks_composition
+113.23s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[projection]
+109.56s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[receiver]
+108.98s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[unused]
+106.69s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[namespace]
+102.33s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[local-let]
+101.77s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[opened-namespace]
+93.93s call     tests/test_rank_regime_measured.py::test_a_drifting_input_set_lifts_the_cap_with_the_learning_rate
+81.80s call     tests/test_fuzz_understate.py::test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_its_own
+=========================== short test summary info ============================
+FAILED tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects
+===== 1 failed, 2188 passed, 16 xfailed, 4 warnings in 2252.62s (0:37:32) ======
