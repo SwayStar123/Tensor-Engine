@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.TP4bLimits.NT.Kets
+import TensorEngine.Proofs.Limits.PLn
 import TensorEngine.Proofs.Programs.OuterAS.Master
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
 
@@ -144,7 +145,7 @@ theorem transport_of_contractions (φ : ℝ → ℝ) (ξ : Fin B → Fin d → �
     (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))
     (f₀ : S → Rows B) (hf : ∀ᵐ ω ∂μ,
       Tendsto (fun n => output φ ξ R 0 (Z n ω)) atTop (𝓝 (f₀ ω))) (T : ℕ) :
-    (∀ s (χ : Fin (s+1) → Rows B) (a : Fin B) (l : Layer H), ∀ᵐ ω ∂μ,
+    (∀ s < T, ∀ (χ : Fin (s+1) → Rows B) (a : Fin B) (l : Layer H), ∀ᵐ ω ∂μ,
       Tendsto (fun n => contraction φ ξ R 1 s χ ((0 : Fin 1),a) l (Z n ω)) atTop
         (𝓝 (operator (tangent H 0 φ ξ 1) R.Q s χ (0,a) l))) →
     ∀ᵐ ω ∂μ, Tendsto (fun n (s : Fin (T+1)) => output φ ξ R s.val (Z n ω))
@@ -160,7 +161,7 @@ theorem nt_transport (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Rout
     ∀ᵐ ω ∂μ, Tendsto (fun n (s : Fin (T+1)) => output φ ξ R s.val (Z n ω))
       atTop (𝓝 (trajectory (tangent H 0 φ ξ 1) R (f₀ ω) T)) :=
   transport_of_contractions φ ξ R hs Z hZ f₀ hf T
-    (fun s χ a l => contraction_ae φ ξ R hs 1 s χ ((0 : Fin 1),a) l Z hZ)
+    (fun s _ χ a l => contraction_ae φ ξ R hs 1 s χ ((0 : Fin 1),a) l Z hZ)
 
 /-- Finite compositions and integrals in the NT trajectory are Borel [assm:MLPsmooth]. -/
 theorem nt_measurable (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)

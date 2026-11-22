@@ -2,6 +2,7 @@ import TensorEngine.Proofs.TP4bLimits.NT.Limit
 import TensorEngine.Proofs.SchedulesWd
 
 open scoped BigOperators
+open MeasureTheory Filter Topology
 
 noncomputable section
 namespace TensorEngine.TP4bLimits.Clip
@@ -49,7 +50,7 @@ theorem effective_step (mode : Rule H) (p : AbcdParam (H+1)) (l : Layer H)
       (n : ℝ) ^ (-(p.a l + p.c l)) / ν := by
   sorry
 
-/-- The default engine decay radius makes the per-step shrink invariant [eq:update_eqn_weight_decay]. -/
+/-- Converting the optimizer group's decay coefficient gives the TP4b per-step shrink [TP4b:2341]. -/
 theorem coupled_decay_scale (c : ℝ) (n : ℕ) (hn : 0 < n) (η λwd : ℝ) (hη : η ≠ 0) :
     (η * (n : ℝ) ^ (-c)) * (λwd / η * (n : ℝ) ^ c) = λwd := by
   sorry
@@ -62,11 +63,18 @@ theorem default_decay_exponent (N c : ℝ) (hN : 0 < N) :
 /-- The whole-tensor RMS multiplier used by Clipped.execute in update_norms.py. -/
 def engineMultiplier (threshold rms : ℝ) : ℝ := (max 1 (rms / threshold))⁻¹
 
-/-- A limiting RMS gives the executed engine clip factor, including at threshold equality. -/
-theorem engine_clip_limit {r : ℕ → ℝ} {q θ : ℝ} (hθ : 0 < θ)
-    (h : Filter.Tendsto r Filter.atTop (nhds q)) :
-    Filter.Tendsto (fun n => engineMultiplier θ (r n)) Filter.atTop (nhds (engineMultiplier θ q)) ∧
-      (q ≤ θ → engineMultiplier θ q = 1) := by
+/-- The frozen NT update supplies the actual entrywise RMS in the Clipped.execute multiplier. -/
+theorem engine_clip_limit {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (ρ : ℝ) (s : Fin (T+1)) (χ : Fin (s.val+1) → Rows B)
+    (l : Layer H) (θ : ℝ) (hθ : 0 < θ)
+    {S : Type*} [MeasurableSpace S] {μ : Measure S} (Z : (n : ℕ) → S → Draw H d n)
+    (hZ : ∀ n, MeasurePreserving (Z n) μ (Programs.OuterAS.primitiveLaw H (d+1) n)) :
+    let q := Real.sqrt ((∫ v, NT.response R.Q l s.val χ v ^ 2 ∂NT.tangent H T φ ξ ρ l) /
+      (if l.val = 0 then (d : ℝ) else 1))
+    (∀ᵐ ω ∂μ, Tendsto (fun n => engineMultiplier θ (Real.sqrt (layerMeanSq
+      (fun e => NT.response R.Q l s.val χ (NT.baseTangent (T := T) φ ξ ρ (Z n ω) e)) l)))
+      atTop (𝓝 (engineMultiplier θ q))) ∧
+      (q ≤ θ → engineMultiplier θ q = 1) ∧ (θ < q → engineMultiplier θ q = θ / q) := by
   sorry
 
 end TensorEngine.TP4bLimits.Clip

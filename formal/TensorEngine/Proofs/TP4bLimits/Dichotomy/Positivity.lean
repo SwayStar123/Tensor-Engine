@@ -7,9 +7,17 @@ open scoped BigOperators
 noncomputable section
 namespace TensorEngine.TP4bLimits
 
-/- [lem:preserve_positivity, TP4b:3281–3291], with the measurability footnote omitted:
-"If $F,G:\R\to\R$ preserve positivity and are nonnegative, ... then
-\[ \EV F(X)G(Y)>0 \] for any nonzero random variables $X,Y$ with $\EV XY\ge0$."
+/- [lem:preserve_positivity, TP4b:3282–3291]
+  \label{lem:preserve_positivity}If $F,G:\R\to\R$ preserve positivity
+  and are nonnegative,%
+  \footnote{
+    Obviously $F,G$ need to be measurable for the expectation to make sense but let's not get too pedantic;
+    rather all functions in this paper are measurable by default.}
+  then
+  \[
+  \EV F(X)G(Y)>0
+  \]
+  for any nonzero random variables $X,Y$ with $\EV XY\ge0$.
 The uniform law on Fin 3 assigns mass 1/3 to each displayed pair. Both marginals
 are centered and nonzero. ReLU is continuous, nonnegative, and positive on (0,∞). -/
 /-- Positive covariance on three atoms can coexist with disjoint positive phases [lem:preserve_positivity]. -/

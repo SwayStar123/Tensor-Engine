@@ -54,6 +54,7 @@ def tangent (H T : ℕ) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : 
 def baseCov (H T : ℕ) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ) :=
   decayCov ρ (second (pushActivation φ (preLaw T φ ξ ρ H)))
 
+/-- T = 0 broadcasts a frozen field to every source time; decay paths use only indices s ≤ T. -/
 def timeIndex (T s : ℕ) : Fin (T+1) := ⟨min s T, Nat.lt_succ_of_le (min_le_right _ _)⟩
 
 def response (Q : Optimizer H) (l : Layer H) (s : ℕ) (χ : Fin (s+1) → Rows B)

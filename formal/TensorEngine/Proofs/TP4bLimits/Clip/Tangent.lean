@@ -16,21 +16,22 @@ def ntDivisor (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) 
 
 /-- Duhamel sum around the jointly Gaussian decay-only trajectory [thm:NTlimitWD, TP4b:2538–2542]. -/
 def ntHistory (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
-    (R : Routine H B) (base : SiteValues T B) : (t : ℕ) → Fin (t+1) → Rows B
-  | 0 => fun _ a => base (0,a)
-  | t+1 =>
-    let past := ntHistory mode φ ξ ρ R base t
-    Fin.snoc past (fun a => base (timeIndex T (t+1),a) - R.η *
+    (R : Routine H B) (base : SiteValues T B) : (t : ℕ) → t ≤ T → Fin (t+1) → Rows B
+  | 0, _ => fun _ a => base (0,a)
+  | t+1, ht =>
+    let past := ntHistory mode φ ξ ρ R base t (Nat.le_trans (Nat.le_succ t) ht)
+    let target : Fin (T+1) := ⟨t+1, Nat.lt_succ_of_le ht⟩
+    Fin.snoc past (fun a => base (target,a) - R.η *
       ∑ s : Fin (t+1), ρ ^ (t-s.val) *
         ∑ l : Layer H,
           let χ := fun u : Fin (s.val+1) => R.error u.val (past ⟨u.val, by omega⟩)
-          operator (tangent H T φ ξ ρ) R.Q s.val χ (timeIndex T (t+1),a) l /
+          operator (tangent H T φ ξ ρ) R.Q s.val χ (target,a) l /
             ntDivisor mode φ ξ ρ R s.val χ l T)
 
 def regularPath (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
     (R : Routine H B) (base : SiteValues T B) : Prop :=
   ∀ s : Fin T, ∀ l, 0 < ntDivisor mode φ ξ ρ R s.val
-    (fun u => R.error u.val (ntHistory mode φ ξ ρ R base s.val u)) l T
+    (fun u => R.error u.val (ntHistory mode φ ξ ρ R base s.val s.isLt.le u)) l T
 
 def finiteNT (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
     (R : Routine H B) (t : ℕ) {n : ℕ} (z : Draw H d n) : Rows B :=
@@ -58,14 +59,14 @@ theorem clipped_nt_transport (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → 
       atTop (𝓝 (g ω))) :
     ∀ᵐ ω ∂μ, regularPath mode φ ξ ρ R (g ω) →
       Tendsto (fun n (s : Fin (T+1)) => finiteNT mode φ ξ ρ R s.val (Z n ω))
-        atTop (𝓝 (ntHistory mode φ ξ ρ R (g ω) T)) := by
+        atTop (𝓝 (ntHistory mode φ ξ ρ R (g ω) T le_rfl)) := by
   sorry
 
 /-- Finite Frobenius divisors and their population counterparts are Borel [TP4b:2410–2417,2513–2542]. -/
 theorem clipped_measurable (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
     (R : Routine H B) (hs : Smooth φ R) (T : ℕ) :
     (∀ n, Measurable (fun (z : Draw H d n) (s : Fin (T+1)) => finiteNT mode φ ξ ρ R s.val z)) ∧
-    Measurable (fun g : EuclideanSpace ℝ (Site T B) => ntHistory mode φ ξ ρ R g.ofLp T) := by
+    Measurable (fun g : EuclideanSpace ℝ (Site T B) => ntHistory mode φ ξ ρ R g.ofLp T le_rfl) := by
   sorry
 
 /-- The clipped or normalized NT limit, including decoupled decay [defn:NTPgradclip, thm:NTlimitWD]. -/
@@ -74,7 +75,7 @@ theorem clipped_nt_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin 
     (hpos : ∀ᵐ g ∂multivariateGaussian 0 (baseCov H T φ ξ ρ),
       regularPath mode φ ξ ρ R g.ofLp) :
     TendstoInDistribution (fun n (z : Draw H d n) (s : Fin (T+1)) => finiteNT mode φ ξ ρ R s.val z)
-      atTop (fun g : EuclideanSpace ℝ (Site T B) => ntHistory mode φ ξ ρ R g.ofLp T)
+      atTop (fun g : EuclideanSpace ℝ (Site T B) => ntHistory mode φ ξ ρ R g.ofLp T le_rfl)
       (primitiveLaw H (d+1)) (multivariateGaussian 0 (baseCov H T φ ξ ρ)) := by
   obtain ⟨μ,hZ,hg,hbase⟩ := baseline_coupling H T φ ξ R hs ρ
   obtain ⟨hm,hF⟩ := clipped_measurable mode φ ξ ρ R hs T

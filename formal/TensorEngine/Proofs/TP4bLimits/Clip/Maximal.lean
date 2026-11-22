@@ -67,19 +67,35 @@ def weightPair {n : ℕ} (l : Layer H) (W test : Weights H d n) : ℝ :=
   let p := AbcdParam.mup (H+1)
   (n : ℝ) ^ (p.a l + p.c l - 2 * NT.countExponent l) * layerSum (fun e => W e * test e) l
 
-/-- Weak form of all three bar updates, with arbitrary fixed input/row/column probes [eqn:muP_op_update_gclip]. -/
-theorem mu_weight_equation (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+def PairReadings (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (ρ : ℝ) (γ : Gains H) (t : ℕ) (l : Layer H)
-    (test : (n : ℕ) → Draw H d n → Weights H d n) (before after bar : Readout H d)
-    (hm : ∀ n, 0 < n → ∀ z : Draw H d n,
-      let p := AbcdParam.mup (H+1)
-      let ν : Divisor H d := fun _ s _ _ j => (γ s j)⁻¹
-      let past := history p φ ξ R (1-ρ) ν z t
-      before.eval z = weightPair l (past (Fin.last t)) (test n z) ∧
-      after.eval z = weightPair l (trained p φ ξ R (1-ρ) ν (t+1) z) (test n z) ∧
-      bar.eval z = layerSum (fun e => rawUpdate p φ ξ R t past e * test n z e) l /
-        (n : ℝ) ^ (2 * NT.countExponent l)) :
-    after.ket = ρ * before.ket - R.η * γ t l * bar.ket := by
+    (test : (n : ℕ) → Draw H d n → Weights H d n) (before after bar : Readout H d) : Prop :=
+  ∀ n, 0 < n → ∀ z : Draw H d n,
+    let p := AbcdParam.mup (H+1)
+    let ν : Divisor H d := fun _ s _ _ j => (γ s j)⁻¹
+    let past := history p φ ξ R (1-ρ) ν z t
+    before.eval z = weightPair l (past (Fin.last t)) (test n z) ∧
+    after.eval z = weightPair l (trained p φ ξ R (1-ρ) ν (t+1) z) (test n z) ∧
+    bar.eval z = layerSum (fun e => rawUpdate p φ ξ R t past e * test n z e) l /
+      (n : ℝ) ^ (2 * NT.countExponent l)
+
+/-- A square operator is tested against a product of two executed row-program observables. -/
+def productProbe (row col : Readout H d) (v : Fin d → ℝ) (n : ℕ) (z : Draw H d n) :
+    Weights H d n :=
+  let u := fun i => row.test (row.program.rows row.K 0 z i)
+  let x := fun j => col.test (col.program.rows col.K 0 z j)
+  fun e => match e with
+    | .input i j => u i * v j
+    | .middle _ i j => u i * x j
+    | .output j => x j
+
+/-- The weak bar equation holds for represented probes, which include every executed product probe. -/
+theorem mu_weight_equation (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (ρ : ℝ) (γ : Gains H) (t : ℕ) (l : Layer H) :
+    (∀ test before after bar, PairReadings φ ξ R ρ γ t l test before after bar →
+      after.ket = ρ * before.ket - R.η * γ t l * bar.ket) ∧
+    (Smooth φ R → ∀ (row col : Readout H d) (v : Fin d → ℝ),
+      ∃ before after bar, PairReadings φ ξ R ρ γ t l (productProbe row col v) before after bar) := by
   sorry
 
 def finiteMu (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)

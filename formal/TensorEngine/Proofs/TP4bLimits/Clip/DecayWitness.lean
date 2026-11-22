@@ -13,7 +13,7 @@ private def silentSGD : Routine 0 1 :=
 private def silentLogit {n : ℕ} (t : ℕ) (z : Draw 0 1 n) : ℝ :=
   finiteNT .unscaled id (fun _ _ => 1) (1/2) silentSGD t z 0
 
-/- [thm:NTlimitWD, TP4b:2389–2399]:
+/- [thm:NTlimitWD, TP4b:2387–2392]
 \mathring{\ff}_{t+1} - \mathring{\ff}_{0}&=
   -\eta
   \sum_{s=0}^t (1 - \lambda)^{t-s} \Diag\sum_{l=1}^{L+1}

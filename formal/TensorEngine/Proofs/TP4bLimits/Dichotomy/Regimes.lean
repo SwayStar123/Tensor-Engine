@@ -39,7 +39,6 @@ structure Experiment (H d B : ℕ) where
 
 structure Schedule (B : ℕ) where
   η : ℝ
-  positive : 0 < η
   error : ℕ → Rows B → Rows B
   regular : ∀ t a, Blocks.PLx (fun z => error t z a)
 
@@ -56,7 +55,11 @@ def Vanishes (X : Observable H d) : Prop :=
 def Lower (X : Observable H d) : Prop :=
   ∃ c : ℝ, 0 < c ∧ ∀ᵐ z ∂widthLaw H d, ∀ᶠ n in atTop, c ≤ X n (z n)
 
-def BoundedScale (X : Observable H d) : Prop := Programs.Tight (primitiveLaw H (d+1)) X
+def Upper (X : Observable H d) : Prop :=
+  ∃ C : ℝ, 0 < C ∧ ∀ᵐ z ∂widthLaw H d, ∀ᶠ n in atTop, X n (z n) ≤ C
+
+def BoundedScale (X : Observable H d) : Prop :=
+  Programs.Tight (primitiveLaw H (d+1)) (fun n z => |X n z|)
 
 namespace Experiment
 
@@ -68,40 +71,39 @@ def weights (S : Schedule B) (t : ℕ) {n : ℕ} (z : Draw H d n) :=
 def f (S : Schedule B) (t : ℕ) {n : ℕ} (z : Draw H d n) :=
   logits E.φ E.data (E.weights p S t z)
 
-def features (post : Bool) (S : Schedule B) (t : ℕ) (l : Fin (H+1)) {n : ℕ}
-    (z : Draw H d n) (i : Fin n) (a : Fin B) : ℝ :=
-  let h := preact E.φ E.data (E.weights p S t z) l.val a i
+def feature (post : Bool) (l : Fin (H+1)) {n : ℕ} (W : Weights H d n) (i : Fin n) (a : Fin B) : ℝ :=
+  let h := preact E.φ E.data W l.val a i
   if post then E.φ h else h
 
+def featureEnergy (post : Bool) (l : Fin (H+1)) {n : ℕ} (W : Weights H d n) : ℝ :=
+  (∑ i, ∑ a, E.feature post l W i a ^ 2) / ((n : ℝ) * B)
+
 def featureSize (post : Bool) (S : Schedule B) (t : ℕ) (l : Fin (H+1)) : Observable H d :=
-  fun n z => (∑ i, ∑ a, E.features p post S t l z i a ^ 2) / n
+  fun _ z => E.featureEnergy post l (E.weights p S t z)
 
 def movement (post kernel : Bool) (S : Schedule B) (t : ℕ) (l : Fin (H+1)) : Observable H d :=
   fun n z =>
-    let x := E.features p post S t l z
-    let x₀ := E.features p post S 0 l z
+    let x := E.feature post l (E.weights p S t z)
+    let x₀ := E.feature post l (initial p z)
     if kernel then ∑ a, ∑ b,
       ((∑ i, x i a * x i b - x₀ i a * x₀ i b) / n) ^ 2
-    else (∑ i, ∑ a, (x i a - x₀ i a) ^ 2) / n
+    else (∑ i, ∑ a, (x i a - x₀ i a) ^ 2) / ((n : ℝ) * B)
 
 def gradSize (S : Schedule B) (t : ℕ) (l : Layer H) : Observable H d :=
-  fun n z =>
-    let W := E.weights p S t z
-    let χ := S.error t (logits E.φ E.data W)
-    layerSum (fun e => ((n : ℝ) ^ (p.d l - p.a l) *
-      ∑ a, χ a * jacobian E.φ E.data W a e) ^ 2) l / layerSum (d := d) (n := n) (fun _ => 1) l
+  fun _ z => layerMeanSq (optimizerInput p E.φ E.data (E.routine S) t (E.weights p S t z)) l
 
 def StableInit : Prop :=
-  ∀ S : Schedule B, BoundedScale (fun _ z => ‖E.f p S 0 z‖) ∧
-    ∀ post l, BoundedScale (E.featureSize p post S 0 l) ∧ Lower (E.featureSize p post S 0 l)
+  BoundedScale (fun _ z => ‖logits E.φ E.data (initial p z)‖) ∧ ∀ post l,
+    let energy : Observable H d := fun _ z => E.featureEnergy post l (initial p z)
+    Upper energy ∧ Lower energy
 
 def FaithfulAt (t : ℕ) : Prop :=
   (∀ S s, s ≤ t → ∀ l, BoundedScale (E.gradSize p S s l)) ∧
-    ∃ S, ∀ s ≤ t, ∀ l, Lower (E.gradSize p S s l)
+    ∃ S, 0 < S.η ∧ ∀ s ≤ t, ∀ l, Lower (E.gradSize p S s l)
 
 def StableTraining : Prop :=
   ∀ (S : Schedule B) (t : ℕ), BoundedScale (fun _ z => ‖E.f p S t z - E.f p S 0 z‖) ∧
-    ∀ post l, BoundedScale (E.movement p post false S t l)
+    ∀ post l, Upper (E.movement p post false S t l)
 
 def Nontrivial : Prop :=
   ∃ S t, ¬ Vanishes (fun _ z => ‖E.f p S t z - E.f p S 0 z‖)
@@ -112,18 +114,30 @@ def Learns (post kernel : Bool) (l : Fin (H+1)) : Prop :=
 def Fixes (post kernel : Bool) (l : Fin (H+1)) : Prop :=
   ∀ S t, Vanishes (E.movement p post kernel S t l)
 
+/-- Memoryless Q sees only the current error, with a common operator across times for stationary Q. -/
+def RespectsMemory (Q : Optimizer H) (K : (t : ℕ) → (Fin (t+1) → Rows B) → Rows B) : Prop :=
+  (∀ q : Layer H → ℕ → ℝ → ℝ, (∀ l t (g : Rows (t+1)), Q l t g = q l t (g (Fin.last t))) →
+    ∀ t χ, K t χ = K t (fun _ => χ (Fin.last t))) ∧
+  (∀ q : ℝ → ℝ, (∀ l t (g : Rows (t+1)), Q l t g = q (g (Fin.last t))) →
+    ∀ t χ, K t χ = K 0 (fun _ => χ (Fin.last t)))
+
 def OperatorRegime : Prop :=
-  ∃ K : (t : ℕ) → (Fin (t+1) → Rows B) → Rows B, ∀ (S : Schedule B) (t : ℕ),
+  ∃ K : (t : ℕ) → (Fin (t+1) → Rows B) → Rows B, RespectsMemory E.Q K ∧ ∀ (S : Schedule B) (t : ℕ),
     Vanishes (fun _ z => ‖E.f p S (t+1) z - E.f p S t z +
       S.η • K t (fun u => S.error u.val (E.f p S u.val z))‖)
+
+def singleProbe (a : Fin B) (η : ℝ) : Schedule B where
+  η := η
+  error := fun _ _ b => if b = a then -1 else 0
+  regular := fun _ _ => Blocks.PLx.const _
 
 /-- The init RMS and tight readout criteria, including NNGP scale [lemma:stabilityconditionsinit]. -/
 theorem init_scales : E.StableInit p ↔ p.InitStable := by
   sorry
 
 /-- At the canonical forward scales, each hidden empirical energy has a positive deterministic limit [eq:initstable]. -/
-theorem init_feature_energy (hi : p.InitStable) (S : Schedule B) (l : Fin (H+1)) (post : Bool) :
-    ∃ m : ℝ, 0 < m ∧ Vanishes (fun n z => E.featureSize p post S 0 l n z - m) := by
+theorem init_feature_energy (hi : p.InitStable) (l : Fin (H+1)) (post : Bool) :
+    ∃ m : ℝ, 0 < m ∧ Vanishes (fun _ z => E.featureEnergy post l (initial p z) - m) := by
   sorry
 
 /-- Width-order upper bounds and attainable nonzero gradient inputs [lemma:faithfulconditionsinit]. -/
@@ -142,7 +156,9 @@ theorem bounded_optimizer_inputs (hi : p.InitStable) (hg : p.InitFaithful) (hb :
 
 /-- A single masked-example routine excites every layer through a given finite horizon [eqn:faithful_init]. -/
 theorem attainable_optimizer_inputs (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
-    (t : ℕ) : ∃ S, ∀ s ≤ t, ∀ l, Lower (E.gradSize p S s l) := by
+    (t : ℕ) (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) :
+    ∃ ε : ℝ, 0 < ε ∧ ∀ η : ℝ, 0 < η → η < ε →
+      ∀ s ≤ t, ∀ l, Lower (E.gradSize p (singleProbe a η) s l) := by
   sorry
 
 /-- Sufficiency of the three exponent inequalities [lemma:sufficiency4stabfaith]. -/
@@ -150,8 +166,10 @@ theorem bounded_training (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.Train
     E.StableTraining p ∧ ∀ t, E.FaithfulAt p t := by
   refine ⟨E.bounded_forward_training p hi hg hb, ?_⟩
   intro t
+  obtain ⟨a, j, hj⟩ := E.nonzero
+  obtain ⟨ε, hε, h⟩ := E.attainable_optimizer_inputs p hi hg hb t a ⟨j, hj⟩
   exact ⟨fun S s _ l => E.bounded_optimizer_inputs p hi hg hb S s l,
-    E.attainable_optimizer_inputs p hi hg hb t⟩
+    singleProbe a (ε / 2), half_pos hε, h _ (half_pos hε) (half_lt_self hε)⟩
 
 /-- A negative local radius forces a first-step scale violation [TP4b:2686–2694]. -/
 theorem necessary_local_radii (hi : p.InitStable) (hg : p.InitFaithful)
@@ -175,9 +193,16 @@ theorem necessary_training_bounds (hi : p.InitStable) (hg : p.InitFaithful)
     E.necessary_readout_scale p hi hg h⟩
 
 /-- Corrected scale interpretation of the stability/faithfulness characterization [thm:stablefaithful]. -/
-theorem stable_faithful (hi : p.InitStable) (hg : p.InitFaithful) :
-    (E.StableTraining p ∧ ∀ t, E.FaithfulAt p t) ↔ p.TrainBounds :=
-  ⟨E.necessary_training_bounds p hi hg, E.bounded_training p hi hg⟩
+theorem stable_faithful :
+    (E.StableInit p ∧ E.StableTraining p ∧ ∀ t, E.FaithfulAt p t) ↔
+      p.InitStable ∧ p.InitFaithful ∧ p.TrainBounds := by
+  constructor
+  · rintro ⟨h₀, ht, hQ⟩
+    have hi := (E.init_scales p).mp h₀
+    have hg := (E.init_gradient_scales p hi).mp (hQ 0)
+    exact ⟨hi, hg, E.necessary_training_bounds p hi hg ⟨ht, hQ⟩⟩
+  · rintro ⟨hi, hg, hb⟩
+    exact ⟨(E.init_scales p).mpr hi, E.bounded_training p hi hg hb⟩
 
 /-- The readout and transported feature terms are the two possible active terms [thm:nontrivial]. -/
 theorem nontrivial_iff (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) :
@@ -190,17 +215,12 @@ theorem fixes_before_active (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.Tr
     ∀ post kernel, E.Fixes p post kernel l := by
   sorry
 
-def singleProbe (a : Fin B) (η : ℝ) (hη : 0 < η) : Schedule B where
-  η := η
-  positive := hη
-  error := fun _ _ b => if b = a then -1 else 0
-  regular := fun _ _ => Blocks.PLx.const _
-
 /-- A one-example first step has arbitrarily large limiting energy after the first active layer [TP4b:3165–3231]. -/
 theorem large_step_energy (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (l j : Fin (H+1)) (hj : j ≤ l) (hr : p.radius j.castSucc = 0) (post : Bool) :
-    ∃ a : Fin B, ∃ v : ℝ → ℝ, Tendsto v atTop atTop ∧ ∀ η (hη : 0 < η),
-      Vanishes (fun n z => E.featureSize p post (singleProbe a η hη) 1 l n z - v η) := by
+    ∀ a : Fin B, (∃ i, E.data a i ≠ 0) → ∃ v : ℝ → ℝ, Tendsto v atTop atTop ∧
+      ∀ η : ℝ, 0 < η →
+        Vanishes (fun n z => E.featureSize p post (singleProbe a η) 1 l n z - v η) := by
   sorry
 
 /-- A zero update exponent makes every subsequent (pre)feature and Gram observable move [thm:r=0impliesFL]. -/
@@ -224,30 +244,59 @@ theorem active_operator_update (hi : p.InitStable) (hg : p.InitFaithful) (hb : p
 
 /-- Frozen active tangent contributions give an operator of the error history [eqn:memoryfulkernelupdate]. -/
 theorem positive_operator (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
-    (hr : 0 < p.r) : E.OperatorRegime p :=
-  ⟨E.activeOperator p, E.active_operator_update p hi hg hb hr⟩
+    (hr : 0 < p.r) : E.OperatorRegime p := by
+  refine ⟨E.activeOperator p, ?_, E.active_operator_update p hi hg hb hr⟩
+  constructor
+  · intro q hq t χ
+    funext a
+    simp [activeOperator, NT.operator, NT.response, NT.timeIndex, hq]
+  · intro q hq t χ
+    funext a
+    simp [activeOperator, NT.operator, NT.response, NT.timeIndex, hq]
+
+/- [TP4b:3195–3198]
+  Let $s_{k}=1+\delta+\cdots+\delta^{k-1}$
+  with convention $s_{0}=0$. Let $e_{l}=s_{\sigma},$ where
+  $\sigma=\sum_{\ell=1}^{l}\ind(r_{\ell}=0)$ is the partial count of
+  how many $r_{l}$s are zero up to layer $l$.
+  [TP4b:3229–3231]
+  This already implies that $\ket{x_{1}^{L}}$ scales like $\eta^{e_{L}\delta}$
+  and $\ket{h_{1}^{L}}$ scales like $\eta^{e_{L}}$ in $\eta$, so
+  the (pre)feature kernel evolves.
+  With input 1, SGD, squared ReLU and layer tuples (0,0,0,1), (0,1/2,2,1),
+  (1,0,1,1), the radii are 0,1,1 and outInit=1. Both initialization
+  tests and all training inequalities hold. The unchanged second matrix
+  acts on an order-η² activation. Its own activation squares that power. -/
+/-- Each active step contributes one power of η before every remaining activation [TP4b:3207–3218]. -/
+def featurePower (δ : ℝ) : ℝ :=
+  ∑ j : Fin (H+1), if p.radius j.castSucc = 0 then δ ^ (H + 1 - j.val) else 0
+
+/-- Squared ReLU after an inactive second matrix gives power four with just one active matrix. -/
+theorem inactive_layer_power :
+    let q : AbcdParam 2 := ⟨![0, 0, 1], ![0, 1/2, 0], ![0, 2, 1], 1⟩
+    q.radius 0 = 0 ∧ q.radius 1 = 1 ∧ q.radius 2 = 1 ∧ q.outInit = 1 ∧
+      featurePower (H := 1) q 2 = 4 := by
+  norm_num [featurePower, AbcdParam.radius, AbcdParam.outInit, Fin.sum_univ_succ,
+    Fin.last, Fin.castSucc, Fin.succ]
 
 def Resonant : Prop :=
-  p.radius (Fin.last (H+1)) ≠ 0 ∧ ∃ δ, ReluAsymptote E.φ δ ∧
-    let k := (Finset.univ.filter (fun j : Fin (H+1) => p.radius j.castSucc = 0)).card
-    δ * (∑ j ∈ Finset.range k, δ ^ j) = 1
+  p.radius (Fin.last (H+1)) ≠ 0 ∧ ∃ δ, ReluAsymptote E.φ δ ∧ featurePower p δ = 1
+
+/-- The one-step logit has a positive large-rate coefficient on a masked nonzero example. -/
+theorem one_step_output_power (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (hn : p.ActiveOutput) (hr : p.r = 0) (δ : ℝ) (hδ : ReluAsymptote E.φ δ)
+    (a : Fin B) (ha : ∃ i, E.data a i ≠ 0) :
+    ∃ F : ℝ → ℝ, ∃ c : ℝ, 0 < c ∧
+      (∀ η : ℝ, 0 < η → Vanishes (fun n z =>
+        E.f p (singleProbe a η) 1 z a - E.f p (singleProbe a η) 0 z a - F η)) ∧
+      Tendsto (fun η => F η / η ^ (featurePower p δ +
+        (if p.radius (Fin.last (H+1)) = 0 then 1 else 0))) atTop (𝓝 c) := by
+  sorry
 
 /-- Large-step growth with exponent different from one excludes the operator [TP4b:3236–3258]. -/
 theorem nonresonant_exclusion (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (hn : p.ActiveOutput) (hr : p.r = 0) (h : ¬ E.Resonant p) : ¬ E.OperatorRegime p := by
   sorry
-
-/-- Open resonance case of [thm:r=0impliesFL]; the slope comparison at [TP4b:3259–3268] can fail. -/
-theorem resonant_exclusion (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
-    (hn : p.ActiveOutput) (hr : p.r = 0) (h : E.Resonant p) : ¬ E.OperatorRegime p := by
-  sorry
-
-/-- A feature-learning scale obstructs a common function-space operator [thm:r=0impliesFL]. -/
-theorem zero_not_operator (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
-    (hn : p.ActiveOutput) (hr : p.r = 0) : ¬ E.OperatorRegime p := by
-  by_cases h : E.Resonant p
-  · exact E.resonant_exclusion p hi hg hb hn hr h
-  · exact E.nonresonant_exclusion p hi hg hb hn hr h
 
 /-- The feature-learning branch has deterministic logits on every fixed horizon [item:FLDeterministic]. -/
 theorem feature_output_limit (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
@@ -256,29 +305,52 @@ theorem feature_output_limit (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.T
   sorry
 
 /-- Extracting an attained minimum identifies the executed feature-learning branch [thm:abcdclassification]. -/
-theorem feature_iff_zero (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) :
-    (∃ l, E.Learns p true false l) ↔ p.r = 0 := by
+theorem feature_iff_zero (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (post kernel : Bool) :
+    ((∃ l, E.Learns p post kernel l) ↔ p.r = 0) ∧
+    (E.Learns p post kernel (Fin.last H) ↔ p.r = 0) ∧
+    ((∀ l, E.Fixes p post kernel l) ↔ 0 < p.r) ∧
+    (E.Fixes p post kernel (Fin.last H) ↔ 0 < p.r) := by
   sorry
 
-/-- The executed MLP falls in exactly one of the two regimes [cor:dichotomyMain]. -/
-theorem dynamical_dichotomy (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
-    (hn : p.ActiveOutput) :
-    ((∃ l, E.Learns p true false l) ∧ ¬ E.OperatorRegime p) ∨
-    (E.OperatorRegime p ∧ ¬ ∃ l, E.Learns p true false l) := by
-  have hf := E.feature_iff_zero p hi hg hb
+/-- Both radius branches give an executed regime, including at resonance [TP4b:1675–1705]. -/
+theorem regime_alternatives (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) :
+    (∃ l, E.Learns p true false l) ∨ E.OperatorRegime p := by
+  have hf := (E.feature_iff_zero p hi hg hb true false).1
   rcases p.exponent_dichotomy hb with hz | hp
-  · exact Or.inl ⟨hf.mpr hz, E.zero_not_operator p hi hg hb hn hz⟩
-  · exact Or.inr ⟨E.positive_operator p hi hg hb hp, fun h => hp.ne' (hf.mp h)⟩
+  · exact Or.inl (hf.mpr hz)
+  · exact Or.inr (E.positive_operator p hi hg hb hp)
+
+def ExclusiveRegimes : Prop :=
+  ((∃ l, E.Learns p true false l) ∧ ¬ E.OperatorRegime p) ∨
+    (E.OperatorRegime p ∧ ¬ ∃ l, E.Learns p true false l)
 
 /-- The nonresonant classification has no dependence on the disputed slope test [cor:dichotomyMain]. -/
 theorem nonresonant_dichotomy (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
-    (hn : p.ActiveOutput) (h : ¬ E.Resonant p) :
-    ((∃ l, E.Learns p true false l) ∧ ¬ E.OperatorRegime p) ∨
-    (E.OperatorRegime p ∧ ¬ ∃ l, E.Learns p true false l) := by
-  have hf := E.feature_iff_zero p hi hg hb
+    (hn : p.ActiveOutput) (h : ¬ E.Resonant p) : E.ExclusiveRegimes p := by
+  have hf := (E.feature_iff_zero p hi hg hb true false).1
   rcases p.exponent_dichotomy hb with hz | hp
   · exact Or.inl ⟨hf.mpr hz, E.nonresonant_exclusion p hi hg hb hn hz h⟩
   · exact Or.inr ⟨E.positive_operator p hi hg hb hp, fun he => hp.ne' (hf.mp he)⟩
+
+/-- The outstanding implication in the printed corollary is isolated at resonance [TP4b:1709–1711]. -/
+theorem dynamical_dichotomy_iff (h₀ : E.StableInit p) (ht : E.StableTraining p)
+    (hQ : ∀ t, E.FaithfulAt p t) (hnon : E.Nontrivial p) :
+    E.ExclusiveRegimes p ↔ (p.r = 0 → E.Resonant p → ¬ E.OperatorRegime p) := by
+  obtain ⟨hi, hg, hb⟩ := (E.stable_faithful p).mp ⟨h₀, ht, hQ⟩
+  have hn := (E.nontrivial_iff p hi hg hb).mp hnon
+  have hf := (E.feature_iff_zero p hi hg hb true false).1
+  constructor
+  · intro h hz _ hop
+    rcases h with h | h
+    · exact h.2 hop
+    · exact h.2 (hf.mpr hz)
+  · intro h
+    by_cases hres : E.Resonant p
+    · rcases p.exponent_dichotomy hb with hz | hp
+      · exact Or.inl ⟨hf.mpr hz, h hz hres⟩
+      · exact Or.inr ⟨E.positive_operator p hi hg hb hp, fun he => hp.ne' (hf.mp he)⟩
+    · exact E.nonresonant_dichotomy p hi hg hb hn hres
 
 end Experiment
 end TensorEngine.TP4bLimits

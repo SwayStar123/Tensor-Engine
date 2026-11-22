@@ -40,6 +40,9 @@ def layerSum (u : Weights H d n) (l : Layer H) : ℝ :=
   else if h : l.val ≤ H then ∑ i, ∑ j, u (.middle ⟨l.val-1, by omega⟩ i j)
   else ∑ j, u (.output j)
 
+def layerMeanSq (u : Weights H d n) (l : Layer H) : ℝ :=
+  layerSum (fun e => u e ^ 2) l / layerSum (d := d) (n := n) (fun _ => 1) l
+
 abbrev Optimizer (H : ℕ) := Layer H → (t : ℕ) → Rows (t + 1) → ℝ
 
 structure Routine (H B : ℕ) where
@@ -84,10 +87,14 @@ def jacobian (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (W : Weights H d 
   | .middle k i j => sensitivity φ ξ W (k.val+1) a i * φ (preact φ ξ W k.val a j)
   | .output j => φ (preact φ ξ W H a j)
 
+def optimizerInput (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (t : ℕ) (W : Weights H d n) (e : Edge H d n) : ℝ :=
+  (n : ℝ) ^ (p.d e.layer - p.a e.layer) *
+    ∑ a, R.error t (logits φ ξ W) a * jacobian φ ξ W a e
+
 def rawUpdate (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (R : Routine H B) (t : ℕ) (past : Fin (t+1) → Weights H d n) (e : Edge H d n) : ℝ :=
-  R.Q e.layer t fun s => (n : ℝ) ^ (p.d e.layer - p.a e.layer) *
-    ∑ a, R.error s.val (logits φ ξ (past s)) a * jacobian φ ξ (past s) a e
+  R.Q e.layer t fun s => optimizerInput p φ ξ R s.val (past s) e
 
 /-- Receives both the trainable weight and the tensor of entrywise optimizer outputs. -/
 abbrev Divisor (H d : ℕ) :=
