@@ -174,8 +174,7 @@ def window_stats(kinds: Sequence[str], span: float, seed_offset: int = 0, judge:
                  workers: int = 2) -> dict[str, list[SlopeStat]]:
     """{run name: its stats (documented deviations removed)} of ``kinds`` at the window; sequential with a ``judge``."""
     # Dispatch only run identities so case preparation also uses the workers' Torch settings.
-    cases = gate.conformance_cases()
-    runs = ((kind, axis, opt) for kind in kinds for axis in cases[kind].axes for opt in cases[kind].optimizers)
+    runs = (identity for _, identities in gate.case_run_groups(kinds) for identity in identities)
     tasks = [(index, identity, span, seed_offset, judge) for index, identity in enumerate(runs)]
     return {name: stats for _, name, stats in sorted(run._map(_window_task, tasks, workers))}
 
