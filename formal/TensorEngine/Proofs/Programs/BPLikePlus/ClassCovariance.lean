@@ -127,7 +127,7 @@ private lemma decode_seed (c : C) (i : Fin (E.dim c)) (u : Fin T → ℝ) :
       -- In the matching class, each raw seed coordinate is in bounds.
       change (if c = c then E.mean c i + ∑ l, CFC.sqrt (E.cov c) i l * eg u (E.slot ⟨c, l⟩)
         else 0) = _
-      simp only [ite_eq_left (rfl : c = c), he]
+      simp only [he, eq_self_iff_true, ite_true]
 
 private lemma decode_prefix (c : C) (k : Fin T) (hk : D ≤ k.val) (u : Fin T → ℝ) :
     E.decode c (fun t => u (Fin.castLE k.isLt.le t)) =
