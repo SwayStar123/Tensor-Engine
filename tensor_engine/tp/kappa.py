@@ -34,21 +34,29 @@ alike (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired r
 """
 from __future__ import annotations
 
+import contextvars
 import copy
 import functools
 import gc
+import io
 import math
 import multiprocessing
+import pickle
+import sys
 from concurrent.futures import ProcessPoolExecutor
-from itertools import product
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
+from itertools import product
 
+import numpy as np
 import torch
 from scipy import optimize, stats
 
 from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                            KAPPA_STEP_EXPANSION, DataLaw, Stated)
+from ..calculus import Chain
 from ..errors import LimitRefusal, UnsupportedMeasurementError
+from ..exponents import Scale, _STEPS, search_steps_remaining
 from ..graph import Dim, Op
 from ..init_law import InitLaw
 from ..parameterization import Status
@@ -62,8 +70,9 @@ from ..primitives.linear import executes_plain_linear
 from ..solve import upstream_params
 from ..validate import expected_loss, mean_loss
 from .compare import ZERO_TOL
-from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, keyed, transform_of, with_init
-from .series import Saturated
+from .program import (GroupedMatrix, GrownMatrix, LimitCoefficients, LimitModel, LogitsGrow, keyed, transform_of,
+                      with_init)
+from .series import Saturated, _WINDOW, kept_window
 from .tape import Layout, Node
 from .updates import take_unreached
 
@@ -465,7 +474,7 @@ class _Line:
 
 
 def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
-             held_out, *, geometry=param_geometry) -> _Line:
+             held_out) -> _Line:
     """A run stepped once at c = 1 on ``step_batch`` in its reduced class space (`_classes`): its `_Line` on
     ``held_out``. Refused where ``group``'s gradient flows back through a tensor whose backward the limit could not
     determine (`LimitModel.refuse_backward`), where the init logits do not vanish (the limit readout's r0 = 1/K - e_y)
@@ -477,7 +486,7 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
         raise LimitRefusal(_NO_GRADIENT)
     op = _readout(model.graph)
     law = _laws(model.graph, model.shape.base, data)[1]
-    integrated = transform_of(optimizer, model.graph.params[group], geometry(model.graph)[group]).linear
+    integrated = transform_of(optimizer, model.graph.params[group], param_geometry(model.graph)[group]).linear
     rows = step_batch[1].numel()
     classes = _classes(law, step_batch[1], rows, integrated, keyed(seed, "kappa signs"))
     graph, dim = _reclassed(model.graph, op, len(classes.scales))
@@ -568,9 +577,9 @@ def _replica(line: _Line, step: float) -> _Replica:
 
 
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
-         step: float | None, *, geometry=param_geometry) -> _Replica:
+         step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
-    line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches, geometry=geometry)
+    line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
     readout = line.readout
     if step is None:
         step = _pilot(lambda c: line.forward(c).mean(0))
@@ -710,7 +719,7 @@ def _doubling(x: torch.Tensor) -> float:
     return worst
 
 
-def _averaged(model, group: str, optimizer, geometry=param_geometry) -> bool:
+def _averaged(model, group: str, optimizer) -> bool:
     """Whether ``group``'s step is not linear in its gradient while none of its dims grows but a tensor on its way to
     the loss has one: its gradient entries are then particle averages (contractions over that dim), and a nonlinear
     map of them (a sign's V^-1/2 term) is not the power series in 1/V the particle bias reads."""
@@ -725,7 +734,7 @@ def _averaged(model, group: str, optimizer, geometry=param_geometry) -> bool:
             continue
         seen.add(t.name)
         if any(Layout.grows(d) for d in t.dims):
-            return not transform_of(optimizer, param, geometry(graph)[group]).linear
+            return not transform_of(optimizer, param, param_geometry(graph)[group]).linear
         reached += [op.output for op in graph.ops if t in op.inputs]
     return False
 
@@ -742,9 +751,8 @@ def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[floa
     return value, _se(psi), z * _se(psi) + particle + _step_bound(abs(step) + z * _se(psi_step), reach)
 
 
-def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed, *,
-           geometry=param_geometry) -> FirstStep | Unbounded:
-    if _averaged(model, h, optimizer, geometry):
+def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Unbounded:
+    if _averaged(model, h, optimizer):
         raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries are "
                        "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series in 1/V "
                        "the particle bias reads (`KAPPA_PARTICLE_BIAS`)")
@@ -756,7 +764,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
         for r in seeds:
             gen = torch.Generator().manual_seed(r)
             batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
-            runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step, geometry=geometry))
+            runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step))
             step = runs[0].step
             if v == virtual:
                 controls.append(_controls(model.graph, model.shape.base, data, batches))
@@ -872,18 +880,153 @@ def _first_step(h, *, model, **options):
         return Undetermined(f"the limit refuses: {e}")
 
 
-def _start_worker(payload, dtype, deterministic, warn_only, matmul_precision):
-    import cloudpickle
-    global _worker_step
-    torch.set_num_threads(1)
-    torch.set_default_dtype(dtype)
-    torch.use_deterministic_algorithms(deterministic, warn_only=warn_only)
-    torch.set_float32_matmul_precision(matmul_precision)
-    # The original graph is fixed for this pool. Each reduced LimitModel still computes its own geometry.
-    _worker_step = functools.partial(cloudpickle.loads(payload), geometry=functools.cache(param_geometry))
+@dataclass
+class _LimitRule:
+    multiplier: Scale
+    init_std: Scale | None
+    lr: Scale | Undetermined | None
+    eps: Scale | Undetermined | None
+
+
+class _WorkerModel:
+    """Inputs to LimitModel and the finite readout checks in _radial and _perp."""
+
+    def __init__(self, model):
+        self.graph, self.shape = model.graph, model.shape
+        self.rules = {k: _LimitRule(r.multiplier, r.init_std, r.lr, r.eps) for k, r in model.rules.items()}
+        self.derivation = LimitCoefficients(model.derivation)
+        readout = _readout(self.graph)
+        self._readout_std = {readout: model.weight_std(readout)}
+        producer = readout.inputs[0].producer
+        self.in_block = {producer: model.in_block[producer]} if producer in model.in_block else {}
+        self.params = {}
+        if producer is not None and producer.param is not None and of(producer).fixed_radius(producer):
+            self.params = {k: v.detach() for k, v in model.params.items()
+                           if k.rsplit("__", 1)[0] == producer.param.name}
+
+    def weight_std(self, op):
+        return self._readout_std[op]
+
+
+def _in_engine_scope():
+    # Keep active identity-keyed memos, observers and shared search budgets in their owning interpreter.
+    active = set(contextvars.copy_context()) - {_WINDOW, _STEPS}
+    return search_steps_remaining() is not None or any(
+        isinstance(v, contextvars.ContextVar) and v in active
+        for name, module in sys.modules.copy().items() if name.startswith("tensor_engine.") and module is not None
+        for v in vars(module).values())
+
+
+def _plain_cpu_context():
+    from torch.utils._python_dispatch import _get_current_dispatch_mode
+    # PyTorch exposes only a setter for flush-to-zero. Require gradual underflow on both sides.
+    return (sys.float_info.min * 0.5 != 0 and torch.get_default_device().type == "cpu"
+            and not torch.is_inference_mode_enabled() and not torch.is_autocast_enabled("cpu")
+            and not torch.is_anomaly_enabled() and torch.overrides._get_current_function_mode() is None
+            and _get_current_dispatch_mode() is None and not torch._C._are_functorch_transforms_active()
+            and not torch._C._autograd._top_saved_tensors_default_hooks(True)
+            and torch._C._autograd._saved_tensors_hooks_get_disabled_error_message() is None
+            and np.geterrcall() is None)
+
+
+class _InputPickler(pickle.Pickler):
+    def reducer_override(self, obj):
+        # A picklable user transform or buffer sampler can still depend on globals in its defining module.
+        if callable(obj):
+            module = getattr(obj, "__module__", None) or type(obj).__module__
+            root = module.partition(".")[0]
+            if root not in sys.stdlib_module_names and root not in ("tensor_engine", "numpy", "torch"):
+                raise pickle.PicklingError(f"external worker callback {module}")
+        return NotImplemented
+
+
+def _worker_inputs(model, options):
+    from ..frontend import _transpose_embedding
+    from ..torch_model import GraphModel
+    # Assignment predicates and user-supplied parameter maps can read process state or object identity.
+    if (type(model) is not GraphModel or type(options["optimizer"]) is not Chain
+            or multiprocessing.current_process().daemon or model._dtype_anchor.device.type != "cpu"
+            or any(m.apply is not _transpose_embedding for op in model.graph.ops
+                   if (m := op.attrs.get("parameter_map")) is not None)):
+        return None
+    try:
+        if not _plain_cpu_context() or _in_engine_scope():
+            return None
+        buf = io.BytesIO()
+        _InputPickler(buf, protocol=pickle.HIGHEST_PROTOCOL).dump((_WorkerModel(model), options))
+        return buf.getvalue(), _WorkerSettings.current()
+    except Exception:
+        # Projection can reach a readout the serial run would refuse before using. Pickle reducers can also fail.
+        return None
+
+
+@dataclass(frozen=True)
+class _WorkerSettings:
+    threads: int
+    interop_threads: int
+    dtype: torch.dtype
+    deterministic: bool
+    warn_only: bool
+    fill_uninitialized: bool
+    matmul_precision: str
+    mkldnn: bool
+    mkldnn_deterministic: bool
+    mkldnn_precision: tuple
+    grad_enabled: bool
+    autograd_threads: bool
+    numpy_errors: dict
+    window: Fraction
+
+    @classmethod
+    def current(cls):
+        get_precision = getattr(torch._C, "_get_fp32_precision_getter", None)
+        ops = ("all", "matmul", "conv", "rnn")
+        precision = tuple(get_precision("mkldnn", op) for op in ops) if get_precision else ()
+        return cls(torch.get_num_threads(), torch.get_num_interop_threads(), torch.get_default_dtype(),
+                   torch.are_deterministic_algorithms_enabled(), torch.is_deterministic_algorithms_warn_only_enabled(),
+                   torch.utils.deterministic.fill_uninitialized_memory, torch.get_float32_matmul_precision(),
+                   torch.backends.mkldnn.enabled, torch.backends.mkldnn.deterministic, precision,
+                   torch.is_grad_enabled(), torch.autograd.is_multithreading_enabled(), np.geterr(), kept_window())
+
+    def install(self):
+        torch.set_num_threads(self.threads)
+        if torch.get_num_interop_threads() != self.interop_threads:
+            torch.set_num_interop_threads(self.interop_threads)
+        torch.set_default_dtype(self.dtype)
+        torch.use_deterministic_algorithms(self.deterministic, warn_only=self.warn_only)
+        torch.utils.deterministic.fill_uninitialized_memory = self.fill_uninitialized
+        if torch.get_float32_matmul_precision() != self.matmul_precision:
+            torch.set_float32_matmul_precision(self.matmul_precision)
+        torch.backends.mkldnn.enabled = self.mkldnn
+        torch.backends.mkldnn.deterministic = self.mkldnn_deterministic
+        torch.set_grad_enabled(self.grad_enabled)
+        torch.autograd.set_multithreading_enabled(self.autograd_threads)
+        np.seterr(**self.numpy_errors)
+        _WINDOW.set(self.window)
+
+
+class _WorkerUnavailable(Exception):
+    pass
+
+
+def _start_worker(payload, settings):
+    global _worker_step, param_geometry
+    _worker_step = None
+    try:
+        settings.install()
+        model, options = pickle.loads(payload)
+        if not _plain_cpu_context() or _WorkerSettings.current() != settings:
+            return
+    except Exception:
+        return
+    # This module reads only the original graph. Each reduced LimitModel computes its own geometry in program.py.
+    param_geometry = functools.cache(param_geometry)
+    _worker_step = functools.partial(_first_step, model=model, **options)
 
 
 def _in_worker(h):
+    if _worker_step is None:
+        raise _WorkerUnavailable
     result = _worker_step(h)
     gc.collect()  # also release cyclic tapes after a refusal, which exits _run before its collection
     return result
@@ -897,8 +1040,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     is what `EngineOptimizer` runs, `DEFAULT_EPS` times the rule's (in the limit: vanishing, held or dominating by its
     width exponent against the gradient's). ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica;
     uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards
-    (``replicas``, the same at V and 2V), shared by the model's groups. With multiple workers, groups run in spawned
-    single-threaded CPU processes and are returned in rule order. Guard a script's entry point when using spawn."""
+    (``replicas``, the same at V and 2V), shared by the model's groups. Multiple workers run eligible CPU groups in
+    spawned processes in the caller's numerical context. Results retain rule order. Guard scripts for spawn."""
     if type(workers) is not int or workers < 1:
         raise ValueError("workers must be a positive integer")
     if replicas < 2:
@@ -914,20 +1057,16 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
         ("base std", bool(model.base_std))) if differs]
     if unrun:
         return {h: Undetermined(f"the limit does not run this model: {'; '.join(unrun)}") for h in groups}
-    estimate = functools.partial(_first_step, optimizer=optimizer, betas=betas, batch=batch, seq_len=seq_len,
-                                 data=data, replicas=replicas, virtual=virtual, seed=seed)
-    if workers == 1 or not groups:
-        return {h: estimate(h, model=model) for h in groups}
-    import cloudpickle  # traced parameter maps and optimizer assignments can hold local functions
-    # The limit reads the derivation's coefficients. Its lazy LP builder and identity-keyed order memo stay local.
-    worker_model = copy.copy(model)
-    worker_model.derivation = replace(model.derivation, desiderata_builder=None, orders_memo={})
-    payload = cloudpickle.dumps(functools.partial(estimate, model=worker_model))
-    settings = (torch.get_default_dtype(), torch.are_deterministic_algorithms_enabled(),
-                torch.is_deterministic_algorithms_warn_only_enabled(), torch.get_float32_matmul_precision())
-    with ProcessPoolExecutor(min(workers, len(groups)), mp_context=multiprocessing.get_context("spawn"),
-                             initializer=_start_worker, initargs=(payload, *settings)) as pool:
-        return dict(zip(groups, pool.map(_in_worker, groups), strict=True))
+    options = dict(optimizer=optimizer, betas=betas, batch=batch, seq_len=seq_len, data=data, replicas=replicas,
+                   virtual=virtual, seed=seed)
+    if workers > 1 and len(groups) > 1 and (inputs := _worker_inputs(model, options)) is not None:
+        try:
+            with ProcessPoolExecutor(min(workers, len(groups)), mp_context=multiprocessing.get_context("spawn"),
+                                     initializer=_start_worker, initargs=inputs) as pool:
+                return dict(zip(groups, pool.map(_in_worker, groups), strict=True))
+        except _WorkerUnavailable:
+            pass
+    return {h: _first_step(h, model=model, **options) for h in groups}
 
 
 @dataclass(frozen=True)

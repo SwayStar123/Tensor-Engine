@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 import random
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -25,6 +26,7 @@ from experiments.release.config import RunConfig
 from tensor_engine.exponents import ONE
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
+from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import FirstStep
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -71,8 +73,6 @@ def test_variant_derives_builds_and_steps(variant):
         assert all(moved), (variant, arm, [n for (n, _), m in zip(model.named_parameters(), moved) if not m])
 
 
-
-
 def _paired(variant):
     """A pair's tiny config: both sides at the plan's depth (whole layer patterns of every variant)."""
     return tiny(variant, depth=plan.DEPTH)
@@ -86,7 +86,9 @@ def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_uni
     namesakes and each FFN does or is ambiguous between layers whose first steps are not shown equal; every A group
     matched or listed unmatched; every engine arm runs; κ undetermined with its refusal, else a positive number; every
     exposure, so every ratio, 1."""
-    part = architecture_part.pair_part(name, _paired, replicas=2, virtual=4, workers=4)
+    # Both models must run their real groups in spawned interpreters, which import their own _group.
+    with patch.object(kappa, "_group", side_effect=AssertionError("demo group ran in the parent")):
+        part = architecture_part.pair_part(name, _paired, replicas=2, virtual=4, workers=2)
     cfgs = {variant: _paired(variant) for variant in plan.PAIRS[name]}
     models = {variant: architecture_part.graph_model(cfg) for variant, cfg in cfgs.items()}
     (a, source), (b, target) = ((variant, model.graph.params) for variant, model in models.items())

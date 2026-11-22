@@ -13,7 +13,7 @@ requires-python = ">=3.11"
 dependencies = ["numpy", "scipy", "highspy==1.15.1"]  # solver certificates record HiGHS pivots; 1.16 changes them
 
 [project.optional-dependencies]
-torch = ["torch", "cloudpickle"]
+torch = ["torch"]
 dev = ["build", "filelock", "packaging", "pytest", "pytest-xdist>=3.8", "mpmath"]
 # plots of experiments/coord_check*.py, plot_lr_transfer.py; packaging for hf_transfer.py's version check
 experiments = ["matplotlib", "packaging"]

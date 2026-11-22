@@ -343,6 +343,15 @@ def _kept(method):
     return run
 
 
+class LimitCoefficients:
+    """The derivation data needed to run the limit."""
+
+    def __init__(self, derivation):
+        self.factors = derivation.factors
+        self.eps_moments = {c.tensor: c.leading for (_, name), found in derivation.crossovers.items() for c in found
+                            if c.claim == NORM_EPS_DOMINANCE.name and c.axis == "width" and c.tensor == name}
+
+
 class LimitModel:
     """An engine graph trained in the infinite-width limit (see module docstring).
 
@@ -389,8 +398,9 @@ class LimitModel:
         self.factors = {name: to_scalar(m, self.ratios) for name, m in derivation.factors.items()}
         # op -> the width exponent of the moment its fixed eps outgrows (`Derivation.eps_crossovers`): a limit rule
         # that can hold eps at that scale (the derivation's regime) and adds the op to ``held``
-        self.eps_moments = {c.tensor: c.leading for (_, name), found in derivation.crossovers.items() for c in found
-                            if c.claim == NORM_EPS_DOMINANCE.name and c.axis == "width" and c.tensor == name}
+        if not isinstance(derivation, LimitCoefficients):
+            derivation = LimitCoefficients(derivation)
+        self.eps_moments = derivation.eps_moments
         self.held: set[str] = set()
         self.hyper = {}
         geometry = param_geometry(graph)

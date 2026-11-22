@@ -4,13 +4,16 @@ its refusals; `architecture_part` on identical models."""
 import math
 from dataclasses import replace
 from fractions import Fraction
+from functools import partial
+from threading import Lock
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Assignment, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                                       KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
@@ -27,7 +30,7 @@ from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
-from tensor_engine.tp.series import Series, Term
+from tensor_engine.tp.series import Series, Term, kept
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
 from tests.known_misses import listed
 
@@ -280,17 +283,33 @@ def test_a_step_that_does_not_move_the_logits_at_leading_order_is_refused():
         "its first step does not move the logits at leading order (a -> 0 in the limit)"))
 
 
-@pytest.mark.torch_threads(1)
+def _group_in_context(name, *, expected):
+    assert kappa._WorkerSettings.current() == expected
+    return kappa._in_worker(name)
+
+
+@pytest.mark.torch_threads(2)
 def test_spawned_first_steps_preserve_order_refusals_and_replica_values():
     graph = Graph()
     h = graph.linear(graph.input("x", graph.dim("in")), graph.dim("hidden", width=1), "W_in")
     graph.loss(graph.linear(h, graph.dim("out"), "W_out", zero_init=True))
     model = _model(graph, SGD, MLP_BASE)
+    model.register_forward_hook(lambda *args, lock=Lock(): lock)
     # Identical probe tokens give the readout a positive held-out gain. Its zero init blocks the hidden step.
     data = DataLaw(tokens=(1.0,) + (0.0,) * 7, targets=DataLaw.zipf(8).targets)
     options = dict(betas=DEFAULT_BETAS, batch=2, seq_len=1, data=data, replicas=2, virtual=8, seed=3)
-    serial = first_steps(model, SGD, **options)
-    parallel = first_steps(model, SGD, **options, workers=2)
+    saved = kappa._WorkerSettings.current()
+    try:
+        torch.set_default_dtype(torch.float64)
+        torch.use_deterministic_algorithms(True, warn_only=True)
+        with kept(Fraction(2)):
+            serial = first_steps(model, SGD, **options)
+            check = partial(_group_in_context, expected=kappa._WorkerSettings.current())
+            with patch.object(kappa, "_in_worker", check), patch.object(kappa, "_group", side_effect=AssertionError):
+                parallel = first_steps(model, SGD, **options, workers=2)
+    finally:
+        torch.use_deterministic_algorithms(saved.deterministic, warn_only=saved.warn_only)
+        torch.set_default_dtype(saved.dtype)
     assert list(parallel) == list(serial)
     assert serial["W_in"] == Undetermined(kappa._NO_MOVE)
     assert parallel == serial
@@ -299,6 +318,28 @@ def test_spawned_first_steps_preserve_order_refusals_and_replica_values():
     assert isinstance(a, FirstStep) and isinstance(b, FirstStep)
     assert torch.equal(a.replicas.view(torch.uint8), b.replicas.view(torch.uint8))
     assert torch.equal(a.controls.view(torch.uint8), b.controls.view(torch.uint8))
+
+
+def _matches_param(identity, param, geometry):
+    return identity is None or id(param) == identity
+
+
+def test_first_steps_keeps_identity_assignments_and_unpicklable_inputs_serial():
+    g = Graph()
+    d = g.dim("in")
+    x = g.gain(g.input("x", d), "A", (d,))
+    h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "tanh")
+    g.loss(readout(g, h, g.dim("out"), "W_out"))
+    model = _model(g, SGD, MLP_BASE)
+    options = dict(betas=DEFAULT_BETAS, batch=2, seq_len=1, data=DataLaw(), replicas=2, groups={"A", "W_in"})
+    assignment = Assignment([(partial(_matches_param, id(g.params["A"])), SGD, None),
+                             (partial(_matches_param, None), ADAM, None)], "by identity")
+    with patch.object(kappa, "ProcessPoolExecutor", side_effect=AssertionError("expected serial groups")):
+        expected = first_steps(model, assignment, **options)
+        assert expected == dict.fromkeys(("A", "W_in"), Undetermined(kappa._NO_GRADIENT))
+        assert first_steps(model, assignment, workers=2, **options) == expected
+        g.ops[0].attrs["unused"] = Lock()
+        assert first_steps(model, SGD, workers=2, **options) == expected
 
 
 def test_a_normaliser_of_a_vanishing_input_is_refused():
