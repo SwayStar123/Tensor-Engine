@@ -1,0 +1,40 @@
+                form for certificate in certificates for form in certificate.region.nonnegative
+                if form[0] or any(form[1])
+            ))
+            orthant = tuple(
+                (tuple(Fraction(-1) if i == j else Fraction(0) for i in range(k)),
+                 Fraction(0), False)
+                for j in range(k)
+            )
+            try:
+                tree = _split_tree(forms, certificates, k, path=orthant)
+            except _Uncovered as error:
+                pending.append(error.point)
+                continue
+            atlas = ParametricAtlas(tuple(certificates), tree)
+            problems = verify_atlas(family, atlas)
+            if problems:
+                raise AtlasUncertified("invalid explored atlas: " + "; ".join(problems))
+            return atlas
+>       raise AtlasUncertified("could not cover the parameter cone")
+E       tensor_engine.parametric_explore.AtlasUncertified: could not cover the parameter cone
+
+tensor_engine/parametric_explore.py:476: AtlasUncertified
+=============================== warnings summary ===============================
+tests/test_copy_sum.py::test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train[sgd]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_08/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 23
+=========================== short test summary info ============================
+FAILED tests/test_formalization_map.py::test_every_intentionally_unconnected_flag_has_a_reason
+FAILED tests/test_formalization_map.py::test_feature_reduction_init_mean_has_an_audited_generated_flag
+FAILED tests/test_formalization_map.py::test_published_retraction_disposition_includes_raw_spheres
+FAILED tests/test_formalization_map.py::test_exchange_execution_arithmetic_has_its_published_disposition
+FAILED tests/test_formalization_map.py::test_every_symbol_a_disposition_names_exists
+FAILED tests/test_formalization_map.py::test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions
+FAILED tests/test_bounds_rank.py::test_a_routed_members_count_is_not_verified_from_one_step
+======= 7 failed, 2271 passed, 1 xfailed, 1 warning in 423.56s (0:07:03) =======
