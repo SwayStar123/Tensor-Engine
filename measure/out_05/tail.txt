@@ -26,8 +26,8 @@ E           tensor_engine.errors.UnsupportedMeasurementError: W_in: a rank-one s
 
 tensor_engine/bounds.py:203: UnsupportedMeasurementError
 =============================== warnings summary ===============================
+tests/test_tp_review_regressions.py::test_radial_normalizer_backward_keeps_the_later_matrix_dependency
 tests/test_pretrained_pins.py::test_the_limit_agrees_a_pretrained_head_starts_at_order_one
-tests/test_sinkhorn_quadrature.py::test_the_quadrature_at_the_largest_admitted_size_is_a_doubly_stochastic_map_with_the_shift_invariance
   /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
     warnings.warn(
 
@@ -37,4 +37,4 @@ lean skips: 0
 --memory-budget: collected files without a recorded peak (counted light) = 21
 =========================== short test summary info ============================
 FAILED tests/test_conformance.py::test_mlp_width[balanced-gaussian] - tensor_...
-====== 1 failed, 1399 passed, 8 xfailed, 2 warnings in 2584.28s (0:43:04) ======
+====== 1 failed, 1399 passed, 8 xfailed, 2 warnings in 2746.57s (0:45:46) ======

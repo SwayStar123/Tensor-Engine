@@ -10,27 +10,27 @@ created: 4/4 workers
 ........................................................................ [  5%]
 ........................................................................ [ 10%]
 ........................................................................ [ 15%]
-...............x........................................................ [ 20%]
-..........F............................................................. [ 25%]
-........................................................................ [ 30%]
-........................................................................ [ 35%]
-.........xx............................................................. [ 40%]
+x....................................................................... [ 20%]
+........................................................................ [ 25%]
+.......................................................................F [ 30%]
+.....................................................x.................. [ 35%]
+........................................................................ [ 40%]
 ........................................................................ [ 46%]
 ........................................................................ [ 51%]
 ........................................................................ [ 56%]
 ........................................................................ [ 61%]
 ........................................................................ [ 66%]
-........................................................................ [ 71%]
+...x.................................................................... [ 71%]
 ........................................................................ [ 76%]
 ........................................................................ [ 81%]
-...........................................x............................ [ 86%]
+........................................x............................... [ 86%]
 .....x.......................................................x.......... [ 92%]
 .........x..x........................................................... [ 97%]
-........................................                                 [100%]--write-file-times: unexpected failures ['tests/test_conformance.py::test_mlp_width[balanced-gaussian]'], timing and memory tables not written
+........................................                                 [100%]--write-file-times: written, expected failures: ['tests/test_conformance.py::test_mlp_width[balanced-gaussian]']
 
 =================================== FAILURES ===================================
 ______________________ test_mlp_width[balanced-gaussian] _______________________
-[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
 
 opt = Chain(transform=Balanced(rank='auto', momentum=0.95, tau=0.001, iterations=11, side='in'), vectors=Elementwise(power=1...ory_class='fixed', moment='entry'), name='balanced', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
 init_law = 'gaussian'
@@ -104,8 +104,8 @@ E           tensor_engine.errors.UnsupportedMeasurementError: W_in: a rank-one s
 
 tensor_engine/bounds.py:203: UnsupportedMeasurementError
 =============================== warnings summary ===============================
+tests/test_tp_review_regressions.py::test_radial_normalizer_backward_keeps_the_later_matrix_dependency
 tests/test_pretrained_pins.py::test_the_limit_agrees_a_pretrained_head_starts_at_order_one
-tests/test_sinkhorn_quadrature.py::test_the_quadrature_at_the_largest_admitted_size_is_a_doubly_stochastic_map_with_the_shift_invariance
   /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
     warnings.warn(
 
@@ -115,4 +115,4 @@ lean skips: 0
 --memory-budget: collected files without a recorded peak (counted light) = 21
 =========================== short test summary info ============================
 FAILED tests/test_conformance.py::test_mlp_width[balanced-gaussian] - tensor_...
-====== 1 failed, 1399 passed, 8 xfailed, 2 warnings in 2584.28s (0:43:04) ======
+====== 1 failed, 1399 passed, 8 xfailed, 2 warnings in 2746.57s (0:45:46) ======

@@ -1,1 +1,1 @@
-exit 1 wall_s 2587 extra none
+exit 1 wall_s 2750 extra --expect-failure tests/test_conformance.py::test_mlp_width[balanced-gaussian]
