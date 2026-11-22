@@ -1,0 +1,7 @@
+node ids (without file) identical: True 37 37
+only before: []
+only after: []
+outcomes identical: True
+differing: []
+before exit 0 wall_s 601 | ======================== 37 passed in 598.02s (0:09:58) ========================
+after exit 0 wall_s 468 | ======================== 37 passed in 465.53s (0:07:45) ========================

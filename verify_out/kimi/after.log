@@ -1,0 +1,45 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [37 items]
+
+.....................................                                    [100%]
+- generated xml file: /home/user/Tensor-Engine/verify_out/kimi/after.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 3
+============================== slowest durations ===============================
+344.64s call     tests/test_frontier_replicas_kimi_k3_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-hyperp]
+133.45s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v41_headwise-deepseek_v41]
+128.20s call     tests/test_frontier_replicas_deepseek_v41_muon_dense.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v41-muon]
+108.64s call     tests/test_frontier_replicas_kimi_k3_attnres_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-adam]
+80.08s call     tests/test_frontier_replicas_kimi_k3.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3_residual-adam]
+35.03s call     tests/test_frontier_replicas_kimi_k3_attnres_adam.py::test_liveness_matches_the_replica_modules_gradients[kimi_k3]
+31.68s call     tests/test_frontier_replicas_kimi_k3.py::test_liveness_matches_the_replica_modules_gradients[kimi_k3_residual]
+29.12s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_every_layers_indexer_is_live_through_its_own_objective[deepseek_v41_headwise]
+18.67s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_liveness_matches_the_replica_modules_gradients[deepseek_v41_headwise]
+5.10s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_headwise_replica_traces_both_query_stacks_and_the_matrix_assignment
+1.51s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_per_head_unit_rms_conforms_to_ratio_16[heads]
+0.59s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_per_head_unit_rms_conforms_to_ratio_16[width]
+0.22s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_per_head_unit_rms_executes_member_by_member
+0.08s call     tests/test_frontier_replicas_kimi_k3_attnres_adam.py::test_moe_replica_runs_and_traces_along_each_axis[kimi_k3]
+0.07s call     tests/test_frontier_replicas_kimi_k3.py::test_moe_replica_runs_and_traces_along_each_axis[kimi_k3_residual]
+0.04s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_moe_replica_runs_and_traces_along_each_axis[deepseek_v41_headwise]
+0.02s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry[deepseek_v41_headwise-enc.0.attn.hc]
+0.02s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_headwise_query_projection_preserves_replica_logits
+0.01s call     tests/test_frontier_replicas_kimi_k3_hyperp.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[kimi_k3-hyperp]
+0.01s call     tests/test_frontier_replicas_kimi_k3.py::test_known_reads_name_the_full_replicas_ops[kimi_k3_residual]
+0.01s call     tests/test_frontier_replicas_kimi_k3.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[kimi_k3_residual-adam]
+0.01s call     tests/test_frontier_replicas_kimi_k3_attnres_adam.py::test_known_reads_name_the_full_replicas_ops[kimi_k3]
+0.01s call     tests/test_frontier_replicas_kimi_k3_attnres_adam.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[kimi_k3-adam]
+0.01s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric[deepseek_v41_headwise-enc.0.attn.hc]
+0.01s call     tests/test_frontier_replicas_deepseek_v41_muon_dense.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[deepseek_v41-muon]
+0.01s call     tests/test_frontier_replicas_kimi_k3.py::test_k3_norms_on_vanishing_inputs_carry_the_eps_crossover_per_layer
+0.01s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[deepseek_v41_headwise-deepseek_v41]
+0.01s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_known_reads_name_the_full_replicas_ops[deepseek_v41_headwise]
+
+(83 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================== 37 passed in 465.53s (0:07:45) ========================
