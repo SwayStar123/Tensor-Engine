@@ -1,6 +1,6 @@
-import TensorEngine.Proofs.Programs.OuterAS.Master
+import TensorEngine.Proofs.Programs.OuterAS.Primitive
 
-open MeasureTheory Filter Topology
+open MeasureTheory Filter
 
 noncomputable section
 
@@ -61,27 +61,5 @@ theorem complete_inputs_of_all_programs {M V d : ℕ} {Ω : ℕ → Type u} [∀
   exact measure_mono fun ω hω => by
     change ε ≤ |(copyProgram M V a).avg (K := 1) copyTest (θ n ω) (X n ω) - c₀ a|
     rwa [(copy_values M V a (θ n ω)).1 n hn]
-
-/-- P73 Prop. 2.2 characterizes the input laws that work for all programs under every coupling. -/
-theorem nexort_ae_every_coupling_iff {M V d : ℕ} {Ω : ℕ → Type u} [∀ n, MeasurableSpace (Ω n)]
-    {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → PrimitiveDraw M V n}
-    (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))
-    {θ : ∀ n, Ω n → Fin d → ℝ} (hm : ∀ n, Measurable (θ n)) (c₀ : Fin d → ℝ) :
-    (∀ (P : PrimitiveProgram M V d) (K : ℕ) (S : Type u) [MeasurableSpace S]
-      (ν : Measure S) (U : ∀ n, S → Ω n), (∀ n, MeasurePreserving (U n) ν (μ n)) →
-      ∀ᵐ ω ∂ν, ∀ (f : (Fin (K + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
-        Tendsto (fun n => P.avg f (θ n (U n ω)) (X n (U n ω))) atTop (𝓝 (P.encoded.ketAvg f c₀))) ↔
-    ∀ a, Rate.CvI Rate.SummableRate μ (fun n ω => θ n ω a) (c₀ a) := by
-  constructor
-  · intro hall a
-    apply (ProgramsAS.ae_tendsto_product_iff (μ := μ) (fun n => (measurable_pi_apply a).comp (hm n))).1
-    have h := hall (copyProgram M V a) 1 (∀ n, Ω n) (Measure.infinitePi μ)
-      (fun n ω => ω n) (measurePreserving_eval_infinitePi μ)
-    filter_upwards [h] with ω hω
-    have hlim := hω copyTest 1 0 (Outer.pl_coord (Fin.natAdd 1 (0 : Fin 1)))
-    rw [(copy_values M V a c₀).2] at hlim
-    exact hlim.congr' ((eventually_ge_atTop 1).mono fun n hn => (copy_values M V a (θ n (ω n))).1 n hn _)
-  · intro hc P K S _ ν U hU
-    exact nexort_ae_every_coupling P K hX hc ν U hU
 
 end TensorEngine.Programs.OuterAS

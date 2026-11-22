@@ -13,15 +13,6 @@ open Rate
 open Limits (PseudoLipschitz)
 variable {M d : ℕ} (P : ScalarProgram M d)
 
-theorem opBad_exp (M n : ℕ) : matsLaw M n (NoRank.opBad M n) ≤
-    M * ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) := by
-  unfold NoRank.opBad
-  refine (measure_iUnion_fintype_le _ _).trans ?_
-  calc
-    _ ≤ ∑ _ : Fin M, ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) :=
-      Finset.sum_le_sum fun w _ => Stab.opNorm_bad_le M w n
-    _ = _ := by rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-
 theorem opBad_invSq (M : ℕ) : InvSqRate fun n => matsLaw M n (NoRank.opBad M n) :=
   rateIdeal_invSqRate.mono (fun n => measure_iUnion_fintype_le _ _)
     (rateIdeal_invSqRate.finset_sum Finset.univ fun w _ => opNorm_I rateIdeal_invSqRate (M := M) w)

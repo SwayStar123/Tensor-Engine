@@ -11,7 +11,7 @@ theorems (the bridge to the engine: `netsor_general_master_theorem`, `netsor_mom
 probabilities in a rate ideal: O(n⁻²), hence summable, hence a.s. under EVERY coupling of the widths and, under the
 product coupling, equivalent to a.s. Yang's nonlinearities and test functions are polynomially bounded; ours are
 jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). The fourth-moment
-LLN gives O(n⁻²) at fixed tolerance. O(n^-q) for every q remains open here. Area Outer states TP4b Thm 2.6.10's
+LLN gives O(n⁻²) at fixed tolerance. O(n^-q) for every q remains open here. Area Outer proves TP4b Thm 2.6.10's
 Gaussian Õ(n^-1/2) scalar rate on primitive programs under the corresponding a.s. or complete input rate
 (`nexort_scalar_rate_as`, `nexort_scalar_rate`). No rule computes from these claims and they have no exponent reading.
 """

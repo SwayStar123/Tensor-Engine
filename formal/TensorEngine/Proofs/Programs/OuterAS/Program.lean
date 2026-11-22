@@ -42,12 +42,6 @@ abbrev ScalarProgram.ketRow (c : Fin d → ℝ) (K k : ℕ) :=
 def ScalarProgram.ketAvg {K : ℕ} (f : (Fin (K + K) → ℝ) → ℝ) (c : Fin d → ℝ) : ℝ :=
   ∫ ξ, f (P.ketRow c K K ξ) ∂stdPi K
 
-/-- Avg of an executed register is a coordinate test of the full row. -/
-theorem avg_register {K : ℕ} (b : Fin K) (c : Fin d → ℝ) (n : ℕ) (W : Idx M n → ℝ) :
-    P.avg (K := K) (fun u => u (Fin.natAdd K b)) c n W =
-      (∑ i, Outer.reg P.order (P.kernel c) (Outer.exG P.mat P.tr P.scale P.order (P.kernel c) n K W) b i) / n := by
-  simp only [ScalarProgram.avg, ScalarProgram.rows, Outer.exRows, Outer.row, Fin.append_right]
-
 /-- Freezing a scalar in a cube gives common growth and PL constants at each line. -/
 theorem kernel_bounds_on_cube (k : ℕ) {B : ℝ} (hB : 0 ≤ B) :
     ∃ (A L : ℝ) (p : ℕ), 0 ≤ L ∧ ∀ c : Fin d → ℝ, ‖c‖ ≤ B →

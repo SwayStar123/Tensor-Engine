@@ -2,6 +2,7 @@ import Mathlib.Analysis.PSeries
 import Mathlib.MeasureTheory.Constructions.UnitInterval
 import TensorEngine.Proofs.Programs.OuterAS.Copy
 import TensorEngine.Proofs.Programs.OuterRate.Complete
+import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
