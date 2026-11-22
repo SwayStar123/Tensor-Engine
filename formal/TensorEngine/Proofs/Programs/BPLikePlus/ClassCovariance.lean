@@ -83,7 +83,9 @@ theorem decoded_class_law (c : C) (hK : (E.encoded.classCov ρ T c).PosSemidef)
     calc
       _ = B * (CFC.sqrt K * (CFC.sqrt K)ᵀ) * Bᵀ := by
         simp only [Matrix.transpose_mul, Matrix.mul_assoc]
-      _ = _ := by rw [CLT.sqrt_mul_transpose hK, CLT.sqrt_mul_transpose hV]
+      _ = B * K * Bᵀ := by rw [CLT.sqrt_mul_transpose (S := K) hK]
+      _ = V := rfl
+      _ = _ := (CLT.sqrt_mul_transpose hV).symm
   have hcenter := Blocks.map_rows_eq _ _ hgram
   let shift := fun v : Fin T → ℝ => E.rowMean c + v
   have hm : Measurable shift := (continuous_const.add continuous_id).measurable
@@ -99,7 +101,8 @@ theorem decoded_class_law (c : C) (hK : (E.encoded.classCov ρ T c).PosSemidef)
     change (IV.ivRow 0 K).map _ = IV.ivRow (E.rowMean c) V
     rw [IV.ivRow_eq, IV.ivRow_eq, Measure.map_map (IV.measurable_mulVec_add _ _)
       (IV.measurable_mulVec_add _ _)]
-    simpa only [Function.comp_def, zero_add, Matrix.mulVec_mulVec, shift] using hshift
+    -- Both pushforwards use the same finite product of standard Gaussians.
+    simpa only [stdG_fin, Function.comp_def, zero_add, Matrix.mulVec_mulVec, shift] using hshift
   exact hlaw.comp hZ
 
 private lemma decode_seed (c : C) (i : Fin (E.dim c)) (u : Fin T → ℝ) :
@@ -108,8 +111,10 @@ private lemma decode_seed (c : C) (i : Fin (E.dim c)) (u : Fin T → ℝ) :
   have hi : (E.seedIndex c i).val < D := (E.slot ⟨c, i⟩).isLt
   have hs : E.slot.symm ⟨(E.seedIndex c i).val, hi⟩ = ⟨c, i⟩ := E.slot.symm_apply_apply _
   have he (l : Fin (E.dim c)) : eg u (E.slot ⟨c, l⟩) = u (E.seedIndex c l) :=
-    dif_pos (E.seedIndex c l).isLt
-  simp only [decode, dif_pos hi, hs, if_pos rfl, he]
+    dite_eq_left (E.seedIndex c l).isLt
+  -- Recover the whole dependent slot before evaluating its class and local coordinate.
+  rw [decode, dite_eq_left hi, hs, ite_eq_left (rfl : c = c)]
+  simp only [he]
 
 private lemma decode_prefix (c : C) (k : Fin T) (hk : D ≤ k.val) (u : Fin T → ℝ) :
     E.decode c (fun t => u (Fin.castLE k.isLt.le t)) =
@@ -156,7 +161,8 @@ private lemma raw_seed_cov {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.encoded 
       intro he
       by_cases hj : j.val < D
       · have h : s = ⟨j.val, hj⟩ := E.distinct (show S.mat s = S.mat (⟨j.val, hj⟩ : Fin D) from he)
-        exact hij (Fin.ext (congrArg Fin.val h))
+        -- Embed both equal prefix slots into the full row.
+        exact hij (congrArg (Fin.castLE E.prefix_le) h)
       · exact E.reserved j (Nat.le_of_not_gt hj) s he.symm
     have hoff : ¬(E.encoded.outputClass a = c ∧ E.encoded.sameClass a j) :=
       fun h => hlabel h.2.1
@@ -169,13 +175,16 @@ private lemma integral_decode (c : C)
     (∫ x, f (E.decode c x) ∂(IV.ivRow 0 (E.encoded.classCov ρ T c))) = ∫ y, f y ∂(E.rowLaw ρ c) := by
   -- A linear section on the range supplies a continuous representative even for singular inputs.
   let A := (E.decodeMatrix c).mulVecLin
+  -- Write the affine read with the same linear map used by the section.
+  have haff (x : Fin T → ℝ) : E.decode c x = E.rowMean c + A x := by
+    simpa only [A, Matrix.mulVecLin_apply] using E.decode_affine c x
   obtain ⟨s, hs⟩ := A.rangeRestrict.exists_rightInverse_of_surjective A.range_rangeRestrict
   obtain ⟨g, hg⟩ := s.exists_extend
   let preimageRow := fun y => g (y - E.rowMean c)
   have hLift : Continuous preimageRow :=
     g.continuous_of_finiteDimensional.comp (continuous_id.sub continuous_const)
   have hd : Continuous (E.decode c : (Fin T → ℝ) → _) := by
-    rw [funext (E.decode_affine c)]
+    rw [funext haff]
     exact continuous_const.add A.continuous_of_finiteDimensional
   have hfix (x : Fin T → ℝ) : E.decode c (preimageRow (E.decode c x)) = E.decode c x := by
     have hgx : g (A x) = s (A.rangeRestrict x) := LinearMap.congr_fun hg (A.rangeRestrict x)
@@ -183,11 +192,11 @@ private lemma integral_decode (c : C)
       congrArg Subtype.val (LinearMap.congr_fun hs (A.rangeRestrict x))
     have hx : preimageRow (E.decode c x) = g (A x) := by
       change g (E.decode c x - E.rowMean c) = _
-      rw [E.decode_affine c x, add_sub_cancel_left]
+      rw [haff x, add_sub_cancel_left]
     calc
-      _ = E.rowMean c + A (g (A x)) := by rw [hx, E.decode_affine]
+      _ = E.rowMean c + A (g (A x)) := by rw [hx, haff (g (A x))]
       _ = E.rowMean c + A x := by rw [hgx, hsx]
-      _ = _ := (E.decode_affine c x).symm
+      _ = _ := (haff x).symm
   have hae : ∀ᵐ y ∂(E.rowLaw ρ c), E.decode c (preimageRow y) = y := by
     rw [← hu.map_eq]
     exact (ae_map_iff hu.aemeasurable (isClosed_eq (hd.comp hLift) continuous_id).measurableSet).2
@@ -232,8 +241,9 @@ theorem decoded_covariance {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.encoded 
   · intro c i j
     have hinj : Function.Injective (E.seedIndex c) := by
       intro l r he
-      have hs : E.slot ⟨c, l⟩ = E.slot ⟨c, r⟩ := Fin.ext (congrArg Fin.val he)
-      exact sigma_mk_injective (E.slot.injective hs)
+      -- Cancel padding and the slot equivalence to recover the index in the fixed class.
+      have hs : E.slot ⟨c, l⟩ = E.slot ⟨c, r⟩ := Fin.castLE_injective E.prefix_le he
+      exact sigma_mk_injective (β := fun a : C => Fin (E.dim a)) (i := c) (E.slot.injective hs)
     have hBin (l : Fin (E.dim c)) : B c (E.seedIndex c j) (E.seedIndex c l) = CFC.sqrt (E.cov c) j l := by
       simp only [B, decodeMatrix, Matrix.of_apply, rowMean, E.decode_seed, Pi.zero_apply, mul_zero,
         Finset.sum_const_zero, add_zero, add_sub_cancel_left]
