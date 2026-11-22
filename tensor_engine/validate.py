@@ -741,15 +741,6 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
     return frozenset(uncounted)
 
 
-def measurement_window(axis, ratios, seq, positions):
-    """The executed position counts and the log abscissa fitted over these ratios."""
-    counts = {r: _positions(seq, positions, _ratios(axis, r)) for r in ratios}
-    x = np.log(np.array(ratios, dtype=float))
-    if positions.get(axis) != 0:
-        x = np.log(np.array([counts[r] for r in ratios], dtype=float)) / float(positions.get(axis))
-    return counts, tuple(x)
-
-
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
             seeds: int = 3, assumptions=None,
@@ -792,25 +783,18 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         if rules.keys() != rendered:
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
-    out = {}
-    counts, x = measurement_window(axis, ratios, seq, positions)
+    out, executed = {}, {}
     earliest = earliest_layer(graph)
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
-        T = counts[ratio]
+        T = executed[ratio] = _positions(seq, positions, shape.ratios)
         acc: dict[tuple[str, str], list[float]] = {}
-        groups = None
         for seed in range(seed_offset, seed_offset + seeds):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            if groups is None:
-                groups = param_groups(model, base_lr, base_eps / seq, optimizer=optimizer, base_betas=base_betas)
-            else:
-                # Group settings depend on the graph, rules and shape. Each seed has fresh parameters and state.
-                for group in groups:
-                    group["params"] = [model.params[group["name"]]]
-            opt = EngineOptimizer(groups)
+            opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
+                                               base_betas=base_betas))
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)
@@ -864,7 +848,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                          for a, b in zip(xs, before[name])]
                 acc.setdefault(("delta", name), []).append(_rms(diffs))
         out[ratio] = {k: tuple(v) for k, v in acc.items()}
-    return d, rules, out, Executed(x, first)
+    x = np.log(np.array(ratios, dtype=float))
+    if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
+        x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
+    return d, rules, out, Executed(tuple(x), first)
 
 
 def earliest_layer(graph) -> frozenset[str]:

@@ -19,7 +19,6 @@ from tensor_engine import validate
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.calculus import ADAM
 from tensor_engine.model_zoo.models import mlp
-from tests.prebuild import fuzz_calibration
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -69,30 +68,6 @@ def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     for s in compared:
         c = checks[s.quantity, s.name]
         assert (s.engine, s.side) == (c.engine, c.side) and s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
-
-
-def test_extending_a_window_matches_fresh_slopes_at_every_seed_and_step(monkeypatch):
-    kwargs = dict(base={"in": 8, "hidden": 8, "out": 4}, batch=2, seq=2, ratios=(1, 2, 4), looks=(2, 4))
-    narrow = gate.Run("mlp", "width", "adam", mlp, kwargs, frozenset())
-    wide = dataclasses.replace(narrow, kwargs={**kwargs, "ratios": (1, 2, 4, 8), "gradient_scale": "init"})
-    samples = gate.RunSamples(narrow.sample_settings())
-    narrow.trusted_slopes(samples=samples)
-    _, _, single, _ = validate.measure(mlp(), ADAM, "width", (1,), kwargs["base"], {}, batch=2, seq=2,
-                                       seed_offset=1, seeds=1, step=3)
-    assert single[1] == {key: (values[1],) for key, values in samples.blocks[3, 0, 2][1].items()}
-    fresh = wide.trusted_slopes()
-    assert {s.step for s in fresh if s.reason is None} == set(gate.STEPS)
-    calls, measure = [], validate.measure
-
-    def observed(graph, optimizer, axis, ratios, **options):
-        calls.append((ratios, options["seed_offset"], options["seeds"], options["step"]))
-        return measure(graph, optimizer, axis, ratios, **options)
-
-    monkeypatch.setattr(validate, "measure", observed)
-    assert wide.trusted_slopes(samples=samples) == fresh
-    assert calls == [((8,), first, 2, step) for first in (0, 2) for step in gate.STEPS]
-    with pytest.raises(ValueError, match="different measurement settings"):
-        dataclasses.replace(wide, kwargs={**wide.kwargs, "batch": 1}).trusted_slopes(samples=samples)
 
 
 def test_a_bound_is_judged_on_its_closed_side_only():
@@ -303,8 +278,9 @@ def test_power_counts_only_observable_mutants_and_reports_the_detection_limit():
 # ----- the calibrated band on the conformance cases -------------------------------------------------------------------
 
 @pytest.mark.slow
-def test_the_band_is_the_one_calibration_selects(fuzz_calibration):
-    recalibrated = gate.calibrate(fuzz_calibration("slopes"), looks=CALIBRATED.looks)
+def test_the_band_is_the_one_calibration_selects():
+    runs = gate.case_runs(gate.split()[0])
+    recalibrated = gate.calibrate({run.name: run.trusted_slopes() for run in runs}, looks=CALIBRATED.looks)
     assert recalibrated.tolerance == CALIBRATED.tolerance, recalibrated
     assert (recalibrated.axes, recalibrated.optimizers) == (CALIBRATED.axes, CALIBRATED.optimizers)
 

@@ -111,22 +111,20 @@ def entry(name: str, builder: str, parse=lambda body: body):
     return read
 
 
-def payload(name: str, builder: str, args: tuple = (), sources=None, *, root: Path | None = None) -> memoryview | bytes:
+def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
     """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
     ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
     in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
-    test run, only a test that requests the build declaring ``name`` reads it. A caller may scope its entry to a
-    specific ``root`` even when other builds share a persistent cache."""
+    test run, only a test that requests the build declaring ``name`` reads it."""
     check_declared(name)
     module, function = builder.split(":")
-    root = ROOT if root is None else root
-    if root is None:
+    if ROOT is None:
         return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
     sources = None if sources is None else list(sources)
     keyed = source_key() if sources is None else build_key(sources, None)
     sources = default_sources() if sources is None else sources
     key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
-    folder = root / "disk_cache"
+    folder = ROOT / "disk_cache"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f"{name}-{key}.bin"
     body = _read(path)
@@ -143,7 +141,7 @@ def payload(name: str, builder: str, args: tuple = (), sources=None, *, root: Pa
                 done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
                                        builder, json.dumps(args), temp], cwd=REPO,
                                       stderr=subprocess.PIPE, text=True,
-                                      env=child_env(DISK_CACHE_ROOT=str(root), DISK_CACHE_SOURCES=str(listing)))
+                                      env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
                 if done.returncode:
                     raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
                 # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
