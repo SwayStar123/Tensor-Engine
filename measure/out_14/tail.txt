@@ -1,0 +1,40 @@
+                   Decided("anything", Decision.FAILED, "the desideratum failed"))
+        data = reach.assess(replace(d, decided=decided), rules_list, MODEL, {})
+        assert data["stated"] == plain["stated"] == reach.describe(found, MODEL, {})
+        assert data["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided]
+        counts = reach.counts(data)
+        assert (counts["derived records"], counts["bounded records"], counts["failed records"]) == (1, 1, 1)
+>       assert reach.unchecked(data) == reach.unchecked(plain) + 1
+E       AssertionError: assert 55 == (55 + 1)
+E        +  where 55 = <function unchecked at 0x7f10815afce0>({'stated': {'uniform ids': {'rung': 'checkable', 'status': 'unmeasured', 'family': 'uniform ids', 'params': ['embed']}... 'bounded', 'reason': 'a sound bound'}, {'name': 'anything', 'outcome': 'failed', 'reason': 'the desideratum failed'}]})
+E        +    where <function unchecked at 0x7f10815afce0> = reach.unchecked
+E        +  and   55 = <function unchecked at 0x7f10815afce0>({'stated': {'uniform ids': {'rung': 'checkable', 'status': 'unmeasured', 'family': 'uniform ids', 'params': ['embed']}...uild are unknown; W_o: its fans at the base build are unknown; unembed: its fans at the base build are unknown'}, ...]})
+E        +    where <function unchecked at 0x7f10815afce0> = reach.unchecked
+
+tests/test_assumption_reach.py:353: AssertionError
+=============================== warnings summary ===============================
+tests/test_tp_primitives.py::test_group_softmax_joint_series_values_and_vjp[False-0]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_tp_primitives.py::test_group_softmax_joint_series_values_and_vjp[False-0]
+  /home/user/Tensor-Engine/tests/test_tp_primitives.py:207: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    errors.append(max(float((series_at(out.value, ratio) - expected).abs().max()),
+
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-adam]
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-sgd]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:527: IntegrationWarning: The integral is probably divergent, or slowly convergent.
+    return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_14/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 21
+=========================== short test summary info ============================
+FAILED tests/test_tp_primitives.py::test_hyper_residual_limit - AssertionErro...
+FAILED tests/test_lint.py::test_traced_fused_key_bias_slice_is_dead[True] - a...
+FAILED tests/test_tp_primitives.py::test_attnres_limit - tensor_engine.solve....
+FAILED tests/test_tp_primitives.py::test_gradients_match_finite_width[attnres]
+FAILED tests/test_assumption_reach.py::test_decided_obligations_are_counted_and_a_failed_one_is_unchecked
+= 5 failed, 1257 passed, 8 skipped, 3 xfailed, 4 warnings in 645.64s (0:10:45) =
