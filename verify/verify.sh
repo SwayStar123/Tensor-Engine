@@ -35,7 +35,7 @@ def outcomes(side):
         kind = "failed" if kids & {"failure", "error"} else "skipped" if "skipped" in kids else "passed"
         res[(case.get("name"))] = res.get(case.get("name"), []) + [kind]
     return {name: sorted(kinds) for name, kinds in res.items()}
-ids = {side: [line.split("::", 1)[1] for line in (out / f"{side}.collect.txt").read_text().split()] for side in ("before", "after")}
+ids = {side: [line.split("::", 1)[1] for line in (out / f"{side}.collect.txt").read_text().splitlines()] for side in ("before", "after")}
 print("node ids (without file) identical:", sorted(ids["before"]) == sorted(ids["after"]), len(ids["before"]), len(ids["after"]))
 print("only before:", sorted(set(ids["before"]) - set(ids["after"]))[:50])
 print("only after:", sorted(set(ids["after"]) - set(ids["before"]))[:50])
