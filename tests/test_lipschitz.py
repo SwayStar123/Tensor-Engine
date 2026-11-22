@@ -163,18 +163,6 @@ def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, rat
     return GraphModel(graph, d, parameterize(d, ADAM) if rules is None else rules, shape).double()
 
 
-@cache
-def _adam_setup(builder):
-    graph = builder()
-    d = derive(graph)
-    return graph, d, parameterize(d, ADAM)
-
-
-def _build_case(builder, base, blocks=1):
-    graph, d, rules = _adam_setup(builder)
-    return build(graph, base, blocks=blocks, derivation=d, rules=rules)
-
-
 HEADS = {"heads": 3, "head_dim": 2}           # merged heads fill d_model (6); rope needs an even head_dim
 
 
@@ -562,7 +550,7 @@ class Made:
 
 def graph_case(graph, base=None, seq: int = SEQ, evaluating: bool = False):
     def make():
-        model = _build_case(graph, base).train(not evaluating)
+        model = build(graph(), base).train(not evaluating)
         torch.manual_seed(0)
         inputs = draw_inputs(model, 2, seq)
         _, recorded = model(None, record=True, inputs=inputs)
@@ -827,7 +815,7 @@ def test_composed_certificate_holds(name, graph, base):
     """The certified input- and weight-Lipschitz constants and output magnitude of a whole model hold between random
     points (inputs perturbed; weights perturbed, the bound read at the larger norms), under the normalisers' and the
     heads' premises measured at both points (`lipschitz.measured_floors`, `lipschitz.measured_spreads`)."""
-    model = _build_case(graph, base, blocks=3)
+    model = build(graph(), base, blocks=3)
     certificate = L.certify(model, SEQ)
     ((name_out, out),) = certificate.outputs.items()
     torch.manual_seed(1)
@@ -882,7 +870,7 @@ def test_composed_certificate_holds_on_the_l1_ball_of_a_one_hot_input(name, grap
     """A one-hot input is moved by a real vector inside the l1 ball its bound is for (radius 1 per slot, not only the
     one-hot points): the output's change is at most the certified input-Lipschitz constant times the l1 change, and
     its magnitude bound holds at the moved point."""
-    model = _build_case(graph, base)
+    model = build(graph(), base)
     certificate = L.certify(model, SEQ)
     ((name_out, out),) = certificate.outputs.items()
     torch.manual_seed(1)
@@ -1310,7 +1298,7 @@ def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_paramete
     zero_inits = set()
     for name in (name for name in CASES if not name.startswith("traced_")):
         m = made(name)
-        d = m.model.derivation
+        d = derive(m.model.graph)
         zero = {p for p, r in m.model.rules.items() if r.status is Status.UNSTEPPED and p not in d.params}
         assert d.dropped == zero == d.source.params.keys() - d.graph.params.keys() - d.unreached, name
         assert all(m.model.rules[p].init_std is None for p in zero), name
@@ -1325,7 +1313,7 @@ def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_paramete
     assert {("gpt", "b_k0"), ("gpt", "b_k1")} <= zero_inits
     # negative control: a rule missing outside `dropped` (gpt's W_q0 taken out) reads why
     m = made("gpt")
-    d = m.model.derivation
+    d = derive(m.model.graph)
     missing = dataclasses.replace(d, params={p: r for p, r in d.params.items() if p != "W_q0"})
     assert "W_q0" not in missing.dropped
     assert dataclasses.replace(d, unstepped={}).dropped == d.dropped
@@ -1346,7 +1334,7 @@ def test_growth_carries_the_assumptions_for_dropped_zero_weights():
     from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 
     m = made("gpt")
-    d = m.model.derivation
+    d = derive(m.model.graph)
     weights = G.weight_scales(m.certificate, d)
     copied = G.WeightScales({s: scale for s, scale in weights.scales.items()}, weights.assumed)
     assumed = G.exponents(m.certificate, copied).assumed
@@ -1696,6 +1684,13 @@ GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WI
                ("gpt", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), False),
                ("gpt_typical", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), True),
                ("prenorm_stack", models.prenorm_mlp_stack, None, DEPTH, (8, 16, 32, 64, 128), False)))]
+
+
+@cache
+def _adam_setup(builder):
+    graph = builder()
+    d = derive(graph)
+    return graph, d, parameterize(d, ADAM)
 
 
 @cache

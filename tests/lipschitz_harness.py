@@ -18,20 +18,34 @@ KEY_AXIS = 2           # pairwise tensors are (batch, query, key, *features)
 SLOT_NORMS = tuple(norm for norm in L.NORMS if norm != "keys_l1")
 
 
-def _norms_of(x: torch.Tensor, norms: tuple[str, ...], n_features: int) -> list[torch.Tensor]:
-    x = x.masked_fill(torch.isneginf(x), 0.0)
-    if norms == ("keys_l1",):
-        return [x.abs().sum(KEY_AXIS).max()]
-    flat = x.flatten(x.dim() - n_features) if n_features else x.unsqueeze(-1)
-    absolute = flat.abs() if "max" in norms or "l1" in norms else None
-    read = {"rms": lambda: flat.pow(2).mean(-1).sqrt().max(), "max": lambda: absolute.max(),
-            "l1": lambda: absolute.sum(-1).max(), "keys_l1": lambda: x.abs().sum(KEY_AXIS).max()}
-    return [read[norm]() for norm in norms]
+def _flatten_features(x: torch.Tensor, n_features: int) -> torch.Tensor:
+    return x.flatten(x.dim() - n_features) if n_features else x.unsqueeze(-1)
+
+
+def _reduce_norm(x: torch.Tensor, norm: str, absolute: torch.Tensor | None = None) -> torch.Tensor:
+    if norm == "rms":
+        return x.pow(2).mean(-1).sqrt().max()
+    if norm == "keys_l1":
+        return x.abs().sum(KEY_AXIS).max()
+    if norm in ("max", "l1"):
+        absolute = x.abs() if absolute is None else absolute
+        return absolute.max() if norm == "max" else absolute.sum(-1).max()
+    raise KeyError(norm)
 
 
 def norm_of(x: torch.Tensor, norm: str, n_features: int) -> torch.Tensor:
     """`lipschitz.measure`, differentiable (a masked entry, -inf, is absent)."""
-    return _norms_of(x, (norm,), n_features)[0]
+    x = x.masked_fill(torch.isneginf(x), 0.0)
+    return _reduce_norm(x if norm == "keys_l1" else _flatten_features(x, n_features), norm)
+
+
+def _norms_of(x: torch.Tensor, norms: tuple[str, ...], n_features: int) -> list[torch.Tensor]:
+    if len(norms) == 1:
+        return [norm_of(x, norms[0], n_features)]
+    x = x.masked_fill(torch.isneginf(x), 0.0)
+    flat = _flatten_features(x, n_features)
+    absolute = flat.abs() if "max" in norms or "l1" in norms else None
+    return [_reduce_norm(x, norm) if norm == "keys_l1" else _reduce_norm(flat, norm, absolute) for norm in norms]
 
 
 def difference(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
