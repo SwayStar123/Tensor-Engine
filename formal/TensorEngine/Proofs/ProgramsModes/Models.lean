@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Programs.Initial.Defs
+import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.ProgramsAS.ExecArrays
 import TensorEngine.Proofs.ProgramsModes.RowModel
 import TensorEngine.Proofs.VardimReal.Plus
