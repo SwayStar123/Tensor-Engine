@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
+import TensorEngine.Proofs.Programs.BPLikePlus.VarDimMaster
 
 namespace TensorEngine
 
@@ -58,6 +59,14 @@ theorem cdc_zdot_identification_identity_holds : cdc_zdot_identification_identit
     fun {_} hi hic => Blocks.CDC.canonicalDot_normal S
       (Blocks.CDC.blockPL_of_jointPL hφ hψ) (Blocks.CDC.momentFree_blocks hMF) k hi hic⟩
 
+theorem cdc_plus_zdot_identification_identity_holds : cdc_plus_zdot_identification_identity := by
+  intro C _ S ρ T L p P hρ hT
+  exact VardimReal.cdc_plus_zdot_identification S ρ P hρ hT
+
+theorem cdc_plus_zdot_derivative_identity_holds : cdc_plus_zdot_derivative_identity := by
+  intro C _ S ρ T L p P hρ k hd
+  exact VardimReal.cdc_plus_zdot_derivative S ρ P hρ k hd
+
 theorem cdc_iid_law_identity_holds : cdc_iid_law_identity :=
   fun S hφ hψ => Blocks.CDC.classZ_iid_stable (Blocks.CDC.blockPL_of_jointPL hφ hψ)
 
@@ -81,5 +90,9 @@ theorem cdc_plus_real_ratio_witness_identity_holds : cdc_plus_real_ratio_witness
   ⟨⟨_, VardimReal.feedbackSpec_feedback 3⟩, VardimReal.feedbackSpec_not_degree_two,
     VardimReal.feedbackSpec_reads_moment, fun ρ hρ n hn => VardimReal.moment_feedback_real_ratio_instance ρ hρ n hn,
     VardimReal.moment_feedback_ratio_sensitive⟩
+
+theorem cdc_bplike_plus_master_real_ratios_identity_holds : cdc_bplike_plus_master_real_ratios_identity := by
+  intro C _ _ S D T E ρ L p P hT hρ rd hBP n w hw hn
+  exact VardimReal.cdc_bplike_plus_master_real_ratios E ρ P hT hρ rd hBP n w hw hn
 
 end TensorEngine
