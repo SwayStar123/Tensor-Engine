@@ -47,11 +47,47 @@ theorem uniform_readout_costs {p : AbcParam L} (h : p.UniformMaximal) :
 theorem uniform_hidden_costs {p : AbcParam L} (h : p.UniformMaximal) (i : Fin L) :
     p.initCost i.castSucc = (1 - firstIndicator i) / 2 ∧
     p.stepCost i.castSucc = 2 * p.r - firstIndicator i := by
-  sorry
+  obtain ⟨hstep, hinit, hr⟩ := uniform_readout_costs h
+  have hle : p.initCost (Fin.last L) ≤ p.stepCost (Fin.last L) := by
+    rw [hinit, hstep]
+    linarith only [hr.1]
+  have hi : p.layerR i = p.r := h.2.1 i
+  rw [layerR, min_eq_left hle, bodyCost, hinit] at hi
+  exact ⟨h.1.1.1 i, by linarith only [hi]⟩
 
 theorem uniform_orbit {p : AbcParam L} (h : p.UniformMaximal) :
     SameOrbit (uniform L p.r) p := by
-  sorry
+  obtain ⟨hstep, hinit, _⟩ := uniform_readout_costs h
+  have hcosts (j : Fin (L + 1)) :
+      (uniform L p.r).initCost j = p.initCost j ∧
+        (uniform L p.r).stepCost j = p.stepCost j := by
+    induction j using Fin.lastCases with
+    | last =>
+      constructor
+      · calc
+          (uniform L p.r).initCost (Fin.last L) = 1 - p.r := by
+            simp only [initCost, uniform, Fin.lastCases_last]
+            ring
+          _ = _ := hinit.symm
+      · calc
+          (uniform L p.r).stepCost (Fin.last L) = 1 := by
+            norm_num [stepCost, uniform, Fin.lastCases_last]
+          _ = _ := hstep.symm
+    | cast i =>
+      obtain ⟨hi, hs⟩ := uniform_hidden_costs h i
+      constructor
+      · calc
+          (uniform L p.r).initCost i.castSucc = (1 - firstIndicator i) / 2 := by
+            simp only [initCost, uniform, Fin.lastCases_castSucc]
+            ring
+          _ = _ := hi.symm
+      · calc
+          (uniform L p.r).stepCost i.castSucc = 2 * p.r - firstIndicator i := by
+            simp only [stepCost, uniform, Fin.lastCases_castSucc]
+            ring
+          _ = _ := hs.symm
+  exact (sameOrbit_iff_costs (uniform L p.r) p).2
+    ⟨funext fun j => (hcosts j).1, funext fun j => (hcosts j).2⟩
 
 /-- The admissible rates and the entire fiber at each rate [TP4:2532–2537, thm:uniformparam]. -/
 theorem uniform_characterization (p : AbcParam L) (t : ℝ) :
@@ -66,7 +102,22 @@ theorem uniform_characterization (p : AbcParam L) (t : ℝ) :
 
 theorem fullyMaximal_iff_uniform_zero (p : AbcParam L) :
     p.FullyMaximal ↔ p.UniformMaximal ∧ p.r = 0 := by
-  sorry
+  constructor
+  · rintro ⟨hstable, hupdated, hinit⟩
+    have hbody (i : Fin L) : p.layerR i = 0 := by
+      simpa only [MaxUpdated, Fin.lastCases_castSucc] using hupdated i.castSucc
+    have hr : p.r = 0 := by
+      obtain ⟨i, _, hi⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty p.layerR
+      exact hi.trans (hbody i)
+    have hstep : p.ReadoutMaxUpdate := by
+      simpa only [MaxUpdated, Fin.lastCases_last] using hupdated (Fin.last L)
+    exact ⟨⟨hstable, fun i => (hbody i).trans hr.symm, hstep, hinit⟩, hr⟩
+  · rintro ⟨⟨hstable, hbody, hstep, hinit⟩, hr⟩
+    refine ⟨hstable, ?_, hinit⟩
+    intro j
+    induction j using Fin.lastCases with
+    | last => simpa only [MaxUpdated, Fin.lastCases_last] using hstep
+    | cast i => simpa only [MaxUpdated, Fin.lastCases_castSucc] using (hbody i).trans hr
 
 /-- The unique pseudostable μP orbit meeting all the exponent equalities [TP4:1010–1013, thm:MUPvertex]. -/
 theorem muP_characterization (p : AbcParam L) : p.FullyMaximal ↔ SameOrbit (muP L) p := by
