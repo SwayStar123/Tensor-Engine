@@ -33,14 +33,17 @@ theorem completeOrder_iff_subpower_envelope {Ω : ℕ → Type*} [∀ n, Measura
       change (∑' n, μ n (E j n)) ≠ ∞
       rw [tsum_eq_zero_add' ENNReal.summable]
       refine ENNReal.add_ne_top.2 ⟨measure_ne_top _ _, ?_⟩
-      simpa only [E, one_mul] using h (η j) (hη j) 1 one_pos
+      have h1 := h (η j) (hη j) 1 one_pos
+      simp only [one_mul] at h1
+      exact h1
     let budget (j : ℕ) : ℝ≥0∞ := 1 / ((j + 1 : ℕ) : ℝ≥0∞) ^ 2
     have hbudget : SummableRate budget := by
       simpa only [budget, Nat.cast_add, Nat.cast_one] using rateIdeal_summableRate.inv_sq 1 (by simp)
     have hcut (j : ℕ) : ∃ s : Finset ℕ,
         (∑' n, ((↑s : Set ℕ)ᶜ).indicator (fun k => μ k (E j k)) n) ≤ budget j := by
       have hb : 0 < budget j := by
-        rw [budget, Rate.div_sq_eq (C := 1) (by simp) (Nat.succ_ne_zero j), ENNReal.ofReal_pos, ENNReal.toReal_one]
+        dsimp only [budget]
+        rw [Rate.div_sq_eq (C := 1) (by simp) (Nat.succ_ne_zero j), ENNReal.ofReal_pos, ENNReal.toReal_one]
         positivity
       have htail := ENNReal.tendsto_tsum_compl_atTop_zero (hsum j)
       obtain ⟨s, hs⟩ := ((tendsto_order.1 htail).2 (budget j) hb).exists
@@ -60,7 +63,8 @@ theorem completeOrder_iff_subpower_envelope {Ω : ℕ → Type*} [∀ n, Measura
     have hu (n : ℕ) : 0 < u n := by
       by_cases hn : n = 0
       · simp [u, hn]
-      · rw [u, if_neg hn]
+      · dsimp only [u]
+        rw [if_neg hn]
         exact Real.rpow_pos_of_pos (by exact_mod_cast Nat.pos_of_ne_zero hn) _
     refine ⟨u, B, hu, ?_, ?_, ?_, ?_⟩
     · intro ε hε
@@ -76,12 +80,14 @@ theorem completeOrder_iff_subpower_envelope {Ω : ℕ → Type*} [∀ n, Measura
         have hn₀ : (0 : ℝ) < n := zero_lt_one.trans_le hn₁
         have hηj : η (J n) ≤ η j := by
           exact pow_le_pow_of_le_one (by norm_num) (by norm_num) hnj
-        rw [u, if_neg (show n ≠ 0 by omega), ← Real.rpow_add hn₀]
+        dsimp only [u]
+        rw [if_neg (show n ≠ 0 by omega), ← Real.rpow_add hn₀]
         exact Real.rpow_le_rpow_of_exponent_le hn₁ (by linarith only [hηj, hj])
     · intro n
       by_cases hJn : J n = 0
       · simp [B, hJn]
-      · rw [B, if_neg hJn]
+      · dsimp only [B]
+        rw [if_neg hJn]
         exact measurableSet_toMeasurable _ _
     · let cost (j n : ℕ) := ((↑(s j) : Set ℕ)ᶜ).indicator (fun k => μ k (E j k)) n
       have hcost : SummableRate (fun n => ∑' j, cost j n) := by
@@ -94,18 +100,20 @@ theorem completeOrder_iff_subpower_envelope {Ω : ℕ → Type*} [∀ n, Measura
       have hns : n ∉ s (J n) :=
         (Nat.findGreatest_spec (P := fun j => j = 0 ∨ n ∉ s j) (Nat.zero_le n) (Or.inl rfl)).resolve_left hJn
       have hcurrent : cost (J n) n = μ n (E (J n) n) := Set.indicator_of_mem hns _
-      rw [B, if_neg hJn, measure_toMeasurable, ← hcurrent]
-      exact ENNReal.le_tsum (J n)
+      dsimp only [B]
+      rw [if_neg hJn, measure_toMeasurable, ← hcurrent]
+      exact ENNReal.le_tsum (f := fun j => cost j n) (J n)
     · intro n hn ω hω
       have hJn : J n ≠ 0 := fun hj => hω (by simp [B, hj])
       have hEn : ω ∉ E (J n) n := fun he =>
         hω (by simpa only [B, if_neg hJn] using subset_toMeasurable (μ n) (E (J n) n) he)
-      rw [u, if_neg hn.ne', ← Real.rpow_add (by exact_mod_cast hn : (0 : ℝ) < n)]
+      dsimp only [u]
+      rw [if_neg hn.ne', ← Real.rpow_add (by exact_mod_cast hn : (0 : ℝ) < n)]
       exact (lt_of_not_ge hEn).le
   · rintro ⟨u, B, _, hu, _, hB, hgood⟩ ε hε δ hδ
     have hlim := (hu ε hε).comp (tendsto_add_atTop_nat 1)
     have hB' : SummableRate (fun m => μ (m + 1) (B (m + 1))) :=
-      ne_top_of_le_ne_top hB (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective _)
+      ne_top_of_le_ne_top hB (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective (fun n => μ n (B n)))
     refine rateIdeal_summableRate.mono_eventually (fun _ => prob_le_one) ?_ hB'
     filter_upwards [(tendsto_order.1 hlim).2 δ hδ] with m hm
     let n := m + 1
@@ -118,6 +126,7 @@ theorem completeOrder_iff_subpower_envelope {Ω : ℕ → Type*} [∀ n, Measura
         _ = _ := mul_comm _ _
     apply measure_mono
     intro ω hω
+    simp only [Set.mem_setOf_eq] at hω
     by_contra hnot
     apply (not_lt_of_ge hω)
     calc
@@ -172,13 +181,15 @@ theorem logCopy_scaled_moments (amplitude : CopySpace → ℝ) (hm : Measurable 
         _ = _ := by norm_num [Real.log_pow]
     have hp : 0 < (n : ℝ) ^ ε := Real.rpow_pos_of_pos hn₀ _
     have hlog' : |Real.log (n : ℝ)| ≤ (δ / 8) * (n : ℝ) ^ ε := by
-      simpa only [Real.norm_eq_abs, abs_of_pos hp] using hlog
+      have hlog2 : ‖Real.log (n : ℝ)‖ ≤ δ / 8 * ‖(n : ℝ) ^ ε‖ := hlog
+      simpa only [Real.norm_eq_abs, abs_of_pos hp] using hlog2
     have hsmall : 2 * L n < δ * (n : ℝ) ^ ε := by
       nlinarith only [hLle, le_abs_self (Real.log (n : ℝ)), hlog', mul_pos hδ hp]
     apply (measure_mono_null ?_ (ae_iff.1 ha)).le
     intro ω hω haω
+    simp only [Set.mem_setOf_eq] at hω
     apply not_lt_of_ge hω
-    apply (mul_lt_mul_left₀ hs).mp
+    apply (mul_lt_mul_iff_right₀ hs).mp
     calc
       Real.sqrt n * |logCopy amplitude n ω| = |Real.sqrt n * logCopy amplitude n ω| := by
         rw [abs_mul, abs_of_pos hs]
@@ -198,8 +209,8 @@ theorem logCopy_scaled_moments (amplitude : CopySpace → ℝ) (hm : Measurable 
     have hLlim : Tendsto L atTop atTop :=
       Real.tendsto_log_atTop.comp (tendsto_atTop_add_const_right atTop 1 tendsto_natCast_atTop_atTop)
     have hpow : Tendsto (fun n => L n ^ k) atTop atTop := by
-      simpa only [Real.rpow_natCast] using
-        (tendsto_rpow_atTop (show (0 : ℝ) < k by exact_mod_cast hk)).comp hLlim
+      have h := (tendsto_rpow_atTop (show (0 : ℝ) < k by exact_mod_cast hk)).comp hLlim
+      simpa only [Function.comp_def, Real.rpow_natCast] using h
     refine tendsto_atTop.2 fun r => ?_
     filter_upwards [eventually_gt_atTop 0, hmass, hpow.eventually_ge_atTop (2 * r)] with n hn hmassn hr
     have hmeas : Measurable (fun ω => |Real.sqrt n * logCopy amplitude n ω| ^ k) := by
@@ -238,7 +249,8 @@ private lemma split_empirical_coupling {j n : ℕ} (hn : n ≠ 0) (B : Fin n →
     have hp : 0 < count b := Finset.card_pos.mpr ⟨i, Finset.mem_filter.mpr ⟨Finset.mem_univ _, hi⟩⟩
     exact_mod_cast hp.ne'
   have hmass (b : R) : π (E b) = (n : ℝ≥0∞)⁻¹ * (count b : ℝ≥0∞) := by
-    rw [E, ← Measure.fst_apply (ρ := π) (measurableSet_singleton b), hπ,
+    dsimp only [E]
+    rw [← Measure.fst_apply (ρ := π) (measurableSet_singleton b), hπ,
       empiricalLaw, if_neg hn, Measure.smul_apply, smul_eq_mul, Measure.finsetSum_apply]
     congr 1
     calc
@@ -271,7 +283,8 @@ private lemma split_empirical_coupling {j n : ℕ} (hn : n ≠ 0) (B : Fin n →
         calc
           _ = ∑ _i ∈ Finset.univ.filter (fun i => B i = b), (count b : ℝ≥0∞)⁻¹ * π (S ∩ E b) := by
             refine Finset.sum_congr rfl fun i hi => ?_
-            rw [σ, Measure.smul_apply, smul_eq_mul, Measure.restrict_apply hS, (Finset.mem_filter.mp hi).2]
+            dsimp only [σ]
+            rw [Measure.smul_apply, smul_eq_mul, Measure.restrict_apply hS, (Finset.mem_filter.mp hi).2]
           _ = _ := by
             rw [Finset.sum_const, nsmul_eq_mul, ← mul_assoc]
             change (count b : ℝ≥0∞) * ((count b : ℝ≥0∞)⁻¹) * π (S ∩ E b) = _
@@ -286,12 +299,14 @@ private lemma split_empirical_coupling {j n : ℕ} (hn : n ≠ 0) (B : Fin n →
         apply measure_congr
         filter_upwards [hsupp] with z hz
         simp only [Set.mem_iUnion, Set.mem_inter_iff]
-        exact ⟨fun ⟨_, _, h, _⟩ => h, fun h => ⟨z.1, hz, h, rfl⟩⟩
+        exact propext ⟨fun ⟨_, _, h, _⟩ => h, fun h => ⟨z.1, hz, h, rfl⟩⟩
   · intro i
-    rw [σ, Measure.smul_apply, smul_eq_mul, Measure.restrict_apply MeasurableSet.univ, Set.univ_inter, hmass]
+    dsimp only [σ]
+    rw [Measure.smul_apply, smul_eq_mul, Measure.restrict_apply MeasurableSet.univ, Set.univ_inter, hmass]
     rw [mul_left_comm, ENNReal.inv_mul_cancel (hcount _ (hmem i)) (ENNReal.natCast_ne_top _), mul_one]
   · intro i
-    rw [ae_iff, σ, Measure.smul_apply]
+    dsimp only [σ]
+    rw [ae_iff, Measure.smul_apply]
     rw [show (π.restrict (E (B i))) {z | ¬ z.1 = B i} = 0 from
       ae_iff.1 (ae_restrict_mem (hE (B i))), smul_zero]
 
@@ -313,7 +328,7 @@ private lemma paired_row_cost {j n : ℕ} (hn : 0 < n) (A B : Fin n → Fin j �
     rw [Finset.sum_comm]
   have hn₀ : (0 : ℝ) < n := by exact_mod_cast hn
   have hs : 0 ≤ (∑ i, d i) / (n : ℝ) := div_nonneg (Finset.sum_nonneg fun i _ => hd i) hn₀.le
-  rw [htrace, Real.sqrt_eq_rpow, ENNReal.ofReal_rpow_of_nonneg (p := 1 / 2) hs (by norm_num),
+  rw [htrace, Real.sqrt_eq_rpow, ← ENNReal.ofReal_rpow_of_nonneg (p := 1 / 2) hs (by norm_num),
     ENNReal.ofReal_div_of_pos hn₀, ENNReal.ofReal_natCast]
   simp_rw [hrow]
   rw [← ENNReal.ofReal_sum_of_nonneg (fun i _ => hd i),
@@ -345,15 +360,17 @@ theorem wasserstein_sampling_comparison {j n : ℕ} (A B : Fin n → Fin j → �
   have hmap (f : S → R) (hf : Measurable f) : τ.map f = ∑ i, (σ i).map (fun z => f (i, z)) := by
     apply Measure.ext
     intro t ht
-    rw [Measure.map_apply hf ht, τ]
+    rw [Measure.map_apply hf ht]
+    dsimp only [τ]
     simp only [Measure.finsetSum_apply]
     refine Finset.sum_congr rfl fun i _ => ?_
-    rw [Measure.map_apply (hinsert i) (hf ht), Measure.map_apply (hf.comp (hinsert i)) ht]
+    rw [Measure.map_apply (hinsert i) (hf ht)]
+    exact (Measure.map_apply (hf.comp (hinsert i)) ht).symm
   have hfst' : π'.fst = empiricalLaw A := by
     change (τ.map pair).map Prod.fst = _
     rw [Measure.map_map measurable_fst hpair, hmap _ (measurable_fst.comp hpair)]
     change (∑ i, (σ i).map (fun _ => A i)) = _
-    simp only [Measure.map_const, hσmass, empiricalLaw, if_neg hn, smul_sum]
+    simp only [Measure.map_const, hσmass, empiricalLaw, if_neg hn, Finset.smul_sum]
   have hsnd' : π'.snd = ν := by
     change (τ.map pair).map Prod.snd = _
     rw [Measure.map_map measurable_snd hpair, hmap _ (measurable_snd.comp hpair)]
@@ -365,34 +382,40 @@ theorem wasserstein_sampling_comparison {j n : ℕ} (A B : Fin n → Fin j → �
     exact Finset.sum_congr rfl fun i _ => Measure.map_apply measurable_snd ht
   have hτ (f : S → ℝ≥0∞) (hf : Measurable f) :
       (∫⁻ z, f z ∂τ) = ∑ i, ∫⁻ z, f (i, z) ∂(σ i) := by
-    rw [τ, lintegral_finsetSum_measure]
+    dsimp only [τ]
+    rw [lintegral_finsetSum_measure]
     exact Finset.sum_congr rfl fun i _ => lintegral_map hf (hinsert i)
   let F (z : S) := rowDistance (A z.1) (B z.1)
   let G (z : S) := rowDistance (B z.1) z.2.2
   let cost (z : R × R) := rowDistance z.1 z.2 ^ (2 : ℝ)
-  have hto : Continuous (WithLp.toLp 2 : R → EuclideanSpace ℝ (Fin j)) := PiLp.continuous_toLp
+  have hto : Continuous (WithLp.toLp 2 : R → EuclideanSpace ℝ (Fin j)) := PiLp.continuous_toLp 2 _
   have hrow : Measurable (fun z : R × R => rowDistance z.1 z.2) :=
     ((hto.comp continuous_fst).edist (hto.comp continuous_snd)).measurable
-  have hF : Measurable F := (measurable_of_finite fun i => rowDistance (A i) (B i)).comp measurable_fst
-  have hG : Measurable G := hrow.comp (((measurable_of_finite B).comp measurable_fst).prodMk
-    (measurable_snd.comp measurable_snd))
-  have hcost : Measurable cost := by simpa only [cost, ENNReal.rpow_two, pow_two] using hrow.mul hrow
+  have hF : Measurable F :=
+    Measurable.comp (g := fun i : Fin n => rowDistance (A i) (B i)) (f := fun z : S => z.1)
+      (measurable_of_finite _) measurable_fst
+  have hG : Measurable G :=
+    Measurable.comp (g := fun z : R × R => rowDistance z.1 z.2) (f := fun z : S => (B z.1, z.2.2))
+      hrow (((measurable_of_finite B).comp measurable_fst).prodMk (measurable_snd.comp measurable_snd))
+  have hcost : Measurable cost := by simpa only [cost, ENNReal.rpow_two, pow_two] using hrow.fun_mul hrow
   have hFint : (∫⁻ z, F z ^ (2 : ℝ) ∂τ) ^ (1 / 2 : ℝ) = ENNReal.ofReal (traceDistance A B) := by
-    rw [hτ _ (by simpa only [ENNReal.rpow_two, pow_two] using hF.mul hF)]
+    rw [hτ _ (by simpa only [ENNReal.rpow_two, pow_two] using hF.fun_mul hF)]
     change (∑ i, ∫⁻ _z, rowDistance (A i) (B i) ^ (2 : ℝ) ∂(σ i)) ^ (1 / 2 : ℝ) = _
     simp only [lintegral_const, hσmass]
     simp_rw [mul_comm (_ ^ (2 : ℝ)) ((n : ℝ≥0∞)⁻¹)]
     rw [← Finset.mul_sum]
     exact paired_row_cost (Nat.pos_of_ne_zero hn) A B
   have hGint : (∫⁻ z, G z ^ (2 : ℝ) ∂τ) = ∫⁻ z, cost z ∂π := by
-    rw [hτ _ (by simpa only [ENNReal.rpow_two, pow_two] using hG.mul hG), ← hσsum, lintegral_finsetSum_measure]
+    rw [hτ _ (by simpa only [ENNReal.rpow_two, pow_two] using hG.fun_mul hG), ← hσsum, lintegral_finsetSum_measure]
     refine Finset.sum_congr rfl fun i _ => lintegral_congr_ae ?_
     filter_upwards [hσrow i] with z hz
     simp only [G, cost, hz]
   calc
     wasserstein 2 (empiricalLaw A) ν ≤ (∫⁻ z, cost z ∂π') ^ (1 / 2 : ℝ) :=
       iInf_le_of_le π' (iInf_le_of_le hfst' (iInf_le _ hsnd'))
-    _ = (∫⁻ z, cost (pair z) ∂τ) ^ (1 / 2 : ℝ) := by rw [π', lintegral_map hcost hpair]
+    _ = (∫⁻ z, cost (pair z) ∂τ) ^ (1 / 2 : ℝ) := by
+      dsimp only [π']
+      rw [lintegral_map hcost hpair]
     _ ≤ (∫⁻ z, (F + G) z ^ (2 : ℝ) ∂τ) ^ (1 / 2 : ℝ) := by
       apply ENNReal.rpow_le_rpow (z := 1 / 2) _ (by norm_num)
       apply lintegral_mono
@@ -401,7 +424,7 @@ theorem wasserstein_sampling_comparison {j n : ℕ} (A B : Fin n → Fin j → �
       exact edist_triangle (WithLp.toLp 2 (A z.1) : EuclideanSpace ℝ (Fin j))
         (WithLp.toLp 2 (B z.1)) (WithLp.toLp 2 z.2.2)
     _ ≤ (∫⁻ z, F z ^ (2 : ℝ) ∂τ) ^ (1 / 2 : ℝ) + (∫⁻ z, G z ^ (2 : ℝ) ∂τ) ^ (1 / 2 : ℝ) :=
-      lintegral_Lp_add_le (p := 2) hF.aemeasurable hG.aemeasurable (by norm_num)
+      ENNReal.lintegral_Lp_add_le (p := 2) hF.aemeasurable hG.aemeasurable (by norm_num)
     _ = ENNReal.ofReal (traceDistance A B) + (∫⁻ z, cost z ∂π) ^ (1 / 2 : ℝ) := by rw [hFint, hGint]
 
 open ProbabilityTheory in
