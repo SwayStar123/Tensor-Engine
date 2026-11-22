@@ -8,7 +8,7 @@ import math
 import statistics
 import warnings
 from fractions import Fraction
-from functools import cache
+from functools import cache, lru_cache
 from typing import NamedTuple
 
 import numpy as np
@@ -240,20 +240,27 @@ def _gamma(n, points):
     return (2 * n + points + 32) * np.finfo(float).eps
 
 
-def _piece_tests(grid, table, sign, j):
-    """Piece j's tests toward ``sign`` (±1) on ``table`` (seeds × ``grid``, a non-finite loss missing): (the piece's
-    width in t, rounded up so it covers the exact piece; the per-seed cubics' terms, tests × 4 × points: the slope
-    sign·S'(m), then per grid point x the gap S(m) − S(x); the data differenced to each test's grid point, 0 off its
-    support (the points it reads) and where the seed misses a loss there, scaled by 2^−e, tests × seeds × points, so
-    the largest is in [½, 1); e per test; the underflow floor; per test and seed whether the seed has every loss of the
-    support)."""
-    n, points = table.shape
-    k = _pieces(tuple(grid))[j]
+@lru_cache(maxsize=128)
+def _piece_geometry(grid, sign, j):
+    """Grid-only coefficients, anchors and supports shared by the draws and looks on a piece."""
+    points = len(grid)
+    k = _pieces(grid)[j]
     width = float(np.nextafter(grid[j + 1] - grid[j], math.inf))
     coefficients = np.stack([sign * np.array([k[1], 2 * k[2], 3 * k[3], np.zeros(points)]), *[k] * points])
     anchors = (j, *range(points))
     support = np.abs(coefficients).sum(axis=1) > 0    # tests × points
     support[np.arange(1 + points), anchors] = True
+    amplified = 1 + np.abs(coefficients).sum() * max(1.0, width) ** 3
+    return width, coefficients, anchors, support, amplified
+
+
+def _piece_tests(grid, table, sign, j, *, slope_only=False):
+    """Outward piece width, test coefficients, scaled per-seed differences, exponents, floor and observed mask.
+    The slope precedes the gaps. Each test differences to its anchor and zeros missing seeds and off-support points."""
+    n, points = table.shape
+    width, coefficients, anchors, support, amplified = _piece_geometry(tuple(grid), sign, j)
+    if slope_only:
+        coefficients, anchors, support = coefficients[:1], anchors[:1], support[:1]
     finite = np.isfinite(table)
     observed = np.all(finite[None] | ~support[:, None], axis=2)    # tests × seeds
     filled = np.where(finite, table, 0.0)
@@ -261,7 +268,6 @@ def _piece_tests(grid, table, sign, j):
     delta = np.where(support[:, None] & observed[:, :, None], delta, 0.0)
     exponents = np.frexp(np.abs(delta).max(axis=(1, 2)))[1]
     delta = np.ldexp(delta, -exponents[:, None, None])    # exact
-    amplified = 1 + np.abs(coefficients).sum() * max(1.0, width) ** 3    # an absolute error's growth downstream
     floor = 2 * (2 * n + points + 32) * 2.0**-1074 * amplified    # every rounded operation's underflow, ≤ 2⁻¹⁰⁷⁵
     return width, coefficients, delta, exponents, floor, observed
 
@@ -364,21 +370,33 @@ def argmin_reach(grid, table, sign, slope_level, gap_level, sign_level):
         mu, mu_size, dev, dev_size = (terms[..., None, :] for terms in _t_terms(coefficients, delta))
         y = np.einsum("akg,aig->aik", coefficients, delta)[..., None, :]    # tests × seeds × 1 × powers
         size = np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta))[..., None, :]
-        complete = observed.all(axis=1)[:, None]
+        complete = observed.all(axis=1) & (kappa[:, 0] > 0)
+        signed = observed.sum(axis=1) >= counts[:, 0]
 
-        def cut(a, b):    # per interval [a_i, b_i] in t: some test certified on all of it
-            at_a, at_b = _powers(a, b)
-            low = _lower(mu, mu_size, at_a, at_b, floor, gamma)    # tests × intervals
-            below, above = _deviation_range(dev, dev_size, at_a, at_b, floor, gamma)    # tests × seeds × intervals
-            by_t = complete & _t_cut(kappa, low, np.maximum(above, -below), gamma)
-            signs = (_lower(y, size, at_a, at_b, floor, gamma) > 0) & observed[..., None]    # tests × seeds × intervals
-            return np.any(by_t | (signs.sum(axis=1) >= counts), axis=0)
+        def cut(low, high, far):    # the parts, then their far ends
+            at_a, at_b = _powers(np.concatenate([low, far]), np.concatenate([high, far]))
+            result = np.zeros(len(at_a), dtype=bool)
+            lower = _lower(mu, mu_size, at_a, at_b, floor, gamma)
+            active = complete & (lower > 0).any(axis=1)    # only a positive mean bound can pass the t
+            if active.any():
+                below, above = _deviation_range(dev[active], dev_size[active], at_a, at_b, floor, gamma)
+                result = _t_cut(kappa[active], lower[active], np.maximum(above, -below), gamma).any(axis=0)
+            if signed.any() and not result.all():
+                # Only signs that can be positive somewhere on the parent can count on a child.
+                left, right = _powers(low[:1], high[-1:])
+                possible = observed & ~(_lower(-y, size, left, right, floor, gamma)[..., 0] >= 0)
+                active = signed & (possible.sum(axis=1) >= counts[:, 0])
+                if active.any():
+                    lower = _lower(y[active], size[active], at_a[~result], at_b[~result], floor, gamma)
+                    signs = (lower > 0) & observed[active, :, None]
+                    result[~result] = (signs.sum(axis=1) >= counts[active]).any(axis=0)
+            return result
 
         def search(a, b):    # the far end of the kept set on [a, b] in t, or None: 16 parts, farthest first
             edges = np.linspace(a, b, 17)
             low, high = edges[:-1], edges[1:]
             far = high if sign > 0 else low
-            alive = ~cut(np.concatenate([low, far]), np.concatenate([high, far]))    # the parts, then their far ends
+            alive = ~cut(low, high, far)
             for i in range(15, -1, -1) if sign > 0 else range(16):
                 if alive[i] and (alive[16 + i] or high[i] - low[i] <= width * 2.0**-40):
                     return far[i]
@@ -434,16 +452,19 @@ def _joint_parts(grid, table, weight, low, high):
     (+inf where the piece lacks it); |w_k|·2^e; the slope test's `_t_terms` and floor from `_piece_tests`, the data
     scaled by 2^−e; whether every seed has every loss the piece's slope reads."""
     direction = 1 if weight > 0 else -1
+    grid = tuple(grid)
     found = []
     for j in range(len(grid) - 1):
-        width, coefficients, delta, exponents, floor, observed = _piece_tests(grid, table, direction, j)
+        width = _piece_geometry(grid, direction, j)[0]
         a = max(float(np.nextafter(low - grid[j], -math.inf)), 0.0)
         b = min(float(np.nextafter(high - grid[j], math.inf)), width)
-        end = (grid[0] if direction > 0 else grid[-1]) - grid[j]    # in this piece only at j = 0 or the last
-        ends = np.nextafter(end, [-math.inf, math.inf]) if 0 <= end <= width else [math.inf, math.inf]
         if a <= b:
+            _, coefficients, delta, exponents, floor, observed = _piece_tests(
+                grid, table, direction, j, slope_only=True)
+            end = (grid[0] if direction > 0 else grid[-1]) - grid[j]
+            ends = np.nextafter(end, [-math.inf, math.inf]) if 0 <= end <= width else [math.inf, math.inf]
             found.append((grid[j], a, b, *ends, np.ldexp(abs(weight), exponents[0]),
-                          *(terms[0] for terms in _t_terms(coefficients[:1], delta[:1])), floor, observed[0].all()))
+                          *(terms[0] for terms in _t_terms(coefficients, delta)), floor, observed[0].all()))
     return [np.array(column) for column in zip(*found)]
 
 
@@ -469,18 +490,24 @@ def joint_reach(curves, weights, regions, level, thresholds):
         return far.sum(axis=1) + gamma * np.abs(far).sum(axis=1)
 
     def cut(piece, lo, hi):    # per box: the joint t certified on all of it
+        if not len(piece):
+            return np.empty(0, dtype=bool)
         low, below, above, complete = [], [], [], np.ones(len(lo), dtype=bool)
         for k, (_, _, _, end_lo, end_hi, omega, mu, mu_size, dev, dev_size, floor, observed) in enumerate(parts):
-            at, a, b = piece[:, k], lo[:, k], hi[:, k]
+            # Boxes sharing this width's piece and endpoints also share all its per-seed bounds.
+            intervals = np.column_stack((piece[:, k], lo[:, k], hi[:, k]))
+            _, first, inverse = np.unique(intervals, axis=0, return_index=True, return_inverse=True)
+            inverse = inverse.reshape(-1)
+            at, a, b = piece[first, k], lo[first, k], hi[first, k]
             at_a, at_b = _powers(a, b)
             ends = (a <= end_hi[at]) & (b >= end_lo[at])    # the box holds the dropped end: its term may be 0
             low_k = _lower(mu[at], mu_size[at], at_a, at_b, floor[at], gamma)
             below_k, above_k = _deviation_range(dev[at], dev_size[at], at_a[:, None], at_b[:, None], floor[at, None],
                                                 gamma)
-            low.append(omega[at] * np.where(ends, np.minimum(low_k, 0), low_k))
-            below.append(omega[at, None] * np.where(ends[:, None], np.minimum(below_k, 0), below_k))
-            above.append(omega[at, None] * np.where(ends[:, None], np.maximum(above_k, 0), above_k))
-            complete &= observed[at]
+            low.append((omega[at] * np.where(ends, np.minimum(low_k, 0), low_k))[inverse])
+            below.append((omega[at, None] * np.where(ends[:, None], np.minimum(below_k, 0), below_k))[inverse])
+            above.append((omega[at, None] * np.where(ends[:, None], np.maximum(above_k, 0), above_k))[inverse])
+            complete &= observed[piece[:, k]]
         low, below, above = np.array(low), np.array(below), np.array(above)
         total = low.sum(axis=0) - gamma * np.abs(low).sum(axis=0)
         spread = np.maximum(above.sum(axis=0) + gamma * np.abs(above).sum(axis=0),
