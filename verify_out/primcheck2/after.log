@@ -1,0 +1,86 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [71 items]
+
+.......................................................................  [100%]
+- generated xml file: /home/user/Tensor-Engine/verify_out/primcheck2/after.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 11
+============================== slowest durations ===============================
+348.64s call     tests/test_primcheck_coverage_b.py::test_checked_replays
+200.81s call     tests/test_primcheck_coverage_a.py::test_checked_replays
+191.84s call     tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+173.17s call     tests/test_primcheck_coverage_controls_witnesses.py::test_witnesses_come_only_from_checked_queries
+153.28s call     tests/test_primcheck_coverage_c.py::test_checked_replays
+100.37s setup    tests/test_primcheck_coverage_b.py::test_checked_replays
+100.36s setup    tests/test_primcheck_coverage_a.py::test_checked_replays
+100.25s setup    tests/test_primcheck_coverage_c.py::test_checked_replays
+100.10s setup    tests/test_primcheck_coverage_controls_certificates.py::test_constructed_arithmetic_instances_cannot_certify_coverage
+69.26s call     tests/test_primcheck_coverage_controls_certificates.py::test_constructed_rhs_instances_are_not_erased
+68.95s call     tests/test_primcheck_coverage_controls_certificates.py::test_constructed_instances_are_refused_with_an_abstract_scalar
+62.67s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u u-gainMul u u-rfl-repeated_parameter]
+61.01s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u w-gainMul u w-sorry-unfinished_proof]
+60.79s call     tests/test_primcheck_coverage_controls_context.py::test_rejects_elaborated_ambient_hypotheses[namespace Ambient-end Ambient]
+60.77s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[local-let]
+60.51s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[local-binder]
+60.49s call     tests/test_primcheck_coverage_controls_witnesses.py::test_unconditional_composition_closure_is_independent_of_binder_spelling
+60.29s call     tests/test_primcheck_coverage_controls_context.py::test_additional_polymorphic_context_is_refused
+60.18s call     tests/test_primcheck_coverage_controls_context.py::test_rejects_elaborated_ambient_hypotheses[namespace Ambient\nsection-end\nend Ambient]
+59.92s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[unused]
+59.48s call     tests/test_primcheck_coverage_controls_witnesses.py::test_invoked_lambda_has_an_observable_witness
+58.03s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX (id u) w-gainMul u w-rfl-specialized_parameter]
+57.96s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u w-gainVjpX u w-rfl-uncovered_rhs:['TensorEngine.Ops.gainVjpX']]
+57.90s call     tests/test_primcheck_coverage_controls_context.py::test_rejects_elaborated_ambient_hypotheses[section-end]
+57.84s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[type-argument]
+57.67s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[local-proof]
+56.92s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[proof-argument]
+56.89s call     tests/test_primcheck_coverage_controls_names.py::test_unknown_rhs_operation_blocks_composition
+56.78s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[receiver]
+56.54s call     tests/test_primcheck_coverage_controls_context.py::test_nonstandard_axioms_are_refused[native-decide]
+56.31s call     tests/test_primcheck_coverage_controls_witnesses.py::test_function_valued_compositions_are_parametric[coordinate]
+56.05s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[uncalled-lambda]
+55.71s call     tests/test_primcheck_coverage_controls_context.py::test_nonstandard_axioms_are_refused[declared-axiom]
+55.57s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[projection]
+55.54s call     tests/test_primcheck_coverage_controls_witnesses.py::test_function_valued_compositions_are_parametric[whole-function]
+55.44s call     tests/test_primcheck_coverage_controls_context.py::test_real_formula_cannot_replace_primcheck_call
+54.80s call     tests/test_primcheck_coverage_controls_names.py::test_polymorphic_decoy_theorem_cannot_certify_shipped_namesake
+54.77s call     tests/test_primcheck_coverage_controls_context.py::test_bundled_hypothesis_cannot_certify_coverage
+53.42s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[cancelled-result]
+52.71s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[opened-namespace]
+52.42s call     tests/test_primcheck_coverage_controls_certificates.py::test_constructed_arithmetic_instances_cannot_certify_coverage
+52.39s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[unqueried-branch]
+51.80s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[discarded-result]
+51.31s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[namespace]
+47.49s call     tests/test_primcheck_coverage_controls_witnesses.py::test_runtime_helpers_and_receiver_calls_earn_coverage
+15.64s call     tests/test_test_select.py::test_changed_since_runs_only_the_selected_files[xdist]
+10.72s call     tests/test_primcheck_coverage_controls_execution.py::test_uncalled_main_dispatch_is_refused
+9.79s call     tests/test_test_select.py::test_changed_since_runs_only_the_selected_files[no-xdist]
+6.12s setup    tests/test_test_select.py::test_in_the_repository_nothing_every_test_loads_is_opaque_and_a_test_selects_itself
+3.13s call     tests/test_test_select.py::test_a_test_file_named_on_the_command_line_runs_whatever_the_selection
+0.14s setup    tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[unrelated]
+0.14s setup    tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[staged]
+0.14s setup    tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[reaches-the-squash-test]
+0.13s setup    tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[own-new-test]
+0.12s setup    tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[doc]
+0.12s setup    tests/test_primcheck_coverage_controls_witnesses.py::test_invoked_lambda_has_an_observable_witness
+0.12s setup    tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+0.11s setup    tests/test_primcheck_coverage_controls_names.py::test_unknown_rhs_operation_blocks_composition
+0.10s setup    tests/test_primcheck_coverage_controls_context.py::test_real_formula_cannot_replace_primcheck_call
+0.10s setup    tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[proof-argument]
+0.09s call     tests/test_test_select.py::test_in_the_repository_nothing_every_test_loads_is_opaque_and_a_test_selects_itself
+0.08s call     tests/test_test_select.py::test_the_repository_markers_name_their_launched_modules
+0.05s call     tests/test_test_select.py::test_an_unknown_ref_is_a_usage_error
+0.01s call     tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[own-new-test]
+0.01s call     tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[doc]
+0.01s call     tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[staged]
+0.01s call     tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[unrelated]
+0.01s setup    tests/test_test_select.py::test_opaque_files_are_those_that_may_load_or_list_sources_the_graph_cannot_follow
+0.01s call     tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[reaches-the-squash-test]
+
+(144 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================== 71 passed in 989.48s (0:16:29) ========================
