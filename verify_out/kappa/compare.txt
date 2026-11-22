@@ -1,0 +1,7 @@
+node ids (without file) identical: True 76 76
+only before: []
+only after: []
+outcomes identical: True
+differing: []
+before exit 0 wall_s 3467 | ================== 76 passed, 1 warning in 3464.67s (0:57:44) ==================
+after exit 0 wall_s 1695 | ================== 76 passed, 1 warning in 1692.52s (0:28:12) ==================

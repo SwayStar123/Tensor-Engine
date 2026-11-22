@@ -1,0 +1,88 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [76 items]
+
+........................................................................ [ 94%]
+....                                                                     [100%]
+=============================== warnings summary ===============================
+tests/test_tp_kappa.py::test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scores_is_not
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/user/Tensor-Engine/verify_out/kappa/before.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 2
+============================== slowest durations ===============================
+778.84s call     tests/test_tp_kappa.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[adam]
+549.58s call     tests/test_tp_kappa.py::test_identical_models_give_ratio_one_for_every_group
+521.73s call     tests/test_tp_kappa.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[sgd]
+277.14s call     tests/test_tp_kappa.py::test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step
+198.25s call     tests/test_tp_kappa.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[adam]
+195.31s call     tests/test_tp_kappa.py::test_the_first_order_gain_matches_the_step_constants_across_groups
+155.92s call     tests/test_tp_kappa.py::test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance
+140.43s call     tests/test_tp_kappa.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[sgd]
+95.99s call     tests/test_tp_kappa.py::test_the_value_path_over_sub_eps_particles_matches_the_executed_step
+95.77s call     tests/test_tp_kappa.py::test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_path_is_eps_dominated
+92.17s call     tests/test_tp_kappa.py::test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scores_is_not
+90.91s call     tests/test_tp_kappa.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[adam]
+68.03s call     tests/test_tp_kappa.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[sgd]
+36.35s call     tests/test_tp_kappa.py::test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder
+34.63s call     tests/test_tp_kappa.py::test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused
+20.16s call     tests/test_tp_kappa.py::test_a_run_at_a_full_vocabulary_holds_no_class_sized_array[adam]
+19.92s call     tests/test_tp_kappa.py::test_a_run_at_a_full_vocabulary_holds_no_class_sized_array[sgd]
+14.49s call     tests/test_tp_kappa.py::test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_no_group_for_it
+11.54s call     tests/test_tp_kappa.py::test_the_ratio_bias_is_the_ratio_of_means_second_order_bias
+9.13s call     tests/test_tp_kappa.py::test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused
+8.17s call     tests/test_tp_kappa.py::test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer_is_not
+7.95s call     tests/test_tp_kappa.py::test_leave_one_out_controls_keep_the_mean_unbiased_and_cut_its_variance
+6.12s call     tests/test_tp_kappa.py::test_the_integrated_curvature_matches_the_exact_kernels_over_replicas
+5.99s call     tests/test_tp_kappa.py::test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them[32]
+5.68s call     tests/test_tp_kappa.py::test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too
+3.60s call     tests/test_tp_kappa.py::test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them[8]
+2.99s call     tests/test_tp_kappa.py::test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them[2]
+2.73s call     tests/test_tp_kappa.py::test_a_clamped_l2_norm_above_its_clamp_at_the_base_shape_is_not_refused_for_eps
+2.26s call     tests/test_tp_kappa.py::test_the_particle_doubling_detector_is_calibrated_and_fires_on_eps_free_tails[fresh]
+1.89s call     tests/test_kappa_breakit.py::test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_normaliser[delta_act-rms]
+1.83s call     tests/test_kappa_breakit.py::test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_normaliser[delta_linear-rms]
+1.72s call     tests/test_kappa_breakit.py::test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_normaliser[delta_reshape-rms]
+1.58s call     tests/test_kappa_breakit.py::test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_normaliser[gated-rms]
+1.54s call     tests/test_tp_kappa.py::test_the_particle_doubling_detector_is_calibrated_and_fires_on_eps_free_tails[nested]
+1.47s call     tests/test_kappa_breakit.py::test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_normaliser[gated_sum-rms]
+0.98s call     tests/test_kappa_breakit.py::test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_normaliser[gated-l2]
+0.94s call     tests/test_kappa_breakit.py::test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_normaliser[gated_reshape-rms]
+0.93s call     tests/test_kappa_breakit.py::test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_normaliser[gated-l2-clamp]
+0.93s call     tests/test_kappa_breakit.py::test_the_group_upstream_of_a_gated_product_normaliser_is_refused_for_it
+0.86s call     tests/test_tp_kappa.py::test_a_step_leaving_a_normalisers_smooth_region_is_refused
+0.62s call     tests/test_tp_kappa.py::test_a_nonlinear_step_on_particle_averaged_gradient_entries_is_refused
+0.61s call     tests/test_tp_kappa.py::test_a_layer_norm_of_a_large_constant_refuses_a_step_moving_its_statistic
+0.58s call     tests/test_tp_kappa.py::test_a_layer_norm_of_a_constant_refuses_a_step_moving_it
+0.50s call     tests/test_tp_kappa.py::test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds
+0.49s call     tests/test_kappa_breakit.py::test_the_control_of_independent_vectors_vanishes_fast_and_stays_stated
+0.41s call     tests/test_tp_kappa.py::test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too
+0.37s call     tests/test_kappa_breakit.py::test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in
+0.35s call     tests/test_tp_kappa.py::test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving_it
+0.30s call     tests/test_tp_kappa.py::test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it
+0.30s call     tests/test_kappa_breakit.py::test_a_layer_norm_reads_no_input_as_radial
+0.26s call     tests/test_tp_kappa.py::test_the_limit_readout_reduces_classes_across_the_old_particle_cutoff
+0.24s call     tests/test_tp_kappa.py::test_a_normaliser_of_a_vanishing_input_is_refused
+0.23s call     tests/test_tp_kappa.py::test_an_rms_norm_whose_statistic_sits_below_eps_refuses_a_step_moving_it
+0.22s call     tests/test_tp_kappa.py::test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width[passes-screen]
+0.21s call     tests/test_tp_kappa.py::test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width[no-premise]
+0.20s call     tests/test_tp_kappa.py::test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width[fires]
+0.20s call     tests/test_tp_kappa.py::test_a_step_that_does_not_move_the_logits_at_leading_order_is_refused
+0.18s call     tests/test_kappa_breakit.py::test_a_norm_over_its_whole_statistic_vanishes_like_its_input_unless_eps_free[eps-free]
+0.16s call     tests/test_tp_kappa.py::test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_moving_it[l2]
+0.16s call     tests/test_tp_kappa.py::test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_moving_it[clamp]
+0.15s call     tests/test_kappa_breakit.py::test_a_norm_over_its_whole_statistic_vanishes_like_its_input_unless_eps_free[eps]
+0.14s call     tests/test_tp_kappa.py::test_uniform_targets_with_class_constant_init_logits_refuse_every_group_saying_why[undeclared]
+0.14s call     tests/test_tp_kappa.py::test_uniform_targets_with_class_constant_init_logits_refuse_every_group_saying_why[explicit]
+0.13s call     tests/test_tp_kappa.py::test_uniform_targets_with_an_input_dependent_init_prediction_reach_the_executed_probe
+
+(164 durations < 0.005s hidden.  Use -vv to show these durations.)
+================== 76 passed, 1 warning in 3464.67s (0:57:44) ==================
