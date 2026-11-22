@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.Programs.General.X.MlpStep
-import TensorEngine.Proofs.Programs.OuterRate.Primitive
+import TensorEngine.Proofs.Programs.OuterRate.Master
+import TensorEngine.Proofs.Programs.OuterRate.Projection
 
 open MeasureTheory ProbabilityTheory
 

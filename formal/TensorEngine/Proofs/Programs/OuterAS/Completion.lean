@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.OuterAS.Primitive
-import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open MeasureTheory
 

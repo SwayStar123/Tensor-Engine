@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.OuterRate.Master
 import TensorEngine.Proofs.Programs.OuterRate.Projection
 
 open MeasureTheory Filter Topology

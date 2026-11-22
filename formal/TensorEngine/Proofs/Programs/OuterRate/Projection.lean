@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.Programs.OuterAS.Completion
-import TensorEngine.Proofs.Programs.OuterRate.Master
+import TensorEngine.Proofs.Programs.OuterRate.Program
 
 open MeasureTheory
 
