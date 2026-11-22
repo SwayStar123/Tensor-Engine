@@ -1,0 +1,4 @@
+chi=(1, -0.2992, -0.2992) [sbar = 0, mean chi != 0; MC sbar +0.003] unit 'am': rho_1 (c0 rho_1) at c0=1,16,256: 0.13937 (0.139; min omega 0.771, max 0.951), 0.02779 (0.445; min omega 0.178, max 0.345), 0.00200 (0.511; min omega 0.043, max 0.079)
+chi=(1, -0.2992, -0.2992) [sbar = 0, mean chi != 0; MC sbar +0.003] unit 'a': rho_1 (c0 rho_1) at c0=1,16,256: 0.25500 (0.255; min omega 0.912, max 0.912), 0.05229 (0.837; min omega 0.273, max 0.273), 0.00367 (0.939; min omega 0.065, max 0.065)
+chi=(2, -1, -1) [mean chi = 0, sbar != 0; MC sbar -0.117] unit 'm': rho_1 (c0 rho_1) at c0=1,16,256: 0.05524 (0.055; min omega 0.946, max 0.975), 0.01682 (0.269; min omega 0.381, max 0.403), 0.00222 (0.568; min omega 0.063, max 0.154)
+chi=(2, -1, -1) [mean chi = 0, sbar != 0; MC sbar -0.117] unit 'am': rho_1 (c0 rho_1) at c0=1,16,256: 0.04014 (0.040; min omega 0.946, max 0.975), 0.01386 (0.222; min omega 0.381, max 0.403), 0.00199 (0.508; min omega 0.063, max 0.154)

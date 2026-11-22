@@ -1,0 +1,289 @@
+Claude (Anthropic), one orchestrating session with subagents. Branch claude/sweet-hypatia-bju5ag, now
+origin/cl-train-v43 (10bb50f) merged in, plus this work. Read first, as asked: the round-2 referee
+(origin/cl-referee-rho2:results/pro_answers/verify/HARD_rho_dynamics_2.md); its verdicts are taken as binding and
+section 5 lists what is withdrawn. Nothing was run on the owner's PC. In the cloud VM: numpy / torch simulations
+outside the source tree (a reimplementation, never the shipped path unless said), read-only derive calls, Lean
+builds through tools/lean_cache.py, and the named repo tests.
+
+HARD 3: rho at the shipped optimizer
+====================================
+
+Labels. PROVED = complete proof, with its object named: (finite n), (recursion) = the T = 1 limit recursion,
+(ODE) = a depth-continuum system whose derivation from the recursion is HEURISTIC, (model) = the Lean model `PNNet`.
+PROVED (network, mod MT) = for the network as n -> infinity at fixed L, modulo one external theorem: the NETSOR-T
+Master Theorem for Borel polynomially bounded nonlinearities (docs/papers/tp3.md:121-122; the repo's Lean
+`netsor_measurable_master_rate_identity`). The encoding of the network as a program, the identification of the limit
+law and the coupling lemmas are on paper, not in Lean. HEURISTIC, NUMERICAL (seed counts given), OPEN, FALSE,
+WITHDRAWN as usual. Paper quotes are checked against docs/papers/ only (references/ is absent in the VM).
+Appendices: results/pro_answers/HARD_rho_dynamics_3-claude.d/{exchange_eps, map, attention, lean}.
+Review status: section 1 was refereed by an independent agent (exchange_eps/REFEREE_EPS.md; no wrong proof step,
+three wording fixes, applied). The Lean was reviewed by an independent agent (lean/REVIEW_LEAN3.md); section 4 says
+what was fixed after it. Sections 2 and 3 were NOT refereed.
+
+0. Verdict by target
+--------------------
+
+T1  The exchange at the shipped optimizer: DONE for step one. Theorem A now holds for networks under Adam's first
+    step with eps > 0, at B = 1 and for every fixed batch at eps > 0, and for B >= 2 with the exact sign under a
+    no-atom condition: PROVED (network, mod MT). The rho_1 floor has explicit constants (loose by ~3 orders).
+    Engine: eps is outside the root, bias-corrected, and copies the gradient entry's exponents, so eps / |gradient|
+    is width-free and depth-free at both ends; at the repo's default base it is ~1e-11: the shipped first step is
+    sign-like. Where eps changes the picture: the step-one sqrt(L) growth at the rho = 0 end is cured only if eps is
+    at least sqrt(L) times the gradient entry (eps depth-free or growing); the engine ships the opposite.
+    Not done: a floor for B >= 2 (the Gram structure survives; the sign lemma for the batch does not carry over);
+    T >= 2; trained embedding or read.
+T2  The trained map: exact criteria PROVED (elementary, per realisation). Mechanism: PROVED at finite n for B = 1
+    (the loss derivative's sign change flips every update entry: a jump of J whose height does not shrink with
+    width, NUMERICAL to n = 4096); for B >= 2 HEURISTIC + NUMERICAL (reversal of the batch gradient's direction; a
+    steep stretch, no jump resolved). Round 2's "gone at n >= 1024" is wrong: with the same batch sequence a
+    non-monotone drop persists at n = 256, 1024, 2048. Damping (eps) does not remove it at matched step size;
+    Adam's memory does (5 sequences, one width). A depth-constant rho: neither supported nor refuted (depth not
+    scanned); what is shown is that rho* depends on the batch sequence and that this does not shrink with width.
+T3  Section 4 corrected: the attention recursion is a theorem only for networks with NO Q/K step (there it is now
+    PROVED (network, mod MT), unrefereed); the sbar statements are restated with the referee's counterexamples;
+    the vector-read claim is withdrawn; one more round-2 formula of ours is false. Under the shipped Q/K eps rho_1
+    is not deterministic in the width limit (NUMERICAL), by 0.05-2.4 %. Release models inherit nothing.
+T4  Lean: restated on v43's `PNHDepth` / `PNHDepthAdd`, Gaussian width-n witness, engine tie through a `rulecheck`
+    builtin at the INDEPENDENT end. Whole library builds, no sorry, standard axioms. Independent review: fit for a
+    draft PR, not fit to merge as first submitted; section 4 gives the fixes and what remains. Draft PR opened
+    against cl-train-v43.
+
+1. Target 1: the exchange at the shipped optimizer
+--------------------------------------------------
+
+exchange_eps/EXCHANGE_EPS.md (proofs), REFEREE_EPS.md (independent referee: every lemma re-derived, accepted).
+
+1.1 What the engine ships (read from code and calls at b19bc5b; verified by the referee).
+    - Step: `calculus.py:1454-1475`, `:407-420`, applied at `torch_optim.py:274`; one eps per group
+      (`torch_bridge.py:91-92`). Exactly, at every n and every (beta1, beta2): step one is
+      dW_ij = -lr g_ij / (|g_ij| + eps), eps OUTSIDE the root (checked to 2e-16 by executing `Elementwise`).
+    - Exponent: eps copies the gradient entry's exponent (`calculus.py:1436-1441`, `parameterization.py:263`).
+      `derive_for(prenorm_mlp_stack(), ADAM, Assumptions(depth_coherence=how))` + `parameterize`: hidden W_a, W_b:
+      init n^-1/2, lr n^-1, eps L^-1/2 n^-1 with `res` L^-1/2 (INDEPENDENT); eps L^-1 n^-1 with `res` L^-1 (ALIGNED).
+    - So eps_A = epshat c / n, epshat = base_eps n0 / c_base, and the entry step is -(eta/n) s q(a_i b_j / eps),
+      q(x) = x/(|x| + 1), eps = epshat / |chi|, chi the loss derivative. Dimensionless damping of block l:
+      e_l = base_eps sqrt(n0 q_{l+1}) / (c_base |chi| sigma1): width-free exactly, depth-free up to
+      sqrt(q_{l+1}/q0) in [1, sqrt(1 + a)], at BOTH ends.
+    - Size: `param_groups` has no default base eps; at the repo's `DEFAULT_EPS = 1e-12` (`torch_optim.py:39`),
+      n0 = 64, |chi| = O(1): e ~ 1e-11. Step one is sign-like to ~10 digits. Nothing is claimed beyond step one
+      (chi shrinks on fitted examples). Consistent with PR #383's shipped-path agreement with the eps = 0 recursion.
+    - TP IVb as stated covers neither this eps placement (docs/papers/tp4b.md:75, footnote) nor ReLU (tp4b.md:142).
+      It is not used.
+
+1.2 Lemma OUT (uniform outer law of large numbers). PROVED (deterministic). For Q Lipschitz in its row argument,
+    (1/n) sum_j Q(U_i, W_j) -> F(U_i) in normalised L2 over i, F(u) = E Q(u, Z^W), given bounded second-moment
+    averages and convergence for countably many fixed u. No independence between U and W is used. It is the
+    on-paper almost-sure form of the repo's `Outer.outer_lln`. It turns the damped step, which is not rank one,
+    into a fixed coordinatewise function of a row variable, so the ideal program stays a parameterless NETSOR-T
+    program and the accepted architecture (ideal program + MT + coupling) goes through.
+
+1.3 Theorem T1. PROVED (network, mod MT). T = 1, B = 1, eps > 0, exact ReLU, RMS norm, h_1 and r iid Gaussian
+    and frozen, c > 0, probe = the training example, loss with l'(., y) continuous at 0 and l'(0, y) != 0, L fixed.
+    The network converges (same test class and mode as round 2's Theorem 1) to the eps-recursion: round 1's
+    recursion with theta_l sgn(u) replaced by omega_l T(u/eps1), T(t) = E[q(t Z) Z], and kappa_l sgn(d) replaced by
+    Psi2_l(d) = E[1{zeta_l > 0} q(d zeta_l / eps2) relu(z_l^1)]. No anti-concentration is needed for the step; the
+    one discontinuity left is 1{z_l > 0} at time 0. The recursion's eps -> 0 limit is the exact-sign recursion (the
+    two limits commute at T = 1, B = 1); eps -> infinity at fixed eta/eps is the SGD step.
+    NUMERICAL: recursion vs network (n = 2000, 3 seeds), rho_1 at e = 0.01 / 1 / 10: .1406 / .0534 / .0037 against
+    .138 / .050 / .000. Referee's rerun at e = 1 (24 seeds n = 1500, 16 seeds n = 3000): .053 / .055.
+
+1.4 Theorem A_eps. PROVED (recursion); PROVED (network, mod MT) through T1. L >= 2, c > 0, eta1 >= 0, eta2 > 0.
+    With e_i = eta_i / sigma_i, k0 = E[1{Z>0} min(Z, 1) min(Z/sqrt2, 1/(2 sqrt(pi)))] = 0.08612,
+    P1 = erf(1/sqrt2) = 0.68269, E2 = eps2 sqrt(q0) / (sigma1 sqrt R), a = c^2 L sigma1^2 sigma2^2 / (2 q0),
+    e_max = E2 sqrt(1 + a):
+    (a) signs: mu_l, nu_l <= 0; D_l = -psi_l(delta_{l+1}) with psi_l odd, nonnegative on (0, inf); every term of
+        E[D_l D_l'] is >= 0 (Lemma 4: E[f(X) g(Y)] = E[f(|X|) g(|Y|) tanh(r |X||Y| / (1 - r^2))] for odd f, g);
+    (b) rho_1(L; c) >= (sqrt2/3) k0^2 P1^2 e2^2 / ([1 + (1 + e1/sqrt(pi))^2] [1 + (1 + e2/sqrt2)^2] (1 + e_max)^2)
+                    = 1.63e-3 e2^2 / ([..][..] (1 + E2 sqrt(1 + a))^2);
+    (c) makeup^2 = c^2 L d^2 J / q0, d^2 in [sigma1^2 sigma2^2 / (4 pi), C_d], J in [1 + floor (L - 1), L].
+    New hypothesis against the exact sign: the floor is uniform in L and c only for bounded a. That holds at both
+    engine ends (a depth-free at c ~ L^-1/2, a -> 0 at c ~ 1/L). That the true rho_1 falls as c -> infinity at fixed
+    eps2 is NUMERICAL (.068 -> .0001 for c = .5 -> 128 at e = 1), not proved.
+    The constant is loose: over 360 scanned configurations the smallest recursion value is 745 times the floor.
+
+1.5 Where eps changes the picture (the rho = 0 end). PROVED (recursion), step one only; T >= 2 OPEN.
+    S_eps: ||h^(1)_{L+1} - h_1|| >= c L eta2 sigma1 (0.0392) / (1 + e_max), any c > 0, eta2 > 0.
+    D_eps: ||c sum_l D_l|| <= c L e^{2a} (sigma2 eta1 / E1 + eta2 M / (sqrt2 E2)).
+    Hence, for T = 1, B = 1, probe = train, frozen embedding and read, width first, eta2 > 0, a <= a_max, and E1, E2
+    of common order E = eps / (gradient entry scale) (automatic on the engine path: both groups share one epshat):
+        ||c sum_l D_l|| = Theta(c L / (1 + E)).
+    With c = c0 L^-alpha and eps ~ L^-beta: E = E0 L^(alpha - beta).
+    - beta = alpha (the engine, both ends): E is depth-free. At alpha = 1/2 the step-one displacement is
+      Theta(sqrt L) for every base eps; only the constant is divided by 1 + E0.
+    - beta < alpha: the step turns SGD-like; at alpha = 1/2 the displacement is Theta(L^beta): bounded iff beta <= 0,
+      i.e. iff E >~ sqrt(L). The cure is a smaller step (per-entry step O(L^-1/2)), not a different direction; in
+      tp6's bookkeeping an effective gamma = 1/2 (docs/papers/tp6.md:147, 161; an analogy, the models differ).
+    - At the default base E0 ~ 1e-11: a depth-free eps would start to damp at sqrt(L) ~ 1e11.
+    NUMERICAL (recursion; network at n = 2000 agrees at L = 4, 16, 32): drift^2 at L = 4 / 16 / 64 / 128 with a
+    depth-free ratio e = 1: .17 / .61 / 1.84 / 3.03; with depth-free eps (e ~ sqrt L): .17 / .33 / .53 / .63 (still
+    rising 18 % from 64 to 128; boundedness is D_eps, not the table).
+
+1.6 Batches. T2: PROVED (network, mod MT): any fixed B, extra probe inputs allowed, eps > 0; no rank, sign or
+    input condition; probe = train is dropped for the network limit; l'(0, y) = 0 allowed (no-step recursion).
+    T3: PROVED (network, mod MT): B >= 2 with the exact sign, under a no-atom condition (NA) on the limit of
+    sum_b A^b B^b for independent row and column limits; (NA) holds if the input kernel is positive definite on the
+    batch and every limit loss derivative is nonzero. Proof: a sandwich lemma (OUT-SGN) counting near-zero pairs.
+    This closes round 2's "entrywise sgn of a sum" gap. Not written: the limit-law identification at zero pivots
+    (repeated inputs); no numerics test the B >= 2 recursion itself (only the lemma, gap ~ n^-1/2).
+    Theorem A for B >= 2: the Gram split, the ReLU-mean amplitude floor and coherence of the own part with r for
+    one-signed loss derivatives are PROVED (limit). There is NO floor uniform over batches: two identical inputs
+    with cancelling loss derivatives take no step (PROVED for eps > 0; for eps = 0 only for exactly cancelling
+    losses). A floor for one-signed batches with distinct inputs is a GAP: the sign of the batch's dot
+    coefficients (a batch version of Lemma 1) and pair-kernel positivity are not proved.
+
+1.7 Hypotheses (network statements).
+    survives / needed:  Gaussian h_1, Gaussian r; c > 0; frozen embedding and read; L fixed, width first.
+    dropped:            exact sign (eps > 0 covered, and eps = 0 for B >= 2 under (NA)); B = 1 (for the limit, not
+                        for the floor); probe = train (for the limit, not for Theorem A_eps).
+    open:               T >= 2; trained embedding / read; the norm's eps; rates; uniformity in L; non-Gaussian h_1,
+                        r; a joint eps_n -> 0; a floor at B >= 2.
+
+2. Target 2: the trained map
+----------------------------
+
+map/MAP.md. Reimplementation, not the shipped path. NOT refereed.
+
+2.1 Criteria. PROVED (elementary, per realisation: fixed init, batch sequence, probe). M(c) := c^2 L J(c).
+    (a) The law's solutions for a tuned c_hat are {c : M(c) = c_hat^2}. For M strictly increasing between jumps:
+        number of roots = 1 - (upward jumps across c_hat^2) + (downward jumps across c_hat^2). An upward jump leaves
+        a window of c_hat with NO self-consistent branch factor; a downward jump gives two.
+    (b) Chord criterion: two roots for one c_hat iff some chord of ln J against ln c has slope -2; a period-2 orbit
+        of the plain iteration iff some chord has slope +2. The loop is single-valued and 2-cycle-free for every
+        c_hat iff ln J is strictly 2-Lipschitz in ln c.
+    (c) Stability at a root with j = d ln J / d ln c: plain multiplier -j/2; damped (theta) multiplier
+        1 - theta (1 + j/2). Every root with M locally increasing is stabilised by theta < 4/(2 + j); roots with
+        j < -2 repel for every theta. In an upward gap no orbit converges and bisection lands on the jump point,
+        which is not a solution.
+    (d) Meaning for the engine: c -> c_hat = sqrt(M_L(c)) is always a function; c_hat -> c(L) is one iff M_L is
+        continuous and strictly increasing. Otherwise a tuned c_hat gives 0 or >= 2 branch factors at depth L,
+        with spread (c_b/c_a)^2 = J(c_a)/J(c_b) <= L / J_min.
+2.2 Mechanism.
+    - PROVED (finite n, exact sign): the trained weights are piecewise constant in c; a macroscopic jump needs a
+      positive fraction of the n^2 entries to flip at one c.
+    - B = 1: PROVED (finite n): every gradient carries the scalar loss derivative, so its sign change flips every
+      entry at once and J jumps. In the width limit this is CONDITIONAL: the two-step exchange is not written.
+      NUMERICAL (T = 2; 8 / 6 / 3 seeds at n = 256 / 1024 / 4096): the jump sits at f_1(c) = y to 5e-6; J drops
+      3.4 -> 1.3 at every width; the sd of the jump point falls .027 -> .012 -> .0074. Two self-consistent rho:
+      0.159 and 0.020. At T = 5: 3-6 jumps per realisation; 11 of 65 upward (no root), gaps <= 5 % in c_hat^2.
+    - B >= 2: HEURISTIC + NUMERICAL. No common scalar exists. The fraction of flipped update signs equals the
+      angle between consecutive batch gradients over pi (ratio 1.00-1.15 over 185 cells). Steepness comes from
+      near-cancellation of the last step's gradient (T = 5) and from phase slips of a period-2 oscillation of sign
+      descent (T = 20: 74-77 % of update signs differ across a slip). My round-3 guess (fitted amplitude crossing
+      1) is not what happens (max fitted amplitude 0.79).
+2.3 The region. NUMERICAL (B = 128, linear teacher, 512-example held-out probe, common random numbers).
+    - T = 5, L = 16: roots more than 5 % apart in c in 3 of 8 realisations at n = 256 (grid .001), 1 of 5 at
+      n = 1024 (grid .002), 2 of 3 at n = 2048 (grid .005; one sequence chosen for its feature).
+    - Same batch sequence across widths: one sequence keeps a 20-35 % non-monotone drop of M at n = 256, 1024,
+      2048; another has none at any width. So round 2's "0 of 7 at n >= 1024" was wrong, and no width trend is
+      shown in either direction. The sharpest stretch at n = 1024: 0.24 in ln J over 1.2 % of c (slope ~30), still
+      linear at the finest step: no jump resolved at B = 128; sharpen / stay / smooth out is undecided.
+    - T = 20, L = 32: 3 of 8 at n = 256; at n = 1024 two sequences, both chosen for their n = 256 features: one
+      persists (j from -9 to +8), one does not.
+    - At round 2's c_hat = 1 the root is unique in all 26 realisation-widths; clearly unstable in one
+      (F' = -4.4), marginal in one.
+    - (eta, T) scan, n = 256, 4 sequences per cell: features appear exactly where the update has reversed over
+      most of the grid with at least one step to follow: (0.3, 5), (0.3, 10), (1, 3), (1, 5), (1, 10).
+2.4 eps and memory.
+    - PROVED: the memoryless damped step is (lr/eps)-Lipschitz in the gradient: no jumps, no gaps, a root exists.
+      Adam past step one is Lipschitz in the current gradient even at eps = 0, through its second-moment memory.
+      At the shipped eps (ratio ~1e-11, section 1.1) the Lipschitz constant is ~1e11: in practice the exact sign.
+    - NUMERICAL, and it refutes the criterion I hoped for: at matched step size, memoryless damping at eps ratio
+      1 and 10 is as non-monotone as the exact sign (5 of 5 sequences). At fixed eta it looks tame only because the
+      step shrinks.
+    - NUMERICAL: Adam (.9, .999) shows no feature at eps ratio 0.01, 1 or 10 (|j| <= 0.4, unique stable root, the
+      same rho* as sign at 0.01). Memory, not eps, removes the features: 5 sequences, n = 256, T = 5 only.
+2.5 What it says about a depth-constant rho.
+    - Existence of a self-consistent c(L): PROVED for continuous J; for the exact sign at B = 1 it can fail in
+      narrow windows.
+    - Uniqueness fails in the overshoot region. Multiplicity changes the constant. "The exponent is unaffected" is
+      CONDITIONAL at T >= 2: no floor on J is proved past one step.
+    - rho* depends on the batch sequence: .043 +- .017 (n = 256), .053 +- .029 (n = 1024) at T = 5: not shrinking.
+    - Depth was not scanned (one L per protocol). A depth-constant rho is neither supported nor refuted here.
+    Cut: B = 128 at n = 4096; T = 20 at n = 1024 with unbiased seeds; Adam at other widths and T; eps ratios
+    between 0.01 and 1; scans over L and B.
+
+3. Target 3: section 4, corrected
+---------------------------------
+
+attention/ATTN3.md (a 25-row table maps every round-2 claim to kept / restated / withdrawn). NOT refereed.
+
+3.1 Scope of the attention recursion. It describes one class: fixed uniform non-causal mixing with NO Q/K step,
+    one head, equal per-position norms, exact sign, scalar read, mean loss derivative != 0, rhobar_0 > 0.
+    New (Theorem Q): for that network the W_V and W_O gradients are exactly rank one at every n (every position
+    reads the same mixed input), so round 2's exchange proof applies: PROVED (network, mod MT), written in
+    ATTN3.md A.2, unrefereed; the two hypotheses are exactly its no-atom conditions. NUMERICAL: n = 4000,
+    .2358 +- .0007 against the recursion's .23588.
+    For trainable Q/K the recursion is no limit statement. "For a smoothed step": WITHDRAWN.
+    The two-sided bound k_-/(1 + b x) <= rho_1 <= k_+/x stands with all hypotheses listed. The bounded-makeup
+    statement is repaired with the referee's fix (y = x^2/L): an L-free envelope; it is qualitative only (the
+    bound on c L is 8e3 at c_hat = 1 against a true 2.2, and astronomically loose beyond).
+3.2 The sbar condition. sbar := E sign(sum_i chi_i relu(zeta_i)) over the token kernel's law.
+    - Referee's numbers reproduced: chi = (1, -.2992, -.2992): sbar = -.0002, mean chi = .134;
+      chi = (2, -1, -1): sbar = -.156.
+    - MLP-only unit: a floor uniform in c0 only if sbar != 0: PROVED (ODE). The converse: PROVED (ODE) for
+      one-signed chi only. "rho_1 >= k sbar^2" is NOT a theorem.
+    - New, at eta1 = 0: PROVED (ODE): each position follows a scalar equation and either escapes or is trapped at a
+      zero of its amplitude function; a floor exists iff some position escapes. This makes round 2's large-makeup
+      value N/(I + N) FALSE in general (chi = (1, -.6): position 2 trapped; chi = (1, -.3): rho_1 = .0024 at
+      c0 = 1024, below N/(I + N) = .0037). eta1 > 0: OPEN (in both examples the W1 route frees the trapped position).
+    - Unit with an attention sub-block: the upper bound needs BOTH sbar = 0 and mean chi = 0. On the referee's
+      counterexample (sbar = 0, mean chi != 0) nothing is proved either way; NUMERICAL: no floor appears there
+      (c0 rho_1 -> ~.5).
+    - When sbar = 0: under a kernel-preserving permutation mapping chi to -chi, plus a codimension-one cone that
+      moves with the kernel. "Sign-balanced" and "always": WITHDRAWN.
+    - Vector reads: the round-2 claim is WITHDRAWN as false. The condition is that g vanishes on the read's span;
+      rank is irrelevant. E g^2 > 0 if the span contains a positive vector: HEURISTIC as a network statement
+      (Monte Carlo: 0 on the referee's span; .04-.44 on random rank-2 spans).
+3.3 Mixed stacks under the shipped Q/K eps (W_q, W_k: eps n^-3/2, tests/golden/derivation/transformer.txt:513-516;
+    step one moves Q/K).
+    - Time-1 logits: an explicit formula in one Gaussian S x S fluctuation matrix per block: HEURISTIC. Against
+      the network: entrywise correlation >= .999 at block 1, .986-1.000 at the last block; centred-logit rms .0774
+      predicted against .080-.088 measured (exact sign: .1713 against .172-.177). The logits are Gaussian only in
+      the large-eps linear regime.
+    - rho_1 is NOT deterministic in the width limit for non-exchangeable kernels: NUMERICAL (paired design, 8-12
+      seeds per sd): the seed sd of the paired difference is flat from n = 1024 to the top width, while it falls
+      ~3x per 4x in n with a hidden-scale eps. Size: .05-.15 % of rho_1 at base ratio 1, up to 2.4 % at exact sign
+      and a larger Q/K step. Round 2's "none resolved": WITHDRAWN. Deviation: L = 16 ran at n = 2048, not 4096;
+      V / O / MLP steps used the exact sign, not the shipped eps.
+    - Conditional on the time-1 attention P^1: drift directions unchanged, amplitudes P^1-weighted, W_O noise
+      still orthogonal across blocks: HEURISTIC.
+    - PROVED (ODE): the one-signed ReLU floor survives any row-stochastic P^1 if the kernel's column sums are
+      nonnegative. Counterexample without that: S = 3, one negative column sum, an adversarial P gives rho_1 = 0.
+3.4 Release models. They inherit no recursion, no deterministic rho_1 and no sbar condition. sbar, mean chi and
+    kernel symmetry are properties of the data, not of the graph: nothing here is proposed for the engine.
+    Two more labels downgraded beyond the referee's list: the Q/K gradient's conditional Gaussian law (round 1/2:
+    "PROVED (finite n)") holds to leading order only; N/(I + N) as above.
+
+4. Target 4: Lean
+-----------------
+
+LEAN_SECTION_PLACEHOLDER
+
+5. Withdrawn or corrected from round 2 (the referee's verdicts, accepted)
+-------------------------------------------------------------------------
+
+- "The period-2 cycle and the two-root seed are solver artefacts / probe noise": WITHDRAWN. Replaced by section 2:
+  the steep stretch is a property of the trained map and persists across widths for a fixed batch sequence.
+- "0 of 7 at n >= 1024" as a width trend: WITHDRAWN (2.3).
+- "d ln M / d ln c >= 1.59", "|F'| <= 0.21": L <= 64 statements; the referee's extended scan gives 1.436 and 0.28.
+- "13 of 14 regimes": the count is 13 / 12 / 13 at T = 2 / 5 / 20, and eta = 0.03 grows at T = 20 (referee).
+- The shipped-path slope ".60 +- .04" of round 2's 2.3: WITHDRAWN (unlabelled; at odds with PR #383).
+- L* as "the depth past which the rho = 0 rule mis-transfers": no such depth; mis-transfer starts at once. The
+  object is the continuous factor sqrt(J(L1)/J(L0)).
+- Lemma W / Theorem H as an answer to "a well-posed horizon premise": WITHDRAWN as such. They are a measurement
+  identity. P+ remains neither proved nor refuted; nothing was done under the SDE clock.
+- Section 4 of round 2: replaced by section 3 here.
+- "Items 2-6 are drafted"; the patch: WITHDRAWN. It is not applied and not carried forward (superseded by PR #383
+  for items 4-5; items 2, 3, 6 remain the owner's work items as the referee restated them).
+- `prenorm_half_unstable_coherent_own`: replaced by section 4's claim.
+- "The repo already has it in Lean": true of the Master Theorem only (referee). The same holds for section 1.
+
+6. Open, by value
+-----------------
+
+(1) A floor at B >= 2: the batch sign lemma (1.6). (2) The exchange at T = 2 (it would turn 2.2's B = 1 jump into
+a limit theorem and is the first step past one step for everything else). (3) Whether the B >= 2 steep stretch
+sharpens with width, and a depth scan of the trained map under Adam with memory (2.3-2.5). (4) HDEPTH for
+depth-free forcings under a pre-norm (section 4): without it the Lean has no instance with a nonzero prop channel.
+(5) Theorem A in Lean: the ideal program as a `Programs` object, the limit-law identification, the coupling lemma.
+(6) A conditional Master Theorem for the moving Q/K step (3.3).

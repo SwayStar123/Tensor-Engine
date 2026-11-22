@@ -1,0 +1,16 @@
+rb=0.475 e=(0.3636,0.5556) c_hat=1: X_+/gamma = 8269; roots c L over L=2..1024: [1.28, 1.42, 1.52, 1.92, 2.13, 2.19, 2.2]; trajectory floor Phi(X_+) = 2.92e-08; rho_1 at the roots: min 0.2051
+rb=0.475 e=(0.3636,0.5556) c_hat=3: X_+/gamma = 1.01e+12; roots c L over L=2..1024: [3.93, 4.4, 4.75, 6.73, 8.98, 10.75, 11.53]; trajectory floor Phi(X_+) = 6.60e-30; rho_1 at the roots: min 0.0668
+rb=0.475 e=(0.3636,0.5556) c_hat=10: X_+/gamma = 1.01e+12; roots c L over L=2..1024: [13.23, 14.87, 16.16, 25.42, 42.63, 71.24, 111.61]; trajectory floor Phi(X_+) = 6.55e-159; rho_1 at the roots: min 0.0071
+rb=0.05 e=(0.1,0.1) c_hat=1: X_+/gamma = 7.19e+04; roots c L over L=2..1024: [1.4, 1.7, 1.94, 3.44, 5.4, 7.29, 8.46]; trajectory floor Phi(X_+) = 3.87e-10; rho_1 at the roots: min 0.0130
+rb=0.05 e=(0.1,0.1) c_hat=3: X_+/gamma = 1.01e+12; roots c L over L=2..1024: [4.22, 5.1, 5.78, 9.83, 16.51, 27.79, 45.5]; trajectory floor Phi(X_+) = 8.37e-32; rho_1 at the roots: min 0.0034
+rb=0.05 e=(0.1,0.1) c_hat=10: X_+/gamma = 1.01e+12; roots c L over L=2..1024: [14.12, 16.96, 19.13, 32.58, 57.54, 107.02, 203.07]; trajectory floor Phi(X_+) = 7.96e-161; rho_1 at the roots: min 0.0014
+rb=0.475 e=(0.0,0.5) c_hat=1: X_+/gamma = 1.328e+04; roots c L over L=2..1024: [1.35, 1.56, 1.72, 2.45, 2.96, 3.14, 3.17]; trajectory floor Phi(X_+) = 1.13e-08; rho_1 at the roots: min 0.0979
+rb=0.475 e=(0.0,0.5) c_hat=3: X_+/gamma = 1.01e+12; roots c L over L=2..1024: [4.08, 4.71, 5.16, 7.8, 11.44, 15.34, 17.7]; trajectory floor Phi(X_+) = 4.11e-30; rho_1 at the roots: min 0.0278
+rb=0.475 e=(0.0,0.5) c_hat=10: X_+/gamma = 1.01e+12; roots c L over L=2..1024: [13.66, 15.73, 17.23, 27.27, 46.43, 80.65, 136.49]; trajectory floor Phi(X_+) = 4.08e-159; rho_1 at the roots: min 0.0044
+63 roots, all inside [c_hat, X_+]; min rho_1 / Phi(X_+) = 7013748.2
+Phi <= phi_- on 20000 random points of the constraint set: violations 0
+the unfixed infimum (L = 2, x free, y -> 0): x^2 phi_-(x) stays bounded, so it bounds nothing:
+   x=10: x^2 phi_- = 0.1348
+   x=100: x^2 phi_- = 0.2555
+   x=1000: x^2 phi_- = 0.2783
+   x=10000: x^2 phi_- = 0.2808

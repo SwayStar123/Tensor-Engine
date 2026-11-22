@@ -1,15 +1,15 @@
 /- The pooled Gram identity of a family of random vectors and the pre-norm stack's two channel families, on the model
    of `prenorm_trained_half` (`PNNet`, `db`, `ss`). The stream's change is s_L - s_0 = k Σ_l (prop_l + own_l), prop
    the blocks' changes through their init maps (HDEPTH's channel), own the rest (shared + local + prop_grown).
-   * `pool_gram`: Q = D + X pooled over an event, claims.EQUICORRELATED_SUM per coordinate; `pool_parallel`: parallel
-     vectors with amplitudes at least κmin have X ≥ κmin² E[1_E ms σ] L (L - 1);
+   * `pool_gram`: Q = D + X pooled over an event; `pool_parallel`: parallel vectors with amplitudes at least κmin
+     have X ≥ κmin² E[1_E ms σ] L (L - 1);
    * `own_of_zero_last`: a zero last init map with a rank-one step has prop = 0 and own a multiple of -σ;
    * `ms_db_prop_le`: a prop change reads a normed vector, ms prop_l ≤ 36 gB (gA + tA);
    * `stream_change_ge` (one size): k² Q_prop ≤ R gives k² X_own / 2 - R ≤ E[1_E ms(s_L - s_0)]
      ≤ 2 E[1_E ms s_L] + 2 E[1_E ms s_0]. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Sums
+import TensorEngine.Proofs.TrainedAttention.Det
 import TensorEngine.Proofs.TrainedDeep.StreamBasic
 
 set_option linter.unusedSimpArgs false
@@ -20,9 +20,6 @@ open MeasureTheory ProbabilityTheory Finset
 namespace TensorEngine.Rules.TrainedDeep
 
 /-! ### one draw -/
-
-theorem crossN_self {n : ℕ} (u : Fin n → ℝ) : crossN u u = ms n u := by
-  simp only [crossN, ms, Ops.meanSquare_eq, sq]
 
 /-- The off-diagonal part of a double sum over `range j`. -/
 theorem sum_offdiag_range (j : ℕ) (f : ℕ → ℕ → ℝ) :
@@ -36,59 +33,36 @@ theorem sum_offdiag_range (j : ℕ) (f : ℕ → ℕ → ℝ) :
     · ring
   simp only [hpt, Finset.sum_sub_distrib, Finset.sum_ite_eq, hl, ite_true]
 
-theorem cast_sub_one_pos {K : ℕ} (hK : 2 ≤ K) : (0 : ℝ) < (K : ℝ) - 1 := by
-  have : (2 : ℝ) ≤ K := by exact_mod_cast hK
-  linarith
-
-/-! ### claims.EQUICORRELATED_SUM at the level of mean squares -/
+/-! ### the Gram identity at the level of mean squares -/
 
 section Claim
 
-variable {α : Type*} [MeasureSpace α] [IsProbabilityMeasure (volume : Measure α)]
+variable {α : Type*} [MeasureSpace α]
 
-/-- The generated statement `equicorrelated_sum_identity` with its v and c eliminated. -/
-theorem equicorrelated_coord {K : ℕ} (X : Fin K → α → ℝ) (hX : ∀ l, MemLp (X l) 2) :
-    (∫ ω, (∑ l, X l ω) ^ 2 = (∑ l, ∫ ω, X l ω ^ 2)
-        + ∑ l, ∑ l', (if l = l' then 0 else ∫ ω, X l ω * X l' ω)) ∧
-      ∑ l, ∑ l', (if l = l' then 0 else ∫ ω, X l ω * X l' ω) ≤ ((K : ℝ) - 1) * ∑ l, ∫ ω, X l ω ^ 2 := by
-  rcases Nat.lt_or_ge K 2 with hK | hK
-  · have hO : ∑ l : Fin K, ∑ l' : Fin K, (if l = l' then 0 else ∫ ω, X l ω * X l' ω) = 0 := by
-      have : Subsingleton (Fin K) := Fin.subsingleton_iff_le_one.2 (by omega)
-      exact Finset.sum_eq_zero fun l _ => Finset.sum_eq_zero fun l' _ => by
-        rw [Subsingleton.elim l l']
-        simp
-    obtain ⟨h1, -⟩ := equicorrelated_sum_identity_holds K (∑ l, ∫ ω, X l ω ^ 2) 0 X hX
-      (by
-        obtain rfl | rfl : K = 0 ∨ K = 1 := by omega
-        · simp
-        · simp)
-      (by rw [hO]; ring)
-    simp only [Ops.sumFin_eq_sum] at h1
-    rw [hO, h1]
-    obtain rfl | rfl : K = 0 ∨ K = 1 := by omega
-    · simp
-    · simp
-  · have hK1 := cast_sub_one_pos hK
-    have hK0 : (K : ℝ) ≠ 0 := by linarith
-    obtain ⟨h1, h2, -⟩ := equicorrelated_sum_identity_holds K ((∑ l, ∫ ω, X l ω ^ 2) / K)
-      ((∑ l, ∑ l', (if l = l' then 0 else ∫ ω, X l ω * X l' ω)) / (K * ((K : ℝ) - 1))) X hX
-      (by field_simp) (by field_simp)
-    simp only [Ops.sumFin_eq_sum] at h1
-    have e1 : (K : ℝ) * ((K : ℝ) - 1)
-        * ((∑ l, ∑ l', (if l = l' then 0 else ∫ ω, X l ω * X l' ω)) / (K * ((K : ℝ) - 1)))
-        = ∑ l, ∑ l', (if l = l' then 0 else ∫ ω, X l ω * X l' ω) := by field_simp
-    have e2 : (K : ℝ) * ((K : ℝ) - 1) * ((∑ l, ∫ ω, X l ω ^ 2) / K)
-        = ((K : ℝ) - 1) * ∑ l, ∫ ω, X l ω ^ 2 := by field_simp
-    have e3 : (K : ℝ) * ((∑ l, ∫ ω, X l ω ^ 2) / K) = ∑ l, ∫ ω, X l ω ^ 2 := by field_simp
-    exact ⟨by rw [h1, e1, e3], by rw [← e1, ← e2]; exact h2⟩
+/-- E (Σ_l X_l)² = Σ_l E X_l² + the off-diagonal cross sum, for L² variables. -/
+theorem sq_sum_integral {K : ℕ} (X : Fin K → α → ℝ) (hX : ∀ l, MemLp (X l) 2) :
+    ∫ ω, (∑ l, X l ω) ^ 2 = (∑ l, ∫ ω, X l ω ^ 2)
+      + ∑ l, ∑ l', (if l = l' then 0 else ∫ ω, X l ω * X l' ω) := by
+  have hpr : ∀ l l', Integrable (fun ω => X l ω * X l' ω) := fun l l' => (hX l).integrable_mul (hX l')
+  have e : (fun ω => (∑ l, X l ω) ^ 2) = fun ω => ∑ l, ∑ l', X l ω * X l' ω := by
+    funext ω
+    rw [sq, Finset.sum_mul_sum]
+  rw [e, integral_finsetSum _ fun l _ => integrable_finsetSum _ fun l' _ => hpr l l', ← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun l _ => ?_
+  rw [integral_finsetSum _ fun l' _ => hpr l l']
+  have hpt : ∀ l', ∫ ω, X l ω * X l' ω
+      = (if l = l' then ∫ ω, X l ω ^ 2 else 0) + (if l = l' then 0 else ∫ ω, X l ω * X l' ω) := fun l' => by
+    split_ifs with h
+    · subst h
+      simp only [sq, add_zero]
+    · rw [zero_add]
+  rw [Finset.sum_congr rfl fun l' _ => hpt l', Finset.sum_add_distrib, Finset.sum_ite_eq]
+  simp only [Finset.mem_univ, ↓reduceIte]
 
-/-- **claims.EQUICORRELATED_SUM for K random vectors with L² entries**: E ms(Σ_l Y_l) = Σ_l E ms(Y_l) + the
-    off-diagonal cross sum, which is at most (K - 1) times the diagonal (relative correlation ≤ 1). -/
-theorem equicorrelated_ms {n K : ℕ} (Y : Fin K → α → Fin n → ℝ) (hY : ∀ l i, MemLp (fun ω => Y l ω i) 2) :
-    (∫ ω, ms n (fun i => ∑ l, Y l ω i) = (∑ l, ∫ ω, ms n (Y l ω))
-        + ∑ l, ∑ l', (if l = l' then 0 else ∫ ω, crossN (Y l ω) (Y l' ω))) ∧
-      ∑ l, ∑ l', (if l = l' then 0 else ∫ ω, crossN (Y l ω) (Y l' ω))
-        ≤ ((K : ℝ) - 1) * ∑ l, ∫ ω, ms n (Y l ω) := by
+/-- E ms(Σ_l Y_l) = Σ_l E ms(Y_l) + the off-diagonal cross sum, for K random vectors with L² entries. -/
+theorem ms_sum_integral {n K : ℕ} (Y : Fin K → α → Fin n → ℝ) (hY : ∀ l i, MemLp (fun ω => Y l ω i) 2) :
+    ∫ ω, ms n (fun i => ∑ l, Y l ω i) = (∑ l, ∫ ω, ms n (Y l ω))
+      + ∑ l, ∑ l', (if l = l' then 0 else ∫ ω, crossN (Y l ω) (Y l' ω)) := by
   have hsq : ∀ i, Integrable (fun ω => (∑ l, Y l ω i) ^ 2) := fun i =>
     (memLp_finsetSum _ fun l _ => hY l i).integrable_sq
   have hsq1 : ∀ l i, Integrable (fun ω => Y l ω i ^ 2) := fun l i => (hY l i).integrable_sq
@@ -117,14 +91,9 @@ theorem equicorrelated_ms {n K : ℕ} (Y : Fin K → α → Fin n → ℝ) (hY :
     symm
     rw [Finset.sum_comm]
     exact Finset.sum_congr rfl fun l _ => Finset.sum_comm
-  have h1 := fun i => equicorrelated_coord (fun l ω => Y l ω i) (fun l => hY l i)
-  rw [eQ, eDs, eXs]
-  constructor
-  · rw [← add_div, ← Finset.sum_add_distrib]
-    congr 1
-    exact Finset.sum_congr rfl fun i _ => (h1 i).1
-  · rw [← mul_div_assoc, Finset.mul_sum]
-    exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => (h1 i).2) (Nat.cast_nonneg n)
+  rw [eQ, eDs, eXs, ← add_div, ← Finset.sum_add_distrib]
+  congr 1
+  exact Finset.sum_congr rfl fun i _ => sq_sum_integral (fun l ω => Y l ω i) fun l => hY l i
 
 end Claim
 
@@ -193,10 +162,9 @@ theorem integrable_ind_crossN {f g : α → Fin n → ℝ} (hf : ∀ i, MemLp (E
 theorem poolD_nonneg (E : Set α) (j : ℕ) (v : ℕ → α → Fin n → ℝ) : 0 ≤ poolD E j v :=
   Finset.sum_nonneg fun _ _ => integral_nonneg fun _ => Set.indicator_nonneg (fun _ _ => ms_nonneg _ _) _
 
-/-- **The pooled Gram identity, from claims.EQUICORRELATED_SUM**: Q = D + X, and X ≤ (j - 1) D. -/
-theorem pool_gram [IsProbabilityMeasure (volume : Measure α)] (hv : PoolReg E j v) :
-    poolQ E j v = poolD E j v + poolX E j v v ∧ poolX E j v v ≤ ((j : ℝ) - 1) * poolD E j v := by
-  have h := equicorrelated_ms (fun (l : Fin j) ω i => E.indicator (fun ω => v l ω i) ω) fun l i => hv l l.2 i
+/-- **The pooled Gram identity**: Q = D + X. -/
+theorem pool_gram (hv : PoolReg E j v) : poolQ E j v = poolD E j v + poolX E j v v := by
+  have h := ms_sum_integral (fun (l : Fin j) ω i => E.indicator (fun ω => v l ω i) ω) fun l i => hv l l.2 i
   have eQ : (fun ω => ms n (fun i => ∑ l : Fin j, E.indicator (fun ω => v l ω i) ω))
       = E.indicator (fun ω => ms n (fun i => ∑ l ∈ range j, v l ω i)) := by
     funext ω
@@ -222,13 +190,6 @@ theorem pool_gram [IsProbabilityMeasure (volume : Measure α)] (hv : PoolReg E j
   rw [eD, eX, eQ] at h
   exact h
 
-theorem integrable_ind_ms (hv : PoolReg E j v) {l : ℕ} (hl : l < j) :
-    Integrable (E.indicator fun ω => ms n (v l ω)) := by
-  have e : (E.indicator fun ω => ms n (v l ω)) = E.indicator fun ω => crossN (v l ω) (v l ω) := by
-    simp only [crossN_self]
-  rw [e]
-  exact integrable_ind_crossN (hv l hl) (hv l hl)
-
 theorem integrable_ind_ms_sum (hv : PoolReg E j v) :
     Integrable (E.indicator fun ω => ms n (fun i => ∑ l ∈ range j, v l ω i)) := by
   have e : (E.indicator fun ω => ms n (fun i => ∑ l ∈ range j, v l ω i))
@@ -241,15 +202,6 @@ theorem integrable_ind_ms_sum (hv : PoolReg E j v) :
   exact (integrable_finsetSum _ fun i _ =>
     (memLp_finsetSum (range j) fun l hl => hv l (Finset.mem_range.1 hl) i).integrable_sq).div_const _
 
-theorem ms_sub_le (n : ℕ) (x y : Fin n → ℝ) : ms n (fun i => x i - y i) ≤ 2 * ms n x + 2 * ms n y := by
-  have h := ms_add2 n x (fun i => -1 * y i)
-  rw [ms_smul] at h
-  have e : (fun i => x i + -1 * y i) = fun i => x i - y i := by
-    funext i
-    ring
-  rw [e] at h
-  linarith
-
 /-- Q_b ≤ 2 Q_(a+b) + 2 Q_a. -/
 theorem poolQ_le_two {a b : ℕ → α → Fin n → ℝ} (ha : PoolReg E j a) (hb : PoolReg E j b) :
     poolQ E j b ≤ 2 * poolQ E j (fun l ω i => a l ω i + b l ω i) + 2 * poolQ E j a := by
@@ -258,14 +210,14 @@ theorem poolQ_le_two {a b : ℕ → α → Fin n → ℝ} (ha : PoolReg E j a) (
         + 2 * E.indicator (fun ω => ms n (fun i => ∑ l ∈ range j, a l ω i)) ω := fun ω => by
     by_cases h : ω ∈ E
     · simp only [Set.indicator_of_mem h]
-      have h1 := ms_sub_le n (fun i => ∑ l ∈ range j, (a l ω i + b l ω i)) (fun i => ∑ l ∈ range j, a l ω i)
+      have h1 := TrainedAttn.ms_sub n (fun i => ∑ l ∈ range j, (a l ω i + b l ω i)) (fun i => ∑ l ∈ range j, a l ω i)
       have e : (fun i => ∑ l ∈ range j, (a l ω i + b l ω i) - ∑ l ∈ range j, a l ω i)
           = fun i => ∑ l ∈ range j, b l ω i := by
         funext i
         rw [Finset.sum_add_distrib]
         ring
       rw [e] at h1
-      exact h1
+      linarith
     · simp only [Set.indicator_of_notMem h, mul_zero, add_zero, le_refl]
   have i1 : Integrable fun ω => 2 * E.indicator (fun ω => ms n (fun i => ∑ l ∈ range j, (a l ω i + b l ω i))) ω :=
     (integrable_ind_ms_sum (ha.add hb)).const_mul 2
@@ -279,10 +231,10 @@ theorem poolQ_le_two {a b : ℕ → α → Fin n → ℝ} (ha : PoolReg E j a) (
 
 
 /-- **A coherent part forces the sum**: Q_(a+b) ≥ F / 2 - Q_a when b's pooled off-diagonal cross sum is at least F. -/
-theorem pool_sum_ge [IsProbabilityMeasure (volume : Measure α)] {a b : ℕ → α → Fin n → ℝ} (ha : PoolReg E j a)
+theorem pool_sum_ge {a b : ℕ → α → Fin n → ℝ} (ha : PoolReg E j a)
     (hb : PoolReg E j b) {F : ℝ} (hF : F ≤ poolX E j b b) :
     F / 2 - poolQ E j a ≤ poolQ E j (fun l ω i => a l ω i + b l ω i) := by
-  have h1 := (pool_gram hb).1
+  have h1 := pool_gram hb
   have h2 := poolQ_le_two ha hb
   have h3 := poolD_nonneg E j b
   linarith
@@ -379,7 +331,7 @@ theorem ms_db_prop_le (heps : 0 ≤ M.eps) {N : ℝ} {ω : Ω N} {l : ℕ} {gA s
       funext i
       simp [du, bdu, normChg, inGrown]
     rw [e]
-    have h1 := ms_sub_le (n N) (Ops.rmsnorm M.eps fun j => M.xs N ω l j + M.ss N ω l j) (Ops.rmsnorm M.eps (M.xs N ω l))
+    have h1 := TrainedAttn.ms_sub (n N) (Ops.rmsnorm M.eps fun j => M.xs N ω l j + M.ss N ω l j) (Ops.rmsnorm M.eps (M.xs N ω l))
     have h2 := ms_rmsnorm_le (n N) M.eps heps (fun j => M.xs N ω l j + M.ss N ω l j)
     have h3 := ms_rmsnorm_le (n N) M.eps heps (M.xs N ω l)
     linarith
@@ -451,7 +403,8 @@ theorem stream_change_ge {N : ℝ} {L : ℕ} (hp : PoolReg (E N) L (M.propFam N)
     have h := integral_mono hint i12 fun ω => by
       by_cases h : ω ∈ E N
       · simp only [Set.indicator_of_mem h]
-        exact ms_sub_le _ _ _
+        have := TrainedAttn.ms_sub (n N) (M.ss N ω L) (M.ss N ω 0)
+        linarith
       · simp only [Set.indicator_of_notMem h, mul_zero, add_zero, le_refl]
     rw [integral_add i1 i2, integral_const_mul, integral_const_mul] at h
     exact h

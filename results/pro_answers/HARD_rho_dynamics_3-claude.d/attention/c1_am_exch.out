@@ -1,0 +1,21 @@
+== am L=4 S=4 n=256 seeds=12  frozen: mean rho_1 0.2590 sd 0.0171
+   hidden eps c/n, eta .5           rho_1 mean 0.2591 sd 0.0171 | paired diff vs frozen: mean +0.00010 sd 0.00008 max|.| 0.00022 | centred-logit rms 0.0399
+   shipped eps c n^-1.5, eta .5     rho_1 mean 0.2596 sd 0.0172 | paired diff vs frozen: mean +0.00058 sd 0.00049 max|.| 0.00142 | centred-logit rms 0.0719
+   shipped eps, eta 2               rho_1 mean 0.2605 sd 0.0173 | paired diff vs frozen: mean +0.00147 sd 0.00183 max|.| 0.00423 | centred-logit rms 0.2409
+   sign, eta .5                     rho_1 mean 0.2600 sd 0.0172 | paired diff vs frozen: mean +0.00100 sd 0.00099 max|.| 0.00274 | centred-logit rms 0.1421
+   sign, eta 2                      rho_1 mean 0.2595 sd 0.0177 | paired diff vs frozen: mean +0.00049 sd 0.00371 max|.| 0.00600 | centred-logit rms 0.5389
+   t=0s
+== am L=4 S=4 n=1024 seeds=12  frozen: mean rho_1 0.2551 sd 0.0130
+   hidden eps c/n, eta .5           rho_1 mean 0.2552 sd 0.0130 | paired diff vs frozen: mean +0.00002 sd 0.00003 max|.| 0.00008 | centred-logit rms 0.0197
+   shipped eps c n^-1.5, eta .5     rho_1 mean 0.2554 sd 0.0130 | paired diff vs frozen: mean +0.00028 sd 0.00033 max|.| 0.00083 | centred-logit rms 0.0553
+   shipped eps, eta 2               rho_1 mean 0.2556 sd 0.0130 | paired diff vs frozen: mean +0.00049 sd 0.00122 max|.| 0.00230 | centred-logit rms 0.2083
+   sign, eta .5                     rho_1 mean 0.2556 sd 0.0130 | paired diff vs frozen: mean +0.00042 sd 0.00073 max|.| 0.00139 | centred-logit rms 0.1359
+   sign, eta 2                      rho_1 mean 0.2533 sd 0.0131 | paired diff vs frozen: mean -0.00181 sd 0.00258 max|.| 0.00799 | centred-logit rms 0.5338
+   t=8s
+== am L=4 S=4 n=4096 seeds=8  frozen: mean rho_1 0.2563 sd 0.0050
+   hidden eps c/n, eta .5           rho_1 mean 0.2563 sd 0.0050 | paired diff vs frozen: mean +0.00001 sd 0.00000 max|.| 0.00002 | centred-logit rms 0.0088
+   shipped eps c n^-1.5, eta .5     rho_1 mean 0.2565 sd 0.0051 | paired diff vs frozen: mean +0.00021 sd 0.00010 max|.| 0.00039 | centred-logit rms 0.0562
+   shipped eps, eta 2               rho_1 mean 0.2564 sd 0.0052 | paired diff vs frozen: mean +0.00012 sd 0.00048 max|.| 0.00078 | centred-logit rms 0.2217
+   sign, eta .5                     rho_1 mean 0.2566 sd 0.0051 | paired diff vs frozen: mean +0.00029 sd 0.00023 max|.| 0.00057 | centred-logit rms 0.1342
+   sign, eta 2                      rho_1 mean 0.2542 sd 0.0057 | paired diff vs frozen: mean -0.00207 sd 0.00113 max|.| 0.00361 | centred-logit rms 0.5326
+   t=158s

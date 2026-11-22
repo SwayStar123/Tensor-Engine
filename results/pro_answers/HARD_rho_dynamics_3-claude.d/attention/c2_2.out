@@ -1,0 +1,9 @@
+predicted law of M (block 1): rms entry 0.2172
+shipped exponent, e0 = 1: predicted centred-logit rms: mean 0.0774, sd over M 0.0162, quantiles 10/50/90% [0.0554, 0.0785, 0.0966]
+   measured n=256, 48 seeds: centred-logit rms mean 0.0878 (se 0.0035), sd 0.0244; rms entry of M 0.2246  t=26s
+   measured n=1024, 48 seeds: centred-logit rms mean 0.0798 (se 0.0028), sd 0.0194; rms entry of M 0.1994  t=31s
+   measured n=4096, 16 seeds: centred-logit rms mean 0.0823 (se 0.0039), sd 0.0157; rms entry of M 0.2237  t=72s
+exact sign: predicted centred-logit rms: mean 0.1713, sd over M 0.0050, quantiles 10/50/90% [0.1648, 0.1716, 0.1773]
+   measured n=256, 48 seeds: centred-logit rms mean 0.1771 (se 0.0029), sd 0.0204; rms entry of M 0.2246  t=94s
+   measured n=1024, 48 seeds: centred-logit rms mean 0.1759 (se 0.0016), sd 0.0112; rms entry of M 0.1994  t=97s
+   measured n=4096, 16 seeds: centred-logit rms mean 0.1718 (se 0.0021), sd 0.0084; rms entry of M 0.2237  t=137s

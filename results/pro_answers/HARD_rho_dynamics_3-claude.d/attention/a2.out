@@ -1,0 +1,9 @@
+recursion A.1: rho_1 = 0.23588  (L=16, c0=1.5, rhobar_0=0.475)
+chi=(1.0, 1.0, 1.0, 1.0) (mean +1.000) n=500: mean 0.2338 sd 0.0062  (mean - recursion)/se = -0.8  t=13s
+chi=(1.0, 1.0, 1.0, 1.0) (mean +1.000) n=1000: mean 0.2369 sd 0.0048  (mean - recursion)/se = +0.5  t=25s
+chi=(1.0, 1.0, 1.0, 1.0) (mean +1.000) n=2000: mean 0.2373 sd 0.0042  (mean - recursion)/se = +0.8  t=40s
+chi=(1.0, 1.0, 1.0, 1.0) (mean +1.000) n=4000: mean 0.2358 sd 0.0016  (mean - recursion)/se = -0.1  t=93s
+chi=(1.0, -0.5, 2.0, 1.0) (mean +0.875) n=500: mean 0.2337 sd 0.0066  (mean - recursion)/se = -0.8  t=94s
+chi=(1.0, -0.5, 2.0, 1.0) (mean +0.875) n=2000: mean 0.2376 sd 0.0042  (mean - recursion)/se = +1.0  t=102s
+chi=(3.0, -1.0, -1.0, -0.5) (mean +0.125) n=500: mean 0.2370 sd 0.0116  (mean - recursion)/se = +0.2  t=102s
+chi=(3.0, -1.0, -1.0, -0.5) (mean +0.125) n=2000: mean 0.2381 sd 0.0096  (mean - recursion)/se = +0.6  t=120s

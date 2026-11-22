@@ -1,0 +1,7 @@
+360 configurations
+max over configs of max_l(nu_l, mu_l) (must be <= 0): 0.0
+min rho1 / c1_eps (must be >= 1): 744.7788074541779
+min |<r,sum U>| / bound (>= 1): 4.21958358249918
+min tau_l / bound (>= 1): 2.941122127895049
+min E[D_l D_l'] / bound (>= 1): 13.374544204071029
+min C_d / diag (>= 1): 6.904359945759326  min diag / (sigma1^2 sigma2^2/(4 pi)) [Lemma 3e lower bound, >= 1]: 6.283251737315735

@@ -1,0 +1,23 @@
+standard error of each sbar below: 0.0005
+S=3 exch .3, chi=(1,-.2992,-.2992): sbar = -0.0002, mean chi = +0.1339
+S=3 iid, chi=(2,-1,-1): sbar = -0.1562, mean chi = +0.0000
+S=3 exch .3, chi=(2,-1,-1): sbar = -0.1258, mean chi = +0.0000
+S=2 exch .3, chi=(1,-1): sbar = +0.0001, mean chi = +0.0000
+S=2 exch .3, chi=(1,-.3): sbar = +0.2020, mean chi = +0.3500
+S=2 exch .3, chi=(1,1): sbar = +0.7012, mean chi = +1.0000
+S=3 exch .3, chi=(1,1,1): sbar = +0.8021, mean chi = +1.0000
+root of sbar(1,-b,-b), S=3 exch .3: b = 0.2989 (mean chi = +0.1341)
+   same root at kernel correlation 0.0: b = 0.2009
+   same root at kernel correlation 0.6: b = 0.3893
+generic chi (iid N(0,1) entries, iid positions), 200 draws, 20000 samples each (se .007): median |sbar|, fraction |sbar| < .05
+   S=8: median 0.378, 10% quantile 0.065, fraction < .05: 0.070
+   S=64: median 0.353, 10% quantile 0.050, fraction < .05: 0.100
+   S=512: median 0.398, 10% quantile 0.068, fraction < .05: 0.075
+vector read: g(d) on the read's span (S=4, exch .3), 1e6 samples per d (se .001)
+   span{(1,-1,0,0),(0,0,1,-1)}: max |g(d)| over 20 d = 0.0008  (g = 0 identically: swap 1<->2 and 3<->4)
+   same span, E_d g(d)^2 = -0.00001
+   random rank-2 span #0: E_d g(d)^2 = 0.4401
+   random rank-2 span #1: E_d g(d)^2 = 0.0367
+   random rank-2 span #2: E_d g(d)^2 = 0.2287
+   softmax cross-entropy at zero logits, V=6, targets [0, 1, 0, 2] (columns of unused outputs are positive): rank 3, E_d g(d)^2 = 0.2710
+   V=2, targets (0,1,0,1) (rank 1, d ~ (1,-1,1,-1)): E_d g(d)^2 = -0.00001
