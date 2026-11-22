@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Assignment, Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                                       KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
@@ -340,6 +341,26 @@ def test_first_steps_keeps_identity_assignments_and_unpicklable_inputs_serial():
         assert first_steps(model, assignment, workers=2, **options) == expected
         g.ops[0].attrs["unused"] = Lock()
         assert first_steps(model, SGD, workers=2, **options) == expected
+
+
+@pytest.mark.parametrize(("fn", "params", "registered"), [
+    ("runtime_tanh", {}, "runtime_tanh"),
+    ("tanh", {}, "tanh"),
+    ("leaky_relu", {"negative_slope": 0.2}, "leaky_relu@0.2"),
+], ids=["added", "overridden", "family-member"])
+def test_first_steps_keeps_runtime_activations_serial(monkeypatch, fn, params, registered):
+    base = ACTIVATIONS["tanh" if fn == "runtime_tanh" else registered]
+    monkeypatch.setitem(ACTIVATIONS, registered, replace(base, numpy=lambda x: base.numpy(x)))
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), fn, **params)
+    h = g.linear(h, n, "W_h")
+    g.loss(g.linear(h, g.dim("out"), "W_out", zero_init=True))
+    model = _model(g, SGD, MLP_BASE)
+    with patch.object(kappa, "ProcessPoolExecutor", side_effect=AssertionError("expected serial groups")):
+        found = first_steps(model, SGD, betas=DEFAULT_BETAS, batch=2, seq_len=1, data=DataLaw.zipf(8), replicas=2,
+                            virtual=4, groups={"W_in", "W_h"}, workers=2)
+    assert found == dict.fromkeys(("W_in", "W_h"), Undetermined(kappa._NO_MOVE))
 
 
 def test_a_normaliser_of_a_vanishing_input_is_refused():
@@ -928,7 +949,7 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     seen, screened = [], []
     stated = () if doubling_score is None else (FIXED_EPS_PARTICLES,)
 
-    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step, *, geometry):
+    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
         seen.append((virtual, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3

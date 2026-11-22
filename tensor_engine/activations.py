@@ -516,6 +516,14 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        lipschitz_claim="ACT_SQRT_LIPSCHITZ", backward_claim="ACT_SQRT_BACKWARD",
                        gaussian_mean_nonzero=True, floored=True),
 })
+_BUILTIN_ACTIVATIONS = dict(ACTIVATIONS)
+
+
+def is_builtin(fn: str) -> bool:
+    """Whether the key still uses its import-time entry or an unchanged built-in family's generated member."""
+    base = fn.partition("@")[0]
+    return (base in _BUILTIN_ACTIVATIONS and ACTIVATIONS.get(base) is _BUILTIN_ACTIVATIONS[base]
+            and ACTIVATIONS.get(fn) is _BUILTIN_ACTIVATIONS.get(fn))
 
 
 @dataclass(frozen=True)

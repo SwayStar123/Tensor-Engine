@@ -52,6 +52,7 @@ import numpy as np
 import torch
 from scipy import optimize, stats
 
+from ..activations import is_builtin
 from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                            KAPPA_STEP_EXPANSION, DataLaw, Stated)
 from ..calculus import Chain
@@ -65,6 +66,7 @@ from ..torch_ops import ENCODINGS
 from ..torch_optim import DEFAULT_EPS
 from ..param_geometry import param_geometry
 from ..primitives import of
+from ..primitives.act import executed as executed_activation
 from ..primitives.base import PARAM
 from ..primitives.linear import executes_plain_linear
 from ..solve import upstream_params
@@ -951,6 +953,9 @@ def _worker_inputs(model, options):
         return None
     try:
         if not _plain_cpu_context() or _in_engine_scope():
+            return None
+        if any(not (is_builtin(op.attrs["fn"]) and is_builtin(executed_activation(op)))
+               for op in model.graph.ops if op.kind == "act"):
             return None
         buf = io.BytesIO()
         _InputPickler(buf, protocol=pickle.HIGHEST_PROTOCOL).dump((_WorkerModel(model), options))
