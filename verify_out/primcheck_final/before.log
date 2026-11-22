@@ -1,0 +1,205 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [181 items]
+
+........................................................................ [ 39%]
+........................................................................ [ 79%]
+.....................................                                    [100%]
+=============================== warnings summary ===============================
+tests/test_lean_differential_attention.py::test_softmax_jacobian_vector_product
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/user/Tensor-Engine/verify_out/primcheck_final/before.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 15
+============================== slowest durations ===============================
+698.25s call     tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+507.29s call     tests/test_primcheck_coverage_b.py::test_checked_replays
+249.61s call     tests/test_primcheck_coverage_a.py::test_checked_replays
+209.01s call     tests/test_primcheck_coverage.py::test_witnesses_come_only_from_checked_queries
+105.78s setup    tests/test_primcheck_coverage.py::test_real_formula_cannot_replace_primcheck_call
+94.54s call     tests/test_primcheck_coverage.py::test_constructed_rhs_instances_are_not_erased
+89.30s setup    tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-False-0]
+88.57s call     tests/test_primcheck_coverage.py::test_constructed_instances_are_refused_with_an_abstract_scalar
+85.59s call     tests/test_primcheck_coverage.py::test_erased_arguments_do_not_earn_executable_coverage[proof-argument]
+83.35s call     tests/test_primcheck_coverage.py::test_bundled_hypothesis_cannot_certify_coverage
+83.33s call     tests/test_primcheck_coverage.py::test_constructed_arithmetic_instances_cannot_certify_coverage
+82.08s call     tests/test_primcheck_coverage.py::test_unknown_rhs_operation_blocks_composition
+80.53s call     tests/test_primcheck_coverage.py::test_rejects_elaborated_ambient_hypotheses[namespace Ambient-end Ambient]
+77.90s call     tests/test_primcheck_coverage.py::test_erased_arguments_do_not_earn_executable_coverage[type-argument]
+77.71s call     tests/test_primcheck_coverage.py::test_erased_arguments_do_not_earn_executable_coverage[local-proof]
+77.11s call     tests/test_primcheck_coverage.py::test_rejects_elaborated_ambient_hypotheses[namespace Ambient\nsection-end\nend Ambient]
+76.88s call     tests/test_primcheck_coverage.py::test_references_without_observable_execution_do_not_earn_coverage[uncalled-lambda]
+76.28s call     tests/test_primcheck_coverage.py::test_rejects_decoys_and_local_shadowing[receiver]
+72.34s call     tests/test_primcheck_coverage.py::test_real_formula_cannot_replace_primcheck_call
+72.20s call     tests/test_primcheck_coverage.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX (id u) w-gainMul u w-rfl-specialized_parameter]
+70.24s call     tests/test_primcheck_coverage.py::test_function_valued_compositions_are_parametric[coordinate]
+69.02s call     tests/test_primcheck_coverage.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u u-gainMul u u-rfl-repeated_parameter]
+68.85s call     tests/test_primcheck_coverage.py::test_unconditional_composition_closure_is_independent_of_binder_spelling
+67.65s call     tests/test_primcheck_coverage.py::test_rejects_decoys_and_local_shadowing[namespace]
+67.62s call     tests/test_primcheck_coverage.py::test_additional_polymorphic_context_is_refused
+67.46s call     tests/test_primcheck_coverage.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u w-gainMul u w-sorry-unfinished_proof]
+67.23s call     tests/test_primcheck_coverage.py::test_rejects_decoys_and_local_shadowing[projection]
+66.71s call     tests/test_primcheck_coverage.py::test_nonstandard_axioms_are_refused[native-decide]
+66.62s call     tests/test_primcheck_coverage.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u w-gainVjpX u w-rfl-uncovered_rhs:['TensorEngine.Ops.gainVjpX']]
+66.58s call     tests/test_primcheck_coverage.py::test_polymorphic_decoy_theorem_cannot_certify_shipped_namesake
+66.12s call     tests/test_primcheck_coverage.py::test_runtime_helpers_and_receiver_calls_earn_coverage
+65.88s call     tests/test_primcheck_coverage.py::test_nonstandard_axioms_are_refused[declared-axiom]
+65.77s call     tests/test_primcheck_coverage.py::test_rejects_elaborated_ambient_hypotheses[section-end]
+65.55s call     tests/test_primcheck_coverage.py::test_function_valued_compositions_are_parametric[whole-function]
+64.22s call     tests/test_primcheck_coverage.py::test_rejects_decoys_and_local_shadowing[opened-namespace]
+64.02s call     tests/test_primcheck_coverage.py::test_references_without_observable_execution_do_not_earn_coverage[discarded-result]
+63.87s call     tests/test_primcheck_coverage.py::test_references_without_observable_execution_do_not_earn_coverage[unqueried-branch]
+63.77s call     tests/test_primcheck_coverage.py::test_rejects_decoys_and_local_shadowing[local-let]
+63.60s call     tests/test_primcheck_coverage.py::test_rejects_decoys_and_local_shadowing[unused]
+62.60s call     tests/test_primcheck_coverage.py::test_rejects_decoys_and_local_shadowing[local-binder]
+62.54s call     tests/test_primcheck_coverage.py::test_references_without_observable_execution_do_not_earn_coverage[cancelled-result]
+62.46s call     tests/test_primcheck_coverage.py::test_invoked_lambda_has_an_observable_witness
+32.21s call     tests/test_shard.py::test_the_shard_option_collects_what_select_shard_selects[selection0]
+21.58s call     tests/test_lean_differential_sinkhorn.py::test_sinkhorn_forward
+14.49s call     tests/test_shard.py::test_the_shard_option_collects_what_select_shard_selects[selection1]
+9.48s call     tests/test_shard.py::test_an_error_outside_the_call_of_the_expected_test_refuses_the_write[setup]
+9.29s call     tests/test_shard.py::test_an_expected_failure_that_passed_refuses_the_write
+8.81s call     tests/test_shard.py::test_shards_partition_the_collection_into_whole_files[3-selection3]
+8.62s call     tests/test_shard.py::test_a_test_that_never_reported_refuses_the_write
+8.38s call     tests/test_primcheck_coverage.py::test_uncalled_main_dispatch_is_refused
+8.27s call     tests/test_shard.py::test_an_error_outside_the_call_of_the_expected_test_refuses_the_write[teardown]
+8.22s call     tests/test_shard.py::test_a_failure_refuses_the_write_without_expectations
+7.87s call     tests/test_shard.py::test_the_table_is_written_when_the_failures_are_exactly_the_expected_ones
+7.45s call     tests/test_shard.py::test_an_unexpected_failure_refuses_the_write
+6.82s call     tests/test_shard.py::test_a_crashed_worker_and_a_lost_test_both_refuse_the_write
+6.25s call     tests/test_shard.py::test_a_crashed_test_fails_once_and_the_rest_of_its_scope_still_runs
+5.82s call     tests/test_shard.py::test_light_workers_overlap_the_heavy_file_only_when_the_budget_allows[waits]
+5.78s call     tests/test_shard.py::test_a_reader_in_any_file_goes_out_last_under_xdist
+5.30s call     tests/test_shard.py::test_light_workers_overlap_the_heavy_file_only_when_the_budget_allows[overlaps]
+5.25s call     tests/test_shard.py::test_the_readers_in_any_files_share_the_shard_their_unit_lands_in
+5.04s call     tests/test_shard.py::test_heavy_files_run_largest_first_and_complete_runs_write_file_times
+4.86s call     tests/test_shard.py::test_peaks_are_measured_per_file_and_keep_unmeasured_entries[xdist]
+3.20s call     tests/test_shard.py::test_a_shard_writes_the_times_of_its_own_files_and_keeps_the_others
+3.10s call     tests/test_primcheck_coverage_c.py::test_checked_replays
+2.95s call     tests/test_shard.py::test_peaks_are_measured_per_file_and_keep_unmeasured_entries[serial]
+2.71s call     tests/test_shard.py::test_a_file_whose_collection_was_skipped_or_failed_refuses_to_shard
+2.44s call     tests/test_shard.py::test_the_shard_option_assigns_readers_before_deselection[selection1]
+2.29s call     tests/test_shard.py::test_the_shard_option_assigns_readers_before_deselection[selection0]
+1.77s setup    tests/test_lean_differential_sinkhorn.py::test_sinkhorn_forward
+1.54s call     tests/test_lean_differential_elementwise.py::test_gelu_against_high_precision
+1.37s setup    tests/test_lean_differential_elementwise.py::test_activation_forward
+1.35s setup    tests/test_lean_differential_hyper_residual.py::test_hyper_update
+1.13s setup    tests/test_lean_differential_linear.py::test_linear_backward_is_autograd_of_linear
+1.11s setup    tests/test_lean_differential_attention.py::test_contract_backward
+0.93s setup    tests/test_lean_differential_norm.py::test_l2norm_forward
+0.89s setup    tests/test_lean_differential_route.py::test_route
+0.89s setup    tests/test_lean_differential_updates.py::test_coefficients_bit_exact
+0.48s call     tests/test_lean_differential_linear.py::test_linear_backward_is_autograd_of_linear
+0.32s call     tests/test_shard.py::test_the_real_readers_share_one_shard[7]
+0.27s call     tests/test_lean_differential_elementwise.py::test_activation_backward
+0.21s call     tests/test_shard.py::test_the_real_readers_share_one_shard[4]
+0.17s call     tests/test_shard.py::test_shards_partition_the_collection_into_whole_files[3-selection1]
+0.17s call     tests/test_shard.py::test_the_real_readers_share_one_shard[3]
+0.15s call     tests/test_shard.py::test_shards_partition_the_collection_into_whole_files[3-selection2]
+0.14s call     tests/test_lean_differential_elementwise.py::test_gelu_dense
+0.14s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-False-2]
+0.14s call     tests/test_shard.py::test_the_real_readers_share_one_shard[2]
+0.14s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-False-1]
+0.12s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-True-2]
+0.12s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-False-0]
+0.12s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-True-1]
+0.11s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-True-0]
+0.11s call     tests/test_lean_differential_attention.py::test_softmax_jacobian_vector_product
+0.08s call     tests/test_shard.py::test_shards_partition_the_collection_into_whole_files[1-selection0]
+0.07s call     tests/test_lean_differential_attention.py::test_contract_backward
+0.07s call     tests/test_shard.py::test_write_file_times_refuses_reduced_replicas
+0.06s call     tests/test_shard.py::test_expect_failure_without_write_file_times_is_a_usage_error
+0.06s call     tests/test_lean_differential.py::test_rmsnorm
+0.05s call     tests/test_lean_differential_attention.py::test_softmax_backward
+0.04s call     tests/test_lean_differential_norm.py::test_layernorm_backward
+0.03s call     tests/test_lean_differential_elementwise.py::test_every_registry_backward_map
+0.03s call     tests/test_lean_differential_attention.py::test_sink_softmax_forward_and_backward
+0.03s call     tests/test_lean_differential_updates.py::test_adam_update
+0.03s call     tests/test_lean_differential.py::test_linear
+0.03s call     tests/test_lean_differential_attention.py::test_depth_read_forward
+0.03s call     tests/test_lean_differential_updates.py::test_singular_values_in_proved_band
+0.03s call     tests/test_lean_differential_route.py::test_route
+0.02s call     tests/test_lean_differential_hyper_residual.py::test_hyper_update
+0.02s setup    tests/test_primcheck_coverage_a.py::test_checked_replays
+0.02s setup    tests/test_primcheck_coverage.py::test_erased_arguments_do_not_earn_executable_coverage[local-proof]
+0.02s call     tests/test_lean_differential_elementwise.py::test_concat_and_expand
+0.02s call     tests/test_lean_differential_attention.py::test_unmasked_sink_softmax_rows_are_the_last_causal_row
+0.02s call     tests/test_lean_differential_updates.py::test_orthogonalise
+0.02s call     tests/test_lean_differential_norm.py::test_l2norm_forward
+0.02s call     tests/test_lean_differential_updates.py::test_adam_exposes_semantics
+0.02s call     tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.2]
+0.02s call     tests/test_lean_differential_norm.py::test_l2norm_backward
+0.02s call     tests/test_lean_differential_elementwise.py::test_scatter
+0.02s setup    tests/test_primcheck_coverage_b.py::test_checked_replays
+0.02s setup    tests/test_primcheck_coverage_c.py::test_checked_replays
+0.02s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1.0-False-batch]
+0.02s call     tests/test_lean_differential_elementwise.py::test_activation_forward
+0.02s call     tests/test_lean_differential_elementwise.py::test_flat_edged_activations
+0.02s call     tests/test_lean_differential_recurrence.py::test_short_conv_forward
+0.02s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-False-0]
+0.02s call     tests/test_shard.py::test_a_scope_weighs_the_classes_of_the_collected_tests_of_its_files
+0.02s call     tests/test_lean_differential_elementwise.py::test_edge_activations_backward
+0.01s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1.0-True-group]
+0.01s call     tests/test_lean_differential_elementwise.py::test_abs_and_exp_backward
+0.01s call     tests/test_lean_differential.py::test_contract_softmax_attend
+0.01s setup    tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+0.01s setup    tests/test_primcheck_coverage.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u w-gainVjpX u w-rfl-uncovered_rhs:['TensorEngine.Ops.gainVjpX']]
+0.01s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1e-06-False-group]
+0.01s call     tests/test_lean_differential_attention.py::test_pool_forward
+0.01s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1.0-False-group]
+0.01s call     tests/test_lean_differential.py::test_rope
+0.01s call     tests/test_lean_differential_norm.py::test_rmsnorm_backward
+0.01s call     tests/test_lean_differential_elementwise.py::test_gate_activations_backward
+0.01s call     tests/test_lean_differential_updates.py::test_coefficients_bit_exact
+0.01s call     tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.01]
+0.01s call     tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.5]
+0.01s call     tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.999]
+0.01s setup    tests/test_lean_differential_linear.py::test_linear_weight_backward
+0.01s call     tests/test_lean_differential_elementwise.py::test_normalized_residual
+0.01s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1e-06-False-batch]
+0.01s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-True-2]
+0.01s call     tests/test_shard.py::test_a_crashed_workers_finished_scopes_are_not_handed_out_again
+0.01s call     tests/test_lean_differential_attention.py::test_softmax_backward_uniform
+0.01s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1.0-True-batch]
+0.01s call     tests/test_lean_differential_hyper_residual.py::test_hyper_residual_is_unit_factor
+0.01s call     tests/test_shard.py::test_a_crashed_heavy_scope_is_reassigned_only_when_it_fits[waits]
+0.01s call     tests/test_shard.py::test_waiting_workers_start_as_heavy_files_finish
+0.01s call     tests/test_lean_differential_linear.py::test_linear_backward_distinguishes_the_transpose
+0.01s call     tests/test_lean_differential_elementwise.py::test_gate_activations_forward
+0.01s call     tests/test_lean_differential_attention.py::test_attend_backward
+0.01s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-True-0]
+0.01s call     tests/test_shard.py::test_the_reader_files_go_out_after_every_other_scope_longest_first_among_them
+0.01s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1e-06-True-batch]
+0.01s call     tests/test_lean_differential_elementwise.py::test_bias_gain_scale_mul_offset
+0.01s call     tests/test_lean_differential_elementwise.py::test_normalized_residual_backward
+0.01s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-False-1]
+0.01s call     tests/test_shard.py::test_a_shard_skips_the_expected_failures_of_the_other_shards_files[other-shard]
+0.01s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-False-2]
+0.01s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1e-06-True-group]
+0.01s call     tests/test_lean_differential_norm.py::test_layernorm_forward
+0.01s call     tests/test_lean_differential_elementwise.py::test_lerp
+0.01s call     tests/test_lean_differential_elementwise.py::test_broadcast_backward
+0.01s call     tests/test_shard.py::test_a_shard_skips_the_expected_failures_of_the_other_shards_files[not-a-suite-file]
+0.01s call     tests/test_lean_differential_updates.py::test_orthogonalise_function_wrapper
+0.01s call     tests/test_shard.py::test_a_shard_skips_the_expected_failures_of_the_other_shards_files[own-file]
+0.01s call     tests/test_lean_differential_elementwise.py::test_reindex
+0.01s call     tests/test_shard.py::test_heavy_goes_out_first_then_light_scopes_go_out_longest_first[True]
+0.01s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-True-1]
+0.01s call     tests/test_shard.py::test_heavy_goes_out_first_then_light_scopes_go_out_longest_first[False]
+0.01s call     tests/test_lean_differential_updates.py::test_orthogonalise_exposes_semantics
+0.01s call     tests/test_lean_differential_linear.py::test_linear_weight_vjp_distinguishes_transpose_factor_and_position_sum
+0.01s call     tests/test_lean_differential_sinkhorn.py::test_unmasked_softmax_forward
+0.01s call     tests/test_lean_differential_elementwise.py::test_residual_and_stack
+0.01s call     tests/test_lean_differential_elementwise.py::test_gelu_tanh_forward
+0.01s setup    tests/test_lean_differential_elementwise.py::test_scatter
+
+(363 durations < 0.005s hidden.  Use -vv to show these durations.)
+================= 181 passed, 1 warning in 2919.72s (0:48:39) ==================
