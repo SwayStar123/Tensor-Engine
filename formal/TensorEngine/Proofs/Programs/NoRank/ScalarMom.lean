@@ -6,7 +6,6 @@ import TensorEngine.Proofs.Limits.PLMono
 import TensorEngine.Proofs.Programs.NoRank.JointStab
 import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 import TensorEngine.Proofs.VardimPL.Moments
-import TensorEngine.Proofs.VardimReal.Square
 
 open MeasureTheory Finset
 
