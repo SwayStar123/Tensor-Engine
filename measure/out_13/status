@@ -1,1 +1,1 @@
-exit 1 wall_s 1139 extra none
+exit 1 wall_s 1225 extra --expect-failure tests/test_lean_import_graph.py::test_edit_rebuilds_only_its_users[TensorEngine.Rules.Delta] --expect-failure tests/test_lean_import_graph.py::test_project_imports_are_what_modules_use --expect-failure tests/test_tp_grouped.py::test_grouped_heads_limit[muon]

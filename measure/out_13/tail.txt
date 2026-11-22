@@ -15,7 +15,7 @@ tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_v
 tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
 tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
 tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
-  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=26006) is multi-threaded, use of fork() may lead to deadlocks in the child.
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=4066) is multi-threaded, use of fork() may lead to deadlocks in the child.
     self.pid = os.fork()
 
 tests/test_release_dryrun.py: 24 warnings
@@ -37,4 +37,4 @@ lean skips: 0
 FAILED tests/test_tp_grouped.py::test_grouped_heads_limit[muon] - AssertionEr...
 FAILED tests/test_lean_import_graph.py::test_edit_rebuilds_only_its_users[TensorEngine.Rules.Delta]
 FAILED tests/test_lean_import_graph.py::test_project_imports_are_what_modules_use
-===== 3 failed, 3493 passed, 9 skipped, 44 warnings in 1136.43s (0:18:56) ======
+===== 3 failed, 3493 passed, 9 skipped, 43 warnings in 1221.71s (0:20:21) ======
