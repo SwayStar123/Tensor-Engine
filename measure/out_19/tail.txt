@@ -1,0 +1,40 @@
+name = 'timm_vit_fixed_heads'
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("name", EXPECTED)
+    def test_lint_demo(name):
+        require_pinned(PACKAGES[name.split("_")[0]])
+        expected = EXPECTED[name]
+        if isinstance(expected, str):
+            with pytest.raises(FrontendError) as error:
+                traced(name)
+            assert str(error.value) == expected
+            return
+        if name == "hf_llama":
+            model, derivation = _llama_case()
+            found = lint(model, derivation=derivation)
+        else:
+            found = lint(traced(name))
+>       assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
+E       AssertionError: assert [('vanishing'...orm.weight'))] == [('dead', ('m...eight')), ...]
+E         
+E         At index 0 diff: ('vanishing', ('model.blocks.0.attn.qkv.weight',)) != ('dead', ('model.blocks.0.attn.qkv.bias',))
+E         Right contains one more item: ('gauge', ('model.head.weight', 'model.norm.bias', 'model.norm.weight'))
+E         Use -v to get more diff
+
+tests/test_lint_demo.py:147: AssertionError
+=============================== warnings summary ===============================
+tests/test_provenance.py::test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order[linear-sgd-tied]
+tests/test_routed_product_rho.py::test_r_star_is_positive_and_the_count_grows_faster_than_sqrt_k
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_19/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 22
+=========================== short test summary info ============================
+FAILED tests/test_streammix.py::test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_gradient[False-optimizer1]
+FAILED tests/test_lint_demo.py::test_lint_demo[timm_vit] - AssertionError: as...
+FAILED tests/test_lint_demo.py::test_lint_demo[timm_vit_fixed_heads] - Assert...
+============ 3 failed, 1178 passed, 2 warnings in 726.03s (0:12:06) ============
