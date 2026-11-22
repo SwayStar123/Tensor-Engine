@@ -6,10 +6,10 @@
         assert (counts["derived records"], counts["bounded records"], counts["failed records"]) == (1, 1, 1)
 >       assert reach.unchecked(data) == reach.unchecked(plain) + 1
 E       AssertionError: assert 55 == (55 + 1)
-E        +  where 55 = <function unchecked at 0x7f10815afce0>({'stated': {'uniform ids': {'rung': 'checkable', 'status': 'unmeasured', 'family': 'uniform ids', 'params': ['embed']}... 'bounded', 'reason': 'a sound bound'}, {'name': 'anything', 'outcome': 'failed', 'reason': 'the desideratum failed'}]})
-E        +    where <function unchecked at 0x7f10815afce0> = reach.unchecked
-E        +  and   55 = <function unchecked at 0x7f10815afce0>({'stated': {'uniform ids': {'rung': 'checkable', 'status': 'unmeasured', 'family': 'uniform ids', 'params': ['embed']}...uild are unknown; W_o: its fans at the base build are unknown; unembed: its fans at the base build are unknown'}, ...]})
-E        +    where <function unchecked at 0x7f10815afce0> = reach.unchecked
+E        +  where 55 = <function unchecked at 0x7f626fcdbce0>({'stated': {'uniform ids': {'rung': 'checkable', 'status': 'unmeasured', 'family': 'uniform ids', 'params': ['embed']}... 'bounded', 'reason': 'a sound bound'}, {'name': 'anything', 'outcome': 'failed', 'reason': 'the desideratum failed'}]})
+E        +    where <function unchecked at 0x7f626fcdbce0> = reach.unchecked
+E        +  and   55 = <function unchecked at 0x7f626fcdbce0>({'stated': {'uniform ids': {'rung': 'checkable', 'status': 'unmeasured', 'family': 'uniform ids', 'params': ['embed']}...uild are unknown; W_o: its fans at the base build are unknown; unembed: its fans at the base build are unknown'}, ...]})
+E        +    where <function unchecked at 0x7f626fcdbce0> = reach.unchecked
 
 tests/test_assumption_reach.py:353: AssertionError
 =============================== warnings summary ===============================
@@ -37,4 +37,4 @@ FAILED tests/test_lint.py::test_traced_fused_key_bias_slice_is_dead[True] - a...
 FAILED tests/test_tp_primitives.py::test_attnres_limit - tensor_engine.solve....
 FAILED tests/test_tp_primitives.py::test_gradients_match_finite_width[attnres]
 FAILED tests/test_assumption_reach.py::test_decided_obligations_are_counted_and_a_failed_one_is_unchecked
-= 5 failed, 1257 passed, 8 skipped, 3 xfailed, 4 warnings in 645.64s (0:10:45) =
+= 5 failed, 1257 passed, 8 skipped, 3 xfailed, 4 warnings in 655.33s (0:10:55) =

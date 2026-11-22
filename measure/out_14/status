@@ -1,1 +1,1 @@
-exit 1 wall_s 648 extra none
+exit 1 wall_s 658 extra --expect-failure tests/test_assumption_reach.py::test_decided_obligations_are_counted_and_a_failed_one_is_unchecked --expect-failure tests/test_lint.py::test_traced_fused_key_bias_slice_is_dead[True] --expect-failure tests/test_tp_primitives.py::test_attnres_limit --expect-failure tests/test_tp_primitives.py::test_gradients_match_finite_width[attnres] --expect-failure tests/test_tp_primitives.py::test_hyper_residual_limit

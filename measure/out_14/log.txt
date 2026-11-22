@@ -9,22 +9,22 @@ created: 4/4 workers
 
 ........................................................................ [  5%]
 ........................................................................ [ 11%]
-.......................F.................F.............................. [ 16%]
+........................F................F.............................. [ 16%]
 ....................................................FF.................. [ 22%]
 ........................................................................ [ 28%]
 ........................................................................ [ 33%]
 ........................................................................ [ 39%]
 ........................................................................ [ 45%]
-..........................ssssssss...................................... [ 50%]
+...................................ssssssss............................. [ 50%]
 ........................................................................ [ 56%]
 ........................................................................ [ 62%]
-........................................................................ [ 67%]
-..........................................F............................. [ 73%]
-..........................x............................................. [ 79%]
-...................................x.....x.............................. [ 84%]
+....................................................F................... [ 67%]
+.....x.................................................................. [ 73%]
+........................................................................ [ 79%]
+..............................x.......x................................. [ 84%]
 ........................................................................ [ 90%]
 ........................................................................ [ 96%]
-.................................................                        [100%]--write-file-times: unexpected failures ['tests/test_assumption_reach.py::test_decided_obligations_are_counted_and_a_failed_one_is_unchecked', 'tests/test_lint.py::test_traced_fused_key_bias_slice_is_dead[True]', 'tests/test_tp_primitives.py::test_attnres_limit', 'tests/test_tp_primitives.py::test_gradients_match_finite_width[attnres]', 'tests/test_tp_primitives.py::test_hyper_residual_limit'], timing and memory tables not written
+.................................................                        [100%]--write-file-times: written, expected failures: ['tests/test_assumption_reach.py::test_decided_obligations_are_counted_and_a_failed_one_is_unchecked', 'tests/test_lint.py::test_traced_fused_key_bias_slice_is_dead[True]', 'tests/test_tp_primitives.py::test_attnres_limit', 'tests/test_tp_primitives.py::test_gradients_match_finite_width[attnres]', 'tests/test_tp_primitives.py::test_hyper_residual_limit']
 
 =================================== FAILURES ===================================
 __________________________ test_hyper_residual_limit ___________________________
@@ -60,7 +60,7 @@ E         ...Full output truncated (18 lines hidden), use '-vv' to show
 
 tests/test_tp_primitives.py:980: AssertionError
 ________________ test_traced_fused_key_bias_slice_is_dead[True] ________________
-[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
 
 bias = True
 
@@ -364,7 +364,7 @@ E           tensor_engine.solve.Infeasible: [depth] no stable parameterization e
 
 tensor_engine/desiderata.py:254: Infeasible
 ______ test_decided_obligations_are_counted_and_a_failed_one_is_unchecked ______
-[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
 
     def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():
         d, rules_list = derived("attn_plain", "adam")
@@ -380,10 +380,10 @@ ______ test_decided_obligations_are_counted_and_a_failed_one_is_unchecked ______
         assert (counts["derived records"], counts["bounded records"], counts["failed records"]) == (1, 1, 1)
 >       assert reach.unchecked(data) == reach.unchecked(plain) + 1
 E       AssertionError: assert 55 == (55 + 1)
-E        +  where 55 = <function unchecked at 0x7f10815afce0>({'stated': {'uniform ids': {'rung': 'checkable', 'status': 'unmeasured', 'family': 'uniform ids', 'params': ['embed']}... 'bounded', 'reason': 'a sound bound'}, {'name': 'anything', 'outcome': 'failed', 'reason': 'the desideratum failed'}]})
-E        +    where <function unchecked at 0x7f10815afce0> = reach.unchecked
-E        +  and   55 = <function unchecked at 0x7f10815afce0>({'stated': {'uniform ids': {'rung': 'checkable', 'status': 'unmeasured', 'family': 'uniform ids', 'params': ['embed']}...uild are unknown; W_o: its fans at the base build are unknown; unembed: its fans at the base build are unknown'}, ...]})
-E        +    where <function unchecked at 0x7f10815afce0> = reach.unchecked
+E        +  where 55 = <function unchecked at 0x7f626fcdbce0>({'stated': {'uniform ids': {'rung': 'checkable', 'status': 'unmeasured', 'family': 'uniform ids', 'params': ['embed']}... 'bounded', 'reason': 'a sound bound'}, {'name': 'anything', 'outcome': 'failed', 'reason': 'the desideratum failed'}]})
+E        +    where <function unchecked at 0x7f626fcdbce0> = reach.unchecked
+E        +  and   55 = <function unchecked at 0x7f626fcdbce0>({'stated': {'uniform ids': {'rung': 'checkable', 'status': 'unmeasured', 'family': 'uniform ids', 'params': ['embed']}...uild are unknown; W_o: its fans at the base build are unknown; unembed: its fans at the base build are unknown'}, ...]})
+E        +    where <function unchecked at 0x7f626fcdbce0> = reach.unchecked
 
 tests/test_assumption_reach.py:353: AssertionError
 =============================== warnings summary ===============================
@@ -411,4 +411,4 @@ FAILED tests/test_lint.py::test_traced_fused_key_bias_slice_is_dead[True] - a...
 FAILED tests/test_tp_primitives.py::test_attnres_limit - tensor_engine.solve....
 FAILED tests/test_tp_primitives.py::test_gradients_match_finite_width[attnres]
 FAILED tests/test_assumption_reach.py::test_decided_obligations_are_counted_and_a_failed_one_is_unchecked
-= 5 failed, 1257 passed, 8 skipped, 3 xfailed, 4 warnings in 645.64s (0:10:45) =
+= 5 failed, 1257 passed, 8 skipped, 3 xfailed, 4 warnings in 655.33s (0:10:55) =
