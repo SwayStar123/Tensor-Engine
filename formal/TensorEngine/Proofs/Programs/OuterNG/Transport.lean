@@ -1,3 +1,4 @@
+import Mathlib.Analysis.InnerProductSpace.PiL2
 import TensorEngine.Proofs.Programs.OuterAS.Master
 import TensorEngine.Proofs.Programs.Univ.PolySmooth
 
@@ -15,9 +16,18 @@ def empiricalLaw {n j : ℕ} (rows : Fin n → Fin j → ℝ) : Measure (Fin j �
   if n = 0 then Measure.dirac 0
   else ((n : ℝ≥0∞)⁻¹) • ∑ i, Measure.dirac (rows i)
 
+instance {n j : ℕ} (rows : Fin n → Fin j → ℝ) : IsProbabilityMeasure (empiricalLaw rows) := by
+  by_cases hn : n = 0
+  · rw [empiricalLaw, if_pos hn]
+    infer_instance
+  · constructor
+    simp only [empiricalLaw, if_neg hn, Measure.smul_apply, smul_eq_mul, Measure.finsetSum_apply,
+      measure_univ, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
+    exact ENNReal.inv_mul_cancel (by exact_mod_cast hn) (ENNReal.natCast_ne_top n)
+
 /-- Use the Euclidean ground distance of P73 §2.4 on the coordinates of a row. -/
 def rowDistance {j : ℕ} (x y : Fin j → ℝ) : ℝ≥0∞ :=
-  ENNReal.ofReal (Real.sqrt (∑ i, (x i - y i) ^ 2))
+  edist (WithLp.toLp 2 x : EuclideanSpace ℝ (Fin j)) (WithLp.toLp 2 y)
 
 /-- Kantorovich's primal formula, with extended cost so infinite transport cost stays infinite. -/
 def wasserstein {j : ℕ} (q : ℝ) (μ ν : Measure (Fin j → ℝ)) : ℝ≥0∞ :=
@@ -25,11 +35,12 @@ def wasserstein {j : ℕ} (q : ℝ) (μ ν : Measure (Fin j → ℝ)) : ℝ≥0�
     (∫⁻ z, rowDistance z.1 z.2 ^ q ∂π) ^ (1 / q)
 
 /-- A chosen collection of columns inherits joint-row convergence, even with repeated reads (P73 §1). -/
-theorem wasserstein_selected_rows {j b k n : ℕ} (sel : Fin k → Fin j) (R : Fin n → Fin j → ℝ)
-    {Z : (Fin b → ℝ) → Fin j → ℝ} (hZ : Outer.CoordPL Z) {q : ℝ} (hq : 1 ≤ q) :
+theorem wasserstein_selected_rows {j b k n m : ℕ} (sel : Fin k → Fin j)
+    (hm : ∀ a, (Finset.univ.filter (fun i => sel i = a)).card ≤ m) (R : Fin n → Fin j → ℝ)
+    {Z : (Fin b → ℝ) → Fin j → ℝ} (hZ : Measurable Z) {q : ℝ} (hq : 1 ≤ q) :
     wasserstein q (empiricalLaw (fun i t => R i (sel t)))
         ((stdPi b).map (fun x t => Z x (sel t))) ≤
-      ENNReal.ofReal (Real.sqrt k) * wasserstein q (empiricalLaw R) ((stdPi b).map Z) := by
+      ENNReal.ofReal (Real.sqrt m) * wasserstein q (empiricalLaw R) ((stdPi b).map Z) := by
   sorry
 
 /-- Lyapunov's inequality on each probability coupling orders the transport costs (P73 §2.4). -/

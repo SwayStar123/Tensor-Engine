@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.OuterAS.Copy
 import TensorEngine.Proofs.Programs.OuterNG.Setup
 import TensorEngine.Proofs.Programs.Univ.Apriori.Newcoord
 
@@ -66,17 +67,39 @@ theorem regular_outer {M d k : ℕ} {m : ℕ → ℝ} (P : ScalarKernels d)
       P.kernel c k (fun j => F j n i c W) (fun t j => F j n (β t) c W)) / (n : ℝ) ^ P.order k) := by
   sorry
 
-/-- Iterate the two closure rules on the executed prefix [TP4b:eqn:apriori_moment_control]. -/
+/-- The encoded rows have uniform jets for each fixed smooth prefix [TP4b:5460-5475]. -/
 theorem regular_prefix {M d : ℕ} (P : ScalarProgram M d) (K : ℕ) (hs : SmoothPrefix P K)
     (m : ℕ → ℝ) (j : Fin (K + K)) :
     RowRegular m (fun n i c W => P.rows K c n W i j) := by
   sorry
 
-/-- A smooth empirical scalar and n times each nonempty first scaled partial have tame jets [TP4b:lemma:dc_bound]. -/
+/-- Holding the external scalars fixed, every nonempty scaled entry derivative gains 1/n [TP4b:5484-5495]. -/
 theorem readout_partials {M d K : ℕ} (P : ScalarProgram M d) (hs : SmoothPrefix P K)
     {f : (Fin (K + K) → ℝ) → ℝ} (hf : PolySmooth f) (m : ℕ → ℝ) :
     ParamTame m (fun n (_ : Unit) c W => P.avg f c n W) ∧
     ParamTame m (fun n (e : Idx M n) c W => (n : ℝ) * dir e (P.avg f c n) W) := by
   sorry
+
+/-- Broadcast and average one normalized matrix entry supplied as the initial scalar. -/
+def copiedEntry {n : ℕ} (e : Idx 1 n) (B : Idx 1 n → ℝ) : ℝ :=
+  (copyProgram 1 0 (0 : Fin 1)).avg (K := 1) copyTest
+    (fun _ => (Real.sqrt n)⁻¹ * B e) ((fun _ => Fin.elim0), B)
+
+-- [TP4b:5486,5490] "and any scalar $c$ of the program," and "\EV \left|\partial^\PP c \right|^p = O(n^{-p})".
+-- The sign input is ±1/√n, hence tends to zero on every sign path with all moments bounded.
+/-- Differentiating through the supplied input gives first absolute derivative moment one. -/
+theorem copied_entry_partial {n : ℕ} (hn : 0 < n) (e : Idx 1 n) :
+    dir e (copiedEntry e) = (fun _ => 1) ∧
+      (∫ B, |dir e (copiedEntry e) B| ∂prodLaw ((rademacherEntries 1).law n)) = 1 := by
+  have hcopy : copiedEntry e = (fun B => (Real.sqrt n)⁻¹ * B e) := by
+    funext B
+    exact (copy_values 1 0 (0 : Fin 1) _).1 n hn _
+  have hdir : dir e (copiedEntry e) = fun _ => 1 := by
+    rw [hcopy, dir_const_mul _ (contDiff_apply ℝ ℝ e), dir_coord]
+    simp [(Real.sqrt_pos.2 (Nat.cast_pos.2 hn)).ne']
+  refine ⟨hdir, ?_⟩
+  rw [hdir]
+  change (∫ _ : Idx 1 n → ℝ, |(1 : ℝ)| ∂iidLaw rademacher 1 n) = 1
+  simp
 
 end TensorEngine.Programs.OuterNG

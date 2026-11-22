@@ -90,7 +90,7 @@ theorem nongaussian_scalar_lp (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
 /-- A local linear error bound preserves complete root rates under a pullback of the error law. -/
 theorem rootRate_of_local_bound {T : ℕ → Type*} [∀ n, MeasurableSpace (T n)]
     {ρ : ∀ n, Measure (T n)} {Z : ∀ n, Ω n → T n} (hZ : ∀ n, MeasurePreserving (Z n) (μ n) (ρ n))
-    {U : ∀ n, T n → ℝ} (hm : ∀ n, Measurable (U n)) (hU : RootRate ρ U)
+    {U : ∀ n, T n → ℝ} (hU : RootRate ρ U)
     {H Y : ∀ n, Ω n → ℝ} (hH : RootRate μ H) {A : ℝ}
     (h : ∀ n ω, |H n ω| ≤ 1 → |Y n ω| ≤ A * |H n ω| + |U n (Z n ω)|) : RootRate μ Y := by
   sorry
@@ -100,8 +100,8 @@ theorem nongaussian_scalar_rate (hs : SmoothPrefix P.encoded K) (hf : Univ.PolyS
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hθ : RootRate μ (fun n ω => ‖θ n ω - c₀‖)) :
     RootRate μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀) := by
-  obtain ⟨A, U, hm, hu, _, h⟩ := local_readout_control P E hs hf c₀
-  apply rootRate_of_local_bound hX hm hu hθ (A := A)
+  obtain ⟨A, U, _, hu, _, h⟩ := local_readout_control P E hs hf c₀
+  apply rootRate_of_local_bound hX hu hθ (A := A)
   intro n ω hn
   simpa only [abs_of_nonneg (norm_nonneg _)] using
     h n (θ n ω) (X n ω) (by simpa only [abs_of_nonneg (norm_nonneg _)] using hn)
@@ -141,25 +141,6 @@ theorem nongaussian_scalar_ae (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
   · simpa only [mul_zero, abs_zero, add_zero] using
       ((tendsto_const_nhds (x := A)).mul hd).add hzero.abs
 
-/-- The almost-sure and finite-Lᵖ clauses under the single printed Setup 2.6.4 [TP4b:1073-1090,1219-1239]. -/
-theorem nongaussian_master (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
-    (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n))
-    (hm : ∀ n, AEMeasurable (θ n) μ) (hM : ScalarMoments (fun _ => μ) θ)
-    (hθ : ∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) :
-    (∀ᵐ ω ∂μ, Tendsto (fun n => P.avg f (θ n ω) (X n ω)) atTop (𝓝 (P.encoded.ketAvg f c₀))) ∧
-      ∀ p : ℝ, 1 ≤ p →
-        (∀ n, MemLp (fun ω => P.avg f (θ n ω) (X n ω)) (ENNReal.ofReal p) μ) ∧
-        Tendsto (fun n => eLpNorm (fun ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)
-          (ENNReal.ofReal p) μ) atTop (𝓝 0) := by
-  refine ⟨nongaussian_scalar_ae P E hs hf hX hθ, fun p hp => ?_⟩
-  refine nongaussian_scalar_lp P E hs hf hX hm hM ?_ hp
-  intro a
-  have ht : TendstoInMeasure μ (fun n ω => θ n ω a) atTop (fun _ => c₀ a) :=
-    tendstoInMeasure_of_tendsto_ae
-      (fun n => ((measurable_pi_apply a).comp_aemeasurable (hm n)).aestronglyMeasurable)
-      (hθ.mono fun _ h => tendsto_pi_nhds.1 h a)
-  simpa only [CvP, Real.dist_eq] using tendstoInMeasure_iff_dist.1 ht
-
 /-- The moving-threshold a.s. conclusion uses the same coupling as its input rate [TP4b:1219-1239]. -/
 theorem nongaussian_scalar_rate_as (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
     (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n))
@@ -184,5 +165,27 @@ theorem nongaussian_scalar_rate_as (hs : SmoothPrefix P.encoded K) (hf : Univ.Po
     _ ≤ w n * (A * ‖θ n ω - c₀‖ + |U n ω|) :=
       mul_le_mul_of_nonneg_left (h n _ ω hn.le) hw
     _ = _ := by ring
+
+/-- All three scalar conclusions of Theorem 2.6.10 on the supplied Setup 2.6.4 space [TP4b:1219-1239]. -/
+theorem nongaussian_master (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
+    (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n))
+    (hm : ∀ n, AEMeasurable (θ n) μ) (hM : ScalarMoments (fun _ => μ) θ)
+    (hθ : ∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) :
+    (∀ᵐ ω ∂μ, Tendsto (fun n => P.avg f (θ n ω) (X n ω)) atTop (𝓝 (P.encoded.ketAvg f c₀))) ∧
+      (∀ p : ℝ, 1 ≤ p →
+        (∀ n, MemLp (fun ω => P.avg f (θ n ω) (X n ω)) (ENNReal.ofReal p) μ) ∧
+        Tendsto (fun n => eLpNorm (fun ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)
+          (ENNReal.ofReal p) μ) atTop (𝓝 0)) ∧
+      (ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+        ASRootRate μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)) := by
+  refine ⟨nongaussian_scalar_ae P E hs hf hX hθ, fun p hp => ?_,
+    nongaussian_scalar_rate_as P E hs hf hX⟩
+  refine nongaussian_scalar_lp P E hs hf hX hm hM ?_ hp
+  intro a
+  have ht : TendstoInMeasure μ (fun n ω => θ n ω a) atTop (fun _ => c₀ a) :=
+    tendstoInMeasure_of_tendsto_ae
+      (fun n => ((measurable_pi_apply a).comp_aemeasurable (hm n)).aestronglyMeasurable)
+      (hθ.mono fun _ h => tendsto_pi_nhds.1 h a)
+  simpa only [CvP, Real.dist_eq] using tendstoInMeasure_iff_dist.1 ht
 
 end TensorEngine.Programs.OuterNG

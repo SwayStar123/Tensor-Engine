@@ -29,7 +29,7 @@ theorem centered_moment_of_replacements {M n : ℕ} (ν : Idx M n → Measure �
     (h : ∀ e, ∫ z, |F z.1 - F (Function.update z.1 e z.2)| ^ (2 * k)
       ∂((prodLaw ν).prod (ν e)) ≤ B) :
     ∫ W, |F W - ∫ U, F U ∂prodLaw ν| ^ (2 * k) ∂prodLaw ν ≤
-      ((2 * k : ℕ) : ℝ) ^ (2 * k) * (Fintype.card (Idx M n) : ℝ) ^ k * B := by
+      ((2 * (k : ℝ) - 1) * Fintype.card (Idx M n)) ^ k * B := by
   sorry
 
 /-- Resample via the zero entry so the other entries retain their product law. -/
@@ -51,6 +51,15 @@ variable {M V d K : ℕ} (P : PrimitiveProgram M V d) (E : EntryLaws M)
 /-- Center the executed scalar at its own expectation with the scalar parameters held fixed. -/
 def readoutMean (f : (Fin (K + K) → ℝ) → ℝ) (n : ℕ) (c : Fin d → ℝ) : ℝ :=
   ∫ x, P.avg f c x ∂drawLaw E V n
+
+/-- Finite-width expectation commutes with scalar differentiation and has uniform polynomial slope. -/
+theorem mean_scalar_stability (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f) :
+    (∀ n, ContDiff ℝ ∞ (readoutMean P E f n)) ∧
+    (∀ n (l : List (Fin d)) c, scalarPartial l (readoutMean P E f n) c =
+      ∫ x, scalarPartial l (fun u => P.avg f u x) c ∂drawLaw E V n) ∧
+    ∃ (B : ℝ) (D : ℕ), ∀ n c c',
+      |readoutMean P E f n c - readoutMean P E f n c'| ≤ B * (1 + ‖c‖ + ‖c'‖) ^ D * ‖c - c'‖ := by
+  sorry
 
 /-- Mixed scalar derivatives of the centered readout have Gaussian-order even moments. -/
 theorem centered_scalar_jets (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
@@ -77,12 +86,6 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
       (∀ n, Integrable (fun x => |Z n x| ^ (2 * k)) (drawLaw E V n) ∧
         ∫ x, |Z n x| ^ (2 * k) ∂drawLaw E V n ≤ C / ((n : ℝ) + 1) ^ k) ∧
       ∀ n c x, |P.avg f c x - readoutMean P E f n c| ≤ |Z n x| * (1 + ‖c‖) ^ D := by
-  sorry
-
-/-- The mean-value estimate is uniform in width [TP4b:5416-5430]. -/
-theorem mean_scalar_stability (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f) (c₀ : Fin d → ℝ) :
-    ∃ (B : ℝ) (D : ℕ), ∀ n c,
-      |readoutMean P E f n c - readoutMean P E f n c₀| ≤ B * (1 + ‖c‖) ^ D * ‖c - c₀‖ := by
   sorry
 
 /-- The smooth scalar bias changes by O(1/√n) in the Lindeberg swap [TP4b:lemma:dc_bound]. -/

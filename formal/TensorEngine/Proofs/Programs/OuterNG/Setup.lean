@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.Programs.OuterRate.Projection
-import TensorEngine.Proofs.Programs.Univ.Laws
+import TensorEngine.Proofs.Programs.Univ.Witnesses
 
 open MeasureTheory ProbabilityTheory
 open scoped ContDiff
@@ -15,6 +15,13 @@ structure EntryLaws (M : ℕ) where
   law : (n : ℕ) → Idx M n → Measure ℝ
   std : ∀ n e, Univ.Std (law n e)
   moments : ∃ m : ℕ → ℝ, ∀ n e, Univ.InClass m (law n e)
+
+/-- Independent random signs give an admissible non-Gaussian draw at every positive width. -/
+def rademacherEntries (M : ℕ) : EntryLaws M where
+  law _ _ := Univ.rademacher
+  std _ _ := Univ.std_subG_rademacher.1
+  moments := ⟨_, fun _ _ => Univ.inClass_of_std Univ.std_subG_rademacher.1
+    Univ.std_subG_rademacher.2.integrable_abs_pow⟩
 
 /-- Only the matrix factor changes in the primitive draw of Setup 2.6.4. -/
 def drawLaw {M : ℕ} (E : EntryLaws M) (V n : ℕ) : Measure (PrimitiveDraw M V n) :=
@@ -58,7 +65,7 @@ def SmoothPrefix {M d : ℕ} (P : ScalarProgram M d) (K : ℕ) : Prop :=
 /-- All orders have a width-uniform bound, with a separate constant for each order. -/
 def ScalarMoments {d : ℕ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     (μ : ∀ n, Measure (Ω n)) (θ : ∀ n, Ω n → Fin d → ℝ) : Prop :=
-  ∀ k : ℕ, ∃ C : ℝ, ∀ n, Integrable (fun ω => ‖θ n ω‖ ^ k) (μ n) ∧
+  ∀ k : ℕ, ∃ C : ℝ, ∀ n, 0 < n → Integrable (fun ω => ‖θ n ω‖ ^ k) (μ n) ∧
     ∫ ω, ‖θ n ω‖ ^ k ∂μ n ≤ C
 
 end TensorEngine.Programs.OuterNG
