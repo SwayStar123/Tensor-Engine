@@ -1,12 +1,16 @@
 import TensorEngine.Proofs.TP4Class.Analytic.Observables
+import TensorEngine.Proofs.Blocks.GaussRows
+import TensorEngine.Proofs.Programs.Master
+import Mathlib.Analysis.Matrix.Order
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
+import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic
 
-open Filter MeasureTheory ProbabilityTheory Programs
-open scoped BigOperators Topology
+open Filter Matrix MeasureTheory ProbabilityTheory Programs
+open scoped BigOperators MatrixOrder Topology
 
 abbrev Kernel (d : ℕ) := Input d → Input d → ℝ
 variable {k d : ℕ}
@@ -91,15 +95,397 @@ theorem initial_law (hφ : Smooth N.act) (hi : N.param.InitStable) :
     ∃ law, InitialLaw N law ∧ GaussianInitialization N law := by
   sorry
 
+/-- Positivity can be tested on the covariance matrix of each panel. -/
+private lemma positiveKernel_iff_matrix (K : Kernel d) :
+    PositiveKernel K ↔ ∀ m (xs : Fin m → Input d),
+      (Matrix.of fun i j => K (xs i) (xs j)).PosSemidef := by
+  constructor
+  · intro h m xs
+    apply Matrix.PosSemidef.of_dotProduct_mulVec_nonneg
+    · apply Matrix.isHermitian_iff_isSymm.mpr
+      ext i j
+      exact h.1 (xs j) (xs i)
+    · intro v
+      simpa only [star_trivial, dotProduct, Matrix.mulVec, Matrix.of_apply,
+        Finset.mul_sum, mul_assoc] using h.2 m xs v
+  · intro h
+    refine ⟨fun ξ ζ => ?_, fun m xs v => ?_⟩
+    · have hs := Matrix.isHermitian_iff_isSymm.mp (h 2 ![ξ, ζ]).isHermitian
+      exact congrArg (fun A : Matrix (Fin 2) (Fin 2) ℝ => A 1 0) hs
+    · simpa only [star_trivial, dotProduct, Matrix.mulVec, Matrix.of_apply,
+        Finset.mul_sum, mul_assoc] using (h m xs).dotProduct_mulVec_nonneg v
+
+/-- The input Gram uses the same fan-in normalization as the forward pass. -/
+private lemma positive_input_gram (d : ℕ) : PositiveKernel (Training.gram (d := d)) := by
+  constructor
+  · intro ξ ζ
+    unfold Training.gram
+    congr 1
+    exact Finset.sum_congr rfl fun a _ => mul_comm (ξ a) (ζ a)
+  · intro m xs v
+    calc
+      0 ≤ (∑ a : Fin d, (∑ i, v i * xs i a) ^ 2) / (d : ℝ) :=
+        div_nonneg (Finset.sum_nonneg fun a _ => sq_nonneg (∑ i, v i * xs i a)) (Nat.cast_nonneg d)
+      _ = _ := by
+        simp only [Training.gram, pow_two, div_eq_mul_inv, Finset.sum_mul, Finset.mul_sum]
+        rw [Finset.sum_comm]
+        apply Finset.sum_congr rfl
+        intro i _
+        rw [Finset.sum_comm]
+        apply Finset.sum_congr rfl
+        intro j _
+        apply Finset.sum_congr rfl
+        intro a _
+        ring
+
+/-- A two-row marginal has the triangular factor used in the definition, even at rank loss. -/
+private lemma gaussianPair_panel_entry {K : Kernel d} (hK : PositiveKernel K)
+    {m : ℕ} (xs : Fin m → Input d) (A : Matrix (Fin m) (Fin m) ℝ)
+    (hA : A * A.transpose = Matrix.of fun i j => K (xs i) (xs j))
+    {g : ℝ → ℝ} (hg : Measurable g) (i j : Fin m) :
+    gaussianPair K g (xs i) (xs j) =
+      ∫ z, g ((A *ᵥ z) i) * g ((A *ᵥ z) j) ∂stdPi m := by
+  have hGram (p q : Fin m) : (∑ a, A p a * A q a) = K (xs p) (xs q) := by
+    simpa only [Matrix.mul_apply, Matrix.transpose_apply, Matrix.of_apply] using
+      congrArg (fun M : Matrix (Fin m) (Fin m) ℝ => M p q) hA
+  have hd (p : Fin m) : 0 ≤ K (xs p) (xs p) := by
+    rw [← hGram p p]
+    exact Finset.sum_nonneg fun a _ => mul_self_nonneg (A p a)
+  let u := Real.sqrt (K (xs i) (xs i))
+  let v := K (xs i) (xs j) / u
+  let w := Real.sqrt (K (xs j) (xs j) - v ^ 2)
+  have huu : u * u = K (xs i) (xs i) := Real.mul_self_sqrt (hd i)
+  have hcs : K (xs i) (xs j) ^ 2 ≤ K (xs i) (xs i) * K (xs j) (xs j) := by
+    simpa only [pow_two, hGram i i, hGram i j, hGram j j] using
+      Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (A i) (A j)
+  have huv : u * v = K (xs i) (xs j) := by
+    by_cases hu : u = 0
+    · have hz : K (xs i) (xs i) = 0 := by rw [← huu, hu, zero_mul]
+      rw [hz, zero_mul] at hcs
+      have hzero : K (xs i) (xs j) ^ 2 = 0 := le_antisymm hcs (sq_nonneg _)
+      rw [pow_two, mul_eq_zero] at hzero
+      rw [hu, zero_mul, hzero.elim id id]
+    · dsimp only [v]
+      field_simp [hu] <;> ring
+  have hw : 0 ≤ K (xs j) (xs j) - v ^ 2 := by
+    by_cases hu : u = 0
+    · simpa [v, hu] using hd j
+    · rw [← huv, mul_pow, pow_two u, huu] at hcs
+      have hpos : 0 < K (xs i) (xs i) := by
+        rw [← huu, ← pow_two]
+        exact sq_pos_of_ne_zero hu
+      exact sub_nonneg.mpr (le_of_mul_le_mul_left hcs hpos)
+  have hww : w * w = K (xs j) (xs j) - v ^ 2 := Real.mul_self_sqrt hw
+  let L : Matrix (Fin 2) (Fin m) ℝ := fun p a => A (![i, j] p) a
+  let B : Matrix (Fin 2) (Fin 2) ℝ := ![![u, 0], ![v, w]]
+  have hLB : L * L.transpose = B * B.transpose := by
+    ext a b
+    fin_cases a <;> fin_cases b <;>
+      simp only [Matrix.mul_apply, Matrix.transpose_apply, Fin.sum_univ_two]
+    · change (∑ q, A i q * A i q) = u * u + 0 * 0
+      rw [hGram, huu, mul_zero, add_zero]
+    · change (∑ q, A i q * A j q) = u * v + 0 * w
+      rw [hGram, huv, zero_mul, add_zero]
+    · change (∑ q, A j q * A i q) = v * u + w * 0
+      rw [hGram, mul_comm v u, huv, mul_zero, add_zero, hK.1 (xs j) (xs i)]
+    · change (∑ q, A j q * A j q) = v * v + w * w
+      rw [hGram, hww, pow_two]
+      ring
+  let F : (Fin 2 → ℝ) → ℝ := fun z => g (z 0) * g (z 1)
+  have hF : Measurable F := (hg.comp (measurable_pi_apply 0)).mul (hg.comp (measurable_pi_apply 1))
+  calc
+    _ = ∫ z, F (B *ᵥ z) ∂stdPi 2 := by
+      apply integral_congr_ae (ae_of_all _ fun z => ?_)
+      simp only [F, Matrix.mulVec, dotProduct, Fin.sum_univ_two]
+      change g (u * z 0) * g (v * z 0 + w * z 1) =
+        g (u * z 0 + 0 * z 1) * g (v * z 0 + w * z 1)
+      rw [zero_mul, add_zero]
+    _ = ∫ z, F (L *ᵥ z) ∂stdPi m := by
+      rw [← integral_map (Blocks.measurable_mulVec B).aemeasurable hF.aestronglyMeasurable,
+        ← integral_map (Blocks.measurable_mulVec L).aemeasurable hF.aestronglyMeasurable]
+      have he : (stdPi m).map (fun z => L *ᵥ z) = (stdPi 2).map (fun z => B *ᵥ z) :=
+        Blocks.map_rows_eq L B hLB
+      rw [he]
+    _ = _ := rfl
+
+/-- Gaussian features preserve positivity through their joint second moments. -/
+private lemma positive_gaussianPair {K : Kernel d} (hK : PositiveKernel K)
+    {g : ℝ → ℝ} {C : ℝ} {p : ℕ}
+    (hg : Limits.PseudoLipschitz (fun z : Fin 1 → ℝ => g (z 0)) C p) :
+    PositiveKernel (gaussianPair K g) := by
+  have hgmeas : Measurable g := by
+    have hc : Continuous (fun x : ℝ => fun _ : Fin 1 => x) := continuous_pi fun _ => continuous_id
+    exact (hg.continuous.comp hc).measurable
+  have hpanel (m : ℕ) (xs : Fin m → Input d) :
+      ∃ A : Matrix (Fin m) (Fin m) ℝ, ∀ i j,
+        gaussianPair K g (xs i) (xs j) =
+          ∫ z, g ((A *ᵥ z) i) * g ((A *ᵥ z) j) ∂stdPi m := by
+    let M : Matrix (Fin m) (Fin m) ℝ := Matrix.of fun i j => K (xs i) (xs j)
+    have hM : M.PosSemidef := (positiveKernel_iff_matrix K).1 hK m xs
+    let A := CFC.sqrt M
+    have hAt : A.transpose = A :=
+      Matrix.isHermitian_iff_isSymm.mp (Matrix.nonneg_iff_posSemidef.mp (CFC.sqrt_nonneg M)).isHermitian
+    have hA : A * A.transpose = M := by
+      rw [hAt, ← pow_two]
+      exact CFC.sq_sqrt M hM.nonneg
+    exact ⟨A, gaussianPair_panel_entry hK xs A hA hgmeas⟩
+  constructor
+  · intro ξ ζ
+    obtain ⟨A, hA⟩ := hpanel 2 ![ξ, ζ]
+    calc
+      gaussianPair K g ξ ζ = ∫ z, g ((A *ᵥ z) 0) * g ((A *ᵥ z) 1) ∂stdPi 2 := hA 0 1
+      _ = ∫ z, g ((A *ᵥ z) 1) * g ((A *ᵥ z) 0) ∂stdPi 2 :=
+        integral_congr_ae (ae_of_all _ fun z => mul_comm _ _)
+      _ = gaussianPair K g ζ ξ := (hA 1 0).symm
+  · intro m xs v
+    obtain ⟨A, hA⟩ := hpanel m xs
+    let f (i : Fin m) (z : Fin m → ℝ) := g ((A *ᵥ z) i)
+    have hcoord (i : Fin m) :
+        Limits.PseudoLipschitz (fun z : Fin m → ℝ => g (z i)) |C| p := by
+      intro z z'
+      have hnorm (z : Fin m → ℝ) : ‖fun _ : Fin 1 => z i‖ ≤ ‖z‖ :=
+        (pi_norm_const_le _).trans (norm_le_pi_norm z i)
+      calc
+        _ ≤ |C| * (1 + ‖fun _ : Fin 1 => z i‖ + ‖fun _ : Fin 1 => z' i‖) ^ p *
+            ‖(fun _ : Fin 1 => z i) - (fun _ : Fin 1 => z' i)‖ :=
+          hg.abs_const (fun _ => z i) (fun _ => z' i)
+        _ ≤ _ := by
+          have hdiff : ‖(fun _ : Fin 1 => z i) - (fun _ : Fin 1 => z' i)‖ ≤ ‖z - z'‖ :=
+            hnorm (z - z')
+          gcongr <;> first | exact hnorm z | exact hnorm z' | exact hdiff
+    have hf (i : Fin m) := Programs.PseudoLipschitz.comp_mv (hcoord i) A
+    have hint (i j : Fin m) :
+        Integrable (fun z => (v i * f i z) * (v j * f j z)) (stdPi m) := by
+      have h := Limits.integrable_pi_gaussian
+        (Programs.PseudoLipschitz.mul' (hf i) (hf j)) (fun _ => 1)
+      have h' : Integrable (fun z => f i z * f j z) (stdPi m) := h
+      have he : (fun z => (v i * f i z) * (v j * f j z)) =
+          fun z => (v i * v j) * (f i z * f j z) := by
+        funext z
+        ring
+      rw [he]
+      exact h'.const_mul (v i * v j)
+    have hexpand (z : Fin m → ℝ) :
+        (∑ i, v i * f i z) ^ 2 = ∑ i, ∑ j, (v i * f i z) * (v j * f j z) := by
+      rw [pow_two, Finset.sum_mul]
+      exact Finset.sum_congr rfl fun i _ => by rw [Finset.mul_sum]
+    calc
+      0 ≤ ∫ z, (∑ i, v i * f i z) ^ 2 ∂stdPi m := integral_nonneg fun z => sq_nonneg _
+      _ = _ := by
+        simp_rw [hexpand]
+        rw [integral_finsetSum _ (fun i _ => integrable_finsetSum _ fun j _ => hint i j)]
+        apply Finset.sum_congr rfl
+        intro i _
+        rw [integral_finsetSum _ (fun j _ => hint i j)]
+        apply Finset.sum_congr rfl
+        intro j _
+        rw [hA i j, ← integral_const_mul, ← integral_mul_const]
+        apply integral_congr_ae (ae_of_all _ fun z => ?_)
+        change (v i * f i z) * (v j * f j z) = (v i * (f i z * f j z)) * v j
+        ring
+
+/-- Pointwise multiplication is the Schur product on every panel. -/
+private lemma positive_mul {K L : Kernel d} (hK : PositiveKernel K) (hL : PositiveKernel L) :
+    PositiveKernel (fun ξ ζ => K ξ ζ * L ξ ζ) :=
+  (positiveKernel_iff_matrix _).2 fun m xs =>
+    ((positiveKernel_iff_matrix K).1 hK m xs).hadamard ((positiveKernel_iff_matrix L).1 hL m xs)
+
 /-- Each surviving block is a product of positive covariance kernels [MP:654–663, 733–736]. -/
 theorem tangent_positive (hφ : Smooth N.act) : PositiveKernel (tangentKernel N) := by
-  sorry
+  classical
+  obtain ⟨C, p, hφpl⟩ := hφ.2 N.act (by simp)
+  obtain ⟨D, q, hderiv⟩ := hφ.2 (deriv N.act) (by simp)
+  have hcov (l : ℕ) : PositiveKernel (featureCov (d := d) N.act l) := by
+    induction l with
+    | zero => exact positive_input_gram d
+    | succ l ih => exact positive_gaussianPair ih hφpl
+  have hOne : PositiveKernel (fun (_ _ : Input d) => 1) := by
+    refine ⟨fun _ _ => rfl, fun _ _ v => ?_⟩
+    simp only [mul_one, ← Finset.mul_sum, ← Finset.sum_mul]
+    exact mul_self_nonneg _
+  have hZero : PositiveKernel (fun (_ _ : Input d) => 0) := by simp [PositiveKernel]
+  have hBody (l : Layer k) : PositiveKernel (bodyKernel N l) := by
+    let slope (j : Layer k) : Kernel d := fun ξ ζ =>
+      if l ≤ j then gaussianPair (featureCov N.act j.val) (deriv N.act) ξ ζ else 1
+    have hslope (j : Layer k) : PositiveKernel (slope j) := by
+      by_cases hj : l ≤ j
+      · simpa only [slope, if_pos hj] using positive_gaussianPair (hcov j.val) hderiv
+      · simpa only [slope, if_neg hj] using hOne
+    have hprod (s : Finset (Layer k)) :
+        PositiveKernel (fun ξ ζ => ∏ j ∈ s, slope j ξ ζ) := by
+      induction s using Finset.induction_on with
+      | empty => simpa only [Finset.prod_empty] using hOne
+      | insert j s hj ih =>
+        simpa only [Finset.prod_insert hj] using positive_mul (hslope j) ih
+    exact positive_mul (hcov l.val) (hprod Finset.univ)
+  let O : Kernel d := fun ξ ζ =>
+    if N.param.stepCost (Fin.last _) = 1 then featureCov N.act (k + 1) ξ ζ else 0
+  have hO : PositiveKernel O := by
+    by_cases ho : N.param.stepCost (Fin.last _) = 1
+    · simpa only [O, if_pos ho] using hcov (k + 1)
+    · simpa only [O, if_neg ho] using hZero
+  let H (l : Layer k) : Kernel d := fun ξ ζ =>
+    if N.param.initCost (Fin.last _) + N.param.layerR l = 1 then bodyKernel N l ξ ζ else 0
+  have hH (l : Layer k) : PositiveKernel (H l) := by
+    by_cases hl : N.param.initCost (Fin.last _) + N.param.layerR l = 1
+    · simpa only [H, if_pos hl] using hBody l
+    · simpa only [H, if_neg hl] using hZero
+  apply (positiveKernel_iff_matrix _).2
+  intro m xs
+  have hsum := Matrix.posSemidef_sum Finset.univ
+    (fun (l : Layer k) _ => (positiveKernel_iff_matrix (H l)).1 (hH l) m xs)
+  convert ((positiveKernel_iff_matrix O).1 hO m xs).add hsum using 1
+  ext i j
+  simp only [tangentKernel, Matrix.of_apply, Matrix.add_apply, Matrix.sum_apply, O, H]
+
+/-- Pullback along a width projection preserves the finite-width law. -/
+private lemma width_map {E : Type*} [MeasurableSpace E] (n : ℕ) (X : Draw k d n → E)
+    (hX : AEMeasurable X (drawLaw k d n)) :
+    (widthLaw k d).map (fun z => X (z n)) = (drawLaw k d n).map X := by
+  have hp : MeasurePreserving (fun z : Samples k d => z n) (widthLaw k d) (drawLaw k d n) :=
+    measurePreserving_eval_infinitePi (drawLaw k d) n
+  have hX' : AEMeasurable X ((widthLaw k d).map fun z => z n) := hp.map_eq.symm ▸ hX
+  change (widthLaw k d).map (X ∘ fun z => z n) = _
+  rw [← hX'.map_map_of_aemeasurable hp.measurable.aemeasurable, hp.map_eq]
 
 /-- Euler's kernel recursion transfers a joint initialization law by continuous mapping [MP:133–141]. -/
 theorem dynamics_of_residual {K : Kernel d} {law : ProbabilityMeasure (Input d → ℝ)}
     (hi : InitialLaw N law) (hr : KernelResidual N K) :
     PanelDynamics N K law := by
-  sorry
+  classical
+  intro u T m xs
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  let P := Fin (m + T) → ℝ
+  let E := Fin T → P
+  let panel := Fin.append xs (fun s : Fin T => u.sample s.val)
+  let train (s : ℕ) (hs : s < T) : Fin (m + T) := Fin.natAdd m ⟨s, hs⟩
+  have htrain (s : ℕ) (hs : s < T) : panel (train s hs) = u.sample s := by
+    exact Fin.append_right _ _ _
+  let R (n : ℕ) (z : Draw k d n) : E := fun s i =>
+    logits N u (s.val + 1) (panel i) n z - logits N u s.val (panel i) n z +
+      u.η * K (panel i) (u.sample s.val) *
+        deriv (u.loss s.val) (logits N u s.val (u.sample s.val) n z)
+  have hR (n : ℕ) (s : Fin T) (i : Fin (m + T)) :
+      AEMeasurable (fun z => R n z s i) (drawLaw k d n) :=
+    ((hr.measurable u (s.val + 1) (panel i) n).sub (hr.measurable u s.val (panel i) n)).add
+      (aemeasurable_const.mul ((u.continuousGrad s.val).measurable.comp_aemeasurable
+        (hr.measurable u s.val (u.sample s.val) n)))
+  have hp (n : ℕ) :
+      MeasurePreserving (fun z : Samples k d => z n) (widthLaw k d) (drawLaw k d n) :=
+    measurePreserving_eval_infinitePi (drawLaw k d) n
+  have hR' : TendstoInMeasure (widthLaw k d) (fun n (z : Samples k d) => R n (z n))
+      atTop (fun _ => (0 : E)) := by
+    rw [tendstoInMeasure_iff_norm]
+    intro ε hε
+    let bad (n : ℕ) (p : Fin T × Fin (m + T)) : Set (Samples k d) :=
+      {z | ε ≤ |R n (z n) p.1 p.2|}
+    have hbad (p : Fin T × Fin (m + T)) :
+        Tendsto (fun n => widthLaw k d (bad n p)) atTop (𝓝 0) := by
+      have he (n : ℕ) : widthLaw k d (bad n p) =
+          drawLaw k d n {z | ε ≤ |R n z p.1 p.2|} := by
+        let B : Set ℝ := {r | ε ≤ |r|}
+        have hB : MeasurableSet B := measurableSet_le measurable_const measurable_id.abs
+        calc
+          _ = (widthLaw k d).map (fun z => R n (z n) p.1 p.2) B :=
+            (Measure.map_apply_of_aemeasurable
+              ((hR n p.1 p.2).comp_quasiMeasurePreserving (hp n).quasiMeasurePreserving) hB).symm
+          _ = _ := by
+            rw [width_map n _ (hR n p.1 p.2), Measure.map_apply_of_aemeasurable (hR n p.1 p.2) hB]
+      simpa only [he] using hr.error u p.1.val (panel p.2) ε hε
+    have hsum : Tendsto (fun n => ∑ p, widthLaw k d (bad n p)) atTop (𝓝 0) := by
+      simpa only [Finset.sum_const_zero] using
+        tendsto_finsetSum Finset.univ (fun p _ => hbad p)
+    refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum
+      (fun _ => zero_le _) (fun n => ?_)
+    calc
+      _ ≤ widthLaw k d (⋃ p, bad n p) := measure_mono fun z hz => by
+        by_contra hn
+        have hsmall (s : Fin T) (i : Fin (m + T)) : |R n (z n) s i| < ε :=
+          lt_of_not_ge fun h => hn (Set.mem_iUnion.mpr ⟨(s, i), h⟩)
+        have hnrm : ‖R n (z n)‖ < ε :=
+          (pi_norm_lt_iff hε).2 fun s => (pi_norm_lt_iff hε).2 fun i => by
+            simpa only [Real.norm_eq_abs] using hsmall s i
+        exact (not_le_of_gt hnrm) (by simpa only [Set.mem_setOf_eq, sub_zero] using hz)
+      _ ≤ _ := measure_iUnion_fintype_le _ _
+  let path (a : P × E) : ℕ → P := fun s =>
+    Nat.rec a.1 (fun t prev i => if ht : t < T then
+      prev i - u.η * K (panel i) (u.sample t) * deriv (u.loss t) (prev (train t ht)) +
+        a.2 ⟨t, ht⟩ i else prev i) s
+  have hc (s : ℕ) : Continuous (fun a => path a s) := by
+    induction s with
+    | zero => exact continuous_fst
+    | succ s ih =>
+      apply continuous_pi
+      intro i
+      change Continuous (fun a : P × E => if hs : s < T then
+        path a s i - u.η * K (panel i) (u.sample s) *
+          deriv (u.loss s) (path a s (train s hs)) + a.2 ⟨s, hs⟩ i else path a s i)
+      by_cases hs : s < T
+      · simp only [dif_pos hs]
+        exact (((continuous_apply i).comp ih).sub (continuous_const.mul
+          ((u.continuousGrad s).comp ((continuous_apply (train s hs)).comp ih)))).add
+          ((continuous_apply i).comp ((continuous_apply (⟨s, hs⟩ : Fin T)).comp continuous_snd))
+      · simpa only [dif_neg hs] using (continuous_apply i).comp ih
+  let output (a : P × E) (s : Fin (T + 1)) (i : Fin m) := path a s.val (i.castAdd T)
+  have hout : Continuous output :=
+    continuous_pi fun s => continuous_pi fun i => (continuous_apply (i.castAdd T)).comp (hc s.val)
+  have hinit := hi (m + T) panel
+  have hX : TendstoInDistribution
+      (fun n (z : Samples k d) i => initialLogit N (panel i) n (z n))
+      atTop (fun (g : Input d → ℝ) i => g (panel i)) (fun _ => widthLaw k d) law := by
+    refine ⟨fun n => (hinit.forall_aemeasurable n).comp_quasiMeasurePreserving
+      (hp n).quasiMeasurePreserving, hinit.aemeasurable_limit, ?_⟩
+    convert hinit.tendsto using 2 with n
+    exact Subtype.ext (width_map n _ (hinit.forall_aemeasurable n))
+  have hd := hX.continuous_comp_prodMk_of_tendstoInMeasure_const hout hR'
+    (fun n => AEMeasurable.of_eval fun s => AEMeasurable.of_eval fun i =>
+      (hR n s i).comp_quasiMeasurePreserving (hp n).quasiMeasurePreserving)
+  have hfinite (n : ℕ) (z : Samples k d) (s : ℕ) (hs : s ≤ T) :
+      path ((fun j => initialLogit N (panel j) n (z n)), R n (z n)) s =
+        fun i => logits N u s (panel i) n (z n) := by
+    let a : P × E := ((fun j => initialLogit N (panel j) n (z n)), R n (z n))
+    change path a s = _
+    induction s with
+    | zero => rfl
+    | succ s ih =>
+      have hlt : s < T := hs
+      funext i
+      change (if ht : s < T then
+        path a s i - u.η * K (panel i) (u.sample s) *
+          deriv (u.loss s) (path a s (train s ht)) + R n (z n) ⟨s, ht⟩ i else path a s i) = _
+      rw [dif_pos hlt, ih hlt.le, htrain]
+      dsimp only [R]
+      ring
+  have hlimit (g : Input d → ℝ) (s : ℕ) (hs : s ≤ T) :
+      path ((fun j => g (panel j)), 0) s = fun i => kernelPath K u g s (panel i) := by
+    let a : P × E := ((fun j => g (panel j)), 0)
+    change path a s = _
+    induction s with
+    | zero => rfl
+    | succ s ih =>
+      have hlt : s < T := hs
+      funext i
+      change (if ht : s < T then
+        path a s i - u.η * K (panel i) (u.sample s) *
+          deriv (u.loss s) (path a s (train s ht)) + 0 else path a s i) = _
+      rw [dif_pos hlt, ih hlt.le, htrain, add_zero]
+  have hd' := hd.congr
+    (Y := fun n (z : Samples k d) (s : Fin (T + 1)) (i : Fin m) => logits N u s.val (xs i) n (z n))
+    (T := fun (g : Input d → ℝ) (s : Fin (T + 1)) (i : Fin m) => kernelPath K u g s.val (xs i))
+    (fun n => ae_of_all _ fun z => funext fun s => funext fun i => by
+      simpa only [output, panel, Fin.append_left] using
+        congrFun (hfinite n z s.val (Nat.lt_succ_iff.mp s.isLt)) (i.castAdd T))
+    (ae_of_all _ fun g => funext fun s => funext fun i => by
+      simpa only [output, panel, Fin.append_left] using
+        congrFun (hlimit g s.val (Nat.lt_succ_iff.mp s.isLt)) (i.castAdd T))
+  have hm (n : ℕ) : AEMeasurable (fun (z : Draw k d n) (s : Fin (T + 1)) (i : Fin m) =>
+      logits N u s.val (xs i) n z) (drawLaw k d n) :=
+    AEMeasurable.of_eval fun s => AEMeasurable.of_eval fun i => hr.measurable u s.val (xs i) n
+  refine ⟨hm, hd'.aemeasurable_limit, ?_⟩
+  convert hd'.tendsto using 2 with n
+  exact Subtype.ext (width_map n _ (hm n)).symm
 
 /-- BP-like initialization contracts each active hidden block into Σᵐᴸ [MP:582–584, 654–675]. -/
 theorem finite_tangent_limit (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hr : 0 < N.param.r)
