@@ -1,6 +1,7 @@
-"""The width limit of one sign step on a pre-norm ReLU-MLP residual stack (results/pro_answers HARD_rho_dynamics, its
-`attention/mlp.py`, refereed): batch 1, probe = the training input, frozen embedding and scalar readout. A
-deterministic recursion over the blocks (Gauss-Legendre quadrature) for the time-1 writes' Gram ratio rho_1.
+"""The refereed limit recursion for one sign step on a pre-norm ReLU-MLP residual stack (results/pro_answers
+HARD_rho_dynamics, its `attention/mlp.py`): batch 1, probe = the training input, frozen embedding and scalar readout. A
+deterministic recursion over the blocks (Gauss-Legendre quadrature) for the time-1 writes' Gram ratio rho_1. It is the
+width limit of the network only if the sign step exchanges with that limit, which is open (the referee's report).
 
 Stack: h_(l+1) = h_l + c W2_l relu(W1_l h_l / rms(h_l)), entries of W1_l, W2_l of variance s1^2 / n, s2^2 / n, the
 stream starting at mean square q0; the step moves each entry of W1_l, W2_l by e1 / n, e2 / n against its gradient's
@@ -71,7 +72,7 @@ def block(om, mu_s, e1th, s1, s2):
 
 
 def rho_1(L, c, s1, s2, e1, e2, q0):
-    """The limit's time-1 write Gram ratio: off-diagonal over (L - 1) times diagonal."""
+    """The recursion's time-1 write Gram ratio: off-diagonal over (L - 1) times diagonal."""
     q = q0 + np.arange(L + 1) * c * c * s1 * s1 * s2 * s2 / 2
     nb, kp, hat = np.zeros(L), np.zeros(L), np.zeros(L)
     ed = np.zeros((L, L))

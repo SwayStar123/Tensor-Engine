@@ -36,7 +36,9 @@ L0, DEPTHS, TIMES = 4, (4, 16, 64), (1, 5, 20)
 WIDTH, SEEDS = 512, 10              # the makeup sweep
 NULL_REFERENCE, NULL_REPLICATE = 100, 200       # the null samples' first seeds
 ORACLE_WIDTHS, ORACLE_SEEDS = (256, 1024), 40
-SIGN_EPS = 1e-300                   # the oracle runs' base eps: their Adam step is the exact sign step
+SIGN_EPS = 1e-300                   # the oracle runs' base eps: their Adam step is the sign step to float64 roundoff
+SIGN_ROUNDOFF = 1e-10               # the oracle runs' checked deviation from the sign step, in units of lr
+ADAM_TOLERANCE = 1e-3               # the shipped-Adam check's, at the base eps EPS
 Z = 5.0                             # detector threshold in standard errors
 MATERIAL = 1.05                     # a makeup growth ratio past which growth is material (prespecified)
 W_A, W_B = "blocks.0.a.weight", "blocks.0.b.weight"
@@ -152,14 +154,14 @@ def step(model, opt, x, random_signs=False):
     opt.step()
 
 
-def first_step_off_sign(model, opt, x):
-    """Step once; the fraction of trained entries whose Adam step is off the sign step by more than 1e-3 lr."""
+def first_step_off_sign(model, opt, x, tolerance):
+    """Step once; the fraction of trained entries whose Adam step is off the sign step by more than tolerance x lr."""
     lr = {g["name"]: g["lr"] for g in opt.param_groups}
     assert set(lr) == {k for k, p in model.params.items() if p.requires_grad}
     backward(model, opt, x)
     sign_step = {k: model.params[k].detach() - lr[k] * model.params[k].grad.sign() for k in lr}
     opt.step()
-    off = [((model.params[k].detach() - w) / lr[k]).abs() > 1e-3 for k, w in sign_step.items()]
+    off = [((model.params[k].detach() - w) / lr[k]).abs() > tolerance for k, w in sign_step.items()]
     return float(sum(o.sum() for o in off)) / sum(o.numel() for o in off)
 
 
@@ -263,7 +265,7 @@ def oracle_gaps(act, width):
         gaps, off = [], 0.0
         for seed in range(ORACLE_SEEDS):
             model, opt, x = build(Coherence.INDEPENDENT, width, L, seed, act, eps=SIGN_EPS)
-            off = max(off, first_step_off_sign(model, opt, x))
+            off = max(off, first_step_off_sign(model, opt, x, SIGN_ROUNDOFF))
             U, h0 = writes(model, x)
             gaps.append(gram(U, h0)[0] - rho_1(L, c, s1, 1.0, e1, e2, float((h0 ** 2).mean())))
         out[L] = np.array(gaps), off
@@ -275,7 +277,7 @@ def test_adams_first_step_is_the_sign_step(depth):
     """The shipped Adam at the sweep's base eps EPS (a base constant, as the lr) takes the sign step the oracle runs
     execute: all but 1e-4 of the trained entries move by lr sign(g) to 1e-3 of lr, at the oracle's larger width (seed
     0). An eps-dominated base is not covered."""
-    assert first_step_off_sign(*build(Coherence.INDEPENDENT, ORACLE_WIDTHS[-1], depth, 0)) < 1e-4
+    assert first_step_off_sign(*build(Coherence.INDEPENDENT, ORACLE_WIDTHS[-1], depth, 0), ADAM_TOLERANCE) < 1e-4
 
 
 @pytest.mark.parametrize("depth", DEPTHS)
@@ -284,7 +286,7 @@ def test_rho_one_gap_to_the_limit_recursion_falls_with_no_detected_bias(depth):
     with the limit is open), claiming only: the root-mean-square gap is smaller at the 4x larger width, and no mean gap
     is detected there at Z (neither convergence nor a bound on a residual bias)."""
     (small, off_small), (large, off_large) = (oracle_gaps(torch.relu, w)[depth] for w in ORACLE_WIDTHS)
-    assert off_small == off_large == 0          # every oracle run took the exact sign step
+    assert off_small == off_large == 0          # every oracle entry moved by lr sign(g) within SIGN_ROUNDOFF lr
     assert math.sqrt((large ** 2).mean()) < math.sqrt((small ** 2).mean())
     assert lower(large) < 0 < upper(large)
 
