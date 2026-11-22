@@ -69,7 +69,7 @@ theorem wishart_trace_to_program (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ)
 
 /-- The two hat expansions have different reverse-use coefficients [MP:98–137]. -/
 def WishartRecurrence (ρ : ℝ) (a b : ℕ → ℕ → ℝ) : Prop :=
-  (∀ i, a i i = 1 ∧ b i i = 1) ∧
+  (∀ i, a i i = 1 ∧ (0 < i → b i i = 1)) ∧
   (∀ i l, l < i → a i l =
     ∑ j : Fin i, if l ≤ j.val then a j.val l * b i (j.val + 1) else 0) ∧
   (∀ i l, 0 < l → l < i → b i l =
@@ -85,18 +85,21 @@ theorem narayana_convolution (ρ : ℝ) (k : ℕ) :
       (if k = j.val then 1 else ρ * narayanaMoment ρ (k - j.val)) := by
   sorry
 
-/-- Coefficient extraction in M = 1 + zM(1 + ρ(M − 1)) gives the Narayana numbers [MP:141–145]. -/
+/-- Both triangular arrays are determined on the indices in the hat expansions [MP:101–105,141]. -/
 theorem wishart_coefficients_narayana {ρ : ℝ} {a b} (h : WishartRecurrence ρ a b)
-    (k : ℕ) : a k 0 = narayanaMoment ρ k := by
+    (i j : ℕ) (hj : j ≤ i) :
+    a i j = narayanaMoment ρ (i - j) ∧
+      (0 < j → b i j = if j = i then 1 else ρ * narayanaMoment ρ (i - j)) := by
   sorry
 
 /-- The row-normalized Gaussian Gram traces converge almost surely [MP:25–39, eq:MPMomentConverge corrected]. -/
 theorem marchenkoPastur_trace_moments (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ) (k : ℕ) :
     ASLimit P (fun n ω => normalizedTrace (wishart (X.raw n ω) ^ k)) (narayanaMoment ρ k) := by
   obtain ⟨a, b, hab, he⟩ := wishart_limit_coefficients h.2.1
-  simpa only [he k, wishart_coefficients_narayana hab k] using wishart_trace_to_program X h k
+  simpa only [he k, (wishart_coefficients_narayana hab k 0 (Nat.zero_le k)).1, Nat.sub_zero] using
+    wishart_trace_to_program X h k
 
-/-- The continuous MP mass is min(1,1/ρ), including the integrable hard edge at ρ = 1 [MP:18–21]. -/
+/-- Normalization of the atom and density includes the integrable edge at ρ = 1 [MP:18–21]. -/
 theorem marchenkoPastur_compact {ρ : ℝ} (h : 0 < ρ) : CompactLaw (marchenkoPastur ρ) := by
   sorry
 
@@ -124,7 +127,8 @@ theorem marchenkoPastur_esd (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ) :
 /- [MP:27] “\frac{1}{n}\tr\left(AA^{\trsp}\right)^{k}\to\EV_{\lambda\sim\mump}\lambda^{k}”.
    Here m = 2n and the entries of A are iid N(0,1/n), exactly [MP:14]; M₁ = 1. -/
 theorem wishart_column_normalization (X : RectDraw P (fun n => 2 * (n + 1))) :
-    ASLimit P (fun n ω => (wishart (X.raw n ω)).trace / (n + 1 : ℕ)) 2 := by
+    let T := fun n ω => (wishart (X.raw n ω)).trace / (n + 1 : ℕ)
+    ASLimit P T 2 ∧ ¬ ASLimit P T (moment (marchenkoPastur 2) 1) := by
   sorry
 
 end TensorEngine.TPCor.RMT

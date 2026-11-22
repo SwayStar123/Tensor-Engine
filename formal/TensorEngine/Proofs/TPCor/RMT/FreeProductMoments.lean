@@ -7,10 +7,6 @@ noncomputable section
 
 namespace TensorEngine.TPCor.RMT
 
-/-- Mathlib's cycle type omits fixed points, which contribute first moments in the trace formula. -/
-def cycleLengths {k : ℕ} (π : Equiv.Perm (Fin k)) : Multiset ℕ :=
-  π.cycleType + Multiset.replicate (k - π.support.card) 1
-
 private def betweenEnds (a b t : ℕ) : Prop := min a b < t ∧ t < max a b
 
 /-- The positive occurrence in slot i is paired with the negative occurrence in slot π(i). -/
@@ -20,7 +16,7 @@ def NoncrossingPairs {k : ℕ} (π : Equiv.Perm (Fin k)) : Prop :=
       betweenEnds (2 * i.val + 1) (2 * (π i).val) (2 * (π j).val))
 
 theorem noncrossing_iff_cycle_count {k : ℕ} (hk : 0 < k) (π : Equiv.Perm (Fin k)) :
-    NoncrossingPairs π ↔ (cycleLengths π).card + (cycleLengths (π⁻¹ * finRotate k)).card = k + 1 := by
+    NoncrossingPairs π ↔ π.partition.parts.card + (π⁻¹ * finRotate k).partition.parts.card = k + 1 := by
   sorry
 
 def noncrossingPerms (k : ℕ) : Finset (Equiv.Perm (Fin k)) := by
@@ -31,8 +27,8 @@ def noncrossingPerms (k : ℕ) : Finset (Equiv.Perm (Fin k)) := by
 def freeWishart (a b : ℕ → ℝ) (k : ℕ) : ℝ :=
   if k = 0 then 1 else
     ∑ π : Equiv.Perm (Fin k),
-      let p := cycleLengths π
-      let q := cycleLengths (π⁻¹ * finRotate k)
+      let p := π.partition.parts
+      let q := (π⁻¹ * finRotate k).partition.parts
       if p.card + q.card = k + 1 then (p.map b).prod * (q.map a).prod else 0
 
 /-- With both population laws δ₁, the free-product factor is exactly the MP(1) law of [J:79–81]. -/
@@ -61,7 +57,7 @@ theorem planar_gram_faces (s n k : ℕ) (hn : 0 < n) (hk : 0 < k) (d : Fin (s + 
     let b := fun r => planarTrace (gramWord s r) (fun j => Matrix.diagonal (d j.succ))
     planarTrace (gramWord (s + 1) k) (fun j => Matrix.diagonal (d j)) =
       ∑ π ∈ noncrossingPerms k,
-        ((cycleLengths π).map b).prod * ((cycleLengths (π⁻¹ * finRotate k)).map a).prod := by
+        (π.partition.parts.map b).prod * ((π⁻¹ * finRotate k).partition.parts.map a).prod := by
   sorry
 
 /-- Contraction of the outermost Gaussian colour separates the two population traces [J:46–57]. -/

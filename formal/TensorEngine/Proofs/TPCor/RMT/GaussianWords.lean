@@ -103,10 +103,20 @@ theorem deterministic_planarAS (X : SquareDraw P M) (B : (n : ℕ) → Fin D →
     PlanarAS P X.weight (fun n _ => B n) := by
   sorry
 
-/-- A net of size exp(O(n)) makes the trace comparison simultaneous on a bounded diagonal cube. -/
+/-- For each word one Gaussian event works for all sequences in the bounded diagonal cube. -/
+theorem diagonal_planar_uniform (X : SquareDraw P M) (v : List (Letter M D)) (R : ℝ) :
+    ∀ᵐ ω ∂P, ∀ b : (n : ℕ) → Fin D → Fin (n + 1) → ℝ, (∀ n d i, |b n d i| ≤ R) →
+      Tendsto (fun n =>
+        let B := fun d => Matrix.diagonal (b n d)
+        wordTrace v (X.weight n ω) B - planarTrace v B) atTop (𝓝 0) := by
+  sorry
+
+/-- Specialize the common event to diagonals read from the same draw as the weights. -/
 theorem diagonal_planarAS (X : SquareDraw P M) (b : (n : ℕ) → Ω → Fin D → Fin (n + 1) → ℝ)
     (R : ℝ) (hb : ∀ n ω d i, |b n ω d i| ≤ R) :
     PlanarAS P X.weight (fun n ω d => Matrix.diagonal (b n ω d)) := by
-  sorry
+  intro v
+  exact (diagonal_planar_uniform X v R).mono fun ω hω =>
+    hω (fun n => b n ω) (fun n d i => hb n ω d i)
 
 end TensorEngine.TPCor.RMT

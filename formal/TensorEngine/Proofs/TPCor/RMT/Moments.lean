@@ -1,5 +1,6 @@
 import Mathlib.Analysis.Matrix.Spectrum
 import Mathlib.MeasureTheory.Measure.WithDensity
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Defs
 
 open Filter MeasureTheory ProbabilityTheory
@@ -16,7 +17,7 @@ def normalizedTrace {n : ℕ} (A : Square n) : ℝ := A.trace / n
 def esd {n : ℕ} {A : Square n} (hA : A.IsHermitian) : Measure ℝ :=
   (n : ENNReal)⁻¹ • ∑ i : Fin n, Measure.dirac (hA.eigenvalues i)
 
-def moment (ν : Measure ℝ) (k : ℕ) : ℝ := ∫ x, x ^ k ∂ν
+abbrev moment (ν : Measure ℝ) (k : ℕ) : ℝ := ProbabilityTheory.moment id k ν
 
 def CompactLaw (ν : Measure ℝ) : Prop :=
   IsProbabilityMeasure ν ∧ ∃ R : ℝ, ∀ᵐ x ∂ν, |x| ≤ R

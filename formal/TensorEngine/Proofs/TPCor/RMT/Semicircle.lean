@@ -38,7 +38,7 @@ def goeLimit (t : ℕ) : ℝ :=
 /-- The two-register implementation executes the power probe exactly [S:51–64]. -/
 theorem goe_program_power (t n : ℕ) (G : Programs.Idx 2 n → ℝ) (i : Fin n) :
     let D := goeProgram t
-    let A := goe ((Real.sqrt n)⁻¹ • Matrix.of (Programs.blk G 1))
+    let A := goe (gaussianFamily G 1)
     let z := (goeProgram 0).row n G
     powerRead t (D.row n G i) = ((A ^ t).mulVec (fun j => Programs.eg (z j) 0)) i := by
   sorry
