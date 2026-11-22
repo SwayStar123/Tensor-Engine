@@ -84,7 +84,8 @@ class RunCoherence:
     def at(self, depth: float, base_depth: int) -> float:
         """rho_T at ``depth``; ValueError past 1 (a positive drift below the base depth, a negative one above it).
         Whether rho_T exceeds 1 is decided exactly, by rho_T^q = rho_0^q (L / L0)^-p (g = p / q), while those powers
-        fit EXACT_BITS, else by 60-digit logs outside their rounding bound (refused inside it); the value is the logs'."""
+        fit EXACT_BITS, else by 60-digit logs outside their rounding bound (refused inside it); the value is the
+        logs'."""
         ratio = Fraction(depth) / base_depth
         if self.rho == 0 or self.drift == 0 or ratio == 1:
             return float(self.rho)
