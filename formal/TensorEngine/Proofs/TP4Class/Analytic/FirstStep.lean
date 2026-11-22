@@ -15,7 +15,7 @@ def probe (ξ : Input d) (a : ℝ) : Routine d where
   sample := fun _ => ξ
   loss := fun _ => id
   diff := fun _ => differentiable_id
-  continuousGrad := fun _ => by simp
+  continuousGrad := fun _ => by simpa using continuous_const
 
 /-- Same-input moments in eq:Gammal and the coefficient in lem:Z1decomp [MP:802–843]. -/
 structure FirstMoments where

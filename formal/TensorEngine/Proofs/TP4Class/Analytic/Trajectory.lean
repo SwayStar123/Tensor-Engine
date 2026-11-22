@@ -34,7 +34,7 @@ variable {k d n : ℕ}
 def widthScale (n : ℕ) (e : ℝ) := (n : ℝ) ^ (-e)
 
 /-- A standard normal entry gets standard deviation n⁻ᵇ before the multiplier n⁻ᵃ [MP:25–27]. -/
-def initialize (p : AbcParam (k + 1)) (z : Draw k d n) : Weights k d n :=
+def initWeights (p : AbcParam (k + 1)) (z : Draw k d n) : Weights k d n :=
   ⟨fun i j => widthScale n (p.initCost 0) * Training.Ue z.1 i j,
    fun l i j => widthScale n (p.initCost l.succ.castSucc) * blk z.2 l i j,
    fun i => widthScale n (p.initCost (Fin.last _)) * Training.ve z.1 i⟩
@@ -72,7 +72,7 @@ end Weights
 
 def trajectory (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (u : Routine d) (z : Draw k d n) :
     ℕ → Weights k d n
-  | 0 => initialize p z
+  | 0 => initWeights p z
   | t + 1 => (trajectory p φ u z t).step φ p u t
 
 /-- A common SGD shift gives the identical effective trajectory on the same draw [TP4:658–666]. -/
@@ -80,7 +80,7 @@ theorem trajectory_shift (p : AbcParam (k + 1)) (θ : ℝ) (φ : ℝ → ℝ) (u
     (z : Draw k d n) (t : ℕ) : trajectory (p.shift θ) φ u z t = trajectory p φ u z t := by
   obtain ⟨hi, hs⟩ := p.costs_shift θ
   induction t with
-  | zero => simp only [trajectory, initialize, ← hi]
+  | zero => simp only [trajectory, initWeights, ← hi]
   | succ t ih => simp only [trajectory, ih, Weights.step, ← hs]
 
 def hiddenUpdate (v w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d) (l : Layer k) : Fin n → ℝ :=

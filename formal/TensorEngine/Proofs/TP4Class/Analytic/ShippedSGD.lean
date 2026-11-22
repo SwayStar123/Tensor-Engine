@@ -38,7 +38,7 @@ theorem engine_draw_law : MeasureTheory.MeasurePreserving (engineDraw (k := k) (
 /-- The same standard normals and the same initialization powers go into shipProbe [MP:25–27]. -/
 theorem engine_init (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (u : Routine d) (t : ℕ)
     (g : Fin (k + 2) → ℝ) (z : Draw k d n) :
-    parameters (initialize p z) = (engineSetup φ u t).init (engineExponents p g) (engineDraw z) := by
+    parameters (initWeights p z) = (engineSetup φ u t).init (engineExponents p g) (engineDraw z) := by
   sorry
 
 /-- Equality of the executed forward pass in the shipped coordinates [TP4:275–277]. -/

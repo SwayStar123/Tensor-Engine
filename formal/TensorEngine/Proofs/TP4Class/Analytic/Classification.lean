@@ -73,7 +73,8 @@ theorem classification (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
   by_cases hc : p.Pseudostable ∧ 1/2 < p.initCost (Fin.last _)
   · filter_upwards [smooth_paper, layer_modes p d hc.1 hc.2, kernel_regime_iff p d] with φ hφ hl hK
     exact fun s nt => ⟨classify_prefixes _ hc.1 hl, hK s nt,
-      deterministic_of_zero_r _ hφ hc.1, readout_only_kernel _ hφ hc.1⟩
+      fun hr => deterministic_of_zero_r (model p d φ) hφ hc.1 hr,
+      fun hr hh ho => readout_only_kernel (model p d φ) hφ hc.1 hr hh ho⟩
   · filter_upwards [stability_iff p d] with φ h
     exact fun s _ => (hc (h.1 s)).elim
 
@@ -93,7 +94,7 @@ theorem dynamical_dichotomy (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
       (Moves N .post .displacement (Fin.last k) ∨ KernelRegime N) ∧
       ¬ (Moves N .post .displacement (Fin.last k) ∧ KernelRegime N) := by
   filter_upwards [feature_learning_iff p d, kernel_regime_iff p d, stability_iff p d] with φ h₁ h₂ h₃
-  intro s nt
+  intro _ s nt
   rw [(h₁ s nt).1, h₂ s nt]
   have modes := exponent_dichotomy (h₃.1 s).1.2.1
   exact ⟨modes.imp And.left And.left, fun h => (ne_of_gt h.2) h.1⟩
@@ -104,7 +105,7 @@ theorem feature_learning_zero_init (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
       Stable N → Nontrivial N → Moves N .post .displacement (Fin.last k) →
       ∀ ξ, AtLimit (initialLogit N ξ) 0 := by
   filter_upwards [classification p d] with φ h
-  intro s nt hmove
+  intro _ s nt hmove
   have H := h s nt
   exact (H.2.2.1 ((H.1.moving _ _).2.1 hmove)).1
 

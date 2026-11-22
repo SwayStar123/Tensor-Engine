@@ -18,12 +18,12 @@ def Action.rate (p : AbcParam (k + 1)) : Action k → ℝ
 
 def Action.stat (N : Network k d) (u : Routine d) (t : ℕ) (ξ : Input d) :
     Action k → Statistic k d
-  | .hidden l => fun _ z => Soundness.rms (hiddenUpdate (initialize N.param z) (state N u t z) N.act ξ l)
-  | .readout => fun _ z => readoutUpdate (initialize N.param z) (state N u t z) N.act ξ
-  | .initialReadout => fun _ z => readoutOnFeatureChange (initialize N.param z) (state N u t z) N.act ξ
+  | .hidden l => fun _ z => Soundness.rms (hiddenUpdate (initWeights N.param z) (state N u t z) N.act ξ l)
+  | .readout => fun _ z => readoutUpdate (initWeights N.param z) (state N u t z) N.act ξ
+  | .initialReadout => fun _ z => readoutOnFeatureChange (initWeights N.param z) (state N u t z) N.act ξ
 
 def Maximal (N : Network k d) (a : Action k) : Prop :=
-  ∃ (u : Routine d) t ξ, 0 < t ∧ ExactOrder (Action.stat N u t ξ a)
+  ∃ u : Routine d, ∃ t ξ, 0 < t ∧ ExactOrder (Action.stat N u t ξ a)
 
 /-- Scaled local actions have finite limits for every routine [TP4:975–981, MP:357–361, 1173–1174]. -/
 theorem action_upper (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
@@ -34,7 +34,7 @@ theorem action_upper (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudo
 /-- A critical local action has a nonzero training witness [TP4:983–1007, MP:1173–1174]. -/
 theorem critical_action_lower (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
     (a : Action k) (ha : Action.rate p a = 0) :
-    ∀ᶠ φ in paperActivations, ∃ (u : Routine d) t ξ, 0 < t ∧ Lower (Action.stat (model p d φ) u t ξ a) := by
+    ∀ᶠ φ in paperActivations, ∃ u : Routine d, ∃ t ξ, 0 < t ∧ Lower (Action.stat (model p d φ) u t ξ a) := by
   sorry
 
 theorem maximal_iff_rate_zero (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (a : Action k) :
@@ -52,7 +52,7 @@ theorem maximal_readout_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
       Stable N → (Maximal N .readout ↔ p.stepCost (Fin.last _) = 1) ∧
         (Maximal N .initialReadout ↔ p.initCost (Fin.last _) + p.r = 1) := by
   filter_upwards [maximal_iff_rate_zero p d .readout, maximal_iff_rate_zero p d .initialReadout] with φ h₁ h₂
-  intro hs
+  intro _ hs
   exact ⟨(h₁ hs).trans sub_eq_zero, (h₂ hs).trans sub_eq_zero⟩
 
 /-- The observed maximal actions select the shared μP orbit [TP4:1010–1013]. -/
@@ -62,7 +62,7 @@ theorem maximal_iff_muP_orbit (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
         Maximal N .initialReadout) ↔ AbcParam.SameOrbit (muP (k + 1)) p) := by
   have hidden := Filter.eventually_all.mpr (maximal_hidden_iff p d)
   filter_upwards [hidden, maximal_readout_iff p d, stability_iff p d] with φ hh ho hs
-  intro stable
+  intro _ stable
   obtain ⟨out, ini⟩ := ho stable
   rw [← muP_characterization]
   constructor
@@ -70,7 +70,7 @@ theorem maximal_iff_muP_orbit (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
     refine ⟨(hs.mp stable).1, ?_, ini.mp init⟩
     intro j
     refine Fin.lastCases ?_ (fun i => ?_) j
-    · simpa [AbcParam.MaxUpdated] using out.mp readout
+    · simpa [AbcParam.MaxUpdated, AbcParam.ReadoutMaxUpdate] using out.mp readout
     · simpa [AbcParam.MaxUpdated] using ((hh i) stable).mp (body i)
   · rintro ⟨_, all, init⟩
     refine ⟨fun i => ((hh i) stable).mpr ?_, out.mpr ?_, ini.mpr init⟩

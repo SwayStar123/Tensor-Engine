@@ -50,7 +50,7 @@ structure ForwardEncoding (N : Network k d) (u : Routine d) (t : ℕ) : Prop whe
   feature : ∀ (l : Layer k) (ξ : Input d), EncodedRows N (fun _ z i => (state N u t z).x N.act ξ l i)
   changeRow : ∀ (kind : Feature) (l : Layer k) (ξ : Input d), EncodedRows N (fun n z i =>
     change N kind u t l ξ z i / widthScale n (prefixRate N.param l))
-  readout : EncodedRows N (fun n z i => ((state N u t z).readout i - (initialize N.param z).readout i) /
+  readout : EncodedRows N (fun n z i => ((state N u t z).readout i - (initWeights N.param z).readout i) /
     widthScale n (N.param.stepCost (Fin.last _)))
 
 def BackEncoding (N : Network k d) (u : Routine d) (t : ℕ) : Prop :=
@@ -111,9 +111,9 @@ theorem encode_hidden_change (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u
 theorem encode_readout_terms (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d)
     (t : ℕ) (ξ : Input d) :
     Represented N (normalized (fun _ z =>
-      readoutUpdate (initialize N.param z) (state N u t z) N.act ξ) (N.param.stepCost (Fin.last _) - 1)) ∧
+      readoutUpdate (initWeights N.param z) (state N u t z) N.act ξ) (N.param.stepCost (Fin.last _) - 1)) ∧
     Represented N (normalized (fun _ z =>
-      readoutOnFeatureChange (initialize N.param z) (state N u t z) N.act ξ)
+      readoutOnFeatureChange (initWeights N.param z) (state N u t z) N.act ξ)
       (N.param.initCost (Fin.last _) + N.param.r - 1)) := by
   sorry
 

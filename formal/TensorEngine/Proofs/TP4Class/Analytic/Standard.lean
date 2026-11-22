@@ -70,6 +70,6 @@ theorem ntp_boundary_kernel (k d : ℕ) [NeZero d] :
   obtain ⟨hu, hr⟩ := uniform_spec (L := k + 1) ht
   filter_upwards [uniform_stability_iff k d ht, smooth_paper] with φ hb hφ
   rw [← uniform_half (L := k + 1)]
-  exact ⟨fun hs => (lt_irrefl _) (hb.mp hs), _, positive_r_kernel _ hφ hu.1 (by linarith [hr])⟩
+  exact ⟨fun hs => (lt_irrefl _) (hb.mp hs), _, positive_r_kernel _ hφ hu.1 (by show 0 < (uniform (k + 1) (1 / 2)).r; linarith [hr])⟩
 
 end TensorEngine.TP4Class.Analytic

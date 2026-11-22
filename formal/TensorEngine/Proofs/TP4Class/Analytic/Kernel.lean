@@ -63,7 +63,7 @@ structure KernelResidual (N : Network k d) (K : Kernel d) : Prop where
 
 /-- The LR-weighted Gram of prediction gradients at initialization [MP:654–675, 725–736]. -/
 def finiteTangent (N : Network k d) (ξ ζ : Input d) : Statistic k d := fun n z =>
-  let w := initialize N.param z
+  let w := initWeights N.param z
   let v := fun l => ∑ i, w.back N.act ξ l i * w.back N.act ζ l i
   let inputGram := fun (l : Layer k) => Fin.cases (motive := fun _ => ℝ) (Training.gram ξ ζ) (fun j =>
     ∑ i, w.x N.act ξ j.castSucc i * w.x N.act ζ j.castSucc i) l
@@ -76,7 +76,7 @@ def predictionGradient (N : Network k d) (u : Routine d) (t : ℕ) : Statistic k
 def InitialLaw (N : Network k d) (law : ProbabilityMeasure (Input d → ℝ)) : Prop :=
   ∀ m (xs : Fin m → Input d), TendstoInDistribution
     (fun n (z : Draw k d n) i => initialLogit N (xs i) n z) atTop
-    (fun g i => g (xs i)) (drawLaw k d) law
+    (fun (g : Input d → ℝ) i => g (xs i)) (drawLaw k d) law
 
 def GaussianInitialization (N : Network k d) (law : ProbabilityMeasure (Input d → ℝ)) : Prop :=
   ∀ m (xs : Fin m → Input d) (v : Fin m → ℝ),

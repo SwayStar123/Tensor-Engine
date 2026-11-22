@@ -53,7 +53,7 @@ def logits (u : Routine d) (t : ℕ) (ξ : Input d) : Statistic k d :=
   fun _ z => (state N u t z).f N.act ξ
 
 def initialLogit (ξ : Input d) : Statistic k d :=
-  fun _ z => (initialize N.param z).f N.act ξ
+  fun _ z => (initWeights N.param z).f N.act ξ
 
 /-- Initial function values at every width, the random data allowed in a starred bound [MP:45]. -/
 def initialHistory (z : Samples k d) (n : ℕ) (ξ : Input d) : ℝ := initialLogit N ξ n (z n)
@@ -73,16 +73,16 @@ def vector (kind : Feature) (w : Weights k d n) (l : Layer k) (ξ : Input d) : F
 
 def change (kind : Feature) (u : Routine d) (t : ℕ) (l : Layer k) (ξ : Input d)
     {n : ℕ} (z : Draw k d n) : Fin n → ℝ :=
-  vector N kind (state N u t z) l ξ - vector N kind (initialize N.param z) l ξ
+  vector N kind (state N u t z) l ξ - vector N kind (initWeights N.param z) l ξ
 
 def gramChange (kind : Feature) (u : Routine d) (t : ℕ) (l : Layer k) (ξ ζ : Input d) :
     Statistic k d := fun n z =>
   let atState := fun (w : Weights k d n) => Training.gram (vector N kind w l ξ) (vector N kind w l ζ)
-  atState (state N u t z) - atState (initialize N.param z)
+  atState (state N u t z) - atState (initWeights N.param z)
 
 def InitialStable : Prop :=
   ∀ ξ : Input d, ξ ≠ 0 →
-    (∀ kind l, ExactOrder (fun _ z => Soundness.rms (vector N kind (initialize N.param z) l ξ))) ∧
+    (∀ kind l, ExactOrder (fun _ z => Soundness.rms (vector N kind (initWeights N.param z) l ξ))) ∧
     (∃ B : ℝ, ∀ᶠ n in atTop,
       Integrable (fun z => (initialLogit N ξ n z) ^ 2) (drawLaw k d n) ∧
       (∫ z, (initialLogit N ξ n z) ^ 2 ∂drawLaw k d n) ≤ B)
@@ -102,7 +102,7 @@ inductive Observable where
   | kernel
 
 def Moves (kind : Feature) (o : Observable) (l : Layer k) : Prop :=
-  ∃ (u : Routine d) t, 0 < t ∧ match o with
+  ∃ u : Routine d, ∃ t, 0 < t ∧ match o with
     | .displacement => ∃ ξ, StarLower N (fun _ z => Soundness.rms (change N kind u t l ξ z))
     | .kernel => ∃ ξ ζ, StarLower N (gramChange N kind u t l ξ ζ)
 

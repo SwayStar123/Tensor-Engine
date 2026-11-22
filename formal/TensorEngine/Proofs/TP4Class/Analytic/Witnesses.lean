@@ -31,7 +31,7 @@ def lagChange (N : Network k d) (ξ : Input d) (a : ℝ) :
     LagTest k → ℕ → Statistic k d
   | .diagonal l kind, t => gramChange N kind (probe ξ a) t l ξ ξ
   | .overlap, t => fun _ z => Programs.Training.gram
-      ((initialize N.param z).x N.act ξ (Fin.last k)) (change N .post (probe ξ a) t (Fin.last k) ξ z)
+      ((initWeights N.param z).x N.act ξ (Fin.last k)) (change N .post (probe ξ a) t (Fin.last k) ξ z)
 
 /-- Positive two-step energy and frozen-overlap variations beyond A6 [MP:292–296]. -/
 theorem lag_variation (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
