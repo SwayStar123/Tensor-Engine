@@ -149,6 +149,7 @@ private theorem clipped_moment_lip_prefix (z : Case) {K : ℝ} (hK : 1 ≤ K) {k
     have he (X : Fin k → ℕ → ℝ) :
         moments S z.width X j = (∑ i : Fin (z.width c), S.ψ j (μ X) (u X i)) / z.width c := by
       rw [moments, dite_eq_left hjk]
+      simp only [c, μ, u, ι, Fin.coe_castLEEmb]
     have havg : δ j ≤ D * ((∑ a : Fin j, δ a) + ∑ a : Fin j, w a / Real.sqrt (z.width c)) := by
       change |moments S z.width G j - moments S z.width G' j| ≤ _
       rw [he G, he G']
@@ -235,12 +236,18 @@ theorem clipped_boundedLip :
     have hy : ‖y‖ ≤ K := Limits.norm_clip_le hK0 x
     have hg : |(z.clippedRun K).input k G i| ≤
         (|z.spec.σ k * z.spec.φ k 0 0| + |L|) * (1 + ‖y‖) ^ (p + 1) := by
-      simpa only [y, x, Fin.append_left, Fin.append_right] using (z.regular.input_pl k hk).growth y
+      -- The two halves of the clipped joint vector are the evaluator's scalar and history reads.
+      change |z.spec.σ k * z.spec.φ k (fun b => Limits.clip K (moments S z.width G b))
+        (fun a => Limits.clip K (history S (S.inputClass k) G i a))| ≤ _
+      have h := (z.regular.input_pl k hk).growth y
+      simp only [y, x, Fin.append_left, Fin.append_right, Pi.zero_apply] at h
+      exact h
     have hB := (z.bias k hk).1.trans (le_abs_self B)
+    have hradius : 1 + ‖y‖ ≤ 2 * K := by linarith only [hK, hy]
     calc
       _ ≤ _ := hg
       _ ≤ (|B| + |L|) * (2 * K) ^ (p + 1) :=
-        mul_le_mul (add_le_add_right hB _) (pow_le_pow_left₀ (by positivity) (by linarith) _)
+        mul_le_mul (add_le_add hB (le_refl |L|)) (pow_le_pow_left₀ (by positivity) hradius (p + 1))
           (by positivity) (by positivity)
       _ = amp * K ^ (p + 1) := by rw [mul_pow, ← mul_assoc]
       _ ≤ _ := hbound amp _ (le_max_left _ _) (le_max_left _ _)
@@ -290,11 +297,14 @@ theorem clipped_boundedLip :
         mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hQpow (by positivity)) hV
       _ = lip * K ^ (p * (T + 1)) * V := by rw [← mul_assoc (Real.sqrt R * T + 1)]
       _ ≤ _ := mul_le_mul_of_nonneg_right (hbound lip _ (le_max_right _ _) (le_max_right _ _)) hV
-  · intro k hk π W i
-    -- The clipped maps use the same class permutations as the original evaluator.
-    change outVec S z.width (permuteWeights S π W) k i = outVec S z.width W k (π (S.outputClass k) i)
-    rw [outVec_apply S _ hk, outVec_apply S _ hk, execute_permute]
-    simp [permuteHistory, coordinateMap, i.isLt]
+  · intro k hk π
+    -- Bind the weights and the output coordinate in the clipped spec before rewriting the execution.
+    change ∀ (W : WIdx S z.width → ℝ) (i : Fin (z.width (S.outputClass k))),
+      outVec S z.width (permuteWeights S π W) k i = outVec S z.width W k (π (S.outputClass k) i)
+    intro W i
+    rw [outVec_apply S (permuteWeights S π W) hk i, outVec_apply S W hk (π (S.outputClass k) i),
+      execute_permute S π W T]
+    simp only [permuteHistory, coordinateMap, dite_eq_left i.isLt]
 
 /-- Propagate a common bound on the earlier empirical moments through the scalar reads. -/
 private theorem scalar_growth_of_emp_le (n q : ℕ) :
@@ -573,8 +583,8 @@ private theorem fixed_history_defects (s : ℕ) :
     have hprefix : z.vectorBudget W j m ≤ z.vectorBudget W k m := by
       unfold vectorBudget
       simp only [Fin.sum_univ_eq_sum_range (fun b => empMoment z.spec z.width W b m)]
-      exact add_le_add_left (sum_le_sum_of_subset_of_nonneg (range_mono hj)
-        (fun b _ _ => empMoment_nonneg z.width W b m)) 1
+      exact add_le_add (le_refl (1 : ℝ)) (sum_le_sum_of_subset_of_nonneg (range_mono hj)
+        (fun b _ _ => empMoment_nonneg z.width W b m))
     let x := ‖clipDefect z.spec z.width K W j‖ / Real.sqrt z.floor
     let y := ‖momentDefect z.spec z.width K W j‖ / Real.sqrt z.floor
     have hjU : x ^ 4 + y ^ 4 ≤ U := (hlocal z K hK j hjT W).trans
@@ -584,8 +594,10 @@ private theorem fixed_history_defects (s : ℕ) :
       (root ((le_add_of_nonneg_left (by positivity : 0 ≤ x ^ 4)).trans hjU))
     change e j ≤ D + ℓ * ∑ a : Fin j, g a at hstep
     rw [Fin.sum_univ_eq_sum_range g] at hstep
-    exact hstep.trans (add_le_add_left (mul_le_mul_of_nonneg_left
-      (sum_le_sum fun a _ => le_max_left (g a) (v a)) hℓ) D)
+    -- The recurrence bounds each earlier scalar defect by the maximum of the scalar and input defects.
+    have hsum : (∑ a ∈ range j, g a) ≤ ∑ a ∈ range j, e a :=
+      sum_le_sum fun a _ => le_max_left (g a) (v a)
+    exact hstep.trans (add_le_add (le_refl D) (mul_le_mul_of_nonneg_left hsum hℓ))
   -- Bound the solved recurrence uniformly up to T and cancel its K powers against the reserve.
   have hpow : (1 + 2 * K) ^ p ≤ (3 : ℝ) ^ p * K ^ p := by
     rw [← mul_pow]

@@ -48,6 +48,8 @@ theorem Outer.kernPL_kernM (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) :
     Outer.rd_of_lt u (vecIdx c).isLt
   let coord (i : Fin (b + b)) := Pi.evalAddMonoidHom (fun _ : Fin (b + b) => ℝ) i
   let outer (i : Fin (b + b)) : Q →+ ℝ := (coord i).comp (AddMonoidHom.fst Row _)
+  -- Evaluating the composite reads coordinate i of the outer row.
+  have houter_apply (q : Q) (i : Fin (b + b)) : outer i q = q.1 i := rfl
   have houter (q : Q) (i : Fin (b + b)) : ‖outer i q‖ ≤ ‖q‖ :=
     (norm_le_pi_norm q.1 i).trans (norm_fst_le q)
   by_cases h : 0 < Outer.ordM b
@@ -55,13 +57,16 @@ theorem Outer.kernPL_kernM (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) :
     let first : Fin (Outer.ordM b) := ⟨0, h⟩
     let summed : Q →+ Row :=
       (Pi.evalAddMonoidHom (fun _ : Fin (Outer.ordM b) => Row) first).comp (AddMonoidHom.snd Row _)
+    -- The summed-row composite first selects row zero and then its coordinate i.
+    have hsummed_apply (q : Q) (i : Fin (b + b)) :
+        ((coord i).comp summed) q = q.2 first i := rfl
     have hsummed (q : Q) (c : Fin (b / 2)) : ‖((coord (vecIdx c)).comp summed) q‖ ≤ ‖q‖ :=
       (norm_le_pi_norm (q.2 first) (vecIdx c)).trans ((norm_le_pi_norm q.2 first).trans (norm_snd_le q))
-    simpa only [Outer.kernM, dif_pos h, hreg, hvec] using
+    simpa only [Outer.kernM, dite_eq_left h, hreg, hvec, houter_apply, hsummed_apply, first] using
       jointPL_of_coordinate_reads hψ (b / 2) (fun c => outer (regIdx c))
         (fun c => (coord (vecIdx c)).comp summed) (fun q c => houter q (regIdx c)) hsummed
   · -- An input reads both halves from the outer row.
-    simpa only [Outer.kernM, dif_neg h, hreg, hvec] using
+    simpa only [Outer.kernM, dite_eq_right h, hreg, hvec, houter_apply] using
       jointPL_of_coordinate_reads hφ (b / 2) (fun c => outer (regIdx c)) (fun c => outer (vecIdx c))
         (fun q c => houter q (regIdx c)) (fun q c => houter q (vecIdx c))
 
