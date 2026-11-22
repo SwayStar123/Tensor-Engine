@@ -224,6 +224,13 @@ def _path_inside_region(path, region: ParameterRegion) -> bool:
     return True
 
 
+def _guard_forms(certificates) -> tuple[Affine, ...]:
+    """Every nonconstant guard of the certificates' regions (nonnegative, strict and equal): the cover splits on each."""
+    regions = [certificate.region for certificate in certificates]
+    return tuple(dict.fromkeys(form for region in regions for form in region.nonnegative + region.positive + region.equal
+                               if form[0] or any(form[1])))
+
+
 def _split_tree(forms: tuple[Affine, ...], certificates: Sequence[FamilyCertificate], k: int,
                 index: int = 0, path=()) -> AtlasTree:
     _charge_work()
@@ -275,11 +282,7 @@ def _explore_branched_relaxation(family: ParametricFamily) -> ParametricAtlas:
     """Branch one group and compare its recursively relaxed children."""
     branch_atlases = [explore(_branch_family(family, branch))
                       for branch in range(len(family.disjunctions[0]))]
-    forms = []
-    for atlas in branch_atlases:
-        for certificate in atlas.regions:
-            forms.extend(certificate.region.nonnegative)
-            forms.extend(certificate.region.positive)
+    forms = [form for atlas in branch_atlases for form in _guard_forms(atlas.regions)]
     regional = [[certificate for certificate in atlas.regions
                  if _certificate_stage_values(certificate) is not None]
                 for atlas in branch_atlases]
@@ -407,11 +410,7 @@ def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
                 continue
             if not add_at(point):
                 return _explore_branched_relaxation(family)
-        forms = tuple(dict.fromkeys(
-            form for item in certificates
-            for form in item.region.nonnegative + item.region.positive + item.region.equal
-            if form[0] or any(form[1])
-        ))
+        forms = _guard_forms(certificates)
         try:
             tree = _split_tree(forms, certificates, k, path=orthant)
         except _Uncovered as error:
@@ -454,12 +453,7 @@ def _explore(family: ParametricFamily) -> ParametricAtlas:
         if any(_point_in_region(certificate.region, point) for certificate in certificates):
             continue
         certificates.append(_solve_region(family, point))
-        # every guard splits, an infeasibility certificate's strict one too
-        forms = tuple(dict.fromkeys(
-            form for certificate in certificates
-            for form in certificate.region.nonnegative + certificate.region.positive + certificate.region.equal
-            if form[0] or any(form[1])
-        ))
+        forms = _guard_forms(certificates)
         orthant = tuple(
             (tuple(Fraction(-1) if i == j else Fraction(0) for i in range(k)),
              Fraction(0), False)
@@ -501,11 +495,7 @@ def _explore_symbolic(family: ParametricFamily) -> ParametricAtlas:
             narrowed = ParameterRegion(tuple(dict.fromkeys(region.nonnegative + guards)),
                                        region.positive, region.equal)
             certificates.append(replace(certificate, region=narrowed))
-        forms = tuple(dict.fromkeys(
-            form for certificate in certificates
-            for form in certificate.region.nonnegative + certificate.region.positive + certificate.region.equal
-            if form[0] or any(form[1])
-        ))
+        forms = _guard_forms(certificates)
         try:
             tree = _split_tree(forms, certificates, k, path=orthant)
         except _Uncovered as error:
