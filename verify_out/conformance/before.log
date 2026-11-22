@@ -1,0 +1,509 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [473 items]
+
+......................F................................................. [ 15%]
+........................................................................ [ 30%]
+........................................................................ [ 45%]
+........................................................x............... [ 60%]
+......x.......................................................x......... [ 76%]
+..........x..x.......................................................... [ 91%]
+.........................................                                [100%]--write-file-times: unexpected failures ['tests/test_conformance.py::test_mlp_width[balanced-gaussian]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+______________________ test_mlp_width[balanced-gaussian] _______________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+opt = Chain(transform=Balanced(rank='auto', momentum=0.95, tau=0.001, iterations=11, side='in'), vectors=Elementwise(power=1...ory_class='fixed', moment='entry'), name='balanced', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+init_law = 'gaussian'
+
+    @pytest.mark.parametrize("opt, init_law", [(_reading(Chain(t)), "gaussian") for t in executed_transforms()]
+                             + [(_reading(DUAL), "gaussian"), (ADAM, "orthogonal"), (_reading(MUON), "orthogonal"),
+                                (_reading(Chain(Orthogonal(orthogonaliser="exact_polar"), "muon_exact_polar")),
+                                 "gaussian"),
+                                (ADAM, "uniform"), (SGD, "uniform")],
+                             ids=lambda v: getattr(v, "name", v))
+    def test_mlp_width(opt, init_law):
+        """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
+        DUAL's step is resolved per parameter (no bare executed instance).
+        The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
+        noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). No init law changes an exponent
+        (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
+        checks it is undetermined), so its biases start at unit scale."""
+        graph = mlp(zero_bias=not opt.transform.weight_relative)
+>       checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_conformance.py:224: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:915: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:775: in measure
+    lifted = rank_one_lifts(d, axis, first) if first is not None else {}
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/bounds.py:147: in rank_one_lifts
+    lift = _lift(name, r, optimizer, axis)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'W_in'
+r = ParamResult(param=Param(name='W_in', out_dims=(Dim(name='hidden', size=n, base_size=32),), in_dims=(Dim(name='in', siz...nt_support='columns', lookup_side='out', class_readout_side=None), structure='sign', grad_peak=None, eps_gradient=None)
+optimizer = Chain(transform=Balanced(rank='auto', momentum=0.95, tau=0.001, iterations=11, side='in'), vectors=Elementwise(power=1...ory_class='fixed', moment='entry'), name='balanced', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width'
+
+    def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
+        """``name``'s first-step lift at rank one (`rank_one_lifts`); None where the readings show none. Refuses a lift
+        they do not derive (a damping-regime change, a sign structure change, coupled L2)."""
+        one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one").first_step_probe()
+        fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
+        readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
+                    for opt in (one_optimizer, optimizer)]
+        damping = _damping_change(name, r, optimizer, one_optimizer, axis)
+        sign_change = readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1])
+        if damping is None and readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
+            return None         # the same action and entry: the rules already read the first step's rank
+        manifold = optimizer.manifold_for(r.param, r.geometry)
+        if manifold is not None and not manifold.rank_one_gain_from(optimizer.transform_for(r.param, r.geometry)):
+            raise UnsupportedMeasurementError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
+                             "rank-one gain certificate, and its rules read another rank; keep its stated step "
+                             "assumptions")
+    
+        def gain(opt, how, rank):
+            lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
+            if isinstance(lr, Undetermined):
+                raise UnsupportedMeasurementError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
+            return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
+        lift = gain(*readings[0]) - gain(*readings[1])
+        if lift == 0 and damping is None and not sign_change:
+            return None
+        if damping is not None:
+            raise UnsupportedMeasurementError(damping)
+        if sign_change:
+>           raise UnsupportedMeasurementError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
+                             "use's P_eff; its first-step lift is not derived")
+E           tensor_engine.errors.UnsupportedMeasurementError: W_in: a rank-one step changes its structure to or from sign, whose action reads the use's P_eff; its first-step lift is not derived
+
+tensor_engine/bounds.py:203: UnsupportedMeasurementError
+- generated xml file: /home/user/Tensor-Engine/verify_out/conformance/before.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+============================== slowest durations ===============================
+1838.08s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_stack-delta-up]
+50.73s call     tests/test_conformance.py::test_declared_entry_floors_hold_on_every_executed_op
+48.53s call     tests/test_conformance.py::test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule
+48.47s call     tests/test_conformance.py::test_frontend_grouped_softmax_node_map_conformance
+47.62s call     tests/test_conformance.py::test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule
+37.63s call     tests/test_conformance.py::test_mlp_width_tangent_step[muon+stiefel manifold with tangent steps]
+36.32s call     tests/test_conformance.py::test_mlp_width_tangent_step[dual+stiefel manifold with tangent steps]
+33.07s call     tests/test_conformance.py::test_final_gain_bend_is_the_same_under_each_case_optimizer
+27.57s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_softmax-delta-up]
+27.14s call     tests/test_conformance.py::test_mlp_width_tangent_step[lion+matrix sphere with tangent steps]
+26.53s call     tests/test_conformance.py::test_mlp_width_tangent_step[muon+matrix sphere with tangent steps]
+26.15s call     tests/test_conformance.py::test_mlp_width_tangent_step[mars_muon+matrix sphere with tangent steps]
+25.92s call     tests/test_conformance.py::test_mlp_width_tangent_step[mars_lion+matrix sphere with tangent steps]
+24.74s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_read-delta-down]
+22.54s call     tests/test_conformance.py::test_primitive_case[route-width-muon]
+20.30s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[route-forward-up]
+20.08s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[route-forward-up]
+17.47s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[route-delta-up]
+15.05s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[hyper_residual-forward-up]
+14.46s call     tests/test_conformance.py::test_frontend_fixed_node_map_conformance_of_a_biased_readout_fires_on_a_mutated_rule
+14.27s call     tests/test_conformance.py::test_frontend_fixed_node_map_conformance_of_a_biased_readout
+14.10s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_read-forward-up]
+13.77s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_stack-forward-up]
+13.51s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[hyper_residual-forward-up]
+13.29s call     tests/test_conformance.py::test_primitive_case[hyper_residual-depth-muon]
+12.70s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_stack-delta-down]
+12.21s call     tests/test_conformance.py::test_primitive_case[feature_softmax-width-muon]
+12.19s call     tests/test_conformance.py::test_primitive_case[hyper_residual-depth-adam]
+12.11s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_stack-backward-up]
+11.98s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_read-param_activation-up]
+11.72s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_stack-forward-down]
+11.69s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_stack-backward-down]
+11.59s call     tests/test_conformance.py::test_primitive_case[depth_push-depth-adam]
+11.27s call     tests/test_conformance.py::test_primitive_case[hyper_residual-width-muon]
+11.26s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[route-delta-down]
+11.15s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_push-forward-down]
+10.80s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[route-forward-down]
+10.70s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_push-forward-up]
+10.54s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_push-backward-down]
+10.31s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_softmax-delta-down]
+10.14s call     tests/test_conformance.py::test_primitive_case[route-width-adam]
+10.11s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_read-backward-down]
+10.08s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_read-param_activation-down]
+9.82s call     tests/test_conformance.py::test_primitive_case[depth_read-width-muon]
+8.97s call     tests/test_conformance.py::test_primitive_case[feature_softmax-width-adam]
+8.84s call     tests/test_conformance.py::test_primitive_case[depth_stack-depth-muon]
+8.70s call     tests/test_conformance.py::test_primitive_case[depth_read-width-adam]
+8.63s call     tests/test_conformance.py::test_attention_sequence_gradients
+8.21s call     tests/test_conformance.py::test_mlp_width[shampoo-gaussian]
+8.19s call     tests/test_conformance.py::test_mlp_width[soap-gaussian]
+8.05s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_read-forward-down]
+7.82s call     tests/test_conformance.py::test_primitive_case[hyper_residual-width-adam]
+7.68s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[hyper_residual-forward-down]
+7.66s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_push-delta-down]
+7.62s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[hyper_residual-backward-down]
+7.58s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[hyper_residual-delta-down]
+7.54s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_softmax-forward-down]
+7.08s call     tests/test_conformance.py::test_a_stream_start_carries_its_blocks_writes_of_the_weight[crossed_streams]
+6.74s call     tests/test_conformance.py::test_transformer_width[adamuon-orthogonal]
+6.67s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_softmax-backward-down]
+6.66s call     tests/test_conformance.py::test_mlp_width[muon_exact_polar-gaussian]
+6.62s call     tests/test_conformance.py::test_transformer_width[muon-orthogonal]
+6.44s call     tests/test_conformance.py::test_final_gain_gradient_mean_bends_its_width_slope[16]
+6.43s call     tests/test_conformance.py::test_transformer_width[adamuon-gaussian]
+6.43s call     tests/test_conformance.py::test_transformer_width[dual-orthogonal]
+6.41s call     tests/test_conformance.py::test_transformer_width[normuon-orthogonal]
+5.97s call     tests/test_conformance.py::test_transformer_width[adamuon-uniform]
+5.73s call     tests/test_conformance.py::test_mlp_width[muon-orthogonal]
+5.72s call     tests/test_conformance.py::test_transformer_width[normuon-uniform]
+5.50s call     tests/test_conformance.py::test_transformer_width[normuon-gaussian]
+5.49s call     tests/test_conformance.py::test_transformer_width[dual-gaussian]
+5.33s call     tests/test_conformance.py::test_mlp_width[sign_muon_entry_moment_rms-gaussian]
+5.33s call     tests/test_conformance.py::test_a_depth_sum_upper_bound_fires_on_its_closed_side
+5.26s call     tests/test_conformance.py::test_transformer_width[dual-uniform]
+5.18s call     tests/test_conformance.py::test_transformer_width[muon-gaussian]
+5.17s call     tests/test_conformance.py::test_transformer_width[muon-uniform]
+5.10s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_read-delta-up]
+5.05s call     tests/test_conformance.py::test_mlp_width[muon-gaussian]
+5.00s call     tests/test_conformance.py::test_mlp_width[mars_muon-gaussian]
+4.84s call     tests/test_conformance.py::test_primitive_case[pool-width-muon]
+4.81s call     tests/test_conformance.py::test_a_lower_bound_fires_on_its_closed_side
+4.80s call     tests/test_conformance.py::test_mlp_width[muon_rows_moment_rms-gaussian]
+4.72s call     tests/test_conformance.py::test_transformer_depth[orthogonal]
+4.72s call     tests/test_conformance.py::test_mlp_width[muon_rms-gaussian]
+4.61s call     tests/test_conformance.py::test_mlp_width[dual-gaussian]
+4.43s call     tests/test_conformance.py::test_transformer_width[adam-orthogonal]
+4.39s call     tests/test_conformance.py::test_a_stream_start_carries_its_blocks_writes_of_the_weight[one_stream]
+4.39s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_softmax-backward-up]
+4.35s call     tests/test_conformance.py::test_transformer_depth[uniform]
+4.11s call     tests/test_conformance.py::test_transformer_depth[gaussian]
+3.89s call     tests/test_conformance.py::test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_crossover
+3.86s call     tests/test_conformance.py::test_final_gain_gradient_mean_bends_its_width_slope[4]
+3.81s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[keymask-forward-down]
+3.69s call     tests/test_conformance.py::test_frontend_fixed_node_map_conformance[scatter_add]
+3.61s call     tests/test_conformance.py::test_frontend_fixed_node_map_conformance_fires_on_a_mutated_rule[index_add]
+3.54s call     tests/test_conformance.py::test_frontend_fixed_node_map_conformance_fires_on_a_mutated_rule[scatter_add]
+3.53s call     tests/test_conformance.py::test_frontend_fixed_node_map_conformance[index_add]
+3.31s call     tests/test_conformance.py::test_frontend_fixed_node_map_conformance[gather]
+3.29s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[score_bias-delta-down]
+3.17s call     tests/test_conformance.py::test_transformer_width[adam-gaussian]
+3.13s call     tests/test_conformance.py::test_transformer_width[adam-uniform]
+3.11s call     tests/test_conformance.py::test_frontend_fixed_node_map_conformance[dense]
+3.07s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[keymask-delta-up]
+3.06s call     tests/test_conformance.py::test_primitive_case[route-experts-muon]
+3.03s call     tests/test_conformance.py::test_frontend_fixed_node_map_conformance_fires_on_a_mutated_rule[gather]
+3.02s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sinkhorn-delta-up]
+2.95s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[pool-delta-down]
+2.93s call     tests/test_conformance.py::test_frontend_fixed_node_map_conformance_fires_on_a_mutated_rule[dense]
+2.89s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[keymask-delta-down]
+2.84s call     tests/test_conformance.py::test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound
+2.69s call     tests/test_conformance.py::test_primitive_case[route-experts-adam]
+2.63s call     tests/test_conformance.py::test_primitive_case[keymask-width-adam]
+2.63s call     tests/test_conformance.py::test_primitive_case[feature_softmax-experts-muon]
+2.62s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[keymask-backward-down]
+2.60s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[keymask-backward-up]
+2.60s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[pool-param_activation-up]
+2.54s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[pool-backward-up]
+2.47s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[pool-forward-down]
+2.45s call     tests/test_conformance.py::test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument[arguments1-options1]
+2.44s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[pool-backward-down]
+2.43s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[pool-param_activation-down]
+2.43s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[pool-delta-up]
+2.39s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sink_softmax-delta-up]
+2.38s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[pool-forward-up]
+2.38s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[pool-forward-up]
+2.33s call     tests/test_conformance.py::test_primitive_case[pool-width-adam]
+2.32s call     tests/test_conformance.py::test_primitive_case[score_bias-width-muon]
+2.30s call     tests/test_conformance.py::test_primitive_case[feature_softmax-experts-adam]
+2.19s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sinkhorn-backward-up]
+2.06s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[bias-param_activation-up]
+1.96s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[route-backward-down]
+1.96s call     tests/test_conformance.py::test_primitive_case[delta_rule-width-adam]
+1.93s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[delta_rule-forward-up]
+1.90s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[delta_rule-backward-down]
+1.88s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[delta_rule-forward-down]
+1.87s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[delta_rule-delta-up]
+1.85s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[delta_rule-delta-down]
+1.83s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[delta_rule-backward-up]
+1.82s call     tests/test_conformance.py::test_mlp_width[adam-orthogonal]
+1.75s call     tests/test_conformance.py::test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_not_of_earlier_steps
+1.67s call     tests/test_conformance.py::test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_solve
+1.65s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[route-backward-up]
+1.59s call     tests/test_conformance.py::test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading
+1.49s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[zero-delta-down]
+1.47s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sink_softmax-delta-down]
+1.46s call     tests/test_conformance.py::test_mlp_width[sgd-gaussian]
+1.42s call     tests/test_conformance.py::test_primitive_case[sinkhorn-width-muon]
+1.42s call     tests/test_conformance.py::test_frontend_token_gate_mul_conformance
+1.40s call     tests/test_conformance.py::test_frontend_token_gate_mul_conformance_fires_on_a_mutated_rule
+1.38s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sink_softmax-backward-up]
+1.38s call     tests/test_conformance.py::test_frontend_integer_power_conformance[2]
+1.38s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[grouped-forward-up]
+1.37s call     tests/test_conformance.py::test_frontend_strided_convolution_conformance[3]
+1.37s call     tests/test_conformance.py::test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument[arguments2-options2]
+1.36s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[act-forward-up]
+1.36s call     tests/test_conformance.py::test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument[arguments0-options0]
+1.34s call     tests/test_conformance.py::test_frontend_integer_power_conformance[3]
+1.33s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sink_softmax-backward-down]
+1.32s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[grouped-param_activation-down]
+1.30s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sink_softmax-param_activation-up]
+1.30s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sink_softmax-forward-down]
+1.30s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[grouped-param_activation-up]
+1.29s call     tests/test_conformance.py::test_frontend_strided_convolution_conformance[1]
+1.28s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sink_softmax-param_activation-down]
+1.28s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[grouped-forward-up]
+1.28s call     tests/test_conformance.py::test_primitive_case[sink_softmax-width-adam]
+1.26s call     tests/test_conformance.py::test_mlp_width[adam_factored_clipped_relative-gaussian]
+1.26s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[grouped-backward-up]
+1.24s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[grouped-forward-down]
+1.23s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[grouped-backward-down]
+1.23s call     tests/test_conformance.py::test_frontend_convolution_padding_mode_conformance[circular-2]
+1.22s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[grouped-delta-up]
+1.22s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[grouped-delta-down]
+1.21s call     tests/test_conformance.py::test_frontend_convolution_padding_mode_conformance[replicate-2]
+1.21s call     tests/test_conformance.py::test_primitive_case[grouped-width-adam]
+1.21s call     tests/test_conformance.py::test_mlp_width[adam_trust-gaussian]
+1.20s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_read-backward-up]
+1.19s call     tests/test_conformance.py::test_frontend_convolution_padding_mode_conformance[reflect-2]
+1.19s call     tests/test_conformance.py::test_frontend_convolution_padding_mode_conformance[reflect-1]
+1.19s call     tests/test_conformance.py::test_frontend_convolution_padding_mode_conformance[circular-1]
+1.17s call     tests/test_conformance.py::test_frontend_convolution_padding_mode_conformance[replicate-1]
+1.15s call     tests/test_conformance.py::test_mlp_width[adam_factored-gaussian]
+1.14s call     tests/test_conformance.py::test_mlp_width_exp_on_a_bounded_range[adam]
+1.11s call     tests/test_conformance.py::test_mlp_width[adam-gaussian]
+1.11s call     tests/test_conformance.py::test_frozen_stream_input_pins_typical_layer_limitation[tied]
+1.08s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[stop_gradient-backward-up]
+1.07s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[stop_gradient-backward-down]
+1.06s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_push-backward-up]
+1.04s call     tests/test_conformance.py::test_mlp_width[ademamix_adam-gaussian]
+1.01s call     tests/test_conformance.py::test_mlp_width[sgd_trust-gaussian]
+1.01s call     tests/test_conformance.py::test_mlp_width_sqrt_on_a_floored_input[adam]
+0.99s call     tests/test_conformance.py::test_mlp_width[adam_factored_clipped-gaussian]
+0.98s call     tests/test_conformance.py::test_frozen_stream_input_pins_typical_layer_limitation[untied]
+0.98s call     tests/test_conformance.py::test_primitive_case[grouped-width-muon]
+0.97s call     tests/test_conformance.py::test_mlp_width[adam_mini_columns-gaussian]
+0.97s call     tests/test_conformance.py::test_mlp_width[lion-gaussian]
+0.95s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sinkhorn-backward-down]
+0.91s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[bias-delta-up]
+0.90s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[bias-delta-down]
+0.90s call     tests/test_conformance.py::test_mlp_width[mars_adam-gaussian]
+0.90s call     tests/test_conformance.py::test_a_bounded_deviation_fires_beyond_its_offset
+0.88s call     tests/test_conformance.py::test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected[3.0]
+0.87s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[hyper_residual-backward-up]
+0.87s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[score_bias-forward-up]
+0.87s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[score_bias-delta-up]
+0.86s call     tests/test_conformance.py::test_an_uncounted_use_refuses_only_a_read_rank
+0.86s call     tests/test_conformance.py::test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected[1.0]
+0.86s call     tests/test_conformance.py::test_mlp_width_activation[abs]
+0.86s call     tests/test_conformance.py::test_measured_use_counts_are_the_executed_ones[pairwise]
+0.86s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[score_bias-forward-down]
+0.85s call     tests/test_conformance.py::test_primitive_case[score_bias-width-adam]
+0.84s call     tests/test_conformance.py::test_mlp_width_activation[hardsigmoid]
+0.84s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[score_bias-backward-down]
+0.84s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[score_bias-param_activation-down]
+0.84s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[score_bias-backward-up]
+0.83s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[act-delta-down]
+0.83s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[score_bias-param_activation-up]
+0.83s call     tests/test_conformance.py::test_mlp_width[adam_mini_rows-gaussian]
+0.83s call     tests/test_conformance.py::test_mlp_width_leaky_relu[0.3]
+0.83s call     tests/test_conformance.py::test_mlp_width[adam-uniform]
+0.82s call     tests/test_conformance.py::test_mlp_width[mars_lion-gaussian]
+0.82s call     tests/test_conformance.py::test_a_position_rows_gradient_is_its_share_of_the_mean_loss[muon]
+0.81s call     tests/test_conformance.py::test_mlp_width_activation[leaky_relu]
+0.81s call     tests/test_conformance.py::test_mlp_width_sqrt_on_a_floored_input[sgd]
+0.80s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sinkhorn-forward-down]
+0.80s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[act-backward-down]
+0.80s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[act-delta-up]
+0.79s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[mix-delta-down]
+0.78s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sinkhorn-delta-down]
+0.78s call     tests/test_conformance.py::test_mlp_width_activation[hardswish]
+0.78s call     tests/test_conformance.py::test_primitive_case[sinkhorn-width-adam]
+0.77s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[linear-delta-down]
+0.75s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[bias-backward-up]
+0.75s call     tests/test_conformance.py::test_mlp_width_leaky_relu[0.7]
+0.74s call     tests/test_conformance.py::test_mlp_width[sgd-uniform]
+0.73s call     tests/test_conformance.py::test_mlp_width_exp_on_a_bounded_range[sgd]
+0.73s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[bias-forward-up]
+0.72s call     tests/test_conformance.py::test_mlp_width_activation[sin]
+0.72s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[bias-backward-down]
+0.72s call     tests/test_conformance.py::test_measured_use_counts_are_the_executed_ones[keyed]
+0.71s call     tests/test_conformance.py::test_primitive_case[mix-width-muon]
+0.71s call     tests/test_conformance.py::test_the_gate_holds_its_error_rate_and_sees_half_a_unit
+0.71s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[bias-forward-down]
+0.71s call     tests/test_conformance.py::test_a_two_sided_check_fires_on_a_mutated_init[shift0]
+0.70s call     tests/test_conformance.py::test_mlp_width_activation[relu6]
+0.70s call     tests/test_conformance.py::test_growing_position_reduction_input_backward_factor[mean-<lambda>]
+0.69s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[bias-param_activation-down]
+0.69s call     tests/test_conformance.py::test_a_two_sided_check_fires_on_a_mutated_init[shift1]
+0.69s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[linear-backward-down]
+0.69s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[act-backward-up]
+0.69s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[linear-forward-up]
+0.68s call     tests/test_conformance.py::test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot
+0.68s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[linear-delta-up]
+0.68s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[linear-param_activation-up]
+0.68s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[linear-param_activation-down]
+0.68s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[linear-backward-up]
+0.67s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[linear-forward-down]
+0.66s call     tests/test_conformance.py::test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp[act-forward-down]
+0.65s call     tests/test_conformance.py::test_a_position_rows_gradient_is_its_share_of_the_mean_loss[adam]
+0.65s call     tests/test_conformance.py::test_primitive_case[scan-width-muon]
+0.64s call     tests/test_conformance.py::test_primitive_case[grouped-groups-muon]
+0.63s call     tests/test_conformance.py::test_shared_plain_derivation_equals_a_fresh_one
+0.60s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[stop_gradient-delta-up]
+0.59s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[scan-delta-up]
+0.59s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[scan-delta-down]
+0.58s call     tests/test_conformance.py::test_mlp_width_exp_of_a_sub_gaussian_input
+0.58s call     tests/test_conformance.py::test_primitive_case[stop_gradient-width-muon]
+0.58s call     tests/test_conformance.py::test_measure_refuses_edited_rules_with_dropped_or_extra_keys
+0.57s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[scan-forward-down]
+0.56s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_reduce-backward-down]
+0.56s call     tests/test_conformance.py::test_a_position_table_measures_its_row_share_under_sgd
+0.55s call     tests/test_conformance.py::test_primitive_case[scan-width-adam]
+0.54s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[scan-backward-down]
+0.54s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[scan-backward-up]
+0.54s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[stop_gradient-forward-down]
+0.53s call     tests/test_conformance.py::test_a_constant_init_weight_has_no_derived_clt_reading
+0.53s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[stop_gradient-delta-down]
+0.53s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[mix-forward-up]
+0.53s call     tests/test_conformance.py::test_primitive_case[pool-compression-muon]
+0.52s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_pool-delta-down]
+0.52s call     tests/test_conformance.py::test_primitive_case[grouped-groups-adam]
+0.52s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[mix-delta-up]
+0.52s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[mix-forward-down]
+0.52s call     tests/test_conformance.py::test_primitive_case[mix-width-adam]
+0.52s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[mix-backward-down]
+0.51s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_pool-delta-up]
+0.51s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[mix-backward-up]
+0.51s call     tests/test_conformance.py::test_primitive_case[spatial_pool-width-adam]
+0.51s call     tests/test_conformance.py::test_planned_sets_reach_power_and_no_fewer_do
+0.49s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_pool-forward-down]
+0.49s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[stop_gradient-forward-up]
+0.49s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_pool-forward-up]
+0.49s call     tests/test_conformance.py::test_primitive_case[stop_gradient-width-adam]
+0.49s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_pool-backward-down]
+0.48s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_pool-backward-up]
+0.47s call     tests/test_conformance.py::test_primitive_case[pool-compression-adam]
+0.47s call     tests/test_conformance.py::test_muon_moves_a_position_table_by_its_steps_rank
+0.46s call     tests/test_conformance.py::test_primitive_case[dropout-width-muon]
+0.46s call     tests/test_conformance.py::test_primitive_case[spatial_transform-width-muon]
+0.45s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_transform-delta-down]
+0.45s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_transform-delta-up]
+0.44s call     tests/test_conformance.py::test_primitive_case[spatial_transform-width-adam]
+0.43s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_transform-forward-down]
+0.43s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_transform-backward-down]
+0.42s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_transform-backward-up]
+0.42s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[dropout-delta-down]
+0.41s call     tests/test_conformance.py::test_a_position_rows_gradient_is_its_share_of_the_mean_loss[sgd]
+0.39s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[dropout-forward-up]
+0.38s call     tests/test_conformance.py::test_primitive_case[dropout-width-adam]
+0.38s call     tests/test_conformance.py::test_muon_rank_reading_crosses_where_the_width_meets_the_rows_read
+0.38s call     tests/test_conformance.py::test_measure_runs_updates_through_the_selected_step
+0.38s call     tests/test_conformance.py::test_a_row_measured_past_a_fixed_fan_out_crossover_is_undetermined
+0.37s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[dropout-forward-down]
+0.37s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[dropout-delta-up]
+0.36s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[dropout-backward-down]
+0.36s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[dropout-backward-up]
+0.35s call     tests/test_conformance.py::test_a_deviation_resting_on_an_assumption_applies_only_where_the_derivation_states_it
+0.34s call     tests/test_conformance.py::test_a_later_step_is_bounded_by_the_lifted_crossover_only
+0.34s call     tests/test_conformance.py::test_measured_use_counts_are_the_executed_ones[after_pool_unrecorded]
+0.33s call     tests/test_conformance.py::test_a_row_measured_past_its_rank_crossover_is_undetermined
+0.32s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[unfold-delta-down]
+0.32s call     tests/test_conformance.py::test_primitive_case[unfold-width-muon]
+0.32s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[unfold-delta-up]
+0.32s call     tests/test_conformance.py::test_primitive_case[feature_reduce-width-muon]
+0.32s call     tests/test_conformance.py::test_frontend_l2_conformance_detects_wrong_reduction_count[batch-0-wrong_count0]
+0.31s call     tests/test_conformance.py::test_frontend_l2_conformance_detects_wrong_reduction_count[position-1-wrong_count1]
+0.30s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[unfold-forward-up]
+0.30s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[unfold-backward-down]
+0.30s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[unfold-backward-up]
+0.30s call     tests/test_conformance.py::test_primitive_case[unfold-width-adam]
+0.30s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[unfold-forward-down]
+0.27s call     tests/test_conformance.py::test_growing_position_reduction_forward_conformance[mean]
+0.27s call     tests/test_conformance.py::test_primitive_case[feature_reduce-width-adam]
+0.26s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_reduce-delta-up]
+0.26s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_reduce-forward-down]
+0.26s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_reduce-backward-up]
+0.26s call     tests/test_conformance.py::test_primitive_case[shortconv-width-muon]
+0.26s call     tests/test_conformance.py::test_a_quantity_missing_at_a_ratio_raises[2]
+0.26s call     tests/test_conformance.py::test_a_quantity_missing_at_a_ratio_raises[32]
+0.25s call     tests/test_conformance.py::test_primitive_case[shortconv-width-adam]
+0.25s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_reduce-delta-down]
+0.25s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_reduce-forward-up]
+0.25s call     tests/test_conformance.py::test_a_bad_measurement_raises_instead_of_vanishing[inf-UnsupportedMeasurementError]
+0.25s call     tests/test_conformance.py::test_a_bad_measurement_raises_instead_of_vanishing[-1.0-UnsupportedMeasurementError]
+0.24s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[shortconv-forward-up]
+0.24s call     tests/test_conformance.py::test_primitive_case_rejects_a_quantity_missing_at_all_ratios
+0.24s call     tests/test_conformance.py::test_a_quantity_missing_at_a_ratio_raises[8]
+0.24s call     tests/test_conformance.py::test_a_quantity_present_only_at_one_ratio_raises[32]
+0.24s call     tests/test_conformance.py::test_a_bad_measurement_raises_instead_of_vanishing[nan-UnsupportedMeasurementError]
+0.24s call     tests/test_conformance.py::test_a_bad_measurement_raises_instead_of_vanishing[0.0-ValueError]
+0.24s call     tests/test_conformance.py::test_a_quantity_present_only_at_one_ratio_raises[2]
+0.24s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[shortconv-forward-down]
+0.24s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[shortconv-backward-up]
+0.24s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[shortconv-backward-down]
+0.24s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[shortconv-delta-up]
+0.24s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[shortconv-delta-down]
+0.24s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[shortconv-param_activation-up]
+0.24s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[shortconv-param_activation-down]
+0.23s call     tests/test_conformance.py::test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse
+0.21s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[zero-delta-up]
+0.21s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[zero-backward-up]
+0.21s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[zero-backward-down]
+0.21s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[zero-forward-down]
+0.20s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[zero-forward-up]
+0.20s call     tests/test_conformance.py::test_growing_position_reduction_forward_conformance[sum]
+0.20s call     tests/test_conformance.py::test_primitive_case[zero-width-adam]
+0.20s call     tests/test_conformance.py::test_expected_quantities_follow_gradient_paths[stop-gradient]
+0.19s call     tests/test_conformance.py::test_frontend_l2_reduction_uses_physical_axis_count[position-1]
+0.19s call     tests/test_conformance.py::test_a_position_rows_share_holds_at_both_gradient_scales[init]
+0.19s call     tests/test_conformance.py::test_frontend_l2_reduction_uses_physical_axis_count[batch-0]
+0.18s call     tests/test_conformance.py::test_measured_use_counts_are_the_executed_ones[resampled]
+0.18s call     tests/test_conformance.py::test_a_position_rows_share_holds_at_both_gradient_scales[training]
+0.18s call     tests/test_conformance.py::test_measured_use_counts_are_the_executed_ones[pooled]
+0.18s call     tests/test_conformance.py::test_mlp_width[balanced-gaussian]
+0.16s call     tests/test_conformance.py::test_derivation_differences_read_a_set_by_its_members
+0.14s call     tests/test_conformance.py::test_growing_position_reduction_coherent_change_conformance[sum]
+0.14s call     tests/test_conformance.py::test_growing_position_reduction_coherent_change_conformance[mean]
+0.14s call     tests/test_conformance.py::test_slope_power_is_the_noncentral_t_tails[1]
+0.14s call     tests/test_conformance.py::test_a_structural_zero_the_engine_predicts_is_left_out
+0.14s call     tests/test_conformance.py::test_measured_use_counts_are_the_executed_ones[block_pool]
+0.13s call     tests/test_conformance.py::test_measured_use_counts_are_the_executed_ones[pooled_keepdim]
+0.12s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[depth_push-delta-up]
+0.12s call     tests/test_conformance.py::test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule
+0.12s call     tests/test_conformance.py::test_measured_use_counts_are_the_executed_ones[positions_concat]
+0.10s call     tests/test_conformance.py::test_expected_quantities_follow_gradient_paths[frozen]
+0.09s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[hyper_residual-delta-up]
+0.09s call     tests/test_conformance.py::test_measured_use_counts_are_the_executed_ones[growing]
+0.08s call     tests/test_conformance.py::test_slope_power_is_the_noncentral_t_tails[2]
+0.07s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[feature_softmax-forward-up]
+0.06s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[feature_softmax-forward-up]
+0.05s call     tests/test_conformance.py::test_slope_power_is_the_noncentral_t_tails[39]
+0.05s call     tests/test_conformance.py::test_slope_power_is_the_noncentral_t_tails[15]
+0.04s call     tests/test_conformance.py::test_slope_power_is_the_noncentral_t_tails[95]
+0.04s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[keymask-forward-up]
+0.04s call     tests/test_conformance.py::test_slope_power_is_the_noncentral_t_tails[1000]
+0.04s call     tests/test_conformance.py::test_slope_power_is_the_noncentral_t_tails[200]
+0.03s call     tests/test_conformance.py::test_slope_power_is_the_noncentral_t_tails[7]
+0.03s call     tests/test_conformance.py::test_every_case_graph_is_rebuilt_identically
+0.03s call     tests/test_conformance.py::test_seeds_needed_scans_in_bounded_blocks
+0.03s call     tests/test_conformance.py::test_seeds_needed_confirms_the_vector_scan_with_the_scalar_margin[1.1]
+0.02s call     tests/test_conformance.py::test_seeds_needed_confirms_the_vector_scan_with_the_scalar_margin[0.9]
+0.02s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sinkhorn-forward-up]
+0.02s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[sink_softmax-forward-up]
+0.02s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[scan-forward-up]
+0.01s call     tests/test_conformance.py::test_a_certified_forward_rule_refuses_a_shifted_term[depth_stack]
+0.01s call     tests/test_conformance.py::test_a_certified_forward_rule_refuses_a_shifted_term[stop_gradient]
+0.01s call     tests/test_conformance.py::test_a_certified_forward_rule_refuses_a_shifted_term[stream]
+0.01s call     tests/test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule[spatial_transform-forward-up]
+
+(1011 durations < 0.005s hidden.  Use -vv to show these durations.)
+=========================== short test summary info ============================
+FAILED tests/test_conformance.py::test_mlp_width[balanced-gaussian] - tensor_...
+============ 1 failed, 467 passed, 5 xfailed in 3283.44s (0:54:43) =============
