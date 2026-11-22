@@ -66,7 +66,8 @@ theorem paper_adam_regular {β₁ β₂ ε : ℝ} (h₂ : 0 ≤ β₂) (h₂' : 
 /-- Positive outside-root damping suffices for the executed update at each finite horizon. -/
 theorem shipped_adam_regular (c : AdamMlp.Cfg) (h₂ : 0 ≤ c.β₂) (h₂' : c.β₂ < 1) (hε : 0 < c.ε) :
     RegularQ (fun _ g => AdamMlp.adS c g) := by
-  simpa only [dampedAdam, AdamMlp.adS, Training.adamUpd, zero_pow two_ne_zero, add_zero] using
-    (damped_adam_regular (β₁ := c.β₁) h₂ h₂' (a := 0) le_rfl hε.le (by simpa using hε))
+  have h := damped_adam_regular (β₁ := c.β₁) h₂ h₂' (a := 0) le_rfl hε.le (by simpa using hε)
+  unfold dampedAdam at h
+  simpa only [AdamMlp.adS, Training.adamUpd, zero_pow two_ne_zero, add_zero] using h
 
 end TensorEngine.Programs.Mu

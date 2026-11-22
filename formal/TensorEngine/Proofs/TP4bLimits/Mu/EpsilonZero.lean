@@ -174,7 +174,7 @@ theorem history_mu_limit (u : Routine 0 V 0 B) (o : Outputs 0 V 0 B)
   have h := good_quadrature (fun n => (X n ω).1) hω (selected u o q)
     (selected_good u o ho hε hc q hq) f L p hf
   have hx (n : ℕ) : (Prod.mk (X n ω).1 (fun e : Idx 0 n => Fin.elim0 e.1)) = X n ω := by
-    apply Prod.ext rfl
+    refine Prod.ext rfl ?_
     funext e
     exact Fin.elim0 e.1
   simpa only [empirical_selected u o ho, particleLimit, hx] using h

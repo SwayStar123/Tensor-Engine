@@ -37,11 +37,11 @@ def logits (o : Outputs M V S B) (w : Weights M V S n) (b : Fin B) : ℝ :=
 /-- The error is held fixed in the VJP, even when the routine does not come from a loss. -/
 def coordinateGradient (F : Weights M V S n → ℝ) (w : Weights M V S n) : Weights M V S n :=
   { matrix := fun m i j => n * deriv (fun a : ℝ => F { w with matrix := fun k l h =>
-      w.matrix k l h + (if (k,l,h) = (m,i,j) then a else 0) }) 0
+        (w.matrix k l h + (if (k,l,h) = (m,i,j) then a else 0)) }) 0
     vector := fun v i => n * deriv (fun a : ℝ => F { w with vector := fun j l =>
-      w.vector j l + (if (j,l) = (v,i) then a else 0) }) 0
+        (w.vector j l + (if (j,l) = (v,i) then a else 0)) }) 0
     scalar := fun s => deriv (fun a : ℝ => F { w with scalar := fun j =>
-      w.scalar j + (if j = s then a else 0) }) 0 }
+        (w.scalar j + (if j = s then a else 0)) }) 0 }
 
 def gradient (o : Outputs M V S B) (w : Weights M V S n) (χ : Fin B → ℝ) : Weights M V S n :=
   coordinateGradient (fun v => ∑ b, χ b * logits o v b) w
@@ -62,7 +62,7 @@ theorem scalar_readout_gradient (hn : 0 < n) (w : Weights M V 1 n) (χ : Fin B �
     exact mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn.ne')
   change deriv (fun a : ℝ => ∑ b, χ b * logits o
     { w with scalar := fun j => w.scalar j + (if j = 0 then a else 0) } b) 0 = ∑ b, χ b
-  simp only [read, if_pos rfl, ← Finset.sum_mul]
+  simp only [read, ← Finset.sum_mul]
   simpa using (((hasDerivAt_const (0 : ℝ) (w.scalar 0)).add
     (hasDerivAt_id (0 : ℝ))).const_mul (∑ b, χ b)).deriv
 
