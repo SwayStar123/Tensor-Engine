@@ -209,6 +209,519 @@ def supplied(source, stated: "Stated") -> "Stated":
     return stated
 
 
+class Kind(Choice):
+    """What an assumption name is (owner policy). Only premises are charged per coefficient (`verification`); the others
+    are reported once per derivation (`verification.given`)."""
+    PREMISE = "premise"             # a truth-apt claim about the model, the data or training
+    CHOICE = "choice"               # a solver policy, gauge or objective order
+    DECLARATION = "declaration"     # a user-declared input
+    STRUCTURE = "structure"         # proved from the graph (or the optimizer descriptor, an input like it)
+
+
+PREMISE, CHOICE, DECLARATION, STRUCTURE = Kind
+# Every `Stated` name's kind and why; a stem (`STEMS`) covers the names it starts, one per site. When in doubt: premise.
+KINDS: dict[str, tuple[Kind, str]] = {
+    "a shared input's Gram across positions":
+        (PREMISE, "claims an input's cross-position Gram is Theta(1) in mean square; a data/kernel property"),
+    'activation alignment':
+        (PREMISE, "claims the declared coherence (aligned/independent) of activation changes over K"),
+    'ademamix slow clock': (PREMISE, "claims slow EMA memory O(1), alpha O(1), warmup a fixed fraction of steps"),
+    'ademamix slow-moment bound':
+        (PREMISE, "claims alpha|m2|/(sqrt(v)+eps) stays O(1) for gradients training produces"),
+    'aligned head change':
+        (PREMISE, "width-limit regime: leading score change shared across heads; stated, not inferred"),
+    'aligned members': (PREMISE, "claims active row blocks act along the shared input's past directions (coherent)"),
+    'aligned routed product':
+        (PREMISE, "reads k members' products as adding aligned; upper bound, attainment regime-dependent"),
+    'asserted depth coherence':
+        (PREMISE, "user-asserted claim about how update-built changes add over depth; can be false"),
+    'asserted duration exponent':
+        (PREMISE, "asserts tuned effective step scales as D^gamma; a property of the tuned optimum"),
+    'attained change not cancelled': (PREMISE, "assumes a change's unattained part does not cancel its attained part"),
+    'attained divisors': (PREMISE, "reads unattained-bound forward scales as attained when dividing by them"),
+    'attained step magnitude':
+        (PREMISE, "claims damped/normalised step bounds are attained (noncancellation, energy shares)"),
+    'attainment step undetermined': (PREMISE, "rests on training-built alignment whose building step is not derived"),
+    'attainment unknown: recurrence refused':
+        (PREMISE, "disclosure that no order is derived attained; the rules rest on unattained reads"),
+    'auxiliary selector objective':
+        (PREMISE, "claims a selector's own objective gives the stated gradient scale (fixed counts)"),
+    'backward alignment': (PREMISE, "claims update's structure acts on g as on its tested input; can fail"),
+    'backward CLT constant': (PREMISE, "claims W^T g mean square is exactly the CLT value; measured, not proved"),
+    'balanced exposure': (PREMISE, "claims top-k members selected w.p. k/N independently; no balancer establishes it"),
+    'balanced_position_sum': (PREMISE, "claims a Sinkhorn-balanced step acts on past inputs as a sign step does"),
+    'batch-coupled statistics': (PREMISE, "claims batch-stat backward parts small, leading order in B only"),
+    'batch-noise entry scale': (PREMISE, "claims step's batch-noise part has the step's width/depth entry exponents"),
+    'beta clock kept': (PREMISE, "transferring 1-beta by r'/r is not proved to keep the limit and needs beta off 0"),
+    'bitwise copies': (PREMISE, "claims identical copies stay bitwise identical when executed (kernel-dependent)"),
+    'block_moments_comparable': (PREMISE, "claims output coordinates' running RMS values are comparable"),
+    'boundary avoidance': (PREMISE, "claims trained scores keep a positive selection margin a.s.; can collapse"),
+    'bounded centred share': (PREMISE, "claims centred-norm output gradient's span{1,y} share stays below c < 1"),
+    'bounded data entries at ': (PREMISE, "dense data entries |x| <= M = O(1) at every size: data law"),
+    'bounded input range at ': (PREMISE, "activation input bounded at init, taken to persist through training"),
+    'bounded partial sums':
+        (PREMISE, "claims partial sums' second moment at most the whole's; computed = exact to O(uK)"),
+    'bounded radial share':
+        (PREMISE, "sampled check at base build that the output gradient is not radial; can be false"),
+    'bounded radial share beyond the sample':
+        (PREMISE, "remainder: radial share bounded along axes and in training, beyond the sample"),
+    'bounded sinkhorn logits': (PREMISE, "claims |Z_ij| <= H bounded along scaling axes; sharpening breaks it"),
+    'broadcast gradient mean at ': (PREMISE, "loss/data statistic not forced by graph structure"),
+    'built gradients are first order':
+        (PREMISE, "claims nonvanishing first derivative along built paths (generic point)"),
+    'built read coherence': (PREMISE, "claims gate-built reads add over depth as trained reads (backward alignment)"),
+    'built shares bounded': (PREMISE, "reads built shares at an upper bound; maximality of resting rules not checked"),
+    'canonical built part': (PREMISE, "claims change built through W^T is k W^T v with independent mean-zero rest"),
+    'capped_rank_gradient': (PREMISE, "claims each step's gradient reaches its counted rank min(R, b_in, b_out)"),
+    'centred fixed-memory response law':
+        (PREMISE, "assumes linear mean response with nonzero susceptibility (exponent algebra)"),
+    'centred response with nonzero susceptibility':
+        (PREMISE, "claims finite positive linear susceptibility J of the response"),
+    'centred stationary response':
+        (PREMISE, "user-stated claim the fixed-memory stationary response is centred; dynamics, can be false"),
+    'centred-gradient remainder dominance': (PREMISE, "claims a width-uniform e < 1 bounding the centred remainder R"),
+    'clip_as_multiplier': (PREMISE, "claims QK-Clip acts like a fixed score multiplier; approximate for dynamics"),
+    'coefficient-gradient independence':
+        (PREMISE, "reads coefficient gradient independent of the multiplied vector's noise"),
+    'coherent averages': (PREMISE, "claims cross moment of averaged operands does not vanish with the count"),
+    'coherent copies at ': (PREMISE, "copy sum read coherent (upper bound); coefficients off if smaller"),
+    'common part of copy sum at ': (PREMISE, "copies' gradient mean nonzero once a downstream weight moves"),
+    'concat parts as one law': (PREMISE, "reads concat feature parts as one law (averaged moments, one draw)"),
+    'conditionally Gaussian update coherence':
+        (PREMISE, "claims sign response mu relation to P_eff under conditional Gaussianity"),
+    'constant-key rows unconfirmed':
+        (PREMISE, "constant-key score-class rule not confirmed by execution; measured disagreement"),
+    'contracted concat axis':
+        (PREMISE, "claims every reader contracts the joined axis against a weight; else slices differ"),
+    'contraction forward moments': (PREMISE, "claims conditional row second moments with two-sided bounds given x"),
+    'contraction forward product law': (PREMISE, "claims rows' joint representation with independent sources at init"),
+    'copy deviation': (PREMISE, "deviation bounds assume bounded input density at each activation kink"),
+    'correlated operands do not cancel': (PREMISE, "claims shared-source operands do not cancel at leading order"),
+    'cotangent mean share': (PREMISE, "claims a width-uniform c > 0 for the cotangents' mean share"),
+    'coupled L2 force balance': (PREMISE, "claims coupled L2 balances the mean force at the stated parameter scale"),
+    'coupled rules sampled': (PREMISE, "joint rule checked on sampled rays only; holding on every ray is assumed"),
+    'crossed-fan inits held':
+        (PREMISE, "the per-axis product init is held stable below its joint bound where not decided"),
+    'crossover cycle rate': (PREMISE, "a gain-1 cycle's growth per hop is read as its coefficient: the run can differ"),
+    'crossover path mix': (PREMISE, "path Gram not derived; RMS law and lack-of-fit null family are stated"),
+    'crossover probe': (PREMISE, "takes a row's response monotone between probes and linear over small ones"),
+    'damped normalisation floor': (PREMISE, "claims ||Y||/(||Y||+eps) >= v0 bounded below for the NS input"),
+    'damping_above_roundoff': (PREMISE, "claims eps exceeds eigh roundoff (eps/||G|| >~ C u r)"),
+    'data law':
+        (PREMISE, "token/target law; emitted also when the engine fills in targets (default), so not declaration"),
+    'decay equilibrium': (PREMISE, "claims decay-weighted coherence K_a is Theta(1) along every axis"),
+    'decay equilibrium on a scale-invariant weight':
+        (PREMISE, "decay equilibrium claim under exact scale invariance and one-pole filter"),
+    'decay step stationarity': (PREMISE, "claims stationary update size at constant lr over the decay memory"),
+    'declared fixed-memory response exponents':
+        (PREMISE, "user-stated response exponents of training dynamics; can be false of the run"),
+    'declared momentum filter':
+        (PREMISE, "engine fills EMA(beta1) for non-executed transforms; unchecked against execution"),
+    'declared P_eff':
+        (PREMISE, "P_eff = graph's positions unless declared; claims effective positions match, data-dependent"),
+    'declared Sinkhorn iteration growth':
+        (PREMISE, "user-declared, but asserts C rho^(K-1) decay (rho model-dependent, K unchecked)"),
+    'declared transform response':
+        (PREMISE, "claims offset limit, corrector drift, convergent coefficients, averaging conditions"),
+    'degenerate eigenbasis': (PREMISE, "arbitrary eigh basis changes no exponent only while damping exceeds roundoff"),
+    'delta-rule output rows':
+        (PREMISE, "claims bounded densities, injective V_t, decay bounded away from 0, beta moments"),
+    'dense gradient support':
+        (PREMISE, "sampled check at base build of no structurally zero gradient coordinate; can miss"),
+    'dense gradient support beyond the sample':
+        (PREMISE, "remainder: every gradient coordinate receives signal on user data at every size"),
+    'dense input law': (PREMISE, "engine-default input law (independent zero-mean Gaussian coordinates) for the data"),
+    'dense rank-one factor': (PREMISE, "claims rank-one gradient factor has no zero/tiny entries"),
+    'depth coherence policy': (PREMISE, "despite the name, assumes HDEPTH prefix bound and HORTH orthogonality"),
+    'depth cone geometry': (PREMISE, "claims block maps' condition number, comparable sizes, momentum preserves cone"),
+    'depth residual-support share': (PREMISE, "claims residual direction has a depth-uniform positive share rho*"),
+    'depth stack early reads': (PREMISE, "reads early depth-stack reads at the representative gradient (bound)"),
+    'depth-free stream makeup':
+        (PREMISE, "property of the trained run (makeup same at every depth); supplied, never derived"),
+    'depth-tied blocks': (PREMISE, "weight sharing is structural, but inputs taken near-identical (not derived)"),
+    'dictionary frame gap': (PREMISE, "claims width-uniform Gram gap for dictionary items at the parameter input"),
+    'diffuse input law': (PREMISE, "claims input law sign-symmetric, small mean share, bounded operator, energy floor"),
+    'diluted reads do not saturate':
+        (PREMISE, "claims functions on the way neither saturate nor cancel; not from graph"),
+    "displacement read at the parameter's data":
+        (PREMISE, "claims Delta is set by the parameter's own batch/tokens (statistical), a training property"),
+    'dominant weight part': (PREMISE, "claims stored weight RMS scales as the larger of init and grown parts"),
+    'drawn first step': (PREMISE, "reads first step on one fixed-seed Gaussian draw; RMT closeness not proved"),
+    'effective memory': (PREMISE, "claims state memory min(seq, decay, erasure horizons) under key laws"),
+    'eigenbasis_diagonal_gradient': (PREMISE, "claims gradient diagonal in statistics' eigenbases to within eps"),
+    'entry_moments_spread': (PREMISE, "hypothesis that Q's sign pattern is incoherent; fails for NS of Sign(M)"),
+    'entry_reweight_aligned': (PREMISE, "reads Q/sqrt(V) of an aligned Q as aligned positive reweighting"),
+    'eps below the trained gradient':
+        (PREMISE, "premise reading eps vs gradient holds only up to an underived width ratio"),
+    'eps-damped onset': (PREMISE, "a damped step reaches its update once gradient grows back, not derived"),
+    'erasure channel coupling': (PREMISE, "reads channel coupling at the channel law's mean, dropping fluctuations"),
+    'exact cancellation': (PREMISE, "invariance-zero gradient only exact in exact arithmetic; float residue matters"),
+    'exact polar factor monotone': (PREMISE, "executed rank cut and SVD roundoff can violate the exact monotonicity"),
+    'exact polar unit spectrum':
+        (PREMISE, "identity holds above float rank tolerance; counted rank taken as input G's rank"),
+    'exact zero products': (PREMISE, "zero stays exact only while values finite and eps does not vanish in dtype"),
+    'exchange execution arithmetic':
+        (PREMISE, "assumes intermediates representable and rounding commutes with rescaling"),
+    'exchange midpoint': (PREMISE, "loss-rescaling trade is checked on the loss only; the step's covariance can fail"),
+    'expert contrast': (PREMISE, "claims post-step members' Gram form >= lambda > 0 on zero-sum weights"),
+    'factored second moment tracks g^2': (PREMISE, "heuristic: no row/column holds a vanishing share of g^2"),
+    'factorised rate split': (PREMISE, "the flat split fills a value the theory leaves open beyond first order"),
+    'fast-state diffusion limit':
+        (PREMISE, "claims fast filter readout converges to a diffusion; false for general fast Adam"),
+    'feature softmax logit law': (PREMISE, "claims logits i.i.d. Gaussian and gradient independent of weights"),
+    'feature-reduction init mean':
+        (PREMISE, "attaining coherent bound needs coordinate mean RMS comparable to entry RMS"),
+    'feature-reduction trained-change coherence':
+        (PREMISE, "reads trained changes of summed coordinates as aligned (not derived)"),
+    'filtered step RMS': (PREMISE, "exponent reading of step RMS (mean^2 plus independent noise); not an identity"),
+    'finite Sinkhorn mixing': (PREMISE, "finite-iteration Sinkhorn mixing reading (eps = 0 case)"),
+    'finite Sinkhorn mixing with eps':
+        (PREMISE, "finite-iteration Sinkhorn mixing reading with a positive numeric eps"),
+    'first-moment forgetting condition':
+        (PREMISE, "claims kappa1*Delta_s >= 1/2 log D + log(|m0|/sigma) across regimes"),
+    'first-order change': (PREMISE, "drops products of input changes; exact only while each dx <= x"),
+    'first-step betas': (DECLARATION, "reports base betas, a required user argument of step_constants (no default)"),
+    'first-step coherence ratios': (PREMISE, "reads ratios of random quadratic forms as ratios of expectations"),
+    'fixed norm group entries': (PREMISE, "claims undeclared fixed norm groups have >= 2 (3 centred) entries"),
+    'fixed-count router update': (PREMISE, "bound attained only without cancellation; coherent sum over k read"),
+    'fixed-eps particles': (PREMISE, "claims fixed-statistic normaliser keeps eps in the limit with finite moments"),
+    'fixed-memory offset condition':
+        (PREMISE, "claims centred limit condition b_B = o(sqrt(h)) / offset scalar condition"),
+    'fixed-memory stationary response':
+        (PREMISE, "assumes corrector drift bounded, J/Gamma/B convergent across scales"),
+    'flat_gradient_spectrum': (PREMISE, "claims gradient Frobenius norm spread evenly over its singular values"),
+    'fresh masks': (PREMISE, "claims dropout masks drawn fresh, independent of inputs/weights each step"),
+    'full_rank_gradient': (PREMISE, "claims each step's gradient has rank >= every fan"),
+    'gaussian backward law':
+        (PREMISE, "reads formed gradients as Gaussian in step constants; claims give 2nd moment only"),
+    'Gaussian drift seeds':
+        (PREMISE, "claims gate seeds' latent losses i.i.d. Gaussian; approximation the level rests on"),
+    'gaussian entries': (PREMISE, "claims stored entries i.i.d. N(0, rms^2) (exact only at Gaussian init)"),
+    'Gaussian gate seeds':
+        (PREMISE, "claims per-seed gate coordinates i.i.d. Gaussian; approximation the level rests on"),
+    'Gaussian gradient entries':
+        (PREMISE, "claims gradient entries centred Gaussian, independent across steps/entries"),
+    'Gaussian response not derived':
+        (PREMISE, "disclosure: Gaussian-innovation proofs unused, so the response rests on stated premises"),
+    'Gaussian scalar-map sources':
+        (PREMISE, "reads z per entry as Gaussian of one variance; width-limit approximation"),
+    'Gaussian score moment regime':
+        (PREMISE, "assumes iid Gaussian W_q/W_k/W_v, bounded score variance, head_dim > 32 s_0"),
+    'Gaussian weight entries at init scale':
+        (PREMISE, "claims weights stay centred Gaussian at init RMS (updates have not moved them)"),
+    'gaussian_rotated_gradient':
+        (PREMISE, "claims Gaussian outer products with power-law spectra, independent over steps"),
+    'gradient independence': (PREMISE, "claims score gradient independent of operands' noise"),
+    'gradient-cut parameter': (PREMISE, "not stepping it rests on the parameter's loss invariance holding in the run"),
+    'gradient-free slice': (PREMISE, "zero-grad slice 'stays at its init' can fail under executed weight decay"),
+    'gradient-linear step onset':
+        (PREMISE, "shortfall bound under the recurrence's non-cancellation; decided where derivable"),
+    'grown response unchecked': (PREMISE, "assumes compounded grown-map responses within the L^-1 reading, unchecked"),
+    'grown update operator': (PREMISE, "claims update RMS operator norm within a constant of its tested gain"),
+    'grown update operator: decay': (PREMISE, "assumes decay's RMS operator lr wd ||W|| within the tested gain"),
+    'grown update operator: fractional coherence':
+        (PREMISE, "claims fractional-coherence update operator norm within tested gain"),
+    'grown update operator: independent':
+        (PREMISE, "claims independent update operator norm ~ sqrt(n); needs fan_in = O(fan_out)"),
+    'grown update operator: retraction':
+        (PREMISE, "assumes retraction term within tested gain; iterates stay on the set"),
+    'grown update operator: sign': (PREMISE, "claims sign update operator norm within tested gain; needs t = O(P_*)"),
+    'grown-map attainment': (PREMISE, "nondegeneracy reads the coherent grown-map depth sum as attained"),
+    'grown-map near identity': (PREMISE, "claims ||A_l - I|| <= K/L on one common event; only partly checked"),
+    'head-averaged scores': (PREMISE, "reads scores as head averages; convergence shown only for some optimizers"),
+    'hybrid two-moment limit': (PREMISE, "claims the stated joint SDE limit for the hybrid memory class"),
+    'iid Gaussian innovations, frozen parameter':
+        (PREMISE, "response claims proved under iid Gaussian innovations at a frozen parameter"),
+    'in-batch scores': (PREMISE, "reads batch examples as one sequence's positions at the traced batch"),
+    'independent contraction rows': (PREMISE, "claims rows independent on both operands' position axes"),
+    'independent data coordinates':
+        (PREMISE, "claims data coordinates independent and sign-symmetric; property of data law"),
+    'independent scan inputs': (PREMISE, "claims q,k,v, strength, decay independent per position, keys isotropic"),
+    'independent score rows': (PREMISE, "claims independent rows of i.i.d. Gaussian scores, independent cotangents"),
+    'independent sign-symmetric innovations': (PREMISE, "claims gradient innovations independent and sign-symmetric"),
+    'independent summed coordinates': (PREMISE, "reads summed coordinates as independent and centred (sqrt(n))"),
+    'independent tokens and targets': (PREMISE, "claims tokens i.i.d. over positions, targets independent of inputs"),
+    'init stream/branch orthogonality':
+        (PREMISE, "reads stream/branch cross moment at its width limit 0; finite-width error"),
+    'inits held on joint rays': (PREMISE, "inits held at per-axis product: stable, joint maximality unchecked"),
+    'input feature map': (PREMISE, "claims feature map RMS nonzero and build-independent (checked on one draw)"),
+    'input law override': (PREMISE, "unset moments are filled by Gaussian defaults: the full law read is not all declared"),
+    'input set drift': (PREMISE, "distinct-input cap on trained inputs not a bound past step one; crossings unknown"),
+    'input-proportional consumer update':
+        (PREMISE, "reads concat slices as readers' updates build them where undecided"),
+    'instantaneous second moment': (PREMISE, "reads running second moment's exponent from one step's statistic"),
+    'integrable normalised read': (PREMISE, "takes E[1/|o|^2] finite / bulk-of-heads exponents for normalised read"),
+    'iso-horizon training dynamics':
+        (PREMISE, "claims normalised force/noise converge on visited states (per class only)"),
+    'isotropic gate source': (PREMISE, "reads gate source features uncorrelated, one variance, Gaussian"),
+    'joint buffer law':
+        (PREMISE, "joint law for a buffer; engine fills rope's default frequencies, so not only declared"),
+    'joint capture independence':
+        (PREMISE, "claims weights/selection jointly independent of values' centred component"),
+    'Kahan stall bound':
+        (PREMISE, "float-arithmetic claim on when a Kahan-compensated entry stalls (numerical execution)"),
+    'kappa at init': (PREMISE, "kappa's limit holds by uniform integrability (not proved); ratio needs Theorem S"),
+    'kappa limit readout': (PREMISE, "reads readout in its width limit; logits' own curvature vanishing given"),
+    'kappa particle bias': (PREMISE, "claims particle bias expansion with bounded remainder; no certificate"),
+    'kappa sampling normal': (PREMISE, "treats replica means as normal; not a finite-sample guarantee"),
+    'kappa step expansion': (PREMISE, "claims no singularity nearer than recorded ones; not derived"),
+    'key-contrast witness': (PREMISE, "claims shared mean's projection varies Theta(1) across positions"),
+    'key-count score rate': (PREMISE, "derived rate rests on a reading of logit change the exponents do not see"),
+    'lag lift': (PREMISE, "premise: lags bring fresh directions while L R is below the term it meets"),
+    'latent first-step quadrature': (PREMISE, "QMC error an estimate, not a bound; factor regularity assumed"),
+    'LayerNorm uncorrelated coordinates':
+        (PREMISE, "claims LayerNorm input coordinates have zero summed off-diagonal products"),
+    'linear step-diffusion response':
+        (PREMISE, "claims batch noise moves the parameter by lr x response x lifetime weight"),
+    'loaded table entries': (PREMISE, "claims fixed tables have Theta(1) entries; checked within sampling band only"),
+    'loss reads every output entry': (PREMISE, "claims the loss depends on every entry of each loss/returned tensor"),
+    'loss-invariant parameter':
+        (PREMISE, "zero gradient rests on a CE loss, exact arithmetic; top-1 router only locally"),
+    'mars approximate correction': (PREMISE, "inner's exponents hold on the approximate c_t, not the exact MARS form"),
+    'mask-independent gradient':
+        (PREMISE, "dropout mask independent of output gradient: approximation of real backward"),
+    'masked-row effects unconfirmed': (PREMISE, "fixed-mask moves below score-row error assumed absent; unconfirmed"),
+    'mean loss': (PREMISE, "the user's loss is a mean over B tokens (1/B on backward); false for a summed loss"),
+    'mean-field ratchet': (PREMISE, "an entry's v follows its expected one-step rise; spread across entries ignored"),
+    'mean-field sum': (PREMISE, "a stored sum follows its expected increment; spread across entries ignored"),
+    'mean-independent rounding':
+        (PREMISE, "RN errors zero-mean given the past (Model 4.7); deterministic RN may fail it"),
+    'Mehler covariance sandwich':
+        (PREMISE, "covariance bound for Gaussian filtered state readouts; derived, unreviewed, Gaussian law assumed"),
+    'mixing independent of the writes':
+        (PREMISE, "hyper-connection mixing taken fixed, writes orthogonal; mixing depends on stream"),
+    'module init kept': (PREMISE, "kept non-iid module tensor not covered by init claims; detection may err"),
+    'module init redrawn': (PREMISE, "two-seed F test reads the init as iid zero-mean; test can misclassify"),
+    'momentum frame ledger':
+        (PREMISE, "input drift and frame bounds on the executed filtered gradient (C max q d / F < 1)"),
+    'momentum numerator noncancellation':
+        (PREMISE, "leading coefficients of different steps in the filtered numerator do not cancel"),
+    'moving-beta step bound':
+        (PREMISE, "step O(1) under moved betas for training's gradients; proved only in subcases"),
+    'multiplier scale bounds':
+        (PREMISE, "entrywise multiplier bounds for learned gains / tables; zeros can break them"),
+    'nested built share': (PREMISE, "built shares below 1 bound sizes only under an unproved nesting condition"),
+    'newton-schulz quintic not monotone':
+        (STRUCTURE, "computed witness: executed quintic's map is non-monotone (a fact, not assumed)"),
+    'nominal shape RMS': (PREMISE, "rule exponents rest on reading rho as the inner's full-rank scale; unrealised"),
+    'non-lazy tensors': (PREMISE, "tensors change at least their init scale in training; not derived"),
+    'nondegenerate Gaussian innovations':
+        (PREMISE, "gradient innovations iid Gaussian, lambda_min > 0, Lipschitz mean gradient"),
+    'nondegenerate reads': (PREMISE, "reads against O(1) scales stay Theta(1) in training; not derived"),
+    'nonzero long-run covariance': (PREMISE, "readout's long-run covariance nonzero; Mehler bound unavailable"),
+    'norm ball clips at most O(1)': (PREMISE, "ball clips by O(1) at most; whether it clips vs tuned constants open"),
+    'norm ball inactive': (PREMISE, "one emission (shrinking norm) leaves base-size clipping undetermined"),
+    'norm eps dominance': (PREMISE, "sampled rows' second moment >= eps at init: checkable, can fail"),
+    'norm eps dominance beyond the sample': (PREMISE, "unsampled rows and training keep second moment >= eps"),
+    'norm statistic limit': (PREMISE, "norm on a gate chain read at its width limit; finite-width terms dropped"),
+    'norm-gradient susceptibility':
+        (PREMISE, "positive-definite mean susceptibility under Gaussian R; derived, unreviewed"),
+    'normal-range storage': (PREMISE, "stepped values are normal numbers of the format; subnormal entries violate it"),
+    'normalisation statistic at its mean':
+        (PREMISE, "backward reads 1/(m + eps) at E m, independent entries; O(1/n) term dropped"),
+    "normalisation's profile floor":
+        (PREMISE, "reads the floor's Gaussian-product entries with the gradient's shape law; approximate"),
+    'normalised-stream transport': (PREMISE, "stream Jacobians bounded by K over training interpolation points"),
+    'normalised-stream writes uncorrelated':
+        (PREMISE, "nGPT writes uncorrelated with the stream; aligned writes forget faster"),
+    'normaliser input tail': (PREMISE, "normaliser input has bounded density near 0; not checked from particles"),
+    'one-sided gradient coefficients':
+        (PREMISE, "gradients are upper bounds; coefficients off by any shortfall in the run"),
+    'onset eps under the batch law':
+        (PREMISE, "onset-sized eps takes the noise's batch factor; mean-dominated law differs"),
+    'operand coordinates uncorrelated':
+        (PREMISE, "coordinates read uncorrelated where lineage cannot tell rotation from copy"),
+    'operands read given their shared input': (PREMISE, "marginal moments' spread through a shared norm not derived"),
+    'optimizer memory class': (PREMISE, "clock gap orders from an unverified answer; holds of the run or not"),
+    'order choice unchecked': (PREMISE, "the unchecked orders may include an exchange whose step covariance is unproved"),
+    'order selection': (CHOICE, "objective order (operand walk) picked among non-equivalent orders"),
+    'orthogonal init law': (PREMISE, "orthogonal init has the Gaussian limit (Haar universality, partly proved)"),
+    'orthogonal input-covariance capture':
+        (PREMISE, "kappa_in = Theta(1) for executed damped Newton-Schulz; not certified"),
+    'orthogonal linear Newton-Schulz branch':
+        (PREMISE, "all singular values below a^-K (flat rank-r spectrum) in training"),
+    'orthogonal mixed terms': (PREMISE, "weighted-sum terms pairwise orthogonal; parity shows only zero mean"),
+    'orthogonal saturated Newton-Schulz branch':
+        (PREMISE, "a Theta(1) fraction of singular values in the band; fails past rank window"),
+    'orthogonal_flat_spectrum': (PREMISE, "gradient's counted rank has comparable singular values; decay breaks it"),
+    'own-frame gap': (PREMISE, "update inputs' covariance has a gap c bounded below on a bounded-rank range"),
+    'own-row readout': (PREMISE, "tied-head input read as c times the use's output plus uncorrelated parts"),
+    'pair saddle': (PREMISE, "fixed point of symmetric dynamics, escape condition on base constants open"),
+    'path curvature': (PREMISE, "nonlinear op's Jacobian moves at most by its input's relative change"),
+    'per-axis product kept': (PREMISE, "joint rule not derived; per-axis product's joint maximality unchecked"),
+    'per-block grown action':
+        (PREMISE, "grown part's top directions spread over all row blocks; later gradients can exceed"),
+    'per-layer buffers coincide':
+        (PREMISE, "per-layer buffers read identical across blocks; attained only if values coincide"),
+    'per-layer buffers differ': (PREMISE, "undeclared buffer parts read as CLT over depth; coincident values add as L"),
+    'per-token positions': (PREMISE, "the graph's positions count is per token, not grown with B"),
+    'polar router rows': (PREMISE, "flat router update read on selected members at sqrt(N/k) gain; attained only so"),
+    'pooled first-step law': (PREMISE, "pool's first step: values independent of logits, mean-law reading of slots"),
+    'pooled gate energy': (PREMISE, "gate read at pooled moments; persistent unequal channel laws exceed it"),
+    'pooled values and logits of one input':
+        (PREMISE, "conditional Gaussian independence of value / logit maps given h"),
+    'position-reduction initialization independence and trained-change coherence':
+        (PREMISE, "positions orthogonal at init, trained changes aligned across positions"),
+    'positive input floor at ': (PREMISE, "the input's positive floor is read, not derived, at every size and step"),
+    'positive sinkhorn epsilon transfer': (PREMISE, "eps * composed depth fixed keeps retention Theta(1) in the run"),
+    'post-filter normalisation memory class':
+        (PREMISE, "post-filter normalised updates use declared memory; response not derived"),
+    "prefix-product rows at the first factor's scale":
+        (PREMISE, "reads every prefix-product row at its input's scale; only an upper bound for N^e factors"),
+    'pretrained weights as sources': (PREMISE, "pretrained grown part adds no correlation with the other operand"),
+    'previous-solve fixed point': (PREMISE, "reads held at previous solve; fixed point not proved maximal or unique"),
+    'probed effective positions': (PREMISE, "sign update's probed P_eff valid only for jointly Gaussian coordinates"),
+    'product change moments': (PREMISE, "no magnitude conspiracy between a change and its co-factor"),
+    'product scale coefficient':
+        (PREMISE, "backward product's coefficient 1 and delocalisation assumed, not certified"),
+    'query cross-row correlation unconfirmed':
+        (PREMISE, "predicted cross-row query correlation unconfirmed by execution"),
+    'query update as a readout': (PREMISE, "pseudo-query update acts on unit keys as a readout's update"),
+    'random backward independence': (PREMISE, "Z-dot term neither cancels nor dominates the CLT backward product"),
+    'random depth query': (PREMISE, "depth-read needs near-orthogonal entries (||U||_op = O(1))"),
+    'random forward independence': (PREMISE, "weight row independent of its input for exact init moment of W x"),
+    'random reader before a zero gate': (PREMISE, "CLT depth reading kept at init; self-product may make it coherent"),
+    'rank reading': (PREMISE, "terms' inputs and backward signals span the counted rank r"),
+    'rank_one_gradient': (PREMISE, "each step's gradient has rank one"),
+    'rare threshold straddles': (PREMISE, "fraction of entries straddling softplus threshold is O(E ms(d))"),
+    're-selection bounded by the held change':
+        (PREMISE, "re-selection convex over fixed counts; held change reaches values' scale"),
+    're-selection values at tensor scale': (PREMISE, "rows/keys exchangeable: selected values at the tensor's RMS"),
+    'readout coherence': (PREMISE, "dx-path terms keep sign at every base constant; proved only for an MLP"),
+    'readout coherence, generic constants': (PREMISE, "readout coherence assumed for generic base constants only"),
+    'readout entries': (PREMISE, "Gaussian entry law applied to readout tensors where it does not hold"),
+    'regular map of a constant parameter':
+        (PREMISE, "elementwise map of an O(1)-init parameter keeps exponents; steps O(1)"),
+    'relative step weight scale': (PREMISE, "weight keeps init scale and moves slowly; RMS(W) a deterministic factor"),
+    'representable second moment': (PREMISE, "g^2 never underflows at rendered betas, eps, dtype; not checked"),
+    'rescaled routed update': (PREMISE, "routed change bound for a rescaled update not shown; recorded failed"),
+    'resonant base constants': (PREMISE, "tuned base constants avoid p25's resonances (e.g. lr * lambda = 1)"),
+    'rounding position': (PREMISE, "rounding position frac(|Delta|/ulp) uniform in many-ulp limit"),
+    'route crossing': (PREMISE, "a step within margin reverses the cutoff pair with probability bounded below"),
+    'route margin': (PREMISE, "route flip term reads cutoff gap's power modulus with exponent beta"),
+    'routed member selected every step': (PREMISE, "every top-k member selected each step; true only with probability"),
+    'routed sign coherence': (PREMISE, "routed sign coherence Theta(1/M) needs comparable summand sizes"),
+    "router's own descent":
+        (PREMISE, "claims member terms one-signed and CLT over value coordinates at the init reading"),
+    "router's own maximality":
+        (CHOICE, "text calls it a convention: sizing an upstream param by its own Theta(1) step is a desideratum"),
+    'row-block Newton-Schulz saturation': (PREMISE, "every row slice's singular values stay in the NS band"),
+    'row-block spectra comparable': (PREMISE, "no row slice's gradient spectrum much narrower than the others'"),
+    'row-block step unchecked': (PREMISE, "row slices moved at the parameter's rule if gradients share one scale"),
+    'row-space share': (PREMISE, "update row space holds a width-uniform positive share of input energy"),
+    'run depth coherence': (PREMISE, "target run's accumulated writes have Gram ratio rho_T at its horizon"),
+    'run within its declared steps': (PREMISE, "the run takes at most D/B steps at constant betas; unchecked"),
+    'scan gradient independence': (PREMISE, "delta-rule output gradient independent at init, aligned in training"),
+    'score remainder': (PREMISE, "attention's exact output within a constant of its linearised bound (regime)"),
+    'second-moment blocks are dense': (PREMISE, "gradient dense on each Adam-mini block; head blocks not derived"),
+    'selected-mean centering': (PREMISE, "normalised weights near uniform 1/k; concentrated router breaks it"),
+    'selection bias': (PREMISE, "balancing-bias updates re-select with no counterpart in the graph"),
+    'selection fixed over a step': (PREMISE, "held-selection change read as the change; re-selection can cancel"),
+    'sgd sized by its largest gradient': (PREMISE, "linear step sized by peak gradient; trained step may be below mu"),
+    'shared batch mean': (PREMISE, "batch-norm input entries share a nonzero mean across examples"),
+    'shared damping tracks the smallest quantity':
+        (PREMISE, "one eps tracks the smallest damped quantity; rules hold at guard constants"),
+    'shift-invariant loss': (PREMISE, "the loss is cross-entropy over the class dim; false under MSE / BCE / z-loss"),
+    'shifted zero weights': (PREMISE, "added summands nonzero at hidden keys so every key counts visible"),
+    'sign monotone': (STRUCTURE, "proved: Sign is an l1 subgradient, hence monotone (math fact of the map)"),
+    'sign susceptibility closed form': (PREMISE, "sign readout under Gaussian innovations; closed form stated"),
+    'sign_correlation_map': (PREMISE, "Gaussian NS correlation map valid for sign matrices by unproved universality"),
+    'sign_rank_one_step': (PREMISE, "M exactly rank one (one use, no momentum) at the run's steps"),
+    'sign_shared_input': (PREMISE, "Sign step coherent on a shared input part; correction not derived"),
+    'sign_term_count': (PREMISE, "k comparable rank-one terms; stable rank Theta(1) at every step"),
+    'sink rows': (PREMISE, "sink logit gradient read Gaussian at row-law moments; spread not read"),
+    'sinkhorn first-step quadrature': (PREMISE, "iid Gaussian logit law; QMC moments with unbounded error"),
+    'Sinkhorn leakage over depth':
+        (PREMISE, "leading-order reading of consensus retention under the column eps-defect"),
+    'slice maximality unchecked': (PREMISE, "non-binding row slices read as maximal under one rule; unchecked"),
+    'slow-memory OU limit':
+        (PREMISE, "bias-corrected state converges jointly with parameters; assumed beyond Adam/sign"),
+    'spectrum_sized_eps': (PREMISE, "eps sized at a flat-spectrum singular value; decaying spectrum moves it"),
+    'spread attention': (PREMISE, "sampled init score variance within prediction; checkable, can fail"),
+    'spread attention beyond the sample': (PREMISE, "every weight in [a/keys, b/keys] at every size and row"),
+    'spread feature softmax': (PREMISE, "logits' scale O(1/sqrt(log N)); sharp softmax under-estimated"),
+    'spread pooling': (PREMISE, "pooling weights spread over the block; sharp pooling breaks the rules"),
+    'spread routing weights': (PREMISE, "selected members' scores comparable; sharpened router breaks it"),
+    'SR bound at RMS values': (PREMISE, "reads the rounding bound at RMS values; needs step RMS small vs weight RMS"),
+    'stationary step RMS': (PREMISE, "base step RMS is the stationary one at peak lr"),
+    'steady-state transient propagation': (PREMISE, "transient shares approximated by steady-state shares"),
+    'step falling with the gradient': (PREMISE, "negative-degree step capped by damping; constant from base eps"),
+    'step independent of the weight': (PREMISE, "step entries symmetric, independent of weight, no grid atoms"),
+    'step sized at the init gradient': (PREMISE, "rules hold only until training grows the gradient past init"),
+    'stream consensus': (PREMISE, "streams' disagreement stays O(one write); unverified external theorem"),
+    'stream second moments': (PREMISE, "weights independent of values, separable moments, Gaussian sums"),
+    'stream-gradient independence': (PREMISE, "output gradient independent of write at init, aligned in training"),
+    "streams not read at their start's change":
+        (PREMISE, "says zero-init writes keep the init bound when start is not read; non-maximality claim on the run"),
+    "streams read at their start's change":
+        (PREMISE, "claims zero-init writes bounded over depth by max(init, start change); grown_starts engine-derived"),
+    'structural depth ': (PREMISE, "depth read from stack structure; hidden dependence (min(L, 8)) unseen"),
+    'structured step': (PREMISE, "an entry's step keeps value and sign across steps"),
+    'sub-Gaussian input at ': (PREMISE, "input sub-Gaussian at every size; rests on data premises"),
+    'summed backward noncancellation': (PREMISE, "summed Z-dot parts neither cancel nor add coherently"),
+    'summed router update': (PREMISE, "router update keeps init exponents of its own descent"),
+    'symmetric activation input': (PREMISE, "pre-activation symmetric in law at init; bias / mean breaks it"),
+    'symmetric point': (CHOICE, "automorphism-exchanged params given equal rules: a tie-break among orders"),
+    "tangent step: undamped, unit norm, the transform's step size":
+        (PREMISE, "undamped by choice but assumes the tangent part stays above rounding floors"),
+    'tap independence': (PREMISE, "backward output gradients independent of taps (approximation)"),
+    'tested-use noncancellation': (PREMISE, "sign-like update's action keeps a fixed fraction of its prediction"),
+    'traced power laws along ': (PREMISE, "every traced quantity is one power law beyond the builds"),
+    'trained depth coherence': (PREMISE, "accumulated writes' Gram ratio bounded below uniformly in L"),
+    'trained gain reading': (PREMISE, "sum's gain read at trained scales as coherent as it gets"),
+    'trained memory alignment': (PREMISE, "growing memory sum read aligned in training; not derived"),
+    'trained random backward independence': (PREMISE, "trained g read CLT-sized against W0; refuted in general"),
+    'transform response degree': (PREMISE, "executed step's grade read as its centred response degree"),
+    'two-moment dominance': (PREMISE, "A/sigma stays on one side of 1 over the ranges; P_noise/B fixed"),
+    'two-scale selection': (PREMISE, "lexicographic top-k selection from an unverified theorem"),
+    'uncertified input capture': (PREMISE, "kappa_in = Theta(1) for the executed update, no certificate"),
+    'uncorrelated copy gradients': (PREMISE, "separated copies' gradients pairwise uncorrelated"),
+    'uncorrelated depth sources': (PREMISE, "depth-stack entries pairwise uncorrelated at init"),
+    "uncorrelated members' own changes":
+        (PREMISE, "claims selected members' changes uncorrelated across members (sqrt(k) sum)"),
+    'uncorrelated scores': (PREMISE, "delta-rule scores pairwise uncorrelated across positions at init"),
+    'uncorrelated selected members': (PREMISE, "selected members' outputs uncorrelated given the input"),
+    'undrawn init read as a draw': (PREMISE, "non-iid init read with random-matrix readings; constants exceed them"),
+    'uniform ids': (PREMISE, "lookup ids follow the uniform one-hot law; Zipf breaks it"),
+    'uniform init law': (PREMISE, "uniform init has the Gaussian limit (universality, partly proved)"),
+    'uniform query realised Gram': (PREMISE, "uniform attention over independent positions, Gaussian key/value maps"),
+    'uniform rounding position': (PREMISE, "rounded results uniform in interval, Benford, independent errors"),
+    'uniform terminal-risk transfer': (PREMISE, "risk curves share a shape Psi up to small error along K"),
+    'unit base ratios':
+        (PREMISE, "unit op constants are fixed at one sequence length and init law: can be off at others"),
+    'unit crossover constant': (PREMISE, "unfixed crossover constants read at 1; true constants may differ"),
+    'unit lines monotone': (PREMISE, "exact in real arithmetic only: the executed map rounds in the state's dtype"),
+    'unit loss gradient per coordinate': (PREMISE, "loss input gradient Theta(1) per coordinate"),
+    'unit_row_moment': (PREMISE, "NS output rows at band-fixed norm; holds once fans have grown"),
+    'unreached parameter': (STRUCTURE, "graph: no loss or returned tensor computed from the parameter"),
+    'unsettled built shares': (PREMISE, "built shares that do not settle read at bounds; not derived"),
+    'unsplit routed update': (PREMISE, "routed update summed aligned across members: upper bound, rate open"),
+    'unsplit router update': (PREMISE, "router weights' change lacks a derived bound; recorded failed"),
+    'update clipping changes no exponent': (PREMISE, "clip inactive at base and stays so; RMS(U) <= d unchecked"),
+    'update-input alignment': (PREMISE, "aligned update acts coherently (LLN) on the tested input"),
+    'use positions': (PREMISE, "uses sit at the loss's positions per example; share not derived"),
+    'use-sum noncancellation': (PREMISE, "use contributions positively aligned at base build; checkable"),
+    'use-sum noncancellation beyond the sample':
+        (PREMISE, "use-sum coherent part keeps a fixed fraction along axes, training"),
+    'validation-only spectra': (CHOICE, "engine policy: probed spectra feed diagnostics only, constants stay theory"),
+    'value-change coherence': (PREMISE, "value change carries only the common part; shared changes exceed it"),
+    'values-gradient independence': (PREMISE, "output gradients independent of weights at init, aligned in training"),
+    'vanishing Z-dot': (PREMISE, "every Z-dot coefficient vanishes for the CLT reading of W x"),
+    'weight binade phase at base': (PREMISE, "weight's binade position held at the base RMS"),
+    'write/erasure path noncancellation': (PREMISE, "delta-rule write and erasure paths do not cancel"),
+    'writes mean zero over depth': (PREMISE, "unproved writes read as CLT over depth; a kept mean adds as L"),
+}
+STEMS = ('bounded data entries at ',
+         'bounded input range at ',
+         'broadcast gradient mean at ',
+         'coherent copies at ',
+         'common part of copy sum at ',
+         'positive input floor at ',
+         'structural depth ',
+         'sub-Gaussian input at ',
+         'traced power laws along ')
+
+
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
@@ -276,6 +789,18 @@ class Stated:
                              "assumption")
         if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
             raise ValueError(f"{self.name}: a premise of the readings of {', '.join(readers)} is not irreducible")
+
+    @staticmethod
+    def kind_of(name: str) -> Kind:
+        """``name``'s `Kind` (`KINDS`); a name the engine does not build (a test's, a user rule's) is a premise, the
+        charged side (`test_verification` checks every engine name is tagged)."""
+        if name in KINDS:
+            return KINDS[name][0]
+        return next((KINDS[stem][0] for stem in STEMS if name.startswith(stem)), PREMISE)
+
+    @property
+    def kind(self) -> Kind:
+        return self.kind_of(self.name)
 
     @property
     def rung(self) -> Rung:

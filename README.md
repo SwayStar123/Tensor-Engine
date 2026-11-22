@@ -135,12 +135,14 @@ such as the base learning rate: theory does not determine them. Record the optim
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
 exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
 
-Every coefficient says how it is verified (`Rule.verification`; exported as each entry's `level` beside its parameter's
-`verification` links), its weakest link: `proved` (every claim it reads is Lean-credited, nothing stated), `derived`
-(some claim it reads has no Lean credit), `stated` (it rests on named assumptions or the derivation's unresolved
-issues), `conformance-failed` (an executed check misses: `validate.misses` of a conformance run, applied by
-`verification.failed` or `lint(..., conformance=...)`) or `undetermined`. `verification.summary(rules)` prints the
-counts per level and the parameters at each.
+Every coefficient says how it is verified (`Rule.verification`; exported as each entry's `level` and `verification`
+links), its weakest link: `proved` (every claim it reads is Lean-credited, nothing stated), `derived` (some claim it
+reads has no Lean credit), `convention` (the gauge fixes it to a constant, `Gauge.fixes`: no content, outside the proved
+share), `stated` (it rests on named premises or the derivation's unresolved issues), `conformance-failed` (an executed
+check misses: `validate.misses` of a conformance run, applied by `verification.failed` or `lint(..., conformance=...)`)
+or `undetermined`. Each assumption is a premise, choice, declaration or structure (`assumptions.KINDS`, exported as its
+`kind`): only premises are charged per coefficient; `verification.stable_given(d, rules)` reports the rest once per
+derivation. `verification.summary(rules)` prints the counts per level and the parameters at each.
 
 For a hand-built IR, the same path starts with a `Graph`:
 

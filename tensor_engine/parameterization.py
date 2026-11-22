@@ -37,6 +37,7 @@ from .verification import Verification, statuses
 class Gauge:
     name = "gauge"
     unit = False        # executed as unit scaling: unit stored entries, base gains and op constants in the forward
+    fixes: tuple[str, ...] = ()     # the coefficients it sets to a constant whatever the derivation (`Level.CONVENTION`)
 
     def multiplier(self, r: ParamResult) -> Mono:
         raise NotImplementedError
@@ -46,6 +47,7 @@ class MultiplierFree(Gauge):
     """All width dependence in init std and learning rate; multipliers are 1 (muP Table 3 style,
     `docs/papers/tp5.md:67-76`)."""
     name = "mup"
+    fixes = ("multiplier",)
 
     def multiplier(self, r: ParamResult) -> Mono:
         return ONE
@@ -219,7 +221,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     """
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius)
-    for name, found in statuses(d, rules, read).items():
+    for name, found in statuses(d, rules, read, gauge.fixes).items():
         rules[name].verification = found
     return rules
 

@@ -193,10 +193,12 @@ def _premised_export(monkeypatch):
 @pytest.mark.parametrize("damage,match", [
     (lambda data, name: data["parameters"][name]["premises"].clear(), r"\.init_std: invalid status"),
     (lambda data, name: data["parameters"][name]["premises"][0].update(statement="other"), r"premises: not among its"),
-    (lambda data, name: data["parameters"][name]["premises"][0].update(name="other"), r"not qualifying premises"),
+    (lambda data, name: data["parameters"][name]["premises"][0].update(name="uniform ids"), r"not qualifying premises"),
+    (lambda data, name: data["parameters"][name]["premises"][0].update(kind="choice"), r"is a premise"),
     (lambda data, name: data["factors"].update({name: {"expression": {"kind": "mono", "exponents": {}},
                                                        "premises": []}}), r"named as parameters with other premises"),
-], ids=["dropped", "not rested on", "wrong kind", "factor named as a parameter with other premises"])
+], ids=["dropped", "not rested on", "wrong kind", "wrong assumption kind",
+        "factor named as a parameter with other premises"])
 def test_a_loaded_premise_must_agree_with_its_parameter(monkeypatch, damage, match):
     """A parameter's premises qualify its entries and rest in its rests_on, of a qualifying kind; a factor named
     as a parameter has its premises. Each disagreement is refused on load."""
@@ -350,7 +352,9 @@ def test_innovation_laws_reach_the_exported_assumptions():
     assert not names["sign_symmetric"] & {"fixed-memory offset condition", "iid Gaussian innovations, frozen parameter"}
     assert {"iid Gaussian innovations, frozen parameter", "independent sign-symmetric innovations"} <= names["gaussian"]
     assert not names["gaussian"] & (stated_law | {"fixed-memory offset condition", "Gaussian response not derived"})
-    assert exported["gaussian"]["entries"] == exported["sign_symmetric"]["entries"] == exported[None]["entries"]
+    values = {law: {c: {k: v for k, v in entry.items() if k != "verification"} for c, entry in data["entries"].items()}
+              for law, data in exported.items()}     # the values; the premises charged differ with the law
+    assert values["gaussian"] == values["sign_symmetric"] == values[None]
 
 
 def _exported_rests_on(optimizer, law):
@@ -402,6 +406,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         "reason": "skewed response below sqrt(duration) has no scalar transfer rule",
         "depends_on": [],
         "level": "undetermined",
+        "verification": {k: list(getattr(rule.verification["lr"], k)) for k in ("uncredited", "stated", "issues", "misses")},
     }
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules["W_h1"].lr == rule.lr
@@ -457,7 +462,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 22
+    assert data["schema_version"] == 23
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -530,7 +535,7 @@ def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
     checked = replace(DECAY_EQUILIBRIUM, check="conformance")
     assert checked.rung.value == "checkable"
     decided = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]
-    assert _stated(decided) == {"name": decided.name, "statement": decided.statement, "consequence": [],
+    assert _stated(decided) == {"name": decided.name, "kind": "premise", "statement": decided.statement, "consequence": [],
                                 "special_cases": [], "references": [], "check": "",
                                 "irreducible": {"owner": "DataLaw", "values": {"tokens": (0.5, 0.5),
                                                                                "targets": (0.25, 0.75)}}}

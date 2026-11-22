@@ -10,11 +10,12 @@ import typing
 
 from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
 from .capture import Capture, Law, Obligation, Outcome
+from .claims.core import claims_computed
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
 from .calculus import DecayRadius
-from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
-                               parameterize, unit_rules)
+from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, UnitInit,
+                               coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import BoundedCopySum, CertificateValidationError, DerivationError
@@ -23,9 +24,9 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
-from .verification import Level, Verification, charged, follows, verified
+from .verification import Level, Verification, charged, failed_one, follows, verified
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -71,7 +72,8 @@ def _expression(value: Mono | Envelope) -> dict:
 def _stated(item: Stated) -> dict:
     irreducible = item.irreducible and {"owner": item.irreducible.owner.__qualname__,
                                         "values": {name: value for name, value in item.irreducible.values}}
-    return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
+    return {"name": item.name, "kind": item.kind.value, "statement": item.statement,
+            "consequence": list(item.consequence),
             "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
             "irreducible": irreducible}
 
@@ -91,6 +93,8 @@ def _load_stated(item, where: str) -> Stated:
                          "lists consequence, special_cases and references, and irreducible")
     stated = Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
                     references=tuple(item["references"]), check=item["check"])
+    if item.get("kind") != stated.kind.value:
+        raise ValueError(f"{where}: {stated.name!r} is a {stated.kind.value} (`assumptions.KINDS`), not {item.get('kind')!r}")
     record = item["irreducible"]
     if record is None:
         return stated
@@ -427,7 +431,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
-    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
+    with claims_computed() as read:
+        rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
     if dict(rules) != rendered:
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
@@ -463,7 +468,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
                                         "depends_on": list(provenance[name][coefficient])}
             if value is not None:
-                entries[coefficient]["level"] = rule.verification[coefficient].level.value
+                entries[coefficient] |= {"level": rule.verification[coefficient].level.value,
+                                         "verification": _links(rule.verification[coefficient])}
         # Shape is display-only; plain_step permits a stock Torch optimizer (`Transform.plain_step`).
         parameters[name] = {
             "shape": rule.shape,
@@ -488,18 +494,17 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
-            "verification": _links(rule.verification),
             "entries": entries,
         }
     rests_on = [_stated(item) for item in charged(derivation, rules)]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
-    # a factor rests on what every rule does (`statuses`, `failed`); without rules, on what the derivation read
-    shared = {rule.verification["multiplier"] for rule in (rules or rendered).values()} or {
-        verified(derivation, charged(derivation, {}))}
-    if len(shared) != 1:
-        raise ValueError(f"the rules carry {len(shared)} verifications, not one to give the factors")
-    factors = dict.fromkeys(derivation.factors, shared.pop())
+    # a factor rests on all the derivation and its rendering read, with the rules' executed misses (`failed`)
+    misses = {v.misses for rule in rules.values() for v in rule.verification.values() if v.level is not Level.CONVENTION}
+    if len(misses) > 1:
+        raise ValueError("the rules carry different executed misses, not one list to give the factors")
+    factors = dict.fromkeys(derivation.factors, failed_one(
+        verified(derivation, charged(derivation, rendered), read), misses.pop() if misses else ()))
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
@@ -511,22 +516,19 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "numeric_scales": numeric_scales, "parameters": parameters, "base_gains": gains,
             "factors": {name: {"expression": _expression(factor),
                                "premises": [_stated(item) for item in qualified_by[name]],
-                               "level": factors[name].level.value, "verification": _links({name: factors[name]})}
+                               "level": factors[name].level.value, "verification": _links(factors[name])}
                         for name, factor in sorted(derivation.factors.items())}}
 
 
-LINKS = ("uncredited", "stated", "issues", "misses")     # an owner's `Verification`s share these, not their levels
+LINKS = ("uncredited", "stated", "issues", "misses")
 
 
-def _links(found: Mapping[str, Verification]) -> dict:
-    """The links ``found``'s coefficients share (`verification.statuses` charges every one alike)."""
-    links = {tuple(getattr(v, k) for k in LINKS) for v in found.values()}
-    if len(links) != 1:
-        raise ValueError(f"coefficients {sorted(found)} do not share their verification links")
-    return dict(zip(LINKS, map(list, links.pop())))
+def _links(found: Verification) -> dict:
+    return {k: list(getattr(found, k)) for k in LINKS}
 
 
-def _load_verification(level, links, where: str, *, undetermined: bool = False) -> Verification:
+def _load_verification(level, links, where: str, *, undetermined: bool = False, fixed: bool = False) -> Verification:
+    """``fixed``: the coefficient is one a gauge can fix (`Gauge.fixes`), the only place a convention may stand."""
     if not isinstance(links, Mapping) or set(links) != set(LINKS) or not all(
             isinstance(found, list) and all(isinstance(item, str) for item in found) for found in links.values()):
         raise ValueError(f"{where}.verification: expected lists of strings {', '.join(LINKS)}")
@@ -534,7 +536,9 @@ def _load_verification(level, links, where: str, *, undetermined: bool = False) 
         level = Level(level)
     except ValueError:
         raise ValueError(f"{where}.verification: unknown level {level!r}") from None
-    if undetermined:
+    if level is Level.CONVENTION and fixed and not any(links.values()):
+        expected = Level.CONVENTION
+    elif undetermined:
         expected = Level.UNDETERMINED
     elif links["misses"]:
         expected = Level.CONFORMANCE_FAILED
@@ -652,8 +656,9 @@ def load_rules(data: Mapping) -> LoadedRules:
                 raise ValueError(f"{name}.{coefficient}: a verification level goes with a value, and only with one")
             if values[coefficient] is not None:
                 verification[coefficient] = _load_verification(
-                    entry["level"], parameter.get("verification"), f"{name}.{coefficient}",
-                    undetermined=isinstance(values[coefficient], Undetermined))
+                    entry["level"], entry.get("verification"), f"{name}.{coefficient}",
+                    undetermined=isinstance(values[coefficient], Undetermined),
+                    fixed=coefficient in (UnitInit if unit else MultiplierFree).fixes)
             provenance[name][coefficient] = tuple(entry["depends_on"])
         exposure_data = parameter["exposure"]
         constant_data = exposure_data["constant"]

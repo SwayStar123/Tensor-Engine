@@ -100,8 +100,9 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            n                               -    n^-1                             1        1
 unembed        vocab x d_model         1           n^-1                         n^-1                            -    n                                1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 60 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_backward 60, act_bounded_forward 60, act_lipschitz 60, act_softplus_backward 60, act_softplus_lipschitz 60, add_forward 60, aligned_update_action 60, equicorrelated_sum 60, gain_param_gradient 60, linear_backward_aligned 60, linear_backward_random 60, linear_init_forward 60, linear_lookup 60, linear_lookup_rows 60, mul_backward 60, mul_delta 60, mul_forward 60, propagation_split 60, rms_norm_backward 60, rms_norm_output 60, route_flip 60, route_forward 60, route_weights_split 60, routed_effective_positions 60, sgd_momentum 60, sparse_aligned_sum 60, sparse_rms 60, weight_decay_equilibrium 60
+verified: 0 proved, 0 derived, 10 convention, 50 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
+uncredited: act_backward 50, act_bounded_forward 50, act_lipschitz 50, act_softplus_backward 50, act_softplus_lipschitz 50, add_forward 50, aligned_update_action 50, equicorrelated_sum 50, gain_param_gradient 50, linear_backward_aligned 50, linear_backward_random 50, linear_init_forward 50, linear_lookup 50, linear_lookup_rows 50, mul_backward 50, mul_delta 50, mul_forward 50, propagation_split 50, rms_norm_backward 50, rms_norm_output 50, route_flip 50, route_forward 50, route_weights_split 50, routed_effective_positions 50, sgd_momentum 50, sparse_aligned_sum 50, sparse_rms 50, weight_decay_equilibrium 50
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                     lr                             eps  wd                             1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  -----------------------------  ---  -----------------------------  -------  -------
@@ -116,7 +117,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B^2 D^(-3/2) n                 -    B^-1 D^(1/2) n^-1              B D^-1   B D^-1
 unembed        vocab x d_model         1           n^-1                         B^2 D^(-3/2) n^-1              -    B^-1 D^(1/2) n                 B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 60 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 10 convention, 50 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                     lr                             eps  wd                             1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  -----------------------------  ---  -----------------------------  -------  -------
@@ -131,7 +133,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B^2 D^(-3/2) n                 -    B^-1 D^(1/2) n^-1              B D^-1   B D^-1
 unembed        vocab x d_model         1           n^-1                         B^2 D^(-3/2) n^-1              -    B^-1 D^(1/2) n                 B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 60 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 10 convention, 50 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier  init std                     lr                             eps  wd                             1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  -----------------------------  ---  -----------------------------  -------  -------
@@ -146,7 +149,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B^2 D^(-3/2) n                 -    B^-1 D^(1/2) n^-1              B D^-1   B D^-1
 unembed        vocab x d_model         1           n^-1                         B^2 D^(-3/2) n^-1              -    B^-1 D^(1/2) n                 B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 60 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 10 convention, 50 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit None
 param          shape                   multiplier                   init std  lr                           eps  wd                                  1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  ---------------------------  ---  ----------------------------------  -------  -------
@@ -161,7 +165,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         n 
 ln_f           d_model                 1                            1         n                            -    n^-1                                1        1
 unembed        vocab x d_model         n^-1                         1         n                            -    n^-1                                1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 60 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 60 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                   init std  lr                          eps  wd                                1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  --------------------------  ---  --------------------------------  -------  -------
@@ -176,7 +181,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         B^
 ln_f           d_model                 1                            1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 unembed        vocab x d_model         n^-1                         1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 60 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 60 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                   init std  lr                          eps  wd                                1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  --------------------------  ---  --------------------------------  -------  -------
@@ -191,7 +197,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         B^
 ln_f           d_model                 1                            1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 unembed        vocab x d_model         n^-1                         1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 60 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 60 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier                   init std  lr                          eps  wd                                1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  --------------------------  ---  --------------------------------  -------  -------
@@ -206,7 +213,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         B^
 ln_f           d_model                 1                            1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 unembed        vocab x d_model         n^-1                         1         B^2 D^(-3/2) n              -    B^-1 D^(1/2) n^-1                 B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 60 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 60 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 === moe_unnormalized / adam / default
   param embed: sigma=1 mu=1 grad=max(min(granularity^(1/2) n^(-3/2), n^(-1/2)), n^-1) struct=sign
   param ln: sigma=1 mu=1 grad=max(min(granularity^(1/2) n^(-3/2), n^(-1/2)), n^-1) struct=sign
@@ -309,8 +317,9 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            1                              n^-1                                    1                          1        1
 unembed        vocab x d_model         1           n^-1                         n^-1                           1                                       n                          1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_backward 70, act_bounded_forward 70, act_lipschitz 70, act_softplus_backward 70, act_softplus_lipschitz 70, adam_damping 70, adam_step_bound 70, add_forward 70, equicorrelated_sum 70, gain_param_gradient 70, linear_backward_random 70, linear_init_forward 70, linear_lookup 70, linear_lookup_rows 70, mul_backward 70, mul_delta 70, mul_forward 70, propagation_split 70, rms_norm_backward 70, rms_norm_output 70, route_flip 70, route_forward 70, route_weights_split 70, routed_effective_positions 70, sign_update_coherence 70, sparse_aligned_sum 70, sparse_rms 70, weight_decay_equilibrium 70
+verified: 0 proved, 0 derived, 10 convention, 60 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
+uncredited: act_backward 60, act_bounded_forward 60, act_lipschitz 60, act_softplus_backward 60, act_softplus_lipschitz 60, adam_damping 60, adam_step_bound 60, add_forward 60, equicorrelated_sum 60, gain_param_gradient 60, linear_backward_random 60, linear_init_forward 60, linear_lookup 60, linear_lookup_rows 60, mul_backward 60, mul_delta 60, mul_forward 60, propagation_split 60, rms_norm_backward 60, rms_norm_output 60, route_flip 60, route_forward 60, route_weights_split 60, routed_effective_positions 60, sign_update_coherence 60, sparse_aligned_sum 60, sparse_rms 60, weight_decay_equilibrium 60
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                     lr                                                               eps                               wd                                                           1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  ---------------------------------------------------------------  --------------------------------  -----------------------------------------------------------  -------  -------
@@ -325,7 +334,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B^(1/2) D^(-1/2)                                                 B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                                             B D^-1   B D^-1
 unembed        vocab x d_model         1           n^-1                         B^(1/2) D^(-1/2) n^-1                                            B^(-1/2)                          B^(1/2) D^(-1/2) n                                           B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 10 convention, 60 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                     lr                                                               eps                               wd                                                           1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  ---------------------------------------------------------------  --------------------------------  -----------------------------------------------------------  -------  -------
@@ -340,7 +350,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B^(1/2) D^(-1/2)                                                 B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                                             B D^-1   B D^-1
 unembed        vocab x d_model         1           n^-1                         B^(1/2) D^(-1/2) n^-1                                            B^(-1/2)                          B^(1/2) D^(-1/2) n                                           B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 10 convention, 60 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier  init std                     lr                                           eps                               wd                         1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  -------------------------------------------  --------------------------------  -------------------------  -------  -------
@@ -355,7 +366,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B D^-1                                       D^(-1/2) n^-1                     1                          B D^-1   B D^-1
 unembed        vocab x d_model         1           n^-1                         B D^-1 n^-1                                  D^(-1/2)                          n                          B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 10 convention, 60 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit None
 param          shape                   multiplier                   init std  lr                                        eps                                         wd                                         1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  ----------------------------------------  ------------------------------------------  -----------------------------------------  -------  -------
@@ -370,7 +382,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         n^
 ln_f           d_model                 1                            1         1                                         n^-1                                        1                                          1        1
 unembed        vocab x d_model         n^-1                         1         1                                         n^-1                                        1                                          1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 70 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                   init std  lr                                                                          eps                                   wd                                                                           1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  --------------------------------------------------------------------------  ------------------------------------  ---------------------------------------------------------------------------  -------  -------
@@ -385,7 +398,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         B^
 ln_f           d_model                 1                            1         B^(1/2) D^(-1/2)                                                            B^(-1/2) n^-1                         B^(1/2) D^(-1/2)                                                             B D^-1   B D^-1
 unembed        vocab x d_model         n^-1                         1         B^(1/2) D^(-1/2)                                                            B^(-1/2) n^-1                         B^(1/2) D^(-1/2)                                                             B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 70 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                   init std  lr                                                                          eps                                   wd                                                                           1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  --------------------------------------------------------------------------  ------------------------------------  ---------------------------------------------------------------------------  -------  -------
@@ -400,7 +414,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         B^
 ln_f           d_model                 1                            1         B^(1/2) D^(-1/2)                                                            B^(-1/2) n^-1                         B^(1/2) D^(-1/2)                                                             B D^-1   B D^-1
 unembed        vocab x d_model         n^-1                         1         B^(1/2) D^(-1/2)                                                            B^(-1/2) n^-1                         B^(1/2) D^(-1/2)                                                             B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 70 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier                   init std  lr                                                      eps                                   wd                                         1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  ------------------------------------------------------  ------------------------------------  -----------------------------------------  -------  -------
@@ -415,7 +430,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         B 
 ln_f           d_model                 1                            1         B D^-1                                                  D^(-1/2) n^-1                         1                                          B D^-1   B D^-1
 unembed        vocab x d_model         n^-1                         1         B D^-1                                                  D^(-1/2) n^-1                         1                                          B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 70 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 === moe_unnormalized / muon / default
   param embed: sigma=1 mu=1 grad=max(min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1), n^-1) struct=flat
   param ln: sigma=1 mu=1 grad=max(min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1), n^-1) struct=sign
@@ -518,8 +534,9 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            1                           n^-1                               1                           1        1
 unembed        vocab x d_model         1           n^-1                         n^(-1/2)                    n^(1/2)                            n^(1/2)                     1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_backward 70, act_bounded_forward 70, act_lipschitz 70, act_softplus_backward 70, act_softplus_lipschitz 70, adam_damping 70, adam_step_bound 70, add_forward 70, equicorrelated_sum 70, flat_update_action 70, gain_param_gradient 70, linear_backward_random 70, linear_init_forward 70, linear_lookup 70, linear_lookup_rows 70, mul_backward 70, mul_delta 70, mul_forward 70, newton_schulz_band 70, orthogonal_damping 70, propagation_split 70, rank_one_frobenius 70, rms_norm_backward 70, rms_norm_output 70, route_flip 70, route_forward 70, route_weights_split 70, routed_effective_positions 70, selected_rms 70, sparse_aligned_sum 70, sparse_rms 70, spectral_entry_scale 70, weight_decay_equilibrium 70
+verified: 0 proved, 0 derived, 10 convention, 60 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
+uncredited: act_backward 60, act_bounded_forward 60, act_lipschitz 60, act_softplus_backward 60, act_softplus_lipschitz 60, adam_damping 60, adam_step_bound 60, add_forward 60, equicorrelated_sum 60, flat_update_action 60, gain_param_gradient 60, linear_backward_random 60, linear_init_forward 60, linear_lookup 60, linear_lookup_rows 60, mul_backward 60, mul_delta 60, mul_forward 60, newton_schulz_band 60, orthogonal_damping 60, propagation_split 60, rank_one_frobenius 60, rms_norm_backward 60, rms_norm_output 60, route_flip 60, route_forward 60, route_weights_split 60, routed_effective_positions 60, selected_rms 60, sparse_aligned_sum 60, sparse_rms 60, spectral_entry_scale 60, weight_decay_equilibrium 60
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                     lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
@@ -534,7 +551,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
 unembed        vocab x d_model         1           n^-1                         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 46 stated, 0 conformance-failed, 24 undetermined
+verified: 0 proved, 0 derived, 10 convention, 36 stated, 0 conformance-failed, 24 undetermined
+stable given choice: router's own maximality; structure: newton-schulz quintic not monotone
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                     lr                                           eps                                        wd                                           1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  -------------------------------------------  -----------------------------------------  -------------------------------------------  -------  -------
@@ -549,7 +567,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B^(1/2) D^(-1/2)                             B^(-1/2) n^-1                              B^(1/2) D^(-1/2)                             1        1
 unembed        vocab x d_model         1           n^-1                         B^(1/2) D^(-1/2) n^(-1/2)                    B^(-1/2) n^(1/2)                           B^(1/2) D^(-1/2) n^(1/2)                     1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 10 convention, 60 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier  init std                     lr                                                                                                              eps                                                                                                             wd                                                                                                              1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  -------  -------
@@ -564,7 +583,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 unembed        vocab x d_model         1           n^-1                         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 40 stated, 0 conformance-failed, 30 undetermined
+verified: 0 proved, 0 derived, 10 convention, 30 stated, 0 conformance-failed, 30 undetermined
+stable given choice: router's own maximality; structure: newton-schulz quintic not monotone
 --- rules unit None
 param          shape                   multiplier                   init std  lr                          eps                                     wd                           1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  --------------------------  --------------------------------------  ---------------------------  -------  -------
@@ -579,7 +599,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         n^
 ln_f           d_model                 1                            1         1                           n^-1                                    1                            1        1
 unembed        vocab x d_model         n^-1                         1         n^(1/2)                     n^(-1/2)                                n^(-1/2)                     1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 70 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                   init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
@@ -594,7 +615,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         un
 ln_f           d_model                 1                            1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
 unembed        vocab x d_model         n^-1                         1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 46 stated, 0 conformance-failed, 24 undetermined
+verified: 0 proved, 0 derived, 0 convention, 46 stated, 0 conformance-failed, 24 undetermined
+stable given choice: router's own maximality; structure: newton-schulz quintic not monotone
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                   init std  lr                                           eps                                             wd                                            1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  -------------------------------------------  ----------------------------------------------  --------------------------------------------  -------  -------
@@ -609,7 +631,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         B^
 ln_f           d_model                 1                            1         B^(1/2) D^(-1/2)                             B^(-1/2) n^-1                                   B^(1/2) D^(-1/2)                              1        1
 unembed        vocab x d_model         n^-1                         1         B^(1/2) D^(-1/2) n^(1/2)                     B^(-1/2) n^(-1/2)                               B^(1/2) D^(-1/2) n^(-1/2)                     1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 70 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier                   init std  lr                                                                                                              eps                                                                                                             wd                                                                                                              1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  -------  -------
@@ -624,7 +647,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         un
 ln_f           d_model                 1                            1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 unembed        vocab x d_model         n^-1                         1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 40 stated, 0 conformance-failed, 30 undetermined
+verified: 0 proved, 0 derived, 0 convention, 40 stated, 0 conformance-failed, 30 undetermined
+stable given choice: router's own maximality; structure: newton-schulz quintic not monotone
 === moe_unnormalized / hyperp / default
   param embed: sigma=1 mu=1 grad=max(min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1), n^-1) struct=sign
   param ln: sigma=1 mu=1 grad=max(min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1), n^-1) struct=sign
@@ -727,8 +751,9 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            1                                               n^-1                               1   1        1
 unembed        vocab x d_model         1           n^-1                         1                                               1                                  -   1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 63 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_backward 63, act_bounded_forward 63, act_lipschitz 63, act_softplus_backward 63, act_softplus_lipschitz 63, adam_damping 63, adam_step_bound 63, add_forward 63, equicorrelated_sum 63, flat_update_action 63, gain_param_gradient 63, linear_backward_random 63, linear_init_forward 63, linear_lookup 63, linear_lookup_rows 63, mul_backward 63, mul_delta 63, mul_forward 63, newton_schulz_band 63, orthogonal_damping 63, propagation_split 63, rank_one_frobenius 63, rms_norm_backward 63, rms_norm_output 63, route_flip 63, route_forward 63, route_weights_split 63, routed_effective_positions 63, selected_rms 63, sign_update_coherence 63, sparse_aligned_sum 63, sparse_rms 63, spectral_entry_scale 63, weight_decay_equilibrium 63
+verified: 0 proved, 0 derived, 10 convention, 53 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
+uncredited: act_backward 53, act_bounded_forward 53, act_lipschitz 53, act_softplus_backward 53, act_softplus_lipschitz 53, adam_damping 53, adam_step_bound 53, add_forward 53, equicorrelated_sum 53, flat_update_action 53, gain_param_gradient 53, linear_backward_random 53, linear_init_forward 53, linear_lookup 53, linear_lookup_rows 53, mul_backward 53, mul_delta 53, mul_forward 53, newton_schulz_band 53, orthogonal_damping 53, propagation_split 53, rank_one_frobenius 53, rms_norm_backward 53, rms_norm_output 53, route_flip 53, route_forward 53, route_weights_split 53, routed_effective_positions 53, selected_rms 53, sign_update_coherence 53, sparse_aligned_sum 53, sparse_rms 53, spectral_entry_scale 53, weight_decay_equilibrium 53
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                     lr                                                                                                    eps                                                                                                   wd                1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------  -------  -------
@@ -743,7 +768,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)  1        1
 unembed        vocab x d_model         1           n^-1                         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 49 stated, 0 conformance-failed, 14 undetermined
+verified: 0 proved, 0 derived, 10 convention, 39 stated, 0 conformance-failed, 14 undetermined
+stable given choice: router's own maximality
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                     lr                                                                                eps                                        wd                1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  --------------------------------------------------------------------------------  -----------------------------------------  ----------------  -------  -------
@@ -758,7 +784,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B^(1/2) D^(-1/2)                                                                  B^(-1/2) n^-1                              B^(1/2) D^(-1/2)  1        1
 unembed        vocab x d_model         1           n^-1                         B^(1/2) D^(-1/2)                                                                  B^(-1/2)                                   -                 1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 63 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 10 convention, 53 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier  init std                     lr                                                                                                              eps                                                                                                             wd                                                                                                              1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  -------  -------
@@ -773,7 +800,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 unembed        vocab x d_model         1           n^-1                         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 43 stated, 0 conformance-failed, 20 undetermined
+verified: 0 proved, 0 derived, 10 convention, 33 stated, 0 conformance-failed, 20 undetermined
+stable given choice: router's own maximality
 --- rules unit None
 param          shape                   multiplier                   init std  lr                                              eps                                     wd  1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  ----------------------------------------------  --------------------------------------  --  -------  -------
@@ -788,7 +816,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         1 
 ln_f           d_model                 1                            1         1                                               n^-1                                    1   1        1
 unembed        vocab x d_model         n^-1                         1         1                                               n^-1                                    -   1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 63 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 63 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                   init std  lr                                                                                                    eps                                                                                                   wd                1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------  -------  -------
@@ -803,7 +832,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         un
 ln_f           d_model                 1                            1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)  1        1
 unembed        vocab x d_model         n^-1                         1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 49 stated, 0 conformance-failed, 14 undetermined
+verified: 0 proved, 0 derived, 0 convention, 49 stated, 0 conformance-failed, 14 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                   init std  lr                                                                                eps                                             wd                1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  --------------------------------------------------------------------------------  ----------------------------------------------  ----------------  -------  -------
@@ -818,7 +848,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         B^
 ln_f           d_model                 1                            1         B^(1/2) D^(-1/2)                                                                  B^(-1/2) n^-1                                   B^(1/2) D^(-1/2)  1        1
 unembed        vocab x d_model         n^-1                         1         B^(1/2) D^(-1/2)                                                                  B^(-1/2) n^-1                                   -                 1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 63 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 63 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier                   init std  lr                                                                                                              eps                                                                                                             wd                                                                                                              1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  -------  -------
@@ -833,7 +864,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         un
 ln_f           d_model                 1                            1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 unembed        vocab x d_model         n^-1                         1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 43 stated, 0 conformance-failed, 20 undetermined
+verified: 0 proved, 0 derived, 0 convention, 43 stated, 0 conformance-failed, 20 undetermined
+stable given choice: router's own maximality
 === moe_unnormalized / ngpt / default
   param embed: sigma=1 mu=1 grad=max(min(granularity^(1/2) n^(-3/2), n^(-1/2)), n^-1) struct=sign
   param ln: sigma=1 mu=1 grad=max(min(granularity^(1/2) n^(-3/2), n^(-1/2)), n^-1) struct=sign
@@ -936,8 +968,9 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            1                              n^-1                                    1   1        1
 unembed        vocab x d_model         1           n^-1                         n^-1                           1                                       -   1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
-uncredited: act_backward 62, act_bounded_forward 62, act_lipschitz 62, act_softplus_backward 62, act_softplus_lipschitz 62, adam_damping 62, adam_step_bound 62, add_forward 62, equicorrelated_sum 62, gain_param_gradient 62, linear_backward_random 62, linear_init_forward 62, linear_lookup 62, linear_lookup_rows 62, mul_backward 62, mul_delta 62, mul_forward 62, propagation_split 62, rms_norm_backward 62, rms_norm_output 62, route_flip 62, route_forward 62, route_weights_split 62, routed_effective_positions 62, sign_update_coherence 62, sparse_aligned_sum 62, sparse_rms 62, weight_decay_equilibrium 62
+verified: 0 proved, 0 derived, 10 convention, 52 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
+uncredited: act_backward 52, act_bounded_forward 52, act_lipschitz 52, act_softplus_backward 52, act_softplus_lipschitz 52, adam_damping 52, adam_step_bound 52, add_forward 52, equicorrelated_sum 52, gain_param_gradient 52, linear_backward_random 52, linear_init_forward 52, linear_lookup 52, linear_lookup_rows 52, mul_backward 52, mul_delta 52, mul_forward 52, propagation_split 52, rms_norm_backward 52, rms_norm_output 52, route_flip 52, route_forward 52, route_weights_split 52, routed_effective_positions 52, sign_update_coherence 52, sparse_aligned_sum 52, sparse_rms 52, weight_decay_equilibrium 52
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                     lr                                                               eps                               wd                1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  ---------------------------------------------------------------  --------------------------------  ----------------  -------  -------
@@ -952,7 +985,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B^(1/2) D^(-1/2)                                                 B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  B D^-1   B D^-1
 unembed        vocab x d_model         1           n^-1                         B^(1/2) D^(-1/2) n^-1                                            B^(-1/2)                          -                 B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 10 convention, 52 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier  init std                     lr                                                               eps                               wd                1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  ---------------------------------------------------------------  --------------------------------  ----------------  -------  -------
@@ -967,7 +1001,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B^(1/2) D^(-1/2)                                                 B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  B D^-1   B D^-1
 unembed        vocab x d_model         1           n^-1                         B^(1/2) D^(-1/2) n^-1                                            B^(-1/2)                          -                 B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 10 convention, 52 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier  init std                     lr                                           eps                               wd  1-beta1  1-beta2
 -------------  ----------------------  ----------  ---------------------------  -------------------------------------------  --------------------------------  --  -------  -------
@@ -982,7 +1017,8 @@ W_shared_down  d_model x shared_ff     1           n^(-1/2)                     
 ln_f           d_model                 1           1                            B D^-1                                       D^(-1/2) n^-1                     1   B D^-1   B D^-1
 unembed        vocab x d_model         1           n^-1                         B D^-1 n^-1                                  D^(-1/2)                          -   B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 10 convention, 52 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit None
 param          shape                   multiplier                   init std  lr                                        eps                                         wd  1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  ----------------------------------------  ------------------------------------------  --  -------  -------
@@ -997,7 +1033,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         n^
 ln_f           d_model                 1                            1         1                                         n^-1                                        1   1        1
 unembed        vocab x d_model         n^-1                         1         1                                         n^-1                                        -   1        1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 62 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                   init std  lr                                                                          eps                                   wd                1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  --------------------------------------------------------------------------  ------------------------------------  ----------------  -------  -------
@@ -1012,7 +1049,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         B^
 ln_f           d_model                 1                            1         B^(1/2) D^(-1/2)                                                            B^(-1/2) n^-1                         B^(1/2) D^(-1/2)  B D^-1   B D^-1
 unembed        vocab x d_model         n^-1                         1         B^(1/2) D^(-1/2)                                                            B^(-1/2) n^-1                         -                 B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 62 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
 param          shape                   multiplier                   init std  lr                                                                          eps                                   wd                1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  --------------------------------------------------------------------------  ------------------------------------  ----------------  -------  -------
@@ -1027,7 +1065,8 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         B^
 ln_f           d_model                 1                            1         B^(1/2) D^(-1/2)                                                            B^(-1/2) n^-1                         B^(1/2) D^(-1/2)  B D^-1   B D^-1
 unembed        vocab x d_model         n^-1                         1         B^(1/2) D^(-1/2)                                                            B^(-1/2) n^-1                         -                 B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 62 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
 param          shape                   multiplier                   init std  lr                                                      eps                                   wd  1-beta1  1-beta2
 -------------  ----------------------  ---------------------------  --------  ------------------------------------------------------  ------------------------------------  --  -------  -------
@@ -1042,4 +1081,5 @@ W_shared_down  d_model x shared_ff     n^(-1/2)                     1         B 
 ln_f           d_model                 1                            1         B D^-1                                                  D^(-1/2) n^-1                         1   B D^-1   B D^-1
 unembed        vocab x d_model         n^-1                         1         B D^-1                                                  D^(-1/2) n^-1                         -   B D^-1   B D^-1
 * per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
-verified: 0 proved, 0 derived, 62 stated, 0 conformance-failed, 0 undetermined
+verified: 0 proved, 0 derived, 0 convention, 62 stated, 0 conformance-failed, 0 undetermined
+stable given choice: router's own maximality

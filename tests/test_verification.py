@@ -7,10 +7,12 @@ import pytest
 
 from tensor_engine import ADAM, SGD, derive_for, export_rules, lint, load_rules, parameterize, validate, verification
 from tensor_engine.model_zoo import models as M
-from tensor_engine.parameterization import COEFFICIENTS
+from tensor_engine.assumptions import Kind, Stated
+from tensor_engine.parameterization import COEFFICIENTS, MultiplierFree
 from tensor_engine.sde import Undetermined
 from tensor_engine.verification import Level
 from tests import known_misses
+from tensor_engine.primitives.route import moe_block
 
 
 @pytest.fixture(scope="module")
@@ -19,17 +21,71 @@ def mlp():
     return d, parameterize(d, SGD)
 
 
-def test_every_coefficient_carries_every_claim_and_assumption_of_its_derivation(mlp):
+def test_every_coefficient_carries_every_claim_and_premise_of_its_derivation(mlp):
+    """The union of premises reaches every coefficient a gauge does not fix; a fixed one (`Gauge.fixes`) reads nothing."""
     d, rules = mlp
     uncredited = {c for c in d.claims_read if not verification.credited(c)}
-    stated = {s.name for s in (*d.stated, *(s for f in d.param_stated.values() for s in f),
-                               *(s for r in rules.values() for s in r.assumes))}
-    assert uncredited and stated
-    assert any(stated - {s.name for s in rule.assumes} for rule in rules.values())     # the union reaches beyond each
+    found = (*d.stated, *(s for f in d.param_stated.values() for s in f), *(s for r in rules.values() for s in r.assumes))
+    premises = {s.name for s in found if s.kind is Kind.PREMISE}
+    assert uncredited and premises
+    assert any(premises - {s.name for s in rule.assumes} for rule in rules.values())     # the union reaches beyond each
     for rule in rules.values():
         assert set(rule.verification) == {c for c in COEFFICIENTS if getattr(rule, c) is not None}
-        for v in rule.verification.values():
-            assert uncredited <= set(v.uncredited) and set(v.stated) == stated and v.level is Level.STATED
+        for c, v in rule.verification.items():
+            if c in MultiplierFree.fixes:
+                assert v == verification.Verification(Level.CONVENTION)
+            else:
+                assert uncredited <= set(v.uncredited) and set(v.stated) == premises and v.level is Level.STATED
+
+
+def test_only_premises_are_charged_and_the_rest_is_given_once(mlp):
+    """A choice, declaration or structure name is on no coefficient; `given` and the derivation's line report it."""
+    d, rules = mlp
+    names = {s.name for s in verification.charged(d, rules)}
+    given = verification.given(d, rules)
+    assert {n for found in given.values() for n in found} == {n for n in names if Stated.kind_of(n) is not Kind.PREMISE}
+    assert not {n for found in given.values() for n in found} & {n for r in rules.values()
+                                                                  for v in r.verification.values() for n in v.stated}
+    line = verification.stable_given(d, rules)
+    assert line.startswith("stable given ") and all(n in line for found in given.values() for n in found)
+    routed = derive_for(moe_block(), ADAM)     # a router sized by its own step: a convention, given once
+    rules = parameterize(routed, ADAM)
+    choices = verification.given(routed, rules).get(Kind.CHOICE, ())
+    assert "router's own maximality" in choices
+    assert choices and not set(choices) & {n for r in rules.values() for v in r.verification.values() for n in v.stated}
+
+
+def test_every_name_has_a_kind_and_every_kind_a_name():
+    """`KINDS` tags each `Stated` name the engine builds (a literal, a module constant or a stem) and nothing else."""
+    import ast
+    import pathlib
+    from tensor_engine import assumptions
+    emitted = set()
+    for path in pathlib.Path(assumptions.__file__).parent.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "Stated" and node.args:
+                arg = node.args[0]
+                if isinstance(arg, ast.Constant):
+                    emitted.add(arg.value)
+                elif isinstance(arg, ast.JoinedStr):
+                    first = arg.values[0]
+                    emitted.add(first.value if isinstance(first, ast.Constant) else
+                                first.value.id if isinstance(first.value, ast.Name) else None)
+                elif isinstance(arg, ast.IfExp):
+                    emitted |= {arg.body.value, arg.orelse.value}
+                elif isinstance(arg, ast.Name):
+                    emitted.add(arg.id)
+    from tensor_engine import solve
+    constants = {name: getattr(module, name) for module in (assumptions, solve) for name in dir(module)}
+    emitted = {constants[n] if n in constants and isinstance(constants[n], str) else n for n in emitted}
+    emitted |= {s.name for s in constants.values() if isinstance(s, Stated)}
+    emitted -= {"item"}     # `rules_data` rebuilds an exported name
+    stems = set(assumptions.STEMS)
+    assert None not in emitted and stems <= emitted
+    unknown = sorted(n for n in emitted if n.isupper() or n.isidentifier() and n not in assumptions.KINDS)
+    assert not unknown, f"names not resolved to strings: {unknown}"
+    assert emitted == set(assumptions.KINDS)
+    assert Stated("a user rule's premise", "a statement").kind is Kind.PREMISE     # untagged: charged
 
 
 def test_claims_read_while_rendering_are_charged(monkeypatch):
@@ -37,13 +93,13 @@ def test_claims_read_while_rendering_are_charged(monkeypatch):
     from tensor_engine import parameterization
     from tensor_engine.claims.core import claims_computed
     d, seen, statuses = derive_for(M.mlp(2), ADAM), [], verification.statuses
-    monkeypatch.setattr(parameterization, "statuses", lambda d, rules, read: seen.append(set(read)) or
-                        statuses(d, rules, read))
+    monkeypatch.setattr(parameterization, "statuses", lambda d, rules, read, fixed: seen.append(set(read)) or
+                        statuses(d, rules, read, fixed))
     with claims_computed() as read:
         rules = parameterize(d, ADAM)
     assert seen == [read] and read - set(d.claims_read)
     assert all(read - set(d.claims_read) <= set(v.uncredited) | {c for c in read if verification.credited(c)}
-               for rule in rules.values() for v in rule.verification.values())
+               for rule in rules.values() for v in rule.verification.values() if v.level is not Level.CONVENTION)
 
 
 def test_a_replayed_rule_call_logs_its_computed_claims_in_another_block():
@@ -102,14 +158,17 @@ def test_an_undetermined_coefficient_is_undetermined_whatever_it_reads(mlp):
 
 
 def test_a_miss_fails_every_determined_coefficient(mlp):
-    """Every row reads the scales upstream and the LP couples them: a miss implicates every coefficient."""
+    """Every row reads the scales upstream and the LP couples them: a miss implicates every coefficient but a gauge's
+    constant."""
     _, rules = mlp
     undetermined = {**rules, "W_h1": replace(rules["W_h1"], verification={
         **rules["W_h1"].verification, "lr": replace(rules["W_h1"].verification["lr"], level=Level.UNDETERMINED)})}
     out = verification.failed(undetermined, ["param W_out: off"])
     assert {(n, c): v.level for n, r in out.items() for c, v in r.verification.items() if v.level is not
-            Level.CONFORMANCE_FAILED} == {("W_h1", "lr"): Level.UNDETERMINED}
-    assert all(v.misses == ("param W_out: off",) for r in out.values() for v in r.verification.values())
+            Level.CONFORMANCE_FAILED} == {("W_h1", "lr"): Level.UNDETERMINED,
+                                          **{(n, "multiplier"): Level.CONVENTION for n in rules}}
+    assert all(v.misses == (() if v.level is Level.CONVENTION else ("param W_out: off",))
+               for r in out.values() for v in r.verification.values())
     assert verification.failed(rules, []) == rules
 
 
@@ -132,7 +191,9 @@ def test_a_listed_release_miss_fails_its_coefficients(mlp, monkeypatch):
     monkeypatch.setattr(known_misses, "MISSES", (known_misses.Miss("g", "k", "1.3x", "undiagnosed", "todo",
                                                                    model=model),))
     out = verification.failed(rules, known_misses.model_misses(model))
-    assert {v.level for r in out.values() for v in r.verification.values()} == {Level.CONFORMANCE_FAILED}
+    assert {(c, v.level) for r in out.values() for c, v in r.verification.items()} == {
+        (c, Level.CONVENTION if c == "multiplier" else Level.CONFORMANCE_FAILED) for r in rules.values()
+        for c in r.verification}
     assert verification.failed(rules, known_misses.model_misses(known_misses.RELEASE_MODELS[1])) == rules
 
 
@@ -151,6 +212,19 @@ def test_the_status_survives_the_json_export_and_is_never_upgraded_there(mlp):
         export_rules(d, upgraded, optimizer=SGD, base_sizes={"width": 32})
 
 
+def test_a_loaded_convention_stands_only_where_the_gauge_fixes_one(mlp):
+    """The loader takes `convention` for a multiplier of the multiplier-free gauge, never for another coefficient or
+    a factor, even with every link cleared."""
+    d, rules = mlp
+    data = export_rules(d, rules, optimizer=SGD, base_sizes={"width": 32})
+    assert data["parameters"]["W_h1"]["entries"]["multiplier"]["level"] == "convention"
+    load_rules(data)
+    entry = data["parameters"]["W_h1"]["entries"]["init_std"]
+    entry["level"], entry["verification"] = "convention", {k: [] for k in entry["verification"]}
+    with pytest.raises(ValueError, match="expected level 'proved', got 'convention'"):
+        load_rules(data)
+
+
 def test_the_summary_counts_every_coefficient_once(mlp):
     _, rules = mlp
     found = dict(reversed(part.split(" ", 1)) for part in verification.counts(rules).split(", "))
@@ -164,5 +238,7 @@ def test_the_summary_names_the_parameters_at_each_level(mlp):
         **rules["W_h1"].verification, "lr": replace(rules["W_h1"].verification["lr"], level=Level.UNDETERMINED)})}
     lines = verification.summary(undetermined).splitlines()
     assert lines[0] == verification.counts(undetermined)
-    w_h1 = "W_h1 [" + " ".join(c for c in rules["W_h1"].verification if c != "lr") + "]"
-    assert lines[1:] == [f"stated: {', '.join(w_h1 if n == 'W_h1' else n for n in rules)}", "undetermined: W_h1 [lr]"]
+    stated = {n: " ".join(c for c in rules[n].verification if c not in ("multiplier", "lr" if n == "W_h1" else ""))
+              for n in rules}
+    assert lines[1:] == [f"convention: {', '.join(f'{n} [multiplier]' for n in rules)}",
+                         f"stated: {', '.join(f'{n} [{stated[n]}]' for n in rules)}", "undetermined: W_h1 [lr]"]

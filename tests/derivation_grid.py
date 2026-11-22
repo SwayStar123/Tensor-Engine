@@ -130,7 +130,8 @@ def format_derivation_case(label, d, rules_by_setting) -> str:
     out.append(f"  coupled={[v.text() for v in d.coupled.values()]}")
     out.append(f"  joint_optimality_unchecked={[v.text() for v in d.joint_optimality_unchecked]}")
     for i, ((gauge, ts), rules) in enumerate(zip(RULE_SETTINGS, rules_by_setting, strict=True)):
-        out.append(f"--- rules {gauge.name} {ts}\n{format_table(rules)}\nverified: {verification.counts(rules)}")
+        out.append(f"--- rules {gauge.name} {ts}\n{format_table(rules)}\nverified: {verification.counts(rules)}\n"
+                   f"{verification.stable_given(d, rules)}")
         if i == 0:
             out.append("uncredited: " + ", ".join(
                 f"{claim} {n}" for claim, n in verification.uncredited_counts(rules).most_common()))

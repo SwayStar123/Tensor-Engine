@@ -3,7 +3,9 @@
 No narrowing to the rows a coefficient enters is proved (the LP couples them, and every row reads the scales upstream),
 so every coefficient of a derivation is charged with every claim it and the rendering computed from
 (`Derivation.claims_read`, `parameterize`), the rules of every op kind declaring no claim (`Primitive.claims`), every
-assumption the derivation and its rendering state (`charged`) and its unresolved issues.
+premise the derivation and its rendering state (`charged`, `assumptions.Kind`) and its unresolved issues. The names that
+are no premise (choices, declarations, structure) are charged to no coefficient: `given` reports them once per
+derivation. A coefficient a gauge fixes to a constant (`Gauge.fixes`) reads nothing and is a convention.
 A claim is credited when Lean proves what the engine computes from it (`claims.credit`: the `rule` and `executor`
 bridges of `tools/formalization_map.py`); a claim without a credit record is not.
 """
@@ -14,6 +16,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from .assumptions import Kind, Stated
 from .claims.credit import BRIDGES
 
 CREDITED = ("rule", "executor")
@@ -23,7 +26,8 @@ class Level(Enum):
     """Weakest first: a coefficient takes its weakest link's level."""
     UNDETERMINED = "undetermined"               # the theory leaves it open (`sde.Undetermined`)
     CONFORMANCE_FAILED = "conformance-failed"   # an executed conformance check misses beyond its calibrated band
-    STATED = "stated"                           # rests on named `Stated` assumptions or unresolved issues
+    STATED = "stated"                           # rests on named premises or unresolved issues
+    CONVENTION = "convention"                   # fixed by the gauge alone (`Gauge.fixes`): no content, not proved
     DERIVED = "derived"                         # from theory, but something it reads has no Lean credit
     PROVED = "proved"                           # every claim it reads is Lean-credited; nothing stated or unresolved
 
@@ -32,7 +36,7 @@ class Level(Enum):
 class Verification:
     level: Level
     uncredited: tuple[str, ...] = ()    # the claims read without Lean credit; "<kind> rules": a kind declaring none
-    stated: tuple[str, ...] = ()        # the `Stated` assumptions it rests on, by name
+    stated: tuple[str, ...] = ()        # the premises (`Kind.PREMISE`) it rests on, by name
     issues: tuple[str, ...] = ()        # the derivation's unresolved issues (`Derivation.unresolved`)
     misses: tuple[str, ...] = ()        # the executed conformance misses it fails (`failed`)
 
@@ -55,32 +59,51 @@ def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verificati
     claims = d.claims_read | set(rendered)
     uncredited = (*sorted(c for c in claims if not credited(c)),
                   *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
-    stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes)))
+    stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes) if s.kind is Kind.PREMISE))
     issues = tuple(str(issue) for issue in d.unresolved)
     level = Level.STATED if stated or issues else Level.DERIVED if uncredited else Level.PROVED
     return Verification(level, uncredited, stated, issues)
 
 
-def statuses(d, rules: Mapping, rendered: Iterable[str]) -> dict[str, dict[str, Verification]]:
+def given(d, rules: Mapping) -> dict[Kind, tuple[str, ...]]:
+    """By kind, the names ``d`` and its rendering rest on that are no premise: charged to no coefficient."""
+    names = dict.fromkeys(s.name for s in charged(d, rules))
+    return {kind: found for kind in Kind if kind is not Kind.PREMISE
+            if (found := tuple(n for n in names if Stated.kind_of(n) is kind))}
+
+
+def stable_given(d, rules: Mapping) -> str:
+    """The derivation-level line: what every coefficient's level holds given, beside its own premises."""
+    found = given(d, rules)
+    return "stable given " + ("; ".join(f"{kind}: {', '.join(names)}" for kind, names in found.items()) or "-")
+
+
+def statuses(d, rules: Mapping, rendered: Iterable[str], fixed: Iterable[str] = ()) -> dict[str, dict[str, Verification]]:
     """By rule (a parameter's) and coefficient with a value, its `Verification`; ``rendered``: the claims
-    `parameterize` read."""
+    `parameterize` read; ``fixed``: the coefficients the gauge fixes to a constant (`Gauge.fixes`)."""
     from .parameterization import COEFFICIENTS     # cycle: parameterization imports this module
     from .sde import Undetermined
-    base = verified(d, charged(d, rules), rendered)
-    return {name: {c: replace(base, level=Level.UNDETERMINED) if isinstance(v, Undetermined) else base
+    base, fixed = verified(d, charged(d, rules), rendered), set(fixed)
+    return {name: {c: Verification(Level.CONVENTION) if c in fixed else
+                   replace(base, level=Level.UNDETERMINED) if isinstance(v, Undetermined) else base
                    for c in COEFFICIENTS if (v := getattr(rule, c)) is not None} for name, rule in rules.items()}
 
 
 def failed(rules: Mapping, misses: Iterable[str]) -> dict:
     """``rules`` with executed conformance misses (`validate.misses`' texts) on every coefficient, the determined ones
-    `CONFORMANCE_FAILED`: every row reads the scales upstream and the LP couples them, so a miss implicates them all."""
-    misses = tuple(misses)
-    if not misses:
+    `CONFORMANCE_FAILED`: every row reads the scales upstream and the LP couples them, so a miss implicates them all
+    (a convention's value is the gauge's whatever the run does: it keeps its level)."""
+    if not (misses := tuple(misses)):
         return dict(rules)
-    return {name: replace(rule, verification={
-        c: replace(v, misses=(*v.misses, *misses),
-                   level=v.level if v.level is Level.UNDETERMINED else Level.CONFORMANCE_FAILED)
-        for c, v in rule.verification.items()}) for name, rule in rules.items()}
+    return {name: replace(rule, verification={c: failed_one(v, misses) for c, v in rule.verification.items()})
+            for name, rule in rules.items()}
+
+
+def failed_one(v: Verification, misses: tuple[str, ...]) -> Verification:
+    """``v`` with ``misses`` applied (`failed`)."""
+    if not misses or v.level is Level.CONVENTION:
+        return v
+    return replace(v, misses=(*v.misses, *misses), level=v.level if v.level is Level.UNDETERMINED else Level.CONFORMANCE_FAILED)
 
 
 def follows(given: Mapping[str, Verification] | None, rendered: Mapping[str, Verification]) -> bool:

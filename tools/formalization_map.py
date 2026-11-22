@@ -2049,10 +2049,10 @@ def release_rules() -> dict[str, dict]:
 def credit_order(grid: dict[str, dict[str, float]], release: dict[str, dict]) -> tuple[list[str], list[str]]:
     """(the ranked table of the uncredited claims, the release models' verification summaries): a claim's score is
     its mean share of the coefficients that read it, the release models' weighted `RELEASE_WEIGHT` to the grid's 1."""
-    from tensor_engine.verification import counts, uncredited_counts
+    from tensor_engine.verification import Level, counts, uncredited_counts
     release_shares = {}
     for model, rules in release.items():
-        coefficients = sum(len(rule.verification) for rule in rules.values())
+        coefficients = sum(v.level is not Level.CONVENTION for rule in rules.values() for v in rule.verification.values())
         release_shares[model] = {claim: n / coefficients for claim, n in uncredited_counts(rules).items()}
     mean = lambda shares, claim: sum(s.get(claim, 0) for s in shares.values()) / len(shares)  # noqa: E731
     claims = set().union(*grid.values(), *release_shares.values())
