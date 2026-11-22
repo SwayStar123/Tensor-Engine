@@ -92,7 +92,8 @@ private theorem goe_power_step (t n : ℕ) (G : Programs.Idx 2 n → ℝ) (i : F
     if_neg (show 2 * t + 1 ≠ 0 by omega), if_neg (show 2 * t + 2 ≠ 0 by omega),
     decide_eq_false hfirst, decide_eq_true_eq.mpr hsecond, Bool.false_eq_true, eq_self,
     if_false, if_true,
-    show (2 * t + 1 - 1) / 2 = t by omega, show (2 * t + 2 - 1) / 2 = t by omega]
+    show (2 * t + 1 - 1) / 2 = t by omega, show (2 * t + 2 - 1) / 2 = t by omega,
+    show (2 * t + 1) / 2 = t by omega]
   change ((Real.sqrt 2)⁻¹ / Real.sqrt n) * (∑ j, G (1, i, j) * v j) +
     ((Real.sqrt 2)⁻¹ / Real.sqrt n) * (∑ j, G (1, j, i) * powerRead t (R (2 * t + 2) G j)) =
       (goe (gaussianFamily G 1)).mulVec v i
@@ -112,10 +113,9 @@ theorem goe_program_power (t n : ℕ) (G : Programs.Idx 2 n → ℝ) (i : Fin n)
   change powerRead t ((goeProgram t).row n G i) =
     ((goe (gaussianFamily G 1) ^ t).mulVec (fun j => Programs.eg ((goeProgram 0).row n G j) 0)) i
   induction t generalizing i with
-  | zero => simp only [powerRead, if_pos rfl, pow_zero, Matrix.one_mulVec]
+  | zero => simp [powerRead]
   | succ t ih =>
-    rw [goe_power_step, show (fun j => powerRead t ((goeProgram t).row n G j)) = _ from funext ih,
-      pow_succ', Matrix.mulVec_mulVec]
+    rw [goe_power_step, funext ih, pow_succ', Matrix.mulVec_mulVec]
 
 /-- A register read is Lipschitz, including a read outside the history. -/
 private theorem goe_read_pl {k : ℕ} (s : ℕ) :
@@ -194,7 +194,7 @@ private theorem goe_condExp_fst {B : Type*} [MeasurableSpace B] {ν : Measure B}
     intro s hs
     exact ⟨s, hs, rfl⟩
   have hg : Integrable (g ∘ Prod.fst) (P.prod ν) :=
-    hi.integral_prod_left.comp_measurePreserving measurePreserving_fst
+    measurePreserving_fst.integrable_comp_of_integrable hi.integral_prod_left
   refine (ae_eq_condExp_of_forall_setIntegral_eq measurable_fst.comap_le hi
     (fun _ _ _ => hg.integrableOn) ?_
     ((hm.stronglyMeasurable.integral_prod_right').comp_measurable hfst).aestronglyMeasurable).symm
@@ -227,7 +227,6 @@ theorem goe_trace_to_program (X : SquareDraw P 1) (t : ℕ) :
   let B := ∀ n : ℕ, Fin n × Fin n → ℝ
   let γ (n : ℕ) : Measure (Fin n × Fin n → ℝ) := Measure.pi fun _ => gaussianReal 0 1
   let ν : Measure B := Measure.infinitePi γ
-  let m := MeasurableSpace.comap (Prod.fst : Ω × B → Ω) inferInstance
   let W : (n : ℕ) → Ω × B → Programs.Idx 2 n → ℝ
     | 0 => fun _ => 0
     | n + 1 => fun q k => (MeasurableEquiv.finTwoArrow.symm
@@ -252,18 +251,18 @@ theorem goe_trace_to_program (X : SquareDraw P 1) (t : ℕ) :
     | succ n =>
       exact (goe_join_law (n + 1)).comp
         (((measurePreserving_eval_infinitePi γ (n + 1)).prod (X.law n)).comp Measure.measurePreserving_swap)
-  have hlim := modes.conditionalAS f L p hf (P.prod ν) W hW (fun _ => m)
+  have hlim := modes.conditionalAS f L p hf (P.prod ν) W hW (fun _ => (MeasurableSpace.comap (Prod.fst : Ω × B → Ω) inferInstance))
     (fun _ => measurable_fst.comap_le)
   let z {n : ℕ} (b : Fin n × Fin n → ℝ) (i : Fin n) := (1 / Real.sqrt n) * ∑ j : Fin n, b (i, j)
-  have htrace (n : ℕ) : condExp m (P.prod ν) (D.average f (n + 1) ∘ W (n + 1))
+  have htrace (n : ℕ) : condExp (MeasurableSpace.comap (Prod.fst : Ω × B → Ω) inferInstance) (P.prod ν) (D.average f (n + 1) ∘ W (n + 1))
       =ᵐ[P.prod ν] fun q => normalizedTrace (goe (X.weight n q.1 0) ^ t) := by
     have hmeas : Measurable (D.average f (n + 1) ∘ W (n + 1)) := by
-      apply Measurable.comp _ (hW _).measurable
+      refine Measurable.comp ?_ (hW _).measurable
       unfold ProgramsModes.RowModel.average
       exact (Finset.measurable_sum _ fun i _ =>
         hf.continuous.measurable.comp ((measurable_pi_apply i).comp (modes.measurable_row _))).div_const _
     have hint : Integrable (D.average f (n + 1) ∘ W (n + 1)) (P.prod ν) := by
-      apply Integrable.comp_measurePreserving _ (hW _)
+      refine (hW _).integrable_comp_of_integrable ?_
       unfold ProgramsModes.RowModel.average
       exact (integrable_finsetSum _ fun i _ => ((modes.mean f L p hf).1 (n + 1) i).1).div_const _
     refine (goe_condExp_fst hmeas hint).trans (Filter.Eventually.of_forall fun q => ?_)
@@ -283,8 +282,8 @@ theorem goe_trace_to_program (X : SquareDraw P 1) (t : ℕ) :
       intro i _
       have hp := goe_program_power t (n + 1) G i
       dsimp only at hp
-      rw [hz t, hp, hA, show (fun j => Programs.eg ((goeProgram 0).row (n + 1) G j) 0) =
-        z (b (n + 1)) from funext (hz 0)]
+      rw [hz t, hp, hA]
+      exact congrArg (fun v => z (b (n + 1)) i * Matrix.mulVec A v i) (funext (hz 0))
     have hprobe : MeasurePreserving (fun b : B => z (b (n + 1))) ν (Programs.stdPi (n + 1)) :=
       (goe_probe_law (Nat.succ_pos n)).comp (measurePreserving_eval_infinitePi γ (n + 1))
     have hQ : Continuous Q := by
@@ -299,7 +298,7 @@ theorem goe_trace_to_program (X : SquareDraw P 1) (t : ℕ) :
         exact (integral_map hprobe.measurable.aemeasurable hQ.aestronglyMeasurable).symm
       _ = normalizedTrace A := gaussian_probe_trace A
   have htrace' : ∀ᵐ q ∂(P.prod ν), ∀ n,
-      condExp m (P.prod ν) (D.average f (n + 1) ∘ W (n + 1)) q =
+      condExp (MeasurableSpace.comap (Prod.fst : Ω × B → Ω) inferInstance) (P.prod ν) (D.average f (n + 1) ∘ W (n + 1)) q =
         normalizedTrace (goe (X.weight n q.1 0) ^ t) := ae_all_iff.2 htrace
   have hfinal : ∀ᵐ q ∂(P.prod ν),
       Tendsto (fun n => normalizedTrace (goe (X.weight n q.1 0) ^ t)) atTop (𝓝 (goeLimit t)) := by
@@ -352,6 +351,7 @@ private lemma semicircleMoment_convolution (n : ℕ) :
         dsimp only [E]
         have hinj : Function.Injective (fun j : ℕ => 2 * j) := by
           intro a b hab
+          simp only at hab
           omega
         rw [Finset.sum_image (fun _ _ _ _ h => hinj h)]
         apply Finset.sum_congr rfl
@@ -399,9 +399,11 @@ private lemma goePhi_pl (k : ℕ) : ∃ L p, Limits.PseudoLipschitz (goePhi k) L
   by_cases hk : k = 0
   · exact ⟨0, 0, fun u v => by simp [goePhi, hk]⟩
   · have he (j : ℕ) : GenX.Plx (fun u : Fin k → ℝ => eg u j) := locPL_eg j
+    show ∃ L p, Limits.PseudoLipschitz
+      (fun u : Fin k → ℝ => if k = 0 then 1 else powerRead ((k - 1) / 2) u) L p
     by_cases ht : (k - 1) / 2 = 0
-    · simpa only [goePhi, if_neg hk, powerRead, if_pos ht] using (he 0).pl
-    · simpa only [goePhi, if_neg hk, powerRead, if_neg ht] using
+    · simpa only [if_neg hk, powerRead, if_pos ht] using (he 0).pl
+    · simpa only [if_neg hk, powerRead, if_neg ht] using
         ((he (2 * ((k - 1) / 2) - 1)).add (he (2 * ((k - 1) / 2)))).pl
 
 /-- Every positive power has two hats with the same coefficient. -/
@@ -417,11 +419,13 @@ private lemma hatCoeff_step (t j : ℕ) :
   · have hr : (j + 1) / 2 ≤ t := by omega
     simp only [hatCoeff, if_pos (show j ≤ 2 * (t + 1) by omega),
       if_neg (show j ≠ 2 * t + 1 by omega), if_neg (show j ≠ 2 * t + 2 by omega), zero_add]
-    rw [semicircleMoment_goeRecurrence.2 t _ hr]
+    have hrec := semicircleMoment_goeRecurrence.2 t _ hr
+    simp only at hrec
+    rw [hrec]
     apply Finset.sum_congr rfl
     intro s _
     by_cases h : j ≤ 2 * s.val
-    · simp only [if_pos h, if_pos (show (j + 1) / 2 ≤ s.val by omega), mul_comm]
+    · rw [if_pos (show (j + 1) / 2 ≤ s.val by omega), if_pos h, mul_comm]
     · simp only [if_neg h, if_neg (show ¬ (j + 1) / 2 ≤ s.val by omega), mul_zero]
   · have hzero (s : Fin t) : hatCoeff s j = 0 := by
       have hs := s.isLt
@@ -469,7 +473,8 @@ private lemma goe_opposite_sum (t k : ℕ) (hk : k = 2 * t + 1 ∨ k = 2 * t + 2
         (classes t).2.2.2, hatCoeff, show 2 * s + 1 ≤ 2 * t by omega,
         show 2 * s + 2 ≤ 2 * t by omega,
         show (2 * s + 1 + 1) / 2 = s + 1 by omega, show (2 * s + 2 + 1) / 2 = s + 1 by omega,
-        show (2 * s + 1 - 1) / 2 = s by omega, show (2 * s + 2 - 1) / 2 = s by omega]
+        show (2 * s + 1 - 1) / 2 = s by omega, show (2 * s + 2 - 1) / 2 = s by omega,
+        show (2 * s + 1) / 2 = s by omega]
   have hsum (m : ℕ) (hm : m ≤ t) : (∑ j ∈ Finset.range (2 * m + 1), term j) =
       ∑ s ∈ Finset.range m, semicircleMoment (t - (s + 1)) * F s := by
     induction m with
@@ -555,7 +560,8 @@ private lemma goeRow_register {K t k : ℕ} (hk : k = 2 * t + 1 ∨ k = 2 * t + 
     L L.differentiable ⟨_, 0, hatFunctional_pl L⟩ hprev ξ)
   have hd (j : Fin k) : (∫ η, fderiv ℝ (⇑L) (fun i : Fin k => goeHat K i η) (Pi.single j 1)
       ∂(Programs.stdPi K)) = a * hatCoeff t j := by
-    simp [L.fderiv, L, ContinuousLinearMap.smul_apply, hatFunctional_single, smul_eq_mul]
+    simp only [ContinuousLinearMap.fderiv]
+    simp [L, ContinuousLinearMap.smul_apply, hatFunctional_single, smul_eq_mul]
   have ha : a * a = 1 / 2 := by
     calc
       _ = a ^ 2 := (pow_two a).symm
@@ -564,7 +570,7 @@ private lemma goeRow_register {K t k : ℕ} (hk : k = 2 * t + 1 ∨ k = 2 * t + 
   have hseed : Programs.cls goeMat goeTr 0 ≠ Programs.oppClass goeMat goeTr k := by
     unfold Programs.oppClass
     split <;> norm_num [Programs.cls, Programs.fClass, Programs.bClass, goeMat, goeTr, hk₀]
-  rw [Programs.eg, dif_pos hkK, hdot,
+  rw [Programs.eg, dif_pos hkK, show goeRow K ξ ⟨k, hkK⟩ = _ from hdot,
     ← goe_opposite_sum t k hk (fun s => powerRead s (goeRow K ξ)), Finset.mul_sum]
   congr 1
   apply Finset.sum_congr rfl
@@ -654,6 +660,9 @@ theorem goe_limit_coefficients :
     probReal_univ, one_smul]
   rw [Fin.sum_univ_eq_sum_range (fun j => (if j = 0 then (1 : ℝ) else 0) * hatCoeff t j)]
   simp [ite_mul, hatCoeff, hK]
+  rw [Finset.sum_eq_single 0 (fun i _ hi => by simp [hi])
+    (fun h => absurd (Finset.mem_range.2 hK) h)]
+  simp
 
 /-- Catalan convolution solves the triangular coefficient system [S:198–208, eqn:Catalan]. -/
 theorem goe_coefficients_catalan {b} (hb : GoeRecurrence b) (t r : ℕ) (hr : r ≤ t) :
@@ -668,7 +677,9 @@ theorem goe_coefficients_catalan {b} (hb : GoeRecurrence b) (t r : ℕ) (hr : r 
       | zero => omega
       | succ t =>
         have hrt : r ≤ t := by omega
-        rw [hb.2 t r hrt, semicircleMoment_goeRecurrence.2 t r hrt]
+        have hrec := semicircleMoment_goeRecurrence.2 t r hrt
+        simp only at hrec
+        rw [hb.2 t r hrt, hrec]
         apply Finset.sum_congr rfl
         intro s _
         by_cases hrs : r ≤ s.val
@@ -771,9 +782,10 @@ private lemma semicircleMoment_integral (k : ℕ) :
               ring]
         field_simp [Real.pi_ne_zero] <;> ring
       _ = _ := by
-        simp only [cosIntegral, intervalIntegral.integral_const_mul, intervalIntegral.integral_sub
-          ((Real.continuous_cos.pow k).intervalIntegrable _ _)
-          ((Real.continuous_cos.pow (k + 2)).intervalIntegrable _ _)]
+        rw [intervalIntegral.integral_const_mul, intervalIntegral.integral_sub
+          ((by fun_prop : Continuous fun x => Real.cos x ^ k).intervalIntegrable 0 Real.pi)
+          ((by fun_prop : Continuous fun x => Real.cos x ^ (k + 2)).intervalIntegrable 0 Real.pi)]
+        rfl
   have hd : ((k : ℝ) + 2) * (cosIntegral k - cosIntegral (k + 2)) = cosIntegral k := by
     linear_combination -(cosIntegral_step k)
   calc

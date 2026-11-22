@@ -195,7 +195,7 @@ theorem compact_moment_method {ν : Measure ℝ} (hν : CompactLaw ν)
   have hiν (k : ℕ) : Integrable (fun x : ℝ => x ^ k) ν := by
     apply (integrable_const (S ^ k)).mono' (continuous_id.pow k).aestronglyMeasurable
     filter_upwards [hS] with x hx
-    simpa only [Real.norm_eq_abs, abs_pow] using pow_le_pow_left₀ (abs_nonneg x) hx k
+    simpa only [Real.norm_eq_abs, abs_pow, Pi.pow_apply, id] using pow_le_pow_left₀ (abs_nonneg x) hx k
   have hpoly (p : Polynomial ℝ) :
       Tendsto (fun n => ∫ x, p.eval x ∂(μ n)) atTop (𝓝 (∫ x, p.eval x ∂ν)) := by
     have he (n : ℕ) := (polynomial_integral (hi n) p).2
