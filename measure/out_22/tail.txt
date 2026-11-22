@@ -37,4 +37,4 @@ FAILED tests/test_community_model_corpus.py::test_community_model_corpus[hf_llam
 FAILED tests/test_community_model_corpus.py::test_community_model_corpus[hf_yarn_rope_growing_head_dim]
 FAILED tests/test_community_model_corpus.py::test_community_model_corpus[hf_linear_rope_growing_head_dim]
 FAILED tests/test_community_model_corpus.py::test_gpt2_key_bias_slice_is_proved_dead_on_the_module
-====== 5 failed, 1503 passed, 16 xfailed, 2 warnings in 630.47s (0:10:30) ======
+====== 5 failed, 1503 passed, 16 xfailed, 2 warnings in 625.76s (0:10:25) ======

@@ -11,14 +11,14 @@ created: 4/4 workers
 ........................................................................ [  9%]
 ........................................................................ [ 14%]
 ........................................................................ [ 18%]
-......................................................................F. [ 23%]
-...F...........F......F................................................. [ 28%]
+.................................................................F...... [ 23%]
+.F.............F......F................................................. [ 28%]
 ........................................................................ [ 33%]
 ........................................................................ [ 37%]
 ........................................................................ [ 42%]
 ........................................................................ [ 47%]
 ........................................................................ [ 51%]
-.........................................................F.............. [ 56%]
+................F....................................................... [ 56%]
 ........................................................................ [ 61%]
 ........................................................................ [ 66%]
 ........................................................................ [ 70%]
@@ -28,14 +28,14 @@ created: 4/4 workers
 ........................................................................ [ 89%]
 ........................................................................ [ 94%]
 ...........................................................xxxxxxxxxxxxx [ 99%]
-xx........x.                                                             [100%]--write-file-times: unexpected failures ['tests/test_community_model_corpus.py::test_community_model_corpus[hf_linear_rope_growing_head_dim]', 'tests/test_community_model_corpus.py::test_community_model_corpus[hf_llama3_rope_growing_head_dim]', 'tests/test_community_model_corpus.py::test_community_model_corpus[hf_llama_growing_head_dim]', 'tests/test_community_model_corpus.py::test_community_model_corpus[hf_yarn_rope_growing_head_dim]', 'tests/test_community_model_corpus.py::test_gpt2_key_bias_slice_is_proved_dead_on_the_module'], timing and memory tables not written
+xx........x.                                                             [100%]--write-file-times: written, expected failures: ['tests/test_community_model_corpus.py::test_community_model_corpus[hf_linear_rope_growing_head_dim]', 'tests/test_community_model_corpus.py::test_community_model_corpus[hf_llama3_rope_growing_head_dim]', 'tests/test_community_model_corpus.py::test_community_model_corpus[hf_llama_growing_head_dim]', 'tests/test_community_model_corpus.py::test_community_model_corpus[hf_yarn_rope_growing_head_dim]', 'tests/test_community_model_corpus.py::test_gpt2_key_bias_slice_is_proved_dead_on_the_module']
 
 =================================== FAILURES ===================================
 ____________ test_community_model_corpus[hf_llama_growing_head_dim] ____________
 [gw1] linux -- Python 3.13.18 /usr/local/bin/python
 
-case = CorpusCase(name='hf_llama_growing_head_dim', package='transformers', build=<function _llama.<locals>.build at 0x7fcd6f...{'model.model.layers.0.self_attn.k_proj.weight': n^(-1/4), 'model.model.layers.0.self_attn.q_proj.weight': n^(-1/4)},))
-record_property = <function record_property.<locals>.append_property at 0x7fcd4ab677e0>
+case = CorpusCase(name='hf_llama_growing_head_dim', package='transformers', build=<function _llama.<locals>.build at 0x7f614d...{'model.model.layers.0.self_attn.k_proj.weight': n^(-1/4), 'model.model.layers.0.self_attn.q_proj.weight': n^(-1/4)},))
+record_property = <function record_property.<locals>.append_property at 0x7f612d1f14e0>
 
     @pytest.mark.slow
     @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
@@ -262,7 +262,7 @@ _________ test_community_model_corpus[hf_llama3_rope_growing_head_dim] _________
 [gw1] linux -- Python 3.13.18 /usr/local/bin/python
 
 case = CorpusCase(name='hf_llama3_rope_growing_head_dim', package='transformers', build=<function _llama.<locals>.build at 0x...{'model.model.layers.0.self_attn.k_proj.weight': n^(-1/4), 'model.model.layers.0.self_attn.q_proj.weight': n^(-1/4)},))
-record_property = <function record_property.<locals>.append_property at 0x7fcd4ab66b60>
+record_property = <function record_property.<locals>.append_property at 0x7f612d3d3060>
 
     @pytest.mark.slow
     @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
@@ -489,7 +489,7 @@ __________ test_community_model_corpus[hf_yarn_rope_growing_head_dim] __________
 [gw1] linux -- Python 3.13.18 /usr/local/bin/python
 
 case = CorpusCase(name='hf_yarn_rope_growing_head_dim', package='transformers', build=<function _llama.<locals>.build at 0x7f...{'model.model.layers.0.self_attn.k_proj.weight': n^(-1/4), 'model.model.layers.0.self_attn.q_proj.weight': n^(-1/4)},))
-record_property = <function record_property.<locals>.append_property at 0x7fcd4a512de0>
+record_property = <function record_property.<locals>.append_property at 0x7f612d20efc0>
 
     @pytest.mark.slow
     @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
@@ -716,7 +716,7 @@ _________ test_community_model_corpus[hf_linear_rope_growing_head_dim] _________
 [gw1] linux -- Python 3.13.18 /usr/local/bin/python
 
 case = CorpusCase(name='hf_linear_rope_growing_head_dim', package='transformers', build=<function _llama.<locals>.build at 0x...{'model.model.layers.0.self_attn.k_proj.weight': n^(-1/4), 'model.model.layers.0.self_attn.q_proj.weight': n^(-1/4)},))
-record_property = <function record_property.<locals>.append_property at 0x7fcd4a1be980>
+record_property = <function record_property.<locals>.append_property at 0x7f612cd06a20>
 
     @pytest.mark.slow
     @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
@@ -1131,4 +1131,4 @@ FAILED tests/test_community_model_corpus.py::test_community_model_corpus[hf_llam
 FAILED tests/test_community_model_corpus.py::test_community_model_corpus[hf_yarn_rope_growing_head_dim]
 FAILED tests/test_community_model_corpus.py::test_community_model_corpus[hf_linear_rope_growing_head_dim]
 FAILED tests/test_community_model_corpus.py::test_gpt2_key_bias_slice_is_proved_dead_on_the_module
-====== 5 failed, 1503 passed, 16 xfailed, 2 warnings in 630.47s (0:10:30) ======
+====== 5 failed, 1503 passed, 16 xfailed, 2 warnings in 625.76s (0:10:25) ======
