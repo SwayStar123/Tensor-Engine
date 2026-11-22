@@ -1,0 +1,128 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2840 items]
+
+....................................................................[gw0] node down: Not properly terminated
+F
+replacing crashed worker gw0
+........................................................................ [  4%]
+.........................................................F.............. [  7%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 25%]
+.........................................x.............................. [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+.............................x.......................................... [ 35%]
+........................................................................ [ 37%]
+...................x.................................................... [ 40%]
+........................................................................ [ 42%]
+.................................................................xxxxx.. [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+................................x....................................... [ 86%]
+........................................................................ [ 88%]
+...............x.....x.................................................. [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+...................................                                      [100%]--write-file-times: unexpected failures ['tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage (???)', 'tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+______________________ tests/test_primcheck_coverage_d.py ______________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+worker 'gw0' crashed while running 'tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage'
+_____________ test_every_test_file_has_a_positive_recorded_weight ______________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_test_file_has_a_positive_recorded_weight():
+        """Else `--shard` and `--dist loadfile` balance it at a guess: record its times (`--write-file-times`)."""
+        times = json.loads(FILE_TIMES.read_text())
+        unweighed = sorted(file for file in suite_files() if not math.fsum(times.get(file, {}).values()) > 0)
+>       assert unweighed == [], f"no recorded weight: {unweighed}"
+E       AssertionError: no recorded weight: ['tests/test_demos_dryrun.py']
+E       assert ['tests/test_demos_dryrun.py'] == []
+E         
+E         Left contains one more item: 'tests/test_demos_dryrun.py'
+E         Use -v to get more diff
+
+tests/test_shard.py:135: AssertionError
+=============================== warnings summary ===============================
+tests/test_claims_sinkhorn_sensitivity.py::test_log_sensitivity_bound[1e-06-1-0.25-2]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /usr/local/lib/python3.13/site-packages/torch/fx/interpreter.py:377: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return target(*args, **kwargs)
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[False]
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /home/user/Tensor-Engine/tensor_engine/frontend.py:1784: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    result = func(*args, **kwargs)
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /usr/local/lib/python3.13/site-packages/torch/_dynamo/utils.py:4415: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return node.target(*args, **kwargs)  # type: ignore[operator]
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.555:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.560:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.565:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+781.88s call     tests/test_primcheck_coverage_a.py::test_checked_replays
+617.09s call     tests/test_coupled_gate_level_parabolas_negative.py::test_gate_pipeline_holds_its_level_at_negative_tau_on_parabolas
+555.02s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[local-binder]
+451.79s call     tests/test_primcheck_coverage_b.py::test_checked_replays
+329.11s call     tests/test_frontier_replicas_kimi_k3_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-hyperp]
+324.61s setup    tests/test_coupled_analysis.py::test_optimum_difference_counts_are_the_coupling_stats_counts_on_the_evaluation_seeds
+301.30s call     tests/test_coupled_analysis.py::test_optimum_too_few_interior_seeds_is_reported
+140.93s call     tests/test_frontier_replicas_deepseek_v41_muon_dense.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v41-muon]
+127.71s setup    tests/test_claims_positivity.py::test_every_returned_term_is_attributed
+115.08s setup    tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+101.69s setup    tests/test_coupled_analysis.py::test_optimum_jackknife_is_exact_for_a_linear_statistic
+95.69s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[receiver]
+89.29s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[local-let]
+77.47s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[unused]
+76.59s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[opened-namespace]
+76.13s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[projection]
+66.47s call     tests/test_lipschitz_weight_scales.py::test_weight_scales_match_the_measured_norms[gpt]
+63.90s call     tests/test_primcheck_coverage_controls_names.py::test_unknown_rhs_operation_blocks_composition
+63.38s call     tests/test_coupled_analysis.py::test_optimum_controls_cut_the_counts_where_the_vertex_depends_on_them_and_not_otherwise
+60.02s call     tests/test_primcheck_coverage_controls_names.py::test_rejects_decoys_and_local_shadowing[namespace]
+=========================== short test summary info ============================
+FAILED tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+FAILED tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight
+===== 2 failed, 2827 passed, 11 xfailed, 9 warnings in 2313.16s (0:38:33) ======
