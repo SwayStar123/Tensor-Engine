@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.TP4bLimits.Mu.Training
 import TensorEngine.Proofs.Programs.Adam.Defs
+import TensorEngine.Proofs.Blocks.PLx
 
 noncomputable section
 
@@ -33,17 +34,248 @@ theorem matVec_regular {A : Fields M V S} (ha : A.Regular) (m : Fin M) (tr : Boo
 
 theorem subst_regular {A : Fields M V S} (ha : A.Regular) (e : Row M V S) (he : e.kernels KernelPL) :
     (A.subst e).kernels KernelPL := by
-  sorry
+  induction e with
+  | vector v => simpa only [Fields.subst] using ha.2.1 v
+  | scalar s => simpa only [Fields.subst] using ha.2.2 s
+  | mul m tr e ih =>
+      simpa only [Fields.subst] using matVec_regular ha m tr (A.subst e) (ih he)
+  | outer f es ih =>
+      rw [Fields.subst]
+      exact ⟨he.1, fun j => ih j (he.2 j)⟩
+
+/-- The anchor projection gives an order-zero kernel. -/
+private theorem point_regular {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : Blocks.PLx f)
+    {es : Fin k → Row M V S} (hs : ∀ j, (es j).kernels KernelPL) :
+    (Row.point f es).kernels KernelPL := by
+  obtain ⟨L, p, h⟩ := hf
+  let anchor : (Fin 1 → Fin k → ℝ) →+ (Fin k → ℝ) :=
+    { toFun := fun z => z 0
+      map_zero' := rfl
+      map_add' := fun _ _ => rfl }
+  exact ⟨⟨|L|, p, (show PLn f L p from h).comp_hom anchor
+    (fun z => norm_le_pi_norm z 0)⟩, hs⟩
+
+/-- The average reads the only coordinate at its inner slot. -/
+private theorem avg_regular {e : Row M V S} (he : e.kernels KernelPL) :
+    e.avg.kernels KernelPL := by
+  refine ⟨⟨1, 0, ?_⟩, fun _ => he⟩
+  intro x y
+  simpa only [pow_zero, mul_one, one_mul, Pi.sub_apply, Real.norm_eq_abs] using
+    (norm_le_pi_norm ((x - y) (1 : Fin 2)) (0 : Fin 1)).trans (norm_le_pi_norm (x - y) 1)
+
+/-- A zero correction uses a constant kernel on the empty tuple. -/
+private theorem pair_zero_regular : (PairKernel.zero : PairKernel (Row M V S)).Regular := by
+  refine ⟨fun j => Fin.elim0 j, 0, 0, ?_⟩
+  intro x y
+  change |(0 : ℝ) - 0| ≤ 0 * (1 + ‖x‖ + ‖y‖) ^ (0 : ℕ) * ‖x - y‖
+  simp only [sub_self, abs_zero, zero_mul, le_refl]
+
+/-- Unused vector and scalar parameters have constant-zero adjoints. -/
+private theorem fields_zero_regular : (Fields.zero : Fields M V S).Regular :=
+  ⟨fun _ => pair_zero_regular, fun _ => point_regular (Blocks.PLx.const 0) (fun j => Fin.elim0 j),
+    fun _ => point_regular (Blocks.PLx.const 0) (fun j => Fin.elim0 j)⟩
+
+/-- Coordinatewise combinations use the same PL map for every parameter. -/
+private theorem combine_regular {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : Blocks.PLx f)
+    {xs : Fin k → Fields M V S} (hx : ∀ j, (xs j).Regular) :
+    (Fields.combine f xs).Regular :=
+  ⟨fun m => pair_point_regular f hf _ (fun j => (hx j).1 m),
+    fun v => point_regular hf (fun j => (hx j).2.1 v),
+    fun s => point_regular hf (fun j => (hx j).2.2 s)⟩
+
+/-- Summing finitely many slot or batch contributions preserves PL. -/
+private theorem sum_pl (k : ℕ) : Blocks.PLx (fun z : Fin k → ℝ => ∑ j, z j) :=
+  Blocks.PLx.sum Finset.univ (fun j _ => Blocks.PLx.coord j)
+
+/-- An outer product reads one coordinate from each row. -/
+private theorem tensor_regular {a b : Row M V S} (ha : a.kernels KernelPL)
+    (hb : b.kernels KernelPL) : (PairKernel.tensor a b).Regular := by
+  let gather : ((Fin 2 → ℝ) × (Fin 2 → ℝ)) →+ (Fin 2 → ℝ) :=
+    { toFun := fun z => ![z.1 0, z.2 1]
+      map_zero' := by
+        funext j
+        fin_cases j <;> rfl
+      map_add' := by
+        intro x y
+        funext j
+        fin_cases j <;> rfl }
+  have hg (z : (Fin 2 → ℝ) × (Fin 2 → ℝ)) : ‖gather z‖ ≤ ‖z‖ := by
+    refine (pi_norm_le_iff_of_nonneg (norm_nonneg z)).2 fun j => ?_
+    fin_cases j
+    · exact (norm_le_pi_norm z.1 0).trans (norm_fst_le z)
+    · exact (norm_le_pi_norm z.2 1).trans (norm_snd_le z)
+  have hmul : Blocks.PLx (fun z : Fin 2 → ℝ => z 0 * z 1) :=
+    (Blocks.PLx.coord 0).mul (Blocks.PLx.coord 1)
+  obtain ⟨L, p, h⟩ := hmul
+  have hpl : PLn (fun z : Fin 2 → ℝ => z 0 * z 1) L p := h
+  refine ⟨?_, |L|, p, hpl.comp_hom gather hg⟩
+  intro j
+  fin_cases j
+  · exact ha
+  · exact hb
+
+/-- Smooth source rows may be substituted into a PL assignment. -/
+private theorem smooth_row_pl (e : Row M V S) (he : e.kernels SmoothKernel) :
+    e.kernels KernelPL := by
+  induction e with
+  | vector _ => trivial
+  | scalar _ => trivial
+  | mul _ _ _ ih => exact ih he
+  | outer f es ih => exact ⟨smooth_kernel_pl he.1, fun j => ih j (he.2 j)⟩
+
+/-- A slot permutation only gathers coordinates, so its weighted partial stays PL. -/
+private theorem outerAdjoint_regular {r k : ℕ} {f : (Fin (r + 1) → Fin k → ℝ) → ℝ}
+    {es : Fin k → Row M V S} {bar : Row M V S} (hf : SmoothKernel f)
+    (hs : ∀ l, (es l).kernels KernelPL) (hb : bar.kernels KernelPL) (j : Fin k) :
+    (outerAdjoint f es bar j).kernels KernelPL := by
+  let I := Fin (r + 1) × Fin (k + 1)
+  let ix := Fintype.equivFin I
+  let flatten : (Fin (r + 1) → Fin (k + 1) → ℝ) →+ (Fin (Fintype.card I) → ℝ) :=
+    { toFun := fun z l => z (ix.symm l).1 (ix.symm l).2
+      map_zero' := rfl
+      map_add' := fun _ _ => rfl }
+  have hflatten (z : Fin (r + 1) → Fin (k + 1) → ℝ) : ‖flatten z‖ ≤ ‖z‖ := by
+    refine (pi_norm_le_iff_of_nonneg (norm_nonneg z)).2 fun l => ?_
+    exact (norm_le_pi_norm (z (ix.symm l).1) (ix.symm l).2).trans
+      (norm_le_pi_norm z (ix.symm l).1)
+  let perm (a : Fin (r + 1)) := Equiv.swap 0 a
+  let head (a : Fin (r + 1)) := ix (perm a 0, Fin.last k)
+  let gather (a : Fin (r + 1)) : (Fin (Fintype.card I) → ℝ) →+ (Fin (r + 1) → Fin k → ℝ) :=
+    { toFun := fun z b l => z (ix (perm a b, l.castSucc))
+      map_zero' := rfl
+      map_add' := fun _ _ => rfl }
+  have hg (a : Fin (r + 1)) (z : Fin (Fintype.card I) → ℝ) : ‖gather a z‖ ≤ ‖z‖ := by
+    refine (pi_norm_le_iff_of_nonneg (norm_nonneg z)).2 fun b => ?_
+    refine (pi_norm_le_iff_of_nonneg (norm_nonneg z)).2 fun l => ?_
+    exact norm_le_pi_norm z (ix (perm a b, l.castSucc))
+  let term (a : Fin (r + 1)) (z : Fin (Fintype.card I) → ℝ) :=
+    z (head a) * slotPartial f a j (gather a z)
+  have ht (a : Fin (r + 1)) : Blocks.PLx (term a) := by
+    obtain ⟨L, p, h⟩ := hf.2 a j
+    exact (Blocks.PLx.coord (head a)).mul ⟨|L|, p, h.comp_hom (gather a) (hg a)⟩
+  have hsum : Blocks.PLx (fun z => ∑ a, term a z) :=
+    Blocks.PLx.sum Finset.univ (fun a _ => ht a)
+  obtain ⟨L, p, h⟩ := hsum
+  refine ⟨⟨|L|, p, ?_⟩, ?_⟩
+  · have hpl : PLn (fun z => ∑ a, term a z) L p := h
+    have hflat := hpl.comp_hom flatten hflatten
+    change PLn (fun z => ∑ a, term a (flatten z)) |L| p at hflat
+    simpa only [term, head, gather, flatten, perm, AddMonoidHom.coe_mk, ZeroHom.coe_mk,
+      Equiv.symm_apply_apply] using hflat
+  · intro l
+    refine Fin.lastCases ?_ (fun i => ?_) l
+    · simpa only [Fin.snoc_last] using hb
+    · simpa only [Fin.snoc_castSucc] using hs i
 
 theorem pull_regular {A : Fields M V S} (ha : A.Regular) (e bar : Row M V S)
     (he : e.kernels SmoothKernel) (hb : bar.kernels KernelPL) : (pull A e bar).Regular := by
-  sorry
+  revert he hb
+  induction e generalizing bar with
+  | vector v =>
+      intro _ hb
+      rw [pull]
+      have hz : (Fields.zero : Fields M V S).Regular := fields_zero_regular
+      refine ⟨hz.1, fun j => ?_, hz.2.2⟩
+      change (if j = v then bar else Row.const 0).kernels KernelPL
+      split
+      · exact hb
+      · exact hz.2.1 j
+  | scalar s =>
+      intro _ hb
+      rw [pull]
+      have hz : (Fields.zero : Fields M V S).Regular := fields_zero_regular
+      refine ⟨hz.1, hz.2.1, fun j => ?_⟩
+      change (if j = s then bar.avg else Row.const 0).kernels KernelPL
+      split
+      · exact avg_regular hb
+      · exact hz.2.2 j
+  | mul m tr e ih =>
+      intro he hb
+      rw [pull]
+      have hx := subst_regular ha e (smooth_row_pl e he)
+      have hlocal : ({ Fields.zero with matrix := fun j =>
+          if j = m then (if tr then .tensor (A.subst e) bar else .tensor bar (A.subst e))
+          else .zero } : Fields M V S).Regular := by
+        refine ⟨fun j => ?_, fields_zero_regular.2⟩
+        change (if j = m then (if tr then .tensor (A.subst e) bar else .tensor bar (A.subst e))
+          else .zero : PairKernel (Row M V S)).Regular
+        split
+        · cases tr
+          · exact tensor_regular hb hx
+          · exact tensor_regular hx hb
+        · exact pair_zero_regular
+      have hchild := ih (A.matVec m (!tr) bar) he (matVec_regular ha m (!tr) bar hb)
+      apply combine_regular ((Blocks.PLx.coord (0 : Fin 2)).add (Blocks.PLx.coord 1))
+      intro j
+      fin_cases j
+      · exact hlocal
+      · exact hchild
+  | outer f es ih =>
+      intro he hb
+      rw [pull]
+      apply combine_regular (sum_pl _)
+      intro j
+      exact ih j _ (he.2 j) (outerAdjoint_regular he.1
+        (fun l => subst_regular ha (es l) (smooth_row_pl (es l) (he.2 l))) hb j)
+
+/-- Initial Gaussian vectors and scalar broadcasts have no nonlinear kernels. -/
+private theorem init_regular : (Fields.init : Fields M V S).Regular :=
+  ⟨fun _ => pair_zero_regular, fun _ => trivial, fun _ => trivial⟩
+
+/-- Batch errors act as cotangents at the current scalar readouts. -/
+private theorem reverseBatch_regular (u : Routine M V S B) (hu : u.Regular) (o : Outputs M V S B)
+    (ho : ∀ b, (o b).kernels SmoothKernel) (t : ℕ) {A : Fields M V S} (ha : A.Regular) :
+    (reverseBatch u o t A).Regular := by
+  rw [reverseBatch]
+  apply combine_regular (sum_pl B)
+  intro b
+  exact pull_regular ha (o b) _ (ho b) (point_regular (hu.1 t b)
+    (fun l => avg_regular (subst_regular ha (o l) (smooth_row_pl (o l) (ho l)))))
+
+/-- Each entrywise update composes its PL rule with the chronological fields. -/
+private theorem update_regular (u : Routine M V S B) (hu : u.Regular) (t : ℕ)
+    {A : Fields M V S} (ha : A.Regular) {gs : Fin (t + 1) → Fields M V S}
+    (hg : ∀ j, (gs j).Regular) : (update u t A gs).Regular := by
+  have hsub : Blocks.PLx (fun z : Fin 2 → ℝ => z 0 - u.eta * z 1) :=
+    (Blocks.PLx.coord 0).sub (Blocks.PLx.const_mul u.eta (Blocks.PLx.coord 1))
+  have hadd : Blocks.PLx (fun z : Fin 2 → ℝ => z 0 + (-u.eta) * z 1) :=
+    (Blocks.PLx.coord 0).add (Blocks.PLx.const_mul (-u.eta) (Blocks.PLx.coord 1))
+  simp only [update, Fields.Regular, Row.plusScaled]
+  refine ⟨fun m => ?_, fun v => ?_, fun s => ?_⟩
+  · apply pair_point_regular _ hsub
+    intro j
+    fin_cases j
+    · exact ha.1 m
+    · exact pair_point_regular _ (hu.2.1 m t) _ (fun i => (hg i).1 m)
+  · apply point_regular hadd
+    intro j
+    fin_cases j
+    · exact ha.2.1 v
+    · exact point_regular (hu.2.2.1 v t) (fun i => (hg i).2.1 v)
+  · apply point_regular hadd
+    intro j
+    fin_cases j
+    · exact ha.2.2 s
+    · exact point_regular (hu.2.2.2 s t) (fun i => (hg i).2.2 s)
 
 /-- Assumptions 2.3.2 and 2.9.17 suffice at each finite horizon, with time-dependent degrees. -/
 theorem assignments_regular (u : Routine M V S B) (hu : u.Regular) (o : Outputs M V S B)
     (ho : ∀ b, (o b).kernels SmoothKernel) (t : ℕ) :
     (assignments u o t).1.Regular ∧ ∀ j, ((assignments u o t).2 j).Regular := by
-  sorry
+  induction t with
+  | zero => exact ⟨init_regular, fun j => Fin.elim0 j⟩
+  | succ t ih =>
+      cases h : assignments u o t with
+      | mk A past =>
+          have hA : A.Regular ∧ ∀ j, (past j).Regular := by simpa only [h] using ih
+          let gs : Fin (t + 1) → Fields M V S :=
+            Fin.snoc (α := fun _ => Fields M V S) past (reverseBatch u o t A)
+          have hg (j : Fin (t + 1)) : (gs j).Regular := by
+            refine Fin.lastCases ?_ (fun i => ?_) j
+            · simpa only [gs, Fin.snoc_last] using reverseBatch_regular u hu o ho t hA.1
+            · simpa only [gs, Fin.snoc_castSucc] using hA.2 i
+          rw [assignments, h]
+          exact ⟨update_regular u hu t hA.1 hg, hg⟩
 
 /-- The two damping positions share the bias-corrected EMA history [eqn:Adam, TP4b:478-493]. -/
 def dampedAdam (β₁ β₂ inside outside : ℝ) : HistoryMap := fun t g =>
