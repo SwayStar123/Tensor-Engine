@@ -282,7 +282,8 @@ def generated_lean(area: str) -> str:
               + "".join(f"import {m}\n" for m in getattr(AREAS[area], "LEAN_IMPORTS", ()))
               + "".join(f"open {namespace}\n" for namespace in getattr(AREAS[area], "LEAN_OPENS", ()))
               + "\n"
-              "namespace TensorEngine\n\n")
+              "namespace TensorEngine\n\n"
+              + "".join(f"universe {u}\n\n" for u in getattr(AREAS[area], "LEAN_UNIVERSES", ())))
     return header + "\n".join(c.lean() for c in AREAS[area].CLAIMS) + "\nend TensorEngine\n"
 
 

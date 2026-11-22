@@ -2067,3 +2067,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **TP4 initial data (task 136, G1, 2026-11-22).** `master_initial_*` covers Gaussian initial vectors with random
   scalars and continuous parameter-only moments, in probability, a.s. on the given space, or completely.
+
+- **TP3 modes G6 (2026-11-22).** Lean proves PL mean and distinct-row limits with Gaussian inputs, moment feedback
+  and VarDim, plus a.s. conditional means for width-dependent σ-algebras on proportional schedules.

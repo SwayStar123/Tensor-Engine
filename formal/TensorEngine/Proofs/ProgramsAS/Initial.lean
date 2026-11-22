@@ -20,10 +20,6 @@ open Limits (PseudoLipschitz)
 
 variable {M d : ℕ}
 
-instance (M n : ℕ) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) : IsProbabilityMeasure (IV.ivLaw M n μ S) := by
-  unfold IV.ivLaw IV.ivRow
-  infer_instance
-
 /-- A measurable statistic of (initial vectors, matrices) has the bad events of its encoding. -/
 lemma cvI_ivLaw {μ : Fin d → ℝ} {S : Matrix (Fin d) (Fin d) ℝ} {I : (ℕ → ℝ≥0∞) → Prop}
     {X : ∀ n, (Fin n → Fin d → ℝ) × (Idx M n → ℝ) → ℝ} {c : ℝ} (hX : ∀ n, Measurable (X n))

@@ -516,7 +516,8 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
         "uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. For locally pseudo-Lipschitz feedback, "
         "including ε-free normalisation with positive limiting denominators, local_feedback_master_real_ratios "
         "gives convergence in probability at a fixed ratio. The P72 claims below give moment-free rates and "
-        "almost-sure convergence. Initial arrays and almost-sure convergence with feedback remain open."
+        "almost-sure convergence; `vardim_modes` gives the almost-sure modes for these proportional schedules. "
+        "Initial arrays and almost-sure convergence with feedback remain open."
     ),
     terms=(),
     lean_identity="""

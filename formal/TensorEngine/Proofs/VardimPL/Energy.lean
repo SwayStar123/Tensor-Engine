@@ -271,12 +271,11 @@ private theorem outVec_sub_step (hK0 : 0 ≤ K) {W W' : WIdx S N → ℝ} (hW : 
         exact norm_add_le (rowVec N (S.outputClass k) _) (rowVec N (S.outputClass k) _)
     _ ≤ _ := add_le_add h1 h2
 
-/-- p7c (3.8) with moment feedback: on the operator event the executed vectors are `lipD`-Lipschitz in the raw
-Gaussian entries, at `max(L, √R Lm)` (P71 Lemma 6: a moment's `ν^{-1/2}` sensitivity cancels its broadcast's `√ν`). -/
-theorem outVec_sub_norm_le (P : FeedbackLipProgram S T L Lm)
+/-- P71 Lemma 6 controls the vector gap and the scaled moment gap in the same induction. -/
+theorem outVec_outMoment_sub_le (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
     {W W' : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) (hW' : W' ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
-    ‖outVec S N W k - outVec S N W' k‖ ≤
+    ‖outVec S N W k - outVec S N W' k‖ + Real.sqrt ν * |outMoment S N W k - outMoment S N W' k| ≤
       lipD R B (max L (Real.sqrt R * Lm)) K k * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by
   have hL := P.L_nonneg
   have hB0 : 0 ≤ B := (abs_nonneg _).trans (hb 0 (Nat.zero_lt_of_lt hk)).1
@@ -296,7 +295,7 @@ theorem outVec_sub_norm_le (P : FeedbackLipProgram S T L Lm)
   have hQ1 : 1 ≤ Q := by nlinarith
   suffices h : ∀ k < T, ‖outVec S N W k - outVec S N W' k‖ +
       Real.sqrt ν * |outMoment S N W k - outMoment S N W' k| ≤ (k + 1) * c * Q ^ k from
-    ((le_add_of_nonneg_right (by positivity)).trans (h k hk)).trans_eq (by
+    (h k hk).trans_eq (by
       unfold lipD
       ring)
   intro k
@@ -359,6 +358,15 @@ theorem outVec_sub_norm_le (P : FeedbackLipProgram S T L Lm)
     nlinarith [mul_le_mul_of_nonneg_left hx hK0, mul_le_mul_of_nonneg_right hKL hY0,
       mul_le_mul_of_nonneg_left hsum (by linarith : 0 ≤ Q - 1)]
 
+/-- On the operator event the vector output is `lipD`-Lipschitz in the raw Gaussian entries. -/
+theorem outVec_sub_norm_le (P : FeedbackLipProgram S T L Lm)
+    (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
+    {W W' : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) (hW' : W' ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
+    ‖outVec S N W k - outVec S N W' k‖ ≤
+      lipD R B (max L (Real.sqrt R * Lm)) K k * Real.sqrt (∑ x, (W x - W' x) ^ 2) :=
+  (le_add_of_nonneg_right (mul_nonneg (Real.sqrt_nonneg ν) (abs_nonneg _))).trans
+    (outVec_outMoment_sub_le S P hb hB hK0 hW hW' hk)
+
 /-! ### #96's open hypotheses for the shipped evaluator -/
 
 /-- (3.9) holds with any constants: there are no initial arrays, so there is no ξ to vary. -/
@@ -409,6 +417,7 @@ theorem eventMean_execute_abs_le (P : FeedbackLipProgram S T L Lm)
 #print axioms outVec_mean_abs_le
 #print axioms outVec_norm_le_opNormMax
 #print axioms execute_eq_outVec
+#print axioms outVec_outMoment_sub_le
 #print axioms outVec_sub_norm_le
 #print axioms execute_xiLipschitz
 #print axioms execute_bounded

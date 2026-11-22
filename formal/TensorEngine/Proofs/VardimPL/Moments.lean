@@ -28,7 +28,7 @@ def scalarMoment (B L : ℝ) (p : ℕ) (Mo Ms : ℕ → ℕ → ℝ) (b q : ℕ)
   (B + L) ^ q * budgetBound Mo Ms b ((p + 1) * q)
 
 /-- For `K ≥ 1`, `1 + L (1 + 2K)^p ≤ (1 + L) 3^p K^p`. -/
-private theorem one_add_clipLip_le {L : ℝ} (hL : 0 ≤ L) (p : ℕ) {K : ℝ} (hK : 1 ≤ K) :
+theorem one_add_clipLip_le {L : ℝ} (hL : 0 ≤ L) (p : ℕ) {K : ℝ} (hK : 1 ≤ K) :
     1 + L * (1 + 2 * K) ^ p ≤ (1 + L) * 3 ^ p * K ^ p := by
   have h3 : (1 + 2 * K) ^ p ≤ 3 ^ p * K ^ p := by
     rw [← mul_pow]
@@ -246,7 +246,7 @@ theorem uniform_moments_family (J : ℕ) :
 
 omit [DecidableEq C] in
 /-- The biases `|σ_k φ_k(0, 0)|`, `|ψ_k(0, 0)|`, `k < T`, are at most their sum. -/
-private theorem bias_le (S : Spec C) (T : ℕ) : ∀ k < T,
+theorem bias_le (S : Spec C) (T : ℕ) : ∀ k < T,
     |S.σ k * S.φ k 0 0| ≤ ∑ j ∈ range T, (|S.σ j * S.φ j 0 0| + |S.ψ j 0 0|) ∧
       |S.ψ k 0 0| ≤ ∑ j ∈ range T, (|S.σ j * S.φ j 0 0| + |S.ψ j 0 0|) := fun k hk => by
   have h := single_le_sum (f := fun j => |S.σ j * S.φ j 0 0| + |S.ψ j 0 0|)
