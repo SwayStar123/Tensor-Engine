@@ -153,23 +153,23 @@ private theorem measurable_initial_edge {n : ℕ} (e : Edge H d n) :
     (n : ℝ) ^ (-(p.a e.layer + p.b e.layer)) * e.noise z)
   apply Measurable.const_mul
   cases e with
-  | input i j => exact (measurable_pi_apply j.castSucc).comp
-      ((measurable_pi_apply i).comp measurable_fst)
+  | input i j =>
+    exact (measurable_pi_apply j.castSucc).comp ((measurable_pi_apply i).comp measurable_fst)
   | middle k i j => exact (measurable_pi_apply (k, i, j)).comp measurable_snd
-  | output j => exact (measurable_pi_apply (Fin.last d)).comp
-      ((measurable_pi_apply j).comp measurable_fst)
+  | output j =>
+    exact (measurable_pi_apply (Fin.last d)).comp ((measurable_pi_apply j).comp measurable_fst)
 
 /-- Measurability propagates through the forward linear and activation steps. -/
 private theorem measurable_initial_preact {n : ℕ} (k : ℕ) (a : Fin B) (i : Fin n) :
     Measurable (fun z : Draw H d n => preact E.φ E.data (initial p z) k a i) := by
   induction k generalizing i with
   | zero =>
-    simp only [preact, Ops.linear_apply, one_mul]
+    simp only [preact, Ops.linear_apply, mul_one]
     exact Finset.measurable_sum _ fun j _ =>
       (measurable_initial_edge p (.input i j)).mul_const _
   | succ k ih =>
     by_cases hk : k < H
-    · simp only [preact, hk, ↓reduceDIte, Ops.linear_apply, one_mul]
+    · simp only [preact, hk, ↓reduceDIte, Ops.linear_apply, mul_one]
       exact Finset.measurable_sum _ fun j _ => (measurable_initial_edge p (.middle ⟨k, hk⟩ i j)).mul
         (E.activation.diff.continuous.measurable.comp (ih j))
     · simp [preact, hk]
@@ -213,7 +213,8 @@ private theorem cvI_of_same_law {Ω Ω' : ℕ → Type*} [∀ n, MeasurableSpace
   have heq : (fun n => μ n {ω | ε ≤ |X n ω-c|}) = fun n => ν n {ω | ε ≤ |Y n ω-c|} := by
     funext n
     have he := congrArg (fun m : Measure ℝ => m {v : ℝ | ε ≤ |v-c|}) (hlaw n)
-    simpa only [Measure.map_apply (hX n) hs, Measure.map_apply (hY n) hs] using he
+    rw [Measure.map_apply (hX n) hs, Measure.map_apply (hY n) hs] at he
+    exact he
   rw [heq]
   exact h ε hε
 
@@ -279,7 +280,7 @@ private theorem scaled_gaussian_average_cvI {Ω : ℕ → Type*} [∀ n, Measura
   have hX' := hX.transport hI (fun n => (hfst n).measurable) (fun n => (hfst n).map_eq)
   have hG' := (gaussian_average_cvI hG).transport hI
     (fun n => (hsnd n).measurable) (fun n => (hsnd n).map_eq)
-  have hF'' := (gaussian_average_cvI hfixed).transport hI
+  have hF'' := (gaussian_average_cvI (F := fun y => F (s * y)) hfixed).transport hI
     (fun n => (hsnd n).measurable) (fun n => (hsnd n).map_eq)
   have hdom := hX'.abs_sub.mul hI hG'
   have hdiff : Rate.CvI Rate.SummableRate (fun n => (μ n).prod (Programs.stdG (Fin n)))
@@ -287,8 +288,7 @@ private theorem scaled_gaussian_average_cvI {Ω : ℕ → Type*} [∀ n, Measura
     apply Rate.CvI.of_dom hI (hX' 1 one_pos) (by simpa only [zero_mul] using hdom)
     intro n z hz
     have ht : |X n z.1 - s| < 1 := lt_of_not_ge hz
-    simp only [sub_zero]
-    rw [← sub_div, ← Finset.sum_sub_distrib, abs_div, abs_of_nonneg (Nat.cast_nonneg n)]
+    rw [← sub_div, ← Finset.sum_sub_distrib, abs_div, Nat.abs_cast]
     rw [mul_div_assoc', Finset.mul_sum]
     exact div_le_div_of_nonneg_right ((Finset.abs_sum_le_sum_abs _ _).trans
       (Finset.sum_le_sum fun i _ => hpoint _ _ ht)) (Nat.cast_nonneg n)
@@ -320,18 +320,20 @@ private theorem init_column_cvI
     have hloc := scaled_gaussian_average_cvI (fun _ => Measure.dirac ()) (Rate.CvI.const hI s)
       (F := F) hF
     have hYM : ∀ n, Measurable (Y n) := fun n =>
-      (Finset.measurable_sum _ fun i _ => hFmeas.comp ((measurable_pi_apply i).const_mul s)).div_const _
+      (Finset.measurable_sum _ fun i _ => hFmeas.comp (by fun_prop : Measurable fun z : Fin n → ℝ => s * z i)).div_const _
     have hY : Rate.CvI Rate.SummableRate (fun n => Programs.stdG (Fin n)) Y
         (∫ y, F (s * y) ∂gaussianReal 0 1) :=
       cvI_of_same_law hYM (fun n => (hYM n).comp measurable_snd)
-        (fun n => by rw [← (measurePreserving_snd (μ := Measure.dirac ()) (ν := Programs.stdG (Fin n))).map_eq,
-          Measure.map_map (hYM n) measurable_snd]) hloc
+        (fun n => (congrArg (Measure.map (Y n))
+          (measurePreserving_snd (μ := Measure.dirac ()) (ν := Programs.stdG (Fin n))).map_eq).symm.trans
+          (Measure.map_map (hYM n) measurable_snd)) hloc
     have hdot (n : ℕ) : (Limits.weightLaw n d).map (fun z i => ∑ j, z i j * E.data a j) =
         (Programs.stdG (Fin n)).map (fun y i => s * y i) := by
       change (Measure.pi fun _ : Fin n => Programs.stdG (Fin d)).map _ =
         (Measure.pi fun _ : Fin n => gaussianReal 0 1).map _
-      rw [Measure.pi_map_pi (f := fun (_ : Fin n) z => ∑ j, z j * E.data a j) (fun _ => by fun_prop),
-        Measure.pi_map_pi (f := fun (_ : Fin n) y : ℝ => s * y) (fun _ => by fun_prop)]
+      rw [Measure.pi_map_pi (f := fun (_ : Fin n) (z : Fin d → ℝ) => ∑ j, z j * E.data a j)
+          (fun _ => (Finset.measurable_sum _ fun j _ => (measurable_pi_apply j).mul_const _).aemeasurable),
+        Measure.pi_map_pi (f := fun (_ : Fin n) (y : ℝ) => s * y) (fun _ => by fun_prop)]
       simp_rw [gaussian_dot_law, s, initDeviation]
     have hXm (n : ℕ) : Measurable (X n) := by
       unfold X
@@ -343,7 +345,10 @@ private theorem init_column_cvI
       apply cvI_of_same_law hXm hYM _ hY
       intro n
       have he := congrArg (Measure.map (fun x : Fin n → ℝ => (∑ i, F (x i)) / n)) (hdot n)
-      simpa only [Measure.map_map (hA n) (by fun_prop), Function.comp_def, X, Y] using he
+      have hm₁ : Measurable fun (z : Fin n → Fin d → ℝ) i => ∑ j, z i j * E.data a j := by fun_prop
+      have hm₂ : Measurable fun (y : Fin n → ℝ) i => s * y i := by fun_prop
+      rw [Measure.map_map (hA n) hm₁, Measure.map_map (hA n) hm₂] at he
+      exact he
     have hp n : MeasurePreserving (fun z : Draw H d n => Programs.initCol z.1)
         (primitiveLaw H (d+1) n) (Limits.weightLaw n d) :=
       (show MeasurePreserving Programs.initCol (Limits.weightLaw n (d+1)) (Limits.weightLaw n d) from
@@ -351,11 +356,14 @@ private theorem init_column_cvI
     have h0 : p.a (0 : Layer H) + p.b 0 = 0 := by simpa using hi (0 : Fin (H+1))
     refine Rate.CvI.congr (fun n z => ?_) (hx.transport hI (fun n => (hp n).measurable)
       (fun n => (hp n).map_eq))
-    simp [X, Programs.initCol, Fin.init, preact, Ops.linear_apply, initial, Edge.layer, h0]
+    simp [X, Programs.initCol, Fin.init, preact, Ops.linear_apply, initial, Edge.layer, Edge.noise, h0]
   | succ k ih =>
     have hFmeas := measurable_test hF
     have hk' : k < H := by omega
     let m : Fin H := ⟨k, hk'⟩
+    haveI (n : ℕ) : IsProbabilityMeasure (Limits.weightLaw n (d+1)) := by
+      unfold Limits.weightLaw
+      infer_instance
     let Rest (n : ℕ) := (Fin n → Fin (d+1) → ℝ) × (Programs.Univ.Rest H n m → ℝ)
     let ν (n : ℕ) : Measure (Rest n) :=
       (Limits.weightLaw n (d+1)).prod (Programs.Univ.restLaw (gaussianReal 0 1) H n m)
@@ -366,6 +374,7 @@ private theorem init_column_cvI
       (x.1.1, Programs.Univ.join m (fun i j => x.2 (i,j)) x.1.2)
     have hjoin (n : ℕ) : MeasurePreserving (join n) ((ν n).prod (Programs.stdG (Fin n × Fin n)))
         (primitiveLaw H (d+1) n) := by
+      haveI : SFinite (Limits.weightLaw n (d+1)) := inferInstance
       let b := Programs.Univ.blockLaw (gaussianReal 0 1) n
       let u := Programs.Univ.restLaw (gaussianReal 0 1) H n m
       have hc := Programs.Univ.measurePreserving_curry (n := n) (gaussianReal 0 1)
@@ -391,7 +400,8 @@ private theorem init_column_cvI
         E.φ (preact E.φ E.data (initial p (join n x)) k a i) = v n x.1 i := by
       unfold v
       congr 1
-      exact congrFun (E.preact_congr_prefix k a (fun _ _ => rfl) (fun l hl j j' => by
+      exact congrFun (E.preact_congr_prefix (U := initial p (join n x))
+        (V := initial p (join n (x.1, 0))) k a (fun _ _ => rfl) (fun l hl j j' => by
         have hne : l ≠ m := fun he => (Nat.ne_of_lt hl) (congrArg Fin.val he)
         simp [initial, Edge.noise, join, Programs.Univ.join, hne])) i
     have hsq := ih (Nat.le_of_lt hk') (F := fun y => E.φ y ^ 2)
@@ -422,14 +432,18 @@ private theorem init_column_cvI
     have hread (n : ℕ) (x : Rest n × (Fin n × Fin n → ℝ)) :
         preact E.φ E.data (initial p (join n x)) (k+1) a =
           fun i => (∑ j, x.2 (i,j) * v n x.1 j) / Real.sqrt n := by
-      have he : p.a m.succ.castSucc + p.b m.succ.castSucc = 1/2 := by
-        simpa [m] using hi ⟨k+1, by omega⟩
+      have he : p.a (Fin.succ (⟨k, hk'⟩ : Fin H)).castSucc +
+          p.b (Fin.succ (⟨k, hk'⟩ : Fin H)).castSucc = 1/2 := by
+        have h : p.a (Fin.succ (⟨k, hk'⟩ : Fin H)).castSucc +
+            p.b (Fin.succ (⟨k, hk'⟩ : Fin H)).castSucc = if k + 1 = 0 then 0 else 1/2 :=
+          hi ⟨k+1, by omega⟩
+        simpa using h
       have hfact : (n : ℝ) ^ (-(1/2 : ℝ)) = (Real.sqrt n)⁻¹ := by
         rw [Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
       funext i
-      simp only [preact, hk', ↓reduceDIte, Ops.linear_apply, one_mul, hv_eq, initial, Edge.layer,
-        he, hfact, Edge.noise, join, Programs.Univ.join, eq_self, dite_true,
-        mul_assoc, ← Finset.mul_sum, div_eq_inv_mul]
+      simp only [preact, hk', ↓reduceDIte, Ops.linear_apply, hv_eq, m, initial, Edge.layer,
+        he, Edge.noise, join, Programs.Univ.join, eq_self, mul_assoc, ← Finset.mul_sum, mul_one]
+      rw [hfact, div_eq_inv_mul]
     apply cvI_of_same_law (fun n => (hTm n).comp (hG n)) _ _ hcv
     · intro n
       exact (hTm n).comp (measurable_pi_iff.2 fun i => ((hA n).sqrt.comp measurable_fst).mul
@@ -449,9 +463,16 @@ private theorem init_column_cvI
           (x.1, fun i => Real.sqrt (A n x.1) * x.2 i)) := measurable_fst.prodMk
         (measurable_pi_iff.2 fun i => ((hA n).sqrt.comp measurable_fst).mul
           ((measurable_pi_apply i).comp measurable_snd))
-      simpa only [Measure.map_map ((hTm n).comp measurable_snd) hleft,
-        Measure.map_map ((hTm n).comp measurable_snd) hright, Function.comp_def, hread,
-        Soundness.rms, A, T] using he
+      have e₁ := Measure.map_map (μ := (ν n).prod (Programs.stdG (Fin n × Fin n)))
+        (g := fun q : Rest n × (Fin n → ℝ) => T n q.2) ((hTm n).comp measurable_snd) hleft
+      have e₂ := Measure.map_map (μ := (ν n).prod (Programs.stdG (Fin n)))
+        (g := fun q : Rest n × (Fin n → ℝ) => T n q.2) ((hTm n).comp measurable_snd) hright
+      have hfun : (T n ∘ fun z : Draw H d n => preact E.φ E.data (initial p z) (k+1) a) ∘ join n =
+          (fun q : Rest n × (Fin n → ℝ) => T n q.2) ∘ fun x : Rest n × (Fin n × Fin n → ℝ) =>
+            (x.1, fun i => (∑ j, x.2 (i,j) * v n x.1 j) / Real.sqrt n) :=
+        funext fun x => by simp only [Function.comp_apply, hread]
+      exact (congrArg (fun g => Measure.map g ((ν n).prod (Programs.stdG (Fin n × Fin n)))) hfun).trans
+        ((e₁.symm.trans he).trans e₂)
 
 /-- A nonzero continuous squared test has positive expectation under a standard normal. -/
 private theorem gaussian_sq_pos {F : ℝ → ℝ} (hF : Continuous F)
@@ -493,7 +514,8 @@ theorem init_feature_energy (hi : p.InitStable) (l : Fin (H+1)) (post : Bool) :
   let X (a : Fin B) : Observable H d :=
     fun n z => (∑ i, F (preact E.φ E.data (initial p z) l.val a i) ^ 2) / n
   have hcv (a : Fin B) : Rate.CvI Rate.SummableRate (primitiveLaw H (d+1)) (X a) (m a) :=
-    E.init_column_cvI p hi.1 a l.val (Nat.le_of_lt_succ l.isLt) (by simpa [pow_two] using hF.mul hF)
+    E.init_column_cvI p hi.1 a l.val (Nat.le_of_lt_succ l.isLt) (F := fun y => F y ^ 2)
+      (by simpa only [pow_two] using hF.mul hF)
   obtain ⟨a,j,hj⟩ := E.nonzero
   have hs := E.initDeviation_pos a ⟨j,hj⟩ l.val
   have hF₁ : Soundness.PL1 F := by
@@ -529,7 +551,7 @@ theorem init_feature_energy (hi : p.InitStable) (l : Fin (H+1)) (post : Bool) :
 /-- An initial logit is measurable on the same draw as its preactivations. -/
 private theorem measurable_initial_logit {n : ℕ} (a : Fin B) :
     Measurable (fun z : Draw H d n => logits E.φ E.data (initial p z) a) := by
-  simp only [logits, Ops.linear_apply, one_mul]
+  simp only [logits, Ops.linear_apply, mul_one]
   exact Finset.measurable_sum _ fun i _ => (measurable_initial_edge p (.output i)).mul
     (E.activation.diff.continuous.measurable.comp (E.measurable_initial_preact p H a i))
 
@@ -539,7 +561,8 @@ private theorem tight_gaussian_abs {Ω : ℕ → Type*} [∀ n, MeasurableSpace 
     Programs.Tight (fun n => (ν n).prod (gaussianReal 0 1)) (fun _ q => |q.2|) := by
   let A (m : ℕ) := {x : ℝ | (m : ℝ) < |x|}
   have hm (m : ℕ) : MeasurableSet (A m) := measurableSet_lt measurable_const measurable_id.abs
-  have ha : Antitone A := fun m k h x hx => (Nat.cast_le.mpr h).trans_lt hx
+  have ha : Antitone A := fun m k h x hx =>
+    show (m : ℝ) < |x| from (Nat.cast_le.mpr h).trans_lt (show (k : ℝ) < |x| from hx)
   have hzero : (⋂ m, A m) = ∅ := by
     apply Set.eq_empty_of_forall_notMem
     intro x h
@@ -566,7 +589,8 @@ private theorem tight_abs_iff_same_law {Ω Ω' : ℕ → Type*} [∀ n, Measurab
     filter_upwards [hlaw] with n hn
     have hs : MeasurableSet {x : ℝ | C < |x|} := measurableSet_lt measurable_const measurable_id.abs
     have he := congrArg (fun m : Measure ℝ => m {x : ℝ | C < |x|}) hn
-    simpa only [Measure.map_apply (hX n) hs, Measure.map_apply (hY n) hs] using he
+    rw [Measure.map_apply (hX n) hs, Measure.map_apply (hY n) hs] at he
+    exact he
   constructor
   · intro h δ hδ
     obtain ⟨C,hC⟩ := h δ hδ
@@ -606,7 +630,8 @@ private theorem initial_logit_scale
       E.φ (preact E.φ E.data (initial p (join n (r,v))) H a i) = x a n r i := by
     unfold x
     congr 1
-    exact congrFun (E.preact_congr_prefix H a (fun i j => by
+    exact congrFun (E.preact_congr_prefix (U := initial p (join n (r,v)))
+      (V := initial p (join n (r,0))) H a (fun i j => by
       simp [initial, Edge.noise, join, Programs.snocCol]) (fun _ _ _ _ => rfl)) i
   let A (a : Fin B) (n : ℕ) (r : Ω n) := (∑ i, x a n r i ^ 2) / n
   have hA (a : Fin B) (n : ℕ) : Measurable (A a n) :=
@@ -654,12 +679,23 @@ private theorem initial_logit_scale
     have hsum (w : Fin n → ℝ) :
         logits E.φ E.data (initial p (join n (r,w))) a =
           (n : ℝ) ^ (-p.outInit) * ∑ i, w i * x a n r i := by
-      simp only [logits, Ops.linear_apply, one_mul, hxe, initial, Edge.layer, Edge.noise, join,
+      simp only [logits, Ops.linear_apply, mul_one, hxe, initial, Edge.layer, Edge.noise, join,
         Programs.snocCol, Fin.snoc_last, AbcdParam.outInit, mul_assoc, ← Finset.mul_sum]
     have hh := congrArg (Measure.map (fun y : ℝ => (n : ℝ) ^ (-p.outInit) * y))
       (gaussian_dot_law (x a n r))
-    simpa only [Function.comp_def, Measure.map_map (by fun_prop) (by fun_prop), hsum,
-      ← mul_assoc, hsc, Y] using hh
+    have m₁ : Measurable fun y : ℝ => (n : ℝ) ^ (-p.outInit) * y := by fun_prop
+    have m₂ : Measurable fun w : Fin n → ℝ => ∑ j, w j * x a n r j :=
+      Finset.measurable_sum _ fun j _ => (measurable_pi_apply j).mul_const _
+    have m₃ : Measurable fun y : ℝ => Real.sqrt (∑ j, x a n r j ^ 2) * y := by fun_prop
+    rw [Measure.map_map m₁ m₂, Measure.map_map m₁ m₃] at hh
+    have hl : (fun w : Fin n → ℝ => logits E.φ E.data (initial p (join n (r,w))) a) =
+        (fun y : ℝ => (n : ℝ) ^ (-p.outInit) * y) ∘ fun w => ∑ j, w j * x a n r j :=
+      funext hsum
+    have hr : ((fun y : ℝ => (n : ℝ) ^ (-p.outInit) * y) ∘ fun y => Real.sqrt (∑ j, x a n r j ^ 2) * y) =
+        fun b => Y a n (r, b) :=
+      funext fun b => by simp only [Function.comp_apply, Y]; rw [← mul_assoc, hsc, mul_assoc]
+    exact (congrArg (fun g => Measure.map g (Programs.stdG (Fin n))) hl).trans
+      (hh.trans (congrArg (fun g => Measure.map g (gaussianReal 0 1)) hr))
   constructor
   · intro h
     by_contra hbad
@@ -721,7 +757,9 @@ private theorem initial_logit_scale
       have hc := ((hcv a).sqrt Rate.rateIdeal_summableRate).transport Rate.rateIdeal_summableRate
         (fun n => measurable_fst) (fun n => (measurePreserving_fst (μ := ν n) (ν := gaussianReal 0 1)).map_eq)
       have hscale := Soundness.tight_of_cvP (hc.of_subset (J := Rate.ProbRate) Rate.rateIdeal_summableRate.null)
-      apply Programs.Tight.mono _ (hscale.mul (tight_gaussian_abs ν) (fun _ _ => abs_nonneg _))
+      have hg := tight_gaussian_abs ν
+      have hprod := hscale.mul hg (fun _ q => abs_nonneg q.2)
+      apply Programs.Tight.mono _ hprod
       filter_upwards [eventually_ge_atTop (1 : ℕ)] with n hn z
       have hp : 0 ≤ (n : ℝ) ^ e := Real.rpow_nonneg (Nat.cast_nonneg n) _
       have hle : (n : ℝ) ^ e ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos (by exact_mod_cast hn) he
@@ -733,7 +771,8 @@ private theorem initial_logit_scale
     rw [abs_of_nonneg (norm_nonneg _)]
     exact (pi_norm_le_iff_of_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _)).2 fun a => by
       rw [Real.norm_eq_abs]
-      exact Finset.single_le_sum (fun _ _ => abs_nonneg _) (Finset.mem_univ a)
+      exact Finset.single_le_sum (f := fun a => |logits E.φ E.data (initial p z) a|)
+        (fun _ _ => abs_nonneg _) (Finset.mem_univ a)
 
 /-- At the first mismatched scale only the current matrix contributes a width power. -/
 private theorem prefeature_energy_rescale (q : AbcdParam (H+1)) (l : Fin (H+1))
@@ -757,7 +796,7 @@ private theorem prefeature_energy_rescale (q : AbcdParam (H+1)) (l : Fin (H+1))
     rcases l with ⟨k,hk⟩
     cases k with
     | zero =>
-      simp only [preact, Ops.linear_apply, one_mul, Finset.mul_sum]
+      simp only [preact, Ops.linear_apply, mul_one, Finset.mul_sum]
       refine Finset.sum_congr rfl fun j _ => ?_
       rw [hw (.input i j) (Fin.ext rfl), mul_assoc]
     | succ k =>
@@ -765,14 +804,14 @@ private theorem prefeature_energy_rescale (q : AbcdParam (H+1)) (l : Fin (H+1))
       have hprevious := E.preact_congr_prefix (U := initial p z) (V := initial q z) k a
         (fun j j' => by
           have h := hprefix (0 : Fin (H+1)) (by simp)
-          simpa only [initial, Edge.layer] using
+          simpa only [initial, Edge.layer, Fin.castSucc_zero] using
             congrArg (fun t : ℝ => (n : ℝ) ^ (-t) * (Edge.input (H := H) j j').noise z) h)
         (fun j hj i i' => by
           have h := hprefix j.succ (by
             change j.val + 1 < k + 1
             omega)
           simp only [initial, Edge.layer, h])
-      simp only [preact, hk', ↓reduceDIte, Ops.linear_apply, one_mul, hprevious, Finset.mul_sum]
+      simp only [preact, hk', ↓reduceDIte, Ops.linear_apply, mul_one, hprevious, Finset.mul_sum]
       refine Finset.sum_congr rfl fun j _ => ?_
       rw [hw (.middle ⟨k,hk'⟩ i j) (Fin.ext rfl), mul_assoc]
   have hs : ((n : ℝ) ^ u) ^ (2 : ℕ) = (n : ℝ) ^ (u * 2) := by
@@ -802,7 +841,7 @@ private theorem exponent_eq_zero_of_energy {X Y : Observable H d} {m e : ℝ} (h
   rcases lt_trichotomy e 0 with hneg | he | hpos
   · exfalso
     have hr : Tendsto (fun n : ℕ => (n : ℝ) ^ e) atTop (𝓝 0) := by
-      simpa only [neg_neg] using (tendsto_rpow_neg_atTop (neg_pos.mpr hneg)).comp
+      simpa only [neg_neg, Function.comp_def] using (tendsto_rpow_neg_atTop (neg_pos.mpr hneg)).comp
         tendsto_natCast_atTop_atTop
     have hprod : Tendsto (fun n : ℕ => (n : ℝ) ^ e * X n (z n)) atTop (𝓝 0) := by
       simpa only [zero_mul] using hr.mul hz
@@ -833,8 +872,10 @@ theorem init_scales : E.StableInit p ↔ p.InitStable := by
       · intro j
         have hne : j.castSucc ≠ Fin.last (H+1) := fun h => j.isLt.ne (congrArg Fin.val h)
         by_cases hj : j.val = 0
-        · simp [q, AbcdParam.ntp, AbcdParam.uniform, hne, hj]
-        · norm_num [q, AbcdParam.ntp, AbcdParam.uniform, hne, hj]
+        · have hj' : j = 0 := Fin.ext hj
+          simp [q, AbcdParam.ntp, AbcdParam.uniform, hne, hj, hj']
+        · have hj' : j ≠ 0 := fun h => hj (by simp [h])
+          norm_num [q, AbcdParam.ntp, AbcdParam.uniform, hne, hj, hj']
       · norm_num [q, AbcdParam.ntp, AbcdParam.uniform, AbcdParam.outInit]
     have hforward (k : ℕ) : ∀ hk : k < H+1,
         p.a (Fin.castSucc ⟨k,hk⟩) + p.b (Fin.castSucc ⟨k,hk⟩) = if k = 0 then 0 else 1/2 := by
@@ -895,9 +936,9 @@ private theorem measurable_gradSize_zero (S : Schedule B) (l : Layer H) (n : ℕ
     | zero => exact measurable_initial_edge p (.output i)
     | succ k ih =>
       by_cases hk : k < H
-      · simp only [upstream, hk, ↓reduceDIte, Ops.linearT_apply, one_mul]
-        exact Finset.measurable_sum _ fun j _ => (measurable_initial_edge p (.middle _ j i)).mul
-          ((ih j).mul (hD.comp (hpre (H-k) a j)))
+      · simp only [upstream, hk, ↓reduceDIte, Ops.linearT_apply, mul_one]
+        exact Finset.measurable_sum _ fun j _ => ((ih j).mul (hD.comp (hpre (H-k) a j))).mul
+          (measurable_initial_edge p (.middle ⟨H-1-k, by omega⟩ j i))
       · simp [upstream, hk]
   have hsens (k : ℕ) (a : Fin B) (i : Fin n) :
       Measurable (fun z : Draw H d n => sensitivity E.φ E.data (initial p z) k a i) :=
@@ -988,7 +1029,7 @@ private theorem layerMeanSq_rescale {n : ℕ} (U V : Weights H d n) (l : Layer H
   next h₀ =>
     have he (i : Fin n) (j : Fin d) : (Edge.input (H := H) i j).layer = l := Fin.ext h₀.symm
     have hterm (i : Fin n) (j : Fin d) := hsq (.input i j) (he i j)
-    simp_rw [h₀, ↓reduceDIte, hterm, ← Finset.mul_sum]
+    simp_rw [hterm, ← Finset.mul_sum]
   next h₀ =>
     try simp only [h₀, ↓reduceDIte]
     split
@@ -999,14 +1040,14 @@ private theorem layerMeanSq_rescale {n : ℕ} (U V : Weights H d n) (l : Layer H
         change l.val - 1 + 1 = l.val
         omega
       have hterm (i j : Fin n) := hsq _ (he i j)
-      simp_rw [hl, ↓reduceDIte, hterm, ← Finset.mul_sum]
+      simp_rw [hterm, ← Finset.mul_sum]
     next hl =>
       have he (j : Fin n) : (Edge.output (d := d) j).layer = l := by
         apply Fin.ext
         change H + 1 = l.val
         omega
       have hterm (j : Fin n) := hsq (.output j) (he j)
-      simp_rw [hl, ↓reduceDIte, hterm, ← Finset.mul_sum]
+      simp_rw [hterm, ← Finset.mul_sum]
 
 /-- At time zero, changing only optimizer exponents rescales each tensor by its own width power. -/
 private theorem gradSize_zero_rescale (q : AbcdParam (H+1)) (ha : p.a = q.a) (hb : p.b = q.b)
@@ -1238,8 +1279,8 @@ theorem learns_after_active (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.Tr
           simp only [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ,
             Fintype.card_fin, nsmul_eq_mul, mul_one]
         _ ≤ (∑ b, ∑ c, g b c ^ 2) + B := by
-          exact add_le_add_right (Finset.sum_le_sum fun b _ => Finset.single_le_sum
-            (f := fun c => g b c ^ 2) (fun c _ => sq_nonneg (g b c)) (Finset.mem_univ b)) _
+          exact add_le_add (Finset.sum_le_sum fun b _ => Finset.single_le_sum
+            (f := fun c => g b c ^ 2) (fun c _ => sq_nonneg (g b c)) (Finset.mem_univ b)) le_rfl
     linarith only [hB, htrace_lower, htrace_upper]
 
 def activeOperator (t : ℕ) (χ : Fin (t+1) → Rows B) : Rows B :=
@@ -1453,7 +1494,9 @@ private theorem history_eq_mu_gains (hi : p.InitStable) (hg : p.InitFaithful)
   change m.InitFaithful at hmQ
   change (∀ l : Fin (H+1), m.radius l.castSucc = 0) at hmHidden
   change m.radius (Fin.last (H+1)) = 0 at hmLast
-  have hmOut' : m.outInit = 1 := by simpa only [sub_zero] using hmOut
+  have hmOut' : m.outInit = 1 := by
+    simp only [sub_zero] at hmOut
+    exact hmOut
   have hinit (l : Layer H) : p.a l + p.b l = m.a l + m.b l := by
     rcases Fin.eq_castSucc_or_eq_last l with ⟨j, rfl⟩ | rfl
     · exact (hi.1 j).trans (hm.1 j).symm
@@ -1506,7 +1549,7 @@ private theorem mu_initial_ket_zero (S : Schedule B) (hs : Smooth E.φ (E.routin
     ring
   have hscale : Tendsto (fun n : ℕ => (n : ℝ) ^ (q.outInit - m.outInit)) atTop (𝓝 0) := by
     rw [hexp]
-    exact (Real.tendsto_rpow_neg_atTop (by norm_num : 0 < (1/2 : ℝ))).comp
+    exact (tendsto_rpow_neg_atTop (by norm_num : 0 < (1/2 : ℝ))).comp
       tendsto_natCast_atTop_atTop
   obtain ⟨μ, hZ, _, hbase⟩ := NT.baseline_coupling H 0 E.φ E.data (E.routine S) hs 1
   letI : IsProbabilityMeasure μ := ⟨by
@@ -1517,7 +1560,7 @@ private theorem mu_initial_ket_zero (S : Schedule B) (hs : Smooth E.φ (E.routin
   have hnt : Tendsto (fun n => logits E.φ E.data (initial q (z.1 n)) a) atTop
       (𝓝 (z.2.ofLp (0,a))) := by
     simpa only [one_pow, one_mul, q] using (tendsto_pi_nhds.1 hz (0,a))
-  have hprod : Tendsto (fun n => (n : ℝ) ^ (q.outInit - m.outInit) *
+  have hprod : Tendsto (fun n : ℕ => (n : ℝ) ^ (q.outInit - m.outInit) *
       logits E.φ E.data (initial q (z.1 n)) a) atTop (𝓝 0) := by
     simpa only [zero_mul] using hscale.mul hnt
   have hzero : Tendsto (fun n => (A γ 0 (.logit a)).eval (z.1 n)) atTop (𝓝 0) := by
@@ -1526,6 +1569,7 @@ private theorem mu_initial_ket_zero (S : Schedule B) (hs : Smooth E.φ (E.routin
     have hμ : (A γ 0 (.logit a)).eval (z.1 n) = logits E.φ E.data (initial m (z.1 n)) a :=
       hA γ 0 (.logit a) n hn (z.1 n)
     rw [hμ, E.initial_logits_rescale m hm hq hn]
+    rfl
   exact tendsto_nhds_unique hket hzero
 
 /-- The feature-learning branch has deterministic logits on every fixed horizon [item:FLDeterministic]. -/
@@ -1551,21 +1595,21 @@ theorem feature_output_limit (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.T
       · rw [if_pos hz, hz, neg_zero]
         simpa only [Real.rpow_zero] using
           (tendsto_const_nhds : Tendsto (fun _ : ℕ => (1 : ℝ)) atTop (𝓝 1))
-      · have hp : 0 < p.radius l := lt_of_le_of_ne (hb.1 l) hz.symm
+      · have hp : 0 < p.radius l := lt_of_le_of_ne (hb.1 l) (Ne.symm hz)
         rw [if_neg hz]
-        exact (Real.tendsto_rpow_neg_atTop hp).comp tendsto_natCast_atTop_atTop
+        exact (tendsto_rpow_neg_atTop hp).comp tendsto_natCast_atTop_atTop
     let y : ℕ → Rows B := fun t a => (A γ₀ t (.logit a)).ket
     refine ⟨y, funext (E.mu_initial_ket_zero S hs A hA γ₀), ?_⟩
     have hcoord (t : ℕ) (a : Fin B) : ∀ᵐ z ∂widthLaw H d,
         Tendsto (fun n => E.f p S t (z n) a) atTop (𝓝 (y t a)) := by
       have hread := Clip.adapted_readout E.φ E.data (E.routine S) hs 1 A hA t (.logit a)
-        (widthLaw H d) (fun n z => z n) hZ (fun n _ => γ n) γ₀
+        (fun n (z : (m : ℕ) → Draw H d m) => z n) hZ (fun n _ => γ n) γ₀
         (ae_of_all _ fun _ s _ => hγ s)
       filter_upwards [hread] with z hz
       refine hz.congr' ?_
       filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
       have hw := E.history_eq_mu_gains p hi hg ho.symm S hn (z n) t
-      simp only [Clip.frozenStatistic, f, weights, trained, one_sub_one, γ, hw]
+      simp only [Clip.frozenStatistic, f, weights, trained, sub_self, γ, hw]
     have hall := ae_all_iff.2 (fun t => ae_all_iff.2 (hcoord t))
     exact hall.mono fun _ hz t => tendsto_pi_nhds.2 (hz t)
   · have hinactive : ¬ p.ActiveOutput := by
@@ -1589,11 +1633,11 @@ theorem feature_output_limit (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.T
       ring
     have hscale : Tendsto (fun n : ℕ => (n : ℝ) ^ (m.outInit - p.outInit)) atTop (𝓝 0) := by
       rw [hexp]
-      exact (Real.tendsto_rpow_neg_atTop (sub_pos.mpr ho)).comp tendsto_natCast_atTop_atTop
+      exact (tendsto_rpow_neg_atTop (sub_pos.mpr ho)).comp tendsto_natCast_atTop_atTop
     have hcoord (a : Fin B) : ∀ᵐ z ∂widthLaw H d,
         Tendsto (fun n => E.f p S 0 (z n) a) atTop (𝓝 0) := by
       filter_upwards [(A 0 0 (.logit a)).ae (fun n z => z n) hZ] with z hz
-      have hp : Tendsto (fun n => (n : ℝ) ^ (m.outInit - p.outInit) *
+      have hp : Tendsto (fun n : ℕ => (n : ℝ) ^ (m.outInit - p.outInit) *
           (A 0 0 (.logit a)).eval (z n)) atTop (𝓝 0) := by
         simpa only [zero_mul] using hscale.mul hz
       refine hp.congr' ?_
@@ -1622,7 +1666,7 @@ private theorem not_learns_of_fixes {post kernel : Bool} {l : Fin (H+1)}
   unfold Vanishes at hvan
   apply of_ae_widthLaw (H := H) (d := d)
   filter_upwards [hlow, hvan] with z hzlow hzvan
-  exact (not_le_of_gt hc) (le_of_tendsto hzvan hzlow)
+  exact (not_le_of_gt hc) (ge_of_tendsto hzvan hzlow)
 
 /-- Extracting an attained minimum identifies the executed feature-learning branch [thm:abcdclassification]. -/
 theorem feature_iff_zero (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)

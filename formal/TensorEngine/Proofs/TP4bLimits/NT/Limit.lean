@@ -224,10 +224,12 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
           { toFun := fun x => Fin.append x.2.1 (x.2.2 0)
             map_zero' := by
               funext j
-              exact Fin.addCases (fun a => by simp) (fun a => by simp) j
+              exact Fin.addCases (fun a => by simp)
+                (fun a => (Fin.append_right _ _ a).trans rfl) j
             map_add' := fun x y => by
               funext j
-              exact Fin.addCases (fun a => by simp) (fun a => by simp) j }
+              exact Fin.addCases (fun a => by simp)
+                (fun a => by simp only [Fin.append_right, Prod.snd_add, Pi.add_apply]) j }
         have hA (x : Rows 0 × Slots k 1) : ‖A x‖ ≤ ‖x‖ := by
           apply (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2
           intro j
@@ -309,7 +311,7 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
   have hGslot (a : Site T B) (q : Fin (2 * H)) (i : Fin n) :
       G (start a + q.val) i = if q.val < H then V a (q.val + 1) i else U a (q.val - H + 1) i := by
     obtain ⟨hk, hd⟩ := hdecode a q
-    rw [G, dif_neg (not_lt_of_ge (hstart a q.val)), dif_pos hk, hd]
+    simp only [G, dif_neg (not_lt_of_ge (hstart a q.val)), dif_pos hk, hd]
   have hGet {k m : ℕ} (hkm : k ≤ m)
       (h : P.gvars 0 z m = fun i j => G j.val i) (i : Fin n) {j : ℕ} (hj : j < k) :
       getG k (Programs.Outer.row P.order (P.lineKernel 0) (P.gvars 0 z m) k hkm i) j = G j i := by
@@ -321,10 +323,13 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
       simp only [pre, if_pos rfl, V, preact, Ops.linear_apply, hWi, mul_one, Finset.mul_sum]
       refine Finset.sum_congr rfl fun b _ => ?_
       have hb : b.val < d + 1 := b.isLt.trans (Nat.lt_succ_self d)
-      rw [hg b.val (hb.trans_le (hstart a 0)), G, dif_pos hb]
+      rw [hg b.val (hb.trans_le (hstart a 0))]
+      simp only [G, dif_pos hb]
+      rw [show (⟨b.val, hb⟩ : Fin (d + 1)) = b.castSucc from rfl]
       ring
     · have hj' : j - 1 < 2 * H := by omega
-      rw [pre, if_neg h, hg _ (by omega), hGslot a ⟨j - 1, hj'⟩ i, if_pos (by omega)]
+      simp only [pre, if_neg h]
+      rw [hg _ (by omega), hGslot a ⟨j - 1, hj'⟩ i, if_pos (by simp only []; omega)]
       change V a (j - 1 + 1) i = V a j i
       rw [show j - 1 + 1 = j by omega]
   have hUp (a : Site T B) (j : ℕ) (hj : j ≤ H) (g : ℕ → ℝ) (i : Fin n)
@@ -332,15 +337,19 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
     by_cases h : j = 0
     · subst j
       have hd : d < start a + H + 0 := (Nat.lt_succ_self d).trans_le (hstart a H)
-      rw [up, if_pos rfl, hg d hd, G, dif_pos (Nat.lt_succ_self d)]
+      simp only [up, if_pos rfl]
+      rw [hg d hd]
+      simp only [G, dif_pos (Nat.lt_succ_self d)]
+      rw [show (⟨d, Nat.lt_succ_self d⟩ : Fin (d + 1)) = Fin.last d from rfl]
       simp only [U, upstream, hWo]
       field_simp [hsqrt] <;> ring
     · have hj' : H + (j - 1) < 2 * H := by omega
-      rw [up, if_neg h, hg _ (by omega)]
+      simp only [up, if_neg h]
+      rw [hg _ (by omega)]
       rw [show start a + H + (j - 1) = start a + (⟨H + (j - 1), hj'⟩ : Fin (2 * H)).val by
         change _ = start a + (H + (j - 1))
         omega]
-      rw [hGslot, if_neg (by omega)]
+      rw [hGslot, if_neg (by simp only []; omega)]
       change U a (H + (j - 1) - H + 1) i = U a j i
       rw [show H + (j - 1) - H + 1 = j by omega]
   have hG (k : ℕ) : P.gvars 0 z k = fun i j => G j.val i := by
@@ -384,7 +393,7 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
             rw [hstep]
             simp only [Bool.false_eq_true, if_false, hreg, G, Fin.val_last, dif_neg hin, dif_pos hk, hd, if_pos hf,
               V, preact, dif_pos hf, Ops.linear_apply, hWm, mul_one, Programs.blk]
-            rw [← Finset.sum_mul]
+            rw [Finset.sum_mul]
             exact Finset.sum_congr rfl fun _ _ => by ring
           · let b := q.val - H
             have hb : b < H := by
@@ -413,12 +422,12 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
               simp only [hK, hS, Finset.sum_const, Finset.card_univ, Fintype.card_fun, Fintype.card_fin,
                 pow_one, nsmul_eq_mul, mul_div_cancel_left₀ _ hnR.ne']
             rw [hstep]
-            simp only [if_pos rfl, hreg, G, Fin.val_last, dif_neg hin, dif_pos hk, hd, if_neg hf,
+            simp only [if_pos rfl, ite_true, hreg, G, Fin.val_last, dif_neg hin, dif_pos hk, hd, if_neg hf,
               show q.val - H = b from rfl, U, upstream, dif_pos hb, Ops.linearT_apply, hWm,
               mul_one, Programs.blk]
-            rw [Finset.mul_sum, ← Finset.sum_mul]
+            rw [Finset.sum_mul, Finset.mul_sum]
             exact Finset.sum_congr rfl fun _ _ => by ring
-        · simp only [P, instr, dif_neg hin, dif_neg hk, G, Fin.val_last]
+        · simp only [P, instr, dif_neg hin, dif_neg hk, G, Fin.val_last, Pi.zero_apply]
       · simp only [PrimitiveProgram.gvars, Fin.snoc_castSucc, ih, Fin.val_castSucc]
   let row (i : Fin n) := Programs.Outer.row P.order (P.lineKernel 0) (P.gvars 0 z (K + 1)) K
     (Nat.le_succ K) i
@@ -461,7 +470,7 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
   have hTout (i : Fin n) (a : Site T B) :
       φ (pre a H (read i)) = baseTangent φ ξ ρ z (.output i) a := by
     rw [hpreFinal a H le_rfl i]
-    simp only [baseTangent, Edge.layer, AbcdParam.ntp, AbcdParam.uniform, if_pos rfl,
+    simp only [baseTangent, Edge.layer, AbcdParam.ntp, AbcdParam.uniform, ↓reduceIte,
       sub_self, Real.rpow_zero, one_mul, jacobian, V, W]
   have hTmid (k : Fin H) (i j : Fin n) (a : Site T B) :
       sens a (k.val + 1) (read i) * φ (pre a k.val (read j)) =
@@ -497,7 +506,7 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
         omega
       have hexp : 2 * countExponent (Fin.last (H + 1) : Layer H) = 1 := by norm_num [countExponent]
       have htest (i j : Fin n) : test (read i) (read j) =
-          F (baseTangent φ ξ ρ z (.output i)) := by simp only [test, if_neg hi, if_pos rfl, hTout]
+          F (baseTangent φ ξ ρ z (.output i)) := by simp only [test, if_neg hi, ↓reduceIte, hTout]
       simp only [layerSum, dif_neg hi, dif_neg hout, htest, hexp, Real.rpow_one, Finset.sum_const,
         Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_div_cancel_left₀ _ hnR.ne']
     · have hmid : l.val ≤ H := by
@@ -514,7 +523,8 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
       have hexp : 2 * countExponent l = (2 : ℝ) := by norm_num [countExponent, hi, ho]
       have htest (i j : Fin n) : test (read i) (read j) =
           F (baseTangent φ ξ ρ z (.middle k i j)) := by
-        rw [test, if_neg hi, if_neg ho, ← hk]
+        simp only [test, if_neg hi, if_neg ho]
+        rw [← hk]
         simp only [Nat.add_sub_cancel, hTmid]
       simp only [layerSum, dif_neg hi, dif_pos hmid, htest, hexp]
       have hn2 : (n : ℝ) ^ (2 : ℝ) = (n : ℝ) ^ (2 : ℕ) := by
@@ -619,7 +629,8 @@ private theorem measurable_baseline_preact {n : ℕ} (φ : ℝ → ℝ) (ξ : Fi
     · simp only [preact, dif_pos hk, Ops.linear_apply, mul_one]
       exact Finset.measurable_sum _ fun l _ =>
         (measurable_baseline_weight c (.middle ⟨k,hk⟩ j l)).mul (hφ.comp (ih l))
-    · simpa only [preact, dif_neg hk] using (measurable_const : Measurable fun _ : Draw H d n => (0 : ℝ))
+    · simp only [preact, dif_neg hk, Pi.zero_apply]
+      exact measurable_const
 
 /-- The finite decay-only path is Borel in its primitive draws. -/
 private theorem measurable_baseline (T : ℕ) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -667,7 +678,7 @@ private theorem output_tangent_eq_feature {n T : ℕ} (φ : ℝ → ℝ) (ξ : F
     (ρ : ℝ) (z : Draw H d n) (j : Fin n) (i : Site T B) :
     baseTangent φ ξ ρ z (.output j) i = baselineFeatures φ ξ ρ z j i := by
   simp only [baseTangent, baselineFeatures, Edge.layer, AbcdParam.ntp, AbcdParam.uniform,
-    if_pos rfl, sub_self, Real.rpow_zero, one_mul, jacobian]
+    ↓reduceIte, sub_self, Real.rpow_zero, one_mul, jacobian]
 
 /-- The empirical Gram of the decay-only readout has the forward ket covariance. -/
 private theorem baseline_gram_ae {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -750,6 +761,7 @@ private theorem baselineDesign_appendReadout {n T : ℕ} (φ : ℝ → ℝ) (ξ 
       · simp only [preact, dif_pos hk, Ops.linear_apply, mul_one]
         refine Finset.sum_congr rfl fun m _ => ?_
         rw [ih m]
+        simp only [initial, Edge.noise, appendReadout]
       · simp only [preact, dif_neg hk]
   simp only [baselineDesign, Matrix.of_apply, baselineFeatures, hp H j]
 
@@ -802,7 +814,7 @@ private theorem baseline_readout_law {T n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B 
   let G := Programs.stdG (Site T B)
   let W := Programs.stdPi n
   let f (p : Draw H d n × SiteValues T B) :=
-    CFC.sqrt (baselineDesign φ ξ ρ p.1 * (baselineDesign φ ξ ρ p.1).transpose) *ᵥ p.2
+    CFC.sqrt (baselineDesign (T := T) φ ξ ρ p.1 * (baselineDesign (T := T) φ ξ ρ p.1).transpose) *ᵥ p.2
   have hf : Measurable f := measurable_baseline_sqrt.comp
     (((measurable_baseline_gram φ ξ hφ ρ).comp measurable_fst).prodMk measurable_snd)
   let F (p : PrimitiveDraw H d n × SiteValues T B) := f (appendReadout (p.1,0), p.2)
@@ -810,7 +822,9 @@ private theorem baseline_readout_law {T n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B 
   have hF : Measurable F := hf.comp
     ((hJ.measurable.comp (measurable_fst.prodMk measurable_const)).prodMk measurable_snd)
   have hsplit := hJ.prod (MeasurePreserving.id G)
-  have hdrop := (measurePreserving_fst (μ := P) (ν := W)).prod (MeasurePreserving.id G)
+  have hdrop : MeasurePreserving (fun p : (PrimitiveDraw H d n × Rows n) × SiteValues T B => (p.1.1, p.2))
+      ((P.prod W).prod G) (P.prod G) :=
+    (measurePreserving_fst (μ := P) (ν := W)).prod (MeasurePreserving.id G)
   have hsep : (fun p : (PrimitiveDraw H d n × Rows n) × SiteValues T B => f (appendReadout p.1, p.2)) =
       F ∘ (fun p => (p.1.1, p.2)) := by
     funext p
@@ -878,14 +892,17 @@ private theorem lift_readout_coupling {S E : Type*} {X : ℕ → Type*}
     infer_instance⟩
   let Λ₀ := ν ⊗ₘ K
   have hjfst (n : ℕ) : (J n).fst = ν.map (U n) := by
-    rw [Measure.fst, J, Measure.map_map measurable_fst (hpair n)]
+    change ((π n).map (fun z => (Y n z, z))).map Prod.fst = _
+    rw [Measure.map_map measurable_fst (hpair n)]
     exact (hLaw n).symm
   have hjoint (n : ℕ) : MeasurePreserving (fun p : S × ((n : ℕ) → X n) => (U n p.1, p.2 n)) Λ₀ (J n) := by
     have hm : Measurable (fun p : S × ((k : ℕ) → X k) => (U n p.1, p.2 n)) :=
       ((hU n).comp measurable_fst).prodMk ((measurable_pi_apply n).comp measurable_snd)
     refine ⟨hm, ?_⟩
     ext s hs
-    rw [Measure.map_apply hm hs, Λ₀, Measure.compProd_apply (hm hs)]
+    rw [Measure.map_apply hm hs]
+    simp only [Λ₀]
+    rw [Measure.compProd_apply (hm hs)]
     conv_rhs =>
       rw [← (J n).disintegrate (J n).condKernel, Measure.compProd_apply hs, hjfst n,
         lintegral_map (Kernel.measurable_kernel_prodMk_left (κ := (J n).condKernel) hs) (hU n)]
@@ -900,7 +917,9 @@ private theorem lift_readout_coupling {S E : Type*} {X : ℕ → Type*}
   · intro n
     have hsnd : MeasurePreserving Prod.snd (J n) (π n) := by
       refine ⟨measurable_snd, ?_⟩
-      rw [J, Measure.map_map measurable_snd (hpair n), Measure.map_id]
+      change ((π n).map (fun z => (Y n z, z))).map Prod.snd = _
+      rw [Measure.map_map measurable_snd (hpair n)]
+      exact Measure.map_id
     exact hsnd.comp (hjoint n)
   · have hgraph : ∀ᵐ p ∂J n, Y n p.2 = p.1 := by
       apply (ae_map_iff (hpair n).aemeasurable
@@ -938,14 +957,19 @@ theorem baseline_coupling (H T : ℕ) (φ : ℝ → ℝ) (ξ : Fin B → Fin d �
       CFC.sqrt (C n p.1) *ᵥ p.2) :=
     measurable_baseline_sqrt.comp
       (((measurable_baseline_gram φ ξ hs.diff.continuous.measurable ρ).comp measurable_fst).prodMk measurable_snd)
-  have hU (n : ℕ) : Measurable (U n) := (hsample n).comp (hP n).measurable
+  have hU (n : ℕ) : Measurable (U n) := by
+    have h := (hsample n).comp (hP n).measurable
+    simpa only [Function.comp_def, U] using h
   have hLaw (n : ℕ) : ν.map (U n) = (π n).map (Y n) := by
     calc
       _ = ((π n).prod γ).map (fun p => CFC.sqrt (C n p.1) *ᵥ p.2) := by
         rw [← (hP n).map_eq, Measure.map_map (hsample n) (hP n).measurable]
+        rfl
       _ = _ := baseline_readout_law φ ξ hs.diff.continuous.measurable ρ
   have hgram : ∀ᵐ s ∂ν, Tendsto (fun n => C n (s.1 n)) atTop (𝓝 (baseCov H T φ ξ ρ)) :=
-    baseline_gram_ae φ ξ R hs ρ (fun n s => s.1 n) hZ
+    by
+    have h := baseline_gram_ae (T := T) φ ξ R hs ρ (μ := ν) (fun n (s : S) => s.1 n) hZ
+    exact h
   have hC (n : ℕ) (z : Draw H d n) : (C n z).PosSemidef := Blocks.posSemidef_mul_transpose _
   let K := baseCov H T φ ξ ρ
   have hK : K.PosSemidef := by
@@ -965,7 +989,8 @@ theorem baseline_coupling (H T : ℕ) (φ : ℝ → ℝ) (ξ : Fin B → Fin d �
     filter_upwards [hgram] with s h
     have hc : Tendsto (fun n => C n (s.1 n)) atTop (𝓝[{A | A.PosSemidef}] K) :=
       tendsto_nhdsWithin_iff.2 ⟨h, Eventually.of_forall fun n => hC n (s.1 n)⟩
-    have hm : Continuous (fun A : Matrix (Site T B) (Site T B) ℝ => A *ᵥ s.2) := by fun_prop
+    have hm : Continuous (fun A : Matrix (Site T B) (Site T B) ℝ => A *ᵥ Prod.snd s) :=
+      continuous_id.matrix_mulVec continuous_const
     exact (hm.tendsto _).comp ((CLT.continuousOn_sqrt_matrix K hK).tendsto.comp hc)
   obtain ⟨Λ₀, hfst, hdraw, hpath⟩ := lift_readout_coupling ν π Y hY U hU hLaw
   let f (p : S × ((n : ℕ) → Draw H d n)) : Coupled H d B T := (p.2, g p.1)
@@ -1144,12 +1169,8 @@ private theorem continuous_nt_output {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B �
               rawUpdate p φ ξ R s (history p φ ξ R 0 (plain H d) z s) e) :=
             (continuous_plx (hs.optimizer e.layer s)).comp
               (continuous_pi_iff.2 fun v => (hinput v.val e).comp (ih v))
-          simpa only [history, Fin.snoc_last, sub_zero, one_mul, plain, div_one] using
-            ((continuous_apply e).comp (ih (Fin.last s))).sub
-              (continuous_const.mul hupdate :
-                Continuous (fun z : Draw H d n =>
-                  (R.η * (n : ℝ) ^ (-(p.a e.layer + p.c e.layer))) *
-                    rawUpdate p φ ξ R s (history p φ ξ R 0 (plain H d) z s) e))
+          simp only [history, Fin.snoc_last, sub_zero, one_mul, plain, div_one]
+          exact ((continuous_apply e).comp (ih (Fin.last s))).sub (continuous_const.mul hupdate)
         · simpa only [history, Fin.snoc_castSucc] using ih v
   exact hlogits.comp (hhist t (Fin.last t))
 
@@ -1193,8 +1214,9 @@ theorem nt_measurable (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Rou
     have harg : Continuous (fun z : (Fin (s+1) → Rows B) × SiteValues 0 B =>
         fun u : Fin (s+1) => ∑ b, z.1 u b * z.2 (timeIndex 0 u.val, b)) := by
       refine continuous_pi_iff.2 fun u => continuous_finsetSum _ fun b _ => ?_
-      exact ((continuous_apply b).comp ((continuous_apply u).comp continuous_fst)).mul
-        ((continuous_apply (timeIndex 0 u.val, b)).comp continuous_snd)
+      refine Continuous.mul ?_ ?_
+      · exact (continuous_apply b).comp ((continuous_apply u).comp continuous_fst)
+      · exact (continuous_apply (timeIndex 0 u.val, b)).comp continuous_snd
     have hproduct : Continuous (fun z : (Fin (s+1) → Rows B) × SiteValues 0 B =>
         z.2 (0,a) * response R.Q l s z.1 z.2) :=
       ((continuous_apply (0,a)).comp continuous_snd).mul ((continuous_plx (hs.optimizer l s)).comp harg)
@@ -1202,7 +1224,7 @@ theorem nt_measurable (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Rou
   let f₀ (g : EuclideanSpace ℝ (Site 0 B)) : Rows B := fun a => g (0,a)
   have h₀ : Measurable f₀ := by
     have hg (a : Fin B) : Continuous (fun g : EuclideanSpace ℝ (Site 0 B) => g (0,a)) :=
-      PiLp.continuous_apply (0,a)
+      PiLp.continuous_apply 2 _ (0,a)
     exact (continuous_pi_iff.2 hg).measurable
   have htraj : ∀ t (u : Fin (t+1)),
       Measurable (fun g => trajectory m R (f₀ g) t u) := by
@@ -1221,9 +1243,8 @@ theorem nt_measurable (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Rou
             (continuous_plx (hs.signals v.val b)).measurable.comp (ih v)
           have hsum : Measurable (fun g => ∑ l, operator m R.Q s (χ g) (0,a) l) :=
             Finset.measurable_sum _ fun l _ => (hop s a l).comp hχ
-          simpa only [trajectory, Fin.snoc_last, χ] using
-            ((measurable_pi_apply a).comp (ih (Fin.last s))).sub (measurable_const.mul hsum :
-              Measurable (fun g => R.η * ∑ l, operator m R.Q s (χ g) (0,a) l))
+          simp only [trajectory, Fin.snoc_last]
+          exact ((measurable_pi_apply a).comp (ih (Fin.last s))).sub (measurable_const.mul hsum)
         · simpa only [trajectory, Fin.snoc_castSucc] using ih v
   exact measurable_pi_iff.2 (htraj T)
 
