@@ -86,13 +86,6 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.horth_of_flipLaw
 #print axioms Rules.TrainedDeep.horth_of_gauss
 #print axioms Rules.TrainedDeep.PNHDepthAdd.toHDepth
-#print axioms Rules.PreNorm.evaluate_ind_aligned_eq
-#print axioms Rules.TrainedDeep.pool_gram
-#print axioms Rules.TrainedDeep.stream_change_ge
-#print axioms Rules.TrainedDeep.PNNet.ms_db_prop_le
-#print axioms Rules.TrainedDeep.zero_last_half_unstable
-#print axioms Rules.TrainedDeep.stdPi_relu_tail
-#print axioms Rules.TrainedDeep.Witness.amp_tail
-#print axioms Rules.TrainedDeep.Witness.cohNet_unbounded
+#print axioms Rules.TrainedDeep.PNHDepth.toAdd
 
 end TensorEngine

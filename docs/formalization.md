@@ -1804,12 +1804,9 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     `prenorm_trained_nonvacuous_history_half_gauss` (`Witness7.lean`): a draw-dependent frozen-gradient history with no
     block's sign symmetry (`drawNet_not_bsym`);
   - `prenorm_independent_end_coherent_own` (`Proofs/TrainedDeep/{StreamGram,HalfUnstable,ReluTail,ModelInd,Witness8}.lean`,
-    `Rules/PreNormInd.lean`; no rule reads it): the evaluation at `Coherence.INDEPENDENT` under Adam (branch depth^-1/2,
-    hidden lr depth-free, stream change depth^0; `PreNorm.opsInd`, `sweep_builtin prenorm_stack_ind_adam`) is not an upper
-    bound on `PNNet` when the blocks' own changes are coherent: `half_unstable` (under `PNHDepthAdd`, or `PNHDepth`
-    with pre-norm gains, `PNHDepth.toAdd`) and a Gaussian member `Witness.cohNet` with zero last init maps and one
-    sign step on the rank-one gradient 1 τ_lᵀ (data, no backward pass), which satisfies `PNBase0` at these scales.
-    There prop = 0, so HDEPTH is not exercised with prop ≠ 0;
+    `Rules/PreNormInd.lean`; no rule reads it): in the model `PNNet`, the evaluation at `Coherence.INDEPENDENT` under
+    Adam (`PreNorm.opsInd`, `sweep_builtin prenorm_stack_ind_adam`) is not an upper bound when the blocks' own changes
+    are coherent (`half_unstable`; Gaussian member `Witness.cohNet`, prop = 0, the step's gradient is data);
 - [x] New area `TrainedStack` (22 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf,HalfWitness}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (a nonzero frozen-gradient Muon history, `Witness.lean` `Hist.muon`); `gs_of_muon` supplies `Gs` from a Muon history;

@@ -1,14 +1,15 @@
-/- The independent reading of a depth-free own channel is unsafe when the own changes are coherent, on the model of
-   `prenorm_trained_half` (families and the one-size inequality: `StreamGram.lean`).
+/- In the model of `prenorm_trained_half` (`PNNet`; families and the one-size inequality: `StreamGram.lean`), the
+   independent reading of a depth-free own channel is unsafe when the own changes are coherent.
    * `half_unstable`: under HDEPTH's additive form `PNHDepthAdd`, if k² X_own is unbounded along the sizes, no constant
      bounds the stream change. `PNHDepth.toAdd`: under a pre-norm with O(1) forward gains and k² L = O(1), `PNHDepth`
-     gives `PNHDepthAdd`, so the same holds under `PNHDepth`;
+     gives `PNHDepthAdd`;
    * `zero_last_half_unstable`: `half_unstable` on the class where the coherence is exact: second layers with, on E,
      W0 = 0, no grown part and a rank-one step -η σ τ_lᵀ whose amplitudes η k_B Σ_j τ_l,j relu(a_l)_j are at least
      κmin > 0. There prop = 0 (HDEPTH's content is not exercised) and every own change is a positive multiple of -σ.
      The rank-one step is a hypothesis on `PNNet`'s data: no backward pass is formalised.
-   `Witness8.lean` has a Gaussian width-n member. `db`, `ss` are the engine's channel decomposition, not the executed
-   trained network. -/
+   `Witness8.lean` has a Gaussian width-n member. The model evaluates each own change at the base stream (it drops ΔW
+   times the relu's change through the moved stream): these are statements about the model, not the executed
+   network. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.StreamGram

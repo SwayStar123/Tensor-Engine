@@ -10,14 +10,9 @@ from tools.lean_import_graph import import_graph, rebuild_line_counter, reverse_
 
 FORMAL = Path(__file__).parents[1] / "formal"
 # Rebuild sizes in source lines (the module and its transitive importers: what Lake re-elaborates; splitting a file
-# adds modules, not lines), rounded up to the next thousand. Measured 2026-11-20 on master / with the HDEPTH producer
-# (`Proofs/TrainedDeep/Flow.lean`, a reader of the executed norm): 29473 / 29482 (Rules.Model), 32053 / 32062
-# (Rules.Forward), 32774 / 32783 (Rules.Delta), 2494 / 2494 (Rules.Backward), 44462 / 45045 (Ops.Norm); a generated
-# claim file's at most 22567 / 23150 (Generated.Norm). With PNInitHolder at Gaussian init (`TrainedDeep/Init*`,
-# `GaussShift`, `BallHolder`, `Witness7`): 47845 (Ops.Norm), 25734 (Generated.Norm); with HORTH at Gaussian init
-# (`HorthGauss`): 48166, 26055; the others within budget. Measured 2026-11-22 on cl-train-v43 / with the independent
-# end's claim (`TrainedDeep/{HalfUnstable,Witness8,ModelInd}`): 33046 / 33124 (Rules.Delta, over 33000 on the train
-# already), 48209 / 48856 (Ops.Norm), 26096 / 26743 (Generated.Norm).
+# adds modules, not lines), rounded up to the next thousand. Measured 2026-11-22 on clean cl-train-v43 / with the
+# independent end's claim (`TrainedDeep/{HalfUnstable,Witness8,ModelInd}`): 33046 / 33105 (Rules.Delta: clean v43
+# already exceeds its 33000, hence 34000), 48209 / 48867 (Ops.Norm), 26096 / 26754 (Generated.Norm).
 BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 34000,
            "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 49000}
 GENERATED_BUDGET = 27000

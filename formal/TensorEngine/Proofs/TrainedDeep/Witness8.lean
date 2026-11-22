@@ -1,12 +1,16 @@
 /- Non-vacuity witness, part 8: a Gaussian width-n member of `zero_last_half_unstable`'s class at the engine's
-   independent-end scales (branch multiplier depth^-1/2, blocks' step width^-1, depth-free). `cohNet`: widths and
-   block count ⌈N⌉ + 1, input and embedding 1, the blocks' first matrices N^(-1/2) Z with Z iid standard Gaussian
-   (`layA`), their second matrices zero at init and stepped once by -(1/m) 1 τ_lᵀ, τ_l the block's active set: Adam's
-   first step (ε = 0) with learning rate 1/m on the rank-one gradient 1 τ_lᵀ (`cohNet_base0`). Every block reads the
-   same normed stream u0, so its own change is -(mean relu of N^(-1/2) Z_l u0) 1: parallel across blocks. On the
-   event `cohEvent` (every block's mean relu above 1/64), of probability at least 1 - L exp(-m / 40)
-   (`cohEvent_compl_le`), the stream's change is unbounded (`cohNet_unbounded`), on every event of probability at
-   least 3/4 from N = 12800 on. The gradient is data: no loss or backward pass is formalised. -/
+   independent-end scales (branch multiplier depth^-1/2, blocks' step width^-1). `cohNet`: widths and block count
+   ⌈N⌉ + 1, input and embedding 1, the blocks' first matrices N^(-1/2) Z with Z iid standard Gaussian (`layA`), their
+   second matrices zero at init and stepped once by -(1/m) σ τ_lᵀ, σ the signs of the readout's Gaussian row and τ_l
+   the block's active set: Adam's first step (ε = 1, learning rate 2/m) on the rank-one gradient σ τ_lᵀ
+   (`cohNet_base0`). Every block reads the same normed stream u0, so its own change in the model is
+   -(mean relu of N^(-1/2) Z_l u0) σ: parallel across blocks. On every event of probability at least 3/4 from
+   N = 12800 on, the model's stream change is unbounded (`cohNet_unbounded`); the amplitude event `cohEvent` (every
+   block's mean relu above 1/64) fails with probability at most L exp(-m / 40) (`cohEvent_compl_le`).
+   The model evaluates each own change at the base stream: it drops ΔW times the relu's change through the moved
+   stream, so this is a statement about the model. The executed stepped network on this witness also grows
+   (numerical, `tests/test_claims_trained_deep.py`); with σ = 1, along the stream, it stays bounded while the model
+   grows. The gradient is data: no loss or backward pass is formalised. -/
 import TensorEngine.Proofs.TrainedDeep.HalfUnstable
 import TensorEngine.Proofs.TrainedDeep.HorthGauss
 import TensorEngine.Proofs.TrainedDeep.ReluTail
@@ -31,14 +35,17 @@ noncomputable def aPre (l : ℕ) (N : ℝ) (ω : Om N) : Fin (m N) → ℝ :=
 /-- Block l's active set. -/
 noncomputable def act (l : ℕ) (N : ℝ) (ω : Om N) (j : Fin (m N)) : ℝ := if 0 < aPre l N ω j then 1 else 0
 
+/-- The step's left factor: the signs of the readout's Gaussian row. -/
+noncomputable def sg (N : ℝ) (ω : Om N) (i : Fin (n N)) : ℝ := if 0 ≤ Zo N ⟨0, Nat.one_pos⟩ i ω then 1 else -1
+
 /-- The embedding: every entry 1, not trained. -/
 def layE1 : LinLayer Om n d0 :=
   { kf := fun _ => 1, sd := fun _ => 1, W0 := fun _ _ _ _ => 1, G := fun _ _ _ _ => 0, ΔW := fun _ _ _ _ => 0 }
 
-/-- Block l's second layer: zero at init, no grown part, the step -(1/m) 1 τ_lᵀ. -/
+/-- Block l's second layer: zero at init, no grown part, the step -(1/m) σ τ_lᵀ. -/
 noncomputable def layB0 (l : ℕ) : LinLayer Om n m :=
   { kf := fun _ => 1, sd := fun _ => 0, W0 := fun _ _ _ _ => 0, G := fun _ _ _ _ => 0,
-    ΔW := fun N ω _ j => -(1 / (m N : ℝ)) * 1 * act l N ω j }
+    ΔW := fun N ω i j => -(1 / (m N : ℝ)) * sg N ω i * act l N ω j }
 
 /-- The witness: `netH` with the embedding 1, zero second init matrices and their first sign step. -/
 noncomputable def cohNet : PNNet Om d0 n m d3 :=
@@ -76,16 +83,26 @@ theorem coh_da (j : Fin (m N)) : cohNet.da N ω l 0 j = 0 := by
   simp [PNNet.da, PNNet.bda, PNNet.chgAt, linChg, Ops.linear_apply, cohNet, layA, Hist.zero]
 
 /-- The witness's data: Gaussian first matrices; second matrices zero at init, no grown part, and the step
-    -(1/m) τ_l with τ_l the indicator of the block's positive preactivations. -/
+    -(1/m) σ τ_lᵀ, σ the readout row's signs and τ_l the indicator of the block's positive preactivations. -/
 theorem cohNet_data (i : Fin (n N)) (j : Fin (m N)) :
     (cohNet.Wa l).W0 N j i ω = N ^ (-(1 / 2 : ℝ)) * Za l N j i ω ∧ (cohNet.Wb l).W0 N i j ω = 0 ∧
       (cohNet.Wb l).G N ω i j = 0 ∧
-      (cohNet.Wb l).ΔW N ω i j = -(1 / (m N : ℝ)) * (if 0 < cohNet.a N ω l j then 1 else 0) := by
+      (cohNet.Wb l).ΔW N ω i j = -(1 / (m N : ℝ)) * (if 0 ≤ Zo N ⟨0, Nat.one_pos⟩ i ω then 1 else -1)
+        * (if 0 < cohNet.a N ω l j then 1 else 0) := by
   refine ⟨rfl, rfl, rfl, ?_⟩
   rw [coh_a]
-  show -(1 / (m N : ℝ)) * 1 * act l N ω j = _
-  rw [mul_one]
   rfl
+
+theorem sg_sq (i : Fin (n N)) : sg N ω i ^ 2 = 1 := by
+  unfold sg
+  split_ifs <;> norm_num
+
+theorem ms_sg : ms (n N) (sg N ω) = 1 := by
+  have h : (n N : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Nat.succ_ne_zero _)
+  simp [ms, Ops.meanSquare_eq, sg_sq, h]
+
+theorem measurable_sg (i : Fin (n N)) : Measurable fun ω : Om N => sg N ω i :=
+  Measurable.ite (measurableSet_le measurable_const (measurable_Zo N _ i)) measurable_const measurable_const
 
 /-- Block l's amplitude: the mean relu of its preactivation. -/
 noncomputable def amp : ℝ := 1 / (m N : ℝ) * ∑ j, Ops.relu (aPre l N ω j)
@@ -246,8 +263,8 @@ theorem cohEvent_compl_le_quarter (hN : 12800 ≤ N) : (volume : Measure (Om N))
 
 /-! ### the stream's change is unbounded -/
 
-theorem coh_own (i : Fin (n N)) : cohNet.ownFam N l ω i = amp N ω l * (-1) := by
-  have h := (cohNet.own_of_zero_last (N := N) (ω := ω) (l := l) (η := 1 / (m N : ℝ)) (σ := fun _ => 1)
+theorem coh_own (i : Fin (n N)) : cohNet.ownFam N l ω i = amp N ω l * (-sg N ω i) := by
+  have h := (cohNet.own_of_zero_last (N := N) (ω := ω) (l := l) (η := 1 / (m N : ℝ)) (σ := sg N ω)
     (τ := act l N ω) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)).2
   rw [h, coh_amp]
 
@@ -281,12 +298,19 @@ theorem cohNet_unbounded {E' : ∀ N, Set (Om N)} (hE : ∀ N, MeasurableSet (E'
   have hEm : ∀ N, MeasurableSet (E N) := fun N => (hE N).inter (measurableSet_cohEvent N)
   have hreg : ∀ (F : ∀ N, Set (Om N)), (∀ N, MeasurableSet (F N)) → ∀ N : ℝ,
       PoolReg (F N) (Lb N) (cohNet.ownFam N) := fun F hF N l _ i => by
-    have e : (fun ω : Om N => cohNet.ownFam N l ω i) = fun ω => amp N ω l * (-1) := funext fun ω => coh_own ω i
+    have e : (fun ω : Om N => cohNet.ownFam N l ω i) = fun ω => amp N ω l * (-sg N ω i) :=
+      funext fun ω => coh_own ω i
     rw [e]
-    exact ((memLp_amp l).mul_const _).indicator (hF N)
+    refine ((memLp_amp l).mono ((measurable_amp N l).mul (measurable_sg N i).neg).aestronglyMeasurable
+      (ae_of_all _ fun ω => ?_)).indicator (hF N)
+    have h1 : |sg N ω i| = 1 := by
+      unfold sg
+      split_ifs <;> norm_num
+    show ‖amp N ω l * -sg N ω i‖ ≤ ‖amp N ω l‖
+    rw [Real.norm_eq_abs, Real.norm_eq_abs, abs_mul, abs_neg, h1, mul_one]
   have hprop : ∀ (F : ∀ N, Set (Om N)) (N : ℝ), PoolReg (F N) (Lb N) (cohNet.propFam N) := fun F N l _ i => by
     have e : (fun ω : Om N => cohNet.propFam N l ω i) = fun _ => 0 := funext fun ω => congrFun
-      (cohNet.own_of_zero_last (N := N) (ω := ω) (l := l) (η := 1 / (m N : ℝ)) (σ := fun _ => 1)
+      (cohNet.own_of_zero_last (N := N) (ω := ω) (l := l) (η := 1 / (m N : ℝ)) (σ := sg N ω)
         (τ := act l N ω) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)).1 i
     rw [e]
     simp
@@ -300,14 +324,12 @@ theorem cohNet_unbounded {E' : ∀ N, Set (Om N)} (hE : ∀ N, MeasurableSet (E'
   have hz : ∀ (F : ∀ N, Set (Om N)) (N : ℝ), EQT F (fun N ω => cohNet.ss N ω 0) N = 0 := fun F N => by
     simp only [EQT, coh_ss0, ms_zero', Set.indicator_zero, integral_zero]
   have hmain := zero_last_half_unstable (M := cohNet) (Lb := Lb) (E := E) (η := fun N => 1 / (m N : ℝ))
-    (κmin := 1 / 64) (s0 := 1 / 2) (k0 := 1) (N0 := 12800) (σ := fun _ _ _ => 1) (τ := fun N l ω => act l N ω)
+    (κmin := 1 / 64) (s0 := 1 / 2) (k0 := 1) (N0 := 12800) (σ := fun N ω => sg N ω) (τ := fun N l ω => act l N ω)
     (fun N _ => hreg E hEm N) (fun N _ => hIL E hEm N)
     (fun N _ => by simp only [coh_ss0, ms_zero', Set.indicator_zero]; exact integrable_zero _ _ _)
-    (fun N _ => (integrable_const _).indicator (hEm N))
+    (fun N _ => by simp only [ms_sg]; exact (integrable_const (1 : ℝ)).indicator (hEm N))
     (fun N hN => by
-      have e1 : (fun _ : Om N => ms (n N) (fun _ : Fin (n N) => (1 : ℝ))) = 1 := by
-        funext ω
-        simp [ms, Ops.meanSquare_eq, n_ne N]
+      have e1 : (fun ω : Om N => ms (n N) (sg N ω)) = 1 := funext fun ω => ms_sg N ω
       rw [e1, integral_indicator_one (μ := (volume : Measure (Om N))) (hEm N)]
       have h1 := probReal_compl_eq_one_sub (μ := (volume : Measure (Om N))) (hEm N)
       have h2 : (volume : Measure (Om N)).real (E N)ᶜ
@@ -360,17 +382,17 @@ theorem cohNet_not_changeR {E' : ∀ N, Set (Om N)} (hE : ∀ N, MeasurableSet (
 
 /-! ### the base hypotheses at the independent end's scales -/
 
-/-- **The witness satisfies `PNBase0` with the blocks' learning-rate scale width^-1 (depth-free) and the branch
-    multiplier depth^-1/2**: sizes, init scales, and Adam's step form (one step, ε = 0, learning rate 1/m on the
-    second layers' gradient 1 τ_lᵀ, 0 elsewhere). -/
+/-- **The witness satisfies `PNBase0` with the blocks' learning-rate scale width^-1 and the branch multiplier
+    depth^-1/2**: sizes, init scales, and Adam's step form (one step, ε = 1, learning rate 2/m on the second layers'
+    gradient σ τ_lᵀ, 0 elsewhere). -/
 theorem cohNet_base0 : PNBase0 cohNet Lb A r (PreNorm.width (-1)) (PreNorm.depth (-1/2)) := by
   have up0 : ∀ e : Exp, Upper A r (fun N => (fun _ : ℝ => (0 : ℝ)) N ^ 2) e := fun e => ⟨0, fun N _ => by simp⟩
   have hsd : Upper A r (fun N => ((fun N : ℝ => N ^ (-(1 / 2 : ℝ))) N) ^ 2) (PreNorm.width (-1/2)) :=
     upper_rpow_sq (-(1 / 2)) _ (by rw [val_width]; push_cast; ring)
   have hso : Upper A r (fun N => ((fun N : ℝ => N ^ (-1 : ℝ)) N) ^ 2) (PreNorm.width (-1)) :=
     upper_rpow_sq (-1) _ (by rw [val_width]; push_cast; ring)
-  have hmB : Upper A r (fun N => (1 / (m N : ℝ)) ^ 2) (PreNorm.width (-1)) := by
-    refine ⟨1, fun N hN => ?_⟩
+  have hmB : Upper A r (fun N => (2 / (m N : ℝ)) ^ 2) (PreNorm.width (-1)) := by
+    refine ⟨4, fun N hN => ?_⟩
     have hN0 : (0 : ℝ) < N := by linarith
     have hm : N ≤ (m N : ℝ) := by
       simp only [m, n, Nat.cast_add, Nat.cast_one]
@@ -380,21 +402,23 @@ theorem cohNet_base0 : PNBase0 cohNet Lb A r (PreNorm.width (-1)) (PreNorm.depth
       push_cast
       rw [show (2 : ℝ) * -1 = -(2 : ℝ) by ring, Real.rpow_neg hN0.le]
       norm_num
-    show (1 / (m N : ℝ)) ^ 2 ≤ 1 * N ^ (2 * val A r (PreNorm.width (-1)))
-    rw [e1, one_mul, one_div, inv_pow]
-    exact inv_anti₀ (by positivity) (pow_le_pow_left₀ hN0.le hm 2)
+    show (2 / (m N : ℝ)) ^ 2 ≤ 4 * N ^ (2 * val A r (PreNorm.width (-1)))
+    rw [e1, div_pow, div_eq_mul_inv]
+    have := inv_anti₀ (by positivity : (0 : ℝ) < N ^ 2) (pow_le_pow_left₀ hN0.le hm 2)
+    linarith
   have hadam : PNAdam cohNet A r (PreNorm.width (-1)) := by
-    refine ⟨0, 1 / 2, 0, 1, fun _ _ => 0, fun _ _ => 0, fun _ N => 1 / (m N : ℝ), fun _ _ => 0, fun _ => 0,
-      fun _ => 0, fun N => 1 / (m N : ℝ), fun _ => 0, le_rfl, by norm_num, by norm_num, by norm_num, le_rfl, le_rfl,
+    refine ⟨0, 1 / 2, 1, 1, fun _ _ => 0, fun _ _ => 0, fun _ N => 2 / (m N : ℝ), fun _ _ => 0, fun _ => 0,
+      fun _ => 0, fun N => 2 / (m N : ℝ), fun _ => 0, le_rfl, by norm_num, by norm_num, by norm_num, zero_le_one,
+      le_rfl,
       fun s _ _ N => ⟨by simp, by simp, by rw [abs_of_nonneg (by positivity)], by simp⟩,
       adamStep_zero layE1 (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) _ _ _ _,
       fun l => adamStep_zero (layA Hist.zero l) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) _ _ _ _,
-      fun l => ⟨fun N ω _ j _ => act l N ω j, fun N ω i j => ?_, fun N ω i j => by simp [cohNet, layB0]⟩,
+      fun l => ⟨fun N ω i j _ => sg N ω i * act l N ω j, fun N ω i j => ?_, fun N ω i j => by simp [cohNet, layB0]⟩,
       adamStep_zero (layO Hist.zero) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) _ _ _ _, up0 _, up0 _, hmB, up0 _⟩
     rw [adamDir_frozen le_rfl (by norm_num) (by norm_num) (by norm_num) le_rfl]
-    show -(1 / (m N : ℝ)) * 1 * act l N ω j = _
-    unfold act
-    split_ifs <;> simp
+    show -(1 / (m N : ℝ)) * sg N ω i * act l N ω j = _
+    unfold sg act
+    split_ifs <;> norm_num
   have hf : ∀ N : ℝ, (fun ω : Om N => fun j => cohNet.f (Lb N) N ω j) = fun _ => u0 N := fun N =>
     funext fun ω => coh_f N ω (Lb N)
   exact

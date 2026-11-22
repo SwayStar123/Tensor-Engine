@@ -19,8 +19,6 @@ import pytest
 
 from tensor_engine import ADAM, Assumptions, Coherence, DerivationError, Mono, derive_for, parameterize
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
-from tensor_engine.solve import MAX_STREAM_ITERATIONS
-from .lean_runner import requires_lean
 from .patching import patch_depth_coherence
 from .prenorm_scaffolding import PrenormStack, adam_rules, derive_adam, loglog_slope, mean_square
 
@@ -83,33 +81,39 @@ def test_independent_end_scales_are_the_derived_rules():
     assert final_values(prenorm_mlp_stack(None), ADAM, INDEPENDENT_END)["res"] == [Mono(), None, None, Mono(), Mono()]
 
 
-@requires_lean
-def test_independent_end_evaluation_is_the_lean_models():
-    """`PreNorm.opsInd` evaluates (`rulecheck`'s `sweep_builtin`) to the evaluation `derive_for` ends with at the
-    independent end, tensor by tensor."""
-    from .lean_runner import build_exe, run_exe
-    from .rulecheck_differential_shared import _parse_opt, final_values
-    (answer,) = run_exe(build_exe("rulecheck"),
-                        [f"sweep_builtin name=prenorm_stack_ind_adam strict=0 cap={MAX_STREAM_ITERATIONS}"])
-    assert answer.startswith("ok "), answer
-    fields = dict(tok.split("=", 1) for tok in answer[3:].split(" "))
-    lean = [[_parse_opt(v) for v in t.split("~")] for t in fields["vals"].split(";")]
-    assert lean == list(final_values(prenorm_mlp_stack(None), ADAM, INDEPENDENT_END).values())
+def _coh_witness(L, seed, readout_signs=True):
+    """`Witness.cohNet` at N = L - 1 (width = depth = L, k = N^-1/2): input and embedding 1, first matrices N^-1/2 Z,
+    second matrices 0 stepped by -(1/m) sigma tau_l^T (sigma: the readout row's signs, or 1). The smallest block
+    amplitude, the model's ms(s_L) (each own change at the base stream) and the stepped network's ms(x_L - x_0)."""
+    rng = np.random.default_rng(seed)
+    N, k = L - 1, (L - 1) ** -0.5
+    norm = lambda x: x / np.sqrt(np.mean(x ** 2) + 1)                    # noqa: E731
+    x0 = np.ones(L)
+    sigma = np.where(rng.standard_normal(L) >= 0, 1.0, -1.0) if readout_signs else np.ones(L)
+    s, x, amps = np.zeros(L), x0.copy(), []
+    for _ in range(L):
+        Wa = N ** -0.5 * rng.standard_normal((L, L))
+        a = Wa @ norm(x0)
+        dW = -np.outer(sigma, a > 0) / L
+        amps.append(np.maximum(a, 0).mean())
+        s += k * dW @ np.maximum(a, 0)
+        x += k * dW @ np.maximum(Wa @ norm(x), 0)
+    return min(amps), mean_square(s), mean_square(x - x0)
 
 
 def test_independent_end_witness_stream_grows_with_depth():
-    """The witness `cohNet` of `prenorm_independent_end_coherent_own` (width = depth = L, first matrices L^-1/2 Z, every
-    block reading the normed all-ones stream, own change -(mean relu) 1, branch multiplier L^-1/2): every block's
-    amplitude is above the event's 1/64 and ms(s_L) = (sum_l amp_l)^2 / L grows like L."""
-    rng = np.random.default_rng(0)
+    """The witness of `prenorm_independent_end_coherent_own`, stepped and run forward: every block's amplitude is above
+    the event's 1/64; the model's ms(s_L) grows like L (the Lean lower bound's rate, k^2 X_own with k^2 L = 1); the
+    executed stream change grows with it (at least half the model's). With the step along the stream (sigma = 1) the
+    executed change stays below 1 while the model's is the same: what the model's base-point own change drops."""
     depths = (32, 64, 128, 256)
-    change = []
-    for L in depths:
-        u0 = np.full(L, 2 ** -0.5)
-        amp = np.array([np.maximum(L ** -0.5 * rng.standard_normal((L, L)) @ u0, 0).mean() for _ in range(L)])
-        assert amp.min() > 1 / 64, (L, amp.min())
-        change.append(amp.sum() ** 2 / L)
-    assert abs(loglog_slope(depths, change) - 1) < 0.1, change
+    rows = [np.mean([_coh_witness(L, seed) for seed in range(2)], axis=0) for L in depths]
+    amp, model, executed = (np.array(column) for column in zip(*rows))
+    assert amp.min() > 1 / 64, amp
+    assert abs(loglog_slope(depths, model) - 1) < 0.15, model
+    assert np.all(executed > 0.5 * model) and loglog_slope(depths, executed) > 0.7, (model, executed)
+    along = [_coh_witness(L, 0, readout_signs=False) for L in depths]
+    assert all(executed < 1.05 and model > 2 for _, model, executed in along), along
 
 
 def _measure(n, L, alpha, seeds=2, steps=3, tied=False):

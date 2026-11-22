@@ -63,10 +63,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.init_forward_factors", "Rules.TrainedDeep.horth_of_flipLaw", "Rules.TrainedDeep.horth_of_gauss",
     "Rules.TrainedDeep.PNHDepthAdd.toHDepth",
     # the independent end with coherent own changes
-    "Rules.PreNorm.evaluate_ind_aligned_eq", "Rules.TrainedDeep.pool_gram", "Rules.TrainedDeep.stream_change_ge",
-    "Rules.TrainedDeep.PNNet.ms_db_prop_le", "Rules.TrainedDeep.zero_last_half_unstable",
-    "Rules.TrainedDeep.stdPi_relu_tail", "Rules.TrainedDeep.Witness.amp_tail",
-    "Rules.TrainedDeep.Witness.cohNet_unbounded",
+    "Rules.TrainedDeep.PNHDepth.toAdd",
 )
 
 _SEMANTICS = (
@@ -648,50 +645,35 @@ PRENORM_INDEPENDENT_END_COHERENT_OWN = Claim(
     name="prenorm_independent_end_coherent_own",
     conditional_on=(DEPTH_SUM,),
     witness=History.DRAW_DEPENDENT,
-    used_by=("No rule reads it: research on the independent end of `depth_law.depth_factors` under Adam. What it "
-             "checks of the engine is the evaluation solve.derive_for ends with on the pre-norm stack at "
-             "`Assumptions(depth_coherence=Coherence.INDEPENDENT)` (branch multiplier depth^-1/2 derived, hidden lr "
-             "depth-free, the final stream's change depth^0), which the Lean model reproduces (`PreNorm.opsInd`, "
-             "`sweep_builtin prenorm_stack_ind_adam`): that evaluation is not an upper bound on the model `PNNet` "
-             "when the blocks' own changes are coherent"),
-    statement=("The independent reading of a depth-free own channel is unsafe when the own changes are coherent. "
-               "Model, event and quantities as `prenorm_adam_trained_alpha_half` (`PNNet`; E[1_E ms] on an event E). "
-               "The stream's change is s_L - s_0 = k sum_l (prop_l + own_l): prop_l block l's change through its "
-               "init maps (HDEPTH's channel), own_l = shared + local + prop_grown, the channels "
-               "`rules.depth_coherence` reads with the stated depth coherence. X_own = sum_{l != l'} E[1_E <own_l, "
-               "own_l'>/n]. "
-               "(1) `half_unstable`: under HDEPTH's additive form `PNHDepthAdd` (k^2 E[1_E ms sum_{l<j} prop_l] <= "
-               "R(N) = O(1)), with the two families' entries in L^2 on E, if k^2 X_own is unbounded along the sizes "
-               "then no constant bounds E[1_E ms s_L] and E[1_E ms s_0] (from k^2 X_own / 2 - R <= E[1_E ms(s_L - "
-               "s_0)], `stream_change_ge`: the Gram identity Q = D + X of claims.EQUICORRELATED_SUM and two "
-               "parallelogram steps). The unboundedness of k^2 X_own is the hypothesis; the theorem is one step from "
-               "it. (2) `PNHDepth.toAdd`: under a pre-norm each prop change reads a normed vector, ms prop_l <= 36 "
-               "gB (gA + tA) whatever the stream's change, so with the layers' gains on E (`Gs`, step and grown gains "
-               "O(1)), eps >= 0 and k^2 L = O(1), `PNHDepth` gives `PNHDepthAdd`; the alpha = 1/2 gains "
-               "L (sA + tA + sB + tB) = O(1) of `hdepth_of_flow` are not used (they fail for a depth-free step). "
-               "(3) The engine's computation: the Lean model's evaluation of the stack at the independent end "
-               "(`PreNorm.opsInd`: `Assumptions.depth_coherence` independent, branch multiplier depth^-1/2, the "
-               "blocks' steps width^-1) gives every change exponent 0, the final stream's accumulated change "
-               "included (entry 7); the differential test checks it equal to solve.derive_for's own. With the default "
-               "coherent reading the same scales have no evaluation (`evaluate_ind_aligned_eq`). "
-               "(4) A Gaussian member (`Witness.cohNet`, widths and block count ceil(N) + 1): input and embedding 1, "
-               "first matrices N^-1/2 Z with Z iid standard Gaussian, second matrices zero at init and stepped once "
-               "by -(1/m) 1 tau_l^T, tau_l the indicator of the block's positive preactivations: Adam's first step "
-               "(eps = 0, learning rate 1/m) on the rank-one gradient 1 tau_l^T, so `PNBase0` holds with the "
-               "independent end's scales (blocks' learning rate width^-1, branch multiplier depth^-1/2). There "
-               "prop = 0 and own_l = -(mean relu of block l's preactivation) 1: parallel. The amplitude event (every "
-               "block's mean relu above 1/64) fails with probability at most L exp(-m/40) (the lower tail of a mean "
-               "relu of m Gaussians, a union bound over the blocks; below 1/4 from N = 12800 on this ray, where "
-               "m = L), and for every measurable event E' with P(E'^c) <= 1/4 from N = 12800 on (the whole space "
-               "included) the model's stream entry is not bounded by entry 7 of the evaluation: no constant bounds "
-               "E[1_E' ms s_L]. "
-               "Scope: the model's channel decomposition, not the executed network. The rank-one gradient is data "
-               "of the witness (a function of the init draw); no loss or backward pass is formalised, and the "
-               "embedding, the first matrices and the readout are not stepped. On the witness's class prop = 0, so "
-               "HDEPTH holds with R = 0 and (1)'s HDEPTH hypothesis is exercised by no instance with prop != 0: that "
-               "needs HDEPTH for depth-free forcings, which `hdepth_of_flow` does not give. Not covered: the "
-               "alpha = 1/2 rule of `prenorm_adam_trained_alpha_half` (own changes depth^-1/2, k^2 X_own bounded), "
-               "more than one step, an instance at the operator-norm event `PNEvent`."),
+    used_by=("No rule reads it: research on the independent end of `depth_law.depth_factors` under Adam. It checks "
+             "that the evaluation solve.derive_for ends with at `Coherence.INDEPENDENT` (`PreNorm.opsInd`, "
+             "`sweep_builtin prenorm_stack_ind_adam`) is not an upper bound on the model `PNNet` with coherent own "
+             "changes"),
+    statement=("In the model `PNNet`, the independent reading of a depth-free own channel is unsafe when the own "
+               "changes are coherent. Model and quantities as `prenorm_adam_trained_alpha_half`; the stream's change "
+               "is k sum_l (prop_l + own_l), prop_l through block l's init maps (HDEPTH's channel), own_l = shared + "
+               "local + prop_grown. "
+               "(1) `half_unstable`: under `PNHDepthAdd`, if k^2 times the own changes' pooled off-diagonal cross "
+               "sum is unbounded along the sizes, no constant bounds E[1_E ms s_L] and E[1_E ms s_0]; the "
+               "unboundedness is the hypothesis, one Gram identity from the conclusion (`PNHDepth.toAdd`, with no "
+               "instance: under a pre-norm with O(1) gains and k^2 L = O(1), `PNHDepth` gives `PNHDepthAdd`). "
+               "(2) The Lean model's evaluation at the independent end (`PreNorm.opsInd`: branch multiplier "
+               "depth^-1/2, the blocks' steps width^-1) gives the final stream's change exponent 0 (entry 7), equal "
+               "to solve.derive_for's by the differential test. "
+               "(3) `Witness.cohNet` (widths and block count ceil(N) + 1): input and embedding 1, first matrices "
+               "N^-1/2 Z Gaussian, second matrices zero at init and stepped by -(1/m) sigma tau_l^T, sigma the signs "
+               "of the readout's Gaussian row, tau_l the block's active set: Adam's first step (eps = 1, learning "
+               "rate 2/m) on the gradient sigma tau_l^T, so `PNBase0` holds at (2)'s scales (upper bounds: the "
+               "second matrices' init is 0, only they are stepped; on this ray width = depth). Every block's mean "
+               "relu is above 1/64 off an event of probability at most L exp(-m/40) (below 1/4 from about N = 300; "
+               "the Lean proof uses 12800), and on every measurable event of probability at least 3/4 from "
+               "N = 12800 on the model's stream entry is not bounded by entry 7. "
+               "Scope: the model evaluates each own change at the base stream and drops dW times the relu's change "
+               "through the moved stream, so this is about the model, not the executed network. The executed "
+               "stepped witness grows too (numerical: ms(x_L - x_0) 4.7 / 18 / 34 against the model's 5.2 / 21 / 41 "
+               "at L = 64 / 256 / 512); with sigma = 1, along the stream, it stays below 1 while the model grows. "
+               "The gradient is data of the witness: no loss or backward pass is formalised. prop = 0 on the "
+               "witness, so HDEPTH is exercised by no instance with prop != 0. One step only."),
     terms=(),
     lean_identity=f"""({_POOLED}
   (∀ N : ℝ, 1 ≤ N → Rules.TrainedDeep.PoolReg (E N) (Lb N) (M.propFam N)) →
@@ -703,25 +685,20 @@ PRENORM_INDEPENDENT_END_COHERENT_OWN = Claim(
     B ≤ M.kres N ^ 2 * Rules.TrainedDeep.poolX (E N) (Lb N) (M.ownFam N) (M.ownFam N)) →
   ¬ (∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → Rules.TrainedDeep.EQT E (fun N ω => M.ss N ω (Lb N)) N ≤ C ∧
     Rules.TrainedDeep.EQT E (fun N ω => M.ss N ω 0) N ≤ C)) ∧
-({_POOLED}
-  ∀ (uS : ℝ) (gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ),
-  Rules.TrainedDeep.Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO → uS ≤ 0 → 0 ≤ M.eps →
-  Rules.TrainedDeep.UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0 →
-  Rules.TrainedDeep.PNHDepth M Lb E → Rules.TrainedDeep.PNHDepthAdd M Lb E) ∧
 Rules.EvaluatesTo 1 Rules.PreNorm.opsInd Rules.PreNorm.valsInd ∧
 Rules.PreNorm.valsInd[7]? = some (Rules.Exp.one, none, none, some Rules.Exp.one, some Rules.Exp.one) ∧
 Rules.TrainedDeep.PNBase0 {_W}.cohNet {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1/2)) ∧
 (∀ (N : ℝ) (ω : {_W}.Om N) (l : ℕ) (i : Fin ({_W}.n N)) (j : Fin ({_W}.m N)),
   ({_W}.cohNet.Wa l).W0 N j i ω = N ^ (-(1 / 2 : ℝ)) * {_W}.Za l N j i ω ∧ ({_W}.cohNet.Wb l).W0 N i j ω = 0 ∧
     ({_W}.cohNet.Wb l).G N ω i j = 0 ∧
-    ({_W}.cohNet.Wb l).ΔW N ω i j = -(1 / ({_W}.m N : ℝ)) * (if 0 < {_W}.cohNet.a N ω l j then 1 else 0)) ∧
+    ({_W}.cohNet.Wb l).ΔW N ω i j = -(1 / ({_W}.m N : ℝ)) * (if 0 ≤ {_W}.Zo N ⟨0, Nat.one_pos⟩ i ω then 1 else -1)
+      * (if 0 < {_W}.cohNet.a N ω l j then 1 else 0)) ∧
 (∀ N : ℝ, 1 ≤ N → (volume : Measure ({_W}.Om N)).real ({_W}.cohEvent N)ᶜ
   ≤ ({_W}.Lb N : ℝ) * Real.exp (-(({_W}.m N : ℝ) / 40))) ∧
 (∀ E' : ∀ N, Set ({_W}.Om N), (∀ N, MeasurableSet (E' N)) →
   (∀ N : ℝ, 12800 ≤ N → (volume : Measure ({_W}.Om N)).real (E' N)ᶜ ≤ 1 / 4) →
   ∃ v, Rules.PreNorm.valsInd[7]? = some v ∧ ¬ (Rules.ChangeR {_W}.A {_W}.r ({_W}.cohNet.q E' {_W}.Lb 7) v))""",
 )
-
 
 CLAIMS: tuple[Claim, ...] = (PRENORM_PROP_ALPHA, PRENORM_ADAM_TRAINED_ALPHA_ONE, PRENORM_ADAM_TRAINED_ALPHA_HALF,
                              PRENORM_STREAM_UNIFORM_ALPHA_ONE, PRENORM_STREAM_UNIFORM_ALPHA_HALF,

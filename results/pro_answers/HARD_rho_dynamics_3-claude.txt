@@ -257,7 +257,89 @@ attention/ATTN3.md (a 25-row table maps every round-2 claim to kept / restated /
 4. Target 4: Lean
 -----------------
 
-LEAN_SECTION_PLACEHOLDER
+Files against origin/cl-train-v43 (1374 lines added): new formal/TensorEngine/Proofs/TrainedDeep/{StreamGram,
+HalfUnstable (rewritten), ReluTail, ModelInd, Witness8}.lean and formal/TensorEngine/Rules/PreNormInd.lean; edits
+to Rules/Protocol.lean (a `rulecheck` builtin), Proofs/TrainedDeep.lean, tensor_engine/claims/trained_deep.py
+(claim `prenorm_independent_end_coherent_own`), the regenerated Generated/ and Axioms/TrainedDeep.lean,
+tests/test_claims_trained_deep.py, tests/rulecheck_differential_shared.py, tests/test_lean_import_graph.py,
+docs/formalization.md (4 lines). Round 2's `prenorm_half_unstable_coherent_own`, `zlNet`, `stream_proj_ge` are gone.
+Build line (Lean author; orchestrator on the final tree):
+    LEAN_NUM_THREADS=3 python tools/lean_cache.py build        -> Build completed successfully (6359 jobs).
+#print axioms (final build):
+    'TensorEngine.prenorm_independent_end_coherent_own_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+    'TensorEngine.Rules.TrainedDeep.PNHDepth.toAdd' depends on axioms: [propext, Classical.choice, Quot.sound]
+No sorry, no native_decide, no new axiom (grep; reviewer). The six new files also elaborate from source. Not run:
+`--no-cache`.
+
+4.1 The claim. "In the model `PNNet`, the independent reading of a depth-free own channel is unsafe when the own
+    changes are coherent." Conjuncts (generated statement):
+    (1) `half_unstable`: under `PNHDepthAdd` (v43's additive HDEPTH) and L2 regularity, if k^2 X_own (the scaled
+        pooled off-diagonal sum of the own changes) is unbounded along the sizes, no constant bounds the model's
+        stream at depth L and at 0. No `hP`, no "literal body of hdepth".
+    (2) the engine tie: `EvaluatesTo 1 PreNorm.opsInd PreNorm.valsInd` (by `decide +kernel`) with the stream-change
+        entry `valsInd[7]` at exponent 0. `opsInd` is the Lean rule model at the INDEPENDENT end; the new builtin
+        `sweep_builtin prenorm_stack_ind_adam` makes the `rulecheck` exe's answer equal the Python derivation's
+        (`derive_for(prenorm_mlp_stack(None), ADAM, Assumptions(depth_coherence=Coherence.INDEPENDENT))`: res L^-1/2,
+        hidden lr n^-1 with no depth factor), the same kind of tie `prenorm_stack_half_adam` uses. This route does
+        not use the alpha = 1/2 gains.
+    (3)-(5) the witness `Witness.cohNet` (v43's witness space, n = m = L = ceil(N) + 1): first matrices N^-1/2 Z with
+        Z iid Gaussian; second matrices zero at init and stepped once by -(1/m) sigma tau_l^T, sigma the signs of the
+        readout's Gaussian row, tau_l the block's active set; it satisfies `PNBase0 ... (width (-1)) (depth (-1/2))`
+        with Adam eps = 1, lr 2/m (no 0/0); P(some block's mean relu <= 1/64) <= L exp(-m/40).
+    (6) for every measurable event of probability >= 3/4 from N = 12800 on, the model's stream entry of `cohNet` is
+        not bounded by the evaluation's entry 7: one Lean statement connecting `valsInd[7]` to the violation.
+    Extra: `PNHDepth.toAdd`: under a pre-norm, `PNHDepth` gives `PNHDepthAdd` from the operator-norm event and
+    k^2 L = O(1) (each prop change reads a normed vector). It has no instance and the claim does not use it.
+    `terms = ()`, `bounds` undeclared, `used_by` "No rule reads it: research on the independent end ...": the
+    conclusion is a refutation, and no rule reads it. It moves no coefficient. It shows that the assumption the
+    engine already lists at that end (`asserted depth coherence`) is load-bearing; it finds no engine error.
+
+4.2 Statement quality bar (docs/cloud_tasks.md:44-56). The independent reviewer's table, with its two must-fix
+    rows updated after the fixes; the full table is in the PR body and lean/ of the appendix.
+    - `half_unstable`: bounds the model along sizes. All the content is the hypothesis "k^2 X_own unbounded" (false
+      at the alpha = 1/2 rule, as it must be). `PNHDepthAdd` is unproved for a depth-free step. Only instance:
+      `cohNet`, where prop = 0, so HDEPTH's content is never exercised.
+    - `cohNet`: nondegenerate under the bar: random through Z_a (L m n coordinates) and the readout signs, width
+      ceil(N) + 1. Limits: the ray is width = depth; the embedding is constant (not `PNIsGauss`); the rank-one step
+      is DATA (no loss, no backward pass; for a zero last map the true first sign step has left factor
+      sign(delta), common to the blocks: taking it to be the readout signs is prose).
+    - the tail bound: below 1 from N ~ 220 and below 1/4 from N ~ 290 (reviewer's figures); only the Lean route
+      needs 12800. Loose, not astronomical.
+    - MODEL ONLY. The model drops dW times the relu's change through the moved stream. The reviewer found that on
+      the first-submitted witness (sigma = 1, stream starting at +1) that dropped term is the whole dynamics: the
+      executed network stays bounded while the model grows. After the fix (sigma = readout signs) the executed
+      stream change grows with the model's: NUMERICAL, 3-seed means, executed / model = 2.72 / 2.76, 4.71 / 5.15,
+      9.18 / 10.5, 18.2 / 20.7, 34.4 / 41.2 at L = 32, 64, 128, 256, 512; with sigma = 1 the executed value stays
+      at 0.79-1.00. The new test asserts both. Growth of the executed network is not proved.
+4.3 The referee's seven before-merge items: 1 (rebase, regenerate, budgets, imports) met; 2 (restated on
+    `PNHDepth` / `PNHDepthAdd`, no `hP`) met; 3 (Gaussian width-n witness) met after the fixes, with the limits
+    above; 4 (engine computation or "no rule reads it") met by the second branch plus the builtin tie; 5 (headline)
+    met; 6 (`stream_proj_ge` removed) met; 7 (`__pycache__`) met.
+    The referee's bridge item 3 (`hdepth_of_flow`): no bridge exists for this regime, precisely because
+    `hdepth_of_flow` needs the alpha = 1/2 gains (`hLU`: own forcings O(1/L)), under which k^2 X_own is bounded and
+    the claim's hypothesis is false. A prop != 0 Gaussian instance needs a new HDEPTH derivation for depth-free
+    forcings under a pre-norm; `PNHDepth.toAdd` is the only step of it done.
+4.4 Tests (final tree, full build, nothing deselected; `python -m pytest -n 2 --dist loadfile` on test_claims.py,
+    test_claims_trained_deep.py, test_claims_trained_deep_sym.py, test_lean_imports.py, test_lean_import_graph.py,
+    test_formalization_map.py): `7 failed, 482 passed in 259.15s (0:04:19)`.
+    - six failures in tests/test_formalization_map.py (five `KeyError: 'kappa limit readout'`, one `'selected_rms'`):
+      they fail on a clean v43 worktree too (reviewer's run);
+    - one in test_lean_import_graph.py::test_project_imports_are_what_modules_use, on `Proofs.Fixpoint.Defs`, which
+      this change does not touch: attribution by diff only, not run on clean v43.
+    tests/test_claims_trained_deep.py alone (orchestrator): `8 passed in 7.04s`.
+    `python tools/lean_imports.py --write`: no change; exits 1 on that same Fixpoint line.
+    Budget: clean v43 already measures `Rules.Delta` = 33046 against its budget 33000; this tree is 33105 and
+    raises the budget to 34000 in tests/test_lean_import_graph.py. That hunk is the train's to own: drop it if the
+    train fixes its baseline first.
+    Not run: `--no-cache`; the full pytest; the rulecheck differential suites that consume the new builtin entry.
+4.5 Review status and merge readiness. First submission: reviewed independently: "fit for a draft PR; not fit to
+    merge" (four must-fixes). The fixes are in; the revision was rebuilt and its tests rerun by the orchestrator;
+    see the note at the end of this section for the re-review. docs/formalization_map.md is untouched (train-only).
+    Still short of a merge by the repo's own rules: HDEPTH unexercised with prop != 0; the step is data; no
+    numerical conformance beyond the new witness test.
+4.6 Draft PR: opened against cl-train-v43 from this branch, with the statement-quality table. The branch also
+    carries the three answers and their appendices under results/ (force-added; results/ is gitignored), because
+    this session may push one branch only: the PR's code diff is the 15 files listed above.
 
 5. Withdrawn or corrected from round 2 (the referee's verdicts, accepted)
 -------------------------------------------------------------------------

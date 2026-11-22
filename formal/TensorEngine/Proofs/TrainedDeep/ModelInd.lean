@@ -15,10 +15,4 @@ abbrev valsInd : List ChangeVal := valsAligned
 theorem evaluates_ind : EvaluatesTo 1 opsInd valsInd :=
   evaluatesTo_of_run (S := [("stream", (some Exp.one, some Exp.one))]) (k := 2) (by decide +kernel)
 
-/-- The same scales read with the default coherent own channels have no evaluation. -/
-theorem evaluate_ind_aligned_eq :
-    evaluateStreams true (opsWith "independent" (-1/2) (width (-1))) (inputVals 1) MAX_STREAM_ITERATIONS [] 0
-      = none := by
-  decide +kernel
-
 end TensorEngine.Rules.PreNorm
