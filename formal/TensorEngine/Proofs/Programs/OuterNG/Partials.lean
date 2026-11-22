@@ -874,7 +874,52 @@ theorem readout_partials {M d K : ℕ} (P : ScalarProgram M d) (hs : SmoothPrefi
     {f : (Fin (K + K) → ℝ) → ℝ} (hf : PolySmooth f) (m : ℕ → ℝ) :
     ParamTame m (fun n (_ : Unit) c W => P.avg f c n W) ∧
     ParamTame m (fun n (e : Idx M n) c W => (n : ℝ) * dir e (P.avg f c n) W) := by
-  sorry
+  let row : Fin (K + K) → ScalarFamily M d Fin := fun j n i c W => P.rows K c n W i j
+  have hrow (j : Fin (K + K)) : RowRegular m (row j) := regular_prefix P K hs m j
+  let test : ScalarFamily M d Fin := fun n i c W => f (fun j => row j n i c W)
+  have htest : ParamTame m test := paramTame_comp hf row (fun j => (hrow j).values)
+  constructor
+  · let terms : ScalarFamily M d (fun n => Unit × Fin n) := fun n i => test n i.2
+    have hterms : ParamTame m terms := by
+      refine ⟨fun n i => htest.smooth n i.2, ?_⟩
+      intro l R q
+      obtain ⟨C, D, hC⟩ := htest.moments l R q
+      exact ⟨C, D, fun n i => hC n i.2⟩
+    simpa only [terms, test, row, ScalarProgram.avg, Fintype.card_fin] using
+      paramTame_average (ι := fun _ => Unit) (β := Fin) terms hterms
+  · let cotangent (j : Fin (K + K)) : ScalarFamily M d Fin :=
+      fun n i c W => pdv f j (fun a => row a n i c W)
+    have hcotangent (j : Fin (K + K)) : ParamTame m (cotangent j) :=
+      paramTame_comp (hf.pdv j) row (fun a => (hrow a).values)
+    let pullback (j : Fin (K + K)) : ScalarFamily M d (Idx M) :=
+      fun n e c W => ∑ i, cotangent j n i c W * dir e (row j n i c) W
+    have hpullback (j : Fin (K + K)) : ParamTame m (pullback j) :=
+      (hrow j).pull (cotangent j) (hcotangent j)
+    have hsum : PolySmooth (fun v : Fin (K + K) → ℝ => ∑ j, v j) :=
+      PolySmooth.sum Finset.univ (fun j _ => polySmooth_coord j)
+    have hscaled : (fun n (e : Idx M n) c W => (n : ℝ) * dir e (P.avg f c n) W) =
+        (fun n e c W => ∑ j, pullback j n e c W) := by
+      funext n e c W
+      have hn : (0 : ℝ) < n := Nat.cast_pos.2 (Nat.zero_lt_of_lt e.2.1.isLt)
+      have hfix : ContDiff ℝ ∞ (fun B : Idx M n → ℝ => (c, B)) :=
+        contDiff_const.prodMk contDiff_id
+      have hrow_fixed (i : Fin n) (j : Fin (K + K)) : ContDiff ℝ ∞ (row j n i c) :=
+        ((hrow j).values.smooth n i).comp hfix
+      have htest_fixed (i : Fin n) : ContDiff ℝ ∞ (test n i c) :=
+        (htest.smooth n i).comp hfix
+      have havg : P.avg f c n = fun B => (n : ℝ)⁻¹ * ∑ i, test n i c B := by
+        funext B
+        simp only [ScalarProgram.avg, test, row, div_eq_inv_mul]
+      calc
+        (n : ℝ) * dir e (P.avg f c n) W = ∑ i, dir e (test n i c) W := by
+          rw [havg, dir_const_mul _ (ContDiff.sum fun i _ => htest_fixed i) e,
+            dir_sum _ (fun i _ => htest_fixed i) e, ← mul_assoc, mul_inv_cancel₀ hn.ne', one_mul]
+        _ = ∑ i, ∑ j, cotangent j n i c W * dir e (row j n i c) W := by
+          refine Finset.sum_congr rfl (fun i _ => ?_)
+          exact congrFun (dir_comp hf.1 (hrow_fixed i) e) W
+        _ = ∑ j, pullback j n e c W := Finset.sum_comm
+    rw [hscaled]
+    exact paramTame_comp hsum pullback hpullback
 
 /-- Broadcast and average one normalized matrix entry supplied as the initial scalar. -/
 def copiedEntry {n : ℕ} (e : Idx 1 n) (B : Idx 1 n → ℝ) : ℝ :=
