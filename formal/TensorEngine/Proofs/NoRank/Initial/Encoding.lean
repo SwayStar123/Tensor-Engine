@@ -2,7 +2,6 @@ import TensorEngine.Proofs.NoRank.Initial.Program
 import TensorEngine.Proofs.NoRank.Initial.Uniform
 import TensorEngine.Proofs.Programs.Initial.Law
 import TensorEngine.Proofs.Programs.Initial.PL
-import TensorEngine.Proofs.Programs.K4
 
 open MeasureTheory Filter Topology Matrix
 open scoped MatrixOrder

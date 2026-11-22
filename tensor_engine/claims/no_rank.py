@@ -30,7 +30,6 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
                                  "TensorEngine.Proofs.Programs.NoRank.Vectors",
                                  "TensorEngine.Proofs.Programs.NoRank.Witness",
                                  "TensorEngine.Proofs.Programs.General.X.MZdotDefs",
-                                 "TensorEngine.Proofs.ProgramsAS.ScalarDefs",
                                  "TensorEngine.Proofs.NoRank.Initial.Encoding")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ()

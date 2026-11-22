@@ -1,7 +1,6 @@
 import Mathlib.MeasureTheory.Function.ConvergenceInMeasure
 import TensorEngine.Proofs.CLT.VaryingLimit
 import TensorEngine.Proofs.NoRank.Initial.ParameterMoment
-import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open MeasureTheory Filter Topology Matrix
 open scoped MatrixOrder

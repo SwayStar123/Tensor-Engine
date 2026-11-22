@@ -4,7 +4,6 @@ import TensorEngine.Proofs.Programs.NoRank.Rewrite
 import TensorEngine.Proofs.Programs.NoRank.Vectors
 import TensorEngine.Proofs.Programs.NoRank.Witness
 import TensorEngine.Proofs.Programs.General.X.MZdotDefs
-import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 import TensorEngine.Proofs.NoRank.Initial.Encoding
 open MeasureTheory
 open Filter
