@@ -1,0 +1,94 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [3066 items]
+
+................................................x....................... [  2%]
+........................................................................ [  4%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+............x.x......................................................... [ 65%]
+........................................................................ [ 68%]
+..........................................xx............................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+..........................................                               [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+=============================== warnings summary ===============================
+tests/test_lineage.py::test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct
+  /home/user/Tensor-Engine/tests/test_lineage.py:1473: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return math.sqrt(sum(squares) / len(squares))
+
+tests/test_propagation.py::test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight[sgd]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-adam]
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-sgd]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:527: IntegrationWarning: The integral is probably divergent, or slowly convergent.
+    return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+650.18s call     tests/test_release_stage1_width.py::test_coord_compares_a_quantity_whose_violations_hold_along_width
+303.50s call     tests/test_fuzz.py::test_full_sweep_on_a_recipe_with_every_axis
+156.83s call     tests/test_fuzz_understate_pipeline.py::test_the_hunt_pipeline_has_a_false_positive_rate_below_the_ceiling_on_held_out_conformance_runs
+107.89s setup    tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[proof-argument]
+97.16s setup    tests/test_claims_positivity.py::test_every_returned_term_is_attributed
+89.51s call     tests/test_frontier_replicas_kimi_k3_attnres_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-adam]
+86.34s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[local-proof]
+76.66s call     tests/test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale[moe]
+73.22s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[type-argument]
+70.39s call     tests/test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale[deep_normalized_alpha_half]
+68.24s call     tests/test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale[hdit]
+65.08s call     tests/test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale[moe_unnormalized]
+64.35s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[proof-argument]
+60.42s call     tests/test_behaviour_dump.py::test_derivation_behaviour_matches_golden[moe]
+58.28s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[uncalled-lambda]
+55.03s call     tests/test_route_flips.py::test_the_schedule_shrinks_the_score_step_over_a_fixed_gap
+54.71s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[discarded-result]
+49.43s call     tests/test_derivation_grid.py::test_deriving_the_optimizers_in_turn_on_one_graph_equals_fresh_graphs[moe_unnormalized]
+48.98s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[cancelled-result]
+46.82s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[unqueried-branch]
+=========== 3061 passed, 5 xfailed, 4 warnings in 1293.40s (0:21:33) ===========
