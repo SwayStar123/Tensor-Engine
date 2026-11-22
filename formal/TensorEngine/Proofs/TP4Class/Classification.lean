@@ -1,4 +1,8 @@
 import TensorEngine.Proofs.TP4Class.Exponents
+import TensorEngine.Proofs.Programs.Training.Defs
+import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.OpsReal.Elementwise
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Order.Interval.Set.Basic
 import Mathlib.Tactic.NormNum
 
@@ -64,67 +68,91 @@ theorem fullyMaximal_iff_uniform_zero (p : AbcParam L) :
     p.FullyMaximal ↔ p.UniformMaximal ∧ p.r = 0 := by
   sorry
 
-/-- The unique stable μP orbit with all the maximalities [TP4:1010–1013, thm:MUPvertex]. -/
+/-- The unique pseudostable μP orbit meeting all the exponent equalities [TP4:1010–1013, thm:MUPvertex]. -/
 theorem muP_characterization (p : AbcParam L) : p.FullyMaximal ↔ SameOrbit (muP L) p := by
   rw [fullyMaximal_iff_uniform_zero, uniform_characterization]
   exact ⟨And.right, fun h => ⟨⟨le_rfl, by norm_num⟩, h⟩⟩
 
 /-- “$\mu$P is the unique stable abc-parametrization with this property.” [TP4:1012, thm:MUPvertex]. -/
 theorem muP_literal_counterexample :
-    ((muP L).shift 1).FullyMaximal ∧ (muP L).shift 1 ≠ muP L := by
-  refine ⟨(muP_characterization _).2 ⟨1, rfl⟩, ?_⟩
+    (muP L).FullyMaximal ∧ ((muP L).shift 1).FullyMaximal ∧ (muP L).shift 1 ≠ muP L := by
+  refine ⟨(muP_characterization _).2 ⟨0, (shift_zero _).symm⟩,
+    (muP_characterization _).2 ⟨1, rfl⟩, ?_⟩
   intro h
   have hc := congrArg AbcParam.c h
   norm_num [muP, uniform, shift] at hc
 
-/-- The one-layer reading of “$f_t(\xi)$ stays fixed for all $t$ and $\xi$” fails [TP4:664, stmt:SGDsymmetry]. -/
+/-- One SGD step in effective weights, with scalar input and a shared standard Gaussian draw [TP4:273–285]. -/
+def scalarInputStep {n : ℕ} (p : AbcParam 1) (φ φ' dloss : ℝ → ℝ) (η : ℝ)
+    (E : Fin n → Fin 2 → ℝ) (ξ ξ' : Fin 1 → ℝ) : ℝ :=
+  let U : Fin n → Fin 1 → ℝ := fun i j => (n : ℝ) ^ (-p.initCost 0) * Programs.Training.Ue E i j
+  let v : Fin n → ℝ := fun i => (n : ℝ) ^ (-p.initCost 1) * Programs.Training.ve (d := 1) E i
+  Programs.Training.outAfter φ φ' dloss 1 (η * (n : ℝ) ^ (-p.stepCost 0))
+    (η * (n : ℝ) ^ (-p.stepCost 1)) U v ξ ξ'
+
+theorem scalarInputStep_shift {n : ℕ} (p : AbcParam 1) (θ : ℝ) (φ φ' dloss : ℝ → ℝ)
+    (η : ℝ) (E : Fin n → Fin 2 → ℝ) (ξ ξ' : Fin 1 → ℝ) :
+    scalarInputStep (p.shift θ) φ φ' dloss η E ξ ξ' = scalarInputStep p φ φ' dloss η E ξ ξ' := by
+  obtain ⟨hi, hs⟩ := costs_shift p θ
+  simp only [scalarInputStep, ← hi, ← hs]
+
+/-- “$f_t(\xi)$ stays fixed for all $t$ and $\xi$ if we set $a_{l}\gets a_{l}+\theta,\ b_{l}\gets b_{l}-\theta,\ c\gets c-2\theta$.” [TP4:664]. -/
 theorem single_layer_shift_counterexample :
     let p := muP 1
     let q : AbcParam 1 := ⟨fun j => if j.val = 0 then p.a j + 1 else p.a j,
       fun j => if j.val = 0 then p.b j - 1 else p.b j, p.c - 2⟩
-    p.FullyMaximal ∧ ¬ q.LogitStable := by
+    let f₁ := fun (z : AbcParam 1) (E : Fin 2 → Fin 2 → ℝ) =>
+      scalarInputStep z Ops.tanhAct (Ops.tanhVjp 1) (fun _ => 1) 1 E (fun _ => 1) (fun _ => 1)
+    p.FullyMaximal ∧ ¬ q.LogitStable ∧ 0 < (Limits.weightLaw 2 2) {E | f₁ p E ≠ f₁ q E} := by
   sorry
 
-/-- NTP is the unique uniform maximal-readout orbit with unit-order logit variance [TP4:2524–2530, thm:NTPvertex]. -/
+/-- NTP is the uniform maximal-readout orbit at the critical initialization exponent [TP4:2524–2530, thm:NTPvertex]. -/
 theorem ntp_characterization (p : AbcParam L) :
-    p.UniformMaximal ∧ p.OrderOneInitLogit ↔ SameOrbit (ntp L) p := by
-  have half : p.UniformMaximal ∧ p.OrderOneInitLogit ↔ p.UniformMaximal ∧ p.r = 1 / 2 := by
-    unfold OrderOneInitLogit
+    p.UniformMaximal ∧ p.CriticalReadoutInit ↔ SameOrbit (ntp L) p := by
+  have half : p.UniformMaximal ∧ p.CriticalReadoutInit ↔ p.UniformMaximal ∧ p.r = 1 / 2 := by
+    unfold CriticalReadoutInit
     constructor <;> rintro ⟨h, he⟩ <;> refine ⟨h, ?_⟩ <;>
       linarith [(uniform_readout_costs h).2.1]
   rw [half, uniform_characterization, uniform_half (L := L)]
   exact ⟨And.right, fun h => ⟨⟨by norm_num, le_rfl⟩, h⟩⟩
 
-/-- The two exclusive exponent cases already exhaust the stable set [TP4:766–768, cor:dichotomyMain]. -/
-theorem exponent_dichotomy {p : AbcParam L} (h : p.Stable) :
-    (p.r = 0 ∨ 0 < p.r) ∧ ¬ (p.r = 0 ∧ 0 < p.r) := by
-  exact ⟨(eq_or_lt_of_le h.2.1).imp Eq.symm id, fun ⟨he, hp⟩ => (ne_of_gt hp) he⟩
+/-- The zero-rate case has an attaining hidden matrix, and the positive case makes every hidden rate strict [MP:49–53]. -/
+theorem exponent_dichotomy {p : AbcParam L} (h : p.BodyStable) :
+    (p.r = 0 ∧ ∃ i : Fin L, p.layerR i = 0) ∨
+    (0 < p.r ∧ ∀ i : Fin L, 0 < p.layerR i) := by
+  rcases eq_or_lt_of_le h with he | hp
+  · obtain ⟨i, _, hi⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty p.layerR
+    exact Or.inl ⟨he.symm, i, hi.symm.trans he.symm⟩
+  · exact Or.inr ⟨hp, fun i => hp.trans_le (Finset.inf'_le p.layerR (Finset.mem_univ i))⟩
 
-/-- The initial readout decay in thm:main(4) follows from logit stability alone [MP:146–178, 1143–1156]. -/
+/-- The exponent bound used in the proof of thm:main(4) [MP:1149–1151]. -/
 theorem initCost_of_r_zero {p : AbcParam L} (h : p.LogitStable) (hr : p.r = 0) :
     1 ≤ p.initCost (Fin.last L) := by
   simpa only [hr, add_zero] using h.2
 
-theorem standard_stable_iff (c : ℝ) : (standard L c).Stable ↔ 1 ≤ c := by
+theorem standard_stable_iff (c : ℝ) : (standard L c).Pseudostable ↔ 1 ≤ c := by
   sorry
 
-theorem standard_rate {c : ℝ} (hc : 1 ≤ c) :
-    (standard L c).r = c - 1 / 2 + (if L = 1 then 1 else 0) := by
+theorem standard_rate (c : ℝ) :
+    (standard L c).r = min (1 / 2 : ℝ) c + c - 1 + (if L = 1 then 1 else 0) := by
   sorry
 
+-- [TP4:649] “\multicolumn{2}{l}{$a_{L+1}+b_{L+1}+r$} & 1 & 1 & 1 & 1\tabularnewline”
 /-- At L = 1 the SP minimum is a singleton, correcting “$r$ & \cref{def:rMain} & $\nicefrac 1 2$” [TP4:646]. -/
 theorem standard_one_layer_table :
-    (standard 1 1).Stable ∧ (standard 1 1).r = 3 / 2 := by
-  refine ⟨(standard_stable_iff (L := 1) 1).2 le_rfl, ?_⟩
-  rw [standard_rate (L := 1) (c := 1) le_rfl]
-  norm_num
+    (standard 1 1).Pseudostable ∧ (standard 1 1).ReadoutMaxUpdate ∧
+      (standard 1 1).r = 3 / 2 ∧ (standard 1 1).initCost 1 + (standard 1 1).r = 2 := by
+  refine ⟨(standard_stable_iff (L := 1) 1).2 le_rfl, ?_, ?_⟩
+  · norm_num [ReadoutMaxUpdate, stepCost, standard]
+  · rw [standard_rate]
+    norm_num [initCost, standard, min_def]
 
-/-- Standard scaling needs at most order 1/n SGD and has positive r [TP4:895–898, eq:standardparam]. -/
-theorem standard_positive_rate {c : ℝ} (h : (standard L c).Stable) :
+/-- The pseudostable SP exponents require c ≥ 1 and give positive r [TP4:895–898, eq:standardparam]. -/
+theorem standard_positive_rate {c : ℝ} (h : (standard L c).Pseudostable) :
     1 ≤ c ∧ 0 < (standard L c).r := by
   have hc := (standard_stable_iff (L := L) c).mp h
   refine ⟨hc, ?_⟩
-  rw [standard_rate (L := L) hc]
+  rw [standard_rate, min_eq_left (show (1 / 2 : ℝ) ≤ c by linarith)]
   split <;> linarith
 
 end

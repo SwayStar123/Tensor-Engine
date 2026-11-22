@@ -13,8 +13,7 @@ noncomputable section
 abbrev Coord (L : ℕ) := ℝ × ℝ × (Fin L → ℝ)
 
 def coords {L : ℕ} (p : AbcParam L) : Coord L :=
-  (p.initCost (Fin.last L), p.stepCost (Fin.last L),
-    fun i => p.stepCost i.castSucc - 1 + firstIndicator i)
+  (p.initCost (Fin.last L), p.stepCost (Fin.last L), p.bodyCost)
 
 /-- Linear half-spaces obtained by distributing both minima in def:r [MP:49–75]. -/
 def poly (L : ℕ) : Set (Coord L) :=
@@ -30,15 +29,15 @@ def uniformEdge (L : ℕ) : Set (Coord L) :=
 
 variable {L : ℕ} [hL : NeZero L]
 
-theorem stable_iff_poly (p : AbcParam L) :
-    p.Stable ↔ (∀ i : Fin L, p.initCost i.castSucc = (1 - firstIndicator i) / 2) ∧
+theorem pseudostable_iff_poly (p : AbcParam L) :
+    p.Pseudostable ↔ (∀ i : Fin L, p.initCost i.castSucc = (1 - firstIndicator i) / 2) ∧
       coords p ∈ poly L := by
   sorry
 
 /-- The stable polyhedron in App. G is taken modulo stmt:SGDsymmetry [TP4:2502–2505]. -/
 theorem quotient_chart :
-    (∀ p q : AbcParam L, p.Stable → q.Stable → (coords p = coords q ↔ SameOrbit p q)) ∧
-    (∀ x ∈ poly L, ∃ p : AbcParam L, p.Stable ∧ coords p = x) := by
+    (∀ p q : AbcParam L, p.Pseudostable → q.Pseudostable → (coords p = coords q ↔ SameOrbit p q)) ∧
+    (∀ x ∈ poly L, ∃ p : AbcParam L, p.Pseudostable ∧ coords p = x) := by
   sorry
 
 theorem poly_convex : Convex ℝ (poly L) := by
@@ -69,31 +68,43 @@ theorem update_facet_span :
 /-- Fixing an attaining hidden layer gives a maximal-initialization facet [TP4:711–713, 2502–2513]. -/
 theorem init_facet_span (i : Fin L) :
     IsExposed ℝ (poly L) (initFacet i) ∧
-    (affineSpan ℝ (initFacet i) : Set (Coord L)) = {q | 2 * q.1 + q.2.2 i = 1} := by
+    (affineSpan ℝ (initFacet i) : Set (Coord L)) = {q | 2 * q.1 + q.2.2 i = 1} ∧
+    initFacet i ≠ updateFacet L ∧ ∀ j : Fin L, j ≠ i → initFacet i ≠ initFacet j := by
   sorry
 
 /-- The two equality tests in thm:nontriviality give one update facet and L init facets [TP4:711–713]. -/
-theorem nontrivial_facets {p : AbcParam L} (h : p.Stable) :
-    p.NontrivialFacet ↔ coords p ∈ updateFacet L ∪ ⋃ i : Fin L, initFacet i := by
+theorem nontrivial_facets {p : AbcParam L} (h : p.Pseudostable) :
+    (p.ReadoutMaxUpdate ↔ coords p ∈ updateFacet L) ∧
+    (p.ReadoutMaxInit ↔ ∃ i : Fin L, coords p ∈ initFacet i) ∧
+    (p.ReadoutTight ↔ coords p ∈ updateFacet L ∪ ⋃ i : Fin L, initFacet i) := by
   sorry
 
 /-- “the nontrivial parametrizations reside in two facets of the stable polyhedron.” [TP4:2510]. -/
 theorem two_layer_init_boundary_counterexample :
     let u : Coord 2 := (3 / 4, 2, fun i => if i.val = 0 then -(1 / 2) else 0)
     let v : Coord 2 := (3 / 4, 2, fun i => if i.val = 1 then -(1 / 2) else 0)
-    u ∈ initFacet (0 : Fin 2) ∧ v ∈ initFacet (1 : Fin 2) ∧
+    let w : Coord 2 := (3 / 4, 1, fun _ => 0)
+    u ∈ initFacet (0 : Fin 2) ∧ v ∈ initFacet (1 : Fin 2) ∧ w ∈ updateFacet 2 ∧
       u ∉ updateFacet 2 ∧ v ∉ updateFacet 2 ∧
-      (1 / 2 : ℝ) • (u + v) ∈ poly 2 ∧
+      (1 / 2 : ℝ) • (u + w) ∈ interior (poly 2) ∧
+      (1 / 2 : ℝ) • (v + w) ∈ interior (poly 2) ∧
+      (1 / 2 : ℝ) • (u + v) ∈ interior (poly 2) ∧
       (1 / 2 : ℝ) • (u + v) ∉ updateFacet 2 ∪ ⋃ i : Fin 2, initFacet i := by
   sorry
 
+/-- Embed depth-one coordinates by repeating the hidden cost at every layer [TP4:2554–2556]. -/
+def uniformLift (L : ℕ) : Coord 1 →ₗ[ℝ] Coord L where
+  toFun q := (q.1, q.2.1, fun _ => q.2.2 0)
+  map_add' _ _ := rfl
+  map_smul' _ _ := rfl
+
 include hL in
-/-- The uniform-body slice repeats the single hidden coordinate of the L = 1 polyhedron [TP4:2554–2559]. -/
-theorem uniform_slice (q : Coord 1) :
-    let lift : Coord L := (q.1, q.2.1, fun _ => q.2.2 0)
-    (lift ∈ poly L ↔ q ∈ poly 1) ∧
-    (∀ i : Fin L, lift ∈ initFacet i ↔ q ∈ initFacet (0 : Fin 1)) ∧
-    (lift ∈ updateFacet L ↔ q ∈ updateFacet 1) := by
+/-- This linear coordinate embedding identifies the full uniform slice and its readout faces [TP4:2554–2559]. -/
+theorem uniform_slice :
+    BijOn (uniformLift L) (poly 1) {q ∈ poly L | ∀ i j : Fin L, q.2.2 i = q.2.2 j} ∧
+    ∀ q : Coord 1, (uniformLift L q ∈ poly L ↔ q ∈ poly 1) ∧
+      (∀ i : Fin L, uniformLift L q ∈ initFacet i ↔ q ∈ initFacet (0 : Fin 1)) ∧
+      (uniformLift L q ∈ updateFacet L ↔ q ∈ updateFacet 1) := by
   sorry
 
 /-- The uniform-body test of prop:uniformupdate cuts out the constant hidden-coordinate slice [TP4:2520, 2554]. -/

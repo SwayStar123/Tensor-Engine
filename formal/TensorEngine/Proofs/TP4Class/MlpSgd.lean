@@ -1,7 +1,8 @@
 import TensorEngine.Proofs.TP4Class.Classification
 import TensorEngine.Proofs.Solver
-import TensorEngine.Rules.Claims.LinearBackwardRandom
-import TensorEngine.Rules.Claims.LinearBackwardAligned
+import TensorEngine.Rules.Examples
+import TensorEngine.Rules.Backward
+import TensorEngine.Rules.Model
 
 namespace TensorEngine.TP4Class.MlpSgd
 
@@ -24,8 +25,9 @@ def sigma (x : ℕ → ℝ) (j : Fin 3) : ℝ := x (matrixColumn "sigma" j)
 
 def mu (x : ℕ → ℝ) (j : Fin 3) : ℝ := x (matrixColumn "mu" j)
 
-/-- Check every column used by the matrix projection against the generated schema. -/
+/-- The matrix decoder's required labels are unique and align with the generated point. -/
 theorem columns_present :
+    lp0.names.Nodup ∧ lp0.names.length = lp0.point.length ∧
     (∀ j : Fin 3, ∀ f ∈ ["sigma", "mu"],
       lp0.names[matrixColumn f j]? = some (f ++ "[" ++ matrixName j ++ "]")) ∧
     (∀ s ∈ ["F[h0]", "Dshared[h0]", "F[h1]", "Dshared[h1]", "Dlocal[h1]", "F[W_out]"],
@@ -46,12 +48,47 @@ def grad (x : ℕ → ℝ) (j : Fin 3) : ℝ :=
   let readout := transposeGrad x 2 0 0
   if j.val = 0 then transposeGrad x 1 1 readout else if j.val = 1 then readout + h₀ else h₁
 
+/-- Absent change channels and zero-initialized biases have no LP column. -/
+private def pointEntry (field name : String) : Option ℚ :=
+  (lp0.names.zip lp0.point).lookup (field ++ "[" ++ name ++ "]")
+
+private def trainedInputScale (i : ℕ) : Rules.RuleM Rules.Exp := do
+  if i = 0 then return Rules.Exp.one
+  let producer ← Rules.need (Rules.Mlp2.ops[i - 1]?) "missing MLP input"
+  let name := producer.op.outputName
+  let f ← Rules.need (pointEntry "F" name) name
+  let ds := (["Dshared", "Dlocal"] : List String).filterMap fun field => pointEntry field name
+  return Rules.Mlp2.width (ds.foldl max f)
+
+/-- Run the corpus graph's backward and parameter rules at the SGD certificate's width coordinates. -/
+def certificateGradients : Rules.RuleM (List (String × ℚ)) := do
+  let mut g := Rules.Exp.one
+  let mut gradients : List (String × ℚ) := []
+  for node in Rules.Mlp2.ops.reverse do
+    let xs ← node.inputs.mapM trainedInputScale
+    let mut scales : Option Rules.ParamScales := none
+    if let some name := node.op.paramName then
+      let μ ← Rules.need (pointEntry "mu" name) name
+      let σ := (pointEntry "sigma" name).map Rules.Mlp2.width
+      scales := some ⟨σ, some (Rules.Mlp2.width μ), some (Rules.Mlp2.width μ)⟩
+      let act ← Rules.paramActivation node.op xs {} (node.ctx.factor.getD Rules.Exp.one)
+      gradients := (name, Rules.Exp.get (g + act) "width") :: gradients
+    let [some prev] ← Rules.backward node.op xs g scales node.ctx.factor {}
+      | throw "expected one input gradient in the corpus MLP"
+    g := prev
+  return gradients
+
+/-- Successful rule execution returns the matrix gradients used by the real exponent decoder. -/
+def GradientAgreement : Prop :=
+  ∃ gs effects, certificateGradients.run {} = .ok (gs, effects) ∧
+    ∀ j : Fin 3, ∃ z : ℚ, gs.lookup (matrixName j) = some z ∧ grad solution j = (z : ℝ)
+
 /-- Recover a shared learning rate by placing the remaining effective SGD coefficient in the multiplier. -/
 def readAbc (x : ℕ → ℝ) (c : ℝ) : AbcParam 2 :=
   let a := fun j => (grad x j - mu x j - c) / 2
   ⟨a, fun j => -sigma x j - a j, c⟩
 
-/-- Multiplier, stored standard deviation and learning rate in the corpus plain-SGD rendering. -/
+/-- Positive-power width exponents in the plain-SGD rendering formula at the decoded gradient. -/
 def storedRule (x : ℕ → ℝ) (j : Fin 3) (α : ℝ) : ℝ × ℝ × ℝ :=
   (α, sigma x j - α, mu x j - grad x j - 2 * α)
 
@@ -66,13 +103,14 @@ theorem readAbc_shift (x : ℕ → ℝ) (c θ : ℝ) :
   sorry
 
 theorem certified_weight_costs :
+    GradientAgreement ∧
     (readAbc solution 0).initCost = (muP 2).initCost ∧
     (readAbc solution 0).stepCost = (muP 2).stepCost := by
   sorry
 
 /-- The three certified matrix rules give the μP representative of defn:MUP in the c = 0 gauge [TP4:956–965]. -/
 theorem certified_muP : readAbc solution 0 = muP 2 := by
-  obtain ⟨θ, he⟩ := (sameOrbit_iff_costs _ _).2 certified_weight_costs
+  obtain ⟨θ, he⟩ := (sameOrbit_iff_costs _ _).2 certified_weight_costs.2
   have hc := congrArg AbcParam.c he
   change (0 : ℝ) = 0 - 2 * θ at hc
   have hz : θ = 0 := by linarith
@@ -88,8 +126,20 @@ theorem certified_fullyMaximal (c : ℝ) : (readAbc solution c).FullyMaximal := 
 
 /-- The union-optimal certified point realizes all TP4 matrix maximalities [thm:MUPvertex, TP4:1010–1013]. -/
 theorem certified_optimum :
-    LexMaxS u0 u0.lp.pins u0.lp.order solution ∧ (readAbc solution 0).FullyMaximal :=
-  ⟨(uniqueOk_sound u0 TensorEngine.Solver.MlpSgd.unique0_check).1, certified_fullyMaximal 0⟩
+    LexMaxS u0 u0.lp.pins u0.lp.order solution ∧ GradientAgreement ∧
+    (readAbc solution 0).FullyMaximal ∧
+    ∀ p : AbcParam 2, p.FullyMaximal ↔ ∃ c : ℝ, p = readAbc solution c := by
+  refine ⟨(uniqueOk_sound u0 TensorEngine.Solver.MlpSgd.unique0_check).1,
+    certified_weight_costs.1, certified_fullyMaximal 0, ?_⟩
+  intro p
+  constructor
+  · intro hp
+    obtain ⟨θ, he⟩ := (muP_characterization p).mp hp
+    refine ⟨0 - 2 * θ, ?_⟩
+    rw [readAbc_shift, certified_muP]
+    exact he
+  · rintro ⟨c, rfl⟩
+    exact certified_fullyMaximal c
 
 /-- TP4's symmetry has only the identity image in the LP's effective coordinates [stmt:SGDsymmetry]. -/
 theorem tp4_shift_effective (x : ℕ → ℝ) (c θ : ℝ) (j : Fin 3) :
@@ -126,24 +176,27 @@ theorem certified_gauges_vs_tp4 (c θ s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t) :
   rw [hi]
   exact eq_comm.trans (orbit_preserves_sigma_iff s t)
 
-/-- Lower the readout initialization by one power of width and recompute its forward scale. -/
-def smallerReadout (k : ℕ) : ℝ :=
-  if k = matrixColumn "sigma" 2 ∨ k = column "F[W_out]" then solution k - 1 else solution k
+/-- Lower the readout initialization and its forward scale by the same width exponent. -/
+def smallerReadout (δ : ℝ) (k : ℕ) : ℝ :=
+  if k = matrixColumn "sigma" 2 ∨ k = column "F[W_out]" then solution k - δ else solution k
 
-theorem smallerReadout_feasible :
-    Feasible lp0.rows smallerReadout ∧ FeasibleS u0 smallerReadout := by
+theorem smallerReadout_feasible {δ : ℝ} (hδ : 0 ≤ δ) :
+    Feasible lp0.rows (smallerReadout δ) ∧ FeasibleS u0 (smallerReadout δ) := by
   sorry
 
-theorem smallerReadout_costs :
-    let p := readAbc smallerReadout 0
-    p.Stable ∧ (∀ j, p.MaxUpdated j) ∧ ¬ p.ReadoutMaxInit := by
+theorem smallerReadout_costs {δ : ℝ} (hδ : 0 ≤ δ) :
+    let p := readAbc (smallerReadout δ) 0
+    p.Pseudostable ∧ (∀ j, p.MaxUpdated j) ∧
+      p.initCost (Fin.last 2) + p.r = 1 + δ ∧ (p.ReadoutMaxInit ↔ δ = 0) := by
   sorry
 
 /-- Feasible rows and own-change desiderata permit strictly submaximal initial readout [prop:lastlayermaximal]. -/
 theorem feasible_without_max_init :
     ∃ x, Feasible lp0.rows x ∧ FeasibleS u0 x ∧
-      (readAbc x 0).Stable ∧ (∀ j, (readAbc x 0).MaxUpdated j) ∧ ¬ (readAbc x 0).ReadoutMaxInit :=
-  ⟨smallerReadout, smallerReadout_feasible.1, smallerReadout_feasible.2, smallerReadout_costs⟩
+      (readAbc x 0).Pseudostable ∧ (∀ j, (readAbc x 0).MaxUpdated j) ∧ ¬ (readAbc x 0).ReadoutMaxInit := by
+  obtain ⟨hf, hu⟩ := smallerReadout_feasible (δ := 1) zero_le_one
+  obtain ⟨hp, hm, _, hi⟩ := smallerReadout_costs (δ := 1) zero_le_one
+  exact ⟨smallerReadout 1, hf, hu, hp, hm, fun h => one_ne_zero (hi.mp h)⟩
 
 end
 end TensorEngine.TP4Class.MlpSgd

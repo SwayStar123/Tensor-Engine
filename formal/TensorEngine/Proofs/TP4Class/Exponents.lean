@@ -3,11 +3,14 @@ import Mathlib.Data.Fintype.Basic
 import Mathlib.Data.Finset.Lattice.Fold
 import Mathlib.Tactic.Linarith
 
+/-! The predicates below are the numerical tests of [MP:49–87, 240–242] and [TP4:990–1007, 2521].
+The stochastic definitions of stability and maximal updates quantify over training routines. -/
+
 noncomputable section
 
 namespace TensorEngine.TP4Class
 
-/-- Width exponents of the stored weights, forward multipliers and shared SGD rate [MP:25–27, defn:abc]. -/
+/-- Exponents a, b, c for forward multipliers, stored initialization standard deviations and shared SGD rate [MP:25–27, defn:abc]. -/
 @[ext] structure AbcParam (L : ℕ) where
   a : Fin (L + 1) → ℝ
   b : Fin (L + 1) → ℝ
@@ -23,15 +26,18 @@ def stepCost (p : AbcParam L) (j : Fin (L + 1)) : ℝ := 2 * p.a j + p.c
 
 def firstIndicator (i : Fin L) : ℝ := if i.val = 0 then 1 else 0
 
+/-- Hidden SGD cost after the fan-in correction in prop:maximalupdate [TP4:990]. -/
+def bodyCost (p : AbcParam L) (i : Fin L) : ℝ := p.stepCost i.castSucc - 1 + firstIndicator i
+
 /-- Per-layer decay of the hidden weight's own contribution [TP4:988–992, prop:maximalupdate]. -/
 def layerR (p : AbcParam L) (i : Fin L) : ℝ :=
-  min (p.initCost (Fin.last L)) (p.stepCost (Fin.last L)) +
-    p.stepCost i.castSucc - 1 + firstIndicator i
+  min (p.initCost (Fin.last L)) (p.stepCost (Fin.last L)) + p.bodyCost i
 
 /-- Minimum over the nonempty body [MP:49–53, def:r]. -/
 def r [NeZero L] (p : AbcParam L) : ℝ :=
   Finset.univ.inf' Finset.univ_nonempty p.layerR
 
+/-- Hidden initialization equalities and readout bound [MP:60–63]. -/
 def InitStable (p : AbcParam L) : Prop :=
   (∀ i : Fin L, p.initCost i.castSucc = (1 - firstIndicator i) / 2) ∧
     1 / 2 ≤ p.initCost (Fin.last L)
@@ -42,28 +48,30 @@ def LogitStable [NeZero L] (p : AbcParam L) : Prop :=
   1 ≤ p.stepCost (Fin.last L) ∧ 1 ≤ p.initCost (Fin.last L) + p.r
 
 /-- Pseudostability, the arithmetic side of thm:stabilityconditions [MP:56–75, 240–242]. -/
-def Stable [NeZero L] (p : AbcParam L) : Prop := p.InitStable ∧ p.BodyStable ∧ p.LogitStable
+def Pseudostable [NeZero L] (p : AbcParam L) : Prop := p.InitStable ∧ p.BodyStable ∧ p.LogitStable
 
 def ReadoutMaxUpdate (p : AbcParam L) : Prop := p.stepCost (Fin.last L) = 1
 
 def ReadoutMaxInit [NeZero L] (p : AbcParam L) : Prop := p.initCost (Fin.last L) + p.r = 1
 
-def NontrivialFacet [NeZero L] (p : AbcParam L) : Prop := p.ReadoutMaxInit ∨ p.ReadoutMaxUpdate
+/-- Equality in at least one readout bound [MP:84–87], interpreted on the pseudostable set. -/
+def ReadoutTight [NeZero L] (p : AbcParam L) : Prop := p.ReadoutMaxInit ∨ p.ReadoutMaxUpdate
 
+/-- Equality test for the matrix's own update [TP4:988–992, 1005–1007]. -/
 def MaxUpdated (p : AbcParam L) : Fin (L + 1) → Prop :=
   Fin.lastCases (motive := fun _ => Prop) p.ReadoutMaxUpdate (fun i => p.layerR i = 0)
 
 def UniformBody [NeZero L] (p : AbcParam L) : Prop := ∀ i, p.layerR i = p.r
 
 def FullyMaximal [NeZero L] (p : AbcParam L) : Prop :=
-  p.Stable ∧ (∀ j, p.MaxUpdated j) ∧ p.ReadoutMaxInit
+  p.Pseudostable ∧ (∀ j, p.MaxUpdated j) ∧ p.ReadoutMaxInit
 
 /-- Exponent form of the two readout equalities and uniformupdate [TP4:2520–2537]. -/
 def UniformMaximal [NeZero L] (p : AbcParam L) : Prop :=
-  p.Stable ∧ p.UniformBody ∧ p.ReadoutMaxUpdate ∧ p.ReadoutMaxInit
+  p.Pseudostable ∧ p.UniformBody ∧ p.ReadoutMaxUpdate ∧ p.ReadoutMaxInit
 
-/-- Unit-order initial logit variance on a nondegenerate hidden signal [MP:251–280, thm:NTPvertex]. -/
-def OrderOneInitLogit (p : AbcParam L) : Prop := p.initCost (Fin.last L) = 1 / 2
+/-- Critical readout init exponent in the variance calculation with stable hidden initialization [MP:278]. -/
+def CriticalReadoutInit (p : AbcParam L) : Prop := p.initCost (Fin.last L) = 1 / 2
 
 /-- The same shift acts on input, hidden matrices and readout [TP4:658–666, stmt:SGDsymmetry, §9a-1]. -/
 def shift (p : AbcParam L) (θ : ℝ) : AbcParam L :=
@@ -96,10 +104,10 @@ theorem rates_shift (p : AbcParam L) (θ : ℝ) :
 theorem conditions_shift (p : AbcParam L) (θ : ℝ) :
     let q := p.shift θ
     (q.InitStable ↔ p.InitStable) ∧ (q.BodyStable ↔ p.BodyStable) ∧
-    (q.LogitStable ↔ p.LogitStable) ∧ (q.Stable ↔ p.Stable) ∧
-    (q.NontrivialFacet ↔ p.NontrivialFacet) ∧ (∀ j, q.MaxUpdated j ↔ p.MaxUpdated j) ∧
+    (q.LogitStable ↔ p.LogitStable) ∧ (q.Pseudostable ↔ p.Pseudostable) ∧
+    (q.ReadoutTight ↔ p.ReadoutTight) ∧ (∀ j, q.MaxUpdated j ↔ p.MaxUpdated j) ∧
     (q.ReadoutMaxUpdate ↔ p.ReadoutMaxUpdate) ∧ (q.ReadoutMaxInit ↔ p.ReadoutMaxInit) ∧
-    (q.UniformBody ↔ p.UniformBody) ∧ (q.OrderOneInitLogit ↔ p.OrderOneInitLogit) ∧
+    (q.UniformBody ↔ p.UniformBody) ∧ (q.CriticalReadoutInit ↔ p.CriticalReadoutInit) ∧
     (q.FullyMaximal ↔ p.FullyMaximal) ∧ (q.UniformMaximal ↔ p.UniformMaximal) := by
   sorry
 
