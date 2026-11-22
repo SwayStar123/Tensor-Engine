@@ -2,11 +2,13 @@
 (`GraphModel` + `EngineOptimizer`), against the step constants' first-order gain, under a Jacobian-only rescale, and
 its refusals; `architecture_part` on identical models."""
 import math
+import sys
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import replace
 from fractions import Fraction
 from functools import partial
 from threading import Lock
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -361,6 +363,43 @@ def test_first_steps_keeps_runtime_activations_serial(monkeypatch, fn, params, r
         found = first_steps(model, SGD, betas=DEFAULT_BETAS, batch=2, seq_len=1, data=DataLaw.zipf(8), replicas=2,
                             virtual=4, groups={"W_in", "W_h"}, workers=2)
     assert found == dict.fromkeys(("W_in", "W_h"), Undetermined(kappa._NO_MOVE))
+
+
+def test_first_steps_keeps_native_forward_ad_serial(monkeypatch):
+    model = _model(mlp(), SGD, MLP_BASE)
+
+    def group(*args, **kwargs):
+        x = torch.ones(())
+        return torch.func.jvp(torch.tanh, (x,), (x,))
+
+    monkeypatch.setattr(kappa, "_group", group)
+    with patch.object(kappa, "ProcessPoolExecutor", side_effect=AssertionError("expected serial groups")):
+        with torch.autograd.forward_ad.dual_level():
+            assert not torch._C._are_functorch_transforms_active()
+            with pytest.raises(RuntimeError, match="(?i)nested forward"):
+                first_steps(model, SGD, **PROBE, replicas=2, virtual=2, workers=2)
+
+
+def test_first_steps_checks_spawn_main_before_starting_the_pool(monkeypatch):
+    model = _model(mlp(), SGD, MLP_BASE)
+    main = ModuleType("__main__")
+    main.__file__ = "<stdin>"
+    monkeypatch.setitem(sys.modules, "__main__", main)
+    error = BrokenProcessPool("group failed")
+    with patch.object(kappa, "_group", side_effect=error) as group, patch.object(kappa, "ProcessPoolExecutor") as pool:
+        with pytest.raises(BrokenProcessPool, match="group failed"):
+            first_steps(model, SGD, **PROBE, replicas=2, virtual=2, workers=2)
+        pool.assert_not_called()
+        group.assert_called_once()
+
+        del main.__file__  # Fileless launchers such as xdist can spawn.
+        group.reset_mock()
+        pool.return_value.__enter__.return_value.map.side_effect = map
+        with patch.object(kappa, "_in_worker", side_effect=error):
+            with pytest.raises(BrokenProcessPool, match="group failed"):
+                first_steps(model, SGD, **PROBE, replicas=2, virtual=2, workers=2)
+        pool.assert_called_once()
+        group.assert_not_called()
 
 
 def test_a_normaliser_of_a_vanishing_input_is_refused():

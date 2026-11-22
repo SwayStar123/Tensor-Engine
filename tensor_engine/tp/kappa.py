@@ -41,6 +41,7 @@ import gc
 import io
 import math
 import multiprocessing
+import os
 import pickle
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -926,6 +927,7 @@ def _plain_cpu_context():
             and not torch.is_inference_mode_enabled() and not torch.is_autocast_enabled("cpu")
             and not torch.is_anomaly_enabled() and torch.overrides._get_current_function_mode() is None
             and _get_current_dispatch_mode() is None and not torch._C._are_functorch_transforms_active()
+            and torch.autograd.forward_ad._current_level < 0
             and not torch._C._autograd._top_saved_tensors_default_hooks(True)
             and torch._C._autograd._saved_tensors_hooks_get_disabled_error_message() is None
             and np.geterrcall() is None)
@@ -942,6 +944,23 @@ class _InputPickler(pickle.Pickler):
         return NotImplemented
 
 
+def _spawn_can_reload_main():
+    main = sys.modules.get("__main__")
+    if main is None:
+        return False
+    if getattr(getattr(main, "__spec__", None), "name", None) is not None:
+        return True
+    path = getattr(main, "__file__", None)
+    if path is None:  # Spawn leaves a fileless main alone, including in xdist workers.
+        return True
+    path = os.fsdecode(path)
+    if path.startswith("<") and path.endswith(">"):
+        return False
+    if not os.path.isabs(path) and multiprocessing.process.ORIGINAL_DIR is not None:
+        path = os.path.join(multiprocessing.process.ORIGINAL_DIR, path)
+    return os.path.isfile(os.path.normpath(path))
+
+
 def _worker_inputs(model, options):
     from ..frontend import _transpose_embedding
     from ..torch_model import GraphModel
@@ -952,7 +971,7 @@ def _worker_inputs(model, options):
                    if (m := op.attrs.get("parameter_map")) is not None)):
         return None
     try:
-        if not _plain_cpu_context() or _in_engine_scope():
+        if not _plain_cpu_context() or _in_engine_scope() or not _spawn_can_reload_main():
             return None
         if any(not (is_builtin(op.attrs["fn"]) and is_builtin(executed_activation(op)))
                for op in model.graph.ops if op.kind == "act"):
