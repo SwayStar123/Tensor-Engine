@@ -14,7 +14,7 @@ from tensor_engine import ADAM, SGD, Mono, derive_for
 from tensor_engine.model_zoo import models as M
 from tests import slope_null
 from tests.known_misses import listed
-from tests.slope_null import SEEDS_PER_SET, SETS
+from tests.slope_null import SEEDS_PER_SET, SETS, Mean
 
 pytestmark = pytest.mark.slow
 

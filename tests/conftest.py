@@ -250,7 +250,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_param_groups.py::test_traced_module_trains_with_engine_optimizer_on_the_sphere[row_sphere]",
     "test_param_groups.py::test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer",
     "test_piecewise.py::test_an_evaluation_projects_to_the_evaluation_on_sampled_rays[moe_muon]",
-    "test_preconditioner_rank.py::test_executed_statistics_follow_the_derived_eps",
+    "test_preconditioner_rank.py::test_executed_statistics_scale_follows_the_derived_eps_past_the_crossover",
     "test_precision_lint_executed.py::test_range_flags_exactly_the_tensors_whose_rms_drifts",
     "test_precision_lint_executed.py::test_stagnation_flags_exactly_the_parameters_whose_stall_grows",
     "test_pretrained_pins.py::test_pinning_changes_nothing_where_the_derivations_agree",

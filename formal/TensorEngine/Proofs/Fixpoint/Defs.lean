@@ -1,6 +1,5 @@
 import Mathlib.Basic.Real.Basic
 import Mathlib.Data.List.MinMax
-import Mathlib.Order.CompleteLattice.Basic
 
 namespace TensorEngine.Fixpoint
 
