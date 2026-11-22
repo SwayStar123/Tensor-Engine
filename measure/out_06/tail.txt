@@ -1,9 +1,9 @@
 ........................................................................ [ 96%]
-.....................................                                    [100%]--write-file-times: unexpected failures ['tests/test_tp_lora.py::test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps'], timing and memory tables not written
+.....................................                                    [100%]--write-file-times: written, expected failures: ['tests/test_tp_lora.py::test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps']
 
 =================================== FAILURES ===================================
 ____ test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps ____
-[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
 
     @pytest.mark.slow
     def test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps():
@@ -28,7 +28,7 @@ tests/test_normalized_stream_attention.py::test_token_tangent_projection
     warnings.warn(
 
 tests/test_fuzz_clocks.py: 32 warnings
-  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=24026) is multi-threaded, use of fork() may lead to deadlocks in the child.
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=26009) is multi-threaded, use of fork() may lead to deadlocks in the child.
     self.pid = os.fork()
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
@@ -37,4 +37,4 @@ lean skips: 0
 --memory-budget: collected files without a recorded peak (counted light) = 22
 =========================== short test summary info ============================
 FAILED tests/test_tp_lora.py::test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps
-=========== 1 failed, 1044 passed, 35 warnings in 1961.71s (0:32:41) ===========
+=========== 1 failed, 1044 passed, 35 warnings in 2107.28s (0:35:07) ===========
