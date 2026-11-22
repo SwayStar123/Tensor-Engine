@@ -426,7 +426,7 @@ MISSES: tuple[Miss, ...] = (
          "under-predicted, 0.56 (readout and values; per parameter not recorded) against 0.25",
          "undiagnosed: the attention layer's, not the sink's",
          "none in docs/todo.md; findings 2026-11-12 'A sink's first-step gradient is mostly its population part'"),
-    # tests/test_first_step_mhc.py `_assert_listed_misses`: (case, optimizer, batch, seq, seeds, parameter) -> its
+    # tests/first_step_mhc_cases.py `_assert_listed_misses`: (case, optimizer, batch, seq, seeds, parameter) -> its
     # predicted / measured gain, pinned at 1e-3 (hashed seeds: 48 unless stated)
     *(Miss("first-step misses", ("gated_mix", "adam", 2, 4, 48, p),
            f"{r} predicted / measured (se {se}) against 0.15",
