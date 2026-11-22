@@ -131,7 +131,8 @@ def test_unit_weights_and_shards_do_not_depend_on_the_order_of_the_files():
 def test_every_test_file_has_a_positive_recorded_weight():
     """Else `--shard` and `--dist loadfile` balance it at a guess: record its times (`--write-file-times`)."""
     times = json.loads(FILE_TIMES.read_text())
-    assert sorted(file for file in suite_files() if not math.fsum(times.get(file, {}).values()) > 0) == []
+    unweighed = sorted(file for file in suite_files() if not math.fsum(times.get(file, {}).values()) > 0)
+    assert unweighed == [], f"no recorded weight: {unweighed}"
 
 
 def test_a_missing_file_weighs_the_median_and_a_stale_entry_is_ignored():
