@@ -108,13 +108,26 @@ theorem decoded_class_law (c : C) (hK : (E.encoded.classCov ρ T c).PosSemidef)
 private lemma decode_seed (c : C) (i : Fin (E.dim c)) (u : Fin T → ℝ) :
     E.decode c u (E.seedIndex c i) =
       E.mean c i + ∑ l, CFC.sqrt (E.cov c) i l * u (E.seedIndex c l) := by
-  have hi : (E.seedIndex c i).val < D := (E.slot ⟨c, i⟩).isLt
-  have hs : E.slot.symm ⟨(E.seedIndex c i).val, hi⟩ = ⟨c, i⟩ := E.slot.symm_apply_apply _
+  let j : Fin T := E.seedIndex c i
+  let readSlot (s : Σ a : C, Fin (E.dim a)) : ℝ :=
+    if s.1 = c then E.mean s.1 s.2 + ∑ l, CFC.sqrt (E.cov s.1) s.2 l * eg u (E.slot ⟨s.1, l⟩)
+    else 0
+  have hi : j.val < D := (E.slot ⟨c, i⟩).isLt
+  have hs : E.slot.symm ⟨j.val, hi⟩ = ⟨c, i⟩ := E.slot.symm_apply_apply ⟨c, i⟩
   have he (l : Fin (E.dim c)) : eg u (E.slot ⟨c, l⟩) = u (E.seedIndex c l) :=
     dite_eq_left (E.seedIndex c l).isLt
-  -- Recover the whole dependent slot before evaluating its class and local coordinate.
-  rw [decode, dite_eq_left hi, hs, ite_eq_left (rfl : c = c)]
-  simp only [he]
+  calc
+    E.decode c u j = readSlot (E.slot.symm ⟨j.val, hi⟩) := by
+      -- The seed lies in the decoded prefix.
+      change (if h : j.val < D then readSlot (E.slot.symm ⟨j.val, h⟩) else u j) = _
+      exact dite_eq_left hi
+    -- Apply the complete slot read to the equality of dependent pairs.
+    _ = readSlot ⟨c, i⟩ := congrArg readSlot hs
+    _ = _ := by
+      -- In the matching class, each raw seed coordinate is in bounds.
+      change (if c = c then E.mean c i + ∑ l, CFC.sqrt (E.cov c) i l * eg u (E.slot ⟨c, l⟩)
+        else 0) = _
+      simp only [ite_eq_left (rfl : c = c), he]
 
 private lemma decode_prefix (c : C) (k : Fin T) (hk : D ≤ k.val) (u : Fin T → ℝ) :
     E.decode c (fun t => u (Fin.castLE k.isLt.le t)) =
