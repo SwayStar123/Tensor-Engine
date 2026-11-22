@@ -259,8 +259,15 @@ UNEXERCISED_BRANCHES = {
 
 # The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate
 # (`test_every_rule_set_branch_is_exercised`) fails on an unlisted one and on a stale entry.
+# linear's own route split on a member-private input (`linear.delta`): a plain linear's weight holds the route's group
+# only on its output (which a member-private input already carries) or its contraction (an output without the group
+# carries no selection), so only grouped's per-member maps take it, through their own copy since #353
+_PRIVATE_LINEAR = ("a plain linear use never both carries a route's selection and reads a member-private input; "
+                   "grouped's copy of the arm (`grouped.DELTA`) is exercised by `private_route_graph`")
 UNEXERCISED_RULE_ARMS: dict = {
     ("dropout", "forward", "(.flag .factorUnknown)", "true"): _LP,
+    ("linear", "delta", "(.flag .privateInput)", "true"): _PRIVATE_LINEAR,
+    ("linear", "delta", "(.flag .privateInput) #2", "true"): _PRIVATE_LINEAR,
     ("reshape", "backward", "(.le (.var .outputSize) (.var .inputSize))", "false"):
         "an error path (the rule fails: the output outgrows its input); failing calls are not recorded as queries, and "
         "the model's `fail` throws the same way",
