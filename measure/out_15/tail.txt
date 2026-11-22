@@ -37,4 +37,4 @@ lean skips: 0
 =========================== short test summary info ============================
 FAILED tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[llama]
 FAILED tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[deepseek]
-====== 2 failed, 1070 passed, 1 xfailed, 88 warnings in 740.05s (0:12:20) ======
+====== 2 failed, 1070 passed, 1 xfailed, 88 warnings in 723.53s (0:12:03) ======

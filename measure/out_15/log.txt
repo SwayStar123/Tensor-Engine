@@ -8,27 +8,27 @@ created: 4/4 workers
 4 workers [1073 items]
 
 ........................................................................ [  6%]
-..............................F......................................... [ 13%]
+...............F........................................................ [ 13%]
 ........................................................................ [ 20%]
-......................................................F................. [ 26%]
+...........................F............................................ [ 26%]
 ........................................................................ [ 33%]
 ........................................................................ [ 40%]
 ........................................................................ [ 46%]
-........................................................................ [ 53%]
-...x.................................................................... [ 60%]
+.....................................x.................................. [ 53%]
+........................................................................ [ 60%]
 ........................................................................ [ 67%]
 ........................................................................ [ 73%]
 ........................................................................ [ 80%]
 ........................................................................ [ 87%]
 ........................................................................ [ 93%]
-.................................................................        [100%]--write-file-times: unexpected failures ['tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[deepseek]', 'tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[llama]'], timing and memory tables not written
+.................................................................        [100%]--write-file-times: written, expected failures: ['tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[deepseek]', 'tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[llama]']
 
 =================================== FAILURES ===================================
 _______________ test_unit_gauge_trains_the_mup_trajectory[llama] _______________
 [gw0] linux -- Python 3.13.18 /usr/local/bin/python
 
 tmp_path = PosixPath('/tmp/bt_15/popen-gw0/test_unit_gauge_trains_the_mup0')
-monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fea4ef8fa80>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fedd39bc050>
 arch = 'llama'
 
     @pytest.mark.parametrize("arch", ["llama", "deepseek"])
@@ -62,7 +62,7 @@ tensor_engine/frontend.py:978: in parameter_multipliers
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
 
-self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fea220510f0>, bases={'width': 64, 'depth': 1, 'batch': 4, 'tokens....w3.weight': 'blocks.0.mlp.w3.weight', 'blocks.0.mlp.w2.weight': 'blocks.0.mlp.w2.weight', 'out.weight': 'out.weight'})
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fedab4bc130>, bases={'width': 64, 'depth': 1, 'batch': 4, 'tokens....w3.weight': 'blocks.0.mlp.w3.weight', 'blocks.0.mlp.w2.weight': 'blocks.0.mlp.w2.weight', 'out.weight': 'out.weight'})
 model = Llama(
   (tok): Embedding(320, 128)
   (blocks): ModuleList(
@@ -91,7 +91,7 @@ _____________ test_unit_gauge_trains_the_mup_trajectory[deepseek] ______________
 [gw0] linux -- Python 3.13.18 /usr/local/bin/python
 
 tmp_path = PosixPath('/tmp/bt_15/popen-gw0/test_unit_gauge_trains_the_mup1')
-monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fea2eb10670>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7feda88c8e50>
 arch = 'deepseek'
 
     @pytest.mark.parametrize("arch", ["llama", "deepseek"])
@@ -125,7 +125,7 @@ tensor_engine/frontend.py:978: in parameter_multipliers
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
 
-self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fea50d450f0>, bases={'experts': 4, 'width': 64, 'depth': 1, 'batc...eight': 'dec.0.moe.body.shared_down.weight', 'collapse.fn.weight': 'collapse.fn.weight', 'head.weight': 'head.weight'})
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7feda557af90>, bases={'experts': 4, 'width': 64, 'depth': 1, 'batc...eight': 'dec.0.moe.body.shared_down.weight', 'collapse.fn.weight': 'collapse.fn.weight', 'head.weight': 'head.weight'})
 model = DeepSeekV41(
   (embed): Embedding(320, 128)
   (enc): ModuleList(
@@ -174,4 +174,4 @@ lean skips: 0
 =========================== short test summary info ============================
 FAILED tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[llama]
 FAILED tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[deepseek]
-====== 2 failed, 1070 passed, 1 xfailed, 88 warnings in 740.05s (0:12:20) ======
+====== 2 failed, 1070 passed, 1 xfailed, 88 warnings in 723.53s (0:12:03) ======
