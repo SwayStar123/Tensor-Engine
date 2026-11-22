@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="1803.122" timestamp="2026-11-22T10:09:09.245593+00:00" hostname="vm"><testcase classname="tests.test_fuzz_understate_calibration" name="test_the_band_is_the_one_calibration_selects" time="1798.439"><properties><property name="file_peak_rss_gb" value="0.6167640686035156" /></properties><failure message="AssertionError: OneSided(tolerance=0.17, alpha=0.05, provenance='calibrate(closed=growth, shrinkage) on the runs of split()[0] at seed...experts', 'width', 'depth', 'groups'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'}), over_tolerance=0.54)&#10;assert OneSided(tole...olerance=0.54) == OneSided(tole...olerance=0.19)&#10;  &#10;  Omitting 5 identical items, use -vv to show&#10;  Differing attributes:&#10;  ['tolerance', 'over_tolerance']&#10;  &#10;  Drill down into differing attribute tolerance:&#10;    tolerance: 0.17 != 0.24...&#10;  &#10;  ...Full output truncated (3 lines hidden), use '-vv' to show">@pytest.mark.slow
+    def test_the_band_is_the_one_calibration_selects():
+        reselected = understate.reselect(understate.CONFIRM_SPAN)
+&gt;       assert reselected == CONFIRMATION, reselected
+E       AssertionError: OneSided(tolerance=0.17, alpha=0.05, provenance='calibrate(closed=growth, shrinkage) on the runs of split()[0] at seed...experts', 'width', 'depth', 'groups'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'}), over_tolerance=0.54)
+E       assert OneSided(tole...olerance=0.54) == OneSided(tole...olerance=0.19)
+E         
+E         Omitting 5 identical items, use -vv to show
+E         Differing attributes:
+E         ['tolerance', 'over_tolerance']
+E         
+E         Drill down into differing attribute tolerance:
+E           tolerance: 0.17 != 0.24...
+E         
+E         ...Full output truncated (3 lines hidden), use '-vv' to show
+
+tests/test_fuzz_understate_calibration.py:13: AssertionError</failure></testcase></testsuite></testsuites>

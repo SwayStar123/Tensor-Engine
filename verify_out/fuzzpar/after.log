@@ -1,0 +1,44 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1 item]
+
+F                                                                        [100%]--write-file-times: written, expected failures: ['tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects']
+
+=================================== FAILURES ===================================
+_________________ test_the_band_is_the_one_calibration_selects _________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+confirmation_measurements = functools.partial(<function measure_runs at 0x7f086062e020>, cpu_budget=<function confirmation_measurements.<locals>.budget at 0x7f086062dc60>, root=PosixPath('/tmp/bt_fuzzpar_after'))
+
+    @pytest.mark.slow
+    def test_the_band_is_the_one_calibration_selects(confirmation_measurements):
+        reselected = understate.reselect(understate.CONFIRM_SPAN, measure_runs=confirmation_measurements)
+>       assert reselected == CONFIRMATION, reselected
+E       AssertionError: OneSided(tolerance=0.17, alpha=0.05, provenance='calibrate(closed=growth, shrinkage) on the runs of split()[0] at seed...experts', 'width', 'depth', 'groups'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'}), over_tolerance=0.54)
+E       assert OneSided(tole...olerance=0.54) == OneSided(tole...olerance=0.19)
+E         
+E         Omitting 5 identical items, use -vv to show
+E         Differing attributes:
+E         ['tolerance', 'over_tolerance']
+E         
+E         Drill down into differing attribute tolerance:
+E           tolerance: 0.17 != 0.24...
+E         
+E         ...Full output truncated (3 lines hidden), use '-vv' to show
+
+tests/test_fuzz_understate_calibration.py:14: AssertionError
+- generated xml file: /home/user/Tensor-Engine/verify_out/fuzzpar/after.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+============================== slowest durations ===============================
+1052.54s call     tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects
+
+(2 durations < 0.005s hidden.  Use -vv to show these durations.)
+=========================== short test summary info ============================
+FAILED tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects
+======================== 1 failed in 1057.83s (0:17:37) ========================
