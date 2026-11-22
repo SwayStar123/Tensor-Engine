@@ -127,8 +127,9 @@ theorem bodyGram_trace_moments {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g 
     change |gates φ g x s (X.raw n ω) j i| ≤ R
     rw [gates_apply φ g x s (X.raw n ω) j i]
     exact hR _
-  simpa only [bodyGram_word] using
-    gram_word_limit (diagonal_planarAS Y b R hb) (mlp_gate_moments X hd hg x) k
+  have h := gram_word_limit (diagonal_planarAS Y b R hb) (mlp_gate_moments X hd hg x) k
+  simp only [bodyGram_word]
+  exact h
 
 /-- Uniformly bounded gates and the Gaussian operator tail bound the eventual Gram spectra [X:73–77]. -/
 theorem bodyGram_spectral_bound {s : ℕ} (X : MLPDraw P d s) {φ g : ℝ → ℝ}
