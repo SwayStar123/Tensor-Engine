@@ -1,0 +1,165 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [166 items]
+
+........................................................................ [ 43%]
+..............................[gw0] node down: Not properly terminated
+F
+replacing crashed worker gw0
+...............................................................          [100%]--write-file-times: unexpected failures ['tests/test_demos_dryrun.py::test_arm_d_inputs_are_current (???)'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+__________________________ tests/test_demos_dryrun.py __________________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+worker 'gw0' crashed while running 'tests/test_demos_dryrun.py::test_arm_d_inputs_are_current'
+=============================== warnings summary ===============================
+tests/test_cross_arch.py::test_a_factorised_query_matches_the_plain_one_with_a_flat_split[target]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/user/Tensor-Engine/verify_out/dryrun/after.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 2
+============================== slowest durations ===============================
+2527.42s call     tests/test_demos_dryrun.py::test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures[kda]
+585.60s call     tests/test_cross_arch.py::test_a_factorised_query_matches_the_plain_one_with_a_flat_split[source]
+570.82s call     tests/test_tp_kappa.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[adam]
+559.31s call     tests/test_cross_arch.py::test_a_factorised_query_matches_the_plain_one_with_a_flat_split[target]
+556.21s call     tests/test_cross_arch.py::test_a_chain_without_candidates_leaves_its_factors_unmatched
+382.05s call     tests/test_tp_kappa.py::test_identical_models_give_ratio_one_for_every_group
+343.68s call     tests/test_tp_kappa.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[sgd]
+263.58s call     tests/test_tp_kappa.py::test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step
+238.81s call     tests/test_cross_arch.py::test_writes_into_one_stream_are_told_apart_however_they_are_gated
+223.77s call     tests/test_cross_arch.py::test_a_low_rank_map_takes_its_side_from_its_own_stream_contact
+180.43s call     tests/test_demos_dryrun.py::test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures[gdn]
+144.61s call     tests/test_tp_kappa.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[adam]
+114.58s call     tests/test_tp_kappa.py::test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scores_is_not
+99.26s call     tests/test_tp_kappa.py::test_the_first_order_gain_matches_the_step_constants_across_groups
+97.41s call     tests/test_tp_kappa.py::test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_path_is_eps_dominated
+93.65s call     tests/test_tp_kappa.py::test_the_value_path_over_sub_eps_particles_matches_the_executed_step
+81.46s call     tests/test_demos_dryrun.py::test_registered_predictions_are_current_and_no_variant_is_refused
+81.02s call     tests/test_cross_arch.py::test_layers_alike_by_structure_do_not_pair_in_graph_order[extra]
+80.36s call     tests/test_cross_arch.py::test_a_latent_read_by_several_maps_is_no_factorisation
+80.31s call     tests/test_cross_arch.py::test_writes_align_by_structure_not_by_place[extra-write-in-front]
+80.22s call     tests/test_tp_kappa.py::test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance
+79.46s call     tests/test_cross_arch.py::test_an_activation_on_the_path_matches_by_embedded_path_not_by_graph_order
+79.07s call     tests/test_tp_kappa.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[sgd]
+70.03s call     tests/test_cross_arch.py::test_layers_alike_by_structure_do_not_pair_in_graph_order[identical]
+57.79s call     tests/test_tp_kappa.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[adam]
+52.15s call     tests/test_cross_arch.py::test_identical_models_match_name_blind
+43.16s call     tests/test_cross_arch.py::test_writes_align_by_structure_not_by_place[reordered]
+41.82s call     tests/test_cross_arch.py::test_writes_left_two_a_side_are_ambiguous_not_aligned_by_a_lone_nesting
+35.28s call     tests/test_tp_kappa.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[sgd]
+35.16s call     tests/test_cross_arch.py::test_a_gated_branch_matches_its_groups_by_embedded_path_and_reports_the_gate
+33.99s call     tests/test_cross_arch.py::test_an_embedding_feeding_several_projections_is_no_factor
+33.85s call     tests/test_tp_kappa.py::test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused
+33.45s call     tests/test_tp_kappa.py::test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder
+29.15s call     tests/test_demos_dryrun.py::test_pair_at_depth_eight_matches_every_attention_block_by_role
+22.35s call     tests/test_tp_kappa.py::test_a_run_at_a_full_vocabulary_holds_no_class_sized_array[sgd]
+22.27s call     tests/test_tp_kappa.py::test_a_run_at_a_full_vocabulary_holds_no_class_sized_array[adam]
+14.18s call     tests/test_tp_kappa.py::test_the_ratio_bias_is_the_ratio_of_means_second_order_bias
+13.01s call     tests/test_cross_arch.py::test_routed_experts_match_the_dense_mlp_up_to_their_exposure
+12.54s call     tests/test_tp_kappa.py::test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_no_group_for_it
+11.08s call     tests/test_tp_kappa.py::test_spawned_first_steps_preserve_order_refusals_and_replica_values
+8.75s call     tests/test_tp_kappa.py::test_leave_one_out_controls_keep_the_mean_unbiased_and_cut_its_variance
+8.72s call     tests/test_tp_kappa.py::test_the_integrated_curvature_matches_the_exact_kernels_over_replicas
+8.63s call     tests/test_demos_dryrun.py::test_variant_derives_builds_and_steps[gdn]
+8.46s call     tests/test_demos_dryrun.py::test_variant_derives_builds_and_steps[kda]
+8.13s call     tests/test_tp_kappa.py::test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused
+6.30s call     tests/test_demos_dryrun.py::test_graph_model_holds_every_block_of_an_untraced_depth
+5.95s call     tests/test_tp_kappa.py::test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer_is_not
+5.46s call     tests/test_tp_kappa.py::test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them[32]
+4.85s call     tests/test_tp_kappa.py::test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too
+4.70s call     tests/test_cross_arch.py::test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer[source]
+4.63s call     tests/test_cross_arch.py::test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer[target]
+4.49s call     tests/test_cross_arch.py::test_an_optimizer_mismatch_is_refused_on_either_model[target]
+4.35s call     tests/test_cross_arch.py::test_an_optimizer_mismatch_is_refused_on_either_model[source]
+4.34s call     tests/test_cross_arch.py::test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_everything_else
+4.24s call     tests/test_cross_arch.py::test_an_equivalent_optimizer_descriptor_is_accepted[chain]
+2.92s call     tests/test_demos_dryrun.py::test_a_cell_stops_at_the_first_look_its_gate_passes_and_w2_relists_look_by_look
+2.81s call     tests/test_tp_kappa.py::test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them[8]
+2.67s call     tests/test_tp_kappa.py::test_the_particle_doubling_detector_is_calibrated_and_fires_on_eps_free_tails[fresh]
+2.65s call     tests/test_cross_arch.py::test_a_product_inserted_on_an_embedded_path_is_a_difference
+2.26s call     tests/test_cross_arch.py::test_an_activation_before_the_loss_is_a_difference
+2.13s call     tests/test_tp_kappa.py::test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them[2]
+1.99s call     tests/test_tp_kappa.py::test_a_clamped_l2_norm_above_its_clamp_at_the_base_shape_is_not_refused_for_eps
+1.99s call     tests/test_demos_dryrun.py::test_width_verdicts_read_the_stopping_looks_share_of_the_level
+1.88s call     tests/test_demos_dryrun.py::test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or_falls
+1.73s call     tests/test_tp_kappa.py::test_the_particle_doubling_detector_is_calibrated_and_fires_on_eps_free_tails[nested]
+1.59s call     tests/test_demos_dryrun.py::test_variant_derives_builds_and_steps[dense]
+1.09s call     tests/test_cross_arch.py::test_a_zero_initialised_group_read_through_tanh_reports_every_group
+0.91s call     tests/test_tp_kappa.py::test_a_step_leaving_a_normalisers_smooth_region_is_refused
+0.84s call     tests/test_cross_arch.py::test_a_refused_first_step_only_marks_its_group_undetermined
+0.80s call     tests/test_demos_dryrun.py::test_report_prints_each_section_and_pending_for_those_waiting
+0.62s call     tests/test_cross_arch.py::test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused
+0.62s call     tests/test_tp_kappa.py::test_a_nonlinear_step_on_particle_averaged_gradient_entries_is_refused
+0.62s call     tests/test_tp_kappa.py::test_a_layer_norm_of_a_constant_refuses_a_step_moving_it
+0.60s call     tests/test_tp_kappa.py::test_a_layer_norm_of_a_large_constant_refuses_a_step_moving_its_statistic
+0.49s call     tests/test_tp_kappa.py::test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds
+0.44s call     tests/test_tp_kappa.py::test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too
+0.39s call     tests/test_tp_kappa.py::test_the_limit_readout_reduces_classes_across_the_old_particle_cutoff
+0.36s call     tests/test_demos_dryrun.py::test_a_missing_run_of_the_current_look_keeps_the_look
+0.36s call     tests/test_tp_kappa.py::test_an_rms_norm_whose_statistic_sits_below_eps_refuses_a_step_moving_it
+0.35s call     tests/test_tp_kappa.py::test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving_it
+0.30s call     tests/test_tp_kappa.py::test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it
+0.28s call     tests/test_tp_kappa.py::test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width[no-premise]
+0.26s call     tests/test_tp_kappa.py::test_a_normaliser_of_a_vanishing_input_is_refused
+0.24s call     tests/test_demos_dryrun.py::test_a_proxy_optimum_beyond_its_extended_grid_leaves_the_cell_undetermined
+0.23s call     tests/test_demos_dryrun.py::test_an_edge_optimum_extends_until_bracketed_or_beyond_the_capped_grid
+0.23s call     tests/test_demos_dryrun.py::test_a_width_beyond_its_extended_grid_stops_the_cell_at_the_first_look
+0.22s call     tests/test_tp_kappa.py::test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_moving_it[l2]
+0.22s call     tests/test_tp_kappa.py::test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width[passes-screen]
+0.21s call     tests/test_tp_kappa.py::test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width[fires]
+0.21s call     tests/test_tp_kappa.py::test_uniform_targets_with_class_constant_init_logits_refuse_every_group_saying_why[undeclared]
+0.20s call     tests/test_tp_kappa.py::test_a_step_that_does_not_move_the_logits_at_leading_order_is_refused
+0.19s call     tests/test_tp_kappa.py::test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_moving_it[clamp]
+0.17s call     tests/test_demos_dryrun.py::test_the_fast_executor_check_fires_on_a_perturbed_executor[gdn]
+0.15s call     tests/test_demos_dryrun.py::test_a_seed_one_block_under_three_points_fails_the_gate_and_the_cell_stops[block1]
+0.15s call     tests/test_demos_dryrun.py::test_the_fast_executor_check_fires_on_a_perturbed_executor[kda]
+0.15s call     tests/test_demos_dryrun.py::test_w2_runs_the_engines_zero_shot_point_at_a_width_without_a_block_and_the_headline_reads_it[beyond]
+0.15s call     tests/test_demos_dryrun.py::test_w2_runs_the_engines_zero_shot_point_at_a_width_without_a_block_and_the_headline_reads_it[diverged]
+0.14s call     tests/test_tp_kappa.py::test_uniform_targets_with_class_constant_init_logits_refuse_every_group_saying_why[explicit]
+0.14s call     tests/test_demos_dryrun.py::test_width_verdicts_pass_a_fixed_optimum_and_leave_a_diverged_grid_undetermined
+0.14s call     tests/test_demos_dryrun.py::test_a_seed_one_block_under_three_points_fails_the_gate_and_the_cell_stops[block0]
+0.13s call     tests/test_tp_kappa.py::test_uniform_targets_with_an_input_dependent_init_prediction_reach_the_executed_probe
+0.11s call     tests/test_demos_dryrun.py::test_phase_x_runs_each_hybrids_engine_at_denses_proxy_optimum_over_the_first_looks_seeds
+0.10s call     tests/test_cross_arch.py::test_an_equivalent_optimizer_descriptor_is_accepted[sphere]
+0.08s call     tests/test_demos_dryrun.py::test_headline_reads_each_architecture_zero_shot_from_dense_against_its_tuned_baseline
+0.08s call     tests/test_demos_dryrun.py::test_the_decay_bias_is_its_constant_after_initialize_in_every_arm_and_width[kda]
+0.07s call     tests/test_demos_dryrun.py::test_the_decay_bias_is_its_constant_after_initialize_in_every_arm_and_width[gdn]
+0.07s call     tests/test_demos_dryrun.py::test_margin_is_the_tolerance_of_the_curvature_bound_at_the_proxy_anchor
+0.06s call     tests/test_demos_dryrun.py::test_only_no_optimum_is_a_fail_and_any_other_error_propagates
+0.06s call     tests/test_demos_dryrun.py::test_drift_test_fails_a_width_without_an_interior_minimum
+0.05s call     tests/test_demos_dryrun.py::test_chunked_delta_rule_backward_matches_the_scan_at_the_decay_floor[channel]
+0.05s call     tests/test_demos_dryrun.py::test_the_fast_executor_check_fires_on_a_gradient_only_perturbation
+0.05s call     tests/test_demos_dryrun.py::test_chunked_delta_rule_backward_matches_the_scan_at_the_decay_floor[head]
+0.04s call     tests/test_demos_dryrun.py::test_cross_costs_price_denses_base_lr_on_each_hybrid
+0.04s call     tests/test_demos_dryrun.py::test_chunked_delta_rule_in_float32_matches_the_float64_scan[head]
+0.03s call     tests/test_demos_dryrun.py::test_chunked_delta_rule_in_float32_matches_the_float64_scan[channel]
+0.03s call     tests/test_demos_dryrun.py::test_phases_centre_the_width_grids_on_the_proxy_optimum_and_extend_at_an_edge
+0.03s call     tests/test_demos_dryrun.py::test_a_refused_source_has_no_headline_and_a_refused_side_no_cross_cost
+0.03s call     tests/test_demos_dryrun.py::test_compared_seeds_run_on_seed_ones_finite_block
+0.02s call     tests/test_demos_dryrun.py::test_headline_without_a_margin_has_no_verdict
+0.02s call     tests/test_demos_dryrun.py::test_headline_wraps_mups_verdict_as_descriptive_and_leaves_sps
+0.02s call     tests/test_demos_dryrun.py::test_arm_d_phase_scans_each_group_in_turn_then_runs_b_and_reads_the_rule
+0.01s call     tests/test_demos_dryrun.py::test_architecture_part_renders_one_line_per_pair_naming_its_blockers
+0.01s call     tests/test_demos_dryrun.py::test_the_curve_index_sees_a_replaced_record
+0.01s call     tests/test_demos_dryrun.py::test_registration_refuses_missing_predictions_and_logs_the_digest_once_per_commit
+0.01s call     tests/test_demos_dryrun.py::test_chunked_delta_rule_matches_the_scan_across_tiles_and_bounded_decays[head]
+0.01s call     tests/test_demos_dryrun.py::test_chunked_delta_rule_matches_the_scan_across_tiles_and_bounded_decays[channel]
+0.01s call     tests/test_demos_dryrun.py::test_arm_d_reads_a_finished_run_without_its_loss_as_an_error_and_a_diverged_one_as_inf
+0.01s call     tests/test_demos_dryrun.py::test_a_finished_run_without_its_loss_is_an_error_and_a_diverged_one_reads_inf
+0.01s call     tests/test_cross_arch.py::test_factor_chains_are_maps_composed_through_transparent_ops
+0.01s call     tests/test_demos_dryrun.py::test_mup_is_sp_at_the_proxy
+0.01s teardown tests/test_cross_arch.py::test_identical_models_match_name_blind
+
+(366 durations < 0.005s hidden.  Use -vv to show these durations.)
+=========================== short test summary info ============================
+FAILED tests/test_demos_dryrun.py::test_arm_d_inputs_are_current - worker 'gw...
+============ 1 failed, 165 passed, 1 warning in 5389.22s (1:29:49) =============

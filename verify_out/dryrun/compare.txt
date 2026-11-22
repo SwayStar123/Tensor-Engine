@@ -1,0 +1,7 @@
+node ids (without file) identical: False 165 166
+only before: []
+only after: ['test_spawned_first_steps_preserve_order_refusals_and_replica_values']
+outcomes identical: False
+differing: ['test_spawned_first_steps_preserve_order_refusals_and_replica_values']
+before exit 1 wall_s 8442 | ============ 1 failed, 164 passed, 2 warnings in 8439.87s (2:20:39) ============
+after exit 1 wall_s 5392 | ============ 1 failed, 165 passed, 1 warning in 5389.22s (1:29:49) =============
