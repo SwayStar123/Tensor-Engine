@@ -1,5 +1,6 @@
 """Whole-file sharding, measurement tables and xdist scheduling."""
 import json
+import math
 import os
 import subprocess
 import sys
@@ -13,8 +14,9 @@ from xdist.remote import Producer
 from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
-from tests.conftest import (CLASSES, HEAVY_SCOPE, PEAK_RSS, ROOT, FileTimes, assign_shards, file_weights, merged_times,
-                            pytest_xdist_make_scheduler, reader_units, select_shard, shard_units, suite_files)
+from tests.conftest import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, FileTimes, assign_shards, file_weights,
+                            merged_times, pytest_xdist_make_scheduler, reader_units, select_shard, shard_units,
+                            suite_files)
 from tests.prebuild import READERS, readers
 from tests.test_prebuild import DECLARES
 
@@ -124,6 +126,13 @@ def test_unit_weights_and_shards_do_not_depend_on_the_order_of_the_files():
     assert assign_shards(orders[0], 2) == assign_shards(orders[1], 2)
     # a file's classes are summed exactly too (`sum` rounds differently before and after Python 3.12)
     assert file_weights({"z": {"fast": .1, "slow": .2, "lean": .3}}, ["z"]) == {"z": 0.6}
+
+
+def test_every_test_file_has_a_positive_recorded_weight():
+    """Else `--shard` and `--dist loadfile` balance it at a guess: record its times (`--write-file-times`)."""
+    times = json.loads(FILE_TIMES.read_text())
+    unweighed = sorted(file for file in suite_files() if not math.fsum(times.get(file, {}).values()) > 0)
+    assert unweighed == [], f"no recorded weight: {unweighed}"
 
 
 def test_a_missing_file_weighs_the_median_and_a_stale_entry_is_ignored():
