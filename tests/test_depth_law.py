@@ -181,59 +181,65 @@ def test_rho_is_an_exact_rational_in_the_unit_interval(rho):
 
 
 def test_extreme_drifts_neither_overflow_nor_underflow():
-    """rho_T is evaluated in 60-digit logs: rho_0 = 0 stays 0 at any drift, a drift past float range is exact at the
-    base depth and 0 below it, and a tiny rho_0 raised by a steep drift is exact."""
+    """rho_0 = 0 stays 0 at any drift; a drift past float range is exact at the base depth, 0 below it, refused above
+    it; a tiny rho_0 raised by a steep drift is exact."""
     assert RunCoherence(Fraction(0), Fraction(-2048)).at(8, 4) == 0
     huge = RunCoherence(Fraction(1, 2), Fraction(-(10 ** 400)))
     assert (huge.at(4, 4), huge.at(2, 4)) == (0.5, 0.0)
+    with pytest.raises(ValueError, match="> 1"):
+        huge.at(8, 4)
     tiny = RunCoherence(Fraction(1, 2 ** 2000), Fraction(-1000))
     assert tiny.at(8, 4) == pytest.approx(2.0 ** -1000, rel=1e-12, abs=0)
-    for coherence, depth in ((RunCoherence(Fraction(1, 2), Fraction(-2048)), 8), (huge, 8)):
-        with pytest.raises(ValueError, match="> 1"):
-            coherence.at(depth, 4)
 
 
-def test_rho_t_equal_to_one_is_decided_exactly():
-    """The boundary is exact: rho_T = 1 is admitted (ratio 10, g = -3; a float depth's ratio near 1, g = -2; a
-    fractional g = 1/2 below the base depth); a drift steeper by delta (past EXACT_BITS, so decided in logs) is
-    refused, one shallower by delta admitted (1.0 in float). delta = 1e-30 at the float depth (ln ratio 2e-4)."""
-    depth = 4.000844421851525
-    endpoints = [(Fraction(1, 1000), Fraction(-3), 40, 4, Fraction(1, 10 ** 55)),
-                 ((Fraction(depth) / 4) ** -2, Fraction(-2), depth, 4, Fraction(1, 10 ** 30)),
-                 (Fraction(1, 4), Fraction(1, 2), 1, 16, Fraction(1, 10 ** 55))]
-    for rho, drift, target, base, delta in endpoints:
-        assert RunCoherence(rho, drift).at(target, base) == 1, drift
-        steeper = drift + (delta if drift > 0 else -delta)
-        with pytest.raises(ValueError, match="> 1"):
-            RunCoherence(rho, steeper).at(target, base)
-        assert RunCoherence(rho, 2 * drift - steeper).at(target, base) == 1, drift
+HUGE = 4 * 10 ** 6
+NEAR = 10 ** 59
+
+
+@pytest.mark.parametrize("rho, drift, depth, base", [
+    (Fraction(1, 1000), Fraction(-3), 40, 4),
+    ((Fraction(4.000844421851525) / 4) ** -2, Fraction(-2), 4.000844421851525, 4),     # a float depth's ratio near 1
+    (Fraction(1, 4), Fraction(1, 2), 1, 16),                                           # a fractional g below L0
+    (Fraction(1, 1 << HUGE), Fraction(-HUGE), 8, 4)])                                  # 4e6-bit powers
+def test_rho_t_equal_to_one_is_decided_exactly(rho, drift, depth, base):
+    """rho_T = 1 exactly is admitted at any size; a drift steeper by 1e-55 is refused, one shallower admitted."""
+    assert RunCoherence(rho, drift).at(depth, base) == 1
+    delta = Fraction(1, 10 ** 55) if drift > 0 else -Fraction(1, 10 ** 55)
     with pytest.raises(ValueError, match="> 1"):
-        RunCoherence(Fraction(1, 1000), Fraction(-3)).at(41, 4)
+        RunCoherence(rho, drift + delta).at(depth, base)
+    assert RunCoherence(rho, drift - delta).at(depth, base) <= 1
 
 
-HUGE = 4 * 10 ** 6       # rho_0 = 2^-HUGE, g = -HUGE: powers of 3 HUGE bits, past EXACT_BITS
+def test_values_near_one_keep_their_digits():
+    """Review cases: 1e-60 inside the endpoint is admitted; a ratio 1 + 1e-59 under g = 1e53 keeps its value
+    (0.5 e^-1e-6, not the 0.5 a rounded log of each depth gives); 0.99 times a 4e6-bit endpoint is 0.99."""
+    assert RunCoherence(Fraction(1, 1000), -3 + Fraction(1, 10 ** 60)).at(40, 4) == 1.0
+    assert RunCoherence(Fraction(1, 2), Fraction(10 ** 53)).at(NEAR + 1, NEAR) == pytest.approx(
+        0.5 * math.exp(-1e-6), rel=1e-14, abs=0)
+    assert RunCoherence(Fraction(99, 100 << HUGE), Fraction(-HUGE)).at(8, 4) == pytest.approx(0.99, rel=1e-14, abs=0)
 
 
-def test_an_undecidable_boundary_is_refused():
-    """Powers past EXACT_BITS with rho_T within the logs' rounding bound of 1: refused, not guessed; one past the bound
-    is decided in the logs, a rho_0 of over 4300 digits included."""
-    with pytest.raises(ValueError, match="too close to 1"):
-        RunCoherence(Fraction(1, 1 << HUGE), Fraction(-HUGE)).at(8, 4)
-    assert RunCoherence(Fraction(99, 100 << HUGE), Fraction(-HUGE)).at(8, 4) == pytest.approx(0.99, rel=1e-12, abs=0)
+def test_an_undecidable_comparison_is_refused():
+    """rho_T = 1 + 1e-4000 relative, not equal to 1: past the precision cap it is refused, not rounded to 1."""
+    with pytest.raises(ValueError, match="undecided at precision"):
+        RunCoherence(Fraction(10 ** 4000 + 1, 10 ** 4000 << 10), Fraction(-10)).at(8, 4)
 
 
 def test_the_callers_decimal_context_is_not_read():
-    """rho_T's logs run in their own context: a caller's low precision and trapped signals change nothing."""
-    drifts = (Fraction(0), Fraction(1, 2), Fraction(10 ** 400), Fraction(-1, 2))     # the last: rho_T = 1 exactly
-    expected = [RunCoherence(Fraction(1, 2), g).at(16, 4) for g in drifts]
+    """rho_T's arithmetic runs in private contexts: a caller's low precision and trapped signals change nothing."""
+    cases = [(Fraction(1, 2), Fraction(0), 4), (Fraction(1, 2), Fraction(0), 16), (Fraction(1, 2), Fraction(1, 2), 16),
+             (Fraction(1, 2), Fraction(-1, 2), 16), (Fraction(1, 2), Fraction(10 ** 400), 16),
+             (Fraction(1, 1000), -3 + Fraction(1, 10 ** 60), 40)]
+    expected = [RunCoherence(rho, g).at(depth, 4) for rho, g, depth in cases]
     with decimal.localcontext() as ctx:
         ctx.prec = 3
         for signal in (decimal.Inexact, decimal.Rounded, decimal.Underflow, decimal.Subnormal, decimal.Clamped):
             ctx.traps[signal] = True
-        assert [RunCoherence(Fraction(1, 2), g).at(16, 4) for g in drifts] == expected == [0.5, 0.25, 0.0, 1.0]
-        for coherence in (RunCoherence(Fraction(1, 2), g) for g in (Fraction(-1), -Fraction(10 ** 400))):
+        assert [RunCoherence(rho, g).at(depth, 4) for rho, g, depth in cases] == expected == [0.5, 0.5, 0.25, 1.0,
+                                                                                              0.0, 1.0]
+        for g in (Fraction(-1), -Fraction(10 ** 400)):
             with pytest.raises(ValueError, match="> 1"):
-                coherence.at(16, 4)
+                RunCoherence(Fraction(1, 2), g).at(16, 4)
 
 
 def test_the_drift_is_an_exact_rational_of_either_sign():

@@ -25,8 +25,11 @@ against L0 = 4, z against an independent random-sign null; values measured, the 
   with the limit is open), executed with Adam at base eps 1e-300 (every entry within 1e-10 lr of the sign step), 40
   seeds: the rms gap is smaller at width 1024 than at 256 (0.0136 / 0.0040 / 0.0022 against 0.023 / 0.0086 / 0.0041) and
   no mean gap is detected at 1024; a linear unit is rejected there. Neither convergence nor a bias bound is claimed. The
-  shipped Adam at the base eps takes the sign step (seed 0). The ρ = 0 end under Adam is TP VI's "scaling only the
-  blocks" (½, 0), unstable by its Claim 7.2 (`docs/papers/tp6.md:102, 147`).
+  shipped Adam at the base eps moves all but under 1e-4 of the entries by lr sign(g) to within 1e-3 lr (checked at seed
+  0, width 1024). The ρ = 0 end's exponents under Adam (branch multiplier L^-½, depth-free hidden lr) are those TP VI
+  calls "scaling only the blocks", (α, γ) = (½, 0), which its Claim 7.2 classifies as unstable for its block-depth-1
+  residual networks (one perceptron layer per block; `docs/papers/tp6.md:11, 102, 147`). This stack has two maps per
+  block, which TP VI covers by argument and experiment only (its Section 9, `tp6.md:175`).
 - Controls: an independent random-sign null replicate is silent against the reference (|z| ≤ 2.2); the coherent end
   (branch L^-1) falls from L = 4 to 16 and grows by less than the prespecified 5 % from 16 to 64 (the 16 → 64
   ratio ×0.87 / 0.97 / 0.98 at T = 1 / 5 / 20);
