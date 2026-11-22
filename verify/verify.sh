@@ -1,7 +1,7 @@
 #!/bin/bash
 # Throwaway (branch cl-speed-verify, never merged): before/after wall time, node ids and outcomes of a speed branch.
 # usage (repo root, after tools/bootstrap.sh --lean and python tools/lean_cache.py build; copy this file to /tmp first):
-#   /tmp/verify.sh NAME BEFORE_REF AFTER_REF "BEFORE FILES" "AFTER FILES"     EXPECT="--expect-failure ID ..." optional
+#   /tmp/verify.sh NAME BEFORE_REF AFTER_REF "BEFORE FILES" "AFTER FILES"   (optional EXPECT_BEFORE / EXPECT_AFTER="--expect-failure ID ...")
 set -u
 name=$1 before=$2 after=$3 bfiles=$4 afiles=$5
 out=$PWD/verify_out/$name
@@ -14,7 +14,7 @@ for side in before after; do
   python -m pytest --collect-only -q -p no:cacheprovider $files 2>&1 | grep "::" | sort > "$out/$side.collect.txt"
   start=$(date +%s)
   PYTHONHASHSEED=0 TE_REQUIRE_LEAN=1 python -m pytest -n 4 --dist loadfile --basetemp="/tmp/bt_${name}_$side" \
-    --memory-budget 13 --write-file-times ${EXPECT:-} --durations=0 --junitxml="$out/$side.junit.xml" $files \
+    --memory-budget 13 --write-file-times $([ $side = before ] && echo "${EXPECT_BEFORE:-}" || echo "${EXPECT_AFTER:-}") --durations=0 --junitxml="$out/$side.junit.xml" $files \
     > "$out/$side.log" 2>&1
   echo "exit $? wall_s $(( $(date +%s) - start ))" > "$out/$side.status"
   cp tests/file_times.json "$out/$side.file_times.json"
