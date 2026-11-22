@@ -1,0 +1,37 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [600 items]
+
+........................................................................ [ 12%]
+........................................................................ [ 24%]
+........................................................................ [ 36%]
+........................................................................ [ 48%]
+........................................................................ [ 60%]
+........................................................................ [ 72%]
+........................................................................ [ 84%]
+........................................................................ [ 96%]
+..............xx........                                                 [100%]
+=============================== warnings summary ===============================
+tests/test_tp_parity.py::test_a_map_even_in_one_input_keeps_the_parity_of_each_derivative
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_lint_gauge.py::test_rules_hold_on_the_executed_ops[0]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:98: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+tests/test_frontend_init_law.py::test_init_keeps_the_module_tensor_at_base_scale
+  /home/user/Tensor-Engine/tests/test_frontend_init_law.py:63: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float(model.shift.mean()) == pytest.approx(0.5, abs=0.1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_04/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 22
+============ 598 passed, 2 xfailed, 3 warnings in 322.17s (0:05:22) ============
