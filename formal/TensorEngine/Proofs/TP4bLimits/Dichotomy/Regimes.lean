@@ -293,16 +293,116 @@ theorem one_step_output_power (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.
         (if p.radius (Fin.last (H+1)) = 0 then 1 else 0))) atTop (𝓝 c) := by
   sorry
 
+/-- A finite hidden prefix attains its minimum radius. -/
+private theorem exists_zero_hidden_radius (hr : p.r = 0) :
+    ∃ j : Fin (H+1), p.radius j.castSucc = 0 := by
+  obtain ⟨j, _, hj⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty
+    (fun i : Fin (H+1) => p.radius i.castSucc)
+  exact ⟨j, hj.symm.trans hr⟩
+
+/-- The product law has a nonempty almost-sure event for any path-independent claim it supports. -/
+private theorem of_ae_widthLaw {q : Prop} (hq : ∀ᵐ _ ∂widthLaw H d, q) : q := by
+  letI : IsProbabilityMeasure (widthLaw H d) := by
+    unfold widthLaw
+    infer_instance
+  obtain ⟨_, h⟩ := hq.exists
+  exact h
+
+/-- Comparing rates η and 2η identifies the power of a linear response. -/
+private theorem linear_large_rate_power {F : ℝ → ℝ} {s c k : ℝ} (hc : 0 < c)
+    (hlinear : ∀ η : ℝ, 0 < η → F η = η * k)
+    (hlim : Tendsto (fun η => F η / η ^ s) atTop (𝓝 c)) : s = 1 := by
+  have htwo : (0 : ℝ) < 2 := by norm_num
+  have hscale : Tendsto (fun η : ℝ => 2 * η) atTop atTop :=
+    Tendsto.const_mul_atTop htwo tendsto_id
+  have hscaled : Tendsto (fun η : ℝ => F (2 * η) / (2 * η) ^ s) atTop (𝓝 c) :=
+    hlim.comp hscale
+  have hrescaled : Tendsto (fun η : ℝ => F (2 * η) / (2 * η) ^ s) atTop
+      (𝓝 (((2 : ℝ) / 2 ^ s) * c)) := by
+    refine (hlim.const_mul ((2 : ℝ) / 2 ^ s)).congr' ?_
+    filter_upwards [eventually_gt_atTop (0 : ℝ)] with η hη
+    change (2 : ℝ) / 2 ^ s * (F η / η ^ s) = F (2 * η) / (2 * η) ^ s
+    rw [hlinear η hη, hlinear (2 * η) (mul_pos htwo hη),
+      Real.mul_rpow htwo.le hη.le, div_mul_div_comm, mul_assoc]
+  have heq : (2 : ℝ) / 2 ^ s * c = c := tendsto_nhds_unique hrescaled hscaled
+  have hratio : (2 : ℝ) / 2 ^ s = 1 :=
+    mul_right_cancel₀ hc.ne' (heq.trans (one_mul c).symm)
+  have hpower : (2 : ℝ) = 2 ^ s := by
+    simpa only [one_mul] using (div_eq_iff (Real.rpow_pos_of_pos htwo s).ne').mp hratio
+  exact (Real.strictMono_rpow_of_base_gt_one (by norm_num : (1 : ℝ) < 2)).injective
+    (by simpa only [Real.rpow_one] using hpower.symm)
+
 /-- Large-step growth with exponent different from one excludes the operator [TP4b:3236–3258]. -/
 theorem nonresonant_exclusion (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (hn : p.ActiveOutput) (hr : p.r = 0) (h : ¬ E.Resonant p) : ¬ E.OperatorRegime p := by
-  sorry
+  rintro ⟨K, _, hK⟩
+  obtain ⟨δ, hδ⟩ := E.activation.asymptote
+  obtain ⟨a, j, hj⟩ := E.nonzero
+  obtain ⟨F, c, hc, hF, hlim⟩ :=
+    E.one_step_output_power p hi hg hb hn hr δ hδ a ⟨j, hj⟩
+  let χ : Fin 1 → Rows B := fun _ b => if b = a then -1 else 0
+  let k : ℝ := -(K 0 χ a)
+  have hlinear (η : ℝ) (hη : 0 < η) : F η = η * k := by
+    have hFη := hF η hη
+    have hKη : Vanishes (fun _ z =>
+        ‖E.f p (singleProbe a η) 1 z - E.f p (singleProbe a η) 0 z + η • K 0 χ‖) :=
+      hK (singleProbe a η) 0
+    unfold Vanishes at hFη hKη
+    apply of_ae_widthLaw (H := H) (d := d)
+    filter_upwards [hFη, hKη] with z hzF hzK
+    let D : ℕ → ℝ := fun n =>
+      E.f p (singleProbe a η) 1 (z n) a - E.f p (singleProbe a η) 0 (z n) a
+    have hv : Tendsto (fun n =>
+        E.f p (singleProbe a η) 1 (z n) - E.f p (singleProbe a η) 0 (z n) + η • K 0 χ)
+        atTop (𝓝 0) :=
+      tendsto_zero_iff_norm_tendsto_zero.mpr hzK
+    have hcoord : Tendsto (fun n => D n + η * K 0 χ a) atTop (𝓝 0) :=
+      ((continuous_apply a).tendsto (0 : Rows B)).comp hv
+    have hsum : Tendsto (fun n => (D n - F η) + (F η + η * K 0 χ a)) atTop
+        (𝓝 (0 + (F η + η * K 0 χ a))) :=
+      hzF.add tendsto_const_nhds
+    rw [zero_add] at hsum
+    have hshift : Tendsto (fun n => D n + η * K 0 χ a) atTop
+        (𝓝 (F η + η * K 0 χ a)) :=
+      hsum.congr fun n => by ring
+    have hzero := tendsto_nhds_unique hshift hcoord
+    calc
+      F η = (F η + η * K 0 χ a) - η * K 0 χ a := by ring
+      _ = η * k := by simp only [hzero, zero_sub, k, mul_neg]
+  have hs := linear_large_rate_power hc hlinear hlim
+  by_cases hout : p.radius (Fin.last (H+1)) = 0
+  · obtain ⟨i, hi₀⟩ := exists_zero_hidden_radius p hr
+    let v : Fin (H+1) → ℝ := fun m =>
+      if p.radius m.castSucc = 0 then δ ^ (H + 1 - m.val) else 0
+    have hv (m : Fin (H+1)) : 0 ≤ v m := by
+      dsimp [v]
+      split
+      · exact pow_nonneg hδ.1.le _
+      · exact le_rfl
+    have hvi : 0 < v i := by
+      simpa only [v, if_pos hi₀] using pow_pos hδ.1 (H + 1 - i.val)
+    have hle : v i ≤ ∑ m, v m :=
+      Finset.single_le_sum (fun m _ => hv m) (Finset.mem_univ i)
+    have hpos : 0 < featurePower p δ := hvi.trans_le hle
+    have hsum : featurePower p δ + 1 = 1 := by simpa only [if_pos hout] using hs
+    linarith
+  · exact h ⟨hout, δ, hδ, by simpa only [if_neg hout, add_zero] using hs⟩
 
 /-- The feature-learning branch has deterministic logits on every fixed horizon [item:FLDeterministic]. -/
 theorem feature_output_limit (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (hr : p.r = 0) (S : Schedule B) : ∃ y : ℕ → Rows B, y 0 = 0 ∧
       ∀ᵐ z ∂widthLaw H d, ∀ t, Tendsto (fun n => E.f p S t (z n)) atTop (𝓝 (y t)) := by
   sorry
+
+/-- An eventual positive lower bound survives passage to the limit. -/
+private theorem not_learns_of_fixes {post kernel : Bool} {l : Fin (H+1)}
+    (hfix : E.Fixes p post kernel l) : ¬ E.Learns p post kernel l := by
+  rintro ⟨S, t, c, hc, hlow⟩
+  have hvan := hfix S t
+  unfold Vanishes at hvan
+  apply of_ae_widthLaw (H := H) (d := d)
+  filter_upwards [hlow, hvan] with z hzlow hzvan
+  exact (not_le_of_gt hc) (le_of_tendsto hzvan hzlow)
 
 /-- Extracting an attained minimum identifies the executed feature-learning branch [thm:abcdclassification]. -/
 theorem feature_iff_zero (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
@@ -311,7 +411,25 @@ theorem feature_iff_zero (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.Train
     (E.Learns p post kernel (Fin.last H) ↔ p.r = 0) ∧
     ((∀ l, E.Fixes p post kernel l) ↔ 0 < p.r) ∧
     (E.Fixes p post kernel (Fin.last H) ↔ 0 < p.r) := by
-  sorry
+  rcases p.exponent_dichotomy hb with hz | hp
+  · obtain ⟨j, hj⟩ := exists_zero_hidden_radius p hz
+    have hlearn := E.learns_after_active p hi hg hb (Fin.last H) j (Fin.le_last j) hj post kernel
+    have hnot : ¬ E.Fixes p post kernel (Fin.last H) :=
+      fun hfix => E.not_learns_of_fixes p hfix hlearn
+    refine ⟨⟨fun _ => hz, fun _ => ⟨Fin.last H, hlearn⟩⟩, ⟨fun _ => hz, fun _ => hlearn⟩,
+      ⟨fun hfix => (hnot (hfix _)).elim, fun hpos => (hpos.ne' hz).elim⟩,
+      ⟨fun hfix => (hnot hfix).elim, fun hpos => (hpos.ne' hz).elim⟩⟩
+  · have hfix (l : Fin (H+1)) : E.Fixes p post kernel l := by
+      refine E.fixes_before_active p hi hg hb l (fun j _ => ?_) post kernel
+      have hle : p.r ≤ p.radius j.castSucc :=
+        Finset.inf'_le (fun i : Fin (H+1) => p.radius i.castSucc) (Finset.mem_univ j)
+      exact hp.trans_le hle
+    have hnot (l : Fin (H+1)) : ¬ E.Learns p post kernel l :=
+      E.not_learns_of_fixes p (hfix l)
+    refine ⟨⟨?_, fun hz => (hp.ne' hz).elim⟩, ⟨fun hl => (hnot _ hl).elim, fun hz => (hp.ne' hz).elim⟩,
+      ⟨fun _ => hp, fun _ => hfix⟩, ⟨fun _ => hp, fun _ => hfix _⟩⟩
+    rintro ⟨l, hl⟩
+    exact (hnot l hl).elim
 
 /-- Both radius branches give an executed regime, including at resonance [TP4b:1675–1705]. -/
 theorem regime_alternatives (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) :
