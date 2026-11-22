@@ -18,31 +18,37 @@ WITHDRAWN as usual. Paper quotes are checked against docs/papers/ only (referenc
 Appendices: results/pro_answers/HARD_rho_dynamics_3-claude.d/{exchange_eps, map, attention, lean}.
 Review status: section 1 was refereed by an independent agent (exchange_eps/REFEREE_EPS.md; no wrong proof step,
 three wording fixes, applied). The Lean was reviewed by an independent agent (lean/REVIEW_LEAN3.md); section 4 says
-what was fixed after it. Sections 2 and 3 were NOT refereed.
+what was fixed after it. Sections 0, 2, 3, 5 were refereed last (REFEREE3.md in the appendix directory); its
+eleven must-fix items are applied below. That final revision of the text was not re-refereed.
 
 0. Verdict by target
 --------------------
 
-T1  The exchange at the shipped optimizer: DONE for step one. Theorem A now holds for networks under Adam's first
-    step with eps > 0, at B = 1 and for every fixed batch at eps > 0, and for B >= 2 with the exact sign under a
-    no-atom condition: PROVED (network, mod MT). The rho_1 floor has explicit constants (loose by ~3 orders).
+T1  The exchange at the shipped optimizer, step one. The LIMIT EXCHANGE (network -> recursion) is PROVED (network,
+    mod MT) at T = 1 for eps > 0 and every fixed batch B, and for eps = 0, B >= 2 under a no-atom condition.
+    THEOREM A (the floor rho_1 >= c1 > 0) is proved at B = 1 only, for eps > 0 and bounded a, frozen embedding and
+    read; explicit constants, loose by ~3 orders. For B >= 2 there is no floor uniform over batches.
     Engine: eps is outside the root, bias-corrected, and copies the gradient entry's exponents, so eps / |gradient|
     is width-free and depth-free at both ends; at the repo's default base it is ~1e-11: the shipped first step is
-    sign-like. Where eps changes the picture: the step-one sqrt(L) growth at the rho = 0 end is cured only if eps is
-    at least sqrt(L) times the gradient entry (eps depth-free or growing); the engine ships the opposite.
+    sign-like. Where eps changes the picture (T = 1, B = 1): the step-one sqrt(L) growth at the rho = 0 end is
+    bounded only if eps is at least sqrt(L) times the gradient entry (eps depth-free or growing). The engine ships
+    eps proportional to the gradient entry, by design (eps tracks the quantity it is added to), so it stays.
     Not done: a floor for B >= 2 (the Gram structure survives; the sign lemma for the batch does not carry over);
     T >= 2; trained embedding or read.
-T2  The trained map: exact criteria PROVED (elementary, per realisation). Mechanism: PROVED at finite n for B = 1
-    (the loss derivative's sign change flips every update entry: a jump of J whose height does not shrink with
-    width, NUMERICAL to n = 4096); for B >= 2 HEURISTIC + NUMERICAL (reversal of the batch gradient's direction; a
-    steep stretch, no jump resolved). Round 2's "gone at n >= 1024" is wrong: with the same batch sequence a
-    non-monotone drop persists at n = 256, 1024, 2048. Damping (eps) does not remove it at matched step size;
-    Adam's memory does (5 sequences, one width). A depth-constant rho: neither supported nor refuted (depth not
-    scanned); what is shown is that rho* depends on the batch sequence and that this does not shrink with width.
-T3  Section 4 corrected: the attention recursion is a theorem only for networks with NO Q/K step (there it is now
-    PROVED (network, mod MT), unrefereed); the sbar statements are restated with the referee's counterexamples;
-    the vector-read claim is withdrawn; one more round-2 formula of ours is false. Under the shipped Q/K eps rho_1
-    is not deterministic in the width limit (NUMERICAL), by 0.05-2.4 %. Release models inherit nothing.
+T2  The trained map: exact criteria PROVED (elementary, per realisation; they restate the question in terms of
+    the unknown J). The region is NUMERICAL (n = 256 mostly, one L per protocol). Mechanism for B = 1: the weights
+    jump (PROVED, finite n) when the loss derivative changes sign; that J jumps with a width-independent height is
+    NUMERICAL to n = 4096. For B >= 2: HEURISTIC + NUMERICAL (a steep stretch, no jump resolved). Round 2's
+    inference from "0 of 7 at n >= 1024" was wrong: of two batch sequences with a large drop at n = 256, one keeps
+    it at 1024 and 2048 and one loses it. Memoryless damping does not remove the features at a matched first
+    step; Adam with memory shows none at a sign-like eps (5 sequences, one width). A depth-constant rho: neither
+    supported nor refuted (depth not scanned).
+T3  Section 4 corrected: the attention recursion is a theorem only for an attention-only stack with no Q/K
+    parameters at all (there PROVED (network, mod MT); the referee checked the rank-one and no-atom steps); the
+    sbar statements are restated with the referee's counterexamples; the vector-read claim is withdrawn; one more
+    round-2 formula of ours is false at eta1 = 0. Under the shipped Q/K eps the seed spread of rho_1 is not seen to
+    fall with width (NUMERICAL; consistent with a non-deterministic limit; 0.05-2.4 % of rho_1). Release models
+    inherit nothing.
 T4  Lean: restated on v43's `PNHDepth` / `PNHDepthAdd`, Gaussian width-n witness, engine tie through a `rulecheck`
     builtin at the INDEPENDENT end. Whole library builds, no sorry, standard axioms. Independent review: fit for a
     draft PR, not fit to merge as first submitted; section 4 gives the fixes and what remains. Draft PR opened
@@ -141,63 +147,84 @@ exchange_eps/EXCHANGE_EPS.md (proofs), REFEREE_EPS.md (independent referee: ever
 2. Target 2: the trained map
 ----------------------------
 
-map/MAP.md. Reimplementation, not the shipped path. NOT refereed.
+map/MAP.md. Reimplementation, not the shipped path. Refereed (REFEREE3.md); corrections applied. The raw outputs
+(map/out, 6.7 MB) are not in the appendix: section 2's numbers were checked against MAP.md's text only.
 
-2.1 Criteria. PROVED (elementary, per realisation: fixed init, batch sequence, probe). M(c) := c^2 L J(c).
-    (a) The law's solutions for a tuned c_hat are {c : M(c) = c_hat^2}. For M strictly increasing between jumps:
-        number of roots = 1 - (upward jumps across c_hat^2) + (downward jumps across c_hat^2). An upward jump leaves
-        a window of c_hat with NO self-consistent branch factor; a downward jump gives two.
-    (b) Chord criterion: two roots for one c_hat iff some chord of ln J against ln c has slope -2; a period-2 orbit
-        of the plain iteration iff some chord has slope +2. The loop is single-valued and 2-cycle-free for every
-        c_hat iff ln J is strictly 2-Lipschitz in ln c.
+2.1 Criteria. PROVED (elementary, per realisation: fixed init, batch sequence, probe). Standing ASSUMPTION:
+    c -> J(c) is regulated (one-sided limits exist) and inf J > 0, so M(c) := c^2 L J(c) runs from 0 to infinity.
+    (inf J > 0 is not proved past one step.) The criteria restate the question in terms of the unknown J.
+    (a) The law's solutions for a tuned c_hat are {c : M(c) = c_hat^2}. For M strictly increasing between jumps and
+        c_hat^2 not a value or one-sided limit at a jump: number of roots = 1 - (upward jumps across c_hat^2) +
+        (downward jumps across c_hat^2). An upward jump leaves a window of c_hat with NO self-consistent branch
+        factor; a downward jump gives two.
+    (b) Chord criterion: some c_hat has two roots iff some chord of ln J against ln c has slope -2; some c_hat has
+        a period-2 orbit of the plain iteration iff some chord has slope +2. The loop is single-valued and
+        2-cycle-free for every c_hat iff ln J is strictly 2-Lipschitz in ln c. (MAP.md proves the last "iff" for
+        continuous J or one jump; the general case needs the first-jump argument written in REFEREE3.md.)
     (c) Stability at a root with j = d ln J / d ln c: plain multiplier -j/2; damped (theta) multiplier
-        1 - theta (1 + j/2). Every root with M locally increasing is stabilised by theta < 4/(2 + j); roots with
-        j < -2 repel for every theta. In an upward gap no orbit converges and bisection lands on the jump point,
-        which is not a solution.
-    (d) Meaning for the engine: c -> c_hat = sqrt(M_L(c)) is always a function; c_hat -> c(L) is one iff M_L is
-        continuous and strictly increasing. Otherwise a tuned c_hat gives 0 or >= 2 branch factors at depth L,
-        with spread (c_b/c_a)^2 = J(c_a)/J(c_b) <= L / J_min.
+        1 - theta (1 + j/2). Every root with j > -2 is stabilised by theta < 4/(2 + j); roots with j < -2 repel for
+        every theta. In an upward gap with M increasing on both sides no orbit converges, and bisection lands on
+        the jump point, which is not a solution.
+    (d) Meaning for the engine: c -> c_hat = sqrt(M_L(c)) is always a function. c_hat -> c(L) is a function if M_L
+        is continuous and strictly increasing; for continuous M_L, only if. (For discontinuous M the "only if"
+        fails in non-generic cases: referee's counterexample.) Otherwise a tuned c_hat gives 0 or >= 2 branch
+        factors at depth L, with spread (c_b/c_a)^2 = J(c_a)/J(c_b) <= L / J_min.
 2.2 Mechanism.
-    - PROVED (finite n, exact sign): the trained weights are piecewise constant in c; a macroscopic jump needs a
+    - PROVED (finite n, exact sign): the trained weights are locally constant in c off the set Z where some
+      gradient entry vanishes (local finiteness of Z is not proved); a macroscopic jump of the WEIGHTS needs a
       positive fraction of the n^2 entries to flip at one c.
     - B = 1: PROVED (finite n): every gradient carries the scalar loss derivative, so its sign change flips every
-      entry at once and J jumps. In the width limit this is CONDITIONAL: the two-step exchange is not written.
-      NUMERICAL (T = 2; 8 / 6 / 3 seeds at n = 256 / 1024 / 4096): the jump sits at f_1(c) = y to 5e-6; J drops
-      3.4 -> 1.3 at every width; the sd of the jump point falls .027 -> .012 -> .0074. Two self-consistent rho:
-      0.159 and 0.020. At T = 5: 3-6 jumps per realisation; 11 of 65 upward (no root), gaps <= 5 % in c_hat^2.
-    - B >= 2: HEURISTIC + NUMERICAL. No common scalar exists. The fraction of flipped update signs equals the
-      angle between consecutive batch gradients over pi (ratio 1.00-1.15 over 185 cells). Steepness comes from
-      near-cancellation of the last step's gradient (T = 5) and from phase slips of a period-2 oscillation of sign
-      descent (T = 20: 74-77 % of update signs differ across a slip). My round-3 guess (fitted amplitude crossing
-      1) is not what happens (max fitted amplitude 0.79).
-2.3 The region. NUMERICAL (B = 128, linear teacher, 512-example held-out probe, common random numbers).
+      update entry at once: a rank-one Theta(eta) jump of the weights. That J jumps is NUMERICAL ("unless by
+      coincidence"); in the width limit CONDITIONAL (the two-step exchange is not written).
+      NUMERICAL (T = 2; 8 / 6 / 3 seeds at n = 256 / 1024 / 4096): the jump sits at f_1(c) = y to <= 5e-6; on the
+      training example J drops 3.4 -> 1.3 at every width (on a held-out probe the drop is a factor ~1.3); the sd
+      of the jump point falls .027 -> .012 -> .0074. Two self-consistent rho: 0.159 and 0.020. At T = 5,
+      n = 256 and 1024: 3-6 jumps per realisation; 11 of 65 upward (no root), gaps <= 5 % in c_hat^2.
+    - B >= 2: HEURISTIC + NUMERICAL (n = 256). No common scalar exists. The fraction of flipped update signs
+      between neighbouring branch factors tracks angle(g(c), g(c')) / pi at the same step (cell ratios 0.84-1.34;
+      averages 1.00-1.15 over 185 cells). Steepness comes from near-cancellation of the last step's gradient
+      (T = 5) and from phase slips of a period-2 oscillation of sign descent (T = 20: 74-77 % of update signs
+      differ across a slip). My guess (a fitted amplitude crossing 1) is not what happens (max 0.79).
+2.3 The region. NUMERICAL (B = 128, linear teacher, 512-example held-out probe, common random numbers;
+    n = 256, L = 16 or 32, 4-8 sequences per cell).
     - T = 5, L = 16: roots more than 5 % apart in c in 3 of 8 realisations at n = 256 (grid .001), 1 of 5 at
       n = 1024 (grid .002), 2 of 3 at n = 2048 (grid .005; one sequence chosen for its feature).
-    - Same batch sequence across widths: one sequence keeps a 20-35 % non-monotone drop of M at n = 256, 1024,
-      2048; another has none at any width. So round 2's "0 of 7 at n >= 1024" was wrong, and no width trend is
-      shown in either direction. The sharpest stretch at n = 1024: 0.24 in ln J over 1.2 % of c (slope ~30), still
+    - Same batch sequence across widths: of the two sequences with a >= 20 % drop of ln M at n = 256, one keeps it
+      at n = 1024 and 2048 (.33, .35, .20), the other has none at n = 1024. Round 2's count "0 of 7 at n >= 1024"
+      was right as counted; its inference (a width trend) was wrong. No width trend is shown in either direction.
+      Sharpest stretch at n = 1024: 0.24 in ln J over 1.2 % of c (mean slope ~20; ~30 below 0.6 % of c), still
       linear at the finest step: no jump resolved at B = 128; sharpen / stay / smooth out is undecided.
     - T = 20, L = 32: 3 of 8 at n = 256; at n = 1024 two sequences, both chosen for their n = 256 features: one
       persists (j from -9 to +8), one does not.
-    - At round 2's c_hat = 1 the root is unique in all 26 realisation-widths; clearly unstable in one
-      (F' = -4.4), marginal in one.
+    - At round 2's c_hat = 1 the root is unique in all 26 realisation-widths within the scanned window
+      (rho in [0, 0.2], at grid resolution); clearly unstable in one (F' = -4.4), marginal in one.
     - (eta, T) scan, n = 256, 4 sequences per cell: features appear exactly where the update has reversed over
       most of the grid with at least one step to follow: (0.3, 5), (0.3, 10), (1, 3), (1, 5), (1, 10).
 2.4 eps and memory.
-    - PROVED: the memoryless damped step is (lr/eps)-Lipschitz in the gradient: no jumps, no gaps, a root exists.
-      Adam past step one is Lipschitz in the current gradient even at eps = 0, through its second-moment memory.
-      At the shipped eps (ratio ~1e-11, section 1.1) the Lipschitz constant is ~1e11: in practice the exact sign.
-    - NUMERICAL, and it refutes the criterion I hoped for: at matched step size, memoryless damping at eps ratio
-      1 and 10 is as non-monotone as the exact sign (5 of 5 sequences). At fixed eta it looks tame only because the
-      step shrinks.
-    - NUMERICAL: Adam (.9, .999) shows no feature at eps ratio 0.01, 1 or 10 (|j| <= 0.4, unique stable root, the
-      same rho* as sign at 0.01). Memory, not eps, removes the features: 5 sequences, n = 256, T = 5 only.
+    - PROVED: the memoryless damped step is (lr/eps)-Lipschitz in the gradient. Continuity of J in c and existence
+      of a root follow for a SMOOTH activation and inf J > 0 only. With ReLU the gradient itself jumps at kink
+      crossings (a row of dL/dW1 carries 1{z_i > 0}), O(eta n^-1/2) each: no macroscopic jump, continuity not
+      proved. At the shipped eps (ratio ~1e-11, section 1.1) the constant is ~1e11: in practice the exact sign.
+    - PROVED (entrywise): under Adam with memory, an entry with a nonzero second-moment history is Lipschitz in
+      its current gradient, with a constant ~ sqrt(t)/|g_1| that is not uniform over entries; entries with zero
+      history (dead ReLU units that wake) and step one remain sign steps. So Adam at eps = 0 is NOT shown
+      continuous in c.
+    - NUMERICAL: memoryless damping at eps ratio 1 and 10, with the first step matched in size, is as
+      non-monotone as the exact sign (5 of 5 sequences). The match holds for the first step only; at ratio 10 the
+      rule is SGD-like with a large lr, a different unstable regime. Fair conclusion: no eps-ratio threshold
+      independent of eta removes the features.
+    - NUMERICAL: Adam (.9, .999) at eps ratio 0.01 shows no feature (|j| <= 0.4, unique stable root, the same rho*
+      as sign): 5 sequences, n = 256, T = 5. Ratios 1 and 10 are not tests (the run has barely trained; at 10 no
+      root in the window). beta1 and beta2 were not separated. The SHIPPED Adam is thus not shown to be exposed to
+      the features, and not shown to be free of them at other widths, T or depths.
 2.5 What it says about a depth-constant rho.
-    - Existence of a self-consistent c(L): PROVED for continuous J; for the exact sign at B = 1 it can fail in
-      narrow windows.
-    - Uniqueness fails in the overshoot region. Multiplicity changes the constant. "The exponent is unaffected" is
-      CONDITIONAL at T >= 2: no floor on J is proved past one step.
-    - rho* depends on the batch sequence: .043 +- .017 (n = 256), .053 +- .029 (n = 1024) at T = 5: not shrinking.
+    - Existence of a self-consistent c(L): PROVED for continuous J with inf J > 0 (smooth activation, damped
+      step). NUMERICAL (memoryless exact sign, B = 1): it fails in narrow windows.
+    - Uniqueness fails in the overshoot region (NUMERICAL, memoryless sign). Multiplicity changes the constant.
+      "The exponent is unaffected" needs J = Theta(L) on BOTH roots (rho bounded below), which is not proved past
+      one step; the proved spread bound L / J_min alone allows a factor sqrt(L) in c.
+    - Seed-to-seed spread of rho* (init, batch sequence and probe sample together, not separated): .043 +- .017
+      (8 seeds, n = 256), .053 +- .029 (5 seeds, n = 1024) at T = 5: no decrease seen; two widths only.
     - Depth was not scanned (one L per protocol). A depth-constant rho is neither supported nor refuted here.
     Cut: B = 128 at n = 4096; T = 20 at n = 1024 with unbiased seeds; Adam at other widths and T; eps ratios
     between 0.01 and 1; scans over L and B.
@@ -205,27 +232,32 @@ map/MAP.md. Reimplementation, not the shipped path. NOT refereed.
 3. Target 3: section 4, corrected
 ---------------------------------
 
-attention/ATTN3.md (a 25-row table maps every round-2 claim to kept / restated / withdrawn). NOT refereed.
+attention/ATTN3.md (a 25-row table maps every round-2 claim to kept / restated / withdrawn). Refereed
+(REFEREE3.md); corrections applied. Not re-derived by the referee: ATTN2's ODE system; some lines of Theorem Q.
 
-3.1 Scope of the attention recursion. It describes one class: fixed uniform non-causal mixing with NO Q/K step,
-    one head, equal per-position norms, exact sign, scalar read, mean loss derivative != 0, rhobar_0 > 0.
+3.1 Scope of the attention recursion. It describes one class: an attention-only (W_V, W_O) stack with NO Q/K
+    parameters at all, fixed uniform non-causal mixing, one head, exact sign, scalar read, mean loss derivative
+    != 0, rhobar_0 > 0, e_V + e_O > 0, L >= 2 (equal per-position norms hold in the limit).
     New (Theorem Q): for that network the W_V and W_O gradients are exactly rank one at every n (every position
-    reads the same mixed input), so round 2's exchange proof applies: PROVED (network, mod MT), written in
-    ATTN3.md A.2, unrefereed; the two hypotheses are exactly its no-atom conditions. NUMERICAL: n = 4000,
-    .2358 +- .0007 against the recursion's .23588.
-    For trainable Q/K the recursion is no limit statement. "For a smoothed step": WITHDRAWN.
-    The two-sided bound k_-/(1 + b x) <= rho_1 <= k_+/x stands with all hypotheses listed. The bounded-makeup
+    reads the same mixed input), so round 2's exchange proof applies: PROVED (network, mod MT), ATTN3.md A.2; the
+    referee checked rank one, the four sign arguments with their no-atom conditions (exactly the two hypotheses)
+    and the frozen scalars. NUMERICAL: n = 4000, .2358 +- .0007 against the recursion's .23588.
+    Outside it: "Q/K present but not stepped" is HEURISTIC + NUMERICAL; an MLP sub-block at S >= 2 breaks rank
+    one; for trainable Q/K the recursion is no limit statement. "For a smoothed step": WITHDRAWN.
+    The two-sided bound k_-/(1 + b x) <= rho_1 <= k_+/x stands (these are its small-c^2 L forms). The bounded-makeup
     statement is repaired with the referee's fix (y = x^2/L): an L-free envelope; it is qualitative only (the
     bound on c L is 8e3 at c_hat = 1 against a true 2.2, and astronomically loose beyond).
 3.2 The sbar condition. sbar := E sign(sum_i chi_i relu(zeta_i)) over the token kernel's law.
-    - Referee's numbers reproduced: chi = (1, -.2992, -.2992): sbar = -.0002, mean chi = .134;
-      chi = (2, -1, -1): sbar = -.156.
+    - Referee's numbers reproduced: chi = (1, -.2992, -.2992), exchangeable kernel of correlation .3:
+      sbar = -.0002, mean chi = .134; chi = (2, -1, -1), iid positions: sbar = -.156.
     - MLP-only unit: a floor uniform in c0 only if sbar != 0: PROVED (ODE). The converse: PROVED (ODE) for
       one-signed chi only. "rho_1 >= k sbar^2" is NOT a theorem.
     - New, at eta1 = 0: PROVED (ODE): each position follows a scalar equation and either escapes or is trapped at a
       zero of its amplitude function; a floor exists iff some position escapes. This makes round 2's large-makeup
-      value N/(I + N) FALSE in general (chi = (1, -.6): position 2 trapped; chi = (1, -.3): rho_1 = .0024 at
-      c0 = 1024, below N/(I + N) = .0037). eta1 > 0: OPEN (in both examples the W1 route frees the trapped position).
+      value N/(I + N) FALSE at eta1 = 0: chi = (1, -.6) (S = 2, kernel correlation .3): position 2 is trapped at
+      omega* = .305 and rho_1 = .00084 at c0 = 1024 (referee's integration; -> .00050) against N/(I + N) = .00101.
+      (chi = (1, -.3) is the boundary case b = r where the amplitude vanishes exactly: the appendix's numbers for
+      it are sampling artefacts and it is dropped.) At eta1 > 0 the formula holds on both examples; unproved.
     - Unit with an attention sub-block: the upper bound needs BOTH sbar = 0 and mean chi = 0. On the referee's
       counterexample (sbar = 0, mean chi != 0) nothing is proved either way; NUMERICAL: no floor appears there
       (c0 rho_1 -> ~.5).
@@ -240,16 +272,17 @@ attention/ATTN3.md (a 25-row table maps every round-2 claim to kept / restated /
       the network: entrywise correlation >= .999 at block 1, .986-1.000 at the last block; centred-logit rms .0774
       predicted against .080-.088 measured (exact sign: .1713 against .172-.177). The logits are Gaussian only in
       the large-eps linear regime.
-    - rho_1 is NOT deterministic in the width limit for non-exchangeable kernels: NUMERICAL (paired design, 8-12
-      seeds per sd): the seed sd of the paired difference is flat from n = 1024 to the top width, while it falls
-      ~3x per 4x in n with a hidden-scale eps. Size: .05-.15 % of rho_1 at base ratio 1, up to 2.4 % at exact sign
-      and a larger Q/K step. Round 2's "none resolved": WITHDRAWN. Deviation: L = 16 ran at n = 2048, not 4096;
-      V / O / MLP steps used the exact sign, not the shipped eps.
+    - NUMERICAL (paired design, 8-12 seeds per sd; one kernel, one chi family; about 4 independent cells): for a
+      non-exchangeable kernel the seed sd of the paired difference in rho_1 is not seen to fall from n = 1024 to
+      4096 (L = 4) / 2048 (L = 16), while it falls ~3x per 4x in n with a hidden-scale eps and with an
+      exchangeable kernel. Only the L = 4 cells discriminate; a slow decay is not excluded. Consistent with a
+      non-deterministic limit; not shown. Size: .05-.15 % of rho_1 at base ratio 1, up to 2.4 % at exact sign and
+      a larger Q/K step. Round 2's "none resolved": WITHDRAWN. V / O / MLP steps used the exact sign.
     - Conditional on the time-1 attention P^1: drift directions unchanged, amplitudes P^1-weighted, W_O noise
       still orthogonal across blocks: HEURISTIC.
     - PROVED (ODE): the one-signed ReLU floor survives any row-stochastic P^1 if the kernel's column sums are
       nonnegative. Counterexample without that: S = 3, one negative column sum, an adversarial P gives rho_1 = 0.
-3.4 Release models. They inherit no recursion, no deterministic rho_1 and no sbar condition. sbar, mean chi and
+3.4 Release models. They inherit no recursion, no sbar condition, and no evidence that rho_1 concentrates. sbar, mean chi and
     kernel symmetry are properties of the data, not of the graph: nothing here is proposed for the engine.
     Two more labels downgraded beyond the referee's list: the Q/K gradient's conditional Gaussian law (round 1/2:
     "PROVED (finite n)") holds to leading order only; N/(I + N) as above.
@@ -344,7 +377,7 @@ No sorry, no native_decide, no new axiom (grep; reviewer). The six new files als
     docs/formalization_map.md is untouched (train-only). Disclosed limits that remain: HDEPTH unexercised with
     prop != 0; the step is data; model only; the ray is width = depth; budget margins are thin (Ops.Norm 133
     lines, Generated.Norm 246).
-4.6 Draft PR: opened against cl-train-v43 from this branch, with the statement-quality table. The branch also
+4.6 Draft PR: SwayStar123/Tensor-Engine#392, against cl-train-v43, with the statement-quality table. The branch also
     carries the three answers and their appendices under results/ (force-added; results/ is gitignored), because
     this session may push one branch only: the PR's code diff is the 15 files listed above.
 
@@ -352,7 +385,8 @@ No sorry, no native_decide, no new axiom (grep; reviewer). The six new files als
 -------------------------------------------------------------------------
 
 - "The period-2 cycle and the two-root seed are solver artefacts / probe noise": WITHDRAWN. Replaced by section 2:
-  the steep stretch is a property of the trained map and persists across widths for a fixed batch sequence.
+  the steep stretch is a property of the trained map; for a fixed batch sequence it persists across widths in one
+  of the two cases followed.
 - "0 of 7 at n >= 1024" as a width trend: WITHDRAWN (2.3).
 - "d ln M / d ln c >= 1.59", "|F'| <= 0.21": L <= 64 statements; the referee's extended scan gives 1.436 and 0.28.
 - "13 of 14 regimes": the count is 13 / 12 / 13 at T = 2 / 5 / 20, and eta = 0.03 grows at T = 20 (referee).
