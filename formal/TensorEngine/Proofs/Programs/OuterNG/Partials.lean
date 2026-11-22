@@ -27,24 +27,432 @@ structure ParamTame {M d : ℕ} {ι : ℕ → Type} (m : ℕ → ℝ) (F : Scala
       MomLe (prodLaw ν) (spd es (fun W => scalarPartial l (fun u => F n i u W) c)) q
         (C * (1 + ‖c‖) ^ D)
 
+/-- Restricting a joint derivative to a scalar direction preserves smoothness. -/
+private theorem smooth_scalar_pdv {d : ℕ} {E : Type*} [NormedAddCommGroup E]
+    [NormedSpace ℝ E] {g : (Fin d → ℝ) × E → ℝ} (hg : ContDiff ℝ ∞ g) (a : Fin d) :
+    ContDiff ℝ ∞ (fun z : (Fin d → ℝ) × E => pdv (fun u => g (u, z.2)) a z.1) := by
+  have he : (fun z : (Fin d → ℝ) × E => pdv (fun u => g (u, z.2)) a z.1) =
+      fun z => fderiv ℝ g z (Pi.single a 1, 0) := by
+    funext z
+    have hpair := (hasFDerivAt_id (𝕜 := ℝ) z.1).prodMk
+      (hasFDerivAt_const (𝕜 := ℝ) z.2 z.1)
+    have hder := ((hg.differentiable (by simp) z).hasFDerivAt.comp z.1 hpair).fderiv
+    exact congrArg (fun L : (Fin d → ℝ) →L[ℝ] ℝ => L (Pi.single a 1)) hder
+  rw [he]
+  exact (hg.fderiv_right le_rfl).clm_apply contDiff_const
+
+/-- Taking scalar jets prepends their labels to the existing moment bound. -/
+private theorem paramTame_scalarPartial {M d : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
+    {F : ScalarFamily M d ι} (h : ParamTame m F) (l : List (Fin d)) :
+    ParamTame m (fun n i c W => scalarPartial l (fun u => F n i u W) c) := by
+  induction l generalizing F with
+  | nil => exact h
+  | cons a l ih =>
+    exact ih (F := fun n i c W => pdv (fun u => F n i u W) a c)
+      ⟨fun n i => smooth_scalar_pdv (h.smooth n i) a, fun l' R q => h.moments (a :: l') R q⟩
+
+/-- The chain rule treats the values and their directional derivatives as separate arguments. -/
+private def chainKernel {j : ℕ} (f : (Fin j → ℝ) → ℝ) (z : Fin (j + j) → ℝ) : ℝ :=
+  ∑ a, pdv f a (restr (Nat.le_add_right j j) z) * z (Fin.natAdd j a)
+
+/-- The chain rule kernel is polynomially smooth. -/
+private theorem polySmooth_chainKernel {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hf : PolySmooth f) :
+    PolySmooth (chainKernel f) :=
+  PolySmooth.sum Finset.univ fun a _ =>
+    ((hf.pdv a).comp_restr (Nat.le_add_right j j)).mul (polySmooth_coord (Fin.natAdd j a))
+
+/-- A concatenated tuple supplies the values and derivative slots. -/
+private theorem chainKernel_append {j : ℕ} (f : (Fin j → ℝ) → ℝ) (u v : Fin j → ℝ) :
+    chainKernel f (Fin.append u v) = ∑ a, pdv f a u * v a := by
+  have he : restr (Nat.le_add_right j j) (Fin.append u v) = u := by
+    funext a
+    exact Fin.append_left u v a
+  simp only [chainKernel, he, Fin.append_right]
+
+/-- Expand the chain rule in one scalar direction. -/
+private theorem scalar_pdv_comp {d j : ℕ} {f : (Fin j → ℝ) → ℝ} (hf : ContDiff ℝ ∞ f)
+    {u : Fin j → (Fin d → ℝ) → ℝ} (hu : ∀ b, ContDiff ℝ ∞ (u b)) (a : Fin d) :
+    pdv (fun c => f (fun b => u b c)) a =
+      fun c => ∑ b, pdv f b (fun k => u k c) * pdv (u b) a c := by
+  funext c
+  have hU : HasFDerivAt (fun c b => u b c) (ContinuousLinearMap.pi fun b => fderiv ℝ (u b) c) c :=
+    hasFDerivAt_pi'.2 fun b => ((hu b).differentiable (by simp) c).hasFDerivAt
+  have hder := ((hf.differentiable (by simp) (fun b => u b c)).hasFDerivAt.comp c hU).fderiv
+  let v : Fin d → ℝ := Pi.single a 1
+  have hv : (ContinuousLinearMap.pi fun b => fderiv ℝ (u b) c) v =
+      ∑ b, fderiv ℝ (u b) c v • Pi.single b 1 := by
+    ext b
+    simp [Finset.sum_apply, Pi.single_apply]
+  change fderiv ℝ (fun c => f (fun b => u b c)) c v = _
+  rw [hder, ContinuousLinearMap.comp_apply, hv, map_sum]
+  refine Finset.sum_congr rfl fun b _ => ?_
+  simp only [pdv, v, map_smul, smul_eq_mul]
+  ring
+
+/-- Bounds at a fixed entry derivative order and moment order. -/
+private def EntryBoundsAt {M d : ℕ} {ι : ℕ → Type} (m : ℕ → ℝ) (R q : ℕ)
+    (F : ScalarFamily M d ι) : Prop :=
+  ∃ (C : ℝ) (D : ℕ), ∀ n i c (ν : Idx M n → Measure ℝ), (∀ e, InClass m (ν e)) →
+    ∀ es : List (Idx M n), es.length ≤ R →
+      MomLe (prodLaw ν) (spd es (F n i c)) q (C * (1 + ‖c‖) ^ D)
+
+/-- Increasing either the coefficient or the degree enlarges the moment envelope. -/
+private theorem scalarEnvelope_mono {d : ℕ} (c : Fin d → ℝ) {C C' : ℝ} {D D' : ℕ}
+    (hC : C ≤ C') (hC' : 0 ≤ C') (hD : D ≤ D') :
+    C * (1 + ‖c‖) ^ D ≤ C' * (1 + ‖c‖) ^ D' :=
+  (mul_le_mul_of_nonneg_right hC (by positivity)).trans
+    (mul_le_mul_of_nonneg_left
+      (pow_le_pow_right₀ (by linarith [norm_nonneg c]) hD) hC')
+
+/-- Polynomial growth controls the undifferentiated composite. -/
+private theorem entryBounds_comp_zero {M d j : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ}
+    {f : (Fin j → ℝ) → ℝ} (F : Fin j → ScalarFamily M d ι)
+    (hF : ∀ n i c a, ContDiff ℝ ∞ (F a n i c))
+    (hB : ∀ q, EntryBoundsAt m 0 q (fun n (p : ι n × Fin j) => F p.2 n p.1))
+    (hf : PolySmooth f) (q : ℕ) :
+    EntryBoundsAt m 0 q (fun n i c W => f (fun a => F a n i c W)) := by
+  obtain ⟨N, K₁, K₂, -, hmom⟩ := hf.momLe_comp (M := M) q
+  obtain ⟨C, D, hC⟩ := hB N
+  refine ⟨|K₁| + K₂ * |C|, D, fun n i c ν hν es hes => ?_⟩
+  obtain rfl : es = [] := List.length_eq_zero_iff.1 (Nat.le_zero.1 hes)
+  have := isProbabilityMeasure_prodLaw hν
+  have hcoord : ∀ a, MomLe (prodLaw ν) (F a n i c) N (|C| * (1 + ‖c‖) ^ D) :=
+    fun a => (hC n (i, a) c ν hν [] le_rfl).mono
+      (scalarEnvelope_mono c (le_abs_self C) (abs_nonneg C) le_rfl)
+  refine (hmom (prodLaw ν) (fun a => F a n i c) (fun a => (hF n i c a).continuous)
+    _ hcoord).mono ?_
+  have hK : K₁ ≤ |K₁| * (1 + ‖c‖) ^ D := by
+    simpa only [pow_zero, mul_one] using
+      scalarEnvelope_mono c (le_abs_self K₁) (abs_nonneg K₁) (Nat.zero_le D)
+  calc K₁ + K₂ * (|C| * (1 + ‖c‖) ^ D)
+      ≤ |K₁| * (1 + ‖c‖) ^ D + K₂ * (|C| * (1 + ‖c‖) ^ D) := add_le_add_right hK _
+    _ = _ := by ring
+
+/-- Peeling an entry direction doubles the tuple and lowers the remaining jet order. -/
+private theorem entryBounds_comp {M d : ℕ} {m : ℕ → ℝ} :
+    ∀ (R : ℕ) {j : ℕ} {ι : ℕ → Type} {f : (Fin j → ℝ) → ℝ}
+      (F : Fin j → ScalarFamily M d ι), (∀ n i c a, ContDiff ℝ ∞ (F a n i c)) →
+      (∀ S q, EntryBoundsAt m S q (fun n (p : ι n × Fin j) => F p.2 n p.1)) →
+      PolySmooth f → ∀ q, EntryBoundsAt m R q (fun n i c W => f (fun a => F a n i c W)) := by
+  intro R
+  induction R with
+  | zero => exact fun F hF hB hf q => entryBounds_comp_zero F hF (hB 0) hf q
+  | succ R ih =>
+    intro j ι f F hF hB hf q
+    let G : Fin (j + j) → ScalarFamily M d (fun n => ι n × Idx M n) :=
+      fun b n p c W => Fin.append (fun a => F a n p.1 c W) (fun a => dir p.2 (F a n p.1 c) W) b
+    have hG : ∀ n p c b, ContDiff ℝ ∞ (G b n p c) := by
+      intro n p c b
+      induction b using Fin.addCases with
+      | left a => simpa only [G, Fin.append_left] using hF n p.1 c a
+      | right a => simpa only [G, Fin.append_right] using (hF n p.1 c a).dir p.2
+    have hGB : ∀ S q', EntryBoundsAt m S q'
+        (fun n (p : (ι n × Idx M n) × Fin (j + j)) => G p.2 n p.1) := by
+      intro S q'
+      obtain ⟨C, D, hC⟩ := hB (S + 1) q'
+      refine ⟨C, D, fun n p c ν hν es hes => ?_⟩
+      rcases p with ⟨p, b⟩
+      induction b using Fin.addCases with
+      | left a => simpa only [G, Fin.append_left] using hC n (p.1, a) c ν hν es (hes.trans S.le_succ)
+      | right a =>
+        simpa only [G, Fin.append_right, spd] using
+          hC n (p.1, a) c ν hν (p.2 :: es) (by simpa using Nat.succ_le_succ hes)
+    obtain ⟨C₀, D₀, h₀⟩ := entryBounds_comp_zero F hF (hB 0) hf q
+    obtain ⟨C₁, D₁, h₁⟩ := ih G hG hGB (polySmooth_chainKernel hf) q
+    let C := max |C₀| |C₁|
+    have hC : 0 ≤ C := (abs_nonneg C₀).trans (le_max_left _ _)
+    refine ⟨C, max D₀ D₁, fun n i c ν hν es hes => ?_⟩
+    cases es with
+    | nil => exact (h₀ n i c ν hν [] le_rfl).mono
+        (scalarEnvelope_mono c ((le_abs_self C₀).trans (le_max_left _ _)) hC (le_max_left _ _))
+    | cons κ es =>
+      have he : dir κ (fun W => f (fun a => F a n i c W)) =
+          fun W => chainKernel f (fun b => G b n (i, κ) c W) := by
+        rw [dir_comp hf.1 (hF n i c) κ]
+        funext W
+        exact (chainKernel_append f (fun a => F a n i c W) (fun a => dir κ (F a n i c) W)).symm
+      have hlen : es.length ≤ R := by simpa using hes
+      have hm := (h₁ n (i, κ) c ν hν es hlen).mono
+        (scalarEnvelope_mono c ((le_abs_self C₁).trans (le_max_right _ _)) hC (le_max_right _ _))
+      simpa only [spd, he] using hm
+
 /-- A finite smooth composition keeps the same parameter field and primitive matrices. -/
 theorem paramTame_comp {M d j : ℕ} {ι : ℕ → Type} {m : ℕ → ℝ} {f : (Fin j → ℝ) → ℝ}
     (hf : PolySmooth f) (F : Fin j → ScalarFamily M d ι) (h : ∀ a, ParamTame m (F a)) :
     ParamTame m (fun n i c W => f (fun a => F a n i c W)) := by
-  sorry
+  refine ⟨fun n i => hf.1.comp (contDiff_pi.2 fun a => (h a).smooth n i), ?_⟩
+  intro l
+  revert j
+  induction l with
+  | nil =>
+    intro j f hf F h R q
+    have hB : ∀ S p, EntryBoundsAt m S p (fun n (x : ι n × Fin j) => F x.2 n x.1) := by
+      intro S p
+      choose C D hC using fun a => (h a).moments [] S p
+      refine ⟨∑ a, |C a|, ∑ a, D a, fun n x c ν hν es hes => ?_⟩
+      refine (hC x.2 n x.1 c ν hν es hes).mono (scalarEnvelope_mono c ?_ ?_ ?_)
+      · exact (le_abs_self _).trans
+          (Finset.single_le_sum (f := fun a => |C a|) (fun a _ => abs_nonneg (C a)) (Finset.mem_univ x.2))
+      · exact Finset.sum_nonneg fun a _ => abs_nonneg (C a)
+      · exact Finset.single_le_sum (f := D) (fun a _ => Nat.zero_le (D a)) (Finset.mem_univ x.2)
+    exact entryBounds_comp R F
+      (fun n i c a => (h a).smooth n i |>.comp (contDiff_const.prodMk contDiff_id)) hB hf q
+  | cons a l ih =>
+    intro j f hf F h R q
+    let G : Fin (j + j) → ScalarFamily M d ι :=
+      fun b n i c W => Fin.append (fun k => F k n i c W)
+        (fun k => pdv (fun u => F k n i u W) a c) b
+    have hG : ∀ b, ParamTame m (G b) := by
+      intro b
+      induction b using Fin.addCases with
+      | left k => simpa only [G, Fin.append_left] using h k
+      | right k => simpa only [G, Fin.append_right] using paramTame_scalarPartial (h k) [a]
+    have he : ∀ n i W, pdv (fun c => f (fun b => F b n i c W)) a =
+        fun c => chainKernel f (fun b => G b n i c W) := by
+      intro n i W
+      rw [scalar_pdv_comp hf.1 (fun b => (h b).smooth n i |>.comp (contDiff_id.prodMk contDiff_const)) a]
+      funext c
+      exact (chainKernel_append f (fun b => F b n i c W)
+        (fun b => pdv (fun u => F b n i u W) a c)).symm
+    obtain ⟨C, D, hC⟩ := ih (j := j + j) (f := chainKernel f) (polySmooth_chainKernel hf) G hG R q
+    exact ⟨C, D, fun n i c ν hν es hes => by
+      simpa only [scalarPartial, he] using hC n i c ν hν es hes⟩
+
+/-- Scalar differentiation commutes with a finite sum whose weights are fixed. -/
+private theorem scalarPartial_weighted_sum {d : ℕ} {β : Type} [Fintype β] (l : List (Fin d))
+    (A : β → ℝ) (G : β → (Fin d → ℝ) → ℝ) (hG : ∀ t, ContDiff ℝ ∞ (G t)) :
+    scalarPartial l (fun c => ∑ t, A t * G t c) =
+      fun c => ∑ t, A t * scalarPartial l (G t) c := by
+  induction l generalizing G with
+  | nil => rfl
+  | cons a l ih =>
+    have he : pdv (fun c => ∑ t, A t * G t c) a =
+        fun c => ∑ t, A t * pdv (G t) a c := by
+      funext c
+      have hd (t : β) : DifferentiableAt ℝ (fun u => A t * G t u) c :=
+        (contDiff_const.mul (hG t)).differentiable (by simp) c
+      have hp (t : β) :
+          fderiv ℝ (fun u => A t * G t u) c = A t • fderiv ℝ (G t) c :=
+        fderiv_const_mul ((hG t).differentiable (by simp) c) (A t)
+      rw [pdv, fderiv_fun_sum (fun t _ => hd t)]
+      simp only [hp, ContinuousLinearMap.sum_apply, smul_apply, smul_eq_mul, pdv]
+    change scalarPartial l (pdv (fun c => ∑ t, A t * G t c) a) = _
+    rw [he]
+    exact ih (fun t => pdv (G t) a) (fun t => ((hG t).fderiv_right le_rfl).clm_apply contDiff_const)
+
+/-- Jensen's inequality for the normalized counting measure, including empty sums. -/
+private theorem momLe_average {M n : ℕ} {P : Measure (Idx M n → ℝ)} [IsProbabilityMeasure P]
+    {β : Type} [Fintype β] {F : β → (Idx M n → ℝ) → ℝ} {q : ℕ} {B : ℝ}
+    (hB : 1 ≤ B) (hF : ∀ t, Continuous (F t)) (h : ∀ t, MomLe P (F t) q B) :
+    MomLe P (fun W => (∑ t, F t W) / Fintype.card β) q B := by
+  cases q with
+  | zero =>
+    refine ⟨by simpa only [pow_zero] using integrable_const (μ := P) (1 : ℝ), ?_⟩
+    simpa only [pow_zero, integral_const, probReal_univ, smul_eq_mul, one_mul] using hB
+  | succ q =>
+    by_cases hcard : Fintype.card β = 0
+    · have hz : MomLe P (fun _ => 0) (q + 1) B := by
+        refine ⟨by simpa only [pow_succ, abs_zero, mul_zero] using integrable_const (μ := P) (0 : ℝ), ?_⟩
+        simpa [pow_succ] using (zero_le_one.trans hB : 0 ≤ B)
+      simpa only [hcard, Nat.cast_zero, div_zero] using hz
+    let k : ℝ := Fintype.card β
+    have hk : 0 < k := by
+      change (0 : ℝ) < (Fintype.card β : ℝ)
+      exact_mod_cast Nat.pos_of_ne_zero hcard
+    have hi : Integrable (fun W => ∑ t, |F t W| ^ (q + 1)) P :=
+      integrable_finsetSum _ fun t _ => (h t).1
+    refine MomLe.of_le (g := fun W => (∑ t, |F t W| ^ (q + 1)) / k)
+      ((continuous_finsetSum _ fun t _ => hF t).div_const _) (hi.div_const k) (fun W => ?_) ?_
+    · have hp : |∑ t, F t W| ^ (q + 1) ≤ k ^ q * ∑ t, |F t W| ^ (q + 1) := by
+        calc |∑ t, F t W| ^ (q + 1) ≤ (∑ t, |F t W|) ^ (q + 1) :=
+              pow_le_pow_left₀ (abs_nonneg _) (Finset.abs_sum_le_sum_abs _ _) _
+          _ ≤ _ := by
+            simpa only [Finset.card_univ, k] using
+              pow_sum_le_card_mul_sum_pow (s := Finset.univ) (f := fun t => |F t W|)
+                (fun t _ => abs_nonneg (F t W)) q
+      change |(∑ t, F t W) / k| ^ (q + 1) ≤ _
+      rw [abs_div, abs_of_pos hk, div_pow]
+      apply (div_le_div_iff₀ (pow_pos hk _) hk).2
+      calc |∑ t, F t W| ^ (q + 1) * k ≤ (k ^ q * ∑ t, |F t W| ^ (q + 1)) * k :=
+            mul_le_mul_of_nonneg_right hp hk.le
+        _ = _ := by
+          rw [pow_succ k q]
+          ring
+    · rw [integral_div, integral_finsetSum _ fun t _ => (h t).1]
+      apply (div_le_iff₀ hk).2
+      calc ∑ t, ∫ W, |F t W| ^ (q + 1) ∂P ≤ ∑ _ : β, B :=
+            Finset.sum_le_sum fun t _ => (h t).2
+        _ = B * k := by
+          rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+          exact mul_comm _ _
 
 /-- The cardinality in the normalized sum cancels before taking the uniform moment bound. -/
 theorem paramTame_average {M d : ℕ} {ι β : ℕ → Type} [∀ n, Fintype (β n)] {m : ℕ → ℝ}
     (F : ScalarFamily M d (fun n => ι n × β n)) (h : ParamTame m F) :
     ParamTame m (fun n i c W => (∑ t, F n (i, t) c W) / Fintype.card (β n)) := by
-  sorry
+  refine ⟨fun n i => (ContDiff.sum fun t _ => h.smooth n (i, t)).div_const _, ?_⟩
+  intro l R q
+  obtain ⟨C, D, hC⟩ := h.moments l R q
+  refine ⟨max C 1, D, fun n i c ν hν es hes => ?_⟩
+  have := isProbabilityMeasure_prodLaw hν
+  let k : ℝ := Fintype.card (β n)
+  let G : β n → (Idx M n → ℝ) → ℝ := fun t W => scalarPartial l (fun u => F n (i, t) u W) c
+  have hG : ∀ t, ContDiff ℝ ∞ (G t) := fun t =>
+    ((paramTame_scalarPartial h l).smooth n (i, t)).comp (contDiff_const.prodMk contDiff_id)
+  have he : (fun W => scalarPartial l (fun u => (∑ t, F n (i, t) u W) / k) c) =
+      fun W => k⁻¹ * ∑ t, G t W := by
+    funext W
+    simp only [div_eq_inv_mul, Finset.mul_sum]
+    exact congrFun (scalarPartial_weighted_sum l (fun _ : β n => k⁻¹)
+      (fun t u => F n (i, t) u W) (fun t =>
+        (h.smooth n (i, t)).comp (contDiff_id.prodMk contDiff_const))) c
+  change MomLe (prodLaw ν) (spd es (fun W => scalarPartial l (fun u => (∑ t, F n (i, t) u W) / k) c))
+    q (max C 1 * (1 + ‖c‖) ^ D)
+  rw [he, spd_const_mul _ (ContDiff.sum fun t _ => hG t) es, spd_sum _ (fun t _ => hG t) es]
+  have hC₀ : 0 ≤ max C 1 := zero_le_one.trans (le_max_right _ _)
+  have hB : 1 ≤ max C 1 * (1 + ‖c‖) ^ D := by
+    simpa only [pow_zero, mul_one] using scalarEnvelope_mono c (le_max_right C 1) hC₀ (Nat.zero_le D)
+  simpa only [div_eq_inv_mul, k] using
+    momLe_average (P := prodLaw ν) (F := fun t => spd es (G t)) hB
+      (fun t => ((hG t).spd es).continuous) (fun t =>
+        (hC n (i, t) c ν hν es hes).mono (scalarEnvelope_mono c (le_max_left _ _) hC₀ le_rfl))
+
+/-- A finite product of coordinate projections is polynomially smooth. -/
+private theorem polySmooth_prod_coords (Q : ℕ) :
+    PolySmooth (fun u : Fin Q → ℝ => ∏ a, u a) := by
+  classical
+  suffices h : ∀ s : Finset (Fin Q), PolySmooth (fun u : Fin Q → ℝ => ∏ a ∈ s, u a) from h Finset.univ
+  intro s
+  induction s using Finset.induction_on with
+  | empty => simpa only [Finset.prod_empty] using (polySmooth_const (k := Q) 1)
+  | insert a s ha ih => simpa only [Finset.prod_insert ha] using (polySmooth_coord a).mul ih
 
 /-- The injective entry count in Univ.newcoord_tame works for any tame input row. -/
 theorem paramTame_matvec {M d : ℕ} {m : ℕ → ℝ} (w : Fin M) (tr : Bool)
     (F : ScalarFamily M d Fin) (h : ParamTame m F) :
     ParamTame m (fun n i c W => (∑ j, (if tr then W (w, j, i) else W (w, i, j)) *
       F n j c W) / Real.sqrt n) := by
-  sorry
+  let entry (n : ℕ) (i j : Fin n) : Idx M n := if tr then (w, j, i) else (w, i, j)
+  have heval (n : ℕ) (i j : Fin n) (W : Idx M n → ℝ) :
+      (if tr then W (w, j, i) else W (w, i, j)) = W (entry n i j) := by
+    cases tr <;> rfl
+  have hinj (n : ℕ) (i : Fin n) : Function.Injective (entry n i) := by
+    intro a b hab
+    cases tr
+    · exact congrArg (fun e : Idx M n => e.2.2) hab
+    · exact congrArg (fun e : Idx M n => e.2.1) hab
+  simp only [heval]
+  refine ⟨fun n i => (ContDiff.sum fun j _ =>
+    ((contDiff_apply ℝ ℝ (entry n i j)).comp contDiff_snd).mul (h.smooth n j)).div_const _, ?_⟩
+  intro l R q
+  let X : ScalarFamily M d Fin := fun n j c W => scalarPartial l (fun u => F n j u W) c
+  have hX : ParamTame m X := paramTame_scalarPartial h l
+  have hs : ∀ n j c, ContDiff ℝ ∞ (X n j c) := fun n j c =>
+    (hX.smooth n j).comp (contDiff_const.prodMk contDiff_id)
+  let Q := 2 * q
+  let G : Fin Q → ScalarFamily M d
+      (fun n => (Fin Q → Fin n) × {es : List (Idx M n) // es.length ≤ R}) :=
+    fun a n p c => spd p.2.1 (X n (p.1 a) c)
+  have hG : ∀ S p, EntryBoundsAt m S p (fun n
+      (x : ((Fin Q → Fin n) × {es : List (Idx M n) // es.length ≤ R}) × Fin Q) => G x.2 n x.1) := by
+    intro S p
+    obtain ⟨C, D, hC⟩ := hX.moments [] (R + S) p
+    refine ⟨C, D, fun n x c ν hν es hes => ?_⟩
+    have hlen : (x.1.2.1 ++ es).length ≤ R + S := by
+      rw [List.length_append]
+      exact add_le_add x.1.2.2 hes
+    simpa only [G, spd_append, scalarPartial] using hC n (x.1.1 x.2) c ν hν _ hlen
+  obtain ⟨BZ, DZ, hBZ⟩ := entryBounds_comp Q G
+    (fun n p c a => (hs n (p.1 a) c).spd p.2.1) hG (polySmooth_prod_coords Q) 2
+  obtain ⟨BX, DX, hBX⟩ := hX.moments [] R q
+  let L : ℝ := (momC m Q + |BZ|) / 2 * Q.factorial
+  let H : ℝ := ((R : ℝ) + 1) ^ q * (1 + R * (|BX| + 1))
+  refine ⟨3 ^ q * (1 + ((1 + L) + H)), DX + DZ, fun n i c ν hν es hes => ?_⟩
+  have := isProbabilityMeasure_prodLaw hν
+  let b : ℝ := (1 + ‖c‖) ^ (DX + DZ)
+  have hb : 1 ≤ b := by
+    simpa only [pow_zero, b] using
+      pow_le_pow_right₀ (by linarith [norm_nonneg c] : 1 ≤ 1 + ‖c‖) (Nat.zero_le (DX + DZ))
+  let κ := entry n i
+  have hscalar : (fun W => scalarPartial l
+        (fun u => (∑ j, W (κ j) * F n j u W) / Real.sqrt n) c) =
+      fun W => 1 / Real.sqrt n * ∑ j, W (κ j) * X n j c W := by
+    funext W
+    have he : (fun u => (∑ j, W (κ j) * F n j u W) / Real.sqrt n) =
+        fun u => ∑ j, (1 / Real.sqrt n * W (κ j)) * F n j u W := by
+      funext u
+      simp only [div_eq_inv_mul, one_div, Finset.mul_sum, mul_assoc]
+    rw [he, scalarPartial_weighted_sum l _ _ (fun j =>
+      (h.smooth n j).comp (contDiff_id.prodMk contDiff_const))]
+    simp only [X, Finset.mul_sum, mul_assoc]
+  change MomLe (prodLaw ν) (spd es (fun W => scalarPartial l
+    (fun u => (∑ j, W (κ j) * F n j u W) / Real.sqrt n) c)) q
+    (3 ^ q * (1 + ((1 + L) + H)) * b)
+  rw [hscalar, spd_newcoord i.pos (fun j => hs n j c) κ 1 es]
+  simp only [one_mul]
+  let U : (Idx M n → ℝ) → ℝ := fun W =>
+    ∑ j, 1 / Real.sqrt n * W (κ j) * spd es (X n j c) W
+  let V : Fin es.length → (Idx M n → ℝ) → ℝ := fun a W =>
+    ∑ j, if es.get a = κ j then spd (es.eraseIdx a) (X n j c) W else 0
+  have hU : Continuous U := continuous_finsetSum _ fun j _ =>
+    (continuous_const.mul (continuous_apply (κ j))).mul ((hs n j c).spd es).continuous
+  have hV : ∀ a, Continuous (V a) := fun a => continuous_finsetSum _ fun j _ => by
+    split_ifs
+    · exact ((hs n j c).spd _).continuous
+    · exact continuous_const
+  have hZ (f : Fin Q → Fin n) (ν' : Idx M n → Measure ℝ) (hν' : ∀ e, InClass m (ν' e))
+      (es' : List (Idx M n)) (hes' : es'.length ≤ Q) :
+      MomLe (prodLaw ν') (spd es' fun W => ∏ a, spd es (X n (f a) c) W) 2 (|BZ| * b) :=
+    (hBZ n (f, ⟨es, hes⟩) c ν' hν' es' hes').mono
+      (scalarEnvelope_mono c (le_abs_self BZ) (abs_nonneg BZ) (Nat.le_add_left DZ DX))
+  obtain ⟨hi, hle⟩ := integrable_integral_sum_newcoord (m := m) i.pos (hinj n i) 1 Q
+    (show 0 ≤ |BZ| * b from mul_nonneg (abs_nonneg _) (zero_le_one.trans hb))
+    (fun j => (hs n j c).spd es) hZ hν
+  change Integrable (fun W => U W ^ Q) (prodLaw ν) at hi
+  have hmain : MomLe (prodLaw ν) U q ((1 + L) * b) := by
+    refine MomLe.of_le (g := fun W => 1 + U W ^ Q) hU ((integrable_const _).add hi)
+      (fun W => abs_pow_le_one_add _ q) ?_
+    rw [integral_add (integrable_const _) hi]
+    simp only [integral_const, probReal_univ, smul_eq_mul, one_mul]
+    have hmc : 0 ≤ momC m Q := by unfold momC; positivity
+    have hcb : momC m Q ≤ momC m Q * b := by
+      simpa only [mul_one] using mul_le_mul_of_nonneg_left hb hmc
+    have hle' : ∫ W, U W ^ Q ∂prodLaw ν ≤ (momC m Q + |BZ| * b) / 2 * Q.factorial := by
+      simpa only [abs_one, one_pow, one_mul] using hle
+    calc 1 + ∫ W, U W ^ Q ∂prodLaw ν
+        ≤ b + (momC m Q + |BZ| * b) / 2 * Q.factorial := add_le_add hb hle'
+      _ ≤ b + (momC m Q * b + |BZ| * b) / 2 * Q.factorial := by gcongr
+      _ = _ := by
+        dsimp only [L]
+        ring
+  have hrem : MomLe (prodLaw ν) (fun W => ∑ a, V a W) q (H * b) := by
+    have hm (a : Fin es.length) : MomLe (prodLaw ν) (V a) q ((|BX| + 1) * b) := by
+      have ht := momLe_sum_ite (P := prodLaw ν) (B := |BX| * b) (hinj n i) (es.get a)
+        (Y := fun j => spd (es.eraseIdx a) (X n j c)) (q := q) (fun j =>
+          (hBX n j c ν hν _ ((List.length_eraseIdx_le es _).trans hes)).mono
+            (scalarEnvelope_mono c (le_abs_self BX) (abs_nonneg BX) (Nat.le_add_right DX DZ)))
+      refine ht.mono (max_le ?_ ?_)
+      · exact mul_le_mul_of_nonneg_right (le_add_of_nonneg_right zero_le_one) (zero_le_one.trans hb)
+      · simpa only [add_mul, one_mul] using
+          hb.trans (le_add_of_nonneg_left (mul_nonneg (abs_nonneg BX) (zero_le_one.trans hb)))
+    refine (MomLe.sum hV hm).mono ?_
+    have hl : (es.length : ℝ) ≤ R := by exact_mod_cast hes
+    simp only [Fintype.card_fin, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+    have hcount : (es.length : ℝ) * ((|BX| + 1) * b) ≤ R * ((|BX| + 1) * b) :=
+      mul_le_mul_of_nonneg_right hl (by positivity)
+    have hpow : ((es.length : ℝ) + 1) ^ q ≤ ((R : ℝ) + 1) ^ q :=
+      pow_le_pow_left₀ (by positivity) (add_le_add_right hl 1) q
+    calc ((es.length : ℝ) + 1) ^ q * (1 + es.length * ((|BX| + 1) * b))
+        ≤ ((R : ℝ) + 1) ^ q * (b + R * ((|BX| + 1) * b)) :=
+          mul_le_mul hpow (add_le_add hb hcount) (by positivity) (by positivity)
+      _ = H * b := by
+        dsimp only [H]
+        ring
+  change MomLe (prodLaw ν) (fun W => U W + ∑ a, V a W) q (3 ^ q * (1 + ((1 + L) + H)) * b)
+  refine (MomLe.add hU (continuous_finsetSum _ fun a _ => hV a) hmain hrem).mono ?_
+  calc 3 ^ q * (1 + ((1 + L) * b + H * b)) ≤ 3 ^ q * (b + ((1 + L) * b + H * b)) :=
+        mul_le_mul_of_nonneg_left (add_le_add_right hb _) (by positivity)
+    _ = _ := by ring
 
 /-- An arbitrary tame cotangent absorbs the transpose Jacobian without a width factor. -/
 structure RowRegular {M d : ℕ} (m : ℕ → ℝ) (F : ScalarFamily M d Fin) : Prop where
