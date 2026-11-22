@@ -1,0 +1,152 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1249 items]
+
+........................................................................ [  5%]
+........................................................................ [ 11%]
+........................................................................ [ 17%]
+........................................................................ [ 23%]
+........................................................................ [ 28%]
+........................................................................ [ 34%]
+........................................................................ [ 40%]
+........................................................................ [ 46%]
+........................................................................ [ 51%]
+........................................................................ [ 57%]
+........................................................................ [ 63%]
+....................................................F................... [ 69%]
+........................................................................ [ 74%]
+........................................................................ [ 80%]
+........................................................................ [ 86%]
+........................................................................ [ 92%]
+........................................................................ [ 97%]
+.........................                                                [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+=================================== FAILURES ===================================
+___________________ test_execution_behaviour_matches_golden ____________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_execution_behaviour_matches_golden():
+        [(path, dump)] = behaviour_dump.golden_files("execution").items()
+>       assert_matches_golden(path, dump)
+
+tests/test_behaviour_dump_execution.py:8: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+path = PosixPath('/home/user/Tensor-Engine/tests/golden/execution.txt')
+dump = <function execution at 0x7f11d75753a0>
+
+    def assert_matches_golden(path, dump):
+        update = "execution --update" if path.parent == behaviour_dump.GOLDEN else f"derivation --update --only {path.stem}"
+        golden = path.read_text(encoding="utf-8") if path.exists() else ""
+        now = dump()
+        assert not re.findall(r"^.*\bERROR\b.*$", now, re.M), f"{path.name} dump records a failure"
+        if now != golden:
+            diff = list(difflib.unified_diff(golden.splitlines(), now.splitlines(), "golden", "now", lineterm="", n=1))
+            changed = sum(1 for line in diff if line.startswith(("+", "-")) and not line.startswith(("+++", "---")))
+>           pytest.fail(f"{path.name} dump differs from its golden ({changed} lines); regenerate with "
+                        f"`python tools/behaviour_dump.py {update}` if intended:\n"
+                        + "\n".join(line[:300] for line in diff[:80]))
+E           Failed: execution.txt dump differs from its golden (6514 lines); regenerate with `python tools/behaviour_dump.py execution --update` if intended:
+E           --- golden
+E           +++ now
+E           @@ -1927,5 +1927,5 @@
+E              group name='unembed__0' lr='0.005' transform=Identity(memory_class='slow') sphere=False per='matrix' step='raw' side='in' out_ndim=1
+E           -  logits sum=14.541103596100584 abs=290.34199763298966 head=[1.7237281799316406 0.20201876759529114 -0.514183521270752 0.004352282267063856 -0.17948825657367706 0.514625608921051]
+E           -  train losses 3.379909038543701 3.3305816650390625 3.2382593154907227
+E           -  param embed__0 sum=32.93999626967707 abs=829.1453706868633
+E           +  logits sum=14.541110733291134 abs=290.3419984446373 head=[1.7237282991409302 0.20201866328716278 -0.5141836404800415 0.004352297633886337 -0.17948824167251587 0.5146255493164062]
+E           +  train losses 3.379909038543701 3.3305816650390625 3.2382595539093018
+E           +  param embed__0 sum=32.93999615532812 abs=829.1453705627937
+E              param ln_attn__0 sum=31.989771366119385 abs=31.989771366119385
+E           @@ -1933,11 +1933,11 @@
+E              param ln_attn__2 sum=32.0170156955719 abs=32.0170156955719
+E           -  param W_q__0 sum=-1.035372296726564 abs=144.90597048067139
+E           -  param W_q__1 sum=-5.745521220189403 abs=140.90495677870058
+E           -  param W_q__2 sum=-6.025467517469224 abs=137.57841711611036
+E           -  param W_k__0 sum=0.16422963735885787 abs=143.32988130080275
+E           -  param W_k__1 sum=-10.099349426451226 abs=151.51746059157085
+E           -  param W_k__2 sum=5.305959437697311 abs=145.25201916096557
+E           -  param W_v__0 sum=-0.2764028978708666 abs=144.381153783208
+E           -  param W_v__1 sum=-3.809849747682165 abs=147.05120256623923
+E           -  param W_v__2 sum=-2.0010495209135115 abs=137.8989586122625
+E           +  param W_q__0 sum=-1.0353723526059184 abs=144.90597052880912
+E           +  param W_q__1 sum=-5.745521226213896 abs=140.90495679898595
+E           +  param W_q__2 sum=-6.025467513161857 abs=137.57841705120882
+E           +  param W_k__0 sum=0.16422971237352613 abs=143.3298814508189
+E           +  param W_k__1 sum=-10.099349426694971 abs=151.51746048003406
+E           +  param W_k__2 sum=5.305959428864298 abs=145.25201919555548
+E           +  param W_v__0 sum=-0.27640290050476324 abs=144.38115369378647
+E           +  param W_v__1 sum=-3.8098496856400743 abs=147.05120262363926
+E           +  param W_v__2 sum=-2.0010495134920347 abs=137.89895854191855
+E              param q_norm__0 sum=7.9950918555259705 abs=7.9950918555259705
+E           @@ -1948,19 +1948,19 @@
+E              param k_norm__2 sum=8.000371217727661 abs=8.000371217727661
+E           -  param W_o__0 sum=-13.641458571248222 abs=146.41345068934606
+E           -  param W_o__1 sum=3.9672491519886535 abs=149.87781426441506
+E           -  param W_o__2 sum=-2.4711434580749483 abs=148.04067159858096
+E           +  param W_o__0 sum=-13.641458579804748 abs=146.4134507579729
+E           +  param W_o__1 sum=3.9672490700904746 abs=149.87781435551005
+E           +  param W_o__2 sum=-2.471143361661234 abs=148.0406715055724
+E              param ln_mlp__0 sum=31.999761164188385 abs=31.999761164188385
+E              param ln_mlp__1 sum=32.02521711587906 abs=32.02521711587906
+E           -  param ln_mlp__2 sum=32.01495814323425 abs=32.01495814323425
+E           -  param W_gate__0 sum=2.44427696297862 abs=289.25228950925884
+E           -  param W_gate__1 sum=1.345771865657298 abs=290.14855311876454
+E           -  param W_gate__2 sum=-10.610949345332301 abs=291.7432929771812
+E           -  param W_up__0 sum=-11.136531452374129 abs=280.7657615680341
+E           -  param W_up__1 sum=5.485150210908614 abs=288.2064516321989
+E           -  param W_up__2 sum=-1.0392550650831254 abs=292.09646594229343
+E           -  param W_down__0 sum=-10.471137428103248 abs=209.0607194615004
+E           -  param W_down__1 sum=-15.714228371860372 abs=199.42399908679727
+E           -  param W_down__2 sum=3.4378027706989087 abs=204.80630017910153
+E           -  param ln_f__0 sum=31.988238513469696 abs=31.988238513469696
+E           -  param unembed__0 sum=1.9627997276202223 abs=104.65818516403124
+E           +  param ln_mlp__2 sum=32.0149582028389 abs=32.0149582028389
+E           +  param W_gate__0 sum=2.444276931058994 abs=289.25228961155153
+E           +  param W_gate__1 sum=1.3457716705306666 abs=290.14855303087097
+E           +  param W_gate__2 sum=-10.610949384424202 abs=291.7432929672914
+E           +  param W_up__0 sum=-11.136531441056832 abs=280.76576169370037
+E           +  param W_up__1 sum=5.485150235312176 abs=288.2064516715036
+E           +  param W_up__2 sum=-1.0392550880278577 abs=292.0964658668381
+E           +  param W_down__0 sum=-10.471137432687101 abs=209.06071970098128
+E           +  param W_down__1 sum=-15.714228380138593 abs=199.4239990502556
+E           +  param W_down__2 sum=3.437802839500364 abs=204.80630010768073
+E           +  param ln_f__0 sum=31.98823857307434 abs=31.98823857307434
+E           +  param unembed__0 sum=1.9627997713978402 abs=104.65818521840265
+E            --- deep_modern/adam/mup
+E           @@ -2002,28 +2002,28 @@
+E              group name='unembed__0' lr='0.005' eps='1e-08' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
+E           -  logits sum=14.541103596100584 abs=290.34199763298966 head=[1.7237281799316406 0.20201876759529114 -0.514183521270752 0.004352282267063856 -0.17948825657367706 0.514625608921051]
+E           +  logits sum=14.541110733291134 abs=290.3419984446373 head=[1.7237282991409302 0.20201866328716278 -0.5141836404800415 0.004352297633886337 -0.17948824167251587 0.5146255493164062]
+E              rec embed sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
+E              rec stream sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
+E           -  rec ln_attn sum=15.026798519073054 abs=413.72173070465215 head=[0.6299528479576111 0.10233065485954285 2.33701491355896 -1.5443421602249146 0.42501550912857056 -0.45399224758148193] | sum=20.73202001862228 abs=409.6331929694861 head=[0.9492473602294922 1.235048770904541 1.8471673727035522 -1.4489
+E           -  rec W_q sum=18.507601578487083 abs=447.0088118694257 head=[-1.3461872339248657 -1.7253258228302002 0.01998959854245186 -0.5185667276382446 0.08683238923549652 0.2399318963289261] | sum=41.10187436826527 abs=395.0882090218365 head=[-0.12155815958976746 -0.5414241552352905 0.8000457882881165 -0.372
+E           -  rec W_k sum=24.89187689847313 abs=436.8765631180722 head=[-1.2960948944091797 0.6433311700820923 1.3755372762680054 0.6546169519424438 3.5829718112945557 0.2045784443616867] | sum=39.462804480455816 abs=428.72679357230663 head=[1.230725646018982 -2.517982006072998 -0.21173495054244995 -0.81993460
+E           -  rec W_v sum=27.73547217651503 abs=426.2699084582855 head=[0.6255398988723755 0.5748914480209351 -0.17369727790355682 0.37582722306251526 -0.251064270734787 0.6959854960441589] | sum=-6.998324798885733 abs=401.31130087701604 head=[0.24170123040676117 -0.2720092236995697 1.001420497894287 0.3412118
+E           -  rec q_norm sum=18.34758168552071 abs=425.25601434288546 head=[-1.535033941268921 -1.9673590660095215 0.022793792188167572 -0.5913126468658447 0.09901346266269684 0.27359017729759216] | sum=48.89902643475216 abs=418.9915317763807 head=[-0.1572830229997635 -0.7005438804626465 1.0351721048355103 -0.
+E           -  rec k_norm sum=13.831677784211934 abs=421.02982440404594 head=[-0.8523370027542114 0.42306700348854065 0.9045798778533936 0.4304887354373932 2.356231451034546 0.13453473150730133] | sum=33.88225102494471 abs=418.5733120527584 head=[1.0823109149932861 -2.2143354415893555 -0.1862015724182129 -0.721
+E           -  rec q_rope sum=-7.232646061107516 abs=422.4670479912311 head=[-1.535033941268921 -1.9673590660095215 0.022793792188167572 -0.5913126468658447 0.09901346266269684 0.27359017729759216] | sum=53.744464714080095 abs=418.9321130719036 head=[-0.1572830229997635 -0.7005438804626465 1.0351721048355103 -0
+
+tests/test_behaviour_dump.py:28: Failed
+=============================== warnings summary ===============================
+tests/test_propagation.py::test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight[sgd]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-30.0]
+  /home/user/Tensor-Engine/tensor_engine/activations.py:443: RuntimeWarning: overflow encountered in exp
+    "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_12/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 21
+=========================== short test summary info ============================
+FAILED tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
+============ 1 failed, 1248 passed, 2 warnings in 610.47s (0:10:10) ============
