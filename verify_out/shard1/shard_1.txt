@@ -1,0 +1,1259 @@
+tests/test_claims_adam_limit.py::test_claims_have_no_exponent_reading
+tests/test_claims_adam_limit.py::test_executed_program_is_the_shipped_adam_run
+tests/test_claims_adam_limit.py::test_engine_adam_rules_are_this_network
+tests/test_claims_adam_limit.py::test_adam_map_bounded_lipschitz
+tests/test_claims_adam_limit.py::test_adam_t_steps_limit
+tests/test_claims_adam_limit.py::test_eps0_first_step_is_sign_update_shipped
+tests/test_claims_adam_limit.py::test_eps0_one_step_limit_shipped
+tests/test_claims_nonsmooth.py::test_claims_have_no_exponent_reading
+tests/test_claims_nonsmooth.py::test_mlp_program_is_backprop
+tests/test_claims_nonsmooth.py::test_relu_mlp_init_limit_numeric
+tests/test_claims_nonsmooth.py::test_relu_tsteps_program_is_sgd
+tests/test_claims_nonsmooth.py::test_relu_tsteps_pivots_positive
+tests/test_claims_nonsmooth.py::test_relu_tsteps_limit_numeric
+tests/test_claims_nonsmooth.py::test_kinks_have_bounded_density
+tests/test_claims_nonsmooth.py::test_smoothed_backward_approaches_relu
+tests/test_codegen.py::test_readme_mlp
+tests/test_codegen.py::test_unchecked_joint_optimality_qualifies_the_generated_coefficients
+tests/test_codegen.py::test_small_gpt_with_tied_head_multiplier[gaussian]
+tests/test_codegen.py::test_small_gpt_with_tied_head_multiplier[uniform]
+tests/test_codegen.py::test_small_gpt_with_tied_head_multiplier[orthogonal]
+tests/test_codegen.py::test_generated_setup_sliding_attention_changed_extent_values_and_gradients[mask_dtype0-sdpa]
+tests/test_codegen.py::test_generated_setup_sliding_attention_changed_extent_values_and_gradients[mask_dtype0-mha]
+tests/test_codegen.py::test_generated_setup_sliding_attention_changed_extent_values_and_gradients[mask_dtype1-sdpa]
+tests/test_codegen.py::test_generated_setup_sliding_attention_changed_extent_values_and_gradients[mask_dtype1-mha]
+tests/test_codegen.py::test_marker_multiplier_uses_public_frontend_setter
+tests/test_codegen.py::test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen[mup-MLP-<lambda>-layouts0-128-1]
+tests/test_codegen.py::test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen[mup-<lambda>-<lambda>-layouts1-64-16]
+tests/test_codegen.py::test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen[unit-MLP-<lambda>-layouts0-128-1]
+tests/test_codegen.py::test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen[unit-<lambda>-<lambda>-layouts1-64-16]
+tests/test_codegen.py::test_small_gpt_with_depth_and_weight_decay
+tests/test_codegen.py::test_generated_file_runs_without_the_engine
+tests/test_codegen.py::test_plain_optimizers_are_accepted
+tests/test_codegen.py::test_generated_groups_render_the_given_base_betas
+tests/test_codegen.py::test_generated_groups_state_no_decay_and_require_eps
+tests/test_codegen.py::test_codegen_refuses_what_it_cannot_express[muon]
+tests/test_codegen.py::test_codegen_refuses_what_it_cannot_express[sphere(adam)]
+tests/test_codegen.py::test_codegen_refuses_what_it_cannot_express[sphere(muon, edge adam, input free)]
+tests/test_codegen.py::test_codegen_refuses_what_it_cannot_express[hyperp]
+tests/test_codegen.py::test_codegen_refuses_what_it_cannot_express[ademamix]
+tests/test_codegen.py::test_codegen_refuses_what_it_cannot_express[mars]
+tests/test_codegen.py::test_setup_operations_work_in_every_order_and_apply_only_once[False]
+tests/test_codegen.py::test_setup_operations_work_in_every_order_and_apply_only_once[True]
+tests/test_codegen.py::test_pretrained_checkpoint_rejects_a_nonunit_multiplier[False]
+tests/test_codegen.py::test_pretrained_checkpoint_rejects_a_nonunit_multiplier[True]
+tests/test_codegen.py::test_frozen_zero_bias_left_out_of_the_graph_gets_no_generated_multiplier
+tests/test_codegen.py::test_tied_parameter_uses_share_one_original_and_one_multiplier_each
+tests/test_codegen.py::test_codegen_accepts_an_already_parametrized_model_and_uses_original_names
+tests/test_codegen.py::test_bad_late_parameter_leaves_setup_atomic[False-constant_map]
+tests/test_codegen.py::test_bad_late_parameter_leaves_setup_atomic[False-pretrained]
+tests/test_codegen.py::test_bad_late_parameter_leaves_setup_atomic[True-already_registered]
+tests/test_codegen.py::test_unknown_factor_leaves_setup_atomic[False]
+tests/test_codegen.py::test_unknown_factor_leaves_setup_atomic[True]
+tests/test_codegen.py::test_constant_map_assumption_and_initialization_survive_randomized_model
+tests/test_codegen.py::test_invalid_mapped_initialization_is_rejected[random-fixed O\\(1\\) initial constant]
+tests/test_codegen.py::test_invalid_mapped_initialization_is_rejected[nan-non-finite initial values]
+tests/test_codegen.py::test_invalid_mapped_initialization_is_rejected[inf-non-finite initial values]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[individual note / stepped]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[individual note / frozen]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[individual note / unstepped]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[individual note / factor]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[individual note / tied module]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[group note / stepped]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[group note / frozen]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[group note / unstepped]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[group note / factor]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[group note / tied module]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[held init / stepped]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[held init / frozen]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[held init / unstepped]
+tests/test_codegen.py::test_every_premise_reaches_every_coefficient_s_consumers[held init / tied module]
+tests/test_codegen.py::test_a_pinned_built_share_qualifies_the_rules_upstream_of_its_use
+tests/test_codegen.py::test_an_envelope_factor_round_trips_through_export_load_and_codegen
+tests/test_codegen.py::test_a_multiplier_marker_in_a_dead_branch_needs_no_factor
+tests/test_coord_check_axes.py::test_constant_exponent_is_recovered_by_the_mean_the_seeds_and_the_last_doubling
+tests/test_coord_check_axes.py::test_a_fit_passes_against_the_prediction_not_against_zero
+tests/test_coord_check_axes.py::test_slope_of_each_doubling_on_a_transient_and_on_a_constant_exponent
+tests/test_coord_check_axes.py::test_flattening_transient_fails_on_the_mean_but_its_last_doubling_is_flat
+tests/test_coord_check_axes.py::test_seeds_too_noisy_to_resolve_the_allowance_are_underpowered
+tests/test_coord_check_axes.py::test_the_slope_band_is_the_allowance_plus_the_t_margin_of_the_seed_spread
+tests/test_coord_check_axes.py::test_zero_and_non_finite_modules_are_not_fitted
+tests/test_coord_check_axes.py::test_blocks_of_a_stack_pool_by_rms_under_one_name
+tests/test_coord_check_axes.py::test_pooling_refuses_a_module_missing_from_some_runs
+tests/test_coord_check_axes.py::test_engine_arm_is_judged_against_the_predicted_exponent_of_each_module
+tests/test_coord_check_axes.py::test_a_change_where_the_engine_predicts_none_fails
+tests/test_coord_check_axes.py::test_zero_modules_are_listed_and_must_be_predicted_and_zero_in_the_standard_arm
+tests/test_coord_check_axes.py::test_zero_init_rms_obeys_the_zero_check_and_the_other_slopes_are_descriptive
+tests/test_coord_check_axes.py::test_a_condition_with_no_judged_module_fails
+tests/test_coord_check_axes.py::test_modules_without_a_prediction_are_refused
+tests/test_coord_check_axes.py::test_report_lists_noise_limited_modules_diverged_runs_and_absent_focus_modules
+tests/test_coord_check_axes.py::test_a_condition_at_more_than_four_ratios_lists_the_slope_of_each_doubling_of_the_focus_modules
+tests/test_coord_check_axes.py::test_a_condition_at_four_ratios_or_fewer_has_no_per_doubling_line
+tests/test_coord_check_axes.py::test_analysis_reads_the_ratio_set_from_the_records[ratios0]
+tests/test_coord_check_axes.py::test_analysis_reads_the_ratio_set_from_the_records[ratios1]
+tests/test_coord_check_axes.py::test_analysis_reads_the_ratio_set_from_the_records[ratios2]
+tests/test_coord_check_axes.py::test_analysis_refuses_records_of_two_ratio_sets
+tests/test_coord_check_axes.py::test_group_refuses_incomplete_runs
+tests/test_coord_check_axes.py::test_probe_records_every_called_module_and_refuses_a_module_called_twice
+tests/test_coord_check_axes.py::test_settings_are_json_normalised_and_cover_every_constant_of_a_run
+tests/test_coord_check_axes.py::test_code_state_records_commit_dirty_flag_and_the_tree
+tests/test_coord_check_axes.py::test_records_of_other_settings_or_another_tree_are_refused
+tests/test_coord_check_axes.py::test_analysis_refuses_mixed_settings_mixed_trees_and_a_tree_other_than_the_current_one
+tests/test_coord_check_axes.py::test_sweep_runs_the_given_conditions_and_ratios_and_records_the_ratio_set
+tests/test_coord_check_axes.py::test_command_line_conditions_and_ratios
+tests/test_coord_check_axes.py::test_the_run_command_needs_a_data_folder_and_the_others_do_not
+tests/test_coord_check_axes.py::test_old_schema_records_do_not_load
+tests/test_coord_check_axes.py::test_every_module_output_maps_to_one_engine_tensor_through_its_fx_node
+tests/test_coord_check_axes.py::test_a_module_whose_output_node_is_not_an_engine_tensor_is_refused
+tests/test_coord_check_axes.py::test_splits_are_disjoint_seeded_and_in_range
+tests/test_coord_check_axes.py::test_the_split_is_the_shared_hf_transfer_one
+tests/test_coord_check_axes.py::test_loader_reads_the_cifar_batches_folder
+tests/test_coord_check_axes.py::test_noise_law_is_the_lr_transfer_hdit_batch_with_the_same_draw_order
+tests/test_coord_check_axes.py::test_noise_level_is_log_normal_with_the_registered_moments
+tests/test_coord_check_axes.py::test_batches_are_seeded_and_distinct_images_are_drawn_for_evaluation
+tests/test_coord_check_axes.py::test_engine_refuses_issues_and_undetermined_rules
+tests/test_coord_check_axes.py::test_experiments_use_only_the_public_api
+tests/test_coord_check_axes.py::test_conformance_report_focuses_merge_and_split_lists_unobservables_and_gives_a_verdict[False]
+tests/test_coord_check_axes.py::test_conformance_report_focuses_merge_and_split_lists_unobservables_and_gives_a_verdict[True]
+tests/test_coord_check_axes.py::test_tiny_run_writes_one_schema_checked_file_per_run_with_its_provenance
+tests/test_coord_check_axes.py::test_sweep_is_resumable_and_refuses_other_settings_or_trees
+tests/test_coord_check_axes.py::test_a_run_is_deterministic_in_both_arms[engine]
+tests/test_coord_check_axes.py::test_a_run_is_deterministic_in_both_arms[standard]
+tests/test_coord_check_axes.py::test_engine_arm_holds_the_derived_lr_eps_betas_and_init_and_standard_does_not
+tests/test_coord_check_axes.py::test_engine_arm_initialises_parameters_at_the_rule_std_times_the_base_and_zero_init_stays_zero
+tests/test_coord_check_axes.py::test_no_multiplier_is_applied_under_the_default_gauge_and_the_records_say_so
+tests/test_coord_check_axes.py::test_prediction_along_a_joint_ray_is_the_derivation_evaluated_on_that_ray
+tests/test_coord_check_axes.py::test_analysis_runs_on_real_records_with_zero_modules_checked_against_the_engine
+tests/test_knorm_attained.py::test_the_k_norm_gains_common_part_is_attained_after_one_sgd_step
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners
+tests/test_rulecheck_differential_attributes_core.py::test_slots_attribute_witness_encoding
+tests/test_rulecheck_differential_attributes_core.py::test_sweep_carries_the_copy_deviations
+tests/test_rulecheck_differential_attributes_core.py::test_record_skips_only_repeated_calls_of_the_recording_rules
+tests/test_rulecheck_differential_attributes_core.py::test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it[False]
+tests/test_rulecheck_differential_attributes_core.py::test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it[True]
+tests/test_rulecheck_differential_attributes_core.py::test_sweep_query_reuses_recorded_propagation
+tests/test_rulecheck_differential_attributes_core.py::test_every_attribute_read_is_owed_a_witness[upstream]
+tests/test_rulecheck_differential_attributes_core.py::test_every_attribute_read_is_owed_a_witness[current]
+tests/test_rulecheck_differential_attributes_core.py::test_every_attribute_read_is_owed_a_witness[other]
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_tracks_graph_and_other_owner_snapshots
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_snapshots_reuse_owners_across_read_sets
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[positions-positions=width:2-positions=_]
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[action_positions-action_positions=width:3-action_positions=_]
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[backward_action_positions-backward_action_positions=depth:4-backward_action_positions=_]
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[batched-batched=1-batched=0]
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[support-support=batch:5-support=_]
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[routed_output-routed_output=width:1-routed_output=_]
+tests/test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised
+tests/test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised
+tests/test_rulecheck_differential_attributes_core.py::test_lean_rule_model_equals_rules_py
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_attrs
+tests/test_rulecheck_differential_attributes_core.py::test_serialization_caches_equal_fresh_formatting
+tests/test_rulecheck_differential_attributes_core.py::test_shared_copies_share_a_graph_until_a_copied_object_changes
+tests/test_rulecheck_differential_attributes_core.py::test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_version
+tests/test_rulecheck_differential_attributes_finite_rank.py::test_finite_rank_helper_attribute_read_fails_encoding_coverage
+tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_attribute_witness_pair_is_consumed_by_protocol
+tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding
+tests/test_rulecheck_differential_attributes_helpers_d.py::test_helper_only_attribute_read_fails_encoding_coverage[subscript]
+tests/test_rulecheck_differential_attributes_mutation.py::test_a_call_answers_what_expected_answer_does
+tests/test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched
+tests/test_rulecheck_differential_attributes_mutation.py::test_attribute_witness_search_restores_owner_attributes
+tests/test_rulecheck_differential_attributes_mutation.py::test_supplemental_calls_are_built_independently
+tests/test_assumptions.py::test_rules_still_exports_assumptions
+tests/test_assumptions.py::test_strings_are_coerced_to_enums
+tests/test_assumptions.py::test_fractions_keep_their_string_form[1-1_0]
+tests/test_assumptions.py::test_fractions_keep_their_string_form[1/2-1/2]
+tests/test_assumptions.py::test_fractions_keep_their_string_form[13/20-13/20]
+tests/test_assumptions.py::test_fractions_keep_their_string_form[0-0_0]
+tests/test_assumptions.py::test_fractions_keep_their_string_form[value4-1/2]
+tests/test_assumptions.py::test_fractions_keep_their_string_form[1-1_1]
+tests/test_assumptions.py::test_fractions_keep_their_string_form[0-0_1]
+tests/test_assumptions.py::test_fields_format_as_the_old_strings[update_alignment]
+tests/test_assumptions.py::test_fields_format_as_the_old_strings[activation_alignment]
+tests/test_assumptions.py::test_fields_format_as_the_old_strings[gradient_scale]
+tests/test_assumptions.py::test_fields_format_as_the_old_strings[value_independence]
+tests/test_assumptions.py::test_fields_format_as_the_old_strings[capture_joint_law]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs0]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs1]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs2]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs3]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs4]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs5]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs6]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs7]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs8]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs9]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs10]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs11]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs12]
+tests/test_assumptions.py::test_unknown_values_raise[kwargs13]
+tests/test_assumptions.py::test_duplicate_broadcast_means_raise
+tests/test_assumptions.py::test_duplicate_across_overlaps_raise
+tests/test_assumptions.py::test_helpers_accept_strings_and_members
+tests/test_assumptions.py::test_change_channels_have_stable_serialized_names
+tests/test_assumptions.py::test_training_scale_dominance
+tests/test_assumptions.py::test_stated_assumptions_are_named_and_empty_by_default
+tests/test_assumptions.py::test_propagation_shares_default_to_the_whole_change_built
+tests/test_assumptions.py::test_every_inventory_assumption_reads_the_rung_its_evidence_earns
+tests/test_assumptions.py::test_the_check_registry_is_validate_s_checks
+tests/test_assumptions.py::test_every_stated_rung_reads_without_torch
+tests/test_assumptions.py::test_no_held_assumption_carries_an_irreducible_mark
+tests/test_assumptions.py::test_an_irreducible_assumption_is_neither_referenced_nor_checked[evidence0]
+tests/test_assumptions.py::test_an_irreducible_assumption_is_neither_referenced_nor_checked[evidence1]
+tests/test_assumptions.py::test_the_data_law_reports_its_declared_laws_apart_from_the_independence_it_models
+tests/test_assumptions.py::test_a_target_law_filled_in_from_the_token_counts_is_not_declared
+tests/test_assumptions.py::test_negative_control_an_undeclared_target_law_is_stated
+tests/test_assumptions.py::test_pro_results_keep_their_source_scope[None-2026-11-10 \u2014 Spread attention's derivative-scope0]
+tests/test_assumptions.py::test_pro_results_keep_their_source_scope[None-2026-11-10 \u2014 Trained attention at the critical keys rate-scope1]
+tests/test_assumptions.py::test_pro_results_keep_their_source_scope[None-2026-11-10 \u2014 Spread attention's derivative-scope2]
+tests/test_assumptions.py::test_pro_results_keep_their_source_scope[stated3-2026-11-10 \u2014 Uniform head scores are refuted-scope3]
+tests/test_assumptions.py::test_spread_attention_states_its_operative_hypotheses
+tests/test_assumptions.py::test_attention_prose_keeps_the_gaussian_head_bound_and_collision_and_calibration_scope
+tests/test_backward_chronology.py::test_cross_scale_readers_state_both_backward_readings[optimizer0-init]
+tests/test_backward_chronology.py::test_cross_scale_readers_state_both_backward_readings[optimizer0-training]
+tests/test_backward_chronology.py::test_cross_scale_readers_state_both_backward_readings[optimizer1-init]
+tests/test_backward_chronology.py::test_cross_scale_readers_state_both_backward_readings[optimizer1-training]
+tests/test_backward_chronology.py::test_peak_comparisons_state_the_other_backward_reading[init]
+tests/test_backward_chronology.py::test_peak_comparisons_state_the_other_backward_reading[training]
+tests/test_backward_chronology.py::test_the_gaussian_part_outside_the_input_span_has_its_exact_conditional_chi_square_law[identity-2]
+tests/test_backward_chronology.py::test_the_gaussian_part_outside_the_input_span_has_its_exact_conditional_chi_square_law[tanh-2]
+tests/test_backward_chronology.py::test_the_gaussian_part_outside_the_input_span_has_its_exact_conditional_chi_square_law[tanh-1]
+tests/test_backward_chronology.py::test_the_gaussian_part_is_exact_whatever_the_loss_gradient
+tests/test_backward_chronology.py::test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated
+tests/test_backward_chronology.py::test_a_tied_embedding_breaks_the_sandwich_and_stays_stated
+tests/test_backward_chronology.py::test_the_paired_standard_error_is_the_paired_influences
+tests/test_claim_credit.py::test_the_credit_file_is_current
+tests/test_claim_credit.py::test_a_changed_statement_loses_its_totality_verdict_and_its_credit
+tests/test_claim_readers.py::test_every_claim_the_primitives_hold_is_read
+tests/test_claim_readers.py::test_a_primitive_reads_or_mentions_each_claim_it_declares
+tests/test_claim_readers.py::test_a_function_reads_a_claim_only_when_it_computes_from_it
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[(LINEAR_INIT_FORWARD.coef(0, "x"), 0)-pair[1]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[(LINEAR_INIT_FORWARD.coef(0, "x"), 0)-pair[0]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[[LINEAR_INIT_FORWARD.coef(0, "x"), 0]-pair[-1]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[[LINEAR_INIT_FORWARD.coef(0, "x"), 0]-pair[-2]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[((LINEAR_INIT_FORWARD.coef(0, "x"), 0), 0)-pair[0][1]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[((LINEAR_INIT_FORWARD.coef(0, "x"), 0), 0)-pair[0][0]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[(LINEAR_INIT_FORWARD, ROPE_ROTATION)-pair[1].coef(0, "x")-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[(LINEAR_INIT_FORWARD, ROPE_ROTATION)-pair[0].coef(0, "x")-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"discarded": LINEAR_INIT_FORWARD.coef(0, "x"), "result": 0}-pair["result"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"result": LINEAR_INIT_FORWARD.coef(0, "x"), "discarded": 0}-pair["result"]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD, "b": ROPE_ROTATION}-pair["b"].coef(0, "x")-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD, "b": ROPE_ROTATION}-pair["a"].coef(0, "x")-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[({"a": LINEAR_INIT_FORWARD.coef(0, "x"), "b": 0},)-pair[0]["b"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": (LINEAR_INIT_FORWARD.coef(0, "x"), 0)}-pair["a"][0]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": (LINEAR_INIT_FORWARD.coef(0, "x"), 0)}-pair["a"][1]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": {"b": LINEAR_INIT_FORWARD.coef(0, "x"), "c": 0}}-pair["a"]["c"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": {"b": LINEAR_INIT_FORWARD.coef(0, "x"), "c": 0}}-pair["a"]["b"]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD.coef(0, "x"), "a": 0}-pair["a"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{unknown: LINEAR_INIT_FORWARD.coef(0, "x"), "a": 0}-pair["a"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD.coef(0, "x"), **other}-pair["a"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD.coef(0, "x")}-pair[unknown]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{(1, "a"): LINEAR_INIT_FORWARD.coef(0, "x")}-pair[(1, "a")]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{1: LINEAR_INIT_FORWARD.coef(0, "x"), "1": 0}-pair["1"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD.coef(0, "x")}-[key for key in pair]-False]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-d["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-del d["x"]\n    d["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-d["x"] *= 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-d[unknown] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-if flag:\n        d["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-for _ in items:\n        d["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-alias = d\n    alias["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-alias = (d,)[0]\n    alias["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-d.update({"x": 0})-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-mutate(d)-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-unknown(d)-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-d[0] = 0-d[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [{"x": LINEAR_INIT_FORWARD.coef(0, "x")}]-d[0]["x"] = 0-d[0]["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD}-d["x"] = other-d["x"].coef(0, "x")]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {}\n    d["x"] = LINEAR_INIT_FORWARD.coef(0, "x")-d["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {}\n    alias = d\n    d["x"] = LINEAR_INIT_FORWARD.coef(0, "x")-alias["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[alias = d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-alias["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[alias = (d := {"x": LINEAR_INIT_FORWARD.coef(0, "x")})-alias["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"child": {"x": LINEAR_INIT_FORWARD.coef(0, "x")}}-alias = child(d)\n    alias["x"] = 0-d["child"]["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-d[0] = 0-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-if flag:\n        d[0] = 0-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-mutate(d)-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-unknown(d)-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-d.clear()-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-alias = d\n    alias[0] = 0-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-del d[0]-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-d[0] = 0-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-if flag:\n        d[0] = 0-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-mutate(d)-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-unknown(d)-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-d.clear()-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-alias = d\n    alias[0] = 0-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-del d[0]-list(d)[0]]
+tests/test_claim_readers.py::test_unmutated_container_slots_keep_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-container["x"]]
+tests/test_claim_readers.py::test_unmutated_container_slots_keep_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-container[0]]
+tests/test_claim_readers.py::test_unmutated_container_slots_keep_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-max(container)]
+tests/test_claim_readers.py::test_unmutated_container_slots_keep_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-list(container)[0]]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[max([LINEAR_INIT_FORWARD.coef(0, "x"), 1])-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[mono_min((LINEAR_INIT_FORWARD.exponent(x=a), a))-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[mono_min(items=[LINEAR_INIT_FORWARD.exponent(x=a)])-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[capped(LINEAR_INIT_FORWARD.exponent(x=a), a)-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[capped(*LINEAR_INIT_FORWARD.exponent(x=a))-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[mono_min([(LINEAR_INIT_FORWARD.coef(0, "x"), 0)[1]])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[unknown([LINEAR_INIT_FORWARD.coef(0, "x"), 1])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[print([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[len([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[isinstance([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[type([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[id([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[bool([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[hash([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[max({"k": LINEAR_INIT_FORWARD.coef(0, "x")})-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[list({"k": LINEAR_INIT_FORWARD.coef(0, "x")})-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[sorted({"k": LINEAR_INIT_FORWARD.coef(0, "x")})-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[len(LINEAR_INIT_FORWARD.coef(0, "x"))-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[unknown(*[LINEAR_INIT_FORWARD.coef(0, "x"), 1])-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[first(*[LINEAR_INIT_FORWARD.coef(0, "x"), a])-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[first(*[a, LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[first(**{"p": LINEAR_INIT_FORWARD.coef(0, "x"), "q": a})-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[first(**{"q": LINEAR_INIT_FORWARD.coef(0, "x"), "p": a})-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[second(*[a], LINEAR_INIT_FORWARD.coef(0, "x"))-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[second(*[LINEAR_INIT_FORWARD.coef(0, "x")], a)-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[max([LINEAR_INIT_FORWARD, ROPE_ROTATION])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[max([(LINEAR_INIT_FORWARD.coef(0, "x"), 0)[1]])-False]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-self.k = 0-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD-self.k = other-self.k.coef(0, "x")]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-del self.k\n        self.k = 0-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-self.k *= 0-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-if flag:\n            self.k = 0-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-alias = self\n        alias.k = 0-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-mutate(self)-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")--other.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")--self.k]
+tests/test_claim_readers.py::test_a_rule_language_node_reads_what_its_evaluators_engine_helpers_read
+tests/test_claim_readers.py::test_a_rule_set_without_a_summing_node_does_not_read_the_sum_claim
+tests/test_claim_readers.py::test_a_reading_formatted_into_a_message_is_a_mention
+tests/test_claim_readers.py::test_a_guard_or_a_listing_does_not_read_a_claim
+tests/test_claim_readers.py::test_readers_are_functions_that_name_the_claim
+tests/test_claim_readers.py::test_every_claim_calculus_names_has_its_reader_or_mention
+tests/test_claim_readers.py::test_readers_outside_any_listed_module_are_found
+tests/test_claim_readers.py::test_field_reads_across_modules_spreads_and_lost_stores[from .m import make\ndef use(x): return make(x).steps + 1-m.make-read]
+tests/test_claim_readers.py::test_field_reads_across_modules_spreads_and_lost_stores[def use(x): return x.steps + 1-m.make-unresolved]
+tests/test_claim_readers.py::test_field_reads_across_modules_spreads_and_lost_stores[from .m import spread\ndef use(x): return spread(x, ()).memory + 1-m.spread-read]
+tests/test_claim_readers.py::test_field_reads_across_modules_spreads_and_lost_stores[from .m import spread\ndef use(x): return spread(x, ()).memory + 1-m.spread_defaulted-named]
+tests/test_claim_readers.py::test_field_reads_across_modules_spreads_and_lost_stores[from .m import stored\ndef use(x): return 1-m.stored-unresolved]
+tests/test_claim_readers.py::test_a_claim_a_dataclass_field_receives_is_read_by_the_readers_of_that_field
+tests/test_claim_readers.py::test_only_a_dataclass_field_and_only_its_own_readers_credit_a_claim
+tests/test_claim_readers.py::test_the_attainment_table_credits_no_reader
+tests/test_claim_readers.py::test_the_generated_lean_prints_them
+tests/test_claim_readers.py::test_reading_them_needs_no_torch
+tests/test_claims_programs_as.py::test_fourth_moment_decays_like_n_minus_two
+tests/test_claims_programs_as.py::test_the_program_is_degenerate_at_the_operating_point
+tests/test_claims_programs_as.py::test_degenerate_fourth_moment_decays_like_n_minus_two
+tests/test_claims_programs_as.py::test_executed_output_converges_along_a_coupled_sequence_of_widths
+tests/test_claims_stability.py::test_operator_norm_near_two_below_eight
+tests/test_claims_stability.py::test_ms_of_matrix_vector_product_bounded
+tests/test_claims_stability.py::test_program_stability_and_transfer
+tests/test_claims_streammix.py::test_area_and_claim_names
+tests/test_claims_streammix.py::test_weighted_sum_readings
+tests/test_claims_streammix.py::test_stream_readings
+tests/test_claims_streammix.py::test_weighted_sum_coherent_bound_and_equality
+tests/test_claims_streammix.py::test_weighted_sum_orthogonal_monte_carlo
+tests/test_claims_streammix.py::test_coefficient_gradient_monte_carlo
+tests/test_claims_streammix.py::test_weighted_sum_vjp_by_autograd
+tests/test_claims_streammix.py::test_sinkhorn_step_derivative
+tests/test_claims_streammix.py::test_sinkhorn_executed_floor_and_defects[1-0.0]
+tests/test_claims_streammix.py::test_sinkhorn_executed_floor_and_defects[1-1e-06]
+tests/test_claims_streammix.py::test_sinkhorn_executed_floor_and_defects[1-0.05]
+tests/test_claims_streammix.py::test_sinkhorn_executed_floor_and_defects[2-0.0]
+tests/test_claims_streammix.py::test_sinkhorn_executed_floor_and_defects[2-1e-06]
+tests/test_claims_streammix.py::test_sinkhorn_executed_floor_and_defects[2-0.05]
+tests/test_claims_streammix.py::test_sinkhorn_executed_floor_and_defects[20-0.0]
+tests/test_claims_streammix.py::test_sinkhorn_executed_floor_and_defects[20-1e-06]
+tests/test_claims_streammix.py::test_sinkhorn_executed_floor_and_defects[20-0.05]
+tests/test_claims_streammix.py::test_column_substochastic_transport[0.0]
+tests/test_claims_streammix.py::test_column_substochastic_transport[1e-06]
+tests/test_claims_streammix.py::test_column_substochastic_transport[0.05]
+tests/test_claims_streammix.py::test_hyper_stream_deviation_one_step[0.0]
+tests/test_claims_streammix.py::test_hyper_stream_deviation_one_step[1e-06]
+tests/test_claims_streammix.py::test_hyper_stream_deviation_one_step[0.05]
+tests/test_claims_streammix.py::test_hyper_stream_deviation_over_depth_forcing_and_leak
+tests/test_claims_streammix.py::test_hyper_depth_bound_arithmetic
+tests/test_claims_streammix.py::test_hyper_depth_sum_coherent_identity
+tests/test_claims_streammix.py::test_mix_forward_drives_rule
+tests/test_claims_streammix.py::test_mix_backward_drives_rule
+tests/test_claims_streammix.py::test_sinkhorn_drives_rule
+tests/test_claims_streammix.py::test_sinkhorn_fixed_sums_reads_executed_claim
+tests/test_claims_streammix.py::test_hyper_residual_drives_rule
+tests/test_claims_streammix.py::test_rules_read_these_claims
+tests/test_claims_streammix.py::test_lean_templates_fill[weighted_sum_coherent]
+tests/test_claims_streammix.py::test_lean_templates_fill[weighted_sum_orthogonal]
+tests/test_claims_streammix.py::test_lean_templates_fill[coefficient_gradient]
+tests/test_claims_streammix.py::test_lean_templates_fill[weighted_sum_vjp]
+tests/test_claims_streammix.py::test_lean_templates_fill[sinkhorn_step_derivative]
+tests/test_claims_streammix.py::test_lean_templates_fill[sinkhorn_executed]
+tests/test_claims_streammix.py::test_lean_templates_fill[fixed_sum_annihilation]
+tests/test_claims_streammix.py::test_lean_templates_fill[hyper_stream_deviation]
+tests/test_claims_streammix.py::test_lean_templates_fill[column_substochastic_transport]
+tests/test_claims_streammix.py::test_lean_templates_fill[hyper_depth_bound]
+tests/test_claims_streammix.py::test_lean_templates_fill[hyper_depth_sum_coherent]
+tests/test_claims_streammix.py::test_lean_renders[weighted_sum_coherent]
+tests/test_claims_streammix.py::test_lean_renders[weighted_sum_orthogonal]
+tests/test_claims_streammix.py::test_lean_renders[coefficient_gradient]
+tests/test_claims_streammix.py::test_lean_renders[weighted_sum_vjp]
+tests/test_claims_streammix.py::test_lean_renders[sinkhorn_step_derivative]
+tests/test_claims_streammix.py::test_lean_renders[sinkhorn_executed]
+tests/test_claims_streammix.py::test_lean_renders[fixed_sum_annihilation]
+tests/test_claims_streammix.py::test_lean_renders[hyper_stream_deviation]
+tests/test_claims_streammix.py::test_lean_renders[column_substochastic_transport]
+tests/test_claims_streammix.py::test_lean_renders[hyper_depth_bound]
+tests/test_claims_streammix.py::test_lean_renders[hyper_depth_sum_coherent]
+tests/test_dropout_transfer_analysis.py::test_paired_movement_decision_uses_continuous_dropout_odds
+tests/test_dropout_transfer_analysis.py::test_paired_movement_rejects_equivalence_for_large_negative_movement
+tests/test_dropout_transfer_analysis.py::test_paired_movement_accepts_equivalence_when_a2_optimum_is_stable
+tests/test_dropout_transfer_analysis.py::test_lr_stage_rejects_incomplete_cell
+tests/test_dropout_transfer_analysis.py::test_lr_stage_rejects_non_finite_cell
+tests/test_init_law.py::test_orthogonal_draw_has_the_entry_scale_and_an_exact_gram_matrix[1-64-16]
+tests/test_init_law.py::test_orthogonal_draw_has_the_entry_scale_and_an_exact_gram_matrix[1-16-64]
+tests/test_init_law.py::test_orthogonal_draw_has_the_entry_scale_and_an_exact_gram_matrix[1-32-32]
+tests/test_init_law.py::test_orthogonal_draw_has_the_entry_scale_and_an_exact_gram_matrix[3-24-8]
+tests/test_init_law.py::test_traced_init_draws_each_stored_layout_orthogonal[dtype0]
+tests/test_init_law.py::test_traced_init_draws_each_stored_layout_orthogonal[dtype1]
+tests/test_init_law.py::test_traced_init_refuses_a_model_built_at_another_scale
+tests/test_init_law.py::test_traced_init_draws_a_transposed_embedding_orthogonal
+tests/test_init_law.py::test_graph_model_draws_a_raw_stored_table_orthogonal
+tests/test_init_law.py::test_graph_model_draws_group_members_orthogonal_and_keeps_its_gaussian_draw
+tests/test_init_law.py::test_haar_inv_width_is_the_ratio_of_expectations[16-48-12-4000]
+tests/test_init_law.py::test_haar_inv_width_is_the_ratio_of_expectations[16-12-48-4]
+tests/test_init_law.py::test_haar_inv_width_is_the_ratio_of_expectations[10-30-30-4]
+tests/test_init_law.py::test_first_step_constants_read_the_orthogonal_readout_anisotropy[32]
+tests/test_init_law.py::test_first_step_constants_read_the_orthogonal_readout_anisotropy[256]
+tests/test_init_law.py::test_orthogonal_init_changes_the_executed_readout_anisotropy_as_predicted
+tests/test_init_law.py::test_traced_module_exponents_hold_under_non_gaussian_init[uniform]
+tests/test_init_law.py::test_traced_module_exponents_hold_under_non_gaussian_init[orthogonal]
+tests/test_init_law.py::test_the_module_gate_fires_on_a_mutated_init
+tests/test_init_law.py::test_uniform_draw_is_bounded_with_the_moments_of_the_uniform_law
+tests/test_init_law.py::test_traced_init_draws_uniform_on_every_random_parameter
+tests/test_init_law.py::test_traced_init_returns_the_stated_assumptions[gaussian]
+tests/test_init_law.py::test_traced_init_returns_the_stated_assumptions[uniform]
+tests/test_init_law.py::test_traced_init_returns_the_stated_assumptions[orthogonal]
+tests/test_init_law.py::test_graph_model_draws_uniform_with_the_gaussian_draws_std
+tests/test_init_law.py::test_vector_like_parameters_are_those_whose_fan_does_not_grow
+tests/test_init_law.py::test_stated_names_what_each_law_covers_and_the_vector_like_set
+tests/test_lean_differential_elementwise.py::test_activation_forward
+tests/test_lean_differential_elementwise.py::test_gelu_tanh_forward
+tests/test_lean_differential_elementwise.py::test_activation_backward
+tests/test_lean_differential_elementwise.py::test_abs_and_exp_backward
+tests/test_lean_differential_elementwise.py::test_every_registry_backward_map
+tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.01]
+tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.2]
+tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.5]
+tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.999]
+tests/test_lean_differential_elementwise.py::test_flat_edged_activations
+tests/test_lean_differential_elementwise.py::test_edge_activations_backward
+tests/test_lean_differential_elementwise.py::test_gate_activations_forward
+tests/test_lean_differential_elementwise.py::test_gate_activations_backward
+tests/test_lean_differential_elementwise.py::test_gelu_dense
+tests/test_lean_differential_elementwise.py::test_gelu_against_high_precision
+tests/test_lean_differential_elementwise.py::test_bias_gain_scale_mul_offset
+tests/test_lean_differential_elementwise.py::test_broadcast_backward
+tests/test_lean_differential_elementwise.py::test_residual_and_stack
+tests/test_lean_differential_elementwise.py::test_normalized_residual
+tests/test_lean_differential_elementwise.py::test_normalized_residual_backward
+tests/test_lean_differential_elementwise.py::test_lerp
+tests/test_lean_differential_elementwise.py::test_reindex
+tests/test_lean_differential_elementwise.py::test_scatter
+tests/test_lean_differential_elementwise.py::test_concat_and_expand
+tests/test_lean_differential_order_one.py::test_dyadic_and_elementary_ops_match_python
+tests/test_lean_differential_order_one.py::test_programs_and_their_evaluation_match_python
+tests/test_lean_differential_order_one.py::test_cell_enclosures_match_python
+tests/test_lean_identity.py::test_digest_is_cached_until_the_file_is_rewritten
+tests/test_lean_identity.py::test_digest_memo_survives_a_json_round_trip
+tests/test_lean_identity.py::test_tool_env_strips_store_credentials
+tests/test_lean_identity.py::test_tool_env_strips_the_userinfo_of_proxy_urls_and_nothing_else
+tests/test_lean_identity.py::test_the_memo_is_one_file_in_the_lake_directory_saved_only_when_it_changed
+tests/test_lean_identity.py::test_compiler_files_cover_the_toolchains_binaries_libraries_and_headers
+tests/test_lean_identity.py::test_a_memo_that_cannot_be_saved_is_a_note_and_never_masks_the_callers_exception
+tests/test_lean_identity.py::test_the_proxy_login_is_kept_only_when_asked_for
+tests/test_lean_identity.py::test_compiler_files_list_lean_and_its_shared_library
+tests/test_lean_identity.py::test_without_a_sound_stat_key_a_timestamp_preserving_replacement_is_rehashed
+tests/test_lean_identity.py::test_an_elan_toolchain_is_accepted_and_a_linked_or_foreign_one_refused
+tests/test_lean_identity.py::test_a_memo_is_not_written_where_the_stat_key_is_unsound
+tests/test_lean_identity.py::test_a_lean_binary_outside_the_sysroot_bin_is_refused
+tests/test_liveness_heldout.py::test_mmdit_last_block_text_queries_dead[0]
+tests/test_liveness_heldout.py::test_mmdit_last_block_text_queries_dead[1]
+tests/test_liveness_heldout.py::test_vit_cls_readout_demands_only_the_cls_position_after_attention[0]
+tests/test_liveness_heldout.py::test_vit_cls_readout_demands_only_the_cls_position_after_attention[1]
+tests/test_liveness_heldout.py::test_vit_mean_pool_readout_demands_every_position[0]
+tests/test_liveness_heldout.py::test_vit_mean_pool_readout_demands_every_position[1]
+tests/test_liveness_heldout.py::test_causal_lm_last_position_readout[0]
+tests/test_liveness_heldout.py::test_causal_lm_last_position_readout[1]
+tests/test_liveness_heldout.py::test_registers_are_read_as_keys_but_not_read_out[0]
+tests/test_liveness_heldout.py::test_registers_are_read_as_keys_but_not_read_out[1]
+tests/test_liveness_heldout.py::test_unrouted_expert_slice_dead[0]
+tests/test_liveness_heldout.py::test_unrouted_expert_slice_dead[1]
+tests/test_liveness_heldout.py::test_a_norm_over_executed_axes_demands_what_its_statistic_reads[batch_norm-0]
+tests/test_liveness_heldout.py::test_a_norm_over_executed_axes_demands_what_its_statistic_reads[batch_norm-1]
+tests/test_liveness_heldout.py::test_a_norm_over_executed_axes_demands_what_its_statistic_reads[l2-0]
+tests/test_liveness_heldout.py::test_a_norm_over_executed_axes_demands_what_its_statistic_reads[l2-1]
+tests/test_marker_placement.py::test_marks_sit_on_tests[__init__.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[adam_programs.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[branch_coverage.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[cached.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[child_process.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[coherence.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[conftest.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[corpus_blocker.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[cross_arch_gpt.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[cross_arch_matching.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[delta_mixer_helpers.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[derivation_grid.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[disk_cache.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[experiment_helpers.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[fake_leantar.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[first_step_mhc_cases.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[frontier_replicas_shared.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[fuzz_understate_helpers.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[gaussian_blocks.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[gen_rulecheck_claims.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[known_misses.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[lean_runner.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[lipschitz_harness.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[min_width_checks.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[models_coverage.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[models_pretrained.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[normalized_stream_shared.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[patching.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[prebuild.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[prebuild_watchdog.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[prenorm_scaffolding.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[primcheck_audit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[primcheck_replay.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[propagation_cases.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[propagation_prereg_shared.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[quadrature.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[rank_counts.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[references.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[release_coord.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[release_fixtures.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[rule_quantities.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[rulecheck_differential_shared.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[slope_checks.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[slope_null.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[step_constants_cases.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[sweep_context.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[synthetic_worker.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_absint_deps.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_absint_obligations.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_activation_readout_bracket.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_activations.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_adam_batch_feature_counterexample.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_adam_clock_bound.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_adam_sde_limit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_adam_sde_variants.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_adam_uniform_constants.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_assumption_reach.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_assumptions.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_attained_step.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_attend_gate.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_attention_block_grid.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_attention_coherence.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_attention_mask_signals.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_attention_query_gram.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_attnres_residual_reading.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_axis_rule_diff.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_backward_chronology.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_backward_scale.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_balanced_measured.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_batch_duration.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_batch_norm_statistics.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_batch_repeated.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_behaviour_dump.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_behaviour_dump_execution.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_beta_clocks.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_bounds_rank.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_branch_coverage.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_cached.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_calculus.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_capture.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_centred_norm_backward.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_channel_law_breakit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claim_credit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claim_readers.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_act_lower.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_adam_batch.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_adam_limit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_adam_positions.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_adam_relu.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_attention.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_attention_adam.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_attention_ball.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_attention_heads.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_attention_limit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_batch_limit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_block_depth_two.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_blocks.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_calculus.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_clt.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_coefficients.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_composition.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_compression.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_depth_ray.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_depthmix.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_dropout.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_elementwise.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_erf_bridge.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_gaussian.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_hyper_depth.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_hyper_feedback.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_limits.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_linear.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_lora_onset.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_muon_batch.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_muon_limit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_net_law.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_no_rank.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_nonsmooth.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_norm.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_norm_adam.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_norm_limit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_pairing.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_position_pairing.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_positivity.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_post_filter.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_precision.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_prenorm_depth.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_prenorm_limit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_programs.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_programs_as.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_rates.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_rates_general.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_rates_pair.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_readouts.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_recurrence.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_residual_limit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_route_flips.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_routing.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_rule_bundles.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_rulecheck.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_schedules.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_shift_exp.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_sinkhorn_sensitivity.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_solver.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_soundness.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_stability.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_stable_degree.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_step_constants.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_step_share.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_steps.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_streammix.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_sums.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_trained_attention.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_trained_deep.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_trained_deep_sym.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_trained_gain.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_trained_rules.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_trained_stack.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_trained_substack.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_training_noatom.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_transformer_adam.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_transpose_limit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_uniform_in_time.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_universality.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_update_actions.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_update_norms.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_updates.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_vardim.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_vardim_pl.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_claims_vardim_real.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_codegen.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_coefficient_certificates.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_coherence.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_coherent_writes_finite.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_community_model_corpus.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_compounding_bias.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_compression.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_conformance.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_conformance_depth_stack.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_conformance_se.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_conftest_hooks.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_constants.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_constraints.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_coord_check_axes.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_copies.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_copy_sum.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_corpus_marker.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_coupled_analysis.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_coupled_gate.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_coupled_gate_level_cubics.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_coupled_gate_level_cubics_negative.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_coupled_gate_level_parabolas.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_coupled_gate_level_parabolas_negative.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_coupling_stats.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_cross_arch.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_cross_arch_attention.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_cross_arch_toys.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_crossover.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_crossovers.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_damping.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_damping_observation.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_damping_regime.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_delta_mixers.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_delta_mixers_gate.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_delta_rule_gate_laws.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_delta_rule_memory_laws.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_delta_rule_value.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_demos_dryrun.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_demos_power.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_demos_seeds.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_depth.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_depth_coherence.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_depth_law.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_depth_tied.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_depth_zero_init.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_depthmix.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_derivation_grid.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_desiderata.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_desiderata_scan.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_disk_cache.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_dropout.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_dropout_transfer_analysis.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_dropout_transfer_cli.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_dual.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_dual_max_norm.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_dual_overdrive.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_duration_exponent.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_duration_gamma.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_duration_gamma_probes.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_embedding_max_norm.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_eps_damped_onset.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_eps_gated.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_eps_sizes_breakit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_exact_arithmetic.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_exchange.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_executor.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_experiment_helpers.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_experiments_import.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_feature_softmax.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_filter_transforms.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_first_step_concat_slice.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_first_step_mhc.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_first_step_mhc_at_mean.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_first_step_mhc_latent.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_first_step_mhc_shared.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_first_step_norm_statistic.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_first_step_pool.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_first_step_softmaxes.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fixpoint.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_formalization_map.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontend.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontend_gather.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontend_init_law.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontend_moe.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontend_reach.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontend_refusals.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontend_scan.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontend_third_build.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_deepseek_v41_adam.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_deepseek_v41_dual.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_deepseek_v41_muon.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_deepseek_v41_muon_dense.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_deepseek_v4_adam.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_deepseek_v4_dual_hyperp.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_deepseek_v4_muon.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_kimi_k3.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_kimi_k3_attnres_adam.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_kimi_k3_dual.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_kimi_k3_hyperp.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_replicas_kimi_k3_muon.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_transfer_analysis.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frontier_transfer_cli.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frozen.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_frozen_reads.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fused_slices.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_clocks.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_controls.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_gate.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_graphs.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_ops.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_optim.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_understate.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_understate_calibration.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_understate_copy_axis_clt.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_understate_held_out.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_understate_long_hunt.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_understate_pipeline.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_fuzz_understate_planted_controls.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_gain_lr.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_gaussian_blocks.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_generality_audit_calculus.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_generality_audit_frontend.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_generality_audit_lean.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_generality_audit_primitives_a.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_generality_audit_primitives_b.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_generality_audit_solver.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_geometry.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_golden_diff.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_gpu_experiment_smoke.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_grades.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_gradient_checks.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_gradient_peak.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_grown_map.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_half_depth_scores.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_hdepth_adversary.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_hdit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_hdit_jupiter.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_hdit_tables.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_hdit_transfer.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_head_score_tails.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_held_init_certificates.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_held_rules.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_hf_pergroup.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_hf_transfer.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_hyper_depth_tied.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_import_root.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_imposed_scale.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_init.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_init_coherence.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_init_law.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_input_set.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_intervals.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_kappa_breakit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_kappa_limit_readout.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_kappa_radial.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_knorm_attained.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_known_misses.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lag_count.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_artifact.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_cache.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential_attention.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential_elementwise.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential_hyper_residual.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential_linear.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential_norm.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential_order_one.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential_recurrence.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential_route.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential_sinkhorn.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential_two_step.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_differential_updates.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_identity.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_import_graph.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lean_imports.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_learning_rate_transfer_instance.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_learning_rate_transfer_sp_tanh.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_learning_rate_transfer_zero_readout.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_library_api.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lineage.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lineage_coordinates.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lint.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lint_demo.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lint_gauge.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lint_precision.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lipschitz.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lipschitz_weight_scales.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_liveness.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_liveness_heldout.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_liveness_random.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_liveness_zeros.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lookup_growth.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lora_coord_check.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lora_onset_experiment.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_lr_optimum.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_marker_placement.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_markers.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_measurable.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_measurable_breakit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_measurable_controls.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_measurable_traps.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_measure_signals_batched.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_merge_split_diagnostic.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_mhc_depth.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_mhc_grown_coherence.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_min_width.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_min_width_residual.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_min_width_residual_tight.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_mlp_width.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_module_conformance.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_muon_rank.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_muon_susceptibility.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_nested_init.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_netsor.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_nondegeneracy.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_nonfinite_readings.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_norm_eps_dominance.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_norm_zero_gain.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_normalized_stream_attention.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_normalized_stream_depth.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_normalized_stream_transport.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_numeric_constants.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_onset_step_breakit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_op_order.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_optimizer_references.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_optimizer_state.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_order_one_cert.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_orthogonaliser.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_own_fraction_finite.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_p06_jupiter.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_package_check.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_paper_references.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_param_geometry.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_param_groups.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_parametric_lp.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_physical_layouts.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_piecewise.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_position_means.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_position_reduce.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_position_wise.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_positivity_init_survey.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_post_filter_descriptor.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_prebuild.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_precision_accumulation.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_precision_lint_executed.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_precision_range.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_precision_rounding.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_precision_stagnation.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_preconditioner_rank.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_prenorm_depth_alpha.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_prenorm_scaffolding.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_pretrained_base_coord_analysis.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_pretrained_pins.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_primcheck_coverage.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_primcheck_coverage_a.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_primcheck_coverage_b.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_primcheck_coverage_c.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_primcheck_coverage_controls_certificates.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_primcheck_coverage_controls_context.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_primcheck_coverage_controls_execution.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_primcheck_coverage_controls_names.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_primcheck_coverage_controls_witnesses.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_primcheck_coverage_d.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_primitives.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_probes.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_programs_stein_k4.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_programs_training.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_prop_prefix.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_propagation.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_propagation_measured.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_propagation_prereg.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_provenance.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rank_reading.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rank_regime_measured.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_readout_coherence.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_recurrence.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_references_completep.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_regen.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_regimes.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_relative.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_advance.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_design.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_dryrun.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_ladder.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_memory.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_paired.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_preflight.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_preprocess.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_private.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_seeds.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_slurm.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_stage1.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_stage1_calibration.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_stage1_coord.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_stage1_hotelling.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_stage1_readings.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_stage1_rows.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_stage1_support.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_stage1_undetermined.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_stage1_vanishing.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_stage1_width.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_tools.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_train.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_release_tree.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_require_lean.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_reverse_audit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_route_flips.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_routed_product_rho.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_router_gradient_alignment.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_routing.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rule_findings.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rule_findings_grid.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rule_memo.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_attributes_core.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_attributes_finite_rank.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_attributes_helpers_a.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_attributes_helpers_b.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_attributes_helpers_c.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_attributes_helpers_d.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_attributes_mutation.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_attributes_other_owner.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_branches.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_deltas.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_grouped.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_kinds.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulecheck_differential_model.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rulelang.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_rules_data.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_runtime_certificates.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_scalar_temperature.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_scale.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_scan.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_score_row_law.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_sde_post_filter.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_sde_refutations.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_second_moment.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_seeded.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_sequence.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_sgd_adapter_onset.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_shard.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_share_bound_properties.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_sharing.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_sign_response.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_sinkhorn_quadrature.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_soap_premises.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_soap_spread.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_solve_lp.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_spatial_pool_layout.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_spectral_view.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_sphere.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_sphere_scaling.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_sphere_step_rank.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_split_collection.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_spread_attention.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_spread_attention_check.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_stated_hypotheses.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_step_constants_1.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_step_constants_2.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_step_constants_3.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_step_correlation.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_storage_covariance.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_stream_fixed_point.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_stream_gradient_fixed_point.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_stream_sweeps.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_streammix.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_structural.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_symbolic_betas.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tangent.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_test_select.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tied_head_gauge.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tinystories.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_torch_ops.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_toy_optimum_drift.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_claim_bridge.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_clamped_norm.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_compare_conventions.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_exact_zeros.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_finite_slopes.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_frontier_check.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_grouped.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_kappa.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_kappa_architecture.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_kappa_conformance.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_kappa_rescale_adam.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_limit.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_lora.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_parity.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_particle_noise.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_primitives.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_rank_regime.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_reference.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_reference_runner.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_replicas.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_review_regressions.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_selector_uncertainty.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_trained_reader.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_tp_transpose_reuse.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_transformer_width.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_transpose_bounds.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_two_moment_protocol.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_two_step_cert.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_typed_refusals.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_uniform_ids.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_uniqueness.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_uniqueness_anomalies.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_unit_traced.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_update_norms.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_update_reading_bound.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_use_sum_noncancellation.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_validate_dropout.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_vanishing_order.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_verification.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_verify_power_lines_decay.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_violations.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_weight_decay.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_working_precision.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[test_xarch_smoke.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[tp_checks.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[tp_helpers.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[tp_kappa_helpers.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[tp_models.py]
+tests/test_marker_placement.py::test_marks_sit_on_tests[vardim_stats.py]
+tests/test_measurable_controls.py::test_zdot_control_a_weight_read_back_on_its_own_transpose
+tests/test_measurable_controls.py::test_symmetric_input_control_a_shifted_pre_activation[silu]
+tests/test_measurable_controls.py::test_symmetric_input_control_a_shifted_pre_activation[gelu]
+tests/test_measurable_controls.py::test_symmetric_input_control_a_shifted_pre_activation[hardswish]
+tests/test_measurable_controls.py::test_spread_routing_control_relu_scores_can_select_a_zero_normaliser
+tests/test_mlp_width.py::test_derivation_is_clean
+tests/test_mlp_width.py::test_tp5_table3
+tests/test_mlp_width.py::test_complete_d_p_epsilon
+tests/test_mlp_width.py::test_u_mup_gauge
+tests/test_mlp_width.py::test_muon_spectral
+tests/test_mlp_width.py::test_moonlight_muon
+tests/test_mlp_width.py::test_jordan_muon
+tests/test_mlp_width.py::test_spectral_parametrization
+tests/test_mlp_width.py::test_modula_linear
+tests/test_mlp_width.py::test_rules_independent_of_depth_count
+tests/test_mlp_width.py::test_activation_does_not_change_width_rules[relu]
+tests/test_mlp_width.py::test_activation_does_not_change_width_rules[tanh]
+tests/test_mlp_width.py::test_activation_does_not_change_width_rules[gelu]
+tests/test_mlp_width.py::test_activation_does_not_change_width_rules[identity]
+tests/test_mlp_width.py::test_audit_flags_standard_parameterization
+tests/test_mlp_width.py::test_audit_detects_ntk_laziness
+tests/test_norm_zero_gain.py::test_the_executed_gradient_through_a_zero_gain_norm_is_identically_zero[64-layer]
+tests/test_norm_zero_gain.py::test_the_executed_gradient_through_a_zero_gain_norm_is_identically_zero[64-rms]
+tests/test_norm_zero_gain.py::test_the_executed_gradient_through_a_zero_gain_norm_is_identically_zero[256-layer]
+tests/test_norm_zero_gain.py::test_the_executed_gradient_through_a_zero_gain_norm_is_identically_zero[256-rms]
+tests/test_norm_zero_gain.py::test_the_executed_gradient_through_a_zero_gain_norm_is_identically_zero[1024-layer]
+tests/test_norm_zero_gain.py::test_the_executed_gradient_through_a_zero_gain_norm_is_identically_zero[1024-rms]
+tests/test_norm_zero_gain.py::test_a_zero_gain_norm_cuts_the_gradient_upstream[layer]
+tests/test_norm_zero_gain.py::test_a_zero_gain_norm_cuts_the_gradient_upstream[rms]
+tests/test_norm_zero_gain.py::test_a_learned_gain_starting_at_zero_cuts_the_first_gradient_and_is_refused[layer_norm]
+tests/test_norm_zero_gain.py::test_a_learned_gain_starting_at_zero_cuts_the_first_gradient_and_is_refused[multiplier]
+tests/test_norm_zero_gain.py::test_a_learned_gain_starting_at_zero_cuts_the_first_gradient_and_is_refused[rms_norm]
+tests/test_norm_zero_gain.py::test_a_zero_weight_read_as_one_plus_weight_is_not_refused
+tests/test_norm_zero_gain.py::test_a_zero_selection_of_a_nonzero_gain_is_refused
+tests/test_norm_zero_gain.py::test_a_fixed_zero_gain_norm_never_changes
+tests/test_norm_zero_gain.py::test_a_gain_zero_in_one_traced_build_is_refused[32]
+tests/test_norm_zero_gain.py::test_a_gain_zero_in_one_traced_build_is_refused[64]
+tests/test_norm_zero_gain.py::test_a_gain_with_a_zero_entry_is_refused[concat]
+tests/test_norm_zero_gain.py::test_a_gain_with_a_zero_entry_is_refused[group_norm]
+tests/test_package_check.py::test_no_torch_readme_blocks_are_explicit_and_exact
+tests/test_package_check.py::test_check_contents_accepts_exact_tiny_archives_and_rejects_changes
+tests/test_package_check.py::test_check_contents_rejects_altered_long_description
+tests/test_package_check.py::test_reproducibility_rejects_wheel_bytes_and_sdist_contents
+tests/test_package_check.py::test_installed_provenance_check_survives_optimized_python
+tests/test_position_reduce.py::test_frontend_rejects_growing_position_reduce_after_trainable_parameter
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[False-1-False]
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[False-1-True]
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[False-2-False]
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[False-2-True]
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[False--1-False]
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[False--1-True]
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[True-1-False]
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[True-1-True]
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[True-2-False]
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[True-2-True]
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[True--1-False]
+tests/test_position_reduce.py::test_position_reduce_rejects_integer_physical_layout[True--1-True]
+tests/test_position_reduce.py::test_position_reduce_rejects_noncanonical_axis_roles[shape0]
+tests/test_position_reduce.py::test_position_reduce_rejects_noncanonical_axis_roles[shape1]
+tests/test_position_reduce.py::test_position_reduce_rejects_noncanonical_axis_roles[shape2]
+tests/test_position_reduce.py::test_position_reduce_downstream_linear_executes[False]
+tests/test_position_reduce.py::test_position_reduce_downstream_linear_executes[True]
+tests/test_position_reduce.py::test_growing_position_reduce_rejects_downstream_parameter
+tests/test_position_reduce.py::test_growing_position_reduce_allows_downstream_frozen_shared_parameter
+tests/test_position_reduce.py::test_growing_position_reduce_rejects_reachable_upstream_parameter[mean]
+tests/test_position_reduce.py::test_growing_position_reduce_rejects_reachable_upstream_parameter[sum]
+tests/test_position_reduce.py::test_position_reduction_records_scaling_pooled_count[mean-False-count0]
+tests/test_position_reduce.py::test_position_reduction_records_scaling_pooled_count[mean-False-count1]
+tests/test_position_reduce.py::test_position_reduction_records_scaling_pooled_count[mean-True-count0]
+tests/test_position_reduce.py::test_position_reduction_records_scaling_pooled_count[mean-True-count1]
+tests/test_position_reduce.py::test_position_reduction_records_scaling_pooled_count[sum-False-count0]
+tests/test_position_reduce.py::test_position_reduction_records_scaling_pooled_count[sum-False-count1]
+tests/test_position_reduce.py::test_position_reduction_records_scaling_pooled_count[sum-True-count0]
+tests/test_position_reduce.py::test_position_reduction_records_scaling_pooled_count[sum-True-count1]
+tests/test_position_reduce.py::test_position_reduction_rejects_shrinking_pooled_count
+tests/test_position_reduce.py::test_position_reduction_reports_coherent_trained_change_assumption
+tests/test_position_reduce.py::test_position_reduce_audit_adaptive_pool_rejects_scaling_count[adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_audit_adaptive_pool_rejects_scaling_count[adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_allows_fixed_count_with_scaling_gradient_coherence
+tests/test_position_reduce.py::test_position_reduce_audit_fixed_kernel_pool_rejects_growing_spatial_dims[avg]
+tests/test_position_reduce.py::test_position_reduce_audit_fixed_kernel_pool_rejects_growing_spatial_dims[max]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[none-True-avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[none-True-max]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[none-True-adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[none-True-adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[activation-True-avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[activation-True-max]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[activation-True-adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[activation-True-adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[linear-True-avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[linear-True-max]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[linear-True-adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[linear-True-adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[add-True-avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[add-True-max]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[add-True-adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[add-True-adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[linear-False-avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[linear-False-max]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[linear-False-adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_unverified_pool_output[linear-False-adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-none-avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-none-max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-none-adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-none-adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-activation-avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-activation-max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-activation-adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-activation-adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-add-avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-add-max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-add-adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes0-feature-axis reduction is not represented-DerivationError-add-adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-none-avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-none-max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-none-adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-none-adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-activation-avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-activation-max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-activation-adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-activation-adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-add-avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-add-max]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-add-adaptive_avg]
+tests/test_position_reduce.py::test_position_reduce_rejects_verified_pool_output[axes1-reduced axes must be verified position axes-ValueError-add-adaptive_max]
+tests/test_position_reduce.py::test_position_reduce_requires_recorded_layout_for_unknown_op[False]
+tests/test_position_reduce.py::test_position_reduce_requires_recorded_layout_for_unknown_op[True]
+tests/test_position_reduce.py::test_position_reduce_supplied_shape_cannot_override_recorded_physical_axes
+tests/test_sign_response.py::test_independent_tanh_positions_have_covariance_peff_five_and_vanishing_sign_response
+tests/test_sign_response.py::test_shared_latent_tanh_family_separates_response_from_covariance[3.0]
+tests/test_sign_response.py::test_shared_latent_tanh_family_separates_response_from_covariance[2.0]
+tests/test_sign_response.py::test_shared_latent_tanh_family_separates_response_from_covariance[1.3862943611198906]
+tests/test_sign_response.py::test_independent_rademacher_terms_cancel_on_half_the_draws
+tests/test_sign_response.py::test_relu_upper_family_covariance_vanishes_while_the_response_does_not[False]
+tests/test_sign_response.py::test_relu_upper_family_covariance_vanishes_while_the_response_does_not[True]
+tests/test_sign_response.py::test_relu_lower_family_has_zero_response_and_positive_covariance[False]
+tests/test_sign_response.py::test_relu_lower_family_has_zero_response_and_positive_covariance[True]
+tests/test_sign_response.py::test_exact_gelu_upper_family_covariance_vanishes_while_the_response_tends_to_relus
+tests/test_sign_response.py::test_exact_gelu_lower_family_response_vanishes_while_covariance_does_not[False]
+tests/test_sign_response.py::test_exact_gelu_lower_family_response_vanishes_while_covariance_does_not[True]
+tests/test_sphere.py::test_muonh_relative_step_is_width_independent_for_every_matrix
+tests/test_sphere.py::test_muonh_depth_rule_matches_hyperp
+tests/test_sphere.py::test_sphere_with_rank_one_updates_needs_a_width_factor
+tests/test_sphere.py::test_audit_hyperp_head_init_makes_logits_grow_with_width
+tests/test_stated_hypotheses.py::test_sign_response_sum_needs_its_hypotheses
+tests/test_stated_hypotheses.py::test_kernel_bounds_bind_both_directions
+tests/test_stated_hypotheses.py::test_tested_use_bound_needs_unit_inputs
+tests/test_stated_hypotheses.py::test_comparable_contributions_are_sufficient_only
+tests/test_stated_hypotheses.py::test_damped_entry_share_is_the_bias_corrected_step
+tests/test_stated_hypotheses.py::test_band_criterion_is_labelled_unformalised_gpt_pro_answer
+tests/test_tp_claim_bridge.py::test_tape_mean_and_odd_sums_read_the_sum_claim
+tests/test_tp_claim_bridge.py::test_layout_sum_split_reads_the_sum_claim
+tests/test_tp_claim_bridge.py::test_null_split_reads_both_sum_channels
+tests/test_tp_claim_bridge.py::test_bilinear_fluctuation_reads_both_sum_channels
+tests/test_tp_claim_bridge.py::test_mapped_odd_and_gradient_sums_read_the_sum_claim
+tests/test_tp_claim_bridge.py::test_untested_lln_sum_reads_the_sum_claim
+tests/test_tp_claim_bridge.py::test_program_moment_fluctuation_reads_the_sum_claim
+tests/test_tp_claim_bridge.py::test_update_fluctuation_branches_read_the_sum_claim
+tests/test_tp_claim_bridge.py::test_finite_rank_and_entrywise_actions_read_sum_claim
+tests/test_tp_claim_bridge.py::test_initialized_weight_and_output_read_gaussian_claim
+tests/test_tp_claim_bridge.py::test_muon_norm_reads_sum_claim_for_each_growing_side
+tests/test_tp_claim_bridge.py::test_gaussian_matrix_reads_the_master_claims_limit_law
+tests/test_tp_claim_bridge.py::test_unbridged_mathematics_inventory_covers_audited_rules
+tests/test_tp_claim_bridge.py::test_the_particle_fluctuation_contraction_is_applied_after_step_zero
+tests/test_tp_rank_regime.py::test_growing_counted_rank_is_refused[full]
+tests/test_tp_rank_regime.py::test_growing_counted_rank_is_refused[sqrt-width]
+tests/test_tp_rank_regime.py::test_refusal_keeps_the_v5_rows_out
+tests/test_tp_rank_regime.py::test_rank_read_at_the_limits_counts_agrees_on_the_update_rows
+
+lean skips: 0
+1256/26067 tests collected (24811 deselected) in 15.21s

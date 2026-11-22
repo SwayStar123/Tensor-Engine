@@ -1,0 +1,148 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1256 items]
+
+........................................................................ [  5%]
+........................................................................ [ 11%]
+........................................................................ [ 17%]
+........................................................................ [ 22%]
+........................................................................ [ 28%]
+........................................................................ [ 34%]
+........................................................................ [ 40%]
+........................................................................ [ 45%]
+........................................................................ [ 51%]
+........................................................................ [ 57%]
+........................................................................ [ 63%]
+........................................................................ [ 68%]
+........................................................................ [ 74%]
+........................................................................ [ 80%]
+........................................................................ [ 85%]
+........................................................................ [ 91%]
+........................................................................ [ 97%]
+.......................F...F....                                         [100%]--write-file-times: unexpected failures ['tests/test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised', 'tests/test_rulecheck_differential_attributes_core.py::test_lean_rule_model_equals_rules_py'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+___________________ test_every_rule_set_branch_is_exercised ____________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @READS
+    def test_every_rule_set_branch_is_exercised():
+        """The rule sets' own branches (`rulelang`: each `If` arm, each `Case` alternative) run while the queries' expected
+        answers are computed, or are listed with a reason (`tests.test_rulecheck.UNEXERCISED_RULE_ARMS`). A branch several
+        rule sets share (grouped's linear rules) is one Lean definition: it counts once, labelled with all of them. Only the
+        arms the model reads count."""
+        from tensor_engine.rulelang.lean import arms, rule_sets
+        from tests.test_rulecheck import UNEXERCISED_RULE_ARMS
+        owners: dict = {}
+        numbers = _node_numbers()
+        for rs in rule_sets():
+            for (_, direction, node_id, arm), (name, _, text, _) in arms(rs).items():
+                names, _ = owners.get((direction, numbers[node_id], arm), ((), text))
+                owners[direction, numbers[node_id], arm] = (names + (name,), text)
+        labels = {key: ("/".join(names), key[0], text, key[2]) for key, (names, text) in owners.items()}
+        taken = {key[1:] for key in _attribute_summary()[3]}
+        assert taken <= set(labels)
+        missing = {labels[key] for key in set(labels) - taken}
+        unlisted = sorted(missing - set(UNEXERCISED_RULE_ARMS))
+>       assert not unlisted, "rule-set branches no differential query reaches:\n" + "\n".join(map(str, unlisted))
+               ^^^^^^^^^^^^
+E       AssertionError: rule-set branches no differential query reaches:
+E       ('linear', 'delta', '(.flag .privateInput)', 'true')
+E       ('linear', 'delta', '(.flag .privateInput) #2', 'true')
+
+tests/rulecheck_differential_shared.py:1666: AssertionError
+_____________________ test_lean_rule_model_equals_rules_py _____________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @requires_lean
+    @READS
+    def test_lean_rule_model_equals_rules_py():
+        queries, failed, _ = collected()
+        lines = list(queries)
+        mismatches = _mismatches(queries)
+        counts: dict = {}
+        for q in lines:
+            fn = q.split(" ", 1)[0]
+            counts[fn] = counts.get(fn, 0) + 1
+        print(f"{len(lines)} distinct queries {counts}; derivations skipped: {failed}")
+        assert not mismatches, f"{len(mismatches)} disagreements, first ones:\n" + "\n".join(mismatches[:10])
+        # every op kind and every channel of every rule was exercised
+        kinds = {q.split(" kind=", 1)[1].split(" ", 1)[0] for q in lines if " kind=" in q}
+        from tests.test_rulecheck import MODELLED_KINDS
+        assert kinds >= MODELLED_KINDS, kinds
+        assert all(any(q.startswith("delta ") and f" channel={c} " in q for q in lines)
+                   for c in ("shared", "local", "prop", "prop_grown", "deviation", "noise", "example_noise"))
+        # the kinds whose change routes a map's init / grown parts (`Acting`) or reads the coherence the channel picks over
+        # depth (`depth_how`), in the grown-map channel
+        grown = [kind for kind, p in primitives.PRIMITIVES.items()
+                 if any(isinstance(n, Acting) or isinstance(n, Str) and n.name == "depth_how"
+                        for n in walk(p.rule_set.delta))]
+        assert {"residual", "linear", "grouped"} <= set(grown), grown
+        for kind in grown:
+            assert any(q.startswith("delta ") and f" kind={kind} " in q and " channel=prop_grown " in q
+                       for q in lines), kind
+        assert any(re.search(r" dxs_g=\S*[^_;\-\s]", q) for q in lines if q.startswith("delta_terms ")), \
+            "a delta_terms query with a prop_grown change"
+        # dropout in every rule direction, per coordinate and per example, and the noise channels' rules of other ops
+        for fn in ("forward", "delta", "backward"):
+            for per in ("coordinate", "example"):
+                assert any(q.startswith(fn + " ") and " kind=dropout " in q and f" per={per} " in q
+                           for q in lines), (fn, per)
+        assert any(q.startswith("delta ") and " channel=noise " in q and " kind=linear " in q for q in lines)
+        assert any(q.startswith("delta ") and " channel=example_noise " in q and " kind=residual " in q for q in lines)
+        # weight reuse (init-coherent ops) and capped Muon ranks occur among the queries
+        assert any(" ic=" in q and " ic=_ " not in q and " ic=- " not in q for q in lines)
+        assert any(q.startswith("forward ") and " kind=feature_reduce " in q and " ic=_ " not in q and " ic=- " not in q
+                   for q in lines)
+        assert any(" ur=" in q and " ur=- " not in q for q in lines)
+        # coherent averages: read by the op whose averaged count is named, and by none (each kind both ways)
+        averaged = _name(AVERAGED)
+        for kind in ("attend", "pool", "delta_rule", "route", "depth_read"):
+            forwards = [q for q in lines if q.startswith("forward ") and f" kind={kind} " in q]
+>           assert any(averaged in q for q in forwards), kind
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AssertionError: depth_read
+
+tests/rulecheck_differential_shared.py:1844: AssertionError
+----------------------------- Captured stdout call -----------------------------
+363218 distinct queries {'backward': 77244, 'param_activation': 16127, 'forward': 36216, 'delta': 217836, 'delta_terms': 12258, 'sweep': 1080, 'sweep_builtin': 12, 'sum_gains': 36, 'init_gain': 6, 'effective_count': 36, 'value_change_gains': 36, 'update_gains': 1987, 'propagation_gain': 338, 'prune': 6}; derivations skipped: []
+=============================== warnings summary ===============================
+tests/test_tp_rank_regime.py::test_refusal_keeps_the_v5_rows_out
+tests/test_tp_claim_bridge.py::test_the_particle_fluctuation_contraction_is_applied_after_step_zero
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+494.81s call     tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_attribute_witness_pair_is_consumed_by_protocol
+473.71s call     tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions
+453.32s call     tests/test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched
+103.86s setup    tests/test_coord_check_axes.py::test_tiny_run_writes_one_schema_checked_file_per_run_with_its_provenance
+72.92s setup    tests/test_lean_differential_order_one.py::test_dyadic_and_elementary_ops_match_python
+67.98s call     tests/test_knorm_attained.py::test_the_k_norm_gains_common_part_is_attained_after_one_sgd_step
+34.11s call     tests/test_sign_response.py::test_exact_gelu_upper_family_covariance_vanishes_while_the_response_tends_to_relus
+33.29s call     tests/test_sign_response.py::test_exact_gelu_lower_family_response_vanishes_while_covariance_does_not[False]
+32.03s call     tests/test_sign_response.py::test_exact_gelu_lower_family_response_vanishes_while_covariance_does_not[True]
+31.81s call     tests/test_rulecheck_differential_attributes_core.py::test_lean_rule_model_equals_rules_py
+30.81s call     tests/test_claims_adam_limit.py::test_adam_t_steps_limit
+21.50s setup    tests/test_claims_programs_as.py::test_the_program_is_degenerate_at_the_operating_point
+21.43s call     tests/test_claim_readers.py::test_reading_them_needs_no_torch
+14.91s call     tests/test_claims_nonsmooth.py::test_relu_mlp_init_limit_numeric
+12.82s call     tests/test_rulecheck_differential_attributes_mutation.py::test_supplemental_calls_are_built_independently
+10.66s call     tests/test_claims_nonsmooth.py::test_relu_tsteps_limit_numeric
+10.59s setup    tests/test_claims_programs_as.py::test_fourth_moment_decays_like_n_minus_two
+9.26s call     tests/test_liveness_heldout.py::test_mmdit_last_block_text_queries_dead[0]
+8.49s call     tests/test_rulecheck_differential_attributes_core.py::test_sweep_carries_the_copy_deviations
+8.28s call     tests/test_liveness_heldout.py::test_mmdit_last_block_text_queries_dead[1]
+=========================== short test summary info ============================
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_lean_rule_model_equals_rules_py
+============ 2 failed, 1254 passed, 2 warnings in 756.64s (0:12:36) ============
