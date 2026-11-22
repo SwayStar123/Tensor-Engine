@@ -1,0 +1,7 @@
+node ids (without file) identical: True 343 343
+only before: []
+only after: []
+outcomes identical: False
+differing: ['test_a_mutated_corpus_stream_leaves_later_streams_untouched']
+before exit 1 wall_s 3569 | ============ 8 failed, 335 passed, 1 warning in 3566.97s (0:59:26) =============
+after exit 1 wall_s 798 | ============= 7 failed, 336 passed, 1 warning in 795.57s (0:13:15) =============

@@ -1,0 +1,1614 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [343 items]
+
+........................................................................ [ 20%]
+........................................................................ [ 41%]
+........................................................................ [ 62%]
+........................................................................ [ 83%]
+.......................FF..FF.F.................FFF....                  [100%]--write-file-times: unexpected failures ['tests/test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners', 'tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions', 'tests/test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised', 'tests/test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised', 'tests/test_rulecheck_differential_attributes_core.py::test_lean_rule_model_equals_rules_py', 'tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_attribute_witness_pair_is_consumed_by_protocol', 'tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding', 'tests/test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+__________ test_every_attribute_witness_pair_is_consumed_by_protocol ___________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    @requires_lean
+    @READS
+    def test_every_attribute_witness_pair_is_consumed_by_protocol():
+        """The executable must preserve every attribute-only difference in Python's answers."""
+>       pairs = list(_attribute_witness_calls(_attribute_encoding_witnesses()))
+                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:3708: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:3274: in _attribute_encoding_witnesses
+    return _loaded(_attribute_witness_payload())
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in <lambda>
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'witnesses'
+builder = 'tests.rulecheck_differential_shared:_build_witness_payload'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3261, in _build_witness_payload
+E                           return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+E                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3248, in _build_attribute_encoding_witnesses
+E                           for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
+E                                                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3127, in _attribute_reads
+E                           corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())
+E                                                                                                                  ~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3057, in _attribute_calls
+E                           return _calls_of(_attribute_corpus_payloads()[1])
+E                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 110, in read
+E                           return load()
+E                         File "/home/user/Tensor-Engine/tests/cached.py", line 25, in call
+E                           return by_key(tuple(bound.arguments.items()))
+E                         File "/home/user/Tensor-Engine/tests/cached.py", line 18, in <lambda>
+E                           by_key = functools.cache(lambda key: fn(**dict(key)))
+E                                                                ~~^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 106, in <lambda>
+E                           load = cached.cache(lambda: parse(payload(name, builder)))
+E                                                             ~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 146, in payload
+E                           raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in <lambda>
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in <lambda>
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in <genexpr>
+E                           f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError
+_________ test_a_mutated_corpus_stream_leaves_later_streams_untouched __________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    @READS
+    def test_a_mutated_corpus_stream_leaves_later_streams_untouched():
+>       stream = _attribute_calls()
+                 ^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:3384: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:3057: in _attribute_calls
+    return _calls_of(_attribute_corpus_payloads()[1])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in <lambda>
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in <lambda>
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in <lambda>
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in <genexpr>
+E                           f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError
+________ test_attribute_discovery_query_paths_cover_corpus_assumptions _________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    @READS
+    def test_attribute_discovery_query_paths_cover_corpus_assumptions():
+>       queries = _attribute_summary()[0]
+                  ^^^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:3078: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:3038: in _attribute_summary
+    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in <lambda>
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in <lambda>
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in <lambda>
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in <genexpr>
+E                           f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError
+__________ test_every_modelled_rule_attribute_has_a_protocol_encoding __________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f4b6ba16270>
+
+    @pytest.mark.slow
+    @READS
+    def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
+        """Different Python answers require distinct serialized attribute values."""
+>       witnesses = _attribute_encoding_witnesses()
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:3722: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:3274: in _attribute_encoding_witnesses
+    return _loaded(_attribute_witness_payload())
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in <lambda>
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'witnesses'
+builder = 'tests.rulecheck_differential_shared:_build_witness_payload'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3261, in _build_witness_payload
+E                           return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+E                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3248, in _build_attribute_encoding_witnesses
+E                           for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
+E                                                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3127, in _attribute_reads
+E                           corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())
+E                                                                                                                  ~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3057, in _attribute_calls
+E                           return _calls_of(_attribute_corpus_payloads()[1])
+E                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 110, in read
+E                           return load()
+E                         File "/home/user/Tensor-Engine/tests/cached.py", line 25, in call
+E                           return by_key(tuple(bound.arguments.items()))
+E                         File "/home/user/Tensor-Engine/tests/cached.py", line 18, in <lambda>
+E                           by_key = functools.cache(lambda key: fn(**dict(key)))
+E                                                                ~~^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 106, in <lambda>
+E                           load = cached.cache(lambda: parse(payload(name, builder)))
+E                                                             ~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 146, in payload
+E                           raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in <lambda>
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in <lambda>
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in <genexpr>
+E                           f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError
+_____________ test_attribute_corpus_preserves_mutated_query_owners _____________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    @READS
+    def test_attribute_corpus_preserves_mutated_query_owners():
+>       _, _, _, preserves_versions = _attribute_corpus_evidence()
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:3091: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/rulecheck_differential_shared.py:3064: in _attribute_corpus_evidence
+    for args, _ in _attribute_calls():
+                   ^^^^^^^^^^^^^^^^^^
+tests/rulecheck_differential_shared.py:3057: in _attribute_calls
+    return _calls_of(_attribute_corpus_payloads()[1])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in <lambda>
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in <lambda>
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in <lambda>
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in <genexpr>
+E                           f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError
+______________ test_every_branch_of_a_modelled_rule_is_exercised _______________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.skipif(not HAVE_MONITORING, reason="branch recording needs sys.monitoring (Python 3.12+)")
+    @READS
+    def test_every_branch_of_a_modelled_rule_is_exercised():
+        from tests.test_rulecheck import GROWN_PART, UNEXERCISED_BRANCHES
+>       queries, failed, arms = collected()
+                                ^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:1628: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:1620: in collected
+    queries, failed, arms, _ = _attribute_summary()
+                               ^^^^^^^^^^^^^^^^^^^^
+tests/rulecheck_differential_shared.py:3038: in _attribute_summary
+    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in <lambda>
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in <lambda>
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in <lambda>
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in <genexpr>
+E                           f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError
+___________________ test_every_rule_set_branch_is_exercised ____________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @READS
+    def test_every_rule_set_branch_is_exercised():
+        """The rule sets' own branches (`rulelang`: each `If` arm, each `Case` alternative) run while the queries' expected
+        answers are computed, or are listed with a reason (`tests.test_rulecheck.UNEXERCISED_RULE_ARMS`). A branch several
+        rule sets share (grouped's linear rules) is one Lean definition: it counts once, labelled with all of them. Only the
+        arms the model reads count."""
+        from tensor_engine.rulelang.lean import arms, rule_sets
+        from tests.test_rulecheck import UNEXERCISED_RULE_ARMS
+        owners: dict = {}
+        numbers = _node_numbers()
+        for rs in rule_sets():
+            for (_, direction, node_id, arm), (name, _, text, _) in arms(rs).items():
+                names, _ = owners.get((direction, numbers[node_id], arm), ((), text))
+                owners[direction, numbers[node_id], arm] = (names + (name,), text)
+        labels = {key: ("/".join(names), key[0], text, key[2]) for key, (names, text) in owners.items()}
+>       taken = {key[1:] for key in _attribute_summary()[3]}
+                                    ^^^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:1662: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:3038: in _attribute_summary
+    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in <lambda>
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in <lambda>
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in <lambda>
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in <genexpr>
+E                           f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError
+_____________________ test_lean_rule_model_equals_rules_py _____________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @requires_lean
+    @READS
+    def test_lean_rule_model_equals_rules_py():
+>       queries, failed, _ = collected()
+                             ^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:1802: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:1620: in collected
+    queries, failed, arms, _ = _attribute_summary()
+                               ^^^^^^^^^^^^^^^^^^^^
+tests/rulecheck_differential_shared.py:3038: in _attribute_summary
+    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in <lambda>
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in <lambda>
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+>                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in <lambda>
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in <lambda>
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in <genexpr>
+E                           f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "<string>", line 3, in <module>
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError
+=============================== warnings summary ===============================
+tests/test_lean_differential_attention.py::test_softmax_jacobian_vector_product
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/user/Tensor-Engine/verify_out/rulecheck/before.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 25
+============================== slowest durations ===============================
+1499.74s call     tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions
+1119.56s call     tests/test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched
+1105.05s call     tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding
+765.18s call     tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_attribute_witness_pair_is_consumed_by_protocol
+716.19s call     tests/test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners
+382.44s call     tests/test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised
+352.92s call     tests/test_rulecheck_differential_attributes_core.py::test_lean_rule_model_equals_rules_py
+332.33s call     tests/test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised
+95.42s call     tests/test_disk_cache.py::test_a_parallel_build_equals_the_serial_build[graphs1-True]
+50.91s setup    tests/test_lean_differential_order_one.py::test_dyadic_and_elementary_ops_match_python
+39.40s call     tests/test_shard.py::test_the_shard_option_collects_what_select_shard_selects[selection0]
+37.19s call     tests/test_lean_differential_sinkhorn.py::test_sinkhorn_forward
+29.73s call     tests/test_disk_cache.py::test_a_parallel_build_equals_the_serial_build[graphs0-False]
+27.41s call     tests/test_test_select.py::test_changed_since_runs_only_the_selected_files[xdist]
+26.86s call     tests/test_rulecheck_differential_model.py::test_comparison_sees_the_tied_and_copy_sum_readings
+26.31s call     tests/test_shard.py::test_the_shard_option_collects_what_select_shard_selects[selection1]
+25.63s call     tests/test_rulecheck_differential_branches.py::test_the_gate_catches_a_rule_branch_no_query_reaches
+18.88s call     tests/test_test_select.py::test_changed_since_runs_only_the_selected_files[no-xdist]
+17.12s call     tests/test_disk_cache.py::test_a_corpus_hit_equals_a_fresh_build
+16.79s call     tests/test_rulecheck_differential_attributes_mutation.py::test_supplemental_calls_are_built_independently
+14.73s setup    tests/test_test_select.py::test_in_the_repository_nothing_every_test_loads_is_opaque_and_a_test_selects_itself
+13.83s call     tests/test_shard.py::test_shards_partition_the_collection_into_whole_files[3-selection3]
+13.57s call     tests/test_shard.py::test_light_workers_overlap_the_heavy_file_only_when_the_budget_allows[waits]
+12.77s call     tests/test_shard.py::test_light_workers_overlap_the_heavy_file_only_when_the_budget_allows[overlaps]
+12.14s call     tests/test_shard.py::test_an_unexpected_failure_refuses_the_write
+11.97s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[depth_read-backward]
+11.30s call     tests/test_shard.py::test_an_expected_failure_that_passed_refuses_the_write
+10.92s call     tests/test_shard.py::test_a_crashed_test_fails_once_and_the_rest_of_its_scope_still_runs
+10.84s call     tests/test_shard.py::test_peaks_are_measured_per_file_and_keep_unmeasured_entries[xdist]
+10.66s setup    tests/test_lean_differential_two_step.py::test_split_programs_jets_and_cells_match_python
+10.44s call     tests/test_shard.py::test_a_failure_refuses_the_write_without_expectations
+10.35s call     tests/test_shard.py::test_a_crashed_worker_and_a_lost_test_both_refuse_the_write
+10.00s call     tests/test_shard.py::test_the_table_is_written_when_the_failures_are_exactly_the_expected_ones
+9.05s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[hyper_residual-delta]
+8.83s call     tests/test_shard.py::test_a_test_that_never_reported_refuses_the_write
+8.44s call     tests/test_shard.py::test_heavy_files_run_largest_first_and_complete_runs_write_file_times
+7.96s call     tests/test_shard.py::test_an_error_outside_the_call_of_the_expected_test_refuses_the_write[teardown]
+7.82s call     tests/test_prebuild.py::test_the_background_build_is_the_entry_the_readers_read[xdist-built]
+7.68s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[hyper_residual-forward]
+6.99s call     tests/test_shard.py::test_an_error_outside_the_call_of_the_expected_test_refuses_the_write[setup]
+6.56s call     tests/test_rulecheck_differential_model.py::test_comparison_sees_a_dropout_wiring_bug
+6.47s setup    tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-False-0]
+6.32s call     tests/test_disk_cache.py::test_a_build_that_loads_an_unkeyed_repository_module_fails
+6.08s call     tests/test_prebuild.py::test_the_background_build_is_the_entry_the_readers_read[xdist-fails]
+6.08s call     tests/test_shard.py::test_a_reader_in_any_file_goes_out_last_under_xdist
+5.86s call     tests/test_rulecheck_differential_grouped.py::test_grouped_backward_position_override_changes_query_and_answer[False]
+5.86s call     tests/test_rulecheck_differential_attributes_core.py::test_sweep_carries_the_copy_deviations
+5.75s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[depth_push-forward]
+5.31s call     tests/test_disk_cache.py::test_a_stray_distribution_on_one_process_path_leaves_the_key_and_a_source_byte_changes_it
+5.06s call     tests/test_shard.py::test_the_readers_in_any_files_share_the_shard_their_unit_lands_in
+4.99s call     tests/test_rulecheck_differential_deltas.py::test_comparison_sees_the_grown_map_channel
+4.68s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[hyper_residual-backward]
+4.55s call     tests/test_prebuild.py::test_the_background_build_is_the_entry_the_readers_read[serial-built]
+4.21s setup    tests/test_lean_differential_updates.py::test_coefficients_bit_exact
+3.87s call     tests/test_test_select.py::test_a_test_file_named_on_the_command_line_runs_whatever_the_selection
+3.73s call     tests/test_shard.py::test_a_file_whose_collection_was_skipped_or_failed_refuses_to_shard
+3.73s call     tests/test_shard.py::test_peaks_are_measured_per_file_and_keep_unmeasured_entries[serial]
+3.53s call     tests/test_prebuild.py::test_the_background_build_is_the_entry_the_readers_read[serial-fails]
+3.52s call     tests/test_disk_cache.py::test_chunked_calls_stream_the_same_calls_with_shared_sources
+3.50s call     tests/test_rulecheck_differential_grouped.py::test_comparison_sees_a_lookup_wiring_bug
+3.28s call     tests/test_disk_cache.py::test_the_keyed_third_party_modules_are_those_the_default_sources_import
+3.27s call     tests/test_rulecheck_differential_model.py::test_comparison_sees_a_wiring_bug[sigmoid_as_bounded]
+3.13s call     tests/test_lean_differential_elementwise.py::test_gelu_against_high_precision
+2.72s call     tests/test_rulecheck_differential_branches.py::test_lean_takes_the_flag_arms_python_takes_on_the_range_graph
+2.72s setup    tests/test_lean_differential_hyper_residual.py::test_hyper_update
+2.61s call     tests/test_shard.py::test_the_shard_option_assigns_readers_before_deselection[selection1]
+2.53s setup    tests/test_lean_differential_sinkhorn.py::test_sinkhorn_forward
+2.53s call     tests/test_shard.py::test_the_shard_option_assigns_readers_before_deselection[selection0]
+2.46s setup    tests/test_lean_differential_elementwise.py::test_activation_forward
+2.44s call     tests/test_shard.py::test_a_shard_writes_the_times_of_its_own_files_and_keeps_the_others
+2.37s call     tests/test_prebuild.py::test_the_build_and_the_processes_it_started_end_with_the_run[SIGTERM]
+2.29s call     tests/test_prebuild.py::test_a_shard_without_the_shared_build_unit_starts_no_build
+2.21s call     tests/test_prebuild.py::test_the_build_and_the_processes_it_started_end_with_the_run[SIGKILL]
+2.13s call     tests/test_rulecheck_differential_deltas.py::test_sweep_compares_both_stream_values
+1.93s call     tests/test_rulecheck_differential_model.py::test_comparison_sees_a_wiring_bug[contract_backward_swapped]
+1.86s call     tests/test_rulecheck_differential_model.py::test_comparison_sees_a_wiring_bug[attend_values_no_key_sum]
+1.81s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[depth_push-backward]
+1.81s setup    tests/test_lean_differential_linear.py::test_linear_backward_is_autograd_of_linear
+1.75s call     tests/test_rulecheck_differential_grouped.py::test_sweep_comparison_sees_a_loop_change
+1.72s setup    tests/test_lean_differential_norm.py::test_l2norm_forward
+1.67s setup    tests/test_lean_differential_route.py::test_route
+1.60s setup    tests/test_lean_differential_attention.py::test_contract_backward
+1.49s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[stop_gradient-forward]
+1.41s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[grouped-forward]
+1.31s call     tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_tracks_graph_and_other_owner_snapshots
+1.27s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[depth_push-delta]
+1.14s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[delta_rule-forward]
+1.08s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[keymask-forward]
+1.02s call     tests/test_disk_cache.py::test_another_name_builder_argument_or_source_misses
+1.01s call     tests/test_prebuild.py::test_only_a_run_selecting_a_reader_starts_the_build_and_never_one_that_only_collects
+0.92s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[depth_read-delta]
+0.92s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[depth_read-forward]
+0.89s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[route-forward]
+0.87s call     tests/test_rulecheck_differential_attributes_core.py::test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_version
+0.84s call     tests/test_lean_differential_elementwise.py::test_activation_backward
+0.82s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[feature_softmax-forward]
+0.70s call     tests/test_shard.py::test_the_real_readers_share_one_shard[7]
+0.69s call     tests/test_prebuild.py::test_a_read_without_the_declaration_fails_in_a_test_and_at_collection
+0.66s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[sinkhorn-forward]
+0.66s call     tests/test_rulecheck_differential_deltas.py::test_pool_forward_sees_mean_term_and_value_independence
+0.63s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[depth_read-param_activation]
+0.62s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[score_bias-forward]
+0.59s call     tests/test_disk_cache.py::test_the_controller_fixes_one_source_key_that_its_processes_read
+0.57s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[mix-forward]
+0.57s call     tests/test_lean_differential_attention.py::test_softmax_jacobian_vector_product
+0.54s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[pool-forward]
+0.50s call     tests/test_shard.py::test_the_real_readers_share_one_shard[4]
+0.49s call     tests/test_lean_differential_linear.py::test_linear_backward_is_autograd_of_linear
+0.46s call     tests/test_rulecheck_differential_attributes_mutation.py::test_a_call_answers_what_expected_answer_does
+0.45s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-forward]
+0.42s call     tests/test_disk_cache.py::test_a_damaged_entry_is_rebuilt[truncate]
+0.41s call     tests/test_rulecheck_differential_attributes_core.py::test_record_skips_only_repeated_calls_of_the_recording_rules
+0.38s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-True-0]
+0.36s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[shortconv-forward]
+0.36s call     tests/test_disk_cache.py::test_a_damaged_entry_is_rebuilt[flip]
+0.34s call     tests/test_shard.py::test_the_real_readers_share_one_shard[2]
+0.34s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-False-0]
+0.33s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-False-1]
+0.32s call     tests/test_disk_cache.py::test_a_fresh_entry_that_fails_its_checksum_is_an_error
+0.30s call     tests/test_disk_cache.py::test_a_damaged_entry_is_rebuilt[empty]
+0.28s call     tests/test_shard.py::test_the_real_readers_share_one_shard[3]
+0.27s call     tests/test_rulecheck_differential_attributes_core.py::test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it[False]
+0.25s call     tests/test_rulecheck_differential_model.py::test_comparison_sees_each_depth_stack_direction_mutated[forward]
+0.23s call     tests/test_lean_differential_elementwise.py::test_gelu_dense
+0.23s call     tests/test_rulecheck_differential_attributes_core.py::test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it[True]
+0.22s call     tests/test_test_select.py::test_an_unknown_ref_is_a_usage_error
+0.22s call     tests/test_prebuild.py::test_the_build_and_the_processes_it_started_end_with_the_run[stop]
+0.22s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-True-2]
+0.22s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-False-2]
+0.21s setup    tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[unrelated]
+0.21s call     tests/test_test_select.py::test_the_repository_markers_name_their_launched_modules
+0.19s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[delta_rule-backward]
+0.19s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[route-delta]
+0.19s call     tests/test_test_select.py::test_in_the_repository_nothing_every_test_loads_is_opaque_and_a_test_selects_itself
+0.18s call     tests/test_disk_cache.py::test_concurrent_callers_build_once
+0.18s setup    tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[reaches-the-squash-test]
+0.18s call     tests/test_shard.py::test_shards_partition_the_collection_into_whole_files[3-selection1]
+0.17s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[grouped-backward]
+0.17s setup    tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[own-new-test]
+0.17s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[True-True-1]
+0.17s setup    tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[doc]
+0.16s call     tests/test_disk_cache.py::test_a_hit_returns_the_built_bytes_without_building
+0.16s setup    tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[staged]
+0.16s call     tests/test_lean_differential_elementwise.py::test_activation_forward
+0.16s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[grouped-delta]
+0.15s call     tests/test_rulecheck_differential_attributes_core.py::test_sweep_query_reuses_recorded_propagation
+0.15s call     tests/test_shard.py::test_shards_partition_the_collection_into_whole_files[3-selection2]
+0.13s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[route-backward]
+0.13s call     tests/test_lean_differential_attention.py::test_contract_backward
+0.11s call     tests/test_lean_differential_attention.py::test_softmax_backward
+0.11s call     tests/test_rulecheck_differential_model.py::test_comparison_sees_each_depth_stack_direction_mutated[delta]
+0.11s call     tests/test_lean_differential_elementwise.py::test_every_registry_backward_map
+0.10s call     tests/test_shard.py::test_shards_partition_the_collection_into_whole_files[1-selection0]
+0.10s call     tests/test_rulecheck_differential_model.py::test_comparison_sees_each_depth_stack_direction_mutated[backward]
+0.09s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[score_bias-backward]
+0.09s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[delta_rule-delta]
+0.09s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[score_bias-delta]
+0.09s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[sinkhorn-backward]
+0.09s call     tests/test_rulecheck_differential_deltas.py::test_hyper_residual_delta_reads_the_deviation_and_the_defect
+0.09s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[shortconv-backward]
+0.09s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[feature_softmax-delta]
+0.09s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[feature_softmax-backward]
+0.08s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-param_activation]
+0.08s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-backward]
+0.08s call     tests/test_lean_differential_sinkhorn.py::test_unmasked_softmax_forward
+0.08s call     tests/test_lean_differential_attention.py::test_sink_softmax_forward_and_backward
+0.07s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[grouped-param_activation]
+0.07s call     tests/test_lean_differential_elementwise.py::test_abs_and_exp_backward
+0.07s call     tests/test_lean_differential_recurrence.py::test_short_conv_forward
+0.07s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[mix-backward]
+0.07s call     tests/test_lean_differential_updates.py::test_adam_exposes_semantics
+0.06s call     tests/test_shard.py::test_expect_failure_without_write_file_times_is_a_usage_error
+0.06s call     tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.2]
+0.06s call     tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.01]
+0.06s call     tests/test_lean_differential_elementwise.py::test_edge_activations_backward
+0.06s call     tests/test_shard.py::test_write_file_times_refuses_reduced_replicas
+0.06s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[keymask-delta]
+0.05s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[keymask-backward]
+0.05s call     tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.5]
+0.05s call     tests/test_lean_differential_attention.py::test_depth_read_forward
+0.05s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[pool-delta]
+0.05s call     tests/test_rulecheck_differential_deltas.py::test_depth_push_delta_isolates_each_input[0]
+0.05s call     tests/test_rulecheck_differential_deltas.py::test_mix_growing_sum_gains_are_distinct[True-aligned]
+0.05s call     tests/test_lean_differential_elementwise.py::test_flat_edged_activations
+0.05s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[pool-param_activation]
+0.04s call     tests/test_lean_differential_norm.py::test_l2norm_forward
+0.04s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[mix-delta]
+0.04s call     tests/test_rulecheck_differential_deltas.py::test_shortconv_growing_kernel_isolates_each_delta_contribution[update]
+0.04s call     tests/test_lean_differential_norm.py::test_layernorm_backward
+0.04s call     tests/test_lean_differential_updates.py::test_adam_update
+0.04s call     tests/test_rulecheck_differential_deltas.py::test_fixed_sum_mix_delta_reads_the_values_deviation
+0.04s call     tests/test_rulecheck_differential_deltas.py::test_shortconv_growing_kernel_isolates_each_delta_contribution[grown]
+0.04s call     tests/test_disk_cache.py::test_the_real_default_sources_include_the_known_modules_the_corpus_reads
+0.04s call     tests/test_lean_differential_updates.py::test_singular_values_in_proved_band
+0.04s call     tests/test_rulecheck_differential_deltas.py::test_mix_growing_sum_gains_are_distinct[False-independent]
+0.04s call     tests/test_lean_differential_attention.py::test_unmasked_sink_softmax_rows_are_the_last_causal_row
+0.04s call     tests/test_disk_cache.py::test_a_failing_builder_leaves_no_entry
+0.04s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[sinkhorn-delta]
+0.04s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-False-0]
+0.04s call     tests/test_rulecheck_differential_deltas.py::test_sink_softmax_growing_keys_isolates_each_delta_contribution[scores]
+0.04s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[shortconv-param_activation]
+0.04s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[pool-backward]
+0.03s call     tests/test_rulecheck_differential_deltas.py::test_depth_read_delta_separates_query_contributions[grown_query]
+0.03s call     tests/test_rulecheck_differential_deltas.py::test_depth_read_delta_isolates_each_input[1]
+0.03s call     tests/test_lean_differential_elementwise.py::test_concat_and_expand
+0.03s call     tests/test_lean_differential_updates.py::test_orthogonalise
+0.03s call     tests/test_rulecheck_differential_deltas.py::test_mix_delta_isolates_each_input[0]
+0.03s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-delta]
+0.03s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[score_bias-param_activation]
+0.03s call     tests/test_rulecheck_differential_deltas.py::test_shortconv_growing_kernel_isolates_each_delta_contribution[input]
+0.03s call     tests/test_lean_differential_route.py::test_route
+0.03s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1e-06-True-batch]
+0.03s call     tests/test_lean_differential_attention.py::test_pool_forward
+0.03s call     tests/test_rulecheck_differential_deltas.py::test_depth_read_delta_separates_query_contributions[query_update]
+0.03s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[stop_gradient-delta]
+0.03s call     tests/test_lean_differential_norm.py::test_rmsnorm_backward
+0.03s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-True-2]
+0.03s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-True-1]
+0.03s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-False-2]
+0.03s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[stop_gradient-backward]
+0.03s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1.0-False-batch]
+0.03s call     tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[shortconv-delta]
+0.02s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-True-0]
+0.02s call     tests/test_rulecheck_differential_grouped.py::test_broadcast_grouped_output_routing_is_an_error
+0.02s call     tests/test_rulecheck_differential_deltas.py::test_depth_push_delta_isolates_each_input[1]
+0.02s setup    tests/test_lean_differential_linear.py::test_linear_weight_backward
+0.02s call     tests/test_rulecheck_differential_deltas.py::test_mix_delta_isolates_each_input[1]
+0.02s call     tests/test_lean_differential_elementwise.py::test_normalized_residual_backward
+0.02s call     tests/test_lean_differential_hyper_residual.py::test_hyper_update
+0.02s call     tests/test_rulecheck_differential_attributes_core.py::test_slots_attribute_witness_encoding
+0.02s call     tests/test_lean_differential_elementwise.py::test_gate_activations_backward
+0.02s call     tests/test_lean_differential_elementwise.py::test_leaky_relu_family[0.999]
+0.02s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1e-06-False-batch]
+0.02s call     tests/test_rulecheck_differential_deltas.py::test_pool_delta_sees_logits_or_bias_change_without_values_change[dxs1-p1]
+0.02s call     tests/test_lean_differential_elementwise.py::test_gate_activations_forward
+0.02s call     tests/test_rulecheck_differential_grouped.py::test_batched_grouped_output_routing_is_distinct_and_sparse
+0.02s call     tests/test_lean_differential_attention.py::test_attend_backward
+0.02s call     tests/test_lean_differential_attention.py::test_softmax_backward_uniform
+0.02s call     tests/test_lean_differential_elementwise.py::test_lerp
+0.02s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1.0-False-group]
+0.02s call     tests/test_lean_differential_elementwise.py::test_normalized_residual
+0.02s call     tests/test_lean_differential.py::test_contract_softmax_attend
+0.02s call     tests/test_shard.py::test_a_scope_weighs_the_classes_of_the_collected_tests_of_its_files
+0.02s call     tests/test_lean_differential_elementwise.py::test_scatter
+0.02s call     tests/test_rulecheck_differential_deltas.py::test_depth_read_delta_isolates_each_input[0]
+0.02s call     tests/test_rulecheck_differential_deltas.py::test_sink_softmax_growing_keys_isolates_each_delta_contribution[sink_update]
+0.02s call     tests/test_lean_differential_elementwise.py::test_gelu_tanh_forward
+0.02s call     tests/test_rulecheck_differential_grouped.py::test_grouped_backward_position_override_changes_query_and_answer[True]
+0.02s call     tests/test_rulecheck_differential_attributes_core.py::test_attribute_snapshots_reuse_owners_across_read_sets
+0.02s call     tests/test_lean_differential_recurrence.py::test_delta_rule_scan[False-False-1]
+0.02s setup    tests/test_test_select.py::test_opaque_files_are_those_that_may_load_or_list_sources_the_graph_cannot_follow
+0.02s call     tests/test_lean_differential_linear.py::test_linear_backward_distinguishes_the_transpose
+0.02s call     tests/test_shard.py::test_a_shard_skips_the_expected_failures_of_the_other_shards_files[other-shard]
+0.02s call     tests/test_lean_differential_linear.py::test_linear_weight_vjp_distinguishes_transpose_factor_and_position_sum
+0.02s call     tests/test_lean_differential_updates.py::test_coefficients_bit_exact
+0.02s call     tests/test_lean_differential_norm.py::test_l2norm_backward
+0.02s call     tests/test_shard.py::test_a_shard_skips_the_expected_failures_of_the_other_shards_files[own-file]
+0.02s call     tests/test_rulecheck_differential_deltas.py::test_pool_delta_sees_logits_or_bias_change_without_values_change[dxs0-None]
+0.01s call     tests/test_lean_differential.py::test_rope
+0.01s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1.0-True-group]
+0.01s call     tests/test_rulecheck_differential_deltas.py::test_grouped_routing_encodes_absent_valid_and_invalid_distinctly
+0.01s call     tests/test_lean_differential_elementwise.py::test_broadcast_backward
+0.01s call     tests/test_lean_differential_updates.py::test_orthogonalise_function_wrapper
+0.01s call     tests/test_rulecheck_differential_deltas.py::test_delta_rule_same_qk_uses_coherent_growing_key_contraction
+0.01s call     tests/test_lean_differential_elementwise.py::test_bias_gain_scale_mul_offset
+0.01s call     tests/test_rulecheck_differential_deltas.py::test_pool_delta_sees_independent_activation_gain
+0.01s call     tests/test_lean_differential.py::test_linear
+0.01s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1.0-True-batch]
+0.01s call     tests/test_lean_differential_elementwise.py::test_reindex
+0.01s call     tests/test_lean_differential_norm.py::test_layernorm_forward
+0.01s call     tests/test_lean_differential_elementwise.py::test_residual_and_stack
+0.01s call     tests/test_rulecheck_differential_grouped.py::test_grouped_action_position_override_changes_forward_query_and_answer
+0.01s call     tests/test_shard.py::test_a_shard_skips_the_expected_failures_of_the_other_shards_files[not-a-suite-file]
+0.01s call     tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[reaches-the-squash-test]
+0.01s call     tests/test_rulecheck_differential_branches.py::test_regime_evaluators_agree_on_nonzero_gain_and_missing_gain
+0.01s call     tests/test_lean_differential.py::test_rmsnorm
+0.01s call     tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[staged]
+0.01s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1e-06-True-group]
+0.01s call     tests/test_lean_differential_hyper_residual.py::test_hyper_residual_is_unit_factor
+0.01s call     tests/test_rulecheck_differential_attributes_core.py::test_every_attribute_read_is_owed_a_witness[current]
+0.01s call     tests/test_lean_differential_norm.py::test_centred_norm_channel_and_group_statistics[1e-06-False-group]
+0.01s call     tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[doc]
+0.01s call     tests/test_rulecheck_differential_deltas.py::test_linear_output_routing_changes_query_and_answer[True]
+0.01s call     tests/test_shard.py::test_the_reader_files_go_out_after_every_other_scope_longest_first_among_them
+0.01s call     tests/test_lean_differential_updates.py::test_orthogonalise_exposes_semantics
+0.01s call     tests/test_rulecheck_differential_grouped.py::test_grouped_lookup_uses_one_selected_column_and_dense_uses_member_fan_in
+0.01s call     tests/test_shard.py::test_waiting_workers_start_as_heavy_files_finish
+0.01s call     tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[own-new-test]
+0.01s call     tests/test_shard.py::test_heavy_goes_out_first_then_light_scopes_go_out_longest_first[True]
+0.01s call     tests/test_test_select.py::test_train_mode_selects_prefix_tests_the_incoming_change_reaches[unrelated]
+0.01s call     tests/test_shard.py::test_heavy_goes_out_first_then_light_scopes_go_out_longest_first[False]
+0.01s call     tests/test_shard.py::test_a_crashed_heavy_scope_is_reassigned_only_when_it_fits[waits]
+0.01s call     tests/test_shard.py::test_a_crashed_workers_finished_scopes_are_not_handed_out_again
+0.01s call     tests/test_rulecheck_differential_attributes_finite_rank.py::test_finite_rank_helper_attribute_read_fails_encoding_coverage
+0.01s call     tests/test_rulecheck_differential_deltas.py::test_linear_output_routing_changes_query_and_answer[False]
+0.01s setup    tests/test_prebuild.py::test_the_background_build_is_the_entry_the_readers_read[xdist-fails]
+0.01s call     tests/test_rulecheck_differential_attributes_core.py::test_shared_copies_share_a_graph_until_a_copied_object_changes
+0.01s setup    tests/test_rulecheck_differential_kinds.py::test_comparison_sees_each_new_kind_direction_mutated[grouped-forward]
+0.01s setup    tests/test_disk_cache.py::test_the_key_changes_with_any_file_its_path_or_the_file_set[added]
+0.01s setup    tests/test_disk_cache.py::test_the_key_changes_with_any_file_its_path_or_the_file_set[dropped]
+0.01s teardown tests/test_shard.py::test_peaks_are_measured_per_file_and_keep_unmeasured_entries[serial]
+
+(728 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================== background shared build failed ========================
+UNITS[unit][1](queries)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in <lambda>
+    "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+    queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 assumptions=Assumptions(init_coherent=entries)))
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+                  ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+    result = _call_with_attribute_reads(args, reads, active_reads)
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+                      ~~~~~~~~~~~~^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+    fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+                                  ~~~~~~~~~~~~~~~~~~^^^
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+    ic = "_" if a.init_coherent is None else "|".join(
+                                             ~~~~~~~~^
+        f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        for t, _ in a.init_coherent) or "-"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in <genexpr>
+    f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+                                                                            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+    raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<string>", line 3, in <module>
+    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+    future.result()
+    ~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+    raise self._exception
+tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+
+WARNING: the background shared build failed (log: /tmp/bt_rulecheck_before/prebuild-nv6f6i53.log); its readers built the entries themselves
+=========================== short test summary info ============================
+FAILED tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_attribute_witness_pair_is_consumed_by_protocol
+FAILED tests/test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions
+FAILED tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_lean_rule_model_equals_rules_py
+============ 8 failed, 335 passed, 1 warning in 3566.97s (0:59:26) =============

@@ -1,0 +1,1186 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="8" skipped="0" tests="343" time="3566.956" timestamp="2026-11-22T10:05:39.301767+00:00" hostname="vm"><testcase classname="tests.test_shard" name="test_the_shard_option_collects_what_select_shard_selects[selection0]" time="39.399" /><testcase classname="tests.test_rulecheck_differential_attributes_helpers_c" name="test_helper_only_attribute_read_fails_encoding_coverage[contains]" time="0.004"><properties><property name="file_peak_rss_gb" value="0.5372695922851562" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_attributes_finite_rank" name="test_finite_rank_helper_attribute_read_fails_encoding_coverage" time="0.009"><properties><property name="file_peak_rss_gb" value="0.5374374389648438" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_attributes_helpers_a" name="test_init_only_helper_attribute_read_fails_encoding_coverage" time="0.003"><properties><property name="file_peak_rss_gb" value="0.5370750427246094" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_attributes_helpers_b" name="test_helper_only_attribute_read_fails_encoding_coverage[get]" time="0.002"><properties><property name="file_peak_rss_gb" value="0.5368576049804688" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_attributes_other_owner" name="test_other_owner_helper_attribute_read_fails_encoding_coverage" time="0.004"><properties><property name="file_peak_rss_gb" value="0.5370750427246094" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[stop_gradient-forward]" time="1.496" /><testcase classname="tests.test_disk_cache" name="test_a_hit_returns_the_built_bytes_without_building" time="0.161" /><testcase classname="tests.test_disk_cache" name="test_another_name_builder_argument_or_source_misses" time="1.017" /><testcase classname="tests.test_disk_cache" name="test_without_a_root_every_call_builds" time="0.001" /><testcase classname="tests.test_disk_cache" name="test_a_damaged_entry_is_rebuilt[flip]" time="0.362" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[stop_gradient-delta]" time="0.028" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[stop_gradient-backward]" time="0.027" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[keymask-forward]" time="1.081" /><testcase classname="tests.test_disk_cache" name="test_a_damaged_entry_is_rebuilt[truncate]" time="0.417" /><testcase classname="tests.test_disk_cache" name="test_a_damaged_entry_is_rebuilt[empty]" time="0.306" /><testcase classname="tests.test_disk_cache" name="test_concurrent_callers_build_once" time="0.183" /><testcase classname="tests.test_disk_cache" name="test_a_failing_builder_leaves_no_entry" time="0.040" /><testcase classname="tests.test_disk_cache" name="test_a_build_that_loads_an_unkeyed_repository_module_fails" time="6.317" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[keymask-delta]" time="0.058" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[keymask-backward]" time="0.054" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[pool-forward]" time="0.542" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[pool-delta]" time="0.054" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[pool-backward]" time="0.037" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[pool-param_activation]" time="0.049" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_push-forward]" time="5.751" /><testcase classname="tests.test_disk_cache" name="test_the_key_changes_with_any_file_its_path_or_the_file_set[content]" time="0.005" /><testcase classname="tests.test_disk_cache" name="test_the_key_changes_with_any_file_its_path_or_the_file_set[other file]" time="0.005" /><testcase classname="tests.test_disk_cache" name="test_the_key_changes_with_any_file_its_path_or_the_file_set[renamed]" time="0.005" /><testcase classname="tests.test_disk_cache" name="test_the_key_changes_with_any_file_its_path_or_the_file_set[dropped]" time="0.007" /><testcase classname="tests.test_disk_cache" name="test_the_key_changes_with_any_file_its_path_or_the_file_set[added]" time="0.008" /><testcase classname="tests.test_disk_cache" name="test_the_keyed_third_party_modules_are_those_the_default_sources_import" time="3.284" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_push-delta]" time="1.271" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_push-backward]" time="1.812" /><testcase classname="tests.test_disk_cache" name="test_a_stray_distribution_on_one_process_path_leaves_the_key_and_a_source_byte_changes_it" time="5.310" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_read-forward]" time="0.918" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_read-delta]" time="0.923" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_read-backward]" time="11.971" /><testcase classname="tests.test_disk_cache" name="test_a_module_without_a_version_attribute_is_keyed_on_its_distribution_version" time="0.002" /><testcase classname="tests.test_disk_cache" name="test_a_fresh_entry_that_fails_its_checksum_is_an_error" time="0.321" /><testcase classname="tests.test_disk_cache" name="test_the_default_sources_are_the_package_the_helpers_and_the_rulecheck_module" time="0.007" /><testcase classname="tests.test_disk_cache" name="test_the_real_default_sources_include_the_known_modules_the_corpus_reads" time="0.041" /><testcase classname="tests.test_disk_cache" name="test_the_controller_fixes_one_source_key_that_its_processes_read" time="0.591" /><testcase classname="tests.test_disk_cache" name="test_a_corpus_hit_equals_a_fresh_build" time="17.117" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[depth_read-param_activation]" time="0.630" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[mix-forward]" time="0.573" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[mix-delta]" time="0.045" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[mix-backward]" time="0.067" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[grouped-forward]" time="1.419" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[grouped-delta]" time="0.158" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[grouped-backward]" time="0.176" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[grouped-param_activation]" time="0.076" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[shortconv-forward]" time="0.366" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[shortconv-delta]" time="0.027" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[shortconv-backward]" time="0.088" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[shortconv-param_activation]" time="0.037" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-forward]" time="0.456" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-delta]" time="0.032" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-backward]" time="0.082" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sink_softmax-param_activation]" time="0.086" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[route-forward]" time="0.892" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[route-delta]" time="0.189" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[route-backward]" time="0.132" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[feature_softmax-forward]" time="0.818" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[feature_softmax-delta]" time="0.087" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[feature_softmax-backward]" time="0.086" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[score_bias-forward]" time="0.626" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[score_bias-delta]" time="0.092" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[score_bias-backward]" time="0.095" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[score_bias-param_activation]" time="0.032" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sinkhorn-forward]" time="0.658" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sinkhorn-delta]" time="0.038" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[sinkhorn-backward]" time="0.091" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[delta_rule-forward]" time="1.136" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[delta_rule-delta]" time="0.096" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[delta_rule-backward]" time="0.190" /><testcase classname="tests.test_disk_cache" name="test_chunked_calls_stream_the_same_calls_with_shared_sources" time="3.521" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[hyper_residual-forward]" time="7.680" /><testcase classname="tests.test_disk_cache" name="test_a_parallel_build_equals_the_serial_build[graphs0-False]" time="29.735" /><testcase classname="tests.test_shard" name="test_the_shard_option_collects_what_select_shard_selects[selection1]" time="26.317" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[hyper_residual-delta]" time="9.050" /><testcase classname="tests.test_rulecheck_differential_kinds" name="test_comparison_sees_each_new_kind_direction_mutated[hyper_residual-backward]" time="4.684"><properties><property name="file_peak_rss_gb" value="0.6565361022949219" /></properties></testcase><testcase classname="tests.test_lean_differential_sinkhorn" name="test_sinkhorn_forward" time="39.715" /><testcase classname="tests.test_shard" name="test_shards_partition_the_collection_into_whole_files[1-selection0]" time="0.102" /><testcase classname="tests.test_shard" name="test_shards_partition_the_collection_into_whole_files[3-selection1]" time="0.178" /><testcase classname="tests.test_shard" name="test_shards_partition_the_collection_into_whole_files[3-selection2]" time="0.149" /><testcase classname="tests.test_shard" name="test_shards_partition_the_collection_into_whole_files[3-selection3]" time="13.836" /><testcase classname="tests.test_disk_cache" name="test_a_parallel_build_equals_the_serial_build[graphs1-True]" time="95.418"><properties><property name="file_peak_rss_gb" value="0.6988563537597656" /></properties></testcase><testcase classname="tests.test_shard" name="test_the_readers_of_builds_read_together_are_one_unit_with_their_total_weight" time="0.001" /><testcase classname="tests.test_shard" name="test_the_real_readers_share_one_shard[2]" time="0.339" /><testcase classname="tests.test_shard" name="test_the_real_readers_share_one_shard[3]" time="0.283" /><testcase classname="tests.test_shard" name="test_the_real_readers_share_one_shard[4]" time="0.501" /><testcase classname="tests.test_shard" name="test_the_real_readers_share_one_shard[7]" time="0.696" /><testcase classname="tests.test_shard" name="test_balancing_is_longest_processing_time_with_path_tie_break" time="0.001" /><testcase classname="tests.test_shard" name="test_unit_weights_and_shards_do_not_depend_on_the_order_of_the_files" time="0.001" /><testcase classname="tests.test_shard" name="test_a_missing_file_weighs_the_median_and_a_stale_entry_is_ignored" time="0.001" /><testcase classname="tests.test_shard" name="test_a_file_missing_from_the_table_is_still_assigned_a_shard_at_the_median_weight" time="0.001" /><testcase classname="tests.test_shard" name="test_a_file_weighs_the_classes_its_selection_collects_and_all_of_them_without_a_selection" time="0.001" /><testcase classname="tests.test_shard" name="test_the_file_times_table_keeps_the_files_and_classes_that_did_not_run" time="0.001" /><testcase classname="tests.test_shard" name="test_a_class_runs_only_through_a_call_that_ran_an_xfail_included" time="0.001" /><testcase classname="tests.test_shard" name="test_the_writer_records_a_file_per_class_and_keeps_a_class_whose_tests_all_skipped" time="0.001" /><testcase classname="tests.test_shard" name="test_the_memory_writer_keeps_all_skipped_files_and_prunes_deleted_files" time="0.002" /><testcase classname="tests.test_shard" name="test_heavy_files_share_one_scope_and_every_other_file_keeps_its_own" time="0.002" /><testcase classname="tests.test_shard" name="test_the_default_scheduler_is_kept_for_the_other_distribution_modes" time="0.001" /><testcase classname="tests.test_shard" name="test_heavy_goes_out_first_then_light_scopes_go_out_longest_first[True]" time="0.009" /><testcase classname="tests.test_shard" name="test_heavy_goes_out_first_then_light_scopes_go_out_longest_first[False]" time="0.009" /><testcase classname="tests.test_shard" name="test_waiting_workers_start_as_heavy_files_finish" time="0.010" /><testcase classname="tests.test_shard" name="test_the_last_live_worker_waits_for_a_heavy_scope_that_does_not_fit_yet" time="0.001" /><testcase classname="tests.test_shard" name="test_a_crashed_heavy_scope_is_reassigned_only_when_it_fits[fits]" time="0.002" /><testcase classname="tests.test_shard" name="test_a_crashed_heavy_scope_is_reassigned_only_when_it_fits[waits]" time="0.009" /><testcase classname="tests.test_shard" name="test_a_crashed_workers_finished_scopes_are_not_handed_out_again" time="0.008" /><testcase classname="tests.test_shard" name="test_a_crashed_test_fails_once_and_the_rest_of_its_scope_still_runs" time="10.922" /><testcase classname="tests.test_shard" name="test_heavy_files_run_largest_first_and_complete_runs_write_file_times" time="8.439" /><testcase classname="tests.test_lean_differential_sinkhorn" name="test_unmasked_softmax_forward" time="0.081"><properties><property name="file_peak_rss_gb" value="0.6320877075195312" /></properties></testcase><testcase classname="tests.test_shard" name="test_peaks_are_measured_per_file_and_keep_unmeasured_entries[serial]" time="3.737" /><testcase classname="tests.test_lean_differential_route" name="test_route" time="1.696"><properties><property name="file_peak_rss_gb" value="0.6337776184082031" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_a_wiring_bug[attend_values_no_key_sum]" time="1.860" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_a_wiring_bug[contract_backward_swapped]" time="1.936" /><testcase classname="tests.test_shard" name="test_peaks_are_measured_per_file_and_keep_unmeasured_entries[xdist]" time="10.844" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_a_wiring_bug[sigmoid_as_bounded]" time="3.269" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_the_tied_and_copy_sum_readings" time="26.859" /><testcase classname="tests.test_shard" name="test_light_workers_overlap_the_heavy_file_only_when_the_budget_allows[waits]" time="13.574" /><testcase classname="tests.test_shard" name="test_light_workers_overlap_the_heavy_file_only_when_the_budget_allows[overlaps]" time="12.774" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_a_dropout_wiring_bug" time="6.558" /><testcase classname="tests.test_shard" name="test_a_crashed_worker_and_a_lost_test_both_refuse_the_write" time="10.354" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_each_depth_stack_direction_mutated[forward]" time="0.255" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_each_depth_stack_direction_mutated[delta]" time="0.111" /><testcase classname="tests.test_rulecheck_differential_model" name="test_comparison_sees_each_depth_stack_direction_mutated[backward]" time="0.099"><properties><property name="file_peak_rss_gb" value="0.640411376953125" /></properties></testcase><testcase classname="tests.test_test_select" name="test_opaque_files_are_those_that_may_load_or_list_sources_the_graph_cannot_follow" time="0.017" /><testcase classname="tests.test_test_select" name="test_imports_resolve_through_packages_relative_imports_and_lazy_names" time="0.001" /><testcase classname="tests.test_test_select" name="test_a_module_change_selects_the_tests_reaching_it_and_the_opaque_ones[tensor_engine/base.py-selected0]" time="0.001" /><testcase classname="tests.test_test_select" name="test_a_module_change_selects_the_tests_reaching_it_and_the_opaque_ones[tensor_engine/extra.py-selected1]" time="0.002" /><testcase classname="tests.test_test_select" name="test_a_module_change_selects_the_tests_reaching_it_and_the_opaque_ones[tests/helper.py-selected2]" time="0.001" /><testcase classname="tests.test_test_select" name="test_a_module_change_selects_the_tests_reaching_it_and_the_opaque_ones[tests/child.py-selected3]" time="0.001" /><testcase classname="tests.test_test_select" name="test_a_module_change_selects_the_tests_reaching_it_and_the_opaque_ones[tools/script.py-selected4]" time="0.001" /><testcase classname="tests.test_test_select" name="test_a_module_change_selects_the_tests_reaching_it_and_the_opaque_ones[tests/test_marked.py-selected5]" time="0.001" /><testcase classname="tests.test_test_select" name="test_conftest_its_imports_and_a_file_outside_the_graph_select_everything[tests/conftest.py]" time="0.001" /><testcase classname="tests.test_test_select" name="test_conftest_its_imports_and_a_file_outside_the_graph_select_everything[tests/fixtures.py]" time="0.001" /><testcase classname="tests.test_test_select" name="test_conftest_its_imports_and_a_file_outside_the_graph_select_everything[formal/Rule.lean]" time="0.001" /><testcase classname="tests.test_test_select" name="test_conftest_its_imports_and_a_file_outside_the_graph_select_everything[pyproject.toml]" time="0.005" /><testcase classname="tests.test_test_select" name="test_conftest_its_imports_and_a_file_outside_the_graph_select_everything[tests/golden/execution.txt]" time="0.001" /><testcase classname="tests.test_test_select" name="test_conftest_its_imports_and_a_file_outside_the_graph_select_everything[tests/deleted_module.py]" time="0.001" /><testcase classname="tests.test_test_select" name="test_no_change_selects_nothing" time="0.001" /><testcase classname="tests.test_shard" name="test_no_report_for_a_collected_test_refuses_the_write" time="0.001" /><testcase classname="tests.test_shard" name="test_a_shard_skips_the_expected_failures_of_the_other_shards_files[other-shard]" time="0.017" /><testcase classname="tests.test_shard" name="test_a_shard_skips_the_expected_failures_of_the_other_shards_files[unsharded]" time="0.001" /><testcase classname="tests.test_shard" name="test_a_shard_skips_the_expected_failures_of_the_other_shards_files[not-a-suite-file]" time="0.012" /><testcase classname="tests.test_shard" name="test_a_shard_skips_the_expected_failures_of_the_other_shards_files[own-file]" time="0.016" /><testcase classname="tests.test_shard" name="test_the_table_is_written_when_the_failures_are_exactly_the_expected_ones" time="9.998" /><testcase classname="tests.test_test_select" name="test_in_the_repository_nothing_every_test_loads_is_opaque_and_a_test_selects_itself" time="14.922" /><testcase classname="tests.test_test_select" name="test_every_repository_shared_build_is_in_conftests_closure" time="0.002" /><testcase classname="tests.test_test_select" name="test_a_marker_naming_a_module_that_does_not_exist_is_an_error" time="0.004" /><testcase classname="tests.test_test_select" name="test_the_repository_markers_name_their_launched_modules" time="0.211" /><testcase classname="tests.test_test_select" name="test_changed_since_runs_only_the_selected_files[no-xdist]" time="18.878" /><testcase classname="tests.test_shard" name="test_an_unexpected_failure_refuses_the_write" time="12.142" /><testcase classname="tests.test_prebuild" name="test_the_background_build_is_the_entry_the_readers_read[xdist-built]" time="7.819" /><testcase classname="tests.test_prebuild" name="test_the_background_build_is_the_entry_the_readers_read[xdist-fails]" time="6.086" /><testcase classname="tests.test_shard" name="test_an_expected_failure_that_passed_refuses_the_write" time="11.300" /><testcase classname="tests.test_prebuild" name="test_the_background_build_is_the_entry_the_readers_read[serial-built]" time="4.556" /><testcase classname="tests.test_test_select" name="test_changed_since_runs_only_the_selected_files[xdist]" time="27.410" /><testcase classname="tests.test_prebuild" name="test_the_background_build_is_the_entry_the_readers_read[serial-fails]" time="3.530" /><testcase classname="tests.test_shard" name="test_a_failure_refuses_the_write_without_expectations" time="10.444" /><testcase classname="tests.test_prebuild" name="test_only_a_run_selecting_a_reader_starts_the_build_and_never_one_that_only_collects" time="1.007" /><testcase classname="tests.test_prebuild" name="test_a_shard_without_the_shared_build_unit_starts_no_build" time="2.293" /><testcase classname="tests.test_prebuild" name="test_a_read_without_the_declaration_fails_in_a_test_and_at_collection" time="0.687" /><testcase classname="tests.test_prebuild" name="test_the_corpus_accessors_and_an_undeclared_entry_refuse_a_test_that_does_not_request_them" time="0.001" /><testcase classname="tests.test_prebuild" name="test_the_build_and_the_processes_it_started_end_with_the_run[stop]" time="0.224" /><testcase classname="tests.test_prebuild" name="test_the_build_and_the_processes_it_started_end_with_the_run[SIGTERM]" time="2.368" /><testcase classname="tests.test_prebuild" name="test_the_build_and_the_processes_it_started_end_with_the_run[SIGKILL]" time="2.215"><properties><property name="file_peak_rss_gb" value="0.6713943481445312" /></properties></testcase><testcase classname="tests.test_shard" name="test_write_file_times_refuses_reduced_replicas" time="0.059" /><testcase classname="tests.test_shard" name="test_expect_failure_without_write_file_times_is_a_usage_error" time="0.066" /><testcase classname="tests.test_shard" name="test_a_test_that_never_reported_refuses_the_write" time="8.828" /><testcase classname="tests.test_shard" name="test_an_error_outside_the_call_of_the_expected_test_refuses_the_write[setup]" time="6.996" /><testcase classname="tests.test_test_select" name="test_a_test_file_named_on_the_command_line_runs_whatever_the_selection" time="3.873" /><testcase classname="tests.test_test_select" name="test_an_unknown_ref_is_a_usage_error" time="0.225" /><testcase classname="tests.test_test_select" name="test_train_mode_selects_prefix_tests_the_incoming_change_reaches[reaches-the-squash-test]" time="0.192" /><testcase classname="tests.test_test_select" name="test_train_mode_selects_prefix_tests_the_incoming_change_reaches[staged]" time="0.169" /><testcase classname="tests.test_test_select" name="test_train_mode_selects_prefix_tests_the_incoming_change_reaches[unrelated]" time="0.221" /><testcase classname="tests.test_test_select" name="test_train_mode_selects_prefix_tests_the_incoming_change_reaches[own-new-test]" time="0.180" /><testcase classname="tests.test_test_select" name="test_train_mode_selects_prefix_tests_the_incoming_change_reaches[doc]" time="0.178"><properties><property name="file_peak_rss_gb" value="0.8977508544921875" /></properties></testcase><testcase classname="tests.test_shard" name="test_an_error_outside_the_call_of_the_expected_test_refuses_the_write[teardown]" time="7.967" /><testcase classname="tests.test_rulecheck_differential_branches" name="test_lean_takes_the_flag_arms_python_takes_on_the_range_graph" time="2.722" /><testcase classname="tests.test_rulecheck_differential_branches" name="test_regime_evaluators_agree_on_nonzero_gain_and_missing_gain" time="0.012" /><testcase classname="tests.test_rulecheck_differential_branches" name="test_the_gate_catches_a_rule_branch_no_query_reaches" time="25.633"><properties><property name="file_peak_rss_gb" value="0.9031944274902344" /></properties></testcase><testcase classname="tests.test_shard" name="test_the_reader_files_go_out_after_every_other_scope_longest_first_among_them" time="0.010" /><testcase classname="tests.test_shard" name="test_a_scope_weighs_the_classes_of_the_collected_tests_of_its_files" time="0.019" /><testcase classname="tests.test_shard" name="test_a_reader_in_any_file_goes_out_last_under_xdist" time="6.080" /><testcase classname="tests.test_shard" name="test_the_shard_option_assigns_readers_before_deselection[selection0]" time="2.529" /><testcase classname="tests.test_shard" name="test_the_shard_option_assigns_readers_before_deselection[selection1]" time="2.610" /><testcase classname="tests.test_shard" name="test_the_readers_in_any_files_share_the_shard_their_unit_lands_in" time="5.062" /><testcase classname="tests.test_shard" name="test_a_shard_writes_the_times_of_its_own_files_and_keeps_the_others" time="2.443" /><testcase classname="tests.test_shard" name="test_a_file_whose_collection_was_skipped_or_failed_refuses_to_shard" time="3.736"><properties><property name="file_peak_rss_gb" value="1.4690742492675781" /></properties></testcase><testcase classname="tests.test_lean_differential_order_one" name="test_dyadic_and_elementary_ops_match_python" time="50.912" /><testcase classname="tests.test_lean_differential_order_one" name="test_programs_and_their_evaluation_match_python" time="0.003" /><testcase classname="tests.test_lean_differential_order_one" name="test_cell_enclosures_match_python" time="0.001"><properties><property name="file_peak_rss_gb" value="0.6643409729003906" /></properties></testcase><testcase classname="tests.test_lean_differential_elementwise" name="test_activation_forward" time="2.622" /><testcase classname="tests.test_lean_differential_elementwise" name="test_gelu_tanh_forward" time="0.018" /><testcase classname="tests.test_lean_differential_elementwise" name="test_activation_backward" time="0.843" /><testcase classname="tests.test_lean_differential_elementwise" name="test_abs_and_exp_backward" time="0.070" /><testcase classname="tests.test_lean_differential_elementwise" name="test_every_registry_backward_map" time="0.107" /><testcase classname="tests.test_lean_differential_elementwise" name="test_leaky_relu_family[0.01]" time="0.061" /><testcase classname="tests.test_lean_differential_elementwise" name="test_leaky_relu_family[0.2]" time="0.065" /><testcase classname="tests.test_lean_differential_elementwise" name="test_leaky_relu_family[0.5]" time="0.054" /><testcase classname="tests.test_lean_differential_elementwise" name="test_leaky_relu_family[0.999]" time="0.021" /><testcase classname="tests.test_lean_differential_elementwise" name="test_flat_edged_activations" time="0.051" /><testcase classname="tests.test_lean_differential_elementwise" name="test_edge_activations_backward" time="0.060" /><testcase classname="tests.test_lean_differential_elementwise" name="test_gate_activations_forward" time="0.021" /><testcase classname="tests.test_lean_differential_elementwise" name="test_gate_activations_backward" time="0.022" /><testcase classname="tests.test_lean_differential_elementwise" name="test_gelu_dense" time="0.234" /><testcase classname="tests.test_lean_differential_updates" name="test_coefficients_bit_exact" time="4.230" /><testcase classname="tests.test_lean_differential_updates" name="test_orthogonalise" time="0.032" /><testcase classname="tests.test_lean_differential_updates" name="test_orthogonalise_function_wrapper" time="0.015" /><testcase classname="tests.test_lean_differential_elementwise" name="test_gelu_against_high_precision" time="3.130" /><testcase classname="tests.test_lean_differential_updates" name="test_orthogonalise_exposes_semantics" time="0.010" /><testcase classname="tests.test_lean_differential_updates" name="test_singular_values_in_proved_band" time="0.044" /><testcase classname="tests.test_lean_differential_updates" name="test_adam_update" time="0.043" /><testcase classname="tests.test_lean_differential_updates" name="test_adam_exposes_semantics" time="0.066"><properties><property name="file_peak_rss_gb" value="1.4096412658691406" /></properties></testcase><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-False-0]" time="6.505" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-False-1]" time="0.018" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-False-2]" time="0.027" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-True-0]" time="0.026" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-True-1]" time="0.027" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[False-True-2]" time="0.027" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-False-0]" time="0.336" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-False-1]" time="0.329" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-False-2]" time="0.216" /><testcase classname="tests.test_lean_differential_elementwise" name="test_bias_gain_scale_mul_offset" time="0.015" /><testcase classname="tests.test_lean_differential_elementwise" name="test_broadcast_backward" time="0.015" /><testcase classname="tests.test_lean_differential_elementwise" name="test_residual_and_stack" time="0.012" /><testcase classname="tests.test_lean_differential_elementwise" name="test_normalized_residual" time="0.019" /><testcase classname="tests.test_lean_differential_elementwise" name="test_normalized_residual_backward" time="0.023" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-True-0]" time="0.383" /><testcase classname="tests.test_lean_differential_elementwise" name="test_lerp" time="0.020" /><testcase classname="tests.test_lean_differential_elementwise" name="test_reindex" time="0.013" /><testcase classname="tests.test_lean_differential_elementwise" name="test_scatter" time="0.018" /><testcase classname="tests.test_lean_differential_elementwise" name="test_concat_and_expand" time="0.033"><properties><property name="file_peak_rss_gb" value="0.5774574279785156" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_grouped" name="test_grouped_backward_position_override_changes_query_and_answer[False]" time="5.859" /><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-True-1]" time="0.170" /><testcase classname="tests.test_lean_differential_two_step" name="test_split_programs_jets_and_cells_match_python" time="10.665"><properties><property name="file_peak_rss_gb" value="0.8985557556152344" /></properties></testcase><testcase classname="tests.test_lean_differential_recurrence" name="test_delta_rule_scan[True-True-2]" time="0.223" /><testcase classname="tests.test_lean_differential_recurrence" name="test_short_conv_forward" time="0.068"><properties><property name="file_peak_rss_gb" value="0.6731376647949219" /></properties></testcase><testcase classname="tests.test_lean_differential_attention" name="test_contract_backward" time="1.729" /><testcase classname="tests.test_lean_differential_attention" name="test_softmax_backward" time="0.116" /><testcase classname="tests.test_lean_differential_attention" name="test_softmax_jacobian_vector_product" time="0.570" /><testcase classname="tests.test_lean_differential_attention" name="test_softmax_backward_uniform" time="0.020" /><testcase classname="tests.test_lean_differential_attention" name="test_sink_softmax_forward_and_backward" time="0.078" /><testcase classname="tests.test_lean_differential_attention" name="test_unmasked_sink_softmax_rows_are_the_last_causal_row" time="0.040" /><testcase classname="tests.test_lean_differential_attention" name="test_attend_backward" time="0.021" /><testcase classname="tests.test_lean_differential_attention" name="test_pool_forward" time="0.029" /><testcase classname="tests.test_lean_differential_attention" name="test_depth_read_forward" time="0.054"><properties><property name="file_peak_rss_gb" value="0.5811958312988281" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_deltas" name="test_copy_axis_name_is_encoded" time="0.003" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_each_propagated_channel_is_its_own_query" time="0.003" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_comparison_sees_the_grown_map_channel" time="4.990" /><testcase classname="tests.test_lean_differential_linear" name="test_linear_backward_is_autograd_of_linear" time="2.291" /><testcase classname="tests.test_lean_differential_linear" name="test_linear_backward_distinguishes_the_transpose" time="0.017" /><testcase classname="tests.test_lean_differential_linear" name="test_linear_weight_backward" time="0.024" /><testcase classname="tests.test_lean_differential_linear" name="test_linear_weight_vjp_is_autograd_of_linear" time="0.002" /><testcase classname="tests.test_lean_differential_linear" name="test_linear_weight_vjp_distinguishes_transpose_factor_and_position_sum" time="0.017"><properties><property name="file_peak_rss_gb" value="0.6842918395996094" /></properties></testcase><testcase classname="tests.test_lean_differential" name="test_linear" time="0.013" /><testcase classname="tests.test_lean_differential" name="test_rmsnorm" time="0.011" /><testcase classname="tests.test_lean_differential" name="test_contract_softmax_attend" time="0.019" /><testcase classname="tests.test_lean_differential" name="test_rope" time="0.015"><properties><property name="file_peak_rss_gb" value="0.6839866638183594" /></properties></testcase><testcase classname="tests.test_lean_differential_norm" name="test_l2norm_forward" time="1.769" /><testcase classname="tests.test_lean_differential_norm" name="test_rmsnorm_backward" time="0.028" /><testcase classname="tests.test_lean_differential_norm" name="test_l2norm_backward" time="0.016" /><testcase classname="tests.test_lean_differential_norm" name="test_layernorm_forward" time="0.012" /><testcase classname="tests.test_lean_differential_norm" name="test_layernorm_backward" time="0.043" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1.0-False-batch]" time="0.026" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1.0-False-group]" time="0.019" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1.0-True-batch]" time="0.013" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1.0-True-group]" time="0.015" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1e-06-False-batch]" time="0.022" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1e-06-False-group]" time="0.010" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1e-06-True-batch]" time="0.029" /><testcase classname="tests.test_lean_differential_norm" name="test_centred_norm_channel_and_group_statistics[1e-06-True-group]" time="0.011"><properties><property name="file_peak_rss_gb" value="0.5819244384765625" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_attribute_discovery_query_paths_cover_corpus_assumptions" time="1499.742"><failure message="RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:&#10;concurrent.futures.process._RemoteTraceback: &#10;&quot;&quot;&quot;&#10;Traceback (most recent call last):&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/process.py&quot;, line 255, in _process_worker&#10;    r = call_item.fn(*call_item.args, **call_item.kwargs)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2957, in _corpus_task&#10;    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])&#10;                                              ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2889, in _build_attribute_corpus&#10;    queries, failed = gather()&#10;                      ~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2848, in &lt;lambda&gt;&#10;    gather = collect if units is None else (lambda: _collect_units(units))&#10;                                                    ~~~~~~~~~~~~~~^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1586, in _collect_units&#10;    _collect_unit(unit, queries, failed)&#10;    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1575, in _collect_unit&#10;    _FRONTIER_UNITS[unit][1](queries)&#10;    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1548, in &lt;lambda&gt;&#10;    &quot;coherent_averages&quot;: ((), lambda queries: queries.update(_coherent_average_queries())),&#10;                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2163, in _coherent_average_queries&#10;    queries.update(_direct_query(graph, kind, &quot;forward&quot;, xs, p=p,&#10;                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                                 assumptions=Assumptions(init_coherent=entries)))&#10;                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2145, in _direct_query&#10;    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,&#10;                  ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)&#10;                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2860, in record&#10;    result = _call_with_attribute_reads(args, reads, active_reads)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2797, in _call_with_attribute_reads&#10;    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 827, in _call&#10;    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)&#10;                      ~~~~~~~~~~~~^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 811, in _call_fields&#10;    fields = {**_op_fields(op), **_assumption_fields(a), &quot;xs&quot;: _l(xs)}&#10;                                  ~~~~~~~~~~~~~~~~~~^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 631, in _assumption_fields&#10;    ic = &quot;_&quot; if a.init_coherent is None else &quot;|&quot;.join(&#10;                                             ~~~~~~~~^&#10;        f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;        for t, _ in a.init_coherent) or &quot;-&quot;&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 632, in &lt;genexpr&gt;&#10;    f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;                                                                            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tensor_engine/rules.py&quot;, line 205, in coherent_entry&#10;    raise DerivationError(f&quot;init_coherent {op.output.name}: {unknown} name no dim of its operands or output&quot;)&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output&#10;&quot;&quot;&quot;&#10;&#10;The above exception was the direct cause of the following exception:&#10;&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3000, in _build_corpus_payloads&#10;    future.result()&#10;    ~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 453, in result&#10;    return self.__get_result()&#10;           ~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 402, in __get_result&#10;    raise self._exception&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output">@pytest.mark.slow
+    @READS
+    def test_attribute_discovery_query_paths_cover_corpus_assumptions():
+&gt;       queries = _attribute_summary()[0]
+                  ^^^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:3078: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:3038: in _attribute_summary
+    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in &lt;lambda&gt;
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in &lt;lambda&gt;
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -&gt; memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+&gt;                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in &lt;lambda&gt;
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in &lt;lambda&gt;
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in &lt;genexpr&gt;
+E                           f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError</failure></testcase><testcase classname="tests.test_rulecheck_differential_grouped" name="test_grouped_backward_position_override_changes_query_and_answer[True]" time="0.018" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_grouped_action_position_override_changes_forward_query_and_answer" time="0.012" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_batched_grouped_output_routing_is_distinct_and_sparse" time="0.020" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_broadcast_grouped_output_routing_is_an_error" time="0.025" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_grouped_lookup_uses_one_selected_column_and_dense_uses_member_fan_in" time="0.009" /><testcase classname="tests.test_rulecheck_differential_grouped" name="test_sweep_comparison_sees_a_loop_change" time="1.753" /><testcase classname="tests.test_lean_differential_hyper_residual" name="test_hyper_update" time="2.739" /><testcase classname="tests.test_lean_differential_hyper_residual" name="test_hyper_residual_is_unit_factor" time="0.011"><properties><property name="file_peak_rss_gb" value="0.6840248107910156" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_grouped" name="test_comparison_sees_a_lookup_wiring_bug" time="3.499"><properties><property name="file_peak_rss_gb" value="1.4117851257324219" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_deltas" name="test_sweep_compares_both_stream_values" time="2.135" /><testcase classname="tests.test_rulecheck_differential_attributes_helpers_d" name="test_every_attribute_witness_pair_is_consumed_by_protocol" time="765.183"><failure message="RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3261, in _build_witness_payload&#10;    return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))&#10;                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3248, in _build_attribute_encoding_witnesses&#10;    for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):&#10;                             ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3127, in _attribute_reads&#10;    corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())&#10;                                                                                           ~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3057, in _attribute_calls&#10;    return _calls_of(_attribute_corpus_payloads()[1])&#10;                     ~~~~~~~~~~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/disk_cache.py&quot;, line 110, in read&#10;    return load()&#10;  File &quot;/home/user/Tensor-Engine/tests/cached.py&quot;, line 25, in call&#10;    return by_key(tuple(bound.arguments.items()))&#10;  File &quot;/home/user/Tensor-Engine/tests/cached.py&quot;, line 18, in &lt;lambda&gt;&#10;    by_key = functools.cache(lambda key: fn(**dict(key)))&#10;                                         ~~^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/disk_cache.py&quot;, line 106, in &lt;lambda&gt;&#10;    load = cached.cache(lambda: parse(payload(name, builder)))&#10;                                      ~~~~~~~^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/disk_cache.py&quot;, line 146, in payload&#10;    raise RuntimeError(f&quot;building {name} with {builder} failed:\n{done.stderr}&quot;)&#10;RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:&#10;concurrent.futures.process._RemoteTraceback: &#10;&quot;&quot;&quot;&#10;Traceback (most recent call last):&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/process.py&quot;, line 255, in _process_worker&#10;    r = call_item.fn(*call_item.args, **call_item.kwargs)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2957, in _corpus_task&#10;    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])&#10;                                              ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2889, in _build_attribute_corpus&#10;    queries, failed = gather()&#10;                      ~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2848, in &lt;lambda&gt;&#10;    gather = collect if units is None else (lambda: _collect_units(units))&#10;                                                    ~~~~~~~~~~~~~~^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1586, in _collect_units&#10;    _collect_unit(unit, queries, failed)&#10;    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1575, in _collect_unit&#10;    _FRONTIER_UNITS[unit][1](queries)&#10;    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1548, in &lt;lambda&gt;&#10;    &quot;coherent_averages&quot;: ((), lambda queries: queries.update(_coherent_average_queries())),&#10;                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2163, in _coherent_average_queries&#10;    queries.update(_direct_query(graph, kind, &quot;forward&quot;, xs, p=p,&#10;                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                                 assumptions=Assumptions(init_coherent=entries)))&#10;                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2145, in _direct_query&#10;    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,&#10;                  ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)&#10;                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2860, in record&#10;    result = _call_with_attribute_reads(args, reads, active_reads)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2797, in _call_with_attribute_reads&#10;    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 827, in _call&#10;    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)&#10;                      ~~~~~~~~~~~~^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 811, in _call_fields&#10;    fields = {**_op_fields(op), **_assumption_fields(a), &quot;xs&quot;: _l(xs)}&#10;                                  ~~~~~~~~~~~~~~~~~~^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 631, in _assumption_fields&#10;    ic = &quot;_&quot; if a.init_coherent is None else &quot;|&quot;.join(&#10;                                             ~~~~~~~~^&#10;        f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;        for t, _ in a.init_coherent) or &quot;-&quot;&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 632, in &lt;genexpr&gt;&#10;    f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;                                                                            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tensor_engine/rules.py&quot;, line 205, in coherent_entry&#10;    raise DerivationError(f&quot;init_coherent {op.output.name}: {unknown} name no dim of its operands or output&quot;)&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output&#10;&quot;&quot;&quot;&#10;&#10;The above exception was the direct cause of the following exception:&#10;&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3000, in _build_corpus_payloads&#10;    future.result()&#10;    ~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 453, in result&#10;    return self.__get_result()&#10;           ~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 402, in __get_result&#10;    raise self._exception&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output">@pytest.mark.slow
+    @requires_lean
+    @READS
+    def test_every_attribute_witness_pair_is_consumed_by_protocol():
+        """The executable must preserve every attribute-only difference in Python's answers."""
+&gt;       pairs = list(_attribute_witness_calls(_attribute_encoding_witnesses()))
+                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:3708: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:3274: in _attribute_encoding_witnesses
+    return _loaded(_attribute_witness_payload())
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in &lt;lambda&gt;
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in &lt;lambda&gt;
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'witnesses'
+builder = 'tests.rulecheck_differential_shared:_build_witness_payload'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -&gt; memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+&gt;                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3261, in _build_witness_payload
+E                           return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+E                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3248, in _build_attribute_encoding_witnesses
+E                           for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
+E                                                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3127, in _attribute_reads
+E                           corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())
+E                                                                                                                  ~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3057, in _attribute_calls
+E                           return _calls_of(_attribute_corpus_payloads()[1])
+E                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 110, in read
+E                           return load()
+E                         File "/home/user/Tensor-Engine/tests/cached.py", line 25, in call
+E                           return by_key(tuple(bound.arguments.items()))
+E                         File "/home/user/Tensor-Engine/tests/cached.py", line 18, in &lt;lambda&gt;
+E                           by_key = functools.cache(lambda key: fn(**dict(key)))
+E                                                                ~~^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 106, in &lt;lambda&gt;
+E                           load = cached.cache(lambda: parse(payload(name, builder)))
+E                                                             ~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 146, in payload
+E                           raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in &lt;lambda&gt;
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in &lt;lambda&gt;
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in &lt;genexpr&gt;
+E                           f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError</failure></testcase><testcase classname="tests.test_rulecheck_differential_deltas" name="test_pool_forward_sees_mean_term_and_value_independence" time="0.657" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_pool_delta_sees_independent_activation_gain" time="0.014" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_pool_delta_sees_logits_or_bias_change_without_values_change[dxs0-None]" time="0.016" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_pool_delta_sees_logits_or_bias_change_without_values_change[dxs1-p1]" time="0.021" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_hyper_residual_delta_reads_the_deviation_and_the_defect" time="0.091" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_fixed_sum_mix_delta_reads_the_values_deviation" time="0.043" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_delta_rule_same_qk_uses_coherent_growing_key_contraction" time="0.015" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_mix_growing_sum_gains_are_distinct[False-independent]" time="0.040" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_mix_growing_sum_gains_are_distinct[True-aligned]" time="0.053" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_mix_delta_isolates_each_input[0]" time="0.032" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_mix_delta_isolates_each_input[1]" time="0.024" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_read_delta_isolates_each_input[0]" time="0.018" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_read_delta_isolates_each_input[1]" time="0.035" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_read_delta_separates_query_contributions[query_update]" time="0.029" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_read_delta_separates_query_contributions[grown_query]" time="0.036" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_push_delta_isolates_each_input[0]" time="0.053" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_depth_push_delta_isolates_each_input[1]" time="0.025" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_shortconv_growing_kernel_isolates_each_delta_contribution[input]" time="0.031" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_shortconv_growing_kernel_isolates_each_delta_contribution[update]" time="0.044" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_shortconv_growing_kernel_isolates_each_delta_contribution[grown]" time="0.042" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_sink_softmax_growing_keys_isolates_each_delta_contribution[scores]" time="0.038" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_sink_softmax_growing_keys_isolates_each_delta_contribution[sink_update]" time="0.018" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_grouped_routing_encodes_absent_valid_and_invalid_distinctly" time="0.015" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_linear_output_routing_changes_query_and_answer[False]" time="0.008" /><testcase classname="tests.test_rulecheck_differential_deltas" name="test_linear_output_routing_changes_query_and_answer[True]" time="0.010"><properties><property name="file_peak_rss_gb" value="0.9015121459960938" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_attributes_mutation" name="test_a_call_answers_what_expected_answer_does" time="0.462" /><testcase classname="tests.test_rulecheck_differential_attributes_mutation" name="test_a_mutated_corpus_stream_leaves_later_streams_untouched" time="1119.558"><failure message="RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:&#10;concurrent.futures.process._RemoteTraceback: &#10;&quot;&quot;&quot;&#10;Traceback (most recent call last):&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/process.py&quot;, line 255, in _process_worker&#10;    r = call_item.fn(*call_item.args, **call_item.kwargs)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2957, in _corpus_task&#10;    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])&#10;                                              ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2889, in _build_attribute_corpus&#10;    queries, failed = gather()&#10;                      ~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2848, in &lt;lambda&gt;&#10;    gather = collect if units is None else (lambda: _collect_units(units))&#10;                                                    ~~~~~~~~~~~~~~^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1586, in _collect_units&#10;    _collect_unit(unit, queries, failed)&#10;    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1575, in _collect_unit&#10;    _FRONTIER_UNITS[unit][1](queries)&#10;    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1548, in &lt;lambda&gt;&#10;    &quot;coherent_averages&quot;: ((), lambda queries: queries.update(_coherent_average_queries())),&#10;                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2163, in _coherent_average_queries&#10;    queries.update(_direct_query(graph, kind, &quot;forward&quot;, xs, p=p,&#10;                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                                 assumptions=Assumptions(init_coherent=entries)))&#10;                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2145, in _direct_query&#10;    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,&#10;                  ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)&#10;                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2860, in record&#10;    result = _call_with_attribute_reads(args, reads, active_reads)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2797, in _call_with_attribute_reads&#10;    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 827, in _call&#10;    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)&#10;                      ~~~~~~~~~~~~^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 811, in _call_fields&#10;    fields = {**_op_fields(op), **_assumption_fields(a), &quot;xs&quot;: _l(xs)}&#10;                                  ~~~~~~~~~~~~~~~~~~^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 631, in _assumption_fields&#10;    ic = &quot;_&quot; if a.init_coherent is None else &quot;|&quot;.join(&#10;                                             ~~~~~~~~^&#10;        f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;        for t, _ in a.init_coherent) or &quot;-&quot;&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 632, in &lt;genexpr&gt;&#10;    f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;                                                                            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tensor_engine/rules.py&quot;, line 205, in coherent_entry&#10;    raise DerivationError(f&quot;init_coherent {op.output.name}: {unknown} name no dim of its operands or output&quot;)&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output&#10;&quot;&quot;&quot;&#10;&#10;The above exception was the direct cause of the following exception:&#10;&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3000, in _build_corpus_payloads&#10;    future.result()&#10;    ~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 453, in result&#10;    return self.__get_result()&#10;           ~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 402, in __get_result&#10;    raise self._exception&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output">@pytest.mark.slow
+    @READS
+    def test_a_mutated_corpus_stream_leaves_later_streams_untouched():
+&gt;       stream = _attribute_calls()
+                 ^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:3384: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:3057: in _attribute_calls
+    return _calls_of(_attribute_corpus_payloads()[1])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in &lt;lambda&gt;
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in &lt;lambda&gt;
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -&gt; memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+&gt;                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in &lt;lambda&gt;
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in &lt;lambda&gt;
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in &lt;genexpr&gt;
+E                           f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError</failure></testcase><testcase classname="tests.test_rulecheck_differential_attributes_helpers_d" name="test_every_modelled_rule_attribute_has_a_protocol_encoding" time="1105.049"><failure message="RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3261, in _build_witness_payload&#10;    return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))&#10;                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3248, in _build_attribute_encoding_witnesses&#10;    for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):&#10;                             ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3127, in _attribute_reads&#10;    corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())&#10;                                                                                           ~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3057, in _attribute_calls&#10;    return _calls_of(_attribute_corpus_payloads()[1])&#10;                     ~~~~~~~~~~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/disk_cache.py&quot;, line 110, in read&#10;    return load()&#10;  File &quot;/home/user/Tensor-Engine/tests/cached.py&quot;, line 25, in call&#10;    return by_key(tuple(bound.arguments.items()))&#10;  File &quot;/home/user/Tensor-Engine/tests/cached.py&quot;, line 18, in &lt;lambda&gt;&#10;    by_key = functools.cache(lambda key: fn(**dict(key)))&#10;                                         ~~^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/disk_cache.py&quot;, line 106, in &lt;lambda&gt;&#10;    load = cached.cache(lambda: parse(payload(name, builder)))&#10;                                      ~~~~~~~^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/disk_cache.py&quot;, line 146, in payload&#10;    raise RuntimeError(f&quot;building {name} with {builder} failed:\n{done.stderr}&quot;)&#10;RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:&#10;concurrent.futures.process._RemoteTraceback: &#10;&quot;&quot;&quot;&#10;Traceback (most recent call last):&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/process.py&quot;, line 255, in _process_worker&#10;    r = call_item.fn(*call_item.args, **call_item.kwargs)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2957, in _corpus_task&#10;    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])&#10;                                              ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2889, in _build_attribute_corpus&#10;    queries, failed = gather()&#10;                      ~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2848, in &lt;lambda&gt;&#10;    gather = collect if units is None else (lambda: _collect_units(units))&#10;                                                    ~~~~~~~~~~~~~~^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1586, in _collect_units&#10;    _collect_unit(unit, queries, failed)&#10;    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1575, in _collect_unit&#10;    _FRONTIER_UNITS[unit][1](queries)&#10;    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1548, in &lt;lambda&gt;&#10;    &quot;coherent_averages&quot;: ((), lambda queries: queries.update(_coherent_average_queries())),&#10;                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2163, in _coherent_average_queries&#10;    queries.update(_direct_query(graph, kind, &quot;forward&quot;, xs, p=p,&#10;                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                                 assumptions=Assumptions(init_coherent=entries)))&#10;                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2145, in _direct_query&#10;    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,&#10;                  ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)&#10;                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2860, in record&#10;    result = _call_with_attribute_reads(args, reads, active_reads)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2797, in _call_with_attribute_reads&#10;    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 827, in _call&#10;    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)&#10;                      ~~~~~~~~~~~~^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 811, in _call_fields&#10;    fields = {**_op_fields(op), **_assumption_fields(a), &quot;xs&quot;: _l(xs)}&#10;                                  ~~~~~~~~~~~~~~~~~~^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 631, in _assumption_fields&#10;    ic = &quot;_&quot; if a.init_coherent is None else &quot;|&quot;.join(&#10;                                             ~~~~~~~~^&#10;        f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;        for t, _ in a.init_coherent) or &quot;-&quot;&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 632, in &lt;genexpr&gt;&#10;    f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;                                                                            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tensor_engine/rules.py&quot;, line 205, in coherent_entry&#10;    raise DerivationError(f&quot;init_coherent {op.output.name}: {unknown} name no dim of its operands or output&quot;)&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output&#10;&quot;&quot;&quot;&#10;&#10;The above exception was the direct cause of the following exception:&#10;&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3000, in _build_corpus_payloads&#10;    future.result()&#10;    ~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 453, in result&#10;    return self.__get_result()&#10;           ~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 402, in __get_result&#10;    raise self._exception&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7f4b6ba16270&gt;
+
+    @pytest.mark.slow
+    @READS
+    def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
+        """Different Python answers require distinct serialized attribute values."""
+&gt;       witnesses = _attribute_encoding_witnesses()
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:3722: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:3274: in _attribute_encoding_witnesses
+    return _loaded(_attribute_witness_payload())
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in &lt;lambda&gt;
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in &lt;lambda&gt;
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'witnesses'
+builder = 'tests.rulecheck_differential_shared:_build_witness_payload'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -&gt; memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+&gt;                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3261, in _build_witness_payload
+E                           return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+E                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3248, in _build_attribute_encoding_witnesses
+E                           for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
+E                                                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3127, in _attribute_reads
+E                           corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())
+E                                                                                                                  ~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3057, in _attribute_calls
+E                           return _calls_of(_attribute_corpus_payloads()[1])
+E                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 110, in read
+E                           return load()
+E                         File "/home/user/Tensor-Engine/tests/cached.py", line 25, in call
+E                           return by_key(tuple(bound.arguments.items()))
+E                         File "/home/user/Tensor-Engine/tests/cached.py", line 18, in &lt;lambda&gt;
+E                           by_key = functools.cache(lambda key: fn(**dict(key)))
+E                                                                ~~^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 106, in &lt;lambda&gt;
+E                           load = cached.cache(lambda: parse(payload(name, builder)))
+E                                                             ~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/disk_cache.py", line 146, in payload
+E                           raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in &lt;lambda&gt;
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in &lt;lambda&gt;
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in &lt;genexpr&gt;
+E                           f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError</failure></testcase><testcase classname="tests.test_rulecheck_differential_attributes_mutation" name="test_attribute_witness_search_restores_owner_attributes" time="0.004" /><testcase classname="tests.test_rulecheck_differential_attributes_mutation" name="test_supplemental_calls_are_built_independently" time="16.795"><properties><property name="file_peak_rss_gb" value="1.7615089416503906" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_attribute_corpus_preserves_mutated_query_owners" time="716.190"><failure message="RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:&#10;concurrent.futures.process._RemoteTraceback: &#10;&quot;&quot;&quot;&#10;Traceback (most recent call last):&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/process.py&quot;, line 255, in _process_worker&#10;    r = call_item.fn(*call_item.args, **call_item.kwargs)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2957, in _corpus_task&#10;    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])&#10;                                              ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2889, in _build_attribute_corpus&#10;    queries, failed = gather()&#10;                      ~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2848, in &lt;lambda&gt;&#10;    gather = collect if units is None else (lambda: _collect_units(units))&#10;                                                    ~~~~~~~~~~~~~~^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1586, in _collect_units&#10;    _collect_unit(unit, queries, failed)&#10;    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1575, in _collect_unit&#10;    _FRONTIER_UNITS[unit][1](queries)&#10;    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1548, in &lt;lambda&gt;&#10;    &quot;coherent_averages&quot;: ((), lambda queries: queries.update(_coherent_average_queries())),&#10;                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2163, in _coherent_average_queries&#10;    queries.update(_direct_query(graph, kind, &quot;forward&quot;, xs, p=p,&#10;                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                                 assumptions=Assumptions(init_coherent=entries)))&#10;                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2145, in _direct_query&#10;    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,&#10;                  ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)&#10;                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2860, in record&#10;    result = _call_with_attribute_reads(args, reads, active_reads)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2797, in _call_with_attribute_reads&#10;    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 827, in _call&#10;    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)&#10;                      ~~~~~~~~~~~~^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 811, in _call_fields&#10;    fields = {**_op_fields(op), **_assumption_fields(a), &quot;xs&quot;: _l(xs)}&#10;                                  ~~~~~~~~~~~~~~~~~~^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 631, in _assumption_fields&#10;    ic = &quot;_&quot; if a.init_coherent is None else &quot;|&quot;.join(&#10;                                             ~~~~~~~~^&#10;        f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;        for t, _ in a.init_coherent) or &quot;-&quot;&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 632, in &lt;genexpr&gt;&#10;    f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;                                                                            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tensor_engine/rules.py&quot;, line 205, in coherent_entry&#10;    raise DerivationError(f&quot;init_coherent {op.output.name}: {unknown} name no dim of its operands or output&quot;)&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output&#10;&quot;&quot;&quot;&#10;&#10;The above exception was the direct cause of the following exception:&#10;&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3000, in _build_corpus_payloads&#10;    future.result()&#10;    ~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 453, in result&#10;    return self.__get_result()&#10;           ~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 402, in __get_result&#10;    raise self._exception&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output">@pytest.mark.slow
+    @READS
+    def test_attribute_corpus_preserves_mutated_query_owners():
+&gt;       _, _, _, preserves_versions = _attribute_corpus_evidence()
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:3091: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in &lt;lambda&gt;
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/rulecheck_differential_shared.py:3064: in _attribute_corpus_evidence
+    for args, _ in _attribute_calls():
+                   ^^^^^^^^^^^^^^^^^^
+tests/rulecheck_differential_shared.py:3057: in _attribute_calls
+    return _calls_of(_attribute_corpus_payloads()[1])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in &lt;lambda&gt;
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in &lt;lambda&gt;
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -&gt; memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+&gt;                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in &lt;lambda&gt;
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in &lt;lambda&gt;
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in &lt;genexpr&gt;
+E                           f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError</failure></testcase><testcase classname="tests.test_rulecheck_differential_attributes_helpers_d" name="test_helper_only_attribute_read_fails_encoding_coverage[subscript]" time="0.003"><properties><property name="file_peak_rss_gb" value="0.6839866638183594" /></properties></testcase><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_slots_attribute_witness_encoding" time="0.022" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_sweep_carries_the_copy_deviations" time="5.856" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_record_skips_only_repeated_calls_of_the_recording_rules" time="0.414" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it[False]" time="0.267" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it[True]" time="0.228" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_sweep_query_reuses_recorded_propagation" time="0.152" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_every_attribute_read_is_owed_a_witness[upstream]" time="0.005" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_every_attribute_read_is_owed_a_witness[current]" time="0.011" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_every_attribute_read_is_owed_a_witness[other]" time="0.005" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_attribute_discovery_tracks_graph_and_other_owner_snapshots" time="1.309" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_attribute_snapshots_reuse_owners_across_read_sets" time="0.018" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_rule_attribute_values_cannot_be_discarded[positions-positions=width:2-positions=_]" time="0.002" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_rule_attribute_values_cannot_be_discarded[action_positions-action_positions=width:3-action_positions=_]" time="0.002" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_rule_attribute_values_cannot_be_discarded[backward_action_positions-backward_action_positions=depth:4-backward_action_positions=_]" time="0.002" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_rule_attribute_values_cannot_be_discarded[batched-batched=1-batched=0]" time="0.001" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_rule_attribute_values_cannot_be_discarded[support-support=batch:5-support=_]" time="0.001" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_rule_attribute_values_cannot_be_discarded[routed_output-routed_output=width:1-routed_output=_]" time="0.002" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_every_branch_of_a_modelled_rule_is_exercised" time="332.334"><failure message="RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:&#10;concurrent.futures.process._RemoteTraceback: &#10;&quot;&quot;&quot;&#10;Traceback (most recent call last):&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/process.py&quot;, line 255, in _process_worker&#10;    r = call_item.fn(*call_item.args, **call_item.kwargs)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2957, in _corpus_task&#10;    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])&#10;                                              ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2889, in _build_attribute_corpus&#10;    queries, failed = gather()&#10;                      ~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2848, in &lt;lambda&gt;&#10;    gather = collect if units is None else (lambda: _collect_units(units))&#10;                                                    ~~~~~~~~~~~~~~^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1586, in _collect_units&#10;    _collect_unit(unit, queries, failed)&#10;    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1575, in _collect_unit&#10;    _FRONTIER_UNITS[unit][1](queries)&#10;    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1548, in &lt;lambda&gt;&#10;    &quot;coherent_averages&quot;: ((), lambda queries: queries.update(_coherent_average_queries())),&#10;                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2163, in _coherent_average_queries&#10;    queries.update(_direct_query(graph, kind, &quot;forward&quot;, xs, p=p,&#10;                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                                 assumptions=Assumptions(init_coherent=entries)))&#10;                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2145, in _direct_query&#10;    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,&#10;                  ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)&#10;                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2860, in record&#10;    result = _call_with_attribute_reads(args, reads, active_reads)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2797, in _call_with_attribute_reads&#10;    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 827, in _call&#10;    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)&#10;                      ~~~~~~~~~~~~^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 811, in _call_fields&#10;    fields = {**_op_fields(op), **_assumption_fields(a), &quot;xs&quot;: _l(xs)}&#10;                                  ~~~~~~~~~~~~~~~~~~^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 631, in _assumption_fields&#10;    ic = &quot;_&quot; if a.init_coherent is None else &quot;|&quot;.join(&#10;                                             ~~~~~~~~^&#10;        f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;        for t, _ in a.init_coherent) or &quot;-&quot;&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 632, in &lt;genexpr&gt;&#10;    f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;                                                                            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tensor_engine/rules.py&quot;, line 205, in coherent_entry&#10;    raise DerivationError(f&quot;init_coherent {op.output.name}: {unknown} name no dim of its operands or output&quot;)&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output&#10;&quot;&quot;&quot;&#10;&#10;The above exception was the direct cause of the following exception:&#10;&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3000, in _build_corpus_payloads&#10;    future.result()&#10;    ~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 453, in result&#10;    return self.__get_result()&#10;           ~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 402, in __get_result&#10;    raise self._exception&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output">@pytest.mark.skipif(not HAVE_MONITORING, reason="branch recording needs sys.monitoring (Python 3.12+)")
+    @READS
+    def test_every_branch_of_a_modelled_rule_is_exercised():
+        from tests.test_rulecheck import GROWN_PART, UNEXERCISED_BRANCHES
+&gt;       queries, failed, arms = collected()
+                                ^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:1628: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:1620: in collected
+    queries, failed, arms, _ = _attribute_summary()
+                               ^^^^^^^^^^^^^^^^^^^^
+tests/rulecheck_differential_shared.py:3038: in _attribute_summary
+    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in &lt;lambda&gt;
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in &lt;lambda&gt;
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -&gt; memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+&gt;                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in &lt;lambda&gt;
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in &lt;lambda&gt;
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in &lt;genexpr&gt;
+E                           f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError</failure></testcase><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_every_rule_set_branch_is_exercised" time="382.437"><failure message="RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:&#10;concurrent.futures.process._RemoteTraceback: &#10;&quot;&quot;&quot;&#10;Traceback (most recent call last):&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/process.py&quot;, line 255, in _process_worker&#10;    r = call_item.fn(*call_item.args, **call_item.kwargs)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2957, in _corpus_task&#10;    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])&#10;                                              ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2889, in _build_attribute_corpus&#10;    queries, failed = gather()&#10;                      ~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2848, in &lt;lambda&gt;&#10;    gather = collect if units is None else (lambda: _collect_units(units))&#10;                                                    ~~~~~~~~~~~~~~^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1586, in _collect_units&#10;    _collect_unit(unit, queries, failed)&#10;    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1575, in _collect_unit&#10;    _FRONTIER_UNITS[unit][1](queries)&#10;    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1548, in &lt;lambda&gt;&#10;    &quot;coherent_averages&quot;: ((), lambda queries: queries.update(_coherent_average_queries())),&#10;                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2163, in _coherent_average_queries&#10;    queries.update(_direct_query(graph, kind, &quot;forward&quot;, xs, p=p,&#10;                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                                 assumptions=Assumptions(init_coherent=entries)))&#10;                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2145, in _direct_query&#10;    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,&#10;                  ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)&#10;                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2860, in record&#10;    result = _call_with_attribute_reads(args, reads, active_reads)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2797, in _call_with_attribute_reads&#10;    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 827, in _call&#10;    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)&#10;                      ~~~~~~~~~~~~^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 811, in _call_fields&#10;    fields = {**_op_fields(op), **_assumption_fields(a), &quot;xs&quot;: _l(xs)}&#10;                                  ~~~~~~~~~~~~~~~~~~^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 631, in _assumption_fields&#10;    ic = &quot;_&quot; if a.init_coherent is None else &quot;|&quot;.join(&#10;                                             ~~~~~~~~^&#10;        f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;        for t, _ in a.init_coherent) or &quot;-&quot;&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 632, in &lt;genexpr&gt;&#10;    f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;                                                                            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tensor_engine/rules.py&quot;, line 205, in coherent_entry&#10;    raise DerivationError(f&quot;init_coherent {op.output.name}: {unknown} name no dim of its operands or output&quot;)&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output&#10;&quot;&quot;&quot;&#10;&#10;The above exception was the direct cause of the following exception:&#10;&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3000, in _build_corpus_payloads&#10;    future.result()&#10;    ~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 453, in result&#10;    return self.__get_result()&#10;           ~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 402, in __get_result&#10;    raise self._exception&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output">@READS
+    def test_every_rule_set_branch_is_exercised():
+        """The rule sets' own branches (`rulelang`: each `If` arm, each `Case` alternative) run while the queries' expected
+        answers are computed, or are listed with a reason (`tests.test_rulecheck.UNEXERCISED_RULE_ARMS`). A branch several
+        rule sets share (grouped's linear rules) is one Lean definition: it counts once, labelled with all of them. Only the
+        arms the model reads count."""
+        from tensor_engine.rulelang.lean import arms, rule_sets
+        from tests.test_rulecheck import UNEXERCISED_RULE_ARMS
+        owners: dict = {}
+        numbers = _node_numbers()
+        for rs in rule_sets():
+            for (_, direction, node_id, arm), (name, _, text, _) in arms(rs).items():
+                names, _ = owners.get((direction, numbers[node_id], arm), ((), text))
+                owners[direction, numbers[node_id], arm] = (names + (name,), text)
+        labels = {key: ("/".join(names), key[0], text, key[2]) for key, (names, text) in owners.items()}
+&gt;       taken = {key[1:] for key in _attribute_summary()[3]}
+                                    ^^^^^^^^^^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:1662: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:3038: in _attribute_summary
+    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in &lt;lambda&gt;
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in &lt;lambda&gt;
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -&gt; memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+&gt;                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in &lt;lambda&gt;
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in &lt;lambda&gt;
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in &lt;genexpr&gt;
+E                           f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError</failure></testcase><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_lean_rule_model_equals_rules_py" time="352.919"><failure message="RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:&#10;concurrent.futures.process._RemoteTraceback: &#10;&quot;&quot;&quot;&#10;Traceback (most recent call last):&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/process.py&quot;, line 255, in _process_worker&#10;    r = call_item.fn(*call_item.args, **call_item.kwargs)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2957, in _corpus_task&#10;    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])&#10;                                              ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2889, in _build_attribute_corpus&#10;    queries, failed = gather()&#10;                      ~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2848, in &lt;lambda&gt;&#10;    gather = collect if units is None else (lambda: _collect_units(units))&#10;                                                    ~~~~~~~~~~~~~~^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1586, in _collect_units&#10;    _collect_unit(unit, queries, failed)&#10;    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1575, in _collect_unit&#10;    _FRONTIER_UNITS[unit][1](queries)&#10;    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 1548, in &lt;lambda&gt;&#10;    &quot;coherent_averages&quot;: ((), lambda queries: queries.update(_coherent_average_queries())),&#10;                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2163, in _coherent_average_queries&#10;    queries.update(_direct_query(graph, kind, &quot;forward&quot;, xs, p=p,&#10;                   ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                                 assumptions=Assumptions(init_coherent=entries)))&#10;                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2145, in _direct_query&#10;    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,&#10;                  ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)&#10;                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2860, in record&#10;    result = _call_with_attribute_reads(args, reads, active_reads)&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 2797, in _call_with_attribute_reads&#10;    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 827, in _call&#10;    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)&#10;                      ~~~~~~~~~~~~^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 811, in _call_fields&#10;    fields = {**_op_fields(op), **_assumption_fields(a), &quot;xs&quot;: _l(xs)}&#10;                                  ~~~~~~~~~~~~~~~~~~^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 631, in _assumption_fields&#10;    ic = &quot;_&quot; if a.init_coherent is None else &quot;|&quot;.join(&#10;                                             ~~~~~~~~^&#10;        f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;        for t, _ in a.init_coherent) or &quot;-&quot;&#10;        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 632, in &lt;genexpr&gt;&#10;    f&quot;{_name(t.name)}&gt;&quot; + &quot;;&quot;.join(f&quot;{_name(d.name)}~{_m(d.size)}&quot; for d in rules.coherent_entry(t.producer, a))&#10;                                                                            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^&#10;  File &quot;/home/user/Tensor-Engine/tensor_engine/rules.py&quot;, line 205, in coherent_entry&#10;    raise DerivationError(f&quot;init_coherent {op.output.name}: {unknown} name no dim of its operands or output&quot;)&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output&#10;&quot;&quot;&quot;&#10;&#10;The above exception was the direct cause of the following exception:&#10;&#10;Traceback (most recent call last):&#10;  File &quot;&lt;string&gt;&quot;, line 3, in &lt;module&gt;&#10;    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))&#10;  File &quot;/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py&quot;, line 3000, in _build_corpus_payloads&#10;    future.result()&#10;    ~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 453, in result&#10;    return self.__get_result()&#10;           ~~~~~~~~~~~~~~~~~^^&#10;  File &quot;/usr/local/lib/python3.13/concurrent/futures/_base.py&quot;, line 402, in __get_result&#10;    raise self._exception&#10;tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output">@requires_lean
+    @READS
+    def test_lean_rule_model_equals_rules_py():
+&gt;       queries, failed, _ = collected()
+                             ^^^^^^^^^^^
+
+tests/rulecheck_differential_shared.py:1802: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/rulecheck_differential_shared.py:1620: in collected
+    queries, failed, arms, _ = _attribute_summary()
+                               ^^^^^^^^^^^^^^^^^^^^
+tests/rulecheck_differential_shared.py:3038: in _attribute_summary
+    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/disk_cache.py:110: in read
+    return load()
+           ^^^^^^
+tests/cached.py:25: in call
+    return by_key(tuple(bound.arguments.items()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/cached.py:18: in &lt;lambda&gt;
+    by_key = functools.cache(lambda key: fn(**dict(key)))
+                                         ^^^^^^^^^^^^^^^
+tests/disk_cache.py:106: in &lt;lambda&gt;
+    load = cached.cache(lambda: parse(payload(name, builder)))
+                                      ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'corpus'
+builder = 'tests.rulecheck_differential_shared:_build_corpus_payloads'
+args = ()
+sources = [PosixPath('/home/user/Tensor-Engine/tensor_engine/latent.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/filt...me/user/Tensor-Engine/tensor_engine/onset.py'), PosixPath('/home/user/Tensor-Engine/tensor_engine/rules_data.py'), ...]
+
+    def payload(name: str, builder: str, args: tuple = (), sources=None) -&gt; memoryview | bytes:
+        """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
+        ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+        in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+        test run, only a test that requests the build declaring ``name`` reads it."""
+        check_declared(name)
+        module, function = builder.split(":")
+        if ROOT is None:
+            return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+        sources = None if sources is None else list(sources)
+        keyed = source_key() if sources is None else build_key(sources, None)
+        sources = default_sources() if sources is None else sources
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
+            if body is None:
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+&gt;                       raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+E                       RuntimeError: building corpus with tests.rulecheck_differential_shared:_build_corpus_payloads failed:
+E                       concurrent.futures.process._RemoteTraceback: 
+E                       """
+E                       Traceback (most recent call last):
+E                         File "/usr/local/lib/python3.13/concurrent/futures/process.py", line 255, in _process_worker
+E                           r = call_item.fn(*call_item.args, **call_item.kwargs)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2957, in _corpus_task
+E                           queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+E                                                                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2889, in _build_attribute_corpus
+E                           queries, failed = gather()
+E                                             ~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2848, in &lt;lambda&gt;
+E                           gather = collect if units is None else (lambda: _collect_units(units))
+E                                                                           ~~~~~~~~~~~~~~^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1586, in _collect_units
+E                           _collect_unit(unit, queries, failed)
+E                           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1575, in _collect_unit
+E                           _FRONTIER_UNITS[unit][1](queries)
+E                           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 1548, in &lt;lambda&gt;
+E                           "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
+E                                                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2163, in _coherent_average_queries
+E                           queries.update(_direct_query(graph, kind, "forward", xs, p=p,
+E                                          ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                                        assumptions=Assumptions(init_coherent=entries)))
+E                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2145, in _direct_query
+E                           q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+E                                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                                               Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
+E                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2860, in record
+E                           result = _call_with_attribute_reads(args, reads, active_reads)
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 2797, in _call_with_attribute_reads
+E                           return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 827, in _call
+E                           return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+E                                             ~~~~~~~~~~~~^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 811, in _call_fields
+E                           fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+E                                                         ~~~~~~~~~~~~~~~~~~^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 631, in _assumption_fields
+E                           ic = "_" if a.init_coherent is None else "|".join(
+E                                                                    ~~~~~~~~^
+E                               f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                               for t, _ in a.init_coherent) or "-"
+E                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in &lt;genexpr&gt;
+E                           f"{_name(t.name)}&gt;" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+E                                                                                                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+E                         File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+E                           raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+E                       """
+E                       
+E                       The above exception was the direct cause of the following exception:
+E                       
+E                       Traceback (most recent call last):
+E                         File "&lt;string&gt;", line 3, in &lt;module&gt;
+E                           body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+E                         File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+E                           future.result()
+E                           ~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+E                           return self.__get_result()
+E                                  ~~~~~~~~~~~~~~~~~^^
+E                         File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+E                           raise self._exception
+E                       tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+tests/disk_cache.py:146: RuntimeError</failure></testcase><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_attrs" time="0.005" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_serialization_caches_equal_fresh_formatting" time="0.002" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_shared_copies_share_a_graph_until_a_copied_object_changes" time="0.007" /><testcase classname="tests.test_rulecheck_differential_attributes_core" name="test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_version" time="0.870"><properties><property name="file_peak_rss_gb" value="0.6118087768554688" /></properties></testcase></testsuite></testsuites>
