@@ -195,7 +195,7 @@ def test_extreme_drifts_neither_overflow_nor_underflow():
 
 def test_rho_t_equal_to_one_is_decided_exactly():
     """The boundary is exact: rho_T = 1 is admitted (ratio 10, g = -3; a float depth's ratio near 1, g = -2; a
-    fractional g = 1/2 below the base depth); a drift steeper by delta (past EXACT_POWERS, so decided in logs) is
+    fractional g = 1/2 below the base depth); a drift steeper by delta (past EXACT_BITS, so decided in logs) is
     refused, one shallower by delta admitted (1.0 in float). delta = 1e-30 at the float depth (ln ratio 2e-4)."""
     depth = 4.000844421851525
     endpoints = [(Fraction(1, 1000), Fraction(-3), 40, 4, Fraction(1, 10 ** 55)),
@@ -211,10 +211,15 @@ def test_rho_t_equal_to_one_is_decided_exactly():
         RunCoherence(Fraction(1, 1000), Fraction(-3)).at(41, 4)
 
 
+HUGE = 4 * 10 ** 6       # rho_0 = 2^-HUGE, g = -HUGE: powers of 3 HUGE bits, past EXACT_BITS
+
+
 def test_an_undecidable_boundary_is_refused():
-    """g past EXACT_POWERS with rho_T within the logs' rounding bound of 1: refused, not guessed."""
+    """Powers past EXACT_BITS with rho_T within the logs' rounding bound of 1: refused, not guessed; one past the bound
+    is decided in the logs, a rho_0 of over 4300 digits included."""
     with pytest.raises(ValueError, match="too close to 1"):
-        RunCoherence(Fraction(1, 2 ** 20001), Fraction(-20001)).at(8, 4)
+        RunCoherence(Fraction(1, 1 << HUGE), Fraction(-HUGE)).at(8, 4)
+    assert RunCoherence(Fraction(99, 100 << HUGE), Fraction(-HUGE)).at(8, 4) == pytest.approx(0.99, rel=1e-12, abs=0)
 
 
 def test_the_callers_decimal_context_is_not_read():

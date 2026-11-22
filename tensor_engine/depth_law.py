@@ -26,7 +26,20 @@ from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, param
 OP_FACTOR = "op multiplier"             # the field of a derived op multiplier (`Derivation.factors`), keyed by its op
 INTERIOR = (Beta("1/4"), Beta("1/2"), Beta("3/4"))      # the betas the affinity is checked at
 LOGS = Context(prec=60, Emax=MAX_EMAX, Emin=MIN_EMIN, traps=[])   # rho_T's logs: no caller precision or traps
-EXACT_POWERS = 10 ** 4      # the largest drift numerator or denominator rho_T's bound is decided at by exact powers
+EXACT_BITS = 10 ** 7        # the largest power, in bits, rho_T's bound is decided at exactly (megabyte integers)
+TOP_BITS = 300              # big integers enter the logs as their top TOP_BITS bits times 2^k (error below 2^-299)
+
+
+def _decimal(n: int) -> Decimal:
+    """``n`` in LOGS, from its top bits (no int-to-str limit)."""
+    k = max(abs(n).bit_length() - TOP_BITS, 0)
+    return LOGS.multiply(Decimal((abs(n) >> k) * (1 if n >= 0 else -1)), LOGS.power(Decimal(2), Decimal(k)))
+
+
+def _ln(n: int) -> Decimal:
+    """ln ``n`` (n >= 1) in LOGS, from its top bits: ln(n >> k) + k ln 2, n's dropped bits below 2^-299 of it."""
+    k = max(n.bit_length() - TOP_BITS, 0)
+    return LOGS.add(LOGS.ln(Decimal(n >> k)), LOGS.multiply(Decimal(k), LOGS.ln(Decimal(2))))
 
 RUN_DEPTH_COHERENCE = Stated(
     "run depth coherence",
@@ -70,23 +83,24 @@ class RunCoherence:
 
     def at(self, depth: float, base_depth: int) -> float:
         """rho_T at ``depth``; ValueError past 1 (a positive drift below the base depth, a negative one above it).
-        Whether rho_T exceeds 1 is decided exactly, by rho_T^q = rho_0^q (L / L0)^-p (g = p / q), for p and q up to
-        EXACT_POWERS, else by 60-digit logs outside their rounding bound (refused inside it); the value is the logs'."""
+        Whether rho_T exceeds 1 is decided exactly, by rho_T^q = rho_0^q (L / L0)^-p (g = p / q), while those powers
+        fit EXACT_BITS, else by 60-digit logs outside their rounding bound (refused inside it); the value is the logs'."""
         ratio = Fraction(depth) / base_depth
         if self.rho == 0 or self.drift == 0 or ratio == 1:
             return float(self.rho)
         p, q = self.drift.numerator, self.drift.denominator
-        logs = [LOGS.ln(Decimal(n)) for n in (self.rho.numerator, self.rho.denominator, ratio.numerator,
-                                              ratio.denominator)]
-        g = LOGS.divide(Decimal(p), Decimal(q))
+        logs = [_ln(n) for n in (self.rho.numerator, self.rho.denominator, ratio.numerator, ratio.denominator)]
+        g = LOGS.divide(_decimal(p), _decimal(q))
         log_rho = LOGS.subtract(LOGS.subtract(logs[0], logs[1]),
                                 LOGS.multiply(g, LOGS.subtract(logs[2], logs[3])))
-        if max(abs(p), q) <= EXACT_POWERS:
+        bits = q * (self.rho.numerator.bit_length() + self.rho.denominator.bit_length()) + abs(p) * (
+            ratio.numerator.bit_length() + ratio.denominator.bit_length())
+        if bits <= EXACT_BITS:
             excess = self.rho ** q - ratio ** p             # the sign of rho_T^q - 1, times ratio^p > 0
             if excess > 0:
                 raise ValueError(f"rho_T({depth}) > 1 under rho_0 = {self.rho}, g = {self.drift}")
             return 1.0 if excess == 0 else min(float(LOGS.exp(log_rho)), 1.0)
-        # each of the 9 roundings errs by at most 5e-60 of its result, the results bounded by these magnitudes
+        # the 21 roundings and 4 top-bit truncations each err by at most 5e-60 of a result bounded by these magnitudes
         scale = LOGS.add(LOGS.add(logs[0], logs[1]), LOGS.multiply(LOGS.abs(g), LOGS.add(logs[2], logs[3])))
         if LOGS.abs(log_rho) <= LOGS.multiply(scale, Decimal("1e-57")):
             raise ValueError(f"rho_T({depth}) is too close to 1 to decide in 60-digit logs, and g = {self.drift} is "
