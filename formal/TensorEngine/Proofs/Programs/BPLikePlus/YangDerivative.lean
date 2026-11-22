@@ -143,7 +143,9 @@ theorem feedback_hat_stein (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ 
   -- Inner products of the restricted square-root rows recover the stage covariance.
   have hR : R.PosSemidef := (F).stage_posSemidef ρ (P.freeze_pl _) hρ le_rfl
   have hAA : A * A = R := CFC.sqrt_mul_sqrt_self R hR.nonneg
-  have hHerm : A.IsHermitian := (CFC.sqrt_nonneg R).isHermitian
+  -- Convert square-root nonnegativity to matrix positive semidefiniteness.
+  have hHerm : A.IsHermitian :=
+    (Matrix.nonneg_iff_posSemidef.1 (CFC.sqrt_nonneg R)).isHermitian
   have hcov (j : Fin k) : (∑ s, B i s * B j s) = R (e i) (e j) := by
     calc
       _ = ∑ s, A (e i) s * A s (e j) := by
@@ -195,7 +197,10 @@ theorem feedback_partial_normal (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 
       S.hatScale ρ i * ∫ h, X (e i) h * X (e j) h ∂ν else 0 := by
     have hclass : S.sameClass (e i) (e j) ↔ S.reverse k j :=
       S.sameClass_iff_of_reverse (l := j) hi
-    simpa only [hclass] using feedback_hat_cov S ρ P hρ (e i) (e j)
+    have hc := feedback_hat_cov S ρ P hρ (e i) (e j)
+    simp only [hclass] at hc
+    -- The matrix entry uses the same instruction numbers after embedding the prefix.
+    simpa only [Stage.hatCov, Matrix.of_apply, e, Fin.val_castLE] using hc
   -- The inverse aspect converts the reverse hat variance to the current one.
   have hscale : (S.aspect ρ k)⁻¹ * S.hatScale ρ i = S.hatScale ρ k := by
     rw [S.hatScale_of_reverse ρ hi, Spec.aspect, Spec.revScale, Spec.hatScale, inv_div]
@@ -204,13 +209,19 @@ theorem feedback_partial_normal (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 
   calc
     _ = ∫ h, ∑ j : Fin k, w j * (X (e i) h * X (e j) h) ∂ν := by
       refine integral_congr_ae (ae_of_all _ fun h => ?_)
+      -- Evaluate the integrands at h before distributing the input over the masked sum.
+      change X (e i) h * (∑ j : Fin k, if S.reverse k j then
+        S.hatScale ρ k * S.hatPartial ρ k Φ j * X (e j) h else 0) =
+        ∑ j : Fin k, w j * (X (e i) h * X (e j) h)
       rw [mul_sum]
       refine sum_congr rfl fun j _ => ?_
-      rw [mul_left_comm (w j) (X (e i) h) (X (e j) h)]
-      simp only [w, ite_mul, zero_mul]
-    _ = ∑ j : Fin k, w j * ∫ h, X (e i) h * X (e j) h ∂ν := by
-      rw [integral_finsetSum univ fun j _ => ((hm (e i)).integrable_mul (hm (e j))).const_mul (w j)]
-      exact sum_congr rfl fun j _ => integral_const_mul _ _
+      simpa only [w, ite_mul, zero_mul] using mul_left_comm (X (e i) h) (w j) (X (e j) h)
+    -- Each weighted product is integrable because both inputs are in L².
+    _ = ∑ j : Fin k, ∫ h, w j * (X (e i) h * X (e j) h) ∂ν :=
+      integral_finsetSum (f := fun j h => w j * (X (e i) h * X (e j) h)) univ
+        fun j _ => ((hm (e i)).integrable_mul (hm (e j))).const_mul (w j)
+    _ = ∑ j : Fin k, w j * ∫ h, X (e i) h * X (e j) h ∂ν :=
+      sum_congr rfl fun j _ => integral_const_mul (w j) (fun h => X (e i) h * X (e j) h)
     -- Stein's identity gives the same sum after the variance conversion on each entry.
     _ = _ := by
       rw [feedback_hat_stein S ρ P hρ k Φ hd hp hu i, mul_sum]

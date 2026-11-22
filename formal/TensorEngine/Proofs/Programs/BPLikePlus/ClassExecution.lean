@@ -14,6 +14,10 @@ open Programs
 variable {C : Type} [DecidableEq C] {S : Spec C} {D T : ℕ} (E : ClassSeeds S D T)
 
 open scoped Classical in
+private def sampleWeight (N : C → ℕ) (q : E.Sample N) (i : WIdx S N) : ℝ :=
+  if h : ∀ s : Fin D, i.1 ≠ S.mat s then q.2 ⟨i, h⟩ else 0
+
+open scoped Classical in
 /-- Actual input slots read sampled vectors, and every subsequent instruction executes the original dense primitive. -/
 def run (N : C → ℕ) (q : E.Sample N) : (k : ℕ) → Fin k → ℕ → ℝ
   | 0 => Fin.elim0
@@ -22,7 +26,7 @@ def run (N : C → ℕ) (q : E.Sample N) : (k : ℕ) → Fin k → ℕ → ℝ
     Fin.snoc G (if hk : k < D then
       let s := E.slot.symm ⟨k, hk⟩
       eg (fun j => q.1 s.1 j s.2)
-    else next E.body N (fun i => if h : ∀ s : Fin D, i.1 ≠ S.mat s then q.2 ⟨i, h⟩ else 0) G)
+    else next E.body N (E.sampleWeight N q) G)
 
 theorem run_cast (N : C → ℕ) (q : E.Sample N) {b k : ℕ} (hb : b ≤ k) (i : Fin b) :
     E.run N q k (Fin.castLE hb i) = E.run N q b i := by
@@ -38,6 +42,7 @@ def moment (N : C → ℕ) (q : E.Sample N) (b : ℕ) : ℝ :=
 def average (N : C → ℕ) (q : E.Sample N) (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) : ℝ :=
   empiricalAverage S N (E.run N q T) c (f (fun b => E.moment N q b))
 
+open scoped Matrix MatrixOrder in
 private theorem history_decode_of_suffix (N : C → ℕ) (W : WIdx S N → ℝ) {k : ℕ} (hd : D ≤ k)
     (hsuffix : ∀ i : Fin k, D ≤ i.val → E.run N (E.sample N W) k i = execute E.encoded N W k i)
     (c : C) (j : Fin (N c)) :
@@ -74,8 +79,13 @@ private theorem history_decode_of_suffix (N : C → ℕ) (W : WIdx S N → ℝ) 
             E.run_cast N (E.sample N W) i.isLt (Fin.last i.val)
           _ = _ := by rw [run, Fin.snoc_last, dif_pos hi]
       rw [if_pos (hclass s), if_pos rfl, hrun]
-      simp_rw [hraw]
-      simp only [eg, dif_pos j.isLt, sample, Pi.add_apply, Matrix.mulVec, dotProduct]
+      rw [eg, dite_eq_left j.isLt]
+      -- Apply the same affine coordinate to the sampled and executed seed rows.
+      let a := E.slot.symm s
+      let affine (v : Fin (E.dim a.1) → ℝ) : ℝ := (E.mean a.1 + CFC.sqrt (E.cov a.1) *ᵥ v) a.2
+      change affine (E.rawRows N W a.1 j) =
+        affine (fun l => eg (history S a.1 (H k) j) (E.slot ⟨a.1, l⟩))
+      exact congrArg affine (funext fun l => (hraw l).symm)
     · have hother : S.outputClass i.val ≠ c := fun h => hc ((hclass s).symm.trans h)
       rw [if_neg hother, if_neg hc]
   · rw [decode, dif_neg hi]
@@ -117,14 +127,17 @@ theorem execute_decode (N : C → ℕ) (W : WIdx S N → ℝ) :
         exact (moments_congr E.body N (G k) (G b.val) b.val b.isLt.le le_rfl
           (fun t => E.run_cast N q b.isLt.le t)).trans (ih b.val b.isLt (b.isLt.le.trans hk)).2.1
       refine ⟨row, ?_, ?_⟩
-      · rw [moment, moments, dite_eq_left le_rfl, outMoment_eq]
-        apply congrArg (fun x : ℝ => x / (N (S.momentClass k) : ℝ))
-        apply Finset.sum_congr rfl
-        intro j _
-        change (if k < D then 0 else S.ψ k (fun b => moments E.body N (G k) b)
+      · -- Expand the encoded read with its own matrix index type.
+        refine Eq.trans ?_ (outMoment_eq E.encoded N W k).symm
+        rw [moment, moments, dite_eq_left le_rfl]
+        -- Both reads average over the same moment class, including when its width is zero.
+        let avg (u : Fin (N (S.momentClass k)) → ℝ) : ℝ := (∑ j, u j) / (N (S.momentClass k) : ℝ)
+        change avg (fun j => if k < D then 0 else S.ψ k (fun b => moments E.body N (G k) b)
             (history S (S.momentClass k) (G k) j)) =
-          (if k < D then 0 else S.ψ k (fun b => outMoment E.encoded N W b)
+          avg (fun j => if k < D then 0 else S.ψ k (fun b => outMoment E.encoded N W b)
             (E.decode (S.momentClass k) (history S (S.momentClass k) (H k) j)))
+        apply congrArg avg
+        funext j
         by_cases h : k < D
         · simp only [if_pos h]
         · simp only [if_neg h, regs, row (Nat.le_of_not_gt h) (S.momentClass k) j]
@@ -137,14 +150,16 @@ theorem execute_decode (N : C → ℕ) (W : WIdx S N → ℝ) :
             E.body.σ k * (if k < D then 1 else S.φ k (fun b => outMoment E.encoded N W b)
               (E.decode (S.inputClass k) (history S (S.inputClass k) (H k) j)))
           simp only [if_neg hnot, regs, row hd (S.inputClass k) j]
-        let weights : WIdx S N → ℝ := fun i => if h : ∀ s : Fin D, i.1 ≠ S.mat s then q.2 ⟨i, h⟩ else 0
         -- Every entry of this matrix belongs to the complementary weight sample.
-        have hmat : matrix E.body weights (E.body.mat k) = matrix E.encoded W (E.encoded.mat k) := by
+        have hmat : matrix E.body (E.sampleWeight N q) (E.body.mat k) =
+            matrix E.encoded W (E.encoded.mat k) := by
           funext i j
-          change (if h : ∀ s : Fin D, S.mat k ≠ S.mat s then W ⟨S.mat k, i, j⟩ else 0) = W ⟨S.mat k, i, j⟩
-          exact dif_pos (E.reserved ⟨k, ht⟩ hd)
+          change E.sampleWeight N q ⟨S.mat k, i, j⟩ = W ⟨S.mat k, i, j⟩
+          unfold sampleWeight
+          exact dite_eq_left (E.reserved ⟨k, ht⟩ hd)
         calc
-          _ = next E.body N weights (G k) := by simp only [G, run, Fin.snoc_last, dif_neg hnot, weights]
+          _ = next E.body N (E.sampleWeight N q) (G k) := by
+            simp only [G, run, Fin.snoc_last, dif_neg hnot]
           _ = next E.encoded N W (H k) := by
             unfold next
             simp only [hmat]
@@ -154,11 +169,13 @@ theorem execute_decode (N : C → ℕ) (W : WIdx S N → ℝ) :
             · simp only [if_pos ho]
               refine congrArg (fun v => eg (Ops.linearT (factor S N (S.mat k)) (matrix S W (S.mat k)) v)) ?_
               funext i
-              exact hin ⟨i.val, by simpa only [Spec.inputClass, if_pos ho] using i.isLt⟩
+              have hi : i.val < N (S.target (S.mat k)) := i.isLt
+              exact hin ⟨i.val, by simpa only [Spec.inputClass, if_pos ho] using hi⟩
             · simp only [if_neg ho]
               refine congrArg (fun v => eg (Ops.linear (factor S N (S.mat k)) (matrix S W (S.mat k)) v)) ?_
               funext i
-              exact hin ⟨i.val, by simpa only [Spec.inputClass, if_neg ho] using i.isLt⟩
+              have hi : i.val < N (S.source (S.mat k)) := i.isLt
+              exact hin ⟨i.val, by simpa only [Spec.inputClass, if_neg ho] using hi⟩
   exact ⟨fun k hd hk => (stages k hk).1 hd, fun b hb => (stages b hb).2.1⟩
 
 open GenX in
@@ -256,8 +273,11 @@ private theorem sample_reflect [Fintype C] (rd : Fin S.M → Bool) (hBP : E.BPLi
       simp [input, encoded, body, s.isLt]
     have row (U : WIdx S N → ℝ) : execute E.encoded N U D s a =
         eg (Ops.linear (factor S N (S.mat s)) (matrix S U (S.mat s)) (fun _ => 1)) a := by
+      -- The encoding inherits the original matrix and its fan-in.
+      change execute E.encoded N U D s a = eg (Ops.linear (factor E.encoded N (E.encoded.mat s))
+        (matrix E.encoded U (E.encoded.mat s)) (fun _ => 1)) a
       rw [execute_at E.encoded N U s]
-      simp [next, ht, hx]
+      simp only [next, ht, Bool.false_eq_true, if_false, hx]
     rw [row (S.reflectReadouts rd W), row W]
     by_cases ha : a < N (S.target (S.mat s)) <;> cases hr : rd (S.mat s) <;>
       simp [eg, ha, Ops.linear_apply, matrix, Spec.reflectReadouts, hr, pm, Finset.sum_neg_distrib]
@@ -302,9 +322,11 @@ private theorem input_sample (N : C → ℕ) (W : WIdx S N → ℝ)
           (fun t => E.run_cast N q b.isLt.le t)
       _ = _ := hm b (b.isLt.le.trans hk)
   rw [input_execute E.encoded N W, input, hreg]
-  simpa only [body, encoded, if_neg (Nat.not_lt_of_ge hD)] using
-    congrArg (fun u => S.σ k * S.φ k (fun b : Fin k => outMoment E.encoded N W b) u)
-      (hrow k hD hk (S.inputClass k) j)
+  -- With the registers fixed, the encoded input applies the body's read to the decoded row.
+  let read (u : Fin k → ℝ) : ℝ := E.body.σ k * E.body.φ k (fun b => outMoment E.encoded N W b) u
+  change read (history S (S.inputClass k) (E.run N q k) j) =
+    read (E.decode (S.inputClass k) (history S (S.inputClass k) (execute E.encoded N W k) j))
+  exact congrArg read (hrow k hD hk (S.inputClass k) j)
 
 /-- The Gaussian readout reflection lifts semantic BP parity to the fresh-matrix execution. -/
 theorem encoded_bplike [Fintype C] {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.body T L p)
@@ -399,10 +421,8 @@ theorem measurable_average {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.body T L
       (hx : ∀ j, Measurable fun q => x q j) : Measurable (fun q => eg (x q) i) :=
     (Programs.continuous_eg (k := a) i).measurable.comp (measurable_pi_iff.2 hx)
   -- Only entries outside the reserved seed labels are read from the weight sample.
-  let W (q : E.Sample N) (z : WIdx S N) : ℝ :=
-    if h : ∀ s : Fin D, z.1 ≠ S.mat s then q.2 ⟨z, h⟩ else 0
-  have hW (z : WIdx S N) : Measurable (fun q => W q z) := by
-    unfold W
+  have hW (z : WIdx S N) : Measurable (fun q => E.sampleWeight N q z) := by
+    unfold sampleWeight
     split_ifs with h
     · exact (measurable_pi_apply (⟨z, h⟩ : Weight (S := S) (D := D) N)).comp measurable_snd
     · exact measurable_const
@@ -424,7 +444,6 @@ theorem measurable_average {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.body T L
           exact (measurable_pi_apply s.2).comp ((measurable_pi_apply j).comp
             ((measurable_pi_apply s.1).comp measurable_fst))
         · simp only [dif_neg hseed]
-          change Measurable (fun q => next E.body N (W q) (E.run N q k) i)
           have hI (j : ℕ) : Measurable (fun q => input E.body N (E.run N q k) j) :=
             (P.continuous_input hkT).measurable.comp
               ((measurable_pi_iff.2 fun b : Fin k =>
