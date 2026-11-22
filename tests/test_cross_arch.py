@@ -6,7 +6,6 @@ from fractions import Fraction
 import pytest
 import torch
 
-from experiments.demos.architecture_part import data_law
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.calculus import Chain, Sphere
 from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
@@ -22,28 +21,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
 from tests.cached import cache
 from tests.cross_arch_gpt import GPT_BASE, _gpt
-
-
-def _kappa(model) -> dict:
-    """Matching tests: kappa's Monte Carlo at its cheapest (`tests/test_tp_kappa.py`) on a skewed target law."""
-    return {"replicas": 2, "virtual": 8, "data": data_law(model)}
-
-
-def _model_from_setup(setup, base, depth=None):
-    return GraphModel(*setup, Shape(base, _ratios_of({"width": 1.0}), depth or {}))
-
-
-def _model(graph, base, depth=None):
-    derivation = derive_for(graph, ADAM)
-    return _model_from_setup((graph, derivation, parameterize(derivation, ADAM)), base, depth)
-
-
-def _part_for_models(source, target, batch=2, seq_len=8):
-    return architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=batch, seq_len=seq_len, **_kappa(source))
-
-
-def _part(source, target, base, batch=2, seq_len=8, depth=None):
-    return _part_for_models(_model(source, base, depth), _model(target, base, depth), batch, seq_len)
+from tests.cross_arch_matching import _kappa, _model, _model_from_setup, _part, _part_for_models
 
 
 def _readout(added: bool = False, second: bool = False, factor: float | None = None) -> Graph:

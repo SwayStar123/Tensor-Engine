@@ -5,7 +5,7 @@ from tensor_engine import Graph
 from tensor_engine.assumptions import FACTORISED_RATE_SPLIT
 from tensor_engine.roles import factor_chains
 from tests.cross_arch_gpt import GPT_BASE
-from tests.test_cross_arch import _model_from_setup, _part, _part_for_models
+from tests.cross_arch_matching import _model_from_setup, _part, _part_for_models
 
 
 @pytest.mark.parametrize("factorised", ["target", "source"])
