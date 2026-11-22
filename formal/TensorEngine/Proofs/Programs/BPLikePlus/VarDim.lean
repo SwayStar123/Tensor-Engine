@@ -1,10 +1,10 @@
 import Mathlib.Probability.HasLaw
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.GaussianMatrix
-import TensorEngine.Proofs.Programs.BPLikePlus.Yang
 import TensorEngine.Proofs.Programs.BPLikePlus.Parity
+import TensorEngine.Proofs.Programs.BPLikePlus.Yang
 import TensorEngine.Proofs.Programs.Initial.Defs
-import TensorEngine.Proofs.TransposeBounds.Limit
+import TensorEngine.Proofs.VardimPL.FrozenGap
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 open scoped MatrixOrder Matrix

@@ -1,7 +1,7 @@
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
 import TensorEngine.Proofs.TransposeBounds.Limit
-import TensorEngine.Proofs.VardimPL.PlusMaster
 import TensorEngine.Proofs.VardimPL.LawStability
+import TensorEngine.Proofs.VardimPL.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 open scoped Matrix MatrixOrder

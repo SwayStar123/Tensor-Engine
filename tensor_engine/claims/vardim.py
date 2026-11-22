@@ -17,6 +17,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimPL.PlusWitness",
     "TensorEngine.Proofs.Blocks.CDCFrozen",
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
+    "TensorEngine.Proofs.Programs.BPLikePlus.ClassCovariance",
     "TensorEngine.Proofs.Programs.BPLikePlus.ClassTests",
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
 )

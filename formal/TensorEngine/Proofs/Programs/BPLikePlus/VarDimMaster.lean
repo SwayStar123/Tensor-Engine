@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.BPLikePlus.ClassCovariance
 import TensorEngine.Proofs.Programs.BPLikePlus.ClassTests
 
 open MeasureTheory ProbabilityTheory Filter Topology

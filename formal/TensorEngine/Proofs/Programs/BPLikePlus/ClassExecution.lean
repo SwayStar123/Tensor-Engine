@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Limits.PLMono
 import TensorEngine.Proofs.Programs.BPLikePlus.Initial
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDim
 import TensorEngine.Proofs.Programs.Initial.BPLike

@@ -1,8 +1,6 @@
 import TensorEngine.Proofs.CLT.FirstLayer
 import TensorEngine.Proofs.Programs.BPLikePlus.Yang
-import TensorEngine.Proofs.Programs.General.X.MStein
 import TensorEngine.Proofs.Programs.Measurable.GaussStein
-import TensorEngine.Proofs.Programs.Stein
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix MatrixOrder

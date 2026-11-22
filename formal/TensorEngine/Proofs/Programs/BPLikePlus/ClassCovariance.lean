@@ -1,8 +1,7 @@
 import Mathlib.Algebra.Module.Projective
 import Mathlib.LinearAlgebra.Basis.VectorSpace
-import TensorEngine.Proofs.Blocks.GaussRows
-import TensorEngine.Proofs.CLT.GaussianMatrix
-import TensorEngine.Proofs.Programs.BPLikePlus.ClassExecution
+import TensorEngine.Proofs.Programs.BPLikePlus.Initial
+import TensorEngine.Proofs.Programs.BPLikePlus.VarDim
 
 open MeasureTheory ProbabilityTheory
 open scoped Matrix MatrixOrder

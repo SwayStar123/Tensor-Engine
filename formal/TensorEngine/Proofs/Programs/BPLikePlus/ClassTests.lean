@@ -1,8 +1,5 @@
-import TensorEngine.Proofs.Blocks.GaussRows
-import TensorEngine.Proofs.CLT.GaussianMatrix
-import TensorEngine.Proofs.Programs.BPLikePlus.ClassCovariance
+import TensorEngine.Proofs.Programs.BPLikePlus.ClassExecution
 import TensorEngine.Proofs.Programs.BPLikePlus.Widths
-import TensorEngine.Proofs.Programs.General.X.MlpStep
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped Matrix MatrixOrder
