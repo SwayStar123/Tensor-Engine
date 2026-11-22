@@ -10,8 +10,6 @@ namespace TensorEngine
 #print axioms tp4_mup_literal_counterexample_identity_holds
 #print axioms tp4_ntp_characterization_identity_holds
 #print axioms tp4_uniform_characterization_identity_holds
-#print axioms tp4_exponent_dichotomy_identity_holds
-#print axioms tp4_init_cost_of_r_zero_identity_holds
 #print axioms tp4_standard_positive_rate_identity_holds
 #print axioms tp4_standard_one_layer_table_identity_holds
 #print axioms tp4_single_layer_shift_counterexample_identity_holds
@@ -24,7 +22,6 @@ namespace TensorEngine
 #print axioms tp4_uniform_exposed_edge_identity_holds
 #print axioms tp4_mup_ntp_vertices_identity_holds
 #print axioms tp4_certified_mup_identity_holds
-#print axioms tp4_certified_fully_maximal_identity_holds
 #print axioms tp4_certified_optimum_identity_holds
 #print axioms tp4_certified_gauges_vs_tp4_identity_holds
 #print axioms tp4_feasible_without_max_init_identity_holds
