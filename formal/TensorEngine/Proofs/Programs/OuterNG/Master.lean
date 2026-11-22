@@ -134,14 +134,13 @@ theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
     have hw := Real.rpow_pos_of_pos hn' ((1 / 2 : ℝ) - ε)
     change |(n : ℝ) ^ ((1 / 2 : ℝ) - ε) * b n| < δ / 2 at h
     rw [abs_mul, abs_of_nonneg hw.le] at h
-    apply (mul_lt_mul_iff_right₀ hw).mp
-    calc
-      _ = (n : ℝ) ^ ((1 / 2 : ℝ) - ε) * |b n| := mul_comm _ _
-      _ < δ / 2 := h
-      _ = _ := by
-        rw [mul_assoc, ← Real.rpow_add hn']
-        rw [show -(1 / 2 : ℝ) + ε + ((1 / 2 : ℝ) - ε) = 0 by ring,
-          Real.rpow_zero, mul_one]
+    have hprod : δ / 2 * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) * (n : ℝ) ^ ((1 / 2 : ℝ) - ε) = δ / 2 := by
+      rw [mul_assoc, ← Real.rpow_add hn', show -(1 / 2 : ℝ) + ε + ((1 / 2 : ℝ) - ε) = 0 by ring,
+        Real.rpow_zero, mul_one]
+    by_contra hcon
+    have hge := mul_le_mul_of_nonneg_right (not_lt.mp hcon) hw.le
+    rw [hprod] at hge
+    linarith only [hge, h, mul_comm ((n : ℝ) ^ ((1 / 2 : ℝ) - ε)) |b n|]
   let A : ℝ := |B| * (2 + 2 * ‖c₀‖) ^ D
   refine ⟨A, U, fun n => (hSm n).add measurable_const, ?_, ?_, ?_⟩
   · intro ε hε δ hδ
@@ -187,10 +186,11 @@ theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
         dsimp only [b]
         ring
       _ ≤ F n c x + |m n c - m n c₀| + |b n| :=
-        (abs_add_le _ _).trans (add_le_add_right (abs_add_le _ _) _)
+        (abs_add_le _ _).trans ((add_le_add_iff_right _).2 (abs_add_le _ _))
       _ ≤ _ := by
+        have hcenter' : F n c x ≤ S n x := hcenter
         rw [hU, abs_of_nonneg (hS₀ n x)]
-        exact (add_le_add_right (add_le_add hcenter hmean) _).trans_eq (by ring)
+        linarith only [hcenter', hmean]
 
 section WidthLaws
 
@@ -285,7 +285,7 @@ private lemma one_add_moment {T : Type*} [MeasurableSpace T] {ν : Measure T}
     _ ≤ _ := by
       rw [integral_const_mul, integral_add hconst hi]
       simp only [integral_const, probReal_univ, smul_eq_mul, one_mul]
-      exact mul_le_mul_of_nonneg_left (add_le_add_left hC 1) (by positivity)
+      exact mul_le_mul_of_nonneg_left (by linarith only [hC]) (by positivity)
 
 /-- Uniform integrability at a random scalar input follows from the global polynomial envelope. -/
 theorem readout_moment_bound (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
@@ -316,7 +316,7 @@ theorem readout_moment_bound (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmoo
     calc
       |m n 0| = |(m n 0 - m 0 0) + m 0 0| := by rw [sub_add_cancel]
       _ ≤ |m n 0 - m 0 0| + |m 0 0| := abs_add_le _ _
-      _ ≤ Q := add_le_add_right (hd.trans (le_abs_self _)) _
+      _ ≤ Q := (add_le_add_iff_right _).2 (hd.trans (le_abs_self _))
   let L := max D (J + 1)
   let H := 1 + Q + |B|
   have hH : 0 ≤ H := add_nonneg (add_nonneg zero_le_one hQ) (abs_nonneg _)
@@ -349,7 +349,7 @@ theorem readout_moment_bound (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmoo
         congr 1
         ring
       _ ≤ |P.avg f c x - m n c| + |m n c - m n 0| + |m n 0| :=
-        (abs_add_le _ _).trans (add_le_add_right (abs_add_le _ _) _)
+        (abs_add_le _ _).trans ((add_le_add_iff_right _).2 (abs_add_le _ _))
       _ ≤ |Z n x| * t ^ L + |B| * t ^ L + Q * t ^ L :=
         add_le_add (add_le_add hcenter hmean) ((hm₀ n).trans (le_mul_of_one_le_right hQ hp))
       _ = (|Z n x| + |B| + Q) * t ^ L := by ring
@@ -398,11 +398,14 @@ theorem readout_moment_bound (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmoo
               Nat.mul_comm k 2, Nat.mul_comm L (2 * k)]
     have hinput : AEMeasurable (fun ω => ((X n ω, θ n ω) : VectorInput M V d n)) (μ n) :=
       (hX n).measurable.aemeasurable.prodMk (hm n)
+    have hread := measurable_readout (K := K) P hf.1.continuous n
     have hy : AEMeasurable (fun ω => P.avg f (θ n ω) (X n ω)) (μ n) :=
-      (measurable_readout P hf.1.continuous n).comp_aemeasurable hinput
-    refine ⟨hG.mono' (hy.abs.pow_const k).aestronglyMeasurable (ae_of_all _ fun ω => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (abs_nonneg _) _)]
-      exact hle ω), ?_⟩
+      hread.comp_aemeasurable (f := fun ω => ((X n ω, θ n ω) : VectorInput M V d n)) hinput
+    have hmeas : AEStronglyMeasurable (fun ω => |P.avg f (θ n ω) (X n ω)| ^ k) (μ n) :=
+      (hy.abs.pow_const k).aestronglyMeasurable
+    refine ⟨hG.mono' hmeas (ae_of_all _ fun ω => ?_), ?_⟩
+    · rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (abs_nonneg _) _)]
+      exact hle ω
     calc
       _ ≤ ∫ ω, G ω ∂μ n :=
         integral_mono_of_nonneg (ae_of_all _ fun ω => pow_nonneg (abs_nonneg _) _) hG (ae_of_all _ hle)
