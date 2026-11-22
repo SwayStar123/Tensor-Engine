@@ -4,6 +4,7 @@ import Mathlib.MeasureTheory.Measure.WithDensity
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Topology.ContinuousMap.Weierstrass
 import TensorEngine.Proofs.Programs.Defs
+import TensorEngine.Proofs.StepConstants.Wishart
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology
@@ -54,18 +55,53 @@ def SquareDraw.weight {P : Measure Ω} {M : ℕ} (X : SquareDraw P M)
 /-- The finite spectral theorem converts a power trace into an ESD moment [R:21]. -/
 theorem moment_esd {n : ℕ} {A : Square n} (hA : A.IsHermitian) (k : ℕ) :
     moment (esd hA) k = normalizedTrace (A ^ k) := by
-  sorry
+  have htrace : (A ^ k).trace = ∑ i : Fin n, hA.eigenvalues i ^ k := by
+    calc
+      (A ^ k).trace = (Matrix.diagonal (RCLike.ofReal ∘ hA.eigenvalues) ^ k).trace := by
+        conv_lhs => rw [hA.spectral_theorem]
+        rw [← map_pow, Unitary.conjStarAlgAut_apply, Matrix.trace_mul_cycle,
+          Unitary.coe_star_mul_self, one_mul]
+      _ = _ := by
+        simp only [Matrix.diagonal_pow, Matrix.trace_diagonal, Pi.pow_apply,
+          RCLike.ofReal_real_eq_id, Function.id_comp]
+  have hdirac (i : Fin n) (_ : i ∈ Finset.univ) :
+      Integrable (fun x : ℝ => x ^ k) (Measure.dirac (hA.eigenvalues i)) :=
+    integrable_dirac (by simp)
+  change (∫ x : ℝ, x ^ k ∂(esd hA)) = normalizedTrace (A ^ k)
+  unfold esd normalizedTrace
+  rw [integral_smul_measure, integral_finsetSum_measure hdirac]
+  simp only [integral_dirac, ENNReal.toReal_inv, ENNReal.toReal_natCast, smul_eq_mul, htrace,
+    div_eq_inv_mul]
 
 /-- A finite spectral law assigns full mass to every set containing its listed eigenvalues [J:14–15]. -/
 theorem ae_esd_of_eigenvalues {n : ℕ} {A : Square n} (hA : A.IsHermitian)
     {p : ℝ → Prop} (h : ∀ i, p (hA.eigenvalues i)) : ∀ᵐ x ∂(esd hA), p x := by
-  sorry
+  unfold esd
+  refine Measure.ae_smul_measure (ae_finsetSum_measure_iff.2 ?_) ((n : ENNReal)⁻¹)
+  intro i _
+  rw [ae_dirac_eq]
+  exact eventually_pure.2 (h i)
 
 /-- Integrating over a fresh standard Gaussian probe computes a trace [S:51–54]. -/
 theorem gaussian_probe_trace {n : ℕ} (A : Square n) :
     (∫ z : Fin n → ℝ, (∑ i, z i * (A.mulVec z i)) / n ∂(Programs.stdPi n)) =
       normalizedTrace A := by
-  sorry
+  letI : MeasureSpace (Fin n → ℝ) := ⟨Programs.stdPi n⟩
+  letI : IsProbabilityMeasure (volume : Measure (Fin n → ℝ)) :=
+    inferInstanceAs (IsProbabilityMeasure (Programs.stdPi n))
+  have hZ : AdamPositions.StdNoise (fun (i : Fin n) (z : Fin n → ℝ) => z i) := by
+    refine ⟨?_, ?_⟩
+    · exact iIndepFun_pi (μ := fun _ : Fin n => gaussianReal 0 1) (X := fun _ => id)
+        (fun _ => aemeasurable_id)
+    · exact fun i => (measurePreserving_eval (fun _ : Fin n => gaussianReal 0 1) i).hasLaw
+  have hquad : (∫ z : Fin n → ℝ, ∑ i : Fin n, ∑ j : Fin n, z i * A i j * z j
+      ∂(Programs.stdPi n)) = A.trace :=
+    StepConstants.quad_mean hZ (fun i j => A i j)
+  have hexpand (z : Fin n → ℝ) :
+      (∑ i, z i * (A.mulVec z i)) = ∑ i, ∑ j, z i * A i j * z j := by
+    simp only [Matrix.mulVec, dotProduct, Finset.mul_sum, mul_assoc]
+  simp_rw [hexpand]
+  rw [integral_div, hquad, normalizedTrace]
 
 /-- Outside the unit interval, one power dominates all the monomials of a polynomial. -/
 private theorem abs_eval_le_power (p : Polynomial ℝ) {y : ℝ} (hy : 1 ≤ |y|)
