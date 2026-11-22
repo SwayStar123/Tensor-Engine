@@ -107,20 +107,20 @@ def initial (p : AbcdParam (H+1)) (z : Draw H d n) : Weights H d n :=
 
 /-- History of physical weights, with decay applied once per step [eqn:abcdupdate, eq:update_eqn_grad_clip]. -/
 def history (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
-    (R : Routine H B) (λwd : ℝ) (ν : Divisor H d) (z : Draw H d n) :
+    (R : Routine H B) (lwd : ℝ) (ν : Divisor H d) (z : Draw H d n) :
     (t : ℕ) → Fin (t+1) → Weights H d n
   | 0 => fun _ => initial p z
   | t+1 =>
-    let past := history p φ ξ R λwd ν z t
+    let past := history p φ ξ R lwd ν z t
     let W := past (Fin.last t)
     let u := rawUpdate p φ ξ R t past
     let w := fun e : Edge H d n => (n : ℝ) ^ (p.a e.layer) * W e
-    Fin.snoc past (fun e => (1-λwd) * W e -
+    Fin.snoc past (fun e => (1-lwd) * W e -
       R.η * (n : ℝ) ^ (-(p.a e.layer + p.c e.layer)) * u e / ν n t w u e.layer)
 
 def trained (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
-    (R : Routine H B) (λwd : ℝ) (ν : Divisor H d) (t : ℕ) (z : Draw H d n) :=
-  history p φ ξ R λwd ν z t (Fin.last t)
+    (R : Routine H B) (lwd : ℝ) (ν : Divisor H d) (t : ℕ) (z : Draw H d n) :=
+  history p φ ξ R lwd ν z t (Fin.last t)
 
 /-- All physical tensors agree on the same primitive draws [stmt:SGDsymmetry]. -/
 theorem history_shift (p : AbcdParam (H+1)) (θ : Layer H → ℝ) (φ : ℝ → ℝ)

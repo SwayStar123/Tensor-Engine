@@ -50,7 +50,7 @@ def baseTangent {n T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (�
 def contraction {n T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B) (ρ : ℝ)
     (s : ℕ) (χ : Fin (s+1) → Rows B) (i : Site T B) (l : Layer H) (z : Draw H d n) : ℝ :=
   layerSum (fun e => baseTangent φ ξ ρ z e i *
-    response R.Q l s χ (baseTangent φ ξ ρ z e)) l / (n : ℝ) ^ (2 * countExponent l)
+    response R.Q l s χ (baseTangent (T := T) φ ξ ρ z e)) l / (n : ℝ) ^ (2 * countExponent l)
 
 def SitePL {T B : ℕ} (F : SiteValues T B → ℝ) : Prop :=
   ∃ C p, Limits.PLn F C p

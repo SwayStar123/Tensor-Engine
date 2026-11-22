@@ -51,8 +51,8 @@ theorem effective_step (mode : Rule H) (p : AbcdParam (H+1)) (l : Layer H)
   sorry
 
 /-- Converting the optimizer group's decay coefficient gives the TP4b per-step shrink [TP4b:2341]. -/
-theorem coupled_decay_scale (c : ℝ) (n : ℕ) (hn : 0 < n) (η λwd : ℝ) (hη : η ≠ 0) :
-    (η * (n : ℝ) ^ (-c)) * (λwd / η * (n : ℝ) ^ c) = λwd := by
+theorem coupled_decay_scale (c : ℝ) (n : ℕ) (hn : 0 < n) (η lwd : ℝ) (hη : η ≠ 0) :
+    (η * (n : ℝ) ^ (-c)) * (lwd / η * (n : ℝ) ^ c) = lwd := by
   sorry
 
 /-- The engine's default radius sets q = 0 in its certified coupled decay exponent [TP4b:2336–2344]. -/

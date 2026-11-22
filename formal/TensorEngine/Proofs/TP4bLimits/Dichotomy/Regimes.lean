@@ -86,7 +86,7 @@ def movement (post kernel : Bool) (S : Schedule B) (t : ℕ) (l : Fin (H+1)) : O
     let x := E.feature post l (E.weights p S t z)
     let x₀ := E.feature post l (initial p z)
     if kernel then ∑ a, ∑ b,
-      ((∑ i, x i a * x i b - x₀ i a * x₀ i b) / n) ^ 2
+      ((∑ i, (x i a * x i b - x₀ i a * x₀ i b)) / n) ^ 2
     else (∑ i, ∑ a, (x i a - x₀ i a) ^ 2) / ((n : ℝ) * B)
 
 def gradSize (S : Schedule B) (t : ℕ) (l : Layer H) : Observable H d :=
