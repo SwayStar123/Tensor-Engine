@@ -32,13 +32,94 @@ variable {L : ℕ} [hL : NeZero L]
 theorem pseudostable_iff_poly (p : AbcParam L) :
     p.Pseudostable ↔ (∀ i : Fin L, p.initCost i.castSucc = (1 - firstIndicator i) / 2) ∧
       coords p ∈ poly L := by
-  sorry
+  let s : ℝ := p.initCost (Fin.last L)
+  let y : ℝ := p.stepCost (Fin.last L)
+  have hr (t : ℝ) : t ≤ p.r ↔ ∀ i : Fin L, t ≤ s + p.bodyCost i ∧ t ≤ y + p.bodyCost i := by
+    unfold r
+    rw [Finset.le_inf'_iff]
+    constructor
+    · intro h i
+      have hi : t ≤ min s y + p.bodyCost i := h i (Finset.mem_univ i)
+      exact ⟨by linarith only [hi, min_le_left s y], by linarith only [hi, min_le_right s y]⟩
+    · intro h i _
+      obtain ⟨hiS, hiY⟩ := h i
+      have hm : t - p.bodyCost i ≤ min s y :=
+        le_min (by linarith only [hiS]) (by linarith only [hiY])
+      change t ≤ min s y + p.bodyCost i
+      linarith only [hm]
+  change ((∀ i : Fin L, p.initCost i.castSucc = (1 - firstIndicator i) / 2) ∧ 1 / 2 ≤ s) ∧
+      0 ≤ p.r ∧ 1 ≤ y ∧ 1 ≤ s + p.r ↔
+    (∀ i : Fin L, p.initCost i.castSucc = (1 - firstIndicator i) / 2) ∧
+      1 / 2 ≤ s ∧ 1 ≤ y ∧ ∀ i : Fin L, 0 ≤ s + p.bodyCost i ∧
+        0 ≤ y + p.bodyCost i ∧ 1 ≤ 2 * s + p.bodyCost i
+  constructor
+  · rintro ⟨⟨hinit, hs⟩, hbody, hy, hlogit⟩
+    have hf : 1 - s ≤ p.r := by linarith only [hlogit]
+    refine ⟨hinit, hs, hy, fun i => ?_⟩
+    obtain ⟨hiS, hiY⟩ := (hr 0).mp hbody i
+    have hiF := ((hr (1 - s)).mp hf i).1
+    exact ⟨hiS, hiY, by linarith only [hiF]⟩
+  · rintro ⟨hinit, hs, hy, hrows⟩
+    have hbody : 0 ≤ p.r := (hr 0).mpr fun i => ⟨(hrows i).1, (hrows i).2.1⟩
+    have hf : 1 - s ≤ p.r := (hr (1 - s)).mpr fun i => by
+      obtain ⟨hiS, _, hiF⟩ := hrows i
+      exact ⟨by linarith only [hiF], by linarith only [hiS, hy]⟩
+    exact ⟨⟨hinit, hs⟩, hbody, hy, by linarith only [hf]⟩
 
 /-- The stable polyhedron in App. G is taken modulo stmt:SGDsymmetry [TP4:2502–2505]. -/
 theorem quotient_chart :
     (∀ p q : AbcParam L, p.Pseudostable → q.Pseudostable → (coords p = coords q ↔ SameOrbit p q)) ∧
     (∀ x ∈ poly L, ∃ p : AbcParam L, p.Pseudostable ∧ coords p = x) := by
-  sorry
+  constructor
+  · intro p q hp hq
+    constructor
+    · intro h
+      have hinitP := ((pseudostable_iff_poly p).mp hp).1
+      have hinitQ := ((pseudostable_iff_poly q).mp hq).1
+      apply (sameOrbit_iff_costs p q).mpr
+      constructor
+      · funext j
+        refine Fin.lastCases ?_ (fun i => ?_) j
+        · exact congrArg (fun z : Coord L => z.1) h
+        · exact (hinitP i).trans (hinitQ i).symm
+      · funext j
+        refine Fin.lastCases ?_ (fun i => ?_) j
+        · exact congrArg (fun z : Coord L => z.2.1) h
+        · have hd : p.bodyCost i = q.bodyCost i := congrArg (fun z : Coord L => z.2.2 i) h
+          unfold bodyCost at hd
+          linarith only [hd]
+    · intro h
+      obtain ⟨hinit, hstep⟩ := (sameOrbit_iff_costs p q).mp h
+      have hbody : p.bodyCost = q.bodyCost := by
+        funext i
+        unfold bodyCost
+        rw [hstep]
+      unfold coords
+      rw [hinit, hstep, hbody]
+  · intro x hx
+    let a : Fin (L + 1) → ℝ := Fin.lastCases (motive := fun _ => ℝ) (x.2.1 / 2)
+      (fun i => (x.2.2 i + 1 - firstIndicator i) / 2)
+    let b : Fin (L + 1) → ℝ := Fin.lastCases (motive := fun _ => ℝ) (x.1 - a (Fin.last L))
+      (fun i => (1 - firstIndicator i) / 2 - a i.castSucc)
+    let p : AbcParam L := ⟨a, b, 0⟩
+    have hinit (i : Fin L) : p.initCost i.castSucc = (1 - firstIndicator i) / 2 := by
+      simp only [initCost, p, b, Fin.lastCases_castSucc]
+      linarith only []
+    have hcoords : coords p = x := by
+      apply Prod.ext
+      · change p.initCost (Fin.last L) = x.1
+        simp only [initCost, p, b, Fin.lastCases_last]
+        linarith only []
+      · apply Prod.ext
+        · change p.stepCost (Fin.last L) = x.2.1
+          simp only [stepCost, p, a, Fin.lastCases_last]
+          linarith only []
+        · change p.bodyCost = x.2.2
+          funext i
+          simp only [bodyCost, stepCost, p, a, Fin.lastCases_castSucc]
+          linarith only []
+    refine ⟨p, (pseudostable_iff_poly p).mpr ⟨hinit, ?_⟩, hcoords⟩
+    rwa [hcoords]
 
 theorem poly_convex : Convex ℝ (poly L) := by
   sorry
