@@ -225,9 +225,9 @@ def _path_inside_region(path, region: ParameterRegion) -> bool:
 
 
 def _guard_forms(certificates) -> tuple[Affine, ...]:
-    """Every nonconstant guard of the certificates' regions (nonnegative, strict and equal): the cover splits on each."""
+    """Every nonconstant guard of the certificates' regions (nonnegative, strict, equal): the cover splits on each."""
     regions = [certificate.region for certificate in certificates]
-    return tuple(dict.fromkeys(form for region in regions for form in region.nonnegative + region.positive + region.equal
+    return tuple(dict.fromkeys(form for r in regions for form in r.nonnegative + r.positive + r.equal
                                if form[0] or any(form[1])))
 
 
