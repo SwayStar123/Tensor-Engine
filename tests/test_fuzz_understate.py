@@ -1,5 +1,5 @@
 """The one-sided under-statement fuzzer (experiments/fuzz/understate.py): its judge on synthetic slopes against its
-null, a deterministic hunt on fixed seeds with its pipeline stages checked, and (slow) its calibrated bands, held-out
+null, a deterministic hunt on fixed seeds with its pipeline stages checked, and (slow) its held-out
 false-positive rates and pipeline rate on the conformance cases at the confirmation window (`CONFIRM_SPAN`)."""
 import dataclasses
 import json
@@ -404,13 +404,7 @@ def test_a_crash_in_a_stage_is_recorded_not_raised(monkeypatch):
     assert lost["status"] == "crashed" and lost["seed"] == 0
 
 
-# ----- the calibrated bands and their held-out false-positive rates -----------------------------------------------
-
-@pytest.mark.slow
-def test_the_band_is_the_one_calibration_selects():
-    reselected = understate.reselect(understate.CONFIRM_SPAN)
-    assert reselected == CONFIRMATION, reselected
-
+# ----- held-out false-positive rates ------------------------------------------------------------------------------
 
 @pytest.mark.slow
 def test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds():

@@ -165,15 +165,17 @@ def window_runs(kinds: Sequence[str], span: float, seed_offset: int = 0) -> list
 
 
 def _window_task(args) -> dict[str, list[SlopeStat]]:
-    kind, span, seed_offset, judge = args
-    return {r.name: r.trusted_slopes(judge) for r in window_runs([kind], span, seed_offset)}
+    kind, span, seed_offset, judge, samples = args
+    return {r.name: r.trusted_slopes(judge, samples=None if samples is None else samples[r.name])
+            for r in window_runs([kind], span, seed_offset)}
 
 
 def window_stats(kinds: Sequence[str], span: float, seed_offset: int = 0, judge: gate.Gate | None = None,
-                 workers: int = 2) -> dict[str, list[SlopeStat]]:
+                 workers: int = 2, *, samples=None) -> dict[str, list[SlopeStat]]:
     """{run name: its stats (documented deviations removed)} of ``kinds`` at the window; sequential with a ``judge``."""
     stats: dict[str, list[SlopeStat]] = {}
-    for part in run._map(_window_task, [(k, span, seed_offset, judge) for k in kinds], workers):
+    tasks = [(k, span, seed_offset, judge, None if samples is None else samples[k]) for k in kinds]
+    for part in run._map(_window_task, tasks, workers):
         stats |= part
     return stats
 
@@ -193,10 +195,10 @@ def unmeasurable(stats: dict[str, list[SlopeStat]]) -> dict[str, str]:
     return {name: f"{s.quantity} {s.name}: {s.reason.split(' [')[0]}" for name, s in first.items()}
 
 
-def reselect(span: float, workers: int = 2) -> OneSided:
+def reselect(span: float, workers: int = 2, *, samples=None) -> OneSided:
     """The two bands `gate.calibrate` selects on the one-sided excesses over the runs of the calibration half of the
     conformance cases, measured at every look on the window to ``span`` (`unmeasurable` ones left out)."""
-    measured = window_stats(gate.split()[0], span, workers=workers)
+    measured = window_stats(gate.split()[0], span, workers=workers, samples=samples)
     left_out = unmeasurable(measured)
     stats = {n: s for n, s in measured.items() if n not in left_out}
     under, over = (gate.calibrate(stats, looks=gate.LOOKS, closed=closed) for closed in (growth, shrinkage))
@@ -215,7 +217,7 @@ def held_out_rates(judge: OneSided, span: float, seed_offset: int = gate.LOOKS[-
             for side in ("under", "over")} | {"left_out": left_out}
 
 
-# `reselect(CONFIRM_SPAN)`, checked by tests/test_fuzz_understate.py.
+# `reselect(CONFIRM_SPAN)`, checked by tests/test_fuzz_understate_calibration.py.
 _POOL_ZERO = "delta W_in: unexpected zero RMS"
 CONFIRMATION = OneSided(0.24, gate.ALPHA, _provenance(CONFIRM_SPAN, {"pool/compression/adam": _POOL_ZERO,
                                                                     "pool/compression/muon": _POOL_ZERO}),

@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,13 @@ def default_derivation_case():
     grid tests share."""
     from tests.derivation_grid import default_case
     return default_case
+
+
+@shared_build("tests.fuzz_calibration:payload", ("fuzz-calibration",))
+def fuzz_calibration(pytestconfig):
+    """Read the gate's fitted slopes or its raw measurements for the confirmation window."""
+    from tests.fuzz_calibration import read
+    return partial(read, run_root(pytestconfig))
 
 
 def guard() -> None:
@@ -125,7 +133,8 @@ class Prebuild:
         with os.fdopen(log, "wb") as out:
             self.process = subprocess.Popen(  # test-select: tests.prebuild_watchdog, the builders
                 [sys.executable, "-c", script], cwd=REPO, stdin=subprocess.PIPE, stdout=out,
-                stderr=subprocess.STDOUT, env=child_env(DISK_CACHE_ROOT=str(root), CORPUS_BUILD_WORKERS=str(workers)),
+                stderr=subprocess.STDOUT, env=child_env(DISK_CACHE_ROOT=str(root), CORPUS_BUILD_WORKERS=str(workers),
+                                                       PREBUILD_RUN_ROOT=str(run_root(self.config))),
                 **group)
 
     def stop(self) -> None:

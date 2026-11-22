@@ -138,9 +138,20 @@ class _Block:
     skipped: dict
 
 
-def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradient_scale, measure_kwargs) -> _Block:
-    _, rules, data, executed = validate.measure(graph, optimizer, axis, ratios, **{
+def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradient_scale, measure_kwargs,
+                   samples) -> _Block:
+    key = (step, seeds.start, seeds.stop)
+    prior = {} if samples is None else samples.get(key, {})
+    missing = tuple(r for r in ratios if r not in prior)
+    _, rules, data, executed = validate.measure(graph, optimizer, axis, missing, **{
         **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": step, "derivation": d})
+    if samples is not None:
+        samples[key] = prior | data
+    if prior:
+        data = {r: samples[key][r] for r in ratios}
+        _, x = validate.measurement_window(axis, ratios, measure_kwargs.get("seq", _MEASURE["seq"].default),
+                                            measure_kwargs.get("positions", _MEASURE["positions"].default))
+        executed = replace(executed, x=x)
     data, rejected = _clean(graph, data)
     checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
                                                                  executed, step=step)}
@@ -186,11 +197,10 @@ def judged(graph, optimizer, base: dict, base_depth: dict, **measure_kwargs):
 
 def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[float], looks: Sequence[int] = LOOKS,
            gate: Gate | None = None, steps: Sequence[int] = STEPS, base: dict | None = None,
-           base_depth: dict | None = None, gradient_scale="training", seed_offset: int = 0,
+           base_depth: dict | None = None, gradient_scale="training", seed_offset: int = 0, samples=None,
            **measure_kwargs) -> list[SlopeStat]:
-    """Every quantity of every step of ``steps`` at seeds ``seed_offset`` onwards, measured in blocks up to each of
-    ``looks``; with a ``gate``, stopped at the first look where it leaves no quantity pending (`Gate.pending`). The
-    graph is derived and run at the measurement's counts, as `validate.measure` does without a derivation."""
+    """Measure every step from ``seed_offset`` through the cumulative ``looks``, deriving at the execution counts.
+    A gate stops when nothing is pending. ``samples`` retains raw values for other windows of the same run."""
     if len(ratios) < 3:
         raise ValueError("slopes need at least three ratios")
     ratios = tuple(ratios)
@@ -202,7 +212,7 @@ def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[fl
         for step in steps:
             measured[step].append(_measure_block(graph, d, optimizer, axis, ratios,
                                                  range(seed_offset + lo, seed_offset + hi), step, gradient_scale,
-                                                 measure_kwargs))
+                                                 measure_kwargs, samples))
         stats = [s for step in steps for s in _stats(measured[step], step, ratios, axis, optimizer.name)]
         if gate is not None and not gate.pending(stats):
             break
@@ -414,6 +424,13 @@ CALIBRATED = Gate(0.23, ALPHA, f"calibrate() on all runs of split()[0] at seeds 
                   optimizers=frozenset({"adam", "muon"}))
 
 
+@dataclass
+class RunSamples:
+    """Raw measurements of one conformance run, keyed by (step, first seed, past-last seed), then ratio."""
+    settings: tuple
+    blocks: dict = field(default_factory=dict)
+
+
 @dataclass(frozen=True)
 class Run:
     """One conformance case along one axis under one optimizer, with its documented deviations (``expected``)."""
@@ -433,9 +450,15 @@ class Run:
         return [s for s in stats if (s.quantity, s.name) not in self.expected
                 and (self.axis, s.quantity, s.name) not in self.expected]
 
-    def trusted_slopes(self, gate: Gate | None = None) -> list[SlopeStat]:
+    def sample_settings(self) -> tuple:
+        return self.name, {k: v for k, v in self.kwargs.items() if k not in ("ratios", "gradient_scale")}
+
+    def trusted_slopes(self, gate: Gate | None = None, *, samples: RunSamples | None = None) -> list[SlopeStat]:
         """With a ``gate``, measured sequentially (`slopes`); without, at every look."""
-        return self.trusted(slopes(self.graph, OPTIMIZERS[self.optimizer], self.axis, gate=gate, **self.kwargs))
+        if samples is not None and samples.settings != self.sample_settings():
+            raise ValueError(f"cached samples have different measurement settings for {self.name}")
+        return self.trusted(slopes(self.graph, OPTIMIZERS[self.optimizer], self.axis, gate=gate,
+                                   samples=None if samples is None else samples.blocks, **self.kwargs))
 
 
 def extended(ratios: Sequence[float], span: float = SPAN) -> tuple[float, ...]:
