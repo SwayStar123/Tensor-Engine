@@ -1,0 +1,40 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [67 items]
+
+..................................................................[gw0] node down: Not properly terminated
+F
+replacing crashed worker gw0
+                                                                         [100%]--write-file-times: unexpected failures ['tests/test_demos_dryrun.py::test_arm_d_inputs_are_current (???)'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+__________________________ tests/test_demos_dryrun.py __________________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+worker 'gw0' crashed while running 'tests/test_demos_dryrun.py::test_arm_d_inputs_are_current'
+=============================== warnings summary ===============================
+tests/test_demos_dryrun.py::test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures[kda]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 10 durations =============================
+5773.93s call     tests/test_demos_dryrun.py::test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures[kda]
+350.94s call     tests/test_demos_dryrun.py::test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures[gdn]
+60.28s call     tests/test_demos_dryrun.py::test_registered_predictions_are_current_and_no_variant_is_refused
+18.90s call     tests/test_demos_dryrun.py::test_pair_at_depth_eight_matches_every_attention_block_by_role
+4.82s call     tests/test_demos_dryrun.py::test_variant_derives_builds_and_steps[gdn]
+4.66s call     tests/test_demos_dryrun.py::test_variant_derives_builds_and_steps[kda]
+4.23s call     tests/test_demos_dryrun.py::test_graph_model_holds_every_block_of_an_untraced_depth
+1.46s call     tests/test_demos_dryrun.py::test_width_verdicts_fail_a_drifting_optimum_as_fixed_and_pass_it_as_rises_or_falls
+1.43s call     tests/test_demos_dryrun.py::test_a_cell_stops_at_the_first_look_its_gate_passes_and_w2_relists_look_by_look
+1.38s call     tests/test_demos_dryrun.py::test_width_verdicts_read_the_stopping_looks_share_of_the_level
+=========================== short test summary info ============================
+FAILED tests/test_demos_dryrun.py::test_arm_d_inputs_are_current - worker 'gw...
+============= 1 failed, 66 passed, 1 warning in 6307.05s (1:45:07) =============
