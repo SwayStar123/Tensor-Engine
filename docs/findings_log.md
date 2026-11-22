@@ -3,35 +3,36 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-21 — The depth law's ρ = 0 end fails on the shipped path under Adam from the first step
+## 2026-11-21 — The depth law's ρ = 0 end fails for a pre-norm ReLU-MLP stack under Adam at T = 1, 5, 20
 
-`tests/test_depth_write_gram.py`: traced pre-norm ReLU-MLP stack, `GraphModel` + `EngineOptimizer` with the
-`Coherence.INDEPENDENT` Adam coefficients (the run consumes `depth_factors`' ρ = 0 ratios, checked per coefficient),
-batch 1, probe = train, frozen embedding and readout, width 512, 10 seeds. The end predicts a depth-free makeup
-‖h_L − h_0‖ / ‖h_0‖. Measured (means; makeup ratio and z of the per-seed log contrast against L0 = 4, z against an
-independent random-sign null; values measured, the test pins the detectors):
+`tests/test_depth_write_gram.py`: one traced pre-norm ReLU-MLP stack, `GraphModel` + `EngineOptimizer` with the
+`Coherence.INDEPENDENT` Adam coefficients (the run consumes `depth_factors`' ρ = 0 ratios, checked per physical copy),
+batch 1, probe = train, frozen embedding and readout, width 512, 10 seeds, each draw on a depth-stable stream. The
+end predicts a depth-free makeup ‖h_L − h_0‖ / ‖h_0‖. Measured (means; makeup ratio and z of the per-seed log contrast
+against L0 = 4, z against an independent random-sign null; values measured, the test pins the detectors):
 
 | T | ρ_T at L = 4 / 16 / 64 | D / ‖h_0‖² at L = 4 / 16 / 64 | makeup ratio L = 16 / 64 | z |
 |---|---|---|---|---|
-| 0 | 0.00 / 0.00 / 0.00 | 1.57 / 1.56 / 1.60 | 1.02 / 1.02 | 1.6 / 2.1 |
-| 1 | 0.11 / 0.10 / 0.065 | 2.17 / 1.98 / 1.87 | 1.29 / 1.81 | 12 / 32 |
-| 5 | 0.32 / 0.25 / 0.18 | 5.27 / 3.56 / 2.95 | 1.27 / 1.88 | 13 / 38 |
-| 20 | 0.41 / 0.42 / 0.39 | 15.4 / 9.5 / 7.3 | 1.42 / 2.32 | 16 / 46 |
+| 0 | −0.01 / 0.00 / 0.00 | 1.61 / 1.62 / 1.61 | 1.02 / 1.02 | 0.8 / 0.6 |
+| 1 | 0.099 / 0.093 / 0.066 | 2.14 / 2.06 / 1.87 | 1.33 / 1.87 | 16 / 31 |
+| 5 | 0.32 / 0.24 / 0.18 | 4.98 / 3.65 / 2.95 | 1.33 / 1.95 | 15 / 28 |
+| 20 | 0.43 / 0.42 / 0.39 | 14.5 / 9.7 / 7.4 | 1.46 / 2.37 | 18 / 40 |
 
 - The diagonal D / ‖h_0‖² falls with depth; the growth is the off-diagonal factor 1 + (L − 1)ρ_T (makeup² = D (1 +
-  (L − 1)ρ) / ‖h_0‖²). A side run of the same functions at L = 8 already grows it (×1.11 / 1.10 / 1.16 at T = 1 / 5 /
-  20; z 7-10 by the earlier unpaired statistic, not in the test).
-- ρ_1 is a finite-width match of the refereed width-limit recursion (`tests/relu_sign_recursion.py`, Theorem A's
-  object; the sign step's exchange with the limit is open): no mean gap at width 1024 (40 seeds), and the rms gap
-  falls 0.49 / 0.54 / 0.55-fold from width 256 to 1024 (n^-1/2 fluctuations: 0.5). The shipped Adam takes the sign
-  step at the base eps. The ρ = 0 end under Adam is TP VI's "scaling only the blocks" (½, 0), unstable by its Claim
-  7.2 (`docs/papers/tp6.md:102, 147`).
-- Controls: two independent random-sign null samples agree (|z| ≤ 2.5); the coherent end (branch L^-1) has its
-  makeup fall toward a limit (×0.59 / 0.86 / 0.88 at L = 64, T = 1 / 5 / 20); a zero-init last map writes the
-  damped sign step, parallel to within 1e-6; a linear unit is rejected by the ReLU recursion (no floor claimed).
-- No coefficient changes. The asserted ρ = 0 (`RunCoherence(0, ·)`; `DepthFactor.ratio` at ρ = 0, which is not
-  `bounds[0]`: the bounds are sorted) is not a transfer rule for this stack at any tested depth past L0 once trained.
-  One stack, one task, sign-type Adam.
+  (L − 1)ρ) / ‖h_0‖²); the makeup contrast is above 0 at every L and T ≥ 1. An earlier side run at L = 8 (previous
+  draws, not calibrated) grew it ×1.11 / 1.10 / 1.16.
+- ρ_1 against the refereed width-limit recursion (`tests/relu_sign_recursion.py`, Theorem A's object; the sign step's
+  exchange with the limit is open), executed with the exact sign step, 40 seeds: the rms gap is smaller at width 1024
+  than at 256 (0.0136 / 0.0040 / 0.0022 against 0.023 / 0.0086 / 0.0041) and no mean gap is detected at 1024; a
+  linear unit is rejected there. Neither convergence nor a bias bound is claimed. The shipped Adam at the base eps
+  takes the sign step (seed 0). The ρ = 0 end under Adam is TP VI's "scaling only the blocks" (½, 0), unstable by its
+  Claim 7.2 (`docs/papers/tp6.md:102, 147`).
+- Controls: an independent random-sign null replicate is silent against the reference (|z| ≤ 2.2); the coherent end
+  (branch L^-1) falls from L = 4 to 16 and does not grow from 16 to 64 (×0.87 / 0.97 / 0.98, upper bounds below 0);
+  a zero-init last map writes the damped sign step, parallel to within 1e-6.
+- No coefficient changes. The asserted ρ = 0 (`RunCoherence(0, ·)`; `DepthFactor.ratio` at ρ = 0, not `bounds[0]`:
+  the bounds are sorted) is not a transfer rule for this stack at L = 16 or 64 from L0 = 4 at T = 1, 5, 20. Other
+  architectures, tasks, batches and optimizers are untested.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
