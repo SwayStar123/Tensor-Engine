@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from tensor_engine import validate
 from tensor_engine.bounds import LOWER, UPPER
+from tensor_engine.primitives import conformance_cases
 from tensor_engine.torch_model import Shape
 
 from . import controls, gate, ops, run
@@ -174,7 +175,7 @@ def window_stats(kinds: Sequence[str], span: float, seed_offset: int = 0, judge:
                  workers: int = 2) -> dict[str, list[SlopeStat]]:
     """{run name: its stats (documented deviations removed)} of ``kinds`` at the window; sequential with a ``judge``."""
     # Dispatch only run identities so case preparation also uses the workers' Torch settings.
-    runs = (identity for _, identities in gate.case_run_groups(kinds) for identity in identities)
+    runs = (identity for _, identities in gate.case_run_groups(conformance_cases(), kinds) for identity in identities)
     tasks = [(index, identity, span, seed_offset, judge) for index, identity in enumerate(runs)]
     return {name: stats for _, name, stats in sorted(run._map(_window_task, tasks, workers))}
 
