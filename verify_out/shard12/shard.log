@@ -1,0 +1,348 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2214 items]
+
+........................................................................ [  3%]
+..........x......................................................FF..... [  6%]
+........................................................................ [  9%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 22%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+.......................................................x................ [ 97%]
+......................................................                   [100%]--write-file-times: unexpected failures ['tests/test_tp_primitives.py::test_attnres_limit', 'tests/test_tp_primitives.py::test_gradients_match_finite_width[attnres]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+______________________________ test_attnres_limit ______________________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_attnres_limit():
+        """Block AttnRes: depth_stack, depth_push and zero-initialised depth_read queries that learn."""
+        from tensor_engine.primitives.depth_read import attnres_graph
+        tokens, targets, _ = data(positions=6)
+        base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+>       cmp = limit_vs_finite(attnres_graph(layers=1), ADAM, base, tokens, targets, 2, ratios=(32,),
+                              base_depth={"stack": 2}, other={"depth": 1.0})
+
+tests/test_tp_primitives.py:1556: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/tp_checks.py:194: in limit_vs_finite
+    d = derivation or derive_for(graph, optimizer, init_independent_of=("depth",))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2972: in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3272: in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3844: in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4053: in _derive
+    return held(False)
+           ^^^^^^^^^^^
+tensor_engine/solve.py:4045: in held
+    return _derived_propagation(
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6267: in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6146: in nothing_built
+    whole, _ = solved(step, Propagation())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6136: in solved
+    result = step(assumed[id(current)][1])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4038: in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4268: in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+tensor_engine/solve.py:4839: in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+tensor_engine/solve.py:5049: in _solve_rows
+    derivation = settle()
+                 ^^^^^^^^
+tensor_engine/solve.py:4980: in settle
+    derivation = solved()
+                 ^^^^^^^^
+tensor_engine/solve.py:4989: in solved
+    for v, x in attempt(axis).items():
+                ^^^^^^^^^^^^^
+tensor_engine/solve.py:4959: in attempt
+    return _solve_axis(rows, variables, order, axis, pins(axis), requested(axis))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2390: in _solve_axis
+    solution = _solve_axis_unlogged(rows, variables, order, axis, pinned, desiderata)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2483: in _solve_axis_unlogged
+    raise failure
+tensor_engine/solve.py:2467: in _solve_axis_unlogged
+    outcome = run()
+              ^^^^^
+tensor_engine/solve.py:2414: in run
+    result = _enforce(rows, variables, order, axis, pinned, desiderata)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/desiderata.py:342: in enforce
+    return split([], range(len(choices)))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+path = [], remaining = range(0, 11)
+search = <tensor_engine.desiderata.SearchRows object at 0x7fdb82f20250>
+
+    def split(path, remaining, search=None):
+        nonlocal budget
+        budget -= 1
+        if budget < 0:
+            raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
+        if search is None:
+            index = {v: i for i, v in enumerate(variables)}
+            weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+            search = SearchRows(rows + plain, choices, index, weights)
+        solve_rows = search.rows_at(path)
+        point: list = []
+    
+        try:
+            # Check each completion, retaining only the certificates of the later replay.
+            emitted = None if solve._solve_certificates.get() is None else []
+            token = solve._solve_certificates.set(emitted)
+            try:
+                solution = solve._lexicographic_max(solve_rows, variables, order, axis, pinned, point, what)
+                completion = search.complete(path, remaining, order, pinned, solution, point)
+            finally:
+                solve._solve_certificates.reset(token)
+            if completion is not None:
+                if emitted is not None:
+                    (certificate,) = emitted
+                    certificate.point = completion
+                    problems = solve.verify_certificate(certificate)
+                    if problems:
+                        raise solve.CertificateValidationError(
+                            f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
+                return solution
+            alternatives = search.alternatives(remaining)
+            chosen = next((group for group in search.groups_left(alternatives)
+                           if not all(any(_value(form, point) <= 1e-9 for form, _ in alternatives[d])
+                                      for d in group)), None)
+        except solve.Infeasible:
+>           raise infeasible(path, solve_rows, remaining) from None
+E           tensor_engine.solve.Infeasible: [depth] no stable parameterization exists: every case of the stability and desiderata constraints is infeasible; conflicting rows: term of F[ln_attn0]; term of F[W_v0]; term of F[probs0]; term of F[attn0]; term of F[merge0]; term of F[W_o0]; term of F[sum_mlp0]; branches of push summed over depth stay within the stream's scale at init, under the pinned values of sigma[W_o0], sigma[W_v0], sigma[embed], sigma[ln_attn0]
+
+tensor_engine/desiderata.py:321: Infeasible
+__________________ test_gradients_match_finite_width[attnres] __________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+case = 'attnres'
+
+    @pytest.mark.parametrize("case", ["attnres", "moe", "delta_rule"])
+    def test_gradients_match_finite_width(case):
+        """The backward pass of the limit through depth reads, a top-k route and the unrolled delta rule: every converged
+        gradient tensor (RMS over its entries) at r = 16 times the base, with eight particles per base unit so that the sums
+        over growing dims are rescaled, against finite width (mean of four seeds)."""
+        if case == "attnres":
+            from tensor_engine.primitives.depth_read import attnres_graph
+            tokens, targets, _ = data(positions=6)
+            graph, base = attnres_graph(layers=1), {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+            extra = {"base_depth": {"stack": 2}, "other": {"depth": 1.0}}
+        elif case == "moe":
+            from tensor_engine.primitives.route import moe_block
+            tokens, targets, _ = data(positions=8)
+            graph = moe_block("sqrt_softplus", shared_act="softplus")
+            base, extra = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}, {}
+        else:
+            from tensor_engine.primitives.delta_rule import conformance_graph
+            tokens, targets, inputs = data(positions=6, dense=8)
+            graph, extra = conformance_graph(), {"inputs": inputs}
+            base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
+>       cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 1, ratios=(16,), virtual=8, limit_seeds=3, finite_seeds=4,
+                              gradients=True, **extra)
+
+tests/test_tp_primitives.py:1586: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/tp_checks.py:194: in limit_vs_finite
+    d = derivation or derive_for(graph, optimizer, init_independent_of=("depth",))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2972: in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3272: in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3844: in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4053: in _derive
+    return held(False)
+           ^^^^^^^^^^^
+tensor_engine/solve.py:4045: in held
+    return _derived_propagation(
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6267: in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6146: in nothing_built
+    whole, _ = solved(step, Propagation())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6136: in solved
+    result = step(assumed[id(current)][1])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4038: in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4268: in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+tensor_engine/solve.py:4839: in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+tensor_engine/solve.py:5049: in _solve_rows
+    derivation = settle()
+                 ^^^^^^^^
+tensor_engine/solve.py:4980: in settle
+    derivation = solved()
+                 ^^^^^^^^
+tensor_engine/solve.py:4989: in solved
+    for v, x in attempt(axis).items():
+                ^^^^^^^^^^^^^
+tensor_engine/solve.py:4959: in attempt
+    return _solve_axis(rows, variables, order, axis, pins(axis), requested(axis))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2390: in _solve_axis
+    solution = _solve_axis_unlogged(rows, variables, order, axis, pinned, desiderata)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2483: in _solve_axis_unlogged
+    raise failure
+tensor_engine/solve.py:2467: in _solve_axis_unlogged
+    outcome = run()
+              ^^^^^
+tensor_engine/solve.py:2414: in run
+    result = _enforce(rows, variables, order, axis, pinned, desiderata)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/desiderata.py:342: in enforce
+    return split([], range(len(choices)))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+path = [], remaining = range(0, 11)
+search = <tensor_engine.desiderata.SearchRows object at 0x7fdb83f179d0>
+
+    def split(path, remaining, search=None):
+        nonlocal budget
+        budget -= 1
+        if budget < 0:
+            raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
+        if search is None:
+            index = {v: i for i, v in enumerate(variables)}
+            weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+            search = SearchRows(rows + plain, choices, index, weights)
+        solve_rows = search.rows_at(path)
+        point: list = []
+    
+        try:
+            # Check each completion, retaining only the certificates of the later replay.
+            emitted = None if solve._solve_certificates.get() is None else []
+            token = solve._solve_certificates.set(emitted)
+            try:
+                solution = solve._lexicographic_max(solve_rows, variables, order, axis, pinned, point, what)
+                completion = search.complete(path, remaining, order, pinned, solution, point)
+            finally:
+                solve._solve_certificates.reset(token)
+            if completion is not None:
+                if emitted is not None:
+                    (certificate,) = emitted
+                    certificate.point = completion
+                    problems = solve.verify_certificate(certificate)
+                    if problems:
+                        raise solve.CertificateValidationError(
+                            f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
+                return solution
+            alternatives = search.alternatives(remaining)
+            chosen = next((group for group in search.groups_left(alternatives)
+                           if not all(any(_value(form, point) <= 1e-9 for form, _ in alternatives[d])
+                                      for d in group)), None)
+        except solve.Infeasible:
+>           raise infeasible(path, solve_rows, remaining) from None
+E           tensor_engine.solve.Infeasible: [depth] no stable parameterization exists: every case of the stability and desiderata constraints is infeasible; conflicting rows: term of F[ln_attn0]; term of F[W_v0]; term of F[probs0]; term of F[attn0]; term of F[merge0]; term of F[W_o0]; term of F[sum_mlp0]; branches of push summed over depth stay within the stream's scale at init, under the pinned values of sigma[W_o0], sigma[W_v0], sigma[embed], sigma[ln_attn0]
+
+tensor_engine/desiderata.py:321: Infeasible
+=============================== warnings summary ===============================
+tests/test_tp_primitives.py::test_group_softmax_joint_series_values_and_vjp[False-0]
+tests/test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new[gqa_fixed_kv]
+tests/test_lean_differential_attention.py::test_softmax_jacobian_vector_product
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_tp_primitives.py::test_group_softmax_joint_series_values_and_vjp[False-0]
+  /home/user/Tensor-Engine/tests/test_tp_primitives.py:207: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    errors.append(max(float((series_at(out.value, ratio) - expected).abs().max()),
+
+tests/test_fuzz_clocks.py: 32 warnings
+tests/test_release_preprocess.py: 5 warnings
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=23709) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_claims_schedules.py::test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step
+  /home/user/Tensor-Engine/tests/test_claims_schedules.py:224: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float((w * (-lr * g)).sum()) == pytest.approx(lr * q)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+880.31s call     tests/test_tp_kappa_conformance.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[adam]
+676.44s call     tests/test_tp_kappa_conformance.py::test_the_limit_kappa_bounds_the_executed_one_at_width_16[sgd]
+674.01s call     tests/test_release_stage1_rows.py::test_coord_compares_a_row_resting_on_crossovers_one_sided
+661.04s call     tests/test_tp_kappa_conformance.py::test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance
+577.03s call     tests/test_coupled_gate_level_parabolas.py::test_gate_pipeline_holds_its_level_at_few_seeds_and_at_the_registered_looks_on_parabolas
+430.11s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step
+421.18s call     tests/test_fuzz_clocks.py::test_a_reduced_measurement_calibrates_its_own_null_then_reads_the_clocks
+328.59s call     tests/test_release_stage1_rows.py::test_a_mix_of_five_reaches_leaves_the_decay_not_excluded_at_ten_seeds
+311.23s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[adam]
+251.59s call     tests/test_tp_kappa_conformance.py::test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[sgd]
+208.00s call     tests/test_release_stage1_rows.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[open]
+205.19s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v41_headwise-deepseek_v41]
+130.19s call     tests/test_release_stage1_rows.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[closed]
+78.07s call     tests/test_tp_exact_zeros.py::test_the_first_read_gate_gradient_is_the_eps_term
+54.88s call     tests/test_first_step_mhc_shared.py::test_a_shared_gate_source_matches_the_executed_step_at_many_seeds
+47.34s call     tests/test_first_step_mhc_shared.py::test_mixed_law_reads_a_shared_sigmoid_gate_scale
+44.55s call     tests/test_frontier_replicas_deepseek_v41_muon.py::test_every_layers_indexer_is_live_through_its_own_objective[deepseek_v41_headwise]
+35.95s setup    tests/test_hdit_transfer.py::test_the_real_derivation_passes_the_refusals_and_is_pinned_by_its_report
+33.67s call     tests/test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new[gqa_fixed_kv]
+32.88s call     tests/test_tp_primitives.py::test_hyper_residual_limit
+=========================== short test summary info ============================
+FAILED tests/test_tp_primitives.py::test_attnres_limit - tensor_engine.solve....
+FAILED tests/test_tp_primitives.py::test_gradients_match_finite_width[attnres]
+===== 2 failed, 2210 passed, 2 xfailed, 42 warnings in 3242.80s (0:54:02) ======
