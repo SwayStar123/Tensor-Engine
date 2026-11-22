@@ -1,0 +1,156 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2290 items]
+
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 22%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+.....FF................................................................. [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+..........................................................               [100%]--write-file-times: unexpected failures ['tests/test_propagation_measured.py::test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[adam]', 'tests/test_propagation_measured.py::test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[sgd]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_ test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[adam] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+
+    @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
+    def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight(optimizer):
+        """W acts on a stop-gradient copy of W^T c: its gain on that change grows with the width when the transposed use is W's
+        own (the forward pass through the opposite orientation builds the input), and does not when it is another weight (the
+        control): the share the derivation gives each (`test_propagation.py`: 0 and None). b is read over independent seed
+        sets, its null band their spread (`slope_null.Mean`); the control's band is powered against the tied b."""
+        from experiments.init_gain import fit, gains
+        ratios = (1, 2, 4, 8, 16, 32)
+    
+        def b(case):
+            return Mean.of([fit(ratios, 32, gains(case, optimizer, 32, ratios,
+                                                  range(SEEDS_PER_SET * k, SEEDS_PER_SET * (k + 1)))["W"])[1]
+                            for k in range(SETS)])
+>       tied, untied = b("roundtrip"), b("roundtrip_untied")
+                       ^^^^^^^^^^^^^^
+
+tests/test_propagation_measured.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+case = 'roundtrip'
+
+    def b(case):
+>       return Mean.of([fit(ratios, 32, gains(case, optimizer, 32, ratios,
+               ^^^^
+                                              range(SEEDS_PER_SET * k, SEEDS_PER_SET * (k + 1)))["W"])[1]
+                        for k in range(SETS)])
+E       NameError: name 'Mean' is not defined
+
+tests/test_propagation_measured.py:84: NameError
+_ test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[sgd] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+
+    @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
+    def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight(optimizer):
+        """W acts on a stop-gradient copy of W^T c: its gain on that change grows with the width when the transposed use is W's
+        own (the forward pass through the opposite orientation builds the input), and does not when it is another weight (the
+        control): the share the derivation gives each (`test_propagation.py`: 0 and None). b is read over independent seed
+        sets, its null band their spread (`slope_null.Mean`); the control's band is powered against the tied b."""
+        from experiments.init_gain import fit, gains
+        ratios = (1, 2, 4, 8, 16, 32)
+    
+        def b(case):
+            return Mean.of([fit(ratios, 32, gains(case, optimizer, 32, ratios,
+                                                  range(SEEDS_PER_SET * k, SEEDS_PER_SET * (k + 1)))["W"])[1]
+                            for k in range(SETS)])
+>       tied, untied = b("roundtrip"), b("roundtrip_untied")
+                       ^^^^^^^^^^^^^^
+
+tests/test_propagation_measured.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+case = 'roundtrip'
+
+    def b(case):
+>       return Mean.of([fit(ratios, 32, gains(case, optimizer, 32, ratios,
+               ^^^^
+                                              range(SEEDS_PER_SET * k, SEEDS_PER_SET * (k + 1)))["W"])[1]
+                        for k in range(SETS)])
+E       NameError: name 'Mean' is not defined
+
+tests/test_propagation_measured.py:84: NameError
+=============================== warnings summary ===============================
+tests/test_cross_arch.py::test_an_embedding_feeding_several_projections_is_no_factor
+tests/test_cross_arch_attention.py::test_a_factorised_query_matches_the_plain_one_with_a_flat_split[target]
+tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[sgd]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_liveness.py::test_demand_matches_autograd[0-conv1d_same_even_dilated]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:98: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+tests/test_position_means.py::test_a_mean_over_positions_through_a_random_bias_keeps_its_shared_shift[B_tanh-attend]
+  /home/user/Tensor-Engine/tests/test_position_means.py:81: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+628.25s call     tests/test_fuzz_understate_copy_axis_clt.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[copy_axis_clt]
+508.82s call     tests/test_cross_arch_attention.py::test_a_factorised_query_matches_the_plain_one_with_a_flat_split[target]
+477.11s call     tests/test_cross_arch.py::test_a_chain_without_candidates_leaves_its_factors_unmatched
+449.34s call     tests/test_cross_arch_attention.py::test_a_factorised_query_matches_the_plain_one_with_a_flat_split[source]
+203.55s call     tests/test_cross_arch.py::test_writes_into_one_stream_are_told_apart_however_they_are_gated
+190.18s call     tests/test_cross_arch.py::test_a_low_rank_map_takes_its_side_from_its_own_stream_contact
+184.13s call     tests/test_release_paired.py::test_optimum_drift_holds_its_level_at_the_tolerance_on_asymmetric_curves[0.125]
+180.96s call     tests/test_release_paired.py::test_optimum_drift_holds_its_level_at_the_tolerance_on_asymmetric_curves[-0.125]
+148.18s call     tests/test_cross_arch.py::test_writes_align_by_structure_not_by_place[extra-write-in-front]
+137.51s call     tests/test_cross_arch.py::test_layers_alike_by_structure_do_not_pair_in_graph_order[extra]
+135.33s call     tests/test_frontier_replicas_deepseek_v41_adam.py::test_deepseek_v41_topk_changes_the_exported_exposure_constant
+132.05s call     tests/test_cross_arch.py::test_layers_alike_by_structure_do_not_pair_in_graph_order[identical]
+130.86s call     tests/test_frontier_replicas_deepseek_v41_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v41-adam]
+129.74s call     tests/test_cross_arch.py::test_identical_models_match_name_blind
+108.90s call     tests/test_frontier_replicas_deepseek_v4_muon.py::test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability
+104.08s call     tests/test_frontier_replicas_deepseek_v4_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v4-muon]
+102.81s call     tests/test_cross_arch_attention.py::test_a_latent_read_by_several_maps_is_no_factorisation
+99.80s call     tests/test_cross_arch_attention.py::test_an_activation_on_the_path_matches_by_embedded_path_not_by_graph_order
+96.42s setup    tests/test_claims_soundness.py::test_closed_forms_are_the_engines[1-tanh-sgd]
+95.00s call     tests/test_release_paired.py::test_argmin_reach_passes_the_argmin_at_most_at_its_level_on_a_double_well[-0.6]
+=========================== short test summary info ============================
+FAILED tests/test_propagation_measured.py::test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[adam]
+FAILED tests/test_propagation_measured.py::test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[sgd]
+=========== 2 failed, 2288 passed, 5 warnings in 2009.03s (0:33:29) ============
