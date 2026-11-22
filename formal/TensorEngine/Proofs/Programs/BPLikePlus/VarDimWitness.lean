@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.Programs.BPLikePlus.Initial
 import TensorEngine.Proofs.Programs.BPLikePlus.Yang
 import TensorEngine.Proofs.Programs.Degenerate.BPLike
+import TensorEngine.Proofs.VardimReal.Identified
 
 noncomputable section
 
@@ -61,6 +62,29 @@ theorem signed : SignedMomentFeedback (width := id) seeds.body.φ seeds.body.ψ
     interval_cases k <;> intro m u <;> exact (one_mul _).symm
 
 theorem regular : (∃ L p, FeedbackPLProgram seeds.body 4 L p) ∧ seeds.body.MomentPL 4 := by
-  sorry
+  have hconst {n : ℕ} (c : ℝ) : Limits.PseudoLipschitz (fun _ : Fin n → ℝ => c) 3 2 := by
+    intro u v
+    rw [sub_self, abs_zero]
+    positivity
+  have hsq {n : ℕ} (i : Fin n) : Limits.PseudoLipschitz (fun v : Fin n → ℝ => v i ^ 2) 1 1 := by
+    simpa only [pow_two] using pseudoLipschitz_mul_coord i i
+  refine ⟨⟨3, 2, ⟨by norm_num, ?_, ?_⟩⟩, ?_⟩
+  · intro k hk
+    simp only [show seeds.body.σ k = 1 by simp [ClassSeeds.body, spec], one_mul]
+    interval_cases k <;> try exact hconst 1
+    · exact (pseudoLipschitz_coord (2 : Fin 4)).mono (by norm_num) (by decide)
+    · -- In the joint argument, coordinates 2, 4 and 5 are the register and the two row entries.
+      change Limits.PseudoLipschitz (fun v : Fin 6 → ℝ => (1 + v 2) * v 4 * v 5) 3 2
+      have hshift : Limits.PseudoLipschitz (fun v : Fin 6 → ℝ => 1 + v 2) 1 0 := by
+        intro u v
+        simpa only [add_sub_add_left_eq_sub] using pseudoLipschitz_coord (2 : Fin 6) u v
+      have h := Programs.PseudoLipschitz.mul' hshift (pseudoLipschitz_mul_coord (4 : Fin 6) 5)
+      norm_num [Pi.zero_apply] at h
+      simpa only [mul_assoc] using h
+  · intro b hb
+    interval_cases b <;> try exact hconst 0
+    exact (hsq (2 : Fin 4)).mono (by norm_num) (by decide)
+  · -- The terminal register squares row entry 3 after all four register coordinates.
+    exact ⟨1, 1, hsq (7 : Fin 8)⟩
 
 end TensorEngine.VardimReal.VarDimWitness
