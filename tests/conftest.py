@@ -234,6 +234,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lipschitz.py::test_primitive_bounds_hold[gpt]",
     "test_lipschitz.py::test_primitive_bounds_hold[multi_stream]",
     "test_lipschitz.py::test_primitive_bounds_hold[transformer]",
+    "test_lipschitz_weight_scales.py::test_weight_scales_at_the_band_edge",
+    "test_lipschitz_weight_scales.py::test_weight_scales_match_the_measured_norms",
     "test_normalized_stream_depth.py::test_finite_width_offsets_match_the_tangent_rms_replacements",
     "test_normalized_stream_depth.py::test_flip_curvature_matches_the_exact_in_lr_width_limit",
     "test_normalized_stream_depth.py::test_flip_free_monte_carlo_matches_the_one_layer_closed_form",
