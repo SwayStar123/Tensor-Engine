@@ -101,7 +101,7 @@ TP3_NETSOR_ASYMPTOTICALLY_FREE = Claim(
     (V : (n : ℕ) → Ω → Fin (n + 1) → Fin I → ℝ)
     (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : Fin M → ℝ)
     (φ : (k : ℕ) → (Fin (I + k) → ℝ) → ℝ) (K : ℕ)
-    (ψ : Fin D → (Fin (I + K) → ℝ) (R : ℝ) (hb : ∀ d u, |ψ d u| ≤ R),
+    (ψ : Fin D → (Fin (I + K) → ℝ) → ℝ) (R : ℝ) (hb : ∀ d u, |ψ d u| ≤ R),
   AsymptoticallyFree P (fun n ω w => σ w • X.weight n ω w) (fun n ω d =>
     let rows := Programs.IV.gvarsV mat tr (fun k => σ (mat k)) (fun k _ => φ k)
       (fun _ _ _ => 0) (n + 1) (V n ω) K (X.raw n ω)
@@ -322,10 +322,6 @@ CLAIMS = (
     TP3_INDEPENDENT_SIGN_DIAGONALS_COUNTEREXAMPLE,
     TP3_WISHART_COLUMN_NORMALIZATION,
     TP3_RELU_ZERO_INPUT_BODY_NONDIFFERENTIABLE,
-)
-
-# Promote these claims after planar_gram_faces passes the axiom check.
-PENDING_PLANAR = (
     TP3_BODY_GRAM_TRACE_MOMENTS,
     TP3_MLP_BODY_GATE_SPECTRA,
     TP3_MLP_BODY_DERIVATIVE_ESD,

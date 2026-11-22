@@ -2,13 +2,8 @@ import Mathlib.Algebra.FreeAlgebra
 import Mathlib.Data.List.Chain
 import Mathlib.Data.List.FinRange
 import Mathlib.Probability.Independence.Integration
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Initial.Defs
 import TensorEngine.Proofs.Programs.Measurable.Master
-import TensorEngine.Proofs.Programs.Rate.Fourth
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.Programs.Rate.Ideal
-import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.TPCor.RMT.GaussianWords
 
 open Filter MeasureTheory ProbabilityTheory

@@ -32,4 +32,21 @@ theorem tp3_relu_zero_input_body_nondifferentiable_identity_holds :
     tp3_relu_zero_input_body_nondifferentiable_identity :=
   @TPCor.RMT.relu_zero_input_body_nondifferentiable
 
+theorem tp3_body_gram_trace_moments_identity_holds : tp3_body_gram_trace_moments_identity :=
+  @TPCor.RMT.bodyGram_trace_moments
+
+theorem tp3_mlp_body_gate_spectra_identity_holds : tp3_mlp_body_gate_spectra_identity :=
+  @TPCor.RMT.mlp_body_gate_spectra
+
+theorem tp3_mlp_body_derivative_esd_identity_holds : tp3_mlp_body_derivative_esd_identity :=
+  @TPCor.RMT.mlp_body_derivative_esd
+
+theorem tp3_linear_gate_square_counterexample_identity_holds :
+    tp3_linear_gate_square_counterexample_identity :=
+  @TPCor.RMT.linear_gate_square_counterexample
+
+theorem tp3_identity_two_weights_counterexample_identity_holds :
+    tp3_identity_two_weights_counterexample_identity :=
+  @TPCor.RMT.identity_two_weights_counterexample
+
 end TensorEngine

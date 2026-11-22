@@ -3,21 +3,17 @@ import Mathlib.Analysis.Calculus.FDeriv.Prod
 import Mathlib.Analysis.Matrix.PosDef
 import Mathlib.Data.List.OfFn
 import Mathlib.Topology.Algebra.Module.FiniteDimension
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.CLT.GaussianMeanDerivative
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.TangentCone.Real
-import TensorEngine.Proofs.Limits.Defs
-import TensorEngine.Proofs.ProgramsAS.Cor
-import TensorEngine.Proofs.Rates.MeasMs
 import Mathlib.MeasureTheory.Integral.RieszMarkovKakutani.Real
 import Mathlib.MeasureTheory.Measure.LevyProkhorovMetric
 import Mathlib.MeasureTheory.Measure.Prokhorov
 import Mathlib.Topology.Order.ProjIcc
 import TensorEngine.Proofs.BlockDepthTwo.HalfIntervals
+import TensorEngine.Proofs.CLT.GaussianMeanDerivative
 import TensorEngine.Proofs.Programs.OuterAS.Concentration
+import TensorEngine.Proofs.Rates.MeasMs
 import TensorEngine.Proofs.TPCor.RMT.FreeProductMoments
-import TensorEngine.Proofs.VardimRate.Witnesses
 
 open MeasureTheory ProbabilityTheory Filter
 open scoped Topology

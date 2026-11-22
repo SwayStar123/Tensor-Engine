@@ -1,10 +1,6 @@
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Combinatorics.Enumerative.Catalan.Basic
 import Mathlib.Probability.ProductMeasure
-import TensorEngine.Proofs.Blocks.PLx
-import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.Programs.Univ.Apriori.Program
-import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.ProgramsModes.Mean
 import TensorEngine.Proofs.TPCor.RMT.Moments

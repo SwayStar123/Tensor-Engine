@@ -581,7 +581,8 @@ private def faceCuts {α : Type*} (v : List α) (f : List α → α → List α 
 private lemma faceCuts_cons {α : Type*} (x : α) (v : List α) (f : List α → α → List α → ℝ) :
     faceCuts (x :: v) f = f [] x v + faceCuts v (fun l y r => f (x :: l) y r) := by
   unfold faceCuts
-  rw [Fin.sum_univ_succ] <;> rfl
+  exact Fin.sum_univ_succ (n := v.length)
+    (fun i => f ((x :: v).take i.val) ((x :: v).get i) ((x :: v).drop (i.val + 1)))
 
 /-- Cuts of a concatenation retain the untouched interval on the proper side. -/
 private lemma faceCuts_append {α : Type*} (u v : List α) (f : List α → α → List α → ℝ) :
@@ -662,8 +663,11 @@ private lemma faceEval_weight {M D n : ℕ} (B : Fin D → Square n) (A : Square
     change (if false = true then _ else 0) = _
     simp [faceMatch]
   | weight h c =>
-    change (if decide (j = h ∧ b ≠ c) then _ else _) = _
-    by_cases e : j = h <;> cases b <;> cases c <;> simp_all [faceMatch, eq_comm]
+    change (if decide (j = h ∧ b ≠ c) = true then _ else _) = _
+    by_cases e : j = h
+    · subst e
+      cases b <;> cases c <;> simp [faceMatch, faceEval]
+    · simp [faceMatch, e, Ne.symm e]
 
 /-- Deterministic letters act on the current face before the next cut. -/
 private lemma faceEval_external {M D n : ℕ} (B : Fin D → Square n) (A : Square n)
@@ -761,8 +765,8 @@ private lemma faceEval_cut {M D n : ℕ} (B : Fin D → Square n) (j : Fin M) (b
         rw [← Finset.sum_add_distrib]
         apply Finset.sum_congr rfl
         intro i _
-        simp only [List.cons_append, faceEval_weight, faceCuts_append, f, g, faceCuts,
-          mul_add, Finset.mul_sum]
+        simp only [List.cons_append, faceEval_weight, faceCuts_append, f, g]
+        simp only [faceCuts, mul_add, Finset.mul_sum]
 
 /-- Copy a boundary segment without changing its traversal order. -/
 private abbrev faceCopies {α : Type*} (u : List α) (k : ℕ) := (List.replicate k u).flatten
@@ -789,23 +793,29 @@ private def faceMarks {α : Type*} [DecidableEq α] (q : α) (v : List α)
     (f : List α → List α → ℝ) : ℝ :=
   faceCuts v (fun l x r => if x = q then f l r else 0)
 
+/-- An interval without the marked letter contributes nothing. -/
+private lemma faceMarks_zero {α : Type*} [DecidableEq α] (q : α) (v : List α) (hv : q ∉ v)
+    (f : List α → List α → ℝ) : faceMarks q v f = 0 := by
+  unfold faceMarks faceCuts
+  apply Finset.sum_eq_zero
+  intro i _
+  have hi : v[i.val] ≠ q := fun e => hv (e ▸ List.getElem_mem _)
+  simp [hi]
+
 /-- A prefix with no marked occurrences is carried past every cut. -/
 private lemma faceMarks_skip {α : Type*} [DecidableEq α] (q : α) (u v : List α) (hu : q ∉ u)
     (f : List α → List α → ℝ) :
     faceMarks q (u ++ v) f = faceMarks q v (fun l r => f (u ++ l) r) := by
   unfold faceMarks
   rw [faceCuts_append]
-  suffices faceCuts u (fun l x r => if x = q then f l (r ++ v) else 0) = 0 by rw [this, zero_add]
-  unfold faceCuts
-  apply Finset.sum_eq_zero
-  intro i _
-  exact if_neg (fun e => hu (e ▸ List.get_mem u i))
+  rw [show faceCuts u (fun l x r => if x = q then f l (r ++ v) else 0) = 0 from
+    faceMarks_zero q u hu _, zero_add]
 
 /-- Marking the head contributes one term before the remaining positions. -/
 private lemma faceMarks_head {α : Type*} [DecidableEq α] (q : α) (v : List α)
     (f : List α → List α → ℝ) :
     faceMarks q (q :: v) f = f [] v + faceMarks q v (fun l r => f (q :: l) r) := by
-  simp only [faceMarks, faceCuts_cons, if_pos rfl]
+  simp only [faceMarks, faceCuts_cons, ↓reduceIte]
 
 /-- The closing Gaussian can occur once in each remaining period. -/
 private lemma faceMarks_period {M D : ℕ} (j : Fin M) (b : Bool) (u v : List (Letter M D))
@@ -816,8 +826,8 @@ private lemma faceMarks_period {M D : ℕ} (j : Fin M) (b : Bool) (u v : List (L
   have skip : Letter.weight (D := D) j (!b) ∉ v ++ [.weight j b] := by
     cases b <;> simp [hv true, hv false]
   have empty (g : List (Letter M D) → List (Letter M D) → ℝ) :
-      faceMarks (.weight j (!b)) v g = 0 := by
-    simpa [faceMarks, faceCuts] using faceMarks_skip (.weight j (!b)) v [] (hv _) g
+      faceMarks (.weight j (!b)) v g = 0 :=
+    faceMarks_zero _ v (hv _) g
   induction k generalizing f with
   | zero =>
     rw [faceMarks_skip _ _ _ (hu _) _, faceMarks_head]
@@ -935,7 +945,8 @@ private lemma joinFaces_valid {n : ℕ} (r : Fin (n + 1)) {p : Equiv.Perm (Fin r
       simp [e, F, joinFaces, GramFaces.gap]
     · change F.gap (slotIndex r false (some (.inr i))).castSucc = _
       simp [GramFaces.gap, F, joinFaces, slotRead_at]
-  have h0 : F.gate (slotIndex r false none) = Sum.inr b.root := slotRead_at ..
+  have h0 : F.gate (slotIndex r false none) = Sum.inr b.root := by
+    simp [F, joinFaces, slotRead_at]
   constructor
   · intro i
     obtain ⟨x, rfl⟩ := (slotEquiv r true).surjective i
@@ -944,7 +955,7 @@ private lemma joinFaces_valid {n : ℕ} (r : Fin (n + 1)) {p : Equiv.Perm (Fin r
     rcases x with _ | (i | i)
     · change F.inner (left 0) = F.inner (slotIndex r true none)
       rw [hl, ha.start]
-      exact (slotRead_at r true _ none).symm
+      simp [F, joinFaces, slotRead_at]
     · change F.inner (left (p.symm i).succ) = F.inner (slotIndex r true (some (.inl i)))
       rw [hl, ← ha.outside]
       simp [F, joinFaces, slotRead_at]
@@ -966,7 +977,8 @@ private lemma joinFaces_valid {n : ℕ} (r : Fin (n + 1)) {p : Equiv.Perm (Fin r
       rw [hr]
       simp [F, joinFaces, slotRead_at, hb.outside]
   · change F.gap (slotIndex r false none).castSucc = _
-    simpa only [GramFaces.gap, Fin.lastCases_castSucc] using h0
+    simp only [GramFaces.gap, Fin.lastCases_castSucc]
+    exact h0
   · rintro (x | x)
     · rcases ha.gateOnto x with e | ⟨i, e⟩
       · exact ⟨slotIndex r true none, by simp [joinFaces, slotRead_at, e]⟩
@@ -979,7 +991,8 @@ private lemma joinFaces_valid {n : ℕ} (r : Fin (n + 1)) {p : Equiv.Perm (Fin r
     · rcases hb.gateOnto x with e | ⟨i, e⟩
       · exact Or.inl (congrArg Sum.inr e)
       · exact Or.inr ⟨slotIndex r false (some (.inr i)), by simp [joinFaces, slotRead_at, e]⟩
-  · simp only [joinFaces, Fintype.card_sum]
+  · change Fintype.card (a.G ⊕ b.I) + Fintype.card (a.I ⊕ b.G) = _
+    rw [Fintype.card_sum, Fintype.card_sum]
     have := ha.count
     have := hb.count
     omega
@@ -1071,7 +1084,7 @@ private lemma exists_gramFaces (k : ℕ) :
           { default := ⟨1, fun i => i.elim0⟩
             uniq := fun x => Subtype.ext (Equiv.ext fun i => i.elim0) }
         rw [Fintype.sum_unique]
-        simp [F, GramFaces.weight, faceDegree, faceMoment, faceCopies, Fintype.prod_unique]
+        simp [F, GramFaces.weight, faceDegree, faceMoment, faceCopies]
     | succ n =>
       choose L valid eval using ih
       let E := splitMatching n
@@ -1080,6 +1093,7 @@ private lemma exists_gramFaces (k : ℕ) :
       refine ⟨fun p => build (E.symm p), ?_, ?_⟩
       · intro p
         obtain ⟨⟨r, a, b⟩, rfl⟩ := E.surjective p
+        dsimp only
         rw [Equiv.symm_apply_apply]
         exact joinFaces_valid r (valid r.val r.isLt a) (valid (n - r.val) (by omega) b)
       · intro M D w B j tag u v hu hv t
@@ -1167,8 +1181,9 @@ private lemma cycle_face_degrees {k : ℕ} (p : Equiv.Perm (Fin k)) {X : Type} [
         rw [Equiv.Perm.cycleType_def, Multiset.map_map] <;> rfl
   rw [Fintype.prod_sum_type, Equiv.Perm.parts_partition, Multiset.map_add, Multiset.prod_add,
     Multiset.map_replicate, Multiset.prod_replicate]
-  simpa [vertices, Equiv.Perm.card_fixedPoints, Equiv.Perm.sum_cycleType] using
-    congrArg (· * f 1 ^ ((Fintype.card (Fin k)) - p.support.card)) cycles
+  congr 1
+  simp only [vertices, Sum.elim_inr, Finset.card_singleton, Finset.prod_const, Finset.card_univ,
+    Equiv.Perm.card_fixedPoints, Equiv.Perm.sum_cycleType]
 
 /-- Closing the root identifies the two label sets with the permutation and complement cycles. -/
 private lemma gramFaces_closed {m : ℕ} (p : Matching (m + 1)) (F : GramFaces (m + 1))
@@ -1183,7 +1198,10 @@ private lemma gramFaces_closed {m : ℕ} (p : Matching (m + 1)) (F : GramFaces (
   have after (i : Fin (m + 1)) : F.gate (finRotate _ i) = F.gap i.succ := by
     refine Fin.lastCases ?_ (fun i => ?_) i
     · simpa [GramFaces.gap, finRotate_last] using firstGate
-    · rw [finRotate_of_lt i.isLt]
+    · have e : finRotate (m + 1) i.castSucc = i.succ := Fin.ext (by
+        rw [coe_finRotate_of_ne_last (Fin.castSucc_ne_last i)]
+        simp)
+      rw [e]
       change F.gate i.succ = F.gap i.succ.castSucc
       simp only [GramFaces.gap, Fin.lastCases_castSucc]
   have step (i : Fin (m + 1)) : g (q i) = g i := by
@@ -1199,8 +1217,9 @@ private lemma gramFaces_closed {m : ℕ} (p : Matching (m + 1)) (F : GramFaces (
   have count : p.val.partition.parts.card + q.partition.parts.card = m + 1 + 1 :=
     (noncrossing_iff_cycle_count (Nat.succ_pos m) p.val).1 p.property
   have total := hF.count
-  have dg (x : F.G) : faceDegree g x = faceDegree F.gate x :=
-    p.val.sum_comp (fun i => if F.gate i = x then 1 else 0)
+  have dg (x : F.G) : faceDegree g x = faceDegree F.gate x := by
+    unfold faceDegree
+    exact Equiv.sum_comp p.val (fun i => if F.gate i = x then 1 else 0)
   have e := gate (by omega) v
   simp_rw [dg] at e
   simpa only [GramFaces.weight, ite_self, Nat.add_zero] using
@@ -1236,7 +1255,8 @@ private lemma faceCopies_shift {α : Type*} (x : α) (v : List α) (k : ℕ) :
   | zero => rfl
   | succ k ih =>
     simpa only [faceCopies, List.replicate_succ, List.flatten_cons, List.cons_append,
-      List.append_assoc, List.singleton_append] using congrArg (fun z => x :: (v ++ z)) ih
+      List.append_assoc, List.singleton_append, List.nil_append] using
+      congrArg (fun z => x :: (v ++ z)) ih
 
 /-- Repeated gate segments give the normalized trace of the even diagonal power. -/
 private lemma faceEval_gates {M D n : ℕ} (B : Fin D → Square n) (d : Fin D) (r : ℕ)
@@ -1316,8 +1336,9 @@ theorem planar_gram_faces (s n k : ℕ) (hn : 0 < n) (hk : 0 < k) (d : Fin (s + 
     change (∑ p : Matching (k + 1), (L p).weight U V 0) = _
     simp_rw [fun p => gramFaces_closed p (L p) (valid p) U V]
     rw [show U = _ from funext hU, show V = _ from funext hV]
-    exact (Finset.sum_subtype (p := NoncrossingPairs (k := k + 1)) (noncrossingPerms (k + 1))
-      (fun π => by simp [noncrossingPerms]) _).symm
+    symm
+    rw [Finset.sum_subtype (noncrossingPerms (k + 1)) (p := NoncrossingPairs)
+      (fun π => by simp [noncrossingPerms])]
 
 /-- At positive width the empty boundary carries unit mass. -/
 private theorem normalizedTrace_one_of_pos {n : ℕ} (hn : 0 < n) :

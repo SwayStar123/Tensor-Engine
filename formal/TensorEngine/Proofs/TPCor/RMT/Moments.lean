@@ -3,7 +3,6 @@ import Mathlib.MeasureTheory.Function.LocallyIntegrable
 import Mathlib.MeasureTheory.Measure.WithDensity
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Topology.ContinuousMap.Weierstrass
-import TensorEngine.Proofs.Programs.Defs
 import TensorEngine.Proofs.StepConstants.Wishart
 
 open Filter MeasureTheory ProbabilityTheory

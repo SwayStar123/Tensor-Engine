@@ -15,17 +15,13 @@ def test_tp3_rmt_claims_registered():
         "tp3_independent_sign_diagonals_counterexample",
         "tp3_wishart_column_normalization",
         "tp3_relu_zero_input_body_nondifferentiable",
-    }
-    assert all(CLAIMS[claim.name] is claim for claim in tp_rmt.CLAIMS)
-    pending = {claim.name for claim in tp_rmt.PENDING_PLANAR}
-    assert pending == {
         "tp3_body_gram_trace_moments",
         "tp3_mlp_body_gate_spectra",
         "tp3_mlp_body_derivative_esd",
         "tp3_linear_gate_square_counterexample",
         "tp3_identity_two_weights_counterexample",
     }
-    assert pending.isdisjoint(CLAIMS)
+    assert all(CLAIMS[claim.name] is claim for claim in tp_rmt.CLAIMS)
 
 
 def test_tp3_rmt_generated_statements_are_current():
