@@ -92,4 +92,12 @@ theorem prenorm_trained_nonvacuous_history_half_gauss_identity_holds :
       fun hc _ hN E _ hl => Rules.TrainedDeep.Witness.drawNet_not_bsym hb1 hb1' hb2 hb2' hε ht hc hN E hl,
       ⟨Rules.PreNorm.evaluates_half, W.1⟩, W.2⟩
 
+theorem prenorm_independent_end_coherent_own_identity_holds : prenorm_independent_end_coherent_own_identity :=
+  ⟨fun _ _ _ _ _ _ _ _ _ _ hp ho hIL hI0 hd hg => Rules.TrainedDeep.half_unstable hp ho hIL hI0 hd hg,
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ G huS heps hk h => h.toAdd G huS heps hk,
+    Rules.PreNorm.evaluates_ind, rfl, Rules.TrainedDeep.Witness.cohNet_base0,
+    fun N ω l i j => Rules.TrainedDeep.Witness.cohNet_data N ω l i j,
+    fun _ hN => Rules.TrainedDeep.Witness.cohEvent_compl_le hN,
+    fun _ hE hP => ⟨_, rfl, Rules.TrainedDeep.Witness.cohNet_not_changeR hE hP _ _⟩⟩
+
 end TensorEngine

@@ -17,7 +17,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tensor_engine import DerivationError, Mono
+from tensor_engine import ADAM, Assumptions, Coherence, DerivationError, Mono, derive_for, parameterize
+from tensor_engine.model_zoo.models import prenorm_mlp_stack
+from tensor_engine.solve import MAX_STREAM_ITERATIONS
+from .lean_runner import requires_lean
 from .patching import patch_depth_coherence
 from .prenorm_scaffolding import PrenormStack, adam_rules, derive_adam, loglog_slope, mean_square
 
@@ -63,6 +66,50 @@ def test_prop_alignment_alpha_statement(monkeypatch):
     assert r1 == r2
     with pytest.raises(DerivationError):
         derive_adam("1/2")
+
+
+INDEPENDENT_END = Assumptions(depth_coherence=Coherence.INDEPENDENT)
+
+
+def test_independent_end_scales_are_the_derived_rules():
+    """The scales `prenorm_independent_end_coherent_own` is stated with (`Rules/PreNormInd.lean`, `cohNet_base0`) are
+    the engine's at `Coherence.INDEPENDENT` under Adam: branch multiplier depth^-1/2 derived, the blocks' lr width^-1
+    with no depth factor, and the final stream's change depth^0, the exponent the claim's witness exceeds."""
+    from .rulecheck_differential_shared import final_values
+    d = derive_for(prenorm_mlp_stack(None), ADAM, INDEPENDENT_END)
+    assert d.unresolved == [] and d.factors["res"] == Mono.of(depth="-1/2")
+    rules = parameterize(d, ADAM)
+    assert [rules[name].lr for name in ("W_a", "W_b")] == [Mono.of(width=-1)] * 2
+    assert final_values(prenorm_mlp_stack(None), ADAM, INDEPENDENT_END)["res"] == [Mono(), None, None, Mono(), Mono()]
+
+
+@requires_lean
+def test_independent_end_evaluation_is_the_lean_models():
+    """`PreNorm.opsInd` evaluates (`rulecheck`'s `sweep_builtin`) to the evaluation `derive_for` ends with at the
+    independent end, tensor by tensor."""
+    from .lean_runner import build_exe, run_exe
+    from .rulecheck_differential_shared import _parse_opt, final_values
+    (answer,) = run_exe(build_exe("rulecheck"),
+                        [f"sweep_builtin name=prenorm_stack_ind_adam strict=0 cap={MAX_STREAM_ITERATIONS}"])
+    assert answer.startswith("ok "), answer
+    fields = dict(tok.split("=", 1) for tok in answer[3:].split(" "))
+    lean = [[_parse_opt(v) for v in t.split("~")] for t in fields["vals"].split(";")]
+    assert lean == list(final_values(prenorm_mlp_stack(None), ADAM, INDEPENDENT_END).values())
+
+
+def test_independent_end_witness_stream_grows_with_depth():
+    """The witness `cohNet` of `prenorm_independent_end_coherent_own` (width = depth = L, first matrices L^-1/2 Z, every
+    block reading the normed all-ones stream, own change -(mean relu) 1, branch multiplier L^-1/2): every block's
+    amplitude is above the event's 1/64 and ms(s_L) = (sum_l amp_l)^2 / L grows like L."""
+    rng = np.random.default_rng(0)
+    depths = (32, 64, 128, 256)
+    change = []
+    for L in depths:
+        u0 = np.full(L, 2 ** -0.5)
+        amp = np.array([np.maximum(L ** -0.5 * rng.standard_normal((L, L)) @ u0, 0).mean() for _ in range(L)])
+        assert amp.min() > 1 / 64, (L, amp.min())
+        change.append(amp.sum() ** 2 / L)
+    assert abs(loglog_slope(depths, change) - 1) < 0.1, change
 
 
 def _measure(n, L, alpha, seeds=2, steps=3, tied=False):
