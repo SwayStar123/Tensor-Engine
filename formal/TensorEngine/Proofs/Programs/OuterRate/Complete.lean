@@ -38,6 +38,20 @@ theorem rootRate_zero (μ : ∀ n, Measure (Ω n)) : RootRate μ (fun _ _ => 0) 
 def traceDistance {n k : ℕ} (A B : Fin n → Fin k → ℝ) : ℝ :=
   Real.sqrt (∑ c, Stab.ms fun i => A i c - B i c)
 
+/-- Coordinate evaluation makes the normalized Frobenius error a Borel observable. -/
+lemma measurable_traceDistance {n k : ℕ} :
+    Measurable (fun v : (Fin n → Fin k → ℝ) × (Fin n → Fin k → ℝ) => traceDistance v.1 v.2) := by
+  let A := Fin n → Fin k → ℝ
+  -- Evaluate the row and then the column in each trace.
+  have hentry (i : Fin n) (c : Fin k) : Continuous (fun a : A => a i c) :=
+    (continuous_apply c).comp (continuous_apply i)
+  have hsq (i : Fin n) (c : Fin k) : Continuous (fun v : A × A => (v.1 i c - v.2 i c) ^ 2) :=
+    (((hentry i c).comp continuous_fst).sub ((hentry i c).comp continuous_snd)).pow 2
+  -- The width is a constant denominator in each column's mean square.
+  have hcol (c : Fin k) : Continuous (fun v : A × A => Stab.ms fun i => v.1 i c - v.2 i c) :=
+    (continuous_finsetSum Finset.univ (fun i _ => hsq i c)).div_const (n : ℝ)
+  exact (Real.continuous_sqrt.comp (continuous_finsetSum Finset.univ fun c _ => hcol c)).measurable
+
 abbrev TraceRate {k : ℕ} (μ : ∀ n, Measure (Ω n)) (A B : ∀ n, Ω n → Fin n → Fin k → ℝ) :=
   RootRate μ fun n ω => traceDistance (A n ω) (B n ω)
 

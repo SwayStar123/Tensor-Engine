@@ -158,23 +158,31 @@ theorem nexort_vector_rate_as (K : ℕ) :
         rw [hQ]
         exact measurePreserving_fst.map_eq
   · exact (Measure.map_map ((measurable_pi_apply n).comp measurable_snd) hdrop).trans (hk n)
-  · let e (n : ℕ) (z : Ω × (∀ m, Rows m (K + K))) :=
-      traceDistance (P.rows K (X n z.1).2 (X n z.1).1) (z.2 n)
-    have hme (n : ℕ) : Measurable (e n) := by
-      -- The executed rows on the extension depend only on its original sample.
-      have hR : Measurable (fun z : Ω × (∀ m, Rows m (K + K)) =>
-          P.rows K (X n z.1).2 (X n z.1).1) :=
-        (measurable_primitive_rows P K n).comp ((hm n).comp measurable_fst)
-      have hD : Measurable (fun v : Rows n (K + K) × Rows n (K + K) => traceDistance v.1 v.2) := by
-        unfold traceDistance Stab.ms
-        fun_prop
-      exact hD.comp (hR.prodMk ((measurable_pi_apply n).comp measurable_snd))
-    apply asRootRate_map drop hdrop e hme
-    -- Completion gives pointwise equality of the encoded and primitive trace errors.
-    apply hd.congr_eventually
-    exact Filter.Eventually.of_forall fun z => Filter.Eventually.of_forall fun n => by
-      change traceDistance (P.encoded.rows K (Y n z.1).2 n (Y n z.1).1) (z.2 n) = _
-      rw [rows_of_completion P (he n z.1).1, (he n z.1).2]
+  · let R (n : ℕ) (ω : Ω) : Rows n (K + K) := P.rows K (X n ω).2 (X n ω).1
+    have hR (n : ℕ) : Measurable (R n) := (measurable_primitive_rows P K n).comp (hm n)
+    -- Pair the executed rows on the original sample with the comparison rows at this width.
+    let pair (n : ℕ) (z : Ω × (∀ m, Rows m (K + K))) := (R n z.1, z.2 n)
+    have hpair (n : ℕ) : Measurable (pair n) :=
+      ((hR n).comp measurable_fst).prodMk ((measurable_pi_apply n).comp measurable_snd)
+    let e (n : ℕ) := (fun v : Rows n (K + K) × Rows n (K + K) => traceDistance v.1 v.2) ∘ pair n
+    have hme (n : ℕ) : Measurable (e n) :=
+      (measurable_traceDistance (n := n) (k := K + K)).comp (f := pair n) (hpair n)
+    -- Completion preserves the executed rows and copies the original scalar inputs.
+    have hrows (n : ℕ) (u : Ω × (∀ m, Residual V m)) : inputRows P.encoded K n (Y n u) = R n u.1 :=
+      calc
+        inputRows P.encoded K n (Y n u) = P.rows K (Y n u).2 (X n u.1).1 :=
+          rows_of_completion P (he n u).1 K (Y n u).2
+        _ = R n u.1 := congrArg (fun c => P.rows K c (X n u.1).1) (he n u).2
+    -- Both errors compare against the same ket rows, pointwise in the sample and width.
+    have heq : (fun (n : ℕ) (z : (Ω × (∀ m, Residual V m)) × (∀ m, Rows m (K + K))) =>
+        traceDistance (inputRows P.encoded K n (Y n z.1)) (z.2 n)) = (fun n z => e n (drop z)) := by
+      funext n z
+      exact congrArg (fun a : Rows n (K + K) => traceDistance a (z.2 n)) (hrows n z.1)
+    have hpull : ASRootRate Q (fun n z => e n (drop z)) := (congrArg (ASRootRate Q) heq).mp hd
+    -- Push the measurable error process through the projection that forgets the residuals.
+    exact show ASRootRate (Q.map drop) e from
+      asRootRate_map (S := (Ω × (∀ m, Residual V m)) × (∀ m, Rows m (K + K)))
+        (T := Ω × (∀ m, Rows m (K + K))) (ν := Q) drop hdrop e hme hpull
 
 end GivenSpace
 
