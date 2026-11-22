@@ -540,9 +540,9 @@ theorem gaussian_quantization_floor {d n : ℕ} (hd : 0 < d) (hn : 0 < n)
         rw [show r / 2 = r * (1 / 2) by ring, ENNReal.ofReal_mul hr.le,
           ENNReal.mul_rpow_of_nonneg _ _ hq0.le]
       _ ≤ ENNReal.ofReal r ^ q * half := by
-        exact mul_le_mul_left'
+        exact mul_le_mul_right
           ((ENNReal.rpow_le_rpow_of_exponent_ge hhalf_le hq).trans_eq (ENNReal.rpow_one _)) _
-      _ ≤ ENNReal.ofReal r ^ q * π far := mul_le_mul_left' hfar_mass _
+      _ ≤ ENNReal.ofReal r ^ q * π far := mul_le_mul_right hfar_mass _
       _ = ∫⁻ _ in far, ENNReal.ofReal r ^ q ∂π := by
         rw [lintegral_const, Measure.restrict_apply_univ]
       _ ≤ ∫⁻ z in far, rowDistance z.1 z.2 ^ q ∂π := lintegral_mono_ae hcost_far

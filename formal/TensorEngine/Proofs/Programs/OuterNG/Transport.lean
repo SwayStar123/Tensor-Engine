@@ -9,7 +9,7 @@ import TensorEngine.Proofs.Programs.Univ.PolySmooth
 import TensorEngine.Proofs.Programs.Univ.Tanh
 
 open MeasureTheory Filter Topology
-open scoped ENNReal ContDiff
+open scoped ENNReal
 
 noncomputable section
 
@@ -87,7 +87,7 @@ theorem wasserstein_selected_rows {j b k n m : ℕ} (sel : Fin k → Fin j)
   let c : ℝ≥0∞ := ENNReal.ofReal (Real.sqrt m)
   change wasserstein q (empiricalLaw (fun i => S (R i))) ((stdPi b).map (S ∘ Z)) ≤
     c * wasserstein q (empiricalLaw R) ((stdPi b).map Z)
-  have hcTop : c ≠ ∞ := ENNReal.ofReal_ne_top
+  have hcTop : c ≠ ⊤ := ENNReal.ofReal_ne_top
   have hS : Measurable S := by
     apply Measurable.of_eval
     intro t
@@ -185,7 +185,7 @@ theorem finite_matching {t : ℕ} (a b : Fin t → ℝ≥0∞) (ha : ∑ i, a i 
   have hvs : (∑ i, v i) = s :=
     (ENNReal.add_left_inj (ne_top_of_le_ne_top ENNReal.one_ne_top hd)).mp
       (hsumV.trans hsumU.symm)
-  have hsTop : s ≠ ∞ := by
+  have hsTop : s ≠ ⊤ := by
     apply ne_top_of_le_ne_top ENNReal.one_ne_top
     calc
       s ≤ s + ∑ i, d i := le_self_add
@@ -244,7 +244,7 @@ private theorem rounding_component {α : Type*} [MeasurableSpace α] (μ : Measu
   · refine ⟨μ, inferInstance, ?_⟩
     change a • μ = _
     rw [h, zero_smul]
-    exact (measure_univ_eq_zero.mp (hm.trans h)).symm
+    exact (Measure.measure_univ_eq_zero.mp (hm.trans h)).symm
   · have ht : a ≠ ⊤ := ne_top_of_le_ne_top ENNReal.one_ne_top ha
     refine ⟨a⁻¹ • μ.withDensity w, ⟨?_⟩, ?_⟩
     · rw [Measure.smul_apply, hm, smul_eq_mul, ENNReal.inv_mul_cancel h ht]
@@ -259,7 +259,8 @@ private theorem lintegral_rounding_components {α : Type*} [MeasurableSpace α] 
     (F : Fin t → α → ℝ≥0∞) (hF : ∀ a, Measurable (F a)) :
     (∑ a, (∫⁻ x, w a x ∂μ) * ∫⁻ x, F a x ∂κ a) =
       ∫⁻ x, ∑ a, w a x * F a x ∂μ := by
-  rw [lintegral_finsetSum Finset.univ (fun a _ => (hw a).mul (hF a))]
+  refine Eq.trans ?_ (lintegral_finsetSum Finset.univ (f := fun a x => w a x * F a x)
+    (fun a _ => (hw a).mul (hF a))).symm
   refine Finset.sum_congr rfl fun a _ => ?_
   calc
     _ = ∫⁻ x, F a x ∂((∫⁻ x, w a x ∂μ) • κ a) := by
@@ -271,13 +272,6 @@ private theorem lintegral_rounding_components {α : Type*} [MeasurableSpace α] 
 private theorem transport_root_power (v : ℝ≥0∞) {q : ℝ} (hq : 0 < q) :
     (v ^ q) ^ (1 / q) = v := by
   rw [← ENNReal.rpow_mul, show q * (1 / q) = 1 by field_simp [hq.ne'], ENNReal.rpow_one]
-
-/-- The Euclidean row cost is measurable in both rows. -/
-private theorem measurable_rowDistance {j : ℕ} :
-    Measurable (fun z : (Fin j → ℝ) × (Fin j → ℝ) => rowDistance z.1 z.2) := by
-  have he : Continuous (WithLp.toLp 2 : (Fin j → ℝ) → EuclideanSpace ℝ (Fin j)) :=
-    PiLp.continuous_toLp
-  exact ((he.comp continuous_fst).edist (he.comp continuous_snd)).measurable
 
 /-- P73 (6): rounding both laws to a common mesh leaves only unmatched mass to transport. -/
 theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
@@ -300,7 +294,7 @@ theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
     simp only [hs, lintegral_const, measure_univ, mul_one]
   have hwi (i : Fin t) (x : E) : w i x ≤ 1 := by
     rw [← hs x]
-    exact Finset.single_le_sum (fun _ _ => zero_le _) (Finset.mem_univ i)
+    exact Finset.single_le_sum (f := fun i => w i x) (fun _ _ => zero_le) (Finset.mem_univ i)
   obtain ⟨h, hrow, hcol, hoff⟩ := finite_matching a b (hsum μ) (hsum ν)
   choose A hAp hA using fun i => rounding_component μ (w i) (hwi i)
   choose B hBp hB using fun i => rounding_component ν (w i) (hwi i)
@@ -325,6 +319,7 @@ theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
       change (∫⁻ x, F i x ∂((A i).prod (B k)).fst) = _
       rw [Measure.fst_prod]
     simp only [lift, hp, ← Finset.sum_mul, hrow]
+    rfl
   have hright (F : Fin t → E → ℝ≥0∞) (hF : ∀ i, Measurable (F i))
       (hFm : Measurable (fun z : S => F z.1.2 z.2.2)) :
       (∫⁻ z, F z.1.2 z.2.2 ∂ρ) = ∫⁻ x, ∑ k, w k x * F k x ∂ν := by
@@ -336,6 +331,7 @@ theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
       change (∫⁻ x, F k x ∂((A i).prod (B k)).snd) = _
       rw [Measure.snd_prod]
     simp only [lift, hp, ← Finset.sum_mul, hcol]
+    rfl
   let π : Measure (E × E) := ρ.map Prod.snd
   have hπ₁ : π.fst = μ := by
     ext1 s hms
@@ -343,7 +339,7 @@ theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
     rw [← lintegral_indicator_one (measurable_snd (measurable_fst hms)), ← lintegral_indicator_one hms]
     have hf : Measurable (s.indicator (fun _ : E => (1 : ℝ≥0∞))) :=
       measurable_const.indicator hms
-    simpa only [← Finset.sum_mul, hs, one_mul] using
+    simpa [Set.indicator_apply, ← Finset.sum_mul, hs] using
       hleft (fun _ => s.indicator (fun _ => 1)) (fun _ => hf)
         (hf.comp (measurable_fst.comp measurable_snd))
   have hπ₂ : π.snd = ν := by
@@ -352,7 +348,7 @@ theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
     rw [← lintegral_indicator_one (measurable_snd (measurable_snd hms)), ← lintegral_indicator_one hms]
     have hf : Measurable (s.indicator (fun _ : E => (1 : ℝ≥0∞))) :=
       measurable_const.indicator hms
-    simpa only [← Finset.sum_mul, hs, one_mul] using
+    simpa [Set.indicator_apply, ← Finset.sum_mul, hs] using
       hright (fun _ => s.indicator (fun _ => 1)) (fun _ => hf)
         (hf.comp (measurable_snd.comp measurable_snd))
   let U (z : S) := rowDistance z.2.1 (grid z.1.1)
@@ -363,9 +359,15 @@ theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
   have hg₂ : Measurable (fun z : S => grid z.1.2) := hg.comp (measurable_snd.comp measurable_fst)
   have hx : Measurable (fun z : S => z.2.1) := measurable_fst.comp measurable_snd
   have hy : Measurable (fun z : S => z.2.2) := measurable_snd.comp measurable_snd
-  have hU : Measurable U := measurable_rowDistance.comp (hx.prodMk hg₁)
-  have hV : Measurable V := measurable_rowDistance.comp (hg₁.prodMk hg₂)
-  have hW : Measurable W := measurable_rowDistance.comp (hy.prodMk hg₂)
+  have hU : Measurable U :=
+    Measurable.comp (g := fun p : E × E => rowDistance p.1 p.2) (f := fun z : S => (z.2.1, grid z.1.1))
+      measurable_rowDistance (hx.prodMk hg₁)
+  have hV : Measurable V :=
+    Measurable.comp (g := fun p : E × E => rowDistance p.1 p.2) (f := fun z : S => (grid z.1.1, grid z.1.2))
+      measurable_rowDistance (hg₁.prodMk hg₂)
+  have hW : Measurable W :=
+    Measurable.comp (g := fun p : E × E => rowDistance p.1 p.2) (f := fun z : S => (z.2.2, grid z.1.2))
+      measurable_rowDistance (hy.prodMk hg₂)
   have hq₀ : 0 < q := zero_lt_one.trans_le hq
   have hFm (i : Fin t) : Measurable (fun x => rowDistance x (grid i) ^ q) :=
     (measurable_rowDistance.comp (measurable_id.prodMk measurable_const)).pow_const q
@@ -381,7 +383,7 @@ theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
     · subst k
       simp [rowDistance, ENNReal.zero_rpow_of_pos hq₀]
     · rw [if_neg hik]
-      exact mul_le_mul_left' (ENNReal.rpow_le_rpow (hD i k) hq₀.le) _
+      exact mul_le_mul_right (ENNReal.rpow_le_rpow (hD i k) hq₀.le) _
   have htriangle (x y z : E) : rowDistance x z ≤ rowDistance x y + rowDistance y z :=
     edist_triangle _ _ _
   have hsymm (x y : E) : rowDistance x y = rowDistance y x := edist_comm _ _
@@ -389,7 +391,7 @@ theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
     _ ≤ rowDistance z.2.1 (grid z.1.2) + rowDistance (grid z.1.2) z.2.2 := htriangle _ _ _
     _ = rowDistance z.2.1 (grid z.1.2) + W z :=
       congrArg (rowDistance z.2.1 (grid z.1.2) + ·) (hsymm _ _)
-    _ ≤ _ := add_le_add_right (htriangle z.2.1 (grid z.1.1) (grid z.1.2)) _
+    _ ≤ _ := add_le_add_left (htriangle z.2.1 (grid z.1.1) (grid z.1.2)) _
   let cost (F : S → ℝ≥0∞) := (∫⁻ z, F z ^ q ∂ρ) ^ (1 / q)
   have hadd (F G : S → ℝ≥0∞) (hF : Measurable F) (hG : Measurable G) :
       cost (F + G) ≤ cost F + cost G :=
@@ -402,11 +404,11 @@ theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
     wasserstein q μ ν ≤ (∫⁻ z, rowDistance z.1 z.2 ^ q ∂π) ^ (1 / q) :=
       iInf_le_of_le π (iInf_le_of_le hπ₁ (iInf_le _ hπ₂))
     _ ≤ cost U + cost V + cost W :=
-      hcost.trans ((hadd (U + V) W (hU.add hV) hW).trans (add_le_add_right (hadd U V hU hV) _))
+      hcost.trans ((hadd (U + V) W (hU.add hV) hW).trans (add_le_add_left (hadd U V hU hV) _))
     _ ≤ _ := by
       dsimp only [cost]
       rw [hUcost, hWcost]
-      refine add_le_add_right (add_le_add_left ?_ _) _
+      refine add_le_add_left (add_le_add_right ?_ _) _
       calc
         _ ≤ ((∑ i, (a i - b i)) * D ^ q) ^ (1 / q) :=
           ENNReal.rpow_le_rpow hVcost (by positivity)
@@ -418,7 +420,7 @@ theorem wasserstein_le_rounding {j t : ℕ} (q : ℝ) (hq : 1 ≤ q)
 private theorem polySmooth_mesh_step {j : ℕ} (i : Fin j) (z : ℝ) {h : ℝ} (hh : 0 < h) :
     Univ.PolySmooth (fun x : Fin j → ℝ => Real.smoothTransition ((x i - z) / h)) := by
   let F (x : ℝ) := Real.smoothTransition ((x - z) / h)
-  have hF : ContDiff ℝ ∞ F :=
+  have hF : ContDiff ℝ (⊤ : ℕ∞) F :=
     Real.smoothTransition.contDiff.comp ((contDiff_id.sub contDiff_const).div_const h)
   apply Univ.polySmooth_comp_coord hF _ i
   intro r
@@ -501,7 +503,7 @@ theorem smooth_box_rounding (j : ℕ) {R η : ℝ} (hR : 0 < R) (hη : 0 < η) :
     ring
   have hzm : Monotone z := by
     intro k l hkl
-    exact add_le_add_left (mul_le_mul_of_nonneg_right (Nat.cast_le.mpr hkl) hh.le) _
+    exact add_le_add_right (mul_le_mul_of_nonneg_right (Nat.cast_le.mpr hkl) hh.le) _
   let C (k : ℕ) (x : ℝ) : ℝ :=
     if k = 0 then 1 else if k ≤ N then Real.smoothTransition ((x - z (k - 1)) / h) else 0
   have hC0 (x : ℝ) : C 0 x = 1 := by simp [C]
@@ -513,9 +515,9 @@ theorem smooth_box_rounding (j : ℕ) {R η : ℝ} (hR : 0 < R) (hη : 0 < η) :
     by_cases hk : k = 0
     · simp [C, hk]
     · by_cases hk' : k ≤ N
-      · simpa only [C, if_neg hk, if_pos hk'] using
-          And.intro (Real.smoothTransition.nonneg ((x - z (k - 1)) / h))
-            (Real.smoothTransition.le_one ((x - z (k - 1)) / h))
+      · simp only [C, if_neg hk, if_pos hk']
+        exact And.intro (Real.smoothTransition.nonneg ((x - z (k - 1)) / h))
+          (Real.smoothTransition.le_one ((x - z (k - 1)) / h))
       · simp [C, hk, hk']
   let u (i : Fin (N + 1)) (x : ℝ) : ℝ := C i.val x - C (i.val + 1) x
   have hu (i : Fin (N + 1)) (x : ℝ) : 0 ≤ u i x := by
@@ -572,7 +574,7 @@ theorem smooth_box_rounding (j : ℕ) {R η : ℝ} (hR : 0 < R) (hη : 0 < η) :
   · exact fun a x => Finset.prod_nonneg fun i _ => hu (e a i) (x i)
   · intro x
     change (∑ a, ∏ i, u (e a i) (x i)) = 1
-    rw [e.sum_comp (fun a => ∏ i, u (a i) (x i)), ← Fintype.prod_sum]
+    rw [e.sum_comp (fun a => ∏ i, u (a i) (x i)), ← Fintype.prod_sum (fun i a => u a (x i))]
     simp only [hsum, Finset.prod_const_one]
   · intro a x hpos
     let T := max (‖x‖ - R) 0
@@ -619,7 +621,7 @@ theorem smooth_box_rounding (j : ℕ) {R η : ℝ} (hR : 0 < R) (hη : 0 < η) :
             rw [Real.smoothTransition.one_of_one_le ((le_div_iff₀ hh).2 (by linarith))] at hslt
             exact (lt_irrefl 1) hslt
           linarith
-    · exact ENNReal.ofReal_le_ofReal (by rw [mul_add]; exact add_le_add_right hmesh _)
+    · exact ENNReal.ofReal_le_ofReal (by rw [mul_add]; exact add_le_add_left hmesh _)
 
 /-- A positive-width empirical law integrates by averaging over the original row indices. -/
 private theorem empiricalLaw_integrals {n j : ℕ} (hn : 0 < n) (rows : Fin n → Fin j → ℝ)
@@ -645,7 +647,7 @@ private theorem integrable_smooth_row_law {j b : ℕ} {Z : (Fin b → ℝ) → F
     hZ.continuous.measurable.aemeasurable).2 ?_
   refine ((hZ.integrable_pow k).const_mul C).mono'
     (hmeas.comp hZ.continuous).aestronglyMeasurable (ae_of_all _ fun ξ => ?_)
-  simpa only [Real.norm_eq_abs] using hC (Z ξ)
+  simpa only [Real.norm_eq_abs, Function.comp_apply] using hC (Z ξ)
 
 /-- P73 (6)–(7): a finite list of smooth tests detects every fixed transport deviation. -/
 theorem finite_transport_tests {j b : ℕ} {Z : (Fin b → ℝ) → Fin j → ℝ}
@@ -676,7 +678,7 @@ theorem finite_transport_tests {j b : ℕ} {Z : (Fin b → ℝ) → Fin j → �
   let M := (∫ x, H x ∂ν) + 1
   have hMp : 0 < M := by
     dsimp [M]
-    linarith [integral_nonneg hHn (μ := ν)]
+    linarith [integral_nonneg (μ := ν) (f := H) hHn]
   let K := ε / 4
   let η := K / 4
   let c := Real.sqrt j
@@ -716,10 +718,9 @@ theorem finite_transport_tests {j b : ℕ} {Z : (Fin b → ℝ) → Fin j → �
     have hcoord (l : Fin t) (i : Fin j) : |g l i| ≤ R :=
       (by simpa only [Real.norm_eq_abs] using norm_le_pi_norm (g l) i : |g l i| ≤ ‖g l‖).trans (hg l)
     refine (rowDistance_le_of_coord (add_nonneg hR.le hR.le) fun i => ?_).trans ?_
-    · calc
-        |g a i - g k i| ≤ |g a i| + |g k i| := by simpa only [sub_eq_add_neg, abs_neg] using
-          abs_add_le (g a i) (-g k i)
-        _ ≤ R + R := add_le_add (hcoord a i) (hcoord k i)
+    · have h1 := abs_le.mp (hcoord a i)
+      have h2 := abs_le.mp (hcoord k i)
+      exact abs_le.mpr ⟨by linarith [h1.1, h2.2], by linarith [h1.2, h2.1]⟩
     · apply ENNReal.ofReal_le_ofReal
       apply le_of_eq
       dsimp [d, c]
@@ -745,13 +746,14 @@ theorem finite_transport_tests {j b : ℕ} {Z : (Fin b → ℝ) → Fin j → �
         _ = ‖x‖ ^ (q + 1) := by rw [Real.rpow_add (hR.trans hxR), Real.rpow_one]
         _ ≤ A x ^ (q + 1) := Real.rpow_le_rpow (norm_nonneg x) hxA (by positivity)
         _ ≤ H x := by
-          rw [H, ← Real.rpow_natCast]
+          dsimp only [H]
+          rw [← Real.rpow_natCast]
           exact Real.rpow_le_rpow_of_exponent_le (hA x) hm.le
   have hsplit (v : ℝ) (hv : 0 ≤ v) : (η + c * v) ^ q ≤ B + C * v ^ q := by
     by_cases hv' : c * v ≤ η
     · refine (Real.rpow_le_rpow (add_nonneg hη.le (mul_nonneg hc hv))
         (show η + c * v ≤ K / 2 by
-          dsimp [η]
+          have hη' : η = K / 4 := rfl
           linarith) hqp.le).trans ?_
       exact le_add_of_nonneg_right (mul_nonneg hC (Real.rpow_nonneg hv _))
     · calc
@@ -766,7 +768,8 @@ theorem finite_transport_tests {j b : ℕ} {Z : (Fin b → ℝ) → Fin j → �
     calc
       2 * B ≤ (2 : ℝ) ^ q * B := mul_le_mul_of_nonneg_right ht hB.le
       _ = K ^ q := by
-        rw [B, ← Real.mul_rpow two_pos.le (by positivity : 0 ≤ K / 2)]
+        dsimp only [B]
+        rw [← Real.mul_rpow two_pos.le (by positivity : 0 ≤ K / 2)]
         congr 1
         ring
   have hclip (κ : Measure E) [IsProbabilityMeasure κ]
@@ -780,14 +783,14 @@ theorem finite_transport_tests {j b : ℕ} {Z : (Fin b → ℝ) → Fin j → �
       by_cases hz : w a x = 0
       · simp [W, hz]
       · have hwpos : 0 < w a x := lt_of_le_of_ne (hwn a x) (Ne.symm hz)
-        apply mul_le_mul_left'
+        apply mul_le_mul_right
         refine (ENNReal.rpow_le_rpow (hround a x hwpos) hqp.le).trans ?_
         change ENNReal.ofReal (η + c * max (‖x‖ - R) 0) ^ q ≤ _
         rw [ENNReal.ofReal_rpow_of_nonneg (add_nonneg hη.le (mul_nonneg hc (le_max_right _ _)))
           hqp.le, ← ENNReal.ofReal_mul hCv, ← ENNReal.ofReal_add hB.le (mul_nonneg hCv (hHn x))]
         apply ENNReal.ofReal_le_ofReal
-        exact (hsplit _ (le_max_right _ _)).trans (add_le_add_left (by
-          rw [div_mul_eq_mul_div, ← mul_div_assoc]
+        exact (hsplit _ (le_max_right _ _)).trans (add_le_add_right (by
+          rw [div_mul_eq_mul_div, mul_div_assoc]
           exact mul_le_mul_of_nonneg_left (htail x) hC) _)
     have hcost : (∫⁻ x, ∑ a, W a x * rowDistance x (g a) ^ q ∂κ) ≤ (ENNReal.ofReal K) ^ q := by
       calc
@@ -800,7 +803,7 @@ theorem finite_transport_tests {j b : ℕ} {Z : (Fin b → ℝ) → Fin j → �
           rw [lintegral_add_left measurable_const _, lintegral_const_mul _ hmH, lintegral_const,
             measure_univ, mul_one]
         _ ≤ ENNReal.ofReal B + ENNReal.ofReal (C / R) * ENNReal.ofReal M :=
-          add_le_add_left (mul_le_mul_left' hM _) _
+          add_le_add_right (mul_le_mul_right hM _) _
         _ = ENNReal.ofReal (B + (C / R) * M) := by
           rw [ENNReal.ofReal_add hB.le (mul_nonneg hCv hMp.le), ENNReal.ofReal_mul hCv]
         _ ≤ ENNReal.ofReal (K ^ q) := ENNReal.ofReal_le_ofReal
@@ -864,7 +867,7 @@ theorem finite_transport_tests {j b : ℕ} {Z : (Fin b → ℝ) → Fin j → �
       ENNReal.ofReal d * (∑ a, ((∫⁻ x, W a x ∂μ) - (∫⁻ x, W a x ∂ν))) ^ (1 / q) ≤
         ENNReal.ofReal K := by
     calc
-      _ ≤ ENNReal.ofReal d * ENNReal.ofReal L := mul_le_mul_left'
+      _ ≤ ENNReal.ofReal d * ENNReal.ofReal L := mul_le_mul_right
         ((ENNReal.rpow_le_rpow hmass (by positivity)).trans_eq (transport_root_power _ hqp)) _
       _ = ENNReal.ofReal (d * L) := (ENNReal.ofReal_mul hd).symm
       _ ≤ ENNReal.ofReal K := by
