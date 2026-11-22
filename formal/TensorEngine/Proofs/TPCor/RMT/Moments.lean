@@ -1,6 +1,8 @@
 import Mathlib.Analysis.Matrix.Spectrum
+import Mathlib.MeasureTheory.Function.LocallyIntegrable
 import Mathlib.MeasureTheory.Measure.WithDensity
 import Mathlib.Probability.Moments.Basic
+import Mathlib.Topology.ContinuousMap.Weierstrass
 import TensorEngine.Proofs.Programs.Defs
 
 open Filter MeasureTheory ProbabilityTheory
@@ -65,6 +67,84 @@ theorem gaussian_probe_trace {n : ℕ} (A : Square n) :
       normalizedTrace A := by
   sorry
 
+/-- Outside the unit interval, one power dominates all the monomials of a polynomial. -/
+private theorem abs_eval_le_power (p : Polynomial ℝ) {y : ℝ} (hy : 1 ≤ |y|)
+    {k : ℕ} (hk : p.natDegree ≤ k) :
+    |p.eval y| ≤ (∑ j ∈ Finset.range (p.natDegree + 1), |p.coeff j|) * |y| ^ k := by
+  rw [Polynomial.eval_eq_sum_range, Finset.sum_mul]
+  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum ?_)
+  intro j hj
+  rw [abs_mul, abs_pow]
+  exact mul_le_mul_of_nonneg_left
+    (pow_le_pow_right₀ hy ((Nat.le_of_lt_succ (Finset.mem_range.mp hj)).trans hk))
+    (abs_nonneg _)
+
+/-- An even-power correction gives a global majorant with arbitrarily small excess on the target. -/
+private theorem exists_polynomial_majorant {f : ℝ → ℝ} (hf : Continuous f)
+    (hc : HasCompactSupport f) {R ε : ℝ} (hR : 0 ≤ R) (hε : 0 < ε) :
+    ∃ q : Polynomial ℝ, (∀ x, f x ≤ q.eval x) ∧ ∀ x, |x| ≤ R → q.eval x ≤ f x + ε := by
+  have hcompact : IsCompact (tsupport f) := hc
+  obtain ⟨T, hRT, hsupp⟩ := hcompact.isBounded.subset_closedBall_lt R (0 : ℝ)
+  have hT := hR.trans_lt hRT
+  have hδ : 0 < ε / 3 := by linarith
+  obtain ⟨p, hp⟩ := exists_polynomial_near_of_continuousOn (-1) 1 (fun y => f (y * T))
+    (hf.comp (continuous_id.mul continuous_const)).continuousOn (ε / 3) hδ
+  have hratio (x : ℝ) : |x / T| = |x| / T := by rw [abs_div, abs_of_pos hT]
+  have hnear (x : ℝ) (hx : |x| ≤ T) : |p.eval (x / T) - f x| < ε / 3 := by
+    have hy : |x / T| ≤ 1 := by simpa only [hratio, div_le_one hT] using hx
+    simpa only [div_mul_cancel₀ _ hT.ne'] using hp (x / T) (abs_le.mp hy)
+  let B := ∑ j ∈ Finset.range (p.natDegree + 1), |p.coeff j|
+  have hB : 0 ≤ B := Finset.sum_nonneg fun j _ => abs_nonneg (p.coeff j)
+  have hlim : Tendsto (fun k : ℕ => B * (R / T) ^ k) atTop (𝓝 0) := by
+    simpa only [mul_zero] using
+      (tendsto_pow_atTop_nhds_zero_of_lt_one (div_nonneg hR hT.le)
+        ((div_lt_one hT).2 hRT)).const_mul B
+  obtain ⟨N, hN⟩ := eventually_atTop.1 (hlim.eventually_lt_const hδ)
+  let k := max N p.natDegree
+  have hk : k ≤ 2 * k := by omega
+  have hdegree : p.natDegree ≤ 2 * k := (le_max_right N p.natDegree).trans hk
+  have hsmall := hN (2 * k) ((le_max_left N p.natDegree).trans hk)
+  let u : Polynomial ℝ := Polynomial.X * Polynomial.C T⁻¹
+  let q := p.comp u + Polynomial.C (ε / 3) + Polynomial.C B * u ^ (2 * k)
+  have hq (x : ℝ) : q.eval x = p.eval (x / T) + ε / 3 + B * |x / T| ^ (2 * k) := by
+    simp only [q, u, Polynomial.eval_add, Polynomial.eval_comp, Polynomial.eval_mul,
+      Polynomial.eval_C, Polynomial.eval_X, Polynomial.eval_pow, div_eq_mul_inv, pow_mul, sq_abs]
+  refine ⟨q, ?_, ?_⟩
+  · intro x
+    rw [hq]
+    by_cases hx : |x| ≤ T
+    · have htail := mul_nonneg hB (pow_nonneg (abs_nonneg (x / T)) (2 * k))
+      linarith only [(abs_lt.mp (hnear x hx)).1, htail]
+    · have hz : f x = 0 := by
+        by_contra hfx
+        apply hx
+        simpa [Metric.mem_closedBall, Real.dist_eq] using hsupp (subset_tsupport f hfx)
+      have hy : 1 ≤ |x / T| := by
+        rw [hratio, one_le_div hT]
+        exact le_of_not_ge hx
+      have htail : |p.eval (x / T)| ≤ B * |x / T| ^ (2 * k) := abs_eval_le_power p hy hdegree
+      rw [hz]
+      linarith only [(abs_le.mp htail).1, hδ]
+  · intro x hx
+    have hy : |x / T| ≤ R / T := by
+      rw [hratio]
+      exact div_le_div_of_nonneg_right hx hT.le
+    have htail := mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (abs_nonneg _) hy (2 * k)) hB
+    rw [hq]
+    linarith only [(abs_lt.mp (hnear x (hx.trans hRT.le))).2, htail, hsmall]
+
+/-- Integrating a polynomial reads only finitely many moments. -/
+private theorem polynomial_integral {ξ : Measure ℝ}
+    (hi : ∀ k : ℕ, Integrable (fun x : ℝ => x ^ k) ξ) (p : Polynomial ℝ) :
+    Integrable (fun x => p.eval x) ξ ∧
+    (∫ x, p.eval x ∂ξ) = ∑ j ∈ Finset.range (p.natDegree + 1), p.coeff j * moment ξ j := by
+  have hterm (j : ℕ) : Integrable (fun x : ℝ => p.coeff j * x ^ j) ξ :=
+    (hi j).const_mul _
+  simp_rw [Polynomial.eval_eq_sum_range]
+  refine ⟨integrable_finsetSum _ (fun j _ => hterm j), ?_⟩
+  rw [integral_finsetSum _ (fun j _ => hterm j)]
+  exact Finset.sum_congr rfl fun j _ => integral_const_mul _ _
+
 /-- Compact target support suffices for TP3's moment method [R:25–37]. -/
 theorem compact_moment_method {ν : Measure ℝ} (hν : CompactLaw ν)
     (μ : ℕ → Measure ℝ) (hp : ∀ n, IsProbabilityMeasure (μ n))
@@ -72,7 +152,42 @@ theorem compact_moment_method {ν : Measure ℝ} (hν : CompactLaw ν)
     (hm : ∀ k, Tendsto (fun n => moment (μ n) k) atTop (𝓝 (moment ν k)))
     (f : ℝ → ℝ) (hf : Continuous f) (hc : HasCompactSupport f) :
     Tendsto (fun n => ∫ x, f x ∂(μ n)) atTop (𝓝 (∫ x, f x ∂ν)) := by
-  sorry
+  obtain ⟨hprob, R, hR⟩ := hν
+  letI : IsProbabilityMeasure ν := hprob
+  let S := max 0 R
+  have hS : ∀ᵐ x ∂ν, |x| ≤ S := hR.mono fun _ hx => hx.trans (le_max_right 0 R)
+  have hiν (k : ℕ) : Integrable (fun x : ℝ => x ^ k) ν := by
+    apply (integrable_const (S ^ k)).mono' (continuous_id.pow k).aestronglyMeasurable
+    filter_upwards [hS] with x hx
+    simpa only [Real.norm_eq_abs, abs_pow] using pow_le_pow_left₀ (abs_nonneg x) hx k
+  have hpoly (p : Polynomial ℝ) :
+      Tendsto (fun n => ∫ x, p.eval x ∂(μ n)) atTop (𝓝 (∫ x, p.eval x ∂ν)) := by
+    have he (n : ℕ) := (polynomial_integral (hi n) p).2
+    simp only [he, (polynomial_integral hiν p).2]
+    exact tendsto_finsetSum _ fun j _ => (hm j).const_mul (p.coeff j)
+  have upper (g : ℝ → ℝ) (hg : Continuous g) (hs : HasCompactSupport g)
+      (b : ℝ) (hb : (∫ x, g x ∂ν) < b) : ∀ᶠ n in atTop, (∫ x, g x ∂(μ n)) < b := by
+    let δ := (b - ∫ x, g x ∂ν) / 2
+    have hδ : 0 < δ := half_pos (sub_pos.mpr hb)
+    obtain ⟨p, hglobal, hclose⟩ := exists_polynomial_majorant hg hs (le_max_left 0 R) hδ
+    have hgi : Integrable g ν := hg.integrable_of_hasCompactSupport hs
+    have hb' : (∫ x, p.eval x ∂ν) < b := calc
+      _ ≤ ∫ x, g x + δ ∂ν := integral_mono_ae (polynomial_integral hiν p).1
+        (hgi.add (integrable_const δ)) (hS.mono fun x hx => hclose x hx)
+      _ = (∫ x, g x ∂ν) + δ := by simp [integral_add hgi (integrable_const δ)]
+      _ < b := by
+        dsimp only [δ]
+        linarith only [hb]
+    filter_upwards [(hpoly p).eventually_lt_const hb'] with n hn
+    letI : IsProbabilityMeasure (μ n) := hp n
+    exact (integral_mono (hg.integrable_of_hasCompactSupport hs)
+      (polynomial_integral (hi n) p).1 hglobal).trans_lt hn
+  apply tendsto_order.2
+  refine ⟨?_, upper f hf hc⟩
+  intro a ha
+  have hneg : (∫ x, -f x ∂ν) < -a := by simpa only [integral_neg] using neg_lt_neg ha
+  filter_upwards [upper (fun x => -f x) hf.neg hc.neg (-a) hneg] with n hn
+  simpa only [integral_neg, neg_lt_neg_iff] using hn
 
 /-- A countable intersection of power-trace events gives the weak ESD limit [R:25–32]. -/
 theorem weakAS_of_trace_moments {P : Measure Ω} {ν : Measure ℝ} {d : ℕ → ℕ}
@@ -80,6 +195,21 @@ theorem weakAS_of_trace_moments {P : Measure Ω} {ν : Measure ℝ} {d : ℕ →
     (hA : ∀ n ω, (A n ω).IsHermitian) (hν : CompactLaw ν)
     (hm : ∀ k, ASLimit P (fun n ω => normalizedTrace (A n ω ^ k)) (moment ν k)) :
     WeakAS P (fun n ω => esd (hA n ω)) ν := by
-  sorry
+  intro f hf hc
+  have hall : ∀ᵐ ω ∂P, ∀ k, Tendsto (fun n => normalizedTrace (A n ω ^ k)) atTop
+      (𝓝 (moment ν k)) := ae_all_iff.2 hm
+  have hd₀ (n : ℕ) : (d n : ENNReal) ≠ 0 := by exact_mod_cast (hd n).ne'
+  filter_upwards [hall] with ω hω
+  refine compact_moment_method hν (fun n => esd (hA n ω)) ?_ ?_ ?_ f hf hc
+  · intro n
+    refine ⟨?_⟩
+    simpa [esd, Measure.smul_apply, Measure.finsetSum_apply, smul_eq_mul] using
+      ENNReal.inv_mul_cancel (hd₀ n) (ENNReal.natCast_ne_top (d n))
+  · intro n k
+    unfold esd
+    refine Integrable.smul_measure ?_ (ENNReal.inv_ne_top.mpr (hd₀ n))
+    exact integrable_finsetSum_measure.2 fun i _ => integrable_dirac enorm_lt_top
+  · intro k
+    simpa only [moment_esd] using hω k
 
 end TensorEngine.TPCor.RMT
