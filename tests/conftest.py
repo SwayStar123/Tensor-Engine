@@ -370,6 +370,12 @@ def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the
     (`tests.rulecheck_differential_shared`)."""
 
 
+@shared_build("tests.cross_arch_gpt:build_gpt_setup", ("cross-arch-gpt",), on_demand=True)
+def cross_arch_gpt_setup():
+    from tests.cross_arch_gpt import gpt_setup
+    return gpt_setup
+
+
 def pytest_addoption(parser):
     parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
     parser.addoption("--write-file-times", action="store_true",
