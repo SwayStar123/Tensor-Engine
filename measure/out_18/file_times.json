@@ -1,6 +1,6 @@
 {
  "tests/test_absint_obligations.py": {
-  "fast": 1.8
+  "fast": 4.0
  },
  "tests/test_activation_readout_bracket.py": {
   "fast": 1.4
@@ -9,7 +9,8 @@
   "fast": 0.0
  },
  "tests/test_adam_sde_limit.py": {
-  "fast": 0.0
+  "fast": 0.1,
+  "slow": 0.1
  },
  "tests/test_adam_sde_variants.py": {
   "fast": 0.0
@@ -47,7 +48,8 @@
   "fast": 0.5
  },
  "tests/test_behaviour_dump.py": {
-  "slow": 110.6
+  "fast": 233.6,
+  "slow": 377.7
  },
  "tests/test_behaviour_dump_execution.py": {
   "slow": 7.6
@@ -83,8 +85,8 @@
   "slow": 0.0
  },
  "tests/test_claims_adam_limit.py": {
-  "fast": 1.5,
-  "slow": 17.9
+  "fast": 2.1,
+  "slow": 20.6
  },
  "tests/test_claims_adam_positions.py": {
   "fast": 6.6,
@@ -102,7 +104,7 @@
   "slow": 61.8
  },
  "tests/test_claims_attention_ball.py": {
-  "fast": 0.0
+  "fast": 0.1
  },
  "tests/test_claims_attention_heads.py": {
   "fast": 7.3,
@@ -130,7 +132,7 @@
   "slow": 134.8
  },
  "tests/test_claims_coefficients.py": {
-  "fast": 15.7
+  "fast": 26.1
  },
  "tests/test_claims_composition.py": {
   "fast": 5.7
@@ -152,8 +154,8 @@
   "slow": 4.2
  },
  "tests/test_claims_erf_bridge.py": {
-  "fast": 1.0,
-  "lean": 2.1
+  "fast": 1.2,
+  "lean": 1.4
  },
  "tests/test_claims_gaussian.py": {
   "fast": 0.7
@@ -269,7 +271,7 @@
   "fast": 0.4
  },
  "tests/test_claims_sinkhorn_sensitivity.py": {
-  "fast": 0.3
+  "fast": 9.8
  },
  "tests/test_claims_solver.py": {
   "fast": 19.4,
@@ -331,7 +333,7 @@
   "fast": 22.7
  },
  "tests/test_claims_update_actions.py": {
-  "fast": 0.7
+  "fast": 1.4
  },
  "tests/test_claims_update_norms.py": {
   "fast": 0.0
@@ -431,6 +433,10 @@
   "fast": 0.3,
   "slow": 9280.0
  },
+ "tests/test_delta_mixers.py": {
+  "fast": 2.2,
+  "slow": 156.2
+ },
  "tests/test_delta_rule_value.py": {
   "fast": 18.1
  },
@@ -446,12 +452,12 @@
   "slow": 10.2
  },
  "tests/test_depthmix.py": {
-  "fast": 26.6,
-  "slow": 0.1
+  "fast": 75.1,
+  "slow": 35.6
  },
  "tests/test_desiderata.py": {
-  "fast": 34.5,
-  "slow": 0.0
+  "fast": 225.5,
+  "slow": 8.3
  },
  "tests/test_desiderata_scan.py": {
   "slow": 33.7
@@ -504,6 +510,9 @@
  "tests/test_filter_transforms.py": {
   "fast": 9.5
  },
+ "tests/test_first_step_concat_slice.py": {
+  "fast": 188.2
+ },
  "tests/test_fixpoint.py": {
   "fast": 4.3
  },
@@ -532,7 +541,7 @@
   "fast": 1.4
  },
  "tests/test_frontend_scan.py": {
-  "fast": 2.1
+  "fast": 4.7
  },
  "tests/test_frontend_third_build.py": {
   "fast": 0.7
@@ -613,7 +622,8 @@
   "fast": 3.3
  },
  "tests/test_generality_audit_lean.py": {
-  "fast": 0.1
+  "fast": 0.4,
+  "slow": 158.4
  },
  "tests/test_generality_audit_primitives_a.py": {
   "fast": 1.1
@@ -685,10 +695,13 @@
   "slow": 0.9
  },
  "tests/test_init_law.py": {
-  "fast": 7.1
+  "fast": 13.2
  },
  "tests/test_input_set.py": {
   "fast": 0.4
+ },
+ "tests/test_kappa_breakit.py": {
+  "fast": 12.5
  },
  "tests/test_lag_count.py": {
   "fast": 10.1
@@ -715,7 +728,7 @@
   "lean": 1.3
  },
  "tests/test_lean_differential_order_one.py": {
-  "lean": 9.9
+  "lean": 10.2
  },
  "tests/test_lean_differential_recurrence.py": {
   "lean": 3.2
@@ -769,7 +782,7 @@
   "slow": 438.9
  },
  "tests/test_liveness.py": {
-  "fast": 10.2
+  "fast": 301.0
  },
  "tests/test_liveness_heldout.py": {
   "fast": 2.6
@@ -837,6 +850,9 @@
  "tests/test_nondegeneracy.py": {
   "fast": 11.0
  },
+ "tests/test_norm_eps_dominance.py": {
+  "fast": 28.4
+ },
  "tests/test_normalized_stream_attention.py": {
   "fast": 7.3
  },
@@ -848,14 +864,14 @@
   "fast": 46.1
  },
  "tests/test_numeric_constants.py": {
-  "fast": 1.1
+  "fast": 3.5
  },
  "tests/test_op_order.py": {
   "fast": 24.8
  },
  "tests/test_optimizer_references.py": {
-  "fast": 5.8,
-  "slow": 1.2
+  "fast": 14.1,
+  "slow": 7.2
  },
  "tests/test_optimizer_state.py": {
   "fast": 1.7
@@ -987,8 +1003,8 @@
   "slow": 10.5
  },
  "tests/test_regimes.py": {
-  "fast": 9.4,
-  "slow": 32.3
+  "fast": 23.7,
+  "slow": 94.1
  },
  "tests/test_relative.py": {
   "fast": 4.4
@@ -1015,8 +1031,8 @@
   "fast": 53.9
  },
  "tests/test_release_slurm.py": {
-  "fast": 122.6,
-  "slow": 0.0
+  "fast": 185.3,
+  "slow": 68.7
  },
  "tests/test_release_stage1.py": {
   "fast": 210.4,
@@ -1108,7 +1124,7 @@
   "fast": 11.4
  },
  "tests/test_scale.py": {
-  "fast": 0.0
+  "fast": 0.1
  },
  "tests/test_scan.py": {
   "fast": 0.0
@@ -1177,7 +1193,7 @@
   "fast": 70.5
  },
  "tests/test_storage_covariance.py": {
-  "fast": 0.5
+  "fast": 0.8
  },
  "tests/test_stream_fixed_point.py": {
   "fast": 19.1
@@ -1208,7 +1224,7 @@
   "fast": 0.1
  },
  "tests/test_toy_optimum_drift.py": {
-  "fast": 0.0
+  "fast": 0.1
  },
  "tests/test_tp_claim_bridge.py": {
   "fast": 0.3
@@ -1241,8 +1257,8 @@
   "fast": 8.5
  },
  "tests/test_tp_particle_noise.py": {
-  "fast": 0.6,
-  "slow": 74.3
+  "fast": 4.2,
+  "slow": 443.5
  },
  "tests/test_tp_primitives.py": {
   "slow": 100.1
@@ -1283,8 +1299,8 @@
   "slow": 9.5
  },
  "tests/test_uniqueness_anomalies.py": {
-  "fast": 27.9,
-  "slow": 26.6
+  "slow": 57.0,
+  "fast": 74.1
  },
  "tests/test_update_norms.py": {
   "fast": 20.5,

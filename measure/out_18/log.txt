@@ -27,11 +27,11 @@ created: 4/4 workers
 ........................................................................ [ 87%]
 ........................................................................ [ 92%]
 ........................................................................ [ 97%]
-........F................................                                [100%]--write-file-times: unexpected failures ['tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role'], timing and memory tables not written
+........F................................                                [100%]--write-file-times: written, expected failures: ['tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role']
 
 =================================== FAILURES ===================================
 _________________ test_every_witness_row_reads_an_attains_role _________________
-[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
 
     @pytest.mark.slow
     def test_every_witness_row_reads_an_attains_role():
@@ -192,4 +192,4 @@ lean skips: 0
 --memory-budget: collected files without a recorded peak (counted light) = 24
 =========================== short test summary info ============================
 FAILED tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role
-=========== 1 failed, 1480 passed, 2 warnings in 1113.32s (0:18:33) ============
+=========== 1 failed, 1480 passed, 2 warnings in 1143.18s (0:19:03) ============
