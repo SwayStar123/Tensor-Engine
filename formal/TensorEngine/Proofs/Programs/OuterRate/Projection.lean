@@ -21,9 +21,13 @@ lemma measurable_decodeVectorInput :
     Measurable (decodeVectorInput (M := M) (V := V) (d := d) (n := n)) := by
   have hs := IV.measurable_splitE.comp
     (LinearMap.continuous_of_finiteDimensional (IV.splitLin (M := M + 1) (d := V) (n := n))).measurable
-  exact ((hs.fst.comp measurable_fst).prodMk
-    (measurable_pi_iff.2 fun e => (measurable_pi_apply (Fin.castAdd V e.1.castSucc, e.2)).comp
-      measurable_fst)).prodMk measurable_snd
+  -- Each original matrix entry reads the same row and column in the encoded matrix block.
+  have hm : Measurable (fun x : Input ((M + 1) + V) d n => fun e : Idx M n =>
+      x.1 (Fin.castAdd V e.1.castSucc, e.2)) := by
+    apply measurable_pi_iff.2
+    intro e
+    exact (measurable_pi_apply (Fin.castAdd V e.1.castSucc, e.2)).comp measurable_fst
+  exact ((hs.fst.comp measurable_fst).prodMk hm).prodMk measurable_snd
 
 private lemma decodes {W : Idx ((M + 1) + V) n → ℝ} {x : PrimitiveDraw M V n}
     (h : Completes W x) (c : Fin d → ℝ) : decodeVectorInput (W, c) = (x, c) :=

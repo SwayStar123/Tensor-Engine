@@ -156,7 +156,10 @@ theorem nexort_vector_rate_as (K : ℕ) :
   · let e (n : ℕ) (z : Ω × (∀ m, Rows m (K + K))) :=
       traceDistance (P.rows K (X n z.1).2 (X n z.1).1) (z.2 n)
     have hme (n : ℕ) : Measurable (e n) := by
-      have hR := (measurable_primitive_rows P K n).comp ((hm n).comp measurable_fst)
+      -- The executed rows on the extension depend only on its original sample.
+      have hR : Measurable (fun z : Ω × (∀ m, Rows m (K + K)) =>
+          P.rows K (X n z.1).2 (X n z.1).1) :=
+        (measurable_primitive_rows P K n).comp ((hm n).comp measurable_fst)
       have hD : Measurable (fun v : Rows n (K + K) × Rows n (K + K) => traceDistance v.1 v.2) := by
         unfold traceDistance Stab.ms
         fun_prop

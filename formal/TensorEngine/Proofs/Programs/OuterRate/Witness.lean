@@ -29,11 +29,9 @@ def gaussianMean (n : ℕ) : Input 2 0 n → ℝ :=
 theorem gaussianMean_eq (n : ℕ) (x : Input 2 0 n) :
     gaussianMean n x = (∑ i : Fin n, Ops.linear (1 / Real.sqrt n) (blk x.1 1) (fun _ => 1) i) / n := by
   unfold gaussianMean PrimitiveProgram.avg
-  congr 1
-  apply Finset.sum_congr rfl
-  intro i _
-  simp only [firstColumn, PrimitiveProgram.rows, Outer.row, Fin.append_left]
-  exact Fin.snoc_last (α := fun _ => ℝ) _ _
+  refine congrArg (fun s : ℝ => s / n) (Finset.sum_congr rfl fun i _ => ?_)
+  -- The first G-variable reads the vector decoded from the fresh matrix block.
+  simp only [firstColumn, PrimitiveProgram.rows, Outer.row, Fin.append_left] <;> rfl
 
 /-- The normalized readout is a linear functional with squared coefficient norm one. -/
 theorem gaussianMean_scaled_sum {n : ℕ} (hn : 0 < n) (x : Input 2 0 n) :
@@ -65,7 +63,7 @@ theorem gaussianMean_scaled_law {n : ℕ} (hn : 0 < n) :
     exact hcoord.mul_const (c k)
   have hF : (fun x : Input 2 0 n => Real.sqrt n * gaussianMean n x) = F ∘ Prod.fst :=
     funext (gaussianMean_scaled_sum hn)
-  -- Each of the n² entries in the first block has coefficient 1/n.
+  -- Each of the n² entries in the fresh vector block has coefficient 1/n.
   have hc : ∑ k, c k ^ 2 = 1 := by
     have hnR : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
     simp [c, Fintype.sum_prod_type, Fin.sum_univ_two, div_pow, pow_two]
@@ -101,7 +99,7 @@ private lemma gaussianMean_sharp {η : ℝ} (hη : 0 < η) :
     have hn : (0 : ℝ) < n := by exact_mod_cast Nat.succ_pos m
     let g := fun x : Input 2 0 n => Real.sqrt n * gaussianMean n x
     have hm : Measurable g := by
-      simp only [g, gaussianMean_scaled_sum (Nat.succ_pos m)]
+      simp only [g, gaussianMean_scaled_sum (n := n) (Nat.succ_pos m)]
       fun_prop
     change (gaussianReal 0 1) (Set.Ioi 1) ≤ _
     rw [← gaussianMean_scaled_law (Nat.succ_pos m), Measure.map_apply hm measurableSet_Ioi]
@@ -110,7 +108,8 @@ private lemma gaussianMean_sharp {η : ℝ} (hη : 0 < η) :
     change 1 < Real.sqrt n * gaussianMean n x at hx
     change (n : ℝ) ^ (-(1 / 2 : ℝ)) ≤ |gaussianMean n x|
     rw [Real.rpow_neg hn.le, ← Real.sqrt_eq_rpow, ← one_div]
-    exact ((div_le_iff₀ (Real.sqrt_pos.2 hn)).2 (by linarith only [hx])).trans (le_abs_self _)
+    -- Divide the scaled tail bound by the positive square root of the width.
+    exact ((div_le_iff₀' (Real.sqrt_pos.2 hn)).2 hx.le).trans (le_abs_self _)
   have hz := Rate.rateIdeal_summableRate.null hs
   exact (not_lt_of_ge (le_of_tendsto_of_tendsto' tendsto_const_nhds hz lower)) hp
 
