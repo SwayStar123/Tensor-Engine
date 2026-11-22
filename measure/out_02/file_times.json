@@ -1054,45 +1054,49 @@
   "fast": 4.2
  },
  "tests/test_rulecheck_differential_attributes_core.py": {
-  "fast": 1.7,
-  "lean": 81.1
+  "slow": 2384.4,
+  "fast": 3.0,
+  "lean": 279.1
  },
  "tests/test_rulecheck_differential_attributes_finite_rank.py": {
-  "slow": 93.3
+  "slow": 0.1
  },
  "tests/test_rulecheck_differential_attributes_helpers_a.py": {
-  "slow": 88.1
+  "slow": 0.1
  },
  "tests/test_rulecheck_differential_attributes_helpers_b.py": {
-  "slow": 88.6
+  "slow": 0.1
  },
  "tests/test_rulecheck_differential_attributes_helpers_c.py": {
-  "slow": 159.4
+  "slow": 0.1
  },
  "tests/test_rulecheck_differential_attributes_helpers_d.py": {
-  "lean": 101.6
+  "lean": 1320.1,
+  "slow": 541.5
  },
  "tests/test_rulecheck_differential_attributes_mutation.py": {
-  "fast": 0.2,
-  "slow": 55.3
+  "fast": 0.3,
+  "slow": 734.8
  },
  "tests/test_rulecheck_differential_attributes_other_owner.py": {
-  "slow": 83.2
+  "slow": 0.1
  },
  "tests/test_rulecheck_differential_branches.py": {
-  "lean": 9.2
+  "lean": 5.0,
+  "slow": 24.9
  },
  "tests/test_rulecheck_differential_deltas.py": {
-  "lean": 4.2
+  "fast": 0.1,
+  "lean": 11.8
  },
  "tests/test_rulecheck_differential_grouped.py": {
-  "lean": 1.7
+  "lean": 2.9
  },
  "tests/test_rulecheck_differential_kinds.py": {
-  "lean": 74.2
+  "lean": 37.8
  },
  "tests/test_rulecheck_differential_model.py": {
-  "lean": 10.3
+  "lean": 25.5
  },
  "tests/test_rulelang.py": {
   "fast": 0.0
