@@ -164,18 +164,20 @@ def window_runs(kinds: Sequence[str], span: float, seed_offset: int = 0) -> list
                                "gradient_scale": run.GRADIENT_SCALE}) for r in gate.case_runs(kinds, seed_offset)]
 
 
-def _window_task(args) -> dict[str, list[SlopeStat]]:
-    kind, span, seed_offset, judge = args
-    return {r.name: r.trusted_slopes(judge) for r in window_runs([kind], span, seed_offset)}
+def _window_task(args) -> tuple[int, str, list[SlopeStat]]:
+    index, (kind, axis, optimizer), span, seed_offset, judge = args
+    case_run = next(r for r in window_runs([kind], span, seed_offset) if (r.axis, r.optimizer) == (axis, optimizer))
+    return index, case_run.name, case_run.trusted_slopes(judge)
 
 
 def window_stats(kinds: Sequence[str], span: float, seed_offset: int = 0, judge: gate.Gate | None = None,
                  workers: int = 2) -> dict[str, list[SlopeStat]]:
     """{run name: its stats (documented deviations removed)} of ``kinds`` at the window; sequential with a ``judge``."""
-    stats: dict[str, list[SlopeStat]] = {}
-    for part in run._map(_window_task, [(k, span, seed_offset, judge) for k in kinds], workers):
-        stats |= part
-    return stats
+    # Dispatch only run identities so case preparation also uses the workers' Torch settings.
+    cases = gate.conformance_cases()
+    runs = ((kind, axis, opt) for kind in kinds for axis in cases[kind].axes for opt in cases[kind].optimizers)
+    tasks = [(index, identity, span, seed_offset, judge) for index, identity in enumerate(runs)]
+    return {name: stats for _, name, stats in sorted(run._map(_window_task, tasks, workers))}
 
 
 def _provenance(span: float, left_out: dict[str, str]) -> str:
@@ -193,17 +195,10 @@ def unmeasurable(stats: dict[str, list[SlopeStat]]) -> dict[str, str]:
     return {name: f"{s.quantity} {s.name}: {s.reason.split(' [')[0]}" for name, s in first.items()}
 
 
-def reselect(span: float, workers: int = 2, *,
-             measure_runs: Callable[[list[gate.Run]], list[list[SlopeStat]]] | None = None) -> OneSided:
+def reselect(span: float, workers: int = 2) -> OneSided:
     """The two bands `gate.calibrate` selects on the one-sided excesses over the runs of the calibration half of the
-    conformance cases, measured at every look on the window to ``span`` (`unmeasurable` ones left out).
-    An optional ``measure_runs`` returns each run's trusted slopes in input order."""
-    kinds = gate.split()[0]
-    if measure_runs is None:
-        measured = window_stats(kinds, span, workers=workers)
-    else:
-        runs = window_runs(kinds, span)
-        measured = {r.name: stats for r, stats in zip(runs, measure_runs(runs), strict=True)}
+    conformance cases, measured at every look on the window to ``span`` (`unmeasurable` ones left out)."""
+    measured = window_stats(gate.split()[0], span, workers=workers)
     left_out = unmeasurable(measured)
     stats = {n: s for n, s in measured.items() if n not in left_out}
     under, over = (gate.calibrate(stats, looks=gate.LOOKS, closed=closed) for closed in (growth, shrinkage))
