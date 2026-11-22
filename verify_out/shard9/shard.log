@@ -1,0 +1,123 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2400 items]
+
+.............................................x.......................... [  3%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+..................................................xxxx.................. [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+..................................................F..................... [ 48%]
+.............................................F.......................... [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+........................                                                 [100%]--write-file-times: unexpected failures ['tests/test_lean_import_graph.py::test_edit_rebuilds_only_its_users[TensorEngine.Rules.Delta]', 'tests/test_lean_import_graph.py::test_project_imports_are_what_modules_use'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_________ test_edit_rebuilds_only_its_users[TensorEngine.Rules.Delta] __________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+rebuild_budget = ({'TensorEngine.OpsReal': PosixPath('/home/user/Tensor-Engine/formal/TensorEngine/OpsReal.lean'), 'TensorEngine.Ops': .../formal/TensorEngine/Rules/ExamplesMore.lean'), ...}, <function rebuild_line_counter.<locals>.count at 0x7fce286380e0>)
+module = 'TensorEngine.Rules.Delta'
+
+    @pytest.mark.parametrize("module", sorted(BUDGETS))
+    def test_edit_rebuilds_only_its_users(rebuild_budget, module):
+        paths, count = rebuild_budget
+        assert module in paths
+        size = count(module)
+>       assert size <= BUDGETS[module], f"editing {module} re-elaborates {size} lines (budget {BUDGETS[module]})"
+E       AssertionError: editing TensorEngine.Rules.Delta re-elaborates 33046 lines (budget 33000)
+E       assert 33046 <= 33000
+
+tests/test_lean_import_graph.py:297: AssertionError
+__________________ test_project_imports_are_what_modules_use ___________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/te_shard/popen-gw3/test_project_imports_are_what_0')
+
+    @requires_lean
+    def test_project_imports_are_what_modules_use(tmp_path):
+        """Every checked module imports exactly the modules its declarations need (`tools/lean_imports.py`)."""
+        build = lake("build", *lean_imports.modules())  # what it reads: the non-default libraries too
+        assert build.returncode == 0, failure(build)
+        uses = tmp_path / "uses.txt"
+        lean_imports.run_lean(uses)
+        wrong = lean_imports.check(lean_imports.Uses(uses))
+>       assert not wrong, f"imports differ from what the modules use (python tools/lean_imports.py --write): {wrong}"
+E       AssertionError: imports differ from what the modules use (python tools/lean_imports.py --write): {'TensorEngine.Proofs.Fixpoint.Defs': ([], [], ['Mathlib.Order.CompleteLattice.Basic'])}
+E       assert not {'TensorEngine.Proofs.Fixpoint.Defs': ([], [], ['Mathlib.Order.CompleteLattice.Basic'])}
+
+tests/test_lean_import_graph.py:316: AssertionError
+=============================== warnings summary ===============================
+tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[mlp-adam]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_release_tools.py: 16 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1a3_ignores_wall_clock_fields_of_trainer_records
+tests/test_release_tools.py::test_gate_1b3_accepts_the_trainers_stop_and_resume
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+953.64s call     tests/test_release_stage1_width.py::test_coord_compares_a_quantity_whose_violations_hold_along_width
+237.94s call     tests/test_primcheck_coverage_controls_witnesses.py::test_witnesses_come_only_from_checked_queries
+167.22s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_along_seq[plain]
+165.11s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_along_seq[scaled]
+151.67s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_along_seq[norm_unit]
+149.88s setup    tests/test_primcheck_coverage_controls_witnesses.py::test_invoked_lambda_has_an_observable_witness
+144.82s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[scaled]
+144.48s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[plain]
+143.04s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_token_input_on_the_joint_ray[norm_unit]
+136.83s call     tests/test_primcheck_coverage_controls_witnesses.py::test_invoked_lambda_has_an_observable_witness
+108.43s call     tests/test_release_tools.py::test_stage2_analysis_dry_run_and_planted_drift
+85.72s call     tests/test_sequence.py::test_attention_over_maps_of_one_input_meeting_at_the_same_positions_reports_its_falling_read
+85.52s call     tests/test_rank_regime_measured.py::test_a_drifting_input_set_lifts_the_cap_with_the_learning_rate
+85.42s setup    tests/test_coherent_writes_finite.py::test_coherent_writes_match_the_derivation_and_reject_the_clt_reading[plain]
+83.25s call     tests/test_sequence.py::test_measure_attention_over_maps_of_one_normed_input_on_the_joint_ray
+82.93s call     tests/test_primcheck_coverage_controls_witnesses.py::test_unconditional_composition_closure_is_independent_of_binder_spelling
+80.40s call     tests/test_rank_regime_measured.py::test_past_the_horizon_the_lines_meet_at_the_lifted_crossover
+75.17s call     tests/test_primcheck_coverage_controls_witnesses.py::test_function_valued_compositions_are_parametric[coordinate]
+74.75s call     tests/test_primcheck_coverage_controls_witnesses.py::test_function_valued_compositions_are_parametric[whole-function]
+74.50s call     tests/test_primcheck_coverage_controls_witnesses.py::test_runtime_helpers_and_receiver_calls_earn_coverage
+=========================== short test summary info ============================
+FAILED tests/test_lean_import_graph.py::test_edit_rebuilds_only_its_users[TensorEngine.Rules.Delta]
+FAILED tests/test_lean_import_graph.py::test_project_imports_are_what_modules_use
+===== 2 failed, 2393 passed, 5 xfailed, 20 warnings in 1976.54s (0:32:56) ======
