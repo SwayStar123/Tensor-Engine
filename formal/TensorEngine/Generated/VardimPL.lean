@@ -140,7 +140,7 @@ def lipschitz_program_moments_identity : Prop :=
         ENNReal.ofReal (VardimReal.lipMoment R J B a k * (1 + max L (Real.sqrt R * Lm)) ^ k)
 
 /-- P71 Lemma 8 / p7c (5.7): for a program with jointly pseudo-Lipschitz inputs and moment maps, the normalised l2 gap e_k between the execution and the K-clipped execution (every argument clipped, moment reads included; same seed), K >= 1, satisfies E e_k^2 <= clipErr K^(2(k+1)p) / K^(2 beta) for every integer beta, where clipErr uses only the empirical-moment bounds Mo j r of vectors j < k and the absolute-moment bounds Ms b r of scalars b < k (at order 4(p+1+beta)), never instruction k's own output nor regression coefficients (p7b's no-moments obstruction).
-    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it.. -/
+    Used by: Explicit-coefficient P71 Lemma 8 (bias-free, predecessor tables as hypotheses); no theorem or engine rule consumes it. -/
 def clipping_defect_from_predecessor_moments_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L : ℝ} {p : ℕ},
     VardimReal.FeedbackPLProgram S T L p → ∀ {R ν J : ℝ}, VardimReal.Balanced N R ν → (S.M : ℝ) ≤ J → 1 ≤ J →

@@ -150,7 +150,8 @@ LIPSCHITZ_PROGRAM_MOMENTS = Claim(
 
 CLIPPING_DEFECT = Claim(
     name="clipping_defect_from_predecessor_moments",
-    used_by=_USED,
+    used_by=("Explicit-coefficient P71 Lemma 8 (bias-free, predecessor tables as hypotheses); "
+             "no theorem or engine rule consumes it"),
     statement=(
         "P71 Lemma 8 / p7c (5.7): for a program with jointly pseudo-Lipschitz inputs and moment maps, the normalised "
         "l2 gap e_k between the execution and the K-clipped execution (every argument clipped, moment reads "
