@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.Degenerate.BPLike
-import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.Initial.BPLikeDefs
 
 noncomputable section

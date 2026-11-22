@@ -1,10 +1,9 @@
 import Mathlib.Probability.HasLaw
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.GaussianMatrix
-import TensorEngine.Proofs.ProgramsAS.Initial
 import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.Muon.TauGen
-import TensorEngine.Proofs.Programs.Degenerate.BPLike
+import TensorEngine.Proofs.ProgramsAS.Initial
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 open scoped MatrixOrder Matrix
