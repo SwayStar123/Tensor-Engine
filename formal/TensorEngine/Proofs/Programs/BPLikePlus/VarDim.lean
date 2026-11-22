@@ -40,7 +40,8 @@ private lemma input_signed {rd : Fin S.M → Bool} {scalarOdd : ℕ → Bool} {T
     funext t
     rw [flipB_apply]
     by_cases ht : S.outputClass t = c
-    · simpa only [history, if_pos ht] using hG (Fin.castLE hb t) j
+    · -- The prefix inclusion preserves the instruction number used by the sign.
+      simpa only [history, ite_eq_left ht, Fin.val_castLE] using hG (Fin.castLE hb t) j
     · simp only [history, if_neg ht, mul_zero]
   -- The register sign is constant across the rows of the moment's own CDC.
   have hm (b : ℕ) : b < k → moments S N G' b = pm (scalarOdd b) * moments S N G b := by
@@ -201,7 +202,9 @@ theorem output_input_cvp [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : ∀ 
   let pick : Fin (k.val + k.val) → Fin (T + T) :=
     Fin.append (fun b : Fin k => Fin.castAdd T (incl b)) (fun t : Fin k => Fin.natAdd T (incl t))
   have hφ := Blocks.pl_comp_lin (P.input_pl k k.isLt) (fun w : Fin (T + T) → ℝ => w ∘ pick)
-    1 le_rfl rfl (fun w v => by simpa only [one_mul] using pi_norm_comp_le (w - v) pick)
+    1 le_rfl rfl (fun w v => by
+      rw [one_mul]
+      exact Blocks.norm_sub_comp_le pick w v)
   -- Multiplication by the earlier output coordinate preserves pseudo-Lipschitz regularity.
   have hf := Programs.PseudoLipschitz.mul' (pseudoLipschitz_coord (Fin.natAdd T (incl i))) hφ
   simp only [Function.comp_apply, pick, Fin.append_left, Fin.append_right] at hf
@@ -218,9 +221,18 @@ theorem output_input_cvp [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : ∀ 
     unfold Spec.feedbackAverage empiricalAverage
     apply congrArg (fun z : ℝ => z / N (S.inputClass k))
     refine Finset.sum_congr rfl fun j _ => ?_
-    -- Both histories read each vector at its creation step and each register at its own step.
-    simp only [f, incl, input_execute, history, Fin.val_castLE, if_pos hc, execute_at]
-  simpa only [havg] using hcv
+    -- At each prefix index both histories read the same vector at its creation step.
+    have hhist : (fun t : Fin k => history S (S.inputClass k) (execute S N W T) j (incl t)) =
+        history S (S.inputClass k) (execute S N W k) j := by
+      funext t
+      simp only [history, incl, Fin.val_castLE, execute_at]
+    -- The output coordinate passes the CDC mask, and each register keeps its instruction number.
+    dsimp only [f]
+    rw [hhist, input_execute S N W k j]
+    simp only [incl, history, Fin.val_castLE, ite_eq_left hc, execute_at]
+  simp only [havg] at hcv
+  -- The same test at the limiting registers reads the frozen input of instruction k.
+  simpa only [f, incl, Fin.val_castLE, Spec.feedbackInput] using hcv
 
 /-- A law-preserving readout flip forces the deterministic limit of every opposite product to vanish. -/
 theorem feedback_opposite_orthogonal [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
@@ -241,7 +253,10 @@ theorem feedback_opposite_orthogonal [Fintype C] (P : FeedbackPLProgram S T L p)
     intro z
     cases rd z.1 with
     | false => exact MeasurePreserving.id _
-    | true => exact ⟨measurable_neg, by simpa only [neg_zero] using (gaussianReal_map_neg (μ := 0) (v := 1))⟩
+    | true =>
+      refine ⟨measurable_neg, ?_⟩
+      -- The selected branch negates a Gaussian with mean zero.
+      simpa only [eq_self, ite_true, neg_zero] using (gaussianReal_map_neg (μ := 0) (v := 1))
   have href : CvP (fun m => law S (n m)) (fun m W => Y m (S.reflectReadouts rd W)) a :=
     CvP.transport (fun m => (hflip m).measurable) (fun m => (hflip m).map_eq) hY
   -- Once all CDCs have positive width, reflection negates every summand of the average.
@@ -298,8 +313,9 @@ theorem feedback_coef_zero (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ 
           _ = ∫ h, S.feedbackRow ρ T (S.inputClass k) h j * X k h ∂ν := by
             apply integral_congr_ae
             exact Eventually.of_forall fun h => by
-              have hpad : padHats h i = h j := dif_pos j.isLt
-              rw [hpad, hinput k h, hout h]
+              have hpad : padHats h i = h j := dite_eq_left j.isLt
+              -- Identify the two factors at this hat sample before integrating.
+              exact congrArg₂ (fun x y : ℝ => x * y) (hpad.trans (hout h).symm) (hinput k h)
           _ = 0 := hz k i hi
       · exact if_neg (show ¬ (F).reverse k i from hi)
     -- The pseudoinverse sends the zero cross vector to zero, including at singular stages.
@@ -320,7 +336,8 @@ theorem feedback_class_law (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ 
   -- Each coefficient in the final stage retains the value set at its own instruction.
   have hcoef (k : Fin T) (t : Fin k) : ((F).stage ρ T).coef k t = 0 := by
     rw [(F).stage_coef_of_le ρ (Nat.succ_le_of_lt k.isLt) (Nat.lt_succ_self k.val) t]
-    simp only [Spec.stage, Stage.step, if_pos rfl, dif_pos t.isLt, hz k, Pi.zero_apply]
+    rw [(F).stage_succ_coef ρ k k t, ite_eq_left rfl, dite_eq_left t.isLt]
+    simp only [hz k, Pi.zero_apply]
   -- The correction sum vanishes, leaving precisely the hats selected by D.
   have hrow (h : EuclideanSpace ℝ (Fin T)) : S.feedbackRow ρ T c h = D *ᵥ h.ofLp := by
     funext k
@@ -388,14 +405,13 @@ theorem feedback_class_covariance (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 
         have hp : Continuous (fun u : Fin T → ℝ =>
             ((fun b : Fin k => S.alpha ρ b), fun t : Fin k => u (Fin.castLE k.isLt.le t))) := by fun_prop
         exact (P.continuous_input k.isLt).comp hp
-      -- On each prefix the stage mask selects exactly the coordinates of the common input CDC.
+      -- The frozen input identity reads the prefix in its own CDC, which equals the common input CDC.
       have hread (k : Fin T) (hk : S.inputClass k = S.inputClass i) (h : EuclideanSpace ℝ (Fin T)) :
           ((F).stage ρ T).input F T k (padHats h) = f k (S.feedbackRow ρ T (S.inputClass i) h) := by
-        apply congrArg (fun u : Fin k → ℝ => S.σ k * S.φ k (fun b => S.alpha ρ b) u)
-        funext t
-        change (if ht : t.val < T then (if S.outputClass t = S.inputClass k then
-          (F).row ((F).stage ρ T).coef (padHats h) T ⟨t.val, ht⟩ else 0) else 0) = _
-        rw [dif_pos (t.isLt.trans k.isLt), hk]
+        calc
+          _ = X k h := (feedbackInput_eq_stage S ρ k h).symm
+          _ = f k (S.feedbackRow ρ T (S.inputClass k) h) := rfl
+          _ = _ := congrArg (fun c => f k (S.feedbackRow ρ T c h)) hk
       -- Push the product forward once, preserving the dependence between its two factors.
       simp_rw [hread i rfl, hread j hin]
       exact congrArg (S.hatScale ρ i * ·)

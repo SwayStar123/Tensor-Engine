@@ -195,10 +195,12 @@ theorem momLimV_eq_row_expect (hφ : JointPLV φ) (hψ : JointPLV ψ) {b : ℕ} 
   refine Filter.Eventually.of_forall fun ξ => ?_
   let u : Fin (d + K) → ℝ := GenX.zG (encMat mat d) (encTr tr d) (encSig σ d)
     (encPhi μ A φ) (d + K) (thetaV mat tr σ φ ψ μ A K (d + K)) ξ
-  -- Evaluate both integrands at ξ before rewriting the encoded moment.
+  -- Evaluate both integrands at ξ.
   change encPsi μ A ψ (d + b) m (fun c => u (Fin.castLE hle c)) =
     ψ b (fun t => α t) (fun c => encRow μ A u K (Fin.castLE hle c))
-  rw [encPsi_add μ A ψ b m _, hm, encRow_castLE μ A u hle]
+  -- Decode the moment at the restricted row, then identify both arguments of ψ.
+  refine (encPsi_add (ψ := ψ) (μ := μ) (A := A) b m (fun c => u (Fin.castLE hle c))).trans ?_
+  exact congrArg₂ (ψ b) hm (encRow_castLE μ A u hle)
 
 private theorem inpV_from_full_row (k : Fin K) {n : ℕ} (V : Fin n → Fin d → ℝ)
     (W : Idx M n → ℝ) (j : Fin n) :
@@ -432,18 +434,18 @@ theorem extendedCovariance_of_output_hats (hS : S.PosSemidef) (hφ : JointPLV φ
       (∫ ξ, (Z ξ a - m a) * (Z ξ b - m b) ∂(stdPi (d + K))) = cov a b := by
     let f (u : Fin (d + K) → ℝ) := (u a - m a) * (u b - m b)
     have hf : Measurable f := by
-      -- Use pointwise multiplication of the two centered coordinate functions.
-      change Measurable ((fun u : Fin (d + K) → ℝ => u a - m a) *
-        (fun u : Fin (d + K) → ℝ => u b - m b))
-      apply Measurable.mul
-      · exact (measurable_pi_apply a).sub_const (m a)
-      · exact (measurable_pi_apply b).sub_const (m b)
+      -- Each real coordinate projection stays measurable after subtracting its mean.
+      have hproj (i : Fin (d + K)) : Measurable (fun u : Fin (d + K) → ℝ => u i) :=
+        measurable_pi_apply i
+      exact ((hproj a).sub_const (m a)).mul ((hproj b).sub_const (m b))
+    -- Take the square root in the matrix algebra before passing its rows to integral_mv_mul.
+    let R : Matrix (Fin (d + K)) (Fin (d + K)) ℝ := CFC.sqrt cov
     calc
       _ = ∫ u, f u ∂(ivRow m cov) := hlaw.integral_comp hf.aestronglyMeasurable
-      _ = ∫ ξ, (CFC.sqrt cov *ᵥ ξ) a * (CFC.sqrt cov *ᵥ ξ) b ∂(stdPi (d + K)) := by
+      _ = ∫ ξ, (R *ᵥ ξ) a * (R *ᵥ ξ) b ∂(stdPi (d + K)) := by
         rw [ivRow_eq, integral_map (measurable_mulVec_add m _).aemeasurable hf.aestronglyMeasurable]
-        simp only [f, Pi.add_apply, add_sub_cancel_left]
-      _ = (CFC.sqrt cov * (CFC.sqrt cov).transpose) a b := integral_mv_mul (CFC.sqrt cov) a b
+        simp only [f, R, Pi.add_apply, add_sub_cancel_left]
+      _ = (R * R.transpose) a b := integral_mv_mul R a b
       _ = cov a b := congrArg (fun A : Matrix (Fin (d + K)) (Fin (d + K)) ℝ => A a b)
         (CLT.sqrt_mul_transpose hcov)
   obtain ⟨B, hB, hin, hzero⟩ := output_hats_affine mat tr σ φ ψ μ S K hh
