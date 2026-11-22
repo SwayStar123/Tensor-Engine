@@ -1,0 +1,1443 @@
+tests/test_claims_blocks.py::test_claims_present_and_honest
+tests/test_claims_blocks.py::test_adjoint_identity_exact[3-1]
+tests/test_claims_blocks.py::test_adjoint_identity_exact[3-2]
+tests/test_claims_blocks.py::test_adjoint_identity_exact[3-4]
+tests/test_claims_blocks.py::test_adjoint_identity_exact[3-7]
+tests/test_claims_blocks.py::test_adjoint_identity_exact[16-1]
+tests/test_claims_blocks.py::test_adjoint_identity_exact[16-2]
+tests/test_claims_blocks.py::test_adjoint_identity_exact[16-4]
+tests/test_claims_blocks.py::test_adjoint_identity_exact[16-7]
+tests/test_claims_blocks.py::test_adjoint_identity_exact[100-1]
+tests/test_claims_blocks.py::test_adjoint_identity_exact[100-2]
+tests/test_claims_blocks.py::test_adjoint_identity_exact[100-4]
+tests/test_claims_blocks.py::test_adjoint_identity_exact[100-7]
+tests/test_claims_blocks.py::test_ratio_limit_and_chebyshev[1]
+tests/test_claims_blocks.py::test_ratio_limit_and_chebyshev[4]
+tests/test_claims_blocks.py::test_tp_gaussian_matrix_ratio[0.25]
+tests/test_claims_blocks.py::test_tp_gaussian_matrix_ratio[1.0]
+tests/test_claims_blocks.py::test_tp_gaussian_matrix_ratio[4.0]
+tests/test_claims_blocks.py::test_transpose_reuse_rectangular[16-64]
+tests/test_claims_blocks.py::test_transpose_reuse_rectangular[64-16]
+tests/test_claims_blocks.py::test_transpose_reuse_rectangular[32-32]
+tests/test_claims_blocks.py::test_class_adjoint_identity_exact_general_program[3-2]
+tests/test_claims_blocks.py::test_class_adjoint_identity_exact_general_program[2-5]
+tests/test_claims_blocks.py::test_class_adjoint_identity_exact_general_program[4-4]
+tests/test_claims_blocks.py::test_class_zdot_expansion_activation[1-identity-<lambda>-<lambda>]
+tests/test_claims_blocks.py::test_class_zdot_expansion_activation[1-tanh-tanh-<lambda>]
+tests/test_claims_blocks.py::test_class_zdot_expansion_activation[1-silu-<lambda>-<lambda>]
+tests/test_claims_blocks.py::test_class_zdot_expansion_activation[3-identity-<lambda>-<lambda>]
+tests/test_claims_blocks.py::test_class_zdot_expansion_activation[3-tanh-tanh-<lambda>]
+tests/test_claims_blocks.py::test_class_zdot_expansion_activation[3-silu-<lambda>-<lambda>]
+tests/test_claims_blocks.py::test_rect_witness_attains_the_coherent_gain[3-2]
+tests/test_claims_blocks.py::test_rect_witness_attains_the_coherent_gain[1-4]
+tests/test_claims_blocks.py::test_rect_witness_attains_the_coherent_gain[5-5]
+tests/test_claims_blocks.py::test_rect_transposed_use_attains_the_coherent_gain[3-2]
+tests/test_claims_blocks.py::test_rect_transposed_use_attains_the_coherent_gain[1-4]
+tests/test_claims_blocks.py::test_rect_transposed_use_attains_the_coherent_gain[5-5]
+tests/test_claims_blocks.py::test_rect_mixed_input_stays_under_the_coherent_gain[3-2]
+tests/test_claims_blocks.py::test_rect_mixed_input_stays_under_the_coherent_gain[1-4]
+tests/test_claims_blocks.py::test_rect_mixed_input_stays_under_the_coherent_gain[5-5]
+tests/test_claims_blocks.py::test_rect_ray_witness_on_inexact_sizes[1.4142135623730951]
+tests/test_claims_blocks.py::test_rect_ray_witness_on_inexact_sizes[0.3183098861837907]
+tests/test_claims_blocks.py::test_attention_witness_matches_limit[3-1.5]
+tests/test_claims_blocks.py::test_attention_witness_matches_limit[4-0.7]
+tests/test_claims_blocks.py::test_random_stream_matches_limit[0.0]
+tests/test_claims_blocks.py::test_random_stream_matches_limit[0.8]
+tests/test_claims_blocks.py::test_random_stream_general_kernel[singular]
+tests/test_claims_blocks.py::test_random_stream_general_kernel[general]
+tests/test_claims_blocks.py::test_random_out_matches_limit
+tests/test_claims_blocks.py::test_gqa_shared_keys[2]
+tests/test_claims_blocks.py::test_gqa_shared_keys[3]
+tests/test_claims_blocks.py::test_gqa_shared_keys[4]
+tests/test_claims_blocks.py::test_moe_expert_average
+tests/test_claims_blocks.py::test_tp_limit_with_expansion_matches_finite_width[sgd-0.5]
+tests/test_claims_blocks.py::test_tp_limit_with_expansion_matches_finite_width[adam-0.02]
+tests/test_claims_blocks.py::test_mqa_random_limit
+tests/test_claims_blocks.py::test_mqa_key_groups_random_limit[2]
+tests/test_claims_blocks.py::test_mqa_key_groups_random_limit[4]
+tests/test_claims_blocks.py::test_engine_agrees_with_tp_when_heads_grow_at_fixed_head_dim[sgd-0.5]
+tests/test_claims_blocks.py::test_engine_agrees_with_tp_when_heads_grow_at_fixed_head_dim[adam-0.02]
+tests/test_claims_blocks.py::test_backward_program_is_the_gradient[1]
+tests/test_claims_blocks.py::test_backward_program_is_the_gradient[2]
+tests/test_claims_blocks.py::test_backward_head_average_converges
+tests/test_claims_blocks.py::test_training_program_is_executed_sgd[3-2-5-3]
+tests/test_claims_blocks.py::test_training_program_is_executed_sgd[2-3-4-2]
+tests/test_claims_blocks.py::test_training_limit_numeric_and_nondegenerate
+tests/test_claims_blocks.py::test_training_witness_attention_moves
+tests/test_claims_blocks.py::test_train_all_one_program_is_executed_step[2-2-5]
+tests/test_claims_blocks.py::test_train_all_one_program_is_executed_step[3-2-4]
+tests/test_claims_blocks.py::test_unit_scaling_attention_constant_at_fixed_head_dim[2-0.07]
+tests/test_claims_blocks.py::test_unit_scaling_attention_constant_at_fixed_head_dim[8-0.03]
+tests/test_claims_blocks.py::test_unit_scaling_attention_constant_at_fixed_head_dim[64-0.01]
+tests/test_claims_blocks.py::test_moe_normalised_gate_energy
+tests/test_claims_blocks.py::test_moe_group_softmax_gate_average
+tests/test_claims_blocks.py::test_moe_topk_selection_frequency
+tests/test_claims_blocks.py::test_moe_shared_router_random_limit
+tests/test_claims_blocks.py::test_moe_expert_energy_positive
+tests/test_claims_blocks.py::test_moe_train_exec_matches_torch
+tests/test_claims_blocks.py::test_moe_train_step_limit
+tests/test_dropout.py::test_eval_is_identity_and_training_is_inverted_dropout
+tests/test_dropout.py::test_zero_rate_is_identity_in_training
+tests/test_dropout.py::test_per_example_mask_is_shared_over_positions_and_features
+tests/test_dropout.py::test_the_shared_derivation_equals_a_fresh_one_and_follows_every_argument
+tests/test_dropout.py::test_dropout_changes_no_parameterization[mlp-coordinate-adam]
+tests/test_dropout.py::test_dropout_changes_no_parameterization[mlp-coordinate-sgd]
+tests/test_dropout.py::test_dropout_changes_no_parameterization[mlp-example-adam]
+tests/test_dropout.py::test_dropout_changes_no_parameterization[mlp-example-sgd]
+tests/test_dropout.py::test_dropout_changes_no_parameterization[stack-half-coordinate-adam]
+tests/test_dropout.py::test_dropout_changes_no_parameterization[stack-half-coordinate-sgd]
+tests/test_dropout.py::test_dropout_changes_no_parameterization[stack-half-example-adam]
+tests/test_dropout.py::test_dropout_changes_no_parameterization[stack-half-example-sgd]
+tests/test_dropout.py::test_dropout_changes_no_parameterization[stack-one-coordinate-adam]
+tests/test_dropout.py::test_dropout_changes_no_parameterization[stack-one-coordinate-sgd]
+tests/test_dropout.py::test_dropout_changes_no_parameterization[stack-one-example-adam]
+tests/test_dropout.py::test_dropout_changes_no_parameterization[stack-one-example-sgd]
+tests/test_dropout.py::test_mlp_noise_ratio_exponents
+tests/test_dropout.py::test_stack_noise_ratio_exponents[coordinate]
+tests/test_dropout.py::test_stack_noise_ratio_exponents[example]
+tests/test_dropout.py::test_free_ratio_is_a_constant_rate[mlp]
+tests/test_dropout.py::test_free_ratio_is_a_constant_rate[stack]
+tests/test_dropout.py::test_null_has_no_noise
+tests/test_dropout.py::test_measure_noise_matches_its_definition
+tests/test_dropout.py::test_mlp_width_noise_conformance[coordinate]
+tests/test_dropout.py::test_mlp_width_noise_conformance[example]
+tests/test_dropout.py::test_mlp_width_noise_at_the_band_edge[('trained', 'W_h1')]
+tests/test_dropout.py::test_stack_depth_noise_conformance[alpha-half]
+tests/test_dropout.py::test_stack_depth_noise_conformance[alpha-one]
+tests/test_dropout.py::test_backward_includes_the_ratio_term_for_a_growing_ratio
+tests/test_dropout.py::test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata
+tests/test_dropout.py::test_nn_dropout_and_f_dropout_trace_as_dropout_ops
+tests/test_dropout.py::test_dropout_in_eval_mode_or_at_rate_zero_is_the_identity
+tests/test_dropout.py::test_a_rate_that_scales_with_width_gives_the_ratio_an_exponent
+tests/test_dropout.py::test_drop_path_traces_as_per_example_dropout_on_the_branch[engine]
+tests/test_dropout.py::test_drop_path_traces_as_per_example_dropout_on_the_branch[timm]
+tests/test_dropout.py::test_drop_path_traces_as_per_example_dropout_on_the_branch[torchvision]
+tests/test_dropout.py::test_drop_path_traces_as_per_example_dropout_on_the_branch[torchvision_class]
+tests/test_dropout.py::test_the_executed_drop_path_draws_its_masks_as_the_libraries_do[dtype0-timm]
+tests/test_dropout.py::test_the_executed_drop_path_draws_its_masks_as_the_libraries_do[dtype0-torchvision]
+tests/test_dropout.py::test_the_executed_drop_path_draws_its_masks_as_the_libraries_do[dtype1-timm]
+tests/test_dropout.py::test_the_executed_drop_path_draws_its_masks_as_the_libraries_do[dtype1-torchvision]
+tests/test_dropout.py::test_drop_path_that_is_not_per_example_inverted_dropout_is_refused
+tests/test_dropout.py::test_a_hand_written_mask_names_the_supported_dropouts
+tests/test_dropout.py::test_traced_dropout_changes_no_rule
+tests/test_dropout.py::test_attention_probability_noise_is_rho_sqrt_sum_of_squared_weights[spread]
+tests/test_dropout.py::test_attention_probability_noise_is_rho_sqrt_sum_of_squared_weights[sharp]
+tests/test_dropout.py::test_attention_probability_noise_ratio_scales_as_the_inverse_square_root_of_the_keys_when_spread
+tests/test_dropout.py::test_engine_derives_the_attention_probability_rule_from_the_primitive_rules
+tests/test_dropout.py::test_attention_probability_noise_conformance_along_the_sequence
+tests/test_dropout.py::test_attention_probability_dropout_prediction_is_explicitly_unsupported[False]
+tests/test_dropout.py::test_attention_probability_dropout_prediction_is_explicitly_unsupported[True]
+tests/test_frontier_replicas_deepseek_v41_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v41-dual]
+tests/test_frontier_replicas_deepseek_v41_dual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[deepseek_v41-dual]
+tests/test_frontier_replicas_deepseek_v41_dual.py::test_mhc_mixing_only_gradients_are_upper_bounds[deepseek_v41-dual]
+tests/test_gain_lr.py::test_engine_coefficients_for_gain_square_linear_fixed_readout
+tests/test_gain_lr.py::test_shipped_gain_step_has_predicted_signal_and_null_scaling
+tests/test_gain_lr.py::test_cross_entropy_gain_step_survives_initialized_logit_dependence
+tests/test_gain_lr.py::test_cross_entropy_gain_step_after_shipped_path_training
+tests/test_gain_lr.py::test_cross_entropy_gain_step_after_training_at_the_band_edge
+tests/test_references_completep.py::test_completep_adam_columns[alpha0-branch_scale0-COMPLETEP_ALPHA_HALF]
+tests/test_references_completep.py::test_completep_adam_columns[alpha1-None-COMPLETEP_ALPHA_ONE]
+tests/test_references_completep.py::test_concrete_completep_shapes_preserve_fixed_and_proportional_dimensions
+tests/test_references_completep.py::test_traced_concrete_completep_matches_table_one_with_recorded_disagreements[alpha0-COMPLETEP_ALPHA_HALF]
+tests/test_references_completep.py::test_traced_concrete_completep_matches_table_one_with_recorded_disagreements[alpha1-COMPLETEP_ALPHA_ONE]
+tests/test_references_completep.py::test_completep_uses_pre_layer_norm_with_gain_and_bias
+tests/test_references_completep.py::test_completep_is_causal_and_pre_norm
+tests/test_references_completep.py::test_completep_biases_have_random_initialization
+tests/test_references_completep.py::test_completep_activation_is_relu_squared
+tests/test_references_completep.py::test_completep_attention_scores_use_model_width
+tests/test_references_completep.py::test_completep_attention_has_alibi
+tests/test_references_completep.py::test_completep_head_dimension_is_fixed_and_heads_scale
+tests/test_references_completep.py::test_completep_feedforward_width_scales_with_model_width
+tests/test_references_completep.py::test_completep_embeddings_are_untied
+tests/test_references_completep.py::test_completep_unembedding_gauges_are_functionally_equivalent[branch_scale0-COMPLETEP_ALPHA_HALF]
+tests/test_references_completep.py::test_completep_unembedding_gauges_are_functionally_equivalent[None-COMPLETEP_ALPHA_ONE]
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners
+tests/test_rulecheck_differential_attributes_core.py::test_slots_attribute_witness_encoding
+tests/test_rulecheck_differential_attributes_core.py::test_sweep_carries_the_copy_deviations
+tests/test_rulecheck_differential_attributes_core.py::test_record_skips_only_repeated_calls_of_the_recording_rules
+tests/test_rulecheck_differential_attributes_core.py::test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it[False]
+tests/test_rulecheck_differential_attributes_core.py::test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it[True]
+tests/test_rulecheck_differential_attributes_core.py::test_sweep_query_reuses_recorded_propagation
+tests/test_rulecheck_differential_attributes_core.py::test_every_attribute_read_is_owed_a_witness[upstream]
+tests/test_rulecheck_differential_attributes_core.py::test_every_attribute_read_is_owed_a_witness[current]
+tests/test_rulecheck_differential_attributes_core.py::test_every_attribute_read_is_owed_a_witness[other]
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_tracks_graph_and_other_owner_snapshots
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_snapshots_reuse_owners_across_read_sets
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[positions-positions=width:2-positions=_]
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[action_positions-action_positions=width:3-action_positions=_]
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[backward_action_positions-backward_action_positions=depth:4-backward_action_positions=_]
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[batched-batched=1-batched=0]
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[support-support=batch:5-support=_]
+tests/test_rulecheck_differential_attributes_core.py::test_rule_attribute_values_cannot_be_discarded[routed_output-routed_output=width:1-routed_output=_]
+tests/test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised
+tests/test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised
+tests/test_rulecheck_differential_attributes_core.py::test_lean_rule_model_equals_rules_py
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_attrs
+tests/test_rulecheck_differential_attributes_core.py::test_serialization_caches_equal_fresh_formatting
+tests/test_rulecheck_differential_attributes_core.py::test_shared_copies_share_a_graph_until_a_copied_object_changes
+tests/test_rulecheck_differential_attributes_core.py::test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_version
+tests/test_rulecheck_differential_attributes_finite_rank.py::test_finite_rank_helper_attribute_read_fails_encoding_coverage
+tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_attribute_witness_pair_is_consumed_by_protocol
+tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding
+tests/test_rulecheck_differential_attributes_helpers_d.py::test_helper_only_attribute_read_fails_encoding_coverage[subscript]
+tests/test_rulecheck_differential_attributes_mutation.py::test_a_call_answers_what_expected_answer_does
+tests/test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched
+tests/test_rulecheck_differential_attributes_mutation.py::test_attribute_witness_search_restores_owner_attributes
+tests/test_rulecheck_differential_attributes_mutation.py::test_supplemental_calls_are_built_independently
+tests/test_solve_lp.py::test_violated_rows_are_the_rows_dot_finds_violated
+tests/test_solve_lp.py::test_lexicographic_maximum_of_a_small_lp
+tests/test_solve_lp.py::test_pins_and_several_axes
+tests/test_solve_lp.py::test_no_rows
+tests/test_solve_lp.py::test_infeasible_and_unbounded_errors
+tests/test_solve_lp.py::test_matches_a_dense_linprog_oracle
+tests/test_solve_lp.py::test_derive_memo_is_exact_and_per_call
+tests/test_solve_lp.py::test_memo_does_not_leak_between_derive_calls_or_failures
+tests/test_solve_lp.py::test_solver_memory_optimizations_preserve_results_and_search_charges[positions-adam]
+tests/test_solve_lp.py::test_solver_memory_optimizations_preserve_results_and_search_charges[prenorm-search]
+tests/test_solve_lp.py::test_memo_returns_copies
+tests/test_solve_lp.py::test_memo_hit_on_an_infeasible_solve_names_its_own_rows[False]
+tests/test_solve_lp.py::test_memo_hit_on_an_infeasible_solve_names_its_own_rows[True]
+tests/test_solve_lp.py::test_case_split_keeps_no_node_certificate_and_its_memo_keys_share_their_parts
+tests/test_solve_lp.py::test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses
+tests/test_solve_lp.py::test_row_forms_are_shared_only_between_equal_index_and_weights
+tests/test_solve_lp.py::test_lexicographic_memo_keeps_no_failure_but_the_infeasible_one_names_its_own_rows
+tests/test_solve_lp.py::test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve[rows0-kUnbounded]
+tests/test_solve_lp.py::test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve[rows1-kInfeasible]
+tests/test_solve_lp.py::test_coupled_ray_reports_desiderata_fallback[True]
+tests/test_solve_lp.py::test_coupled_ray_reports_desiderata_fallback[False]
+tests/test_solve_lp.py::test_couplings_combine_independent_axis_groups
+tests/test_solve_lp.py::test_couplings_compose_exact_and_sampled_axis_groups
+tests/test_solve_lp.py::test_solve_composes_certified_and_budget_sampled_components
+tests/test_solve_lp.py::test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned[bounds0-False]
+tests/test_solve_lp.py::test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned[bounds1-True]
+tests/test_solve_lp.py::test_coupled_piece_slopes_remain_exact_above_denominator_64
+tests/test_solve_lp.py::test_couplings_adopt_symbolically_distinct_narrow_cone_map
+tests/test_solve_lp.py::test_failed_interior_ray_discards_all_partially_fitted_pieces
+tests/test_solve_lp.py::test_a_joint_ray_whose_evaluation_outgrows_the_scale_cap_is_recorded_failed
+tests/test_solve_lp.py::test_an_enforced_joint_ray_whose_evaluation_outgrows_the_scale_cap_keeps_the_order_solution
+tests/test_solve_lp.py::test_coupled_unmet_is_reported_when_axis_checks_pass
+tests/test_solve_lp.py::test_polyhedron_equality_dual_certifies_objective[-1.0]
+tests/test_solve_lp.py::test_polyhedron_equality_dual_certifies_objective[1.0]
+tests/test_solve_lp.py::test_a_reused_highs_instance_solves_cold
+tests/test_solve_lp.py::test_nothing_to_maximise_infeasible
+tests/test_solve_lp.py::test_infeasible_only_under_pins_names_the_pins[order0]
+tests/test_solve_lp.py::test_infeasible_only_under_pins_names_the_pins[order1]
+tests/test_solve_lp.py::test_infeasible_only_under_pins_names_the_pins[order2]
+tests/test_solve_lp.py::test_conflict_rows_are_minimal
+tests/test_solve_lp.py::test_conflict_is_the_reverse_order_deletion_filter[False]
+tests/test_solve_lp.py::test_conflict_is_the_reverse_order_deletion_filter[True]
+tests/test_solve_lp.py::test_conflict_does_not_depend_on_the_solver_witness[False]
+tests/test_solve_lp.py::test_conflict_does_not_depend_on_the_solver_witness[True]
+tests/test_solve_lp.py::test_exact_conflict_refutation_splits_at_its_own_vertex[9]
+tests/test_solve_lp.py::test_exact_conflict_refutation_splits_at_its_own_vertex[10]
+tests/test_solve_lp.py::test_a_conflict_of_pins_alone_is_minimal
+tests/test_solve_lp.py::test_conflict_is_computed_only_when_read
+tests/test_solve_lp.py::test_each_read_of_a_failed_witness_raises_a_fresh_error
+tests/test_solve_lp.py::test_str_and_pickling_first_do_not_turn_a_failed_witness_into_text
+tests/test_solve_lp.py::test_infeasible_pickles_with_its_conflict
+tests/test_solve_lp.py::test_a_missing_witness_is_visible_in_tracebacks
+tests/test_solve_lp.py::test_a_too_small_witness_is_caught_by_the_exact_refutation
+tests/test_solve_lp.py::test_an_unnamed_conflict_pickles_and_says_why
+tests/test_solve_lp.py::test_an_unexpected_conflict_error_is_raised_on_every_read
+tests/test_solve_lp.py::test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error
+tests/test_solve_lp.py::test_a_parameterless_growing_sum_has_no_stable_parameterization
+tests/test_solve_lp.py::test_each_kept_row_is_proved_needed_by_an_exact_point
+tests/test_solve_lp.py::test_a_solved_variable_is_fixed_to_its_exact_maximum[False]
+tests/test_solve_lp.py::test_a_solved_variable_is_fixed_to_its_exact_maximum[True]
+tests/test_solve_lp.py::test_a_later_stage_reads_the_exact_maximum[False]
+tests/test_solve_lp.py::test_a_later_stage_reads_the_exact_maximum[True]
+tests/test_solve_lp.py::test_a_degenerate_stage_dual_is_reconstructed_exactly[spec0-order0]
+tests/test_solve_lp.py::test_a_degenerate_stage_dual_is_reconstructed_exactly[spec1-order1]
+tests/test_solve_lp.py::test_a_degenerate_stage_dual_is_reconstructed_exactly[spec2-order2]
+tests/test_solve_lp.py::test_a_degenerate_stage_dual_is_reconstructed_exactly[spec3-order3]
+tests/test_solve_lp.py::test_a_degenerate_stage_dual_is_reconstructed_exactly[spec4-order4]
+tests/test_solve_lp.py::test_a_tiny_farkas_multiplier_is_kept
+tests/test_solve_lp.py::test_exact_dual_of_a_dependent_support_is_basic
+tests/test_solve_lp.py::test_dot_and_combination_equal_the_fraction_sums
+tests/test_solve_lp.py::test_adjusted_equals_the_fraction_difference
+tests/test_solve_lp.py::test_a_polyhedron_built_from_the_row_forms_floats_is_the_one_built_from_its_rows
+tests/test_solve_lp.py::test_colwise_is_scipys_csc_of_the_same_rows
+tests/test_solve_lp.py::test_farkas_arrays_are_scipys_coo_to_csc
+tests/test_solve_lp.py::test_rational_cache_equals_a_fresh_rationalisation_for_every_float
+tests/test_solve_lp.py::test_joint_rays_require_the_imposed_scales_of_their_axes
+tests/test_solve_lp.py::test_an_uncertified_atlas_holds_the_crossed_fans_inits
+tests/test_solve_lp.py::test_moe_block_derives_under_sgd
+tests/test_solve_lp.py::test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step
+tests/test_solve_lp.py::test_a_weight_read_both_ways_holds_its_init_where_the_desiderata_bind_off_the_atlas
+tests/test_solve_lp.py::test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held
+tests/test_solve_lp.py::test_a_sampled_group_with_an_unidentified_piece_is_kept_at_the_product
+tests/test_solve_lp.py::test_only_a_floated_crossed_init_is_recorded
+tests/test_solve_lp.py::test_an_uncertified_atlas_discards_the_floated_diagonal_searches
+tests/test_solve_lp.py::test_previous_solve_reads_are_stated
+tests/test_solve_lp.py::test_capped_proof_search_is_counted
+tests/test_solve_lp.py::test_a_polyhedron_is_its_rows_at_construction_whatever_its_inputs_become
+tests/test_streammix.py::test_mix_forward_reads_provenance
+tests/test_streammix.py::test_mix_rules_compute_from_the_claims
+tests/test_streammix.py::test_mix_weights_shape_errors
+tests/test_streammix.py::test_sinkhorn_requires_bounded_logits
+tests/test_streammix.py::test_hyper_residual_needs_a_substochastic_product_bound
+tests/test_streammix.py::test_hyper_residual_derived_multiplier_and_depth_rules
+tests/test_streammix.py::test_tied_hyper_residual_sums_its_writes_coherently
+tests/test_streammix.py::test_hyper_residual_structural_tie_selects_the_stated_prop_policy
+tests/test_streammix.py::test_tied_stable_stack_keeps_its_rules
+tests/test_streammix.py::test_hyper_residual_matches_a_residual_without_mixing_structure
+tests/test_streammix.py::test_mixing_change_acts_on_the_deviation
+tests/test_streammix.py::test_mixing_parameters_are_ordered_after_the_write
+tests/test_streammix.py::test_sinkhorn_follows_deepseeks_kernel_order
+tests/test_streammix.py::test_executed_sinkhorn_is_exactly_row_logit_gauge_invariant[0.0]
+tests/test_streammix.py::test_executed_sinkhorn_is_exactly_row_logit_gauge_invariant[1e-06]
+tests/test_streammix.py::test_positive_eps_executed_sinkhorn_has_no_column_logit_gauge
+tests/test_streammix.py::test_copied_stream_mixing_gradient_is_column_constant_not_a_row_softmax_gauge
+tests/test_streammix.py::test_permutation_symmetric_logits_keep_a_contracting_copy_defect_only_with_positive_eps[uniform]
+tests/test_streammix.py::test_permutation_symmetric_logits_keep_a_contracting_copy_defect_only_with_positive_eps[diagonal]
+tests/test_streammix.py::test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complement[0.1-1]
+tests/test_streammix.py::test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complement[0.1-2]
+tests/test_streammix.py::test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complement[0.1-5]
+tests/test_streammix.py::test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complement[0.1-20]
+tests/test_streammix.py::test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complement[2.0-1]
+tests/test_streammix.py::test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complement[2.0-2]
+tests/test_streammix.py::test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complement[2.0-5]
+tests/test_streammix.py::test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complement[2.0-20]
+tests/test_streammix.py::test_sinkhorn_column_defect_passes_each_balanced_mode_at_eps_times_its_rate
+tests/test_streammix.py::test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration
+tests/test_streammix.py::test_sinkhorn_defect_bound_reads_the_matrix_size_from_structure
+tests/test_streammix.py::test_sinkhorn_defect_decay_must_be_positive_exponents[bad0]
+tests/test_streammix.py::test_sinkhorn_defect_decay_must_be_positive_exponents[width]
+tests/test_streammix.py::test_sinkhorn_defect_decay_must_be_positive_exponents[None]
+tests/test_streammix.py::test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect[False-optimizer0]
+tests/test_streammix.py::test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect[False-optimizer1]
+tests/test_streammix.py::test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect[True-optimizer0]
+tests/test_streammix.py::test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect[True-optimizer1]
+tests/test_streammix.py::test_executed_copy_defect_logit_gradient_scales_like_eps[1]
+tests/test_streammix.py::test_executed_copy_defect_logit_gradient_scales_like_eps[2]
+tests/test_streammix.py::test_executed_copy_defect_logit_gradient_scales_like_eps[4]
+tests/test_streammix.py::test_sinkhorn_defect_decay_is_refused_where_it_cannot_apply
+tests/test_streammix.py::test_sinkhorn_defect_decay_projects_onto_the_sampled_ray[rates0-expected0]
+tests/test_streammix.py::test_sinkhorn_defect_decay_projects_onto_the_sampled_ray[rates1-expected1]
+tests/test_streammix.py::test_overlaps_and_broadcast_means_project_onto_the_sampled_ray
+tests/test_streammix.py::test_copy_rule_source_constant_takes_the_eps_scale_minus_the_declared_decay[False]
+tests/test_streammix.py::test_copy_rule_source_constant_takes_the_eps_scale_minus_the_declared_decay[True]
+tests/test_streammix.py::test_finite_sinkhorn_obeys_schur_bound[1]
+tests/test_streammix.py::test_finite_sinkhorn_obeys_schur_bound[2]
+tests/test_streammix.py::test_finite_sinkhorn_obeys_schur_bound[5]
+tests/test_streammix.py::test_finite_sinkhorn_obeys_schur_bound[20]
+tests/test_streammix.py::test_hyper_residual_reports_the_executed_mixing
+tests/test_streammix.py::test_finite_sinkhorn_depth_products_have_uniform_operator_bound[0.0-1]
+tests/test_streammix.py::test_finite_sinkhorn_depth_products_have_uniform_operator_bound[0.0-2]
+tests/test_streammix.py::test_finite_sinkhorn_depth_products_have_uniform_operator_bound[0.0-20]
+tests/test_streammix.py::test_finite_sinkhorn_depth_products_have_uniform_operator_bound[1e-06-1]
+tests/test_streammix.py::test_finite_sinkhorn_depth_products_have_uniform_operator_bound[1e-06-2]
+tests/test_streammix.py::test_finite_sinkhorn_depth_products_have_uniform_operator_bound[1e-06-20]
+tests/test_streammix.py::test_varying_finite_sinkhorn_has_two_sided_nonnegative_write_order[False-1]
+tests/test_streammix.py::test_varying_finite_sinkhorn_has_two_sided_nonnegative_write_order[False-2]
+tests/test_streammix.py::test_varying_finite_sinkhorn_has_two_sided_nonnegative_write_order[False-5]
+tests/test_streammix.py::test_varying_finite_sinkhorn_has_two_sided_nonnegative_write_order[True-1]
+tests/test_streammix.py::test_varying_finite_sinkhorn_has_two_sided_nonnegative_write_order[True-2]
+tests/test_streammix.py::test_varying_finite_sinkhorn_has_two_sided_nonnegative_write_order[True-5]
+tests/test_streammix.py::test_minorised_mixing_geometrically_forgets_worst_case_deviation
+tests/test_streammix.py::test_asymmetric_finite_sinkhorn_contracts_only_after_recentering
+tests/test_streammix.py::test_positive_epsilon_hyper_residual_leak_budget_holds_at_the_derived_scale
+tests/test_streammix.py::test_a_fixed_epsilon_scale_over_growing_depth_leaks_the_stream
+tests/test_streammix.py::test_numeric_constant_rejects_conflicting_consumer_depths
+tests/test_streammix.py::test_growing_stream_count_is_explicitly_undetermined
+tests/test_streammix.py::test_zero_sum_write_does_not_get_a_two_sided_forward_depth_reading
+tests/test_streammix.py::test_noncancelling_write_gets_a_two_sided_forward_depth_reading
+tests/test_streammix.py::test_hyper_update_and_mix_against_einsum
+tests/test_streammix.py::test_expand_executes_copies_and_repeats
+tests/test_streammix.py::test_conformance_graph_executes
+tests/test_streammix.py::test_the_shared_derivations_equal_fresh_ones_and_follow_every_argument
+tests/test_streammix.py::test_mhc_model_runs
+tests/test_streammix.py::test_mhc_traces_as_a_stream_along_width_and_depth
+tests/test_streammix.py::test_codegen_keeps_derived_sinkhorn_constants_end_to_end
+tests/test_streammix.py::test_codegen_rejects_incomplete_sinkhorn_constants
+tests/test_streammix.py::test_mhc_derives_and_leaves_its_mixing_reads_unknown[adam]
+tests/test_streammix.py::test_mhc_derives_and_leaves_its_mixing_reads_unknown[muon]
+tests/test_streammix.py::test_a_marker_on_a_stacked_mhc_branch_derives_the_free_hyper_residual_scale[adam]
+tests/test_streammix.py::test_a_marker_on_a_stacked_mhc_branch_derives_the_free_hyper_residual_scale[muon]
+tests/test_streammix.py::test_mla_shared_rope_key_derives_without_a_per_copy_gradient
+tests/test_streammix.py::test_score_clip_rejects_a_one_sided_decoupled_split
+tests/test_streammix.py::test_copies_of_a_position_free_value_are_refused_as_ambiguous[True-has no position axis]
+tests/test_streammix.py::test_copies_of_a_position_free_value_are_refused_as_ambiguous[False-selected or reduced position]
+tests/test_streammix.py::test_head_sum_over_pair_scores_derives_and_executes
+tests/test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-lora]
+tests/test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-resnet]
+tests/test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-vit]
+tests/test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-lora]
+tests/test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-resnet]
+tests/test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-vit]
+tests/test_xarch_smoke.py::test_every_arm_trains[lora-sp]
+tests/test_xarch_smoke.py::test_every_arm_trains[lora-mup]
+tests/test_xarch_smoke.py::test_every_arm_trains[lora-hyperp]
+tests/test_xarch_smoke.py::test_every_arm_trains[lora-hyperp_spectral]
+tests/test_xarch_smoke.py::test_every_arm_trains[resnet-sp]
+tests/test_xarch_smoke.py::test_every_arm_trains[resnet-mup]
+tests/test_xarch_smoke.py::test_every_arm_trains[resnet-hyperp]
+tests/test_xarch_smoke.py::test_every_arm_trains[resnet-hyperp_spectral]
+tests/test_xarch_smoke.py::test_every_arm_trains[vit-sp]
+tests/test_xarch_smoke.py::test_every_arm_trains[vit-mup]
+tests/test_xarch_smoke.py::test_every_arm_trains[vit-hyperp]
+tests/test_xarch_smoke.py::test_every_arm_trains[vit-hyperp_spectral]
+tests/test_xarch_smoke.py::test_lora_keeps_the_base_frozen_and_puts_only_adapters_in_the_groups
+tests/test_xarch_smoke.py::test_lora_base_loads_from_a_plain_gpt_state
+tests/test_xarch_smoke.py::test_hyperp_arm_is_the_shipped_optimizer
+tests/test_xarch_smoke.py::test_cosine_schedule_warms_up_and_reaches_zero
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing[0.0]
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing[-1.0]
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing[inf]
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing[nan]
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonfinite_centre[inf]
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonfinite_centre[nan]
+tests/test_xarch_smoke.py::test_transfer_fine_grid_remains_distinct_and_extends_by_spacing
+tests/test_activation_readout_bracket.py::test_gelu_bracket_matches_independent_direct_product_integration[0.1]
+tests/test_activation_readout_bracket.py::test_gelu_bracket_matches_independent_direct_product_integration[1]
+tests/test_activation_readout_bracket.py::test_gelu_bracket_matches_independent_direct_product_integration[3]
+tests/test_activation_readout_bracket.py::test_large_silu_scale_matches_independent_reference[10000.0-0.2500140581912-1e-09]
+tests/test_activation_readout_bracket.py::test_large_silu_scale_matches_independent_reference[10000.0-0.2500140581912-1e-12]
+tests/test_activation_readout_bracket.py::test_large_silu_scale_matches_independent_reference[1000000.0-0.2500001405818-1e-09]
+tests/test_activation_readout_bracket.py::test_large_silu_scale_matches_independent_reference[1000000.0-0.2500001405818-1e-12]
+tests/test_activation_readout_bracket.py::test_quadrature_warnings_are_errors
+tests/test_activation_readout_bracket.py::test_silu_propagated_error_includes_outer_quadrature_uncertainty
+tests/test_activation_readout_bracket.py::test_large_scale_stein_identity[10-2e-09-silu]
+tests/test_activation_readout_bracket.py::test_large_scale_stein_identity[10-2e-09-gelu]
+tests/test_activation_readout_bracket.py::test_large_scale_stein_identity[1000.0-5e-06-silu]
+tests/test_activation_readout_bracket.py::test_large_scale_stein_identity[1000.0-5e-06-gelu]
+tests/test_claim_readers.py::test_every_claim_the_primitives_hold_is_read
+tests/test_claim_readers.py::test_a_primitive_reads_or_mentions_each_claim_it_declares
+tests/test_claim_readers.py::test_a_function_reads_a_claim_only_when_it_computes_from_it
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[(LINEAR_INIT_FORWARD.coef(0, "x"), 0)-pair[1]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[(LINEAR_INIT_FORWARD.coef(0, "x"), 0)-pair[0]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[[LINEAR_INIT_FORWARD.coef(0, "x"), 0]-pair[-1]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[[LINEAR_INIT_FORWARD.coef(0, "x"), 0]-pair[-2]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[((LINEAR_INIT_FORWARD.coef(0, "x"), 0), 0)-pair[0][1]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[((LINEAR_INIT_FORWARD.coef(0, "x"), 0), 0)-pair[0][0]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[(LINEAR_INIT_FORWARD, ROPE_ROTATION)-pair[1].coef(0, "x")-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[(LINEAR_INIT_FORWARD, ROPE_ROTATION)-pair[0].coef(0, "x")-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"discarded": LINEAR_INIT_FORWARD.coef(0, "x"), "result": 0}-pair["result"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"result": LINEAR_INIT_FORWARD.coef(0, "x"), "discarded": 0}-pair["result"]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD, "b": ROPE_ROTATION}-pair["b"].coef(0, "x")-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD, "b": ROPE_ROTATION}-pair["a"].coef(0, "x")-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[({"a": LINEAR_INIT_FORWARD.coef(0, "x"), "b": 0},)-pair[0]["b"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": (LINEAR_INIT_FORWARD.coef(0, "x"), 0)}-pair["a"][0]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": (LINEAR_INIT_FORWARD.coef(0, "x"), 0)}-pair["a"][1]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": {"b": LINEAR_INIT_FORWARD.coef(0, "x"), "c": 0}}-pair["a"]["c"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": {"b": LINEAR_INIT_FORWARD.coef(0, "x"), "c": 0}}-pair["a"]["b"]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD.coef(0, "x"), "a": 0}-pair["a"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{unknown: LINEAR_INIT_FORWARD.coef(0, "x"), "a": 0}-pair["a"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD.coef(0, "x"), **other}-pair["a"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD.coef(0, "x")}-pair[unknown]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{(1, "a"): LINEAR_INIT_FORWARD.coef(0, "x")}-pair[(1, "a")]-True]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{1: LINEAR_INIT_FORWARD.coef(0, "x"), "1": 0}-pair["1"]-False]
+tests/test_claim_readers.py::test_aggregate_positions_survive_bindings_calls_and_returns[{"a": LINEAR_INIT_FORWARD.coef(0, "x")}-[key for key in pair]-False]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-d["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-del d["x"]\n    d["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-d["x"] *= 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-d[unknown] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-if flag:\n        d["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-for _ in items:\n        d["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-alias = d\n    alias["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-alias = (d,)[0]\n    alias["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-d.update({"x": 0})-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-mutate(d)-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-unknown(d)-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-d[0] = 0-d[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [{"x": LINEAR_INIT_FORWARD.coef(0, "x")}]-d[0]["x"] = 0-d[0]["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"x": LINEAR_INIT_FORWARD}-d["x"] = other-d["x"].coef(0, "x")]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {}\n    d["x"] = LINEAR_INIT_FORWARD.coef(0, "x")-d["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {}\n    alias = d\n    d["x"] = LINEAR_INIT_FORWARD.coef(0, "x")-alias["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[alias = d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-alias["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[alias = (d := {"x": LINEAR_INIT_FORWARD.coef(0, "x")})-alias["x"] = 0-d["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = {"child": {"x": LINEAR_INIT_FORWARD.coef(0, "x")}}-alias = child(d)\n    alias["x"] = 0-d["child"]["x"]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-d[0] = 0-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-if flag:\n        d[0] = 0-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-mutate(d)-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-unknown(d)-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-d.clear()-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-alias = d\n    alias[0] = 0-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-del d[0]-max(d)]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-d[0] = 0-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-if flag:\n        d[0] = 0-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-mutate(d)-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-unknown(d)-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-d.clear()-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-alias = d\n    alias[0] = 0-list(d)[0]]
+tests/test_claim_readers.py::test_container_mutation_does_not_create_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-del d[0]-list(d)[0]]
+tests/test_claim_readers.py::test_unmutated_container_slots_keep_computation_credit[d = {"x": LINEAR_INIT_FORWARD.coef(0, "x")}-container["x"]]
+tests/test_claim_readers.py::test_unmutated_container_slots_keep_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-container[0]]
+tests/test_claim_readers.py::test_unmutated_container_slots_keep_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-max(container)]
+tests/test_claim_readers.py::test_unmutated_container_slots_keep_computation_credit[d = [LINEAR_INIT_FORWARD.coef(0, "x")]-list(container)[0]]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[max([LINEAR_INIT_FORWARD.coef(0, "x"), 1])-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[mono_min((LINEAR_INIT_FORWARD.exponent(x=a), a))-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[mono_min(items=[LINEAR_INIT_FORWARD.exponent(x=a)])-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[capped(LINEAR_INIT_FORWARD.exponent(x=a), a)-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[capped(*LINEAR_INIT_FORWARD.exponent(x=a))-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[mono_min([(LINEAR_INIT_FORWARD.coef(0, "x"), 0)[1]])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[unknown([LINEAR_INIT_FORWARD.coef(0, "x"), 1])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[print([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[len([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[isinstance([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[type([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[id([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[bool([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[hash([LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[max({"k": LINEAR_INIT_FORWARD.coef(0, "x")})-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[list({"k": LINEAR_INIT_FORWARD.coef(0, "x")})-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[sorted({"k": LINEAR_INIT_FORWARD.coef(0, "x")})-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[len(LINEAR_INIT_FORWARD.coef(0, "x"))-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[unknown(*[LINEAR_INIT_FORWARD.coef(0, "x"), 1])-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[first(*[LINEAR_INIT_FORWARD.coef(0, "x"), a])-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[first(*[a, LINEAR_INIT_FORWARD.coef(0, "x")])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[first(**{"p": LINEAR_INIT_FORWARD.coef(0, "x"), "q": a})-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[first(**{"q": LINEAR_INIT_FORWARD.coef(0, "x"), "p": a})-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[second(*[a], LINEAR_INIT_FORWARD.coef(0, "x"))-True]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[second(*[LINEAR_INIT_FORWARD.coef(0, "x")], a)-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[max([LINEAR_INIT_FORWARD, ROPE_ROTATION])-False]
+tests/test_claim_readers.py::test_a_literal_argument_is_read_only_where_its_callee_computes_with_it[max([(LINEAR_INIT_FORWARD.coef(0, "x"), 0)[1]])-False]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-self.k = 0-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD-self.k = other-self.k.coef(0, "x")]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-del self.k\n        self.k = 0-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-self.k *= 0-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-if flag:\n            self.k = 0-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-alias = self\n        alias.k = 0-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")-mutate(self)-self.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")--other.k]
+tests/test_claim_readers.py::test_mutable_attributes_do_not_establish_computation_credit[self.k = LINEAR_INIT_FORWARD.coef(0, "x")--self.k]
+tests/test_claim_readers.py::test_a_rule_language_node_reads_what_its_evaluators_engine_helpers_read
+tests/test_claim_readers.py::test_a_rule_set_without_a_summing_node_does_not_read_the_sum_claim
+tests/test_claim_readers.py::test_a_reading_formatted_into_a_message_is_a_mention
+tests/test_claim_readers.py::test_a_guard_or_a_listing_does_not_read_a_claim
+tests/test_claim_readers.py::test_readers_are_functions_that_name_the_claim
+tests/test_claim_readers.py::test_every_claim_calculus_names_has_its_reader_or_mention
+tests/test_claim_readers.py::test_readers_outside_any_listed_module_are_found
+tests/test_claim_readers.py::test_field_reads_across_modules_spreads_and_lost_stores[from .m import make\ndef use(x): return make(x).steps + 1-m.make-read]
+tests/test_claim_readers.py::test_field_reads_across_modules_spreads_and_lost_stores[def use(x): return x.steps + 1-m.make-unresolved]
+tests/test_claim_readers.py::test_field_reads_across_modules_spreads_and_lost_stores[from .m import spread\ndef use(x): return spread(x, ()).memory + 1-m.spread-read]
+tests/test_claim_readers.py::test_field_reads_across_modules_spreads_and_lost_stores[from .m import spread\ndef use(x): return spread(x, ()).memory + 1-m.spread_defaulted-named]
+tests/test_claim_readers.py::test_field_reads_across_modules_spreads_and_lost_stores[from .m import stored\ndef use(x): return 1-m.stored-unresolved]
+tests/test_claim_readers.py::test_a_claim_a_dataclass_field_receives_is_read_by_the_readers_of_that_field
+tests/test_claim_readers.py::test_only_a_dataclass_field_and_only_its_own_readers_credit_a_claim
+tests/test_claim_readers.py::test_the_attainment_table_credits_no_reader
+tests/test_claim_readers.py::test_the_generated_lean_prints_them
+tests/test_claim_readers.py::test_reading_them_needs_no_torch
+tests/test_claims_depthmix.py::test_area_and_claim_names
+tests/test_claims_depthmix.py::test_readings
+tests/test_claims_depthmix.py::test_zero_query_weights_are_exactly_uniform[1]
+tests/test_claims_depthmix.py::test_zero_query_weights_are_exactly_uniform[2]
+tests/test_claims_depthmix.py::test_zero_query_weights_are_exactly_uniform[5]
+tests/test_claims_depthmix.py::test_spread_and_perturbation_bounds[0]
+tests/test_claims_depthmix.py::test_spread_and_perturbation_bounds[1]
+tests/test_claims_depthmix.py::test_spread_and_perturbation_bounds[2]
+tests/test_claims_depthmix.py::test_spread_and_perturbation_bounds[3]
+tests/test_claims_depthmix.py::test_spread_and_perturbation_bounds[4]
+tests/test_claims_depthmix.py::test_rules_compute_from_the_claims
+tests/test_claims_depthmix.py::test_weight_change_drives_the_read
+tests/test_claims_depthmix.py::test_lean_templates_fill
+tests/test_claims_post_filter.py::test_gaussian_sign_response_and_covariance_exponents
+tests/test_claims_post_filter.py::test_muon_nesterov_filter_power_sums_match_executed_filter[0.0]
+tests/test_claims_post_filter.py::test_muon_nesterov_filter_power_sums_match_executed_filter[0.5]
+tests/test_claims_post_filter.py::test_muon_nesterov_filter_power_sums_match_executed_filter[0.9]
+tests/test_claims_post_filter.py::test_muon_nesterov_filter_power_sums_match_executed_filter[0.99]
+tests/test_claims_post_filter.py::test_muon_nesterov_filter_power_sums_match_executed_filter[0.999]
+tests/test_claims_shift_exp.py::test_shift_exp_claim_is_registered_with_executed_ops
+tests/test_claims_shift_exp.py::test_shift_gaussian_moments_are_exact_and_nondegenerate
+tests/test_claims_shift_exp.py::test_shift_sgd_expectation_uses_the_product_gaussian_law
+tests/test_claims_shift_exp.py::test_shift_adam_expectation_uses_the_product_gaussian_law
+tests/test_claims_shift_exp.py::test_shift_claim_bound_matches_certified_coefficient[MlpGeluAdam-gelu-adam_expectation_bound]
+tests/test_claims_shift_exp.py::test_shift_claim_bound_matches_certified_coefficient[MlpTanhAdam-tanh-monotone_expectation_bound]
+tests/test_claims_shift_exp.py::test_shift_claim_bound_matches_certified_coefficient[MlpSigmoidMuon-sigmoid-monotone_expectation_bound]
+tests/test_claims_shift_exp.py::test_monotone_claim_conclusion_is_rendered_from_complete_bound
+tests/test_claims_shift_exp.py::test_dropping_outer_factor_makes_generated_claim_stale[claim0-sgd_expectation_bound]
+tests/test_claims_shift_exp.py::test_dropping_outer_factor_makes_generated_claim_stale[claim1-adam_expectation_bound]
+tests/test_claims_shift_exp.py::test_dropping_outer_factor_makes_generated_claim_stale[claim2-monotone_expectation_bound]
+tests/test_claims_trained_gain.py::test_claims_registered
+tests/test_claims_trained_gain.py::test_alpha_half_premise_is_the_stated_depth_coherence[False-opt0]
+tests/test_claims_trained_gain.py::test_alpha_half_premise_is_the_stated_depth_coherence[True-opt1]
+tests/test_claims_trained_gain.py::test_alpha_half_premise_is_the_stated_depth_coherence[True-opt2]
+tests/test_claims_trained_gain.py::test_gain_graph_has_the_same_forward_and_total_change_exponents[1-1]
+tests/test_claims_trained_gain.py::test_gain_graph_has_the_same_forward_and_total_change_exponents[1/2-L^(-1/2)]
+tests/test_claims_trained_gain.py::test_gain_graph_dominates_the_bounded_exponents[1-adam]
+tests/test_claims_trained_gain.py::test_gain_graph_dominates_the_bounded_exponents[1-muon]
+tests/test_claims_trained_gain.py::test_gain_graph_dominates_the_bounded_exponents[1/2-adam]
+tests/test_claims_trained_gain.py::test_gain_graph_dominates_the_bounded_exponents[1/2-muon]
+tests/test_claims_trained_gain.py::test_gain_absorption_identity_and_gain
+tests/test_claims_update_actions.py::test_claims_statements
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[0.0-betas0]
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[0.0-betas1]
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[0.0-betas2]
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[0.0-betas3]
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[1e-08-betas0]
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[1e-08-betas1]
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[1e-08-betas2]
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[1e-08-betas3]
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[0.3-betas0]
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[0.3-betas1]
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[0.3-betas2]
+tests/test_claims_update_actions.py::test_adam_lion_sgd_directions_are_executed[0.3-betas3]
+tests/test_claims_update_actions.py::test_adam_direction_bound_and_tightness
+tests/test_claims_update_actions.py::test_adam_sharp_bound_and_the_duration_finding
+tests/test_claims_update_actions.py::test_bounded_matrix_action
+tests/test_claims_update_actions.py::test_worst_case_is_attained_by_an_aligned_input
+tests/test_claims_update_actions.py::test_muon_operator_norm_every_input
+tests/test_claims_update_actions.py::test_muon_flat_spectrum_is_attained_in_the_band
+tests/test_claims_update_actions.py::test_adam_lion_steps_satisfy_the_bound[adam-betas0]
+tests/test_claims_update_actions.py::test_adam_lion_steps_satisfy_the_bound[adam-betas1]
+tests/test_claims_update_actions.py::test_adam_lion_steps_satisfy_the_bound[lion-betas2]
+tests/test_claims_update_actions.py::test_muon_steps_satisfy_the_bound_and_attain_it
+tests/test_claims_update_actions.py::test_sgd_steps_satisfy_the_gradient_scale_bound[0.0]
+tests/test_claims_update_actions.py::test_sgd_steps_satisfy_the_gradient_scale_bound[0.9]
+tests/test_claims_update_actions.py::test_sign_row_action_against_the_gaussian_sign_model[1.0]
+tests/test_claims_update_actions.py::test_sign_row_action_against_the_gaussian_sign_model[4.0]
+tests/test_claims_update_actions.py::test_sign_row_action_against_the_gaussian_sign_model[16.0]
+tests/test_claims_update_actions.py::test_sign_row_action_against_the_gaussian_sign_model[64.0]
+tests/test_claims_update_actions.py::test_sign_gaussian_model_is_a_case_of_the_coherence_lemma[1.0-3.0]
+tests/test_claims_update_actions.py::test_sign_gaussian_model_is_a_case_of_the_coherence_lemma[0.7-2.0]
+tests/test_claims_update_actions.py::test_sign_gaussian_model_is_a_case_of_the_coherence_lemma[2.0-0.5]
+tests/test_claims_update_actions.py::test_sign_gain_is_below_the_worst_case_exactly_when_positions_grow
+tests/test_claims_update_actions.py::test_update_gains_cover[fo0-fi0]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo0-fi1]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo0-fi2]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo0-fi3]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo1-fi0]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo1-fi1]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo1-fi2]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo1-fi3]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo2-fi0]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo2-fi1]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo2-fi2]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo2-fi3]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo3-fi0]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo3-fi1]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo3-fi2]
+tests/test_claims_update_actions.py::test_update_gains_cover[fo3-fi3]
+tests/test_claims_update_actions.py::test_flat_product_does_not_depend_on_the_rank[fi0-fo0-full]
+tests/test_claims_update_actions.py::test_flat_product_does_not_depend_on_the_rank[fi0-fo0-one]
+tests/test_claims_update_actions.py::test_flat_product_does_not_depend_on_the_rank[fi0-fo0-rank2]
+tests/test_claims_update_actions.py::test_flat_product_does_not_depend_on_the_rank[fi1-fo1-full]
+tests/test_claims_update_actions.py::test_flat_product_does_not_depend_on_the_rank[fi1-fo1-one]
+tests/test_claims_update_actions.py::test_flat_product_does_not_depend_on_the_rank[fi1-fo1-rank2]
+tests/test_claims_update_actions.py::test_flat_product_does_not_depend_on_the_rank[fi2-fo2-full]
+tests/test_claims_update_actions.py::test_flat_product_does_not_depend_on_the_rank[fi2-fo2-one]
+tests/test_claims_update_actions.py::test_flat_product_does_not_depend_on_the_rank[fi2-fo2-rank2]
+tests/test_claims_vardim.py::test_registered_claims_and_generated_statements_are_current
+tests/test_claims_vardim.py::test_transpose_reuse_exact_mse_for_unrelated_dimensions[3-13]
+tests/test_claims_vardim.py::test_transpose_reuse_exact_mse_for_unrelated_dimensions[19-13]
+tests/test_claims_vardim.py::test_transpose_reuse_exact_mse_for_unrelated_dimensions[52-13]
+tests/test_claims_vardim.py::test_nonconstant_rectangular_rademacher_transpose_witness
+tests/test_claims_vardim.py::test_rectangular_graph_fanin_and_dimension_ratios[mlp-1]
+tests/test_claims_vardim.py::test_rectangular_graph_fanin_and_dimension_ratios[mlp-2]
+tests/test_claims_vardim.py::test_rectangular_graph_fanin_and_dimension_ratios[mlp-4]
+tests/test_claims_vardim.py::test_rectangular_graph_fanin_and_dimension_ratios[mlp-7]
+tests/test_claims_vardim.py::test_rectangular_graph_fanin_and_dimension_ratios[heads-2-dim-3]
+tests/test_claims_vardim.py::test_rectangular_graph_fanin_and_dimension_ratios[heads-4-dim-4]
+tests/test_claims_vardim.py::test_rectangular_graph_fanin_and_dimension_ratios[heads-4-dim-8]
+tests/test_claims_vardim.py::test_rectangular_graph_fanin_and_dimension_ratios[heads-8-dim-4]
+tests/test_claims_vardim.py::test_rectangular_relu_energy_matches_tp_and_executed_graph[mlp-1]
+tests/test_claims_vardim.py::test_rectangular_relu_energy_matches_tp_and_executed_graph[mlp-2]
+tests/test_claims_vardim.py::test_rectangular_relu_energy_matches_tp_and_executed_graph[mlp-4]
+tests/test_claims_vardim.py::test_rectangular_relu_energy_matches_tp_and_executed_graph[mlp-7]
+tests/test_claims_vardim.py::test_rectangular_relu_energy_matches_tp_and_executed_graph[heads-2-dim-3]
+tests/test_claims_vardim.py::test_rectangular_relu_energy_matches_tp_and_executed_graph[heads-4-dim-4]
+tests/test_claims_vardim.py::test_rectangular_relu_energy_matches_tp_and_executed_graph[heads-4-dim-8]
+tests/test_claims_vardim.py::test_rectangular_relu_energy_matches_tp_and_executed_graph[heads-8-dim-4]
+tests/test_claims_vardim.py::test_rectangular_relu_down_transpose_cotangent_matches_vardim[mlp-1]
+tests/test_claims_vardim.py::test_rectangular_relu_down_transpose_cotangent_matches_vardim[mlp-2]
+tests/test_claims_vardim.py::test_rectangular_relu_down_transpose_cotangent_matches_vardim[mlp-4]
+tests/test_claims_vardim.py::test_rectangular_relu_down_transpose_cotangent_matches_vardim[mlp-7]
+tests/test_claims_vardim.py::test_rectangular_relu_down_transpose_cotangent_matches_vardim[heads-2-dim-3]
+tests/test_claims_vardim.py::test_rectangular_relu_down_transpose_cotangent_matches_vardim[heads-4-dim-4]
+tests/test_claims_vardim.py::test_rectangular_relu_down_transpose_cotangent_matches_vardim[heads-4-dim-8]
+tests/test_claims_vardim.py::test_rectangular_relu_down_transpose_cotangent_matches_vardim[heads-8-dim-4]
+tests/test_claims_vardim.py::test_nonlinear_silu_rademacher_transpose_witness[2]
+tests/test_claims_vardim.py::test_nonlinear_silu_rademacher_transpose_witness[4]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[swiglu-gate]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[swiglu-energy_false]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[swiglu-energy_true]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[swiglu-cross]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[biased-gate]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[biased-energy_false]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[biased-energy_true]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[biased-cross]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[geglu-gate]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[geglu-energy_false]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[geglu-energy_true]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[geglu-cross]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[geglu_biased-gate]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[geglu_biased-energy_false]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[geglu_biased-energy_true]
+tests/test_claims_vardim_pl.py::test_quadrature_converged[geglu_biased-cross]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[swiglu-gate]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[swiglu-energy_false]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[swiglu-energy_true]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[swiglu-cross]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[biased-gate]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[biased-energy_false]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[biased-energy_true]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[biased-cross]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[geglu-gate]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[geglu-energy_false]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[geglu-energy_true]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[geglu-cross]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[geglu_biased-gate]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[geglu_biased-energy_false]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[geglu_biased-energy_true]
+tests/test_claims_vardim_pl.py::test_engine_limit_model_reproduces_the_certified_values[geglu_biased-cross]
+tests/test_claims_vardim_pl.py::test_the_wrong_ratio_is_discriminated[square-swiglu]
+tests/test_claims_vardim_pl.py::test_the_wrong_ratio_is_discriminated[square-biased]
+tests/test_claims_vardim_pl.py::test_the_wrong_ratio_is_discriminated[square-geglu]
+tests/test_claims_vardim_pl.py::test_the_wrong_ratio_is_discriminated[square-geglu_biased]
+tests/test_claims_vardim_pl.py::test_the_wrong_ratio_is_discriminated[inverted-swiglu]
+tests/test_claims_vardim_pl.py::test_the_wrong_ratio_is_discriminated[inverted-biased]
+tests/test_claims_vardim_pl.py::test_the_wrong_ratio_is_discriminated[inverted-geglu]
+tests/test_claims_vardim_pl.py::test_the_wrong_ratio_is_discriminated[inverted-geglu_biased]
+tests/test_constraints.py::test_stiefel_projects_the_init_when_the_group_is_added[shape0]
+tests/test_constraints.py::test_stiefel_projects_the_init_when_the_group_is_added[shape1]
+tests/test_constraints.py::test_stiefel_keeps_every_singular_value_at_s[raw-adam]
+tests/test_constraints.py::test_stiefel_keeps_every_singular_value_at_s[raw-muon]
+tests/test_constraints.py::test_stiefel_keeps_every_singular_value_at_s[normalized-adam]
+tests/test_constraints.py::test_stiefel_keeps_every_singular_value_at_s[normalized-muon]
+tests/test_constraints.py::test_stiefel_normalized_step_has_length_lr_times_frobenius_norm
+tests/test_constraints.py::test_stiefel_stacked_members_are_constrained_separately
+tests/test_constraints.py::test_stiefel_refuses_weight_decay_and_a_zero_init
+tests/test_constraints.py::test_ball_clips_a_step_that_leaves_it_and_equals_the_free_step_inside
+tests/test_constraints.py::test_ball_radius_is_the_init_spectral_norm_and_weight_decay_applies
+tests/test_constraints.py::test_ball_refuses_a_first_step_that_decays_the_init_away
+tests/test_constraints.py::test_ball_stacked_members_are_clipped_separately
+tests/test_constraints.py::test_invalid_constraint_combinations_raise[config0-stiefel needs sphere=True]
+tests/test_constraints.py::test_invalid_constraint_combinations_raise[config1-stiefel needs sphere=True and per='matrix']
+tests/test_constraints.py::test_invalid_constraint_combinations_raise[config2-spectral_ball needs sphere=False]
+tests/test_constraints.py::test_invalid_constraint_combinations_raise[config3-step='raw']
+tests/test_constraints.py::test_invalid_constraint_combinations_raise[config4-unknown constraint 'oblique']
+tests/test_constraints.py::test_update_config_adds_the_constraint_key_only_for_constraints
+tests/test_constraints.py::test_ball_rules_are_the_unconstrained_optimizers[adam]
+tests/test_constraints.py::test_ball_rules_are_the_unconstrained_optimizers[muon]
+tests/test_constraints.py::test_stiefel_rules_are_the_matrix_spheres[adam-normalized]
+tests/test_constraints.py::test_stiefel_rules_are_the_matrix_spheres[adam-raw]
+tests/test_constraints.py::test_stiefel_rules_are_the_matrix_spheres[muon-normalized]
+tests/test_constraints.py::test_stiefel_rules_are_the_matrix_spheres[muon-raw]
+tests/test_constraints.py::test_stiefel_and_ball_need_a_nonzero_init
+tests/test_constraints.py::test_the_derived_step_fits_under_the_init_spectral_norm[adam-stiefel]
+tests/test_constraints.py::test_the_derived_step_fits_under_the_init_spectral_norm[adam-stiefel_raw]
+tests/test_constraints.py::test_the_derived_step_fits_under_the_init_spectral_norm[adam-ball]
+tests/test_constraints.py::test_the_derived_step_fits_under_the_init_spectral_norm[muon-stiefel]
+tests/test_constraints.py::test_the_derived_step_fits_under_the_init_spectral_norm[muon-stiefel_raw]
+tests/test_constraints.py::test_the_derived_step_fits_under_the_init_spectral_norm[muon-ball]
+tests/test_constraints.py::test_the_constraint_binds_when_the_step_outgrows_the_init
+tests/test_constraints.py::test_incomparable_exponents_also_refuse
+tests/test_constraints.py::test_dual_composes_with_the_constraints[stiefel]
+tests/test_constraints.py::test_dual_composes_with_the_constraints[ball]
+tests/test_damping.py::test_damping_reuses_exact_stream_solves_without_changing_the_report
+tests/test_damping.py::test_stream_memo_distinguishes_equations_at_the_same_floor
+tests/test_damping.py::test_stream_memo_replays_bound_notes_and_the_strict_jump
+tests/test_damping.py::test_stream_memo_replays_refusal_type_message_and_witnesses[Diverges-witnesses0]
+tests/test_damping.py::test_stream_memo_replays_refusal_type_message_and_witnesses[Unsolved-witnesses1]
+tests/test_damping.py::test_stream_memo_replays_refusal_type_message_and_witnesses[NotUniform-witnesses2]
+tests/test_damping.py::test_stream_memo_replays_refusal_type_message_and_witnesses[ScaleTooComplex-witnesses3]
+tests/test_damping.py::test_stream_memo_replays_only_when_its_search_steps_fit
+tests/test_damping.py::test_stream_memo_accounts_for_solver_context
+tests/test_damping.py::test_retained_attention_gradient_damps_the_first_step_only
+tests/test_damping.py::test_an_eps_sized_at_the_retained_gradient_takes_the_full_first_step[adam]
+tests/test_damping.py::test_an_eps_sized_at_the_retained_gradient_takes_the_full_first_step[muon]
+tests/test_damping.py::test_damping_measures_from_the_gradient_the_lr_is_sized_by
+tests/test_damping.py::test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not_enlarged
+tests/test_damping.py::test_an_undamped_normaliser_takes_the_full_step
+tests/test_damping.py::test_below_damping_homogeneity_composes[optimizer0-1]
+tests/test_damping.py::test_below_damping_homogeneity_composes[optimizer1-1]
+tests/test_damping.py::test_below_damping_homogeneity_composes[optimizer2-1]
+tests/test_damping.py::test_below_damping_homogeneity_composes[optimizer3-1]
+tests/test_damping.py::test_below_damping_homogeneity_composes[optimizer4-1]
+tests/test_damping.py::test_below_damping_homogeneity_composes[optimizer5-1]
+tests/test_damping.py::test_below_damping_homogeneity_composes[optimizer6-1]
+tests/test_damping.py::test_below_damping_homogeneity_composes[optimizer7-0]
+tests/test_damping.py::test_below_damping_homogeneity_composes[optimizer8-0]
+tests/test_damping.py::test_below_damping_homogeneity_composes[optimizer9-0]
+tests/test_damping.py::test_below_damping_homogeneity_composes[optimizer10-0]
+tests/test_damping.py::test_a_growing_damped_step_is_continuous_at_its_eps
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer0]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer1]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer2]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer3]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer4]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer5]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer6]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer7]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer8]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer9]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer10]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer11]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer12]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer13]
+tests/test_damping.py::test_executed_transform_has_its_declared_below_damping_degree[optimizer14]
+tests/test_damping.py::test_unexecuted_transform_is_rejected
+tests/test_damping.py::test_damping_reports_its_assumptions_on_the_derivation
+tests/test_damping.py::test_sinkhorn_derivative_order_is_undetermined
+tests/test_damping.py::test_unused_unsupported_branch_does_not_taint_gradient_order
+tests/test_damping.py::test_alternating_gradient_exhibits_the_excluded_momentum_cancellation
+tests/test_damping.py::test_bias_corrected_second_moment_bounds_and_exact_recurrence[history0-0.5]
+tests/test_damping.py::test_bias_corrected_second_moment_bounds_and_exact_recurrence[history0-0.9]
+tests/test_damping.py::test_bias_corrected_second_moment_bounds_and_exact_recurrence[history0-0.99]
+tests/test_damping.py::test_bias_corrected_second_moment_bounds_and_exact_recurrence[history1-0.5]
+tests/test_damping.py::test_bias_corrected_second_moment_bounds_and_exact_recurrence[history1-0.9]
+tests/test_damping.py::test_bias_corrected_second_moment_bounds_and_exact_recurrence[history1-0.99]
+tests/test_damping.py::test_structural_zeros_stay_the_onsets
+tests/test_damping.py::test_built_term_status_follows_its_inputs
+tests/test_damping.py::test_a_pretrained_zero_init_weight_is_not_a_structural_zero
+tests/test_damping.py::test_qk_norm_gains_take_the_full_first_step[untied]
+tests/test_damping.py::test_qk_norm_gains_take_the_full_first_step[tied]
+tests/test_damping.py::test_a_gradient_built_only_by_damped_changes_stays_damped
+tests/test_damping.py::test_uncertain_updates_do_not_taint_an_independent_branch
+tests/test_damping.py::test_damping_reads_the_init_provenance_once_at_its_derivation_s_zero_set[None]
+tests/test_damping.py::test_damping_reads_the_init_provenance_once_at_its_derivation_s_zero_set[init1]
+tests/test_damping.py::test_an_evaluation_outside_a_derivation_reads_the_init_provenance_once
+tests/test_damping.py::test_a_reader_of_a_derivation_evaluates_at_its_zero_set
+tests/test_damping.py::test_the_bounded_reads_are_every_upper_bound_read
+tests/test_damping.py::test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status[a built part above its change]
+tests/test_damping.py::test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status[a jumping fixed point: bounded]
+tests/test_damping.py::test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status[a ratio past the cap]
+tests/test_damping.py::test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status[shares that never settle]
+tests/test_damping.py::test_a_step_read_at_bounded_built_shares_keeps_its_reason_and_status[unsettled: whole change]
+tests/test_damping.py::test_orders_read_at_a_bounded_share_state_it_as_bounded_not_unsettled
+tests/test_damping.py::test_orders_and_damping_read_at_shares_below_one_state_the_nested_premise
+tests/test_damping.py::test_a_built_term_leading_on_some_ray_carries_its_bound
+tests/test_damping.py::test_a_deficit_off_an_earlier_bounded_peak_is_a_bound
+tests/test_damping.py::test_undamped_steps_reproduce_the_derivation
+tests/test_damping.py::test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_bounds
+tests/test_dropout_transfer_analysis.py::test_paired_movement_decision_uses_continuous_dropout_odds
+tests/test_dropout_transfer_analysis.py::test_paired_movement_rejects_equivalence_for_large_negative_movement
+tests/test_dropout_transfer_analysis.py::test_paired_movement_accepts_equivalence_when_a2_optimum_is_stable
+tests/test_dropout_transfer_analysis.py::test_lr_stage_rejects_incomplete_cell
+tests/test_dropout_transfer_analysis.py::test_lr_stage_rejects_non_finite_cell
+tests/test_experiments_import.py::test_imports_resolve[experiments/__init__.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/_context.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/activation_readout_bracket.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/alpha_half_interior.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/attention_coherence.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/attention_desiderata.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/attn_adam_limit.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/attn_seq_nonlazy.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/attn_step2.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/attn_step2_gap.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/attn_unit_scores.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/batch_transfer.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/block_coherence.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/calculus_transfer.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/capture_claims.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/compounding_bias.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/coord_check.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/coord_check_axes.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/coord_check_frontend.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/copy_deviation.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/copy_gradient.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/coupled_optimum.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/coupled_widths.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/coupling_stats.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/cross_arch_toys.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/crossover.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/damping_observation.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/damping_regime.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/__init__.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/analyze.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/architecture_part.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/arm_d.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/kappa_check.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/kappa_ratios.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/plan.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/power.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/predictions.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/seed_design.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/vast/__init__.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/demos/vast/run.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/depth_alignment.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/depth_coherence.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/depth_decompose_channels.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/depth_decomposition.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/dropout_noise.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/dropout_transfer.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/duration_gamma.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/duration_gamma_probes.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/duration_stats.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/eps_onset_check.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/exact_arithmetic.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/frontend_probes.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/frontier_check.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/frontier_mhc_depth.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/frontier_rules.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/frontier_transfer.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/frontier_transfer_report.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/frozen_adapter_widths.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/__init__.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/calibration.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/chains.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/clocks.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/closed_form.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/controls.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/gate.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/graphs.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/mutants.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/ops.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/optim.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/optimum.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/quadratic.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/run.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/shrink.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/sign_sde.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/fuzz/understate.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/geometry_presets.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/gpt_long.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/half_depth_scores.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hdepth_adversary.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_diffusion.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_jupiter/__init__.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_jupiter/budget.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_jupiter/config.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_jupiter/data.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_jupiter/pin.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_jupiter/probe.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_jupiter/run.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_jupiter/stage.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hdit_transfer.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hf_pergroup.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/hf_transfer.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/init_gain.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/init_rho.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/init_rms.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/last_block_c_out.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/lint_demo.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/looks.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/lora_a_init.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/lora_coord_check.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/lora_gap.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/lora_onset.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/lora_pretrained_rules.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/lr_transfer.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/merge_split_diagnostic.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/mhc_depth_checks.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/mhc_grown_coherence.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/models/__init__.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/models/deepseek.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/models/frontier.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/models/kimi.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/models/llama.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/models/lora.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/models/resnet.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/models/vit.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/muon_capture.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/muon_susceptibility.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/nested_init.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_attention.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_common.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_constants.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_depth.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_drift_theory.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_sign_step.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/normalized_stream_transport.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/onset_attainment.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/optimum_power.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/p06_jupiter.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/p37_checks.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/p38_checks.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/paired_power.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/peff_hdit.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/plot_lr_transfer.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/position_correlation.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/precision_accumulation.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/precision_emulation.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/precision_lint.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/precision_rounding.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/precision_stagnation.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/prenorm_depth_alpha.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/pretrained_base_coord.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/prop_prefix.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/propagation_pair.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/quantiles.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/regroup_bases.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/__init__.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/advance.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/analyze.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/arms.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/check_env.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/collect.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/config.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/coord.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/data.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/design.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/dryrun.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/gpt2_reference.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/pack.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/preprocess.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/seeds.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/sweep.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/release/train.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/reporting.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/route_flips.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/routed_rstar.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/router_gradient_alignment.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/sde_post_filter.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/seeded_escape_curved.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/seeded_escape_shipped.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/sgd_adapter_onset.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/sgd_onset_check.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/sign_update_theory.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/soap_spectrum.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/soap_spread_theory.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/spectral_view.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/sphere_step_rank.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/step_group_constants.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tied_blocks.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tied_knorm.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/timed.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tinystories.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/toy_optimum_drift.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tp_alignment.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tp_convergence.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tp_depth.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tp_engine_check.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tp_finite_slopes.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tp_frontier_check.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tp_frozen_order.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tp_lora_limit.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/tp_reference.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/two_moment_protocol.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/unit_scores_widths.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/update_dilution.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/update_gain.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/verdicts.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/wd_momentum_equilibrium.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/width_butterfly.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/width_butterfly_saturation.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/xarch_common.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/xarch_coord_check.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/xarch_pretrain.py]
+tests/test_experiments_import.py::test_imports_resolve[experiments/xarch_transfer.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/absint_queue.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/adam_uniform_constants.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/assumption_reach.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/axis_rule_diff.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/behaviour_dump.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/coefficient_certificates.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/desiderata_scan.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/formalization_map.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/golden_diff.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/lean_artifact.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/lean_cache.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/lean_identity.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/lean_import_closure.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/lean_import_graph.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/lean_imports.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/package_check.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/peak_rss.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/positivity_init_survey.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/propagation_prereg.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/regen.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/release_tree.private.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/release_tree.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/rulecheck_payload_hash.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/solver_certificates.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/test_select.py]
+tests/test_experiments_import.py::test_imports_resolve[tools/verify_power_lines_decay.py]
+tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[adam-plain]
+tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[adam-uniform]
+tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[adam-overlap bias]
+tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[adam-uniform overlap bias]
+tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[sgd-plain]
+tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[sgd-uniform]
+tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[sgd-overlap bias]
+tests/test_first_step_pool.py::test_pool_gains_match_the_executed_first_step[sgd-uniform overlap bias]
+tests/test_first_step_pool.py::test_the_gain_gate_catches_a_rule_that_drops_the_logits_law
+tests/test_first_step_pool.py::test_the_gain_gate_catches_overlap_halves_summed
+tests/test_first_step_pool.py::test_the_aligned_gate_catches_the_unpooled_use_count
+tests/test_first_step_pool.py::test_overlap_boundary_gradient_profiles_match_the_executed_signals[W_v]
+tests/test_first_step_pool.py::test_overlap_boundary_gradient_profiles_match_the_executed_signals[W_z]
+tests/test_first_step_pool.py::test_the_profile_gate_catches_a_wrapped_boundary
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case0]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case1]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case2]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case3]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case4]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case5]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case6]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case7]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case8]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case9]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case10]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case11]
+tests/test_first_step_pool.py::test_shared_input_factor_matches_the_sampled_energy_ratio[case12]
+tests/test_first_step_pool.py::test_conditional_gram_evaluator_matches_the_uniform_closed_form[False]
+tests/test_first_step_pool.py::test_conditional_gram_evaluator_matches_the_uniform_closed_form[True]
+tests/test_first_step_pool.py::test_random_pool_factor_multiplies_the_rounded_score_row_baseline
+tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[adam-plain]
+tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[adam-uniform]
+tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[adam-overlap bias]
+tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[adam-uniform overlap bias]
+tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[sgd-plain]
+tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[sgd-uniform]
+tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[sgd-overlap bias]
+tests/test_first_step_pool.py::test_maps_of_one_input_match_the_executed_first_step[sgd-uniform overlap bias]
+tests/test_first_step_pool.py::test_the_gain_gate_catches_the_wrong_shared_input_factor[uniform-4-120-False]
+tests/test_first_step_pool.py::test_the_gain_gate_catches_the_wrong_shared_input_factor[plain-16-480-False]
+tests/test_first_step_pool.py::test_the_gain_gate_catches_the_wrong_shared_input_factor[plain-16-480-True]
+tests/test_first_step_pool.py::test_the_independent_reading_fails_where_the_shared_input_is_refused
+tests/test_first_step_pool.py::test_coupled_gradients_are_refused_where_not_derived
+tests/test_first_step_pool.py::test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances
+tests/test_first_step_pool.py::test_the_loss_uses_are_the_logits_positions_without_a_pool
+tests/test_first_step_pool.py::test_random_logits_of_a_shared_input_state_the_conditional_gram_law
+tests/test_first_step_pool.py::test_shared_pool_refuses_a_shared_output_gradient
+tests/test_first_step_pool.py::test_shared_pool_refuses_diagonal_but_unequal_output_gradient_variances
+tests/test_first_step_pool.py::test_shared_pool_refuses_a_fixed_projection_pseudo_input
+tests/test_first_step_pool.py::test_shared_pool_refuses_a_nondrawn_nonzero_logit_map
+tests/test_first_step_pool.py::test_shared_pool_refuses_overridden_gaussian_input_moments[0.0-x is supplied by input_stats]
+tests/test_first_step_pool.py::test_shared_pool_refuses_overridden_gaussian_input_moments[0.25-x lacks the independent Gaussian position statistics]
+tests/test_first_step_pool.py::test_shared_pool_refuses_an_unresolved_iid_baseline
+tests/test_first_step_pool.py::test_shared_pool_refuses_positive_energy_with_large_sampling_error
+tests/test_first_step_pool.py::test_shared_pool_refuses_positive_baseline_with_large_sampling_error
+tests/test_first_step_pool.py::test_refusals_name_what_is_missing
+tests/test_fixpoint.py::test_a_contraction_with_a_floor_solves_to_the_geometric_sum
+tests/test_fixpoint.py::test_a_capped_contraction_is_capped_at_its_threshold
+tests/test_fixpoint.py::test_a_two_variable_cycle_with_slopes_one_half
+tests/test_fixpoint.py::test_different_nonzero_slopes_in_one_min
+tests/test_fixpoint.py::test_slope_one_channel_cycles
+tests/test_fixpoint.py::test_an_expansive_piece_whose_down_set_holds_the_floor_cuts_nothing
+tests/test_fixpoint.py::test_an_identity_piece_leaves_the_range_floor
+tests/test_fixpoint.py::test_a_hidden_slope_two_branch_does_not_raise_the_least_fixed_point_to_two
+tests/test_fixpoint.py::test_systems_outside_the_class_are_refused_with_their_reason[system0-not monotone]
+tests/test_fixpoint.py::test_systems_outside_the_class_are_refused_with_their_reason[system1-negative on some ray: no floor at 0]
+tests/test_fixpoint.py::test_systems_outside_the_class_are_refused_with_their_reason[system2-negative on some ray: no floor at 0]
+tests/test_fixpoint.py::test_a_capped_slope_one_piece_rises_to_its_cap
+tests/test_fixpoint.py::test_a_variable_with_no_pre_fixed_point_on_a_cell_diverges[system0]
+tests/test_fixpoint.py::test_a_variable_with_no_pre_fixed_point_on_a_cell_diverges[system1]
+tests/test_fixpoint.py::test_divergence_witness_is_inside_a_narrow_cell
+tests/test_fixpoint.py::test_a_variable_diverging_with_its_parameter_at_zero_diverges_at_every_value
+tests/test_fixpoint.py::test_a_jump_with_a_parameter_at_zero_derives_nothing
+tests/test_fixpoint.py::test_a_slope_one_piece_whose_constant_changes_sign_under_a_cap_jumps
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[0]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[1]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[2]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[3]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[4]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[5]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[6]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[7]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[8]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[9]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[10]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[11]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[12]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[13]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[14]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[15]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[16]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[17]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[18]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[19]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[20]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[21]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[22]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[23]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[24]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[25]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[26]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[27]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[28]
+tests/test_fixpoint.py::test_random_contractions_match_a_long_exact_kleene_iteration[29]
+tests/test_fixpoint.py::test_random_steep_systems_are_solved_or_derived_divergent_or_jumping
+tests/test_fixpoint.py::test_a_jumping_least_fixed_point_is_bounded_by_its_threshold_inside_bounded
+tests/test_fixpoint.py::test_a_divergence_after_a_bounded_wait_is_unsolved
+tests/test_fixpoint.py::test_a_jump_after_a_bounded_wait_is_read_at_a_pre_fixed_point
+tests/test_fixpoint.py::test_bounded_solves_are_pre_fixed_points_above_the_kleene_limit_and_exact_where_decided
+tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[function]
+tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[keywords]
+tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[method]
+tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[features]
+tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[two_axes]
+tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[int_shift_tuple_dims]
+tests/test_frontend_scan.py::test_roll_derives_as_the_unrolled_model[tuple_shift_int_dim]
+tests/test_frontend_scan.py::test_roll_of_the_batch_axis_is_refused_by_the_builder
+tests/test_frontend_scan.py::test_roll_on_a_channels_last_image
+tests/test_frontend_scan.py::test_scan_over_fixed_positions_derives_as_the_unscanned_model[cumsum]
+tests/test_frontend_scan.py::test_scan_over_fixed_positions_derives_as_the_unscanned_model[cumsum_method]
+tests/test_frontend_scan.py::test_scan_over_fixed_positions_derives_as_the_unscanned_model[cumprod]
+tests/test_frontend_scan.py::test_scan_over_fixed_positions_derives_as_the_unscanned_model[cumprod_method]
+tests/test_frontend_scan.py::test_cumsum_over_a_fixed_feature_dim_derives_as_the_unscanned_model
+tests/test_frontend_scan.py::test_rolled_token_ids_derive_as_the_unrolled_model
+tests/test_frontend_scan.py::test_rolled_ids_beside_their_unrolled_use_roll_the_lookup
+tests/test_frontend_scan.py::test_twice_rolled_ids_compose
+tests/test_frontend_scan.py::test_rolled_ids_read_by_another_op_are_refused
+tests/test_frontend_scan.py::test_refused[no_dims]
+tests/test_frontend_scan.py::test_refused[batch]
+tests/test_frontend_scan.py::test_refused[growing_features]
+tests/test_frontend_scan.py::test_growing_positions_refused[cumprod]
+tests/test_frontend_scan.py::test_growing_positions_refused[cumsum]
+tests/test_frontend_scan.py::test_growing_positions_refused[cumsum_after_parameter]
+tests/test_frontier_replicas.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_kda-adam]
+tests/test_frontier_replicas.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[kimi_kda-adam]
+tests/test_frontier_replicas.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_kda-muon]
+tests/test_frontier_replicas.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[kimi_kda-muon]
+tests/test_frontier_replicas.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_kda-dual]
+tests/test_frontier_replicas.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[kimi_kda-dual]
+tests/test_frontier_replicas.py::test_known_reads_name_the_full_replicas_ops[kimi_kda]
+tests/test_frontier_replicas.py::test_liveness_matches_the_replica_modules_gradients[kimi_kda]
+tests/test_frontier_replicas.py::test_dense_llama_rules_have_unit_data_exposure
+tests/test_frontier_replicas.py::test_the_delta_rule_only_replica_runs_and_traces
+tests/test_frontier_replicas.py::test_kimi_k2_mla_qk_clip_follows_the_decoupled_split
+tests/test_frontier_replicas.py::test_every_advertised_replica_axis_changes_the_model[deepseek_v4]
+tests/test_frontier_replicas.py::test_every_advertised_replica_axis_changes_the_model[deepseek_v41]
+tests/test_frontier_replicas.py::test_every_advertised_replica_axis_changes_the_model[deepseek_v41_headwise]
+tests/test_frontier_replicas.py::test_every_advertised_replica_axis_changes_the_model[kimi_k3]
+tests/test_frontier_replicas.py::test_every_advertised_replica_axis_changes_the_model[kimi_k3_residual]
+tests/test_frontier_replicas.py::test_every_advertised_replica_axis_changes_the_model[kimi_kda]
+tests/test_frontier_replicas.py::test_every_replica_is_causal[deepseek_v4]
+tests/test_frontier_replicas.py::test_every_replica_is_causal[deepseek_v41]
+tests/test_frontier_replicas.py::test_every_replica_is_causal[deepseek_v41_headwise]
+tests/test_frontier_replicas.py::test_every_replica_is_causal[kimi_k3]
+tests/test_frontier_replicas.py::test_every_replica_is_causal[kimi_k3_residual]
+tests/test_frontier_replicas.py::test_every_replica_is_causal[kimi_kda]
+tests/test_frontier_replicas.py::test_replica_moe_rejects_invalid_granularity[0-DeepSeek-MoE]
+tests/test_frontier_replicas.py::test_replica_moe_rejects_invalid_granularity[0-Kimi-LatentMoE]
+tests/test_frontier_replicas.py::test_replica_moe_rejects_invalid_granularity[True-DeepSeek-MoE]
+tests/test_frontier_replicas.py::test_replica_moe_rejects_invalid_granularity[True-Kimi-LatentMoE]
+tests/test_frontier_replicas.py::test_replica_moe_rejects_invalid_granularity[1.5-DeepSeek-MoE]
+tests/test_frontier_replicas.py::test_replica_moe_rejects_invalid_granularity[1.5-Kimi-LatentMoE]
+tests/test_frontier_replicas.py::test_replica_moe_rejects_invalid_granularity[3-DeepSeek-MoE]
+tests/test_frontier_replicas.py::test_replica_moe_rejects_invalid_granularity[3-Kimi-LatentMoE]
+tests/test_frontier_replicas.py::test_replica_moe_rejects_invalid_granularity[64-DeepSeek-MoE]
+tests/test_frontier_replicas.py::test_replica_moe_rejects_invalid_granularity[64-Kimi-LatentMoE]
+tests/test_frontier_replicas.py::test_rope_scaled_positions_and_inverse_match_reference
+tests/test_frontier_replicas.py::test_deepseek_attention_partial_rope_logits_and_output_match_reference
+tests/test_frontier_replicas.py::test_gpt_token_and_position_embeddings_and_attention_output_have_different_roles
+tests/test_frontier_replicas.py::test_structural_roles_ignore_module_names_axis_spelling_and_output_order_and_gate_mutation_changes_the_marker
+tests/test_frontier_replicas.py::test_structural_role_paths_have_no_depth_cutoff_and_unrelated_writes_do_not_renumber
+tests/test_frontier_replicas.py::test_structural_role_cycle_is_an_explicit_error
+tests/test_frontier_replicas.py::test_a_trainable_scale_on_the_branch_is_a_gate_of_the_groups_behind_it
+tests/test_frontier_replicas.py::test_stream_axes_are_told_from_other_axes_but_other_axes_are_not_told_apart
+tests/test_frontier_replicas.py::test_a_norms_learned_weight_is_a_gate_like_a_gain_and_a_bare_or_frozen_norm_is_not
+tests/test_frontier_replicas.py::test_a_normalised_residuals_step_is_a_gate_and_an_unnormalised_residual_has_none
+tests/test_frontier_replicas.py::test_hyper_connection_logits_of_identical_copies_are_symmetric_only_without_the_random_projection
+tests/test_frontier_replicas.py::test_hyper_connection_first_block_mixing_gradient_contracts_per_iteration
+tests/test_frontier_replicas.py::test_shards_and_shard_files_are_the_same_set
+tests/test_init_law.py::test_orthogonal_draw_has_the_entry_scale_and_an_exact_gram_matrix[1-64-16]
+tests/test_init_law.py::test_orthogonal_draw_has_the_entry_scale_and_an_exact_gram_matrix[1-16-64]
+tests/test_init_law.py::test_orthogonal_draw_has_the_entry_scale_and_an_exact_gram_matrix[1-32-32]
+tests/test_init_law.py::test_orthogonal_draw_has_the_entry_scale_and_an_exact_gram_matrix[3-24-8]
+tests/test_init_law.py::test_traced_init_draws_each_stored_layout_orthogonal[dtype0]
+tests/test_init_law.py::test_traced_init_draws_each_stored_layout_orthogonal[dtype1]
+tests/test_init_law.py::test_traced_init_refuses_a_model_built_at_another_scale
+tests/test_init_law.py::test_traced_init_draws_a_transposed_embedding_orthogonal
+tests/test_init_law.py::test_graph_model_draws_a_raw_stored_table_orthogonal
+tests/test_init_law.py::test_graph_model_draws_group_members_orthogonal_and_keeps_its_gaussian_draw
+tests/test_init_law.py::test_haar_inv_width_is_the_ratio_of_expectations[16-48-12-4000]
+tests/test_init_law.py::test_haar_inv_width_is_the_ratio_of_expectations[16-12-48-4]
+tests/test_init_law.py::test_haar_inv_width_is_the_ratio_of_expectations[10-30-30-4]
+tests/test_init_law.py::test_first_step_constants_read_the_orthogonal_readout_anisotropy[32]
+tests/test_init_law.py::test_first_step_constants_read_the_orthogonal_readout_anisotropy[256]
+tests/test_init_law.py::test_orthogonal_init_changes_the_executed_readout_anisotropy_as_predicted
+tests/test_init_law.py::test_traced_module_exponents_hold_under_non_gaussian_init[uniform]
+tests/test_init_law.py::test_traced_module_exponents_hold_under_non_gaussian_init[orthogonal]
+tests/test_init_law.py::test_the_module_gate_fires_on_a_mutated_init
+tests/test_init_law.py::test_uniform_draw_is_bounded_with_the_moments_of_the_uniform_law
+tests/test_init_law.py::test_traced_init_draws_uniform_on_every_random_parameter
+tests/test_init_law.py::test_traced_init_returns_the_stated_assumptions[gaussian]
+tests/test_init_law.py::test_traced_init_returns_the_stated_assumptions[uniform]
+tests/test_init_law.py::test_traced_init_returns_the_stated_assumptions[orthogonal]
+tests/test_init_law.py::test_graph_model_draws_uniform_with_the_gaussian_draws_std
+tests/test_init_law.py::test_vector_like_parameters_are_those_whose_fan_does_not_grow
+tests/test_init_law.py::test_stated_names_what_each_law_covers_and_the_vector_like_set
+tests/test_lean_differential_updates.py::test_coefficients_bit_exact
+tests/test_lean_differential_updates.py::test_orthogonalise
+tests/test_lean_differential_updates.py::test_orthogonalise_function_wrapper
+tests/test_lean_differential_updates.py::test_orthogonalise_exposes_semantics
+tests/test_lean_differential_updates.py::test_singular_values_in_proved_band
+tests/test_lean_differential_updates.py::test_adam_update
+tests/test_lean_differential_updates.py::test_adam_exposes_semantics
+tests/test_learning_rate_transfer_instance.py::test_engine_exponents_are_genx_parametrization
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[0.5-0-0.001953125]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[0.5-0-1.0]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[0.5-1-0.001953125]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[0.5-1-1.0]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[1.0-0-0.001953125]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[1.0-0-1.0]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[1.0-1-0.001953125]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[1.0-1-1.0]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[2.0-0-0.001953125]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[2.0-0-1.0]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[2.0-1-0.001953125]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[2.0-1-1.0]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[4.0-0-0.001953125]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[4.0-0-1.0]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[4.0-1-0.001953125]
+tests/test_learning_rate_transfer_instance.py::test_engine_step_is_genx_step[4.0-1-1.0]
+tests/test_learning_rate_transfer_instance.py::test_engine_two_steps_are_genx_two_steps[0.25-0]
+tests/test_learning_rate_transfer_instance.py::test_engine_two_steps_are_genx_two_steps[0.25-1]
+tests/test_learning_rate_transfer_instance.py::test_engine_two_steps_are_genx_two_steps[1.0-0]
+tests/test_learning_rate_transfer_instance.py::test_engine_two_steps_are_genx_two_steps[1.0-1]
+tests/test_learning_rate_transfer_instance.py::test_engine_two_steps_are_genx_two_steps[4.0-0]
+tests/test_learning_rate_transfer_instance.py::test_engine_two_steps_are_genx_two_steps[4.0-1]
+tests/test_muon_rank.py::test_uses_is_the_largest_hard_count_not_effective_positions
+tests/test_muon_rank.py::test_shrinking_hard_use_count_is_rejected_with_its_operation
+tests/test_muon_rank.py::test_shared_incomparable_use_counts_resolve_on_the_requested_ray
+tests/test_muon_rank.py::test_auto_resolves_to_the_uses_growing_slower_than_the_fans_and_full_faster
+tests/test_muon_rank.py::test_muon_reads_the_base_count_of_fixed_uses[1-None-rank0-flat]
+tests/test_muon_rank.py::test_muon_reads_the_base_count_of_fixed_uses[1-0-one-aligned]
+tests/test_muon_rank.py::test_muon_reads_the_base_count_of_fixed_uses[16-None-rank2-flat]
+tests/test_muon_rank.py::test_muon_reads_the_base_count_of_fixed_uses[16-0-rank3-flat]
+tests/test_muon_rank.py::test_auto_equals_the_regime_it_reads[1-explicit0]
+tests/test_muon_rank.py::test_auto_equals_the_regime_it_reads[1-explicit1]
+tests/test_muon_rank.py::test_auto_equals_the_regime_it_reads[8-explicit2]
+tests/test_muon_rank.py::test_auto_equals_the_regime_it_reads[4096-explicit3]
+tests/test_muon_rank.py::test_stored_update_size_follows_the_limit_regime_of_uses_and_width[rho0]
+tests/test_muon_rank.py::test_stored_update_size_follows_the_limit_regime_of_uses_and_width[rho1]
+tests/test_muon_rank.py::test_stored_update_size_follows_the_limit_regime_of_uses_and_width[rho2]
+tests/test_muon_rank.py::test_stored_update_size_follows_the_limit_regime_of_uses_and_width[rho3]
+tests/test_muon_rank.py::test_stored_update_size_follows_the_limit_regime_of_uses_and_width[rho4]
+tests/test_muon_rank.py::test_lr_and_eps_do_not_depend_on_the_rank_regime[rho0]
+tests/test_muon_rank.py::test_lr_and_eps_do_not_depend_on_the_rank_regime[rho1]
+tests/test_muon_rank.py::test_executed_muon_step_matches_the_fixed_rank_reading_across_widths
+tests/test_muon_rank.py::test_executed_direction_obeys_the_proved_rank_cap_and_band[48]
+tests/test_muon_rank.py::test_executed_direction_obeys_the_proved_rank_cap_and_band[96]
+tests/test_muon_rank.py::test_effective_rank_is_min_of_uses_and_width_with_a_switch_at_k_equals_n[64]
+tests/test_muon_rank.py::test_effective_rank_is_min_of_uses_and_width_with_a_switch_at_k_equals_n[128]
+tests/test_muon_rank.py::test_rank_grows_like_the_unsaturated_branch_below_the_switch
+tests/test_muon_rank.py::test_entry_slope_along_rays_is_the_engines_entry_exponent[0.0]
+tests/test_muon_rank.py::test_entry_slope_along_rays_is_the_engines_entry_exponent[0.5]
+tests/test_muon_rank.py::test_entry_slope_along_rays_is_the_engines_entry_exponent[1.0]
+tests/test_muon_rank.py::test_entry_slope_along_rays_is_the_engines_entry_exponent[1.5]
+tests/test_muon_rank.py::test_flat_spectrum_is_polar_below_and_linear_above_the_absolute_crossover
+tests/test_muon_rank.py::test_dense_orthogonalise_is_the_quintic_on_singular_values_down_to_the_linear_branch
+tests/test_muon_rank.py::test_linear_branch_keeps_mu_and_eps_and_raises_the_lr_by_root_counted_rank
+tests/test_muon_rank.py::test_linear_branch_entries_do_not_depend_on_the_rank[rho0]
+tests/test_muon_rank.py::test_linear_branch_entries_do_not_depend_on_the_rank[rho1]
+tests/test_muon_rank.py::test_linear_branch_entries_do_not_depend_on_the_rank[rho2]
+tests/test_muon_rank.py::test_linear_branch_refuses_shape_matched_rms
+tests/test_muon_rank.py::test_a_shape_rms_without_a_shape_fixed_rms_states_its_nominal_reading[Orthogonal(rank='full', branch='linear', momentum=0.95, memory_class='fixed', form='nesterov', orthogonaliser='newton_schulz')]
+tests/test_muon_rank.py::test_a_shape_rms_without_a_shape_fixed_rms_states_its_nominal_reading[Orthogonal(rank=n, branch='linear', momentum=0.95, memory_class='fixed', form='nesterov', orthogonaliser='newton_schulz')]
+tests/test_muon_rank.py::test_a_shape_rms_without_a_shape_fixed_rms_states_its_nominal_reading[Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogonaliser='newton_schulz')]
+tests/test_muon_rank.py::test_a_shape_rms_without_a_shape_fixed_rms_states_its_nominal_reading[Identity(memory_class='fixed')]
+tests/test_muon_rank.py::test_whether_a_full_rank_rms_exists_does_not_depend_on_the_shape
+tests/test_muon_rank.py::test_momentum_history_rank_and_its_lifted_count
+tests/test_muon_rank.py::test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon[one]
+tests/test_muon_rank.py::test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon[auto]
+tests/test_muon_rank.py::test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon[rank2]
+tests/test_muon_rank.py::test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon[rank3]
+tests/test_muon_susceptibility.py::test_coarse_certificate_encloses_the_quadrature_with_a_negative_upper_end_at_1e_minus_4
+tests/test_muon_susceptibility.py::test_quintic_range_encloses_and_nearly_attains_the_shipped_polynomials_values
+tests/test_muon_susceptibility.py::test_certificate_integrand_is_the_shipped_maps_response_along_the_noise_ray
+tests/test_paper_references.py::test_every_record_field_has_evidence
+tests/test_paper_references.py::test_evidence_matches_its_tex_excerpts
+tests/test_paper_references.py::test_quote_must_name_the_recorded_category
+tests/test_paper_references.py::test_category_check_rejects_a_negated_quote[aligned-the updates are correlated with the inputs-the updates are not correlated with the inputs]
+tests/test_paper_references.py::test_category_check_rejects_a_negated_quote[independent-the weights are independent of the inputs-the weights are never independent of the inputs]
+tests/test_paper_references.py::test_category_check_rejects_a_negated_quote[same-the same learning rate-not the same learning rate]
+tests/test_paper_references.py::test_coverage_check_fails_when_a_field_loses_its_evidence
+tests/test_paper_references.py::test_source_check_detects_a_changed_excerpt_and_a_missing_anchor
+tests/test_paper_references.py::test_parser_rejects_undefined_symbols_and_unbound_alpha
+tests/test_paper_references.py::test_parser_reads_extremes_monomial_symbols_and_equations
+tests/test_paper_references.py::test_paper_audit_content_citations_name_unique_target_content
+tests/test_programs_stein_k4.py::test_stein_univariate_monte_carlo
+tests/test_programs_stein_k4.py::test_stein_univariate_quadrature
+tests/test_programs_stein_k4.py::test_stein_multivariate_monte_carlo
+tests/test_programs_stein_k4.py::test_zdot_formula_reuse
+tests/test_programs_stein_k4.py::test_zdot_formula_fresh_gia
+tests/test_programs_stein_k4.py::test_k4_limstage_diagonal_is_sqrt_progvar
+tests/test_programs_stein_k4.py::test_k4_executed_program_matches_both_limits
+tests/test_release_tree.py::test_the_allowlist[tensor_engine/graph.py-True]
+tests/test_release_tree.py::test_the_allowlist[docs/todo.md-True]
+tests/test_release_tree.py::test_the_allowlist[LICENSE-True]
+tests/test_release_tree.py::test_the_allowlist[NOTICE-True]
+tests/test_release_tree.py::test_the_allowlist[README.md-True]
+tests/test_release_tree.py::test_the_allowlist[README.md.bak-False]
+tests/test_release_tree.py::test_the_allowlist[notes.txt-False]
+tests/test_release_tree.py::test_the_allowlist[references/papers/tp5/main.tex-False]
+tests/test_release_tree.py::test_the_export_drops_only_the_excluded_paths
+tests/test_release_tree.py::test_the_export_has_no_secret_or_local_path
+tests/test_release_tree.py::test_each_generic_detector_fires[secret-key = "AKIAQQQQQQQQQQQQQQQQ"]
+tests/test_release_tree.py::test_each_generic_detector_fires[secret-ASIAQ7Q7Q7Q7Q7Q7Q7Q7]
+tests/test_release_tree.py::test_each_generic_detector_fires[secret------BEGIN RSA PRIVATE KEY-----]
+tests/test_release_tree.py::test_each_generic_detector_fires[secret-export R2_SECRET_ACCESS_KEY=a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1]
+tests/test_release_tree.py::test_each_generic_detector_fires[secret-aws_secret_access_key = wJ7xwJ7xwJ7xwJ7xwJ7xwJ7xwJ7xwJ7xwJ7xwJ7x]
+tests/test_release_tree.py::test_each_generic_detector_fires[secret-"private_key": "k3k3k3k3k3k3k3k3k3k3k3k3"]
+tests/test_release_tree.py::test_each_generic_detector_fires[secret-Authorization: Bearer eyJ0eyJ0eyJ0eyJ0eyJ0eyJ0eyJ0eyJ0]
+tests/test_release_tree.py::test_each_generic_detector_fires[secret-github_pat_A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1]
+tests/test_release_tree.py::test_each_generic_detector_fires[secret-hf_AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb]
+tests/test_release_tree.py::test_each_generic_detector_fires[secret-endpoint https://0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f.r2.cloudflarestorage.com]
+tests/test_release_tree.py::test_each_generic_detector_fires[secret-secret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEYx9"]
+tests/test_release_tree.py::test_each_generic_detector_fires[local path-see D:\\Data\\project]
+tests/test_release_tree.py::test_each_generic_detector_fires[local path-see E:\\projects\\x]
+tests/test_release_tree.py::test_each_generic_detector_fires[local path-share \\\\server\\data]
+tests/test_release_tree.py::test_each_generic_detector_fires[local path-c:/users/someone/file]
+tests/test_release_tree.py::test_each_generic_detector_fires[local path-/home/john.doe/repo]
+tests/test_release_tree.py::test_each_generic_detector_fires[local path-/Users/someone]
+tests/test_release_tree.py::test_each_generic_detector_fires[local path-cache in /root/.cache]
+tests/test_release_tree.py::test_each_generic_detector_fires[local path-run `/d/Tools/lake`]
+tests/test_release_tree.py::test_detectors_ignore_examples_placeholders_code_and_tex[Credential=AKIAIOSFODNN7EXAMPLE]
+tests/test_release_tree.py::test_detectors_ignore_examples_placeholders_code_and_tex[access, secret = "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"]
+tests/test_release_tree.py::test_detectors_ignore_examples_placeholders_code_and_tex[{"R2_ACCESS_KEY_ID": "ACCESSKEYPLACEHOLDER"}]
+tests/test_release_tree.py::test_detectors_ignore_examples_placeholders_code_and_tex[token_budget = 2e9; max_tokens = 4096; token_ids = torch.arange(16)]
+tests/test_release_tree.py::test_detectors_ignore_examples_placeholders_code_and_tex[secret_sauce = compute_value_v2(x); password_hash = sha256_of_input_v2; seed_token=0x1234abcd5678ef90]
+tests/test_release_tree.py::test_detectors_ignore_examples_placeholders_code_and_tex[$X:\\Omega\\to\\mathbb R$, the map f:\\R^n\\to\\R, a map F:\\Omega\\to\\R, T:\\Theta\\to\\Theta, a \\\\ b \\\\ c]
+tests/test_release_tree.py::test_detectors_ignore_examples_placeholders_code_and_tex[https://arxiv.org/abs/2203.03466, https://api.github.com/users/octocat, path /a/b/c, docs/todo.md]
+tests/test_release_tree.py::test_binary_files_and_paths_are_read
+tests/test_release_tree.py::test_mentions_of_dropped_files_are_found
+tests/test_release_tree.py::test_mentions_below_a_dropped_dir_are_found
+tests/test_release_tree.py::test_cite_rewrites_each_reference_into_its_citation[see `lib/a.md`.-see A Paper (arXiv:2001.00001).]
+tests/test_release_tree.py::test_cite_rewrites_each_reference_into_its_citation[(`lib/a.md:3,7-9`, \xa74.1)-(A Paper (arXiv:2001.00001), \xa74.1)]
+tests/test_release_tree.py::test_cite_rewrites_each_reference_into_its_citation[rows (lib/a.md:72, 83) and `lib/a.md` 9b item 4;-rows (A Paper (arXiv:2001.00001)) and A Paper (arXiv:2001.00001);]
+tests/test_release_tree.py::test_cite_rewrites_each_reference_into_its_citation[_SOURCE = "lib/a.md"-_SOURCE = "A Paper (arXiv:2001.00001)"]
+tests/test_release_tree.py::test_cite_rewrites_each_reference_into_its_citation[`lib/a.md`:62 and `lib/a.md` 9a.1-A Paper (arXiv:2001.00001) and A Paper (arXiv:2001.00001)]
+tests/test_release_tree.py::test_cite_rewrites_each_reference_into_its_citation[not mylib/a.md, lib/a.mdx or lib/b.md-not mylib/a.md, lib/a.mdx or lib/b.md]
+tests/test_release_tree.py::test_cite_refuses_a_citation_unsafe_in_a_string_or_table[Don't (arXiv:1)]
+tests/test_release_tree.py::test_cite_refuses_a_citation_unsafe_in_a_string_or_table[a "b"]
+tests/test_release_tree.py::test_cite_refuses_a_citation_unsafe_in_a_string_or_table[a `b`]
+tests/test_release_tree.py::test_cite_refuses_a_citation_unsafe_in_a_string_or_table[a|b]
+tests/test_release_tree.py::test_cite_refuses_a_citation_unsafe_in_a_string_or_table[a {b}]
+tests/test_release_tree.py::test_cite_refuses_a_citation_unsafe_in_a_string_or_table[a -/ b]
+tests/test_release_tree.py::test_cite_refuses_a_citation_unsafe_in_a_string_or_table[a /- b]
+tests/test_release_tree.py::test_path_keyed_json_listings_lose_the_dropped_paths
+tests/test_release_tree.py::test_main_writes_the_cited_tree_only_without_blockers[readme, after `lib/a.md`\n-0]
+tests/test_release_tree.py::test_main_writes_the_cited_tree_only_without_blockers[the hidden word\n-1]
+tests/test_release_tree.py::test_main_writes_the_cited_tree_only_without_blockers[see internal/x.md\n-1]
+tests/test_release_tree.py::test_main_writes_the_cited_tree_only_without_blockers[see lib/b.md\n-1]
+tests/test_release_tree.py::test_main_writes_the_cited_tree_only_without_blockers[see `b.md`\n-1]
+tests/test_release_tree.py::test_main_refuses_while_a_release_model_has_a_known_miss
+tests/test_sde_refutations.py::test_a_centred_three_point_law_makes_the_executed_adam_susceptibility_negative
+tests/test_sde_refutations.py::test_the_executed_sign_response_has_no_susceptibility_without_a_density_at_zero[gap]
+tests/test_sde_refutations.py::test_the_executed_sign_response_has_no_susceptibility_without_a_density_at_zero[atom]
+tests/test_sde_refutations.py::test_a_centred_degree_zero_readout_can_respond_cubically
+tests/test_sde_refutations.py::test_the_executed_fixed_adam_carries_a_corrector_drift_under_symmetric_noise
+tests/test_sde_refutations.py::test_the_executed_hybrid_step_is_the_corrected_limits_linear_numerator_over_its_denominator
+tests/test_sde_refutations.py::test_a_run_clock_tail_carrying_the_dc_gain_is_refused[p10-1-True]
+tests/test_sde_refutations.py::test_a_run_clock_tail_carrying_the_dc_gain_is_refused[p11-p21-True]
+tests/test_sde_refutations.py::test_a_run_clock_tail_carrying_the_dc_gain_is_refused[p12-p22-False]
+tests/test_sde_refutations.py::test_a_run_clock_tail_carrying_the_dc_gain_is_refused[p13-1-False]
+tests/test_sde_refutations.py::test_the_executed_lion_step_at_a_mixed_clock_follows_the_slow_state_not_a_parameter_only_diffusion
+tests/test_sde_refutations.py::test_a_converging_adam_run_can_have_a_divergent_terminal_eighth_moment
+tests/test_sde_refutations.py::test_a_weight_relative_step_has_a_nonzero_corrector_drift_under_symmetric_noise
+tests/test_stated_hypotheses.py::test_sign_response_sum_needs_its_hypotheses
+tests/test_stated_hypotheses.py::test_kernel_bounds_bind_both_directions
+tests/test_stated_hypotheses.py::test_tested_use_bound_needs_unit_inputs
+tests/test_stated_hypotheses.py::test_comparable_contributions_are_sufficient_only
+tests/test_stated_hypotheses.py::test_damped_entry_share_is_the_bias_corrected_step
+tests/test_stated_hypotheses.py::test_band_criterion_is_labelled_unformalised_gpt_pro_answer
+tests/test_tp_clamped_norm.py::test_clamped_norm_limit_matches_finite_width
+tests/test_tp_clamped_norm.py::test_the_clamp_and_an_added_eps_have_one_limit
+tests/test_tp_clamped_norm.py::test_an_exactly_zero_input_is_clamped_and_a_step_moving_it_refuses
+tests/test_tp_clamped_norm.py::test_a_row_at_zero_norm_is_clamped_exactly
+tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[1-True]
+tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[1-False]
+tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[2-True]
+tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[2-False]
+tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[4-True]
+tests/test_tp_clamped_norm.py::test_a_normaliser_over_at_most_four_entries_refuses[4-False]
+tests/test_tp_clamped_norm.py::test_the_refused_gradient_through_a_normaliser_leaves_its_gain
+tests/test_tp_clamped_norm.py::test_a_growing_clamped_norm_with_a_zero_row_is_clamped
+tests/test_tp_clamped_norm.py::test_a_clamps_eps_dominated_rows_outgrow_eps_only_where_nonzero_at_a_growing_order
+tests/test_transformer_width.py::test_derivation_is_clean[kw0]
+tests/test_transformer_width.py::test_derivation_is_clean[kw1]
+tests/test_transformer_width.py::test_derivation_is_clean[kw2]
+tests/test_transformer_width.py::test_derivation_is_clean[kw3]
+tests/test_transformer_width.py::test_attention_scale_is_derived_as_1_over_d
+tests/test_transformer_width.py::test_attention_scale_when_heads_grow_is_constant
+tests/test_transformer_width.py::test_attention_scale_against_papers
+tests/test_transformer_width.py::test_attention_scale_without_alignment_is_1_over_sqrt_d
+tests/test_transformer_width.py::test_complete_d_p_transformer
+tests/test_transformer_width.py::test_shared_qk_norm_epsilon_sits_at_its_init_gradient
+
+lean skips: 0
+1440/26067 tests collected (24627 deselected) in 15.98s
