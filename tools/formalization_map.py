@@ -320,6 +320,14 @@ ASSUMPTION_DISPOSITIONS = {
                             "singularity's rate",
     "kappa particle bias": "estimator premise, stated — `tp.kappa` reads the particle bias at 2V as |kappa_V - "
                            "kappa_2V|, exact only for an O(1/V) bias",
+    "unit base ratios": "transfer policy, stated — executing the unit gauge as unit scaling fixes the k - 1 per-group "
+                        "base ratios (lr proportional to the base gain a, eps to 1 / a): a choice of O(1) constants, "
+                        "not derived",
+    "kappa limit readout": "estimator premise, stated — `tp.kappa` reads the readout in its width limit (P115 §1.1): "
+                           "the logits' own curvature vanishing there is given, not derived, and b_perp is derived "
+                           "only where the readout's input is on a fixed sphere or affine along the step",
+    "kappa sampling normal": "estimator premise, stated — Student-t bounds as if the replicas were normal; they are "
+                             "skewed, and the certified empirical-Bernstein range is vacuous at R = 32",
     "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
                              "over the factors of its factorised counterpart",
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "

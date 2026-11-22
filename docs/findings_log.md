@@ -3,11 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-22 — The fuzzer's stored bands went stale with engine changes: re-pinned to the calibrated 0.18 / 0.13
+## 2026-11-22 — The fuzzer's two-sided band re-pinned to the calibrated 0.18; on train v43 both bands re-select far wider
 
-`gate.calibrate` / `understate.reselect` select the two-sided band 0.18 (stored 0.23) and the over band 0.13 (stored
-0.19) on master 3e44c256d, identically on the Linux VM and the Windows reference machine (#389), so not platform
-numerics. Both are tighter; the held-out false-positive tests check α = 0.05 at the new bands.
+On master 3e44c256d `gate.calibrate` selects the two-sided band 0.18 (stored 0.23) and `understate.reselect` the over band
+0.13 (stored 0.19), identically on Linux and the Windows reference machine (#389): not platform numerics. Train v43
+stores 0.18, whose held-out false-positive test passes. At 0.13 the over band's held-out test fails on v43 (3 of 20 runs
+fire, 2 admitted), so it stays 0.19. On v43 (its base 10bb50fd5 too) the re-selections are 0.49 and under 0.17 / over
+0.54: some v42/v43 change moves a calibration run's excess. Open: which run, and whether its derivation or the run
+moved.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
