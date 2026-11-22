@@ -71,6 +71,11 @@ private def trainedInputScale (i : ℕ) : Rules.RuleM Rules.Exp := do
 
 /-- Run the corpus graph's backward and parameter rules at the SGD certificate's width coordinates. -/
 def certificateGradients : Rules.RuleM (List (String × ℚ)) := do
+  -- solve.resolve_assumptions takes these from provenance.broadcast_parameter_means:
+  -- the three bias uses in model_zoo.models.mlp have no copies, so each gets BroadcastMean(Mono(), training_only=True).
+  let assumptions : Rules.Assumptions :=
+    { broadcastMeans := [("b_h1", some Rules.Exp.one, true), ("b_in", some Rules.Exp.one, true),
+                         ("b_out", some Rules.Exp.one, true)] }
   let mut g := Rules.Exp.one
   let mut gradients : List (String × ℚ) := []
   for node in Rules.Mlp2.ops.reverse do
@@ -80,9 +85,9 @@ def certificateGradients : Rules.RuleM (List (String × ℚ)) := do
       let μ ← Rules.need (pointEntry "mu" name) name
       let σ := (pointEntry "sigma" name).map Rules.Mlp2.width
       scales := some ⟨σ, some (Rules.Mlp2.width μ), some (Rules.Mlp2.width μ)⟩
-      let act ← Rules.paramActivation node.op xs {} (node.ctx.factor.getD Rules.Exp.one)
+      let act ← Rules.paramActivation node.op xs assumptions (node.ctx.factor.getD Rules.Exp.one)
       gradients := (name, Rules.Exp.get (g + act) "width") :: gradients
-    let [some prev] ← Rules.backward node.op xs g scales node.ctx.factor {}
+    let [some prev] ← Rules.backward node.op xs g scales node.ctx.factor assumptions
       | throw "expected one input gradient in the corpus MLP"
     g := prev
   return gradients
@@ -141,15 +146,22 @@ theorem readAbc_shift (x : ℕ → ℝ) (c θ : ℝ) :
     ring
   · rfl
 
+set_option maxRecDepth 4096 in
 /-- Check the executed backward pass at its three named matrix outputs. -/
 private theorem certificate_gradient_entries :
     ∃ gs effects, certificateGradients.run {} = .ok (gs, effects) ∧
       gs.lookup "W_in" = some (-1) ∧ gs.lookup "W_h1" = some (-1) ∧
       gs.lookup "W_out" = some 0 := by
-  -- FALSE-STATEMENT: `decide +kernel` evaluates `certificateGradients.run {}` to
-  -- `.error "broadcast gradient mean of b_out was not resolved"` (Rules/Read.lean:108: the empty
-  -- `Assumptions` has no `broadcastMeans` entry), so no `.ok` result exists. Fix the definition, not the proof.
-  sorry
+  have h : (match certificateGradients.run {} with
+    | .error _ => false
+    | .ok (gs, _) => decide (gs.lookup "W_in" = some (-1) ∧ gs.lookup "W_h1" = some (-1) ∧
+        gs.lookup "W_out" = some 0)) = true := by decide +kernel
+  generalize certificateGradients.run {} = result at h ⊢
+  cases result with
+  | error _ => cases h
+  | ok result =>
+    obtain ⟨gs, effects⟩ := result
+    exact ⟨gs, effects, rfl, of_decide_eq_true h⟩
 
 /-- The decoded gradients at the certificate point, and the matching μP costs. -/
 private theorem certified_costs :
