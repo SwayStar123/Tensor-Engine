@@ -4,7 +4,6 @@
 import Mathlib.MeasureTheory.Integral.Pi
 import TensorEngine.Ops.Elementwise
 import TensorEngine.Proofs.GaussPi
-import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Rates.Gaussian
 
 open MeasureTheory ProbabilityTheory Finset

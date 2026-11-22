@@ -11,7 +11,6 @@
    trained network. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.TrainedDeep.GainsRay
 import TensorEngine.Proofs.TrainedDeep.StreamGram
 import TensorEngine.Proofs.TrainedDeep.ThmHalf
 
