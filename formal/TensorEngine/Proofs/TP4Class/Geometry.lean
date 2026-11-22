@@ -59,18 +59,135 @@ theorem poly_unbounded : ¬ Bornology.IsBounded (poly L) := by
     exact hq.1
   exact (nontrivial_facets_unbounded (L := L)).1 (h.subset hsub)
 
+/-- A supporting plane with an open feasible patch is spanned by its exposed face. -/
+private theorem exposed_slice_span {P U : Set (Coord L)} {p : Coord L}
+    (f : Coord L →L[ℝ] ℝ) (hU : IsOpen U) (hpU : p ∈ U) (hp : f p = 1)
+    (hbound : ∀ q ∈ P, 1 ≤ f q) (hpatch : ∀ q ∈ U, f q = 1 → q ∈ P) :
+    IsExposed ℝ P {q ∈ P | f q = 1} ∧
+      (affineSpan ℝ {q ∈ P | f q = 1} : Set (Coord L)) = {q | f q = 1} := by
+  have hpP := hpatch p hpU hp
+  refine ⟨?_, ?_⟩
+  · intro _
+    refine ⟨-f, Set.ext fun q => ?_⟩
+    change (q ∈ P ∧ f q = 1) ↔ (q ∈ P ∧ ∀ y ∈ P, -(f y) ≤ -(f q))
+    constructor
+    · rintro ⟨hq, heq⟩
+      refine ⟨hq, fun y hy => ?_⟩
+      rw [heq]
+      exact neg_le_neg (hbound y hy)
+    · rintro ⟨hq, hmax⟩
+      have h := hmax p hpP
+      rw [hp] at h
+      exact ⟨hq, le_antisymm (neg_le_neg_iff.mp h) (hbound q hq)⟩
+  let A := affineSpan ℝ {q ∈ P | f q = 1}
+  let H := (affineSpan ℝ ({1} : Set ℝ)).comap f.toLinearMap.toAffineMap
+  have hH (q : Coord L) : q ∈ H ↔ f q = 1 := by
+    change f q ∈ affineSpan ℝ ({1} : Set ℝ) ↔ f q = 1
+    exact AffineSubspace.mem_affineSpan_singleton
+  apply Subset.antisymm
+  · have hle : A ≤ H := affineSpan_le.2 fun q hq => (hH q).2 hq.2
+    exact fun q hq => (hH q).1 (hle hq)
+  · intro q hq
+    change f q = 1 at hq
+    change q ∈ A
+    let path : ℝ → Coord L := fun t => p + t • (q - p)
+    have hcont : Continuous path := continuous_const.add (continuous_id.smul continuous_const)
+    have hzero : (0 : ℝ) ∈ path ⁻¹' U := by
+      change path 0 ∈ U
+      simpa only [path, zero_smul, add_zero] using hpU
+    obtain ⟨ε, hε, hball⟩ := Metric.isOpen_iff.mp (hU.preimage hcont) 0 hzero
+    let t : ℝ := ε / 2
+    have ht : 0 < t := half_pos hε
+    have htU : path t ∈ U := hball (by
+      rw [Metric.mem_ball, Real.dist_eq, sub_zero, abs_of_nonneg ht.le]
+      exact half_lt_self hε)
+    have hpath : f (path t) = 1 := by
+      simp only [path, map_add, f.map_smul, map_sub, hp, hq, sub_self, smul_zero, add_zero]
+    have hpA : p ∈ A := subset_affineSpan ℝ _ ⟨hpP, hp⟩
+    have htA : path t ∈ A := subset_affineSpan ℝ _ ⟨hpatch _ htU hpath, hpath⟩
+    have hstep : path t - p = t • (q - p) := by
+      dsimp only [path]
+      abel
+    have hd : path t - p ∈ A.direction := AffineSubspace.vsub_mem_direction htA hpA
+    rw [hstep] at hd
+    have hdiff : q - p ∈ A.direction := by
+      simpa only [smul_smul, inv_mul_cancel₀ ht.ne', one_smul] using A.direction.smul_mem t⁻¹ hd
+    have hqA : (q - p) + p ∈ A := AffineSubspace.vadd_mem_of_mem_direction hdiff hpA
+    simpa only [sub_add_cancel] using hqA
+
 /-- The maximal-update equality cuts a facet [TP4:711–713, thm:nontriviality]. -/
 theorem update_facet_span :
     IsExposed ℝ (poly L) (updateFacet L) ∧
     (affineSpan ℝ (updateFacet L) : Set (Coord L)) = {q | q.2.1 = 1} := by
-  sorry
+  let f : Coord L →L[ℝ] ℝ :=
+    (ContinuousLinearMap.fst ℝ ℝ (Fin L → ℝ)).comp
+      (ContinuousLinearMap.snd ℝ ℝ (ℝ × (Fin L → ℝ)))
+  let p : Coord L := (2, 1, fun _ => 2)
+  let U : Set (Coord L) := {q | 1 < q.1} ∩ ⋂ j : Fin L, {q | 0 < q.2.2 j}
+  have hU : IsOpen U := by
+    refine (isOpen_lt continuous_const continuous_fst).inter ?_
+    exact isOpen_iInter_of_finite fun j =>
+      isOpen_lt continuous_const ((continuous_apply j).comp (continuous_snd.comp continuous_snd))
+  have hpU : p ∈ U := by
+    simp only [U, mem_inter_iff, mem_iInter, mem_setOf_eq]
+    exact ⟨by norm_num [p], fun _ => by norm_num [p]⟩
+  refine exposed_slice_span (P := poly L) f hU hpU (show f p = 1 from rfl) (fun _ hq => hq.2.1) ?_
+  intro q hqU hq
+  change q.2.1 = 1 at hq
+  simp only [U, mem_inter_iff, mem_iInter, mem_setOf_eq] at hqU
+  obtain ⟨hs, hd⟩ := hqU
+  refine ⟨by linarith only [hs], hq.ge, fun j => ?_⟩
+  have hdj := hd j
+  exact ⟨by linarith only [hs, hdj], by linarith only [hq, hdj], by linarith only [hs, hdj]⟩
 
 /-- Fixing an attaining hidden layer gives a maximal-initialization facet [TP4:711–713, 2502–2513]. -/
 theorem init_facet_span (i : Fin L) :
     IsExposed ℝ (poly L) (initFacet i) ∧
     (affineSpan ℝ (initFacet i) : Set (Coord L)) = {q | 2 * q.1 + q.2.2 i = 1} ∧
     initFacet i ≠ updateFacet L ∧ ∀ j : Fin L, j ≠ i → initFacet i ≠ initFacet j := by
-  sorry
+  let f : Coord L →L[ℝ] ℝ :=
+    (2 : ℝ) • ContinuousLinearMap.fst ℝ ℝ (ℝ × (Fin L → ℝ)) +
+      (ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin L => ℝ) i).comp
+        ((ContinuousLinearMap.snd ℝ ℝ (Fin L → ℝ)).comp
+          (ContinuousLinearMap.snd ℝ ℝ (ℝ × (Fin L → ℝ))))
+  let p : Coord L := (3 / 4, 2, fun j => if j = i then -(1 / 2) else 1)
+  let U : Set (Coord L) := {q | 1 / 2 < q.1} ∩ ({q | q.1 < 1} ∩
+    ({q | 1 < q.2.1} ∩ ⋂ j : {j : Fin L // j ≠ i}, {q | 0 < q.2.2 j.1}))
+  have hU : IsOpen U := by
+    refine (isOpen_lt continuous_const continuous_fst).inter
+      ((isOpen_lt continuous_fst continuous_const).inter
+        ((isOpen_lt continuous_const (continuous_fst.comp continuous_snd)).inter ?_))
+    exact isOpen_iInter_of_finite fun j =>
+      isOpen_lt continuous_const ((continuous_apply j.1).comp (continuous_snd.comp continuous_snd))
+  have hpU : p ∈ U := by
+    simp only [U, mem_inter_iff, mem_iInter, mem_setOf_eq]
+    exact ⟨by norm_num [p], by norm_num [p], by norm_num [p], fun j => by norm_num [p, j.2]⟩
+  have hp : f p = 1 := by
+    change 2 * p.1 + p.2.2 i = 1
+    norm_num [p]
+  have hpatch : ∀ q ∈ U, f q = 1 → q ∈ poly L := by
+    intro q hqU hq
+    change 2 * q.1 + q.2.2 i = 1 at hq
+    simp only [U, mem_inter_iff, mem_iInter, mem_setOf_eq] at hqU
+    obtain ⟨hs, hs', hy, hd⟩ := hqU
+    refine ⟨hs.le, hy.le, fun j => ?_⟩
+    by_cases hj : j = i
+    · subst j
+      exact ⟨by linarith only [hq, hs'], by linarith only [hq, hs', hy], hq.ge⟩
+    · have hdj := hd ⟨j, hj⟩
+      exact ⟨by linarith only [hs, hdj], by linarith only [hy, hdj], by linarith only [hs, hdj]⟩
+  obtain ⟨hexp, hspan⟩ :=
+    exposed_slice_span (P := poly L) f hU hpU hp (fun _ hq => (hq.2.2 i).2.2) hpatch
+  have hpI : p ∈ initFacet i := ⟨hpatch p hpU hp, hp⟩
+  refine ⟨hexp, hspan, ?_, ?_⟩
+  · intro h
+    have hupdate : p ∈ updateFacet L := h ▸ hpI
+    have hy : p.2.1 = 1 := hupdate.2
+    norm_num [p] at hy
+  · intro j hj h
+    have hinit : p ∈ initFacet j := h ▸ hpI
+    have heq : 2 * p.1 + p.2.2 j = 1 := hinit.2
+    norm_num [p, hj] at heq
 
 /-- The two equality tests in thm:nontriviality give one update facet and L init facets [TP4:711–713]. -/
 theorem nontrivial_facets {p : AbcParam L} (h : p.Pseudostable) :
