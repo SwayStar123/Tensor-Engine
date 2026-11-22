@@ -29,17 +29,17 @@ created: 4/4 workers
 ........................................................................ [ 90%]
 ........................................................................ [ 95%]
 ........................................................................ [ 99%]
-......[gw0] node down: Not properly terminated
+......[gw3] node down: Not properly terminated
 F
-replacing crashed worker gw0
-                                                                         [100%]--write-file-times: unexpected failures ['tests/test_community_model_corpus.py::test_community_model_corpus[hf_linear_rope_growing_head_dim]', 'tests/test_community_model_corpus.py::test_community_model_corpus[hf_llama3_rope_growing_head_dim]', 'tests/test_community_model_corpus.py::test_community_model_corpus[hf_llama_growing_head_dim]', 'tests/test_community_model_corpus.py::test_community_model_corpus[hf_yarn_rope_growing_head_dim]', 'tests/test_community_model_corpus.py::test_gpt2_key_bias_slice_is_proved_dead_on_the_module', 'tests/test_demos_dryrun.py::test_arm_d_inputs_are_current (???)'], timing and memory tables not written
+replacing crashed worker gw3
+                                                                         [100%]--write-file-times: unexpected failures ['tests/test_demos_dryrun.py::test_arm_d_inputs_are_current (???)']; expected failures that did not fail ['tests/test_demos_dryrun.py::test_arm_d_inputs_are_current'], timing and memory tables not written
 
 =================================== FAILURES ===================================
 ____________ test_community_model_corpus[hf_llama_growing_head_dim] ____________
-[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
 
-case = CorpusCase(name='hf_llama_growing_head_dim', package='transformers', build=<function _llama.<locals>.build at 0x7f1266...{'model.model.layers.0.self_attn.k_proj.weight': n^(-1/4), 'model.model.layers.0.self_attn.q_proj.weight': n^(-1/4)},))
-record_property = <function record_property.<locals>.append_property at 0x7f12413c71a0>
+case = CorpusCase(name='hf_llama_growing_head_dim', package='transformers', build=<function _llama.<locals>.build at 0x7f334c...{'model.model.layers.0.self_attn.k_proj.weight': n^(-1/4), 'model.model.layers.0.self_attn.q_proj.weight': n^(-1/4)},))
+record_property = <function record_property.<locals>.append_property at 0x7f3325df2ca0>
 
     @pytest.mark.slow
     @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
@@ -263,10 +263,10 @@ DEBUG    torch.__trace:utils.py:2363
 DEBUG    torch.__trace:utils.py:2022 
 DEBUG    torch.__trace:utils.py:2363
 _________ test_community_model_corpus[hf_llama3_rope_growing_head_dim] _________
-[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
 
 case = CorpusCase(name='hf_llama3_rope_growing_head_dim', package='transformers', build=<function _llama.<locals>.build at 0x...{'model.model.layers.0.self_attn.k_proj.weight': n^(-1/4), 'model.model.layers.0.self_attn.q_proj.weight': n^(-1/4)},))
-record_property = <function record_property.<locals>.append_property at 0x7f1241a45760>
+record_property = <function record_property.<locals>.append_property at 0x7f3325cb6d40>
 
     @pytest.mark.slow
     @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
@@ -490,10 +490,10 @@ DEBUG    torch.__trace:utils.py:2363
 DEBUG    torch.__trace:utils.py:2022 
 DEBUG    torch.__trace:utils.py:2363
 __________ test_community_model_corpus[hf_yarn_rope_growing_head_dim] __________
-[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
 
 case = CorpusCase(name='hf_yarn_rope_growing_head_dim', package='transformers', build=<function _llama.<locals>.build at 0x7f...{'model.model.layers.0.self_attn.k_proj.weight': n^(-1/4), 'model.model.layers.0.self_attn.q_proj.weight': n^(-1/4)},))
-record_property = <function record_property.<locals>.append_property at 0x7f1240c75d00>
+record_property = <function record_property.<locals>.append_property at 0x7f332548fec0>
 
     @pytest.mark.slow
     @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
@@ -717,10 +717,10 @@ DEBUG    torch.__trace:utils.py:2363
 DEBUG    torch.__trace:utils.py:2022 
 DEBUG    torch.__trace:utils.py:2363
 _________ test_community_model_corpus[hf_linear_rope_growing_head_dim] _________
-[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
 
 case = CorpusCase(name='hf_linear_rope_growing_head_dim', package='transformers', build=<function _llama.<locals>.build at 0x...{'model.model.layers.0.self_attn.k_proj.weight': n^(-1/4), 'model.model.layers.0.self_attn.q_proj.weight': n^(-1/4)},))
-record_property = <function record_property.<locals>.append_property at 0x7f1240b209a0>
+record_property = <function record_property.<locals>.append_property at 0x7f332524d120>
 
     @pytest.mark.slow
     @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
@@ -944,7 +944,7 @@ DEBUG    torch.__trace:utils.py:2363
 DEBUG    torch.__trace:utils.py:2022 
 DEBUG    torch.__trace:utils.py:2363
 ____________ test_gpt2_key_bias_slice_is_proved_dead_on_the_module _____________
-[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
 
     @pytest.mark.slow
     def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
@@ -1116,8 +1116,8 @@ DEBUG    torch.__trace:utils.py:2363
 DEBUG    torch.__trace:utils.py:2022 
 DEBUG    torch.__trace:utils.py:2363
 __________________________ tests/test_demos_dryrun.py __________________________
-[gw0] linux -- Python 3.13.18 /usr/local/bin/python
-worker 'gw0' crashed while running 'tests/test_demos_dryrun.py::test_arm_d_inputs_are_current'
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+worker 'gw3' crashed while running 'tests/test_demos_dryrun.py::test_arm_d_inputs_are_current'
 =============================== warnings summary ===============================
 tests/test_position_means.py::test_a_mean_over_positions_through_a_random_bias_keeps_its_shared_shift[B_tanh-attend]
   /home/user/Tensor-Engine/tests/test_position_means.py:81: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
@@ -1140,4 +1140,4 @@ FAILED tests/test_community_model_corpus.py::test_community_model_corpus[hf_yarn
 FAILED tests/test_community_model_corpus.py::test_community_model_corpus[hf_linear_rope_growing_head_dim]
 FAILED tests/test_community_model_corpus.py::test_gpt2_key_bias_slice_is_proved_dead_on_the_module
 FAILED tests/test_demos_dryrun.py::test_arm_d_inputs_are_current - worker 'gw...
-===== 6 failed, 1569 passed, 16 xfailed, 3 warnings in 6331.08s (1:45:31) ======
+===== 6 failed, 1569 passed, 16 xfailed, 3 warnings in 6870.72s (1:54:30) ======

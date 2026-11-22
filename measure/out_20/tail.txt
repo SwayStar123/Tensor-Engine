@@ -13,8 +13,8 @@ DEBUG    torch.__trace:utils.py:2363
 DEBUG    torch.__trace:utils.py:2022 
 DEBUG    torch.__trace:utils.py:2363
 __________________________ tests/test_demos_dryrun.py __________________________
-[gw0] linux -- Python 3.13.18 /usr/local/bin/python
-worker 'gw0' crashed while running 'tests/test_demos_dryrun.py::test_arm_d_inputs_are_current'
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+worker 'gw3' crashed while running 'tests/test_demos_dryrun.py::test_arm_d_inputs_are_current'
 =============================== warnings summary ===============================
 tests/test_position_means.py::test_a_mean_over_positions_through_a_random_bias_keeps_its_shared_shift[B_tanh-attend]
   /home/user/Tensor-Engine/tests/test_position_means.py:81: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
@@ -37,4 +37,4 @@ FAILED tests/test_community_model_corpus.py::test_community_model_corpus[hf_yarn
 FAILED tests/test_community_model_corpus.py::test_community_model_corpus[hf_linear_rope_growing_head_dim]
 FAILED tests/test_community_model_corpus.py::test_gpt2_key_bias_slice_is_proved_dead_on_the_module
 FAILED tests/test_demos_dryrun.py::test_arm_d_inputs_are_current - worker 'gw...
-===== 6 failed, 1569 passed, 16 xfailed, 3 warnings in 6331.08s (1:45:31) ======
+===== 6 failed, 1569 passed, 16 xfailed, 3 warnings in 6870.72s (1:54:30) ======
