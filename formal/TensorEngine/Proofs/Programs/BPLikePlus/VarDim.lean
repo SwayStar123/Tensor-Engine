@@ -1,8 +1,8 @@
 import Mathlib.Probability.HasLaw
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.GaussianMatrix
-import TensorEngine.Proofs.Programs.BPLikePlus.Parity
 import TensorEngine.Proofs.Programs.BPLikePlus.Yang
+import TensorEngine.Proofs.Programs.Degenerate.BPLike
 import TensorEngine.Proofs.Programs.Initial.Defs
 import TensorEngine.Proofs.VardimPL.FrozenGap
 

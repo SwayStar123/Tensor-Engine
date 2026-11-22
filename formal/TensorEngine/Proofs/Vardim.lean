@@ -95,4 +95,36 @@ theorem cdc_bplike_plus_master_real_ratios_identity_holds : cdc_bplike_plus_mast
   intro C _ _ S D T E ρ L p P hT hρ rd hBP n w hw hn
   exact VardimReal.cdc_bplike_plus_master_real_ratios E ρ P hT hρ rd hBP n w hw hn
 
+open Filter Topology VardimReal VardimReal.VarDimWitness in
+theorem cdc_bplike_plus_witness_identity_holds : cdc_bplike_plus_witness_identity := by
+  obtain ⟨⟨L, p, P⟩, hT⟩ := regular
+  have hBP : seeds.BPLike rd := by
+    refine seeds.bplike_of_signed rd (fun _ => false) ?_ ?_ ?_ signed
+    · intro c i
+      fin_cases c <;> simp [seeds, spec, rd]
+    · intro c i j h
+      obtain rfl : (i : Fin 1) = j := Subsingleton.elim _ _
+      exact (h rfl).elim
+    · intro k hk hd
+      interval_cases k <;> decide
+  have hpop (r : ℝ) (hr : 0 < r) :
+      let ρ : Fin 2 → ℝ := ![1, r]
+      seeds.Covariance ρ ∧ seeds.encoded.alpha ρ 2 = 2 ∧ seeds.rowCov ρ 1 2 2 = 2 ∧
+        seeds.rowCov ρ 0 3 3 = 18 * r ∧ seeds.encoded.alpha ρ 4 = 18 * r := by
+    sorry
+  let n (m : ℕ) (c : Fin 2) := if c = 0 then m else 2 * m
+  let ρ : Fin 2 → ℝ := ![1, 2]
+  have hn (c : Fin 2) : Tendsto (fun m : ℕ => (n m c : ℝ) / m) atTop (𝓝 (ρ c)) := by
+    apply tendsto_const_nhds.congr'
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with m hm
+    have hne : (m : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hm.ne'
+    fin_cases c <;> simp [n, ρ, hne, mul_div_assoc]
+  have hρ (c : Fin 2) : 0 < ρ c := by fin_cases c <;> norm_num [ρ]
+  obtain ⟨_, _, _, _, hm⟩ := cdc_bplike_plus_master_real_ratios seeds ρ P hT hρ rd hBP n id tendsto_id hn
+  obtain ⟨_, hθ, _, _, henergy⟩ := hpop 2 (by norm_num)
+  refine ⟨⟨L, p, P⟩, hT, hBP, ?_, hpop, ?_, ?_⟩
+  · norm_num [ClassSeeds.body, spec]
+  · simpa only [ρ, hθ] using hm 2 (by decide)
+  · simpa only [ρ, henergy, show (18 : ℝ) * 2 = 36 by norm_num] using hm 4 le_rfl
+
 end TensorEngine

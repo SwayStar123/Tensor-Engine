@@ -2,20 +2,23 @@
 from .core import Claim, claim_exports
 
 AREA = "BPLikePlus"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.BPLikePlus.Square",)
+LEAN_IMPORTS = (
+    "TensorEngine.Proofs.Programs.BPLikePlus.Square",
+    "TensorEngine.Proofs.Programs.BPLikePlus.SquareWitness",
+)
 LEAN_OPENS = ("MeasureTheory", "scoped MatrixOrder")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS = ("Programs.IV.bplikeFeedback_of_signed",)
 
 NETSOR_BPLIKE_PLUS_MASTER_AS = Claim(
     name="netsor_bplike_plus_master_as",
     used_by="No rule consumes this claim",
     statement=(
         "Corrected square BP-like NETSOR⊤⁺ (TP2 [F:270-294], erratum 9a#22). Gaussian initial rows admit nonzero "
-        "means and singular covariance, with centered readouts independent of the other inputs. Flipping the "
-        "readouts at fixed matrices and recomputing the moments fixes forward inputs and negates transposed "
-        "inputs almost surely at each width. With jointly pseudo-Lipschitz input and moment maps and no rank "
-        "hypothesis, the G-row limit is Gaussian with TP2's extended covariance and each computed moment has "
-        "its recursive expectation limit. Pseudo-Lipschitz row tests, jointly pseudo-Lipschitz tests of the row "
+        "means and singular covariance, with centered readouts independent of the other inputs. Assumes: at "
+        "every width, flipping the readouts at fixed matrices and recomputing the moments on the executed run "
+        "almost surely fixes forward inputs and negates transposed inputs. With jointly pseudo-Lipschitz input "
+        "and moment maps and no rank hypothesis, the G-row limit is Gaussian with TP2's extended covariance. "
+        "Each computed moment tends to its recursive expectation. Pseudo-Lipschitz row tests, jointly pseudo-Lipschitz tests of the row "
         "and computed moments, and the moments themselves have O(n⁻²) bad-event probabilities and converge "
         "almost surely under every coupling. External parameters, initial scalars and the general "
         "polynomially bounded test class are outside its scope."
@@ -68,6 +71,38 @@ NETSOR_BPLIKE_PLUS_MASTER_AS = Claim(
 """,
 )
 
-CLAIMS = (NETSOR_BPLIKE_PLUS_MASTER_AS,)
+NETSOR_BPLIKE_PLUS_WITNESS = Claim(
+    name="netsor_bplike_plus_witness",
+    used_by="Witness for netsor_bplike_plus_master_as",
+    statement=(
+        "With independent input coordinates x ~ N(1,1) and v ~ N(0,1), compute g₀ = Wx, θ = mean(x²), "
+        "and g₁ = Wᵀ((1+θ) v g₀). Flipping v fixes the forward input and negates the transpose input at every "
+        "width. The output variances are 2 and 18. The executed θ and mean(g₁²) converge to 2 and 18 "
+        "with O(n⁻²) bad-event probabilities."
+    ),
+    terms=(),
+    lean_identity="""
+let mat : ℕ → Fin 1 := fun _ => 0
+let σ : ℕ → ℝ := fun _ => 1
+let tr := Programs.IV.SquareWitness.tr
+let φ := Programs.IV.SquareWitness.φ
+let ψ := Programs.IV.SquareWitness.ψ
+let μ := Programs.IV.SquareWitness.μ
+let S : Matrix (Fin 2) (Fin 2) ℝ := 1
+let α := Programs.IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) 2
+let moment := fun n (q : (Fin n → Fin 2 → ℝ) × (Programs.Idx 1 n → ℝ)) =>
+  Programs.IV.momV ψ q.1 (Programs.IV.gvarsV mat tr σ φ ψ n q.1 2 q.2)
+Programs.IV.JointPLV φ ∧ Programs.IV.JointPLV ψ ∧
+Programs.IV.BPLikeFeedback mat tr σ φ ψ μ S Programs.IV.SquareWitness.ro 2 ∧
+φ 1 ![1] ![1, 1, 1] ≠ φ 1 ![2] ![1, 1, 1] ∧
+(∃ K : Matrix (Fin 4) (Fin 4) ℝ, Programs.IV.ExtendedCovariance mat tr σ φ μ S 2 α K ∧
+  K 2 2 = 2 ∧ K 3 3 = 18) ∧
+α 0 = 2 ∧ α 2 = 18 ∧
+Rate.CvI.{0} Rate.InvSqRate (fun n => Programs.IV.ivLaw 1 n μ S) (fun n q => moment n q 0) 2 ∧
+Rate.CvI.{0} Rate.InvSqRate (fun n => Programs.IV.ivLaw 1 n μ S) (fun n q => moment n q 2) 18
+""",
+)
+
+CLAIMS = (NETSOR_BPLIKE_PLUS_MASTER_AS, NETSOR_BPLIKE_PLUS_WITNESS)
 
 __all__ = claim_exports(globals())

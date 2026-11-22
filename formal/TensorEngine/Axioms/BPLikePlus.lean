@@ -7,5 +7,7 @@ import TensorEngine.Proofs.BPLikePlus
 namespace TensorEngine
 
 #print axioms netsor_bplike_plus_master_as_identity_holds
+#print axioms netsor_bplike_plus_witness_identity_holds
+#print axioms Programs.IV.bplikeFeedback_of_signed
 
 end TensorEngine

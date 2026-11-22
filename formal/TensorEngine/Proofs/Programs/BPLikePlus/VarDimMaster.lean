@@ -14,14 +14,6 @@ variable {C : Type} [DecidableEq C] [Fintype C] {S : Spec C} {D T : ℕ}
   (E : ClassSeeds S D T) (ρ : C → ℝ) {L : ℝ} {p : ℕ}
 local notation "α" => E.encoded.alpha ρ
 
-private theorem CvPAndLr.congr {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] {μ : ∀ m, Measure (Ω m)}
-    {X Y : ∀ m, Ω m → ℝ} {a b : ℝ} (h : CvPAndLr μ X a)
-    (hXY : ∀ m x, X m x = Y m x) (hab : a = b) : CvPAndLr μ Y b := by
-  have he : X = Y := funext fun m => funext (hXY m)
-  cases he
-  cases hab
-  exact h
-
 private theorem decoded_average_limit (P : FeedbackPLProgram E.encoded T L p) (hρ : ∀ c, 0 < ρ c)
     (u : ℕ → C → ℕ) (hr : ∀ c, Tendsto (fun m => (u m c : ℝ) / m) atTop (𝓝 (ρ c)))
     (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) (hf : JointRowPL f) {a : ℝ}

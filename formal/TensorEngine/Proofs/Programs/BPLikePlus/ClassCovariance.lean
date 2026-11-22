@@ -28,6 +28,9 @@ local notation "α" => E.encoded.alpha ρ
 /-- TP2 [F:544–564] in the coordinates of the sampled inputs and the executed MatMuls. -/
 structure Covariance : Prop where
   psd : ∀ c, (E.rowCov ρ c).PosSemidef
+  mean_inputs : ∀ c a i, E.rowMean c (Fin.castLE E.prefix_le (E.slot ⟨a, i⟩)) =
+    if a = c then E.mean a i else 0
+  mean_outputs : ∀ c (j : Fin T), D ≤ j.val → E.rowMean c j = 0
   inputs : ∀ c i j, E.rowCov ρ c (Fin.castLE E.prefix_le (E.slot ⟨c, i⟩))
     (Fin.castLE E.prefix_le (E.slot ⟨c, j⟩)) = E.cov c i j
   mixed : ∀ c i (j : Fin T), D ≤ j.val →
@@ -249,7 +252,13 @@ theorem decoded_covariance {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.encoded 
     have hs (b : Fin T) : K c (E.seedIndex c l) b = if E.seedIndex c l = b then 1 else 0 :=
       E.raw_seed_cov ρ P hρ hz c l b
     simp [Matrix.mul_apply, hs, ite_mul]
-  refine ⟨fun c => (hc c).1.mul_mul_conjTranspose_same (B c), ?_, ?_, ?_⟩
+  refine ⟨fun c => (hc c).1.mul_mul_conjTranspose_same (B c), ?_, ?_, ?_, ?_, ?_⟩
+  · intro c a i
+    let s := E.slot ⟨a, i⟩
+    change E.decode c (0 : Fin T → ℝ) (Fin.castLE E.prefix_le s) = _
+    simp [decode, s, (E.slot ⟨a, i⟩).isLt, eg]
+  · intro c j hj
+    exact hout c j hj 0
   · intro c i j
     have hinj : Function.Injective (E.seedIndex c) := by
       intro l r he

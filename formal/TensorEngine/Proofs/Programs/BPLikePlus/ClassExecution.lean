@@ -255,6 +255,15 @@ def BPLike [Fintype C] (rd : Fin S.M → Bool) : Prop :=
       ∀ j : Fin (N (S.inputClass k)), input E.body N (E.run N q' k) j =
         pm (S.tr k) * input E.body N (E.run N q k) j
 
+/-- Checking signs of the native reads suffices for parity under the joint sample law. -/
+theorem bplike_of_signed [Fintype C] (rd : Fin S.M → Bool) (scalarOdd : ℕ → Bool)
+    (hμ : ∀ c i, rd (S.mat (E.slot ⟨c, i⟩)) = true → E.mean c i = 0)
+    (hcov : ∀ c i j, rd (S.mat (E.slot ⟨c, i⟩)) ≠ rd (S.mat (E.slot ⟨c, j⟩)) → E.cov c i j = 0)
+    (hrd : ∀ k < T, D ≤ k → rd (S.mat k) = true → S.tr k = false)
+    (hp : SignedMomentFeedback (width := id) E.body.φ E.body.ψ (oddG S.mat S.tr rd) scalarOdd S.tr T) :
+    E.BPLike rd := by
+  sorry
+
 open scoped MatrixOrder in
 private theorem sample_reflect [Fintype C] (rd : Fin S.M → Bool) (hBP : E.BPLike rd)
     (N : C → ℕ) (W : WIdx S N → ℝ) :

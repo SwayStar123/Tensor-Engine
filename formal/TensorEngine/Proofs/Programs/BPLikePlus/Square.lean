@@ -4,7 +4,7 @@ import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.ProgramsAS.Initial
 import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.Muon.TauGen
-import TensorEngine.Proofs.Programs.BPLikePlus.Parity
+import TensorEngine.Proofs.Programs.Degenerate.BPLike
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 open scoped MatrixOrder Matrix

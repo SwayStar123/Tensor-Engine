@@ -17,6 +17,14 @@ def CvPAndLr {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] (P : ∀ m, Me
     (∀ᶠ m in atTop, Integrable (fun x => |A m x - a| ^ r) (P m)) ∧
     Tendsto (fun m => ∫ x, |A m x - a| ^ r ∂P m) atTop (𝓝 0)
 
+theorem CvPAndLr.congr {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] {μ : ∀ m, Measure (Ω m)}
+    {X Y : ∀ m, Ω m → ℝ} {a b : ℝ} (h : CvPAndLr μ X a)
+    (hXY : ∀ m x, X m x = Y m x) (hab : a = b) : CvPAndLr μ Y b := by
+  have he : X = Y := funext fun m => funext (hXY m)
+  cases he
+  cases hab
+  exact h
+
 /-- PL on the concatenation of the computed registers and one CDC row. -/
 def JointRowPL {T : ℕ} (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) : Prop :=
   ∃ L p, Limits.PseudoLipschitz (fun w : Fin (T + T) → ℝ =>

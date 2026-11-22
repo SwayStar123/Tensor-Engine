@@ -19,6 +19,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
     "TensorEngine.Proofs.Programs.BPLikePlus.ClassCovariance",
     "TensorEngine.Proofs.Programs.BPLikePlus.ClassTests",
+    "TensorEngine.Proofs.Programs.BPLikePlus.VarDimWitness",
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
 )
 AXIOM_IMPORTS = (
@@ -386,9 +387,9 @@ CDC_PLUS_ZDOT_IDENTIFICATION = Claim(
         "pseudo-Lipschitz moment feedback at arbitrary positive real ratios, including a pseudo-Lipschitz "
         "terminal moment. It identifies the positive semidefinite hat covariance with the orientation-adjusted "
         "input second moments and proves independence across matrix/orientation classes. Each scalar limit "
-        "is its recursive expectation in its own CDC. The correction is the combination of earlier opposite-use "
-        "inputs that satisfies the aspect-ratio-scaled normal equations, with almost-sure uniqueness of the "
-        "correction even at singular Grams. The result concerns the frozen limit recursion for computed moments. "
+        "is its recursive expectation in its own CDC. The aspect-ratio-scaled normal equations determine Ż "
+        "almost surely even for singular Grams. cdc_plus_master_real_ratios gives convergence of the executed "
+        "class averages to expectations under this frozen recursion. "
         "External scalars and non-pseudo-Lipschitz feedback are outside its scope."
     ),
     terms=(),
@@ -429,8 +430,8 @@ CDC_PLUS_ZDOT_DERIVATIVE = Claim(
         "are differentiable in their row arguments, Ż equals almost surely the sum over earlier opposite "
         "uses of their frozen inputs times the expected partial of the program's own unwinding in the "
         "corresponding Gaussian hat, scaled by the current orientation's variance factor. This is an identity "
-        "of correction functions, including for singular Grams. For nonsmooth maps the derivative-free "
-        "identification is in cdc_plus_zdot_identification."
+        "of correction functions in the executed limit of cdc_plus_master_real_ratios, including for singular "
+        "Grams. For nonsmooth maps the derivative-free identification is in cdc_plus_zdot_identification."
     ),
     terms=(),
     lean_identity="""
@@ -652,8 +653,9 @@ CDC_BPLIKE_PLUS_MASTER_REAL_RATIOS = Claim(
         "BP-like VarDim NETSOR⊤⁺ (TP2 [F:520-541], [F:577-636]) with jointly pseudo-Lipschitz input and "
         "moment maps, including the terminal moment, and no rank hypothesis. Gaussian initial rows are "
         "independent across classes and of the remaining matrices. Centered readouts are independent of the "
-        "other inputs. Under the joint flip with moments recomputed, forward inputs are even and transposed "
-        "inputs are odd. Marked matrices are used only forward. "
+        "other inputs. Assumes: at every positive width profile the joint flip, with moments recomputed on "
+        "the executed run, almost surely fixes forward inputs and negates transposed inputs. Beyond the readout "
+        "vectors of TP2 defn:BPlike, rd may also mark forward-only weight matrices and negate every entry. "
         "Along any width sequence normalized by a diverging common scale with positive real class limits, "
         "the class row laws are Gaussian with TP2's extended covariance and the orientation-adjusted variance. "
         "Jointly pseudo-Lipschitz tests of a class row with computed moments, pseudo-Lipschitz tests of affine row "
@@ -686,6 +688,33 @@ CDC_BPLIKE_PLUS_MASTER_REAL_RATIOS = Claim(
 """,
 )
 
+CDC_BPLIKE_PLUS_WITNESS = Claim(
+    name="cdc_bplike_plus_witness",
+    used_by="Witness for cdc_bplike_plus_master_real_ratios",
+    statement=(
+        "Place x ~ N(1,1) in the source class and an independent v ~ N(0,1) in the target class. "
+        "The native sampled program g₀ = Wx, θ = mean(x²), g₁ = Wᵀ((1+θ) v g₀) has executed BP parity. "
+        "At every positive target/source ratio r, the scalar limit is 2 and the transpose variance is 18r. "
+        "At widths (m, 2m) the executed θ and mean(g₁²) tend to 2 and 36 in probability and every integral Lʳ."
+    ),
+    terms=(),
+    lean_identity="""
+let E := VardimReal.VarDimWitness.seeds
+let n := fun (m : ℕ) (c : Fin 2) => if c = 0 then m else 2 * m
+(∃ L p, VardimReal.FeedbackPLProgram E.body 4 L p) ∧ E.body.MomentPL 4 ∧
+E.BPLike VardimReal.VarDimWitness.rd ∧
+E.body.φ 3 ![0, 0, 1] ![0, 1, 1] ≠ E.body.φ 3 ![0, 0, 2] ![0, 1, 1] ∧
+(∀ r : ℝ, 0 < r →
+  let ρ : Fin 2 → ℝ := ![1, r]
+  E.Covariance ρ ∧ E.encoded.alpha ρ 2 = 2 ∧ E.rowCov ρ 1 2 2 = 2 ∧
+    E.rowCov ρ 0 3 3 = 18 * r ∧ E.encoded.alpha ρ 4 = 18 * r) ∧
+VardimReal.CvPAndLr (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
+  (fun m q => E.moment (n m) q 2) 2 ∧
+VardimReal.CvPAndLr (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
+  (fun m q => E.moment (n m) q 4) 36
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
@@ -693,8 +722,9 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           CDC_PLUS_ZDOT_IDENTIFICATION, CDC_PLUS_ZDOT_DERIVATIVE,
           CDC_PLUS_MASTER_COMMENSURATE, CDC_MOMENT_FEEDBACK_WITNESS, CDC_SILU_UNIVERSALITY_WITNESS,
           CDC_MASTER_REAL_RATIOS, CDC_PLUS_MASTER_REAL_RATIOS,
-          CDC_PLUS_REAL_RATIO_WITNESS, CDC_BPLIKE_PLUS_MASTER_REAL_RATIOS)
+          CDC_PLUS_REAL_RATIO_WITNESS, CDC_BPLIKE_PLUS_MASTER_REAL_RATIOS, CDC_BPLIKE_PLUS_WITNESS)
 EXTRA_THEOREMS = (
+    "VardimReal.Spec.bplikeFeedback_of_signed", "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
     "Blocks.RectangularTranspose.deviation_le",
     "Blocks.StackedMLP.flatten_broadcast", "Blocks.StackedMLP.transpose_broadcast",

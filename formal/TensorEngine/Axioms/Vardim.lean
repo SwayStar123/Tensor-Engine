@@ -32,6 +32,9 @@ namespace TensorEngine
 #print axioms cdc_plus_master_real_ratios_identity_holds
 #print axioms cdc_plus_real_ratio_witness_identity_holds
 #print axioms cdc_bplike_plus_master_real_ratios_identity_holds
+#print axioms cdc_bplike_plus_witness_identity_holds
+#print axioms VardimReal.Spec.bplikeFeedback_of_signed
+#print axioms VardimReal.ClassSeeds.bplike_of_signed
 #print axioms Blocks.RectMLP.executed
 #print axioms Blocks.RectMLP.limit_energy
 #print axioms Blocks.block_univ_expansion
