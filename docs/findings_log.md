@@ -21,13 +21,12 @@ against L0 = 4, z against an independent random-sign null; values measured, the 
 - The diagonal D / ‖h_0‖² falls with depth; the growth is the off-diagonal factor 1 + (L − 1)ρ_T (makeup² = D (1 +
   (L − 1)ρ) / ‖h_0‖²); the makeup contrast is above 0 at every L and T ≥ 1. An earlier side run at L = 8 (previous
   draws, not calibrated) grew it ×1.11 / 1.10 / 1.16.
-- ρ_1 against the refereed width-limit recursion (`tests/relu_sign_recursion.py`, Theorem A's object; the sign step's
-  exchange with the limit is open), executed with Adam at base eps 1e-300 (every entry within 1e-10 lr of the sign
-  step), 40 seeds: the rms gap is smaller at width 1024
-  than at 256 (0.0136 / 0.0040 / 0.0022 against 0.023 / 0.0086 / 0.0041) and no mean gap is detected at 1024; a
-  linear unit is rejected there. Neither convergence nor a bias bound is claimed. The shipped Adam at the base eps
-  takes the sign step (seed 0). The ρ = 0 end under Adam is TP VI's "scaling only the blocks" (½, 0), unstable by its
-  Claim 7.2 (`docs/papers/tp6.md:102, 147`).
+- ρ_1 against the refereed limit recursion (`tests/relu_sign_recursion.py`, Theorem A's object; the sign step's exchange
+  with the limit is open), executed with Adam at base eps 1e-300 (every entry within 1e-10 lr of the sign step), 40
+  seeds: the rms gap is smaller at width 1024 than at 256 (0.0136 / 0.0040 / 0.0022 against 0.023 / 0.0086 / 0.0041) and
+  no mean gap is detected at 1024; a linear unit is rejected there. Neither convergence nor a bias bound is claimed. The
+  shipped Adam at the base eps takes the sign step (seed 0). The ρ = 0 end under Adam is TP VI's "scaling only the
+  blocks" (½, 0), unstable by its Claim 7.2 (`docs/papers/tp6.md:102, 147`).
 - Controls: an independent random-sign null replicate is silent against the reference (|z| ≤ 2.2); the coherent end
   (branch L^-1) falls from L = 4 to 16 and grows by less than the prespecified 5 % from 16 to 64 (the 16 → 64
   ratio ×0.87 / 0.97 / 0.98 at T = 1 / 5 / 20);

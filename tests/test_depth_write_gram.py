@@ -282,7 +282,7 @@ def test_adams_first_step_is_the_sign_step(depth):
 
 @pytest.mark.parametrize("depth", DEPTHS)
 def test_rho_one_gap_to_the_limit_recursion_falls_with_no_detected_bias(depth):
-    """A finite-width comparison with the width-limit recursion (Theorem A's object; the exchange of the sign step
+    """A finite-width comparison with the refereed limit recursion (Theorem A's object; the exchange of the sign step
     with the limit is open), claiming only: the root-mean-square gap is smaller at the 4x larger width, and no mean gap
     is detected there at Z (neither convergence nor a bound on a residual bias)."""
     (small, off_small), (large, off_large) = (oracle_gaps(torch.relu, w)[depth] for w in ORACLE_WIDTHS)
