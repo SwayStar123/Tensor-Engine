@@ -1,0 +1,185 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1948 items]
+
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 18%]
+........................................................................ [ 22%]
+........................................................................ [ 25%]
+...x.......x............................................................ [ 29%]
+.................................................F...................... [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 40%]
+........................................................................ [ 44%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 55%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 66%]
+........................................................................ [ 70%]
+..........................................F............................. [ 73%]
+........................................................................ [ 77%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 92%]
+........................................................................ [ 96%]
+....................................................................F... [ 99%]
+....                                                                     [100%]--write-file-times: unexpected failures ['tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects', 'tests/test_markers.py::test_every_slow_entry_names_an_existing_test', 'tests/test_tp_grouped.py::test_grouped_heads_limit[muon]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+________________________ test_grouped_heads_limit[muon] ________________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogon... memory_class='fixed', moment='entry'), name='muon', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f2585a22350>
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
+    def test_grouped_heads_limit(optimizer, monkeypatch):
+        """Per-head matrices with the heads growing with the width (Kimi's per-head projections): a broadcast stack with a
+        growing group is one Gaussian matrix with the group among its output dims (per-head Muon orthogonalises each member's
+        block on its own, `Orthogonal.per_member`); a batched one is block-diagonal with fixed blocks, an explicit array of the
+        limit."""
+        tokens, targets, _ = data(positions=8)
+        base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "merged": 16}
+        record = record_muon(monkeypatch)
+        d = _derived(grouped_heads(), optimizer)
+        ratios = (8, 32) if optimizer is MUON else (32,)
+        cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
+                              ratios=ratios, derivation=d)
+>       _check_muon(optimizer, record, d, {1: {"member", "dense"}, 2: {"member", "dense", "grown", "explicit"}}, {"W_o"})
+
+tests/test_tp_grouped.py:88: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+optimizer = Chain(transform=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogon... memory_class='fixed', moment='entry'), name='muon', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+record = MuonRecord(calls=[MuonCall(step=1, gradient=tensor([0.5102, 0.4737, 0.3471, 0.2991, 0.2748, 0.2404, 0.2283, 0.2199, 0.....113824378230774, 6.348205180042147], (32.0, 'unembed', 2): [6.306940236185125, 6.426613444619714, 6.383249910352615]})
+derivation = Derivation(graph=<tensor_engine.graph.Graph object at 0x7f2574626510>, assumptions=Assumptions(update_alignment='align..., 'weighted=1'), unsettled=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={})
+not_polar = {1: {'dense', 'member'}, 2: {'dense', 'explicit', 'grown', 'member'}}
+not_flat = {'W_o'}, straddling = frozenset()
+
+    def _check_muon(optimizer, record, derivation, not_polar, not_flat, straddling=frozenset()):
+        """``not_polar``: per step, the kinds of matrix with a gradient value below a^-K (`assert_muon_spectra`): from
+        step 2 the momentum history's weak directions; at step 1 a stack member's, a head block's, a fixed block's decaying
+        spectrum. ``straddling``: step-1 kinds whose smallest values straddle a^-K across draws, allowed either way
+        (grouped stack: 4e-4 to 1e-2 against 2.1e-3 over seeds and particle counts). ``not_flat``: the parameters whose finite gradient's
+        participation does not grow like their counted rank (`flat_failures`, both steps): every matrix whose counted rank
+        grows, since B P is fixed. The limit's rank is finite, so no exponent of these tests moves. ``derivation``: the one
+        the runs used (`_derived`)."""
+        if optimizer is MUON:
+            found = assert_muon_spectra(record, 2)
+>           assert not_polar[1] <= found[1] <= not_polar[1] | straddling and found[2] == not_polar[2], found
+E           AssertionError: {1: {'dense'}, 2: {'dense', 'explicit', 'grown'}}
+E           assert ({'dense', 'member'} <= {'dense'}
+E             
+E             Extra items in the left set:
+E             'member')
+
+tests/test_tp_grouped.py:30: AssertionError
+_________________ test_every_slow_entry_names_an_existing_test _________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f2585c1c0c0>
+pytestconfig = <_pytest.config.Config object at 0x7f2686184830>
+
+    def test_every_slow_entry_names_an_existing_test(monkeypatch, pytestconfig):
+        cased = {entry for entry in SLOW if "[" in entry}
+        collector = pytestconfig.pluginmanager.get_plugin(__name__)
+        nodeids = collector.nodeids if collector is not None else set()
+        unchecked = cased - nodeids
+        if unchecked:
+            # Targeted runs can miss files, so collect the files for the unresolved ids.
+            root = Path(__file__).parent.parent
+            files = sorted({str(root / entry.split("::")[0]) for entry in unchecked})
+            collector = Collector()
+            monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)     # do not start a nested xdist run
+            assert pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", *files],
+                               plugins=[collector]) == 0
+            nodeids = nodeids | collector.nodeids
+        missing = []
+        for entry in sorted(SLOW):
+            path, name = entry.split("::")
+            module = importlib.import_module("tests." + path.removeprefix("tests/").removesuffix(".py"))
+            if not names_a_test(module, name.split("[")[0]) or ("[" in name and entry not in nodeids):
+                missing.append(entry)
+>       assert missing == []
+E       AssertionError: assert ['tests/test_..._derived_eps'] == []
+E         
+E         Left contains one more item: 'tests/test_preconditioner_rank.py::test_executed_statistics_follow_the_derived_eps'
+E         Use -v to get more diff
+
+tests/test_markers.py:55: AssertionError
+_________________ test_the_band_is_the_one_calibration_selects _________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_the_band_is_the_one_calibration_selects():
+        reselected = understate.reselect(understate.CONFIRM_SPAN)
+>       assert reselected == CONFIRMATION, reselected
+E       AssertionError: OneSided(tolerance=0.17, alpha=0.05, provenance='calibrate(closed=growth, shrinkage) on the runs of split()[0] at seed...experts', 'width', 'depth', 'groups'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'}), over_tolerance=0.54)
+E       assert OneSided(tole...olerance=0.54) == OneSided(tole...olerance=0.13)
+E         
+E         Omitting 5 identical items, use -vv to show
+E         Differing attributes:
+E         ['tolerance', 'over_tolerance']
+E         
+E         Drill down into differing attribute tolerance:
+E           tolerance: 0.17 != 0.24...
+E         
+E         ...Full output truncated (3 lines hidden), use '-vv' to show
+
+tests/test_fuzz_understate_calibration.py:13: AssertionError
+=============================== warnings summary ===============================
+tests/test_lineage.py::test_an_unbound_half_of_a_fused_map_keeps_its_rows_distinct
+  /home/user/Tensor-Engine/tests/test_lineage.py:1473: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return math.sqrt(sum(squares) / len(squares))
+
+tests/test_propagation.py::test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight[sgd]
+tests/test_tp_grouped.py::test_moe_limit[adam]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_structural.py::test_a_nested_tensor_is_refused
+  /usr/local/lib/python3.13/site-packages/torch/nested/__init__.py:255: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/NestedTensorImpl.cpp:177.)
+    return _nested.nested_tensor(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+2372.14s call     tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects
+1059.04s call     tests/test_coupled_gate_level_cubics.py::test_gate_pipeline_holds_its_level_at_few_seeds_and_at_the_registered_looks_on_cubics
+363.26s call     tests/test_weight_decay.py::test_sign_teacher_studentised_variance_is_calibrated_at_the_operating_point[64]
+337.09s call     tests/test_release_stage1_vanishing.py::test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_fast
+251.04s call     tests/test_release_stage1_hotelling.py::test_coord_low_side_errs_at_its_level[<lambda>-pass-widths0-5]
+223.18s call     tests/test_release_stage1_hotelling.py::test_coord_low_side_errs_at_its_level[<lambda>-fail-widths0-5]
+131.86s call     tests/test_release_stage1_hotelling.py::test_coord_low_side_errs_at_its_level[<lambda>-pass-widths1-4]
+103.09s setup    tests/test_primcheck_coverage_controls_certificates.py::test_constructed_arithmetic_instances_cannot_certify_coverage
+101.77s call     tests/test_release_stage1_hotelling.py::test_coord_low_side_errs_at_its_level[<lambda>-fail-widths1-4]
+93.98s call     tests/test_measurable.py::test_odd_slots_and_flip_sums_hold_numerically
+82.58s call     tests/test_measurable.py::test_parameter_values_cover_every_copy_execution_draws[readout_stack]
+75.13s call     tests/test_weight_decay.py::test_sign_teacher_studentised_variance_is_calibrated_at_the_operating_point[16]
+73.78s call     tests/test_fuzz_graphs.py::test_derive_rate
+67.91s call     tests/test_primcheck_coverage_controls_certificates.py::test_constructed_arithmetic_instances_cannot_certify_coverage
+64.02s call     tests/test_propagation.py::test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_memo[two_stage_stack]
+63.88s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u u-gainMul u u-rfl-repeated_parameter]
+62.85s call     tests/test_primcheck_coverage_controls_certificates.py::test_constructed_instances_are_refused_with_an_abstract_scalar
+62.06s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u w-gainMul u w-sorry-unfinished_proof]
+62.05s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX u w-gainVjpX u w-rfl-uncovered_rhs:['TensorEngine.Ops.gainVjpX']]
+61.42s call     tests/test_primcheck_coverage_controls_certificates.py::test_specialized_circular_and_unfinished_certificates_are_refused[gainVjpX (id u) w-gainMul u w-rfl-specialized_parameter]
+=========================== short test summary info ============================
+FAILED tests/test_tp_grouped.py::test_grouped_heads_limit[muon] - AssertionEr...
+FAILED tests/test_markers.py::test_every_slow_entry_names_an_existing_test - ...
+FAILED tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects
+====== 3 failed, 1943 passed, 2 xfailed, 4 warnings in 2957.50s (0:49:17) ======
