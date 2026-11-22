@@ -1,0 +1,42 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [999 items]
+
+........................................................................ [  7%]
+........................................................................ [ 14%]
+........................................................................ [ 21%]
+........................................................................ [ 28%]
+........................................................................ [ 36%]
+........................................................................ [ 43%]
+........................................................................ [ 50%]
+........................................................................ [ 57%]
+........................................................................ [ 64%]
+........................................................................ [ 72%]
+........................................................................ [ 79%]
+........................................................................ [ 86%]
+...........x............................................................ [ 93%]
+...............................................................          [100%]
+=============================== warnings summary ===============================
+tests/test_rule_findings.py::test_direct_readers_decide_the_concat_slices[zero-sgd]
+  /home/user/Tensor-Engine/tests/slope_null.py:29: RuntimeWarning: divide by zero encountered in log
+    return float(np.polyfit(np.log(xs), np.log(ys), 1)[0])
+
+tests/test_structural.py::test_a_nested_tensor_is_refused
+  /usr/local/lib/python3.13/site-packages/torch/nested/__init__.py:255: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/NestedTensorImpl.cpp:177.)
+    return _nested.nested_tensor(
+
+tests/test_library_api.py::test_readme_library_python_blocks_run
+tests/test_cross_arch.py::test_a_factorised_query_matches_the_plain_one_with_a_flat_split[target]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_17/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 23
+=========== 998 passed, 1 xfailed, 4 warnings in 1535.78s (0:25:35) ============
