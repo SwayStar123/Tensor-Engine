@@ -1,5 +1,3 @@
-import Mathlib.Algebra.Algebra.Operations
-import Mathlib.Algebra.Star.Subalgebra
 import Mathlib.Topology.ContinuousMap.Bounded.Star
 import TensorEngine.Proofs.Programs.Master
 

@@ -1,7 +1,5 @@
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
-import Mathlib.Topology.ContinuousMap.Bounded.Basic
 import TensorEngine.Proofs.Blocks.Exchangeable
-import TensorEngine.Proofs.Programs.Rate.CvI
 
 open MeasureTheory Filter Topology
 
