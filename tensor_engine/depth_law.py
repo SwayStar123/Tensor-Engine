@@ -14,8 +14,8 @@ multiplies it.
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, replace
+from decimal import Decimal, localcontext
 from fractions import Fraction
 
 from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, Stated
@@ -25,6 +25,7 @@ from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, param
 
 OP_FACTOR = "op multiplier"             # the field of a derived op multiplier (`Derivation.factors`), keyed by its op
 INTERIOR = (Beta("1/4"), Beta("1/2"), Beta("3/4"))      # the betas the affinity is checked at
+LOG_ROUNDOFF = Decimal("1e-50")     # a 60-digit log of rho_T at most this far above 0 is the endpoint rho_T = 1
 
 RUN_DEPTH_COHERENCE = Stated(
     "run depth coherence",
@@ -70,11 +71,14 @@ class RunCoherence:
         """rho_T at ``depth``; ValueError past 1 (a positive drift below the base depth, a negative one above it)."""
         if self.rho == 0:
             return 0.0
-        log_rho = (math.log(self.rho.numerator) - math.log(self.rho.denominator)
-                   - float(self.drift) * math.log(depth / base_depth))     # in logs: no intermediate over- or underflow
-        if log_rho > 0:
-            raise ValueError(f"rho_T({depth}) = exp({log_rho}) > 1 under rho_0 = {self.rho}, g = {self.drift}")
-        return math.exp(log_rho)
+        with localcontext() as ctx:         # 60-digit logs: no float overflow, an exact endpoint within LOG_ROUNDOFF
+            ctx.prec = 60
+            log_rho = (Decimal(self.rho.numerator).ln() - Decimal(self.rho.denominator).ln()
+                       - Decimal(self.drift.numerator) / Decimal(self.drift.denominator)
+                       * (Decimal(depth) / Decimal(base_depth)).ln())
+            if log_rho > LOG_ROUNDOFF:
+                raise ValueError(f"rho_T({depth}) = exp({log_rho:.3e}) > 1 under rho_0 = {self.rho}, g = {self.drift}")
+            return float(min(log_rho, Decimal(0)).exp())
 
 
 @dataclass(frozen=True)

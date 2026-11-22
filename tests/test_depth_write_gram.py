@@ -12,6 +12,7 @@ calibrated on a second, independent null replicate, and fires on the trained run
 measurements of the executed Adam at the base eps EPS."""
 import functools
 import math
+import zlib
 from fractions import Fraction
 
 import numpy as np
@@ -35,7 +36,9 @@ L0, DEPTHS, TIMES = 4, (4, 16, 64), (1, 5, 20)
 WIDTH, SEEDS = 512, 10              # the makeup sweep
 NULL_REFERENCE, NULL_REPLICATE = 100, 200       # the null samples' first seeds
 ORACLE_WIDTHS, ORACLE_SEEDS = (256, 1024), 40
+SIGN_EPS = 1e-300                   # the oracle runs' base eps: their Adam step is the exact sign step
 Z = 5.0                             # detector threshold in standard errors
+MATERIAL = 1.05                     # a makeup growth ratio past which growth is material (prespecified)
 W_A, W_B = "blocks.0.a.weight", "blocks.0.b.weight"
 
 
@@ -112,13 +115,24 @@ def gram(U, h0):
     return rho, math.sqrt(Q) / float(h0.norm()), D / float(h0 @ h0)
 
 
-def build(how, width, depth, seed, act=torch.relu, zero=False):
-    """The engine-init model at (width, depth), its `EngineOptimizer` and the unit-RMS training input."""
+def stream(seed, *labels):
+    """A generator seeded by ``seed`` and ``labels`` alone, so a draw does not shift with the depth."""
+    return torch.Generator().manual_seed(zlib.crc32("/".join(map(str, (seed,) + labels)).encode()))
+
+
+def build(how, width, depth, seed, act=torch.relu, zero=False, eps=EPS):
+    """The engine-init model at (width, depth), its `EngineOptimizer` (base eps ``eps``) and the unit-RMS training
+    input. Every parameter copy is the engine's init (`GraphModel._init`) drawn from its own stream (seed, parameter,
+    layer), the input from (seed, input): a seed's depths share the input and every copy the shallower one has."""
     t, (d, rules) = traced(act, zero), end(how, act, zero)
-    torch.manual_seed(seed)
     model = t.engine_model({"width": width, "depth": depth}, rules, d)
-    opt = EngineOptimizer(param_groups(model, ETA, EPS, optimizer=ADAM, base_betas=BETAS))
-    x = torch.randn(1, 1, D0, dtype=torch.float64)
+    with torch.no_grad():
+        for op in model.graph.ops:
+            for layer in range(model.copies(op)) if op.param is not None else ():
+                torch.manual_seed(stream(seed, op.param.name, layer).initial_seed())
+                model.params[model.key(op.param.name, layer)].copy_(model._init(op))
+    opt = EngineOptimizer(param_groups(model, ETA, eps, optimizer=ADAM, base_betas=BETAS))
+    x = torch.randn(1, 1, D0, dtype=torch.float64, generator=stream(seed, "input"))
     return model, opt, x / x.norm() * D0 ** 0.5
 
 
@@ -194,47 +208,53 @@ def null(first_seed):
 
 
 def executed(how, depth):
-    """Per (parameter, coefficient) and (op, `OP_FACTOR`) the value the run consumes at (WIDTH, depth): the drawn
-    init's RMS over every copy and its sample count, the forward multiplier, and the optimizer group's lr, eps and
+    """Per (parameter, coefficient) and (op, `OP_FACTOR`) the values the run consumes at (WIDTH, depth): each
+    physical copy's drawn init RMS with its sample count, the forward multiplier, and the optimizer group's lr, eps and
     weight decay (groups rendered with a base weight decay for the latter)."""
     model, _, _ = build(how, WIDTH, depth, 0)
     out = {}
     for op in model.graph.ops:
         if op.param is not None:
             name = op.param.name
-            drawn = torch.cat([v.detach().reshape(-1) for k, v in model.params.items() if k.rsplit("__", 1)[0] == name])
-            out[name, "init_std"] = float(drawn.pow(2).mean().sqrt()), drawn.numel()
-            out[name, "multiplier"] = model.use_multiplier(op), None
+            out[name, "init_std"] = [(float(v.detach().pow(2).mean().sqrt()), v.numel())
+                                     for k, v in model.params.items() if k.rsplit("__", 1)[0] == name]
+            out[name, "multiplier"] = [(model.use_multiplier(op), None)]
     for group in param_groups(model, ETA, EPS, optimizer=ADAM, base_betas=BETAS, base_weight_decay=0.1):
         for f in ("lr", "eps", "weight_decay"):
-            value = group[f], None
-            assert out.setdefault((group["name"].rsplit("__", 1)[0], f), value) == value
-    out |= {(name, OP_FACTOR): (value, None) for name, value in model.factors.items()}
+            out.setdefault((group["name"].rsplit("__", 1)[0], f), []).append((group[f], None))
+    out |= {(name, OP_FACTOR): [(value, None)] for name, value in model.factors.items()}
     return out
 
 
 @pytest.mark.parametrize("depth", DEPTHS[1:])
 def test_the_run_executes_the_laws_rho_zero_ratios(depth):
     """Every coefficient the run consumes moves from L0 to depth by `depth_factors`' rho = 0 ratio of the default
-    derivation: each trained matrix's init, multiplier, lr, eps and decay, each frozen one's init and multiplier (an
-    init's ratio within Z sampling errors of its RMS); the branch output's init exponent is -1/2 there, -1 coherent."""
+    derivation, on every physical copy (target-only layers included) against the base copies' pooled value: each
+    trained matrix's init, multiplier, lr, eps and decay, each frozen one's init and multiplier (an init's ratio within
+    Z sampling errors of the RMS); the branch output's init exponent is -1/2 there, -1 coherent."""
     law = depth_factors(end(Coherence.ALIGNED)[0], ADAM, L0, depth, RunCoherence(Fraction(0), Fraction(0)))
     base, target = executed(Coherence.INDEPENDENT, L0), executed(Coherence.INDEPENDENT, depth)
     trained = {"init_std", "multiplier", "lr", "eps", "weight_decay"}
     assert {n: {f for m, f in law.factors if m == n} for n, _ in law.factors} == {
         W_A: trained, W_B: trained, "inp.weight": {"init_std", "multiplier"}, "out.weight": {"init_std", "multiplier"}}
     assert base.keys() == target.keys() == law.factors.keys()
-    for key, factor in law.factors.items():
-        (b, nb), (t, nt) = base[key], target[key]
-        tol = 1e-12 if nb is None else Z * math.sqrt(1 / (2 * nb) + 1 / (2 * nt))
-        assert t / b == pytest.approx(factor.ratio, rel=tol), key
+    for (name, f), factor in law.factors.items():
+        per_layer = name in (W_A, W_B) and f != "multiplier"
+        assert [len(base[name, f]), len(target[name, f])] == ([L0, depth] if per_layer else [1, 1]), (name, f)
+        counts = [n for _, n in base[name, f]]
+        pooled = math.sqrt(sum(v * v * n for v, n in base[name, f]) / sum(counts)) if counts[0] else base[name, f][0][0]
+        for copies, ratio in ((base[name, f], 1.0), (target[name, f], factor.ratio)):
+            for layer, (value, n) in enumerate(copies):
+                tol = 1e-12 if n is None else Z * math.sqrt(1 / (2 * n) + 1 / (2 * sum(counts)))
+                assert value / pooled == pytest.approx(ratio, rel=tol, abs=0), (name, f, layer)
     factor = law.factors[W_B, "init_std"]
     assert (factor.independent, factor.coherent) == (Fraction(-1, 2), -1)
 
 
 @functools.cache
 def oracle_gaps(act, width):
-    """depth -> per seed rho_1 minus the recursion's rho_1 at that seed's q0 and the rules' coefficients."""
+    """depth -> per seed rho_1 minus the recursion's rho_1 at that seed's q0 and the rules' coefficients, after the
+    exact sign step (`EngineOptimizer`'s Adam at base eps SIGN_EPS: g / (|g| + eps) is sign(g) in float64)."""
     out = {}
     for L in DEPTHS:
         std, lr = expected(Coherence.INDEPENDENT, width, L, act)
@@ -242,7 +262,7 @@ def oracle_gaps(act, width):
         e1, e2 = lr[W_A] * width, lr[W_B] * width / c
         gaps = []
         for seed in range(ORACLE_SEEDS):
-            model, opt, x = build(Coherence.INDEPENDENT, width, L, seed, act)
+            model, opt, x = build(Coherence.INDEPENDENT, width, L, seed, act, eps=SIGN_EPS)
             step(model, opt, x)
             U, h0 = writes(model, x)
             gaps.append(gram(U, h0)[0] - rho_1(L, c, s1, 1.0, e1, e2, float((h0 ** 2).mean())))
@@ -252,18 +272,17 @@ def oracle_gaps(act, width):
 
 @pytest.mark.parametrize("depth", DEPTHS)
 def test_adams_first_step_is_the_sign_step(depth):
-    """At the base eps EPS (a base constant, as the lr) eps / |g| is negligible: all but 1e-4 of the trained entries
-    take the sign step, the recursion's, to 1e-3 of lr at the oracle's largest width. An eps-dominated base is not
-    covered."""
+    """The shipped Adam at the sweep's base eps EPS (a base constant, as the lr) takes the sign step the oracle runs
+    execute: all but 1e-4 of the trained entries move by lr sign(g) to 1e-3 of lr, at the oracle's larger width (seed
+    0). An eps-dominated base is not covered."""
     assert first_step_off_sign(*build(Coherence.INDEPENDENT, ORACLE_WIDTHS[-1], depth, 0)) < 1e-4
 
 
 @pytest.mark.parametrize("depth", DEPTHS)
-def test_rho_one_converges_to_the_limit_recursion(depth):
+def test_rho_one_gap_to_the_limit_recursion_falls_with_no_detected_bias(depth):
     """A finite-width comparison with the width-limit recursion (Theorem A's object; the exchange of the sign step
-    with the limit is open): the root-mean-square gap falls from the smaller width to the 4x larger one (n^-1/2
-    fluctuations halve it; an rms over ORACLE_SEEDS carries about 11 % sampling error, so only the fall is asserted),
-    and no mean gap is detected at the larger width."""
+    with the limit is open), claiming only: the root-mean-square gap is smaller at the 4x larger width, and no mean gap
+    is detected there at Z (neither convergence nor a bound on a residual bias)."""
     small, large = (oracle_gaps(torch.relu, w)[depth] for w in ORACLE_WIDTHS)
     assert math.sqrt((large ** 2).mean()) < math.sqrt((small ** 2).mean())
     assert lower(large) < 0 < upper(large)
@@ -271,8 +290,9 @@ def test_rho_one_converges_to_the_limit_recursion(depth):
 
 @pytest.mark.parametrize("depth", DEPTHS)
 def test_a_linear_unit_is_rejected_by_the_relu_recursion(depth):
-    """The comparison discriminates: a linear unit's rho_1 is off the ReLU recursion (no floor is claimed for it)."""
-    gaps = oracle_gaps(identity, ORACLE_WIDTHS[0])[depth]
+    """The comparison discriminates at the same operating point (the larger width, ORACLE_SEEDS): a linear unit's rho_1
+    is off the ReLU recursion (no floor is claimed for it)."""
+    gaps = oracle_gaps(identity, ORACLE_WIDTHS[-1])[depth]
     assert not lower(gaps) < 0 < upper(gaps)
 
 
@@ -297,10 +317,11 @@ def test_init_rho_is_zero():
 
 @pytest.mark.parametrize("T", TIMES)
 def test_the_rho_zero_end_grows_the_makeup(T):
-    """The rho = 0 end's depth-free prediction fails: against the null, the makeup grows from L0 to every depth and
-    rho_T moves off rho_0, to a positive rho_T, at every horizon."""
+    """The rho = 0 end's depth-free prediction fails: the makeup grows from L0 to every depth (lower bound above 0)
+    and more than the null's, and rho_T moves off rho_0, to a positive rho_T, at every horizon."""
     results, reference = sweep(Coherence.INDEPENDENT), null(NULL_REFERENCE)
     for L in DEPTHS[1:]:
+        assert lower(growth(results, T, L)) > 0, L
         assert z_against(growth(results, T, L), growth(reference, T, L)) > Z, L
     for L in DEPTHS:
         assert z_against(rho_shift(results, T, L), rho_shift(reference, T, L)) > Z, L
@@ -308,13 +329,19 @@ def test_the_rho_zero_end_grows_the_makeup(T):
 
 
 @pytest.mark.parametrize("T", TIMES)
-def test_the_coherent_end_makeup_falls_toward_a_limit(T):
-    """The coherent end (branch L^-1): the makeup falls from L0 (upper bound below 0), by less from L = 16 to 64 than
-    from L0 to 16, and grows less than the rho = 0 end's (its upper bound below that end's lower)."""
+def test_the_coherent_end_makeup_does_not_grow(T):
+    """The coherent end (branch L^-1), on each depth interval: the makeup falls from L0 to 16 (upper bound below 0),
+    grows by less than MATERIAL from 16 to 64 (upper bound), and grows less than the rho = 0 end's on that interval (its
+    upper bound below that end's lower)."""
     results, independent = sweep(Coherence.ALIGNED), sweep(Coherence.INDEPENDENT)
-    for L in DEPTHS[1:]:
-        assert upper(growth(results, T, L)) < min(0, lower(growth(independent, T, L))), L
-    assert lower(growth(results, T, DEPTHS[2]) - 2 * growth(results, T, DEPTHS[1])) > 0
+    mid, deep = DEPTHS[1:]
+
+    def interval(r, L):
+        return growth(r, T, L) - (growth(r, T, mid) if L == deep else 0)
+    assert upper(interval(results, mid)) < 0
+    assert upper(interval(results, deep)) < math.log(MATERIAL)
+    for L in (mid, deep):
+        assert upper(interval(results, L)) < lower(interval(independent, L)), L
 
 
 @pytest.mark.parametrize("depth", DEPTHS)
