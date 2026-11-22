@@ -1,4 +1,4 @@
-"""Distribute the checked primcheck replays over loadfile workers."""
+"""Audit checked primcheck replays and inline controls."""
 import importlib
 import pickle
 import subprocess
@@ -11,7 +11,7 @@ import pytest
 from tests import disk_cache
 from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, requires_lean
 from tests.prebuild import RUN_NONCE, run_root
-from tests.primcheck_replay import OPS, ROOT, lean_build_fingerprint
+from tests.primcheck_replay import OPS, ROOT, _export, lean_build_fingerprint
 
 GROUPS = 4
 # These suite items use Lean #eval and record no checked primcheck queries.
@@ -21,6 +21,16 @@ EVAL_ONLY = (
     "tests/test_lean_differential_order_one.py::test_cell_enclosures_match_python",
     "tests/test_lean_differential_two_step.py::test_split_programs_jets_and_cells_match_python",
 )
+
+
+def _declaration(dump, name):
+    return next(d for d in dump["declarations"] if d["name"] == name)
+
+
+def _fixture_export(tmp_path, coverage_build, source):
+    _, modules = coverage_build
+    return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
+                   "\ndef main : IO Unit := mainWith run\n")
 
 
 def _reachable(declarations, roots, *, proofs=False):
