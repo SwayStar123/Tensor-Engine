@@ -110,27 +110,41 @@ def _run_dir(config):
     return run_root(config) / f"primcheck-{config.stash[RUN_NONCE]}"
 
 
+def _build_marker(run_dir):
+    markers = list(run_dir.glob("built-*"))
+    assert len(markers) <= 1, f"multiple primcheck build markers: {markers}"
+    return markers[0] if markers else None
+
+
+def _coverage_inputs():
+    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
+    exes = [exe for exe in config["lean_exe"] if exe["name"].startswith("primcheck")]
+    assert exes, "no primcheck executables registered in lakefile.toml"
+    return exes, _ops_modules()
+
+
 @pytest.fixture(scope="module")
 def coverage_build(pytestconfig):
     """Standalone invocations build every imported artifact before elaborating probes."""
-    (FORMAL / ".lake").mkdir(exist_ok=True)
     run_dir = _run_dir(pytestconfig)
-    with filelock.FileLock(FORMAL / ".lake/build.lock"):
-        markers = list(run_dir.glob("built-*"))
-        assert len(markers) <= 1, f"multiple primcheck build markers: {markers}"
-        digest = lean_build_fingerprint(markers[0].name.removeprefix("built-") if markers else None)
-        config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
-        exes = [exe for exe in config["lean_exe"] if exe["name"].startswith("primcheck")]
-        assert exes, "no primcheck executables registered in lakefile.toml"
-        modules = _ops_modules()
-        if not markers:
-            proc = subprocess.run(
-                [sys.executable, str(ROOT / "tools/lean_cache.py"), "build", "TensorEngine",
-                 *[exe["name"] for exe in exes], *modules], cwd=ROOT,
-                capture_output=True, text=True, encoding="utf-8", timeout=3600)
-            assert proc.returncode == 0, failure(proc)
-            lean_build_fingerprint(digest)
-            (run_dir / f"built-{digest}").mkdir(parents=True)
+    marker = _build_marker(run_dir)
+    if marker is None:
+        (FORMAL / ".lake").mkdir(exist_ok=True)
+        with filelock.FileLock(FORMAL / ".lake/build.lock"):
+            marker = _build_marker(run_dir)
+            if marker is None:
+                digest = lean_build_fingerprint()
+                exes, modules = _coverage_inputs()
+                proc = subprocess.run(
+                    [sys.executable, str(ROOT / "tools/lean_cache.py"), "build", "TensorEngine",
+                     *[exe["name"] for exe in exes], *modules], cwd=ROOT,
+                    capture_output=True, text=True, encoding="utf-8", timeout=3600)
+                assert proc.returncode == 0, failure(proc)
+                lean_build_fingerprint(digest)
+                (run_dir / f"built-{digest}").mkdir(parents=True)
+                return exes, modules
+    exes, modules = _coverage_inputs()
+    lean_build_fingerprint(marker.name.removeprefix("built-"))
     return exes, modules
 
 
@@ -164,7 +178,6 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig):
         paths = [path for path, owner in owners.items() if owner in names]
         assert paths, f"no differential files for {selected}"
         deselect = [nodeid for nodeid in EVAL_ONLY if nodeid.partition("::")[0] in paths]
-        lean_build_fingerprint(digest)
         dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
         current = lean_build_fingerprint(digest)
         for dump in dumps:

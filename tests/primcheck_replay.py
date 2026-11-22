@@ -18,7 +18,7 @@ def lean_build_fingerprint(expected=None):
     from tests.lean_runner import FORMAL
 
     sources = [FORMAL / name for name in ("lakefile.toml", "lake-manifest.json", "lean-toolchain")]
-    for folder, dirs, files in os.walk(FORMAL):
+    for folder, dirs, files in os.walk(FORMAL):  # test-select: Lean build inputs only
         dirs[:] = [name for name in dirs if name != ".lake"]
         sources.extend(Path(folder, name) for name in files if name.endswith(".lean"))
     digest = disk_cache.build_key(sources)
