@@ -142,7 +142,7 @@ SHARDS = {
     ("deepseek_v4", "muon"): "deepseek_v4_muon",       # with a second derivation of its graph (renamed parameters)
     **{("deepseek_v4", o): "deepseek_v4_dual_hyperp" for o in ("dual", "hyperp")},
     **{("deepseek_v41", o): "deepseek_v41_adam" for o in ("adam", None)},
-    ("deepseek_v41", "muon"): "deepseek_v41_muon",
+    ("deepseek_v41", "muon"): "deepseek_v41_muon_dense",
     **{("deepseek_v41_headwise", o): "deepseek_v41_muon" for o in ("deepseek_v41", None)},
     ("deepseek_v41", "dual"): "deepseek_v41_dual",
     **{(model, o): "kimi_k3" for model in ("kimi_k3", "kimi_k3_residual") for o in ("adam", None)},
