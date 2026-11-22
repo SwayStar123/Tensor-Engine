@@ -1,0 +1,442 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2505 items]
+
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................F............................................... [ 22%]
+..............................................................F......... [ 25%]
+........................FF.F.F........F................................. [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+...............................................ssssssss................. [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+...........[gw2] node down: Not properly terminated
+F
+replacing crashed worker gw2
+.............................................                            [100%]--write-file-times: unexpected failures ['tests/test_demos_dryrun.py::test_arm_d_inputs_are_current (???)', 'tests/test_formalization_map.py::test_every_intentionally_unconnected_flag_has_a_reason', 'tests/test_formalization_map.py::test_exchange_execution_arithmetic_has_its_published_disposition', 'tests/test_formalization_map.py::test_feature_reduction_init_mean_has_an_audited_generated_flag', 'tests/test_formalization_map.py::test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions', 'tests/test_formalization_map.py::test_published_retraction_disposition_includes_raw_spheres', 'tests/test_fuzz_understate_held_out.py::test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds', 'tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+___ test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds ____
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds():
+        rates = understate.held_out_rates(CONFIRMATION, understate.CONFIRM_SPAN)
+        for side in ("under", "over"):
+>           assert rates[side]["runs"][0] <= gate.admitted(rates[side]["runs"][1]), (side, rates[side])
+E           AssertionError: ('over', {'runs': (3, 20, (0.0320709371854637, 0.37892682654531396)), 'kinds': (2, 10, (0.02521072632683336, 0.5560954623076415))})
+E           assert 3 <= 2
+E            +  where 2 = <function admitted at 0x7f6932f659e0>(20)
+E            +    where <function admitted at 0x7f6932f659e0> = gate.admitted
+
+tests/test_fuzz_understate_held_out.py:13: AssertionError
+_________________ test_every_witness_row_reads_an_attains_role _________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_every_witness_row_reads_an_attains_role():
+        """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
+        positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""
+        from tests.test_claims_positivity import GRAPHS
+        from tensor_engine.model_zoo.models import dropout_attention, transformer
+        table = attainment.attains_table()
+        gaps = set()
+        for make in GRAPHS + [dropout_attention, transformer]:
+>           _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_generality_audit_lean.py:256: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/nondegeneracy.py:356: in witnesses
+    calls, builds = _capture(lambda: result.setdefault("d", run()))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/nondegeneracy.py:151: in _capture
+    calls = sc.capture(run)
+            ^^^^^^^^^^^^^^^
+tensor_engine/claims/solver_certificates.py:47: in capture
+    run()
+tensor_engine/nondegeneracy.py:356: in <lambda>
+    calls, builds = _capture(lambda: result.setdefault("d", run()))
+                                                            ^^^^^
+tests/test_generality_audit_lean.py:256: in <lambda>
+    _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2972: in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3272: in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3844: in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4053: in _derive
+    return held(False)
+           ^^^^^^^^^^^
+tensor_engine/solve.py:4045: in held
+    return _derived_propagation(
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6267: in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6146: in nothing_built
+    whole, _ = solved(step, Propagation())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6136: in solved
+    result = step(assumed[id(current)][1])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4038: in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4268: in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+tensor_engine/solve.py:4839: in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+tensor_engine/solve.py:5049: in _solve_rows
+    derivation = settle()
+                 ^^^^^^^^
+tensor_engine/solve.py:4980: in settle
+    derivation = solved()
+                 ^^^^^^^^
+tensor_engine/solve.py:4989: in solved
+    for v, x in attempt(axis).items():
+                ^^^^^^^^^^^^^
+tensor_engine/solve.py:4959: in attempt
+    return _solve_axis(rows, variables, order, axis, pins(axis), requested(axis))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2390: in _solve_axis
+    solution = _solve_axis_unlogged(rows, variables, order, axis, pinned, desiderata)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2483: in _solve_axis_unlogged
+    raise failure
+tensor_engine/solve.py:2467: in _solve_axis_unlogged
+    outcome = run()
+              ^^^^^
+tensor_engine/solve.py:2414: in run
+    result = _enforce(rows, variables, order, axis, pinned, desiderata)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/desiderata.py:342: in enforce
+    return split([], range(len(choices)))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+path = [], remaining = range(0, 16)
+search = <tensor_engine.desiderata.SearchRows object at 0x7f3d3164a450>
+
+    def split(path, remaining, search=None):
+        nonlocal budget
+        budget -= 1
+        if budget < 0:
+            raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
+        if search is None:
+            index = {v: i for i, v in enumerate(variables)}
+            weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+            search = SearchRows(rows + plain, choices, index, weights)
+        solve_rows = search.rows_at(path)
+        point: list = []
+    
+        try:
+            # Check each completion, retaining only the certificates of the later replay.
+            emitted = None if solve._solve_certificates.get() is None else []
+            token = solve._solve_certificates.set(emitted)
+            try:
+                solution = solve._lexicographic_max(solve_rows, variables, order, axis, pinned, point, what)
+                completion = search.complete(path, remaining, order, pinned, solution, point)
+            finally:
+                solve._solve_certificates.reset(token)
+            if completion is not None:
+                if emitted is not None:
+                    (certificate,) = emitted
+                    certificate.point = completion
+                    problems = solve.verify_certificate(certificate)
+                    if problems:
+                        raise solve.CertificateValidationError(
+                            f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
+                return solution
+            alternatives = search.alternatives(remaining)
+            chosen = next((group for group in search.groups_left(alternatives)
+                           if not all(any(_value(form, point) <= 1e-9 for form, _ in alternatives[d])
+                                      for d in group)), None)
+        except solve.Infeasible:
+>           raise infeasible(path, solve_rows, remaining) from None
+E           tensor_engine.solve.Infeasible: [depth] no stable parameterization exists: every case of the stability and desiderata constraints is infeasible; conflicting rows: branches of push summed over depth stay within the stream's scale at init
+
+tensor_engine/desiderata.py:321: Infeasible
+____________ test_every_intentionally_unconnected_flag_has_a_reason ____________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_intentionally_unconnected_flag_has_a_reason():
+        """Every rule gap and every `Stated` has its audited disposition, and the generator publishes each."""
+>       published = "\n".join(fm.flags(lambda area, claim: "research" if area in fm.RESEARCH_AREA_REASONS else "rule"))
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_formalization_map.py:410: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+bridge = <function test_every_intentionally_unconnected_flag_has_a_reason.<locals>.<lambda> at 0x7f3d31e2fb00>
+
+    def flags(bridge) -> list[str]:
+        """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
+        primitives / transforms whose rule code reads no claim. And proved areas nothing relies on. ``bridge(area,
+        claim)``: the claim's published bridge."""
+        out = ["### Flags: the engine relies on it, nothing proves it", ""]
+        area_of = {c.name: (area, c) for area, module in AREAS.items() for c in module.CLAIMS}
+    
+        def linked(names):
+            return ", ".join(f"`{area_of[n][0]}.{n}` ({bridge(*area_of[n])})" for n in names)
+    
+        sites, computed = stated_sites()
+        only_decided = decided_only()
+        groups: dict[str, list[str]] = defaultdict(list)
+        for name in sorted(sites):
+            info = sites[name]
+            links = "".join(f"; {label}: {linked(info[key])}" for key, label in
+                            (("consequence", "consequence proved"), ("special_cases", "special case proved"))
+                            if info[key])
+>           line = (f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}{links}. At "
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    + ", ".join(f"`{s}`" for s in info["sites"]))
+E           KeyError: 'kappa limit readout'
+
+tools/formalization_map.py:1951: KeyError
+________ test_feature_reduction_init_mean_has_an_audited_generated_flag ________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_feature_reduction_init_mean_has_an_audited_generated_flag():
+        """The coherent init reading's assumption is published in group (a): its audited disposition, the rule claim proving
+        its consequence (with its bridge: undeclared, no declared bounds) and the constant that states it."""
+        from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES, INIT_MEAN_READING
+    
+>       flags = "\n".join(fm.flags(lambda *_: fm.UNDECLARED))     # the Sums area's bridge, as the map reads it
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_formalization_map.py:430: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+bridge = <function test_feature_reduction_init_mean_has_an_audited_generated_flag.<locals>.<lambda> at 0x7f3d31881c60>
+
+    def flags(bridge) -> list[str]:
+        """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
+        primitives / transforms whose rule code reads no claim. And proved areas nothing relies on. ``bridge(area,
+        claim)``: the claim's published bridge."""
+        out = ["### Flags: the engine relies on it, nothing proves it", ""]
+        area_of = {c.name: (area, c) for area, module in AREAS.items() for c in module.CLAIMS}
+    
+        def linked(names):
+            return ", ".join(f"`{area_of[n][0]}.{n}` ({bridge(*area_of[n])})" for n in names)
+    
+        sites, computed = stated_sites()
+        only_decided = decided_only()
+        groups: dict[str, list[str]] = defaultdict(list)
+        for name in sorted(sites):
+            info = sites[name]
+            links = "".join(f"; {label}: {linked(info[key])}" for key, label in
+                            (("consequence", "consequence proved"), ("special_cases", "special case proved"))
+                            if info[key])
+>           line = (f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}{links}. At "
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    + ", ".join(f"`{s}`" for s in info["sites"]))
+E           KeyError: 'kappa limit readout'
+
+tools/formalization_map.py:1951: KeyError
+__________ test_published_retraction_disposition_includes_raw_spheres __________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_published_retraction_disposition_includes_raw_spheres():
+        name = "grown update operator: retraction"
+        reason = fm.ASSUMPTION_DISPOSITIONS[name]
+        assert "raw spheres lack a certified invariant radius" in reason
+        assert "raw Stiefel iterates can lose equal singular values under post-step coordinate scaling" in reason
+>       generated = next(line for line in fm.flags(lambda *_: "rule") if line.startswith(f"- {name} — "))
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_formalization_map.py:455: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+bridge = <function test_published_retraction_disposition_includes_raw_spheres.<locals>.<lambda> at 0x7f3d173c7560>
+
+    def flags(bridge) -> list[str]:
+        """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
+        primitives / transforms whose rule code reads no claim. And proved areas nothing relies on. ``bridge(area,
+        claim)``: the claim's published bridge."""
+        out = ["### Flags: the engine relies on it, nothing proves it", ""]
+        area_of = {c.name: (area, c) for area, module in AREAS.items() for c in module.CLAIMS}
+    
+        def linked(names):
+            return ", ".join(f"`{area_of[n][0]}.{n}` ({bridge(*area_of[n])})" for n in names)
+    
+        sites, computed = stated_sites()
+        only_decided = decided_only()
+        groups: dict[str, list[str]] = defaultdict(list)
+        for name in sorted(sites):
+            info = sites[name]
+            links = "".join(f"; {label}: {linked(info[key])}" for key, label in
+                            (("consequence", "consequence proved"), ("special_cases", "special case proved"))
+                            if info[key])
+>           line = (f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}{links}. At "
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    + ", ".join(f"`{s}`" for s in info["sites"]))
+E           KeyError: 'kappa limit readout'
+
+tools/formalization_map.py:1951: KeyError
+_______ test_exchange_execution_arithmetic_has_its_published_disposition _______
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_exchange_execution_arithmetic_has_its_published_disposition():
+        """Publishing the real-arithmetic certificate must also publish its numerical limitation."""
+        from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC
+    
+        name = EXCHANGE_EXECUTION_ARITHMETIC.name
+>       published = "\n".join(fm.flags(lambda *_: "rule")).split("### Flags: proved, nothing relies on it", 1)[0]
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_formalization_map.py:469: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+bridge = <function test_exchange_execution_arithmetic_has_its_published_disposition.<locals>.<lambda> at 0x7f3d32717ce0>
+
+    def flags(bridge) -> list[str]:
+        """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
+        primitives / transforms whose rule code reads no claim. And proved areas nothing relies on. ``bridge(area,
+        claim)``: the claim's published bridge."""
+        out = ["### Flags: the engine relies on it, nothing proves it", ""]
+        area_of = {c.name: (area, c) for area, module in AREAS.items() for c in module.CLAIMS}
+    
+        def linked(names):
+            return ", ".join(f"`{area_of[n][0]}.{n}` ({bridge(*area_of[n])})" for n in names)
+    
+        sites, computed = stated_sites()
+        only_decided = decided_only()
+        groups: dict[str, list[str]] = defaultdict(list)
+        for name in sorted(sites):
+            info = sites[name]
+            links = "".join(f"; {label}: {linked(info[key])}" for key, label in
+                            (("consequence", "consequence proved"), ("special_cases", "special case proved"))
+                            if info[key])
+>           line = (f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}{links}. At "
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    + ", ".join(f"`{s}`" for s in info["sites"]))
+E           KeyError: 'kappa limit readout'
+
+tools/formalization_map.py:1951: KeyError
+_ test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions _
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions():
+        assert _DECIDED_ONLY <= fm.decided_only()
+        sites, _ = fm.stated_sites()
+        assert fm.decided_only() <= set(sites)
+>       published = fm.flags(lambda area, claim: next(iter(fm.ENGINE)))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_formalization_map.py:695: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+bridge = <function test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions.<locals>.<lambda> at 0x7f3d31eafec0>
+
+    def flags(bridge) -> list[str]:
+        """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
+        primitives / transforms whose rule code reads no claim. And proved areas nothing relies on. ``bridge(area,
+        claim)``: the claim's published bridge."""
+        out = ["### Flags: the engine relies on it, nothing proves it", ""]
+        area_of = {c.name: (area, c) for area, module in AREAS.items() for c in module.CLAIMS}
+    
+        def linked(names):
+            return ", ".join(f"`{area_of[n][0]}.{n}` ({bridge(*area_of[n])})" for n in names)
+    
+        sites, computed = stated_sites()
+        only_decided = decided_only()
+        groups: dict[str, list[str]] = defaultdict(list)
+        for name in sorted(sites):
+            info = sites[name]
+            links = "".join(f"; {label}: {linked(info[key])}" for key, label in
+                            (("consequence", "consequence proved"), ("special_cases", "special case proved"))
+                            if info[key])
+>           line = (f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}{links}. At "
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    + ", ".join(f"`{s}`" for s in info["sites"]))
+E           KeyError: 'kappa limit readout'
+
+tools/formalization_map.py:1951: KeyError
+__________________________ tests/test_demos_dryrun.py __________________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+worker 'gw2' crashed while running 'tests/test_demos_dryrun.py::test_arm_d_inputs_are_current'
+=============================== warnings summary ===============================
+tests/test_tp_parity.py::test_a_map_even_in_one_input_keeps_the_parity_of_each_derivative
+tests/test_demos_dryrun.py::test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures[kda]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_constants.py::test_hardsigmoid_zero_and_piecewise_activation_moments
+  /home/user/Tensor-Engine/tests/test_constants.py:87: IntegrationWarning: The occurrence of roundoff error is detected, which prevents 
+    the requested tolerance from being achieved.  The error may be 
+    underestimated.
+    moment = quad(lambda z: float(f(r * z)) ** 2 * math.exp(-z * z / 2) / math.sqrt(2 * math.pi),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+7373.59s call     tests/test_demos_dryrun.py::test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures[kda]
+1230.32s call     tests/test_spread_attention.py::test_step3_update_is_resolved_in_the_shipped_training
+995.73s call     tests/test_fuzz_understate_held_out.py::test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds
+543.87s call     tests/test_tp_kappa_rescale_adam.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[adam]
+477.29s call     tests/test_demos_dryrun.py::test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_unit_exposures[gdn]
+292.11s call     tests/test_spread_attention.py::test_shipped_sgd_k_eff_drops_at_the_third_update
+261.31s call     tests/test_tp_parity.py::test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row
+222.62s call     tests/test_routing.py::test_the_shared_low_side_checks_err_at_their_level[lowers]
+207.77s call     tests/test_routing.py::test_the_shared_low_side_checks_err_at_their_level[raises]
+184.22s call     tests/test_routing.py::test_the_shared_low_side_checks_err_at_their_level[joint]
+150.91s call     tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role
+142.03s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[proof-argument]
+130.89s call     tests/test_min_width_residual_tight.py::test_reported_width_holds_on_the_executed_residual_mlp_at_the_tight_setting[relu]
+125.35s setup    tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[proof-argument]
+87.95s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[unqueried-branch]
+84.75s call     tests/test_demos_dryrun.py::test_registered_predictions_are_current_and_no_variant_is_refused
+83.78s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[local-proof]
+82.49s setup    tests/test_formalization_map.py::test_lean_dump_credits_a_demoted_model_root_to_the_conditional_group
+81.75s call     tests/test_primcheck_coverage_controls_execution.py::test_erased_arguments_do_not_earn_executable_coverage[type-argument]
+81.20s call     tests/test_primcheck_coverage_controls_execution.py::test_references_without_observable_execution_do_not_earn_coverage[cancelled-result]
+=========================== short test summary info ============================
+FAILED tests/test_fuzz_understate_held_out.py::test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds
+FAILED tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role
+FAILED tests/test_formalization_map.py::test_every_intentionally_unconnected_flag_has_a_reason
+FAILED tests/test_formalization_map.py::test_feature_reduction_init_mean_has_an_audited_generated_flag
+FAILED tests/test_formalization_map.py::test_published_retraction_disposition_includes_raw_spheres
+FAILED tests/test_formalization_map.py::test_exchange_execution_arithmetic_has_its_published_disposition
+FAILED tests/test_formalization_map.py::test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions
+FAILED tests/test_demos_dryrun.py::test_arm_d_inputs_are_current - worker 'gw...
+====== 8 failed, 2489 passed, 8 skipped, 3 warnings in 9823.83s (2:43:43) ======
