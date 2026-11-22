@@ -61,7 +61,7 @@ private lemma probe_prod_entries {n t : ℕ} (F : Fin t → (Fin n → ℝ) → 
     have ht := fun k => ih (fun a x => F a.succ x) (fun a => E a.succ)
       (fun a => hi a.succ) (fun a => he a.succ) i k
     let term := fun k (z : (Fin n → ℝ) × (Fin t → Fin n → ℝ)) => head k z.1 * tail k z.2
-    have hterm (k : Fin n) : Integrable (term k ∘ e) (Measure.pi fun _ => ν) :=
+    have hterm (k : Fin n) : Integrable (fun u => term k (e u)) (Measure.pi fun _ => ν) :=
       (hp.integrable_comp_emb e.measurableEmbedding).2 ((hi 0 k j).mul_prod (ht k).1)
     have expand (u : Fin (t + 1) → Fin n → ℝ) :
         (List.ofFn fun a => F a (u a)).reverse.prod i j = ∑ k, term k (e u) := by
@@ -201,7 +201,7 @@ private lemma cuts_cons (a : Letter M D) (v : List (Letter M D))
     (f : List (Letter M D) → ℝ) (g : Letter M D → List (Letter M D) → ℝ) :
     cuts (a :: v) f g = f [] * g a v + cuts v (fun l => f (a :: l)) g := by
   unfold cuts
-  rw [Fin.sum_univ_succ] <;> rfl
+  exact (Fin.sum_univ_succ (n := v.length) _).trans rfl
 
 /-- Before the designated opening closes, the path above it is a complete vacuum diagram. -/
 private lemma scan_first_close {n : ℕ} (B : Fin D → Square n) (v : List (Letter M D))
@@ -501,7 +501,7 @@ private lemma abs_trace_of_opBound {n : ℕ} (A : Square (n + 1)) {S : ℝ}
     simp [Matrix.mulVec_single_one, Pi.single_apply, ite_pow] at hx
     exact sq_le_sq.mp ((Finset.single_le_sum (fun k _ => sq_nonneg (A k i))
       (Finset.mem_univ i)).trans hx)
-  rw [normalizedTrace, abs_div, abs_of_nonneg (Nat.cast_nonneg _)]
+  rw [normalizedTrace, abs_div, abs_of_nonneg (Nat.cast_nonneg (α := ℝ) (n + 1))]
   apply (div_le_iff₀ (by positivity)).2
   calc
     |A.trace| ≤ ∑ i, |A i i| := Finset.abs_sum_le_sum_abs _ _
@@ -578,7 +578,6 @@ private lemma track_center {a b c x y z : ℕ → Ω → ℝ}
     simp only [mul_zero, add_zero, sub_zero] at h
     apply h.congr
     intro n
-    dsimp
     ring
 
 /-- Evaluate a monomial before taking its trace. -/
@@ -642,7 +641,7 @@ private lemma lift_scaled_word {ι : Type*} {n : ℕ} (g : ι → Square n) (r :
   | nil => simp
   | cons a l ih =>
     simp only [List.map_cons, List.prod_cons, map_mul, FreeAlgebra.lift_ι_apply, ih,
-      smul_mul_assoc, mul_smul_comm, smul_smul, List.length_cons, pow_succ']
+      smul_mul_assoc, mul_smul_comm, smul_smul, List.length_cons, pow_succ]
 
 /-- Fixed polynomial coefficients act pointwise on the whole sequence of draws. -/
 private abbrev MatrixFamily (Ω : Type*) := (n : ℕ) → Ω → Square (n + 1)
@@ -661,16 +660,20 @@ private lemma block_words (W : (n : ℕ) → Ω → Fin M → Square (n + 1))
     refine freeAlgebra_words (fun z => Q (fun n ω =>
       (FreeAlgebra.lift ℝ (fun i => r • Letter.eval (W n ω) (B n ω) (tag i))) z)) ?_ ?_ ?_ p
     · intro x y hx hy
-      simpa only [map_add] using ha _ _ hx hy
+      simp only [map_add]
+      exact ha _ _ hx hy
     · intro c x hx
-      simpa only [map_smul] using hs c _ hx
+      simp only [map_smul]
+      exact hs c _ hx
     · intro l
       have hm := hw (l.map tag) (by
         intro a ha
         obtain ⟨i, _, rfl⟩ := List.mem_map.mp ha
         exact hc i)
-      simpa only [lift_scaled_word, wordMatrix, List.map_map, Function.comp_def,
-        Pi.smul_apply] using hs (r ^ l.length) _ hm
+      have hm' := hs (r ^ l.length) _ hm
+      simp only [wordMatrix, List.map_map, Function.comp_def] at hm'
+      simp only [lift_scaled_word]
+      exact hm'
   cases b with
   | external p =>
     simpa [Block.eval, Letter.eval] using liftCase Letter.external (fun _ => rfl) 1 p
@@ -728,7 +731,8 @@ theorem free_of_planar {W : (n : ℕ) → Ω → Fin M → Square (n + 1)}
               · exact hw
               · exact hv q hq)
           simpa only [words, U', List.map_cons, List.prod_cons, mul_assoc] using hs)
-        simpa only [L, centeredSlot, LinearMap.coe_mk, AddHom.coe_mk, U', mul_assoc] using htail
+        simp only [U', mul_assoc] at htail
+        exact htail
   intro k hk l hlen hc
   have revChain : (l.reverse.map Block.color).IsChain (· ≠ ·) := by
     rw [List.isChain_map, List.isChain_reverse]
@@ -929,12 +933,14 @@ private theorem centered_sign_word_tendsto (a b : (n : ℕ) → Fin (n + 1) → 
     apply (le_div_iff₀ hn).2
     have h := Finset.sum_le_sum (s := Finset.univ) fun i _ =>
       (show 1 - ε / 2 ≤ f (a n i) (b n i) n by linarith [(abs_lt.mp (hi i)).1])
-    simpa [nsmul_eq_mul, mul_comm] using h
+    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at h
+    linarith
   have hhi : (∑ i, f (a n i) (b n i) n) / ((n + 1 : ℕ) : ℝ) ≤ 1 + ε / 2 := by
     apply (div_le_iff₀ hn).2
     have h := Finset.sum_le_sum (s := Finset.univ) fun i _ =>
       (show f (a n i) (b n i) n ≤ 1 + ε / 2 by linarith [(abs_lt.mp (hi i)).2])
-    simpa [nsmul_eq_mul, mul_comm] using h
+    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at h
+    linarith
   rw [centered_sign_word, Real.dist_eq, abs_lt]
   change -ε < (∑ i, f (a n i) (b n i) n) / ((n + 1 : ℕ) : ℝ) - 1 ∧
     (∑ i, f (a n i) (b n i) n) / ((n + 1 : ℕ) : ℝ) - 1 < ε
@@ -1005,8 +1011,8 @@ theorem diagonal_joint_moments (X : SquareDraw P M)
     induction w with
     | nil => exact ⟨measurable_const, Programs.Measurable.PolyBounded.const 1⟩
     | cons d w ih =>
-      simpa only [List.map_cons, List.prod_cons] using
-        And.intro ((hψ d).mul ih.1) ((hψb d).mul ih.2)
+      simp only [List.map_cons, List.prod_cons]
+      exact ⟨(hψ d).mul ih.1, (hψb d).mul ih.2⟩
   have hfm : Measurable f := (htest v).1
   have hfb : Programs.Measurable.PolyBounded f := (htest v).2
   let avg (n : ℕ) (G : Programs.Idx M n → ℝ) : ℝ :=

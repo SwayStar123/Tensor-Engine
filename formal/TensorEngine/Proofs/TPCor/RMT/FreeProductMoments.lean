@@ -55,11 +55,13 @@ private lemma card_cycleLabels {k : ℕ} (p : Equiv.Perm (Fin k)) :
     intro u
     have descend {i j} (e : face i = face j) : u.val i = u.val j := by
       by_cases hi : p i = i <;> by_cases hj : p j = j
-      · have he : i = j := by simpa [face, hi, hj] using e
+      · simp only [face, dif_pos hi, dif_pos hj] at e
+        have he : i = j := congrArg Subtype.val (Sum.inr_injective e)
         rw [he]
       · simp [face, hi, hj] at e
       · simp [face, hi, hj] at e
-      · have he : p.cycleOf i = p.cycleOf j := by simpa [face, hi, hj] using e
+      · simp only [face, dif_neg hi, dif_neg hj] at e
+        have he : p.cycleOf i = p.cycleOf j := congrArg Subtype.val (Sum.inl_injective e)
         have hs := (Equiv.Perm.sameCycle_iff_cycleOf_eq_of_mem_support
           (Equiv.Perm.mem_support.2 hi) (Equiv.Perm.mem_support.2 hj)).2 he
         obtain ⟨m, hm⟩ := hs.exists_nat_pow_eq
@@ -198,6 +200,7 @@ theorem noncrossing_iff_cycle_count {k : ℕ} (hk : 0 < k) (π : Equiv.Perm (Fin
         congrArg (fun v => c - faceHeight π d 0 + v) (faceHeight_glue π h d i)
       have hv (i) : u (q i) + d (q i) = u i + d i := by
         have he : u (q i) = u (finRotate _ i) := by
+          change u (π.symm (finRotate _ i)) = u (finRotate _ i)
           simpa only [Equiv.apply_symm_apply] using (hu (π.symm (finRotate _ i))).symm
         rw [he]
         change (c - faceHeight π d 0 + faceHeight π d (finRotate _ i)) + d (π.symm (finRotate _ i)) =
@@ -272,7 +275,11 @@ private def slotEquiv {n : ℕ} (r : Fin (n + 1)) (b : Bool) : ChordSlot r ≃ F
   · intro x y h
     have e := congrArg Fin.val h
     rcases x with _ | (i | i) <;> rcases y with _ | (j | j) <;> cases b <;>
-      simp [slotIndex, Fin.ext_iff] at e ⊢ <;> omega
+      (try simp only [slotIndex, Bool.false_eq_true, ↓reduceIte, Fin.val_zero, add_zero] at e) <;>
+      first
+      | rfl
+      | (exfalso; omega)
+      | (congr 2; exact Fin.ext (by omega))
   · intro x
     have hr := r.isLt
     have hx := x.isLt
@@ -356,7 +363,7 @@ private lemma exists_joinChords {n : ℕ} (p : Matching (n + 1)) :
   have hr : p.val r = 0 := p.val.apply_symm_apply 0
   have edge (i : Fin (n + 1)) : i.val < r.val ↔ 0 < (p.val i).val ∧ (p.val i).val ≤ r.val := by
     have e := (pairs_all p.val).1 p.property r i
-    simp [betweenEnds, hr] at e
+    simp only [betweenEnds, hr, Fin.val_zero, mul_zero] at e
     omega
   let l (i : Fin r.val) := slotIndex r true (some (.inl i))
   let t (i : Fin (n - r.val)) := slotIndex r true (some (.inr i))
@@ -477,7 +484,8 @@ private lemma card_matching_mp (k : ℕ) : (Nat.card (Matching k) : ℝ) = naray
           invFun := fun _ => ⟨1, fun i => i.elim0⟩
           left_inv := fun _ => Subtype.ext (Equiv.ext fun i => i.elim0)
           right_inv := fun _ => Subsingleton.elim _ _ }
-      simp [Nat.card_congr e, Nat.card_unique, narayanaMoment]
+      rw [Nat.card_congr e, Nat.card_unique]
+      simp [narayanaMoment]
     | succ n =>
       rw [card_matching_succ, Nat.cast_sum, narayana_convolution]
       apply Finset.sum_congr rfl
