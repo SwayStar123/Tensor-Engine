@@ -2574,7 +2574,10 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             raise CertificateValidationError(f"[{axis}] invalid empty-branch certificate: {'; '.join(problems)}")
         return certificate
 
-    def certify(solve_rows, choices, groups):
+    def certify(branch_rows, pending):
+        plain = [(item.alternatives[0], item.why) for item in pending if len(item.alternatives) == 1]
+        choices = [item for item in pending if len(item.alternatives) > 1]
+        solve_rows = branch_rows + plain
         budget[0] -= 1
         if budget[0] < 0:
             raise CaseSplitLimitError("the certified case split over the desiderata is too large")
@@ -2586,16 +2589,16 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             except Unbounded as unbounded:
                 if not choices:
                     raise
+                groups = groups_of(choices)
                 chosen = next((group for group in groups if any(v in unbounded.ray for item in group
                                                                 for alt in item.alternatives for v, _ in alt.coeffs)),
                               groups[0])
             else:
                 certificate = emitted[-1]
-                completion = _complete(solve_rows, index, weights, order, pinned, choices, solution, certificate.point,
-                                       forms=forms)
+                completion = _complete(solve_rows, index, weights, order, pinned, choices, solution, certificate.point)
                 if completion is not None:
                     certificate.point = completion
-                chosen = next((group for group in groups
+                chosen = next((group for group in groups_of(choices)
                                if any(_desideratum_level(exact_alternatives[id(item)], certificate.point) < 0
                                       for item in group)), None)
         except Infeasible:
@@ -2609,25 +2612,24 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             return SearchNode(leaf=certificate), (tuple(certified[v] for v in order if v not in pinned), certified)
         del emitted[start:]
         rest = [item for item in choices if all(item is not member for member in chosen)]
-        remaining = [group for group in groups if group is not chosen]
         children = []
         feasible = []
         for k in range(len(chosen[0].alternatives)):
-            child, branch = certify(solve_rows + [(item.alternatives[k], item.why) for item in chosen], rest, remaining)
+            child, branch = certify(solve_rows + [(item.alternatives[k], item.why) for item in chosen], rest)
             children.append(child)
             if branch is not None:
                 feasible.append(branch)
         split = tuple(next(j for j, item in enumerate(disjunctions) if item is member) for member in chosen)
         return SearchNode(split=split, children=children), (max(feasible, key=lambda item: item[0]) if feasible else None)
 
+    def groups_of(choices):
+        return [[item for item, _ in group] for group in split_groups(choices, index, weights)]
+
     plain = [(item.alternatives[0], item.why) for item in desiderata if len(item.alternatives) == 1]
     disjunctions = [item for item in desiderata if len(item.alternatives) > 1]
-    grouped = split_groups(disjunctions, index, weights)
-    forms = {id(item): options for group in grouped for item, options in group}
     alternatives = [_exact_rows(item.alternatives, index, weights) for item in disjunctions]
     exact_alternatives = {id(item): exact for item, exact in zip(disjunctions, alternatives)}
-    groups = [[item for item, _ in group] for group in grouped]
-    tree, best = certify(rows + plain, disjunctions, groups)
+    tree, best = certify(rows + plain, disjunctions)
     exact_base = _exact_rows([expr for expr, _ in rows + plain], index, weights)
     result_point = (None if result is None or best is None else
                     [result.get(v, best[1][v]) for v in variables])
