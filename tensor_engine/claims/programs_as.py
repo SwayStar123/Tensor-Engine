@@ -244,8 +244,9 @@ NETSOR_BPLIKE_MASTER_AS = Claim(
                "is Z = L ξ, L = `limStage (cls mat tr)`, a centred Gaussian with E Z_a Z_b = σ_aσ_b E φ_a φ_b(Z) "
                "for uses of one matrix in one orientation and 0 otherwise (Wx, Wᵀy independent): TP2's "
                "`eqn:extendedMuSigma`; (3) the O(n⁻²) and a.s. convergence of `netsor_general_master_as` to "
-               "E ψ(Z). Input G-vars with nonzero means and BP-like stated in φ: `netsor_bplike_inputs`. Not covered: "
-               "a parity holding only on reachable G-var values (G2); polynomially bounded φ, ψ (G5)."),
+               "E ψ(Z). For Gaussian initial G-vars see `netsor_bplike_inputs`. For executed parity with PL "
+               "feedback see `netsor_bplike_plus_master_as`. Gaussian identification for general Borel "
+               "polynomially bounded maps is open (G5a)."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (rd : Fin M → Bool),
@@ -941,8 +942,8 @@ NETSOR_BPLIKE_INPUTS = Claim(
                "Cov Z^v = S; Z^v uncorrelated with Z^g; E Z^g_s Z^g_t = σ_sσ_t E φ_s φ_t(Z) for uses of one matrix "
                "in one orientation, else 0; PL test averages of (v_j, g_j) have bad events in every rate ideal and "
                "converge a.s. under any coupling. (0) Transpose-free programs (TP1 NETSOR) are BP-like with no "
-               "readouts. Not covered: a parity holding only on reachable G-var values (G2); polynomially bounded "
-               "φ, ψ (G5)."),
+               "readouts. This claim requires parity on all G-var values and PL φ, ψ. "
+               "`netsor_bplike_plus_master_as` uses parity on the executed program with moment feedback."),
     terms=(),
     lean_identity=f"""
 (∀ {{d : ℕ}} (tr : ℕ → Bool) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ) (K : ℕ), (∀ k, tr k = false) →

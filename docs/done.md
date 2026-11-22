@@ -2073,3 +2073,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **G7/G9 clipping (2026-11-22).** Square `MomBdd` and VarDim feedback share one moment induction. VarDim
   truncation uses the profile mean-square gap. The explicit `clipErr` claim still uses the separate feedback
   recursion in `VardimPL/ClipGap` and `VardimPL/ClipError`.
+- **TP gaps G2⁺/G3 (2026-11-22).** Formalised BP-like ⁺ Gaussian limits for PL tests, a.s. at square widths and in
+  probability and integral Lʳ at real ratios. Identified TP3's VarDim Ż with computed moments, including the expected
+  partial formula for differentiable frozen row maps.
