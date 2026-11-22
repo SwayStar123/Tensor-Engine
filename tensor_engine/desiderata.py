@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .exponents import ONE, Affine, Mono, Var, mono_max, ray_label, witness
+from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, witness
 from .errors import CaseSplitLimitError
 
 
@@ -189,7 +189,7 @@ class SearchRows:
     def _remember(self, d, exprs, entries):
         from .solve import _solve_memo
         # Semantic envelope comparisons in the derive memo can charge a normal-form search on every lookup.
-        if _solve_memo.get() is None or all(isinstance(expr.const, Mono) for expr in exprs):
+        if not freed() and (_solve_memo.get() is None or all(is_mono(expr.const) for expr in exprs)):
             self._entries[d] = entries
         return entries
 
@@ -343,7 +343,7 @@ def _vanishing_ray(scale) -> dict[str, Fraction] | None:
 
 
 def _value(form: tuple, point: list) -> float:
-    """The left side of an alternative (its `solve._row_forms` row) at a numeric LP point."""
+    """The left side of a projected alternative at a numeric LP point."""
     _, _, floats, bound = form
     return -bound + sum(coefficient * point[i] for i, coefficient in floats.items())
 

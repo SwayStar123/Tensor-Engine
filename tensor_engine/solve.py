@@ -61,7 +61,7 @@ from typing import NamedTuple
 import copy
 import itertools
 import math
-from functools import cached_property, lru_cache, reduce, wraps
+from functools import cached_property, reduce, wraps
 from math import gcd
 from typing import TYPE_CHECKING
 
@@ -2541,11 +2541,6 @@ def _row_entries(rows, index: dict[Var, int], weights) -> list[tuple[tuple, Row]
     return entries
 
 
-def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
-    """`_row_entries`' (exact form, bound, float form, float bound) rows."""
-    return [form for form, _ in _row_entries(rows, index, weights)]
-
-
 def _exact_rows(rows, index: dict[Var, int], weights) -> list[Row]:
     """`_row_entries`' exact (form, bound) rows."""
     return [exact for _, exact in _row_entries(rows, index, weights)]
@@ -2563,7 +2558,12 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     budget = [MAX_CASES]
 
     def empty_certificate(branch_rows, path):
-        exact_rows = [row for _, row in projected.entries_at(path)]
+        entries = projected.entries_at(path)
+        if _solve_memo.get() is None:
+            # Each standalone leaf owns its coefficients independently of the request and its siblings.
+            exact_rows = [(form.copy(), bound) for _, (form, bound) in entries]
+        else:
+            exact_rows = [row for _, row in entries]
         witness = infeasibility_witness(exact_rows, len(variables), requested_pins)
         empty_point = [requested_pins.get(i, Fraction(0)) for i in range(len(variables))]
         certificate = SolveCertificate(str(axis), _names(variables), list(_whys(branch_rows)), exact_rows,
@@ -2656,20 +2656,14 @@ def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list
     subsets, so independent of the solver's vertices and the case split's choices; early elements are kept (on the
     shipped models they name the stated bounds). Raises CaseSplitLimitError from a refutation past its node limit and
     ValueError when the solver contradicts itself."""
-    @lru_cache(maxsize=32)
-    def relaxation(piece, held):
-        # The deletion filter revisits the same ordered rows with subsets of the original pins.
-        rows = [elements[e][k] for e, k in piece]
-        return rows, Polyhedron(rows, n).maximize({}, {i: pins[i] for i in held})
-
     def needed(found, piece, fixed, what) -> bool:
         if found is not None:
             return False
         try:
-            rows, result = relaxation(piece, tuple(fixed))
+            result = Polyhedron(piece, n).maximize({}, fixed)
             if not result.optimal:
                 raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
-            rational_point(rows, fixed, result.x)
+            rational_point(piece, fixed, result.x)
         except ValueError as error:
             raise ValueError(f"no exact point proves {what} of the conflict needed: {error}") from error
         return True
@@ -2677,7 +2671,7 @@ def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list
     kept = list(range(len(elements)))
     cores: list = []        # the infeasible cores `_refute` learns, shared by its calls
     # `_refute`'s Farkas witnesses, steered toward early elements, drop elements without a search
-    witness, _ = _refute(elements, kept, n, pins, cores, relaxation)
+    witness, _ = _refute(elements, kept, n, pins, cores)
     if witness is None:
         raise FeasibleRows("the rows are feasible")
     for r in reversed(range(len(elements))):
@@ -2685,29 +2679,28 @@ def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list
             kept.remove(r)
             continue
         rest = [i for i in kept if i != r]
-        found, piece = _refute(elements, rest, n, pins, cores, relaxation)
+        found, piece = _refute(elements, rest, n, pins, cores)
         if not needed(found, piece, pins, f"element {r}"):
             kept, witness = rest, found
     read = {i for e in kept for form, _ in elements[e] for i in form}
     held = {i: value for i, value in pins.items() if i in read}
     for i in sorted(held, reverse=True):
         free = {j: value for j, value in held.items() if j != i}
-        if not needed(*_refute(elements, kept, n, free, cores, relaxation), free, f"pin {i}"):
+        if not needed(*_refute(elements, kept, n, free, cores), free, f"pin {i}"):
             held = free
-    if _refute(elements, kept, n, held, [], relaxation, exact=True)[0] is None:
+    if _refute(elements, kept, n, held, [], exact=True)[0] is None:
         raise ValueError("the exact refutation of the conflict finds a point")
     return kept, sorted(held)
 
 
-def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], cores: list, relaxation,
-            exact: bool = False) -> tuple[set[int] | None, tuple | None]:
+def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], cores: list,
+            exact: bool = False) -> tuple[set[int] | None, list | None]:
     """A case split over the alternatives of ``subset``, at most MAX_CASES nodes: (the elements its leaves' Farkas
-    witnesses use, None) when every leaf is infeasible, else (None, the ordered alternatives of a feasible piece).
+    witnesses use, None) when every leaf is infeasible, else (None, the rows of a feasible piece).
     ``cores``: the (alternatives, pins they read) of earlier witnesses, which refute a node without an LP; new ones are
     added. A witness is sought only where HiGHS finds no point. ``exact``: the leaves' witnesses are exact
     (`infeasibility_witness`), not steered toward early elements."""
     nodes = 0
-    held_pins = tuple(pins)
 
     def witness(rows: list, chosen: list[tuple[int, int]]) -> list[int] | None:
         if not exact:
@@ -2726,8 +2719,8 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
         core = next((core for core, read in cores if core <= held and read.items() <= pins.items()), None)
         if core is not None:
             return {e for e, _ in core}, None
-        piece = tuple(chosen)
-        rows, result = relaxation(piece, held_pins)
+        rows = [elements[e][k] for e, k in chosen]
+        result = Polyhedron(rows, n).maximize({}, pins)
         if not result.optimal:
             support = witness(rows, chosen)
             if support is None:
@@ -2736,19 +2729,19 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
             cores.append((frozenset(chosen[r] for r in support), {i: x for i, x in pins.items() if i in read}))
             return {chosen[r][0] for r in support}, None
         if not pending:
-            return None, piece
+            return None, rows
 
         def level(row) -> float:
             return sum(float(c) * result.x[i] for i, c in row[0].items()) - float(row[1])
 
         selected = []
         for split in pending:
-            k, minimum = min(enumerate(map(level, elements[split])), key=lambda item: item[1])
+            row, minimum = min(((row, level(row)) for row in elements[split]), key=lambda item: item[1])
             if minimum > 1e-9:
                 break
-            selected.append((split, k))
+            selected.append(row)
         else:
-            return None, piece + tuple(selected)
+            return None, rows + selected
         rest = [e for e in pending if e != split]
         used = {split}
         for k in range(len(elements[split])):

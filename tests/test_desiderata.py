@@ -1223,6 +1223,21 @@ def test_cached_alternatives_still_charge_semantic_envelope_comparisons():
         solve._solve_memo.reset(token)
 
 
+def test_free_axis_alternatives_use_ordinary_projection():
+    from tensor_engine.exponents import NotUniform, free, unswept
+    choice = solve.Desideratum("non_lazy", (_alt({A: 1}, 1), _alt({A: -1}, -1)), "two alternatives")
+    projected = desiderata_module.SearchRows([], [choice], {A: 0}, {"width": F(1)})
+    token = solve._solve_memo.set({})
+    try:
+        with free({"width"}):
+            with unswept({"width"}):  # projection is allowed here, but the scale's type is still guarded
+                assert [row for _, row in projected.alternatives([0])[0]] == [({0: 1}, 1), ({0: -1}, -1)]
+            with pytest.raises(NotUniform, match="a read of"):
+                projected.alternatives([0])
+    finally:
+        solve._solve_memo.reset(token)
+
+
 def test_the_lexicographic_maximum_over_a_union_is_the_largest_of_the_pieces():
     """a <= 1, b <= 1 and (a <= 0 or b <= 0): the order (a, b) gives (1, 0), the order (b, a) gives (0, 1)."""
     rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 5), _row({B: -1}, 5)]
@@ -1391,8 +1406,24 @@ def test_search_certificate_rejects_deleted_infeasible_leaf():
         solve._branch_requests.reset(request_token)
         solve._solve_certificates.reset(token)
     assert result == {A: 0} and certificate.tree.children[1].leaf.infeasible
-    certificate.tree.children.pop()
-    assert any("children" in problem for problem in verify_certificate(certificate))
+    missing = copy.deepcopy(certificate)
+    missing.tree.children.pop()
+    assert any("children" in problem for problem in verify_certificate(missing))
+    leaf = certificate.tree.children[1].leaf
+    leaf.rows[2][0][0] = F(-2)
+    leaf.infeasible = {0: F(2), 2: F(1)}
+    assert verify_certificate(leaf) == []
+    assert any("certificate rows differ" in problem for problem in verify_certificate(certificate))
+
+
+def test_search_certificate_rejects_an_edited_infeasible_root_row():
+    rows = [_row({A: 1}, 0), _row({A: -1}, -1), _row({B: 1}, 1)]
+    search = solve._certify_branches(rows, [A, B], [A], "width", {}, (), None)
+    leaf = search.tree.leaf
+    assert leaf.infeasible and verify_certificate(search) == []
+    leaf.rows[2][0][1] = F(2)  # the Farkas witness uses only the first two rows
+    assert verify_certificate(leaf) == []
+    assert any("certificate rows differ" in problem for problem in verify_certificate(search))
 
 
 def test_derive_rejects_a_false_enforcement_rejection(monkeypatch):
@@ -1601,7 +1632,8 @@ def test_the_case_split_reads_alternatives_as_the_expressions_do():
             alternatives = tuple(_random_affine(rng, variables) for _ in range(rng.randint(1, 3)))
             point = [rng.uniform(-9, 9) for _ in variables]
             exact = [F(rng.randint(-50, 50), rng.choice([1, 4, 1000])) for _ in variables]
-            for alt, form in zip(alternatives, solve._row_forms(alternatives, index, weights)):
+            entries = solve._row_entries(alternatives, index, weights)
+            for alt, (form, _) in zip(alternatives, entries, strict=True):
                 expected = float(alt.const.at(weights)) + sum(c.numerator / c.denominator * point[index[v]]
                                                               for v, c in alt.coeffs)
                 assert _value(form, point) == expected
