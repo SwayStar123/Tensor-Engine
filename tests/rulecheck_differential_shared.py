@@ -64,7 +64,7 @@ from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primit
                            solve)
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.exponents import Envelope, exact_key, sweeping
-from tensor_engine.assumptions import BroadcastMean, ExactRank
+from tensor_engine.assumptions import BroadcastMean, Coherence, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
@@ -1535,6 +1535,10 @@ _BUILTIN_SWEEPS = {
     "prenorm_stack_adam": lambda: _final_evaluation(M.prenorm_mlp_stack(None), ADAM, Assumptions(), ()),
     "prenorm_stack_half_adam": lambda: _final_evaluation(M.prenorm_mlp_stack(Mono.of(depth="-1/2")), ADAM,
                                                          Assumptions(), ("depth",)),
+    # (Rules/PreNormInd.lean) the same stack at the independent end: the branch multiplier depth^-1/2 derived, the
+    # blocks' steps depth-free
+    "prenorm_stack_ind_adam": lambda: _final_evaluation(M.prenorm_mlp_stack(None), ADAM,
+                                                        Assumptions(depth_coherence=Coherence.INDEPENDENT)),
 }
 _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the unfiltered build only; the unit)
     "frontier_mix": (("frontier_mix",), _frontier_mix_unit),

@@ -50,7 +50,8 @@
                                                   `Rules/ExamplesParallel.lean`), `attn_head_dim_adam` (`AttnHd.ops`,
                                                   `Rules/AttnHeadDim.lean`), or (`Rules/PreNormStack.lean`)
                                                   `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
-                                                  (`PreNorm.opsHalf`), one input each
+                                                  (`PreNorm.opsHalf`), `prenorm_stack_ind_adam` (`PreNorm.opsInd`,
+                                                  `Rules/PreNormInd.lean`), one input each
      Optional `node` on either sweep returns that operation's actual input indices/scales, collision floor,
      effective count and forward terms instead of the final envelopes (zero-based operation index).
    Op keys (`OpInfo`; opt: a mono or `_` absent; bool: `1` / `0`):
@@ -95,7 +96,7 @@
 import TensorEngine.Rules.AttnHeadDim
 import TensorEngine.Rules.Backward
 import TensorEngine.Rules.ExamplesParallel
-import TensorEngine.Rules.PreNormStack
+import TensorEngine.Rules.PreNormInd
 import TensorEngine.Rules.Sweep
 
 namespace TensorEngine.Rules.Protocol
@@ -362,7 +363,8 @@ def answerSweep (f : Fields) : Except String String := do
     else if name == "parallel_block_adam" then pure (Parallel.ops, 1)
     else if name == "attn_head_dim_adam" then pure (AttnHd.ops, 1)
     else if name == "prenorm_stack_adam" then pure (PreNorm.ops, 1)
-    else if name == "prenorm_stack_half_adam" then pure (PreNorm.opsHalf, 1) else do
+    else if name == "prenorm_stack_half_adam" then pure (PreNorm.opsHalf, 1)
+    else if name == "prenorm_stack_ind_adam" then pure (PreNorm.opsInd, 1) else do
     let enc := str f "ops" "-"
     let ops ← if enc == "-" then pure [] else (enc.splitOn ",").mapM parseGOp
     let nIn ← match (str f "n_in" "0").toNat? with

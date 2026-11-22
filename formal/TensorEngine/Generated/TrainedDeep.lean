@@ -2,8 +2,10 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/TrainedDeep.lean. -/
 import Mathlib.Probability.HasLaw
 import TensorEngine.Proofs.TrainedDeep.Model
+import TensorEngine.Proofs.TrainedDeep.ModelInd
 import TensorEngine.Proofs.TrainedDeep.Uniform
 import TensorEngine.Proofs.TrainedDeep.Witness7
+import TensorEngine.Proofs.TrainedDeep.Witness8
 open MeasureTheory
 open ProbabilityTheory
 
@@ -271,5 +273,38 @@ def prenorm_trained_nonvacuous_history_half_gauss_identity : Prop :=
       ENNReal.ofReal ((9 * Real.exp (-8)) ^ (Rules.TrainedDeep.Witness.d0 N + Rules.TrainedDeep.Witness.n N))
         + (Rules.TrainedDeep.Witness.Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (Rules.TrainedDeep.Witness.n N + Rules.TrainedDeep.Witness.m N)))
         + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (Rules.TrainedDeep.Witness.n N + Rules.TrainedDeep.Witness.d3 N)))
+
+/-- The independent reading of a depth-free own channel is unsafe when the own changes are coherent. Model, event and quantities as `prenorm_adam_trained_alpha_half` (`PNNet`; E[1_E ms] on an event E). The stream's change is s_L - s_0 = k sum_l (prop_l + own_l): prop_l block l's change through its init maps (HDEPTH's channel), own_l = shared + local + prop_grown, the channels `rules.depth_coherence` reads with the stated depth coherence. X_own = sum_{l != l'} E[1_E <own_l, own_l'>/n]. (1) `half_unstable`: under HDEPTH's additive form `PNHDepthAdd` (k^2 E[1_E ms sum_{l<j} prop_l] <= R(N) = O(1)), with the two families' entries in L^2 on E, if k^2 X_own is unbounded along the sizes then no constant bounds E[1_E ms s_L] and E[1_E ms s_0] (from k^2 X_own / 2 - R <= E[1_E ms(s_L - s_0)], `stream_change_ge`: the Gram identity Q = D + X of claims.EQUICORRELATED_SUM and two parallelogram steps). The unboundedness of k^2 X_own is the hypothesis; the theorem is one step from it. (2) `PNHDepth.toAdd`: under a pre-norm each prop change reads a normed vector, ms prop_l <= 36 gB (gA + tA) whatever the stream's change, so with the layers' gains on E (`Gs`, step and grown gains O(1)), eps >= 0 and k^2 L = O(1), `PNHDepth` gives `PNHDepthAdd`; the alpha = 1/2 gains L (sA + tA + sB + tB) = O(1) of `hdepth_of_flow` are not used (they fail for a depth-free step). (3) The engine's computation: the Lean model's evaluation of the stack at the independent end (`PreNorm.opsInd`: `Assumptions.depth_coherence` independent, branch multiplier depth^-1/2, the blocks' steps width^-1) gives every change exponent 0, the final stream's accumulated change included (entry 7); the differential test checks it equal to solve.derive_for's own. With the default coherent reading the same scales have no evaluation (`evaluate_ind_aligned_eq`). (4) A Gaussian member (`Witness.cohNet`, widths and block count ceil(N) + 1): input and embedding 1, first matrices N^-1/2 Z with Z iid standard Gaussian, second matrices zero at init and stepped once by -(1/m) 1 tau_l^T, tau_l the indicator of the block's positive preactivations: Adam's first step (eps = 0, learning rate 1/m) on the rank-one gradient 1 tau_l^T, so `PNBase0` holds with the independent end's scales (blocks' learning rate width^-1, branch multiplier depth^-1/2). There prop = 0 and own_l = -(mean relu of block l's preactivation) 1: parallel. The amplitude event (every block's mean relu above 1/64) fails with probability at most L exp(-m/40) (the lower tail of a mean relu of m Gaussians, a union bound over the blocks; below 1/4 from N = 12800 on this ray, where m = L), and for every measurable event E' with P(E'^c) <= 1/4 from N = 12800 on (the whole space included) the model's stream entry is not bounded by entry 7 of the evaluation: E[1_E' ms s_L] >= k^2 L (L - 1) / 8192 grows like the depth. Scope: the model's channel decomposition, not the executed network. The rank-one gradient is data of the witness (a function of the init draw); no loss or backward pass is formalised, and the embedding, the first matrices and the readout are not stepped. On the witness's class prop = 0, so HDEPTH holds with R = 0 and (1)'s HDEPTH hypothesis is exercised by no instance with prop != 0: that needs HDEPTH for depth-free forcings, which `hdepth_of_flow` does not give. Not covered: the alpha = 1/2 rule of `prenorm_adam_trained_alpha_half` (own changes depth^-1/2, k^2 X_own bounded), more than one step, an instance at the operator-norm event `PNEvent`.
+    Used by: No rule reads it: research on the independent end of `depth_law.depth_factors` under Adam. What it checks of the engine is the evaluation solve.derive_for ends with on the pre-norm stack at `Assumptions(depth_coherence=Coherence.INDEPENDENT)` (branch multiplier depth^-1/2 derived, hidden lr depth-free, the final stream's change depth^0), which the Lean model reproduces (`PreNorm.opsInd`, `sweep_builtin prenorm_stack_ind_adam`): that evaluation is not an upper bound on the model `PNNet` when the blocks' own changes are coherent. -/
+def prenorm_independent_end_coherent_own_identity : Prop :=
+  (∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+      (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)),
+    (∀ N : ℝ, 1 ≤ N → Rules.TrainedDeep.PoolReg (E N) (Lb N) (M.propFam N)) →
+    (∀ N : ℝ, 1 ≤ N → Rules.TrainedDeep.PoolReg (E N) (Lb N) (M.ownFam N)) →
+    (∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω (Lb N)))) →
+    (∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω 0))) →
+    Rules.TrainedDeep.PNHDepthAdd M Lb E →
+    (∀ B : ℝ, ∃ N : ℝ, 1 ≤ N ∧
+      B ≤ M.kres N ^ 2 * Rules.TrainedDeep.poolX (E N) (Lb N) (M.ownFam N) (M.ownFam N)) →
+    ¬ (∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → Rules.TrainedDeep.EQT E (fun N ω => M.ss N ω (Lb N)) N ≤ C ∧
+      Rules.TrainedDeep.EQT E (fun N ω => M.ss N ω 0) N ≤ C)) ∧
+  (∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+      (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)),
+    ∀ (uS : ℝ) (gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ),
+    Rules.TrainedDeep.Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO → uS ≤ 0 → 0 ≤ M.eps →
+    Rules.TrainedDeep.UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0 →
+    Rules.TrainedDeep.PNHDepth M Lb E → Rules.TrainedDeep.PNHDepthAdd M Lb E) ∧
+  Rules.EvaluatesTo 1 Rules.PreNorm.opsInd Rules.PreNorm.valsInd ∧
+  Rules.PreNorm.valsInd[7]? = some (Rules.Exp.one, none, none, some Rules.Exp.one, some Rules.Exp.one) ∧
+  Rules.TrainedDeep.PNBase0 Rules.TrainedDeep.Witness.cohNet Rules.TrainedDeep.Witness.Lb Rules.TrainedDeep.Witness.A Rules.TrainedDeep.Witness.r (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1/2)) ∧
+  (∀ (N : ℝ) (ω : Rules.TrainedDeep.Witness.Om N) (l : ℕ) (i : Fin (Rules.TrainedDeep.Witness.n N)) (j : Fin (Rules.TrainedDeep.Witness.m N)),
+    (Rules.TrainedDeep.Witness.cohNet.Wa l).W0 N j i ω = N ^ (-(1 / 2 : ℝ)) * Rules.TrainedDeep.Witness.Za l N j i ω ∧ (Rules.TrainedDeep.Witness.cohNet.Wb l).W0 N i j ω = 0 ∧
+      (Rules.TrainedDeep.Witness.cohNet.Wb l).G N ω i j = 0 ∧
+      (Rules.TrainedDeep.Witness.cohNet.Wb l).ΔW N ω i j = -(1 / (Rules.TrainedDeep.Witness.m N : ℝ)) * (if 0 < Rules.TrainedDeep.Witness.cohNet.a N ω l j then 1 else 0)) ∧
+  (∀ N : ℝ, 1 ≤ N → (volume : Measure (Rules.TrainedDeep.Witness.Om N)).real (Rules.TrainedDeep.Witness.cohEvent N)ᶜ
+    ≤ (Rules.TrainedDeep.Witness.Lb N : ℝ) * Real.exp (-((Rules.TrainedDeep.Witness.m N : ℝ) / 40))) ∧
+  (∀ E' : ∀ N, Set (Rules.TrainedDeep.Witness.Om N), (∀ N, MeasurableSet (E' N)) →
+    (∀ N : ℝ, 12800 ≤ N → (volume : Measure (Rules.TrainedDeep.Witness.Om N)).real (E' N)ᶜ ≤ 1 / 4) →
+    ∃ v, Rules.PreNorm.valsInd[7]? = some v ∧ ¬ (Rules.ChangeR Rules.TrainedDeep.Witness.A Rules.TrainedDeep.Witness.r (Rules.TrainedDeep.Witness.cohNet.q E' Rules.TrainedDeep.Witness.Lb 7) v))
 
 end TensorEngine

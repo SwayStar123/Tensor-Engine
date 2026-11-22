@@ -18,6 +18,7 @@ namespace TensorEngine
 #print axioms prenorm_trained_nonvacuous_history_half_identity_holds
 #print axioms prenorm_adam_trained_alpha_half_gauss_identity_holds
 #print axioms prenorm_trained_nonvacuous_history_half_gauss_identity_holds
+#print axioms prenorm_independent_end_coherent_own_identity_holds
 #print axioms Rules.PreNorm.evaluate_half_ne
 #print axioms Rules.TrainedDeep.prenorm_trained_one
 #print axioms Rules.TrainedDeep.prenorm_trained_half
@@ -85,5 +86,13 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.horth_of_flipLaw
 #print axioms Rules.TrainedDeep.horth_of_gauss
 #print axioms Rules.TrainedDeep.PNHDepthAdd.toHDepth
+#print axioms Rules.PreNorm.evaluate_ind_aligned_eq
+#print axioms Rules.TrainedDeep.pool_gram
+#print axioms Rules.TrainedDeep.stream_change_ge
+#print axioms Rules.TrainedDeep.PNNet.ms_db_prop_le
+#print axioms Rules.TrainedDeep.zero_last_half_unstable
+#print axioms Rules.TrainedDeep.stdPi_relu_tail
+#print axioms Rules.TrainedDeep.Witness.amp_tail
+#print axioms Rules.TrainedDeep.Witness.cohNet_unbounded
 
 end TensorEngine
