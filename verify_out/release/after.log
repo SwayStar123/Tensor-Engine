@@ -1,0 +1,213 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [270 items]
+
+........................................................................ [ 26%]
+........................................................................ [ 53%]
+........................................................................ [ 80%]
+......................................................                   [100%]
+- generated xml file: /home/user/Tensor-Engine/verify_out/release/after.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 3
+============================== slowest durations ===============================
+756.49s call     tests/test_release_stage1.py::test_coord_compares_a_quantity_whose_violations_hold_along_width
+533.35s call     tests/test_release_stage1.py::test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined
+347.42s call     tests/test_release_stage1.py::test_coord_config_reads_every_gated_change_one_sided[deepseek]
+319.62s call     tests/test_release_stage1.py::test_family_slopes_bound_every_directions_support[two reaches]
+317.25s call     tests/test_release_stage1.py::test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_fast
+308.34s call     tests/test_release_stage1.py::test_a_mix_of_five_reaches_leaves_the_decay_not_excluded_at_ten_seeds
+303.36s setup    tests/test_release_stage1_coord.py::test_coord_judges_the_rows_in_one_family_with_the_conformance_checks
+136.47s call     tests/test_release_stage1.py::test_coord_low_side_errs_at_its_level[<lambda>-pass-widths0-5]
+134.55s call     tests/test_release_stage1.py::test_coord_low_side_errs_at_its_level[<lambda>-fail-widths0-5]
+132.14s call     tests/test_release_stage1.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[closed]
+128.33s call     tests/test_release_stage1.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[open]
+127.11s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family[cycle-llama]
+96.88s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_on_three_factor_atoms_against_an_exact_reference
+75.32s call     tests/test_release_stage1.py::test_coord_low_side_errs_at_its_level[<lambda>-fail-widths1-4]
+73.20s call     tests/test_release_stage1.py::test_coord_low_side_errs_at_its_level[<lambda>-pass-widths1-4]
+65.72s call     tests/test_release_stage1.py::test_family_slopes_bound_every_directions_support[tie]
+62.88s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family[cycle-deepseek]
+47.24s call     tests/test_release_stage1.py::test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_decay[tie]
+47.10s call     tests/test_release_stage1.py::test_the_unscaled_engine_arm_passes_at_the_looks_its_selector_pilot_plans
+46.28s call     tests/test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[cycle]
+40.92s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic[two reaches]
+40.74s call     tests/test_release_stage1.py::test_the_gate_fails_an_update_vanishing_like_the_decay_and_excludes_the_decay_of_the_unscaled_one
+30.69s call     tests/test_release_stage1.py::test_polar_direction_is_polar_on_the_dense_grid[two reaches]
+28.15s call     tests/test_release_stage1.py::test_coord_unmixed_low_side_is_hotellings_t2_at_its_level[correlated-llama]
+27.86s call     tests/test_release_stage1.py::test_coord_unmixed_low_side_is_hotellings_t2_at_its_level[independent-llama]
+24.77s call     tests/test_release_stage1.py::test_the_gate_passes_no_look_of_an_update_vanishing_faster_than_the_decay[0.9]
+23.36s call     tests/test_release_stage1.py::test_the_gate_passes_no_look_of_an_update_vanishing_faster_than_the_decay[0.6]
+23.04s call     tests/test_release_stage1.py::test_coord_low_side_errs_at_its_level[<lambda>-fail-widths2-3]
+21.32s call     tests/test_release_stage1.py::test_coord_low_side_errs_at_its_level[<lambda>-pass-widths2-3]
+19.18s call     tests/test_release_stage1.py::test_coord_compares_a_row_resting_on_crossovers_one_sided
+18.74s call     tests/test_release_stage1.py::test_polar_support_bounds_the_dense_max
+16.25s call     tests/test_release_stage1.py::test_coord_unmixed_low_side_is_hotellings_t2_at_its_level[correlated-deepseek]
+15.66s call     tests/test_release_stage1.py::test_coord_unmixed_low_side_is_hotellings_t2_at_its_level[independent-deepseek]
+15.64s call     tests/test_release_stage1_coord.py::test_coord_compares_every_arm_with_its_own_derived_exponents
+13.38s call     tests/test_release_stage1.py::test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_decay[exact law]
+9.38s call     tests/test_release_stage1.py::test_coord_low_side_requires_the_crossover_laws_leading_term
+9.37s call     tests/test_release_stage1.py::test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix
+9.26s call     tests/test_release_stage1.py::test_a_look_fails_on_a_rejection_passes_when_every_row_passes_and_otherwise_continues_to_the_cap
+9.07s call     tests/test_release_stage1.py::test_coord_compares_a_row_its_crossovers_raise_one_sided_below
+6.45s call     tests/test_release_stage1.py::test_coord_resumes_a_killed_run_exactly
+6.02s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family[tie-llama]
+5.87s call     tests/test_release_stage1.py::test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_minimum_width
+5.50s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family[tie-deepseek]
+5.03s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale[llama]
+4.62s call     tests/test_release_stage1_undetermined.py::test_coord_fails_an_undetermined_prediction
+4.43s call     tests/test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width[llama-n^-0.3-20]
+4.28s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale[deepseek]
+4.16s call     tests/test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width[deepseek-n^-0.3-20]
+3.87s call     tests/test_release_stage1.py::test_coord_output_killed_while_published_is_not_taken_as_done
+3.71s call     tests/test_release_stage1.py::test_coord_mixed_null_set_contains_a_path_reading_several_reaches
+3.67s call     tests/test_release_stage1.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge[independent-low edge-llama]
+3.58s call     tests/test_release_stage1.py::test_coord_refuses_a_checkpoint_of_other_code[commit]
+3.58s call     tests/test_release_stage1.py::test_coord_refuses_a_checkpoint_of_other_code[unknown commit]
+3.55s call     tests/test_release_stage1.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge[independent-high edge-llama]
+3.53s call     tests/test_release_stage1.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge[correlated-low edge-llama]
+3.52s call     tests/test_release_stage1.py::test_coord_refuses_a_checkpoint_of_other_code[uncommitted edits]
+3.46s call     tests/test_release_stage1.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge[independent-high edge-deepseek]
+3.45s call     tests/test_release_stage1.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge[correlated-high edge-llama]
+3.38s call     tests/test_release_stage1.py::test_coord_refuses_to_resume_a_gate_under_another_schedule
+3.34s call     tests/test_release_stage1.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge[independent-low edge-deepseek]
+3.34s call     tests/test_release_stage1.py::test_coord_refuses_a_checkpoint_of_another_run
+3.13s call     tests/test_release_stage1.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge[correlated-low edge-deepseek]
+3.13s call     tests/test_release_stage1.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge[correlated-high edge-deepseek]
+2.97s call     tests/test_release_stage1.py::test_polar_direction_is_polar_on_the_dense_grid[tie]
+2.85s call     tests/test_release_stage1.py::test_coord_reads_a_mixed_row_of_several_gaps_as_undetermined
+2.84s call     tests/test_release_stage1.py::test_coord_reads_a_row_without_a_mix_to_first_order
+2.78s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic[tie]
+2.46s call     tests/test_release_stage1.py::test_coord_gate_fails_a_conformance_check_outside_the_allowance_plus_its_margin
+2.46s call     tests/test_release_stage1.py::test_coord_fails_a_result_missing_an_arms_rows
+2.30s call     tests/test_release_stage1.py::test_coord_decay_exclusion_holds_its_level_and_rejects_the_undecayed_tie[deepseek]
+2.17s call     tests/test_release_stage1.py::test_coord_decay_exclusion_holds_its_level_and_rejects_the_undecayed_tie[llama]
+2.15s call     tests/test_release_stage1.py::test_a_raised_sweep_reported_unsettled_whose_hops_settle_derives_the_same_coefficients
+1.82s call     tests/test_release_stage1.py::test_coord_refuses_gate_seeds_reaching_the_selectors
+1.81s call     tests/test_release_stage1.py::test_coord_refuses_a_cap_reaching_the_selectors_seeds_and_a_first_look_below_two[looks0-the registered cap 1000000 reaches the selector's seeds]
+1.80s call     tests/test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width[llama-fast-3]
+1.74s call     tests/test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width[llama-n^-0.5-10]
+1.71s call     tests/test_release_stage1.py::test_a_diagnostic_measures_beside_an_arm_whose_evaluation_is_refused
+1.70s call     tests/test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width[deepseek-n^-0.5-3]
+1.69s call     tests/test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width[llama-n^-0.5-3]
+1.68s call     tests/test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width[llama-fast-10]
+1.63s call     tests/test_release_stage1.py::test_coord_refuses_a_cap_reaching_the_selectors_seeds_and_a_first_look_below_two[looks1-the looks need 2 \u2264 n0 \u2264 cap]
+1.63s call     tests/test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width[deepseek-fast-10]
+1.42s call     tests/test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width[deepseek-n^-0.5-10]
+1.41s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_fails_a_null_row_only_past_its_outer_wedge[cycle-llama]
+1.38s call     tests/test_release_stage1.py::test_the_slope_checks_err_at_their_share_of_the_fail_share
+1.27s call     tests/test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width[deepseek-fast-3]
+1.22s call     tests/test_release_stage1.py::test_coord_conformance_checks_are_the_engine_arms_named_by_axis
+1.21s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_fails_a_null_row_only_past_its_outer_wedge[cycle-deepseek]
+1.05s call     tests/test_release_stage1.py::test_certified_threshold_is_at_least_the_exact_quantile[20000-1e-06]
+0.99s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_fails_a_null_row_only_past_its_outer_wedge[two reaches-llama]
+0.98s call     tests/test_release_stage1.py::test_a_design_with_an_arm_whose_evaluation_outgrows_the_scale_cap_is_refused
+0.97s setup    tests/test_release_stage1.py::test_every_independent_sweep_config_loads[small]
+0.90s call     tests/test_release_stage1.py::test_coord_reads_a_quantity_resting_on_a_violated_requirement_as_undetermined
+0.88s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_fails_a_null_row_only_past_its_outer_wedge[two reaches-deepseek]
+0.83s call     tests/test_release_stage1.py::test_coord_config_reads_every_gated_change_one_sided[llama]
+0.83s call     tests/test_release_stage1.py::test_coord_reports_only_the_baselines_rows_resting_on_violated_requirements
+0.80s call     tests/test_release_stage1.py::test_a_diverging_raised_probe_names_its_cause_in_the_gate
+0.79s call     tests/test_release_stage1.py::test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe[does not settle]
+0.76s call     tests/test_release_stage1.py::test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe[fails]
+0.74s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_fails_a_null_row_only_past_its_outer_wedge[tie-deepseek]
+0.68s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_fails_a_null_row_only_past_its_outer_wedge[tie-llama]
+0.67s call     tests/test_release_stage1.py::test_every_independent_sweep_config_loads[medium]
+0.62s call     tests/test_release_stage1.py::test_coord_skips_conformance_in_a_check_and_has_no_result
+0.62s call     tests/test_release_stage1.py::test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined[None]
+0.62s call     tests/test_release_stage1.py::test_a_lowered_row_at_its_familys_corner_moved_up_by_the_decay_passes_only_at_the_closed_bounds_level
+0.60s call     tests/test_release_stage1.py::test_coord_runs_conformance_at_each_looks_seeds_and_a_diagnostic_at_its_own
+0.58s call     tests/test_release_stage1.py::test_ordinary_prediction_honours_the_arms_init_where_the_trace_reads_a_zero
+0.54s call     tests/test_release_stage1.py::test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined[8.0]
+0.51s call     tests/test_release_stage1.py::test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined[1.5]
+0.48s call     tests/test_release_stage1.py::test_every_independent_sweep_config_loads[large]
+0.43s call     tests/test_release_stage1.py::test_certified_threshold_is_an_outward_certified_hotelling_quantile[1-20001-1e-07]
+0.40s call     tests/test_release_stage1.py::test_every_independent_sweep_config_loads[small]
+0.39s call     tests/test_release_stage1.py::test_certified_threshold_is_an_outward_certified_hotelling_quantile[1-20001-3e-07]
+0.39s call     tests/test_release_stage1.py::test_certified_threshold_is_at_least_the_exact_quantile[20000-3e-07]
+0.38s call     tests/test_release_stage1.py::test_certified_threshold_is_an_outward_certified_hotelling_quantile[1-20001-0.05]
+0.38s call     tests/test_release_stage1.py::test_exact_hotelling_rejects_a_null_whose_noise_is_below_the_float_annihilators_error_at_its_level
+0.38s setup    tests/test_release_stage1.py::test_every_independent_sweep_config_loads[large]
+0.38s call     tests/test_release_stage1.py::test_coord_refuses_the_gate_of_a_model_whose_looks_are_pending
+0.38s call     tests/test_release_stage1.py::test_coord_trains_every_objective_the_graph_takes_as_a_loss_input
+0.37s call     tests/test_release_stage1.py::test_coord_returns_an_existing_outputs_verdict
+0.36s call     tests/test_release_stage1.py::test_certified_threshold_is_an_outward_certified_hotelling_quantile[1-20001-0.000115]
+0.35s call     tests/test_release_stage1.py::test_null_calibration_counts_an_exhausted_certificate_as_a_failure
+0.34s call     tests/test_release_stage1.py::test_coord_selector_records_a_conformance_measurement_error
+0.32s call     tests/test_release_stage1.py::test_low_side_records_its_exponents_exactly_so_the_certified_null_is_the_law
+0.32s call     tests/test_release_stage1.py::test_certified_threshold_is_at_least_the_exact_quantile[20000-0.000115]
+0.31s call     tests/test_release_stage1.py::test_certified_threshold_is_at_least_the_exact_quantile[20000-0.05]
+0.31s call     tests/test_release_stage1.py::test_coord_selector_can_skip_conformance
+0.29s call     tests/test_release_stage1.py::test_a_diagnostic_reads_no_seed_of_the_gate_or_the_selector
+0.29s call     tests/test_release_stage1.py::test_coord_selector_runs_its_seeds_and_records_conformance_without_a_verdict
+0.28s call     tests/test_release_stage1.py::test_ordinary_scales_reject_an_unreadable_init_and_a_gradient_dependent_step
+0.26s call     tests/test_release_stage1.py::test_coord_gate_elsewhere_is_a_check_without_a_verdict[registered1-2]
+0.23s call     tests/test_release_stage1.py::test_coord_gates_a_conformance_measurement_error[ValueError]
+0.22s call     tests/test_release_stage1.py::test_coord_exact_law_keeps_its_level_at_rounding_noise
+0.21s call     tests/test_release_stage1.py::test_coord_gates_a_conformance_measurement_error[AssertionError]
+0.20s call     tests/test_release_stage1.py::test_coord_at_its_looks_and_the_registered_widths_on_a_gpu_is_the_gate
+0.20s call     tests/test_release_stage1.py::test_ordinary_scales_reject_an_init_zero_at_some_sizes_only
+0.20s call     tests/test_release_stage1.py::test_coord_diagnostic_is_no_verdict_even_at_the_registered_widths
+0.20s call     tests/test_release_stage1.py::test_coord_gate_elsewhere_is_a_check_without_a_verdict[registered2-1]
+0.19s call     tests/test_release_stage1.py::test_coord_gate_fails_when_a_check_fails
+0.19s call     tests/test_release_stage1.py::test_coord_gate_elsewhere_is_a_check_without_a_verdict[registered0-1]
+0.19s call     tests/test_release_stage1.py::test_coord_runs_its_models_registered_widths_by_default
+0.19s call     tests/test_release_stage1.py::test_coord_records_the_code_it_ran
+0.19s call     tests/test_release_stage1.py::test_coord_gates_a_conformance_measurement_error[RuntimeError]
+0.18s call     tests/test_release_stage1.py::test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row[raises--2-open]
+0.17s setup    tests/test_release_stage1.py::test_every_independent_sweep_config_loads[medium]
+0.17s call     tests/test_release_stage1.py::test_coord_never_looks_again_at_an_existing_output
+0.17s call     tests/test_release_stage1.py::test_mix_atoms_combines_equal_factors_and_refuses_more_than_its_certifier_can_split
+0.14s call     tests/test_release_stage1.py::test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row[raises--2-closed]
+0.13s call     tests/test_release_stage1.py::test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row[raises-2-open]
+0.13s call     tests/test_release_stage1.py::test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row[None-None-open]
+0.13s call     tests/test_release_stage1.py::test_coord_refuses_one_seed_unless_conformance_is_skipped
+0.13s call     tests/test_release_stage1.py::test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row[lowers-2-open]
+0.12s call     tests/test_release_stage1.py::test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row[None-None-closed]
+0.12s call     tests/test_release_stage1.py::test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row[lowers-2-closed]
+0.12s call     tests/test_release_stage1.py::test_the_decay_bound_holds_its_level_at_the_registered_decay_and_rejects_the_undecayed_row[raises-2-closed]
+0.08s call     tests/test_release_stage1.py::test_certified_threshold_is_an_outward_certified_hotelling_quantile[3-2400-1e-07]
+0.07s call     tests/test_release_stage1.py::test_coord_resumes_a_killed_gate_replaying_its_decided_looks
+0.07s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic[cycle]
+0.07s call     tests/test_release_stage1.py::test_certified_threshold_is_an_outward_certified_hotelling_quantile[3-2400-0.05]
+0.07s call     tests/test_release_stage1.py::test_certified_threshold_is_an_outward_certified_hotelling_quantile[3-2400-3e-07]
+0.06s call     tests/test_release_stage1.py::test_certified_threshold_is_an_outward_certified_hotelling_quantile[3-2400-0.000115]
+0.05s call     tests/test_release_stage1.py::test_coord_gate_fails_a_conformance_run_without_checks
+0.05s call     tests/test_release_stage1.py::test_exact_hotelling_rejects_an_alternative_at_the_nulls_noise
+0.04s call     tests/test_release_stage1.py::test_coord_keeps_the_two_sided_check_for_a_row_without_crossovers
+0.04s call     tests/test_release_stage1.py::test_coord_gate_fails_an_underpowered_conformance_check
+0.04s call     tests/test_release_stage1.py::test_coord_gate_passes_powered_conformance_checks_within_the_band
+0.03s call     tests/test_release_stage1.py::test_a_raising_rows_decay_exclusion_tests_growth_on_its_open_side
+0.03s call     tests/test_release_stage1.py::test_cone_distance_is_the_nearest_point_of_the_cone
+0.03s call     tests/test_release_stage1.py::test_deepseek_bench_configs_are_sparse_dense_pairs
+0.03s call     tests/test_release_stage1.py::test_coord_exact_law_rejects_on_its_exact_hotelling_statistic
+0.02s call     tests/test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[two reaches]
+0.02s call     tests/test_release_stage1.py::test_decay_exclusion_rejects_an_undecayed_law_and_not_one_inside_the_decayed_family[exact law]
+0.02s call     tests/test_release_stage1.py::test_coord_mixed_lack_of_fit_is_undetermined_where_its_support_search_runs_out
+0.02s call     tests/test_release_stage1.py::test_deepseek_compile_probe_block_is_the_block_training_builds
+0.02s call     tests/test_release_stage1.py::test_exact_hotelling_is_hotellings_t2_on_an_exact_annihilator[40]
+0.01s call     tests/test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[tie]
+0.01s call     tests/test_release_stage1.py::test_exact_hotelling_is_hotellings_t2_on_an_exact_annihilator[5]
+0.01s call     tests/test_release_stage1.py::test_coord_criteria_fail_a_slope_off_the_derived_exponent
+0.01s call     tests/test_release_stage1.py::test_coord_refuses_to_skip_conformance_for_the_gate
+0.01s call     tests/test_release_stage1.py::test_certified_threshold_is_an_outward_certified_hotelling_quantile[4-200-0.000115]
+0.01s call     tests/test_release_stage1.py::test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined[mixed-no one-sided reading along width: {} (the probes disagree in direction: per unit of the claim it falls by 1 when the claim is lowered and rises by -1 when raised, and moves by -1 with the whole gap lowered)]
+0.01s call     tests/test_release_stage1.py::test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined[breakpoint-not derived, so neither is its law: {} (a breakpoint: the probes move it by 1 lowered and 2 raised per unit of the claim)]
+0.01s call     tests/test_release_stage1.py::test_coord_mixed_null_set_contains_its_stated_family[cycle-llama]
+0.01s call     tests/test_release_stage1.py::test_certified_threshold_is_at_least_the_exact_quantile[100-1e-06]
+0.01s call     tests/test_release_stage1.py::test_coord_reads_a_row_resting_on_a_crossover_of_a_claim_not_an_identity_as_undetermined[bound]
+0.01s call     tests/test_release_stage1.py::test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined[both-lower and raise]
+0.01s call     tests/test_release_stage1.py::test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined[diverging-not derived, so neither is its law: {} (the raised probe's sweep does not settle and its hops do not grow periodically, so its response 5 gives the sign only)]
+0.01s call     tests/test_release_stage1.py::test_coord_mixed_null_set_contains_its_stated_family[far cycle-llama]
+0.01s call     tests/test_release_stage1.py::test_coord_reads_a_row_resting_on_a_crossover_of_a_claim_not_an_identity_as_undetermined[alternatives]
+0.01s call     tests/test_release_stage1.py::test_certified_threshold_is_an_outward_certified_hotelling_quantile[4-200-1e-07]
+0.01s call     tests/test_release_stage1.py::test_coord_mixed_null_set_contains_its_stated_family[halving cycle-llama]
+0.01s call     tests/test_release_stage1.py::test_coord_mixed_null_set_contains_its_stated_family[steep cycle-llama]
+0.01s call     tests/test_release_stage1.py::test_coord_reads_a_row_resting_on_a_crossover_of_a_claim_not_an_identity_as_undetermined[lower]
+
+(617 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================= 270 passed in 4326.26s (1:12:06) =======================

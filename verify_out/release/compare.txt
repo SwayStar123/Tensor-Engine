@@ -1,0 +1,5 @@
+(verify.sh compare step crashed: IndexError, collect ids with spaces were whitespace-split; recomputed by hand from the saved collect/junit files, by test name without file)
+node ids (sans file) identical: True 270 270
+outcomes identical: True (270 passed on both sides)
+before exit 0 wall_s 4571 | 270 passed in 4568.23s
+after  exit 0 wall_s 4328 | 270 passed in 4326.26s
