@@ -122,15 +122,110 @@ theorem quotient_chart :
     rwa [hcoords]
 
 theorem poly_convex : Convex ℝ (poly L) := by
-  sorry
+  intro x hx y hy a b ha hb hab
+  simp only [poly, Set.mem_setOf_eq] at hx hy
+  obtain ⟨hxs, hxy, hxd⟩ := hx
+  obtain ⟨hys, hyy, hyd⟩ := hy
+  have mix_le {c u v : ℝ} (hu : c ≤ u) (hv : c ≤ v) : c ≤ a * u + b * v := by
+    calc
+      c = (a + b) * c := by rw [hab, one_mul]
+      _ = a * c + b * c := add_mul a b c
+      _ ≤ a * u + b * v :=
+        add_le_add (mul_le_mul_of_nonneg_left hu ha) (mul_le_mul_of_nonneg_left hv hb)
+  change 1 / 2 ≤ a * x.1 + b * y.1 ∧ 1 ≤ a * x.2.1 + b * y.2.1 ∧
+    ∀ i : Fin L,
+      0 ≤ (a * x.1 + b * y.1) + (a * x.2.2 i + b * y.2.2 i) ∧
+      0 ≤ (a * x.2.1 + b * y.2.1) + (a * x.2.2 i + b * y.2.2 i) ∧
+      1 ≤ 2 * (a * x.1 + b * y.1) + (a * x.2.2 i + b * y.2.2 i)
+  refine ⟨mix_le hxs hys, mix_le hxy hyy, fun i => ?_⟩
+  obtain ⟨hxsd, hxyd, hxinit⟩ := hxd i
+  obtain ⟨hysd, hyyd, hyinit⟩ := hyd i
+  exact ⟨by nlinarith only [mix_le hxsd hysd],
+    by nlinarith only [mix_le hxyd hyyd], by nlinarith only [mix_le hxinit hyinit]⟩
 
 theorem poly_full_span : affineSpan ℝ (poly L) = ⊤ := by
-  sorry
+  let c : Coord L := (2, 2, fun _ => 2)
+  have hsub : Metric.ball c (1 / 4) ⊆ poly L := by
+    intro q hq
+    have hdist : dist q c < 1 / 4 := Metric.mem_ball.mp hq
+    rw [Prod.dist_eq (x := q), max_lt_iff, Prod.dist_eq (x := q.2), max_lt_iff] at hdist
+    obtain ⟨hsDist, hyDist, hdDist⟩ := hdist
+    have lower {t : ℝ} (ht : dist t 2 < 1 / 4) : 7 / 4 < t := by
+      rw [Real.dist_eq] at ht
+      linarith only [(abs_lt.mp ht).1]
+    have hs : (7 / 4 : ℝ) < q.1 := lower hsDist
+    have hy : (7 / 4 : ℝ) < q.2.1 := lower hyDist
+    have hd (i : Fin L) : (7 / 4 : ℝ) < q.2.2 i :=
+      lower (lt_of_le_of_lt (dist_le_pi_dist q.2.2 c.2.2 i) hdDist)
+    simp only [poly, Set.mem_setOf_eq]
+    refine ⟨by linarith only [hs], by linarith only [hy], fun i => ?_⟩
+    exact ⟨by linarith only [hs, hd i], by linarith only [hy, hd i],
+      by linarith only [hs, hd i]⟩
+  have hopen : IsOpen (Metric.ball c (1 / 4)) := Metric.isOpen_ball
+  have hspan : affineSpan ℝ (Metric.ball c (1 / 4)) = ⊤ :=
+    hopen.affineSpan_eq_top ⟨c, Metric.mem_ball_self (by norm_num)⟩
+  apply top_unique
+  calc
+    ⊤ = affineSpan ℝ (Metric.ball c (1 / 4)) := hspan.symm
+    _ ≤ affineSpan ℝ (poly L) := affineSpan_mono ℝ hsub
 
 /-- Every individual nontrivial facet has an unbounded quotient coordinate [TP4:2506–2511]. -/
 theorem nontrivial_facets_unbounded :
     ¬ Bornology.IsBounded (updateFacet L) ∧ ∀ i : Fin L, ¬ Bornology.IsBounded (initFacet i) := by
-  sorry
+  have le_dist_zero (t : ℝ) : t ≤ dist t 0 := by
+    rw [Real.dist_eq, sub_zero]
+    exact le_abs_self t
+  constructor
+  · intro h
+    obtain ⟨r, hr⟩ := (Metric.isBounded_iff_subset_closedBall (0 : Coord L)).mp h
+    let q : Coord L := (2 + |r|, 1, fun _ => 2)
+    have hs : (2 : ℝ) ≤ q.1 := by
+      change 2 ≤ 2 + |r|
+      linarith only [abs_nonneg r]
+    have hq : q ∈ updateFacet L := by
+      simp only [updateFacet, poly, Set.mem_setOf_eq]
+      refine ⟨⟨by linarith only [hs], le_rfl, fun _ => ?_⟩, rfl⟩
+      change 0 ≤ q.1 + 2 ∧ (0 : ℝ) ≤ 1 + 2 ∧ 1 ≤ 2 * q.1 + 2
+      exact ⟨by linarith only [hs], by norm_num, by linarith only [hs]⟩
+    have hbound : 2 + |r| ≤ r := calc
+      2 + |r| = q.1 := rfl
+      _ ≤ dist q.1 0 := le_dist_zero _
+      _ ≤ dist q 0 := by
+        rw [Prod.dist_eq (x := q)]
+        exact le_max_left _ _
+      _ ≤ r := Metric.mem_closedBall.mp (hr hq)
+    linarith only [hbound, le_abs_self r]
+  · intro i h
+    obtain ⟨r, hr⟩ := (Metric.isBounded_iff_subset_closedBall (0 : Coord L)).mp h
+    let d : Fin L → ℝ := fun j => if j = i then -(1 / 2) else 1
+    let q : Coord L := (3 / 4, 2 + |r|, d)
+    have hy : (2 : ℝ) ≤ q.2.1 := by
+      change 2 ≤ 2 + |r|
+      linarith only [abs_nonneg r]
+    have hd (j : Fin L) : -(1 / 2 : ℝ) ≤ d j := by
+      dsimp only [d]
+      split <;> norm_num
+    have hq : q ∈ initFacet i := by
+      simp only [initFacet, poly, Set.mem_setOf_eq]
+      refine ⟨⟨?_, by linarith only [hy], fun j => ?_⟩, ?_⟩
+      · change (1 / 2 : ℝ) ≤ 3 / 4
+        norm_num
+      · change 0 ≤ 3 / 4 + d j ∧ 0 ≤ q.2.1 + d j ∧ 1 ≤ 2 * (3 / 4) + d j
+        exact ⟨by linarith only [hd j], by linarith only [hy, hd j],
+          by linarith only [hd j]⟩
+      · change 2 * (3 / 4 : ℝ) + d i = 1
+        norm_num [d]
+    have hbound : 2 + |r| ≤ r := calc
+      2 + |r| = q.2.1 := rfl
+      _ ≤ dist q.2.1 0 := le_dist_zero _
+      _ ≤ dist q.2 (0 : ℝ × (Fin L → ℝ)) := by
+        rw [Prod.dist_eq (x := q.2)]
+        exact le_max_left _ _
+      _ ≤ dist q 0 := by
+        rw [Prod.dist_eq (x := q)]
+        exact le_max_right _ _
+      _ ≤ r := Metric.mem_closedBall.mp (hr hq)
+    linarith only [hbound, le_abs_self r]
 
 /-- Unboundedness persists after quotienting out the shared SGD shift [TP4:2506–2508]. -/
 theorem poly_unbounded : ¬ Bornology.IsBounded (poly L) := by
