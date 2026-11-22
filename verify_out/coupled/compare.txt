@@ -1,0 +1,7 @@
+node ids (without file) identical: False 27 29
+only before: []
+only after: ['test_gate_pipeline_holds_its_level_at_negative_tau_on_cubics', 'test_gate_pipeline_holds_its_level_at_negative_tau_on_parabolas']
+outcomes identical: False
+differing: ['test_gate_pipeline_holds_its_level_at_negative_tau_on_cubics', 'test_gate_pipeline_holds_its_level_at_negative_tau_on_parabolas']
+before exit 0 wall_s 1494 | ======================= 27 passed in 1491.99s (0:24:51) ========================
+after exit 0 wall_s 906 | ======================== 29 passed in 903.09s (0:15:03) ========================

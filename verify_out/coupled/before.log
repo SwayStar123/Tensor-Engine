@@ -1,0 +1,44 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [27 items]
+
+...........................                                              [100%]
+- generated xml file: /home/user/Tensor-Engine/verify_out/coupled/before.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 3
+============================== slowest durations ===============================
+1486.08s call     tests/test_coupled_gate_level_cubics.py::test_gate_pipeline_holds_its_level_at_few_seeds_and_at_the_registered_looks_on_cubics
+1467.70s call     tests/test_coupled_gate_level_parabolas.py::test_gate_pipeline_holds_its_level_at_few_seeds_and_at_the_registered_looks_on_parabolas
+40.35s call     tests/test_coupled_gate.py::test_gate_pipeline_fires_at_drift_0_before_a_drift_of_half_tau
+35.62s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_at_the_tolerance[-0.125]
+35.17s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_at_the_tolerance[0.125]
+29.71s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_when_divergence_depends_on_the_loss
+28.95s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_at_zero_drift_for_falls
+16.33s call     tests/test_coupled_gate.py::test_gate_pipeline_holds_its_level_at_tiny_noise
+15.91s call     tests/test_coupled_gate.py::test_gate_pipeline_fixes_a_nearly_noiseless_zero_drift_at_two_compared_seeds
+9.67s call     tests/test_coupled_gate.py::test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs[quartic]
+7.01s call     tests/test_coupled_gate.py::test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs[diverge]
+5.91s call     tests/test_coupled_gate.py::test_gate_pipeline_fails_the_reviews_well_jumping_drift[256]
+5.67s call     tests/test_coupled_gate.py::test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs[cubic]
+5.32s call     tests/test_coupled_gate.py::test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs[mnar]
+5.07s call     tests/test_coupled_gate.py::test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs[edge]
+0.92s call     tests/test_coupled_gate.py::test_gate_pipeline_reads_seed_1s_extension_and_cuts_at_divergence
+0.66s call     tests/test_coupled_gate.py::test_gate_pipeline_fails_the_reviews_well_jumping_drift[16]
+0.31s call     tests/test_coupled_gate.py::test_gate_pipeline_fails_the_reviews_well_jumping_drift[2]
+0.15s call     tests/test_coupled_gate.py::test_gate_pipeline_reads_a_compared_divergence_inside_seed_1s_block_as_missing
+0.10s call     tests/test_coupled_gate.py::test_gate_rates_read_the_registered_looks_until_a_pass
+0.03s call     tests/test_coupled_gate.py::test_calibration_rows_print_a_dash_where_no_draw_is_in_the_null
+0.01s call     tests/test_coupled_gate.py::test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean[asymmetry0-0.0]
+0.01s call     tests/test_coupled_gate.py::test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean[asymmetry1-0.125]
+0.01s call     tests/test_coupled_gate.py::test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean[asymmetry1--0.3]
+0.01s call     tests/test_coupled_gate.py::test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean[asymmetry0-0.125]
+0.01s call     tests/test_coupled_gate.py::test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean[asymmetry0--0.3]
+0.01s call     tests/test_coupled_gate.py::test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean[asymmetry1-0.0]
+
+(54 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================= 27 passed in 1491.99s (0:24:51) ========================
