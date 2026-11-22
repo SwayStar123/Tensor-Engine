@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,26 @@ def default_derivation_case():
     grid tests share."""
     from tests.derivation_grid import default_case
     return default_case
+
+
+@shared_build("tests.understate_calibration:build_run", ("understate-run",), on_demand=True)
+def confirmation_measurements(request):
+    from tests.understate_calibration import measure_runs
+    root = run_root(request.config)
+    total = cores()
+    other_files = len({item.path for item in request.session.items}) - 1
+    worker = getattr(request.config, "workerinput", None)
+
+    def budget():
+        if worker is None or not other_files:
+            return total
+        # Reserve each live sibling's xdist CPU share until it exits.
+        live = sum(1 for _ in root.glob("readers-*.json"))  # test-select: live workers of this run
+        siblings = min(other_files, max(0, live - 1))
+        share = max(1, total // worker["workercount"])
+        return max(1, total - siblings * share)
+
+    return partial(measure_runs, cpu_budget=budget, root=root)
 
 
 def guard() -> None:
@@ -153,6 +174,11 @@ class Prebuild:
         assert self.config.stash.setdefault(READERS, found) == found, "the workers' collections declare other readers"
         files = {file_of(nodeid) for nodeids in found.values() for nodeid in nodeids}
         self.start(found, alongside=any(file_of(nodeid) not in files for nodeid in ids))
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_testnodedown(self, node, error):
+        # Once collected, READERS holds the data. The files track which workers can still take CPU time.
+        published(self.config, node.workerinput["workerid"]).unlink(missing_ok=True)
 
     @pytest.hookimpl(tryfirst=True)     # a worker publishes before xdist reports its collection
     def pytest_collection_finish(self, session):

@@ -46,6 +46,13 @@ def build_key(files, root: Path | None = REPO) -> str:
     return digest.hexdigest()
 
 
+class KeyedSources:
+    """An explicit source list hashed once for a batch of entries."""
+    def __init__(self, files):
+        self.files = tuple(files)
+        self.key = build_key(self.files, None)
+
+
 def default_sources() -> list[Path]:  # test-select: read as the cache key, not run
     """What the rulecheck corpus reads: the engine package, the tests helpers and `test_rulecheck.py`."""
     package = [p for p in (REPO / "tensor_engine").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
@@ -73,10 +80,10 @@ def _read(path: Path) -> memoryview | None:
 
 _BUILD = ("import hashlib, importlib, json, sys\n"
           "module, function = sys.argv[1].split(':')\n"
-          "body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))\n"
+          "body = getattr(importlib.import_module(module), function)(*json.load(sys.stdin))\n"
           "loaded = [getattr(m, '__file__', None) for m in list(sys.modules.values())]\n"
           "importlib.import_module('tests.disk_cache').check_keyed(loaded)\n"
-          "open(sys.argv[3], 'wb').write(hashlib.sha256(body).hexdigest().encode() + body)\n")
+          "open(sys.argv[2], 'wb').write(hashlib.sha256(body).hexdigest().encode() + body)\n")
 
 
 def check_keyed(loaded=None) -> None:
@@ -111,20 +118,24 @@ def entry(name: str, builder: str, parse=lambda body: body):
     return read
 
 
-def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+def payload(name: str, builder: str, args: tuple = (), sources=None, *, root: Path | None = None) -> memoryview | bytes:
     """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
     ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
     in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
-    test run, only a test that requests the build declaring ``name`` reads it."""
+    test run, only a test that requests the build declaring ``name`` reads it. An explicit ``root`` scopes the entry."""
     check_declared(name)
     module, function = builder.split(":")
-    if ROOT is None:
+    root = ROOT if root is None else root
+    if root is None:
         return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
-    sources = None if sources is None else list(sources)
-    keyed = source_key() if sources is None else build_key(sources, None)
-    sources = default_sources() if sources is None else sources
-    key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
-    folder = ROOT / "disk_cache"
+    if sources is None:
+        keyed, sources = source_key(), default_sources()
+    else:
+        frozen = sources if isinstance(sources, KeyedSources) else KeyedSources(sources)
+        keyed, sources = frozen.key, frozen.files
+    arguments = json.dumps(args)
+    key = hashlib.sha256("\0".join([keyed, builder, arguments]).encode()).hexdigest()
+    folder = root / "disk_cache"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f"{name}-{key}.bin"
     body = _read(path)
@@ -138,10 +149,9 @@ def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryvi
             listing = Path(f"{temp}.sources")
             listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
             try:
-                done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
-                                       builder, json.dumps(args), temp], cwd=REPO,
-                                      stderr=subprocess.PIPE, text=True,
-                                      env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                done = subprocess.run([sys.executable, "-c", _BUILD, builder, temp],  # test-select: caller's module
+                                      cwd=REPO, input=arguments, stderr=subprocess.PIPE, text=True,
+                                      env=child_env(DISK_CACHE_ROOT=str(root), DISK_CACHE_SOURCES=str(listing)))
                 if done.returncode:
                     raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
                 # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)

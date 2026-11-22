@@ -193,10 +193,17 @@ def unmeasurable(stats: dict[str, list[SlopeStat]]) -> dict[str, str]:
     return {name: f"{s.quantity} {s.name}: {s.reason.split(' [')[0]}" for name, s in first.items()}
 
 
-def reselect(span: float, workers: int = 2) -> OneSided:
+def reselect(span: float, workers: int = 2, *,
+             measure_runs: Callable[[list[gate.Run]], list[list[SlopeStat]]] | None = None) -> OneSided:
     """The two bands `gate.calibrate` selects on the one-sided excesses over the runs of the calibration half of the
-    conformance cases, measured at every look on the window to ``span`` (`unmeasurable` ones left out)."""
-    measured = window_stats(gate.split()[0], span, workers=workers)
+    conformance cases, measured at every look on the window to ``span`` (`unmeasurable` ones left out).
+    An optional ``measure_runs`` returns each run's trusted slopes in input order."""
+    kinds = gate.split()[0]
+    if measure_runs is None:
+        measured = window_stats(kinds, span, workers=workers)
+    else:
+        runs = window_runs(kinds, span)
+        measured = {r.name: stats for r, stats in zip(runs, measure_runs(runs), strict=True)}
     left_out = unmeasurable(measured)
     stats = {n: s for n, s in measured.items() if n not in left_out}
     under, over = (gate.calibrate(stats, looks=gate.LOOKS, closed=closed) for closed in (growth, shrinkage))
