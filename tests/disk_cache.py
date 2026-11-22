@@ -101,12 +101,12 @@ def check_declared(name: str) -> None:
 
 
 def entry(name: str, builder: str, parse=lambda body: body):
-    """Read and parse a payload once per argument tuple per module, checking its declaration even on a cache hit."""
-    load = cached.cache(lambda args: parse(payload(name, builder, args)))
+    """Read and parse a payload once per root and argument tuple per module, checking its declaration on every read."""
+    load = cached.cache(lambda _root, args: parse(payload(name, builder, args)))
 
     def read(*args):
         check_declared(name)
-        return load(args)
+        return load(ROOT, args)
     return read
 
 

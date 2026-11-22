@@ -343,3 +343,9 @@ def test_a_parallel_build_equals_the_serial_build(graphs, builtin, root, monkeyp
     assert call_records(prefix[-2:]) == reference[-1][first_count - 1:first_count + 1]
     next_source = prefix[-1][0][2].output.source
     assert all(args[2].output.source is not next_source for args, _ in prefix[:-1])
+
+    second_root = root / "second"
+    monkeypatch.setattr(disk_cache, "ROOT", second_root)
+    shared._corpus_part(batches[0])
+    [entry] = (second_root / "disk_cache").glob("corpus-part-*.bin")
+    assert (root / "disk_cache" / entry.name).is_file()
