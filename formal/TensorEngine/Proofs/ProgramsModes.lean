@@ -3,8 +3,6 @@
    the one-class VarDim program, row exchangeability), `Mean` (L^r, one row's mean), `Cond` (conditional means),
    `Dist` (convergence in distribution of r rows). -/
 import TensorEngine.Generated.ProgramsModes
-import TensorEngine.Proofs.ProgramsModes.Cond
-import TensorEngine.Proofs.ProgramsModes.Dist
 
 namespace TensorEngine
 

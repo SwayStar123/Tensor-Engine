@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.ProgramsModes.ClassRows
-import TensorEngine.Proofs.Programs.NoRank.SquareMom
 import TensorEngine.Proofs.ProgramsAS.Complete
+import TensorEngine.Proofs.ProgramsModes.ClassRows
 
 open MeasureTheory Filter Topology
 

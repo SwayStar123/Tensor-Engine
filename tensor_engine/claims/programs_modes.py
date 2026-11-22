@@ -6,12 +6,8 @@ from .core import Claim, claim_exports
 AREA = "ProgramsModes"
 LEAN_IMPORTS: tuple[str, ...] = (
     "Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic",
-    "TensorEngine.Proofs.Programs.General.Defs",
-    "TensorEngine.Proofs.Programs.Transpose.Defs",
-    "TensorEngine.Proofs.ProgramsModes.Feedback",
     "TensorEngine.Proofs.ProgramsModes.Initial",
     "TensorEngine.Proofs.ProgramsModes.VarDim",
-    "TensorEngine.Proofs.ProgramsModes.WidthConditioning",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ()
