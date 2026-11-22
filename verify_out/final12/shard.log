@@ -1,0 +1,160 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1948 items]
+
+........................................................................ [  3%]
+.................................................................xxxx... [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+...........................F............................................ [ 18%]
+........................................................................ [ 22%]
+........................................................................ [ 25%]
+........................................................................ [ 29%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 40%]
+.................................................................F...... [ 44%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................x............................................... [ 55%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 66%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................x......x........................ [ 77%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 92%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+....                                                                     [100%]--write-file-times: unexpected failures ['tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight', 'tests/test_tp_grouped.py::test_grouped_heads_limit[muon]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_____________ test_every_test_file_has_a_positive_recorded_weight ______________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_every_test_file_has_a_positive_recorded_weight():
+        """Else `--shard` and `--dist loadfile` balance it at a guess: record its times (`--write-file-times`)."""
+        times = json.loads(FILE_TIMES.read_text())
+        unweighed = sorted(file for file in suite_files() if not math.fsum(times.get(file, {}).values()) > 0)
+>       assert unweighed == [], f"no recorded weight: {unweighed}"
+E       AssertionError: no recorded weight: ['tests/test_demos_dryrun.py']
+E       assert ['tests/test_demos_dryrun.py'] == []
+E         
+E         Left contains one more item: 'tests/test_demos_dryrun.py'
+E         Use -v to get more diff
+
+tests/test_shard.py:135: AssertionError
+________________________ test_grouped_heads_limit[muon] ________________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+optimizer = Chain(transform=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogon... memory_class='fixed', moment='entry'), name='muon', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fbfae115cc0>
+
+    @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
+    def test_grouped_heads_limit(optimizer, monkeypatch):
+        """Per-head matrices with the heads growing with the width (Kimi's per-head projections): a broadcast stack with a
+        growing group is one Gaussian matrix with the group among its output dims (per-head Muon orthogonalises each member's
+        block on its own, `Orthogonal.per_member`); a batched one is block-diagonal with fixed blocks, an explicit array of the
+        limit."""
+        tokens, targets, _ = data(positions=8)
+        base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "merged": 16}
+        record = record_muon(monkeypatch)
+        d = _derived(grouped_heads(), optimizer)
+        ratios = (8, 32) if optimizer is MUON else (32,)
+        cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
+                              ratios=ratios, derivation=d)
+>       _check_muon(optimizer, record, d, {1: {"member", "dense"}, 2: {"member", "dense", "grown", "explicit"}}, {"W_o"})
+
+tests/test_tp_grouped.py:88: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+optimizer = Chain(transform=Orthogonal(rank='full', branch='polar', momentum=0.95, memory_class='fixed', form='nesterov', orthogon... memory_class='fixed', moment='entry'), name='muon', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+record = MuonRecord(calls=[MuonCall(step=1, gradient=tensor([0.5102, 0.4737, 0.3471, 0.2991, 0.2748, 0.2404, 0.2283, 0.2199, 0.....113824378230774, 6.348205180042147], (32.0, 'unembed', 2): [6.306940236185125, 6.426613444619714, 6.383249910352615]})
+derivation = Derivation(graph=<tensor_engine.graph.Graph object at 0x7fbf965a2b30>, assumptions=Assumptions(update_alignment='align..., 'weighted=1'), unsettled=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={})
+not_polar = {1: {'dense', 'member'}, 2: {'dense', 'explicit', 'grown', 'member'}}
+not_flat = {'W_o'}, straddling = frozenset()
+
+    def _check_muon(optimizer, record, derivation, not_polar, not_flat, straddling=frozenset()):
+        """``not_polar``: per step, the kinds of matrix with a gradient value below a^-K (`assert_muon_spectra`): from
+        step 2 the momentum history's weak directions; at step 1 a stack member's, a head block's, a fixed block's decaying
+        spectrum. ``straddling``: step-1 kinds whose smallest values straddle a^-K across draws, allowed either way
+        (grouped stack: 4e-4 to 1e-2 against 2.1e-3 over seeds and particle counts). ``not_flat``: the parameters whose finite gradient's
+        participation does not grow like their counted rank (`flat_failures`, both steps): every matrix whose counted rank
+        grows, since B P is fixed. The limit's rank is finite, so no exponent of these tests moves. ``derivation``: the one
+        the runs used (`_derived`)."""
+        if optimizer is MUON:
+            found = assert_muon_spectra(record, 2)
+>           assert not_polar[1] <= found[1] <= not_polar[1] | straddling and found[2] == not_polar[2], found
+E           AssertionError: {1: {'dense'}, 2: {'dense', 'explicit', 'grown'}}
+E           assert ({'dense', 'member'} <= {'dense'}
+E             
+E             Extra items in the left set:
+E             'member')
+
+tests/test_tp_grouped.py:30: AssertionError
+=============================== warnings summary ===============================
+tests/test_tp_particle_noise.py::test_dropout_noise_orders_agree_with_the_engine
+tests/test_tp_lora.py::test_the_adapters_move_in_the_limit
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=23659) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_release_dryrun.py: 24 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_frontend_init_law.py::test_init_keeps_the_module_tensor_at_base_scale
+  /home/user/Tensor-Engine/tests/test_frontend_init_law.py:63: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert float(model.shift.mean()) == pytest.approx(0.5, abs=0.1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+1085.18s call     tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+827.22s call     tests/test_release_stage1_rows.py::test_coord_compares_a_row_resting_on_crossovers_one_sided
+758.46s call     tests/test_coupled_gate_level_cubics.py::test_gate_pipeline_holds_its_level_at_few_seeds_and_at_the_registered_looks_on_cubics
+317.84s call     tests/test_release_stage1_rows.py::test_a_mix_of_five_reaches_leaves_the_decay_not_excluded_at_ten_seeds
+301.45s call     tests/test_tp_particle_noise.py::test_the_particle_noise_test_fires_on_the_dropout_residue
+299.83s setup    tests/test_release_stage1_coord.py::test_coord_judges_the_rows_in_one_family_with_the_conformance_checks
+240.04s call     tests/test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-muon]
+239.28s setup    tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+233.37s call     tests/test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-moonlight]
+202.90s call     tests/test_corpus_marker.py::test_unmarked_tests_import_no_corpus_package
+143.94s call     tests/test_release_stage1_rows.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[closed]
+139.00s call     tests/test_release_stage1_rows.py::test_an_uncrossed_row_vanishing_or_growing_like_the_decay_does_not_pass_inside_its_band[open]
+135.12s call     tests/test_tp_particle_noise.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms
+106.46s setup    tests/test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage
+88.23s call     tests/test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3_residual-muon]
+47.97s call     tests/test_recurrence.py::test_the_derived_memory_is_the_measured_read_growth[erase-seq-dk^2]
+46.89s call     tests/test_disk_cache.py::test_a_parallel_build_equals_the_serial_build[graphs1-True]
+37.87s call     tests/test_shard.py::test_peaks_are_measured_per_file_and_keep_unmeasured_entries[serial]
+35.95s call     tests/test_tp_grouped.py::test_moe_limit[muon]
+34.34s call     tests/test_uniqueness_anomalies.py::test_the_exact_relative_rule_keeps_the_depth_trade_off_for_nonunit_inputs
+=========================== short test summary info ============================
+FAILED tests/test_shard.py::test_every_test_file_has_a_positive_recorded_weight
+FAILED tests/test_tp_grouped.py::test_grouped_heads_limit[muon] - AssertionEr...
+===== 2 failed, 1939 passed, 7 xfailed, 35 warnings in 2076.55s (0:34:36) ======
