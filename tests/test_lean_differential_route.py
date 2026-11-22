@@ -1,17 +1,12 @@
 """Differential test for executable Lean top-k routing against the shipped torch op."""
 from tensor_engine import torch_ops
 
-import pytest
 import torch
 
-from tests.lean_runner import check, floats, randn, requires_lean, runner
+from tests.lean_runner import check, floats, randn, lean, requires_lean
 
 pytestmark = requires_lean
-
-
-@pytest.fixture(scope="module")
-def lean():
-    return runner("primcheck_route")
+PRIMCHECK = "primcheck_route"
 
 
 def test_route(lean):
