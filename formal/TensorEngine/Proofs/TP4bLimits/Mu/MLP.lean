@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.TP4bLimits.Mu.Limit
+import Mathlib.Analysis.Calculus.Deriv.Comp
 
 open MeasureTheory Filter Topology
 
@@ -24,13 +25,121 @@ def mlpOutput (H : ℕ) (φ : ℝ → ℝ) (ξ : Fin d → ℝ) : Row H (d+1) 0 
   Row.times (.vector (Fin.last d))
     (Row.point (k := 1) (fun z => φ (z 0)) (fun _ => preactivation φ ξ H id))
 
+/-- Project one coordinate from the anchor slot of a pointwise kernel. -/
+private def mlpCoordinate {k : ℕ} (j : Fin k) : (Fin 1 → Fin k → ℝ) →L[ℝ] ℝ :=
+  (ContinuousLinearMap.proj j : (Fin k → ℝ) →L[ℝ] ℝ).comp (ContinuousLinearMap.proj (0 : Fin 1))
+
+/-- The two coordinate projections contract the nested sup norm. -/
+private theorem mlp_coordinate_norm_le {k : ℕ} (j : Fin k) (z : Fin 1 → Fin k → ℝ) :
+    ‖mlpCoordinate j z‖ ≤ ‖z‖ :=
+  (norm_le_pi_norm (z 0) j).trans (norm_le_pi_norm z 0)
+
+/-- The input dot product has constant slot partials. -/
+private theorem mlp_dot_smooth (ξ : Fin d → ℝ) :
+    SmoothKernel (fun z : Fin 1 → Fin d → ℝ => ∑ j, z 0 j * ξ j) := by
+  let A : (Fin 1 → Fin d → ℝ) →L[ℝ] ℝ := ∑ j, ξ j • mlpCoordinate j
+  have hA : (fun z : Fin 1 → Fin d → ℝ => ∑ j, z 0 j * ξ j) = ⇑A := by
+    funext z
+    simp only [A, ContinuousLinearMap.sum_apply, smul_apply, smul_eq_mul]
+    apply Finset.sum_congr rfl
+    intro j _
+    exact mul_comm (z 0 j) (ξ j)
+  rw [hA]
+  refine ⟨A.differentiable, fun a j => ⟨0, 0, ?_⟩⟩
+  intro x y
+  simp only [slotPartial, ContinuousLinearMap.fderiv, sub_self, abs_zero, zero_mul, le_rfl]
+
+/-- The activation inherits its derivative bound through the anchor projection. -/
+private theorem mlp_activation_smooth {φ : ℝ → ℝ} (hφ : SmoothActivation φ) :
+    SmoothKernel (fun z : Fin 1 → Fin 1 → ℝ => φ (z 0 0)) := by
+  let A := mlpCoordinate (0 : Fin 1)
+  have hderiv (x : Fin 1 → Fin 1 → ℝ) :
+      HasFDerivAt (fun z => φ (z 0 0)) (deriv φ (x 0 0) • A) x :=
+    (hφ.1 (A x)).hasDerivAt.comp_hasFDerivAt x A.hasFDerivAt
+  refine ⟨fun x => (hderiv x).differentiableAt, ?_⟩
+  intro a j
+  have ha : a = 0 := Subsingleton.elim _ _
+  have hj : j = 0 := Subsingleton.elim _ _
+  subst a
+  subst j
+  have hp : slotPartial (fun z : Fin 1 → Fin 1 → ℝ => φ (z 0 0)) 0 0 =
+      (fun x => deriv φ (A x)) := by
+    funext x
+    rw [slotPartial, (hderiv x).fderiv]
+    simp [A, mlpCoordinate, smul_eq_mul]
+  rw [hp]
+  obtain ⟨L, p, h⟩ := hφ.2
+  exact ⟨|L|, p, h.comp_hom A.toLinearMap.toAddMonoidHom (mlp_coordinate_norm_le 0)⟩
+
+/-- Each slot partial of the readout product is the opposite coordinate. -/
+private theorem mlp_readout_smooth :
+    SmoothKernel (fun z : Fin 1 → Fin 2 → ℝ => z 0 0 * z 0 1) := by
+  let f : (Fin 1 → Fin 2 → ℝ) → ℝ := fun z => z 0 0 * z 0 1
+  have hderiv (x : Fin 1 → Fin 2 → ℝ) :
+      HasFDerivAt f (x 0 0 • mlpCoordinate 1 + x 0 1 • mlpCoordinate 0) x :=
+    (mlpCoordinate (0 : Fin 2)).hasFDerivAt.mul (mlpCoordinate (1 : Fin 2)).hasFDerivAt
+  change SmoothKernel f
+  refine ⟨fun x => (hderiv x).differentiableAt, ?_⟩
+  have hcoord (j : Fin 2) : KernelPL (fun z : Fin 1 → Fin 2 → ℝ => z 0 j) := by
+    refine ⟨1, 0, ?_⟩
+    intro x y
+    have h : ‖x 0 j - y 0 j‖ ≤ ‖x - y‖ := mlp_coordinate_norm_le j (x - y)
+    simpa only [pow_zero, one_mul, Real.norm_eq_abs] using h
+  intro a
+  have ha : a = 0 := Subsingleton.elim _ _
+  subst a
+  have h01 : (0 : Fin 2) ≠ 1 := by decide
+  have h10 : (1 : Fin 2) ≠ 0 := Ne.symm h01
+  rw [Fin.forall_fin_two]
+  constructor
+  · have hp : slotPartial f 0 0 = (fun x => x 0 1) := by
+      funext x
+      rw [slotPartial, (hderiv x).fderiv]
+      simp [mlpCoordinate, h10, smul_eq_mul]
+    rw [hp]
+    exact hcoord 1
+  · have hp : slotPartial f 0 1 = (fun x => x 0 0) := by
+      funext x
+      rw [slotPartial, (hderiv x).fderiv]
+      simp [mlpCoordinate, h01, smul_eq_mul]
+    rw [hp]
+    exact hcoord 0
+
 theorem mlp_output_smooth (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin d → ℝ) :
     (mlpOutput H φ ξ).kernels SmoothKernel := by
-  sorry
+  have hact := mlp_activation_smooth hφ
+  have hpre : ∀ k (labels : Fin k → Fin H),
+      (preactivation φ ξ k labels).kernels SmoothKernel := by
+    intro k
+    induction k with
+    | zero =>
+      intro labels
+      exact ⟨mlp_dot_smooth ξ, fun _ => True.intro⟩
+    | succ k ih =>
+      intro labels
+      exact ⟨hact, fun _ => ih (fun j => labels j.castSucc)⟩
+  unfold mlpOutput Row.times Row.point
+  refine ⟨mlp_readout_smooth, ?_⟩
+  rw [Fin.forall_fin_two]
+  constructor
+  · simpa only [Matrix.cons_val_zero, Row.kernels] using True.intro
+  · simpa only [Matrix.cons_val_one, Row.kernels] using
+      (show SmoothKernel (fun z : Fin 1 → Fin 1 → ℝ => φ (z 0 0)) ∧
+        ∀ _ : Fin 1, (preactivation φ ξ H id).kernels SmoothKernel from
+        ⟨hact, fun _ => hpre H id⟩)
+
+/-- Smoothness supplies the PL bound at every nonlinear node of a row. -/
+private theorem kernels_pl_of_smooth {M V S : ℕ} :
+    (e : Row M V S) → e.kernels SmoothKernel → e.kernels KernelPL
+  | .vector _, _ => True.intro
+  | .scalar _, _ => True.intro
+  | .mul _ _ e, h => kernels_pl_of_smooth e h
+  | .outer _ es, h =>
+    ⟨smooth_kernel_pl h.1, fun j => kernels_pl_of_smooth (es j) (h.2 j)⟩
 
 theorem mlp_output_pl (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin d → ℝ) :
     (mlpOutput H φ ξ).kernels KernelPL := by
-  sorry
+  exact kernels_pl_of_smooth _ (mlp_output_smooth φ hφ ξ)
 
 /-- μP at any positive hidden depth, including time- and layer-dependent histories [thm:mulimit_MLP, TP4b:1254-1301,1324-1358]. -/
 theorem mlp_mu_limit.{w} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
