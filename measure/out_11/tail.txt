@@ -1,0 +1,40 @@
+tests/test_xarch_smoke.py::test_every_arm_trains[resnet-hyperp_spectral]
+tests/test_xarch_smoke.py::test_every_arm_trains[vit-sp]
+tests/test_xarch_smoke.py::test_every_arm_trains[vit-mup]
+tests/test_xarch_smoke.py::test_every_arm_trains[vit-hyperp]
+tests/test_xarch_smoke.py::test_every_arm_trains[vit-hyperp_spectral]
+tests/test_xarch_smoke.py::test_lora_keeps_the_base_frozen_and_puts_only_adapters_in_the_groups
+tests/test_xarch_smoke.py::test_lora_base_loads_from_a_plain_gpt_state
+tests/test_xarch_smoke.py::test_hyperp_arm_is_the_shipped_optimizer
+tests/test_xarch_smoke.py::test_cosine_schedule_warms_up_and_reaches_zero
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing[0.0]
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing[-1.0]
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing[inf]
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing[nan]
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonfinite_centre[inf]
+tests/test_xarch_smoke.py::test_transfer_sweep_rejects_nonfinite_centre[nan]
+tests/test_xarch_smoke.py::test_transfer_fine_grid_remains_distinct_and_extends_by_spacing
+
+lean skips: 0
+3531 tests collected in 3.45s
+=============================== warnings summary ===============================
+tests/test_tp_reference.py::test_mlp_rows_are_compares_at_a_small_limit[sgd]
+tests/test_frozen.py::test_engine_agrees_with_the_tp_limit[W_h1]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_streaming_writer_has_bounded_writes
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=24739) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_11/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 21
+=========================== short test summary info ============================
+FAILED tests/test_markers.py::test_every_slow_entry_names_an_existing_test - ...
+=========== 1 failed, 1124 passed, 7 warnings in 1014.17s (0:16:54) ============
