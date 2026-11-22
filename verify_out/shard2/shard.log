@@ -1,0 +1,84 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2671 items]
+
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+...................xxxxxx............................................... [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+........................................................................ [ 99%]
+.......                                                                  [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+=============================== warnings summary ===============================
+tests/test_tp_limit.py::test_fast_zero_tangents_keeps_values_shapes_and_the_reference_kernel
+tests/test_first_step_mhc.py::test_a_sinkhorn_mixing_of_copies_matches_the_executed_step[adam]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_claims_act_lower.py::test_pair_lower_on_symmetric_laws[silu-claim0-30.0]
+  /home/user/Tensor-Engine/tensor_engine/activations.py:443: RuntimeWarning: overflow encountered in exp
+    "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+500.02s call     tests/test_release_stage1_support.py::test_family_slopes_bound_every_directions_support[two reaches]
+294.88s call     tests/test_release_stage1_support.py::test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic[cycle]
+210.04s call     tests/test_release_stage1_calibration.py::test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family[cycle-llama]
+167.99s call     tests/test_release_stage1_support.py::test_coord_mixed_lack_of_fit_on_three_factor_atoms_against_an_exact_reference
+162.23s call     tests/test_frontier_replicas_kimi_k3_attnres_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-adam]
+132.09s call     tests/test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale[deep_normalized_alpha_half]
+123.64s call     tests/test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale[moe]
+117.48s call     tests/test_release_stage1_support.py::test_family_slopes_bound_every_directions_support[tie]
+116.69s call     tests/test_first_step_mhc.py::test_one_stream_hands_its_values_the_output_gradient_s_share[adam-multi_stream_1]
+114.31s call     tests/test_tp_limit.py::test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width[muon]
+114.22s call     tests/test_release_stage1_calibration.py::test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family[cycle-deepseek]
+112.82s call     tests/test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale[hdit]
+103.78s call     tests/test_first_step_mhc.py::test_one_stream_hands_its_values_the_output_gradient_s_share[adam-hyper_1]
+103.50s call     tests/test_first_step_mhc.py::test_one_stream_hands_its_values_the_output_gradient_s_share[sgd-multi_stream_1]
+103.21s call     tests/test_rule_findings_grid.py::test_grid_second_order_terms_change_only_the_logit_scale[moe_unnormalized]
+94.53s call     tests/test_first_step_mhc.py::test_one_stream_hands_its_values_the_output_gradient_s_share[sgd-hyper_1]
+80.10s call     tests/test_release_stage1_calibration.py::test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_decay[tie]
+79.97s call     tests/test_behaviour_dump.py::test_derivation_behaviour_matches_golden[moe]
+77.03s call     tests/test_release_stage1_support.py::test_certified_distance_is_at_most_each_sides_exact_distance[cycle]
+74.31s call     tests/test_derivation_grid.py::test_deriving_the_optimizers_in_turn_on_one_graph_equals_fresh_graphs[moe_unnormalized]
+=========== 2665 passed, 6 xfailed, 3 warnings in 2204.87s (0:36:44) ===========
