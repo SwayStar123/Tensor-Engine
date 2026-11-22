@@ -1,0 +1,307 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2739 items]
+
+........................................................................ [  2%]
+.........................F.............................................. [  5%]
+........................................................................ [  7%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+..................................................................x..... [ 36%]
+......................x................................................. [ 39%]
+.............................x.......................................... [ 42%]
+...x........x........................................................... [ 44%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+.....................F.................................................. [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+..............................................................x......... [ 97%]
+........................................................................ [ 99%]
+...                                                                      [100%]--write-file-times: unexpected failures ['tests/test_conformance.py::test_mlp_width[balanced-gaussian]', 'tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+______________________ test_mlp_width[balanced-gaussian] _______________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+opt = Chain(transform=Balanced(rank='auto', momentum=0.95, tau=0.001, iterations=11, side='in'), vectors=Elementwise(power=1...ory_class='fixed', moment='entry'), name='balanced', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+init_law = 'gaussian'
+
+    @pytest.mark.parametrize("opt, init_law", [(_reading(Chain(t)), "gaussian") for t in executed_transforms()]
+                             + [(_reading(DUAL), "gaussian"), (ADAM, "orthogonal"), (_reading(MUON), "orthogonal"),
+                                (_reading(Chain(Orthogonal(orthogonaliser="exact_polar"), "muon_exact_polar")),
+                                 "gaussian"),
+                                (ADAM, "uniform"), (SGD, "uniform")],
+                             ids=lambda v: getattr(v, "name", v))
+    def test_mlp_width(opt, init_law):
+        """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
+        DUAL's step is resolved per parameter (no bare executed instance).
+        The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
+        noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). No init law changes an exponent
+        (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
+        checks it is undetermined), so its biases start at unit scale."""
+        graph = mlp(zero_bias=not opt.transform.weight_relative)
+>       checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_conformance.py:224: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:915: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:775: in measure
+    lifted = rank_one_lifts(d, axis, first) if first is not None else {}
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/bounds.py:147: in rank_one_lifts
+    lift = _lift(name, r, optimizer, axis)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'W_in'
+r = ParamResult(param=Param(name='W_in', out_dims=(Dim(name='hidden', size=n, base_size=32),), in_dims=(Dim(name='in', siz...nt_support='columns', lookup_side='out', class_readout_side=None), structure='sign', grad_peak=None, eps_gradient=None)
+optimizer = Chain(transform=Balanced(rank='auto', momentum=0.95, tau=0.001, iterations=11, side='in'), vectors=Elementwise(power=1...ory_class='fixed', moment='entry'), name='balanced', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width'
+
+    def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
+        """``name``'s first-step lift at rank one (`rank_one_lifts`); None where the readings show none. Refuses a lift
+        they do not derive (a damping-regime change, a sign structure change, coupled L2)."""
+        one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one").first_step_probe()
+        fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
+        readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
+                    for opt in (one_optimizer, optimizer)]
+        damping = _damping_change(name, r, optimizer, one_optimizer, axis)
+        sign_change = readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1])
+        if damping is None and readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
+            return None         # the same action and entry: the rules already read the first step's rank
+        manifold = optimizer.manifold_for(r.param, r.geometry)
+        if manifold is not None and not manifold.rank_one_gain_from(optimizer.transform_for(r.param, r.geometry)):
+            raise UnsupportedMeasurementError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
+                             "rank-one gain certificate, and its rules read another rank; keep its stated step "
+                             "assumptions")
+    
+        def gain(opt, how, rank):
+            lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
+            if isinstance(lr, Undetermined):
+                raise UnsupportedMeasurementError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
+            return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
+        lift = gain(*readings[0]) - gain(*readings[1])
+        if lift == 0 and damping is None and not sign_change:
+            return None
+        if damping is not None:
+            raise UnsupportedMeasurementError(damping)
+        if sign_change:
+>           raise UnsupportedMeasurementError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
+                             "use's P_eff; its first-step lift is not derived")
+E           tensor_engine.errors.UnsupportedMeasurementError: W_in: a rank-one step changes its structure to or from sign, whose action reads the use's P_eff; its first-step lift is not derived
+
+tensor_engine/bounds.py:203: UnsupportedMeasurementError
+_________________ test_every_witness_row_reads_an_attains_role _________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_every_witness_row_reads_an_attains_role():
+        """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
+        positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""
+        from tests.test_claims_positivity import GRAPHS
+        from tensor_engine.model_zoo.models import dropout_attention, transformer
+        table = attainment.attains_table()
+        gaps = set()
+        for make in GRAPHS + [dropout_attention, transformer]:
+>           _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_generality_audit_lean.py:256: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/nondegeneracy.py:356: in witnesses
+    calls, builds = _capture(lambda: result.setdefault("d", run()))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/nondegeneracy.py:151: in _capture
+    calls = sc.capture(run)
+            ^^^^^^^^^^^^^^^
+tensor_engine/claims/solver_certificates.py:47: in capture
+    run()
+tensor_engine/nondegeneracy.py:356: in <lambda>
+    calls, builds = _capture(lambda: result.setdefault("d", run()))
+                                                            ^^^^^
+tests/test_generality_audit_lean.py:256: in <lambda>
+    _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2972: in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3272: in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3844: in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4053: in _derive
+    return held(False)
+           ^^^^^^^^^^^
+tensor_engine/solve.py:4045: in held
+    return _derived_propagation(
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6267: in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6146: in nothing_built
+    whole, _ = solved(step, Propagation())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6136: in solved
+    result = step(assumed[id(current)][1])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4038: in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4268: in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+tensor_engine/solve.py:4839: in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+tensor_engine/solve.py:5049: in _solve_rows
+    derivation = settle()
+                 ^^^^^^^^
+tensor_engine/solve.py:4980: in settle
+    derivation = solved()
+                 ^^^^^^^^
+tensor_engine/solve.py:4989: in solved
+    for v, x in attempt(axis).items():
+                ^^^^^^^^^^^^^
+tensor_engine/solve.py:4959: in attempt
+    return _solve_axis(rows, variables, order, axis, pins(axis), requested(axis))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2390: in _solve_axis
+    solution = _solve_axis_unlogged(rows, variables, order, axis, pinned, desiderata)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2483: in _solve_axis_unlogged
+    raise failure
+tensor_engine/solve.py:2467: in _solve_axis_unlogged
+    outcome = run()
+              ^^^^^
+tensor_engine/solve.py:2414: in run
+    result = _enforce(rows, variables, order, axis, pinned, desiderata)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/desiderata.py:342: in enforce
+    return split([], range(len(choices)))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+path = [], remaining = range(0, 16)
+search = <tensor_engine.desiderata.SearchRows object at 0x7ff3b08ab0d0>
+
+    def split(path, remaining, search=None):
+        nonlocal budget
+        budget -= 1
+        if budget < 0:
+            raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
+        if search is None:
+            index = {v: i for i, v in enumerate(variables)}
+            weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+            search = SearchRows(rows + plain, choices, index, weights)
+        solve_rows = search.rows_at(path)
+        point: list = []
+    
+        try:
+            # Check each completion, retaining only the certificates of the later replay.
+            emitted = None if solve._solve_certificates.get() is None else []
+            token = solve._solve_certificates.set(emitted)
+            try:
+                solution = solve._lexicographic_max(solve_rows, variables, order, axis, pinned, point, what)
+                completion = search.complete(path, remaining, order, pinned, solution, point)
+            finally:
+                solve._solve_certificates.reset(token)
+            if completion is not None:
+                if emitted is not None:
+                    (certificate,) = emitted
+                    certificate.point = completion
+                    problems = solve.verify_certificate(certificate)
+                    if problems:
+                        raise solve.CertificateValidationError(
+                            f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
+                return solution
+            alternatives = search.alternatives(remaining)
+            chosen = next((group for group in search.groups_left(alternatives)
+                           if not all(any(_value(form, point) <= 1e-9 for form, _ in alternatives[d])
+                                      for d in group)), None)
+        except solve.Infeasible:
+>           raise infeasible(path, solve_rows, remaining) from None
+E           tensor_engine.solve.Infeasible: [depth] no stable parameterization exists: every case of the stability and desiderata constraints is infeasible; conflicting rows: branches of push summed over depth stay within the stream's scale at init
+
+tensor_engine/desiderata.py:321: Infeasible
+=============================== warnings summary ===============================
+tests/test_copy_sum.py::test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train[sgd]
+tests/test_typed_refusals.py::test_fast_executor_and_limit_stages_refuse_with_a_reason[mlp-adam]
+tests/test_normalized_stream_transport.py::test_transport_measurement_measures_the_init_and_the_interpolated_adam_path
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_normalized_stream_transport.py::test_rotation_coupled_is_an_involution_that_rotates_the_later_init_path
+  /home/user/Tensor-Engine/tests/test_normalized_stream_transport.py:361: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return float(loss), [state.detach() for state in states], [u.reshape(-1) for u in cotangents]
+
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_worker_counts_produce_identical_output
+tests/test_release_preprocess.py::test_streaming_writer_has_bounded_writes
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=23771) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+3059.33s call     tests/test_tp_kappa_rescale_adam.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[adam]
+620.78s call     tests/test_fuzz_understate_held_out.py::test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds
+244.50s call     tests/test_tp_parity.py::test_a_gpt2_vocabulary_embedding_trains_a_step_without_a_weight_per_row
+233.57s call     tests/test_attend_gate.py::test_the_executed_statistic_concentrates_as_pinned[q_bias]
+165.98s call     tests/test_fuzz_understate_planted_controls.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[data_mean_clt]
+150.17s call     tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role
+132.00s call     tests/test_min_width_residual_tight.py::test_reported_width_holds_on_the_executed_residual_mlp_at_the_tight_setting[relu]
+86.60s call     tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[sgd-stability]
+85.14s call     tests/test_tp_reference.py::test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit[adam-stability]
+70.12s call     tests/test_conformance.py::test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule
+65.66s call     tests/test_conformance.py::test_frontend_grouped_softmax_node_map_conformance
+65.13s call     tests/test_typed_refusals.py::test_zoo_executor_and_limit_stages_refuse_with_a_reason[multi_stream-sgd]
+64.45s call     tests/test_conformance.py::test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule
+62.10s call     tests/test_grown_map.py::test_independent_update_on_a_contraction_is_refuted_as_its_operator_scale
+58.94s call     tests/test_conformance.py::test_declared_entry_floors_hold_on_every_executed_op
+55.92s setup    tests/test_hdit_transfer.py::test_the_real_derivation_passes_the_refusals_and_is_pinned_by_its_report
+55.42s call     tests/test_measurable.py::test_parameter_values_cover_every_copy_execution_draws[readout_stack]
+53.93s call     tests/test_tp_reference.py::test_gemmas_init_logits_agree_with_the_limit[sgd-hf_gemma]
+53.47s call     tests/test_fuzz_understate_planted_controls.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[broadcast_bias]
+52.69s call     tests/test_tp_reference.py::test_gemmas_init_logits_agree_with_the_limit[sgd-hf_gemma3]
+=========================== short test summary info ============================
+FAILED tests/test_conformance.py::test_mlp_width[balanced-gaussian] - tensor_...
+FAILED tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role
+====== 2 failed, 2731 passed, 6 xfailed, 9 warnings in 3554.30s (0:59:14) ======
