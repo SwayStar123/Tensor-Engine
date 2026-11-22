@@ -94,27 +94,34 @@ theorem wishart_program_power (k : ℕ) (N : Bool → ℕ)
     have htranspose (j : Fin (N false)) : run (2 * k + 2) (Fin.last (2 * k + 1)) j =
         A.conjTranspose.mulVec (fun l => run (2 * k + 1) (Fin.last (2 * k)) l) j := by
       rw [hlast]
-      simp only [VardimReal.next, ht₁, ite_true, hm₁, Programs.eg_of_lt,
-        Ops.linearT_apply, VardimReal.factor, hi₁,
+      simp only [VardimReal.next, ht₁, ite_true]
+      rw [Programs.eg, dif_pos (by exact j.isLt)]
+      simp only [Ops.linearT_apply, VardimReal.factor, hi₁,
         Matrix.mulVec, dotProduct, Matrix.conjTranspose_apply, star_trivial, A,
         Matrix.smul_apply, smul_eq_mul, Matrix.of_apply]
       change (∑ l : Fin (N true), run (2 * k + 1) (Fin.last (2 * k)) l * G l j) *
           (1 / Real.sqrt (N false)) = _
       rw [one_div, Finset.sum_mul]
-      exact Finset.sum_congr rfl fun l _ => by ring
+      exact Finset.sum_congr rfl fun l _ => by
+        change _ = (Real.sqrt (N false))⁻¹ * G l j * run (2 * k + 1) (Fin.last (2 * k)) l
+        ring
     have hforward (j : Fin (N true)) : run (2 * k + 3) (Fin.last (2 * k + 2)) j =
         A.mulVec (fun l => run (2 * k + 2) (Fin.last (2 * k + 1)) l) j := by
       rw [hlast]
-      simp only [VardimReal.next, ht₂, Bool.false_eq_true, ite_false, hm₂, Programs.eg_of_lt,
-        Ops.linear_apply, VardimReal.factor, hi₂, Matrix.mulVec,
+      simp only [VardimReal.next, ht₂, Bool.false_eq_true, ite_false]
+      rw [Programs.eg, dif_pos (by exact j.isLt)]
+      simp only [Ops.linear_apply, VardimReal.factor, hi₂, Matrix.mulVec,
         dotProduct, A, Matrix.smul_apply, smul_eq_mul, Matrix.of_apply]
       change (∑ l : Fin (N false), G j l * run (2 * k + 2) (Fin.last (2 * k + 1)) l) *
           (1 / Real.sqrt (N false)) = _
       rw [one_div, Finset.sum_mul]
-      exact Finset.sum_congr rfl fun l _ => by ring
+      exact Finset.sum_congr rfl fun l _ => by
+        change _ = (Real.sqrt (N false))⁻¹ * G j l * run (2 * k + 2) (Fin.last (2 * k + 1)) l
+        ring
     rw [show 2 * (k + 1) = 2 * k + 2 by omega, hforward, funext htranspose, Matrix.mulVec_mulVec]
     change (wishart G).mulVec (fun j => run (2 * k + 1) (Fin.last (2 * k)) j) i = _
-    rw [funext ih, Matrix.mulVec_mulVec, pow_succ']
+    rw [pow_succ', ← Matrix.mulVec_mulVec]
+    exact congrArg (fun v => (wishart G).mulVec v i) (funext ih)
 
 variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {m : ℕ → ℕ}
 
@@ -143,9 +150,10 @@ private theorem wishartBlocks_law (N : Bool → ℕ) :
   have he : MeasurePreserving e (VardimReal.law wishartProgram N)
       (Measure.pi fun w : Fin 2 => Programs.stdG (B w)) := by
     refine ⟨e.measurable, ?_⟩
-    simpa only [Measure.infinitePi_eq_pi] using
-      (Measure.infinitePi_map_piCurry
-        (fun (w : Fin 2) (_ : B w) => ProbabilityTheory.gaussianReal 0 1))
+    have h := Measure.infinitePi_map_piCurry
+      (fun (w : Fin 2) (_ : B w) => ProbabilityTheory.gaussianReal 0 1)
+    simp only [Measure.infinitePi_eq_pi] at h
+    exact h
   exact (measurePreserving_piFinTwo (fun w : Fin 2 => Programs.stdG (B w))).comp he
 
 /-- The seed register is the fan-in normalized matrix-on-ones encoding of the probe. -/
@@ -166,23 +174,28 @@ private theorem condExp_prod_fst {Ξ : Type*} [MeasurableSpace Ξ]
     (hF : Measurable F) (hi : Integrable F (P.prod Q)) :
     condExp (MeasurableSpace.comap Prod.fst ‹MeasurableSpace Ω›) (P.prod Q) F =ᵐ[P.prod Q]
       fun w => ∫ z, F (w.1, z) ∂Q := by
-  let B := MeasurableSpace.comap (Prod.fst : Ω × Ξ → Ω) ‹MeasurableSpace Ω›
-  let g (ω : Ω) := ∫ z, F (ω, z) ∂Q
-  have hB : B ≤ ‹MeasurableSpace (Ω × Ξ)› := measurable_iff_comap_le.mp measurable_fst
-  have hg : StronglyMeasurable g := hF.stronglyMeasurable.integral_prod_right'
-  have hgi : Integrable (g ∘ Prod.fst) (P.prod Q) :=
-    hi.integral_prod_right.comp_measurePreserving measurePreserving_fst
-  have hm : @Measurable (Ω × Ξ) Ω B ‹MeasurableSpace Ω› Prod.fst := Measurable.of_comap_le le_rfl
-  change condExp B (P.prod Q) F =ᵐ[P.prod Q] g ∘ Prod.fst
-  refine (ae_eq_condExp_of_forall_setIntegral_eq hB hi
-    (fun s _ _ => hgi.integrableOn) ?_ (hg.measurable.comp hm).stronglyMeasurable.aestronglyMeasurable).symm
-  intro s hs _
-  obtain ⟨t, _, rfl⟩ := hs
-  have ht : Prod.fst ⁻¹' t = Set.prod t (Set.univ : Set Ξ) := by
-    ext w
+  let g : Ω → ℝ := fun x => ∫ z, F (x, z) ∂Q
+  have hfst : @Measurable (Ω × Ξ) Ω (MeasurableSpace.comap Prod.fst ‹MeasurableSpace Ω›) _
+      Prod.fst := by
+    intro s hs
+    exact ⟨s, hs, rfl⟩
+  have hg : Integrable (g ∘ Prod.fst) (P.prod Q) :=
+    measurePreserving_fst.integrable_comp_of_integrable hi.integral_prod_left
+  refine (ae_eq_condExp_of_forall_setIntegral_eq measurable_fst.comap_le hi
+    (fun _ _ _ => hg.integrableOn) ?_
+    ((hF.stronglyMeasurable.integral_prod_right').comp_measurable hfst).aestronglyMeasurable).symm
+  rintro _ ⟨s, _, rfl⟩ _
+  have hs : (Prod.fst : Ω × Ξ → Ω) ⁻¹' s = s ×ˢ (Set.univ : Set Ξ) := by
+    ext q
     simp
-  rw [ht, setIntegral_prod _ hgi.integrableOn, setIntegral_prod _ hi.integrableOn]
-  simp only [Measure.restrict_univ, Function.comp_apply, integral_const, probReal_univ, one_smul]
+  have hi' : Integrable F ((P.restrict s).prod Q) := by
+    rw [Measure.restrict_prod_eq_prod_univ]
+    exact hi.integrableOn
+  have hg' : Integrable (g ∘ Prod.fst) ((P.restrict s).prod Q) := by
+    rw [Measure.restrict_prod_eq_prod_univ]
+    exact hg.integrableOn
+  rw [hs, ← Measure.restrict_prod_eq_prod_univ, integral_prod _ hg', integral_prod _ hi']
+  simp only [Function.comp_apply, integral_const, probReal_univ, one_smul, g]
 
 /-- The row-class conditional mean in the proportional VarDim master theorem [MP:37–51]. -/
 theorem wishart_trace_to_program (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ) (k : ℕ) :
@@ -196,6 +209,7 @@ theorem wishart_trace_to_program (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ)
       simpa only [add_zero] using hc.add (tendsto_const_div_atTop_nhds_zero_nat (1 : ℝ))
     refine hs.congr' ((eventually_gt_atTop (0 : ℕ)).mono fun n hn => ?_)
     have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+    show 1 + 1 / (n : ℝ) = ((n + 1 : ℕ) : ℝ) / n
     rw [Nat.cast_add, Nat.cast_one, add_div, div_self hn']
   have hn (c : Bool) : Tendsto (fun n => (N n c : ℝ) / n) atTop (𝓝 (r c)) := by
     cases c
@@ -250,6 +264,7 @@ theorem wishart_trace_to_program (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ)
     have hv : (fun i : Fin (m n) => run 1 0 i) = probe n (q n) := by
       funext i
       rw [show run 1 0 i = _ from wishart_seed (N n) w i, hb]
+      rfl
     have hc₀ : wishartProgram.outputClass 0 = true := rfl
     have hcₖ : wishartProgram.outputClass (2 * k) = true := by
       have hz : 2 * k % 2 = 0 := by omega
@@ -268,6 +283,8 @@ theorem wishart_trace_to_program (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ)
     rw [hraw, hv] at hpower
     simp only [f, VardimReal.history, Fin.val_zero, Fin.val_last, hc₀, hcₖ, if_pos rfl]
     rw [hfirst, congrFun hv i, hpower]
+    simp only [if_true]
+    rfl
   have hmean (n : ℕ) (ω : Ω) :
       (∫ q, D.average f n (W n (ω, q)) ∂Q) = normalizedTrace (A n ω) := by
     have hg : Measurable (g n ω) := by
@@ -281,9 +298,7 @@ theorem wishart_trace_to_program (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ)
         exact (integral_map (hprobe n).aemeasurable
           hg.stronglyMeasurable.aestronglyMeasurable).symm
       _ = _ := gaussian_probe_trace (A n ω)
-  let B := MeasurableSpace.comap (Prod.fst : Ω × Ξ → Ω) ‹MeasurableSpace Ω›
-  have hB : B ≤ ‹MeasurableSpace (Ω × Ξ)› := measurable_iff_comap_le.mp measurable_fst
-  have hcond (n : ℕ) : condExp B (P.prod Q) (D.average f n ∘ W n) =ᵐ[P.prod Q]
+  have hcond (n : ℕ) : condExp (MeasurableSpace.comap (Prod.fst : Ω × Ξ → Ω) ‹MeasurableSpace Ω›) (P.prod Q) (D.average f n ∘ W n) =ᵐ[P.prod Q]
       fun w => normalizedTrace (A n w.1) := by
     have hm : Measurable (D.average f n) := by
       unfold ProgramsModes.RowModel.average
@@ -293,19 +308,20 @@ theorem wishart_trace_to_program (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ)
       have hirow : D.IntegrableRows := ProgramsModes.historyRows_integrable hp true
       unfold ProgramsModes.RowModel.average
       exact (integrable_finsetSum _ fun i _ => hirow f 1 1 hf n i).div_const _
-    exact (condExp_prod_fst Q (hm.comp (hW n).measurable) (hi.comp_measurePreserving (hW n))).trans
+    exact (condExp_prod_fst Q (hm.comp (hW n).measurable) ((hW n).integrable_comp_of_integrable hi)).trans
       (Eventually.of_forall fun w => hmean n w.1)
   have hall := ae_all_iff.mpr hcond
   have hAS : ∀ᵐ w ∂P.prod Q, Tendsto (fun n => normalizedTrace (A n w.1)) atTop
       (𝓝 (wishartLimit ρ k)) := by
-    filter_upwards [modes.conditionalAS f 1 1 hf (P.prod Q) W hW (fun _ => B) (fun _ => hB),
+    filter_upwards [modes.conditionalAS f 1 1 hf (P.prod Q) W hW (fun _ => (MeasurableSpace.comap (Prod.fst : Ω × Ξ → Ω) ‹MeasurableSpace Ω›))
+      (fun _ => measurable_fst.comap_le),
       hall] with w hlim he
     exact hlim.congr he
   rw [ASLimit, ae_iff]
   rw [ae_iff] at hAS
   let bad : Set Ω := {ω | ¬ Tendsto (fun n => normalizedTrace (A n ω)) atTop (𝓝 (wishartLimit ρ k))}
   change (P.prod Q) {w : Ω × Ξ | w.1 ∈ bad} = 0 at hAS
-  have hbad : {w : Ω × Ξ | w.1 ∈ bad} = Set.prod bad (Set.univ : Set Ξ) := by
+  have hbad : {w : Ω × Ξ | w.1 ∈ bad} = bad ×ˢ (Set.univ : Set Ξ) := by
     ext w
     simp
   rw [hbad, Measure.prod_prod, measure_univ, mul_one] at hAS
@@ -370,7 +386,8 @@ private lemma wishartHatCoeff_lt (ρ : ℝ) {t s : ℕ} (h : s < t) :
 /-- Group consecutive transposed and forward uses. -/
 private lemma wishart_pairs (g : ℕ → ℝ) (i : ℕ) :
     (∑ r : Fin (2 * i), g r) = ∑ j : Fin i, (g (2 * j.val) + g (2 * j.val + 1)) := by
-  simpa [Nat.mul_comm, Fin.sum_univ_two] using Programs.GenX.MuonBatch.sum_fin_blocks g 2 i
+  rw [show 2 * i = i * 2 from Nat.mul_comm 2 i, Programs.GenX.MuonBatch.sum_fin_blocks g 2 i]
+  simp [Nat.mul_comm, Fin.sum_univ_two]
 
 /-- Restricting the formal expansion to each orientation yields the two TP3 recurrences. -/
 private lemma wishartHatCoeff_recurrence (ρ : ℝ) :
@@ -383,6 +400,7 @@ private lemma wishartHatCoeff_recurrence (ρ : ℝ) :
   · simp [wishartHatCoeff_top]
   · simp [wishartHatCoeff_top]
   · intro i l hl
+    beta_reduce
     let g (r : ℕ) := if (S).reverse (2 * i) r then
       (S).hatScale (wishartRatio ρ) (2 * i) * c (2 * i - 1) r * c (r - 1) (2 * l) else 0
     rw [wishartHatCoeff_lt ρ (show 2 * l < 2 * i by omega)]
@@ -404,6 +422,7 @@ private lemma wishartHatCoeff_recurrence (ρ : ℝ) :
     · rw [if_pos h, mul_comm]
     · rw [if_neg h, off (show 2 * j.val < 2 * l by omega), mul_zero]
   · intro i l hp hl
+    beta_reduce
     let t := 2 * i - 1
     let g (r : ℕ) := if (S).reverse t r then
       (S).hatScale (wishartRatio ρ) t * c (t - 1) r * c (r - 1) (2 * l - 1) else 0
@@ -471,6 +490,7 @@ private lemma wishart_previous {T : ℕ} (ρ : ℝ) (r : Fin T) (hr : 0 < r.val)
     change 1 * (S).feedbackRow (wishartRatio ρ) T ((S).inputClass (n + 1)) h _ =
       (S).feedbackRow (wishartRatio ρ) T ((S).outputClass n) h _
     rw [one_mul, hc]
+    rfl
 
 /-- Discard the zero coefficients beyond the prefix used in a derivative. -/
 private lemma wishart_prefix {n T : ℕ} (ρ : ℝ) (hn : n + 1 ≤ T) (h : Fin T → ℝ) :
@@ -489,7 +509,8 @@ private lemma wishart_expand_succ {T n : ℕ} (ρ : ℝ) (hk : n + 1 < T) (h : F
       ∑ r : Fin (n + 1), if (S).reverse (n + 1) r then
         (S).hatScale (wishartRatio ρ) (n + 1) * wishartHatCoeff ρ n r *
           (∑ s : Fin T, wishartHatCoeff ρ (r.val - 1) s * h s) else 0 := by
-  have he (s : Fin T) : s.val = n + 1 ↔ s = ⟨n + 1, hk⟩ := Fin.ext_iff.symm
+  have he (s : Fin T) : s.val = n + 1 ↔ s = ⟨n + 1, hk⟩ := by
+    rw [Fin.ext_iff]
   have seed : (∑ s : Fin T, (if s.val = n + 1 then (1 : ℝ) else 0) * h s) =
       h ⟨n + 1, hk⟩ := by simp [he, ite_mul]
   simp_rw [wishartHatCoeff.eq_2, add_mul, Finset.sum_mul]
@@ -517,14 +538,15 @@ private lemma wishart_row_expansion {ρ : ℝ} (hρ : 0 < ρ) {T : ℕ} (t : Fin
       apply ae_of_all
       intro h
       have eq0 := feedback_dot_fit S R (wishart_regular T) pos (⟨0, ht⟩ : Fin T) h
-      have he (s : Fin T) : s.val = 0 ↔ s = ⟨0, ht⟩ := Fin.ext_iff.symm
+      have he (s : Fin T) : s.val = 0 ↔ s = ⟨0, ht⟩ := by
+        rw [Fin.ext_iff]
       simpa [Spec.feedbackDot, wishartHatCoeff, he, ite_mul, sub_eq_zero] using eq0
     | succ n =>
       let k : Fin T := ⟨n + 1, ht⟩
       let e : Fin (n + 1) → Fin T := Fin.castLE ht.le
       let L : (Fin (n + 1) → ℝ) →L[ℝ] ℝ :=
         ∑ j : Fin (n + 1), wishartHatCoeff ρ n j • ContinuousLinearMap.proj j
-      have applyL (u : Fin (n + 1) → ℝ) : L u = ∑ j, wishartHatCoeff ρ n j * u j := by
+      have applyL (u : Fin (n + 1) → ℝ) : L u = ∑ j : Fin (n + 1), wishartHatCoeff ρ n j * u j := by
         simp [L, ContinuousLinearMap.sum_apply, smul_eq_mul]
       have basis (j : Fin (n + 1)) : L (Pi.single j 1) = wishartHatCoeff ρ n j := by
         simp [applyL, Pi.single_apply, mul_ite]
@@ -556,8 +578,10 @@ private lemma wishart_row_expansion {ρ : ℝ} (hρ : 0 < ρ) {T : ℕ} (t : Fin
       apply sub_eq_iff_eq_add.mp
       refine hdot.trans (Finset.sum_congr rfl fun j _ => ?_)
       by_cases hr : (S).reverse k j
-      · simpa only [if_pos hr, partialHat, hist j hr]
-      · simp only [if_neg hr]
+      · rw [if_pos hr, partialHat, if_pos hr]
+        exact congrArg (fun x => _ * x) (hist j hr)
+      · rw [if_neg hr]
+        exact (if_neg hr).symm
 
 theorem wishart_limit_coefficients {ρ : ℝ} (hρ : 0 < ρ) :
     ∃ a b, WishartRecurrence ρ a b ∧ ∀ k, wishartLimit ρ k = a k 0 := by
@@ -578,7 +602,13 @@ theorem wishart_limit_coefficients {ρ : ℝ} (hρ : 0 < ρ) :
     simp [t, Spec.outputClass, wishartProgram, show (2 * k) % 2 ≠ 1 by omega]
   have probe (h : EuclideanSpace ℝ (Fin T)) : (S).feedbackRow R T true h z = h z := by
     have eq0 := feedback_dot_fit S R (wishart_regular T) pos z h
-    simpa [Spec.feedbackDot, z, T, Spec.outputClass, wishartProgram, sub_eq_zero] using eq0
+    have hz : (S).outputClass (z : ℕ) = true := rfl
+    simp only [Spec.feedbackDot, hz] at eq0
+    have hnone (i : Fin (z : ℕ)) : False := by
+      have hi := i.isLt
+      simp [z] at hi
+    rw [Finset.sum_eq_zero fun i _ => (hnone i).elim, sub_eq_zero] at eq0
+    exact eq0
   have cov (s : Fin T) : (∫ h, h z * h s ∂ν) = if s = z then 1 else 0 := by
     rw [TransposeBounds.integral_coord_mul
       (((S).freeze ((S).alpha R)).stage_posSemidef R ((wishart_regular T).freeze_pl _) pos le_rfl),
@@ -607,6 +637,7 @@ theorem wishart_limit_coefficients {ρ : ℝ} (hρ : 0 < ρ) :
         ((TransposeBounds.memLp_coord z).integrable_mul (TransposeBounds.memLp_coord s)).const_mul
           (wishartHatCoeff ρ t s)]
       simp_rw [integral_const_mul]
+      rfl
     _ = _ := by simp [cov, mul_ite, z, t]
 
 end WishartHats
@@ -681,7 +712,8 @@ private lemma narayana_kernel_coeff (ρ : ℝ) (k : ℕ) :
         ring
   simp only [mul_pow, coeff_mul, Finset.Nat.sum_antidiagonal_eq_sum_range_succ, scaled,
     coeff_one_add_X_pow, narayanaMoment, Nat.succ_ne_zero, if_false, Nat.cast_succ, Finset.mul_sum]
-  rw [← Fin.sum_univ_eq_sum_range]
+  rw [Finset.Nat.sum_antidiagonal_eq_sum_range_succ
+    (fun a b => ((k + 1).choose a : ℝ) * ρ ^ a * ((k + 1).choose b)), ← Fin.sum_univ_eq_sum_range]
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [show k - j.val = (k + 1) - (j.val + 1) by omega,
     Nat.choose_symm (show j.val + 1 ≤ k + 1 by omega)]
@@ -715,7 +747,8 @@ theorem narayana_convolution (ρ : ℝ) (k : ℕ) :
     | zero => simp [Y, narayanaTail]
     | succ n =>
       rw [PowerSeries.coeff_succ_X_mul, PowerSeries.coeff_mul,
-        Finset.Nat.sum_antidiagonal_eq_sum_range_succ, ← Fin.sum_univ_eq_sum_range]
+        Finset.Nat.sum_antidiagonal_eq_sum_range_succ (fun a b => PowerSeries.coeff a (1 + Y) *
+          PowerSeries.coeff b (1 + PowerSeries.C ρ * Y)), ← Fin.sum_univ_eq_sum_range]
       simp only [Y, PowerSeries.coeff_mk, map_add, PowerSeries.coeff_one, PowerSeries.coeff_C_mul]
       rw [narayanaTail]
   have positive (n : ℕ) : narayanaTail ρ (n + 1) = narayanaMoment ρ (n + 1) := by
@@ -769,7 +802,9 @@ theorem wishart_coefficients_narayana {ρ : ℝ} {a b} (h : WishartRecurrence ρ
         ih (u - v) hu u v hv rfl
       have shift (f : ℕ → ℝ) :
           (∑ t : Fin x, if l ≤ t.val then f t.val else 0) =
-            ∑ t : Fin (k + 1), f (l + t.val) := by simpa only [hx] using tail l (k + 1) f
+            ∑ t : Fin (k + 1), f (l + t.val) := by
+              rw [hx]
+              exact tail l (k + 1) f
       constructor
       · rw [h.2.1 x l (by omega), shift (fun r => a r l * b x (r + 1)), narayana_convolution ρ k]
         refine Finset.sum_congr rfl fun t _ => ?_
@@ -859,7 +894,7 @@ private lemma angular_mass {s : ℝ} (hs : 0 < s) (hs₁ : s ≤ 1) :
           (((Real.hasDerivAt_cos t).const_mul s).const_sub 1) (hd t).ne' using 1
         field_simp [(hd t).ne'] <;> ring_nf <;> simp only [hsin₂] <;> ring
       have dat : HasDerivAt (fun x => Real.arctan (u x)) ((s * Real.cos t - s ^ 2) / D) t := by
-        convert (Real.hasDerivAt_arctan (u t)).comp t du using 1
+        convert du.arctan using 1
         rw [hrat]
         field_simp [hD.ne', (hd t).ne'] <;> ring
       have hv : angularDensity s t = 2 / Real.pi * (Real.cos t / (2 * s) + 1 / 2 -
@@ -873,9 +908,13 @@ private lemma angular_mass {s : ℝ} (hs : 0 < s) (hs₁ : s ≤ 1) :
   · refine ⟨fun t => (t + Real.sin t) / Real.pi, by fun_prop, ?_, ?_⟩
     · simp [Real.pi_ne_zero]
     · intro t ht
-      convert ((hasDerivAt_id t).add (Real.hasDerivAt_sin t)).div_const Real.pi using 1
+      convert ((hasDerivAt_id' t).add (Real.hasDerivAt_sin t)).div_const Real.pi using 1
       unfold angularDensity
-      field_simp [Real.pi_ne_zero, (hpos t ht).ne'] <;> nlinarith [Real.sin_sq_add_cos_sq t]
+      have hp : 0 < 2 - 2 * Real.cos t := by linarith [hpos t ht]
+      rw [show (1 : ℝ) + 1 ^ 2 - 2 * 1 * Real.cos t = 2 - 2 * Real.cos t by ring,
+        div_eq_iff hp.ne']
+      field_simp
+      linear_combination Real.sin_sq_add_cos_sq t
 
 /-- The continuous mass for s > 1 follows by factoring s² out of the angular denominator. -/
 private lemma angular_mass_all {s : ℝ} (hs : 0 < s) :
@@ -978,7 +1017,7 @@ theorem marchenkoPastur_compact {ρ : ℝ} (h : 0 < ρ) : CompactLaw (marchenkoP
   · refine ⟨b, ?_⟩
     change ∀ᵐ x ∂(ENNReal.ofReal (1 - ρ⁻¹) • Measure.dirac 0 + volume.withDensity g), |x| ≤ b
     refine ae_add_measure_iff.2 ⟨?_, ?_⟩
-    · apply ae_smul_measure
+    · refine Measure.ae_smul_measure ?_ _
       rw [ae_dirac_eq]
       change |(0 : ℝ)| ≤ b
       simpa only [abs_zero] using sq_nonneg (1 + s)
@@ -1038,7 +1077,8 @@ theorem marchenkoPastur_tilt {ρ : ℝ} (h : 0 < ρ) (k : ℕ) :
     by_cases hx : x = 0
     · subst x
       have h₀ : (0 : ℝ) ∉ Ioo a b := fun hx => (sq_nonneg (1 - s)).not_gt hx.1
-      simp [d, f, r, edge_sqrt_zero hab h₀]
+      have hr₀ : r 0 = 0 := edge_sqrt_zero hab h₀
+      simp [d, f, hr₀]
     · dsimp only [d, f]
       rw [pow_succ]
       field_simp [Real.pi_ne_zero, h.ne', hx] <;> ring
@@ -1050,7 +1090,7 @@ theorem marchenkoPastur_tilt {ρ : ℝ} (h : 0 < ρ) (k : ℕ) :
   have hud (y : ℝ) : HasDerivAt u s y := by
     simpa [u] using ((hasDerivAt_id y).const_mul s).const_add (1 + ρ)
   have hsubst := integral_image_eq_integral_abs_deriv_smul (s := (univ : Set ℝ)) (f' := fun _ => s)
-    measurableSet_univ (fun y _ => (hud y).hasDerivWithinAt)
+    MeasurableSet.univ (fun y _ => (hud y).hasDerivWithinAt)
     (show InjOn u univ from fun x _ y _ he => by
       have he' : 1 + ρ + s * x = 1 + ρ + s * y := he
       exact mul_left_cancel₀ hs.ne' (add_left_cancel he')) f
@@ -1245,7 +1285,7 @@ theorem wishart_column_normalization (X : RectDraw P (fun n => 2 * (n + 1))) :
     rw [Nat.cast_mul, Nat.cast_ofNat]
     field_simp [hn] <;> ring
   have haspect : Aspect (fun n => 2 * (n + 1)) 2 :=
-    ⟨fun n => by omega, by norm_num,
+    ⟨fun n => by show 0 < 2 * (n + 1); omega, by norm_num,
       tendsto_const_nhds.congr' (Eventually.of_forall fun n => (hratio n).symm)⟩
   have hmoment : narayanaMoment 2 1 = 1 := by
     norm_num [narayanaMoment, Fin.sum_univ_one]
