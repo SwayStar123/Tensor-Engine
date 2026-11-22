@@ -1070,7 +1070,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   `cdc_plus_master_real_ratios` (`netsor_plus_master_vardim_real_feedback_pl`): jointly PL feedback of any degree, PL
   tests of any degree, prob. and every Lʳ at every real ratio vector, no rank hypothesis; from Prop 9
   (`uniform_moments_feedback` uses `ClipMom.profile_moment_tables` on balanced profiles), Lemma 11 (`rowGap_sq_le`)
-  and Prop 12 (`executed_frozen_gap`). In `cdc_plus_real_ratio_witness` the degree-3 moment map u⁴ gives different
+  and Prop 12 (`executed_frozen_gap`). Truncation uses `ClipMom.mean_square_col_gap`. The separate Lemma 8 proof
+  in `VardimPL/ClipGap` and `VardimPL/ClipError` supplies the exact `clipErr` coefficient for
+  `prefix_clipping_error_from_predecessor_moments`. The profile bound includes the input amplitude and can require
+  predecessor moments above order `clipExp p β`. In `cdc_plus_real_ratio_witness` the degree-3 moment map u⁴ gives different
   limits at (√2, 1) and (1, 1). Open: ε-free
   norms (P71 Thm 2 / Prop 13, in prob. at a fixed ratio; Props 15–17 refute more). G9b (P72): forward-only,
   P(dev ≥ ε) ≤ C (min_c n_c)^-s uniformly over all profiles; a.s. under Σ_m N(m)^-s < ∞ (P72 Thm 1(3), BC I =

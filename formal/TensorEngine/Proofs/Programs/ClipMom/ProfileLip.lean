@@ -1,3 +1,4 @@
+/- Coordinate moment estimates for bounded Lipschitz runs under the rectangular Gaussian law. -/
 import TensorEngine.Proofs.Programs.ClipMom.Profile
 import TensorEngine.Proofs.VardimPL.LipMoments
 

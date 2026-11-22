@@ -1,3 +1,4 @@
+/- Execution, seed sensitivity and clipping-gap propagation on balanced width profiles. -/
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.StableDegree.Moments.Alg
 import TensorEngine.Proofs.VardimPL.Energy

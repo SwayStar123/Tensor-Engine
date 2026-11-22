@@ -4,7 +4,8 @@
    moments of every natural order, and every scalar moment uniform absolute moments, over every balanced profile;
    no rank hypothesis. ClipMom supplies the vector table for the whole family. Jensen's bound (4.23) gives
    the scalar table, and dropping the unread moment maps gives the moment-free theorem. -/
-import TensorEngine.Proofs.Programs.ClipMom.Feedback
+import TensorEngine.Proofs.Programs.ClipMom.FeedbackMoments
+import TensorEngine.Proofs.Programs.Univ.Markov
 import TensorEngine.Proofs.VardimPL.Witness
 
 open MeasureTheory Finset
@@ -13,26 +14,6 @@ open scoped ENNReal
 noncomputable section
 
 namespace TensorEngine.VardimReal
-
-/-- The step's moment bound: the layer cake at `a = p k + 1`, `β = (k + 1) p + a (q + 1)`. -/
-def plMoment (R J B L : ℝ) (p : ℕ) (Mo Ms : ℕ → ℕ → ℝ) (k q : ℕ) : ℝ :=
-  1 + 2 ^ (4 * q) * (lipMoment R J B (2 * q) k * ((1 + Real.sqrt R * L) * 3 ^ p) ^ k) ^ (4 * q) +
-    4 * q / 3 * clipErr R J L p Mo Ms k ((k + 1) * p + (p * k + 1) * (q + 1))
-
-/-- P71 (4.23): the bound on a scalar's `q`-th absolute moment. -/
-def scalarMoment (B L : ℝ) (p : ℕ) (Mo Ms : ℕ → ℕ → ℝ) (b q : ℕ) : ℝ :=
-  (B + L) ^ q * budgetBound Mo Ms b ((p + 1) * q)
-
-/-- A nonnegative measurable function with `∫⁻ ≤ c`, `c ≥ 0`, is integrable with integral at most `c`. -/
-theorem integrable_integral_le {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {f : Ω → ℝ}
-    {c : ℝ} (hf : Measurable f) (hf0 : ∀ ω, 0 ≤ f ω) (hc : 0 ≤ c)
-    (h : ∫⁻ ω, ENNReal.ofReal (f ω) ∂μ ≤ ENNReal.ofReal c) :
-    Integrable f μ ∧ ∫ ω, f ω ∂μ ≤ c := by
-  have hnn : 0 ≤ᵐ[μ] f := ae_of_all _ hf0
-  refine ⟨⟨hf.aestronglyMeasurable,
-    (hasFiniteIntegral_iff_ofReal hnn).2 (h.trans_lt ENNReal.ofReal_lt_top)⟩, ?_⟩
-  rw [integral_eq_lintegral_of_nonneg_ae hnn hf.aestronglyMeasurable]
-  exact ENNReal.toReal_le_of_le_ofReal hc h
 
 variable {C : Type} [DecidableEq C] {T : ℕ} {L B R : ℝ} {p : ℕ}
 
@@ -109,18 +90,6 @@ private theorem abs_moment_of_ceil {Ω : Type*} [MeasurableSpace Ω] {μ : Measu
   rw [integral_add (integrable_const 1) hi, integral_const, probReal_univ, one_smul]
   exact add_le_add le_rfl hle
 
-/-- P71 (1.2) for every nonnegative real order on the entire balanced width box. -/
-theorem uniform_scalar_moments_feedback_real {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
-    (P : FeedbackPLProgram S T L p) :
-    ∃ M : ℕ → ℝ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ b < T, ∀ q : ℝ, 0 ≤ q →
-      Integrable (fun W => |outMoment S N W b| ^ q) (law S N) ∧
-        ∫ W, |outMoment S N W b| ^ q ∂law S N ≤ M b q := by
-  obtain ⟨M, hM⟩ := uniform_scalar_moments_feedback (R := R) S P
-  refine ⟨fun b q => 1 + M b ⌈q⌉₊, fun N ν hB b hb q hq => ?_⟩
-  obtain ⟨hi, hle⟩ := hM N ν hB b hb ⌈q⌉₊
-  have hc := continuous_outMoment_of N (fun _ hj => P.continuous_input hj) (fun _ hj => P.continuous_moment hj) hb
-  exact abs_moment_of_ceil hc.measurable hq hi hle
-
 /-- P71 Proposition 9 per coordinate and for real orders: every executed coordinate has `E|h_i^k|^q` bounded
     uniformly over all balanced profiles, `q ≥ 0` real; a class's coordinates are exchangeable, so each one's
     moment is the expected class average. -/
@@ -186,7 +155,6 @@ end TensorEngine.VardimReal
 #print axioms TensorEngine.VardimReal.uniform_moments_family
 #print axioms TensorEngine.VardimReal.uniform_moments_feedback
 #print axioms TensorEngine.VardimReal.uniform_scalar_moments_feedback
-#print axioms TensorEngine.VardimReal.uniform_scalar_moments_feedback_real
 #print axioms TensorEngine.VardimReal.uniform_coord_moments_feedback
 #print axioms TensorEngine.VardimReal.uniform_moments_pl
 #print axioms TensorEngine.VardimReal.swiglu_uniform_moments

@@ -1,4 +1,6 @@
+/- Uniform column moments on balanced profiles by P71 adaptive clipping. -/
 import TensorEngine.Proofs.Programs.ClipMom.Gap
+import TensorEngine.Proofs.Programs.ClipMom.ProfileLip
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.VardimPL.LayerCake
 
@@ -19,6 +21,16 @@ variable {I : Type*} {C : Type} {S : I → Spec C} {N : I → C → ℕ} {ν : I
 def PrefixBounds (F : (t : I) → ProfileRun (S t) (N t)) (k : ℕ) (M : ℕ → ℕ → ℝ) : Prop :=
   ∀ t b, b < k → ∀ q, ∫⁻ W, ENNReal.ofReal (StableDeg.mom q ((F t).col W b)) ∂law (S t) (N t) ≤
     ENNReal.ofReal (M b q)
+
+/-- The coefficient of the inverse clipping power after integration over a balanced profile. -/
+def profileGapBound (R : ℝ) (J : ℕ) (Λ : ℝ) (P : ℕ) (D : ℕ → ℝ) (m : ℕ → ℕ)
+    (M : ℕ → ℕ → ℝ) (k e : ℕ) : ℝ :=
+  let s := P * (2 * k) + e
+  let d := |D (2 * s)|
+  let a := 2 * (k + 1)
+  let U : ℝ := 1 + Kstar R (J + 1) + 2 * Real.sqrt (2 * a)
+  R * ((k : ℝ) + 1) * (1 + Λ) ^ (2 * k) * ((k : ℝ) + 1) *
+    ((1 + d) * U ^ (2 * a) + d * ∑ b : Fin k, |M b (m (2 * s))|)
 
 variable (hB : ∀ t, Balanced (N t) R (ν t)) (hJ : ∀ t, (S t).M ≤ J)
 
@@ -114,11 +126,11 @@ private lemma scaled_defect_product_le {K V x d u : ℝ} {s : ℕ} (hK : 0 < K)
   nlinarith only [mul_le_amgm (x := V) (y := z) zero_lt_one, hz,
     mul_le_mul_of_nonneg_left hV₂ hd, sq_nonneg V, sq_nonneg z]
 
-/-- P71 Lemma 8 with arbitrary inverse powers of the level and constants uniform over the family. -/
-theorem mean_square_col_gap {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM : PrefixBounds F k M) (e : ℕ) :
-    ∃ B : ℝ, 0 ≤ B ∧ ∀ t (K : ℝ), 1 ≤ K →
+/-- P71 Lemma 8 with the operator and predecessor moment contributions explicit. -/
+theorem mean_square_col_gap_le {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM : PrefixBounds F k M) (e : ℕ) :
+    ∀ t (K : ℝ), 1 ≤ K →
       ∫⁻ W, ENNReal.ofReal (StableDeg.mom 2 ((F t).col W k - (Fc t K).col W k)) ∂law (S t) (N t) ≤
-        ENNReal.ofReal (B / K ^ e) := by
+        ENNReal.ofReal (profileGapBound R J Λ P D m M k e / K ^ e) := by
   let p := P * (2 * k)
   let s := p + e
   let q := m (2 * s)
@@ -126,8 +138,7 @@ theorem mean_square_col_gap {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM
   let a := 2 * (k + 1)
   let U : ℝ := 1 + Kstar R (J + 1) + 2 * Real.sqrt (2 * a)
   let A := R * ((k : ℝ) + 1) * (1 + Λ) ^ (2 * k)
-  let B := A * ((k : ℝ) + 1) * ((1 + d) * U ^ (2 * a) + d * ∑ b : Fin k, |M b q|)
-  refine ⟨max B 0, le_max_right _ _, fun t K hK => ?_⟩
+  intro t K hK
   have hK₀ : 0 < K := lt_of_lt_of_le zero_lt_one hK
   have hR := zero_le_one.trans (hB t).R_one_le
   have hΛ : 0 ≤ Λ := by simpa using ((hc t).clipped 1 le_rfl).nonneg
@@ -223,12 +234,21 @@ theorem mean_square_col_gap {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM
       (fun _ _ => StableDeg.mom_nonneg _ _) hpt hop
       (fun b _ => (hM t b b.isLt q).trans (ENNReal.ofReal_le_ofReal (le_abs_self _)))
   refine hi.trans (ENNReal.ofReal_le_ofReal ?_)
-  calc
-    _ = B / K ^ e := by
-      rw [← mul_sum]
-      dsimp only [B, c]
-      ring
-    _ ≤ max B 0 / K ^ e := div_le_div_of_nonneg_right (le_max_left _ _) (pow_nonneg hK₀.le _)
+  change _ ≤ A * ((k : ℝ) + 1) * ((1 + d) * U ^ (2 * a) + d * ∑ b : Fin k, |M b q|) / K ^ e
+  apply le_of_eq
+  rw [← mul_sum]
+  dsimp only [c]
+  ring
+
+/-- P71 Lemma 8 with arbitrary inverse powers of the level and constants uniform over the family. -/
+theorem mean_square_col_gap {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM : PrefixBounds F k M) (e : ℕ) :
+    ∃ B : ℝ, 0 ≤ B ∧ ∀ t (K : ℝ), 1 ≤ K →
+      ∫⁻ W, ENNReal.ofReal (StableDeg.mom 2 ((F t).col W k - (Fc t K).col W k)) ∂law (S t) (N t) ≤
+        ENNReal.ofReal (B / K ^ e) := by
+  let B := profileGapBound R J Λ P D m M k e
+  refine ⟨max B 0, le_max_right _ _, fun t K hK => ?_⟩
+  exact (mean_square_col_gap_le hB hJ hc hk hM e t K hK).trans (ENNReal.ofReal_le_ofReal
+    (div_le_div_of_nonneg_right (le_max_left B 0) (pow_nonneg (zero_le_one.trans hK) e)))
 
 /-- P71 (4.21)–(4.28) at one instruction, including the zeroth moment. -/
 theorem profile_moment_step {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM : PrefixBounds F k M) (q : ℕ) :
@@ -254,7 +274,7 @@ theorem profile_moment_step {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM
       simpa only [max_eq_left hK, Fintype.card_fin, StableDeg.mom, Pi.sub_apply, sq_abs] using hgap t K hK)
   simpa only [StableDeg.mom, Fintype.card_fin] using h
 
-/-- P71 Proposition 9 (1.1), the finite-width moment estimate for TP3 [A:215-227] and [A:366-379]. -/
+/-- P71 Proposition 9 gives one column moment table for the whole family of balanced profiles. -/
 theorem profile_moment_tables : ∀ k < T, ∀ q, ∃ B : ℝ, ∀ t,
     ∫⁻ W, ENNReal.ofReal (StableDeg.mom q ((F t).col W k)) ∂law (S t) (N t) ≤ ENNReal.ofReal B := by
   intro k
@@ -264,6 +284,7 @@ theorem profile_moment_tables : ∀ k < T, ∀ q, ∃ B : ℝ, ∀ t,
     choose! M hM using fun b (hb : b < k) => ih b hb (hb.trans hk)
     exact profile_moment_step hB hJ hc hk (M := M) fun t b hb q => hM b hb q t
 
+#print axioms mean_square_col_gap_le
 #print axioms profile_moment_tables
 
 end TensorEngine.Programs.ClipMom

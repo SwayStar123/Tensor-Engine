@@ -1,6 +1,6 @@
 /- p7c §7 (7.3) / p7 `execution_clip_l1`: a pseudo-Lipschitz test on a pseudo-Lipschitz program differs from its
    `K`-clipped version by `O(1/K)` in `L¹`, uniformly in width (test tail against moments, program via `clipGap`). -/
-import TensorEngine.Proofs.Programs.ClipMom.FeedbackGap
+import TensorEngine.Proofs.Programs.ClipMom.FeedbackDefect
 import TensorEngine.Proofs.VardimPL.Moments
 
 open MeasureTheory Finset

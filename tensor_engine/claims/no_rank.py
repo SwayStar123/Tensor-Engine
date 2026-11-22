@@ -3,7 +3,7 @@
 Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; proofs in `formal/TensorEngine/Proofs/NoRank.lean`
 (lemmas under `formal/TensorEngine/Proofs/Programs/NoRank/`: `Defs` (`MomBdd`, `RankStableOpp`), `JointStab`, `Close`,
 `Master`, `Vectors`, `PLMoments`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`, `MlpStep`,
-`ZdotSplit`, `Zdot`, `ZdotMaster`, `SquareMom`, `ScalarMom`, `ScalarTight`, `ScalarLimit`, `ScalarWitness`; execution
+`ZdotSplit`, `Zdot`, `ZdotMaster`, `ScalarMom`, `ScalarTight`, `ScalarLimit`, `ScalarWitness`; execution
 stability with scalars in `formal/TensorEngine/Proofs/ProgramsAS/ScalarExec`). Task 40.
 
 The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`, almost

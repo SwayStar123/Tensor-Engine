@@ -1,3 +1,4 @@
+/- Square NETSOR⊤+ moment bounds via the interleaved Outer program and its odd columns. -/
 import TensorEngine.Proofs.Programs.Outer.Embed
 import TensorEngine.Proofs.Programs.Outer.MomBdd
 
@@ -70,7 +71,7 @@ theorem Outer.kernPL_kernM (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) :
       jointPL_of_coordinate_reads hφ (b / 2) (fun c => outer (regIdx c)) (fun c => outer (vecIdx c))
         (fun q c => houter q (regIdx c)) (fun q c => houter q (vecIdx c))
 
-/-- P71 Proposition 9 and Corollary 10 give the square moment bound used by TP3 [A:215-227]. -/
+/-- P71 Proposition 9 and Corollary 10 supply `MomBdd` without a rank hypothesis for TP3 [A:215-227]. -/
 theorem NoRank.netsor_moment_mom_bdd_jointPL (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ) :
     NoRank.MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) := by
   have hB := Outer.momBdd_xO (mat := Outer.matM mat) (tr := Outer.trM tr) (σ := Outer.sigM σ)
@@ -89,5 +90,7 @@ theorem NoRank.netsor_moment_mom_bdd_jointPL (hφ : GenX.JointPL φ) (hψ : GenX
   calc
     _ = ‖row odd‖ := congrArg (fun x : ℝ => ‖x‖) hcol.symm
     _ ≤ ‖row‖ := norm_le_pi_norm row odd
+
+#print axioms NoRank.netsor_moment_mom_bdd_jointPL
 
 end TensorEngine.Programs

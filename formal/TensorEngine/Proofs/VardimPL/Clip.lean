@@ -110,12 +110,6 @@ theorem FeedbackPLProgram.clipped (P : FeedbackPLProgram S T L p) {K : ℝ} (hK 
     μ μ' u u').trans_eq (mul_add _ _ _)
   moment_lip b hb μ μ' u u' := jointClip_lip (P.moment_pl b hb) P.L_nonneg hK μ μ' u u'
 
-/-- Clipping fixes the biases `f(0, 0)`. -/
-theorem clipped_bias {K : ℝ} (hK : 0 ≤ K) (k : ℕ) :
-    (S.clipped K).σ k * (S.clipped K).φ k 0 0 = S.σ k * S.φ k 0 0 ∧ (S.clipped K).ψ k 0 0 = S.ψ k 0 0 := by
-  simp only [Spec.clipped, Pi.zero_apply, clip_zero hK]
-  exact ⟨rfl, rfl⟩
-
 /-- Degree-zero PL (sup-norm gap) is `ℓ¹`-Lipschitz with the same constant. -/
 theorem PLProgram.toLipschitz (P : PLProgram S T L 0) : LipschitzProgram S T L :=
   ⟨P.L_nonneg, P.momentFree, fun k hk u v => by

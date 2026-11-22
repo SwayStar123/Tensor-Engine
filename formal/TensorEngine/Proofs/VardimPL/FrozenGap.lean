@@ -7,7 +7,7 @@
    gap is a transfer gap plus the frozen fluctuation, which vanishes by the moment-free master theorem. -/
 import TensorEngine.Proofs.VardimPL.Transfer
 import TensorEngine.Proofs.VardimPL.Master
-import TensorEngine.Proofs.Programs.NoRank.SquareMom
+import TensorEngine.Proofs.Programs.Univ.Markov
 
 open MeasureTheory Filter Topology Finset
 
