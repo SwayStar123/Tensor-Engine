@@ -1,0 +1,17 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [224 items]
+
+........................................................................ [ 32%]
+........................................................................ [ 64%]
+...............................................................xxxxxx... [ 96%]
+..xxxxx.                                                                 [100%]
+---- generated xml file: /home/user/Tensor-Engine/measure/out_21/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 1
+================= 213 passed, 11 xfailed in 1958.47s (0:32:38) =================
