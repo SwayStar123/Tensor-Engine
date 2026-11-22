@@ -67,12 +67,18 @@ theorem cdc_bplike_plus_master_real_ratios (P : FeedbackPLProgram E.body T L p) 
   have hcov := E.decoded_covariance ρ PE hρ hc hu
   have hInt (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) (hf : JointRowPL f) :
       (∫ h, f (fun b => α b) (E.decode c (E.encoded.feedbackRow ρ T c h)) ∂(E.encoded.feedbackHats ρ T)) =
-        ∫ u, f (fun b => α b) u ∂(E.rowLaw ρ c) :=
-    (hu c).integral_comp (hf.continuous.measurable.comp (measurable_const.prodMk measurable_id)).aestronglyMeasurable
+        ∫ u, f (fun b => α b) u ∂(E.rowLaw ρ c) := by
+    -- Fix the limiting registers before transporting the row test through its Gaussian law.
+    have hm : Measurable (f (fun b : Fin T => α b)) :=
+      hf.continuous.measurable.comp (measurable_const.prodMk measurable_id)
+    exact (hu c).integral_comp hm.aestronglyMeasurable
   have hmoment (b : ℕ) (hb : b ≤ T) :
       α b = ∫ u, E.momentTest b hb (fun j => α j) u ∂(E.rowLaw ρ (S.momentClass b)) := by
     obtain ⟨hp, _, he⟩ := E.momentTest_spec P hT b hb
-    rw [← hInt _ _ hp, alpha_eq_feedback_expect E.encoded ρ PE hρ hTE b hb]
+    -- Compare both tests under the same hat law at register b's own class.
+    have hα := alpha_eq_feedback_expect E.encoded ρ PE hρ hTE b hb
+    have htest := hInt (S.momentClass b) (E.momentTest b hb) hp
+    refine hα.trans (Eq.trans ?_ htest)
     apply integral_congr_ae
     exact ae_of_all _ fun h => (he (fun j => α j) (E.encoded.feedbackRow ρ T (S.momentClass b) h)).symm
   have havg (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) (hf : JointRowPL f) :

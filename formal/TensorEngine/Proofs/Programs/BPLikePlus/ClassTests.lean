@@ -57,8 +57,10 @@ private theorem feedbackAverage_pow_le_budget {f : (Fin T → ℝ) → (Fin T �
     have hgrowth := hg.growth (Fin.append μ (u i))
     simp only [Fin.append_left, Fin.append_right] at hgrowth
     have hnorm := (Limits.pi_norm_le_sum_abs (Fin.append μ (u i))).trans_eq (sum_abs_append μ (u i))
+    -- Add one on the left to match the base in the PL growth bound.
+    have hbase : 1 + ‖Fin.append μ (u i)‖ ≤ w i := add_le_add_right hnorm 1
     exact hgrowth.trans (mul_le_mul_of_nonneg_left
-      (pow_le_pow_left₀ (by positivity) (add_le_add_left hnorm 1) _) hK)
+      (pow_le_pow_left₀ (add_nonneg zero_le_one (norm_nonneg _)) hbase (pf + 1)) hK)
   -- Positive class width lets us distribute the centering constant over the average.
   have havg : S.feedbackAverage N W T c f - a = (∑ i, z i) / N c := by
     change (∑ i, f μ (u i)) / N c - a = (∑ i, (f μ (u i) - a)) / N c
