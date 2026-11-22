@@ -135,7 +135,8 @@ STREAM = "stream:ancestors:-;outputs:1:write:"
 CASES = cases()
 V41_MODELS = ("deepseek_v41", "deepseek_v41_headwise")
 
-# Each (model, optimizer) owns one file suffix. A None optimizer routes the model's trace-level tests.
+# (model, optimizer) -> file suffix for a derivation case; (model, None) -> file suffix for the model's trace-level
+# tests. Independent full-replica derivations get their own files, so `--dist loadfile` runs them side by side.
 SHARDS = {
     **{("deepseek_v4", o): "deepseek_v4_adam" for o in ("adam", None)},
     ("deepseek_v4", "muon"): "deepseek_v4_muon",       # with a second derivation of its graph (renamed parameters)
