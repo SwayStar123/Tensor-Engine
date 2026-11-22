@@ -1,4 +1,5 @@
 import TensorEngine.Generated.BPLikePlus
+import TensorEngine.Proofs.CLT.GaussianMoments
 import TensorEngine.Proofs.Programs.BPLikePlus.SquareMaster
 
 namespace TensorEngine
@@ -15,24 +16,10 @@ private lemma ivRow_coord_secondMoment {d : ℕ} (m : Fin d → ℝ)
     {C : Matrix (Fin d) (Fin d) ℝ} (hC : C.PosSemidef) (i : Fin d) :
     (∫ u, u i ^ 2 ∂(Programs.IV.ivRow m C)) = C i i + m i ^ 2 := by
   let G := multivariateGaussian (WithLp.toLp 2 m) C
-  have hmem : MemLp (fun z : EuclideanSpace ℝ (Fin d) => z i) 2 G :=
-    IsGaussian.memLp_dual G (EuclideanSpace.proj i) 2 (by norm_num)
-  -- Project the Gaussian mean before recovering the raw moment from the variance.
-  have hmean : (∫ z : EuclideanSpace ℝ (Fin d), z i ∂G) = m i := by
-    change (∫ z, (EuclideanSpace.proj (𝕜 := ℝ) i) z ∂G) = _
-    rw [ContinuousLinearMap.integral_comp_id_comm IsGaussian.integrable_id,
-      integral_id_multivariateGaussian]
-    -- Projecting the bundled mean evaluates the original function at i.
-    rfl
-  have hv := (variance_eq_sub hmem).symm.trans
-    (variance_eval_multivariateGaussian (μ := WithLp.toLp 2 m) hC i)
-  change (∫ z, z i ^ 2 ∂G) - (∫ z, z i ∂G) ^ 2 = C i i at hv
-  rw [hmean] at hv
-  -- The row law is the same Gaussian expressed in ordinary function coordinates.
   calc
     _ = ∫ z, z i ^ 2 ∂G := integral_map_equiv (μ := G)
       (MeasurableEquiv.toLp 2 (Fin d → ℝ)).symm (fun u => u i ^ 2)
-    _ = _ := sub_eq_iff_eq_add.mp hv
+    _ = _ := CLT.gaussian_coord_second_moment (WithLp.toLp 2 m) hC i
 
 private lemma ivRow_sq_mul_sq_of_cov_zero {d : ℕ} (m : Fin d → ℝ)
     {C : Matrix (Fin d) (Fin d) ℝ} (hC : C.PosSemidef) (i j : Fin d) (hij : C i j = 0) :

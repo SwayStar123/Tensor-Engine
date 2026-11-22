@@ -1017,12 +1017,13 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   for parity certified on the user's maps. `netsor_bplike_witness` goes beyond FwdThenBwd. For Borel maps,
   `netsor_measurable_master_rate` gives convergence to `limLaw`; Gaussian identification remains open (G5a).
 - **G2⁺ (L)** The TP2 ⁺ results above assume executed parity with recomputed moments and give recursive Gaussian
-  covariances and scalar limits. Witness skeletons `netsor_bplike_plus_witness` and `cdc_bplike_plus_witness`
+  covariances and scalar limits. Witnesses `netsor_bplike_plus_witness` and `cdc_bplike_plus_witness`
   use a shared W and Wᵀ with transpose variance 18 at square widths and 36 at ratio 2. Initial scalars and external
   parameters (G1), VarDim rank bridge (G4) and VarDim a.s. (G9) remain open.
 - **G3 (L)** `netsor_zdot_identification` identifies square Ż through zero pivots. In the real-ratio limit of
   `cdc_plus_master_real_ratios`, `cdc_plus_zdot_identification` gives TP3's [A:321] hat law and normal equations
   with a.s. uniqueness at singular Grams. `cdc_plus_zdot_derivative` gives [A:346] for differentiable frozen maps.
+  External scalars and non-PL feedback are outside this scope.
 - **G4 (L), closed for square programs** `netsor_rank_stability_general`: every executed row is a limit row
   (`DegMomentFree`), so rank and zero stability hold exactly at every n for continuous y, y^i of the G-var row
   (discontinuous: G5; moment-reading H-vars of ⁺ programs not covered). `netsor_asrankstab_bridge`:

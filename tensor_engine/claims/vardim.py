@@ -724,7 +724,7 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           CDC_MASTER_REAL_RATIOS, CDC_PLUS_MASTER_REAL_RATIOS,
           CDC_PLUS_REAL_RATIO_WITNESS, CDC_BPLIKE_PLUS_MASTER_REAL_RATIOS, CDC_BPLIKE_PLUS_WITNESS)
 EXTRA_THEOREMS = (
-    "VardimReal.Spec.bplikeFeedback_of_signed", "VardimReal.ClassSeeds.bplike_of_signed",
+    "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
     "Blocks.RectangularTranspose.deviation_le",
     "Blocks.StackedMLP.flatten_broadcast", "Blocks.StackedMLP.transpose_broadcast",

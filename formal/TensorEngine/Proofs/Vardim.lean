@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
+import TensorEngine.Proofs.CLT.GaussianMoments
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimMaster
 
 namespace TensorEngine
@@ -95,25 +96,6 @@ theorem cdc_bplike_plus_master_real_ratios_identity_holds : cdc_bplike_plus_mast
   intro C _ _ S D T E ρ L p P hT hρ rd hBP n w hw hn
   exact VardimReal.cdc_bplike_plus_master_real_ratios E ρ P hT hρ rd hBP n w hw hn
 
-open MeasureTheory ProbabilityTheory in
-private lemma gaussian_coord_second_moment {d : ℕ} (m : EuclideanSpace ℝ (Fin d))
-    {K : Matrix (Fin d) (Fin d) ℝ} (hK : K.PosSemidef) (i : Fin d) :
-    (∫ z, z i ^ 2 ∂(multivariateGaussian m K)) = K i i + m i ^ 2 := by
-  have hL : MemLp (fun z : EuclideanSpace ℝ (Fin d) => z i) 2 (multivariateGaussian m K) :=
-    IsGaussian.memLp_dual _ (EuclideanSpace.proj i) 2 (by norm_num)
-  -- Project the Gaussian mean onto the same coordinate as the variance.
-  have hm : (∫ z, z i ∂(multivariateGaussian m K)) = m i := by
-    change (∫ z, (EuclideanSpace.proj (𝕜 := ℝ) i) z ∂(multivariateGaussian m K)) =
-      (EuclideanSpace.proj (𝕜 := ℝ) i) m
-    rw [(EuclideanSpace.proj (𝕜 := ℝ) i).integral_comp_id_comm
-      (IsGaussian.integrable_id (μ := multivariateGaussian m K)), integral_id_multivariateGaussian]
-  -- Write the pointwise square under the integral before restoring the squared mean.
-  have hv := (variance_eq_sub hL).symm.trans (variance_eval_multivariateGaussian (μ := m) hK i)
-  change (∫ z, z i ^ 2 ∂(multivariateGaussian m K)) -
-    (∫ z, z i ∂(multivariateGaussian m K)) ^ 2 = K i i at hv
-  rw [hm] at hv
-  exact sub_eq_iff_eq_add.mp hv
-
 open Filter Topology MeasureTheory ProbabilityTheory VardimReal VardimReal.VarDimWitness in
 theorem cdc_bplike_plus_witness_identity_holds : cdc_bplike_plus_witness_identity := by
   obtain ⟨⟨L, p, P⟩, hT⟩ := regular
@@ -151,12 +133,10 @@ theorem cdc_bplike_plus_witness_identity_holds : cdc_bplike_plus_witness_identit
     have hread (c : Fin 2) (f : (Fin 4 → ℝ) → ℝ) (hf : Measurable f) :
         (∫ u, f u ∂(seeds.rowLaw ρ c)) = ∫ z, f z.ofLp ∂(γ c) :=
       integral_map (μ := γ c) (WithLp.measurable_ofLp 2 (Fin 4 → ℝ)).aemeasurable hf.aestronglyMeasurable
-    have hsq (c : Fin 2) (i : Fin 4) :
-        (∫ z, z i ^ 2 ∂(γ c)) = seeds.rowCov ρ c i i + seeds.rowMean c i ^ 2 :=
-      gaussian_coord_second_moment (WithLp.toLp 2 (seeds.rowMean c)) (hc.psd c) i
     have hrowSq (c : Fin 2) (i : Fin 4) :
         (∫ u, u i ^ 2 ∂(seeds.rowLaw ρ c)) = seeds.rowCov ρ c i i + seeds.rowMean c i ^ 2 :=
-      (hread c (fun u => u i ^ 2) (by fun_prop)).trans (hsq c i)
+      (hread c (fun u => u i ^ 2) (by fun_prop)).trans
+        (CLT.gaussian_coord_second_moment (WithLp.toLp 2 (seeds.rowMean c)) (hc.psd c) i)
     -- Each class has one seed, placed at its class index in the four-slot row.
     let s : Fin 1 := 0
     have hseedVar (c : Fin 2) :
