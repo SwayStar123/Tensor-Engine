@@ -12,6 +12,21 @@ from tests.child_process import REPO as ROOT
 OPS = "TensorEngine.Ops."
 
 
+def lean_build_fingerprint(expected=None):
+    """Hash the Lean build inputs and check the expected digest if supplied."""
+    from tests import disk_cache
+    from tests.lean_runner import FORMAL
+
+    sources = [FORMAL / name for name in ("lakefile.toml", "lake-manifest.json", "lean-toolchain")]
+    for folder, dirs, files in os.walk(FORMAL):
+        dirs[:] = [name for name in dirs if name != ".lake"]
+        sources.extend(Path(folder, name) for name in files if name.endswith(".lean"))
+    digest = disk_cache.build_key(sources)
+    if expected is not None and digest != expected:
+        raise AssertionError(f"Lean build fingerprint changed: expected {expected}, got {digest}")
+    return digest
+
+
 def _probe_source(modules, source):
     extractor = (ROOT / "tools/lean_decl_deps.lean").read_text(encoding="utf-8")
     imports, implementation = extractor.split("\nopen Lean Meta\n", 1)
@@ -50,25 +65,42 @@ def build_replays(scratch, exes, modules, differential, eval_only):
 import sys
 import pytest
 
-class CheckCollection:
+eval_only = set({eval_only!r})
+
+class CheckReplay:
+    def __init__(self):
+        self.passed = set()
+
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_collection_modifyitems(self, items):
-        missing = set({eval_only!r}) - {{item.nodeid for item in items}}
+        collected = {{item.nodeid for item in items}}
+        missing = eval_only - collected
         if missing:
             raise pytest.UsageError(f"Stale --deselect node ids: {{sorted(missing)}}")
+        self.expected = collected - eval_only
         return (yield)
 
-status = pytest.main(sys.argv[1:], plugins=[CheckCollection()])
+    def pytest_runtest_logreport(self, report):
+        if report.passed and not hasattr(report, "wasxfail"):
+            self.passed.add((report.nodeid, report.when))
+
+replay = CheckReplay()
+status = pytest.main(sys.argv[1:], plugins=[replay])
 if status == 0:
+    expected = {{(nodeid, phase) for nodeid in replay.expected for phase in ("setup", "call", "teardown")}}
+    if replay.passed != expected:
+        raise AssertionError(f"Unexpected replay reports: missing passes {{sorted(expected - replay.passed)}}, "
+                             f"extra passes {{sorted(replay.passed - expected)}}")
     from tests.disk_cache import check_keyed
     check_keyed()
 sys.exit(status)
 """
+    env = os.environ | {"TE_PRIMCHECK_CASES_DIR": str(recorded)}
+    env.pop("PYTEST_ADDOPTS", None)
     proc = subprocess.run(  # test-select: the caller supplies the differential files collected by pytest
-        [sys.executable, "-c", driver, "-q", "-n", "0", f"--basetemp={tmp_path / 'differential'}",
-         *(f"--deselect={nodeid}" for nodeid in eval_only),
-         *differential], cwd=ROOT,
-        env=os.environ | {"TE_PRIMCHECK_CASES_DIR": str(recorded)},
+        [sys.executable, "-c", driver, "-q", "-n", "0", "-p", "no:cacheprovider",
+         f"--basetemp={tmp_path / 'differential'}", *(f"--deselect={nodeid}" for nodeid in eval_only),
+         *differential], cwd=ROOT, env=env,
         capture_output=True, text=True, encoding="utf-8", timeout=3600)
     if proc.returncode:
         from tests.lean_runner import failure
@@ -85,4 +117,7 @@ sys.exit(status)
         if not cases:
             raise AssertionError(f"no checked differential queries for {exe['name']}")
         dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
+    digest = lean_build_fingerprint(tmp_path.parent.name.removeprefix("built-"))
+    for dump in dumps:
+        dump["build_fingerprint"] = digest
     return pickle.dumps(dumps)

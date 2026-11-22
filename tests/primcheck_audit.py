@@ -1,11 +1,9 @@
 """Distribute the checked primcheck replays over loadfile workers."""
 import importlib
-import os
 import pickle
 import subprocess
 import sys
 import tomllib
-from pathlib import Path
 
 import filelock
 import pytest
@@ -13,7 +11,7 @@ import pytest
 from tests import disk_cache
 from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, requires_lean
 from tests.prebuild import RUN_NONCE, run_root
-from tests.primcheck_replay import OPS, ROOT
+from tests.primcheck_replay import OPS, ROOT, lean_build_fingerprint
 
 GROUPS = 4
 # These suite items use Lean #eval and record no checked primcheck queries.
@@ -108,13 +106,6 @@ def _ops_modules(formal=FORMAL):
     return [".".join(path.relative_to(formal).with_suffix("").parts) for path in sources]
 
 
-def _lean_sources():
-    yield from (FORMAL / name for name in ("lakefile.toml", "lake-manifest.json", "lean-toolchain"))
-    for folder, dirs, files in os.walk(FORMAL):
-        dirs[:] = [name for name in dirs if name != ".lake"]
-        yield from (Path(folder, name) for name in files if name.endswith(".lean"))
-
-
 def _run_dir(config):
     return run_root(config) / f"primcheck-{config.stash[RUN_NONCE]}"
 
@@ -122,20 +113,23 @@ def _run_dir(config):
 @pytest.fixture(scope="module")
 def coverage_build(pytestconfig):
     """Standalone invocations build every imported artifact before elaborating probes."""
-    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
-    exes = [exe for exe in config["lean_exe"] if exe["name"].startswith("primcheck")]
-    assert exes, "no primcheck executables registered in lakefile.toml"
-    modules = _ops_modules()
     (FORMAL / ".lake").mkdir(exist_ok=True)
     run_dir = _run_dir(pytestconfig)
     with filelock.FileLock(FORMAL / ".lake/build.lock"):
-        if not any(run_dir.glob("built-*")):
-            digest = disk_cache.build_key(_lean_sources())
+        markers = list(run_dir.glob("built-*"))
+        assert len(markers) <= 1, f"multiple primcheck build markers: {markers}"
+        digest = lean_build_fingerprint(markers[0].name.removeprefix("built-") if markers else None)
+        config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
+        exes = [exe for exe in config["lean_exe"] if exe["name"].startswith("primcheck")]
+        assert exes, "no primcheck executables registered in lakefile.toml"
+        modules = _ops_modules()
+        if not markers:
             proc = subprocess.run(
                 [sys.executable, str(ROOT / "tools/lean_cache.py"), "build", "TensorEngine",
                  *[exe["name"] for exe in exes], *modules], cwd=ROOT,
                 capture_output=True, text=True, encoding="utf-8", timeout=3600)
             assert proc.returncode == 0, failure(proc)
+            lean_build_fingerprint(digest)
             (run_dir / f"built-{digest}").mkdir(parents=True)
     return exes, modules
 
@@ -156,6 +150,7 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig):
     assert not missing, f"stale deselection files: {sorted(missing)}"
     # The scratch argument keys replay evidence on both the invocation and the build inputs.
     (scratch,) = _run_dir(pytestconfig).glob("built-*")
+    digest = scratch.name.removeprefix("built-")
     sources = [*disk_cache.default_sources(), *files, ROOT / "tests/conftest.py", ROOT / "tools/lean_decl_deps.lean",
                *(ROOT / "tools").rglob("*.py")]
 
@@ -169,7 +164,13 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig):
         paths = [path for path, owner in owners.items() if owner in names]
         assert paths, f"no differential files for {selected}"
         deselect = [nodeid for nodeid in EVAL_ONLY if nodeid.partition("::")[0] in paths]
-        return pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+        lean_build_fingerprint(digest)
+        dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+        current = lean_build_fingerprint(digest)
+        for dump in dumps:
+            assert dump["build_fingerprint"] == current, (
+                f"group {group} replay fingerprint {dump['build_fingerprint']} differs from current {current}")
+        return dumps
     return read
 
 
