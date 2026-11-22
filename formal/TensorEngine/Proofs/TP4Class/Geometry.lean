@@ -105,16 +105,74 @@ theorem uniform_slice :
     ∀ q : Coord 1, (uniformLift L q ∈ poly L ↔ q ∈ poly 1) ∧
       (∀ i : Fin L, uniformLift L q ∈ initFacet i ↔ q ∈ initFacet (0 : Fin 1)) ∧
       (uniformLift L q ∈ updateFacet L ↔ q ∈ updateFacet 1) := by
-  sorry
+  let i₀ : Fin L := 0
+  let restrict (x : Coord L) : Coord 1 := (x.1, x.2.1, fun _ => x.2.2 i₀)
+  have leftInverse : Function.LeftInverse restrict (uniformLift L) := by
+    intro q
+    refine Prod.ext rfl (Prod.ext rfl ?_)
+    funext j
+    exact congrArg q.2.2 (Fin.eq_zero j).symm
+  have lift_mem (q : Coord 1) : uniformLift L q ∈ poly L ↔ q ∈ poly 1 := by
+    constructor
+    · rintro ⟨hs, hy, hd⟩
+      refine ⟨hs, hy, fun j => ?_⟩
+      rw [Fin.eq_zero j]
+      exact hd i₀
+    · rintro ⟨hs, hy, hd⟩
+      exact ⟨hs, hy, fun _ => hd 0⟩
+  refine ⟨⟨?_, ?_, ?_⟩, ?_⟩
+  · intro q hq
+    exact ⟨(lift_mem q).2 hq, fun _ _ => rfl⟩
+  · intro q _ q' _ h
+    exact leftInverse.injective h
+  · intro x hx
+    have hlift : uniformLift L (restrict x) = x := by
+      refine Prod.ext rfl (Prod.ext rfl ?_)
+      funext i
+      exact hx.2 i₀ i
+    refine ⟨restrict x, (lift_mem (restrict x)).1 ?_, hlift⟩
+    rw [hlift]
+    exact hx.1
+  · intro q
+    refine ⟨lift_mem q, ?_, ?_⟩
+    · intro i
+      change (uniformLift L q ∈ poly L ∧ 2 * q.1 + q.2.2 0 = 1) ↔
+        (q ∈ poly 1 ∧ 2 * q.1 + q.2.2 0 = 1)
+      rw [lift_mem q]
+    · change (uniformLift L q ∈ poly L ∧ q.2.1 = 1) ↔
+        (q ∈ poly 1 ∧ q.2.1 = 1)
+      rw [lift_mem q]
 
 /-- The uniform-body test of prop:uniformupdate cuts out the constant hidden-coordinate slice [TP4:2520, 2554]. -/
 theorem uniformBody_iff_constant (p : AbcParam L) :
     p.UniformBody ↔ ∀ i j : Fin L, (coords p).2.2 i = (coords p).2.2 j := by
-  sorry
+  change p.UniformBody ↔ ∀ i j : Fin L, p.bodyCost i = p.bodyCost j
+  constructor
+  · intro h i j
+    have hij : p.layerR i = p.layerR j := (h i).trans (h j).symm
+    unfold layerR at hij
+    exact add_left_cancel hij
+  · intro h
+    obtain ⟨j, _, hj⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty p.layerR
+    intro i
+    calc
+      p.layerR i = p.layerR j := by
+        unfold layerR
+        rw [h i j]
+      _ = p.r := hj.symm
 
 theorem uniform_coords (t : ℝ) :
     coords (uniform L t) = (1 - t, 1, fun _ => 2 * t - 1) := by
-  sorry
+  refine Prod.ext ?_ (Prod.ext ?_ ?_)
+  · change (uniform L t).initCost (Fin.last L) = 1 - t
+    simp only [initCost, uniform, Fin.lastCases_last]
+    ring
+  · change (uniform L t).stepCost (Fin.last L) = 1
+    norm_num [stepCost, uniform, Fin.lastCases_last]
+  · funext i
+    change (uniform L t).bodyCost i = 2 * t - 1
+    simp only [bodyCost, stepCost, uniform, Fin.lastCases_castSucc]
+    ring
 
 include hL in
 theorem edge_image :
