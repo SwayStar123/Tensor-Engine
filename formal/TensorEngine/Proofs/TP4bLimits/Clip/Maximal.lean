@@ -1,0 +1,138 @@
+import TensorEngine.Proofs.TP4bLimits.Clip.Rules
+
+open MeasureTheory Filter Topology
+open scoped BigOperators
+
+noncomputable section
+namespace TensorEngine.TP4bLimits.Clip
+
+universe u
+
+open Programs.OuterAS
+variable {H d B : ℕ}
+
+abbrev Gains (H : ℕ) := ℕ → Layer H → ℝ
+
+inductive Statistic (H B : ℕ) where
+  | logit (a : Fin B)
+  | updateEnergy (l : Layer H)
+  | inputEnergy
+  | outputEnergy
+
+/-- Execute the μ recursion with prescribed layer multipliers, on the very same primitive draw. -/
+def frozenStatistic (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B) (ρ : ℝ)
+    (γ : Gains H) (t : ℕ) (s : Statistic H B) {n : ℕ} (z : Draw H d n) : ℝ :=
+  let p := AbcdParam.mup (H+1)
+  let past := history p φ ξ R (1-ρ) (fun _ u _ _ l => (γ u l)⁻¹) z t
+  let W := past (Fin.last t)
+  match s with
+  | .logit a => logits φ ξ W a
+  | .updateEnergy l =>
+    layerSum (fun e => rawUpdate p φ ξ R t past e ^ 2) l / (n : ℝ) ^ (2 * NT.countExponent l)
+  | .inputEnergy => (∑ i, ∑ j, (W (.input i j)) ^ 2) / n
+  | .outputEnergy => (∑ j, ((n : ℝ) * W (.output j)) ^ 2) / n
+
+abbrev KetTable (H d B : ℕ) := Gains H → ℕ → Statistic H B → Readout H d
+
+def Represents (A : KetTable H d B) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (ρ : ℝ) : Prop :=
+  ∀ γ t s n, 0 < n → ∀ z : Draw H d n, (A γ t s).eval z = frozenStatistic φ ξ R ρ γ t s z
+
+/-- Unroll the input, transpose, readout and outer updates before taking their kets [eqn:muP_op_update_wd]. -/
+theorem frozen_readouts (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (ρ : ℝ) : ∃ A : KetTable H d B, Represents A φ ξ R ρ := by
+  sorry
+
+/-- The ket is intrinsic to the finite observable, independently of its register layout [thm:MasterTheorem]. -/
+theorem ket_table_unique (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (ρ : ℝ) (A A' : KetTable H d B) (hA : Represents A φ ξ R ρ) (hA' : Represents A' φ ξ R ρ)
+    (γ : Gains H) (t : ℕ) (q : Statistic H B) : (A γ t q).ket = (A' γ t q).ket := by
+  sorry
+
+def muDivisor (mode : Rule H) (ρ : ℝ) (A : KetTable H d B) (γ : Gains H) (s : ℕ)
+    (l : Layer H) : ℝ :=
+  let w := if l.val = 0 then Real.sqrt (A γ s .inputEnergy).ket
+    else if l = Fin.last (H+1) then Real.sqrt (A γ s .outputEnergy).ket else |ρ| ^ s
+  mode.divisor l (Real.sqrt (A γ s (.updateEnergy l)).ket) w
+
+/-- At time s the tilde divides the bar by a scalar computed from the already trained kets. -/
+def muGains (mode : Rule H) (ρ : ℝ) (A : KetTable H d B) : ℕ → Gains H
+  | 0 => fun _ _ => 0
+  | s+1 =>
+    let γ := muGains mode ρ A s
+    fun t l => if t = s then (muDivisor mode ρ A γ s l)⁻¹ else γ t l
+
+/-- Pair a physical weight with a test in μ units (one normalized sum for a matrix operator). -/
+def weightPair {n : ℕ} (l : Layer H) (W test : Weights H d n) : ℝ :=
+  let p := AbcdParam.mup (H+1)
+  (n : ℝ) ^ (p.a l + p.c l - 2 * NT.countExponent l) * layerSum (fun e => W e * test e) l
+
+/-- Weak form of all three bar updates, with arbitrary fixed input/row/column probes [eqn:muP_op_update_gclip]. -/
+theorem mu_weight_equation (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (ρ : ℝ) (γ : Gains H) (t : ℕ) (l : Layer H)
+    (test : (n : ℕ) → Draw H d n → Weights H d n) (before after bar : Readout H d)
+    (hm : ∀ n, 0 < n → ∀ z : Draw H d n,
+      let p := AbcdParam.mup (H+1)
+      let ν : Divisor H d := fun _ s _ _ j => (γ s j)⁻¹
+      let past := history p φ ξ R (1-ρ) ν z t
+      before.eval z = weightPair l (past (Fin.last t)) (test n z) ∧
+      after.eval z = weightPair l (trained p φ ξ R (1-ρ) ν (t+1) z) (test n z) ∧
+      bar.eval z = layerSum (fun e => rawUpdate p φ ξ R t past e * test n z e) l /
+        (n : ℝ) ^ (2 * NT.countExponent l)) :
+    after.ket = ρ * before.ket - R.η * γ t l * bar.ket := by
+  sorry
+
+def finiteMu (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (ρ : ℝ) (t : ℕ) {n : ℕ} (z : Draw H d n) : Rows B :=
+  let p := AbcdParam.mup (H+1)
+  logits φ ξ (trained (mode.param p) φ ξ R (1-ρ) (mode.finite p) t z)
+
+/-- Square current weights retain the decayed Gaussian Frobenius scale [TP4b:2555–2569]. -/
+theorem hidden_weight_norm (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (ρ : ℝ) (t : ℕ) (k : Fin H)
+    {S : Type*} [MeasurableSpace S] {μ : Measure S} (Z : (n : ℕ) → S → Draw H d n)
+    (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))
+    (γ : ℕ → S → Gains H) (γ₀ : Gains H)
+    (hγ : ∀ᵐ ω ∂μ, ∀ s < t, Tendsto (fun n => γ n ω s) atTop (𝓝 (γ₀ s))) :
+    ∀ᵐ ω ∂μ, Tendsto (fun n =>
+      let W := trained (AbcdParam.mup (H+1)) φ ξ R (1-ρ)
+        (fun _ u _ _ l => (γ n ω u l)⁻¹) t (Z n ω)
+      Real.sqrt ((∑ i, ∑ j, W (.middle k i j) ^ 2) / n)) atTop (𝓝 (|ρ| ^ t)) := by
+  sorry
+
+/-- Frozen μ observables tolerate convergent adapted gain prefixes [thm:MasterTheorem, eqn:muP_in_update_gclip]. -/
+theorem adapted_readout (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (ρ : ℝ) (A : KetTable H d B) (hA : Represents A φ ξ R ρ)
+    (t : ℕ) (q : Statistic H B) {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n) (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))
+    (γ : ℕ → S → Gains H) (γ₀ : Gains H)
+    (hγ : ∀ᵐ ω ∂μ, ∀ s < t, Tendsto (fun n => γ n ω s) atTop (𝓝 (γ₀ s))) :
+    ∀ᵐ ω ∂μ, Tendsto (fun n => frozenStatistic φ ξ R ρ (γ n ω) t q (Z n ω)) atTop
+      (𝓝 (A γ₀ t q).ket) := by
+  sorry
+
+/-- Closing the finite scalar feedback gives the three tilted μ updates [eqn:muP_in_update_gclip, eqn:muP_op_update_gclip, eqn:muP_out_update_gclip]. -/
+theorem mu_feedback (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) (A : KetTable H d B) (hA : Represents A φ ξ R ρ)
+    (T : ℕ) (hpos : ∀ s < T, ∀ l, 0 < muDivisor mode ρ A (muGains mode ρ A s) s l)
+    {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n) (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) :
+    ∀ᵐ ω ∂μ, ∀ t ≤ T, Tendsto (fun n => finiteMu mode φ ξ R ρ t (Z n ω)) atTop
+      (𝓝 (fun a => (A (muGains mode ρ A t) t (.logit a)).ket)) := by
+  sorry
+
+/-- μP with decay and either Frobenius rule on the executed MLP [defn:muPgradclip, defn:muPgradclip2]. -/
+theorem clipped_mu_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) :
+    ∃ A : KetTable H d B, Represents A φ ξ R ρ ∧ ∀ T : ℕ,
+      (∀ s < T, ∀ l, 0 < muDivisor mode ρ A (muGains mode ρ A s) s l) →
+      ∀ {S : Type u} [MeasurableSpace S] (μ : Measure S) (Z : (n : ℕ) → S → Draw H d n),
+        (∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) →
+        ∀ᵐ ω ∂μ, ∀ t ≤ T, Tendsto (fun n => finiteMu mode φ ξ R ρ t (Z n ω)) atTop
+          (𝓝 (fun a => (A (muGains mode ρ A t) t (.logit a)).ket)) := by
+  obtain ⟨A,hA⟩ := frozen_readouts φ ξ R hs ρ
+  refine ⟨A, hA, ?_⟩
+  intro T hp S inst μ Z hZ
+  exact mu_feedback mode φ ξ R hs ρ A hA T hp Z hZ
+
+end TensorEngine.TP4bLimits.Clip

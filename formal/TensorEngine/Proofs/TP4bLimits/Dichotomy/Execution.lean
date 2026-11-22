@@ -1,0 +1,154 @@
+import TensorEngine.Proofs.TP4bLimits.Dichotomy.Exponents
+import TensorEngine.Proofs.Programs.OuterAS.Primitive
+import TensorEngine.Proofs.Programs.Training.Defs
+import TensorEngine.Proofs.Blocks.PLx
+
+open MeasureTheory
+open scoped BigOperators
+
+noncomputable section
+namespace TensorEngine.TP4bLimits
+
+open Programs.OuterAS
+
+abbrev Rows (B : ℕ) := Fin B → ℝ
+abbrev Layer (H : ℕ) := Fin ((H + 1) + 1)
+abbrev Draw (H d n : ℕ) := PrimitiveDraw H (d + 1) n
+
+/-- H square matrices give H + 1 hidden layers, including the rectangular input layer. -/
+inductive Edge (H d n : ℕ) where
+  | input (i : Fin n) (j : Fin d)
+  | middle (k : Fin H) (i j : Fin n)
+  | output (j : Fin n)
+
+variable {H d n B : ℕ}
+
+def Edge.layer : Edge H d n → Layer H
+  | .input _ _ => 0
+  | .middle k _ _ => k.succ.castSucc
+  | .output _ => Fin.last (H + 1)
+
+def Edge.noise (z : Draw H d n) : Edge H d n → ℝ
+  | .input i j => z.1 i j.castSucc
+  | .middle k i j => z.2 (k, i, j)
+  | .output j => z.1 j (Fin.last d)
+
+abbrev Weights (H d n : ℕ) := Edge H d n → ℝ
+
+def layerSum (u : Weights H d n) (l : Layer H) : ℝ :=
+  if h₀ : l.val = 0 then ∑ i, ∑ j, u (.input i j)
+  else if h : l.val ≤ H then ∑ i, ∑ j, u (.middle ⟨l.val-1, by omega⟩ i j)
+  else ∑ j, u (.output j)
+
+abbrev Optimizer (H : ℕ) := Layer H → (t : ℕ) → Rows (t + 1) → ℝ
+
+structure Routine (H B : ℕ) where
+  η : ℝ
+  Q : Optimizer H
+  error : ℕ → Rows B → Rows B
+
+structure Smooth (φ : ℝ → ℝ) (R : Routine H B) : Prop where
+  diff : Differentiable ℝ φ
+  derivative : Blocks.PLx (fun z : Rows 1 => deriv φ (z 0))
+  signals : ∀ t a, Blocks.PLx (fun z => R.error t z a)
+  optimizer : ∀ l t, Blocks.PLx (R.Q l t)
+
+/-- Concrete forward pass of [eqn:MLP] on all fixed data columns. -/
+def preact (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (W : Weights H d n) :
+    ℕ → Fin B → Fin n → ℝ
+  | 0, a => Ops.linear 1 (fun i j => W (.input i j)) (ξ a)
+  | k+1, a => if h : k < H then
+      Ops.linear 1 (fun i j => W (.middle ⟨k,h⟩ i j)) (fun j => φ (preact φ ξ W k a j))
+    else 0
+
+def logits (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (W : Weights H d n) : Rows B :=
+  fun a => Ops.linear 1 (fun _ : Fin 1 => fun j => W (.output j))
+    (fun j => φ (preact φ ξ W H a j)) 0
+
+/-- Upstream derivatives at depth H − k, starting at the linear readout. -/
+def upstream (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (W : Weights H d n) :
+    ℕ → Fin B → Fin n → ℝ
+  | 0, _ => fun j => W (.output j)
+  | k+1, a => if h : k < H then
+      Ops.linearT 1 (fun i j => W (.middle ⟨H-1-k, by omega⟩ i j))
+        (fun i => upstream φ ξ W k a i * deriv φ (preact φ ξ W (H-k) a i))
+    else 0
+
+def sensitivity (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (W : Weights H d n)
+    (k : ℕ) (a : Fin B) (i : Fin n) : ℝ :=
+  upstream φ ξ W (H-k) a i * deriv φ (preact φ ξ W k a i)
+
+def jacobian (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (W : Weights H d n)
+    (a : Fin B) : Weights H d n
+  | .input i j => sensitivity φ ξ W 0 a i * ξ a j
+  | .middle k i j => sensitivity φ ξ W (k.val+1) a i * φ (preact φ ξ W k.val a j)
+  | .output j => φ (preact φ ξ W H a j)
+
+def rawUpdate (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (t : ℕ) (past : Fin (t+1) → Weights H d n) (e : Edge H d n) : ℝ :=
+  R.Q e.layer t fun s => (n : ℝ) ^ (p.d e.layer - p.a e.layer) *
+    ∑ a, R.error s.val (logits φ ξ (past s)) a * jacobian φ ξ (past s) a e
+
+/-- Receives both the trainable weight and the tensor of entrywise optimizer outputs. -/
+abbrev Divisor (H d : ℕ) :=
+  (n : ℕ) → ℕ → Weights H d n → Weights H d n → Layer H → ℝ
+
+def plain (H d : ℕ) : Divisor H d := fun _ _ _ _ _ => 1
+
+def initial (p : AbcdParam (H+1)) (z : Draw H d n) : Weights H d n :=
+  fun e => (n : ℝ) ^ (-(p.a e.layer + p.b e.layer)) * e.noise z
+
+/-- History of physical weights, with decay applied once per step [eqn:abcdupdate, eq:update_eqn_grad_clip]. -/
+def history (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (λwd : ℝ) (ν : Divisor H d) (z : Draw H d n) :
+    (t : ℕ) → Fin (t+1) → Weights H d n
+  | 0 => fun _ => initial p z
+  | t+1 =>
+    let past := history p φ ξ R λwd ν z t
+    let W := past (Fin.last t)
+    let u := rawUpdate p φ ξ R t past
+    let w := fun e : Edge H d n => (n : ℝ) ^ (p.a e.layer) * W e
+    Fin.snoc past (fun e => (1-λwd) * W e -
+      R.η * (n : ℝ) ^ (-(p.a e.layer + p.c e.layer)) * u e / ν n t w u e.layer)
+
+def trained (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (λwd : ℝ) (ν : Divisor H d) (t : ℕ) (z : Draw H d n) :=
+  history p φ ξ R λwd ν z t (Fin.last t)
+
+/-- All physical tensors agree on the same primitive draws [stmt:SGDsymmetry]. -/
+theorem history_shift (p : AbcdParam (H+1)) (θ : Layer H → ℝ) (φ : ℝ → ℝ)
+    (ξ : Fin B → Fin d → ℝ) (R : Routine H B) (z : Draw H d n) (t : ℕ) :
+    history (p.shift θ) φ ξ R 0 (plain H d) z t = history p φ ξ R 0 (plain H d) z t := by
+  sorry
+
+/-- With SGD the physical step has exponent −2a − (c−d) [eqn:abc_reduction]. -/
+theorem sgd_reduction (p : AbcdParam (H+1)) (l : Layer H) (hn : 0 < n) (g : ℝ) :
+    (n : ℝ) ^ (-(p.a l + p.c l)) * ((n : ℝ) ^ (p.d l - p.a l) * g) =
+      (n : ℝ) ^ (-(2 * p.toSgd.a l + p.toSgd.c l)) * g := by
+  sorry
+
+/-- Executing the reduced abc schedule produces identical SGD trajectories [eqn:abc_reduction]. -/
+theorem sgd_history (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (η : ℝ) (ε : ℕ → Rows B → Rows B) (hn : 0 < n) (z : Draw H d n) (t : ℕ) :
+    let R : Routine H B := ⟨η, fun _ s g => g (Fin.last s), ε⟩
+    let abc := p.toSgd
+    history p φ ξ R 0 (plain H d) z t =
+      history ⟨abc.a, abc.b, abc.c, 0⟩ φ ξ R 0 (plain H d) z t := by
+  sorry
+
+/-- Moving a common positive gradient multiplier to the inside-root ε [TP4b:620–624, eqn:Qexample]. -/
+theorem adaptive_epsilon_rescale (m v ε k : ℝ) (hv : 0 ≤ v) (hk : 0 < k) :
+    (k*m) / Real.sqrt (k^2*v + ε^2) = m / Real.sqrt (v + (ε/k)^2) := by
+  sorry
+
+/-- The one-hidden-layer forward pass agrees with the shipped Training convention [eqn:MLP]. -/
+theorem shallow_training_readout (φ : ℝ → ℝ) (m : ℝ) (U : Fin n → Fin d → ℝ)
+    (v : Fin n → ℝ) (ξ : Fin d → ℝ) :
+    let W : Weights 0 d n := fun e => match e with
+      | .input i j => (1 / Real.sqrt d) * U i j
+      | .middle k _ _ => Fin.elim0 k
+      | .output j => m * v j
+    logits φ (fun _ : Fin 1 => ξ) W 0 = Programs.Training.out φ m U v ξ := by
+  sorry
+
+end TensorEngine.TP4bLimits
