@@ -227,7 +227,73 @@ theorem large_step_energy (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.Trai
 theorem learns_after_active (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (l j : Fin (H+1)) (hj : j ≤ l) (hr : p.radius j.castSucc = 0) :
     ∀ post kernel, E.Learns p post kernel l := by
-  sorry
+  intro post kernel
+  obtain ⟨a, i, hi_data⟩ := E.nonzero
+  obtain ⟨m, hm_pos, hm⟩ := E.init_feature_energy p hi l post
+  obtain ⟨v, hv_top, hv⟩ := E.large_step_energy p hi hg hb l j hj hr post a ⟨i, hi_data⟩
+  have hv_large : ∀ᶠ η in atTop, 2 * m + 5 ≤ v η := (tendsto_atTop.mp hv_top) _
+  obtain ⟨η, hη_large, hη_one⟩ := (hv_large.and (eventually_ge_atTop (1 : ℝ))).exists
+  have hη : 0 < η := zero_lt_one.trans_le hη_one
+  have hB_nat : 1 ≤ B := Fin.pos a
+  have hB : (1 : ℝ) ≤ B := by exact_mod_cast hB_nat
+  have hB_pos : (0 : ℝ) < B := zero_lt_one.trans_le hB
+  refine ⟨singleProbe a η, 1, 1, zero_lt_one, ?_⟩
+  have hvη := hv η hη
+  unfold Vanishes at hm hvη
+  filter_upwards [hm, hvη] with z hz₀ hz₁
+  have hz₀_upper : ∀ᶠ n in atTop, E.featureEnergy post l (initial p (z n)) - m < 1 :=
+    hz₀.eventually (Iio_mem_nhds (show (0 : ℝ) < 1 from zero_lt_one))
+  have hz₁_lower : ∀ᶠ n in atTop,
+      -1 < E.featureSize p post (singleProbe a η) 1 l n (z n) - v η :=
+    hz₁.eventually (Ioi_mem_nhds (show (-1 : ℝ) < 0 by norm_num))
+  filter_upwards [hz₀_upper, hz₁_lower, eventually_ge_atTop (1 : ℕ)] with n h₀ h₁ hn
+  let x := E.feature post l (E.weights p (singleProbe a η) 1 (z n))
+  let y := E.feature post l (initial p (z n))
+  let energy (w : Fin n → Fin B → ℝ) := (∑ i, ∑ b, w i b ^ 2) / ((n : ℝ) * B)
+  change energy y - m < 1 at h₀
+  change -1 < energy x - v η at h₁
+  cases kernel
+  · let diff := (∑ i, ∑ b, (x i b - y i b) ^ 2) / ((n : ℝ) * B)
+    change 1 ≤ diff
+    have hs : (∑ i, ∑ b, x i b ^ 2) ≤
+        ∑ i, ∑ b, (2 * (x i b - y i b) ^ 2 + 2 * y i b ^ 2) := by
+      apply Finset.sum_le_sum
+      intro i _
+      apply Finset.sum_le_sum
+      intro b _
+      nlinarith only [sq_nonneg (x i b - 2 * y i b)]
+    simp only [Finset.sum_add_distrib, ← Finset.mul_sum] at hs
+    have hn_pos : (0 : ℝ) < n := by exact_mod_cast (Nat.succ_le_iff.mp hn)
+    have henergy : energy x ≤ 2 * diff + 2 * energy y := by
+      have hscaled := div_le_div_of_nonneg_right hs (mul_pos hn_pos hB_pos).le
+      simpa only [energy, diff, add_div, mul_div_assoc] using hscaled
+    linarith only [henergy, h₀, h₁, hη_large]
+  · let g (b c : Fin B) := (∑ i, (x i b * x i c - y i b * y i c)) / (n : ℝ)
+    change 1 ≤ ∑ b, ∑ c, g b c ^ 2
+    have htrace : (∑ b, g b b) = (energy x - energy y) * (B : ℝ) := by
+      calc
+        (∑ b, g b b) = (∑ b, ∑ i, (x i b ^ 2 - y i b ^ 2)) / (n : ℝ) := by
+          simp only [g, pow_two, Finset.sum_div]
+        _ = (∑ i, ∑ b, (x i b ^ 2 - y i b ^ 2)) / (n : ℝ) := by
+          rw [Finset.sum_comm]
+        _ = (energy x - energy y) * (B : ℝ) := by
+          simp only [energy, Finset.sum_sub_distrib, sub_div, sub_mul,
+            ← div_div, div_mul_cancel₀ _ hB_pos.ne']
+    have hgap : 2 ≤ energy x - energy y := by linarith only [h₀, h₁, hη_large, hm_pos]
+    have htrace_lower : 2 * (B : ℝ) ≤ ∑ b, g b b := by
+      rw [htrace]
+      exact mul_le_mul_of_nonneg_right hgap hB_pos.le
+    have htrace_upper : (∑ b, g b b) ≤ (∑ b, ∑ c, g b c ^ 2) + B := by
+      calc
+        (∑ b, g b b) ≤ ∑ b, (g b b ^ 2 + 1) := by
+          exact Finset.sum_le_sum fun b _ => by nlinarith only [sq_nonneg (g b b - 1 / 2)]
+        _ = (∑ b, g b b ^ 2) + B := by
+          simp only [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ,
+            Fintype.card_fin, nsmul_eq_mul, mul_one]
+        _ ≤ (∑ b, ∑ c, g b c ^ 2) + B := by
+          exact add_le_add_right (Finset.sum_le_sum fun b _ => Finset.single_le_sum
+            (f := fun c => g b c ^ 2) (fun c _ => sq_nonneg (g b c)) (Finset.mem_univ b)) _
+    linarith only [hB, htrace_lower, htrace_upper]
 
 def activeOperator (t : ℕ) (χ : Fin (t+1) → Rows B) : Rows B :=
   fun a => ∑ l : Layer H,
