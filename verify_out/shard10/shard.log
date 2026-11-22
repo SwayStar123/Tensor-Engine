@@ -1,0 +1,65 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1235 items]
+
+........................x............................................... [  5%]
+........................................................................ [ 11%]
+........................................................................ [ 17%]
+........................................................................ [ 23%]
+........................................................................ [ 29%]
+........................................................................ [ 34%]
+........................................................................ [ 40%]
+........................................................................ [ 46%]
+........................................................................ [ 52%]
+........................................................................ [ 58%]
+...x.................................................................... [ 64%]
+........................................................................ [ 69%]
+........................................................................ [ 75%]
+........................................................................ [ 81%]
+........................................................................ [ 87%]
+........................................................................ [ 93%]
+........................................................................ [ 99%]
+...........                                                              [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+=============================== warnings summary ===============================
+tests/test_copy_sum.py::test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train[sgd]
+tests/test_normalized_stream_attention.py::test_token_tangent_projection
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-adam]
+tests/test_first_step_norm_statistic.py::test_at_most_two_entries_at_the_eps_boundary_are_averaged[1-sgd]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:527: IntegrationWarning: The integral is probably divergent, or slowly convergent.
+    return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+3605.48s call     tests/test_tp_kappa_architecture.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[sgd]
+2677.23s call     tests/test_tp_kappa_architecture.py::test_identical_models_give_ratio_one_for_every_group
+901.57s call     tests/test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v4-hyperp]
+603.27s call     tests/test_release_stage1_readings.py::test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined
+429.82s call     tests/test_release_stage1_readings.py::test_coord_config_reads_every_gated_change_one_sided[deepseek]
+407.64s call     tests/test_fuzz.py::test_full_sweep_on_a_recipe_with_every_axis
+400.86s call     tests/test_release_ladder.py::test_small_then_medium_ladder_in_one_root_gates_each_variant
+260.48s call     tests/test_frontier_replicas_kimi_k3_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-dual]
+236.84s call     tests/test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-muon]
+235.06s call     tests/test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3-moonlight]
+199.90s call     tests/test_corpus_marker.py::test_unmarked_tests_import_no_corpus_package
+116.57s call     tests/test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v4-dual]
+106.79s call     tests/test_desiderata_scan.py::test_shipped_derivation_desiderata_outcomes_are_stable
+94.32s call     tests/test_frontier_replicas_kimi_k3_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3_residual-dual]
+87.03s call     tests/test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3_residual-muon]
+61.42s call     tests/test_hyper_depth_tied.py::test_measured_sum_of_input_written_hyper_blocks_is_coherent_when_tied[True--1/2]
+60.17s call     tests/test_demos_power.py::test_command_prints_a_quiet_laws_known_counts
+56.70s call     tests/test_hyper_depth_tied.py::test_measured_sum_of_input_written_hyper_blocks_is_coherent_when_tied[False--1/2]
+44.40s call     tests/test_claims_limits.py::test_netsor_master_theorem_numeric
+39.75s call     tests/test_op_order.py::test_every_topological_order_derives_the_same_rules[multi_stream]
+=========== 1233 passed, 2 xfailed, 4 warnings in 6878.49s (1:54:38) ===========
