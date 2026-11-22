@@ -67,9 +67,15 @@ theorem clipped_col_moment {k : ℕ} (hk : k < T) {q : ℕ} (hq : 1 ≤ q) :
   have hpt (W : WIdx (S t) (N t) → ℝ) :
       ENNReal.ofReal (StableDeg.mom (4 * q) ((Fc t K).col W k)) =
         (∑ i : Fin n, ‖(Fc t K).col W k i‖ₑ ^ (4 * q)) * (n : ℝ≥0∞)⁻¹ := by
-    rw [StableDeg.mom, ENNReal.ofReal_div_of_pos hnℝ, ENNReal.ofReal_natCast,
-      ENNReal.ofReal_sum_of_nonneg (fun i _ => by positivity), div_eq_mul_inv]
-    simp_rw [Real.enorm_eq_ofReal_abs, ENNReal.ofReal_pow (abs_nonneg _)]
+    let x : Fin n → ℝ := (Fc t K).col W k
+    change ENNReal.ofReal ((∑ i : Fin n, |x i| ^ (4 * q)) / (n : ℝ)) =
+      (∑ i : Fin n, ‖x i‖ₑ ^ (4 * q)) * (n : ℝ≥0∞)⁻¹
+    rw [ENNReal.ofReal_div_of_pos hnℝ, ENNReal.ofReal_natCast n, div_eq_mul_inv,
+      ENNReal.ofReal_sum_of_nonneg (fun i _ => pow_nonneg (abs_nonneg (x i)) (4 * q))]
+    -- Both sums have the same width factor, so it suffices to identify each coordinate power.
+    apply congrArg (fun z : ℝ≥0∞ => z * (n : ℝ≥0∞)⁻¹)
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [Real.enorm_eq_ofReal_abs, ENNReal.ofReal_pow (abs_nonneg (x i))]
   -- Integrate the finite sum and apply the coordinate moment bound termwise.
   simp_rw [hpt]
   rw [lintegral_mul_const' _ _ (ENNReal.inv_ne_top.2 hn'),
@@ -206,15 +212,17 @@ theorem mean_square_col_gap {k : ℕ} (hk : k < T) {M : ℕ → ℕ → ℝ} (hM
     refine (lintegral_congr fun W => ?_).trans_le hi
     have hpos := add_nonneg zero_le_one (opNormMax_nonneg (S t) (N t) W)
     rw [Real.enorm_eq_ofReal hpos, ENNReal.ofReal_pow hpos]
-  -- Integrate the operator and the finitely many original column moments separately.
-  have hi := lintegral_ofReal_le (univ : Finset (Fin k))
-    (g := fun b W => moment b W) (c := fun _ => c * d) (b := fun b => |M b q|)
-    (mul_nonneg hc₀ (add_nonneg zero_le_one hd)) (pow_nonneg hU (2 * a))
-    (fun _ => mul_nonneg hc₀ hd) (fun _ => abs_nonneg _) (hmeas.pow_const (2 * a))
-    (fun b => StableDeg.measurable_mom q (measurable_pi_iff.2 ((hc t).meas b (b.isLt.trans hk))))
-    (fun W => pow_nonneg (add_nonneg zero_le_one (opNormMax_nonneg _ _ W)) _)
-    (fun _ _ => StableDeg.mom_nonneg _ _) hpt hop
-    (fun b _ => (hM t b b.isLt q).trans (ENNReal.ofReal_le_ofReal (le_abs_self _)))
+  -- Index the integral bound by Fin k so each table lookup carries its prefix bound.
+  have hi : ∫⁻ W, ENNReal.ofReal (StableDeg.mom 2 ((F t).col W k - (Fc t K).col W k)) ∂law (S t) (N t) ≤
+      ENNReal.ofReal (c * (1 + d) * U ^ (2 * a) + ∑ b : Fin k, c * d * |M b q|) :=
+    lintegral_ofReal_le (ι := Fin k) (μ := law (S t) (N t)) univ
+      (g := fun b => moment b.val) (c := fun _ => c * d) (b := fun b => |M b.val q|)
+      (mul_nonneg hc₀ (add_nonneg zero_le_one hd)) (pow_nonneg hU (2 * a))
+      (fun _ => mul_nonneg hc₀ hd) (fun _ => abs_nonneg _) (hmeas.pow_const (2 * a))
+      (fun b => StableDeg.measurable_mom q (measurable_pi_iff.2 ((hc t).meas b (b.isLt.trans hk))))
+      (fun W => pow_nonneg (add_nonneg zero_le_one (opNormMax_nonneg _ _ W)) _)
+      (fun _ _ => StableDeg.mom_nonneg _ _) hpt hop
+      (fun b _ => (hM t b b.isLt q).trans (ENNReal.ofReal_le_ofReal (le_abs_self _)))
   refine hi.trans (ENNReal.ofReal_le_ofReal ?_)
   calc
     _ = B / K ^ e := by
