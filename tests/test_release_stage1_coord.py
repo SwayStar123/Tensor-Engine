@@ -34,7 +34,7 @@ def test_coord_judges_the_rows_in_one_family_with_the_conformance_checks(coord_r
     assert [row["slope_margin"] for row in slopes] == [coord.slope_check(row).margin(level) for row in slopes]
 
 
-def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
+def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run, _derivation):
     code, result = coord_run
     assert {row["arm"] for row in result["criteria"]} == {"sp", "mup", "engine"}
     assert {(row["quantity"], row["tensor"]) for row in result["criteria"]} == {

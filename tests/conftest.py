@@ -251,21 +251,24 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_ladder.py::test_small_then_medium_ladder_in_one_root_gates_each_variant",
     "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory",
     "test_release_slurm.py::test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes",
-    "test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[cycle]",
-    "test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[two reaches]",
-    "test_release_stage1.py::test_family_slopes_bound_every_directions_support[tie]",
-    "test_release_stage1.py::test_family_slopes_bound_every_directions_support[two reaches]",
-    "test_release_stage1.py::test_polar_direction_is_polar_on_the_dense_grid[two reaches]",
-    "test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family",
-    "test_release_stage1.py::test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale",
-    "test_release_stage1.py::test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic",
-    "test_release_stage1.py::test_coord_decay_exclusion_holds_its_level_and_rejects_the_undecayed_tie",
-    "test_release_stage1.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width",
-    "test_release_stage1.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge",
+    "test_release_stage1_support.py::test_certified_distance_is_at_most_each_sides_exact_distance[cycle]",
+    "test_release_stage1_support.py::test_certified_distance_is_at_most_each_sides_exact_distance[two reaches]",
+    "test_release_stage1_support.py::test_family_slopes_bound_every_directions_support[tie]",
+    "test_release_stage1_support.py::test_family_slopes_bound_every_directions_support[two reaches]",
+    "test_release_stage1_support.py::test_polar_direction_is_polar_on_the_dense_grid[two reaches]",
+    "test_release_stage1_calibration.py::"
+    "test_coord_mixed_lack_of_fit_holds_its_level_at_random_points_of_its_null_family",
+    "test_release_stage1_calibration.py::test_coord_mixed_lack_of_fit_holds_its_level_whatever_the_seeds_common_scale",
+    "test_release_stage1_support.py::"
+    "test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exact_statistic",
+    "test_release_stage1_calibration.py::test_coord_decay_exclusion_holds_its_level_and_rejects_the_undecayed_tie",
+    "test_release_stage1_calibration.py::test_coord_mixed_low_side_fails_an_update_vanishing_with_width",
+    "test_release_stage1_calibration.py::test_coord_mixed_low_side_holds_its_level_on_the_null_cones_edge",
     "test_release_stage1_coord.py::test_coord_compares_every_arm_with_its_own_derived_exponents",
-    "test_release_stage1.py::test_polar_support_bounds_the_dense_max",
+    "test_release_stage1_support.py::test_polar_support_bounds_the_dense_max",
     "test_release_stage1_undetermined.py::test_coord_fails_an_undetermined_prediction",
-    "test_release_stage1.py::test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined",
+    "test_release_stage1_readings.py::"
+    "test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined",
     "test_release_tools.py::test_gate_1a2_runs_the_real_collect_flow",
     "test_release_tools.py::test_stage2_analysis_dry_run_and_planted_drift",
     "test_release_train.py::test_engine_arm_executes_every_lint_fix",
@@ -362,6 +365,12 @@ SLOW = frozenset(f"tests/{name}" for name in (
 ))
 
 HEAVY_SCOPE = "heavy files"
+
+
+@shared_build("tests.release_coord:build_baselines", ("release-stage1-baselines",), on_demand=True)
+def release_stage1_baselines():
+    from tests.release_coord import baseline_payload
+    return baseline_payload()
 
 
 @shared_build("tests.rulecheck_differential_shared:prebuild", ("corpus", "witnesses"))
