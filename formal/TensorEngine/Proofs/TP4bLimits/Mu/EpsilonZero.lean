@@ -1,6 +1,8 @@
 import TensorEngine.Proofs.TP4bLimits.Mu.MLP
 import TensorEngine.Proofs.TP4bLimits.Mu.Adam
 import TensorEngine.Proofs.Programs.Adam.Eps0Limit
+import TensorEngine.Proofs.Programs.NonSmooth.PB
+import Mathlib.Logic.Equiv.Fin.Basic
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
@@ -25,8 +27,9 @@ def population (μ : Measure (Seed V)) : Row 0 V 0 → Seed V → ℝ
     ∫ y : Fin r → Seed V, f (fun a j => population μ (es j) (Fin.cases x y a))
       ∂(Measure.pi fun _ : Fin r => μ)
 
-def Tame {E : Type*} [NormedAddCommGroup E] [MeasurableSpace E] (f : E → ℝ) : Prop :=
-  Measurable f ∧ ∃ (C : ℝ) (p : ℕ), ∀ x, |f x| ≤ C * (1 + ‖x‖)^p
+/-- Apply the repo's Borel polynomial-growth condition to the joint tuple of outer slots. -/
+def SlotsPB {a k : ℕ} (f : (Fin a → Fin k → ℝ) → ℝ) : Prop :=
+  GenX.NonSmooth.PB (fun z : Fin (a*k) → ℝ => f (fun i j => z (finProdFinEquiv (i, j))))
 
 /-- Discontinuities are tested on the joint arguments, including all independent inner slots. -/
 def GoodAt (μ : Measure (Seed V)) : Row 0 V 0 → Prop
@@ -34,13 +37,27 @@ def GoodAt (μ : Measure (Seed V)) : Row 0 V 0 → Prop
   | .scalar s => Fin.elim0 s
   | .mul m _ _ => Fin.elim0 m
   | .outer (r := r) f es =>
-    (∀ j, GoodAt μ (es j)) ∧ Tame f ∧
+    (∀ j, GoodAt μ (es j)) ∧ SlotsPB f ∧
     ∀ᵐ x ∂(Measure.pi fun _ : Fin (r+1) => μ),
       ContinuousAt f (fun a j => population μ (es j) (x a))
 
+private theorem GoodAt.borel {μ : Measure (Seed V)} :
+    (e : Row 0 V 0) → GoodAt μ e → e.kernels (fun f => Measurable f)
+  | .vector _, _ => trivial
+  | .scalar s, _ => Fin.elim0 s
+  | .mul m _ _, _ => Fin.elim0 m
+  | .outer (r := r) (k := k) f es, h => by
+    refine ⟨?_, fun j => GoodAt.borel (es j) (h.1 j)⟩
+    let pack (z : Fin (r+1) → Fin k → ℝ) (b : Fin ((r+1)*k)) :=
+      z (finProdFinEquiv.symm b).1 (finProdFinEquiv.symm b).2
+    have hm : Measurable pack := measurable_pi_iff.2 fun b =>
+      (measurable_pi_apply (finProdFinEquiv.symm b).2).comp
+        (measurable_pi_apply (finProdFinEquiv.symm b).1)
+    simpa only [Function.comp_def, pack, Equiv.symm_apply_apply] using h.2.1.1.comp hm
+
 /-- The exceptional set belongs to the joint gradient *history* at one trainable entry. -/
 def HistoryContinuity (u : Routine 0 V 0 B) (o : Outputs 0 V 0 B) (T : ℕ) : Prop :=
-  ∀ t, t < T → ∀ v, Tame (u.vectorQ v t) ∧
+  ∀ t, t < T → ∀ v, GenX.NonSmooth.PB (u.vectorQ v t) ∧
     ∀ᵐ x ∂stdPi V, ContinuousAt (u.vectorQ v t)
       (fun j => population (stdPi V) (((assignments u o (t+1)).2 j).vector v) x)
 
@@ -48,7 +65,7 @@ def seedMeasure {n : ℕ} (x : Fin n → Seed V) : Measure (Seed V) :=
   (n : ℝ≥0∞)⁻¹ • ∑ i, Measure.dirac (x i)
 
 theorem empirical_population {n : ℕ} (x : PrimitiveDraw 0 V n) (e : Row 0 V 0)
-    (he : e.kernels (fun f => Tame f)) (i : Fin n) :
+    (he : e.kernels (fun f => Measurable f)) (i : Fin n) :
     e.eval (initial Fin.elim0 x) i = population (seedMeasure x.1) e (x.1 i) := by
   sorry
 
@@ -90,7 +107,7 @@ theorem tame_pair_transfer {a k : ℕ} {Ω : ℕ → Type*} [∀ n, MeasurableSp
     (hm : ∀ b : ℕ, ∃ C : ℝ, ∀ n, 0 < n →
       Integrable (fun w => (1 + ‖U n w‖ + ‖Z n w‖)^b) (μ n) ∧
       (∫ w, (1 + ‖U n w‖ + ‖Z n w‖)^b ∂μ n) ≤ C)
-    (f : (Fin a → Fin k → ℝ) → ℝ) (hf : Tame f) (hc : ∀ᵐ z ∂ν, ContinuousAt f z)
+    (f : (Fin a → Fin k → ℝ) → ℝ) (hf : SlotsPB f) (hc : ∀ᵐ z ∂ν, ContinuousAt f z)
     (p : ℕ) (hp : 0 < p) :
     Tendsto (fun n => ∫ w, |f (U n w) - f (Z n w)|^p ∂μ n) atTop (𝓝 0) := by
   sorry
@@ -125,8 +142,9 @@ theorem seed_transfer_complete (F : (n : ℕ) → (Fin n → Seed V) → ℝ) (a
     Rate.CvI Rate.SummableRate (fun n => Limits.weightLaw n V) F a := by
   sorry
 
-theorem measurable_good_readout (es : Fin D → Row 0 V 0) (he : ∀ j, GoodAt (stdPi V) (es j))
-    {f : (Fin D → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) (n : ℕ) :
+/-- Finite empirical evaluation needs only Borel instruction kernels and a Borel test. -/
+theorem measurable_readout (es : Fin D → Row 0 V 0) (he : ∀ j, (es j).kernels (fun f => Measurable f))
+    {f : (Fin D → ℝ) → ℝ} (hf : Measurable f) (n : ℕ) :
     Measurable (fun x : Fin n → Seed V => (∑ i, f (fun j => (es j).eval
       (initial Fin.elim0 (x, fun e => Fin.elim0 e.1)) i)) / n) := by
   sorry
@@ -172,7 +190,7 @@ theorem history_mu_limit_complete (u : Routine 0 V 0 B) (o : Outputs 0 V 0 B)
   have hg := selected_good u o ho hε hc q hq
   simp only [empirical_selected u o ho]
   apply seed_transfer_complete
-  · exact measurable_good_readout _ hg hf
+  · exact measurable_readout _ (fun j => GoodAt.borel _ (hg j)) hf.continuous.measurable
   · intro x hx
     exact good_quadrature x hx _ hg f L p hf
 
@@ -192,10 +210,13 @@ theorem adam_initial_nonzero (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β�
     HistoryContinuity u o T := by
   sorry
 
-/-- A trained linear neuron with a shared nonzero error has nonsingular ε-free Adam histories for all T. -/
+/-- Both gradient histories change after the first positive-rate Adam step of the linear neuron. -/
 theorem linear_adam_history (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1) (T : ℕ) :
-    HistoryContinuity (sharedRoutine c.η (B := 1) (fun _ _ _ => 1) (fun _ g => AdamMlp.adS c g))
-      (fun _ => mlpOutput 0 id (![1] : Fin 1 → ℝ)) T := by
+    let u : Routine 0 2 0 1 := sharedRoutine c.η (fun _ _ _ => 1) (fun _ g => AdamMlp.adS c g)
+    let o : Outputs 0 2 0 1 := fun _ => mlpOutput 0 id (![1] : Fin 1 → ℝ)
+    let hist := (assignments u o 2).2
+    HistoryContinuity u o T ∧ (0 < c.η → c.β₁ ≠ 1 → ∀ v : Fin 2, ∀ᵐ x ∂stdPi 2,
+      population (stdPi 2) ((hist 1).vector v) x ≠ population (stdPi 2) ((hist 0).vector v) x) := by
   sorry
 
 /- [TP4b:1422], “the pseudo-Lipschitz conditions can likely be relaxed to allow $\phi=\relu$ and $Q^l_t=\sgn$”.

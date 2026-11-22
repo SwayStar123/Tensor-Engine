@@ -35,8 +35,8 @@ namespace Row
 def eval (w : Weights M V S n) : Row M V S → Fin n → ℝ
   | .vector v => w.vector v
   | .scalar s => fun _ => w.scalar s
-  | .mul m tr e => fun i =>
-      ∑ j, (if tr then w.matrix m j i else w.matrix m i j) * eval w e j
+  | .mul m tr e =>
+      if tr then Ops.linearT 1 (w.matrix m) (eval w e) else Ops.linear 1 (w.matrix m) (eval w e)
   | .outer (r := r) f es => fun i =>
       (∑ b : Fin r → Fin n, f (fun a j => eval w (es j) (Fin.cases i b a))) / (n : ℝ) ^ r
 

@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.TP4bLimits.Mu.Training
-import TensorEngine.Proofs.Programs.Adam.AdamMap
+import TensorEngine.Proofs.Programs.Adam.Defs
 
 noncomputable section
 
@@ -45,20 +45,28 @@ theorem assignments_regular (u : Routine M V S B) (hu : u.Regular) (o : Outputs 
     (assignments u o t).1.Regular ∧ ∀ j, ((assignments u o t).2 j).Regular := by
   sorry
 
-/-- The shipped outside-root ε convention meets [assm:MLPsmooth] at each positive ε. -/
-theorem shipped_adam_regular (c : AdamMlp.Cfg) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1) (hε : 0 < c.ε) :
-    RegularQ (fun _ g => AdamMlp.adS c g) := by
-  intro t
-  obtain ⟨L, _, hL⟩ := AdamMlp.adS_lip c h₂ h₂' hε (t+1)
-  exact ⟨L, 0, fun x y => by simpa only [pow_zero, mul_one] using hL x y⟩
+/-- The two damping positions share the bias-corrected EMA history [eqn:Adam, TP4b:478-493]. -/
+def dampedAdam (β₁ β₂ inside outside : ℝ) : HistoryMap := fun t g =>
+  let m := AdamMlp.ema β₁ g / (1 - β₁^(t+1))
+  let v := AdamMlp.ema β₂ (fun j => g j * g j) / (1 - β₂^(t+1))
+  m / (Real.sqrt (v + inside^2) + outside)
 
-/-- Bias-corrected Adam with the paper's inside-root damping [eqn:Adam, TP4b:489-493]. -/
-def paperAdam (β₁ β₂ ε : ℝ) : HistoryMap := fun t g =>
-  let a := fun (β : ℝ) (j : Fin (t+1)) => (1-β) * β^(t-j.val) / (1-β^(t+1))
-  (∑ j, a β₁ j * g j) / Real.sqrt ((∑ j, a β₂ j * (g j)^2) + ε^2)
-
-theorem paper_adam_regular {β₁ β₂ ε : ℝ} (h₁ : 0 ≤ β₁) (h₁' : β₁ < 1)
-    (h₂ : 0 ≤ β₂) (h₂' : β₂ < 1) (hε : 0 < ε) : RegularQ (paperAdam β₁ β₂ ε) := by
+/-- The denominator stays positive even when some history weights vanish at β₂ = 0. -/
+theorem damped_adam_regular {β₁ β₂ a b : ℝ} (h₂ : 0 ≤ β₂) (h₂' : β₂ < 1)
+    (ha : 0 ≤ a) (hb : 0 ≤ b) (h : 0 < a + b) : RegularQ (dampedAdam β₁ β₂ a b) := by
   sorry
+
+/-- The paper puts the positive damping inside the root [eqn:Adam]. -/
+def paperAdam (β₁ β₂ ε : ℝ) : HistoryMap := dampedAdam β₁ β₂ ε 0
+
+theorem paper_adam_regular {β₁ β₂ ε : ℝ} (h₂ : 0 ≤ β₂) (h₂' : β₂ < 1)
+    (hε : 0 < ε) : RegularQ (paperAdam β₁ β₂ ε) :=
+  damped_adam_regular h₂ h₂' hε.le le_rfl (by simpa using hε)
+
+/-- Positive outside-root damping suffices for the executed update at each finite horizon. -/
+theorem shipped_adam_regular (c : AdamMlp.Cfg) (h₂ : 0 ≤ c.β₂) (h₂' : c.β₂ < 1) (hε : 0 < c.ε) :
+    RegularQ (fun _ g => AdamMlp.adS c g) := by
+  simpa only [dampedAdam, AdamMlp.adS, Training.adamUpd, zero_pow two_ne_zero, add_zero] using
+    (damped_adam_regular (β₁ := c.β₁) h₂ h₂' (a := 0) le_rfl hε.le (by simpa using hε))
 
 end TensorEngine.Programs.Mu

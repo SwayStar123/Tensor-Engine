@@ -30,7 +30,7 @@ structure RawEncoding (es : Fin D → Row M V 0) extends OuterTrace ((M+1)+V) wh
 /-- Flattening finitely many Borel row expressions requires no regularity certificate. -/
 theorem raw_encoding (es : Fin D → Row M V 0) :
     ∃ C : RawEncoding es, (∀ j, (es j).kernels (fun f => Measurable f)) →
-      ∀ k, Measurable (fun z : Slots k (C.order k) => C.kernel k z.1 z.2) := by
+      Outer.KernMeas C.order C.kernel := by
   sorry
 
 namespace OuterTrace
@@ -86,7 +86,7 @@ def RegularReplay (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool) : Prop :
   0 < δ ∧ (∀ j, GoodAt (stdPi K) (P.reads δ keep j)) ∧
   ∀ j, let g := (P.replay δ keep K le_rfl j).normSq
        GoodAt (stdPi K) g ∧
-       (keep j = true → δ < population (stdPi K) g 0) ∧
+       (keep j = true → δ < ∫ x, population (stdPi K) g x ∂stdPi K) ∧
        (keep j = false → ∀ {n} (x : Fin n → Seed K),
          (∀ l : Fin K, l < j → keep l = true → ∀ i, δ <
            ((P.replay δ keep K le_rfl l).normSq).eval (initial Fin.elim0 (x, fun e => Fin.elim0 e.1)) i) →
@@ -94,10 +94,12 @@ def RegularReplay (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool) : Prop :
          g.eval (initial Fin.elim0 (x, fun e => Fin.elim0 e.1)) i = 0)
 
 /-- On the live-pivot event the guarded replay equals exact Gaussian resampling [TP4b:1097-1130]. -/
-theorem replay_exact (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool) (hr : P.RegularReplay δ keep)
+theorem replay_exact (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool)
     {n : ℕ} (x : Fin n → Seed K)
-    (h : ∀ j, keep j = true → ∀ i, δ <
-      ((P.replay δ keep K le_rfl j).normSq).eval (initial Fin.elim0 (x, fun e => Fin.elim0 e.1)) i) :
+    (hpivots : ∀ j (i : Fin n),
+      let sq := ((P.replay δ keep K le_rfl j).normSq).eval
+        (initial Fin.elim0 (x, fun e => Fin.elim0 e.1)) i
+      if keep j then 0 < sq ∧ δ ≤ sq else sq = 0) :
     ∀ i j, ((P.reads δ keep j).eval (initial Fin.elim0 (x, fun e => Fin.elim0 e.1)) i) =
       Outer.row P.order P.kernel
         (GenX.resGen P.mat P.tr (Outer.xO P.order P.kernel P.scale) K x) K le_rfl i j := by
@@ -116,7 +118,7 @@ theorem replay_quadrature (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool) 
 /-- Fixed-tolerance failures of replay quadrature are summable for independent Gaussian widths. -/
 theorem replay_complete (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool) (hr : P.RegularReplay δ keep)
     (f : (Fin (K+K) → ℝ) → ℝ) (L : ℝ) (p : ℕ) (hf : PseudoLipschitz f L p)
-    (hm : ∀ k, Measurable (fun z : OuterAS.Slots k (P.order k) => P.kernel k z.1 z.2)) :
+    (hm : ∀ k : Fin K, Measurable (fun z : Slots k (P.order k) => P.kernel k z.1 z.2)) :
     Rate.CvI Rate.SummableRate (fun n => matsLaw N n) (fun n W =>
       (∑ i, f (Outer.exRows P.mat P.tr P.scale P.order P.kernel K n W i)) / n)
       (∫ x, f (fun j => population (stdPi K) (P.reads δ keep j) x) ∂stdPi K) := by
@@ -137,7 +139,7 @@ theorem nondegenerate_history_mu_limit (u : Routine M V 0 B) (o : Outputs M V 0 
     (ho : ∀ b, (o b).kernels SmoothKernel) (q : Selection M V 0 T D)
     (C : RawEncoding (selected u o q)) (δ : ℝ) (keep : Fin C.length → Bool)
     (hr : C.toOuterTrace.RegularReplay δ keep)
-    (hm : ∀ k, Measurable (fun z : Slots k (C.order k) => C.kernel k z.1 z.2))
+    (hm : ∀ k : Fin C.length, Measurable (fun z : Slots k (C.order k) => C.kernel k z.1 z.2))
     (f : (Fin D → ℝ) → ℝ) (L : ℝ) (p : ℕ) (hf : PseudoLipschitz f L p) :
     Rate.CvI Rate.SummableRate (fun n => primitiveLaw M V n)
       (fun _ x => empirical u o q f Fin.elim0 x)

@@ -27,7 +27,7 @@ def point {k : ℕ} (f : (Fin k → ℝ) → ℝ) (es : Fin k → PairKernel E) 
 
 def zero : PairKernel E := ⟨0, Fin.elim0, fun _ _ => 0⟩
 
-/-- Apply the correction or its transpose to a vector by a single order-two OuterNonlin. -/
+/-- A single inner index contracts the correction or its transpose against the operand. -/
 def applyTo (p : PairKernel E) (tr : Bool) (e : E) : E :=
   .outer (r := 1) (k := p.arity + 1) (fun z =>
     let x := fun i : Fin p.arity => z 0 i.castSucc

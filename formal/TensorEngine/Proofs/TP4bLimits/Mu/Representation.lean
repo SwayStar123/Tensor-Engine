@@ -30,9 +30,13 @@ def prefixRows (P : PrimitiveProgram M V (S+d)) (ξ : Fin d → ℝ) :
     Fin.append (Fin.snoc (α := fun _ => Row M V S) (fun j : Fin k => prev (Fin.castAdd k j)) g)
       (Fin.snoc (α := fun _ => Row M V S) (fun j : Fin k => prev (Fin.natAdd k j)) h)
 
+/-- Undo the primitive MatMul normalization when evaluating a program at trained physical weights. -/
+def Weights.toPrimitiveDraw {n : ℕ} (w : Weights M V S n) : PrimitiveDraw M V n :=
+  (fun i v => w.vector v i, fun a => Real.sqrt n * w.matrix a.1 a.2.1 a.2.2)
+
 theorem prefix_eval (P : PrimitiveProgram M V (S+d)) (ξ : Fin d → ℝ) (k : ℕ) {n : ℕ}
-    (c : Fin S → ℝ) (x : PrimitiveDraw M V n) (i : Fin n) (j : Fin (k+k)) :
-    (prefixRows P ξ k j).eval (initial c x) i = P.rows k (Fin.append c ξ) x i j := by
+    (w : Weights M V S n) (i : Fin n) (j : Fin (k+k)) :
+    (prefixRows P ξ k j).eval w i = P.rows k (Fin.append w.scalar ξ) w.toPrimitiveDraw i j := by
   sorry
 
 theorem prefix_smooth (P : PrimitiveProgram M V (S+d)) (ξ : Fin d → ℝ) (k : ℕ)
@@ -45,7 +49,13 @@ theorem primitive_architecture_mu_limit.{w} (P : PrimitiveProgram M V (S+d)) (k 
     (hs : ∀ j < k, SmoothKernel (instructionKernel P j)) (ξ : Fin B → Fin d → ℝ)
     (out : Fin B → Fin (k+k)) (u : Routine M V S B) (hu : u.Regular)
     (q : Selection M V S T D) (hq : ∀ j, (q j).2.kernels KernelPL) :
-    MuLimit.{w} u (fun b => prefixRows P (ξ b) k (out b)) q :=
-  architecture_mu_limit u hu _ (fun b => prefix_smooth P (ξ b) k hs (out b)) q hq
+    (∀ {n} (w : Weights M V S n) (b : Fin B),
+      logits (fun a => prefixRows P (ξ a) k (out a)) w b =
+        P.avg (fun z => z (out b)) (Fin.append w.scalar (ξ b)) w.toPrimitiveDraw) ∧
+      MuLimit.{w} u (fun b => prefixRows P (ξ b) k (out b)) q := by
+  constructor
+  · intro n w b
+    simp only [logits, Row.mean, PrimitiveProgram.avg, prefix_eval]
+  · exact architecture_mu_limit u hu _ (fun b => prefix_smooth P (ξ b) k hs (out b)) q hq
 
 end TensorEngine.Programs.Mu

@@ -32,9 +32,10 @@ theorem sharedRoutine_regular (η : ℝ) (ε : ℕ → (Fin B → ℝ) → Fin B
     (sharedRoutine (M := M) (V := V) (S := S) η ε q).Regular :=
   ⟨hε, fun _ => hq, fun _ => hq, fun _ => hq⟩
 
-/-- The executed Adam history map supplies μP dynamics at every finite depth and horizon [TP4b:1324-1358]. -/
+/-- Constant-beta Adam with positive outside-root damping at every finite depth and horizon [TP4b:1324-1358]. -/
 theorem shipped_adam_mu_limit.{w} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
-    (c : AdamMlp.Cfg) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1) (he : 0 < c.ε)
+    (c : AdamMlp.Cfg) (_h₁ : 0 ≤ c.β₁) (_h₁' : c.β₁ < 1)
+    (h₂ : 0 ≤ c.β₂) (h₂' : c.β₂ < 1) (he : 0 < c.ε)
     (ε : ℕ → (Fin B → ℝ) → Fin B → ℝ) (hε : ∀ t b, ∃ L p, PseudoLipschitz (fun z => ε t z b) L p)
     (q : Selection H (d+1) 0 T D) (hq : ∀ j, (q j).2.kernels KernelPL) :
     MuLimit.{w} (sharedRoutine c.η ε (fun _ g => AdamMlp.adS c g)) (fun b => mlpOutput H φ (ξ b)) q :=

@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.TP4bLimits.Mu.Adjoint
-import Mathlib.Analysis.Calculus.Deriv.Basic
+import Mathlib.Analysis.Calculus.Deriv.Add
+import Mathlib.Analysis.Calculus.Deriv.Mul
 
 noncomputable section
 
@@ -27,8 +28,11 @@ def Routine.Regular (u : Routine M V S B) : Prop :=
 
 abbrev Outputs (M V S B : ℕ) := Fin B → Row M V S
 
+def Row.mean (e : Row M V S) (w : Weights M V S n) : ℝ :=
+  (∑ i, e.eval w i) / n
+
 def logits (o : Outputs M V S B) (w : Weights M V S n) (b : Fin B) : ℝ :=
-  (∑ i, (o b).eval w i) / n
+  (o b).mean w
 
 /-- The error is held fixed in the VJP, even when the routine does not come from a loss. -/
 def coordinateGradient (F : Weights M V S n → ℝ) (w : Weights M V S n) : Weights M V S n :=
@@ -41,6 +45,26 @@ def coordinateGradient (F : Weights M V S n → ℝ) (w : Weights M V S n) : Wei
 
 def gradient (o : Outputs M V S B) (w : Weights M V S n) (χ : Fin B → ℝ) : Weights M V S n :=
   coordinateGradient (fun v => ∑ b, χ b * logits o v b) w
+
+/- [eqn:muP_scalar_update_general, TP4b:2232] prints
+        \mathring c_{t+1} &= \mathring c_t - \eta \overline{\db \mathring c_t}
+The Jacobian in [TP4b:1911,1974-1988] is taken before applying the error. Broadcast the
+trainable scalar c to every row. Each logit is c and its Jacobian is 1. With one output,
+constant error 2, stationary Q = id and η = 1 the step is c − 2 at every positive width.
+All maps have PL derivatives or are PL as required, and c may be a shared N(0,1) draw. -/
+/-- A shared scalar receives the sum of the output cotangents, even for constant errors. -/
+theorem scalar_readout_gradient (hn : 0 < n) (w : Weights M V 1 n) (χ : Fin B → ℝ) :
+    (gradient (fun _ : Fin B => Row.scalar 0) w χ).scalar 0 = ∑ b, χ b := by
+  let o : Outputs M V 1 B := fun _ => .scalar 0
+  have read (v : Weights M V 1 n) (b : Fin B) : logits o v b = v.scalar 0 := by
+    change (∑ _i : Fin n, v.scalar 0) / (n : ℝ) = v.scalar 0
+    simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    exact mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn.ne')
+  change deriv (fun a : ℝ => ∑ b, χ b * logits o
+    { w with scalar := fun j => w.scalar j + (if j = 0 then a else 0) } b) 0 = ∑ b, χ b
+  simp only [read, if_pos rfl, ← Finset.sum_mul]
+  simpa using (((hasDerivAt_const (0 : ℝ) (w.scalar 0)).add
+    (hasDerivAt_id (0 : ℝ))).const_mul (∑ b, χ b)).deriv
 
 /-- Update the physical weights with the matrix 1/n learning-rate multiplier [eqn:abcdupdate]. -/
 def step (u : Routine M V S B) (t : ℕ) (w : Weights M V S n)
