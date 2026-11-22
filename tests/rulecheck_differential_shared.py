@@ -897,18 +897,7 @@ def _declares_own_parameter_regime_read(op) -> bool:
     return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
 
-def _recorded_fields(encode):
-    """Reuse an object's encoding within a fixed evaluation, replaying its claim reads."""
-    memo = rule_memo.OnceMemo()
-
-    def fields(value):
-        return memo.call((id(value),), value, lambda: encode(value))
-
-    return fields
-
-
-def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True, only=None, *,
-            cache_fields=False) -> list:
+def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True, only=None) -> list:
     """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
     scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
@@ -1077,12 +1066,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
             setattr(rules, name, fn)
         solve._delta_terms = delta_terms
         solve._propagate = propagate
-        with pytest.MonkeyPatch.context() as patch:
-            if cache_fields and memoise:    # the graph is fixed during this evaluation, including its ray projections
-                module = importlib.import_module(__name__)
-                patch.setattr(module, "_op_fields", _recorded_fields(_op_fields))
-                patch.setattr(module, "_assumption_fields", _recorded_fields(_assumption_fields))
-            solve._evaluated(*args, unsettled=True)
+        solve._evaluated(*args, unsettled=True)
     finally:
         for name, fn in real.items():
             setattr(rules, name, fn)
@@ -2903,8 +2887,7 @@ def _build_attribute_corpus(units=None):
     rule_arms: set = set()
     _RULE_ARMS.append(rule_arms)
     try:
-        with _attribute_accesses(active_reads), pytest.MonkeyPatch.context() as patch:
-            patch.setattr(module, "_record", functools.partial(_record, cache_fields=True))
+        with _attribute_accesses(active_reads):
             if HAVE_MONITORING:
                 modules, functions = recorder_scope()
                 with BranchRecorder(modules, functions) as recorder:
@@ -3331,8 +3314,14 @@ def _checked_attribute_pairs(pairs):
         yield key, calls
 
 
-def _clean_attribute_pairs():
-    return list(_checked_attribute_pairs(pickle.loads(_attribute_witness_payload()[2])))
+def _clean_attribute_pairs(witnesses=None):
+    if witnesses is None:
+        witnesses = _attribute_encoding_witnesses()
+    pairs = pickle.loads(_attribute_witness_payload()[2])
+    assert [(key, field, encoded) for key, _, field, encoded in pairs] == [
+        (key, witness[-2], witness[-1]) for key, witness in witnesses.items()
+    ]
+    return list(_checked_attribute_pairs(pairs))
 
 
 def _assert_attribute_encoding(witnesses):
@@ -3581,7 +3570,6 @@ def test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_v
     shared = _build_attribute_corpus(units)
     assert any(restarts) and any(reused), (restarts, reused)        # both paths of `_SharedCopies` are exercised
     monkeypatch.setattr(module, "_SharedCopies", lambda: copy.deepcopy)
-    monkeypatch.setattr(module, "_recorded_fields", lambda encode: encode)
     fresh = _build_attribute_corpus(units)
     assert shared[:3] == fresh[:3] and shared[4] == fresh[4] and shared[0] and shared[3]
 
@@ -3764,7 +3752,7 @@ def test_every_attribute_witness_pair_is_consumed_by_protocol():
 def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     """Different Python answers require distinct serialized attribute values."""
     witnesses = _attribute_encoding_witnesses()
-    assert [key for key, _ in _clean_attribute_pairs()] == list(witnesses)
+    _clean_attribute_pairs(witnesses)
     real = _op_fields
     module = importlib.import_module(__name__)
     # Emptying _op_fields for every op suppresses every witness field, so one key detects it.

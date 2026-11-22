@@ -311,7 +311,7 @@ def exact(payloads):
 
 @pytest.mark.parametrize("graphs, builtin", [(["frontier_stop_gradient", "frontier_keymask"], False),
                                              (["frontier_mix", "frontier_delta_rule"], True)])
-def test_a_parallel_build_equals_the_serial_build(graphs, builtin):
+def test_a_parallel_build_equals_the_serial_build(graphs, builtin, monkeypatch):
     """The second case runs the extras: a frontier unit, the frontier variants, the builtin sweeps and helper grid."""
     units = shared._units(graphs, builtin)
     assert ({*shared._BUILTIN_SWEEPS, "helper_queries"} <= set(units)) == builtin
@@ -334,3 +334,12 @@ def test_a_parallel_build_equals_the_serial_build(graphs, builtin):
         return {id(args[2].output.source) for args, _ in shared._calls_of(payloads[2:])}
 
     assert len(sources(parallel)) == len(sources(serial))
+
+    batches = shared._corpus_batches(graphs, builtin, 2)
+    first_count = sum(1 for _ in shared._calls_of(shared._corpus_part(batches[0])[2:]))
+    monkeypatch.setattr(shared, "_corpus_batches", lambda: batches)
+    prefix = list(itertools.islice(shared._attribute_calls(), first_count + 1))
+    assert first_count and len(prefix) == first_count + 1
+    assert call_records(prefix[-2:]) == reference[-1][first_count - 1:first_count + 1]
+    next_source = prefix[-1][0][2].output.source
+    assert all(args[2].output.source is not next_source for args, _ in prefix[:-1])
