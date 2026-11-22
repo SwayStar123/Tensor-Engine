@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.TP4Class.Analytic.Observables
+import TensorEngine.Proofs.TP4Class.MlpSgd
 import TensorEngine.Soundness.Defs
 
 noncomputable section
@@ -23,8 +24,8 @@ def engineSetup (φ : ℝ → ℝ) (u : Routine d) (t : ℕ) : Soundness.Setup (
 
 /-- The shipped multiplier-free gauge uses init exponent −a−b and LR exponent μ−g [TP4:283, MP:357–361]. -/
 def engineExponents (p : AbcParam (k + 1)) (g : Fin (k + 2) → ℝ) : Soundness.Coord (k + 1) → ℝ
-  | (l, .sigma) => -Fin.lastCases p.initOut (fun j => p.a j + p.b j) l
-  | (l, .mu) => g l - (2 * Fin.lastCases p.aOut p.a l + p.c)
+  | (l, .sigma) => -p.initCost l
+  | (l, .mu) => g l - p.stepCost l
 
 def engineDraw (z : Draw k d n) : Soundness.Par (k + 1) d n → ℝ :=
   parameters (⟨Programs.Training.Ue z.1, Programs.blk z.2, Programs.Training.ve z.1⟩ : Weights k d n)
@@ -53,5 +54,18 @@ theorem engine_step (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (hφ : Differentia
     parameters (w.step φ p u t) = parameters w +
       (engineSetup φ u t).shipStep g (engineExponents p g) (parameters w) := by
   sorry
+
+/-- Decode the certificate's three matrix columns and execute its bias-free TP4 specialization. -/
+theorem certified_matrix_trajectory (c : ℝ) (φ : ℝ → ℝ) (u : Routine d) (z : Draw 1 d n) (t : ℕ) :
+    let p := MlpSgd.readAbc MlpSgd.solution c
+    let e := engineExponents p (MlpSgd.grad MlpSgd.solution)
+    (∀ j, e (j, .sigma) = MlpSgd.sigma MlpSgd.solution j ∧
+      e (j, .mu) = MlpSgd.mu MlpSgd.solution j) ∧
+      trajectory p φ u z t = trajectory (muP 2) φ u z t := by
+  constructor
+  · intro j
+    constructor <;> dsimp [engineExponents, MlpSgd.readAbc, AbcParam.initCost, AbcParam.stepCost] <;> ring
+  · obtain ⟨θ, he⟩ := (muP_characterization _).mp (MlpSgd.certified_fullyMaximal c)
+    rw [he, trajectory_shift]
 
 end TensorEngine.TP4Class.Analytic

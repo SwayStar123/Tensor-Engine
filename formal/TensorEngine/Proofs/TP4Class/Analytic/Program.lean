@@ -25,7 +25,7 @@ def Represented (N : Network k d) (s : Statistic k d) : Prop :=
     ∀ n, 0 < n → ∀ z, s n z = P.eval o (fun i => (a i).value N n z) z
 
 def prefixRate (p : AbcParam (k + 1)) (l : Layer k) : ℝ :=
-  (Finset.univ.filter (· ≤ l)).inf' ⟨l, by simp⟩ p.r_l
+  (Finset.univ.filter (· ≤ l)).inf' ⟨l, by simp⟩ p.layerR
 
 def normalized (s : Statistic k d) (e : ℝ) : Statistic k d :=
   fun n z => s n z / widthScale n e
@@ -46,92 +46,111 @@ theorem encode_row_gram (v w : Rows k d) (hv : EncodedRows N v) (hw : EncodedRow
     Represented N (fun _ z => Programs.Training.gram (v _ z) (w _ z)) := by
   sorry
 
-/-- Normalized backprop, using the same transposed matrices as the forward pass [MP:355–361, 469–495]. -/
-theorem encode_back_row (hφ : Smooth N.act) (hp : N.param.Conditions) (u : Routine d)
-    (t : ℕ) (l : Layer k) (ξ : Input d) : EncodedRows N (fun n z i =>
-      (state N u t z).back N.act ξ l i / widthScale n (min N.param.initOut N.param.updateOut)) := by
+structure ForwardEncoding (N : Network k d) (u : Routine d) (t : ℕ) : Prop where
+  feature : ∀ (l : Layer k) (ξ : Input d), EncodedRows N (fun _ z i => (state N u t z).x N.act ξ l i)
+  changeRow : ∀ (kind : Feature) (l : Layer k) (ξ : Input d), EncodedRows N (fun n z i =>
+    change N kind u t l ξ z i / widthScale n (prefixRate N.param l))
+  readout : EncodedRows N (fun n z i => ((state N u t z).readout i - (initialize N.param z).readout i) /
+    widthScale n (N.param.stepCost (Fin.last _)))
+
+def BackEncoding (N : Network k d) (u : Routine d) (t : ℕ) : Prop :=
+  ∀ (l : Layer k) (ξ : Input d), EncodedRows N (fun n z i => (state N u t z).back N.act ξ l i /
+    widthScale n (min (N.param.initCost (Fin.last _)) (N.param.stepCost (Fin.last _))))
+
+/-- The input rows and fresh forward matrices start the time induction [MP:305–309]. -/
+theorem encode_initial_forward (hφ : Smooth N.act) (hp : N.param.InitStable) (u : Routine d) :
+    ForwardEncoding N u 0 := by
   sorry
 
-/-- Normalized forward differences use a jointly PL divided difference at zero scale [MP:415–469]. -/
-theorem encode_change_row (hφ : Smooth N.act) (hp : N.param.Conditions) (u : Routine d)
-    (t : ℕ) (kind : Feature) (l : Layer k) (ξ : Input d) : EncodedRows N (fun n z i =>
-      change N kind u t l ξ z i / widthScale n (prefixRate N.param l)) := by
+/-- Expand all past outer products against the new forward inputs [MP:415–469, 493–509]. -/
+theorem encode_next_forward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d) (t : ℕ)
+    (past : ∀ j, j ≤ t → ForwardEncoding N u j ∧ BackEncoding N u j) :
+    ForwardEncoding N u (t + 1) := by
   sorry
 
-/-- Readout delta and current feature are the rows in the update term of eq:delflimit [MP:493–509]. -/
-theorem encode_output_rows (hφ : Smooth N.act) (hp : N.param.Conditions) (u : Routine d)
-    (t : ℕ) (ξ : Input d) :
-    EncodedRows N (fun n z i => ((state N u t z).readout i - (initialize N.param z).readout i) /
-      widthScale n N.param.updateOut) ∧
-    EncodedRows N (fun _ z i => (state N u t z).x N.act ξ (Fin.last k) i) := by
+/-- Transposed propagation uses the current forward rows and only earlier SGD updates [MP:469–495]. -/
+theorem encode_backward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d) (t : ℕ)
+    (now : ForwardEncoding N u t) (past : ∀ j, j < t → ForwardEncoding N u j ∧ BackEncoding N u j) :
+    BackEncoding N u t := by
   sorry
+
+theorem encode_stage (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d) (t : ℕ) :
+    ForwardEncoding N u t ∧ BackEncoding N u t := by
+  induction t using Nat.strong_induction_on with
+  | _ t past =>
+    have now : ForwardEncoding N u t := by
+      cases t with
+      | zero => exact encode_initial_forward N hφ hp.1 u
+      | succ t => exact encode_next_forward N hφ hp u t (fun j hj => past j (Nat.lt_succ_of_le hj))
+    exact ⟨now, encode_backward N hφ hp u t now past⟩
 
 /-- thm:initstable [MP:251–282], retaining the expectation in eq:initstable. -/
 theorem initial_iff [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0) :
-    InitialStable N ↔ N.param.InitConditions := by
+    InitialStable N ↔ N.param.InitStable := by
   sorry
 
 /-- The untrained logit is a vanishing initial scalar on the open readout face [MP:382–384]. -/
-theorem initial_zero (hφ : Smooth N.act) (hi : N.param.InitConditions)
-    (hs : 1 / 2 < N.param.initOut) (ξ : Input d) : AtLimit (initialLogit N ξ) 0 := by
+theorem initial_zero (hφ : Smooth N.act) (hi : N.param.InitStable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) (ξ : Input d) : AtLimit (initialLogit N ξ) 0 := by
   sorry
 
 /-- Apply master_initial_ae to the actual Gaussian draw [TP4:1536–1549, MP:510–517]. -/
-theorem represented_limit (hφ : Smooth N.act) (hi : N.param.InitConditions)
-    (hs : 1 / 2 < N.param.initOut) (s : Statistic k d) (he : Represented N s) :
+theorem represented_limit (hφ : Smooth N.act) (hi : N.param.InitStable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) (s : Statistic k d) (he : Represented N s) :
     ∃ a, AtLimit s a := by
   sorry
 
 /-- Squared normalized lifetime (pre)feature displacement, eq:Zzt [MP:415–509, 612–618]. -/
-theorem encode_hidden_change (hφ : Smooth N.act) (hp : N.param.Conditions) (u : Routine d)
+theorem encode_hidden_change (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d)
     (t : ℕ) (kind : Feature) (l : Layer k) (ξ : Input d) :
     Represented N (normalized (fun _ z => (Soundness.rms (change N kind u t l ξ z)) ^ 2)
       (2 * prefixRate N.param l)) := by
   sorry
 
 /-- The two empirical readouts in eq:delflimit after their separate width scalings [MP:498–509, 593–604]. -/
-theorem encode_readout_terms (hφ : Smooth N.act) (hp : N.param.Conditions) (u : Routine d)
+theorem encode_readout_terms (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d)
     (t : ℕ) (ξ : Input d) :
     Represented N (normalized (fun _ z =>
-      readoutUpdate (initialize N.param z) (state N u t z) N.act ξ) (N.param.updateOut - 1)) ∧
+      readoutUpdate (initialize N.param z) (state N u t z) N.act ξ) (N.param.stepCost (Fin.last _) - 1)) ∧
     Represented N (normalized (fun _ z =>
       readoutOnFeatureChange (initialize N.param z) (state N u t z) N.act ξ)
-      (N.param.initOut + N.param.r - 1)) := by
+      (N.param.initCost (Fin.last _) + N.param.r - 1)) := by
   sorry
 
-theorem executed_bounds (hφ : Smooth N.act) (hp : N.param.Conditions) (hs : 1/2 < N.param.initOut)
+theorem executed_bounds (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hs : 1/2 < N.param.initCost (Fin.last _))
     (u : Routine d) (t : ℕ) (ξ : Input d) :
-    (∀ kind l, StarUpper (fun _ z => Soundness.rms (change N kind u t l ξ z))) ∧
-      StarUpper (logits N u t ξ) := by
+    (∀ kind l, StarUpper N (fun _ z => Soundness.rms (change N kind u t l ξ z))) ∧
+      StarUpper N (logits N u t ξ) := by
   sorry
 
 /-- TP4 Thm 3.3 sufficiency on independent widths, prop:pseudostable=>stable [MP:606–611]. -/
-theorem stable_of_conditions [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0) (hp : N.param.Conditions)
-    (hs : 1 / 2 < N.param.initOut) : Stable N :=
+theorem stable_of_conditions [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0) (hp : N.param.Pseudostable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) : Stable N :=
   ⟨(initial_iff N hφ hne).2 hp.1, executed_bounds N hφ hp hs⟩
 
 /-- The strict output facets kill both lifetime logit terms [MP:598–604]. -/
-theorem trivial_of_strict_facets (hφ : Smooth N.act) (hp : N.param.Conditions)
-    (hs : 1/2 < N.param.initOut) (ho : ¬ N.param.OnOutputFacet) : Trivial N := by
+theorem trivial_of_strict_facets (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hs : 1/2 < N.param.initCost (Fin.last _)) (ho : ¬ N.param.ReadoutTight) : Trivial N := by
   sorry
 
 /-- A positive prefix rate freezes each (pre)feature and its Gram [MP:612–618, eq:Zzt]. -/
-theorem fixes_of_prefix_pos (hφ : Smooth N.act) (hp : N.param.Conditions)
-    (hs : 1/2 < N.param.initOut) (l : Layer k) (hl : 0 < prefixRate N.param l) :
+theorem fixes_of_prefix_pos (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hs : 1/2 < N.param.initCost (Fin.last _)) (l : Layer k) (hl : 0 < prefixRate N.param l) :
     ∀ kind o, Fixes N kind o l := by
   sorry
 
 /-- With vanishing initial logits every trained logit has a deterministic limit [MP:382–384, 593–597]. -/
-theorem deterministic_logit (hφ : Smooth N.act) (hp : N.param.Conditions)
-    (hs : 1 / 2 < N.param.initOut) (u : Routine d) (t : ℕ) (ξ : Input d) :
+theorem deterministic_logit (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) (u : Routine d) (t : ℕ) (ξ : Input d) :
     ∃ a, AtLimit (logits N u t ξ) a := by
   sorry
 
 /-- TP4 thm:main (4), including the deterministic trained logits [MP:172–175, 593–597]. -/
-theorem deterministic_of_zero_r (hφ : Smooth N.act) (hp : N.param.Conditions) (hr : N.param.r = 0) :
+theorem deterministic_of_zero_r (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hr : N.param.r = 0) :
     (∀ ξ, AtLimit (initialLogit N ξ) 0) ∧
     ∀ u t ξ, ∃ a, AtLimit (logits N u t ξ) a := by
-  have hs : 1 / 2 < N.param.initOut := by linarith [hp.2.2.2]
+  have hs : 1 / 2 < N.param.initCost (Fin.last _) := by
+    linarith [initCost_of_r_zero hp.2.2 hr]
   exact ⟨initial_zero N hφ hp.1 hs, deterministic_logit N hφ hp hs⟩
 
 end TensorEngine.TP4Class.Analytic

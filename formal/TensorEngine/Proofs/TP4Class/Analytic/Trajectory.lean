@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Programs.Training.Defs
 import TensorEngine.Proofs.NoRank.Initial.Program
-import TensorEngine.Proofs.TP4Class.Exponents
+import TensorEngine.Proofs.TP4Class.Classification
 import TensorEngine.OpsReal
 import Mathlib.Analysis.Calculus.Deriv.Basic
 import Mathlib.Tactic.Ring
@@ -35,9 +35,9 @@ def widthScale (n : ℕ) (e : ℝ) := (n : ℝ) ^ (-e)
 
 /-- A standard normal entry gets standard deviation n⁻ᵇ before the multiplier n⁻ᵃ [MP:25–27]. -/
 def initialize (p : AbcParam (k + 1)) (z : Draw k d n) : Weights k d n :=
-  ⟨fun i j => widthScale n (p.a 0 + p.b 0) * Training.Ue z.1 i j,
-   fun l i j => widthScale n (p.a l.succ + p.b l.succ) * blk z.2 l i j,
-   fun i => widthScale n p.initOut * Training.ve z.1 i⟩
+  ⟨fun i j => widthScale n (p.initCost 0) * Training.Ue z.1 i j,
+   fun l i j => widthScale n (p.initCost l.succ.castSucc) * blk z.2 l i j,
+   fun i => widthScale n (p.initCost (Fin.last _)) * Training.ve z.1 i⟩
 
 namespace Weights
 
@@ -63,10 +63,10 @@ def step (p : AbcParam (k + 1)) (u : Routine d) (t : ℕ) : Weights k d n :=
   let ξ := u.sample t
   let g := deriv (u.loss t) (w.f φ ξ)
   let b := w.back φ ξ
-  let rate := fun l => u.η * widthScale n (2 * p.a l + p.c)
+  let rate := fun l : Layer k => u.η * widthScale n (p.stepCost l.castSucc)
   ⟨fun i j => w.input i j - rate 0 * g * b 0 i * ξ j * (1 / Real.sqrt d),
    fun j i v => w.hidden j i v - rate j.succ * g * b j.succ i * w.x φ ξ j.castSucc v,
-   fun i => w.readout i - u.η * widthScale n p.updateOut * g * w.x φ ξ (Fin.last k) i⟩
+   fun i => w.readout i - u.η * widthScale n (p.stepCost (Fin.last _)) * g * w.x φ ξ (Fin.last k) i⟩
 
 end Weights
 
@@ -74,6 +74,14 @@ def trajectory (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (u : Routine d) (z : Dr
     ℕ → Weights k d n
   | 0 => initialize p z
   | t + 1 => (trajectory p φ u z t).step φ p u t
+
+/-- A common SGD shift gives the identical effective trajectory on the same draw [TP4:658–666]. -/
+theorem trajectory_shift (p : AbcParam (k + 1)) (θ : ℝ) (φ : ℝ → ℝ) (u : Routine d)
+    (z : Draw k d n) (t : ℕ) : trajectory (p.shift θ) φ u z t = trajectory p φ u z t := by
+  obtain ⟨hi, hs⟩ := p.costs_shift θ
+  induction t with
+  | zero => simp only [trajectory, initialize, ← hi]
+  | succ t ih => simp only [trajectory, ih, Weights.step, ← hs]
 
 def hiddenUpdate (v w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d) (l : Layer k) : Fin n → ℝ :=
   Fin.cases (motive := fun _ => Fin n → ℝ) (Training.hid (w.input - v.input) ξ)
@@ -96,7 +104,7 @@ theorem logit_change (v w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d) :
 theorem trajectory_mup (φ : ℝ → ℝ) (u : Routine d) (ξ : Input d) (loss : ℝ → ℝ)
     (hs : ∀ t, u.sample t = ξ) (hl : ∀ t, u.loss t = loss) (hn : 0 < n)
     (z : Draw 0 d n) (t : ℕ) :
-    let p : AbcParam 1 := ⟨fun _ => -(1/2), fun _ => 1/2, 1/2, 1/2, 0⟩
+    let p := muP 1
     let w := trajectory p φ u z t
     let v := Training.traj φ (deriv φ) (deriv loss) u.η ξ z.1 t
     w.input = v.1 ∧ w.readout = (fun i => (1 / n : ℝ) * v.2 i) ∧

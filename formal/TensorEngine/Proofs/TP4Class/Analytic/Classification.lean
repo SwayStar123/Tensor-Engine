@@ -12,8 +12,8 @@ theorem incompatible_observations (N : Network k d) (kind o) (l : Layer k) :
   sorry
 
 /-- Local form of thm:main (1)–(3), detecting the first maximally updated layer [MP:612–618, 1086–1104]. -/
-theorem layer_modes (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Conditions)
-    (hs : 1/2 < p.initOut) : ∀ᶠ φ in paperActivations, ∀ l kind o,
+theorem layer_modes (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
+    (hs : 1/2 < p.initCost (Fin.last _)) : ∀ᶠ φ in paperActivations, ∀ l kind o,
     (Moves (model p d φ) kind o l ↔ prefixRate p l = 0) ∧
     (Fixes (model p d φ) kind o l ↔ 0 < prefixRate p l) := by
   sorry
@@ -21,10 +21,10 @@ theorem layer_modes (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Conditio
 /-- TP4 Thm 3.4, thm:nontriviality [TP4:711–713, MP:84–87]. -/
 theorem nontriviality_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
     ∀ᶠ φ in paperActivations, Stable (model p d φ) →
-      (Nontrivial (model p d φ) ↔ p.OnOutputFacet) := by
-  by_cases hc : p.Conditions ∧ 1/2 < p.initOut
+      (Nontrivial (model p d φ) ↔ p.ReadoutTight) := by
+  by_cases hc : p.Pseudostable ∧ 1/2 < p.initCost (Fin.last _)
   · obtain ⟨hp, hs⟩ := hc
-    by_cases hf : p.OnOutputFacet
+    by_cases hf : p.ReadoutTight
     · by_cases hr : p.r = 0
       · filter_upwards [zero_r_response p d hp hr hf] with φ h
         exact fun _ => ⟨fun _ => hf, fun _ => h.1⟩
@@ -41,7 +41,7 @@ theorem nontriviality_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
 theorem kernel_regime_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
     ∀ᶠ φ in paperActivations, Stable (model p d φ) → Nontrivial (model p d φ) →
       (KernelRegime (model p d φ) ↔ 0 < p.r) := by
-  by_cases hc : p.Conditions ∧ p.OnOutputFacet
+  by_cases hc : p.Pseudostable ∧ p.ReadoutTight
   · by_cases hr : p.r = 0
     · filter_upwards [zero_r_response p d hc.1 hr hc.2] with φ h
       exact fun _ _ => ⟨fun a => (h.2 a).elim, fun b => ((ne_of_gt b) hr).elim⟩
@@ -59,7 +59,7 @@ structure LayerClassification (N : Network k d) : Prop where
     (Fixes N kind o (Fin.last k) ↔ 0 < N.param.r)
   propagation : ∀ l j, l ≤ j → (∃ kind o, Moves N kind o l) → ∀ kind o, Moves N kind o j
 
-theorem classify_prefixes (N : Network k d) (hp : N.param.Conditions)
+theorem classify_prefixes (N : Network k d) (hp : N.param.Pseudostable)
     (hl : ∀ l kind o, (Moves N kind o l ↔ prefixRate N.param l = 0) ∧
       (Fixes N kind o l ↔ 0 < prefixRate N.param l)) : LayerClassification N := by
   sorry
@@ -69,8 +69,8 @@ theorem classification (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
     ∀ᶠ φ in paperActivations, let N := model p d φ
       Stable N → Nontrivial N → LayerClassification N ∧ (KernelRegime N ↔ 0 < p.r) ∧
       (p.r = 0 → (∀ ξ, AtLimit (initialLogit N ξ) 0) ∧ ∀ u t ξ, ∃ a, AtLimit (logits N u t ξ) a) ∧
-      (0 < p.r → 1 < p.initOut + p.r → p.updateOut = 1 → KernelDynamics N (featureCov φ (k+1))) := by
-  by_cases hc : p.Conditions ∧ 1/2 < p.initOut
+      (0 < p.r → 1 < p.initCost (Fin.last _) + p.r → p.stepCost (Fin.last _) = 1 → KernelDynamics N (featureCov φ (k+1))) := by
+  by_cases hc : p.Pseudostable ∧ 1/2 < p.initCost (Fin.last _)
   · filter_upwards [smooth_paper, layer_modes p d hc.1 hc.2, kernel_regime_iff p d] with φ hφ hl hK
     exact fun s nt => ⟨classify_prefixes _ hc.1 hl, hK s nt,
       deterministic_of_zero_r _ hφ hc.1, readout_only_kernel _ hφ hc.1⟩
@@ -95,8 +95,8 @@ theorem dynamical_dichotomy (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
   filter_upwards [feature_learning_iff p d, kernel_regime_iff p d, stability_iff p d] with φ h₁ h₂ h₃
   intro s nt
   rw [(h₁ s nt).1, h₂ s nt]
-  have hr := (h₃.1 s).1.2.1
-  exact ⟨(eq_or_lt_of_le hr).imp Eq.symm id, fun h => (ne_of_gt h.2) h.1⟩
+  have modes := exponent_dichotomy (h₃.1 s).1.2.1
+  exact ⟨modes.imp And.left And.left, fun h => (ne_of_gt h.2) h.1⟩
 
 /-- TP4 Cor 3.10 excludes a surviving initialization GP under feature learning [TP4:775–777, cor:FLnoGP]. -/
 theorem feature_learning_zero_init (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
@@ -111,9 +111,10 @@ theorem feature_learning_zero_init (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
 -- MP:781 says “then for all $\xi\in\isp$, $\mathring f_t(\xi) \asto 0$”; here s=q=r=1 and the slope is one.
 /-- The converse of thm:main (4) fails on a nontrivial readout-only face [MP:172–178, 780–787]. -/
 theorem deterministic_positive_r_example :
-    let p : AbcParam 1 := ⟨fun _ => 0, fun _ => 0, 1/2, 1/2, 0⟩
+    let p : AbcParam 1 := ⟨Fin.lastCases (motive := fun _ => ℝ) (1/2) (fun _ => 0), Fin.lastCases (motive := fun _ => ℝ) (1/2) (fun _ => 0), 0⟩
     let N := model p 1 Real.tanh
-    0 < p.r ∧ Stable N ∧ Nontrivial N ∧ KernelDynamics N (featureCov Real.tanh 1) ∧
+    0 < p.r ∧ p.ReadoutMaxUpdate ∧ 1 < p.initCost (Fin.last 1) + p.r ∧
+      Stable N ∧ Nontrivial N ∧ KernelDynamics N (featureCov Real.tanh 1) ∧
       (∀ ξ, AtLimit (initialLogit N ξ) 0) ∧ (∀ u t ξ, ∃ a, AtLimit (logits N u t ξ) a) ∧
       ∃ a, a ≠ 0 ∧ AtLimit (logits N (probe (1 : Input 1) 1) 1 1) a := by
   sorry

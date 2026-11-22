@@ -36,13 +36,6 @@ def Lower (s : Statistic k d) (e : ℝ := 0) : Prop :=
 
 def ExactOrder (s : Statistic k d) (e : ℝ := 0) : Prop := Upper s e ∧ Lower s e
 
-/-- A pathwise bound even permits a constant depending on the initial logit history [MP:42–45]. -/
-def StarUpper (s : Statistic k d) : Prop :=
-  ∀ᵐ z ∂widthLaw k d, ∃ B : ℝ, ∀ᶠ n in atTop, |s n (z n)| ≤ B
-
-def StarLower (s : Statistic k d) : Prop :=
-  ∀ᵐ z ∂widthLaw k d, ∃ A : ℝ, 0 < A ∧ ∀ᶠ n in atTop, A ≤ |s n (z n)|
-
 structure Network (k d : ℕ) where
   param : AbcParam (k + 1)
   act : ℝ → ℝ
@@ -61,6 +54,17 @@ def logits (u : Routine d) (t : ℕ) (ξ : Input d) : Statistic k d :=
 
 def initialLogit (ξ : Input d) : Statistic k d :=
   fun _ z => (initialize N.param z).f N.act ξ
+
+/-- Initial function values at every width, the random data allowed in a starred bound [MP:45]. -/
+def initialHistory (z : Samples k d) (n : ℕ) (ξ : Input d) : ℝ := initialLogit N ξ n (z n)
+
+def StarUpper (s : Statistic k d) : Prop :=
+  ∃ B : (ℕ → Input d → ℝ) → ℝ, ∀ᵐ z ∂widthLaw k d,
+    ∀ᶠ n in atTop, |s n (z n)| ≤ B (initialHistory N z)
+
+def StarLower (s : Statistic k d) : Prop :=
+  ∃ A : (ℕ → Input d → ℝ) → ℝ, ∀ᵐ z ∂widthLaw k d,
+    0 < A (initialHistory N z) ∧ ∀ᶠ n in atTop, A (initialHistory N z) ≤ |s n (z n)|
 
 def vector (kind : Feature) (w : Weights k d n) (l : Layer k) (ξ : Input d) : Fin n → ℝ :=
   match kind with
@@ -85,8 +89,8 @@ def InitialStable : Prop :=
 
 def Stable : Prop :=
   InitialStable N ∧ ∀ (u : Routine d) t ξ,
-    (∀ kind l, StarUpper (fun _ z => Soundness.rms (change N kind u t l ξ z))) ∧
-    StarUpper (logits N u t ξ)
+    (∀ kind l, StarUpper N (fun _ z => Soundness.rms (change N kind u t l ξ z))) ∧
+    StarUpper N (logits N u t ξ)
 
 def Trivial : Prop := ∀ (u : Routine d) t ξ,
   AtLimit (fun n z => logits N u t ξ n z - initialLogit N ξ n z) 0
@@ -99,21 +103,13 @@ inductive Observable where
 
 def Moves (kind : Feature) (o : Observable) (l : Layer k) : Prop :=
   ∃ (u : Routine d) t, 0 < t ∧ match o with
-    | .displacement => ∃ ξ, StarLower (fun _ z => Soundness.rms (change N kind u t l ξ z))
-    | .kernel => ∃ ξ ζ, StarLower (gramChange N kind u t l ξ ζ)
+    | .displacement => ∃ ξ, StarLower N (fun _ z => Soundness.rms (change N kind u t l ξ z))
+    | .kernel => ∃ ξ ζ, StarLower N (gramChange N kind u t l ξ ζ)
 
 def Fixes (kind : Feature) (o : Observable) (l : Layer k) : Prop :=
   ∀ (u : Routine d) t, match o with
     | .displacement => ∀ ξ, AtLimit (fun _ z => Soundness.rms (change N kind u t l ξ z) ^ 2) 0
     | .kernel => ∀ ξ ζ, AtLimit (gramChange N kind u t l ξ ζ) 0
-
-def MaximalHidden (l : Layer k) : Prop :=
-  ∃ (u : Routine d) t ξ, 0 < t ∧ ExactOrder (fun _ z =>
-    Soundness.rms (hiddenUpdate (initialize N.param z) (state N u t z) N.act ξ l))
-
-def MaximalReadout (term : ∀ {n}, Weights k d n → Weights k d n → (ℝ → ℝ) → Input d → ℝ) : Prop :=
-  ∃ (u : Routine d) t ξ, 0 < t ∧ ExactOrder (fun _ z =>
-    term (initialize N.param z) (state N u t z) N.act ξ)
 
 def Smooth (φ : ℝ → ℝ) : Prop :=
   Differentiable ℝ φ ∧
