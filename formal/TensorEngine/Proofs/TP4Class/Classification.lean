@@ -33,16 +33,65 @@ variable {L : ℕ} [hL : NeZero L]
 
 include hL in
 theorem uniform_half : uniform L (1 / 2) = ntp L := by
-  sorry
+  apply AbcParam.ext
+  · funext j
+    refine Fin.lastCases
+      (motive := fun k => (uniform L (1 / 2)).a k = (ntp L).a k) ?_ ?_ j
+    · have hne : L ≠ 0 := NeZero.ne L
+      simp only [uniform, ntp, Fin.lastCases_last, Fin.val_last, if_neg hne]
+    · intro i
+      simp only [uniform, ntp, Fin.lastCases_castSucc, Fin.val_castSucc, firstIndicator]
+      by_cases hi : i.val = 0 <;> norm_num [hi]
+  · funext j
+    norm_num [uniform, ntp]
+  · rfl
 
 theorem uniform_spec {t : ℝ} (ht : t ∈ Set.Icc (0 : ℝ) (1 / 2)) :
     (uniform L t).UniformMaximal ∧ (uniform L t).r = t := by
-  sorry
+  have ht0 : 0 ≤ t := ht.1
+  have htHalf : t ≤ 1 / 2 := ht.2
+  have hInitCost : (uniform L t).initCost (Fin.last L) = 1 - t := by
+    simp only [initCost, uniform, Fin.lastCases_last]
+    linarith
+  have hStepCost : (uniform L t).stepCost (Fin.last L) = 1 := by
+    norm_num [stepCost, uniform, Fin.lastCases_last]
+  have hMin : min ((uniform L t).initCost (Fin.last L)) ((uniform L t).stepCost (Fin.last L)) =
+      1 - t := by
+    rw [hInitCost, hStepCost]
+    exact min_eq_left (by linarith only [ht0])
+  have hLayer (i : Fin L) : (uniform L t).layerR i = t := by
+    rw [layerR, hMin]
+    simp only [bodyCost, stepCost, uniform, Fin.lastCases_castSucc]
+    linarith
+  have hr : (uniform L t).r = t := by
+    unfold r
+    rw [show (uniform L t).layerR = (fun _ : Fin L => t) from funext hLayer, Finset.inf'_const]
+  have hInit : (uniform L t).InitStable := by
+    constructor
+    · intro i
+      simp only [initCost, uniform, Fin.lastCases_castSucc]
+      linarith
+    · rw [hInitCost]
+      linarith only [htHalf]
+  have hReadout : (uniform L t).initCost (Fin.last L) + (uniform L t).r = 1 := by
+    rw [hInitCost, hr, sub_add_cancel]
+  have hStable : (uniform L t).Pseudostable := by
+    refine ⟨hInit, ?_, ⟨hStepCost.ge, hReadout.ge⟩⟩
+    rw [BodyStable, hr]
+    exact ht0
+  exact ⟨⟨hStable, fun i => (hLayer i).trans hr.symm, hStepCost, hReadout⟩, hr⟩
 
 theorem uniform_readout_costs {p : AbcParam L} (h : p.UniformMaximal) :
     p.stepCost (Fin.last L) = 1 ∧ p.initCost (Fin.last L) = 1 - p.r ∧
       p.r ∈ Set.Icc (0 : ℝ) (1 / 2) := by
-  sorry
+  have hInit : p.InitStable := h.1.1
+  have hInitLower : 1 / 2 ≤ p.initCost (Fin.last L) := hInit.2
+  have hBody : 0 ≤ p.r := h.1.2.1
+  have hUpdate : p.stepCost (Fin.last L) = 1 := h.2.2.1
+  have hReadout : p.initCost (Fin.last L) + p.r = 1 := h.2.2.2
+  refine ⟨hUpdate, ?_, ⟨hBody, ?_⟩⟩
+  · linarith only [hReadout]
+  · linarith only [hInitLower, hReadout]
 
 theorem uniform_hidden_costs {p : AbcParam L} (h : p.UniformMaximal) (i : Fin L) :
     p.initCost i.castSucc = (1 - firstIndicator i) / 2 ∧
