@@ -9,14 +9,14 @@ created: 4/4 workers
 
 ........................................................................ [  3%]
 ........................................................................ [  6%]
-..............................................................F.F....... [  9%]
-F..........F......F....................................................F [ 12%]
-........................................................................ [ 15%]
+..............................................................FF..F..... [  9%]
+..F......F.............................................................. [ 12%]
+F....................................................................... [ 15%]
 ........................................................................ [ 18%]
 ........................................................................ [ 22%]
 ........................................................................ [ 25%]
 ........................................................................ [ 28%]
-.........................................F.............................. [ 31%]
+...............................F........................................ [ 31%]
 ........................................................................ [ 34%]
 ........................................................................ [ 37%]
 ........................................................................ [ 41%]
@@ -34,11 +34,11 @@ F..........F......F....................................................F [ 12%]
 ........................................................................ [ 78%]
 ........................................................................ [ 82%]
 ........................................................................ [ 85%]
-...........................................................x............ [ 88%]
-........................................................................ [ 91%]
+........................................................................ [ 88%]
+....................................................x................... [ 91%]
 ........................................................................ [ 94%]
 ........................................................................ [ 97%]
-...............................................                          [100%]--write-file-times: unexpected failures ['tests/test_bounds_rank.py::test_a_routed_members_count_is_not_verified_from_one_step', 'tests/test_formalization_map.py::test_every_intentionally_unconnected_flag_has_a_reason', 'tests/test_formalization_map.py::test_every_symbol_a_disposition_names_exists', 'tests/test_formalization_map.py::test_exchange_execution_arithmetic_has_its_published_disposition', 'tests/test_formalization_map.py::test_feature_reduction_init_mean_has_an_audited_generated_flag', 'tests/test_formalization_map.py::test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions', 'tests/test_formalization_map.py::test_published_retraction_disposition_includes_raw_spheres'], timing and memory tables not written
+...............................................                          [100%]--write-file-times: written, expected failures: ['tests/test_bounds_rank.py::test_a_routed_members_count_is_not_verified_from_one_step', 'tests/test_formalization_map.py::test_every_intentionally_unconnected_flag_has_a_reason', 'tests/test_formalization_map.py::test_every_symbol_a_disposition_names_exists', 'tests/test_formalization_map.py::test_exchange_execution_arithmetic_has_its_published_disposition', 'tests/test_formalization_map.py::test_feature_reduction_init_mean_has_an_audited_generated_flag', 'tests/test_formalization_map.py::test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions', 'tests/test_formalization_map.py::test_published_retraction_disposition_includes_raw_spheres']
 
 =================================== FAILURES ===================================
 ____________ test_every_intentionally_unconnected_flag_has_a_reason ____________
@@ -52,7 +52,7 @@ ____________ test_every_intentionally_unconnected_flag_has_a_reason ____________
 tests/test_formalization_map.py:410: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
 
-bridge = <function test_every_intentionally_unconnected_flag_has_a_reason.<locals>.<lambda> at 0x7f12e02d2ca0>
+bridge = <function test_every_intentionally_unconnected_flag_has_a_reason.<locals>.<lambda> at 0x7fa55d6c6ca0>
 
     def flags(bridge) -> list[str]:
         """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
@@ -92,7 +92,7 @@ ________ test_feature_reduction_init_mean_has_an_audited_generated_flag ________
 tests/test_formalization_map.py:430: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
 
-bridge = <function test_feature_reduction_init_mean_has_an_audited_generated_flag.<locals>.<lambda> at 0x7f12e02b2020>
+bridge = <function test_feature_reduction_init_mean_has_an_audited_generated_flag.<locals>.<lambda> at 0x7fa55d6e2200>
 
     def flags(bridge) -> list[str]:
         """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
@@ -132,7 +132,7 @@ __________ test_published_retraction_disposition_includes_raw_spheres __________
 tests/test_formalization_map.py:455: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
 
-bridge = <function test_published_retraction_disposition_includes_raw_spheres.<locals>.<lambda> at 0x7f12dfa5afc0>
+bridge = <function test_published_retraction_disposition_includes_raw_spheres.<locals>.<lambda> at 0x7fa55d5d2a20>
 
     def flags(bridge) -> list[str]:
         """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
@@ -172,7 +172,7 @@ _______ test_exchange_execution_arithmetic_has_its_published_disposition _______
 tests/test_formalization_map.py:469: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
 
-bridge = <function test_exchange_execution_arithmetic_has_its_published_disposition.<locals>.<lambda> at 0x7f12e02b1d00>
+bridge = <function test_exchange_execution_arithmetic_has_its_published_disposition.<locals>.<lambda> at 0x7fa55d5d3380>
 
     def flags(bridge) -> list[str]:
         """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
@@ -224,7 +224,7 @@ _ test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptio
 tests/test_formalization_map.py:695: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
 
-bridge = <function test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions.<locals>.<lambda> at 0x7f12dfa5b6a0>
+bridge = <function test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions.<locals>.<lambda> at 0x7fa55d5d36a0>
 
     def flags(bridge) -> list[str]:
         """Things the engine relies on that nothing proves: stated assumptions (grouped by what is proved about them),
@@ -414,4 +414,4 @@ FAILED tests/test_formalization_map.py::test_exchange_execution_arithmetic_has_i
 FAILED tests/test_formalization_map.py::test_every_symbol_a_disposition_names_exists
 FAILED tests/test_formalization_map.py::test_names_only_a_decision_records_are_decided_only_and_not_explicit_assumptions
 FAILED tests/test_bounds_rank.py::test_a_routed_members_count_is_not_verified_from_one_step
-======= 7 failed, 2271 passed, 1 xfailed, 1 warning in 423.56s (0:07:03) =======
+======= 7 failed, 2271 passed, 1 xfailed, 1 warning in 454.30s (0:07:34) =======
