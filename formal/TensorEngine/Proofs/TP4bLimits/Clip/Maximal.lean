@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.TP4bLimits.Clip.Rules
+import Mathlib.Probability.ProductMeasure
 
 open MeasureTheory Filter Topology
 open scoped BigOperators
@@ -10,6 +11,20 @@ universe u
 
 open Programs.OuterAS
 variable {H d B : ℕ}
+
+/-- Independent width draws put any finite collection of readout limits on one path. -/
+private theorem exists_readout_path {m : ℕ} (A : Fin m → Readout H d) :
+    ∃ z : (n : ℕ) → Draw H d n, ∀ j,
+      Tendsto (fun n => (A j).eval (z n)) atTop (𝓝 (A j).ket) := by
+  let μ := Measure.infinitePi (fun n => primitiveLaw H (d+1) n)
+  haveI : IsProbabilityMeasure μ := by
+    unfold μ
+    infer_instance
+  have h (j : Fin m) : ∀ᵐ z ∂μ,
+      Tendsto (fun n => (A j).eval (z n)) atTop (𝓝 (A j).ket) :=
+    (A j).ae (fun n z => z n)
+      (measurePreserving_eval_infinitePi (fun n => primitiveLaw H (d+1) n))
+  exact (ae_all_iff.2 h).exists
 
 abbrev Gains (H : ℕ) := ℕ → Layer H → ℝ
 
@@ -47,7 +62,15 @@ theorem frozen_readouts (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : R
 theorem ket_table_unique (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (ρ : ℝ) (A A' : KetTable H d B) (hA : Represents A φ ξ R ρ) (hA' : Represents A' φ ξ R ρ)
     (γ : Gains H) (t : ℕ) (q : Statistic H B) : (A γ t q).ket = (A' γ t q).ket := by
-  sorry
+  let F : Fin 2 → Readout H d := Fin.cons (A γ t q) (fun _ => A' γ t q)
+  obtain ⟨z, hz⟩ := exists_readout_path F
+  have h₀ : Tendsto (fun n => (A γ t q).eval (z n)) atTop (𝓝 (A γ t q).ket) := by
+    simpa only [F, Fin.cons_zero] using hz 0
+  have h₁ : Tendsto (fun n => (A' γ t q).eval (z n)) atTop (𝓝 (A' γ t q).ket) := by
+    simpa only [F, Fin.cons_succ] using hz (Fin.succ (0 : Fin 1))
+  refine tendsto_nhds_unique_of_eventuallyEq h₀ h₁ ?_
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  exact (hA γ t q n hn (z n)).trans (hA' γ t q n hn (z n)).symm
 
 def muDivisor (mode : Rule H) (ρ : ℝ) (A : KetTable H d B) (γ : Gains H) (s : ℕ)
     (l : Layer H) : ℝ :=
@@ -89,6 +112,80 @@ def productProbe (row col : Readout H d) (v : Fin d → ℝ) (n : ℕ) (z : Draw
     | .middle _ i j => u i * x j
     | .output j => x j
 
+/-- A layer sum reads only edges in the selected physical tensor. -/
+private theorem layerSum_eq_on {n : ℕ} (l : Layer H) {f g : Weights H d n}
+    (h : ∀ e, e.layer = l → f e = g e) : layerSum f l = layerSum g l := by
+  by_cases h₀ : l.val = 0
+  · simp only [layerSum, dif_pos h₀]
+    refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
+    exact h (.input i j) (Fin.ext h₀.symm)
+  · by_cases hm : l.val ≤ H
+    · simp only [layerSum, dif_neg h₀, dif_pos hm]
+      refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
+      have hk : l.val - 1 < H := by omega
+      apply h (.middle ⟨l.val - 1, hk⟩ i j)
+      apply Fin.ext
+      change l.val - 1 + 1 = l.val
+      omega
+    · simp only [layerSum, dif_neg h₀, dif_neg hm]
+      refine Finset.sum_congr rfl fun j _ => h (.output j) ?_
+      apply Fin.ext
+      have hl := l.isLt
+      change H + 1 = l.val
+      omega
+
+/-- A weighted difference distributes over the edge sum. -/
+private theorem layerSum_scaled_sub {n : ℕ} (l : Layer H) (f g : Weights H d n)
+    (a b : ℝ) : layerSum (fun e => a * f e - b * g e) l =
+      a * layerSum f l - b * layerSum g l := by
+  by_cases h₀ : l.val = 0
+  · simp only [layerSum, dif_pos h₀, Finset.sum_sub_distrib, Finset.mul_sum]
+  · by_cases hm : l.val ≤ H
+    · simp only [layerSum, dif_neg h₀, dif_pos hm, Finset.sum_sub_distrib, Finset.mul_sum]
+    · simp only [layerSum, dif_neg h₀, dif_neg hm, Finset.sum_sub_distrib, Finset.mul_sum]
+
+/-- Pairing the finite snoc update cancels the physical learning-rate scale. -/
+private theorem finite_pair_equation (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (ρ : ℝ) (γ : Gains H) (t : ℕ) (l : Layer H)
+    (test : (n : ℕ) → Draw H d n → Weights H d n) (before after bar : Readout H d)
+    (h : PairReadings φ ξ R ρ γ t l test before after bar)
+    (n : ℕ) (hn : 0 < n) (z : Draw H d n) :
+    after.eval z = ρ * before.eval z - R.η * γ t l * bar.eval z := by
+  let p := AbcdParam.mup (H+1)
+  let ν : Divisor H d := fun _ s _ _ j => (γ s j)⁻¹
+  let past := history p φ ξ R (1-ρ) ν z t
+  let f : Weights H d n := fun e => past (Fin.last t) e * test n z e
+  let g : Weights H d n := fun e => rawUpdate p φ ξ R t past e * test n z e
+  let C : ℝ := (n : ℝ) ^ (p.a l + p.c l - 2 * NT.countExponent l)
+  let D : ℝ := (n : ℝ) ^ (-(p.a l + p.c l))
+  have hρ : 1 - (1 - ρ) = ρ := by ring
+  have hnR : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
+  have hCD : C * D = ((n : ℝ) ^ (2 * NT.countExponent l))⁻¹ := by
+    dsimp only [C, D]
+    rw [← Real.rpow_add hnR, ← Real.rpow_neg hnR.le]
+    congr 1
+    ring
+  have hstep : layerSum (fun e => trained p φ ξ R (1-ρ) ν (t+1) z e * test n z e) l =
+      layerSum (fun e => ρ * f e - (R.η * D * γ t l) * g e) l := by
+    apply layerSum_eq_on l
+    intro e he
+    have hw : trained p φ ξ R (1-ρ) ν (t+1) z e =
+        ρ * past (Fin.last t) e - R.η * D * rawUpdate p φ ξ R t past e * γ t l := by
+      simp only [trained, history, Fin.snoc_last, hρ, he, ν, div_inv_eq_mul, D, past]
+    rw [hw]
+    dsimp only [f, g]
+    ring
+  obtain ⟨hb, ha, hg⟩ := h n hn z
+  calc
+    after.eval z = C * (ρ * layerSum f l - (R.η * D * γ t l) * layerSum g l) := by
+      rw [ha]
+      change C * layerSum _ l = _
+      rw [hstep, layerSum_scaled_sub]
+    _ = ρ * (C * layerSum f l) - (R.η * γ t l) * ((C * D) * layerSum g l) := by ring
+    _ = ρ * before.eval z - R.η * γ t l * bar.eval z := by
+      rw [hCD, hb, hg]
+      simp only [weightPair, div_eq_mul_inv, C, f, g, past, ν, p] <;> ring
+
 /-- The weak bar equation holds for represented probes, which include every executed product probe. -/
 theorem mu_weight_equation (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (ρ : ℝ) (γ : Gains H) (t : ℕ) (l : Layer H) :
@@ -96,7 +193,23 @@ theorem mu_weight_equation (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R 
       after.ket = ρ * before.ket - R.η * γ t l * bar.ket) ∧
     (Smooth φ R → ∀ (row col : Readout H d) (v : Fin d → ℝ),
       ∃ before after bar, PairReadings φ ξ R ρ γ t l (productProbe row col v) before after bar) := by
-  sorry
+  constructor
+  · intro test before after bar h
+    let F : Fin 3 → Readout H d := Fin.cons before (Fin.cons after (fun _ => bar))
+    obtain ⟨z, hz⟩ := exists_readout_path F
+    have hb : Tendsto (fun n => before.eval (z n)) atTop (𝓝 before.ket) := by
+      simpa only [F, Fin.cons_zero] using hz 0
+    have ha : Tendsto (fun n => after.eval (z n)) atTop (𝓝 after.ket) := by
+      simpa only [F, Fin.cons_succ, Fin.cons_zero] using hz (Fin.succ (0 : Fin 2))
+    have hg : Tendsto (fun n => bar.eval (z n)) atTop (𝓝 bar.ket) := by
+      simpa only [F, Fin.cons_succ] using hz (Fin.succ (Fin.succ (0 : Fin 1)))
+    have he : Tendsto (fun n => ρ * before.eval (z n) - R.η * γ t l * bar.eval (z n))
+        atTop (𝓝 (ρ * before.ket - R.η * γ t l * bar.ket)) :=
+      (tendsto_const_nhds.mul hb).sub (tendsto_const_nhds.mul hg)
+    refine tendsto_nhds_unique_of_eventuallyEq ha he ?_
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    exact finite_pair_equation φ ξ R ρ γ t l test before after bar h n hn (z n)
+  · sorry
 
 def finiteMu (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (ρ : ℝ) (t : ℕ) {n : ℕ} (z : Draw H d n) : Rows B :=
