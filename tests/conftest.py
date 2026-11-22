@@ -27,7 +27,7 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
 `file_memory.json`. With `--dist loadfile`, files above one worker's share of `--memory-budget GiB` (Linux default:
 MemTotal minus 1.5 GiB; required elsewhere) run first on one worker, largest first, and other workers start as
 the budget allows.
-Other scopes go out longest first by the collected classes, with shared-build readers last (`tests.prebuild`).
+Other scopes go out longest first by the collected classes, with background-build readers last (`tests.prebuild`).
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
@@ -40,6 +40,7 @@ import platform
 import statistics
 import subprocess
 import sys
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -529,7 +530,10 @@ def pytest_configure(config):
     shard = config.getoption("shard")
     if shard is not None:
         parse_shard(shard)
-    if not hasattr(config, "workerinput"):      # hashed here, never inherited; the workers and their builds read it
+    if hasattr(config, "workerinput"):
+        config.stash[prebuild.RUN_NONCE] = config.workerinput["run_nonce"]
+    else:
+        config.stash[prebuild.RUN_NONCE] = uuid.uuid4().hex
         os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.build_key(disk_cache.default_sources())
     prebuild.guard()
     config.pluginmanager.register(UnsureFiles(), "unsure files")
@@ -622,6 +626,7 @@ def module_boundary(config):
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_configure_node(node):
+    node.workerinput["run_nonce"] = node.config.stash[prebuild.RUN_NONCE]
     if node.config.getvalue("dist") == "loadfile":
         _, node.workerinput["heavy_peaks"], _ = memory_plan(node.config, node.workerinput["workercount"])
     if CHANGED_SELECTION in node.config.stash:
@@ -794,8 +799,8 @@ def pytest_xdist_make_scheduler(config, log):
                 files = {*suite_files(), *(file_of(nodeid) for nodeid in self.collection)}
                 self.weights = file_weights(json.loads(FILE_TIMES.read_text()), sorted(files),
                                             self.config.stash[CLASSES])
-                self.last = {self._split_scope(nodeid) for nodeids in self.config.stash[READERS].values()
-                             for nodeid in nodeids}
+                self.last = {self._split_scope(nodeid) for build, nodeids in self.config.stash[READERS].items()
+                             if build not in prebuild.ON_DEMAND for nodeid in nodeids}
 
             def seconds(scope):
                 return sum(self.weights[file] for file in {file_of(nodeid)

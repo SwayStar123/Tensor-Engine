@@ -1,16 +1,18 @@
 """Distribute the checked primcheck replays over loadfile workers."""
 import importlib
+import os
 import pickle
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
 
 import filelock
 import pytest
 
 from tests import disk_cache
 from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, requires_lean
-from tests.prebuild import run_root
+from tests.prebuild import RUN_NONCE, run_root
 from tests.primcheck_replay import OPS, ROOT
 
 GROUPS = 4
@@ -106,6 +108,17 @@ def _ops_modules(formal=FORMAL):
     return [".".join(path.relative_to(formal).with_suffix("").parts) for path in sources]
 
 
+def _lean_sources():
+    yield from (FORMAL / name for name in ("lakefile.toml", "lake-manifest.json", "lean-toolchain"))
+    for folder, dirs, files in os.walk(FORMAL):
+        dirs[:] = [name for name in dirs if name != ".lake"]
+        yield from (Path(folder, name) for name in files if name.endswith(".lean"))
+
+
+def _run_dir(config):
+    return run_root(config) / f"primcheck-{config.stash[RUN_NONCE]}"
+
+
 @pytest.fixture(scope="module")
 def coverage_build(pytestconfig):
     """Standalone invocations build every imported artifact before elaborating probes."""
@@ -114,20 +127,21 @@ def coverage_build(pytestconfig):
     assert exes, "no primcheck executables registered in lakefile.toml"
     modules = _ops_modules()
     (FORMAL / ".lake").mkdir(exist_ok=True)
-    ready = run_root(pytestconfig) / "primcheck-build-ready"
+    run_dir = _run_dir(pytestconfig)
     with filelock.FileLock(FORMAL / ".lake/build.lock"):
-        if not ready.exists():
+        if not any(run_dir.glob("built-*")):
+            digest = disk_cache.build_key(_lean_sources())
             proc = subprocess.run(
                 [sys.executable, str(ROOT / "tools/lean_cache.py"), "build", "TensorEngine",
                  *[exe["name"] for exe in exes], *modules], cwd=ROOT,
                 capture_output=True, text=True, encoding="utf-8", timeout=3600)
             assert proc.returncode == 0, failure(proc)
-            ready.touch()
+            (run_dir / f"built-{digest}").mkdir(parents=True)
     return exes, modules
 
 
 @pytest.fixture(scope="module")
-def replay_group(coverage_build, primcheck_replays, pytestconfig, testrun_uid):
+def replay_group(coverage_build, primcheck_replays, pytestconfig):
     exes, modules = coverage_build
     files = sorted(ROOT.glob("tests/test_lean_differential*.py"))
     assert files
@@ -140,10 +154,10 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig, testrun_uid):
         owners[path.relative_to(ROOT).as_posix()] = owner
     missing = {nodeid.partition("::")[0] for nodeid in EVAL_ONLY} - owners.keys()
     assert not missing, f"stale deselection files: {sorted(missing)}"
-    # An external DISK_CACHE_ROOT may outlive the compiler and its build artifacts.
-    scratch = run_root(pytestconfig) / f"primcheck-{testrun_uid}"
-    scratch.mkdir(exist_ok=True)
-    sources = [*disk_cache.default_sources(), *files, ROOT / "tests/conftest.py", *(ROOT / "tools").rglob("*.py")]
+    # The scratch argument keys replay evidence on both the invocation and the build inputs.
+    (scratch,) = _run_dir(pytestconfig).glob("built-*")
+    sources = [*disk_cache.default_sources(), *files, ROOT / "tests/conftest.py", ROOT / "tools/lean_decl_deps.lean",
+               *(ROOT / "tools").rglob("*.py")]
 
     def read(group):
         selected = exes[group::GROUPS]

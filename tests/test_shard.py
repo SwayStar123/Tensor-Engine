@@ -729,18 +729,24 @@ ORDERED = "import os\n\ndef test_a({}):\n    open(os.environ['ORDER'], 'a').writ
 
 
 def test_a_reader_in_any_file_goes_out_last_under_xdist(xdist_run, tmp_path, monkeypatch):
-    """The workers declare their readers (one through a helper fixture) to the controller before it hands out work:
-    the longest file reads the build, so it goes last, after the non-readers longest first."""
+    """Background readers go last, including indirect readers. On-demand readers follow duration order."""
     order = tmp_path / "order"
     monkeypatch.setenv("ORDER", str(order))
-    files = {"conftest.py": DECLARES, "test_reader.py": ORDERED.format("probe_entry"),
+    declarations = DECLARES + """
+@shared_build("os:getpid", ("on_demand_probe",), on_demand=True)
+def on_demand_probe():
+    pass
+"""
+    files = {"conftest.py": declarations, "test_reader.py": ORDERED.format("probe_entry"),
+             "test_on_demand.py": ORDERED.format("on_demand_probe"),
              "test_helped.py": ORDERED.format("helper"), "test_long.py": ORDERED.format("tmp_path"),
              "test_short.py": ORDERED.format("")}
     times = {f"t/test_{name}.py": {"fast": seconds}
-             for name, seconds in {"reader": 90.0, "helped": 50.0, "long": 30.0, "short": 10.0}.items()}
+             for name, seconds in {"reader": 90.0, "helped": 50.0, "on_demand": 40.0,
+                                   "long": 30.0, "short": 10.0}.items()}
     code, _, _, out = xdist_run(files, "-n", "1", times=times)
     assert code == pytest.ExitCode.OK, out
-    assert order.read_text().split() == ["test_long", "test_short", "test_reader", "test_helped"]
+    assert order.read_text().split() == ["test_on_demand", "test_long", "test_short", "test_reader", "test_helped"]
 
 
 SHARD_DRIVER = TABLE_DRIVER + """
