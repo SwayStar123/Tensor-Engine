@@ -149,7 +149,8 @@ theorem history_shift (p : AbcdParam (H+1)) (θ : Layer H → ℝ) (φ : ℝ →
     change (p.d l + θ l) - (p.a l + θ l) = p.d l - p.a l
     ring
   apply history_eq_of_updates
-  · simp only [initial, hab]
+  · funext e
+    simp only [initial, hab]
   · intro s past e
     simp only [rawUpdate, optimizerInput, hac, hda]
 

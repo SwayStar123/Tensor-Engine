@@ -14,7 +14,7 @@ import TensorEngine.OpsReal
 import Mathlib.MeasureTheory.Integral.Prod
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
-open scoped BigOperators MeasureTheory ProbabilityTheory
+open scoped BigOperators MeasureTheory ProbabilityTheory MatrixOrder
 
 noncomputable section
 namespace TensorEngine.TP4bLimits
@@ -772,7 +772,7 @@ private theorem baselineReadout_appendReadout {n T : ℕ} (φ : ℝ → ℝ)
 private theorem measurable_baseline_gram {T n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (hφ : Measurable φ) (ρ : ℝ) :
     Measurable (fun z : Draw H d n =>
-      baselineDesign (T := T) φ ξ ρ z * (baselineDesign φ ξ ρ z).transpose) := by
+      baselineDesign (T := T) φ ξ ρ z * (baselineDesign (T := T) φ ξ ρ z).transpose) := by
   have hD (i : Site T B) (j : Fin n) :
       Measurable (fun z : Draw H d n => baselineDesign φ ξ ρ z i j) :=
     (hφ.comp (measurable_baseline_preact φ ξ hφ (ρ ^ i.1.val) i.2 H j)).const_mul _
@@ -796,7 +796,7 @@ private theorem baseline_readout_law {T n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B 
     (hφ : Measurable φ) (ρ : ℝ) :
     ((primitiveLaw H (d+1) n).prod (Programs.stdG (Site T B))).map
       (fun p : Draw H d n × SiteValues T B =>
-        CFC.sqrt (baselineDesign φ ξ ρ p.1 * (baselineDesign φ ξ ρ p.1).transpose) *ᵥ p.2) =
+        CFC.sqrt (baselineDesign (T := T) φ ξ ρ p.1 * (baselineDesign (T := T) φ ξ ρ p.1).transpose) *ᵥ p.2) =
       (primitiveLaw H (d+1) n).map (baselineReadout φ ξ ρ) := by
   let P := primitiveLaw H d n
   let G := Programs.stdG (Site T B)
@@ -841,7 +841,7 @@ private def readoutProductKernel {S : Type*} {X : ℕ → Type*}
       (C := fun s _ => Measurable (fun x : S => Measure.infinitePi (fun n => κ n x) s))
       (s := squareCylinders fun n => {t : Set (X n) | MeasurableSet t})
       generateFrom_squareCylinders.symm
-      (isPiSystem_squareCylinders (fun _ => isPiSystem_measurableSet) (fun _ => MeasurableSet.univ))
+      (isPiSystem_squareCylinders (fun _ => MeasurableSpace.isPiSystem_measurableSet) (fun _ => MeasurableSet.univ))
       (by simp) ?_ ?_ ?_
     · rintro _ ⟨s, t, ht, rfl⟩
       have hm (n : ℕ) : MeasurableSet (t n) := ht n (Set.mem_univ n)
@@ -861,9 +861,9 @@ private theorem lift_readout_coupling {S E : Type*} {X : ℕ → Type*}
     (Y : (n : ℕ) → X n → E) (hY : ∀ n, Measurable (Y n))
     (U : ℕ → S → E) (hU : ∀ n, Measurable (U n))
     (hLaw : ∀ n, ν.map (U n) = (π n).map (Y n)) :
-    ∃ λ₀ : Measure (S × ((n : ℕ) → X n)), MeasurePreserving Prod.fst λ₀ ν ∧
-      (∀ n, MeasurePreserving (fun p => p.2 n) λ₀ (π n)) ∧
-      ∀ᵐ p ∂λ₀, ∀ n, Y n (p.2 n) = U n p.1 := by
+    ∃ Λ₀ : Measure (S × ((n : ℕ) → X n)), MeasurePreserving Prod.fst Λ₀ ν ∧
+      (∀ n, MeasurePreserving (fun p => p.2 n) Λ₀ (π n)) ∧
+      ∀ᵐ p ∂Λ₀, ∀ n, Y n (p.2 n) = U n p.1 := by
   have hpair (n : ℕ) : Measurable (fun z : X n => (Y n z, z)) := (hY n).prodMk measurable_id
   let J (n : ℕ) := (π n).map (fun z => (Y n z, z))
   letI : ∀ n, IsProbabilityMeasure (J n) := fun n =>
@@ -876,16 +876,16 @@ private theorem lift_readout_coupling {S E : Type*} {X : ℕ → Type*}
     letI : ∀ n, IsProbabilityMeasure (κ n s) := fun _ => inferInstance
     change IsProbabilityMeasure (Measure.infinitePi (fun n => κ n s))
     infer_instance⟩
-  let λ₀ := ν ⊗ₘ K
+  let Λ₀ := ν ⊗ₘ K
   have hjfst (n : ℕ) : (J n).fst = ν.map (U n) := by
     rw [Measure.fst, J, Measure.map_map measurable_fst (hpair n)]
     exact (hLaw n).symm
-  have hjoint (n : ℕ) : MeasurePreserving (fun p : S × ((n : ℕ) → X n) => (U n p.1, p.2 n)) λ₀ (J n) := by
+  have hjoint (n : ℕ) : MeasurePreserving (fun p : S × ((n : ℕ) → X n) => (U n p.1, p.2 n)) Λ₀ (J n) := by
     have hm : Measurable (fun p : S × ((k : ℕ) → X k) => (U n p.1, p.2 n)) :=
       ((hU n).comp measurable_fst).prodMk ((measurable_pi_apply n).comp measurable_snd)
     refine ⟨hm, ?_⟩
     ext s hs
-    rw [Measure.map_apply hm hs, λ₀, Measure.compProd_apply (hm hs)]
+    rw [Measure.map_apply hm hs, Λ₀, Measure.compProd_apply (hm hs)]
     conv_rhs =>
       rw [← (J n).disintegrate (J n).condKernel, Measure.compProd_apply hs, hjfst n,
         lintegral_map (Kernel.measurable_kernel_prodMk_left (κ := (J n).condKernel) hs) (hU n)]
@@ -896,7 +896,7 @@ private theorem lift_readout_coupling {S E : Type*} {X : ℕ → Type*}
       ((fun z : (k : ℕ) → X k => z n) ⁻¹' (Prod.mk (U n x) ⁻¹' s)) =
         κ n x (Prod.mk (U n x) ⁻¹' s)
     rw [← Measure.map_apply (measurable_pi_apply n) hx, Measure.infinitePi_map_eval]
-  refine ⟨λ₀, ⟨measurable_fst, Measure.fst_compProd ν K⟩, ?_, ae_all_iff.2 fun n => ?_⟩
+  refine ⟨Λ₀, ⟨measurable_fst, Measure.fst_compProd ν K⟩, ?_, ae_all_iff.2 fun n => ?_⟩
   · intro n
     have hsnd : MeasurePreserving Prod.snd (J n) (π n) := by
       refine ⟨measurable_snd, ?_⟩
@@ -967,10 +967,10 @@ theorem baseline_coupling (H T : ℕ) (φ : ℝ → ℝ) (ξ : Fin B → Fin d �
       tendsto_nhdsWithin_iff.2 ⟨h, Eventually.of_forall fun n => hC n (s.1 n)⟩
     have hm : Continuous (fun A : Matrix (Site T B) (Site T B) ℝ => A *ᵥ s.2) := by fun_prop
     exact (hm.tendsto _).comp ((CLT.continuousOn_sqrt_matrix K hK).tendsto.comp hc)
-  obtain ⟨λ₀, hfst, hdraw, hpath⟩ := lift_readout_coupling ν π Y hY U hU hLaw
+  obtain ⟨Λ₀, hfst, hdraw, hpath⟩ := lift_readout_coupling ν π Y hY U hU hLaw
   let f (p : S × ((n : ℕ) → Draw H d n)) : Coupled H d B T := (p.2, g p.1)
   have hf : Measurable f := measurable_snd.prodMk (hg.measurable.comp measurable_fst)
-  refine ⟨λ₀.map f, fun n => ?_, ?_, ?_⟩
+  refine ⟨Λ₀.map f, fun n => ?_, ?_, ?_⟩
   · have hm : Measurable (fun z : Coupled H d B T => z.1 n) :=
       (measurable_pi_apply n).comp measurable_fst
     exact ⟨hm, (Measure.map_map hm hf).trans (hdraw n).map_eq⟩

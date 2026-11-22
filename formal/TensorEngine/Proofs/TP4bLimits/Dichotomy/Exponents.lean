@@ -123,9 +123,9 @@ theorem uniform_unique [NeZero L] (p : AbcdParam L) {s : ℝ} (hs : 0 ≤ s) (hs
       (uniform L s).scales (Fin.last L) = p.scales (Fin.last L) ↔
         p.outInit = 1 - s ∧ p.radius (Fin.last L) = 0 ∧ p.d (Fin.last L) = p.a (Fin.last L) := by
     simp only [scales, uniform, if_pos (rfl : Fin.last L = Fin.last L), cancel, sub_self,
-      Prod.mk.injEq, outInit, radius, Fin.val_last, if_neg (NeZero.ne L)]
+      Prod.mk.injEq, outInit, radius, Fin.val_last, if_neg (NeZero.ne L), ↓reduceIte]
     constructor <;> rintro ⟨hinit, hstep, hgrad⟩
-    all_goals exact ⟨hinit.symm, by linarith only [hstep], by linarith only [hgrad]⟩
+    all_goals exact ⟨by linarith only [hinit], by linarith only [hstep], by linarith only [hgrad]⟩
   have hhidden (i : Fin L) :
       (uniform L s).scales i.castSucc = p.scales i.castSucc ↔
         (p.a i.castSucc + p.b i.castSucc = if i.val = 0 then 0 else 1/2) ∧

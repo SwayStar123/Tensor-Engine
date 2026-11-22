@@ -335,7 +335,7 @@ private theorem scalar_comp_pl {k : ℕ} {f : ℝ → ℝ} {g : Rows k → ℝ}
 private theorem shiftedSigmoid_lip (b : ℝ) : Programs.GenX.Lip (fun x => Real.sigmoid (x + b)) :=
   Programs.GenX.lip_of_deriv
     (fun x => by
-      simpa only [Function.comp_apply, one_mul, mul_one] using
+      simpa only [Function.comp_def, id, one_mul, mul_one] using
         (Real.hasDerivAt_sigmoid (x + b)).comp x ((hasDerivAt_id x).add_const b))
     zero_le_one fun x => by
       have h₁ := Real.sigmoid_nonneg (x + b)
@@ -515,7 +515,7 @@ private theorem sigmoid_slope_root : ∃ b : ℝ, b < 0 ∧
 
 /-- The two coordinates are iid standard Gaussian rows at each width. -/
 private theorem resonance_rows_ae {g : Rows 2 → ℝ} (hg : Blocks.PLx g) :
-    ∀ᵐ z ∂widthLaw 0 1, Tendsto (fun n => (∑ i, g ((z n).1 i)) / (n : ℝ)) atTop
+    ∀ᵐ z ∂widthLaw 0 1, Tendsto (fun n : ℕ => (∑ i, g ((z n).1 i)) / (n : ℝ)) atTop
       (𝓝 (∫ u, g u ∂Programs.stdPi 2)) := by
   obtain ⟨_, _, hp⟩ := hg
   let W (n : ℕ) (z : ∀ n, Draw 0 1 n) := (z n).1

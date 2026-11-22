@@ -74,7 +74,7 @@ private lemma measurable_plx {m : ℕ} {f : Rows m → ℝ} (hf : Blocks.PLx f) 
 private lemma measurable_snoc {X Y : Type*} [MeasurableSpace X] [MeasurableSpace Y]
     {t : ℕ} {f : X → Fin t → Y} {y : X → Y}
     (hf : Measurable f) (hy : Measurable y) :
-    Measurable (fun x => Fin.snoc (f x) (y x)) := by
+    Measurable (fun x => Fin.snoc (α := fun _ => Y) (f x) (y x)) := by
   refine measurable_pi_iff.2 fun i => Fin.lastCases ?_ (fun j => ?_) i
   · simpa only [Fin.snoc_last] using hy
   · simpa only [Fin.snoc_castSucc] using (measurable_pi_apply j).comp hf
