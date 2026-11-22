@@ -7,13 +7,14 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
+from ..assumptions import beside, norm_eps_attainment
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..primitives.base import sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import attributing, unlogged
-from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
+from .positivity import ATTAINS, READINGS, STRUCTURAL, SYMMETRIC_READS, attains
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -210,8 +211,8 @@ class InitStructure:
 
     def renormalised(self, t) -> bool:
         """Whether ms(t) is bounded below per draw by construction: t is nonzero at init and its producer renormalises
-        its output (`Primitive.renormalises_output`) and meets its own structural conditions; a stream tensor if its
-        start is and so is every update (the induction over depth)."""
+        its output (`Primitive.renormalises_output`) and meets its own structural conditions, its eps aside (`readings`
+        states its attainment); a stream tensor if its start is and so is every update (the induction over depth)."""
         if not self.nonzero(t) or t.producer is None:
             return False
         op = t.producer
@@ -234,13 +235,25 @@ class InitStructure:
     def readings(self) -> tuple:
         """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
         prefix (an activation's function) meets all of its structural conditions and its input does not discharge it
-        (`positivity.SYMMETRIC_READS`)."""
+        (`positivity.SYMMETRIC_READS`); and, at each floored op (`Primitive.floored`) with a lower or conditional
+        forward or backward entry it meets, its eps attainment (`assumptions.norm_eps_attainment`): the lower side of
+        its eps-aware rows."""
         facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
-        return tuple(dict.fromkeys(
+        shared = tuple(dict.fromkeys(
             reading for key, reading in READINGS.items()
             if any(o.kind == key[0] and key[4].startswith(role_prefix(o))
                    and set(STRUCTURAL.get(key, {})) <= self.met(o)
                    and not (key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)) for o in self.graph.ops)))
+        sites = tuple(norm_eps_attainment(o.output.name) for o in self.graph.ops
+                      if primitives.of(o).floored(o) and any(set(STRUCTURAL.get(key, {})) <= self.met(o)
+                                                             for key in _LOWER.get(o.kind, ())))
+        return shared + beside(sites)
+
+
+# the forward and backward entries read on their lower side (lower or conditional), by op kind
+_LOWER_KEYS = [key for key in ATTAINS
+               if key[1] in ("forward", "backward") and attains(*key)[0] in ("lower", "conditional")]
+_LOWER = {kind: [key for key in _LOWER_KEYS if key[0] == kind] for kind in {key[0] for key in _LOWER_KEYS}}
 
 
 def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:

@@ -236,12 +236,12 @@ def obl_shortconv_random_taps : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.ShortconvConsts),
     KindSound (Ω := Ω) "shortconv" (Pre.shortconvRandomTaps C)
 
-/-- `norm_eps_dominated`: Hypotheses: RMS (l2 = false) or unit-L2 norm: Ops.rmsnormGain / Ops.l2normGain (eps ≥ 0)
-    of each of P positions of D normalised entries (a bijective layout, the output in it), a deterministic gain
-    with g_j² ∈ [gLo, gHi] N^(2γ) (gLo > 0), γ the rule's gain exponent (the gain parameter's σ, or 0 without
-    one); no pretrained part; output nonempty and, l2, D ∈ [cD, CD] N^size (cD > 0) beyond N0_C. The input's lower
-    constant lo_x and effective m4 M (its m4, or 3 T⁺ hi_x from its gmix). No hypothesis on eps beyond eps ≥ 0:
-    the constant map checks eps against the input's certificate, so it discharges norm eps dominance. Conclusion:
+/-- `norm_eps`: Hypotheses: RMS (l2 = false) or unit-L2 norm: Ops.rmsnormGain / Ops.l2normGain (eps ≥ 0) of each
+    of P positions of D normalised entries (a bijective layout, the output in it), a deterministic gain with g_j²
+    ∈ [gLo, gHi] N^(2γ) (gLo > 0), γ the rule's gain exponent (the gain parameter's σ, or 0 without one); no
+    pretrained part; output nonempty and, l2, D ∈ [cD, CD] N^size (cD > 0) beyond N0_C. The input's lower constant
+    lo_x and effective m4 M (its m4, or 3 T⁺ hi_x from its gmix). No hypothesis on eps beyond eps ≥ 0: the
+    constant map checks eps against the input's certificate (a lower constant only past its onset). Conclusion:
     Exponent γ (RMS_NORM_OUTPUT), γ − size/2 for l2 (L2_NORM_OUTPUT). Upper, deterministic (Σ_j out_j² = Σ_j g_j²
     x_j²/(T + eps), T the statistic): gHi, l2 gHi/cD. Lower only when the input has lo_x and M and eps ≤ k N^τ
     beyond a threshold N_e, k = lo_x (rms) or cD lo_x (l2), τ = 2ξ (rms) or 2ξ + size (l2), which bounds eps ≤ c E
@@ -250,9 +250,9 @@ def obl_shortconv_random_taps : Prop :=
     each position give ms(out) ≥ gLo N^(2γ) (ms(x)/(2A) − c ms4(x)/(4A²)); at A = c M N^(4ξ)/E ms(x), E ms(out) ≥
     gLo N^(2γ) (E ms x)²/(4 c M N^(4ξ)): lo = gLo lo_x²/(4M) = gLo/(4 K_x) (K_x = M/lo_x²), l2 over CD; threshold
     max(N0_x, N0_C, N_e). No law fact; deps the input's. Local. -/
-def obl_norm_eps_dominated : Prop :=
+def obl_norm_eps : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.NormConsts) (l2 : Bool),
-    KindSound (Ω := Ω) "norm" (Pre.normEpsDominated C l2)
+    KindSound (Ω := Ω) "norm" (Pre.normEps C l2)
 
 /-- `attend_coherent`: Hypotheses: No pretrained part; executed as Ops.attendMap (primitives.attend.attend)
     through layout bijections: output entry (l, q, c) = Σ_k p_lqk v_lkc over K ≤ CK keys (the rule's keys of value

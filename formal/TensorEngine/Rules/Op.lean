@@ -60,6 +60,7 @@ structure OpInfo where
   backwardActionPositions : Option Exp := none -- attrs.get("backward_action_positions", action positions)
   normKind : String := ""            -- attrs.get("norm_kind")
   zeroGain : Bool := false           -- norm: attrs.get("constant_gain", 1) == 0
+  floored : Bool := false            -- Primitive.floored: divides by a norm floored by an eps or a clamp
   over : Option Exp := none          -- total_size(attrs["over"])
   keys : Option Exp := none          -- attrs["keys"]
   queries : Option Exp := none       -- attrs["queries"]

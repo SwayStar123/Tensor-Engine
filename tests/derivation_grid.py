@@ -111,7 +111,7 @@ RULE_SETTINGS = tuple((gauge, ts) for gauge in (MultiplierFree(), UnitInit()) fo
 def format_derivation_case(label, d, rules_by_setting) -> str:
     """The golden text for one derivation and its rule tables."""
     from tensor_engine import format_table, verification
-    from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+    from tensor_engine.solve import EPS_CLAIMS
 
     out = [f"=== {label}"]
     for n, r in d.params.items():
@@ -125,7 +125,7 @@ def format_derivation_case(label, d, rules_by_setting) -> str:
         out.append(f"  assumed={d.assumed}")
     out += [f"  own_fraction {t}: {f}" for t, f in d.own_fractions.items()]
     out += [f"  crossover {c}" for tensor, _ in sorted(d.eps_crossovers()) for c in d.crossovers["forward", tensor]
-            if c.tensor == tensor and c.claim == NORM_EPS_DOMINANCE.name]
+            if c.tensor == tensor and c.claim in EPS_CLAIMS]
     out.append(f"  factors={dict(d.factors)}")
     out.append(f"  coupled={[v.text() for v in d.coupled.values()]}")
     out.append(f"  joint_optimality_unchecked={[v.text() for v in d.joint_optimality_unchecked]}")

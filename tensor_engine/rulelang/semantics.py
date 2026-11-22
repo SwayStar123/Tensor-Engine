@@ -12,7 +12,7 @@ from .. import claims as claims_package
 from .. import rules
 from ..claims.core import effect_regimes, gradient_of, held_regimes, log_regimes, read_under
 from ..errors import DerivationError
-from ..exponents import ONE
+from ..exponents import ONE, mono_min
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
@@ -288,6 +288,8 @@ def _eval_EffectiveCount(node, env) -> list:
 def _eval_Saturate(node, env) -> list:
     a = _one(evaluate(node.a, env), "saturate")
     b = _one(evaluate(node.b, env), "saturate")
+    if env.ctx is None or not hasattr(env.ctx, "saturate"):     # concrete scales (backward, a recording): the min
+        return [mono_min((a, b))]
     return [env.ctx.saturate(env.op, a, b)]
 
 

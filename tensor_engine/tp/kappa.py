@@ -45,7 +45,7 @@ import torch
 from scipy import optimize, stats
 
 from ..assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
-                           KAPPA_STEP_EXPANSION, DataLaw, Stated)
+                           KAPPA_STEP_EXPANSION, NORM_EPS_INVARIANCE, DataLaw, Stated)
 from ..errors import LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Op
 from ..init_law import InitLaw
@@ -231,44 +231,46 @@ def _reclassed(graph, readout: Op, classes: int) -> tuple:
     return g, new.name
 
 
-def _radial(model, group: str, op: Op) -> bool:
-    """Whether ``group``'s b_perp (`_perp`) reads d^2/dc^2 ||z||^2 of the readout's input z along the line: False where
-    it is 0 (z does not depend on ``group``, or z's producer has a fixed radius, `Primitive.fixed_radius`, and a
-    uniform parameter that is not ``group``), True where z is affine in c (``group``'s parameter enters only z's
-    producer, linearly, its inputs fixed: d^2 ||z||^2 = 2 ||zdot||^2, exact from three points); refused otherwise."""
+def _radial(model, group: str, op: Op) -> tuple[bool, tuple[Stated, ...]]:
+    """(whether ``group``'s b_perp (`_perp`) reads d^2/dc^2 ||z||^2 of the readout's input z along the line, what that
+    rests on): False where it is 0 (z does not depend on ``group``, or z's producer has a fixed radius,
+    `Primitive.fixed_radius`, a floored one's stated, and a uniform parameter that is not ``group``), True where z is
+    affine in c (``group``'s parameter enters only z's producer, linearly, its inputs fixed: d^2 ||z||^2 = 2 ||zdot||^2,
+    exact from three points); refused otherwise."""
     graph, z = model.graph, op.inputs[0]
     if group not in upstream_params([z]):
-        return False
+        return False, ()
     p = z.producer
     if of(p).fixed_radius(p):
         gains = [] if p.param is None else [v for k, v in model.params.items() if k.rsplit("__", 1)[0] == p.param.name]
         if (p.param is None or p.param.name != group) and all(bool((v == v.reshape(-1)[0]).all()) for v in gains):
-            return False
+            return False, (NORM_EPS_INVARIANCE,) if of(p).floored(p) else ()
     if p.param is not None and p.param.name == group and p.attrs.get("parameter_map") is None:
         stream = model.in_block.get(p)
         once = sum(o.param is p.param for o in graph.ops) == 1 and (
             stream is None or model.shape.blocks(graph, stream) == 1)
         linear = PARAM in of(p).linear_inputs(p) or bool(of(p).parameter_multiplied_inputs(p))
         if once and linear and group not in upstream_params(list(p.inputs)):
-            return True
+            return True, ()
     raise LimitRefusal(f"its readout's input {z.name} is neither on a fixed sphere along its step nor affine in it: "
                        "d^2/dc^2 ||z||^2, so the finite-vocabulary term b_perp (`KAPPA_LIMIT_READOUT`), is not derived")
 
 
-def _perp(model, group: str, op: Op, classes: _Classes) -> float:
-    """b_perp per unit of d^2/dc^2 (||z||^2 / n) (`_Replica.radial`) at the model's own shape (`KAPPA_LIMIT_READOUT`):
+def _perp(model, group: str, op: Op, classes: _Classes) -> tuple[float, tuple[Stated, ...]]:
+    """(b_perp per unit of d^2/dc^2 (||z||^2 / n) (`_Replica.radial`) at the model's own shape (`KAPPA_LIMIT_READOUT`):
     (K - 1 - D) v n / (2K), v the readout's entry variance, n its growing fan-in, D the step's distinct targets (at
-    most K - 1 independent residuals); 0 where `_radial` reads nothing. Refused under integrated targets, which draw
-    no D."""
-    if not _radial(model, group, op):
-        return 0.0
+    most K - 1 independent residuals); 0 where `_radial` reads nothing; what `_radial` rests on). Refused under
+    integrated targets, which draw no D."""
+    radial, stated = _radial(model, group, op)
+    if not radial:
+        return 0.0, stated
     if classes.labels is None:
         raise LimitRefusal("its b_perp reads d^2 ||z||^2 with the step's distinct targets D, which the integrated "
                            "targets (a step linear in the gradient) do not draw")
     k, d = classes.classes, len(classes.labels)
     fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
     n = math.prod(model.shape.size(model.graph, dim.name) for dim in fan_in if Layout.grows(dim))
-    return (k - 1 - min(d, k - 1)) / (2 * k) * model.weight_std(op) ** 2 * n
+    return (k - 1 - min(d, k - 1)) / (2 * k) * model.weight_std(op) ** 2 * n, stated
 
 
 def kernel_step(k: torch.Tensor, lam: float, q: torch.Tensor, v: torch.Tensor, law: torch.Tensor) -> tuple[float, float]:
@@ -574,8 +576,9 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
     replica = _replica(line, _pilot(lambda c: forward(c).mean(0)) if step is None else step)
     del line
     gc.collect()
-    perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
+    perp, stated = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
     replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
+    replica.stated = tuple(dict.fromkeys((*replica.stated, *stated)))
     return replica
 
 

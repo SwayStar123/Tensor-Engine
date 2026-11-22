@@ -9,7 +9,7 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
-                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL,
+                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_INVARIANCE, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
@@ -111,7 +111,7 @@ def _centred_single(op, shape=None) -> bool:
     return op.attrs.get("norm_kind") == "layer" and entries == 1
 
 
-HAS_GAIN, ZERO_GAIN = Flag("has_param"), Flag("zero_gain")
+HAS_GAIN, ZERO_GAIN, FLOORED = Flag("has_param"), Flag("zero_gain"), Flag("floored")
 L2, CENTRED = str_eq(Str("norm_kind"), "l2"), str_eq(Str("norm_kind"), "layer")
 GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
 # a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
@@ -120,6 +120,13 @@ L2_SHIFT = If(L2, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size"))
 L2_LENGTH = Sub(ONE_, L2_SHIFT)
 # its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion
 OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
+# a floored norm's output is also at most gain + x (claims.NORM_OUTPUT_EPS): the min, exact at a fixed eps
+FORWARD = If(FLOORED, Saturate(OUTPUT, Term(claim("NORM_OUTPUT_EPS", gain=GAIN, x=Input(0)), 0, 1)), OUTPUT)
+
+
+def eps_aware(nominal):
+    """``nominal``, for a floored norm its min with the eps branch g + gain (claims.NORM_BACKWARD_EPS)."""
+    return If(FLOORED, Saturate(nominal, Term(claim("NORM_BACKWARD_EPS", g=G, gain=GAIN), 0, 1)), nominal)
 
 
 def _eps(op, ctx=None) -> float:
@@ -141,7 +148,7 @@ class Norm(Primitive):
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
-    assumes = (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
+    assumes = (BOUNDED_RADIAL_SHARE,)
 
     def vanishing_order(self, op, orders, n):
         """Over its whole statistic at eps 0 the output's norm is its root count: infinite; with eps (|y| ~ |x| /
@@ -157,7 +164,7 @@ class Norm(Primitive):
 
     rule_set = rulelang.RuleSet(
         "norm",
-        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH, divisor=True), OUTPUT),
+        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH, divisor=True), FORWARD),
         # A norm divides by its input's scale, so it passes on the *relative* change: that needs the input scale
         # exactly, not just an upper bound. Its output lies on a sphere, so the change saturates at a full rotation (the
         # output bounds any change of it): the relative change where it is below that on every axis, else the
@@ -169,11 +176,11 @@ class Norm(Primitive):
             If(Absent(DX), NOTHING, Saturate(Sub(Sum(Ref("gain"), DX), Input(0)), Ref("gain"))),
             UPDATE))),
         # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
-        # LAYER_NORM_BACKWARD, over the centred RMS); exact in exponent while the gradient's share in the directions
-        # the backward removes (radial, to its eps scale; centred: also the constant, exactly) stays below c < 1 (stated)
-        backward=(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
-                     If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
-                        claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)))),),
+        # LAYER_NORM_BACKWARD, over the centred RMS), floored: its min with the eps branch; exact in exponent while the
+        # gradient's share in the directions the backward removes (radial; centred: also the constant) stays below c < 1
+        backward=(eps_aware(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
+                               If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
+                                  claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))))),),
         # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=L2_SHIFT, mean=ONE_, noise=ONE_),
                                         (UNCORRELATED_COPY_GRADIENTS,)))
@@ -276,17 +283,16 @@ class Norm(Primitive):
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
     def fixed_radius(self, op):
-        # eps-free (0, or the dtype's machine eps: below its statistic's rounding; a clamp at it is then inert) with a
-        # per-position statistic
+        # eps 0, or the dtype's machine eps (below its statistic's rounding; a clamp at it is inert), a floored one read
+        # so under `NORM_EPS_INVARIANCE` (`tp.kappa` states it), with a per-position statistic
         return not couples_slots(op) and (op.attrs["eps"] == 0 or bool(op.attrs.get("default_eps")))
 
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 
     def rescaling(self, op):
-        # degree 0 in x (exactly without eps, else while the normalising moment dominates it); its gain scales it
-        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE,)}
-                        if self.floored(op) else None)
+        # degree 0 in x (exactly without eps, else only approximately: stated); its gain scales it
+        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_INVARIANCE,)} if self.floored(op) else None)
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean
@@ -396,7 +402,7 @@ class Norm(Primitive):
     def floored(self, op):
         """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`).
         The builder refuses eps < 0, so not floored is exactly eps = 0, the exact scale invariance `rescaling` reads."""
-        return bool(op.attrs.get("default_eps") or op.attrs.get("eps", 1e-12) > 0)
+        return op.attrs.get("eps", 1e-12) > 0 or bool(op.attrs.get("default_eps"))
 
     def eps_moment(self, op, ins):
         # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
@@ -417,7 +423,7 @@ class Norm(Primitive):
 
         def per_statistic(t, reduce):       # one entry per statistic
             return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()), reduce)
-        x, kind, eps, floor = xs[0].double(), op.attrs.get("norm_kind", "rms"), _eps(op), 0.0
+        x, kind, eps, floor = xs[0].double(), op.attrs.get("norm_kind", "rms"), _eps(op, ctx), 0.0
         if kind == "layer":
             # centring n entries in the recorded dtype (unit roundoff u) errs by at most n u max|x| per entry: below
             # that squared, a statistic is indistinguishable from a constant row's zero
@@ -684,16 +690,14 @@ class Norm(Primitive):
 
         def normalise(a):
             return _normalise(op, a, None, model.ctx)
-        held = model.eps_moments.get(op.output.name)
-        held = held if lead is not None and op.attrs.get("norm_kind", "rms") != "l2" else None
         dims = reduction.executed(len(axes))
         init = model.init_input(name, xs[0].value)
         rows = [d for d in op.output.dims if d not in over and model.layout.grows(d)]
-        sampled = bool(rows) and not power and held is None and lead is not None and lead >= 0    # law-sampled rows
+        sampled = bool(rows) and not power and lead is not None and lead >= 0    # law-sampled rows
         if model.at_init:
             particles = tuple(i for i, axis in enumerate(axes[:len(axes) - len(over)])
                               if isinstance(axis, Dim) and model.layout.grows(axis)) if sampled else ()
-            found = _degenerate(op, xs[0].value, xs[0].shape, coef, power, eps, held, particles)
+            found = _degenerate(op, xs[0].value, xs[0].shape, coef, power, eps, particles)
             if found is not None and found[1] and lead is not None and _order(op, xs[0].value, power) > 0 \
                     and _outgrows(op, xs[0].value, xs[0].shape, coef, power, found[2]):
                 model.refuse(f"{name}: {found[0]}")
@@ -706,8 +710,6 @@ class Norm(Primitive):
             model.record_reach(name, _reach(op, xs[0].value, init, xs[0].shape, coef, power, eps))
         if clamp:
             out = _clamped_l2(op, model, xs[0], axes, dims, name, coef, power)
-        elif held is not None:
-            out = _held_eps(op, model, xs[0], axes, dims, name, held)
         elif op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
                                shift=Fraction(-power, 2), all_orders=True)
@@ -765,11 +767,11 @@ CANCELLED = MOVED_TOL ** 2    # a statistic within per-entry rounding (`MOVED_TO
 SINGULAR = "along a step its singularity in c sits at the eps scale, below what the logits resolve"
 
 
-def _degenerate(op, x, shape, coef, power, eps, held, particles=()) -> tuple[str, bool, object] | None:
+def _degenerate(op, x, shape, coef, power, eps, particles=()) -> tuple[str, bool, object] | None:
     """(why, whether eps-dominated, which entries: None for all) the statistic the normaliser divides by is zero or
     eps-dominated at init on some statistic (R1 / R2, `cross_arch_conversion.md` §2), or None: its input exactly zero;
     its statistic a cancellation (at most `CANCELLED` of the input's mean square, e.g. LayerNorm of entries all equal);
-    or, eps not held at the statistic's scale (`_held_eps`), the true statistic of order below r^0, or at the base
+    or the true statistic of order below r^0, or at the base
     shape (r = 1, its smallest value for an order at least 0) at most eps (`_against`; a clamp's clamped rows). Both
     kinds are marked. Eps-dominated of order above r^0 the limit drops eps that the base shape's value is set by: refused
     outright (`Norm.limit`); the rest only where a step moves them. A clamp is linear (x / eps) below its threshold, so
@@ -795,7 +797,7 @@ def _degenerate(op, x, shape, coef, power, eps, held, particles=()) -> tuple[str
     order, at_eps = _order(op, x, power), (statistic <= _against(op, eps)) & ~cancelled
     if particles and not clamp:
         at_eps = at_eps & (at_eps.sum(particles, keepdim=True) > 1) if order > 0 else torch.zeros_like(at_eps)
-    dominates = held is None and (order < 0 or bool(at_eps.any()))
+    dominates = order < 0 or bool(at_eps.any())
     found = [f"its {what} is zero at init (a cancellation, at most {CANCELLED:g} of its input's mean square): "
              f"{SINGULAR}"] if cancelled.any() else []
     if dominates:
@@ -965,21 +967,6 @@ def _clamped_l2(op, model, x, axes, dims, name, coef, power):
         out = value if out is None else tape.add(out, value, name)
     gain = op.attrs.get("constant_gain", 1.0)
     return out if gain == 1 else tape.scale(out, Scalar(gain), name)
-
-
-def _held_eps(op, model, x, axes, dims, name, held):
-    """The norm with its eps held at its moment's derived scale r^held (`LimitModel.eps_moments`: the derivation's
-    regime, eps a fixed fraction of the moment at every width). The input is read at its own lead (eps negligible past
-    the held scale, eps itself at it); an input below the held scale (a run off the derivation) is read at it, where
-    eps dominates."""
-    lead = x.value.lead
-    shift = -lead if 2 * lead >= held else -held / 2
-    eps = _eps(op, model.ctx) if 2 * lead <= held else 0.0
-    model.held.add(op.output.name)
-    scaled = model.tape.smooth(lambda a: a, [x], [1], axes, shift=shift, odd=True, name=f"{name} held eps")
-    return model.tape.smooth(lambda a: _normalise(op, a, None, model.ctx, eps), [scaled],
-                             [0 if 2 * lead >= held else None], axes, odd=True, name=name,
-                             radial=(_share(op, eps), dims, op.attrs["over"].split(len(axes))), all_orders=True)
 
 
 def _share(op, eps: float):

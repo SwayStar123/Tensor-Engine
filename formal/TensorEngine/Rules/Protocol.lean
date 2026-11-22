@@ -261,7 +261,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            paramFanIn := ← mono f "pin", paramFanOut := ← mono f "pout", transpose := bool f "transpose",
            positions := ← opt f "positions", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
-           normKind := str f "norm_kind", zeroGain := bool f "zero_gain", over := ← opt f "over",
+           normKind := str f "norm_kind", zeroGain := bool f "zero_gain", floored := bool f "floored",
+           over := ← opt f "over",
            keys := ← opt f "keys", queries := ← opt f "queries", size := ← opt f "size", top := ← opt f "top",
            rows := ← opt f "rows", depth := ← opt f "depth", stackDepth := ← opt f "stack_depth",
            block := ← opt f "block", targets := ← opt f "targets",
@@ -305,7 +306,7 @@ def flagOf : String → Except String Flag
   | "normalize" => pure .normalize | "batched" => pure .batched | "copyCommon" => pure .copyCommon
   | "insertsConstant" => pure .insertsConstant | "privateInput" => pure .privateInput
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
-  | "subgaussianInput" => pure .subgaussianInput
+  | "subgaussianInput" => pure .subgaussianInput | "floored" => pure .floored
   | n => throw s!"unknown flag '{n}'"
 
 def showOpt : Option Exp → String

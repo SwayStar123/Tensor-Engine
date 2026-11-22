@@ -8,8 +8,7 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCORRELATED_COPY_GRADIENTS, Coherence,
-                           Stated)
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
@@ -259,9 +258,7 @@ class Residual(Primitive):
         return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        if not _normalized(op):
-            return ()
-        return NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT
+        return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):
@@ -303,6 +300,9 @@ class Residual(Primitive):
 
     def capture_write_inputs(self, op, laws, scales):
         return (0, 1) if _normalized(op) else (1,)
+
+    def floored(self, op):
+        return True if _normalized(op) else None        # it divides by sqrt(ms + eps), eps > 0
 
     def eps_moment(self, op, ins):
         from ..torch_ops import NORMALIZED_EPS

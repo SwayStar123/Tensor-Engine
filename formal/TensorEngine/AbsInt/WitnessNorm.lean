@@ -5,7 +5,7 @@
    gain, `W_q`, `W_k`, `W_v`), the norms executed with torch's eps `1e-12` (`torch_ops.norm`), every hypothesis of
    `absint_of_kinds` discharged by the kinds' preconditions. `Attn`'s next node, the scores `contract(q, k)`, does not
    meet `Pre.contractCoherent`: `q` and `k` are distinct parameters' outputs without init coherence (the rule's
-   independent branch) and have no entry fourth moment (`normEpsDominated` claims no law fact). First the witnesses of
+   independent branch) and have no entry fourth moment (`normEps` claims no law fact). First the witnesses of
    the preconditions of `Kinds/Concat.lean` (`depth_push`, `concat` on Gaussian rows) and `Kinds/Norm.lean`. -/
 import TensorEngine.AbsInt.GaussInputs
 import TensorEngine.AbsInt.Kinds.Concat
@@ -120,14 +120,13 @@ noncomputable def normWitness : Node (ℕ × ℕ → ℝ) where
   exec := normExec (P := fun _ => 1) (D := wdim) true (fun _ => finProdFinEquiv.trans (finCongr (one_mul _))) (1 / 2)
     fun _ _ => 1
   κ := normκ normWitnessConsts true (1 / 2) (Mlp2.width 1) wA (fun _ => 1)
-  discharged := ["norm eps dominance"]
 
-/-- **`normEpsDominated` is satisfiable on a growing ray**, two-sided: on `normWitness` (eps = 1/2 > 0) and `W_h1`'s
+/-- **`normEps` is satisfiable on a growing ray**, two-sided: on `normWitness` (eps = 1/2 > 0) and `W_h1`'s
     fresh Gaussian output (`hidden`, within `linOut`: lower constant 1, m4 12, exponent 0) the precondition holds,
     and the rule certifies the output (exponent width^(-1/2)) with lower constant `1 · 1² / (4 · 12) / 2 = 1/96`,
     eps below the input's `cD l N^(0 + 1)` beyond `1/2` (`normLo`). -/
 theorem norm_witness (asm : String → Prop) :
-    normEpsDominated normWitnessConsts true wA (fun _ => 1) asm witnessSrc normWitness gaussianEntries
+    normEps normWitnessConsts true wA (fun _ => 1) asm witnessSrc normWitness gaussianEntries
         ⟨[wdim], [hidden]⟩ wdim ∧
       ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim hidden linOut ∧
       ∃ c, normWitness.certify [linOut] = some c ∧ c.lo = some (1 / 96) := by
@@ -158,14 +157,13 @@ noncomputable def normNode (g : GOp) (D : ℝ → ℕ) : Node WΩ where
   exec := normExec (P := fun _ => 1) false (fun N => finProdFinEquiv.trans (finCongr (one_mul (D N)))) torchEps
     fun _ _ => 1
   κ := normκ ⟨1, 1, 1, 1, 1⟩ false torchEps (g.op.over.getD Exp.one) wA fun _ => 1
-  discharged := ["norm eps dominance"]
 
-/-- `normEpsDominated` for `normNode`, the gain's exponent `γ` 0 (no gain or init 1). -/
+/-- `normEps` for `normNode`, the gain's exponent `γ` 0 (no gain or init 1). -/
 theorem normNode_pre (asm : String → Prop) (S : String → ℝ → MeasurableSpace WΩ) {g : GOp} {D : ℝ → ℕ}
     {v : ℝ → WΩ → ℕ → ℝ} {o : Exp} (hng : pretrainedShape g.p = false)
     (hγ : (g.p = none ∧ Exp.one = Exp.one) ∨ ∃ mu gr, g.p = some ⟨some Exp.one, mu, gr⟩)
     (hk : g.op.normKind = "rms") (ho : g.op.over = some o) (hD : ∀ N : ℝ, 1 ≤ N → 0 < D N) :
-    normEpsDominated ⟨1, 1, 1, 1, 1⟩ false wA (fun _ => 1) asm S (normNode g D) gaussianEntries
+    normEps ⟨1, 1, 1, 1, 1⟩ false wA (fun _ => 1) asm S (normNode g D) gaussianEntries
       ⟨[D], [v]⟩ D := by
   refine ⟨rfl, D, v, Exp.one, o, fun _ => 1, D, _, torchEps, fun _ _ => 1, rfl, rfl, rfl, hng, hγ, hk, ho, rfl,
     by simp [normNode, ho], rfl, inferInstance, by norm_num [torchEps], one_pos, by simp, fun N hN _ => ?_⟩
@@ -228,7 +226,7 @@ noncomputable def catVal : ℕ → ℝ → WΩ → ℕ → ℝ
 
 noncomputable def catNet : Net WΩ := ⟨catDim, catVal⟩
 
-/-- The norm's stated assumptions but the discharged `norm eps dominance`, and the concatenation's. -/
+/-- The norm's stated assumptions and the concatenation's. -/
 def catStated : List String := ["bounded radial share", "input-proportional consumer update"]
 
 /-- The certificates, all two-sided: the embeddings Θ(1) Gaussian (ratio 2, entry fourth moment 12), the
@@ -298,7 +296,7 @@ open CatW in
     scales from disjoint blocks on an all-ones input, the concatenation as torch.cat and the norm over all
     `2 ⌈N⌉` features with eps `1e-12`, runs to `catFinal` (every tensor known and two-sided: the norm's lower
     constant from the concatenation's entry fourth moment, `concatLaw`), every node meets its kind's precondition
-    (`freshGaussianLinear`, `Pre.concatParts`, `Pre.normEpsDominated`), so every executed tensor lies within its
+    (`freshGaussianLinear`, `Pre.concatParts`, `Pre.normEps`), so every executed tensor lies within its
     certificate and the exponents are `propagate`'s. -/
 theorem absint_witness_catnorm (asm : String → Prop) :
     catNodes.map (·.op) = CatNorm.ops.map GOp.toFOp ∧ certRun [constCert 1 1] catNodes = some catFinal ∧
@@ -390,7 +388,7 @@ noncomputable def attnVal : ℕ → ℝ → WΩ → ℕ → ℝ
 
 noncomputable def attnNet : Net WΩ := ⟨attnDim, attnVal⟩
 
-/-- The norm's stated assumptions but the discharged `norm eps dominance`. -/
+/-- The norm's stated assumptions. -/
 def normStated : List String := ["bounded radial share"]
 
 /-- The certificates, all two-sided Θ(1): the embedding a Gaussian mixture (ratio 2, entry fourth moment 12), the
@@ -466,7 +464,7 @@ open AttnW in
     Gaussian weights of the declared init scales from disjoint blocks on an all-ones input and the norm over the
     `⌈N⌉` features with eps `1e-12`, run to `attnFinal` (every tensor known and two-sided: the norm's lower
     constant from the embedding's entry fourth moment), every node meets its kind's precondition (`freshGaussianLinear`,
-    `Pre.normEpsDominated`), so every executed tensor lies within its certificate and the exponents are
+    `Pre.normEps`), so every executed tensor lies within its certificate and the exponents are
     `propagate`'s. -/
 theorem absint_witness_attn_prefix (asm : String → Prop) :
     attnNodes.map (·.op) = (Attn.ops.take 5).map GOp.toFOp ∧ certRun [constCert 1 1] attnNodes = some attnFinal ∧

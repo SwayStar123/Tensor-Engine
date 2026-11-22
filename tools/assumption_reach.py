@@ -24,7 +24,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, validate  # noqa: E402
-from tensor_engine.assumptions import Decision, Rung, Stated  # noqa: E402
+from tensor_engine.assumptions import CHECKS, Decision, Rung, Stated  # noqa: E402
 from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  # noqa: E402
 from tools.formalization_map import PREFIX_MARK, decided_only, stated_sites  # noqa: E402
 
@@ -186,9 +186,23 @@ def _derive(model: str):
 
 
 def runs_on(derivation, rules_list, model: str, executed) -> dict[str, CheckRun]:
-    """Each checkable assumption's check run on ``executed``, ``model``'s executable form."""
-    return {name: run_check(item.check, model, executed) for name, (item, _) in rests_on(derivation, rules_list).items()
-            if item.check}
+    """Each checkable assumption's check run on ``executed``, ``model``'s executable form, once per check; a per-site
+    one (named by a stem its check lists) reads its own site's part (`at_site`)."""
+    checks = {name: item.check for name, (item, _) in rests_on(derivation, rules_list).items() if item.check}
+    ran = {check: run_check(check, model, executed) for check in dict.fromkeys(checks.values())}
+    return {name: at_site(ran[check], name) for name, check in checks.items()}
+
+
+def at_site(run: CheckRun, name: str) -> CheckRun:
+    """``run`` as the check of ``name``: whole, or for a name a stem of its check starts, its site's entries only."""
+    stem = next((entry for entry in CHECKS[run.check] if entry.endswith(" ") and name.startswith(entry)), None)
+    if stem is None:
+        return run
+    site, v = name.removeprefix(stem), run.verdict
+    out = replace(run, verdict=validate.CheckReading(*({k: x for k, x in part.items() if k == site}
+                                                       for part in (v.margins, v.unmeasured, v.partial, v.failures))))
+    object.__setattr__(out, "token", _RAN)
+    return out
 
 
 def analyse(model: str) -> tuple[str, dict]:

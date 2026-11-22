@@ -663,6 +663,7 @@ def _op_fields(op) -> dict:
          "member_values": "1" if at.get("member_values") else "0",
          "selects_all": "1" if at.get("selects_all") else "0",
          "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
+         "floored": "1" if primitives.of(op).floored(op) else "0",
          "private_input": "1" if at.get("private_input") else "0",
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
@@ -3193,7 +3194,7 @@ def _encoding_witness(key, args, owner, values, fields):
         field = fields.get(attr, attr) if owner is op else UPSTREAM_FIELDS.get(attr)
         encoded = []
         for value in pair:
-            if field in ("fixed_sums", "read_share"):         # fields the encoder computes from the attribute
+            if field in ("fixed_sums", "read_share", "floored"):     # fields the encoder computes from the attribute
                 owner.attrs[attr] = value
                 encoded.append(_op_fields(op)[field])
             elif attr in {"over", "kernel", "block", "rows", "support_over", "targets", "copy_axis"}:
@@ -3236,12 +3237,14 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
         ("scan", "fn"): ("sum", "prod"),    # a prefix product reads a regime, a sum does not
         ("delta_rule", "per"): ("head", "channel"),     # a per-head decay's gradient also sums the key channels
-        "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not
+        "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not; a norm: floored / not
+        "default_eps": (False, True),       # a norm: floored by the dtype's eps / not
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
-              "constant_gain": "zero_gain", "copy_axis": "copy_axis_size", "uses": "read_share"}
+              "constant_gain": "zero_gain", "copy_axis": "copy_axis_size", "uses": "read_share", "eps": "floored",
+              "default_eps": "floored"}
     witnesses = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):

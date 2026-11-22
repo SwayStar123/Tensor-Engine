@@ -633,8 +633,12 @@ ASSUMPTION_DISPOSITIONS = {
                                     "block is proved given the K_l Lambda_l average clause (the linked special case), "
                                     "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
                                     "depth-uniform envelopes are open"),
-    "norm eps dominance": "checked at init on the sampled rows of the base build (`validate.norm_eps_dominance`) — the input mean square need not dominate the executor epsilon",
-    "norm eps dominance beyond the sample": "conditional modelling assumption — rows the init check does not sample, and training, need not keep the input mean square above the executor epsilon (a change may cancel the init part)",
+    "norm eps invariance": ("approximation, false for every eps > 0 — a floored norm's degree in its input is "
+                            "rho = eta / (m + eta), not 0; exact-invariance consumers refuse it"),
+    "norm eps attainment at " + PREFIX_MARK: ("checked at init on the sampled rows of the base build "
+                                              "(`validate.norm_eps_attainment`); in training a conditional modelling "
+                                              "assumption — a site's rows may attenuate unevenly (a few rows below "
+                                              "eps carrying the moment), so its eps-aware rule's lower side fails"),
     "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",

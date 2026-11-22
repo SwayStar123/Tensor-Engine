@@ -241,7 +241,7 @@ def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = No
 def invariant_reliance(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
                        zero: Iterable[str] = (), finite: bool = False) -> dict[str, tuple[Stated, ...]]:
     """`invariant_params` with the assumptions each one's invariance rests on (the ops' `Rescaling.stated`, e.g. a
-    norm's eps dominance for a gain before it)."""
+    norm's eps invariance for a gain before it)."""
     found = invariances(graph, copies, eps_dominated(graph, zero), finite)
     return {p: tuple(found.reliance[p]) for p, flag in found.null.items() if flag}
 

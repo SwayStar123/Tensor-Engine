@@ -40,7 +40,7 @@ namespace TensorEngine
 #print axioms obl_gain_bounded_identity_holds
 #print axioms obl_grouped_batched_identity_holds
 #print axioms obl_shortconv_random_taps_identity_holds
-#print axioms obl_norm_eps_dominated_identity_holds
+#print axioms obl_norm_eps_identity_holds
 #print axioms obl_attend_coherent_identity_holds
 #print axioms obl_depth_read_convex_identity_holds
 #print axioms obl_pool_fixed_any_identity_holds

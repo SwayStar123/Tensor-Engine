@@ -63,9 +63,9 @@ noncomputable def normκ (C : NormConsts) (l2 : Bool) (eps : ℝ) (o : Exp) (A :
     gain parameter's σ, or `Exp.one` without one), `normExec` with `eps ≥ 0` and a deterministic gain `g`; beyond
     `C.N0` the output is nonempty, the gain's squared entries within `[gLo, gHi] N^(2γ)` (`gLo > 0`) and, l2, `D`
     within `[cD, CD] N^(val o)` (`cD > 0`), `o` the norm's size;
-    constants `normκ C l2 eps o` on the ray, no law fact. It discharges `norm eps dominance`: `normLo` checks eps. -/
-def normEpsDominated (C : NormConsts) (l2 : Bool) : Precond Ω := fun A r _ _ n μ ins od =>
-  n.discharged = ["norm eps dominance"] ∧
+    constants `normκ C l2 eps o` on the ray, no law fact; its lower constant only past eps's onset (`normLo`). -/
+def normEps (C : NormConsts) (l2 : Bool) : Precond Ω := fun A r _ _ n μ ins od =>
+  n.discharged = [] ∧
       ∃ (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (γ o : Exp), ∃ P D : ℝ → ℕ, ∃ ix : ∀ N,
       Fin (P N) × Fin (D N) ≃ Fin (d N),
     ∃ (eps : ℝ) (g : ℝ → ℕ → ℝ), ins.dims = [d] ∧ ins.vals = [v] ∧ od = d ∧

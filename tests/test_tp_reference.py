@@ -4,6 +4,7 @@ import copy
 import math
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 
@@ -1191,30 +1192,32 @@ def _tied_norm(eps: float):
 
 
 @pytest.mark.parametrize("eps", [1e-6, 1e-12])
-def test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_judges_its_rows(eps):
-    """The norm's eps outgrows its input's moment along width: its forward row and the rows reading it hold only below
-    a crossover. The limit holds eps at the derived moment's scale (the derivation's regime), so every row is judged
-    and agrees, whatever eps."""
+def test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_never_contradicts_it(eps):
+    """The norm's input moment falls along width below its fixed eps: its forward is its eps branch past a crossover of
+    alternatives, carried by the rows reading it; the limit, at the same fixed eps, gives no real disagreement."""
+    from tensor_engine.solve import EPS_CLAIMS
     d = _tied_norm(eps)
-    (own,) = [c for c in d.crossovers[("forward", "ln")] if c.holds == "below"]
+    (own,) = [c for c in d.crossovers[("forward", "ln")] if c.claim in EPS_CLAIMS]
+    assert (own.holds, own.kind, own.leading) == ("above", "alternatives", d.forward["ln"].get("width"))
+    assert own.dropped - own.leading == Fraction(1, 2)      # |a| / 2: the nominal's 0 above the eps branch's -1/2
     assert all(own in d.crossovers[key] for key in (("forward", "W"), ("forward", "y"), ("delta", "head")))
     result = run(d, {"vocab": 16, "d": 16}, **CHEAP)
-    assert [r.kind for r in result.rows if r.kind in ("real", "crossover")] == []
+    assert [r for r in result.rows if r.kind == "real"] == []
 
 
-def test_only_rows_recorded_past_an_unheld_crossover_are_crossover_rows():
-    """With the norm's eps not held, W's forward (recorded on ln's eps crossover, `Derivation.crossovers`) reads past
-    it: "crossover". The embedding's rows (upstream: its gradient reads the norm, but none is recorded) stay real, as
-    every row does where the run held the eps."""
+def test_only_rows_recorded_past_a_below_crossover_are_crossover_rows():
+    """A norm's eps crossover holds "above" (its derived eps branch), so no row reading it reads past it; the same
+    crossover read "below" makes W's forward (recorded on it) a "crossover" row, and the embedding's rows (upstream:
+    none recorded) stay real."""
     d = _tied_norm(1e-6)
-
-    def kinds(held):
-        rows = [Row(quantity, name, step, Fraction(0), Fraction(-1), 1.0, "TP smaller", kind="real")
-                for quantity, name, step in (("forward", "W", 0), ("forward", "embed", 0), ("grad", "embed", 0),
-                                             ("update", "embed", 1))]
-        return [r.kind for r in _past_crossovers(rows, d, held)]
-    assert kinds(set()) == ["crossover", "real", "real", "real"]
-    assert kinds({"ln"}) == ["real"] * 4
+    rows = [Row(quantity, name, step, Fraction(0), Fraction(-1), 1.0, "TP smaller", kind="real")
+            for quantity, name, step in (("forward", "W", 0), ("forward", "embed", 0), ("grad", "embed", 0),
+                                         ("update", "embed", 1))]
+    assert [r.kind for r in _past_crossovers(copy.deepcopy(rows), d)] == ["real"] * 4
+    below = {key: tuple(replace(c, holds="below", kind="identity") for c in found)
+             for key, found in d.crossovers.items()}
+    assert [r.kind for r in _past_crossovers(rows, SimpleNamespace(crossovers=below))] == ["crossover", "real",
+                                                                                           "real", "real"]
 
 
 def test_a_callers_bad_robust_is_an_error_not_out_of_reach():
@@ -1226,9 +1229,9 @@ def test_a_callers_bad_robust_is_an_error_not_out_of_reach():
 
 
 @pytest.mark.parametrize("param", ["embed", "W"])
-def test_a_planted_fault_on_either_side_of_the_held_eps_stays_real(param):
+def test_a_planted_fault_on_either_side_of_the_norm_eps_stays_real(param):
     """An init raised by r^1/2 upstream of the norm (the embedding) or downstream of it (W, whose rows rest on its eps
-    crossover): the run in the derivation's regime still catches it."""
+    crossover): the run at the executed eps still catches it."""
     d = _tied_norm(1e-6)
     rules = parameterize(d, ADAM)
     planted = {**rules, param: replace(rules[param], init_std=rules[param].init_std + Mono.of(width=Fraction(1, 2)))}

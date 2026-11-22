@@ -173,15 +173,34 @@ def test_norm_backward_radial_share_form():
             assert got >= (1 - cos2) * mu / R * (1 - 1e-12)
 
 
-def test_norm_regimes_share_the_stated_assumption():
-    from dataclasses import replace
-    from tensor_engine.assumptions import NORM_EPS_DOMINANCE, Stated
-    from tensor_engine.claims import GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD
-    for claim in (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD,
-                  L2_NORM_OUTPUT, L2_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD):
-        assert claim.regime is NORM_EPS_DOMINANCE
-        assert f"Conditional: {NORM_EPS_DOMINANCE.statement}" in claim.lean()
-        changed = replace(claim, regime=Stated("test", "changed condition"))
-        assert "Conditional: changed condition" in changed.lean()
-        assert NORM_EPS_DOMINANCE.statement not in changed.lean()
-    assert GAIN_PARAM_GRADIENT.regime is None     # uses the supplied scales, no normaliser of its own
+def test_no_norm_reading_is_conditional_and_the_eps_branch_is_read_by_the_norm():
+    """A nominal exponent is an unconditional upper bound (no regime); the eps branch (`norm_output_eps`,
+    `norm_backward_eps`, upper bounds) is what the norm's forward and backward take the min with."""
+    from tensor_engine.claims import (NORM_BACKWARD_EPS, NORM_OUTPUT_EPS, NORMALIZED_RESIDUAL_BACKWARD,
+                                      NORMALIZED_RESIDUAL_FORWARD)
+    from tensor_engine.claims.core import Bounds
+    from tensor_engine.primitives.norm import Norm
+    for claim in (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD, L2_NORM_OUTPUT, L2_NORM_BACKWARD,
+                  NORMALIZED_RESIDUAL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD, NORM_OUTPUT_EPS, NORM_BACKWARD_EPS):
+        assert claim.regime is None and "Conditional:" not in claim.lean()
+    assert NORM_OUTPUT_EPS.bounds is Bounds.UPPER and NORM_BACKWARD_EPS.bounds is Bounds.UPPER
+    assert "NORM_OUTPUT_EPS" in Norm.rule_set.claims("forward")
+    assert "NORM_BACKWARD_EPS" in Norm.rule_set.claims("backward")
+
+
+def test_the_eps_branch_bounds_every_executed_norm():
+    """ms(out) <= g^2 ms(x) / eps and ms(dx) <= ms(u) / eps on every kind (`torch_ops.norm`, autograd), at inputs
+    below, at and above eps."""
+    import torch
+    from tensor_engine import torch_ops
+    eps, gen = 1e-4, torch.Generator().manual_seed(0)
+    for kind in ("rms", "layer", "l2"):
+        for scale in (1e-4, 1e-2, 1.0):
+            x = (torch.randn(64, 16, generator=gen, dtype=torch.float64) * scale).requires_grad_()
+            gain = torch.full((16,), 0.7, dtype=torch.float64)
+            out = torch_ops.norm(x, (-1,), gain, eps=eps, kind=kind)
+            u = torch.randn(64, 16, generator=gen, dtype=torch.float64)
+            (dx,) = torch.autograd.grad(out, x, u)
+            ms_x = x.detach().pow(2).mean(-1)
+            assert (out.detach().pow(2).mean(-1) <= 0.49 * ms_x / eps * (1 + 1e-12)).all(), (kind, scale)
+            assert (dx.pow(2).mean(-1) <= (0.49 * u.pow(2)).mean(-1) / eps * (1 + 1e-12)).all(), (kind, scale)

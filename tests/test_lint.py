@@ -11,7 +11,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
-from tensor_engine.assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
+from tensor_engine.assumptions import EXACT_CANCELLATION, NORM_EPS_INVARIANCE, Coherence
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.findings import KINDS
@@ -62,7 +62,7 @@ CLT = "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD"
 BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
 ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
               "depth-tied blocks' near-identical ones, stated)")
-EPS = f" (resting on: {NORM_EPS_DOMINANCE.name}, {NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name})"
+EPS = f" (resting on: {NORM_EPS_INVARIANCE.name})"
 MOVES = linting.SCOPES[STREAM]       # the stream direction's note
 DEEP_TRANSFORMER_GAUGES = [         # (parameters, reason); `test_deep_transformer_directions_hold_on_the_executed_model`
     (("W_down", "W_o", "W_v", "embed", "ln_attn"),

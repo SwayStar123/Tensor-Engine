@@ -38,8 +38,8 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
-                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, SPREAD_ATTENTION,
+                          UNIFORM_IDS, USE_SUM_NONCANCELLATION, NORM_EPS_ATTAINMENT_PREFIX, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
@@ -2025,8 +2025,8 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
         except UnsupportedMeasurementError as error:
             return str(error)
         if found is None:
-            raise AssertionError(f"{op.output.name}: op kind {op.kind!r} states norm eps dominance but executes "
-                                 "no epsilon statistic (`Primitive.eps_statistic`)")
+            raise AssertionError(f"{op.output.name}: op kind {op.kind!r} has an eps moment but executes no epsilon "
+                                 "statistic (`Primitive.eps_statistic`)")
         moment, eps, floor = found
         if not math.isfinite(eps):
             return f"a non-finite epsilon {eps}"
@@ -2042,15 +2042,12 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
     return min(ratios), rows, zero
 
 
-def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`assumptions.NORM_EPS_DOMINANCE` checked at init: per op stating it, each seed's smallest ratio of a sampled
-    row's normalising moment to its epsilon (`_smallest_ratio`; the claim's eps <= ms holds at 1); an op whose
-    sampled rows include zero ones (data-dependent: not the claim's) is partial; one whose inputs as executed are no
-    evidence about the user's data (`model.undeclared`) is unmeasured. It validates; it sets no coefficient."""
-    d = model.derivation
-    stating = [op for op in d.graph.ops if NORM_EPS_DOMINANCE in of(op).stated(op, d.assumptions)]
-    unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
-    ops = [op for op in stating if op.output.name not in unmeasured]
+def _eps_rows(model, ops, seeds: int, first_seed: int, read) -> CheckReading:
+    """Per op of ``ops`` and seed, ``read(op, executions)``'s (margin, rows sampled, rows at a zero moment) or why
+    there is none; an op whose sampled rows include zero ones (data-dependent) is partial; one whose inputs as executed
+    are no evidence about the user's data (`model.undeclared`) is unmeasured."""
+    unmeasured = {op.output.name: why for op in ops if (why := model.undeclared(op)) is not None}
+    ops = [op for op in ops if op.output.name not in unmeasured]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
     zero_rows = {op.output.name: [0, 0] for op in ops}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
@@ -2062,12 +2059,12 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
             raise ValueError(f"{type(model).__name__}.executions returned nothing for {', '.join(unread)}")
         for op in ops:
             found = executed[op]
-            reading = found if isinstance(found, str) else _smallest_ratio(op, found)
+            reading = found if isinstance(found, str) else read(op, found)
             if isinstance(reading, str):
                 unmeasured.setdefault(op.output.name, reading)
             else:
-                ratio, rows, zero = reading
-                margins[op.output.name].append(ratio)
+                margin, rows, zero = reading
+                margins[op.output.name].append(margin)
                 zero_rows[op.output.name][0] += zero
                 zero_rows[op.output.name][1] += rows
     partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
@@ -2075,7 +2072,54 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
 
 
-norm_eps_dominance.checks = CHECKS[norm_eps_dominance.__name__]
+def eps_ops(d) -> list:
+    """The ops adding a fixed eps to a moment (`Primitive.eps_moment`)."""
+    return [op for op in d.graph.ops if of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs]) is not None]
+
+
+def norm_eps_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """A diagnostic, no premise's check: per op adding a fixed eps (`eps_ops`), each seed's smallest ratio of a sampled
+    row's normalising moment to its epsilon (`_smallest_ratio`; at least 1 where every sampled row's moment is at least
+    eps, the nominal reading's regime)."""
+    return _eps_rows(model, eps_ops(model.derivation), seeds, first_seed, _smallest_ratio)
+
+
+def _attainment(op, executions) -> tuple[float, int, int] | str:
+    """(twice the ratio of the aggregated attenuation E[m / D^2] over the read rows of ``executions`` to the identical
+    rows' E m / D(E m)^2 (D^2 = m + eta, max(m, eta) for a clamp), the rows sampled, those at a zero moment), or why
+    none. The identical rows' attenuation is within 1/2 of min(1, E m / eta), so a margin of 1 puts the aggregate
+    within 1/4 of it; 1/2 of min itself fails identical rows at m = eta."""
+    attenuation, moments, rows, zero, eta = [], [], 0, 0, 0.0
+    clamp = op.attrs.get("clamp")
+
+    def divided(m, eta):
+        return m / (torch.maximum(m, torch.full_like(m, eta)) if clamp else m + eta)
+    for xs, w, ctx in executions:
+        try:
+            moment, eta, floor = of(op).eps_statistic(op, xs, w, ctx)
+        except UnsupportedMeasurementError as error:
+            return str(error)
+        read = moment > floor
+        rows += moment.numel()
+        zero += int((~read).sum())
+        attenuation.append(divided(moment[read], eta))
+        moments.append(moment[read])
+    if not sum(m.numel() for m in moments):
+        return "no row with a moment above its rounding floor executed"
+    mean = torch.cat(moments).mean()
+    return 2 * (torch.cat(attenuation).mean() / divided(mean, eta)).item(), rows, zero
+
+
+def norm_eps_attainment(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.norm_eps_attainment` checked at init at each op the derivation states it at: each seed's aggregated
+    attenuation E[m / D^2] over the sampled rows within 1/2 of the identical rows' (`_attainment`, margin at least 1).
+    It validates; it sets no coefficient."""
+    d = model.derivation
+    sites = {s.name.removeprefix(NORM_EPS_ATTAINMENT_PREFIX) for s in d.stated if s.check == "norm_eps_attainment"}
+    return _eps_rows(model, [op for op in d.graph.ops if op.output.name in sites], seeds, first_seed, _attainment)
+
+
+norm_eps_attainment.checks = CHECKS[norm_eps_attainment.__name__]
 
 
 def param_uses(graph, name: str) -> list:

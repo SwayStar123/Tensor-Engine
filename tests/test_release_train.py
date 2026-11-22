@@ -37,7 +37,7 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NotMaximal
+from tensor_engine.assumptions import NORM_EPS_INVARIANCE, NotMaximal
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import block_null, invariant_layers
 
@@ -1476,8 +1476,7 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
     dead = {name for name in starts if (ignored := layers.get(traced.engine_name(name)))
             and ignored.layers[min(traced.layer(name), len(ignored.layers) - 1)]}
     assert {traced.engine_name(name) for name in dead} == block_null(graph) and bool(dead) == (arch == "deepseek")
-    assert all(set(layers[traced.engine_name(name)].reliance) <= {NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE}
-               for name in dead)
+    assert all(set(layers[traced.engine_name(name)].reliance) <= {NORM_EPS_INVARIANCE} for name in dead)
     data = torch.randint(0, cfg.vocab, (5, 2, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
     gauges = {"mup": (mup_model, mup_groups, {}), "unit": (unit_model, unit_groups, alphas)}
     runs = {label: _train(model, groups, data) for label, (model, groups, _) in gauges.items()}

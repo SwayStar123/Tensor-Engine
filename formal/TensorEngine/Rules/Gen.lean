@@ -79,6 +79,8 @@ import TensorEngine.Rules.Claims.LinearZeroInitGrown
 import TensorEngine.Rules.Claims.MulBackward
 import TensorEngine.Rules.Claims.MulDelta
 import TensorEngine.Rules.Claims.MulForward
+import TensorEngine.Rules.Claims.NormBackwardEps
+import TensorEngine.Rules.Claims.NormOutputEps
 import TensorEngine.Rules.Claims.NormalizedResidualBackward
 import TensorEngine.Rules.Claims.NormalizedResidualForward
 import TensorEngine.Rules.Claims.ReshapeBackwardScatter
@@ -401,6 +403,10 @@ def normL2Length : Expr :=
 def normOutput : Expr :=
   (.sum (.term (.claim Claims.RMS_NORM_OUTPUT (.cons "gain" normGain .nil) false) 0 (some 1)) normL2Shift)
 
+/-- `primitives.norm.FORWARD` -/
+def normForward : Expr :=
+  (.ite (.flag .floored) (.saturate normOutput (.term (.claim Claims.NORM_OUTPUT_EPS (.cons "gain" normGain (.cons "x" (.input 0) .nil)) false) 0 (some 1))) normOutput)
+
 /-- `primitives.pool.WEIGHT` -/
 def poolWeight : Expr :=
   (.term (.claim Claims.BLOCK_SOFTMAX_WEIGHTS (.cons "size" (.var .blockSize) .nil) false) 0 (some 1))
@@ -673,9 +679,9 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `norm` -/
 @[simp] def norm : RuleSet where
-  forward := (.seq (.regime (.input 0) normL2Length false) normOutput)
+  forward := (.seq (.regime (.input 0) normL2Length false) normForward)
   delta := (.ite (.flag .zeroGain) .none (.letE "gain" normOutput (.cat (.ite (.absent (.change 0)) .none (.saturate (.sub (.sum (.ref "gain") (.change 0)) (.input 0)) (.ref "gain"))) (.ite (.flag .hasParam) (.var .mu) .none))))
-  backward := .inputs [(.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.ite (.strIn (.var .normKind) ["layer"]) (.claim Claims.LAYER_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false)))]
+  backward := .inputs [(.ite (.flag .floored) (.saturate (.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.ite (.strIn (.var .normKind) ["layer"]) (.claim Claims.LAYER_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false))) (.term (.claim Claims.NORM_BACKWARD_EPS (.cons "g" (.var .grad) (.cons "gain" normGain .nil)) false) 0 (some 1))) (.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.ite (.strIn (.var .normKind) ["layer"]) (.claim Claims.LAYER_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false))))]
   paramActivation := some (.ite (.flag .initCoherent) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none)))))
 
 /-- `offset` -/

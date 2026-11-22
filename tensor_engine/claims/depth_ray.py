@@ -276,14 +276,15 @@ _MS = "Programs.Stab.ms"
 STREAM_MIN_MS = Claim(
     name="stream_min_ms",
     used_by=("the forward alpha >= 1/2 stream reading (the residual stream's RMS stays at least the embedding's at every "
-             "depth) and the stated `norm eps dominance` assumption (`assumptions.NORM_EPS_DOMINANCE`) at init, on every ray"),
+             "depth) and the stream norms' `norm eps attainment at <op>` (`assumptions.norm_eps_attainment`) at init, "
+             "on every ray"),
     statement=("A stream x_(k+1) = x_k + c B_k y_k(x_k)/√n with fresh Gaussian blocks B_k, causal branches y_k and "
                "ms y_k <= Y has, with probability at least 1 - 4 c² L Y (ms u + c² L Y)/(n t²), ms(x_l) >= ms(u) - t for every "
                "l <= L (Kolmogorov's inequality on orthogonal increments, no depth-dependent union bound). On the engine's ray "
                "c = c0 L^-α with α >= 1/2 the bound is independent of L and tends to 0 as n -> infinity, for the "
                "single-matrix pre-norm stack (Y = A²γ²) and, with Y = 1 and no truncation, the two-matrix block with a relu branch "
                "(n >= 2, t < ms u, failure probability at most e^(c² L/(2 (ms u - t))) (4 c² L (ms u + c² L) + (13/4) c⁴ L)/(n t²)). "
-               "The stream's second moment is then at least the embedding's up to t, so the stated `norm eps dominance` "
+               "The stream's second moment is then at least the embedding's up to t, so a stream norm's eps attainment "
                "(ε below the normalising second moment) holds at init whenever ms u - t exceeds a multiple of ε; "
                "covered at init only (not the trained stream) and for these two block shapes."),
     terms=(),

@@ -572,4 +572,58 @@ theorem normalized_residual_backward_identity_holds : normalized_residual_backwa
   · intro hbound
     exact (meanSquare_mul_bounds (-1) hi (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)).2 hbound
 
+/-! ### The eps branch: every norm's output and backward at most the input over sqrt eps -/
+
+/-- `m / (m + eps) ≤ m / eps` for `0 ≤ m`, `0 < eps`. -/
+private lemma div_add_eps_le {m eps : ℝ} (hm : 0 ≤ m) (heps : 0 < eps) : m / (m + eps) ≤ m / eps :=
+  div_le_div_of_nonneg_left hm heps (by linarith)
+
+/-- A centred input's mean square is at most the input's. -/
+private lemma meanSquare_centre_le (n : ℕ) (x : Fin n → ℝ) : meanSquare n (centre n x) ≤ meanSquare n x := by
+  rw [meanSquare_eq, meanSquare_eq, sum_sq_centre]
+  have h : 0 ≤ (∑ j, x j) ^ 2 / n := div_nonneg (sq_nonneg _) (Nat.cast_nonneg n)
+  exact div_le_div_of_nonneg_right (by linarith) (Nat.cast_nonneg n)
+
+theorem norm_output_eps_scaling_holds : norm_output_eps_scaling := by
+  intro N γ ξ hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
+
+theorem norm_output_eps_identity_holds : norm_output_eps_identity := by
+  intro n eps g x heps
+  have hrms : ∀ y : Fin n → ℝ,
+      meanSquare n (rmsnormGain eps (fun _ => g) y) ≤ g ^ 2 * meanSquare n y / eps := by
+    intro y
+    rw [(rms_norm_output_identity_holds n eps g y heps.le).1, mul_div_assoc]
+    exact mul_le_mul_of_nonneg_left (div_add_eps_le (meanSquare_nonneg n y) heps) (sq_nonneg g)
+  refine ⟨hrms x, ?_, ?_⟩
+  · have hc : g ^ 2 * meanSquare n (centre n x) / eps ≤ g ^ 2 * meanSquare n x / eps :=
+      div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left (meanSquare_centre_le n x) (sq_nonneg g)) heps.le
+    exact le_trans (hrms (centre n x)) hc
+  · have h1 : g ^ 2 * (sumSq n x / (sumSq n x + eps)) / n ≤ g ^ 2 * (sumSq n x / eps) / n :=
+      div_le_div_of_nonneg_right
+        (mul_le_mul_of_nonneg_left (div_add_eps_le (sumSq_nonneg n x) heps) (sq_nonneg g)) (Nat.cast_nonneg n)
+    rw [(l2_norm_output_identity_holds n eps g x heps.le).2.2, meanSquare_eq, ← sumSq_eq]
+    calc _ ≤ _ := h1
+      _ = _ := by ring
+
+theorem norm_backward_eps_scaling_holds : norm_backward_eps_scaling := by
+  intro N β γ hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
+
+theorem norm_backward_eps_identity_holds : norm_backward_eps_identity := by
+  intro n eps u x hn heps
+  have hu := meanSquare_nonneg n u
+  refine ⟨?_, ?_, ?_⟩
+  · have hm := meanSquare_nonneg n x
+    exact le_trans (rms_norm_backward_identity_holds n eps u x hn heps.le (by linarith)).2.1
+      (div_le_div_of_nonneg_left hu heps (by linarith))
+  · have hm := meanSquare_nonneg n (centre n x)
+    exact le_trans (layer_norm_backward_identity_holds n eps u x hn heps.le (by linarith)).2.1
+      (div_le_div_of_nonneg_left hu heps (by linarith))
+  · have hS := sumSq_nonneg n x
+    exact le_trans (l2_norm_backward_identity_holds n eps u x hn heps.le (by linarith)).2.1
+      (div_le_div_of_nonneg_left hu heps (by linarith))
+
 end TensorEngine

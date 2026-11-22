@@ -1,5 +1,6 @@
 /- The single-matrix pre-norm network is a `gstream`, so its stream keeps the embedding scale at init (`netX_min_ms`,
-   `netX_min_ms_ray`): the stated `norm eps dominance` of the forward α ≥ ½ reading, from `stream_min_ms` with the
+   `netX_min_ms_ray`): the init attainment of the stream norms' eps (`norm eps attainment at <op>`) of the forward
+   α ≥ ½ reading, from `stream_min_ms` with the
    executed RMS norm's branch bound. This is where the DepthRay stream proofs read the norm. -/
 import TensorEngine.Proofs.DepthRay.StreamScale
 import TensorEngine.Proofs.PreNormLimit.OneStepScaled

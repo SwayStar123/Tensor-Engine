@@ -1,4 +1,4 @@
-/- Local soundness of an RMS or unit-L2 norm at init under `Pre.normEpsDominated`. Per position
+/- Local soundness of an RMS or unit-L2 norm at init under `Pre.normEps`. Per position
    Σ_j out_j² = Σ_j g_j² x_j² / (T + eps) (T = Σ x², or its mean for rms), so ms(out) ≤ gHi N^(2γ) / c (c
    = D for l2, else 1) on every draw. Lower bound, from the input's certificate only: t/(t + eps) ≥ t/(2A) −
    t²/(4A²) (eps ≤ A) at A = c B / E ms(x), B ≥ E ms4(x), gives E ms(out) ≥ gLo N^(2γ) lo² / (4 c M),
@@ -242,11 +242,11 @@ theorem normLo_eq_some {C : NormConsts} {l2 : Bool} {eps : ℝ} {o : Exp} {c : C
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
   exact ⟨l, M, hl, hM, hT, rfl⟩
 
-/-- **An RMS or unit-L2 norm at init is locally sound** under `Pre.normEpsDominated C l2`: on an input within a
+/-- **An RMS or unit-L2 norm at init is locally sound** under `Pre.normEps C l2`: on an input within a
     certificate, the executed norm is within the certificate of the engine's generated forward rule (γ, minus size/2
     for l2) with the constants `normκ C l2 eps o`: upper `gHi` (`gHi / cD`), lower `normLo`; no law fact, its
     sources the input's. -/
-theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsDominated (Ω := Ω) C l2) := by
+theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEps (Ω := Ω) C l2) := by
   intro A r _ asm S n μ ins od hk hpre cs c hcs _ hc
   obtain ⟨-, d, v, γ, o, P, D, ix, eps, g, hd, hv, hod, hng, hγ, hl, ho, hexec, hκ, hlaw, hμ, he, hgLo, hcD, hb⟩
       :=

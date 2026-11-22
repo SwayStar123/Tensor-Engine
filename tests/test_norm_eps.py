@@ -1,14 +1,17 @@
-"""`validate.norm_eps_dominance` checks `assumptions.NORM_EPS_DOMINANCE` at init: it confirms the default epsilons, it
-refutes exactly where an epsilon passes the smallest row moment the null runs measure (the claim's eps <= ms), on every
-kind of op stating it, and it leaves unmeasured what it cannot read."""
+"""A norm's fixed eps: `validate.norm_eps_rows` (a diagnostic on every op adding one) confirms the default epsilons,
+refutes exactly where an epsilon passes the smallest row moment the null runs measure, on every kind of op, and leaves
+unmeasured what it cannot read; `validate.norm_eps_attainment` checks each site's stated attainment premise; the
+eps-aware rule reads the eps branch where the moment falls below eps (executed controls)."""
 from dataclasses import dataclass
 
 import pytest
 import torch
 from torch import nn
 
+from experiments.models.llama import OUTPUT_NORM_EPS, LlamaBlock
+from experiments.release import coord
 from tensor_engine import ADAM, derive, derive_for, parameterize, roles, torch_ops
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Rung
+from tensor_engine.assumptions import NORM_EPS_ATTAINMENT_PREFIX, NORM_EPS_INVARIANCE, Rung, norm_eps_attainment
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import trace
@@ -18,17 +21,34 @@ from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
+from tensor_engine.solve import EPS_CLAIMS
+from tensor_engine.validate import (ShippedModel, UserModule, CheckReading, _ModuleRecorder, conformance, eps_ops,
+                                    gate, module_conformance, n_tests, norm_eps_attainment as attainment,
+                                    norm_eps_rows, off)
 
 SEEDS = 3
 TRANSFORMER = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 NORM_MLP = {"in": 16, "hidden": 32, "out": 8}
 
 
-def test_the_init_part_is_checked_and_the_remainder_stated_beside_it():
-    assert NORM_EPS_DOMINANCE.rung is Rung.CHECKABLE and NORM_EPS_DOMINANCE_BEYOND_SAMPLE.rung is Rung.STATED
-    names = [s.name for s in derive(deep_transformer(modern=True)).stated]
-    assert NORM_EPS_DOMINANCE.name in names and NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name in names
+def test_each_floored_norm_states_its_attainment_at_init_checked_and_in_training_beside_it():
+    """Per site: the init part checkable, the training remainder stated, both on the derivation for every floored norm
+    (eps > 0); none for an eps-0 norm, whose rows are exactly unattenuated."""
+    site = norm_eps_attainment("op")
+    assert site.rung is Rung.CHECKABLE and site.remainder.rung is Rung.STATED
+    d = derive(deep_transformer(modern=True))
+    names = {s.name for s in d.stated}
+    floored = [op.output.name for op in d.graph.ops if op.kind == "norm" and of(op).floored(op)]
+    assert floored and all({f"{NORM_EPS_ATTAINMENT_PREFIX}{name}", f"{NORM_EPS_ATTAINMENT_PREFIX}{name} in training"}
+                           <= names for name in floored)
+    assert not {s.name for s in derive(_norm_mlp("rms", 0.0)).stated if s.name.startswith(NORM_EPS_ATTAINMENT_PREFIX)}
+
+
+def test_only_a_floored_norm_rescales_under_a_stated_invariance():
+    """eps > 0: z . dF/dz = rho F with rho = eta / (m + eta) != 0, so its degree 0 is stated; eps = 0: exact."""
+    for eps, stated in ((1e-6, (NORM_EPS_INVARIANCE,)), (0.0, ())):
+        op = next(op for op in _norm_mlp("rms", eps).ops if op.kind == "norm")
+        assert of(op).rescaling(op).stated.get(0, ()) == stated
 
 
 def test_every_primitive_with_an_eps_moment_executes_its_statistic():
@@ -43,8 +63,8 @@ def _shipped(graph, base, depth=None, **kwargs):
     return ShippedModel(derive_for(graph, ADAM, init_independent_of=("depth",)), ADAM, base, depth, **kwargs)
 
 
-def _stating(d, kind):
-    return {op.output.name for op in d.graph.ops if op.kind == kind and NORM_EPS_DOMINANCE in of(op).stated(op)}
+def _adding_eps(d, kind):
+    return {op.output.name for op in eps_ops(d) if op.kind == kind}
 
 
 @pytest.mark.parametrize("graph, base, depth", [
@@ -52,13 +72,13 @@ def _stating(d, kind):
     (lambda: deep_transformer(stream="normalized"), TRANSFORMER, {"stream": 2}),   # and renormalised residuals
     (lambda: attnres_graph(branch_scale=None), dict(ATTNRES_BASE), {"stack": 2}),   # and a depth read's keys
 ], ids=["prenorm", "normalized", "attnres"])
-def test_default_epsilons_are_dominated_on_every_op_resting_on_it(graph, base, depth):
+def test_default_epsilons_are_dominated_on_every_op_adding_one(graph, base, depth):
     """On drawn inputs declared the data every op is read and confirms; undeclared, the ops after a position mix of
     the ids are unmeasured (their joint law decides them) and the ids-wise ones still read."""
-    found = norm_eps_dominance(_shipped(graph(), base, depth, batch=2, seq=8, inputs_are_data=True), seeds=SEEDS)
+    found = norm_eps_rows(_shipped(graph(), base, depth, batch=2, seq=8, inputs_are_data=True), seeds=SEEDS)
     assert found.margins and found.confirmed and not found.unmeasured
     assert all(len(seeds) == SEEDS for seeds in found.margins.values())
-    undeclared = norm_eps_dominance(_shipped(graph(), base, depth, batch=2, seq=8), seeds=SEEDS)
+    undeclared = norm_eps_rows(_shipped(graph(), base, depth, batch=2, seq=8), seeds=SEEDS)
     assert undeclared.unmeasured and not undeclared.confirmed
     assert undeclared.unmeasured.keys() | undeclared.margins.keys() == found.margins.keys()
     assert all("joint law is not declared" in why for why in undeclared.unmeasured.values())
@@ -91,7 +111,7 @@ def _norm_mlp(kind: str, eps: float, clamp: bool = False) -> Graph:
                          ids=["rms", "layer", "l2", "l2_clamped"])
 def test_the_graph_check_fires_where_an_epsilon_passes_the_moment(kind, clamp):
     def read(eps):
-        return norm_eps_dominance(_shipped(_norm_mlp(kind, eps, clamp), NORM_MLP, batch=4, seq=4), seeds=SEEDS)
+        return norm_eps_rows(_shipped(_norm_mlp(kind, eps, clamp), NORM_MLP, batch=4, seq=4), seeds=SEEDS)
     _assert_fires(*_bracket(read, 1e-12 if not clamp else 1e-6, ["norm"], 2 if clamp else 1), ["norm"])
 
 
@@ -107,7 +127,8 @@ def _scaled_norm(base_factor: float) -> Graph:
 @pytest.mark.parametrize("base_factor", [1.0, 1e-4], ids=["unit", "small"])
 def test_a_width_constant_moment_keeps_its_eps_regime_at_every_width(base_factor):
     """A moment of exponent 0 on every axis has no eps crossover: the regime its base constant sets (the engine's
-    predicted moment against eps) is the check's verdict at the base build and at 4x its width alike."""
+    predicted moment against eps) is the rows' verdict at the base build and at 4x its width alike; the site's
+    attainment holds in both (every row attenuates alike), so the min rule is attained though the rows sit below eps."""
     d = derive_for(_scaled_norm(base_factor), ADAM)
     op = next(op for op in d.graph.ops if op.output.name == "norm")
     moment, eps = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs])
@@ -116,8 +137,9 @@ def test_a_width_constant_moment_keeps_its_eps_regime_at_every_width(base_factor
         base = {**NORM_MLP, "hidden": NORM_MLP["hidden"] * k}
         model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
         dominated = model.predicted_rms(1)["scaled"][0] ** 2 < eps
-        found = norm_eps_dominance(_shipped(d.graph, base, batch=4, seq=4), seeds=SEEDS)
+        found = norm_eps_rows(_shipped(d.graph, base, batch=4, seq=4), seeds=SEEDS)
         assert set(found.refuted) == ({"norm"} if dominated else set()) and found.confirmed is not dominated
+        assert attainment(_shipped(d.graph, base, batch=4, seq=4), seeds=SEEDS).confirmed
 
 
 @pytest.mark.parametrize("graph, base, depth, kind, module, constant", [
@@ -129,12 +151,12 @@ def test_the_check_fires_on_a_fixed_epsilon_the_model_executes(graph, base, dept
                                                                 monkeypatch):
     """Each fixed epsilon changed where the model executes it (and its statistic reads it): its ops alone refute."""
     model = _shipped(graph(), base, depth, batch=2, seq=8, inputs_are_data=True)
-    names = _stating(model.derivation, kind)
+    names = _adding_eps(model.derivation, kind)
     assert names
 
     def read(eps):
         monkeypatch.setattr(module, constant, eps)
-        return norm_eps_dominance(model, seeds=SEEDS)
+        return norm_eps_rows(model, seeds=SEEDS)
     _assert_fires(*_bracket(read, getattr(module, constant), names), names)
 
 
@@ -154,7 +176,7 @@ class Replayed:
 def test_an_op_with_no_nonzero_row_is_unmeasured_not_confirmed():
     shipped = _shipped(_norm_mlp("rms", 1e-5), NORM_MLP, batch=4, seq=4)
     for executions in ([], [([torch.zeros(4, 4, 32)], None, None)]):
-        found = norm_eps_dominance(Replayed(shipped.derivation, lambda ops, seed, e=executions: {op: e for op in ops}))
+        found = norm_eps_rows(Replayed(shipped.derivation, lambda ops, seed, e=executions: {op: e for op in ops}))
         assert not found.confirmed and not found.refuted
         assert found.unmeasured == {"norm": "no row with a moment above its rounding floor executed"}
 
@@ -168,7 +190,7 @@ def test_an_empty_verdict_confirms_nothing():
 def test_an_op_the_model_returns_nothing_for_raises():
     shipped = _shipped(_norm_mlp("rms", 1e-5), NORM_MLP, batch=4, seq=4)
     with pytest.raises(ValueError, match="returned nothing for norm"):
-        norm_eps_dominance(Replayed(shipped.derivation, lambda ops, seed: {}), seeds=1)
+        norm_eps_rows(Replayed(shipped.derivation, lambda ops, seed: {}), seeds=1)
 
 
 def test_a_model_the_executor_cannot_measure_leaves_every_op_unmeasured():
@@ -176,7 +198,7 @@ def test_a_model_the_executor_cannot_measure_leaves_every_op_unmeasured():
 
     def unsupported(ops, seed):
         raise UnsupportedMeasurementError("no executor for it")
-    found = norm_eps_dominance(Replayed(shipped.derivation, unsupported), seeds=1)
+    found = norm_eps_rows(Replayed(shipped.derivation, unsupported), seeds=1)
     assert found.unmeasured == {"norm": "no executor for it"} and not found.margins and not found.confirmed
 
 
@@ -185,7 +207,7 @@ def test_a_non_finite_moment_raises():
     rows = torch.randn(4, 4, 32)
     rows[0, 0, 0] = float("nan")
     with pytest.raises(FloatingPointError, match="non-finite"):
-        norm_eps_dominance(Replayed(shipped.derivation, lambda ops, seed: {op: [([rows], None, None)] for op in ops}),
+        norm_eps_rows(Replayed(shipped.derivation, lambda ops, seed: {op: [([rows], None, None)] for op in ops}),
                            seeds=1)
 
 
@@ -204,7 +226,7 @@ def test_zero_rows_make_the_op_partial_and_a_centred_one_is_read_at_its_dtype():
     float64 are a real moment, below eps."""
     def read(kind, rows):
         shipped = _shipped(_norm_mlp(kind, 1e-5), NORM_MLP, batch=4, seq=4)
-        return norm_eps_dominance(Replayed(shipped.derivation, lambda ops, seed: {op: [([rows], None, None)]
+        return norm_eps_rows(Replayed(shipped.derivation, lambda ops, seed: {op: [([rows], None, None)]
                                                                                   for op in ops}), seeds=1)
     zero = torch.cat([torch.randn(3, 4, 32), torch.zeros(1, 4, 32)])
     for found, zeros in ((read("rms", zero), 4), (read("layer", _with_constant_rows(torch.float32)), 8)):
@@ -219,7 +241,7 @@ def test_a_seed_left_unmeasured_keeps_the_other_seeds_margins_and_blocks_confirm
 
     def every_other(ops, seed):
         return shipped.executions(ops, seed) if seed % 2 == 0 else {op: [] for op in ops}
-    found = norm_eps_dominance(Replayed(shipped.derivation, every_other), seeds=3)
+    found = norm_eps_rows(Replayed(shipped.derivation, every_other), seeds=3)
     assert len(found.margins["norm"]) == 2 and min(found.margins["norm"]) >= 1
     assert found.unmeasured.keys() == {"norm"} and not found.refuted and not found.confirmed
 
@@ -230,11 +252,11 @@ def test_a_renormalised_residual_read_without_its_step_is_unmeasured():
 
     def unread(ops, seed):
         return {op: [(xs, None, None) for xs, _, _ in found] for op, found in shipped.executions(ops, seed).items()}
-    found = norm_eps_dominance(Replayed(shipped.derivation, unread), seeds=1)
-    residuals = _stating(shipped.derivation, "residual")
+    found = norm_eps_rows(Replayed(shipped.derivation, unread), seeds=1)
+    residuals = _adding_eps(shipped.derivation, "residual")
     assert residuals and set(found.unmeasured) == residuals and not found.refuted
     assert all("reads its step" in found.unmeasured[name] for name in residuals)
-    assert set(found.margins) == _stating(shipped.derivation, "norm")
+    assert set(found.margins) == _adding_eps(shipped.derivation, "norm")
 
 
 class NormMLP(nn.Module):
@@ -277,7 +299,7 @@ def _module_read(norm, net=DENSE):
             return module(width, lambda n: norm(n, eps=eps))
         traced = trace(build, example, (16, 32), layout)
         d = derive(traced.graph)
-        return norm_eps_dominance(_declared(build, example, traced, d), seeds=SEEDS)
+        return norm_eps_rows(_declared(build, example, traced, d), seeds=SEEDS)
     return read
 
 
@@ -303,20 +325,20 @@ def test_a_module_op_without_a_recorded_layout_is_unmeasured():
     traced = trace(build, example, (16, 32), layout)
     traced.executed_layouts.clear()
     d = derive(traced.graph)
-    found = norm_eps_dominance(_declared(build, example, traced, d), seeds=1)
+    found = norm_eps_rows(_declared(build, example, traced, d), seeds=1)
     assert not found.margins and not found.confirmed
     assert all("no recorded layout" in reason for reason in found.unmeasured.values()) and found.unmeasured
 
 
 def test_a_graph_without_a_base_build_is_unmeasured():
-    found = norm_eps_dominance(ShippedModel(derive(_norm_mlp("rms", 1e-5)), ADAM))
+    found = norm_eps_rows(ShippedModel(derive(_norm_mlp("rms", 1e-5)), ADAM))
     assert found.unmeasured.keys() == {"norm"} and "no base build" in found.unmeasured["norm"]
     assert not found.confirmed and not found.refuted
 
 
 @pytest.mark.parametrize("eps", [float("nan"), float("inf")], ids=["nan", "inf"])
 def test_a_non_finite_epsilon_is_unmeasured_not_confirmed(eps):
-    found = norm_eps_dominance(_shipped(_norm_mlp("rms", eps), NORM_MLP, batch=4, seq=4), seeds=1)
+    found = norm_eps_rows(_shipped(_norm_mlp("rms", eps), NORM_MLP, batch=4, seq=4), seeds=1)
     assert not found.confirmed and not found.margins
     assert found.unmeasured == {"norm": f"a non-finite epsilon {eps}"}
 
@@ -330,7 +352,7 @@ def test_an_infinite_moment_raises():
     rows = torch.randn(4, 4, 32)
     rows[0, 0, 0] = float("inf")
     with pytest.raises(FloatingPointError, match="non-finite"):
-        norm_eps_dominance(Replayed(shipped.derivation, lambda ops, seed: {op: [([rows], None, None)] for op in ops}),
+        norm_eps_rows(Replayed(shipped.derivation, lambda ops, seed: {op: [([rows], None, None)] for op in ops}),
                            seeds=1)
 
 
@@ -380,7 +402,7 @@ def _pre_norm_stack(kind):
 @pytest.mark.parametrize("kind", SMALL_STREAMS)
 def test_the_module_check_reads_the_stream_entering_a_block_not_leaving_it(kind):
     build, example, traced, d = _pre_norm_stack(kind)
-    found = norm_eps_dominance(_declared(build, example, traced, d), seeds=SEEDS)
+    found = norm_eps_rows(_declared(build, example, traced, d), seeds=SEEDS)
     assert len(found.margins) == 1 and found.refuted == tuple(found.margins) and not found.confirmed
 
 
@@ -404,7 +426,7 @@ def test_the_recorded_stream_is_each_blocks_input(depth):
 @pytest.mark.parametrize("depth", [1, 3])
 def test_the_graph_check_reads_the_stream_entering_each_block(depth):
     d = _pre_norm_stack("rms_small_multiplier")[3]
-    found = norm_eps_dominance(ShippedModel(d, ADAM, base_depth={s: depth for s in roles.blocks(d.graph)},
+    found = norm_eps_rows(ShippedModel(d, ADAM, base_depth={s: depth for s in roles.blocks(d.graph)},
                                             inputs_are_data=True),
                                seeds=SEEDS)
     assert len(found.margins) == 1 and found.refuted == tuple(found.margins) and not found.confirmed
@@ -443,7 +465,7 @@ def _executed_attenuation(shipped: ShippedModel, input_rms: float, seed: int = 0
 def test_the_shipped_check_does_not_confirm_on_an_undeclared_dense_input_law():
     shipped = ShippedModel(derive_for(_dense_norm_mlp(), ADAM), ADAM, DENSE_BASE, batch=4, seq=4)
     assert _executed_attenuation(shipped, 1.0) > 0.99 and _executed_attenuation(shipped, 1e-3) < 0.5
-    assert not norm_eps_dominance(shipped, seeds=SEEDS).confirmed
+    assert not norm_eps_rows(shipped, seeds=SEEDS).confirmed
 
 
 def test_negative_control_the_module_check_refutes_on_the_users_small_dense_data():
@@ -456,7 +478,7 @@ def test_negative_control_the_module_check_refutes_on_the_users_small_dense_data
             return (torch.randn(8, 16) * scale,)
         traced = trace(build, example, (16, 32), {"x": "BF"})
         d = derive(traced.graph)
-        return norm_eps_dominance(_declared(build, example, traced, d), seeds=SEEDS)
+        return norm_eps_rows(_declared(build, example, traced, d), seeds=SEEDS)
     assert read(1.0).confirmed
     small = read(1e-3)
     assert small.refuted and not small.confirmed
@@ -495,18 +517,20 @@ def _module_attenuation(traced, d, example) -> float:
     return (out.pow(2).mean(-1) / exact.pow(2).mean(-1)).min().item()
 
 
-def test_the_shipped_check_reads_a_default_eps_at_the_dtype_the_module_runs(default_eps_case):
+def test_the_shipped_check_reads_a_default_eps_at_the_dtype_it_executes(default_eps_case):
+    """Traced in float32 (eps 1.2e-7, which the module attenuates at), the shipped model runs in float64 at its
+    machine eps (`norm._eps(op, ctx)`): its rows, ~1e-8, dominate that, so the check reads what runs (P402 item 5)."""
     _, _, d, attenuation = default_eps_case
     assert attenuation < 0.5
-    assert not norm_eps_dominance(ShippedModel(d, ADAM, batch=8, seq=1), seeds=SEEDS).confirmed
-    declared = norm_eps_dominance(ShippedModel(d, ADAM, batch=8, seq=1, inputs_are_data=True), seeds=SEEDS)
-    assert declared.refuted and not declared.unmeasured       # the float64 executor reads the module's float32 eps
+    assert not norm_eps_rows(ShippedModel(d, ADAM, batch=8, seq=1), seeds=SEEDS).confirmed
+    declared = norm_eps_rows(ShippedModel(d, ADAM, batch=8, seq=1, inputs_are_data=True), seeds=SEEDS)
+    assert declared.confirmed and not declared.unmeasured
 
 
 def test_negative_control_the_module_check_refutes_a_default_eps_the_module_attenuates_at(default_eps_case):
     example, traced, d, attenuation = default_eps_case
     assert attenuation < 0.5
-    found = norm_eps_dominance(_declared(_ScaledDefaultEps, example, traced, d), seeds=SEEDS)
+    found = norm_eps_rows(_declared(_ScaledDefaultEps, example, traced, d), seeds=SEEDS)
     assert found.refuted and not found.confirmed
 
 
@@ -581,14 +605,14 @@ def test_law_free_does_not_confirm_a_norm_reading_a_stream_an_earlier_block_mixe
     iid = torch.randint(0, 64, (4, 8), generator=torch.Generator().manual_seed(1))
     assert _ids_attenuation(shipped, {"tokens": iid}) > 0.5
     assert _ids_attenuation(shipped, {"tokens": _near_constant(4, 8, 64)}) < 0.5
-    assert not norm_eps_dominance(shipped, seeds=SEEDS).confirmed
+    assert not norm_eps_rows(shipped, seeds=SEEDS).confirmed
 
 
 def test_negative_control_a_position_mix_upstream_of_the_norm_leaves_it_unmeasured():
     shipped = ShippedModel(derive_for(_centring_stream(0.2, upstream=True), ADAM, init_independent_of=("depth",)),
                            ADAM, ID_BASE, {"s": 3}, batch=4, seq=8)
     assert _ids_attenuation(shipped, {"tokens": _near_constant(4, 8, 64)}) < 0.5
-    found = norm_eps_dominance(shipped, seeds=SEEDS)
+    found = norm_eps_rows(shipped, seeds=SEEDS)
     assert "ln" in found.unmeasured and "joint law is not declared" in found.unmeasured["ln"] and not found.confirmed
 
 
@@ -599,13 +623,13 @@ def test_law_free_does_not_confirm_a_norm_reading_two_id_inputs_jointly():
     a, b = (torch.randint(0, vocab, (4, 8), generator=torch.Generator().manual_seed(k)) for k in (1, 2))
     assert _ids_attenuation(shipped, {"a": a, "b": b}) > 0.5
     assert _ids_attenuation(shipped, {"a": a, "b": a}) < 0.5
-    assert not norm_eps_dominance(shipped, seeds=SEEDS).confirmed
+    assert not norm_eps_rows(shipped, seeds=SEEDS).confirmed
 
 
 def test_negative_control_a_tied_difference_through_a_position_mix_is_unmeasured():
     shipped = ShippedModel(derive_for(_tied_difference(0.1, 64, mixed=True), ADAM), ADAM, ID_BASE, batch=4, seq=8)
     assert _ids_attenuation(shipped, {"a": _near_constant(4, 8, 64)}) < 0.5
-    found = norm_eps_dominance(shipped, seeds=SEEDS)
+    found = norm_eps_rows(shipped, seeds=SEEDS)
     assert "ln" in found.unmeasured and "joint law is not declared" in found.unmeasured["ln"] and not found.confirmed
 
 
@@ -624,7 +648,7 @@ def test_a_module_traced_on_a_synthetic_example_is_not_confirmed_by_default():
         ratio = model.norm(x).pow(2).mean(-1) / torch.nn.functional.rms_norm(x, (x.shape[-1],), model.norm.weight,
                                                                               0.0).pow(2).mean(-1)
     assert ratio.min().item() < 0.5
-    assert not norm_eps_dominance(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS).confirmed
+    assert not norm_eps_rows(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS).confirmed
 
 
 def _token_minus_position(eps: float) -> Graph:
@@ -648,5 +672,150 @@ def test_law_free_does_not_confirm_a_norm_reading_ids_with_their_positions():
     iid = torch.randint(0, vocab, (4, 8), generator=torch.Generator().manual_seed(1))
     assert _ids_attenuation(shipped, {"a": iid}) > 0.5
     assert _ids_attenuation(shipped, {"a": torch.arange(8).expand(4, 8).contiguous()}) < 0.5
-    found = norm_eps_dominance(shipped, seeds=SEEDS)
+    found = norm_eps_rows(shipped, seeds=SEEDS)
     assert "ln" in found.unmeasured and "joint law is not declared" in found.unmeasured["ln"] and not found.confirmed
+
+
+# ----- the attainment check and the eps-aware rule's executed controls -----
+
+def test_negative_control_attainment_refutes_rows_whose_moment_a_few_carry():
+    """15 of 16 rows far below eps and one at unit moment: E m / eta is large but almost every row is attenuated, so
+    the aggregate E[m / D^2] is far below min(1, E m / eta) and the site refutes; the same rows all at unit moment
+    confirm."""
+    shipped = _shipped(_norm_mlp("rms", 1e-5), NORM_MLP, batch=4, seq=4)
+    assert NORM_EPS_ATTAINMENT_PREFIX + "norm" in {s.name for s in shipped.derivation.stated}
+    uneven = torch.randn(4, 4, 32) * 1e-6
+    uneven[0, 0] = torch.randn(32)
+    for rows, refuted in ((uneven, ("norm",)), (torch.randn(4, 4, 32), ())):
+        found = attainment(Replayed(shipped.derivation, lambda ops, seed, r=rows: {op: [([r], None, None)]
+                                                                                    for op in ops}), seeds=1)
+        assert found.refuted == refuted and found.margins.keys() == {"norm"}
+
+
+WIDTH_RATIOS = (1, 2, 4, 8)
+# |measured - derived| of a slope fitted over WIDTH_RATIOS where one branch holds throughout: the attenuation
+# sqrt(m / (m + eps)) departs from the eps branch's power law by m / eps <= 1e-2 at base_factor 1e-4 (slope bias ~3e-3)
+BRANCH_SLOPE = 0.05
+
+
+def _vanishing_norm(base_factor: float) -> Graph:
+    """The norm reads its input through a fixed multiplier width^-1 executed at ``base_factor``: moment order -2."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "scaled", base_factor=base_factor)
+    g.loss(g.linear(g.norm(h, "norm", eps=1e-6), d_out, "W_out"))
+    return g
+
+
+def _branch_slopes(base_factor: float):
+    """(the derivation, its conformance checks over WIDTH_RATIOS, the measured gain grad(scaled) - grad(norm), its
+    derived value), W_in's init held at its lookup's O(1) entries so the norm's input is the multiplier's width^-1."""
+    graph = _vanishing_norm(base_factor)
+    d = derive_for(graph, ADAM, init={"W_in": ONE}, init_independent_of=("depth",))
+    checks = {(c.quantity, c.name): c
+              for c in conformance(graph, ADAM, "width", WIDTH_RATIOS, NORM_MLP, seeds=8, derivation=d)}  # power: the gate asks ~7
+    gain = checks["grad", "scaled"].measured - checks["grad", "norm"].measured
+    derived = d.grad["scaled"].get("width") - d.grad["norm"].get("width")
+    return d, checks, gain, derived
+
+
+def test_negative_control_a_moment_of_order_minus_two_reads_the_eps_branch():
+    """Base moment ~1e-8 far below eps = 1e-6 and falling as width^-2: every measured row is in the eps branch, which the
+    shipped derivation reads (forward min(0, 0 + x) = -1, gain min(-x, 0) = 0, both read from the derivation): the
+    measured slopes match them. Its crossover sits at eps^(-1/2) = 1e3 with the base moment read at 1, so the forward
+    row is undetermined over these widths, never failed; the gradient rows carry no crossover and pass."""
+    d, checks, gain, derived = _branch_slopes(1e-4)
+    op = d.graph.tensors["norm"].producer
+    assert of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs])[0].get("width") == -2
+    (crossover,) = [c for c in d.crossovers[("forward", "norm")]
+                    if c.axis == "width" and c.tensor == "norm" and c.claim in EPS_CLAIMS]
+    assert (crossover.holds, crossover.kind) == ("above", "alternatives")
+    assert crossover.crossover == pytest.approx(1e3)
+    forward = checks["forward", "norm"]
+    assert forward.undetermined is not None
+    assert abs(forward.measured - d.forward["norm"].get("width")) < BRANCH_SLOPE
+    assert abs(gain - derived) < BRANCH_SLOPE
+    assert off([checks["grad", "scaled"], checks["grad", "norm"]], BRANCH_SLOPE) == []
+
+
+def test_null_a_moment_of_order_minus_two_above_eps_keeps_the_nominal_below_its_crossover():
+    """The same graph at base_factor 1: the base moment ~1 is far above eps over these widths, so the nominal holds and
+    the measured forward slope is 0, not the derived eps branch's -1: the crossover the derivation records (at 1e3, the
+    widths below it) is what makes the forward row undetermined rather than failed."""
+    d, checks, _, _ = _branch_slopes(1.0)
+    forward = checks["forward", "norm"]
+    assert forward.undetermined is not None
+    assert abs(forward.measured) < BRANCH_SLOPE and abs(forward.measured - d.forward["norm"].get("width")) > 0.5
+
+
+class GdnLM(nn.Module):
+    """The release GDN mixer (`experiments.models.llama.DeltaMixer`, output RMSNorm at eps 1e-6) in one block."""
+    def __init__(self, width):
+        super().__init__()
+        self.tok = nn.Embedding(GDN_VOCAB, width)
+        self.block = LlamaBlock(width, 8, False, "gdn")
+        self.norm = nn.RMSNorm(width)
+        self.out = nn.Linear(width, GDN_VOCAB, bias=False)
+
+    def forward(self, idx):
+        return self.out(self.norm(self.block(self.tok(idx))))
+
+
+GDN_VOCAB, GDN_SEQ = 32, 8
+GDN_SEEDS = 192     # `module_conformance`'s gate powered at the release level at batch 2 (tests/test_delta_mixers.py)
+# sequences per draw for the row reads: ~5% of position-0 heads sit below eps, so 8 x heads of them per seed, pooled
+# over SEEDS, put one below eps with probability above 0.99 at 4 heads
+GDN_ROWS_BATCH = 8
+
+
+def _gdn_example(batch: int):
+    def example(model):
+        return (torch.randint(0, GDN_VOCAB, (batch, GDN_SEQ)),)
+    return example
+
+
+def _gdn(base: int, batch: int):
+    """(the traced release-shaped model at base width ``base`` on ``batch`` sequences, its example, its derivation,
+    its mixer output norm)."""
+    example = _gdn_example(batch)
+    traced = trace(GdnLM, example, (base, 2 * base), {"idx": "BT"})
+    d = derive_for(traced.graph, ADAM)
+    (op,) = [op for op in d.graph.ops if op.kind == "norm" and op.attrs["eps"] == OUTPUT_NORM_EPS]
+    return traced, example, d, op
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("base", [32, 64, 128])
+def test_the_release_gdn_output_norm_is_refuted_row_wise_and_attained_in_aggregate(base):
+    """At init a width-free share of position-0 heads sits below eps (the rows diagnostic refutes that norm and
+    confirms the others) while the site's aggregate attenuation holds (attainment confirms); its moment has no width
+    exponent, so no eps crossover, and no deleted name is stated."""
+    traced, example, d, op = _gdn(base, GDN_ROWS_BATCH)
+    model = _declared(GdnLM, example, traced, d)
+    rows = norm_eps_rows(model, seeds=SEEDS)
+    assert set(rows.refuted) == {op.output.name}
+    below = []
+    for seed in range(SEEDS):
+        for xs, w, ctx in model.executions([op], seed)[op]:
+            moment, eta, _ = of(op).eps_statistic(op, xs, w, ctx)
+            assert moment.dim() == 4                                     # (batch, position, head, 1)
+            below.append((moment.select(1, 0) < eta).flatten())
+    assert torch.cat(below).any()
+    assert of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs])[0].get("width") == 0
+    assert op.output.name not in {name for name, _ in d.eps_crossovers()}
+    found = attainment(model, seeds=SEEDS)
+    assert op.output.name in found.margins and op.output.name not in found.refuted
+    assert not [s.name for s in d.stated if "dominance" in s.name]
+
+
+@pytest.mark.slow
+def test_the_release_gdn_output_norm_conforms_with_its_rows_below_eps():
+    """Module conformance of the mixer output norm's forward and the gradients into and out of it passes the shipped
+    gate along width (ratios 2-16 of base 16) though the rows diagnostic refutes it."""
+    traced, example, d, op = _gdn(16, 2)
+    checks = module_conformance(GdnLM, example, traced, d, parameterize(d, ADAM), ADAM,
+                                ratios={"width": (2, 4, 8, 16)}, seeds=GDN_SEEDS)["width"]
+    wanted = {("forward", op.output.name), ("grad", op.output.name), ("grad", op.inputs[0].name)}
+    picked = [c for c in checks if (c.quantity, c.name) in wanted]
+    assert {(c.quantity, c.name) for c in picked} == wanted
+    assert gate(picked, coord.TOLERANCE, coord.test_level(n_tests(picked), 0)) == ([], [])

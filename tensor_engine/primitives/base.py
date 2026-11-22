@@ -524,8 +524,8 @@ class Primitive:
         return None
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
-        """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
-        its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
+        """`eps_moment` executed (`validate.norm_eps_rows`, `validate.norm_eps_attainment`): (per entry of each
+        statistic, the quantity the op adds its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that
         epsilon at ``ctx``; the rounding floor at or below which a statistic is a zero one, per entry or 0.0), None
         where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None (the traced epsilon); a statistic that
         needs ``w`` then raises `errors.UnsupportedMeasurementError`."""
@@ -545,8 +545,8 @@ class Primitive:
         """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
         by (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). Every
         primitive with this property answers (the RMS norm, a residual that renormalises its sum);
-        `attainment.InitStructure` also requires m not identically zero; m >= eps beyond that is the stated
-        `norm eps dominance`."""
+        `attainment.InitStructure` also requires m not identically zero; m not far below eps in aggregate beyond that is
+        the site's stated `assumptions.norm_eps_attainment`."""
         return False
 
     def overlap_carry(self, op: Op, i: int) -> Carry | None:

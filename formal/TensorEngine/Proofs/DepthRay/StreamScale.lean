@@ -5,7 +5,8 @@
    ms(x_l) ≥ ms(u) + N_l with N_l a sum of increments 2c⟨x_k, B_k y_k/√n⟩_n orthogonal to the past. Kolmogorov's
    inequality (`kolmogorov_orth`, first passage, no conditional expectations) and E N_L² ≤ 4c²LY(ms u + c²LY)/n give
    `stream_min_ms`, uniform in L on the engine's ray c = c₀ L^-α, α ≥ ½. It verifies the forward α ≥ ½ stream reading
-   and the stated `norm eps dominance` (for the single-matrix pre-norm network: `StreamNet`). -/
+   and the init attainment of the stream norms' eps (`norm eps attainment at <op>`; for the single-matrix pre-norm
+   network: `StreamNet`). -/
 import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Moments.Variance
 import TensorEngine.Proofs.Programs.Gauss
@@ -757,7 +758,7 @@ end Data
 
 end Probabilistic
 
-/-- **The stream keeps its embedding scale at init** (engine: `norm eps dominance` of the forward α ≥ ½ reading):
+/-- **The stream keeps its embedding scale at init** (engine: the stream norms' `norm eps attainment at <op>`):
     P(∃ l ≤ L, ms(x_l) < ms(u) − t) ≤ 4c²LY(ms u + c²LY)/(n t²) for causal blocks of mean square ≤ Y. -/
 theorem stream_min_ms {L n : ℕ} (hn : 0 < n) {c Y t : ℝ} (ht : 0 < t) (hY : 0 ≤ Y) (u : Fin n → ℝ)
     (y : ℕ → (Programs.Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ)

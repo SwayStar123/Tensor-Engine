@@ -64,7 +64,8 @@ def engine(m: GraphModel, group: str, k: int) -> list[tuple[float, float, int]]:
         replica = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, VIRTUAL, seed, data, batches, step)
         step = replica.step
         classes = kappa._classes(torch.tensor(data.targets), batches[0][1], BATCH * SEQ, False, torch.Generator())
-        perp = kappa._perp(m, group, m.graph.tensors[m.graph.loss_inputs[0].name].producer, classes)
+        perp, stated = kappa._perp(m, group, m.graph.tensors[m.graph.loss_inputs[0].name].producer, classes)
+        assert not stated       # the norm's eps is 0: its radius is exactly fixed
         b = (4 * replica.row[3] - replica.row[1]) / 3
         out.append((b, perp * (4 * replica.radial[1] - replica.radial[0]) / 3, len(classes.labels), replica.radial,
                     replica.step))
@@ -132,7 +133,7 @@ def test_a_moving_readout_input_off_any_sphere_refuses_b_perp():
     op = m.graph.tensors[m.graph.loss_inputs[0].name].producer
     with pytest.raises(kappa.LimitRefusal, match="neither on a fixed sphere"):
         kappa._radial(m, "W", op)
-    assert kappa._radial(m, "out", op) is False
+    assert kappa._radial(m, "out", op) == (False, ())
     found = kappa.first_steps(m, ADAM, **probe(8), replicas=2, virtual=4, groups={"W"})["W"]
     assert "neither on a fixed sphere" in found.reason, found
 

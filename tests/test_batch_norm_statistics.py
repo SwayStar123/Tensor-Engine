@@ -11,7 +11,7 @@ from torch import nn
 
 from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, TrainingScale, derive_for, parameterize
-from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
+from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS, LOSS_INVARIANT_PARAMETER, NORM_EPS_INVARIANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph, Reduction
@@ -296,7 +296,7 @@ def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
         residue = module.bias.grad.abs().max() / module.weight.grad.abs().max()
         if cancelled:
             assert (rule.lr, rule.eps, rule.weight_decay) == (None, None, None)
-            assert LOSS_INVARIANT_PARAMETER in rule.assumes and NORM_EPS_DOMINANCE not in rule.assumes
+            assert LOSS_INVARIANT_PARAMETER in rule.assumes and NORM_EPS_INVARIANCE not in rule.assumes
             assert residue < 1e-12, (name, residue)
         else:
             assert None not in (rule.lr, rule.eps, rule.weight_decay) and residue > 1e-3, (name, rule, residue)

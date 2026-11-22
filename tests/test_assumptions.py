@@ -9,8 +9,8 @@ import pytest
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION_BEYOND_SAMPLE,
-                                       DataLaw, Rung, Stated)
+from tensor_engine.assumptions import (CHECKS, GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES,
+                                       SPREAD_ATTENTION_BEYOND_SAMPLE, DataLaw, Rung, Stated, checked_by)
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -173,7 +173,7 @@ def _expected_rung(s: Stated) -> Rung:
         return Rung.REFERENCED
     if s.check:
         from tensor_engine import validate
-        assert s.name in getattr(validate, s.check).checks, s.name
+        assert checked_by(s.check, s.name) and getattr(validate, s.check).checks == CHECKS[s.check], s.name
         return Rung.CHECKABLE
     return Rung.IRREDUCIBLE if s.irreducible else Rung.STATED
 
@@ -205,7 +205,6 @@ def test_the_check_registry_is_validate_s_checks():
     import inspect
 
     from tensor_engine import validate
-    from tensor_engine.assumptions import CHECKS
     declared = {name: f.checks for name, f in vars(validate).items() if inspect.isfunction(f) and hasattr(f, "checks")}
     assert declared == CHECKS
 

@@ -76,6 +76,7 @@ from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, unbeaten, violates as _violates)
+from .claims import NORM_BACKWARD_EPS, NORM_OUTPUT_EPS
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
@@ -83,8 +84,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
-                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
-                          PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
+                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
+                          RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_POSITIONS,
                           USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
@@ -496,9 +497,8 @@ class Derivation(DesiderataReport):
         return {key: rests for key, rests in along.items() if rests}
 
     def eps_crossovers(self) -> set[tuple[str, str]]:
-        """(op, axis) of every op whose fixed eps outgrows its moment along the axis (`_eps_crossovers`)."""
-        return {(c.tensor, c.axis) for found in self.crossovers.values() for c in found
-                if c.claim == NORM_EPS_DOMINANCE.name}
+        """(op, axis) of every op whose moment crosses its fixed eps along the axis (`_eps_crossovers`)."""
+        return {(c.tensor, c.axis) for found in self.crossovers.values() for c in found if c.claim in EPS_CLAIMS}
 
     def crossovers_along(self, axis: str, *, step: int) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """`crossovers` along ``axis`` that bound a measurement of optimizer step ``step`` (`Crossover.applies`)."""
@@ -940,8 +940,10 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
     return [term if isinstance(term, Affine) else Affine(term) for term in terms]
 
 
-def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list]) -> frozenset[str]:
-    """Divisors whose maximal forward envelope has no attained alternative in some region."""
+def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list],
+                         pieces: dict) -> frozenset[str]:
+    """Divisors whose maximal forward envelope has no attained alternative in some region; ``pieces``: each exact
+    minimum's (`_LPContext.minimum`) rows below its two pieces, so an alternative reading one takes their minimum."""
     attained = {t.name: d.forward[t.name] for t in d.graph.tensors.values() if t.producer is None}
     trained_streams = _trained_stream_reads(d.graph, d)
 
@@ -958,6 +960,10 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
             if scale is None:     # the symbolic pass only names scales the concrete rule read, so a parameter has them
                 raise DerivationError(f"forward alternative reads absent {variable}")
             return scale
+        if variable in pieces:      # min(left, right), each piece's row being variable - piece <= 0
+            return mono_min(substitute(Affine.var(variable) - piece, {v: value(v, use_attained) for v, _ in
+                                                                       (Affine.var(variable) - piece).coeffs}).const
+                            for piece in pieces[variable])
         raise DerivationError(f"forward alternative reads unsupported {variable}")
 
     for op in d.graph.ops:
@@ -1698,8 +1704,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         op, terms, claims_attained = forward_metadata[out]
         readings = _symbolic_readings(op, live.get(op.param.name if op.param else None), a, ctx, own_of.get(out),
                                       means_of.get(out))
-        term_attained = [any(forward_attained(op, role, values, found, positivity, structure)
-                             for values, found in _readings_of(role, readings)) for role in roles]
+        # an exact minimum (`_LPContext.minimum`, a saturated norm) is no single rule term: not shown attained
+        term_attained = [not any(v.kind == "M" for v, _ in role.coeffs)
+                         and any(forward_attained(op, role, values, found, positivity, structure)
+                                 for values, found in _readings_of(role, readings)) for role in roles]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)
     binding = _binding_reads(ctx)
@@ -4879,7 +4887,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         builds.append(built)
     rows, stability = built.rows, built.stability
     reads, exempt, divided, imposed = built.reads, built.exempt, built.divided, built.imposed
-    forward_attainment = built.forward_attainment
+    forward_attainment, pieces = built.forward_attainment, built.pieces
     variables = sorted({v for expr in [*(e for e, _ in rows), *(a for d in stability for a in d.alternatives)]
                         for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     segments = _objective_segments(graph, zero, streams)
@@ -5139,7 +5147,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     for name, items in choices.by_param.items():
         derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
     derivation.reads, derivation.exempt = reads, exempt
-    unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
+    unattained_divided = _unattained_divisors(derivation, divided, forward_attainment, pieces)
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
     derivation.stated += _buffers_attained(derivation, divided)
@@ -7288,23 +7296,46 @@ def _grown_response_unchecked(updates: list[str]) -> Stated:
                   "action a relative to the incoming change as L^(a - 1): bounded only for a <= 1)")
 
 
+# the claims of a normaliser's eps branch (`primitives.norm`), which its eps crossovers carry
+EPS_CLAIMS = frozenset({NORM_OUTPUT_EPS.name, NORM_BACKWARD_EPS.name})
+
+
 def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
-    """At the forward row of each op whose fixed eps outgrows, along an axis, the init scale of the moment it is added to
-    (`Primitive.eps_moment`): the stated `norm eps dominance`, and the rules with it, hold only below the ratio where
-    the moment (its base value read at 1) falls to eps; past it eps sets the scale. Read at init, the smallest moment
-    when the input's change adds to it: for later steps the crossover is an early (conservative) one. A moment of
-    exponent 0 has none: its regime, set by base constants, holds at every width (both branches share the exponents)."""
+    """At the forward row of each op whose fixed eps eta meets, along an axis, the init scale N^a of the moment it is
+    added to (`Primitive.eps_moment`, its base value read at 1) at N* = eta^(1/a). An op whose forward reads the eps
+    branch (claims.NORM_OUTPUT_EPS) takes the min of two power laws whose exponents differ by |a| / 2: the derived one
+    holds above N* (the eps branch for a < 0, the nominal past its onset for a > 0). Any other op reads the nominal
+    only, which holds below N* for a < 0. Read at init, the smallest moment when the input's change adds to it: for
+    later steps the crossover is an early (conservative) one. A moment of exponent 0 has none: its regime, set by base
+    constants, holds at every width (both branches share the exponents)."""
     out = {}
     for op in graph.ops:
         if (found := primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs])) is None:
             continue
-        moment, eps = found
-        out["forward", op.output.name] = tuple(
-            Crossover(op.output.name, "forward", axis, NORM_EPS_DOMINANCE.name, "identity", moment.get(axis),
-                      Fraction(0), (), None if eps is None else eps ** (1 / float(moment.get(axis))), 1, None,
-                      ("the moment's base value",), False, holds="below")
-            for axis in sorted(moment.axes) if moment.get(axis) < 0)
+        (moment, eps), branch, derived = found, _reads_eps_branch(op), fwd[op.output]
+        crossovers = []
+        for axis in sorted(moment.axes):
+            a = moment.get(axis)
+            if branch and a:    # a min: its derived term leads above N*, the other |a| / 2 above it
+                read = ("alternatives", derived.get(axis), derived.get(axis) + abs(a) / 2, "above")
+            elif a < 0:         # the moment, the nominal's leading term, falls to eps
+                read = ("identity", a, Fraction(0), "below")
+            else:
+                continue
+            kind, leading, dropped, holds = read
+            crossovers.append(Crossover(op.output.name, "forward", axis, NORM_OUTPUT_EPS.name, kind, leading, dropped,
+                                        (), None if eps is None else eps ** (1 / float(a)), 1, None,
+                                        ("the moment's base value",), False, holds=holds))
+        out["forward", op.output.name] = tuple(crossovers)
     return {key: found for key, found in out.items() if found}
+
+
+def _reads_eps_branch(op: Op) -> bool:
+    """Whether op's forward is the min of its nominal scale and its eps branch (claims.NORM_OUTPUT_EPS)."""
+    from . import claims as registry
+    rule_set = primitives.of(op).rule_set
+    return rule_set is not None and any(getattr(registry, name, None) is NORM_OUTPUT_EPS
+                                        for name in rule_set.claims("forward"))
 
 
 def _own_row_notes(graph: Graph, fractions: dict[str, OwnFraction]) -> list[str]:
@@ -7616,10 +7647,11 @@ def _union(*parts: tuple) -> tuple:
 
 
 def _scale_free(op: Op) -> set[int]:
-    """The inputs op's output is invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0, a norm's under
-    its stated eps dominance, which its own eps crossover covers), so its forward scale reads none of theirs."""
+    """The inputs op's output is exactly invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0, none
+    stated), so its forward scale reads none of theirs."""
     r = primitives.of(op).rescaling(op)
-    return {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
+    return {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)
+            and not r.stated.get(i)}
 
 
 def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[str]:
@@ -7648,15 +7680,15 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
 
 def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
     """The ops downstream of ``name`` adding a fixed eps (`Primitive.eps_moment`), whose eps crossovers read its
-    coherent scale: where the read falls below it, their eps dominance is not certified."""
+    coherent scale: where the read falls below it, where their eps branch takes over is not certified."""
     reached, eps = {name}, []
     for op in graph.ops:
         if any(t.name in reached for t in op.inputs):
             reached.add(op.output.name)
             if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs]) is not None:
                 eps.append(op.output.name)
-    return (f"; the eps dominance of {', '.join(eps)} downstream (`{NORM_EPS_DOMINANCE.name}`), its crossovers read "
-            "at that bound, is not certified where the read falls below it") if eps else ""
+    return (f"; the eps crossovers of {', '.join(eps)} downstream, read at that bound, are not certified where the "
+            "read falls below it") if eps else ""
 
 
 def reads_own_row(op: Op, a: Assumptions) -> bool:

@@ -14,7 +14,7 @@ from tensor_engine.solve import eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
-                                       GradientScale, NORM_EPS_DOMINANCE, UNIT_BASE_RATIOS, Verdict)
+                                       GradientScale, NORM_EPS_ATTAINMENT_PREFIX, UNIT_BASE_RATIOS, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
@@ -750,7 +750,7 @@ def test_a_derivation_note_does_not_block_provenance():
     data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32, "seq": 8},
                         include_provenance=True)
     assert not [why for whys in data["provenance"]["requires"].values() for why in whys
-                if NORM_EPS_DOMINANCE.name in why]
+                if NORM_EPS_ATTAINMENT_PREFIX in why]
     assert any(entry["depends_on"] for p in data["parameters"].values() for entry in p["entries"].values())
 
 
@@ -903,7 +903,7 @@ def test_default_export_does_not_derive_again(monkeypatch):
     assert calls == 0
     assert data["provenance"]["computed"] is False
     assert not [why for whys in data["provenance"]["requires"].values() for why in whys
-                if NORM_EPS_DOMINANCE.name in why]
+                if NORM_EPS_ATTAINMENT_PREFIX in why]
 
 
 @pytest.mark.parametrize("error", [ValueError("implementation bug"), CertificateValidationError("bad certificate")])

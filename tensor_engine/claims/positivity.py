@@ -201,9 +201,9 @@ RMS_NORM_OUTPUT_LOWER = Claim(
                "input with m = E ms(x), M = E ms(x)^2: lo m^2 <= (M + eps m) E ms(out) (the moment form, as "
                "`act_tanh_lower`'s: ms/(ms + eps) >= 2 l ms - l^2 ms (ms + eps) for every l, at l = m / (M + eps m)), "
                "so E ms(out) >= (lo / (2 kappa)) min(1, m / eps) with kappa = M / m^2. Deterministic (the first "
-               "two). Exponent: gain (`rms_norm_output`'s term), attained with constant 1/2 under eps <= ms (the "
-               "stated `norm eps dominance`); without it a moment of exponent 0 with m bounded below and kappa "
-               "width-uniform gives a width constant, which the engine does not yet read. The scaling statement "
+               "two). Exponent: gain (`rms_norm_output`'s term), attained with constant 1/2 under eps <= ms; at a "
+               "fixed eps the min(1, m / eps) factor is the eps branch (`norm_output_eps`), attained under the site's "
+               "`norm eps attainment at <op>` (kappa width-uniform). The scaling statement "
                "records the eps window for a fixed eps and an input of negative exponent x < 0: eps <= c N^(2x) "
                "holds exactly for N <= (c/eps)^(1/(-2x)) (`solve._eps_crossovers` places it)."),
     terms=RMS_NORM_OUTPUT.terms,
@@ -261,14 +261,14 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
                "r = ms/(ms + eps), exactly, hence E[ms(dx)] >= (1 - 1/n) s^2 / (ms + eps) (r (2 - r) <= 1). "
                "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So, under these hypotheses, the "
                "rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant "
-               "1 - 1/n >= 1/2 (n >= 2), when ms + eps <= C ms (eps <= ms: the stated `norm eps dominance`, C = 2). "
+               "1 - 1/n >= 1/2 (n >= 2), when ms + eps <= C ms (eps <= ms: C = 2). "
                "Over a random input (u independent of it) Jensen gives E[1 / (ms + eps)] >= 1 / (E ms + eps), i.e. "
                "1 <= (E ms + eps) E[1 / (ms + eps)] (eps > 0): a moment of exponent 0 (E ms <= C) attains the "
-               "reading g + gain with constant (1 - 1/n) / (C + eps) without dominance. At init u need not be "
+               "reading g + gain with constant (1 - 1/n) / (C + eps) for any eps > 0. At init u need not be "
                "uncorrelated (delta built from W applied to the normalised output, e.g. a loss on it): the share can "
                "be Theta(1), the constant then `radial_share_bound`'s. The engine has no per-graph test of "
-               "uncorrelatedness. The ATTAINS rows rest on the stated `bounded radial share` and `norm eps "
-               "dominance` (read by `rms_norm_backward`, constant 1 - c), not on this claim. The norm-backward "
+               "uncorrelatedness. The ATTAINS rows rest on the stated `bounded radial share` and the site's `norm "
+               "eps attainment at <op>` (read by `rms_norm_backward`, constant 1 - c), not on this claim. The norm-backward "
                "coefficient certificate's lower end does cite this claim, under `gradient_independence` "
                "(an independent, coordinate-uncorrelated gradient), with Theta(1) input second-moment bounds. "
                "In TRAINING the radial "
@@ -607,7 +607,7 @@ NORMALIZED_RESIDUAL_FORWARD_LOWER = Claim(
                "(`normalized_residual_forward_lower_flip`); the law-of-large-numbers step to the coordinate average is "
                "the reading, not proved; at width n the cross moment is O(n^-1/2) per layer, so at a fixed width a "
                "deep enough stack breaks the hypothesis. a = min(1 - 4 eps, g^2 / 2) for renormalised inputs with "
-               "constant gain g (`rms_norm_output_lower`, under norm eps dominance). Exponent 0 attained with "
+               "constant gain g (`rms_norm_output_lower`, eps <= ms). Exponent 0 attained with "
                "constant a."),
     terms=NORMALIZED_RESIDUAL_FORWARD.terms,
     lean_identity="""
@@ -1180,6 +1180,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'forward', 'l2_norm_output', 0, '1'): 'lower: l2_norm_output_lower',
     ('norm', 'forward', 'l2_norm_output', 0, 'sigma'): 'lower: l2_norm_output_lower',
     ('norm', 'forward', 'passthrough', 0, 'grown'): "upper_only: a pretrained norm gain's accumulated update: " + _GROWN,
+    **{('norm', 'forward', 'norm_output_eps', 0, role):
+       ("upper_only: the eps branch's lower side, ms(out) >= lo m / (2 eps) at m <= eps, is claimed for the RMS "
+        'norm only (rms_norm_output_lower), not for every kind') for role in ('sigma+x0', 'x0')},
     ('norm', 'forward', 'rms_norm_output', 0, '1'): 'lower: rms_norm_output_lower',
     ('norm', 'forward', 'rms_norm_output', 0, 'sigma'): 'lower: rms_norm_output_lower',
     ('norm', 'delta', 'l2_norm_output', 0, '1'):
@@ -1213,6 +1216,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
        for kind, shares in (('l2', 'bounded radial share'), ('rms', 'bounded radial share'),
                             ('layer', 'bounded centred share'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0')},
+    **{('norm', 'backward', 'norm_backward_eps', 0, role):
+       "upper_only: the eps branch's lower side (the radial share bounded, m <= eps) is not claimed"
+       for role in ('in0: g+sigma', 'in0: g')},
     ('norm', 'param_activation', 'gain_param_gradient', 0, '1'):
         ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
          'estimates)'),

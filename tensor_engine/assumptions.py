@@ -170,9 +170,17 @@ class Rung(Choice):
 
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
-CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support": ("dense gradient support",),
+CHECKS = {"norm_eps_attainment": ("norm eps attainment at ",), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",)}
+
+
+
+def checked_by(check: str, name: str) -> bool:
+    """Whether `validate` function ``check`` checks ``name``: one it lists, or a per-site name starting with a stem it
+    lists (an entry ending in a space)."""
+    return any(name == entry or entry.endswith(" ") and name.startswith(entry) for entry in CHECKS.get(check, ()))
+
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
@@ -514,8 +522,8 @@ KINDS: dict[str, tuple[Kind, str]] = {
     'nonzero long-run covariance': (PREMISE, "readout's long-run covariance nonzero; Mehler bound unavailable"),
     'norm ball clips at most O(1)': (PREMISE, "ball clips by O(1) at most; whether it clips vs tuned constants open"),
     'norm ball inactive': (PREMISE, "one emission (shrinking norm) leaves base-size clipping undetermined"),
-    'norm eps dominance': (PREMISE, "sampled rows' second moment >= eps at init: checkable, can fail"),
-    'norm eps dominance beyond the sample': (PREMISE, "unsampled rows and training keep second moment >= eps"),
+    'norm eps attainment at ': (PREMISE, "a norm's rows attenuate as their aggregate, at init and in training"),
+    'norm eps invariance': (PREMISE, "an eps > 0 norm read as exactly degree 0 in its input; only approximately so"),
     'norm statistic limit': (PREMISE, "norm on a gate chain read at its width limit; finite-width terms dropped"),
     'norm-gradient susceptibility':
         (PREMISE, "positive-definite mean susceptibility under Gaussian R; derived, unreviewed"),
@@ -720,6 +728,7 @@ STEMS = ('bounded data entries at ',
          'broadcast gradient mean at ',
          'coherent copies at ',
          'common part of copy sum at ',
+         'norm eps attainment at ',
          'positive input floor at ',
          'structural depth ',
          'sub-Gaussian input at ',
@@ -788,7 +797,7 @@ class Stated:
                 raise ValueError(f"{self.name}: references names {name!r}, not a registered claim")
             if self.name not in CLAIMS[name].discharges:
                 raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
-        if self.check and self.name not in CHECKS.get(self.check, ()):
+        if self.check and not checked_by(self.check, self.name):
             raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
                              "assumption")
         if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
@@ -2312,19 +2321,27 @@ LOADED_TABLE_ENTRIES = Stated(
     "do not determine these laws")
 
 
-# Stated by every op dividing by sqrt(moment + eps), on every read of claims.RMS_NORM_OUTPUT_LOWER (eps <= ms); the eps
-# crossovers (`solve._eps_crossovers`) place where it stops along an axis (findings 2026-11-09).
-NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
-    "norm eps dominance beyond the sample",
-    "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
-    "least epsilon: an input's change does not cancel its init part below it.")
-NORM_EPS_DOMINANCE = Stated(
-    "norm eps dominance",
-    "at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its "
-    "epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled "
-    "structurally.",
-    check="norm_eps_dominance",
-    remainder=NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+# Stated by `Norm.rescaling` (and `tp.kappa`'s fixed radius) for a floored norm: an exact-invariance consumer refuses it
+NORM_EPS_INVARIANCE = Stated(
+    "norm eps invariance",
+    "an op dividing by sqrt(m + eps) (or max(sqrt m, eps)) with eps > 0 is read as exactly degree 0 in its input: "
+    "z . dF/dz = rho F with rho = eta / (m + eta) (eta its executed eps) is read as 0.")
+NORM_EPS_ATTAINMENT_PREFIX = "norm eps attainment at "
+
+
+def norm_eps_attainment(op: str) -> Stated:
+    """The lower side of ``op``'s eps-aware rows (`claims.NORM_OUTPUT_EPS`): read where a consumer needs it attained."""
+    return Stated(
+        f"{NORM_EPS_ATTAINMENT_PREFIX}{op}",
+        f"at init the aggregated attenuation E[m / D^2] over the rows {op} normalises (D^2 = m + eta, or max(m, eta) "
+        "for a clamp) is within a width-free constant of min(1, E m / eta), so its min(nominal, eps-branch) rule is "
+        "attained.",
+        check="norm_eps_attainment",
+        remainder=Stated(f"{NORM_EPS_ATTAINMENT_PREFIX}{op} in training",
+                         f"{op}'s aggregated attenuation stays within a width-free constant of min(1, E m / eta) in "
+                         "training."))
+
+
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",
@@ -2441,7 +2458,7 @@ BOUNDED_CENTRED_SHARE = Stated(
     "bounded centred share",
     "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 (1 the "
     "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
-    "shrinks the second by eps / (ms + eps), negligible under `norm eps dominance`), so the input "
+    "shrinks the second by its radial factor eps / (ms + eps) <= 1), so the input "
     "gradient is u over the centred input's RMS (exact in exponent); a consumer summing or averaging the output over the "
     "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
 

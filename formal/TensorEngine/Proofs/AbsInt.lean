@@ -131,7 +131,7 @@ theorem obl_grouped_batched_identity_holds : obl_grouped_batched_identity :=
 theorem obl_shortconv_random_taps_identity_holds : obl_shortconv_random_taps_identity :=
   fun _ _ C => AbsInt.shortconv_kindSound C
 
-theorem obl_norm_eps_dominated_identity_holds : obl_norm_eps_dominated_identity :=
+theorem obl_norm_eps_identity_holds : obl_norm_eps_identity :=
   fun _ _ C l2 => AbsInt.norm_kindSound C l2
 
 theorem obl_attend_coherent_identity_holds : obl_attend_coherent_identity :=

@@ -527,10 +527,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
     a data statement or a check.
-  - Norm eps (Gemma3's sandwich norms refute it at init, #168): the forward attained reading without `norm eps
-    dominance` at a moment of exponent 0 needs a width-uniform E ms² / (E ms)² of the input's rows (a statement or
-    derivation) and the input's attainment read through the norm; the moment form and the backward's Jensen step are
-    proved (findings 2026-11-09). Then the rule model's `NormLower`.
+  - Norm eps: the eps-aware rule replaced `norm eps dominance` (P402); open: an init certificate of each site's
+    `norm eps attainment at <op>` from the init law (P402 item 3), the base moment of the eps crossovers (read at 1),
+    eps crossovers on gradient rows, the Lean rule model's floored branch (`NormLower`, the norm RuleCheck proofs).
   P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).

@@ -1,17 +1,17 @@
 """The assumption-reach tool (`tools/assumption_reach.py`) counts what a derivation rests on, by rung and family."""
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import cache
 
 import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
-from tensor_engine.assumptions import (_SUPPLIED, CHECKS, DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE, DataLaw, Decided,
-                                       Decision, Irreducible, NotMaximal, RANDOM_BACKWARD_INDEPENDENCE, Rung, Stated,
-                                       TRAINED_RANDOM_BACKWARD_INDEPENDENCE, supplied)
+from tensor_engine.assumptions import (_SUPPLIED, CHECKS, DECAY_EQUILIBRIUM, NORM_EPS_ATTAINMENT_PREFIX, DataLaw,
+                                       Decided, Decision, Irreducible, NotMaximal, RANDOM_BACKWARD_INDEPENDENCE, Rung,
+                                       Stated, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, supplied)
 from tensor_engine.claims import CLAIMS
-from tensor_engine.claims.norm import RMS_NORM_OUTPUT
+from tensor_engine.claims.linear import LINEAR_BACKWARD_RANDOM
 from tests.derivation_grid import (ASSUMPTIONS, BASE_BUILDS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
 from tools import assumption_reach as reach
@@ -143,7 +143,7 @@ def test_evidence_that_does_not_discharge_the_assumption_raises(evidence):
 
 def test_a_claim_cannot_discharge_a_premise_of_its_own_reading():
     with pytest.raises(ValueError, match="premise"):
-        replace(RMS_NORM_OUTPUT, discharges=(NORM_EPS_DOMINANCE.name,))
+        replace(LINEAR_BACKWARD_RANDOM, discharges=(RANDOM_BACKWARD_INDEPENDENCE.name,))
 
 
 def test_a_declared_proof_reference_does_not_leave_unchecked(monkeypatch):
@@ -292,8 +292,8 @@ def test_an_empty_declaration_decides_nothing(monkeypatch):
         DataLaw(tokens=(1.0,), targets=(1.0,)).statements()
 
 
-@pytest.mark.parametrize("assumption", [DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE,
-                                        replace(NORM_EPS_DOMINANCE, name="activation alignment")])
+@pytest.mark.parametrize("assumption", [DECAY_EQUILIBRIUM, RANDOM_BACKWARD_INDEPENDENCE,
+                                        replace(RANDOM_BACKWARD_INDEPENDENCE, name="activation alignment")])
 def test_a_supplied_input_cannot_decide_an_assumption_it_does_not_declare(assumption):
     with pytest.raises(ValueError, match="declares it"):
         supplied(LAW, assumption)
@@ -303,14 +303,15 @@ def test_a_supplied_input_cannot_decide_an_assumption_it_does_not_declare(assump
 
 
 def test_a_premise_of_a_claims_reading_is_not_irreducible_even_if_declared(monkeypatch):
-    monkeypatch.setattr(DataLaw, "declares", {**DataLaw.declares, NORM_EPS_DOMINANCE.name: ("tokens", "targets")})
+    monkeypatch.setattr(DataLaw, "declares",
+                        {**DataLaw.declares, RANDOM_BACKWARD_INDEPENDENCE.name: ("tokens", "targets")})
     with pytest.raises(ValueError, match="premise"):
-        supplied(LAW, replace(NORM_EPS_DOMINANCE, check="")).rung      # its check aside: one kind of evidence
+        supplied(LAW, RANDOM_BACKWARD_INDEPENDENCE).rung
 
 
 def test_prose_does_not_make_an_assumption_irreducible():
     with pytest.raises(TypeError, match="Irreducible"):
-        replace(NORM_EPS_DOMINANCE, irreducible="a fact about the data")
+        replace(RANDOM_BACKWARD_INDEPENDENCE, irreducible="a fact about the data")
 
 
 def test_an_irreducible_mark_is_built_only_at_a_use():
@@ -542,6 +543,30 @@ def _norm_mlp_unbuilt() -> Graph:
     return g
 
 
+SITE = f"{NORM_EPS_ATTAINMENT_PREFIX}norm"      # `_norm_mlp`'s norm's attainment premise
+
+
+def _site(data: dict) -> str:
+    """The one norm attainment premise ``data`` states at init (its training remainder aside)."""
+    (name,) = [n for n in data["stated"] if n.startswith(NORM_EPS_ATTAINMENT_PREFIX) and not n.endswith(" in training")]
+    return name
+
+
+@dataclass(frozen=True)
+class _Uneven:
+    """`_norm_mlp`'s shipped model with its norm's sampled rows replaced: 15 of 16 far below eps 1e-5, one at unit
+    moment, so a few rows carry the moment and the aggregate attenuation falls far below the rows' identical one."""
+    derivation: object
+
+    def executions(self, ops, seed):
+        rows = torch.randn(4, 4, 32, generator=torch.Generator().manual_seed(seed)) * 1e-6
+        rows[0, 0] = torch.randn(32, generator=torch.Generator().manual_seed(seed))
+        return {op: [([rows], None, None)] for op in ops}
+
+    def undeclared(self, op):
+        return None
+
+
 def _shipped(graph) -> dict:
     d = derive_for(graph, ADAM)
     return _assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))
@@ -551,36 +576,40 @@ def _assessed(eps: float) -> dict:
     return _shipped(_norm_mlp(eps))
 
 
+def _refuted() -> dict:
+    d = derive_for(_norm_mlp(1e-5), ADAM)
+    return _assess(d, [parameterize(d, ADAM)], _Uneven(d))
+
+
 def test_a_check_counts_as_checked_only_where_it_confirms():
-    """The check runs on the model: confirmed at a tiny epsilon; refuted (not checked) at one above every row's moment
-    at init, which the confirmed run measured; unmeasured without a base build. Only the first is off the unchecked
-    count."""
+    """The check runs on the model: confirmed on its executed rows; refuted (not checked) on rows a few of which carry
+    the moment; unmeasured without a base build. Only the first is off the unchecked count."""
     confirmed = _assessed(1e-12)
-    eps = confirmed["stated"][NORM_EPS_DOMINANCE.name]
+    eps = confirmed["stated"][SITE]
     assert eps["rung"] == Rung.CHECKABLE.value and eps["status"] == "checked"
-    moment = max(validate.norm_eps_dominance(validate.ShippedModel(derive_for(_norm_mlp(1e-12), ADAM), ADAM)
-                                             ).margins["norm"]) * 1e-12
-    refuted = _assessed(2 * moment)
-    assert refuted["stated"][NORM_EPS_DOMINANCE.name]["status"] == "refuted"
-    assert refuted["stated"][NORM_EPS_DOMINANCE.name]["refuted"] == ["norm"]
+    refuted = _refuted()
+    assert refuted["stated"][SITE]["status"] == "refuted"
+    assert refuted["stated"][SITE]["refuted"] == ["norm"]
     assert reach.unchecked(refuted) == reach.unchecked(confirmed) + 1
     d = derive_for(GRAPHS["deep"](), ADAM)
     rules_list = [parameterize(d, ADAM)]
     unbuilt = _assess(d, rules_list, validate.ShippedModel(d, ADAM, inputs_are_data=True))["stated"]
-    assert unbuilt[NORM_EPS_DOMINANCE.name]["status"] == "unmeasured"
-    reasons = unbuilt[NORM_EPS_DOMINANCE.name]["unmeasured"]
-    assert reasons and all("no base build" in reason for reason in reasons.values())
+    sites = [n for n in unbuilt if n.startswith(NORM_EPS_ATTAINMENT_PREFIX) and not n.endswith(" in training")]
+    assert sites and all(unbuilt[n]["status"] == "unmeasured" and unbuilt[n]["unmeasured"]
+                         and all("no base build" in why for why in unbuilt[n]["unmeasured"].values()) for n in sites)
     report = reach.report({"confirmed": confirmed, "refuted": refuted}, golden_only=True)
-    assert f"| {NORM_EPS_DOMINANCE.name} | refuted | norm | 1 |" in report
+    assert f"| {SITE} | refuted | norm | 1 |" in report
 
 
 def test_a_grid_model_is_checked_at_its_declared_base_build():
-    """The grid declares each graph's base build (`derivation_grid.BASE_BUILDS`): the tool runs the check there, and
-    the norms after attention, which its drawn ids' joint law decides, stay unmeasured, so the assumption unchecked."""
+    """The grid declares each graph's base build (`derivation_grid.BASE_BUILDS`): the tool runs the check there, per
+    site; a norm after attention, which its drawn ids' joint law decides, stays unmeasured, so its premise unchecked."""
     _, data = reach.analyse(MODEL)
-    found = data["stated"][NORM_EPS_DOMINANCE.name]
-    assert found["status"] == "unmeasured" and found["unmeasured"] and not found["partial"]
-    assert all("joint law is not declared" in why for why in found["unmeasured"].values())
+    sites = {n: a for n, a in data["stated"].items()
+             if n.startswith(NORM_EPS_ATTAINMENT_PREFIX) and not n.endswith(" in training")}
+    unmeasured = [a for a in sites.values() if a["status"] == "unmeasured"]
+    assert unmeasured and not any(a["partial"] for a in sites.values())
+    assert all("joint law is not declared" in why for a in unmeasured for why in a["unmeasured"].values())
 
 
 def _module(scale: float, inputs_are_data: bool = True) -> dict:
@@ -589,7 +618,7 @@ def _module(scale: float, inputs_are_data: bool = True) -> dict:
 
     from tensor_engine import derive
     from tensor_engine.frontend import trace
-    from tests.test_norm_eps_dominance import NormMLP
+    from tests.test_norm_eps import NormMLP
 
     def build(width):
         return NormMLP(width, lambda n: nn.RMSNorm(n, eps=1e-5))
@@ -619,7 +648,7 @@ def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
     """``control``'s norm eps check reads ``status``: unchecked in its report row and the totals, one more than the
     confirmed model's per checkable assumption it confirms and the control does not (the eps one among them); a tool
     counting availability would see none of the control's unconfirmed checkable ones."""
-    eps = NORM_EPS_DOMINANCE.name
+    eps = _site(confirmed)
     assert confirmed["stated"][eps]["status"] == "checked" and control["stated"][eps]["status"] == status
     assert control["stated"][eps]["rung"] == Rung.CHECKABLE.value
     lost = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked"
@@ -638,10 +667,9 @@ def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
     assert reach.unchecked(_availability(control)) == reach.unchecked(control) - unseen
 
 
-@pytest.mark.parametrize("path", ["shipped", "module"])
-def test_a_refuted_check_stays_unchecked_in_the_report_and_the_totals(path):
-    confirmed, refuted = ((_assessed(1e-12), _assessed(1e3)) if path == "shipped" else (_module(1.0), _module(1e-3)))
-    _assert_counted_unchecked(refuted, confirmed, "refuted")
+def test_a_refuted_check_stays_unchecked_in_the_report_and_the_totals():
+    """On the shipped model (a module's rows attenuate alike at any data scale: the aggregate check confirms there)."""
+    _assert_counted_unchecked(_refuted(), _assessed(1e-12), "refuted")
 
 
 @pytest.mark.parametrize("path", ["shipped", "module"])
@@ -656,23 +684,22 @@ def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
 
 
 def test_a_runs_verdict_cannot_be_edited_into_a_confirmation():
-    d = derive_for(_norm_mlp(1e3), ADAM)
+    d = derive_for(_norm_mlp(1e-5), ADAM)
     rules_list = [parameterize(d, ADAM)]
-    run = reach.runs_on(d, rules_list, MODEL, validate.ShippedModel(d, ADAM))[NORM_EPS_DOMINANCE.name]
+    run = reach.runs_on(d, rules_list, MODEL, _Uneven(d))[SITE]
     assert run.status == "refuted"
     for edit in (lambda v: v.margins.__setitem__("norm", (5.0,)), lambda v: v.unmeasured.clear(),
                  lambda v: v.partial.__setitem__("norm", "r")):
         with pytest.raises((TypeError, AttributeError)):
             edit(run.verdict)
-    assert reach.assess(d, rules_list, MODEL, {NORM_EPS_DOMINANCE.name: run})["stated"][
-        NORM_EPS_DOMINANCE.name]["status"] == "refuted"
+    assert reach.assess(d, rules_list, MODEL, {SITE: run})["stated"][SITE]["status"] == "refuted"
 
 
 def test_a_check_that_raises_is_never_confirmed(monkeypatch):
     def broken(model, **_):
         raise RuntimeError("the check failed to run")
-    broken.checks = validate.norm_eps_dominance.checks
-    monkeypatch.setattr(validate, "norm_eps_dominance", broken)
+    broken.checks = validate.norm_eps_attainment.checks
+    monkeypatch.setattr(validate, "norm_eps_attainment", broken)
     with pytest.raises(RuntimeError, match="failed to run"):
         _assessed(1e-12)
 

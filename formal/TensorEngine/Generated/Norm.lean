@@ -5,7 +5,7 @@ import TensorEngine.OpsReal
 
 namespace TensorEngine
 
-/-- RMSNorm as executed (`Ops.rmsnormGain`: x_i / sqrt(ms + eps) * g, ms = mean_j x_j^2, eps >= 0 inside the square root; torch_ops uses eps = 1e-12) with a uniform gain g (as at init, where the gain is all ones; a non-uniform gain is `rms_norm_output_nonuniform`), for every input x: mean_i out_i^2 = g^2 ms / (ms + eps), and hence <= g^2. Deterministic. So the output's scale is the gain's, independent of x's, up to the factor ms / (ms + eps) = 1 - O(eps / ms); every output, and so every change of the output, is bounded by |g| in RMS (the saturation of a norm's change). Exponent: gain, conditional on ms >> eps (inputs far above the 1e-6 RMS level; the stated assumption `norm eps dominance`): at ms ~ eps the output is smaller by ms / (ms + eps).
+/-- RMSNorm as executed (`Ops.rmsnormGain`: x_i / sqrt(ms + eps) * g, ms = mean_j x_j^2, eps >= 0 inside the square root; torch_ops uses eps = 1e-12) with a uniform gain g (as at init, where the gain is all ones; a non-uniform gain is `rms_norm_output_nonuniform`), for every input x: mean_i out_i^2 = g^2 ms / (ms + eps), and hence <= g^2. Deterministic. So the output's scale is the gain's, independent of x's, up to the factor ms / (ms + eps) = 1 - O(eps / ms); every output, and so every change of the output, is bounded by |g| in RMS (the saturation of a norm's change). Exponent: gain, an upper bound for every input; at ms ~ eps the output is smaller by ms / (ms + eps) (the eps branch, `norm_output_eps`).
     Used by: rules.forward / rules.delta (norm: output scale, and the saturation bound of its change).
     Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta. -/
 def rms_norm_output_identity : Prop :=
@@ -14,13 +14,12 @@ def rms_norm_output_identity : Prop :=
         = g ^ 2 * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)) ∧
       Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2
 
-/-- Exponent reading of `rms_norm_output_identity` (coefficients generated from the engine).
-    Conditional: at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled structurally. -/
+/-- Exponent reading of `rms_norm_output_identity` (coefficients generated from the engine). -/
 def rms_norm_output_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) with an arbitrary, non-uniform gain g and any input x with ms = mean_j x_j^2 > 0: mean_i out_i^2 = (sum_i g_i^2 w_i) ms / (ms + eps) with the convex weights w_i = x_i^2 / sum_j x_j^2 (they sum to 1). Hence lo ms/(ms+eps) <= mean_i out_i^2 <= hi ms/(ms+eps) whenever lo <= g_i^2 <= hi for all i. Deterministic. Reading for the rule, which uses the gain's entry scale (its exponent) as the output's scale: exact when the gain entries share one scale (all g_i^2 within constants of N^(2 gain): the output's mean square is then within the same constants of N^(2 gain)), an upper bound by the largest entry otherwise, and a mean over the entries weighted by x_i^2 (not the plain RMS of g) when the gain is non-uniform and x is not flat: a gain with a few large entries on small-|x_i| coordinates has output RMS far below its own RMS. The uniform case is `rms_norm_output`. The exponent reading is conditional on ms >> eps, as there.
+/-- RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) with an arbitrary, non-uniform gain g and any input x with ms = mean_j x_j^2 > 0: mean_i out_i^2 = (sum_i g_i^2 w_i) ms / (ms + eps) with the convex weights w_i = x_i^2 / sum_j x_j^2 (they sum to 1). Hence lo ms/(ms+eps) <= mean_i out_i^2 <= hi ms/(ms+eps) whenever lo <= g_i^2 <= hi for all i. Deterministic. Reading for the rule, which uses the gain's entry scale (its exponent) as the output's scale: exact when the gain entries share one scale (all g_i^2 within constants of N^(2 gain): the output's mean square is then within the same constants of N^(2 gain)), an upper bound by the largest entry otherwise, and a mean over the entries weighted by x_i^2 (not the plain RMS of g) when the gain is non-uniform and x is not flat: a gain with a few large entries on small-|x_i| coordinates has output RMS far below its own RMS. The uniform case is `rms_norm_output`. The exponent reading is an upper bound, as there.
     Used by: none read it: the norm rule reads the gain's entry scale through RMS_NORM_OUTPUT (norm with a learned gain); this claim states the exact non-uniform-gain mean square. -/
 def rms_norm_output_nonuniform_identity : Prop :=
   ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x →
@@ -35,13 +34,12 @@ def rms_norm_output_nonuniform_identity : Prop :=
         Ops.meanSquare n (Ops.rmsnormGain eps g x)
           ≤ hi * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)))
 
-/-- Exponent reading of `rms_norm_output_nonuniform_identity` (coefficients generated from the engine).
-    Conditional: at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled structurally. -/
+/-- Exponent reading of `rms_norm_output_nonuniform_identity` (coefficients generated from the engine). -/
 def rms_norm_output_nonuniform_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) / (n r^3), r = sqrt(ms + eps), ms = mean_j x_j^2, u the gradient at the normalised output: gain * dy with a gain, dy without; this is the vector-Jacobian product torch autograd of `torch_ops.norm` w.r.t. x computes, checked by tests/test_lean_differential_norm.py; that it is the adjoint of the derivative of the forward op is `rms_norm_backward_adjoint`). For every u and x with n > 0, eps >= 0 and ms + eps > 0, with T = sum_j u_j x_j: mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - ms/(ms+eps)) / (n^2 (ms+eps)^2). Hence mean(dx^2) <= mean(u^2) / (ms + eps), with equality iff T = 0 (the gradient orthogonal to the input). The rule reads this bound as the gradient's scale: exponent g + gain - x (g the output gradient's, gain the gain's entry scale, x the input RMS), conditional on ms >> eps (the stated assumption `norm eps dominance`). With the radial share cos^2(u, x) = T^2 / (n^2 ms mean(u^2)) and r = ms/(ms+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading assumes the radial share stays below a constant c < 1; then it is exact in exponent, two-sided within the factor 1 - c. For u independent of x's direction cos^2 ~ 1/n; at init u need not be (a consumer's backward built from its own forward output, e.g. a loss on W y): there the share can be Theta(1) (`radial_share_bound`). A consumer reading the output's magnitude at a higher order than its direction (a loss on the norm output) gives 1 - cos^2 ~ 1/n: the bound over-estimates in exponent (stable, not transfer-preserving). In qk-norm transformers trained with the engine's Adam lrs (widths 64-256 in the test, to 512 measured in findings) every norm has cos^2 <= 0.3, flat in width, except a pre-norm stream's final norm before the readout, whose share rises with width (tangential slope about -1/4 at 64-256: width-constant or a small exponent, open). A purely radial gradient (u = lambda x) gives mean(u^2)/(ms+eps) (eps/(ms+eps))^2, but that would mean no gradient reaches the norm's input.
+/-- The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) / (n r^3), r = sqrt(ms + eps), ms = mean_j x_j^2, u the gradient at the normalised output: gain * dy with a gain, dy without; this is the vector-Jacobian product torch autograd of `torch_ops.norm` w.r.t. x computes, checked by tests/test_lean_differential_norm.py; that it is the adjoint of the derivative of the forward op is `rms_norm_backward_adjoint`). For every u and x with n > 0, eps >= 0 and ms + eps > 0, with T = sum_j u_j x_j: mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - ms/(ms+eps)) / (n^2 (ms+eps)^2). Hence mean(dx^2) <= mean(u^2) / (ms + eps), with equality iff T = 0 (the gradient orthogonal to the input). The rule reads this bound as the gradient's scale: exponent g + gain - x (g the output gradient's, gain the gain's entry scale, x the input RMS), an upper bound for every eps >= 0 (1 / (ms + eps) <= 1 / ms; the eps branch is `norm_backward_eps`). With the radial share cos^2(u, x) = T^2 / (n^2 ms mean(u^2)) and r = ms/(ms+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading assumes the radial share stays below a constant c < 1; then it is exact in exponent, two-sided within the factor 1 - c. For u independent of x's direction cos^2 ~ 1/n; at init u need not be (a consumer's backward built from its own forward output, e.g. a loss on W y): there the share can be Theta(1) (`radial_share_bound`). A consumer reading the output's magnitude at a higher order than its direction (a loss on the norm output) gives 1 - cos^2 ~ 1/n: the bound over-estimates in exponent (stable, not transfer-preserving). In qk-norm transformers trained with the engine's Adam lrs (widths 64-256 in the test, to 512 measured in findings) every norm has cos^2 <= 0.3, flat in width, except a pre-norm stream's final norm before the readout, whose share rises with width (tangential slope about -1/4 at 64-256: width-constant or a small exponent, open). A purely radial gradient (u = lambda x) gives mean(u^2)/(ms+eps) (eps/(ms+eps))^2, but that would mean no gradient reaches the norm's input.
     Used by: rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS).
     Read by (generated): primitives.norm.Norm.rule_set.backward. -/
 def rms_norm_backward_identity : Prop :=
@@ -61,12 +59,40 @@ def rms_norm_backward_identity : Prop :=
       (∀ c : ℝ, 0 ≤ c → (∑ j, u j * x j) ^ 2 ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
         (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n x + eps)) ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x))
 
-/-- Exponent reading of `rms_norm_backward_identity` (coefficients generated from the engine).
-    Conditional: at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled structurally. -/
+/-- Exponent reading of `rms_norm_backward_identity` (coefficients generated from the engine). -/
 def rms_norm_backward_scaling : Prop :=
   ∀ (N β γ ξ : ℝ), 0 < N →
     (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2
       = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ + (-1 : ℝ) * ξ)) ^ 2
+
+/-- Every norm as executed with eps > 0 and a uniform gain g (`Ops.rmsnormGain`, `Ops.layernormGain`, `Ops.l2normGain`), for every input x: ms(out) <= g^2 ms(x) / eps (ms(out) = g^2 m / (m + eps) per statistic, m the normalised moment, at most g^2 m / eps; a centred moment is at most ms(x), an L2 one's mean square over its n entries is ms(x) / (S + eps)). Deterministic. Exponent gain + x: with the nominal output scale (`rms_norm_output`, `l2_norm_output`) the output's is their min, exact at a fixed eps.
+    Used by: rules.forward (norm, floored: its eps branch, min'd with the nominal output scale).
+    Read by (generated): primitives.norm.Norm.rule_set.forward.
+    Mentioned, not read, by (generated): solve._eps_crossovers, solve._reads_eps_branch. -/
+def norm_output_eps_identity : Prop :=
+  ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 < eps →
+    Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 * Ops.meanSquare n x / eps ∧
+      Ops.meanSquare n (Ops.layernormGain eps (fun _ => g) x) ≤ g ^ 2 * Ops.meanSquare n x / eps ∧
+      Ops.meanSquare n (Ops.l2normGain eps (fun _ => g) x) ≤ g ^ 2 * Ops.meanSquare n x / eps
+
+/-- Exponent reading of `norm_output_eps_identity` (coefficients generated from the engine). -/
+def norm_output_eps_scaling : Prop :=
+  ∀ (N γ ξ : ℝ), 0 < N →
+    (N ^ γ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * ξ)) ^ 2
+
+/-- The backward map of every norm as executed with eps > 0 (`Ops.rmsnormVjp`, `Ops.layernormVjp`, `Ops.l2normVjp`, u the gradient at the normalised output: gain * dy or dy), for every u and x with n > 0: ms(dx) <= ms(u) / eps (from ms(dx) <= ms(u) / (m + eps), `rms_norm_backward`, `layer_norm_backward`, `l2_norm_backward`). Deterministic. Exponent g + gain: with the nominal backward the input gradient's is their min, exact at a fixed eps under the radial (centred) share those claims state.
+    Used by: rules.backward (norm, floored: its eps branch, min'd with the nominal backward).
+    Read by (generated): primitives.norm.Norm.rule_set.backward. -/
+def norm_backward_eps_identity : Prop :=
+  ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 < eps →
+    Ops.meanSquare n (Ops.rmsnormVjp eps u x) ≤ Ops.meanSquare n u / eps ∧
+      Ops.meanSquare n (Ops.layernormVjp eps u x) ≤ Ops.meanSquare n u / eps ∧
+      Ops.meanSquare n (Ops.l2normVjp eps u x) ≤ Ops.meanSquare n u / eps
+
+/-- Exponent reading of `norm_backward_eps_identity` (coefficients generated from the engine). -/
+def norm_backward_eps_scaling : Prop :=
+  ∀ (N β γ : ℝ), 0 < N →
+    (N ^ β) ^ 2 * (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * β + (1 : ℝ) * γ)) ^ 2
 
 /-- `Ops.rmsnormGainVjp eps g dy x` (and, without a gain, `Ops.rmsnormVjp eps dy x`) is the vector-Jacobian product of the forward op as executed: for every direction v the derivative at t = 0 of t -> <dy, rmsnormGain eps g (x + t v)> is <rmsnormGainVjp eps g dy x, v> (HasDerivAt; likewise for `Ops.rmsnorm`). Hypothesis: ms + eps > 0 (the square root is differentiable there). Deterministic. No exponent reading.
     Used by: rules.backward (norm, rms kind: `Ops.rmsnormGainVjp` / `Ops.rmsnormVjp` are the true backward maps). -/
@@ -77,7 +103,7 @@ def rms_norm_backward_adjoint_identity : Prop :=
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.rmsnorm eps (fun j => x j + t * v j) i)
         (∑ j, Ops.rmsnormVjp eps dy x j * v j) 0
 
-/-- The backward map of a centred norm (LayerNorm; the same formula per BatchNorm / GroupNorm statistic) as executed (`Ops.layernormVjp` = centre (rmsnormVjp u (centre x)), centre z = z - mean z: the chain rule through `Ops.layernorm` = rmsnorm (centre x); checked against torch autograd of `torch_ops.norm(kind='layer')` by tests/test_lean_differential_norm.py, the adjoint is `layer_norm_backward_adjoint`). With z = centre x, R^2 = ms(z) + eps > 0, r = ms(z)/R^2, T = sum_j u_j z_j, n > 0, eps >= 0, for every u: mean(dx^2) = ms(centre u)/R^2 - T^2 (2 - r)/(n^2 R^4) <= mean(u^2)/R^2; a u constant over the entries gives dx = 0 exactly; and if u's share in span{1, z}, (sum u)^2/n + T^2/|z|^2 <= c |u|^2, then mean(dx^2) >= (1 - c) mean(u^2)/R^2. The rule reads mean(u^2)/R^2: exponent g + gain - x, x the centred RMS (the input's under `LayerNorm uncorrelated coordinates`), conditional on ms(z) >> eps (`norm eps dominance`) and exact in exponent while that share stays below c < 1 (`bounded centred share`). Deterministic.
+/-- The backward map of a centred norm (LayerNorm; the same formula per BatchNorm / GroupNorm statistic) as executed (`Ops.layernormVjp` = centre (rmsnormVjp u (centre x)), centre z = z - mean z: the chain rule through `Ops.layernorm` = rmsnorm (centre x); checked against torch autograd of `torch_ops.norm(kind='layer')` by tests/test_lean_differential_norm.py, the adjoint is `layer_norm_backward_adjoint`). With z = centre x, R^2 = ms(z) + eps > 0, r = ms(z)/R^2, T = sum_j u_j z_j, n > 0, eps >= 0, for every u: mean(dx^2) = ms(centre u)/R^2 - T^2 (2 - r)/(n^2 R^4) <= mean(u^2)/R^2; a u constant over the entries gives dx = 0 exactly; and if u's share in span{1, z}, (sum u)^2/n + T^2/|z|^2 <= c |u|^2, then mean(dx^2) >= (1 - c) mean(u^2)/R^2. The rule reads mean(u^2)/R^2: exponent g + gain - x, x the centred RMS (the input's under `LayerNorm uncorrelated coordinates`), an upper bound for every eps >= 0 (the eps branch is `norm_backward_eps`), exact in exponent at ms(z) >= eps while that share stays below c < 1 (`bounded centred share`). Deterministic.
     Used by: rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS).
     Read by (generated): primitives.norm.Norm.rule_set.backward. -/
 def layer_norm_backward_identity : Prop :=
@@ -94,8 +120,7 @@ def layer_norm_backward_identity : Prop :=
         (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n (Ops.centre n x) + eps))
           ≤ Ops.meanSquare n (Ops.layernormVjp eps u x))
 
-/-- Exponent reading of `layer_norm_backward_identity` (coefficients generated from the engine).
-    Conditional: at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled structurally. -/
+/-- Exponent reading of `layer_norm_backward_identity` (coefficients generated from the engine). -/
 def layer_norm_backward_scaling : Prop :=
   ∀ (N β γ ξ : ℝ), 0 < N →
     (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2
@@ -110,7 +135,7 @@ def layer_norm_backward_adjoint_identity : Prop :=
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernorm eps (fun j => x j + t * v j) i)
         (∑ j, Ops.layernormVjp eps dy x j * v j) 0
 
-/-- The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g, S = sum_j x_j^2, eps >= 0 inside the square root; torch_ops.norm(kind='l2'), eps = 1e-12) with a uniform gain g, for every input x: sum_i out_i^2 = g^2 S / (S + eps) <= g^2, i.e. mean_i out_i^2 = g^2 (S/(S+eps)) / n. Deterministic. So the output is a vector of L2 norm |g| (up to the factor S/(S+eps) = 1 - O(eps/S)), whose D = n entries have RMS |g| D^-1/2: exponent gain - size/2 (size = the exponent of D = the total size of the normalised dims), conditional on S >> eps (the stated assumption `norm eps dominance`).
+/-- The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g, S = sum_j x_j^2, eps >= 0 inside the square root; torch_ops.norm(kind='l2'), eps = 1e-12) with a uniform gain g, for every input x: sum_i out_i^2 = g^2 S / (S + eps) <= g^2, i.e. mean_i out_i^2 = g^2 (S/(S+eps)) / n. Deterministic. So the output is a vector of L2 norm |g| (up to the factor S/(S+eps) = 1 - O(eps/S)), whose D = n entries have RMS |g| D^-1/2: exponent gain - size/2 (size = the exponent of D = the total size of the normalised dims), an upper bound for every eps >= 0 (the eps branch is `norm_output_eps`).
     Used by: primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation).
     Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta, primitives.norm.Norm.rule_set.param_activation. -/
 def l2_norm_output_identity : Prop :=
@@ -121,13 +146,12 @@ def l2_norm_output_identity : Prop :=
       Ops.meanSquare n (Ops.l2normGain eps (fun _ => g) x)
         = g ^ 2 * (Ops.sumSq n x / (Ops.sumSq n x + eps)) / n
 
-/-- Exponent reading of `l2_norm_output_identity` (coefficients generated from the engine).
-    Conditional: at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled structurally. -/
+/-- Exponent reading of `l2_norm_output_identity` (coefficients generated from the engine). -/
 def l2_norm_output_scaling : Prop :=
   ∀ (N γ f : ℝ), 0 < N →
     (N ^ γ) ^ 2 / N ^ f = (N ^ ((1 : ℝ) * γ + ((-1 : ℝ) / 2) * f)) ^ 2
 
-/-- The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) / r^3, r = sqrt(S + eps), S = sum_j x_j^2, u = gain * dy or dy; the vector-Jacobian product of `torch_ops.norm(kind='l2')` w.r.t. x, checked by tests/test_lean_differential_norm.py; adjoint of the derivative: `l2_norm_backward_adjoint`). For every u and x with n > 0, eps >= 0 and S + eps > 0, with T = sum_j u_j x_j: mean(dx^2) = mean(u^2) / (S + eps) - T^2 (2 - S/(S+eps)) / (n (S+eps)^2). Hence mean(dx^2) <= mean(u^2) / (S + eps), with equality iff T = 0. With S = D ms (D = n the size of the normalised dims, ms the input's mean square) the rule reads the bound as the gradient's scale: exponent g + gain - size/2 - x (the l2 shift of -size/2 plus the RMSNorm rule's g + gain - x), conditional on S >> eps (the stated assumption `norm eps dominance`). With cos^2(u, x) = T^2 / (n mean(u^2) S) and r = S/(S+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(S+eps), and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(S+eps) (both proved). Same reading as `rms_norm_backward`: it assumes the radial share stays below a constant c < 1 (init: see there; trained: see there); a purely radial gradient would be an over-estimate.
+/-- The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) / r^3, r = sqrt(S + eps), S = sum_j x_j^2, u = gain * dy or dy; the vector-Jacobian product of `torch_ops.norm(kind='l2')` w.r.t. x, checked by tests/test_lean_differential_norm.py; adjoint of the derivative: `l2_norm_backward_adjoint`). For every u and x with n > 0, eps >= 0 and S + eps > 0, with T = sum_j u_j x_j: mean(dx^2) = mean(u^2) / (S + eps) - T^2 (2 - S/(S+eps)) / (n (S+eps)^2). Hence mean(dx^2) <= mean(u^2) / (S + eps), with equality iff T = 0. With S = D ms (D = n the size of the normalised dims, ms the input's mean square) the rule reads the bound as the gradient's scale: exponent g + gain - size/2 - x (the l2 shift of -size/2 plus the RMSNorm rule's g + gain - x), an upper bound for every eps >= 0 (the eps branch is `norm_backward_eps`). With cos^2(u, x) = T^2 / (n mean(u^2) S) and r = S/(S+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(S+eps), and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(S+eps) (both proved). Same reading as `rms_norm_backward`: it assumes the radial share stays below a constant c < 1 (init: see there; trained: see there); a purely radial gradient would be an over-estimate.
     Used by: rules.backward (norm, l2 kind: g + gain + L2_SHIFT - x).
     Read by (generated): primitives.norm.Norm.rule_set.backward. -/
 def l2_norm_backward_identity : Prop :=
@@ -146,8 +170,7 @@ def l2_norm_backward_identity : Prop :=
       (∀ c : ℝ, 0 ≤ c → (∑ j, u j * x j) ^ 2 ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
         (1 - c) * (Ops.meanSquare n u / (Ops.sumSq n x + eps)) ≤ Ops.meanSquare n (Ops.l2normVjp eps u x))
 
-/-- Exponent reading of `l2_norm_backward_identity` (coefficients generated from the engine).
-    Conditional: at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled structurally. -/
+/-- Exponent reading of `l2_norm_backward_identity` (coefficients generated from the engine). -/
 def l2_norm_backward_scaling : Prop :=
   ∀ (N β γ f ξ : ℝ), 0 < N →
     (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ f * (N ^ ξ) ^ 2)
@@ -162,7 +185,7 @@ def l2_norm_backward_adjoint_identity : Prop :=
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.l2norm eps (fun j => x j + t * v j) i)
         (∑ j, Ops.l2normVjp eps dy x j * v j) 0
 
-/-- The nGPT residual as executed (`Ops.normResidual` = torch_ops.normalized_residual: h_i = x_i + factor step_i (branch_i - x_i), then h * rsqrt(mean(h^2) + eps), eps >= 0 inside the root): h_i = (1 - c_i) x_i + c_i branch_i with c_i = factor step_i (an interpolation), and for every x, branch, step: ms(out) = ms(h) / (ms(h) + eps) <= 1. Deterministic. So the output has unit RMS up to the factor ms(h) / (ms(h) + eps) = 1 - O(eps / ms(h)) (exactly 1 for eps = 0, h != 0); the rule's [ONE] is this, conditional on ms(h) >> eps (a stream far above the 1e-6 RMS level; the stated assumption `norm eps dominance`). The unit RMS holds whatever the scales of the stream and the branch (it is the norm's output scale, `rms_norm_output` with gain 1).
+/-- The nGPT residual as executed (`Ops.normResidual` = torch_ops.normalized_residual: h_i = x_i + factor step_i (branch_i - x_i), then h * rsqrt(mean(h^2) + eps), eps >= 0 inside the root): h_i = (1 - c_i) x_i + c_i branch_i with c_i = factor step_i (an interpolation), and for every x, branch, step: ms(out) = ms(h) / (ms(h) + eps) <= 1. Deterministic. So the output has unit RMS up to the factor ms(h) / (ms(h) + eps) = 1 - O(eps / ms(h)) (exactly 1 for eps = 0, h != 0); the rule's [ONE] is this upper bound, attained while ms(h) is not far below eps (it is the norm's output scale, `rms_norm_output` with gain 1).
     Used by: rules.forward (residual, normalized: [ONE]: renormalised to unit RMS after every block).
     Read by (generated): primitives.residual.Residual.rule_set.forward. -/
 def normalized_residual_forward_identity : Prop :=
@@ -174,8 +197,7 @@ def normalized_residual_forward_identity : Prop :=
           / (Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps) ∧
     Ops.meanSquare n (Ops.normResidual eps factor step x br) ≤ 1
 
-/-- Exponent reading of `normalized_residual_forward_identity` (coefficients generated from the engine).
-    Conditional: at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled structurally. -/
+/-- Exponent reading of `normalized_residual_forward_identity` (coefficients generated from the engine). -/
 def normalized_residual_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
@@ -197,8 +219,7 @@ def normalized_residual_backward_identity : Prop :=
         Ops.meanSquare n (Ops.normResidualVjpBranch eps factor step x br dy)
           ≤ hi * Ops.meanSquare n (Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br)))
 
-/-- Exponent reading of `normalized_residual_backward_identity` (coefficients generated from the engine).
-    Conditional: at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled structurally. -/
+/-- Exponent reading of `normalized_residual_backward_identity` (coefficients generated from the engine). -/
 def normalized_residual_backward_scaling : Prop :=
   ∀ (N γ κ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ)) ^ 2

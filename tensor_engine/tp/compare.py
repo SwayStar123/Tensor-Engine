@@ -24,7 +24,7 @@ from fractions import Fraction
 
 import numpy
 
-from ..assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, Structure
+from ..assumptions import EXACT_CANCELLATION, Structure
 from ..calculus import counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..errors import LimitRefusal
@@ -544,15 +544,13 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
     return rows
 
 
-def _past_crossovers(rows: list[Row], derivation, held: set[str]) -> list[Row]:
+def _past_crossovers(rows: list[Row], derivation) -> list[Row]:
     """Forward and change rows "real" whose exponent the derivation records as holding only below a crossover along
     width (`Derivation.crossovers`, `Crossover.holds`) become "crossover": the limit reads past it, where the derivation
-    claims nothing (no gradient or update row: none is recorded, so a fault there stays real). A norm eps the run held
-    at its moment's scale (``held``, `LimitModel.eps_moments`) is no such crossover: its rows are judged."""
+    claims nothing (no gradient or update row: none is recorded, so a fault there stays real)."""
     for r in rows:
         found = [c for c in derivation.crossovers.get((r.quantity.rstrip("*"), r.name), ())
-                 if c.holds == "below" and c.axis == "width"
-                 and not (c.claim == NORM_EPS_DOMINANCE.name and c.tensor in held)]
+                 if c.holds == "below" and c.axis == "width"]
         if r.kind == "real" and found:
             r.kind = "crossover"
             _add_note(r, "the limit reads past " + "; ".join(map(str, found)))
@@ -684,7 +682,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     out = _first_steps(out, ahead, ratios, derivation.param_stated)
     if refused is not None:
         out = _bound_rows(out, derivation, refused)
-    out = _past_crossovers(out, derivation, model.held)
+    out = _past_crossovers(out, derivation)
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
         floors = trace.resolution.floors

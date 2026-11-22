@@ -469,10 +469,10 @@ def test_sampled_rows_below_eps_are_draws_at_order_0_and_tail_draws_above_it():
     a = torch.ones(2, 16, 4, dtype=torch.float64)
     a[0, 3] = 1e-5
     a[1, 5:7] = 1e-5
-    assert _degenerate(op, Series.of(a), a.shape, 1.0, 0, 1e-6, None, (1,)) is None
-    found = _degenerate(op, Series.of(a, Fraction(1, 2)), a.shape, 1.0, 0, 1e-6, None, (1,))
+    assert _degenerate(op, Series.of(a), a.shape, 1.0, 0, 1e-6, (1,)) is None
+    found = _degenerate(op, Series.of(a, Fraction(1, 2)), a.shape, 1.0, 0, 1e-6, (1,))
     assert found[1] and found[2][0].sum() == 0 and found[2][1].sum() == 2 * 4
-    assert _degenerate(op, Series.of(a), a.shape, 1.0, 0, 1e-6, None)[2].sum() == 3 * 4
+    assert _degenerate(op, Series.of(a), a.shape, 1.0, 0, 1e-6)[2].sum() == 3 * 4
 
 
 SUB_EPS = 1e-2     # P(mean(o_0^2) <= eps) ~ 0.13 at the delta readout's first position (executed, 4000 rows)
@@ -720,7 +720,7 @@ def test_a_zero_row_does_not_hide_an_eps_dominated_one():
     """RMS rows over 4 entries at eps 1e-2: one exactly zero (a cancellation), one of mean square 1e-8
     (eps-dominated), one O(1): both degenerate rows are marked, the O(1) one is not."""
     x = Series.of(torch.tensor([[0.0] * 4, [1e-4] * 4, [1.0, -1.0, 2.0, 0.5]], dtype=torch.float64))
-    why, dominated, rows = _degenerate(_over_rows({"norm_kind": "rms"}), x, (3, 4), 1.0, 0, 1e-2, None)
+    why, dominated, rows = _degenerate(_over_rows({"norm_kind": "rms"}), x, (3, 4), 1.0, 0, 1e-2)
     assert "a cancellation" in why and "eps-dominated" in why and dominated, why
     assert rows.tolist() == [[True] * 4, [True] * 4, [False] * 4]
 

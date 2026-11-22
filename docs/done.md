@@ -2073,3 +2073,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   a premise from a coefficient no world moves (a non-exhaustive family's adequacy stays charged). The desiderata split
   follows the union lexicographic max when a piece is unbounded after a losing prefix (P305 item 1; branch and bound).
   Llama dense: no charged premise has a family yet, so nothing moves (39 convention, 234 stated).
+- **ε-aware normaliser rule (2026-11-22, draft).** `norm eps dominance` replaced: forward min(nominal, γ + F_in), backward
+  min(nominal, g + gain) at floored norms (control B: derived −1.00, measured −1.01); exactness consumers read
+  `norm eps invariance`; per-site attainment premises only for lower-side readers. Lean rule-model proofs pending.
