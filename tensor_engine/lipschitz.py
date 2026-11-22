@@ -36,7 +36,7 @@ import math
 import sys
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 
 from .activations import ACTIVATIONS
 from .claims import LIPSCHITZ_COMPOSITION
@@ -44,6 +44,9 @@ from .norm_ball import applies_ball
 from .exponents import Mono, is_mono
 from .graph import DENSE
 from .param_geometry import LOOKUP_ENCODINGS
+
+if TYPE_CHECKING:
+    from torch import Tensor
 
 NORMS = ("rms", "max", "l1", "keys_l1")
 UNIT = Mono()
@@ -336,17 +339,30 @@ def features_last(x, tensor):
 def measure(x, norm: str, n_features: int, key_axis: int | None = None) -> float:
     """``x`` (torch, (slots..., *features) with ``n_features`` trailing feature axes) in ``norm``; ``key_axis``: the
     key-position axis "keys_l1" sums over. A masked entry (-inf, `keymask`) is absent."""
+    return measure_many(x, (norm,), n_features, key_axis)[0].item()
+
+
+def measure_many(x: Tensor, norms: tuple[str, ...], n_features: int, key_axis: int | None = None,
+                 *, double: bool = True) -> list[Tensor]:
+    """Differentiable measurements in request order. Pass `double=False` to keep the input dtype."""
     x = x.masked_fill(x.isneginf(), 0.0)
-    flat = x.double().flatten(x.dim() - n_features) if n_features else x.double().unsqueeze(-1)
-    if norm == "rms":
-        return flat.pow(2).mean(-1).sqrt().max().item()
-    if norm == "max":
-        return flat.abs().max().item()
-    if norm == "l1":
-        return flat.abs().sum(-1).max().item()
-    if norm == "keys_l1":
-        return x.double().abs().sum(key_axis).max().item()
-    raise ValueError(f"unknown norm {norm!r}")
+    if double:
+        x = x.double()
+    flat = x.flatten(x.dim() - n_features) if n_features else x.unsqueeze(-1)
+    absolute = None
+    sizes = []
+    for norm in norms:
+        if norm == "rms":
+            sizes.append(flat.pow(2).mean(-1).sqrt().max())
+        elif norm in ("max", "l1"):
+            if absolute is None:
+                absolute = flat.abs()
+            sizes.append(absolute.max() if norm == "max" else absolute.sum(-1).max())
+        elif norm == "keys_l1":
+            sizes.append(x.abs().sum(key_axis).max())
+        else:
+            raise ValueError(f"unknown norm {norm!r}")
+    return sizes
 
 
 # ----- per-op bounds and their composition -------------------------------------------------------------------------

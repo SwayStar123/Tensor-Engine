@@ -18,34 +18,8 @@ KEY_AXIS = 2           # pairwise tensors are (batch, query, key, *features)
 SLOT_NORMS = tuple(norm for norm in L.NORMS if norm != "keys_l1")
 
 
-def _flatten_features(x: torch.Tensor, n_features: int) -> torch.Tensor:
-    return x.flatten(x.dim() - n_features) if n_features else x.unsqueeze(-1)
-
-
-def _reduce_norm(x: torch.Tensor, norm: str, absolute: torch.Tensor | None = None) -> torch.Tensor:
-    if norm == "rms":
-        return x.pow(2).mean(-1).sqrt().max()
-    if norm == "keys_l1":
-        return x.abs().sum(KEY_AXIS).max()
-    if norm in ("max", "l1"):
-        absolute = x.abs() if absolute is None else absolute
-        return absolute.max() if norm == "max" else absolute.sum(-1).max()
-    raise KeyError(norm)
-
-
 def norm_of(x: torch.Tensor, norm: str, n_features: int) -> torch.Tensor:
-    """`lipschitz.measure`, differentiable (a masked entry, -inf, is absent)."""
-    x = x.masked_fill(torch.isneginf(x), 0.0)
-    return _reduce_norm(x if norm == "keys_l1" else _flatten_features(x, n_features), norm)
-
-
-def _norms_of(x: torch.Tensor, norms: tuple[str, ...], n_features: int) -> list[torch.Tensor]:
-    if len(norms) == 1:
-        return [norm_of(x, norms[0], n_features)]
-    x = x.masked_fill(torch.isneginf(x), 0.0)
-    flat = _flatten_features(x, n_features)
-    absolute = flat.abs() if "max" in norms or "l1" in norms else None
-    return [_reduce_norm(x, norm) if norm == "keys_l1" else _reduce_norm(flat, norm, absolute) for norm in norms]
+    return L.measure_many(x, (norm,), n_features, KEY_AXIS, double=False)[0]
 
 
 def difference(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -86,7 +60,7 @@ class OpCheck:
         operands = []
         for s, t, a, b in zip(self.states, self.op.inputs, xs, xs2):
             norms = L.NORMS if s.keys is not None else SLOT_NORMS
-            left, right = (_norms_of(L.features_last(x, t).double(), norms, len(t.dims)) for x in (a, b))
+            left, right = (L.measure_many(L.features_last(x, t), norms, len(t.dims), KEY_AXIS) for x in (a, b))
             radii = {n: L.const(max(u.item(), v.item())) for n, u, v in zip(norms, left, right)}
             operands.append(L.Measured(s.norm, radii.pop(s.norm), s.numel, s.keys, also=radii))
         values = {}
@@ -126,7 +100,8 @@ class OpCheck:
         if "keys_l1" in bounds and b.keys is None:
             raise ValueError(f"{out.name}: a bound in keys_l1 on a tensor that is not pairwise")
         norms = tuple(bounds)
-        left, right = (_norms_of(L.features_last(v.detach(), out), norms, len(out.dims)) for v in (y, y2))
+        left, right = (L.measure_many(L.features_last(v.detach(), out), norms, len(out.dims), KEY_AXIS, double=False)
+                       for v in (y, y2))
         ratios = (_quotient(max(u.item(), v.item()), bound.evaluate(values)) for bound, u, v in
                   zip(bounds.values(), left, right) if bound.bounded)
         magnitude = max(ratios, default=0.0)
