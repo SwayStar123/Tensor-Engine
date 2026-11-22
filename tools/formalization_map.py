@@ -316,6 +316,11 @@ ASSUMPTION_DISPOSITIONS = {
                             "singularity's rate",
     "kappa particle bias": "estimator premise, stated — `tp.kappa` reads the particle bias at 2V as |kappa_V - "
                            "kappa_2V|, exact only for an O(1/V) bias",
+    "kappa limit readout": "transfer reading, approximation, stated — `tp.kappa` reads the readout in its width limit "
+                           "(the logits' own curvature vanishing is given); the finite-K term b_perp is 0 behind a "
+                           "fixed-gain producer, read for an input affine in the step, refused otherwise",
+    "kappa sampling normal": "estimator premise, stated — `tp.kappa`'s replica means are read within a Student-t "
+                             "quantile of their expectations, as if the replicas were normal (they are skewed)",
     "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
                              "over the factors of its factorised counterpart",
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
@@ -716,8 +721,8 @@ ASSUMPTION_DISPOSITIONS = {
                                   "bound over k"),
     "summed router update": ("conditional modelling approximation — a sign, aligned or flat router update keeps the "
                              "descent exponents, with the along part bounded and the rest summed uncorrelated"),
-    "polar router rows": ("upper-bound reading — `selected_rms` proves the selected-row gain is at most the flat "
-                          "gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
+    "polar router rows": ("upper-bound reading — `claims.SELECTED_RMS` proves the selected-row gain is at most the "
+                          "flat gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
     "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
                                     "The upper side is decided separately"),
     "re-selection bounded by the held change": ("decided — checks a convex-combination path with a finite slot, fixed "
