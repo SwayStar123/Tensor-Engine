@@ -3,6 +3,7 @@ import TensorEngine.Proofs.Solver
 import TensorEngine.Rules.Examples
 import TensorEngine.Rules.Backward
 import TensorEngine.Rules.Model
+import Mathlib.Tactic.FinCases
 
 namespace TensorEngine.TP4Class.MlpSgd
 
@@ -32,7 +33,15 @@ theorem columns_present :
       lp0.names[matrixColumn f j]? = some (f ++ "[" ++ matrixName j ++ "]")) ∧
     (∀ s ∈ ["F[h0]", "Dshared[h0]", "F[h1]", "Dshared[h1]", "Dlocal[h1]", "F[W_out]"],
       lp0.names[column s]? = some s) := by
-  sorry
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · decide +kernel
+  · decide +kernel
+  · intro j f hf
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl <;> fin_cases j <;> decide +kernel
+  · intro s hs
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
 
 /-- The random and aligned branches of Gen.linearBackward at unit multiplier on the width axis. -/
 def transposeGrad (x : ℕ → ℝ) (j : Fin 3) (fan g : ℝ) : ℝ :=
@@ -96,17 +105,113 @@ def storedRule (x : ℕ → ℝ) (j : Fin 3) (α : ℝ) : ℝ × ℝ × ℝ :=
 theorem common_lr_iff (x : ℕ → ℝ) (p : AbcParam 2) :
     (∀ j, storedRule x j (-p.a j) = (-p.a j, -p.b j, -p.c)) ↔
       p = readAbc x p.c := by
-  sorry
+  constructor
+  · intro h
+    have ha (j : Fin 3) : p.a j = (readAbc x p.c).a j := by
+      have hc := congrArg (fun rule : ℝ × ℝ × ℝ => rule.2.2) (h j)
+      change mu x j - grad x j - 2 * (-p.a j) = -p.c at hc
+      change p.a j = (grad x j - mu x j - p.c) / 2
+      linarith only [hc]
+    refine AbcParam.ext (funext ha) ?_ rfl
+    funext j
+    have hs := congrArg (fun rule : ℝ × ℝ × ℝ => rule.2.1) (h j)
+    change sigma x j - (-p.a j) = -p.b j at hs
+    change p.b j = -sigma x j - (readAbc x p.c).a j
+    rw [← ha j]
+    linarith only [hs]
+  · intro hp j
+    have ha := congrArg (fun q : AbcParam 2 => q.a j) hp
+    have hb := congrArg (fun q : AbcParam 2 => q.b j) hp
+    change p.a j = (grad x j - mu x j - p.c) / 2 at ha
+    change p.b j = -sigma x j - (grad x j - mu x j - p.c) / 2 at hb
+    have hs : sigma x j - (-p.a j) = -p.b j := by linarith only [ha, hb]
+    have hc : mu x j - grad x j - 2 * (-p.a j) = -p.c := by linarith only [ha]
+    change (-p.a j, sigma x j - (-p.a j), mu x j - grad x j - 2 * (-p.a j)) =
+      (-p.a j, -p.b j, -p.c)
+    rw [hs, hc]
 
 theorem readAbc_shift (x : ℕ → ℝ) (c θ : ℝ) :
     readAbc x (c - 2 * θ) = (readAbc x c).shift θ := by
-  sorry
+  apply AbcParam.ext
+  · funext j
+    simp only [readAbc, shift]
+    ring
+  · funext j
+    simp only [readAbc, shift]
+    ring
+  · rfl
+
+/-- Check the executed backward pass at its three named matrix outputs. -/
+private theorem certificate_gradient_entries :
+    ∃ gs effects, certificateGradients.run {} = .ok (gs, effects) ∧
+      gs.lookup "W_in" = some (-1) ∧ gs.lookup "W_h1" = some (-1) ∧
+      gs.lookup "W_out" = some 0 := by
+  have hcheck : (match certificateGradients.run {} with
+    | .error _ => false
+    | .ok (gs, _) => decide (gs.lookup "W_in" = some (-1) ∧
+        gs.lookup "W_h1" = some (-1) ∧ gs.lookup "W_out" = some 0)) = true := by
+    decide +kernel
+  cases hrun : certificateGradients.run {} with
+  | error _ => simp [hrun] at hcheck
+  | ok result =>
+    obtain ⟨gs, effects⟩ := result
+    refine ⟨gs, effects, ?_, of_decide_eq_true ?_⟩
+    · simpa only [hrun] using hrun
+    · simpa only [hrun] using hcheck
 
 theorem certified_weight_costs :
     GradientAgreement ∧
     (readAbc solution 0).initCost = (muP 2).initCost ∧
     (readAbc solution 0).stepCost = (muP 2).stepCost := by
-  sorry
+  have hpoint :
+      lp0.at (matrixColumn "sigma" 0) = 0 ∧ lp0.at (matrixColumn "sigma" 1) = -1 / 2 ∧
+      lp0.at (matrixColumn "sigma" 2) = -1 ∧ lp0.at (matrixColumn "mu" 0) = 0 ∧
+      lp0.at (matrixColumn "mu" 1) = -1 ∧ lp0.at (matrixColumn "mu" 2) = -1 ∧
+      lp0.at (column "F[h0]") = 0 ∧ lp0.at (column "Dshared[h0]") = 0 ∧
+      lp0.at (column "F[h1]") = 0 ∧ lp0.at (column "Dshared[h1]") = 0 ∧
+      lp0.at (column "Dlocal[h1]") = 0 := by decide +kernel
+  obtain ⟨hs₀, hs₁, hs₂, hm₀, hm₁, hm₂, hf₀, hd₀, hf₁, hd₁, hl₁⟩ := hpoint
+  have hcoef :
+      Rules.Claims.LINEAR_BACKWARD_RANDOM.coef 0 "sigma" = 1 ∧
+      Rules.Claims.LINEAR_BACKWARD_RANDOM.coef 0 "fan_out" = 1 / 2 ∧
+      Rules.Claims.LINEAR_BACKWARD_RANDOM.coef 0 "g" = 1 ∧
+      Rules.Claims.LINEAR_BACKWARD_ALIGNED.coef 0 "grown" = 1 ∧
+      Rules.Claims.LINEAR_BACKWARD_ALIGNED.coef 0 "fan_out" = 1 ∧
+      Rules.Claims.LINEAR_BACKWARD_ALIGNED.coef 0 "g" = 1 := by decide +kernel
+  obtain ⟨hrs, hrf, hrg, has, haf, hag⟩ := hcoef
+  have hzero : (0 : Fin 3).val = 0 := rfl
+  have hone : (1 : Fin 3).val = 1 := rfl
+  have htwo : (2 : Fin 3).val = 2 := rfl
+  have hgrad : grad solution 0 = -1 ∧ grad solution 1 = -1 ∧ grad solution 2 = 0 := by
+    norm_num [grad, transposeGrad, sigma, mu, solution, max_def, hzero, hone, htwo,
+      hs₁, hs₂, hm₁, hm₂, hf₀, hd₀, hf₁, hd₁, hl₁, hrs, hrf, hrg, has, haf, hag]
+  obtain ⟨hg₀, hg₁, hg₂⟩ := hgrad
+  have hindex (j : Fin 3) : j = 0 ∨ j = 1 ∨ j = 2 := by
+    fin_cases j <;> decide +kernel
+  have hagree : GradientAgreement := by
+    obtain ⟨gs, effects, hrun, hin, hhidden, hout⟩ := certificate_gradient_entries
+    refine ⟨gs, effects, hrun, ?_⟩
+    intro j
+    rcases hindex j with rfl | rfl | rfl
+    · exact ⟨-1, hin, by norm_num [hg₀]⟩
+    · exact ⟨-1, hhidden, by norm_num [hg₁]⟩
+    · exact ⟨0, hout, by norm_num [hg₂]⟩
+  have ha : (muP 2).a 0 = -1 / 2 ∧ (muP 2).a 1 = 0 ∧ (muP 2).a 2 = 1 / 2 := by
+    have hi₀ : firstIndicator (0 : Fin 2) = 1 := rfl
+    have hi₁ : firstIndicator (1 : Fin 2) = 0 := rfl
+    change (muP 2).a (0 : Fin 2).castSucc = -1 / 2 ∧
+      (muP 2).a (1 : Fin 2).castSucc = 0 ∧ (muP 2).a (Fin.last 2) = 1 / 2
+    norm_num [muP, uniform, Fin.lastCases_castSucc, Fin.lastCases_last, hi₀, hi₁]
+  obtain ⟨ha₀, ha₁, ha₂⟩ := ha
+  have hcost (j : Fin 3) :
+      (readAbc solution 0).initCost j = (muP 2).initCost j ∧
+      (readAbc solution 0).stepCost j = (muP 2).stepCost j := by
+    change (readAbc solution 0).initCost j = (muP 2).a j + (1 / 2 - 0) ∧
+      (readAbc solution 0).stepCost j = 2 * (muP 2).a j + 0
+    rcases hindex j with rfl | rfl | rfl <;>
+      norm_num [initCost, stepCost, readAbc, sigma, mu, solution, hs₀, hs₁, hs₂,
+        hm₀, hm₁, hm₂, hg₀, hg₁, hg₂, ha₀, ha₁, ha₂]
+  exact ⟨hagree, funext fun j => (hcost j).1, funext fun j => (hcost j).2⟩
 
 /-- The three certified matrix rules give the μP representative of defn:MUP in the c = 0 gauge [TP4:956–965]. -/
 theorem certified_muP : readAbc solution 0 = muP 2 := by
