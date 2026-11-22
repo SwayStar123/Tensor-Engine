@@ -9,7 +9,9 @@ selecting another branch.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from fractions import Fraction
@@ -366,6 +368,7 @@ KINDS: dict[str, tuple[Kind, str]] = {
     'expert contrast': (PREMISE, "claims post-step members' Gram form >= lambda > 0 on zero-sum weights"),
     'factored second moment tracks g^2': (PREMISE, "heuristic: no row/column holds a vanishing share of g^2"),
     'factorised rate split': (PREMISE, "the flat split fills a value the theory leaves open beyond first order"),
+    'family adequacy of ': (PREMISE, "the run is the premise or one of its declared alternatives (`narrowing`)"),
     'fast-state diffusion limit':
         (PREMISE, "claims fast filter readout converges to a diffusion; false for general fast Adam"),
     'feature softmax logit law': (PREMISE, "claims logits i.i.d. Gaussian and gradient independent of weights"),
@@ -712,6 +715,7 @@ KINDS: dict[str, tuple[Kind, str]] = {
     'writes mean zero over depth': (PREMISE, "unproved writes read as CLT over depth; a kept mean adds as L"),
 }
 STEMS = ('bounded data entries at ',
+         'family adequacy of ',
          'bounded input range at ',
          'broadcast gradient mean at ',
          'coherent copies at ',
@@ -1106,6 +1110,46 @@ ACTIVATION_ALIGNMENT = Stated(
     "`Assumptions.activation_alignment` declares (`rules.sum_gains`): aligned, gain K (LLN: training correlates them, "
     "the muP reading behind 1/d attention), an upper bound that overstates the change where they are unrelated; "
     "independent, gain K/2 (CLT), which understates it where training aligns them.")
+
+
+@dataclass(frozen=True)
+class Family:
+    """A premise's declared finite alternatives (`narrowing`): the `Assumptions` field its reading follows and the
+    values that field takes instead (each one other than the nominal's is a world, `world`). ``exhaustive``: the
+    nominal and the alternatives cover every case by construction, so a coefficient equal in all of them rests on
+    nothing of the premise; otherwise the family's adequacy (the run is one of them) stays charged where the premise is
+    dropped. ``why``: the justification."""
+    field: str
+    alternatives: tuple
+    exhaustive: bool
+    why: str
+
+
+# fractional coherences are not alternatives here, so the family is not exhaustive
+FAMILIES: dict[str, Family] = {
+    ACTIVATION_ALIGNMENT.name: Family(
+        "activation_alignment", (Coherence.ALIGNED, Coherence.INDEPENDENT), False,
+        "an activation's change contracts with another between the independent (CLT) and aligned (LLN) readings"),
+}
+
+_WORLD: ContextVar[Mapping[str, object]] = ContextVar("world", default={})
+
+
+@contextmanager
+def world(choices: Mapping[str, object]) -> Iterator[None]:
+    """Derive with each named premise (`FAMILIES`) read at its chosen alternative (`in_world`)."""
+    if bad := sorted(n for n, a in choices.items() if n not in FAMILIES or a not in FAMILIES[n].alternatives):
+        raise ValueError(f"no declared alternative for {bad}")
+    token = _WORLD.set(dict(choices))
+    try:
+        yield
+    finally:
+        _WORLD.reset(token)
+
+
+def in_world(assumptions: "Assumptions") -> "Assumptions":
+    """``assumptions`` with each field the current world chooses (`solve._for`, so every reader sees one world)."""
+    return replace(assumptions, **{FAMILIES[n].field: a for n, a in _WORLD.get().items()})
 
 
 VALUE_CHANGE_COHERENCE = Stated(

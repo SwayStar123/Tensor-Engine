@@ -2068,3 +2068,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Assumption kinds (2026-11-22).** Every `Stated` name is a premise, choice, declaration or structure (`assumptions.KINDS`,
   each justified; an adversarial review moved 5 back to premise); only premises are charged per coefficient, the rest are
   "stable given" once per derivation. A gauge-fixed coefficient is `convention` (Llama dense: 39 multipliers; 234 stated).
+- **Narrowing by exact enumeration (2026-11-22).** `narrowing.narrowed` re-derives through `derive_for` under every
+  joint alternative of each charged premise's declared family (`assumptions.FAMILIES`, an `Assumptions` field) and sheds
+  a premise from a coefficient no world moves (a non-exhaustive family's adequacy stays charged). The desiderata split
+  follows the union lexicographic max when a piece is unbounded after a losing prefix (P305 item 1; branch and bound).
+  Llama dense: no charged premise has a family yet, so nothing moves (39 convention, 234 stated).

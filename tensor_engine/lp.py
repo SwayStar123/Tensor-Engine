@@ -490,11 +490,21 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
     if certificate.rows != expected_rows:
         problems.append("search rows differ from the solve request")
     feasible: list[list[Fraction]] = []
+    unbounded: list[tuple[str, tuple[Fraction, ...]]] = []    # leaves certified on a prefix of the stages only
 
     def visit(node: SearchNode, path_rows: list[Row], remaining: tuple[int, ...], where: str) -> None:
         if node.leaf is not None:
             if node.split is not None or node.children:
                 problems.append(f"{where}: leaf also contains a split")
+            stages = len(node.leaf.objectives)
+            if not node.leaf.infeasible and 0 < stages < len(expected_objectives):
+                # unbounded after these stages: their exact maxima bound it, and it must lose on them
+                leaf_problems = verify(node.leaf, rows=path_rows, objectives=expected_objectives[:stages],
+                                       pins=expected_pins)
+                problems.extend(f"{where}: {problem}" for problem in leaf_problems)
+                if not leaf_problems:
+                    unbounded.append((where, tuple(node.leaf.point[i] for i in expected_objectives[:stages])))
+                return
             leaf_problems = verify(node.leaf, rows=path_rows, objectives=expected_objectives, pins=expected_pins)
             for disjunction in remaining if certificate.result is not None and not node.leaf.infeasible else ():
                 alternatives = certificate.disjunctions[disjunction]
@@ -531,6 +541,8 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
         problems.append("accepted search contains no feasible leaf")
     else:
         winner = max(feasible, key=lambda point: tuple(point[i] for i in expected_objectives))
+        problems.extend(f"{where}: unbounded leaf not beaten on its certified stages" for where, prefix in unbounded
+                        if not tuple(winner[i] for i in expected_objectives[:len(prefix)]) > prefix)
         if len(certificate.result) != len(certificate.names):
             problems.append("search result has the wrong dimension")
         elif any(certificate.result[i] != value for i, value in expected_pins.items()):

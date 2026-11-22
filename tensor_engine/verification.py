@@ -1,7 +1,7 @@
 """How each emitted coefficient is verified: its weakest link, from what its derivation and rendering read.
 
 No narrowing to the rows a coefficient enters is proved (the LP couples them, and every row reads the scales upstream),
-so every coefficient of a derivation is charged with every claim it and the rendering computed from
+so every coefficient of a derivation is charged (`narrowing` narrows it by re-derivation over declared families) with every claim it and the rendering computed from
 (`Derivation.claims_read`, `parameterize`), the rules of every op kind declaring no claim (`Primitive.claims`), every
 premise the derivation and its rendering state (`charged`, `assumptions.Kind`) and its unresolved issues. The names that
 are no premise (choices, declarations, structure) are charged to no coefficient: `given` reports them once per
@@ -61,8 +61,12 @@ def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verificati
                   *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
     stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes) if s.kind is Kind.PREMISE))
     issues = tuple(str(issue) for issue in d.unresolved)
-    level = Level.STATED if stated or issues else Level.DERIVED if uncredited else Level.PROVED
-    return Verification(level, uncredited, stated, issues)
+    return Verification(weakest(stated, issues, uncredited), uncredited, stated, issues)
+
+
+def weakest(stated, issues, uncredited) -> Level:
+    """The level of a coefficient with these links and no executed miss."""
+    return Level.STATED if stated or issues else Level.DERIVED if uncredited else Level.PROVED
 
 
 def given(d, rules: Mapping) -> dict[Kind, tuple[str, ...]]:

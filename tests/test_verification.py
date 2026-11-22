@@ -75,8 +75,8 @@ def test_every_name_has_a_kind_and_every_kind_a_name():
                     emitted |= {arg.body.value, arg.orelse.value}
                 elif isinstance(arg, ast.Name):
                     emitted.add(arg.id)
-    from tensor_engine import solve
-    constants = {name: getattr(module, name) for module in (assumptions, solve) for name in dir(module)}
+    from tensor_engine import narrowing, solve
+    constants = {name: getattr(module, name) for module in (assumptions, narrowing, solve) for name in dir(module)}
     emitted = {constants[n] if n in constants and isinstance(constants[n], str) else n for n in emitted}
     emitted |= {s.name for s in constants.values() if isinstance(s, Stated)}
     emitted -= {"item"}     # `rules_data` rebuilds an exported name

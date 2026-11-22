@@ -75,7 +75,7 @@ from .primitives.base import loss_key_count, pairwise_contractions, unknown_valu
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
-                         split_groups, violates as _violates)
+                         split_groups, unbeaten, violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
@@ -90,7 +90,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, beside, entry_name, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
-                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
+                          in_world, one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence,
+                          with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
@@ -215,12 +216,16 @@ class InvalidState(DerivationError):
 
 class Unbounded(DerivationError):
     """A maximised objective has no upper bound over the rows: it does not affect any constrained tensor. ``ray``: the
-    variables a direction of unbounded increase moves."""
+    variables a direction of unbounded increase moves; ``prefix``: the exact maxima of the stages before it, in order;
+    ``certificate``: when certifying, the certificate of those stages (`_certify_branches` drops a leaf that loses on
+    them)."""
 
-    def __init__(self, reason: str, ray: frozenset = frozenset(), axis=None):
+    def __init__(self, reason: str, ray: frozenset = frozenset(), axis=None, prefix: tuple = (), certificate=None):
         super().__init__(reason if axis is None else f"[{axis}] {reason}")
         self.reason = reason
         self.ray = ray
+        self.prefix = prefix
+        self.certificate = certificate
 
 
 class Frozen(str):
@@ -2561,6 +2566,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
     objectives = [index[v] for v in order if v not in pinned]
     budget = [MAX_CASES]
+    target = None if result is None else [result[v] for v in order if v not in pinned]
 
     def empty_certificate(branch_rows):
         exact_rows = _exact_rows([expr for expr, _ in branch_rows], index, weights)
@@ -2587,8 +2593,12 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             try:
                 solution = _lexicographic_max(solve_rows, variables, order, axis, pinned)
             except Unbounded as unbounded:
-                if not choices:
-                    raise
+                if unbounded.certificate is None:     # unbounded at its first stage: no piece beats it
+                    if not choices:
+                        raise
+                elif not choices or (target is not None and unbeaten([unbounded], target) is None):
+                    # a leaf, or a relaxation (an upper bound over its pieces) losing to the result on its prefix
+                    return SearchNode(leaf=unbounded.certificate), None, [unbounded]
                 groups = groups_of(choices)
                 chosen = next((group for group in groups if any(v in unbounded.ray for item in group
                                                                 for alt in item.alternatives for v, _ in alt.coeffs)),
@@ -2602,25 +2612,26 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
                                if any(_desideratum_level(exact_alternatives[id(item)], certificate.point) < 0
                                       for item in group)), None)
         except Infeasible:
-            return SearchNode(leaf=empty_certificate(solve_rows)), None
+            return SearchNode(leaf=empty_certificate(solve_rows)), None, []
         finally:
             _solve_certificates.reset(token)
         if chosen is None:
             certificate = emitted[-1]
             certificate.pins = sorted(certificate.pins)
             certified = {v: certificate.point[index[v]] for v in variables}
-            return SearchNode(leaf=certificate), (tuple(certified[v] for v in order if v not in pinned), certified)
+            return SearchNode(leaf=certificate), (tuple(certified[v] for v in order if v not in pinned), certified), []
         del emitted[start:]
         rest = [item for item in choices if all(item is not member for member in chosen)]
-        children = []
-        feasible = []
+        children, feasible, unbounded = [], [], []
         for k in range(len(chosen[0].alternatives)):
-            child, branch = certify(solve_rows + [(item.alternatives[k], item.why) for item in chosen], rest)
+            child, branch, open_leaves = certify(solve_rows + [(item.alternatives[k], item.why) for item in chosen], rest)
             children.append(child)
+            unbounded += open_leaves
             if branch is not None:
                 feasible.append(branch)
         split = tuple(next(j for j, item in enumerate(disjunctions) if item is member) for member in chosen)
-        return SearchNode(split=split, children=children), (max(feasible, key=lambda item: item[0]) if feasible else None)
+        return (SearchNode(split=split, children=children),
+                max(feasible, key=lambda item: item[0]) if feasible else None, unbounded)
 
     def groups_of(choices):
         return [[item for item, _ in group] for group in split_groups(choices, index, weights)]
@@ -2629,7 +2640,9 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     disjunctions = [item for item in desiderata if len(item.alternatives) > 1]
     alternatives = [_exact_rows(item.alternatives, index, weights) for item in disjunctions]
     exact_alternatives = {id(item): exact for item, exact in zip(disjunctions, alternatives)}
-    tree, best = certify(rows + plain, disjunctions)
+    tree, best, unbounded = certify(rows + plain, disjunctions)
+    if (winner := unbeaten(unbounded, None if best is None else best[0])) is not None:
+        raise winner
     exact_base = _exact_rows([expr for expr, _ in rows + plain], index, weights)
     result_point = (None if result is None or best is None else
                     [result.get(v, best[1][v]) for v in variables])
@@ -2880,8 +2893,15 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
         previous = i
         status = highs_status(model)
         if status == highspy.HighsModelStatus.kUnbounded:
-            raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor",
-                            _ray(model, variables), axis=axis)
+            prefix = tuple(solution[u] for u in order[:order.index(v)] if u not in pinned)
+            certificate = None
+            if certifying and prefix:     # the solved stages, certified as for a bounded solve
+                certificate = SolveCertificate(
+                    str(axis), _names(variables), list(_whys(rows)), exact_rows,
+                    sorted(index[u] for u in pinned if u in index), rational_point(exact_rows, fixed_indices, values),
+                    list(steps), objectives=[i for i, _ in steps], pin_values=requested_pins, weights=dict(weights))
+            raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor", _ray(model, variables),
+                            axis=axis, prefix=prefix, certificate=certificate)
         if status != highspy.HighsModelStatus.kOptimal:
             name = model.modelStatusToString(status)
             if memo is not None:
@@ -3803,8 +3823,8 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
-    return replace(assumptions, structures=structures, update_ranks=ranks, fraction_steps=fractions,
-                   grown_starts=starts, weight_reads=reads)
+    return in_world(replace(assumptions, structures=structures, update_ranks=ranks, fraction_steps=fractions,
+                            grown_starts=starts, weight_reads=reads))
 
 
 def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:

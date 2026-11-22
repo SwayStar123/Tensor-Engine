@@ -1,6 +1,8 @@
 """Desiderata, their case-split enforcement, and derivation reporting."""
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -196,7 +198,16 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
     of the maxima over the polyhedra of one choice of alternatives, split on a group of desiderata (`split_groups`) one
     of which has no alternative holding at the solution. A term that is only an upper bound makes it a relaxation: the
     maximum is exact only if it passes `violates`, which the caller checks."""
-    return split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES])
+    best = Incumbent()
+    try:
+        result = split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES], best)
+    except Dominated:
+        if best.unbounded is None:      # only an unbounded piece can dominate the root's every piece
+            raise
+        result = None
+    if best.unbounded is not None:
+        raise best.unbounded
+    return result
 
 
 def split_groups(choices, index: dict[Var, int], weights) -> list[list[tuple[Desideratum, list[tuple]]]]:
@@ -208,9 +219,31 @@ def split_groups(choices, index: dict[Var, int], weights) -> list[list[tuple[Des
             for group in merged([[(form, bound) for form, bound, _, _ in alternatives] for alternatives in forms])]
 
 
-def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budget: list[int]):
+class Dominated(Exception):
+    """A piece whose relaxation cannot beat the best piece found (`Incumbent`): it holds no maximum."""
+
+
+class Incumbent:
+    """`split`'s best piece so far: its lexicographic value (an unbounded piece's is its finite prefix, then +inf) and,
+    for an unbounded piece, its error (`solve.Unbounded`)."""
+
+    def __init__(self):
+        self.value, self.unbounded = None, None
+
+    def beats(self, value: tuple) -> bool:
+        """Whether a piece whose relaxation (an upper bound over its pieces) has ``value`` cannot change the maximum:
+        it loses strictly, or ties an unbounded maximum."""
+        return self.value is not None and (value < self.value or self.unbounded is not None and value <= self.value)
+
+    def offer(self, value: tuple, unbounded=None) -> None:
+        if self.value is None or value > self.value:
+            self.value, self.unbounded = value, unbounded
+
+
+def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budget: list[int], best: Incumbent):
     """One piece of the case split: the lexicographic maximum over the rows and ``pending`` desiderata, ``budget``
-    (a one-element list) LP solves left. It splits on a group of desiderata (`split_groups`)."""
+    (a one-element list) LP solves left. It splits on a group of desiderata (`split_groups`), pruning a piece ``best``
+    beats (`Dominated`); an unbounded leaf is offered to ``best`` (`enforce` raises it if it wins)."""
     from . import solve
     plain = [(d.alternatives[0], d.why) for d in pending if len(d.alternatives) == 1]
     choices = [d for d in pending if len(d.alternatives) > 1]
@@ -240,6 +273,9 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
             completion = complete(rows + plain, index, weights, order, pinned, choices, solution, point)
         finally:
             solve._solve_certificates.reset(token)
+        value = tuple(solution[v] for v in order if v not in pinned)
+        if best.beats(value):
+            raise Dominated()
         if completion is not None:
             if emitted is not None:
                 (certificate,) = emitted
@@ -247,14 +283,21 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
                 problems = solve.verify_certificate(certificate)
                 if problems:
                     raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
+            best.offer(value)
             return solution
         chosen = next((group for group in split_groups(choices, index, weights)
                        if not all(_holds(alternatives, point) for _, alternatives in group)), None)
     except solve.Infeasible:
         raise infeasible() from None
     except solve.Unbounded as unbounded:
+        value = (*unbounded.prefix, math.inf)
+        if best.beats(value):
+            raise Dominated() from None
         if not choices:
-            raise
+            if not unbounded.prefix:        # unbounded at its first stage: no piece beats it
+                raise
+            best.offer(value, unbounded)
+            raise Dominated() from None
         # an alternative may bound it (the union is unbounded only if every piece is): split on a group that reads a
         # variable the unbounded direction moves
         solution = None
@@ -262,22 +305,35 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
         chosen = next((group for group in groups if any(v in unbounded.ray for d, _ in group for alt in d.alternatives
                                                         for v, _ in alt.coeffs)), groups[0])
     if chosen is None:
+        best.offer(value)
         return solution
     members = [d for d, _ in chosen]
     rest = [d for d in choices if all(d is not member for member in members)]
-    best = None
+    found, dominated = None, False
     for k in range(len(members[0].alternatives)):
         try:
             result = split(rows + plain + [(d.alternatives[k], d.why) for d in members], variables, order, axis, pinned,
-                           rest, budget)
+                           rest, budget, best)
         except solve.Infeasible:
             continue
+        except Dominated:
+            dominated = True
+            continue
         key = [result[v] for v in order if v not in pinned]
-        if best is None or key > best[0]:
-            best = (key, result)
-    if best is None:
-        raise infeasible()
-    return best[1]
+        if found is None or key > found[0]:
+            found = (key, result)
+    if found is None:
+        raise Dominated() if dominated else infeasible()
+    return found[1]
+
+
+def unbeaten(unbounded: list, best) -> Exception | None:
+    """Of the pieces unbounded after their finite prefix (`solve.Unbounded.prefix`), the lexicographically largest
+    that the best bounded piece ``best`` (its stage values; None: none) does not beat strictly on that prefix: the
+    union's maximum is then unbounded. None: every such piece loses, so the union's maximum is ``best``."""
+    def beaten(error):
+        return best is not None and tuple(best[:len(error.prefix)]) > error.prefix
+    return max((e for e in unbounded if not beaten(e)), key=lambda e: (*e.prefix, math.inf), default=None)
 
 
 def _vanishing_ray(scale) -> dict[str, Fraction] | None:
