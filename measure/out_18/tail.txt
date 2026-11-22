@@ -1,0 +1,40 @@
+            # a completed node's certificate is checked here, then dropped with the others: `_certify_branches` certifies
+            # the tree of a returned solve (holding every leaf's would grow with the tree: thousands of nodes)
+            emitted = None if solve._solve_certificates.get() is None else []
+            token = solve._solve_certificates.set(emitted)
+            try:
+                solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point, what)
+                completion = complete(rows + plain, index, weights, order, pinned, choices, solution, point)
+            finally:
+                solve._solve_certificates.reset(token)
+            if completion is not None:
+                if emitted is not None:
+                    (certificate,) = emitted
+                    certificate.point = completion
+                    problems = solve.verify_certificate(certificate)
+                    if problems:
+                        raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
+                return solution
+            chosen = next((group for group in split_groups(choices, index, weights)
+                           if not all(_holds(alternatives, point) for _, alternatives in group)), None)
+        except solve.Infeasible:
+>           raise infeasible() from None
+E           tensor_engine.solve.Infeasible: [depth] no stable parameterization exists: every case of the stability and desiderata constraints is infeasible; conflicting rows: branches of push summed over depth stay within the stream's scale at init
+
+tensor_engine/desiderata.py:254: Infeasible
+=============================== warnings summary ===============================
+tests/test_tp_particle_noise.py::test_dropout_noise_orders_agree_with_the_engine
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_liveness.py::test_demand_matches_autograd[0-conv1d_same_even_dilated]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:98: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_18/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 24
+=========================== short test summary info ============================
+FAILED tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role
+=========== 1 failed, 1480 passed, 2 warnings in 1113.32s (0:18:33) ============

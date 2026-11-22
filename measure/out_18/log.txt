@@ -1,0 +1,195 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1481 items]
+
+........................................................................ [  4%]
+........................................................................ [  9%]
+........................................................................ [ 14%]
+........................................................................ [ 19%]
+........................................................................ [ 24%]
+........................................................................ [ 29%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 43%]
+........................................................................ [ 48%]
+........................................................................ [ 53%]
+........................................................................ [ 58%]
+........................................................................ [ 63%]
+........................................................................ [ 68%]
+........................................................................ [ 72%]
+........................................................................ [ 77%]
+........................................................................ [ 82%]
+........................................................................ [ 87%]
+........................................................................ [ 92%]
+........................................................................ [ 97%]
+........F................................                                [100%]--write-file-times: unexpected failures ['tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_________________ test_every_witness_row_reads_an_attains_role _________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_every_witness_row_reads_an_attains_role():
+        """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
+        positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""
+        from tests.test_claims_positivity import GRAPHS
+        from tensor_engine.model_zoo.models import dropout_attention, transformer
+        table = attainment.attains_table()
+        gaps = set()
+        for make in GRAPHS + [dropout_attention, transformer]:
+>           _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_generality_audit_lean.py:256: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/nondegeneracy.py:356: in witnesses
+    calls, builds = _capture(lambda: result.setdefault("d", run()))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/nondegeneracy.py:151: in _capture
+    calls = sc.capture(run)
+            ^^^^^^^^^^^^^^^
+tensor_engine/claims/solver_certificates.py:47: in capture
+    run()
+tensor_engine/nondegeneracy.py:356: in <lambda>
+    calls, builds = _capture(lambda: result.setdefault("d", run()))
+                                                            ^^^^^
+tests/test_generality_audit_lean.py:256: in <lambda>
+    _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2975: in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3275: in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:3847: in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4056: in _derive
+    return held(False)
+           ^^^^^^^^^^^
+tensor_engine/solve.py:4048: in held
+    return _derived_propagation(
+/usr/local/lib/python3.13/contextlib.py:85: in inner
+    return func(*args, **kwds)
+           ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6270: in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6149: in nothing_built
+    whole, _ = solved(step, Propagation())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:6139: in solved
+    result = step(assumed[id(current)][1])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4041: in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:4271: in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+tensor_engine/solve.py:4842: in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+tensor_engine/solve.py:5052: in _solve_rows
+    derivation = settle()
+                 ^^^^^^^^
+tensor_engine/solve.py:4983: in settle
+    derivation = solved()
+                 ^^^^^^^^
+tensor_engine/solve.py:4992: in solved
+    for v, x in attempt(axis).items():
+                ^^^^^^^^^^^^^
+tensor_engine/solve.py:4962: in attempt
+    return _solve_axis(rows, variables, order, axis, pins(axis), requested(axis))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2389: in _solve_axis
+    solution = _solve_axis_unlogged(rows, variables, order, axis, pinned, desiderata)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/solve.py:2482: in _solve_axis_unlogged
+    raise failure
+tensor_engine/solve.py:2466: in _solve_axis_unlogged
+    outcome = run()
+              ^^^^^
+tensor_engine/solve.py:2413: in run
+    result = _enforce(rows, variables, order, axis, pinned, desiderata)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/desiderata.py:199: in enforce
+    return split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+rows = [(-1*F[embed] + sigma[embed], 'term of F[embed]'), (F[embed], 'embed is O(1) at init'), (-1*Dshared[embed] + mu[embed]...bed changes by O(1) per step'), (F[embed] + -1*F[stack], 'term of F[stack]'), (F[stack], 'stack is O(1) at init'), ...]
+variables = [Dlocal[W_divisor], Dlocal[W_down0], Dlocal[W_down1], Dlocal[W_k0], Dlocal[W_k1], Dlocal[W_o0], ...]
+order = [sigma[embed], mu[embed], Sprop[stack], S[stack], mu[read_attn0], sigma[ln_attn0], ...]
+axis = 'depth'
+pinned = {alpha[scores0]: Fraction(0, 1), alpha[scores1]: Fraction(0, 1)}
+pending = [Desideratum(family='stability', alternatives=(L + Dshared[read_attn0] + -1*M[ln_attn0:shared] + -1*sigma[embed] + sig...n_attn0] + sigma[q_norm0], -1*M[q_norm0:prop] + sigma[q_norm0]), why='saturated change of q_norm0', frozen=False), ...]
+budget = [9999]
+
+    def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budget: list[int]):
+        """One piece of the case split: the lexicographic maximum over the rows and ``pending`` desiderata, ``budget``
+        (a one-element list) LP solves left. It splits on a group of desiderata (`split_groups`)."""
+        from . import solve
+        plain = [(d.alternatives[0], d.why) for d in pending if len(d.alternatives) == 1]
+        choices = [d for d in pending if len(d.alternatives) > 1]
+        budget[0] -= 1
+        if budget[0] < 0:
+            raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
+        point: list = []
+        what = "stability and desiderata constraints"
+        index = {v: i for i, v in enumerate(variables)}
+        weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+    
+        def infeasible() -> solve.Infeasible:
+            rows_now, pinned_now, pending_now = list(rows), dict(pinned), tuple(pending)
+            return solve.Infeasible(
+                f"no stable parameterization exists: every case of the {what} is infeasible",
+                axis=axis if isinstance(axis, str) else ray_label(axis),
+                find=lambda: solve._named_conflict(rows_now, variables, axis, pinned_now, pending_now,
+                                                   f"the case split over the {what} reported infeasible"))
+    
+        try:
+            # a completed node's certificate is checked here, then dropped with the others: `_certify_branches` certifies
+            # the tree of a returned solve (holding every leaf's would grow with the tree: thousands of nodes)
+            emitted = None if solve._solve_certificates.get() is None else []
+            token = solve._solve_certificates.set(emitted)
+            try:
+                solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point, what)
+                completion = complete(rows + plain, index, weights, order, pinned, choices, solution, point)
+            finally:
+                solve._solve_certificates.reset(token)
+            if completion is not None:
+                if emitted is not None:
+                    (certificate,) = emitted
+                    certificate.point = completion
+                    problems = solve.verify_certificate(certificate)
+                    if problems:
+                        raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
+                return solution
+            chosen = next((group for group in split_groups(choices, index, weights)
+                           if not all(_holds(alternatives, point) for _, alternatives in group)), None)
+        except solve.Infeasible:
+>           raise infeasible() from None
+E           tensor_engine.solve.Infeasible: [depth] no stable parameterization exists: every case of the stability and desiderata constraints is infeasible; conflicting rows: branches of push summed over depth stay within the stream's scale at init
+
+tensor_engine/desiderata.py:254: Infeasible
+=============================== warnings summary ===============================
+tests/test_tp_particle_noise.py::test_dropout_noise_orders_agree_with_the_engine
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_liveness.py::test_demand_matches_autograd[0-conv1d_same_even_dilated]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:98: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_18/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 24
+=========================== short test summary info ============================
+FAILED tests/test_generality_audit_lean.py::test_every_witness_row_reads_an_attains_role
+=========== 1 failed, 1480 passed, 2 warnings in 1113.32s (0:18:33) ============
