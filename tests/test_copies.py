@@ -470,16 +470,23 @@ def test_stream_change_nonconvergence_is_reported(monkeypatch):
     assert "no finite least solution" in reason and "last iterate:" in reason
 
 
-def test_centered_backward_nonconvergence_is_reported(monkeypatch):
+def test_backward_sweeps_settle_a_centered_only_stream(monkeypatch):
+    """A centered part alone takes another sweep, independent of the copy round cap."""
     graph = conformance_graph()
     stream_output = next(op.output for op in graph.ops if solve._in_stream(op))
+    stream = graph.stream_of(stream_output).name
     grad = {op.output: None for op in graph.ops}
     centered = {(stream_output, "copies"): ONE}
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    monkeypatch.setattr(solve, "_backward_sweep", lambda *args: (grad, centered, {}))
+    states = []
+
+    def sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, *args):
+        states.append(streams)
+        return grad, centered, {}
+
+    monkeypatch.setattr(solve, "_backward_sweep", sweep)
     ctx = solve._EvalContext(graph, solve.Assumptions(), {})
-    solve._backward(graph, {}, {}, ctx)
-    assert any("stream gradients did not reach a fixed point" in issue and "copies" in issue for issue in ctx.issues)
+    assert solve._backward(graph, {}, {}, ctx) == (grad, centered)
+    assert ctx.settled and states == [{}, {(stream, "copies"): ONE}]
 
 
 def test_stream_noise_nonconvergence_is_reported(monkeypatch):

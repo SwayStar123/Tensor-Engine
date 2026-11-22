@@ -6,11 +6,13 @@ A mismatch is a finding, not a failing engine: known ones are listed in
 
 Exponents are in width n (as Mono). Keys: (param_role, quantity).
 """
+from dataclasses import replace
 from fractions import Fraction
 from typing import NamedTuple
 
 from tensor_engine import Mono, Undetermined
 from tensor_engine.exponents import mono_min
+from tensor_engine.sde import matched_horizon, schedule
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 ONE = Mono()
@@ -316,6 +318,16 @@ POWER_LINES_ADAMW = {
 }
 
 
+def at_matched_horizon(transform, scale, **kwargs):
+    """``transform``'s schedule on ``scale``'s family at its own matched horizon (`sde.matched_horizon`), as the
+    papers' trajectory-matching rules read it; a schedule refused for another reason, or not reading gamma_D, as it
+    is."""
+    unasserted = schedule(transform, replace(scale, duration_exponent=None), **kwargs)
+    if (gamma := matched_horizon(unasserted.lr)) is None:
+        return unasserted
+    return schedule(transform, replace(scale, duration_exponent=gamma), **kwargs)
+
+
 def engine_iso_horizon_adamw(schedule):
     """Comparable quantities of an engine schedule, read under the fixed-eta counterfactual.
 
@@ -528,13 +540,13 @@ QIU_DEPTH = {
 
 KNOWN_DISAGREEMENTS.update({
     ("ADAMUON_LR", "hidden_over_adam_vectors"): (
-        "The engine's AdaMuon direction, Newton-Schulz of Sign(M) divided by its entrywise second moment, is flat and "
-        "full rank with O(1) entries once M holds several terms (`SIGN_FULL_RANK`, `ENTRY_MOMENTS_SPREAD`): it acts on "
-        "a fan_in input as sqrt(fan_in), so its hidden lr is n^-1/2 against the width-free lr of the Adam on the vectors; "
-        "one shared lr fixes their ratio, which holds at one width only. The 0.2 RMS alignment matches the entries' "
-        "size, not their action. Not settled: for one rank-one term per step the lifted modes saturate at ~424 near "
-        "n ~ 1e3 (`SIGN_FULL_RANK`), so asymptotically the step is rank-capped and the flat rule holds only below that "
-        "width; relu inputs deviate from it too (`SIGN_SHARED_INPUT`)."),
+        "The engine's AdaMuon direction, Newton-Schulz of Sign(M) divided by its entrywise second moment, reads flat "
+        "and full rank only under a term count growing like the fans (`FULL_RANK_GRADIENT`, stated where the counts are "
+        "undeclared): it acts on a fan_in input as sqrt(fan_in), so its hidden lr is n^-1/2 against the width-free lr of "
+        "the Adam on the vectors; one shared lr fixes their ratio, which holds at one width only. The 0.2 RMS alignment "
+        "matches the entries' size, not their action. At a fixed term count Sign(M) keeps a Theta(1) stable rank "
+        "(`SIGN_TERM_COUNT`): declared counts read rank one, flat only below an undetermined width; relu inputs deviate "
+        "from the flat rule too (`SIGN_SHARED_INPUT`)."),
     ("NORMUON_LR", "hidden_depth"): (
         "A differing assumption: the paper adopts Depth-muP (L^-1/2 branches), whose lr is L^-1/2; the engine's own "
         "depth desideratum picks L^-1 branches (`_DEPTH_DESIDERATUM`), where the hidden lr has no depth factor. Given "

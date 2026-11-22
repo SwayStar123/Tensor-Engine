@@ -2,14 +2,15 @@
 
 Each case is a normaliser over a fixed statistic of 8 entries whose input vanishes with order <= 4 (measured on the
 executed model: P(||x|| <= rho) ~ rho^k, `test_vanishing_order.order`) behind a producer that is not the delta rule
-(a gated product, a sum, a reshape, an act): the order is derived along the producers, so the gradient through the
-normaliser is refused. The control (a plain projection, Gaussian over 8 entries) stays stated only."""
+(a gated product, a sum, a reshape, an act): the order is derived along the producers, so at eps 0 (eps-free in the
+limit) the gradient through the normaliser is refused; at a positive eps (kept by the limit at order 0) it is read
+under `FIXED_EPS_PARTICLES`. The control (a plain projection, Gaussian over 8 entries) stays stated only."""
 
 import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
-from tensor_engine.assumptions import NORMALISER_TAIL
+from tensor_engine.assumptions import FIXED_EPS_PARTICLES, NORMALISER_TAIL
 from tensor_engine.primitives.norm import Orders
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.tp.kappa import first_steps
@@ -53,9 +54,9 @@ def _stages(variant: str):
     return g, x
 
 
-def build(variant: str, kind: str = "rms", clamp: bool = False) -> tuple[Graph, str]:
+def build(variant: str, kind: str = "rms", clamp: bool = False, eps: float = 0.0) -> tuple[Graph, str]:
     g, x = _stages(variant)
-    o = g.norm(x, "on", gain=False, over=(x.dims[-1],), kind=kind, clamp=clamp)
+    o = g.norm(x, "on", gain=False, over=(x.dims[-1],), kind=kind, clamp=clamp, eps=eps)
     g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
     return g, x.name
 
@@ -98,23 +99,27 @@ def test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_
     """`NORMALISER_TAIL` (a bounded input density near 0 over the 8 entries) fails here: the input is a scalar score
     times a vector, or the delta rule's first read behind an act or reshape, so ||x|| vanishes with order <= 4
     (`measured_order`: 100k first-position rows, quantile 0.1 against half of it). The gradient through the normaliser
-    is refused (`Tape.refuse_gradient`)."""
+    is refused at eps 0 (`Tape.refuse_gradient`); at eps 1e-12 it rests on `FIXED_EPS_PARTICLES` instead."""
     graph, name = build(variant, kind, clamp)
     k, se = measured_order(graph, name)
     assert k + 3 * se <= 4, (k, se)
     assert Orders(None).of(graph.tensors[name], 8) == DERIVED[variant]
     limit = limit_of(graph)
     assert _refused_by_on(limit), (limit.refusals, [s.name for _, s in limit.stated])
+    limit = limit_of(build(variant, kind, clamp, 1e-12)[0])
+    assert not _refused_by_on(limit) and ("on", FIXED_EPS_PARTICLES) in limit.stated, limit.refusals
 
 
 def test_the_control_of_independent_vectors_vanishes_fast_and_stays_stated():
     """Negative control: x = a plain projection, Gaussian over 8 entries: order > 4 measured, the
-    tail only stated, no gradient refused."""
+    tail only stated at eps 0, nothing at eps 1e-12 (eps kept, the order above the threshold), no gradient refused."""
     graph, name = build("control")
     k, se = measured_order(graph, name)
     assert k - 3 * se > 4, (k, se)
     limit = limit_of(graph)
     assert limit.refusals == [] and ("on", NORMALISER_TAIL) in limit.stated
+    limit = limit_of(build("control", eps=1e-12)[0])
+    assert limit.refusals == [] and not [s for n, s in limit.stated if n == "on"], limit.stated
 
 
 def test_the_group_upstream_of_a_gated_product_normaliser_is_refused_for_it():
@@ -126,6 +131,33 @@ def test_the_group_upstream_of_a_gated_product_normaliser_is_refused_for_it():
     assert "the gradient through it reads E ||x||^-2" in refused(found["W_v"]), found
 
 
+@pytest.mark.parametrize("eps, expected", [(0.0, float("inf")), (1e-12, 8)], ids=["eps-free", "eps"])
+def test_a_norm_over_its_whole_statistic_vanishes_like_its_input_unless_eps_free(eps, expected):
+    """|y| = |x| / sqrt(ms + eps): at eps 0 the root count (no zero), with eps ~ |x| / sqrt(eps) near 0, so an eps-free
+    norm after it reads the input's order (8: a Gaussian map of 16 dense entries into 8), not infinity."""
+    g = Graph()
+    x = g.linear(g.input("x", g.dim("in"), encoding="dense"), (g.dim("heads", width=1), g.dim("dv")), "xn")
+    inner = g.norm(x, "inner", gain=False, over=(x.dims[-1],), eps=eps)
+    o = g.norm(inner, "on", gain=False, over=(x.dims[-1],), eps=0.0)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
+    assert Orders(limit_of(g).ctx).of(inner, 8) == expected
+
+
+def test_a_layer_norm_reads_no_input_as_radial():
+    """Centring can cancel the O(|o|) bound of a radial change (a value column along the centred-out direction): behind
+    an eps-free LayerNorm the delta rule's v is refused too, which an RMS norm admits (`test_tp_kappa`)."""
+    g = Graph()
+    heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o")
+    o = g.norm(o, "on", gain=False, over=(dv,), kind="layer", eps=0.0)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
+    limit = limit_of(g)
+    refused = [why for node in limit.values.values() for why in node.grad_refused if why.startswith("on@0: ")]
+    assert refused and not any("(via " in why for why in refused), refused     # refused through the norm, v included
+
+
 def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():
     """A Gaussian matrix over a fixed fan-in of 4 Gaussian entries into 8 outputs: P(|Wx| <= rho) ~ rho^4 (|x| over 4
     entries, not the 8 outputs'), measured on the executed model; derived 4, so the gradient through the norm is
@@ -134,7 +166,7 @@ def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():
     heads, four, dv = g.dim("heads", width=1), g.dim("four"), g.dim("dv")
     x = g.linear(g.input("x", g.dim("in"), encoding="dense"), (heads, four), "W_x")
     y = g.linear(x, dv, "xn", over=(four,))
-    o = g.norm(y, "on", gain=False, over=(dv,))
+    o = g.norm(y, "on", gain=False, over=(dv,), eps=0.0)
     g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
     base = {**BASE, "four": 4, "hv_out": 32}
     d = derive_for(g, ADAM)

@@ -22,7 +22,7 @@ from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint, parameterize
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
                                        TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions, Coherence)
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import (lookup_mlp, multi_stream, prenorm_attention_block, prenorm_mlp_stack,
@@ -33,7 +33,7 @@ from tensor_engine.rules import sum_gains
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums, derived_factor
 from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES, conformance_graph as delta_rule_graph
-from tensor_engine.primitives.depth_read import UNCORRELATED, attnres_graph, source_keys
+from tensor_engine.primitives.depth_read import attnres_graph, source_keys
 from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES
 from tensor_engine.assumptions import ALIGNED_MEMBERS
 from tensor_engine.primitives.hyper_residual import FIXED_MIXING, conformance_graph as hyper_graph
@@ -47,6 +47,7 @@ from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_gra
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import NORMALIZED_EPS
 from tests.cached import cache, copied
+from tests.known_misses import listed
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
@@ -630,46 +631,9 @@ def readings(length, axis: str) -> list[float]:
     return [max(float(term.get(axis)) for term in sum_gains(length, how)) for how in Coherence]
 
 
-# Slopes off their exponent beyond the seed-set band: label -> the offset measured on held-out seed sets (seed sets
-# SETS .. 2 SETS - 1: `_gated(case, SETS)`), a finding (`FINDING`). (case, MODEL): the standard model's slope off K / 2
-# (the terms' partial sums at these sizes); (case, format, rounding): an error slope off the model's (stochastic
-# rounding of positive sums, the route normaliser's every format).
-OFFSETS = {
-    (('attend', 'probability gradient'), 'model'): Mean(-0.035, 0.00679, 7),
-    (('attend', 'values'), 'model'): Mean(-0.0502, 0.00244, 7),
-    (('contract', 'query gradient'), 'model'): Mean(-0.0569, 0.00352, 7),
-    (('depth_read', 'denominator'), 'model'): Mean(-0.0232, 0.00389, 7),
-    (('depth_read', 'denominator'), 'gain'): Mean(-0.0358, 0.00647, 7),
-    (('grouped', 'input gradient'), 'model'): Mean(-0.0303, 0.00647, 7),
-    (('lerp', 'weight gradient'), 'model'): Mean(-0.0129, 0.00245, 7),
-    (('lerp', 'weight gradient'), 'fp32', 'nearest'): Mean(-0.0181, 0.00237, 7),
-    (('linear', 'forward'), 'model'): Mean(-0.0243, 0.00383, 7),
-    (('linear', 'row gradient', 'batch'), 'model'): Mean(-0.0371, 0.00323, 7),
-    (('norm', 'mean square'), 'model'): Mean(-0.0429, 0.000975, 7),
-    (('norm', 'mean square'), 'gain'): Mean(-0.0366, 0.000931, 7),
-    (('norm', 'weight gradient'), 'model'): Mean(-0.0207, 0.00343, 7),
-    (('pool', 'denominator'), 'model'): Mean(-0.0336, 0.000885, 7),
-    (('pool', 'denominator'), 'fp16', 'stochastic'): Mean(0.0167, 0.00223, 7),
-    (('pool', 'denominator'), 'gain'): Mean(-0.0528, 0.00171, 7),
-    (('position_reduce', 'reduction'), 'model'): Mean(-0.0132, 0.002, 7),
-    (('residual', 'depth gradient'), 'model'): Mean(0.019, 0.00288, 7),
-    (('residual', 'depth'), 'model'): Mean(-0.0393, 0.00329, 7),
-    (('route', 'normaliser'), 'model'): Mean(-0.0939, 8.92e-05, 7),
-    (('route', 'normaliser'), 'fp16', 'nearest'): Mean(0.0393, 0.00583, 7),
-    (('route', 'normaliser'), 'fp16', 'stochastic'): Mean(0.0323, 0.00326, 7),
-    (('route', 'normaliser'), 'fp32', 'nearest'): Mean(0.0278, 0.00382, 7),
-    (('route', 'normaliser'), 'gain'): Mean(-0.00028, 4.73e-05, 7),
-    (('sink_softmax', 'denominator'), 'model'): Mean(-0.0177, 0.000377, 7),
-    (('sink_softmax', 'weight gradient'), 'model'): Mean(-0.029, 0.00299, 7),
-    (('sink_softmax', 'weighted gradient'), 'model'): Mean(-0.0465, 0.00488, 7),
-    (('softmax', 'denominator'), 'model'): Mean(-0.0183, 0.000717, 7),
-    (('softmax', 'denominator'), 'fp16', 'stochastic'): Mean(0.0177, 0.00291, 7),
-    (('softmax', 'denominator'), 'gain'): Mean(-0.0318, 0.000938, 7),
-    (('softmax', 'weighted gradient'), 'model'): Mean(-0.0602, 0.00464, 7),
-    ('stream', Fraction(1), 'forward'): Mean(0.0242, 0.00185, 7),
-    ('stream', Fraction(1), 'backward'): Mean(0.025, 0.00143, 7),
-    ('squares', 'stochastic'): Mean(-0.0714, 0.00474, 7),
-}
+# label -> the offset of a slope off its exponent beyond the seed-set band, measured on held-out seed sets SETS ..
+# 2 SETS - 1 (`_gated(case, SETS)`): `tests/known_misses.py`
+OFFSETS = listed("precision offsets")
 
 
 def assert_slope(sizes, curves, expected: float, competing=(), label=None) -> Mean:
@@ -768,12 +732,12 @@ HAND = {
         ("branch gradient", ONE, ONE, TR)]),
     "depth_read": ("depth_read", attnres_graph, "read_attn0", "training", [
         ("key mean square", W, W, STRUCTURAL), ("logits", W, W, TR), ("denominator", L, L, STRUCTURAL),
-        ("mixture", L, L, (UNCORRELATED,) + TR), ("mixing-weight gradient", W, W, TR),
+        ("mixture", L, ONE, TR), ("mixing-weight gradient", W, W, TR),
         ("weighted gradient", L, L, TR), ("key radial gradient", W, W, TR),
         ("weight gradient", B + L, B / 2 + L, TR)]),
     "depth_read-init": ("depth_read", attnres_graph, "read_attn0", "init", [
         ("key mean square", W, W, STRUCTURAL), ("logits", W, W, TR), ("denominator", L, L, STRUCTURAL),
-        ("mixture", L, L, (UNCORRELATED,) + TR), ("mixing-weight gradient", W, W / 2, STRUCTURAL),
+        ("mixture", L, ONE, TR), ("mixing-weight gradient", W, W / 2, STRUCTURAL),
         ("weighted gradient", L, L / 2, STRUCTURAL), ("key radial gradient", W, W / 2, STRUCTURAL),
         ("weight gradient", B + L, (B + L) / 2, STRUCTURAL)]),
     "depth_push": ("depth_push", attnres_graph, "push", "training", [("stack gradient", L, L, TR)]),
@@ -821,8 +785,8 @@ def test_declared_sums_by_hand(case):
       training); the mixing's and the write's g x over the d features (K in training).
     * depth_read (zero, trainable query; n = L stack sources): the keys' mean square over d (squares, K); the logits
       over d, the trainable query read aligned; the softmax denominator over the L sources (positive, K); the mixture,
-      the trained output (the sources' scale) over a term (1/L of a source) gives L (uncorrelated sources at init:
-      K / 2); backward g . v_s over d, sum_s alpha_s dalpha_s over L, the keys' radial projection over d (K in
+      the stack's state over L, over its largest term (the embedding's, 1/L of the state the embedding sets: the block
+      sums start at L^-1) gives 1; backward g . v_s over d, sum_s alpha_s dalpha_s over L, the keys' radial projection over d (K in
       training, K / 2 at init); the query's gradient over B uses x L sources: all independent at init ((B L)^(1/2)),
       aligned within a use in training (B^(1/2) L).
     * depth_push: an entry's gradient sums the reads of the L later blocks (K in training, K / 2 at init).
@@ -1079,9 +1043,12 @@ def test_declared_lengths_and_gains():
       weighted gradient at the training scale: aligned, c. The positional bias's slot j sums the logits' gradients
       at its slot of the B x T / r blocks (uses fixed): K = B c^-1, independent blocks (P_eff = positions / r = K / B):
       (B c^-1)^1/2.
-    - grouped W_q (broadcast, fan-in n, G members of head_dim fixed): forward n (aligned as a linear's); the input
-      gradient sums G x head_dim terms, aligned over the members (`ALIGNED_MEMBERS`): G; the weight gradient sums the B
-      positions (uses fixed): B^1/2. The batched W_block's input gradient sums its fixed fan-out only: K = gain = 1.
+    - grouped W_q (broadcast, fan-in n, G members of head_dim fixed): the stacked (G head_dim x n) matrix's crossed
+      fans give its init min(G^1/2 n^-1, n^-1/2), its trained output 1 on an O(1) input: forward over n terms, gain
+      1 - sigma = max(G^-1/2 n, n^1/2) (n along width alone); the input gradient sums G x head_dim terms, aligned over
+      the members (`ALIGNED_MEMBERS`), of a trained O(1) gradient: gain -sigma - 0 + 0 = max(G^1/2, G n^-1/2) (G along
+      groups alone); the weight gradient sums the B positions (uses fixed): B^1/2. The batched W_block's input
+      gradient sums its fixed fan-out only: K = gain = 1.
     - routed experts (top-1 of n, `Graph.route`): a member's output gradient is nonzero at its selected positions
       only. expert_up's input gradient sums n x ff terms of which ff = n are nonzero: K = n; the backward rule's
       aligned sum over the active member, (k + N) / 2 + ... = n over the RMS over all members, is n - n/2 over the
@@ -1120,8 +1087,9 @@ def test_declared_lengths_and_gains():
     assert sums("pooled", "pooled") == {"denominator": (c, c, ()), "pooled values": (c, c, (SPREAD_POOLING, trained)),
                                         "weighted gradient": (c, c, (trained,)),
                                         "weight gradient": (b - c, (b - c) * half, ())}
-    assert sums("grouped", "W_q") == {"forward": (n, n, (trained,)),
-                                      "input gradient": (groups, groups, (trained, ALIGNED_MEMBERS)),
+    assert sums("grouped", "W_q") == {"forward": (n, mono_max((n - groups * half, n * half)), (trained,)),
+                                      "input gradient": (groups, mono_max((groups * half, groups - n * half)),
+                                                         (trained, ALIGNED_MEMBERS)),
                                       "weight gradient": (b, b * half, ())}
     assert sums("grouped", "W_block")["input gradient"] == (Mono(), Mono(), (trained,))
 
@@ -1253,16 +1221,8 @@ def _offset(label, mean, expected) -> list[str]:
     return misses({label: mean}, {label: expected}, recorded(label))
 
 
-# Labels whose offset sits at the band's edge: the held-out seed sets (`OFFSETS`) and the gated ones disagree on whether
-# it is beyond the band, so a recorded offset goes stale or an unrecorded one is seen (`FINDING`): gated in
-# `test_band_edge_offset` only
-BAND_EDGE = {(("attend", "probability gradient"), MODEL), (("depth_read", "denominator"), MODEL),
-             (("expand", "copies gradient"), MODEL), (("grouped", "input gradient"), MODEL),
-             (("lerp", "weight gradient"), MODEL), (("linear", "forward"), MODEL), (("pool", "pooled values"), MODEL),
-             (("position_reduce", "reduction"), MODEL), (("residual", "depth gradient"), MODEL),
-             (("depth_read", "denominator"), "fp16", "stochastic"), (("lerp", "weight gradient"), "fp32", "nearest"),
-             (("norm", "mean square"), "fp16", "nearest"), (("norm", "mean square"), "fp16", "stochastic"),
-             (("pool", "denominator"), "fp16", "stochastic"), (("sink_softmax", "denominator"), "fp16", "stochastic")}
+# labels at the band's edge, gated in `test_band_edge_offset` only: `tests/known_misses.py`
+BAND_EDGE = listed("precision band edge")
 
 
 @pytest.mark.slow
@@ -1468,11 +1428,16 @@ def test_nearest_departs_early_for_terms_near_zero():
     assert_slope(lengths, errors[True], error_e, [worst_e], ("squares", "stochastic"))
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"0.0288 > u sqrt(K) = 0.0221 at K = 2048 ({FINDING})")
-def test_nearest_error_stays_under_the_rms_bound_at_2048_terms():
-    k = 2048
+@pytest.mark.parametrize("k", [2048])
+def test_nearest_error_within_the_rms_bound(k):
+    """Round to nearest's fp16 error of ``k`` Gaussian squares within u sqrt(k); a listed K (`tests/known_misses.py`)
+    is a strict expected miss (`expected_miss`)."""
     terms = torch.randn(ROWS, k, dtype=torch.float64, generator=torch.Generator().manual_seed(k)) ** 2
-    assert relative_rms_error(terms, torch.float16, False) <= float(FP16.unit_roundoff) * k ** 0.5
+    error, bound = relative_rms_error(terms, torch.float16, False), float(FP16.unit_roundoff) * k ** 0.5
+    missed = [f"{error:.3g} > u sqrt(K) = {bound:.3g}"] if error > bound else []
+    if k in listed("precision nearest squares rms bound"):
+        expected_miss(missed, f"K = {k}")
+    assert not missed
 
 
 def test_cancellation_beyond_independent_is_rejected(monkeypatch):

@@ -132,33 +132,64 @@ theorem catExec_size {ds : List (ℝ → ℕ)} {od : ℝ → ℕ} {σ : ∀ N, F
 
 /-! ### `depth_push` -/
 
-/-- The engine's `depth_push` exponent: the stack's, the pushed entry required within it componentwise. -/
-theorem depthPush_rule {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
-    (hk : op.kind = "depth_push") (hng : pretrainedShape p = false) {x y m : Exp}
-    (h : (forwardNode op inputs p ctx).rule [x, y] = some m) : m = x ∧ ∀ z, get y z ≤ get x z := by
+/-- The engine's `depth_push` exponent: the stack's (claims.RESIDUAL_FORWARD's stream term), the pushed entry required
+    within it summed over the op's depth as a residual's branches: coherently where depth-tied (`sumGains δ "aligned"`,
+    a term of value `val δ ≥ 0`), else as claims.RESIDUAL_DEPTH_BOUND's CLT sum (`δ / 2`). -/
+theorem depthPush_rule (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
+    (hk : op.kind = "depth_push") (hng : pretrainedShape p = false) {δ : Exp} (hδ : op.depth = some δ)
+    (hδ0 : 0 ≤ val A r δ) {x y m : Exp} (h : (forwardNode op inputs p ctx).rule [x, y] = some m) :
+    val A r m = val A r x ∧ val A r y ≤ val A r x := by
   obtain ⟨ts, eff, hrun, hreq, hmax⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  simp [forwardPrim, hk, nth, need, Gen.forwardRules] at hrun
-  have hr : StateT.run (requireLe (y.sub x) one) ({} : Effects) = .ok ((), { requires := [(y.sub x, one)] }) := rfl
-  rw [hr] at hrun
-  simp only [Functor.map, Except.map, Except.ok.injEq, Prod.mk.injEq] at hrun
-  obtain ⟨rfl, rfl⟩ := hrun
-  simp only [maxList, List.foldl_nil, Option.some.injEq] at hmax
-  refine ⟨hmax.symm, fun z => ?_⟩
-  have := (le_true_iff _ _).mp (hreq (y.sub x, one) (by simp)) z
-  simp only [get_sub, get_one] at this
-  linarith
+  set t := (one.add δ).add (if (-1 / 2 : ℚ) = 1 then smul 0 δ else smul (-1 / 2) (smul 0 δ))
+  set gs := prune [t, one.add (smul 2⁻¹ δ)]
+  have hgs : sumGains δ "aligned" = pure gs := by
+    simp [gs, t, sumGains, effectiveCount, Claim.value, EQUICORRELATED_SUM, Claim.exponent, Claim.termValue]
+  obtain ⟨u, hu, hdom⟩ := prune_dominates [t, one.add (smul 2⁻¹ δ)] t (by simp)
+  have hne : ¬ ∀ z, z ∉ gs := fun h => h u hu
+  have hu0 : val A r δ ≤ val A r u := by
+    have := val_mono A r hr hdom
+    norm_num [t] at this
+    exact this
+  have hall := hrun
+  simp [forwardPrim, hk, Gen.forwardRules, RuleSet.runForward, eval, hδ, nth, need, holds, Env.attr,
+    Claim.exponent, Claim.termValue, RESIDUAL_FORWARD, RESIDUAL_DEPTH_BOUND, hgs, claimTerms, combinations] at hall
+  -- the residual's depth bound: coherent where the writes are depth-tied, else claims.RESIDUAL_DEPTH_BOUND (CLT)
+  by_cases ht : op.outputName ∈ ctx.assumptions.depthTied
+  · set req := List.map (fun z => z.sub x) (List.flatMap (fun z => [z.add y]) (List.map one.add gs))
+    have hq := requireAll_run one req {}
+    simp only [StateT.run] at hq
+    simp [ht, hne, StateT.run, pure, StateT.pure, Except.pure, StateT.map, bind, StateT.bind, Except.bind,
+      Functor.map, Except.map, hq, req] at hall
+    obtain ⟨rfl, rfl⟩ := hall
+    simp only [maxList, List.foldl_nil, Option.some.injEq] at hmax
+    subst hmax
+    have hle := val_mono A r hr ((le_true_iff _ _).mp
+      (hreq (((one.add u).add y).sub x, one) (by simp [req]; exact ⟨u, hu, rfl⟩)))
+    simp only [val_sub, val_add, val_one] at hle
+    exact ⟨by simp, by linarith⟩
+  · set req := [(((one.add one).add (smul 2⁻¹ δ)).add y).add (if (-1 : ℚ) = 1 then x else smul (-1) x)]
+    have hq := requireAll_run one req {}
+    simp only [StateT.run] at hq
+    simp [ht, StateT.run, pure, StateT.pure, Except.pure, StateT.map, bind, StateT.bind, Except.bind,
+      Functor.map, Except.map, hq, req] at hall
+    obtain ⟨rfl, rfl⟩ := hall
+    simp only [maxList, List.foldl_nil, Option.some.injEq] at hmax
+    subst hmax
+    have hle := val_mono A r hr ((le_true_iff _ _).mp (hreq (req.head!, one) (by simp [req])))
+    norm_num [req, val_sub, val_add, val_one, val_smul] at hle
+    exact ⟨by simp, by linarith⟩
 
 /-- **`depth_push` is sound at init** (`Pre.depthPushAppend`): the executed concatenation's mean square is the
     size-weighted mean of the stack's and the entry's (`mul_avg_catExec`), the entry's exponent within the stack's (the
-    rule's requirement) and the stack at least `L` times the entry's size: the output holds the stack's exponent (the
-    engine's) with hi = max(hi_stack, hi_entry), lo = L/(L+1) lo_stack, beyond the inputs' thresholds and `N0`. No law;
-    the inputs' sources. -/
+    rule's requirement, for a depth of value `≥ 0`) and the stack at least `L` times the entry's size: the output
+    holds the stack's exponent (the engine's) with hi = max(hi_stack, hi_entry), lo = L/(L+1) lo_stack, beyond the
+    inputs' thresholds and `N0`. No law; the inputs' sources. -/
 theorem depthPush_kindSound (L N0 : ℝ) : KindSound "depth_push" (Pre.depthPushAppend L N0 (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hk
-      ⟨ds, de, vs, ve, σ, hdims, hvals, hσ, hex, hκ, hlaw, hng, hL, hsz⟩ cs c hcs _ hc
+      ⟨ds, de, vs, ve, σ, hdims, hvals, hσ, hex, hκ, hlaw, hng, hL, hsz, δ, hδ, hδ0⟩ cs c hcs _ hc
   obtain ⟨cs', ce, e, rfl, h1, h2, hrule, -, rfl⟩ := certify_two hdims hvals hcs hc
-  obtain ⟨rfl, hle⟩ := depthPush_rule hk hng hrule
+  obtain ⟨hval, hle⟩ := depthPush_rule hr hk hng hδ hδ0 hrule
   have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) =
       fun N ω => catExec [ds, de] od σ N ω [vs N ω, ve N ω] := by
     funext N ω
@@ -201,7 +232,7 @@ theorem depthPush_kindSound (L N0 : ℝ) : KindSound "depth_push" (Pre.depthPush
           rw [Real.norm_of_nonneg (ms_nonneg _ _)]
           exact hle_ms N ω)
     refine ⟨fun N hN hN0 => iz N hN (hN0se N hN0).1.1 (hN0se N hN0).1.2, ?_⟩
-    simp only [Holds, Cert.of, hκ, pushκ]
+    simp only [Holds, Cert.of, hκ, pushκ, hval]
     refine ⟨fun l hl => ?_, fun N hN hN0 => ?_⟩
     · obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp hl
       exact mul_pos (div_pos hL (by linarith)) (hcs1.1 l0 hl0)
@@ -215,7 +246,7 @@ theorem depthPush_kindSound (L N0 : ℝ) : KindSound "depth_push" (Pre.depthPush
         integral_add ((is N hN hNs).const_mul _) ((ie N hN hNe).const_mul _), integral_const_mul, integral_const_mul]
     have hP : 0 < N ^ (2 * val A r cs'.exp) := Real.rpow_pos_of_pos (by linarith) _
     have hPe : N ^ (2 * val A r ce.exp) ≤ N ^ (2 * val A r cs'.exp) :=
-      Real.rpow_le_rpow_of_exponent_le hN (by linarith [val_mono A r hr hle])
+      Real.rpow_le_rpow_of_exponent_le hN (by linarith)
     have hs := hcs1.2 N hN hNs
     have he := hce1.2 N hN hNe
     have hhie := hce1.hi_nonneg (ems_nonneg μ de ve)

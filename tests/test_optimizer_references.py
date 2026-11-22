@@ -43,7 +43,7 @@ def _one(values):
 
 
 def _schedule(optimizer):
-    result = schedule(optimizer.transform, SCALE)
+    result = ref.at_matched_horizon(optimizer.transform, SCALE)
     return {quantity: getattr(result, quantity) for quantity in QUANTITIES}
 
 
@@ -184,7 +184,7 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     bst = {"batch": Fraction(2, 3), "tokens": Fraction(1)}   # the paper's BS ~ T^2/3
     paper = ref.SCG_BATCH["one_minus_beta1"]
     assert paper.at(bst) == 0                                  # alpha constant at the BST point (main:365)
-    slow = schedule(Elementwise(damped=False, memory_class="slow"), SCALE)
+    slow = ref.at_matched_horizon(Elementwise(damped=False, memory_class="slow"), SCALE)
     slow_sign = _scg_engine(slow)
     assert slow_sign["one_minus_beta1"].at(bst) == -slow.steps.at(bst) != paper.at(bst)   # the slow clock, 1 / steps
     _compare("SCG_BATCH", slow_sign)
@@ -193,7 +193,8 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     _compare("READER_SCG_BATCH_FAMILY", {"lr": (slow.one_minus_beta1, slow.lr), "one_minus_beta1": slow.one_minus_beta1,
                                          "weight_decay": slow.weight_decay})
 
-    lion, muon = (_scg_engine(schedule(transform, SCALE)) for transform in (LION.transform, MUON.transform))
+    lion, muon = (_scg_engine(ref.at_matched_horizon(transform, SCALE))
+                  for transform in (LION.transform, MUON.transform))
     _compare("SCG_BATCH_LION", lion, "SCG_BATCH")     # Lion's monotone sign readout derives its response
     assert isinstance(muon["fw_stepsize"], Undetermined)
     assert "fixed-beta stationary response" in muon["fw_stepsize"].reason   # the quintic is not monotone: A10
@@ -205,7 +206,7 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
         assert lion["one_minus_beta1"].at(off) != paper.at(off)    # and off it, in two directions
 
     for transform in (Orthogonal(memory_class="slow"), Dual(kind="spectral", memory_class="slow")):
-        slow_muon = _scg_engine(schedule(transform_rule_data(transform), SCALE))
+        slow_muon = _scg_engine(ref.at_matched_horizon(transform_rule_data(transform), SCALE))
         assert slow_muon == slow_sign                 # the executed beta1 filter is accepted: derived like sign's
         _compare("SCG_BATCH", slow_muon)
 
@@ -222,7 +223,8 @@ def test_normalised_ema_lr_against_p16():
         memory = MemoryClass.FIXED if gamma == 0 else MemoryClass.SLOW
         data = transform_rule_data(replace(P16_READOUTS[readout], memory_class=memory),
                                    memory_clocks=MemoryClocks(clock, clock))
-        engine[(readout, gamma)] = schedule(data, TrainingScale.weak_force()).lr
+        scale = TrainingScale.noise_dominated(duration_exponent=None)
+        engine[(readout, gamma)] = ref.at_matched_horizon(data, scale).lr
     _compare("P16_NORMALISED_EMA_LR", engine)
 
 

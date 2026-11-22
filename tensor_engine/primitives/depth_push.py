@@ -4,34 +4,40 @@ The stream update of a depth stack (`depth_stack`): where a residual adds a bloc
 writes the block's own sum (e.g. the sum of its sublayers' outputs) as a new entry, which every later read of the stack
 mixes. A fixed shift into a new slot: the executor needs no layer index (it concatenates along the entries axis).
 
-Each entry is one block's sum, so the stack's scale stays its entries' (a push is required to stay within it). The
-stack's change per step is that of its uniform mixture over the entries (`depth_stack`): this op adds the change of
-the n blocks' sums, each 1/n of the mixture (claims.depthmix_uniform_weights), summed over the blocks as a residual
-sums its branches (`rules.depth_coherence`). The pushed sum's gradient is the stack's (an entry's: the sum over every
-later read of the stack, `solve._repeated_reads`, reaching this op through the stream's single gradient).
+The stack's state is the sum of its entries, a residual stream with factor 1 (`depth_stack`; a read at a zero query
+is that sum over n, claims.DEPTHMIX_UNIFORM_WEIGHTS). So a push has a residual's rules (`residual.summed_forward`,
+`residual.grown_response`): at init the entries, uncorrelated (`UNCORRELATED`), add as a CLT sum that must stay within
+the stack's start; per step their changes add with each channel's depth coherence (`rules.depth_coherence`), and a
+stack change acted on by the blocks' grown maps compounds through them. The pushed sum's gradient is the stack's (an
+entry's: the sum over every later read of the stack, `solve._repeated_reads`, reaching this op through the stream's
+single gradient).
 """
 from __future__ import annotations
 
-from .. import provenance, rulelang
+from .. import provenance, rules, rulelang
 from ..assumptions import Stated
 from ..capture import join_scaled, leading_indices
-from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from ..rulelang import G, Cat, Change, Do, Input, Need, Require, Str, Sub, Sum, SumGains, Var
+from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
-from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, DepthShare, Primitive, Sums, backward_sum,
+from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, backward_sum,
                    gradient_formed, own_sum, same_axes)
 from .dependence import Gather
-from .depth_stack import DepthStack, _count_key, stack_start, uniform_weight
+from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
+from .residual import GROWN_RESPONSE_READ, grown_response, summed_forward, summed_share
 
-STACK, ENTRY, DEPTH = Input(0), Input(1), Need(Var("stack_depth"), "the stream's depth")
+STACK, ENTRY, DEPTH = Input(0), Input(1), Attr("depth")         # the stack's blocks (`Primitive.depth_rules`)
+PUSHED = dict(stream=STACK, factor=ONE_, depth=DEPTH, branch=ENTRY)     # the stack's start plus the entries over depth
 
-SMALLER_ENTRIES = Stated(
-    "depth entries below the first",
-    "the pushed entries e sit below the stack's first entry x on some ray (e.g. no norm after a read, a multiplier on "
-    "the pushed sums): a zero-query read of n entries is then max(x / n, e n^-1/2), the rules read x n^-1/2, so the "
-    "reads, the norms after them and the gradients through them may be under-stated (not derived)")
+UNCORRELATED = Stated(
+    "uncorrelated depth sources",
+    "at init the entries pushed to a depth stack are pairwise uncorrelated and uncorrelated with its start: each "
+    "block's sum ends in its own block's independently initialised zero-mean random map and the start (an embedding) "
+    "is independent of them, so the stack's state (their sum) is a CLT sum (claims.RESIDUAL_FORWARD) and a read at a "
+    "zero query, that state over n, is its start's scale over n (a random query's read: `depth_read.RANDOM_QUERY`). "
+    "Entries written by no independent random map (a zero-initialised last map, a shared component) are read as the "
+    "depth-tied writes of a residual")
 
 
 class DepthPush(Gather, Primitive):
@@ -68,7 +74,7 @@ class DepthPush(Gather, Primitive):
         if start.kind != DepthStack.kind:
             raise ValueError(f"{name}: depth_push needs a depth stack (graph.depth_stack), not {stack.name}")
         graph._same(stack, entry)
-        return graph._op(DepthPush.kind, (stack, entry), stack.dims, name)
+        return graph._op(DepthPush.kind, (stack, entry), stack.dims, name, depth=stack_depth(stack))
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
@@ -80,43 +86,37 @@ class DepthPush(Gather, Primitive):
         return scales[op.inputs[1].name]
 
     def capture_write_inputs(self, op, laws, scales):
-        return self.capture_inputs(op, laws, scales)
+        return (1,)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "depth_push",
-        # the stack's scale is its entries' (the start's): the representative block reads it before this push
-        forward=Do(Require(Sub(ENTRY, STACK), "{name}: the pushed entry stays within the stack's entry scale"), STACK),
-        # the n blocks' sums, each 1/n of the mixture, summed over the blocks with the channel's depth coherence
-        delta=Cat(Change(0), Sum(Change(1), SumGains(DEPTH, Str("depth_how")), uniform_weight(DEPTH))),
+        # the start plus the entries over depth, as a residual's stream plus its branches; a read's re-weighting of the
+        # init entries is its own change rule's, at the queries' actual logit change (`depth_read.DELTA`)
+        forward=summed_forward(PUSHED),
+        # the entries' changes summed over the blocks with each channel's depth coherence; a stack change acted on by
+        # the blocks' grown maps compounds through them (`residual.grown_response`)
+        delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),
+                  Cat(Change(0), If(GROWN_RESPONSE_READ, grown_response(Change(1), DEPTH),
+                                    Sum(Ref("over_depth"), Change(1))))),
         backward=(G, G))                    # the stack's gradient, and the new entry's (an entry's: the stack's)
     claims = rule_set.claims()
 
     def depth_share(self, op, derivation):
-        """The n entries as the rules hold them (`Primitive.depth_rules`): no sum at init (each its own slot), per step the
-        uniform mixture's change summed coherently. One entry's share whatever the depth: a push fades only with its entry."""
-        stack, entry = op.inputs
-        forward = derivation.forward
-        each_change = derivation.delta[entry.name]
-        required, changes = self.depth_rules(op, derivation, [None, each_change])
-        (init,) = required
-        return DepthShare(stack, (entry,), forward[entry.name], each_change, init + forward[stack.name],
-                          mono_max(changes) if changes else None,
-                          "no sum: each entry its own slot of the stack, the forward rule",
-                          "the uniform mixture's change, each entry 1/n summed coherently, "
-                          "claims.DEPTHMIX_UNIFORM_WEIGHTS and claims.RESIDUAL_DEPTH_SUMS (2)")
+        return summed_share(self, op, derivation)
+
+    def own_stated(self, op, assumptions=None):
+        """`UNCORRELATED` behind the entries' CLT sum, unless they are depth-tied (read coherently)."""
+        tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
+        return super().own_stated(op, assumptions) + (() if tied else (UNCORRELATED,))
 
     def carried(self, op):
         return op.inputs
 
-    def upstream_stated(self, op, d, optimizer):
-        """`SMALLER_ENTRIES` where the pushed entry is below the stack on some ray."""
-        from ..solve import above_somewhere       # cycle: solve imports the primitives
-        stack, entry = (d.forward[t.name] for t in op.inputs)
-        return (SMALLER_ENTRIES,) if above_somewhere(stack, entry) else ()
-
     def dependence(self, op):
-        return Dependence()     # the stack and the entry in their own slots: the mean of their second moments
+        # the state the engine reads, the stack plus the entry (claims.RESIDUAL_FORWARD): provenance checks their cross
+        # moment; the executed concatenation's RMS (`predict`) needs none, so `GraphModel` skipping it is exact
+        return Dependence(((0, 1),), sum=True)
 
     def own_gains(self, op):
         return own_sum(MOVES_COORDINATES)

@@ -26,7 +26,8 @@ from tensor_engine.primitives.base import BUFFERS_DIFFER, IDENTICAL_PART, identi
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
 from tests import slope_null
-from tests.slope_null import SEEDS_PER_SET, SETS, Mean
+from tests.known_misses import listed
+from tests.slope_null import SEEDS_PER_SET, SETS
 
 HALF = Mono.of(depth="-1/2")
 ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
@@ -560,9 +561,9 @@ def _forward_curves(alpha, tied, first=0):
     return [forward_sum(alpha, tied, SEEDS_PER_SET, SEEDS_PER_SET * k) for k in range(first, first + SETS)]
 
 
-# the tied stack's last slope (L = 16 .. 32) off its exponent beyond the band, measured on held-out seed sets SETS ..
-# 2 SETS - 1 (`_forward_curves(alpha, True, SETS)`; `slope_null.FINDING`)
-FORWARD_OFFSETS = {("-1", True): Mean(0.0063, 0.00092, 7), ("-1/2", True): Mean(0.046, 0.0063, 7)}
+# the tied stack's last slope (L = 16 .. 32) off its exponent beyond the band, measured on held-out seed sets
+# (`_forward_curves(alpha, True, SETS)`): `tests/known_misses.py`
+FORWARD_OFFSETS = listed("depth tied forward offsets")
 
 
 @pytest.mark.slow

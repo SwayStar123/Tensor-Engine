@@ -2,7 +2,6 @@
 known by construction, role matching between small models, and the exported kappas' refusals and exposures (kappa's own
 checks: `tests/test_tp_kappa.py`)."""
 from fractions import Fraction
-import re
 
 import pytest
 import torch
@@ -557,7 +556,7 @@ def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     refused = Undetermined("refused for the test")
     gen = torch.Generator().manual_seed(0)
     replicas = 1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)
-    sides = [FirstStep(2.0, 0.1, 1.0, 0.05, 2.0, 0.01, 0.0, 0.0, 0.5, (), 0.0, tuple(range(16)), 8, x,
+    sides = [FirstStep(2.0, 0.1, 1.0, 0.05, 0.1, 2.0, 0.1, 0.1, 0.01, 0.0, 0.5, (), 0.0, tuple(range(16)), 8, x,
                        torch.zeros(16, 3, dtype=torch.float64))
              for x in (replicas, replicas * (1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)))]
     calls = iter(sides)
@@ -635,7 +634,8 @@ def test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_eve
 
 def test_a_zero_initialised_group_read_through_tanh_reports_every_group():
     """Z zero-initialised, read through tanh: architecture_part reports every group, never raising. W_in and W_out (the
-    readout after tanh(0) = 0) have a zero first step; Z's moves the logits, its kappa unresolved by 2 replicas."""
+    readout after tanh(0) = 0) have a zero first step; Z's moves the logits through tanh, off any sphere and not
+    affinely, so its kappa refuses the finite-K readout term (`kappa._radial`)."""
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
@@ -646,7 +646,6 @@ def test_a_zero_initialised_group_read_through_tanh_reports_every_group():
     assert part.groups["W_out"].first_step == flat
     assert part.groups["W_in"].first_step == flat
     assert isinstance(part.groups["Z"].first_step, Undetermined)
-    assert re.match(r"no quadratic optimum along its first step \(E\[a\]|kappa \S+ is within its error bound",
-                    part.groups["Z"].first_step.reason)
+    assert "neither on a fixed sphere along its step nor affine in it" in part.groups["Z"].first_step.reason
     assert {name: [m.name for m in group.matches] for name, group in part.groups.items()} == {
         name: [name] for name in ("W_in", "Z", "W_out")}

@@ -163,6 +163,13 @@ def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
     return degree, same(fn(-x), -y)
 
 
+def keyed(seed: int, name: str) -> torch.Generator:
+    """A fresh stream of the source ``name`` at ``seed``, independent of every other name's (`LimitModel.stream`)."""
+    digest = int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "little")
+    state = numpy.random.SeedSequence([seed, digest]).generate_state(1, numpy.uint64)[0]
+    return torch.Generator().manual_seed(int(state))
+
+
 class LogitsGrow(RuntimeError):
     """The loss inputs grow with width (`LimitModel.backward`): the limit has no finite loss."""
 
@@ -441,9 +448,7 @@ class LimitModel:
         coincide (common random numbers across architectures, `tp.kappa`; a matrix's noise is drawn per product, so
         it desynchronises once the products' columns differ)."""
         if name not in self._streams:
-            digest = int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "little")
-            state = numpy.random.SeedSequence([self.seed, digest]).generate_state(1, numpy.uint64)[0]
-            self._streams[name] = torch.Generator().manual_seed(int(state))
+            self._streams[name] = keyed(self.seed, name)
         return self._streams[name]
 
     def blocks_of(self, stream: str) -> int:

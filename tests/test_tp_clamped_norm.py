@@ -1,7 +1,7 @@
 """The TP limit of a clamped L2 norm (`F.normalize`) over a fixed head dim, heads growing (`norm._clamped_l2`): x / eps
 on the rows the clamp binds, x / ||x|| on the rest, each exact; and of any normaliser over a fixed statistic
-(`norm._tail_guard`): refused over at most 4 entries, where its gradient's mean square or that mean square's particle
-estimate reads a divergent moment of the input's law near 0."""
+(`norm._tail_guard`): eps-free, refused over at most 4 entries, where its gradient's mean square or that mean square's
+particle estimate reads a divergent moment of the input's law near 0; with eps kept, stated."""
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import NORMALISER_TAIL
+from tensor_engine.assumptions import FIXED_EPS_PARTICLES
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.primitives.norm import _outgrows
 from tensor_engine.tp.program import LimitModel
@@ -19,15 +19,14 @@ from tensor_engine.tp.series import Floor, Series, Term
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
 
 BASE = {"in": 16, "heads": 4, "dk": 8, "hv": 32, "out": 8}
-STATED = (NORMALISER_TAIL,)
 
 
-def heads_graph(clamp: bool = True, zero_init: bool = False, gain: bool = False) -> Graph:
+def heads_graph(clamp: bool = True, zero_init: bool = False, gain: bool = False, eps: float = 1e-12) -> Graph:
     """An L2-normalised projection per head (fixed head dim, growing heads), merged and read out."""
     g = Graph()
     heads, dk, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("hv", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (heads, dk), "W_q", zero_init=zero_init)
-    q = g.norm(h, "q", gain=gain, over=(dk,), kind="l2", clamp=clamp)
+    q = g.norm(h, "q", gain=gain, over=(dk,), kind="l2", clamp=clamp, eps=eps)
     g.loss(g.linear(g.reshape(q, (hv,), "merge"), g.dim("out"), "W_out"))
     return g
 
@@ -46,10 +45,10 @@ def test_clamped_norm_limit_matches_finite_width():
     for seed in (0, 1, 2, 3, 4):
         tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
         cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True)
-        assert_matches(cmp, 8, at_least=8, stated=STATED, refusals=(UNTRACKED,))
+        assert_matches(cmp, 8, at_least=8, refusals=(UNTRACKED,))
         assert cmp.refusals == [f"q@0: {UNTRACKED} W_q__0 (updated)"]
         assert_converges(cmp)
-        assert cmp.stated == [("q", s) for s in STATED]
+        assert cmp.stated == []       # eps kept at order 0, the input's order 8 above the threshold
         compared += [seed for key, *_ in cmp.errors(8) if key[1][0] == "grad W_q"]
     assert set(compared) == {1, 2, 3}
 
@@ -103,20 +102,23 @@ def test_a_row_at_zero_norm_is_clamped_exactly():
 @pytest.mark.parametrize("dk", [1, 2, 4])
 def test_a_normaliser_over_at_most_four_entries_refuses(dk, clamp):
     """Over dk <= 4 entries (the review's counterexamples: dk = 2's gradient RMS has no limit, dk = 4's misses finite
-    width at data seeds 1, 2, 4), clamped or with eps added: the same tail, so the gradient through q is refused (its
-    forward stands)."""
+    width at data seeds 1, 2, 4), clamped or with eps added, eps-free: the same tail, so the gradient through q is
+    refused (its forward stands); at eps 1e-12, kept by the limit, it is read under `FIXED_EPS_PARTICLES`."""
     tokens, _, inputs = data(positions=4, dense=8)
-    model = limit_model(heads_graph(clamp), {**BASE, "dk": dk, "hv": 4 * dk})
+    model = limit_model(heads_graph(clamp, eps=0.0), {**BASE, "dk": dk, "hv": 4 * dk})
     model.forward(tokens, inputs=inputs)
     (refused,) = model.values[("q", 0)].grad_refused
     assert refused.startswith(f"q@0: its input W_q: it vanishes with order {dk}:")
+    model = limit_model(heads_graph(clamp), {**BASE, "dk": dk, "hv": 4 * dk})
+    model.forward(tokens, inputs=inputs)
+    assert not model.values[("q", 0)].grad_refused and ("q", FIXED_EPS_PARTICLES) in model.stated
 
 
 def test_the_refused_gradient_through_a_normaliser_leaves_its_gain():
-    """Over 4 entries with a gain: W_q's update reads the tail refusal (its gradient crosses the normalisation); the
-    gain's, g times the normalised x, does not."""
+    """Over 4 entries with a gain, eps-free: W_q's update reads the tail refusal (its gradient crosses the
+    normalisation); the gain's, g times the normalised x, does not."""
     tokens, targets, inputs = data(positions=4, dense=8)
-    model = limit_model(heads_graph(gain=True), {**BASE, "dk": 4, "hv": 16})
+    model = limit_model(heads_graph(gain=True, eps=0.0), {**BASE, "dk": 4, "hv": 16})
     model.train(tokens, targets, 1, inputs=inputs)
     assert [why.split(":")[0] for why in model.params["W_q__0"].refused] == ["q@0"]
     assert model.params["q__0"].refused == frozenset()

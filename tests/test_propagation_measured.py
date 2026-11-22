@@ -13,7 +13,8 @@ from experiments.propagation_pair import READINGS, slopes
 from tensor_engine import ADAM, SGD, Mono, derive_for
 from tensor_engine.model_zoo import models as M
 from tests import slope_null
-from tests.slope_null import SEEDS_PER_SET, SETS, Mean
+from tests.known_misses import listed
+from tests.slope_null import SEEDS_PER_SET, SETS
 
 pytestmark = pytest.mark.slow
 
@@ -81,9 +82,9 @@ def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_
     assert b_tied["W"] > 10 * abs(b_untied["W"])
 
 
-# untied at L^-1 the decaying sum is still being added to the change at L = 16 .. 32, measured on held-out seed sets
-# SETS .. 2 SETS - 1 (`response(..., first_seed=SEEDS_PER_SET * k)`; `slope_null.FINDING`)
-RESPONSE_OFFSETS = {("-1", False): Mean(-0.094, 0.0079, 7)}
+# last slopes off the engine's beyond the band, measured on held-out seed sets (`response(..., first_seed=SEEDS_PER_SET
+# * k)`): `tests/known_misses.py`
+RESPONSE_OFFSETS = listed("propagation response offsets")
 
 
 @pytest.mark.parametrize("alpha", ["-1", "-1/2"])

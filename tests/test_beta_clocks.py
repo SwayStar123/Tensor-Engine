@@ -121,7 +121,8 @@ def test_the_executed_heavy_ball_runs_the_rendered_beta():
     -lr sum_t (1 - beta^t) / (1 - beta) at the rendered 1 - beta = 0.1 r, r = B/D's ratio (slow clock)."""
     optimizer = Chain(Identity())
     graph = mlp(biases=False)
-    rule = parameterize(derive_for(graph, optimizer), optimizer, training=_scale())["W_h1"]
+    training = _scale(duration_exponent=Fraction(-1, 2))       # any gamma_D: param_groups renders a determined lr
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=training)["W_h1"]
     ratios = {"width": 1, "batch": 4, "tokens": 1}
     weight = torch.nn.Parameter(torch.zeros(3, 3, dtype=torch.float64))
     groups = param_groups({"W_h1": weight}, {"W_h1": rule}, ratios, 0.01, optimizer=optimizer, graph=graph,

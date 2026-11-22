@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Mapping, Sequence
 
 import torch
@@ -15,6 +16,8 @@ from tensor_engine import ADAM, TrainingScale, derive_for, parameterize
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+
+MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
 DEFAULT_BATCHES = (4, 8)
 DEFAULT_DURATIONS = (16, 32)
@@ -74,7 +77,7 @@ def shipped_path(batch: int, duration: int,
     graph = mlp(depth=1, biases=False)
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM,
-                         training=TrainingScale.weak_force() if training is None else training)
+                         training=MATCHED_SCALE if training is None else training)
     ratios = {"width": 1.0, "batch": batch / reference[0],
               "tokens": duration / reference[1]}
     model = GraphModel(graph, derivation, rules, Shape({"in": 3, "hidden": 4, "out": 2}, ratios, {})).double()
@@ -277,7 +280,7 @@ def seed_result(seed: int, batches: Sequence[int] = DEFAULT_BATCHES,
     """
     rows, regime = [], []
     statistic_names = group_names = None
-    selected_training = TrainingScale.weak_force() if training is None else training
+    selected_training = MATCHED_SCALE if training is None else training
     for batch in batches:
         for duration in durations:
             result = observe(batch, duration, seed, repetitions, selected_training,

@@ -25,9 +25,13 @@ from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import cache
+from tests.known_misses import listed
+from tests.slope_null import expected_miss
 
 
 VOCAB = 4096
+# the executed growths a lineage reading misses, by graph (tests/known_misses.py)
+GROWTH_MISSES = listed("lineage growth")
 
 
 def _trace(body, setup=None, **options):
@@ -513,17 +517,18 @@ def test_a_branch_reading_the_multi_stream_without_a_fresh_weight_is_correlated(
                              "'embed' at more than one coordinate along it")
 
 
-def test_a_depth_read_of_its_own_stack_s_entry_is_correlated():
+def test_a_depth_push_of_an_entry_built_from_its_stack_s_start_is_correlated():
+    """A push adds its entry to the stack's state as a residual adds its branch (`depth_push`): an entry built from the
+    stack's start reads it at the same coordinates."""
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
     g = Graph()
     d, vocab = g.dim("d", width=1), g.dim("vocab")
     x = g.linear(g.input("tokens", vocab), d, "embed")
-    g.loss(g.linear(g.depth_read(g.depth_stack(x, "stack", depth=Mono.of(depth=1)), "read",
-                                 partial=g.act(x, "tanh", name="act")), vocab, "head"))
+    stack = g.depth_push(g.depth_stack(x, "stack", depth=Mono.of(depth=1)), g.act(x, "tanh", name="act"), "push")
+    g.loss(g.linear(g.depth_read(stack, "read"), vocab, "head"))
     (found,) = correlated_operands(g)[0]
-    assert str(found) == _correlated("read", "depth_read", "stack", "act", "embed") + _coherent("depth")
-    assert found.growing == ("depth",) and found.derived
+    assert str(found) == _correlated("push", "depth_push", "stack", "act", "embed") and not found.uncorrelated
 
 
 def _block_stack(tied: bool = False, shared: bool = False):
@@ -835,23 +840,6 @@ def test_disjoint_rows_of_a_tied_projection_contract_as_a_clt_sum():
     assert derive_for(g, ADAM).forward["scores"] == Mono.of(width="-1/2")
 
 
-def test_a_read_zeroed_by_the_derivation_s_init_is_an_average():
-    """A read built with a random query but zeroed by ``derive(init=...)`` averages: over entries every layer writes
-    through tied weights, coherently (claims.depthmix_convex_bound, not depthmix_mean's L^-1/2)."""
-    from tensor_engine.exponents import Mono
-    from tensor_engine.graph import Graph
-    g = Graph()
-    vocab, d, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1)
-    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=Mono.of(depth=1))
-    m = g.norm(g.depth_read(stack, "read0", zero_init=False), "ln0")
-    stack = g.depth_push(stack, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "push")
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=False), "ln_f"), vocab, "unembed"))
-    g.tie_depth("W_up", "W_down", "ln0", "read0")
-    assert coherent_average_names(derive_for(g, ADAM).assumptions) == ()        # random queries: convex bounds
-    zeroed = derive_for(g, ADAM, init={"read0": "zero", "read_out": "zero"})
-    assert coherent_average_names(zeroed.assumptions) == ("read0", "read_out") and zeroed.forward["read0"] == Mono()
-
-
 def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
     """a(x^2) . b(x^2): odd under a and b, symmetries of a random init but not of pretrained weights' law."""
     def scores(**options):
@@ -866,25 +854,32 @@ def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
     assert scores(pretrained=True) == (True, "operands read pretrained a.weight, pretrained b.weight")
 
 
-def test_a_uniform_read_of_a_stack_every_layer_writes_through_tied_weights_is_coherent():
-    """A depth read averages its stack's entries: with the block's weights tied over depth every layer writes one source
-    into them, so the uniform average is coherent (claims.depthmix_convex_bound), not depthmix_mean's L^-1/2."""
+def test_a_stack_every_layer_writes_through_tied_weights_carries_the_tied_weights():
+    """With the block's weights tied over depth every layer writes one source into the stack: the push's pair (the
+    state and the new entry) reads it at the same coordinates, and the derivation reads the L entries as one vector,
+    a coherent sum within the start (untied: a CLT sum, `depth_push.UNCORRELATED`); a read is the state over n
+    either way."""
+    from tensor_engine import primitives
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
+    from tensor_engine.primitives.depth_push import UNCORRELATED
     g = Graph()
     vocab, d, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1)
     stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=Mono.of(depth=1))
     m = g.norm(g.depth_read(stack, "read0"), "ln0")
     stack = g.depth_push(stack, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "push")
     g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
-    assert correlated_operands(g)[0] == [] and derive_for(g, ADAM).forward["read0"] == Mono.of(depth="-1/2")
+    assert correlated_operands(g)[0] == []
+    untied = derive_for(g, ADAM)
     g.tie_depth("W_up", "W_down", "ln0", "read0")
-    found = {c.op: str(c) for c in correlated_operands(g)[0]}
-    assert found["read0"] == ("read0: depth_read reads the entries of stack over its stream's layers as independent at "
-                              "init, but every layer writes 'W_down'" + _coherent("depth"))
-    derivation = derive_for(g, ADAM)
-    assert coherent_average_names(derivation.assumptions) == ("read0", "read_out")
-    assert derivation.forward["read0"] == Mono()
+    assert [str(c) for c in correlated_operands(g)[0]] == [_correlated("push", "depth_push", "stack", "W_down", "W_down")]
+    tied = derive_for(g, ADAM)
+    assert (untied.assumptions.depth_tied, tied.assumptions.depth_tied) == ((), ("push",))
+    assert (UNCORRELATED in untied.stated, UNCORRELATED in tied.stated) == (True, False)
+    push = g.tensors["push"].producer
+    for d, summed in ((untied, Mono.of(depth="1/2")), (tied, Mono.of(depth=1))):       # the L entries: CLT, coherent
+        assert primitives.of(push).depth_share(push, d).init == d.forward["W_down"] + summed
+    assert untied.forward["read0"] == tied.forward["read0"]
 
 
 def test_a_pretrained_source_does_not_make_a_pair_uncorrelated():
@@ -1971,13 +1966,11 @@ def test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract(t_bias, s_bi
     assert abs(growth / 8 ** float(exponent) - 1) < 0.15
 
 
-@pytest.mark.xfail(strict=True, reason="pre-existing under-statement: `Linear.lineage` lays one weight's entries as "
-                                       "distinct along an axis its input carries (todo O16 axes review)")
 def test_two_maps_applied_along_c_over_a_fixed_side_contract_coherent_along_c():
     """y = W x_c, s = U x_c (W, U over the fixed h, applied at every c of x[o, c, h]), contracted over (c, b):
     sum_{h, h'} W_bh U_bh' sum_c x_ch x_ch' ~ C sum_h W_bh U_bh, coherent along c (E[T_c T_c'] = E[(x_c . x_c')^2]
     sigma^4 > 0, though each map's entries along c are uncorrelated). The derived growth of rms(summed) / rms(y) must
-    bound the executed one (derived 0, executed 0.45)."""
+    bound the executed one; a listed miss (tests/known_misses.py) xfails while it misses."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, h, o = g.dim("vocab"), g.dim("d"), g.dim("h"), g.dim("o")
@@ -1988,7 +1981,10 @@ def test_two_maps_applied_along_c_over_a_fixed_side_contract_coherent_along_c():
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward["y"]).get("width")
     growth = _growth(g, derivation, "summed", "y", {"c": 16, "b": 16, "h": 2, "o": 2}, draws=8)
-    assert growth / 8 ** float(exponent) < 1.15
+    missed = [] if growth / 8 ** float(exponent) < 1.15 else [(growth, exponent)]
+    if "two maps along c" in GROWTH_MISSES:
+        expected_miss(missed, "two maps along c (tests/known_misses.py)")
+    assert missed == []
 
 
 def _shifted_slices(g, vocab, x):
@@ -2009,13 +2005,11 @@ def _even_scaled(g, vocab, x):
     return g.contract(t, s, over=(c, b), name="summed")
 
 
-@pytest.mark.xfail(strict=True, reason="over-statement of `provenance.product_coherence`: no two terms may share a "
-                                       "source entry, and its read-once guard takes an even factor for a joint flip")
 @pytest.mark.parametrize("build", [_shifted_slices, _even_scaled])
 def test_a_product_odd_under_a_flip_one_of_two_terms_reads_is_clt(build):
     """Shifted overlapping slices of one map (terms i and i + n/4 share row i + n/4, but row i flips the first alone)
     and operands scaled by an even copy (a flip of W_t alone flips t) are CLT sums, as executed: the derived growth of
-    rms(summed) / rms(t) is the executed one (derived 1/2, executed 0 and -0.35)."""
+    rms(summed) / rms(t) is the executed one; a listed miss (tests/known_misses.py) xfails while it misses."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d")
@@ -2024,7 +2018,10 @@ def test_a_product_odd_under_a_flip_one_of_two_terms_reads_is_clt(build):
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
     growth = _growth(g, derivation, "summed", "t", {"n": 16, "m": 12, "c": 16, "b": 16, "h": 2}, draws=8)
-    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
+    missed = [] if abs(growth / 8 ** float(exponent) - 1) < 0.15 else [(growth, exponent)]
+    if build.__name__ in GROWTH_MISSES:
+        expected_miss(missed, f"{build.__name__} (tests/known_misses.py)")
+    assert missed == []
 
 
 def _data_map(case: str):

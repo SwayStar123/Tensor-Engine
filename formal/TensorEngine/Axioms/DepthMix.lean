@@ -8,11 +8,7 @@ namespace TensorEngine
 
 #print axioms depthmix_uniform_weights_identity_holds
 #print axioms depthmix_uniform_weights_scaling_holds
-#print axioms depthmix_mean_identity_holds
-#print axioms depthmix_mean_scaling_holds
 #print axioms depthmix_spread_weights_identity_holds
 #print axioms depthmix_spread_weights_scaling_holds
-#print axioms depthmix_convex_bound_identity_holds
-#print axioms depthmix_convex_bound_scaling_holds
 
 end TensorEngine

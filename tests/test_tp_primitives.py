@@ -1221,18 +1221,19 @@ def test_expand_over_growing_heads_limit():
 def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads():
     """GQA with a fixed number of kv heads: the query heads (growing) repeat the one kv head, so the shared key's and value's
     gradient is a sum over the growing repetition. Without that sum the limit's gradient falls like r^-1 against the finite
-    network's r^-1/2 (2.7 times too small at r = 64). Block 0's gradients pass through block 1's query norm over head_dim = 8,
-    which SGD's tail guard refuses (`norm._tail_guard`: order 8, threshold 8); block 1's are compared."""
+    network's r^-1/2 (2.7 times too small at r = 64). Block 0's gradients pass through block 1's query norm over head_dim = 8
+    (order 8, SGD's threshold 8), whose eps the limit keeps, bounding every derivative (`norm._tail_guard`,
+    `FIXED_EPS_PARTICLES`): nothing is refused, and both blocks are compared where the limit's seeds agree."""
     from tensor_engine.model_zoo.models import deep_transformer
     tokens, targets, _ = data(vocab=16, positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "kv_heads": 1}
     cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(64,), virtual=8,
                           base_depth={"stream": 2}, limit_seeds=3, finite_seeds=4, gradients=True, lr=0.05)
     errors = cmp.errors(64, {"grad W_k", "grad W_v"})
-    assert {key for key, _, _ in errors} == {(0, ("grad W_k", 1)), (0, ("grad W_v", 1))}
+    assert {key for key, _, _ in errors} == {(0, ("grad W_k", 0)), (0, ("grad W_k", 1)), (0, ("grad W_v", 1))}
     assert all(abs(err) <= tol + 0.15 for _, err, tol in errors), errors
-    assert not {(0, ("grad W_k", 0)), (0, ("grad W_v", 0))} & set(cmp.rows)
-    assert any(r.startswith("q_norm@1: its input W_q: it vanishes with order 8") for r in cmp.refusals), cmp.refusals
+    assert not cmp.rows[(0, ("grad W_v", 0))]["ok"][64]      # compared, but the limit's seeds disagree
+    assert not any(r.startswith("q_norm@") for r in cmp.refusals), cmp.refusals
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
@@ -1465,6 +1466,52 @@ def test_delta_rule_limit():
     # the read's entries share their few scalar scores (positions x heads of them): its sampling error is that of those
     # (a step-2 error of 7% at six and eight seeds, 6-38% at two and three, over seeds and particle counts)
     assert_matches(cmp, 32, names={"o", "merge", "beta", "decay", "q", "k"}, at_least=4, slack=0.12)
+
+
+def _gdn_head(eps: float) -> Graph:
+    """A GDN head: l2-normalised q, k, a sigmoid write strength and per-head decay, the delta rule's output RMS-normed
+    over dv at ``eps``, then read out."""
+    g = Graph()
+    heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
+    beta, decay = (g.act(g.linear(h, (heads,), f"W_{n}"), "sigmoid", name=n) for n in ("beta", "decay"))
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "v"), decay, beta, "o")
+    g.loss(g.linear(g.reshape(g.norm(o, "on", gain=False, over=(dv,), eps=eps), (g.dim("hv", width=1),), "merge"),
+                    g.dim("out"), "W_out"))
+    return g
+
+
+def _gdn_backward(eps: float):
+    from tensor_engine.tp.program import LimitModel
+    g = _gdn_head(eps)
+    d = derive_for(g, ADAM)
+    base = {"in": 16, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
+    limit = LimitModel(g, d, parameterize(d, ADAM), ADAM, base, virtual=8, sample=32, seed=0)
+    tokens, targets, inputs = data(positions=1, dense=8)
+    limit.forward(tokens, inputs=inputs)
+    limit.backward(targets)
+    return limit
+
+
+def test_the_first_positions_query_cotangent_through_a_fixed_eps_norm_is_exact():
+    """o_0 = beta (q . k) v from the zero state, y = o / sqrt(s + eps) (s its mean square over dv): dL/dq =
+    beta eps (g . v) k / (s + eps)^(3/2) per head, g = dL/dy. At eps 1e-2 (order 0, eps kept by the limit) the tape's q
+    cotangent is that, to float64 rounding, under `FIXED_EPS_PARTICLES`; at eps 0 (eps-free, order 1) it is refused."""
+    from tensor_engine.assumptions import FIXED_EPS_PARTICLES
+    eps = 1e-2
+    limit = _gdn_backward(eps)
+    values = {name: limit.values[name, 0] for name in ("q", "k", "v", "beta", "o", "on")}
+    assert not values["on"].grad_refused and ("on", FIXED_EPS_PARTICLES) in limit.stated
+    q, k, v, beta, o = (values[n].value.coef(0) for n in ("q", "k", "v", "beta", "o"))
+    s = o.pow(2).mean(-1, keepdim=True)
+    g = values["on"].grad
+    assert set(values["q"].grad.terms) == set(g.terms) and g.terms
+    for e in g.terms:
+        expected = beta.unsqueeze(-1) * eps * (g.coef(e) * v).sum(-1, keepdim=True) * k / (s + eps) ** 1.5
+        torch.testing.assert_close(values["q"].grad.coef(e), expected, rtol=1e-10, atol=0.0)
+    free = _gdn_backward(0.0)
+    assert any("vanishes with order 1" in why for why in free.values["q", 0].grad_refused)
 
 
 def test_compressed_attention_limit():

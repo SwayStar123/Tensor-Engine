@@ -15,6 +15,7 @@ from tensor_engine.claims import (SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from tensor_engine.grades import Grade, State
 from tensor_engine.sde import TrainingScale, schedule
+from tests import references as ref
 from tests.patching import patch_claim
 
 F = Fraction
@@ -42,13 +43,11 @@ def _with_terms(claim, terms):
 ])
 def test_slow_schedule_arithmetic_comes_from_claims(monkeypatch, name, claim, field):
     from tensor_engine.calculus import Identity
-    scale = TrainingScale(Mono.of(tokens="-1/2"),
-                          axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
-                          mean_noise_ratio=0.5)
-    before = getattr(schedule(Identity(), scale), field)
+    scale = TrainingScale.noise_dominated(duration_exponent=None)
+    before = getattr(ref.at_matched_horizon(Identity(), scale), field)
     terms = tuple(tuple((axis, coefficient * 2) for axis, coefficient in term) for term in claim.terms)
     patch_claim(monkeypatch, sde, name, _with_terms(claim, terms))
-    assert getattr(schedule(Identity(), scale), field) != before
+    assert getattr(ref.at_matched_horizon(Identity(), scale), field) != before
 
 
 FIXED_OUTPUTS = ("lr", "eps", "weight_decay", "weight_decay_decoupled",
@@ -89,8 +88,12 @@ def _mutate_coordinate(claim, coordinate):
 def _expected_fixed(claims, source):
     b = Mono.of(batch="-1/2", tokens="-1/2")
     grade = _fixed_data().output.grade
+    # the family (A against the step's noise, through the same matching claim) refuses first where it fails
+    off_family = source != "stated" and claims["SDE_FIXED_MATCHING"].exponent(
+        mean_response=-D, integrated_covariance=b * 2)[0] != B - D
     if source == "underived":
-        unknown = sde.Undetermined("root second moment b: A/sigma at the base point is not stated")
+        unknown = sde.Undetermined(sde.NO_ISO_HORIZON_FAMILY if off_family
+                                   else "root second moment b: A/sigma at the base point is not stated")
         return (unknown, unknown, unknown, unknown, Mono(), Mono(), "moment dominance")
     if source == "derived":
         # the weak force (A = sigma D^-1/2): the joint law reads the fixed EMA, whose DC gain is Theta(1) (gain 0) and
@@ -112,7 +115,7 @@ def _expected_fixed(claims, source):
     matching = claims["SDE_FIXED_MATCHING"].exponent(
         mean_response=m, integrated_covariance=gamma)[0]
     if matching != B - D:
-        unknown = sde.Undetermined(sde.NO_JOINT_DRIFT_DIFFUSION_SCALING)
+        unknown = sde.Undetermined(sde.NO_ISO_HORIZON_FAMILY if off_family else sde.NO_JOINT_DRIFT_DIFFUSION_SCALING)
         return (unknown, unknown, unknown, unknown, Mono(), Mono(), response_source)
     lr = claims["SDE_HORIZON_RESPONSE"].exponent(horizon=B - D, response=m, displacement=DISPLACEMENT)[0]
     # a zero init: the weight's trained scale is the displacement
@@ -138,7 +141,8 @@ def test_fixed_schedule_claim_coordinates_are_composed_independently(monkeypatch
     patch_claim(monkeypatch, sde, name, mutated)
     claims = {claim_name: getattr(sde, claim_name)
               for claim_name, _, _ in FIXED_CLAIM_COORDINATES}
-    _assert_fixed_outputs(schedule(_fixed_data(), scale, zero_init=True), _expected_fixed(claims, source))
+    _assert_fixed_outputs(ref.at_matched_horizon(_fixed_data(), scale, zero_init=True),
+                          _expected_fixed(claims, source))
 
 
 @pytest.mark.parametrize("p_b", [0, 1])

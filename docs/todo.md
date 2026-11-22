@@ -25,24 +25,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
-  - κ comes from the TP limit (`tp.kappa`, held-out, bounded); ratios are paired across the models (shared streams,
-    controls, exact held-out target, three-width particle bound). Open, proposed for `cl-kappa-exact-a`'s lead (it owns
-    the kernel statistics): integrate the readout analytically (P86 (10)–(11); conditioned on the logits, G = (zzᵀ +
-    W)/V with W Wishart exact) — a sampled readout's 1/V coefficients are affine in K, so arm (d) at K = 50304 is
-    unusable until then (the K/N < ½ refusal stands in); the hidden normalisers from the kernel recursion with
-    distinct-index U-statistics (unbiased at every V, P86); exact a / b̊ as control variates; the Gram-floor
-    refusal for the particle regressions (P77b: ‖Ĝ−G‖ ≤ λ/2). Rao–Blackwellising other elementwise maps needs the same
-    exact statistics.
-  - Arm (d)'s export is not regenerated: at the proxy's vocabulary `LimitModel._slices` holds one masked init copy
-    per vocabulary row (≥ 160 GB at V = 8) and one logits coefficient of the joint probe is 6.6 GB; no streaming of
-    replicas, tapes or particles fixes that. Needs a slice-indexed parity (one source per row along a fixed axis, no
-    copies) and logits chunked by row, or a smaller stated proxy vocabulary.
-  - GDN / KDA: a delta layer's v and per-head decay are radial (`DeltaRule.radial_inputs`), so only q / k / β / a
-    per-channel decay and what feeds them stay refused (the stream gradient through W_qᵀ reads E‖Jᵀg‖² ~ ε^-½ at order
-    1). In the demos the radial groups' first step does not move the logits (a → 0, as dense's q / k / v), so no new
-    κ there. Position 0 (P79, P85): 1-D quadrature over s at the actual ε (breakpoints √(ε/U), R_ε), un-refusing
-    W_q / W_k and upstream under Adam / sign at d_v ≥ 2 and SGD without coincidence, `ROW0_REGULAR_JOINT`,
-    `ROW0_BACKGROUND`, `ROW0_COEFF_ANTICONC`; rows 1–3 (orders 2–4) are not covered by P79's rule and stay refused.
+  - κ comes from the TP limit (`tp.kappa`, held-out, bounded) with the readout in its width limit (P115: reduced
+    class space, SGD's targets integrated, particle halves for b; no K / V bias, no K-sized array); ratios are paired
+    across the models. Open: the hidden kernel exactly where `cl-kappa-exact-a`'s recursion has it (`tp.kernel.
+    row_kernels`, zero particle bias) once it lands; degree-4 U-statistics for two-mean kernels (P115 §6.2, open gap 4);
+    attention / delta-rule layer statistics at finite T stay three-width extrapolated (`KAPPA_PARTICLE_BIAS`, open gap 1);
+    `_perp` adds the readout's finite-K term b_⊥ (0 behind the final norm; the final gain's, dominant at the proxy).
+    `_slices` returns views since #260, so the export's copies are gone; it stays blocked at Ĉ^L through O(1)-score
+    attention and the delta rule. Open: the D in-span directions' finite-n energy (the gain's executed b reads
+    (K−1)/K, not (K−1−D)/K: findings 2026-11-19); the step constants' W_in gain ~5% below the limit's (same entry,
+    `tests/known_misses.py` "kappa first-order gain").
+    Exact a / b̊ controls, the P77b Gram-floor check (‖Ĝ−G‖ ≤ λ/2) and Rao–Blackwellisation need the kernel statistics.
+  - GDN / KDA: the order-0 delta output norm keeps positive ε. Its low-order rows are read under
+    `FIXED_EPS_PARTICLES` (finite, uncertified moments, screened by the paired variance per doubling of V, P151).
+    At ε = 0, v, β (including erasure) and per-head decay are radial where `DeltaRule.radial_inputs` applies.
+    In the demos the radial groups' first step has a → 0, as for the dense q / k / v groups.
+    The certified per-row gate fails at the demo N (≥ 1.8e4 heads, P151 §3). Certified moments at the actual ε
+    (P153) depend on owner priority. P79 / P85 give position-0 quadrature over s (breakpoints √(ε/U), R_ε)
+    under `ROW0_REGULAR_JOINT`, `ROW0_BACKGROUND`, `ROW0_COEFF_ANTICONC` for q / k and upstream
+    (Adam / sign at d_v ≥ 2; SGD without coincidence). Rows 1–3 need their own bounds.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
@@ -65,13 +66,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its stream) with its own covariance, through sums, products, copies, norms and mixes. A gradient carried by an
     op's eps alone (annihilated at eps = 0) is refused, a Sinkhorn's at 20 iterations too (eps 1e-3). Over-refused: a
     final whole norm over (n, d) in place of the gated collapse (`Stat.row`), nonzero-init gate biases.
-  - `_gated_mix` (copied streams times copies of a second embedding) misses the executed Adam step: E_gate 1.23,
-    embed 1.22, head 0.85 (findings 2026-11-18); SGD within budget. Diagnose.
+  - Diagnose `_gated_mix`'s Adam miss (copied streams times copies of a second embedding; `tests/known_misses.py`
+    "first-step misses", findings 2026-11-18), and `written_shared`'s head under Adam (1.64x: read at the mean of a
+    normalised input of nonzero mean; SGD within budget).
   - "One source" is structural (a summed dim of exact extent 1): a dim of base size 1 without an exact extent takes
     the generic mix rule, which predicts nonzero read-gate gains the executed step annihilates.
-  - Engine-wide, not mHC's: ln_f misses 0.41–0.55 (Adam) / 0.20 (SGD) at 8x16 and 2x32 in every mHC model and in a
-    plain embed→norm→MLP→norm→head (0.44): the stream sum's row law (`NORM_STATISTIC_AT_MEAN`); vocab 4 misses
-    engine-wide (token collisions), vocab 2's mHC stack too (W_res1 2.0x).
+  - Engine-wide, not mHC's: ln_f's first-step gain (`NORM_STATISTIC_AT_MEAN`) and small vocabularies (token
+    collisions) miss the executed step (`tests/known_misses.py` "first-step misses": a plain norm stack, vocab 4 and 2;
+    findings 2026-11-20). Diagnose; state or refuse token collisions (a vocabulary small against batch x seq: vocab
+    4's SGD gains are 0.27-0.46x); measure the release models' first steps, so their misses can block the release.
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
   - attend's gate (O2(b)), open: q / k from a fixed-size embedding with heads growing leave a ~0.05 CV floor (pinned by
     verdict only); a drawn v bias shared by growing heads (now gated) leaves W_q at 1.53× (Adam) / 1.95× (SGD) of the
@@ -81,7 +84,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     for noise), a value-preserving op between a softmax and its mix (`_uniform`), and every sum part downstream of a
     zero-init parameter (a default zero-init bias included: `init_growth` reads no scale there). A growing key count
     at Θ(1) scores is refused earlier, with no gate branch.
-- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
   done; G5a (#273), G7, G8 and G1's scalar part (#270), G9a (#282), G1, G6 and G10 partly (`formalization.md`
   "Master Theorem coverage"). Open in Lean: G9 beyond G9a (math refereed, P67–P76), G1 and G6 remainders, G10's
   random initial scalars, a.s. / complete and Õ(n^-1/2) (P73–P74), the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
@@ -99,8 +102,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
-    arch seeds not hunted; no null on random graphs; the under band 0.24 is set by `depth_push` / `depth_stack`
-    (unexplained excess along depth). Engine defects hit: `validate._checks` crashes on a dead parameter; a
+    arch seeds not hunted; no null on random graphs; the under band 0.24 was set by `depth_push` / `depth_stack`
+    (excess along depth under the old mixture-unit rule): recalibrate under the state reading. Engine defects hit: `validate._checks` crashes on a dead parameter; a
     fixed-position `contract` into a `residual` crashes the executor; a live broadcast bias refuses (ops seed 55).
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
@@ -121,8 +124,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     claims put every matrix's ε at its training gradient: the shipped W_q / W_k (and attention's W_v) ε sit below
     it, uncovered (a limit with ε → 0 relative to the gradient for those groups).
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
-    (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
-    resumes after.
+    (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
+    coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
+  - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
+    the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
+    check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
+    change; AbsInt `depth_read_state`; why the derived gauge degenerates the
+    AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); the early blocks'
+    forward under a read whose scale the loss sees (`EARLY_READS`).
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
@@ -161,8 +170,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
     `forward_zero`, `constants`, `changes`).
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
-    DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone
-    max-min-plus systems on the certified atlas terminates exactly.
+    DeepSeek; the V4 Adam derivation is ~45 CPU-min (built sweeps 1,475 s of it). Parametric policy iteration for
+    monotone max-min-plus systems on the certified atlas terminates exactly.
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
@@ -180,6 +189,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     cell. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`.
+  - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
+    (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
+    holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
+    γ_D branches, and a duration law for decay-to-zero schedules (outside D^[−1, 0]).
   - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
@@ -190,10 +203,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
-- **Head-wise V4.1 derivation does not finish.** `DeepSeekV41(headwise_muon=True)` (per-head query stacks, heads ∝
-  width) under `DEEPSEEK_V41` on the 4-axis trace: > 110 min, still > 25 min with only `wq_b` stacked, against 135 s
-  for the default replica (2026-11-19). Undiagnosed (joint-ray / envelope solving suspected); the replica runs
-  trace-level tests only, so per-head Muon on the full replica is not yet derived.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
@@ -225,7 +234,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (4) `design.certificate` separates K from d⊙K, the float screen reads the outer wedge K⁺ ⊇ d⊙K: certify against
     K⁺ (power only).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
-    (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its gate, checks and
+    (`solve.Unsettled`, task 102: a derived divergence, no depth-uniform SP exponent; a fixed-depth exponent needs the
+    causal unroll, findings 2026-11-19); its decoder stream cannot be shown free of a slow decay; its gate, checks and
     selector pilot are refused while its SP arm's evaluation is (`design.refusal`; diagnostics run beside it); the experts' and hc's
     splits do not move with uses, so one reaching a gated row at or above width 128 refuses its design (1 × 32,
     vocabulary 64; its derived arms' certificate not re-checked since task 125's merge); its module_conformance needs
@@ -302,6 +312,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
+  - Unit execution on the traced path (findings 2026-11-20), open: `GraphModel`'s `unit` flag is still separate from its
+    rules' gauge (read it from `Rule.unit`); `module_conformance` passes no `seq_len`, so it refuses a unit gauge's rules;
+    whether unit scaling should render eps per group (P152's factor E) is an experiment, not a rule yet; Llama's
+    unit constants need init statistics for RoPE's fixed tables (`scale` refuses them).
 - **Pooled first steps (task 134).** Carry `function_space` templates across position extents. Extend the joint Gram
   law to other input and cotangent laws, bound the independent-reading errors and resolve `expected_l1`'s one-use kurtosis.
 - **Attention query Gram.** Bound the random-score and readout-cotangent errors.
@@ -371,13 +385,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Stream solves past the free-pass budget.** A stream whose exact solve outgrows a `free` block's budget (four times
   the cap, fitted to DeepSeek: a model needing more repeats the refit) still sweeps to the 200-sweep cap, unsettled. A
   verified limit of an observed geometric phase is no proof (`_creeping`: a fixed point, not the least); `swept`
-  accepting an envelope whose one piece moves would be. test_damping_regime's DeepSeek case is 816 s against task
-  115's 10 min (derivation ~265 s, damping's evaluations ~540 s; 98 exact solves over 33 distinct states: a memo would
-  cut them).
+  accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
+  Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
+  over 33 distinct states: a memo would cut them).
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
-  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run.
+  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run; after it, a
+  test that every suite file has a positive weight for the classes the scheduler runs (89 files had none, 2026-11-21).
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).
@@ -413,11 +428,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **DeepSeek router group does not settle on granularity = width.** Since #336's sqrt(N / k) router lr the V4 /
-  V4.1 Muon / Dual router groups settle on the degenerate experts = width ray; the coupled solve then fails on
-  granularity = width because the mHC stream gradients grow t per sweep (unconverged), so the routers' inits stay
-  held at the per-axis product. Derive the stream's fixed point there or refuse it precisely
-  (test_replica_issues_are_exactly_the_known_degenerate_reads).
+- **Vehicles lost with the broadcast-stack over-read (2026-11-19).** Read on the stacked rows, MoE expert inputs are
+  no contractions, and no graph tried (fixed or growing top-k, experts narrowing as granularity^-1 or ^-2, 1-3 blocks,
+  shared experts, sliced inputs) gives two solver paths a case: `solve.under_read`'s BOUNDED pin (with its negative
+  control) and a sampled coupled rule read only through a row-block step (`parts.row_block_steps`). Their tests were
+  removed; each needs a graph that fires it. Break-it (2026-11-20): the routed k·out read rests on premises only a
+  docstring states (the active set independent of the stack's weights; dy comparable across the members it reaches,
+  which a per-head norm reads member by member): state them; its routed-rows test restates the rule.
 - **TP limit: width-varying `Mono` route top** (refused in `Route.limit`). With members growing as the top (k/N = f)
   the selection is the score law's (1-f)-quantile threshold over N -> inf members. The limit has no such quantile
   (it holds a fixed member count; `tp.select.topk_mask` ranks finite virtual particles, error ~1/sqrt(virtual)), nor its
@@ -618,10 +635,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     projection's gap-0 slices miss the base rule by ~0.1 along depth; `validate` cannot measure an embedding under
     Balanced. SOAP (eigenbasis rotation) and HyperP (tangent projection) couple rows: no share. V4.1's own step on
     the projection is `UnitRMS`, which declares none: forward the inner's `row_blocks` for `scalar_multiple` wrappers.
-  - stream least fixed points (task 98): refused outside `fixpoint`'s threshold rule (a jump, e.g. DeepSeek-V4.1's mHC
-    gain (n/L)^(1/2) under a cap) or where the swept pass outgrows the scale cap, at one swept pass per run (V4.1
-    muon test 355 s vs 326 s on master); copy-deviation rounds (`solve._sweep`) are not solved; leastness rests on
-    `_constant_growth`'s premises; the rule is stated, not formalised in Lean.
+  - stream least fixed points (task 98; gradients too since 2026-11-19, `fixpoint` rule and Bekić in Lean): a jump
+    (DeepSeek-V4.1's mHC gain (n/L)^(1/2) under a cap) has no scale and no least scale bound; its exact form is a
+    value per relatively open cell of the ray cone, which every downstream rule and LP would have to carry (findings
+    2026-11-19); mutual waits refuse representable systems (min(x + y, w), min(y + x, w)): a joint per-cell
+    policy-basis solve would decide them; refused where the swept pass outgrows the scale cap; copy-deviation rounds
+    (`solve._sweep`) are not solved; leastness rests on `_constant_growth`'s premises; the cell arrangement, envelope
+    and `substituted` are not in Lean.
   - attained changes (fix-corpus-batched-mm): some tensors' attained change counts unattained updates (a weak
     parameter's grown part and a built share seeded by an unattained gradient: hyper_residual's W_res output at 1; a
     fused weight's rows reached only through an unattained gradient: mHC's getitem_4); no read sees them, as attained
@@ -741,13 +761,20 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 ## Open questions (not tasks yet)
 
 Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
-gate term on one event over depths, and an L⁻¹ check for depth_push (`grown response unchecked`). Two stated flat readings measured
-off at the grown-map operator (executed ||ΔW||_R over μ N^gain): AdaMuon at one use per step, step 2 (two terms in M),
-1.02 / 2.10 / 4.08 at n = 64 / 256 / 1024 (∝ √N; `sign_full_rank` says two terms are flat; 0.35–0.39 by step 5;
-step 1, 1.6 / 3.2 / 6.4, is the stated `sign_rank_one_step` lift). Declared counts cannot check it: momentum supplies
-the terms the premise names, so it needs a lag-count threshold for Sign(M)'s spread, a design decision;
-SOAP at a full-rank batch (B = n), 1.05 / 1.30 / 2.05 at n = 128 / 512 / 2048 under `flat_gradient_spectrum` /
-`degenerate eigenbasis` (cause open; a Marchenko–Pastur gradient spectrum is not flat).
+gate term on one event over depths. Matrix optimizers
+(findings 2026-11-19): SOAP's noisy full-rank regime (Adam in a fixed rotation) as a derived reading; the spectrum of
+sgn(zᵀDw) for geometric lags, which would place AdaMuon's flat-window crossover; Lean: the k = 2 kernel identity in
+Abel form, SOAP's step one at any rank, the stale-basis algebra, the kernel lower bound, its spectrum at ℓ = 1 and
+k = 2. Break-it on #352 (2026-11-20): AdaMuon's fixed-count rows (k >= 2, or momentum; also a count capped by distinct
+inputs) carry rank-one exponents with `SIGN_TERM_COUNT`'s flat window stated but recorded as no step-one crossover;
+Shampoo at e_left + e_right = 1/2 has no roundoff control on a rank-deficient or float32 gradient; the roundoff floor's
+crossover reads eps / s_typ, not eps / ||G||_op (they differ off a flat spectrum); blocked SOAP's floor reads the whole
+fans (over-stated); AdaMuon "auto" refuses a count growing below the fans (was "full").
+Measured at the grown-map operator (executed ||ΔW||_R over μ N^gain, #350): AdaMuon at one use per step, step 2,
+1.02 / 2.10 / 4.08 at n = 64 / 256 / 1024 (∝ √N, as `SIGN_TERM_COUNT` reads two terms; undeclared counts still read
+"full"; 0.35–0.39 by step 5; step 1, 1.6 / 3.2 / 6.4, is the stated `sign_rank_one_step` lift); SOAP at a full-rank
+batch (B = n), 1.05 / 1.30 / 2.05 at n = 128 / 512 / 2048 (cause open; a Marchenko–Pastur gradient spectrum is not
+flat, the noisy regime `EIGENBASIS_DIAGONAL_GRADIENT` excludes).
 
 Nonlinear lr transfer, HDiT merge / split and four-axis transfer, the CNN lr grid, Proposition 4, unbriefed moonshot
 follow-ups. → `research/open_questions.md`

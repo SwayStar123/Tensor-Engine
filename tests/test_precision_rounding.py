@@ -131,9 +131,10 @@ def test_expected_variance_against_monte_carlo(law, step):
     assert expected <= min(2 * u * 0.05 * step, (u * 0.05) ** 2)
 
 
-WEAK = TrainingScale.weak_force()
+WEAK = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 CENTRED = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
-                        mean_noise_ratio=0.5, stationary_response=StationaryResponse.CENTRED)
+                        mean_noise_ratio=0.5, stationary_response=StationaryResponse.CENTRED,
+                        duration_exponent=Fraction(-1, 2))
 B, D = Mono.of(batch=1), Mono.of(tokens=1)
 
 

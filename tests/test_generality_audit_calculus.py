@@ -1,4 +1,6 @@
 """Generality audit 2, area calculus (ids GA2-O-n): the executed state and declarations the audit found wrong."""
+from fractions import Fraction
+
 import numpy as np
 import pytest
 import torch
@@ -17,11 +19,13 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tests.rank_counts import with_base_counts
 from tests.test_rank_reading import FEW, _expected, _graph, _matches, _muon_ends, _rank_crossovers
 
+MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
+
 HYBRID_ADAM = Chain(Elementwise(memory_class=MemoryClass.HYBRID))
 
 
 def _w_h1_schedule(optimizer):
-    return parameter_schedules(derive_for(mlp(biases=False), optimizer), optimizer, TrainingScale.weak_force())["W_h1"]
+    return parameter_schedules(derive_for(mlp(biases=False), optimizer), optimizer, MATCHED_SCALE)["W_h1"]
 
 
 def _state_tensors(state):
@@ -117,8 +121,8 @@ def test_slow_orthogonal_lag_response_is_not_the_fixed_momentum():
                    reason="GA2-O-4: a step normalised after a slow filter is refused by imposed fixed memory")
 def test_slow_lamb_is_derived_like_slow_lion():
     """Unverified p15 theory (gpt-6-pro, task 79): a step normalised after a slow filter has lr ~ B/D, as slow Lion's."""
-    lion = schedule(Elementwise(damped=False, memory_class="slow"), TrainingScale.weak_force())
-    lamb = schedule(Relative(Elementwise()), TrainingScale.weak_force())
+    lion = schedule(Elementwise(damped=False, memory_class="slow"), MATCHED_SCALE)
+    lamb = schedule(Relative(Elementwise()), MATCHED_SCALE)
     assert lamb.lr == lion.lr
 
 
@@ -178,7 +182,7 @@ def test_graft_executes_both_parts_state_but_its_schedule_is_the_norms():
     graft = Grafted(Identity(), Elementwise())
     assert _executed_second_moment(graft) == _executed_second_moment(graft.direction)
     assert not _executed_second_moment(graft.norm)
-    scale = TrainingScale.weak_force()
+    scale = MATCHED_SCALE
     grafted, norm = schedule(graft, scale), schedule(graft.norm, scale)
     assert (grafted.lr, grafted.one_minus_beta1, grafted.one_minus_beta2) == (norm.lr, norm.one_minus_beta1,
                                                                               norm.one_minus_beta2)

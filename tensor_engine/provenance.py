@@ -803,13 +803,13 @@ COHERENT_AVERAGE = Stated(
     "their cross moment "
     "at one position (E[p_s v_s], a delta rule's E[(q . k_s) v_s]; across positions for `Dependence.across` pairs) "
     "does not vanish with the count, so the sum is read as coherent (LLN), its Cauchy-Schwarz bound "
-    "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND): a "
+    "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1)): a "
     "normalised average keeps the values' scale, an unnormalised sum gains the count. The bound holds on every draw; "
     "it bounds the expected square at the product of the operands' scales where the logits are within O(1) on every "
-    "draw, so the weights O(1/T) (attention, pool, route, a depth read with a non-zero (pseudo-)query; a causal row "
+    "draw, so the weights O(1/T) (attention, pool, route; a causal row "
     "also needs T <= c (q + 1), which leaves out the first ~T/c rows; weights <= 1 alone give only T^2 ms(P) <= T), "
-    "for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2], and "
-    "unconditionally for a zero-query (uniform) depth read; so the derived multipliers and lrs are on the stable side."
+    "and for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2]; so "
+    "the derived multipliers and lrs are on the stable side."
     " It is attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory"
     " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
     " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
@@ -1479,13 +1479,12 @@ def contractions(graph: Graph) -> list:
     """The linear uses whose weight has more fan-in than fan-out on some axis (readouts, tied heads, a shared K / V
     projection into fixed kv heads, LoRA's A, routers). Only they can act faster on a coherent (W^T-built) change than on
     an independent one: the coherent gain fan_in - fan_out/2 exceeds the CLT gain fan_in/2 exactly where fan_in >
-    fan_out."""
+    fan_out (`Linear.propagation_fans`: a broadcast stack's is the stacked matrix's)."""
     from .primitives import of
-    from .primitives.linear import read_fans
     out = []
     for op in graph.ops:
         if op.param is not None and op.param.is_matrix and of(op).applies_matrix:
-            fan_in, fan_out = read_fans(op)
+            fan_in, fan_out = of(op).propagation_fans(op)
             if not fan_in.le(fan_out):
                 out.append(op)
     return out
@@ -1498,7 +1497,6 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
     keep the gradient's signs (`Transform.keeps_sign`)."""
     from .param_geometry import param_geometry
     from .primitives import of
-    from .primitives.linear import read_fans
     from .rules import built_share
     graph, out = d.graph, {}
     geometry = param_geometry(graph)
@@ -1524,7 +1522,7 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
         x, share = use.inputs[0], built_share(d.assumptions, use)
         if share is None or d.scales[use.param.name].sigma is None or d.delta[x.name] is None:
             continue
-        fan_in, fan_out = read_fans(use)
+        fan_in, fan_out = of(use).propagation_fans(use)
         if ((fan_in - fan_out) * Fraction(1, 2) + share).le(ONE):
             continue
         reasons, reused, unsigned = set(), set(), set()
@@ -2115,15 +2113,19 @@ def _trained_after(graph: Graph, site) -> bool:
 
 def read_out(graph: Graph, t: Tensor, reach: set[str], separators: set[str]) -> bool:
     """Whether ``t`` reads the copies (the tensors ``reach``) only through readouts, and the copies' separating weights
-    (``separators``) only through the copies: it is of fixed size, and the output of a weight matrix summing over a
-    growing input dim (any weight, its input coherent with it or not, a separator too: their Stein term through it
-    carries the weight's variance), or of an op (a position-wise map, a norm over the
-    fixed outputs) whose inputs the copies reach are all such and whose other inputs read no separator."""
+    (``separators``) only through the copies: it is of fixed size, and the output of a weight matrix with an init part
+    summing over a growing input dim (its input coherent with it or not, a separator too: their Stein term through it
+    carries the weight's variance, a pretrained one's read as a random one's; a zero or constant init has none, a zero
+    one being the updates built from the copies; the zero set is the enclosing scope's, `zero_at_init`), or of an op
+    (a position-wise map, a norm over the fixed outputs) whose inputs the copies reach are all such and whose other
+    inputs read no separator."""
+    from .primitives import differs_at_init
     producer, out = t.producer, init_provenance(graph)
     if producer is None or any(d.size.powers for d in t.dims):
         return False                    # a growing dim (features, or batch / sequence) is no fixed output
     if producer.param is not None and producer.param.is_matrix:
-        return any(d.size.powers for d in producer.inputs[0].dims if d not in t.dims)
+        return (differs_at_init(producer) and not zero_at_init(producer.param)
+                and any(d.size.powers for d in producer.inputs[0].dims if d not in t.dims))
     ins = [x for x in producer.inputs if x.name in reach]
     return bool(ins) and all(read_out(graph, x, reach, separators) for x in ins) and not any(
         separators & {k.removesuffix(OWN) for k in (*out.parity[x.name], *out.lineage[x.name])}

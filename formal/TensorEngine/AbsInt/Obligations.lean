@@ -194,9 +194,10 @@ def obl_concat_parts : Prop :=
 
 /-- `depth_push_append`: Hypotheses: Any law; the stack (input 0) and the pushed entry (input 1) concatenated
     (Ops.concat2) by a bijection of the entries, beyond N0 the stack at least L > 0 times the entry's size and the
-    output nonempty; the entry's exponent ≤ the stack's componentwise (the rule requires it). Conclusion: Exponent
-    the stack's (the rule's). Exact: E ms = (d_s E ms(stack) + d_e E ms(entry)) / (d_s + d_e); hi = max(hi_stack,
-    hi_entry), lo = L/(L+1) lo_stack, N0 = max(N0_stack, N0_entry, N0). No law; deps the union. Local. -/
+    output nonempty; the op's depth of value ≥ 0 along the ray (the rule requires the entry plus it ≤ the stack
+    componentwise). Conclusion: Exponent the stack's (the rule's: RESIDUAL_FORWARD's stream term). Exact: E ms =
+    (d_s E ms(stack) + d_e E ms(entry)) / (d_s + d_e); hi = max(hi_stack, hi_entry), lo = L/(L+1) lo_stack, N0 =
+    max(N0_stack, N0_entry, N0). No law; deps the union. Local. -/
 def obl_depth_push_append : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (L N0 : ℝ),
     KindSound (Ω := Ω) "depth_push" (Pre.depthPushAppend L N0)
@@ -274,11 +275,11 @@ def obl_attend_coherent : Prop :=
     any eps) through layout bijections: output entry (l, f) reads position l's stack entries (input 0) then
     partial sums (input 1), the query a function of the node's own draws measurable for their sources; at most two
     inputs (the op's input sizes), input a of size ≤ load_a od (load ≥ 0; each entry read once); the rule's stack
-    depth of value 0 along the ray; any joint law of query and inputs. Conclusion: Exponent the rule's in every
-    branch (coherent, uniform or random pseudo-query: it dominates each input's for a depth of value 0). Upper
-    only: hi = Σ_a load_a hi_a, N0 the inputs' max. Not max_k hi_k: X, Y iid uniform on {0, √2} (E X² = 1),
-    weights the indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law; deps the node's own draws and the
-    inputs'. Local. -/
+    depth of value 0 along the ray; any joint law of query and inputs. Conclusion: Exponent the rule's at a zero
+    or random pseudo-query (the stack and the partial over n, DEPTHMIX_UNIFORM_WEIGHTS: each input's for a depth
+    of value 0). Upper only: hi = Σ_a load_a hi_a, N0 the inputs' max. Not max_k hi_k: X, Y iid uniform on {0, √2}
+    (E X² = 1), weights the indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law; deps the node's own
+    draws and the inputs'. Local. -/
 def obl_depth_read_convex : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (load : ℕ → ℝ),
     KindSound (Ω := Ω) "depth_read" (Pre.depthReadFixed load)

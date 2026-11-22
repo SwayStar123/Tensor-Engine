@@ -25,12 +25,13 @@ import math
 import re
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
 
 from tensor_engine import Mono, rules, torch_ops
-from tensor_engine.assumptions import Coherence
+from tensor_engine.assumptions import Assumptions, Beta, Coherence
 from tensor_engine.claims import (ATTEND_CLAIMS_REAL, ATTEND_CLAIMS_SPREAD, ATTEND_COHERENT_BOUND,
                                   ATTEND_RANDOM_WEIGHTS, ATTEND_SPREAD_PRODUCT, RESIDUAL_BRANCH_ORTHOGONAL,
                                   RESIDUAL_CLAIMS_LAST_MATRIX, RESIDUAL_CLAIMS_REAL, RESIDUAL_DEPTH_SUMS,
@@ -500,11 +501,14 @@ def test_engine_depth_readings_match_lean_ods():
     block = re.search(r"def Deep\.ods.*?\n\n", lean, re.S).group(0)
     readings = dict(re.findall(r"\| (\d) => \[Deep\.depth (1|\(1/2\))\]", block))
     assert readings == {"0": "1", "1": "1", "2": "(1/2)", "3": "1"}    # shared, local, prop, prop_grown
-    # stated depth-coherence policy: own updates aligned, propagated changes independent; the graph-derived tied/untied
-    # selector changes tied propagation to aligned, while per-block noise remains independent
-    C = rules.Channel
-    assert [rules.depth_coherence(c) for c in (C.SHARED, C.LOCAL, C.DEVIATION, C.PROP, C.PROP_GROWN, C.NOISE)] == [
-        Coherence.ALIGNED, Coherence.ALIGNED, Coherence.ALIGNED, Coherence.INDEPENDENT, Coherence.ALIGNED,
-        Coherence.INDEPENDENT]
-    assert rules.depth_coherence(C.PROP, tied=True) == Coherence.ALIGNED
-    assert rules.depth_coherence(C.EXAMPLE_NOISE, tied=True) == Coherence.INDEPENDENT
+    # stated depth-coherence policy: the update-built channels with `Assumptions.depth_coherence` (default aligned),
+    # propagated changes independent; the graph-derived tied/untied selector makes every change channel aligned, while
+    # per-block noise remains independent
+    C, op = rules.Channel, SimpleNamespace(output=SimpleNamespace(name="res"))
+    built, rest = (C.SHARED, C.LOCAL, C.DEVIATION, C.PROP_GROWN), (C.PROP, C.NOISE)
+    for own in (Coherence.ALIGNED, Beta("1/2"), Coherence.INDEPENDENT):
+        a = Assumptions(depth_coherence=own)
+        assert [rules.depth_coherence(c, op, a) for c in built + rest] == [own] * 4 + [Coherence.INDEPENDENT] * 2
+        tied = Assumptions(depth_coherence=own, depth_tied=("res",))
+        assert [rules.depth_coherence(c, op, tied) for c in built + (C.PROP,)] == [Coherence.ALIGNED] * 5
+        assert rules.depth_coherence(C.EXAMPLE_NOISE, op, tied) == Coherence.INDEPENDENT

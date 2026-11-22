@@ -76,10 +76,20 @@ theorem prenorm_trained_nonvacuous_history_half_identity_holds : prenorm_trained
       ⟨Rules.PreNorm.evaluates_half,
         (Rules.TrainedDeep.Witness.witness_half_hist hb1 hb1' hb2 hb2' hε ht c).1⟩⟩
 
-theorem prenorm_half_unstable_coherent_own_identity_holds : prenorm_half_unstable_coherent_own_identity :=
-  ⟨fun _ _ _ _ _ _ _ _ _ _ _ hp ho hIL hI0 _ _ hH hF => Rules.TrainedDeep.stream_change_ge hp ho hIL hI0 hH hF,
-    fun _ _ _ _ _ _ _ _ _ _ hp ho hIL hI0 _ _ hd hP hg => Rules.TrainedDeep.half_unstable hp ho hIL hI0 hd hP hg,
-    fun _ _ _ _ _ _ _ _ _ _ ho hIL hI0 _ _ _ _ _ _ _ hσ hs hs0 hW hG hΔ hmin hc hk0 hk hLb =>
-      Rules.TrainedDeep.zero_last_half_unstable ho hIL hI0 hσ hs hs0 hW hG hΔ hmin hc hk0 hk hLb⟩
+theorem prenorm_adam_trained_alpha_half_gauss_identity_holds : prenorm_adam_trained_alpha_half_gauss_identity :=
+  fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg hmeas hmZ hJ =>
+    (Rules.TrainedDeep.prenorm_trained_half_gauss_natural hr H0 hg hmeas hmZ hJ).imp_left
+      fun h => ⟨Rules.PreNorm.evaluates_half, h⟩
+
+theorem prenorm_trained_nonvacuous_history_half_gauss_identity_holds :
+    prenorm_trained_nonvacuous_history_half_gauss_identity :=
+  fun _ _ _ hb1 hb1' hb2 hb2' hε _ ht c =>
+    have W := Rules.TrainedDeep.Witness.witness_half_gauss (c := c) hb1 hb1' hb2 hb2' hε ht
+    ⟨Rules.TrainedDeep.Witness.drawNet_base0 hb1 hb1' hb2 hb2' hε ht, Rules.TrainedDeep.Witness.drawNet_isGauss,
+      Rules.TrainedDeep.Witness.drawNet_measM.toAE, Rules.TrainedDeep.Witness.measurable_initZ_w,
+      Rules.TrainedDeep.Witness.drawNet_jointLaw,
+      fun hc _ hN _ hω => Rules.TrainedDeep.Witness.drawNet_step_ne hb1 hb1' hb2 hb2' hε ht hc hN hω,
+      fun hc _ hN E _ hl => Rules.TrainedDeep.Witness.drawNet_not_bsym hb1 hb1' hb2 hb2' hε ht hc hN E hl,
+      ⟨Rules.PreNorm.evaluates_half, W.1⟩, W.2⟩
 
 end TensorEngine

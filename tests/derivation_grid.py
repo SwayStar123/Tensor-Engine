@@ -1,13 +1,17 @@
 """Shared derivation cases and the projections their golden, claims and mutation checks read."""
 import pickle
 from dataclasses import replace
+from fractions import Fraction
 from typing import NamedTuple
 
 from tensor_engine import Assumptions, Graph, Mono, MultiplierFree, Propagation, TrainingScale, UnitInit
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Kronecker, Orthogonal, Sphere
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
+
+MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
 
 GRAPHS = {
@@ -40,6 +44,7 @@ GRAPHS = {
     "hourglass": M.hourglass,
     "readout_stack": lambda: M.readout_into_stack(),
     "readout_stack_final_norm": lambda: M.readout_into_stack(final_norm=True),
+    "attnres": attnres_graph,
 }
 
 # each graph's base build (sizes, blocks per stream), data the checks run the shipped model at; the transformers'
@@ -74,6 +79,7 @@ BASE_BUILDS = {
     "hourglass": (LEVELS_BASE, {}),
     "readout_stack": (LEVELS_BASE, {"mid": 2}),
     "readout_stack_final_norm": (LEVELS_BASE, {"mid": 2}),
+    "attnres": (dict(ATTNRES_BASE), {"stack": 2}),
 }
 
 OPTIMIZERS = {
@@ -88,12 +94,14 @@ ASSUMPTIONS = {
     "default": Assumptions(),
     "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
     "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
+    "depth_half": Assumptions(depth_coherence="1/2"),     # a fractional depth coherence: per-block change L^-3/4
 }
 
 FULL_ASSUMPTIONS = {"deep", "transformer", "attn_plain", "mlp2_relu", "moe"}
+ASSUMPTION_GRAPHS = {"depth_half": {"deep", "attnres"}}     # a set read only on these (else FULL_ASSUMPTIONS)
 
 TRAINING_SCALES = (       # weak force (noise denominator), its centred fixed-memory statement, and signal denominator
-    None, TrainingScale.weak_force(), replace(TrainingScale.weak_force(), stationary_response="centred"),
+    None, MATCHED_SCALE, replace(MATCHED_SCALE, stationary_response="centred"),
     # on the iso-horizon family: A / sigma_step = 100 (B/D)^1/2 >= 3.1 over the range
     TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                   mean_noise_ratio=100))
@@ -102,7 +110,7 @@ RULE_SETTINGS = tuple((gauge, ts) for gauge in (MultiplierFree(), UnitInit()) fo
 
 def format_derivation_case(label, d, rules_by_setting) -> str:
     """The golden text for one derivation and its rule tables."""
-    from tensor_engine import format_table
+    from tensor_engine import format_table, verification
     from tensor_engine.assumptions import NORM_EPS_DOMINANCE
 
     out = [f"=== {label}"]
@@ -121,8 +129,11 @@ def format_derivation_case(label, d, rules_by_setting) -> str:
     out.append(f"  factors={dict(d.factors)}")
     out.append(f"  coupled={[v.text() for v in d.coupled.values()]}")
     out.append(f"  joint_optimality_unchecked={[v.text() for v in d.joint_optimality_unchecked]}")
-    for (gauge, ts), rules in zip(RULE_SETTINGS, rules_by_setting, strict=True):
-        out.append(f"--- rules {gauge.name} {ts}\n{format_table(rules)}")
+    for i, ((gauge, ts), rules) in enumerate(zip(RULE_SETTINGS, rules_by_setting, strict=True)):
+        out.append(f"--- rules {gauge.name} {ts}\n{format_table(rules)}\nverified: {verification.counts(rules)}")
+        if i == 0:
+            out.append("uncredited: " + ", ".join(
+                f"{claim} {n}" for claim, n in verification.uncredited_counts(rules).most_common()))
     return "\n".join(out)
 
 
@@ -130,55 +141,37 @@ class DefaultCase(NamedTuple):
     text: str
     rules: dict
     computed: frozenset[str]
-    called_delta: bool
     carried_terms_dominated: bool
     has_exchange_certificates: bool
     stated: tuple
 
 
-def build_default_case(name: str, optimizer: str) -> bytes:
-    """Run the live case, recording claim reads and calls the first-order patch would change."""
-    import pytest
-
+def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
+    """What the readers of grid case (``name``, ``optimizer``, default assumptions) check, derived on ``graph``."""
     from tensor_engine import derive_for, parameterize
     from tensor_engine.claims.core import claims_computed
-    from tensor_engine.primitives.gain import Gain
-    from tensor_engine.primitives.lerp import Lerp
 
-    # Rule memos are local to each derive_for, so zero delta calls means the first-order patch leaves the rules unchanged.
-    called_delta = False
-
-    def record(delta):
-        def observed(*args, **kwargs):
-            nonlocal called_delta
-            called_delta = True
-            return delta(*args, **kwargs)
-        return observed
-
-    # Every reader takes the shared entry as its unpatched baseline.
-    assert all(cls.delta.__module__.startswith("tensor_engine.") for cls in (Gain, Lerp)), "built under a patched delta"
     opt = OPTIMIZERS[optimizer]
     with claims_computed() as computed:
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(Gain, "delta", record(Gain.delta))
-            patch.setattr(Lerp, "delta", record(Lerp.delta))
-            graph = GRAPHS[name]()
-            d = derive_for(graph, opt, ASSUMPTIONS["default"])
-            rules = parameterize(d, opt, *RULE_SETTINGS[0])
-        other_rules = [parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS[1:]]
+        d = derive_for(graph, opt, ASSUMPTIONS["default"])
+        rules = [parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS]
+    # every gain / lerp input changes by at most its init scale (dx <= x): its grown term cannot bind
     dominated = all(d.delta[t.name] is None or d.forward[t.name].max(d.delta[t.name]) == d.forward[t.name]
                     for op in graph.ops if op.kind in ("gain", "lerp") for t in op.inputs)
-    label = f"{name} / {optimizer} / default"
-    text = format_derivation_case(label, d, (rules, *other_rules))
-    return pickle.dumps(DefaultCase(text, rules, frozenset(computed), called_delta, dominated,
-                                    bool(d.exchange_certificates), d.stated))
+    text = format_derivation_case(f"{name} / {optimizer} / default", d, rules)
+    return DefaultCase(text, rules[0], frozenset(computed), dominated, bool(d.exchange_certificates), d.stated)
+
+
+def build_default_case(name: str, optimizer: str) -> bytes:
+    """The case on a fresh graph, pickled."""
+    return pickle.dumps(derived_case(GRAPHS[name](), name, optimizer))
 
 
 def default_case(name: str, optimizer: str) -> DefaultCase:
-    """Read a case's projections, building it once across the workers that need it."""
+    """A private copy of the case, built once per run, in a fresh interpreter, for the workers that read it."""
     from tests.disk_cache import payload
     return pickle.loads(payload("derivation-grid-default", "tests.derivation_grid:build_default_case",
-                                (name, optimizer), in_process=True))
+                                (name, optimizer)))
 
 
 def derivation_cases():
@@ -186,7 +179,7 @@ def derivation_cases():
     grid."""
     for gname, make in GRAPHS.items():
         for aname, a in ASSUMPTIONS.items():
-            if aname != "default" and gname not in FULL_ASSUMPTIONS:
+            if aname != "default" and gname not in ASSUMPTION_GRAPHS.get(aname, FULL_ASSUMPTIONS):
                 continue
             for oname, opt in OPTIMIZERS.items():
                 yield f"{gname} / {oname} / {aname}", make, opt, a, BASE_BUILDS[gname]
@@ -210,10 +203,10 @@ def _rank_graph(inputs: str, base_uses: int, uses):
 def rank_cases():
     """(label "rank auto <case> / optimizer", graph factory, optimizer): rank="auto" (`calculus.read_rank`) at declared
     base counts, for Muon (determined lag lift) and Shampoo (undetermined)."""
-    batch, seq = Mono.of(batch=1), Mono.of(seq=1)
-    cases = {"dense R=16 (batch)": ("dense", 16, batch), "dense R=256 (batch)": ("dense", 256, batch),
-             "dense R=8 (seq)": ("dense", 8, seq), "vocab16 R=1024 (batch)": ("vocab16", 1024, batch),
-             "vocab256 R=1024 (batch)": ("vocab256", 1024, batch)}
+    batch, seq, fixed, square = Mono.of(batch=1), Mono.of(seq=1), Mono(), Mono.of(width=2)
+    cases = {"dense R=16 (fixed)": ("dense", 16, fixed), "dense R=256 (fixed)": ("dense", 256, fixed),
+             "dense R=8 (width^2)": ("dense", 8, square), "dense R=8 (seq)": ("dense", 8, seq),
+             "vocab16 R=1024 (batch)": ("vocab16", 1024, batch), "vocab256 R=1024 (batch)": ("vocab256", 1024, batch)}
     for label, case in cases.items():
         for oname, opt in (("muon", Chain(Orthogonal(rank="auto"))), ("shampoo", Chain(Kronecker(rank="auto")))):
             yield f"rank auto {label} / {oname}", (lambda case=case: _rank_graph(*case)), opt

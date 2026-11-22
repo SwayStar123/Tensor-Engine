@@ -99,7 +99,7 @@ def train(graph, d, rules, setup, gauge, optimizer, base_lr, width, seed, dtype,
     _, base, depth = setup
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(base, {"width": float(width), "depth": 1.0}, depth),
-                       unit=isinstance(gauge, UnitInit))
+                       unit=gauge.unit)
     opt = EngineOptimizer(param_groups(model, base_lr, 1e-8, optimizer=optimizer, base_betas=DEFAULT_BETAS))
     copies: dict[str, list[str]] = {}
     for key in model.params.keys():

@@ -24,6 +24,7 @@ from tensor_engine.validate import measure_noise, measure_noise_layers
 
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 from tests.cached import copied
+from tests.known_misses import listed
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -164,16 +165,9 @@ def test_free_ratio_is_a_constant_rate(graph):
 # ----- numerical conformance --------------------------------------------------------------------------------------------
 GATED_SEEDS = 4     # seeds of a run gated by `slope_null.misses`, which fails an underpowered check
 MLP_SEEDS = 16      # the MLP's: at 4 its slopes' spread is too heavy-tailed to tell an offset from the band's edge
-# recorded offsets (regression tripwires, not tests of the exponent), measured on held-out seeds: the MLP's on
-# MLP_SEEDS .. 2 MLP_SEEDS - 1, the stack's on GATED_SEEDS .. 2 GATED_SEEDS - 1 (`FINDING`)
-MLP_OFFSETS = {"coordinate": {("trained", "h1"): Mean(-0.070, 0.0050, 15),
-                              ("trained", "drop1"): Mean(-0.035, 0.0028, 15),
-                              ("trained", "W_out"): Mean(0.150, 0.0071, 15)},
-               "example": {}}
-# at the band's edge: the held-out seeds put it beyond the band, the gated ones within (gated apart, stale)
-MLP_EDGE = {"coordinate": (("trained", "W_h1"), Mean(-0.026, 0.0040, 15))}
-STACK_HALF = {"trained": Mean(-0.109, 0.0097, 3)}
-STACK_ONE = {"init": Mean(0.132, 0.0062, 3), "trained": Mean(0.096, 0.0029, 3)}
+# recorded offsets (regression tripwires on held-out seeds) and band-edge slopes: `tests/known_misses.py`
+MLP_OFFSETS, MLP_EDGE = listed("dropout mlp coordinate offsets"), listed("dropout mlp coordinate edge")
+STACK_HALF, STACK_ONE = listed("dropout stack alpha-half offsets"), listed("dropout stack alpha-one offsets")
 
 
 def fitted(xs, runs) -> Mean:
@@ -230,23 +224,24 @@ def mlp_noise(per, seeds) -> tuple[dict, dict]:
     return measured, {(phase, n): float(d.noise_ratio()[n].get("width")) for phase, n in keys}
 
 
-@pytest.mark.parametrize("per", ["coordinate", "example"])
-def test_mlp_width_noise_conformance(per):
+@pytest.mark.parametrize("per, offsets, edge", [("coordinate", MLP_OFFSETS, MLP_EDGE), ("example", {}, {})],
+                         ids=["coordinate", "example"])
+def test_mlp_width_noise_conformance(per, offsets, edge):
     """Measured noise / signal slope vs width, at init and after a few Adam steps through the shipped path, against
     the engine's `Derivation.noise_ratio` (noise minus the trained scale). At init that is the measured quantity only
     where the trained scale is the init scale: the logits' trained scale is their change, which init does not have
     (per-example noise is proportional to the signal, so at init the logits' ratio is Theta(1) whatever the width).
-    Slopes off it beyond the band are gated at their recorded offsets (`MLP_OFFSETS`); `MLP_EDGE` apart."""
+    Slopes off it beyond the band are gated at their recorded offsets; the band-edge ones apart."""
     measured, engine = mlp_noise(per, range(MLP_SEEDS))
-    measured = {key: mean for key, mean in measured.items() if key != MLP_EDGE.get(per, (None,))[0]}
-    assert not misses(measured, engine, MLP_OFFSETS[per]), per
+    measured = {key: mean for key, mean in measured.items() if key not in edge}
+    assert not misses(measured, engine, offsets), per
 
 
-def test_mlp_width_noise_at_the_band_edge():
-    """`MLP_EDGE`'s slope: a strict expected miss of its recorded offset (`expected_miss`)."""
+@pytest.mark.parametrize("key", sorted(MLP_EDGE), ids=str)
+def test_mlp_width_noise_at_the_band_edge(key):
+    """A band-edge slope (per-coordinate masks): a strict expected miss of its recorded offset (`expected_miss`)."""
     measured, engine = mlp_noise("coordinate", range(MLP_SEEDS))
-    key, offset = MLP_EDGE["coordinate"]
-    missed = misses({key: measured[key]}, {key: engine[key]}, {key: offset})
+    missed = misses({key: measured[key]}, {key: engine[key]}, {key: MLP_EDGE[key]})
     expected_miss(missed, f"offset at the band's edge ({FINDING})")
 
 
@@ -587,9 +582,7 @@ def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules(
 def test_attention_probability_noise_conformance_along_the_sequence():
     """Through the shipped path (derive_for -> parameterize -> GraphModel): the output's noise / signal vs the number of
     keys at init, where the engine's noise and forward exponents are both seq^-1/2 at independent positions (ratio 0).
-    The measured signal falls a little slower (-0.124 +- 0.008, 4 seeds): nearby positions' values are correlated
-    (`Assumptions.value_independence` beta < 1), a differing assumption whose beta is not measured, so not derived: a
-    strict expected miss (`expected_miss`)."""
+    A listed miss (`tests/known_misses.py`) is a strict expected miss (`expected_miss`)."""
     from tensor_engine.model_zoo.models import dropout_attention
     g = dropout_attention(p=0.2)
     d = derive_for(g, ADAM)
@@ -604,8 +597,10 @@ def test_attention_probability_noise_conformance_along_the_sequence():
             run.append(measure_noise(model, {"tokens": tokens}, ["attn"], pairs=4)["attn"])
         runs.append(run)
     expected = float(d.noise["attn"].get("seq") - d.forward["attn"].get("seq"))
-    expected_miss(misses({"attn": fitted(lengths, runs)}, {"attn": expected}),
-                  f"nearby positions' values are correlated (value_independence beta < 1, not measured; {FINDING})")
+    missed = misses({"attn": fitted(lengths, runs)}, {"attn": expected})
+    if "attn" in listed("dropout attention seq"):
+        expected_miss(missed, "nearby positions' values are correlated (`tests/known_misses.py`)")
+    assert not missed
 
 
 @pytest.mark.parametrize("unit", [False, True])
