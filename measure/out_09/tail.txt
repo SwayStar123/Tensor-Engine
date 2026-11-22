@@ -1,0 +1,40 @@
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+...................................x.................................... [ 94%]
+........................................................................ [ 98%]
+...................................                                      [100%]--write-file-times: unexpected failures ['tests/test_release_tree.py::test_the_export_drops_only_the_excluded_paths'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+________________ test_the_export_drops_only_the_excluded_paths _________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+head = {'.gitattributes': (436, b'*.sh text eol=lf\n*.sbatch text eol=lf\ndocs/done.md merge=union\ndocs/findings_log.md merg...d.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n'), ...}
+export = {'.gitattributes': b'*.sh text eol=lf\n*.sbatch text eol=lf\ndocs/done.md merge=union\ndocs/findings_log.md merge=unio....in': b'# the test suite needs the whole repository (formal/, tools/, goldens); it is not shipped\nprune tests\n', ...}
+
+    def test_the_export_drops_only_the_excluded_paths(head, export):
+        dropped = set(head) - set(export)
+        assert {"LICENSE", "NOTICE", "README.md", "pyproject.toml", "tools/release_tree.py"} <= set(export)
+>       assert all(path.startswith(EXCLUDE) for path in dropped), sorted(dropped)
+E       AssertionError: ['CLAUDE.md', 'docs/cloud_leads/1.md', 'docs/cloud_leads/10.md', 'docs/cloud_leads/100.md', 'docs/cloud_leads/101.md', 'docs/cloud_leads/102.md', ...]
+E       assert False
+E        +  where False = all(<generator object test_the_export_drops_only_the_excluded_paths.<locals>.<genexpr> at 0x7fc5f3c47850>)
+
+tests/test_release_tree.py:41: AssertionError
+=============================== warnings summary ===============================
+tests/test_tp_limit.py::test_fast_zero_tangents_keeps_values_shapes_and_the_reference_kernel
+tests/test_normalized_stream_transport.py::test_transport_measurement_measures_the_init_and_the_interpolated_adam_path
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_normalized_stream_transport.py::test_rotation_coupled_is_an_involution_that_rotates_the_later_init_path
+  /home/user/Tensor-Engine/tests/test_normalized_stream_transport.py:361: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    return float(loss), [state.detach() for state in states], [u.reshape(-1) for u in cotangents]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_09/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 22
+=========================== short test summary info ============================
+FAILED tests/test_release_tree.py::test_the_export_drops_only_the_excluded_paths
+====== 1 failed, 1977 passed, 1 xfailed, 3 warnings in 1318.52s (0:21:58) ======
