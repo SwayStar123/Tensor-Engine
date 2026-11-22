@@ -1,1 +1,1 @@
-exit 1 wall_s 728 extra none
+exit 1 wall_s 627 extra --expect-failure tests/test_lint_demo.py::test_lint_demo[timm_vit] --expect-failure tests/test_lint_demo.py::test_lint_demo[timm_vit_fixed_heads] --expect-failure tests/test_streammix.py::test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_gradient[False-optimizer1]

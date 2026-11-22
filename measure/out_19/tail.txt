@@ -34,7 +34,7 @@ tests/test_routed_product_rho.py::test_r_star_is_positive_and_the_count_grows_fa
 lean skips: 0
 --memory-budget: collected files without a recorded peak (counted light) = 22
 =========================== short test summary info ============================
-FAILED tests/test_streammix.py::test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_gradient[False-optimizer1]
 FAILED tests/test_lint_demo.py::test_lint_demo[timm_vit] - AssertionError: as...
+FAILED tests/test_streammix.py::test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_gradient[False-optimizer1]
 FAILED tests/test_lint_demo.py::test_lint_demo[timm_vit_fixed_heads] - Assert...
-============ 3 failed, 1178 passed, 2 warnings in 726.03s (0:12:06) ============
+============ 3 failed, 1178 passed, 2 warnings in 624.81s (0:10:24) ============
