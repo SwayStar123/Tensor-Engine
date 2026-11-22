@@ -20,7 +20,8 @@ theorem netsor_bplike_plus_witness_identity_holds : netsor_bplike_plus_witness_i
     fin_cases i <;> fin_cases j <;> simp [S, ro, Matrix.one_apply]
   obtain ⟨hφ, hψ⟩ := regular
   have hBP := Programs.IV.bplikeFeedback_of_signed mat tr σ φ ψ μ S ro (fun _ => false) 2 signed
-  obtain ⟨K, hK, hreg, _, _, hm, _⟩ := ProgramsAS.netsor_bplike_plus_master_as
+  -- The witness uses the moment rates, so its discarded coupling clause can use universe zero.
+  obtain ⟨K, hK, hreg, _, _, hm, _⟩ := ProgramsAS.netsor_bplike_plus_master_as.{0}
     mat tr σ φ ψ μ S 2 ro Matrix.PosSemidef.one hμ hro hφ hψ hBP
   obtain ⟨hθ, hforward, hback, henergy⟩ :
       α 0 = 2 ∧ K 2 2 = 2 ∧ K 3 3 = 18 ∧ α 2 = 18 := by

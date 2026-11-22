@@ -37,8 +37,9 @@ def seeds : ClassSeeds spec 2 4 where
   target_eq := by decide
   forward := by decide
   distinct := by
-    intro i j hij
-    fin_cases i <;> fin_cases j <;> norm_num [spec] at *
+    intro i j
+    -- On the two seed slots the matrix labels reduce to 0 and 1 respectively.
+    fin_cases i <;> fin_cases j <;> decide
   reserved := by decide
   mean := fun c _ => if c = 0 then 1 else 0
   cov := fun _ => 1
@@ -46,8 +47,18 @@ def seeds : ClassSeeds spec 2 4 where
 
 theorem signed : SignedMomentFeedback (width := id) seeds.body.φ seeds.body.ψ
     (oddG spec.mat spec.tr rd) (fun _ => false) spec.tr 4 := by
-  constructor <;> intro k hk m u <;> interval_cases k <;>
-    norm_num [ClassSeeds.body, spec, rd, flipB, oddG, pm] <;> ring
+  constructor
+  · intro k hk
+    interval_cases k <;> intro m u
+    · exact (one_mul (1 : ℝ)).symm
+    · exact (one_mul (1 : ℝ)).symm
+    · exact (one_mul (u 0)).symm
+    · -- Only the readout at slot 1 changes sign in the transpose input.
+      change (1 + m 2) * (-u 1) * u 2 = (-1) * ((1 + m 2) * u 1 * u 2)
+      simp only [mul_neg, neg_mul, one_mul]
+  · intro k hk
+    -- Before slot 4 the only nonzero moment map reads the square of the fixed slot 0.
+    interval_cases k <;> intro m u <;> exact (one_mul _).symm
 
 theorem regular : (∃ L p, FeedbackPLProgram seeds.body 4 L p) ∧ seeds.body.MomentPL 4 := by
   sorry

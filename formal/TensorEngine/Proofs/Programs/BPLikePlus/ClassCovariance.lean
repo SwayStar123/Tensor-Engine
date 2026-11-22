@@ -257,6 +257,9 @@ theorem decoded_covariance {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.encoded 
     let s := E.slot ⟨a, i⟩
     change E.decode c (0 : Fin T → ℝ) (Fin.castLE E.prefix_le s) = _
     simp [decode, s, (E.slot ⟨a, i⟩).isLt, eg]
+    -- Transport the class and its dependent coordinate together through the slot equivalence.
+    exact congrArg (fun t : Σ b : C, Fin (E.dim b) => if a = c then E.mean t.1 t.2 else 0)
+      (E.slot.symm_apply_apply ⟨a, i⟩)
   · intro c j hj
     exact hout c j hj 0
   · intro c i j
