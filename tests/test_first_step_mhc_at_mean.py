@@ -57,7 +57,7 @@ def test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_mi
     assert _misses("written_sharp", name, _predict("written_sharp", name, 8, 16), None, 8, 16) == []
 
 
-def test_a_source_read_from_gaussian_rows_carries_their_chi2_scale(monkeypatch):
+def test_a_source_read_from_gaussian_rows_carries_their_chi2_scale():
     """`SCALED_ROWS`: W_post reads the embedding's i.i.d. Gaussian rows, so its outputs are Gaussian of a variance a
     chi^2_d / d scales, kurtosis 3 (1 + 2 / d) = 3.19 at d = 32: the conditioned draws have it within 2%, as the
     executed outputs over 64 seeds do; without the scale (mutant) they have a Gaussian's 3."""

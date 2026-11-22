@@ -409,12 +409,12 @@ def test_a_gradient_carried_by_eps_alone_is_refused_wherever_it_exceeds_rounding
 
 
 @pytest.mark.parametrize("eps", [1e-3, 1e-6])
-def test_a_sinkhorn_gradient_carried_by_eps_alone_is_refused_in_a_stack(eps):
+def test_a_sinkhorn_gradient_carried_by_eps_alone_is_refused_in_a_stack(monkeypatch, eps):
     """A one-iteration Sinkhorn mixing copies beside a gated write, normalised whole: its cotangent, constant along the
     copies, is annihilated at eps = 0 and kept only by its eps (W_res0 2.38x / S_res0 2.65x of executed at eps 1e-3
     in `multi_stream` when read; at eps 1e-6 it straddled the rounding bound): refused at every eps above rounding."""
     case = f"mixed_biased_written_iters1_{eps:g}"
-    CASES[case] = (lambda: _mixed_biased_written(iters=1, eps=eps), BASE, {})
+    monkeypatch.setitem(CASES, case, (lambda: _mixed_biased_written(iters=1, eps=eps), BASE, {}))
     with pytest.raises(UnsupportedFirstStepError, match="carried by its eps alone"):
         _predict(case, "adam")
 
