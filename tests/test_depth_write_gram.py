@@ -115,9 +115,9 @@ def gram(U, h0):
     return rho, math.sqrt(Q) / float(h0.norm()), D / float(h0 @ h0)
 
 
-def stream(seed, *labels):
-    """A generator seeded by ``seed`` and ``labels`` alone, so a draw does not shift with the depth."""
-    return torch.Generator().manual_seed(zlib.crc32("/".join(map(str, (seed,) + labels)).encode()))
+def stream_seed(seed, *labels) -> int:
+    """A seed fixed by ``seed`` and ``labels`` alone, so a draw does not shift with the depth."""
+    return zlib.crc32("/".join(map(str, (seed,) + labels)).encode())
 
 
 def build(how, width, depth, seed, act=torch.relu, zero=False, eps=EPS):
@@ -129,10 +129,10 @@ def build(how, width, depth, seed, act=torch.relu, zero=False, eps=EPS):
     with torch.no_grad():
         for op in model.graph.ops:
             for layer in range(model.copies(op)) if op.param is not None else ():
-                torch.manual_seed(stream(seed, op.param.name, layer).initial_seed())
+                torch.manual_seed(stream_seed(seed, op.param.name, layer))
                 model.params[model.key(op.param.name, layer)].copy_(model._init(op))
     opt = EngineOptimizer(param_groups(model, ETA, eps, optimizer=ADAM, base_betas=BETAS))
-    x = torch.randn(1, 1, D0, dtype=torch.float64, generator=stream(seed, "input"))
+    x = torch.randn(1, 1, D0, dtype=torch.float64, generator=torch.Generator().manual_seed(stream_seed(seed, "input")))
     return model, opt, x / x.norm() * D0 ** 0.5
 
 
@@ -145,7 +145,7 @@ def backward(model, opt, x):
 def step(model, opt, x, random_signs=False):
     """One step on softplus(-y); ``random_signs``: each gradient entry's sign redrawn."""
     backward(model, opt, x)
-    if random_signs:
+    if random_signs:                    # global RNG: the null's signs are independent across depths, as a null's may be
         for p in model.parameters():
             if p.grad is not None:
                 p.grad.mul_(2 * torch.randint(0, 2, p.shape, dtype=p.dtype) - 1)
@@ -253,20 +253,20 @@ def test_the_run_executes_the_laws_rho_zero_ratios(depth):
 
 @functools.cache
 def oracle_gaps(act, width):
-    """depth -> per seed rho_1 minus the recursion's rho_1 at that seed's q0 and the rules' coefficients, after the
-    exact sign step (`EngineOptimizer`'s Adam at base eps SIGN_EPS: g / (|g| + eps) is sign(g) in float64)."""
+    """depth -> (per seed rho_1 minus the recursion's rho_1 at that seed's q0 and the rules' coefficients, the largest
+    fraction of entries off the sign step), after `EngineOptimizer`'s Adam step at base eps SIGN_EPS."""
     out = {}
     for L in DEPTHS:
         std, lr = expected(Coherence.INDEPENDENT, width, L, act)
         s1, c = std[W_A] * width ** 0.5, std[W_B] * width ** 0.5      # W_b = c x (unit-gain W2)
         e1, e2 = lr[W_A] * width, lr[W_B] * width / c
-        gaps = []
+        gaps, off = [], 0.0
         for seed in range(ORACLE_SEEDS):
             model, opt, x = build(Coherence.INDEPENDENT, width, L, seed, act, eps=SIGN_EPS)
-            step(model, opt, x)
+            off = max(off, first_step_off_sign(model, opt, x))
             U, h0 = writes(model, x)
             gaps.append(gram(U, h0)[0] - rho_1(L, c, s1, 1.0, e1, e2, float((h0 ** 2).mean())))
-        out[L] = np.array(gaps)
+        out[L] = np.array(gaps), off
     return out
 
 
@@ -283,7 +283,8 @@ def test_rho_one_gap_to_the_limit_recursion_falls_with_no_detected_bias(depth):
     """A finite-width comparison with the width-limit recursion (Theorem A's object; the exchange of the sign step
     with the limit is open), claiming only: the root-mean-square gap is smaller at the 4x larger width, and no mean gap
     is detected there at Z (neither convergence nor a bound on a residual bias)."""
-    small, large = (oracle_gaps(torch.relu, w)[depth] for w in ORACLE_WIDTHS)
+    (small, off_small), (large, off_large) = (oracle_gaps(torch.relu, w)[depth] for w in ORACLE_WIDTHS)
+    assert off_small == off_large == 0          # every oracle run took the exact sign step
     assert math.sqrt((large ** 2).mean()) < math.sqrt((small ** 2).mean())
     assert lower(large) < 0 < upper(large)
 
@@ -292,7 +293,8 @@ def test_rho_one_gap_to_the_limit_recursion_falls_with_no_detected_bias(depth):
 def test_a_linear_unit_is_rejected_by_the_relu_recursion(depth):
     """The comparison discriminates at the same operating point (the larger width, ORACLE_SEEDS): a linear unit's rho_1
     is off the ReLU recursion (no floor is claimed for it)."""
-    gaps = oracle_gaps(identity, ORACLE_WIDTHS[-1])[depth]
+    gaps, off = oracle_gaps(identity, ORACLE_WIDTHS[-1])[depth]
+    assert off == 0
     assert not lower(gaps) < 0 < upper(gaps)
 
 

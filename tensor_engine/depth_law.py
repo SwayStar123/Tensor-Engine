@@ -26,6 +26,7 @@ from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, param
 OP_FACTOR = "op multiplier"             # the field of a derived op multiplier (`Derivation.factors`), keyed by its op
 INTERIOR = (Beta("1/4"), Beta("1/2"), Beta("3/4"))      # the betas the affinity is checked at
 LOG_ROUNDOFF = Decimal("1e-50")     # a 60-digit log of rho_T at most this far above 0 is the endpoint rho_T = 1
+# (exact while |g ln(L / L0)| < 1e10: past it a 60-digit rounding exceeds LOG_ROUNDOFF)
 
 RUN_DEPTH_COHERENCE = Stated(
     "run depth coherence",

@@ -28,7 +28,8 @@ against L0 = 4, z against an independent random-sign null; values measured, the 
   takes the sign step (seed 0). The ρ = 0 end under Adam is TP VI's "scaling only the blocks" (½, 0), unstable by its
   Claim 7.2 (`docs/papers/tp6.md:102, 147`).
 - Controls: an independent random-sign null replicate is silent against the reference (|z| ≤ 2.2); the coherent end
-  (branch L^-1) falls from L = 4 to 16 and does not grow from 16 to 64 (×0.87 / 0.97 / 0.98, upper bounds below 0);
+  (branch L^-1) falls from L = 4 to 16 and grows by less than the prespecified 5 % from 16 to 64 (the 16 → 64
+  ratio ×0.87 / 0.97 / 0.98 at T = 1 / 5 / 20);
   a zero-init last map writes the damped sign step, parallel to within 1e-6.
 - No coefficient changes. The asserted ρ = 0 (`RunCoherence(0, ·)`; `DepthFactor.ratio` at ρ = 0, not `bounds[0]`:
   the bounds are sorted) is not a transfer rule for this stack at L = 16 or 64 from L0 = 4 at T = 1, 5, 20. Other
