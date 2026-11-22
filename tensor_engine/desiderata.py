@@ -178,106 +178,160 @@ class DesiderataReport:
 MAX_CASES = 10000     # LP solves a desideratum case split may spend (`enforce`) before giving up
 
 
-def _alternative_forms(choices, index: dict[Var, int], weights) -> list[list[tuple]]:
-    """Each desideratum's alternatives as `solve._row_forms` rows (``index`` numbers the LP's variables)."""
-    from .solve import _row_forms
-    forms = iter(_row_forms([alt for d in choices for alt in d.alternatives], index, weights))
-    return [[next(forms) for _ in d.alternatives] for d in choices]
+class SearchRows:
+    """Ordered rows and disjunctions on one ray. Project and group only when that stage of the search is reached."""
+    def __init__(self, rows, choices, index, weights):
+        self.rows, self.choices = rows, choices
+        self.index, self.weights = index, weights
+        self._entries = {}
+        self._groups = None
 
+    def _remember(self, d, exprs, entries):
+        from .solve import _solve_memo
+        # Semantic envelope comparisons in the derive memo can charge a normal-form search on every lookup.
+        if _solve_memo.get() is None or all(isinstance(expr.const, Mono) for expr in exprs):
+            self._entries[d] = entries
+        return entries
 
-def _holds(alternatives: list[tuple], point: list) -> bool:
-    """Whether some alternative (`_alternative_forms`) of a desideratum holds at ``point``."""
-    return any(_value(form, point) <= 1e-9 for form in alternatives)
+    def alternatives(self, remaining):
+        from .solve import _row_entries
+        options = {d: self._entries.get(d) for d in remaining}
+        missing = [d for d, entries in options.items() if entries is None]
+        if missing:
+            entries = iter(_row_entries([expr for d in missing for expr in self.choices[d].alternatives],
+                                        self.index, self.weights))
+            for d in missing:
+                exprs = self.choices[d].alternatives
+                options[d] = self._remember(d, exprs, [next(entries) for _ in exprs])
+        return options
+
+    def groups_left(self, alternatives):
+        from .lp import merged
+        # The first split sees every choice. Children remove whole equivalence classes in the original order.
+        if self._groups is None:
+            self._groups = merged([[row for _, row in entries] for entries in alternatives.values()])
+        return [group for group in self._groups if group[0] in alternatives]
+
+    def unbounded_group(self, remaining, ray):
+        groups = self.groups_left(self.alternatives(remaining))
+        return next((group for group in groups if any(v in ray for d in group for alt in self.choices[d].alternatives
+                                                      for v, _ in alt.coeffs)), groups[0])
+
+    def rows_at(self, path):
+        return self.rows + [(self.choices[d].alternatives[k], self.choices[d].why) for d, k in path]
+
+    def entries_at(self, path):
+        from .solve import _row_entries
+        base = self._entries.get(None)
+        if base is None:
+            exprs = [expr for expr, _ in self.rows]
+            base = self._remember(None, exprs, _row_entries(exprs, self.index, self.weights))
+        return base + [self._entries[d][k] if d in self._entries else
+                       _row_entries([self.choices[d].alternatives[k]], self.index, self.weights)[0] for d, k in path]
+
+    def children(self, path, remaining, chosen):
+        rest = [d for d in remaining if d not in chosen]
+        for k in range(len(self.choices[chosen[0]].alternatives)):
+            yield path + [(d, k) for d in chosen], rest
+
+    def complete(self, path, remaining, order, pinned, solution, point):
+        """Complete the relaxed maximum in selected pieces without changing its objectives."""
+        from .lp import Polyhedron, rational_point, satisfies
+        base = self.entries_at(path)
+        selected = [min(entries, key=lambda entry: _value(entry[0], point))
+                    for entries in self.alternatives(remaining).values()]
+        exact = [row for _, row in base]
+        fixed = {self.index[v]: x for v, x in solution.items() if v in self.index and (v in order or v in pinned)}
+        pins = {self.index[v]: x for v, x in pinned.items() if v in self.index}
+        candidate = rational_point(exact, pins, point)
+        if all(candidate[i] == x for i, x in fixed.items()) and satisfies([row for _, row in selected], candidate):
+            return candidate
+        exact.extend(row for _, row in selected)
+        floats = [(form, bound) for (_, _, form, bound), _ in base + selected]
+        feasibility = Polyhedron(exact, len(self.index), floats).maximize({}, fixed)
+        return rational_point(exact, fixed, feasibility.x) if feasibility.optimal else None
 
 
 def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
             pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...]) -> dict[Var, Fraction]:
     """The lexicographic maximum over the rows and the desiderata (at least one alternative of each holds): the largest
-    of the maxima over the polyhedra of one choice of alternatives, split on a group of desiderata (`split_groups`) one
+    of the maxima over the polyhedra of one choice of alternatives, split on a group of desiderata one
     of which has no alternative holding at the solution. A term that is only an upper bound makes it a relaxation: the
     maximum is exact only if it passes `violates`, which the caller checks."""
-    return split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES])
-
-
-def split_groups(choices, index: dict[Var, int], weights) -> list[list[tuple[Desideratum, list[tuple]]]]:
-    """The desiderata (with their `_alternative_forms`) in `lp.merged` groups: one split covers a group, its k-th case
-    holding every member's k-th alternative."""
-    from .lp import merged
-    forms = _alternative_forms(choices, index, weights)
-    return [[(choices[k], forms[k]) for k in group]
-            for group in merged([[(form, bound) for form, bound, _, _ in alternatives] for alternatives in forms])]
-
-
-def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budget: list[int]):
-    """One piece of the case split: the lexicographic maximum over the rows and ``pending`` desiderata, ``budget``
-    (a one-element list) LP solves left. It splits on a group of desiderata (`split_groups`)."""
     from . import solve
+    pending = list(desiderata)
     plain = [(d.alternatives[0], d.why) for d in pending if len(d.alternatives) == 1]
     choices = [d for d in pending if len(d.alternatives) > 1]
-    budget[0] -= 1
-    if budget[0] < 0:
-        raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
-    point: list = []
+    budget = MAX_CASES
     what = "stability and desiderata constraints"
-    index = {v: i for i, v in enumerate(variables)}
-    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
 
-    def infeasible() -> solve.Infeasible:
-        rows_now, pinned_now, pending_now = list(rows), dict(pinned), tuple(pending)
+    def infeasible(path, solve_rows, remaining) -> solve.Infeasible:
+        rows_now = list(solve_rows if path else rows)
+        pending_now = tuple(choices[d] for d in remaining) if path else tuple(pending)
+        pinned_now = dict(pinned)
         return solve.Infeasible(
             f"no stable parameterization exists: every case of the {what} is infeasible",
             axis=axis if isinstance(axis, str) else ray_label(axis),
             find=lambda: solve._named_conflict(rows_now, variables, axis, pinned_now, pending_now,
                                                f"the case split over the {what} reported infeasible"))
 
-    try:
-        # a completed node's certificate is checked here, then dropped with the others: `_certify_branches` certifies
-        # the tree of a returned solve (holding every leaf's would grow with the tree: thousands of nodes)
-        emitted = None if solve._solve_certificates.get() is None else []
-        token = solve._solve_certificates.set(emitted)
+    def split(path, remaining, search=None):
+        nonlocal budget
+        budget -= 1
+        if budget < 0:
+            raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
+        if search is None:
+            index = {v: i for i, v in enumerate(variables)}
+            weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+            search = SearchRows(rows + plain, choices, index, weights)
+        solve_rows = search.rows_at(path)
+        point: list = []
+
         try:
-            solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point, what)
-            completion = complete(rows + plain, index, weights, order, pinned, choices, solution, point)
-        finally:
-            solve._solve_certificates.reset(token)
-        if completion is not None:
-            if emitted is not None:
-                (certificate,) = emitted
-                certificate.point = completion
-                problems = solve.verify_certificate(certificate)
-                if problems:
-                    raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
-            return solution
-        chosen = next((group for group in split_groups(choices, index, weights)
-                       if not all(_holds(alternatives, point) for _, alternatives in group)), None)
-    except solve.Infeasible:
-        raise infeasible() from None
-    except solve.Unbounded as unbounded:
-        if not choices:
-            raise
-        # an alternative may bound it (the union is unbounded only if every piece is): split on a group that reads a
-        # variable the unbounded direction moves
-        solution = None
-        groups = split_groups(choices, index, weights)
-        chosen = next((group for group in groups if any(v in unbounded.ray for d, _ in group for alt in d.alternatives
-                                                        for v, _ in alt.coeffs)), groups[0])
-    if chosen is None:
-        return solution
-    members = [d for d, _ in chosen]
-    rest = [d for d in choices if all(d is not member for member in members)]
-    best = None
-    for k in range(len(members[0].alternatives)):
-        try:
-            result = split(rows + plain + [(d.alternatives[k], d.why) for d in members], variables, order, axis, pinned,
-                           rest, budget)
+            # Check each completion, retaining only the certificates of the later replay.
+            emitted = None if solve._solve_certificates.get() is None else []
+            token = solve._solve_certificates.set(emitted)
+            try:
+                solution = solve._lexicographic_max(solve_rows, variables, order, axis, pinned, point, what)
+                completion = search.complete(path, remaining, order, pinned, solution, point)
+            finally:
+                solve._solve_certificates.reset(token)
+            if completion is not None:
+                if emitted is not None:
+                    (certificate,) = emitted
+                    certificate.point = completion
+                    problems = solve.verify_certificate(certificate)
+                    if problems:
+                        raise solve.CertificateValidationError(
+                            f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
+                return solution
+            alternatives = search.alternatives(remaining)
+            chosen = next((group for group in search.groups_left(alternatives)
+                           if not all(any(_value(form, point) <= 1e-9 for form, _ in alternatives[d])
+                                      for d in group)), None)
         except solve.Infeasible:
-            continue
-        key = [result[v] for v in order if v not in pinned]
-        if best is None or key > best[0]:
-            best = (key, result)
-    if best is None:
-        raise infeasible()
-    return best[1]
+            raise infeasible(path, solve_rows, remaining) from None
+        except solve.Unbounded as unbounded:
+            if not remaining:
+                raise
+            solution = None
+            chosen = search.unbounded_group(remaining, unbounded.ray)
+        if chosen is None:
+            return solution
+        best = None
+        for child, rest in search.children(path, remaining, chosen):
+            try:
+                result = split(child, rest, search)
+            except solve.Infeasible:
+                continue
+            key = [result[v] for v in order if v not in pinned]
+            if best is None or key > best[0]:
+                best = (key, result)
+        if best is None:
+            raise infeasible(path, solve_rows, remaining)
+        return best[1]
+
+    return split([], range(len(choices)))
 
 
 def _vanishing_ray(scale) -> dict[str, Fraction] | None:
@@ -286,25 +340,6 @@ def _vanishing_ray(scale) -> dict[str, Fraction] | None:
         return None
     axis = next((a for a in sorted(scale.axes) if scale.get(a) < 0), None)
     return {axis: Fraction(1)} if axis is not None else witness(ONE, scale)
-
-
-def complete(rows, index: dict[Var, int], weights, order, pinned, choices, solution, point):
-    """Complete the relaxed maximum in selected pieces without changing its objectives (``index`` numbers the LP's
-    variables; ``weights``: the ray)."""
-    from .lp import Polyhedron, rational_point, satisfies
-    from .solve import _row_forms
-    forms = _row_forms([expr for expr, _ in rows], index, weights)
-    forms += [min(alternatives, key=lambda form: _value(form, point))
-              for alternatives in _alternative_forms(choices, index, weights)]
-    exact = [(form, bound) for form, bound, _, _ in forms]
-    fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
-    pins = {index[v]: value for v, value in pinned.items() if v in index}
-    candidate = rational_point(exact[:len(rows)], pins, point)       # it satisfies those rows
-    if (all(candidate[i] == value for i, value in fixed.items())
-            and satisfies(exact[len(rows):], candidate)):
-        return candidate
-    feasibility = Polyhedron(exact, len(index), [(floats, bound) for _, _, floats, bound in forms]).maximize({}, fixed)
-    return rational_point(exact, fixed, feasibility.x) if feasibility.optimal else None
 
 
 def _value(form: tuple, point: list) -> float:
