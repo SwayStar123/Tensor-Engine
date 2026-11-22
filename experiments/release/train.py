@@ -221,7 +221,7 @@ def _keep(path, names):
     _write_durable(partial, json.dumps({"checkpoints": names}) + "\n")
     os.replace(partial, path / "manifest.json")
     _sync(path)
-    for old in path.glob("step_*"):  # test-select: training checkpoints
+    for old in path.glob("step_*"):
         if old.name not in names:
             shutil.rmtree(old)
 

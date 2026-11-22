@@ -7,7 +7,7 @@ from scipy import stats
 from experiments.release import coord, design
 from tensor_engine import Mono
 from tensor_engine.validate import n_tests
-from tests.release_coord import _CHECKS, _derivation, _row, _run_coord, release_stage1_baselines
+from tests.release_coord import _CHECKS, _derivation, _row, _run_coord
 
 # at 3 seeds the μP and engine rows' slope checks need up to 4 (`Check.seeds_needed`, design 1 × 32); 5 power them all
 COORD_RUN_SEEDS = 5

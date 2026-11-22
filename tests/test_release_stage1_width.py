@@ -1,6 +1,6 @@
 from fractions import Fraction
 
-from tests.release_coord import LLAMA_WIDTHS, _criteria, _derivation, release_stage1_baselines
+from tests.release_coord import LLAMA_WIDTHS, _criteria, _derivation
 
 
 def test_coord_compares_a_quantity_whose_violations_hold_along_width(_derivation):

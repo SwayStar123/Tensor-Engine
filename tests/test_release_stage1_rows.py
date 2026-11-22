@@ -21,7 +21,6 @@ from tests.release_coord import (
     _judged,
     _seeds,
     _slope_holds,
-    release_stage1_baselines,
 )
 
 

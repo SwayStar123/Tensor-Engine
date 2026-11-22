@@ -4,7 +4,6 @@ from fractions import Fraction
 from functools import cache
 import json
 import math
-import pickle
 
 import numpy as np
 import pytest
@@ -13,8 +12,6 @@ from experiments.release import coord
 from experiments.release.arms import predicted
 from tensor_engine import crossover
 from tensor_engine.validate import Check
-from tests import disk_cache
-from tests.prebuild import shared_build
 
 
 _CHECKS = {"width": [Check("forward", "ok", 0.0, 0.0, 0.0002, 2)]}    # one powered check within the band
@@ -73,30 +70,10 @@ def _fresh_derivation(arm):
     return predicted(coord._config(_coord_args(log2_lr=-10), "llama", arm, 128, 1, [128, 256, 512]))[1]
 
 
-def build_baselines():
-    """Serialize the unpatched Llama baseline derivations with their width probes."""
-    baselines = {arm: _fresh_derivation(arm) for arm in ("sp", "mup")}
-    for derivation in baselines.values():
-        derivation.crossover_reach("width")
-    return pickle.dumps(baselines)
-
-
-@shared_build(None, ("release-stage1-baselines",))
-def release_stage1_baselines():  # test-select: the scan only keys the cache
-    sources = [*disk_cache.default_sources(), *(disk_cache.REPO / "experiments").rglob("*.py")]
-    return disk_cache.payload("release-stage1-baselines", "tests.release_coord:build_baselines", sources=sources)
-
-
-@pytest.fixture
-def _derivation(release_stage1_baselines):
-    """Give each reader its own copy of the baselines."""
-    baselines = pickle.loads(release_stage1_baselines)
-
-    @cache
-    def read(arm):
-        return baselines[arm] if arm in baselines else _fresh_derivation(arm)
-
-    return read
+@pytest.fixture(scope="module")
+def _derivation():
+    """Share each unmodified arm and its crossover probes within the module."""
+    return cache(_fresh_derivation)
 
 
 LLAMA_WIDTHS = coord.WIDTHS["llama"]      # PROTOCOL 1a.1's registered widths of the llama derivations below
