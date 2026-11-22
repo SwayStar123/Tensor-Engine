@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Initial.Defs
 import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.Programs.Rate.Fourth
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Rate.Ideal
 import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.TPCor.RMT.GaussianWords
@@ -756,7 +757,17 @@ theorem gaussian_deterministic_free (X : SquareDraw P M) (B : (n : ℕ) → Fin 
 
 theorem diagonal_opNormLe {n : ℕ} (a : Fin n → ℝ) (R : ℝ) (h : ∀ i, |a i| ≤ R) :
     Programs.Stab.OpNormLe (Matrix.diagonal a) R := by
-  sorry
+  intro v
+  change (∑ i, ((Matrix.diagonal a).mulVec v i) ^ 2) ≤ R ^ 2 * ∑ i, v i ^ 2
+  rw [Finset.mul_sum]
+  apply Finset.sum_le_sum
+  intro i _
+  rw [Matrix.mulVec_diagonal, mul_pow]
+  have hs : a i ^ 2 ≤ R ^ 2 := by
+    calc
+      a i ^ 2 = |a i| ^ 2 := (sq_abs _).symm
+      _ ≤ R ^ 2 := pow_le_pow_left₀ (abs_nonneg _) (h i) 2
+  exact mul_le_mul_of_nonneg_right hs (sq_nonneg (v i))
 
 /-- All bounded diagonal images share one colour in TP3 [F:37–47, thm:FreeIndependencePrinciple]. -/
 theorem gaussian_diagonal_free (X : SquareDraw P M) (b : (n : ℕ) → Ω → Fin D → Fin (n + 1) → ℝ)
@@ -787,7 +798,18 @@ def signInput {n : ℕ} (G : Fin n → Fin 4 → ℝ) (w : Fin 4) : Fin n → �
 theorem sign_input_joint_law (n : ℕ) :
     MeasurePreserving (fun (G : Fin n → Fin 4 → ℝ) i w => signInput G w i)
       (Limits.weightLaw n 4) (Measure.pi fun _ : Fin n => Programs.stdPi 4) := by
-  sorry
+  have h : (fun (G : Fin n → Fin 4 → ℝ) i w => signInput G w i) = id := by
+    funext G i w
+    change Ops.dot 4 (G i) (Pi.single w 2) * (1 / Real.sqrt (4 : ℝ)) = G i w
+    have hd : Ops.dot 4 (G i) (Pi.single w 2) = G i w * 2 := by
+      rw [Ops.dot_eq]
+      exact dotProduct_single (G i) 2 w
+    have hs : Real.sqrt (4 : ℝ) = 2 := by
+      rw [show (4 : ℝ) = 2 ^ 2 by norm_num, Real.sqrt_sq (by norm_num : (0 : ℝ) ≤ 2)]
+    rw [hd, hs]
+    ring
+  rw [h]
+  exact MeasurePreserving.id (Limits.weightLaw n 4)
 
 /-- The sign gate is a Borel two-valued function. -/
 private theorem measurable_signGate : Measurable signGate := by
@@ -949,6 +971,18 @@ theorem independent_sign_diagonals_counterexample
   obtain ⟨ω, h₁, h₀⟩ := (htrace.and hzero).exists
   exact one_ne_zero (tendsto_nhds_unique h₁ h₀)
 
+/-- Products of diagonal matrices reduce to coordinatewise products under the trace. -/
+private theorem normalizedTrace_diagonal_prod {n : ℕ} (a : Fin D → Fin n → ℝ) (v : List (Fin D)) :
+    normalizedTrace ((v.map fun d => Matrix.diagonal (a d)).prod) =
+      (∑ i, (v.map fun d => a d i).prod) / n := by
+  have hd : (v.map fun d => Matrix.diagonal (a d)).prod =
+      Matrix.diagonal (fun i => (v.map fun d => a d i).prod) := by
+    induction v with
+    | nil => exact Matrix.diagonal_one.symm
+    | cons d v ih =>
+      simp only [List.map_cons, List.prod_cons, ih, Matrix.diagonal_mul_diagonal]
+  rw [normalizedTrace, hd, Matrix.trace_diagonal]
+
 /-- The true joint diagonal law is the ordinary joint row law [N:186–200, J:67–69 corrected]. -/
 theorem diagonal_joint_moments (X : SquareDraw P M)
     (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
@@ -962,6 +996,53 @@ theorem diagonal_joint_moments (X : SquareDraw P M)
     ASLimit P T (∫ u, (v.map fun d => ψ d u).prod ∂μ) ∧
       (ProbabilityTheory.iIndepFun ψ μ →
         ASLimit P T (∏ d, ∫ u, (ψ d u) ^ v.count d ∂μ)) := by
-  sorry
+  dsimp only
+  simp only [normalizedTrace_diagonal_prod]
+  let μ := Programs.Measurable.limLaw mat tr σ φ K
+  let f : (Fin K → ℝ) → ℝ := fun u => (v.map fun d => ψ d u).prod
+  have htest (w : List (Fin D)) : Measurable (fun u => (w.map fun d => ψ d u).prod) ∧
+      Programs.Measurable.PolyBounded (fun u => (w.map fun d => ψ d u).prod) := by
+    induction w with
+    | nil => exact ⟨measurable_const, Programs.Measurable.PolyBounded.const 1⟩
+    | cons d w ih =>
+      simpa only [List.map_cons, List.prod_cons] using
+        And.intro ((hψ d).mul ih.1) ((hψb d).mul ih.2)
+  have hfm : Measurable f := (htest v).1
+  have hfb : Programs.Measurable.PolyBounded f := (htest v).2
+  let avg (n : ℕ) (G : Programs.Idx M n → ℝ) : ℝ :=
+    (∑ i, f (Programs.gvarsT mat tr σ φ n K G i)) / n
+  let c : ℝ := ∫ u, f u ∂μ
+  have hlim : ASLimit P (fun n ω => avg (n + 1) (X.raw n ω)) c := by
+    refine ProgramsAS.ae_tendsto_of_summable (μ := fun n => Programs.matsLaw M (n + 1))
+      (X := fun n => avg (n + 1)) (c := c) ?_ P X.raw
+      (fun n => (X.law n).measurable) (fun n => (X.law n).map_eq)
+    intro ε hε
+    let bad (n : ℕ) := Programs.matsLaw M n {G | ε ≤ |avg n G - c|}
+    change (∑' n, bad (n + 1)) ≠ ∞
+    have hrate : Rate.InvSqRate bad :=
+      Programs.Measurable.netsor_measurable_master_rate (mat := mat) (tr := tr) (σ := σ)
+        hφm hφ hfm hfb hε
+    exact ne_top_of_le_ne_top (Rate.invSq_summable (fun _ => prob_le_one) hrate)
+      (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective bad)
+  refine ⟨hlim, ?_⟩
+  intro hi
+  have hprod : f = fun u => ∏ d, (ψ d u) ^ v.count d := by
+    funext u
+    calc
+      (v.map fun d => ψ d u).prod = ∏ d ∈ v.toFinset, (ψ d u) ^ v.count d :=
+        Finset.prod_list_map_count v (fun d => ψ d u)
+      _ = ∏ d, (ψ d u) ^ v.count d := by
+        refine Finset.prod_subset (Finset.subset_univ _) ?_
+        intro d _ hd
+        rw [List.mem_toFinset] at hd
+        rw [List.count_eq_zero_of_not_mem hd, pow_zero]
+  have hfactor : c = ∏ d, ∫ u, (ψ d u) ^ v.count d ∂μ := by
+    change (∫ u, f u ∂μ) = _
+    rw [hprod]
+    exact hi.integral_fun_prod_comp (f := fun d (x : ℝ) => x ^ v.count d)
+      (fun d => (hψ d).aemeasurable)
+      (fun d => (measurable_id.pow_const (v.count d)).aestronglyMeasurable)
+  rw [hfactor] at hlim
+  exact hlim
 
 end TensorEngine.TPCor.RMT
