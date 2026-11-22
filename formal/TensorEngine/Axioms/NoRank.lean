@@ -20,7 +20,5 @@ namespace TensorEngine
 #print axioms master_initial_ae_identity_holds
 #print axioms master_initial_vectors_ae_identity_holds
 #print axioms master_initial_complete_identity_holds
-#print axioms rows_none_identity_holds
-#print axioms readout_as_test_identity_holds
 
 end TensorEngine

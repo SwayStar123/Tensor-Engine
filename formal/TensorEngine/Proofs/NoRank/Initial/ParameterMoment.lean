@@ -374,7 +374,7 @@ theorem pathLimits_substitute {b : ℕ} (hb : b ≤ K) (h : ParameterOnly (P.ψ 
   exact (heval n hn).2 o
 
 /-- Release the continuous parameter-only moments in instruction order, retaining the same horizon. -/
-theorem pathLimits_of_smoothThrough (hQ : GaussianDraws ν μ S Q) (j : ℕ) :
+theorem pathLimits_of_smoothThrough (hQ : GaussianDraws (fun _ => ν) μ S Q) (j : ℕ) :
     ∀ {s : ℕ} (A : Program M d s) (c₀ : Fin s → ℝ), SmoothThrough A K j →
       PathLimits A μ S ν Q K c₀ := by
   induction j with

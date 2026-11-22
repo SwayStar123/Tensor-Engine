@@ -493,7 +493,7 @@ theorem iv_readout_uniform (hφ : ∀ k < K, Joint (P.input k)) (hψ : ∀ b ≤
 
 /-- P68 R2 allows substitution on each good Gaussian path, at every rate of scalar convergence. -/
 theorem pathLimits_joint {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) (Q : ∀ n, Ω → Draw M d n)
-    (hQ : GaussianDraws ν μ S Q) (c₀ : Fin r → ℝ)
+    (hQ : GaussianDraws (fun _ => ν) μ S Q) (c₀ : Fin r → ℝ)
     (hφ : ∀ k < K, Joint (P.input k)) (hψ : ∀ b ≤ K, Joint (P.ψ b)) :
     PathLimits P μ S ν Q K c₀ := by
   intro o ho

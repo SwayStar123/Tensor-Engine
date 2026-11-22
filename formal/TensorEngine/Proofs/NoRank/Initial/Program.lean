@@ -94,12 +94,11 @@ def Program.limit (o : Readout r d K) (c : Fin r → ℝ) : ℝ :=
   | .moment b => P.starMoment μ S K c b
 
 /-- Setup 7.2 with initial vectors independent of all matrices, as in P67 §1's fresh-matrix construction. -/
-structure GaussianDraws {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω)
-    (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (Q : ∀ n, Ω → Draw M d n) : Prop where
+structure GaussianDraws {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)] (ν : ∀ n, Measure (X n))
+    (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (Q : ∀ n, X n → Draw M d n) : Prop where
   covariance : S.PosSemidef
   measurable : ∀ n, Measurable (Q n)
-  /-- Initial scalars may depend on the entire draw at this width. -/
-  law : ∀ n, ν.map (Q n) = IV.ivLaw M n μ S
+  law : ∀ n, (ν n).map (Q n) = IV.ivLaw M n μ S
 
 /-- One Gaussian event for each readout supports substitution of every convergent parameter sequence. -/
 def PathLimits {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) (Q : ∀ n, Ω → Draw M d n)

@@ -92,10 +92,4 @@ theorem master_initial_vectors_ae_identity_holds : master_initial_vectors_ae_ide
 theorem master_initial_complete_identity_holds : master_initial_complete_identity :=
   @Programs.NoRank.Initial.master_initial_complete
 
-theorem rows_none_identity_holds : rows_none_identity :=
-  @Programs.NoRank.Initial.Program.rows_none
-
-theorem readout_as_test_identity_holds : readout_as_test_identity :=
-  @Programs.NoRank.Initial.readout_as_test
-
 end TensorEngine
