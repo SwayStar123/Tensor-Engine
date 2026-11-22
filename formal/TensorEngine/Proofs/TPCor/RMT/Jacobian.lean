@@ -88,7 +88,7 @@ private theorem bodyMap_firstPre (φ : ℝ → ℝ) (x : Fin d → ℝ) (s : ℕ
 private theorem bodyGateProduct_succ (φ g : ℝ → ℝ) (x : Fin d → ℝ) (s : ℕ)
     (p : Limits.Space d n (s + 2)) :
     bodyGateProduct φ g x (s + 1) p =
-      (((Real.sqrt n)⁻¹ • Matrix.of p.2) * Matrix.diagonal (gates φ g x (s + 1) p (Fin.last s))) *
+      (((Real.sqrt n)⁻¹ • (Matrix.of p.2 : Square n)) * Matrix.diagonal (gates φ g x (s + 1) p (Fin.last s))) *
         bodyGateProduct φ g x s p.1 := by
   simp only [bodyGateProduct, List.ofFn_succ', List.concat_eq_append, List.reverse_append,
     List.reverse_singleton, List.singleton_append, List.prod_cons, bodyRaw, gates,
@@ -127,12 +127,12 @@ theorem bodyGateProduct_derivative (φ g : ℝ → ℝ) (x : Fin d → ℝ) (s :
     have hWv (v : Fin n → ℝ) : W v = A.mulVec v := Matrix.toLin'_apply A v
     have hW : Ops.linear ((Real.sqrt n)⁻¹) p.2 = W := by
       funext v i
-      rw [hWv]
+      refine Eq.trans ?_ (congrFun (hWv v) i).symm
       change Ops.linear ((Real.sqrt n)⁻¹) p.2 v i =
         (((Real.sqrt n)⁻¹ • Matrix.of p.2 : Square n).mulVec v) i
-      simp only [Ops.linear_apply, Matrix.smul_mulVec, Matrix.mulVec, dotProduct,
-        Matrix.of_apply, Pi.smul_apply, smul_eq_mul]
-      exact mul_comm _ _
+      simp only [Ops.linear_apply, Matrix.mulVec, dotProduct, Matrix.smul_apply,
+        Matrix.of_apply, smul_eq_mul, Finset.sum_mul]
+      exact Finset.sum_congr rfl fun j _ => by ring
     refine ⟨W.comp (D.comp L), ?_, ?_⟩
     · change HasFDerivAt (fun v => Ops.linear ((Real.sqrt n)⁻¹) p.2
         (fun i => φ (bodyMap φ s p.1 v i))) _ h
@@ -180,21 +180,22 @@ private theorem bodyRaw_measurePreserving (d n s : ℕ) :
       refine measurable_pi_iff.2 ?_
       rintro ⟨k, i, j⟩
       refine Fin.lastCases ?_ (fun l => ?_) k
-      · simpa only [sample, bodyRaw, Fin.snoc_last, Matrix.of_apply, Function.comp_def] using
-          (measurable_pi_apply j).comp ((measurable_pi_apply i).comp hsnd)
+      · simp only [sample, bodyRaw, Fin.snoc_last, Matrix.of_apply]
+        exact (measurable_pi_apply j).comp ((measurable_pi_apply i).comp hsnd)
       · simpa only [sample, bodyRaw, Fin.snoc_castSucc, Function.comp_def] using
           (measurable_pi_apply ((l, i, j) : Programs.Idx s n)).comp (ih.measurable.comp hfst)
-    letI : IsProbabilityMeasure (Limits.weightLaw n n) := by
+    haveI : IsProbabilityMeasure (Limits.weightLaw n (Limits.fanIn d n (s + 1))) := by
       unfold Limits.weightLaw
       infer_instance
-    change MeasurePreserving sample ((Limits.law d n (s + 1)).prod (Limits.weightLaw n n))
+    change MeasurePreserving sample (Limits.law d n (s + 2))
       (Measure.pi fun _ : Programs.Idx (s + 1) n => gaussianReal 0 1)
     refine ⟨hm, ?_⟩
     symm
     apply Measure.pi_eq
     intro t ht
     let earlier : Programs.Idx s n → Set ℝ := fun a => t (a.1.castSucc, a.2)
-    let last : Fin n → Set (Fin n → ℝ) := fun i => Set.univ.pi (fun j => t (Fin.last s, i, j))
+    let last : Fin n → Set (Fin (Limits.fanIn d n (s + 1)) → ℝ) :=
+      fun i => Set.univ.pi (fun j => t (Fin.last s, i, j))
     let earlierSample := fun (p : Limits.Space d n (s + 1)) (a : Programs.Idx s n) =>
       bodyRaw d n s p a.1 a.2.1 a.2.2
     have hbox :
@@ -203,19 +204,27 @@ private theorem bodyRaw_measurePreserving (d n s : ℕ) :
       simp only [Set.mem_preimage, Set.mem_prod, earlier, last, Set.mem_univ_pi]
       constructor
       · intro hp
-        refine ⟨fun a => ?_, fun i j => ?_⟩
+        refine ⟨fun a _ => ?_, fun i _ j _ => ?_⟩
         · simpa only [sample, earlierSample, bodyRaw, Fin.snoc_castSucc] using hp (a.1.castSucc, a.2)
-        · simpa only [sample, bodyRaw, Fin.snoc_last, Matrix.of_apply] using hp (Fin.last s, i, j)
+        · have h := hp (Fin.last s, i, j)
+          simp only [sample, bodyRaw, Fin.snoc_last] at h
+          exact h
       · rintro ⟨hp, hw⟩ ⟨k, i, j⟩
         refine Fin.lastCases ?_ (fun l => ?_) k
-        · simpa only [sample, bodyRaw, Fin.snoc_last, Matrix.of_apply] using hw i j
-        · simpa only [sample, earlierSample, bodyRaw, Fin.snoc_castSucc] using hp (l, i, j)
+        · simp only [sample, bodyRaw, Fin.snoc_last]
+          exact hw i trivial j trivial
+        · simpa only [sample, earlierSample, bodyRaw, Fin.snoc_castSucc] using hp (l, i, j) trivial
     have he : MeasurableSet (Set.univ.pi earlier) := MeasurableSet.univ_pi fun a => ht (a.1.castSucc, a.2)
-    rw [Measure.map_apply hm (MeasurableSet.univ_pi ht), hbox, Measure.prod_prod,
-      ← Measure.map_apply (f := earlierSample) ih.measurable he, ih.map_eq]
+    rw [Measure.map_apply hm (MeasurableSet.univ_pi ht), hbox]
+    have hpp := Measure.prod_prod (μ := Limits.law d n (s + 1))
+      (ν := Limits.weightLaw n (Limits.fanIn d n (s + 1))) (earlierSample ⁻¹' Set.univ.pi earlier)
+      (Set.univ.pi last)
+    refine hpp.trans ?_
+    rw [← Measure.map_apply (f := earlierSample) ih.measurable he, ih.map_eq]
     simp only [Programs.matsLaw, Limits.weightLaw, earlier, last]
     simp_rw [Measure.pi_pi, Fintype.prod_prod_type]
     rw [Fin.prod_univ_castSucc]
+    rfl
 
 /-- A marginal of the executed product law supplies exactly the independent body matrices [J:39]. -/
 theorem body_weight_law {s : ℕ} (X : MLPDraw P d s) (n : ℕ) :
@@ -268,14 +277,18 @@ private lemma pre_event_rate {φ : ℝ → ℝ} (hφ : Measurable φ) {x : Fin d
     refine ⟨hpre.comp measurable_prodMk_left, ?_⟩
     simpa only [pre, factor_sq_sum, one_pow, one_mul, a] using
       (map_linear_gaussian (m := m) (1 / Real.sqrt (fanIn d m l)) (a p))
-  change (μ.prod (weightLaw m (fanIn d m l))) (pre d m 1 φ x l ⁻¹' B m) ≤
+  let pre' : Space d m l × (Fin m → Fin (fanIn d m l) → ℝ) → Fin m → ℝ := pre d m 1 φ x l
+  change (μ.prod (weightLaw m (fanIn d m l))) (pre' ⁻¹' B m) ≤
     μ bad + C / ((n : ℝ≥0∞) + 1) ^ 2
   rw [show (n : ℝ≥0∞) + 1 = (m : ℝ≥0∞) by simp [m]]
-  rw [Measure.prod_apply (hpre (hB m))]
+  have hpa := Measure.prod_apply (μ := μ) (ν := weightLaw m (fanIn d m l))
+    (s := pre' ⁻¹' B m) (hpre (hB m))
+  refine hpa.trans_le ?_
   calc
     _ ≤ ∫⁻ p, E.indicator 1 p + b ∂μ := by
       apply lintegral_mono
       intro p
+      beta_reduce
       by_cases hp : p ∈ E
       · rw [Set.indicator_of_mem hp]
         exact prob_le_one.trans (le_add_of_nonneg_right zero_le)
@@ -373,7 +386,8 @@ private lemma pre_null_rate {φ : ℝ → ℝ} (hφ : Measurable φ) {x : Fin d 
   filter_upwards [hv] with v hv
   intro m _
   rw [eh, measure_iUnion_null (fun i => Measure.pi_eval_preimage_null (μ := fun _ : Fin m =>
-    gaussianReal 0 v.toNNReal) (i := i) hv), zero_div]
+    gaussianReal 0 v.toNNReal) (i := i) hv)]
+  exact zero_le
 
 /-- The forward variance recursion propagates concentration, including exact collapse at a zero kernel. -/
 private lemma post_energy_rate {φ g : ℝ → ℝ} (hg : GateData φ g) (x : Fin d → ℝ) (l : ℕ) :
@@ -425,12 +439,14 @@ private lemma post_energy_rate {φ g : ℝ → ℝ} (hg : GateData φ g) (x : Fi
         (growth_sq hpoly) ε hε
       refine rateIdeal_invSqRate.mono (fun n => measure_mono ?_) ht
       intro u hu
+      rw [Set.mem_setOf_eq]
       apply le_of_not_gt
       intro h
       apply hu
       rw [Ops.meanSquare_eq]
       apply hball
-      simpa only [Metric.mem_ball, Real.dist_eq] using h
+      rw [Metric.mem_ball, Real.dist_eq]
+      exact h
 
 /-- Each gate reads a prefix draw with the original product law. -/
 private lemma gate_prefix_draw {s : ℕ} (X : MLPDraw P d s) (φ g : ℝ → ℝ) (x : Fin d → ℝ)
@@ -439,13 +455,20 @@ private lemma gate_prefix_draw {s : ℕ} (X : MLPDraw P d s) (φ g : ℝ → ℝ
   induction s with
   | zero => exact j.elim0
   | succ s ih =>
-    let Z : MLPDraw P d s := ⟨fun n ω => (X.raw n ω).1, fun n =>
-      (measurePreserving_fst (μ := law d (n + 1) (s + 1))
-        (ν := weightLaw (n + 1) (n + 1))).comp (X.law n)⟩
+    let Z : MLPDraw P d s := ⟨fun n ω => (X.raw n ω).1, fun n => by
+      haveI : IsProbabilityMeasure (weightLaw (n + 1) (fanIn d (n + 1) (s + 1))) := by
+        unfold weightLaw
+        infer_instance
+      have h1 := measurePreserving_fst (μ := law d (n + 1) (s + 1))
+        (ν := weightLaw (n + 1) (fanIn d (n + 1) (s + 1)))
+      exact h1.comp (X.law n)⟩
     refine Fin.lastCases ?_ (fun a => ?_) j
     · exact ⟨Z, fun n ω i => by simp [gates, Z, Fin.snoc_last]⟩
     · obtain ⟨Y, hY⟩ := ih Z a
-      exact ⟨Y, fun n ω i => by simpa only [gates, Fin.snoc_castSucc] using hY n ω i⟩
+      refine ⟨Y, fun n ω i => ?_⟩
+      rw [show gates φ g x (s + 1) (X.raw n ω) a.castSucc i = gates φ g x s (X.raw n ω).1 a i by
+        simp only [gates, Fin.snoc_castSucc]]
+      exact hY n ω i
 
 end Forward
 
@@ -489,6 +512,7 @@ theorem bodyGateProduct_eq_derivative_as {s : ℕ} (X : MLPDraw P d s) (hd : 0 <
   ext i j
   change (fderiv ℝ (bodyMap φ s (X.raw n ω)) (firstPre φ x s (X.raw n ω)) (Pi.single j 1)) i = _
   rw [hL.fderiv, hv, Matrix.mulVec_single_one]
+  rfl
 
 /-- The Borel forward master theorem gives each squared-gate marginal, including zero variances [N:60–71, J:58]. -/
 theorem mlp_gate_moments {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ}
@@ -520,7 +544,7 @@ theorem bodyGram_word (φ g : ℝ → ℝ) (x : Fin d → ℝ) (s k : ℕ) (p : 
   have hbody : ((bodyWord s).map ev).prod = bodyGateProduct φ g x s p := by
     simp only [bodyWord, bodyGateProduct, List.map_flatten, List.prod_flatten, List.map_reverse,
       List.map_ofFn, Function.comp_def, List.map_cons, List.map_nil, List.prod_cons,
-      List.prod_nil, ev, W, Letter.eval, mul_one]
+      List.prod_nil, ev, W, Letter.eval, mul_one, Bool.false_eq_true, if_false]
   have hadj (f : Letter s s → Letter s s) (hf : ∀ l, ev (f l) = (ev l).conjTranspose) :
       (((bodyWord s).reverse.map f).map ev).prod = (bodyGateProduct φ g x s p).conjTranspose := by
     rw [← hbody, Matrix.conjTranspose_list_prod]
@@ -676,8 +700,9 @@ theorem bodyGram_spectral_bound {s : ℕ} (X : MLPDraw P d s) {φ g : ℝ → �
       have hmem : A ∈ List.ofFn F := by simpa using hA
       obtain ⟨j, rfl⟩ := (List.mem_ofFn' F A).mp hmem
       exact hF j
-    simpa only [List.length_reverse, List.length_ofFn] using
-      norm_prod_le_pow_length (List.ofFn F).reverse (mul_nonneg (by norm_num) hR₀) hl
+    have h := norm_prod_le_pow_length (List.ofFn F).reverse (mul_nonneg (by norm_num) hR₀) hl
+    rw [List.length_reverse, List.length_ofFn] at h
+    exact h
   intro i
   refine ⟨Matrix.eigenvalues_conjTranspose_mul_self_nonneg _ i, ?_⟩
   calc
@@ -736,7 +761,8 @@ theorem existsUnique_gram_law {A : (n : ℕ) → Ω → Square (n + 1)}
       change z ^ k = (max 0 (min B z)) ^ k
       rw [min_eq_right (hz.2.trans (le_max_left R 0)), max_eq_right hz.1]
     change (∫ z : ℝ, z ^ k ∂(L : Measure I).map Subtype.val) = a k
-    rw [integral_map measurable_subtype_coe.aemeasurable (continuous_id.pow k).aestronglyMeasurable]
+    rw [integral_map measurable_subtype_coe.aemeasurable
+      (by fun_prop : Continuous fun z : ℝ => z ^ k).aestronglyMeasurable]
     exact tendsto_nhds_unique (ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.1 hL f)
       (hfull.comp hσ.tendsto_atTop)
   refine ⟨ν, ⟨hν, hI.mono (fun _ hz => hz.1), hmoment⟩, ?_⟩
@@ -890,7 +916,7 @@ private theorem compactLaw_dilate {ν : Measure ℝ} (hν : CompactLaw ν) (c : 
     exact mul_le_mul_of_nonneg_left hz (abs_nonneg c)
   · intro k
     change (∫ z, z ^ k ∂(ν.map (fun z => c * z))) = c ^ k * (∫ z, z ^ k ∂ν)
-    rw [integral_map hc.aemeasurable (continuous_id.pow k).aestronglyMeasurable]
+    rw [integral_map hc.aemeasurable (by fun_prop : Continuous fun z : ℝ => z ^ k).aestronglyMeasurable]
     simp only [mul_pow, integral_const_mul]
 
 /-- The gate exponents of every term in the free Wishart sum add up to its degree. -/
@@ -1040,7 +1066,9 @@ theorem identity_two_weights_counterexample (X : MLPDraw P 1 2) :
         (fun n ω => esd (bodyGram_hermitian id g x 2 (X.raw n ω))) (marchenkoPastur ρ) := by
   intro g x T
   have hg : GateData id g := by
-    simpa [g, id] using linear_gateData 1 1
+    have h := linear_gateData 1 1
+    simp only [one_mul] at h
+    exact h
   have hgate : (fun j : Fin 2 => gateMoment id g x j) = fun _ _ => 1 := by
     funext j k
     simpa only [one_pow] using (gateMoment_const id x j k 1)
@@ -1074,12 +1102,12 @@ private theorem not_differentiableAt_mul_relu {c : ℝ} (hc : c ≠ 0) :
     simpa only [mul_one] using (hasDerivAt_id' (x := (0 : ℝ))).const_mul c
   have hright : HasDerivWithinAt f c (Set.Ici 0) 0 :=
     hlin.hasDerivWithinAt.congr_of_mem
-      (fun t ht => by simp only [f, max_eq_left (show 0 ≤ t from ht)]) (le_refl 0)
+      (fun t ht => by simp only [f, max_eq_left (show 0 ≤ t from ht)]) (Set.mem_Ici.2 le_rfl)
   have hconst : HasDerivWithinAt (fun _ : ℝ => (0 : ℝ)) 0 (Set.Iic 0) 0 :=
     hasDerivWithinAt_const (x := 0) (s := Set.Iic 0) (c := 0)
   have hleft : HasDerivWithinAt f 0 (Set.Iic 0) 0 :=
     hconst.congr_of_mem
-      (fun t ht => by simp only [f, max_eq_right (show t ≤ 0 from ht), mul_zero]) (le_refl 0)
+      (fun t ht => by simp only [f, max_eq_right (show t ≤ 0 from ht), mul_zero]) (Set.mem_Iic.2 le_rfl)
   have hdr : HasDerivWithinAt f (deriv f 0) (Set.Ici 0) 0 := hd.hasDerivAt.hasDerivWithinAt
   have hdl : HasDerivWithinAt f (deriv f 0) (Set.Iic 0) 0 := hd.hasDerivAt.hasDerivWithinAt
   apply hc
@@ -1110,12 +1138,13 @@ theorem relu_zero_input_body_nondifferentiable (X : MLPDraw P 1 1) (n : ℕ) :
   let p := X.raw n ω
   let φ := fun z : ℝ => max z 0
   have hw : p.2 i i ≠ 0 := by
-    simpa only [p, show (0 : Fin 1) = Fin.last 0 from rfl, bodyRaw, Fin.snoc_last, Matrix.of_apply]
-      using hω
+    have h := hω
+    simp only [show (0 : Fin 1) = Fin.last 0 from rfl, bodyRaw, Fin.snoc_last] at h
+    exact h
   have hzero : firstPre φ (fun _ : Fin 1 => 0) 1 p = 0 := by
     ext j
-    change Ops.linear (1 / Real.sqrt 1) p.1.2 (fun _ : Fin 1 => (0 : ℝ)) j = 0
-    simp [Ops.linear, Ops.dot, OpsReal.sumFin_eq_sum]
+    change Ops.linear (1 / Real.sqrt ((1 : ℕ) : ℝ)) p.1.2 (fun _ : Fin 1 => (0 : ℝ)) j = 0
+    simp [Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
   let c : ℝ := p.2 i i * (Real.sqrt (n + 1 : ℕ))⁻¹
   have hc : c ≠ 0 :=
     mul_ne_zero hw (inv_ne_zero (ne_of_gt (Real.sqrt_pos.2 (by positivity))))
@@ -1128,12 +1157,13 @@ theorem relu_zero_input_body_nondifferentiable (X : MLPDraw P 1 1) (n : ℕ) :
     · simp [e, Pi.single_apply, hj, Ne.symm hj]
   have hline : (fun t : ℝ => bodyMap φ 1 p (e t) i) = fun t => c * max t 0 := by
     funext t
-    change Ops.linear (Real.sqrt (n + 1 : ℕ))⁻¹ p.2 (fun j => max (e t j) 0) i =
-      c * max t 0
-    simp only [Ops.linear, Ops.dot, OpsReal.sumFin_eq_sum, he]
-    have hsum : (∑ j, p.2 i j * max (if j = i then t else 0) 0) = p.2 i i * max t 0 := by
+    let w : Fin (n + 1) → Fin (n + 1) → ℝ := p.2
+    change Ops.linear (Real.sqrt (n + 1 : ℕ))⁻¹ w (fun j => max (e t j) 0) i =
+      w i i * (Real.sqrt (n + 1 : ℕ))⁻¹ * max t 0
+    simp only [Ops.linear_apply, he]
+    have hsum : (∑ j : Fin (n + 1), w i j * max (if j = i then t else 0) 0) = w i i * max t 0 := by
       calc
-        _ = ∑ j : Fin (n + 1), if j = i then p.2 i i * max t 0 else 0 := by
+        _ = ∑ j : Fin (n + 1), if j = i then w i i * max t 0 else 0 := by
           apply Finset.sum_congr rfl
           intro j _
           by_cases hj : j = i
@@ -1142,7 +1172,6 @@ theorem relu_zero_input_body_nondifferentiable (X : MLPDraw P 1 1) (n : ℕ) :
           · simp [hj]
         _ = _ := by simp
     rw [hsum]
-    dsimp only [c]
     ring
   intro hd
   have hd' : DifferentiableAt ℝ (bodyMap φ 1 p) (e 0) := by
