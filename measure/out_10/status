@@ -1,1 +1,1 @@
-exit 1 wall_s 1368 extra none
+exit 1 wall_s 1429 extra --expect-failure tests/test_propagation_measured.py::test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[sgd]

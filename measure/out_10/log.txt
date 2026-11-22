@@ -10,9 +10,9 @@ created: 4/4 workers
 ........................................................................ [  7%]
 ........................................................................ [ 14%]
 ........................................................................ [ 21%]
-................................x....................................... [ 29%]
-.............................................................F.......... [ 36%]
-.................................................................x...... [ 43%]
+......................................x................................. [ 29%]
+........................................................F............... [ 36%]
+...................................................x.................... [ 43%]
 ........................................................................ [ 51%]
 ........................................................................ [ 58%]
 ........................................................................ [ 65%]
@@ -20,11 +20,11 @@ created: 4/4 workers
 ........................................................................ [ 80%]
 ........................................................................ [ 87%]
 ........................................................................ [ 94%]
-....................................................                     [100%]--write-file-times: unexpected failures ['tests/test_propagation_measured.py::test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[sgd]'], timing and memory tables not written
+....................................................                     [100%]--write-file-times: written, expected failures: ['tests/test_propagation_measured.py::test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[sgd]']
 
 =================================== FAILURES ===================================
 _ test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[sgd] _
-[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
 
 optimizer = Chain(transform=Identity(memory_class='slow'), vectors=Identity(memory_class='slow'), name='sgd', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
 
@@ -58,4 +58,4 @@ lean skips: 0
 --memory-budget: collected files without a recorded peak (counted light) = 18
 =========================== short test summary info ============================
 FAILED tests/test_propagation_measured.py::test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight[sgd]
-====== 1 failed, 985 passed, 2 xfailed, 19 warnings in 1366.00s (0:22:46) ======
+====== 1 failed, 985 passed, 2 xfailed, 19 warnings in 1427.49s (0:23:47) ======
