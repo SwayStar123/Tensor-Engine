@@ -1,0 +1,7 @@
+node ids (without file) identical: False 581 584
+only before: []
+only after: ['test_alternative_projection_preserves_root_failure_order', 'test_cached_alternatives_still_charge_semantic_envelope_comparisons', 'test_search_and_replay_visit_the_same_ordered_pieces']
+outcomes identical: False
+differing: ['test_alternative_projection_preserves_root_failure_order', 'test_cached_alternatives_still_charge_semantic_envelope_comparisons', 'test_search_and_replay_visit_the_same_ordered_pieces']
+before exit 0 wall_s 1356 | ======================= 581 passed in 1353.82s (0:22:33) =======================
+after exit 0 wall_s 1199 | ======================= 584 passed in 1197.49s (0:19:57) =======================

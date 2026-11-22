@@ -1,0 +1,7 @@
+node ids (without file) identical: False 581 588
+only before: []
+only after: ['test_alternative_projection_preserves_root_failure_order', 'test_cached_alternatives_still_charge_semantic_envelope_comparisons', 'test_exact_conflict_refutation_splits_at_its_own_vertex[10]', 'test_exact_conflict_refutation_splits_at_its_own_vertex[9]', 'test_free_axis_alternatives_use_ordinary_projection', 'test_search_and_replay_visit_the_same_ordered_pieces', 'test_search_certificate_rejects_an_edited_infeasible_root_row']
+outcomes identical: False
+differing: ['test_alternative_projection_preserves_root_failure_order', 'test_cached_alternatives_still_charge_semantic_envelope_comparisons', 'test_exact_conflict_refutation_splits_at_its_own_vertex[10]', 'test_exact_conflict_refutation_splits_at_its_own_vertex[9]', 'test_free_axis_alternatives_use_ordinary_projection', 'test_search_and_replay_visit_the_same_ordered_pieces', 'test_search_certificate_rejects_an_edited_infeasible_root_row']
+before exit 0 wall_s 1392 | ======================= 581 passed in 1389.85s (0:23:09) =======================
+after exit 0 wall_s 1222 | ======================= 588 passed in 1219.86s (0:20:19) =======================
