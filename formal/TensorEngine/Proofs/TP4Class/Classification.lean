@@ -323,12 +323,74 @@ theorem initCost_of_r_zero {p : AbcParam L} (h : p.LogitStable) (hr : p.r = 0) :
     1 ≤ p.initCost (Fin.last L) := by
   simpa only [hr, add_zero] using h.2
 
+include hL in
+/-- The readout follows the fan-in initialization rule. -/
+private theorem standard_initCost_last (c : ℝ) :
+    (standard L c).initCost (Fin.last L) = 1 / 2 := by
+  change (0 : ℝ) + (if L = 0 then 0 else 1 / 2) = 1 / 2
+  rw [if_neg (NeZero.ne L), zero_add]
+
+include hL in
+/-- Only the input indicator distinguishes the hidden rates in SP. -/
+private theorem standard_layerR (c : ℝ) (i : Fin L) :
+    (standard L c).layerR i = min (1 / 2 : ℝ) c + c - 1 + firstIndicator i := by
+  unfold layerR bodyCost
+  rw [standard_initCost_last (L := L) c]
+  simp only [stepCost, standard, mul_zero, zero_add, add_sub_assoc, add_assoc]
+
+/-- The input contribution can only increase the rate. -/
+private theorem firstIndicator_nonneg (i : Fin L) : 0 ≤ firstIndicator i := by
+  unfold firstIndicator
+  split <;> norm_num
+
 theorem standard_stable_iff (c : ℝ) : (standard L c).Pseudostable ↔ 1 ≤ c := by
-  sorry
+  unfold Pseudostable InitStable BodyStable LogitStable
+  constructor
+  · intro h
+    simpa only [stepCost, standard, mul_zero, zero_add] using h.2.2.1
+  · intro hc
+    have hhalf : (1 / 2 : ℝ) ≤ c := by linarith only [hc]
+    have hr : (1 / 2 : ℝ) ≤ (standard L c).r := by
+      unfold r
+      refine (Finset.le_inf'_iff Finset.univ_nonempty (standard L c).layerR).2 ?_
+      intro i _
+      rw [standard_layerR c i, min_eq_left hhalf]
+      linarith only [hc, firstIndicator_nonneg i]
+    refine ⟨⟨?_, (standard_initCost_last (L := L) c).symm.le⟩, ?_, ?_, ?_⟩
+    · intro i
+      change (0 : ℝ) + (if i.val = 0 then 0 else 1 / 2) =
+        (1 - (if i.val = 0 then 1 else 0)) / 2
+      by_cases hi : i.val = 0 <;> norm_num [hi]
+    · linarith only [hr]
+    · simpa only [stepCost, standard, mul_zero, zero_add] using hc
+    · rw [standard_initCost_last (L := L) c]
+      linarith only [hr]
 
 theorem standard_rate (c : ℝ) :
     (standard L c).r = min (1 / 2 : ℝ) c + c - 1 + (if L = 1 then 1 else 0) := by
-  sorry
+  have hmin : ∃ i : Fin L, firstIndicator i = (if L = 1 then 1 else 0) ∧
+      ∀ j : Fin L, firstIndicator i ≤ firstIndicator j := by
+    have hpos : 0 < L := Nat.pos_of_ne_zero (NeZero.ne L)
+    by_cases h : L = 1
+    · refine ⟨⟨0, hpos⟩, by simp [firstIndicator, h], ?_⟩
+      intro j
+      have hjlt : j.val < L := j.isLt
+      have hj : j.val = 0 := by omega
+      simp [firstIndicator, hj]
+    · have hlt : 1 < L := by omega
+      refine ⟨⟨1, hlt⟩, by simp [firstIndicator, h], ?_⟩
+      intro j
+      simpa [firstIndicator] using firstIndicator_nonneg j
+  obtain ⟨i, hi, hmin⟩ := hmin
+  unfold r
+  calc
+    _ = (standard L c).layerR i := by
+      refine le_antisymm (Finset.inf'_le (standard L c).layerR (Finset.mem_univ i)) ?_
+      refine (Finset.le_inf'_iff Finset.univ_nonempty (standard L c).layerR).2 ?_
+      intro j _
+      rw [standard_layerR c i, standard_layerR c j]
+      linarith only [hmin j]
+    _ = _ := by rw [standard_layerR c i, hi]
 
 -- [TP4:649] “\multicolumn{2}{l}{$a_{L+1}+b_{L+1}+r$} & 1 & 1 & 1 & 1\tabularnewline”
 /-- At L = 1 the SP minimum is a singleton, correcting “$r$ & \cref{def:rMain} & $\nicefrac 1 2$” [TP4:646]. -/
