@@ -12,16 +12,13 @@ from .tp_kappa_helpers import (CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, R
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer, kappa_mlp_sgd_hidden_steps):
+def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
     """Positive control: the executed first step (`tp.kappa.executed`, held-out loss) at width ratio 16 lies within the
     limit's error bound plus Z of its own standard errors."""
     graph = mlp()
     for group in ("W_h", "W_out"):
-        if optimizer is SGD and group == "W_h":
-            found, (kappa, se) = kappa_mlp_sgd_hidden_steps()
-        else:
-            found = limit(graph, optimizer, MLP_BASE, group, REPLICAS)
-            kappa, se = finite_kappa(graph, optimizer, MLP_BASE, 16.0, group, range(64))
+        found = limit(graph, optimizer, MLP_BASE, group, REPLICAS)
+        kappa, se = finite_kappa(graph, optimizer, MLP_BASE, 16.0, group, range(64))
         assert abs(kappa - found.kappa) - Z * se <= found.error, (group, kappa, se, found)
 
 
@@ -39,17 +36,18 @@ def test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first
     assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
 
 
-def test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance(kappa_mlp_sgd_hidden_steps):
+def test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance():
     """A constant factor 4 on W_h's lr rule (carried by an axis the graph does not scale) makes its step 4 times as
     long per unit constant: kappa x 4 (b ~ m^2, a ~ m); the executed model's kappa, under the true rules, is then far
     outside the planted limit's band."""
     graph = mlp()
     rules = parameterize(derive_for(graph, SGD), SGD)
     planted = {**rules, "W_h": replace(rules["W_h"], lr=rules["W_h"].lr + Mono.of(plant=1))}
-    true, (kappa, se) = kappa_mlp_sgd_hidden_steps()
+    true = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS)
     wrong = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS, rules=planted, ratios={"plant": 4.0})
     ratio = wrong.kappa / true.kappa
     assert abs(ratio - 4) <= Z * ratio * math.hypot(wrong.se / wrong.kappa, true.se / true.kappa)
+    kappa, se = finite_kappa(graph, SGD, MLP_BASE, 16.0, "W_h", range(64))
     assert abs(kappa - wrong.kappa) > Z * math.hypot(se, wrong.se)
 
 

@@ -1,8 +1,7 @@
 """Graphs and first-step probes shared by the kappa tests."""
 import math
-import pickle
 
-from tensor_engine import SGD, Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine import Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import Undetermined
@@ -12,8 +11,6 @@ from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.validate import _ratios_of
 
-from .disk_cache import payload
-
 BATCH, SEQ = 8, 4
 PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(8)}
 Z = 3.0         # every band: z standard errors (two-sided 0.27% under the null)
@@ -22,8 +19,7 @@ MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 
 
 def readout(g: Graph, x, out, name: str):
-    """A plain readout ``name`` of ``x`` behind an eps-free norm of constant gain: z on its sphere, so every upstream
-    group's b_perp is exactly 0 (`kappa._radial`)."""
+    """Keep the readout input on a sphere so every upstream group's b_perp is zero."""
     return g.linear(g.norm(x, f"{name}_sphere", gain=False, eps=0.0), out, name)
 
 
@@ -43,39 +39,19 @@ def _model(graph, optimizer, base, width=1.0, rules=None, ratios=None) -> GraphM
 
 
 def finite_kappa(graph, optimizer, base, width: float, group: str, seeds) -> tuple[float, float]:
-    """`tp.kappa.executed`'s kappa and standard error at width ratio ``width``."""
     found = executed(_model(graph, optimizer, base, width), optimizer, group, **PROBE, seeds=seeds)
     return found.kappa, found.se
 
 
-def _only_first_step(estimates) -> FirstStep:
-    (found,) = estimates.values()
+def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=None) -> FirstStep:
+    (found,) = first_steps(_model(graph, optimizer, base, rules=rules, ratios=ratios), optimizer, **PROBE,
+                           replicas=replicas, groups={group}).values()
     assert isinstance(found, FirstStep), found
     return found
 
 
-def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=None) -> FirstStep:
-    return _only_first_step(first_steps(_model(graph, optimizer, base, rules=rules, ratios=ratios),
-                                        optimizer, **PROBE, replicas=replicas, groups={group}))
-
-
-def build_mlp_sgd_hidden_steps() -> bytes:
-    """Compute the unplanted SGD hidden-layer limit and finite-width estimates."""
-    graph = mlp()
-    found = first_steps(_model(graph, SGD, MLP_BASE), SGD, **PROBE, replicas=REPLICAS, groups={"W_h"})
-    measured = finite_kappa(graph, SGD, MLP_BASE, 16.0, "W_h", range(64))
-    return pickle.dumps((found, measured))
-
-
-def mlp_sgd_hidden_steps() -> tuple[FirstStep, tuple[float, float]]:
-    """Read a private copy of both estimates and check that the limit is determined."""
-    found, measured = pickle.loads(payload("kappa-mlp-sgd-hidden", "tests.tp_kappa_helpers:build_mlp_sgd_hidden_steps"))
-    return _only_first_step(found), measured
-
-
 def _zero_branch(factor: float | None) -> Graph:
-    """A hidden layer read by a map W and a zero-initialised map Z, Z's output times a fixed ``factor``, summed into
-    the readout R's input."""
+    """The zero-initialized Z branch contributes zero at init for any fixed factor."""
     g = Graph()
     x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
     h = g.act(g.linear(x, n, "W_in"), "tanh")
@@ -86,10 +62,10 @@ def _zero_branch(factor: float | None) -> Graph:
 
 
 def assert_jacobian_rescale(optimizer):
-    """A fixed factor s on a tensor zero at init changes no value at init and scales Z's Jacobian by s: Z's step moves
-    the logits s^(1+d) times as far per unit constant (d its update's gradient degree), so kappa_Z scales by s^(1+d)
-    and every other group's by 1. Paired on shared draws (`tp.kappa.ratio`), the models differ only by s: each ratio
-    is its power to rounding, inside its interval."""
+    """On shared draws, the paired ratio is s**-(1+d) for Z and 1 elsewhere.
+
+    Here s scales Z's Jacobian and d is the update's gradient degree.
+    """
     base, s = {"in": 8, "hidden": 16, "out": 8}, 2.0
     target = _zero_branch(s)
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
@@ -103,11 +79,10 @@ def assert_jacobian_rescale(optimizer):
 
 
 def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:
-    """LayerNorm (eps 1e-12) of e + Z h, e one value ``level`` S x copied into every hidden entry and Z
-    zero-initialised: its input is nonzero at init, its centred mean square zero; ``control`` adds that multiple of h,
-    making the statistic control^2 Theta(1), and the readout then reads the LayerNorm through an eps-free norm (b_perp
-    exactly 0); without it the LayerNorm's own refusal comes first, and a norm of its eps-dominated output would not
-    be neutral."""
+    """The nonzero constant input has zero centred mean square at init.
+
+    Adding control * h gives a control**2 * Theta(1) statistic and the spherical readout sets b_perp to zero.
+    """
     g = Graph()
     x, n, one = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
@@ -126,5 +101,5 @@ CONSTANT_PROBE = {**PROBE, "batch": 32}
 
 
 def refused(found) -> str:
-    """The refusals a group's stepped logits read (`kappa.REFUSES`), or "" where it is not refused for them."""
+    """Return the stepped-logit refusal text, if any."""
     return found.reason.partition(kappa.REFUSES)[2] if isinstance(found, Undetermined) else ""
