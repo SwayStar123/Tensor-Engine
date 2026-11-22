@@ -1,0 +1,186 @@
+gpt-6.2-astra
+
+**Proved.** `NORM_EPS_DOMINANCE` can be removed from the unconditional `Norm.assumes` list. The replacement is an ε-aware rule for the executed normalizer, with a local premise only when a consumer needs a lower bound, a gradient moment, or a constant that the graph and init law do not establish. At width order zero, a nonzero row can be below ε at every width and have the nominal forward exponent. For additive RMSNorm it can also have the nominal backward exponent with a *purely radial* cotangent. Conversely, a row above ε does not justify an exact scale symmetry, and a population mean of order zero does not by itself justify the nominal forward exponent.
+
+**Proved.** This removes both old names, `norm eps dominance` and `norm eps dominance beyond the sample`, from the ordinary release coefficient lists under the change specified below. It does **not** establish that every replacement obligation is discharged or that a release coefficient becomes `proved`. The distinction matters most for fixed-size heads, trained gradients, and decisions that declare a parameter’s gradient exactly zero.
+
+## 1. What the release derivations read
+
+**Proved.** I used `origin/cl-train-v43` at `10bb50fd5`. At this revision the assumption is at `assumptions.py:1752`. `Primitive.stated` adds its beyond-sample remainder. There is a second route into the derivation through `Claim.regime`, including the claims evaluated inside `Norm.rule_set`. Finally, `verification.charged` unions the derivation’s, parameters’, and rendered rules’ assumptions, and `statuses` assigns that union to every rendered field. Removing just `Norm.assumes[0]` therefore fails even as a bookkeeping change. [Assumption definitions](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/assumptions.py#L1746-L1758) · [Norm rules](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/primitives/norm.py#L139-L219) · [Verification](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/verification.py)
+
+**Numerical, archived.** The narrowing study recorded 17 norm operators on dense Llama, 20 each on GDN and KDA, and 24 on V4.1. The dense count of **86** is the number of distinct instrumented rule-call sites. The instrument deduplicated by enclosing op, phase, and two flags. It recorded `forward`, `local`, `prop`, `prop_grown`, `shared`, and an empty phase, with enclosing kinds `norm`, `linear`, or no op. There were 87 sites including the one outside an attributed call. The archive does not identify 86 distinct normalizers or publish a phase-by-phase count for each operator. [Instrument](https://github.com/SwayStar123/Tensor-Engine/blob/33da3eada/results/pro_answers/HARD_narrowing-claude.d/anatomy/extra.py#L34-L56) · [Recorded dense reads](https://github.com/SwayStar123/Tensor-Engine/blob/33da3eada/results/pro_answers/HARD_narrowing-claude.d/anatomy/extra_llama_dense.json)
+
+**Proved, by matching the archived graph kinds to the model constructors.** These are all the physical norm sites in the four study graphs. Counts refer to the study’s traced graphs, including one encoder and one decoder block in the V4.1 base trace.
+
+| Graph | Normalizers and their reduction groups |
+|---|---|
+| Dense Llama | 9 width-wide RMS norms: the two pre-norms in each of four blocks and the final norm. 8 fixed-head RMS norms: Q and K in each attention block. |
+| GDN and KDA, each | The same 9 stream RMS norms. The attention block has 2 fixed-head Q/K RMS norms. The three delta blocks have 6 fixed-head **clamped L2** Q/K norms after short convolution and SiLU, and 3 fixed-head **additive RMS** norms after the scan, before the output gate. |
+| V4.1 | 6 RMS norms of flattened streams: the four hyperconnection gates and two collapses. 6 width-wide RMS norms of mixed streams: four sublayer inputs and the two post-collapse norms. 2 growing latent-query RMS norms. 2 fixed-head main Q, 2 local KV, 1 encoder pooled KV, 1 shared global KV, and 4 fixed-index-dimension indexer Q/K RMS norms. Total 24. The decoder reuses the global KV. |
+
+**Proved.** There is no LayerNorm, `depth_read`, or nGPT normalized residual in those four inventories. V4.1 uses `hyper_residual`. Its Sinkhorn ε and the positive offsets in its mixing gates are different operations. The P303 nGPT radial induction has **zero direct release sites** here. Ordinary norm-output attainment, Q/K score moments, and fixed-radius shortcuts are still relevant. [Llama and delta mixers](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/experiments/models/llama.py) · [Hybrid pattern](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/experiments/demos/plan.py#L29-L41) · [V4.1 constructors](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/experiments/models/deepseek.py) · [P303 referee](https://github.com/SwayStar123/Tensor-Engine/blob/34dd2181f/results/pro_answers/verify/P303.md)
+
+**Proved.** The following second classification applies to *each* operator above. A single physical operator has several consumers.
+
+| Consumer | What it uses | Weakest sufficient reading |
+|---|---|---|
+| LP forward and upper cap on a finite change | `RMS_NORM_OUTPUT`, and `L2_NORM_OUTPUT` for the L2 shift | The upper cap is unconditional wherever the op is defined. Equality in exponent requires the output energy in equation (1) below to attain that order, under the consumer’s actual aggregation. |
+| LP `local`, `prop`, `prop_grown`, `shared` | The input-change term in `Saturate`, its cap, and the gain’s own update | An upper row needs a divisor bound at the initial endpoint and the global cap. An attained change needs the two endpoints or an angular/change certificate. A gain update and a gain-gradient activation read the *attenuated* normalized entries. |
+| Radial floor or score lower bound | Norm-output attainment, a downstream lower certificate, or a conditional Q/K second-moment product | The particular lower bound the consumer requests, with its own quantifier. A fixed radius, a lower bound in expectation, and a lower bound for every row are three different conclusions. |
+| Backward, including backward reads inside a solve | `RMS_NORM_BACKWARD` or `L2_NORM_BACKWARD`, gain-gradient activation, and any ensuing gradient sizing | The marked gradient energy in equation (3) must have the proposed order. A tangential-share certificate is one way to prove this. |
+| Prediction, first-step constants, TP, gauge and invariance | An attenuation value, a Jacobian moment, or an identity under rescaling | Read the actual statistic or its required law functional. Exact homogeneity and exact zero-gradient consumers require a separate identity. |
+
+## 2. The complete local rule
+
+**Proved.** Work on one *executed reduction group* of \(d\) entries. Set \(z=x\) for RMS and L2, and \(z=x-\bar x\) for LayerNorm. Write \(K=1\) for RMS/LayerNorm and \(K=d\) for L2. Define
+\[
+ M=K\,\mathrm{mean}(z^2),\qquad
+ e=\begin{cases}\varepsilon&\text{additive}\\ \varepsilon^2&\text{clamped L2},\end{cases}
+ \qquad
+ D^2=\begin{cases}M+e&\text{additive}\\ \max(M,e)&\text{clamped}.\end{cases}
+\]
+The executed output is \(y_i=g_i z_i/D\). For \(M>0\), put \(G_z^2=\sum_i g_i^2z_i^2/\sum_i z_i^2\). Then
+\[
+             \mathrm{mean}(y^2)=\frac{G_z^2}{K}\,T,\qquad T=\frac{M}{D^2}. \tag{1}
+\]
+This also identifies the gain hypothesis: a trained gain’s ordinary RMS cannot replace \(G_z\) without a comparison on the coordinates carrying the input energy. At \(M=0,e>0\) the output and gain derivative are zero, and the input derivative is the gain times the centering or identity map divided by \(\sqrt e\). At \(M=e=0\) the executed division is singular. [Executor](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/torch_ops.py#L261-L295) · [Existing gain and VJP identities](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/claims/norm.py)
+
+**Proved — forward exponent.** Along a specified ray let \(K=\Theta(N^k)\), \(G_z=\Theta(N^\gamma)\), \(\mathrm{rms}(z)=\Theta(N^\xi)\), and \(a=2\xi+k\). If these are attained row scales and \(e>0\) is fixed, both conventions give
+\[
+ \operatorname{ord}D=\tfrac12\max(a,0),\qquad
+ \operatorname{ord}\mathrm{rms}(y)
+ =\gamma+\xi-\tfrac12\max(a,0)
+ =\gamma-\tfrac{k}{2}+\tfrac12\min(a,0). \tag{2}
+\]
+
+- **Proved.** For \(a>0\), ε drops out of the *leading forward coefficient* if \(M/e\to\infty\) in the sense required by the consumer. This gives an eventual or probabilistic result. It says nothing by itself about the smallest row at the base build.
+- **Proved.** For \(a=0\), both sides of \(M=e\) give the usual exponent \(\gamma-k/2\). A row with \(M=e/99\) has additive squared attenuation \(1/100\) at every width. Replacing its leading constant by one is an error.
+- **Proved.** For \(a<0\), the forward exponent is \(\gamma+\xi\). The leading map is \(g z/\sqrt e\). With zero ε and a nonzero row the homogeneous rule instead applies at every order. With a declared scaling \(e=\Theta(N^b)>0\), replace \(\max(a,0)\) in the divisor by \(\max(a,b)\). This last case also describes an explicitly *held* ε.
+
+**Proved — population exponent.** For a uniform gain, the necessary and sufficient condition for the nominal normalized output energy is \(\mathbb E T=\Theta(1)\). For a varying gain use \(\mathbb E[G_z^2T]\) at its advertised scale. An especially useful implementation is
+\[
+ \mathbb E T\asymp
+ \Pr(M\ge e)+e^{-1}\mathbb E[M\,\mathbf1_{M<e}].
+\]
+The comparison constants are \(1/2\) and \(1\) for additive ε, and this is an equality for the clamp. Thus a positive fraction of rows with \(M\ge c e\), for *any* fixed \(c>0\), suffices. A fourth-moment certificate also suffices: if \(m=\mathbb E M>0\) and \(\mathbb E M^2\le\kappa m^2\), Cauchy–Schwarz gives
+\[
+ \frac{m}{\kappa m+e}\ \le\ \mathbb E\frac M{M+e}
+ \ \le\ \min(1,m/e).
+\]
+This proves (2) for population RMS with width-uniform \(\kappa\) and the corresponding gain bounds, including the negative-order branch. Without a lower-tail or moment certificate, take \(M=N\) with probability \(1/N\) and zero otherwise. Then \(\mathbb E M=1\) but \(\mathbb E T\asymp 1/N\). The repo already has the additive moment inequality and a narrower init certificate using a lower second moment and effective fourth moment. Extending that certificate removes its unnecessary order-zero comparison `eps ≤ k`. [Positivity claim](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/claims/positivity.py#L193-L225) · [Existing abstract-interpretation rule](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/claims/obligations.py#L418-L437)
+
+**Proved — radial floor.** In units of \(G_z^2/K\), an additive output-energy floor \(0<t<1\) holds on a row **iff** \(M\ge e\,t/(1-t)\). For a clamp it holds **iff** \(M\ge et\). The old premise gives the particular additive floor \(t=1/2\). For P303, apply this inversion to each branch and starting-stream radius the induction needs, and still check the cross term of the *interpolated* stream. If its pre-normalization mean square is \(H\), the next mean square at unit gain is exactly \(H/(H+\varepsilon)\). An angular certificate alone permits arbitrarily small radii. For a Q/K score using conditionally independent projections and conditional query isotropy, the relevant lower bound can instead be on \(\mathbb E[s_q^2s_k^2]\). Separate unconditional lower bounds on \(\mathbb E s_q^2\) and \(\mathbb E s_k^2\) do not give it. [Normalized-residual lower claim](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/claims/positivity.py#L596-L628) · [Conditional score identity](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/claims/attention.py#L85-L113)
+
+**Proved — backward exponent and constant.** Multiply the output cotangent by the gain, center it for LayerNorm, and decompose the resulting \(u=u_\perp+u_\parallel\) relative to \(z\). In ordinary Euclidean or per-entry RMS units, used consistently,
+\[
+ \|J^\top \bar y\|^2
+ =\frac{\|u_\perp\|^2+\rho^2\|u_\parallel\|^2}{D^2},
+ \qquad
+ \rho=\begin{cases}
+ e/(M+e)&\text{additive},\\
+ 1&M<e\text{, clamp},\\
+ 0&M>e\text{, clamp}.
+ \end{cases} \tag{3}
+\]
+At a clamp tie the forward value is defined. A derivative certificate must specify the executor’s convention or a one-sided direction. A two-sided smooth derivative does not exist there.
+
+**Proved.** Equation (3), averaged with the consumer’s actual weights, is the weakest gradient-energy condition. For additive ε it is equivalent up to universal factors to the sum of three marked moments:
+\[
+ e^{-1}\mathbb E[\|u\|^2;M<e]
+ +\mathbb E[\|u_\perp\|^2/M;M\ge e]
+ +e^2\mathbb E[\|u_\parallel\|^2/M^3;M\ge e].
+\]
+For the clamp the high-side radial term is zero, with ties handled separately. This yields three useful discharges.
+
+- **Proved.** Below ε an additive norm passes every surviving direction within constant factors of \(1/\sqrt e\). At additive order zero a uniform bound \(M\le C\) already gives a positive radial singular value \(e/(C+e)^{3/2}\). For population RMS it suffices that a width-independent fraction of the **cotangent energy** lies on \(M\le C\). No independence or bounded-radial-share premise is needed in this case. LayerNorm still kills the constant direction.
+- **Proved.** On a high-side row the tangential exponent is \(\operatorname{ord}\|u_\perp\|-a/2\). The purely radial additive exponent is \(\operatorname{ord}\|u_\parallel\|-3a/2\) for fixed ε and \(a>0\). At a population level, rare small rows can dominate either reading. A high-probability forward floor alone cannot certify the gradient RMS. For example, with \(M=N^a Z^2\), \(Z\) standard Gaussian and \(a>0\), \(\mathbb E[1/(M+e)]=\Theta(N^{-a/2})\), although a typical inverse divisor squared has order \(N^{-a}\).
+- **Proved.** For an isotropic cotangent of conditional coordinate second moment \(s^2\), the additive RMS backward mean square conditional on \(x\) is \(s^2[1-T(2-T)/d]/D^2\). Centering subtracts a further \(s^2/(dD^2)\). Integrate this quantity against the row law; substituting the mean statistic generally changes the answer. `Norm.predict`, `Norm.first_step`, and the coefficient certificates already distinguish some fixed, Gaussian, and concentrating cases. In particular `Norm.predict` applied to an input RMS is not an exact expectation for an arbitrary random head. [First-step implementation](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/primitives/norm.py#L500-L624) · [Coefficient-certificate readings](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/claims/coefficient_certificates.py#L1012-L1115)
+
+**Proved — changes and symmetry.** In the norm \(\|z\|_*=\sqrt M\), put \(F(z)=z/D(z)\). For either ε convention,
+\[
+ \|F(z')-F(z)\|_*\le
+ 2\min\!\left(1,\frac{\|z'-z\|_*}{\max(D(z),D(z'))}\right).
+\]
+To see this, expand the difference using either endpoint divisor, use \(\|F\|_*\le1\), and use that \(D\) is 1-Lipschitz. This gives the LP a sound relative-change row, also when the input is small and the change crosses ε. For an attained finite change use the exact squared distance \(T'+T-2\sqrt{T'T}\cos\theta\); for changing gains use \(g'F(z')-gF(z)\). In particular the gain’s own update multiplies an actual normalized activation. The homogeneous formula in `copy_backward` for \(dJ\) also needs the ε-aware Jacobian when it reads an input perturbation. [Change and copy rules](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/primitives/norm.py#L158-L207)
+
+**Proved.** An exact scale-invariance consumer needs a stronger correction. For additive ε, \(JF_{\rm input}[z]=\rho F(z)\) before gain, including when \(M\ge e\). For a clamp this derivative is zero strictly above the threshold and \(F(z)\) strictly below it. Finite rescaling on the high branch also requires the rescaled endpoint to stay there. Thus `Norm.rescaling`, `invariance`, `fixed_radius`, and `unit_l2_over` must distinguish exact identity, leading-exponent invariance, and a quantitative leakage bound. In particular a dtype-default positive ε cannot by itself justify dropping the finite-vocabulary radial term in `tp.kappa._radial`. This distinction can change parameter reachability, which is why simply marking all backward reads “optimizer fields only” is unsound. [Norm invariance and radius](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/primitives/norm.py#L259-L290) · [Onset propagation](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/onset.py#L264-L305) · [TP radial consumer](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/tp/kappa.py#L233-L256)
+
+## 3. What structure discharges on these graphs
+
+**Proved — Gaussian certificate.** Condition on everything upstream of a fresh iid Gaussian projection with independent output rows, no output broadcast, and no read of that weight in its input. If the conditional coordinate variance is \(v\), then \(M=Kv\chi_\nu^2/d\), with \(\nu=d\) uncentered and \(d-1\) centered. For \(q=ed/(Kv\nu)<1\),
+\[
+ \Pr(M\le e\mid v)\le(qe^{1-q})^{\nu/2}.
+\]
+This follows by applying Markov’s inequality to \(\exp(-s\chi_\nu^2)\) and optimizing \(s\). A variance lower bound holding outside an event of probability \(\delta\) costs another \(\delta\). Sum failure budgets over the **actual** rows, tokens, heads, and layers in a simultaneous claim. A growing group with a strict variance margin can pass this test. Adding heads to a fixed-dimensional head at fixed variance does not improve its per-head bound. Under conditionally iid heads with fixed positive failure probability, the probability that *all* heads pass tends to zero. The Gaussian test reads the actual init plan; a kept tensor, reused weight, or duplicated coordinate cannot be counted as a fresh draw. [Executed init plan](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/frontend.py#L883-L957)
+
+**Proved — Llama streams at init.** There is a direct certificate for the nine width-wide sites. A fresh Gaussian token embedding has the preceding chi-square law over its feature coordinates. At fixed block count, condition just before each fresh final output projection in a residual branch (`wo` or the FFN down projection). For a given token its write \(b\) is zero or conditionally isotropic, whatever the distribution of the mixer’s hidden state. For every write magnitude,
+\[
+ \|x+b\|^2\ge \|x\|^2(1-\cos^2(x,b)).
+\]
+For an isotropic nonzero direction, \(\mathbb E[\cos^2(x,b)\mid x,\text{branch input}]=1/d\). Hence through finitely many writes, simultaneously at the stream norm sites for a fixed token, the input mean square stays at least the initial embedding mean square times \(1-o_p(1)\). This works for all three mixers. A base embedding variance strictly above executed ε supplies eventual init dominance in probability; any fixed positive variance supplies a positive order-zero attenuation floor in probability. Repeated token IDs reuse an embedding row. This argument needs neither independence of tokens nor a Gaussian model for the scan output. It is an init argument; a trained write can cancel the stream. The existing `STREAM_MIN_MS` gives a different, depth-uniform certificate under its stated block and branch-budget hypotheses. [Llama block](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/experiments/models/llama.py#L151-L194) · [Stream minimum claim](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/claims/depth_ray.py#L276-L290)
+
+**Proved — Llama heads.** In dense Llama the archived width LP point assigns zero forward order to the inputs of all 17 norms. In the committed hybrid rules the Q/K/V projection standard deviations have width order \(-1/2\), the conv taps order zero, and the head dimension and proxy sequence length are fixed. Fresh attention Q/K heads therefore use a fixed-dimensional *conditional* Gaussian integral given the normalized stream. The delta Q/K heads instead use the pushforward through the taps and SiLU, comparing the **sum** of squares with \(10^{-24}\) for the \(10^{-12}\) root clamp. For forward attainment a positive signal probability at a fixed scale suffices; the small rows can be retained in that expectation. Neither the nonlinear conv head nor the scan head is an iid Gaussian row by virtue of its dimension. [Archived dense LP point](https://github.com/SwayStar123/Tensor-Engine/blob/33da3eada/results/pro_answers/HARD_narrowing-claude.d/proto/data/LlamaDense.json) · [Committed hybrid rules](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/experiments/demos/predictions.json) · [Executed hybrid operations](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/experiments/models/llama.py#L83-L98)
+
+**Proved — GDN and KDA position zero.** The initial state is zero, so for *both* decay variants
+\[
+ A=\beta(q^\top k),\quad o_0=Av,\quad M=A^2\,\mathrm{mean}(v^2),\quad
+ y_0=\frac{Av}{\sqrt{A^2\mathrm{mean}(v^2)+10^{-6}}}.
+\]
+The decay drops out at this position. For cotangent \(h\) at this norm, before differentiating the Q producer,
+\[
+ \nabla_q L=\frac{\beta\,10^{-6}(h^\top v)k}
+ {(A^2\mathrm{mean}(v^2)+10^{-6})^{3/2}}.
+\]
+Deleting ε would delete this entire radial derivative away from \(A=0\). At fixed ε every head uses (1) and (3), including near \(q^\top k=0\). A nondegenerate width-independent head law gives positive expected output energy. The Jacobian bound \(10^3\), together with the appropriate integrability of producer and cotangent marks, gives finite gradient moments. A heads-as-particles LLN additionally needs the declared conditional sampling law. Finiteness does not certify relative error at a particular particle budget. At later positions use the actual scan law and the same ε rule. [Scan recurrence](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/torch_ops.py#L33-L58) · [Current fixed-ε TP guard](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/primitives/norm.py#L670-L726)
+
+**Numerical, archived.** P151’s independent draws gave \(\Pr(M\le10^{-6})=0.106,\ 0.0068,\ 0.00035,\ 0.000014\) at GDN positions 0–3 under its declared Engine-arm, distinct-token law. These are evidence against the old universal premise. They are not constants to put into the engine or measured KDA rates. At this revision `_tail_guard` already distinguishes a retained ε from a vanishing one and records `FIXED_EPS_PARTICLES` for the relevant precision reading. [P151 referee, §§1, 4 and side finding](https://github.com/SwayStar123/Tensor-Engine/blob/34dd2181f/pro_answers/verify/P151.md)
+
+**Proved — V4.1 scope.** The fresh latent Q projection can use the growing-group certificate conditional on the mixed-stream signal. The fixed main Q, local/global KV, and indexer projections can use conditional Gaussian integrals when their weight freshness is established. For pooled KV, condition on the source tokens and pooling weights before integrating the independent value projection. For channel \(j\) the variance involves \(\|\sum_t p_{jt}x_t\|^2\); a floor on the individual \(\|x_t\|\) alone is insufficient. The flattened stream at entry has four copies of the same embedding and exactly its mean square, with only one embedding’s degrees of freedom. For subsequent mixed streams a deterministic certificate can propagate the stream Gram matrix \(H\): the actual mixed-row moment is \(w^\top H w\). A positive lower bound for this quadratic form, or a positive signal event for its expectation, discharges the corresponding consumer. These tests scope any outstanding premise to the particular mix, pool, or conditional source. They do not transfer an init certificate to a trained gate, a different depth ray, or a detached key’s cotangent. [V4.1 pooling and indexer](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/experiments/models/deepseek.py#L154-L244) · [Stream reads and collapses](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/experiments/models/deepseek.py#L269-L390)
+
+## 4. Declared alternative family and engine change
+
+**Proved — adequate alternative family.** Give each occurrence a statistic for each row class, phase, and ray. Its possible values are zero, positive below ε, equal to ε, and above ε, with the actual ratio retained. Across widths allow \(M_N/e_N\to0\), a finite positive limit on either side of one, divergence, and mixtures. For a random-row consumer use the **joint** law of the statistic, gain-weighted energy, radial/tangential marks, and any paired endpoint or other row read by the consumer. Respect shared sources and repeated uses. The nominal world belongs to the family. Adequacy follows by substituting every admissible executed row in (1)–(3) and the two-endpoint identity. An overapproximation by independently varying unlinked slots is sound for certifying invariance; it can retain unnecessary premises. A single switch that flips every row of every norm together is inadequate.
+
+**Proved.** In the below-ε world the clamp computes exactly \(z/\varepsilon\) before gain. The additive op computes exactly \(z/\sqrt{M+e}\), with the full-rank-on-the-centered-space Jacobian (3). Only in the limit \(M/e\to0\) may it use \(z/\sqrt e\) as the leading coefficient. At order zero with \(0<M<e\) both worlds have the same forward power and can have different constants, radii, and zero-gradient decisions. At negative order the alternative changes a forward LP row, the input-change divisor, and potentially the gain and optimizer fields. The narrowing test must compare the **rendered value including refusal, absence, and `Undetermined`**, over joint worlds and control-flow branches.
+
+**Proved — replacement specification, conditional on implementing the stated reads.** Remove `NORM_EPS_DOMINANCE` and its unconditional remainder from `Norm.assumes` and the generic `Claim.regime` declarations. Put the following `Stated` statements at the *failed proof obligation*. Here \(L,U,p\), the aggregation, quantifiers, and the expression are explicit payloads recorded at the occurrence. No statement below has an automatic training remainder.
+
+| Proposed `Stated.name` | Exact statement to instantiate |
+|---|---|
+| `normalised output energy` | “On the declared phase and ray, the specified aggregation of \(G_z^2T/K\) lies between the recorded positive lower and finite upper multiples of \(N^{2p}\).” Emit only the missing side. |
+| `normalised row radius floor` | “On the stated set of rows and steps, with the stated event or probability budget, \(G_z^2T/K\ge L\).” Record whether the consumer needs every row, a quantile, or a simultaneous event. |
+| `normaliser pullback energy` | “For this input slot and cotangent, the specified aggregation of (3) lies between the recorded positive lower and finite upper multiples of \(N^{2p}\).” Reuse an existing share or independence premise if it proves the required side. |
+| `normaliser attenuation reading` | “For this constant or approximation, the recorded functional of the executed row and its marks is in \([L,U]\).” An exact claimed constant needs equality or certified evaluation. A tolerance needs its explicit interval. |
+
+**Proved.** For a finite observed row, `moment >= epsilon` remains a useful **diagnostic**. Keep its smallest ratio, zero/rounding-floor count, and unmeasured-data status. It supplies a sampled occurrence of a floor only if that floor was requested. It sets no theoretical coefficient. A requested future-step floor can instead be certified from an init floor and a perturbation budget using \(\sqrt{M(x+\delta)}\ge(\sqrt{M(x)}-\sqrt{M(\delta)})_+\). Otherwise that particular trained floor stays stated. Exact homogeneity gets an exact predicate or a failed guard; it must never be recovered by stating the old inequality under a new name. [Current diagnostic](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/validate.py#L2016-L2078)
+
+**Proved — inputs and refusal conditions.** Bind each read by `(op output, input/parameter slot, rule phase, init/onset/trained, reduction, row class, ray, consumer)`. Read `norm_kind`, `Reduction` including split/groups and actual counts, `clamp`, executed ε and dtype, centering, gain and parameter map, structural zeros, attained input scale or bounds, init plan and source dependencies, and the declared data law. Read a marked cotangent law only for consumers that need one. For symbolic LP inputs, compile the branches of (2) under their sign inequalities and validate the guards at the solved point. For multiple axes use ray cells or an envelope. Componentwise maxima can give a wrong divisor on a mixed ray. A held-ε TP calculation must be identified as such; `_eps_crossovers` currently assumes a unit base moment in locating its crossover. A finite crossing needs the base moment or a bound on it. [Crossover calculation](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/solve.py#L7271-L7289) · [TP held-ε selection](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/tp/program.py#L389-L396)
+
+**Proved.** Refuse the affected exact reading, or emit an upper-only result where supported, on a singular divisor, unresolved clamp tie for a derivative, unknown scale ordering with different answers, missing lower attainment, unsupported gain/mark dependence, or insufficient integrability or precision for the requested constant. A positive-ε zero row is a valid case. A nonzero below-ε row is also a valid case. Neither warrants a whole-derivation refusal by itself. Apply the same rule inside normalized residuals to the *interpolated* row, and inside `DepthRead` to each normalized **key**, preserving the unnormalized value path. Audit `renormalises_output`, fixed-radius and rescaling consumers, the gain’s `param_activation`, exact-zero pruning, TP crossover comparison, and the claim-to-executor bridge for clamped versus additive L2. An additive-L2 identity cannot credit the clamped VJP.
+
+**Proved — field scopes.** Replace the all-fields union in `verification.statuses` with value-and-control dependencies, replayed on memo hits. A forward or change read that reaches the LP can qualify any field reading that solve. A backward read qualifies the gradient, optimizer ε sizing, LR, or decay that actually uses it, and any solve pin or guard it reaches. A constant-only read qualifies its constant or the guard that compares it. `init_std` reads \(\sigma-\alpha\); a `MultiplierFree` multiplier renders one; clocks read schedule/exposure and eligibility. Preserve dependencies that can change eligibility, refusal, or the selected solve. A downstream backward cone alone is insufficient when `settle()` evaluates backward information during the solve. [Renderer](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tensor_engine/parameterization.py#L228-L280) · [Narrowing study, §§2 and 4](https://github.com/SwayStar123/Tensor-Engine/blob/33da3eada/results/pro_answers/HARD_narrowing-claude.txt)
+
+**Numerical, archived counts; proved consequence of the replacement.** Both old names leave every listed field below, **1,699 rendered fields** in the study. The numbers count affected lists, not improved verification levels.
+
+| Graph | Multiplier | Init std | LR | Optimizer ε | Weight decay | \(1-\beta_1\) | \(1-\beta_2\) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Dense Llama | 39 | 39 | 39 | 39 | 39 | 39 | 39 |
+| GDN | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
+| KDA | 63 | 63 | 63 | 63 | 63 | 63 | 63 |
+| V4.1 | 83 | 67 | 83 | 83 | 83 | 83 | 83 |
+
+**Proved.** None of these fields needs P303’s normalized-residual radial induction. None directly needs a base-sample minimum to compute an order-zero forward exponent. A particular LP-reading field can still inherit `normalised output energy` from an unsupported producer; a gradient-sensitive field can inherit `normaliser pullback energy`; a guard can transmit either farther. The archived runs did not execute this alternative family. They cannot establish a count of fields independent of **all** replacement obligations. [Archived per-model field inventories](https://github.com/SwayStar123/Tensor-Engine/tree/33da3eada/results/pro_answers/HARD_narrowing-claude.d/anatomy)
+
+## 5. GraphModel test specification
+
+**Proved — test oracles.** Run these through the shipped graph builders, `derive_for`, `parameterize`, `GraphModel`, recorded op inputs/outputs, and autograd. Check the rendered fields and their scoped reads as well as the tensors. These are specifications; I did not run tests, builds, Lean, training, or a derivation, and edited no file.
+
+1. **Proved — deterministic below-ε control.** Declare rows with entries \(\pm1/2\), additive RMS ε \(=1\), unit gain. Every row has \(M=1/4\). The old diagnostic must refute, the exact output mean square must be \(1/5\), and the width exponent must stay zero as the feature pattern repeats. Use a tangential and a radial cotangent. Their norm multipliers must be \(1/\sqrt{5/4}\) and \((4/5)/\sqrt{5/4}\). This catches both an ε-free backward and an implementation that refuses whenever the old diagnostic fires.
+
+2. **Proved — moving rendered coefficient.** Feed a fixed-dimensional nonzero declared row scaled by \(N^{-1}\) to gain-free additive RMSNorm, then to the only trainable parameter, a zero-initialized two-logit linear readout. Use one example, a fixed target, `MultiplierFree`, and plain SGD. The normalized feature has order \(-1\) at fixed positive ε. At zero logits the readout gradient has order \(-1\), and its own SGD logit change is proportional to \(\eta\|y\|^2\). The maximal constant-order first-update LR therefore has exponent **+2**. With ε zero the control has exponent **0**. Compare actual logit changes from one prescribed update at several widths. This catches a patch that merely deletes names while reusing the old LP rows.
+
+3. **Proved — clamp, zeros, and centering.** Put L2 rows of lengths \(\varepsilon/2\) and \(2\varepsilon\) in the same execution. Their output lengths are \(1/2\) and \(1\); a radial VJP passes on the first row and vanishes on the second. Test a tie separately, and test zero rows at positive and zero ε. For LayerNorm repeat with a large constant offset and a small centered signal. The statistic must use the centered signal, and a constant cotangent must vanish. Include a scalar parameter that rescales the input: the low-clamp and positive additive cases expose erroneous zero-gradient pruning.
+
+4. **Proved — population and radial certificates.** Compare fresh Gaussian projections with a growing reduction, a fixed head dimension with more heads, and one Gaussian coordinate broadcast over a growing reduction. Only the first acquires growing degrees of freedom. Check simultaneous failure against the declared row-count budget. Exercise a normalized-residual graph with a branch satisfying the inverted radius budget, then one strictly below it, while keeping the angular condition satisfied. Assert which *floor* changes. An independent forward upper cap must survive both.
+
+5. **Proved — release integration and provenance.** Rebuild the four study traces and enumerate actual norm output names and reductions. For GDN and KDA record \(q,k,v,\beta,o_0\) by head before the output gate. Check the position-zero forward identity and radial VJP above on the very same heads, including sub-ε heads. Treat P151’s `0.106` as an archived comparison only. On all four graphs assert the absence of both old names in each rendered verification list, require every replacement read to name its operator, phase and consumer, and compare rendered fields over joint mixed-row worlds. Include an `Undetermined` or refusal world, a constant-only read, a gain-gradient read, and a backward-dependent solve guard. This last check distinguishes genuine narrowing from a global rename. [Existing GraphModel ε controls](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5/tests/test_norm_eps_dominance.py#L73-L122)

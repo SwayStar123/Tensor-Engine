@@ -1,0 +1,190 @@
+gpt-6.2-sol
+
+## Result
+
+**Proved.** A step-one floor can be carried to a declared Adam horizon for a class of pre-norm ReLU MLPs with one-signed scalar loss derivatives, shared output-map schedules, and a certified bound on stream feedback and hidden-map travel. The floor is uniform in batch size in the width-first order of limits if the batch maintains a quantitative overlap with the probe. This works at \(c=a/L\) for a sufficiently small, **positive** \(a\). The certificate uses the declared loss, data and optimizer schedule. It uses no measured horizon Gram.
+
+**Proved.** Adam memory, smoothness, and increasing batch size alone give no positive multiple of the step-one floor. Even one-signed loss derivatives and bounded, positive stream makeup leave room for failure if the optimizer concentrates later updates in one depth unit. For mixed stacks, bounded makeup and an actual Q/K update at the shipped epsilon scale also give no architecture-only floor. A release-specific guarantee at ordinary learning rates needs a certificate for the declared run.
+
+**Numerical.** PR #383 reports \(\rho_T=0.11,0.32,0.41\) at depth 4 and \(T=1,5,20\), giving crossovers about \(8.1,2.1,1.4\). At depth 64 the corresponding values are \(0.065,0.18,0.39\). These are the shipped-path results for the declared batch-one test. The difference across depths matters when using them to understand the transfer formula. [PR #383 findings](https://github.com/SwayStar123/Tensor-Engine/blob/6f062a0e36f8fd20dad2e905f4b3a4b622435c14/docs/findings_log.md)
+
+## 1. What the certificate has to control
+
+**Proved.** Let \(U_{\ell,t}\) be the whole residual write of depth unit \(\ell\) at the parameters after optimizer step \(t\), in the stream metric before the final norm. Include the initialization write. Pool over the declared probes in the inner product. Write
+\[
+D_t=\sum_{\ell=1}^L\|U_{\ell,t}\|^2,\qquad
+Q_t=\Big\|\sum_{\ell=1}^L U_{\ell,t}\Big\|^2,\qquad
+\rho_t=\frac{Q_t/D_t-1}{L-1}.
+\]
+For \(L\ge2\) and \(D_t>0\), the exact range is \([-1/(L-1),1]\). If \(P\) is the orthogonal projection onto vectors constant across depth in the stacked write space, then
+\[
+\frac{\|P\mathbf U_t\|^2}{\|\mathbf U_t\|^2}
+=\frac{1+(L-1)\rho_t}{L}.
+\]
+All the certificates below use this identity or the equivalent whole-write Gram margin \(Q_t-[1+(L-1)f]D_t\).
+
+**Proved.** There is a sharper general way to carry P400's floor by a travel budget. Suppose \(\rho_1\ge F_1>0\) and \(\|\mathbf U_t-\mathbf U_1\|\le d_t\|\mathbf U_1\|\), \(d_t<1\). Put \(p=\sqrt{[1+(L-1)F_1]/L}\). Then
+\[
+\rho_t\ \ge\
+\frac{L\left[p\sqrt{1-d_t^2}-d_t\sqrt{1-p^2}\right]_+^2-1}{L-1}.
+\tag{1}
+\]
+The ball of relative radius \(d_t\) subtends angle \(\arcsin d_t\), and the angle to the constant-depth subspace can increase by at most that much. For \(0<\kappa<1\), it suffices that
+\[
+\arcsin d_t\le
+\arccos\sqrt{\frac{1+(L-1)\kappa F_1}{L}}
+-\arccos\sqrt{\frac{1+(L-1)F_1}{L}} .
+\]
+The permitted travel is of order \(\sqrt{F_1}\) at large depth and fixed \(\kappa\). Using an operator-norm budget and lower normalization bounds to obtain \(d_t\) makes this a graph-and-schedule test. For a long run the bound below can be stronger, because it allows the reference write itself to grow. [P400 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P400.md>)
+
+## 2. A horizon theorem for one-signed batches
+
+**Proved — setup.** Use P400's additive pre-norm ReLU MLP with frozen embedding and independent frozen Gaussian scalar read. At width \(n\), write a branch as \(cW_{2\ell}\operatorname{ReLU}(W_{1\ell}N(h))\), where \(N\) is exact RMS normalization, the two initial maps have independent Gaussian entries of variances \(\sigma_i^2/n\), and the scalar read is \(\langle r,N(h_{\rm out})\rangle_n\). Here \(\langle x,y\rangle_n=x^\top y/n\) and \(r_i\) have positive Gaussian variance. Let \(c>0\) be constant through a run, \(a=cL\), and take width first at fixed \(L,T\) and finite batch and probe sizes. Condition on an exogenous batch history, with a declared limit for its embedding kernel and embedding RMS bounded below by \(s_*>0\). The width-normalized learning rates are \(\eta_{i,t}=n\,{\rm lr}_{i,t}\), and the normalized dampings are \(\widehat\epsilon_{i,t}=n\epsilon_{i,t}/c>0\). Assume no decay in this theorem. The \(W_2\) schedule is common across depth units. \(W_1\) may train within the budget below.
+
+**Proved — Adam weights.** For a group and step \(t\), let \(p_{tu}\) and \(q_{tu}\) be the normalized first- and second-moment weights on gradient \(u\le t\). For example,
+\[
+p_{tu}=\frac{(1-\beta_{1,u})\prod_{v=u+1}^t\beta_{1,v}}
+ {1-\prod_{v=1}^t\beta_{1,v}} .
+\]
+Use the corresponding formula with \(\beta_2\) for \(q\). With normalized entry-gradient history \(g\), the shipped damped update direction is
+\[
+A_t(g)=\frac{\sum_{u\le t}p_{tu}g_u}
+ {\sqrt{\sum_{u\le t}q_{tu}g_u^2}+\widehat\epsilon_t}.
+\]
+When \(\operatorname{supp}p_t\subseteq\operatorname{supp}q_t\), set \(C_t^2=\sum_{u:q_{tu}>0}p_{tu}^2/q_{tu}\). Cauchy–Schwarz gives \(|A_t|\le C_t\) and
+\[
+|A_t(g)-A_t(\widetilde g)|
+\le \frac{2C_t}{\widehat\epsilon_t}
+\Big(\sum_{u\le t}q_{tu}|g_u-\widetilde g_u|^2\Big)^{1/2}.
+\tag{2}
+\]
+The second inequality follows by subtracting the numerators and then the denominators, using the reverse triangle inequality for the weighted norm. Thus each matrix step has operator norm at most \(\eta_t C_t\) for the square maps in this theorem. These formulas use the engine's product bias correction and epsilon outside the square root. [Optimizer calculus](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:407>)
+
+### The reference law and the large-batch floor
+
+**Proved.** In the reference calculation, feed every layer the normalized embedding and use \(r/s_b\) as the backward vector of example \(b\), where \(s_b\) is its limiting embedding RMS. Use the initial \(W_1\) features. This is a calculation of the weak-stream-feedback limit with the gradient divided by \(c/n\). For a fixed probe \(p\), the hidden row features \(X_b\), including \(X_p\), are ReLUs of jointly Gaussian variables with variance \(\sigma_1^2\) and correlations given by the normalized embedding kernel. Write \(\chi^*_{u,b}=\ell'_{u,b}(0)\). After one common choice of sign, suppose \(\chi^*_{u,b}\ge0\) for every covered history. Define
+\[
+A_u^*(X)=\frac1{B_u}\sum_{b\in{\cal B}_u}\frac{\chi^*_{u,b}}{s_b}X_b,\qquad
+N_t^*=\sum_{u\le t}p_{tu}A_u^*,\qquad
+V_t^*=\Big(\sum_{u\le t}q_{tu}(A_u^*)^2\Big)^{1/2},
+\]
+\[
+\phi_t(r)=\sum_{v\le t}\eta_{2,v}\,
+  \mathbb E_X\!\left[X_p\,\frac{r N_v^*}{|r|V_v^*+\widehat\epsilon_{2,v}}\right].
+\]
+Then the reference coherence is exactly
+\[
+\rho_t^*=\frac{\mathbb E_r\phi_t^2}{d_0^2+\mathbb E_r\phi_t^2},
+\qquad d_0^2=\frac{\sigma_1^2\sigma_2^2}{2}.
+\tag{3}
+\]
+To see this, condition on the embedding and read. The hidden row averages in each \(W_2\) update converge to the displayed expectations by the Gaussian row law and the law of large numbers. The reread of the initial \(W_2\) is centered with variance \(d_0^2\), independent across layers and centered conditional on the features and read. The update write has the common coordinate function \(-\phi_t(r)\). Thus the off-diagonal reference Gram is \(\mathbb E\phi_t^2\), and the diagonal adds \(d_0^2\). Every summand in \(\phi_t(r)\) has the sign of \(r\). Consequently \(\rho_t^*\ge\rho_1^*\) for every \(t\), for any nonnegative learning rates and any admissible moment weights.
+
+**Proved.** A batch-size-independent lower bound for (3) uses the following two moments:
+\[
+\mathbb E[X_p A^*_u]\ge m>0,\qquad
+\mathbb E[X_p(A^*_u)^2]\le M_2 .
+\tag{4}
+\]
+For a first-step-only bound, require (4) only at \(u=1\). For a bound that grows with the cumulative learning rate, require it at every covered step. These are Gaussian kernel integrals on the **declared** batch and probe law. For example, an average slope bounded below, embedding RMS bounded above, and training–probe correlations bounded away from \(-1\) give \(m>0\) from the ReLU pair kernel. If \(0\le\chi^*_{u,b}\le A\), one may take \(M_2=(A/s_*)^2\sigma_1^3\sqrt{3}/2\), by Jensen and Cauchy–Schwarz. The use of an average in (4) allows some examples to have poor overlap.
+
+**Proved.** If (4) holds at every covered step and \(\widehat\epsilon_{2,t}\le\epsilon_+\), choose any \(r_0>0\). For \(|r|\ge r_0\), weighted Cauchy–Schwarz gives
+\[
+\mathbb E\!\left[X_p\frac{N_t^*}{V_t^*+\widehat\epsilon_{2,t}/|r|}\right]
+\ge \frac{m^2}{M_2+(\epsilon_+/r_0)m}=:k .
+\]
+Indeed \(\mathbb E X_pN_t^*\ge m\), while \(\mathbb E X_p(N_t^*)^2\) and \(\mathbb E X_p(V_t^*)^2\) are each at most \(M_2\). Apply Cauchy–Schwarz under the measure \(X_p\,d\mathbb P\) and use that \(x^2/(M_2+\epsilon_+x/r_0)\) increases in \(x\ge0\). In (3) one can therefore use
+\[
+\mathbb E\phi_t^2\ \ge\
+\mathbb P(|r|\ge r_0)\,k^2\Big(\sum_{v\le t}\eta_{2,v}\Big)^2.
+\tag{5}
+\]
+If (4) holds only at step one, replace the sum by \(\eta_{2,1}\). Formula (5) is uniform over arbitrarily large fixed batches, with width taken first. It supplies a population-batch reference formula by replacing the batch average by its declared population integral when that average converges. A joint \(B(n)\), width, and horizon limit needs its own uniform approximation.
+
+### Carrying the reference bound to the actual writes
+
+**Proved.** The following budget is one explicit test for the perturbation. Choose Gaussian initialization operator bounds \(K_i^0\) that hold with probability tending to one in width at each fixed build. Enlarge them to \(K_i=K_i^0+\sum_{t\le T}\eta_{i,t}C_{i,t}\), using the largest applicable bounds across groups. Let \(b=\sum_{t\le T}\eta_{1,t}C_{1,t}\), \(K=K_1K_2\), and \(s=s_*/2\). Require \(aK\le s_*/2\), and let \(R\) upper-bound the read RMS. Let \(M\) be a Lipschitz bound on \(\ell'_{t,b}\) on the reachable read interval, and \(A\) an upper bound on \(|\chi^*_{t,b}|\). The following quantities bound the feature, scalar read, and scaled backward-vector errors relative to the reference, up to terms tending to zero in width:
+\[
+\begin{aligned}
+d_x&=2K_1aK/s_*+b,&
+d_f&=2RaK/s_*,\\
+M_\delta&=(R/s)e^{aK/s},&
+d_\delta&=(R/s)(e^{aK/s}-1)+4RaK/s^2 .
+\end{aligned}
+\]
+Every stream lies within \(aK\) in RMS of its embedding. Normalization changes its direction by at most \(2aK/s_*\). The derivative of normalization is the tangential projection divided by stream RMS. Its change, together with the product of the block Jacobians \(I+c\,DF_\ell\), gives \(d_\delta\). The radial projection of the independent read on the embedding is \(o(1)\). This argument bounds the actual backward products directly and imposes no ReLU mask stability on the reference comparison.
+
+**Proved.** For \(W_2\), the normalized entry-gradient is the batch average of \(\chi\,\delta x^\top\). In Frobenius norm divided by \(n\), its error is bounded by
+\[
+\theta= (M d_f M_\delta + A d_\delta)K_1+A(R/s)d_x.
+\]
+This follows by expanding the three differences in the outer product and using the batch average. Inequality (2) then bounds the \(W_2\) operator error by \(2\theta\sum_{v\le t}\eta_{2,v}C_{2,v}/\widehat\epsilon_{2,v}\). Comparing the entire output of each branch gives the stacked relative error bound
+\[
+e_t=\frac{K_2d_x+2K_1\theta\sum_{v\le t}\eta_{2,v}C_{2,v}/\widehat\epsilon_{2,v}}{d_0}.
+\tag{6}
+\]
+The denominator is valid because the reference per-layer write energy is at least \(d_0^2\). The common \(c\) cancels in the relative bound. Applying (1) with the reference in place of step one gives a depth-specific lower endpoint. A simpler two-sided enclosure, for \(e_t<1\), is
+\[
+|\rho_t-\rho_t^*|\le \frac{L}{L-1}e_t
+\tag{7}
+\]
+in the width-first sense. This follows because the difference of the two normalized rank-one projectors has operator norm at most the sine of the angle between the write stacks.
+
+**Proved.** Equations (3)–(7) give explicit conditions for both targets. For \(\rho_t\ge\kappa\rho_1\) over the prefixes, divide the smallest certified lower endpoint by the certified upper endpoint for \(\rho_1\), and cap the answer at 1. For literal \(\rho_t\ge\rho_1\), a sufficient check is \(\rho_t^*-\rho_1^*\ge L(e_t+e_1)/(L-1)\) for every \(t\ge2\). For fixed finite schedules with positive overlap and positive \(W_2\) learning rate at each step, the reference gaps at \(t\ge2\) are strictly positive. With \(W_1\) frozen, the perturbation goes to zero with \(a\), so a positive interval of \(a=cL\) satisfies the check. Small positive \(W_1\) travel is allowed by the same inequality. At \(c=a/L\), a positive floor and the reference diagonal lower bound also give positive bounded terminal makeup for sufficiently small error. These conditions are sufficient, and the optimization of their constants is open. In particular the inverse damping in (6) can make them very conservative at sign-like epsilon.
+
+**Proved — why quantitative overlap matters.** One-signed slopes of order one still give no batch-uniform damped floor for arbitrary probe placement. At step one include the probe \(p\) in the batch, and place the other \(B-1\) distinct unit inputs in a cluster approaching its antipode as \(B\) increases. With the same positive slope on every example, \(\mathbb E[X_p A_1^*]\to0\), because ReLU features at antipodes have disjoint support. Since \(|\phi_1(r)|\le \eta_{2,1}|r|\,\mathbb E[X_p A_1^*]/\widehat\epsilon_{2,1}\), the reference coherence tends to zero. Equation (6) transfers this example to positive \(c\) with \(cL\to0\). Arbitrarily small slopes at fixed positive damping give another obstruction. Thus (4) replaces P400's unrestricted one-signed batch gap with a positive theorem on a checkable class and an obstruction to dropping the signal condition. The full trainable two-map, one-signed batch case at arbitrary makeup remains open. The batch regressions in round three give no entrywise sign rule. [Round-three batch exchange, §7.4](https://github.com/SwayStar123/Tensor-Engine/blob/bce0aae980aa1443c7037c25e7ce60c6ade362dd/results/pro_answers/HARD_rho_dynamics_3-claude.d/exchange_eps/EXCHANGE_EPS.md)
+
+## 3. What the hypotheses exclude, including on the SDE clock
+
+**Proved.** P400's two-step example uses opposite loss signs on the same input and \(cL\to0\). Its reference write cancels, which violates the common-sign hypothesis. The cancellation extends to Adam with positive damping and any \(0<\beta_1<1\). Freeze \(W_1\), repeat the same input with smooth linear losses with slopes \(+\chi,-\chi\), and use the same normalized epsilon at both steps. In the weak-feedback reference, \(g_2=-g_1\), \(\widehat v_2=g_1^2\), and \(\widehat m_2=-(1-\beta_1)g_1/(1+\beta_1)\). Set the second learning rate to \((1+\beta_1)/(1-\beta_1)\) times the first. The two matrix increments cancel entry for entry, for any \(\beta_2\). The estimates behind (6) apply to these signed slopes as well and show that the actual \(\rho_2\to0\) as \(cL\to0\), while \(\rho_1\) tends to the positive reference value. Repeating the example within each batch gives any batch size. A positive population mean alone cannot supply a pathwise certificate if the batch law gives a cancelling history positive probability. [P400 two-step argument](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P400-astra.txt>)
+
+**Proved.** A separate obstruction explains the shared-schedule hypothesis. Use the same input and positive constant loss slope at both steps. At step one give all output maps the same positive rate. At step two give the last output map a width-normalized rate \(M L\), with bounded positive rates elsewhere. Take \(c=a/L\) for fixed sufficiently small \(a>0\). Before the second update the reference comparison is uniform in \(L\) and independent of \(M\). The second direction on the last layer's probe features has RMS bounded below, by its positive reference value and (2). The last layer's input after training is set by earlier layers, so its feature perturbation is also independent of \(M\). Consequently its final raw write has norm \(\Omega(ML)\), the other raw writes have total norm \(O(L)\), and the sum has norm \(O(ML+L)\). Choose \(M\) large enough that the last write dominates that sum of other norms. The terminal makeup is then bounded above and away from zero, \(J_2=Q_2/D_2=O(1)\), and \(\rho_2=O(1/L)\), while \(\rho_1\) has a positive floor. Even at fixed depth, a sufficiently large finite last-layer rate and sufficiently small positive \(a\) make \(\rho_2<\rho_1\). This example leaves open monotonicity for homogeneous release schedules beyond the sufficient conditions above.
+
+**Proved.** For a finite SDE-scaled build, render the actual optimizer step count, group exposures, learning rates, dampings and betas before running either certificate. Use the products in \(p,q\), including the optimizer's actual convention on group steps. A statement uniform along a clock family requires uniform budget and overlap bounds. For example, if both clocks are slow with \(1-\beta_i=\lambda_i/T\), fixed positive \(\lambda_i\), the normalized weights on each prefix are comparable to \(1/t\) uniformly in \(T\) for sufficiently large \(T\). Hence \(C_t\) is uniformly bounded. With \(\sum\eta_t=O(1)\) and normalized epsilon bounded away from zero, (6) has a uniform budget. Under (4) at every batch, (5) gives a nonzero reference floor at positive normalized time when cumulative learning rate is bounded below. When the first learning rate tends to zero, a floor using only that first rate may vanish. On a hybrid clock, a fixed first-moment filter against a slow second-moment filter can make \(C_t\) grow like \(\sqrt t\), so this particular uniform budget can refuse. [Engine clock conventions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:184>)
+
+**Proved.** Slow memory supplies no monotonicity through an SDE limit by itself. In the frozen-gradient reference take \(g(u)=s(u)G\) with \(s(u)\in\{+1,-1\}\); the bias-corrected second moment stays \(G^2\). The first moment multiplies \(G\) by the bias-corrected exponential average of \(s\). With a constant positive learning-rate density, the time integral of that average is continuous in the time of a single \(+\) to \(-\) switch. It runs from \(-1\) to \(+1\) as the switch moves from the start to the end. An interior switch cancels the terminal write after a coherent earlier interval. A diffusion-based positive certificate would need a declared joint law and a controlled approximation of the **whole-write** Gram. The beta clock and the marginal noise variances cannot replace that information.
+
+## 4. A build-specific recursion at the horizon
+
+**Proved — exact finite-build certificate.** Let \(S_t\) contain the weights, optimizer state and any state of the data process needed to sample the next batch. The traced forward/backward and executed optimizer define \(S_{t+1}=F_t(S_t,Z_{t+1})\); push the declared law forward by this transition. Insert probe evaluation at each requested prefix. Integrate the Gram margin
+\[
+X_t(f)=Q_t-[1+(L-1)f]D_t
+\]
+and \(D_t\) for a pooled-law claim. For a pathwise or confidence claim, certify the corresponding support or probability of the margin event. In particular \(\mathbb E[Q_t]/\mathbb E[D_t]\) and \(\mathbb E[Q_t/D_t]\) are different estimands. A positive interval lower endpoint for the margin and positive diagonal energy certify the stated floor. For finite-support data with at most \(M\) possible batches per step, enumeration costs at most \(M^T\) histories per initialization node, each with \(T\) graph/optimizer steps. Product quadrature with \(q\) nodes per scalar in a \(d\)-dimensional initialization law contributes \(q^d\). Continuous data add integration dimensions. A rigorous implementation needs interval or analytic integration and controlled tails. This is a theory oracle of last resort at release size.
+
+**Proved — fixed-horizon width-first extension of the P400 quadrature, modulo the same NETSOR⊤ Master Theorem.** For the untied Gaussian MLP trace, fixed \(L,T,B\) and finitely many probes, there is a smaller recursion at positive normalized damping. Assume the moment support condition in (2), continuous loss slopes on the limiting read domain, positive limiting RMS denominators, and that each ideal preactivation used in a backward mask has no atom at zero or is handled by an exact matching zero mask. For each matrix use, store the past row features and column features of its gradient outer products. An entry of a trained matrix is its initial entry plus a sum of Adam kernels of the form \(n^{-1}\eta_s K_s(a_i,b_j)\), where \(K_s\) is the shipped Adam function of the entire gradient history through \(s\). Each \(g_u(a_i,b_j)\) inside it is the batch sum of products with its loss derivative. For a current matrix-vector product on \(z\), replace every such sum's action by the coordinate function
+\[
+a\longmapsto \mathbb E_{(b,Z)}[K_s(a,b)Z].
+\tag{8}
+\]
+For a transpose product, exchange row and column. Keep the actual initial Gaussian matrix and its transpose as program operations. Read scalar reductions from the already constructed limit laws. This gives a causal recursion using the Gaussian conditioning and Gram rules of NETSOR⊤. It retains earlier uses of each matrix, including the regression terms from applying the initial matrix to trained inputs.
+
+**Proved — exchange argument.** In (8) the kernels are bounded by \(C_s\) and Lipschitz in the gradient history by (2). On bounded row-feature sets the empirical column averages converge uniformly by a finite net, the limit moment law, and a tail truncation. Row tails are controlled by the ideal moment law and the bound on the kernel. For the actual-to-ideal comparison, RMS errors in the row and column histories give normalized Frobenius errors in their batch outer products. Equation (2) propagates those errors through the trained part of every matrix, and bounded Gaussian operator norms propagate errors through the initial part. A mask discrepancy is bounded by the ideal mass in a band about zero plus squared RMS preactivation error divided by the squared band radius. For a mask multiplied by another vector, truncate the ideal multiplier before taking the band radius to zero. Norms and reads converge by the same RMS comparison. Induction in program order now gives the whole-write Gram and recovers the damped P400 quadrature at \(T=1\). For \(T\ge2\), the conditional regressions and cross terms must stay in the calculation. The round-one and round-two later-step measurements give direct evidence against imposing noise–drift orthogonality there. [Master Theorem used by the exchange](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/papers/tp3.md>) · [Round-one referee](https://github.com/SwayStar123/Tensor-Engine/blob/3a166105d17a7e7f3c6b2cd1c3ecfa9c96c46570/results/pro_answers/verify/HARD_rho_dynamics.md) · [Round-two referee](https://github.com/SwayStar123/Tensor-Engine/blob/443ece5df0058d275f3390f838a4c89424e878f4/results/pro_answers/verify/HARD_rho_dynamics_2.md)
+
+**Proved.** For fixed primitive count per block and \(P\) probes, the unrolled program has \(O(LT(B+P))\) vector variables and at most that order of Gaussian coordinates. The explicit moment calculation requires polynomially many Gram entries and linear-algebra operations in program size, with generally high-dimensional Gaussian integrals and conditional integrals in (8). Tensor-product quadrature already costs \(q^m\) for an integral of dimension \(m\), before nested evaluations or batch-history averaging. Verified integration must enclose denominators, pivot ranks or exact dependencies, tails and small-ball errors. The theorem gives an exact recursion for each covered fixed horizon. It provides neither a width error bound nor a complexity bound suitable for thousands of steps in the general case. The simpler certificate (4)–(7) uses pair kernel integrals and schedule sums, plus at most \(O(T^2)\) arithmetic to form and check the full time-varying Adam weight bounds. Computing (3) exactly is optional for that route.
+
+## 5. Attention and mixed stacks
+
+**Proved.** The shipped \(n^{-3/2}\) Q/K damping is on the scale of the initial Q/K gradients in the setting examined by round three. The resulting first Adam update can change the logits at leading order. The uniform-attention recursion with frozen or absent Q/K therefore has a different hypothesis. Exact cancellation by pairing every input with opposing linear losses gives a zero-gradient law for the full mixed graph, including Q/K. It preserves the init Gram. [Shipped transformer goldens](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/transformer.txt:513>) · [Round-three referee, §3](https://github.com/SwayStar123/Tensor-Engine/blob/2ab2e11ac675f20516ebfb6266af0f2c1ed4fe36/results/pro_answers/verify/HARD_rho_dynamics_3.md)
+
+**Proved.** There is also a bounded-makeup obstruction with moving Q/K. Consider the additive pre-norm attention-plus-MLP motif with fixed token and head counts, \(1/d_{\rm head}\) logits, independent centered Gaussian last maps for the sublayers, and a nondegenerate MLP branch. At \(c=L^{-1/2}\), conditioning successively on inputs to each fresh last map gives zero off-diagonal width-limit init Gram and raw diagonal energy of order \(L\). Thus init makeup is bounded above and away from zero. On operator-norm bounded sets and with positive stream RMS, the attention map is Lipschitz in the stream and parameters with width-independent constants. Each normalized token has norm \(O(\sqrt n)\), \(1/d_{\rm head}\) controls the dot-product Lipschitz bound, and softmax on the fixed token set has bounded derivative. The ReLU MLP has the same type of bound. If the total per-map operator travel is at most \(b_L\), iterating the residual recurrence bounds the maximum raw write error by \(C b_L\exp(CcL)\), as long as the streams stay in the normalization set. Taking this error to be \(o(L^{-1/2})\) also closes that stream condition, since cumulative stream error is then \(o(1)\). Choose strictly positive learning rates with such a travel budget at every step, using \(C_t\) from Adam and the shipped Q/K epsilon. Distinct tokens with a supervised read sensitive to attention give a nonzero first Q/K gradient. Already with two visible tokens, varying query or key changes the score difference and changes the value mixture whenever the values differ and the read detects the difference. Thus the Q/K step can be nonzero, the makeup stays bounded and positive through the horizon, and \(D_T\) and \(Q_T\) stay asymptotic to their init values, with \(\rho_T\to0\). This construction uses depth-dependent, small learning rates. A theorem restricted to fixed, positive normalized Q/K step sizes and a particular release loss and data law would require further analysis.
+
+**Numerical.** Round three's non-exchangeable token tests resolved a paired Q/K-induced difference in \(\rho_1\) whose seed spread was not seen to decay at the tested widths in the discriminating \(L=4\) cells. The spread of \(\rho_1\) itself fell. This evidence leaves open whether there is residual randomness in the limit for those laws. The finite-build law recursion retains the Q/K state automatically. A practical compressed recursion for release attention would need to retain the relevant logit law and prove its coupling to the later writes. [Round-three referee, §3](https://github.com/SwayStar123/Tensor-Engine/blob/2ab2e11ac675f20516ebfb6266af0f2c1ed4fe36/results/pro_answers/verify/HARD_rho_dynamics_3.md)
+
+## 6. The engine rule
+
+**Proved.** Let \(i=0,1\) denote base and target builds, each at its own declared optimizer horizon. Put \(H_i=\rho_i+(1-\rho_i)/L_i\). Under the depth-free makeup and normalized raw write RMS premises, the exact residual transfer satisfies
+\[
+\frac{R_{\rm res}}{L_0/L_1}=\sqrt{\frac{H_0}{H_1}}.
+\]
+For another eligible `DepthFactor` row, its transfer divided by the coherent-end transfer is \((H_1/H_0)^{e_{\rm coh}-e_{\rm ind}}\). Apply the tolerance check to the requested row. Opposite interval corners give a valid enclosure for \(H_0/H_1\), with a joint enclosure preferable when the histories or branch factors are coupled. A common floor \(F>0\) proves \(L^*\le F^{-1}-1\) and the coherent asymptotic depth order when uniform along the family. Even with common coherence, dominance at both endpoints can leave a transfer correction approaching \(\sqrt2\). With separate endpoint coherences, the factor \(\sqrt{\rho_0/\rho_1}\) persists past crossover. [Depth-law consumer on v43](https://github.com/SwayStar123/Tensor-Engine/blob/10bb50fd5e38cc6a7a343077f94d1fe41063aec0/tensor_engine/depth_law.py)
+
+**Proved — proposed exact `Stated` text for a successful certificate.** Braces are report substitutions.
+
+> **Depth transfer at the declared horizon.** The declared graph, optimizer schedules, loss and data law certify whole-write Gram bounds at base step {T0} and target step {T1}, in the pre-final-norm stream metric, under {scope and coverage}. The bounds cover {branch-factor sets}. Under the stated depth-free makeup and normalized raw write RMS premises, the residual transfer divided by L0/L1 lies in {interval}. The coherent-end residual transfer meets relative tolerance {tolerance} on this depth pair.
+
+**Proved — inputs and refusal.** Read the graph-defined depth units, stream metric, traced forward/backward primitives, initialization law and scales, the supplied base coefficients and admissible target factors, the optimizer's rendered groups and complete schedule, the probe estimand, the batch/history and loss laws, and the requested guarantee and tolerance. Use actual endpoint horizons and exposures. Require the existing coefficient-presence and exponent-affinity checks. At a self-consistent branch factor, certify existence or use an externally specified admissible build, and enclose the transfer over every admissible solution. For example, with common fixed normalized raw write RMS and a floor \(F>0\), the law \(c^2LJ(c)=\widehat c^2\) brackets every root between \(\widehat c/L\) and \(\widehat c/\sqrt{L[1+(L-1)F]}\). If the raw RMS varies with \(c\), include it in the root equation. One converged iteration covers one candidate. The referee reports finite-width multiplicity and probe-sensitive steep features, and gives no general uniqueness theorem. Refuse the derived-to-tolerance claim when a needed input, rank or normalization check, branch solution, finite-width coverage, or makeup premise is missing, when the denominator is uncertified, or when the enclosure exceeds tolerance. A justified interval can still be reported with its scope. [Round-two referee, fixed point](https://github.com/SwayStar123/Tensor-Engine/blob/443ece5df0058d275f3390f838a4c89424e878f4/results/pro_answers/verify/HARD_rho_dynamics_2.md) · [Round-three referee, trained map](https://github.com/SwayStar123/Tensor-Engine/blob/2ab2e11ac675f20516ebfb6266af0f2c1ed4fe36/results/pro_answers/verify/HARD_rho_dynamics_3.md)
+
+**Proved — module fallback.** Use P400's pass/fail gate at the asserted base \(\rho_0\). Capture whole writes, sum all sub-writes in each graph depth unit, verify telescoping against the executed stream, and pass precisely when \(D>0\) and the certified lower margin \(Q-[1+(L_0-1)\rho_0]D\) is nonnegative. Report the base step, depth and probes. The target coherence, depth drift and depth-free makeup each require their own premise. A reflection test, when its sign-symmetry hypothesis holds, tests that symmetry. Population threshold inference needs independent sampling units and an a priori energy bound or a separately justified concentration bound. Keep the module API pass/fail so measured coherence cannot feed a coefficient. [P400 referee, gate and engine work items](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P400.md>)
+
+**Proved.** The positive horizon theorem gives a certificate for a specified class, including large one-signed batches and a nonvanishing branch factor \(cL\). The width-first recursion has an explicit mask-exchange condition, and the efficient bound can refuse at the shipped small damping. A practical certificate at ordinary rates for the full release mixed stacks remains open. No files were edited, and no tests, builds, Lean, lake, or training were run.

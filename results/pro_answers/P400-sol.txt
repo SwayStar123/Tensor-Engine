@@ -1,0 +1,261 @@
+GPT-6 (Codex)
+
+## 1. A floor for one step
+
+**Proved.** In Theorem A’s width-first, \(T=1,\ B=1\) ReLU MLP model, at the reference relative steps \(e_1=5/12,\ e_2=7/13\), the exact-sign coherence satisfies
+\[
+\boxed{\quad 0.0100\ \le\ \inf_{L\ge2,\ c>0}\rho_1(L,c)\ \le\ 0.011277.\quad}
+\]
+The lower bound is within a factor \(1.128\) of the unrestricted infimum. It certifies \(L^*\le99\), versus about \(2{,}100\) from the old bound. The network interpretation uses the refereed width-limit exchange. At finite width, §4 gives a separate validation gate.
+
+**Numerical.** The earlier \(0.064\) was the minimum of a scan through \(L=32\) and \(c=100\). It is a useful number for that scan. It is above the unrestricted infimum by a factor of at least \(5.67\).
+
+### Proof of the uniform floor
+
+**Proved.** Use the hypotheses of `LIMIT.md` and the round-2 and round-3 exchange theorems: frozen independent Gaussian embedding and scalar read, exact RMS normalization, ReLU, a nonzero first step, and the training example as probe. Write \(k=\sqrt{2/\pi}\), \(\gamma^2=\sigma_1^2\sigma_2^2/2\), \(q_l=q_0+(l-1)c^2\gamma^2\) and \(p_l=R/q_l\). Divide raw block outputs by \(\sigma_1\sigma_2\). In those units the trained feature and the sign-step drift, with the common loss sign absorbed, are
+\[
+w_l=Y-\mathbf1_{X>0}\operatorname{sgn}(U)(m_l|U|+t_l),
+\qquad
+\psi_l(G)=A_lG+B_l\operatorname{sgn}G,
+\]
+where \(X,Y\) are standard Gaussians of correlation \(\omega_l\), \(U\) is an independent standard Gaussian, and
+\[
+m_l=\frac{|\mu_l|\sigma_2\sqrt{p_{l+1}}}{\sigma_1},
+\quad t_l=e_1k\omega_l,\quad
+A_l=-\mathbb E[U(w_l)_+],\quad
+B_l=e_2\mathbb E[\mathbf1_{X>0}(w_l)_+].
+\]
+The raw drift has sign \(-\psi_l\). The off-diagonal kernel is \(K_{ij}=\mathbb E[\psi_i(G_i)\psi_j(G_j)]\), with \(r_{ij}=\operatorname{Corr}(G_i,G_j)=\sqrt{q_{\min(i,j)+1}/q_{\max(i,j)+1}}\). The diagonal is \(d_l=N_l+\mathbb E\psi_l^2\), where \(N_l=\mathbb E(w_l)_+^2\). Thus \(\rho_1\) is the mean off-diagonal kernel divided by the mean diagonal.
+
+**Proved.** Three features of the recursion sharpen the old bound.
+
+1. **The feedback coefficient decays down the stack.** Put \(C_j=\mathbb E[G\psi_j(G)]\) and \(S_l=\|H_l\|\) in the limit RMS metric. The \(\mu_l\) recursion gives
+   \[
+   m_l=\frac{c^2\sigma_1^2\sigma_2^2}{S_l\sqrt{q_{l+1}}}
+       \sum_{j<l} C_j\sqrt{q_{j+1}/q_l}.
+   \]
+   The sum multiplied by \(c\sigma_1\sigma_2\) is the magnitude of the projection of \(H_l\) on the unit Gaussian \(\delta_l/\sqrt{p_l}\). The initial stream and the fresh output noises have zero projection there. Consequently \(m_1=0\) and \(m_l\le c\sigma_1\sigma_2/\sqrt{q_{l+1}}\le\sqrt{2/l}\). In particular \(m_l\le1\).
+
+2. **Price’s theorem gives the exact overlap dependence of \(\kappa_l\).** For any independent symmetric shift \(F\),
+   \[
+   \mathbb E[\mathbf1_{X>0}(Y+F)_+]
+   =\tfrac12\mathbb E(Z+F)_++\tfrac{k}{4}\omega .
+   \]
+   Indeed, differentiating the bivariate Gaussian density in \(\omega\) is the same as differentiating it once in each coordinate. Integration by parts gives \(\phi(0)\mathbb E[\mathbf1_{Y+F>0}\mid X=0]=k/4\). Continuity gives the endpoint at \(\omega=1\). Apply this with the shift in \(w_l\), holding its law fixed for the differentiation. Jensen’s inequality and the symmetric-shift ReLU bound then give
+   \[
+   B_*:=e_2k/4\ \le B_l\le\
+   B^+:=e_2\{k/2+(k+t_*)/4\},\qquad t_*:=e_1k .
+   \]
+
+3. **An increase in private energy also increases the drift.** For \(h\ge0\), \((Y+h)_+-(Y-h)_+\) is nondecreasing in \(Y\), is between \(0\) and \(2h\), and has expectation \(h\) under a symmetric \(Y\). The law of \(Y\) given \(X>0\) stochastically dominates its unconditional law because \(\omega_l\ge0\). Pairing the two signs of \(U\) yields \((m_l+kt_l)/4\le A_l\le(m_l+kt_l)/2\). The derivative of \(y_+^2\) is 2-Lipschitz, so averaging the two shifts gives
+   \[
+   N_l\le \tfrac12+\tfrac12(m_l^2+2km_lt_l+t_l^2)
+       \le \tfrac12+2(1+e_1)A_l.
+   \]
+   Hence, with \(M=(1+kt_*)/2\), \(d_*=\tfrac12+B_*^2\), \(C_A=2(1+e_1)+M+2kB^+\), and \(C_B=B^++B_*\),
+   \[
+   d_l\le d_*+C_AA_l+C_B(B_l-B_*).
+   \]
+
+**Proved.** For \(i<j\), \(r_{ij}\) decreases with \(c\) and is at least \(\sqrt{i/j}\). The exact sign kernel \(f(u)=2\arcsin(\sqrt u)/\pi\) obeys \(f(u)+f(1-u)=1\). Thus for every \(j\), the average of \(f(i/j)\) over \(1\le i<j\) is exactly \(1/2\). Expanding the Gram also retains the linear gains in \(A_i\) and \(B_i-B_*\). With \(\bar r_i=(L-1)^{-1}\sum_{j\ne i}r_{ij}\), the mean off-diagonal kernel is at least
+\[
+\frac{B_*^2}{2}+\frac1L\sum_i
+\big[2kB_*\bar r_i A_i+2k^2B_*\bar r_i(B_i-B_*)\big].
+\]
+Here the cross and sign terms use \(\mathbb E[G_i\operatorname{sgn}G_j]=kr_{ij}\) and \(2\arcsin(r_{ij})/\pi\ge k^2r_{ij}\).
+
+**Proved.** All but at most \(L/42\) rows have \(\bar r_i\ge0.238\). For a direct verification, write \(x=i/L\). Integral bounds on the sums to the left and right of \(i\) give
+\[
+(L-1)\bar r_i\ge L(2\sqrt x-4x/3)-2+\sqrt x.
+\]
+For \(L\ge42,\ x\ge1/42\), the lower bound after division by \(L-1\) is increasing in \(L\) and concave in \(x\). The two endpoints at \(L=42\) suffice. For \(3\le L\le42\), use \(x=1/L,1\). At the first endpoint the required inequality is \(2u-10/3+1/u-0.238(u^2-1)\ge0\) for \(u=\sqrt L\), which follows by concavity and the two endpoint values. At \(L=2\), the sole off-diagonal correlation is at least \(1/\sqrt2\).
+
+**Proved.** A closed-form floor for any \(e_1\ge0,\ e_2>0\) is therefore
+\[
+b_{\rm sign}=
+\min\left\{
+\frac{B_*^2}{2[d_*+(C_AM+C_B(B^+-B_*))/42]},
+\ \frac{2kB_*(0.238)}{C_A},
+\ \frac{2k^2B_*(0.238)}{C_B}
+\right\}.
+\]
+On the rows with \(\bar r_i\ge0.238\), the linear gains pay for the corresponding increases in the diagonal. On the other rows the diagonal increase is at most \(C_AM+C_B(B^+-B_*)\). At the reference steps the first term is the minimum, about \(0.010023\), so \(1/100\) is a valid rounded-down certificate.
+
+**Proved.** To bound the unrestricted infimum from above, fix \(a>0\) and let \(L\to\infty\) along \(c^2L\gamma^2/q_0=a\). On any suffix \(l\ge\delta L\), \(m_l\to0\) uniformly. Also \(S_l\) grows at least as \(\sqrt L\) there, by the projection in step 1 and \(C_j\ge kB_*\). The numerator of \(\omega_l S_l\sqrt{q_l}\) stays bounded since \(c^2L\) and the noise variances are bounded. Thus \(\omega_l\to0\), and the diagonal and drift converge on that suffix to \(d_*\) and \(B_*\operatorname{sgn}G\). Boundedness lets the omitted prefix fraction tend to zero. The limit is
+\[
+\frac{B_*^2}{d_*}\,2\int_0^1\!\int_0^t f\!\left(\frac{1+as}{1+at}\right)\,ds\,dt .
+\]
+Letting \(a\to\infty\) gives \(B_*^2/(2d_*)\), about \(0.01127621\) at the reference steps.
+
+**Numerical.** Monotonicity in \(c\) of the exact backward kernel is useful in a certificate. Monotonicity of the full ratio in a common direction across step sizes would give the wrong optimization procedure. The archived scans show decreasing ratios at the reference steps and increasing ratios across the scan at the smaller steps \(\eta_1=\eta_2=0.05\).
+
+### Damping and the sharp certificate from a base build
+
+**Proved.** For the damped step write \(q(z)=z/(1+|z|)\) and \(\mathcal T(u)=\mathbb E[q(uZ)Z]\). In the same recursion replace \(t_l\) by the function \(t_l(u)=e_1\omega_l\mathcal T(u/\lambda_{1,l})\) for \(u\ge0\), and use
+\[
+\psi_l(g)=A_lg+e_2\mathbb E[q(gX_+/\lambda_{2,l})(w_l)_+].
+\]
+For the engine’s group epsilon \(\epsilon_{A,i}\), put \(\varepsilon_i=n\epsilon_{A,i}/(c|\chi|)\), where \(\chi\) is the loss derivative at the width-limit initial output. Then \(\lambda_{1,l}=\varepsilon_1/(\sigma_2\sqrt{p_{l+1}})\) and \(\lambda_{2,l}=\varepsilon_2/(\sigma_1\sqrt{p_{l+1}})\). The sign case uses the corresponding zero-damping limits. At fixed positive \(\varepsilon_1,\varepsilon_2\) and fixed \(L\), both \(\lambda_{i,l}\) grow linearly in \(c\) as \(c\to\infty\). The first block has \(m_1=0\). Inductively \(\|\psi_l\|_2=O_L(c^{-1})\): the own term uses \(|q(z)|\le|z|\), the first-layer shift uses \(|\mathcal T(u)|\le|u|\), and the earlier drifts give an \(O_L(1)\) stream projection while \(S_l\gtrsim c\) for \(l\ge2\). The diagonal is at least \(1/2\). Thus \(\rho_1=O_L(c^{-2})\). The unrestricted damped infimum is zero.
+
+**Proved.** For sign-like damping a stronger usable bound than the round-3 small constant is
+\[
+\rho_1\ \ge\ b_{\rm sign}-4E_*\sqrt{\max_l\lambda_{2,l}},
+\]
+where, for \(G\) standard Gaussian,
+\[
+E_*=\frac{e_2}{2}
+\left(\mathbb E|G|^{1/2}+(k+t_*/2)\mathbb E|G|^{-1/2}\right)
+\left(M\mathbb E|G|^{1/2}+(Mk+B^+)\mathbb E|G|^{-1/2}\right).
+\]
+To see this, apply the sign floor proof to the surrogate \(A_lG+B_l\operatorname{sgn}G\) built from the **damped features**. The diagonal bound still holds: for \(h=m|U|+t(|U|)\), monotonicity and \(0\le t\le t_*\) give \(\mathbb E h^2\le(m+t_*/k)\mathbb E[|U|h]\), and \(A_l\ge\mathbb E[|U|h]/4\). Replacing the surrogate by the true own term can only lower the diagonal. In each pair the absolute kernel loss from each replacement is at most \(E_*\sqrt{\lambda_{2,l}}\) for its corresponding block \(l\). Use \(1-q(v)\le v^{-1/2}\) for \(v>0\), \(\mathbb E[(w_l)_+\mid X=x]\le x+k+t_*/2\) for \(x>0\), and \(\mathbb E[|G_j|\mid G_i=g]\le |g|+k\). Dividing the two replacement errors by the true mean diagonal, at least \(1/2\), proves the bound. At the reference steps \(4E_*<5.40\). For example, a declared \(\max_l\lambda_{2,l}\le10^{-11}\) still gives the \(0.0100\) floor. For larger damping, the round-3 \(A_\epsilon\) bound stays positive on every bounded \(a=c^2L\gamma^2/q_0\) interval.
+
+**Proved.** The sharp certificate at a specified depth and branch factor is the following Gaussian quadrature:
+\[
+\boxed{\quad
+\rho_L(c)=\frac{\sum_{i\ne j}K_{ij}}
+{(L-1)\sum_i[N_i+K_{ii}]} .
+\quad}
+\]
+Use the feature, drift and \(m_l\) formulas above and propagate
+\[
+\begin{aligned}
+S_l^2&=q_0+c^2\sigma_1^2\sigma_2^2\left(\sum_{j<l}N_j+
+                                  \sum_{j,k<l}K_{jk}\right),\\
+\omega_l S_l\sqrt{q_l}
+&=q_0+c^2\sigma_1^2\sigma_2^2\sum_{j<l}\mathbb E[X_+(w_j)_+].
+\end{aligned}
+\]
+The expectations use the declared Gaussian law. The pair kernel can use the arcsine formula in the sign case. In the damped case Price’s identity gives \(\partial_r K_{ij}=\mathbb E[\psi_i'(G_i)\psi_j'(G_j)]\ge0\) at fixed shapes, or the kernel can be integrated directly. Outward bounds on these integrals give deterministic intervals. The calculation uses no training statistic.
+
+**Proved.** If the target \(c\) is determined by the finite-depth law itself, anchor it with the theoretical base value
+\[
+\hat c=c_{\rm base}\sqrt{L_0J_{L_0}(c_{\rm base})},\qquad
+\mathcal C_L=\{c>0:c^2LJ_L(c)=\hat c^2\},\qquad J_L=1+(L-1)\rho_L.
+\]
+The sharp root-independent floor at depth \(L\) is \(\min_{c\in\mathcal C_L}\rho_L(c)\). There is a maximum as well. The recursion is continuous, and \(1\le J_L\le L\), so a root exists in \([\hat c/L,\hat c/\sqrt L]\). On that root bracket \(a\le\hat c^2\gamma^2/q_0\). This makes the damped floor uniform over all depths **on the declared law**, even when the unrestricted damped floor is zero. A certified positive floor \(b\) tightens the upper root bracket to \(\hat c/\sqrt{L[1+(L-1)b]}\). An interval calculation must retain every root that it has yet to exclude.
+
+**Proved.** There is also a one-step depth asymptotic for this law. For fixed \(\hat c\), with the engine placement \(\epsilon_{A,i}\propto c/n\) or exact sign, set \(x=cL\sigma_1\sigma_2/\sqrt{q_0}\). Let \(\psi_\omega,d(\omega)\) be the single-block quadratures with \(m=0\) and \(q=q_0\). In \(L^2\) of the common read Gaussian solve
+\[
+w'(s)=\psi_{(1+\|w(s)\|^2)^{-1/2}},\quad w(0)=0,\qquad
+\bar d(x)=x^{-1}\int_0^x d((1+\|w(s)\|^2)^{-1/2})\,ds .
+\]
+Then \(\rho_\infty(x)=\|w(x)\|^2/(x^2\bar d(x))\). To justify the limit, the root bracket makes \(x\) compact, \(q_l-q_0=O(L^{-1})\) and \(m_l=O(L^{-1})\) uniformly. Couple all \(G_l\) to the final read Gaussian using the exact \(r_{lL}\). Replacing \(G_l\) by that Gaussian costs \(O(L^{-1/4})\) in \(L^2\) for sign, by the arcsine identity, and \(O(L^{-1/2})\) at fixed positive damping. In the overlap recursion the initial-noise covariance contributes \(O(L^{-1})\), and the drift gives an Euler sum for \(w\). The quadratures are Lipschitz in \(\omega\) on this interval. For the terms with \(\mathbf1_{X>0}\) this follows by conditioning the Price derivative at \(X=0\), and for the own term the \(X\)-dependent update has total variation at most one for each fixed \(G\). The Euler error bound by discrete Grönwall therefore gives \(\rho_L=\rho_\infty(x)+O(L^{-1/4})\) uniformly on the compact bracket.
+
+**Proved.** The limiting root is unique. Each \(|\psi_\omega(g)|\) and \(d(\omega)\) is nondecreasing in \(\omega\). To check this, first hold the symmetric shift fixed. The Price derivative of the own quadrature is nonnegative. For \(A\) it is proportional to the difference of the two shifted Gaussian tail probabilities at \(X=0\). For the noise variance it is proportional to \(\mathbb E[(Z+F)_+]-\mathbb E[Z_+]\) for a centered Gaussian \(Z\), which is nonnegative by convexity. Then increasing the shift magnitude gives the same signs by convexity and the monotonicity of the ReLU difference. Along the ODE \(\|w(x)\|^2\) is strictly increasing, since the drift has a fixed pointwise sign and a positive own component, and \(\bar d(x)\) is nonincreasing. Thus \(\|w(x)\|^2/\bar d(x)\) is strictly increasing, with a slope bounded below on compact root brackets away from zero. The finite-depth roots all approach the unique solution of \(\|w(x)\|^2/\bar d(x)=(\hat c\sigma_1\sigma_2/\sqrt{q_0})^2\) at the stated error order. This gives a tail enclosure for computing the all-depth, law-specific infimum by finite-depth quadrature and a limiting value. It also gives \(g\to0\) at \(T=1\) along depth pairs with fixed nonunit ratio.
+
+## 2. Later horizons
+
+**Proved.** A positive floor uniform in branch factor and history already fails at \(T=2,\ B=1\), even with a trained last matrix and a strictly positive first-step floor. Take the same architecture, freeze \(W_1\) by setting \(e_1=0\), and use the same input in two batches with opposite nonzero loss derivatives, say losses \(+f\) and \(-f\). Use an exact sign step or memoryless damping with \(\epsilon_A\propto c/n\).
+
+For fixed \(L\), as \(c\downarrow0\) the normalized forward states at both steps approach the normalized embedding, and the backward rows approach the normalized frozen-read gradient on that embedding. These statements hold in RMS uniformly in large width: the initial operator norms are bounded in probability, each update has operator norm at most \(\eta_2\), and the forward residuals and backward Jacobian perturbations are \(O_L(c)\). For exact sign, the changed sign coordinates are bounded by the near-zero fraction of the limiting Gaussian plus the fraction where the RMS error exceeds the chosen margin. Those fractions tend to zero as the margin and \(c\) tend to zero. The ReLU activity mask uses the same argument on its preactivations. The two last-matrix updates are thus opposite outer products up to \(o_{c\downarrow0}(1)\) in operator norm, in the large-width limit. For damping the scaled entrywise outer map is Lipschitz and gives the same cancellation. The terminal raw block writes approach the independent centered initialization writes on the embedding. Their width-first Gram is diagonal. A deterministic sequence \(c_L\downarrow0\) can therefore be chosen so that the large-width coherence at step two tends to zero. This construction addresses the unrestricted claim. A fixed nonzero anchored \(\hat c\) and a prescribed single loss history impose additional hypotheses.
+
+**Proved.** A conditional floor at any horizon, including a specified SDE endpoint, follows from a whole-stream projection. Use the pooled probe metric and let \(P\) be an orthogonal projection, for example onto the read direction at each probe. Suppose at every relevant depth
+\[
+c\le C/L,\qquad D_T\le Lc^2d_{\max}^2,\qquad
+\left\|P\sum_l U_l(T)\right\|\ge a_T>0 .
+\]
+Then, for \(\theta=a_T/(Cd_{\max})\),
+\[
+J_T\ge L\theta^2,\qquad
+\rho_T\ge\frac{L\theta^2-1}{L-1}\ge\frac{\theta^2}{2}
+\quad\text{when }L\theta^2\ge2.
+\]
+A cumulative parameter-travel bound and the normed reads can supply \(d_{\max}\). In the scalar model the required projection is the RMS of \((f_TS_T-f_{\rm abl}s_1)/\|r\|\). An analytic output or task-loss guarantee can supply \(a_T\). A measurement of it at the base depth can validate that premise there. This argument uses the whole writes, so it includes the noise–drift cross term.
+
+**Numerical.** The refereed later-step records resolve nonzero noise–drift cross terms and multiple closed-loop values for some memoryless sign runs. One two-step example reports \(\rho\) about \(0.159\) and \(0.020\). The shipped Adam with memory has no corresponding general multiplicity or uniqueness result in those records.
+
+**Proved.** A later-horizon coefficient certificate requires a bound over every admissible history and root, or a declared selector with a theorem for the selected trajectory. The step-one exchange, a base-only validation, and a reading of the SDE clock do not imply the three projection premises. In particular, extending the step-one noise–drift cancellation to the later horizon would invalidate the proof.
+
+## 3. Crossover, drift and the engine rule
+
+**Proved.** Write \(F(L,\rho)=[L(1+(L-1)\rho)]^{-1/2}\), let \(R_L=L_1/L_0\) and define \(u_i=(1-\rho_i)/(L_i\rho_i)\), where \(\rho_i\) is the coherence at depth \(L_i\) at the same horizon. A common floor \(b>0\) gives \(L^*_{\rm cert}=(1-b)/b\). The exact correction to the proposed transfer is
+\[
+\frac{F(L_1,\rho_1)/F(L_0,\rho_0)}{L_0/L_1}
+=\sqrt{\frac{\rho_0}{\rho_1}\frac{1+u_0}{1+u_1}}.
+\]
+For multiplicative tolerance \([1/(1+\tau),1+\tau]\), the **necessary and sufficient** test is
+\[
+\big|\log(\rho_1/\rho_0)+\log(1+u_1)-\log(1+u_0)\big|
+\le2\log(1+\tau).
+\]
+For interval-certified coherences, set \(h_i(r)=r+(1-r)/L_i\). The sharp correction interval given separate bounds \(\rho_i\in[\ell_i,v_i]\) is
+\[
+\left[\sqrt{h_0(\ell_0)/h_1(v_1)},\ \sqrt{h_0(v_0)/h_1(\ell_1)}\right].
+\]
+Require this whole interval to fit in the tolerance. This uses the actual base and target depths and works in either transfer direction.
+
+**Proved.** If the declared pairwise drift satisfies \(|g_{01}|\le G\), where \(g_{01}=-\log(\rho_1/\rho_0)/\log R_L\), a simpler sufficient test is
+\[
+G|\log R_L|+\log\!\left(1+\frac{L^*_{\rm cert}}{\min(L_0,L_1)}\right)
+\le2\log(1+\tau).
+\]
+Merely passing the crossover gives a finite-depth correction of at most \(\sqrt2\) in either direction, before allowing for drift. With \(b=0.0100\), a common \(\rho\) and 5% tolerance, the depth-only sufficient cutoff is \(\min(L_0,L_1)\ge966\). The sharp interval test can certify much earlier. Exact equality holds precisely when \(h_0(\rho_0)=h_1(\rho_1)\).
+
+**Numerical.** At fixed \(cL\), the reported \(T=5\) slope of \(\log\rho\) against \(\log L\) is \(+0.10\pm0.01\) in the studied sign runs. The quoted spread is an experimental result.
+
+**Proved.** In the engine’s \(L^{-g}\) convention that slope corresponds to \(g\simeq-0.10\). The coherent residual exponent changes from \(-1\) to \(-1+g/2\simeq-1.05\). At depth ratio \(16\), this term alone would multiply the aligned transfer by \(16^{-0.05}\simeq0.871\). Given certified endpoint intervals, the signed \(g_{01}\) interval is obtained by applying \(-\log(\cdot)/\log R_L\) to \([\ell_1/v_0,v_1/\ell_0]\) and sorting the endpoints. A common floor alone gives \(|g_{01}|\le\log(1/b)/|\log R_L|\). There is no certified \(T=5\) bound of \(0.11\) from the reported runs. The current `RunCoherence` requires nonnegative `drift`, so it cannot encode that observed rise.
+
+**Proved.** For a general `depth_factors` coefficient, put \(\Delta=e_{\rm coh}-e_{\rm ind}\). The exact depth-only transfer is \(R_L^{e_{\rm coh}}[h_1(\rho_1)/h_0(\rho_0)]^\Delta\). The same endpoint enclosures certify that coefficient with a log-error factor \(|\Delta|\) in place of \(1/2\). If the physical transfer has a makeup correction, put \(s_i=\|\sum U_l\|/\|E_i\|\) and \(\tilde d_i=\sqrt{D_i/L_i}/(c_i\|E_i\|)\). The exact residual ratio has the extra factor \((s_1/\tilde d_1)/(s_0/\tilde d_0)\). The coherence calculation supplies neither this factor nor a proof that it equals one.
+
+**Proved — proposed `Stated` text for a successful certificate.**
+
+> **Certified first-step depth transfer.** At the declared one-example first step, the width-first Gaussian pre-norm ReLU write recursion bounds the whole-write coherence at the base and target depths. The aligned depth factors meet the stated multiplicative tolerance for every branch factor in the certified endpoint enclosures. The depth transfer assumes equal normalized stream makeup per unit of raw write RMS at the two depths.
+
+**Proved — inputs and refusal conditions for that certificate.** Read the two depths, the traced additive stream and its depth-unit count, the two exponent endpoints and affinity checks from `depth_factors`, the declared horizon, batch and probe, Gaussian initialization and embedding/read scales, base branch factor, and per-group learning rates and epsilons in the width scalings above. Damping also needs the declared first loss-derivative magnitude or a certified bound on it. For the anchored law, derive \(\hat c\) from the base quadrature. For a supplied target factor, evaluate that factor directly. Read the requested tolerance and the makeup premise separately.
+
+Refuse the **derived aligned approximation** if the graph or run falls outside the proved recursion and lacks another analytic certificate, if a required base constant or makeup premise is missing, if a positive coherence bound cannot be certified, or if any admissible endpoint pair fails the tolerance. A finite-width validation pass cannot fill any of those gaps. When the exact endpoint quadrature is available but the aligned approximation fails, the finite-depth ratio and its enclosure are still available under the same makeup premise. At \(L=1\) the Gram factor is \(J=1\) and the off-diagonal statistic is undefined.
+
+## 4. Validation gate on the user’s module
+
+**Proved.** Record the whole executed residual write of each depth unit on the base module, including initialization contributions, with the stream metric before the final norm. For a fixed realized model and probe set compute \(D=\sum_l\|U_l\|^2\) and \(Q=\|\sum_l U_l\|^2\), pooled before division. With \(D>0\), the gate for threshold \(b\) is exactly
+\[
+Q-[1+(L-1)b]D\ge0.
+\]
+For a population certificate, take independent held-out probe examples, and put \(Z_i=Q_i-j_bD_i\), \(j_b=1+(L-1)b\). Given a valid per-probe envelope \(D_i\le D_{\max}\), Hoeffding’s inequality gives a one-sided \(1-\alpha\) certificate if
+\[
+\bar Z>L D_{\max}\sqrt{\frac{\log(1/\alpha)}{2m}},
+\]
+where \(m\) is the number of probes. This follows because \(0\le Q_i\le LD_i\), giving range width \(LD_{\max}\). Without a population envelope the exact recorded-probe gate still applies. Use the training example itself when validating the specific one-step theorem.
+
+**Proved.** An exact conditional null is independent fair reflection of each whole write, using the same block sign across the probe set. It preserves the diagonal energies and gives a centered off-diagonal Gram. If \(G_{ij}\) is the pooled Gram, the null variance of \(\rho\) is \(4\sum_{i<j}G_{ij}^2/[(L-1)^2D^2]\). The exact upper-tail probability comes from the \(2^L\) assignments, or from the exchangeable Monte Carlo rank with the observed assignment included. This calibrates accidental alignment at the observed energies. A physical null on the shipped path uses same-magnitude independent random-sign updates and executes the same horizon and probe protocol. Its distribution must be calibrated at the operating point.
+
+**Proved.** The detector can fire. For equal, nonzero collinear writes, \(\rho=1\), and the conditional reflection null has upper-tail probability \(2^{1-L}\), which is about \(3.05\times10^{-5}\) at \(L=16\). The population test also fires on the constant-energy version of this control once its displayed sampling margin is below \((L-1)(1-b)D_{\max}\). Orthogonal writes give \(\rho=0\) and fail every positive threshold.
+
+**Numerical.** The archived \(L=16\) random-sign calibration reported null standard deviations about \(0.002\) at width 512 and \(0.0008\) at width 2048. Those values illustrate the separation available in the archived MLP experiments. The user’s module was not executed in this read-only task, so neither number calibrates its gate.
+
+## 5. Attention and mixed stacks
+
+**Proved.** The shipped Q/K epsilon does not justify using the fixed-attention recursion. Its width scaling is \(n^{-3/2}\) at the corresponding groups, the scale at which the Q/K step can move the logits. The corrected mixed-stack positive bound is a theorem **of the proposed ODE** for one-signed loss derivatives, a trained ReLU last map, and the stated kernel column-sum condition. It survives arbitrary row-stochastic time-one attention in that ODE. The exchange from the shipped mixed network to that ODE is unproved.
+
+**Numerical.** The round-3 paired experiments resolve an effect from moving Q/K. In the discriminating \(L=4\) cells, the seed spread does not visibly shrink over the reported widths. This is compatible with a random limit. It supplies neither a proof of one nor a lower bound for the release stacks.
+
+**Proved.** No positive graph-only floor, even with bounded makeup, holds over unrestricted declared batches and losses for those graphs. Two copies of the same sequence with opposite loss derivatives cancel the gradients exactly, including Q/K, regardless of the epsilon. The weights stay at initialization. The last maps of successive sublayers are fresh centered Gaussian maps conditionally on the features they read. At fixed sequence length and depth, the width-first off-diagonal products vanish by conditioning on those maps and using their row variances. The within-unit attention/MLP cross product vanishes by the same argument. Along \(c\asymp L^{-1/2}\), bounded raw initialization energies give bounded makeup. This counterexample concerns the graph-level claim over unrestricted declarations. It gives no quantitative estimate for a particular release dataset or loss.
+
+**Proved.** There is a bounded-makeup floor in the restricted attention-only theorem: one head, uniform noncausal mixing, **no Q/K parameters**, scalar read, equal token norms, positive input mean-kernel fraction \(\bar\rho_0\), nonzero mean loss derivative, and \(e_V+e_O>0\). Use the refereed `ATTN3.md` A.4 bound with \(x=cL\gamma/\sqrt{q_0}\), \(y=x^2/L\), and its constants \(\xi_-,\bar a,C_n,C_d,G(y)=1+ye^y\). If the trained makeup is at most \(K\), the recursion gives \(d^2\ge\gamma^2\bar\rho_0\) and \(J\ge1\), so \(y\le Y=K^2/\bar\rho_0\). Substitution in A.4 gives
+\[
+\rho_1\ge \Phi_Y(x):=
+\frac{\xi_-e^{-Y/2}\bar\rho_0}
+{C_d\min(e^Y,1+Y/\bar\rho_0)
+[1+YC_n+G(Y)^2\bar a^2(Y+2x\sqrt{\bar\rho_0}\,e^{3Y/4}/\sqrt{\xi_-})]}.
+\]
+Here the \(1/L\) term in A.4 is bounded using \(x^2/L=y\). Also \(K^2\ge \tfrac12\bar\rho_0x^2\Phi_Y(x)\). The right side increases without bound. If \(X_K\) is its positive crossing with \(K^2\), a single quadratic gives \(x\le X_K\) and \(\rho_1\ge\Phi_Y(X_K)>0\). This proves the floor on **every bounded-makeup trajectory in that class**. The same A.4 bounds give \(\rho_1=\Theta(L^{-1/2})\) along its \(c\asymp L^{-1/2}\) trajectory, where the trained makeup is unbounded. The movement and data hypotheses are essential to the positive claim.
+
+## 6. Lean statement tied to `depth_factors`
+
+**Proved — specification and proof obligations.** The algebraic claim to generate from `tensor_engine/claims/` is the endpoint and interval behavior of the actual `DepthFactor.at` and target/base ratio. For \(L_0,L_1>0\), real \(F_i(r)=L_i^{e_{\rm ind}}(1+(L_i-1)r)^\Delta\), and the shipped rational exponents, its exact assertions are
+\[
+\frac{F_1(0)}{F_0(0)}=R_L^{e_{\rm ind}},\qquad
+\frac{F_1(1)}{F_0(1)}=R_L^{e_{\rm coh}},\qquad
+\frac{F_1(r_1)}{F_0(r_0)}
+=R_L^{e_{\rm coh}}\left(\frac{h_1(r_1)}{h_0(r_0)}\right)^\Delta .
+\]
+For \(L_i\ge1\) the last expression admits the sharp interval from §3, ordered by the sign of \(\Delta\). For a common \(r\in[0,1]\), the resulting ratio lies in the sorted interval between the two shipped endpoints. The claim should verify the sorted `.bounds` and the exact real specification of `.ratio`; floating-point error is a separate obligation.
+
+**Proved — mathematical statement for the floor.** For the `LIMIT.md` recursion, quantify over \(L\ge2,\ c>0\) and the declared positive scales, take the kernel and diagonal as defined in §1, and conclude
+\[
+\sum_{i\ne j}K_{ij}\ \ge\
+b_{\rm sign}(e_1,e_2)(L-1)\sum_i(N_i+K_{ii}).
+\]
+At the reference steps the rational corollary uses \(1/100\). The statement takes the recursion hypotheses, including the Gaussian kernel and actual \(\mu_l\) formula. It need not assume a pooled coherence premise. The engine bridge identifies these writes with the unit writes in the claimed Gram and specializes the exact ratio lemma to the endpoint exponents from `_solution`. In particular, the residual endpoints \(-1/2,-1\) give respectively \(R_L^{-1/2},R_L^{-1}\). The positive floor rejects the zero-coherence reading of the step-one Gram in its proved domain. The interval lemma determines when the aligned endpoint is an accurate finite-depth coefficient.
+
+**Proved — scope of this delivery.** These are paper proofs and proposed engine and Lean statements. I read the three answers, their referee reports and the v43 consumer. I changed no files and ran no tests, builds, Lean or training. The interface identifies the model as GPT-6 Codex and does not expose a finer serving identifier.
