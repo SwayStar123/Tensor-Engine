@@ -1,0 +1,336 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1333 items]
+
+........................................................................ [  5%]
+........................................................................ [ 10%]
+...........................F.....F...................................... [ 16%]
+.........F.............................................................. [ 21%]
+........................................................................ [ 27%]
+........................................................................ [ 32%]
+........................................................................ [ 37%]
+........................................................................ [ 43%]
+........................................................................ [ 48%]
+........................................................................ [ 54%]
+........................................................................ [ 59%]
+........................................................................ [ 64%]
+........................................................................ [ 70%]
+.....F.................................................................. [ 75%]
+........................................................................ [ 81%]
+........................................................................ [ 86%]
+........................................................................ [ 91%]
+........................................................................ [ 97%]
+.....................................                                    [100%]--write-file-times: unexpected failures ['tests/test_fuzz_gate.py::test_the_band_is_the_one_calibration_selects', 'tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[deepseek]', 'tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[llama]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_______________ test_unit_gauge_trains_the_mup_trajectory[llama] _______________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/te_shard/popen-gw1/test_unit_gauge_trains_the_mup0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fc8884a9d30>
+arch = 'llama'
+
+    @pytest.mark.parametrize("arch", ["llama", "deepseek"])
+    def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
+        """Why the exploratory arm has no unit-gauge runs (PROTOCOL change log 2026-11-12): off the trace base, `UnitInit`
+        stores weight / α under a forward multiplier α with lr / α, ε α and wd α, so plain AdamW trains the μP trajectory
+        (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding, which
+        Adam amplifies where ε dominates. A parameter the loss ignores at every step (`onset.invariant_layers`) only decays,
+        up to its norm's eps term, which torch's default eps (finfo(dtype).eps) puts at the rounding scale ρ covers (an
+        approximation): each gauge moves it off that by at most the Adam steps of a gradient of size ρ."""
+        cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2,
+                              **({"experts": 8} if arch == "deepseek" else {}))
+        traced, derivation, rules = arms.engine(cfg)
+        unit_rules = parameterize(derivation, ADAM, UnitInit(), training=arms.engine_training(derivation))
+        mup_model, mup_groups, _ = build(cfg)
+        monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, unit_rules))
+>       unit_model, unit_groups, _ = build(cfg)
+                                     ^^^^^^^^^^
+
+tests/test_release_train.py:1450: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/release/arms.py:144: in build
+    info = initialize(cfg, model)
+           ^^^^^^^^^^^^^^^^^^^^^^
+experiments/release/arms.py:88: in initialize
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+tensor_engine/frontend.py:1067: in apply_multipliers
+    for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len,
+tensor_engine/frontend.py:978: in parameter_multipliers
+    unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fc8771ebbd0>, bases={'width': 64, 'depth': 1, 'batch': 4, 'tokens....w3.weight': 'blocks.0.mlp.w3.weight', 'blocks.0.mlp.w2.weight': 'blocks.0.mlp.w2.weight', 'out.weight': 'out.weight'})
+model = Llama(
+  (tok): Embedding(320, 128)
+  (blocks): ModuleList(
+    (0-1): 2 x LlamaBlock(
+      (attn_norm): RMSNorm((128...m): RMSNorm((128,), eps=None, elementwise_affine=True)
+  (out): Linear(in_features=128, out_features=320, bias=False)
+)
+rules = {'tok.weight': Rule(param='tok.weight', shape='n64 x f320', multiplier=1, init_std=1, lr=B^(1/2) D^(-1/2), eps=B^(-1/2...inal-risk transfer', 'decay step stationarity', 'decay equilibrium', 'unit base ratios'), issues=(), misses=())}), ...}
+ratios = {'width': 2.0, 'depth': 2.0, 'batch': 2.0, 'tokens': 8.0}
+derivation = None, seq_len = None, init_law = 'gaussian'
+
+    def unit_factors(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
+                     seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
+        """Unit scaling's forward factor of each parameter name of ``model`` at ``ratios``: its use's base gain
+        (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
+        moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
+        name would need two factors (uses or layers of one stored tensor that differ)."""
+        from .rescaling import absorbed
+        if derivation is None or seq_len is None:
+>           raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "
+                             "op constants are computed from")
+E           ValueError: a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its op constants are computed from
+
+tensor_engine/frontend.py:999: ValueError
+_____________ test_unit_gauge_trains_the_mup_trajectory[deepseek] ______________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/te_shard/popen-gw1/test_unit_gauge_trains_the_mup1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fc878f9b850>
+arch = 'deepseek'
+
+    @pytest.mark.parametrize("arch", ["llama", "deepseek"])
+    def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
+        """Why the exploratory arm has no unit-gauge runs (PROTOCOL change log 2026-11-12): off the trace base, `UnitInit`
+        stores weight / α under a forward multiplier α with lr / α, ε α and wd α, so plain AdamW trains the μP trajectory
+        (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding, which
+        Adam amplifies where ε dominates. A parameter the loss ignores at every step (`onset.invariant_layers`) only decays,
+        up to its norm's eps term, which torch's default eps (finfo(dtype).eps) puts at the rounding scale ρ covers (an
+        approximation): each gauge moves it off that by at most the Adam steps of a gradient of size ρ."""
+        cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2,
+                              **({"experts": 8} if arch == "deepseek" else {}))
+        traced, derivation, rules = arms.engine(cfg)
+        unit_rules = parameterize(derivation, ADAM, UnitInit(), training=arms.engine_training(derivation))
+        mup_model, mup_groups, _ = build(cfg)
+        monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, unit_rules))
+>       unit_model, unit_groups, _ = build(cfg)
+                                     ^^^^^^^^^^
+
+tests/test_release_train.py:1450: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/release/arms.py:144: in build
+    info = initialize(cfg, model)
+           ^^^^^^^^^^^^^^^^^^^^^^
+experiments/release/arms.py:88: in initialize
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+tensor_engine/frontend.py:1067: in apply_multipliers
+    for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len,
+tensor_engine/frontend.py:978: in parameter_multipliers
+    unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fc8795ebcb0>, bases={'experts': 4, 'width': 64, 'depth': 1, 'batc...eight': 'dec.0.moe.body.shared_down.weight', 'collapse.fn.weight': 'collapse.fn.weight', 'head.weight': 'head.weight'})
+model = DeepSeekV41(
+  (embed): Embedding(320, 128)
+  (enc): ModuleList(
+    (0-1): 2 x V41EncoderBlock(
+      (attn): Sublaye...): RMSNorm((128,), eps=None, elementwise_affine=True)
+  (head): Linear(in_features=128, out_features=320, bias=False)
+)
+rules = {'embed.weight': Rule(param='embed.weight', shape='n64 x f320', multiplier=1, init_std=1, lr=B^(1/2) D^(-1/2), eps=B^(...stationarity', 'decay equilibrium', 'unit base ratios', 'onset eps under the batch law'), issues=(), misses=())}), ...}
+ratios = {'width': 2.0, 'depth': 2.0, 'batch': 2.0, 'tokens': 8.0, ...}
+derivation = None, seq_len = None, init_law = 'gaussian'
+
+    def unit_factors(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
+                     seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
+        """Unit scaling's forward factor of each parameter name of ``model`` at ``ratios``: its use's base gain
+        (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
+        moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
+        name would need two factors (uses or layers of one stored tensor that differ)."""
+        from .rescaling import absorbed
+        if derivation is None or seq_len is None:
+>           raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "
+                             "op constants are computed from")
+E           ValueError: a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its op constants are computed from
+
+tensor_engine/frontend.py:999: ValueError
+_________________ test_the_band_is_the_one_calibration_selects _________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_the_band_is_the_one_calibration_selects():
+        runs = gate.case_runs(gate.split()[0])
+        recalibrated = gate.calibrate({run.name: run.trusted_slopes() for run in runs}, looks=CALIBRATED.looks)
+>       assert recalibrated.tolerance == CALIBRATED.tolerance, recalibrated
+E       AssertionError: Gate(tolerance=0.49, alpha=0.05, provenance='selected on 29 runs: delta_rule/width/adam, depth_push/depth/adam, depth_...set({'compression', 'groups', 'width', 'depth', 'experts'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'}))
+E       assert 0.49 == 0.18
+E        +  where 0.49 = Gate(tolerance=0.49, alpha=0.05, provenance='selected on 29 runs: delta_rule/width/adam, depth_push/depth/adam, depth_...set({'compression', 'groups', 'width', 'depth', 'experts'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'})).tolerance
+E        +  and   0.18 = Gate(tolerance=0.18, alpha=0.05, provenance='calibrate() on all runs of split()[0] at seeds 0..23', axes=frozenset({'compression', 'experts', 'groups', 'width', 'depth'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'})).tolerance
+
+tests/test_fuzz_gate.py:284: AssertionError
+___________________ test_execution_behaviour_matches_golden ____________________
+[gw3] linux -- Python 3.13.18 /usr/local/bin/python
+
+    def test_execution_behaviour_matches_golden():
+        [(path, dump)] = behaviour_dump.golden_files("execution").items()
+>       assert_matches_golden(path, dump)
+
+tests/test_behaviour_dump_execution.py:8: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+path = PosixPath('/home/user/Tensor-Engine/tests/golden/execution.txt')
+dump = <function execution at 0x7fe27043ed40>
+
+    def assert_matches_golden(path, dump):
+        update = "execution --update" if path.parent == behaviour_dump.GOLDEN else f"derivation --update --only {path.stem}"
+        golden = path.read_text(encoding="utf-8") if path.exists() else ""
+        now = dump()
+        assert not re.findall(r"^.*\bERROR\b.*$", now, re.M), f"{path.name} dump records a failure"
+        if now != golden:
+            diff = list(difflib.unified_diff(golden.splitlines(), now.splitlines(), "golden", "now", lineterm="", n=1))
+            changed = sum(1 for line in diff if line.startswith(("+", "-")) and not line.startswith(("+++", "---")))
+>           pytest.fail(f"{path.name} dump differs from its golden ({changed} lines); regenerate with "
+                        f"`python tools/behaviour_dump.py {update}` if intended:\n"
+                        + "\n".join(line[:300] for line in diff[:80]))
+E           Failed: execution.txt dump differs from its golden (6514 lines); regenerate with `python tools/behaviour_dump.py execution --update` if intended:
+E           --- golden
+E           +++ now
+E           @@ -1927,5 +1927,5 @@
+E              group name='unembed__0' lr='0.005' transform=Identity(memory_class='slow') sphere=False per='matrix' step='raw' side='in' out_ndim=1
+E           -  logits sum=14.541103596100584 abs=290.34199763298966 head=[1.7237281799316406 0.20201876759529114 -0.514183521270752 0.004352282267063856 -0.17948825657367706 0.514625608921051]
+E           -  train losses 3.379909038543701 3.3305816650390625 3.2382593154907227
+E           -  param embed__0 sum=32.93999626967707 abs=829.1453706868633
+E           +  logits sum=14.541110733291134 abs=290.3419984446373 head=[1.7237282991409302 0.20201866328716278 -0.5141836404800415 0.004352297633886337 -0.17948824167251587 0.5146255493164062]
+E           +  train losses 3.379909038543701 3.3305816650390625 3.2382595539093018
+E           +  param embed__0 sum=32.93999615532812 abs=829.1453705627937
+E              param ln_attn__0 sum=31.989771366119385 abs=31.989771366119385
+E           @@ -1933,11 +1933,11 @@
+E              param ln_attn__2 sum=32.0170156955719 abs=32.0170156955719
+E           -  param W_q__0 sum=-1.035372296726564 abs=144.90597048067139
+E           -  param W_q__1 sum=-5.745521220189403 abs=140.90495677870058
+E           -  param W_q__2 sum=-6.025467517469224 abs=137.57841711611036
+E           -  param W_k__0 sum=0.16422963735885787 abs=143.32988130080275
+E           -  param W_k__1 sum=-10.099349426451226 abs=151.51746059157085
+E           -  param W_k__2 sum=5.305959437697311 abs=145.25201916096557
+E           -  param W_v__0 sum=-0.2764028978708666 abs=144.381153783208
+E           -  param W_v__1 sum=-3.809849747682165 abs=147.05120256623923
+E           -  param W_v__2 sum=-2.0010495209135115 abs=137.8989586122625
+E           +  param W_q__0 sum=-1.0353723526059184 abs=144.90597052880912
+E           +  param W_q__1 sum=-5.745521226213896 abs=140.90495679898595
+E           +  param W_q__2 sum=-6.025467513161857 abs=137.57841705120882
+E           +  param W_k__0 sum=0.16422971237352613 abs=143.3298814508189
+E           +  param W_k__1 sum=-10.099349426694971 abs=151.51746048003406
+E           +  param W_k__2 sum=5.305959428864298 abs=145.25201919555548
+E           +  param W_v__0 sum=-0.27640290050476324 abs=144.38115369378647
+E           +  param W_v__1 sum=-3.8098496856400743 abs=147.05120262363926
+E           +  param W_v__2 sum=-2.0010495134920347 abs=137.89895854191855
+E              param q_norm__0 sum=7.9950918555259705 abs=7.9950918555259705
+E           @@ -1948,19 +1948,19 @@
+E              param k_norm__2 sum=8.000371217727661 abs=8.000371217727661
+E           -  param W_o__0 sum=-13.641458571248222 abs=146.41345068934606
+E           -  param W_o__1 sum=3.9672491519886535 abs=149.87781426441506
+E           -  param W_o__2 sum=-2.4711434580749483 abs=148.04067159858096
+E           +  param W_o__0 sum=-13.641458579804748 abs=146.4134507579729
+E           +  param W_o__1 sum=3.9672490700904746 abs=149.87781435551005
+E           +  param W_o__2 sum=-2.471143361661234 abs=148.0406715055724
+E              param ln_mlp__0 sum=31.999761164188385 abs=31.999761164188385
+E              param ln_mlp__1 sum=32.02521711587906 abs=32.02521711587906
+E           -  param ln_mlp__2 sum=32.01495814323425 abs=32.01495814323425
+E           -  param W_gate__0 sum=2.44427696297862 abs=289.25228950925884
+E           -  param W_gate__1 sum=1.345771865657298 abs=290.14855311876454
+E           -  param W_gate__2 sum=-10.610949345332301 abs=291.7432929771812
+E           -  param W_up__0 sum=-11.136531452374129 abs=280.7657615680341
+E           -  param W_up__1 sum=5.485150210908614 abs=288.2064516321989
+E           -  param W_up__2 sum=-1.0392550650831254 abs=292.09646594229343
+E           -  param W_down__0 sum=-10.471137428103248 abs=209.0607194615004
+E           -  param W_down__1 sum=-15.714228371860372 abs=199.42399908679727
+E           -  param W_down__2 sum=3.4378027706989087 abs=204.80630017910153
+E           -  param ln_f__0 sum=31.988238513469696 abs=31.988238513469696
+E           -  param unembed__0 sum=1.9627997276202223 abs=104.65818516403124
+E           +  param ln_mlp__2 sum=32.0149582028389 abs=32.0149582028389
+E           +  param W_gate__0 sum=2.444276931058994 abs=289.25228961155153
+E           +  param W_gate__1 sum=1.3457716705306666 abs=290.14855303087097
+E           +  param W_gate__2 sum=-10.610949384424202 abs=291.7432929672914
+E           +  param W_up__0 sum=-11.136531441056832 abs=280.76576169370037
+E           +  param W_up__1 sum=5.485150235312176 abs=288.2064516715036
+E           +  param W_up__2 sum=-1.0392550880278577 abs=292.0964658668381
+E           +  param W_down__0 sum=-10.471137432687101 abs=209.06071970098128
+E           +  param W_down__1 sum=-15.714228380138593 abs=199.4239990502556
+E           +  param W_down__2 sum=3.437802839500364 abs=204.80630010768073
+E           +  param ln_f__0 sum=31.98823857307434 abs=31.98823857307434
+E           +  param unembed__0 sum=1.9627997713978402 abs=104.65818521840265
+E            --- deep_modern/adam/mup
+E           @@ -2002,28 +2002,28 @@
+E              group name='unembed__0' lr='0.005' eps='1e-08' transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry') sphere=False per='matrix' step='raw' side='in' out_ndim=1
+E           -  logits sum=14.541103596100584 abs=290.34199763298966 head=[1.7237281799316406 0.20201876759529114 -0.514183521270752 0.004352282267063856 -0.17948825657367706 0.514625608921051]
+E           +  logits sum=14.541110733291134 abs=290.3419984446373 head=[1.7237282991409302 0.20201866328716278 -0.5141836404800415 0.004352297633886337 -0.17948824167251587 0.5146255493164062]
+E              rec embed sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
+E              rec stream sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
+E           -  rec ln_attn sum=15.026798519073054 abs=413.72173070465215 head=[0.6299528479576111 0.10233065485954285 2.33701491355896 -1.5443421602249146 0.42501550912857056 -0.45399224758148193] | sum=20.73202001862228 abs=409.6331929694861 head=[0.9492473602294922 1.235048770904541 1.8471673727035522 -1.4489
+E           -  rec W_q sum=18.507601578487083 abs=447.0088118694257 head=[-1.3461872339248657 -1.7253258228302002 0.01998959854245186 -0.5185667276382446 0.08683238923549652 0.2399318963289261] | sum=41.10187436826527 abs=395.0882090218365 head=[-0.12155815958976746 -0.5414241552352905 0.8000457882881165 -0.372
+E           -  rec W_k sum=24.89187689847313 abs=436.8765631180722 head=[-1.2960948944091797 0.6433311700820923 1.3755372762680054 0.6546169519424438 3.5829718112945557 0.2045784443616867] | sum=39.462804480455816 abs=428.72679357230663 head=[1.230725646018982 -2.517982006072998 -0.21173495054244995 -0.81993460
+E           -  rec W_v sum=27.73547217651503 abs=426.2699084582855 head=[0.6255398988723755 0.5748914480209351 -0.17369727790355682 0.37582722306251526 -0.251064270734787 0.6959854960441589] | sum=-6.998324798885733 abs=401.31130087701604 head=[0.24170123040676117 -0.2720092236995697 1.001420497894287 0.3412118
+E           -  rec q_norm sum=18.34758168552071 abs=425.25601434288546 head=[-1.535033941268921 -1.9673590660095215 0.022793792188167572 -0.5913126468658447 0.09901346266269684 0.27359017729759216] | sum=48.89902643475216 abs=418.9915317763807 head=[-0.1572830229997635 -0.7005438804626465 1.0351721048355103 -0.
+E           -  rec k_norm sum=13.831677784211934 abs=421.02982440404594 head=[-0.8523370027542114 0.42306700348854065 0.9045798778533936 0.4304887354373932 2.356231451034546 0.13453473150730133] | sum=33.88225102494471 abs=418.5733120527584 head=[1.0823109149932861 -2.2143354415893555 -0.1862015724182129 -0.721
+E           -  rec q_rope sum=-7.232646061107516 abs=422.4670479912311 head=[-1.535033941268921 -1.9673590660095215 0.022793792188167572 -0.5913126468658447 0.09901346266269684 0.27359017729759216] | sum=53.744464714080095 abs=418.9321130719036 head=[-0.1572830229997635 -0.7005438804626465 1.0351721048355103 -0
+
+tests/test_behaviour_dump.py:28: Failed
+=============================== warnings summary ===============================
+tests/test_release_train.py: 62 warnings
+tests/test_release_dryrun.py: 24 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py: 24 warnings
+tests/test_release_dryrun.py: 4 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-mixed_biased_written]
+tests/test_claims_blocks.py::test_tp_limit_with_expansion_matches_finite_width[sgd-0.5]
+tests/test_frozen.py::test_engine_agrees_with_the_tp_limit[W_h1]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_release_train.py::test_sparse_moe_runs_forward_and_backward_under_bf16_autocast
+  /usr/local/lib/python3.13/site-packages/torch/nn/functional.py:3012: UserWarning: Mismatch dtype between input and weight: input dtype = c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/layer_norm.cpp:347.)
+    return torch.rms_norm(input, normalized_shape, weight, eps)
+
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=23643) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+829.33s call     tests/test_fuzz_gate.py::test_the_band_is_the_one_calibration_selects
+392.06s call     tests/test_routed_product_rho.py::test_mup_rates_keep_rho_where_equal_steps_lose_it
+320.79s call     tests/test_fuzz_understate_long_hunt.py::test_a_longer_hunt_confirms_exactly_the_known_under_statements
+270.20s call     tests/test_fuzz_gate.py::test_held_out_false_positive_rate_is_below_the_ceiling_at_fresh_seeds
+219.72s setup    tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+200.04s call     tests/test_release_train.py::test_engine_arm_executes_every_lint_fix[deepseek]
+142.37s call     tests/test_fuzz_optim.py::test_the_sd_inflation_is_the_one_calibration_selects
+123.61s call     tests/test_routed_product_rho.py::test_r_star_is_positive_and_the_count_grows_faster_than_sqrt_k
+103.22s call     tests/test_release_train.py::test_release_dims_trace_derives_and_sparse_execution_matches
+94.89s call     tests/test_frontier_replicas_deepseek_v4_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads[deepseek_v4-adam]
+92.09s setup    tests/test_absint_deps.py::test_lean_sources_contain_lineage[attn_norm_unit]
+91.95s call     tests/test_release_train.py::test_real_trainer_steps_every_arm_and_parameter[engine-deepseek]
+81.52s call     tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[deepseek]
+80.12s call     tests/test_fuzz_optim.py::test_named_cases_run_end_to_end
+66.75s call     tests/test_frontier_replicas_deepseek_v4_adam.py::test_registered_damping_case_derives_sinkhorn_eps_at_inverse_composed_depth
+65.73s call     tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[sgd-written_two]
+57.48s call     tests/test_gpu_experiment_smoke.py::test_gpu_harness_cpu_smoke[experiments.frontier_transfer-arguments2-smoke wrote]
+48.28s call     tests/test_hdit.py::test_four_axis_mid_stack_is_sized_by_its_trained_stream
+46.41s call     tests/test_disk_cache.py::test_a_parallel_build_equals_the_serial_build[graphs1-True]
+40.46s call     tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-mixed_biased_written]
+=========================== short test summary info ============================
+FAILED tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[llama]
+FAILED tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[deepseek]
+FAILED tests/test_fuzz_gate.py::test_the_band_is_the_one_calibration_selects
+FAILED tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
+========== 4 failed, 1329 passed, 122 warnings in 1671.46s (0:27:51) ===========
