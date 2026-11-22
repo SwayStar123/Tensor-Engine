@@ -184,7 +184,7 @@ VARDIM_MODES_REINDEX = Claim(
 )
 
 VARDIM_MOMENTFREE_MODES = Claim(
-    name="vardim_momentFree_modes",
+    name="vardim_moment_free_modes",
     used_by="No rule consumes this claim",
     statement=(
         "The TP3 VarDim modes [X:148-149] for the original moment-free program with pseudo-Lipschitz vector "
@@ -207,7 +207,7 @@ VARDIM_MOMENTFREE_MODES = Claim(
 )
 
 VARDIM_MOMENTFREE_MODES_REINDEX = Claim(
-    name="vardim_momentFree_modes_reindex",
+    name="vardim_moment_free_modes_reindex",
     used_by="No rule consumes this claim",
     statement=(
         "Along any reindexing s(m) → ∞ of a positive real-ratio VarDim schedule, the exchangeability, finite "
