@@ -37,6 +37,7 @@ from tensor_engine.primitives.softmax import softmax
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import _ratios_of
+from tests import cached
 from tests.test_claims_attention_limit import _engine_graph
 
 RHO = 0.5           # equicorrelation C = (1 - rho) I + rho 11^T
@@ -126,17 +127,25 @@ def _seq_exponent(rules, readout: str) -> float:
     return float(along.pop())
 
 
-def _executed_scores(gram: np.ndarray, loss, width: int, seed: int, steps: int = 2, lr: float = 1.0,
-                     omit_last: bool = False) -> list:
+@pytest.fixture
+@cached.copied
+def sgd_attention():
+    graph = _engine_graph()
+    derivation = derive_for(graph, SGD)
+    return graph, derivation, parameterize(derivation, SGD)
+
+
+def _executed_scores(attention, gram: np.ndarray, loss, width: int, seed: int, steps: int = 2,
+                     lr: float = 1.0, omit_last: bool = False) -> list:
     """Scores after each of ``steps`` executed SGD steps on sum_p loss(f_p) at the engine's lr rules and base lr ``lr`` (so
     a = lr S^e): the shipped `GraphModel` on the attention graph with frozen tokens of Gram ``gram``, stepped by
     `EngineOptimizer`; ``omit_last`` steps the optimizer on zeroed gradients at the last step."""
     size = len(gram)
-    graph = _engine_graph()
-    derivation = derive_for(graph, SGD)
-    shape = Shape({"d_in": size, "d_model": 1, "head_dim": 1, "heads": 1, "out": 1}, _ratios_of({"width": width, "seq": size}), {})
+    graph, derivation, rules = attention
+    shape = Shape({"d_in": size, "d_model": 1, "head_dim": 1, "heads": 1, "out": 1},
+                  _ratios_of({"width": width, "seq": size}), {})
     torch.default_generator.manual_seed(seed)
-    model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
+    model = GraphModel(graph, derivation, rules, shape).double()
     model.params["U__0"].requires_grad_(False)                       # frozen token representations
     with torch.no_grad():                                               # orthonormal columns: token Gram exactly C
         model.params["U__0"].copy_(torch.linalg.qr(model.params["U__0"])[0] * width ** 0.5)
@@ -145,16 +154,20 @@ def _executed_scores(gram: np.ndarray, loss, width: int, seed: int, steps: int =
     optimizer = EngineOptimizer(param_groups(model, lr, optimizer=SGD, base_betas=(0.0, DEFAULT_BETAS[1])))
     scores = []
     for step in range(steps):
-        optimizer.zero_grad()
-        (f,), _ = model(None, inputs=tokens)
+        (f,), recorded = model(None, record=step > 0, inputs=tokens)
+        if step > 0:
+            scores.append(recorded["scores"][0])
         loss(f[0, :, 0]).sum().backward()
         if omit_last and step == steps - 1:
             optimizer.zero_grad(set_to_none=False)
         optimizer.step()
-        with torch.no_grad():
-            _, recorded = model(None, record=True, inputs=tokens)
-        scores.append(recorded["scores"][0][0, :, :, 0].numpy())
-    return scores
+        optimizer.zero_grad(set_to_none=True)
+    # Only the final score needs its own forward. Release the momentum buffers first.
+    del optimizer
+    with torch.no_grad():
+        _, recorded = model(None, record=True, inputs=tokens)
+    scores.append(recorded["scores"][0])
+    return [score[0, :, :, 0].numpy() for score in scores]
 
 
 def _mean_square(scores: np.ndarray) -> float:
@@ -173,20 +186,23 @@ def _assert_agrees(measured: np.ndarray, predicted: np.ndarray, se: float) -> No
     assert abs(slopes.mean() - 1) < se * slopes.std(ddof=1) / math.sqrt(seeds), slopes.mean()
 
 
-def test_step2_formula_is_the_shipped_training():
+def test_step2_formula_is_the_shipped_training(sgd_attention):
     """Over seeds, the executed scores (entries q <= p) agree with the formula's limit within SE standard errors of the
     seed mean, for the two losses of the rate counterexample (`_assert_agrees`). Width 1024 leaves an O(1/width) shift,
     far below the seed spread; a t_23 tail beyond 5 has probability 5e-5 per check."""
     size, width, seeds, se = 4, 1024, 24, 5
     gram = (1 - RHO) * np.eye(size) + RHO
-    a = size ** _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
+    _, _, rules = sgd_attention
+    a = size ** _seq_exponent(rules, "readout")
     for loss in (SQUARED, LINEAR):
         predicted = np.tril(_step2_scores(gram, a, _dloss(loss)))
-        measured = np.stack([np.tril(_executed_scores(gram, loss, width, seed)[-1]) for seed in range(seeds)])
+        measured = np.stack(
+            [np.tril(_executed_scores(sgd_attention, gram, loss, width, seed)[-1]) for seed in range(seeds)]
+        )
         _assert_agrees(measured, predicted, se)
 
 
-def test_step3_update_is_resolved_in_the_shipped_training():
+def test_step3_update_is_resolved_in_the_shipped_training(sgd_attention):
     """What the executed third update shows about P49's formula at a reachable width, and no more. Per seed, the paired
     third increment (executed scores after three steps minus after two, same run, so the two-step finite-width error
     cancels) is projected on s3 - s2 (`_step3_scores`): its slope m fits the third update's coefficient. Settings
@@ -197,12 +213,15 @@ def test_step3_update_is_resolved_in_the_shipped_training():
     error's law. Executed control: the same runs with the third step on zeroed gradients must be rejected at kappa = 1."""
     size, width, se, a = 4, 8192, 5, 0.3
     gram = (1 - RHO) * np.eye(size) + RHO
-    e = _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
+    _, derivation, rules = sgd_attention
+    e = _seq_exponent(rules, "readout")
     s2, s3 = (np.tril(x) for x in _step3_scores(lambda x: gram @ x, size, a, np.arange(size)))
 
     def slopes(seeds, omit_last=False):
-        runs = [_executed_scores(gram, SQUARED, width, seed, steps=3, lr=a / size ** e, omit_last=omit_last)
-                for seed in seeds]
+        runs = [
+            _executed_scores(sgd_attention, gram, SQUARED, width, seed, steps=3, lr=a / size ** e, omit_last=omit_last)
+            for seed in seeds
+        ]
         increments = np.stack([np.tril(run[2] - run[1]) for run in runs])
         values = (increments * (s3 - s2)).sum((1, 2)) / ((s3 - s2) ** 2).sum()
         return values.mean(), values.std(ddof=1) / math.sqrt(len(values))
@@ -212,7 +231,7 @@ def test_step3_update_is_resolved_in_the_shipped_training():
     assert accepted == {0: False, 1: True, -1: False, 3: False}, (m, error)
     m, error = slopes(range(16, 20), omit_last=True)
     assert not abs(m - 1) < se * error, (m, error)
-    assert SPREAD_ATTENTION_BEYOND_SAMPLE in derive_for(_engine_graph(), SGD).stated   # whose training concentrates
+    assert SPREAD_ATTENTION_BEYOND_SAMPLE in derivation.stated
 
 
 def _row_stats(row: np.ndarray) -> tuple[float, float, float]:
@@ -250,7 +269,7 @@ def test_three_updates_concentrate_at_the_critical_rate():
     assert _certified_k_eff(s3[0]) < _range_floor(s2[0]), (_certified_k_eff(s3[0]), _range_floor(s2[0]))
 
 
-def test_shipped_sgd_k_eff_drops_at_the_third_update():
+def test_shipped_sgd_k_eff_drops_at_the_third_update(sgd_attention):
     """The shipped path (GraphModel, EngineOptimizer, plain SGD) at S = 8, a = eta S^(-1/3) with eta = 0.4
     (theta = eta S^(2/3) = 1.6), where the limit's final row has K_eff / S = 0.14 at t = 3 and 0.998 at t = 2. On each
     of 8 seeds the executed final row's K_eff / S after three updates (0.13-0.51) is below the lower bound that the
@@ -260,10 +279,11 @@ def test_shipped_sgd_k_eff_drops_at_the_third_update():
     at 2048 the seeds' final-row ranges were 34-510 against the limit's 155."""
     size, width, eta = 8, 8192, 0.4
     gram = (1 - RHO) * np.eye(size) + RHO
-    e = _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
+    _, _, rules = sgd_attention
+    e = _seq_exponent(rules, "readout")
     lr = eta * size ** (-1 / 3) / size ** e
     for seed in range(8):
-        s1, s2, s3 = (s[size - 1] for s in _executed_scores(gram, SQUARED, width, seed, steps=3, lr=lr))
+        s1, s2, s3 = (s[size - 1] for s in _executed_scores(sgd_attention, gram, SQUARED, width, seed, steps=3, lr=lr))
         assert _row_stats(s2)[0] >= _range_floor(s1), (seed, _row_stats(s2)[0], _range_floor(s1))
         assert _row_stats(s3)[0] < _range_floor(s2), (seed, _row_stats(s3)[0], _range_floor(s2))
 
