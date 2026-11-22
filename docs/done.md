@@ -2064,3 +2064,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Empirical W_q remains open.
 - **G10 Gaussian rate (2026-11-22).** Registered complete and a.s. Õ(n^-1/2) rates for scalar readouts and
   for the distance to coupled iid ket rows. A Gaussian mean witnesses sharpness of the scalar rate.
+
+- **TP4 initial data (task 136, G1, 2026-11-22).** `master_initial_*` covers Gaussian initial vectors with random
+  scalars and continuous parameter-only moments, in probability, a.s. on the given space, or completely.
