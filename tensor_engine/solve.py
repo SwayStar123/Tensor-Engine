@@ -74,8 +74,8 @@ from .crossover import Crossover, Rise
 from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
-from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
-                         split_groups, violates as _violates)
+from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, SearchRows, enforce as _enforce,
+                         violates as _violates)
 from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
@@ -2541,11 +2541,6 @@ def _row_entries(rows, index: dict[Var, int], weights) -> list[tuple[tuple, Row]
     return entries
 
 
-def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
-    """`_row_entries`' (exact form, bound, float form, float bound) rows."""
-    return [form for form, _ in _row_entries(rows, index, weights)]
-
-
 def _exact_rows(rows, index: dict[Var, int], weights) -> list[Row]:
     """`_row_entries`' exact (form, bound) rows."""
     return [exact for _, exact in _row_entries(rows, index, weights)]
@@ -2562,8 +2557,13 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     objectives = [index[v] for v in order if v not in pinned]
     budget = [MAX_CASES]
 
-    def empty_certificate(branch_rows):
-        exact_rows = _exact_rows([expr for expr, _ in branch_rows], index, weights)
+    def empty_certificate(branch_rows, path):
+        entries = projected.entries_at(path)
+        if _solve_memo.get() is None:
+            # Each standalone leaf owns its coefficients independently of the request and its siblings.
+            exact_rows = [(form.copy(), bound) for _, (form, bound) in entries]
+        else:
+            exact_rows = [row for _, row in entries]
         witness = infeasibility_witness(exact_rows, len(variables), requested_pins)
         empty_point = [requested_pins.get(i, Fraction(0)) for i in range(len(variables))]
         certificate = SolveCertificate(str(axis), _names(variables), list(_whys(branch_rows)), exact_rows,
@@ -2574,35 +2574,30 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             raise CertificateValidationError(f"[{axis}] invalid empty-branch certificate: {'; '.join(problems)}")
         return certificate
 
-    def certify(branch_rows, pending):
-        plain = [(item.alternatives[0], item.why) for item in pending if len(item.alternatives) == 1]
-        choices = [item for item in pending if len(item.alternatives) > 1]
-        solve_rows = branch_rows + plain
+    def certify(path, remaining):
         budget[0] -= 1
         if budget[0] < 0:
             raise CaseSplitLimitError("the certified case split over the desiderata is too large")
+        solve_rows = projected.rows_at(path)
         start = len(emitted)
         token = _solve_certificates.set(emitted)
         try:
             try:
                 solution = _lexicographic_max(solve_rows, variables, order, axis, pinned)
             except Unbounded as unbounded:
-                if not choices:
+                if not remaining:
                     raise
-                groups = groups_of(choices)
-                chosen = next((group for group in groups if any(v in unbounded.ray for item in group
-                                                                for alt in item.alternatives for v, _ in alt.coeffs)),
-                              groups[0])
+                chosen = projected.unbounded_group(remaining, unbounded.ray)
             else:
                 certificate = emitted[-1]
-                completion = _complete(solve_rows, index, weights, order, pinned, choices, solution, certificate.point)
+                completion = projected.complete(path, remaining, order, pinned, solution, certificate.point)
                 if completion is not None:
                     certificate.point = completion
-                chosen = next((group for group in groups_of(choices)
-                               if any(_desideratum_level(exact_alternatives[id(item)], certificate.point) < 0
-                                      for item in group)), None)
+                groups = projected.groups_left(projected.alternatives(remaining))
+                chosen = next((group for group in groups
+                               if any(_desideratum_level(alternatives[d], certificate.point) < 0 for d in group)), None)
         except Infeasible:
-            return SearchNode(leaf=empty_certificate(solve_rows)), None
+            return SearchNode(leaf=empty_certificate(solve_rows, path)), None
         finally:
             _solve_certificates.reset(token)
         if chosen is None:
@@ -2611,26 +2606,27 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             certified = {v: certificate.point[index[v]] for v in variables}
             return SearchNode(leaf=certificate), (tuple(certified[v] for v in order if v not in pinned), certified)
         del emitted[start:]
-        rest = [item for item in choices if all(item is not member for member in chosen)]
         children = []
         feasible = []
-        for k in range(len(chosen[0].alternatives)):
-            child, branch = certify(solve_rows + [(item.alternatives[k], item.why) for item in chosen], rest)
+        for child_path, rest in projected.children(path, remaining, chosen):
+            child, branch = certify(child_path, rest)
             children.append(child)
             if branch is not None:
                 feasible.append(branch)
-        split = tuple(next(j for j, item in enumerate(disjunctions) if item is member) for member in chosen)
+        split = tuple(first_position[id(disjunctions[d])] for d in chosen)
         return SearchNode(split=split, children=children), (max(feasible, key=lambda item: item[0]) if feasible else None)
-
-    def groups_of(choices):
-        return [[item for item, _ in group] for group in split_groups(choices, index, weights)]
 
     plain = [(item.alternatives[0], item.why) for item in desiderata if len(item.alternatives) == 1]
     disjunctions = [item for item in desiderata if len(item.alternatives) > 1]
-    alternatives = [_exact_rows(item.alternatives, index, weights) for item in disjunctions]
-    exact_alternatives = {id(item): exact for item, exact in zip(disjunctions, alternatives)}
-    tree, best = certify(rows + plain, disjunctions)
-    exact_base = _exact_rows([expr for expr, _ in rows + plain], index, weights)
+    projected = SearchRows(rows, disjunctions, index, weights)
+    remaining = range(len(disjunctions))
+    alternatives = [[row for _, row in entries] for entries in projected.alternatives(remaining).values()]
+    projected.rows = rows + plain  # replay reads the disjunctions before assembling the root
+    first_position = {}
+    for d, item in enumerate(disjunctions):
+        first_position.setdefault(id(item), d)
+    tree, best = certify([], remaining)
+    exact_base = [row for _, row in projected.entries_at([])]
     result_point = (None if result is None or best is None else
                     [result.get(v, best[1][v]) for v in variables])
     if result is not None and any(result[v] != value for v, value in pinned.items()):
@@ -2664,7 +2660,10 @@ def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list
         if found is not None:
             return False
         try:
-            _exact_point(piece, n, fixed)
+            result = Polyhedron(piece, n).maximize({}, fixed)
+            if not result.optimal:
+                raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
+            rational_point(piece, fixed, result.x)
         except ValueError as error:
             raise ValueError(f"no exact point proves {what} of the conflict needed: {error}") from error
         return True
@@ -2697,8 +2696,8 @@ def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list
 def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], cores: list,
             exact: bool = False) -> tuple[set[int] | None, list | None]:
     """A case split over the alternatives of ``subset``, at most MAX_CASES nodes: (the elements its leaves' Farkas
-    witnesses use, None) when every leaf is infeasible, else (None, the rows of a feasible piece). ``cores``: the
-    (alternatives, pins they read) of earlier witnesses, which refute a node holding them without an LP; new ones are
+    witnesses use, None) when every leaf is infeasible, else (None, the rows of a feasible piece).
+    ``cores``: the (alternatives, pins they read) of earlier witnesses, which refute a node without an LP; new ones are
     added. A witness is sought only where HiGHS finds no point. ``exact``: the leaves' witnesses are exact
     (`infeasibility_witness`), not steered toward early elements."""
     nodes = 0
@@ -2735,9 +2734,14 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
         def level(row) -> float:
             return sum(float(c) * result.x[i] for i, c in row[0].items()) - float(row[1])
 
-        split = next((e for e in pending if min(map(level, elements[e])) > 1e-9), None)
-        if split is None:
-            return None, rows + [min(elements[e], key=level) for e in pending]
+        selected = []
+        for split in pending:
+            row, minimum = min(((row, level(row)) for row in elements[split]), key=lambda item: item[1])
+            if minimum > 1e-9:
+                break
+            selected.append(row)
+        else:
+            return None, rows + selected
         rest = [e for e in pending if e != split]
         used = {split}
         for k in range(len(elements[split])):
@@ -2748,14 +2752,6 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
         return used, None
 
     return refute([(e, 0) for e in subset if len(elements[e]) == 1], [e for e in subset if len(elements[e]) > 1])
-
-
-def _exact_point(exact_rows, n: int, pins: dict[int, Fraction]) -> list[Fraction]:
-    """An exact point of rows with the pins (rows the Farkas LP found feasible); ValueError when there is none."""
-    result = Polyhedron(exact_rows, n).maximize({}, pins)
-    if not result.optimal:
-        raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
-    return rational_point(exact_rows, pins, result.x)
 
 
 def _named_conflict(rows, variables: list[Var], axis, pinned: dict[Var, Fraction], desiderata,
