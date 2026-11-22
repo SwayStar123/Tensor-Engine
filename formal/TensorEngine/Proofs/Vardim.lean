@@ -95,7 +95,21 @@ theorem cdc_bplike_plus_master_real_ratios_identity_holds : cdc_bplike_plus_mast
   intro C _ _ S D T E ρ L p P hT hρ rd hBP n w hw hn
   exact VardimReal.cdc_bplike_plus_master_real_ratios E ρ P hT hρ rd hBP n w hw hn
 
-open Filter Topology VardimReal VardimReal.VarDimWitness in
+open MeasureTheory ProbabilityTheory in
+private lemma gaussian_coord_second_moment {d : ℕ} (m : EuclideanSpace ℝ (Fin d))
+    {K : Matrix (Fin d) (Fin d) ℝ} (hK : K.PosSemidef) (i : Fin d) :
+    (∫ z, z i ^ 2 ∂(multivariateGaussian m K)) = K i i + m i ^ 2 := by
+  have hL : MemLp (fun z : EuclideanSpace ℝ (Fin d) => z i) 2 (multivariateGaussian m K) :=
+    IsGaussian.memLp_dual _ (EuclideanSpace.proj i) 2 (by norm_num)
+  -- Project the Gaussian mean before expanding the diagonal covariance.
+  have hm : (∫ z, z i ∂(multivariateGaussian m K)) = m i := by
+    change (∫ z, (EuclideanSpace.proj (𝕜 := ℝ) i) z ∂(multivariateGaussian m K)) = _
+    rw [(EuclideanSpace.proj (𝕜 := ℝ) i).integral_comp_id_comm
+      (IsGaussian.integrable_id (μ := multivariateGaussian m K)), integral_id_multivariateGaussian]
+  have h := (covariance_eq_sub hL hL).symm.trans (covariance_eval_multivariateGaussian (μ := m) hK i i)
+  simpa only [pow_two, hm] using sub_eq_iff_eq_add.mp h
+
+open Filter Topology MeasureTheory ProbabilityTheory VardimReal VardimReal.VarDimWitness in
 theorem cdc_bplike_plus_witness_identity_holds : cdc_bplike_plus_witness_identity := by
   obtain ⟨⟨L, p, P⟩, hT⟩ := regular
   have hBP : seeds.BPLike rd := by
@@ -111,7 +125,70 @@ theorem cdc_bplike_plus_witness_identity_holds : cdc_bplike_plus_witness_identit
       let ρ : Fin 2 → ℝ := ![1, r]
       seeds.Covariance ρ ∧ seeds.encoded.alpha ρ 2 = 2 ∧ seeds.rowCov ρ 1 2 2 = 2 ∧
         seeds.rowCov ρ 0 3 3 = 18 * r ∧ seeds.encoded.alpha ρ 4 = 18 * r := by
-    sorry
+    let ρ : Fin 2 → ℝ := ![1, r]
+    have hρ (c : Fin 2) : 0 < ρ c := by
+      fin_cases c
+      · exact zero_lt_one
+      · exact hr
+    -- Rounded widths realize both ratios in the population clauses of the master theorem.
+    obtain ⟨hc, hm, _⟩ := cdc_bplike_plus_master_real_ratios seeds ρ P hT hρ rd hBP
+      (fun m c => ⌊ρ c * m⌋₊) id tendsto_id
+      (fun c => (tendsto_nat_floor_mul_div_atTop (hρ c).le).comp tendsto_natCast_atTop_atTop)
+    let γ (c : Fin 2) := multivariateGaussian (WithLp.toLp 2 (seeds.rowMean c)) (seeds.rowCov ρ c)
+    -- The native row law drops the Euclidean norm wrapper from this same Gaussian.
+    have hread (c : Fin 2) (f : (Fin 4 → ℝ) → ℝ) (hf : Measurable f) :
+        (∫ u, f u ∂(seeds.rowLaw ρ c)) = ∫ z, f z.ofLp ∂(γ c) :=
+      integral_map (μ := γ c) (WithLp.measurable_ofLp 2 (Fin 4 → ℝ)).aemeasurable hf.aestronglyMeasurable
+    have hsq (c : Fin 2) (i : Fin 4) :
+        (∫ z, z i ^ 2 ∂(γ c)) = seeds.rowCov ρ c i i + seeds.rowMean c i ^ 2 :=
+      gaussian_coord_second_moment (WithLp.toLp 2 (seeds.rowMean c)) (hc.psd c) i
+    have hrowSq (c : Fin 2) (i : Fin 4) :
+        (∫ u, u i ^ 2 ∂(seeds.rowLaw ρ c)) = seeds.rowCov ρ c i i + seeds.rowMean c i ^ 2 :=
+      (hread c (fun u => u i ^ 2) (by fun_prop)).trans (hsq c i)
+    have hxMean : seeds.rowMean 0 0 = 1 := hc.mean_inputs 0 0 0
+    have hxVar : seeds.rowCov ρ 0 0 0 = 1 := (hc.inputs 0 0 0).trans (Matrix.one_apply_eq (0 : Fin 1))
+    have hx : (∫ u, u 0 ^ 2 ∂(seeds.rowLaw ρ 0)) = 2 := by
+      norm_num only [hrowSq 0 0, hxMean, hxVar]
+    -- Both register 2 and the forward variance use the uncentered second moment of x.
+    have hθ : seeds.encoded.alpha ρ 2 = 2 := (hm 2 (by decide)).trans hx
+    have hfwd : seeds.rowCov ρ 1 2 2 = 2 := by
+      rw [hc.matmuls 1 2 2 (by decide) (by decide),
+        if_pos (show spec.outputClass 2 = 1 ∧ spec.sameClass 2 2 from ⟨rfl, rfl, rfl⟩)]
+      change (1 / 1 : ℝ) * (∫ u, (1 * u 0) * (1 * u 0) ∂(seeds.rowLaw ρ 0)) = 2
+      simpa only [div_one, one_mul, pow_two] using hx
+    have hvMean : seeds.rowMean 1 1 = 0 := hc.mean_inputs 1 1 0
+    have hvVar : seeds.rowCov ρ 1 1 1 = 1 := (hc.inputs 1 0 0).trans (Matrix.one_apply_eq (0 : Fin 1))
+    have hmixed : seeds.rowCov ρ 1 1 2 = 0 := hc.mixed 1 0 2 (by decide)
+    -- The two class-1 coordinates form a Gaussian pair with zero covariance.
+    have hpair : HasGaussianLaw (fun z : EuclideanSpace ℝ (Fin 4) => (z 1, z 2)) (γ 1) :=
+      IsGaussian.hasGaussianLaw_id.map_fun
+        ((EuclideanSpace.proj (𝕜 := ℝ) (1 : Fin 4)).prod (EuclideanSpace.proj (2 : Fin 4)))
+    have hind := hpair.indepFun_of_covariance_eq_zero
+      ((covariance_eval_multivariateGaussian (μ := WithLp.toLp 2 (seeds.rowMean 1))
+        (hc.psd 1) 1 2).trans hmixed)
+    have hindSq : IndepFun (fun z : EuclideanSpace ℝ (Fin 4) => z 1 ^ 2) (fun z => z 2 ^ 2) (γ 1) :=
+      hind.comp (φ := fun x : ℝ => x ^ 2) (ψ := fun x : ℝ => x ^ 2) (by fun_prop) (by fun_prop)
+    have hprod : (∫ u, u 1 ^ 2 * u 2 ^ 2 ∂(seeds.rowLaw ρ 1)) = 2 := by
+      rw [hread 1 (fun u => u 1 ^ 2 * u 2 ^ 2) (by fun_prop)]
+      change (∫ z, z 1 ^ 2 * z 2 ^ 2 ∂(γ 1)) = 2
+      rw [hindSq.integral_fun_mul_eq_mul_integral (by fun_prop) (by fun_prop)]
+      norm_num only [hsq 1 1, hsq 1 2, hvVar, hvMean, hfwd, hc.mean_outputs 1 2 (by decide)]
+    -- The transpose reads (1 + θ) v g₀ in class 1 and retains W's original fan-in.
+    have hback : seeds.rowCov ρ 0 3 3 = 18 * r := by
+      rw [hc.matmuls 0 3 3 (by decide) (by decide),
+        if_pos (show spec.outputClass 3 = 0 ∧ spec.sameClass 3 3 from ⟨rfl, rfl, rfl⟩)]
+      let a := seeds.encoded.alpha ρ 2
+      change (r / 1) * (∫ u, (1 * ((1 + a) * u 1 * u 2)) * (1 * ((1 + a) * u 1 * u 2))
+        ∂(seeds.rowLaw ρ 1)) = 18 * r
+      have hfactor (x y : ℝ) : ((1 + a) * x * y) * ((1 + a) * x * y) = 9 * (x ^ 2 * y ^ 2) := by
+        rw [show a = 2 from hθ]
+        ring
+      simp only [div_one, one_mul, hfactor, integral_const_mul, hprod]
+      ring
+    refine ⟨hc, hθ, hfwd, hback, (hm 4 le_rfl).trans ?_⟩
+    -- The terminal register is the second moment of the centered transpose output.
+    change (∫ u, u 3 ^ 2 ∂(seeds.rowLaw ρ 0)) = 18 * r
+    simp only [hrowSq 0 3, hc.mean_outputs 0 3 (by decide), hback, zero_pow (by decide : 2 ≠ 0), add_zero]
   let n (m : ℕ) (c : Fin 2) := if c = 0 then m else 2 * m
   let ρ : Fin 2 → ℝ := ![1, 2]
   have hn (c : Fin 2) : Tendsto (fun m : ℕ => (n m c : ℝ) / m) atTop (𝓝 (ρ c)) := by
