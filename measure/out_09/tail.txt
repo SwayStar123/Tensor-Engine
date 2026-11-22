@@ -1,8 +1,8 @@
 ........................................................................ [ 87%]
 ........................................................................ [ 90%]
-...................................x.................................... [ 94%]
+.....................................x.................................. [ 94%]
 ........................................................................ [ 98%]
-...................................                                      [100%]--write-file-times: unexpected failures ['tests/test_release_tree.py::test_the_export_drops_only_the_excluded_paths'], timing and memory tables not written
+...................................                                      [100%]--write-file-times: written, expected failures: ['tests/test_release_tree.py::test_the_export_drops_only_the_excluded_paths']
 
 =================================== FAILURES ===================================
 ________________ test_the_export_drops_only_the_excluded_paths _________________
@@ -17,7 +17,7 @@ export = {'.gitattributes': b'*.sh text eol=lf\n*.sbatch text eol=lf\ndocs/done.
 >       assert all(path.startswith(EXCLUDE) for path in dropped), sorted(dropped)
 E       AssertionError: ['CLAUDE.md', 'docs/cloud_leads/1.md', 'docs/cloud_leads/10.md', 'docs/cloud_leads/100.md', 'docs/cloud_leads/101.md', 'docs/cloud_leads/102.md', ...]
 E       assert False
-E        +  where False = all(<generator object test_the_export_drops_only_the_excluded_paths.<locals>.<genexpr> at 0x7fc5f3c47850>)
+E        +  where False = all(<generator object test_the_export_drops_only_the_excluded_paths.<locals>.<genexpr> at 0x7f698d04b510>)
 
 tests/test_release_tree.py:41: AssertionError
 =============================== warnings summary ===============================
@@ -37,4 +37,4 @@ lean skips: 0
 --memory-budget: collected files without a recorded peak (counted light) = 22
 =========================== short test summary info ============================
 FAILED tests/test_release_tree.py::test_the_export_drops_only_the_excluded_paths
-====== 1 failed, 1977 passed, 1 xfailed, 3 warnings in 1318.52s (0:21:58) ======
+====== 1 failed, 1977 passed, 1 xfailed, 3 warnings in 1551.33s (0:25:51) ======
