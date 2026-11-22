@@ -338,6 +338,22 @@ def test_infeasible_and_unbounded_regions_are_certified():
     assert isinstance(unbounded_atlas.regions[0], UnboundedCertificate)
 
 
+def test_an_infeasible_part_of_the_cone_is_split_off_by_its_strict_guard():
+    """1 + u + 2v - 2w <= x <= 2u - v is infeasible where u - 3v + 2w < 1: that certificate's guard is strict and on no
+    regional guard's hyperplane, so the cover splits on it (else a point inside it is reported uncovered, then skipped
+    as covered, and the cone is never covered)."""
+    from tensor_engine.parametric import InfeasibleCertificate
+
+    family = ParametricFamily(
+        ("x",), ("u", "v", "w"),
+        (ParametricRow({0: Fraction(1)}, affine(0, 2, -1, 0)), ParametricRow({0: Fraction(-1)}, affine(-1, -1, -2, 2))),
+        (), (0,))
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+    infeasible = [region for region in atlas.regions if isinstance(region, InfeasibleCertificate)]
+    assert [region.region.positive for region in infeasible] == [(affine(1, -1, 3, -2),)]
+
+
 def test_all_disjunctive_branches_infeasible_are_certified_without_exception():
     family = ParametricFamily(
         ("x",), ("u",), (), (), (0,),

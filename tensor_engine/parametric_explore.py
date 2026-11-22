@@ -454,8 +454,10 @@ def _explore(family: ParametricFamily) -> ParametricAtlas:
         if any(_point_in_region(certificate.region, point) for certificate in certificates):
             continue
         certificates.append(_solve_region(family, point))
+        # every guard splits, an infeasibility certificate's strict one too
         forms = tuple(dict.fromkeys(
-            form for certificate in certificates for form in certificate.region.nonnegative
+            form for certificate in certificates
+            for form in certificate.region.nonnegative + certificate.region.positive + certificate.region.equal
             if form[0] or any(form[1])
         ))
         orthant = tuple(
