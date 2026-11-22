@@ -1,6 +1,4 @@
-"""`tp.kappa`: the first-step quadratic model in the width limit against the executed one at growing width
-(`GraphModel` + `EngineOptimizer`), against the step constants' first-order gain, under a Jacobian-only rescale, and
-its refusals; `architecture_part` on identical models."""
+"""Kappa's first-step estimates, refusal paths, and statistical controls."""
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -10,12 +8,11 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                                       KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
-from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives import of
 from tensor_engine.primitives.norm import _degenerate, _reach
@@ -31,88 +28,9 @@ from tensor_engine.tp.series import Series, Term
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
 from tests.known_misses import listed
 
+from .tp_kappa_helpers import (BATCH, CONSTANT_BASE, CONSTANT_PROBE, MLP_BASE, PROBE, REPLICAS, SEQ, Z,
+                               _constant_layer_norm, _model, limit, mlp, readout, refused)
 from .tp_models import mlp_zero_readout
-
-BATCH, SEQ = 8, 4
-PROBE = {"betas": DEFAULT_BETAS, "batch": BATCH, "seq_len": SEQ, "data": DataLaw.zipf(8)}
-Z = 3.0         # every band: z standard errors (two-sided 0.27% under the null)
-REPLICAS = 64   # the held-out a's scatter needs them for a bound below kappa
-MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
-
-
-def readout(g: Graph, x, out, name: str):
-    """A plain readout ``name`` of ``x`` behind an eps-free norm of constant gain: z on its sphere, so every upstream
-    group's b_perp is exactly 0 (`kappa._radial`)."""
-    return g.linear(g.norm(x, f"{name}_sphere", gain=False, eps=0.0), out, name)
-
-
-def mlp(sphere: bool = True) -> Graph:
-    g = Graph()
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
-    h = g.act(g.linear(h, n, "W_h"), "tanh", name="h1")
-    g.loss(readout(g, h, d_out, "W_out") if sphere else g.linear(h, d_out, "W_out"))
-    return g
-
-
-def _model(graph, optimizer, base, width=1.0, rules=None, ratios=None) -> GraphModel:
-    derivation = derive_for(graph, optimizer)
-    return GraphModel(graph, derivation, rules or parameterize(derivation, optimizer),
-                      Shape(base, _ratios_of({"width": width, **(ratios or {})}), {}))
-
-
-def finite_kappa(graph, optimizer, base, width: float, group: str, seeds, rules=None) -> tuple[float, float]:
-    """`tp.kappa.executed`'s kappa and standard error at width ratio ``width``."""
-    found = executed(_model(graph, optimizer, base, width, rules), optimizer, group, **PROBE, seeds=seeds)
-    return found.kappa, found.se
-
-
-def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=None) -> FirstStep:
-    (found,) = first_steps(_model(graph, optimizer, base, rules=rules, ratios=ratios), optimizer, **PROBE,
-                           replicas=replicas, groups={group}).values()
-    assert isinstance(found, FirstStep), found
-    return found
-
-
-def _zero_branch(factor: float | None) -> Graph:
-    """A hidden layer read by a map W and a zero-initialised map Z, Z's output times a fixed ``factor``, summed into
-    the readout R's input."""
-    g = Graph()
-    x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
-    h = g.act(g.linear(x, n, "W_in"), "tanh")
-    z = g.linear(h, n, "Z", zero_init=True)
-    s = g.add(g.linear(h, n, "W"), z if factor is None else g.scale(z, Mono.of(), base_factor=factor), "sum")
-    g.loss(readout(g, s, g.dim("out"), "R"))
-    return g
-
-
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
-    """A fixed factor s on a tensor zero at init changes no value at init and scales Z's Jacobian by s: Z's step moves
-    the logits s^(1+d) times as far per unit constant (d its update's gradient degree), so kappa_Z scales by s^(1+d)
-    and every other group's by 1. Paired on shared draws (`tp.kappa.ratio`), the models differ only by s: each ratio
-    is its power to rounding, inside its interval."""
-    base, s = {"in": 8, "hidden": 16, "out": 8}, 2.0
-    target = _zero_branch(s)
-    d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
-    part = architecture_part(_model(_zero_branch(None), optimizer, base), _model(target, optimizer, base), optimizer,
-                             **PROBE, replicas=REPLICAS)
-    for name, scale in (("Z", s), ("W", 1.0), ("W_in", 1.0), ("R", 1.0)):
-        (match,) = part.groups[name].matches
-        expected = scale ** -(1 + d)
-        assert math.isclose(match.ratio, expected, rel_tol=1e-9), name
-        assert match.ratio_bounds[0] <= expected <= match.ratio_bounds[1], name
-
-
-def test_identical_models_give_ratio_one_for_every_group():
-    """Two copies of one model on shared replicas (`LimitModel.stream`): every ratio is exactly 1, with no Monte Carlo
-    spread and no step term (to rounding)."""
-    part = architecture_part(_model(mlp(), ADAM, MLP_BASE), _model(mlp(), ADAM, MLP_BASE), ADAM, **PROBE,
-                             replicas=REPLICAS)
-    for name, group in part.groups.items():
-        (match,) = group.matches
-        assert match.ratio == pytest.approx(1, abs=1e-12) and match.ratio_se == pytest.approx(0, abs=1e-12), name
-        assert match.ratio_bounds == pytest.approx((1, 1), abs=1e-12), name
 
 
 def _estimate(replicas: torch.Tensor) -> FirstStep:
@@ -233,46 +151,6 @@ def test_the_first_order_gain_matches_the_step_constants_across_groups(monkeypat
     assert known.keys() <= missed.keys(), ("closed gaps", known.keys() - missed.keys())
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
-    """Positive control: the executed first step (`tp.kappa.executed`, held-out loss) at width ratio 16 lies within the
-    limit's error bound plus Z of its own standard errors."""
-    graph = mlp()
-    for group in ("W_h", "W_out"):
-        found = limit(graph, optimizer, MLP_BASE, group, REPLICAS)
-        kappa, se = finite_kappa(graph, optimizer, MLP_BASE, 16.0, group, range(64))
-        assert abs(kappa - found.kappa) - Z * se <= found.error, (group, kappa, se, found)
-
-
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-def test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step(optimizer):
-    """sigmoid -> LayerNorm (eps 0.3) -> readout, whose closed-form first step over-states the readout's 2.7x (Adam) /
-    7x (SGD): the limit's E[a] and kappa lie within their bounds of the executed ones at width ratio 16."""
-    g = Graph()
-    s = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "sigmoid", name="sg")
-    g.loss(readout(g, g.norm(s, "ln", gain=False, kind="layer", eps=0.3), g.dim("out"), "W"))
-    found = limit(g, optimizer, MLP_BASE, "W", REPLICAS)
-    model = _model(g, optimizer, MLP_BASE, 16.0)
-    run = executed(model, optimizer, "W", **PROBE, seeds=range(64))
-    assert abs(run.a - found.a) <= Z * math.hypot(run.a_se, found.a_se), (run, found)
-    assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
-
-
-def test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance():
-    """A constant factor 4 on W_h's lr rule (carried by an axis the graph does not scale) makes its step 4 times as
-    long per unit constant: kappa x 4 (b ~ m^2, a ~ m); the executed model's kappa, under the true rules, is then far
-    outside the planted limit's band."""
-    graph = mlp()
-    rules = parameterize(derive_for(graph, SGD), SGD)
-    planted = {**rules, "W_h": replace(rules["W_h"], lr=rules["W_h"].lr + Mono.of(plant=1))}
-    true = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS)
-    wrong = limit(graph, SGD, MLP_BASE, "W_h", REPLICAS, rules=planted, ratios={"plant": 4.0})
-    ratio = wrong.kappa / true.kappa
-    assert abs(ratio - 4) <= Z * ratio * math.hypot(wrong.se / wrong.kappa, true.se / true.kappa)
-    kappa, se = finite_kappa(graph, SGD, MLP_BASE, 16.0, "W_h", range(64))
-    assert abs(kappa - wrong.kappa) > Z * math.hypot(se, wrong.se)
-
-
 def test_a_step_that_does_not_move_the_logits_at_leading_order_is_refused():
     """muP's zero-init readout: the hidden layers get no gradient at the first step, so their steps leave the logits."""
     found = first_steps(_model(mlp_zero_readout(), SGD, MLP_BASE), SGD, **PROBE, replicas=2, groups={"W_in", "W_h1"})
@@ -291,29 +169,6 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
     assert refused(found["Z"]) == ("nz@0: its mean square is zero at init (its input is exactly zero): along a step its "
                                    "singularity in c sits at the eps scale, below what the logits resolve, and the step "
                                    "moves it")
-
-
-def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:
-    """LayerNorm (eps 1e-12) of e + Z h, e one value ``level`` S x copied into every hidden entry and Z
-    zero-initialised: its input is nonzero at init, its centred mean square zero; ``control`` adds that multiple of h,
-    making the statistic control^2 Theta(1), and the readout then reads the LayerNorm through an eps-free norm (b_perp
-    exactly 0); without it the LayerNorm's own refusal comes first, and a norm of its eps-dominated output would not
-    be neutral."""
-    g = Graph()
-    x, n, one = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one")
-    h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
-    e = g.reshape(g.expand(g.linear(x, one, "S"), (n, one), "copies", new=(0,)), (n,), "e")
-    e = e if level == 1 else g.scale(e, Mono.of(), base_factor=level)
-    inner = g.add(e, g.linear(h, n, "Z", zero_init=True), "ez")
-    if control is not None:
-        inner = g.add(inner, h if control == 1 else g.scale(h, Mono.of(), base_factor=control), "ezh")
-    ln = g.norm(inner, "ln", gain=False, kind="layer", eps=1e-12)
-    g.loss(g.linear(ln, g.dim("out"), "W") if control is None else readout(g, ln, g.dim("out"), "W"))
-    return g
-
-
-CONSTANT_BASE = {**MLP_BASE, "one": 1}
-CONSTANT_PROBE = {**PROBE, "batch": 32}
 
 
 def test_a_layer_norm_of_a_constant_refuses_a_step_moving_it():
@@ -351,17 +206,6 @@ def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving
                                                                        "parameter of no growing dim"), found
 
 
-def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():
-    """The exploit's control: with h added the statistic is Theta(1), and the executed kappa at width ratio 16 lies
-    within the limit's bound plus Z of its own standard errors."""
-    graph = _constant_layer_norm(1)
-    (found,) = first_steps(_model(graph, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=REPLICAS,
-                           groups={"Z"}).values()
-    assert isinstance(found, FirstStep), found
-    run = executed(_model(graph, ADAM, CONSTANT_BASE, 16.0), ADAM, "Z", **CONSTANT_PROBE, seeds=range(64))
-    assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
-
-
 def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
     """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
     it is admissible, and the step term in E[a]'s and E[b]'s bounds (`_bounded`, in that order) is each one's removed
@@ -390,11 +234,6 @@ def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
                         groups={"Z"})["Z"]
     assert isinstance(found, Undetermined), found
     assert "at rho^2 >= 3/7 the removed h^2 term no longer bounds the step's remainder" in found.reason, found
-
-
-def refused(found) -> str:
-    """The refusals a group's stepped logits read (`kappa.REFUSES`), or "" where it is not refused for them."""
-    return found.reason.partition(kappa.REFUSES)[2] if isinstance(found, Undetermined) else ""
 
 
 def _not_crossing(found) -> bool:

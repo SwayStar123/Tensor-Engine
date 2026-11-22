@@ -49,6 +49,13 @@ def default_derivation_case():
     return default_case
 
 
+@shared_build("tests.tp_kappa_helpers:build_mlp_sgd_hidden_steps", ("kappa-mlp-sgd-hidden",), on_demand=True)
+def kappa_mlp_sgd_hidden_steps():
+    """Read the unplanted SGD hidden-layer kappa estimates."""
+    from tests.tp_kappa_helpers import mlp_sgd_hidden_steps
+    return mlp_sgd_hidden_steps
+
+
 def guard() -> None:
     """This process is a test run's: from now on an entry is read only by a test that requests its build."""
     if disk_cache.reading is None:
