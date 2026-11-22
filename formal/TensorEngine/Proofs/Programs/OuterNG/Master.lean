@@ -13,13 +13,184 @@ open Rate OuterAS OuterRate
 variable {M V d K : ℕ} (P : PrimitiveProgram M V d) (E : EntryLaws M)
     {f : (Fin (K + K) → ℝ) → ℝ} {c₀ : Fin d → ℝ}
 
+/-- Joint measurability allows evaluation at scalar inputs dependent on the primitive draw. -/
+theorem measurable_readout (hf : Continuous f) (n : ℕ) :
+    Measurable (fun z : VectorInput M V d n => P.avg f z.2 z.1) :=
+  by
+  unfold PrimitiveProgram.avg
+  refine Measurable.div_const (Finset.measurable_fun_sum Finset.univ fun i _ => ?_) _
+  exact hf.measurable.comp ((measurable_pi_apply i).comp (measurable_primitive_rows P K n))
+
 /-- The same exceptional set works for all scalar values in a deterministic neighborhood [TP4b:5416-5430]. -/
 theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f) (c₀ : Fin d → ℝ) :
     ∃ (A : ℝ) (U : ∀ n, PrimitiveDraw M V n → ℝ), (∀ n, Measurable (U n)) ∧
       RootRate (drawLaw E V) U ∧ CvI InvSqRate (drawLaw E V) U 0 ∧
       ∀ n c x, ‖c - c₀‖ ≤ 1 →
         |P.avg f c x - P.encoded.ketAvg f c₀| ≤ A * ‖c - c₀‖ + |U n x| := by
-  sorry
+  let m := readoutMean P E f
+  let b (n : ℕ) := m n c₀ - P.encoded.ketAvg f c₀
+  let F (n : ℕ) (c : Fin d → ℝ) (x : PrimitiveDraw M V n) := |P.avg f c x - m n c|
+  obtain ⟨hMean, _, B, D, hBD⟩ := mean_scalar_stability P E hs hf
+  have hBias := mean_ket_bias P E hs hf c₀
+  let L := {c : Fin d → ℝ // ‖c - c₀‖ ≤ 1}
+  letI : Nonempty L := ⟨⟨c₀, by simp⟩⟩
+  let a := TopologicalSpace.denseSeq L
+  let S (n : ℕ) (x : PrimitiveDraw M V n) := ⨆ j : ℕ, F n (a j).val x
+  have hball (c : Fin d → ℝ) (hc : ‖c - c₀‖ ≤ 1) : ‖c‖ ≤ ‖c₀‖ + 1 := calc
+    ‖c‖ = ‖(c - c₀) + c₀‖ := by rw [sub_add_cancel]
+    _ ≤ ‖c - c₀‖ + ‖c₀‖ := norm_add_le _ _
+    _ ≤ _ := by linarith only [hc]
+  have hballBound {J : ℕ} {Z : ∀ n, PrimitiveDraw M V n → ℝ}
+      (hZ : ∀ n c x, F n c x ≤ |Z n x| * (1 + ‖c‖) ^ J)
+      (n : ℕ) (x : PrimitiveDraw M V n) (c : L) :
+      F n c.val x ≤ |Z n x| * (2 + ‖c₀‖) ^ J :=
+    (hZ n c.val x).trans (mul_le_mul_of_nonneg_left
+      (pow_le_pow_left₀ (by positivity) (by linarith only [hball c.val c.property]) J)
+      (abs_nonneg _))
+  obtain ⟨J, _, Z, _, _, hZ⟩ := uniform_fluctuations P E hs hf 1 Nat.one_pos
+  have hBdd (n : ℕ) (x : PrimitiveDraw M V n) :
+      BddAbove (Set.range fun j : ℕ => F n (a j).val x) :=
+    ⟨|Z n x| * (2 + ‖c₀‖) ^ J, by
+      rintro _ ⟨j, rfl⟩
+      exact hballBound hZ n x (a j)⟩
+  have hS₀ (n : ℕ) (x : PrimitiveDraw M V n) : 0 ≤ S n x :=
+    (abs_nonneg _).trans (le_ciSup (hBdd n x) 0)
+  have hSm (n : ℕ) : Measurable (S n) := by
+    apply Measurable.iSup
+    intro j
+    exact (((measurable_readout P hf.1.continuous n).comp
+      (measurable_id.prodMk (measurable_const (a := (a j).val)))).sub measurable_const).abs
+  have hSup (n : ℕ) (x : PrimitiveDraw M V n) (c : L) : F n c.val x ≤ S n x := by
+    obtain ⟨lift, _, hmatch⟩ := gaussian_completion M V n
+    have ht := (readout_partials P.encoded hs hf (fun _ => 0)).1.smooth n ()
+    have hAvg : Continuous (fun u : Fin d → ℝ => P.avg f u x) := by
+      have h := ht.continuous.comp (continuous_id.prodMk
+        (continuous_const (y := lift (x, 0))))
+      exact h.congr fun u => avg_of_completion P (hmatch x 0) f u
+    have hF : Continuous (fun u : L => F n u.val x) :=
+      ((hAvg.sub (hMean n).continuous).abs).comp continuous_subtype_val
+    exact (TopologicalSpace.denseRange_denseSeq L).induction_on c
+      (isClosed_le hF continuous_const) (fun j => le_ciSup (hBdd n x) j)
+  have hMom (k : ℕ) (hk : 0 < k) : ∃ C : ℝ, ∀ n, 0 < n →
+      Integrable (fun x => |S n x| ^ (2 * k)) (drawLaw E V n) ∧
+      (∫ x, |S n x| ^ (2 * k) ∂drawLaw E V n) ≤ C / (n : ℝ) ^ k := by
+    obtain ⟨J, C, W, _, hW, hbound⟩ := uniform_fluctuations P E hs hf k hk
+    let r : ℝ := (2 + ‖c₀‖) ^ J
+    have hr : 0 ≤ r := by
+      dsimp only [r]
+      positivity
+    refine ⟨r ^ (2 * k) * max C 0, fun n hn => ?_⟩
+    obtain ⟨hi, hmean⟩ := hW n
+    have hle (x : PrimitiveDraw M V n) :
+        |S n x| ^ (2 * k) ≤ r ^ (2 * k) * |W n x| ^ (2 * k) := calc
+      |S n x| ^ (2 * k) = (S n x) ^ (2 * k) := by rw [abs_of_nonneg (hS₀ n x)]
+      _ ≤ (|W n x| * r) ^ (2 * k) :=
+        pow_le_pow_left₀ (hS₀ n x) (ciSup_le fun j => hballBound hbound n x (a j)) _
+      _ = _ := by rw [mul_pow, mul_comm]
+    have hi' := hi.const_mul (r ^ (2 * k))
+    have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+    refine ⟨hi'.mono' ((hSm n).abs.pow_const _).aestronglyMeasurable (ae_of_all _ fun x => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (abs_nonneg _) _)]
+      exact hle x), ?_⟩
+    calc
+      _ ≤ ∫ x, r ^ (2 * k) * |W n x| ^ (2 * k) ∂drawLaw E V n :=
+        integral_mono_of_nonneg (ae_of_all _ fun x => pow_nonneg (abs_nonneg _) _) hi' (ae_of_all _ hle)
+      _ ≤ r ^ (2 * k) * (max C 0 / ((n : ℝ) + 1) ^ k) := by
+        rw [integral_const_mul]
+        exact mul_le_mul_of_nonneg_left (hmean.trans
+          (div_le_div_of_nonneg_right (le_max_left _ _) (by positivity))) (pow_nonneg hr _)
+      _ = (r ^ (2 * k) * max C 0) / ((n : ℝ) + 1) ^ k := by
+        simp only [div_eq_mul_inv, mul_assoc]
+      _ ≤ _ := div_le_div_of_nonneg_left (mul_nonneg (pow_nonneg hr _) (le_max_right _ _))
+        (pow_pos hn' _) (pow_le_pow_left₀ hn'.le (by linarith) _)
+  have hSr : RootRate (drawLaw E V) S := rootRate_of_even_moments hMom
+  have hSi : CvI InvSqRate (drawLaw E V) S 0 := by
+    intro ε hε
+    obtain ⟨C, hC⟩ := hMom 2 (by norm_num)
+    refine rateIdeal_invSqRate.ofReal_inv_sq (fun _ => prob_le_one) (C := C / ε ^ 4) (fun n hn => ?_)
+    obtain ⟨hi, hmean⟩ := hC n hn
+    simp only [sub_zero]
+    calc
+      _ ≤ drawLaw E V n {x | ε ^ 4 ≤ |S n x| ^ 4} :=
+        measure_mono fun x hx => pow_le_pow_left₀ hε.le hx 4
+      _ ≤ ENNReal.ofReal ((∫ x, |S n x| ^ 4 ∂drawLaw E V n) / ε ^ 4) :=
+        Univ.meas_ge_le_ofReal_integral hi (fun x => pow_nonneg (abs_nonneg _) _) (pow_pos hε _)
+      _ ≤ ENNReal.ofReal ((C / (n : ℝ) ^ 2) / ε ^ 4) :=
+        ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right hmean (pow_nonneg hε.le _))
+      _ = _ := by
+        rw [div_div C ((n : ℝ) ^ 2) (ε ^ 4), div_div C (ε ^ 4) ((n : ℝ) ^ 2),
+          mul_comm ((n : ℝ) ^ 2) (ε ^ 4)]
+  let U (n : ℕ) (x : PrimitiveDraw M V n) := S n x + |b n|
+  have hU (n : ℕ) (x : PrimitiveDraw M V n) : |U n x| = |S n x| + |b n| := by
+    rw [abs_of_nonneg (show 0 ≤ U n x from add_nonneg (hS₀ n x) (abs_nonneg _)),
+      abs_of_nonneg (hS₀ n x)]
+  have hmove (ε : ℝ) (hε : 0 < ε) (δ : ℝ) (hδ : 0 < δ) :
+      ∀ᶠ n : ℕ in atTop, |b n| < (δ / 2) * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) := by
+    have ht : Tendsto (fun n : ℕ => |(n : ℝ) ^ ((1 / 2 : ℝ) - ε) * b n|) atTop (𝓝 0) := by
+      simpa only [abs_zero] using (hBias ε hε).abs
+    filter_upwards [ht.eventually (gt_mem_nhds (show 0 < δ / 2 by positivity)),
+      eventually_gt_atTop (0 : ℕ)] with n h hn
+    have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+    have hw := Real.rpow_pos_of_pos hn' ((1 / 2 : ℝ) - ε)
+    change |(n : ℝ) ^ ((1 / 2 : ℝ) - ε) * b n| < δ / 2 at h
+    rw [abs_mul, abs_of_nonneg hw.le] at h
+    apply (mul_lt_mul_iff_right₀ hw).mp
+    calc
+      _ = (n : ℝ) ^ ((1 / 2 : ℝ) - ε) * |b n| := mul_comm _ _
+      _ < δ / 2 := h
+      _ = _ := by
+        rw [mul_assoc, ← Real.rpow_add hn']
+        rw [show -(1 / 2 : ℝ) + ε + ((1 / 2 : ℝ) - ε) = 0 by ring,
+          Real.rpow_zero, mul_one]
+  let A : ℝ := |B| * (2 + 2 * ‖c₀‖) ^ D
+  refine ⟨A, U, fun n => (hSm n).add measurable_const, ?_, ?_, ?_⟩
+  · intro ε hε δ hδ
+    refine rateIdeal_summableRate.mono_eventually (fun _ => prob_le_one) ?_
+      (hSr ε hε (δ / 2) (by positivity))
+    obtain ⟨N, hN⟩ := eventually_atTop.1 (hmove ε hε δ hδ)
+    filter_upwards [eventually_ge_atTop N] with j hj
+    have hb := hN (j + 1) (hj.trans (Nat.le_succ j))
+    apply measure_mono
+    intro x hx
+    let t := ((j + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε)
+    have hsplit : δ * t = δ / 2 * t + δ / 2 * t := by ring
+    change δ * t ≤ |U (j + 1) x| at hx
+    change |b (j + 1)| < δ / 2 * t at hb
+    rw [hU, hsplit] at hx
+    change δ / 2 * t ≤ |S (j + 1) x|
+    linarith only [hx, hb]
+  · intro ε hε
+    refine rateIdeal_invSqRate.mono_eventually (fun _ => prob_le_one) ?_ (hSi (ε / 2) (by positivity))
+    have hb : Tendsto (fun n => |b n|) atTop (𝓝 0) := by
+      simpa only [sub_self, Real.rpow_zero, one_mul, abs_zero] using
+        (hBias (1 / 2) (by norm_num)).abs
+    filter_upwards [hb.eventually (gt_mem_nhds (show 0 < ε / 2 by positivity))] with n hn
+    change |b n| < ε / 2 at hn
+    apply measure_mono
+    intro x hx
+    change ε ≤ |U n x - 0| at hx
+    rw [sub_zero, hU] at hx
+    change ε / 2 ≤ |S n x - 0|
+    rw [sub_zero]
+    linarith only [hx, hn]
+  · intro n c x hc
+    have hmean : |m n c - m n c₀| ≤ A * ‖c - c₀‖ :=
+      (hBD n c c₀).trans (mul_le_mul_of_nonneg_right
+        (mul_le_mul (le_abs_self B)
+          (pow_le_pow_left₀ (by positivity) (by linarith only [hball c hc]) D)
+          (by positivity) (abs_nonneg _)) (norm_nonneg _))
+    have hcenter := hSup n x ⟨c, hc⟩
+    calc
+      |P.avg f c x - P.encoded.ketAvg f c₀| =
+          |((P.avg f c x - m n c) + (m n c - m n c₀)) + b n| := by
+        congr 1
+        dsimp only [b]
+        ring
+      _ ≤ F n c x + |m n c - m n c₀| + |b n| :=
+        (abs_add_le _ _).trans (add_le_add_right (abs_add_le _ _) _)
+      _ ≤ _ := by
+        rw [hU, abs_of_nonneg (hS₀ n x)]
+        exact (add_le_add_right (add_le_add hcenter hmean) _).trans_eq (by ring)
 
 section WidthLaws
 
@@ -33,7 +204,42 @@ theorem readout_cvI (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hθ : ∀ a, CvI I μ (fun n ω => θ n ω a) (c₀ a)) :
     CvI I μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) := by
-  sorry
+  intro ε hε
+  obtain ⟨A, U, _, _, hUi, hU⟩ := local_readout_control P E hs hf c₀
+  let δ : ℝ := min 1 (ε / (2 * (|A| + 1)))
+  have hden : 0 < 2 * (|A| + 1) := by positivity
+  have hδ : 0 < δ := lt_min zero_lt_one (div_pos hε hden)
+  have hδ₁ : δ ≤ 1 := min_le_left _ _
+  have hδ₂ : δ ≤ ε / (2 * (|A| + 1)) := min_le_right _ _
+  let bad (n : ℕ) := {x : PrimitiveDraw M V n | ε / 2 ≤ |U n x - 0|}
+  have hbad : I (fun n => drawLaw E V n (bad n)) := by
+    obtain ⟨C, hC, hbound⟩ := hUi (ε / 2) (by positivity)
+    exact hI.of_inv_sq (fun _ => prob_le_one) hC hbound
+  refine hI.mono (fun n => ?_) (hI.add ((CvI.norm_pi hI hθ) δ hδ) hbad)
+  have hsub : {ω | ε ≤ |P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀|} ⊆
+      {ω | δ ≤ |‖θ n ω - c₀‖ - 0|} ∪ (X n) ⁻¹' bad n := by
+    intro ω hω
+    by_cases hc : ‖θ n ω - c₀‖ < δ
+    · right
+      change ε / 2 ≤ |U n (X n ω) - 0|
+      change ε ≤ |P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀| at hω
+      have hsmall : A * ‖θ n ω - c₀‖ < ε / 2 := calc
+        _ ≤ (|A| + 1) * ‖θ n ω - c₀‖ :=
+          mul_le_mul_of_nonneg_right (by linarith only [le_abs_self A]) (norm_nonneg _)
+        _ < ε / 2 := by
+          have ht := (lt_div_iff₀ hden).mp (hc.trans_le hδ₂)
+          calc
+            _ = (‖θ n ω - c₀‖ * (2 * (|A| + 1))) / 2 := by ring
+            _ < _ := div_lt_div_of_pos_right ht (by norm_num)
+      have hu := hU n (θ n ω) (X n ω) (hc.le.trans hδ₁)
+      rw [sub_zero]
+      linarith only [hu, hω, hsmall]
+    · left
+      change δ ≤ |‖θ n ω - c₀‖ - 0|
+      rw [sub_zero, abs_of_nonneg (norm_nonneg _)]
+      exact le_of_not_gt hc
+  exact (measure_mono hsub).trans ((measure_union_le _ _).trans
+    (add_le_add le_rfl ((hX n).measure_preimage_le (bad n))))
 
 /-- Setup 2.6.4 in probability, with a smooth Avg readout [TP4b:1219-1239]. -/
 theorem nongaussian_scalar_in_probability (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
@@ -49,13 +255,167 @@ theorem nongaussian_scalar_complete (hs : SmoothPrefix P.encoded K) (hf : Univ.P
     CvI SummableRate μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) :=
   readout_cvI P E hs hf rateIdeal_summableRate hX hθ
 
+/-- Adding one to a nonnegative observable preserves its uniform moment bound. -/
+private lemma one_add_moment {T : Type*} [MeasurableSpace T] {ν : Measure T}
+    [IsProbabilityMeasure ν] {Y : T → ℝ} (hY : AEMeasurable Y ν) (h₀ : ∀ x, 0 ≤ Y x)
+    {p : ℕ} {C : ℝ} (hi : Integrable (fun x => Y x ^ p) ν)
+    (hC : (∫ x, Y x ^ p ∂ν) ≤ C) :
+    Integrable (fun x => (1 + Y x) ^ p) ν ∧
+      (∫ x, (1 + Y x) ^ p ∂ν) ≤ 2 ^ p * (1 + C) := by
+  have hle (x : T) : (1 + Y x) ^ p ≤ 2 ^ p * (1 + Y x ^ p) := by
+    have hx := h₀ x
+    rcases le_total (Y x) 1 with h | h
+    · exact (pow_le_pow_left₀ (add_nonneg zero_le_one hx) (by linarith only [h] : 1 + Y x ≤ 2) p).trans
+        (le_mul_of_one_le_right (by positivity) (by linarith only [pow_nonneg (h₀ x) p]))
+    · calc
+        _ ≤ (2 * Y x) ^ p :=
+          pow_le_pow_left₀ (add_nonneg zero_le_one hx) (by linarith only [h]) p
+        _ = 2 ^ p * Y x ^ p := mul_pow _ _ _
+        _ ≤ _ := mul_le_mul_of_nonneg_left (le_add_of_nonneg_left zero_le_one) (by positivity)
+  have hconst : Integrable (fun _ : T => (1 : ℝ)) ν := integrable_const 1
+  have hd := (hconst.add hi).const_mul (2 ^ p : ℝ)
+  refine ⟨hd.mono' ((aemeasurable_const.add hY).pow_const p).aestronglyMeasurable
+    (ae_of_all _ fun x => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (add_nonneg zero_le_one (h₀ x)) p)]
+      exact hle x), ?_⟩
+  calc
+    _ ≤ ∫ x, 2 ^ p * (1 + Y x ^ p) ∂ν :=
+      integral_mono_of_nonneg (ae_of_all _ fun x => pow_nonneg (add_nonneg zero_le_one (h₀ x)) p)
+        hd (ae_of_all _ hle)
+    _ ≤ _ := by
+      rw [integral_const_mul, integral_add hconst hi]
+      simp only [integral_const, probReal_univ, smul_eq_mul, one_mul]
+      exact mul_le_mul_of_nonneg_left (add_le_add_left hC 1) (by positivity)
+
 /-- Uniform integrability at a random scalar input follows from the global polynomial envelope. -/
 theorem readout_moment_bound (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hm : ∀ n, AEMeasurable (θ n) (μ n)) (hθ : ScalarMoments μ θ) (k : ℕ) :
     ∃ B : ℝ, ∀ n, Integrable (fun ω => |P.avg f (θ n ω) (X n ω)| ^ k) (μ n) ∧
       ∫ ω, |P.avg f (θ n ω) (X n ω)| ^ k ∂μ n ≤ B := by
-  sorry
+  by_cases hk : k = 0
+  · subst k
+    refine ⟨1, fun n => ?_⟩
+    simp only [pow_zero]
+    exact ⟨integrable_const 1, by simp⟩
+  obtain ⟨D, C, Z, hZ, hmZ, hfluct⟩ := uniform_fluctuations P E hs hf k (Nat.pos_of_ne_zero hk)
+  obtain ⟨_, _, B, J, hstab⟩ := mean_scalar_stability P E hs hf
+  let m := readoutMean P E f
+  have hlim : Tendsto (fun n => m n 0) atTop (𝓝 (P.encoded.ketAvg f 0)) := by
+    have h : Tendsto (fun n => m n 0 - P.encoded.ketAvg f 0) atTop (𝓝 0) := by
+      simpa only [sub_self, Real.rpow_zero, one_mul] using
+        mean_ket_bias P E hs hf 0 (1 / 2) (by norm_num)
+    simpa only [zero_add, sub_add_cancel] using h.add (tendsto_const_nhds (x := P.encoded.ketAvg f 0))
+  obtain ⟨C₀, hC₀⟩ := Metric.isBounded_range_iff.mp
+    (Metric.isBounded_range_of_tendsto (fun n => m n 0) hlim)
+  let Q := |C₀| + |m 0 0|
+  have hQ : 0 ≤ Q := add_nonneg (abs_nonneg _) (abs_nonneg _)
+  have hm₀ (n : ℕ) : |m n 0| ≤ Q := by
+    have hd := hC₀ n 0
+    rw [Real.dist_eq] at hd
+    calc
+      |m n 0| = |(m n 0 - m 0 0) + m 0 0| := by rw [sub_add_cancel]
+      _ ≤ |m n 0 - m 0 0| + |m 0 0| := abs_add_le _ _
+      _ ≤ Q := add_le_add_right (hd.trans (le_abs_self _)) _
+  let L := max D (J + 1)
+  let H := 1 + Q + |B|
+  have hH : 0 ≤ H := add_nonneg (add_nonneg zero_le_one hQ) (abs_nonneg _)
+  have henvelope (n : ℕ) (c : Fin d → ℝ) (x : PrimitiveDraw M V n) :
+      |P.avg f c x| ≤ H * ((1 + |Z n x|) * (1 + ‖c‖) ^ L) := by
+    let t := 1 + ‖c‖
+    have ht : 1 ≤ t := le_add_of_nonneg_right (norm_nonneg _)
+    have hp : 1 ≤ t ^ L := by
+      simpa only [one_pow] using pow_le_pow_left₀ zero_le_one ht L
+    have hj : t ^ J * ‖c‖ ≤ t ^ L := calc
+      _ ≤ t ^ J * t := mul_le_mul_of_nonneg_left
+        (le_add_of_nonneg_left zero_le_one) (pow_nonneg (zero_le_one.trans ht) _)
+      _ = t ^ (J + 1) := (pow_succ _ _).symm
+      _ ≤ _ := pow_le_pow_right₀ ht (le_max_right _ _)
+    have hmean : |m n c - m n 0| ≤ |B| * t ^ L := calc
+      _ ≤ B * t ^ J * ‖c‖ := by
+        simpa only [norm_zero, add_zero, sub_zero] using hstab n c 0
+      _ = B * (t ^ J * ‖c‖) := mul_assoc _ _ _
+      _ ≤ |B| * (t ^ J * ‖c‖) := mul_le_mul_of_nonneg_right (le_abs_self _) (by positivity)
+      _ ≤ _ := mul_le_mul_of_nonneg_left hj (abs_nonneg _)
+    have hcenter : |P.avg f c x - m n c| ≤ |Z n x| * t ^ L :=
+      (hfluct n c x).trans (mul_le_mul_of_nonneg_left
+        (pow_le_pow_right₀ ht (le_max_left _ _)) (abs_nonneg _))
+    have hcoef : |Z n x| + |B| + Q ≤ H * (1 + |Z n x|) := by
+      dsimp only [H]
+      nlinarith only [hQ, abs_nonneg B, mul_nonneg hQ (abs_nonneg (Z n x)),
+        mul_nonneg (abs_nonneg B) (abs_nonneg (Z n x))]
+    calc
+      |P.avg f c x| = |((P.avg f c x - m n c) + (m n c - m n 0)) + m n 0| := by
+        congr 1
+        ring
+      _ ≤ |P.avg f c x - m n c| + |m n c - m n 0| + |m n 0| :=
+        (abs_add_le _ _).trans (add_le_add_right (abs_add_le _ _) _)
+      _ ≤ |Z n x| * t ^ L + |B| * t ^ L + Q * t ^ L :=
+        add_le_add (add_le_add hcenter hmean) ((hm₀ n).trans (le_mul_of_one_le_right hQ hp))
+      _ = (|Z n x| + |B| + Q) * t ^ L := by ring
+      _ ≤ _ := (mul_le_mul_of_nonneg_right hcoef (by positivity)).trans_eq (mul_assoc _ _ _)
+  obtain ⟨Cθ, hmθ⟩ := hθ (2 * k * L)
+  let C' : ℝ := 2 ^ (2 * k) * (1 + max C 0)
+  let Cθ' : ℝ := 2 ^ (2 * k * L) * (1 + Cθ)
+  refine ⟨max 0 (H ^ k * (C' + Cθ')), fun n => ?_⟩
+  by_cases hn : 0 < n
+  · obtain ⟨hiZ, hmeanZ⟩ := hmZ n
+    obtain ⟨hiθ, hmeanθ⟩ := hmθ n hn
+    let a (ω : Ω n) := 1 + |Z n (X n ω)|
+    let v (ω : Ω n) := 1 + ‖θ n ω‖
+    have hZi := (hX n).integrable_comp_of_integrable hiZ
+    have hZmean : (∫ ω, |Z n (X n ω)| ^ (2 * k) ∂μ n) ≤ max C 0 := calc
+      _ = ∫ x, |Z n x| ^ (2 * k) ∂drawLaw E V n := by
+        rw [← (hX n).map_eq]
+        exact (integral_map (hX n).measurable.aemeasurable
+          ((hZ n).abs.pow_const _).aestronglyMeasurable).symm
+      _ ≤ C / ((n : ℝ) + 1) ^ k := hmeanZ
+      _ ≤ max C 0 / ((n : ℝ) + 1) ^ k :=
+        div_le_div_of_nonneg_right (le_max_left _ _) (by positivity)
+      _ ≤ max C 0 := div_le_self (le_max_right _ _) (by
+        simpa only [one_pow] using
+          pow_le_pow_left₀ zero_le_one (le_add_of_nonneg_left (Nat.cast_nonneg n : (0 : ℝ) ≤ n)) k)
+    have haM : AEMeasurable (fun ω => |Z n (X n ω)|) (μ n) :=
+      ((hZ n).comp (hX n).measurable).abs.aemeasurable
+    obtain ⟨ha, hA⟩ := one_add_moment haM (fun _ => abs_nonneg _) hZi hZmean
+    obtain ⟨hv, hV⟩ := one_add_moment (hm n).norm (fun _ => norm_nonneg _) hiθ hmeanθ
+    let G (ω : Ω n) := H ^ k * (a ω ^ (2 * k) + v ω ^ (2 * k * L))
+    have hG : Integrable G (μ n) := (ha.add hv).const_mul _
+    have hle (ω : Ω n) : |P.avg f (θ n ω) (X n ω)| ^ k ≤ G ω := calc
+      _ ≤ (H * (a ω * v ω ^ L)) ^ k :=
+        pow_le_pow_left₀ (abs_nonneg _) (henvelope n (θ n ω) (X n ω)) k
+      _ = H ^ k * (a ω ^ k * (v ω ^ L) ^ k) := by rw [mul_pow, mul_pow]
+      _ ≤ G ω := by
+        apply mul_le_mul_of_nonneg_left _ (pow_nonneg hH _)
+        have hpos : 0 ≤ a ω ^ k * (v ω ^ L) ^ k := by
+          dsimp only [a, v]
+          positivity
+        calc
+          _ ≤ 2 * a ω ^ k * (v ω ^ L) ^ k := by nlinarith only [hpos]
+          _ ≤ (a ω ^ k) ^ 2 + ((v ω ^ L) ^ k) ^ 2 := two_mul_le_add_sq _ _
+          _ = _ := by
+            rw [← pow_mul (a ω) k 2, ← pow_mul (v ω ^ L) k 2, ← pow_mul (v ω) L (k * 2),
+              Nat.mul_comm k 2, Nat.mul_comm L (2 * k)]
+    have hinput : AEMeasurable (fun ω => ((X n ω, θ n ω) : VectorInput M V d n)) (μ n) :=
+      (hX n).measurable.aemeasurable.prodMk (hm n)
+    have hy : AEMeasurable (fun ω => P.avg f (θ n ω) (X n ω)) (μ n) :=
+      (measurable_readout P hf.1.continuous n).comp_aemeasurable hinput
+    refine ⟨hG.mono' (hy.abs.pow_const k).aestronglyMeasurable (ae_of_all _ fun ω => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (abs_nonneg _) _)]
+      exact hle ω), ?_⟩
+    calc
+      _ ≤ ∫ ω, G ω ∂μ n :=
+        integral_mono_of_nonneg (ae_of_all _ fun ω => pow_nonneg (abs_nonneg _) _) hG (ae_of_all _ hle)
+      _ ≤ H ^ k * (C' + Cθ') := by
+        dsimp only [G]
+        rw [integral_const_mul, integral_add ha hv]
+        exact mul_le_mul_of_nonneg_left (add_le_add hA hV) (pow_nonneg hH _)
+      _ ≤ _ := le_max_right _ _
+  · have hz : n = 0 := by omega
+    subst n
+    simp only [PrimitiveProgram.avg, Nat.cast_zero, div_zero, abs_zero, zero_pow hk]
+    refine ⟨integrable_const _, ?_⟩
+    simpa only [integral_zero] using le_max_left (0 : ℝ) (H ^ k * (C' + Cθ'))
 
 /-- A higher uniform absolute moment upgrades convergence in probability on varying width spaces. -/
 theorem eLpNorm_of_moment {Y : ∀ n, Ω n → ℝ} {a p : ℝ} (hp : 1 ≤ p)
@@ -65,14 +425,6 @@ theorem eLpNorm_of_moment {Y : ∀ n, Ω n → ℝ} {a p : ℝ} (hp : 1 ≤ p)
     (∀ n, MemLp (Y n) (ENNReal.ofReal p) (μ n)) ∧
       Tendsto (fun n => eLpNorm (fun ω => Y n ω - a) (ENNReal.ofReal p) (μ n)) atTop (𝓝 0) := by
   sorry
-
-/-- Joint measurability allows evaluation at scalar inputs dependent on the primitive draw. -/
-theorem measurable_readout (hf : Continuous f) (n : ℕ) :
-    Measurable (fun z : VectorInput M V d n => P.avg f z.2 z.1) :=
-  by
-  unfold PrimitiveProgram.avg
-  refine Measurable.div_const (Finset.measurable_fun_sum Finset.univ fun i _ => ?_) _
-  exact hf.measurable.comp ((measurable_pi_apply i).comp (measurable_primitive_rows P K n))
 
 /-- Every finite real p in [1,∞) is covered by the Lᵖ clause [TP4b:1219-1239]. -/
 theorem nongaussian_scalar_lp (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
