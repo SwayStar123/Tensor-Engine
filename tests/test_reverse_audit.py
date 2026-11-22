@@ -42,6 +42,7 @@ AUDITED = (
     'tests/test_frontier_replicas_deepseek_v41_adam.py',
     'tests/test_frontier_replicas_deepseek_v41_dual.py',
     'tests/test_frontier_replicas_deepseek_v41_muon.py',
+    'tests/test_frontier_replicas_deepseek_v41_muon_dense.py',
     'tests/test_frontier_replicas_deepseek_v4_adam.py',
     'tests/test_frontier_replicas_deepseek_v4_dual_hyperp.py',
     'tests/test_frontier_replicas_deepseek_v4_muon.py',
