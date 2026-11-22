@@ -58,6 +58,7 @@ theorem feedbackInput_eq_stage (k : Fin T) (h : EuclideanSpace ℝ (Fin T)) :
   -- Every coordinate read before k is in the final row, with the same input-class mask.
   funext j
   rw [dif_pos (lt_trans j.isLt k.isLt)]
+  exact congrArg row (Fin.ext rfl)
 
 /-- The frozen limit of a prefix reads scalar parameters strictly before the end of that prefix. -/
 theorem freeze_realLimit_congr {a b : ℕ → ℝ} {k : ℕ} (hab : ∀ i < k, a i = b i)
@@ -70,6 +71,8 @@ theorem freeze_realLimit_congr {a b : ℕ → ℝ} {k : ℕ} (hab : ∀ i < k, a
       funext fun t => hab t (t.isLt.trans_le hi)
     change S.σ i * S.φ i (fun t : Fin i => a t) _ = S.σ i * S.φ i (fun t : Fin i => b t) _
     rw [he]
+    -- Both scalar assignments use the same class-masked history.
+    rfl
   -- With the coefficients fixed, snoc uses only inputs from the preceding row.
   have hrow (q : ℕ → ℕ → ℝ) (h : ℕ → ℝ) (n : ℕ) (hn : n ≤ k) :
       (S.freeze a).row q h n = (S.freeze b).row q h n := by
@@ -96,11 +99,16 @@ theorem freeze_realLimit_congr {a b : ℕ → ℝ} {k : ℕ} (hab : ∀ i < k, a
       have hg : st.gram (S.freeze a) n = st.gram (S.freeze b) n := by
         ext i j
         simp only [Stage.gram, Matrix.of_apply, hx i i.isLt.le, hx j j.isLt.le]
+        -- Freezing preserves the matrix label and orientation in the reverse mask.
+        rfl
       have hb : st.cross (S.freeze a) n = st.cross (S.freeze b) n := by
         funext i
         simp only [Stage.cross, hx n le_rfl]
+        rfl
       have hq : st.coefVec (S.freeze a) ρ n = st.coefVec (S.freeze b) ρ n := by
         simp only [Stage.coefVec, hg, hb]
+        -- The aspect ratio depends only on the instruction's input and output classes.
+        rfl
       unfold Stage.step
       apply congrArg₂ Stage.mk
       · funext i j
@@ -110,11 +118,21 @@ theorem freeze_realLimit_congr {a b : ℕ → ℝ} {k : ℕ} (hab : ∀ i < k, a
             · exact ⟨le_rfl, hj⟩
             · exact ⟨hi, le_rfl⟩
           simp only [if_pos hij, hx i hi, hx j hj]
+          -- The covariance mask and its fan-in scale use only the matrix metadata.
+          rfl
         · simp only [if_neg hij]
       · funext i j
         simp only [hq]
   -- Both the Gaussian measure and the tested class row now agree pointwise.
-  simp only [Spec.realLimit, Spec.realRow, hstage k le_rfl, fun q h => hrow q h k le_rfl]
+  unfold Spec.realLimit
+  rw [hstage k le_rfl]
+  refine integral_congr_ae (ae_of_all _ fun h => ?_)
+  apply congrArg f
+  funext i
+  -- The common output-class mask selects the same coordinate of the two prefix rows.
+  change (if S.outputClass i = c then (S.freeze a).row ((S.freeze a).stage ρ k).coef (padHats h) k i else 0) =
+    (if S.outputClass i = c then (S.freeze b).row ((S.freeze b).stage ρ k).coef (padHats h) k i else 0)
+  rw [hstage k le_rfl, hrow _ _ k le_rfl]
 
 /-- ZMoment [A:47] uses the marginal of the same final hat law as ZMatMul. -/
 theorem alpha_eq_feedback_expect (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
@@ -158,7 +176,7 @@ theorem alpha_eq_feedback_expect (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0
         (F).row_congr (fun j hj l => (F).stage_coef_of_le ρ hb hj l) (fun _ _ => rfl)
       apply congrArg (S.ψ b μ)
       funext i
-      simp only [mask, Spec.feedbackRow, Spec.realRow, (F).row_castLE _ _ hb i, hcoef]
+      simp only [mask, Spec.feedbackRow, Spec.realRow, (F).row_castLE _ _ hb i, hcoef, Fin.val_castLE]
 
 /-- ZHat [A:333] uses the original fan-in in both orientations. -/
 theorem feedback_hat_cov (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c) (i j : Fin T) :
@@ -193,28 +211,28 @@ theorem feedback_dot_fit (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
     D k h = ∑ i : Fin k, if S.reverse k i then
       ((F).stage ρ k).coefVec F ρ k i * X (Fin.castLE k.isLt.le i) h else 0 := by
   let st := (F).stage ρ T
-  -- Restrict the final row to the step that appended coordinate k.
+  -- Read the appended coordinate using its inputs in the final row.
   have hrow : (F).row st.coef (padHats h) T k =
-      h k + ∑ i : Fin k, st.coef k i * st.input F k i (padHats h) := by
-    calc
-      _ = (F).row st.coef (padHats h) (k.val + 1) (Fin.last k.val) :=
-        (F).row_castLE st.coef (padHats h) k.isLt (Fin.last k.val)
-      _ = _ := by
-        simp only [Spec.row, Fin.snoc_last, Stage.input, padHats, dif_pos k.isLt]
+      padHats h k + ∑ i : Fin k, st.coef k i * (F).rowInput ((F).row st.coef (padHats h) T) i :=
+    TransposeBounds.row_entry F st.coef (padHats h) k.isLt
+  have hhat : padHats h k = h k := dite_eq_left k.isLt
   change (if (F).outputClass k = S.outputClass k then (F).row st.coef (padHats h) T k else 0) - h k = _
-  rw [if_pos (show (F).outputClass k = S.outputClass k from rfl), hrow, add_sub_cancel_left]
+  rw [if_pos (show (F).outputClass k = S.outputClass k from rfl), hrow, hhat, add_sub_cancel_left]
   refine Finset.sum_congr rfl fun i _ => ?_
   -- Later stages preserve the coefficients set by this step.
   have hc : st.coef k i = ((F).stage ρ k).coefVec F ρ k i := by
     calc
       _ = ((F).stage ρ (k.val + 1)).coef k i :=
         (F).stage_coef_of_le ρ k.isLt (Nat.lt_succ_self k.val) i
-      _ = _ := by simp only [(F).stage_succ_coef ρ k k i, if_pos rfl, dif_pos i.isLt]
+      _ = _ := by
+        rw [(F).stage_succ_coef ρ k k i, ite_eq_left rfl, dite_eq_left i.isLt]
   rw [hc]
   by_cases hi : S.reverse k i
-  · rw [if_pos hi, feedbackInput_eq_stage S ρ]
-    -- Both row lengths give the same input on the prefix ending at i.
-    rw [st.input_eq F i.isLt.le, st.input_eq F (i.isLt.trans k.isLt).le]
+  · rw [if_pos hi]
+    -- Embedding i into the final horizon preserves its instruction number.
+    apply congrArg (fun u : ℝ => ((F).stage ρ k).coefVec F ρ k i * u)
+    simpa only [Stage.input, Fin.val_castLE, st] using
+      (feedbackInput_eq_stage S ρ (Fin.castLE k.isLt.le i) h).symm
   · rw [if_neg hi, ((F).coefVec_normal ρ (P.freeze_pl _) hρ k.isLt).2 i hi, zero_mul]
 
 /-- The adjoint equation is normalized by input width divided by output width. -/
@@ -235,8 +253,11 @@ theorem feedback_dot_normal (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ
   have hi' : (F).reverse k i := hi
   have hG (j : Fin k) : ((F).stage ρ k).gram F k i j = if S.reverse k j then
       ∫ h, X (e i) h * X (e j) h ∂ν else 0 := by
-    simpa only [hi', true_and, hX] using
-      TransposeBounds.gram_eq F ρ (P.freeze_pl _) hρ k.isLt i j
+    have hg := TransposeBounds.gram_eq F ρ (P.freeze_pl _) hρ k.isLt i j
+    simp only [hi', true_and] at hg
+    -- The frozen reverse mask is the original mask, and the embedded indices have the same values.
+    simp only [hX, e, Fin.val_castLE]
+    exact hg
   have hpad (h : EuclideanSpace ℝ (Fin T)) : padHats h i = h (e i) :=
     dif_pos (i.isLt.trans k.isLt)
   have hb : ((F).stage ρ k).cross F k i = ∫ h, h (e i) * X k h ∂ν := by
@@ -246,14 +267,21 @@ theorem feedback_dot_normal (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ
     -- Pair the pointwise fit with the input at i and distribute over the history.
     _ = ∫ h, ∑ j : Fin k, w j * (X (e i) h * X (e j) h) ∂ν := by
       refine integral_congr_ae (ae_of_all _ fun h => ?_)
-      rw [feedback_dot_fit S ρ P hρ k h, mul_sum]
+      change X (e i) h * D k h = ∑ j : Fin k, w j * (X (e i) h * X (e j) h)
+      -- Move the reverse mask onto the coefficient before distributing the product.
+      have hfit : D k h = ∑ j : Fin k, w j * X (e j) h := by
+        simpa only [w, ite_mul, zero_mul, a, e] using feedback_dot_fit S ρ P hρ k h
+      rw [hfit, mul_sum]
       refine sum_congr rfl fun j _ => ?_
-      rw [mul_left_comm (w j) (X (e i) h) (X (e j) h)]
-      simp only [w, ite_mul, zero_mul, a]
+      exact mul_left_comm (X (e i) h) (w j) (X (e j) h)
+    -- Each pair of L² inputs has an integrable product, so the sum can leave the integral.
+    _ = ∑ j : Fin k, ∫ h, w j * (X (e i) h * X (e j) h) ∂ν :=
+      integral_finsetSum (f := fun j h => w j * (X (e i) h * X (e j) h)) univ
+        fun j _ => ((hm (e i)).integrable_mul (hm (e j))).const_mul (w j)
     _ = ∑ j : Fin k, ((F).stage ρ k).gram F k i j * a j := by
-      rw [integral_finsetSum univ fun j _ => ((hm (e i)).integrable_mul (hm (e j))).const_mul (w j)]
       refine sum_congr rfl fun j _ => ?_
-      rw [integral_const_mul, hG]
+      change (∫ h, w j * (X (e i) h * X (e j) h) ∂ν) = ((F).stage ρ k).gram F k i j * a j
+      rw [integral_const_mul, hG j]
       by_cases hj : S.reverse k j
       · simpa only [w, if_pos hj] using mul_comm (a j) (∫ h, X (e i) h * X (e j) h ∂ν)
       · simp only [w, if_neg hj, zero_mul]
@@ -288,7 +316,9 @@ theorem feedback_dot_unique (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ
       obtain ⟨_, _, hp⟩ := (F).exists_prefixPL_rowInput (P.freeze_pl _)
         ((F).stage ρ T).coef (le_refl T) hiT.le hiT
       refine (memLp_congr_ae (ae_of_all ν fun h => ?_)).mpr (hp.memLp_gaussian ν)
-      simpa only [x, if_pos hi] using feedbackInput_eq_stage S ρ (Fin.castLE k.isLt.le i) h
+      -- The prefix embedding selects instruction i in the final stage.
+      simpa only [x, if_pos hi, Stage.input, Fin.val_castLE] using
+        feedbackInput_eq_stage S ρ (Fin.castLE k.isLt.le i) h
     · simp only [x, if_neg hi]
       exact memLp_const (0 : ℝ)
   have hfit (c : Fin k → ℝ) : MemLp (fit c) 2 ν :=
@@ -298,7 +328,9 @@ theorem feedback_dot_unique (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ
   -- Subtract the two normal equations on each reverse input.
   have horth (i : Fin k) : (∫ h, x i h * err h ∂ν) = 0 := by
     simp only [err, mul_sub]
-    rw [integral_sub ((hx i).integrable_mul (hfit a)) ((hx i).integrable_mul (hfit b))]
+    -- Specify both pointwise products in the integral subtraction rule.
+    rw [integral_sub (f := fun h => x i h * fit a h) (g := fun h => x i h * fit b h)
+      ((hx i).integrable_mul (hfit a)) ((hx i).integrable_mul (hfit b))]
     apply sub_eq_zero.mpr
     change (∫ h, x i h * fit a h ∂ν) = ∫ h, x i h * fit b h ∂ν
     by_cases hi : S.reverse k i

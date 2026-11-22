@@ -40,7 +40,9 @@ private lemma inpV_signed {ro : Fin d → Bool} {scalarOdd : ℕ → Bool} {K k 
     · simpa [flipB, oddV, u.isLt] using hV l u
     · have hodd : oddV ro tr (d + (t : ℕ)) = tr t := by
         rw [oddV, dif_neg (by omega), Nat.add_sub_cancel_left]
-      simpa only [Fin.append_right, flipB_apply, Fin.val_natAdd, hodd] using hG l (Fin.castLE hb t)
+      -- The prefix cast preserves the instruction number that selects the sign.
+      simpa only [Fin.append_right, flipB_apply, Fin.val_natAdd, Fin.val_castLE, hodd] using
+        hG l (Fin.castLE hb t)
   -- Recompute each scalar from its signed predecessors on the same fixed history.
   have hm (b : ℕ) : b < k → momV ψ V' G' b = pm (scalarOdd b) * momV ψ V G b := by
     induction b using Nat.strong_induction_on with
@@ -117,8 +119,12 @@ theorem ivLaw_readout_reflection (ro : Fin d → Bool) (hμ : ∀ i, ro i = true
   let reflect (u : Fin d → ℝ) (i : Fin d) := if ro i then -u i else u i
   let affine (u : Fin d → ℝ) := μ + CFC.sqrt S *ᵥ u
   have hstd : MeasurePreserving reflect (stdPi d) (stdPi d) := by
-    simpa [reflect, flipA] using
-      flipA_measurePreserving (univ.filter fun i : Fin d => ro i = true)
+    -- Membership in the flipped coordinates is exactly the readout flag.
+    have hflip : reflect = flipA (univ.filter fun i : Fin d => ro i = true) := by
+      funext u i
+      simp only [reflect, flipA, Finset.mem_filter, Finset.mem_univ, true_and]
+    rw [hflip]
+    exact flipA_measurePreserving _
   have ha : Measurable affine := measurable_mulVec_add μ (CFC.sqrt S)
   -- At the empty program prefix, the encoded row is exactly the affine input row.
   have hcomm : reflect ∘ affine = affine ∘ reflect := by
@@ -187,7 +193,12 @@ theorem momLimV_eq_row_expect (hφ : JointPLV φ) (hψ : JointPLV ψ) {b : ℕ} 
   -- Decoding the restricted row gives the prefix of the decoded row.
   apply integral_congr_ae
   refine Filter.Eventually.of_forall fun ξ => ?_
-  rw [encPsi_add, hm, encRow_castLE]
+  let u : Fin (d + K) → ℝ := GenX.zG (encMat mat d) (encTr tr d) (encSig σ d)
+    (encPhi μ A φ) (d + K) (thetaV mat tr σ φ ψ μ A K (d + K)) ξ
+  -- Evaluate both integrands at ξ before rewriting the encoded moment.
+  change encPsi μ A ψ (d + b) m (fun c => u (Fin.castLE hle c)) =
+    ψ b (fun t => α t) (fun c => encRow μ A u K (Fin.castLE hle c))
+  rw [encPsi_add μ A ψ b m _, hm, encRow_castLE μ A u hle]
 
 private theorem inpV_from_full_row (k : Fin K) {n : ℕ} (V : Fin n → Fin d → ℝ)
     (W : Idx M n → ℝ) (j : Fin n) :
@@ -202,7 +213,8 @@ private theorem inpV_from_full_row (k : Fin K) {n : ℕ} (V : Fin n → Fin d �
     | base => rfl
     | succ b hb ih =>
       change gvarsV mat tr σ φ ψ n V (b + 1) W l (Fin.castSucc (Fin.castLE hb r)) = _
-      rw [gvarsV, Fin.snoc_castSucc]
+      -- Evaluate the successor row at W and l before reading its old coordinate.
+      simp only [gvarsV, Fin.snoc_castSucc]
       exact ih
   -- Each moment reads only earlier moments and the corresponding prefix of the row.
   have moments : ∀ b, b ≤ k.val → momV ψ V (G K) b = momV ψ V (G k) b := by
@@ -237,7 +249,9 @@ theorem opposite_output_input_zero (ro : Fin d → Bool) (hμ : ∀ i, ro i = tr
   have hinput : GenX.Plx (fun w : Fin (K + (d + K)) → ℝ =>
       φ k (fun b => w (Fin.castAdd (d + K) (Fin.castLE k.isLt.le b)))
         (rowPrefix k.isLt.le (fun c => w (Fin.natAdd K c)))) := by
-    simpa only [idx, rowPrefix, Fin.append_left, Fin.append_right] using hslice
+    -- Expose the constant LocPL parameter and the coordinate projection in the prefix.
+    delta GenX.Plx rowPrefix
+    simpa only [idx, Fin.append_left, Fin.append_right] using hslice
   have hf : GenX.Plx (fun w : Fin (K + (d + K)) → ℝ =>
       f (fun b => w (Fin.castAdd (d + K) b)) (fun c => w (Fin.natAdd K c))) :=
     (GenX.plx_coord (Fin.natAdd K (Fin.natAdd d i))).mul ((GenX.plx_const (σ k)).mul hinput)
@@ -339,7 +353,10 @@ theorem output_eq_hat_of_orthogonal (hφ : JointPLV φ)
           (hz ⟨r, hrK⟩ ⟨s, hs⟩ hrs hm htr).symm
         _ = _ := integral_congr_ae (Eventually.of_forall fun η => congrArg₂ (· * ·)
           (ih r hrs hrK η) (encoded_xStar_eq mat tr σ φ ψ μ S K ⟨s, hs⟩ η).symm)) ξ
-    exact (hread ⟨s, hs⟩ ξ).trans (by simpa only [zero_mul, ite_self, Finset.sum_const_zero, add_zero] using hout)
+    refine (hread ⟨s, hs⟩ ξ).trans ?_
+    -- The encoded output index is d + s, and every term of the zero fit vanishes.
+    simpa only [Fin.natAdd_mk, thetaV, outputHat, Fin.val_mk, zero_mul, ite_self,
+      Finset.sum_const_zero, add_zero] using hout
 
 /-- The covariance cases of eqn:selfParamExtendedMuSigma [F:316-331] in the user's row coordinates. -/
 structure ExtendedCovariance (a : ℕ → ℝ) (cov : Matrix (Fin (d + K)) (Fin (d + K)) ℝ) : Prop where
@@ -414,8 +431,13 @@ theorem extendedCovariance_of_output_hats (hS : S.PosSemidef) (hφ : JointPLV φ
   have hentry (a b : Fin (d + K)) :
       (∫ ξ, (Z ξ a - m a) * (Z ξ b - m b) ∂(stdPi (d + K))) = cov a b := by
     let f (u : Fin (d + K) → ℝ) := (u a - m a) * (u b - m b)
-    have hf : Measurable f :=
-      ((measurable_pi_apply a).sub_const (m a)).mul ((measurable_pi_apply b).sub_const (m b))
+    have hf : Measurable f := by
+      -- Use pointwise multiplication of the two centered coordinate functions.
+      change Measurable ((fun u : Fin (d + K) → ℝ => u a - m a) *
+        (fun u : Fin (d + K) → ℝ => u b - m b))
+      apply Measurable.mul
+      · exact (measurable_pi_apply a).sub_const (m a)
+      · exact (measurable_pi_apply b).sub_const (m b)
     calc
       _ = ∫ u, f u ∂(ivRow m cov) := hlaw.integral_comp hf.aestronglyMeasurable
       _ = ∫ ξ, (CFC.sqrt cov *ᵥ ξ) a * (CFC.sqrt cov *ᵥ ξ) b ∂(stdPi (d + K)) := by

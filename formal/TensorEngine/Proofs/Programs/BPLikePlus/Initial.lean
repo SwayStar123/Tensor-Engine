@@ -94,7 +94,8 @@ private theorem seed_sum_law (n : ℕ) (hn : 0 < n) :
   refine ⟨by fun_prop, ?_⟩
   have hm := Stab.map_sum_gaussian (fun _ : Fin n => 1 / Real.sqrt (n : ℝ))
   rw [hv, Real.toNNReal_one] at hm
-  simpa only [Finset.sum_mul] using hm
+  -- Distribute the common scale under the sum in the finite Gaussian product.
+  simpa only [stdG, Finset.sum_mul] using hm
 
 /-- The orthonormal seed row sums and all untouched entries have their full product law. -/
 theorem fresh_class_seed_law (N : C → ℕ) (hN : ∀ c, 0 < N c) :
@@ -153,21 +154,30 @@ theorem fresh_class_seed_law (N : C → ℕ) (hN : ∀ c, 0 < N c) :
       E.rawRows N W = gather (fun p => W (entry (.inl p))) := by
     funext c j i
     let s : Fin D := E.slot ⟨c, i⟩
-    change execute E.encoded N W D s j =
+    let U : WIdx E.encoded N → ℝ := W
+    let G := execute E.encoded N U s.val
+    change execute E.encoded N U D s j =
       (∑ l : Fin (width c i), W ⟨label c i, row c j i, l⟩) * (1 / Real.sqrt (width c i))
-    rw [execute_at]
-    have hx (l : ℕ) : input E.encoded N (execute E.encoded N W s.val) l = 1 := by
+    have hx (l : ℕ) : input E.encoded N G l = 1 := by
       simp only [input, encoded, body, if_pos s.isLt, mul_one]
     have htr : E.encoded.tr s.val = false := E.forward s
     have hj : j.val < N (E.encoded.target (E.encoded.mat s.val)) := (row c j i).isLt
     calc
-      _ = (∑ l, matrix E.encoded W (E.encoded.mat s.val) ⟨j.val, hj⟩ l) *
+      -- Evaluate the vector identity at the requested row coordinate.
+      execute E.encoded N U D s j = next E.encoded N U G j :=
+        congrFun (execute_at E.encoded N U s) j.val
+      _ = (∑ l, matrix E.encoded U (E.encoded.mat s.val) ⟨j.val, hj⟩ l) *
           factor E.encoded N (E.encoded.mat s.val) := by
         simp only [next, htr, Bool.false_eq_true, if_false, eg, dif_pos hj, Ops.linear_apply, hx, mul_one]
       _ = _ := rfl
   simp_rw [hraw]
-  exact ((hrows.prod (MeasurePreserving.id (stdG Rest))).comp
-    (measurePreserving_sumPiEquivProdPi (fun _ : Entries ⊕ Rest => gaussianReal 0 1))).comp hentries
+  -- Split the independent entries before applying the row sums to the seed block.
+  have hsplit := measurePreserving_sumPiEquivProdPi (X := fun _ : Entries ⊕ Rest => ℝ)
+    (fun _ => gaussianReal 0 1)
+  -- Expose the finite Gaussian products for the SFinite instances in MeasurePreserving.prod.
+  unfold stdG at hentries hrows
+  have hprod := hrows.prod (MeasurePreserving.id (Measure.pi fun _ : Rest => gaussianReal 0 1))
+  exact hprod.comp (hsplit.comp hentries)
 
 end ClassSeeds
 
