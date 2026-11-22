@@ -484,9 +484,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   CLT by its Gaussian rows, which the lineage does not certify.
   - Under-stated (pre-existing, O16 axes re-review): two maps applied along an axis c their input carries, over a
     fixed side, contracted over c (`Linear.lineage` lays the weight's entries as distinct along c, but E[T_c T_c'] =
-    σ⁴ E[(x_c·x_c')²]): 0 vs +0.45. Over-stated by `product_coherence`: shifted overlapping slices (0 → ½, executed
-    0; a pair's terms need only one entry the other does not read) and operands scaled by an even copy (the read-once
-    guard takes any omitted source for a joint flip). xfail regressions in `tests/test_lineage.py`.
+    σ⁴ E[(x_c·x_c')²]): 0 vs +0.45. Over-stated by `product_coherence`: operands scaled by an even copy (the read-once
+    guard takes any omitted source for a joint flip). xfail regression in `tests/test_lineage.py`.
   - A read through a fixed number of width sums (`lineage.diluted`) is still a same-coordinate meeting for
     `correlated_operands`: `first · k` of a query read from an attention over k refuses its first-step constant
     (correlation O(n^-1/2)). The dilution's non-saturating premise is stated (`DILUTED_READS`), not derived: the
@@ -588,7 +587,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/tp_calculator.md`
   - Exact-zero certificate in the TP limit for copy exchangeability and identically zero derivatives: mHC's
     `S_res`/`W_res` gradients over identical copies and attnres's one-entry depth read cancel above a floor, so they
-    are refused (`Series.floor`), not decided; `onset.block_null` already derives them.
+    are refused (`Series.floor`), not decided; `onset.block_null` already derives them. #283's eps puts that floor in Adam's step
+    window, so zero-bias mHC is undetermined after B@0's first change (`test_hyper_residual_limit_refuses_only_...`).
   - Floor open items: `smooth` sets a Taylor floor for a map whose higher derivatives vanish identically unless it is
     declared `linear` (over-conservative); a forward rounding residue of an exact real cancellation reads as a decided
     order (pre-existing); Adam/Muon read entrywise: an entry whose leading gradient coefficient is exactly zero while a

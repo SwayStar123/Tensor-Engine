@@ -442,7 +442,7 @@ before they are relied on.
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
     step past the first is gated untrimmed). A copy deviation not converging in 200 sweeps unsettles the derivation. The
-    fuzzer's calibration band is 0.23: the AttnRes case's narrowed deviations entered its null, not a measurement; re-selection is unstable (0.32 / 0.16, findings 2026-11-17)
+    fuzzer's calibration band is 0.18, its over band 0.13: re-selected identically on Linux and the Windows reference machine (findings log 2026-11-22)
     (findings log 2026-11-04 'Most named conformance opt-outs were seed noise'; 2026-11-05 'Three standard errors...'; 2026-11-06 the three entries on held selections, copy deviations and the fuzzer band).
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
@@ -677,6 +677,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The fuzzer's stored bands went stale with engine changes: re-pinned to the calibrated 0.18 / 0.13](findings_log.md#2026-11-22--the-fuzzers-stored-bands-went-stale-with-engine-changes-re-pinned-to-the-calibrated-018--013)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)
 - [A bias before training-mode BatchNorm got coefficients (blind test P157, cnn)](findings_log.md#2026-11-21--a-bias-before-training-mode-batchnorm-got-coefficients-blind-test-p157-cnn)

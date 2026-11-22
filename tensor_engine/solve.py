@@ -718,6 +718,7 @@ class _LPContext(_Channels):
         self.term_rows: dict[int, Var] = {}    # the index in `rows` of each term row, and its variable
         self.pieces: dict[Var, tuple] = {}     # each exact minimum's rows below its two pieces (`minimum`)
         self.minimum_rows = self.rows          # where `minimum` puts its rows (the main build's, in a scratch run)
+        self.feeds = self.rows                 # the rows its terms bound (the main build's, in an attained re-run)
         # for the op being built: its operands (None outside its forward rule's first call), and the inputs its rule
         # reads against an O(1) scale of its own (`rules._regime`)
         self.operands: tuple[Tensor, ...] | None = None
@@ -1369,10 +1370,10 @@ def _attained_change(graph, op, xs, change, live, frozen, partial, carried, upda
 
     def run() -> dict:
         scratch = _LPContext(a, known)
-        # its terms feed only the desiderata, whose `_term_splits` hold what they read negatively: its `held` is not
-        # kept
+        # its `held` is not kept: the main build ran the same rule on the upper-bound variables
         scratch.divisors, scratch.minimums, scratch.pieces = ctx.divisors, dict(ctx.minimums), dict(ctx.pieces)
         scratch.minimum_rows = []
+        scratch.feeds = ctx.rows               # `RowLog.keep`
         if exact is not None:
             scratch.exact = {t.name: exact[t] for t in op.inputs}
         runs.append(scratch)
@@ -2264,8 +2265,8 @@ class RowSource(NamedTuple):
 class RowLog:
     """The provenance of the LP rows `build` emits while a `row_log` is live, by build (the id of its rows): per row
     the op and phase ("forward" or a change channel) of the rule call running, else of the last top-level one, and its
-    `RowSource`; per (id(op), phase) the records ``call(op, direction, xs, dxs, p, ctx)`` makes of the main context's
-    rule calls (each carrying its ``ctx``); and the build's exact-minimum pieces."""
+    `RowSource`; per (id(op), phase) the records ``call(op, direction, xs, dxs, p, ctx)`` makes of the rule calls whose
+    terms the build's rows bound (each carrying its ``ctx``); and the build's exact-minimum pieces."""
 
     def __init__(self, call: Callable):
         self.call = call
@@ -2304,11 +2305,11 @@ class RowLog:
                 self.op, self.phase = outer[:2]
 
     def keep(self, built: Build) -> None:
-        """The build's log: only its main context's rows and calls (a scratch context's are no LP rows' source)."""
+        """The build's log: only its main context's rows, and the calls whose terms they bound (`_LPContext.feeds`)."""
         rows = built.rows
         sources = [(op, phase, source) for op, phase, ctx, source in self.rows if ctx.rows is rows]
         calls = {key: kept for key, records in self.calls.items()
-                 if (kept := [record for record in records if record.ctx.rows is rows])}
+                 if (kept := [record for record in records if record.ctx.feeds is rows])}
         self.builds[id(rows)] = (rows, sources, calls, dict(built.pieces))
 
     def extended(self, rows: list, base: list) -> None:

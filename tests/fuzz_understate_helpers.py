@@ -30,7 +30,7 @@ KNOWN_OPS = {
 }
 
 # Find witness seeds with `python -m experiments.fuzz.controls --plant NAME --seeds lo:hi --out DIR`.
-PLANT_SEEDS = {"copy_axis_clt": 64, "broadcast_bias": 234, "fixed_norm_of_copies": 2186, "data_mean_clt": 386}
+PLANT_SEEDS = {"copy_axis_clt": 64, "broadcast_bias": 1028, "fixed_norm_of_copies": 2186, "data_mean_clt": 386}
 
 
 def hunted_records(out, seeds, generator, plant=None, workers=1):

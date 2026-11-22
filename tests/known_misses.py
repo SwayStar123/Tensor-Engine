@@ -346,9 +346,6 @@ MISSES: tuple[Miss, ...] = (
          "`Linear.lineage` lays one weight's entries as distinct along an axis its input carries, but "
          "E[T_c T_c'] = sigma^4 E[(x_c . x_c')^2] > 0: under-stated",
          "todo 'Copy-axis coherence, over-stated' (under-stated, O16 axes re-review)"),
-    Miss("lineage growth", "_shifted_slices", "growth exponent 0 executed vs derived 1/2 (band 0.15)",
-         "`provenance.product_coherence` requires no two terms to share a source entry; a pair's terms need only one "
-         "entry the other does not read: over-stated", "todo 'Copy-axis coherence, over-stated'"),
     Miss("lineage growth", "_even_scaled", "growth exponent -0.35 executed vs derived 1/2 (band 0.15)",
          "`provenance.product_coherence`'s read-once guard takes an even factor for a joint flip: over-stated",
          "todo 'Copy-axis coherence, over-stated'"),

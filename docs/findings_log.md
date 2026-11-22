@@ -3,6 +3,12 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-22 — The fuzzer's stored bands went stale with engine changes: re-pinned to the calibrated 0.18 / 0.13
+
+`gate.calibrate` / `understate.reselect` select the two-sided band 0.18 (stored 0.23) and the over band 0.13 (stored
+0.19) on master 3e44c256d, identically on the Linux VM and the Windows reference machine (#389), so not platform
+numerics. Both are tighter; the held-out false-positive tests check α = 0.05 at the new bands.
+
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's
@@ -79,6 +85,14 @@ spectral norm like n^0.24-0.41). Fixed:
 - Consequence: where a trace has more tokens per step than its widths (the release models at 1024 or more), every
   rank-reading optimizer's hidden rows take the fixed-rank limit, the full-rank regime only below the reported
   crossover (about tokens / width). AdamW, Muon and Moonlight read no rank: their rules, the demos', are unchanged.
+## 2026-11-21 — A source each term shares with boundedly many others keeps a product sum CLT
+
+Odd mean-zero terms each correlated with boundedly many others sum at the CLT size. `product_coherence` dropped every
+source two terms read one entry of, so rope's paired pieces (0d33e8120) made q·k over a growing head dim coherent and
+the corpus rope models lost their `vanishing` lint finding; shifted overlapping slices were over-stated the same way.
+`lineage.bounded_along` keeps such sources (backstop of 3e44c256d). Same run: #283's eps (the run's smallest gradient)
+damps no zero-init adapter step, reads mHC's init copy defect, and puts the TP limit's unproved block-0 zero inside
+Adam's step window; the tests were restated to the derivation.
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 
