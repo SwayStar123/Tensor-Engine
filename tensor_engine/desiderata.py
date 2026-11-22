@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, witness
+from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
 from .errors import CaseSplitLimitError
 
 
@@ -183,26 +183,33 @@ class SearchRows:
     def __init__(self, rows, choices, index, weights):
         self.rows, self.choices = rows, choices
         self.index, self.weights = index, weights
-        self._entries = {}
+        self._standalone_entries = {}
+        self._derive_entries = {}
         self._groups = None
 
-    def _remember(self, d, exprs, entries):
+    def _projection_cache(self):
         from .solve import _solve_memo
+        if freed() or sweeping():
+            return {}
+        return self._standalone_entries if _solve_memo.get() is None else self._derive_entries
+
+    def _remember(self, cache, d, exprs, entries):
         # Semantic envelope comparisons in the derive memo can charge a normal-form search on every lookup.
-        if not freed() and (_solve_memo.get() is None or all(is_mono(expr.const) for expr in exprs)):
-            self._entries[d] = entries
+        if cache is self._standalone_entries or (cache is self._derive_entries and all(is_mono(e.const) for e in exprs)):
+            cache[d] = entries
         return entries
 
     def alternatives(self, remaining):
         from .solve import _row_entries
-        options = {d: self._entries.get(d) for d in remaining}
+        cache = self._projection_cache()
+        options = {d: cache.get(d) for d in remaining}
         missing = [d for d, entries in options.items() if entries is None]
         if missing:
             entries = iter(_row_entries([expr for d in missing for expr in self.choices[d].alternatives],
                                         self.index, self.weights))
             for d in missing:
                 exprs = self.choices[d].alternatives
-                options[d] = self._remember(d, exprs, [next(entries) for _ in exprs])
+                options[d] = self._remember(cache, d, exprs, [next(entries) for _ in exprs])
         return options
 
     def groups_left(self, alternatives):
@@ -222,11 +229,12 @@ class SearchRows:
 
     def entries_at(self, path):
         from .solve import _row_entries
-        base = self._entries.get(None)
+        cache = self._projection_cache()
+        base = cache.get(None)
         if base is None:
             exprs = [expr for expr, _ in self.rows]
-            base = self._remember(None, exprs, _row_entries(exprs, self.index, self.weights))
-        return base + [self._entries[d][k] if d in self._entries else
+            base = self._remember(cache, None, exprs, _row_entries(exprs, self.index, self.weights))
+        return base + [cache[d][k] if d in cache else
                        _row_entries([self.choices[d].alternatives[k]], self.index, self.weights)[0] for d, k in path]
 
     def children(self, path, remaining, chosen):

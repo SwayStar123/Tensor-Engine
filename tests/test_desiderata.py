@@ -1214,6 +1214,7 @@ def test_cached_alternatives_still_charge_semantic_envelope_comparisons():
     # max(w, d) and w + d agree on the coordinate rays (same hash) and differ on the diagonal.
     exprs = tuple(Affine(const) for const in (Envelope(((w,), (d,))), Envelope(((w + d,),))))
     projected = desiderata_module.SearchRows([], [solve.Desideratum("non_lazy", exprs, "choice")], {}, {"width": F(1)})
+    projected.alternatives([0])  # a standalone projection does not perform the derive memo's comparisons
     token = solve._solve_memo.set({})
     try:
         projected.alternatives([0])
@@ -1224,16 +1225,24 @@ def test_cached_alternatives_still_charge_semantic_envelope_comparisons():
 
 
 def test_free_axis_alternatives_use_ordinary_projection():
-    from tensor_engine.exponents import NotUniform, free, unswept
+    from tensor_engine.exponents import NotUniform, free, swept, unswept
     choice = solve.Desideratum("non_lazy", (_alt({A: 1}, 1), _alt({A: -1}, -1)), "two alternatives")
-    projected = desiderata_module.SearchRows([], [choice], {A: 0}, {"width": F(1)})
+    rows = [(Affine(Mono.of(depth=-1)), "base")]
+    path = [(0, 0)]
+    projected = desiderata_module.SearchRows(rows, [choice], {A: 0}, {"width": F(1), "depth": F(1)})
     token = solve._solve_memo.set({})
     try:
+        with free({"width"}), unswept({"width"}):  # projection is allowed here, but the scale's type is still guarded
+            assert [row for _, row in projected.alternatives([0])[0]] == [({0: 1}, 1), ({0: -1}, -1)]
+        projected.alternatives([0])
+        assert [row for _, row in projected.entries_at(path)] == [({}, 1), ({0: 1}, 1)]
         with free({"width"}):
-            with unswept({"width"}):  # projection is allowed here, but the scale's type is still guarded
-                assert [row for _, row in projected.alternatives([0])[0]] == [({0: 1}, 1), ({0: -1}, -1)]
             with pytest.raises(NotUniform, match="a read of"):
                 projected.alternatives([0])
+            with pytest.raises(NotUniform, match="a read of"):
+                projected.entries_at(path)
+        with swept({"depth"}), pytest.raises(NotUniform, match="a read of"):
+            projected.entries_at([])
     finally:
         solve._solve_memo.reset(token)
 
