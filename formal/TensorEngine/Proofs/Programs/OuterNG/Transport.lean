@@ -98,7 +98,23 @@ theorem transport_of_tests {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
       CvI I μ (fun n ω => (∑ i, f (R n ω i)) / n) (∫ ξ, f (Z ξ) ∂stdPi b))
     {q : ℝ} (hq : 1 ≤ q) :
     TransportConvergence I μ (fun n ω => wasserstein q (empiricalLaw (R n ω)) ((stdPi b).map Z)) := by
-  sorry
+  intro ε hε
+  obtain ⟨t, f, δ, hδ, hf, hdetect⟩ := finite_transport_tests hZ hq hε
+  let bad (a : Fin t) (n : ℕ) : Set (Ω n) :=
+    {ω | δ ≤ |(∑ i, f a (R n ω i)) / n - ∫ ξ, f a (Z ξ) ∂stdPi b|}
+  have hsum : I (fun n => ∑ a, μ n (bad a n)) :=
+    hI.finset_sum Finset.univ (fun a _ => h (f a) (hf a) δ hδ)
+  refine hI.mono_eventually (fun _ => prob_le_one) ?_ hsum
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  have hsub : {ω | ENNReal.ofReal ε ≤ wasserstein q (empiricalLaw (R n ω)) ((stdPi b).map Z)}
+      ⊆ ⋃ a, bad a n := by
+    intro ω hω
+    obtain ⟨a, ha⟩ := hdetect n hn (R n ω) hω
+    exact Set.mem_iUnion_of_mem a ha
+  calc
+    _ ≤ μ n (⋃ a, bad a n) := measure_mono hsub
+    _ ≤ ∑' a, μ n (bad a n) := measure_iUnion_le _
+    _ = ∑ a, μ n (bad a n) := by rw [tsum_fintype]
 
 /-- P73 (7) on a shared space needs only countably many finite test lists. -/
 theorem transport_ae_of_tests {S : Type*} [MeasurableSpace S] {μ : Measure S} {j b : ℕ}
@@ -108,7 +124,40 @@ theorem transport_ae_of_tests {S : Type*} [MeasurableSpace S] {μ : Measure S} {
       (fun n => (∑ i, f (R n ω i)) / n) atTop (𝓝 (∫ ξ, f (Z ξ) ∂stdPi b))) :
     ∀ᵐ ω ∂μ, ∀ q : ℝ, 1 ≤ q → Tendsto (fun n => wasserstein q (empiricalLaw (R n ω)) ((stdPi b).map Z))
       atTop (𝓝 0) := by
-  sorry
+  let ε (k : ℕ) : ℝ := 1 / ((k : ℝ) + 1)
+  have hsmall (m k : ℕ) : ∀ᵐ ω ∂μ, ∀ᶠ n in atTop,
+      wasserstein ((m : ℝ) + 1) (empiricalLaw (R n ω)) ((stdPi b).map Z) < ENNReal.ofReal (ε k) := by
+    have hm : (1 : ℝ) ≤ (m : ℝ) + 1 := le_add_of_nonneg_left (Nat.cast_nonneg m)
+    have hk : 0 < ε k := by
+      dsimp only [ε]
+      positivity
+    obtain ⟨t, f, δ, hδ, hf, hdetect⟩ := finite_transport_tests hZ hm hk
+    have htests : ∀ᵐ ω ∂μ, ∀ a : Fin t, ∀ᶠ n in atTop,
+        |(∑ i, f a (R n ω i)) / n - ∫ ξ, f a (Z ξ) ∂stdPi b| < δ := by
+      refine ae_all_iff.2 fun a => ?_
+      filter_upwards [h (f a) (hf a)] with ω hω
+      simpa only [Real.dist_eq] using Metric.tendsto_nhds.1 hω δ hδ
+    filter_upwards [htests] with ω hω
+    filter_upwards [eventually_gt_atTop (0 : ℕ), eventually_all.2 hω] with n hn hgood
+    exact lt_of_not_ge fun hbad => by
+      obtain ⟨a, ha⟩ := hdetect n hn (R n ω) hbad
+      exact (not_le_of_gt (hgood a)) ha
+  filter_upwards [ae_all_iff.2 fun m => ae_all_iff.2 (hsmall m)] with ω hω
+  intro q hq
+  obtain ⟨m, hm⟩ := exists_nat_ge q
+  have hqm : q ≤ (m : ℝ) + 1 := hm.trans (le_add_of_nonneg_right zero_le_one)
+  rw [ENNReal.tendsto_nhds_zero]
+  intro η hη
+  obtain ⟨r, -, hr, hrη⟩ := ENNReal.lt_iff_exists_real_btwn.1 hη
+  obtain ⟨k, hk⟩ := exists_nat_one_div_lt (ENNReal.ofReal_pos.1 hr)
+  filter_upwards [hω m k] with n hn
+  calc
+    wasserstein q (empiricalLaw (R n ω)) ((stdPi b).map Z) ≤
+        wasserstein ((m : ℝ) + 1) (empiricalLaw (R n ω)) ((stdPi b).map Z) :=
+      wasserstein_mono_order _ _ hq hqm
+    _ ≤ ENNReal.ofReal (ε k) := hn.le
+    _ ≤ ENNReal.ofReal r := ENNReal.ofReal_le_ofReal hk.le
+    _ ≤ η := hrη.le
 
 variable {M V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ)
 
