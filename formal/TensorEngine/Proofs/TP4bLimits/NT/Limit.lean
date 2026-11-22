@@ -1,7 +1,9 @@
 import TensorEngine.Proofs.TP4bLimits.NT.Kets
 import TensorEngine.Proofs.Limits.PLn
 import TensorEngine.Proofs.Programs.OuterAS.Master
+import TensorEngine.OpsReal
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
+import Mathlib.MeasureTheory.Integral.Prod
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped BigOperators
@@ -163,13 +165,178 @@ theorem nt_transport (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Rout
   transport_of_contractions φ ξ R hs Z hZ f₀ hf T
     (fun s _ χ a l => contraction_ae φ ξ R hs 1 s χ ((0 : Fin 1),a) l Z hZ)
 
+/-- A pseudo-Lipschitz coordinate map is continuous. -/
+private theorem continuous_plx {k : ℕ} {f : Rows k → ℝ} (hf : Blocks.PLx f) : Continuous f := by
+  obtain ⟨L, p, hf⟩ := hf
+  exact hf.continuous
+
+/-- The forward and reverse passes preserve continuity along plain training. -/
+private theorem continuous_nt_output {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (t : ℕ) :
+    Continuous (fun z : Draw H d n => output φ ξ R t z) := by
+  have hφ := hs.diff.continuous
+  have hderiv : Continuous (deriv φ) := by
+    have hconst : Continuous (fun x : ℝ => fun _ : Fin 1 => x) :=
+      continuous_pi_iff.2 fun _ => continuous_id
+    exact (continuous_plx hs.derivative).comp hconst
+  have hpre : ∀ k a i, Continuous (fun W : Weights H d n => preact φ ξ W k a i) := by
+    intro k
+    induction k with
+    | zero =>
+        intro a i
+        simp only [preact, Ops.linear_apply, mul_one]
+        exact continuous_finsetSum _ fun j _ =>
+          (continuous_apply (Edge.input i j)).mul continuous_const
+    | succ k ih =>
+        intro a i
+        by_cases hk : k < H
+        · simp only [preact, dif_pos hk, Ops.linear_apply, mul_one]
+          exact continuous_finsetSum _ fun j _ =>
+            (continuous_apply (Edge.middle ⟨k, hk⟩ i j)).mul (hφ.comp (ih a j))
+        · simpa only [preact, dif_neg hk, Pi.zero_apply] using
+            (continuous_const : Continuous (fun _ : Weights H d n => (0 : ℝ)))
+  have hlogits : Continuous (logits φ ξ : Weights H d n → Rows B) := by
+    refine continuous_pi_iff.2 fun a => ?_
+    simp only [logits, Ops.linear_apply, mul_one]
+    exact continuous_finsetSum _ fun j _ =>
+      (continuous_apply (Edge.output j)).mul (hφ.comp (hpre H a j))
+  have hup : ∀ k a i, Continuous (fun W : Weights H d n => upstream φ ξ W k a i) := by
+    intro k
+    induction k with
+    | zero =>
+        intro a i
+        exact continuous_apply (Edge.output i)
+    | succ k ih =>
+        intro a i
+        by_cases hk : k < H
+        · simp only [upstream, dif_pos hk, Ops.linearT, Ops.dot, Ops.sumFin_eq_sum, mul_one]
+          exact continuous_finsetSum _ fun j _ =>
+            ((ih a j).mul (hderiv.comp (hpre (H-k) a j))).mul
+              (continuous_apply (Edge.middle ⟨H-1-k, by omega⟩ j i))
+        · simpa only [upstream, dif_neg hk, Pi.zero_apply] using
+            (continuous_const : Continuous (fun _ : Weights H d n => (0 : ℝ)))
+  have hjac (a : Fin B) (e : Edge H d n) :
+      Continuous (fun W : Weights H d n => jacobian φ ξ W a e) := by
+    have hsens (k : ℕ) (i : Fin n) :
+        Continuous (fun W : Weights H d n => sensitivity φ ξ W k a i) :=
+      (hup (H-k) a i).mul (hderiv.comp (hpre k a i))
+    cases e with
+    | input i j => exact (hsens 0 i).mul continuous_const
+    | middle k i j => exact (hsens (k.val+1) i).mul (hφ.comp (hpre k.val a j))
+    | output j => exact hφ.comp (hpre H a j)
+  let p := AbcdParam.ntp (H+1)
+  have hinput (s : ℕ) (e : Edge H d n) :
+      Continuous (fun W : Weights H d n => optimizerInput p φ ξ R s W e) := by
+    unfold optimizerInput
+    exact continuous_const.mul (continuous_finsetSum _ fun a _ =>
+      ((continuous_plx (hs.signals s a)).comp hlogits).mul (hjac a e))
+  have hinit : Continuous (initial p : Draw H d n → Weights H d n) := by
+    refine continuous_pi_iff.2 fun e => ?_
+    unfold initial
+    apply continuous_const.mul
+    cases e with
+    | input i j =>
+        exact (continuous_apply j.castSucc).comp ((continuous_apply i).comp continuous_fst)
+    | middle k i j => exact (continuous_apply (k, i, j)).comp continuous_snd
+    | output j =>
+        exact (continuous_apply (Fin.last d)).comp ((continuous_apply j).comp continuous_fst)
+  have hhist : ∀ s (u : Fin (s+1)),
+      Continuous (fun z : Draw H d n => history p φ ξ R 0 (plain H d) z s u) := by
+    intro s
+    induction s with
+    | zero =>
+        intro u
+        exact hinit
+    | succ s ih =>
+        intro u
+        refine Fin.lastCases ?_ (fun v => ?_) u
+        · refine continuous_pi_iff.2 fun e => ?_
+          have hupdate : Continuous (fun z : Draw H d n =>
+              rawUpdate p φ ξ R s (history p φ ξ R 0 (plain H d) z s) e) :=
+            (continuous_plx (hs.optimizer e.layer s)).comp
+              (continuous_pi_iff.2 fun v => (hinput v.val e).comp (ih v))
+          simpa only [history, Fin.snoc_last, sub_zero, one_mul, plain, div_one] using
+            ((continuous_apply e).comp (ih (Fin.last s))).sub
+              (continuous_const.mul hupdate :
+                Continuous (fun z : Draw H d n =>
+                  (R.η * (n : ℝ) ^ (-(p.a e.layer + p.c e.layer))) *
+                    rawUpdate p φ ξ R s (history p φ ξ R 0 (plain H d) z s) e))
+        · simpa only [history, Fin.snoc_castSucc] using ih v
+  exact hlogits.comp (hhist t (Fin.last t))
+
+/-- The tangent law has finite mass, including the fixed input counting factor. -/
+private theorem tangent_isFiniteMeasure (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (l : Layer H) :
+    IsFiniteMeasure (tangent H 0 φ ξ 1 l) := by
+  letI hnormal : ∀ K : Matrix (Site 0 B) (Site 0 B) ℝ, IsFiniteMeasure (normal K) :=
+    fun K => (multivariateGaussian 0 K).isFiniteMeasure_map WithLp.ofLp
+  letI hpre : ∀ k : ℕ, IsFiniteMeasure (preLaw 0 φ ξ 1 k) := by
+    intro k
+    cases k <;> simp only [preLaw] <;> infer_instance
+  letI hback : ∀ k : ℕ, IsFiniteMeasure (backLaw H 0 φ ξ 1 k) := by
+    intro k
+    cases k <;> simp only [backLaw] <;> exact Measure.isFiniteMeasure_map _ _
+  letI hpush : ∀ k : ℕ, IsFiniteMeasure (pushActivation φ (preLaw 0 φ ξ 1 k)) :=
+    fun k => Measure.isFiniteMeasure_map (preLaw 0 φ ξ 1 k) _
+  by_cases h₀ : l.val = 0
+  · rw [tangent, if_pos h₀]
+    letI hinput : ∀ j : Fin d, IsFiniteMeasure
+        ((backLaw H 0 φ ξ 1 H).map (fun g a => g a * ξ a.2 j)) :=
+      fun _ => Measure.isFiniteMeasure_map _ _
+    infer_instance
+  · by_cases hout : l = Fin.last (H+1)
+    · rw [tangent, if_neg h₀, if_pos hout]
+      infer_instance
+    · rw [tangent, if_neg h₀, if_neg hout]
+      exact Measure.isFiniteMeasure_map _ _
+
 /-- Finite compositions and integrals in the NT trajectory are Borel [assm:MLPsmooth]. -/
 theorem nt_measurable (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (hs : Smooth φ R) (T : ℕ) :
     (∀ n, Measurable (fun (z : Draw H d n) (s : Fin (T+1)) => output φ ξ R s.val z)) ∧
     Measurable (fun g : EuclideanSpace ℝ (Site 0 B) =>
       trajectory (tangent H 0 φ ξ 1) R (fun a => g (0,a)) T) := by
-  sorry
+  refine ⟨fun n => measurable_pi_iff.2 fun s =>
+    (continuous_nt_output (n := n) φ ξ R hs s.val).measurable, ?_⟩
+  let m := tangent H 0 φ ξ 1
+  have hop (s : ℕ) (a : Fin B) (l : Layer H) :
+      Measurable (fun χ : Fin (s+1) → Rows B => operator m R.Q s χ (0,a) l) := by
+    letI : IsFiniteMeasure (m l) := tangent_isFiniteMeasure φ ξ l
+    have harg : Continuous (fun z : (Fin (s+1) → Rows B) × SiteValues 0 B =>
+        fun u : Fin (s+1) => ∑ b, z.1 u b * z.2 (timeIndex 0 u.val, b)) := by
+      refine continuous_pi_iff.2 fun u => continuous_finsetSum _ fun b _ => ?_
+      exact ((continuous_apply b).comp ((continuous_apply u).comp continuous_fst)).mul
+        ((continuous_apply (timeIndex 0 u.val, b)).comp continuous_snd)
+    have hproduct : Continuous (fun z : (Fin (s+1) → Rows B) × SiteValues 0 B =>
+        z.2 (0,a) * response R.Q l s z.1 z.2) :=
+      ((continuous_apply (0,a)).comp continuous_snd).mul ((continuous_plx (hs.optimizer l s)).comp harg)
+    exact (hproduct.measurable.stronglyMeasurable.integral_prod_right' (ν := m l)).measurable
+  let f₀ (g : EuclideanSpace ℝ (Site 0 B)) : Rows B := fun a => g (0,a)
+  have h₀ : Measurable f₀ := by
+    have hg (a : Fin B) : Continuous (fun g : EuclideanSpace ℝ (Site 0 B) => g (0,a)) :=
+      PiLp.continuous_apply (0,a)
+    exact (continuous_pi_iff.2 hg).measurable
+  have htraj : ∀ t (u : Fin (t+1)),
+      Measurable (fun g => trajectory m R (f₀ g) t u) := by
+    intro t
+    induction t with
+    | zero =>
+        intro u
+        exact h₀
+    | succ s ih =>
+        intro u
+        refine Fin.lastCases ?_ (fun v => ?_) u
+        · refine measurable_pi_iff.2 fun a => ?_
+          let χ (g : EuclideanSpace ℝ (Site 0 B)) (v : Fin (s+1)) : Rows B :=
+            R.error v.val (trajectory m R (f₀ g) s v)
+          have hχ : Measurable χ := measurable_pi_iff.2 fun v => measurable_pi_iff.2 fun b =>
+            (continuous_plx (hs.signals v.val b)).measurable.comp (ih v)
+          have hsum : Measurable (fun g => ∑ l, operator m R.Q s (χ g) (0,a) l) :=
+            Finset.measurable_sum _ fun l _ => (hop s a l).comp hχ
+          simpa only [trajectory, Fin.snoc_last, χ] using
+            ((measurable_pi_apply a).comp (ih (Fin.last s))).sub (measurable_const.mul hsum :
+              Measurable (fun g => R.η * ∑ l, operator m R.Q s (χ g) (0,a) l))
+        · simpa only [trajectory, Fin.snoc_castSucc] using ih v
+  exact measurable_pi_iff.2 (htraj T)
 
 /-- The joint NT trajectory is driven by one Gaussian logit and the history-valued operator [TP4b:867–891]. -/
 theorem nt_memoryful (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
