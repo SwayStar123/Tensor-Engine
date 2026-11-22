@@ -262,7 +262,99 @@ theorem bplike_of_signed [Fintype C] (rd : Fin S.M → Bool) (scalarOdd : ℕ �
     (hrd : ∀ k < T, D ≤ k → rd (S.mat k) = true → S.tr k = false)
     (hp : SignedMomentFeedback (width := id) E.body.φ E.body.ψ (oddG S.mat S.tr rd) scalarOdd S.tr T) :
     E.BPLike rd := by
-  sorry
+  classical
+  refine ⟨hμ, hcov, ?_⟩
+  intro k hk hD
+  refine ⟨hrd k hk hD, ?_⟩
+  intro N _
+  apply Filter.Eventually.of_forall
+  intro q
+  let q' : E.Sample N :=
+    (fun c j i => if rd (S.mat (E.slot ⟨c, i⟩)) then -(q.1 c j i) else q.1 c j i,
+     fun z => if rd z.val.1 then -(q.2 z) else q.2 z)
+  -- At each instruction track the recomputed register, the matrix input and the appended output.
+  have stage (a : ℕ) : a < T →
+      E.moment N q' a = pm (scalarOdd a) * E.moment N q a ∧
+      (∀ i : ℕ, input E.body N (E.run N q' a) i = pm (S.tr a) * input E.body N (E.run N q a) i) ∧
+      ∀ i : ℕ, E.run N q' (a + 1) (Fin.last a) i =
+        pm (oddG S.mat S.tr rd a) * E.run N q (a + 1) (Fin.last a) i := by
+    induction a using Nat.strong_induction_on with
+    | _ a ih =>
+      intro ha
+      let row (p : E.Sample N) (c : C) (i : ℕ) := history E.body c (E.run N p a) i
+      let regs (p : E.Sample N) (b : Fin a) := moments E.body N (E.run N p a) b
+      -- A class mask reads each matching coordinate at its original instruction and pads the rest by zero.
+      have hrow (c : C) (i : ℕ) : row q' c i = flipB (oddG S.mat S.tr rd) (row q c i) := by
+        funext t
+        rw [flipB_apply]
+        by_cases ht : E.body.outputClass t = c
+        · have last (p : E.Sample N) : E.run N p a t = E.run N p (t.val + 1) (Fin.last t.val) :=
+            E.run_cast N p t.isLt (Fin.last t.val)
+          simpa only [row, history, if_pos ht, last q', last q] using (ih t t.isLt (t.isLt.trans ha)).2.2 i
+        · simp only [row, history, if_neg ht, mul_zero]
+      -- Each earlier register in this history agrees with its value at its own prefix.
+      have hregs : regs q' = flipB scalarOdd (regs q) := by
+        funext b
+        have orig (p : E.Sample N) : regs p b = E.moment N p b :=
+          moments_congr E.body N (E.run N p a) (E.run N p b) b b.isLt.le le_rfl
+            (fun t => E.run_cast N p b.isLt.le t)
+        rw [flipB_apply, orig q', orig q]
+        exact (ih b b.isLt (b.isLt.trans ha)).1
+      have hx (i : ℕ) : input E.body N (E.run N q' a) i =
+          pm (S.tr a) * input E.body N (E.run N q a) i := by
+        change E.body.σ a * E.body.φ a (regs q') (row q' (E.body.inputClass a) i) =
+          pm (S.tr a) * (E.body.σ a * E.body.φ a (regs q) (row q (E.body.inputClass a) i))
+        rw [hregs, hrow, hp.1 a ha]
+        exact mul_left_comm _ _ _
+      refine ⟨?_, hx, ?_⟩
+      · -- The scalar sign is constant over all rows in the moment class.
+        have read (p : E.Sample N) : E.moment N p a =
+            (∑ j : Fin (N (E.body.momentClass a)), E.body.ψ a (regs p) (row p (E.body.momentClass a) j)) /
+              (N (E.body.momentClass a) : ℝ) := by
+          rw [moment, moments, dif_pos (le_refl a)]
+        rw [read q', read q]
+        simp only [hregs, hrow, hp.2 a ha, ← Finset.mul_sum, mul_div_assoc]
+      · intro i
+        simp only [run, Fin.snoc_last]
+        by_cases hs : a < D
+        · -- A seed reads the sampled coordinate of its reserved forward label.
+          let s := E.slot.symm ⟨a, hs⟩
+          have hslot : (E.slot ⟨s.1, s.2⟩).val = a :=
+            congrArg Fin.val (E.slot.apply_symm_apply ⟨a, hs⟩)
+          have hf : S.tr a = false := E.forward ⟨a, hs⟩
+          simp only [dif_pos hs]
+          change eg (fun j : Fin (N s.1) =>
+              if rd (S.mat (E.slot ⟨s.1, s.2⟩)) then -(q.1 s.1 j s.2) else q.1 s.1 j s.2) i =
+            pm (oddG S.mat S.tr rd a) * eg (fun j => q.1 s.1 j s.2) i
+          rw [hslot]
+          by_cases hi : i < N s.1 <;> cases hr : rd (S.mat a) <;> simp [eg, hi, oddG, hf, hr, pm]
+        · -- Actual matrix entries come from the complementary weight sample.
+          simp only [dif_neg hs]
+          have fresh : ∀ s : Fin D, S.mat a ≠ S.mat s := E.reserved ⟨a, ha⟩ (Nat.le_of_not_gt hs)
+          have hw (r : Fin (N (S.target (S.mat a)))) (l : Fin (N (S.source (S.mat a)))) :
+              matrix E.body (E.sampleWeight N q') (E.body.mat a) r l =
+                if rd (S.mat a) then -(matrix E.body (E.sampleWeight N q) (E.body.mat a) r l)
+                else matrix E.body (E.sampleWeight N q) (E.body.mat a) r l := by
+            have entry (p : E.Sample N) :
+                matrix E.body (E.sampleWeight N p) (E.body.mat a) r l = p.2 ⟨⟨S.mat a, r, l⟩, fresh⟩ :=
+              dite_eq_left fresh
+            rw [entry q', entry q]
+          cases ht : S.tr a with
+          | false =>
+            -- A forward input is even, so only the weight can contribute a minus sign.
+            have ht' : E.body.tr a = false := ht
+            by_cases hi : i < N (E.body.target (E.body.mat a)) <;> cases hr : rd (S.mat a) <;>
+              simp [next, ht', eg, hi, Ops.linear_apply, hw, hx, oddG, ht, hr, pm, neg_mul,
+                Finset.sum_neg_distrib]
+          | true =>
+            -- A transposed matrix is unmarked and carries the odd input sign through its sum.
+            have ht' : E.body.tr a = true := ht
+            have hr : rd (S.mat a) ≠ true := fun h =>
+              Bool.noConfusion (ht.symm.trans (hrd a ha (Nat.le_of_not_gt hs) h))
+            by_cases hi : i < N (E.body.source (E.body.mat a)) <;>
+              simp [next, ht', eg, hi, Ops.linearT_apply, hw, hx, oddG, ht, hr, pm, neg_mul,
+                Finset.sum_neg_distrib]
+  exact fun j => (stage k hk).2.1 j
 
 open scoped MatrixOrder in
 private theorem sample_reflect [Fintype C] (rd : Fin S.M → Bool) (hBP : E.BPLike rd)
