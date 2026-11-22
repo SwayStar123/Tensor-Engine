@@ -1,0 +1,65 @@
+# python cmp.py <observe.json> <intervention.json ...>; modes: grad = shift every gradient of the loss-seeded backward pass, seed = shift the seeded (built-share) backward pass, weak_* = force _attained_by_order's sets
+== mlp
+grad:width:1 | moved sigma 0 mu 0 alpha 0 grad 6 | solves 9 -> 9 same solve signature: True | resweeps in settle 0 violated 0
+grad:width:-1 | moved sigma 0 mu 0 alpha 0 grad 6 | solves 9 -> 9 same solve signature: True | resweeps in settle 0 violated 0
+grad:width:1:attained | moved sigma 0 mu 0 alpha 0 grad 0 | solves 9 -> 9 same solve signature: True | resweeps in settle 0 violated 0
+grad:width:-1:attained | moved sigma 0 mu 0 alpha 0 grad 0 | solves 9 -> 9 same solve signature: True | resweeps in settle 0 violated 0
+seed:width:-1 | moved sigma 1 mu 0 alpha 0 grad 4 | solves 9 -> 12 same solve signature: False | resweeps in settle 0 violated 0
+     sigma W_out n^-1 -> n^(-1/2)
+seed:width:-2 | moved sigma 1 mu 0 alpha 0 grad 4 | solves 9 -> 12 same solve signature: False | resweeps in settle 0 violated 0
+     sigma W_out n^-1 -> n^(-1/2)
+seed:width:1 | moved sigma 0 mu 0 alpha 0 grad 0 | solves 9 -> 9 same solve signature: True | resweeps in settle 0 violated 0
+weak_all | moved sigma 0 mu 0 alpha 0 grad 0 | solves 9 -> 9 same solve signature: True | resweeps in settle 0 violated 0
+== grid_transformer
+seed:width:-1 | moved sigma 1 mu 0 alpha 0 grad 18 | solves 17 -> 20 same solve signature: False | resweeps in settle 0 violated 0
+     sigma unembed n^-1 -> n^(-1/2)
+seed:width:-2 | moved sigma 1 mu 0 alpha 0 grad 18 | solves 17 -> 20 same solve signature: False | resweeps in settle 0 violated 0
+     sigma unembed n^-1 -> n^(-1/2)
+seed:width:1 | moved sigma 0 mu 0 alpha 0 grad 0 | solves 17 -> 17 same solve signature: True | resweeps in settle 0 violated 0
+weak_none | moved sigma 0 mu 0 alpha 0 grad 0 | solves 17 -> 17 same solve signature: True | resweeps in settle 0 violated 0
+weak_all | moved sigma 0 mu 0 alpha 0 grad 0 | solves 17 -> 35 same solve signature: False | resweeps in settle 0 violated 18
+== grid_deep
+seed:width:-1 | moved sigma 1 mu 0 alpha 0 grad 12 | solves 49 -> 61 same solve signature: False | resweeps in settle 0 violated 0
+     sigma unembed n^-1 -> n^(-1/2)
+seed:width:-2 | moved sigma 1 mu 0 alpha 0 grad 12 | solves 49 -> 61 same solve signature: False | resweeps in settle 0 violated 0
+     sigma unembed n^-1 -> n^(-1/2)
+seed:width:1 | moved sigma 0 mu 0 alpha 0 grad 0 | solves 49 -> 49 same solve signature: True | resweeps in settle 0 violated 0
+weak_none | moved sigma 0 mu 0 alpha 0 grad 0 | solves 49 -> 49 same solve signature: True | resweeps in settle 0 violated 0
+weak_all | moved sigma 0 mu 0 alpha 0 grad 0 | solves 49 -> 49 same solve signature: True | resweeps in settle 0 violated 0
+== grid_moe
+seed:width:-1 | moved sigma 2 mu 0 alpha 0 grad 9 | solves 153 -> 54 same solve signature: False | resweeps in settle 0 violated 0
+     sigma W_router n^-1 -> n^(-1/2)
+     sigma unembed n^-1 -> n^(-1/2)
+seed:width:-2 | moved sigma 2 mu 0 alpha 0 grad 9 | solves 153 -> 54 same solve signature: False | resweeps in settle 0 violated 0
+     sigma W_router n^-1 -> n^(-1/2)
+     sigma unembed n^-1 -> n^(-1/2)
+seed:width:1 | moved sigma 0 mu 0 alpha 0 grad 0 | solves 153 -> 93 same solve signature: False | resweeps in settle 0 violated 0
+weak_none | moved sigma 0 mu 0 alpha 0 grad 0 | solves 153 -> 153 same solve signature: True | resweeps in settle 0 violated 0
+weak_all | moved sigma 0 mu 0 alpha 0 grad 0 | solves 153 -> 291 same solve signature: False | resweeps in settle 0 violated 96
+== grid_readout_stack
+weak_none | moved sigma 0 mu 0 alpha 0 grad 0 | solves 201 -> 144 same solve signature: False | resweeps in settle 0 violated 0
+weak_all | moved sigma 0 mu 0 alpha 0 grad 0 | solves 201 -> 278 same solve signature: False | resweeps in settle 0 violated 81
+== grid_attn_scaled
+seed:width:-1 | moved sigma 1 mu 0 alpha 0 grad 7 | solves 27 -> 33 same solve signature: False | resweeps in settle 0 violated 0
+     sigma unembed n^-1 -> n^(-1/2)
+seed:width:-2 | moved sigma 1 mu 0 alpha 0 grad 7 | solves 27 -> 33 same solve signature: False | resweeps in settle 0 violated 0
+     sigma unembed n^-1 -> n^(-1/2)
+seed:width:1 | moved sigma 0 mu 0 alpha 0 grad 0 | solves 27 -> 27 same solve signature: True | resweeps in settle 0 violated 0
+== copysum_bound
+grad:width:1 | moved sigma 0 mu 0 alpha 0 grad 3 | solves 6 -> 6 same solve signature: True | resweeps in settle 1 violated 0
+grad:width:-1 | moved sigma 0 mu 0 alpha 0 grad 3 | solves 6 -> 6 same solve signature: True | resweeps in settle 0 violated 0
+grad:width:1:attained | moved sigma 0 mu 0 alpha 0 grad 0 | solves 6 -> 6 same solve signature: True | resweeps in settle 0 violated 0
+grad:width:-1:attained | moved sigma 0 mu 0 alpha 0 grad 0 | solves 6 -> 6 same solve signature: True | resweeps in settle 1 violated 0
+weak_none | moved sigma 0 mu 0 alpha 0 grad 0 | solves 6 -> 6 same solve signature: True | resweeps in settle 1 violated 0
+weak_all | moved sigma 0 mu 0 alpha 0 grad 0 | solves 6 -> 6 same solve signature: True | resweeps in settle 1 violated 0
+== copysum_hidden
+grad:width:1 | moved sigma 0 mu 0 alpha 0 grad 4 | solves 9 -> 9 same solve signature: True | resweeps in settle 2 violated 0
+grad:width:-1 | moved sigma 0 mu 0 alpha 0 grad 4 | solves 9 -> 9 same solve signature: True | resweeps in settle 1 violated 0
+grad:width:1:attained | moved sigma 0 mu 0 alpha 0 grad 0 | solves 9 -> 9 same solve signature: True | resweeps in settle 1 violated 0
+grad:width:-1:attained | moved sigma 0 mu 0 alpha 0 grad 0 | solves 9 -> 9 same solve signature: True | resweeps in settle 2 violated 0
+weak_none | moved sigma 0 mu 0 alpha 0 grad 0 | solves 9 -> 9 same solve signature: True | resweeps in settle 2 violated 0
+weak_all | moved sigma 0 mu 0 alpha 0 grad 0 | solves 9 -> 9 same solve signature: True | resweeps in settle 2 violated 0
+== llama_dense
+seed:width:-1 | moved sigma 1 mu 0 alpha 0 grad 38 | solves 33 -> 36 same solve signature: False | resweeps in settle 0 violated 0
+     sigma out.weight n^-1 -> n^(-1/2)
+weak_all | moved sigma 0 mu 0 alpha 0 grad 0 | solves 33 -> 33 same solve signature: True | resweeps in settle 0 violated 0

@@ -1,0 +1,30 @@
+'TensorEngine.Solver.Narrowing.lexMaxS_prefix_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.readout_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.readout_invariant_of_proofs' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.readout_invariant_of_duals' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.boundOk_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.proofOkR_of_lexOk' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.narrowOk_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.corner_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.corner_prefix_of_lexMax' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.corner_prefix_box' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.lexMaxS_shiftWorld' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.Row16.row16_readout' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.Row16.row16_lexMax' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.Row16.row16_solution' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.Row16.row16_sigma_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.Row16.row16_mu_moves' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.Row16.row16_mu_weakening' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.Row16.row16_corner' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.Coupling.solution' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TensorEngine.Solver.Narrowing.Coupling.dual_support_is_not_a_support' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'TensorEngine.Solver.Narrowing.Coupling.y_invariant_on_tightenings' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+
+real	0m7.812s
+user	0m9.732s
+sys	0m1.708s
+exit=0
