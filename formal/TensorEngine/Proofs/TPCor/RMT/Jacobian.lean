@@ -103,7 +103,67 @@ theorem bodyGram_word (φ g : ℝ → ℝ) (x : Fin d → ℝ) (s k : ℕ) (p : 
     normalizedTrace (bodyGram φ g x s p ^ k) =
       wordTrace (gramWord s k) (fun j => (Real.sqrt n)⁻¹ • bodyRaw d n s p j)
         (fun j => Matrix.diagonal (gates φ g x s p j)) := by
-  sorry
+  let W := fun j => (Real.sqrt n)⁻¹ • bodyRaw d n s p j
+  let ev := Letter.eval W (fun j => Matrix.diagonal (gates φ g x s p j))
+  have hbody : ((bodyWord s).map ev).prod = bodyGateProduct φ g x s p := by
+    simp only [bodyWord, bodyGateProduct, List.map_flatten, List.prod_flatten, List.map_reverse,
+      List.map_ofFn, Function.comp_def, List.map_cons, List.map_nil, List.prod_cons,
+      List.prod_nil, ev, W, Letter.eval, mul_one]
+  have hadj (f : Letter s s → Letter s s) (hf : ∀ l, ev (f l) = (ev l).conjTranspose) :
+      (((bodyWord s).reverse.map f).map ev).prod = (bodyGateProduct φ g x s p).conjTranspose := by
+    rw [← hbody, Matrix.conjTranspose_list_prod]
+    simp only [List.map_reverse, List.map_map, Function.comp_def, hf]
+  change normalizedTrace _ = normalizedTrace (((gramWord s k).map ev).prod)
+  apply congrArg normalizedTrace
+  simp only [bodyGram, gramWord, List.map_flatten, List.prod_flatten, List.map_replicate,
+    List.prod_replicate, List.map_append, List.prod_append]
+  rw [hadj, hbody]
+  intro l
+  cases l with
+  | weight j tr =>
+    cases tr with
+    | false => rfl
+    | true =>
+      change W j = (W j).conjTranspose.conjTranspose
+      exact (Matrix.conjTranspose_conjTranspose _).symm
+  | external j =>
+    change Matrix.diagonal (gates φ g x s p j) = (Matrix.diagonal (gates φ g x s p j)).conjTranspose
+    rw [Matrix.conjTranspose_eq_transpose_of_trivial, Matrix.diagonal_transpose]
+
+/-- Each permutation contributes a finite product of marginal moments over its cycles. -/
+private theorem tendsto_freeWishart {u v : ℕ → ℕ → ℝ} {a b : ℕ → ℝ}
+    (hu : ∀ r, Tendsto (fun n => u n r) atTop (𝓝 (a r)))
+    (hv : ∀ r, Tendsto (fun n => v n r) atTop (𝓝 (b r))) (k : ℕ) :
+    Tendsto (fun n => freeWishart (u n) (v n) k) atTop (𝓝 (freeWishart a b k)) := by
+  classical
+  by_cases hk : k = 0
+  · simpa only [freeWishart, if_pos hk] using
+      (tendsto_const_nhds : Tendsto (fun _ : ℕ => (1 : ℝ)) atTop (𝓝 1))
+  simp only [freeWishart, if_neg hk]
+  refine tendsto_finsetSum Finset.univ fun π _ => ?_
+  by_cases hπ : π.partition.parts.card + (π⁻¹ * finRotate k).partition.parts.card = k + 1
+  · simp only [if_pos hπ]
+    exact (tendsto_multiset_prod π.partition.parts (fun r _ => hv r)).mul
+      (tendsto_multiset_prod (π⁻¹ * finRotate k).partition.parts (fun r _ => hu r))
+  · simp only [if_neg hπ]
+    exact tendsto_const_nhds
+
+/-- Pointwise convergence of the layer moments passes through the finite depth recursion. -/
+private theorem tendsto_productMoments {s : ℕ} :
+    ∀ {u : ℕ → Fin s → ℕ → ℝ} {a : Fin s → ℕ → ℝ},
+      (∀ j r, Tendsto (fun n => u n j r) atTop (𝓝 (a j r))) →
+      ∀ k, Tendsto (fun n => productMoments (u n) k) atTop (𝓝 (productMoments a k)) := by
+  induction s with
+  | zero =>
+    intro u a hu k
+    simpa only [productMoments, List.ofFn_zero, List.foldr_nil] using
+      (tendsto_const_nhds : Tendsto (fun _ : ℕ => (1 : ℝ)) atTop (𝓝 1))
+  | succ s ih =>
+    intro u a hu k
+    have htail := ih (u := fun n j => u n j.succ) (a := fun j => a j.succ)
+      (fun j r => hu j.succ r)
+    simpa only [productMoments, List.ofFn_succ, List.foldr_cons] using
+      tendsto_freeWishart (fun r => hu 0 r) htail k
 
 /-- The finite Gram moment polynomial preserves almost-sure convergence of the separate gate moments [J:46–57]. -/
 theorem gram_word_limit {s : ℕ} {W : (n : ℕ) → Ω → Fin s → Square (n + 1)}
@@ -112,7 +172,16 @@ theorem gram_word_limit {s : ℕ} {W : (n : ℕ) → Ω → Fin s → Square (n 
     (hm : ∀ j k, ASLimit P (fun n ω => (∑ i, b n ω j i ^ (2 * k)) / (n + 1 : ℕ)) (a j k))
     (k : ℕ) : ASLimit P (fun n ω => wordTrace (gramWord s k) (W n ω)
       (fun j => Matrix.diagonal (b n ω j))) (productMoments a k) := by
-  sorry
+  have hall : ∀ᵐ ω ∂P, ∀ j r, Tendsto
+      (fun n => (∑ i, b n ω j i ^ (2 * r)) / (n + 1 : ℕ)) atTop (𝓝 (a j r)) :=
+    ae_all_iff.mpr fun j => ae_all_iff.mpr fun r => hm j r
+  filter_upwards [h (gramWord s k), hall] with ω herror hω
+  have hp : Tendsto (fun n => planarTrace (gramWord s k) (fun j => Matrix.diagonal (b n ω j)))
+      atTop (𝓝 (productMoments a k)) := by
+    have heval (n : ℕ) := planar_gram_moments s (n + 1) k (Nat.zero_lt_succ n) (b n ω)
+    simp only [heval]
+    exact tendsto_productMoments hω k
+  simpa only [sub_add_cancel, zero_add] using herror.add hp
 
 /-- The squared singular moments of the body follow from its gate marginals and circular weights [J:46–57]. -/
 theorem bodyGram_trace_moments {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ}
