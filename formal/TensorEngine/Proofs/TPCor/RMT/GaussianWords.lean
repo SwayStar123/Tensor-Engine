@@ -1290,8 +1290,7 @@ private lemma word_ball_dist {n : ℕ} (hn : 0 < n) (v : List (Letter M D))
         pow_le_pow_left₀ (by norm_num) (le_add_of_nonneg_left (abs_nonneg R)) 2
       cases tr with
       | false => exact mono (hz w) hk
-      | true => simpa [E, Letter.eval, Matrix.conjTranspose_apply] using
-                  (Programs.Stab.opNormLe_transpose (mono (hz w) hk))
+      | true => exact Programs.Stab.opNormLe_transpose (mono (hz w) hk)
   have hI : Programs.Stab.OpNormLe (1 : Square n) 1 := by
     intro u
     change ∑ i, ((1 : Square n).mulVec u i) ^ 2 ≤ _
@@ -1325,7 +1324,7 @@ private lemma word_ball_dist {n : ℕ} (hn : 0 < n) (v : List (Letter M D))
       nlinarith only [mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hpow hb)
         (show 0 ≤ dist x y from dist_nonneg)]
   have h := htel v 1 1 zero_le_one hI
-  simpa [wordTrace, normalizedTrace, P, E, ← sub_div, abs_div, abs_of_nonneg (Nat.cast_nonneg n),
+  simpa [wordTrace, normalizedTrace, P, E, ← sub_div, abs_div, abs_of_nonneg (Nat.cast_nonneg (α := ℝ) n),
     C] using (div_le_div_of_nonneg_right (by simpa only [one_mul, mul_one] using h :
       |(P x v).trace - (P y v).trace| ≤ (C + 1) ^ v.length * dist x y) (Nat.cast_nonneg n))
 
@@ -1418,7 +1417,7 @@ theorem word_localized_tail (v : List (Letter M D)) (R ε : ℝ) (hε : 0 < ε) 
       ((word_trace_allLp v B).memLp_two.sub (memLp_const m)).integrable_sq
     have hM := mul_meas_ge_le_integral_of_nonneg (ae_of_all μ fun G => sq_nonneg (T G - m)) hi ((ε / 2) ^ 2)
     have hsub : W ⊆ {G | (ε / 2) ^ 2 ≤ (T G - m) ^ 2} := fun G hG => by
-      simpa only [sq_abs] using pow_le_pow_left₀ (by positivity : 0 ≤ ε / 2) hG 2
+      simpa only [Set.mem_setOf_eq, sq_abs] using pow_le_pow_left₀ (by positivity : 0 ≤ ε / 2) hG 2
     have hvar : (∫ G, (T G - m) ^ 2 ∂μ) ≤ C / N ^ 2 := by
       have h := (le_abs_self _).trans (hcov n B hB)
       simpa only [T, m, μ, N, k, Nat.cast_succ, sq] using h
@@ -1676,7 +1675,13 @@ private lemma wordTrace_sub_le {n : ℕ} (v : List (Letter M D))
     | external d =>
       exact ⟨hB d, hB' d, (hclose d).trans (by simpa using mul_le_mul_of_nonneg_right hK hδ)⟩
     | weight w tr =>
-      cases tr <;> simp [Letter.eval, Matrix.l2_opNorm_conjTranspose, hW w, mul_nonneg hK₀ hδ]
+      cases tr
+      · simp [Letter.eval, hW w, mul_nonneg hK₀ hδ]
+      · have h : ‖(W w).conjTranspose‖ ≤ K := by
+          rw [Matrix.l2_opNorm_conjTranspose]
+          exact hW w
+        simp only [Letter.eval, ↓reduceIte, sub_self, norm_zero]
+        exact ⟨h, h, mul_nonneg hK₀ hδ⟩
   let U (B : Fin D → Square (n + 1)) (u : List (Letter M D)) := (u.map (Letter.eval W B)).prod
   have hprod (u : List (Letter M D)) :
       ‖U B u‖ ≤ (2 * K) ^ u.length ∧ ‖U B' u‖ ≤ (2 * K) ^ u.length ∧
