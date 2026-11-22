@@ -106,6 +106,16 @@ def _keeps_positions(op) -> bool:
     return "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout)
 
 
+def _positions_from_positions(op) -> bool:
+    """Whether each output position axis (no feature `Dim`) reads input position axes only: `_keeps_positions`, but an
+    axis order moves whole axes, keeping every entry's features, recorded layout or not (refused where its length is
+    not the recorded layout's)."""
+    attrs, layout = op.attrs, op.inputs[0].physical_layout
+    if "order" not in attrs or {"physical_identity", "position_index", "physical_index", "physical_shape"} & set(attrs):
+        return _keeps_positions(op)
+    return layout is None or len(attrs["order"]) == len(layout)
+
+
 class Reshape(Gather, Primitive):
     kind = "reshape"
     first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
@@ -406,11 +416,11 @@ class Reshape(Gather, Primitive):
     def invariance(self, op, out, copies):
         # a shift the same at every position stays one under a selection of features alone: an unbound feature axis
         # (`physical_index`), or `select` ranges regrouped into as many feature axes (the executor's batch and position
-        # axes kept); another slice's selection is not recorded: no claim. A regroup passes it where each output
-        # position reads its own input position (`_keeps_positions`): one moving features onto positions does not
+        # axes kept); another slice's selection is not recorded: no claim. A regroup passes it where every output
+        # position axis reads input position axes only (`_positions_from_positions`).
         features_only = "physical_index" in op.attrs or (
             "select" in op.attrs and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
-        kept = features_only or (not op.attrs.get("slice") and _keeps_positions(op))
+        kept = features_only or (not op.attrs.get("slice") and _positions_from_positions(op))
         return [passes(out, {POSITION} if kept else ())]
 
     def forward_zero(self, op, z, pz):
