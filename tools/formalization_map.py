@@ -1921,6 +1921,8 @@ def rule_gaps() -> dict[str, str]:
         if not reads(prefix, cls, True):
             out[kind] = f"primitive `{kind}` ({prefix})"
     for cls in calculus._TRANSFORMS:
+        if not cls.__module__.startswith("tensor_engine."):
+            continue        # a test's own transform subclass, registered when its module is imported
         prefix = cls.__module__.removeprefix("tensor_engine.")
         if not reads(prefix, cls, False):
             out[cls.__name__] = f"transform `{cls.__name__}` ({prefix})"
