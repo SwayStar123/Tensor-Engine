@@ -295,7 +295,7 @@ MISSES: tuple[Miss, ...] = (
            "its RMS n^-1/2 below the engine's per-row gradient", "none (no todo item or findings entry names it)", -0.5)
       for name in ("embed", "pos_embed")),
     # ----- strict xfails on numerical misses --------------------------------------------------------------------------
-    Miss("fuzz probe recipe", ("delta", "W_probe_out17"), "-0.33 +- 0.09 vs 0 under Adam / width (band 0.23)",
+    Miss("fuzz probe recipe", ("delta", "W_probe_out17"), "-0.33 +- 0.09 vs 0 under Adam / width (band 0.18)",
          "undiagnosed (fuzz seed 30 after task 80's registry change; not shrunk)",
          "todo 'Theory-fuzzer follow-ups' (candidate: seed 30 after task 80's registry change); findings 2026-11-07 "
          "'Task-80 probe reruns contradict the engine on GCN's readout, CLIP's logit_scale, GAT and Swin's score path "
