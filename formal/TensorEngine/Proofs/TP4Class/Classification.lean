@@ -1,11 +1,8 @@
-import TensorEngine.Proofs.TP4Class.Exponents
-import TensorEngine.Proofs.Programs.Training.Defs
-import TensorEngine.Proofs.Limits.Defs
-import TensorEngine.OpsReal.Elementwise
-import TensorEngine.Proofs.ElementwiseBasic
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Order.Interval.Set.Basic
-import Mathlib.Tactic.NormNum
+import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Programs.Training.Defs
+import TensorEngine.Proofs.TP4Class.Exponents
 
 namespace TensorEngine.TP4Class
 
