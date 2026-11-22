@@ -38,6 +38,8 @@ import copy
 import functools
 import gc
 import math
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 from itertools import product
 from dataclasses import dataclass, field, replace
 
@@ -463,7 +465,7 @@ class _Line:
 
 
 def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
-             held_out) -> _Line:
+             held_out, *, geometry=param_geometry) -> _Line:
     """A run stepped once at c = 1 on ``step_batch`` in its reduced class space (`_classes`): its `_Line` on
     ``held_out``. Refused where ``group``'s gradient flows back through a tensor whose backward the limit could not
     determine (`LimitModel.refuse_backward`), where the init logits do not vanish (the limit readout's r0 = 1/K - e_y)
@@ -475,8 +477,7 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
         raise LimitRefusal(_NO_GRADIENT)
     op = _readout(model.graph)
     law = _laws(model.graph, model.shape.base, data)[1]
-    integrated = transform_of(optimizer, model.graph.params[group],
-                              param_geometry(model.graph)[group]).linear
+    integrated = transform_of(optimizer, model.graph.params[group], geometry(model.graph)[group]).linear
     rows = step_batch[1].numel()
     classes = _classes(law, step_batch[1], rows, integrated, keyed(seed, "kappa signs"))
     graph, dim = _reclassed(model.graph, op, len(classes.scales))
@@ -567,11 +568,13 @@ def _replica(line: _Line, step: float) -> _Replica:
 
 
 def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
-         step: float | None) -> _Replica:
+         step: float | None, *, geometry=param_geometry) -> _Replica:
     """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
-    line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
-    forward, readout = line.forward, line.readout
-    replica = _replica(line, _pilot(lambda c: forward(c).mean(0)) if step is None else step)
+    line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches, geometry=geometry)
+    readout = line.readout
+    if step is None:
+        step = _pilot(lambda c: line.forward(c).mean(0))
+    replica = _replica(line, step)
     del line
     gc.collect()
     perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
@@ -707,7 +710,7 @@ def _doubling(x: torch.Tensor) -> float:
     return worst
 
 
-def _averaged(model, group: str, optimizer) -> bool:
+def _averaged(model, group: str, optimizer, geometry=param_geometry) -> bool:
     """Whether ``group``'s step is not linear in its gradient while none of its dims grows but a tensor on its way to
     the loss has one: its gradient entries are then particle averages (contractions over that dim), and a nonlinear
     map of them (a sign's V^-1/2 term) is not the power series in 1/V the particle bias reads."""
@@ -722,7 +725,7 @@ def _averaged(model, group: str, optimizer) -> bool:
             continue
         seen.add(t.name)
         if any(Layout.grows(d) for d in t.dims):
-            return not transform_of(optimizer, param, param_geometry(graph)[group]).linear
+            return not transform_of(optimizer, param, geometry(graph)[group]).linear
         reached += [op.output for op in graph.ops if t in op.inputs]
     return False
 
@@ -739,8 +742,9 @@ def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[floa
     return value, _se(psi), z * _se(psi) + particle + _step_bound(abs(step) + z * _se(psi_step), reach)
 
 
-def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Unbounded:
-    if _averaged(model, h, optimizer):
+def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed, *,
+           geometry=param_geometry) -> FirstStep | Unbounded:
+    if _averaged(model, h, optimizer, geometry):
         raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries are "
                        "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series in 1/V "
                        "the particle bias reads (`KAPPA_PARTICLE_BIAS`)")
@@ -752,7 +756,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
         for r in seeds:
             gen = torch.Generator().manual_seed(r)
             batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
-            runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step))
+            runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step, geometry=geometry))
             step = runs[0].step
             if v == virtual:
                 controls.append(_controls(model.graph, model.shape.base, data, batches))
@@ -859,15 +863,44 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     return Ratio(value, _se(psi), (value - error, value + error))
 
 
+def _first_step(h, *, model, **options):
+    try:
+        return _group(model, h, **options)
+    except LimitRefusal as e:
+        return Undetermined(str(e))
+    except LogitsGrow as e:
+        return Undetermined(f"the limit refuses: {e}")
+
+
+def _start_worker(payload, dtype, deterministic, warn_only, matmul_precision):
+    import cloudpickle
+    global _worker_step
+    torch.set_num_threads(1)
+    torch.set_default_dtype(dtype)
+    torch.use_deterministic_algorithms(deterministic, warn_only=warn_only)
+    torch.set_float32_matmul_precision(matmul_precision)
+    # The original graph is fixed for this pool. Each reduced LimitModel still computes its own geometry.
+    _worker_step = functools.partial(cloudpickle.loads(payload), geometry=functools.cache(param_geometry))
+
+
+def _in_worker(h):
+    result = _worker_step(h)
+    gc.collect()  # also release cyclic tapes after a refusal, which exits _run before its collection
+    return result
+
+
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
                 replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
-                groups=None) -> dict[str, FirstStep | Undetermined]:
+                groups=None, workers: int = 1) -> dict[str, FirstStep | Undetermined]:
     """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
     rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept). Adam's eps
     is what `EngineOptimizer` runs, `DEFAULT_EPS` times the rule's (in the limit: vanishing, held or dominating by its
     width exponent against the gradient's). ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica;
     uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards
-    (``replicas``, the same at V and 2V), shared by the model's groups."""
+    (``replicas``, the same at V and 2V), shared by the model's groups. With multiple workers, groups run in spawned
+    single-threaded CPU processes and are returned in rule order. Guard a script's entry point when using spawn."""
+    if type(workers) is not int or workers < 1:
+        raise ValueError("workers must be a positive integer")
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
     if virtual < 2 or virtual % 2:
@@ -881,15 +914,20 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
         ("base std", bool(model.base_std))) if differs]
     if unrun:
         return {h: Undetermined(f"the limit does not run this model: {'; '.join(unrun)}") for h in groups}
-    found = {}
-    for h in groups:
-        try:
-            found[h] = _group(model, h, optimizer, betas, batch, seq_len, data, replicas, virtual, seed)
-        except LimitRefusal as e:
-            found[h] = Undetermined(str(e))
-        except LogitsGrow as e:
-            found[h] = Undetermined(f"the limit refuses: {e}")
-    return found
+    estimate = functools.partial(_first_step, optimizer=optimizer, betas=betas, batch=batch, seq_len=seq_len,
+                                 data=data, replicas=replicas, virtual=virtual, seed=seed)
+    if workers == 1 or not groups:
+        return {h: estimate(h, model=model) for h in groups}
+    import cloudpickle  # traced parameter maps and optimizer assignments can hold local functions
+    # The limit reads the derivation's coefficients. Its lazy LP builder and identity-keyed order memo stay local.
+    worker_model = copy.copy(model)
+    worker_model.derivation = replace(model.derivation, desiderata_builder=None, orders_memo={})
+    payload = cloudpickle.dumps(functools.partial(estimate, model=worker_model))
+    settings = (torch.get_default_dtype(), torch.are_deterministic_algorithms_enabled(),
+                torch.is_deterministic_algorithms_warn_only_enabled(), torch.get_float32_matmul_precision())
+    with ProcessPoolExecutor(min(workers, len(groups)), mp_context=multiprocessing.get_context("spawn"),
+                             initializer=_start_worker, initargs=(payload, *settings)) as pool:
+        return dict(zip(groups, pool.map(_in_worker, groups), strict=True))
 
 
 @dataclass(frozen=True)

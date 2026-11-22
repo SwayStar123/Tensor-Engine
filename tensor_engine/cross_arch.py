@@ -374,10 +374,10 @@ class _Matcher:
         return "no candidate"
 
 
-def _first_steps(model, optimizer, betas, batch, seq_len, data, replicas, virtual) -> dict:
+def _first_steps(model, optimizer, betas, batch, seq_len, data, replicas, virtual, workers) -> dict:
     """Each group's `FirstStep` (`tp.kappa.first_steps`), or why it is undetermined."""
     found = first_steps(model, optimizer, betas=betas, batch=batch, seq_len=seq_len, data=data, replicas=replicas,
-                        virtual=virtual)
+                        virtual=virtual, workers=workers)
     absent = Undetermined("no first step at init (not stepped)")
     return {name: found.get(name, absent) for name in model.graph.params}
 
@@ -422,12 +422,12 @@ def _ratio(h: Exposure, g: Exposure) -> Exposure:
 
 
 def architecture_part(source, target, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int,
-                      data: DataLaw, replicas: int = REPLICAS,
-                      virtual: int = VIRTUAL) -> ArchitecturePart:
+                      data: DataLaw, replicas: int = REPLICAS, virtual: int = VIRTUAL,
+                      workers: int = 1) -> ArchitecturePart:
     """Theorem S's architecture part from ``source`` (A) to ``target`` (B), two `torch_model.GraphModel`s (a traced
     graph with its derivation and rules at a shape) rendered for ``optimizer``. ``betas``, ``batch``, ``seq_len``,
-    ``data``, ``replicas``, ``virtual``: the first steps' (`tp.kappa.first_steps`; the two models on the same replicas,
-    paired in their ratios). A group the limit refuses gets its kappa undetermined with why. Matching, exposures and shares are
+    ``data``, ``replicas``, ``virtual`` and ``workers`` go to `tp.kappa.first_steps`. Ratios use paired replicas.
+    A group the limit refuses gets its kappa undetermined with why. Matching, exposures and shares are
     reported regardless (units interchangeable by structure: `_paired`). Loaded rules have no recorded optimizer and
     are refused, as is an optimizer differing from the rules' recorded update. The optimizer must be the same object or
     have value-equal resolved descriptors."""
@@ -436,7 +436,7 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
     ids_a, ids_b, writes = _align(*({w for paths in reached.values() for ws in paths.values() for w in ws}
                                     for reached in (reached_a, reached_b)))
-    steps_a, steps_b = (_first_steps(m, optimizer, betas, batch, seq_len, data, replicas, virtual)
+    steps_a, steps_b = (_first_steps(m, optimizer, betas, batch, seq_len, data, replicas, virtual, workers)
                         for m in (source, target))
     a = _Model(source, optimizer, common, roles_a, reached_a, ids_a, steps_a)
     b = _Model(target, optimizer, common, roles_b, reached_b, ids_b, steps_b)

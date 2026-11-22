@@ -280,6 +280,27 @@ def test_a_step_that_does_not_move_the_logits_at_leading_order_is_refused():
         "its first step does not move the logits at leading order (a -> 0 in the limit)"))
 
 
+@pytest.mark.torch_threads(1)
+def test_spawned_first_steps_preserve_order_refusals_and_replica_values():
+    graph = Graph()
+    h = graph.linear(graph.input("x", graph.dim("in")), graph.dim("hidden", width=1), "W_in")
+    graph.loss(graph.linear(h, graph.dim("out"), "W_out", zero_init=True))
+    model = _model(graph, SGD, MLP_BASE)
+    # Identical probe tokens give the readout a positive held-out gain. Its zero init blocks the hidden step.
+    data = DataLaw(tokens=(1.0,) + (0.0,) * 7, targets=DataLaw.zipf(8).targets)
+    options = dict(betas=DEFAULT_BETAS, batch=2, seq_len=1, data=data, replicas=2, virtual=8, seed=3)
+    serial = first_steps(model, SGD, **options)
+    parallel = first_steps(model, SGD, **options, workers=2)
+    assert list(parallel) == list(serial)
+    assert serial["W_in"] == Undetermined(kappa._NO_MOVE)
+    assert parallel == serial
+    heads = (serial["W_out"], parallel["W_out"])
+    a, b = (step.estimate if isinstance(step, kappa.Unbounded) else step for step in heads)
+    assert isinstance(a, FirstStep) and isinstance(b, FirstStep)
+    assert torch.equal(a.replicas.view(torch.uint8), b.replicas.view(torch.uint8))
+    assert torch.equal(a.controls.view(torch.uint8), b.controls.view(torch.uint8))
+
+
 def test_a_normaliser_of_a_vanishing_input_is_refused():
     """An RMS norm after a zero-initialised map: its input is exactly zero at init, so the loss along the map's step
     is eps-dominated (b ~ 1 / eps), not quadratic at any step the logits resolve."""
@@ -866,7 +887,7 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     seen, screened = [], []
     stated = () if doubling_score is None else (FIXED_EPS_PARTICLES,)
 
-    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
+    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step, *, geometry):
         seen.append((virtual, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
