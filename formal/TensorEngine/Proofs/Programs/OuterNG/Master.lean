@@ -64,7 +64,99 @@ theorem eLpNorm_of_moment {Y : ∀ n, Ω n → ℝ} {a p : ℝ} (hp : 1 ≤ p)
       ∫ ω, |Y n ω| ^ k ∂μ n ≤ B) :
     (∀ n, MemLp (Y n) (ENNReal.ofReal p) (μ n)) ∧
       Tendsto (fun n => eLpNorm (fun ω => Y n ω - a) (ENNReal.ofReal p) (μ n)) atTop (𝓝 0) := by
-  sorry
+  classical
+  have hp0 : 0 < p := zero_lt_one.trans_le hp
+  have hkpos : 0 < (k : ℝ) := hp0.trans hk
+  have hp1 : 1 ≤ ENNReal.ofReal p := by
+    simpa only [ENNReal.ofReal_one] using ENNReal.ofReal_le_ofReal hp
+  have hpk : ENNReal.ofReal p ≤ (k : ℝ≥0∞) := by
+    simpa only [ENNReal.ofReal_natCast] using ENNReal.ofReal_le_ofReal hk.le
+  have hk0 : (k : ℝ≥0∞) ≠ 0 := (zero_lt_one.trans_le (hp1.trans hpk)).ne'
+  have hkTop := ENNReal.natCast_ne_top k
+  obtain ⟨B, hB⟩ := hM
+  have hYk (n : ℕ) : MemLp (Y n) k (μ n) := by
+    apply (integrable_norm_rpow_iff (hm n).aestronglyMeasurable hk0 hkTop).1
+    simpa only [Real.norm_eq_abs, ENNReal.toReal_natCast, Real.rpow_natCast] using (hB n).1
+  refine ⟨fun n => (hYk n).mono_exponent hpk, ?_⟩
+  let err (n : ℕ) (ω : Ω n) := Y n ω - a
+  have herr (n : ℕ) : MemLp (err n) k (μ n) := (hYk n).sub (memLp_const a)
+  let C : ℝ≥0∞ := ENNReal.ofReal (B ^ (k : ℝ)⁻¹) + ‖a‖ₑ
+  have hC : C ≠ ∞ := by
+    exact ENNReal.add_ne_top.2 ⟨ENNReal.ofReal_ne_top, by simp⟩
+  have hbound (n : ℕ) : eLpNorm (err n) k (μ n) ≤ C := by
+    have hYn : eLpNorm (Y n) k (μ n) ≤ ENNReal.ofReal (B ^ (k : ℝ)⁻¹) := by
+      rw [MemLp.eLpNorm_eq_integral_rpow_norm hk0 hkTop (hYk n)]
+      simp only [Real.norm_eq_abs, ENNReal.toReal_natCast, Real.rpow_natCast]
+      exact ENNReal.ofReal_le_ofReal (Real.rpow_le_rpow
+        (integral_nonneg fun ω => pow_nonneg (abs_nonneg (Y n ω)) k) (hB n).2
+        (inv_nonneg.mpr hkpos.le))
+    calc
+      eLpNorm (err n) k (μ n) ≤ eLpNorm (Y n) k (μ n) + eLpNorm (fun _ : Ω n => a) k (μ n) :=
+        eLpNorm_sub_le (hp1.trans hpk)
+      _ ≤ C := by
+        simpa only [C, eLpNorm_const' a hk0 hkTop, measure_univ, ENNReal.one_rpow, mul_one] using
+          add_le_add hYn (le_refl ‖a‖ₑ)
+  apply ENNReal.tendsto_nhds_zero.2
+  intro ε hε
+  obtain ⟨r, _, hr, hrε⟩ := ENNReal.lt_iff_exists_real_btwn.1 hε
+  let t : ℝ := r / 2
+  have ht : 0 < t := half_pos (ENNReal.ofReal_pos.1 hr)
+  let s (n : ℕ) := toMeasurable (μ n) {ω : Ω n | t ≤ |err n ω|}
+  have hs (n : ℕ) : MeasurableSet (s n) := measurableSet_toMeasurable _ _
+  have hprob : Tendsto (fun n => μ n (s n)) atTop (𝓝 0) := by
+    simpa only [s, measure_toMeasurable] using hY t ht
+  let b : ℝ := 1 / p - 1 / (k : ℝ)
+  have hb : 0 < b := sub_pos.mpr (one_div_lt_one_div_of_lt hp0 hk)
+  have hpow : Tendsto (fun n => μ n (s n) ^ b) atTop (𝓝 0) := by
+    simpa only [Function.comp_def, ENNReal.zero_rpow_of_pos hb] using
+      (ENNReal.continuous_rpow_const (y := b)).continuousAt.tendsto.comp hprob
+  have htail : Tendsto (fun n => C * μ n (s n) ^ b) atTop (𝓝 0) := by
+    simpa only [Function.comp_def, mul_zero] using
+      (ENNReal.continuous_const_mul hC).continuousAt.tendsto.comp hpow
+  filter_upwards [ENNReal.tendsto_nhds_zero.1 htail _ (ENNReal.ofReal_pos.2 ht)] with n hn
+  have hsmall : eLpNorm ((s n)ᶜ.indicator (err n)) (ENNReal.ofReal p) (μ n) ≤ ENNReal.ofReal t := by
+    have hmSmall := (herr n).aestronglyMeasurable.indicator (hs n).compl
+    have hpoint : ∀ ω, ‖(s n)ᶜ.indicator (err n) ω‖ ≤ t := by
+      intro ω
+      by_cases hω : ω ∈ s n
+      · have hc : ω ∉ (s n)ᶜ := fun hnot => hnot hω
+        simpa only [Set.indicator_of_notMem hc, norm_zero] using ht.le
+      · have hlt : |err n ω| < t := lt_of_not_ge fun hω' =>
+          hω (subset_toMeasurable (μ n) {ω : Ω n | t ≤ |err n ω|} hω')
+        have hc : ω ∈ (s n)ᶜ := hω
+        simpa only [Set.indicator_of_mem hc, Real.norm_eq_abs] using hlt.le
+    simpa only [measure_univ, ENNReal.one_rpow, one_mul] using
+      eLpNorm_le_of_ae_bound (p := ENNReal.ofReal p) hmSmall (ae_of_all _ hpoint)
+  -- Hölder on the restricted tail measure gives the positive power of its mass.
+  have hlarge : eLpNorm ((s n).indicator (err n)) (ENNReal.ofReal p) (μ n) ≤ C * μ n (s n) ^ b := by
+    rw [eLpNorm_indicator_eq_eLpNorm_restrict (hs n)]
+    calc
+      _ ≤ eLpNorm (err n) k ((μ n).restrict (s n)) * μ n (s n) ^ b := by
+        simpa only [Measure.restrict_apply_univ, ENNReal.toReal_ofReal hp0.le, ENNReal.toReal_natCast, b] using
+          eLpNorm_le_eLpNorm_mul_rpow_measure_univ (μ := (μ n).restrict (s n)) hpk
+            ((herr n).aestronglyMeasurable.mono_measure Measure.restrict_le_self)
+      _ ≤ _ := mul_le_mul' ((eLpNorm_mono_measure (ν := (μ n).restrict (s n))
+        (err n) Measure.restrict_le_self).trans (hbound n)) le_rfl
+  have hsplit : (s n)ᶜ.indicator (err n) + (s n).indicator (err n) = err n := by
+    funext ω
+    by_cases hω : ω ∈ s n
+    · have hc : ω ∉ (s n)ᶜ := fun hnot => hnot hω
+      simp only [Pi.add_apply, Set.indicator_of_notMem hc, Set.indicator_of_mem hω, zero_add]
+    · have hc : ω ∈ (s n)ᶜ := hω
+      simp only [Pi.add_apply, Set.indicator_of_mem hc, Set.indicator_of_notMem hω, add_zero]
+  change eLpNorm (err n) (ENNReal.ofReal p) (μ n) ≤ ε
+  calc
+    _ = eLpNorm ((s n)ᶜ.indicator (err n) + (s n).indicator (err n)) (ENNReal.ofReal p) (μ n) :=
+      congrArg (fun g => eLpNorm g (ENNReal.ofReal p) (μ n)) hsplit.symm
+    _ ≤ eLpNorm ((s n)ᶜ.indicator (err n)) (ENNReal.ofReal p) (μ n) +
+        eLpNorm ((s n).indicator (err n)) (ENNReal.ofReal p) (μ n) := eLpNorm_add_le hp1
+    _ ≤ ENNReal.ofReal t + ENNReal.ofReal t := add_le_add hsmall (hlarge.trans hn)
+    _ ≤ ε := by
+      have htadd : t + t = r := by
+        dsimp only [t]
+        ring
+      rw [← ENNReal.ofReal_add ht.le ht.le, htadd]
+      exact hrε.le
 
 /-- Joint measurability allows evaluation at scalar inputs dependent on the primitive draw. -/
 theorem measurable_readout (hf : Continuous f) (n : ℕ) :
@@ -101,7 +193,41 @@ theorem rootRate_of_local_bound {T : ℕ → Type*} [∀ n, MeasurableSpace (T n
     {U : ∀ n, T n → ℝ} (hU : RootRate ρ U)
     {H Y : ∀ n, Ω n → ℝ} (hH : RootRate μ H) {A : ℝ}
     (h : ∀ n ω, |H n ω| ≤ 1 → |Y n ω| ≤ A * |H n ω| + |U n (Z n ω)|) : RootRate μ Y := by
-  sorry
+  classical
+  intro ε hε δ hδ
+  have hA : 0 < |A| + 1 := by linarith only [abs_nonneg A]
+  let d := δ / (|A| + 1)
+  have hd : 0 < d := div_pos hδ hA
+  let w (n : ℕ) : ℝ := (n : ℝ) ^ (-(1 / 2 : ℝ) + ε)
+  let bad (n : ℕ) : Set (Ω n) := {ω | 1 ≤ |H n ω|}
+  let hTail (n : ℕ) : Set (Ω n) := {ω | d * w n ≤ |H n ω|}
+  let uTail (n : ℕ) : Set (T n) := {z | d * w n ≤ |U n z|}
+  have hbad : SummableRate (fun m => μ (m + 1) (bad (m + 1))) := by
+    simpa only [bad, neg_add_cancel, Real.rpow_zero, one_mul] using
+      hH (1 / 2) (by norm_num) 1 one_pos
+  refine rateIdeal_summableRate.mono (fun m => ?_)
+    (rateIdeal_summableRate.add (rateIdeal_summableRate.add hbad (hH ε hε d hd)) (hU ε hε d hd))
+  let n := m + 1
+  change μ n {ω | δ * w n ≤ |Y n ω|} ≤ (μ n (bad n) + μ n (hTail n)) + ρ n (uTail n)
+  have hsub : {ω : Ω n | δ * w n ≤ |Y n ω|} ⊆
+      (bad n ∪ hTail n) ∪ (Z n) ⁻¹' uTail n := by
+    intro ω hω
+    by_contra hout
+    have hgood : |H n ω| < 1 := lt_of_not_ge fun ht => hout (Or.inl (Or.inl ht))
+    have hh : |H n ω| < d * w n := lt_of_not_ge fun ht => hout (Or.inl (Or.inr ht))
+    have hu : |U n (Z n ω)| < d * w n := lt_of_not_ge fun ht => hout (Or.inr ht)
+    change δ * w n ≤ |Y n ω| at hω
+    apply not_lt_of_ge hω
+    calc
+      |Y n ω| ≤ A * |H n ω| + |U n (Z n ω)| := h n ω hgood.le
+      _ < |A| * (d * w n) + d * w n :=
+        add_lt_add_of_le_of_lt (mul_le_mul (le_abs_self A) hh.le (abs_nonneg _) (abs_nonneg A)) hu
+      _ = (d * (|A| + 1)) * w n := by ring
+      _ = δ * w n := by rw [show d * (|A| + 1) = δ from div_mul_cancel₀ _ hA.ne']
+  calc
+    _ ≤ μ n (bad n ∪ hTail n) + μ n ((Z n) ⁻¹' uTail n) :=
+      (measure_mono hsub).trans (measure_union_le _ _)
+    _ ≤ _ := add_le_add (measure_union_le _ _) ((hZ n).measure_preimage_le (uTail n))
 
 /-- P74's coupling-free scalar rate transfers under complete-rate inputs [TP4b:1219-1239]. -/
 theorem nongaussian_scalar_rate (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
