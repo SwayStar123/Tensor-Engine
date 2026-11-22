@@ -1,0 +1,7 @@
+node ids (without file) identical: True 88 88
+only before: []
+only after: []
+outcomes identical: True
+differing: []
+before exit 1 wall_s 2256 | ================== 3 failed, 85 passed in 2253.19s (0:37:33) ===================
+after exit 1 wall_s 2092 | ================== 3 failed, 85 passed in 2089.88s (0:34:49) ===================

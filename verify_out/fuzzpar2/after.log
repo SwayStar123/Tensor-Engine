@@ -1,0 +1,141 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [88 items]
+
+........................................................................ [ 81%]
+........F.F..F..                                                         [100%]--write-file-times: written, expected failures: ['tests/test_fuzz_gate.py::test_the_band_is_the_one_calibration_selects', 'tests/test_fuzz_understate.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[broadcast_bias]', 'tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects']
+
+=================================== FAILURES ===================================
+_________________ test_the_band_is_the_one_calibration_selects _________________
+[gw2] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_the_band_is_the_one_calibration_selects():
+        runs = gate.case_runs(gate.split()[0])
+        recalibrated = gate.calibrate({run.name: run.trusted_slopes() for run in runs}, looks=CALIBRATED.looks)
+>       assert recalibrated.tolerance == CALIBRATED.tolerance, recalibrated
+E       AssertionError: Gate(tolerance=0.49, alpha=0.05, provenance='selected on 29 runs: delta_rule/width/adam, depth_push/depth/adam, depth_...set({'compression', 'groups', 'width', 'depth', 'experts'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'}))
+E       assert 0.49 == 0.23
+E        +  where 0.49 = Gate(tolerance=0.49, alpha=0.05, provenance='selected on 29 runs: delta_rule/width/adam, depth_push/depth/adam, depth_...set({'compression', 'groups', 'width', 'depth', 'experts'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'})).tolerance
+E        +  and   0.23 = Gate(tolerance=0.23, alpha=0.05, provenance='calibrate() on all runs of split()[0] at seeds 0..23', axes=frozenset({'compression', 'experts', 'groups', 'width', 'depth'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'})).tolerance
+
+tests/test_fuzz_gate.py:284: AssertionError
+_ test_a_planted_control_is_detected_where_it_changes_the_derivation[broadcast_bias] _
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+name = 'broadcast_bias'
+tmp_path = PosixPath('/tmp/bt_fuzzpar2_after/popen-gw1/test_a_planted_control_is_dete0')
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("name", sorted(PLANT_SEEDS))
+    def test_a_planted_control_is_detected_where_it_changes_the_derivation(name, tmp_path):
+        seed, control = PLANT_SEEDS[name], next(c for c in controls.CONTROLS if c.name == name)
+        recipe = random_ops_recipe(random.Random(seed))
+>       assert controls.changed(name, recipe, OPTIMIZERS["adam"])
+E       AssertionError: assert False
+E        +  where False = <function changed at 0x7fa68901f240>('broadcast_bias', Recipe(dims=(DimSpec(name='d0', base=8, axes=(('width', '1'),), exact=False, of=()), DimSpec(name='g1', base=4, axes=(...er='loss', args=({'$ref': 15},), kwargs={}, attrs={}, layout=None)), seq=(), executed=(), depth=(), seq_len=8, batch=2), Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None))
+E        +    where <function changed at 0x7fa68901f240> = controls.changed
+
+tests/test_fuzz_understate.py:638: AssertionError
+_________________ test_the_band_is_the_one_calibration_selects _________________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+    @pytest.mark.slow
+    def test_the_band_is_the_one_calibration_selects():
+        reselected = understate.reselect(understate.CONFIRM_SPAN)
+>       assert reselected == CONFIRMATION, reselected
+E       AssertionError: OneSided(tolerance=0.17, alpha=0.05, provenance='calibrate(closed=growth, shrinkage) on the runs of split()[0] at seed...experts', 'width', 'depth', 'groups'}), looks=(8, 16, 24), optimizers=frozenset({'muon', 'adam'}), over_tolerance=0.54)
+E       assert OneSided(tole...olerance=0.54) == OneSided(tole...olerance=0.19)
+E         
+E         Omitting 5 identical items, use -vv to show
+E         Differing attributes:
+E         ['tolerance', 'over_tolerance']
+E         
+E         Drill down into differing attribute tolerance:
+E           tolerance: 0.17 != 0.24...
+E         
+E         ...Full output truncated (3 lines hidden), use '-vv' to show
+
+tests/test_fuzz_understate_calibration.py:13: AssertionError
+- generated xml file: /home/user/Tensor-Engine/verify_out/fuzzpar2/after.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 3
+============================== slowest durations ===============================
+1962.84s call     tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects
+1144.62s call     tests/test_fuzz_gate.py::test_the_band_is_the_one_calibration_selects
+677.71s call     tests/test_fuzz_understate.py::test_held_out_false_positive_rates_are_below_the_ceiling_at_fresh_seeds
+546.32s call     tests/test_fuzz_understate.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[copy_axis_clt]
+346.37s call     tests/test_fuzz_understate.py::test_a_longer_hunt_confirms_exactly_the_known_under_statements
+232.25s call     tests/test_fuzz_gate.py::test_held_out_false_positive_rate_is_below_the_ceiling_at_fresh_seeds
+177.75s call     tests/test_fuzz_understate.py::test_the_hunt_pipeline_has_a_false_positive_rate_below_the_ceiling_on_held_out_conformance_runs
+169.71s call     tests/test_fuzz_understate.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[data_mean_clt]
+69.94s call     tests/test_fuzz_understate.py::test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_its_own
+25.93s call     tests/test_fuzz_understate.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[fixed_norm_of_copies]
+16.09s setup    tests/test_fuzz_understate.py::test_a_hunt_writes_consistent_records_and_resumes
+10.65s call     tests/test_fuzz_gate.py::test_the_split_is_stratified_and_a_new_kind_moves_no_other
+10.11s call     tests/test_fuzz_understate.py::test_a_flagged_recipe_is_confirmed_minimised_and_reconfirmed_on_fresh_seeds
+9.10s call     tests/test_fuzz_understate.py::test_a_hunt_through_disposable_workers_matches_its_in_process_records
+7.79s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[linear.backward+1/4@width]
+7.56s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[act.delta-1/4@width]
+7.44s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[act.delta-1/2@width]
+7.40s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[act.delta+1/4@width]
+7.21s call     tests/test_fuzz_understate.py::test_nothing_is_floored_where_no_quantity_is_an_exact_zero
+7.09s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[linear.forward-1/4@width]
+6.96s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[linear.forward+1/4@width]
+6.96s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[bias.delta+1/4@width]
+6.76s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[act.forward-1/4@width]
+6.68s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[linear.delta-1/4@width]
+6.39s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[bias.delta-1/4@width]
+6.24s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[act.forward+1/4@width]
+6.23s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[linear.backward-1/4@width]
+5.90s call     tests/test_fuzz_understate.py::test_every_candidate_is_confirmed_on_the_wide_window_under_its_own_key
+5.78s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[bias.delta-1/2@width]
+5.72s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[linear.delta-1/2@width]
+5.65s call     tests/test_fuzz_gate.py::test_a_quarter_offset_is_recovered_at_its_footprint[linear.delta+1/4@width]
+5.24s call     tests/test_fuzz_understate.py::test_the_confirmation_measures_every_quantity_on_the_wide_window
+5.00s call     tests/test_fuzz_gate.py::test_a_fire_the_unmutated_run_already_has_is_no_evidence
+3.69s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[act.forward+1/2@width]
+3.14s call     tests/test_fuzz_gate.py::test_the_held_out_allowance_rejects_a_rate_far_above_alpha
+2.92s call     tests/test_fuzz_understate.py::test_the_one_sided_excess_is_the_least_band_at_which_a_run_does_not_fire[growth-tolerance]
+2.86s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[linear.backward+1/2@width]
+2.77s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[bias.delta+1/2@width]
+2.76s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[linear.forward-1/2@width]
+2.68s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[linear.delta+1/2@width]
+2.62s call     tests/test_fuzz_understate.py::test_a_lost_worker_is_that_tasks_record_and_the_others_complete
+2.52s call     tests/test_fuzz_understate.py::test_pure_seed_noise_fires_under_at_most_at_the_stated_level
+2.38s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[act.delta+1/2@width]
+2.23s call     tests/test_fuzz_gate.py::test_the_unmutated_mlp_does_not_fire_and_resolves
+2.11s call     tests/test_fuzz_understate.py::test_the_one_sided_excess_is_the_least_band_at_which_a_run_does_not_fire[shrinkage-over_tolerance]
+2.01s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[linear.forward+1/2@width]
+1.99s call     tests/test_fuzz_gate.py::test_pure_seed_noise_fires_at_most_at_the_stated_level_over_every_look
+1.91s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[linear.backward-1/2@width]
+1.91s call     tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[act.forward-1/2@width]
+1.88s call     tests/test_fuzz_understate.py::test_the_detector_can_fire_on_noise_at_a_looser_level
+1.59s setup    tests/test_fuzz_gate.py::test_a_planted_mutant_is_recovered_at_the_mutated_op[act.forward+1/2@width]
+1.57s call     tests/test_fuzz_gate.py::test_the_statistic_is_validate_s_own_at_the_same_seeds
+1.32s call     tests/test_fuzz_gate.py::test_the_noise_interval_is_not_vacuous
+1.25s call     tests/test_fuzz_understate.py::test_a_centred_norms_mean_over_its_own_axis_is_float32_rounding_and_unobservable
+1.22s call     tests/test_fuzz_understate.py::test_a_new_under_statement_on_a_second_op_of_the_same_kind_fails_the_gate
+1.11s call     tests/test_fuzz_gate.py::test_the_excess_is_the_least_band_at_which_the_sequential_procedure_does_not_fire
+1.10s call     tests/test_fuzz_understate.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[broadcast_bias]
+1.02s call     tests/test_fuzz_understate.py::test_every_stage_runs_in_the_plant_and_leaves_the_engine_restored
+0.43s call     tests/test_fuzz_understate.py::test_a_recipe_over_the_element_budget_is_refused_before_it_runs
+0.13s call     tests/test_fuzz_gate.py::test_a_persistent_half_offset_fires_through_the_calibrated_band
+0.08s call     tests/test_fuzz_understate.py::test_every_known_entry_is_where_its_mechanism_places_a_bug
+0.02s call     tests/test_fuzz_understate.py::test_a_planted_half_excess_is_an_under_statement_and_a_half_deficit_an_over_statement
+0.02s call     tests/test_fuzz_understate.py::test_a_reproducers_shrink_stops_at_the_sizes_the_band_is_calibrated_at
+0.01s call     tests/test_fuzz_understate.py::test_a_hunt_records_a_task_over_its_deadline_and_summarises_it
+0.01s call     tests/test_fuzz_understate.py::test_a_lower_bound_never_fires_under_whatever_its_excess
+0.01s call     tests/test_fuzz_gate.py::test_power_counts_only_observable_mutants_and_reports_the_detection_limit
+
+(198 durations < 0.005s hidden.  Use -vv to show these durations.)
+=========================== short test summary info ============================
+FAILED tests/test_fuzz_gate.py::test_the_band_is_the_one_calibration_selects
+FAILED tests/test_fuzz_understate.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[broadcast_bias]
+FAILED tests/test_fuzz_understate_calibration.py::test_the_band_is_the_one_calibration_selects
+================== 3 failed, 85 passed in 2089.88s (0:34:49) ===================
