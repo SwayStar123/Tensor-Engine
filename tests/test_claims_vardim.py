@@ -35,9 +35,10 @@ def test_registered_claims_and_generated_statements_are_current():
         "cdc_class_master", "cdc_channel_factorization", "cdc_expansion_witness",
         "cdc_class_universality", "cdc_iid_law", "cdc_gaussian_kernel", "cdc_channel_witness",
         "cdc_master_commensurate", "cdc_zdot_identification",
+        "cdc_plus_zdot_identification", "cdc_plus_zdot_derivative",
         "cdc_plus_master_commensurate",
         "cdc_moment_feedback_witness", "cdc_silu_universality_witness", "cdc_master_real_ratios",
-        "cdc_plus_master_real_ratios", "cdc_plus_real_ratio_witness",
+        "cdc_plus_master_real_ratios", "cdc_plus_real_ratio_witness", "cdc_bplike_plus_master_real_ratios",
     }
 
 
