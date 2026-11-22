@@ -188,11 +188,52 @@ def scalarInputStep {n : ℕ} (p : AbcParam 1) (φ φ' dloss : ℝ → ℝ) (η 
   Programs.Training.outAfter φ φ' dloss 1 (η * (n : ℝ) ^ (-p.stepCost 0))
     (η * (n : ℝ) ^ (-p.stepCost 1)) U v ξ ξ'
 
+open Programs.Training in
+/-- Apply the shared SGD rate to the stored parameters of defn:abc [MP:25–27]. -/
+def storedWeightStep {n : ℕ} (p : AbcParam 1) (φ φ' dloss : ℝ → ℝ) (η : ℝ)
+    (E : Fin n → Fin 2 → ℝ) (ξ ξ' : Fin 1 → ℝ) : ℝ :=
+  let m := fun j => (n : ℝ) ^ (-p.a j)
+  let u := fun i (j : Fin 1) => (n : ℝ) ^ (-p.b 0) * Ue E i j
+  let v := fun i => (n : ℝ) ^ (-p.b 1) * ve (d := 1) E i
+  let U := fun i j => m 0 * u i j
+  let V := fun i => m 1 * v i
+  let χ := chi φ dloss 1 U V ξ
+  let lr := η * (n : ℝ) ^ (-p.c)
+  let u' := fun i j => u i j - lr * (m 0 * gradU φ' 1 χ U V ξ i j)
+  let v' := fun i => v i - lr * (m 1 * gradV φ 1 χ U ξ i)
+  out φ 1 (fun i j => m 0 * u' i j) (fun i => m 1 * v' i) ξ'
+
+open Programs.Training in
+/-- Each multiplier enters both the stored gradient and the effective weight after the step. -/
+theorem storedWeightStep_eq_scalarInputStep {n : ℕ} (p : AbcParam 1) (φ φ' dloss : ℝ → ℝ)
+    (η : ℝ) (E : Fin n → Fin 2 → ℝ) (ξ ξ' : Fin 1 → ℝ) :
+    storedWeightStep p φ φ' dloss η E ξ ξ' = scalarInputStep p φ φ' dloss η E ξ ξ' := by
+  by_cases hn : n = 0
+  · subst n
+    simp [storedWeightStep, scalarInputStep, outAfter, out, Ops.linear_apply]
+  have hn' : 0 < (n : ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn)
+  have hi (j : Fin 2) (e : ℝ) :
+      (n : ℝ) ^ (-p.a j) * ((n : ℝ) ^ (-p.b j) * e) = (n : ℝ) ^ (-p.initCost j) * e := by
+    have hexp : -p.a j + -p.b j = -p.initCost j := by
+      unfold initCost
+      ring
+    rw [← mul_assoc, ← Real.rpow_add hn', hexp]
+  have hs (j : Fin 2) (e g : ℝ) :
+      (n : ℝ) ^ (-p.a j) * ((n : ℝ) ^ (-p.b j) * e -
+        (η * (n : ℝ) ^ (-p.c)) * ((n : ℝ) ^ (-p.a j) * g)) =
+      (n : ℝ) ^ (-p.initCost j) * e - (η * (n : ℝ) ^ (-p.stepCost j)) * g := by
+    have hexp : -p.stepCost j = (-p.a j + -p.a j) + -p.c := by
+      unfold stepCost
+      ring
+    rw [mul_sub, hi, hexp, Real.rpow_add hn', Real.rpow_add hn']
+    ring
+  simp only [storedWeightStep, scalarInputStep, outAfter, stepU, stepV, hi, hs]
+
 theorem scalarInputStep_shift {n : ℕ} (p : AbcParam 1) (θ : ℝ) (φ φ' dloss : ℝ → ℝ)
     (η : ℝ) (E : Fin n → Fin 2 → ℝ) (ξ ξ' : Fin 1 → ℝ) :
-    scalarInputStep (p.shift θ) φ φ' dloss η E ξ ξ' = scalarInputStep p φ φ' dloss η E ξ ξ' := by
+    storedWeightStep (p.shift θ) φ φ' dloss η E ξ ξ' = storedWeightStep p φ φ' dloss η E ξ ξ' := by
   obtain ⟨hi, hs⟩ := costs_shift p θ
-  simp only [scalarInputStep, ← hi, ← hs]
+  simp only [storedWeightStep_eq_scalarInputStep, scalarInputStep, ← hi, ← hs]
 
 open Programs.Training MeasureTheory ProbabilityTheory in
 /-- “$f_t(\xi)$ stays fixed for all $t$ and $\xi$ if we set $a_{l}\gets a_{l}+\theta,\ b_{l}\gets b_{l}-\theta,\ c\gets c-2\theta$.” [TP4:664]. -/
@@ -201,7 +242,7 @@ theorem single_layer_shift_counterexample :
     let q : AbcParam 1 := ⟨fun j => if j.val = 0 then p.a j + 1 else p.a j,
       fun j => if j.val = 0 then p.b j - 1 else p.b j, p.c - 2⟩
     let f₁ := fun (z : AbcParam 1) (E : Fin 2 → Fin 2 → ℝ) =>
-      scalarInputStep z Ops.tanhAct (Ops.tanhVjp 1) (fun _ => 1) 1 E (fun _ => 1) (fun _ => 1)
+      storedWeightStep z Ops.tanhAct (Ops.tanhVjp 1) (fun _ => 1) 1 E (fun _ => 1) (fun _ => 1)
     p.FullyMaximal ∧ ¬ q.LogitStable ∧ 0 < (Limits.weightLaw 2 2) {E | f₁ p E ≠ f₁ q E} := by
   intro p q f₁
   have e0 (x : ℝ) (g : Fin 1 → ℝ) : Fin.lastCases (motive := fun _ : Fin 2 => ℝ) x g 0 = g 0 :=
@@ -246,7 +287,7 @@ theorem single_layer_shift_counterexample :
         (hzU : z.stepCost 0 = -1) (E : Fin 2 → Fin 2 → ℝ) :
         f₁ z E = ∑ i : Fin 2,
           (v E i - (2 : ℝ) ^ (-z.stepCost 1) * Ops.tanhAct (E i 0)) * Ops.tanhAct (h E i) := by
-      simp only [f₁, scalarInputStep, hz0, hz1, hzU, hwidth, neg_zero, neg_neg,
+      simp only [f₁, storedWeightStep_eq_scalarInputStep, scalarInputStep, hz0, hz1, hzU, hwidth, neg_zero, neg_neg,
         Real.rpow_zero, Real.rpow_one, hhalf, outAfter, out, stepU, stepV, gradU, gradV,
         chi, hid, Ops.linear_apply, Fin.sum_univ_one, Nat.cast_one, Real.sqrt_one, div_one,
         one_mul, mul_one, Ue, ve, hfirst, hlast, v, h]

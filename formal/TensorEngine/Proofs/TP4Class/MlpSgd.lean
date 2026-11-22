@@ -58,32 +58,36 @@ def grad (x : ℕ → ℝ) (j : Fin 3) : ℝ :=
   if j.val = 0 then transposeGrad x 1 1 readout else if j.val = 1 then readout + h₀ else h₁
 
 /-- Absent change channels and zero-initialized biases have no LP column. -/
-private def pointEntry (field name : String) : Option ℚ :=
-  (lp0.names.zip lp0.point).lookup (field ++ "[" ++ name ++ "]")
+private def pointEntry (point : ℕ → ℚ) (field name : String) : Option ℚ :=
+  let k := column (field ++ "[" ++ name ++ "]")
+  if k < lp0.names.length then some (point k) else none
 
-private def trainedInputScale (i : ℕ) : Rules.RuleM Rules.Exp := do
+private def trainedInputScale (point : ℕ → ℚ) (i : ℕ) : Rules.RuleM Rules.Exp := do
   if i = 0 then return Rules.Exp.one
   let producer ← Rules.need (Rules.Mlp2.ops[i - 1]?) "missing MLP input"
   let name := producer.op.outputName
-  let f ← Rules.need (pointEntry "F" name) name
-  let ds := (["Dshared", "Dlocal"] : List String).filterMap fun field => pointEntry field name
+  let f ← Rules.need (pointEntry point "F" name) name
+  let ds := (["Dshared", "Dlocal"] : List String).filterMap fun field => pointEntry point field name
   return Rules.Mlp2.width (ds.foldl max f)
 
-/-- Run the corpus graph's backward and parameter rules at the SGD certificate's width coordinates. -/
-def certificateGradients : Rules.RuleM (List (String × ℚ)) := do
-  -- solve.resolve_assumptions takes these from provenance.broadcast_parameter_means:
-  -- the three bias uses in model_zoo.models.mlp have no copies, so each gets BroadcastMean(Mono(), training_only=True).
+/-- Run the corpus backward and parameter rules at the supplied rational width coordinates. -/
+def certificateGradients (point : ℕ → ℚ) : Rules.RuleM (List (String × ℚ)) := do
+  -- derive_for sets SGD structures; resolve_assumptions supplies coherent reads, copy sums and bias means.
   let assumptions : Rules.Assumptions :=
-    { broadcastMeans := [("b_h1", some Rules.Exp.one, true), ("b_in", some Rules.Exp.one, true),
+    { structures := [("W_in", "aligned"), ("b_in", "aligned"), ("W_h1", "aligned"),
+                     ("b_h1", "aligned"), ("W_out", "aligned"), ("b_out", "aligned")]
+      initCoherent := some []
+      copyCommon := some []
+      broadcastMeans := [("b_h1", some Rules.Exp.one, true), ("b_in", some Rules.Exp.one, true),
                          ("b_out", some Rules.Exp.one, true)] }
   let mut g := Rules.Exp.one
   let mut gradients : List (String × ℚ) := []
   for node in Rules.Mlp2.ops.reverse do
-    let xs ← node.inputs.mapM trainedInputScale
+    let xs ← node.inputs.mapM (trainedInputScale point)
     let mut scales : Option Rules.ParamScales := none
     if let some name := node.op.paramName then
-      let μ ← Rules.need (pointEntry "mu" name) name
-      let σ := (pointEntry "sigma" name).map Rules.Mlp2.width
+      let μ ← Rules.need (pointEntry point "mu" name) name
+      let σ := (pointEntry point "sigma" name).map Rules.Mlp2.width
       scales := some ⟨σ, some (Rules.Mlp2.width μ), some (Rules.Mlp2.width μ)⟩
       let act ← Rules.paramActivation node.op xs assumptions (node.ctx.factor.getD Rules.Exp.one)
       gradients := (name, Rules.Exp.get (g + act) "width") :: gradients
@@ -93,9 +97,10 @@ def certificateGradients : Rules.RuleM (List (String × ℚ)) := do
   return gradients
 
 /-- Successful rule execution returns the matrix gradients used by the real exponent decoder. -/
-def GradientAgreement : Prop :=
-  ∃ gs effects, certificateGradients.run {} = .ok (gs, effects) ∧
-    ∀ j : Fin 3, ∃ z : ℚ, gs.lookup (matrixName j) = some z ∧ grad solution j = (z : ℝ)
+def GradientAgreement (x : ℕ → ℝ) : Prop :=
+  ∃ point : ℕ → ℚ, (fun k => (point k : ℝ)) = x ∧
+    ∃ gs effects, (certificateGradients point).run {} = .ok (gs, effects) ∧
+      ∀ j : Fin 3, ∃ z : ℚ, gs.lookup (matrixName j) = some z ∧ grad x j = (z : ℝ)
 
 /-- Recover a shared learning rate by placing the remaining effective SGD coefficient in the multiplier. -/
 def readAbc (x : ℕ → ℝ) (c : ℝ) : AbcParam 2 :=
@@ -146,22 +151,29 @@ theorem readAbc_shift (x : ℕ → ℝ) (c θ : ℝ) :
     ring
   · rfl
 
-set_option maxRecDepth 4096 in
-/-- Check the executed backward pass at its three named matrix outputs. -/
-private theorem certificate_gradient_entries :
-    ∃ gs effects, certificateGradients.run {} = .ok (gs, effects) ∧
-      gs.lookup "W_in" = some (-1) ∧ gs.lookup "W_h1" = some (-1) ∧
-      gs.lookup "W_out" = some 0 := by
-  have h : (match certificateGradients.run {} with
-    | .error _ => false
-    | .ok (gs, _) => decide (gs.lookup "W_in" = some (-1) ∧ gs.lookup "W_h1" = some (-1) ∧
-        gs.lookup "W_out" = some 0)) = true := by decide +kernel
-  generalize certificateGradients.run {} = result at h ⊢
+private def matrixGradientEntriesOk (point : ℕ → ℚ) : Bool :=
+  match (certificateGradients point).run {} with
+  | .error _ => false
+  | .ok (gs, _) => decide (gs.lookup "W_in" = some (-1) ∧ gs.lookup "W_h1" = some (-1) ∧
+      gs.lookup "W_out" = some 0)
+
+private theorem gradientAgreement_of_entries {point : ℕ → ℚ} {x : ℕ → ℝ}
+    (hx : (fun k => (point k : ℝ)) = x) (hok : matrixGradientEntriesOk point = true)
+    (hg : grad x 0 = -1 ∧ grad x 1 = -1 ∧ grad x 2 = 0) : GradientAgreement x := by
+  refine ⟨point, hx, ?_⟩
+  unfold matrixGradientEntriesOk at hok
+  generalize (certificateGradients point).run {} = result at hok ⊢
   cases result with
-  | error _ => cases h
+  | error _ => cases hok
   | ok result =>
     obtain ⟨gs, effects⟩ := result
-    exact ⟨gs, effects, rfl, of_decide_eq_true h⟩
+    obtain ⟨hin, hhidden, hout⟩ := of_decide_eq_true hok
+    refine ⟨gs, effects, rfl, ?_⟩
+    intro j
+    fin_cases j
+    · exact ⟨-1, hin, by norm_num [hg.1]⟩
+    · exact ⟨-1, hhidden, by norm_num [hg.2.1]⟩
+    · exact ⟨0, hout, by norm_num [hg.2.2]⟩
 
 /-- The decoded gradients at the certificate point, and the matching μP costs. -/
 private theorem certified_costs :
@@ -214,19 +226,13 @@ private theorem certified_costs :
         hm₀, hm₁, hm₂, hg₀, hg₁, hg₂, ha₀, ha₁, ha₂]
   exact ⟨⟨hg₀, hg₁, hg₂⟩, funext fun j => (hcost j).1, funext fun j => (hcost j).2⟩
 
+set_option maxRecDepth 4096 in
 theorem certified_weight_costs :
-    GradientAgreement ∧
+    GradientAgreement solution ∧
     (readAbc solution 0).initCost = (muP 2).initCost ∧
     (readAbc solution 0).stepCost = (muP 2).stepCost := by
-  obtain ⟨⟨hg₀, hg₁, hg₂⟩, hcosts⟩ := certified_costs
-  refine ⟨?_, hcosts⟩
-  obtain ⟨gs, effects, hrun, hin, hhidden, hout⟩ := certificate_gradient_entries
-  refine ⟨gs, effects, hrun, ?_⟩
-  intro j
-  fin_cases j
-  · exact ⟨-1, hin, by norm_num [hg₀]⟩
-  · exact ⟨-1, hhidden, by norm_num [hg₁]⟩
-  · exact ⟨0, hout, by norm_num [hg₂]⟩
+  exact ⟨gradientAgreement_of_entries (point := lp0.at) rfl (by decide +kernel) certified_costs.1,
+    certified_costs.2⟩
 
 /-- The three certified matrix rules give the μP representative of defn:MUP in the c = 0 gauge [TP4:956–965]. -/
 theorem certified_muP : readAbc solution 0 = muP 2 := by
@@ -244,9 +250,9 @@ theorem certified_fullyMaximal (c : ℝ) : (readAbc solution c).FullyMaximal := 
   rw [hc, certified_muP] at h
   exact ⟨-c / 2, h⟩
 
-/-- The union-optimal certified point realizes all TP4 matrix maximalities [thm:MUPvertex, TP4:1010–1013]. -/
+/-- The union-optimal certified point passes all TP4 matrix maximality exponent tests [thm:MUPvertex, TP4:1010–1013]. -/
 theorem certified_optimum :
-    LexMaxS u0 u0.lp.pins u0.lp.order solution ∧ GradientAgreement ∧
+    LexMaxS u0 u0.lp.pins u0.lp.order solution ∧ GradientAgreement solution ∧
     (readAbc solution 0).FullyMaximal ∧
     ∀ p : AbcParam 2, p.FullyMaximal ↔ ∃ c : ℝ, p = readAbc solution c := by
   refine ⟨(uniqueOk_sound u0 TensorEngine.Solver.MlpSgd.unique0_check).1,
@@ -270,6 +276,11 @@ theorem tp4_shift_effective (x : ℕ → ℝ) (c θ : ℝ) (j : Fin 3) :
     ring1
   · simp only [stepCost, shift, readAbc]
     ring1
+
+private theorem readAbc_initCost (x : ℕ → ℝ) (c : ℝ) (j : Fin 3) :
+    (readAbc x c).initCost j = -sigma x j := by
+  simp only [initCost, readAbc]
+  ring
 
 /-- The uniqueness certificate shares the base point of the width LP. -/
 private theorem orbit_apply (s t : ℝ) (k : ℕ) :
@@ -306,11 +317,10 @@ theorem orbit_preserves_sigma_iff (s t : ℝ) :
     funext j
     simp only [sigma, orbit_apply, zero_mul, add_zero]
 
-/-- Comparing the certified feasible rays with the shared SGD shift on matrix scales [TP4:664, stmt:SGDsymmetry]. -/
-theorem certified_gauges_vs_tp4 (c θ s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t) :
+/-- On the certified feasible cone only its origin meets TP4's initialization exponent test [MP:60–63]. -/
+theorem certified_gauges_vs_tp4 (s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t) :
     FeasibleS u0 (u0.orbit [s, t]) ∧
-    ((fun j => -(((readAbc solution c).shift θ).initCost j)) = sigma (u0.orbit [s, t]) ↔
-      s = 0 ∧ t = 0) := by
+    ∀ c : ℝ, (readAbc (u0.orbit [s, t]) c).InitStable ↔ s = 0 ∧ t = 0 := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, ho, _⟩ :=
     uniqueOk_sound u0 TensorEngine.Solver.MlpSgd.unique0_check
   have hcoeff : ∀ z ∈ [s, t], 0 ≤ z := by
@@ -318,14 +328,27 @@ theorem certified_gauges_vs_tp4 (c θ s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t) :
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
     rcases hz with rfl | rfl <;> assumption
   refine ⟨(ho [s, t] hcoeff).1, ?_⟩
-  have hi : (fun j => -(((readAbc solution c).shift θ).initCost j)) = sigma solution :=
-    funext fun j => (tp4_shift_effective solution c θ j).1
-  rw [hi]
-  exact eq_comm.trans (orbit_preserves_sigma_iff s t)
+  intro c
+  have hbase : (readAbc solution c).InitStable := (certified_fullyMaximal c).1.1
+  constructor
+  · intro h
+    have he (i : Fin 2) := (h.1 i).trans (hbase.1 i).symm
+    simp only [readAbc_initCost, neg_inj] at he
+    have e₀ : sigma (u0.orbit [s, t]) 0 = sigma solution 0 := he 0
+    have e₁ : sigma (u0.orbit [s, t]) 1 = sigma solution 1 := he 1
+    obtain ⟨hs₀, hs₁, _⟩ := orbit_sigma s t
+    exact ⟨by linarith only [hs₀, e₀], by linarith only [hs₁, e₁]⟩
+  · rintro ⟨rfl, rfl⟩
+    have hzero : u0.orbit [0, 0] = solution := by
+      funext k
+      simp only [orbit_apply, zero_mul, add_zero]
+    rwa [hzero]
+
+private def lowerReadout {α : Type*} [Sub α] (point : ℕ → α) (δ : α) (k : ℕ) : α :=
+  if k = matrixColumn "sigma" 2 ∨ k = column "F[W_out]" then point k - δ else point k
 
 /-- Lower the readout initialization and its forward scale by the same width exponent. -/
-def smallerReadout (δ : ℝ) (k : ℕ) : ℝ :=
-  if k = matrixColumn "sigma" 2 ∨ k = column "F[W_out]" then solution k - δ else solution k
+def smallerReadout (δ : ℝ) : ℕ → ℝ := lowerReadout solution δ
 
 /-- The two shifted coordinates contribute their combined coefficient to each row. -/
 private theorem evalR_smallerReadout (f : Form) (δ : ℝ) :
@@ -343,9 +366,9 @@ private theorem evalR_smallerReadout (f : Form) (δ : ℝ) :
     intro e _
     by_cases he : e.1 = 15
     · exact Or.inl he
-    · exact Or.inr (by simp [smallerReadout, hs, hf, y, he]))
+    · exact Or.inr (by simp [smallerReadout, lowerReadout, hs, hf, y, he]))
   rw [hsecond, hfirst]
-  simp [smallerReadout, hs, hf, y, Rat.cast_add] <;> ring
+  simp [smallerReadout, lowerReadout, hs, hf, y, Rat.cast_add] <;> ring
 
 /-- Check that a row holds at the certificate point and can only decrease along the ray. -/
 private def smallerReadoutRowOk (r : Row) : Bool :=
@@ -376,21 +399,20 @@ theorem smallerReadout_feasible {δ : ℝ} (hδ : 0 ≤ δ) :
     obtain ⟨r, hr, hok⟩ := List.any_eq_true.mp (List.all_eq_true.mp hdisj d hd)
     exact ⟨r, hr, hrow r hok⟩
 
-theorem smallerReadout_costs {δ : ℝ} (hδ : 0 ≤ δ) :
-    let p := readAbc (smallerReadout δ) 0
-    p.Pseudostable ∧ (∀ j, p.MaxUpdated j) ∧
-      p.initCost (Fin.last 2) + p.r = 1 + δ ∧ (p.ReadoutMaxInit ↔ δ = 0) := by
-  let x := smallerReadout δ
-  let p := readAbc x 0
-  change p.Pseudostable ∧ (∀ j, p.MaxUpdated j) ∧
-    p.initCost (Fin.last 2) + p.r = 1 + δ ∧ (p.ReadoutMaxInit ↔ δ = 0)
-  have hmatrix : sigma x 0 = 0 ∧ sigma x 1 = -1 / 2 ∧ sigma x 2 = -1 - δ ∧
+private theorem smallerReadout_matrixValues (δ : ℝ) :
+    let x := smallerReadout δ
+    sigma x 0 = 0 ∧ sigma x 1 = -1 / 2 ∧ sigma x 2 = -1 - δ ∧
       mu x 0 = 0 ∧ mu x 1 = -1 ∧ mu x 2 = -1 := by
-    change ((0 : ℚ) : ℝ) = 0 ∧ ((-1 / 2 : ℚ) : ℝ) = -1 / 2 ∧
+  change ((0 : ℚ) : ℝ) = 0 ∧ ((-1 / 2 : ℚ) : ℝ) = -1 / 2 ∧
       ((-1 : ℚ) : ℝ) - δ = -1 - δ ∧ ((0 : ℚ) : ℝ) = 0 ∧
       ((-1 : ℚ) : ℝ) = -1 ∧ ((-1 : ℚ) : ℝ) = -1
-    norm_num
-  obtain ⟨hs₀, hs₁, hs₂, hm₀, hm₁, hm₂⟩ := hmatrix
+  norm_num
+
+private theorem smallerReadout_gradients {δ : ℝ} (hδ : 0 ≤ δ) :
+    let x := smallerReadout δ
+    grad x 0 = -1 ∧ grad x 1 = -1 ∧ grad x 2 = 0 := by
+  let x := smallerReadout δ
+  obtain ⟨_, hs₁, hs₂, _, hm₁, hm₂⟩ := smallerReadout_matrixValues δ
   have htranspose (j : Fin 3) (fan g : ℝ) :
       transposeGrad x j fan g =
         max (sigma x j + (1 / 2) * fan + g) (mu x j + fan + g) := by
@@ -411,10 +433,19 @@ theorem smallerReadout_costs {δ : ℝ} (hδ : 0 ≤ δ) :
   have hg₂ : grad x 2 = 0 := by
     change max ((0 : ℚ) : ℝ) (max ((0 : ℚ) : ℝ) ((0 : ℚ) : ℝ)) = 0
     norm_num [max_self]
-  have hinit (j : Fin 3) : p.initCost j = -sigma x j := by
-    change (grad x j - mu x j - 0) / 2 +
-      (-sigma x j - (grad x j - mu x j - 0) / 2) = _
-    ring
+  exact ⟨hg₀, hg₁, hg₂⟩
+
+theorem smallerReadout_costs {δ : ℝ} (hδ : 0 ≤ δ) :
+    let p := readAbc (smallerReadout δ) 0
+    p.Pseudostable ∧ (∀ j, p.MaxUpdated j) ∧
+      p.initCost (Fin.last 2) + p.r = 1 + δ ∧ (p.ReadoutMaxInit ↔ δ = 0) := by
+  let x := smallerReadout δ
+  let p := readAbc x 0
+  change p.Pseudostable ∧ (∀ j, p.MaxUpdated j) ∧
+    p.initCost (Fin.last 2) + p.r = 1 + δ ∧ (p.ReadoutMaxInit ↔ δ = 0)
+  obtain ⟨hs₀, hs₁, hs₂, hm₀, hm₁, hm₂⟩ := smallerReadout_matrixValues δ
+  obtain ⟨hg₀, hg₁, hg₂⟩ := smallerReadout_gradients hδ
+  have hinit (j : Fin 3) : p.initCost j = -sigma x j := readAbc_initCost x 0 j
   have hstep (j : Fin 3) : p.stepCost j = grad x j - mu x j := by
     change 2 * ((grad x j - mu x j - 0) / 2) + 0 = _
     ring
@@ -465,13 +496,21 @@ theorem smallerReadout_costs {δ : ℝ} (hδ : 0 ≤ δ) :
     rw [hsum]
     constructor <;> intro h <;> linarith only [h]
 
+set_option maxRecDepth 4096 in
+theorem smallerReadout_one_gradientAgreement : GradientAgreement (smallerReadout 1) := by
+  refine gradientAgreement_of_entries (point := lowerReadout lp0.at 1) ?_ (by decide +kernel)
+    (smallerReadout_gradients zero_le_one)
+  funext k
+  by_cases h : k = matrixColumn "sigma" 2 ∨ k = column "F[W_out]" <;>
+    simp only [smallerReadout, lowerReadout, solution, h, if_true, if_false, Rat.cast_sub, Rat.cast_one]
+
 /-- Feasible rows and own-change desiderata permit strictly submaximal initial readout [prop:lastlayermaximal]. -/
 theorem feasible_without_max_init :
-    ∃ x, Feasible lp0.rows x ∧ FeasibleS u0 x ∧
+    ∃ x, Feasible lp0.rows x ∧ FeasibleS u0 x ∧ GradientAgreement x ∧
       (readAbc x 0).Pseudostable ∧ (∀ j, (readAbc x 0).MaxUpdated j) ∧ ¬ (readAbc x 0).ReadoutMaxInit := by
   obtain ⟨hf, hu⟩ := smallerReadout_feasible (δ := 1) zero_le_one
   obtain ⟨hp, hm, _, hi⟩ := smallerReadout_costs (δ := 1) zero_le_one
-  exact ⟨smallerReadout 1, hf, hu, hp, hm, fun h => one_ne_zero (hi.mp h)⟩
+  exact ⟨smallerReadout 1, hf, hu, smallerReadout_one_gradientAgreement, hp, hm, fun h => one_ne_zero (hi.mp h)⟩
 
 end
 end TensorEngine.TP4Class.MlpSgd

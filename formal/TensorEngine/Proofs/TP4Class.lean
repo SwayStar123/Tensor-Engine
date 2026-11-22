@@ -15,12 +15,6 @@ theorem tp4_ntp_characterization_identity_holds : tp4_ntp_characterization_ident
 theorem tp4_uniform_characterization_identity_holds : tp4_uniform_characterization_identity :=
   @TP4Class.uniform_characterization
 
-theorem tp4_exponent_dichotomy_identity_holds : tp4_exponent_dichotomy_identity :=
-  @TP4Class.exponent_dichotomy
-
-theorem tp4_init_cost_of_r_zero_identity_holds : tp4_init_cost_of_r_zero_identity :=
-  @TP4Class.initCost_of_r_zero
-
 theorem tp4_standard_positive_rate_identity_holds : tp4_standard_positive_rate_identity :=
   @TP4Class.standard_positive_rate
 
@@ -57,11 +51,9 @@ theorem tp4_mup_ntp_vertices_identity_holds : tp4_mup_ntp_vertices_identity :=
 theorem tp4_certified_mup_identity_holds : tp4_certified_mup_identity :=
   TP4Class.MlpSgd.certified_muP
 
-theorem tp4_certified_fully_maximal_identity_holds : tp4_certified_fully_maximal_identity :=
-  TP4Class.MlpSgd.certified_fullyMaximal
-
 theorem tp4_certified_optimum_identity_holds : tp4_certified_optimum_identity :=
-  TP4Class.MlpSgd.certified_optimum
+  let h := TP4Class.MlpSgd.certified_optimum
+  ⟨h.1, h.2.1, h.2.2.1⟩
 
 theorem tp4_certified_gauges_vs_tp4_identity_holds : tp4_certified_gauges_vs_tp4_identity :=
   TP4Class.MlpSgd.certified_gauges_vs_tp4

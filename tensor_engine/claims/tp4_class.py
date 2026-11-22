@@ -29,7 +29,7 @@ TP4_MUP_CHARACTERIZATION = Claim(
                "at every hidden matrix, and satisfies both readout equalities 2a_out+c = a_out+b_out+r = 1 "
                "iff it is a shared SGD shift of μP. The shift adds the same θ to each a, subtracts θ from "
                "each b (including the readout), and subtracts 2θ from c. This is the exponent form of "
-               "TP4 Thm 5.6 (thm:MUPvertex, [TP4:1009–1013]), correcting literal uniqueness [TP4:1012]."),
+               "TP4 Thm 5.6 (thm:MUPvertex, [TP4:1009–1013]), making the omitted modulo explicit [TP4:967,1012]."),
     terms=(),
     lean_identity="""
 ∀ {L : ℕ} [hL : NeZero L] (p : AbcParam L), p.FullyMaximal ↔ SameOrbit (muP L) p
@@ -41,7 +41,7 @@ TP4_MUP_LITERAL_COUNTEREXAMPLE = Claim(
     used_by=_NO_RULE,
     statement=("At every positive hidden depth L, μP and its shared SGD shift by 1 are distinct real abc "
                "tuples, both pseudostable with every matrix's update test and the readout initialization "
-               "test tight. This refutes literal tuple uniqueness in thm:MUPvertex [TP4:1012]."),
+               "test tight. The uniqueness in thm:MUPvertex [TP4:1012] uses the quotient of [TP4:967,2503]."),
     terms=(),
     lean_identity="""
 ∀ {L : ℕ} [hL : NeZero L],
@@ -78,32 +78,6 @@ TP4_UNIFORM_CHARACTERIZATION = Claim(
 """,
 )
 
-TP4_EXPONENT_DICHOTOMY = Claim(
-    name="tp4_exponent_dichotomy",
-    used_by=_NO_RULE,
-    statement=("For any real abc-parametrization of positive hidden depth with r ≥ 0, either r = 0 and some "
-               "hidden matrix has r_i = 0, or r > 0 and every hidden matrix has r_i > 0. This is the "
-               "exponent split underlying TP4 Cor 3.9 [TP4:766–768, MP:49–53,183–185]."),
-    terms=(),
-    lean_identity="""
-∀ {L : ℕ} [hL : NeZero L] {p : AbcParam L} (h : p.BodyStable),
-  (p.r = 0 ∧ ∃ i : Fin L, p.layerR i = 0) ∨
-  (0 < p.r ∧ ∀ i : Fin L, 0 < p.layerR i)
-""",
-)
-
-TP4_INIT_COST_OF_R_ZERO = Claim(
-    name="tp4_init_cost_of_r_zero",
-    used_by=_NO_RULE,
-    statement=("At any positive hidden depth, the logit stability inequalities and r = 0 imply "
-               "a_out+b_out ≥ 1. This is the arithmetic step of thm:main(4) [MP:146–178,1143–1156]."),
-    terms=(),
-    lean_identity="""
-∀ {L : ℕ} [hL : NeZero L] {p : AbcParam L} (h : p.LogitStable) (hr : p.r = 0),
-  1 ≤ p.initCost (Fin.last L)
-""",
-)
-
 TP4_STANDARD_POSITIVE_RATE = Claim(
     name="tp4_standard_positive_rate",
     used_by=_NO_RULE,
@@ -134,10 +108,10 @@ TP4_SINGLE_LAYER_SHIFT_COUNTEREXAMPLE = Claim(
     name="tp4_single_layer_shift_counterexample",
     used_by=_NO_RULE,
     statement=("For the width-two scalar-input, one-hidden-layer tanh MLP, start with μP and shift "
-               "only the input matrix by θ = 1 while decreasing the shared c by 2. The original is fully "
-               "maximal in the exponent tests and the shifted tuple violates logit stability. Under coupled "
-               "Gaussian initialization, the logits at input 1 after one SGD step at input 1, base rate 1 "
-               "and constant loss derivative 1 differ with positive probability. This refutes the "
+               "only the input matrix by θ = 1 while decreasing the shared c by 2. The original is pseudostable "
+               "and passes every maximality exponent test. The shifted tuple fails the logit exponent test. "
+               "With shared Gaussian draws, one SGD step on both stored weights at input 1, base rate 1 "
+               "and loss derivative 1 gives different logits at input 1 with positive probability. This refutes the "
                "single-layer reading of stmt:SGDsymmetry [TP4:658–666, §9a-1]."),
     terms=(),
     lean_identity="""
@@ -145,7 +119,7 @@ let p := muP 1
 let q : AbcParam 1 := ⟨fun j => if j.val = 0 then p.a j + 1 else p.a j,
   fun j => if j.val = 0 then p.b j - 1 else p.b j, p.c - 2⟩
 let f₁ := fun (z : AbcParam 1) (E : Fin 2 → Fin 2 → ℝ) =>
-  scalarInputStep z Ops.tanhAct (Ops.tanhVjp 1) (fun _ => 1) 1 E (fun _ => 1) (fun _ => 1)
+  storedWeightStep z Ops.tanhAct (Ops.tanhVjp 1) (fun _ => 1) 1 E (fun _ => 1) (fun _ => 1)
 p.FullyMaximal ∧ ¬ q.LogitStable ∧ 0 < (Limits.weightLaw 2 2) {E | f₁ p E ≠ f₁ q E}
 """,
 )
@@ -289,71 +263,55 @@ TP4_CERTIFIED_MUP = Claim(
     lean_identity="readAbc solution 0 = muP 2",
 )
 
-TP4_CERTIFIED_FULLY_MAXIMAL = Claim(
-    name="tp4_certified_fully_maximal",
-    used_by=_CERTIFICATE,
-    statement=("For every real shared exponent c, the certified two-hidden-layer SGD MLP solution "
-               "decodes to pseudostable matrix exponents with the update test tight for each of the "
-               "three matrices and the readout initialization test tight [TP4:658–666,1005–1013]."),
-    terms=(),
-    lean_identity="∀ (c : ℝ), (readAbc solution c).FullyMaximal",
-)
-
 TP4_CERTIFIED_OPTIMUM = Claim(
     name="tp4_certified_optimum",
     used_by=_CERTIFICATE,
     statement=("The two-hidden-layer SGD MLP solution lexicographically maximizes the certificate's objectives "
                "over its feasible union with its pins. The algebraic gradient decoder agrees for all three "
-               "matrices with the generated backward and parameter rules at the solution, and the c = 0 "
-               "decoding is fully maximal. A real abc tuple of this depth passes the TP4 full maximality "
-               "tests iff it equals the decoding of this solution for some real shared c "
-               "[TP4:658–666,1005–1013]."),
+               "matrices with the generated backward and parameter rules at the solution. Its c = 0 "
+               "matrix exponents pass the TP4 pseudostability and maximality tests [TP4:1005–1013]."),
     terms=(),
     lean_identity="""
-LexMaxS u0 u0.lp.pins u0.lp.order solution ∧ GradientAgreement ∧
-(readAbc solution 0).FullyMaximal ∧
-∀ p : AbcParam 2, p.FullyMaximal ↔ ∃ c : ℝ, p = readAbc solution c
+LexMaxS u0 u0.lp.pins u0.lp.order solution ∧ GradientAgreement solution ∧ (readAbc solution 0).FullyMaximal
 """,
 )
 
 TP4_CERTIFIED_GAUGES_VS_TP4 = Claim(
     name="tp4_certified_gauges_vs_tp4",
     used_by=_CERTIFICATE,
-    statement=("For every real shared c and TP4 shift θ and all nonnegative coefficients s,t of the "
-               "two certified LP gauge directions, the gauge point is feasible in the certificate's "
-               "union. Its effective initialization exponents σ on all three matrices equal the negated "
-               "initialization costs of the shifted solution decoding iff s = t = 0 "
-               "(stmt:SGDsymmetry, [TP4:658–666])."),
+    statement=("All nonnegative combinations of the two certified gauge directions from the SGD MLP optimum "
+               "remain feasible in the LP union. For any common learning-rate exponent c, the resulting matrix "
+               "exponents pass TP4's initialization stability test exactly at s = t = 0 [MP:60–63]."),
     terms=(),
     lean_identity="""
-∀ (c θ s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t),
+∀ (s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t),
   FeasibleS u0 (u0.orbit [s, t]) ∧
-  ((fun j => -(((readAbc solution c).shift θ).initCost j)) = sigma (u0.orbit [s, t]) ↔
-    s = 0 ∧ t = 0)
+  ∀ c : ℝ, (readAbc (u0.orbit [s, t]) c).InitStable ↔ s = 0 ∧ t = 0
 """,
 )
 
 TP4_FEASIBLE_WITHOUT_MAX_INIT = Claim(
     name="tp4_feasible_without_max_init",
     used_by=_CERTIFICATE,
-    statement=("There is a real point feasible for the certified two-hidden-layer SGD MLP LP rows and "
-               "for the certificate's feasible union whose c = 0 decoding is pseudostable and "
-               "passes the maximal update test on all three matrices, with a slack readout "
-               "initialization test (prop:lastlayermaximal, [TP4:1005–1007])."),
+    statement=("The certified two-hidden-layer SGD MLP admits a point feasible for the selected LP rows and "
+               "their feasible union where the matrix decoder agrees with the executed parameter-gradient rules. "
+               "The c = 0 exponents pass pseudostability and all three maximal update tests while the readout "
+               "initialization test is slack [TP4:1005–1007]. The witness lowers the readout initialization "
+               "and its forward bound by δ = 1."),
     terms=(),
     lean_identity="""
-∃ x, Feasible lp0.rows x ∧ FeasibleS u0 x ∧
+∃ x, Feasible lp0.rows x ∧ FeasibleS u0 x ∧ GradientAgreement x ∧
   (readAbc x 0).Pseudostable ∧ (∀ j, (readAbc x 0).MaxUpdated j) ∧ ¬ (readAbc x 0).ReadoutMaxInit
 """,
 )
 
 CLAIMS = (
     TP4_MUP_CHARACTERIZATION, TP4_MUP_LITERAL_COUNTEREXAMPLE, TP4_NTP_CHARACTERIZATION,
-    TP4_UNIFORM_CHARACTERIZATION, TP4_EXPONENT_DICHOTOMY, TP4_INIT_COST_OF_R_ZERO,
-    TP4_STANDARD_POSITIVE_RATE, TP4_STANDARD_ONE_LAYER_TABLE, TP4_SINGLE_LAYER_SHIFT_COUNTEREXAMPLE,
+    TP4_UNIFORM_CHARACTERIZATION, TP4_STANDARD_POSITIVE_RATE, TP4_STANDARD_ONE_LAYER_TABLE,
+    TP4_SINGLE_LAYER_SHIFT_COUNTEREXAMPLE,
     TP4_QUOTIENT_CHART, TP4_UPDATE_FACET_SPAN, TP4_INIT_FACET_SPAN, TP4_NONTRIVIAL_FACETS,
     TP4_TWO_LAYER_INIT_BOUNDARY_COUNTEREXAMPLE, TP4_UNIFORM_SLICE, TP4_UNIFORM_EXPOSED_EDGE,
-    TP4_MUP_NTP_VERTICES, TP4_CERTIFIED_MUP, TP4_CERTIFIED_FULLY_MAXIMAL, TP4_CERTIFIED_OPTIMUM,
+    TP4_MUP_NTP_VERTICES, TP4_CERTIFIED_MUP, TP4_CERTIFIED_OPTIMUM,
     TP4_CERTIFIED_GAUGES_VS_TP4, TP4_FEASIBLE_WITHOUT_MAX_INIT,
 )
 
