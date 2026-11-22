@@ -1,0 +1,40 @@
+                                             ~~~~~~~~^
+        f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        for t, _ in a.init_coherent) or "-"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 632, in <genexpr>
+    f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
+                                                                            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/rules.py", line 205, in coherent_entry
+    raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
+tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<string>", line 3, in <module>
+    body = getattr(importlib.import_module(module), function)(*json.loads(sys.argv[2]))
+  File "/home/user/Tensor-Engine/tests/rulecheck_differential_shared.py", line 3000, in _build_corpus_payloads
+    future.result()
+    ~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 453, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+    raise self._exception
+tensor_engine.errors.DerivationError: init_coherent read_attn0: ['#averaged'] name no dim of its operands or output
+
+
+WARNING: the background shared build failed (log: /tmp/bt_02/prebuild-1qy7kzis.log); its readers built the entries themselves
+=========================== short test summary info ============================
+FAILED tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_attribute_witness_pair_is_consumed_by_protocol
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions
+FAILED tests/test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched
+FAILED tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised
+FAILED tests/test_rulecheck_differential_attributes_core.py::test_lean_rule_model_equals_rules_py
+================== 8 failed, 129 passed in 3097.24s (0:51:37) ==================
