@@ -77,7 +77,62 @@ theorem nontrivial_facets {p : AbcParam L} (h : p.Pseudostable) :
     (p.ReadoutMaxUpdate ↔ coords p ∈ updateFacet L) ∧
     (p.ReadoutMaxInit ↔ ∃ i : Fin L, coords p ∈ initFacet i) ∧
     (p.ReadoutTight ↔ coords p ∈ updateFacet L ∪ ⋃ i : Fin L, initFacet i) := by
-  sorry
+  have hpoly : coords p ∈ poly L := ((pseudostable_iff_poly p).mp h).2
+  have hupdate : p.ReadoutMaxUpdate ↔ coords p ∈ updateFacet L :=
+    ⟨fun hu => ⟨hpoly, hu⟩, fun hu => hu.2⟩
+  have hinit : p.ReadoutMaxInit ↔ ∃ i : Fin L, coords p ∈ initFacet i := by
+    constructor
+    · intro htight
+      have ht : (coords p).1 + p.r = 1 := htight
+      have hr : 0 ≤ p.r := h.2.1
+      have hy : 1 ≤ (coords p).2.1 := h.2.2.1
+      have hmin : (coords p).1 ≤ (coords p).2.1 := by linarith only [ht, hr, hy]
+      obtain ⟨i, _, hi⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty p.layerR
+      change p.r = min (coords p).1 (coords p).2.1 + (coords p).2.2 i at hi
+      rw [min_eq_left hmin] at hi
+      refine ⟨i, hpoly, ?_⟩
+      change 2 * (coords p).1 + (coords p).2.2 i = 1
+      linarith only [ht, hi]
+    · rintro ⟨i, hi⟩
+      have hrow : 2 * (coords p).1 + (coords p).2.2 i = 1 := hi.2
+      have hr : p.r ≤ min (coords p).1 (coords p).2.1 + (coords p).2.2 i :=
+        Finset.inf'_le p.layerR (Finset.mem_univ i)
+      have hmin : min (coords p).1 (coords p).2.1 ≤ (coords p).1 := min_le_left _ _
+      have hlogit : 1 ≤ (coords p).1 + p.r := h.2.2.2
+      change (coords p).1 + p.r = 1
+      linarith only [hrow, hr, hmin, hlogit]
+  refine ⟨hupdate, hinit, ?_⟩
+  rw [ReadoutTight, hinit, hupdate, Set.mem_union, Set.mem_iUnion]
+  exact or_comm
+
+/-- The strict rows give an open neighborhood inside the stable polyhedron. -/
+private theorem mem_interior_poly_of_strict (q : Coord L) (hs : 1 / 2 < q.1)
+    (hy : 1 < q.2.1) (hd : ∀ i : Fin L,
+      0 < q.1 + q.2.2 i ∧ 0 < q.2.1 + q.2.2 i ∧ 1 < 2 * q.1 + q.2.2 i) :
+    q ∈ interior (poly L) := by
+  let rows (i : Fin L) : Set (Coord L) :=
+    {x | 0 < x.1 + x.2.2 i} ∩ ({x | 0 < x.2.1 + x.2.2 i} ∩ {x | 1 < 2 * x.1 + x.2.2 i})
+  let strict : Set (Coord L) := {x | 1 / 2 < x.1} ∩ ({x | 1 < x.2.1} ∩ ⋂ i, rows i)
+  have hsCont : Continuous (fun x : Coord L => x.1) := continuous_fst
+  have hyCont : Continuous (fun x : Coord L => x.2.1) := continuous_fst.comp continuous_snd
+  have hdCont (i : Fin L) : Continuous (fun x : Coord L => x.2.2 i) :=
+    (continuous_apply i).comp (continuous_snd.comp continuous_snd)
+  have hdouble : Continuous (fun x : Coord L => 2 * x.1) := continuous_const.mul hsCont
+  have hrows (i : Fin L) : IsOpen (rows i) :=
+    (isOpen_lt continuous_const (hsCont.add (hdCont i))).inter
+      ((isOpen_lt continuous_const (hyCont.add (hdCont i))).inter
+        (isOpen_lt continuous_const (hdouble.add (hdCont i))))
+  have hopen : IsOpen strict :=
+    (isOpen_lt continuous_const hsCont).inter
+      ((isOpen_lt continuous_const hyCont).inter (isOpen_iInter_of_finite hrows))
+  refine interior_maximal ?_ hopen ?_
+  · intro x hx
+    change 1 / 2 < x.1 ∧ 1 < x.2.1 ∧ x ∈ (⋂ i, rows i) at hx
+    refine ⟨hx.1.le, hx.2.1.le, fun i => ?_⟩
+    have hi : 0 < x.1 + x.2.2 i ∧ 0 < x.2.1 + x.2.2 i ∧ 1 < 2 * x.1 + x.2.2 i :=
+      Set.mem_iInter.mp hx.2.2 i
+    exact ⟨hi.1.le, hi.2.1.le, hi.2.2.le⟩
+  · exact ⟨hs, hy, Set.mem_iInter.mpr (fun i => hd i)⟩
 
 /-- “the nontrivial parametrizations reside in two facets of the stable polyhedron.” [TP4:2510]. -/
 theorem two_layer_init_boundary_counterexample :
@@ -90,7 +145,39 @@ theorem two_layer_init_boundary_counterexample :
       (1 / 2 : ℝ) • (v + w) ∈ interior (poly 2) ∧
       (1 / 2 : ℝ) • (u + v) ∈ interior (poly 2) ∧
       (1 / 2 : ℝ) • (u + v) ∉ updateFacet 2 ∪ ⋃ i : Fin 2, initFacet i := by
-  sorry
+  intro u v w
+  have hmid (q : Coord 2) (h : q.1 = 3 / 4 ∧ 1 < q.2.1 ∧ ∀ i : Fin 2, -(1 / 2) < q.2.2 i) :
+      q ∈ interior (poly 2) ∧ q ∉ updateFacet 2 ∪ ⋃ i : Fin 2, initFacet i := by
+    obtain ⟨hs, hy, hd⟩ := h
+    have hrows (i : Fin 2) :
+        0 < q.1 + q.2.2 i ∧ 0 < q.2.1 + q.2.2 i ∧ 1 < 2 * q.1 + q.2.2 i := by
+      have hi := hd i
+      exact ⟨by linarith only [hs, hi], by linarith only [hy, hi], by linarith only [hs, hi]⟩
+    have hs' : 1 / 2 < q.1 := by
+      rw [hs]
+      norm_num
+    refine ⟨mem_interior_poly_of_strict q hs' hy hrows, ?_⟩
+    intro hq
+    rcases Set.mem_union.mp hq with hu | hi
+    · exact (ne_of_gt hy) hu.2
+    · obtain ⟨i, hi⟩ := Set.mem_iUnion.mp hi
+      exact (ne_of_gt (hrows i).2.2) hi.2
+  have huw := hmid ((1 / 2 : ℝ) • (u + w)) (by
+    norm_num [u, w, Fin.forall_fin_two, Pi.smul_apply, Pi.add_apply, smul_eq_mul])
+  have hvw := hmid ((1 / 2 : ℝ) • (v + w)) (by
+    norm_num [v, w, Fin.forall_fin_two, Pi.smul_apply, Pi.add_apply, smul_eq_mul])
+  have huv := hmid ((1 / 2 : ℝ) • (u + v)) (by
+    norm_num [u, v, Fin.forall_fin_two, Pi.smul_apply, Pi.add_apply, smul_eq_mul])
+  refine ⟨?_, ?_, ?_, ?_, ?_, huw.1, hvw.1, huv.1, huv.2⟩
+  · norm_num [initFacet, poly, u, Fin.forall_fin_two]
+  · norm_num [initFacet, poly, v, Fin.forall_fin_two]
+  · norm_num [updateFacet, poly, w, Fin.forall_fin_two]
+  · intro hu
+    have he : u.2.1 = 1 := hu.2
+    norm_num [u] at he
+  · intro hv
+    have he : v.2.1 = 1 := hv.2
+    norm_num [v] at he
 
 /-- Embed depth-one coordinates by repeating the hidden cost at every layer [TP4:2554–2556]. -/
 def uniformLift (L : ℕ) : Coord 1 →ₗ[ℝ] Coord L where
