@@ -238,7 +238,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_precision_lint_executed.py::test_range_flags_exactly_the_tensors_whose_rms_drifts",
     "test_precision_lint_executed.py::test_stagnation_flags_exactly_the_parameters_whose_stall_grows",
     "test_pretrained_pins.py::test_pinning_changes_nothing_where_the_derivations_agree",
-    "test_primcheck_coverage.py::test_every_executable_op_has_primcheck_coverage",      # 22 min
+    "test_primcheck_coverage_d.py::test_every_executable_op_has_primcheck_coverage",
     "test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new",
     "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer0]",
     "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer1]",
@@ -368,6 +368,13 @@ HEAVY_SCOPE = "heavy files"
 def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the builder it declares)
     """Requested by the tests that read the rulecheck attribute corpus or its encoding witnesses
     (`tests.rulecheck_differential_shared`)."""
+
+
+@shared_build("tests.primcheck_replay:build_replays", ("primcheck-replays",), on_demand=True)
+def primcheck_replays():  # test-select: tests.primcheck_replay (the builder it declares)
+    def read(args, sources):
+        return disk_cache.payload("primcheck-replays", prebuild.BUILDS["primcheck_replays"], args, sources)
+    return read
 
 
 def pytest_addoption(parser):

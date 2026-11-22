@@ -1,0 +1,168 @@
+"""Distribute the checked primcheck replays over loadfile workers."""
+import importlib
+import pickle
+import subprocess
+import sys
+import tomllib
+
+import filelock
+import pytest
+
+from tests import disk_cache
+from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, requires_lean
+from tests.prebuild import run_root
+from tests.primcheck_replay import OPS, ROOT
+
+GROUPS = 4
+# These suite items use Lean #eval and record no checked primcheck queries.
+EVAL_ONLY = (
+    "tests/test_lean_differential_order_one.py::test_dyadic_and_elementary_ops_match_python",
+    "tests/test_lean_differential_order_one.py::test_programs_and_their_evaluation_match_python",
+    "tests/test_lean_differential_order_one.py::test_cell_enclosures_match_python",
+    "tests/test_lean_differential_two_step.py::test_split_programs_jets_and_cells_match_python",
+)
+
+
+def _reachable(declarations, roots, *, proofs=False):
+    """Runtime references, or with `proofs` every reference; proof dependencies never earn coverage."""
+    seen, pending = set(), list(roots)
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        declaration = declarations.get(name)
+        if declaration and (proofs or declaration["kind"] == "definition"):
+            pending.extend(set(declaration["proofBody" if proofs else "body"]) - seen)
+    return seen
+
+
+def checked_witnesses(dump):
+    local_ops = set(dump["ops"])
+    assert local_ops and all(name.startswith(OPS) for name in local_ops)
+    declarations = {d["name"]: d for d in dump["declarations"]}
+    assert len(declarations) == len(dump["declarations"]), "duplicate Lean declaration"
+    assert {"main", "run"} <= declarations.keys(), "missing primcheck entry points"
+    reached = _reachable(declarations, {"main"})
+    assert "run" in reached, "primcheck main does not reference its dispatch"
+    observations = dump["observations"]
+    covered = set()
+    for witness in observations["witnesses"]:
+        assert [witness["query"], witness["baseline"]] in observations["baselines"]
+        assert witness["baseline"] != witness["mutated"]
+        assert all(answer and all(word.isdecimal() for word in answer.split())
+                   for answer in (witness["baseline"], witness["mutated"]))
+        assert witness["op"] in reached & local_ops
+        covered.add(witness["op"])
+    return local_ops, covered, declarations
+
+
+def _certificate_refusal(theorem, covered):
+    equation = theorem["statement"]["equation"]
+    if equation["refusal"]:
+        return equation["refusal"]
+    axioms = set(theorem["axioms"])
+    if "sorryAx" in axioms:
+        return "unfinished_proof"
+    if axioms - ALLOWED_AXIOMS:
+        return f"nonstandard_axioms:{sorted(axioms - ALLOWED_AXIOMS)}"
+    missing = set(equation["rhs"]) - covered
+    if missing:
+        return f"uncovered_rhs:{sorted(missing)}"
+    return None
+
+
+def _coverage(dumps):
+    ops, covered = set(), set()
+    environments = []
+    for dump in dumps:
+        local_ops, witnessed, declarations = checked_witnesses(dump)
+        ops.update(local_ops)
+        covered.update(witnessed)
+        environments.append(declarations)
+
+    while True:
+        additions = set()
+        for declarations in environments:
+            for theorem in declarations.values():
+                statement = theorem.get("statement")
+                if theorem["kind"] != "theorem" or not statement:
+                    continue
+                equation = statement["equation"]
+                if not equation or equation["lhs"] not in ops - covered:
+                    continue
+                # Preserve all RHS dependencies; unknown operations must block certification.
+                if _certificate_refusal(theorem, covered) is None:
+                    additions.add(equation["lhs"])
+        if not additions:
+            return ops, covered
+        covered.update(additions)
+
+
+def _ops_modules(formal=FORMAL):
+    """Inventory sources, including modules no current executable imports."""
+    sources = [formal / "TensorEngine/Ops.lean", *sorted((formal / "TensorEngine/Ops").rglob("*.lean"))]
+    assert all(path.is_file() for path in sources)
+    return [".".join(path.relative_to(formal).with_suffix("").parts) for path in sources]
+
+
+@pytest.fixture(scope="module")
+def coverage_build(pytestconfig):
+    """Standalone invocations build every imported artifact before elaborating probes."""
+    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
+    exes = [exe for exe in config["lean_exe"] if exe["name"].startswith("primcheck")]
+    assert exes, "no primcheck executables registered in lakefile.toml"
+    modules = _ops_modules()
+    (FORMAL / ".lake").mkdir(exist_ok=True)
+    ready = run_root(pytestconfig) / "primcheck-build-ready"
+    with filelock.FileLock(FORMAL / ".lake/build.lock"):
+        if not ready.exists():
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "tools/lean_cache.py"), "build", "TensorEngine",
+                 *[exe["name"] for exe in exes], *modules], cwd=ROOT,
+                capture_output=True, text=True, encoding="utf-8", timeout=3600)
+            assert proc.returncode == 0, failure(proc)
+            ready.touch()
+    return exes, modules
+
+
+@pytest.fixture(scope="module")
+def replay_group(coverage_build, primcheck_replays, pytestconfig, testrun_uid):
+    exes, modules = coverage_build
+    files = sorted(ROOT.glob("tests/test_lean_differential*.py"))
+    assert files
+    owners = {}
+    registered = {exe["name"] for exe in exes}
+    for path in files:
+        module = importlib.import_module(f"tests.{path.stem}")
+        owner = getattr(module, "PRIMCHECK", None)
+        assert owner is None or owner in registered, f"{path.name} uses unregistered executable {owner}"
+        owners[path.relative_to(ROOT).as_posix()] = owner
+    missing = {nodeid.partition("::")[0] for nodeid in EVAL_ONLY} - owners.keys()
+    assert not missing, f"stale deselection files: {sorted(missing)}"
+    # An external DISK_CACHE_ROOT may outlive the compiler and its build artifacts.
+    scratch = run_root(pytestconfig) / f"primcheck-{testrun_uid}"
+    scratch.mkdir(exist_ok=True)
+    sources = [*disk_cache.default_sources(), *files, ROOT / "tests/conftest.py", *(ROOT / "tools").rglob("*.py")]
+
+    def read(group):
+        selected = exes[group::GROUPS]
+        if not selected:
+            return []
+        names = {exe["name"] for exe in selected}
+        if group == 0:
+            names.add(None)  # Collect files without a runner too, including the #eval deselections.
+        paths = [path for path, owner in owners.items() if owner in names]
+        assert paths, f"no differential files for {selected}"
+        deselect = [nodeid for nodeid in EVAL_ONLY if nodeid.partition("::")[0] in paths]
+        return pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect), sources))
+    return read
+
+
+def replay_test(group):
+    @requires_lean
+    @pytest.mark.slow
+    def test_checked_replays(replay_group):
+        for dump in replay_group(group):
+            checked_witnesses(dump)
+    return test_checked_replays

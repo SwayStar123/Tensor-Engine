@@ -1,143 +1,14 @@
 """Audit executable reachability and parametric compositions in elaborated Lean terms."""
 
 import json
-import os
-from pathlib import Path
 import re
-import subprocess
-import sys
-import tomllib
 
-import filelock
 import pytest
 import torch
 
-from tests.lean_runner import ALLOWED_AXIOMS, LAKE, check, failure, floats, requires_lean, runner
-
-
-ROOT = Path(__file__).resolve().parents[1]
-FORMAL = ROOT / "formal"
-OPS = "TensorEngine.Ops."
-
-
-def _reachable(declarations, roots, *, proofs=False):
-    """Runtime references, or with `proofs` every reference; proof dependencies never earn coverage."""
-    seen, pending = set(), list(roots)
-    while pending:
-        name = pending.pop()
-        if name in seen:
-            continue
-        seen.add(name)
-        declaration = declarations.get(name)
-        if declaration and (proofs or declaration["kind"] == "definition"):
-            pending.extend(set(declaration["proofBody" if proofs else "body"]) - seen)
-    return seen
-
-
-def _certificate_refusal(theorem, covered):
-    equation = theorem["statement"]["equation"]
-    if equation["refusal"]:
-        return equation["refusal"]
-    axioms = set(theorem["axioms"])
-    if "sorryAx" in axioms:
-        return "unfinished_proof"
-    if axioms - ALLOWED_AXIOMS:
-        return f"nonstandard_axioms:{sorted(axioms - ALLOWED_AXIOMS)}"
-    missing = set(equation["rhs"]) - covered
-    if missing:
-        return f"uncovered_rhs:{sorted(missing)}"
-    return None
-
-
-def _coverage(dumps):
-    ops, covered = set(), set()
-    environments = []
-    for dump in dumps:
-        local_ops = set(dump["ops"])
-        assert local_ops and all(name.startswith(OPS) for name in local_ops)
-        ops.update(local_ops)
-        declarations = {d["name"]: d for d in dump["declarations"]}
-        assert len(declarations) == len(dump["declarations"]), "duplicate Lean declaration"
-        assert {"main", "run"} <= declarations.keys(), "missing primcheck entry points"
-        reached = _reachable(declarations, {"main"})
-        assert "run" in reached, "primcheck main does not reference its dispatch"
-        observations = dump["observations"]
-        for witness in observations["witnesses"]:
-            assert [witness["query"], witness["baseline"]] in observations["baselines"]
-            assert witness["baseline"] != witness["mutated"]
-            assert all(answer and all(word.isdecimal() for word in answer.split())
-                       for answer in (witness["baseline"], witness["mutated"]))
-            assert witness["op"] in reached & local_ops
-            covered.add(witness["op"])
-        environments.append(declarations)
-
-    while True:
-        additions = set()
-        for declarations in environments:
-            for theorem in declarations.values():
-                statement = theorem.get("statement")
-                if theorem["kind"] != "theorem" or not statement:
-                    continue
-                equation = statement["equation"]
-                if not equation or equation["lhs"] not in ops - covered:
-                    continue
-                # Preserve all RHS dependencies; unknown operations must block certification.
-                if _certificate_refusal(theorem, covered) is None:
-                    additions.add(equation["lhs"])
-        if not additions:
-            return ops, covered
-        covered.update(additions)
-
-
-def _ops_modules(formal=FORMAL):
-    """Inventory sources, including modules no current executable imports."""
-    sources = [formal / "TensorEngine/Ops.lean", *sorted((formal / "TensorEngine/Ops").rglob("*.lean"))]
-    assert all(path.is_file() for path in sources)
-    return [".".join(path.relative_to(formal).with_suffix("").parts) for path in sources]
-
-
-def _probe_source(modules, source):
-    extractor = (ROOT / "tools/lean_decl_deps.lean").read_text(encoding="utf-8")
-    imports, implementation = extractor.split("\nopen Lean Meta\n", 1)
-    return "".join(f"import {module}\n" for module in modules) + imports + "\n" + source + (
-        "\nopen Lean Meta\n" + implementation)
-
-
-@pytest.fixture(scope="module")
-def coverage_build():
-    """Standalone invocations build every imported artifact before elaborating probes."""
-    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
-    exes = [exe for exe in config["lean_exe"] if exe["name"].startswith("primcheck")]
-    assert exes, "no primcheck executables registered in lakefile.toml"
-    modules = _ops_modules()
-    (FORMAL / ".lake").mkdir(exist_ok=True)
-    with filelock.FileLock(FORMAL / ".lake/build.lock"):
-        proc = subprocess.run(
-            [sys.executable, str(ROOT / "tools/lean_cache.py"), "build", "TensorEngine",
-             *[exe["name"] for exe in exes], *modules], cwd=ROOT,
-            capture_output=True, text=True, encoding="utf-8", timeout=3600)
-    assert proc.returncode == 0, failure(proc)
-    return exes, modules
-
-
-def _export(tmp_path, modules, source="", cases=None):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
-    probe.write_text(_probe_source(modules, source), encoding="utf-8")
-    queries = tmp_path / "queries.txt"
-    queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
-                       encoding="utf-8")
-    proc = subprocess.run([LAKE, "env", "lean", str(probe)], cwd=FORMAL,
-                          env=os.environ | {"TE_PRIMCHECK_OUT": str(output), "TE_PRIMCHECK_CASES": str(queries)},
-                          capture_output=True, text=True, encoding="utf-8", timeout=600)
-    assert proc.returncode == 0, failure(proc)
-    dump = json.loads(output.read_text(encoding="utf-8"))
-    expected = {module for module in modules if module == "TensorEngine.Ops" or module.startswith(OPS)}
-    assert expected <= set(dump["opsModules"]), "Ops source modules missing from Lean inventory"
-    if cases:
-        assert dump["observations"]["baselines"] == [[case["query"], case["answer"]] for case in cases], (
-            "Replay must reproduce the compiled primcheck outputs bit for bit")
-    return dump
+from tests.lean_runner import ALLOWED_AXIOMS, check, floats, requires_lean, runner
+from tests.primcheck_audit import _certificate_refusal, _coverage, _ops_modules, _reachable, coverage_build
+from tests.primcheck_replay import OPS, _export, _probe_source
 
 
 def _declaration(dump, name):
@@ -148,66 +19,6 @@ def _fixture_export(tmp_path, coverage_build, source):
     _, modules = coverage_build
     return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
                    "\ndef main : IO Unit := mainWith run\n")
-
-
-@requires_lean
-def test_every_executable_op_has_primcheck_coverage(tmp_path, coverage_build):
-    exes, modules = coverage_build
-    recorded = tmp_path / "recorded"
-    recorded.mkdir()
-    differential = sorted(ROOT.glob("tests/test_lean_differential*.py"))
-    assert differential
-    # These suite items use Lean #eval and record no checked primcheck queries.
-    eval_only = (
-        "tests/test_lean_differential_order_one.py::test_dyadic_and_elementary_ops_match_python",
-        "tests/test_lean_differential_order_one.py::test_programs_and_their_evaluation_match_python",
-        "tests/test_lean_differential_order_one.py::test_cell_enclosures_match_python",
-        "tests/test_lean_differential_two_step.py::test_split_programs_jets_and_cells_match_python",
-    )
-    driver = f"""
-import sys
-import pytest
-
-class CheckCollection:
-    @pytest.hookimpl(wrapper=True, tryfirst=True)
-    def pytest_collection_modifyitems(self, items):
-        missing = set({eval_only!r}) - {{item.nodeid for item in items}}
-        if missing:
-            raise pytest.UsageError(f"Stale --deselect node ids: {{sorted(missing)}}")
-        return (yield)
-
-sys.exit(pytest.main(sys.argv[1:], plugins=[CheckCollection()]))
-"""
-    proc = subprocess.run(
-        [sys.executable, "-c", driver, "-q", "-n", "0", f"--basetemp={tmp_path / 'differential'}",
-         *(f"--deselect={nodeid}" for nodeid in eval_only),
-         *map(str, differential)], cwd=ROOT,
-        env=os.environ | {"TE_PRIMCHECK_CASES_DIR": str(recorded)},
-        capture_output=True, text=True, encoding="utf-8", timeout=3600)
-    assert proc.returncode == 0, failure(proc)
-    dumps = []
-    for exe in exes:
-        path = recorded / f"{exe['name']}.jsonl"
-        assert path.is_file(), f"no checked differential queries for {exe['name']}"
-        lines = dict.fromkeys(path.read_text(encoding="utf-8").splitlines())
-        cases = [json.loads(line) for line in lines]
-        dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
-    ops, covered = _coverage(dumps)
-    missing = sorted(ops - covered)
-    refusals = []
-    for dump in dumps:
-        declarations = {d["name"]: d for d in dump["declarations"]}
-        for declaration in declarations.values():
-            statement = declaration.get("statement")
-            equation = statement and statement["equation"]
-            if equation and equation["lhs"] in missing:
-                reason = _certificate_refusal(declaration, covered)
-                refusals.append(f"{declaration['name']}: {reason}")
-    runtime_refusals = [str(refusal) for dump in dumps for refusal in dump["observations"]["refusals"]
-                       if refusal["op"] in missing]
-    assert not missing, ("Executable ops without an observable primcheck witness or parametric composition:\n"
-                         + "\n".join(missing) + "\nReplay refusals:\n" + "\n".join(runtime_refusals)
-                         + "\nCertificate refusals:\n" + "\n".join(sorted(set(refusals))))
 
 
 @requires_lean
