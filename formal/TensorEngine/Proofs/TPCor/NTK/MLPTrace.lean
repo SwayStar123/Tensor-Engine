@@ -76,25 +76,25 @@ theorem unpack_law (n : ℕ) : MeasurePreserving (unpack (d := d) L (n := n))
   sorry
 
 theorem trace_backprop :
-    P.BackpropLike (fun i => decide (i.val = d + L + 1)) k₀ := by
+    (P).BackpropLike (fun i => decide (i.val = d + L + 1)) k₀ := by
   sorry
 
 theorem trace_execution {n : ℕ} (q : Draw L (seeds L d) n) (s : ℕ) (hs : s ≤ L)
     (a : Fin b) (i : Fin n) :
-    let u := P.row k₀ q i
+    let u := (P).row k₀ q i
     preRead L x s a u = pre φ (unpack L q) (x a) s i ∧
     adjointRead L x Dφ s a u = delta φ Dφ (unpack L q) (x a) (L - s) i := by
   sorry
 
 /-- The forward preactivations use the preceding activation Gram and the shared bias [M:220-227]. -/
 theorem forward_pair_mean (s : ℕ) (hs : s ≤ L) (i j : Fin b) :
-    P.meanTest (k := k₀) (fun u => activationRead L x φ s i u * activationRead L x φ s j u) =
+    (P).meanTest (k := k₀) (fun u => activationRead L x φ s i u * activationRead L x φ s j u) =
       cov φ x (s + 1) i j := by
   sorry
 
 /-- Independent forward and reverse Gaussian classes factor each derivative pairing [M:247-258,F:179-189]. -/
 theorem backward_pair_mean (s : ℕ) (hs : s ≤ L) (i j : Fin b) :
-    P.meanTest (k := k₀) (fun u =>
+    (P).meanTest (k := k₀) (fun u =>
       adjointRead L x Dφ s i u * adjointRead L x Dφ s j u) = backwardCov φ Dφ x L (L - s) i j := by
   sorry
 

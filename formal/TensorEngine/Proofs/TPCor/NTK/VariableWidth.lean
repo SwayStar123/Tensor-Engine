@@ -76,7 +76,7 @@ theorem ntk_at_real_ratios
   have hcoord (i : Fin b) (j : A.Parameter (N m)) :
       gradient (f m) (u m q) i j = Axes.coordinate B A (N m) (signalAt E (N m) q) i j :=
     (hq i).gradient_eq j
-  simpa only [tangentKernel, hcoord] using
-    (empirical_eq_contraction B A (N m) (signalAt E (N m) q) a a').symm
+  simp only [tangentKernel, hcoord]
+  exact (empirical_eq_contraction B A (N m) (signalAt E (N m) q) a a').symm
 
 end TensorEngine.TPCor.NTK.VariableWidth

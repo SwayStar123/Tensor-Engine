@@ -36,7 +36,11 @@ theorem encoded_moment_limit {Y : ∀ n, (ι n → ℝ) → ℝ} (E : MomentEnco
     CompleteLimit Y (E.prog.limit E.μ E.S E.read 0) := by
   have h := master_initial_complete E.prog E.μ E.S E.inputs E.moments (fun n => stdG (ι n)) E.q E.sampling
     (fun _ _ => 0) 0 (fun _ => measurable_const) (fun ε hε => by
-      simp [Rate.SummableRate, not_le.mpr hε]) E.read E.regular
+      have h0 : ∀ v : Fin 0 → ℝ, ‖v‖ = 0 := fun v => by
+        rw [Subsingleton.elim v 0]
+        simp
+      simp [Rate.SummableRate, h0, hε.not_ge]) E.read E.regular
+  unfold CompleteLimit Rate.CvI
   simpa only [E.execution] using h
 
 /-- A finite Gram of compiled statistics has a PSD deterministic kernel even when the limit is singular. -/

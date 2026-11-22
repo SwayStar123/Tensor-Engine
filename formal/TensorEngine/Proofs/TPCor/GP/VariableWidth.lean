@@ -23,7 +23,7 @@ def coefficients (N : C → ℕ) (q : Sample I S N) :
   let u := Fin.append (q.1 c ji.2) (history S c (I.executeWithInputs S φ N q.1 q.2 T) ji.2)
   if reader a = ji.1 then scale ji.1 * F a u / Real.sqrt (N c) else 0
 
-def kernel (a a' : Fin b) : ℝ :=
+def kernel : Matrix (Fin b) (Fin b) ℝ := fun a a' =>
   let j := reader a
   if j = reader a' then scale j ^ 2 * (I.encoded S φ).realLimit (fun _ => 1) (cls j)
     (I.encodedTest (cls j) (fun u => F a u * F a' u)) else 0

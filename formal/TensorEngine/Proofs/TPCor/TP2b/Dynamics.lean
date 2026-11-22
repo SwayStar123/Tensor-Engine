@@ -168,11 +168,11 @@ theorem ntk_trajectory_in_distribution (hN : N.Regular) :
       (𝓝 (fun t : Fin (T + 1) => kernelIterate Θ sample slope (CFC.sqrt G *ᵥ ω.2) t)) := by
     filter_upwards [hpath] with ω hω
     exact tendsto_pi_nhds.2 fun t => tendsto_pi_nhds.2 fun a => hω t a
-  have hm (n : ℕ) := ((hY n).comp (hu n).measurable).aemeasurable
+  have hm (n : ℕ) : AEMeasurable (Y n ∘ u n) ν₀ := ((hY n).comp (hu n).measurable).aemeasurable
   have hZ := aemeasurable_of_tendsto_metrizable_ae atTop hm hlim
   exact CLT.tendstoInDistribution_of_map_eq (tendstoInDistribution_of_ae_tendsto hm hZ hlim)
     (fun n => (hY n).aemeasurable) (fun n => by
-      change (stdG (I n)).map (Y n) = ν₀.map (Y n ∘ u n)
+      change (stdG (I n)).map (Y n) = (ν₀).map (Y n ∘ u n)
       rw [← Measure.map_map (hY n) (hu n).measurable, (hu n).map_eq])
 
 end TensorEngine.TPCor.TP2b

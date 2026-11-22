@@ -34,7 +34,7 @@ local notation "I" => Parameters d e v M
 
 def PairedMoment.draw (u w : I n → ℝ) : Draw (M + M) E.seeds n :=
   let rows := fun (i : Fin n) (a : Fin E.seeds) =>
-    ∑ j, E.loading a false j * rowParameter u i j + E.loading a true j * rowParameter w i j
+    ∑ j, (E.loading a false j * rowParameter u i j + E.loading a true j * rowParameter w i j)
   let weights := fun j : Idx (M + M) n =>
     Fin.addCases (fun m => u (.inr (.inl (m,j.2)))) (fun m => w (.inr (.inl (m,j.2)))) j.1
   (rows, weights)
@@ -132,10 +132,10 @@ theorem gate_pullback {p q n : ℕ} (f g : (Fin p → ℝ) → (Fin q → ℝ) �
     (hf : RegularGate f) (hg : RegularGate g) (r : Fin n → ℝ) (c : ℝ)
     (m dm : Fin p → ℝ) (z dz : Fin n → Fin q → ℝ) :
     let objective := fun a : (Fin p → ℝ) × (Fin n → Fin q → ℝ) =>
-      (∑ i, r i * f a.1 (a.2 i) + c * g a.1 (a.2 i)) / Real.sqrt n
+      (∑ i, (r i * f a.1 (a.2 i) + c * g a.1 (a.2 i))) / Real.sqrt n
     fderiv ℝ objective (m,z) (dm,dz) =
-      (∑ i, r i * fderiv ℝ (NoRank.stacked f) (Fin.append m (z i)) (Fin.append dm (dz i)) +
-        c * fderiv ℝ (NoRank.stacked g) (Fin.append m (z i)) (Fin.append dm (dz i))) / Real.sqrt n := by
+      (∑ i, (r i * fderiv ℝ (NoRank.stacked f) (Fin.append m (z i)) (Fin.append dm (dz i)) +
+        c * fderiv ℝ (NoRank.stacked g) (Fin.append m (z i)) (Fin.append dm (dz i)))) / Real.sqrt n := by
   sorry
 
 /-- The matrix pullback swaps its two factors for a transposed use and includes the factored-weight multiplier [T:1360,1530-1561]. -/
