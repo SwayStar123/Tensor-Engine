@@ -1,0 +1,40 @@
+derivation = None, seq_len = None, init_law = 'gaussian'
+
+    def unit_factors(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
+                     seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
+        """Unit scaling's forward factor of each parameter name of ``model`` at ``ratios``: its use's base gain
+        (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
+        moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
+        name would need two factors (uses or layers of one stored tensor that differ)."""
+        from .rescaling import absorbed
+        if derivation is None or seq_len is None:
+>           raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "
+                             "op constants are computed from")
+E           ValueError: a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its op constants are computed from
+
+tensor_engine/frontend.py:999: ValueError
+=============================== warnings summary ===============================
+tests/test_release_train.py: 62 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py: 24 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py::test_sparse_moe_runs_forward_and_backward_under_bf16_autocast
+  /usr/local/lib/python3.13/site-packages/torch/nn/functional.py:3012: UserWarning: Mismatch dtype between input and weight: input dtype = c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/layer_norm.cpp:347.)
+    return torch.rms_norm(input, normalized_shape, weight, eps)
+
+tests/test_tp_exact_zeros.py::test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps[1]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_15/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 24
+=========================== short test summary info ============================
+FAILED tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[llama]
+FAILED tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[deepseek]
+====== 2 failed, 1070 passed, 1 xfailed, 88 warnings in 740.05s (0:12:20) ======

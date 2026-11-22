@@ -1,0 +1,177 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [1073 items]
+
+........................................................................ [  6%]
+..............................F......................................... [ 13%]
+........................................................................ [ 20%]
+......................................................F................. [ 26%]
+........................................................................ [ 33%]
+........................................................................ [ 40%]
+........................................................................ [ 46%]
+........................................................................ [ 53%]
+...x.................................................................... [ 60%]
+........................................................................ [ 67%]
+........................................................................ [ 73%]
+........................................................................ [ 80%]
+........................................................................ [ 87%]
+........................................................................ [ 93%]
+.................................................................        [100%]--write-file-times: unexpected failures ['tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[deepseek]', 'tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[llama]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+_______________ test_unit_gauge_trains_the_mup_trajectory[llama] _______________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/bt_15/popen-gw0/test_unit_gauge_trains_the_mup0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fea4ef8fa80>
+arch = 'llama'
+
+    @pytest.mark.parametrize("arch", ["llama", "deepseek"])
+    def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
+        """Why the exploratory arm has no unit-gauge runs (PROTOCOL change log 2026-11-12): off the trace base, `UnitInit`
+        stores weight / α under a forward multiplier α with lr / α, ε α and wd α, so plain AdamW trains the μP trajectory
+        (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding, which
+        Adam amplifies where ε dominates. A parameter the loss ignores at every step (`onset.invariant_layers`) only decays,
+        up to its norm's eps term, which torch's default eps (finfo(dtype).eps) puts at the rounding scale ρ covers (an
+        approximation): each gauge moves it off that by at most the Adam steps of a gradient of size ρ."""
+        cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2,
+                              **({"experts": 8} if arch == "deepseek" else {}))
+        traced, derivation, rules = arms.engine(cfg)
+        unit_rules = parameterize(derivation, ADAM, UnitInit(), training=arms.engine_training(derivation))
+        mup_model, mup_groups, _ = build(cfg)
+        monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, unit_rules))
+>       unit_model, unit_groups, _ = build(cfg)
+                                     ^^^^^^^^^^
+
+tests/test_release_train.py:1450: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/release/arms.py:144: in build
+    info = initialize(cfg, model)
+           ^^^^^^^^^^^^^^^^^^^^^^
+experiments/release/arms.py:88: in initialize
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+tensor_engine/frontend.py:1067: in apply_multipliers
+    for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len,
+tensor_engine/frontend.py:978: in parameter_multipliers
+    unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fea220510f0>, bases={'width': 64, 'depth': 1, 'batch': 4, 'tokens....w3.weight': 'blocks.0.mlp.w3.weight', 'blocks.0.mlp.w2.weight': 'blocks.0.mlp.w2.weight', 'out.weight': 'out.weight'})
+model = Llama(
+  (tok): Embedding(320, 128)
+  (blocks): ModuleList(
+    (0-1): 2 x LlamaBlock(
+      (attn_norm): RMSNorm((128...m): RMSNorm((128,), eps=None, elementwise_affine=True)
+  (out): Linear(in_features=128, out_features=320, bias=False)
+)
+rules = {'tok.weight': Rule(param='tok.weight', shape='n64 x f320', multiplier=1, init_std=1, lr=B^(1/2) D^(-1/2), eps=B^(-1/2...inal-risk transfer', 'decay step stationarity', 'decay equilibrium', 'unit base ratios'), issues=(), misses=())}), ...}
+ratios = {'width': 2.0, 'depth': 2.0, 'batch': 2.0, 'tokens': 8.0}
+derivation = None, seq_len = None, init_law = 'gaussian'
+
+    def unit_factors(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
+                     seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
+        """Unit scaling's forward factor of each parameter name of ``model`` at ``ratios``: its use's base gain
+        (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
+        moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
+        name would need two factors (uses or layers of one stored tensor that differ)."""
+        from .rescaling import absorbed
+        if derivation is None or seq_len is None:
+>           raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "
+                             "op constants are computed from")
+E           ValueError: a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its op constants are computed from
+
+tensor_engine/frontend.py:999: ValueError
+_____________ test_unit_gauge_trains_the_mup_trajectory[deepseek] ______________
+[gw0] linux -- Python 3.13.18 /usr/local/bin/python
+
+tmp_path = PosixPath('/tmp/bt_15/popen-gw0/test_unit_gauge_trains_the_mup1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fea2eb10670>
+arch = 'deepseek'
+
+    @pytest.mark.parametrize("arch", ["llama", "deepseek"])
+    def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
+        """Why the exploratory arm has no unit-gauge runs (PROTOCOL change log 2026-11-12): off the trace base, `UnitInit`
+        stores weight / α under a forward multiplier α with lr / α, ε α and wd α, so plain AdamW trains the μP trajectory
+        (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding, which
+        Adam amplifies where ε dominates. A parameter the loss ignores at every step (`onset.invariant_layers`) only decays,
+        up to its norm's eps term, which torch's default eps (finfo(dtype).eps) puts at the rounding scale ρ covers (an
+        approximation): each gauge moves it off that by at most the Adam steps of a gradient of size ρ."""
+        cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2,
+                              **({"experts": 8} if arch == "deepseek" else {}))
+        traced, derivation, rules = arms.engine(cfg)
+        unit_rules = parameterize(derivation, ADAM, UnitInit(), training=arms.engine_training(derivation))
+        mup_model, mup_groups, _ = build(cfg)
+        monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, unit_rules))
+>       unit_model, unit_groups, _ = build(cfg)
+                                     ^^^^^^^^^^
+
+tests/test_release_train.py:1450: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+experiments/release/arms.py:144: in build
+    info = initialize(cfg, model)
+           ^^^^^^^^^^^^^^^^^^^^^^
+experiments/release/arms.py:88: in initialize
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+tensor_engine/frontend.py:1067: in apply_multipliers
+    for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len,
+tensor_engine/frontend.py:978: in parameter_multipliers
+    unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = Traced(graph=<tensor_engine.graph.Graph object at 0x7fea50d450f0>, bases={'experts': 4, 'width': 64, 'depth': 1, 'batc...eight': 'dec.0.moe.body.shared_down.weight', 'collapse.fn.weight': 'collapse.fn.weight', 'head.weight': 'head.weight'})
+model = DeepSeekV41(
+  (embed): Embedding(320, 128)
+  (enc): ModuleList(
+    (0-1): 2 x V41EncoderBlock(
+      (attn): Sublaye...): RMSNorm((128,), eps=None, elementwise_affine=True)
+  (head): Linear(in_features=128, out_features=320, bias=False)
+)
+rules = {'embed.weight': Rule(param='embed.weight', shape='n64 x f320', multiplier=1, init_std=1, lr=B^(1/2) D^(-1/2), eps=B^(...stationarity', 'decay equilibrium', 'unit base ratios', 'onset eps under the batch law'), issues=(), misses=())}), ...}
+ratios = {'width': 2.0, 'depth': 2.0, 'batch': 2.0, 'tokens': 8.0, ...}
+derivation = None, seq_len = None, init_law = 'gaussian'
+
+    def unit_factors(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
+                     seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
+        """Unit scaling's forward factor of each parameter name of ``model`` at ``ratios``: its use's base gain
+        (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
+        moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
+        name would need two factors (uses or layers of one stored tensor that differ)."""
+        from .rescaling import absorbed
+        if derivation is None or seq_len is None:
+>           raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "
+                             "op constants are computed from")
+E           ValueError: a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its op constants are computed from
+
+tensor_engine/frontend.py:999: ValueError
+=============================== warnings summary ===============================
+tests/test_release_train.py: 62 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py: 24 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_train.py::test_sparse_moe_runs_forward_and_backward_under_bf16_autocast
+  /usr/local/lib/python3.13/site-packages/torch/nn/functional.py:3012: UserWarning: Mismatch dtype between input and weight: input dtype = c10::BFloat16, weight dtype = float, Cannot dispatch to fused implementation. (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/layer_norm.cpp:347.)
+    return torch.rms_norm(input, normalized_shape, weight, eps)
+
+tests/test_tp_exact_zeros.py::test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps[1]
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_15/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 24
+=========================== short test summary info ============================
+FAILED tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[llama]
+FAILED tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory[deepseek]
+====== 2 failed, 1070 passed, 1 xfailed, 88 warnings in 740.05s (0:12:20) ======
