@@ -11,10 +11,40 @@ import math
 
 import torch
 
-from tensor_engine import lipschitz as L
+from tensor_engine import ADAM, derive, lipschitz as L, parameterize
 from tensor_engine.primitives import of
+from tensor_engine.torch_model import GraphModel, Shape
+
+from .cached import cache
 
 KEY_AXIS = 2           # pairwise tensors are (batch, query, key, *features)
+SEQ = 5
+HEADS = {"heads": 3, "head_dim": 2}           # merged heads fill d_model (6) and RoPE needs an even head_dim
+
+
+def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, ratios=None, rules=None):
+    """A float64 `GraphModel` (every growing base dim 6 unless given, a fixed one its exact extent; ``blocks`` base
+    blocks per stream) at the axes' ``ratios`` (default 1: the base shape), derived under Adam (or ``derivation``)."""
+    d = derivation or derive(graph)
+    streams = {op.output.name for op in graph.ops if of(op).stream_role == "start"}
+    sizes = {name: 6 if dim.extent is None else dim.extent for name, dim in graph.dims.items()}
+    shape = Shape(sizes | dict(base or {}),
+                  {axis: 1.0 for axis in graph.scaling_axes} | dict(ratios or {}), dict.fromkeys(streams, blocks))
+    torch.manual_seed(seed)
+    return GraphModel(graph, d, parameterize(d, ADAM) if rules is None else rules, shape).double()
+
+
+@cache
+def _adam_setup(builder):
+    graph = builder()
+    d = derive(graph)
+    return graph, d, parameterize(d, ADAM)
+
+
+def _logits(model, inputs):
+    torch.manual_seed(0)
+    (y,), _ = model(None, inputs=inputs)
+    return y
 
 
 def norm_of(x: torch.Tensor, norm: str, n_features: int) -> torch.Tensor:
