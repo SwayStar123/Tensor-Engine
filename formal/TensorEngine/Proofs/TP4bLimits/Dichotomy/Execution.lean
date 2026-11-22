@@ -1,3 +1,4 @@
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.TP4bLimits.Dichotomy.Exponents
 import TensorEngine.Proofs.Programs.OuterAS.Primitive
 import TensorEngine.Proofs.Programs.Training.Defs
@@ -146,7 +147,13 @@ theorem sgd_history (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin
 /-- Moving a common positive gradient multiplier to the inside-root ε [TP4b:620–624, eqn:Qexample]. -/
 theorem adaptive_epsilon_rescale (m v ε k : ℝ) (hv : 0 ≤ v) (hk : 0 < k) :
     (k*m) / Real.sqrt (k^2*v + ε^2) = m / Real.sqrt (v + (ε/k)^2) := by
-  sorry
+  have hε : (ε / k) * k = ε := div_mul_cancel₀ ε hk.ne'
+  have hrad : k ^ 2 * v + ε ^ 2 = k ^ 2 * (v + (ε / k) ^ 2) := calc
+    k ^ 2 * v + ε ^ 2 = k ^ 2 * v + ((ε / k) * k) ^ 2 := by rw [hε]
+    _ = k ^ 2 * (v + (ε / k) ^ 2) := by ring
+  have hnonneg : 0 ≤ v + (ε / k) ^ 2 := add_nonneg hv (sq_nonneg _)
+  rw [hrad, Real.sqrt_mul' _ hnonneg, Real.sqrt_sq hk.le]
+  exact mul_div_mul_left m (Real.sqrt (v + (ε / k) ^ 2)) hk.ne'
 
 /-- The one-hidden-layer forward pass agrees with the shipped Training convention [eqn:MLP]. -/
 theorem shallow_training_readout (φ : ℝ → ℝ) (m : ℝ) (U : Fin n → Fin d → ℝ)
@@ -156,6 +163,16 @@ theorem shallow_training_readout (φ : ℝ → ℝ) (m : ℝ) (U : Fin n → Fin
       | .middle k _ _ => Fin.elim0 k
       | .output j => m * v j
     logits φ (fun _ : Fin 1 => ξ) W 0 = Programs.Training.out φ m U v ξ := by
-  sorry
+  intro W
+  have scale_linear {r s : ℕ} (c : ℝ) (A : Fin r → Fin s → ℝ) (x : Fin s → ℝ)
+      (i : Fin r) : Ops.linear 1 (fun i j => c * A i j) x i = Ops.linear c A x i := by
+    simp only [Ops.linear_apply, mul_one, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  have hpre (i : Fin n) :
+      preact φ (fun _ : Fin 1 => ξ) W 0 0 i = Programs.Training.hid U ξ i := by
+    rw [preact, Programs.Training.hid]
+    exact scale_linear (1 / Real.sqrt d) U ξ i
+  simp only [logits, Programs.Training.out, hpre]
+  exact scale_linear m (fun _ : Fin 1 => v) (fun j => φ (Programs.Training.hid U ξ j)) 0
 
 end TensorEngine.TP4bLimits
