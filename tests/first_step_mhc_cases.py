@@ -1,15 +1,4 @@
-"""First-step rules on mHC graphs (sinkhorn, hyper_residual, mixes of copied streams) against the shipped execution.
-
-Predictions come from the rules (`step_constants`; a normalisation of per-use gates conditioned on their latent,
-`latent`); measurements from `validate.measure_first_step` (float64, the shipped `GraphModel` and `EngineOptimizer`) at
-hashed seeds. Budget per parameter: `BUDGET` (Adam / Muon 15%, SGD 25%)
-plus two measured standard errors; a parameter whose
-gradient the structure annihilates (a normalised read of exact copies, the Sinkhorn logits of copied streams) must be
-zero in both: measured below `ZERO` of the total measured gain (the executed step's rounding), predicted below
-`PREDICTED_ZERO` (a cancellation of composed second moments in float64 leaves a relative energy of order tens of
-machine epsilons, a gain of its square root).
-"""
-import functools
+"""mHC first-step predictions and float64 execution checks at hashed seeds."""
 import math
 
 import numpy as np
@@ -22,7 +11,6 @@ from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
-from tests import cached
 from tests.known_misses import listed
 from tests.step_constants_cases import hashed_seeds
 
@@ -393,31 +381,21 @@ def _predict(case, name, batch=BATCH, seq=SEQ):
     return step_constants(_model(case, optimizer), optimizer, batch=batch, seq_len=seq, betas=DEFAULT_BETAS)
 
 
-@cached.cache
-def _gain_sampler(case, name, batch, seq):
-    """Reuse the derivation and executed gains within the test file."""
+def _measured(case, name, batch=BATCH, seq=SEQ, seeds=SEEDS):
     optimizer = OPTIMIZERS[name]
     graph, derivation = _case_derivation(case, optimizer)
     _, base, depth = CASES[case]
-
-    @functools.cache
-    def gain(seed):
-        return measure_first_step(graph, optimizer, base, {"width": 1}, batch=batch, seq=seq, seed=seed,
-                                  derivation=derivation, base_depth=depth).gain
-
-    return gain
-
-
-def _measured(case, name, batch=BATCH, seq=SEQ, seeds=SEEDS):
-    gain = _gain_sampler(case, name, batch, seq)
-    runs = [gain(seed) for seed in hashed_seeds(seeds, SEED_BLOCK)]
+    runs = [measure_first_step(graph, optimizer, base, {"width": 1}, batch=batch, seq=seq, seed=seed,
+                               derivation=derivation, base_depth=depth).gain
+            for seed in hashed_seeds(seeds, SEED_BLOCK)]
     return {key: np.array([run[key] for run in runs]) for key in runs[0]}
 
 
-def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS):
+def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS, *, measured=None):
     """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one:
     (key, predicted, measured mean, its standard error)."""
-    measured = _measured(case, name, batch, seq, seeds)
+    if measured is None:
+        measured = _measured(case, name, batch, seq, seeds)
     total = sum(gains.mean() for gains in measured.values())
     misses = []
     for key, gains in measured.items():

@@ -6,13 +6,7 @@ import torch
 from tensor_engine import latent as latent_module
 from tensor_engine.latent import TOLERANCE, mixed_law
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
-from tests import cached
 from tests.first_step_mhc_cases import _assert_listed_misses, _predict
-
-
-@cached.cache
-def _shared_prediction(name):
-    return _predict("written_shared", name, 8, 16)
 
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])
@@ -21,7 +15,7 @@ def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget(n
     as independent draws per use Adam's W_post was 1.32x of measured; drawn in groups of `latent.GROUP` per-use draws
     sharing the common part, it derives within budget (1.004x at 1024 seeds: the slow test below). Every other gain
     against the listed misses."""
-    predicted = _shared_prediction(name)
+    predicted = _predict("written_shared", name, 8, 16)
     assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
     _assert_listed_misses("written_shared", name, predicted, 8, 16)
 
@@ -32,7 +26,7 @@ def test_a_shared_gate_source_matches_the_executed_step_at_many_seeds():
     per-use draws sharing a common draw (the root jackknifed per group, each draw's coherent excess at the amplitude
     product) puts W_post at 1.004x and S_post at 1.005x of measured, within 15% + 2 SE (round 2's two-level Gamma match
     was 1.18x); every other gain against the listed misses."""
-    predicted = _shared_prediction("adam")
+    predicted = _predict("written_shared", "adam", 8, 16)
     _assert_listed_misses("written_shared", "adam", predicted, 8, 16, 1024)
 
 

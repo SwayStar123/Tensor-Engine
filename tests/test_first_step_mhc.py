@@ -34,10 +34,11 @@ def test_a_sinkhorn_mixing_of_copies_matches_the_executed_step(name):
     """The Sinkhorn logits' cotangent is constant along the sources of copied streams: their gradient is zero in both
     (eps = 1e-6: up to its defect), the other gains within budget."""
     predicted = _predict("mixed_copies", name)
-    assert _misses("mixed_copies", name, predicted) == []
+    measured = _measured("mixed_copies", name)
+    assert _misses("mixed_copies", name, predicted, measured=measured) == []
     assert {"sinkhorn first-step quadrature", "stream second moments"} <= {s.name for s in predicted.stated}
     assert all(step.quadrature_error is None for step in predicted.params.values())     # no latent
-    total = sum(gains.mean() for gains in _measured("mixed_copies", name).values())
+    total = sum(gains.mean() for gains in measured.values())
     assert all(predicted.params[key].gain <= PREDICTED_ZERO * total for key in (("W_res", 0), ("S_res", 0)))
 
 
