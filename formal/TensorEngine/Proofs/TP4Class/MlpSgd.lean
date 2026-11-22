@@ -312,15 +312,143 @@ theorem certified_gauges_vs_tp4 (c θ s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t) :
 def smallerReadout (δ : ℝ) (k : ℕ) : ℝ :=
   if k = matrixColumn "sigma" 2 ∨ k = column "F[W_out]" then solution k - δ else solution k
 
+/-- The two shifted coordinates contribute their combined coefficient to each row. -/
+private theorem evalR_smallerReadout (f : Form) (δ : ℝ) :
+    evalR f (smallerReadout δ) =
+      evalR f solution - δ * ((coeffOn f 29 + coeffOn f 15 : ℚ) : ℝ) := by
+  have hs : matrixColumn "sigma" 2 = 29 := by decide +kernel
+  have hf : column "F[W_out]" = 15 := by decide +kernel
+  let y : ℕ → ℝ := fun k => if k = 29 then solution k - δ else solution k
+  have hfirst := evalR_shift f solution y 29 (by
+    intro e _
+    by_cases he : e.1 = 29
+    · exact Or.inl he
+    · exact Or.inr (by simp [y, he]))
+  have hsecond := evalR_shift f y (smallerReadout δ) 15 (by
+    intro e _
+    by_cases he : e.1 = 15
+    · exact Or.inl he
+    · exact Or.inr (by simp [smallerReadout, hs, hf, y, he]))
+  rw [hsecond, hfirst]
+  simp [smallerReadout, hs, hf, y, Rat.cast_add] <;> ring
+
+/-- Check that a row holds at the certificate point and can only decrease along the ray. -/
+private def smallerReadoutRowOk (r : Row) : Bool :=
+  searchHoldsAt r lp0.at && decide (0 ≤ coeffOn r.form 29 + coeffOn r.form 15)
+
+set_option maxRecDepth 4096 in
 theorem smallerReadout_feasible {δ : ℝ} (hδ : 0 ≤ δ) :
     Feasible lp0.rows (smallerReadout δ) ∧ FeasibleS u0 (smallerReadout δ) := by
-  sorry
+  have hfixed : (lp0.rows ++ u0.lp.rows).all smallerReadoutRowOk = true := by decide +kernel
+  have hdisj : u0.disjunctions.all (fun d => d.any smallerReadoutRowOk) = true := by decide +kernel
+  have hrow (r : Row) (hr : smallerReadoutRowOk r = true) :
+      evalR r.form (smallerReadout δ) ≤ (r.bound : ℝ) := by
+    simp only [smallerReadoutRowOk, searchHoldsAt, Bool.and_eq_true, decide_eq_true_eq] at hr
+    have hbase : evalR r.form solution ≤ (r.bound : ℝ) := by
+      change evalR r.form (fun k => (lp0.at k : ℝ)) ≤ (r.bound : ℝ)
+      rw [evalR_cast]
+      exact Rat.cast_le.mpr hr.1
+    have hslope : 0 ≤ ((coeffOn r.form 29 + coeffOn r.form 15 : ℚ) : ℝ) :=
+      Rat.cast_nonneg.mpr hr.2
+    rw [evalR_smallerReadout]
+    exact (sub_le_self _ (mul_nonneg hδ hslope)).trans hbase
+  refine ⟨?_, ⟨?_, ?_⟩⟩
+  · intro r hr
+    exact hrow r (List.all_eq_true.mp hfixed r (List.mem_append.mpr (Or.inl hr)))
+  · intro r hr
+    exact hrow r (List.all_eq_true.mp hfixed r (List.mem_append.mpr (Or.inr hr)))
+  · intro d hd
+    obtain ⟨r, hr, hok⟩ := List.any_eq_true.mp (List.all_eq_true.mp hdisj d hd)
+    exact ⟨r, hr, hrow r hok⟩
 
 theorem smallerReadout_costs {δ : ℝ} (hδ : 0 ≤ δ) :
     let p := readAbc (smallerReadout δ) 0
     p.Pseudostable ∧ (∀ j, p.MaxUpdated j) ∧
       p.initCost (Fin.last 2) + p.r = 1 + δ ∧ (p.ReadoutMaxInit ↔ δ = 0) := by
-  sorry
+  let x := smallerReadout δ
+  let p := readAbc x 0
+  change p.Pseudostable ∧ (∀ j, p.MaxUpdated j) ∧
+    p.initCost (Fin.last 2) + p.r = 1 + δ ∧ (p.ReadoutMaxInit ↔ δ = 0)
+  have hmatrix : sigma x 0 = 0 ∧ sigma x 1 = -1 / 2 ∧ sigma x 2 = -1 - δ ∧
+      mu x 0 = 0 ∧ mu x 1 = -1 ∧ mu x 2 = -1 := by
+    change ((0 : ℚ) : ℝ) = 0 ∧ ((-1 / 2 : ℚ) : ℝ) = -1 / 2 ∧
+      ((-1 : ℚ) : ℝ) - δ = -1 - δ ∧ ((0 : ℚ) : ℝ) = 0 ∧
+      ((-1 : ℚ) : ℝ) = -1 ∧ ((-1 : ℚ) : ℝ) = -1
+    norm_num
+  obtain ⟨hs₀, hs₁, hs₂, hm₀, hm₁, hm₂⟩ := hmatrix
+  have htranspose (j : Fin 3) (fan g : ℝ) :
+      transposeGrad x j fan g =
+        max (sigma x j + (1 / 2) * fan + g) (mu x j + fan + g) := by
+    change max (((1 : ℚ) : ℝ) * sigma x j + ((1 / 2 : ℚ) : ℝ) * fan + ((1 : ℚ) : ℝ) * g)
+      (((1 : ℚ) : ℝ) * mu x j + ((1 : ℚ) : ℝ) * fan + ((1 : ℚ) : ℝ) * g) = _
+    norm_num
+  have hreadout : transposeGrad x 2 0 0 = -1 := by
+    rw [htranspose, hs₂, hm₂]
+    simpa only [mul_zero, add_zero] using max_eq_right (sub_le_self (-1 : ℝ) hδ)
+  have hg₀ : grad x 0 = -1 := by
+    change transposeGrad x 1 1 (transposeGrad x 2 0 0) = -1
+    rw [hreadout, htranspose, hs₁, hm₁]
+    norm_num [max_def]
+  have hg₁ : grad x 1 = -1 := by
+    change transposeGrad x 2 0 0 + max ((0 : ℚ) : ℝ) ((0 : ℚ) : ℝ) = -1
+    rw [hreadout]
+    norm_num [max_self]
+  have hg₂ : grad x 2 = 0 := by
+    change max ((0 : ℚ) : ℝ) (max ((0 : ℚ) : ℝ) ((0 : ℚ) : ℝ)) = 0
+    norm_num [max_self]
+  have hinit (j : Fin 3) : p.initCost j = -sigma x j := by
+    change (grad x j - mu x j - 0) / 2 +
+      (-sigma x j - (grad x j - mu x j - 0) / 2) = _
+    ring
+  have hstep (j : Fin 3) : p.stepCost j = grad x j - mu x j := by
+    change 2 * ((grad x j - mu x j - 0) / 2) + 0 = _
+    ring
+  have hs : p.initCost (Fin.last 2) = 1 + δ := by
+    rw [hinit]
+    change -sigma x 2 = _
+    rw [hs₂]
+    ring
+  have hy : p.stepCost (Fin.last 2) = 1 := by
+    rw [hstep]
+    change grad x 2 - mu x 2 = 1
+    norm_num [hg₂, hm₂]
+  have hmin : min (p.initCost (Fin.last 2)) (p.stepCost (Fin.last 2)) = 1 := by
+    rw [hs, hy, min_eq_right (by linarith only [hδ] : (1 : ℝ) ≤ 1 + δ)]
+  have hindex (i : Fin 2) : i = 0 ∨ i = 1 := by
+    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp (Nat.le_of_lt_succ i.isLt) with hi | hi
+    · exact Or.inl (Fin.ext hi)
+    · exact Or.inr (Fin.ext hi)
+  have hhidden (i : Fin 2) : p.initCost i.castSucc = (1 - firstIndicator i) / 2 := by
+    rw [hinit]
+    rcases hindex i with rfl | rfl
+    · change -sigma x 0 = (1 - (1 : ℝ)) / 2
+      norm_num [hs₀]
+    · change -sigma x 1 = (1 - (0 : ℝ)) / 2
+      norm_num [hs₁]
+  have hrate (i : Fin 2) : p.layerR i = 0 := by
+    rw [layerR, hmin, bodyCost, hstep]
+    rcases hindex i with rfl | rfl
+    · change 1 + (grad x 0 - mu x 0 - 1 + 1) = 0
+      norm_num [hg₀, hm₀]
+    · change 1 + (grad x 1 - mu x 1 - 1 + 0) = 0
+      norm_num [hg₁, hm₁]
+  have hr : p.r = 0 :=
+    Finset.inf'_eq_of_forall Finset.univ_nonempty p.layerR (fun i _ => hrate i)
+  have hsum : p.initCost (Fin.last 2) + p.r = 1 + δ := by rw [hs, hr, add_zero]
+  have hstable : p.Pseudostable := by
+    refine ⟨⟨hhidden, ?_⟩, hr.ge, ⟨hy.ge, ?_⟩⟩
+    · rw [hs]
+      linarith only [hδ]
+    · rw [hsum]
+      linarith only [hδ]
+  refine ⟨hstable, ?_, hsum, ?_⟩
+  · intro j
+    refine Fin.lastCases (motive := fun j => p.MaxUpdated j) ?_ (fun i => ?_) j
+    · simpa only [MaxUpdated, Fin.lastCases_last, ReadoutMaxUpdate] using hy
+    · simpa only [MaxUpdated, Fin.lastCases_castSucc] using hrate i
+  · change p.initCost (Fin.last 2) + p.r = 1 ↔ δ = 0
+    rw [hsum]
+    constructor <;> intro h <;> linarith only [h]
 
 /-- Feasible rows and own-change desiderata permit strictly submaximal initial readout [prop:lastlayermaximal]. -/
 theorem feasible_without_max_init :
