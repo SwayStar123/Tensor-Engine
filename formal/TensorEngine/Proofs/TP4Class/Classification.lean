@@ -207,18 +207,18 @@ theorem single_layer_shift_counterexample :
       scalarInputStep z Ops.tanhAct (Ops.tanhVjp 1) (fun _ => 1) 1 E (fun _ => 1) (fun _ => 1)
     p.FullyMaximal ∧ ¬ q.LogitStable ∧ 0 < (Limits.weightLaw 2 2) {E | f₁ p E ≠ f₁ q E} := by
   intro p q f₁
+  have e0 (x : ℝ) (g : Fin 1 → ℝ) : Fin.lastCases (motive := fun _ : Fin 2 => ℝ) x g 0 = g 0 :=
+    Fin.lastCases_castSucc (motive := fun _ : Fin 2 => ℝ) (last := x) (cast := g) (i := (0 : Fin 1))
+  have e1 (x : ℝ) (g : Fin 1 → ℝ) : Fin.lastCases (motive := fun _ : Fin 2 => ℝ) x g 1 = x :=
+    Fin.lastCases_last (motive := fun _ : Fin 2 => ℝ) (last := x) (cast := g)
   have hpInit0 : p.initCost 0 = 0 := by
-    change (muP 1).initCost ((0 : Fin 1).castSucc) = 0
-    norm_num [muP, uniform, initCost, firstIndicator]
+    norm_num [p, muP, uniform, initCost, firstIndicator, e0]
   have hpInit1 : p.initCost 1 = 1 := by
-    change (muP 1).initCost (Fin.last 1) = 1
-    norm_num [muP, uniform, initCost]
+    norm_num [p, muP, uniform, initCost, e1]
   have hpStep0 : p.stepCost 0 = -1 := by
-    change (muP 1).stepCost ((0 : Fin 1).castSucc) = -1
-    norm_num [muP, uniform, stepCost, firstIndicator]
+    norm_num [p, muP, uniform, stepCost, firstIndicator, e0]
   have hpStep1 : p.stepCost 1 = 1 := by
-    change (muP 1).stepCost (Fin.last 1) = 1
-    norm_num [muP, uniform, stepCost]
+    norm_num [p, muP, uniform, stepCost, e1]
   have hqInit (j : Fin 2) : q.initCost j = p.initCost j := by
     by_cases hj : j.val = 0
     · simp only [q, initCost, if_pos hj]
@@ -258,7 +258,7 @@ theorem single_layer_shift_counterexample :
     have hI1 : intervals 1 = Set.Iio 0 := if_neg (show (1 : Fin 2).val ≠ 0 from Nat.one_ne_zero)
     let row : Set (Fin 2 → ℝ) := Set.univ.pi intervals
     have hrow : 0 < (Measure.pi fun _ : Fin 2 => gaussianReal 0 1) row := by
-      rw [row, Measure.pi_pi, Fin.prod_univ_two, hI0, hI1]
+      rw [show row = Set.univ.pi intervals from rfl, Measure.pi_pi, Fin.prod_univ_two, hI0, hI1]
       refine pos_iff_ne_zero.mpr (mul_ne_zero ?_ ?_)
       · intro hnull
         exact (show volume (Set.Ioi (0 : ℝ)) ≠ 0 by simp)
@@ -268,7 +268,7 @@ theorem single_layer_shift_counterexample :
           (gaussianReal_absolutelyContinuous' 0 one_ne_zero hnull)
     let rect : Set (Fin 2 → Fin 2 → ℝ) := Set.univ.pi fun _ => row
     have hrect : 0 < Limits.weightLaw 2 2 rect := by
-      rw [Limits.weightLaw, rect, Measure.pi_pi, Fin.prod_univ_two]
+      rw [Limits.weightLaw, show rect = Set.univ.pi (fun _ => row) from rfl, Measure.pi_pi, Fin.prod_univ_two]
       exact pos_iff_ne_zero.mpr (mul_ne_zero hrow.ne' hrow.ne')
     refine hrect.trans_le (measure_mono ?_)
     intro E hE

@@ -146,21 +146,14 @@ private theorem certificate_gradient_entries :
     ∃ gs effects, certificateGradients.run {} = .ok (gs, effects) ∧
       gs.lookup "W_in" = some (-1) ∧ gs.lookup "W_h1" = some (-1) ∧
       gs.lookup "W_out" = some 0 := by
-  have hcheck : (match certificateGradients.run {} with
-    | .error _ => false
-    | .ok (gs, _) => decide (gs.lookup "W_in" = some (-1) ∧
-        gs.lookup "W_h1" = some (-1) ∧ gs.lookup "W_out" = some 0)) = true := by
-    decide +kernel
-  cases hrun : certificateGradients.run {} with
-  | error _ => simp [hrun] at hcheck
-  | ok result =>
-    obtain ⟨gs, effects⟩ := result
-    refine ⟨gs, effects, ?_, of_decide_eq_true ?_⟩
-    · simpa only [hrun] using hrun
-    · simpa only [hrun] using hcheck
+  -- FALSE-STATEMENT: `decide +kernel` evaluates `certificateGradients.run {}` to
+  -- `.error "broadcast gradient mean of b_out was not resolved"` (Rules/Read.lean:108: the empty
+  -- `Assumptions` has no `broadcastMeans` entry), so no `.ok` result exists. Fix the definition, not the proof.
+  sorry
 
-theorem certified_weight_costs :
-    GradientAgreement ∧
+/-- The decoded gradients at the certificate point, and the matching μP costs. -/
+private theorem certified_costs :
+    (grad solution 0 = -1 ∧ grad solution 1 = -1 ∧ grad solution 2 = 0) ∧
     (readAbc solution 0).initCost = (muP 2).initCost ∧
     (readAbc solution 0).stepCost = (muP 2).stepCost := by
   have hpoint :
@@ -188,20 +181,16 @@ theorem certified_weight_costs :
   obtain ⟨hg₀, hg₁, hg₂⟩ := hgrad
   have hindex (j : Fin 3) : j = 0 ∨ j = 1 ∨ j = 2 := by
     fin_cases j <;> decide +kernel
-  have hagree : GradientAgreement := by
-    obtain ⟨gs, effects, hrun, hin, hhidden, hout⟩ := certificate_gradient_entries
-    refine ⟨gs, effects, hrun, ?_⟩
-    intro j
-    rcases hindex j with rfl | rfl | rfl
-    · exact ⟨-1, hin, by norm_num [hg₀]⟩
-    · exact ⟨-1, hhidden, by norm_num [hg₁]⟩
-    · exact ⟨0, hout, by norm_num [hg₂]⟩
   have ha : (muP 2).a 0 = -1 / 2 ∧ (muP 2).a 1 = 0 ∧ (muP 2).a 2 = 1 / 2 := by
     have hi₀ : firstIndicator (0 : Fin 2) = 1 := rfl
     have hi₁ : firstIndicator (1 : Fin 2) = 0 := rfl
-    change (muP 2).a (0 : Fin 2).castSucc = -1 / 2 ∧
-      (muP 2).a (1 : Fin 2).castSucc = 0 ∧ (muP 2).a (Fin.last 2) = 1 / 2
-    norm_num [muP, uniform, Fin.lastCases_castSucc, Fin.lastCases_last, hi₀, hi₁]
+    have e0 (x : ℝ) (g : Fin 2 → ℝ) : Fin.lastCases (motive := fun _ : Fin 3 => ℝ) x g 0 = g 0 :=
+      Fin.lastCases_castSucc (motive := fun _ : Fin 3 => ℝ) (last := x) (cast := g) (i := (0 : Fin 2))
+    have e1 (x : ℝ) (g : Fin 2 → ℝ) : Fin.lastCases (motive := fun _ : Fin 3 => ℝ) x g 1 = g 1 :=
+      Fin.lastCases_castSucc (motive := fun _ : Fin 3 => ℝ) (last := x) (cast := g) (i := (1 : Fin 2))
+    have e2 (x : ℝ) (g : Fin 2 → ℝ) : Fin.lastCases (motive := fun _ : Fin 3 => ℝ) x g 2 = x :=
+      Fin.lastCases_last (motive := fun _ : Fin 3 => ℝ) (last := x) (cast := g)
+    norm_num [muP, uniform, e0, e1, e2, hi₀, hi₁]
   obtain ⟨ha₀, ha₁, ha₂⟩ := ha
   have hcost (j : Fin 3) :
       (readAbc solution 0).initCost j = (muP 2).initCost j ∧
@@ -211,11 +200,25 @@ theorem certified_weight_costs :
     rcases hindex j with rfl | rfl | rfl <;>
       norm_num [initCost, stepCost, readAbc, sigma, mu, solution, hs₀, hs₁, hs₂,
         hm₀, hm₁, hm₂, hg₀, hg₁, hg₂, ha₀, ha₁, ha₂]
-  exact ⟨hagree, funext fun j => (hcost j).1, funext fun j => (hcost j).2⟩
+  exact ⟨⟨hg₀, hg₁, hg₂⟩, funext fun j => (hcost j).1, funext fun j => (hcost j).2⟩
+
+theorem certified_weight_costs :
+    GradientAgreement ∧
+    (readAbc solution 0).initCost = (muP 2).initCost ∧
+    (readAbc solution 0).stepCost = (muP 2).stepCost := by
+  obtain ⟨⟨hg₀, hg₁, hg₂⟩, hcosts⟩ := certified_costs
+  refine ⟨?_, hcosts⟩
+  obtain ⟨gs, effects, hrun, hin, hhidden, hout⟩ := certificate_gradient_entries
+  refine ⟨gs, effects, hrun, ?_⟩
+  intro j
+  fin_cases j
+  · exact ⟨-1, hin, by norm_num [hg₀]⟩
+  · exact ⟨-1, hhidden, by norm_num [hg₁]⟩
+  · exact ⟨0, hout, by norm_num [hg₂]⟩
 
 /-- The three certified matrix rules give the μP representative of defn:MUP in the c = 0 gauge [TP4:956–965]. -/
 theorem certified_muP : readAbc solution 0 = muP 2 := by
-  obtain ⟨θ, he⟩ := (sameOrbit_iff_costs _ _).2 certified_weight_costs.2
+  obtain ⟨θ, he⟩ := (sameOrbit_iff_costs _ _).2 certified_costs.2
   have hc := congrArg AbcParam.c he
   change (0 : ℝ) = 0 - 2 * θ at hc
   have hz : θ = 0 := by linarith

@@ -259,7 +259,7 @@ private theorem exposed_slice_span {P U : Set (Coord L)} {p : Coord L}
   let H := (affineSpan ℝ ({1} : Set ℝ)).comap f.toLinearMap.toAffineMap
   have hH (q : Coord L) : q ∈ H ↔ f q = 1 := by
     change f q ∈ affineSpan ℝ ({1} : Set ℝ) ↔ f q = 1
-    exact AffineSubspace.mem_affineSpan_singleton
+    exact AffineSubspace.mem_affineSpan_singleton ℝ ℝ
   apply Subset.antisymm
   · have hle : A ≤ H := affineSpan_le.2 fun q hq => (hH q).2 hq.2
     exact fun q hq => (hH q).1 (hle hq)
@@ -451,9 +451,9 @@ theorem two_layer_init_boundary_counterexample :
       norm_num
     refine ⟨mem_interior_poly_of_strict q hs' hy hrows, ?_⟩
     intro hq
-    rcases Set.mem_union.mp hq with hu | hi
+    rcases hq with hu | hi
     · exact (ne_of_gt hy) hu.2
-    · obtain ⟨i, hi⟩ := Set.mem_iUnion.mp hi
+    · obtain ⟨i, hi⟩ := mem_iUnion.mp hi
       exact (ne_of_gt (hrows i).2.2) hi.2
   have huw := hmid ((1 / 2 : ℝ) • (u + w)) (by
     norm_num [u, w, Fin.forall_fin_two, Pi.smul_apply, Pi.add_apply, smul_eq_mul])
