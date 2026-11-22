@@ -1,0 +1,157 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [2420 items]
+
+................................................F....................... [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+...................xxxxxxxxxxxxxxx.........x............................ [ 14%]
+........................................................x............... [ 17%]
+.......x................................................................ [ 20%]
+x...................x...x............................................... [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+..x..................................................................... [ 92%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+............................................                             [100%]--write-file-times: unexpected failures ['tests/test_conformance.py::test_mlp_width[balanced-gaussian]'], timing and memory tables not written
+
+=================================== FAILURES ===================================
+______________________ test_mlp_width[balanced-gaussian] _______________________
+[gw1] linux -- Python 3.13.18 /usr/local/bin/python
+
+opt = Chain(transform=Balanced(rank='auto', momentum=0.95, tau=0.001, iterations=11, side='in'), vectors=Elementwise(power=1...ory_class='fixed', moment='entry'), name='balanced', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+init_law = 'gaussian'
+
+    @pytest.mark.parametrize("opt, init_law", [(_reading(Chain(t)), "gaussian") for t in executed_transforms()]
+                             + [(_reading(DUAL), "gaussian"), (ADAM, "orthogonal"), (_reading(MUON), "orthogonal"),
+                                (_reading(Chain(Orthogonal(orthogonaliser="exact_polar"), "muon_exact_polar")),
+                                 "gaussian"),
+                                (ADAM, "uniform"), (SGD, "uniform")],
+                             ids=lambda v: getattr(v, "name", v))
+    def test_mlp_width(opt, init_law):
+        """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
+        DUAL's step is resolved per parameter (no bare executed instance).
+        The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
+        noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). No init law changes an exponent
+        (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
+        checks it is undetermined), so its biases start at unit scale."""
+        graph = mlp(zero_bias=not opt.transform.weight_relative)
+>       checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_conformance.py:224: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tensor_engine/validate.py:915: in conformance
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/validate.py:775: in measure
+    lifted = rank_one_lifts(d, axis, first) if first is not None else {}
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tensor_engine/bounds.py:147: in rank_one_lifts
+    lift = _lift(name, r, optimizer, axis)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+name = 'W_in'
+r = ParamResult(param=Param(name='W_in', out_dims=(Dim(name='hidden', size=n, base_size=32),), in_dims=(Dim(name='in', siz...nt_support='columns', lookup_side='out', class_readout_side=None), structure='sign', grad_peak=None, eps_gradient=None)
+optimizer = Chain(transform=Balanced(rank='auto', momentum=0.95, tau=0.001, iterations=11, side='in'), vectors=Elementwise(power=1...ory_class='fixed', moment='entry'), name='balanced', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+axis = 'width'
+
+    def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
+        """``name``'s first-step lift at rank one (`rank_one_lifts`); None where the readings show none. Refuses a lift
+        they do not derive (a damping-regime change, a sign structure change, coupled L2)."""
+        one_optimizer = optimizer.with_settings_for(r.param, r.geometry, moving=True, rank="one").first_step_probe()
+        fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
+        readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
+                    for opt in (one_optimizer, optimizer)]
+        damping = _damping_change(name, r, optimizer, one_optimizer, axis)
+        sign_change = readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1])
+        if damping is None and readings[0][1:] == readings[1][1:] and one_optimizer.lr(r, ONE) == optimizer.lr(r, ONE):
+            return None         # the same action and entry: the rules already read the first step's rank
+        manifold = optimizer.manifold_for(r.param, r.geometry)
+        if manifold is not None and not manifold.rank_one_gain_from(optimizer.transform_for(r.param, r.geometry)):
+            raise UnsupportedMeasurementError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
+                             "rank-one gain certificate, and its rules read another rank; keep its stated step "
+                             "assumptions")
+    
+        def gain(opt, how, rank):
+            lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
+            if isinstance(lr, Undetermined):
+                raise UnsupportedMeasurementError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
+            return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
+        lift = gain(*readings[0]) - gain(*readings[1])
+        if lift == 0 and damping is None and not sign_change:
+            return None
+        if damping is not None:
+            raise UnsupportedMeasurementError(damping)
+        if sign_change:
+>           raise UnsupportedMeasurementError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
+                             "use's P_eff; its first-step lift is not derived")
+E           tensor_engine.errors.UnsupportedMeasurementError: W_in: a rank-one step changes its structure to or from sign, whose action reads the use's P_eff; its first-step lift is not derived
+
+tensor_engine/bounds.py:203: UnsupportedMeasurementError
+=============================== warnings summary ===============================
+tests/test_tp_kappa.py::test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scores_is_not
+tests/test_library_api.py::test_readme_library_python_blocks_run
+  /usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_lint_gauge.py::test_rules_hold_on_the_executed_ops[0]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:98: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+1226.40s call     tests/test_tp_kappa.py::test_the_first_order_gain_matches_the_step_constants_across_groups
+198.43s call     tests/test_tp_kappa.py::test_the_value_path_over_sub_eps_particles_matches_the_executed_step
+195.65s call     tests/test_fuzz_understate_planted_controls.py::test_a_planted_control_is_detected_where_it_changes_the_derivation[data_mean_clt]
+183.72s call     tests/test_fuzz_understate_pipeline.py::test_the_hunt_pipeline_has_a_false_positive_rate_below_the_ceiling_on_held_out_conformance_runs
+182.76s call     tests/test_tp_kappa.py::test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_path_is_eps_dominated
+114.32s call     tests/test_tp_kappa.py::test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scores_is_not
+112.65s call     tests/test_precision_accumulation.py::test_conformance[softmax-weighted gradient]
+103.11s call     tests/test_update_norms.py::test_adamuon_step_three_is_flat_only_below_a_width_window
+100.88s call     tests/test_release_design.py::test_the_registered_llama_design_certifies_and_is_what_the_search_returns
+98.45s setup    tests/test_primcheck_coverage_controls_context.py::test_real_formula_cannot_replace_primcheck_call
+89.02s call     tests/test_tp_kappa.py::test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder
+82.95s call     tests/test_tp_kappa.py::test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused
+81.27s call     tests/test_frontier_replicas_kimi_k3.py::test_replica_issues_are_exactly_the_known_degenerate_reads[kimi_k3_residual-adam]
+71.17s call     tests/test_primcheck_coverage_controls_context.py::test_real_formula_cannot_replace_primcheck_call
+69.20s call     tests/test_tp_kappa.py::test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_no_group_for_it
+67.78s call     tests/test_primcheck_coverage_controls_context.py::test_nonstandard_axioms_are_refused[native-decide]
+67.14s call     tests/test_primcheck_coverage_controls_context.py::test_additional_polymorphic_context_is_refused
+66.29s call     tests/test_primcheck_coverage_controls_context.py::test_bundled_hypothesis_cannot_certify_coverage
+66.18s call     tests/test_primcheck_coverage_controls_context.py::test_rejects_elaborated_ambient_hypotheses[namespace Ambient-end Ambient]
+60.55s call     tests/test_primcheck_coverage_controls_context.py::test_nonstandard_axioms_are_refused[declared-axiom]
+=========================== short test summary info ============================
+FAILED tests/test_conformance.py::test_mlp_width[balanced-gaussian] - tensor_...
+===== 1 failed, 2397 passed, 22 xfailed, 3 warnings in 2433.77s (0:40:33) ======
