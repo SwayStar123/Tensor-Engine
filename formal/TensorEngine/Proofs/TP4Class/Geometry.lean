@@ -557,16 +557,127 @@ theorem uniform_coords (t : ℝ) :
 include hL in
 theorem edge_image :
     uniformEdge L = (fun t => coords (uniform L t)) '' Icc 0 (1 / 2) := by
-  sorry
+  apply Set.ext
+  intro q
+  constructor
+  · intro hq
+    have hp : q ∈ poly L := hq.1.1
+    have hy : q.2.1 = 1 := hq.1.2
+    have hi (i : Fin L) : 2 * q.1 + q.2.2 i = 1 := (hq.2 i).2
+    refine ⟨1 - q.1, ⟨?_, ?_⟩, ?_⟩
+    · have hrow : 0 ≤ q.1 + q.2.2 (0 : Fin L) := (hp.2.2 (0 : Fin L)).1
+      linarith only [hrow, hi (0 : Fin L)]
+    · linarith only [hp.1]
+    · change coords (uniform L (1 - q.1)) = q
+      rw [uniform_coords]
+      refine Prod.ext ?_ (Prod.ext ?_ ?_)
+      · change 1 - (1 - q.1) = q.1
+        ring
+      · exact hy.symm
+      · funext i
+        change 2 * (1 - q.1) - 1 = q.2.2 i
+        linarith only [hi i]
+  · rintro ⟨t, ht, rfl⟩
+    change coords (uniform L t) ∈ uniformEdge L
+    rw [uniform_coords]
+    have hp : (1 - t, 1, fun _ : Fin L => 2 * t - 1) ∈ poly L := by
+      change 1 / 2 ≤ 1 - t ∧ (1 : ℝ) ≤ 1 ∧
+        ∀ _ : Fin L, 0 ≤ (1 - t) + (2 * t - 1) ∧
+          0 ≤ 1 + (2 * t - 1) ∧ 1 ≤ 2 * (1 - t) + (2 * t - 1)
+      refine ⟨?_, le_rfl, fun _ => ⟨?_, ?_, ?_⟩⟩
+      all_goals linarith only [ht.1, ht.2]
+    refine ⟨⟨hp, rfl⟩, fun i => ⟨hp, ?_⟩⟩
+    change 2 * (1 - t) + (2 * t - 1) = 1
+    ring
 
+open scoped BigOperators in
 theorem edge_exposed : IsExposed ℝ (poly L) (uniformEdge L) := by
-  sorry
+  rintro ⟨w, hw⟩
+  let ℓ : Coord L →ₗ[ℝ] ℝ :=
+    { toFun := fun q => -(q.2.1 + ∑ i : Fin L, (2 * q.1 + q.2.2 i))
+      map_add' := by
+        intro q r
+        change -((q.2.1 + r.2.1) + ∑ i : Fin L,
+          (2 * (q.1 + r.1) + (q.2.2 i + r.2.2 i))) =
+          -(q.2.1 + ∑ i : Fin L, (2 * q.1 + q.2.2 i)) +
+            -(r.2.1 + ∑ i : Fin L, (2 * r.1 + r.2.2 i))
+        have hterm (i : Fin L) : 2 * (q.1 + r.1) + (q.2.2 i + r.2.2 i) =
+            (2 * q.1 + q.2.2 i) + (2 * r.1 + r.2.2 i) := by ring
+        simp only [hterm, Finset.sum_add_distrib]
+        ring
+      map_smul' := by
+        intro a q
+        change -(a * q.2.1 + ∑ i : Fin L, (2 * (a * q.1) + a * q.2.2 i)) =
+          a * -(q.2.1 + ∑ i : Fin L, (2 * q.1 + q.2.2 i))
+        have hterm (i : Fin L) : 2 * (a * q.1) + a * q.2.2 i =
+            a * (2 * q.1 + q.2.2 i) := by ring
+        simp only [hterm, ← Finset.mul_sum]
+        ring }
+  let f := LinearMap.toContinuousLinearMap ℓ
+  have happly (q : Coord L) : f q = -(q.2.1 + ∑ i : Fin L, (2 * q.1 + q.2.2 i)) := rfl
+  have hrow (q : Coord L) (hq : q ∈ poly L) (i : Fin L) : 1 ≤ 2 * q.1 + q.2.2 i :=
+    (hq.2.2 i).2.2
+  have hsum (q : Coord L) (hq : q ∈ poly L) :
+      (∑ _i : Fin L, (1 : ℝ)) ≤ ∑ i : Fin L, (2 * q.1 + q.2.2 i) :=
+    Finset.sum_le_sum fun i _ => hrow q hq i
+  have hbound (q : Coord L) (hq : q ∈ poly L) : f q ≤ -(1 + ∑ _i : Fin L, (1 : ℝ)) := by
+    rw [happly]
+    exact neg_le_neg (add_le_add hq.2.1 (hsum q hq))
+  have hvalue (q : Coord L) (hq : q ∈ uniformEdge L) :
+      f q = -(1 + ∑ _i : Fin L, (1 : ℝ)) := by
+    have hsum_eq : (∑ i : Fin L, (2 * q.1 + q.2.2 i)) = ∑ _i : Fin L, (1 : ℝ) :=
+      Finset.sum_congr rfl fun i _ => (hq.2 i).2
+    rw [happly, hq.1.2, hsum_eq]
+  refine ⟨f, Set.ext fun q => ?_⟩
+  constructor
+  · intro hq
+    exact ⟨hq.1.1, fun y hy => (hbound y hy).trans (hvalue q hq).ge⟩
+  · rintro ⟨hq, hmax⟩
+    have htop := hmax w hw.1.1
+    rw [hvalue w hw, happly q] at htop
+    refine ⟨⟨hq, ?_⟩, fun i => ⟨hq, ?_⟩⟩
+    · linarith only [htop, hq.2.1, hsum q hq]
+    · refine le_antisymm ?_ (hrow q hq i)
+      by_contra! hi
+      have hlt : (∑ _j : Fin L, (1 : ℝ)) < ∑ j : Fin L, (2 * q.1 + q.2.2 j) :=
+        Finset.sum_lt_sum (fun j _ => hrow q hq j) ⟨i, Finset.mem_univ i, hi⟩
+      linarith only [htop, hq.2.1, hlt]
 
 include hL in
 theorem uniform_segment :
     (fun t => coords (uniform L t)) '' Icc 0 (1 / 2) =
       segment ℝ (coords (muP L)) (coords (ntp L)) := by
-  sorry
+  have hzero : coords (muP L) = (1 - 0, 1, fun _ : Fin L => 2 * 0 - 1) :=
+    uniform_coords (L := L) 0
+  have hhalf : coords (ntp L) = (1 - 1 / 2, 1, fun _ : Fin L => 2 * (1 / 2) - 1) := by
+    rw [← uniform_half (L := L), uniform_coords]
+  have hline (u : ℝ) :
+      AffineMap.lineMap (coords (muP L)) (coords (ntp L)) u =
+        coords (uniform L (u / 2)) := by
+    rw [AffineMap.lineMap_apply_module, hzero, hhalf, uniform_coords]
+    refine Prod.ext ?_ (Prod.ext ?_ ?_)
+    · change (1 - u) * (1 - 0) + u * (1 - 1 / 2) = 1 - u / 2
+      ring
+    · change (1 - u) * 1 + u * 1 = 1
+      ring
+    · funext i
+      change (1 - u) * (2 * 0 - 1) + u * (2 * (1 / 2) - 1) = 2 * (u / 2) - 1
+      ring
+  rw [segment_eq_image_lineMap]
+  apply Set.ext
+  intro q
+  constructor
+  · rintro ⟨t, ht, rfl⟩
+    refine ⟨2 * t, ⟨?_, ?_⟩, ?_⟩
+    · linarith only [ht.1]
+    · linarith only [ht.2]
+    · change AffineMap.lineMap (coords (muP L)) (coords (ntp L)) (2 * t) =
+        coords (uniform L t)
+      rw [hline, show 2 * t / 2 = t by ring]
+  · rintro ⟨u, hu, rfl⟩
+    refine ⟨u / 2, ⟨?_, ?_⟩, (hline u).symm⟩
+    · linarith only [hu.1]
+    · linarith only [hu.2]
 
 include hL in
 /-- The UP family is an exposed edge between the two distinct vertices [TP4:2513, 2532–2553, thm:uniformparam]. -/
@@ -587,7 +698,36 @@ include hL in
 /-- Endpoints of the exposed edge are extreme in the full stable quotient [TP4:2513, thm:MUPvertex, thm:NTPvertex]. -/
 theorem muP_ntp_vertices :
     coords (muP L) ∈ (poly L).extremePoints ℝ ∧ coords (ntp L) ∈ (poly L).extremePoints ℝ := by
-  sorry
+  have hedge := uniform_exposed_edge (L := L)
+  have hsubset : (uniformEdge L).extremePoints ℝ ⊆ (poly L).extremePoints ℝ := by
+    rw [hedge.2.1]
+    exact hedge.1.isExtreme.extremePoints_subset_extremePoints
+  have hendpoint (t : ℝ) (ht : t ∈ Icc 0 (1 / 2)) (hend : t = 0 ∨ t = 1 / 2) :
+      coords (uniform L t) ∈ (uniformEdge L).extremePoints ℝ := by
+    rw [edge_image (L := L), mem_extremePoints_iff_left]
+    refine ⟨⟨t, ht, rfl⟩, ?_⟩
+    rintro _ ⟨u, hu, rfl⟩ _ ⟨v, hv, rfl⟩ ⟨a, b, ha, hb, hab, h⟩
+    have hfst : a * (1 - u) + b * (1 - v) = 1 - t := by
+      change a • coords (uniform L u) + b • coords (uniform L v) =
+        coords (uniform L t) at h
+      rw [uniform_coords (L := L) u, uniform_coords (L := L) v,
+        uniform_coords (L := L) t] at h
+      exact congrArg (fun q : Coord L => q.1) h
+    have hu_eq : u = t := by
+      rcases hend with rfl | rfl
+      · refine le_antisymm ?_ hu.1
+        by_contra! hu_pos
+        nlinarith only [hab, hfst, mul_pos ha hu_pos, mul_nonneg hb.le hv.1]
+      · apply le_antisymm hu.2
+        by_contra! hu_lt
+        have hu_pos : 0 < a * (1 / 2 - u) := mul_pos ha (sub_pos.mpr hu_lt)
+        have hv_nonneg : 0 ≤ b * (1 / 2 - v) := mul_nonneg hb.le (sub_nonneg.mpr hv.2)
+        nlinarith only [hab, hfst, hu_pos, hv_nonneg]
+    exact congrArg (fun s => coords (uniform L s)) hu_eq
+  constructor
+  · exact hsubset (hendpoint 0 ⟨le_rfl, by norm_num⟩ (Or.inl rfl))
+  · rw [← uniform_half (L := L)]
+    exact hsubset (hendpoint (1 / 2) ⟨by norm_num, le_rfl⟩ (Or.inr rfl))
 
 end
 end TensorEngine.TP4Class
