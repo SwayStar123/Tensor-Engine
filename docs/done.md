@@ -2070,3 +2070,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **TP3 modes G6 (2026-11-22).** Lean proves PL mean and distinct-row limits with Gaussian inputs, moment feedback
   and VarDim, plus a.s. conditional means for width-dependent σ-algebras on proportional schedules.
+- **G7/G9 clipping (2026-11-22).** Square `MomBdd` and VarDim feedback share one moment induction. VarDim
+  truncation uses the profile mean-square gap. The explicit `clipErr` claim still uses the separate feedback
+  recursion in `VardimPL/ClipGap` and `VardimPL/ClipError`.

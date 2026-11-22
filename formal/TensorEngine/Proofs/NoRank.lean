@@ -4,6 +4,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NoRank
 import TensorEngine.Proofs.NoRank.Initial.Master
+import TensorEngine.Proofs.Programs.ClipMom.Netsor
 import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.NoRank.MlpStep
 import TensorEngine.Proofs.Programs.NoRank.ScalarWitness

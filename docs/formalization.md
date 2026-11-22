@@ -1065,11 +1065,12 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   the mean and distribution modes, including conditional L¹. Open: a.s. beyond proportional schedules (G9) and
   non-PL tests and instructions (G5).
 - **G7 DONE** `netsor_moment_master_joint_pl`: `MomBdd` for every JointPL program, no rank hypothesis
-  (`netsor_moment_mom_bdd_jointPL`), so every degree and every moment in probability. Route: P71 Prop 9 on the VarDim
-  machinery (`uniform_moments_feedback`: width-uniform moments of every order for jointly PL moment feedback at every
-  balanced profile, clipping row and scalar reads; the moment-free `uniform_moments_pl` is its corollary), the square
-  program as the one-class spec (`VardimReal.execute_eq`), Markov. Tight initial scalars: `netsor_moment_random_scalars`.
-  Initial-data readout limits with A3(1): `master_initial_in_probability` (G1).
+  (`netsor_moment_mom_bdd_jointPL`), so every degree and every moment in probability. `ClipMom.momBdd_of_clippable`
+  applies Markov to the P71 expectation bounds from `ClipMom.profile_moment_tables`. This gives `Outer.momBdd_xO`
+  for the interleaved program at horizon `2*K`. By `Outer.gvarsT_embed`, projecting to columns `2*b+1` recovers
+  the original rows and can only decrease their norm. For tight initial scalars, `netsor_moment_random_scalars`
+  uses the same tables uniformly over bounded cubes of fixed scalars. Initial-data readout limits with A3(1):
+  `master_initial_in_probability` (G1).
 - **G8 DONE** `netsor_moment_master_complete`: O(n⁻²) bad events and a.s. under every coupling, every PL test, every
   jointly PL (moments, row) test and every moment, no rank hypothesis. Route: P68: deterministic execution stability
   (`execErr_le`, P68 (9) with repair R1), Gaussian distance moments E d_A^(2k) ≤ (k + √2)^(2k) for γ(A) ≥ ½ (from the
@@ -1085,6 +1086,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     `uniform_tight_empiricalAbsPower` gives uniform tightness when local PL holds at every normalized ratio in the
     balanced box. `normalizationSpec_uniform_tight` instantiates the result for both ε-free norms, with 0/0 = 0
     for LayerNorm at class-false width one. P71 Props 15–16 refute uniform tightness from one ratio and general Lʳ convergence under local PL.
+    `uniform_moments_feedback` uses `ClipMom.profile_moment_tables` on balanced profiles; truncation uses
+    `ClipMom.mean_square_col_gap`. `VardimPL/ClipGap` and `VardimPL/ClipError` supply the exact `clipErr` coefficient
+    for `prefix_clipping_error_from_predecessor_moments`.
   - **G9b (P72).** For moment-free PL, `vardim_forward_rate` gives every-order tails on all positive profiles.
     `vardim_complete_of_summable` and `vardim_as_of_summable` cover summable schedules, and
     `vardim_as_balanced_profiles` covers one draw per profile in a balanced box (forward case of Prop 19).
@@ -2022,8 +2026,9 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   `vardim_pl_law_stability`, `truncation_l1`, `pl_master_witnesses`, on `uniform_moments_pl`): moment-free programs with
   pseudo-Lipschitz φ of any degree (SiLU(a)b, GELU(a)b, W-transpose reuse) and pseudo-Lipschitz tests of any degree,
   real ratios, in probability and every Lʳ (r ∈ ℕ≥1), continuity in ρ. Route: clip at K (ℓ¹-Lipschitz, degree-1 test),
-  L¹ error Ctr/K from the uniform moments, clipped limits converge by law stability, ε/3; Lʳ from eventually bounded
-  2r-th moments (p7c (9.8)). Witnesses `swiglu_real_pl_instance`, `geglu_real_pl_instance` at (√2, 1).
+  L¹ error Ctr/K from the uniform moments and `ClipMom.FeedbackCase.mean_gap`, then law stability and ε/3.
+  Eventually bounded 2r-th moments give Lʳ convergence (p7c (9.8)). Witnesses `swiglu_real_pl_instance`,
+  `geglu_real_pl_instance` at (√2, 1).
 - **Proved in Lean:** ε-free RMSNorm / LayerNorm in probability under local PL at a fixed ratio (see G9).
 - **Initial arrays:** `GaussianInputs.forward_rate` and `GaussianInputs.as_of_summable` cover moment-free forward
   programs with Gaussian initial rows. Initial arrays with feedback or transposes remain open.

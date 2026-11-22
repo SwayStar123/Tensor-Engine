@@ -3,7 +3,7 @@
 Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; proofs in `formal/TensorEngine/Proofs/NoRank.lean`
 (lemmas under `formal/TensorEngine/Proofs/Programs/NoRank/`: `Defs` (`MomBdd`, `RankStableOpp`), `JointStab`, `Close`,
 `Master`, `Vectors`, `PLMoments`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`, `MlpStep`,
-`ZdotSplit`, `Zdot`, `ZdotMaster`, `SquareMom`, `ScalarMom`, `ScalarTight`, `ScalarLimit`, `ScalarWitness` and
+`ZdotSplit`, `Zdot`, `ZdotMaster`, `ScalarMom`, `ScalarTight`, `ScalarLimit`, `ScalarWitness` and
 `Proofs/NoRank/Initial/` for TP4 initialization; execution
 stability with scalars in `formal/TensorEngine/Proofs/ProgramsAS/ScalarExec`). Task 40.
 
@@ -120,11 +120,11 @@ NETSOR_MOMENT_MASTER_JOINTPL = Claim(
                "for every a solving the normal equations of the regression of x̃^k on the opposite class's earlier Ẑ_t "
                "(Σ_t' a_t' E Ẑ_t Ẑ_t' = E Ẑ_t x̃^k), Z_k = Ẑ_k + zdot_coefficient Σ_t a_t x̃^t at every row (both "
                "constants 1). This is the square, in-probability case (G-var tests and moments) of TP4 Thm "
-               "7.4 / TP3 `thm:PLNetsorT+MasterTheoremNoRS`, at every degree. Proof: P71 Prop 9 (uniform moments under jointly "
-               "pseudo-Lipschitz moment feedback, with clipping of the row and scalar reads; "
-               "`VardimReal.uniform_moments_feedback`) on the one-class spec (`VardimReal.sqSpec`, execution equality "
-               "`VardimReal.execute_eq`, `toIdx_measurePreserving`) bounds E (1/n) Σ_i |g_i|^q uniformly in n, Markov "
-               "gives MomBdd (`Programs.NoRank.netsor_moment_mom_bdd_jointPL`), and "
+               "7.4 / TP3 `thm:PLNetsorT+MasterTheoremNoRS`, at every degree. `Programs.ClipMom.momBdd_of_clippable` "
+               "applies Markov to the shared P71 moment tables, giving `Programs.Outer.momBdd_xO` for the "
+               "interleaved program at horizon 2K. At every draw, "
+               "`Programs.Outer.gvarsT_embed` identifies column b with outer column 2b+1. Projecting to the odd "
+               "columns can only decrease the row norm, giving (1) (`Programs.NoRank.netsor_moment_mom_bdd_jointPL`), and "
                "`Programs.NoRank.master_of_momBdd` gives (2) and (3); (4) and (5) are "
                "`Programs.GenX.zdot_identification` (with (4) turning the regression's Gram into the inputs'). Gaussian "
                "initial vectors: `netsor_initial_vectors`; random initial scalars: `netsor_moment_random_scalars`. "
@@ -468,7 +468,8 @@ NETSOR_MOMENT_RANDOM_SCALARS = Claim(
                "pseudo-Lipschitz average converges to its limit under the limit row map of the program at θ°, every "
                "average of a jointly pseudo-Lipschitz h((θ_n, m), row) converges to E h((θ°, m*); Z), and every "
                "moment m_b, b <= K, converges to m*_b of the program at θ°. P67 Theorem 2. Proof: (1) "
-               "`Programs.NoRank.momBdd_random_scalars`: moment bounds uniform over a cube of scalars, execution "
+               "`Programs.NoRank.momBdd_random_scalars`: `VardimReal.uniform_moments_family` supplies the ClipMom "
+               "bounds uniformly over a cube of fixed scalars. These bounds, execution "
                "stability in (scalars, matrices) and a grid of mesh 1/n bound the supremum over the cube in "
                "probability; (2) `Programs.NoRank.master_random_scalars`: the executed G-vars stay close to the "
                "frozen program at θ° (`Programs.GenX.frozen_close_upto`, input maps read at θ_n(W)). For A3(1) "

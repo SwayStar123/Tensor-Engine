@@ -5,9 +5,8 @@
    reads against growth budgets bounded in probability by P71 Prop 9 (executed) and the moment-free bound (frozen);
    a matrix moves the L² gap by its operator norm; higher orders by Cauchy–Schwarz against tight moments; a scalar's
    gap is a transfer gap plus the frozen fluctuation, which vanishes by the moment-free master theorem. -/
-import TensorEngine.Proofs.VardimPL.Transfer
 import TensorEngine.Proofs.VardimPL.Master
-import TensorEngine.Proofs.Programs.NoRank.SquareMom
+import TensorEngine.Proofs.VardimPL.Transfer
 
 open MeasureTheory Filter Topology Finset
 
