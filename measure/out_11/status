@@ -1,1 +1,1 @@
-exit 1 wall_s 1016 extra none
+exit 1 wall_s 1002 extra --expect-failure tests/test_markers.py::test_every_slow_entry_names_an_existing_test
