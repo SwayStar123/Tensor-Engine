@@ -2,6 +2,8 @@ import TensorEngine.Proofs.Programs.ClipMom.Netsor
 import TensorEngine.Proofs.Programs.NoRank.ScalarMom
 import TensorEngine.Proofs.ProgramsAS.Complete
 import TensorEngine.Proofs.ProgramsModes.ClassRows
+import TensorEngine.Proofs.Programs.ClipMom.Netsor
+import TensorEngine.Proofs.Programs.NoRank.ScalarMom
 
 open MeasureTheory Filter Topology
 
