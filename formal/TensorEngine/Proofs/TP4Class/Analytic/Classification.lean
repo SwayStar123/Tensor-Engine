@@ -1,9 +1,11 @@
 import TensorEngine.Proofs.TP4Class.Analytic.Witnesses
+import TensorEngine.Proofs.Limits.MLP
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic
 
-open Filter
+open Filter MeasureTheory ProbabilityTheory
+open scoped Topology
 
 variable {k d : ℕ}
 
@@ -109,6 +111,61 @@ theorem feature_learning_zero_init (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
   have H := h s nt
   exact (H.2.2.1 ((H.1.moving _ _).2.1 hmove)).1
 
+/-- The width marginals identify a deterministic almost-sure limit when the tails vanish. -/
+private lemma atLimit_eq_zero_of_tail {s : Statistic k d} {a : ℝ}
+    (hm : ∀ n, AEMeasurable (s n) (drawLaw k d n)) (ha : AtLimit s a)
+    (ht : ∀ ε : ℝ, 0 < ε →
+      Tendsto (fun n => drawLaw k d n {z | ε ≤ |s n z|}) atTop (𝓝 0)) : a = 0 := by
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  let X : ℕ → Samples k d → ℝ := fun n z => s n (z n)
+  have hX (n : ℕ) : AEStronglyMeasurable (X n) (widthLaw k d) := by
+    have hproj : MeasurePreserving (fun z : Samples k d => z n) (widthLaw k d) (drawLaw k d n) :=
+      measurePreserving_eval_infinitePi (drawLaw k d) n
+    have hm' : AEMeasurable (s n) ((widthLaw k d).map (fun z : Samples k d => z n)) := by
+      rw [hproj.map_eq]
+      exact hm n
+    exact (hm'.comp_measurable hproj.measurable).aestronglyMeasurable
+  have h₁ : TendstoInMeasure (widthLaw k d) X atTop (fun _ => a) :=
+    tendstoInMeasure_of_tendsto_ae hX ha
+  have h₀ : TendstoInMeasure (widthLaw k d) X atTop (fun _ => (0 : ℝ)) := by
+    apply tendstoInMeasure_iff_norm.mpr
+    intro ε hε
+    have htail (n : ℕ) : widthLaw k d {z | ε ≤ |X n z|} =
+        drawLaw k d n {z | ε ≤ |s n z|} := by
+      have hset : NullMeasurableSet {z | ε ≤ |s n z|} (drawLaw k d n) :=
+        (continuous_abs.measurable.comp_aemeasurable (hm n)).nullMeasurableSet_preimage
+          measurableSet_Ici
+      exact (measurePreserving_eval_infinitePi (drawLaw k d) n).measure_preimage hset
+    simpa only [sub_zero, Real.norm_eq_abs, htail] using ht ε hε
+  obtain ⟨_, heq⟩ := (tendstoInMeasure_ae_unique h₁ h₀).exists
+  exact heq
+
+/-- At the unit input the one-layer tanh diagonal is a positive Gaussian second moment. -/
+private lemma tanh_featureCov_one_pos (hc : Continuous Real.tanh) (hne : ∃ x, Real.tanh x ≠ 0) :
+    0 < featureCov Real.tanh 1 (1 : Input 1) 1 := by
+  have hgram : Programs.Training.gram (1 : Input 1) 1 = 1 := by
+    norm_num [Programs.Training.gram, Fin.sum_univ_one]
+  have hmap : (Programs.stdPi 2).map (fun z : Fin 2 → ℝ => z 0) = gaussianReal 0 1 :=
+    (measurePreserving_eval (fun _ : Fin 2 => gaussianReal 0 1) 0).map_eq
+  have havg : Limits.gaussAvg (fun x => Real.tanh x ^ 2) 1 =
+      ∫ z : Fin 2 → ℝ, Real.tanh (z 0) ^ 2 ∂Programs.stdPi 2 := by
+    unfold Limits.gaussAvg
+    rw [← hmap]
+    exact integral_map (measurable_pi_apply (0 : Fin 2)).aemeasurable
+      (hc.pow 2).aestronglyMeasurable
+  have hdiag : featureCov Real.tanh 1 (1 : Input 1) 1 =
+      Limits.gaussAvg (fun x => Real.tanh x ^ 2) 1 := by
+    rw [havg]
+    simp [featureCov, gaussianPair, hgram, pow_two]
+  rw [hdiag]
+  refine Limits.gaussAvg_sq_pos hc (C := 1) (p := 0) ?_ hne one_ne_zero
+  intro x
+  calc
+    |Real.tanh x| ≤ 1 := (Real.abs_tanh_lt_one x).le
+    _ ≤ 1 * (1 + |x| ^ (0 : ℕ)) := by norm_num
+
 -- MP:781 says “then for all $\xi\in\isp$, $\mathring f_t(\xi) \asto 0$”; here s=q=r=1 and the slope is one.
 /-- The converse of thm:main (4) fails on a nontrivial readout-only face [MP:172–178, 780–787]. -/
 theorem deterministic_positive_r_example :
@@ -118,6 +175,83 @@ theorem deterministic_positive_r_example :
       Stable N ∧ Nontrivial N ∧ KernelDynamics N (featureCov Real.tanh 1) ∧
       (∀ ξ, AtLimit (initialLogit N ξ) 0) ∧ (∀ u t ξ, ∃ a, AtLimit (logits N u t ξ) a) ∧
       ∃ a, a ≠ 0 ∧ AtLimit (logits N (probe (1 : Input 1) 1) 1 1) a := by
-  sorry
+  intro p N
+  have hs : p.initCost (Fin.last 1) = 1 := by norm_num [p, AbcParam.initCost]
+  have hq : p.stepCost (Fin.last 1) = 1 := by norm_num [p, AbcParam.stepCost]
+  have hlayer (i : Fin 1) : p.layerR i = 1 := by
+    have hi : i = 0 := Subsingleton.elim _ _
+    rw [AbcParam.layerR, hs, hq, hi]
+    norm_num [p, AbcParam.bodyCost, AbcParam.stepCost, AbcParam.firstIndicator]
+  have hr : p.r = 1 := by
+    rw [AbcParam.r]
+    apply le_antisymm
+    · calc
+        _ ≤ p.layerR (0 : Fin 1) := Finset.inf'_le _ (Finset.mem_univ _)
+        _ = 1 := hlayer 0
+    · exact Finset.le_inf'_iff.mpr (fun i _ => (hlayer i).ge)
+  have hinit : p.InitStable := by
+    constructor
+    · intro i
+      have hi : i = 0 := Subsingleton.elim _ _
+      subst i
+      norm_num [p, AbcParam.initCost, AbcParam.firstIndicator]
+    · norm_num [hs]
+  have hrpos : 0 < p.r := by norm_num [hr]
+  have hspos : 1 / 2 < p.initCost (Fin.last 1) := by norm_num [hs]
+  have hh : 1 < p.initCost (Fin.last 1) + p.r := by norm_num [hs, hr]
+  have hp : p.Pseudostable := ⟨hinit, hrpos.le, hq.ge, hh.le⟩
+  have htanh : pure Real.tanh ≤ paperActivations := by
+    unfold paperActivations
+    exact le_sup_left
+  have hφ : Smooth Real.tanh := Filter.eventually_pure.mp (smooth_paper.filter_mono htanh)
+  have hne : ∃ x, Real.tanh x ≠ 0 :=
+    (Filter.eventually_pure.mp (activation_witnesses.filter_mono htanh)).1
+  have hzero := initial_zero N hφ hinit hspos
+  have hdet := deterministic_logit N hφ hp hspos
+  let ξ : Input 1 := 1
+  let u := probe ξ 1
+  let Q := featureCov Real.tanh 1 ξ ξ
+  have hQ : 0 < Q := tanh_featureCov_one_pos hφ.1.continuous hne
+  have hK : tangentKernel N ξ ξ = Q := by
+    unfold tangentKernel
+    rw [if_pos (show N.param.stepCost (Fin.last 1) = 1 from hq)]
+    have hoff (l : Layer 0) : N.param.initCost (Fin.last 1) + N.param.layerR l ≠ 1 := by
+      change p.initCost (Fin.last 1) + p.layerR l ≠ 1
+      rw [hs, hlayer l]
+      norm_num
+    simp only [hoff, if_false, Finset.sum_const_zero, add_zero]
+  have hres := positive_r_residual N hφ hp hrpos
+  let e : Statistic 0 1 := fun n z => logits N u 1 ξ n z - logits N u 0 ξ n z + Q
+  have hme (n : ℕ) : AEMeasurable (e n) (drawLaw 0 1 n) :=
+    ((hres.measurable u 1 ξ n).sub (hres.measurable u 0 ξ n)).add aemeasurable_const
+  have htail (ε : ℝ) (hε : 0 < ε) :
+      Tendsto (fun n => drawLaw 0 1 n {z | ε ≤ |e n z|}) atTop (𝓝 0) := by
+    simpa only [u, probe, one_mul, deriv_id, mul_one, hK, e] using hres.error u 0 ξ ε hε
+  obtain ⟨a, ha⟩ := hdet u 1 ξ
+  have h₀ : AtLimit (logits N u 0 ξ) 0 := hzero ξ
+  have he : AtLimit e (a + Q) := by
+    unfold AtLimit at ha h₀ ⊢
+    filter_upwards [ha, h₀] with z h₁z h₀z
+    have hQconst : Tendsto (fun _ : ℕ => Q) atTop (𝓝 Q) := tendsto_const_nhds
+    simpa only [e, sub_zero] using (h₁z.sub h₀z).add hQconst
+  have haQ : a = -Q := by linarith [atLimit_eq_zero_of_tail hme he htail]
+  rw [haQ] at ha
+  have hnt : Nontrivial N := by
+    intro ht
+    letI : IsProbabilityMeasure (widthLaw 0 1) := by
+      unfold widthLaw
+      infer_instance
+    have hinit₀ := hzero ξ
+    have hdiff := ht u 1 ξ
+    unfold AtLimit at ha hinit₀ hdiff
+    have h : ∀ᵐ z ∂widthLaw 0 1, -Q = 0 := by
+      filter_upwards [ha, hinit₀, hdiff] with z h₁z h₀z htz
+      have hlim := h₁z.sub h₀z
+      rw [sub_zero] at hlim
+      exact tendsto_nhds_unique hlim htz
+    obtain ⟨_, hz⟩ := h.exists
+    exact (neg_ne_zero.mpr hQ.ne') hz
+  exact ⟨hrpos, hq, hh, stable_of_conditions N hφ hne hp hspos, hnt,
+    readout_only_kernel N hφ hp hrpos hh hq, hzero, hdet, -Q, neg_ne_zero.mpr hQ.ne', ha⟩
 
 end TensorEngine.TP4Class.Analytic
