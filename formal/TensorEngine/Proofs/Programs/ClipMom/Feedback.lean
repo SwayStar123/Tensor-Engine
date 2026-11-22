@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.ClipMom.ProfileMoments
+import TensorEngine.Proofs.Programs.ClipMom.Moments
 import TensorEngine.Proofs.VardimPL.ClipError
 
 open MeasureTheory Finset

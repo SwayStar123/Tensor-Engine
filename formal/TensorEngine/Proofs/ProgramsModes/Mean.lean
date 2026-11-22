@@ -2,9 +2,8 @@
    average converges in every L^r to Lean's limit (`master_lr`: the VarDim theorem through `Bridge`, its limit
    identified with `zG`'s by uniqueness of limits in probability), and the mean of one row converges, uniformly in the
    row (`row_mean`: rows are exchangeable, so E ψ(row_β) is the mean of the average). -/
-import TensorEngine.Proofs.ProgramsModes.Bridge
-import TensorEngine.Proofs.VardimPL.Master
 import TensorEngine.Proofs.Limits.PLMono
+import TensorEngine.Proofs.VardimPL.Master
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

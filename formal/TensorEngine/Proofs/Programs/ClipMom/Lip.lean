@@ -3,7 +3,6 @@
    event (`vn_col_sub_le`), coordinate means on the event all equal and bounded (`abs_eventMean_col_le`), hence
    width-uniform `L^{2a}` coordinate bounds polynomial in its constants (`eLpNorm_col_le`, by Gaussian Poincaré on the
    event and the operator tail off it) and the same empirical moment bounds (`lintegral_colMom_le`). -/
-import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.Programs.ClipMom.ProfileLip
 
 open MeasureTheory ProbabilityTheory Finset

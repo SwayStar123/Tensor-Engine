@@ -2,7 +2,6 @@
    `K`-clipped version by `O(1/K)` in `L¹`, uniformly in width (test tail against moments, program via `clipGap`). -/
 import TensorEngine.Proofs.Programs.ClipMom.FeedbackGap
 import TensorEngine.Proofs.VardimPL.Moments
-import TensorEngine.Proofs.VardimReal.Coupled
 
 open MeasureTheory Finset
 open scoped ENNReal

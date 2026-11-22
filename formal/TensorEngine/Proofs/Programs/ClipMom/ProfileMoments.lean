@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.ClipMom.Gap
-import TensorEngine.Proofs.Programs.ClipMom.ProfileLip
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.VardimPL.LayerCake
 

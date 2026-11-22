@@ -1,9 +1,7 @@
 /- Expectation bounds for one-class feedback families, including the fixed-scalar slices of a random-scalar program. -/
 import TensorEngine.Proofs.Limits.PLMono
 import TensorEngine.Proofs.Programs.ClipMom.Netsor
-import TensorEngine.Proofs.Programs.NoRank.Defs
 import TensorEngine.Proofs.Programs.Univ.Markov
-import TensorEngine.Proofs.VardimReal.Square
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
