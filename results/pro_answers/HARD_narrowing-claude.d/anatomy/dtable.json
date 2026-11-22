@@ -1,0 +1,623 @@
+[
+ [
+  "P353",
+  "common part of copy sum at",
+  "REMOVABLE at fixed count; STAYS at growing count",
+  "3780 executed (Llama/GDN/KDA) + 3486 predicted (V4.1 fixed sites)",
+  "Dx8 Gx2 Kx2 Vx9",
+  8991,
+  "GS"
+ ],
+ [
+  "P353",
+  "bitwise copies",
+  "DERIVABLE (views) / STAYS (computed orbits)",
+  "-",
+  "V",
+  565,
+  "GS"
+ ],
+ [
+  "P353",
+  "copy deviation",
+  "STAYS (text fix)",
+  "-",
+  "V",
+  565,
+  "GS"
+ ],
+ [
+  "P353",
+  "exact cancellation",
+  "CHECKABLE",
+  "-",
+  "V",
+  565,
+  "GD"
+ ],
+ [
+  "P353",
+  "exact zero products",
+  "STAYS",
+  "0 release",
+  "-",
+  0,
+  "GD"
+ ],
+ [
+  "P352",
+  "previous-solve fixed point",
+  "DERIVABLE per solve (certificate) / STAYS on V4.1",
+  "-",
+  "V Ki",
+  1396,
+  "SOL"
+ ],
+ [
+  "P352",
+  "per-block grown action",
+  "BOUNDED (upper) / STAYS (two-sided)",
+  "-",
+  "V Ki",
+  1396,
+  "R2"
+ ],
+ [
+  "P352",
+  "one-sided gradient coefficients",
+  "BOUNDED (relabel)",
+  "1162",
+  "V",
+  565,
+  "GD"
+ ],
+ [
+  "P352",
+  "multiplier scale bounds",
+  "DERIVABLE (certified scalars) / STAYS (learned gains)",
+  "-",
+  "V Ki",
+  1396,
+  "OP"
+ ],
+ [
+  "P352",
+  "grown update operator: sign",
+  "DERIVABLE at bounded positions / STAYS",
+  "miscounted (exporter)",
+  "V Ki",
+  1396,
+  "R1"
+ ],
+ [
+  "P352",
+  "grown update operator: decay",
+  "STAYS",
+  "1330 reads exist",
+  "V Ki",
+  1396,
+  "GD"
+ ],
+ [
+  "P352",
+  "grown update operator: retraction",
+  "STAYS",
+  "-",
+  "-",
+  0,
+  "GD"
+ ],
+ [
+  "P350",
+  "uncorrelated selected members",
+  "DERIVABLE (init forward) / STAYS (trained)",
+  "0",
+  "V Ki",
+  1396,
+  "R3"
+ ],
+ [
+  "P350",
+  "spread routing weights",
+  "DERIVABLE (floor+cap) / CHECKABLE / STAYS on V4.1",
+  "0",
+  "V Ki",
+  1396,
+  "R3"
+ ],
+ [
+  "P350",
+  "uncorrelated members' own changes",
+  "STAYS",
+  "0",
+  "V Ki",
+  1396,
+  "OP"
+ ],
+ [
+  "P350",
+  "aligned members",
+  "BOUNDED (upper) / CHECKABLE / STAYS (attainment)",
+  "0",
+  "V Ki",
+  1396,
+  "R3"
+ ],
+ [
+  "P350",
+  "aligned routed product",
+  "BOUNDED (5 golden) / STAYS (attainment)",
+  "0",
+  "-",
+  0,
+  "OP"
+ ],
+ [
+  "P350",
+  "selected-mean centering",
+  "CHECKABLE / STAYS",
+  "0",
+  "V Ki",
+  1396,
+  "OP"
+ ],
+ [
+  "P351",
+  "route margin",
+  "STAYS",
+  "0 of 1162",
+  "V Ki",
+  1396,
+  "OP"
+ ],
+ [
+  "P351",
+  "two-scale selection",
+  "STAYS",
+  "0 of 1162",
+  "V Ki",
+  1396,
+  "OP"
+ ],
+ [
+  "P351",
+  "selection fixed over a step",
+  "CHECKABLE / STAYS",
+  "0 of 1162",
+  "V",
+  565,
+  "OP"
+ ],
+ [
+  "P351",
+  "resonant base constants",
+  "CHECKABLE (runtime) / STAYS",
+  "0 of 1162",
+  "V Ki",
+  1396,
+  "OP"
+ ],
+ [
+  "P351",
+  "rare threshold straddles",
+  "STAYS",
+  "0 of 1162",
+  "V",
+  565,
+  "OUT"
+ ],
+ [
+  "P351",
+  "unsplit routed update",
+  "BOUNDED (upper) / STAYS (attainment)",
+  "0 of 581",
+  "-",
+  0,
+  "OP"
+ ],
+ [
+  "P354",
+  "bounded sinkhorn logits",
+  "CHECKABLE / STAYS",
+  "0",
+  "V",
+  565,
+  "OP"
+ ],
+ [
+  "P354",
+  "positive sinkhorn epsilon transfer",
+  "DERIVABLE (K>=2, fixed rows)",
+  "1162 predicted",
+  "V",
+  565,
+  "OP"
+ ],
+ [
+  "P354",
+  "Sinkhorn leakage over depth",
+  "split; STAYS",
+  "0",
+  "V",
+  565,
+  "OP"
+ ],
+ [
+  "P354",
+  "finite Sinkhorn mixing with eps",
+  "DERIVABLE (fixed n,K)",
+  "1162 conditional",
+  "V",
+  565,
+  "OP"
+ ],
+ [
+  "P354",
+  "mixing independent of the writes",
+  "DERIVABLE (init) / STAYS (trained)",
+  "0",
+  "V",
+  565,
+  "R3"
+ ],
+ [
+  "P354",
+  "stream consensus",
+  "split; clause false; STAYS",
+  "0",
+  "V",
+  565,
+  "OP"
+ ],
+ [
+  "P355",
+  "slice maximality unchecked",
+  "DERIVABLE after a capability",
+  "<=1162 conditional",
+  "V",
+  565,
+  "SOL"
+ ],
+ [
+  "P355",
+  "row-block step unchecked",
+  "DERIVABLE after a capability / CHECKABLE",
+  "<=1162 conditional",
+  "V",
+  565,
+  "SOL"
+ ],
+ [
+  "P355",
+  "row-block spectra comparable",
+  "DERIVABLE (NS5) / STAYS (polar) / CHECKABLE",
+  "<=581 conditional",
+  "-",
+  0,
+  "OPT"
+ ],
+ [
+  "P355",
+  "balanced_flat_spectrum",
+  "DERIVABLE (rank one, fixed cap) / STAYS (growing rank)",
+  "<=581 conditional",
+  "-",
+  0,
+  "?"
+ ],
+ [
+  "P355",
+  "built shares bounded",
+  "BOUNDED (stability) / STAYS (maximality)",
+  "<=581 conditional",
+  "-",
+  0,
+  "SOL"
+ ],
+ [
+  "P355",
+  "coupled rules sampled",
+  "STAYS (DERIVABLE where an exact atlas covers)",
+  "<=581 conditional",
+  "-",
+  0,
+  "SOL"
+ ],
+ [
+  "P356",
+  "contraction forward product law",
+  "DERIVABLE (one fresh side) / STAYS (trained, pretrained)",
+  "1162 iff V4.1 enumeration",
+  "V",
+  565,
+  "OP"
+ ],
+ [
+  "P356",
+  "orthogonal mixed terms",
+  "DERIVABLE (indexer) / CHECKABLE / STAYS",
+  "0 unless enumeration",
+  "V",
+  565,
+  "R3"
+ ],
+ [
+  "P356",
+  "spread pooling",
+  "DERIVABLE (fixed block) / STAYS (contrast)",
+  "0 net",
+  "V",
+  565,
+  "R3"
+ ],
+ [
+  "P356",
+  "input-proportional consumer update",
+  "DERIVABLE as unnecessary on V4.1",
+  "1162 iff",
+  "V",
+  565,
+  "OP"
+ ],
+ [
+  "P356",
+  "contracted concat axis",
+  "DERIVABLE as unnecessary on V4.1",
+  "1162 iff",
+  "V",
+  565,
+  "OP"
+ ],
+ [
+  "P357",
+  "depth residual-support share",
+  "CHECKABLE / STAYS",
+  "0",
+  "-",
+  0,
+  "CAP"
+ ],
+ [
+  "P357",
+  "depth cone geometry",
+  "STAYS",
+  "0",
+  "-",
+  0,
+  "CAP"
+ ],
+ [
+  "P357",
+  "dictionary frame gap",
+  "CHECKABLE",
+  "0",
+  "-",
+  0,
+  "CAP"
+ ],
+ [
+  "P357",
+  "uncertified input capture",
+  "CHECKABLE",
+  "0 release (30 golden)",
+  "-",
+  0,
+  "OPT"
+ ],
+ [
+  "P357",
+  "traced power laws along",
+  "CHECKABLE",
+  "0",
+  "D G K Vx3 Kix3",
+  5322,
+  "IN"
+ ],
+ [
+  "P358",
+  "score remainder",
+  "DERIVABLE (fixed vocab)",
+  "0 release (25 golden)",
+  "-",
+  0,
+  "OP"
+ ],
+ [
+  "P358",
+  "Gaussian score moment regime",
+  "DERIVABLE / CHECKABLE",
+  "0",
+  "-",
+  0,
+  "OP"
+ ],
+ [
+  "P358",
+  "key-count score rate",
+  "STAYS",
+  "0",
+  "Ki",
+  831,
+  "OP"
+ ],
+ [
+  "P358",
+  "aligned head change",
+  "STAYS",
+  "0",
+  "-",
+  0,
+  "OP"
+ ],
+ [
+  "P358",
+  "values-gradient independence",
+  "CHECKABLE / STAYS",
+  "0",
+  "-",
+  0,
+  "R3"
+ ],
+ [
+  "P358",
+  "a shared input's Gram across positions",
+  "DERIVABLE",
+  "0",
+  "-",
+  0,
+  "GS"
+ ],
+ [
+  "P358",
+  "coherent averages",
+  "STAYS (text wrong)",
+  "0",
+  "-",
+  0,
+  "R1"
+ ],
+ [
+  "P359",
+  "broadcast gradient mean at",
+  "BOUNDED",
+  "0 release (73 golden total)",
+  "-",
+  0,
+  "GS"
+ ],
+ [
+  "P359",
+  "random forward independence",
+  "DERIVABLE (fresh, implemented) / STAYS",
+  "0",
+  "-",
+  0,
+  "OP"
+ ],
+ [
+  "P359",
+  "vanishing Z-dot",
+  "same",
+  "0",
+  "-",
+  0,
+  "OP"
+ ],
+ [
+  "P359",
+  "update-input alignment",
+  "BOUNDED",
+  "0",
+  "-",
+  0,
+  "R3"
+ ],
+ [
+  "P359",
+  "own-row readout",
+  "DERIVABLE (affine remainder) / STAYS",
+  "0",
+  "-",
+  0,
+  "GS"
+ ],
+ [
+  "P359",
+  "value-change coherence",
+  "STAYS",
+  "0",
+  "-",
+  0,
+  "R1"
+ ],
+ [
+  "P360",
+  "sgd sized by its largest gradient",
+  "STAYS",
+  "0",
+  "-",
+  0,
+  "GD"
+ ],
+ [
+  "P360",
+  "step sized at the init gradient",
+  "STAYS",
+  "0",
+  "-",
+  0,
+  "GD"
+ ],
+ [
+  "P360",
+  "use positions",
+  "DERIVABLE",
+  "0 release (5 HDiT)",
+  "-",
+  0,
+  "GS"
+ ],
+ [
+  "P360",
+  "fixed norm group entries",
+  "DERIVABLE / CHECKABLE",
+  "0",
+  "-",
+  0,
+  "OP"
+ ],
+ [
+  "P360",
+  "streams read at their start's change",
+  "DERIVABLE (policy) / STAYS (physical)",
+  "0",
+  "-",
+  0,
+  "SOL"
+ ],
+ [
+  "P360",
+  "streams not read at their start's change",
+  "same",
+  "0",
+  "-",
+  0,
+  "SOL"
+ ],
+ [
+  "P361",
+  "normalised-stream transport",
+  "STAYS",
+  "0",
+  "-",
+  0,
+  "R3"
+ ],
+ [
+  "P361",
+  "writes mean zero over depth",
+  "DERIVABLE (flip) / STAYS (pretrained)",
+  "0",
+  "-",
+  0,
+  "GS"
+ ],
+ [
+  "P361",
+  "pretrained weights as sources",
+  "STAYS",
+  "0",
+  "-",
+  0,
+  "GS"
+ ],
+ [
+  "P361",
+  "exchange execution arithmetic",
+  "REMOVABLE to an execution scope",
+  "0 release (10 golden)",
+  "-",
+  0,
+  "REN"
+ ]
+]

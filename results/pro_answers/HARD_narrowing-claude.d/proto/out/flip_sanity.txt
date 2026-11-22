@@ -1,0 +1,16 @@
+transformer single-knob ablations the engine enumerates: 180 {'assumption:structures': 95, 'assumption:propagation': 20, 'assumption:activation_alignment': 1, 'assumption:gradient_scale': 1, 'assumption:value_independence': 1, 'assumption:depth_coherence': 1, 'assumption:capture_joint_law': 1, 'assumption:update_ranks': 19, 'assumption:init_coherent': 5, 'assumption:copy_common': 33, 'assumption:b
+activation_alignment:independent: (sigma, mu) changed on 0, grad on 12 of 19 parameters
+gradient_scale:init: (sigma, mu) changed on 0, grad on 4 of 19 parameters
+value_independence:0: (sigma, mu) changed on 0, grad on 0 of 19 parameters
+depth_coherence:independent: (sigma, mu) changed on 0, grad on 0 of 19 parameters
+capture_joint_law:independent: (sigma, mu) changed on 0, grad on 0 of 19 parameters
+broadcast_means:None: (sigma, mu) changed on 0, grad on 0 of 19 parameters
+structures:all:aligned: (sigma, mu) changed on 0, grad on 0 of 19 parameters
+llama_dense single-knob ablations the engine enumerates: 402 {'assumption:structures': 195, 'assumption:propagation': 40, 'assumption:activation_alignment': 1, 'assumption:gradient_scale': 1, 'assumption:value_independence': 1, 'assumption:depth_coherence': 1, 'assumption:capture_joint_law': 1, 'assumption:update_ranks': 39, 'assumption:init_coherent': 13, 'assumption:copy_common': 107, 'assumptio
+activation_alignment:independent: (sigma, mu) changed on 0, grad on 0 of 39 parameters
+gradient_scale:init: (sigma, mu) changed on 0, grad on 0 of 39 parameters
+value_independence:0: (sigma, mu) changed on 0, grad on 0 of 39 parameters
+depth_coherence:independent: (sigma, mu) changed on 0, grad on 0 of 39 parameters
+capture_joint_law:independent: (sigma, mu) changed on 0, grad on 0 of 39 parameters
+broadcast_means:None: (sigma, mu) changed on 0, grad on 0 of 39 parameters
+structures:all:aligned: (sigma, mu) changed on 0, grad on 0 of 39 parameters

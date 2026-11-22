@@ -1,0 +1,270 @@
+{
+ "model": "mlp",
+ "under_occurrences_in_builds": {
+  "uncorrelated copy gradients": {
+   "sites": 1,
+   "ops": 1,
+   "phases": [
+    ""
+   ],
+   "growing": 0,
+   "with_over": 1,
+   "kinds": [
+    null
+   ]
+  },
+  "random backward independence": {
+   "sites": 1,
+   "ops": 1,
+   "phases": [
+    ""
+   ],
+   "growing": 1,
+   "with_over": 0,
+   "kinds": [
+    null
+   ]
+  }
+ },
+ "under_calls_total": 12,
+ "capture_s": 0.24,
+ "captured_calls": [
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "pins": 0,
+   "desiderata": 11,
+   "requested": 0,
+   "enforced": false,
+   "multi": 9,
+   "alts": 26,
+   "fixed_point": false
+  }
+ ],
+ "certify_s": 0.01,
+ "analyse_s": 0.04,
+ "solves": [
+  {
+   "label": "lp0",
+   "rows": 63,
+   "base_row_count": 54,
+   "n": 30,
+   "objectives": 9,
+   "pins": 0,
+   "disjunctions": 9,
+   "alts": 26,
+   "frozen_rows": 0,
+   "tight_rows": 59,
+   "tight_rank": 30,
+   "free_dim_of_face": 0,
+   "selected_dual_support": [
+    2,
+    2,
+    2,
+    5,
+    5,
+    2,
+    5,
+    8,
+    2
+   ],
+   "selected_union_rows": 21,
+   "selected_uses_carrier_rows": 3,
+   "lex_leaf": 9,
+   "lex_empty": 0,
+   "lex_split": 0,
+   "lex_bounds_with_split": 0,
+   "lex_support": [
+    3,
+    2,
+    2,
+    5,
+    4,
+    2,
+    4,
+    7,
+    2
+   ],
+   "lex_union_rows": 24,
+   "lex_cumulative_support": [
+    3,
+    3,
+    5,
+    10,
+    13,
+    15,
+    18,
+    22,
+    24
+   ],
+   "determined": 5,
+   "pivots": 2,
+   "gauge": 2,
+   "rigid": 0,
+   "tradeoffs": 0,
+   "whys_top": [
+    [
+     "term",
+     16
+    ],
+    [
+     "W_in changes by O(1) per step",
+     1
+    ],
+    [
+     "b_in changes by O(1) per step",
+     1
+    ],
+    [
+     "W_h1 is O(1) at init",
+     1
+    ],
+    [
+     "W_h1 changes by O(1) per step",
+     1
+    ],
+    [
+     "b_h1 changes by O(1) per step",
+     1
+    ],
+    [
+     "W_out changes by O(1) per step",
+     1
+    ],
+    [
+     "b_out changes by O(1) per step",
+     1
+    ]
+   ]
+  }
+ ],
+ "one_lp_s": 0.0005,
+ "highs_basis": {
+  "valid": true,
+  "col_basic": 30,
+  "row_basic": 22,
+  "cols": 30,
+  "rows": 52,
+  "row_nonbasic": 30
+ },
+ "d_stated_by_class": {
+  "GS": 1,
+  "R3": 4,
+  "IN": 1,
+  "SOL": 2,
+  "GD": 2,
+  "R2": 1,
+  "OPT": 3,
+  "TXT": 1
+ },
+ "d_stated_only_global": [
+  "canonical built part",
+  "non-lazy tensors",
+  "readout coherence",
+  "unit crossover constant"
+ ],
+ "d_stated_only_global_by_class": {
+  "SOL": 2,
+  "GD": 2
+ },
+ "charged_n": 17,
+ "charged_by_class": {
+  "GS": 1,
+  "R3": 4,
+  "IN": 1,
+  "SOL": 2,
+  "GD": 2,
+  "R2": 1,
+  "OPT": 3,
+  "TXT": 1,
+  "REN": 2
+ },
+ "charged_class_of": {
+  "uniform ids": "GS",
+  "tested-use noncancellation": "R3",
+  "declared P_eff": "IN",
+  "canonical built part": "SOL",
+  "unit crossover constant": "GD",
+  "non-lazy tensors": "SOL",
+  "trained random backward independence": "R3",
+  "backward alignment": "R2",
+  "summed backward noncancellation": "R3",
+  "random backward independence": "R3",
+  "conditionally Gaussian update coherence": "OPT",
+  "attained step magnitude": "OPT",
+  "dense gradient support": "OPT",
+  "dense gradient support beyond the sample": "TXT",
+  "readout coherence": "GD",
+  "decay step stationarity": "REN",
+  "decay equilibrium": "REN"
+ },
+ "rule_assumes_len": {
+  "13": 1,
+  "12": 1,
+  "11": 1,
+  "9": 1,
+  "8": 1,
+  "6": 1
+ },
+ "name_reads_today": 663,
+ "name_reads_if_rule_assumes_only": 386,
+ "name_reads_if_rule_assumes_plus_global": 542,
+ "name_reads_if_also_field_scoped": 368,
+ "rule_names_frequency": [
+  [
+   "conditionally Gaussian update coherence",
+   6
+  ],
+  [
+   "attained step magnitude",
+   6
+  ],
+  [
+   "dense gradient support",
+   6
+  ],
+  [
+   "dense gradient support beyond the sample",
+   6
+  ],
+  [
+   "decay step stationarity",
+   6
+  ],
+  [
+   "decay equilibrium",
+   6
+  ],
+  [
+   "trained random backward independence",
+   4
+  ],
+  [
+   "tested-use noncancellation",
+   4
+  ],
+  [
+   "declared P_eff",
+   4
+  ],
+  [
+   "summed backward noncancellation",
+   4
+  ],
+  [
+   "random backward independence",
+   4
+  ],
+  [
+   "backward alignment",
+   2
+  ],
+  [
+   "uniform ids",
+   1
+  ]
+ ],
+ "rss_mb": 266.0
+}

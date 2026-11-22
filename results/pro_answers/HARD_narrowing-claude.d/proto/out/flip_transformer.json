@@ -1,0 +1,1042 @@
+{
+ "model": "transformer",
+ "base_seconds": 0.9,
+ "knobs": {
+  "activation_alignment": "activation_alignment:independent",
+  "gradient_scale": "gradient_scale:init",
+  "value_independence": "value_independence:0",
+  "depth_coherence": "depth_coherence:independent",
+  "capture_joint_law": "capture_joint_law:independent",
+  "structures": "structures:all:aligned"
+ },
+ "gauges": {
+  "mup": {
+   "coefficients": 133,
+   "enumerated": [
+    "activation_alignment",
+    "gradient_scale",
+    "value_independence",
+    "depth_coherence",
+    "capture_joint_law",
+    "structures"
+   ],
+   "worlds": 64,
+   "refused": [],
+   "single_flip_moves": {
+    "activation_alignment": 4,
+    "gradient_scale": 0,
+    "value_independence": 0,
+    "depth_coherence": 0,
+    "capture_joint_law": 0,
+    "structures": 0
+   },
+   "in_some_minimal_support": {
+    "activation_alignment": 4,
+    "gradient_scale": 0,
+    "value_independence": 0,
+    "depth_coherence": 0,
+    "capture_joint_law": 0,
+    "structures": 0
+   },
+   "joint_only": {},
+   "depend_on_none": 129,
+   "non_unique_support": 0,
+   "by_field": {
+    "multiplier": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "init_std": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "lr": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "eps": {
+     "total": 19,
+     "none": 15,
+     "activation_alignment": 4,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "weight_decay": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "one_minus_beta1": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "one_minus_beta2": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    }
+   },
+   "supports": {
+    "embed.multiplier": [
+     []
+    ],
+    "embed.init_std": [
+     []
+    ],
+    "embed.lr": [
+     []
+    ],
+    "embed.eps": [
+     []
+    ],
+    "embed.weight_decay": [
+     []
+    ],
+    "embed.one_minus_beta1": [
+     []
+    ],
+    "embed.one_minus_beta2": [
+     []
+    ],
+    "ln_attn0.multiplier": [
+     []
+    ],
+    "ln_attn0.init_std": [
+     []
+    ],
+    "ln_attn0.lr": [
+     []
+    ],
+    "ln_attn0.eps": [
+     []
+    ],
+    "ln_attn0.weight_decay": [
+     []
+    ],
+    "ln_attn0.one_minus_beta1": [
+     []
+    ],
+    "ln_attn0.one_minus_beta2": [
+     []
+    ],
+    "W_q0.multiplier": [
+     []
+    ],
+    "W_q0.init_std": [
+     []
+    ],
+    "W_q0.lr": [
+     []
+    ],
+    "W_q0.eps": [
+     [
+      "activation_alignment"
+     ]
+    ],
+    "W_q0.weight_decay": [
+     []
+    ],
+    "W_q0.one_minus_beta1": [
+     []
+    ],
+    "W_q0.one_minus_beta2": [
+     []
+    ],
+    "W_k0.multiplier": [
+     []
+    ],
+    "W_k0.init_std": [
+     []
+    ],
+    "W_k0.lr": [
+     []
+    ],
+    "W_k0.eps": [
+     [
+      "activation_alignment"
+     ]
+    ],
+    "W_k0.weight_decay": [
+     []
+    ],
+    "W_k0.one_minus_beta1": [
+     []
+    ],
+    "W_k0.one_minus_beta2": [
+     []
+    ],
+    "W_v0.multiplier": [
+     []
+    ],
+    "W_v0.init_std": [
+     []
+    ],
+    "W_v0.lr": [
+     []
+    ],
+    "W_v0.eps": [
+     []
+    ],
+    "W_v0.weight_decay": [
+     []
+    ],
+    "W_v0.one_minus_beta1": [
+     []
+    ],
+    "W_v0.one_minus_beta2": [
+     []
+    ],
+    "W_o0.multiplier": [
+     []
+    ],
+    "W_o0.init_std": [
+     []
+    ],
+    "W_o0.lr": [
+     []
+    ],
+    "W_o0.eps": [
+     []
+    ],
+    "W_o0.weight_decay": [
+     []
+    ],
+    "W_o0.one_minus_beta1": [
+     []
+    ],
+    "W_o0.one_minus_beta2": [
+     []
+    ],
+    "ln_mlp0.multiplier": [
+     []
+    ],
+    "ln_mlp0.init_std": [
+     []
+    ],
+    "ln_mlp0.lr": [
+     []
+    ],
+    "ln_mlp0.eps": [
+     []
+    ],
+    "ln_mlp0.weight_decay": [
+     []
+    ],
+    "ln_mlp0.one_minus_beta1": [
+     []
+    ],
+    "ln_mlp0.one_minus_beta2": [
+     []
+    ],
+    "W_up0.multiplier": [
+     []
+    ],
+    "W_up0.init_std": [
+     []
+    ],
+    "W_up0.lr": [
+     []
+    ],
+    "W_up0.eps": [
+     []
+    ],
+    "W_up0.weight_decay": [
+     []
+    ],
+    "W_up0.one_minus_beta1": [
+     []
+    ],
+    "W_up0.one_minus_beta2": [
+     []
+    ],
+    "W_down0.multiplier": [
+     []
+    ],
+    "W_down0.init_std": [
+     []
+    ],
+    "W_down0.lr": [
+     []
+    ],
+    "W_down0.eps": [
+     []
+    ],
+    "W_down0.weight_decay": [
+     []
+    ],
+    "W_down0.one_minus_beta1": [
+     []
+    ],
+    "W_down0.one_minus_beta2": [
+     []
+    ],
+    "ln_attn1.multiplier": [
+     []
+    ],
+    "ln_attn1.init_std": [
+     []
+    ],
+    "ln_attn1.lr": [
+     []
+    ],
+    "ln_attn1.eps": [
+     []
+    ],
+    "ln_attn1.weight_decay": [
+     []
+    ],
+    "ln_attn1.one_minus_beta1": [
+     []
+    ],
+    "ln_attn1.one_minus_beta2": [
+     []
+    ],
+    "W_q1.multiplier": [
+     []
+    ],
+    "W_q1.init_std": [
+     []
+    ],
+    "W_q1.lr": [
+     []
+    ],
+    "W_q1.eps": [
+     [
+      "activation_alignment"
+     ]
+    ],
+    "W_q1.weight_decay": [
+     []
+    ],
+    "W_q1.one_minus_beta1": [
+     []
+    ],
+    "W_q1.one_minus_beta2": [
+     []
+    ],
+    "W_k1.multiplier": [
+     []
+    ],
+    "W_k1.init_std": [
+     []
+    ],
+    "W_k1.lr": [
+     []
+    ],
+    "W_k1.eps": [
+     [
+      "activation_alignment"
+     ]
+    ],
+    "W_k1.weight_decay": [
+     []
+    ],
+    "W_k1.one_minus_beta1": [
+     []
+    ],
+    "W_k1.one_minus_beta2": [
+     []
+    ],
+    "W_v1.multiplier": [
+     []
+    ],
+    "W_v1.init_std": [
+     []
+    ],
+    "W_v1.lr": [
+     []
+    ],
+    "W_v1.eps": [
+     []
+    ],
+    "W_v1.weight_decay": [
+     []
+    ],
+    "W_v1.one_minus_beta1": [
+     []
+    ],
+    "W_v1.one_minus_beta2": [
+     []
+    ],
+    "W_o1.multiplier": [
+     []
+    ],
+    "W_o1.init_std": [
+     []
+    ],
+    "W_o1.lr": [
+     []
+    ],
+    "W_o1.eps": [
+     []
+    ],
+    "W_o1.weight_decay": [
+     []
+    ],
+    "W_o1.one_minus_beta1": [
+     []
+    ],
+    "W_o1.one_minus_beta2": [
+     []
+    ],
+    "ln_mlp1.multiplier": [
+     []
+    ],
+    "ln_mlp1.init_std": [
+     []
+    ],
+    "ln_mlp1.lr": [
+     []
+    ],
+    "ln_mlp1.eps": [
+     []
+    ],
+    "ln_mlp1.weight_decay": [
+     []
+    ],
+    "ln_mlp1.one_minus_beta1": [
+     []
+    ],
+    "ln_mlp1.one_minus_beta2": [
+     []
+    ],
+    "W_up1.multiplier": [
+     []
+    ],
+    "W_up1.init_std": [
+     []
+    ],
+    "W_up1.lr": [
+     []
+    ],
+    "W_up1.eps": [
+     []
+    ],
+    "W_up1.weight_decay": [
+     []
+    ],
+    "W_up1.one_minus_beta1": [
+     []
+    ],
+    "W_up1.one_minus_beta2": [
+     []
+    ],
+    "W_down1.multiplier": [
+     []
+    ],
+    "W_down1.init_std": [
+     []
+    ],
+    "W_down1.lr": [
+     []
+    ],
+    "W_down1.eps": [
+     []
+    ],
+    "W_down1.weight_decay": [
+     []
+    ],
+    "W_down1.one_minus_beta1": [
+     []
+    ],
+    "W_down1.one_minus_beta2": [
+     []
+    ],
+    "ln_f.multiplier": [
+     []
+    ],
+    "ln_f.init_std": [
+     []
+    ],
+    "ln_f.lr": [
+     []
+    ],
+    "ln_f.eps": [
+     []
+    ],
+    "ln_f.weight_decay": [
+     []
+    ],
+    "ln_f.one_minus_beta1": [
+     []
+    ],
+    "ln_f.one_minus_beta2": [
+     []
+    ],
+    "unembed.multiplier": [
+     []
+    ],
+    "unembed.init_std": [
+     []
+    ],
+    "unembed.lr": [
+     []
+    ],
+    "unembed.eps": [
+     []
+    ],
+    "unembed.weight_decay": [
+     []
+    ],
+    "unembed.one_minus_beta1": [
+     []
+    ],
+    "unembed.one_minus_beta2": [
+     []
+    ]
+   },
+   "seconds": 34.0
+  },
+  "unit": {
+   "coefficients": 133,
+   "enumerated": [
+    "activation_alignment",
+    "gradient_scale",
+    "value_independence",
+    "depth_coherence",
+    "capture_joint_law",
+    "structures"
+   ],
+   "worlds": 64,
+   "refused": [],
+   "single_flip_moves": {
+    "activation_alignment": 4,
+    "gradient_scale": 0,
+    "value_independence": 0,
+    "depth_coherence": 0,
+    "capture_joint_law": 0,
+    "structures": 0
+   },
+   "in_some_minimal_support": {
+    "activation_alignment": 4,
+    "gradient_scale": 0,
+    "value_independence": 0,
+    "depth_coherence": 0,
+    "capture_joint_law": 0,
+    "structures": 0
+   },
+   "joint_only": {},
+   "depend_on_none": 129,
+   "non_unique_support": 0,
+   "by_field": {
+    "multiplier": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "init_std": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "lr": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "eps": {
+     "total": 19,
+     "none": 15,
+     "activation_alignment": 4,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "weight_decay": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "one_minus_beta1": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "one_minus_beta2": {
+     "total": 19,
+     "none": 19,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    }
+   },
+   "supports": {
+    "embed.multiplier": [
+     []
+    ],
+    "embed.init_std": [
+     []
+    ],
+    "embed.lr": [
+     []
+    ],
+    "embed.eps": [
+     []
+    ],
+    "embed.weight_decay": [
+     []
+    ],
+    "embed.one_minus_beta1": [
+     []
+    ],
+    "embed.one_minus_beta2": [
+     []
+    ],
+    "ln_attn0.multiplier": [
+     []
+    ],
+    "ln_attn0.init_std": [
+     []
+    ],
+    "ln_attn0.lr": [
+     []
+    ],
+    "ln_attn0.eps": [
+     []
+    ],
+    "ln_attn0.weight_decay": [
+     []
+    ],
+    "ln_attn0.one_minus_beta1": [
+     []
+    ],
+    "ln_attn0.one_minus_beta2": [
+     []
+    ],
+    "W_q0.multiplier": [
+     []
+    ],
+    "W_q0.init_std": [
+     []
+    ],
+    "W_q0.lr": [
+     []
+    ],
+    "W_q0.eps": [
+     [
+      "activation_alignment"
+     ]
+    ],
+    "W_q0.weight_decay": [
+     []
+    ],
+    "W_q0.one_minus_beta1": [
+     []
+    ],
+    "W_q0.one_minus_beta2": [
+     []
+    ],
+    "W_k0.multiplier": [
+     []
+    ],
+    "W_k0.init_std": [
+     []
+    ],
+    "W_k0.lr": [
+     []
+    ],
+    "W_k0.eps": [
+     [
+      "activation_alignment"
+     ]
+    ],
+    "W_k0.weight_decay": [
+     []
+    ],
+    "W_k0.one_minus_beta1": [
+     []
+    ],
+    "W_k0.one_minus_beta2": [
+     []
+    ],
+    "W_v0.multiplier": [
+     []
+    ],
+    "W_v0.init_std": [
+     []
+    ],
+    "W_v0.lr": [
+     []
+    ],
+    "W_v0.eps": [
+     []
+    ],
+    "W_v0.weight_decay": [
+     []
+    ],
+    "W_v0.one_minus_beta1": [
+     []
+    ],
+    "W_v0.one_minus_beta2": [
+     []
+    ],
+    "W_o0.multiplier": [
+     []
+    ],
+    "W_o0.init_std": [
+     []
+    ],
+    "W_o0.lr": [
+     []
+    ],
+    "W_o0.eps": [
+     []
+    ],
+    "W_o0.weight_decay": [
+     []
+    ],
+    "W_o0.one_minus_beta1": [
+     []
+    ],
+    "W_o0.one_minus_beta2": [
+     []
+    ],
+    "ln_mlp0.multiplier": [
+     []
+    ],
+    "ln_mlp0.init_std": [
+     []
+    ],
+    "ln_mlp0.lr": [
+     []
+    ],
+    "ln_mlp0.eps": [
+     []
+    ],
+    "ln_mlp0.weight_decay": [
+     []
+    ],
+    "ln_mlp0.one_minus_beta1": [
+     []
+    ],
+    "ln_mlp0.one_minus_beta2": [
+     []
+    ],
+    "W_up0.multiplier": [
+     []
+    ],
+    "W_up0.init_std": [
+     []
+    ],
+    "W_up0.lr": [
+     []
+    ],
+    "W_up0.eps": [
+     []
+    ],
+    "W_up0.weight_decay": [
+     []
+    ],
+    "W_up0.one_minus_beta1": [
+     []
+    ],
+    "W_up0.one_minus_beta2": [
+     []
+    ],
+    "W_down0.multiplier": [
+     []
+    ],
+    "W_down0.init_std": [
+     []
+    ],
+    "W_down0.lr": [
+     []
+    ],
+    "W_down0.eps": [
+     []
+    ],
+    "W_down0.weight_decay": [
+     []
+    ],
+    "W_down0.one_minus_beta1": [
+     []
+    ],
+    "W_down0.one_minus_beta2": [
+     []
+    ],
+    "ln_attn1.multiplier": [
+     []
+    ],
+    "ln_attn1.init_std": [
+     []
+    ],
+    "ln_attn1.lr": [
+     []
+    ],
+    "ln_attn1.eps": [
+     []
+    ],
+    "ln_attn1.weight_decay": [
+     []
+    ],
+    "ln_attn1.one_minus_beta1": [
+     []
+    ],
+    "ln_attn1.one_minus_beta2": [
+     []
+    ],
+    "W_q1.multiplier": [
+     []
+    ],
+    "W_q1.init_std": [
+     []
+    ],
+    "W_q1.lr": [
+     []
+    ],
+    "W_q1.eps": [
+     [
+      "activation_alignment"
+     ]
+    ],
+    "W_q1.weight_decay": [
+     []
+    ],
+    "W_q1.one_minus_beta1": [
+     []
+    ],
+    "W_q1.one_minus_beta2": [
+     []
+    ],
+    "W_k1.multiplier": [
+     []
+    ],
+    "W_k1.init_std": [
+     []
+    ],
+    "W_k1.lr": [
+     []
+    ],
+    "W_k1.eps": [
+     [
+      "activation_alignment"
+     ]
+    ],
+    "W_k1.weight_decay": [
+     []
+    ],
+    "W_k1.one_minus_beta1": [
+     []
+    ],
+    "W_k1.one_minus_beta2": [
+     []
+    ],
+    "W_v1.multiplier": [
+     []
+    ],
+    "W_v1.init_std": [
+     []
+    ],
+    "W_v1.lr": [
+     []
+    ],
+    "W_v1.eps": [
+     []
+    ],
+    "W_v1.weight_decay": [
+     []
+    ],
+    "W_v1.one_minus_beta1": [
+     []
+    ],
+    "W_v1.one_minus_beta2": [
+     []
+    ],
+    "W_o1.multiplier": [
+     []
+    ],
+    "W_o1.init_std": [
+     []
+    ],
+    "W_o1.lr": [
+     []
+    ],
+    "W_o1.eps": [
+     []
+    ],
+    "W_o1.weight_decay": [
+     []
+    ],
+    "W_o1.one_minus_beta1": [
+     []
+    ],
+    "W_o1.one_minus_beta2": [
+     []
+    ],
+    "ln_mlp1.multiplier": [
+     []
+    ],
+    "ln_mlp1.init_std": [
+     []
+    ],
+    "ln_mlp1.lr": [
+     []
+    ],
+    "ln_mlp1.eps": [
+     []
+    ],
+    "ln_mlp1.weight_decay": [
+     []
+    ],
+    "ln_mlp1.one_minus_beta1": [
+     []
+    ],
+    "ln_mlp1.one_minus_beta2": [
+     []
+    ],
+    "W_up1.multiplier": [
+     []
+    ],
+    "W_up1.init_std": [
+     []
+    ],
+    "W_up1.lr": [
+     []
+    ],
+    "W_up1.eps": [
+     []
+    ],
+    "W_up1.weight_decay": [
+     []
+    ],
+    "W_up1.one_minus_beta1": [
+     []
+    ],
+    "W_up1.one_minus_beta2": [
+     []
+    ],
+    "W_down1.multiplier": [
+     []
+    ],
+    "W_down1.init_std": [
+     []
+    ],
+    "W_down1.lr": [
+     []
+    ],
+    "W_down1.eps": [
+     []
+    ],
+    "W_down1.weight_decay": [
+     []
+    ],
+    "W_down1.one_minus_beta1": [
+     []
+    ],
+    "W_down1.one_minus_beta2": [
+     []
+    ],
+    "ln_f.multiplier": [
+     []
+    ],
+    "ln_f.init_std": [
+     []
+    ],
+    "ln_f.lr": [
+     []
+    ],
+    "ln_f.eps": [
+     []
+    ],
+    "ln_f.weight_decay": [
+     []
+    ],
+    "ln_f.one_minus_beta1": [
+     []
+    ],
+    "ln_f.one_minus_beta2": [
+     []
+    ],
+    "unembed.multiplier": [
+     []
+    ],
+    "unembed.init_std": [
+     []
+    ],
+    "unembed.lr": [
+     []
+    ],
+    "unembed.eps": [
+     []
+    ],
+    "unembed.weight_decay": [
+     []
+    ],
+    "unembed.one_minus_beta1": [
+     []
+    ],
+    "unembed.one_minus_beta2": [
+     []
+    ]
+   },
+   "seconds": 34.0
+  }
+ }
+}

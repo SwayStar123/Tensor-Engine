@@ -1,0 +1,12 @@
+
+## LlamaDense solve 0 (axis width): 402 variables, 835 common rows (834 engine rows), 127 disjunctions (arms 457), 78 stages, 0 pins, enforced=True; 117 fields; 1 components among the stages; nominal cold solve 2.82s
+
+- seed 0: A: rows [679, 796] in [-1/2, 1/2]; B: rows [39, 240] in [-1/2, 1/2]; C: rows [441, 378, 825] in [-1/2, 0]; D: rows [437, 337] in [-1/2, 1/2]. Grid 81 points, modes ['infeasible', 'union']; full box 4 cells / 1 open / 4 pieces; 117 of 117 fields move on the full box; oracle notes: {('A',): {'grid_only': [], 'cells_only': [], 'open': 1}, ('A', 'B'): {'grid_only': [], 'cells_only': [], 'open': 1}, ('A', 'C'): {'grid_only': [], 'cells_only': [], 'open': 1}, ('A', 'D'): {'grid_only': [], 'cells_only': [], 'open': 1}, ('A', 'B', 'C'): {'grid_only': [], 'cells_only': [], 'open': 1}, ('A', 'B', 'D'): {'grid_only': [], 'cells_only': [], 'open': 1}, ('A', 'C', 'D'): {'grid_only': [], 'cells_only': [], 'open': 1}, ('A', 'B', 'C', 'D'): {'grid_only': [], 'cells_only': [], 'open': 1}}; 23.0s
+- seed 1: A: rows [519] in [-1, 1/2]; B: rows [237] in [-1/2, 1/2]; C: rows [449] in [0, 1/2]; D: rows [428, 593] in [-1, 1/2]. Grid 144 points, modes ['union']; full box 12 cells / 0 open / 8 pieces; 8 of 117 fields move on the full box; oracle notes: none; 67.8s
+
+| test | violations | certified / invariant pairs | missed | exact LPs per call | theta-LPs per call | cells per call | s per call |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| (a) corner + guard | none | 1207 / 2698 | 1491 | 2.2 | 0.0 | 0.0 | 0.128 |
+| (b) I1 one cell | none | 464 / 2698 | 2234 | 1.4 | 3.6 | 1.0 | 0.067 |
+| (d) I4 split | none | 2698 / 2698 | 0 | 9.5 | 51.5 | 5.7 | 0.745 |
+| (f) component + guard | none | 234 / 2698 | 2464 | 2.0 | 0.0 | 0.0 | 0.126 |

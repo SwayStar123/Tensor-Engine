@@ -1,0 +1,33 @@
+{
+ "model": "llama:dense",
+ "solves": [
+  {
+   "label": "width",
+   "rows": 834,
+   "n": 402,
+   "objectives": 78,
+   "pins": 0,
+   "disj": 5,
+   "search_nodes": 1,
+   "tight": 833,
+   "lex_s": 0.25,
+   "lps": 78,
+   "proofs_with_split": 0,
+   "support_min": 2,
+   "support_median": 7,
+   "support_max": 12,
+   "support_sum": 478,
+   "union_rows": 258,
+   "cumulative_at_quartiles": [
+    8,
+    71,
+    129,
+    192,
+    258
+   ],
+   "error": null
+  }
+ ],
+ "derive_s": 3.5,
+ "rss_mb": 5883.6
+}

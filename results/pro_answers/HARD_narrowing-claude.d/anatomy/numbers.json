@@ -1,0 +1,937 @@
+{
+ "mlp": {
+  "ops": 8,
+  "params": 6,
+  "trace_s": 0.04,
+  "derive_s": 1.24,
+  "peak_rss_mb": 262.3,
+  "rss_after_trace_mb": 244.1,
+  "solves": 9,
+  "builds": 8,
+  "derive_with": 3,
+  "evaluations": 10,
+  "axis_calls": 9,
+  "probing": 0,
+  "lex_solves": 2,
+  "lex_stages": 18,
+  "lex_s": 1.07,
+  "rows": 52,
+  "vars": 30,
+  "stages_max": 9,
+  "groups_final": 0,
+  "alts_final": 0,
+  "pins_max": 0,
+  "axes": 1,
+  "rays": 0,
+  "certification": [
+   "solves=1",
+   "stages=9",
+   "searches=0",
+   "weighted=1"
+  ],
+  "search_nodes": [
+   null
+  ],
+  "d_stated": 15,
+  "claims_read": 15,
+  "stated_per_coeff": {
+   "17": 39
+  },
+  "uncredited_per_coeff": {
+   "14": 39
+  },
+  "issues_per_coeff": {
+   "0": 39
+  },
+  "coefficients": 39,
+  "counts": "0 proved, 0 derived, 39 stated, 0 conformance-failed, 0 undetermined",
+  "coeff_by_field": {
+   "multiplier": 6,
+   "init_std": 3,
+   "lr": 6,
+   "eps": 6,
+   "weight_decay": 6,
+   "one_minus_beta1": 6,
+   "one_minus_beta2": 6
+  },
+  "name_reads": 663,
+  "rule_assumes_total": 59,
+  "param_stated": {
+   "params": 6,
+   "total": 47,
+   "distinct": 11,
+   "per_param": {
+    "min": 4,
+    "max": 11
+   },
+   "not_in_stated": []
+  },
+  "pruning": {
+   "before": 11,
+   "after": 8,
+   "steps": 3,
+   "before_alts": 28,
+   "after_alts": 20
+  },
+  "uniqueness_s": 0.12,
+  "envelopes": 0,
+  "fixed_point_certified": false,
+  "rows_by_source": {
+   "term": 31,
+   "bound": 21
+  },
+  "rows_by_phase": {
+   "forward": 19,
+   "prop_grown": 33
+  },
+  "var_kinds": {
+   "Dlocal": 5,
+   "Dshared": 8,
+   "F": 8,
+   "mu": 6,
+   "sigma": 3
+  }
+ },
+ "grid_deep": {
+  "ops": 21,
+  "params": 13,
+  "trace_s": 0.33,
+  "derive_s": 1.12,
+  "peak_rss_mb": 277.2,
+  "rss_after_trace_mb": 253.2,
+  "solves": 12,
+  "builds": 8,
+  "derive_with": 3,
+  "evaluations": 21,
+  "axis_calls": 49,
+  "probing": 12,
+  "lex_solves": 17,
+  "lex_stages": 321,
+  "lex_s": 0.25,
+  "rows": 284,
+  "vars": 132,
+  "stages_max": 31,
+  "groups_final": 14,
+  "alts_final": 28,
+  "pins_max": 14,
+  "axes": 2,
+  "rays": 1,
+  "certification": [
+   "solves=3",
+   "stages=0",
+   "searches=3",
+   "weighted=3"
+  ],
+  "search_nodes": [
+   1,
+   1,
+   1
+  ],
+  "d_stated": 40,
+  "claims_read": 32,
+  "stated_per_coeff": {
+   "42": 91
+  },
+  "uncredited_per_coeff": {
+   "31": 91
+  },
+  "issues_per_coeff": {
+   "0": 91
+  },
+  "coefficients": 91,
+  "counts": "0 proved, 0 derived, 91 stated, 0 conformance-failed, 0 undetermined",
+  "coeff_by_field": {
+   "multiplier": 13,
+   "init_std": 13,
+   "lr": 13,
+   "eps": 13,
+   "weight_decay": 13,
+   "one_minus_beta1": 13,
+   "one_minus_beta2": 13
+  },
+  "name_reads": 3822,
+  "rule_assumes_total": 228,
+  "param_stated": {
+   "params": 13,
+   "total": 202,
+   "distinct": 25,
+   "per_param": {
+    "min": 9,
+    "max": 20
+   },
+   "not_in_stated": []
+  },
+  "pruning": {
+   "before": 20,
+   "after": 20,
+   "steps": 2,
+   "before_alts": 74,
+   "after_alts": 72
+  },
+  "uniqueness_s": 4.18,
+  "envelopes": 0,
+  "fixed_point_certified": false,
+  "rows_by_source": {
+   "term": 130,
+   "bound": 93,
+   "stream": 15,
+   "none": 46
+  },
+  "rows_by_phase": {
+   "forward": 50,
+   "prop_grown": 210,
+   "prop": 12,
+   "shared": 6,
+   "local": 6
+  },
+  "var_kinds": {
+   "Dlocal": 14,
+   "Dprop": 17,
+   "Dprop_grown": 17,
+   "Dshared": 18,
+   "F": 21,
+   "M": 14,
+   "S": 1,
+   "Sprop": 1,
+   "alpha": 3,
+   "mu": 13,
+   "sigma": 13
+  }
+ },
+ "grid_moe": {
+  "ops": 17,
+  "params": 10,
+  "trace_s": 0.09,
+  "derive_s": 4.6,
+  "peak_rss_mb": 325.9,
+  "rss_after_trace_mb": 253.3,
+  "solves": 21,
+  "builds": 23,
+  "derive_with": 7,
+  "evaluations": 69,
+  "axis_calls": 153,
+  "probing": 54,
+  "lex_solves": 65,
+  "lex_stages": 620,
+  "lex_s": 0.45,
+  "rows": 191,
+  "vars": 82,
+  "stages_max": 20,
+  "groups_final": 3,
+  "alts_final": 6,
+  "pins_max": 10,
+  "axes": 3,
+  "rays": 29,
+  "certification": [
+   "solves=6",
+   "stages=0",
+   "searches=6",
+   "weighted=6"
+  ],
+  "search_nodes": [
+   1,
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "d_stated": 44,
+  "claims_read": 31,
+  "stated_per_coeff": {
+   "46": 70
+  },
+  "uncredited_per_coeff": {
+   "28": 70
+  },
+  "issues_per_coeff": {
+   "0": 70
+  },
+  "coefficients": 70,
+  "counts": "0 proved, 0 derived, 70 stated, 0 conformance-failed, 0 undetermined",
+  "coeff_by_field": {
+   "multiplier": 10,
+   "init_std": 10,
+   "lr": 10,
+   "eps": 10,
+   "weight_decay": 10,
+   "one_minus_beta1": 10,
+   "one_minus_beta2": 10
+  },
+  "name_reads": 3220,
+  "rule_assumes_total": 177,
+  "param_stated": {
+   "params": 10,
+   "total": 157,
+   "distinct": 30,
+   "per_param": {
+    "min": 11,
+    "max": 21
+   },
+   "not_in_stated": []
+  },
+  "pruning": {
+   "before": 21,
+   "after": 21,
+   "steps": 15,
+   "before_alts": 91,
+   "after_alts": 76
+  },
+  "uniqueness_s": 2.96,
+  "envelopes": 1,
+  "fixed_point_certified": true,
+  "rows_by_source": {
+   "term": 114,
+   "bound": 59,
+   "none": 18
+  },
+  "rows_by_phase": {
+   "forward": 42,
+   "prop_grown": 137,
+   "shared": 7,
+   "local": 5
+  },
+  "var_kinds": {
+   "Alocal": 5,
+   "Ashared": 5,
+   "Dlocal": 15,
+   "Dshared": 17,
+   "F": 17,
+   "M": 3,
+   "mu": 10,
+   "sigma": 10
+  }
+ },
+ "grid_attnres": {
+  "ops": 43,
+  "params": 28,
+  "trace_s": 0.06,
+  "derive_s": 2.43,
+  "peak_rss_mb": 287.9,
+  "rss_after_trace_mb": 253.2,
+  "solves": 12,
+  "builds": 8,
+  "derive_with": 3,
+  "evaluations": 21,
+  "axis_calls": 61,
+  "probing": 24,
+  "lex_solves": 29,
+  "lex_stages": 900,
+  "lex_s": 0.6,
+  "rows": 689,
+  "vars": 281,
+  "stages_max": 55,
+  "groups_final": 26,
+  "alts_final": 52,
+  "pins_max": 35,
+  "axes": 2,
+  "rays": 1,
+  "certification": [
+   "solves=3",
+   "stages=0",
+   "searches=3",
+   "weighted=3"
+  ],
+  "search_nodes": [
+   1,
+   1,
+   1
+  ],
+  "d_stated": 47,
+  "claims_read": 35,
+  "stated_per_coeff": {
+   "49": 191
+  },
+  "uncredited_per_coeff": {
+   "34": 191
+  },
+  "issues_per_coeff": {
+   "5": 191
+  },
+  "coefficients": 191,
+  "counts": "0 proved, 0 derived, 191 stated, 0 conformance-failed, 0 undetermined",
+  "coeff_by_field": {
+   "multiplier": 28,
+   "init_std": 23,
+   "lr": 28,
+   "eps": 28,
+   "weight_decay": 28,
+   "one_minus_beta1": 28,
+   "one_minus_beta2": 28
+  },
+  "name_reads": 9359,
+  "rule_assumes_total": 539,
+  "param_stated": {
+   "params": 28,
+   "total": 483,
+   "distinct": 31,
+   "per_param": {
+    "min": 9,
+    "max": 21
+   },
+   "not_in_stated": []
+  },
+  "pruning": {
+   "before": 51,
+   "after": 51,
+   "steps": 32,
+   "before_alts": 257,
+   "after_alts": 225
+  },
+  "uniqueness_s": 15.98,
+  "envelopes": 0,
+  "fixed_point_certified": false,
+  "rows_by_source": {
+   "term": 381,
+   "bound": 204,
+   "stream": 8,
+   "none": 96
+  },
+  "rows_by_phase": {
+   "forward": 98,
+   "prop_grown": 525,
+   "shared": 26,
+   "prop": 23,
+   "local": 17
+  },
+  "var_kinds": {
+   "Dlocal": 36,
+   "Dprop": 40,
+   "Dprop_grown": 40,
+   "Dshared": 41,
+   "F": 43,
+   "M": 26,
+   "S": 1,
+   "Sprop": 1,
+   "alpha": 2,
+   "mu": 28,
+   "sigma": 23
+  }
+ },
+ "llama_dense": {
+  "ops": 107,
+  "params": 39,
+  "trace_s": 22.19,
+  "derive_s": 4.57,
+  "peak_rss_mb": 5879.2,
+  "rss_after_trace_mb": 5879.2,
+  "solves": 9,
+  "builds": 11,
+  "derive_with": 3,
+  "evaluations": 10,
+  "axis_calls": 33,
+  "probing": 24,
+  "lex_solves": 14,
+  "lex_stages": 180,
+  "lex_s": 0.21,
+  "rows": 834,
+  "vars": 402,
+  "stages_max": 78,
+  "groups_final": 5,
+  "alts_final": 10,
+  "pins_max": 68,
+  "axes": 1,
+  "rays": 0,
+  "certification": [
+   "solves=1",
+   "stages=0",
+   "searches=1",
+   "weighted=1"
+  ],
+  "search_nodes": [
+   1
+  ],
+  "d_stated": 38,
+  "claims_read": 34,
+  "stated_per_coeff": {
+   "51": 273
+  },
+  "uncredited_per_coeff": {
+   "39": 273
+  },
+  "issues_per_coeff": {
+   "0": 273
+  },
+  "coefficients": 273,
+  "counts": "0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined",
+  "coeff_by_field": {
+   "multiplier": 39,
+   "init_std": 39,
+   "lr": 39,
+   "eps": 39,
+   "weight_decay": 39,
+   "one_minus_beta1": 39,
+   "one_minus_beta2": 39
+  },
+  "name_reads": 13923,
+  "rule_assumes_total": 1057,
+  "param_stated": {
+   "params": 39,
+   "total": 550,
+   "distinct": 18,
+   "per_param": {
+    "min": 8,
+    "max": 17
+   },
+   "not_in_stated": []
+  },
+  "pruning": {
+   "before": 123,
+   "after": 122,
+   "steps": 11,
+   "before_alts": 448,
+   "after_alts": 437
+  },
+  "uniqueness_s": 22.22,
+  "envelopes": 0,
+  "fixed_point_certified": true,
+  "rows_by_source": {
+   "term": 480,
+   "bound": 319,
+   "none": 35
+  },
+  "rows_by_phase": {
+   "forward": 231,
+   "prop_grown": 577,
+   "shared": 14,
+   "local": 12
+  },
+  "var_kinds": {
+   "Dlocal": 105,
+   "Dshared": 107,
+   "F": 107,
+   "M": 5,
+   "mu": 39,
+   "sigma": 39
+  }
+ },
+ "llama_gdn": {
+  "ops": 137,
+  "params": 60,
+  "trace_s": 21.89,
+  "derive_s": 5.95,
+  "peak_rss_mb": 7515.4,
+  "rss_after_trace_mb": 7515.4,
+  "solves": 9,
+  "builds": 11,
+  "derive_with": 3,
+  "evaluations": 10,
+  "axis_calls": 63,
+  "probing": 54,
+  "lex_solves": 29,
+  "lex_stages": 294,
+  "lex_s": 0.5,
+  "rows": 1189,
+  "vars": 534,
+  "stages_max": 120,
+  "groups_final": 5,
+  "alts_final": 10,
+  "pins_max": 110,
+  "axes": 1,
+  "rays": 0,
+  "certification": [
+   "solves=1",
+   "stages=0",
+   "searches=1",
+   "weighted=1"
+  ],
+  "search_nodes": [
+   1
+  ],
+  "d_stated": 41,
+  "claims_read": 48,
+  "stated_per_coeff": {
+   "54": 420
+  },
+  "uncredited_per_coeff": {
+   "45": 420
+  },
+  "issues_per_coeff": {
+   "0": 420
+  },
+  "coefficients": 420,
+  "counts": "0 proved, 0 derived, 420 stated, 0 conformance-failed, 0 undetermined",
+  "coeff_by_field": {
+   "multiplier": 60,
+   "init_std": 60,
+   "lr": 60,
+   "eps": 60,
+   "weight_decay": 60,
+   "one_minus_beta1": 60,
+   "one_minus_beta2": 60
+  },
+  "name_reads": 22680,
+  "rule_assumes_total": 1598,
+  "param_stated": {
+   "params": 60,
+   "total": 818,
+   "distinct": 18,
+   "per_param": {
+    "min": 8,
+    "max": 17
+   },
+   "not_in_stated": []
+  },
+  "pruning": {
+   "before": 180,
+   "after": 171,
+   "steps": 73,
+   "before_alts": 735,
+   "after_alts": 660
+  },
+  "uniqueness_s": null,
+  "envelopes": 0,
+  "fixed_point_certified": true,
+  "rows_by_source": {
+   "term": 666,
+   "bound": 409,
+   "none": 114
+  },
+  "rows_by_phase": {
+   "forward": 319,
+   "prop_grown": 790,
+   "shared": 41,
+   "local": 39
+  },
+  "var_kinds": {
+   "Dlocal": 135,
+   "Dshared": 137,
+   "F": 137,
+   "M": 5,
+   "mu": 60,
+   "sigma": 60
+  }
+ },
+ "llama_kda": {
+  "ops": 143,
+  "params": 63,
+  "trace_s": 20.09,
+  "derive_s": 5.95,
+  "peak_rss_mb": 7582.7,
+  "rss_after_trace_mb": 7582.7,
+  "solves": 9,
+  "builds": 11,
+  "derive_with": 3,
+  "evaluations": 10,
+  "axis_calls": 69,
+  "probing": 60,
+  "lex_solves": 32,
+  "lex_stages": 312,
+  "lex_s": 0.49,
+  "rows": 1234,
+  "vars": 558,
+  "stages_max": 126,
+  "groups_final": 5,
+  "alts_final": 10,
+  "pins_max": 116,
+  "axes": 1,
+  "rays": 0,
+  "certification": [
+   "solves=1",
+   "stages=0",
+   "searches=1",
+   "weighted=1"
+  ],
+  "search_nodes": [
+   1
+  ],
+  "d_stated": 43,
+  "claims_read": 48,
+  "stated_per_coeff": {
+   "57": 441
+  },
+  "uncredited_per_coeff": {
+   "45": 441
+  },
+  "issues_per_coeff": {
+   "0": 441
+  },
+  "coefficients": 441,
+  "counts": "0 proved, 0 derived, 441 stated, 0 conformance-failed, 0 undetermined",
+  "coeff_by_field": {
+   "multiplier": 63,
+   "init_std": 63,
+   "lr": 63,
+   "eps": 63,
+   "weight_decay": 63,
+   "one_minus_beta1": 63,
+   "one_minus_beta2": 63
+  },
+  "name_reads": 25137,
+  "rule_assumes_total": 1689,
+  "param_stated": {
+   "params": 63,
+   "total": 864,
+   "distinct": 19,
+   "per_param": {
+    "min": 8,
+    "max": 17
+   },
+   "not_in_stated": []
+  },
+  "pruning": {
+   "before": 186,
+   "after": 180,
+   "steps": 64,
+   "before_alts": 756,
+   "after_alts": 690
+  },
+  "uniqueness_s": null,
+  "envelopes": 0,
+  "fixed_point_certified": true,
+  "rows_by_source": {
+   "term": 693,
+   "bound": 427,
+   "none": 114
+  },
+  "rows_by_phase": {
+   "forward": 331,
+   "prop_grown": 823,
+   "shared": 41,
+   "local": 39
+  },
+  "var_kinds": {
+   "Dlocal": 141,
+   "Dshared": 143,
+   "F": 143,
+   "M": 5,
+   "mu": 63,
+   "sigma": 63
+  }
+ },
+ "v41": {
+  "ops": 281,
+  "params": 83,
+  "trace_s": 7.87,
+  "derive_s": 138.79,
+  "peak_rss_mb": 1073.9,
+  "rss_after_trace_mb": 711.3,
+  "solves": 20,
+  "builds": 14,
+  "derive_with": 5,
+  "evaluations": 51,
+  "axis_calls": 648,
+  "probing": 432,
+  "lex_solves": 276,
+  "lex_stages": 8602,
+  "lex_s": 34.22,
+  "rows": 5871,
+  "vars": 2097,
+  "stages_max": 154,
+  "groups_final": 22,
+  "alts_final": 44,
+  "pins_max": 165,
+  "axes": 4,
+  "rays": 6,
+  "certification": [
+   "solves=10",
+   "stages=0",
+   "searches=10",
+   "weighted=10"
+  ],
+  "search_nodes": [
+   1,
+   1,
+   1,
+   5,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "d_stated": 95,
+  "claims_read": 67,
+  "stated_per_coeff": {
+   "109": 565
+  },
+  "uncredited_per_coeff": {
+   "68": 565
+  },
+  "issues_per_coeff": {
+   "4": 565
+  },
+  "coefficients": 565,
+  "counts": "0 proved, 0 derived, 565 stated, 0 conformance-failed, 0 undetermined",
+  "coeff_by_field": {
+   "multiplier": 83,
+   "init_std": 67,
+   "lr": 83,
+   "eps": 83,
+   "weight_decay": 83,
+   "one_minus_beta1": 83,
+   "one_minus_beta2": 83
+  },
+  "name_reads": 61585,
+  "rule_assumes_total": 3113,
+  "param_stated": {
+   "params": 83,
+   "total": 1987,
+   "distinct": 43,
+   "per_param": {
+    "min": 11,
+    "max": 30
+   },
+   "not_in_stated": []
+  },
+  "pruning": {
+   "before": 324,
+   "after": 272,
+   "steps": 94,
+   "before_alts": 870,
+   "after_alts": 716
+  },
+  "uniqueness_s": null,
+  "envelopes": 2,
+  "fixed_point_certified": false,
+  "rows_by_source": {
+   "term": 3652,
+   "bound": 1915,
+   "stream": 83,
+   "none": 221
+  },
+  "rows_by_phase": {
+   "forward": 648,
+   "prop_grown": 4950,
+   "prop": 33,
+   "deviation": 190,
+   "shared": 33,
+   "local": 17
+  },
+  "var_kinds": {
+   "Alocal": 100,
+   "Aprop": 1,
+   "Aprop_grown": 1,
+   "Ashared": 157,
+   "Dlocal": 173,
+   "Dprop": 281,
+   "Dprop_grown": 281,
+   "Dshared": 271,
+   "F": 289,
+   "M": 22,
+   "S": 2,
+   "Sprop": 2,
+   "T": 289,
+   "V": 62,
+   "mu": 91,
+   "sigma": 75
+  }
+ },
+ "kimi_k3": {
+  "ops": 289,
+  "params": 120,
+  "trace_s": 7.33,
+  "derive_s": 122.89,
+  "peak_rss_mb": 1342.5,
+  "rss_after_trace_mb": 873.4,
+  "solves": 16,
+  "builds": 8,
+  "derive_with": 4,
+  "evaluations": 40,
+  "axis_calls": 1008,
+  "probing": 912,
+  "lex_solves": 265,
+  "lex_stages": 7503,
+  "lex_s": 42.04,
+  "rows": 7282,
+  "vars": 2638,
+  "stages_max": 233,
+  "groups_final": 107,
+  "alts_final": 214,
+  "pins_max": 216,
+  "axes": 4,
+  "rays": 6,
+  "certification": [
+   "solves=10",
+   "stages=0",
+   "searches=10",
+   "weighted=10"
+  ],
+  "search_nodes": [
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   3,
+   1,
+   1,
+   1
+  ],
+  "d_stated": 77,
+  "claims_read": 64,
+  "stated_per_coeff": {
+   "91": 831
+  },
+  "uncredited_per_coeff": {
+   "60": 831
+  },
+  "issues_per_coeff": {
+   "17": 831
+  },
+  "coefficients": 831,
+  "counts": "0 proved, 0 derived, 831 stated, 0 conformance-failed, 0 undetermined",
+  "coeff_by_field": {
+   "multiplier": 120,
+   "init_std": 111,
+   "lr": 120,
+   "eps": 120,
+   "weight_decay": 120,
+   "one_minus_beta1": 120,
+   "one_minus_beta2": 120
+  },
+  "name_reads": 75621,
+  "rule_assumes_total": 4216,
+  "param_stated": {
+   "params": 120,
+   "total": 2636,
+   "distinct": 38,
+   "per_param": {
+    "min": 10,
+    "max": 26
+   },
+   "not_in_stated": []
+  },
+  "pruning": {
+   "before": 377,
+   "after": 353,
+   "steps": 304,
+   "before_alts": 2014,
+   "after_alts": 1682
+  },
+  "uniqueness_s": null,
+  "envelopes": 4,
+  "fixed_point_certified": false,
+  "rows_by_source": {
+   "term": 4356,
+   "bound": 2302,
+   "stream": 8,
+   "none": 616
+  },
+  "rows_by_phase": {
+   "forward": 675,
+   "prop_grown": 6267,
+   "shared": 120,
+   "prop": 113,
+   "local": 107
+  },
+  "var_kinds": {
+   "Alocal": 217,
+   "Aprop": 216,
+   "Aprop_grown": 216,
+   "Ashared": 219,
+   "Dlocal": 282,
+   "Dprop": 286,
+   "Dprop_grown": 286,
+   "Dshared": 287,
+   "F": 289,
+   "M": 107,
+   "S": 1,
+   "Sprop": 1,
+   "mu": 120,
+   "sigma": 111
+  }
+ }
+}

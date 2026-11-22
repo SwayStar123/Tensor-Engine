@@ -1,0 +1,374 @@
+Claude (Anthropic), one orchestrating session with subagents. Branch claude/sweet-hypatia-bju5ag (origin/cl-train-v43
+@ 10bb50f merged in; file:line below is that checkout). Givens read from origin/pro-answers: verify/P153.md, P166.md,
+P305.md, R11D.md, P350-P361.md; they are taken as binding. Nothing was run on the owner's PC. In the cloud VM:
+read-only derive calls on the shipped engine (mlp, grid graphs, Llama dense / GDN / KDA, DeepSeek-V4.1, Kimi K3),
+exact-rational prototypes outside the source tree, and one Lean file compiled against the repo's library. No
+tracked file was edited for this answer.
+
+HARD: which assumptions does each coefficient actually rest on?
+==============================================================
+
+Labels. PROVED = complete proof (in the appendix named). PROVED (Lean) = machine-checked, over the repo's `LexMaxS`.
+NUMERICAL = executed, exact rationals unless said. HEURISTIC, OPEN, FALSE as usual. [ANATOMY] = a fact about the
+shipped code from appendix anatomy/ANATOMY.md (executed or read there; classifications marked AUTO there are
+unverified). Appendices: results/pro_answers/HARD_narrowing-claude.d/{theory/THEORY.md, anatomy/ANATOMY.md,
+proto/PROTO.md, lean/Narrowing.lean + NOTES.md, REFEREE_THEORY.md}.
+Review status: theory/THEORY.md was refereed by an independent agent (every proof of its sections 1 and 2.1-2.6
+re-derived; seven must-fix items, all applied there and here). The prototype, the anatomy and the Lean file were
+not refereed by a second agent; the Lean file was recompiled by the orchestrator.
+
+0. Verdict
+----------
+
+(V1) The definition is settled and is a theorem, not a choice. R supports c iff c keeps its nominal value in every
+     world of the declared joint family that agrees with the nominal on R. "c is proven if its own premises are
+     proven" holds exactly for supports and for nothing weaker (PROVED, 1.1). It is conditional on FAMILY
+     ADEQUACY: for each dropped premise, if it fails, the truth lies in its declared family. That adequacy is
+     itself a premise, weaker than the one dropped, and must be listed and credited. With no declared family a
+     premise can only be dropped by dataflow.
+(V2) The narrowing has three layers, each sound, in order of cost:
+     L1 dataflow slice: drops a premise from every field whose computation never reads it. No family, no
+        adequacy. Blocked today by one unestablished hypothesis (the solve block reads nothing from the backward
+        pass) and by missing step-level read logging.
+     L2 exact enumeration: re-derive under every joint choice of the finite families of the few premises that
+        reach the LP. Exact, no LP theory. Llama dense: 2.3 s per world measured.
+     L3 certificate tests on the LP for interval families: the lifted test `L` (new) is sound, polynomial per
+        run, and returns the exact supports on the shipped MLP-Adam six-group box, where the corner test
+        over-charges. Exact narrowing in general is co-NP-hard (PROVED), so `L` is not complete.
+(V3) What moves on the release models: NO level. Every coefficient stays "stated" after any sound narrowing
+     available today, because every LP-reading field keeps premises that have no declared alternative and no field
+     scope (`norm eps dominance`, the forward op-level names, policy and input names). What changes is the list
+     per coefficient (51 names on Llama dense today) and, more usefully, which names are the binding ones: section
+     4 lists them. The bottleneck is declarations, not the algorithm.
+(V4) Executed, on the shipped path: on Llama dense none of the seven global assumption knobs that have a written
+     other branch moves any of the 273 coefficients, in either gauge, over all 32 joint worlds of five of them
+     (NUMERICAL; limits in 3.2). Under that family those names are premises of no Llama-dense coefficient.
+(V5) Lean: the soundness theorem of the certificate tests and the corner lemma are proved over `LexMaxS`, with the
+     full row-16 instance on the shipped MLP-Adam solve for every rational right-hand side, P153's failure as a
+     proved negative control. Not formalised: the box checker, the bridge to the engine's guards, premise binding.
+
+1. Definition (target 1). theory/THEORY.md section 1.
+-----------------------------------------------------
+
+Objects. Premises: stated assumptions and uncredited claims. Each premise X owns a slot (everything the
+derivation reads under X, all occurrences jointly) with a nominal content and a declared alternative family A(X)
+containing it. No declaration = the universal family. Worlds = the product of the families, over ALL worlds of
+the family, not only what the nominal run reads. The derivation D is a deterministic function of the world
+(refusal, Undetermined and "rejected desiderata" are values). A coefficient c is the RENDERED field.
+
+1.1 R supports c iff for every world w agreeing with the nominal w0 on R, c(w) = c(w0).
+    Family adequacy (FA): there is a world w* all of whose contents are correct and which is nominal on every true
+    premise.
+    THEOREM (status soundness; PROVED). If R supports c, every premise in R is true and FA holds, then
+    c(w0) = c(w*): the emitted coefficient is what the same derivation gives with correct premises.
+    THEOREM (converse; PROVED). If R does not support c, some scenario consistent with every declaration has the
+    premises of R true and c(w0) wrong. So the sentence the status needs is true exactly of supports.
+    The three candidates of the prompt: "every alternative of X, X varied alone" is necessary, not sufficient;
+    "any premise in a declared family, jointly" is the definition; "two-sided" is a choice of family (an RHS
+    interval on both sides), not another notion. Enlarging a family only removes supports.
+1.2 Lattice facts (PROVED; a, b given by P166). Supports are up-closed. R supports c iff it meets the difference
+    set of every bad world; minimal supports = minimal hitting sets. The intersection of two supports need not be
+    a support (x <= 1 twice, each deletable). One-at-a-time variation computes exactly the core (the premises in
+    every support); for every t there is a field invariant under any t-1 joint variations and not under t. So a
+    certificate must cover the whole product at once. A deletion filter gives an inclusion-minimal support in at
+    most |G| oracle calls; minimum cardinality is NP-hard.
+1.3 Composition (PROVED). A field reading an intermediate value (a pin, a guard outcome) inherits that value's
+    support: the union rule is sound. It is not exact (the unit-gauge hidden lr m_h - s_h has support {U,V} while
+    T moves both inputs, P305). Exact composition substitutes value forms (functions on the family) and reads the
+    support off the composite.
+    Correction from the referee: a dataflow slice and a family argument must not be intersected. The slice must be
+    the union of the read logs over every world considered (an alternative world can read a slot the nominal run
+    never read), or every guard must be shown constant on the box.
+1.4 Stable versus exact (decision, with PROVED structural facts). A row is an upper bound on a scale; a content can
+    be valid (the bound holds) or sharp (it is the true exponent). "Stable" needs only valid contents and is
+    one-sided, but it is a property of the whole emitted vector, not of a coordinate (example: sigma_1 <= 0,
+    sigma_1 + sigma_2 <= 1 [X], true row <= 0: sigma_1 is right and the pair is unstable). The engine maximises
+    lexicographically and transfer needs the maximal exponent. So the per-coefficient status needs EXACT
+    (two-sided, attainment) semantics; "stable given {...}" is one derivation-level line. Where the engine itself
+    adopts the conservative form (`Decided(..., BOUNDED, "...; not maximal")`, P359) the premise disappears and the
+    coefficient carries "not maximal".
+    For a CLT-type premise on an upper row the adequate family for "exact" is "RHS from the LLN form up to deletion
+    of the term"; its adequacy is a triangle-inequality theorem, but only given occurrence binding and that the
+    failure is local to the premise's own rows.
+
+2. The pipeline, and layer L1 (dataflow). anatomy/ANATOMY.md A, B; theory 1.6.
+-----------------------------------------------------------------------------
+
+2.1 The pipeline as shipped [ANATOMY A]. The LP holds forward and delta rules only (variables sigma, mu, alpha, F,
+    T, S, Sprop, V, M, D/A/N; no gradient variable). Rows are `term - v <= 0`. Per axis: a lexicographic
+    maximisation in `_objective_segments` order, each stage fixed at the bound of an exact rational dual (HiGHS
+    float solve; lp.py is not an exact simplex and stores no basis). Only stability disjunctions are in the solve.
+    Desiderata are checked on the evaluated solution and enforced only on a violating axis, with fallback (none
+    bound on the nine models run). `solved()` lowers stream changes to attained values (new pins) or drops them
+    from the order; `_order_choices` may add rows and re-solve; outer fixed points. After the LP: backward pass
+    -> grad; eps = min over all gradient readings of the run, with sizing guards; renderers are closed form
+    (init = sigma - alpha; lr from mu, alpha, grad; wd from lr; sde factors and clocks). `depth_law` re-solves.
+    Corrections to the givens at this checkout [ANATOMY 0]: certificates ARE captured on every derive (selected-
+    piece duals; P153 (e) is stale); the engine's own MLP-Adam LP is 52 x 30 with no disjunction (the 63-row
+    problem is the union problem `certify` builds afterwards); nothing binds a `Stated` to a row, and no
+    `regimes_read` is open during a row build; claim -> row binding exists off the derive path (`nondegeneracy.py`).
+2.2 THEOREM (trace determinism; PROVED). For a deterministic procedure that reads slots adaptively, the set of
+    slots read on the nominal run supports its output under the UNIVERSAL family. Today's status is this theorem
+    for the whole run. Narrowing by dataflow is slicing, and a slice is sound iff it is closed under data and
+    control dependence.
+    COROLLARY (phase rule; PROVED under two hypotheses that are NOT established). (NF): the solve block reads
+    nothing computed by later phases, and every slot read goes through a logged call. (NA): no later phase can
+    abort or refuse (a later refusal changes every emitted field; [ANATOMY E.9]). Then, with Q_1 the reads of the
+    solve block, Q_2(p) of p's backward cone, Q_3 of eps and step sizing, Q_4, Q_5 of renderer and schedule:
+        multiplier, init_std:  Q_1 u Q_4
+        lr:                    Q_1 u Q_2(p) u Q_3 u Q_4 u Q_5
+        eps:                   Q_1 u Q_3 u Q_4 u Q_5
+        weight_decay:          lr's, plus the decay premises
+        clocks:                Q_1 u Q_5
+    Inside the solve block there is no slicing by dataflow: its loops make every output control-dependent on every
+    read.
+    Why (NF) is open: candidate backward -> build edges are `unattained_gradients` (on MLP-Adam all 12 build-time
+    `read_under` calls come from it), `backward_scale.budgets` / `weight_reads`, `provenance.derive_propagation`
+    [ANATOMY B.2], and, by the referee's code reading, the backward pass that runs inside every `evaluate_at` in
+    `settle()` (`_resolved` -> `_backward`, solve.py:6724, 6746-6752), whose evaluation `solved()` reads for pins,
+    order and mode. Not traced to the end. Until an executed taint check settles it, backward, schedule and
+    renderer names leave init_std only conditionally.
+    What L1 needs: read logging per pipeline STEP (not per row), memo hits replaying their reads, the phase
+    boundary, per-field renderer reads (P153 work item 2), and the taint check: tag every value with the set of
+    names read to produce it and assert the row build never consumes a backward-only tag.
+
+3. Layers L2 and L3 (targets 1-2). theory section 2; proto/PROTO.md.
+-------------------------------------------------------------------
+
+3.1 What reaches the LP [ANATOMY B, EXEC on Llama dense]. 379 stated names in tensor_engine/. Of the 51 charged per
+    Llama-dense coefficient: only `norm eps dominance` (86 sites) and `activation alignment` (32 sites) are read
+    inside LP-build rule calls; 13 are row-free schedule / renderer names; the rest are backward-road readings,
+    op-level lists with no link to a reading, optimizer-descriptor, policy, guard, input and structure names. Rule
+    readings overall: 10 names have a written other branch, 3 are single-branch with `over` (all backward), 30
+    have no written alternative. 42 of the 51 have no R11D verdict.
+3.2 L2: exact enumeration. PROPOSITION (PROVED): running the engine at every world of the product of the finite
+    families of the LP-reading premises gives every minimal support of every field exactly, guards, fallback,
+    fixed points, eps minima and solver policy included, since the real derivation is re-run. Cost = (product of
+    family sizes) x derive time; derive times [ANATOMY C]: Llama dense 4.6 s, GDN / KDA 6.0 s, V4.1 139 s, K3
+    123 s. Within an hour: about 9 binary names on Llama, 4 on V4.1 (arithmetic).
+    NUMERICAL (proto 7; `derive` + `parameterize` with `arms.engine_training`, every joint combination of the
+    global `Assumptions` knobs at their first other value):
+        model                      coefficients   worlds   moved by any world
+        mlp                        42             64       0
+        transformer                133            64       4 (eps of W_q0, W_k0, W_q1, W_k1; via activation_alignment)
+        Llama dense                273            32       0
+    Llama dense per knob: activation_alignment, gradient_scale, value_independence, depth_coherence,
+    capture_joint_law: 0 of 273 each; structures (all to aligned): 0, single flip only. Same in the mup and unit
+    gauges. 2.3 s per world.
+    Limits: one alternative value per knob; 7 of the 402 single-knob ablations the engine enumerates on Llama
+    dense; `Beta` intervals not probed; Llama's vocabulary was cut from 50304 to 1024 for memory (the LP assumed
+    unchanged, not checked). Reading: under this family those names are inert on this graph. It does not prove
+    them, and it needs each name's family declared and adequate: `{all occurrences nominal, all flipped}` is
+    adequate only if the premise fails uniformly over its occurrences.
+3.3 L3: certificate tests on a box. Model: fixed normals; group g moves the RHS of its rows in a declared
+    interval (one-sided allowed; +infinity = deletion). theory 2.1-2.6; every statement below PROVED there and
+    re-derived by the referee unless marked.
+    - Lex-dual systems (stage multipliers on rows, signed multipliers on earlier stage values, pins) are
+      RHS-independent. On cell(Lambda) = {theta : the rows with positive multipliers can be made tight} the lex
+      vector is affine and the optimal face is explicit; no vertex or basis is needed.
+    - One piece: if the box of the dropped groups lies in one cell, the non-zero coefficients of the rendered
+      field are its least support, for every field at once. On one leaf, box in cell iff its corners are; the
+      dual taken at a relative-interior point of the box works whenever any does.
+    - Re-validation of the engine's own certificate: only the inequalities of `lexOk` are re-evaluated, as maxima
+      of affine forms over the box. Lean: `boundOk` = a RHS-free shape check plus tightness at the witness
+      (`boundOk_iff`, section 6).
+    - Degeneracy kills the nominal-basis version of this (my first idea): with 960 of 962 rows tight at rank 402
+      on Llama dense, a nominal basis has a full-dimensional region around a two-sided nominal essentially never
+      (PROVED criterion; NUMERICAL: one cell contains the box of one two-sided tight rule row in 0/40 (MLP), 1/30
+      (transformer), 0/14 (Llama dense) trials; one-sided boxes anchored at the nominal: 80/80, 57/60, 25/28).
+    - The lifted test L (new). Stage by stage: solve one LP for duals and an affine witness, robust on the box.
+      If it is feasible the stage is resolved to an affine form. If not, the stage value becomes a parameter w_k
+      constrained by dual upper cuts and a witness lower cut, and later stages are certified robustly over that
+      envelope. THEOREM (soundness; PROVED, given at least one exact upper cut and one verified lower witness per
+      lifted stage): every world's true stage values lie in the envelope and equal the forms; a field whose
+      composite has no w-term has that exact affine form on the box. Referee's fuzz: 2,864 random lex LPs, 1,013
+      lifted stages, 67,475 exact grid solves, 0 violations. P153's coupling toy (x <= a, x + y <= 1, y <= 1)
+      through L gives y = 1 - a: certified constant only where it is.
+    - Exact, budgeted: split the box along switching hyperplanes and certify each piece (sound; exact on success,
+      "charged" on budget exhaustion).
+    - Order of the tests (PROVED, with separating toys): basis < affine-witness; corner <= re-validation <=
+      affine-witness; affine-witness < L < exact, the first of these on a single leaf or with common-row stage
+      bounds (on unions with split proof trees L must carry a proof tree per stage). No "strongest polynomial
+      test" exists: exact narrowing is co-NP-hard, for the first field on a non-nested box in the number of
+      groups (weakly; reduction from PARTITION) and for a later field on a nested box with ONE group (strongly;
+      3-SAT through P305's tent chain). With P166's corner test the frontier is sharp on both axes.
+3.4 The shipped MLP-Adam six-group box (P166's box; certified union problem, 54 common rows + 9 disjunctions).
+    NUMERICAL, exact; two independent implementations (theory/run_mlp.py; proto/, whose oracle is a dense grid).
+        field        exact      corner          one piece (AW)    L
+        sigma[W_in]  {P,B}      {P,B}           {P,B}             {P,B}
+        sigma[W_h1]  {T,V}      {P,B,E,T,V}     {P,B,T,V}         {T,V}
+        mu[W_h1]     {T,U}      all six         {P,B,T,U,V}       {T,U}
+    L was run against the prototype's independent oracle on the first five stages over all 64 subsets: sound and
+    complete, 128 / 128 invariant pairs (the one-piece test: 42 / 128). The budgeted exact test finds the 12
+    pieces in 16 cells automatically (P305's open "Next"), and the unit-gauge hidden lr support {U,V}; with T or E
+    two-sided, sigma_in's support becomes {P,B,T} / {P,B,E} / {P,B,E,T} (24 pieces in 58 cells).
+    P153's two failures, as controls: an unsound dual-support-only narrowing is caught 120 times per box variant,
+    including mu[W_h1] with row 16 at -2 and sigma[W_h1] with rows 3 / 9 / 13 at +1/2; every sound test keeps T
+    and U in mu_h1's support and T in sigma_h1's. No sound test certified a moving field anywhere (4 MLP box
+    variants x 64 subsets x 12 fields; 6 other solves with random boxes, Llama dense included; the toys).
+    Admission: one full-box L pass needed upper cuts from all 64 corners to go past mu[W_h1]; with the polynomial
+    (axis) sampling it stops there. That affects completeness, never soundness. A polynomial cut generator that
+    always suffices is OPEN. L was not ported to the other solves.
+3.5 Non-RHS alternatives (theory 2.7). Branch flip with the same normal: embed in the interval. Other normals:
+    add each alternative's rows as deletable, or enumerate. Normal-changing parameter (`route_margin_exponent`):
+    the two endpoint rows, deletable. Row-free premise: a declared field scope. Guard: its outcome must be
+    constant on the box (a sign check on certified forms). Fixed points: unroll the trace, frozen reads are pins;
+    re-validating a `FixedPoint` certificate on a box is OPEN. Sampled envelope: per sample; the claim covers the
+    samples only. The desiderata guard as value forms on a box is OPEN (enumeration covers it exactly).
+    What the model does not cover [ANATOMY E]: `nonpositive` reads row constants to decide which rows, minimum
+    variables and disjunctions exist; `Frozen` rows; order and pins depend on the evaluated solution; the engine's
+    "unbounded losing leaf" policy (executed here: `_solve_axis` raises `Unbounded` on P305's toy and on its
+    control, while the union lex-max is (0,0)). At 72 of 972 grid points of P166's box the stability-only lex max
+    differs from the union's, so the engine would take its enforced path there: modelled, not executed.
+3.6 Cost.
+    - L1: none beyond logging. L2: 2.3 s per world on Llama dense (measured), 139 s on V4.1.
+    - L3, measured in a pure-Python exact kernel on the union problem: Llama dense (402 variables, 835 common
+      rows, 127 disjunctions, 78 stages): cold lex solve 2.8 s, warm shifted solve 0.06 s, corner test 0.13 s,
+      budgeted exact test 0.75 s per 4-group box (9.5 exact LPs, 5.7 cells). MLP full six-group box: 0.25 s
+      (exact test), 0.55 s (one L pass, 12 LPs). Cells grow like 2^(two-sided groups on tight rows): 2, 8, 58
+      for 1, 3, 6.
+    - One L run: at most 2K witness LPs plus (2|O| + 2) K stage LPs, ignoring recursion over disjunction arms
+      (worst case the product of arm counts) and the exact-verification LPs. Whole solve: 1 + (fields left
+      piecewise) x G runs. Release sizes: 78 / 120 / 126 stages (Llama), 150 over 4 axes (V4.1); union-valid
+      stage duals build in 0.25 s (Llama dense), 20.7 s (V4.1) [ANATOMY C.4]. L on a release solve was not run.
+    - Failure: the DeepTransformerAdam union solve never finished (two attempts, 7 CPU-minutes each): the union
+      search blows up, not the cell count.
+    - Affordability criterion: enumerate (L2) while the product of family sizes x derive time fits the budget;
+      use L3 only for interval families or many LP-reading names. On Llama dense today g = 2.
+
+4. What the engine should report (target 3)
+-------------------------------------------
+
+4.1 Semantics after narrowing (theory section 3, with the referee's corrections).
+    Entry of a coefficient: a certified support R by name; for each dropped unproved premise X the adequacy FA(X)
+    with its own credit; the narrowing certificate NC (credited when a Lean-checked checker accepts it); the test
+    used and the box. prem_R(c) = R u {FA(X)} u {NC} u scoped row-free premises u issues in scope.
+    - undetermined: the nominal value is Undetermined. Unchanged.
+    - conformance-failed: see below.
+    - otherwise level(c) = the best, over the supports the algorithm ACCEPTED (up-closed), of the weakest credit in
+      prem_R(c): stated if every accepted support keeps a stated premise, a stated adequacy or an issue; derived
+      if some keeps only uncredited claims; proved if some has only credited claims, proved adequacies and a
+      credited certificate.
+    - a gauge / convention level is needed (P153 d): a `MultiplierFree` multiplier is 1 by definition; report it
+      outside the proved share.
+    - per premise, a marker: necessary (a counter-world exists), not dropped (the test could not), no family.
+    Monotonicity (PROVED): discharging a premise never worsens a coefficient; c leaves "stated" iff some accepted
+    support has no stated premise, no stated adequacy and no issue; a stronger test never worsens a level. (A
+    larger family never improves a level only at fixed adequacy credits: the first statement of this was false.)
+    Dropping premises in increasing order of credit attains the best level for an ideal up-closed test; for the
+    implemented test this is unproved (monotone on MLP-Adam, numerically) and affects optimality, not soundness.
+    Conformance misses: a miss is a readout m with a certified support R_m; some member of R_m u {FA(X), X : X
+    dropped, FA(X) unproved} u {NC_m if unchecked} is false. Those are the suspects; c is conformance-failed iff
+    every accepted support of c contains a suspect. With no narrowing this is today's rule. (The first statement,
+    with suspects = R_m only, was unsound.)
+    Names that are not truth-apt (solver policy, declared inputs, structure proved from the graph) are conditions
+    of the derivation, to be reported once per derivation like the gauge. Which names are of that kind is a
+    per-name classification and a DECISION FOR THE OWNER; nothing here assumes it.
+4.2 Which release coefficients would move. Per coefficient today [ANATOMY C.2]: Llama dense 51 names and 39
+    uncredited claims on each of 273 coefficients (13,923 name-reads); GDN 54 / 45 / 420; KDA 57 / 45 / 441; V4.1
+    109 / 68 / 565; K3 91 / 60 / 831. All "stated".
+    - multiplier (39 / 60 / 63 / 83 / 120 fields): reads nothing under `MultiplierFree`. Moves to the gauge level.
+      This is the only level change, and it is a convention, not a proof (P153 d).
+    - clocks: read no sigma or mu value (sde.py:73-104): they keep the schedule premises, the exposure and Q_1
+      only through `sigma is None`. Stay stated, on the 10 SDE names. Shorter list.
+    - init_std: reads sigma and alpha only. Sheds the 10 schedule and 3 renderer names (given NA) and the backward
+      road (given NF). Keeps `norm eps dominance` (no written alternative: universal family), the forward op-level
+      names (`bounded radial share`, `product change moments`, `contraction forward moments`, `spread attention`,
+      `head-averaged scores`), the optimizer-descriptor names that enter the mu rows, the policy names (`non-lazy
+      tensors`, `nondegenerate reads`, `canonical built part`), `traced power laws along width`, `declared P_eff`,
+      `uniform ids`. Stays stated.
+    - lr, eps, weight_decay: keep nearly everything (the backward cone of the head covers almost every parameter;
+      eps reads every gradient of the run). Stay stated.
+    - R11D's removals: the fixed-count copy-sum names are still listed at this checkout (Llama dense 8 sites =
+      2184 name-reads; GDN 840; KDA 882: 3906 under Adam, executed [ANATOMY D]). They shorten lists. They are
+      backward-road names, so under L1 they leave init_std and the clocks anyway.
+    - 42 / 51 / 54 of the names charged on Llama dense / GDN / KDA, 65 on V4.1 and 74 on K3 have no R11D verdict.
+      Those decide the levels. A perfect narrowing plus all of R11D moves no release coefficient off "stated".
+    Arithmetic on shipped data, NOT a soundness claim [ANATOMY C.2]: charging each Llama-dense coefficient with its
+    own `Rule.assumes`, the 20 derivation-only names and the class field scopes gives 9,877 name-reads instead of
+    13,923.
+    The shortest path to the first coefficient leaving "stated" is therefore: (i) classify the not-truth-apt names
+    (owner's decision); (ii) give `norm eps dominance` a family or a proof (it is on every LP field of every
+    release model, 86 sites on Llama dense); (iii) give each forward op-level name a scope (op, phase) or a
+    reading; (iv) settle (NF) by the taint check. After (i)-(iv) init_std of parameters early in the lexicographic
+    order is the first candidate. HEURISTIC: no count is claimed.
+
+5. Test spec (target 4). proto/PROTO.md section 9; nothing applied.
+-------------------------------------------------------------------
+
+Files: tests/test_narrowing.py (fast), tests/test_narrowing_slow.py (`slow`), helper tests/narrowing_oracle.py.
+1. Graphs: `mlp()` under ADAM, `mlp_with_positions()`, `attention_block("scaled")`; slow: `transformer()`.
+   Problems come from `tools.solver_certificates.certificates(name)`, never from a pasted LP.
+2. Boxes are derived from the rules: a row from `Under(S, e, over=K)` on an upper bound gets [0, K/2] on its axis;
+   an `If` / `Choice` reading gets the row its other branch emits, by re-running the rule call with the knob
+   flipped (`rules_data._ablations`); a premise with neither is in no box and must stay charged (asserted). Until
+   occurrence binding exists, groups are built from `RowLog` (op, phase) records, and the six-group MLP box is
+   asserted to be what that construction returns.
+3. Oracle: exact re-solve at every point of the product grid {lo, midpoint, hi, 0} per group, plus an interior
+   point of every reported cell. On real-engine cases the oracle is re-derivation.
+4. Assertions, each against the oracle's computed sets: soundness (certified(O) is a subset of the oracle's
+   invariant set, for every O); exactness where the narrowing reports no open cell; the inclusion-minimal supports
+   equal the oracle's; the same on rendered fields in both gauges (catches cancellation); on `mlp()` and
+   `transformer()`, for every joint flip of the enumerable knobs a coefficient outside the reported support keeps
+   its rendered value.
+5. Negative controls, each asserted as "the oracle finds a violation when the unsound variant is substituted":
+   dual-support-only on the MLP box (mu[W_h1] must move for the group of row 16; sigma[W_h1] for the group of
+   rows 3, 9, 13; the rows are located through `RowLog`, not typed in); the corner test without its guard on the
+   fallback toy; endpoint-field on (x <= t, y <= x, y <= 2 - x); single-toggle on duplicate rows. And each sound
+   test keeps those two groups in those two supports.
+6. Budget control: the tent chain at k = 6 with a 16-cell budget must report "uncertified", certify nothing and
+   pass soundness.
+7. Runtime: fast file under 60 s at -n 2; slow about 5 minutes. No entry in tests/known_misses.py: an unsound
+   certificate is a failing test.
+Executed once here, as a prototype outside the tree: all of the above except item 2's rule-derived boxes (the boxes
+were P166's and random RHS boxes on rule rows) and the port of L to the other solves.
+
+6. Lean (target 5, stretch). lean/Narrowing.lean (873 lines), lean/NOTES.md.
+---------------------------------------------------------------------------
+
+Compiled from formal/ with `LEAN_NUM_THREADS=3 lake env lean <file>`: exit 0, no `sorry`, no `native_decide`, no
+new axiom; 21 printed theorems, each on [propext, Classical.choice, Quot.sound]. It imports
+`TensorEngine.Proofs.Solver` and is stated over the repo's `Uniqueness` / `FeasibleS` / `LexMaxS`, so it is about
+what the engine's certificates certify. It lives in the appendix, not under formal/ (an unrelated draft PR is open
+from this branch). Recompiled by the orchestrator; no second-agent statement review.
+  readout_invariant            family of worlds W i, feasible witnesses x i, per stage k < K an upper bound over the
+                               world's points agreeing with x i on the pins and earlier stages; a readout of the
+                               first K stages constant along the witnesses is then the same at every `LexMaxS`
+                               point of every world. Existence included: each x i is prefix-`LexMaxS`.
+  readout_invariant_of_proofs  the same with the bounds from the solver's `Proof` objects; `_of_duals`: leaf case.
+  boundOk_iff, shapeOk_congr   the shipped `boundOk` = a RHS-free shape check + tightness at the witness.
+  proofOkR_of_lexOk            whatever the shipped `lexOk` accepts is such a certificate at the engine's point.
+  narrowOk_sound               an executable check for a FINITE list of worlds (the enumeration oracle's soundness).
+  corner_prefix(_of_lexMax, _box), feasibleS_mono    P166's corner lemma; the tight corner needs only feasibility.
+  lexMaxS_shiftWorld           P305's translation lemma.
+  Row16.* (on the shipped `MlpAdam.u0`, 54 rows, 9 disjunctions, row 16's RHS := z, every rational z):
+     row16_lexMax (no world is vacuous), row16_solution (all nine objectives; mu[W_h1] = min(z, -1)),
+     row16_sigma_invariant (sigma[W_in] = 0, sigma[W_h1] = -1/2 for all z), row16_mu_moves (z = -2: mu[W_h1] = -2;
+     P153's failure as a theorem), row16_mu_weakening (z >= -1: -1), row16_corner.
+  Coupling.* (x <= a, x + y <= 1, y <= 1): solution; dual_support_is_not_a_support; y_invariant_on_tightenings
+     (the later-field case the corner test cannot certify).
+Quality bar: `readout_invariant` is thin (uniqueness of lex-max prefix values plus certificate bookkeeping), sound
+not complete, and the family of worlds is an input. Its conclusion needs the point to agree with the witness on the
+pins. A world with no full-order `LexMaxS` point makes its conclusion empty; the row-16 instance is non-vacuous
+everywhere. NOT formalised: a checker for an infinite box (affine maxima; the L test); the engine bridge
+(desideratum fallback, guards, unbounded leaf, fixed points); any binding of a `Stated` to a family of worlds;
+readouts beyond objectives; the six-group box and the rows 3 / 9 / 13 control.
+
+7. False, corrected, open
+-------------------------
+
+F1 My first idea (a nominal-basis critical-region test) is dead on release models by degeneracy (3.3). Replaced by
+   interior-point duals with a non-vertex witness, and by L.
+F2 "Intersect the dataflow support with the family support": unsound (1.3).
+F3 "Schedule and renderer names leave init_std unconditionally": needs (NA); backward names need (NF) (2.2).
+F4 "A conformance miss implicates R_m": it implicates R_m, the adequacies of what was dropped and the certificate.
+F5 "L is strictly stronger than every other test": only on a single leaf / common-row bounds.
+F6 P153 (e) "release derivations capture no certificates": stale at this checkout.
+Decisions for the owner: the classification of not-truth-apt names (4.1); the specification of the unbounded
+losing leaf (mathematical union lex-max, or the shipped raise); whether "stable given {...}" is reported.
+Open, by value: (1) step-level read logging and the taint check for (NF) / (NA): it unlocks L1 with no family at
+all; (2) families or scopes for `norm eps dominance` and the forward op-level names: without them no LP field can
+leave "stated"; (3) L on a release union solve, with a polynomial cut generator, and L with proof trees on unions;
+(4) the desiderata guard and `FixedPoint` certificates as forms on a box; (5) occurrence-level families (86 sites
+for one name: enumeration is out, the box tests take one coordinate per occurrence; not run); (6) Lean: the box
+checker and the engine bridge.

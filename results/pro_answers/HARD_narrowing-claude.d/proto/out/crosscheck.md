@@ -1,0 +1,6 @@
+- MlpAdam solve 0: exact kernel vs HiGHS on the common rows at 60 random box points: 0 mismatches (0.3s)
+- TransformerAdam solve 0: exact kernel vs HiGHS on the common rows at 60 random box points: 0 mismatches (2.9s)
+- LlamaDense solve 0: exact kernel vs HiGHS on the common rows at 12 random box points: 0 mismatches (5.3s)
+- MLP-Adam at nominal: brute force over 9720 leaves (9720 feasible) = [-0.0, -0.0, -0.0, -0.5, -1.0, -0.0, -1.0, -1.0, -0.0]; exact branch and bound = ['0', '0', '0', '-1/2', '-1', '0', '-1', '-1', '0']; agree: True (45s)
+- MLP-Adam at {'U': '-1'}: brute force over 9720 leaves (9720 feasible) = [-0.0, -0.0, -0.0, -0.5, -2.0, -0.0, -1.0, -1.0, -0.0]; exact branch and bound = ['0', '0', '0', '-1/2', '-2', '0', '-1', '-1', '0']; agree: True (32s)
+- MLP-Adam at {'T': '-1/2', 'P': '1/4', 'V': '-1/2'}: brute force over 9720 leaves (9720 feasible) = [-0.5, -0.5, -0.5, -0.5, -0.5, -0.0, -1.0, -1.0, -0.0]; exact branch and bound = ['-1/2', '-1/2', '-1/2', '-1/2', '-1/2', '0', '-1', '-1', '0']; agree: True (45s)

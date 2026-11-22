@@ -1,0 +1,36 @@
+=== test: AW (affine witness, single piece)
+  sigma[W_in]: minimal certified supports: ['BP']  (#certified sets 16)
+  sigma[W_h1]: minimal certified supports: ['BPTV']  (#certified sets 4)
+  mu[W_h1]: minimal certified supports: ['BPTUV']  (#certified sets 2)
+=== test: L (lifted)
+  sigma[W_in]: minimal certified supports: ['BP']  (#certified sets 16)
+  sigma[W_h1]: minimal certified supports: ['TV']  (#certified sets 16)
+  mu[W_h1]: minimal certified supports: ['TU']  (#certified sets 16)
+time 8.9 s;  log entries: 0 []
+R = ('P', 'B') AW {0: True, 3: False, 4: False}
+   stage 0 sigma[W_in] = 0 | duals {0: '1', 1: '1'} eta {} | arms {}
+   stage 1 mu[W_in] = 0 + 1*E + 1*T | duals {2: '1', 3: '1'} eta {} | arms {}
+   stage 2 mu[b_in] = 0 | duals {5: '1', 6: '1'} eta {} | arms {}
+   stage 3 FAILED
+R = ('P', 'B') lift {0: True, 3: False, 4: False}
+   stage 0 sigma[W_in] = 0 | duals {0: '1', 1: '1'} eta {} | arms {}
+   stage 1 mu[W_in] = 0 + 1*E + 1*T | duals {2: '1', 3: '1'} eta {} | arms {}
+   stage 2 mu[b_in] = 0 | duals {5: '1', 6: '1'} eta {} | arms {}
+   stage 3 sigma[W_h1] LIFTED: upper ['-1/2 - 1*T + 1*V', '-1/2'] lower -3/4 - 1*T + 1/2*V | arms {}
+   stage 4 mu[W_h1] LIFTED: upper ['-1 - 1*T', '-1', '-1 + 1*U'] lower -5/3 + 1/3*U | arms {}
+R = ('T', 'V') AW {0: False, 3: False, 4: False}
+   stage 0 FAILED
+R = ('T', 'V') lift {0: False, 3: True, 4: False}
+   stage 0 sigma[W_in] LIFTED: upper ['0 + 1*P + 1*B', '0 + 1*E', '0 + 1*P'] lower -1/2 + 1*P | arms {}
+   stage 1 mu[W_in] = 0 + 1*E | duals {2: '1', 3: '1'} eta {} | arms {}
+   stage 2 mu[b_in] = 0 | duals {5: '1', 6: '1'} eta {} | arms {}
+   stage 3 sigma[W_h1] = -1/2 | duals {8: '1', 12: '1', 19: '1', 20: '1'} eta {'mu[b_in]': '-1'} | arms {}
+   stage 4 mu[W_h1] LIFTED: upper ['-1 + 1*P + 1*U - 1*w[sigma[W_in]]', '-1', '-1 + 1*U'] lower -4/3 + 2/3*U | arms {}
+R = ('T', 'U') AW {0: False, 3: False, 4: False}
+   stage 0 FAILED
+R = ('T', 'U') lift {0: False, 3: False, 4: True}
+   stage 0 sigma[W_in] LIFTED: upper ['0 + 1*P + 1*B', '0 + 1*E', '0 + 1*P'] lower -1/2 + 1*P | arms {}
+   stage 1 mu[W_in] = 0 + 1*E | duals {2: '1', 3: '1'} eta {} | arms {}
+   stage 2 mu[b_in] = 0 | duals {5: '1', 6: '1'} eta {} | arms {}
+   stage 3 sigma[W_h1] LIFTED: upper ['-1/2 + 1*P - 1*w[sigma[W_in]]', '-1/2', '-1/2 + 1*V'] lower -3/4 + 1/2*V | arms {}
+   stage 4 mu[W_h1] = -1 | duals {8: '1', 12: '1', 17: '1', 24: '1', 26: '1'} eta {'mu[b_in]': '-1'} | arms {}

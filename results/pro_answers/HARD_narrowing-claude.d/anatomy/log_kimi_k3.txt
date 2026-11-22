@@ -1,0 +1,1051 @@
+{
+ "model": "kimi_k3",
+ "trace_s": 7.33,
+ "rss_after_trace_mb": 873.4,
+ "graph": {
+  "ops": 289,
+  "tensors": 290,
+  "params": 120,
+  "kinds": {
+   "linear": 57,
+   "depth_stack": 1,
+   "depth_read": 9,
+   "norm": 24,
+   "grouped": 24,
+   "shortconv": 9,
+   "act": 59,
+   "reshape": 10,
+   "bias": 3,
+   "gain": 3,
+   "delta_rule": 3,
+   "mul": 28,
+   "scale": 36,
+   "route": 4,
+   "add": 15,
+   "contract": 1,
+   "softmax": 1,
+   "attend": 1,
+   "depth_push": 1
+  }
+ },
+ "derive_s": 122.89,
+ "rss_after_derive_mb": 1342.5,
+ "fn_calls": {
+  "derive_uncertified": 1,
+  "_derive": 1,
+  "_derive_with": 4,
+  "_solve": 16,
+  "_solve_rows": 16,
+  "_build_rows": 8,
+  "_pruned": 16,
+  "exact_dual": 7503,
+  "rational_point": 37,
+  "verify_certificate": 91,
+  "_evaluated": 40,
+  "_order_choices": 16,
+  "_check_previous_solve": 3,
+  "_couplings": 2,
+  "_cone_family": 2,
+  "_float_held": 2,
+  "_certify_branches": 20,
+  "_sampled_readers": 1
+ },
+ "fn_seconds": {
+  "exact_dual": 0.58,
+  "rational_point": 0.17,
+  "verify_certificate": 0.81,
+  "lex": 42.04,
+  "_certify_branches": 4.08
+ },
+ "lex": {
+  "calls": 265,
+  "stages": 7503,
+  "maxrows": 7283,
+  "maxvars": 2638
+ },
+ "split_nodes": 265,
+ "axis_calls_total": 1008,
+ "axis_calls_probing": 912,
+ "axis_calls_by_out": {
+  "ok": 1008
+ },
+ "axis_calls_by_axis": {
+  "depth": 250,
+  "experts": 246,
+  "granularity": 250,
+  "width": 250,
+  "{'depth': Fraction(1, 1), 'experts': Fraction(1, 1)}": 2,
+  "{'depth': Fraction(1, 1), 'granularity': Fraction(1, 1)}": 2,
+  "{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}": 2,
+  "{'experts': Fraction(1, 1), 'granularity': Fraction(1, 1)}": 2,
+  "{'experts': Fraction(1, 1), 'width': Fraction(1, 1)}": 2,
+  "{'granularity': Fraction(1, 1), 'width': Fraction(1, 1)}": 2
+ },
+ "axis_seconds": 55.47,
+ "axis_calls_agg": {
+  "rows": {
+   "min": 7076,
+   "max": 7282,
+   "sum": 7334760
+  },
+  "vars": {
+   "min": 2542,
+   "max": 2638,
+   "sum": 2656440
+  },
+  "order": {
+   "min": 2,
+   "max": 233,
+   "sum": 24108
+  },
+  "stages": {
+   "min": 2,
+   "max": 233,
+   "sum": 22778
+  },
+  "pins": {
+   "min": 0,
+   "max": 216,
+   "sum": 97090
+  },
+  "plain": {
+   "min": 0,
+   "max": 0,
+   "sum": 0
+  },
+  "groups": {
+   "min": 11,
+   "max": 107,
+   "sum": 105192
+  },
+  "alts": {
+   "min": 22,
+   "max": 214,
+   "sum": 210384
+  },
+  "lex": {
+   "min": 0,
+   "max": 3,
+   "sum": 265
+  },
+  "nodes": {
+   "min": 0,
+   "max": 3,
+   "sum": 265
+  }
+ },
+ "final_solve_calls": [
+  {
+   "axis": "depth",
+   "rows": 7282,
+   "vars": 2638,
+   "order": 231,
+   "stages": 231,
+   "pins": 0,
+   "pins_in_order": 0,
+   "plain": 0,
+   "groups": 107,
+   "alts": 214,
+   "var_kinds": {
+    "Alocal": 217,
+    "Aprop": 216,
+    "Aprop_grown": 216,
+    "Ashared": 219,
+    "Dlocal": 282,
+    "Dprop": 286,
+    "Dprop_grown": 286,
+    "Dshared": 287,
+    "F": 289,
+    "M": 107,
+    "S": 1,
+    "Sprop": 1,
+    "mu": 120,
+    "sigma": 111
+   },
+   "order_kinds": {
+    "sigma": 111,
+    "mu": 120
+   },
+   "pin_kinds": {},
+   "nnz": 15267,
+   "rowlog": true,
+   "rows_by_phase": {
+    "forward": 675,
+    "prop_grown": 6267,
+    "shared": 120,
+    "prop": 113,
+    "local": 107
+   },
+   "rows_by_source": {
+    "term": 4356,
+    "bound": 2302,
+    "stream": 8,
+    "none": 616
+   },
+   "rows_by_opkind": {
+    "linear": 1422,
+    "depth_stack": 5,
+    "depth_read": 439,
+    "norm": 624,
+    "grouped": 707,
+    "shortconv": 273,
+    "act": 1234,
+    "reshape": 156,
+    "bias": 54,
+    "gain": 71,
+    "delta_rule": 220,
+    "mul": 840,
+    "scale": 576,
+    "route": 152,
+    "add": 405,
+    "contract": 34,
+    "softmax": 23,
+    "attend": 34,
+    "depth_push": 13
+   },
+   "pieces": 107
+  },
+  {
+   "axis": "experts",
+   "rows": 7282,
+   "vars": 2638,
+   "order": 231,
+   "stages": 231,
+   "pins": 0,
+   "pins_in_order": 0,
+   "plain": 0,
+   "groups": 107,
+   "alts": 214,
+   "var_kinds": {
+    "Alocal": 217,
+    "Aprop": 216,
+    "Aprop_grown": 216,
+    "Ashared": 219,
+    "Dlocal": 282,
+    "Dprop": 286,
+    "Dprop_grown": 286,
+    "Dshared": 287,
+    "F": 289,
+    "M": 107,
+    "S": 1,
+    "Sprop": 1,
+    "mu": 120,
+    "sigma": 111
+   },
+   "order_kinds": {
+    "sigma": 111,
+    "mu": 120
+   },
+   "pin_kinds": {},
+   "nnz": 15267,
+   "rowlog": true,
+   "rows_by_phase": {
+    "forward": 675,
+    "prop_grown": 6267,
+    "shared": 120,
+    "prop": 113,
+    "local": 107
+   },
+   "rows_by_source": {
+    "term": 4356,
+    "bound": 2302,
+    "stream": 8,
+    "none": 616
+   },
+   "rows_by_opkind": {
+    "linear": 1422,
+    "depth_stack": 5,
+    "depth_read": 439,
+    "norm": 624,
+    "grouped": 707,
+    "shortconv": 273,
+    "act": 1234,
+    "reshape": 156,
+    "bias": 54,
+    "gain": 71,
+    "delta_rule": 220,
+    "mul": 840,
+    "scale": 576,
+    "route": 152,
+    "add": 405,
+    "contract": 34,
+    "softmax": 23,
+    "attend": 34,
+    "depth_push": 13
+   },
+   "pieces": 107
+  },
+  {
+   "axis": "granularity",
+   "rows": 7282,
+   "vars": 2638,
+   "order": 231,
+   "stages": 231,
+   "pins": 0,
+   "pins_in_order": 0,
+   "plain": 0,
+   "groups": 107,
+   "alts": 214,
+   "var_kinds": {
+    "Alocal": 217,
+    "Aprop": 216,
+    "Aprop_grown": 216,
+    "Ashared": 219,
+    "Dlocal": 282,
+    "Dprop": 286,
+    "Dprop_grown": 286,
+    "Dshared": 287,
+    "F": 289,
+    "M": 107,
+    "S": 1,
+    "Sprop": 1,
+    "mu": 120,
+    "sigma": 111
+   },
+   "order_kinds": {
+    "sigma": 111,
+    "mu": 120
+   },
+   "pin_kinds": {},
+   "nnz": 15267,
+   "rowlog": true,
+   "rows_by_phase": {
+    "forward": 675,
+    "prop_grown": 6267,
+    "shared": 120,
+    "prop": 113,
+    "local": 107
+   },
+   "rows_by_source": {
+    "term": 4356,
+    "bound": 2302,
+    "stream": 8,
+    "none": 616
+   },
+   "rows_by_opkind": {
+    "linear": 1422,
+    "depth_stack": 5,
+    "depth_read": 439,
+    "norm": 624,
+    "grouped": 707,
+    "shortconv": 273,
+    "act": 1234,
+    "reshape": 156,
+    "bias": 54,
+    "gain": 71,
+    "delta_rule": 220,
+    "mul": 840,
+    "scale": 576,
+    "route": 152,
+    "add": 405,
+    "contract": 34,
+    "softmax": 23,
+    "attend": 34,
+    "depth_push": 13
+   },
+   "pieces": 107
+  },
+  {
+   "axis": "width",
+   "rows": 7282,
+   "vars": 2638,
+   "order": 231,
+   "stages": 231,
+   "pins": 0,
+   "pins_in_order": 0,
+   "plain": 0,
+   "groups": 107,
+   "alts": 214,
+   "var_kinds": {
+    "Alocal": 217,
+    "Aprop": 216,
+    "Aprop_grown": 216,
+    "Ashared": 219,
+    "Dlocal": 282,
+    "Dprop": 286,
+    "Dprop_grown": 286,
+    "Dshared": 287,
+    "F": 289,
+    "M": 107,
+    "S": 1,
+    "Sprop": 1,
+    "mu": 120,
+    "sigma": 111
+   },
+   "order_kinds": {
+    "sigma": 111,
+    "mu": 120
+   },
+   "pin_kinds": {},
+   "nnz": 15267,
+   "rowlog": true,
+   "rows_by_phase": {
+    "forward": 675,
+    "prop_grown": 6267,
+    "shared": 120,
+    "prop": 113,
+    "local": 107
+   },
+   "rows_by_source": {
+    "term": 4356,
+    "bound": 2302,
+    "stream": 8,
+    "none": 616
+   },
+   "rows_by_opkind": {
+    "linear": 1422,
+    "depth_stack": 5,
+    "depth_read": 439,
+    "norm": 624,
+    "grouped": 707,
+    "shortconv": 273,
+    "act": 1234,
+    "reshape": 156,
+    "bias": 54,
+    "gain": 71,
+    "delta_rule": 220,
+    "mul": 840,
+    "scale": 576,
+    "route": 152,
+    "add": 405,
+    "contract": 34,
+    "softmax": 23,
+    "attend": 34,
+    "depth_push": 13
+   },
+   "pieces": 107
+  },
+  {
+   "axis": "{'depth': Fraction(1, 1), 'experts': Fraction(1, 1)}",
+   "rows": 7282,
+   "vars": 2638,
+   "order": 231,
+   "stages": 120,
+   "pins": 111,
+   "pins_in_order": 111,
+   "plain": 0,
+   "groups": 107,
+   "alts": 214,
+   "var_kinds": {
+    "Alocal": 217,
+    "Aprop": 216,
+    "Aprop_grown": 216,
+    "Ashared": 219,
+    "Dlocal": 282,
+    "Dprop": 286,
+    "Dprop_grown": 286,
+    "Dshared": 287,
+    "F": 289,
+    "M": 107,
+    "S": 1,
+    "Sprop": 1,
+    "mu": 120,
+    "sigma": 111
+   },
+   "order_kinds": {
+    "sigma": 111,
+    "mu": 120
+   },
+   "pin_kinds": {
+    "sigma": 111
+   },
+   "nnz": 15267,
+   "rowlog": true,
+   "rows_by_phase": {
+    "forward": 675,
+    "prop_grown": 6267,
+    "shared": 120,
+    "prop": 113,
+    "local": 107
+   },
+   "rows_by_source": {
+    "term": 4356,
+    "bound": 2302,
+    "stream": 8,
+    "none": 616
+   },
+   "rows_by_opkind": {
+    "linear": 1422,
+    "depth_stack": 5,
+    "depth_read": 439,
+    "norm": 624,
+    "grouped": 707,
+    "shortconv": 273,
+    "act": 1234,
+    "reshape": 156,
+    "bias": 54,
+    "gain": 71,
+    "delta_rule": 220,
+    "mul": 840,
+    "scale": 576,
+    "route": 152,
+    "add": 405,
+    "contract": 34,
+    "softmax": 23,
+    "attend": 34,
+    "depth_push": 13
+   },
+   "pieces": 107
+  },
+  {
+   "axis": "{'depth': Fraction(1, 1), 'granularity': Fraction(1, 1)}",
+   "rows": 7282,
+   "vars": 2638,
+   "order": 231,
+   "stages": 120,
+   "pins": 111,
+   "pins_in_order": 111,
+   "plain": 0,
+   "groups": 107,
+   "alts": 214,
+   "var_kinds": {
+    "Alocal": 217,
+    "Aprop": 216,
+    "Aprop_grown": 216,
+    "Ashared": 219,
+    "Dlocal": 282,
+    "Dprop": 286,
+    "Dprop_grown": 286,
+    "Dshared": 287,
+    "F": 289,
+    "M": 107,
+    "S": 1,
+    "Sprop": 1,
+    "mu": 120,
+    "sigma": 111
+   },
+   "order_kinds": {
+    "sigma": 111,
+    "mu": 120
+   },
+   "pin_kinds": {
+    "sigma": 111
+   },
+   "nnz": 15267,
+   "rowlog": true,
+   "rows_by_phase": {
+    "forward": 675,
+    "prop_grown": 6267,
+    "shared": 120,
+    "prop": 113,
+    "local": 107
+   },
+   "rows_by_source": {
+    "term": 4356,
+    "bound": 2302,
+    "stream": 8,
+    "none": 616
+   },
+   "rows_by_opkind": {
+    "linear": 1422,
+    "depth_stack": 5,
+    "depth_read": 439,
+    "norm": 624,
+    "grouped": 707,
+    "shortconv": 273,
+    "act": 1234,
+    "reshape": 156,
+    "bias": 54,
+    "gain": 71,
+    "delta_rule": 220,
+    "mul": 840,
+    "scale": 576,
+    "route": 152,
+    "add": 405,
+    "contract": 34,
+    "softmax": 23,
+    "attend": 34,
+    "depth_push": 13
+   },
+   "pieces": 107
+  },
+  {
+   "axis": "{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}",
+   "rows": 7282,
+   "vars": 2638,
+   "order": 231,
+   "stages": 120,
+   "pins": 111,
+   "pins_in_order": 111,
+   "plain": 0,
+   "groups": 107,
+   "alts": 214,
+   "var_kinds": {
+    "Alocal": 217,
+    "Aprop": 216,
+    "Aprop_grown": 216,
+    "Ashared": 219,
+    "Dlocal": 282,
+    "Dprop": 286,
+    "Dprop_grown": 286,
+    "Dshared": 287,
+    "F": 289,
+    "M": 107,
+    "S": 1,
+    "Sprop": 1,
+    "mu": 120,
+    "sigma": 111
+   },
+   "order_kinds": {
+    "sigma": 111,
+    "mu": 120
+   },
+   "pin_kinds": {
+    "sigma": 111
+   },
+   "nnz": 15267,
+   "rowlog": true,
+   "rows_by_phase": {
+    "forward": 675,
+    "prop_grown": 6267,
+    "shared": 120,
+    "prop": 113,
+    "local": 107
+   },
+   "rows_by_source": {
+    "term": 4356,
+    "bound": 2302,
+    "stream": 8,
+    "none": 616
+   },
+   "rows_by_opkind": {
+    "linear": 1422,
+    "depth_stack": 5,
+    "depth_read": 439,
+    "norm": 624,
+    "grouped": 707,
+    "shortconv": 273,
+    "act": 1234,
+    "reshape": 156,
+    "bias": 54,
+    "gain": 71,
+    "delta_rule": 220,
+    "mul": 840,
+    "scale": 576,
+    "route": 152,
+    "add": 405,
+    "contract": 34,
+    "softmax": 23,
+    "attend": 34,
+    "depth_push": 13
+   },
+   "pieces": 107
+  },
+  {
+   "axis": "{'experts': Fraction(1, 1), 'granularity': Fraction(1, 1)}",
+   "rows": 7282,
+   "vars": 2638,
+   "order": 231,
+   "stages": 120,
+   "pins": 111,
+   "pins_in_order": 111,
+   "plain": 0,
+   "groups": 107,
+   "alts": 214,
+   "var_kinds": {
+    "Alocal": 217,
+    "Aprop": 216,
+    "Aprop_grown": 216,
+    "Ashared": 219,
+    "Dlocal": 282,
+    "Dprop": 286,
+    "Dprop_grown": 286,
+    "Dshared": 287,
+    "F": 289,
+    "M": 107,
+    "S": 1,
+    "Sprop": 1,
+    "mu": 120,
+    "sigma": 111
+   },
+   "order_kinds": {
+    "sigma": 111,
+    "mu": 120
+   },
+   "pin_kinds": {
+    "sigma": 111
+   },
+   "nnz": 15267,
+   "rowlog": true,
+   "rows_by_phase": {
+    "forward": 675,
+    "prop_grown": 6267,
+    "shared": 120,
+    "prop": 113,
+    "local": 107
+   },
+   "rows_by_source": {
+    "term": 4356,
+    "bound": 2302,
+    "stream": 8,
+    "none": 616
+   },
+   "rows_by_opkind": {
+    "linear": 1422,
+    "depth_stack": 5,
+    "depth_read": 439,
+    "norm": 624,
+    "grouped": 707,
+    "shortconv": 273,
+    "act": 1234,
+    "reshape": 156,
+    "bias": 54,
+    "gain": 71,
+    "delta_rule": 220,
+    "mul": 840,
+    "scale": 576,
+    "route": 152,
+    "add": 405,
+    "contract": 34,
+    "softmax": 23,
+    "attend": 34,
+    "depth_push": 13
+   },
+   "pieces": 107
+  },
+  {
+   "axis": "{'experts': Fraction(1, 1), 'width': Fraction(1, 1)}",
+   "rows": 7282,
+   "vars": 2638,
+   "order": 231,
+   "stages": 120,
+   "pins": 111,
+   "pins_in_order": 111,
+   "plain": 0,
+   "groups": 107,
+   "alts": 214,
+   "var_kinds": {
+    "Alocal": 217,
+    "Aprop": 216,
+    "Aprop_grown": 216,
+    "Ashared": 219,
+    "Dlocal": 282,
+    "Dprop": 286,
+    "Dprop_grown": 286,
+    "Dshared": 287,
+    "F": 289,
+    "M": 107,
+    "S": 1,
+    "Sprop": 1,
+    "mu": 120,
+    "sigma": 111
+   },
+   "order_kinds": {
+    "sigma": 111,
+    "mu": 120
+   },
+   "pin_kinds": {
+    "sigma": 111
+   },
+   "nnz": 15267,
+   "rowlog": true,
+   "rows_by_phase": {
+    "forward": 675,
+    "prop_grown": 6267,
+    "shared": 120,
+    "prop": 113,
+    "local": 107
+   },
+   "rows_by_source": {
+    "term": 4356,
+    "bound": 2302,
+    "stream": 8,
+    "none": 616
+   },
+   "rows_by_opkind": {
+    "linear": 1422,
+    "depth_stack": 5,
+    "depth_read": 439,
+    "norm": 624,
+    "grouped": 707,
+    "shortconv": 273,
+    "act": 1234,
+    "reshape": 156,
+    "bias": 54,
+    "gain": 71,
+    "delta_rule": 220,
+    "mul": 840,
+    "scale": 576,
+    "route": 152,
+    "add": 405,
+    "contract": 34,
+    "softmax": 23,
+    "attend": 34,
+    "depth_push": 13
+   },
+   "pieces": 107
+  },
+  {
+   "axis": "{'granularity': Fraction(1, 1), 'width': Fraction(1, 1)}",
+   "rows": 7282,
+   "vars": 2638,
+   "order": 231,
+   "stages": 120,
+   "pins": 111,
+   "pins_in_order": 111,
+   "plain": 0,
+   "groups": 107,
+   "alts": 214,
+   "var_kinds": {
+    "Alocal": 217,
+    "Aprop": 216,
+    "Aprop_grown": 216,
+    "Ashared": 219,
+    "Dlocal": 282,
+    "Dprop": 286,
+    "Dprop_grown": 286,
+    "Dshared": 287,
+    "F": 289,
+    "M": 107,
+    "S": 1,
+    "Sprop": 1,
+    "mu": 120,
+    "sigma": 111
+   },
+   "order_kinds": {
+    "sigma": 111,
+    "mu": 120
+   },
+   "pin_kinds": {
+    "sigma": 111
+   },
+   "nnz": 15267,
+   "rowlog": true,
+   "rows_by_phase": {
+    "forward": 675,
+    "prop_grown": 6267,
+    "shared": 120,
+    "prop": 113,
+    "local": 107
+   },
+   "rows_by_source": {
+    "term": 4356,
+    "bound": 2302,
+    "stream": 8,
+    "none": 616
+   },
+   "rows_by_opkind": {
+    "linear": 1422,
+    "depth_stack": 5,
+    "depth_read": 439,
+    "norm": 624,
+    "grouped": 707,
+    "shortconv": 273,
+    "act": 1234,
+    "reshape": 156,
+    "bias": 54,
+    "gain": 71,
+    "delta_rule": 220,
+    "mul": 840,
+    "scale": 576,
+    "route": 152,
+    "add": 405,
+    "contract": 34,
+    "softmax": 23,
+    "attend": 34,
+    "depth_push": 13
+   },
+   "pieces": 107
+  }
+ ],
+ "final_log_fixed_point": false,
+ "rowlog_builds": 8,
+ "certification": [
+  "solves=10",
+  "stages=0",
+  "searches=10",
+  "weighted=10"
+ ],
+ "stated_n": 77,
+ "stated_distinct_names": 77,
+ "stated_by_checked": {
+  "None": 77
+ },
+ "param_stated": {
+  "params": 120,
+  "total": 2636,
+  "distinct": 38,
+  "per_param": {
+   "min": 10,
+   "max": 26
+  },
+  "not_in_stated": []
+ },
+ "claims_read_n": 64,
+ "unresolved": [
+  "blocks.0.layers.0.moe.w_in: its sign update's RMS operator norm outgrows its tested gain (claims.NORMALIZED_UPDATE_OPERATOR's floor), so `grown-map near identity` at that gain is false and the stream's grown-map response is not certified",
+  "blocks.0.layers.0.moe.w_gate: its sign update's RMS operator norm outgrows its tested gain (claims.NORMALIZED_UPDATE_OPERATOR's floor), so `grown-map near identity` at that gain is false and the stream's grown-map response is not certified",
+  "blocks.0.layers.1.moe.w_in: its sign update's RMS operator norm outgrows its tested gain (claims.NORMALIZED_UPDATE_OPERATOR's floor), so `grown-map near identity` at that gain is false and the stream's grown-map response is not certified",
+  "blocks.0.layers.1.moe.w_gate: its sign update's RMS operator norm outgrows its tested gain (claims.NORMALIZED_UPDATE_OPERATOR's floor), so `grown-map near identity` at that gain is false and the stream's grown-map response is not certified",
+  "blocks.0.layers.2.moe.w_in: its sign update's RMS operator norm outgrows its tested gain (claims.NORMALIZED_UPDATE_OPERATOR's floor), so `grown-map near identity` at that gain is false and the stream's grown-map response is not certified",
+  "blocks.0.layers.2.moe.w_gate: its sign update's RMS operator norm outgrows its tested gain (claims.NORMALIZED_UPDATE_OPERATOR's floor), so `grown-map near identity` at that gain is false and the stream's grown-map response is not certified",
+  "blocks.0.layers.3.moe.w_in: its sign update's RMS operator norm outgrows its tested gain (claims.NORMALIZED_UPDATE_OPERATOR's floor), so `grown-map near identity` at that gain is false and the stream's grown-map response is not certified",
+  "blocks.0.layers.3.moe.w_gate: its sign update's RMS operator norm outgrows its tested gain (claims.NORMALIZED_UPDATE_OPERATOR's floor), so `grown-map near identity` at that gain is false and the stream's grown-map response is not certified",
+  "degenerate: norm blocks.0.layers.0.norm1.weight reads its input depth_read below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
+  "degenerate: norm blocks.0.layers.0.norm2.weight reads its input depth_read_1 below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
+  "degenerate: norm blocks.0.layers.1.norm1.weight reads its input depth_read_2 below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
+  "degenerate: norm blocks.0.layers.1.norm2.weight reads its input depth_read_3 below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
+  "degenerate: norm blocks.0.layers.2.norm1.weight reads its input depth_read_4 below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
+  "degenerate: norm blocks.0.layers.2.norm2.weight reads its input depth_read_5 below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
+  "degenerate: norm blocks.0.layers.3.norm1.weight reads its input depth_read_6 below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
+  "degenerate: norm blocks.0.layers.3.norm2.weight reads its input depth_read_7 below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
+  "degenerate: norm norm.weight reads its input depth_read_8 below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there"
+ ],
+ "coupled": {
+  "mu[blocks.0.layers.0.moe.w_out]": "Verdict(kind=<Checked.CERTIFIED: 'certified on the cone'>, owners=('blocks.0.layers.0.moe.w_out',), reason='certified for fixed-support component (granularity, width), desiderata checked on its axes a",
+  "mu[blocks.0.layers.1.moe.w_out]": "Verdict(kind=<Checked.CERTIFIED: 'certified on the cone'>, owners=('blocks.0.layers.1.moe.w_out',), reason='certified for fixed-support component (granularity, width), desiderata checked on its axes a",
+  "mu[blocks.0.layers.2.moe.w_out]": "Verdict(kind=<Checked.CERTIFIED: 'certified on the cone'>, owners=('blocks.0.layers.2.moe.w_out',), reason='certified for fixed-support component (granularity, width), desiderata checked on its axes a",
+  "mu[blocks.0.layers.3.moe.w_out]": "Verdict(kind=<Checked.CERTIFIED: 'certified on the cone'>, owners=('blocks.0.layers.3.moe.w_out',), reason='certified for fixed-support component (granularity, width), desiderata checked on its axes a"
+ },
+ "d_enforced": "{}",
+ "d_coupled_unmet": 0,
+ "d_desiderata_conflicts": 0,
+ "d_exchanges": 0,
+ "d_unsettled": 0,
+ "d_decided": 14,
+ "d_held": 3,
+ "d_pruning": "Pruning(before=(Desideratum(family='non_lazy', alternatives=(-1*mu[embed.weight] + sigma[embed.weight],), why=\"embed.weight's own change is not below its init scale\", frozen=False), Desideratum(family='non_lazy', alternatives=(n^-1 + -1*mu[blocks.0.layers.0.q_mixer],), why=\"depth_read's own change i",
+ "pruning": {
+  "before": 377,
+  "after": 353,
+  "steps": 304,
+  "before_alts": 2014,
+  "after_alts": 1682
+ },
+ "envelope_params": 4,
+ "parameterize_s": 0.24,
+ "rules": 120,
+ "counts": "0 proved, 0 derived, 831 stated, 0 conformance-failed, 0 undetermined",
+ "coefficients": 831,
+ "coeff_by_field": {
+  "multiplier": 120,
+  "init_std": 111,
+  "lr": 120,
+  "eps": 120,
+  "weight_decay": 120,
+  "one_minus_beta1": 120,
+  "one_minus_beta2": 120
+ },
+ "coeff_by_field_level": {
+  "multiplier/stated": 120,
+  "init_std/stated": 111,
+  "lr/stated": 120,
+  "eps/stated": 120,
+  "weight_decay/stated": 120,
+  "one_minus_beta1/stated": 120,
+  "one_minus_beta2/stated": 120
+ },
+ "stated_per_coeff": {
+  "91": 831
+ },
+ "uncredited_per_coeff": {
+  "60": 831
+ },
+ "issues_per_coeff": {
+  "17": 831
+ },
+ "rule_assumes": {
+  "total": 4216,
+  "distinct": [
+   "aligned members",
+   "asserted duration exponent",
+   "attained change not cancelled",
+   "attained step magnitude",
+   "backward alignment",
+   "balanced exposure",
+   "beta clock kept",
+   "boundary avoidance",
+   "bounded radial share",
+   "bounded radial share beyond the sample",
+   "coefficient-gradient independence",
+   "conditionally Gaussian update coherence",
+   "decay equilibrium",
+   "decay step stationarity",
+   "declared P_eff",
+   "dense gradient support",
+   "dense gradient support beyond the sample",
+   "eps below the trained gradient",
+   "filtered step RMS",
+   "grown update operator: decay",
+   "grown update operator: sign",
+   "iid Gaussian innovations, frozen parameter",
+   "inits held on joint rays",
+   "iso-horizon training dynamics",
+   "key-count score rate",
+   "linear step-diffusion response",
+   "moving-beta step bound",
+   "multiplier scale bounds",
+   "norm eps dominance",
+   "norm eps dominance beyond the sample",
+   "onset eps under the batch law",
+   "optimizer memory class",
+   "per-axis product kept",
+   "per-block grown action",
+   "previous-solve fixed point",
+   "product change moments",
+   "product scale coefficient",
+   "query update as a readout",
+   "random backward independence",
+   "routed member selected every step",
+   "slow-memory OU limit",
+   "spread routing weights",
+   "summed backward noncancellation",
+   "tested-use noncancellation",
+   "trained random backward independence",
+   "two-moment dominance",
+   "two-scale selection",
+   "uncorrelated copy gradients",
+   "uniform ids",
+   "uniform terminal-risk transfer",
+   "use-sum noncancellation",
+   "use-sum noncancellation beyond the sample"
+  ],
+  "not_in_d_stated": [
+   "asserted duration exponent",
+   "beta clock kept",
+   "decay equilibrium",
+   "decay step stationarity",
+   "filtered step RMS",
+   "iid Gaussian innovations, frozen parameter",
+   "iso-horizon training dynamics",
+   "linear step-diffusion response",
+   "moving-beta step bound",
+   "onset eps under the batch law",
+   "optimizer memory class",
+   "slow-memory OU limit",
+   "two-moment dominance",
+   "uniform terminal-risk transfer"
+  ]
+ },
+ "name_reads": 75621,
+ "literal_one_multipliers": 120,
+ "sample_rule": {
+  "embed.weight": {
+   "multiplier": "1",
+   "init_std": "1",
+   "lr": "B^(1/2) D^(-1/2)",
+   "eps": "B^(-1/2) n^-1",
+   "weight_decay": "B^(1/2) D^(-1/2)",
+   "one_minus_beta1": "B D^-1",
+   "one_minus_beta2": "B D^-1"
+  },
+  "blocks.0.layers.0.q_mixer": {
+   "multiplier": "1",
+   "lr": "B^(1/2) D^(-1/2) n^-1",
+   "eps": "B^(-1/2) L^(-1/2) n^(-1/2)",
+   "weight_decay": "B^(1/2) D^(-1/2) n",
+   "one_minus_beta1": "B D^-1",
+   "one_minus_beta2": "B D^-1"
+  },
+  "blocks.0.layers.0.norm1.weight": {
+   "multiplier": "1",
+   "init_std": "1",
+   "lr": "B^(1/2) D^(-1/2)",
+   "eps": "B^(-1/2) L^-1 n^-1",
+   "weight_decay": "B^(1/2) D^(-1/2)",
+   "one_minus_beta1": "B D^-1",
+   "one_minus_beta2": "B D^-1"
+  }
+ },
+ "rss_final_mb": 1342.5
+}

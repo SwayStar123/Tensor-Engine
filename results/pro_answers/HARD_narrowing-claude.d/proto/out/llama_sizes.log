@@ -1,0 +1,7 @@
+derive s 9.9 axis calls 33 totals {'lexmax': 15, 'lp': 0, 'split': 14} rules 39 stated 38 maxrss GB 1.82
+largest {'axis': 'width', 'variables': 402, 'rows': 834, 'order': 78, 'pinned': 0, 'desiderata': 5, 'disjunctions': 5, 'arms': [2, 2, 2, 2, 2], 'lexmax': 1, 'lps': 0, 'split_nodes': 1, 'sec': 0.082, 'status': 'ok'}
+peak RSS kB 1906156
+
+real	0m14.081s
+user	0m9.114s
+sys	0m4.128s

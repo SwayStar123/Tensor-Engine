@@ -1,0 +1,379 @@
+Gaussian drift seeds | assumptions | consequence | claims/gate_level:<module>x2
+Gaussian gate seeds | assumptions | consequence | claims/gate_level:<module>x5
+Gaussian gradient entries | assumptions |  | compounding:ratchet_drift compounding:flushed_fraction compounding:exponents
+Gaussian response not derived | sde.schedule |  | 
+Gaussian scalar-map sources | scalar_maps |  | provenance:_correlated_operands scalar_maps:<module>
+Gaussian score moment regime | assumptions |  | overlap:overlap p/attend:own_stated
+Gaussian weight entries at init scale | assumptions |  | compounding:update_bias compounding:exponents
+Kahan stall bound | precision/stagnation |  | precision/stagnation:fixes precision/stagnation:stagnation
+LayerNorm uncorrelated coordinates | assumptions | consequence | p/norm:own_stated p/norm:sum_rulex2
+Mehler covariance sandwich | sde._mehler_covariance |  | 
+SR bound at RMS values | precision/rounding |  | claims/precision:<module> precision/rounding:RoundingNoise precision/rounding:variance precision/rounding:rounding_noise
+Sinkhorn leakage over depth | primitives.sinkhorn.Sinkhorn._leakage |  | 
+a shared input's Gram across positions | provenance |  | assumptions:Assumptions p/base:Dependence provenance:_correlated_operands
+activation alignment | assumptions |  | p/delta_rule:<module>[Under] p/delta_rule:_read_sum p/shortconv:<module> p/shortconv:aligned_window p/shortconv:aligned_window[Under] rulelang/__init__:activation_gains rulelang/__init__:activation_gains[Under]
+ademamix slow clock | filter_transforms |  | filter_transforms:<module> filter_transforms:AdEMAMix filter_transforms:own_assumptions
+ademamix slow-moment bound | filter_transforms | special_cases | claims/update_actions:<module> filter_transforms:own_assumptions
+aligned head change | assumptions |  | p/attend:declared_regime_reads
+aligned members | assumptions |  | claims/routing:<module> p/linear:sum_rulex2
+aligned routed product | p/route | consequence | claims/routed_count:<module>x2 p/route:own_stated
+asserted depth coherence | assumptions |  | depth_law:DepthLaw depth_law:depth_factors solve:_stated
+asserted duration exponent | sde.asserted_duration_exponent |  | 
+attained change not cancelled | assumptions.attained_change_uncancelled |  | 
+attained divisors | assumptions.attained_divisors |  | 
+attained step magnitude | assumptions | consequence,special_cases | calculus:column_response calculus:assumptions_for calculus:_entails_attainment calculus:<module> calculus:capture_assumptions claims/step_share:<module>x2 update_norms:<module>
+attainment step undetermined | onset |  | onset:fixed_point onset:rests_on_alignment onset:alignment_paramsx2 onset:_alignmentx2 onset:gradient_rests onset:orders onset:_ordersx2 tp/compare:copy_deviation_rows tp/compare:<module> tp/compare:_alignment_notex3 tp/compare:_transientx2 tp/compare:_first_steps tp/compare:_nondegeneracy
+attainment unknown: recurrence refused | onset |  | onset:alignment_paramsx2 onset:gradient_restsx2
+auxiliary selector objective | assumptions |  | solve:_auxiliary_loss_premises[decide]x3 solve:_auxiliary_loss_premisesx2
+backward CLT constant | assumptions |  | p/linear:backward
+backward alignment | assumptions |  | claims/linear:<module> p/linear:transposed_gains[Under] p/shortconv:<module>[Under]
+balanced exposure | assumptions | consequence | calculus:_outer_productsx2 p/keymask:Keymask p/route:Route p/route:support_stated p/route:selection_crossoversx2 torch_routing:AuxFreeBias torch_routing:QuantileBalancing
+balanced_position_sum | update_norms |  | claims/update_norms:<module>x2 update_norms:Balanced update_norms:assumes
+batch-coupled statistics | assumptions |  | p/base:coupled_examplesx2 sde:parameter_schedulesx2
+batch-noise entry scale | precision/rounding |  | precision/rounding:rounding_noise
+beta clock kept | sde | consequence | claims/filter_kernels:<module>x2 claims/schedules:<module> sde:schedule
+bitwise copies | assumptions |  | copies:computed copies:exact_copies linting:_seeded onset:check provenance:read_apart
+block_moments_comparable | update_norms |  | update_norms:PostSecondMoment update_norms:own_assumptions
+boundary avoidance | assumptions |  | p/base:margin_reads p/route:upstream_statedx3 p/route:own_stated
+bounded centred share | assumptions |  | p/norm:own_stated
+bounded data entries at … | assumptions.bounded_data |  | 
+bounded input range at … | assumptions.bounded_input_range |  | 
+bounded partial sums | assumptions |  | precision/accumulation:<module> precision/accumulation:breaks precision/accumulation:_errorx2
+bounded radial share | assumptions | check,remainder | p/base:tangential_fraction p/norm:Norm p/norm:own_stated validate:bounded_radial_sharex2
+bounded radial share beyond the sample | assumptions |  | assumptions:<module>
+bounded sinkhorn logits | p/sinkhorn | consequence | p/sinkhorn:_copy_defect p/sinkhorn:Sinkhorn p/sinkhorn:capture_stated
+broadcast gradient mean at … | solve._broadcast_param_stated |  | 
+built gradients are first order | assumptions |  | step_damping:_damping
+built read coherence | assumptions |  | solve:_stated solve:_built_repeated_reads
+built shares bounded | assumptions |  | assumptions:Checked assumptions:<module>
+canonical built part | claims/trained_rules |  | claims/trained_rules:<module>
+capped_rank_gradient | calculus | gradient_rank | calculus:flat_rank_premisex2 calculus:declared_rankx2
+centred fixed-memory response law | sde | consequence | claims/schedules:<module> sde:_readout_response sde:schedulex2
+centred response with nonzero susceptibility | sde |  | claims/adam_sde:<module> claims/filter_witnesses:<module> sde:schedule
+centred stationary response | sde.schedule |  | 
+centred-gradient remainder dominance | capture |  | capture:_capture
+clip_as_multiplier | update_norms | consequence | claims/update_norms:<module> score_clip:<module> score_clip:ScoreClip update_norms:score_clip_factors
+coefficient-gradient independence | assumptions | consequence | assumptions:<module> p/attend:Attend[Under] p/depth_read:<module> p/hyper_residual:coefficient_gradient[Under] p/mix:Mix[Under] p/mix:unattained_inputs p/route:<module>[Under]
+coherent averages | provenance | consequence | assumptions:Assumptions p/attend:Attend p/delta_rule:<module> p/pool:Pool p/route:<module> provenance:<module> provenance:Correlated provenance:coherent_averages rulelang/__init__:<module> rules:average_coherence solve:_stated
+coherent copies at … | provenance.coherent_copies_stated |  | 
+common part of copy sum at … | solve._copy_stated |  | 
+concat parts as one law | p/concat |  | p/concat:_features_first_step
+conditionally Gaussian update coherence | assumptions | consequence,special_cases | calculus:<module> calculus:assumes claims/sign_stein:<module>x4 claims/updates:<module> probes:effective_positions
+constant-key rows unconfirmed | p/softmax |  | p/softmax:unconfirmed
+contracted concat axis | assumptions |  | p/concat:upstream_statedx2
+contraction forward moments | assumptions | consequence | p/contract:own_stated
+contraction forward product law | assumptions | consequence | p/contract:_distinct_sources p/contract:own_stated p/contract:certificates
+copy deviation | copies |  | p/base:copy_backward solve:_stated
+correlated operands do not cancel | provenance |  | provenance:noncancellingx2
+cotangent mean share | capture |  | capture:_capture
+coupled L2 force balance | sde |  | sde:schedule
+coupled rules sampled | assumptions |  | assumptions:Checked assumptions:<module>
+crossed-fan inits held | assumptions |  | assumptions:Checked solve:_derive_stepped[decide]
+crossover cycle rate | crossover |  | crossover:<module> crossover:Reach crossover:reach solve:_reachx2 solve:_hop_rates
+crossover path mix | crossover |  | claims/gate_level:<module> crossover:<module> crossover:mixed crossover:lawx2 crossover:reach
+crossover probe | crossover |  | crossover:reach solve:_reachx2
+damped normalisation floor | capture | consequence,special_cases | capture:_capturex4 capture:certificates claims/step_share:<module>
+damping_above_roundoff | calculus | gradient_rank,rank_floor | calculus:<module> calculus:assumes calculus:_flat calculus:first_step
+data law | assumptions.DataLaw.statements |  | 
+decay equilibrium | assumptions | consequence,special_cases | calculus:weight_decay claims/decay:<module>x5 claims/schedules:<module>x2 parameterization:_rendered
+decay equilibrium on a scale-invariant weight | assumptions |  | calculus:weight_decay claims/decay:<module> claims/schedules:<module> parameterization:_rendered[decide]
+decay step stationarity | assumptions |  | claims/schedules:<module> parameterization:_rendered
+declared P_eff | assumptions.declared_positions |  | 
+declared Sinkhorn iteration growth | primitives.sinkhorn._copy_defect |  | 
+declared fixed-memory response exponents | sde.schedule |  | 
+declared momentum filter | calculus |  | sde:schedule
+declared transform response | sde |  | sde:schedule
+degenerate eigenbasis | calculus | gradient_rank | calculus:assumes
+delta-rule output rows | assumptions |  | p/delta_rule:radial_inputs p/norm:_tail_guard
+dense gradient support | assumptions | check,remainder | param_geometry:support_premisesx2 validate:dense_gradient_supportx2
+dense gradient support beyond the sample | assumptions |  | assumptions:<module> validate:dense_gradient_support
+dense input law | step_constants.StepConstants.stated.inpu |  | 
+dense rank-one factor | update_norms | consequence,gradient_rank | update_norms:assumes
+depth coherence policy | assumptions | special_cases | assumptions:Assumptions claims/core:<module> claims/depth_ray:<module>x4 claims/trained_deep:<module> claims/trained_stack:<module>x6 rules:depth_coherence solve:_stated
+depth cone geometry | capture | consequence | capture:certificates claims/capture:<module>
+depth residual-support share | capture |  | capture:certificates
+depth stack early reads | p/depth_stack |  | p/depth_read:upstream_statedx2 p/depth_stack:<module> p/depth_stack:earliest_gradient solve:profiled_reads
+depth-free stream makeup | depth_law |  | depth_law:<module> depth_law:DepthFactor depth_law:DepthLaw depth_law:depth_factors
+depth-tied blocks | solve._tied_stated |  | 
+dictionary frame gap | capture | consequence | capture:_capture capture:certificates
+diffuse input law | capture |  | capture:_capturex2
+diluted reads do not saturate | provenance |  | provenance:product_coherence solve:_diluted_readsx2
+displacement read at the parameter's data | sde |  | sde:schedule
+dominant weight part | precision/stagnation |  | precision/lint:_stagnation precision/stagnation:stagnation
+drawn first step | step_constants |  | step_constants:_gradient_drawx2
+effective memory | p/delta_rule | consequence | claims/recurrence:<module>x2 p/delta_rule:<module> p/delta_rule:effective_memory p/delta_rule:DeltaRule p/delta_rule:own_stated p/delta_rule:_decay_issues
+eigenbasis_diagonal_gradient | calculus | gradient_rank | calculus:assumesx3 calculus:_flat
+entry_moments_spread | update_norms |  | update_norms:PostSecondMoment update_norms:own_assumptions
+entry_reweight_aligned | update_norms |  | update_norms:PostSecondMoment update_norms:own_assumptions
+eps below the trained gradient | assumptions |  | solve:derive_uncertified
+eps-damped onset | assumptions |  | calculus:first_step solve:size_eps solve:_state_eps_damped solve:eps_sized_for solve:eps_mismatch
+erasure channel coupling | p/delta_rule |  | p/delta_rule:own_stated p/delta_rule:predict
+exact cancellation | assumptions |  | linting:dead liveness:<module> onset:<module> solve:derive_uncertified structural:<module> tp/compare:_first_stepsx3 validate:_proof
+exact polar factor monotone | newton_schulz.POLAR_MONOTONICITY |  | 
+exact polar unit spectrum | newton_schulz |  | newton_schulz:<module>
+exact zero products | assumptions |  | calculus:steps_at_zero_gradient onset:checkx2 solve:<module> solve:derive_uncertified structural:<module>
+exchange execution arithmetic | assumptions |  | exchange:certifyx2 parameterization:_rendered
+exchange midpoint | solve._order_choices.fix |  | 
+expert contrast | assumptions |  | p/route:decided[decide]
+factored second moment tracks g^2 | calculus |  | calculus:assumption calculus:Elementwise
+factorised rate split | assumptions |  | cross_arch:<module> cross_arch:architecture_part
+fast-state diffusion limit | sde |  | sde:schedule
+feature softmax logit law | p/feature_softmax |  | p/feature_softmax:<module> p/feature_softmax:first_step
+feature-reduction init mean | p/feature_reduce | consequence | p/feature_reduce:own_stated
+feature-reduction trained-change coherence | p/feature_reduce | consequence | p/feature_reduce:FeatureReduce
+filtered step RMS | sde | consequence | claims/filter_kernels:<module>x2 sde:_averaging sde:schedule
+finite Sinkhorn mixing | primitives.sinkhorn.Sinkhorn.mixing_boun |  | 
+finite Sinkhorn mixing with eps | primitives.sinkhorn.Sinkhorn.mixing_boun |  | 
+first-moment forgetting condition | sde |  | sde:schedule
+first-order change | p/delta_rule |  | p/delta_rule:DeltaRule
+first-step betas | step_constants.StepConstants.stated |  | 
+first-step coherence ratios | assumptions | consequence | step_constants:stated
+fixed norm group entries | assumptions |  | p/norm:upstream_stated p/norm:backward_entries
+fixed-count router update | assumptions |  | p/route:_update_stated
+fixed-eps particles | assumptions |  | p/norm:_tail_guardx2 tp/kappa:<module> tp/kappa:FirstStep tp/kappa:_doubling tp/kappa:_groupx2 tp/kappa:ratio
+fixed-memory offset condition | sde._fixed_offset_assumption |  | 
+fixed-memory stationary response | sde |  | claims/filter_states:<module> sde:schedulex2
+flat_gradient_spectrum | calculus | consequence,gradient_rank | calculus:assumes
+fresh masks | p/dropout | consequence | p/dropout:Dropout
+full_rank_gradient | calculus | gradient_rank | calculus:flat_rank_premisex2 calculus:crossovers_at calculus:full_rank_readingx4 calculus:counts_declared calculus:declared_rankx2 calculus:full_rank_premisex2 calculus:assumesx3 calculus:rank_readingx2 update_norms:<module> update_norms:assumes
+gaussian backward law | assumptions |  | step_constants:gaussian_read
+gaussian entries | assumptions |  | precision/range:<module> precision/range:stored_tensors precision/rounding:variance precision/rounding:rounding_noise precision/stagnation:unchanged_fraction precision/stagnation:stagnation
+gaussian_rotated_gradient | gradient_spectrum | gradient_rank | calculus:Rotated calculus:assumes gradient_spectrum:<module>
+gradient independence | assumptions | consequence | claims/attention:<module>x2
+gradient-cut parameter | assumptions |  | solve:_derive_stepped[decide] solve:unstepped_graphx2
+gradient-free slice | parts |  | parts:row_block_steps
+gradient-linear step onset | assumptions |  | solve:_peak_onset solve:_peak_sized_steps[decide]
+grown response unchecked | solve._grown_response_unchecked |  | 
+grown update operator | assumptions |  | solve:_decide_grown_operators[decide]x2
+grown update operator: decay | assumptions |  | solve:_descriptor_operators
+grown update operator: fractional coherence | assumptions | special_cases | rules:grown_operator
+grown update operator: independent | assumptions | special_cases | rules:grown_operator
+grown update operator: retraction | assumptions |  | solve:_descriptor_operators[decide] solve:_descriptor_operators
+grown update operator: sign | assumptions | special_cases | rules:grown_operator
+grown-map attainment | assumptions |  | bounds:<module> bounds:_depth_sums nondegeneracy:_classify solve:_stated
+grown-map near identity | assumptions | consequence,special_cases | claims/grown_map:<module>x4 rules:grown_operator solve:_grown_maps solve:_stated solve:_near_identity_checks
+head-averaged scores | assumptions |  | claims/head_scores:<module>x2 p/attend:_grows_apart p/attend:own_stated
+hybrid two-moment limit | sde |  | claims/filter_states:<module> sde:schedule
+iid Gaussian innovations, frozen parameter | sde._gaussian_response_assumption |  | 
+in-batch scores | assumptions |  | frontend:batch_scoresx3 sde:parameter_schedulesx2
+independent contraction rows | p/contract |  | p/contract:backward p/contract:_require_independent_rows
+independent data coordinates | provenance |  | provenance:feature_mean provenance:position_mean provenance:_symmetric provenance:_correlated_operandsx2
+independent scan inputs | p/delta_rule |  | p/delta_rule:independent_inputs p/delta_rule:own_stated p/delta_rule:predict
+independent score rows | p/softmax |  | p/pool:<module> p/pool:first_step p/sink_softmax:<module> p/softmax:ScoreRowsx2 p/softmax:first_step_visibility provenance:<module>
+independent sign-symmetric innovations | sde._fixed_offset_assumption |  | 
+independent summed coordinates | tp/program |  | tp/program:read_independentx2
+independent tokens and targets | assumptions |  | assumptions:statements
+init stream/branch orthogonality | assumptions |  | claims/positivity:<module>
+inits held on joint rays | solve._held_inits |  | 
+input feature map | frontend._Builder.feature_input |  | 
+input law override | step_constants.StepConstants.stated.inpu |  | 
+input set drift | calculus | gradient_rank | calculus:statedx2 input_set:drifting
+input-proportional consumer update | assumptions |  | assumptions:<module> p/concat:Concat p/concat:upstream_stated solve:_column_blocks_unread solve:_unequal_concatx2 solve:_concat_consumersx3 solve:_concat_consumers[decide]
+instantaneous second moment | precision/range |  | precision/range:stored_tensors
+integrable normalised read | p/delta_rule |  | p/delta_rule:DeltaRule
+iso-horizon training dynamics | sde |  | sde:schedule
+isotropic gate source | channel_law |  | channel_law:<module> p/delta_rule:_atoms p/delta_rule:own_stated
+joint buffer law | assumptions.buffer_law |  | 
+joint capture independence | assumptions |  | assumptions:Assumptions p/delta_rule:capture_stated p/mul:capture_stated p/pool:capture_stated p/route:capture_stated
+kappa at init | assumptions |  | cross_arch:GroupPart cross_arch:architecture_part tp/kappa:<module>
+kappa limit readout | assumptions |  | assumptions:<module>x2 tp/kappa:<module> tp/kappa:_readout tp/kappa:_radial tp/kappa:_perp tp/kappa:_stepped tp/kappa:_group
+kappa particle bias | assumptions |  | tp/kappa:<module> tp/kappa:_particle tp/kappa:_doubling tp/kappa:_groupx2 tp/kappa:ratio
+kappa sampling normal | assumptions |  | tp/kappa:<module> tp/kappa:_group
+kappa step expansion | assumptions |  | tp/kappa:<module>x2 tp/kappa:_group tp/kappa:ratio
+key-contrast witness | capture |  | capture:_capture
+key-count score rate | assumptions |  | claims/spread_attention:<module>x2 p/base:count_rate_statedx2
+lag lift | calculus | gradient_rank | calculus:lag_response calculus:<module> calculus:RankReading calculus:read_rankx2 calculus:lag_bounds calculus:lag_count calculus:Orthogonal claims/muon_batch:<module> crossover:Crossover sde:parameter_schedules
+latent first-step quadrature | latent |  | latent:valued latent:conditioned step_constants:paired
+linear step-diffusion response | sde |  | claims/schedules:<module> sde:schedule
+loaded table entries | assumptions |  | frontend:<module> frontend:_rms_spread frontend:feature_norm_module frontend:add_loaded_tablex2 p/base:loaded_table_stated p/base:loaded_table_tail
+loss reads every output entry | liveness |  | liveness:<module>
+loss-invariant parameter | assumptions |  | assumptions:<module> onset:invariant_params solve:unstepped_graphx2
+mars approximate correction | filter_transforms |  | filter_transforms:Correctedx2
+mask-independent gradient | p/dropout | consequence | claims/dropout:<module> p/dropout:Dropout
+masked-row effects unconfirmed | p/softmax |  | p/softmax:unconfirmed
+mean loss | precision/range |  | precision/range:stored_tensorsx2
+mean-field ratchet | assumptions |  | compounding:ratchet_path
+mean-field sum | assumptions |  | compounding:accumulation_path
+mean-independent rounding | assumptions |  | precision/accumulation:<module> precision/accumulation:_error
+mixing independent of the writes | p/hyper_residual |  | p/hyper_residual:HyperResidual p/hyper_residual:sum_rulex2
+module init kept | init_law.plan_stated |  | 
+module init redrawn | init_law.plan_stated |  | 
+momentum frame ledger | capture |  | calculus:zero_state_term capture:_persistencex2
+momentum numerator noncancellation | assumptions |  | step_damping:_damping
+moving-beta step bound | assumptions | special_cases | claims/update_actions:<module> sde:clock_bound_record sde:clock_bound_record[decide] sde:horizon_bound_record sde:horizon_bound_record[decide] sde:schedule torch_bridge:param_groups
+multiplier scale bounds | assumptions | consequence | p/gain:Gain p/scale:own_stated p/scale:decided[decide]
+nested built share | assumptions.nested_share |  | 
+newton-schulz quintic not monotone | newton_schulz.QUINTIC_MONOTONICITY |  | 
+nominal shape RMS | assumptions |  | update_norms:own_assumptions
+non-lazy tensors | assumptions.non_lazy_tensors |  | 
+nondegenerate Gaussian innovations | sde |  | sde:_readout_certificate
+nondegenerate reads | assumptions.nondegenerate_reads |  | 
+nonzero long-run covariance | sde._long_run_covariance |  | 
+norm ball clips at most O(1) | norm_ball.ball_effects |  | 
+norm ball inactive | norm_ball.ball_effects |  | 
+norm eps dominance | assumptions | check,remainder | claims/depth_ray:<module> claims/norm:<module>x8 p/depth_read:DepthRead p/norm:Norm p/norm:rescaling p/residual:own_stated solve:eps_crossovers solve:_eps_crossovers solve:_eps_uncertified tp/compare:_past_crossovers tp/program:__init__ validate:norm_eps_dominancex2
+norm eps dominance beyond the sample | assumptions |  | assumptions:<module>
+norm statistic limit | channel_law |  | channel_law:normed p/delta_rule:gate_laws p/delta_rule:own_stated
+norm-gradient susceptibility | sde |  | sde:_readout_certificate
+normal-range storage | precision/rounding |  | precision/rounding:rounding_noise
+normalisation statistic at its mean | p/norm |  | p/norm:backward
+normalisation's profile floor | p/norm |  | p/norm:backward p/norm:_profile_floor
+normalised-stream transport | assumptions | special_cases | claims/depth_ray:<module> claims/stream_transport:<module>x7 p/residual:sum_rulex2 p/residual:own_stated p/residual:issues p/residual:param_stated
+normalised-stream writes uncorrelated | p/residual |  | p/residual:sum_rulex2
+normaliser input tail | assumptions |  | p/norm:_tail_guardx2
+one-sided gradient coefficients | assumptions.one_sided_gradient_coefficie |  | 
+onset eps under the batch law | assumptions |  | parameterization:_rendered
+operand coordinates uncorrelated | provenance |  | provenance:_correlated_operands
+operands read given their shared input | provenance |  | p/base:Dependence provenance:_correlated_operands
+optimizer memory class | sde.schedule |  | 
+order choice unchecked | solve._order_choices.unchecked |  | 
+order selection | solve._order_choices.fix |  | 
+orthogonal init law | init_law.stated |  | 
+orthogonal input-covariance capture | calculus | entails | calculus:uncertified_capture calculus:capture_assumptions claims/capture:<module> solve:derive_uncertified
+orthogonal linear Newton-Schulz branch | newton_schulz | gradient_rank | calculus:Orthogonal newton_schulz:orthogonal_saturated_branch newton_schulz:<module>
+orthogonal mixed terms | p/mix |  | p/mix:Mix p/mix:sum_rule
+orthogonal saturated Newton-Schulz branch | newton_schulz.orthogonal_saturated_branc |  | 
+orthogonal_flat_spectrum | calculus | consequence,gradient_rank | calculus:assumesx2 p/feature_softmax:deviationsx2 p/route:<module> p/route:moe_deviations probes:muon_effective_rank
+own-frame gap | capture | consequence | capture:certificates
+own-row readout | own_rows | consequence | provenance:_correlated_operands
+pair saddle | assumptions |  | seeded:blocks seeded:EscapeScaling seeded:stated
+path curvature | assumptions |  | seeded:blocks seeded:stated
+per-axis product kept | assumptions |  | assumptions:Checked assumptions:<module>
+per-block grown action | assumptions |  | p/linear:routed_grown p/linear:routed_grown[Under]
+per-layer buffers coincide | solve._buffers_coincide |  | 
+per-layer buffers differ | solve._tied_stated |  | 
+per-token positions | assumptions |  | parameterization:_rendered
+polar router rows | assumptions |  | p/linear:_forward_gains[Under]
+pooled first-step law | p/pool |  | p/pool:first_step
+pooled gate energy | p/delta_rule |  | p/delta_rule:own_stated p/delta_rule:predict
+pooled values and logits of one input | p/pool |  | p/pool:first_step
+position-reduction initialization independence and trained-change coherence | p/position_reduce | consequence | claims/absint:<module> p/position_reduce:PositionReduce
+positive input floor at … | assumptions.positive_input_floor |  | 
+positive sinkhorn epsilon transfer | p/sinkhorn |  | p/sinkhorn:own_stated
+post-filter normalisation memory class | calculus |  | calculus:assumptions_for
+prefix-product rows at the first factor's scale | p/scan |  | claims/positivity:<module> p/scan:Scan p/scan:own_stated
+pretrained weights as sources | provenance |  | provenance:_correlated_operands
+previous-solve fixed point | assumptions.previous_solve_fixed_point |  | 
+probed effective positions | frontend._probe_effective_positions |  | 
+product change moments | assumptions |  | p/attend:Attend p/contract:Contract p/gain:Gain p/hyper_residual:HyperResidual p/lerp:Lerp p/mix:Mix p/mul:Mul p/pool:Pool p/route:Route
+product scale coefficient | assumptions | summed | backward_scale:<module> backward_scale:reading
+query cross-row correlation unconfirmed | p/softmax |  | p/softmax:unconfirmed
+query update as a readout | p/depth_read |  | claims/depthmix:<module> p/depth_read:<module>x2 p/depth_read:logit_read p/depth_read:DepthRead p/depth_read:sum_rule p/depth_stack:<module>
+random backward independence | assumptions | special_cases,summed,trained | backward_scale:<module> claims/linear:<module>x2 claims/transpose_bounds:<module>x4 init_law:_uncertified
+random depth query | p/depth_read |  | p/depth_push:<module> p/depth_read:<module> p/depth_read:own_stated
+random forward independence | assumptions | consequence | p/linear:own_stated p/linear:certificates
+random reader before a zero gate | assumptions |  | solve:_stated solve:_gated_reads
+rank reading | calculus | gradient_rank | calculus:flat_rank_premise calculus:crossovers_at calculus:read_rank calculus:_outer_productsx2
+rank_one_gradient | calculus | gradient_rank | calculus:assumptions_for calculus:check_rank_onex3 calculus:assumesx3 update_norms:assumesx3
+rare threshold straddles | assumptions | consequence | claims/routing:<module>x3
+re-selection bounded by the held change | p/keymask |  | p/keymask:failed[decide] p/keymask:post_solve_premises[decide]
+re-selection values at tensor scale | p/keymask |  | p/keymask:post_solve_premisesx2
+readout coherence | assumptions.readout_coherence |  | 
+readout coherence, generic constants | assumptions.readout_coherence |  | 
+readout entries | precision/range |  | precision/range:stored_tensors
+regular map of a constant parameter | frontend._Builder.visit_materialized |  | 
+relative step weight scale | relative |  | calculus:weight_decay relative:Relative sde:schedule
+representable second moment | assumptions |  | sde:<module> sde:schedule
+rescaled routed update | assumptions |  | p/route:_rescaled_members p/route:decided[decide]
+resonant base constants | assumptions |  | p/route:own_stated
+rounding position | precision/rounding |  | assumptions:<module> precision/rounding:expected_variance precision/rounding:variance precision/rounding:rounding_noise seeded:stated
+route crossing | assumptions |  | p/route:decided[decide]
+route margin | assumptions | consequence | assumptions:Assumptions claims/route_flips:<module> p/route:own_stated
+routed member selected every step | assumptions |  | calculus:<module>x2 calculus:statedx2 p/route:support_stated p/route:selection_crossoversx3
+routed sign coherence | assumptions |  | rules:tested_use_stated
+router's own descent | assumptions | consequence,entails | claims/routing:<module> p/route:own_stated
+router's own maximality | assumptions |  | p/route:own_stated
+row-block Newton-Schulz saturation | newton_schulz |  | parts:_spanned
+row-block spectra comparable | parts |  | parts:row_block_steps
+row-block step unchecked | parts.row_block_steps |  | 
+row-space share | capture | rise | capture:_row_space_share capture:_capture
+run depth coherence | depth_law |  | depth_law:<module> depth_law:RunCoherence depth_law:depth_factors
+run within its declared steps | assumptions |  | sde:<module> sde:horizon_bound_record sde:schedule
+scan gradient independence | p/delta_rule |  | claims/composition:<module> claims/core:<module> claims/elementwise:<module> claims/positivity:<module> claims/rule_bundles:<module>x4 claims/rulecheck:<module>x2 claims/steps:<module>x3 p/delta_rule:_gradient[Under] p/delta_rule:_paths[Under]
+score remainder | assumptions | consequence | claims/attention_scale:<module>x2 claims/positivity:<module> claims/rulecheck:<module> claims/trained_attention:<module> p/attend:own_stated
+second-moment blocks are dense | calculus |  | calculus:assumption calculus:Elementwise
+selected-mean centering | p/route | consequence,rise,special_cases | p/route:_centering p/route:own_stated
+selection bias | p/route | consequence | p/route:own_stated p/route:route
+selection fixed over a step | p/keymask |  | claims/compression:<module> p/keymask:Keymask validate:HeldSelection
+sgd sized by its largest gradient | assumptions |  | solve:_peak_sized_stepsx2 solve:_peak_sized_steps[decide]
+shared batch mean | assumptions |  | p/norm:sum_rulex2
+shared damping tracks the smallest quantity | calculus |  | calculus:assumes calculus:eps sde:_shared_damping sde:schedule update_norms:PostSecondMoment update_norms:own_assumptions
+shift-invariant loss | assumptions |  | onset:invariances onset:loss_invariance
+shifted zero weights | assumptions |  | p/base:released_zeros_stated
+sign monotone | calculus.SIGN_MONOTONICITY |  | 
+sign susceptibility closed form | sde |  | claims/filter_witnesses:<module> claims/post_filter:<module> sde:_readout_certificate
+sign_correlation_map | update_norms |  | update_norms:assumes
+sign_rank_one_step | update_norms |  | update_norms:SignOrthogonal update_norms:assumes update_norms:first_step
+sign_shared_input | update_norms |  | update_norms:assumes update_norms:action_ratio
+sign_term_count | update_norms | gradient_rank | update_norms:SignOrthogonal update_norms:cap update_norms:assumes update_norms:<module>
+sink rows | p/sink_softmax |  | p/sink_softmax:<module> p/sink_softmax:first_step p/sink_softmax:sink_shrink
+sinkhorn first-step quadrature | p/sinkhorn |  | p/sinkhorn:first_stepx2 p/sinkhorn:ExecutedLaw
+slice maximality unchecked | parts.check |  | 
+slow-memory OU limit | sde |  | claims/filter_states:<module> sde:schedule
+spectrum_sized_eps | calculus | consequence | calculus:assumesx2
+spread attention | assumptions | check,remainder | p/attend:Attend p/sink_softmax:<module> p/sink_softmax:SinkSoftmax p/softmax:Softmax validate:<module> validate:spread_attentionx2
+spread attention beyond the sample | assumptions | consequence,special_cases | assumptions:<module> claims/compression:<module> claims/head_scores:<module> claims/rule_bundles:<module> claims/spread_attention:<module>x4
+spread feature softmax | p/feature_softmax |  | p/feature_softmax:<module>x3 p/feature_softmax:FeatureSoftmax
+spread pooling | p/pool | consequence | claims/compression:<module>x2 p/pool:Pool p/pool:sum_rule p/pool:conformance_graph
+spread routing weights | p/route | consequence | p/route:spreadsx2 p/route:sum_rule p/route:decided[decide] p/route:refresh_routed_supportx2
+stationary step RMS | precision/stagnation |  | precision/lint:_stagnation precision/stagnation:stagnation
+steady-state transient propagation | onset |  | onset:_recurrence
+step falling with the gradient | calculus |  | assumptions:<module> calculus:assumptions_for onset:_eps_at
+step independent of the weight | precision/stagnation |  | precision/rounding:<module> precision/rounding:variance precision/rounding:rounding_noise precision/stagnation:unchanged_fraction precision/stagnation:stagnation
+step sized at the init gradient | assumptions |  | onset:_recurrence solve:derive_uncertified solve:derive_uncertified[decide]x2
+stream consensus | p/hyper_residual |  | p/hyper_residual:own_stated
+stream second moments | p/mix |  | p/hyper_residual:first_stepx2 p/mix:mixed_stream p/mix:first_step
+stream-gradient independence | p/hyper_residual |  | p/hyper_residual:HyperResidual[Under]
+streams not read at their start's change | solve._grown_starts_off |  | 
+streams read at their start's change | solve._grown_starts_stated |  | 
+structural depth … | assumptions.structural_depth |  | 
+structured step | assumptions |  | compounding:exponents
+sub-Gaussian input at … | assumptions.subgaussian_input |  | 
+summed backward noncancellation | assumptions |  | assumptions:<module>x3
+summed router update | assumptions |  | p/route:_update_stated
+symmetric activation input | assumptions | consequence | claims/positivity:<module>x2
+symmetric point | solve._solve_rows |  | 
+tangent step: undamped, unit norm, the transform's step size | calculus |  | calculus:Manifold calculus:assumes
+tap independence | p/shortconv |  | p/shortconv:<module>[Under] p/shortconv:sum_rulex2
+tested-use noncancellation | assumptions | special_cases | assumptions:<module> claims/sign_stein:<module>x6 probes:tested_use_noncancellation rules:tested_use_stated
+traced power laws along … | assumptions.traced_power_law |  | 
+trained depth coherence | assumptions |  | assumptions:Assumptions depth_law:DepthLaw solve:_stated
+trained gain reading | assumptions |  | p/attend:sum_rule p/base:<module> p/base:weight_gradient p/base:backward_coherencex2 p/base:product_sumx2 p/base:stream_depth_sums p/contract:<module> p/contract:sum_rule p/delta_rule:_read_sumx2 p/depth_read:sum_rule p/feature_reduce:reduction_sum p/linear:sum_rule p/pool:sum_rule solve:_use_counts
+trained memory alignment | p/delta_rule |  | p/delta_rule:<module>x3 p/delta_rule:_memory_gain p/delta_rule:_memory_gain[Under] p/delta_rule:sum_rulex2
+trained random backward independence | assumptions | summed | assumptions:<module> backward_scale:<module>x2 init_law:_uncertified
+transform response degree | sde.schedule |  | 
+two-moment dominance | sde.TrainingScale.moments |  | 
+two-scale selection | assumptions | consequence | claims/route_flips:<module> p/route:upstream_statedx2
+uncertified input capture | calculus |  | calculus:uncertified_capture calculus:<module> calculus:capture_assumptions
+uncorrelated copy gradients | assumptions | consequence | p/bias:Bias p/depth_read:<module> p/depth_read:DepthRead[pick] p/expand:Expand p/expand:backward p/gain:Gain p/lerp:Lerp p/norm:<module> p/norm:Norm p/residual:Residual p/sink_softmax:SinkSoftmax
+uncorrelated depth sources | p/depth_push |  | p/depth_push:<module> p/depth_push:own_statedx2 p/depth_read:<module>
+uncorrelated members' own changes | p/route | consequence | claims/routing:<module> p/route:own_stated p/route:member_values
+uncorrelated scores | p/delta_rule |  | claims/recurrence:<module> p/delta_rule:<module> p/delta_rule:DeltaRule p/delta_rule:_read_sumx3
+uncorrelated selected members | p/route | consequence | claims/routing:<module> p/route:Route p/route:sum_rulex2
+undrawn init read as a draw | assumptions |  | p/linear:own_stated
+uniform ids | assumptions | check | claims/linear:<module> param_geometry:<module> provenance:<module> rulelang/vocabulary:read_share validate:<module> validate:_lookup_readsx3 validate:uniform_ids
+uniform init law | init_law.stated |  | 
+uniform query realised Gram | p/softmax |  | p/contract:backward p/softmax:uniform_query_traces
+uniform rounding position | assumptions.ROUNDING_POSITION,seeded.ROU |  | 
+uniform terminal-risk transfer | sde |  | parameterization:_rendered
+unit base ratios | assumptions |  | parameterization:<module> parameterization:UnitInit parameterization:unit_statedx2 parameterization:_rendered
+unit crossover constant | crossover |  | crossover:Crossover crossover:stated
+unit lines monotone | calculus.LINE_MONOTONICITY |  | 
+unit loss gradient per coordinate | assumptions |  | p/concat:upstream_stated solve:derive_uncertified
+unit_row_moment | update_norms | entails | update_norms:PostSecondMoment update_norms:own_assumptions
+unreached parameter | assumptions |  | frontend:init_ parameterization:<module> parameterization:Status parameterization:unreached_statedx2 parameterization:parameterize solve:_derive_stepped solve:unstepped_graph
+unsettled built shares | onset._start |  | 
+unsplit routed update | assumptions |  | p/route:<module> p/route:_update_stated
+unsplit router update | assumptions |  | p/route:<module> p/route:decided[decide]
+update clipping changes no exponent | update_norms |  | update_norms:Clippedx3
+update-input alignment | assumptions | consequence | claims/readouts:<module> rules:tested_use_stated
+use positions | assumptions |  | solve:mean_shares solve:_use_positions_statedx2
+use-sum noncancellation | assumptions | check,remainder | counts:positive_count_scale solve:<module> solve:_use_sum_statedx2 validate:<module> validate:use_sum_noncancellationx2
+use-sum noncancellation beyond the sample | assumptions |  | assumptions:<module> rules:param_activation
+validation-only spectra | step_constants.StepConstants.stated |  | 
+value-change coherence | assumptions |  | assumptions:Assumptions claims/positivity:<module> rules:<module> rules:value_change_statedx2
+values-gradient independence | assumptions | consequence | p/attend:Attend[Under] p/mix:Mix[Under]
+vanishing Z-dot | assumptions | consequence,special_cases | p/linear:own_stated p/linear:certificates
+weight binade phase at base | precision/stagnation |  | precision/stagnation:stall_ratio precision/stagnation:stagnation
+write/erasure path noncancellation | p/delta_rule |  | p/delta_rule:own_stated
+writes mean zero over depth | solve._tied_stated |  | 

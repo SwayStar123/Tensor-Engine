@@ -1,0 +1,20 @@
+nominal (engine's Uniqueness.lex) dual system: forms
+   sigma[W_in] = 0 + 1e + 1t   rows [2, 3, 52]
+   mu[W_in] = 0 + 1e + 1t   rows [2, 3]
+   mu[b_in] = 0 + 1t   rows [8, 9]
+   sigma[W_h1] = -1/2 + 1p - 1e - 1t   rows [0, 4, 10, 14, 15]
+   mu[W_h1] = -1 - 1t   rows [8, 12, 17, 18]
+dual system at interior point of box{E,T,U}:
+   sigma[W_in] = 0 + 1p + 1b   rows [0, 1]
+   mu[W_in] = 0 + 1e + 1t   rows [2, 3]
+   mu[b_in] = 0   rows [5, 6]
+   sigma[W_h1] = -1/2 - 1t + 1v   rows [2, 7, 12, 19, 20]
+   mu[W_h1] = -1 - 1t   rows [2, 7, 12, 17, 18]
+nominal theta in cell of interior dual system: True
+control A (row 16 tightened to -2, u=-1): in cell? False | form predicts mu[W_h1] = -1 but row 16 forces <= -2
+control A with u=+1/2 (weakened):          in cell? True
+control B (rows 3,9,13 weakened by 1/2): in cell? True | coefficient of T in sigma[W_h1] form: -1 -> predicted -1
+row 2 weakened by 1/2 (E): in cell? True | coefficient of E in sigma[W_h1]: 0  in mu[W_in]: 1
+AW, held ('P', 'B', 'V') : ['0', '0 + 1*E + 1*T', '0', '-1/2 - 1*T', 'FAIL']
+AW, held ('P', 'B', 'U', 'V') : ['0', '0 + 1*E + 1*T', '0', '-1/2 - 1*T', '-1 - 1*T']
+AW, held ('P', 'B', 'T', 'V') : ['0', '0 + 1*E', '0', '-1/2', 'FAIL']

@@ -1,0 +1,27 @@
+subsets O with the prefix of K stages in one piece (corner test), K=1..5: {1: 16, 2: 16, 3: 16, 4: 8, 5: 4} | disagreements with AW: 0
+one L run, all 9 stages, O = {P,B,E,U}: 11 witness LPs, 10 sample lex solves (9 LPs each), 0.24 s
+   sigma[W_in] = lifted
+   mu[W_in] = 0 + 1*E
+   mu[b_in] = 0
+   sigma[W_h1] = -1/2
+   mu[W_h1] = lifted
+   mu[b_h1] = 0
+   sigma[W_out] = -1
+   mu[W_out] = -1
+   mu[b_out] = 0
+one L run, all 9 stages, FULL box, upper duals sampled at axis: 8 witness LPs, 0.17 s
+   sigma[W_in] = lifted
+   mu[W_in] = 0 + 1*E + 1*T
+   mu[b_in] = 0
+   sigma[W_h1] = lifted
+   mu[W_h1] = FAIL (no affine lower witness on the envelope)
+one L run, all 9 stages, FULL box, upper duals sampled at corners: 12 witness LPs, 0.55 s
+   sigma[W_in] = lifted
+   mu[W_in] = 0 + 1*E + 1*T
+   mu[b_in] = 0
+   sigma[W_h1] = lifted
+   mu[W_h1] = lifted
+   mu[b_h1] = 0
+   sigma[W_out] = -1
+   mu[W_out] = -1
+   mu[b_out] = 0

@@ -1,0 +1,480 @@
+{
+ "model": "mlp",
+ "base_seconds": 0.2,
+ "knobs": {
+  "activation_alignment": "activation_alignment:independent",
+  "gradient_scale": "gradient_scale:init",
+  "value_independence": "value_independence:0",
+  "depth_coherence": "depth_coherence:independent",
+  "capture_joint_law": "capture_joint_law:independent",
+  "structures": "structures:all:aligned"
+ },
+ "gauges": {
+  "mup": {
+   "coefficients": 42,
+   "enumerated": [
+    "activation_alignment",
+    "gradient_scale",
+    "value_independence",
+    "depth_coherence",
+    "capture_joint_law",
+    "structures"
+   ],
+   "worlds": 64,
+   "refused": [],
+   "single_flip_moves": {
+    "activation_alignment": 0,
+    "gradient_scale": 0,
+    "value_independence": 0,
+    "depth_coherence": 0,
+    "capture_joint_law": 0,
+    "structures": 0
+   },
+   "in_some_minimal_support": {
+    "activation_alignment": 0,
+    "gradient_scale": 0,
+    "value_independence": 0,
+    "depth_coherence": 0,
+    "capture_joint_law": 0,
+    "structures": 0
+   },
+   "joint_only": {},
+   "depend_on_none": 42,
+   "non_unique_support": 0,
+   "by_field": {
+    "multiplier": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "init_std": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "lr": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "eps": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "weight_decay": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "one_minus_beta1": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "one_minus_beta2": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    }
+   },
+   "supports": {
+    "W_in.multiplier": [
+     []
+    ],
+    "W_in.init_std": [
+     []
+    ],
+    "W_in.lr": [
+     []
+    ],
+    "W_in.eps": [
+     []
+    ],
+    "W_in.weight_decay": [
+     []
+    ],
+    "W_in.one_minus_beta1": [
+     []
+    ],
+    "W_in.one_minus_beta2": [
+     []
+    ],
+    "b_in.multiplier": [
+     []
+    ],
+    "b_in.init_std": [
+     []
+    ],
+    "b_in.lr": [
+     []
+    ],
+    "b_in.eps": [
+     []
+    ],
+    "b_in.weight_decay": [
+     []
+    ],
+    "b_in.one_minus_beta1": [
+     []
+    ],
+    "b_in.one_minus_beta2": [
+     []
+    ],
+    "W_h1.multiplier": [
+     []
+    ],
+    "W_h1.init_std": [
+     []
+    ],
+    "W_h1.lr": [
+     []
+    ],
+    "W_h1.eps": [
+     []
+    ],
+    "W_h1.weight_decay": [
+     []
+    ],
+    "W_h1.one_minus_beta1": [
+     []
+    ],
+    "W_h1.one_minus_beta2": [
+     []
+    ],
+    "b_h1.multiplier": [
+     []
+    ],
+    "b_h1.init_std": [
+     []
+    ],
+    "b_h1.lr": [
+     []
+    ],
+    "b_h1.eps": [
+     []
+    ],
+    "b_h1.weight_decay": [
+     []
+    ],
+    "b_h1.one_minus_beta1": [
+     []
+    ],
+    "b_h1.one_minus_beta2": [
+     []
+    ],
+    "W_out.multiplier": [
+     []
+    ],
+    "W_out.init_std": [
+     []
+    ],
+    "W_out.lr": [
+     []
+    ],
+    "W_out.eps": [
+     []
+    ],
+    "W_out.weight_decay": [
+     []
+    ],
+    "W_out.one_minus_beta1": [
+     []
+    ],
+    "W_out.one_minus_beta2": [
+     []
+    ],
+    "b_out.multiplier": [
+     []
+    ],
+    "b_out.init_std": [
+     []
+    ],
+    "b_out.lr": [
+     []
+    ],
+    "b_out.eps": [
+     []
+    ],
+    "b_out.weight_decay": [
+     []
+    ],
+    "b_out.one_minus_beta1": [
+     []
+    ],
+    "b_out.one_minus_beta2": [
+     []
+    ]
+   },
+   "seconds": 7.2
+  },
+  "unit": {
+   "coefficients": 42,
+   "enumerated": [
+    "activation_alignment",
+    "gradient_scale",
+    "value_independence",
+    "depth_coherence",
+    "capture_joint_law",
+    "structures"
+   ],
+   "worlds": 64,
+   "refused": [],
+   "single_flip_moves": {
+    "activation_alignment": 0,
+    "gradient_scale": 0,
+    "value_independence": 0,
+    "depth_coherence": 0,
+    "capture_joint_law": 0,
+    "structures": 0
+   },
+   "in_some_minimal_support": {
+    "activation_alignment": 0,
+    "gradient_scale": 0,
+    "value_independence": 0,
+    "depth_coherence": 0,
+    "capture_joint_law": 0,
+    "structures": 0
+   },
+   "joint_only": {},
+   "depend_on_none": 42,
+   "non_unique_support": 0,
+   "by_field": {
+    "multiplier": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "init_std": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "lr": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "eps": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "weight_decay": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "one_minus_beta1": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    },
+    "one_minus_beta2": {
+     "total": 6,
+     "none": 6,
+     "activation_alignment": 0,
+     "gradient_scale": 0,
+     "value_independence": 0,
+     "depth_coherence": 0,
+     "capture_joint_law": 0,
+     "structures": 0
+    }
+   },
+   "supports": {
+    "W_in.multiplier": [
+     []
+    ],
+    "W_in.init_std": [
+     []
+    ],
+    "W_in.lr": [
+     []
+    ],
+    "W_in.eps": [
+     []
+    ],
+    "W_in.weight_decay": [
+     []
+    ],
+    "W_in.one_minus_beta1": [
+     []
+    ],
+    "W_in.one_minus_beta2": [
+     []
+    ],
+    "b_in.multiplier": [
+     []
+    ],
+    "b_in.init_std": [
+     []
+    ],
+    "b_in.lr": [
+     []
+    ],
+    "b_in.eps": [
+     []
+    ],
+    "b_in.weight_decay": [
+     []
+    ],
+    "b_in.one_minus_beta1": [
+     []
+    ],
+    "b_in.one_minus_beta2": [
+     []
+    ],
+    "W_h1.multiplier": [
+     []
+    ],
+    "W_h1.init_std": [
+     []
+    ],
+    "W_h1.lr": [
+     []
+    ],
+    "W_h1.eps": [
+     []
+    ],
+    "W_h1.weight_decay": [
+     []
+    ],
+    "W_h1.one_minus_beta1": [
+     []
+    ],
+    "W_h1.one_minus_beta2": [
+     []
+    ],
+    "b_h1.multiplier": [
+     []
+    ],
+    "b_h1.init_std": [
+     []
+    ],
+    "b_h1.lr": [
+     []
+    ],
+    "b_h1.eps": [
+     []
+    ],
+    "b_h1.weight_decay": [
+     []
+    ],
+    "b_h1.one_minus_beta1": [
+     []
+    ],
+    "b_h1.one_minus_beta2": [
+     []
+    ],
+    "W_out.multiplier": [
+     []
+    ],
+    "W_out.init_std": [
+     []
+    ],
+    "W_out.lr": [
+     []
+    ],
+    "W_out.eps": [
+     []
+    ],
+    "W_out.weight_decay": [
+     []
+    ],
+    "W_out.one_minus_beta1": [
+     []
+    ],
+    "W_out.one_minus_beta2": [
+     []
+    ],
+    "b_out.multiplier": [
+     []
+    ],
+    "b_out.init_std": [
+     []
+    ],
+    "b_out.lr": [
+     []
+    ],
+    "b_out.eps": [
+     []
+    ],
+    "b_out.weight_decay": [
+     []
+    ],
+    "b_out.one_minus_beta1": [
+     []
+    ],
+    "b_out.one_minus_beta2": [
+     []
+    ]
+   },
+   "seconds": 7.1
+  }
+ }
+}

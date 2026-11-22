@@ -1,0 +1,12 @@
+MlpSgd solves 1 derive+certify s 2.8 uniq s 0.0 [(30, 63, 9, 9, 0, False)]
+MlpMuon solves 1 derive+certify s 0.2 uniq s 0.1 [(30, 63, 9, 9, 0, False)]
+MlpPositionsAdam solves 3 derive+certify s 0.4 uniq s 0.1 [(19, 40, 3, 6, 0, False), (19, 40, 3, 6, 0, False), (19, 40, 3, 3, 3, False)]
+PrenormTanhHalfSgd solves 3 derive+certify s 0.4 uniq s 0.1 [(28, 71, 3, 6, 0, True), (28, 70, 3, 6, 0, True), (28, 71, 3, 3, 3, True)]
+TransformerAdam solves 1 derive+certify s 1.4 uniq s 2.0 [(138, 316, 41, 40, 0, True)]
+AttentionScaledAdam solves 3 derive+certify s 0.8 uniq s 0.7 [(59, 126, 17, 17, 1, True), (59, 126, 17, 17, 1, True), (59, 126, 17, 8, 10, True)]
+DeepTransformerAdam solves 3 derive+certify s 1.6 uniq s 1.5 [(132, 318, 30, 15, 14, True), (132, 318, 30, 29, 0, True), (132, 318, 30, 15, 14, True)]
+AdapterPinnedAdam solves 3 derive+certify s 3.3 uniq s 0.1 [(81, 204, 12, 4, 7, False), (81, 204, 12, 4, 7, False), (81, 204, 12, 4, 7, False)]
+
+real	0m16.793s
+user	0m15.753s
+sys	0m0.688s

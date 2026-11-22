@@ -1,0 +1,17 @@
+T1 cell theorem: 1800 (LP, theta) pairs, iff held in all; 1615 inside the cell, 185 outside
+T2 interior-point rule: 384 segments, 309 with collinear values at 5 points; midpoint duals valid on all of those
+sep(i)  AW on field x (order (x)): ['0']
+        basis (0, 1): worst row violation over the box = 1 (>0: leaves its critical region)
+        basis (0, 2): worst row violation over the box = 1 (>0: leaves its critical region)
+sep(ii) AW: ['FAIL']  L: ['lifted', '0']
+sep(iii) L: ['lifted', 'lifted', '1 - 1*t + 1*w[0] - 1*w[1]']  exact z over 9 grid points: ['1']  x: ['-1', '0', '0']
+sep(iv) every grid world feasible with y = 0: True  AW: ['FAIL']  L: ['FAIL']
+H1 a=[1, 2, 3]: partition exists=True; first field over the 2^G corners: ['-1/12', '0'] -> invariant=False
+H1 a=[1, 1, 3]: partition exists=False; first field over the 2^G corners: ['0'] -> invariant=True
+H1 a=[2, 3, 5, 4]: partition exists=True; first field over the 2^G corners: ['-1/28', '0'] -> invariant=False
+H1 a=[1, 2, 4, 9]: partition exists=False; first field over the 2^G corners: ['0'] -> invariant=True
+H1 a=[3, 1, 1, 2, 3]: partition exists=True; first field over the 2^G corners: ['-1/20', '0'] -> invariant=False
+H1 a=[1, 1, 1, 1, 7]: partition exists=False; first field over the 2^G corners: ['0'] -> invariant=True
+H2 tent-chain decoding: every assignment of 3 variables is realised exactly by some theta in [0,1]
+H2 unsat (all 8 clauses): field values over 2049 grid points + the 8 code points: ['0']; lex LP (49 rows, 25 stages) equals the formula at 12 points
+H2 sat (7 clauses): field values over 2049 grid points + the 8 code points: ['-1/2', '-1/4', '0']; lex LP (47 rows, 24 stages) equals the formula at 12 points

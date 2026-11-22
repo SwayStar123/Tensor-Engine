@@ -1,0 +1,580 @@
+{
+ "model": "mlp",
+ "trace_s": 0.04,
+ "rss_after_trace_mb": 244.1,
+ "graph": {
+  "ops": 8,
+  "tensors": 9,
+  "params": 6,
+  "kinds": {
+   "linear": 3,
+   "bias": 3,
+   "act": 2
+  }
+ },
+ "derive_s": 1.24,
+ "rss_after_derive_mb": 262.3,
+ "fn_calls": {
+  "derive_uncertified": 1,
+  "_derive": 1,
+  "_derive_with": 3,
+  "_solve": 9,
+  "_solve_rows": 9,
+  "_build_rows": 8,
+  "_pruned": 16,
+  "exact_dual": 18,
+  "rational_point": 2,
+  "verify_certificate": 2,
+  "_evaluated": 10,
+  "_order_choices": 9,
+  "_check_previous_solve": 3,
+  "_couplings": 1,
+  "_sampled_readers": 1
+ },
+ "fn_seconds": {
+  "exact_dual": 0.0,
+  "rational_point": 0.0,
+  "verify_certificate": 0.0,
+  "lex": 1.07
+ },
+ "lex": {
+  "calls": 2,
+  "stages": 18,
+  "maxrows": 52,
+  "maxvars": 30
+ },
+ "split_nodes": 0,
+ "axis_calls_total": 9,
+ "axis_calls_probing": 0,
+ "axis_calls_by_out": {
+  "ok": 9
+ },
+ "axis_calls_by_axis": {
+  "width": 9
+ },
+ "axis_seconds": 1.07,
+ "axis_calls_agg": {
+  "rows": {
+   "min": 52,
+   "max": 52,
+   "sum": 468
+  },
+  "vars": {
+   "min": 30,
+   "max": 30,
+   "sum": 270
+  },
+  "order": {
+   "min": 9,
+   "max": 9,
+   "sum": 81
+  },
+  "stages": {
+   "min": 9,
+   "max": 9,
+   "sum": 81
+  },
+  "pins": {
+   "min": 0,
+   "max": 0,
+   "sum": 0
+  },
+  "plain": {
+   "min": 0,
+   "max": 0,
+   "sum": 0
+  },
+  "groups": {
+   "min": 0,
+   "max": 0,
+   "sum": 0
+  },
+  "alts": {
+   "min": 0,
+   "max": 0,
+   "sum": 0
+  },
+  "lex": {
+   "min": 0,
+   "max": 1,
+   "sum": 2
+  },
+  "nodes": {
+   "min": 0,
+   "max": 0,
+   "sum": 0
+  }
+ },
+ "axis_calls": [
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 1,
+   "nodes": 0,
+   "out": "ok",
+   "s": 1.063
+  },
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 0,
+   "nodes": 0,
+   "out": "ok",
+   "s": 0.0004
+  },
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 0,
+   "nodes": 0,
+   "out": "ok",
+   "s": 0.0003
+  },
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 1,
+   "nodes": 0,
+   "out": "ok",
+   "s": 0.0029
+  },
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 0,
+   "nodes": 0,
+   "out": "ok",
+   "s": 0.0003
+  },
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 0,
+   "nodes": 0,
+   "out": "ok",
+   "s": 0.0003
+  },
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 0,
+   "nodes": 0,
+   "out": "ok",
+   "s": 0.0001
+  },
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 0,
+   "nodes": 0,
+   "out": "ok",
+   "s": 0.0003
+  },
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 0,
+   "nodes": 0,
+   "out": "ok",
+   "s": 0.0003
+  },
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 1,
+   "nodes": 0,
+   "out": "ok",
+   "s": 0.004
+  },
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 0,
+   "nodes": 0,
+   "out": "ok",
+   "s": 0.0004
+  },
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "probing": false,
+   "certifying": true,
+   "lex": 0,
+   "nodes": 0,
+   "out": "ok",
+   "s": 0.0003
+  }
+ ],
+ "final_solve_calls": [
+  {
+   "axis": "width",
+   "rows": 52,
+   "vars": 30,
+   "order": 9,
+   "stages": 9,
+   "pins": 0,
+   "pins_in_order": 0,
+   "plain": 0,
+   "groups": 0,
+   "alts": 0,
+   "var_kinds": {
+    "Dlocal": 5,
+    "Dshared": 8,
+    "F": 8,
+    "mu": 6,
+    "sigma": 3
+   },
+   "order_kinds": {
+    "sigma": 3,
+    "mu": 6
+   },
+   "pin_kinds": {},
+   "nnz": 93,
+   "rowlog": true,
+   "rows_by_phase": {
+    "forward": 19,
+    "prop_grown": 33
+   },
+   "rows_by_source": {
+    "term": 31,
+    "bound": 21
+   },
+   "rows_by_opkind": {
+    "linear": 20,
+    "bias": 22,
+    "act": 10
+   },
+   "pieces": 0
+  }
+ ],
+ "final_log_fixed_point": false,
+ "rowlog_builds": 8,
+ "certification": [
+  "solves=1",
+  "stages=9",
+  "searches=0",
+  "weighted=1"
+ ],
+ "certificates": [
+  {
+   "kind": "lp",
+   "label": "width",
+   "rows": 52,
+   "n": 30,
+   "steps": 9,
+   "pins": 0,
+   "dual_support": [
+    3,
+    2,
+    2,
+    4,
+    4,
+    2,
+    4,
+    7,
+    2
+   ],
+   "disj": 0,
+   "base_row_count": null
+  }
+ ],
+ "stated_n": 15,
+ "stated_names": [
+  "uniform ids",
+  "tested-use noncancellation",
+  "declared P_eff",
+  "canonical built part",
+  "unit crossover constant",
+  "non-lazy tensors",
+  "trained random backward independence",
+  "backward alignment",
+  "summed backward noncancellation",
+  "random backward independence",
+  "conditionally Gaussian update coherence",
+  "attained step magnitude",
+  "dense gradient support",
+  "dense gradient support beyond the sample",
+  "readout coherence"
+ ],
+ "stated_distinct_names": 15,
+ "stated_by_checked": {
+  "None": 15
+ },
+ "param_stated": {
+  "params": 6,
+  "total": 47,
+  "distinct": 11,
+  "per_param": {
+   "min": 4,
+   "max": 11
+  },
+  "not_in_stated": []
+ },
+ "claims_read_n": 15,
+ "claims_read": [
+  "act_backward",
+  "act_lipschitz",
+  "act_relu_forward",
+  "adam_damping",
+  "adam_step_bound",
+  "add_backward",
+  "add_bound",
+  "add_forward",
+  "broadcast_backward_sum",
+  "linear_backward_random",
+  "linear_init_forward",
+  "linear_lookup",
+  "linear_lookup_rows",
+  "propagation_split",
+  "sign_update_coherence"
+ ],
+ "unresolved": [],
+ "coupled": {},
+ "d_enforced": "{}",
+ "d_coupled_unmet": 0,
+ "d_desiderata_conflicts": 0,
+ "d_exchanges": 0,
+ "d_unsettled": 0,
+ "d_decided": 5,
+ "d_held": 3,
+ "d_pruning": "Pruning(before=(Desideratum(family='non_lazy', alternatives=(-1*mu[W_in] + sigma[W_in],), why=\"W_in's own change is not below its init scale\", frozen=False), Desideratum(family='non_lazy', alternatives=(-1*Dshared[W_in] + F[W_in], F[W_in] + -1*mu[b_in]), why=\"b_in's own change is not below its init ",
+ "pruning": {
+  "before": 11,
+  "after": 8,
+  "steps": 3,
+  "before_alts": 28,
+  "after_alts": 20
+ },
+ "envelope_params": 0,
+ "parameterize_s": 0.0,
+ "rules": 6,
+ "counts": "0 proved, 0 derived, 39 stated, 0 conformance-failed, 0 undetermined",
+ "coefficients": 39,
+ "coeff_by_field": {
+  "multiplier": 6,
+  "init_std": 3,
+  "lr": 6,
+  "eps": 6,
+  "weight_decay": 6,
+  "one_minus_beta1": 6,
+  "one_minus_beta2": 6
+ },
+ "coeff_by_field_level": {
+  "multiplier/stated": 6,
+  "init_std/stated": 3,
+  "lr/stated": 6,
+  "eps/stated": 6,
+  "weight_decay/stated": 6,
+  "one_minus_beta1/stated": 6,
+  "one_minus_beta2/stated": 6
+ },
+ "stated_per_coeff": {
+  "17": 39
+ },
+ "uncredited_per_coeff": {
+  "14": 39
+ },
+ "issues_per_coeff": {
+  "0": 39
+ },
+ "charged_stated_names": [
+  "uniform ids",
+  "tested-use noncancellation",
+  "declared P_eff",
+  "canonical built part",
+  "unit crossover constant",
+  "non-lazy tensors",
+  "trained random backward independence",
+  "backward alignment",
+  "summed backward noncancellation",
+  "random backward independence",
+  "conditionally Gaussian update coherence",
+  "attained step magnitude",
+  "dense gradient support",
+  "dense gradient support beyond the sample",
+  "readout coherence",
+  "decay step stationarity",
+  "decay equilibrium"
+ ],
+ "charged_uncredited": [
+  "act_backward",
+  "act_lipschitz",
+  "act_relu_forward",
+  "adam_damping",
+  "adam_step_bound",
+  "add_forward",
+  "broadcast_backward_sum",
+  "linear_backward_random",
+  "linear_init_forward",
+  "linear_lookup",
+  "linear_lookup_rows",
+  "propagation_split",
+  "sign_update_coherence",
+  "weight_decay_equilibrium"
+ ],
+ "rule_assumes": {
+  "total": 59,
+  "distinct": [
+   "attained step magnitude",
+   "backward alignment",
+   "conditionally Gaussian update coherence",
+   "decay equilibrium",
+   "decay step stationarity",
+   "declared P_eff",
+   "dense gradient support",
+   "dense gradient support beyond the sample",
+   "random backward independence",
+   "summed backward noncancellation",
+   "tested-use noncancellation",
+   "trained random backward independence",
+   "uniform ids"
+  ],
+  "not_in_d_stated": [
+   "decay equilibrium",
+   "decay step stationarity"
+  ]
+ },
+ "name_reads": 663,
+ "literal_one_multipliers": 6,
+ "sample_rule": {
+  "W_in": {
+   "multiplier": "1",
+   "init_std": "1",
+   "lr": "1",
+   "eps": "n^-1",
+   "weight_decay": "1",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  },
+  "b_in": {
+   "multiplier": "1",
+   "lr": "1",
+   "eps": "n^-1",
+   "weight_decay": "1",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  },
+  "W_h1": {
+   "multiplier": "1",
+   "init_std": "n^(-1/2)",
+   "lr": "n^-1",
+   "eps": "n^-1",
+   "weight_decay": "n",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  }
+ },
+ "rss_final_mb": 262.3,
+ "uniqueness_s": 0.12,
+ "uniqueness_type": "UniquenessReport",
+ "uniqueness_fields": [
+  "solves"
+ ],
+ "rss_after_uniq_mb": 263.4
+}

@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "<scratchpad>/nar/anatomy/lexonly.py", line 16, in <module>
+    t = time.perf_counter(); calls = sc.capture(lambda: derive_for(tr.graph, ADAM)); R["capture_s"] = round(time.perf_counter() - t, 1)
+                                     ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/claims/solver_certificates.py", line 73, in capture
+    raise ValueError(f"cannot capture final desiderata: variables absent from solver call: {names}")
+ValueError: cannot capture final desiderata: variables absent from solver call: Dshared[dec.0.attn.hc.fn.weight], Dshared[dec.0.moe.hc.fn.weight], Dshared[enc.0.attn.hc.fn.weight], Dshared[enc.0.moe.hc.fn.weight], F[dec.0.attn.hc.fn.weight], F[dec.0.moe.hc.fn.weight], F[enc.0.moe.hc.fn.weight], mu[dec.0.attn.hc.fn.weight], mu[dec.0.moe.hc.fn.weight], mu[enc.0.attn.hc.fn.weight], mu[enc.0.moe.hc.fn.weight], sigma[dec.0.attn.hc.fn.weight], sigma[dec.0.moe.hc.fn.weight], sigma[enc.0.attn.hc.fn.weight], sigma[enc.0.moe.hc.fn.weight]

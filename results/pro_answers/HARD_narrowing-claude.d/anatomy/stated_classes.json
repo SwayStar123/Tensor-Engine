@@ -1,0 +1,2689 @@
+{
+ "classes": {
+  "R1": "rule reading, other branch written in the rule (Under inside/over an If / pick / Choice input)",
+  "R2": "rule reading, single-branch Under(S, e, over=K): CLT sum; LLN form is the premise-free alternative on upper rows",
+  "R3": "rule reading without a written alternative (single-branch Under without over, read_under / sum_rule / backward in Python)",
+  "OP": "op-level premise (Primitive.assumes / own_stated / upstream_stated): validity of the op's claim readings; no row link",
+  "OPT": "optimizer-descriptor premise (Transform/Constraint assumes, rank/spectrum readings): step model; per parameter",
+  "GS": "graph/structure-derived fact or reading (provenance, copies, liveness, tied/depth structure)",
+  "IN": "user-declared input or trace fact (irreducible when supplied)",
+  "SOL": "solver policy: order/exchange/symmetric choice, desiderata, fixed point, held/sampled joint rays, pruned checks",
+  "GD": "Python guard or post-solve reading of solved values (eps onset, peak/init sizing, onset recurrence, crossovers, grown maps)",
+  "SDE": "schedule premise (sde.schedule): row-free; fields lr/eps/wd/clocks only",
+  "REN": "renderer premise (parameterize: decay, gauge, transfer): row-free; named fields only",
+  "CAP": "capture certificate premise (capture.certificates -> Rule.capture): beside the coefficients",
+  "OUT": "outside derive_for/parameterize coefficients (precision, first-step constants, tp, compounding, init law, seeded, cross-arch, claims-only)",
+  "TXT": "text-only remainder of a checkable statement ('beyond the sample')"
+ },
+ "counts": {
+  "OUT": 50,
+  "SDE": 36,
+  "GS": 30,
+  "OP": 81,
+  "R3": 30,
+  "R1": 10,
+  "OPT": 52,
+  "IN": 16,
+  "SOL": 21,
+  "GD": 25,
+  "R2": 3,
+  "TXT": 5,
+  "CAP": 11,
+  "REN": 9
+ },
+ "rows": [
+  [
+   "Gaussian drift seeds",
+   "OUT",
+   "AUTO",
+   "claims-only",
+   "assumptions.GAUSSIAN_DRIFT_SEEDS"
+  ],
+  [
+   "Gaussian gate seeds",
+   "OUT",
+   "AUTO",
+   "claims-only",
+   "assumptions.GAUSSIAN_GATE_SEEDS"
+  ],
+  [
+   "Gaussian gradient entries",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.GAUSSIAN_GRADIENT_ENTRIES;compounding.GAUSSIAN_GRADIENT_ENTRIES"
+  ],
+  [
+   "Gaussian response not derived",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.schedule"
+  ],
+  [
+   "Gaussian scalar-map sources",
+   "GS",
+   "AUTO",
+   "structure",
+   "scalar_maps.GAUSSIAN_SOURCE"
+  ],
+  [
+   "Gaussian score moment regime",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.GAUSSIAN_SCORE_MOMENT_REGIME;primitives.attend.GAUSSIAN_SCORE_MOMENT_REGIME"
+  ],
+  [
+   "Gaussian weight entries at init scale",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.GAUSSIAN_WEIGHTS;compounding.GAUSSIAN_WEIGHTS"
+  ],
+  [
+   "Kahan stall bound",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.stagnation.KAHAN_BOUND"
+  ],
+  [
+   "LayerNorm uncorrelated coordinates",
+   "R3",
+   "AUTO",
+   "python rule",
+   "assumptions.LAYER_NORM_UNCORRELATED;primitives.norm.LAYER_NORM_UNCORRELATED"
+  ],
+  [
+   "Mehler covariance sandwich",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde._mehler_covariance"
+  ],
+  [
+   "SR bound at RMS values",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.rounding.RMS_READING"
+  ],
+  [
+   "Sinkhorn leakage over depth",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.sinkhorn.Sinkhorn._leakage"
+  ],
+  [
+   "a shared input's Gram across positions",
+   "GS",
+   "AUTO",
+   "structure",
+   "provenance.GRAM_ACROSS_POSITIONS"
+  ],
+  [
+   "activation alignment",
+   "R1",
+   "READ",
+   "rulelang/__init__.py:465 Under(.., SumGains(size, activation_alignment), over=size); shortconv.py Under(S, If(coherent|clt))",
+   "assumptions.ACTIVATION_ALIGNMENT;primitives.delta_rule.ACTIVATION_ALIGNMENT;primitives.shortconv.ACTIVATION_ALIGNMENT;rulelang.ACTIVATION_AL"
+  ],
+  [
+   "ademamix slow clock",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "filter_transforms.ADEMAMIX_CLOCK"
+  ],
+  [
+   "ademamix slow-moment bound",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "filter_transforms.ADEMAMIX_SLOW_BOUND"
+  ],
+  [
+   "aligned head change",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.ALIGNED_HEAD_CHANGE;primitives.attend.ALIGNED_HEAD_CHANGE"
+  ],
+  [
+   "aligned members",
+   "R3",
+   "AUTO",
+   "python rule",
+   "assumptions.ALIGNED_MEMBERS;primitives.linear.ALIGNED_MEMBERS"
+  ],
+  [
+   "aligned routed product",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.route.ALIGNED_ROUTED_PRODUCT"
+  ],
+  [
+   "asserted depth coherence",
+   "IN",
+   "READ",
+   "depth_law input",
+   "assumptions.ASSERTED_DEPTH_COHERENCE;depth_law.ASSERTED_DEPTH_COHERENCE;solve.ASSERTED_DEPTH_COHERENCE"
+  ],
+  [
+   "asserted duration exponent",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.asserted_duration_exponent"
+  ],
+  [
+   "attained change not cancelled",
+   "SOL",
+   "READ",
+   "_state_uncancelled (non-lazy)",
+   "assumptions.attained_change_uncancelled"
+  ],
+  [
+   "attained divisors",
+   "SOL",
+   "READ",
+   "_unattained_divisors: lower-bound read",
+   "assumptions.attained_divisors"
+  ],
+  [
+   "attained step magnitude",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "assumptions.ATTAINED_STEP_MAGNITUDE;calculus.ATTAINED_STEP_MAGNITUDE;update_norms.ATTAINED_STEP_MAGNITUDE"
+  ],
+  [
+   "attainment step undetermined",
+   "GD",
+   "AUTO",
+   "post-solve",
+   "onset.TRAINED_ALIGNMENT;tp.compare.TRAINED_ALIGNMENT"
+  ],
+  [
+   "attainment unknown: recurrence refused",
+   "GD",
+   "AUTO",
+   "post-solve",
+   "onset.REFUSED_RECURRENCE"
+  ],
+  [
+   "auxiliary selector objective",
+   "GS",
+   "READ",
+   "_auxiliary_loss_premises",
+   "assumptions.AUXILIARY_SELECTOR_OBJECTIVE;solve.AUXILIARY_SELECTOR_OBJECTIVE"
+  ],
+  [
+   "backward CLT constant",
+   "R3",
+   "AUTO",
+   "python rule",
+   "assumptions.BACKWARD_CLT_CONSTANT;primitives.linear.BACKWARD_CLT_CONSTANT"
+  ],
+  [
+   "backward alignment",
+   "R2",
+   "READ",
+   "linear.py:83 Under((BACKWARD_ALIGNMENT,), gains, fan_out)",
+   "assumptions.BACKWARD_ALIGNMENT;primitives.linear.BACKWARD_ALIGNMENT;primitives.shortconv.BACKWARD_ALIGNMENT"
+  ],
+  [
+   "balanced exposure",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "assumptions.BALANCED_EXPOSURE;calculus.BALANCED_EXPOSURE;primitives.keymask.BALANCED_EXPOSURE;primitives.keymask.Keymask.assumes;primitives."
+  ],
+  [
+   "balanced_position_sum",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.BALANCED_POSITION_SUM"
+  ],
+  [
+   "batch-coupled statistics",
+   "SDE",
+   "AUTO",
+   "sde",
+   "assumptions.BATCH_COUPLED_STATISTICS;primitives.base.BATCH_COUPLED_STATISTICS;sde.BATCH_COUPLED_STATISTICS"
+  ],
+  [
+   "batch-noise entry scale",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.rounding.NOISE_ENTRY_SCALE"
+  ],
+  [
+   "beta clock kept",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.BETA_CLOCK_KEPT"
+  ],
+  [
+   "bitwise copies",
+   "GS",
+   "AUTO",
+   "structure",
+   "assumptions.EXACT_COPIES;copies.EXACT_COPIES;onset.EXACT_COPIES"
+  ],
+  [
+   "block_moments_comparable",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.BLOCK_MOMENTS_COMPARABLE"
+  ],
+  [
+   "boundary avoidance",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.BOUNDARY_AVOIDANCE;primitives.route.BOUNDARY_AVOIDANCE"
+  ],
+  [
+   "bounded centred share",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.BOUNDED_CENTRED_SHARE;primitives.norm.BOUNDED_CENTRED_SHARE"
+  ],
+  [
+   "bounded data entries at \u2026",
+   "IN",
+   "AUTO",
+   "builder in assumptions (input/declaration)",
+   "assumptions.bounded_data"
+  ],
+  [
+   "bounded input range at \u2026",
+   "IN",
+   "AUTO",
+   "builder in assumptions (input/declaration)",
+   "assumptions.bounded_input_range"
+  ],
+  [
+   "bounded partial sums",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.BOUNDED_PARTIAL_SUMS;precision.accumulation.BOUNDED_PARTIAL_SUMS"
+  ],
+  [
+   "bounded radial share",
+   "OP",
+   "READ",
+   "norm own_stated; checkable",
+   "assumptions.BOUNDED_RADIAL_SHARE;primitives.norm.BOUNDED_RADIAL_SHARE;primitives.norm.Norm.assumes;validate.BOUNDED_RADIAL_SHARE"
+  ],
+  [
+   "bounded radial share beyond the sample",
+   "TXT",
+   "AUTO",
+   "remainder",
+   "assumptions.BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE"
+  ],
+  [
+   "bounded sinkhorn logits",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.sinkhorn.BOUNDED_LOGITS;primitives.sinkhorn.Sinkhorn.assumes"
+  ],
+  [
+   "broadcast gradient mean at \u2026",
+   "GS",
+   "READ",
+   "solve._broadcast_param_stated",
+   "solve._broadcast_param_stated"
+  ],
+  [
+   "built gradients are first order",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.BUILT_DERIVATIVE_ORDER;step_damping.BUILT_DERIVATIVE_ORDER"
+  ],
+  [
+   "built read coherence",
+   "GS",
+   "READ",
+   "solve._built_repeated_reads",
+   "assumptions.BUILT_READ_COHERENCE;solve.BUILT_READ_COHERENCE"
+  ],
+  [
+   "built shares bounded",
+   "SOL",
+   "READ",
+   "Checked verdict",
+   "assumptions.BUILT_SHARE_BOUNDED"
+  ],
+  [
+   "canonical built part",
+   "SOL",
+   "READ",
+   "propagation share fixed point (derive_propagation)",
+   "claims.trained_rules.CANONICAL_BUILT_PART"
+  ],
+  [
+   "capped_rank_gradient",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.CAPPED_RANK_GRADIENT"
+  ],
+  [
+   "centred fixed-memory response law",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.CENTRED_RESPONSE_LAW"
+  ],
+  [
+   "centred response with nonzero susceptibility",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.CENTRED_RESPONSE_SUSCEPTIBILITY"
+  ],
+  [
+   "centred stationary response",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.schedule"
+  ],
+  [
+   "centred-gradient remainder dominance",
+   "CAP",
+   "AUTO",
+   "capture",
+   "capture.CENTERED_REMAINDER"
+  ],
+  [
+   "clip_as_multiplier",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.CLIP_AS_MULTIPLIER;score_clip.CLIP_AS_MULTIPLIER;score_clip.ScoreClip.assumes"
+  ],
+  [
+   "coefficient-gradient independence",
+   "R3",
+   "READ",
+   "attend.py / mix.py / route.py / hyper_residual.py Under without over",
+   "assumptions.COEFFICIENT_GRADIENT_INDEPENDENCE;primitives.attend.COEFFICIENT_GRADIENT_INDEPENDENCE;primitives.depth_read.COEFFICIENT_GRADIENT"
+  ],
+  [
+   "coherent averages",
+   "R1",
+   "READ",
+   "Assumptions.init_coherent / average_coherence Choice; derived default (provenance)",
+   "provenance.COHERENT_AVERAGE;solve.COHERENT_AVERAGE"
+  ],
+  [
+   "coherent copies at \u2026",
+   "GS",
+   "READ",
+   "provenance.coherent_copies_stated",
+   "provenance.coherent_copies_stated"
+  ],
+  [
+   "common part of copy sum at \u2026",
+   "GS",
+   "READ",
+   "solve._copy_stated: a copy-sum site read by a rule (P353: listed whether or not an exponent depends on it)",
+   "solve._copy_stated"
+  ],
+  [
+   "concat parts as one law",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.concat.CONCAT_PARTS"
+  ],
+  [
+   "conditionally Gaussian update coherence",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE;calculus.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE"
+  ],
+  [
+   "constant-key rows unconfirmed",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.softmax.CONSTANT_KEY_UNCONFIRMED"
+  ],
+  [
+   "contracted concat axis",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.CONTRACTED_CONCAT_AXIS;primitives.concat.CONTRACTED_CONCAT_AXIS"
+  ],
+  [
+   "contraction forward moments",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.CONTRACT_FORWARD_MOMENTS;primitives.contract.CONTRACT_FORWARD_MOMENTS"
+  ],
+  [
+   "contraction forward product law",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.CONTRACT_FORWARD_PRODUCT_LAW;primitives.contract.CONTRACT_FORWARD_PRODUCT_LAW"
+  ],
+  [
+   "copy deviation",
+   "GS",
+   "AUTO",
+   "structure",
+   "copies.COPY_DEVIATION"
+  ],
+  [
+   "correlated operands do not cancel",
+   "GS",
+   "AUTO",
+   "structure",
+   "provenance.NONCANCELLING"
+  ],
+  [
+   "cotangent mean share",
+   "CAP",
+   "AUTO",
+   "capture",
+   "capture.COTANGENT_MEAN_SHARE"
+  ],
+  [
+   "coupled L2 force balance",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.COUPLED_L2_BALANCE"
+  ],
+  [
+   "coupled rules sampled",
+   "SOL",
+   "READ",
+   "Checked verdict: sampled envelope",
+   "assumptions.SAMPLED_COUPLED_RULES"
+  ],
+  [
+   "crossed-fan inits held",
+   "SOL",
+   "READ",
+   "Checked/held",
+   "assumptions.CROSSED_FAN_INITS;solve.CROSSED_FAN_INITS"
+  ],
+  [
+   "crossover cycle rate",
+   "GD",
+   "AUTO",
+   "post-solve",
+   "crossover.CYCLE_RATE"
+  ],
+  [
+   "crossover path mix",
+   "GD",
+   "AUTO",
+   "post-solve",
+   "crossover.PATH_MIX"
+  ],
+  [
+   "crossover probe",
+   "GD",
+   "AUTO",
+   "post-solve",
+   "crossover.CROSSOVER_PROBE"
+  ],
+  [
+   "damped normalisation floor",
+   "CAP",
+   "AUTO",
+   "capture",
+   "capture.NORMALISATION_FLOOR"
+  ],
+  [
+   "damping_above_roundoff",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.DAMPING_ABOVE_ROUNDOFF"
+  ],
+  [
+   "data law",
+   "IN",
+   "AUTO",
+   "builder in assumptions (input/declaration)",
+   "assumptions.DataLaw.statements"
+  ],
+  [
+   "decay equilibrium",
+   "REN",
+   "READ",
+   "parameterization.py:303",
+   "assumptions.DECAY_EQUILIBRIUM;parameterization.DECAY_EQUILIBRIUM"
+  ],
+  [
+   "decay equilibrium on a scale-invariant weight",
+   "REN",
+   "READ",
+   "decided at the use",
+   "assumptions.DECAY_EQUILIBRIUM_TANGENT;parameterization.DECAY_EQUILIBRIUM_TANGENT"
+  ],
+  [
+   "decay step stationarity",
+   "REN",
+   "READ",
+   "parameterization.py:303",
+   "assumptions.DECAY_STEP_STATIONARITY;parameterization.DECAY_STEP_STATIONARITY"
+  ],
+  [
+   "declared P_eff",
+   "IN",
+   "READ",
+   "assumptions.declared_positions",
+   "assumptions.declared_positions"
+  ],
+  [
+   "declared Sinkhorn iteration growth",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.sinkhorn._copy_defect"
+  ],
+  [
+   "declared fixed-memory response exponents",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.schedule"
+  ],
+  [
+   "declared momentum filter",
+   "SDE",
+   "AUTO",
+   "sde",
+   "calculus.DECLARED_MOMENTUM_FILTER;sde.DECLARED_MOMENTUM_FILTER"
+  ],
+  [
+   "declared transform response",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.DECLARED_RESPONSE"
+  ],
+  [
+   "degenerate eigenbasis",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.DEGENERATE_EIGENBASIS"
+  ],
+  [
+   "delta-rule output rows",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.DELTA_RULE_ROWS;primitives.norm.DELTA_RULE_ROWS"
+  ],
+  [
+   "dense gradient support",
+   "OPT",
+   "READ",
+   "param_geometry.support_premises; checkable",
+   "assumptions.DENSE_GRADIENT_SUPPORT;param_geometry.DENSE_GRADIENT_SUPPORT;validate.DENSE_GRADIENT_SUPPORT"
+  ],
+  [
+   "dense gradient support beyond the sample",
+   "TXT",
+   "AUTO",
+   "remainder",
+   "assumptions.DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE"
+  ],
+  [
+   "dense input law",
+   "OUT",
+   "AUTO",
+   "site",
+   "step_constants.StepConstants.stated.input_statement"
+  ],
+  [
+   "dense rank-one factor",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.DENSE_RANK_ONE_FACTOR"
+  ],
+  [
+   "depth coherence policy",
+   "R1",
+   "READ",
+   "Assumptions.depth_coherence Choice -> rules.depth_coherence",
+   "assumptions.DEPTH_COHERENCE;solve.DEPTH_COHERENCE"
+  ],
+  [
+   "depth cone geometry",
+   "CAP",
+   "AUTO",
+   "capture",
+   "capture.DEPTH_CONE_GEOMETRY"
+  ],
+  [
+   "depth residual-support share",
+   "CAP",
+   "AUTO",
+   "capture",
+   "capture.DEPTH_RESIDUAL_SHARE"
+  ],
+  [
+   "depth stack early reads",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.depth_stack.EARLY_READS;primitives.depth_read.EARLY_READS"
+  ],
+  [
+   "depth-free stream makeup",
+   "IN",
+   "AUTO",
+   "depth_law",
+   "depth_law.DEPTH_FREE_MAKEUP"
+  ],
+  [
+   "depth-tied blocks",
+   "GS",
+   "READ",
+   "solve._tied_stated",
+   "solve._tied_stated"
+  ],
+  [
+   "dictionary frame gap",
+   "CAP",
+   "AUTO",
+   "capture",
+   "capture.DICTIONARY_GAP"
+  ],
+  [
+   "diffuse input law",
+   "CAP",
+   "AUTO",
+   "capture",
+   "capture.DIFFUSE_LAW"
+  ],
+  [
+   "diluted reads do not saturate",
+   "GS",
+   "AUTO",
+   "structure",
+   "provenance.DILUTED_READS;solve.DILUTED_READS"
+  ],
+  [
+   "displacement read at the parameter's data",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.DISPLACEMENT_READING"
+  ],
+  [
+   "dominant weight part",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.stagnation.DOMINANT_PART;precision.lint.DOMINANT_PART"
+  ],
+  [
+   "drawn first step",
+   "OUT",
+   "AUTO",
+   "module",
+   "step_constants.DRAWN_STEP"
+  ],
+  [
+   "effective memory",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.delta_rule.EFFECTIVE_MEMORY;primitives.delta_rule.DeltaRule.assumes"
+  ],
+  [
+   "eigenbasis_diagonal_gradient",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.EIGENBASIS_DIAGONAL_GRADIENT"
+  ],
+  [
+   "entry_moments_spread",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.ENTRY_MOMENTS_SPREAD"
+  ],
+  [
+   "entry_reweight_aligned",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.ENTRY_REWEIGHT_ALIGNED"
+  ],
+  [
+   "eps below the trained gradient",
+   "GD",
+   "READ",
+   "derive_uncertified guard",
+   "assumptions.EPS_BELOW_TRAINED_GRADIENT;solve.EPS_BELOW_TRAINED_GRADIENT"
+  ],
+  [
+   "eps-damped onset",
+   "GD",
+   "READ",
+   "size_eps",
+   "assumptions.EPS_DAMPED_ONSET;solve.EPS_DAMPED_ONSET"
+  ],
+  [
+   "erasure channel coupling",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.delta_rule.CHANNEL_COUPLING"
+  ],
+  [
+   "exact cancellation",
+   "GD",
+   "READ",
+   "onset block_null, derive_uncertified",
+   "assumptions.EXACT_CANCELLATION;linting.EXACT_CANCELLATION;solve.EXACT_CANCELLATION;tp.compare.EXACT_CANCELLATION;validate.EXACT_CANCELLATION"
+  ],
+  [
+   "exact polar factor monotone",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "newton_schulz.POLAR_MONOTONICITY"
+  ],
+  [
+   "exact polar unit spectrum",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "newton_schulz.EXACT_POLAR_SPECTRUM"
+  ],
+  [
+   "exact zero products",
+   "GD",
+   "READ",
+   "onset update>1, derive_uncertified",
+   "assumptions.ZERO_PRODUCTS;onset.ZERO_PRODUCTS;solve.ZERO_PRODUCTS"
+  ],
+  [
+   "exchange execution arithmetic",
+   "REN",
+   "READ",
+   "exchange certificates",
+   "assumptions.EXCHANGE_EXECUTION_ARITHMETIC;exchange.EXCHANGE_EXECUTION_ARITHMETIC;parameterization.EXCHANGE_EXECUTION_ARITHMETIC"
+  ],
+  [
+   "exchange midpoint",
+   "SOL",
+   "READ",
+   "_order_choices.fix",
+   "solve._order_choices.fix"
+  ],
+  [
+   "expert contrast",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.EXPERT_CONTRAST;primitives.route.EXPERT_CONTRAST"
+  ],
+  [
+   "factored second moment tracks g^2",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.FACTORED_SECOND_MOMENT"
+  ],
+  [
+   "factorised rate split",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.FACTORISED_RATE_SPLIT;cross_arch.FACTORISED_RATE_SPLIT"
+  ],
+  [
+   "fast-state diffusion limit",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.FAST_STATE_DIFFUSION_LIMIT"
+  ],
+  [
+   "feature softmax logit law",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.feature_softmax.LOGIT_LAW"
+  ],
+  [
+   "feature-reduction init mean",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.feature_reduce.INIT_MEAN_READING"
+  ],
+  [
+   "feature-reduction trained-change coherence",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.feature_reduce.ALIGNED_CHANGES;primitives.feature_reduce.FeatureReduce.assumes"
+  ],
+  [
+   "filtered step RMS",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.FILTERED_RMS"
+  ],
+  [
+   "finite Sinkhorn mixing",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.sinkhorn.Sinkhorn.mixing_bound"
+  ],
+  [
+   "finite Sinkhorn mixing with eps",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.sinkhorn.Sinkhorn.mixing_bound"
+  ],
+  [
+   "first-moment forgetting condition",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.FORGETTING_CONDITION"
+  ],
+  [
+   "first-order change",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.delta_rule.FIRST_ORDER_CHANGE;primitives.delta_rule.DeltaRule.assumes"
+  ],
+  [
+   "first-step betas",
+   "OUT",
+   "AUTO",
+   "site",
+   "step_constants.StepConstants.stated"
+  ],
+  [
+   "first-step coherence ratios",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.FIRST_STEP_COHERENCE_RATIOS;step_constants.FIRST_STEP_COHERENCE_RATIOS"
+  ],
+  [
+   "fixed norm group entries",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.FIXED_NORM_GROUP_ENTRIES;primitives.norm.FIXED_NORM_GROUP_ENTRIES"
+  ],
+  [
+   "fixed-count router update",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.FIXED_COUNT_ROUTER_UPDATE;primitives.route.FIXED_COUNT_ROUTER_UPDATE"
+  ],
+  [
+   "fixed-eps particles",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.FIXED_EPS_PARTICLES;primitives.norm.FIXED_EPS_PARTICLES;tp.kappa.FIXED_EPS_PARTICLES"
+  ],
+  [
+   "fixed-memory offset condition",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde._fixed_offset_assumption"
+  ],
+  [
+   "fixed-memory stationary response",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.FIXED_MEMORY_RESPONSE"
+  ],
+  [
+   "flat_gradient_spectrum",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.FLAT_GRADIENT_SPECTRUM"
+  ],
+  [
+   "fresh masks",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.dropout.MASK_INDEPENDENCE;primitives.dropout.Dropout.assumes"
+  ],
+  [
+   "full_rank_gradient",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.FULL_RANK_GRADIENT;update_norms.FULL_RANK_GRADIENT"
+  ],
+  [
+   "gaussian backward law",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.GAUSSIAN_BACKWARD_LAW;step_constants.GAUSSIAN_BACKWARD_LAW"
+  ],
+  [
+   "gaussian entries",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.GAUSSIAN_ENTRIES;precision.range.GAUSSIAN_ENTRIES;precision.rounding.GAUSSIAN_ENTRIES;precision.stagnation.GAUSSIAN_ENTRIES"
+  ],
+  [
+   "gaussian_rotated_gradient",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "gradient_spectrum.GAUSSIAN_GRADIENT;calculus.GAUSSIAN_GRADIENT"
+  ],
+  [
+   "gradient independence",
+   "OUT",
+   "AUTO",
+   "claims-only",
+   "assumptions.CONTRACT_GRADIENT_INDEPENDENCE"
+  ],
+  [
+   "gradient-cut parameter",
+   "GS",
+   "READ",
+   "unstepped_graph",
+   "assumptions.GRADIENT_CUT_PARAMETER;solve.GRADIENT_CUT_PARAMETER"
+  ],
+  [
+   "gradient-free slice",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "parts.GRADIENT_FREE_SLICE"
+  ],
+  [
+   "gradient-linear step onset",
+   "GD",
+   "READ",
+   "_peak_onset",
+   "assumptions.PEAK_STEP_ONSET;solve.PEAK_STEP_ONSET"
+  ],
+  [
+   "grown response unchecked",
+   "GD",
+   "READ",
+   "_grown_response_unchecked",
+   "solve._grown_response_unchecked"
+  ],
+  [
+   "grown update operator",
+   "GD",
+   "AUTO",
+   "solve",
+   "assumptions.GROWN_UPDATE_OPERATOR;solve.GROWN_UPDATE_OPERATOR"
+  ],
+  [
+   "grown update operator: decay",
+   "GD",
+   "READ",
+   "_descriptor_operators",
+   "assumptions.DECAYED_UPDATE_OPERATOR;solve.DECAYED_UPDATE_OPERATOR"
+  ],
+  [
+   "grown update operator: fractional coherence",
+   "R1",
+   "AUTO",
+   "rules.py Choice",
+   "assumptions.FRACTIONAL_UPDATE_OPERATOR;rules.FRACTIONAL_UPDATE_OPERATOR"
+  ],
+  [
+   "grown update operator: independent",
+   "R1",
+   "AUTO",
+   "rules.py Choice",
+   "assumptions.INDEPENDENT_UPDATE_OPERATOR;rules.INDEPENDENT_UPDATE_OPERATOR"
+  ],
+  [
+   "grown update operator: retraction",
+   "GD",
+   "AUTO",
+   "solve",
+   "assumptions.RETRACTED_UPDATE_OPERATOR;solve.RETRACTED_UPDATE_OPERATOR"
+  ],
+  [
+   "grown update operator: sign",
+   "R1",
+   "AUTO",
+   "rules.py Choice",
+   "assumptions.SIGN_UPDATE_OPERATOR;rules.SIGN_UPDATE_OPERATOR"
+  ],
+  [
+   "grown-map attainment",
+   "GD",
+   "READ",
+   "solve._stated on change",
+   "assumptions.GROWN_MAP_ATTAINMENT;bounds.GROWN_MAP_ATTAINMENT;nondegeneracy.GROWN_MAP_ATTAINMENT;solve.GROWN_MAP_ATTAINMENT"
+  ],
+  [
+   "grown-map near identity",
+   "GD",
+   "READ",
+   "solve._grown_maps",
+   "assumptions.GROWN_MAP_NEAR_IDENTITY;solve.GROWN_MAP_NEAR_IDENTITY"
+  ],
+  [
+   "head-averaged scores",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.HEAD_AVERAGED_SCORES;primitives.attend.HEAD_AVERAGED_SCORES"
+  ],
+  [
+   "hybrid two-moment limit",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.HYBRID_LIMIT"
+  ],
+  [
+   "iid Gaussian innovations, frozen parameter",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde._gaussian_response_assumption"
+  ],
+  [
+   "in-batch scores",
+   "SDE",
+   "AUTO",
+   "sde",
+   "assumptions.IN_BATCH_SCORES;frontend.IN_BATCH_SCORES;sde.IN_BATCH_SCORES"
+  ],
+  [
+   "independent contraction rows",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.contract.INDEPENDENT_ROWS"
+  ],
+  [
+   "independent data coordinates",
+   "GS",
+   "AUTO",
+   "structure",
+   "provenance.INDEPENDENT_DATA"
+  ],
+  [
+   "independent scan inputs",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.delta_rule.INDEPENDENT_INPUTS"
+  ],
+  [
+   "independent score rows",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.softmax.SCORE_ROWS"
+  ],
+  [
+   "independent sign-symmetric innovations",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde._fixed_offset_assumption"
+  ],
+  [
+   "independent summed coordinates",
+   "OUT",
+   "AUTO",
+   "site",
+   "tp.program.INDEPENDENT_COORDINATES"
+  ],
+  [
+   "independent tokens and targets",
+   "OUT",
+   "AUTO",
+   "unmatched",
+   "assumptions.INDEPENDENT_TOKENS"
+  ],
+  [
+   "init stream/branch orthogonality",
+   "OUT",
+   "AUTO",
+   "claims-only",
+   "assumptions.INIT_STREAM_BRANCH_ORTHOGONALITY"
+  ],
+  [
+   "inits held on joint rays",
+   "SOL",
+   "READ",
+   "_held_inits",
+   "solve._held_inits"
+  ],
+  [
+   "input feature map",
+   "IN",
+   "AUTO",
+   "site",
+   "frontend._Builder.feature_input"
+  ],
+  [
+   "input law override",
+   "OUT",
+   "AUTO",
+   "site",
+   "step_constants.StepConstants.stated.input_statement"
+  ],
+  [
+   "input set drift",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.INPUT_SET_DRIFT"
+  ],
+  [
+   "input-proportional consumer update",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.INPUT_PROPORTIONAL_UPDATE;primitives.concat.INPUT_PROPORTIONAL_UPDATE;primitives.concat.Concat.assumes;solve.INPUT_PROPORTIONAL_"
+  ],
+  [
+   "instantaneous second moment",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.range.INSTANTANEOUS_SQUARE"
+  ],
+  [
+   "integrable normalised read",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.delta_rule.INTEGRABLE_READ;primitives.delta_rule.DeltaRule.assumes"
+  ],
+  [
+   "iso-horizon training dynamics",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.ISO_HORIZON"
+  ],
+  [
+   "isotropic gate source",
+   "GS",
+   "AUTO",
+   "structure",
+   "channel_law.ISOTROPIC_SOURCE"
+  ],
+  [
+   "joint buffer law",
+   "IN",
+   "AUTO",
+   "builder in assumptions (input/declaration)",
+   "assumptions.buffer_law"
+  ],
+  [
+   "joint capture independence",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.JOINT_CAPTURE_INDEPENDENCE;primitives.delta_rule.JOINT_CAPTURE_INDEPENDENCE;primitives.mul.JOINT_CAPTURE_INDEPENDENCE;primitives"
+  ],
+  [
+   "kappa at init",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.KAPPA_AT_INIT;cross_arch.KAPPA_AT_INIT"
+  ],
+  [
+   "kappa limit readout",
+   "OUT",
+   "AUTO",
+   "unmatched",
+   "assumptions.KAPPA_LIMIT_READOUT;tp.kappa.KAPPA_LIMIT_READOUT"
+  ],
+  [
+   "kappa particle bias",
+   "OUT",
+   "AUTO",
+   "site",
+   "assumptions.KAPPA_PARTICLE_BIAS;tp.kappa.KAPPA_PARTICLE_BIAS"
+  ],
+  [
+   "kappa sampling normal",
+   "OUT",
+   "AUTO",
+   "site",
+   "assumptions.KAPPA_SAMPLING_NORMAL;tp.kappa.KAPPA_SAMPLING_NORMAL"
+  ],
+  [
+   "kappa step expansion",
+   "OUT",
+   "AUTO",
+   "site",
+   "assumptions.KAPPA_STEP_EXPANSION;tp.kappa.KAPPA_STEP_EXPANSION"
+  ],
+  [
+   "key-contrast witness",
+   "CAP",
+   "AUTO",
+   "capture",
+   "capture.KEY_CONTRAST"
+  ],
+  [
+   "key-count score rate",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.KEY_COUNT_SCORE_RATE;primitives.base.KEY_COUNT_SCORE_RATE"
+  ],
+  [
+   "lag lift",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.LAG_LIFT"
+  ],
+  [
+   "latent first-step quadrature",
+   "OUT",
+   "AUTO",
+   "module",
+   "latent.LATENT_QUADRATURE"
+  ],
+  [
+   "linear step-diffusion response",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.STEP_DIFFUSION_RESPONSE"
+  ],
+  [
+   "loaded table entries",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.LOADED_TABLE_ENTRIES;primitives.base.LOADED_TABLE_ENTRIES"
+  ],
+  [
+   "loss reads every output entry",
+   "GS",
+   "AUTO",
+   "structure",
+   "liveness.LOSS_READS_ALL"
+  ],
+  [
+   "loss-invariant parameter",
+   "GS",
+   "READ",
+   "onset.invariant_params / unstepped_graph",
+   "assumptions.LOSS_INVARIANT_PARAMETER;solve.LOSS_INVARIANT_PARAMETER"
+  ],
+  [
+   "mars approximate correction",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "filter_transforms.MARS_APPROXIMATE"
+  ],
+  [
+   "mask-independent gradient",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.dropout.MASK_INDEPENDENT_GRADIENT;primitives.dropout.Dropout.assumes"
+  ],
+  [
+   "masked-row effects unconfirmed",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.softmax.MASKED_ROWS_UNCONFIRMED"
+  ],
+  [
+   "mean loss",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.range.MEAN_LOSS"
+  ],
+  [
+   "mean-field ratchet",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.MEAN_FIELD_RATCHET"
+  ],
+  [
+   "mean-field sum",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.MEAN_FIELD_SUM"
+  ],
+  [
+   "mean-independent rounding",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.MEAN_INDEPENDENT_ROUNDING;precision.accumulation.MEAN_INDEPENDENT_ROUNDING"
+  ],
+  [
+   "mixing independent of the writes",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.hyper_residual.FIXED_MIXING;primitives.hyper_residual.HyperResidual.assumes"
+  ],
+  [
+   "module init kept",
+   "OUT",
+   "AUTO",
+   "site",
+   "init_law.plan_stated"
+  ],
+  [
+   "module init redrawn",
+   "OUT",
+   "AUTO",
+   "site",
+   "init_law.plan_stated"
+  ],
+  [
+   "momentum frame ledger",
+   "CAP",
+   "AUTO",
+   "capture",
+   "capture.MOMENTUM_LEDGER"
+  ],
+  [
+   "momentum numerator noncancellation",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.MOMENTUM_NONCANCELLATION;step_damping.MOMENTUM_NONCANCELLATION"
+  ],
+  [
+   "moving-beta step bound",
+   "SDE",
+   "AUTO",
+   "sde",
+   "assumptions.MOVING_BETA_STEP_BOUND;sde.MOVING_BETA_STEP_BOUND;torch_bridge.MOVING_BETA_STEP_BOUND"
+  ],
+  [
+   "multiplier scale bounds",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.MULTIPLIER_SCALE_BOUNDS;primitives.gain.MULTIPLIER_SCALE_BOUNDS;primitives.gain.Gain.assumes;primitives.scale.MULTIPLIER_SCALE_B"
+  ],
+  [
+   "nested built share",
+   "SOL",
+   "READ",
+   "propagation share",
+   "assumptions.nested_share"
+  ],
+  [
+   "newton-schulz quintic not monotone",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "newton_schulz.QUINTIC_MONOTONICITY"
+  ],
+  [
+   "nominal shape RMS",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "assumptions.NOMINAL_SHAPE_RMS;update_norms.NOMINAL_SHAPE_RMS"
+  ],
+  [
+   "non-lazy tensors",
+   "SOL",
+   "READ",
+   "assumptions.DESIDERATA: all-or-nothing desideratum family",
+   "assumptions.non_lazy_tensors"
+  ],
+  [
+   "nondegenerate Gaussian innovations",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.NONDEGENERATE_INNOVATIONS"
+  ],
+  [
+   "nondegenerate reads",
+   "SOL",
+   "READ",
+   "desideratum family",
+   "assumptions.nondegenerate_reads"
+  ],
+  [
+   "nonzero long-run covariance",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde._long_run_covariance"
+  ],
+  [
+   "norm ball clips at most O(1)",
+   "GD",
+   "AUTO",
+   "post-solve",
+   "norm_ball.ball_effects"
+  ],
+  [
+   "norm ball inactive",
+   "GD",
+   "AUTO",
+   "post-solve",
+   "norm_ball.ball_effects"
+  ],
+  [
+   "norm eps dominance",
+   "OP",
+   "READ",
+   "norm.py Norm.assumes; checkable; eps crossover",
+   "assumptions.NORM_EPS_DOMINANCE;primitives.depth_read.NORM_EPS_DOMINANCE;primitives.depth_read.DepthRead.assumes;primitives.norm.NORM_EPS_DOM"
+  ],
+  [
+   "norm eps dominance beyond the sample",
+   "TXT",
+   "AUTO",
+   "remainder",
+   "assumptions.NORM_EPS_DOMINANCE_BEYOND_SAMPLE"
+  ],
+  [
+   "norm statistic limit",
+   "GS",
+   "AUTO",
+   "structure",
+   "channel_law.NORM_LIMIT"
+  ],
+  [
+   "norm-gradient susceptibility",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.NORM_GRADIENT_SUSCEPTIBILITY"
+  ],
+  [
+   "normal-range storage",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.rounding.NORMAL_RANGE"
+  ],
+  [
+   "normalisation statistic at its mean",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.norm.NORM_STATISTIC_AT_MEAN"
+  ],
+  [
+   "normalisation's profile floor",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.norm.NORM_PROFILE_FLOOR"
+  ],
+  [
+   "normalised-stream transport",
+   "R3",
+   "AUTO",
+   "python rule",
+   "assumptions.NORMALIZED_STREAM_TRANSPORT;primitives.residual.NORMALIZED_STREAM_TRANSPORT"
+  ],
+  [
+   "normalised-stream writes uncorrelated",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.residual.UNCORRELATED_WRITES"
+  ],
+  [
+   "normaliser input tail",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.NORMALISER_TAIL;primitives.norm.NORMALISER_TAIL"
+  ],
+  [
+   "one-sided gradient coefficients",
+   "GD",
+   "READ",
+   "_state_one_sided_gradients",
+   "assumptions.one_sided_gradient_coefficients"
+  ],
+  [
+   "onset eps under the batch law",
+   "REN",
+   "READ",
+   "ONSET_EPS_SCHEDULE: guard r.grad.le(r.eps_gradient)",
+   "assumptions.ONSET_EPS_SCHEDULE;parameterization.ONSET_EPS_SCHEDULE"
+  ],
+  [
+   "operand coordinates uncorrelated",
+   "GS",
+   "AUTO",
+   "structure",
+   "provenance.UNCORRELATED_COORDINATES"
+  ],
+  [
+   "operands read given their shared input",
+   "GS",
+   "AUTO",
+   "structure",
+   "provenance.GIVEN_INPUT"
+  ],
+  [
+   "optimizer memory class",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.schedule"
+  ],
+  [
+   "order choice unchecked",
+   "SOL",
+   "READ",
+   "_order_choices.unchecked",
+   "solve._order_choices.unchecked"
+  ],
+  [
+   "order selection",
+   "SOL",
+   "READ",
+   "_order_choices.fix",
+   "solve._order_choices.fix"
+  ],
+  [
+   "orthogonal init law",
+   "OUT",
+   "AUTO",
+   "site",
+   "init_law.stated"
+  ],
+  [
+   "orthogonal input-covariance capture",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.ORTHOGONAL_INPUT_CAPTURE"
+  ],
+  [
+   "orthogonal linear Newton-Schulz branch",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "newton_schulz.ORTHOGONAL_LINEAR_BRANCH"
+  ],
+  [
+   "orthogonal mixed terms",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.mix.ORTHOGONAL_TERMS;primitives.mix.Mix.assumes"
+  ],
+  [
+   "orthogonal saturated Newton-Schulz branch",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "newton_schulz.orthogonal_saturated_branch"
+  ],
+  [
+   "orthogonal_flat_spectrum",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.FLAT_SPECTRUM"
+  ],
+  [
+   "own-frame gap",
+   "CAP",
+   "AUTO",
+   "capture",
+   "capture.OWN_FRAME_GAP"
+  ],
+  [
+   "own-row readout",
+   "GS",
+   "AUTO",
+   "structure",
+   "own_rows.OWN_ROW"
+  ],
+  [
+   "pair saddle",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.PAIR_SADDLE;seeded.PAIR_SADDLE"
+  ],
+  [
+   "path curvature",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.PATH_CURVATURE;seeded.PATH_CURVATURE"
+  ],
+  [
+   "per-axis product kept",
+   "SOL",
+   "READ",
+   "Checked verdict",
+   "assumptions.PER_AXIS_PRODUCT_KEPT"
+  ],
+  [
+   "per-block grown action",
+   "R2",
+   "READ",
+   "linear.py:74 Under(.., Sub(blocks, active))",
+   "assumptions.PER_BLOCK_ACTION;primitives.linear.PER_BLOCK_ACTION"
+  ],
+  [
+   "per-layer buffers coincide",
+   "GS",
+   "READ",
+   "solve._buffers_coincide",
+   "solve._buffers_coincide"
+  ],
+  [
+   "per-layer buffers differ",
+   "GS",
+   "READ",
+   "solve._tied_stated",
+   "solve._tied_stated"
+  ],
+  [
+   "per-token positions",
+   "REN",
+   "READ",
+   "parameterization.py:232",
+   "assumptions.PER_TOKEN_POSITIONS;parameterization.PER_TOKEN_POSITIONS"
+  ],
+  [
+   "polar router rows",
+   "R3",
+   "READ",
+   "linear.py:62 Under without over, inside If(flat & routed)",
+   "assumptions.POLAR_ROUTER_ROWS;primitives.linear.POLAR_ROUTER_ROWS"
+  ],
+  [
+   "pooled first-step law",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.pool.POOLED_FIRST_STEP"
+  ],
+  [
+   "pooled gate energy",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.delta_rule.POOLED_GATE_ENERGY"
+  ],
+  [
+   "pooled values and logits of one input",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.pool.POOLED_SHARED_INPUT"
+  ],
+  [
+   "position-reduction initialization independence and trained-change coherence",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.position_reduce.INDEPENDENT_POSITIONS;primitives.position_reduce.PositionReduce.assumes"
+  ],
+  [
+   "positive input floor at \u2026",
+   "IN",
+   "AUTO",
+   "builder in assumptions (input/declaration)",
+   "assumptions.positive_input_floor"
+  ],
+  [
+   "positive sinkhorn epsilon transfer",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.sinkhorn.POSITIVE_EPS_TRANSFER"
+  ],
+  [
+   "post-filter normalisation memory class",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.POST_FILTER_NORMALISATION_MEMORY"
+  ],
+  [
+   "prefix-product rows at the first factor's scale",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.scan.PREFIX_PRODUCT_ROWS;primitives.scan.Scan.assumes"
+  ],
+  [
+   "pretrained weights as sources",
+   "GS",
+   "AUTO",
+   "structure",
+   "provenance.PRETRAINED_SOURCES"
+  ],
+  [
+   "previous-solve fixed point",
+   "SOL",
+   "READ",
+   "solve.py:4339 _check_previous_solve: Frozen rows read the previous solve",
+   "assumptions.previous_solve_fixed_point"
+  ],
+  [
+   "probed effective positions",
+   "IN",
+   "AUTO",
+   "site",
+   "frontend._probe_effective_positions"
+  ],
+  [
+   "product change moments",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.PRODUCT_CHANGE_MOMENTS;primitives.attend.PRODUCT_CHANGE_MOMENTS;primitives.attend.Attend.assumes;primitives.contract.PRODUCT_CHA"
+  ],
+  [
+   "product scale coefficient",
+   "R3",
+   "READ",
+   "backward_scale.reading replaces a certified use's regime",
+   "assumptions.PRODUCT_SCALE_COEFFICIENT;backward_scale.PRODUCT_SCALE_COEFFICIENT"
+  ],
+  [
+   "query cross-row correlation unconfirmed",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.softmax.QUERY_CORRELATION_UNCONFIRMED"
+  ],
+  [
+   "query update as a readout",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.depth_read.QUERY_UPDATE;primitives.depth_read.DepthRead.assumes"
+  ],
+  [
+   "random backward independence",
+   "R3",
+   "READ",
+   "claim regime of LINEAR_BACKWARD_RANDOM (Claim.regime, backward); .trained/.summed variants",
+   "assumptions.RANDOM_BACKWARD_INDEPENDENCE;backward_scale.RANDOM_BACKWARD_INDEPENDENCE"
+  ],
+  [
+   "random depth query",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.depth_read.RANDOM_QUERY"
+  ],
+  [
+   "random forward independence",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.RANDOM_FORWARD_INDEPENDENCE;primitives.linear.RANDOM_FORWARD_INDEPENDENCE"
+  ],
+  [
+   "random reader before a zero gate",
+   "GS",
+   "READ",
+   "solve._gated_reads",
+   "assumptions.RANDOM_READER_CLT;solve.RANDOM_READER_CLT"
+  ],
+  [
+   "rank reading",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.RANK_READING"
+  ],
+  [
+   "rank_one_gradient",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.RANK_ONE_GRADIENT;update_norms.RANK_ONE_GRADIENT"
+  ],
+  [
+   "rare threshold straddles",
+   "OUT",
+   "AUTO",
+   "claims-only",
+   "assumptions.SOFTPLUS_RARE_STRADDLE"
+  ],
+  [
+   "re-selection bounded by the held change",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.keymask.RESELECTION_UPPER_BOUND"
+  ],
+  [
+   "re-selection values at tensor scale",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.keymask.RESELECTION_VALUE_SCALE"
+  ],
+  [
+   "readout coherence",
+   "GD",
+   "READ",
+   "provenance.coherent_readouts",
+   "assumptions.readout_coherence"
+  ],
+  [
+   "readout coherence, generic constants",
+   "GD",
+   "READ",
+   "provenance.coherent_readouts",
+   "assumptions.readout_coherence"
+  ],
+  [
+   "readout entries",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.range.READOUT_ENTRIES"
+  ],
+  [
+   "regular map of a constant parameter",
+   "IN",
+   "AUTO",
+   "site",
+   "frontend._Builder.visit_materialized"
+  ],
+  [
+   "relative step weight scale",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "relative.RELATIVE_WEIGHT_SCALE"
+  ],
+  [
+   "representable second moment",
+   "SDE",
+   "AUTO",
+   "sde",
+   "assumptions.REPRESENTABLE_SECOND_MOMENT;sde.REPRESENTABLE_SECOND_MOMENT"
+  ],
+  [
+   "rescaled routed update",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.RESCALED_ROUTED_UPDATE;primitives.route.RESCALED_ROUTED_UPDATE"
+  ],
+  [
+   "resonant base constants",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.RESONANT_BASE_CONSTANTS;primitives.route.RESONANT_BASE_CONSTANTS"
+  ],
+  [
+   "rounding position",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.rounding.ROUNDING_POSITION"
+  ],
+  [
+   "route crossing",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.ROUTE_CROSSING;primitives.route.ROUTE_CROSSING"
+  ],
+  [
+   "route margin",
+   "OP",
+   "READ",
+   "route own_stated; route_margin_exponent scales a Change (normal-changing)",
+   "assumptions.ROUTE_MARGIN;primitives.route.ROUTE_MARGIN"
+  ],
+  [
+   "routed member selected every step",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "assumptions.ROUTED_SELECTION;calculus.ROUTED_SELECTION;primitives.route.ROUTED_SELECTION"
+  ],
+  [
+   "routed sign coherence",
+   "R3",
+   "READ",
+   "rules.tested_use_stated",
+   "assumptions.ROUTED_SIGN_COHERENCE;rules.ROUTED_SIGN_COHERENCE"
+  ],
+  [
+   "router's own descent",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.ROUTER_OWN_DESCENT;primitives.route.ROUTER_OWN_DESCENT"
+  ],
+  [
+   "router's own maximality",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.ROUTER_MAXIMALITY;primitives.route.ROUTER_MAXIMALITY"
+  ],
+  [
+   "row-block Newton-Schulz saturation",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "newton_schulz.ROW_BLOCK_SATURATION;parts.ROW_BLOCK_SATURATION"
+  ],
+  [
+   "row-block spectra comparable",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "parts.ROW_BLOCK_SPECTRA"
+  ],
+  [
+   "row-block step unchecked",
+   "SOL",
+   "READ",
+   "parts.row_block_steps",
+   "parts.row_block_steps"
+  ],
+  [
+   "row-space share",
+   "CAP",
+   "AUTO",
+   "capture",
+   "capture.ROW_SPACE_SHARE"
+  ],
+  [
+   "run depth coherence",
+   "IN",
+   "AUTO",
+   "depth_law",
+   "depth_law.RUN_DEPTH_COHERENCE"
+  ],
+  [
+   "run within its declared steps",
+   "SDE",
+   "AUTO",
+   "sde",
+   "assumptions.RUN_WITHIN_STEPS;sde.RUN_WITHIN_STEPS"
+  ],
+  [
+   "scan gradient independence",
+   "R3",
+   "READ",
+   "delta_rule.py _gradient Under",
+   "primitives.delta_rule.GRADIENT_INDEPENDENCE"
+  ],
+  [
+   "score remainder",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.SCORE_REMAINDER;primitives.attend.SCORE_REMAINDER"
+  ],
+  [
+   "second-moment blocks are dense",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.BLOCK_SECOND_MOMENT"
+  ],
+  [
+   "selected-mean centering",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.route.SELECTED_MEAN_CENTERING"
+  ],
+  [
+   "selection bias",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.route.SELECTION_BIAS"
+  ],
+  [
+   "selection fixed over a step",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.keymask.SELECTION_FIXED;primitives.keymask.Keymask.assumes"
+  ],
+  [
+   "sgd sized by its largest gradient",
+   "GD",
+   "READ",
+   "_peak_sized_steps",
+   "assumptions.SGD_PEAK;solve.SGD_PEAK"
+  ],
+  [
+   "shared batch mean",
+   "R3",
+   "AUTO",
+   "python rule",
+   "assumptions.SHARED_BATCH_MEAN;primitives.norm.SHARED_BATCH_MEAN"
+  ],
+  [
+   "shared damping tracks the smallest quantity",
+   "SDE",
+   "AUTO",
+   "sde",
+   "calculus.SHARED_DAMPING;sde.SHARED_DAMPING;update_norms.SHARED_DAMPING"
+  ],
+  [
+   "shift-invariant loss",
+   "GS",
+   "READ",
+   "onset.invariances",
+   "assumptions.CROSS_ENTROPY_SHIFT;onset.CROSS_ENTROPY_SHIFT"
+  ],
+  [
+   "shifted zero weights",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.SHIFTED_ZEROS;primitives.base.SHIFTED_ZEROS"
+  ],
+  [
+   "sign monotone",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.SIGN_MONOTONICITY"
+  ],
+  [
+   "sign susceptibility closed form",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.SIGN_SUSCEPTIBILITY"
+  ],
+  [
+   "sign_correlation_map",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.SIGN_CORRELATION_MAP"
+  ],
+  [
+   "sign_rank_one_step",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.SIGN_RANK_ONE_STEP"
+  ],
+  [
+   "sign_shared_input",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.SIGN_SHARED_INPUT"
+  ],
+  [
+   "sign_term_count",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.SIGN_TERM_COUNT"
+  ],
+  [
+   "sink rows",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.sink_softmax.SINK_ROWS"
+  ],
+  [
+   "sinkhorn first-step quadrature",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.sinkhorn.SINKHORN_QUADRATURE"
+  ],
+  [
+   "slice maximality unchecked",
+   "SOL",
+   "READ",
+   "parts.check",
+   "parts.check"
+  ],
+  [
+   "slow-memory OU limit",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.SLOW_MEMORY_RESPONSE"
+  ],
+  [
+   "spectrum_sized_eps",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.SPECTRUM_SIZED_EPS"
+  ],
+  [
+   "spread attention",
+   "OP",
+   "READ",
+   "softmax/attend assumes; checkable",
+   "assumptions.SPREAD_ATTENTION;primitives.attend.SPREAD_ATTENTION;primitives.attend.Attend.assumes;primitives.sink_softmax.SPREAD_ATTENTION;pr"
+  ],
+  [
+   "spread attention beyond the sample",
+   "TXT",
+   "AUTO",
+   "remainder",
+   "assumptions.SPREAD_ATTENTION_BEYOND_SAMPLE"
+  ],
+  [
+   "spread feature softmax",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.feature_softmax.SPREAD_MEMBERS;primitives.feature_softmax.FeatureSoftmax.assumes"
+  ],
+  [
+   "spread pooling",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.pool.SPREAD_POOLING;primitives.pool.Pool.assumes"
+  ],
+  [
+   "spread routing weights",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.route.SPREAD_ROUTING"
+  ],
+  [
+   "stationary step RMS",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.stagnation.STEP_SCALE;precision.lint.STEP_SCALE"
+  ],
+  [
+   "steady-state transient propagation",
+   "GD",
+   "AUTO",
+   "post-solve",
+   "onset.TRANSIENT_PROPAGATION"
+  ],
+  [
+   "step falling with the gradient",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.FALLING_STEP"
+  ],
+  [
+   "step independent of the weight",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.stagnation.INDEPENDENT_STEP;precision.rounding.INDEPENDENT_STEP"
+  ],
+  [
+   "step sized at the init gradient",
+   "GD",
+   "READ",
+   "derive_uncertified",
+   "assumptions.INIT_SIZED_STEP;solve.INIT_SIZED_STEP"
+  ],
+  [
+   "stream consensus",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.hyper_residual.STREAM_CONSENSUS"
+  ],
+  [
+   "stream second moments",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.mix.STREAM_MOMENTS"
+  ],
+  [
+   "stream-gradient independence",
+   "R3",
+   "READ",
+   "hyper_residual.py Under without over",
+   "primitives.hyper_residual.STREAM_GRADIENT_INDEPENDENCE"
+  ],
+  [
+   "streams not read at their start's change",
+   "SOL",
+   "READ",
+   "grown_starts switched off",
+   "solve._grown_starts_off"
+  ],
+  [
+   "streams read at their start's change",
+   "SOL",
+   "READ",
+   "grown_starts fixed point (_derive_with)",
+   "solve._grown_starts_stated"
+  ],
+  [
+   "structural depth \u2026",
+   "IN",
+   "AUTO",
+   "builder in assumptions (input/declaration)",
+   "assumptions.structural_depth"
+  ],
+  [
+   "structured step",
+   "OUT",
+   "AUTO",
+   "module",
+   "assumptions.STRUCTURED_STEP;compounding.STRUCTURED_STEP"
+  ],
+  [
+   "sub-Gaussian input at \u2026",
+   "IN",
+   "AUTO",
+   "builder in assumptions (input/declaration)",
+   "assumptions.subgaussian_input"
+  ],
+  [
+   "summed backward noncancellation",
+   "R3",
+   "READ",
+   "Stated.summed: stated with a backward regime upstream (provenance._gradient_flow)",
+   "assumptions.SUMMED_BACKWARD_NONCANCELLATION"
+  ],
+  [
+   "summed router update",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.SUMMED_ROUTER_UPDATE;primitives.route.SUMMED_ROUTER_UPDATE"
+  ],
+  [
+   "symmetric activation input",
+   "OUT",
+   "AUTO",
+   "claims-only",
+   "assumptions.SYMMETRIC_ACT_INPUT"
+  ],
+  [
+   "symmetric point",
+   "SOL",
+   "READ",
+   "_solve_rows",
+   "solve._solve_rows"
+  ],
+  [
+   "tangent step: undamped, unit norm, the transform's step size",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.TANGENT_STEP"
+  ],
+  [
+   "tap independence",
+   "R2",
+   "READ",
+   "shortconv.py Under(.., over)",
+   "primitives.shortconv.TAP_INDEPENDENCE"
+  ],
+  [
+   "tested-use noncancellation",
+   "R3",
+   "READ",
+   "rules.tested_use_stated via OnTestedInput -> read_under (semantics.py:451)",
+   "assumptions.TESTED_USE_NONCANCELLATION;rules.TESTED_USE_NONCANCELLATION"
+  ],
+  [
+   "traced power laws along \u2026",
+   "IN",
+   "READ",
+   "trace",
+   "assumptions.traced_power_law"
+  ],
+  [
+   "trained depth coherence",
+   "R1",
+   "READ",
+   "Choice input",
+   "assumptions.TRAINED_DEPTH_COHERENCE;solve.TRAINED_DEPTH_COHERENCE"
+  ],
+  [
+   "trained gain reading",
+   "R3",
+   "READ",
+   "base.py weight_gradient / product_sum etc.",
+   "assumptions.TRAINED_GAIN_READING;primitives.attend.TRAINED_GAIN_READING;primitives.base.TRAINED_GAIN_READING;primitives.contract.TRAINED_GAI"
+  ],
+  [
+   "trained memory alignment",
+   "R1",
+   "READ",
+   "delta_rule.py _memory_gain Under inside If(how == aligned)",
+   "primitives.delta_rule.TRAINED_MEMORY"
+  ],
+  [
+   "trained random backward independence",
+   "R3",
+   "READ",
+   "Stated.trained of the above at GradientScale.TRAINING",
+   "assumptions.TRAINED_RANDOM_BACKWARD_INDEPENDENCE;backward_scale.TRAINED_RANDOM_BACKWARD_INDEPENDENCE"
+  ],
+  [
+   "transform response degree",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.schedule"
+  ],
+  [
+   "two-moment dominance",
+   "SDE",
+   "AUTO",
+   "sde",
+   "sde.TrainingScale.moments"
+  ],
+  [
+   "two-scale selection",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.TWO_SCALE_SELECTION;primitives.route.TWO_SCALE_SELECTION"
+  ],
+  [
+   "uncertified input capture",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.UNCERTIFIED_INPUT_CAPTURE"
+  ],
+  [
+   "uncorrelated copy gradients",
+   "R1",
+   "READ",
+   "pick/broadcast_pick: If(INIT_COHERENT|trained, Term 0, Under(stated, Term 1, over))",
+   "assumptions.UNCORRELATED_COPY_GRADIENTS;primitives.bias.UNCORRELATED_COPY_GRADIENTS;primitives.depth_read.UNCORRELATED_COPY_GRADIENTS;primit"
+  ],
+  [
+   "uncorrelated depth sources",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.depth_push.UNCORRELATED"
+  ],
+  [
+   "uncorrelated members' own changes",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.route.UNCORRELATED_OWN_CHANGES"
+  ],
+  [
+   "uncorrelated scores",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.delta_rule.UNCORRELATED_SCORES;primitives.delta_rule.DeltaRule.assumes"
+  ],
+  [
+   "uncorrelated selected members",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.route.UNCORRELATED_MEMBERS;primitives.route.Route.assumes"
+  ],
+  [
+   "undrawn init read as a draw",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.UNDRAWN_INIT_READING;primitives.linear.UNDRAWN_INIT_READING"
+  ],
+  [
+   "uniform ids",
+   "GS",
+   "READ",
+   "param_geometry / rulelang vocabulary read_share: row constant of lookup rows AND sde exposure; checkable",
+   "assumptions.UNIFORM_IDS;param_geometry.UNIFORM_IDS;validate.UNIFORM_IDS"
+  ],
+  [
+   "uniform init law",
+   "OUT",
+   "AUTO",
+   "site",
+   "init_law.stated"
+  ],
+  [
+   "uniform query realised Gram",
+   "R3",
+   "AUTO",
+   "python rule",
+   "primitives.softmax.QUERY_SHARED_INPUT"
+  ],
+  [
+   "uniform rounding position",
+   "IN",
+   "AUTO",
+   "builder in assumptions (input/declaration)",
+   "assumptions.ROUNDING_POSITION;seeded.ROUNDING_POSITION"
+  ],
+  [
+   "uniform terminal-risk transfer",
+   "REN",
+   "READ",
+   "OPTIMUM_TRANSFER",
+   "sde.OPTIMUM_TRANSFER;parameterization.OPTIMUM_TRANSFER"
+  ],
+  [
+   "unit base ratios",
+   "REN",
+   "READ",
+   "gauge.unit",
+   "assumptions.UNIT_BASE_RATIOS;parameterization.UNIT_BASE_RATIOS"
+  ],
+  [
+   "unit crossover constant",
+   "GD",
+   "AUTO",
+   "post-solve",
+   "crossover.UNIT_CROSSOVER_CONSTANT"
+  ],
+  [
+   "unit lines monotone",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "calculus.LINE_MONOTONICITY"
+  ],
+  [
+   "unit loss gradient per coordinate",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.UNIT_LOSS_GRADIENT;solve.UNIT_LOSS_GRADIENT"
+  ],
+  [
+   "unit_row_moment",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.UNIT_ROW_MOMENT"
+  ],
+  [
+   "unreached parameter",
+   "REN",
+   "READ",
+   "status",
+   "assumptions.UNREACHED_PARAMETER;parameterization.UNREACHED_PARAMETER;solve.UNREACHED_PARAMETER"
+  ],
+  [
+   "unsettled built shares",
+   "SOL",
+   "READ",
+   "onset/propagation fixed point",
+   "onset._start"
+  ],
+  [
+   "unsplit routed update",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.UNSPLIT_ROUTED_UPDATE;primitives.route.UNSPLIT_ROUTED_UPDATE"
+  ],
+  [
+   "unsplit router update",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.UNSPLIT_ROUTER_UPDATE;primitives.route.UNSPLIT_ROUTER_UPDATE"
+  ],
+  [
+   "update clipping changes no exponent",
+   "OPT",
+   "AUTO",
+   "descriptor",
+   "update_norms.UPDATE_CLIPPING"
+  ],
+  [
+   "update-input alignment",
+   "R3",
+   "READ",
+   "rules.tested_use_stated",
+   "assumptions.UPDATE_INPUT_ALIGNMENT;rules.UPDATE_INPUT_ALIGNMENT"
+  ],
+  [
+   "use positions",
+   "GS",
+   "READ",
+   "solve._use_positions_stated",
+   "assumptions.USE_POSITIONS;solve.USE_POSITIONS"
+  ],
+  [
+   "use-sum noncancellation",
+   "GS",
+   "READ",
+   "solve._use_sum_stated per parameter; checkable",
+   "assumptions.USE_SUM_NONCANCELLATION;solve.USE_SUM_NONCANCELLATION;validate.USE_SUM_NONCANCELLATION"
+  ],
+  [
+   "use-sum noncancellation beyond the sample",
+   "TXT",
+   "AUTO",
+   "remainder",
+   "assumptions.USE_SUM_NONCANCELLATION_BEYOND_SAMPLE"
+  ],
+  [
+   "validation-only spectra",
+   "OUT",
+   "AUTO",
+   "site",
+   "step_constants.StepConstants.stated"
+  ],
+  [
+   "value-change coherence",
+   "R1",
+   "READ",
+   "rules.value_change_stated: Coherence Choice",
+   "assumptions.VALUE_CHANGE_COHERENCE;rules.VALUE_CHANGE_COHERENCE"
+  ],
+  [
+   "values-gradient independence",
+   "R3",
+   "READ",
+   "attend.py / mix.py Under without over",
+   "assumptions.VALUES_GRADIENT_INDEPENDENCE;primitives.attend.VALUES_GRADIENT_INDEPENDENCE;primitives.mix.VALUES_GRADIENT_INDEPENDENCE"
+  ],
+  [
+   "vanishing Z-dot",
+   "OP",
+   "AUTO",
+   "primitive",
+   "assumptions.VANISHING_Z_DOT;primitives.linear.VANISHING_Z_DOT"
+  ],
+  [
+   "weight binade phase at base",
+   "OUT",
+   "AUTO",
+   "module",
+   "precision.stagnation.BASE_PHASE"
+  ],
+  [
+   "write/erasure path noncancellation",
+   "OP",
+   "AUTO",
+   "primitive",
+   "primitives.delta_rule.WRITE_ERASURE_NONCANCELLATION"
+  ],
+  [
+   "writes mean zero over depth",
+   "GS",
+   "READ",
+   "solve._tied_stated",
+   "solve._tied_stated"
+  ]
+ ]
+}

@@ -1,0 +1,18 @@
+
+## TransformerAdam solve 0 (axis width): 138 variables, 275 common rows (274 engine rows), 41 disjunctions (arms 167), 40 stages, 0 pins, enforced=True; 59 fields; 1 components among the stages; nominal cold solve 0.41s
+
+- seed 0: A: rows [187, 20] in [-1/2, 1/2]; B: rows [227, 217] in [-1/2, 0]; C: rows [137, 210] in [-1/2, 1/2]; D: rows [263, 98] in [0, 1/2]. Grid 81 points, modes ['union']; full box 4 cells / 0 open / 4 pieces; 10 of 59 fields move on the full box; oracle notes: none; 20.1s
+- seed 1: A: rows [250] in [-1/2, 1/2]; B: rows [117] in [0, 1/2]; C: rows [215] in [-1, 1/2]; D: rows [206, 166] in [0, 1/2]. Grid 108 points, modes ['union']; full box 5 cells / 0 open / 4 pieces; 4 of 59 fields move on the full box; oracle notes: none; 4.9s
+
+| test | violations | certified / invariant pairs | missed | exact LPs per call | theta-LPs per call | cells per call | s per call |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| (a) corner + guard | none | 1202 / 1776 | 574 | 3.8 | 0.0 | 0.0 | 0.039 |
+| (c2) I2 stored bounds + tight-corner witness | none | 1127 / 1776 | 649 | 2.8 | 0.0 | 0.0 | 0.031 |
+| (b) I1 one cell | none | 468 / 1776 | 1308 | 3.0 | 3.4 | 1.0 | 0.039 |
+| (d) I4 split | none | 1776 / 1776 | 0 | 14.0 | 30.7 | 3.8 | 0.207 |
+| (f) component + guard | none | 118 / 1776 | 1658 | 3.8 | 0.0 | 0.0 | 0.039 |
+| CONTROL dual-support-only (unsound) | 88 | 1752 / 1776 | 24 | 0.0 | 0.0 | 0.0 | 0.000 |
+  - violations e.g. [(0, 'A', 'mu[W_k0]'), (0, 'A', 'sigma[W_v1]'), (0, 'A', 'unit_lr[W_k0]'), (1, 'A', 'sigma[W_down1]')]
+
+## DeepTransformerAdam solve 1 (axis width): 132 variables, 288 common rows (284 engine rows), 30 disjunctions (arms 98), 29 stages, 0 pins, enforced=True; 42 fields; 1 components among the stages; nominal cold solve 0.05s
+
