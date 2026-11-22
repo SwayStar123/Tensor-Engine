@@ -90,7 +90,7 @@ abbrev UseTable := Std.HashMap Name (Array Name)
 def useTable (env : Environment) (moduleOf : ModuleOf) (project : Array (Name × Name)) : UseTable :=
   project.foldl (fun table (n, _) => table.insert n (projectUses env moduleOf n)) {}
 
-/-- The project declarations the roots use, transitively (the roots included). -/
+/-- The names reachable through the table's edges, including the roots. -/
 def depClosure (table : UseTable) (roots : Array Name) : NameSet := Id.run do
   let mut seen : NameSet := {}
   let mut todo : Array Name := roots
@@ -561,7 +561,7 @@ def dumpDeps : MetaM Unit := do
           todo := todo.push c
   IO.FS.writeFile outFile ("\n".intercalate out.toList ++ "\n")
 
-/-- JSON constants retain Lean's resolved names; pretty-printed types are diagnostic only. -/
+/-- The expression's resolved constant names in a sorted JSON array. -/
 def constantNames (e : Expr) : Json :=
   toJson (e.getUsedConstants.toList.map toString |>.mergeSort (· < ·))
 
@@ -624,24 +624,24 @@ partial def compositionData (env : Environment) (e : Expr) : MetaM (Array Name �
     return (ops, none)
   | _ => return (#[], some "unsupported_rhs_expression")
 
-def equationData (env : Environment) (type : Expr) : MetaM (Json × Bool) :=
+def equationData (env : Environment) (type : Expr) : MetaM Json :=
   forallTelescope type fun params result => do
     let mut premises := false
     for param in params do
       if ← isProp (← inferType param) then premises := true
     let args := result.getAppArgs
-    let (equation, canCertify) ← if result.isAppOfArity ``Eq 3 then do
+    let equation ← if result.isAppOfArity ``Eq 3 then do
       let lhs := args[1]!
       let lhsRefusal ← applicationRefusal env params lhs
       let (dependencies, rhsRefusal) ← compositionData env args[2]!
       let refusal := if premises then some "prop_premise"
         else if lhsRefusal.isSome then lhsRefusal else rhsRefusal
-      pure (Json.mkObj [
+      pure <| Json.mkObj [
         ("lhs", toJson (lhs.getAppFn.constName?.map toString)),
         ("refusal", toJson refusal),
-        ("rhs", toJson (dependencies.toList.map toString))], refusal.isNone)
-      else pure (Json.null, false)
-    return (Json.mkObj [("premises", toJson premises), ("equation", equation)], canCertify)
+        ("rhs", toJson (dependencies.toList.map toString))]
+      else pure Json.null
+    return Json.mkObj [("premises", toJson premises), ("equation", equation)]
 
 /-- Generic intervention candidates; the replay kernel-checks their types before evaluation. -/
 def valueMutants (value : Expr) : MetaM (Array Expr) := do
@@ -705,6 +705,7 @@ partial def replayClone (affected : NameSet) (target : Name) (mutant : Expr) (n 
   renamed.modify (·.insert n name)
   return name
 
+/-- Reverse the runtime edges so a closure from an op finds the definitions that depend on it. -/
 def dependentDefinitions (runtime : UseTable) : UseTable := Id.run do
   let mut dependents : UseTable := {}
   for (name, dependencies) in runtime.toList do
@@ -811,18 +812,22 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
       ops := ops.push n.toString
     let candidate := kind == "theorem" &&
       info.type.getUsedConstants.any (fun c => (`TensorEngine.Ops).isPrefixOf c)
-    let (statement, canCertify) ← if candidate then equationData env info.type else pure (Json.null, false)
-    let axioms ← if canCertify then
+    let statement ← if candidate then equationData env info.type else pure Json.null
+    let axioms ← if candidate then
         pure (toJson ((← collectAxioms n).toList.map toString |>.mergeSort (· < ·)))
       else pure Json.null
-    let body ← if kind == "theorem" then pure [] else do
-      return (← valueConstants value).eraseDups
+    let type ← if candidate then
+        withOptions (fun opts => opts.setBool `pp.fullNames true) do
+          pure (toJson (← ppExpr info.type).pretty)
+      else pure Json.null
+    let body := (← valueConstants value).eraseDups
     runtime := runtime.insert n body.toArray
     declarations := declarations.push <| Json.mkObj [
       ("name", toJson n.toString), ("module", toJson mod.toString), ("kind", toJson kind),
       ("body", toJson (body.map toString)),
       ("proofBody", constantNames value),
-      ("statement", statement), ("axioms", axioms)]
+      ("typeConstants", constantNames info.type),
+      ("type", type), ("statement", statement), ("axioms", axioms)]
   let observations ← observableOps runtime (ops.map String.toName) (depClosure runtime #[`run])
   IO.FS.writeFile outFile (Json.mkObj [
     ("ops", toJson ops), ("opsModules", toJson opsModules),

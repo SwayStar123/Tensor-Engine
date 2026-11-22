@@ -96,19 +96,9 @@ def _ops_modules(formal=FORMAL):
     return [".".join(path.relative_to(formal).with_suffix("").parts) for path in sources]
 
 
-def _probe_source(modules, source, *, control=False):
+def _probe_source(modules, source):
     extractor = (ROOT / "tools/lean_decl_deps.lean").read_text(encoding="utf-8")
     imports, implementation = extractor.split("\nopen Lean Meta\n", 1)
-    if control:
-        imports = (
-            "import TensorEngine.OpsReal.ElementwiseVjp\n"
-            "import Mathlib.Tactic.NormNum\n"
-            # The shared extractor's map mode names Complex and Matrix.
-            "import Mathlib.Analysis.Complex.ExponentialBounds\n"
-            "import Mathlib.LinearAlgebra.Matrix.Trace\n"
-            "import PrimCheck.Parse\n"
-            "import Lean\n"
-        )
     return "".join(f"import {module}\n" for module in modules) + imports + "\n" + source + (
         "\nopen Lean Meta\n" + implementation)
 
@@ -130,10 +120,10 @@ def coverage_build():
     return exes, modules
 
 
-def _export(tmp_path, modules, source="", cases=None, *, control=False):
+def _export(tmp_path, modules, source="", cases=None):
     tmp_path.mkdir(parents=True, exist_ok=True)
     probe, output = tmp_path / "probe.lean", tmp_path / "dump.json"
-    probe.write_text(_probe_source(modules, source, control=control), encoding="utf-8")
+    probe.write_text(_probe_source(modules, source), encoding="utf-8")
     queries = tmp_path / "queries.txt"
     queries.write_text("\n".join(case["query"] for case in cases) + "\n" if cases else "probe\n",
                        encoding="utf-8")
@@ -157,7 +147,7 @@ def _declaration(dump, name):
 def _fixture_export(tmp_path, coverage_build, source):
     _, modules = coverage_build
     return _export(tmp_path, modules, "open TensorEngine.Ops PrimCheck\n" + source +
-                   "\ndef main : IO Unit := mainWith run\n", control=True)
+                   "\ndef main : IO Unit := mainWith run\n")
 
 
 @requires_lean
@@ -365,7 +355,7 @@ open TensorEngine.Ops PrimCheck
 def run (_ : String) : Parser (List Float) := pure [gainVjpX 2 3]
 def ignore (_ : IO Unit) : IO Unit := pure ()
 def main : IO Unit := ignore (mainWith run)
-""", control=True)
+""")
 
 
 @requires_lean
