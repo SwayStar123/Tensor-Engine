@@ -114,7 +114,7 @@ NETSOR_INITIAL_VECTORS_MODES = Claim(
   {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin (d + k) → ℝ) → ℝ}
   (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (K : ℕ)
   (hφ : Programs.IV.JointPLV φ) (hψ : Programs.IV.JointPLV ψ),
-  (ProgramsModes.initialRowModel mat tr σ φ ψ μ S K).Modes
+  (ProgramsModes.initialRowModel mat tr σ φ ψ μ S K).Modes.{0}
 """,
     lean_identity_proof="ProgramsModes.netsor_initial_vectors_modes",
 )
@@ -135,7 +135,7 @@ NETSOR_PLUS_MODES = Claim(
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (K : ℕ)
   (hφ : Programs.GenX.JointPL φ) (hψ : Programs.GenX.JointPL ψ),
-  (ProgramsModes.feedbackRowModel mat tr σ φ ψ K).Modes
+  (ProgramsModes.feedbackRowModel mat tr σ φ ψ K).Modes.{0}
 """,
     lean_identity_proof="ProgramsModes.netsor_plus_modes",
 )
@@ -157,7 +157,7 @@ VARDIM_MODES = Claim(
 ∀ {C : Type} [DecidableEq C] {S : VardimReal.Spec C} {T : ℕ} {L : ℝ} {p : ℕ}
   (P : VardimReal.FeedbackPLProgram S T L p) [Fintype C] {ρ : C → ℝ} {n : ℕ → C → ℕ}
   (hρ : ∀ a, 0 < ρ a) (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a))) (c : C),
-  (ProgramsModes.classRowModel S T c ρ n).Modes
+  (ProgramsModes.classRowModel S T c ρ n).Modes.{0}
 """,
     lean_identity_proof="ProgramsModes.vardim_modes",
 )
@@ -178,7 +178,7 @@ VARDIM_MODES_REINDEX = Claim(
   (P : VardimReal.FeedbackPLProgram S T L p) [Fintype C] {ρ : C → ℝ} {n : ℕ → C → ℕ}
   (hρ : ∀ a, 0 < ρ a) (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a)))
   (c : C) {s : ℕ → ℕ} (hs : Tendsto s atTop atTop),
-  (ProgramsModes.classRowModel S T c ρ (n ∘ s)).MeanModes
+  (ProgramsModes.classRowModel S T c ρ (n ∘ s)).MeanModes.{0}
 """,
     lean_identity_proof="ProgramsModes.vardim_modes_reindex",
 )
@@ -201,7 +201,7 @@ VARDIM_MOMENTFREE_MODES = Claim(
   [Fintype C] {ρ : C → ℝ} {n : ℕ → C → ℕ} (hρ : ∀ a, 0 < ρ a)
   (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a)))
   (Q : VardimReal.PLProgram S T L p) (c : C),
-  (ProgramsModes.historyRowModel S T c ρ n).Modes
+  (ProgramsModes.historyRowModel S T c ρ n).Modes.{0}
 """,
     lean_identity_proof="ProgramsModes.vardim_momentFree_modes",
 )
@@ -222,7 +222,7 @@ VARDIM_MOMENTFREE_MODES_REINDEX = Claim(
   [Fintype C] {ρ : C → ℝ} {n : ℕ → C → ℕ} (hρ : ∀ a, 0 < ρ a)
   (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a)))
   (Q : VardimReal.PLProgram S T L p) (c : C) {s : ℕ → ℕ} (hs : Tendsto s atTop atTop),
-  (ProgramsModes.historyRowModel S T c ρ (n ∘ s)).MeanModes
+  (ProgramsModes.historyRowModel S T c ρ (n ∘ s)).MeanModes.{0}
 """,
     lean_identity_proof="ProgramsModes.vardim_momentFree_modes_reindex",
 )
