@@ -10,10 +10,10 @@ theorems (the bridge to the engine: `netsor_general_master_theorem`, `netsor_mom
 `netsor_rank_stability`, the training corollaries of area Programs and `block_master_theorem`) to bad-event
 probabilities in a rate ideal: O(n⁻²), hence summable, hence a.s. under EVERY coupling of the widths and, under the
 product coupling, equivalent to a.s. Yang's nonlinearities and test functions are polynomially bounded; ours are
-jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). n⁻² is the rate of
-this proof (fourth-moment LLN), not the sharp one: O(n^-q) for every q is expected (Marcinkiewicz–Zygmund), not
-proved, and TP IVb's a.s. rate (c − c̊ = Õ(n^-1/2), i.e. n^(1/2−δ)(c − c̊) → 0 a.s., docs/papers/tp4b.md Thm 2.6.10
-[tex: TP4b.tex:1219-1239]) is not covered. No rule computes from them and they have no exponent reading.
+jointly pseudo-Lipschitz nonlinearities and pseudo-Lipschitz tests (inherited from area Programs). The fourth-moment
+LLN gives O(n⁻²) at fixed tolerance. O(n^-q) for every q remains open here. Area Outer proves TP4b Thm 2.6.10's
+Gaussian Õ(n^-1/2) scalar rate on primitive programs under the corresponding a.s. or complete input rate
+(`nexort_scalar_rate_as`, `nexort_scalar_rate`). No rule computes from these claims and they have no exponent reading.
 """
 from __future__ import annotations
 
@@ -418,9 +418,10 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
                "n^δ-neighbourhood of the executed rows (`ExecStable`, with Gaussian distance moments by the Poincaré "
                "inequality in `DistMoment` / `Concentrate`, `ExecL2`), and the in-probability statement upgrades to "
                "bad events O(n⁻²) (`ProgramsAS.master_complete_of_momBdd`), hence a.s. under every coupling "
-               "(`ProgramsAS.master_as_of_momBdd`). Not covered: random initial scalars θ → θ̊ a.s. (complete "
-               "convergence can fail there, P70 §4; a.s. on the given space is open), A3(1) parameter-only "
-               "moments, non-pseudo-Lipschitz classes. Gaussian weights, square n x n matrices; the constant C is "
+               "(`ProgramsAS.master_as_of_momBdd`). This claim assumes no random initial scalars and jointly PL "
+               "kernels. `nexort_ae` gives the a.s. result with random initial scalars on the given space in "
+               "NE⊗OR⊤, and `nexort_as_init_not_complete` formalises the obstruction to complete convergence "
+               "(P70 §4). General continuous parameter-only moments (A3(1)) remain open. The constant C is "
                "non-effective (it depends on the threshold N_ε of the in-probability statement): the rate serves "
                "summability, not a quantitative bound."),
     terms=(),
@@ -989,8 +990,9 @@ NETSOR_INITIAL_SCALARS = Claim(
                "ideal I, degree-1 test averages and every moment have bad events in I against the limits of the "
                "program at c₀; (2) a.s. under any coupling. Proof: `scalar_close_I` (`frozen_close_I` is its "
                "scalar-free case). On the JointPL route the in-probability case, random scalars included, is "
-               "`netsor_moment_random_scalars`; rates and a.s. on the JointPL route are open. Not covered: initial "
-               "vectors on this route."),
+               "`netsor_moment_random_scalars`. In the outer-program formulation, `nexort_ae` gives the given-space "
+               "a.s. conclusion and `nexort_scalar_rate_as` propagates the a.s. Õ(n^-1/2) rate with Gaussian vector inputs. "
+               "Initial vectors on the StableLipAt route remain open."),
     terms=(),
     lean_identity=f"""
 (∀ {{r : ℕ}} (i : Fin r) (g : (k : ℕ) → (Fin k → ℝ) → ℝ) (k q : ℕ) (L : ℝ), Limits.PseudoLipschitz (g k) L q →

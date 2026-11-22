@@ -2059,3 +2059,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **TP gaps G3/G9 (2026-11-10).** The TP limit runs `unfold`, affine spatial maps, spatial pooling and packed channel/tap storage on verified physical layouts, and lexicographic tied max pooling; unrecorded layouts are refused.
 - **G9b VarDim.** Registered P72's profile rates, complete and a.s. convergence, Gaussian forward inputs and both counterexamples.
 - **G9-F2 (task 136, 2026-11-21).** Local VarDim feedback converges in probability at fixed real ratios, with an ε-free RMSNorm/LayerNorm witness. Empirical powers are uniformly tight under local regularity at every normalized ratio in a balanced box.
+- **G10 Gaussian NE⊗OR⊤ (2026-11-22).** Lean proves PL readout convergence in probability, a.s. on the given space,
+  and completely with complete initial scalars. A scalar-copy program refutes completeness from a.s. inputs alone.
+  Empirical W_q remains open.
+- **G10 Gaussian rate (2026-11-22).** Registered complete and a.s. Õ(n^-1/2) rates for scalar readouts and
+  for the distance to coupled iid ket rows. A Gaussian mean witnesses sharpness of the scalar rate.

@@ -9,5 +9,23 @@ namespace TensorEngine
 #print axioms nexort_language_identity_holds
 #print axioms nexort_master_identity_holds
 #print axioms nexort_witness_identity_holds
+#print axioms nexort_deterministic_identity_holds
+#print axioms nexort_tight_moments_identity_holds
+#print axioms nexort_in_probability_identity_holds
+#print axioms nexort_complete_identity_holds
+#print axioms nexort_ae_identity_holds
+#print axioms nexort_ae_every_coupling_identity_holds
+#print axioms nexort_as_init_not_complete_identity_holds
+#print axioms nexort_copy_product_diverges_identity_holds
+#print axioms nexort_scalar_rate_identity_holds
+#print axioms nexort_vector_rate_identity_holds
+#print axioms nexort_scalar_rate_as_identity_holds
+#print axioms nexort_vector_rate_as_identity_holds
+#print axioms nexort_scalar_rate_witness_identity_holds
+#print axioms nexort_shifted_avg_rate_witness_identity_holds
+#print axioms Programs.OuterAS.copy_values
+#print axioms Programs.OuterAS.complete_inputs_of_all_programs
+#print axioms Programs.OuterAS.nexort_as_init_not_complete
+#print axioms Programs.OuterAS.nexort_copy_product_diverges
 
 end TensorEngine
