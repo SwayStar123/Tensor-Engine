@@ -30,7 +30,35 @@ def scales (p : AbcdParam L) (i : Fin (L + 1)) : ℝ × ℝ × ℝ :=
 /-- Complete invariants of the finite-width symmetry [stmt:SGDsymmetry]. -/
 theorem equivalent_iff_scales (p q : AbcdParam L) :
     p.Equivalent q ↔ ∀ i, p.scales i = q.scales i := by
-  sorry
+  unfold Equivalent
+  constructor
+  · rintro ⟨θ, rfl⟩ i
+    change (p.a i + p.b i, p.a i + p.c i, p.d i - p.a i) =
+      (p.a i + θ i + (p.b i - θ i), p.a i + θ i + (p.c i - θ i),
+        p.d i + θ i - (p.a i + θ i))
+    exact Prod.ext (by linarith) (Prod.ext (by linarith) (by linarith))
+  · intro h
+    simp only [scales, Prod.mk.injEq] at h
+    refine ⟨q.a - p.a, ?_⟩
+    have ha : q.a = p.a + (q.a - p.a) := by
+      funext i
+      change q.a i = p.a i + (q.a i - p.a i)
+      linarith
+    have hb : q.b = p.b - (q.a - p.a) := by
+      funext i
+      change q.b i = p.b i - (q.a i - p.a i)
+      linarith only [(h i).1]
+    have hc : q.c = p.c - (q.a - p.a) := by
+      funext i
+      change q.c i = p.c i - (q.a i - p.a i)
+      linarith only [(h i).2.1]
+    have hd : q.d = p.d + (q.a - p.a) := by
+      funext i
+      change q.d i = p.d i + (q.a i - p.a i)
+      linarith only [(h i).2.2]
+    calc
+      q = ⟨q.a, q.b, q.c, q.d⟩ := rfl
+      _ = p.shift (q.a - p.a) := by rw [shift, ← ha, ← hb, ← hc, ← hd]
 
 /-- Local per-layer interface to the sibling SGD formalization [eqn:abc_reduction]. -/
 structure SgdExponents (L : ℕ) where
@@ -89,7 +117,44 @@ def UniformConditions (p : AbcdParam L) (s : ℝ) : Prop :=
 /-- Corrected uniform-family uniqueness modulo the abcd symmetry [TP4b:1744–1750]. -/
 theorem uniform_unique [NeZero L] (p : AbcdParam L) {s : ℝ} (hs : 0 ≤ s) (hs' : s ≤ 1/2) :
     p.UniformConditions s ↔ (uniform L s).Equivalent p := by
-  sorry
+  rw [equivalent_iff_scales]
+  have cancel (x y : ℝ) : x + (y - x) = y := by linarith
+  have hlast :
+      (uniform L s).scales (Fin.last L) = p.scales (Fin.last L) ↔
+        p.outInit = 1 - s ∧ p.radius (Fin.last L) = 0 ∧ p.d (Fin.last L) = p.a (Fin.last L) := by
+    simp only [scales, uniform, if_pos (rfl : Fin.last L = Fin.last L), cancel, sub_self,
+      Prod.mk.injEq, outInit, radius, Fin.val_last, if_neg (NeZero.ne L)]
+    constructor <;> rintro ⟨hinit, hstep, hgrad⟩
+    all_goals exact ⟨hinit.symm, by linarith only [hstep], by linarith only [hgrad]⟩
+  have hhidden (i : Fin L) :
+      (uniform L s).scales i.castSucc = p.scales i.castSucc ↔
+        (p.a i.castSucc + p.b i.castSucc = if i.val = 0 then 0 else 1/2) ∧
+        p.radius i.castSucc = s ∧ p.d i.castSucc = p.a i.castSucc + (1 - s) := by
+    have hfan : (if i.val = 0 then (0 : ℝ) else 1) / 2 = (if i.val = 0 then 0 else 1/2) := by
+      by_cases hi : i.val = 0
+      · simp only [if_pos hi, zero_div]
+      · simp only [if_neg hi]
+    simp only [scales, uniform, if_neg (Fin.castSucc_ne_last i), Fin.val_castSucc, cancel,
+      add_sub_cancel_left, hfan, Prod.mk.injEq, radius]
+    constructor <;> rintro ⟨hinit, hstep, hgrad⟩
+    all_goals exact ⟨hinit.symm, by linarith only [hstep], by linarith only [hgrad]⟩
+  unfold UniformConditions InitStable InitFaithful
+  constructor
+  · rintro ⟨⟨hinit, _⟩, ⟨hgrad, hgradLast⟩, hstep, hstepLast, hout⟩ i
+    refine Fin.lastCases ?_ (fun j => ?_) i
+    · exact hlast.mpr ⟨hout, hstepLast, hgradLast⟩
+    · exact (hhidden j).mpr ⟨hinit j, hstep j, by rw [hgrad j, hout]⟩
+  · intro h
+    obtain ⟨hout, hstepLast, hgradLast⟩ := hlast.mp (h (Fin.last L))
+    have hidden (i : Fin L) := (hhidden i).mp (h i.castSucc)
+    have hinitLast : 1/2 ≤ p.outInit := by
+      rw [hout]
+      linarith only [hs, hs']
+    refine ⟨⟨fun i => (hidden i).1, hinitLast⟩, ⟨?_, hgradLast⟩,
+      fun i => (hidden i).2.1, hstepLast, hout⟩
+    intro i
+    rw [hout]
+    exact (hidden i).2.2
 
 /-- Every layer updates maximally and the readout is maximally initialized [rem:mupmaximal]. -/
 theorem mup_unique [NeZero L] (p : AbcdParam L) :
