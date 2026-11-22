@@ -311,21 +311,22 @@ def exact(payloads):
 
 @pytest.mark.parametrize("graphs, builtin", [(["frontier_stop_gradient", "frontier_keymask"], False),
                                              (["frontier_mix", "frontier_delta_rule"], True)])
-def test_a_parallel_build_equals_the_serial_build(graphs, builtin, monkeypatch):
+def test_a_parallel_build_equals_the_serial_build(graphs, builtin, root, monkeypatch):
     """The second case runs the extras: a frontier unit, the frontier variants, the builtin sweeps and helper grid."""
     units = shared._units(graphs, builtin)
     assert ({*shared._BUILTIN_SWEEPS, "helper_queries"} <= set(units)) == builtin
     assert ({"frontier_mix", "frontier_variants"} <= set(units)) == builtin
 
-    def payloads(workers, per_task):
-        summary = shared._build_corpus_summary(graphs, builtin, workers, per_task)
-        batches = shared._corpus_batches(graphs, builtin, per_task)
-        chunks = (chunk for batch in batches for chunk in shared._corpus_part(batch)[2:])
-        return (*shared._split_parts(summary), *chunks)
-
-    serial = payloads(1, len(units))
-    parallel = payloads(2, 2)
     assert len(units) > 2 * 2          # several batches per worker
+    serial_batch, = shared._corpus_batches(graphs, builtin, len(units))
+    serial = shared._split_parts(shared._build_corpus_part(serial_batch))
+
+    batches = shared._corpus_batches(graphs, builtin, 2)
+    summary = shared._build_corpus_summary(graphs, builtin, workers=2, per_task=2)
+    # The summary build must populate the fresh cache before the call chunks are read.
+    assert len(list((root / "disk_cache").glob("corpus-part-*.bin"))) == len(batches)
+    chunks = (chunk for batch in batches for chunk in shared._corpus_part(batch)[2:])
+    parallel = (*shared._split_parts(summary), *chunks)
     reference = exact(serial)
     assert exact(parallel) == reference
     assert len(reference[0]) > 1000 and any(taken for _, taken in reference[2])
@@ -335,7 +336,6 @@ def test_a_parallel_build_equals_the_serial_build(graphs, builtin, monkeypatch):
 
     assert len(sources(parallel)) == len(sources(serial))
 
-    batches = shared._corpus_batches(graphs, builtin, 2)
     first_count = sum(1 for _ in shared._calls_of(shared._corpus_part(batches[0])[2:]))
     monkeypatch.setattr(shared, "_corpus_batches", lambda: batches)
     prefix = list(itertools.islice(shared._attribute_calls(), first_count + 1))

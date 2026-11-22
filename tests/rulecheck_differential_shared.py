@@ -3062,6 +3062,21 @@ def _attribute_calls():
     return _calls_of(chunk for batch in _corpus_batches() for chunk in _corpus_part(batch)[2:])
 
 
+@cached.cache
+def _attribute_corpus_evidence():
+    scales, capped, channels = set(), False, set()
+    states = {}
+    for args, _ in _attribute_calls():
+        op, assumptions = args[2], args[9]
+        scales.add(assumptions.gradient_scale)
+        capped |= bool(assumptions.update_ranks)
+        if args[1] == "delta":
+            channels.add(args[10])
+        if op.kind == "linear":
+            states.setdefault(op.output.source, set()).add("support_over" in op.attrs)
+    return scales, capped, channels, {False, True} in states.values()
+
+
 @pytest.mark.slow
 @READS
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
@@ -3110,11 +3125,11 @@ def _attribute_supplemental_calls():
     return candidates, (args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
-def _attribute_reads(active_reads, corpus_calls, *, trust_recorded_reads):
+def _attribute_reads(active_reads, *, trust_recorded_reads):
     """Every attribute read of every modelled rule call of the corpora, as (args, owner, attribute)."""
     from tests.test_rulecheck import MODELLED_KINDS
 
-    corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in corpus_calls)
+    corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())
     extra = ((args, {}, True) for args in _attribute_supplemental_calls()[1])
     for args, recorded_reads, replay in itertools.chain(corpus, extra):
         if args[2].kind not in MODELLED_KINDS:
@@ -3210,7 +3225,7 @@ def _encoding_witness(key, args, owner, values, fields):
         owner.attrs.update(saved)
 
 
-def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None, corpus_calls=None):
+def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
     """A witness per (kind, attribute) the rules read, restricted to ``only`` in focused mutation tests.
 
     Keep just the first witness per key as the calls stream through one chunk at a time.
@@ -3235,8 +3250,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     witnesses = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):
-        corpus = _attribute_calls() if corpus_calls is None else corpus_calls
-        for args, owner, attr in _attribute_reads(active_reads, corpus, trust_recorded_reads=trust_recorded_reads):
+        for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
             key = (args[2].kind, attr)
             if only is not None and key != only:
                 continue
@@ -3249,27 +3263,10 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
 
 
 def _build_witness_payload() -> bytes:
-    """Observe the deserialized call stream during discovery, then replay the clean pairs on a fresh witness copy."""
-    scales, capped, channels = set(), False, set()
-    states = {}
-
-    def observed_calls():
-        nonlocal capped
-        for args, reads in _attribute_calls():
-            op, assumptions = args[2], args[9]
-            scales.add(assumptions.gradient_scale)
-            capped |= bool(assumptions.update_ranks)
-            if args[1] == "delta":
-                channels.add(args[10])
-            if op.kind == "linear":
-                states.setdefault(id(op.output.source), set()).add("support_over" in op.attrs)
-            yield args, reads
-
-    witness_data = pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True,
-                                                                   corpus_calls=observed_calls()))
-    evidence = scales, capped, channels, {False, True} in states.values()
+    """Discover witnesses, then replay the clean pairs on a fresh witness copy."""
+    witness_data = pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
     pairs = tuple(_attribute_witness_calls(_loaded(witness_data)))
-    return _pack_parts((witness_data, pickle.dumps(evidence), pickle.dumps(pairs)))
+    return _pack_parts((witness_data, pickle.dumps(pairs)))
 
 
 _attribute_witness_payload = disk_cache.entry("witnesses", f"{__name__}:_build_witness_payload", _split_parts)
@@ -3283,10 +3280,6 @@ def prebuild() -> None:
 
 def _attribute_encoding_witnesses():
     return _loaded(_attribute_witness_payload()[0])
-
-
-def _attribute_corpus_evidence():
-    return pickle.loads(_attribute_witness_payload()[1])
 
 
 def _attribute_witness_calls(witnesses):
@@ -3317,7 +3310,7 @@ def _checked_attribute_pairs(pairs):
 def _clean_attribute_pairs(witnesses=None):
     if witnesses is None:
         witnesses = _attribute_encoding_witnesses()
-    pairs = pickle.loads(_attribute_witness_payload()[2])
+    pairs = pickle.loads(_attribute_witness_payload()[1])
     assert [(key, field, encoded) for key, _, field, encoded in pairs] == [
         (key, witness[-2], witness[-1]) for key, witness in witnesses.items()
     ]
