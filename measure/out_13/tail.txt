@@ -1,0 +1,40 @@
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  /usr/local/lib/python3.13/site-packages/torch/_dynamo/utils.py:4415: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+    return node.target(*args, **kwargs)  # type: ignore[operator]
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.105:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.110:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_frontend_refusals.py::test_softmax_without_a_dim_is_refused[True]
+  <eval_with_key>.115:20: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+  /usr/local/lib/python3.13/multiprocessing/popen_fork.py:73: DeprecationWarning: This process (pid=26006) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_release_dryrun.py: 24 warnings
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+    return func(*args, **kwargs)
+
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+tests/test_release_dryrun.py::test_download_selects_files_and_tokenized_shards_verify
+  /usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to load in a single process.
+    return func(*args, **kwargs)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+---- generated xml file: /home/user/Tensor-Engine/measure/out_13/junit.xml -----
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 20
+=========================== short test summary info ============================
+FAILED tests/test_tp_grouped.py::test_grouped_heads_limit[muon] - AssertionEr...
+FAILED tests/test_lean_import_graph.py::test_edit_rebuilds_only_its_users[TensorEngine.Rules.Delta]
+FAILED tests/test_lean_import_graph.py::test_project_imports_are_what_modules_use
+===== 3 failed, 3493 passed, 9 skipped, 44 warnings in 1136.43s (0:18:56) ======
