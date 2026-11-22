@@ -88,7 +88,7 @@ private theorem bodyMap_firstPre (φ : ℝ → ℝ) (x : Fin d → ℝ) (s : ℕ
 private theorem bodyGateProduct_succ (φ g : ℝ → ℝ) (x : Fin d → ℝ) (s : ℕ)
     (p : Limits.Space d n (s + 2)) :
     bodyGateProduct φ g x (s + 1) p =
-      (((Real.sqrt n)⁻¹ • Matrix.of p.2) * Matrix.diagonal (gates φ g x (s + 1) p (Fin.last s))) *
+      (((Real.sqrt n)⁻¹ • (Matrix.of p.2 : Square n)) * Matrix.diagonal (gates φ g x (s + 1) p (Fin.last s))) *
         bodyGateProduct φ g x s p.1 := by
   simp only [bodyGateProduct, List.ofFn_succ', List.concat_eq_append, List.reverse_append,
     List.reverse_singleton, List.singleton_append, List.prod_cons, bodyRaw, gates,
