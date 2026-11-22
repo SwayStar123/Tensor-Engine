@@ -9,6 +9,7 @@ import TensorEngine.Proofs.Programs.OuterNG.Partials
 import TensorEngine.Proofs.Programs.OuterRate.Primitive
 import TensorEngine.Proofs.Programs.Univ.Backprop.Bound
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Entry
+import TensorEngine.Proofs.Programs.Univ.PolySmooth
 import Mathlib.Analysis.Calculus.ContDiff.FiniteDimension
 import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Data.List.OfFn
@@ -80,7 +81,7 @@ private theorem integrable_mixed_pow {Ω : Type*} [MeasurableSpace Ω] {μ : Mea
     (i j : ℕ) (hp : i + j = p) : Integrable (fun w => f w ^ i * g w ^ j) μ :=
   (hi.add hj).mono' ((hf.pow_const i).mul (hg.pow_const j)).aestronglyMeasurable
     (ae_of_all _ fun w => by
-      simpa only [Real.norm_eq_abs, abs_mul, abs_pow, hp] using mixed_pow_bound (f w) (g w) i j)
+      simpa only [Real.norm_eq_abs, abs_mul, abs_pow, hp, Pi.add_apply] using mixed_pow_bound (f w) (g w) i j)
 
 /-- Differentiate an integrated monomial using a local envelope of its total degree. -/
 private theorem hasDerivAt_mixed_moment {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
@@ -102,7 +103,7 @@ private theorem hasDerivAt_mixed_moment {Ω : Type*} [MeasurableSpace Ω] (μ : 
   have hi := integrable_mixed_pow (hX t) hD
     (integrable_abs_pow_add hS (measurable_const.mul hD) hs (hscaled t)) hd (i + 1) j rfl
   have hA : Integrable (fun w => A w ^ (i + 1 + j)) μ := by
-    have hscale : Integrable (fun w => |(|t| + 1) * |D w| | ^ (i + 1 + j)) μ := by
+    have hscale : Integrable (fun w => abs ((|t| + 1) * |D w|) ^ (i + 1 + j)) μ := by
       simpa only [abs_mul, abs_abs, abs_of_nonneg (by positivity : 0 ≤ |t| + 1), mul_pow] using
         hd.const_mul ((|t| + 1) ^ (i + 1 + j))
     have hsd := integrable_abs_pow_add hS.abs (measurable_const.mul hD.abs)
@@ -122,7 +123,10 @@ private theorem hasDerivAt_mixed_moment {Ω : Type*} [MeasurableSpace Ω] (μ : 
       linarith
     have hxa : |X u w| ≤ A w := calc
       _ ≤ |S w| + |u| * |D w| := by simpa only [X, abs_mul] using abs_add_le (S w) (u * D w)
-      _ ≤ _ := add_le_add_left (mul_le_mul_of_nonneg_right habsu (abs_nonneg _)) _
+      _ ≤ _ := by
+        have := mul_le_mul_of_nonneg_right habsu (abs_nonneg (D w))
+        dsimp [A]
+        linarith
     have hda : |D w| ≤ A w := by
       dsimp [A]
       nlinarith [abs_nonneg (S w), mul_nonneg (abs_nonneg t) (abs_nonneg (D w))]
@@ -198,13 +202,21 @@ private theorem mixed_second_moment_le {Ω : Type*} [MeasurableSpace Ω] (μ : M
     apply (integrable_norm_rpow_iff (p := ENNReal.ofReal a)
       (hX.abs.pow_const (2 * k - 2)).aestronglyMeasurable
       (ENNReal.ofReal_pos.2 ha0).ne' ENNReal.ofReal_ne_top).1
-    simpa only [ENNReal.toReal_ofReal ha0.le, Real.norm_of_nonneg (hf0 _), hfa] using hx
+    have hfn : (fun x => ‖f x‖ ^ (ENNReal.ofReal a).toReal) = fun w => |X w| ^ (2 * k) := by
+      funext w
+      rw [ENNReal.toReal_ofReal ha0.le, Real.norm_of_nonneg (hf0 w), hfa w]
+    rw [hfn]
+    exact hx
   have hg : MemLp g (ENNReal.ofReal (k : ℝ)) μ := by
     have hk0 : 0 < (k : ℝ) := by positivity
     apply (integrable_norm_rpow_iff (p := ENNReal.ofReal (k : ℝ))
       (hD.abs.pow_const 2).aestronglyMeasurable
       (ENNReal.ofReal_pos.2 hk0).ne' ENNReal.ofReal_ne_top).1
-    simpa only [ENNReal.toReal_ofReal hk0.le, Real.norm_of_nonneg (hg0 _), hgb] using hd
+    have hgn : (fun x => ‖g x‖ ^ (ENNReal.ofReal (k : ℝ)).toReal) = fun w => |D w| ^ (2 * k) := by
+      funext w
+      rw [ENNReal.toReal_ofReal hk0.le, Real.norm_of_nonneg (hg0 w), hgb w]
+    rw [hgn]
+    exact hd
   have hEven : 2 * k - 2 = 2 * (k - 1) := by omega
   have hh := integral_mul_le_Lp_mul_Lq_of_nonneg hab (ae_of_all _ hf0) (ae_of_all _ hg0) hf hg
   simp only [hfa, hgb, har] at hh
@@ -242,13 +254,16 @@ theorem even_moment_increment {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω
   have hX (t : ℝ) : Measurable (X t) := hS.add (measurable_const.mul hD)
   have hiX (t : ℝ) : Integrable (fun w => |X t w| ^ p) μ := by
     apply integrable_abs_pow_add hS (measurable_const.mul hD) hs
-    simpa only [abs_mul, mul_pow] using hd.const_mul (|t| ^ p)
+    have h2 := hd.const_mul (|t| ^ p)
+    simpa only [Pi.mul_apply, abs_mul, mul_pow] using h2
   have hp1 : p - 1 + 1 = p := by omega
   have hp2 : p - 2 + 1 = p - 1 := by omega
-  have hpcast : ((p - 1 : ℕ) : ℝ) = (p : ℝ) - 1 := Nat.cast_sub (by omega)
+  have hpcast : ((p - 1 : ℕ) : ℝ) = (p : ℝ) - 1 := by
+    exact Nat.cast_pred (by omega)
   have hpcast₁ : ((p - 1 : ℕ) : ℝ) + 1 = p := by rw [hpcast, sub_add_cancel]
   have hpcast₂ : ((p - 2 : ℕ) : ℝ) + 1 = (p : ℝ) - 1 := by
-    rw [← Nat.cast_one, ← Nat.cast_add, hp2, hpcast]
+    have h : ((p - 2 : ℕ) : ℝ) + 1 = ((p - 2 + 1 : ℕ) : ℝ) := by push_cast; ring
+    rw [h, hp2, hpcast]
   have hu (t : ℝ) : HasDerivAt u ((p : ℝ) * A t) t := by
     have hs' : Integrable (fun w => |S w| ^ (p - 1 + 1 + 0)) μ := by simpa only [Nat.add_zero, hp1] using hs
     have hd' : Integrable (fun w => |D w| ^ (p - 1 + 1 + 0)) μ := by simpa only [Nat.add_zero, hp1] using hd
@@ -317,15 +332,17 @@ theorem even_moment_increment {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω
       · exact fun t => ((hv t).sub ((hasDerivAt_id t).const_mul L)).differentiableAt
       · intro t
         have ht := (hv t).sub ((hasDerivAt_id t).const_mul L)
-        rw [ht.deriv, mul_one, ← (hv t).deriv]
+        rw [show (fun t => v t - L * t) = v - fun y => L * id y from rfl, ht.deriv, mul_one,
+          ← (hv t).deriv]
         exact sub_nonpos.mpr (hv_le t)
     have hvt (t : ℝ) (ht : 0 ≤ t) : v t ≤ L * t := by
       have hh := hvdec ht
       dsimp only at hh
       linarith
     have hφsub (t : ℝ) : HasDerivAt (fun x => φ x - L / 2 * x ^ 2) (v t - L * t) t := by
-      convert (hφ t).sub (((hasDerivAt_id t).pow 2).const_mul (L / 2)) using 1
-      norm_num <;> ring
+      refine ((hφ t).sub (((hasDerivAt_id t).pow 2).const_mul (L / 2))).congr_deriv ?_
+      norm_num
+      ring
     have hφdec : AntitoneOn (fun t : ℝ => φ t - L / 2 * t ^ 2) (Set.Ici 0) := by
       refine antitoneOn_of_deriv_nonpos (convex_Ici 0)
         (fun t _ => (hφsub t).continuousAt.continuousWithinAt)
@@ -356,8 +373,8 @@ private theorem integrable_abs_pow_sub {Ω : Type*} [MeasurableSpace Ω] {μ : M
     {f g : Ω → ℝ} {p : ℕ} (hf : Measurable f) (hg : Measurable g)
     (hi : Integrable (fun w => |f w| ^ p) μ) (hj : Integrable (fun w => |g w| ^ p) μ) :
     Integrable (fun w => |f w - g w| ^ p) μ := by
-  simpa only [sub_eq_add_neg] using
-    integrable_abs_pow_add hf hg.neg hi (by simpa only [abs_neg] using hj)
+  have h := integrable_abs_pow_add hf hg.neg hi (by simpa only [Pi.neg_apply, abs_neg] using hj)
+  simpa only [Pi.add_apply, Pi.neg_apply, sub_eq_add_neg] using h
 
 
 /-- A positive integral moment gives a finite first moment on a probability space. -/
@@ -380,7 +397,7 @@ private theorem average_abs_pow {Ω Ξ : Type*} [MeasurableSpace Ω] [Measurable
     filter_upwards [h1.prod_right_ae, h.prod_right_ae] with x hx hxp
     have hj := (convexOn_pow (𝕜 := ℝ) p).map_integral_le
       ((continuous_id.pow p).continuousOn) isClosed_Ici
-      (f := fun y => |F (x, y)|) (ae_of_all _ fun y => abs_nonneg _) (by simpa using hx.norm) hxp
+      (f := fun y => |F (x, y)|) (ae_of_all _ fun y => Set.mem_Ici.2 (abs_nonneg _)) (by simpa using hx.norm) hxp
     calc
       _ ≤ (∫ y, |F (x, y)| ∂ν) ^ p := pow_le_pow_left₀ (abs_nonneg _)
         (by simpa only [Real.norm_eq_abs] using norm_integral_le_integral_norm (fun y => F (x, y))) _
@@ -448,7 +465,8 @@ theorem centered_moment_of_replacements {M n : ℕ} (ν : Idx M n → Measure �
     | empty =>
         have hconst : G = fun _ => G 0 := funext fun X => hs X 0 (by simp)
         rw [hconst]
-        simp [mean, r, hp.ne', Real.zero_rpow (by positivity : 1 / (k : ℝ) ≠ 0)]
+        simp [mean, r, hp.ne']
+        rw [Real.zero_rpow (inv_ne_zero (Nat.cast_ne_zero.2 hk.ne'))]
     | @insert e s he ih =>
         let A (X : W) := ∫ t, G (Function.update X e t) ∂ν e
         let S (X : W) := A X - mean G
@@ -501,7 +519,10 @@ theorem centered_moment_of_replacements {M n : ℕ} (ν : Idx M n → Measure �
             have hcomm (t : ℝ) : Function.update (Function.update z.1 e t) f z.2 =
                 Function.update (Function.update z.1 f z.2) e t := Function.update_comm hfe.symm t z.2 z.1
             simp only [A]
-            rw [← integral_sub hz (by simpa only [T, Function.comp_apply, hcomm] using hz')]
+            have hz1 : Integrable (fun t => G (Function.update z.1 e t)) (ν e) := hz
+            have hz2 : Integrable (fun t => G (Function.update (Function.update z.1 f z.2) e t)) (ν e) := by
+              simpa only [T, Function.comp_apply, hcomm] using hz'
+            rw [← integral_sub hz1 hz2]
             exact integral_congr_ae (ae_of_all _ fun t => by simp only [J, T, hcomm])
           calc
             _ = ∫ z, |∫ t, J f (T (z, t)) ∂ν e| ^ p ∂μ.prod (ν f) :=
@@ -538,7 +559,7 @@ theorem centered_moment_of_replacements {M n : ℕ} (ν : Idx M n → Measure �
               simp only [O, S, D, hAupdate, integral_const_mul]
               rw [integral_sub hx (integrable_const (A X))]
               simp [A]
-            _ = 0 := integral_zero
+            _ = 0 := integral_zero _ _
         have hSbound : (∫ X, |S X| ^ p ∂μ) ^ r ≤ L * (s.card : ℝ) * B ^ r := by
           simpa only [S, hmean] using ih A hA hiA hsA hcostA
         have hDroot : (∫ X, |D X| ^ p ∂μ) ^ r ≤ B ^ r :=
@@ -589,7 +610,7 @@ private theorem directional_comm {E : Type*} [NormedAddCommGroup E] [NormedSpace
     directional v (directional w F) = directional w (directional v F) := by
   funext x
   have hD : DifferentiableAt ℝ (fderiv ℝ F) x :=
-    (hF.fderiv_right (m := 1) (by simp)).differentiableAt (by norm_num)
+    (hF.fderiv_right (m := 1) (by simp)).differentiable (by simp) x
   have happly (a b : E) : directional a (directional b F) x = fderiv ℝ (fderiv ℝ F) x a b := by
     let ev : (E →L[ℝ] ℝ) →L[ℝ] ℝ := ContinuousLinearMap.apply ℝ ℝ b
     have h := ev.hasFDerivAt.comp x hD.hasFDerivAt
@@ -649,8 +670,8 @@ theorem replacement_moment {M d : ℕ} {m : ℕ → ℝ}
   haveI : ∀ e, IsProbabilityMeasure (ν e) := fun e => (hν e).prob
   let W := Idx M n → ℝ
   let μ := prodLaw ν
-  let λ₁ := (volume : Measure ℝ).restrict (Set.Ioc 0 1)
-  haveI : IsProbabilityMeasure λ₁ := ⟨by simp [λ₁, Real.volume_Ioc]⟩
+  let lam1 := (volume : Measure ℝ).restrict (Set.Ioc 0 1)
+  haveI : IsProbabilityMeasure lam1 := ⟨by simp [lam1, Real.volume_Ioc]⟩
   let N := (n : ℝ) * Real.sqrt n
   let v : W := N • Pi.single e 1
   let Φ (z : (Fin d → ℝ) × W) := F n z.1 z.2
@@ -697,7 +718,7 @@ theorem replacement_moment {M d : ℕ} {m : ℕ → ℝ}
     let ν' := Function.update ν e ((ν e).map (t * ·))
     have hν' : ∀ i, InClass m (ν' i) := inClass_update_map hν ht
     have hmap : MeasurePreserving (scaleAt e t) μ (prodLaw ν') :=
-      ⟨(contDiff_scaleAt e t).continuous.measurable, map_scaleAt ν e t⟩
+      ⟨(contDiff_scaleAt e t).continuous.measurable, map_scaleAt (ν := ν) e t⟩
     have hMJ : MomLe (prodLaw ν') J (2 * p) (A * (1 + ‖c‖) ^ D) := by
       simpa only [spd] using hA n e c ν' hν' [] (by simp)
     have hi := hmap.integrable_comp_of_integrable hMJ.1
@@ -711,40 +732,41 @@ theorem replacement_moment {M d : ℕ} {m : ℕ → ℝ}
         sq_nonneg (|X e| ^ p), sq_nonneg (|J (scaleAt e t X)| ^ p)]
     have hiH : Integrable (fun X : W => |H (t, X)| ^ p) μ :=
       (hX.add hi).mono' ((hH.comp (continuous_const.prodMk continuous_id)).abs.pow p).aestronglyMeasurable
-        (ae_of_all _ fun X => by simpa only [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (abs_nonneg _) _)] using hdom X)
+        (ae_of_all _ fun X => by
+          rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (abs_nonneg _) _)]
+          exact hdom X)
     refine ⟨hiH, ?_⟩
     calc
       _ ≤ ∫ X : W, (|X e| ^ (2 * p) + |J (scaleAt e t X)| ^ (2 * p)) ∂μ :=
         integral_mono hiH (hX.add hi) hdom
       _ ≤ m (2 * p) + A * (1 + ‖c‖) ^ D := by
-        rw [integral_add hX hi]
-        exact add_le_add hXb hb
+        exact (integral_add hX hi).le.trans (add_le_add hXb hb)
       _ ≤ U := by
         dsimp only [U, R]
         rw [add_mul]
         exact add_le_add ((le_abs_self _).trans (le_mul_of_one_le_right (abs_nonneg _) hU1))
           (mul_le_mul_of_nonneg_right (le_abs_self _) (by positivity))
-  have htime : ∀ᵐ t ∂λ₁, t ∈ Set.Icc (0 : ℝ) 1 :=
+  have htime : ∀ᵐ t ∂lam1, t ∈ Set.Icc (0 : ℝ) 1 :=
     (ae_restrict_mem (μ := (volume : Measure ℝ)) measurableSet_Ioc).mono
       fun _ ht => ⟨ht.1.le, ht.2⟩
   have hsecAE := htime.mono fun t ht => hsec t ht
   have hHp : Measurable (fun z : ℝ × W => |H z| ^ p) := (hH.abs.pow p).measurable
-  have houter : Integrable (fun t => ∫ X : W, |H (t, X)| ^ p ∂μ) λ₁ :=
+  have houter : Integrable (fun t => ∫ X : W, |H (t, X)| ^ p ∂μ) lam1 :=
     (integrable_const U).mono' (hHp.stronglyMeasurable.integral_prod_right' (ν := μ)).aestronglyMeasurable
       (hsecAE.mono fun t ht => by
         rw [Real.norm_eq_abs, abs_of_nonneg (integral_nonneg fun _ => by positivity)]
         exact ht.2)
   have hnorm (z : ℝ × W) : ‖|H z| ^ p‖ = |H z| ^ p :=
     Real.norm_of_nonneg (pow_nonneg (abs_nonneg _) _)
-  have hiH : Integrable (fun z : ℝ × W => |H z| ^ p) (λ₁.prod μ) :=
+  have hiH : Integrable (fun z : ℝ × W => |H z| ^ p) (lam1.prod μ) :=
     (integrable_prod_iff hHp.aestronglyMeasurable).2
       ⟨hsecAE.mono (fun _ h => h.1), by simpa only [hnorm] using houter⟩
-  have hiHb : ∫ z : ℝ × W, |H z| ^ p ∂λ₁.prod μ ≤ U := by
+  have hiHb : ∫ z : ℝ × W, |H z| ^ p ∂lam1.prod μ ≤ U := by
     rw [integral_prod _ hiH]
     simpa using integral_mono_ae houter (integrable_const U) (hsecAE.mono fun _ h => h.2)
   have hAvg := average_abs_pow (hH.measurable.comp measurable_swap) hp hiH.swap
   let Z (X : W) := G X - G (Function.update X e 0)
-  have hz (X : W) : Z X = (∫ t, H (t, X) ∂λ₁) / N := by
+  have hz (X : W) : Z X = (∫ t, H (t, X) ∂lam1) / N := by
     change G X - G (Function.update X e 0) = _
     rw [sub_update_zero_eq hn hG e X, intervalIntegral.integral_of_le zero_le_one, ← integral_div]
     apply integral_congr_ae
@@ -756,16 +778,17 @@ theorem replacement_moment {M d : ℕ} {m : ℕ → ℝ}
     rw [mul_pow, pow_mul (Real.sqrt (n : ℝ)), Real.sq_sqrt hnR.le, ← pow_add]
     congr 1
     omega
-  have hzpow (X : W) : |Z X| ^ p = |∫ t, H (t, X) ∂λ₁| ^ p / (n : ℝ) ^ (3 * k) := by
+  have hzpow (X : W) : |Z X| ^ p = |∫ t, H (t, X) ∂lam1| ^ p / (n : ℝ) ^ (3 * k) := by
     rw [hz, abs_div, abs_of_pos hN, div_pow, hwidth]
   have hiZ : Integrable (fun X : W => |Z X| ^ p) μ := by
-    simpa only [hzpow, div_eq_mul_inv, mul_comm] using hAvg.1.const_mul (((n : ℝ) ^ (3 * k))⁻¹)
+    refine (hAvg.1.const_mul (((n : ℝ) ^ (3 * k))⁻¹)).congr (ae_of_all _ fun X => ?_)
+    simp only [hzpow, Function.comp_apply, Prod.swap_prod_mk, div_eq_inv_mul]
   have hZb : ∫ X : W, |Z X| ^ p ∂μ ≤ U / (n : ℝ) ^ (3 * k) := by
     simp_rw [hzpow]
     rw [integral_div]
     apply div_le_div_of_nonneg_right _ (by positivity)
     exact hAvg.2.trans ((integral_preserved
-      (Measure.measurePreserving_swap (μ := μ) (ν := λ₁)) hiH).le.trans hiHb)
+      (Measure.measurePreserving_swap (μ := μ) (ν := lam1)) hiH).le.trans hiHb)
   have hup : MeasurePreserving (fun z : W × ℝ => Function.update z.1 e z.2) (μ.prod (ν e)) μ := by
     simpa only [Function.update_eq_self] using measurePreserving_update ν e (ν e)
   have hfst := measurePreserving_fst (μ := μ) (ν := ν e)
@@ -784,9 +807,16 @@ theorem replacement_moment {M d : ℕ} {m : ℕ → ℝ}
       apply integral_mono (integrable_abs_pow_sub (hZm.comp measurable_fst) (hZm.comp hup.measurable) h1 h2)
         ((h1.add h2).const_mul _)
       intro z
-      simpa only [sub_eq_add_neg, abs_neg] using add_abs_pow_bound p (Z z.1) (-Z (Function.update z.1 e z.2))
+      show |Z z.1 - Z (Function.update z.1 e z.2)| ^ p ≤
+        (2 : ℝ) ^ p * (|Z z.1| ^ p + |Z (Function.update z.1 e z.2)| ^ p)
+      have hb := add_abs_pow_bound p (Z z.1) (-Z (Function.update z.1 e z.2))
+      rw [abs_neg] at hb
+      rwa [sub_eq_add_neg]
     _ = (2 : ℝ) ^ p * ((∫ X : W, |Z X| ^ p ∂μ) + ∫ X : W, |Z X| ^ p ∂μ) := by
-      rw [integral_const_mul, integral_add h1 h2, integral_preserved hfst hiZ, integral_preserved hup hiZ]
+      rw [integral_const_mul]
+      congr 1
+      exact (integral_add h1 h2).trans
+        (congrArg₂ (· + ·) (integral_preserved hfst hiZ) (integral_preserved hup hiZ))
     _ ≤ (2 : ℝ) ^ p * (U / (n : ℝ) ^ (3 * k) + U / (n : ℝ) ^ (3 * k)) :=
       mul_le_mul_of_nonneg_left (add_le_add hZb hZb) (by positivity)
     _ = _ := by
@@ -835,7 +865,8 @@ private theorem interval_jet_bound {G G' : ℝ → ℝ} (hG : Continuous G) (hG'
       |G x| = |(G x - G y) + G y| := by rw [sub_add_cancel]
       _ ≤ |G x - G y| + |G y| := abs_add_le _ _
       _ ≤ |G y| + B := by linarith
-  have hint := (continuous_abs.comp hG).intervalIntegrable b (b + 1)
+  have hint : IntervalIntegrable (fun y => |G y|) volume b (b + 1) :=
+    (continuous_abs.comp hG).intervalIntegrable b (b + 1)
   have h := intervalIntegral.integral_mono_on hb
     (intervalIntegrable_const (c := |G x|)) (hint.add (intervalIntegrable_const (c := B))) hpoint
   rw [intervalIntegral.integral_add hint (intervalIntegrable_const (c := B)),
@@ -854,15 +885,14 @@ private theorem scalarJet_finCons {d : ℕ} (l : List (Fin d))
     let L : (Fin d → ℝ) →L[ℝ] (Fin (d + 1) → ℝ) :=
       ContinuousLinearMap.pi (Fin.cons 0 (fun j => ContinuousLinearMap.proj j))
     have hcons (y : Fin d → ℝ) :
-        HasFDerivAt (fun v => Fin.cons s v) L y := by
+        HasFDerivAt (fun v : Fin d → ℝ => (Fin.cons s v : Fin (d + 1) → ℝ)) L y := by
       dsimp only [L]
       apply hasFDerivAt_pi.mpr
       intro i
       refine Fin.cases ?_ (fun j => ?_) i
       · simpa only [Fin.cons_zero] using hasFDerivAt_const (𝕜 := ℝ) s y
       · simpa only [Fin.cons_succ] using
-          (show HasFDerivAt (fun v : Fin d → ℝ => v j) (ContinuousLinearMap.proj j) y from
-            (ContinuousLinearMap.proj j).hasFDerivAt)
+          hasFDerivAt_apply j y
     have hdir : L (Pi.single a 1) = Pi.single a.succ 1 := by
       funext i
       refine Fin.cases ?_ (fun j => ?_) i
@@ -870,7 +900,8 @@ private theorem scalarJet_finCons {d : ℕ} (l : List (Fin d))
       · simp [L, Pi.single_apply]
     have hp : pdv (fun y => F (Fin.cons s y)) a = fun y => pdv F a.succ (Fin.cons s y) := by
       funext y
-      rw [pdv, ((hF.differentiable (by simp) (Fin.cons s y)).hasFDerivAt.comp y (hcons y)).fderiv]
+      have hh := (hF.differentiable (by simp) (Fin.cons s y)).hasFDerivAt.comp y (hcons y)
+      rw [pdv, show fderiv ℝ (fun y => F (Fin.cons s y)) y = _ from hh.fderiv]
       change fderiv ℝ F (Fin.cons s y) (L (Pi.single a 1)) = _
       rw [hdir] <;> rfl
     simp only [scalarPartial, List.map_cons, hp]
@@ -888,7 +919,8 @@ theorem unit_cube_jet_bound {d : ℕ} (F : (Fin d → ℝ) → ℝ) (hF : ContDi
       ext y
       exact iff_of_true ⟨le_of_eq (Subsingleton.elim _ _), le_of_eq (Subsingleton.elim _ _)⟩
         (Set.mem_univ y)
-    simp [hcube, Measure.volume_pi_eq_dirac x, scalarPartial]
+    simp only [hcube, Measure.restrict_univ, Measure.volume_pi_eq_dirac x]
+    simp [scalarPartial]
   | succ d ih =>
     let μ := (volume : Measure ℝ).restrict (Set.Icc (b 0) (b 0 + 1))
     let ν := (volume : Measure (Fin d → ℝ)).restrict (Set.Icc (Fin.tail b) (Fin.tail b + 1))
@@ -897,11 +929,12 @@ theorem unit_cube_jet_bound {d : ℕ} (F : (Fin d → ℝ) → ℝ) (hF : ContDi
         (volume : Measure (Fin j → ℝ)).restrict (Set.Icc v (v + 1)) =
           Measure.pi (fun i => (volume : Measure ℝ).restrict (Set.Icc (v i) (v i + 1))) := by
       rw [← Set.pi_univ_Icc, volume_pi, Measure.restrict_pi_pi]
+      rfl
     let e : ℝ × (Fin d → ℝ) ≃ᵐ (Fin (d + 1) → ℝ) :=
       (MeasurableEquiv.piFinSuccAbove (fun _ => ℝ) 0).symm
     have he : MeasurePreserving e (μ.prod ν) ρ := by
       rw [show ν = _ from hproduct (Fin.tail b), show ρ = _ from hproduct b]
-      simpa only [e, μ, Fin.zero_succAbove] using
+      simpa only [e, μ, Fin.zero_succAbove, Fin.tail] using
         (measurePreserving_piFinSuccAbove
           (fun i => (volume : Measure ℝ).restrict (Set.Icc (b i) (b i + 1))) 0).symm
     have heq (z : ℝ × (Fin d → ℝ)) : e z = Fin.cons z.1 z.2 := by
@@ -912,13 +945,13 @@ theorem unit_cube_jet_bound {d : ℕ} (F : (Fin d → ℝ) → ℝ) (hF : ContDi
           (∫ s, ∫ y, J (Fin.cons s y) ∂ν ∂μ) = ∫ u, J u ∂ρ := by
       have hI : Integrable J ρ := hJ.continuousOn.integrableOn_compact isCompact_Icc
       have hprod : Integrable (fun p : ℝ × (Fin d → ℝ) => J (Fin.cons p.1 p.2)) (μ.prod ν) := by
-        simpa only [Function.comp_apply, heq] using (he.integrable_comp_emb e.measurableEmbedding).2 hI
+        simpa only [Function.comp_def, heq] using (he.integrable_comp_emb e.measurableEmbedding).2 hI
       refine ⟨hprod.integral_prod_left, ?_⟩
       rw [← he.integral_comp' J]
       simpa only [heq] using (integral_prod _ hprod).symm
     have htail : Fin.tail x ∈ Set.Icc (Fin.tail b) (Fin.tail b + 1) :=
       ⟨fun i => hx.1 i.succ, fun i => hx.2 i.succ⟩
-    have hleft (s : ℝ) : ContDiff ℝ ∞ (fun y : Fin d → ℝ => Fin.cons s y) := by
+    have hleft (s : ℝ) : ContDiff ℝ ∞ (fun y : Fin d → ℝ => (Fin.cons s y : Fin (d + 1) → ℝ)) := by
       apply contDiff_pi.mpr
       intro i
       refine Fin.cases ?_ (fun j => ?_) i
@@ -929,7 +962,8 @@ theorem unit_cube_jet_bound {d : ℕ} (F : (Fin d → ℝ) → ℝ) (hF : ContDi
       apply contDiff_pi.mpr
       intro i
       refine Fin.cases ?_ (fun j => ?_) i
-      · simpa only [Fin.cons_zero] using (contDiff_id : ContDiff ℝ ∞ (fun s : ℝ => s))
+      · simp only [Fin.cons_zero]
+        exact contDiff_id
       · simpa only [Fin.cons_succ] using
           (contDiff_const : ContDiff ℝ ∞ (fun _ : ℝ => Fin.tail x j))
     have hslice (J : (Fin (d + 1) → ℝ) → ℝ) (hJ : ContDiff ℝ ∞ J) :
@@ -958,13 +992,13 @@ theorem unit_cube_jet_bound {d : ℕ} (F : (Fin d → ℝ) → ℝ) (hF : ContDi
         apply hasDerivAt_pi.mpr
         intro i
         refine Fin.cases ?_ (fun j => ?_) i
-        · simpa [Pi.single_apply] using hasDerivAt_id s
+        · simpa [Pi.single_apply] using hasDerivAt_id' s
         · simpa [Pi.single_apply] using hasDerivAt_const s (Fin.tail x j)
       exact (hF.differentiable (by simp) _).hasFDerivAt.comp_hasDerivAt s hlin
     have hd0 : ContDiff ℝ ∞ (pdv F 0) := contDiff_scalarJet [0] hF
     have hline := interval_jet_bound (hF.comp hright).continuous (hd0.comp hright).continuous
       hderiv (show x 0 ∈ Set.Icc (b 0) (b 0 + 1) from ⟨hx.1 0, hx.2 0⟩)
-    rw [Fin.cons_self_tail] at hline
+    simp only [Function.comp_apply, Fin.cons_self_tail] at hline
     let T (r : ℕ) (t : Fin r → Fin (d + 1)) := ∫ u, |scalarPartial (List.ofFn t) F u| ∂ρ
     let A (r : ℕ) := ∑ t : Fin r → Fin d, T r (Fin.succ ∘ t)
     let B (r : ℕ) := ∑ t : Fin r → Fin d, T (r + 1) (Fin.cons 0 (Fin.succ ∘ t))
@@ -999,7 +1033,7 @@ theorem unit_cube_jet_bound {d : ℕ} (F : (Fin d → ℝ) → ℝ) (hF : ContDi
       _ ≤ (∑ r ∈ Finset.range (d + 2), A r) + ∑ r ∈ Finset.range (d + 1), B r := by
         rw [Finset.sum_range_succ A (d + 1)]
         have hA : 0 ≤ A (d + 1) := Finset.sum_nonneg fun t _ => hT (d + 1) (Fin.succ ∘ t)
-        exact add_le_add_right (le_add_of_nonneg_right hA) _
+        linarith
       _ = A 0 + ∑ r ∈ Finset.range (d + 1), (A (r + 1) + B r) := by
         rw [Finset.sum_range_succ' A (d + 1), Finset.sum_add_distrib]
         ring
@@ -1055,7 +1089,7 @@ private theorem hasFDerivAt_section {A : Type*} [NormedAddCommGroup A] [NormedSp
 /-- Taking a fixed parameter jet preserves joint smoothness. -/
 private theorem contDiff_scalarPartial {A : Type*} [NormedAddCommGroup A] [NormedSpace ℝ A]
     {d : ℕ} (l : List (Fin d)) {H : (Fin d → ℝ) × A → ℝ} (hH : ContDiff ℝ ∞ H) :
-    ContDiff ℝ ∞ (fun z => scalarPartial l (fun u => H (u, z.2)) z.1) := by
+    ContDiff ℝ ∞ (fun z : (Fin d → ℝ) × A => scalarPartial l (fun u => H (u, z.2)) z.1) := by
   induction l generalizing H with
   | nil => exact hH
   | cons a l ih =>
@@ -1130,7 +1164,7 @@ private theorem integrated_jet_smooth {Ω : Type*} [NormedAddCommGroup Ω] [Norm
           (∫ w, |J l' (u, w)| ∂μ) ≤ C * (1 + ‖u‖) ^ D := (hCD u).2
           _ ≤ A :=
             mul_le_mul (le_max_left _ _)
-              (pow_le_pow_left₀ (by positivity) (add_le_add_left (hsize u hu) 1) D)
+              (pow_le_pow_left₀ (by positivity) (by linarith [hsize u hu]) D)
               (by positivity) (le_max_right _ _)
       have hprod : Integrable (fun z => |J l' z|) (ν.prod μ) :=
         (integrable_prod_iff hj).2
@@ -1203,6 +1237,7 @@ private theorem integrated_jet_smooth {Ω : Type*} [NormedAddCommGroup Ω] [Norm
     | nil => simp only [scalarPartial, List.append_nil]
     | cons a l ih =>
       rw [scalarPartial, hpdv, ih, List.append_assoc]
+      rfl
   exact ⟨contDiff_infty.2 fun q => hSmooth q [], fun l c => congrFun (hcomm l []) c⟩
 
 /-- Original and completion entries share one moment class. -/
@@ -1287,6 +1322,9 @@ theorem mean_scalar_stability (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f
   have hd (y : Fin d → ℝ) (hy : y ∈ Metric.closedBall (0 : Fin d → ℝ) R) :
       ‖fderiv ℝ (readoutMean P E f n) y‖ ≤ (∑ a, max (C a) 0) * (1 + R) ^ (∑ a, D a) := by
     have hy' : ‖y‖ ≤ R := by simpa only [Metric.mem_closedBall, dist_zero_right] using hy
+    have h1R : (1 : ℝ) ≤ 1 + R := by
+      have : (0 : ℝ) ≤ R := add_nonneg (norm_nonneg c) (norm_nonneg c')
+      linarith
     refine (linear_norm_le_coord_sum _).trans ?_
     rw [Finset.sum_mul]
     refine Finset.sum_le_sum fun a _ => ?_
@@ -1305,8 +1343,9 @@ theorem mean_scalar_stability (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f
       _ ≤ C a * (1 + ‖y‖) ^ D a := hm
       _ ≤ max (C a) 0 * (1 + R) ^ (∑ j, D j) := by
         refine mul_le_mul (le_max_left _ _) ?_ (by positivity) (le_max_right _ _)
-        exact (pow_le_pow_left₀ (by positivity) (add_le_add_left hy' 1) _).trans
-          (pow_le_pow_right₀ (le_add_of_nonneg_right (add_nonneg (norm_nonneg c) (norm_nonneg c'))) hD)
+        have h1 : (1 + ‖y‖) ^ D a ≤ (1 + R) ^ D a :=
+          pow_le_pow_left₀ (by positivity) (by linarith) _
+        exact h1.trans (pow_le_pow_right₀ h1R hD)
   have hc : c ∈ Metric.closedBall (0 : Fin d → ℝ) R := by
     rw [Metric.mem_closedBall, dist_zero_right]
     exact le_add_of_nonneg_right (norm_nonneg c')
@@ -1326,7 +1365,10 @@ private theorem scalarJet_sub {d : ℕ} (l : List (Fin d)) {F G : (Fin d → ℝ
   | cons a l ih =>
     have hp : pdv (fun u => F u - G u) a = fun u => pdv F a u - pdv G a u := by
       funext u
-      rw [pdv, fderiv_sub (hF.differentiable (by simp) u) (hG.differentiable (by simp) u)] <;> rfl
+      simp only [pdv]
+      rw [show (fun u => F u - G u) = F - G from rfl,
+        fderiv_sub (hF.differentiable (by simp) u) (hG.differentiable (by simp) u)]
+      rfl
     simp only [scalarPartial, hp]
     exact ih (contDiff_scalarJet [a] hF) (contDiff_scalarJet [a] hG)
 
@@ -1430,11 +1472,13 @@ theorem centered_scalar_jets (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
       |scalarPartial l (fun u => P.avg f u x - readoutMean P E f n u) c| ^ (2 * k)) =
         fun x => |H x - z| ^ (2 * k) := by
     funext x
-    rw [scalarJet_sub l (hprim.1 x) (hmean n), hz]
+    rw [scalarJet_sub l (hprim.1 x) (hmean n)]
+    beta_reduce
+    rw [hz]
   have hm : Measurable (fun x => |H x - z| ^ (2 * k)) := (hH.sub measurable_const).abs.pow_const _
   rw [he]
   refine ⟨(hp.integrable_comp hm.aestronglyMeasurable).1 ?_, ?_⟩
-  · simpa only [Function.comp_apply, hAgree] using hI
+  · simpa only [Function.comp_def, hAgree] using hI
   · rw [← hp.map_eq, integral_map hp.measurable.aemeasurable hm.aestronglyMeasurable]
     simpa only [← hAgree] using hrate
 
@@ -1453,7 +1497,9 @@ private theorem scalarPartial_prod_smooth {d : ℕ} {X : Type*} [NormedAddCommGr
         funext u
         have hd := (hF.differentiable (by simp) (u, x)).hasFDerivAt.comp u
           ((hasFDerivAt_id (𝕜 := ℝ) u).prodMk (hasFDerivAt_const x u))
-        rw [pdv, hd.fderiv] <;> rfl
+        have hd' : HasFDerivAt (fun u => F (u, x)) _ u := hd
+        rw [pdv, hd'.fderiv]
+        simp [D, v]
       simpa only [scalarPartial, he] using ih hD
 
 /-- A small symmetric atom lets a product moment bound control an individual draw. -/
@@ -1479,17 +1525,17 @@ private theorem atomLaw_inClass (x : ℝ) : InClass (fun j => (j.factorial : ℝ
   have hi (f : ℝ → ℝ) : Integrable f (atomLaw x) :=
     ((hAtom f a x).add_measure (hAtom f a (-x))).add_measure (hAtom f (1 - 2 * a) 0)
   have hInt (f : ℝ → ℝ) : (∫ y, f y ∂atomLaw x) = a * f x + a * f (-x) + (1 - 2 * a) * f 0 := by
-    have hi₊ := hAtom f a x
-    have hi₋ := hAtom f a (-x)
-    have hi₀ := hAtom f (1 - 2 * a) 0
+    have hip := hAtom f a x
+    have him := hAtom f a (-x)
+    have hiz := hAtom f (1 - 2 * a) 0
     change (∫ y, f y ∂(ENNReal.ofReal a • Measure.dirac x + ENNReal.ofReal a • Measure.dirac (-x) +
       ENNReal.ofReal (1 - 2 * a) • Measure.dirac 0)) = _
-    simp only [integral_add_measure (hi₊.add_measure hi₋) hi₀, integral_add_measure hi₊ hi₋,
+    simp only [integral_add_measure (hip.add_measure him) hiz, integral_add_measure hip him,
       integral_smul_measure, integral_dirac, ENNReal.toReal_ofReal ha.le, ENNReal.toReal_ofReal ha',
       smul_eq_mul]
   have hpow (j : ℕ) : 2 * a * |x| ^ j ≤ (j.factorial : ℝ) / 2 := by
     have hp := (div_le_iff₀ (Nat.cast_pos.2 (Nat.factorial_pos j))).1
-      (Real.pow_div_factorial_le_exp (abs_nonneg x) j)
+      (Real.pow_div_factorial_le_exp |x| (abs_nonneg x) j)
     have he : 2 * a * Real.exp |x| = 1 / 2 := by
       dsimp [a, atomWeight]
       rw [Real.exp_neg]
@@ -1499,8 +1545,8 @@ private theorem atomLaw_inClass (x : ℝ) : InClass (fun j => (j.factorial : ℝ
       _ ≤ (2 * a) * (Real.exp |x| * (j.factorial : ℝ)) := mul_le_mul_of_nonneg_left hp (by positivity)
       _ = _ := by rw [← mul_assoc, he, div_eq_mul_inv]; ring
   refine ⟨⟨?_⟩, ?_, ?_, fun j => ⟨hi _, ?_⟩⟩
-  · change (ENNReal.ofReal a • Measure.dirac x + ENNReal.ofReal a • Measure.dirac (-x) +
-      ENNReal.ofReal (1 - 2 * a) • Measure.dirac 0) Set.univ = 1
+  · change ((ENNReal.ofReal a • Measure.dirac x + ENNReal.ofReal a • Measure.dirac (-x) +
+      ENNReal.ofReal (1 - 2 * a) • Measure.dirac 0 : Measure ℝ)) Set.univ = 1
     simp only [Measure.add_apply, MeasurableSet.univ, Measure.smul_apply, Measure.dirac_apply_of_mem,
       Set.mem_univ, smul_eq_mul, mul_one]
     rw [← ENNReal.ofReal_add ha.le ha.le, ← ENNReal.ofReal_add (by positivity) ha']
@@ -1515,7 +1561,7 @@ private theorem atomLaw_inClass (x : ℝ) : InClass (fun j => (j.factorial : ℝ
     have hzero : |(0 : ℝ)| ^ j ≤ 1 := by
       simpa using (pow_le_pow_left₀ (show (0 : ℝ) ≤ 0 by rfl) (zero_le_one' ℝ) j)
     have hj : (0 : ℝ) ≤ (j.factorial : ℝ) := Nat.cast_nonneg _
-    nlinarith only [hpow j, mul_le_mul_of_nonneg_left hzero ha', hj]
+    nlinarith only [hpow j, mul_le_mul_of_nonneg_left hzero ha', hj, ha]
 
 /-- The forced atom has positive mass in every finite product, including the empty product. -/
 private theorem atom_product_mass {N n : ℕ} (W : Idx N n → ℝ) :
@@ -1528,6 +1574,7 @@ private theorem atom_product_mass {N n : ℕ} (W : Idx N n → ℝ) :
     Measure.dirac_apply_of_mem (Set.mem_singleton _), mul_one]
   exact le_self_add.trans le_self_add
 
+set_option maxHeartbeats 800000 in
 /-- One envelope controls the centered field at all scalar parameters, including draw-dependent ones. -/
 theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
     (k : ℕ) (hk : 0 < k) :
@@ -1566,9 +1613,16 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
     simp only [jet, he]
   have hjetMeas (n : ℕ) (j : J) : Measurable (fun z : PrimitiveDraw M V n × (Fin d → ℝ) =>
       jet n j z.1 z.2) := by
-    simp_rw [hjetEq]
-    exact (scalarPartial_prod_smooth (hG' n) (indices j)).continuous.measurable.comp
-      (measurable_snd.prodMk ((hW n).comp measurable_fst))
+    have hm : Measurable (fun z : PrimitiveDraw M V n × (Fin d → ℝ) => (z.2, W n z.1)) :=
+      measurable_snd.prodMk ((hW n).comp measurable_fst)
+    have hc := (scalarPartial_prod_smooth (hG' n) (indices j)).continuous.measurable
+    have heq : (fun z : PrimitiveDraw M V n × (Fin d → ℝ) => jet n j z.1 z.2) =
+        (fun w : (Fin d → ℝ) × (Idx N n → ℝ) => scalarPartial (indices j) (fun u => G' n (u, w.2)) w.1) ∘
+          (fun z : PrimitiveDraw M V n × (Fin d → ℝ) => (z.2, W n z.1)) := by
+      funext z
+      exact hjetEq n j z.1 z.2
+    rw [heq]
+    exact hc.comp hm
   have hjetCont (n : ℕ) (j : J) (x : PrimitiveDraw M V n) : Continuous (jet n j x) := by
     rw [funext (hjetEq n j x)]
     exact (scalarPartial_prod_smooth (hG' n) (indices j)).continuous.comp
@@ -1578,7 +1632,9 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
   let s := s₀ + (d + 1)
   let D := max (max a (b + 1)) s
   let base (u : Fin d → ℝ) := 1 + ‖u‖
-  have hbase (u : Fin d → ℝ) : 1 ≤ base u := by dsimp [base]; positivity
+  have hbase (u : Fin d → ℝ) : 1 ≤ base u := by
+    dsimp [base]
+    linarith [norm_nonneg u]
   let T (u : Fin d → ℝ) := (base u ^ (d + 1))⁻¹
   have hT : Integrable T volume := by
     have hi : Integrable (fun u : Fin d → ℝ => (1 + ‖u‖) ^ (-((d + 1 : ℕ) : ℝ))) volume := by
@@ -1638,7 +1694,7 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
     change (∫⁻ x, (ENNReal.ofReal S * ∑ j, (∫⁻ u, H n j x u)) ∂μ n) ≤ ENNReal.ofReal (C / den)
     rw [lintegral_const_mul _ (Finset.measurable_fun_sum Finset.univ fun j _ => hHm n j),
       lintegral_finsetSum _ (fun j _ => hHm n j)]
-    refine mul_le_mul_left' (Finset.sum_le_sum fun j _ => hj j) _ |>.trans_eq ?_
+    refine (mul_le_mul' le_rfl (Finset.sum_le_sum fun j _ => hj j)).trans_eq ?_
     change _ = ENNReal.ofReal ((S * ∑ j : J, |B₀ j| * ∫ u, T u) / den)
     rw [← ENNReal.ofReal_sum_of_nonneg (fun j _ => by positivity), ← ENNReal.ofReal_mul (by dsimp [S, L]; positivity),
       ← Finset.sum_div, ← mul_div_assoc]
@@ -1648,13 +1704,13 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
   have hlocal (n : ℕ) (x : PrimitiveDraw M V n) (c : Fin d → ℝ) :
       ENNReal.ofReal (|G n c x| ^ q / base c ^ (D * q)) ≤ U n x := by
     let box := Set.Icc c (c + 1)
-    let λbox := volume.restrict box
+    let lbox := volume.restrict box
     have hbox : MeasurableSet box := measurableSet_Icc
-    letI : IsProbabilityMeasure λbox := ⟨by
+    letI : IsProbabilityMeasure lbox := ⟨by
       rw [Measure.restrict_apply_univ, Real.volume_Icc_pi]
       simp [Pi.add_apply, Pi.one_apply]⟩
-    let m (j : J) := ∫ u, |jet n j x u| ∂λbox
-    let m' (j : J) := ∫ u, |jet n j x u| ^ q ∂λbox
+    let m (j : J) := ∫ u, |jet n j x u| ∂lbox
+    let m' (j : J) := ∫ u, |jet n j x u| ^ q ∂lbox
     have hm (j : J) : 0 ≤ m j := integral_nonneg fun u => abs_nonneg _
     have hm' (j : J) : 0 ≤ m' j := integral_nonneg fun u => by positivity
     have hG : ContDiff ℝ ∞ (fun u => G n u x) := by
@@ -1665,13 +1721,14 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
     have hsum : |G n c x| ≤ ∑ j : J, m j := by
       rw [Fintype.sum_sigma]
       have hc : c ∈ box := ⟨le_rfl, fun i => by simp [Pi.add_apply, Pi.one_apply]⟩
-      simpa only [m, λbox, box, indices, jet, Fin.sum_univ_eq_sum_range] using
-        (unit_cube_jet_bound (fun u => G n u x) hG c c hc)
-    have hjI (j : J) : Integrable (fun u => |jet n j x u| ^ q) λbox :=
+      refine (unit_cube_jet_bound (fun u => G n u x) hG c c hc).trans (le_of_eq ?_)
+      rw [← Fin.sum_univ_eq_sum_range (fun r => ∑ t : Fin r → Fin d,
+        ∫ u in Set.Icc c (c + 1), |scalarPartial (List.ofFn t) (fun u => G n u x) u|) (d + 1)]
+    have hjI (j : J) : Integrable (fun u => |jet n j x u| ^ q) lbox :=
       ((hjetCont n j x).abs.pow q).continuousOn.integrableOn_compact isCompact_Icc
     have hJensen (j : J) : m j ^ q ≤ m' j := by
       exact (convexOn_pow q).map_integral_le (continuous_pow q).continuousOn isClosed_Ici
-        (ae_of_all _ fun u => abs_nonneg _)
+        (ae_of_all _ fun u => Set.mem_Ici.2 (abs_nonneg _))
         ((hjetCont n j x).abs.continuousOn.integrableOn_compact isCompact_Icc) (hjI j)
     have hpow : |G n c x| ^ q ≤ L * ∑ j : J, m' j := by
       calc
@@ -1688,7 +1745,9 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
         have hb : u i ≤ c i + 1 := hu.2 i
         constructor <;> linarith
       have hnorm : ‖u‖ ≤ 1 + ‖c‖ := by
-        simpa only [sub_add_cancel] using (norm_add_le (u - c) c).trans (add_le_add_right hdist _)
+        have hn := norm_add_le (u - c) c
+        simp only [sub_add_cancel] at hn
+        linarith
       have hbase' : base u ≤ 2 * base c := by dsimp [base]; linarith [norm_nonneg c]
       calc
         _ ≤ (2 * base c) ^ s := pow_le_pow_left₀ (by positivity) hbase' _
@@ -1703,7 +1762,8 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
         _ ≤ ∫⁻ u in box, ENNReal.ofReal ((2 : ℝ) ^ s) * H n j x u := by
           apply setLIntegral_mono' hbox
           intro u hu
-          rw [H, ← ENNReal.ofReal_mul (by positivity)]
+          simp only [H]
+          rw [← ENNReal.ofReal_mul (by positivity)]
           apply ENNReal.ofReal_le_ofReal
           rw [← mul_div_assoc]
           apply (div_le_div_iff₀ hden (pow_pos (zero_lt_one.trans_le (hbase u)) _)).2
@@ -1713,19 +1773,20 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
             _ = _ := by ring
         _ ≤ _ := by
           rw [lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
-          exact mul_le_mul_left' (lintegral_mono' Measure.restrict_le_self le_rfl) _
+          exact mul_le_mul' le_rfl (lintegral_mono' Measure.restrict_le_self le_rfl)
     change ENNReal.ofReal (|G n c x| ^ q / den) ≤ _
     calc
       _ ≤ ENNReal.ofReal (L * ∑ j : J, m' j / den) := by
         apply ENNReal.ofReal_le_ofReal
-        rw [← Finset.sum_div, mul_div_assoc]
+        rw [← Finset.sum_div, ← mul_div_assoc]
         exact div_le_div_of_nonneg_right hpow hden.le
       _ = ENNReal.ofReal L * ∑ j : J, ENNReal.ofReal (m' j / den) := by
         rw [ENNReal.ofReal_mul (by dsimp [L]; positivity), ENNReal.ofReal_sum_of_nonneg (fun j _ => div_nonneg (hm' j) hden.le)]
       _ ≤ ENNReal.ofReal L * ∑ j : J, ENNReal.ofReal ((2 : ℝ) ^ s) * ∫⁻ u, H n j x u :=
-        mul_le_mul_left' (Finset.sum_le_sum fun j _ => hj j) _
+        mul_le_mul' le_rfl (Finset.sum_le_sum fun j _ => hj j)
       _ = U n x := by
-        rw [U, S, ← Finset.mul_sum, ← mul_assoc, ENNReal.ofReal_mul (by dsimp [L]; positivity)]
+        show _ = ENNReal.ofReal (L * (2 : ℝ) ^ s) * ∑ j : J, ∫⁻ u, H n j x u
+        rw [← Finset.mul_sum, ← mul_assoc, ENNReal.ofReal_mul (by dsimp [L]; positivity)]
 
   -- On the null set of infinite weighted integrals use a finite bound on the executed value itself.
   let mass (n : ℕ) (x : PrimitiveDraw M V n) := ∏ e, atomWeight (W n x e)
@@ -1749,12 +1810,14 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
       by_cases hv : v = 0
       · change v ≤ _
         rw [hv]
-        positivity
-      have hv' : 0 < v := lt_of_le_of_ne (abs_nonneg _) hv.symm
+        exact mul_nonneg (div_nonneg (abs_nonneg _) (hmass n x).le)
+          (pow_pos (zero_lt_one.trans_le (hbase c)) _).le
+      have hv' : 0 < v := lt_of_le_of_ne (abs_nonneg _) (Ne.symm hv)
       have hsingle : ({W n x} : Set (Idx N n → ℝ)) ⊆ {Y | v ≤ |P.encoded.avg f c n Y|} := by
         intro Y hY
         have he : Y = W n x := Set.mem_singleton_iff.1 hY
         subst Y
+        show v ≤ |P.encoded.avg f c n (W n x)|
         exact le_rfl
       have hM := (atom_product_mass (W n x)).trans ((measure_mono (μ := prodLaw ν) hsingle).trans
         (meas_ge_le_ofReal_integral hI (fun _ => abs_nonneg _) hv'))
@@ -1762,15 +1825,16 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
         (div_nonneg (integral_nonneg fun _ => abs_nonneg _) hv'.le)).1 hM
       have hle := ((le_div_iff₀ hv').1 hh).trans hE
       rw [div_mul_eq_mul_div]
-      exact (le_div_iff₀ (hmass n x)).2 (by simpa only [mul_comm v] using hle)
+      exact (le_div_iff₀ (hmass n x)).2 ((le_of_eq (mul_comm _ _)).trans hle)
     have hM : |mean n c| ≤ (|mean n 0| + |B|) * base c ^ (b + 1) := by
       have h := hB n c 0
       simp only [norm_zero, add_zero, sub_zero] at h
       calc
         _ ≤ |mean n c - mean n 0| + |mean n 0| := by simpa only [sub_add_cancel] using abs_add_le (mean n c - mean n 0) (mean n 0)
         _ ≤ |B| * base c ^ b * ‖c‖ + |mean n 0| :=
-          add_le_add_right (h.trans (mul_le_mul_of_nonneg_right
-            (mul_le_mul_of_nonneg_right (le_abs_self B) (by positivity)) (norm_nonneg _))) _
+          add_le_add (h.trans (mul_le_mul_of_nonneg_right
+            (mul_le_mul_of_nonneg_right (le_abs_self B) (pow_pos (zero_lt_one.trans_le (hbase _)) _).le)
+              (norm_nonneg _))) le_rfl
         _ ≤ |B| * base c ^ (b + 1) + |mean n 0| * base c ^ (b + 1) := by
           refine add_le_add ?_ (le_mul_of_one_le_right (abs_nonneg _) (one_le_pow₀ (hbase _) ))
           rw [pow_succ, ← mul_assoc]
@@ -1780,22 +1844,27 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
       _ ≤ |P.avg f c x| + |mean n c| := abs_sub _ _
       _ ≤ |A| / mass n x * base c ^ D + (|mean n 0| + |B|) * base c ^ D := by
         refine add_le_add (havg.trans ?_) (hM.trans ?_)
-        · exact mul_le_mul_of_nonneg_left (pow_le_pow_right₀ (hbase _) (le_trans (le_max_left _ _) (le_max_left _ _))) (by positivity)
-        · exact mul_le_mul_of_nonneg_left (pow_le_pow_right₀ (hbase _) (le_trans (le_max_right _ _) (le_max_left _ _))) (by positivity)
+        · exact mul_le_mul_of_nonneg_left
+            (pow_le_pow_right₀ (hbase _) (le_trans (le_max_left _ _) (le_max_left _ _)))
+            (div_nonneg (abs_nonneg _) (hmass n x).le)
+        · exact mul_le_mul_of_nonneg_left
+            (pow_le_pow_right₀ (hbase _) (le_trans (le_max_right _ _) (le_max_left _ _)))
+            (add_nonneg (abs_nonneg _) (abs_nonneg _))
       _ = _ := by dsimp [fallback]; ring
   let Z (n : ℕ) (x : PrimitiveDraw M V n) :=
-    if U n x = ∞ then fallback n x else (U n x).toReal ^ (1 / (q : ℝ))
+    if U n x = ⊤ then fallback n x else (U n x).toReal ^ (1 / (q : ℝ))
   have hZ (n : ℕ) : Measurable (Z n) := by
     have hm : Measurable (mass n) := Finset.measurable_fun_prod Finset.univ fun e _ =>
       (Real.continuous_exp.comp (continuous_neg.comp continuous_abs)).measurable.comp
         ((measurable_pi_apply e).comp (hW n)) |>.div_const 4
     have hroot : Measurable (fun x => (U n x).toReal ^ (1 / (q : ℝ))) :=
       (Real.continuous_rpow_const (by positivity : 0 ≤ 1 / (q : ℝ))).measurable.comp (hU n).ennreal_toReal
-    exact (measurableSet_eq_fun (hU n) measurable_const).ite
+    exact Measurable.ite (measurableSet_eq_fun (hU n) measurable_const)
       ((measurable_const.div hm).add measurable_const) hroot
-  have zpow (n : ℕ) (x : PrimitiveDraw M V n) (hx : U n x ≠ ∞) :
+  have zpow (n : ℕ) (x : PrimitiveDraw M V n) (hx : U n x ≠ ⊤) :
       |Z n x| ^ q = (U n x).toReal := by
-    rw [Z, if_neg hx, abs_of_nonneg (Real.rpow_nonneg ENNReal.toReal_nonneg _), ← Real.rpow_natCast,
+    show |(if U n x = ⊤ then fallback n x else (U n x).toReal ^ (1 / (q : ℝ)))| ^ q = _
+    rw [if_neg hx, abs_of_nonneg (Real.rpow_nonneg ENNReal.toReal_nonneg _), ← Real.rpow_natCast,
       ← Real.rpow_mul ENNReal.toReal_nonneg]
     have hq' : (q : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hq.ne'
     rw [one_div_mul_cancel hq', Real.rpow_one]
@@ -1812,8 +1881,9 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
     refine ⟨hI, (ENNReal.ofReal_le_ofReal_iff (by positivity)).1 ?_⟩
     rw [ofReal_integral_eq_lintegral_ofReal hI (ae_of_all _ fun _ => by positivity), hz]
     exact hmoment n
-  · by_cases hx : U n x = ∞
-    · have hnn : 0 ≤ fallback n x := by dsimp [fallback]; positivity
+  · by_cases hx : U n x = ⊤
+    · have hnn : 0 ≤ fallback n x :=
+        add_nonneg (div_nonneg (abs_nonneg _) (hmass n x).le) (add_nonneg (abs_nonneg _) (abs_nonneg _))
       simpa only [Z, if_pos hx, abs_of_nonneg hnn] using hfallback n x c
     · have hh := hlocal n x c
       rw [← ENNReal.ofReal_toReal hx] at hh
@@ -1821,7 +1891,8 @@ theorem uniform_fluctuations (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
       have hpow : |G n c x| ^ q ≤ (|Z n x| * base c ^ D) ^ q := by
         rw [mul_pow, ← pow_mul, zpow n x hx]
         exact (div_le_iff₀ (pow_pos (zero_lt_one.trans_le (hbase c)) _)).1 hr
-      exact (pow_le_pow_iff_left₀ (abs_nonneg _) (by positivity) hq.ne').1 hpow
+      exact (pow_le_pow_iff_left₀ (abs_nonneg _)
+        (mul_nonneg (abs_nonneg _) (pow_pos (zero_lt_one.trans_le (hbase c)) _).le) hq.ne').1 hpow
 
 /-- The sine truncation has bounded derivatives even as its range grows. -/
 private def sineTrunc (t x : ℝ) : ℝ := Real.sin (t * x) / t
@@ -1921,7 +1992,8 @@ theorem mean_gaussian_comparison (hs : SmoothPrefix P.encoded K) (hf : PolySmoot
   let t (n : ℕ) : ℝ := ((n : ℝ) + 1)⁻¹
   let F (n : ℕ) (W : Idx N n → ℝ) := sineTrunc (t n) (G n W)
   have ht (n : ℕ) : 0 < t n := by dsimp [t]; positivity
-  have ht₁ (n : ℕ) : t n ≤ 1 := inv_le_one_of_one_le₀ (by dsimp [t]; positivity)
+  have ht₁ (n : ℕ) : t n ≤ 1 :=
+    inv_le_one_of_one_le₀ (by linarith [(Nat.cast_nonneg n : (0 : ℝ) ≤ n)])
   have hG (n : ℕ) : ContDiff ℝ ∞ (G n) :=
     (hv.smooth n ()).comp (contDiff_const.prodMk contDiff_id)
   have htr (n : ℕ) : ContDiff ℝ ∞ (sineTrunc (t n)) := by
@@ -1930,7 +2002,8 @@ theorem mean_gaussian_comparison (hs : SmoothPrefix P.encoded K) (hf : PolySmoot
   have hF (n : ℕ) : ContDiff ℝ ∞ (F n) := (htr n).comp (hG n)
   have hFb (n : ℕ) : ∃ B, ∀ W, |F n W| ≤ B := by
     refine ⟨1 / t n, fun W => ?_⟩
-    rw [F, sineTrunc, abs_div, abs_of_pos (ht n)]
+    show |sineTrunc (t n) (G n W)| ≤ 1 / t n
+    rw [sineTrunc, abs_div, abs_of_pos (ht n)]
     exact div_le_div_of_nonneg_right (Real.abs_sin_le_one _) (ht n).le
   have hE (n : ℕ) (e : Idx N n) : InClass m (encodedEntry E V n e) ∧
       ∫ x, x ^ 2 ∂encodedEntry E V n e = 1 := by
@@ -1962,7 +2035,14 @@ theorem mean_gaussian_comparison (hs : SmoothPrefix P.encoded K) (hf : PolySmoot
     have hb : Continuous b := continuous_const.mul (((hG n).dir e).dir e).continuous
     have hc : Continuous c := continuous_const.mul ((((hG n).dir e).dir e).dir e).continuous
     have ma : MomLe (prodLaw ν) (fun W => a W ^ 3) 2 B₆ := by
-      simpa only [MomLe, abs_pow, ← pow_mul] using h₆ n ν hν e [] (by simp)
+      have h := h₆ n ν hν e [] (by simp)
+      have heq : (fun W => |a W ^ 3| ^ 2) = fun W => |(n : ℝ) * spd [e] (G n) W| ^ 6 := by
+        funext W
+        rw [abs_pow, ← pow_mul]
+        rfl
+      show Integrable (fun W => |a W ^ 3| ^ 2) (prodLaw ν) ∧ ∫ W, |a W ^ 3| ^ 2 ∂prodLaw ν ≤ B₆
+      rw [heq]
+      exact h
     have mab : MomLe (prodLaw ν) (fun W => a W * b W) 2 ((B₄ + B₄) / 2) :=
       MomLe.mul ha hb (h₄ n ν hν e [] (by simp)) (h₄ n ν hν e [e] (by simp))
     have mc : MomLe (prodLaw ν) c 2 B₂ := h₂ n ν hν e [e, e] (by simp)
@@ -1973,13 +2053,18 @@ theorem mean_gaussian_comparison (hs : SmoothPrefix P.encoded K) (hf : PolySmoot
     have hdif (j : ℕ) : Continuous (iteratedDeriv j h) := (htr n).continuous_iteratedDeriv j (by simp)
     have hu : Continuous u := ((hdif 3).comp (hG n).continuous).div_const _
     have hv' : Continuous v := (continuous_const.mul ((hdif 2).comp (hG n).continuous)).div_const _
-    have hw : Continuous w := by simpa only [w, iteratedDeriv_one] using (hdif 1).comp (hG n).continuous
+    have hw : Continuous w := by
+      have hc := (hdif 1).comp (hG n).continuous
+      rw [iteratedDeriv_one] at hc
+      exact hc
     have mu := bounded_mul_moment hu (ha.pow 3) (A := 1) (fun W => by
-      rw [u, abs_div, abs_of_nonneg (by positivity : 0 ≤ (n : ℝ) ^ 2)]
+      simp only [u]
+      rw [abs_div, abs_of_nonneg (by positivity : 0 ≤ (n : ℝ) ^ 2)]
       refine (div_le_div_of_nonneg_right (sineTrunc_derivs (ht n) (ht₁ n) _).2.2 (by positivity)).trans ?_
-      exact (div_le_iff₀ (pow_pos hn₀ 2)).2 (by simpa using one_le_pow₀ hn₁)) ma
+      exact (div_le_iff₀ (pow_pos hn₀ 2)).2 (by have := one_le_pow₀ (n := 2) hn₁; linarith)) ma
     have mv := bounded_mul_moment hv' (ha.mul hb) (A := 3) (fun W => by
-      rw [v, abs_div, abs_mul, abs_of_nonneg hn₀.le, show |(3 : ℝ)| = 3 by norm_num]
+      simp only [v]
+      rw [abs_div, abs_mul, abs_of_nonneg hn₀.le, show |(3 : ℝ)| = 3 by norm_num]
       apply (div_le_iff₀ hn₀).2
       exact mul_le_mul_of_nonneg_left ((sineTrunc_derivs (ht n) (ht₁ n) _).2.1.trans hn₁) (by norm_num)) mab
     have mw := bounded_mul_moment hw hc (A := 1) (fun W => (sineTrunc_derivs (ht n) (ht₁ n) _).1) mc
@@ -1992,17 +2077,22 @@ theorem mean_gaussian_comparison (hs : SmoothPrefix P.encoded K) (hf : PolySmoot
         field_simp [hn₀.ne']
         <;> ring
       rw [heq]
-      simpa only [C, one_pow, one_mul, show (3 : ℝ) ^ (2 : ℕ) = 9 by norm_num] using
-        MomLe.add ((hu.mul (ha.pow 3)).add (hv'.mul (ha.mul hb))) (hw.mul hc)
-          (MomLe.add (hu.mul (ha.pow 3)) (hv'.mul (ha.mul hb)) mu mv) mw
+      simp only [C, one_pow, one_mul, show (3 : ℝ) ^ (2 : ℕ) = 9 by norm_num]
+      have hsum' := MomLe.add ((hu.mul (ha.pow 3)).add (hv'.mul (ha.mul hb))) (hw.mul hc)
+        (MomLe.add (hu.mul (ha.pow 3)) (hv'.mul (ha.mul hb)) mu mv) mw
+      simp only [one_pow, one_mul, show (3 : ℝ) ^ (2 : ℕ) = 9 by norm_num] at hsum'
+      exact hsum'
     have hscale : (fun W => (n : ℝ)⁻¹ * ((n : ℝ) * spd [e, e, e] (F n) W)) =
         spd [e, e, e] (F n) := by
       funext W
       rw [← mul_assoc, inv_mul_cancel₀ hn₀.ne', one_mul]
-    have hz := MomLe.const_mul (C := (n : ℝ)⁻¹) (c := (n : ℝ)⁻¹)
-      (by rw [abs_of_pos (inv_pos.2 hn₀)])
-      (continuous_const.mul (((hF n).spd [e, e, e]).continuous)) hsum
-    simpa only [hscale, inv_pow, inv_mul_eq_div] using hz
+    have hz : MomLe (prodLaw ν) (fun W => (n : ℝ)⁻¹ * ((n : ℝ) * spd [e, e, e] (F n) W)) 2
+        (((n : ℝ)⁻¹) ^ 2 * C) :=
+      MomLe.const_mul (C := (n : ℝ)⁻¹) (c := (n : ℝ)⁻¹)
+        (by rw [abs_of_pos (inv_pos.2 hn₀)])
+        (continuous_const.mul (((hF n).spd [e, e, e]).continuous)) hsum
+    rw [hscale, inv_pow, inv_mul_eq_div] at hz
+    exact hz
   obtain ⟨A, hA⟩ := lindeberg_of_cubic F hF hFb m hE hγ C hcubic
   obtain ⟨B, D, hB⟩ := hv.moments [] 0 3
   let H := |B| * (1 + ‖c₀‖) ^ D
@@ -2012,12 +2102,15 @@ theorem mean_gaussian_comparison (hs : SmoothPrefix P.encoded K) (hf : PolySmoot
     have hI : MomLe (prodLaw ν) (G n) 3 (B * (1 + ‖c₀‖) ^ D) := hB n () c₀ ν hν [] (by simp)
     have hFi : Integrable (F n) (prodLaw ν) := Integrable.of_bound (hF n).continuous.aestronglyMeasurable (1 / t n)
       (ae_of_all _ fun W => by
-        rw [Real.norm_eq_abs, F, sineTrunc, abs_div, abs_of_pos (ht n)]
+        rw [Real.norm_eq_abs]
+        show |sineTrunc (t n) (G n W)| ≤ 1 / t n
+        rw [sineTrunc, abs_div, abs_of_pos (ht n)]
         exact div_le_div_of_nonneg_right (Real.abs_sin_le_one _) (ht n).le)
     have hGi : Integrable (G n) (prodLaw ν) := by
       refine ((integrable_const (1 : ℝ)).add hI.1).mono' (hG n).continuous.aestronglyMeasurable ?_
       exact ae_of_all _ fun W => by
         rw [Real.norm_eq_abs]
+        show |G n W| ≤ 1 + |G n W| ^ 3
         by_cases hx : |G n W| ≤ 1
         · linarith [pow_nonneg (abs_nonneg (G n W)) 3]
         · linarith [le_self_pow₀ (le_of_not_ge hx) (by norm_num : (3 : ℕ) ≠ 0)]
@@ -2041,7 +2134,7 @@ theorem mean_gaussian_comparison (hs : SmoothPrefix P.encoded K) (hf : PolySmoot
           _ ≤ (1 / Real.sqrt n) * H := mul_le_mul htBound
             (hI.2.trans (mul_le_mul_of_nonneg_right (le_abs_self B) (by positivity)))
             (integral_nonneg fun _ => by positivity) (by positivity)
-          _ = _ := one_div_mul_eq_div
+          _ = _ := one_div_mul_eq_div _ _
   refine ⟨H + A + H, fun n hn => ?_⟩
   have hleft : (∫ W, G n W ∂prodLaw (encodedEntry E V n)) = readoutMean P E f n c₀ := by
     have hd := readDraw_preserving E V n
@@ -2081,7 +2174,8 @@ private theorem frozen_gaussian_rate (hs : SmoothPrefix P.encoded K) (hf : PolyS
   letI (n : ℕ) : IsProbabilityMeasure (μ n) :=
     (Measure.isProbabilityMeasure_map_iff (hpack n).aemeasurable).2 inferInstance
   have hμ : OuterRate.GaussianInputs μ := fun n => by
-    rw [μ, Measure.map_map measurable_fst (hpack n)]
+    show ((matsLaw N n).map (pack n)).map Prod.fst = matsLaw N n
+    rw [Measure.map_map measurable_fst (hpack n)]
     exact Measure.map_id
   have hzero : OuterRate.RootRate μ (fun _ x => ‖x.2‖) := by
     apply (OuterRate.rootRate_map_iff pack hpack (fun _ => rfl) (fun _ => measurable_snd.norm)).2
@@ -2101,7 +2195,9 @@ private theorem frozen_gaussian_rate (hs : SmoothPrefix P.encoded K) (hf : PolyS
   apply (OuterRate.rootRate_map_iff (fun n => readDraw (M := M) (V := V) (n := n))
     (fun n => (readDraw_gaussian M V n).measurable) (fun n => (readDraw_gaussian M V n).map_eq)
     (fun n => (primitive_avg_measurable P hf.1.continuous c₀ n).sub_const (P.encoded.ketAvg f c₀))).2
-  simpa only [pack, avg_readDraw] using hmat
+  convert hmat using 2
+  funext a
+  simp only [Function.comp, pack, avg_readDraw]
 
 /-- The Gaussian scalar comparison gives the deterministic centering error at a frozen input [TP4b:1219-1239]. -/
 theorem mean_ket_bias (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f) (c₀ : Fin d → ℝ) :
@@ -2176,7 +2272,9 @@ theorem mean_ket_bias (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f) (c₀ 
   have hswap : Tendsto (fun n : ℕ => (n : ℝ) ^ a * (readoutMean P E f n c₀ - g n)) atTop (𝓝 0) := by
     have hdecay : Tendsto (fun n : ℕ => |C| * (n : ℝ) ^ (-ε)) atTop (𝓝 0) := by
       have h := (tendsto_rpow_neg_atTop hε).comp (tendsto_natCast_atTop_atTop (R := ℝ))
-      simpa only [mul_zero] using h.const_mul |C|
+      have h2 := h.const_mul |C|
+      rw [mul_zero] at h2
+      exact h2
     refine squeeze_zero_norm' ?_ hdecay
     filter_upwards [eventually_ge_atTop (1 : ℕ)] with n hn
     have hn₀ : (0 : ℝ) < n := Nat.cast_pos.2 hn
