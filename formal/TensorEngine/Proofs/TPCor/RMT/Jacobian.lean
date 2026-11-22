@@ -1,5 +1,9 @@
-import Mathlib.Analysis.Calculus.Deriv.Basic
+import Mathlib.Analysis.Calculus.Deriv.Comp
+import Mathlib.Analysis.Calculus.FDeriv.Prod
 import Mathlib.Analysis.Matrix.PosDef
+import Mathlib.Data.List.OfFn
+import Mathlib.Topology.Algebra.Module.FiniteDimension
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.TPCor.RMT.FreeProductMoments
 
@@ -25,7 +29,12 @@ def gates (φ g : ℝ → ℝ) (x : Fin d → ℝ) :
 
 theorem gates_apply (φ g : ℝ → ℝ) (x : Fin d → ℝ) (s : ℕ) (p : Limits.Space d n (s + 1))
     (j : Fin s) (i : Fin n) : gates φ g x s p j i = g (gates φ id x s p j i) := by
-  sorry
+  induction s with
+  | zero => exact Fin.elim0 j
+  | succ s ih =>
+    refine Fin.lastCases ?_ (fun k => ?_) j
+    · simp only [gates, Fin.snoc_last, id_eq]
+    · simpa only [gates, Fin.snoc_castSucc] using ih p.1 k
 
 /-- The ordered body product uses the supplied gate at each executed preactivation. -/
 def bodyGateProduct (φ g : ℝ → ℝ) (x : Fin d → ℝ) (s : ℕ) (p : Limits.Space d n (s + 1)) :
@@ -51,12 +60,77 @@ def firstPre (φ : ℝ → ℝ) (x : Fin d → ℝ) : (s : ℕ) → Limits.Space
 def derivativeMatrix (φ : ℝ → ℝ) (x : Fin d → ℝ) (s : ℕ) (p : Limits.Space d n (s + 1)) : Square n :=
   Matrix.of fun i j => (fderiv ℝ (bodyMap φ s p) (firstPre φ x s p)) (Pi.single j 1) i
 
+/-- Evaluating the body at the first preactivation recovers the executed forward pass. -/
+private theorem bodyMap_firstPre (φ : ℝ → ℝ) (x : Fin d → ℝ) (s : ℕ)
+    (p : Limits.Space d n (s + 1)) :
+    bodyMap φ s p (firstPre φ x s p) = Limits.pre d n 1 φ x s p := by
+  induction s with
+  | zero => rfl
+  | succ s ih =>
+    change Ops.linear ((Real.sqrt n)⁻¹) p.2
+        (fun i => φ (bodyMap φ s p.1 (firstPre φ x s p.1) i)) =
+      Ops.linear (1 / Real.sqrt n) p.2 (fun i => φ (Limits.pre d n 1 φ x s p.1 i))
+    rw [ih p.1, one_div]
+
+/-- The final layer acts on the left of the preceding product. -/
+private theorem bodyGateProduct_succ (φ g : ℝ → ℝ) (x : Fin d → ℝ) (s : ℕ)
+    (p : Limits.Space d n (s + 2)) :
+    bodyGateProduct φ g x (s + 1) p =
+      (((Real.sqrt n)⁻¹ • Matrix.of p.2) * Matrix.diagonal (gates φ g x (s + 1) p (Fin.last s))) *
+        bodyGateProduct φ g x s p.1 := by
+  simp only [bodyGateProduct, List.ofFn_succ', List.concat_eq_append, List.reverse_append,
+    List.reverse_singleton, List.singleton_append, List.prod_cons, bodyRaw, gates,
+    Fin.snoc_castSucc, Fin.snoc_last]
+
 /-- At differentiable executed preactivations the matrix product is the derivative of the body [J:27–36]. -/
 theorem bodyGateProduct_derivative (φ g : ℝ → ℝ) (x : Fin d → ℝ) (s : ℕ) (p : Limits.Space d n (s + 1))
     (hg : ∀ j i, HasDerivAt φ (g (gates φ id x s p j i)) (gates φ id x s p j i)) :
     ∃ L : (Fin n → ℝ) →L[ℝ] (Fin n → ℝ), HasFDerivAt (bodyMap φ s p) L (firstPre φ x s p) ∧
       ∀ v, L v = (bodyGateProduct φ g x s p).mulVec v := by
-  sorry
+  induction s with
+  | zero =>
+    refine ⟨ContinuousLinearMap.id ℝ (Fin n → ℝ), (ContinuousLinearMap.id ℝ _).hasFDerivAt, ?_⟩
+    intro v
+    change v = (bodyGateProduct φ g x 0 p).mulVec v
+    simp only [bodyGateProduct, List.ofFn_zero, List.reverse_nil, List.prod_nil, Matrix.one_mulVec]
+  | succ s ih =>
+    obtain ⟨L, hL, hLv⟩ := ih p.1 (fun j i => by
+      simpa only [gates, Fin.snoc_castSucc] using hg j.castSucc i)
+    let h := firstPre φ x s p.1
+    let z := Limits.pre d n 1 φ x s p.1
+    let b := gates φ g x (s + 1) p (Fin.last s)
+    let D : (Fin n → ℝ) →L[ℝ] (Fin n → ℝ) :=
+      ContinuousLinearMap.pi fun i => b i • (ContinuousLinearMap.proj i : (Fin n → ℝ) →L[ℝ] ℝ)
+    have hb (i : Fin n) : HasDerivAt φ (b i) (z i) := by
+      simpa only [b, z, gates, Fin.snoc_last, id_eq] using hg (Fin.last s) i
+    have hAct : HasFDerivAt (fun (v : Fin n → ℝ) i => φ (v i)) D (bodyMap φ s p.1 h) := by
+      rw [show bodyMap φ s p.1 h = z from bodyMap_firstPre φ x s p.1]
+      exact hasFDerivAt_pi.2 fun i => (hb i).comp_hasFDerivAt z (hasFDerivAt_apply i z)
+    have hDv (v : Fin n → ℝ) : D v = (Matrix.diagonal b).mulVec v := by
+      funext i
+      change b i * v i = (Matrix.diagonal b).mulVec v i
+      exact (Matrix.mulVec_diagonal b v i).symm
+    let A : Square n := (Real.sqrt n)⁻¹ • Matrix.of p.2
+    let W : (Fin n → ℝ) →L[ℝ] (Fin n → ℝ) := LinearMap.toContinuousLinearMap (Matrix.toLin' A)
+    have hWv (v : Fin n → ℝ) : W v = A.mulVec v := Matrix.toLin'_apply A v
+    have hW : Ops.linear ((Real.sqrt n)⁻¹) p.2 = W := by
+      funext v i
+      rw [hWv]
+      change Ops.linear ((Real.sqrt n)⁻¹) p.2 v i =
+        (((Real.sqrt n)⁻¹ • Matrix.of p.2 : Square n).mulVec v) i
+      simp only [Ops.linear_apply, Matrix.smul_mulVec, Matrix.mulVec, dotProduct,
+        Matrix.of_apply, Pi.smul_apply, smul_eq_mul]
+      exact mul_comm _ _
+    refine ⟨W.comp (D.comp L), ?_, ?_⟩
+    · change HasFDerivAt (fun v => Ops.linear ((Real.sqrt n)⁻¹) p.2
+        (fun i => φ (bodyMap φ s p.1 v i))) _ h
+      rw [hW]
+      exact W.hasFDerivAt.comp h (hAct.comp h hL)
+    · intro v
+      change W (D (L v)) = (bodyGateProduct φ g x (s + 1) p).mulVec v
+      rw [hWv, hDv, hLv, bodyGateProduct_succ]
+      exact (Matrix.mulVec_mulVec _ A (Matrix.diagonal b)).trans
+        (Matrix.mulVec_mulVec v (A * Matrix.diagonal b) (bodyGateProduct φ g x s p.1))
 
 def gateMoment (φ g : ℝ → ℝ) (x : Fin d → ℝ) (j k : ℕ) : ℝ :=
   let q := Limits.kernel 1 φ ((∑ i, x i ^ 2) / d) j
@@ -68,11 +142,74 @@ structure MLPDraw (P : Measure Ω) (d s : ℕ) where
   raw : (n : ℕ) → Ω → Limits.Space d (n + 1) (s + 1)
   law : ∀ n, MeasurePreserving (raw n) P (Limits.law d (n + 1) (s + 1))
 
+/-- Flattening the square layers preserves the Gaussian mass of every coordinate rectangle. -/
+private theorem bodyRaw_measurePreserving (d n s : ℕ) :
+    MeasurePreserving (fun (p : Limits.Space d n (s + 1)) (a : Programs.Idx s n) =>
+      bodyRaw d n s p a.1 a.2.1 a.2.2) (Limits.law d n (s + 1)) (Programs.matsLaw s n) := by
+  induction s with
+  | zero =>
+    letI : IsProbabilityMeasure (Limits.law d n 1) := by
+      change IsProbabilityMeasure ((Measure.dirac ()).prod (Limits.weightLaw n d))
+      unfold Limits.weightLaw
+      infer_instance
+    let emptySample : Programs.Idx 0 n → ℝ := fun a => Fin.elim0 a.1
+    have hsample : (fun (p : Limits.Space d n 1) (a : Programs.Idx 0 n) =>
+        bodyRaw d n 0 p a.1 a.2.1 a.2.2) = fun _ => emptySample := by
+      funext p a
+      exact Fin.elim0 a.1
+    rw [hsample, Programs.matsLaw, Measure.pi_of_empty _ emptySample]
+    exact ⟨measurable_const, by rw [Measure.map_const, measure_univ, one_smul]⟩
+  | succ s ih =>
+    let sample := fun (p : Limits.Space d n (s + 2)) (a : Programs.Idx (s + 1) n) =>
+      bodyRaw d n (s + 1) p a.1 a.2.1 a.2.2
+    have hfst : Measurable (fun p : Limits.Space d n (s + 2) => p.1) := measurable_fst
+    have hsnd : Measurable (fun p : Limits.Space d n (s + 2) => p.2) := measurable_snd
+    have hm : Measurable sample := by
+      refine measurable_pi_iff.2 ?_
+      rintro ⟨k, i, j⟩
+      refine Fin.lastCases ?_ (fun l => ?_) k
+      · simpa only [sample, bodyRaw, Fin.snoc_last, Matrix.of_apply, Function.comp_def] using
+          (measurable_pi_apply j).comp ((measurable_pi_apply i).comp hsnd)
+      · simpa only [sample, bodyRaw, Fin.snoc_castSucc, Function.comp_def] using
+          (measurable_pi_apply ((l, i, j) : Programs.Idx s n)).comp (ih.measurable.comp hfst)
+    letI : IsProbabilityMeasure (Limits.weightLaw n n) := by
+      unfold Limits.weightLaw
+      infer_instance
+    change MeasurePreserving sample ((Limits.law d n (s + 1)).prod (Limits.weightLaw n n))
+      (Measure.pi fun _ : Programs.Idx (s + 1) n => gaussianReal 0 1)
+    refine ⟨hm, ?_⟩
+    symm
+    apply Measure.pi_eq
+    intro t ht
+    let earlier : Programs.Idx s n → Set ℝ := fun a => t (a.1.castSucc, a.2)
+    let last : Fin n → Set (Fin n → ℝ) := fun i => Set.univ.pi (fun j => t (Fin.last s, i, j))
+    let earlierSample := fun (p : Limits.Space d n (s + 1)) (a : Programs.Idx s n) =>
+      bodyRaw d n s p a.1 a.2.1 a.2.2
+    have hbox :
+        sample ⁻¹' Set.univ.pi t = (earlierSample ⁻¹' Set.univ.pi earlier) ×ˢ Set.univ.pi last := by
+      ext p
+      simp only [Set.mem_preimage, Set.mem_prod, earlier, last, Set.mem_univ_pi]
+      constructor
+      · intro hp
+        refine ⟨fun a => ?_, fun i j => ?_⟩
+        · simpa only [sample, earlierSample, bodyRaw, Fin.snoc_castSucc] using hp (a.1.castSucc, a.2)
+        · simpa only [sample, bodyRaw, Fin.snoc_last, Matrix.of_apply] using hp (Fin.last s, i, j)
+      · rintro ⟨hp, hw⟩ ⟨k, i, j⟩
+        refine Fin.lastCases ?_ (fun l => ?_) k
+        · simpa only [sample, bodyRaw, Fin.snoc_last, Matrix.of_apply] using hw i j
+        · simpa only [sample, earlierSample, bodyRaw, Fin.snoc_castSucc] using hp (l, i, j)
+    have he : MeasurableSet (Set.univ.pi earlier) := MeasurableSet.univ_pi fun a => ht (a.1.castSucc, a.2)
+    rw [Measure.map_apply hm (MeasurableSet.univ_pi ht), hbox, Measure.prod_prod,
+      ← Measure.map_apply (f := earlierSample) ih.measurable he, ih.map_eq]
+    simp only [Programs.matsLaw, Limits.weightLaw, earlier, last]
+    simp_rw [Measure.pi_pi, Fintype.prod_prod_type]
+    rw [Fin.prod_univ_castSucc]
+
 /-- A marginal of the executed product law supplies exactly the independent body matrices [J:39]. -/
 theorem body_weight_law {s : ℕ} (X : MLPDraw P d s) (n : ℕ) :
     MeasurePreserving (fun ω (a : Programs.Idx s (n + 1)) =>
       bodyRaw d (n + 1) s (X.raw n ω) a.1 a.2.1 a.2.2) P (Programs.matsLaw s (n + 1)) := by
-  sorry
+  exact (bodyRaw_measurePreserving d (n + 1) s).comp (X.law n)
 
 /-- The gate may be a bounded Borel version of a weak derivative, including a specified value at an atom. -/
 structure GateData (φ g : ℝ → ℝ) : Prop where
