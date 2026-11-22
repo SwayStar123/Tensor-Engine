@@ -69,8 +69,10 @@ theorem eLpNorm_of_moment {Y : ∀ n, Ω n → ℝ} {a p : ℝ} (hp : 1 ≤ p)
 /-- Joint measurability allows evaluation at scalar inputs dependent on the primitive draw. -/
 theorem measurable_readout (hf : Continuous f) (n : ℕ) :
     Measurable (fun z : VectorInput M V d n => P.avg f z.2 z.1) :=
-  (Finset.measurable_fun_sum Finset.univ (fun i =>
-    hf.measurable.comp ((measurable_pi_apply i).comp (measurable_primitive_rows P K n)))).div_const _
+  by
+  unfold PrimitiveProgram.avg
+  refine Measurable.div_const (Finset.measurable_fun_sum Finset.univ fun i _ => ?_) _
+  exact hf.measurable.comp ((measurable_pi_apply i).comp (measurable_primitive_rows P K n))
 
 /-- Every finite real p in [1,∞) is covered by the Lᵖ clause [TP4b:1219-1239]. -/
 theorem nongaussian_scalar_lp (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
@@ -81,11 +83,17 @@ theorem nongaussian_scalar_lp (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
       Tendsto (fun n => eLpNorm (fun ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)
         (ENNReal.ofReal p) (μ n)) atTop (𝓝 0) := by
   obtain ⟨k, hk⟩ := exists_nat_gt p
-  refine eLpNorm_of_moment hp hk ?_ (nongaussian_scalar_in_probability P E hs hf hX hθ)
-    (readout_moment_bound P E hs hf hX hm hM k)
-  intro n
-  exact (measurable_readout P hf.1.continuous n).comp_aemeasurable
-    ((hX n).measurable.aemeasurable.prodMk (hm n))
+  have hY := nongaussian_scalar_in_probability P E hs hf hX hθ
+  have hB := readout_moment_bound P E hs hf hX hm hM k
+  have hmeas (n : ℕ) : AEMeasurable (fun ω => P.avg f (θ n ω) (X n ω)) (μ n) := by
+    have hz : AEMeasurable (fun ω => ((X n ω, θ n ω) : VectorInput M V d n)) (μ n) :=
+      (hX n).measurable.aemeasurable.prodMk (hm n)
+    have hc : Continuous f := hf.1.continuous
+    have hr := measurable_readout (K := K) (f := f) P hc n
+    have h2 : AEMeasurable ((fun z : VectorInput M V d n => P.avg f z.2 z.1) ∘
+        fun ω => ((X n ω, θ n ω) : VectorInput M V d n)) (μ n) := hr.comp_aemeasurable hz
+    exact h2
+  exact eLpNorm_of_moment hp hk hmeas hY hB
 
 /-- A local linear error bound preserves complete root rates under a pullback of the error law. -/
 theorem rootRate_of_local_bound {T : ℕ → Type*} [∀ n, MeasurableSpace (T n)]

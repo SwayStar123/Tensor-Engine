@@ -14,11 +14,11 @@ open OuterAS Univ
 /-- The squared L²ᵏ norm grows by at most 2k−1 times the squared norm of a martingale increment. -/
 theorem even_moment_increment {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
     (k : ℕ) (hk : 0 < k) (S D : Ω → ℝ) (hS : Measurable S) (hD : Measurable D)
-    (hs : Integrable (fun ω => |S ω| ^ (2 * k)) μ) (hd : Integrable (fun ω => |D ω| ^ (2 * k)) μ)
-    (hc : ∫ ω, S ω ^ (2 * k - 1) * D ω ∂μ = 0) :
-    (∫ ω, |S ω + D ω| ^ (2 * k) ∂μ) ^ (1 / (k : ℝ)) ≤
-      (∫ ω, |S ω| ^ (2 * k) ∂μ) ^ (1 / (k : ℝ)) +
-        (2 * (k : ℝ) - 1) * (∫ ω, |D ω| ^ (2 * k) ∂μ) ^ (1 / (k : ℝ)) := by
+    (hs : Integrable (fun w => |S w| ^ (2 * k)) μ) (hd : Integrable (fun w => |D w| ^ (2 * k)) μ)
+    (hc : ∫ w, S w ^ (2 * k - 1) * D w ∂μ = 0) :
+    (∫ w, |S w + D w| ^ (2 * k) ∂μ) ^ (1 / (k : ℝ)) ≤
+      (∫ w, |S w| ^ (2 * k) ∂μ) ^ (1 / (k : ℝ)) +
+        (2 * (k : ℝ) - 1) * (∫ w, |D w| ^ (2 * k) ∂μ) ^ (1 / (k : ℝ)) := by
   sorry
 
 /-- A product martingale turns single-entry replacement costs into centered moments. -/

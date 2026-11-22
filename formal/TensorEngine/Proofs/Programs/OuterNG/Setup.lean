@@ -65,7 +65,7 @@ def SmoothPrefix {M d : ℕ} (P : ScalarProgram M d) (K : ℕ) : Prop :=
 /-- All orders have a width-uniform bound, with a separate constant for each order. -/
 def ScalarMoments {d : ℕ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     (μ : ∀ n, Measure (Ω n)) (θ : ∀ n, Ω n → Fin d → ℝ) : Prop :=
-  ∀ k : ℕ, ∃ C : ℝ, ∀ n, 0 < n → Integrable (fun ω => ‖θ n ω‖ ^ k) (μ n) ∧
-    ∫ ω, ‖θ n ω‖ ^ k ∂μ n ≤ C
+  ∀ k : ℕ, ∃ C : ℝ, ∀ n, 0 < n → Integrable (fun w => ‖θ n w‖ ^ k) (μ n) ∧
+    ∫ w, ‖θ n w‖ ^ k ∂μ n ≤ C
 
 end TensorEngine.Programs.OuterNG
