@@ -186,3 +186,87 @@ train fixes its baseline first, drop this hunk.
   default coherence.
 - Witness numerics: `sim.py` in this folder (model's s_L and the executed forward pass, three choices of σ).
 - Not run: `--no-cache`, the full pytest suite, the rulecheck differential suites, `tools/lean_imports.py --write`.
+
+---
+
+# Re-review, 2026-11-22: HEAD d2a11d7 (revision 7b4a8ed → d2a11d7)
+
+Verdict: M1-M4 resolved. Nothing new that is wrong. Fit for a draft PR; fit to merge as a research claim once the
+rulecheck differential suite has run on this tree (one remaining verification gap, below).
+
+## RESOLVED
+
+- **M1.** `Witness8.lean`: `sg N ω i := if 0 ≤ Zo N ⟨0, Nat.one_pos⟩ i ω then 1 else -1`; `layB0.ΔW = -(1/m) * sg N ω i
+  * act l N ω j`; `coh_own : cohNet.ownFam N l ω i = amp N ω l * (-sg N ω i)`; `zero_last_half_unstable` is applied
+  with `σ := fun N ω => sg N ω` and E[1_E ms σ] = P(E) ≥ 1/2 through `ms_sg`. `cohNet_data`, `cohNet_base0`,
+  `cohNet_not_changeR` and the generated statement carry the new step. Disclosure is in the claim text ("the model
+  evaluates each own change at the base stream and drops dW times the relu's change through the moved stream … The
+  executed stepped witness grows too (numerical …); with sigma = 1, along the stream, it stays below 1 while the model
+  grows") and in the headers of `Witness8.lean` and `HalfUnstable.lean`.
+  Executed forward pass of the new witness (the test's `_coh_witness`, 2-seed means; L = 512: three seeds):
+
+  | L | model ms(s_L) | executed ms(x_L - x_0) | executed, σ = 1 |
+  |---|---|---|---|
+  | 64 | 5.13 | 4.72 | 0.91 |
+  | 256 | 20.5 | 18.6 | 0.996 |
+  | 512 | 41.2 | 34.4 | — |
+
+  Slopes over L = 32..256: model 0.995, executed 0.934. The claim text's figures (4.7 / 18 / 34 against 5.2 / 21 / 41)
+  agree.
+- **M2.** `PNAdam` now gets ε = 1 and ηB = 2/m; the gradient entries sg · act are in {-1, 0, 1}, so
+  `adamDir_frozen` gives γ / (|γ| + 1): 0/1 at inactive units, ±1/2 otherwise. The closing step is
+  `unfold sg act; split_ifs <;> norm_num`, no `div_zero`. `hmB : Upper … (2/m)² (width (-1))` with constant 4.
+- **M3.** The test builds the stepped witness and runs it forward. It asserts the amplitude floor, the model's slope,
+  `executed > 0.5 * model` with executed slope > 0.7, and for σ = 1 `executed < 1.05 and model > 2`, so the old witness
+  fails the growth assertion (0.91 < 0.5 × 5.4). `tests/test_claims_trained_deep.py` passes.
+- **M4.** First sentence: "In the model `PNNet`, the independent reading of a depth-free own channel is unsafe when
+  the own changes are coherent." The claim text is 2243 characters (was 3478), `used_by` 302 (was 532).
+- Should-fixes taken: `evaluate_ind_aligned_eq` removed with its prose (nothing else mentions it); `PNHDepth.toAdd`
+  out of the claim, kept as one extra, text says "with no instance"; `pool_gram` is now the identity alone, proved
+  directly (`sq_sum_integral`, `ms_sum_integral`), the dead second half, `equicorrelated_coord`, `cast_sub_one_pos`,
+  `integrable_ind_ms`, `crossN_self`, `ms_sub_le` gone; `EXTRA_THEOREMS` down to one; the duplicate Lean-differential
+  test removed; the budget comment is three lines with the right numbers (33105 and 48867 measured here).
+
+## REMAINING
+
+- **R1 (verification, before merge).** The claim text says entry 7 is "equal to solve.derive_for's by the differential
+  test". With the dedicated test removed, the only test of that is the new `_BUILTIN_SWEEPS` entry inside the
+  rulecheck differential suite, which neither the author, the orchestrator nor I have run on this tree. I ran that one
+  unit by hand through the shared machinery (`_builtin` → query `sweep_builtin name=prenorm_stack_ind_adam strict=0
+  cap=200`): the exe's answer equals the expected string exactly. Run the suite once and quote its line.
+- Unchanged limits, all disclosed: model only; the step's gradient is data; prop = 0 on the witness; one step;
+  `PNHDepth.toAdd` has no instance; the ray is width = depth.
+
+## NEW (none blocking)
+
+- N1. `StreamGram.lean` now imports `TensorEngine.Proofs.TrainedAttention.Det` for the one inequality
+  `TrainedAttn.ms_sub`. A TrainedDeep base file depending on the attention area for a two-line lemma is the wrong
+  direction; `ms_add_le` (`Proofs/TrainedRules/SplitBasic.lean:26`) or `ms_add2`, already in reach, do it. Budgets
+  still hold (Ops.Norm 48867 of 49000).
+- N2. The model-slope tolerance went from 0.1 to 0.15 while the measured slope is 0.995. Put it back to 0.1 or lower.
+- N3. The budget comment dropped v43's earlier measurement history (`Flow.lean`, `Witness7`, `HorthGauss` lines). That
+  is what I asked for; if the train wants the history it is in git.
+- N4. Margin on Ops.Norm is now 133 lines and on Generated.Norm 246: the next TrainedDeep addition will trip them.
+
+## The answer's section 4 (`results/pro_answers/HARD_rho_dynamics_3-claude.txt`, lines 257-343)
+
+No sentence overstates what the Lean proves. Checked against the tree: 1374 lines added over 15 files; the two
+`#print axioms` lines; the conjunct list; "no rule reads it … moves no coefficient … finds no engine error"; the
+witness limits; "Growth of the executed network is not proved"; the numerical table (mine: 4.72 / 5.13, 18.6 / 20.5,
+34.4 / 41.2). Three corrections of detail:
+- 4.1 Extra: "`PNHDepth.toAdd` … from the operator-norm event and k^2 L = O(1)". Its hypothesis is `Gs` (the layers'
+  gains on E with uS ≤ 0) and ε ≥ 0, not `PNHop`; `gs_of_base` would supply `Gs` from the operator-norm event, and
+  that composition is not instantiated. Say "from the layers' gains (`Gs`)".
+- 4.1 (2): "the new builtin … makes the `rulecheck` exe's answer equal the Python derivation's" is true by my hand
+  run, and 4.4 correctly lists the suite as not run. Keep both sentences together or a reader takes it as tested.
+- 4.5: "see the note at the end of this section for the re-review" points at a note that is not there yet.
+
+## VERIFIED (how)
+
+- `LEAN_NUM_THREADS=3 python tools/lean_cache.py build` → `Build completed successfully (6359 jobs).`
+  (`build2.log`); `prenorm_independent_end_coherent_own_identity_holds` and `PNHDepth.toAdd`:
+  `[propext, Classical.choice, Quot.sound]`; `sorryAx` 0; grep for `sorry` / `native_decide` / `axiom`: none.
+- From source: `lake env lean` on `StreamGram.lean`, `HalfUnstable.lean`, `Witness8.lean`: exit 0, no output.
+- `tests/test_claims_trained_deep.py tests/test_lean_import_graph.py tests/test_lean_imports.py`:
+  `1 failed, 76 passed in 41.63s`; the failure is `test_project_imports_are_what_modules_use`, as before.
+- Not run: `--no-cache`, the full suite, the rulecheck differential suite (R1).

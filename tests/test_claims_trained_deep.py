@@ -110,7 +110,7 @@ def test_independent_end_witness_stream_grows_with_depth():
     rows = [np.mean([_coh_witness(L, seed) for seed in range(2)], axis=0) for L in depths]
     amp, model, executed = (np.array(column) for column in zip(*rows))
     assert amp.min() > 1 / 64, amp
-    assert abs(loglog_slope(depths, model) - 1) < 0.15, model
+    assert abs(loglog_slope(depths, model) - 1) < 0.1, model
     assert np.all(executed > 0.5 * model) and loglog_slope(depths, executed) > 0.7, (model, executed)
     along = [_coh_witness(L, 0, readout_signs=False) for L in depths]
     assert all(executed < 1.05 and model > 2 for _, model, executed in along), along

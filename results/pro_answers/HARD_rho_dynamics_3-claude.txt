@@ -278,18 +278,21 @@ No sorry, no native_decide, no new axiom (grep; reviewer). The six new files als
         stream at depth L and at 0. No `hP`, no "literal body of hdepth".
     (2) the engine tie: `EvaluatesTo 1 PreNorm.opsInd PreNorm.valsInd` (by `decide +kernel`) with the stream-change
         entry `valsInd[7]` at exponent 0. `opsInd` is the Lean rule model at the INDEPENDENT end; the new builtin
-        `sweep_builtin prenorm_stack_ind_adam` makes the `rulecheck` exe's answer equal the Python derivation's
+        `sweep_builtin prenorm_stack_ind_adam` ties the `rulecheck` exe's answer to the Python derivation's
         (`derive_for(prenorm_mlp_stack(None), ADAM, Assumptions(depth_coherence=Coherence.INDEPENDENT))`: res L^-1/2,
-        hidden lr n^-1 with no depth factor), the same kind of tie `prenorm_stack_half_adam` uses. This route does
-        not use the alpha = 1/2 gains.
+        hidden lr n^-1 with no depth factor), the same kind of tie `prenorm_stack_half_adam` uses. Checked for this
+        one unit by hand through the shared machinery, by the author and independently by the reviewer (exact
+        string match); the rulecheck differential suite that carries the entry was NOT run on this tree. This
+        route does not use the alpha = 1/2 gains.
     (3)-(5) the witness `Witness.cohNet` (v43's witness space, n = m = L = ceil(N) + 1): first matrices N^-1/2 Z with
         Z iid Gaussian; second matrices zero at init and stepped once by -(1/m) sigma tau_l^T, sigma the signs of the
         readout's Gaussian row, tau_l the block's active set; it satisfies `PNBase0 ... (width (-1)) (depth (-1/2))`
         with Adam eps = 1, lr 2/m (no 0/0); P(some block's mean relu <= 1/64) <= L exp(-m/40).
     (6) for every measurable event of probability >= 3/4 from N = 12800 on, the model's stream entry of `cohNet` is
         not bounded by the evaluation's entry 7: one Lean statement connecting `valsInd[7]` to the violation.
-    Extra: `PNHDepth.toAdd`: under a pre-norm, `PNHDepth` gives `PNHDepthAdd` from the operator-norm event and
-    k^2 L = O(1) (each prop change reads a normed vector). It has no instance and the claim does not use it.
+    Extra: `PNHDepth.toAdd`: under a pre-norm, `PNHDepth` gives `PNHDepthAdd` from the layers' gain bounds (`Gs`)
+    and k^2 L = O(1) (each prop change reads a normed vector). Its composition with the operator-norm event is
+    not instantiated; it has no instance and the claim does not use it.
     `terms = ()`, `bounds` undeclared, `used_by` "No rule reads it: research on the independent end ...": the
     conclusion is a refutation, and no rule reads it. It moves no coefficient. It shows that the assumption the
     engine already lists at that end (`asserted depth coherence`) is load-bearing; it finds no engine error.
@@ -333,10 +336,14 @@ No sorry, no native_decide, no new axiom (grep; reviewer). The six new files als
     train fixes its baseline first.
     Not run: `--no-cache`; the full pytest; the rulecheck differential suites that consume the new builtin entry.
 4.5 Review status and merge readiness. First submission: reviewed independently: "fit for a draft PR; not fit to
-    merge" (four must-fixes). The fixes are in; the revision was rebuilt and its tests rerun by the orchestrator;
-    see the note at the end of this section for the re-review. docs/formalization_map.md is untouched (train-only).
-    Still short of a merge by the repo's own rules: HDEPTH unexercised with prop != 0; the step is data; no
-    numerical conformance beyond the new witness test.
+    merge" (four must-fixes). The fixes are in; the revision was rebuilt and its tests rerun by the orchestrator,
+    and re-reviewed by the same reviewer: all four resolved, nothing new wrong; "fit to merge as a research claim,
+    on one condition": run the rulecheck differential suite once (not done). Two small items from the re-review:
+    the witness test's model-slope tolerance is back at 0.1 (done); `StreamGram.lean` imports
+    `TrainedAttention.Det` for one lemma (`ms_sub`), the wrong direction of dependency (NOT fixed).
+    docs/formalization_map.md is untouched (train-only). Disclosed limits that remain: HDEPTH unexercised with
+    prop != 0; the step is data; model only; the ray is width = depth; budget margins are thin (Ops.Norm 133
+    lines, Generated.Norm 246).
 4.6 Draft PR: opened against cl-train-v43 from this branch, with the statement-quality table. The branch also
     carries the three answers and their appendices under results/ (force-added; results/ is gitignored), because
     this session may push one branch only: the PR's code diff is the 15 files listed above.
