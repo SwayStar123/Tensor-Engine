@@ -1,0 +1,44 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [36 items]
+
+....................................                                     [100%]
+- generated xml file: /home/user/Tensor-Engine/verify_out/rulecheck_final/after.junit.xml -
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================== slowest durations ===============================
+70.65s call     tests/test_disk_cache.py::test_a_parallel_build_equals_the_serial_build[graphs1-True]
+22.71s call     tests/test_disk_cache.py::test_a_parallel_build_equals_the_serial_build[graphs0-False]
+11.38s call     tests/test_disk_cache.py::test_a_corpus_hit_equals_a_fresh_build
+6.26s call     tests/test_prebuild.py::test_the_background_build_is_the_entry_the_readers_read[xdist-built]
+4.88s call     tests/test_prebuild.py::test_the_background_build_is_the_entry_the_readers_read[xdist-fails]
+4.41s call     tests/test_prebuild.py::test_the_background_build_is_the_entry_the_readers_read[serial-built]
+3.99s call     tests/test_disk_cache.py::test_a_stray_distribution_on_one_process_path_leaves_the_key_and_a_source_byte_changes_it
+2.77s call     tests/test_prebuild.py::test_a_shard_without_the_shared_build_unit_starts_no_build
+2.71s call     tests/test_prebuild.py::test_the_background_build_is_the_entry_the_readers_read[serial-fails]
+2.48s call     tests/test_disk_cache.py::test_the_keyed_third_party_modules_are_those_the_default_sources_import
+2.37s call     tests/test_disk_cache.py::test_chunked_calls_stream_the_same_calls_with_shared_sources
+2.15s call     tests/test_prebuild.py::test_the_build_and_the_processes_it_started_end_with_the_run[SIGTERM]
+2.14s call     tests/test_prebuild.py::test_the_build_and_the_processes_it_started_end_with_the_run[SIGKILL]
+1.33s call     tests/test_disk_cache.py::test_a_build_that_loads_an_unkeyed_repository_module_fails
+1.31s call     tests/test_prebuild.py::test_only_a_run_selecting_a_reader_starts_the_build_and_never_one_that_only_collects
+1.13s call     tests/test_prebuild.py::test_a_read_without_the_declaration_fails_in_a_test_and_at_collection
+1.01s call     tests/test_disk_cache.py::test_another_name_builder_argument_or_source_misses
+0.60s call     tests/test_disk_cache.py::test_the_controller_fixes_one_source_key_that_its_processes_read
+0.40s call     tests/test_disk_cache.py::test_a_damaged_entry_is_rebuilt[empty]
+0.38s call     tests/test_disk_cache.py::test_a_damaged_entry_is_rebuilt[truncate]
+0.37s call     tests/test_disk_cache.py::test_a_damaged_entry_is_rebuilt[flip]
+0.31s call     tests/test_prebuild.py::test_the_build_and_the_processes_it_started_end_with_the_run[stop]
+0.21s call     tests/test_disk_cache.py::test_concurrent_callers_build_once
+0.20s call     tests/test_disk_cache.py::test_a_fresh_entry_that_fails_its_checksum_is_an_error
+0.16s call     tests/test_disk_cache.py::test_a_hit_returns_the_built_bytes_without_building
+0.05s call     tests/test_disk_cache.py::test_a_failing_builder_leaves_no_entry
+0.01s call     tests/test_disk_cache.py::test_the_real_default_sources_include_the_known_modules_the_corpus_reads
+
+(81 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================== 36 passed in 123.42s (0:02:03) ========================

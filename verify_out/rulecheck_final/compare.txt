@@ -1,0 +1,4 @@
+node ids (without file) identical: True 36 36
+outcomes identical: True
+before exit 0 wall_s 119 | ======================== 36 passed in 116.61s (0:01:56) ========================
+after exit 0 wall_s 126 | ======================== 36 passed in 123.42s (0:02:03) ========================
