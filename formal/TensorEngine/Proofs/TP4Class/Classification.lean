@@ -227,7 +227,8 @@ theorem storedWeightStep_eq_scalarInputStep {n : ℕ} (p : AbcParam 1) (φ φ' d
       ring
     rw [mul_sub, hi, hexp, Real.rpow_add hn', Real.rpow_add hn']
     ring
-  simp only [storedWeightStep, scalarInputStep, outAfter, stepU, stepV, hi, hs]
+  simp only [storedWeightStep, scalarInputStep, outAfter, hi, hs]
+  rfl
 
 theorem scalarInputStep_shift {n : ℕ} (p : AbcParam 1) (θ : ℝ) (φ φ' dloss : ℝ → ℝ)
     (η : ℝ) (E : Fin n → Fin 2 → ℝ) (ξ ξ' : Fin 1 → ℝ) :
