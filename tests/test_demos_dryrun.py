@@ -3,7 +3,6 @@ graph check, derives without unresolved issues, builds every arm's groups with i
 the traced paths, and takes two AdamW steps; the plan's phases and the analysis follow the finished runs."""
 from dataclasses import replace
 from fractions import Fraction
-from functools import lru_cache
 import hashlib
 import json
 import math
@@ -39,12 +38,11 @@ def no_refusals(monkeypatch):
     monkeypatch.setattr(plan, "refused", dict)
 
 
-def tiny(variant, arm="engine", depth=None):
-    """The variant's run config at CPU sizes: width 32 (heads of 8), one layer pattern of blocks unless ``depth``, 2
-    scan tiles of positions."""
+def tiny(variant, arm="engine", depth=None, *, seq=2 * llama.SCAN_CHUNK):
+    """Width 32 with heads of 8, one layer pattern unless ``depth`` is given, and two scan tiles by default."""
     c = plan.config(variant, arm, plan.PROXY, sweep.PROTOCOL["centres"]["llama"][arm], 1)
-    tokens = 2 * 4 * 2 * llama.SCAN_CHUNK
-    c.update(width=32, depth=depth or len(c["mixers"]), vocab=64, seq=2 * llama.SCAN_CHUNK, head_dim=8, batch_seqs=4,
+    tokens = 2 * 4 * seq
+    c.update(width=32, depth=depth or len(c["mixers"]), vocab=64, seq=seq, head_dim=8, batch_seqs=4,
              micro_seqs=4, tokens=tokens, reference={"batch_seqs": 4, "tokens": tokens}, mup_base_width=32,
              compile=False, trace_axes={**c["trace_axes"], "width": [32, 64]})
     return RunConfig(**c)
@@ -72,16 +70,9 @@ def test_variant_derives_builds_and_steps(variant):
         assert all(moved), (variant, arm, [n for (n, _), m in zip(model.named_parameters(), moved) if not m])
 
 
-
-
 def _paired(variant):
-    """A pair's tiny config: both sides at the plan's depth (whole layer patterns of every variant)."""
-    return tiny(variant, depth=plan.DEPTH)
-
-
-@lru_cache(maxsize=None)
-def _pair_part(name):
-    return architecture_part.pair_part(name, _paired, replicas=2, virtual=4)
+    """A full-depth pair with one position past a full convolution window so the untiled TP scan sees it slide."""
+    return tiny(variant, depth=plan.DEPTH, seq=llama.KERNEL + 1)
 
 
 @pytest.mark.slow
@@ -92,7 +83,7 @@ def test_architecture_part_reports_every_group_once_kappa_or_its_refusal_and_uni
     namesakes and each FFN does or is ambiguous between layers whose first steps are not shown equal; every A group
     matched or listed unmatched; every engine arm runs; κ undetermined with its refusal, else a positive number; every
     exposure, so every ratio, 1."""
-    part = _pair_part(name)
+    part = architecture_part.pair_part(name, _paired, replicas=2, virtual=4)
     cfgs = {variant: _paired(variant) for variant in plan.PAIRS[name]}
     models = {variant: architecture_part.graph_model(cfg) for variant, cfg in cfgs.items()}
     (a, source), (b, target) = ((variant, model.graph.params) for variant, model in models.items())
