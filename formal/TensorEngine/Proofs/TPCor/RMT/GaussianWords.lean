@@ -262,8 +262,6 @@ private lemma operator_majorant (M : ℕ) (R : ℝ) (k : ℕ) :
         unfold gaussianFamily VardimReal.matrixNorm VardimReal.factor
         rw [norm_smul, Real.norm_of_nonneg (by positivity), one_div, Matrix.cstar_norm_def]
         congr 1
-        trace_state
-        sorry
       exact hnorm.le.trans (((VardimReal.opNormMax_le_iff S N hV).1 le_rfl w).trans
         (le_add_of_nonneg_left hc))
     · rw [(he.symm e).integral_comp' (fun W => f W ^ (2 * (k + 1)))]
@@ -441,7 +439,7 @@ private lemma trace_gradient_bound {n : ℕ} (v : List (Letter M D)) (B : Fin D 
     rw [Nat.mul_comm 2, pow_mul]
     exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (norm_nonneg _) (hc j) 2) (sq_nonneg _)
   rw [← (Fintype.equivFin (Programs.Idx M N)).sum_comp]
-  simp_rw [deriv]
+  refine (Finset.sum_congr rfl fun h _ => congrArg (· ^ 2) (deriv h)).trans_le ?_
   calc
     _ ≤ ∑ h, (v.length : ℝ) * ∑ j, z h j ^ 2 := Finset.sum_le_sum fun h _ => by
       simpa using Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun _ : Fin v.length => (1 : ℝ)) (z h)
@@ -489,11 +487,13 @@ private lemma word_variance_bound (v : List (Letter M D)) (R : ℝ) :
     simpa only [Function.comp_def, p, eval_polyTrace] using h
   · rw [← he.integral_comp' (fun G => (wordTrace v (gaussianFamily G) B - wordMean v B) ^ 2)]
     calc
-      _ = ∫ x, (F x - ∫ y, F y ∂μ) ^ 2 ∂μ := by simp only [hmean, F, p, eval_polyTrace, μ]
+      _ = ∫ x, (F x - ∫ y, F y ∂μ) ^ 2 ∂μ := by
+        rw [hmean]
+        simp only [F, p, eval_polyTrace, μ]
       _ ≤ ∫ x, ∑ i, Poincare.coordPartial F i x ^ 2 ∂μ := hvar
       _ ≤ ∫ x, a * H (e x) ^ (2 * (v.length + 1)) ∂μ := by
         apply integral_mono (integrable_finsetSum _ fun i _ => (hpartial i).integrable_sq)
-          ((hI.comp_measurePreserving he).const_mul a)
+          ((he.integrable_comp_of_integrable hI).const_mul a)
         intro x
         simp only [F, entryPoly_partial]
         exact trace_gradient_bound v B x (hH (e x)).1 (hH (e x)).2.1 (hH (e x)).2.2 hB
@@ -575,7 +575,7 @@ private lemma poly_prefix {n : ℕ} (u : List (Fin D)) (B : Fin D → Square n) 
     polyProduct B (u.map Letter.external ++ v) =
       ((u.map B).prod.map MvPolynomial.C) * polyProduct B v := by
   induction u with
-  | nil => simp [polyProduct]
+  | nil => simp [polyProduct, Matrix.map_one _ (map_zero MvPolynomial.C) (map_one MvPolynomial.C)]
   | cons d u ih =>
     change (B d).map MvPolynomial.C * polyProduct B (u.map Letter.external ++ v) = _
     simp only [ih, List.map_cons, List.prod_cons, Matrix.map_mul, mul_assoc]
@@ -655,16 +655,18 @@ private lemma gaussian_loop {n : ℕ} (u : List (Fin D)) (w : Fin M) (t : Bool)
     change (polyLetter B (.weight w t) * Z).trace = _
     cases t <;> simp only [Matrix.trace, Matrix.diag, Matrix.mul_apply, polyLetter, Matrix.of_apply,
       Bool.false_eq_true, if_false, if_true, readEntry, Finset.mul_sum, mul_assoc]
-    exact Finset.sum_comm
+    · rfl
+    · exact Finset.sum_comm
   let z (a b : Fin n) (j : Fin v.length) :=
     readEntry t (L j * unitSlope (MvPolynomial.C s) (w, a, b) (v.get j) * T j) a b
   have entryDerivative (a b : Fin n) :
       MvPolynomial.pderiv (e (w, a, b)) (readEntry t Z a b) = ∑ j, z a b j := by
-    let δ := MvPolynomial.pderiv (e (w, a, b))
+    let δ := MvPolynomial.pderiv (R := ℝ) (e (w, a, b))
     have hZ : Z.map δ = (polyProduct B v).map δ * A := by
       apply Matrix.ext
       intro i j
       simp [Z, A, δ, Matrix.mul_apply, MvPolynomial.pderiv_mul, MvPolynomial.pderiv_C]
+      exact Finset.sum_congr rfl fun _ _ => mul_comm _ _
     rw [partial_polyProduct, Finset.sum_mul] at hZ
     simp only [δ, e, partial_polyLetter, Matrix.mul_assoc] at hZ
     cases t
@@ -714,7 +716,7 @@ private lemma average_mul_sub_means {n : ℕ} (u v : List (Letter M D)) (B : Fin
     ring
   calc
     _ = E ((p - MvPolynomial.C a) * (r - MvPolynomial.C b)) := by
-      rw [h, map_add, map_sub, map_sub, average_C_mul, average_C_mul, hc]
+      rw [h, map_add, map_sub, map_sub, average_C_mul a r, average_C_mul b p, hc]
       change E (p * r) - a * b = E (p * r) - a * E r - b * E p + a * b
       rw [show E r = b from (wordMean_poly v B).symm, show E p = a from (wordMean_poly u B).symm]
       ring
@@ -746,8 +748,10 @@ private lemma twisted_face_bound {n : ℕ} (u : List (Fin D)) (v : List (Letter 
   unfold gaussianAverage
   refine abs_integral_le_integral_abs.trans ?_
   rw [← he.integral_comp' (fun G => H G ^ (2 * (u.length + v.length + 1))), ← integral_const_mul]
-  apply integral_mono_of_nonneg (ae_of_all _ fun _ => abs_nonneg _) ((hI.comp_measurePreserving he).const_mul _)
+  apply integral_mono_of_nonneg (ae_of_all _ fun _ => abs_nonneg _)
+    ((he.integrable_comp_of_integrable hI).const_mul _)
   refine ae_of_all _ fun x => ?_
+  dsimp only
   let G := e x
   have hH0 : 0 ≤ H G := zero_le_one.trans (hH G).1
   have cap (l : List (Letter M D)) := drawProduct_norm l B G (hH G).1 (hH G).2.1 (hH G).2.2 hB
@@ -785,7 +789,7 @@ private lemma twisted_face_bound {n : ℕ} (u : List (Fin D)) (v : List (Letter 
     simp only [List.length_drop, List.length_take]
     omega
   · simp only [facePolynomial, if_neg hj, if_neg hm, map_zero, abs_zero]
-    positivity
+    exact mul_nonneg (by positivity) (pow_nonneg hH0 _)
 
 /-- One Gaussian integration by parts splits the head from an oppositely oriented occurrence. -/
 theorem word_mean_cut (u : List (Fin D)) (w : Fin M) (t : Bool) (v : List (Letter M D)) (R : ℝ) :
@@ -835,7 +839,7 @@ theorem word_mean_cut (u : List (Fin D)) (w : Fin M) (t : Bool) (v : List (Lette
     · have ht := twisted_face_bound u v w t B j hj hB hH hI
       have hf : |E (facePolynomial u w t v B j)| ≤ N * K :=
         ht.trans (mul_le_mul_of_nonneg_left hE hN.le)
-      simp only [actual, cut, if_neg hj, sub_zero, abs_mul, abs_of_nonneg (sq_nonneg _)]
+      simp only [actual, cut, if_neg hj, sub_zero, abs_mul, abs_of_nonneg (sq_nonneg N⁻¹)]
       calc
         _ ≤ N⁻¹ ^ 2 * (N * K) := mul_le_mul_of_nonneg_left hf (sq_nonneg _)
         _ = K / N := by field_simp [hN.ne'] <;> ring
@@ -860,7 +864,7 @@ private lemma external_trace_bound {n : ℕ} (u : List (Fin D)) (B : Fin D → S
         (by simpa only [Programs.Stab.OpNormLe, sq_abs] using hB d)
       simp only [List.map_cons, List.prod_cons, List.length_cons, pow_succ']
       exact (norm_mul_le _ _).trans (mul_le_mul hd ih (norm_nonneg _) (abs_nonneg _))
-  rw [normalizedTrace, abs_div, abs_of_nonneg (Nat.cast_nonneg _)]
+  rw [normalizedTrace, abs_div, abs_of_nonneg (Nat.cast_nonneg (α := ℝ) (n + 1))]
   apply (div_le_iff₀ (by positivity)).2
   exact (abs_trace_le_width _).trans ((mul_le_mul_of_nonneg_left hp (Nat.cast_nonneg _)).trans_eq
     (mul_comm _ _))
@@ -915,7 +919,7 @@ private lemma traceEstimate_cuts {ι : Type*} [Fintype ι] {N c a : ℝ}
           (mul_le_mul_of_nonneg_right (Finset.abs_sum_le_sum_abs _ _) hN.le)
       _ ≤ _ := by
         rw [Finset.sum_mul]
-        exact add_le_add_left (Finset.sum_le_sum fun i _ => (hs i).2) _
+        exact add_le_add le_rfl (Finset.sum_le_sum fun i _ => (hs i).2)
 
 /-- Carry the exterior deterministic product and allow spare fuel on both subwords. -/
 private lemma planar_estimate (R : ℝ) (k : ℕ) (v : List (Letter M D)) (hv : v.length ≤ k)
@@ -964,7 +968,7 @@ private lemma planar_estimate (R : ℝ) (k : ℕ) (v : List (Letter M D)) (hv : 
         simp only [planar]
         apply traceEstimate_cuts (by positivity : 0 < (n + 1 : ℝ)) _ _ C (hcut n B hB)
         intro j
-        by_cases hj : opposite w t (v.get j) = true
+        by_cases hj : opposite w t (v.get j) = true <;> rw [List.get_eq_getElem] at hj
         · simpa [C, hj] using (TraceEstimate.mul (by linarith [Nat.cast_nonneg (α := ℝ) n] :
               1 ≤ (n + 1 : ℝ))
             (hL j n B hB) (hU j n B hB))
@@ -1029,8 +1033,15 @@ private lemma smooth_gaussian_pair {q : ℕ} {F : EuclideanSpace ℝ (Fin q) →
         simp [Z, V, smul_add, smul_smul, mul_comm]
     have hd (u : ℝ) : HasDerivAt (fun t => s * F (Z t z)) (J u z) u := by
       have h := hs.differentiable_one.differentiableAt.hasFDerivAt.comp_hasDerivAt u (hu u)
-      simpa [J, L, Function.comp_def, smul_eq_mul, mul_assoc] using h.const_mul s
-    have hc : Continuous (fun u => J u z) := hJ.comp (continuous_id.prodMk continuous_const)
+      refine (h.const_mul s).congr_deriv ?_
+      simp only [J, L, ContinuousLinearMap.map_smul, smul_eq_mul]
+      ring
+    have hc : Continuous (fun u => J u z) := by
+      have h1 : Continuous (fun u : ℝ => ((u, z) : ℝ × (E × E))) :=
+        continuous_id.prodMk continuous_const
+      have h2 := hJ.comp h1
+      simp only [Function.comp_def] at h2
+      exact h2
     have hft := intervalIntegral.integral_eq_sub_of_hasDerivAt (a := 0) (b := 1)
       (fun u _ => hd u) (hc.intervalIntegrable 0 1)
     rw [intervalIntegral.integral_of_le zero_le_one] at hft
@@ -1052,7 +1063,8 @@ private lemma smooth_gaussian_pair {q : ℕ} {F : EuclideanSpace ℝ (Fin q) →
       (∫⁻ y, H (x, y) ∂γ) ≤ ENNReal.ofReal (Real.exp ((s * a) ^ 2 * (K : ℝ) ^ 2 / 2)) := by
     let v := (‖L x‖ ^ 2).toNNReal
     have hlaw : HasLaw (L x) (gaussianReal 0 v) γ := ⟨(L x).continuous.aemeasurable, by
-      simp [γ, v, IsGaussian.map_eq_gaussianReal, variance_dual_stdGaussian]⟩
+      simp only [γ, v, IsGaussian.map_eq_gaussianReal]
+      rw [integral_strongDual_stdGaussian (L x), variance_dual_stdGaussian (L x)]⟩
     have hi : Integrable (fun y => Real.exp ((s * a) * L x y)) γ :=
       hlaw.integrable_comp (integrable_exp_mul_gaussianReal (s * a))
     rw [show (fun y => H (x, y)) = (fun y => ENNReal.ofReal (Real.exp ((s * a) * L x y))) from rfl,
@@ -1061,7 +1073,7 @@ private lemma smooth_gaussian_pair {q : ℕ} {F : EuclideanSpace ℝ (Fin q) →
     change mgf (L x) γ (s * a) ≤ _
     rw [mgf_gaussianReal hlaw]
     apply Real.exp_le_exp.mpr
-    rw [zero_mul, zero_add, show (v : ℝ) = ‖L x‖ ^ 2 from Real.toNNReal_of_nonneg (sq_nonneg _)]
+    rw [zero_mul, zero_add, show (v : ℝ) = ‖L x‖ ^ 2 from Real.coe_toNNReal _ (sq_nonneg _)]
     have hn : ‖L x‖ ≤ K := norm_fderiv_le_of_lipschitz ℝ hF
     nlinarith [mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (norm_nonneg (L x)) hn 2)
       (sq_nonneg (s * a))]
@@ -1104,7 +1116,9 @@ theorem gaussian_lipschitz_tail {q : ℕ} (F : EuclideanSpace ℝ (Fin q) → �
     let b := (s * a) ^ 2 * (K : ℝ) ^ 2 / 2
     have hlim : Tendsto (fun δ : ℝ => ENNReal.ofReal (Real.exp (2 * |s| * δ + b)))
         (𝓝[>] 0) (𝓝 (ENNReal.ofReal (Real.exp b))) := by
-      have hc : Continuous (fun δ : ℝ => ENNReal.ofReal (Real.exp (2 * |s| * δ + b))) := by fun_prop
+      have hc : Continuous (fun δ : ℝ => ENNReal.ofReal (Real.exp (2 * |s| * δ + b))) :=
+        ENNReal.continuous_ofReal.comp
+          (Real.continuous_exp.comp ((continuous_const.mul continuous_id).add continuous_const))
       simpa using (hc.continuousAt (x := 0)).tendsto.mono_left (nhdsWithin_le_nhds (s := Set.Ioi 0))
     apply le_of_tendsto_of_tendsto tendsto_const_nhds hlim
     filter_upwards [self_mem_nhdsWithin] with δ hδ
@@ -1131,7 +1145,7 @@ theorem gaussian_lipschitz_tail {q : ℕ} (F : EuclideanSpace ℝ (Fin q) → �
         nlinarith only [(abs_le.mp hx).2, (abs_le.mp hy).1]
       _ ≤ ENNReal.ofReal (Real.exp (2 * |s| * δ)) * ENNReal.ofReal (Real.exp b) := by
         rw [lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
-        exact mul_le_mul_left' (smooth_gaussian_pair hG hsG s) _
+        exact mul_le_mul_right (smooth_gaussian_pair hG hsG s) _
       _ = _ := by rw [← ENNReal.ofReal_mul (Real.exp_pos _).le, ← Real.exp_add]
   have hFc := hF.continuous
   have hbound (s : ℝ) : (∫⁻ x, ENNReal.ofReal (Real.exp (s * X x)) ∂γ) ≤
@@ -1142,15 +1156,19 @@ theorem gaussian_lipschitz_tail {q : ℕ} (F : EuclideanSpace ℝ (Fin q) → �
         have he : (∫ x, s * (F y - F x) ∂γ) = s * X y := by
           rw [integral_const_mul, integral_sub (integrable_const _) hiF]
           simp [X]
+          exact Or.inl rfl
         rw [← he]
         exact exp_integral_le_lintegral (((integrable_const (F y)).sub hiF).const_mul s)
       _ = ∫⁻ z, ENNReal.ofReal (Real.exp (s * (F z.2 - F z.1))) ∂γ.prod γ :=
-        (lintegral_prod_symm _ (by fun_prop (disch := assumption))).symm
+        (lintegral_prod_symm (fun z : E × E => ENNReal.ofReal (Real.exp (s * (F z.2 - F z.1))))
+          (ENNReal.continuous_ofReal.comp (Real.continuous_exp.comp (continuous_const.mul
+            ((hFc.comp continuous_snd).sub (hFc.comp continuous_fst))))).aemeasurable).symm
       _ ≤ _ := by
         have heq : (s * a) ^ 2 * (K : ℝ) ^ 2 / 2 = (c : ℝ) * s ^ 2 / 2 := by
-          dsimp only [c]
+          show (s * a) ^ 2 * (K : ℝ) ^ 2 / 2 = (a * (K : ℝ)) ^ 2 * s ^ 2 / 2
           ring
-        exact heq ▸ hpair s
+        rw [← heq]
+        exact hpair s
   have hm (s : ℝ) : AEStronglyMeasurable (fun x => Real.exp (s * X x)) γ := by
     exact (Real.continuous_exp.comp (continuous_const.mul (hFc.sub continuous_const))).aestronglyMeasurable
   have hi (s : ℝ) : Integrable (fun x => Real.exp (s * X x)) γ :=
@@ -1161,13 +1179,18 @@ theorem gaussian_lipschitz_tail {q : ℕ} (F : EuclideanSpace ℝ (Fin q) → �
     rw [← ofReal_integral_eq_lintegral_ofReal (hi s) (ae_of_all _ fun _ => (Real.exp_pos _).le)] at h
     exact (ENNReal.ofReal_le_ofReal_iff (Real.exp_pos _).le).mp h⟩
   have hc : -(t ^ 2) / (2 * (c : ℝ)) = -(2 * t ^ 2) / (Real.pi ^ 2 * (K : ℝ) ^ 2) := by
-    dsimp [c, a]
-    field_simp [Real.pi_ne_zero, show (K : ℝ) ≠ 0 by exact_mod_cast hK.ne'] <;> ring
+    have hc' : (c : ℝ) = (Real.pi / 2 * (K : ℝ)) ^ 2 := rfl
+    have hK' : (K : ℝ) ≠ 0 := by exact_mod_cast hK.ne'
+    have hpi := Real.pi_ne_zero
+    rw [hc']
+    field_simp
   let b := Real.exp (-(2 * t ^ 2) / (Real.pi ^ 2 * (K : ℝ) ^ 2))
   have htail {Y : E → ℝ} (hY : HasSubgaussianMGF Y c γ) :
       γ {x | t ≤ Y x} ≤ ENNReal.ofReal b := by
     rw [← ENNReal.ofReal_toReal (measure_ne_top γ _)]
-    exact ENNReal.ofReal_le_ofReal (hc ▸ hY.measure_ge_le ht.le)
+    have h := hY.measure_ge_le ht.le
+    rw [hc] at h
+    exact ENNReal.ofReal_le_ofReal h
   calc
     _ ≤ γ ({x | t ≤ X x} ∪ {x | t ≤ (-X) x}) := measure_mono fun x hx => by
       change t ≤ |X x| at hx
@@ -1630,7 +1653,7 @@ private lemma abs_normalizedTrace_le {n : ℕ} (A : Square (n + 1)) :
     apply (sq_le_sq₀ (abs_nonneg _) (norm_nonneg A)).1
     rw [sq_abs]
     exact (Finset.single_le_sum (fun j _ => sq_nonneg (A j i)) (Finset.mem_univ i)).trans h
-  rw [normalizedTrace, abs_div, abs_of_nonneg (Nat.cast_nonneg _)]
+  rw [normalizedTrace, abs_div, abs_of_nonneg (Nat.cast_nonneg (α := ℝ) (n + 1))]
   apply (div_le_iff₀ (by positivity)).2
   calc
     |A.trace| ≤ ∑ i, |A i i| := by
@@ -1718,7 +1741,7 @@ private lemma gaussianBall_bad_summable (M : ℕ) :
         simpa only [A, hscale, Nat.cast_succ] using Programs.Stab.opNorm_bad_le M w (n + 1)
       _ = q ^ (n + 1) := by rw [ENNReal.ofReal_pow (by positivity)]
       _ = q ^ n * q := pow_succ q n
-      _ ≤ q ^ n := by simpa only [mul_one] using mul_le_mul_left' hq.le (q ^ n)
+      _ ≤ q ^ n := by simpa only [mul_one] using mul_le_mul_right hq.le (q ^ n)
   refine Rate.rateIdeal_summableRate.mono (fun n => ?_)
     (Rate.rateIdeal_summableRate.finset_sum Finset.univ fun w _ => hA w)
   rw [show {G | ¬ OnGaussianBall G} = ⋃ w, A w n by
