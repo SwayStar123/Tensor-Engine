@@ -28,10 +28,13 @@ import shutil
 import struct
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import filelock
 import pytest
-import torch
+
+if TYPE_CHECKING:
+    import torch
 
 FORMAL = Path(__file__).resolve().parent.parent / "formal"
 TOL = 1e-12
@@ -105,11 +108,13 @@ def run_exe(exe: Path, lines: list[str], timeout: float = 300) -> list[str]:
 
 def floats(t) -> list[str]:
     """Tokens for a tensor (row-major) or a number: the decimal value of each float64's bit pattern."""
+    import torch
     values = t.reshape(-1).tolist() if isinstance(t, torch.Tensor) else [t]
     return [str(struct.unpack("<Q", struct.pack("<d", float(v)))[0]) for v in values]
 
 
 def decode(line: str) -> torch.Tensor:
+    import torch
     return torch.tensor([struct.unpack("<d", struct.pack("<Q", int(b)))[0] for b in line.split()],
                         dtype=torch.float64)
 
@@ -136,6 +141,7 @@ def runner(exe_name: str):
 
 def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol: float = TOL) -> None:
     """|lean - torch| <= tol * (1 + |torch|) elementwise, for every case."""
+    import torch
     worst = 0.0
     for i, (got, ref) in enumerate(zip(lean_out, refs, strict=True)):
         ref = ref.reshape(-1)
@@ -178,4 +184,5 @@ def executed_activations(backward: bool = False) -> dict[str, str]:
     return {name: term for arm in arms for name, term in primcheck_dispatch("Elementwise.lean", arm).items()}
 
 def randn(g, *shape, scale=1.0):
+    import torch
     return torch.randn(*shape, generator=g, dtype=torch.float64) * scale

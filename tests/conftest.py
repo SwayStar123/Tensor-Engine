@@ -364,7 +364,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
 HEAVY_SCOPE = "heavy files"
 
 
-@shared_build("tests.rulecheck_differential_shared:prebuild", ("corpus", "witnesses"))
+@shared_build("tests.rulecheck_differential_shared:prebuild", ("corpus-part", "corpus-summary", "witnesses"))
 def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the builder it declares)
     """Requested by the tests that read the rulecheck attribute corpus or its encoding witnesses
     (`tests.rulecheck_differential_shared`)."""

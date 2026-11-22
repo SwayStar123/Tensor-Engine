@@ -201,7 +201,8 @@ def test_a_read_without_the_declaration_fails_in_a_test_and_at_collection(tmp_pa
 def test_the_corpus_accessors_and_an_undeclared_entry_refuse_a_test_that_does_not_request_them():
     from tests import rulecheck_differential_shared as shared
     for accessor in (shared._attribute_summary, shared._attribute_calls, shared.collected,
-                     shared._attribute_encoding_witnesses):
+                     shared._attribute_coverage, shared._attribute_encoding_witnesses,
+                     shared._attribute_corpus_evidence, shared._clean_attribute_pairs):
         with pytest.raises(RuntimeError, match=r"requests its build's fixture \(rulecheck_corpus;"):
             accessor()
     with pytest.raises(RuntimeError, match=r"'undeclared' .* \(none declares it;"):

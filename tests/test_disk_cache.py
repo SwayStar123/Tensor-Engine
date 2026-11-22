@@ -2,7 +2,9 @@
 concurrent callers build once."""
 import ast
 import importlib.metadata
+import itertools
 import os
+import pickle
 import subprocess
 import sys
 import threading
@@ -232,26 +234,38 @@ def test_the_controller_fixes_one_source_key_that_its_processes_read(monkeypatch
     assert read.stdout.strip() == "fixed"
 
 
+def call_records(calls):
+    return [(shared._call(*args)[0],
+             sorted((repr(sorted(o.attrs.items())), sorted(attrs)) for o, attrs in reads.items()))
+            for args, reads in calls]
+
+
 def canonical(payloads):
     """Everything the corpus' consumers read, in comparable form."""
-    summary, calls = payloads
-    queries, failed, arms, rule_arms = shared._loaded(summary)
+    queries = shared._loaded(payloads[0])
+    failed, arms, rule_arms = pickle.loads(payloads[1])
     return (sorted((q, repr(a)) for q, a in queries.items()), failed, sorted(map(repr, arms)), sorted(rule_arms),
-            [(shared._call(*args)[0],
-              sorted((repr(sorted(o.attrs.items())), sorted(attrs)) for o, attrs in reads.items()))
-             for args, reads in shared._calls_of(calls)])
+            call_records(shared._calls_of(payloads[2:])))
 
 
 def test_a_corpus_hit_equals_a_fresh_build(root, monkeypatch):
-    fresh = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False))
-    builder = f"{shared.__name__}:_build_corpus_payloads"
-    built = shared._split_corpus_payloads(disk_cache.payload("corpus-test", builder, (["frontier_stop_gradient"], False)))
+    graphs = ("frontier_stop_gradient",)
+    batch, = shared._corpus_batches(graphs, False)
+    fresh = shared._split_parts(shared._build_corpus_part(batch))
+
+    def read():
+        summary = disk_cache.payload("corpus-summary", f"{shared.__name__}:_build_corpus_summary", (graphs, False))
+        part = disk_cache.payload("corpus-part", f"{shared.__name__}:_build_corpus_part", (batch,))
+        return (*shared._split_parts(summary), *shared._split_parts(part)[2:])
+
+    built = read()
     monkeypatch.setattr(disk_cache.subprocess, "run", None)     # a second build would fail: this must be a hit
-    hit = shared._split_corpus_payloads(disk_cache.payload("corpus-test", builder, (["frontier_stop_gradient"], False)))
-    assert canonical(hit) == canonical(built) == canonical(fresh)
+    hit = read()
+    reference = canonical(fresh)
+    assert canonical(hit) == canonical(built) == reference
     queries, failed = shared.collect(["frontier_stop_gradient"], False)      # the corpus is the graph's whole grid
     assert queries and not failed
-    assert canonical(fresh)[:2] == (sorted((q, repr(a)) for q, a in queries.items()), failed)
+    assert reference[:2] == (sorted((q, repr(a)) for q, a in queries.items()), failed)
 
 
 def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
@@ -261,27 +275,38 @@ def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
 
     def payloads(chunk_size):
         monkeypatch.setattr(shared, "CALLS_PER_CHUNK", chunk_size)
-        return shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False, workers=1))
+        batch, = shared._corpus_batches(("frontier_stop_gradient",), False)
+        return shared._split_parts(shared._build_corpus_part(batch))
 
     try:
         whole, chunked = payloads(10 ** 9), payloads(50)
     finally:
         record.cache_clear()
-    assert len(whole[1]) == 1 and len(chunked[1]) > 5
+    assert len(whole[2:]) == 1 and len(chunked[2:]) > 5
     assert canonical(chunked) == canonical(whole)
 
     def sources(payloads):
-        return {id(args[2].output.source) for args, _ in shared._calls_of(payloads[1])}
+        return {id(args[2].output.source) for args, _ in shared._calls_of(payloads[2:])}
 
     ids = sources(chunked)
-    assert len(ids) == len(sources(whole)) < sum(1 for _ in shared._calls_of(chunked[1]))
+    assert len(ids) == len(sources(whole)) < sum(1 for _ in shared._calls_of(chunked[2:]))
+
+    def batches():
+        yield chunked
+        pytest.fail("opening a prefix requested the next corpus batch")
+
+    monkeypatch.setattr(shared, "_corpus_batches", batches)
+    monkeypatch.setattr(shared, "_corpus_part", lambda batch: batch)
+    prefix = itertools.islice(shared._attribute_calls(), 51)   # crosses the first 50-call chunk
+    assert call_records(prefix) == call_records(itertools.islice(shared._calls_of(whole[2:]), 51))
 
 
 def exact(payloads):
     """`canonical`, with the order of the queries and of the branch arms kept and the answers' Lean readings."""
-    queries, failed, arms, rule_arms = shared._loaded(payloads[0])
+    queries = shared._loaded(payloads[0])
+    failed, arms, rule_arms = pickle.loads(payloads[1])
     return ([(q, repr(a), repr(getattr(a, "lean", None))) for q, a in queries.items()], failed, arms, rule_arms,
-            canonical(payloads)[4])
+            call_records(shared._calls_of(payloads[2:])))
 
 
 @pytest.mark.parametrize("graphs, builtin", [(["frontier_stop_gradient", "frontier_keymask"], False),
@@ -291,13 +316,21 @@ def test_a_parallel_build_equals_the_serial_build(graphs, builtin):
     units = shared._units(graphs, builtin)
     assert ({*shared._BUILTIN_SWEEPS, "helper_queries"} <= set(units)) == builtin
     assert ({"frontier_mix", "frontier_variants"} <= set(units)) == builtin
-    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, workers=1, per_task=10 ** 6))
-    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, workers=2, per_task=2))
-    assert len(units) > 2 * 2          # several runs per worker
-    assert exact(parallel) == exact(serial)
-    assert len(exact(serial)[0]) > 1000 and any(taken for _, taken in exact(serial)[2])
+
+    def payloads(workers, per_task):
+        summary = shared._build_corpus_summary(graphs, builtin, workers, per_task)
+        batches = shared._corpus_batches(graphs, builtin, per_task)
+        chunks = (chunk for batch in batches for chunk in shared._corpus_part(batch)[2:])
+        return (*shared._split_parts(summary), *chunks)
+
+    serial = payloads(1, len(units))
+    parallel = payloads(2, 2)
+    assert len(units) > 2 * 2          # several batches per worker
+    reference = exact(serial)
+    assert exact(parallel) == reference
+    assert len(reference[0]) > 1000 and any(taken for _, taken in reference[2])
 
     def sources(payloads):
-        return {id(args[2].output.source) for args, _ in shared._calls_of(payloads[1])}
+        return {id(args[2].output.source) for args, _ in shared._calls_of(payloads[2:])}
 
     assert len(sources(parallel)) == len(sources(serial))

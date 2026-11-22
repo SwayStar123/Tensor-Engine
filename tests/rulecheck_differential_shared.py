@@ -47,11 +47,11 @@ import gc
 import importlib
 import io
 import itertools
-import multiprocessing
 import os
 import pickle
 import re
 import random
+from collections import Counter
 from types import SimpleNamespace
 from pathlib import Path
 from urllib.parse import quote
@@ -798,12 +798,16 @@ _RULE_ARMS: list[set] = []      # sinks for the rule-set arms taken inside query
 @contextlib.contextmanager
 def _rule_window():
     """`window()`, and the rule-set arms (`semantics.record_branches`) taken inside it."""
-    with window(), semantics.record_branches() as taken:
-        try:
+    with window():
+        if not _RULE_ARMS:
             yield
-        finally:
-            for sink in _RULE_ARMS:
-                sink |= taken
+            return
+        with semantics.record_branches() as taken:
+            try:
+                yield
+            finally:
+                for sink in _RULE_ARMS:
+                    sink |= taken
 
 
 def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
@@ -893,7 +897,18 @@ def _declares_own_parameter_regime_read(op) -> bool:
     return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
 
-def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True, only=None) -> list:
+def _recorded_fields(encode):
+    """Reuse an object's encoding within a fixed evaluation, replaying its claim reads."""
+    memo = rule_memo.OnceMemo()
+
+    def fields(value):
+        return memo.call((id(value),), value, lambda: encode(value))
+
+    return fields
+
+
+def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True, only=None, *,
+            cache_fields=False) -> list:
     """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
     scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
@@ -1062,7 +1077,12 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
             setattr(rules, name, fn)
         solve._delta_terms = delta_terms
         solve._propagate = propagate
-        solve._evaluated(*args, unsettled=True)     # its rule calls are recorded, settled or not
+        with pytest.MonkeyPatch.context() as patch:
+            if cache_fields and memoise:    # the graph is fixed during this evaluation, including its ray projections
+                module = importlib.import_module(__name__)
+                patch.setattr(module, "_op_fields", _recorded_fields(_op_fields))
+                patch.setattr(module, "_assumption_fields", _recorded_fields(_assumption_fields))
+            solve._evaluated(*args, unsettled=True)
     finally:
         for name, fn in real.items():
             setattr(rules, name, fn)
@@ -1625,7 +1645,7 @@ def collected():
 @READS
 def test_every_branch_of_a_modelled_rule_is_exercised():
     from tests.test_rulecheck import GROWN_PART, UNEXERCISED_BRANCHES
-    queries, failed, arms = collected()
+    failed, arms, _ = _attribute_coverage()
     assert not failed, failed
     taken = {arm.key: was_taken for arm, was_taken in arms}
     assert len(taken) == len(arms), "two branches with the same source text in one function: key them apart"
@@ -1659,7 +1679,7 @@ def test_every_rule_set_branch_is_exercised():
             names, _ = owners.get((direction, numbers[node_id], arm), ((), text))
             owners[direction, numbers[node_id], arm] = (names + (name,), text)
     labels = {key: ("/".join(names), key[0], text, key[2]) for key, (names, text) in owners.items()}
-    taken = {key[1:] for key in _attribute_summary()[3]}
+    taken = {key[1:] for key in _attribute_coverage()[2]}
     assert taken <= set(labels)
     missing = {labels[key] for key in set(labels) - taken}
     unlisted = sorted(missing - set(UNEXERCISED_RULE_ARMS))
@@ -2862,9 +2882,10 @@ def _build_attribute_corpus(units=None):
             module._call = record
         original = args[2]
         versions = snapshots.setdefault(id(original), [])
-        state = {owner: owner.attrs.copy() for owner in (*reads, original)}
+        state = {owner: owner.attrs for owner in (*reads, original)}
         version = next((version for version in versions if version[0] == state), None)
         if version is None:
+            state = {owner: attrs.copy() for owner, attrs in state.items()}
             op, owners = copies((original, tuple(state)))
             version = (state, op, dict(zip(state, owners)))
             versions.append(version)
@@ -2882,7 +2903,8 @@ def _build_attribute_corpus(units=None):
     rule_arms: set = set()
     _RULE_ARMS.append(rule_arms)
     try:
-        with _attribute_accesses(active_reads):
+        with _attribute_accesses(active_reads), pytest.MonkeyPatch.context() as patch:
+            patch.setattr(module, "_record", functools.partial(_record, cache_fields=True))
             if HAVE_MONITORING:
                 modules, functions = recorder_scope()
                 with BranchRecorder(modules, functions) as recorder:
@@ -2898,11 +2920,12 @@ def _build_attribute_corpus(units=None):
 
 
 @contextlib.contextmanager
-def _gc_paused():
+def _gc_paused(*, collect=True):
     """Around a load only: millions of long-lived objects are created, and collection passes over them cost more than
     they free (during a build, pausing saves no time and costs memory)."""
     enabled = gc.isenabled()
-    gc.collect()                                          # the graphs are cyclic: drop earlier copies before a new one
+    if collect:
+        gc.collect()                                      # the graphs are cyclic: drop earlier copies before a new one
     gc.disable()
     try:
         yield
@@ -2951,9 +2974,15 @@ UNITS_PER_TASK = 12             # units of `collect` built in one process (the r
 TASK_NUMBERS = 1 << 32          # `_TensorSource` numbers of one task
 
 
-def _corpus_task(graphs, builtin: bool, lo: int, hi: int):
-    """The corpus of ``_units(graphs, builtin)[lo:hi]``: (queries, failures, arms, rule arms by node number, its calls
-    in chunks), each chunk pickled on its own with its sources numbered from ``lo * TASK_NUMBERS``."""
+def _corpus_batches(graphs=None, builtin=True, per_task=UNITS_PER_TASK):
+    graphs = tuple(graphs) if graphs is not None else None
+    count = len(_units(graphs, builtin))
+    return [(graphs, builtin, lo, min(lo + per_task, count)) for lo in range(0, count, per_task)]
+
+
+def _build_corpus_part(batch) -> bytes:
+    """One batch's queries, coverage and chunks of calls, with tensor sources numbered across chunk boundaries."""
+    graphs, builtin, lo, hi = batch
     queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
     numbers = _node_numbers()
     rule_arms = frozenset((name, direction, numbers[node_id], arm) for name, direction, node_id, arm in rule_arms)
@@ -2962,8 +2991,7 @@ def _corpus_task(graphs, builtin: bool, lo: int, hi: int):
         out = io.BytesIO()
         _SourcePickler(out, sources, lo * TASK_NUMBERS).dump(calls[start:start + CALLS_PER_CHUNK])
         chunks.append(out.getvalue())
-    disk_cache.check_keyed()
-    return queries, failed, arms, rule_arms, chunks
+    return _pack_parts((pickle.dumps(queries), pickle.dumps((failed, arms, rule_arms)), *chunks))
 
 
 def _merged_arms(arms_lists) -> list | None:
@@ -2979,41 +3007,14 @@ def _merged_arms(arms_lists) -> list | None:
     return merged
 
 
-def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | None = None,
-                           per_task: int = UNITS_PER_TASK) -> bytes:
-    """The corpus of the units of `collect` (``graphs``, ``builtin``): its summary and its calls in chunks, each pickled
-    on its own, after a header of the part count and the parts' lengths. The units are independent: up to ``workers``
-    processes (default: ``CORPUS_BUILD_WORKERS``, which the run's background build sets, else every core available)
-    build runs of ``per_task`` and the results merge in order."""
-    count = len(_units(graphs, builtin))
-    runs = [(lo, min(lo + per_task, count)) for lo in range(0, count, per_task)]
-    workers = min(workers or int(os.environ.get("CORPUS_BUILD_WORKERS", cores())), len(runs))
-    if workers <= 1:
-        results = [_corpus_task(graphs, builtin, lo, hi) for lo, hi in runs]
-    else:
-        with concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-            futures = [pool.submit(_corpus_task, graphs, builtin, lo, hi) for lo, hi in runs]
-            done, pending = concurrent.futures.wait(futures, return_when=concurrent.futures.FIRST_EXCEPTION)
-            if pending:             # a run failed: drop the runs not started and raise its error
-                pool.shutdown(cancel_futures=True)
-                for future in done:
-                    future.result()
-            results = [future.result() for future in futures]
-    queries: dict = {}
-    for part, *_ in results:
-        for query, expected in part.items():
-            assert queries.setdefault(query, expected) == expected, query
-    failed = [line for _, part, *_ in results for line in part]
-    arms = _merged_arms([arms for _, _, arms, *_ in results])
-    rule_arms = frozenset().union(*(rule_arms for *_, rule_arms, _ in results))
-    parts = [pickle.dumps((queries, failed, arms, rule_arms)), *(chunk for *_, chunks in results for chunk in chunks)]
-    del queries, failed, arms, rule_arms
+def _pack_parts(parts):
     header = b"".join(n.to_bytes(8, "big") for n in (len(parts), *map(len, parts)))
     return b"".join([header, *parts])
 
 
-def _split_corpus_payloads(body):
-    """The summary and the chunks of calls of a corpus entry (views, no copies)."""
+def _split_parts(body):
+    """Views of the independently readable pickles in a cache entry."""
+    body = memoryview(body)
     count = int.from_bytes(body[:8], "big")
     sizes = [int.from_bytes(body[8 + 8 * i:16 + 8 * i], "big") for i in range(count)]
     offset = 8 + 8 * count
@@ -3021,11 +3022,33 @@ def _split_corpus_payloads(body):
     for size in sizes:
         parts.append(body[offset:offset + size])
         offset += size
-    return parts[0], parts[1:]
+    return tuple(parts)
 
 
-# the corpus' summary pickle and call chunks, built once per run
-_attribute_corpus_payloads = disk_cache.entry("corpus", f"{__name__}:_build_corpus_payloads", _split_corpus_payloads)
+_corpus_part = disk_cache.entry("corpus-part", f"{__name__}:_build_corpus_part", _split_parts)
+
+
+def _build_corpus_summary(graphs=None, builtin=True, workers=None, per_task=UNITS_PER_TASK) -> bytes:
+    batches = _corpus_batches(graphs, builtin, per_task)
+    workers = workers or int(os.environ.get("CORPUS_BUILD_WORKERS", cores()))
+    queries, failed, arms, rule_arms = {}, [], [], set()
+    # Each cache miss starts its own interpreter. Without a disk root the recorder runs in this process.
+    with contextlib.ExitStack() as stack:
+        load = map
+        if workers > 1 and disk_cache.ROOT is not None:
+            load = stack.enter_context(concurrent.futures.ThreadPoolExecutor(workers)).map
+        for query_data, coverage, *_ in load(_corpus_part, batches):
+            with _gc_paused(collect=False):
+                for query, expected in pickle.loads(query_data).items():
+                    assert queries.setdefault(query, expected) == expected, query
+            failures, branches, taken = pickle.loads(coverage)
+            failed.extend(failures)
+            arms.append(branches)
+            rule_arms.update(taken)
+    return _pack_parts((pickle.dumps(queries), pickle.dumps((failed, _merged_arms(arms), frozenset(rule_arms)))))
+
+
+_corpus_summary = disk_cache.entry("corpus-summary", f"{__name__}:_build_corpus_summary", _split_parts)
 
 
 def _loaded(payload):
@@ -3034,50 +3057,35 @@ def _loaded(payload):
 
 
 def _attribute_summary():
-    """A fresh copy of the corpus' queries, failures, branches and rule-set arms, without its calls."""
-    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
+    return _loaded(_corpus_summary()[0]), *_attribute_coverage()
+
+
+def _attribute_coverage():
+    return pickle.loads(_corpus_summary()[1])
 
 
 def _calls_of(chunks):
     # a chunk's graphs are its own: only the `_TensorSource`s are shared across chunks
     sources: dict = {}
     for chunk in chunks:
-        collecting = gc.isenabled()
-        gc.disable()                # a chunk's objects are long-lived: a full pass over the rest of the heap per chunk
-        try:                        # costs more than the load
+        with _gc_paused(collect=False):
             calls = _SourceUnpickler(io.BytesIO(chunk), sources).load()
-        finally:
-            if collecting:
-                gc.enable()
         yield from calls
 
 
 def _attribute_calls():
-    """The corpus' calls ``(args, recorded reads)``, one chunk in memory at a time; every stream is a fresh copy."""
-    return _calls_of(_attribute_corpus_payloads()[1])
-
-
-@cached.cache
-def _attribute_corpus_evidence():
-    scales, capped, channels = set(), False, set()
-    states = {}
-    for args, _ in _attribute_calls():
-        op, assumptions = args[2], args[9]
-        scales.add(assumptions.gradient_scale)
-        capped |= bool(assumptions.update_ranks)
-        if args[1] == "delta":
-            channels.add(args[10])
-        if op.kind == "linear":
-            states.setdefault(id(op.output.source), set()).add("support_over" in op.attrs)
-    return scales, capped, channels, {False, True} in states.values()
+    """Stream fresh calls, opening just the batches the reader reaches."""
+    disk_cache.check_declared("corpus-part")
+    return _calls_of(chunk for batch in _corpus_batches() for chunk in _corpus_part(batch)[2:])
 
 
 @pytest.mark.slow
 @READS
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
-    queries = _attribute_summary()[0]
     scales, capped, channels, _ = _attribute_corpus_evidence()
-    assert _attribute_corpus_payloads() is _attribute_corpus_payloads()
+    assert _corpus_summary() is _corpus_summary()
+    assert all(_corpus_part(batch) is _corpus_part(batch) for batch in _corpus_batches())
+    queries = _attribute_summary()[0]
     again = _attribute_summary()[0]
     assert again == queries and again is not queries
     assert scales >= {"init", "training"}
@@ -3116,16 +3124,15 @@ def _attribute_supplemental_calls():
                  asymmetric_grouped_graph]
     graphs = [factory() for factory in factories]
     candidates = [(graph, op) for graph in graphs for op in graph.ops]
-    return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
+    return candidates, (args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
-def _attribute_reads(active_reads, *, trust_recorded_reads):
+def _attribute_reads(active_reads, corpus_calls, *, trust_recorded_reads):
     """Every attribute read of every modelled rule call of the corpora, as (args, owner, attribute)."""
     from tests.test_rulecheck import MODELLED_KINDS
 
-    _, supplemental = _attribute_supplemental_calls()
-    corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())
-    extra = ((args, {}, True) for args in supplemental)
+    corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in corpus_calls)
+    extra = ((args, {}, True) for args in _attribute_supplemental_calls()[1])
     for args, recorded_reads, replay in itertools.chain(corpus, extra):
         if args[2].kind not in MODELLED_KINDS:
             continue
@@ -3220,7 +3227,7 @@ def _encoding_witness(key, args, owner, values, fields):
         owner.attrs.update(saved)
 
 
-def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
+def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None, corpus_calls=None):
     """A witness per (kind, attribute) the rules read, restricted to ``only`` in focused mutation tests.
 
     Keep just the first witness per key as the calls stream through one chunk at a time.
@@ -3245,7 +3252,8 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     witnesses = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):
-        for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
+        corpus = _attribute_calls() if corpus_calls is None else corpus_calls
+        for args, owner, attr in _attribute_reads(active_reads, corpus, trust_recorded_reads=trust_recorded_reads):
             key = (args[2].kind, attr)
             if only is not None and key != only:
                 continue
@@ -3258,20 +3266,44 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
 
 
 def _build_witness_payload() -> bytes:
-    return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+    """Observe the deserialized call stream during discovery, then replay the clean pairs on a fresh witness copy."""
+    scales, capped, channels = set(), False, set()
+    states = {}
+
+    def observed_calls():
+        nonlocal capped
+        for args, reads in _attribute_calls():
+            op, assumptions = args[2], args[9]
+            scales.add(assumptions.gradient_scale)
+            capped |= bool(assumptions.update_ranks)
+            if args[1] == "delta":
+                channels.add(args[10])
+            if op.kind == "linear":
+                states.setdefault(id(op.output.source), set()).add("support_over" in op.attrs)
+            yield args, reads
+
+    witness_data = pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True,
+                                                                   corpus_calls=observed_calls()))
+    evidence = scales, capped, channels, {False, True} in states.values()
+    pairs = tuple(_attribute_witness_calls(_loaded(witness_data)))
+    return _pack_parts((witness_data, pickle.dumps(evidence), pickle.dumps(pairs)))
 
 
-_attribute_witness_payload = disk_cache.entry("witnesses", f"{__name__}:_build_witness_payload")
+_attribute_witness_payload = disk_cache.entry("witnesses", f"{__name__}:_build_witness_payload", _split_parts)
 
 
 def prebuild() -> None:
     """Build (or read) the entries the attribute tests read: the run's background build (`tests.prebuild`)."""
-    _attribute_corpus_payloads()
+    _corpus_summary()
     _attribute_witness_payload()
 
 
 def _attribute_encoding_witnesses():
-    return _loaded(_attribute_witness_payload())
+    return _loaded(_attribute_witness_payload()[0])
+
+
+def _attribute_corpus_evidence():
+    return pickle.loads(_attribute_witness_payload()[1])
 
 
 def _attribute_witness_calls(witnesses):
@@ -3287,6 +3319,11 @@ def _attribute_witness_calls(witnesses):
         finally:
             owner.attrs.clear()
             owner.attrs.update(saved)
+        yield key, calls, field, encoded
+
+
+def _checked_attribute_pairs(pairs):
+    for key, calls, field, encoded in pairs:
         assert calls[0][0] != calls[1][0], key
         for (query, _), value in zip(calls, encoded):
             assert dict(token.split("=", 1) for token in query.split()[1:]).get(field) == value, key
@@ -3294,8 +3331,12 @@ def _attribute_witness_calls(witnesses):
         yield key, calls
 
 
+def _clean_attribute_pairs():
+    return list(_checked_attribute_pairs(pickle.loads(_attribute_witness_payload()[2])))
+
+
 def _assert_attribute_encoding(witnesses):
-    list(_attribute_witness_calls(witnesses))
+    list(_checked_attribute_pairs(_attribute_witness_calls(witnesses)))
 
 
 def test_slots_attribute_witness_encoding(monkeypatch):
@@ -3540,6 +3581,7 @@ def test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_v
     shared = _build_attribute_corpus(units)
     assert any(restarts) and any(reused), (restarts, reused)        # both paths of `_SharedCopies` are exercised
     monkeypatch.setattr(module, "_SharedCopies", lambda: copy.deepcopy)
+    monkeypatch.setattr(module, "_recorded_fields", lambda encode: encode)
     fresh = _build_attribute_corpus(units)
     assert shared[:3] == fresh[:3] and shared[4] == fresh[4] and shared[0] and shared[3]
 
@@ -3577,11 +3619,13 @@ def test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_at
 def test_supplemental_calls_are_built_independently():
     first_candidates, first = _attribute_supplemental_calls()
     second_candidates, second = _attribute_supplemental_calls()
-    assert len(first) == len(second) > 0 and len(first_candidates) == len(second_candidates)
+    first_uses = Counter(id(args[2]) for args in first)
+    second_uses = Counter(id(args[2]) for args in second)
+    assert first_uses.total() == second_uses.total() > 0 and len(first_candidates) == len(second_candidates)
     first_ops = {id(op) for _, op in first_candidates}
     second_ops = {id(op) for _, op in second_candidates}
     assert not first_ops & second_ops
-    assert {id(args[2]) for args in first} <= first_ops and {id(args[2]) for args in second} <= second_ops
+    assert first_uses.keys() <= first_ops and second_uses.keys() <= second_ops
     for _, op in first_candidates:
         op.attrs["probe"] = Mono()
     assert not any("probe" in op.attrs for _, op in second_candidates)
@@ -3705,7 +3749,7 @@ def helper_only_attribute_read_test(*accesses):
 @READS
 def test_every_attribute_witness_pair_is_consumed_by_protocol():
     """The executable must preserve every attribute-only difference in Python's answers."""
-    pairs = list(_attribute_witness_calls(_attribute_encoding_witnesses()))
+    pairs = _clean_attribute_pairs()
     queries = [query for _, calls in pairs for query, _ in calls]
     answers = [ERROR if line.startswith("error ") else _parse_answer(line) for line in _run_lean(queries)]
     for i, (key, calls) in enumerate(pairs):
@@ -3720,7 +3764,7 @@ def test_every_attribute_witness_pair_is_consumed_by_protocol():
 def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     """Different Python answers require distinct serialized attribute values."""
     witnesses = _attribute_encoding_witnesses()
-    _assert_attribute_encoding(witnesses)
+    assert [key for key, _ in _clean_attribute_pairs()] == list(witnesses)
     real = _op_fields
     module = importlib.import_module(__name__)
     # Emptying _op_fields for every op suppresses every witness field, so one key detects it.

@@ -101,13 +101,12 @@ def check_declared(name: str) -> None:
 
 
 def entry(name: str, builder: str, parse=lambda body: body):
-    """The accessor of an entry: ``parse(payload(name, builder))``, kept until the module's end (`tests.cached`), each
-    call checked as `payload` checks (so cache an entry's reads here, never around `payload`)."""
-    load = cached.cache(lambda: parse(payload(name, builder)))
+    """Read and parse a payload once per argument tuple per module, checking its declaration even on a cache hit."""
+    load = cached.cache(lambda args: parse(payload(name, builder, args)))
 
-    def read():
+    def read(*args):
         check_declared(name)
-        return load()
+        return load(args)
     return read
 
 
