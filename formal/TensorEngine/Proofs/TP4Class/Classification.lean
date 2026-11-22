@@ -2,6 +2,7 @@ import TensorEngine.Proofs.TP4Class.Exponents
 import TensorEngine.Proofs.Programs.Training.Defs
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Proofs.ElementwiseBasic
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Order.Interval.Set.Basic
 import Mathlib.Tactic.NormNum
@@ -196,6 +197,7 @@ theorem scalarInputStep_shift {n : ℕ} (p : AbcParam 1) (θ : ℝ) (φ φ' dlos
   obtain ⟨hi, hs⟩ := costs_shift p θ
   simp only [scalarInputStep, ← hi, ← hs]
 
+open Programs.Training MeasureTheory ProbabilityTheory in
 /-- “$f_t(\xi)$ stays fixed for all $t$ and $\xi$ if we set $a_{l}\gets a_{l}+\theta,\ b_{l}\gets b_{l}-\theta,\ c\gets c-2\theta$.” [TP4:664]. -/
 theorem single_layer_shift_counterexample :
     let p := muP 1
@@ -204,7 +206,98 @@ theorem single_layer_shift_counterexample :
     let f₁ := fun (z : AbcParam 1) (E : Fin 2 → Fin 2 → ℝ) =>
       scalarInputStep z Ops.tanhAct (Ops.tanhVjp 1) (fun _ => 1) 1 E (fun _ => 1) (fun _ => 1)
     p.FullyMaximal ∧ ¬ q.LogitStable ∧ 0 < (Limits.weightLaw 2 2) {E | f₁ p E ≠ f₁ q E} := by
-  sorry
+  intro p q f₁
+  have hpInit0 : p.initCost 0 = 0 := by
+    change (muP 1).initCost ((0 : Fin 1).castSucc) = 0
+    norm_num [muP, uniform, initCost, firstIndicator]
+  have hpInit1 : p.initCost 1 = 1 := by
+    change (muP 1).initCost (Fin.last 1) = 1
+    norm_num [muP, uniform, initCost]
+  have hpStep0 : p.stepCost 0 = -1 := by
+    change (muP 1).stepCost ((0 : Fin 1).castSucc) = -1
+    norm_num [muP, uniform, stepCost, firstIndicator]
+  have hpStep1 : p.stepCost 1 = 1 := by
+    change (muP 1).stepCost (Fin.last 1) = 1
+    norm_num [muP, uniform, stepCost]
+  have hqInit (j : Fin 2) : q.initCost j = p.initCost j := by
+    by_cases hj : j.val = 0
+    · simp only [q, initCost, if_pos hj]
+      ring
+    · simp only [q, initCost, if_neg hj]
+  have hqStep0 : q.stepCost 0 = -1 := by
+    change 2 * (p.a 0 + 1) + (p.c - 2) = -1
+    have hp : 2 * p.a 0 + p.c = -1 := hpStep0
+    linarith
+  have hqStep1 : q.stepCost 1 = -1 := by
+    change 2 * p.a 1 + (p.c - 2) = -1
+    have hp : 2 * p.a 1 + p.c = 1 := hpStep1
+    linarith
+  refine ⟨(muP_characterization p).2 ⟨0, (shift_zero p).symm⟩, ?_, ?_⟩
+  · intro h
+    have hread : 1 ≤ q.stepCost 1 := h.1
+    rw [hqStep1] at hread
+    norm_num at hread
+  · let v (E : Fin 2 → Fin 2 → ℝ) (i : Fin 2) := (1 / 2 : ℝ) * E i 1
+    let h (E : Fin 2 → Fin 2 → ℝ) (i : Fin 2) :=
+      E i 0 - 2 * (v E i * Ops.tanhVjp 1 (E i 0))
+    have hfirst : (0 : Fin 1).castSucc = (0 : Fin 2) := rfl
+    have hlast : Fin.last 1 = (1 : Fin 2) := rfl
+    have hwidth : ((2 : ℕ) : ℝ) = 2 := by norm_num
+    have hhalf : (2 : ℝ) ^ (-1 : ℝ) = 1 / 2 := by rw [Real.rpow_neg_one, one_div]
+    -- Both parameters use the same Gaussian entries and the derivative of the loss f ↦ f.
+    have hlogit (z : AbcParam 1) (hz0 : z.initCost 0 = 0) (hz1 : z.initCost 1 = 1)
+        (hzU : z.stepCost 0 = -1) (E : Fin 2 → Fin 2 → ℝ) :
+        f₁ z E = ∑ i : Fin 2,
+          (v E i - (2 : ℝ) ^ (-z.stepCost 1) * Ops.tanhAct (E i 0)) * Ops.tanhAct (h E i) := by
+      simp only [f₁, scalarInputStep, hz0, hz1, hzU, hwidth, neg_zero, neg_neg,
+        Real.rpow_zero, Real.rpow_one, hhalf, outAfter, out, stepU, stepV, gradU, gradV,
+        chi, hid, Ops.linear_apply, Fin.sum_univ_one, Nat.cast_one, Real.sqrt_one, div_one,
+        one_mul, mul_one, Ue, ve, hfirst, hlast, v, h]
+    let intervals (j : Fin 2) : Set ℝ := if j.val = 0 then Set.Ioi 0 else Set.Iio 0
+    have hI0 : intervals 0 = Set.Ioi 0 := if_pos (rfl : (0 : Fin 2).val = 0)
+    have hI1 : intervals 1 = Set.Iio 0 := if_neg (show (1 : Fin 2).val ≠ 0 from Nat.one_ne_zero)
+    let row : Set (Fin 2 → ℝ) := Set.univ.pi intervals
+    have hrow : 0 < (Measure.pi fun _ : Fin 2 => gaussianReal 0 1) row := by
+      rw [row, Measure.pi_pi, Fin.prod_univ_two, hI0, hI1]
+      refine pos_iff_ne_zero.mpr (mul_ne_zero ?_ ?_)
+      · intro hnull
+        exact (show volume (Set.Ioi (0 : ℝ)) ≠ 0 by simp)
+          (gaussianReal_absolutelyContinuous' 0 one_ne_zero hnull)
+      · intro hnull
+        exact (show volume (Set.Iio (0 : ℝ)) ≠ 0 by simp)
+          (gaussianReal_absolutelyContinuous' 0 one_ne_zero hnull)
+    let rect : Set (Fin 2 → Fin 2 → ℝ) := Set.univ.pi fun _ => row
+    have hrect : 0 < Limits.weightLaw 2 2 rect := by
+      rw [Limits.weightLaw, rect, Measure.pi_pi, Fin.prod_univ_two]
+      exact pos_iff_ne_zero.mpr (mul_ne_zero hrow.ne' hrow.ne')
+    refine hrect.trans_le (measure_mono ?_)
+    intro E hE
+    have hmem (i j : Fin 2) : E i j ∈ intervals j :=
+      Set.mem_pi.mp (Set.mem_pi.mp hE i (Set.mem_univ i)) j (Set.mem_univ j)
+    have tanh_pos {x : ℝ} (hx : 0 < x) : 0 < Real.tanh x := by
+      simpa only [Real.tanh_zero] using tanh_strictMono hx
+    have hterm (i : Fin 2) :
+        (v E i - 2 * Ops.tanhAct (E i 0)) * Ops.tanhAct (h E i) <
+          (v E i - (1 / 2) * Ops.tanhAct (E i 0)) * Ops.tanhAct (h E i) := by
+      have hu : 0 < E i 0 := by simpa only [hI0, Set.mem_Ioi] using hmem i 0
+      have hv : E i 1 < 0 := by simpa only [hI1, Set.mem_Iio] using hmem i 1
+      have hv' : v E i < 0 := mul_neg_of_pos_of_neg (by norm_num) hv
+      have hd : 0 ≤ Ops.tanhVjp 1 (E i 0) := by
+        rw [Ops.tanhVjp_real, one_mul]
+        nlinarith [mul_nonneg (sub_nonneg.mpr (Real.tanh_lt_one (E i 0)).le)
+          (add_nonneg zero_le_one (tanh_pos hu).le)]
+      have hh : 0 < h E i :=
+        sub_pos.mpr ((mul_nonpos_of_nonneg_of_nonpos (by norm_num : (0 : ℝ) ≤ 2)
+          (mul_nonpos_of_nonpos_of_nonneg hv'.le hd)).trans_lt hu)
+      have ha : 0 < Ops.tanhAct (E i 0) := by simpa only [Ops.tanhAct_real] using tanh_pos hu
+      have ha' : 0 < Ops.tanhAct (h E i) := by simpa only [Ops.tanhAct_real] using tanh_pos hh
+      exact mul_lt_mul_of_pos_right (by linarith) ha'
+    change f₁ p E ≠ f₁ q E
+    apply ne_of_gt
+    rw [hlogit p hpInit0 hpInit1 hpStep0 E,
+      hlogit q ((hqInit 0).trans hpInit0) ((hqInit 1).trans hpInit1) hqStep0 E,
+      hpStep1, hqStep1, hhalf, neg_neg, Real.rpow_one]
+    simpa only [Fin.sum_univ_two] using add_lt_add (hterm 0) (hterm 1)
 
 /-- NTP is the uniform maximal-readout orbit at the critical initialization exponent [TP4:2524–2530, thm:NTPvertex]. -/
 theorem ntp_characterization (p : AbcParam L) :
