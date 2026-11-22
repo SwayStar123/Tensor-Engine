@@ -122,17 +122,46 @@ def trained (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → �
     (R : Routine H B) (lwd : ℝ) (ν : Divisor H d) (t : ℕ) (z : Draw H d n) :=
   history p φ ξ R lwd ν z t (Fin.last t)
 
+/-- Plain execution is determined by initialization and physical updates. -/
+private theorem history_eq_of_updates (p q : AbcdParam (H+1)) (φ : ℝ → ℝ)
+    (ξ : Fin B → Fin d → ℝ) (R : Routine H B) (z : Draw H d n) (t : ℕ)
+    (hinit : initial p z = initial q z)
+    (hstep : ∀ (s : ℕ) (past : Fin (s+1) → Weights H d n) (e : Edge H d n),
+      (n : ℝ) ^ (-(p.a e.layer + p.c e.layer)) * rawUpdate p φ ξ R s past e =
+        (n : ℝ) ^ (-(q.a e.layer + q.c e.layer)) * rawUpdate q φ ξ R s past e) :
+    history p φ ξ R 0 (plain H d) z t = history q φ ξ R 0 (plain H d) z t := by
+  induction t with
+  | zero => simp only [history, hinit]
+  | succ t ih => simp only [history, ih, plain, div_one, mul_assoc, hstep]
+
 /-- All physical tensors agree on the same primitive draws [stmt:SGDsymmetry]. -/
 theorem history_shift (p : AbcdParam (H+1)) (θ : Layer H → ℝ) (φ : ℝ → ℝ)
     (ξ : Fin B → Fin d → ℝ) (R : Routine H B) (z : Draw H d n) (t : ℕ) :
     history (p.shift θ) φ ξ R 0 (plain H d) z t = history p φ ξ R 0 (plain H d) z t := by
-  sorry
+  have hab (l : Layer H) : (p.shift θ).a l + (p.shift θ).b l = p.a l + p.b l := by
+    change (p.a l + θ l) + (p.b l - θ l) = p.a l + p.b l
+    ring
+  have hac (l : Layer H) : (p.shift θ).a l + (p.shift θ).c l = p.a l + p.c l := by
+    change (p.a l + θ l) + (p.c l - θ l) = p.a l + p.c l
+    ring
+  have hda (l : Layer H) : (p.shift θ).d l - (p.shift θ).a l = p.d l - p.a l := by
+    change (p.d l + θ l) - (p.a l + θ l) = p.d l - p.a l
+    ring
+  apply history_eq_of_updates
+  · simp only [initial, hab]
+  · intro s past e
+    simp only [rawUpdate, optimizerInput, hac, hda]
 
 /-- With SGD the physical step has exponent −2a − (c−d) [eqn:abc_reduction]. -/
 theorem sgd_reduction (p : AbcdParam (H+1)) (l : Layer H) (hn : 0 < n) (g : ℝ) :
     (n : ℝ) ^ (-(p.a l + p.c l)) * ((n : ℝ) ^ (p.d l - p.a l) * g) =
       (n : ℝ) ^ (-(2 * p.toSgd.a l + p.toSgd.c l)) * g := by
-  sorry
+  have hn' : (0 : ℝ) < (n : ℝ) := by exact_mod_cast hn
+  have hexp : -(p.a l + p.c l) + (p.d l - p.a l) =
+      -(2 * p.toSgd.a l + p.toSgd.c l) := by
+    change -(p.a l + p.c l) + (p.d l - p.a l) = -(2 * p.a l + (p.c l - p.d l))
+    ring
+  rw [← mul_assoc, ← Real.rpow_add hn', hexp]
 
 /-- Executing the reduced abc schedule produces identical SGD trajectories [eqn:abc_reduction]. -/
 theorem sgd_history (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -141,7 +170,22 @@ theorem sgd_history (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin
     let abc := p.toSgd
     history p φ ξ R 0 (plain H d) z t =
       history ⟨abc.a, abc.b, abc.c, 0⟩ φ ξ R 0 (plain H d) z t := by
-  sorry
+  let R : Routine H B := ⟨η, fun _ s g => g (Fin.last s), ε⟩
+  let q : AbcdParam (H+1) := ⟨p.toSgd.a, p.toSgd.b, p.toSgd.c, 0⟩
+  change history p φ ξ R 0 (plain H d) z t = history q φ ξ R 0 (plain H d) z t
+  apply history_eq_of_updates
+  · rfl
+  · intro s past e
+    let W : Weights H d n := past (Fin.last s)
+    let g : ℝ := ∑ a, ε s (logits φ ξ W) a * jacobian φ ξ W a e
+    calc
+      _ = (n : ℝ) ^ (-(2 * p.toSgd.a e.layer + p.toSgd.c e.layer)) * g :=
+        sgd_reduction p e.layer hn g
+      _ = (n : ℝ) ^ (-(2 * q.toSgd.a e.layer + q.toSgd.c e.layer)) * g := by
+        change (n : ℝ) ^ (-(2 * p.toSgd.a e.layer + p.toSgd.c e.layer)) * g =
+          (n : ℝ) ^ (-(2 * p.toSgd.a e.layer + (p.toSgd.c e.layer - 0))) * g
+        rw [sub_zero]
+      _ = _ := (sgd_reduction q e.layer hn g).symm
 
 /-- Moving a common positive gradient multiplier to the inside-root ε [TP4b:620–624, eqn:Qexample]. -/
 theorem adaptive_epsilon_rescale (m v ε k : ℝ) (hv : 0 ≤ v) (hk : 0 < k) :
