@@ -1,0 +1,39 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0
+frontier replicas: full (--replicas)
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.15.1, xdist-3.8.0
+created: 4/4 workers
+4 workers [250 items]
+
+.................................................................x...... [ 28%]
+........................................................................ [ 57%]
+........................................................................ [ 86%]
+..................................                                       [100%]--write-file-times: written, expected failures: ['tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden']
+
+lean skips: 0
+--memory-budget: collected files without a recorded peak (counted light) = 0
+============================= slowest 20 durations =============================
+2734.47s call     tests/test_tp_kappa_architecture.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power[sgd]
+2212.23s call     tests/test_tp_kappa_architecture.py::test_identical_models_give_ratio_one_for_every_group
+8.69s setup    tests/test_precision_lint_executed.py::test_stagnation_flags_exactly_the_parameters_whose_stall_grows
+5.74s call     tests/test_coupling_stats.py::test_low_side_t_holds_its_level_under_coupling
+3.19s call     tests/test_assumptions.py::test_every_inventory_assumption_reads_the_rung_its_evidence_earns
+1.97s call     tests/test_claims_prenorm_limit.py::test_init_stream_follows_the_limit_recursion[tanh-tanh]
+1.67s call     tests/test_claims_prenorm_limit.py::test_init_stream_follows_the_limit_recursion[<lambda>-relu]
+1.45s call     tests/test_claims_prenorm_limit.py::test_limit_moments_at_init_are_the_recursion_and_outputs_converge
+1.26s call     tests/test_init_coherence.py::test_unit_gauge_coherent_forward_conforms_at_three_widths[make-scores-base1-base_depth1]
+1.09s call     tests/test_vanishing_order.py::test_the_delta_rules_output_vanishes_with_its_declared_order
+1.03s call     tests/test_init_coherence.py::test_unit_gauge_coherent_forward_conforms_at_three_widths[make-unembed-base0-base_depth0]
+0.82s call     tests/test_assumptions.py::test_every_stated_rung_reads_without_torch
+0.81s call     tests/test_coupling_stats.py::test_the_plug_in_derivative_tost_is_liberal_at_a_noisy_curvature[0.125]
+0.65s call     tests/test_tp_finite_slopes.py::test_measure_executes_a_joint_width_positions_ray_end_to_end
+0.62s call     tests/test_coupling_stats.py::test_the_plug_in_derivative_tost_is_liberal_at_a_noisy_curvature[-0.125]
+0.55s call     tests/test_init_coherence.py::test_the_unit_gauge_forward_gate_fires_on_a_shifted_init
+0.52s call     tests/test_coupling_stats.py::test_derivative_tost_holds_level_at_a_precise_curvature[-0.125]
+0.48s call     tests/test_coupling_stats.py::test_derivative_tost_holds_level_at_a_precise_curvature[0.125]
+0.40s call     tests/test_claims_prenorm_limit.py::test_one_step_bound[0.5]
+0.38s call     tests/test_generality_audit_calculus.py::test_raw_sphere_adam_schedule_states_the_moving_beta_bound
+================= 249 passed, 1 xfailed in 4987.55s (1:23:07) ==================
