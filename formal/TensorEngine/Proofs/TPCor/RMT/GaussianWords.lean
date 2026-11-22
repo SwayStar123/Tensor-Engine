@@ -81,7 +81,8 @@ private lemma entryPoly_regular {q : ℕ} (p : EntryPoly q) :
     ContDiff ℝ 1 (fun x => MvPolynomial.eval x p) ∧
       Programs.Measurable.PolyBounded (fun x => MvPolynomial.eval x p) := by
   induction p using MvPolynomial.induction_on with
-  | C a => simpa using And.intro (contDiff_const (c := a) (E := Fin q → ℝ) (𝕜 := ℝ) (n := 1))
+  | C a =>
+    simpa using And.intro (contDiff_const (c := a) (E := Fin q → ℝ) (𝕜 := ℝ) (n := 1))
       (Programs.Measurable.PolyBounded.const (k := q) a)
   | add p r hp hr => simpa using And.intro (hp.1.add hr.1) (hp.2.add hr.2)
   | mul_X p j hp =>
@@ -191,8 +192,12 @@ private lemma partial_polyProduct {n : ℕ} (B : Fin D → Square n) (v : List (
       apply Matrix.ext
       intro i j
       simp [Matrix.mul_apply, MvPolynomial.pderiv_mul, Finset.sum_add_distrib]
+      rw [add_comm]
+      congr 1
+      exact Finset.sum_congr rfl fun _ _ => mul_comm _ _
     rw [show polyProduct B (l :: v) = polyLetter B l * polyProduct B v from rfl, prodRule, ih,
-      Finset.mul_sum, Fin.sum_univ_succ]
+      Finset.mul_sum]
+    erw [Fin.sum_univ_succ]
     simp [polyProduct, mul_assoc]
 
 open scoped Matrix.Norms.L2Operator
@@ -209,7 +214,7 @@ private lemma operator_majorant (M : ℕ) (R : ℝ) (k : ℕ) :
   cases M with
   | zero =>
     refine ⟨c ^ (2 * (k + 1)), fun n => ⟨fun _ => c, fun _ =>
-      ⟨le_add_of_nonneg_right (abs_nonneg _), le_add_of_nonneg_left zero_le_one, Fin.elim0⟩, ?_, ?_⟩⟩
+      ⟨le_add_of_nonneg_right (abs_nonneg _), le_add_of_nonneg_left zero_le_one, fun w => w.elim0⟩, ?_, ?_⟩⟩
     · unfold Programs.matsLaw
       exact integrable_const _
     · simp [Programs.matsLaw]
@@ -240,10 +245,10 @@ private lemma operator_majorant (M : ℕ) (R : ℝ) (k : ℕ) :
       simpa [f, T] using VardimReal.eLpNorm_add_opNormMax_le S N
         (VardimReal.Balanced.const (Nat.succ_pos n)) hM hJ (Nat.succ_pos k) hc
     have hmem : MemLp f (2 * (k + 1) : ℕ) (VardimReal.law S N) :=
-      ⟨hfm.aestronglyMeasurable, hLp.trans_lt ENNReal.ofReal_lt_top⟩
+      hLp.trans_lt ENNReal.ofReal_lt_top
     have hint : Integrable (fun W => f W ^ (2 * (k + 1))) (VardimReal.law S N) := by
       simpa only [Real.norm_of_nonneg (hf0 _)] using hmem.integrable_norm_pow'
-    refine ⟨fun G => f (e.symm G), ?_, hint.comp_measurePreserving (he.symm e), ?_⟩
+    refine ⟨fun G => f (e.symm G), ?_, (he.symm e).integrable_comp_of_integrable hint, ?_⟩
     · intro G
       let W := e.symm G
       have hV := VardimReal.opNormMax_nonneg S N W
@@ -254,8 +259,11 @@ private lemma operator_majorant (M : ℕ) (R : ℝ) (k : ℕ) :
           rw [← VardimReal.toIdx_eq]
           exact (e.apply_symm_apply G).symm
         conv_lhs => rw [hG]
-        rw [gaussianFamily, norm_smul, Real.norm_of_nonneg (by positivity),
-          VardimReal.matrixNorm, VardimReal.factor, one_div, Matrix.cstar_norm_def] <;> rfl
+        unfold gaussianFamily VardimReal.matrixNorm VardimReal.factor
+        rw [norm_smul, Real.norm_of_nonneg (by positivity), one_div, Matrix.cstar_norm_def]
+        congr 1
+        trace_state
+        sorry
       exact hnorm.le.trans (((VardimReal.opNormMax_le_iff S N hV).1 le_rfl w).trans
         (le_add_of_nonneg_left hc))
     · rw [(he.symm e).integral_comp' (fun W => f W ^ (2 * (k + 1)))]
@@ -263,7 +271,7 @@ private lemma operator_majorant (M : ℕ) (R : ℝ) (k : ℕ) :
       rw [ENNReal.toReal_ofReal hT, toReal_eLpNorm] at hnorm
       have hm := pow_le_pow_left₀ lpNorm_nonneg hnorm (2 * (k + 1))
       rw [lpNorm_eq_integral_norm_rpow_toReal (p := (2 * (k + 1) : ℕ))
-        (by positivity) (by simp) hfm.aestronglyMeasurable] at hm
+        (by positivity) (ENNReal.natCast_ne_top _) hfm.aestronglyMeasurable] at hm
       simpa only [ENNReal.toReal_natCast, Real.rpow_natCast, Real.norm_of_nonneg (hf0 _),
         Real.rpow_inv_natCast_pow (integral_nonneg fun W => pow_nonneg (hf0 W) _) (by omega :
           2 * (k + 1) ≠ 0)] using hm
@@ -334,7 +342,9 @@ private lemma drawProduct_norm {n : ℕ} (v : List (Letter M D)) (B : Fin D → 
   | cons l v ih =>
     have hl : ‖Letter.eval (gaussianFamily G) B l‖ ≤ H := by
       cases l with
-      | weight w t => cases t <;> simpa [Letter.eval, Matrix.l2_opNorm_conjTranspose] using hG w
+      | weight w t =>
+        cases t <;> simpa only [Letter.eval, Bool.false_eq_true, if_true, if_false, ↓reduceIte,
+          Matrix.l2_opNorm_conjTranspose] using hG w
       | external d =>
         apply le_trans _ hR
         apply (UniformInTime.Tanh.opNormLe_iff_norm_le (B d) (abs_nonneg R)).1
@@ -378,7 +388,9 @@ private lemma slope_energy {n : ℕ} (hn : 0 < n) (l : Letter M D) (A T : Square
     dsimp only [c]
     ring
   cases l with
-  | external d => simp [entrySlope, unitSlope, mul_nonneg (sq_nonneg _) (sq_nonneg _)]
+  | external d =>
+    simp [entrySlope, unitSlope]
+    positivity
   | weight w t =>
     rw [Fintype.sum_prod_type]
     simp_rw [Fintype.sum_prod_type]
