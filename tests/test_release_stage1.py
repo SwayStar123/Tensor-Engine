@@ -1,4 +1,3 @@
-import argparse
 from collections import Counter
 import copy
 from dataclasses import asdict, replace
@@ -24,11 +23,11 @@ from experiments.models.deepseek import DeepSeekV41, Dims, MoE, STREAMS
 from experiments.release import arms, check_env, collect, coord, design, seeds, sweep, train
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
-from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
+from tensor_engine import ADAM, SGD, crossover, derive_for, solve
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check, n_tests
-from tests.cached import cache as module_cache
+from tests.release_coord import _CHECKS, _coord_args, _derivation, _fresh_derivation, _invoke_coord, _run_coord
 
 LLAMA_WIDTHS = coord.WIDTHS["llama"]      # PROTOCOL 1a.1's registered widths of the llama derivations below
 PAIR = {"llama": (128, 256)}    # coord's registered widths patched to a CPU-sized pair
@@ -166,11 +165,6 @@ def test_environment_probe_waits_an_hour_for_the_slowest_node(monkeypatch, tmp_p
     assert seen == {"backend": "nccl", "timeout": timedelta(minutes=60)}
 
 
-def _coord_args(**changes):
-    values = dict(arch="llama", log2_lr=-8, steps=2, seeds=1, device="cpu", out=None)
-    return argparse.Namespace(**{**values, **changes})
-
-
 def test_coord_conformance_checks_are_the_engine_arms_named_by_axis(monkeypatch):
     checks = {"width": [Check("forward", "ok", 0.0, 0.1, 0.05, 2), Check("grad", "off", 0.0, 0.5, 0.05, 2)],
               "depth": [Check("forward", "ok", 0.0, 0.1, 0.05, 2)]}
@@ -188,9 +182,6 @@ def test_coord_conformance_checks_are_the_engine_arms_named_by_axis(monkeypatch)
     traced, _ = predicted(coord._config(_coord_args(), "llama", "engine", 128, 1, [128, 256, 512]))
     assert set(seen["ratios"]) == set(traced.stacks.values()) and traced.stacks    # every stack axis, from 2 blocks
     assert all(min(ratios) * traced.bases[axis] >= 2 for axis, ratios in seen["ratios"].items())
-
-
-_CHECKS = {"width": [Check("forward", "ok", 0.0, 0.0, 0.0002, 2)]}    # one powered check within the band
 
 
 ONE_LOOK = {"llama": (2, 2)}    # `coord.LOOKS` patched to one look of two seeds
@@ -281,20 +272,6 @@ def test_coord_gate_fails_a_conformance_run_without_checks(capsys, gate_sample):
     assert result["conformance_failures"] == ["ran no checks"]
     assert result["passed"] is False and code == 1
     assert "conformance FAIL ran no checks" in capsys.readouterr().out
-
-
-def test_coord_judges_the_rows_in_one_family_with_the_conformance_checks(coord_run):
-    """One fail-class family per model run: the lack-of-fit level, and the slope margins', is the first look's
-    `coord.test_level` over the slope checks, the fits and the conformance checks; the t-tests and decay exclusions
-    run at the look's whole pass share (`coord.pass_level`)."""
-    rows = coord_run[1]["criteria"]
-    fits = [fit for row in rows for fit in row["low_side"]]
-    slopes = [row for row in rows if row["slope"] is not None]
-    level = coord.test_level(len(slopes) + len(fits) + n_tests(_CHECKS["width"]), 0)
-    assert fits and slopes and {fit["level"] for fit in fits} == {level}
-    assert {fit["pass_level"] for fit in fits} == {coord.pass_level(0)} and level < coord.pass_level(0)
-    assert all(fit["threshold"] == pytest.approx(stats.t.isf(coord.pass_level(0), fit["df"])) for fit in fits)
-    assert [row["slope_margin"] for row in slopes] == [coord.slope_check(row).margin(level) for row in slopes]
 
 
 def test_coord_runs_conformance_at_each_looks_seeds_and_a_diagnostic_at_its_own(tmp_path):
@@ -409,90 +386,6 @@ def test_coord_refuses_one_seed_unless_conformance_is_skipped(tmp_path, capsys):
     assert json.loads(out.read_text(encoding="utf-8"))["conformance_seeds"] is None
 
 
-def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
-    """coord.main on llama (CPU) with ``patches`` on coord and the ``seeding`` flags; (exit code, output path)."""
-    out = tmp_path / "coord.json"
-    args = ["--arch", "llama", "--widths", widths, "--steps", str(steps), "--out", str(out), "--device", "cpu",
-            *seeding]
-    with pytest.MonkeyPatch.context() as patch:
-        for name, value in {"LOOKS_PENDING": (), **patches}.items():    # looks registered unless a test says otherwise
-            patch.setattr(coord, name, value)
-        patch.setattr(coord.design, "refusal", lambda *refused, **options: None)    # these runs' widths and seeds are not the design's
-        patch.setattr("sys.argv", ["coord", *args])
-        return coord.main(), out
-
-
-def _run_coord(tmp_path, widths, steps, seeds=1, selector=False, gate=False, skip_conformance=False, **patches):
-    """_invoke_coord as the selector pilot, at the registered looks (``gate``), or as a diagnostic at ``seeds`` seeds, with
-    module_conformance skipped if ``skip_conformance``; (exit code, JSON)."""
-    seeding = ["--selector"] if selector else ["--gate"] if gate else ["--seeds", str(seeds)]
-    seeding += ["--skip-conformance"] * skip_conformance
-    code, out = _invoke_coord(tmp_path, widths, steps, seeding, **patches)
-    return code, json.loads(out.read_text(encoding="utf-8"))
-
-
-# at 3 seeds the μP and engine rows' slope checks need up to 4 (`Check.seeds_needed`, design 1 × 32); 5 power them all
-COORD_RUN_SEEDS = 5
-COORD_RUN_WIDTHS = (128, 256, 512, 1024)    # a tied row's path mix to second order (`coord.law_drops`)
-
-
-@pytest.fixture(scope="module")
-def coord_run(tmp_path_factory):
-    return _run_coord(tmp_path_factory.mktemp("coord"), ",".join(map(str, COORD_RUN_WIDTHS)), 2, COORD_RUN_SEEDS,
-                      engine_conformance=lambda cfg, **options: _CHECKS)
-
-
-def _row(result, arm, quantity, tensor):
-    (row,) = [row for row in result["criteria"]
-              if (row["arm"], row["quantity"], row["tensor"]) == (arm, quantity, tensor)]
-    return row
-
-
-def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
-    code, result = coord_run
-    assert {row["arm"] for row in result["criteria"]} == {"sp", "mup", "engine"}
-    assert {(row["quantity"], row["tensor"]) for row in result["criteria"]} == {
-        (quantity, tensor) for quantity in ("forward", "delta") for tensor in ("blocks.stream", "out.weight")}
-    derivations = {arm: _derivation(arm)[1] for arm in ("sp", "mup", "engine")}
-    unsound = derivations["sp"].unsound_along({"width": Fraction(1)})
-    fitted = 0
-    powered, refused = [], []
-    for row in result["criteria"]:
-        assert math.isfinite(row["measured"])
-        if row["arm"] == "sp" and (row["quantity"], row["tensor"]) in unsound:    # see the next test
-            assert row["undetermined"] and row["predicted"] is None and row["passed"] is False and row["reported"]
-            continue
-        assert row["undetermined"] is None and math.isfinite(row["predicted"]) and row["reported"] is False
-        d = derivations[row["arm"]]
-        key = (row["quantity"], row["tensor"])
-        found = tuple(r for r in d.crossover_reach("width").get(key, ()) if r.crossover.applies(coord.STEPS))
-        below = [str(c) for c in d.crossovers_along("width", step=coord.STEPS).get(key, ()) if c.holds == "below"]
-        assert row["direction"] == coord.row_law(found)[0] and row["crossovers"] == [
-            f"{r.crossover} ({r.direction})" for r in found] + below
-        assert len(row["low_side"]) == bool(found)
-        fitted += bool(found)
-        if row["arm"] != "sp":      # the engine and μP arms hold every check, powered, the low side included
-            assert row["slope_seeds_needed"] is None and row["slope_failure"] is None, row
-            assert all(fit["passed"] and fit["decay"]["D2_rejects"] for fit in row["low_side"]), row
-            _, power, _, _, mix = coord.law_terms(found, len(COORD_RUN_WIDTHS)) if found else (None, 1, (), 0, None)
-            ratios = tuple(width / COORD_RUN_WIDTHS[0] for width in COORD_RUN_WIDTHS)
-            exponent = (d.forward if key[0] == "forward" else d.delta)[key[1]].at({"width": Fraction(1)})
-            # they pass where both decay bounds have power on K at these widths (the stream's change: no, m κ < 1)
-            both = all(design._bounded(row["direction"], power, exponent, found, mix, ratios, side) is None
-                       for side in coord.SIDES)
-            (powered if both else refused).append(row)
-    assert fitted
-    assert powered and {row["arm"] for row in powered} & {"engine"}
-    assert all(row["passed"] is True for row in powered), powered
-    assert not any(row["passed"] for row in refused), refused
-    for arm in ("engine", "mup"):    # the logits' init scale and one-step change derived for the μP family
-        assert _row(result, arm, "forward", "out.weight")["predicted"] == pytest.approx(-0.5)
-        assert _derivation(arm)[1].delta["out.weight"] == Mono()
-    assert _row(result, "sp", "forward", "out.weight")["predicted"] != pytest.approx(-0.5)
-    assert result["issues"]["sp"] and not result["issues"]["engine"]
-    assert result["conformance_failures"] == []
-    assert result["kind"] == "diagnostic" and result["verdict"] is None and result["passed"] is None and code == 0
-
 
 VANISHING_WIDTHS = LLAMA_WIDTHS[:-1]    # Llama's widths short of 4096, whose CPU measurement takes about a minute
 
@@ -594,35 +487,6 @@ def test_the_unscaled_engine_arm_passes_at_the_looks_its_selector_pilot_plans(tm
     assert unscaled["schedule"] == plan["looks"] and unscaled["verdict"] == "PASS", unscaled["looks"][-1]["reasons"]
     assert [look["verdict"] for look in mutant["looks"]].count("PASS") == 0
     assert mutant["verdict"] == "FAIL" and code == 1
-
-
-def test_coord_fails_an_undetermined_prediction(tmp_path):
-    def without_logit_change(cfg):
-        traced, derivation = predicted(cfg)
-        if cfg.arm == "mup":    # evaluated afresh for each call: the engine's cached derivation is untouched
-            derivation.crossover_reach("width")     # read off the rows as derived, before one is removed
-            del derivation.delta[traced.graph.loss_inputs[0].name]
-        return traced, derivation
-
-    code, result = _run_coord(tmp_path, "128,256", 1, gate=True, LOOKS={"llama": (3, 3)}, predicted=without_logit_change,
-                              engine_conformance=lambda cfg, **options: _CHECKS)
-    row = _row(result, "mup", "delta", "out.weight")
-    assert row["undetermined"] == "the derivation's delta exponent is None" and row["predicted"] is None
-    assert math.isfinite(row["measured"])    # only the comparison is impossible
-    assert row["passed"] is False and result["kind"] == "check" and result["verdict"] == "FAIL" and code == 1
-    assert ("mup delta out.weight: undetermined (the derivation's delta exponent is None)"
-            in result["looks"][0]["reasons"])
-
-
-def _fresh_derivation(arm):
-    """Read a Llama arm at the synthetic row tests' configuration."""
-    return predicted(coord._config(_coord_args(log2_lr=-10), "llama", arm, 128, 1, [128, 256, 512]))
-
-
-@module_cache
-def _derivation(arm):
-    """Share the unmodified arm reading and its crossover probes."""
-    return _fresh_derivation(arm)
 
 
 KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("blocks.stream", "out.weight")]
