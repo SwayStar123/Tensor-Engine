@@ -2149,8 +2149,8 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
 
 
 def _coherent_average_queries() -> dict:
-    """Each averaging primitive's forward with its average read coherent (`Assumptions.init_coherent` naming its
-    averaged count), and with no op read coherent (its independent read)."""
+    """Each mixing primitive's forward with no op read coherent (its independent read) and, where it averages over a
+    count (`rules.coherence_dims`), with its average read coherent (`Assumptions.init_coherent` naming that count)."""
     queries = {}
     for graph, kind, p in ((GRAPHS["attn_plain"](), "attend", None),
                            (random_bias_pool_graph(), "pool", rules.ParamScales(Mono(), None, None)),
@@ -2159,7 +2159,8 @@ def _coherent_average_queries() -> dict:
                            (attnres_graph(), "depth_read", rules.ParamScales(None, None, None))):
         op = next(op for op in graph.ops if op.kind == kind)
         xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(len(op.inputs))]
-        for entries in (((op.output, (AVERAGED,)),), ()):
+        averaged = tuple(d.name for d in rules.coherence_dims(op) if d.name == AVERAGED)
+        for entries in (((op.output, averaged),), ()) if averaged else ((),):
             queries.update(_direct_query(graph, kind, "forward", xs, p=p,
                                          assumptions=Assumptions(init_coherent=entries)))
     return queries
