@@ -62,7 +62,7 @@ theorem silent_decay_increment :
       atTop id (primitiveLaw 0 2) (gaussianReal 0 (9/16)) := by
   let ξ : Fin 1 → Fin 1 → ℝ := fun _ _ => 1
   let i : NT.Site 0 1 := (0, 0)
-  have hi (a : NT.Site 0 1) : a = i := Subsingleton.elim _ _
+  have hi (a : NT.Site 0 1) : a = i := Prod.ext (Fin.ext (by omega)) (Fin.ext (by omega))
   let K : Matrix (NT.Site 0 1) (NT.Site 0 1) ℝ :=
     NT.decayCov (T := 0) (B := 1) 1 (fun a b => ∑ j : Fin 1, ξ a.2 j * ξ b.2 j)
   have hK : K = 1 := by
@@ -82,7 +82,7 @@ theorem silent_decay_increment :
       (1 : Matrix (NT.Site 0 1) (NT.Site 0 1) ℝ) i i
     rw [one_pow, one_mul, Measure.map_id, hK, Matrix.one_apply_eq,
       integral_map (by fun_prop) (by fun_prop)]
-    have hm := integral_map hp.measurable.aemeasurable (f := fun x : ℝ => x * x) (by fun_prop)
+    have hm := integral_map (μ := multivariateGaussian 0 (1 : Matrix (NT.Site 0 1) (NT.Site 0 1) ℝ)) hp.measurable.aemeasurable (f := fun x : ℝ => x * x) (by fun_prop)
     rw [hp.map_eq] at hm
     rw [← hm]
     simpa only [← sq, NNReal.coe_one] using integral_sq_gaussianReal_zero 1
@@ -105,7 +105,8 @@ theorem silent_decay_increment :
     refine h.congr (fun n => ae_of_all _ fun z => ?_) (ae_of_all _ fun _ => rfl)
     change -(3/4 : ℝ) * logits id ξ
       (fun e => (1 : ℝ) ^ i.1.val * initial (AbcdParam.ntp 1) z e) i.2 = _
-    simpa only [one_pow, one_mul] using (silent_logit_increment z).symm
+    simp only [one_pow, one_mul]
+    exact (silent_logit_increment z).symm
   have hmap : (multivariateGaussian 0 (1 : Matrix (NT.Site 0 1) (NT.Site 0 1) ℝ)).map
       (f ∘ WithLp.ofLp) = gaussianReal 0 (9/16) := by
     change (multivariateGaussian 0 (1 : Matrix (NT.Site 0 1) (NT.Site 0 1) ℝ)).map
@@ -115,7 +116,8 @@ theorem silent_decay_increment :
       change (-(3/4 : ℝ)) ^ 2 = ((9/16 : NNReal) : ℝ)
       norm_num [Nonneg.coe_div]
     rw [← Measure.map_map (by fun_prop) hp.measurable, hp.map_eq, gaussianReal_map_const_mul,
-      hv, mul_zero, mul_one]
+      mul_zero, mul_one]
+    congr 1
   refine ⟨hinc.forall_aemeasurable, aemeasurable_id, ?_⟩
   simpa only [hmap, Measure.map_id] using hinc.tendsto
 

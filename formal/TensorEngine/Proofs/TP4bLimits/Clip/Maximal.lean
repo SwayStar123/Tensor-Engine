@@ -22,14 +22,11 @@ variable {H d B : ℕ}
 private theorem exists_readout_path {m : ℕ} (A : Fin m → Readout H d) :
     ∃ z : (n : ℕ) → Draw H d n, ∀ j,
       Tendsto (fun n => (A j).eval (z n)) atTop (𝓝 (A j).ket) := by
-  let μ := Measure.infinitePi (fun n => primitiveLaw H (d+1) n)
-  haveI : IsProbabilityMeasure μ := by
-    unfold μ
-    infer_instance
-  have h (j : Fin m) : ∀ᵐ z ∂μ,
+  have h (j : Fin m) : ∀ᵐ z ∂(Measure.infinitePi (fun n => primitiveLaw H (d+1) n)),
       Tendsto (fun n => (A j).eval (z n)) atTop (𝓝 (A j).ket) :=
-    (A j).ae (fun n z => z n)
-      (measurePreserving_eval_infinitePi (fun n => primitiveLaw H (d+1) n))
+    Readout.ae (A j) (S := (n : ℕ) → Draw H d n)
+      (μ := Measure.infinitePi (fun n => primitiveLaw H (d+1) n)) (fun n z => z n)
+      (fun n => measurePreserving_eval_infinitePi (fun n => primitiveLaw H (d+1) n) n)
   exact (ae_all_iff.2 h).exists
 
 abbrev Gains (H : ℕ) := ℕ → Layer H → ℝ
@@ -328,9 +325,10 @@ theorem hidden_weight_norm (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R 
     apply Fin.ext
     change k.val + 1 - 1 = k.val
     omega
+  have h0' : l ≠ 0 := fun h => h0 (by simp [h])
   have hc : NT.countExponent l = 1 := if_neg (fun h => h.elim h0 hl)
-  have hab : p.a l + p.b l = 1/2 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0, hl]
-  have hac : p.a l + p.c l = 1 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0, hl]
+  have hab : p.a l + p.b l = 1/2 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0, h0', hl]
+  have hac : p.a l + p.c l = 1 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0, h0', hl]
   let past (n : ℕ) (ω : S) (s : ℕ) :=
     history p φ ξ R (1-ρ) (fun _ u _ _ j => (γ n ω u j)⁻¹) (Z n ω) s
   let W (n : ℕ) (ω : S) (s : ℕ) : Matrix (Fin n) (Fin n) ℝ := fun i j =>
@@ -353,8 +351,9 @@ theorem hidden_weight_norm (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R 
   have hstep (n : ℕ) (ω : S) (s : ℕ) :
       W n ω (s+1) = ρ • W n ω s - (R.η * γ n ω s l / (n : ℝ)) • U n ω s := by
     ext i j
-    simp only [W, U, past, history, Fin.snoc_last, Matrix.sub_apply, Matrix.smul_apply, smul_eq_mul,
-      Edge.layer, show k.succ.castSucc = l from rfl, hac, Real.rpow_neg_one, div_eq_mul_inv, inv_inv]
+    rw [Matrix.sub_apply, Matrix.smul_apply, Matrix.smul_apply, smul_eq_mul, smul_eq_mul]
+    simp only [W, U, past, history, Fin.snoc_last, Edge.layer,
+      show k.succ.castSucc = l from rfl, hac, Real.rpow_neg_one, div_eq_mul_inv, inv_inv]
     ring
   have hlim (s : ℕ) (hst : s ≤ t) :
       ∀ᵐ ω ∂μ, Tendsto (fun n => F n (W n ω s)) atTop (𝓝 (|ρ| ^ s)) := by
@@ -369,12 +368,12 @@ theorem hidden_weight_norm (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R 
       rw [hF]
       change Real.sqrt ((∑ i, ∑ j, (Z n ω).2 (k, i, j) ^ 2) / (n : ℝ) ^ 2) =
         Real.sqrt ((∑ i, ∑ j, (W n ω 0) i j ^ 2) / n)
-      have hn : (((n : ℝ) ^ (-(1/2 : ℝ))) ^ (2 : ℕ)) = (n : ℝ)⁻¹ := by
+      have hn : (((n : ℝ) ^ (-(1/2) : ℝ)) ^ (2 : ℕ)) = (n : ℝ)⁻¹ := by
         rw [← Real.rpow_two, ← Real.rpow_mul (Nat.cast_nonneg n)]
         norm_num [Real.rpow_neg_one]
       apply congrArg Real.sqrt
       simp only [W, past, history, initial, Edge.layer, show k.succ.castSucc = l from rfl, hab,
-        Edge.noise, mul_pow, hn, ← Finset.mul_sum, div_eq_mul_inv, pow_two (n : ℝ), mul_inv_rev]
+        Edge.noise, mul_pow, hn, ← Finset.mul_sum, pow_two (n : ℝ)]
       ring
     | succ s ih =>
       have hs' : s < t := hst
@@ -417,7 +416,7 @@ theorem hidden_weight_norm (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R 
           _ ≤ ‖X - Y‖ / Real.sqrt n :=
             div_le_div_of_nonneg_right (abs_norm_sub_norm_le X Y) (Real.sqrt_nonneg _)
           _ = _ := by
-            rw [hXY, norm_neg, norm_smul, Real.norm_eq_abs, abs_div, abs_of_nonneg (Nat.cast_nonneg n)]
+            rw [hXY, norm_neg, norm_smul, Real.norm_eq_abs, abs_div, Nat.abs_cast]
             simp only [div_eq_mul_inv]
             ring
       have h := hdiff.add (hw.const_mul (|ρ|))
@@ -464,7 +463,10 @@ private lemma observed_history (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B �
           mode.finite p n s w u l =
       (1 - (1-ρ)) * W e - R.η * (n : ℝ) ^ (-(p.a l + p.c l)) * u e / ν
     have hν : mode.finite p n s w u l = (n : ℝ) ^ mode.exponent p l * ν := by
-      simp only [ν, observedDivisor, ih, Rule.finite]
+      have ih' : history (mode.param (AbcdParam.mup (H+1))) φ ξ R (1-ρ)
+          (mode.finite (AbcdParam.mup (H+1))) z s = past := ih
+      simp only [ν, observedDivisor, ih', Rule.finite]
+      rfl
     rw [hν]
     simpa only [div_eq_mul_inv, mul_assoc, mul_left_comm, mul_comm] using
       congrArg (fun x => (1 - (1-ρ)) * W e - R.η * u e * x)
@@ -525,8 +527,9 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
         rw [he] at h0
         change H + 1 = 0 at h0
         omega
-      have ha : p.a l = 0 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0, hl]
-      have hb : p.b l = 0 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0, hl]
+      have h0' : l = 0 := Fin.ext h0
+      have ha : p.a l = 0 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0']
+      have hb : p.b l = 0 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0']
       have hc : NT.countExponent l = 1/2 := if_pos (Or.inl h0)
       have hi (n : ℕ) (i : Fin n) (j : Fin d) : (Edge.input i j : Edge H d n).layer = l := by
         apply Fin.ext
@@ -541,10 +544,7 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
       simp only [Function.comp_apply, frozenStatistic, trained, layerSum, dif_pos h0, hi, ha, hb,
         Real.rpow_zero, one_mul, hc, sub_zero]
       apply congrArg (cap θ l)
-      have h := sqrt_width_energy (n := n) _
-        (Finset.sum_nonneg fun (_ : Fin n) _ => Finset.sum_nonneg fun (_ : Fin d) _ => sq_nonneg _)
-        (1/2)
-      simpa only [show (2 : ℝ) * (1/2) = 1 by norm_num, Real.rpow_one] using h
+      rw [Real.sqrt_div' _ (Nat.cast_nonneg n), Real.sqrt_eq_rpow (n : ℝ)]
     · by_cases hl : l = Fin.last (H+1)
       · have hm : ¬ l.val ≤ H := by
           rw [hl]
@@ -563,9 +563,7 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
         simp only [Function.comp_apply, frozenStatistic, trained, layerSum, dif_neg h0, dif_neg hm,
           Edge.layer, ha, hb, Real.rpow_one, hc, sub_zero]
         apply congrArg (cap θ l)
-        have h := sqrt_width_energy (n := n) _
-          (Finset.sum_nonneg fun (_ : Fin n) _ => sq_nonneg _) (1/2)
-        simpa only [show (2 : ℝ) * (1/2) = 1 by norm_num, Real.rpow_one] using h
+        rw [Real.sqrt_div' _ (Nat.cast_nonneg n), Real.sqrt_eq_rpow (n : ℝ)]
       · have hne : l.val ≠ H + 1 := fun he => hl (Fin.ext he)
         have hlt := l.isLt
         have hm : l.val ≤ H := by omega
@@ -575,8 +573,9 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
           apply Fin.ext
           change l.val - 1 + 1 = l.val
           omega
-        have ha : p.a l = 0 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0, hl]
-        have hb : p.b l = 1/2 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0, hl]
+        have h0' : l ≠ 0 := fun h => h0 (by simp [h])
+        have ha : p.a l = 0 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0, h0', hl]
+        have hb : p.b l = 1/2 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0, h0', hl]
         have hc : NT.countExponent l = 1 := if_neg (fun h => h.elim h0 hl)
         filter_upwards [hidden_weight_norm φ ξ R hs ρ s k Z hZ γ γ₀ hγ] with ω hω
         have h := (continuous_cap θ l).continuousAt.tendsto.comp hω
@@ -587,10 +586,7 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
         simp only [Function.comp_apply, layerSum, dif_neg h0, dif_pos hm, hk, hi, ha, hb,
           Real.rpow_zero, one_mul, hc, show (1 : ℝ) - 1/2 = 1/2 by norm_num]
         apply congrArg (cap θ l)
-        have h := sqrt_width_energy (n := n) _
-          (Finset.sum_nonneg fun (_ : Fin n) _ => Finset.sum_nonneg fun (_ : Fin n) _ => sq_nonneg _)
-          (1/2)
-        simpa only [show (2 : ℝ) * (1/2) = 1 by norm_num, Real.rpow_one] using h
+        rw [Real.sqrt_div' _ (Nat.cast_nonneg n), Real.sqrt_eq_rpow (n : ℝ)]
 
 /-- Closing the finite scalar feedback gives the three tilted μ updates [eqn:muP_in_update_gclip, eqn:muP_op_update_gclip, eqn:muP_out_update_gclip]. -/
 theorem mu_feedback (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)

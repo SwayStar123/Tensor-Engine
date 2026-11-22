@@ -77,7 +77,8 @@ private lemma measurable_snoc {X Y : Type*} [MeasurableSpace X] [MeasurableSpace
     Measurable (fun x => Fin.snoc (α := fun _ => Y) (f x) (y x)) := by
   refine measurable_pi_iff.2 fun i => Fin.lastCases ?_ (fun j => ?_) i
   · simpa only [Fin.snoc_last] using hy
-  · simpa only [Fin.snoc_castSucc] using (measurable_pi_apply j).comp hf
+  · simp only [Fin.snoc_castSucc]
+    exact (measurable_pi_apply j).comp hf
 
 /-- Capping a norm preserves measurability. -/
 private lemma measurable_divisor {X : Type*} [MeasurableSpace X]
@@ -117,8 +118,8 @@ private lemma measurable_passes {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin
       · simp only [preact, dif_pos hk, Ops.linear, Ops.dot, Ops.sumFin_eq_sum, mul_one]
         exact Finset.measurable_sum _ fun j _ =>
           (measurable_pi_apply (Edge.middle ⟨k, hk⟩ i j)).mul (hφ.comp (ih j))
-      · simpa only [preact, dif_neg hk] using
-          (measurable_const : Measurable (fun _ : Weights H d n => (0 : ℝ)))
+      · simp only [preact, dif_neg hk, Pi.zero_apply]
+        exact measurable_const
   have hup (k : ℕ) (a : Fin B) (i : Fin n) :
       Measurable (fun W : Weights H d n => upstream φ ξ W k a i) := by
     induction k generalizing i with
@@ -128,8 +129,8 @@ private lemma measurable_passes {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin
       · simp only [upstream, dif_pos hk, Ops.linearT, Ops.dot, Ops.sumFin_eq_sum, mul_one]
         refine Finset.measurable_sum _ fun j _ => ?_
         exact ((ih j).mul (hdφ.comp (hpre (H-k) a j))).mul (measurable_pi_apply _)
-      · simpa only [upstream, dif_neg hk] using
-          (measurable_const : Measurable (fun _ : Weights H d n => (0 : ℝ)))
+      · simp only [upstream, dif_neg hk, Pi.zero_apply]
+        exact measurable_const
   have hsens (k : ℕ) (a : Fin B) (i : Fin n) :
       Measurable (fun W : Weights H d n => sensitivity φ ξ W k a i) :=
     (hup (H-k) a i).mul (hdφ.comp (hpre k a i))
@@ -210,11 +211,15 @@ theorem clipped_measurable (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fi
         change Measurable (fun z : Draw H d n => (n : ℝ) ^ (-(P.a e.layer + P.b e.layer)) * e.noise z)
         refine measurable_const.mul ?_
         cases e with
-        | input i j => exact (measurable_pi_apply j.castSucc).comp
-            ((measurable_pi_apply i).comp measurable_fst)
-        | middle k i j => exact (measurable_pi_apply (k, i, j)).comp measurable_snd
-        | output j => exact (measurable_pi_apply (Fin.last d)).comp
-            ((measurable_pi_apply j).comp measurable_fst)
+        | input i j =>
+          change Measurable (fun z : Draw H d n => z.1 i j.castSucc)
+          fun_prop
+        | middle k i j =>
+          change Measurable (fun z : Draw H d n => z.2 (k, i, j))
+          fun_prop
+        | output j =>
+          change Measurable (fun z : Draw H d n => z.1 j (Fin.last d))
+          fun_prop
       | succ t ih =>
         have hW (s : Fin (t+1)) : Measurable (fun z => past t z s) :=
           (measurable_pi_apply s).comp ih
@@ -235,7 +240,7 @@ theorem clipped_measurable (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fi
           unfold Rule.finite
           exact measurable_const.mul (measurable_divisor mode l
             ((hnorm u hu l).div_const _) ((hnorm w hw l).div_const _))
-        change Measurable (fun z => Fin.snoc (past t z) (fun e =>
+        change Measurable (fun z => Fin.snoc (α := fun _ => Weights H d n) (past t z) (fun e =>
           (1-(1-ρ)) * past t z (Fin.last t) e -
             R.η * (n : ℝ) ^ (-(P.a e.layer + P.c e.layer)) * u z e /
               mode.finite p n t (w z) (u z) e.layer))
@@ -251,8 +256,12 @@ theorem clipped_measurable (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fi
       unfold response
       refine (hQ l s).comp (measurable_pi_iff.2 fun u =>
         Finset.measurable_sum _ fun a _ => ?_)
-      exact ((measurable_pi_apply a).comp ((measurable_pi_apply u).comp measurable_fst)).mul
-        ((measurable_pi_apply (timeIndex T u.val, a)).comp measurable_snd)
+      have h₁ : Measurable (fun cv : (Fin (s+1) → Rows B) × SiteValues T B => cv.1 u a) :=
+        (measurable_pi_apply a).comp ((measurable_pi_apply u).comp measurable_fst)
+      have h₂ : Measurable (fun cv : (Fin (s+1) → Rows B) × SiteValues T B =>
+          cv.2 (timeIndex T u.val, a)) :=
+        (measurable_pi_apply _).comp measurable_snd
+      exact h₁.mul h₂
     have hoperator (s : ℕ) (i : Site T B) (l : Layer H) :
         Measurable (fun χ => operator (tangent H T φ ξ ρ) R.Q s χ i l) := by
       letI := tangent_finite (T := T) φ ξ ρ l
@@ -283,7 +292,7 @@ theorem clipped_measurable (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fi
         have hχ (s : Fin (t+1)) : Measurable (χ s) :=
           measurable_pi_iff.2 fun u => measurable_pi_iff.2 fun a =>
             (herror u.val a).comp ((measurable_pi_apply _).comp (ih hle))
-        change Measurable (fun g => Fin.snoc (past g) (fun a => g (target,a) - R.η *
+        change Measurable (fun g => Fin.snoc (α := fun _ => Rows B) (past g) (fun a => g (target,a) - R.η *
           ∑ s : Fin (t+1), ρ ^ (t-s.val) * ∑ l : Layer H,
             operator (tangent H T φ ξ ρ) R.Q s.val (χ s g) (target,a) l /
               ntDivisor mode φ ξ ρ R s.val (χ s g) l T))

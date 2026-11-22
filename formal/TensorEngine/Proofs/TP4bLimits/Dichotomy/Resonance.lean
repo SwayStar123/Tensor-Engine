@@ -23,7 +23,8 @@ private theorem shiftedSoftplus_hasDerivAt (b x : ℝ) :
     HasDerivAt (shiftedSoftplus b) (Real.sigmoid (x + b)) x := by
   have h := (Programs.GenX.hasDerivAt_logistic (-(x + b))).comp x
     (((hasDerivAt_id x).add_const b).neg)
-  simpa [Function.comp_def, shiftedSoftplus, Programs.GenX.dlogistic, Real.sigmoid_def] using h
+  refine h.congr_deriv ?_
+  simp [Programs.GenX.dlogistic, Real.sigmoid_def]
 
 /-- Softplus is globally Lipschitz. -/
 private theorem shiftedSoftplus_lip (b : ℝ) : Programs.GenX.Lip (shiftedSoftplus b) :=
@@ -31,10 +32,14 @@ private theorem shiftedSoftplus_lip (b : ℝ) : Programs.GenX.Lip (shiftedSoftpl
     rw [abs_of_nonneg (Real.sigmoid_nonneg _)]
     exact Real.sigmoid_le_one _
 
+private theorem shiftedSoftplus_def (b x : ℝ) :
+    shiftedSoftplus b x = Real.log (1 + Real.exp (x + b)) := by
+  simp [shiftedSoftplus, Programs.GenX.logistic]
+
 /-- Softplus separates into its positive part and a bounded correction. -/
 private theorem shiftedSoftplus_eq (b x : ℝ) :
     shiftedSoftplus b x = max (x + b) 0 + Real.log (1 + Real.exp (-|x + b|)) := by
-  change Real.log (1 + Real.exp (x + b)) = _
+  rw [shiftedSoftplus_def]
   by_cases hx : 0 ≤ x + b
   · rw [max_eq_left hx, abs_of_nonneg hx]
     have hfactor : 1 + Real.exp (x + b) =
@@ -111,8 +116,8 @@ private theorem shiftedSoftplus_residual (b u v : ℝ) :
     have hc : Tendsto (fun _ : ℝ => (1 : ℝ)) atTop (𝓝 1) := tendsto_const_nhds
     have h := hc.add (Real.tendsto_exp_atBot.comp hg)
     rw [add_zero] at h
-    simpa only [Function.comp_apply, Real.log_one] using
-      (Real.continuousAt_log (by norm_num : (1 : ℝ) ≠ 0)).tendsto.comp h
+    have h' := (Real.continuousAt_log (by norm_num : (1 : ℝ) ≠ 0)).tendsto.comp h
+    simpa only [Function.comp_def, Real.log_one] using h'
   let p := Real.sigmoid (u + b)
   change Tendsto (fun η : ℝ => v * (shiftedSoftplus b (u + η * v * p) -
     η * p * max v 0)) atTop (𝓝 ((u + b) * max v 0))
@@ -170,14 +175,15 @@ theorem softplus_slopes (b : ℝ) :
       (Eventually.of_forall fun u => by
         rw [Real.norm_eq_abs, abs_of_nonneg (Real.sigmoid_nonneg _)]
         exact Real.sigmoid_le_one _)
-  have hLi : Integrable L (γ.prod γ) := hpi.mul_prod
-    (hsq.mono' (by fun_prop) (Eventually.of_forall fun v => by
+  have hg : Integrable (fun v : ℝ => v * max v 0) γ :=
+    hsq.mono' (by fun_prop) (Eventually.of_forall fun v => by
       rcases le_total 0 v with h | h
       · simp [max_eq_left h, ← sq, Real.norm_eq_abs, abs_of_nonneg (sq_nonneg v)]
-      · simp [max_eq_right h, sq_nonneg]))
+      · simp [max_eq_right h, sq_nonneg])
+  have hLi : Integrable L (γ.prod γ) := hpi.mul_prod hg
   have hL : (∫ z, L z ∂γ.prod γ) = (∫ u, p u ∂γ) / 2 := by
-    rw [show L = (fun z => p z.1 * (z.2 * max z.2 0)) from rfl,
-      integral_prod_mul, integral_mul_posPart]
+    change (∫ z : ℝ × ℝ, p z.1 * (z.2 * max z.2 0) ∂γ.prod γ) = _
+    rw [integral_prod_mul p (fun v : ℝ => v * max v 0), integral_mul_posPart]
     ring
   have hdom : Integrable (fun z : ℝ × ℝ => (|z.1 + b| + Real.log 2) * |z.2|) (γ.prod γ) :=
     ((hi.add (integrable_const b)).abs.add (integrable_const (Real.log 2))).mul_prod hi.abs
@@ -218,10 +224,9 @@ theorem softplus_slopes (b : ℝ) :
         (z.2 ^ 2 * p z.1 * p (z.1 + η * z.2 * p z.1)) η := by
     have hinner : HasDerivAt (fun t : ℝ => z.1 + t * z.2 * p z.1) (z.2 * p z.1) η := by
       simpa only [one_mul] using
-        (((hasDerivAt_id η).mul_const z.2).mul_const (p z.1)).const_add z.1
-    convert ((shiftedSoftplus_hasDerivAt b _).comp η hinner).const_mul z.2 using 1
-    change z.2 ^ 2 * p z.1 * p (z.1 + η * z.2 * p z.1) =
-      z.2 * (p (z.1 + η * z.2 * p z.1) * (z.2 * p z.1))
+        (((hasDerivAt_id' η).mul_const z.2).mul_const (p z.1)).const_add z.1
+    refine ((shiftedSoftplus_hasDerivAt b _).comp η hinner).const_mul z.2 |>.congr_deriv ?_
+    simp only [p]
     ring
   have hFi_all (η : ℝ) : Integrable (F η) (γ.prod γ) := by
     obtain ⟨C, hC, hLip⟩ := shiftedSoftplus_lip b
@@ -247,6 +252,7 @@ theorem softplus_slopes (b : ℝ) :
             _ ≤ _ := mul_le_of_le_one_right (by positivity) (Real.sigmoid_le_one _)
     convert hdiff.add (hFi 0 le_rfl) using 1
     funext z
+    simp only [Pi.add_apply]
     ring
   change HasDerivAt (frozenReadoutStep b) (∫ u, p u ^ 2 ∂γ) 0 ∧
     Tendsto (fun η => frozenReadoutStep b η / η) atTop (𝓝 ((∫ u, p u ∂γ) / 2)) ∧
@@ -276,7 +282,7 @@ theorem softplus_slopes (b : ℝ) :
         funext z
         simp only [D, zero_mul, add_zero]
         ring
-      rw [hEq, integral_prod_mul]
+      rw [hEq, integral_prod_mul (fun u : ℝ => p u ^ 2) (fun v : ℝ => v ^ 2)]
       change (∫ u, p u ^ 2 ∂γ) * (∫ v : ℝ, v ^ 2 ∂gaussianReal 0 1) = _
       rw [integral_sq_gaussianReal_zero]
       norm_num
@@ -293,7 +299,8 @@ theorem softplus_slopes (b : ℝ) :
       _ (Eventually.of_forall hRm)
       ((eventually_ge_atTop (0 : ℝ)).mono fun η hη => Eventually.of_forall (hbound η hη))
       hdom (Eventually.of_forall fun z => shiftedSoftplus_residual b z.1 z.2)
-    rw [integral_prod_mul, integral_add hi (integrable_const b)] at h
+    rw [integral_prod_mul (fun u : ℝ => u + b) (fun v : ℝ => max v 0),
+      integral_add hi (integrable_const b)] at h
     change Tendsto _ atTop (𝓝 (((∫ u : ℝ, u ∂gaussianReal 0 1) +
       ∫ _ : ℝ, b ∂γ) * ∫ v : ℝ, max v 0 ∂γ)) at h
     rw [integral_id_gaussianReal, integral_const, probReal_univ, one_smul, zero_add] at h
@@ -366,7 +373,7 @@ private theorem shiftedSoftplus_reluLike (b : ℝ) : ReluLike (shiftedSoftplus b
   have hd (x : ℝ) : deriv (shiftedSoftplus b) x = Real.sigmoid (x + b) :=
     (shiftedSoftplus_hasDerivAt b x).deriv
   have hpos (x : ℝ) : 0 < shiftedSoftplus b x := by
-    change 0 < Real.log (1 + Real.exp (x + b))
+    rw [shiftedSoftplus_def]
     exact Real.log_pos (by linarith [Real.exp_pos (x + b)])
   refine ⟨fun x => (shiftedSoftplus_hasDerivAt b x).differentiableAt,
     scalar_comp_pl (shiftedSoftplus_lip b) (Blocks.PLx.coord 0), ?_,
@@ -411,10 +418,11 @@ private theorem sigmoid_slope_root : ∃ b : ℝ, b < 0 ∧
       (Eventually.of_forall fun x => by
         rw [Real.norm_eq_abs, abs_of_nonneg (Real.sigmoid_nonneg _)]
         exact Real.sigmoid_le_one _)
+  have hσ : Integrable Real.sigmoid γ := by simpa only [p, add_zero] using hpi 0
   have hhalf : (∫ x, Real.sigmoid x ∂γ) = 1 / 2 := by
-    have hσ : Integrable Real.sigmoid γ := by simpa only [p, add_zero] using hpi 0
     have hn : Integrable (fun x : ℝ => Real.sigmoid (-x)) γ := by
-      simpa only [Real.sigmoid_neg] using (integrable_const (1 : ℝ)).sub hσ
+      simp only [Real.sigmoid_neg]
+      exact (integrable_const (1 : ℝ)).sub hσ
     have hsym : (∫ x : ℝ, Real.sigmoid (-x) ∂γ) = ∫ x, Real.sigmoid x ∂γ := by
       have hm := integral_map (μ := γ) (φ := fun x : ℝ => -x) (f := Real.sigmoid)
         measurable_neg.aemeasurable continuous_sigmoid.aestronglyMeasurable
@@ -428,7 +436,7 @@ private theorem sigmoid_slope_root : ∃ b : ℝ, b < 0 ∧
     rw [hsum, hsym, integral_const, probReal_univ, one_smul] at h
     linarith
   have hcenter : Integrable (fun x => Real.sigmoid x - 1 / 2) γ := by
-    simpa only [p, add_zero] using (hpi 0).sub (integrable_const (1 / 2 : ℝ))
+    exact hσ.sub (integrable_const (1 / 2 : ℝ))
   have hsq : Integrable (fun x => (Real.sigmoid x - 1 / 2) ^ 2) γ := by
     refine (integrable_const (1 : ℝ)).mono'
       ((continuous_sigmoid.sub continuous_const).pow 2).aestronglyMeasurable
@@ -482,7 +490,7 @@ private theorem sigmoid_slope_root : ∃ b : ℝ, b < 0 ∧
     refine tendsto_integral_filter_of_dominated_convergence Real.exp ?_
       (Eventually.of_forall fun b => Eventually.of_forall (hgsb b)) he ?_
     · exact Eventually.of_forall fun b =>
-        ((continuous_exp.mul ((hp b).const_sub 1)).mul ((hp b).sub continuous_const)).aestronglyMeasurable
+        ((Real.continuous_exp.mul (continuous_const.sub (hp b))).mul ((hp b).sub continuous_const)).aestronglyMeasurable
     · refine Eventually.of_forall fun x => ?_
       have hx : Tendsto (fun b : ℝ => x + b) atBot atBot :=
         tendsto_atBot.mpr fun c => (eventually_le_atBot (c - x)).mono fun b hb => by linarith
@@ -491,7 +499,7 @@ private theorem sigmoid_slope_root : ∃ b : ℝ, b < 0 ∧
         ((hσ.const_sub 1).const_mul (Real.exp x)).mul (hσ.sub_const (1 / 2))
   have hexp : 0 < ∫ x, Real.exp x ∂γ :=
     integral_pos_of_integrable_nonneg_nonzero (x := 0)
-      continuous_exp he (fun x => (Real.exp_pos x).le) (Real.exp_pos 0).ne'
+      Real.continuous_exp he (fun x => (Real.exp_pos x).le) (Real.exp_pos 0).ne'
   have hlim : (∫ x, Real.exp x * (-(1/2) : ℝ) ∂γ) < 0 := by
     rw [integral_mul_const]
     nlinarith only [hexp]
@@ -566,7 +574,7 @@ private theorem resonance_first_step (b η : ℝ) (hφ : ReluLike (shiftedSoftpl
             jacobian E.φ E.data W 0 e) := by
     simp only [Experiment.weights, trained, history, Fin.snoc_last, plain, div_one, sub_zero, one_mul,
       rawUpdate, Experiment.routine, E, resonanceExperiment, S, Experiment.singleProbe,
-      optimizerInput, Fin.sum_univ_one, if_pos rfl, neg_one_mul, mul_neg, sub_neg_eq_add] <;> rfl
+      optimizerInput, Fin.sum_univ_one, ↓reduceIte, neg_one_mul, mul_neg, sub_neg_eq_add] <;> rfl
   have hwi (i : Fin n) :
       E.weights resonanceParam S 1 z (.input i 0) =
         z.1 i 0 + η * z.1 i 1 * Real.sigmoid (z.1 i 0 + b) := by
@@ -582,7 +590,7 @@ private theorem resonance_first_step (b η : ℝ) (hφ : ReluLike (shiftedSoftpl
       E.f resonanceParam S t z 0 =
         ∑ i, E.weights resonanceParam S t z (.output i) *
           shiftedSoftplus b (E.weights resonanceParam S t z (.input i 0)) := by
-    simp only [Experiment.f, logits, Ops.linear_apply, one_mul, hp] <;> rfl
+    simp only [Experiment.f, logits, Ops.linear_apply, one_mul, mul_one, hp] <;> rfl
   have hw₀ : E.weights resonanceParam S 0 z = W := rfl
   change E.f resonanceParam S 1 z 0 - E.f resonanceParam S 0 z 0 = _
   simp only [hf, hw₀, hwi, hwo, hni, hno]
@@ -605,7 +613,8 @@ private theorem resonance_step_ae (b η : ℝ) (hφ : ReluLike (shiftedSoftplus 
   have hx : Blocks.PLx x := scalar_comp_pl (shiftedSoftplus_lip b) (Blocks.PLx.coord 0)
   have hy : Blocks.PLx y := scalar_comp_pl (shiftedSoftplus_lip b)
     ((Blocks.PLx.coord 0).add (((Blocks.PLx.coord 1).const_mul η).mul
-      (scalar_comp_pl (shiftedSigmoid_lip b) (Blocks.PLx.coord 0))))
+      (scalar_comp_pl (f := fun x => Real.sigmoid (x + b)) (shiftedSigmoid_lip b)
+        (Blocks.PLx.coord 0))))
   have hpre : Blocks.PLx pre := (Blocks.PLx.coord 1).mul hx
   have hpost : Blocks.PLx post := (Blocks.PLx.coord 1).mul hy
   let pairToRow : (ℝ × ℝ) ≃ᵐ Rows 2 := MeasurableEquiv.finTwoArrow.symm
@@ -617,7 +626,9 @@ private theorem resonance_step_ae (b η : ℝ) (hφ : ReluLike (shiftedSoftplus 
       change z.2 * shiftedSoftplus b z.1 = _
       exact mul_comm _ _
     rw [← hmp.integral_comp']
-    simp_rw [heq, integral_prod_mul, integral_id_gaussianReal, mul_zero]
+    simp_rw [heq]
+    rw [integral_prod_mul (shiftedSoftplus b) (fun v : ℝ => v)]
+    simp [γ, integral_id_gaussianReal]
   have hm₁ : (∫ u, post u ∂Programs.stdPi 2) = frozenReadoutStep b η := by
     obtain ⟨_, _, hp⟩ := hpost
     let G := fun z : ℝ × ℝ => z.2 * shiftedSoftplus b (z.1 + η * z.2 * Real.sigmoid (z.1 + b))
@@ -632,8 +643,8 @@ private theorem resonance_step_ae (b η : ℝ) (hφ : ReluLike (shiftedSoftplus 
   rw [hm₀] at ha₀
   rw [hm₁] at ha₁
   have hη : Tendsto (fun n : ℕ => η / (n : ℝ)) atTop (𝓝 0) := by
-    simpa only [div_eq_mul_inv, mul_zero] using
-      (tendsto_inv_atTop_zero.comp tendsto_natCast_atTop_atTop).const_mul η
+    have h := (tendsto_inv_atTop_zero.comp tendsto_natCast_atTop_atTop).const_mul η
+    simpa only [Function.comp_def, div_eq_mul_inv, mul_zero] using h
   unfold Vanishes
   filter_upwards [ha₀, ha₁, ha₂] with z hz₀ hz₁ hz₂
   have h := ((hz₁.sub hz₀).add (hη.mul hz₂)).sub
@@ -709,6 +720,8 @@ theorem resonant_slopes_can_agree :
     refine ⟨by rw [hrad₁]; exact one_ne_zero, 1, hδ, ?_⟩
     norm_num [Experiment.featurePower, Fin.sum_univ_one,
       show (0 : Fin 1).castSucc = (0 : Fin 2) from rfl, hrad₀]
+    rw [Finset.filter_true_of_mem fun x _ => by fin_cases x; exact hrad₀]
+    simp
   have hstep (η : ℝ) := resonance_step_ae b η hφ
   obtain ⟨hd, hlarge, hintercept⟩ := softplus_slopes b
   have hderiv : deriv (frozenReadoutStep b) 0 = m := hd.deriv.trans hroot
@@ -722,11 +735,12 @@ theorem resonant_slopes_can_agree :
     have hop := hK S 0
     letI : IsProbabilityMeasure (widthLaw 0 1) := by unfold widthLaw; infer_instance
     obtain ⟨z, hz₁, hz₂⟩ := ((hstep η).and hop).exists
-    have hχ (n : ℕ) : (fun u : Fin 1 => S.error u.val (E.f p S u.val (z n))) =
-        fun _ _ => -1 := by
+    have hχ (n : ℕ) : (fun u : Fin 1 => S.error u.val
+        ((resonanceExperiment b hφ).f resonanceParam S u.val (z n))) = fun _ _ => -1 := by
       funext u a
       have ha : a = 0 := Subsingleton.elim _ _
-      simp [S, Experiment.singleProbe, ha]
+      change (if a = 0 then (-1 : ℝ) else 0) = -1
+      simp [ha]
     simp_rw [hχ] at hz₂
     have hv := tendsto_zero_iff_norm_tendsto_zero.mpr hz₂
     have hcoord := ((continuous_apply (0 : Fin 1)).continuousAt.tendsto.comp hv)

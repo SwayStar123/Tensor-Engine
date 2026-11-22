@@ -37,21 +37,21 @@ private theorem probe_hasDerivAt (x : ℝ) :
   · rw [max_eq_right hx.le, mul_zero]
     apply (hasDerivAt_const x (0 : ℝ)).congr_of_eventuallyEq
     filter_upwards [Iio_mem_nhds hx] with y hy
-    simp [max_eq_right (Set.mem_Iio.mp hy)]
+    simp [max_eq_right (Set.mem_Iio.mp hy).le]
   · have hs : slope (fun y : ℝ => (max y 0)^2) 0 = fun y => max y 0 := by
       funext y
       rw [slope_fun_def_field]
       rcases le_or_gt y 0 with hy | hy
       · simp [max_eq_right hy]
       · simp only [max_eq_left hy.le, max_self, zero_pow (by decide : (2 : ℕ) ≠ 0), sub_zero]
-        field_simp [hy.ne'] <;> ring
+        field_simp [hy.ne']
     rw [max_self, mul_zero, hasDerivAt_iff_tendsto_slope, hs]
     have hc : ContinuousWithinAt (fun y : ℝ => max y 0) ({0} : Set ℝ)ᶜ 0 :=
       (continuous_id.max continuous_const).continuousAt.continuousWithinAt
     simpa only [ContinuousWithinAt, max_self] using hc
   · rw [max_eq_left hx.le]
     have hd : HasDerivAt (fun y : ℝ => y^2) (2 * x) x := by
-      simpa using (hasDerivAt_id x).pow 2
+      simpa using hasDerivAt_pow 2 x
     apply hd.congr_of_eventuallyEq
     filter_upwards [Ioi_mem_nhds hx] with y hy
     simp [max_eq_left (Set.mem_Ioi.mp hy).le]
@@ -64,8 +64,16 @@ private theorem probeLogit_zero {n : ℕ} (χ : ℝ) (z : Draw 0 1 n) :
   rw [Finset.mul_sum]
   apply Finset.sum_congr rfl
   intro i _
-  norm_num [initial, AbcdParam.ntp, AbcdParam.uniform, Edge.layer, Edge.noise, Fin.last,
-    Fin.castSucc, Fin.ext_iff, Real.rpow_zero, mul_assoc]
+  have hout : (AbcdParam.ntp (0+1)).a (Fin.last (0+1)) + (AbcdParam.ntp (0+1)).b (Fin.last (0+1)) =
+      1/2 := by
+    norm_num [AbcdParam.ntp, AbcdParam.uniform]
+  have hin : (AbcdParam.ntp (0+1)).a 0 + (AbcdParam.ntp (0+1)).b 0 = 0 := by
+    have h : (0 : Fin (0+1+1)) ≠ Fin.last (0+1) := by decide
+    have h' : ((0 : Fin (0+1+1)) : ℕ) = 0 := rfl
+    norm_num [AbcdParam.ntp, AbcdParam.uniform, h, h']
+  simp only [initial, Edge.layer, Edge.noise, hout, hin, neg_zero, Real.rpow_zero, one_mul]
+  change (n : ℝ) ^ (-(1/2 : ℝ)) * z.1 i 1 * max (z.1 i 0) 0 ^ 2 = _
+  ring
 
 /-- The physical first step updates each row from its own two Gaussian draws. -/
 private theorem probeLogit_one {n : ℕ} (hn : 0 < n) (χ : ℝ) (z : Draw 0 1 n) :
@@ -84,10 +92,35 @@ private theorem probeLogit_one {n : ℕ} (hn : 0 < n) (χ : ℝ) (z : Draw 0 1 n
       χ * (2 * (n : ℝ) ^ (-(1/2 : ℝ)) * z.1 i 1) * max (z.1 i 0) 0 := by
     rw [← mul_assoc, hs, one_mul]
     ring
-  norm_num [rawUpdate, optimizerInput, jacobian, sensitivity, upstream, preact, Ops.linear_apply,
-    Fin.sum_univ_one, initial, plain, AbcdParam.ntp, AbcdParam.uniform, Edge.layer, Edge.noise,
-    Fin.last, Fin.castSucc, Fin.ext_iff, Real.rpow_zero, Real.rpow_neg_one,
-    fun x => (probe_hasDerivAt x).deriv, hin] <;> ring
+  have hne : (0 : Fin (0+1+1)) ≠ Fin.last (0+1) := by decide
+  have h0 : ((0 : Fin (0+1+1)) : ℕ) = 0 := rfl
+  have hlast : (Fin.last 1 : Fin 2) = 1 := rfl
+  have hcast : (Fin.castSucc (0 : Fin 1) : Fin 2) = 0 := rfl
+  have ha0 : (AbcdParam.ntp (0+1)).a 0 = 0 := by norm_num [AbcdParam.ntp, AbcdParam.uniform, hne, h0]
+  have hb0 : (AbcdParam.ntp (0+1)).b 0 = 0 := by norm_num [AbcdParam.ntp, AbcdParam.uniform, hne, h0]
+  have hc0 : (AbcdParam.ntp (0+1)).c 0 = 1/2 := by norm_num [AbcdParam.ntp, AbcdParam.uniform, hne, h0]
+  have hd0 : (AbcdParam.ntp (0+1)).d 0 = 1/2 := by norm_num [AbcdParam.ntp, AbcdParam.uniform, hne, h0]
+  have ha1 : (AbcdParam.ntp (0+1)).a 1 = 1/2 := by
+    change (AbcdParam.ntp (0+1)).a (Fin.last (0+1)) = _
+    norm_num [AbcdParam.ntp, AbcdParam.uniform]
+  have hb1 : (AbcdParam.ntp (0+1)).b 1 = 0 := by
+    change (AbcdParam.ntp (0+1)).b (Fin.last (0+1)) = _
+    norm_num [AbcdParam.ntp, AbcdParam.uniform]
+  have hc1 : (AbcdParam.ntp (0+1)).c 1 = 1/2 := by
+    change (AbcdParam.ntp (0+1)).c (Fin.last (0+1)) = _
+    norm_num [AbcdParam.ntp, AbcdParam.uniform]
+  have hd1 : (AbcdParam.ntp (0+1)).d 1 = 1/2 := by
+    change (AbcdParam.ntp (0+1)).d (Fin.last (0+1)) = _
+    norm_num [AbcdParam.ntp, AbcdParam.uniform]
+  simp only [rawUpdate, optimizerInput, jacobian, sensitivity, Nat.sub_self, upstream, preact,
+    Ops.linear_apply, Fin.sum_univ_one, initial, plain, Edge.layer, Edge.noise, hlast, hcast,
+    ha0, hb0, hc0, hd0, ha1, hb1, hc1, hd1, fun x => (probe_hasDerivAt x).deriv]
+  have e : (n : ℝ) ^ (-(1/2 + 1/2 : ℝ)) = (n : ℝ)⁻¹ := by
+    rw [show -(1/2 + 1/2 : ℝ) = -1 by norm_num, Real.rpow_neg_one]
+  norm_num [e, hin]
+  left
+  rw [Real.rpow_neg_one]
+  ring
 
 /-- The positive part of a Gaussian coordinate is a degree-zero PL test. -/
 private theorem probe_posPart_pl : Blocks.PLx (fun r : Fin 2 → ℝ => max (r 0) 0) := by
@@ -109,6 +142,7 @@ private theorem probe_row_integral {F G : ℝ → ℝ} (hF : Continuous F) (hG :
       ∫ r, J (r i) ∂(stdPi 2) = ∫ u, J u ∂(gaussianReal 0 1) := by
     have he := measurePreserving_eval (fun _ : Fin 2 => gaussianReal 0 1) i
     rw [← he.map_eq, integral_map he.measurable.aemeasurable hJ.aestronglyMeasurable]
+    rfl
   have h := (hi.indepFun (by decide : (0 : Fin 2) ≠ 1)).integral_fun_comp_mul_comp
     (measurable_pi_apply (0 : Fin 2)).aemeasurable (measurable_pi_apply (1 : Fin 2)).aemeasurable
     hF.aestronglyMeasurable hG.aestronglyMeasurable
@@ -184,7 +218,8 @@ private theorem probe_difference {n : ℕ} (hn : 0 < n) (z : Draw 0 1 n)
     rw [hs, pow_two, ← Real.rpow_add hn', show -(1/2 : ℝ) + -(1/2 : ℝ) = -1 by norm_num,
       Real.rpow_neg_one]
   rw [probeLogit_one hn 1 z, probeLogit_one hn (-1) z]
-  simp only [← hs, probeAvg, div_eq_mul_inv, Finset.mul_sum, Finset.sum_mul, ← Finset.sum_sub_distrib]
+  simp only [← hs]
+  simp only [probeAvg, div_eq_mul_inv, Finset.mul_sum, Finset.sum_mul, ← Finset.sum_sub_distrib]
   apply Finset.sum_congr rfl
   intro i _
   have hi : -1 ≤ 2 * s * z.1 i 1 ∧ 2 * s * z.1 i 1 ≤ 1 := abs_le.mp (hsmall i)
@@ -211,7 +246,8 @@ private theorem probe_initial_frequently (b : ℕ) :
   have hL : MemLp F 2 (stdPi 2) := (Rate.memLp_four_of_pl hpl).mono_exponent (by norm_num)
   have hm₀ : (∫ r, F r ∂(stdPi 2)) = 0 := by
     change (∫ r, (max (r 0) 0)^2 * r 1 ∂(stdPi 2)) = 0
-    rw [probe_row_integral (F := fun u => (max u 0)^2) (by fun_prop) continuous_id]
+    rw [probe_row_integral (F := fun u => (max u 0)^2) (G := fun v : ℝ => v) (by fun_prop)
+      (by fun_prop)]
     simp [integral_id_gaussianReal]
   have hsq : (∫ r, F r ^ 2 ∂(stdPi 2)) = 3 / 2 := by
     calc
@@ -225,7 +261,9 @@ private theorem probe_initial_frequently (b : ℕ) :
           (by fun_prop) (by fun_prop), probe_relu_fourth, integral_sq_gaussianReal_zero]
         norm_num
   have hvar : Var[F; stdPi 2] = 3 / 2 := by
-    rw [variance_eq_sub hL, hsq, hm₀]
+    rw [variance_eq_sub hL]
+    simp only [Pi.pow_apply]
+    rw [hsq, hm₀]
     norm_num
   have hclt := CLT.iid_clt (stdPi 2) hm hL
   rw [hvar] at hclt
@@ -275,9 +313,18 @@ private theorem probe_difference_ae :
   have hV₂ : Blocks.PLx (fun r : Fin 2 → ℝ => (r 1)^2) := by
     simpa only [pow_two] using (Blocks.PLx.coord (1 : Fin 2)).mul (Blocks.PLx.coord (1 : Fin 2))
   have hU₄ : Blocks.PLx (fun r : Fin 2 → ℝ => (max (r 0) 0)^4) := by
-    simpa only [← pow_two, ← pow_mul, show (2 : ℕ) * 2 = 4 by decide] using hU₂.mul hU₂
+    have e : (fun r : Fin 2 → ℝ => (max (r 0) 0)^4) =
+        fun r => (max (r 0) 0)^2 * (max (r 0) 0)^2 := by
+      funext r
+      ring
+    rw [e]
+    exact hU₂.mul hU₂
   have hV₄ : Blocks.PLx (fun r : Fin 2 → ℝ => (r 1)^4) := by
-    simpa only [← pow_two, ← pow_mul, show (2 : ℕ) * 2 = 4 by decide] using hV₂.mul hV₂
+    have e : (fun r : Fin 2 → ℝ => (r 1)^4) = fun r => (r 1)^2 * (r 1)^2 := by
+      funext r
+      ring
+    rw [e]
+    exact hV₂.mul hV₂
   have hmV₄ : (∫ r, (r 1)^4 ∂(stdPi 2)) = 3 := by
     simpa [Limits.integral_pow_four_gaussianReal] using
       (probe_row_integral (show Continuous (fun _ : ℝ => (1 : ℝ)) by fun_prop)
