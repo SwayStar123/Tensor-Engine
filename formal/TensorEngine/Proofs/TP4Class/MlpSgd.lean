@@ -145,19 +145,46 @@ theorem certified_optimum :
 theorem tp4_shift_effective (x : ℕ → ℝ) (c θ : ℝ) (j : Fin 3) :
     -((readAbc x c).shift θ).initCost j = sigma x j ∧
     grad x j - ((readAbc x c).shift θ).stepCost j = mu x j := by
-  sorry
+  constructor
+  · simp only [initCost, shift, readAbc]
+    ring1
+  · simp only [stepCost, shift, readAbc]
+    ring1
+
+/-- The uniqueness certificate shares the base point of the width LP. -/
+private theorem orbit_apply (s t : ℝ) (k : ℕ) :
+    u0.orbit [s, t] k =
+      solution k + t * dirR TensorEngine.Solver.MlpSgd.u0_g1 k +
+        s * dirR TensorEngine.Solver.MlpSgd.u0_g0 k := rfl
 
 /-- The two actual LP directions move effective matrix scales [Solver.MlpSgd.u0, TP4:658–666]. -/
 theorem orbit_sigma (s t : ℝ) :
     sigma (u0.orbit [s, t]) 0 = sigma solution 0 - s ∧
     sigma (u0.orbit [s, t]) 1 = sigma solution 1 - t ∧
     sigma (u0.orbit [s, t]) 2 = sigma solution 2 + s + t := by
-  sorry
+  have hin : matrixColumn "sigma" 0 = 28 := by decide
+  have hhidden : matrixColumn "sigma" 1 = 27 := by decide
+  have hout : matrixColumn "sigma" 2 = 29 := by decide
+  simp only [sigma, orbit_apply, hin, hhidden, hout]
+  change
+    (solution 28 + t * ((0 : ℚ) : ℝ) + s * ((-1 : ℚ) : ℝ) = solution 28 - s) ∧
+    (solution 27 + t * ((-1 : ℚ) : ℝ) + s * ((0 : ℚ) : ℝ) = solution 27 - t) ∧
+    (solution 29 + t * ((1 : ℚ) : ℝ) + s * ((1 : ℚ) : ℝ) = solution 29 + s + t)
+  refine ⟨?_, ?_, ?_⟩ <;>
+    simp only [Rat.cast_neg, Rat.cast_zero, Rat.cast_one, mul_zero, mul_one, add_zero] <;> ring1
 
 /-- Only zero coefficients of the certified directions preserve the TP4 initialization invariants. -/
 theorem orbit_preserves_sigma_iff (s t : ℝ) :
     sigma (u0.orbit [s, t]) = sigma solution ↔ s = 0 ∧ t = 0 := by
-  sorry
+  constructor
+  · intro h
+    obtain ⟨hin, hhidden, _⟩ := orbit_sigma s t
+    have e₀ := congrFun h (0 : Fin 3)
+    have e₁ := congrFun h (1 : Fin 3)
+    exact ⟨by linarith only [hin, e₀], by linarith only [hhidden, e₁]⟩
+  · rintro ⟨rfl, rfl⟩
+    funext j
+    simp only [sigma, orbit_apply, zero_mul, add_zero]
 
 /-- Comparing the certified feasible rays with the shared SGD shift on matrix scales [TP4:664, stmt:SGDsymmetry]. -/
 theorem certified_gauges_vs_tp4 (c θ s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t) :
