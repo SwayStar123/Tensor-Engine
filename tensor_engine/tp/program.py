@@ -62,7 +62,7 @@ from ..param_geometry import param_geometry
 from ..parameterization import rule_for
 from ..physical_layout import expanded
 from ..primitives import of
-from ..primitives.base import weight_std
+from ..primitives.base import sign_symmetric_draw, weight_std
 from ..primitives.linear import executes_plain_linear
 from ..provenance import source
 from ..sde import Undetermined
@@ -524,10 +524,10 @@ class LimitModel:
         if init is None:
             return Node.leaf(Series(), axes, shape, key)
         seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.stream(f"param {key}")))
-        value, drawn = self._draw(op, shape, init.coef, seed)
+        value = self._draw(op, shape, init.coef, seed)
         if not bool(torch.any(value != 0)):
             return Node.leaf(Series(), axes, shape, key)
-        if not drawn and torch.equal(value, self._draw(op, shape, init.coef, seed + 1)[0]):
+        if not sign_symmetric_draw(op):     # by its declared law, not by what the draw consumed
             return Node.leaf(Series.of(value, init.exp), axes, shape, key)
         self.layout.add_source(key, axes)
         slices = self._slices(value, axes)
@@ -553,15 +553,11 @@ class LimitModel:
             index = index * shape[k] + torch.arange(shape[k]).reshape([shape[k] if j == k else 1 for j in range(len(shape))])
         return Slices(value, index, count, tuple(axes[k] for k in fixed))
 
-    def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> tuple[torch.Tensor, bool]:
-        """(the parameter's init as the executor draws it (`Primitive.init`), at the virtual shape; whether it read the
-        seeded stream: random, so not drawn again. A start that did not is confirmed by a draw at another seed (an init
-        on another generator))."""
+    def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
+        """The parameter's init as the executor draws it (`Primitive.init`), at the virtual shape, from ``seed``."""
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(seed)       # the CPU stream only, as the fork restores
-            seeded = torch.default_generator.get_state()
-            value = of(op).init(op, list(shape), scale, self.ctx).to(self.dtype)
-            return value, not torch.equal(torch.default_generator.get_state(), seeded)
+            return of(op).init(op, list(shape), scale, self.ctx).to(self.dtype)
 
     def factor(self, op: Op) -> Scalar:
         """The op's fused multiplier: fixed, or derived times its base value (`Primitive.base_factor`)."""

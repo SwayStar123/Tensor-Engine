@@ -1457,6 +1457,20 @@ def test_a_per_class_scale_of_slice_views_stays_a_view_mapped_once():
         assert not isinstance(out, SliceView) and torch.equal(out, want)
 
 
+def test_a_slice_view_under_jvp_has_the_dense_tangent_and_a_tangent_operand_is_not_densified_silently():
+    """The tangent of a jvp over a view with a per-class scale equals the dense computation's; a pointwise map of a view
+    and a tensor carrying a tangent or grad raises instead of making a masked copy per slice."""
+    _, views, copies = _views(5, 3)
+    v, c = views[2][0], copies[2][0]
+    scale = torch.arange(1.0, 6.0, dtype=torch.float64).reshape(5, 1)
+    tangent = torch.randn(5, 3, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    out, tan = torch.func.jvp(lambda x: x * scale, (v,), (tangent,))
+    want, want_tan = torch.func.jvp(lambda x: x * scale, (c,), (tangent,))
+    assert torch.equal(out, want) and torch.equal(tan, want_tan)
+    with pytest.raises(TypeError, match="densify the view first"):
+        torch.mul(v, scale.clone().requires_grad_())
+
+
 def test_parities_of_many_slices_hash_apart():
     """One source's bit is 2^i, which an int hashes mod 2^61 - 1: slice parities would share 61 hashes and a term of
     K slices cost O(K^2) lookups (`Parity.__hash__` hashes the bits instead)."""

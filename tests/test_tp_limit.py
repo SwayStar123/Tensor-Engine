@@ -44,26 +44,60 @@ TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4
 TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 
 
-def test_each_init_is_drawn_once_and_is_random_exactly_where_another_seed_changes_it(monkeypatch):
-    """`LimitModel._init` draws each random parameter once (a vocabulary-sized table is not held twice); a start reads
-    as random (a parity source) exactly where a draw at another seed differs, else deterministic."""
+def _init_draws(monkeypatch, patches=()):
+    """The (parameter name, sign symmetric by its declared law) of every init draw of a `deep_transformer` limit, and
+    the model; ``patches`` are (primitive class, replacement init) pairs."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import sign_symmetric_draw
     g = deep_transformer()
     d = derive_for(g, ADAM, init_independent_of=("depth",))
     calls = []
     draw = LimitModel._draw
 
     def recorded(self, op, shape, scale, seed):
-        value, drawn = draw(self, op, shape, scale, seed)
-        calls.append((op.param.name, drawn, not torch.equal(value, draw(self, op, shape, scale, seed + 1)[0])))
-        return value, drawn
+        calls.append((op.param.name, sign_symmetric_draw(op), type(of(op))))
+        return draw(self, op, shape, scale, seed)
     monkeypatch.setattr(LimitModel, "_draw", recorded)
+    for cls, init in patches:
+        monkeypatch.setattr(cls, "init", init)
     model = LimitModel(g, d, parameterize(d, ADAM), ADAM, TF_BASE, {"stream": 1}, virtual=8)
-    counts = Counter(name for name, _, _ in calls)      # a deterministic start is confirmed by a second draw
+    return calls, model
+
+
+def test_each_init_is_drawn_once_and_is_a_parity_source_exactly_where_its_declared_law_is_random(monkeypatch):
+    """`LimitModel._init` draws each parameter once (a vocabulary-sized table is not held twice); it is a parity source
+    exactly where its declared law is a sign symmetric draw (`sign_symmetric_draw`), else deterministic."""
+    calls, model = _init_draws(monkeypatch)
+    counts = Counter(name for name, _, _ in calls)
     assert sorted(counts) == sorted(k.rsplit("__", 1)[0] for k, p in model.params.items() if isinstance(p, Node))
-    assert all(counts[name] == (1 if drawn else 2) for name, drawn, _ in calls)
-    assert {drawn for _, drawn, _ in calls} == {True, False}
-    assert all(drawn == differs for _, drawn, differs in calls), calls
-    assert all((f"{name}__0" in model.layout.sources) == drawn for name, drawn, _ in calls)
+    assert set(counts.values()) == {1}
+    assert {random for _, random, _ in calls} == {True, False}
+    assert all((f"{name}__0" in model.layout.sources) == random for name, random, _ in calls), calls
+
+
+def test_an_init_that_consumes_rng_but_declares_a_constant_start_is_not_a_parity_source(monkeypatch):
+    """A constant-param primitive whose initializer consumes the seeded stream and returns ones stays deterministic: the
+    start is decided by the declared law, not by RNG consumption."""
+    from tensor_engine.primitives import of
+    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and of(op).constant_param)
+    calls, model = _init_draws(monkeypatch, [(cls, lambda self, op, shape, scale, ctx: (torch.randn(shape), torch.ones(shape))[1] * scale)])
+    constant = {name for name, _, c in calls if c is cls}
+    assert constant and all(not random for name, random, _ in calls if name in constant)
+    assert Counter(name for name, _, _ in calls)[next(iter(constant))] == 1
+    assert not any(f"{name}__0" in model.layout.sources for name in constant)
+
+
+def test_an_init_on_another_generator_is_drawn_once_and_is_random_by_its_declared_law(monkeypatch):
+    """A random initializer that draws from its own generator (leaving the seeded stream alone) is a parity source,
+    drawn once."""
+    from tensor_engine.primitives import of
+    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and not of(op).constant_param)
+    other = torch.Generator().manual_seed(7)
+    calls, model = _init_draws(monkeypatch, [(cls, lambda self, op, shape, scale, ctx: torch.randn(shape, generator=other) * scale)])
+    own = [name for name, _, c in calls if c is cls]
+    counts = Counter(name for name, _, _ in calls)
+    assert own and all(counts[name] == 1 for name in own)
+    assert all(f"{name}__0" in model.layout.sources for name in own)
 
 
 @pytest.mark.parametrize("transpose", [False, True])
