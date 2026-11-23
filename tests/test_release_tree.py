@@ -149,6 +149,8 @@ class Rules:
     (b"see lib/b.md\n", 1), (b"see `b.md`\n", 1),  # a reference with no citation, by path or by its unique name
 ])
 def test_main_writes_the_cited_tree_only_without_blockers(readme, code, tmp_path, monkeypatch):
+    from tests import known_misses
+    monkeypatch.setattr(known_misses, "MISSES", tuple(m for m in known_misses.MISSES if not m.model))  # see below
     files = {"README.md": (0o644, readme), ".gitignore": (0o644, b"build/"), "tools/run.sh": (0o755, b"#!/bin/sh\n"),
              "internal/x.md": (0o644, b"private\n"), "lib/a.md": (0o644, b"# a\n"), "lib/b.md": (0o644, b"# b\n")}
     monkeypatch.setattr(release_tree, "private", lambda: Rules)
