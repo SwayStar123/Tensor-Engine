@@ -826,7 +826,7 @@ class _GroupedStack(nn.Module):
 
 # Finite-size allowance (`validate.off`): widths 32-128 through a 3x3 conv, a group norm and a pooled head, the pooled
 # map's subleading terms; and the seeds giving every check k se within it (`validate.off`'s power rule)
-GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 72
+GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 80
 
 
 @cache

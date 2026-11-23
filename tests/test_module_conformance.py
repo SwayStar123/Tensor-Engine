@@ -27,7 +27,7 @@ from tensor_engine.primitives.keymask import keymask, objective
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
-MODULE_SEEDS = 8
+MODULE_SEEDS = 10
 
 
 class BiaslessMLP(nn.Module):
@@ -576,10 +576,11 @@ def _projection_values(cls, name):
 
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    values, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    values, _, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
-    return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
+    per = len(captured) // len(values)      # per width: probe, step, the class probes (`_class_changes`), after
+    return traced, values, [(captured[i], captured[i + 1], captured[i + per - 1]) for i in range(0, len(captured), per)]
 
 
 def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():
@@ -614,7 +615,7 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     assert traced.layout_nodes == {shifted: "up"}
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
     derivation = derive(traced.graph)
-    values, _ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    values, _, _ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
@@ -722,11 +723,12 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
 
     monkeypatch.setattr(HeldSelection, "mask", spy)
     module_conformance(TopKAttention, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
-    assert len(draws) == 3 * 3                                      # probe, step, after for each of three ratios
+    passes = len(draws) // 3      # per ratio: probe, step, each class's own step and decay passes (`_class_changes`), after
+    assert len(draws) == 3 * passes and passes == 3 + 2 * 6         # six stepped classes, each with a decay
     moved = False
-    for probe, step, after in (draws[i:i + 3] for i in range(0, len(draws), 3)):
-        assert (step[0] == probe[0]).all() and (after[0] == probe[0]).all()
-        moved |= bool((step[1] != probe[0]).any() or (after[1] != probe[0]).any())
+    for probe, *held in (draws[i:i + passes] for i in range(0, len(draws), passes)):
+        assert all((later[0] == probe[0]).all() for later in held)
+        moved |= any(bool((later[1] != probe[0]).any()) for later in held)
     assert moved, "no selection moved: the test would not tell holding from redrawing"
 
 
