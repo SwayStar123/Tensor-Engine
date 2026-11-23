@@ -1390,14 +1390,21 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if counted:
+                            ratios_now, built = traced.ratios(scale), traced.built_sizes(model, scale)
+
+                            def size(dim):
+                                return built.get(dim.name, round(dim.base_size * dim.size.value(ratios_now)))
+
                             def input_values(t):
+                                if (node := traced.integer_inputs.get(t.name)) is not None:    # as its encoding runs
+                                    from .torch_ops import ENCODINGS
+                                    return [ENCODINGS[t.encoding].build(stepper.ids[n].long(), size(t.dims[0]))
+                                            for n in _recorded_nodes(stepper, t.name, base_positions[node])]
                                 position, role = _structural_position(traced, base_positions, t.name)
                                 return _recorded_values(stepper, t.name, position, role)
 
-                            ratios_now = traced.ratios(scale)
                             # traced modules tie no depth (`trace`), so no use's inputs coincide at init
-                            _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values,
-                                               lambda dim: round(dim.base_size * dim.size.value(ratios_now)),
+                            _verify_use_counts(d.graph, _expected_uses(counted, ratios_now), input_values, size,
                                                first=False)
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed

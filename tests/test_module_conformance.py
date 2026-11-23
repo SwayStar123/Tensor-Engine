@@ -390,6 +390,37 @@ def test_a_class_zero_at_init_has_its_decay_listed_unchecked_and_the_others_meas
     assert {c.name for c in result["width"] if c.quantity == "decay"} == {"up.weight", "down.weight"}
 
 
+class FlooredLM(nn.Module):
+    """Token embedding, a hidden width the builder floors (Llama's ``int(8 * width / 3)``), a head."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.emb, self.head = nn.Embedding(32, width), nn.Linear(width, 32, bias=False)
+        self.up = nn.Linear(width, int(8 * width / 3), bias=False)
+        self.down = nn.Linear(int(8 * width / 3), width, bias=False)
+
+    def forward(self, idx):
+        return self.head(self.down(torch.relu(self.up(self.emb(idx)))))
+
+
+def test_use_counts_read_an_embeddings_ids_and_a_floored_dim_at_their_built_sizes(monkeypatch):
+    """SOAP's counted uses are checked on the executed inputs: the embedding's ids as their one-hot encoding and the
+    down projection's floored input at its built size (341 at width 128, not 4 * 85); one count off fires."""
+    from tensor_engine import SOAP
+    from tensor_engine import validate
+    example = lambda model: (torch.randint(0, 32, (2, 8)),)  # noqa: E731
+    traced = trace(FlooredLM, example, (32, 64), {"idx": "BT"})
+    derivation = derive_for(traced.graph, SOAP)
+    rules = parameterize(derivation, SOAP)
+    assert {"emb.weight", "down.weight"} <= set(validate.counted_uses(derivation, SOAP, {}))
+    module_conformance(FlooredLM, example, traced, derivation, rules, SOAP, seeds=1)
+    expected = validate._expected_uses
+    monkeypatch.setattr(validate, "_expected_uses", lambda counted, ratios: {
+        name: count + (name == "emb.weight") for name, count in expected(counted, ratios).items()})
+    with pytest.raises(ValueError, match="emb.weight: use-count"):
+        module_conformance(FlooredLM, example, traced, derivation, rules, SOAP, seeds=1)
+
+
 class BiasedMLP(nn.Module):
     """Biased nn.Linear, nn.LayerNorm and F.linear: each lowers to its op then a bias, in one FX node."""
 

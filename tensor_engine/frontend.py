@@ -801,6 +801,11 @@ class Traced:
                     return None
         return built
 
+    def built_sizes(self, model: nn.Module, scale: Mapping[str, float]) -> dict[str, int]:
+        """Each parameter dim's size in ``model`` built at ``scale``, its builder's rounding included (`_built_sizes`)."""
+        built, _ = self._check_built_at(model, scale, frozenset())
+        return {dim: size for sizes in built.values() for dim, size in sizes.items()}
+
     def _check_built_at(self, model: nn.Module, scale: Mapping[str, float],
                         required: frozenset[str]) -> tuple[dict[str, dict[str, int]], dict[str, float]]:
         """Raise unless ``model`` is the traced model built at ``scale`` (graph parameters at their stored sizes, one
