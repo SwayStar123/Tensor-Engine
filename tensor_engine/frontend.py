@@ -2248,7 +2248,8 @@ def _piece_range(piece, record) -> tuple[fx.Node, int, int] | None:
     if len(items) > rank or not all(isinstance(item, slice) and item.step in (None, 1) for item in items):
         return None
     dim = node_argument(container, "dim", 1, 0) % rank
-    if any(item != slice(None) for k, item in enumerate(items) if k != dim) or len(items) <= dim:
+    if any(item != slice(None) for k, item in enumerate(items) if k != dim) or len(items) <= dim \
+            or not all(isinstance(e, (int, type(None))) for e in (items[dim].start, items[dim].stop)):
         return None
     start, stop, _ = items[dim].indices(record[container.name].shape[dim])
     return container, start, stop

@@ -2072,11 +2072,15 @@ class _Pieces(nn.Module):
             u, v = torch.cat([u, v], -1).split(self.width, -1)
         elif self.form == "slice":
             u, v = torch.cat([u, v], -1)[..., :self.width], torch.cat([u, v], dim=2)[:, :, self.width:]
+        elif self.form == "straddling":
+            u = torch.cat([u, v], -1)[..., self.width // 2:self.width // 2 + self.width]
         return self.c(u * v.mean(-1, keepdim=True))    # v's gradient averaged over its features
 
 
 @pytest.mark.parametrize("form", ["split", "slice"])
 def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
+    graphs = [trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph for f in (form, "straddling")]
+    assert [any(op.kind == "concat" for op in g.ops) for g in graphs] == [False, True]   # a straddling piece stays
     rules = [parameterize(derive_for(trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph, ADAM),
                           ADAM) for f in (form, "direct")]
     fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] for k, rule in r.items()}  # noqa: E731

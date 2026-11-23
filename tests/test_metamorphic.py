@@ -97,9 +97,10 @@ KNOWN = {
 
 # (case, rewrite) -> the coarse parameters whose fine images' rules differ, and the fine parameters an exact
 # rescaling moves (`Comparison.tied`, `.moved`); none elsewhere
-GAUGED = {("gpt_heads", "split_blocked3"): (("h.0.c_attn.bias", "h.0.c_attn.weight"),
-                                            ("h.0.c_attn.parts.2.bias", "h.0.c_attn.parts.2.weight", "h.0.c_proj.weight")),
-          **{(case, "split_blocked3"): (("h.0.c_attn.bias",), ()) for case in ("gpt", "gpt_tied")}}  # k's bias: no gradient
+GAUGED = {("gpt_heads", "split_blocked3"): (("h.0.c_attn.bias", "h.0.c_attn.weight"), (
+              "h.0.c_attn.parts.2.bias", "h.0.c_attn.parts.2.weight", "h.0.c_proj.weight")),     # v against c_proj
+          # k's bias slice: no gradient reaches it
+          **{(case, "split_blocked3"): (("h.0.c_attn.bias",), ()) for case in ("gpt", "gpt_tied")}}
 
 FAST = [(case, name) for case in ("mlp", "norm_mlp") for name in APPLIES[case]]
 SLOW = [(case, name) for case, names in APPLIES.items() for name in names if (case, name) not in FAST]

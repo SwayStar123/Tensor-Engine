@@ -643,22 +643,19 @@ def _shift(fine, coarse):
 
 @dataclass(frozen=True)
 class Comparison:
-    """The rules' ``mismatches`` across a rewrite. ``tied``: the coarse side's parameters whose fine images' rules
-    differ (one rule must serve their slices: its eps sits at the smallest slice's gradient, `parts.row_block_steps`,
-    so eps is not compared there, nor a slice no gradient reaches beyond its init); ``moved``: the fine side's parameters moved by an exact rescaling of the loss
-    (`rescaling.Rescalings.exact`), each rule compared as its counterpart's moved by it (`rescaling.moved_rule`)."""
+    """The rules' ``mismatches`` across a rewrite. ``tied``: coarse parameters whose fine images' rules differ (eps,
+    at the smallest slice's gradient by `parts.row_block_steps`, is not compared, nor a gradient-free slice's step).
+    ``moved``: fine parameters an exact rescaling of the loss moves (`rescaling.Rescalings.exact`)."""
     mismatches: tuple[Mismatch, ...]
     tied: tuple[str, ...] = ()
     moved: tuple[str, ...] = ()
 
 
 def compare(case: Case, name: str, reference=None) -> Comparison | None:
-    """The rules of ``case`` against those of its ``name`` rewrite parameter by parameter through `sources` (None: the
-    rewrite does not apply), each rendered by the same gauges, differences up to the loss's exact rescalings: the
-    coarser side's rules (a fused parameter's serving each slice) are mapped onto the finer side's parameters and moved
-    by the init std's shifts there when those form an exact rescaling of the finer graph; under another gauge than
-    `MultiplierFree` a moved parameter's scales are not compared (`moved_rule` renders the multiplier-free one). Roles
-    are compared between one-to-one parameters."""
+    """``case``'s rules against its ``name`` rewrite's, parameter by parameter through `sources` (None: the rewrite
+    does not apply), under the same gauges. The coarser side's rules map onto the finer side's parameters, moved by
+    their init std shifts where those are an exact rescaling (`rescaling.moved_rule`); under gauges other than
+    `MultiplierFree` a moved parameter's scales are not compared. Roles compare between one-to-one parameters."""
     rewrite = copy.copy(REWRITES[name])
     if isinstance(rewrite, Planned):
         rewrite.only = _in_every_build(case, rewrite)
