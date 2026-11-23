@@ -1071,8 +1071,9 @@ class _ModuleRecorder(torch.fx.Interpreter):
     to the fused op in float64 at each pass, and their intermediates are retained under ``(node, role)``.
     ``keep_values``: every node's value stays in ``env`` (`rerun`)."""
 
-    def __init__(self, model, inputs, stacks, reference_positions=frozenset(), keep_values=False):
+    def __init__(self, model, inputs, traced, reference_positions=frozenset(), keep_values=False):
         super().__init__(_symbolic_trace(model, inputs), garbage_collect_values=not keep_values)
+        stacks = traced.stack_outside
         self.reference_positions = reference_positions
         self.values = {}
         self.ids = {}
@@ -1084,7 +1085,8 @@ class _ModuleRecorder(torch.fx.Interpreter):
             if (found := node_block(node, stacks)) is not None and found[1] not in self.blocks[found[0]]:
                 self.blocks[found[0]].append(found[1])
         try:
-            self.stream_inputs = stream_inputs(self.module.graph.nodes, lambda n: node_block(n, stacks), {})
+            self.stream_inputs = stream_inputs(self.module.graph.nodes, lambda n: node_block(n, stacks),
+                                               traced.stream_carried)
         except FrontendError as exc:
             raise UnsupportedMeasurementError(str(exc)) from exc
 
@@ -1328,7 +1330,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
                                                  device, init_law)
                     traced.hold_modes(model.eval())
-                    recorder = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
+                    recorder = _ModuleRecorder(model, inputs, traced, reference_positions)
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
                     batch, T = recorder.rows(roles_at)
@@ -1352,7 +1354,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         opt.zero_grad()
                         held.rewind()
                         traced.hold_modes(model.train())
-                        stepper = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
+                        stepper = _ModuleRecorder(model, inputs, traced, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if counted:
@@ -1382,7 +1384,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     held.rewind()
                     traced.hold_modes(model.eval())
                     with torch.no_grad():
-                        after = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
+                        after = _ModuleRecorder(model, inputs, traced, reference_positions)
                         after.run(*inputs)
                     for name, (position, role) in positions.items():
                         xs = _recorded_values(after, name, position, role)
@@ -1845,7 +1847,7 @@ class UserModule:
                                for x in inputs)
             multipliers = dict(_MULTIPLIERS)
             self.traced.hold_modes(model.eval())
-            recorder = _ModuleRecorder(model, inputs, self.traced.stack_outside, keep_values=backward)
+            recorder = _ModuleRecorder(model, inputs, self.traced, keep_values=backward)
             with torch.set_grad_enabled(backward):
                 recorder.run(*inputs)
             if backward:

@@ -389,7 +389,7 @@ def test_the_recorded_stream_is_each_blocks_input(depth):
     build, example, traced, _ = _pre_norm_stack("rms_small_multiplier")
     model = build(32, depth)
     inputs = example(model)
-    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
+    recorder = _ModuleRecorder(model, inputs, traced)
     recorder.run(*inputs)
     entering = []
     for block in model.blocks:

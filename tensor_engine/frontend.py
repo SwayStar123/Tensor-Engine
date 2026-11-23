@@ -641,6 +641,8 @@ class Traced:
     stack_outside: dict[str, frozenset[str]] = field(default_factory=dict)
     stack_members: dict[str, tuple[str, ...]] = field(default_factory=dict)  # container -> blocks in execution order
     stack_blocks: dict[str, str] = field(default_factory=dict)   # stack container -> the traced block's name
+    # stack container -> where a deeper build's blocks carry its stream in a recorded module (`stream_positions`)
+    stream_carried: dict[str, tuple] = field(default_factory=dict)
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
@@ -1218,15 +1220,18 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         gms.append(gm)
         records.append(record)
         exact_records.append(_exact_record(gm, inputs))
-    carried = {}
+    carried, recorded = {}, {}     # in the canonical forms the builder reads, and in a recorded module's FX graph
     for a in dict.fromkeys(found.values()):
         with _fixed_rng(3):
-            deeper, _ = _canonical_trace(built[a], example(built[a]), use_export)
+            inputs = example(built[a])
+        deeper, _ = _canonical_trace(built[a], inputs, use_export)
         carried |= stream_positions(deeper.graph.nodes, lambda n: node_block(n, outside))
+        recorded |= stream_positions(_symbolic_trace(built[a], inputs).graph.nodes, lambda n: node_block(n, outside))
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks,
                        outside, _rotary_candidates(gms, models, exact_records),
                        dict(redraw.named_parameters(remove_duplicate=False)), carried, pretrained)
     builder.result.build_axes = tuple(base)
+    builder.result.stream_carried = recorded
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
     builder.run()
@@ -2726,7 +2731,7 @@ def stream_positions(nodes, block_of: Callable) -> dict[str, tuple[tuple, frozen
         keys = [key for key in blocks if key[0] == prefix]
         signatures = {_signature(blocks[key]) for key in keys}
         if len(signatures) > 1:
-            raise FrontendError(f"stack {prefix!r}: its blocks execute different node structures")
+            raise FrontendError(f"stack {prefix!r}: its blocks execute different node structures (in a deeper build)")
         earlier, positions = set(), set()
         for key in keys:
             positions.update(at for at, a in _candidates(blocks[key], key, block_of).items() if _reads(a, earlier))

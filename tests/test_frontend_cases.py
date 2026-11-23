@@ -4,7 +4,7 @@ import pytest
 
 from tensor_engine import ADAM, derive_for, parameterize, solve, trace
 from tensor_engine.claims import solver_certificates
-from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
+from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _canonical_trace, node_block, stack_stream, stream_inputs, stream_positions
 from tensor_engine.exponents import mono_min
 from tensor_engine.parts import below_maximum, sliced, slices_of
@@ -77,17 +77,15 @@ def test_where_blocks_of_another_structure_carry_the_stream_does_not_apply():
         stream_inputs(nodes(Carried(32, 1)), block_of, carried)
 
 
-def test_measuring_a_users_stack_reads_its_stream_where_its_blocks_carry_it():
-    """On the user's module the blocks themselves show the carried value; one block cannot, and two candidates are
-    refused as a measurement."""
-    model = Carried(32, 2)
-    recorder = _ModuleRecorder(model, carried_example(model), {"blocks": frozenset()})
-    first, second = recorder.stream_inputs[("blocks", "0")], recorder.stream_inputs[("blocks", "1")]
-    assert (first.name, block_of(second), [block_of(user) for user in second.users]) == (
-        "embed", ("blocks", "0"), [("blocks", "1")])
-    single = Carried(32, 1)
-    with pytest.raises(UnsupportedMeasurementError, match="no deeper build shows"):
-        _ModuleRecorder(single, carried_example(single), {"blocks": frozenset()})
+def test_measuring_a_users_stack_reads_its_stream_where_a_deeper_build_carries_it():
+    """The recorder of the user's module places its stream where the trace's deeper build carries it: at the base
+    depth, whose one block cannot show it, as at a deeper one, whose blocks also show it themselves."""
+    traced = trace(Carried, carried_example, None, {"idx": "BT"}, axes=AXES)
+    for depth in (1, 2):
+        model = Carried(32, depth)
+        found = _ModuleRecorder(model, carried_example(model), traced).stream_inputs
+        assert found[("blocks", "0")].name == "embed"
+        assert all([block_of(user) for user in found[key].users] == [key] for key in found)
 
 
 def test_a_product_of_two_broadcasting_operands_is_the_product_of_their_expansions():
