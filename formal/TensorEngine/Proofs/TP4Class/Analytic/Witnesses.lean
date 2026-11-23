@@ -1,5 +1,8 @@
 import Batteries.Tactic.OpenPrivate
 import TensorEngine.Proofs.TP4Class.Analytic.FirstStep
+import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.Programs.Training.Law
+import TensorEngine.Proofs.Programs.Initial.Limit
 import TensorEngine.Soundness.Vec
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
 import Mathlib.Analysis.Calculus.TangentCone.Real
@@ -340,6 +343,695 @@ private theorem lag_coefficient_pos (p : AbcParam (k + 1)) (test : LagTest k)
     | pre => exact mul_pos zero_lt_two (hsum _ _ (hV _) (hR _))
     | post => exact mul_pos zero_lt_two (hsum _ _ (hR _) (hS _))
 
+open private derivativeMean derivativeMean_change weights_h_succ from TensorEngine.Proofs.TP4Class.Analytic.Program
+
+/-- Pull a test through the activation along the segment between the two preactivations. -/
+private def lagPull {n : ℕ} (v w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d)
+    (l : Layer k) (b : Fin n → ℝ) (i : Fin n) : ℝ :=
+  b i * derivativeMean φ (v.h φ ξ l i) (w.h φ ξ l i)
+
+/-- The divided difference gives an exact adjoint identity at both coincident and distinct rows. -/
+private theorem lag_pull_gram {n : ℕ} (v w : Weights k d n) {φ : ℝ → ℝ} (hφ : Smooth φ)
+    (ξ : Input d) (l : Layer k) (b : Fin n → ℝ) :
+    Training.gram b (w.x φ ξ l - v.x φ ξ l) =
+      Training.gram (lagPull v w φ ξ l b) (w.h φ ξ l - v.h φ ξ l) := by
+  unfold Training.gram
+  apply congrArg (fun s : ℝ => s / n)
+  refine Finset.sum_congr rfl fun i _ => ?_
+  simp only [Pi.sub_apply, Weights.x, lagPull, derivativeMean_change hφ]
+  ring
+
+/-- Each source acts on the trained input, while the initial transpose transports the test. -/
+private theorem lag_hidden_pair {n : ℕ} (v w : Weights k d n) {φ : ℝ → ℝ} (hφ : Smooth φ)
+    (ξ : Input d) (l : Fin k) (b : Fin n → ℝ) :
+    Training.gram b (w.h φ ξ l.succ - v.h φ ξ l.succ) =
+      Training.gram b (hiddenUpdate v w φ ξ l.succ) +
+      Training.gram (lagPull v w φ ξ l.castSucc (Ops.linearT 1 (v.hidden l) b))
+        (w.h φ ξ l.castSucc - v.h φ ξ l.castSucc) := by
+  let dx := w.x φ ξ l.castSucc - v.x φ ξ l.castSucc
+  have hrow : w.h φ ξ l.succ - v.h φ ξ l.succ =
+      hiddenUpdate v w φ ξ l.succ + Ops.linear 1 (v.hidden l) dx := by
+    funext i
+    simp only [weights_h_succ, hiddenUpdate, Fin.cases_succ, Pi.sub_apply, Pi.add_apply, dx,
+      Ops.linear_apply, mul_one, sub_mul, mul_sub, Finset.sum_sub_distrib]
+    ring
+  rw [hrow, ← lag_pull_gram v w hφ]
+  unfold Training.gram
+  simp only [Pi.add_apply, mul_add, Finset.sum_add_distrib, add_div]
+  rw [linear_adjoint 1 (v.hidden l) b dx]
+
+/-- Separate the contribution from each weight block to a preactivation test at layer j. -/
+private def lagBlockPair {n : ℕ} (v w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d)
+    (j : Layer k) : (Fin n → ℝ) → Layer k → ℝ :=
+  Fin.induction (motive := fun _ => (Fin n → ℝ) → Layer k → ℝ)
+    (fun b i => if i = 0 then Training.gram b (hiddenUpdate v w φ ξ 0) else 0)
+    (fun l prev b i =>
+      (if i = l.succ then Training.gram b (hiddenUpdate v w φ ξ l.succ) else 0) +
+      prev (lagPull v w φ ξ l.castSucc (Ops.linearT 1 (v.hidden l) b)) i) j
+
+/-- At the input there is no incoming feature displacement. -/
+private theorem lag_input_change {n : ℕ} (v w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d) :
+    w.h φ ξ 0 - v.h φ ξ 0 = hiddenUpdate v w φ ξ 0 := by
+  funext i
+  simp only [Weights.h, Fin.induction_zero, hiddenUpdate, Fin.cases_zero, Training.hid,
+    Ops.linear_apply, Pi.sub_apply, sub_mul, Finset.sum_sub_distrib] <;> ring
+
+/-- The finite sum of block pairings is the full preactivation change on the same draw. -/
+private theorem lag_block_sum {n : ℕ} (v w : Weights k d n) {φ : ℝ → ℝ} (hφ : Smooth φ)
+    (ξ : Input d) (j : Layer k) (b : Fin n → ℝ) :
+    Training.gram b (w.h φ ξ j - v.h φ ξ j) = ∑ i, lagBlockPair v w φ ξ j b i := by
+  induction j using Fin.induction generalizing b with
+  | zero =>
+    rw [lag_input_change]
+    simp [lagBlockPair]
+  | succ l ih =>
+    rw [lag_hidden_pair v w hφ ξ l b, ih]
+    simp [lagBlockPair, Finset.sum_add_distrib]
+
+/-- A block above the tested layer makes no contribution at any width or probe rate. -/
+private theorem lag_block_above {n : ℕ} (v w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d)
+    (j i : Layer k) (hji : j < i) (b : Fin n → ℝ) : lagBlockPair v w φ ξ j b i = 0 := by
+  induction j using Fin.induction generalizing b with
+  | zero => simp [lagBlockPair, hji.ne']
+  | succ l ih =>
+    have hprev : l.castSucc < i := (show l.castSucc < l.succ from Nat.lt_succ_self _).trans hji
+    simp only [lagBlockPair, Fin.induction_succ, if_neg hji.ne', zero_add]
+    apply ih <;> assumption
+
+/-- The terminal test for a diagonal uses the sum of the two rows, and the overlap uses the frozen row. -/
+private def lagSeed {n : ℕ} (v w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d) :
+    LagTest k → Fin n → ℝ
+  | .diagonal l .pre => w.h φ ξ l + v.h φ ξ l
+  | .diagonal l .post => lagPull v w φ ξ l (w.x φ ξ l + v.x φ ξ l)
+  | .overlap => lagPull v w φ ξ (Fin.last k) (v.x φ ξ (Fin.last k))
+
+/-- Evaluate the block pairing on the two executed states of the lag probe. -/
+private def lagBlockChange (N : Network k d) (ξ : Input d) (a : ℝ) (test : LagTest k)
+    (i : Layer k) : Statistic k d := fun _ z =>
+  let v := initWeights N.param z
+  let w := state N (probe ξ a) 2 z
+  lagBlockPair v w N.act ξ test.layer (lagSeed v w N.act ξ test) i
+
+/-- Polarize the executed observable before transporting its test to earlier layers. -/
+private theorem lag_change_seed (N : Network k d) (hφ : Smooth N.act) (ξ : Input d)
+    (a : ℝ) (test : LagTest k) {n : ℕ} (z : Draw k d n) :
+    let v := initWeights N.param z
+    let w := state N (probe ξ a) 2 z
+    lagChange N ξ a test 2 n z = Training.gram (lagSeed v w N.act ξ test)
+      (w.h N.act ξ test.layer - v.h N.act ξ test.layer) := by
+  intro v w
+  have hdiag (x y : Fin n → ℝ) :
+      Training.gram x x - Training.gram y y = Training.gram (x + y) (x - y) := by
+    unfold Training.gram
+    rw [← sub_div, ← Finset.sum_sub_distrib]
+    apply congrArg (fun s : ℝ => s / n)
+    refine Finset.sum_congr rfl fun i _ => ?_
+    simp only [Pi.sub_apply, Pi.add_apply]
+    ring
+  cases test with
+  | overlap => exact lag_pull_gram v w hφ ξ _ _
+  | diagonal l kind =>
+    cases kind with
+    | pre => exact hdiag _ _
+    | post => exact (hdiag _ _).trans (lag_pull_gram v w hφ ξ l _)
+
+/-- The secant adjoints decompose all three executed step-two tests exactly. -/
+private theorem lag_change_sum (N : Network k d) (hφ : Smooth N.act) (ξ : Input d)
+    (a : ℝ) (test : LagTest k) {n : ℕ} (z : Draw k d n) :
+    lagChange N ξ a test 2 n z = ∑ i, lagBlockChange N ξ a test i n z :=
+  (lag_change_seed N hφ ξ a test z).trans (lag_block_sum _ _ hφ _ _ _)
+
+open private encoded_register encoded_mul encoded_const encoded_gram_rows encoded_derivativeMean
+  encoded_hidden_transpose transpose_step_apply atLimit_unscale widthScale_ne
+  from TensorEngine.Proofs.TP4Class.Analytic.Program
+
+/-- Pairing against an encoded test retains the width power of the individual weight block. -/
+private theorem lag_source_limit (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) (ξ : Input d) (a : ℝ) (l : Layer k)
+    (b : Rows k d) (hb : EncodedRows N b) :
+    ∃ c, AtLimit (fun n z => Training.gram (b n z) (hiddenUpdate (initWeights N.param z)
+      (state N (probe ξ a) 2 z) N.act ξ l)) (if N.param.layerR l = 0 then c else 0) := by
+  let u := probe ξ a
+  let w (t : ℕ) {n : ℕ} (z : Draw k d n) := state N u t z
+  have enc (t : ℕ) := encode_stage N hφ hp u t
+  have he (i : Layer k) : 0 ≤ N.param.layerR i := hp.2.1.trans (Finset.inf'_le _ (Finset.mem_univ i))
+  cases l using Fin.cases with
+  | zero =>
+    have hr : prefixRate N.param 0 = N.param.layerR 0 := by
+      apply le_antisymm (Finset.inf'_le _ (Finset.mem_filter.mpr ⟨Finset.mem_univ _, le_rfl⟩))
+      apply (Finset.le_inf'_iff _ _).2
+      intro i hi
+      exact (congrArg N.param.layerR (le_antisymm (Fin.zero_le i) (Finset.mem_filter.mp hi).2)).le
+    have hδ := (enc 2).1.changeRow .pre 0 ξ
+    rw [hr] at hδ
+    obtain ⟨c, hc⟩ := represented_limit N hφ hp.1 hs _ (encode_row_gram N _ _ hb hδ)
+    refine ⟨c, atLimit_unscale (he 0) ?_⟩
+    filter_upwards [hc] with z hz
+    apply hz.congr
+    intro n
+    rw [normalized, ← lag_input_change]
+    simp only [change, vector, Training.gram, ← mul_div_assoc, ← Finset.sum_div] <;> ring
+  | succ j =>
+    let e := N.param.layerR j.succ
+    let m := min (N.param.initCost (Fin.last _)) (N.param.stepCost (Fin.last _))
+    let X (t : ℕ) : Rows k d := fun _ z => (w t z).x N.act ξ j.castSucc
+    let B (t : ℕ) : Rows k d := fun n z i => (w t z).back N.act ξ j.succ i / widthScale n m
+    let Y (t : ℕ) : Rows k d := fun n z i => (-a * X t n z i) * Training.gram (B t n z) (b n z)
+    have eX (t : ℕ) : EncodedRows N (X t) := (enc t).1.feature j.castSucc ξ
+    have eY (t : ℕ) : EncodedRows N (Y t) :=
+      encoded_mul N (encoded_mul N (encoded_const N (-a)) (eX t))
+        (encoded_gram_rows N ((enc t).2 j.succ ξ) hb)
+    obtain ⟨c, hc⟩ := represented_limit N hφ hp.1 hs _
+      (encode_row_gram N _ _ (encoded_add N (eY 0) (eY 1)) (eX 2))
+    refine ⟨c, atLimit_unscale (he j.succ) ?_⟩
+    filter_upwards [hc] with z hz
+    apply hz.congr'
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    let T (t : ℕ) := Ops.linearT 1 ((w t (z n)).hidden j) (b n (z n))
+    have hexp : N.param.stepCost j.succ.castSucc + m - 1 = e := by
+      simp [e, m, AbcParam.layerR, AbcParam.bodyCost, AbcParam.firstIndicator] <;> ring
+    have hstep (t : ℕ) (i : Fin n) :
+        T (t + 1) i = T t i + widthScale n e * Y t n (z n) i := by
+      have h := transpose_step_apply hn N.param (w t (z n)) N.act u t j (b n (z n)) i m
+      simp only [u, probe, deriv_id, mul_one, hexp] at h
+      change Ops.linearT 1 (((w t (z n)).step N.act u t).hidden j) (b n (z n)) i = _
+      rw [h]
+      dsimp only [T, Y, X, B]
+      ring
+    have hdiff (i : Fin n) : Ops.linearT 1 ((w 2 (z n)).hidden j - (w 0 (z n)).hidden j)
+        (b n (z n)) i = widthScale n e * (Y 0 n (z n) i + Y 1 n (z n) i) := by
+      calc
+        _ = T 2 i - T 0 i := by simp [T, Ops.linearT_apply, mul_sub, sub_mul, Finset.sum_sub_distrib]
+        _ = _ := by
+          rw [hstep 1, hstep 0]
+          ring
+    change Training.gram (fun i => Y 0 n (z n) i + Y 1 n (z n) i) (X 2 n (z n)) =
+      Training.gram (b n (z n)) (Ops.linear 1 ((w 2 (z n)).hidden j - (w 0 (z n)).hidden j)
+        (X 2 n (z n))) / widthScale n e
+    apply (eq_div_iff (widthScale_ne hn e)).2
+    unfold Training.gram
+    rw [linear_adjoint, div_mul_eq_mul_div, Finset.sum_mul]
+    apply congrArg (fun x : ℝ => x / n)
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [hdiff]
+    ring
+
+/-- At a fixed probe rate each block contraction has a deterministic limit on the original draws. -/
+private theorem lag_block_limits (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) (ξ : Input d) (a : ℝ) (test : LagTest k) :
+    ∀ i, ∃ c, AtLimit (lagBlockChange N ξ a test i) (if N.param.layerR i = 0 then c else 0) := by
+  let u := probe ξ a
+  let v {n : ℕ} (z : Draw k d n) := initWeights N.param z
+  let w {n : ℕ} (z : Draw k d n) := state N u 2 z
+  let old (l : Layer k) : Rows k d := fun _ z => (v z).h N.act ξ l
+  let newH (l : Layer k) : Rows k d := fun _ z => (w z).h N.act ξ l
+  let δ (l : Layer k) : Rows k d := fun n z => newH l n z - old l n z
+  have hf := (encode_stage N hφ hp u 2).1
+  have eold (l : Layer k) : EncodedRows N (old l) := encode_initial_vector N hφ hp.1 .pre l ξ
+  have eδ (l : Layer k) : EncodedRows N (δ l) := by
+    let r := prefixRate N.param l
+    have hr : 0 ≤ r := (Finset.le_inf'_iff _ _).2 fun i _ =>
+      hp.2.1.trans (Finset.inf'_le _ (Finset.mem_univ i))
+    apply encoded_congr N (encoded_mul N (hf.changeRow .pre l ξ) (encoded_register N (.scale r hr)))
+    exact fun n hn z i => div_mul_cancel₀ _ (widthScale_ne hn r)
+  have enew (l : Layer k) : EncodedRows N (newH l) := by
+    apply encoded_congr N (encoded_add N (eold l) (eδ l))
+    intro n _ z i
+    change old l n z i + (newH l n z i - old l n z i) = newH l n z i
+    ring
+  have epull (l : Layer k) {b : Rows k d} (hb : EncodedRows N b) :
+      EncodedRows N (fun n z => lagPull (v z) (w z) N.act ξ l (b n z)) :=
+    encoded_mul N hb (encoded_derivativeMean N hφ (eold l) (enew l))
+  have hpair (l : Layer k) (b : Rows k d) (hb : EncodedRows N b) (i : Layer k) :
+      ∃ c, AtLimit (fun n z => lagBlockPair (v z) (w z) N.act ξ l (b n z) i)
+        (if N.param.layerR i = 0 then c else 0) := by
+    induction l using Fin.induction generalizing b with
+    | zero =>
+      by_cases hi : i = 0
+      · subst i
+        simpa only [lagBlockPair, Fin.induction_zero, if_pos rfl] using lag_source_limit N hφ hp hs ξ a 0 b hb
+      · exact ⟨0, ae_of_all _ fun z => by simpa [lagBlockPair, hi] using
+          (tendsto_const_nhds : Tendsto (fun _ : ℕ => (0 : ℝ)) atTop (𝓝 0))⟩
+    | succ j ih =>
+      let back : Rows k d := fun n z =>
+        lagPull (v z) (w z) N.act ξ j.castSucc (Ops.linearT 1 ((v z).hidden j) (b n z))
+      have eb : EncodedRows N back :=
+        epull j.castSucc (encoded_hidden_transpose N hp u j hb 0 (fun t ht => (Nat.not_lt_zero t ht).elim))
+      by_cases hi : i = j.succ
+      · subst i
+        obtain ⟨c, hc⟩ := lag_source_limit N hφ hp hs ξ a j.succ b hb
+        refine ⟨c, hc.mono fun z hz => hz.congr fun n => ?_⟩
+        change Training.gram _ _ = (if j.succ = j.succ then _ else 0) +
+          lagBlockPair (v (z n)) (w (z n)) N.act ξ j.castSucc (back n (z n)) j.succ
+        rw [if_pos rfl, lag_block_above _ _ _ _ _ _ (show j.castSucc < j.succ from Nat.lt_succ_self _) _, add_zero]
+      · obtain ⟨c, hc⟩ := ih back eb
+        refine ⟨c, hc.mono fun z hz => hz.congr fun n => ?_⟩
+        simp only [lagBlockPair, Fin.induction_succ, if_neg hi, zero_add, back]
+  have eseed : EncodedRows N (fun _ z => lagSeed (v z) (w z) N.act ξ test) := by
+    cases test with
+    | overlap => exact epull _ (encode_initial_vector N hφ hp.1 .post _ ξ)
+    | diagonal l kind =>
+      cases kind with
+      | pre => exact encoded_add N (enew l) (eold l)
+      | post => exact epull l (encoded_add N (hf.feature l ξ) (encode_initial_vector N hφ hp.1 .post l ξ))
+  exact hpair test.layer _ eseed
+
+/-- Summing blockwise rate limits only requires a common draw at each fixed positive rate. -/
+private theorem lag_sum_variations (N : Network k d) (hφ : Smooth N.act) (ξ : Input d)
+    (test : LagTest k) (F : ℝ → ℝ) (hF : ∀ a, AtLimit (lagChange N ξ a test 2) (F a))
+    (G : Layer k → ℝ → ℝ) (hG : ∀ i a, AtLimit (lagBlockChange N ξ a test i) (G i a))
+    (D : Layer k → ℝ)
+    (hD : ∀ i, Tendsto (fun a => G i a / a ^ 2) (𝓝[>] 0) (𝓝 (D i))) :
+    Tendsto (fun a => F a / a ^ 2) (𝓝[>] 0) (𝓝 (∑ i, D i)) := by
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  have he (a : ℝ) : F a = ∑ i, G i a := by
+    have hb : ∀ᵐ z ∂widthLaw k d, ∀ i, Tendsto
+        (fun n => lagBlockChange N ξ a test i n (z n)) atTop (𝓝 (G i a)) :=
+      ae_all_iff.2 (fun i => hG i a)
+    obtain ⟨z, hf, hz⟩ := (Eventually.and (hF a) hb).exists
+    apply tendsto_nhds_unique hf
+    exact (tendsto_finsetSum Finset.univ fun i _ => hz i).congr
+      fun n => (lag_change_sum N hφ ξ a test (z n)).symm
+  apply (tendsto_finsetSum Finset.univ fun i _ => hD i).congr
+  intro a
+  rw [he a, Finset.sum_div]
+
+/-- Propagate a preactivation seed through the initial transposes, starting at its own layer. -/
+private def lagFrozenBack {n : ℕ} (w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d)
+    (j : Layer k) (seed : Fin n → ℝ) (l : Layer k) : Fin n → ℝ :=
+  Fin.reverseInduction (motive := fun _ => Fin n → ℝ) (if j = Fin.last k then seed else 0)
+    (fun t next => if j = t.castSucc then seed else fun i =>
+      Ops.linearT 1 (w.hidden t) next i * deriv φ (w.h φ ξ t.castSucc i)) l
+
+/-- The preactivation gradient of a frozen overlap or half diagonal at initialization. -/
+private def lagFrozenSeed {n : ℕ} (w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d)
+    (test : LagTest k) (i : Fin n) : ℝ :=
+  match test with
+  | .diagonal l .pre => w.h φ ξ l i
+  | _ => w.x φ ξ test.layer i * deriv φ (w.h φ ξ test.layer i)
+
+open private encoded_map from TensorEngine.Proofs.TP4Class.Analytic.Program
+
+/-- Both frozen adjoints use the same initial matrices and have a joint Gram limit at each layer. -/
+private theorem lag_frozen_pair_limits (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) (ξ : Input d) (test : LagTest k) :
+    let B (t : LagTest k) (l : Layer k) : Rows k d := fun _ z =>
+      let w := initWeights N.param z
+      lagFrozenBack w N.act ξ t.layer (lagFrozenSeed w N.act ξ t) l
+    ∃ M : Layer k → ℝ, ∀ l, AtLimit (fun n z => Training.gram (B .overlap l n z) (B test l n z)) (M l) := by
+  intro B
+  let w {n : ℕ} (z : Draw k d n) := initWeights N.param z
+  have hd (l : Layer k) : EncodedRows N (fun _ z i => deriv N.act ((w z).h N.act ξ l i)) :=
+    encoded_map N (encode_initial_vector N hφ hp.1 .pre l ξ) (deriv N.act) (hφ.2 _ (by simp))
+  have hpost (l : Layer k) := encoded_mul N (encode_initial_vector N hφ hp.1 .post l ξ) (hd l)
+  have eB (t : LagTest k) (l : Layer k) : EncodedRows N (B t l) := by
+    let y : Rows k d := fun _ z => lagFrozenSeed (w z) N.act ξ t
+    have hy : EncodedRows N y := by
+      cases t with
+      | overlap => exact hpost _
+      | diagonal j kind =>
+        cases kind with
+        | pre => exact encode_initial_vector N hφ hp.1 .pre j ξ
+        | post => exact hpost j
+    induction l using Fin.reverseInduction with
+    | last =>
+      by_cases hj : t.layer = Fin.last k
+      · simpa only [B, lagFrozenBack, Fin.reverseInduction_last, if_pos hj, y, w] using hy
+      · simpa only [B, lagFrozenBack, Fin.reverseInduction_last, if_neg hj] using encoded_const N 0
+    | cast j ih =>
+      by_cases hj : t.layer = j.castSucc
+      · simpa only [B, lagFrozenBack, Fin.reverseInduction_castSucc, if_pos hj, y, w] using hy
+      · have ht := encoded_hidden_transpose N hp (probe ξ 0) j ih 0 (fun s h => (Nat.not_lt_zero s h).elim)
+        simpa only [B, lagFrozenBack, Fin.reverseInduction_castSucc, if_neg hj, w] using
+          encoded_mul N ht (hd j.castSucc)
+  choose M hM using fun l => represented_limit N hφ hp.1 hs _
+    (encode_row_gram N _ _ (eB .overlap l) (eB test l))
+  exact ⟨M, hM⟩
+
+/-- Unroll the mixed Gram recursion from its terminal seed, keeping the radial shift at each transpose. -/
+private theorem lag_crossGram_of_regression (V R A S M : Layer k → ℝ) (j : Layer k) (radial terminal : ℝ)
+    (hterminal : M j = (∏ t ∈ Finset.Ioi j, R t / V t) * terminal)
+    (hstep : ∀ l : Fin k, l.castSucc < j →
+      M l.castSucc = A l.castSucc * M l.succ +
+        (∏ t ∈ Finset.Ioi l.castSucc, R t / V t) *
+          (radial / V j * ∏ t ∈ Finset.Ioo l.castSucc j, R t / V t) * S l.castSucc)
+    (i : Layer k) (hij : i ≤ j) : M i = lagCrossGram V R A S i j radial terminal := by
+  let P (u w : Layer k) := ∏ t ∈ Finset.Ico u w, A t
+  let E := (∏ t ∈ Finset.Ioi j, R t / V t) * terminal
+  let U (u : Layer k) := (∏ t ∈ Finset.Ioi u, R t / V t) *
+    (radial / V j * ∏ t ∈ Finset.Ioo u j, R t / V t) * S u
+  have closed (u : Layer k) : lagCrossGram V R A S u j radial terminal =
+      P u j * E + ∑ t ∈ Finset.Ico u j, P u t * U t := by
+    simp only [lagCrossGram, P, E, U, mul_assoc]
+  have hatj : M j = lagCrossGram V R A S j j radial terminal := by
+    rw [closed, hterminal]
+    simp [P, E]
+  have splitIco (l : Fin k) (u : Layer k) (hu : l.castSucc < u) :
+      Finset.Ico l.castSucc u = insert l.castSucc (Finset.Ico l.succ u) := by
+    ext v
+    simp only [Finset.mem_Ico, Finset.mem_insert, Fin.ext_iff]
+    change (l.val ≤ v.val ∧ v.val < u.val) ↔ v.val = l.val ∨ (l.val + 1 ≤ v.val ∧ v.val < u.val)
+    change l.val < u.val at hu
+    omega
+  have outside (l : Fin k) (u : Layer k) : l.castSucc ∉ Finset.Ico l.succ u :=
+    fun h => (Nat.not_succ_le_self l.val) (Finset.mem_Ico.mp h).1
+  have hprod (l : Fin k) (u : Layer k) (hu : l.castSucc < u) :
+      P l.castSucc u = A l.castSucc * P l.succ u := by
+    simp only [P, splitIco l u hu, Finset.prod_insert (outside l u)]
+  induction i using Fin.reverseInduction with
+  | last =>
+    have h : Fin.last k = j := le_antisymm hij (Fin.le_last _)
+    rw [h]
+    exact hatj
+  | cast l ih =>
+    rcases hij.eq_or_lt with hj | hj
+    · rw [hj]
+      exact hatj
+    have hnext : l.succ ≤ j := Nat.succ_le_of_lt hj
+    have hsum : (∑ t ∈ Finset.Ico l.castSucc j, P l.castSucc t * U t) =
+        U l.castSucc + A l.castSucc * ∑ t ∈ Finset.Ico l.succ j, P l.succ t * U t := by
+      rw [splitIco l j hj, Finset.sum_insert (outside l j), Finset.mul_sum]
+      rw [show P l.castSucc l.castSucc = 1 by simp [P], one_mul]
+      congr 1
+      refine Finset.sum_congr rfl fun t ht => ?_
+      have hlt : l.castSucc < t := (Finset.mem_Ico.mp ht).1
+      rw [hprod l t hlt, mul_assoc]
+    calc M l.castSucc = A l.castSucc * M l.succ + U l.castSucc := hstep l hj
+      _ = _ := by
+        rw [ih hnext, closed l.succ, closed l.castSucc, hprod l j hj, hsum]
+        ring
+
+open private joint_reindex widthLaw_gaussianDraws derivativeMean_pl widthScale_factor widthScale_add
+  from TensorEngine.Proofs.TP4Class.Analytic.Program
+open private first_comp_pl PaperMap from TensorEngine.Proofs.TP4Class.Analytic.FirstStep
+
+open NoRank.Initial in
+/-- A scalar-parameter test of the initial Gaussian rows has a continuous population mean. -/
+private theorem lag_initial_row_family {r : ℕ}
+    (f : (Fin r → ℝ) → (Fin (d + 1) → ℝ) → ℝ) (hf : Joint f) :
+    Continuous (fun c => ∫ x, f c x ∂stdPi (d + 1)) ∧
+    ∀ (θ : ℕ → Fin r → ℝ) (c : Fin r → ℝ), Tendsto θ atTop (𝓝 c) →
+      AtLimit (k := 0) (d := d) (fun n z => (∑ i, f (θ n) (z.1 i)) / n) (∫ x, f c x ∂stdPi (d + 1)) := by
+  let P : Program 0 (d + 1) r := ⟨fun _ => none, fun _ => false, fun _ => 1,
+    fun _ _ _ => 0, fun _ _ _ => 0⟩
+  let o : Readout r (d + 1) 0 :=
+    .test (fun c x => f (c ∘ Fin.castAdd 1) (x ∘ Fin.castAdd 0))
+  have ho : o.Regular := joint_reindex hf _ _
+  have hi : ∀ j < 0, Joint (P.input j) := fun j hj => (Nat.not_lt_zero j hj).elim
+  have hψ : ∀ j ≤ 0, Joint (P.ψ j) := fun _ _ => (GenX.plx_const 0).pl
+  have hleft {m s : ℕ} (x : Fin m → ℝ) (y : Fin s → ℝ) :
+      Fin.append x y ∘ Fin.castAdd s = x := funext (Fin.append_left x y)
+  have hlim (c : Fin r → ℝ) : P.limit 0 1 o c = ∫ x, f c x ∂stdPi (d + 1) := by
+    have hrow (x : Fin (d + 1) → ℝ) : P.limitRow 0 1 0 c x ∘ Fin.castAdd 0 = x := by
+      funext j
+      change IV.zV _ _ _ _ _ _ _ _ x (Fin.castAdd 0 j) = _
+      rw [IV.zV_init]
+      simp [CFC.sqrt_one, Matrix.one_apply]
+    simp only [o, Program.limit, hleft, hrow]
+  constructor
+  · have hc := (iv_readout_uniform P 0 1 hi hψ o ho).1
+    rwa [show P.limit 0 1 o = _ from funext hlim] at hc
+  · intro θ c hθ
+    letI : IsProbabilityMeasure (widthLaw 0 d) := by
+      unfold widthLaw
+      infer_instance
+    have h := master_initial_ae P 0 1 hi (fun j hj => Or.inl (hψ j hj)) (widthLaw 0 d)
+      (fun n z => z n) (widthLaw_gaussianDraws 0 d) (fun n _ => θ n) c
+      (ae_of_all _ fun _ => hθ) o ho
+    simpa only [hlim, o, Program.eval, hleft, AtLimit] using h
+
+/-- At one live hidden layer the preactivation displacement divided by a² is a row function. -/
+private def lagOneDirection (φ : ℝ → ℝ) (Q b e h v : ℝ) : ℝ :=
+  let h₁ := h - b * Q * (e * v) * deriv φ h
+  Q * ((φ h - e * v) * deriv φ h₁ - e * v * deriv φ h)
+
+/-- The squared-rate quotient extends to b = e = 0 by the activation secant. -/
+private def lagOneTest (φ : ℝ → ℝ) (Q : ℝ) (test : LagTest 0) (b e h v : ℝ) : ℝ :=
+  let dh := lagOneDirection φ Q b e h v
+  let y := h + b * dh
+  let seed := match test with
+    | .diagonal _ .pre => y + h
+    | .diagonal _ .post => (φ y + φ h) * derivativeMean φ h y
+    | .overlap => φ h * derivativeMean φ h y
+  seed * dh
+
+open NoRank.Initial in
+/-- Both width-dependent scalars enter the one-layer row test jointly pseudo-Lipschitzly. -/
+private theorem lag_one_joint {φ : ℝ → ℝ} (hφ : Smooth φ) (ξ : Input d) (test : LagTest 0) :
+    Joint (fun (c : Fin 2 → ℝ) (r : Fin (d + 1) → ℝ) =>
+      lagOneTest φ (Training.gram ξ ξ) test (c 0) (c 1) (Training.hrow ξ r) (Training.vrow r)) := by
+  let Q := Training.gram ξ ξ
+  let B := fun u : Fin (2 + (d + 1)) → ℝ => u (Fin.castAdd (d + 1) (0 : Fin 2))
+  let E := fun u : Fin (2 + (d + 1)) → ℝ => u (Fin.castAdd (d + 1) (1 : Fin 2))
+  let H := fun u : Fin (2 + (d + 1)) → ℝ => Training.hrow ξ (u ∘ Fin.natAdd 2)
+  let V := fun u : Fin (2 + (d + 1)) → ℝ => u (Fin.natAdd 2 (Fin.last d))
+  have hH : GenX.Plx H := (GenX.plx_sum
+    (fun (j : Fin d) (u : Fin (2 + (d + 1)) → ℝ) => u (Fin.natAdd 2 j.castSucc) * ξ j)
+    (fun j : Fin d => (GenX.plx_coord _).mul (GenX.plx_const (ξ j)))).mul (GenX.plx_const (1 / Real.sqrt d))
+  have hB : GenX.Plx B := GenX.plx_coord _
+  have hEV : GenX.Plx (fun u => E u * V u) := (GenX.plx_coord _).mul (GenX.plx_coord _)
+  have hf := first_comp_pl hφ (g := φ) (by simp) hH
+  have hd := first_comp_pl hφ (g := deriv φ) (by simp) hH
+  have h₁ := hH.sub (((hB.mul (GenX.plx_const Q)).mul hEV).mul hd)
+  let dh := fun u => lagOneDirection φ Q (B u) (E u) (H u) (V u)
+  have hdh : GenX.Plx dh := (GenX.plx_const Q).mul
+    (((hf.sub hEV).mul (first_comp_pl hφ (g := deriv φ) (by simp) h₁)).sub (hEV.mul hd))
+  let Y := fun u => H u + B u * dh u
+  have hY : GenX.Plx Y := hH.add (hB.mul hdh)
+  obtain ⟨_, _, hD⟩ := (derivativeMean_pl hφ).pl
+  have coords (j : Fin 2) : GenX.Plx (fun u => if j = 0 then H u else Y u) := by
+    by_cases hj : j = 0
+    · simpa only [if_pos hj] using hH
+    · simpa only [if_neg hj] using hY
+  have hs : GenX.Plx (fun u => derivativeMean φ (H u) (Y u)) := by
+    simpa using LocPL.comp_pl hD (Θ := ℝ) (θ₀ := 0) (F := fun j _ u => if j = 0 then H u else Y u) coords
+  cases test with
+  | overlap => exact ((hf.mul hs).mul hdh).pl
+  | diagonal l kind =>
+    cases kind with
+    | pre => exact ((hY.add hH).mul hdh).pl
+    | post => exact ((((first_comp_pl hφ (g := φ) (by simp) hY).add hf).mul hs).mul hdh).pl
+
+/-- The input contraction in the executed one-layer step uses the normalized input Gram. -/
+private theorem lag_one_step_h {n : ℕ} (p : AbcParam 1) (φ : ℝ → ℝ) (ξ : Input d)
+    (a : ℝ) (t : ℕ) (w : Weights 0 d n) (i : Fin n) :
+    (w.step φ p (probe ξ a) t).h φ ξ 0 i = w.h φ ξ 0 i -
+      (a * widthScale n (p.stepCost 0)) * Training.gram ξ ξ * (w.readout i * deriv φ (w.h φ ξ 0 i)) := by
+  let m := a * widthScale n (p.stepCost 0)
+  have hb (i : Fin n) : w.back φ ξ 0 i = w.readout i * deriv φ (w.h φ ξ 0 i) := by
+    change w.back φ ξ (Fin.last 0) i = _
+    rw [Weights.back, Fin.reverseInduction_last]
+  have hin : (w.step φ p (probe ξ a) t).input =
+      Training.stepU φ (deriv φ) (fun _ => 1) 1 m w.input w.readout ξ := by
+    funext i j
+    simp only [Weights.step, probe, deriv_id, hb, Training.stepU, Training.gradU, Training.chi,
+      Fin.castSucc_zero, Weights.h, Fin.induction_zero, m, one_mul, mul_one] <;> ring
+  change Training.hid (w.step φ p (probe ξ a) t).input ξ i = _
+  rw [hin]
+  simpa only [Training.hidAfter, Training.chi, mul_one, Weights.h, Fin.induction_zero, m] using
+    Training.hidAfter_eq φ (deriv φ) (fun _ => 1) 1 m w.input w.readout ξ ξ i
+
+/-- Two executed steps give the row quotient with e equal to the residual readout scale divided by a. -/
+private theorem lag_one_eval (p : AbcParam 1) (hp : p.Pseudostable)
+    (hn : p.stepCost (Fin.last _) < p.initCost (Fin.last _)) (hl : p.layerR 0 = 0)
+    {φ : ℝ → ℝ} (hφ : Smooth φ) (ξ : Input d) (a : ℝ) (ha : a ≠ 0) (test : LagTest 0)
+    {n : ℕ} (hnw : 0 < n) (z : Draw 0 d n) :
+    let e := widthScale n (p.initCost (Fin.last _) - p.stepCost (Fin.last _)) / a
+    lagChange (model p d φ) ξ a test 2 n z = a ^ 2 *
+      ((∑ i, lagOneTest φ (Training.gram ξ ξ) test (a ^ 2) e (Training.hrow ξ (z.1 i)) (Training.vrow (z.1 i))) / n) := by
+  intro e
+  let s := p.initCost (Fin.last _)
+  let q := p.stepCost (Fin.last _)
+  let Q := Training.gram ξ ξ
+  let H := fun i => Training.hrow ξ (z.1 i)
+  let V := fun i => Training.vrow (z.1 i)
+  let b := a ^ 2
+  let Y := fun i => H i - b * Q * (e * V i) * deriv φ (H i)
+  let w := trajectory p φ (probe ξ a) z
+  have hinit : p.initCost 0 = 0 := by
+    simpa [AbcParam.firstIndicator] using hp.1.1 (0 : Layer 0)
+  have hq : p.stepCost 0 + q = 0 := by
+    have h := hl
+    simp [AbcParam.layerR, AbcParam.bodyCost, min_eq_right hn.le, AbcParam.firstIndicator] at h
+    dsimp only [q]
+    linarith
+  have hB : widthScale n (p.stepCost 0) * widthScale n q = 1 := by
+    rw [← widthScale_add hnw, hq]
+    simp [widthScale]
+  have hS : widthScale n (p.stepCost 0) * widthScale n s = a * e := by
+    rw [widthScale_factor hnw s q, ← mul_assoc, hB, one_mul]
+    dsimp only [e, s, q]
+    field_simp [ha] <;> ring
+  have h₀ (i : Fin n) : (w 0).h φ ξ 0 i = H i := by
+    simp only [w, trajectory, Weights.h, Fin.induction_zero, initWeights, hinit, widthScale,
+      neg_zero, Real.rpow_zero, one_mul, H, Training.hid_Ue]
+  have h₁ (i : Fin n) : (w 1).h φ ξ 0 i = Y i := by
+    change ((w 0).step φ p (probe ξ a) 0).h φ ξ 0 i = _
+    rw [lag_one_step_h, h₀]
+    change H i - (a * widthScale n (p.stepCost 0)) * Q *
+      ((widthScale n s * V i) * deriv φ (H i)) = _
+    dsimp only [Y, b]
+    linear_combination -a * Q * V i * deriv φ (H i) * hS
+  have hread (i : Fin n) : (w 1).readout i = widthScale n s * V i - a * widthScale n q * φ (H i) := by
+    change ((w 0).step φ p (probe ξ a) 0).readout i = _
+    simp only [Weights.step, probe, deriv_id, mul_one, Weights.x,
+      show Fin.last 0 = (0 : Layer 0) from rfl, h₀] <;> rfl
+  have h₂ (i : Fin n) : (w 2).h φ ξ 0 i = H i + b * lagOneDirection φ Q b e (H i) (V i) := by
+    change ((w 1).step φ p (probe ξ a) 1).h φ ξ 0 i = _
+    rw [lag_one_step_h, h₁, hread]
+    change Y i - (a * widthScale n (p.stepCost 0)) * Q *
+      ((widthScale n s * V i - a * widthScale n q * φ (H i)) * deriv φ (Y i)) =
+      H i + b * (Q * ((φ (H i) - e * V i) * deriv φ (Y i) - e * V i * deriv φ (H i)))
+    calc
+      _ = Y i - a * Q * ((widthScale n (p.stepCost 0) * widthScale n s) * V i -
+          a * (widthScale n (p.stepCost 0) * widthScale n q) * φ (H i)) * deriv φ (Y i) := by ring
+      _ = _ := by
+        rw [hS, hB]
+        dsimp only [Y, b]
+        ring
+  rw [lag_change_seed _ hφ, Training.gram, ← mul_div_assoc, Finset.mul_sum]
+  apply congrArg (fun x : ℝ => x / n)
+  refine Finset.sum_congr rfl fun i _ => ?_
+  have ht (l : Layer 0) : l = 0 := Subsingleton.elim _ _
+  change lagSeed (w 0) (w 2) φ ξ test i *
+    ((w 2).h φ ξ test.layer i - (w 0).h φ ξ test.layer i) =
+    b * lagOneTest φ Q test b e (H i) (V i)
+  cases test with
+  | overlap =>
+    simp only [lagSeed, LagTest.layer, ht (Fin.last 0), lagPull, Weights.x, h₀, h₂, lagOneTest]
+    ring
+  | diagonal l kind =>
+    cases kind <;>
+      simp only [lagSeed, LagTest.layer, ht l, Pi.add_apply, lagPull, Weights.x, h₀, h₂, lagOneTest] <;> ring
+
+/-- Gaussian reflection identifies the symmetrized radial test with the original moment. -/
+private theorem lag_radial_mean {φ : ℝ → ℝ} (hφ : Smooth φ) (q : ℝ) :
+    lagRadial φ q = Limits.gaussAvg (fun x => x * (φ x * deriv φ x)) q.toNNReal := by
+  let μ := gaussianReal 0 q.toNNReal
+  let J := fun x : ℝ => x * (φ x * deriv φ x)
+  obtain ⟨_, _, hf⟩ := hφ.2 φ (by simp)
+  obtain ⟨_, _, hd⟩ := hφ.2 (deriv φ) (by simp)
+  have hj := Programs.PseudoLipschitz.mul' (Programs.pseudoLipschitz_coord (0 : Fin 1))
+    (Programs.PseudoLipschitz.mul' hf hd)
+  have hm : Measurable J := (CLT.pseudoLipschitz_scalar_continuous (ψ := J) hj).measurable
+  have hI : Integrable J μ :=
+    Limits.integrable_of_growth hm (CLT.pseudoLipschitz_scalar_growth (ψ := J) hj) _
+  have hneg : MeasurePreserving (fun x : ℝ => -x) μ μ :=
+    ⟨measurable_neg, by simp [μ, gaussianReal_map_neg]⟩
+  have hJn : Integrable (fun x => J (-x)) μ := (hneg.integrable_comp hm.aestronglyMeasurable).2 hI
+  have hmap := integral_map hneg.measurable.aemeasurable (f := J) (μ := μ) hm.aestronglyMeasurable
+  rw [hneg.map_eq] at hmap
+  change (∫ x, (J x + J (-x)) / 2 ∂μ) = ∫ x, J x ∂μ
+  rw [integral_div, integral_add hI hJn, ← hmap]
+  ring
+
+/-- At the live one-layer face the endpoint integral is the coefficient of the requested test. -/
+private theorem lag_one_center {φ : ℝ → ℝ} (hφ : Smooth φ) (p : AbcParam 1)
+    (hl : p.layerR 0 = 0) (ξ : Input d) (test : LagTest 0) :
+    let V (i : Layer 0) := featureCov φ i.val ξ ξ
+    let R i := lagRadial φ (V i)
+    let A i := Limits.gaussAvg (fun x => deriv φ x ^ 2) (V i).toNNReal
+    let S i := Limits.gaussAvg (fun x => (φ x * deriv φ x) ^ 2) (V i).toNNReal
+    (∫ r, lagOneTest φ (Training.gram ξ ξ) test 0 0 (Training.hrow ξ r) (Training.vrow r)
+        ∂stdPi (d + 1)) = lagCoefficient p test V R A S := by
+  intro V R A S
+  let Q := Training.gram ξ ξ
+  let J := fun h : ℝ => h * (φ h * deriv φ h)
+  let T := fun h : ℝ => (φ h * deriv φ h) ^ 2
+  obtain ⟨_, _, hd⟩ := hφ.2 (deriv φ) (by simp)
+  have hdc : Continuous (deriv φ) := hd.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)
+  have mp : (stdPi (d + 1)).map (Training.hrow ξ) = gaussianReal 0 Q.toNNReal := by
+    change (stdPi (d + 1)).map (Training.hinit ξ ∘ fun r => Fin.init r) = _
+    have hm : Measurable (Training.hinit ξ) := by
+      unfold Training.hinit
+      fun_prop
+    rw [← Measure.map_map hm (Programs.measurable_init d), Programs.stdPi_map_init, Training.hinit_map]
+  have mean (f : ℝ → ℝ) (hf : Continuous f) :
+      (∫ r, f (Training.hrow ξ r) ∂stdPi (d + 1)) = Limits.gaussAvg f Q.toNNReal := by
+    rw [Limits.gaussAvg, ← mp, integral_map (Training.measurable_hrow ξ).aemeasurable hf.aestronglyMeasurable]
+  have hJ : (∫ r, J (Training.hrow ξ r) ∂stdPi (d + 1)) = R 0 :=
+    (mean J (continuous_id.mul (hφ.1.continuous.mul hdc))).trans (lag_radial_mean hφ Q).symm
+  have hT : (∫ r, T (Training.hrow ξ r) ∂stdPi (d + 1)) = S 0 :=
+    mean T ((hφ.1.continuous.mul hdc).pow 2)
+  have hgate (x : ℝ) : derivativeMean φ x x = deriv φ x := by
+    simp [derivativeMean, show ∀ t : ℝ, (1 - t) * x + t * x = x from fun _ => by ring]
+  have top : Finset.Ioi (0 : Layer 0) = ∅ := by
+    ext i
+    rw [Subsingleton.elim i 0]
+    simp
+  have pre (h v : ℝ) : lagOneTest φ Q (.diagonal 0 .pre) 0 0 h v = (2 * Q) * J h := by
+    simp only [lagOneTest, lagOneDirection, zero_mul, sub_zero, add_zero, hgate, J]
+    ring
+  have post (h v : ℝ) : lagOneTest φ Q (.diagonal 0 .post) 0 0 h v = (2 * Q) * T h := by
+    simp only [lagOneTest, lagOneDirection, zero_mul, sub_zero, add_zero, hgate, T]
+    ring
+  have ov (h v : ℝ) : lagOneTest φ Q .overlap 0 0 h v = Q * T h := by
+    simp only [lagOneTest, lagOneDirection, zero_mul, sub_zero, add_zero, hgate, T]
+    ring
+  change (∫ r, lagOneTest φ Q test 0 0 (Training.hrow ξ r) (Training.vrow r) ∂stdPi (d + 1)) = _
+  cases test with
+  | overlap =>
+    simp only [ov, integral_const_mul, hT]
+    simp [lagCoefficient, LagTest.layer, lagCrossGram, show Fin.last 0 = (0 : Layer 0) from rfl,
+      Finset.sum_filter, Fin.sum_univ_one, hl, top, show V 0 = Q from rfl]
+  | diagonal l kind =>
+    have he : l = 0 := Subsingleton.elim _ _
+    subst l
+    cases kind <;>
+      simp [pre, post, integral_const_mul, hJ, hT, lagCoefficient, LagTest.layer, lagCrossGram,
+        Finset.sum_filter, Fin.sum_univ_one, hl, top, show V 0 = Q from rfl] <;> ring
+
+/-- At one hidden layer the Gaussian row law and the two-step scaling give the full rate limit. -/
+private theorem lag_one_variation (p : AbcParam 1) (hp : p.Pseudostable)
+    (hn : p.stepCost (Fin.last _) < p.initCost (Fin.last _)) (hl : p.layerR 0 = 0)
+    {φ : ℝ → ℝ} (hφ : Smooth φ) (ξ : Input d) (test : LagTest 0) (F : ℝ → ℝ)
+    (hF : ∀ a, AtLimit (lagChange (model p d φ) ξ a test 2) (F a)) :
+    let V (i : Layer 0) := featureCov φ i.val ξ ξ
+    let R i := lagRadial φ (V i)
+    let A i := Limits.gaussAvg (fun x => deriv φ x ^ 2) (V i).toNNReal
+    let S i := Limits.gaussAvg (fun x => (φ x * deriv φ x) ^ 2) (V i).toNNReal
+    Tendsto (fun a => F a / a ^ 2) (𝓝[>] 0) (𝓝 (lagCoefficient p test V R A S)) := by
+  intro V R A S
+  let f (c : Fin 2 → ℝ) (r : Fin (d + 1) → ℝ) :=
+    lagOneTest φ (Training.gram ξ ξ) test (c 0) (c 1) (Training.hrow ξ r) (Training.vrow r)
+  let L (c : Fin 2 → ℝ) := ∫ r, f c r ∂stdPi (d + 1)
+  obtain ⟨hc, hwidth⟩ := lag_initial_row_family f (lag_one_joint hφ ξ test)
+  let e := p.initCost (Fin.last _) - p.stepCost (Fin.last _)
+  have hscale : Tendsto (fun n => widthScale n e) atTop (𝓝 0) :=
+    (tendsto_rpow_neg_atTop (sub_pos.mpr hn)).comp tendsto_natCast_atTop_atTop
+  letI : IsProbabilityMeasure (widthLaw 0 d) := by
+    unfold widthLaw
+    infer_instance
+  have hquot (a : ℝ) (ha : 0 < a) : F a / a ^ 2 = L ![a ^ 2, 0] := by
+    let θ (n : ℕ) : Fin 2 → ℝ := ![a ^ 2, widthScale n e / a]
+    have ht : Tendsto θ atTop (𝓝 ![a ^ 2, 0]) := by
+      apply tendsto_pi_nhds.mpr
+      intro j
+      fin_cases j
+      · exact tendsto_const_nhds
+      · simpa [θ] using hscale.div_const a
+    obtain ⟨z, hz, hw⟩ := (Eventually.and (hF a) (hwidth θ _ ht)).exists
+    apply (div_eq_iff (pow_ne_zero 2 ha.ne')).mpr
+    apply tendsto_nhds_unique hz
+    apply (hw.mul_const (a ^ 2)).congr'
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hnw
+    rw [lag_one_eval p hp hn hl hφ ξ a ha.ne' test hnw (z n)]
+    exact mul_comm _ _
+  have hpath : Tendsto (fun a : ℝ => (![a ^ 2, 0] : Fin 2 → ℝ)) (𝓝[>] 0) (𝓝 0) := by
+    apply tendsto_pi_nhds.mpr
+    intro j
+    fin_cases j
+    · simpa using ((continuousAt_id.pow 2).tendsto.mono_left
+        (nhdsWithin_le_nhds : 𝓝[>] (0 : ℝ) ≤ 𝓝 0))
+    · exact tendsto_const_nhds
+  have hzero : L 0 = lagCoefficient p test V R A S := lag_one_center hφ p hl ξ test
+  rw [← hzero]
+  apply (hc.continuousAt.tendsto.comp hpath).congr'
+  filter_upwards [eventually_mem_nhdsWithin (a := (0 : ℝ)) (s := Set.Ioi 0)] with a ha
+  exact (hquot a ha).symm
+
 /-- First variation of the executed step-two width limit in the squared probe rate. -/
 private theorem lag_frozen_first_variation (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
     (hp : p.Pseudostable) (hn : p.stepCost (Fin.last _) < p.initCost (Fin.last _)) :
@@ -350,14 +1042,79 @@ private theorem lag_frozen_first_variation (p : AbcParam (k + 1)) (d : ℕ) [NeZ
       let A := fun i => Limits.gaussAvg (fun x => deriv φ x ^ 2) (V i).toNNReal
       let S := fun i => Limits.gaussAvg (fun x => (φ x * deriv φ x) ^ 2) (V i).toNNReal
       Tendsto (fun a => F a / a ^ 2) (𝓝[>] 0) (𝓝 (lagCoefficient p test V R A S)) := by
-  -- MP:295–296 omits this estimate. In the common two-step program replace the vanishing
-  -- normalized readout seed by zero and the block powers by their limits. At b = a² the
-  -- live internal perturbation is b gᵢ xᵢ₋₁ᵀ/n. At the input the preactivation shifts by b V₀ g₀.
-  -- Condition on the forward rows. A reused transpose has a radial term and an independent
-  -- Gaussian residual. Its two-adjoint Gram obeys Mᵢ = Aᵢ Mᵢ₊₁ + Sᵢ αᵢ βᵢ, with regression
-  -- multipliers Rᵢ/Vᵢ (Gaussian symmetry gives lagRadial). At the test the seeds are h or φφ′.
-  -- Unrolling gives lagCrossGram. Bounded initial matrix norms and convergent tangent fourth
-  -- moments bound the forward Taylor remainder in RMS by O(b²) at fixed activation and depth.
+  classical
+  have hmaps : ∀ᶠ φ in paperActivations, PaperMap φ := by
+    rw [paperActivations, Filter.eventually_sup, Filter.eventually_pure]
+    refine ⟨Or.inl rfl, ?_⟩
+    change ∀ᶠ σ in 𝓝[>] (0 : ℝ), PaperMap (sigmaGelu σ)
+    filter_upwards [eventually_mem_nhdsWithin (a := (0 : ℝ)) (s := Set.Ioi 0)] with σ hσ
+    exact Or.inr ⟨σ, hσ, rfl⟩
+  filter_upwards [smooth_paper, hmaps] with φ hφ hmap
+  intro ξ hξ test F hF
+  dsimp only
+  have hs : 1 / 2 < p.initCost (Fin.last _) := by linarith only [hp.2.2.1, hn]
+  by_cases hone : k = 0 ∧ p.layerR 0 = 0
+  · obtain ⟨rfl, hl⟩ := hone
+    exact lag_one_variation p hp hn hl hφ ξ test F hF
+  let N := model p d φ
+  let V (l : Layer k) := featureCov φ l.val ξ ξ
+  let R (l : Layer k) := lagRadial φ (V l)
+  let A (l : Layer k) := Limits.gaussAvg (fun x => deriv φ x ^ 2) (V l).toNNReal
+  let S (l : Layer k) := Limits.gaussAvg (fun x => (φ x * deriv φ x) ^ 2) (V l).toNNReal
+  let j := test.layer
+  let radial := match test with
+    | .diagonal _ .pre => V j
+    | _ => R j
+  let terminal := match test with
+    | .diagonal _ .pre => R j
+    | _ => S j
+  let factor : ℝ := match test with
+    | .overlap => 1
+    | .diagonal _ _ => 2
+  let D (i : Layer k) := factor * (if i ≤ j ∧ p.layerR i = 0 then
+    V i * lagCrossGram V R A S i j radial terminal else 0)
+  have hsum : lagCoefficient p test V R A S = ∑ i, D i := by
+    unfold lagCoefficient
+    dsimp only
+    rw [Finset.sum_filter, Finset.mul_sum]
+  change Tendsto _ _ (𝓝 (lagCoefficient p test V R A S))
+  rw [hsum]
+  choose B hB using fun (i : Layer k) (a : ℝ) => lag_block_limits N hφ hp hs ξ a test i
+  let G (i : Layer k) (a : ℝ) := if p.layerR i = 0 then B i a else 0
+  have hG (i : Layer k) (a : ℝ) : AtLimit (lagBlockChange N ξ a test i) (G i a) := hB i a
+  apply lag_sum_variations N hφ ξ test F hF G hG D
+  intro i
+  by_cases hr : p.layerR i = 0
+  case neg =>
+    simpa only [G, D, hr, and_false, if_false, mul_zero, zero_div] using
+      (tendsto_const_nhds : Tendsto (fun _ : ℝ => (0 : ℝ)) (𝓝[>] 0) (𝓝 0))
+  by_cases hij : i ≤ j
+  case neg =>
+    have hz (a : ℝ) : G i a = 0 := by
+      letI : IsProbabilityMeasure (widthLaw k d) := by
+        unfold widthLaw
+        infer_instance
+      obtain ⟨z, h⟩ := (hG i a).exists
+      apply tendsto_nhds_unique h
+      exact tendsto_const_nhds.congr fun n =>
+        (lag_block_above _ _ φ ξ j i (lt_of_not_ge hij) _).symm
+    simpa only [D, hij, false_and, if_false, mul_zero, hz, zero_div] using
+      (tendsto_const_nhds : Tendsto (fun _ : ℝ => (0 : ℝ)) (𝓝[>] 0) (𝓝 0))
+  simp only [G, D, hij, hr, and_self, if_true]
+  obtain ⟨M, hM⟩ := lag_frozen_pair_limits N hφ hp hs ξ test
+  suffices h :
+      Tendsto (fun a => B i a / a ^ 2) (𝓝[>] 0) (𝓝 (factor * (V i * M i))) ∧
+      M j = (∏ t ∈ Finset.Ioi j, R t / V t) * terminal ∧
+      ∀ l : Fin k, l.castSucc < j →
+        M l.castSucc = A l.castSucc * M l.succ +
+          (∏ t ∈ Finset.Ioi l.castSucc, R t / V t) *
+            (radial / V j * ∏ t ∈ Finset.Ioo l.castSucc j, R t / V t) * S l.castSucc by
+    rw [← lag_crossGram_of_regression V R A S M j radial terminal h.2.1 h.2.2 i hij]
+    exact h.1
+  -- The first limit needs scalar substitution for the normalized two-step block pairing:
+  -- n^(q-s)/a vanishes at each fixed a > 0, then the secants at a = 0 become initial slopes.
+  -- For the other two goals, hM gives the actual frozen Grams. Condition on the forward rows
+  -- to recover the radial projection and the orthogonal Gaussian residual at every transpose.
   sorry
 
 open private featureCov_diag_pos from TensorEngine.Proofs.TP4Class.Analytic.Stability
