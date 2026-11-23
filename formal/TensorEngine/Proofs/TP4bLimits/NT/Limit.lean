@@ -9,6 +9,7 @@ import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.Programs.K4
 import Mathlib.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Rpow.Measurable
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
 import Mathlib.Probability.Kernel.Disintegration.StandardBorel
@@ -563,6 +564,83 @@ private def passRows {T n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → �
 private def gate {T : ℕ} (φ : ℝ → ℝ) (z : SiteValues T B × SiteValues T B) : SiteValues T B :=
   fun a => deriv φ (z.1 a) * z.2 a
 
+private abbrev FieldIndex (H T B : ℕ) := (Fin (H+1) ⊕ Fin (H+1)) × Site T B
+
+/-- Distinct layers and orientations use disjoint blocks of standard coordinates. -/
+private def fieldSlot {T : ℕ} (j : Fin (H+1) ⊕ Fin (H+1)) (a : Site T B) :=
+  Fintype.equivFin (FieldIndex H T B) (j, a)
+
+/-- The first forward and reverse covariances come from the input and readout weights. -/
+private def fieldCov {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
+    (j : Fin (H+1) ⊕ Fin (H+1)) : Matrix (Site T B) (Site T B) ℝ :=
+  match j with
+  | .inl k => match k.val with
+    | 0 => decayCov ρ fun a b => ∑ i, ξ a.2 i * ξ b.2 i
+    | t+1 => decayCov ρ (second (pushActivation φ (preLaw T φ ξ ρ t)))
+  | .inr r => match r.val with
+    | 0 => decayCov ρ fun _ _ => 1
+    | t+1 => decayCov ρ (second (backLaw H T φ ξ ρ t))
+
+/-- Sample a possibly singular site covariance from its own block of standard normals. -/
+private def fieldGaussian {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
+    (j : Fin (H+1) ⊕ Fin (H+1)) :
+    C(Rows (Fintype.card (FieldIndex H T B)), SiteValues T B) :=
+  ⟨fun z => CFC.sqrt (fieldCov φ ξ ρ j) *ᵥ (fun a => z (fieldSlot j a)),
+    (Matrix.mulVecLin (CFC.sqrt (fieldCov (T := T) φ ξ ρ j))).continuous_of_finiteDimensional.comp
+      (continuous_pi_iff.2 fun a => continuous_apply (fieldSlot j a))⟩
+
+/-- The covariance square root realizes the Gaussian even when some pivots vanish. -/
+private theorem sample_normal {T : ℕ} (K : Matrix (Site T B) (Site T B) ℝ) :
+    MeasurePreserving (fun z => CFC.sqrt K *ᵥ z) (Programs.stdG (Site T B)) (normal K) := by
+  refine ⟨Blocks.measurable_mulVec _, ?_⟩
+  have hg : multivariateGaussian 0 K = (Programs.stdG (Site T B)).map
+      (fun z => WithLp.toLp 2 (CFC.sqrt K *ᵥ z)) := by
+    rw [multivariateGaussian, ← Blocks.stdG_map_toLp,
+      Measure.map_map (by fun_prop) (by fun_prop)]
+    congr 1
+    ext z
+    simp
+  rw [normal, hg, Measure.map_map (by fun_prop)
+    ((WithLp.measurable_toLp 2 _).comp (Blocks.measurable_mulVec _))] <;> rfl
+
+/-- Opposite orientations use disjoint blocks of the standard row. -/
+private theorem fieldGaussian_pair {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (ρ : ℝ) (k r : Fin (H+1)) :
+    MeasurePreserving (fun z =>
+      (fieldGaussian (T := T) φ ξ ρ (.inl k) z, fieldGaussian (T := T) φ ξ ρ (.inr r) z))
+      (Programs.stdPi (Fintype.card (FieldIndex H T B)))
+      ((normal (fieldCov (T := T) φ ξ ρ (.inl k))).prod (normal (fieldCov φ ξ ρ (.inr r)))) := by
+  let sel : Site T B ⊕ Site T B → Fin (Fintype.card (FieldIndex H T B)) :=
+    Sum.elim (fieldSlot (.inl k)) (fieldSlot (.inr r))
+  have hs : Function.Injective sel := by
+    intro x y h
+    cases x <;> cases y <;> simpa [sel, fieldSlot] using h
+  have hsel : MeasurePreserving (fun z i => z (sel i)) (Programs.stdPi _)
+      (Programs.stdG (Site T B ⊕ Site T B)) :=
+    ⟨measurable_pi_iff.2 fun i => measurable_pi_apply _, Programs.stdG_map_comp hs⟩
+  have hsplit := measurePreserving_sumPiEquivProdPi
+    (fun _ : Site T B ⊕ Site T B => gaussianReal 0 1)
+  exact ((sample_normal (fieldCov φ ξ ρ (.inl k))).prod
+    (sample_normal (fieldCov φ ξ ρ (.inr r)))).comp (hsplit.comp hsel)
+
+/-- Joint ungated BP rows for all forward and transposed matrix uses [TP4b:755–780]. -/
+private theorem bp_field_law {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) :
+    let idx := (Fintype.equivFin (FieldIndex H T B)).symm
+    let row := fun n (z : Draw H d n) (i : Fin n) c =>
+      let (j, a) := idx c
+      let W := fun e => ρ ^ a.1.val * initial (AbcdParam.ntp (H+1)) z e
+      j.elim (fun k => preact φ ξ W k.val a.2 i)
+        (fun r => Real.sqrt n * upstream φ ξ W r.val a.2 i)
+    Programs.Outer.LawConv (primitiveLaw H (d+1)) row
+      (fun z c => fieldGaussian φ ξ ρ (idx c).1 z (idx c).2) := by
+  -- Use the moment-free prefix in jacobian_readout. Reflect the independent readout
+  -- and the transposed registers together: the forward operands are even and the
+  -- reverse operands odd. netsor_bplike_inputs gives zero cross-orientation covariance,
+  -- also at zero pivots. Distinct labels give independent Gaussian blocks. Within
+  -- each label the operand Gram times the two site scales is exactly fieldCov.
+  sorry
+
 /-- The BP-like Gaussian row before marginal identification [TP4b:755–780, eqn:hatketcovar]. -/
 private theorem frozen_bp_row {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) :
@@ -579,13 +657,105 @@ private theorem frozen_bp_row {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d
         let Φ := fun z => packPass (g r z) (x k z)
         Programs.Outer.CoordPL Φ ∧ Programs.Outer.LawConv (primitiveLaw H (d+1))
           (fun _ => passRows (T := T) φ ξ ρ r k) Φ := by
-  -- Store the same sites and matrix labels as jacobian_readout, stopping before its outer register.
-  -- Reflect the independent readout and every transpose output. Forward inputs are even and
-  -- transpose inputs odd, so opposite-orientation regressions vanish, including at zero pivots.
-  -- In netsor_bplike_inputs the same-label, same-orientation covariance is the input Gram
-  -- times the two site scales, with the readout as the only odd primitive input.
-  -- Project the resulting BP-like Gaussian program row through φ and the derivative gate.
-  sorry
+  classical
+  let q := Fintype.card (FieldIndex H T B)
+  let γ := Programs.stdPi q
+  let depth (k : ℕ) : Fin (H+1) := ⟨min k H, Nat.lt_succ_of_le (min_le_right _ _)⟩
+  let h (k : ℕ) := fieldGaussian (T := T) φ ξ ρ (.inl (depth k))
+  let u (r : ℕ) := fieldGaussian (T := T) φ ξ ρ (.inr (depth r))
+  let x (k : ℕ) (z : Rows q) (a : Site T B) := φ (h k z a)
+  let g (r : ℕ) (z : Rows q) := gate φ (h (H-r) z, u r z)
+  have forwardCov (j : Fin (H+1)) : normal (fieldCov (T := T) φ ξ ρ (.inl j)) =
+      preLaw T φ ξ ρ j.val := by
+    obtain ⟨j,hj⟩ := j
+    cases j <;> rfl
+  have hmap (k : ℕ) (hk : k ≤ H) : γ.map (h k) = preLaw T φ ξ ρ k := by
+    let j : Fin (H+1) ⊕ Fin (H+1) := .inl (depth k)
+    have hsel : MeasurePreserving (fun z a => z (fieldSlot j a)) γ (Programs.stdG (Site T B)) :=
+      ⟨measurable_pi_iff.2 fun _ => measurable_pi_apply _, Programs.stdG_map_comp (g := fieldSlot j)
+        (fun a b hab => (Prod.mk.inj ((Fintype.equivFin _).injective hab)).2)⟩
+    have hm := ((sample_normal (fieldCov φ ξ ρ j)).comp hsel).map_eq
+    change γ.map (h k) = normal (fieldCov φ ξ ρ j) at hm
+    exact hm.trans (by simpa only [j, depth, min_eq_left hk] using forwardCov (depth k))
+  have hx (k : ℕ) (hk : k ≤ H) : γ.map (x k) = pushActivation φ (preLaw T φ ξ ρ k) := by
+    rw [← hmap k hk]
+    exact (Measure.map_map
+      (measurable_pi_iff.2 fun a => hs.diff.continuous.measurable.comp (measurable_pi_apply a))
+      (h k).continuous.measurable).symm
+  have hj (r : ℕ) : γ.map (fun z => (h (H-r) z, u r z)) =
+      (preLaw T φ ξ ρ (H-r)).prod (normal (fieldCov φ ξ ρ (.inr (depth r)))) := by
+    rw [(fieldGaussian_pair (T := T) φ ξ ρ (depth (H-r)) (depth r)).map_eq]
+    rw [forwardCov]
+    simp only [depth, min_eq_left (Nat.sub_le H r)]
+  obtain ⟨L,p,hd⟩ := hs.derivative
+  have hd' : Continuous (deriv φ) := hd.continuous.comp
+    (continuous_pi_iff.2 fun _ : Fin 1 => (continuous_id : Continuous (fun z : ℝ => z)))
+  have hmGate : Measurable (gate (T := T) (B := B) φ) := measurable_pi_iff.2 fun a =>
+    (hd'.measurable.comp ((measurable_pi_apply a).comp measurable_fst)).mul
+      ((measurable_pi_apply a).comp measurable_snd)
+  have hg (r : ℕ) (hr : r ≤ H) : γ.map (g r) = backLaw H T φ ξ ρ r := by
+    rw [show γ.map (g r) = (γ.map (fun z => (h (H-r) z, u r z))).map (gate φ) from
+      (Measure.map_map hmGate ((h _).continuous.measurable.prodMk (u _).continuous.measurable)).symm,
+      hj r]
+    cases r <;> simp [backLaw, gate, fieldCov, depth, min_eq_left hr]
+  refine ⟨q, h, u, hmap 0 (Nat.zero_le _), ?_, ?_, ?_⟩
+  · intro k hk
+    change γ.map (h (k+1)) = normal (decayCov ρ (second (γ.map (x k))))
+    rw [hmap (k+1) hk, hx k hk.le, preLaw]
+  · intro r hr
+    change γ.map (fun z => (h (H-r) z, u r z)) = (γ.map (h (H-r))).prod
+      (if r = 0 then _ else normal (decayCov ρ (second (γ.map (g (r-1))))))
+    rw [hj r, hmap _ (Nat.sub_le _ _)]
+    cases r with
+    | zero => simp [fieldCov, depth]
+    | succ r =>
+      simp only [Nat.succ_ne_zero, if_false, Nat.add_sub_cancel, hg r (by omega)]
+      simp [fieldCov, depth, min_eq_left hr]
+  · intro r hr k hk
+    let idx := (Fintype.equivFin (FieldIndex H T B)).symm
+    let G (z : Rows q) (c : Fin q) := fieldGaussian φ ξ ρ (idx c).1 z (idx c).2
+    let project (w : Rows q) := packPass
+      (fun a => deriv φ (w (fieldSlot (.inl (depth (H-r))) a)) * w (fieldSlot (.inr (depth r)) a))
+      (fun a => φ (w (fieldSlot (.inl (depth k)) a)))
+    have hproj : Programs.Outer.CoordPL project := by
+      intro c
+      refine Fin.addCases (fun b => ?_) (fun b => ?_) c
+      · simp only [project, packPass, Fin.append_left, Function.comp_apply]
+        exact (Blocks.PLx.comp_pl hs.derivative (s := fun _ w =>
+          w (fieldSlot (.inl (depth (H-r))) (finProdFinEquiv.symm b))) fun _ =>
+            Blocks.PLx.coord _).mul (Blocks.PLx.coord _)
+      · simp only [project, packPass, Fin.append_right, Function.comp_apply]
+        exact Blocks.PLx.comp_pl (activation_pl hs) (s := fun _ w =>
+          w (fieldSlot (.inl (depth k)) (finProdFinEquiv.symm b))) fun _ => Blocks.PLx.coord _
+    have hG : Programs.Outer.CoordPL G := by
+      intro c
+      change Blocks.PLx (fun z : Rows q => ∑ b : Site T B,
+        CFC.sqrt (fieldCov φ ξ ρ (idx c).1) (idx c).2 b * z (fieldSlot (idx c).1 b))
+      exact Blocks.PLx.sum Finset.univ fun b _ => Blocks.PLx.const_mul _ (Blocks.PLx.coord _)
+    have hket (z : Rows q) : project (G z) = packPass (g r z) (x k z) := by
+      simp [project, G, idx, fieldSlot, g, x, gate, h, u]
+    change Programs.Outer.CoordPL (fun z => packPass (g r z) (x k z)) ∧ _
+    refine ⟨?_, ?_⟩
+    · simpa only [hket] using hproj.comp hG
+    · intro f C p hf
+      obtain ⟨A,m,hm⟩ := Blocks.PLx.comp_pl (show Blocks.PLx f from ⟨C,p,hf⟩)
+        (s := fun c w => project w c) hproj
+      have hc := bp_field_law (T := T) φ ξ R hs ρ (fun w => f (project w)) A m hm
+      have he (n : ℕ) (z : Draw H d n) (i : Fin n) :
+          project (fun c =>
+            let (j,a) := idx c
+            let W := fun e => ρ ^ a.1.val * initial (AbcdParam.ntp (H+1)) z e
+            j.elim (fun b => preact φ ξ W b.val a.2 i)
+              (fun b => Real.sqrt n * upstream φ ξ W b.val a.2 i)) =
+            passRows (T := T) φ ξ ρ r k z i := by
+        simp [project, idx, fieldSlot, depth, passRows, sensitivity, min_eq_left hr,
+          min_eq_left hk, min_eq_left (Nat.sub_le H r), show H-(H-r) = r by omega, mul_left_comm, mul_comm,
+          mul_assoc]
+      change Programs.CvP _ _ (∫ z, f (packPass (g r z) (x k z)) ∂γ)
+      simp only [← hket]
+      apply hc.congr
+      intro n z
+      exact congrArg (fun v : ℝ => v / n) (Finset.sum_congr rfl fun i _ => congrArg f (he n z i))
 
 /-- Push the Gaussian row recursions through the activation and the reverse derivative gate. -/
 private theorem pass_marginals {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -1581,6 +1751,275 @@ private theorem differentiable_layerLogit {n : ℕ} (φ : ℝ → ℝ) (hφ : Di
   simp only [logits, Ops.linear_apply, mul_one]
   exact Differentiable.fun_sum fun i _ => (hW (.output i)).mul (hφ.comp (hpre H i))
 
+/-- Interpolate the selected physical tensor after replacing all earlier tensors. -/
+private def segmentWeights {n : ℕ} (U V : Weights H d n) (l : Layer H) (t : ℝ) : Weights H d n :=
+  fun e => updatePrefix U V l.val e + t * (updatePrefix U V (l.val+1) e - updatePrefix U V l.val e)
+
+/-- Reverse differentiation along a single tensor segment pairs only that tensor with its increment. -/
+private theorem layerLogit_deriv {n : ℕ} (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)
+    (ξ : Fin B → Fin d → ℝ) (U V : Weights H d n) (l : Layer H) (a : Fin B) (t : ℝ) :
+    deriv (layerLogit φ ξ U V l a) t =
+      layerSum (fun e => jacobian φ ξ (segmentWeights U V l t) a e * (V e - U e)) l := by
+  let W := segmentWeights U V l
+  let A := W t
+  let D (e : Edge H d n) := updatePrefix U V (l.val+1) e - updatePrefix U V l.val e
+  let J := jacobian φ ξ A a
+  let v (k : ℕ) (i : Fin n) := deriv (fun x => preact φ ξ (W x) k a i) t
+  let P (k : ℕ) := ∑ i, sensitivity φ ξ A k a i * v k i
+  let total := layerSum (fun e => J e * (V e - U e)) l
+  have hD (e : Edge H d n) : D e = if e.layer.val = l.val then V e - U e else 0 := by
+    rcases lt_trichotomy e.layer.val l.val with h | h | h
+    · simp [D, updatePrefix, h, h.ne, show e.layer.val < l.val+1 by omega]
+    · simp [D, updatePrefix, h]
+    · simp [D, updatePrefix, h.ne', show ¬ e.layer.val < l.val by omega,
+        show ¬ e.layer.val < l.val+1 by omega]
+  have hw (e : Edge H d n) : HasDerivAt (fun x => W x e) (D e) t := by
+    simpa only [id_eq, one_mul] using
+      (((hasDerivAt_id t).mul_const (D e)).const_add (updatePrefix U V l.val e))
+  have hv (k : ℕ) (i : Fin n) : HasDerivAt (fun x => preact φ ξ (W x) k a i) (v k i) t := by
+    apply DifferentiableAt.hasDerivAt
+    induction k generalizing i with
+    | zero =>
+      simp only [preact, Ops.linear_apply, mul_one]
+      exact DifferentiableAt.fun_sum fun j _ => (hw (.input i j)).differentiableAt.mul_const _
+    | succ k ih =>
+      by_cases hk : k < H
+      · simp only [preact, dif_pos hk, Ops.linear_apply, mul_one]
+        exact DifferentiableAt.fun_sum fun j _ => (hw (.middle ⟨k,hk⟩ i j)).differentiableAt.mul
+          ((hφ _).comp t (ih j))
+      · simp only [preact, dif_neg hk, Pi.zero_apply]
+        exact differentiableAt_const _
+  have v₀ (i : Fin n) : v 0 i = ∑ j, D (.input i j) * ξ a j := by
+    simpa only [v, preact, Ops.linear_apply, mul_one] using
+      (HasDerivAt.fun_sum (u := Finset.univ) (fun j _ => (hw (.input i j)).mul_const (ξ a j))).deriv
+  have vnext (k : Fin H) (i : Fin n) : v (k.val+1) i = ∑ j,
+      (D (.middle k i j) * φ (preact φ ξ A k.val a j) +
+        A (.middle k i j) * (deriv φ (preact φ ξ A k.val a j) * v k.val j)) := by
+    simpa only [v, preact, dif_pos k.isLt, Ops.linear_apply, mul_one, Function.comp_def] using
+      (HasDerivAt.fun_sum (u := Finset.univ) (fun j _ => (hw (.middle k i j)).mul
+        ((hφ _).hasDerivAt.comp t (hv k.val j)))).deriv
+  have hrev (k : Fin H) (j : Fin n) : sensitivity φ ξ A k.val a j =
+      (∑ i, sensitivity φ ξ A (k.val+1) a i * A (.middle k i j)) * deriv φ (preact φ ξ A k.val a j) := by
+    have hk := k.isLt
+    let r := H-(k.val+1)
+    have hr : r < H := by
+      dsimp only [r]
+      omega
+    have hidx : (⟨H-1-r, by omega⟩ : Fin H) = k := by
+      apply Fin.ext
+      change H-1-(H-(k.val+1)) = k.val
+      omega
+    have hdepth : H-k.val = r+1 := by
+      dsimp only [r]
+      omega
+    have hnext : H-r = k.val+1 := by
+      dsimp only [r]
+      omega
+    change upstream φ ξ A (H-k.val) a j * _ =
+      (∑ i, (upstream φ ξ A r a i * _) * A (.middle k i j)) * _
+    rw [hdepth, upstream]
+    simp only [dif_pos hr, Ops.linearT_apply, mul_one, hidx, hnext]
+  have cut (k : ℕ) (hk : k ≤ H) : P k = if l.val ≤ k then total else 0 := by
+    induction k with
+    | zero =>
+      by_cases hl : l.val = 0
+      · simp only [P, v₀, hD, Edge.layer, Fin.val_zero, hl, if_true, Finset.mul_sum]
+        simp [total, layerSum, hl, J, jacobian, mul_left_comm, mul_comm, mul_assoc]
+      · simp [P, v₀, hD, Edge.layer, hl, Ne.symm hl]
+    | succ k ih =>
+      let b : Fin H := ⟨k,hk⟩
+      let M := ∑ i, ∑ j, J (.middle b i j) * D (.middle b i j)
+      have step : P (k+1) = M + P k := by
+        let z (i j : Fin n) := sensitivity φ ξ A (k+1) a i * A (.middle b i j) *
+          deriv φ (preact φ ξ A k a j) * v k j
+        calc
+          P (k+1) = ∑ i, ∑ j, (J (.middle b i j) * D (.middle b i j) + z i j) := by
+            refine Finset.sum_congr rfl fun i _ => ?_
+            rw [show v (k+1) i = _ from vnext b i, Finset.mul_sum]
+            refine Finset.sum_congr rfl fun j _ => ?_
+            dsimp only [z, J, jacobian, b]
+            ring
+          _ = M + ∑ i, ∑ j, z i j := by simp only [M, Finset.sum_add_distrib]
+          _ = M + ∑ j, ∑ i, z i j := congrArg (M + ·) Finset.sum_comm
+          _ = M + P k := by
+            apply congrArg (M + ·)
+            refine Finset.sum_congr rfl fun j _ => ?_
+            rw [show sensitivity φ ξ A k a j = _ from hrev b j]
+            simp only [z, Finset.sum_mul, b]
+      rw [step, ih (by omega)]
+      by_cases he : l.val = k+1
+      · have h0 : l.val ≠ 0 := by omega
+        have hm : l.val ≤ H := by omega
+        simp [M, total, hD, Edge.layer, b, h0, hm, he, hk, layerSum]
+      · have hm : M = 0 := by simp [M, hD, Edge.layer, b, Ne.symm he]
+        rw [hm, zero_add, show (l.val ≤ k) = (l.val ≤ k+1) from propext (by omega)]
+  have hd := (HasDerivAt.fun_sum (u := Finset.univ) (fun j _ => (hw (.output j)).mul
+    ((hφ _).hasDerivAt.comp t (hv H j)))).deriv
+  have hout : deriv (layerLogit φ ξ U V l a) t =
+      (∑ j, J (.output j) * D (.output j)) + P H := by
+    simp only [layerLogit, logits, Ops.linear_apply, mul_one]
+    change deriv (fun x => ∑ j, W x (.output j) * φ (preact φ ξ (W x) H a j)) t = _
+    rw [hd, ← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    simp only [J, jacobian, sensitivity, Nat.sub_self, upstream, A, Function.comp_apply]
+    ring
+  change _ = total
+  rw [hout, cut H le_rfl]
+  by_cases hm : l.val ≤ H
+  · simp [hD, Edge.layer, show H+1 ≠ l.val by omega, hm]
+  · have hlast : l.val = H+1 := by
+      have := l.isLt
+      omega
+    have h0 : l.val ≠ 0 := by omega
+    simp [hD, Edge.layer, total, layerSum, hm, h0, hlast]
+
+/-- Each entry records its target Jacobian and the optimizer's source history before applying Q. -/
+private def slopeSamples {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (s : ℕ) (a : Fin B) (l : Layer H) (z : Draw H d n) (t : ℝ) (e : Edge H d n) : Rows ((s+1)+1) :=
+  let p := AbcdParam.ntp (H+1)
+  let past := history p φ ξ R 0 (plain H d) z s
+  let A := segmentWeights (past (Fin.last s)) (trained p φ ξ R 0 (plain H d) (s+1) z) l t
+  Fin.cons ((n : ℝ) ^ (p.d e.layer - p.a e.layer) * jacobian φ ξ A a e)
+    (fun u => optimizerInput p φ ξ R u.val (past u) e)
+
+/-- The comparison samples use the same error history on the initialization Jacobian. -/
+private def baseSamples {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (s : ℕ) (a : Fin B) (χ : Fin (s+1) → Rows B) (z : Draw H d n) (e : Edge H d n) : Rows ((s+1)+1) :=
+  let J := baseTangent (T := 0) φ ξ 1 z e
+  Fin.cons (J (0,a)) (fun u => ∑ b, χ u b * J (timeIndex 0 u.val,b))
+
+/-- Bounded signals preserve all empirical moments and freeze the Jacobian samples in mean square. -/
+private theorem segment_sample_moments (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n) (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))
+    (s : ℕ) (a : Fin B) (l : Layer H) (p : ℕ) :
+    ∀ᵐ ω ∂μ,
+      let χ := fun n (u : Fin (s+1)) => R.error u.val (output φ ξ R u.val (Z n ω))
+      (∃ M : ℝ, ∀ᶠ n in atTop, ‖χ n‖ ≤ M) → ∀ τ : ℕ → ℝ, (∀ n, τ n ∈ Set.Ioo 0 1) →
+      let X := fun n => slopeSamples φ ξ R s a l (Z n ω) (τ n)
+      let Y := fun n => baseSamples φ ξ s a (χ n) (Z n ω)
+      (∃ K : ℝ, ∀ᶠ n in atTop, layerSum (fun e => (1 + ‖X n e‖ + ‖Y n e‖)^p) l /
+        (n : ℝ) ^ (2 * countExponent l) ≤ K) ∧
+      Tendsto (fun n => layerSum (fun e => ‖X n e - Y n e‖^2) l /
+        (n : ℝ) ^ (2 * countExponent l)) atTop (𝓝 0) := by
+  -- Work on the frozen row-moment and square-matrix operator-norm event [prop:S0_matmul].
+  -- On a bounded signal prefix, PL growth bounds the RMS updates at each fixed step.
+  -- Their physical Frobenius norms are n^o(1) at input and n^(-1/2+o(1)) elsewhere,
+  -- also on a partial segment. Propagate ℓ² errors of features and √n-scaled upstreams;
+  -- the PL gate costs n^o(1) since each row maximum is bounded by its base maximum
+  -- plus its ℓ² error (P74 R2). The product Jacobians then have normalized RMS error
+  -- n^(-1/2+o(1)). Multiplying its square by any fixed power of the maximal error
+  -- still gives o(1), so every higher moment stays bounded by the frozen moments.
+  sorry
+
+/-- A bounded second moment can multiply a vanishing RMS error in the normalized layer sum. -/
+private theorem layerSum_weighted_limit (l : Layer H) (w v : (n : ℕ) → Weights H d n)
+    (D : ℕ → ℝ) (hD : ∀ n, 0 ≤ D n)
+    (hw : ∃ K : ℝ, ∀ᶠ n in atTop, layerSum (fun e => w n e ^ 2) l / D n ≤ K)
+    (hv : Tendsto (fun n => layerSum (fun e => v n e ^ 2) l / D n) atTop (𝓝 0)) :
+    Tendsto (fun n => layerSum (fun e => w n e * v n e) l / D n) atTop (𝓝 0) := by
+  have cs₂ {ι κ : Type} [Fintype ι] [Fintype κ] (f g : ι → κ → ℝ) :
+      (∑ i, ∑ j, f i j * g i j)^2 ≤ (∑ i, ∑ j, f i j ^ 2) * ∑ i, ∑ j, g i j ^ 2 := by
+    simpa only [Fintype.sum_prod_type] using Finset.sum_mul_sq_le_sq_mul_sq Finset.univ
+      (fun ij : ι × κ => f ij.1 ij.2) (fun ij : ι × κ => g ij.1 ij.2)
+  have hcs (n : ℕ) : (layerSum (fun e => w n e * v n e) l)^2 ≤
+      layerSum (fun e => w n e ^ 2) l * layerSum (fun e => v n e ^ 2) l := by
+    by_cases hi : l.val = 0
+    · simp only [layerSum, dif_pos hi]
+      exact cs₂ (fun i j => w n (.input i j)) (fun i j => v n (.input i j))
+    · by_cases hm : l.val ≤ H
+      · simp only [layerSum, dif_neg hi, dif_pos hm]
+        exact cs₂ (fun i j => w n (.middle _ i j)) (fun i j => v n (.middle _ i j))
+      · simp only [layerSum, dif_neg hi, dif_neg hm]
+        exact Finset.sum_mul_sq_le_sq_mul_sq Finset.univ
+          (fun i => w n (.output i)) (fun i => v n (.output i))
+  obtain ⟨K,hK⟩ := hw
+  let E (n : ℕ) := layerSum (fun e => v n e ^ 2) l / D n
+  have he (n : ℕ) : 0 ≤ E n := by
+    apply div_nonneg _ (hD n)
+    unfold layerSum
+    split_ifs <;> positivity
+  have hlim : Tendsto (fun n => Real.sqrt (K * E n)) atTop (𝓝 0) := by
+    simpa only [mul_zero, Real.sqrt_zero] using
+      (Real.continuous_sqrt.tendsto (K * 0)).comp (hv.const_mul K)
+  apply squeeze_zero_norm' _ hlim
+  filter_upwards [hK] with n hn
+  rw [Real.norm_eq_abs]
+  apply Real.le_sqrt_of_sq_le
+  rw [sq_abs, div_pow]
+  calc
+    _ ≤ (layerSum (fun e => w n e ^ 2) l * layerSum (fun e => v n e ^ 2) l) / D n ^ 2 :=
+      div_le_div_of_nonneg_right (hcs n) (sq_nonneg _)
+    _ = (layerSum (fun e => w n e ^ 2) l / D n) * E n := by
+      dsimp only [E]
+      rw [div_mul_div_comm, pow_two (D n)]
+    _ ≤ _ := mul_le_mul_of_nonneg_right hn (he n)
+
+/-- The physical step and the optimizer's gradient units give the contraction's width divisor. -/
+private theorem slopeSamples_deriv {n : ℕ} (hn : 0 < n) (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)
+    (ξ : Fin B → Fin d → ℝ) (R : Routine H B) (s : ℕ) (a : Fin B) (l : Layer H)
+    (z : Draw H d n) (t : ℝ) :
+    let W := fun u => trained (AbcdParam.ntp (H+1)) φ ξ R 0 (plain H d) u z
+    let X := slopeSamples φ ξ R s a l z t
+    deriv (layerLogit φ ξ (W s) (W (s+1)) l a) t =
+      -R.η * (layerSum (fun e => X e 0 * R.Q l s (fun u => X e u.succ)) l /
+        (n : ℝ) ^ (2 * countExponent l)) := by
+  let p := AbcdParam.ntp (H+1)
+  let W := fun u => trained p φ ξ R 0 (plain H d) u z
+  let J := jacobian φ ξ (segmentWeights (W s) (W (s+1)) l t) a
+  let X := slopeSamples φ ξ R s a l z t
+  let f (e : Edge H d n) := X e 0 * R.Q l s (fun u => X e u.succ)
+  let c := -R.η / (n : ℝ) ^ (2 * countExponent l)
+  have hexp : p.c l + p.d l = 2 * countExponent l := by
+    by_cases ho : l = Fin.last (H+1)
+    · subst l
+      norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent]
+    · by_cases hi : l.val = 0 <;> norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, ho, hi]
+  have hscale : (n : ℝ) ^ (-(p.a l + p.c l)) =
+      (n : ℝ) ^ (p.d l - p.a l) / (n : ℝ) ^ (2 * countExponent l) := by
+    rw [← Real.rpow_sub (Nat.cast_pos.mpr hn)]
+    congr 1
+    linarith
+  have he (e : Edge H d n) (hel : e.layer = l) :
+      J e * (W (s+1) e - W s e) = c * f e := by
+    let past := history p φ ξ R 0 (plain H d) z s
+    have hstep : W (s+1) e - W s e =
+        -(R.η * (n : ℝ) ^ (-(p.a e.layer + p.c e.layer)) * rawUpdate p φ ξ R s past e) := by
+      change (history p φ ξ R 0 (plain H d) z (s+1) (Fin.last (s+1))) e - past (Fin.last s) e = _
+      simp only [history, Fin.snoc_last, sub_zero, one_mul, plain, div_one, past]
+      ring
+    rw [hstep]
+    change J e * -(R.η * _ * R.Q e.layer s (fun u => optimizerInput p φ ξ R u.val (past u) e)) =
+      c * (((n : ℝ) ^ (p.d e.layer - p.a e.layer) * J e) *
+        R.Q l s (fun u => optimizerInput p φ ξ R u.val (past u) e))
+    rw [hel, hscale]
+    dsimp only [c]
+    ring
+  change deriv (layerLogit φ ξ (W s) (W (s+1)) l a) t = _
+  rw [layerLogit_deriv φ hφ]
+  change layerSum (fun e => J e * (W (s+1) e - W s e)) l =
+    -R.η * (layerSum f l / (n : ℝ) ^ (2 * countExponent l))
+  suffices layerSum (fun e => J e * (W (s+1) e - W s e)) l = c * layerSum f l by
+    rw [this]
+    dsimp only [c]
+    ring
+  by_cases hi : l.val = 0
+  · simp only [layerSum, dif_pos hi, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ =>
+      he (.input i j) (Fin.ext hi.symm)
+  · by_cases hm : l.val ≤ H
+    · simp only [layerSum, dif_neg hi, dif_pos hm, Finset.mul_sum]
+      refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => he (.middle _ i j) ?_
+      apply Fin.ext
+      change l.val-1+1 = l.val
+      omega
+    · simp only [layerSum, dif_neg hi, dif_neg hm, Finset.mul_sum]
+      refine Finset.sum_congr rfl fun j _ => he (.output j) ?_
+      apply Fin.ext
+      have := l.isLt
+      change H+1 = l.val
+      omega
+
 /-- Freeze the directional derivative for one updated tensor, uniformly along its segment. -/
 private theorem frozen_layer_slope (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (hs : Smooth φ R) {S : Type*} [MeasurableSpace S] {μ : Measure S}
@@ -1592,13 +2031,45 @@ private theorem frozen_layer_slope (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
       (∃ M : ℝ, ∀ᶠ n in atTop, ‖χ n‖ ≤ M) → ∀ τ : ℕ → ℝ, (∀ n, τ n ∈ Set.Ioo 0 1) →
         Tendsto (fun n => deriv (layerLogit φ ξ (W n s) (W n (s+1)) l a) (τ n) +
           R.η * contraction φ ξ R 1 s (χ n) ((0 : Fin 1),a) l (Z n ω)) atTop (𝓝 0) := by
-  -- On each fixed signal ball, base row suprema are n^o(1) by high moments; base square matrices
-  -- have bounded operator norm. Forward induction bounds feature changes in ℓ² by n^o(1).
-  -- Reverse induction gives the same bound for √n times the upstream changes using the PL gate.
-  -- These bounds hold throughout the segment: its update has at most the full Frobenius norm.
-  -- In the chain rule replace the scaled Jacobian and each argument of Q by their base values.
-  -- Each normalized pairing error is n^(−1/2+o(1)) by Cauchy–Schwarz and the PL envelopes.
-  sorry
+  let F (w : Rows ((s+1)+1)) := w 0 * R.Q l s (fun u => w u.succ)
+  have hF : Blocks.PLx F := (Blocks.PLx.coord 0).mul
+    (Blocks.PLx.comp_pl (hs.optimizer l s) (s := fun u w => w u.succ) fun _ => Blocks.PLx.coord _)
+  obtain ⟨C,p,hp⟩ := hF
+  have hpl : Limits.PLn F C p := hp
+  filter_upwards [segment_sample_moments φ ξ R hs Z hZ s a l (p*2)] with ω hω
+  dsimp only
+  intro hb τ hτ
+  let χ := fun n (u : Fin (s+1)) => R.error u.val (output φ ξ R u.val (Z n ω))
+  let X := fun n => slopeSamples φ ξ R s a l (Z n ω) (τ n)
+  let Y := fun n => baseSamples φ ξ s a (χ n) (Z n ω)
+  let b (n : ℕ) (e : Edge H d n) := (1 + ‖X n e‖ + ‖Y n e‖)^p * ‖X n e - Y n e‖
+  let D (n : ℕ) := (n : ℝ) ^ (2 * countExponent l)
+  obtain ⟨⟨K,hK⟩,hms⟩ := hω hb τ hτ
+  have hweighted : Tendsto (fun n => layerSum (b n) l / D n) atTop (𝓝 0) := by
+    apply layerSum_weighted_limit l (fun n e => (1 + ‖X n e‖ + ‖Y n e‖)^p)
+      (fun n e => ‖X n e - Y n e‖) D (fun n => Real.rpow_nonneg (Nat.cast_nonneg _) _)
+    · exact ⟨K, by simpa only [← pow_mul] using hK⟩
+    · exact hms
+  have hbound : Tendsto (fun n => |C| * (layerSum (b n) l / D n)) atTop (𝓝 0) := by
+    simpa only [mul_zero] using hweighted.const_mul |C|
+  have herr : Tendsto (fun n => layerSum (fun e => F (X n e)) l / D n -
+      layerSum (fun e => F (Y n e)) l / D n) atTop (𝓝 0) := by
+    apply tendsto_zero_iff_abs_tendsto_zero.mpr
+    refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hbound
+      (fun _ => abs_nonneg _) (fun n => ?_)
+    have hD : 0 ≤ D n := Real.rpow_nonneg (Nat.cast_nonneg _) _
+    rw [← sub_div, abs_div, abs_of_nonneg hD, ← mul_div_assoc]
+    apply div_le_div_of_nonneg_right _ hD
+    exact layerSum_error l _ _ (b n) |C| fun e => by
+      simpa only [b, ← mul_assoc] using hpl.abs (X n e) (Y n e)
+  have hlim := herr.const_mul (-R.η)
+  rw [mul_zero] at hlim
+  apply hlim.congr'
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  rw [slopeSamples_deriv hn φ hs.diff ξ R s a l (Z n ω) (τ n)]
+  change -R.η * (layerSum (fun e => F (X n e)) l / D n - layerSum (fun e => F (Y n e)) l / D n) =
+    -R.η * (layerSum (fun e => F (X n e)) l / D n) + R.η * (layerSum (fun e => F (Y n e)) l / D n)
+  ring
 
 /-- Successive tensor replacements telescope with the preceding layer index corrected in TP4b §9a.12. -/
 private theorem frozen_step_remainder (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
