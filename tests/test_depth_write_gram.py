@@ -26,7 +26,7 @@ from tensor_engine.depth_law import OP_FACTOR
 from tensor_engine.frontend import trace
 from tensor_engine.torch_model import param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.relu_sign_recursion import rho_1
+from tests.relu_sign_recursion import cancelling_slope, horizon_drift, horizon_rho, rho_1
 
 pytestmark = pytest.mark.slow
 
@@ -383,3 +383,104 @@ def test_a_zero_init_last_map_writes_the_damped_sign_step(depth):
             bound = group["lr"] * damping @ a1.abs()
             assert ((U[l] - exact).abs() <= bound + 1e-12 * group["lr"] * float(a1.abs().sum())).all(), (seed, l)
             assert float(bound.norm()) < 1e-6 * float(exact.norm()), (seed, l)
+
+
+# The P401 horizon oracle: the theorem's weak-branch setting on the engine-built model and `EngineOptimizer` (W_b
+# rescaled to c / sqrt(n), c = a / L; W_b's groups at lr c STEP / n and eps eps_hat / n, W_a's at lr train_first / n),
+# a linear loss of slope chi_t, the read normalized to RMS 1, against `horizon_rho` from the run's own constants.
+WEAK, STEP, HORIZON, HORIZON_DEPTH = 1e-3, 0.5, 6, 4
+HORIZON_WIDTHS, CONTROL_WIDTH, DAMPINGS = (512, 2048), 1024, (0.5, 1e-8)
+
+
+def horizon(width, seed, chis, a=WEAK, eps_hat=0.5, etas=None, train_first=0.0, boost=None):
+    """(executed rho_t, reference rho_t) for t = 0..len(chis); ``etas``: per-step lr multipliers; ``boost``: (step,
+    factor) on the last block's W_b lr at that step (an unequal schedule)."""
+    depth, etas = HORIZON_DEPTH, [1.0] * len(chis) if etas is None else etas
+    model, opt, x = build(Coherence.ALIGNED, width, depth, seed)
+    c = a / depth
+    with torch.no_grad():
+        for k, p in model.params.items():
+            if k.startswith(W_B):
+                p.mul_(c / width ** 0.5 / float(p.pow(2).mean().sqrt()))
+        (out,) = [p for k, p in model.params.items() if k.startswith("out.")]
+        out.div_(float(out.pow(2).mean().sqrt()) * width)
+        s1 = float(torch.cat([p.reshape(-1) for k, p in model.params.items() if k.startswith(W_A)]).pow(2).mean().sqrt()
+                   * width ** 0.5)
+    for g in opt.param_groups:
+        g["lr"], g["eps"] = (c * STEP / width, eps_hat / width) if g["name"].startswith(W_B) else (
+            train_first / width, g["eps"])
+    base = {g["name"]: g["lr"] for g in opt.param_groups}
+    r = out.detach().reshape(-1).numpy() * width
+    U, h0 = writes(model, x)
+    s = float(h0.pow(2).mean().sqrt())
+    got, want = [gram(U, h0)[0]], [0.0]
+    for t, chi in enumerate(chis):
+        for g in opt.param_groups:
+            boosted = boost is not None and t == boost[0] and g["name"] == model.key(W_B, depth - 1)
+            g["lr"] = base[g["name"]] * etas[t] * (boost[1] if boosted else 1)
+        opt.zero_grad()
+        (y,), _ = model(None, inputs={"x": x})
+        (chi * y).sum().backward()
+        opt.step()
+        got.append(gram(*writes(model, x))[0])
+        drift = horizon_drift(r, np.array(chis[:t + 1], float), [STEP * e for e in etas[:t + 1]], BETAS, s1, s,
+                              eps_hat)
+        want.append(float(horizon_rho((drift ** 2).mean(), s1, 1.0)))
+    return np.array(got), np.array(want)
+
+
+@functools.cache
+def horizon_runs(width, eps_hat=0.5, chis=(1.0,) * HORIZON, etas=None, train_first=0.0, a=WEAK, boost=None,
+                 seeds=SEEDS):
+    """seed -> (executed, reference) at the horizon depth."""
+    return [horizon(width, seed, list(chis), a, eps_hat, list(etas) if etas else None, train_first, boost)
+            for seed in range(seeds)]
+
+
+@pytest.mark.parametrize("eps_hat", DAMPINGS)
+def test_rho_t_follows_the_horizon_reference(eps_hat):
+    """P401: with W_a frozen, a small branch and one-signed slopes, the executed rho_t (multi-step, bias-corrected
+    Adam) is the reference V_t / (H0 + V_t) within Z seed standard errors at every t <= HORIZON at the larger width,
+    damped and sign-like; the rms gap falls from the smaller width to the larger."""
+    gaps = {w: np.array([got - want for got, want in horizon_runs(w, eps_hat)])[:, 1:] for w in HORIZON_WIDTHS}
+    for t in range(HORIZON):
+        assert lower(gaps[HORIZON_WIDTHS[-1]][:, t]) < 0 < upper(gaps[HORIZON_WIDTHS[-1]][:, t]), t
+    rms = [math.sqrt((g ** 2).mean()) for g in gaps.values()]
+    assert rms[1] < rms[0]
+
+
+def test_an_adam_cancelling_pair_returns_rho_to_init():
+    """Negative control: slopes +1, -1 with lr_2 = lr_1 (1 + beta1) / (1 - beta1) cancel Adam's two steps, so rho_2 is
+    back at rho_0 (within Z), where the shared lr leaves it above."""
+    b1 = BETAS[0]
+    cancel = horizon_runs(CONTROL_WIDTH, chis=(1.0, -1.0), etas=(1.0, (1 + b1) / (1 - b1)))
+    shared = horizon_runs(CONTROL_WIDTH, chis=(1.0, -1.0))
+    back = np.array([got[2] - got[0] for got, _ in cancel])
+    assert lower(back) < 0 < upper(back)
+    assert lower(np.array([got[2] - got[0] for got, _ in shared])) > 0
+
+
+def test_the_all_horizon_cancellation_returns_rho_to_init_only_at_its_horizon():
+    """Negative control: slopes +1 then -k* (k* the sign-limit root at H = 4, constant lr, sign-like damping) return
+    rho to rho_0 at H = 4 (within Z), not at H = 2, 3."""
+    k = cancelling_slope(BETAS, 4)
+    runs = horizon_runs(CONTROL_WIDTH, eps_hat=DAMPINGS[1], chis=(1.0, -k, -k, -k))
+    moved = np.array([got - got[0] for got, _ in runs])
+    assert lower(moved[:, 4]) < 0 < upper(moved[:, 4])
+    assert lower(moved[:, 2]) > 0 and lower(moved[:, 3]) > 0
+
+
+def test_an_unequal_schedule_breaks_monotone_rho():
+    """Negative control: one-signed slopes, but step two's last W_b lr x 200: rho_2 < rho_1; on the shared schedule
+    rho_2 > rho_1. The fall (about 0.01) is small against the seed spread, so this control runs at the larger width
+    with twice the seeds (z about 5 at 10 seeds there, 2 at the control width)."""
+    boosted = horizon_runs(HORIZON_WIDTHS[-1], chis=(1.0, 1.0), boost=(1, 200.0), seeds=2 * SEEDS)
+    assert upper(np.array([got[2] - got[1] for got, _ in boosted])) < 0
+    assert lower(np.array([got[2] - got[1] for got, _ in horizon_runs(HORIZON_WIDTHS[-1])])) > 0
+
+
+def test_a_strong_branch_with_a_trained_first_map_leaves_the_reference():
+    """Negative control for the weak-branch premise: a = 2 with W_a trained at STEP rejects the reference at Z at some
+    t <= HORIZON. The controls run at CONTROL_WIDTH, where each effect is far outside the seed spread."""
+    gaps = np.array([got - want for got, want in horizon_runs(CONTROL_WIDTH, a=2.0, train_first=STEP)])[:, 1:]
+    assert any(not lower(gaps[:, t]) < 0 < upper(gaps[:, t]) for t in range(HORIZON))

@@ -9,6 +9,7 @@ sign."""
 from math import pi, sqrt
 
 import numpy as np
+from scipy.optimize import brentq
 from scipy.special import ndtr
 
 ROUNDOFF = 1e-12                                    # the only slack a correlation gets past its range
@@ -97,3 +98,43 @@ def rho_1(L, c, s1, s2, e1, e2, q0):
     if not np.isfinite(rho):
         raise ValueError(f"rho_1 = {rho} is not finite")
     return rho
+
+
+# The P401 horizon reference (results/pro_answers/verify/P401.md, `P401.d/ref.py`, refereed): the same stack with W1
+# frozen and branch c = a / L as a -> 0, batch 1, probe = the training input, a linear loss of slope chi_t at step t,
+# Adam (betas, bias-corrected) on W2 at normalized step eta_t and damping eps_hat. Every block's write moves by the
+# same F_t(r) of its read coordinate r, so rho_t = V_t / (H0 + V_t), V_t = E F_t(r)^2, H0 = s1^2 s2^2 / 2.
+
+_zx, _zw = np.polynomial.legendre.leggauss(200)
+ZN = 4.5 * (_zx + 1)                                    # the active half of a standard normal
+ZW = 4.5 * _zw * phi(ZN)
+
+
+def adam_weights(betas, t):
+    """Bias-corrected first- and second-moment weights on gradients 1..t."""
+    return [(1 - b) * b ** (t - np.arange(1, t + 1)) / (1 - b ** t) for b in betas]
+
+
+def horizon_drift(r, chis, etas, betas, s1, s, eps_hat):
+    """F_t(r) at t = len(chis) for each read coordinate r (stream RMS s): g_k = r chi_k X / s, X = s1 z_+."""
+    r = np.asarray(r, float)[:, None]
+    X = s1 * ZN[None, :]
+    total = np.zeros(r.shape[0])
+    for j in range(1, len(chis) + 1):
+        p, q = adam_weights(betas, j)
+        P, Q = float(p @ chis[:j]), sqrt(float(q @ np.square(chis[:j])))
+        total += etas[j - 1] * (ZW * X * (r * X * P / s) / (np.abs(r) * X * Q / s + eps_hat)).sum(1)
+    return total
+
+
+def horizon_rho(V, s1, s2):
+    return V / (s1 * s1 * s2 * s2 / 2 + V)
+
+
+def cancelling_slope(betas, horizon):
+    """k* where slopes +1 then -k (constant lr) return the sign-limit drift sum_j P_j / Q_j to 0 at ``horizon``."""
+    def drift(k):
+        chis = np.array([1.0] + [-k] * (horizon - 1))
+        return sum(float(p @ chis[:j]) / sqrt(float(q @ np.square(chis[:j])))
+                   for j in range(1, horizon + 1) for p, q in [adam_weights(betas, j)])
+    return brentq(drift, 0.5, 1.5)
