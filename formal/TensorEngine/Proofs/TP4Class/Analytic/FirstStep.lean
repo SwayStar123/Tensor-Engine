@@ -1,13 +1,16 @@
 import Batteries.Tactic.OpenPrivate
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.NoRank.Initial.Master
+import TensorEngine.Proofs.Programs.BPLikePlus.Square
 import TensorEngine.Proofs.Programs.Stein
+import TensorEngine.Proofs.Programs.Training.Law
 import TensorEngine.Proofs.TP4Class.Analytic.Kernel
 import TensorEngine.Proofs.TP4Class.Analytic.Program
 import TensorEngine.Proofs.TP4Class.Analytic.Stability
 import Mathlib.Analysis.Calculus.IteratedDeriv.Defs
 import TensorEngine.Proofs.TP4Class.Analytic.Activation
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
+import Mathlib.Tactic.LinearCombination
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic
@@ -252,6 +255,1245 @@ private lemma first_reuse_shift (N : Network k d) (hφ : Smooth N.act) (ξ : Inp
       rw [hg, firstMoments_unfold N ξ η j.succ]
       simp only [firstLayerMoments, firstIncoming, Fin.cases_succ, mul_add, mul_assoc]
 
+/-- Each internal matrix occurs once in each of the three sweeps. -/
+private inductive FirstOp (k : ℕ) where
+  | forward (j : Fin k)
+  | reverse (j : Fin k)
+  | reuse (j : Fin k)
+  | stop
+
+/-- Run the original forward sweep, backpropagation, then the updated forward sweep. -/
+private def firstOp (k b : ℕ) : FirstOp k :=
+  if h : b < k then .forward ⟨b, h⟩
+  else if h : b < 2 * k then .reverse ⟨2 * k - 1 - b, by omega⟩
+  else if h : b < 3 * k then .reuse ⟨b - 2 * k, by omega⟩
+  else .stop
+
+/-- The input projection precedes the first sweep's matrix outputs. -/
+private def firstOldRead {b : ℕ} (ξ : Input d) (l : Layer k)
+    (x : Fin (d + 1 + b) → ℝ) : ℝ :=
+  if l.val = 0 then Training.hrow ξ (fun i => x (Fin.castAdd b i))
+  else eg x (d + 1 + (l.val - 1))
+
+/-- At the output the standardized upstream gradient is the initial readout column. -/
+private def firstAdjRead {b : ℕ} (l : Layer k) (x : Fin (d + 1 + b) → ℝ) : ℝ :=
+  if l.val = k then x (Fin.castAdd b (Fin.last d))
+  else eg x (d + 1 + (2 * k - 1 - l.val))
+
+/-- Add the SGD outer product to the original matrix applied to the new feature. -/
+private def firstNewRead {a b : ℕ} (N : Network k d) (ξ : Input d) (η : ℝ) (l : Layer k)
+    (c : Fin (k + 1 + a) → ℝ) (x : Fin (d + 1 + b) → ℝ) : ℝ :=
+  let raw := if l.val = 0 then firstOldRead ξ l x else eg x (d + 1 + (2 * k + (l.val - 1)))
+  let gram := if l.val = 0 then Training.gram ξ ξ else eg c (k + 1 + (2 * k + (l.val - 1)))
+  raw - η * c (Fin.castAdd a l) * gram * firstAdjRead l x * deriv N.act (firstOldRead ξ l x)
+
+open Programs.NoRank.Initial in
+/-- Forward, reverse, then forward with reuse, recording the Gram before each reused matrix. -/
+private def firstProgram (N : Network k d) (ξ : Input d) (η : ℝ) : Program k (d + 1) (k + 1) where
+  mat b := match firstOp k b with
+    | .forward j | .reverse j | .reuse j => some j
+    | .stop => none
+  tr b := match firstOp k b with
+    | .reverse _ => true
+    | _ => false
+  σ _ := 1
+  φ b c x := match firstOp k b with
+    | .forward j => N.act (firstOldRead ξ j.castSucc x)
+    | .reverse j => firstAdjRead j.succ x * deriv N.act (firstOldRead ξ j.succ x)
+    | .reuse j => N.act (firstNewRead N ξ η j.castSucc c x)
+    | .stop => 0
+  ψ b c x := match firstOp k b with
+    | .reuse j => N.act (firstOldRead ξ j.castSucc x) * N.act (firstNewRead N ξ η j.castSucc c x)
+    | _ => 0
+
+open Programs.NoRank.Initial in
+/-- Keep the old and new preactivations beside the unscaled upstream readout. -/
+private def firstTests (N : Network k d) (ξ : Input d) (η : ℝ) (l : Layer k) (K : ℕ) :
+    Fin 3 → Test (k + 1) (d + 1) K :=
+  ![fun _ x => firstOldRead ξ l x, firstNewRead N ξ η l, fun _ x => firstAdjRead l x]
+
+/-- A zero-extended column is a coordinate projection or the constant zero. -/
+private lemma first_eg_pl {m a : ℕ} (f : (Fin m → ℝ) → Fin a → ℝ)
+    (hf : ∀ i, GenX.Plx (fun z => f z i)) (j : ℕ) : GenX.Plx (fun z => eg (f z) j) := by
+  by_cases hj : j < a
+  · simpa only [eg, dif_pos hj] using hf ⟨j, hj⟩
+  · simpa only [eg, dif_neg hj] using (GenX.plx_const (m := m) 0)
+
+/-- All three layer reads are jointly regular in scalar and row coordinates. -/
+private lemma first_reads_pl {a b m : ℕ} (N : Network k d) (hφ : Smooth N.act)
+    (ξ : Input d) (η : ℝ) (l : Layer k) (c : (Fin m → ℝ) → Fin (k + 1 + a) → ℝ)
+    (x : (Fin m → ℝ) → Fin (d + 1 + b) → ℝ)
+    (hc : ∀ i, GenX.Plx (fun z => c z i)) (hx : ∀ i, GenX.Plx (fun z => x z i)) :
+    GenX.Plx (fun z => firstOldRead ξ l (x z)) ∧
+    GenX.Plx (fun z => firstAdjRead l (x z)) ∧
+    GenX.Plx (fun z => firstNewRead N ξ η l (c z) (x z)) := by
+  have old : GenX.Plx (fun z => firstOldRead ξ l (x z)) := by
+    by_cases h : l.val = 0
+    · simp only [firstOldRead, if_pos h, Training.hrow]
+      exact (GenX.plx_sum (fun (j : Fin d) z => x z (Fin.castAdd b j.castSucc) * ξ j)
+        (fun j => (hx _).mul (GenX.plx_const (ξ j)))).mul (GenX.plx_const _)
+    · simpa only [firstOldRead, if_neg h] using first_eg_pl x hx (d + 1 + (l.val - 1))
+  have adj : GenX.Plx (fun z => firstAdjRead l (x z)) := by
+    by_cases h : l.val = k
+    · simpa only [firstAdjRead, if_pos h] using hx (Fin.castAdd b (Fin.last d))
+    · simpa only [firstAdjRead, if_neg h] using first_eg_pl x hx (d + 1 + (2 * k - 1 - l.val))
+  refine ⟨old, adj, ?_⟩
+  have slope := first_comp_pl (g := deriv N.act) hφ (by simp) old
+  have gain := (GenX.plx_const η).mul (hc (Fin.castAdd a l))
+  by_cases h : l.val = 0
+  · simp only [firstNewRead, if_pos h]
+    exact old.sub (((gain.mul (GenX.plx_const _)).mul adj).mul slope)
+  · simp only [firstNewRead, if_neg h]
+    exact (first_eg_pl x hx _).sub (((gain.mul (first_eg_pl c hc _)).mul adj).mul slope)
+
+open Programs.NoRank.Initial in
+/-- The same joint bounds apply to instructions, Gram moments and terminal tests. -/
+private lemma first_program_regular (N : Network k d) (hφ : Smooth N.act) (ξ : Input d)
+    (η : ℝ) (l : Layer k) (K : ℕ) :
+    let P := firstProgram N ξ η
+    (∀ b, Joint (P.input b)) ∧ (∀ b, Joint (P.ψ b)) ∧ (∀ i, Joint (firstTests N ξ η l K i)) := by
+  have reads (a b : ℕ) (j : Layer k) := first_reads_pl (a := a) (b := b) N hφ ξ η j
+    (fun z i => z (Fin.castAdd (d + 1 + b) i))
+    (fun z i => z (Fin.natAdd (k + 1 + a) i))
+    (fun _ => GenX.plx_coord _) (fun _ => GenX.plx_coord _)
+  constructor
+  · intro b
+    cases h : firstOp k b with
+    | forward j =>
+      simpa only [firstProgram, Program.input, h] using
+        (first_comp_pl (g := N.act) hφ (by simp) (reads b b j.castSucc).1).pl
+    | reverse j =>
+      simpa only [firstProgram, Program.input, h] using ((reads b b j.succ).2.1.mul
+        (first_comp_pl (g := deriv N.act) hφ (by simp) (reads b b j.succ).1)).pl
+    | reuse j =>
+      simpa only [firstProgram, Program.input, h] using
+        (first_comp_pl (g := N.act) hφ (by simp) (reads b b j.castSucc).2.2).pl
+    | stop => simpa only [firstProgram, Program.input, h] using
+        (GenX.plx_const (m := (k + 1 + b) + (d + 1 + b)) 0).pl
+  constructor
+  · intro b
+    have zero := (GenX.plx_const (m := (k + 1 + b) + (d + 1 + b)) 0).pl
+    cases h : firstOp k b with
+    | forward j => simpa only [firstProgram, h] using zero
+    | reverse j => simpa only [firstProgram, h] using zero
+    | stop => simpa only [firstProgram, h] using zero
+    | reuse j =>
+      have hact := first_comp_pl (g := N.act) hφ (by simp) (reads b b j.castSucc).1
+      simpa only [firstProgram, h] using (hact.mul
+        (first_comp_pl (g := N.act) hφ (by simp) (reads b b j.castSucc).2.2)).pl
+  · intro i
+    fin_cases i
+    · exact (reads (K+1) K l).1.pl
+    · exact (reads (K+1) K l).2.2.pl
+    · exact (reads (K+1) K l).2.1.pl
+
+/-- The initial forward sweep uses matrices in network order. -/
+private lemma firstOp_forward (j : Fin k) : firstOp k j.val = .forward j := by
+  simp [firstOp, j.isLt]
+
+/-- Backpropagation visits the same matrix labels in reverse order. -/
+private lemma firstOp_reverse (j : Fin k) : firstOp k (2 * k - 1 - j.val) = .reverse j := by
+  have hj := j.isLt
+  simp only [firstOp, dif_neg (by omega : ¬ 2 * k - 1 - j.val < k),
+    dif_pos (by omega : 2 * k - 1 - j.val < 2 * k)]
+  congr 1
+  exact Fin.ext (by
+    dsimp
+    omega)
+
+/-- The last sweep revisits each matrix in its forward orientation. -/
+private lemma firstOp_reuse (j : Fin k) : firstOp k (2 * k + j.val) = .reuse j := by
+  have hj := j.isLt
+  simp only [firstOp, dif_neg (by omega : ¬ 2 * k + j.val < k),
+    dif_neg (by omega : ¬ 2 * k + j.val < 2 * k), dif_pos (by omega : 2 * k + j.val < 3 * k)]
+  congr 1
+  exact Fin.ext (by
+    dsimp
+    omega)
+
+open private rows_prefix moments_prefix weights_h_zero weights_h_succ linear_rank_sub widthScale_add
+  widthScale_mean widthScale_ne from TensorEngine.Proofs.TP4Class.Analytic.Program
+
+/-- A row column read at a later horizon equals its value when the matrix was applied. -/
+private lemma first_col_at {r D M n : ℕ} (P : NoRank.Initial.Program M D r) (c : Fin r → ℝ)
+    (z : NoRank.Initial.Draw M D n) {t b : ℕ} (hb : b < t) (i : Fin n) :
+    eg (Fin.append (z.1 i) (P.rows t c z i)) (D + b) = P.rows (b + 1) c z i (Fin.last b) := by
+  rw [eg, dif_pos (Nat.add_lt_add_left hb D)]
+  exact (Fin.append_right (z.1 i) (P.rows t c z i) (⟨b, hb⟩ : Fin t)).trans
+    (rows_prefix P c z hb i (Fin.last b))
+
+/-- The backpropagated row carries a single copy of the initial readout scale. -/
+private lemma first_back_factor (N : Network k d) (ξ : Input d) (l : Layer k)
+    {n : ℕ} (hn : 0 < n) (z : Draw k d n) (i : Fin n) :
+    let w := initWeights N.param z
+    w.back N.act ξ l i = widthScale n (N.param.initCost (Fin.last _)) *
+      firstAdjoint N ξ l n z i * deriv N.act (w.h N.act ξ l i) := by
+  let w := initWeights N.param z
+  let s := widthScale n (N.param.initCost (Fin.last _))
+  have hs : s ≠ 0 := widthScale_ne hn _
+  change w.back N.act ξ l i = s * firstAdjoint N ξ l n z i * deriv N.act (w.h N.act ξ l i)
+  refine Fin.lastCases ?_ (fun j => ?_) l
+  · simp only [Weights.back, Fin.reverseInduction_last, firstAdjoint, Fin.lastCases_last]
+    rfl
+  · have hb : w.back N.act ξ j.castSucc i =
+        Ops.linearT 1 (w.hidden j) (w.back N.act ξ j.succ) i * deriv N.act (w.h N.act ξ j.castSucc i) := by
+      simp only [Weights.back, Fin.reverseInduction_castSucc]
+    rw [hb, firstAdjoint, Fin.lastCases_castSucc]
+    change _ = s * (_ / s) * _
+    field_simp [hs] <;> ring
+
+/-- Convert the initial hidden matrix to the program's fan-in-normalized matrix. -/
+private lemma first_hidden_scale (N : Network k d) (hi : N.param.InitStable) (j : Fin k) (n : ℕ) :
+    widthScale n (N.param.initCost j.succ.castSucc) = 1 / Real.sqrt n := by
+  have h : N.param.initCost j.succ.castSucc = 1 / 2 := by
+    simpa [AbcParam.firstIndicator] using hi.1 j.succ
+  rw [h, widthScale, Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
+  exact (one_div _).symm
+
+/-- Apply either orientation of an initialized hidden matrix at the program normalization. -/
+private lemma first_matrix_action (N : Network k d) (hi : N.param.InitStable) {n : ℕ}
+    (z : Draw k d n) (j : Fin k) (x : Fin n → ℝ) (i : Fin n) :
+    Ops.linear (1 / Real.sqrt n) (blk z.2 j) x i = Ops.linear 1 ((initWeights N.param z).hidden j) x i ∧
+    Ops.linearT (1 / Real.sqrt n) (blk z.2 j) x i = Ops.linearT 1 ((initWeights N.param z).hidden j) x i := by
+  constructor <;> simp only [Ops.linear_apply, Ops.linearT_apply, initWeights, first_hidden_scale N hi,
+    mul_one, Finset.sum_mul] <;> apply Finset.sum_congr rfl <;> intro v _ <;> ring
+
+/-- Contract the updated input weights with the fixed training input. -/
+private lemma first_sgd_input (N : Network k d) (ξ : Input d) (η : ℝ)
+    (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _))
+    {n : ℕ} (hn : 0 < n) (z : Draw k d n) (i : Fin n) :
+    let w := initWeights N.param z
+    (state N (probe ξ η) 1 z).h N.act ξ 0 i = w.h N.act ξ 0 i -
+      η * widthScale n (N.param.layerR 0) * Training.gram ξ ξ * firstAdjoint N ξ 0 n z i *
+        deriv N.act (w.h N.act ξ 0 i) := by
+  let w := initWeights N.param z
+  let s := N.param.initCost (Fin.last _)
+  let a := fun v => η * widthScale n (N.param.stepCost 0) * w.back N.act ξ 0 v * (1 / Real.sqrt d)
+  have hinput : (state N (probe ξ η) 1 z).input = fun v b => w.input v b - a v * ξ b := by
+    funext v b
+    simp only [state, trajectory, Weights.step, probe, deriv_id, mul_one, a, w]
+    ring
+  have he : N.param.layerR 0 = N.param.stepCost 0 + s := by
+    simp only [AbcParam.layerR, AbcParam.bodyCost, min_eq_left hc, AbcParam.firstIndicator,
+      Fin.val_zero, if_true, s]
+    ring
+  rw [weights_h_zero, hinput, Training.hid, linear_rank_sub]
+  change Training.hid w.input ξ i - (a i * ∑ b, ξ b * ξ b) * (1 / Real.sqrt d) = _
+  rw [weights_h_zero, he, widthScale_add hn]
+  dsimp only [a]
+  rw [first_back_factor N ξ 0 hn z i]
+  have hfan := Training.inv_sqrt_mul_self d
+  simp only [Training.gram, div_eq_mul_inv] at hfan ⊢
+  linear_combination -η * widthScale n (N.param.stepCost 0) * widthScale n s *
+    firstAdjoint N ξ 0 n z i * deriv N.act (w.h N.act ξ 0 i) * (∑ b, ξ b * ξ b) * hfan
+
+/-- An internal outer product reads the old and new incoming features through their Gram. -/
+private lemma first_sgd_hidden (N : Network k d) (ξ : Input d) (η : ℝ)
+    (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _))
+    {n : ℕ} (hn : 0 < n) (z : Draw k d n) (j : Fin k) (i : Fin n) :
+    let w := initWeights N.param z
+    let v := state N (probe ξ η) 1 z
+    v.h N.act ξ j.succ i = Ops.linear 1 (w.hidden j) (v.x N.act ξ j.castSucc) i -
+      η * widthScale n (N.param.layerR j.succ) *
+        Training.gram (w.x N.act ξ j.castSucc) (v.x N.act ξ j.castSucc) *
+        firstAdjoint N ξ j.succ n z i * deriv N.act (w.h N.act ξ j.succ i) := by
+  let w := initWeights N.param z
+  let v := state N (probe ξ η) 1 z
+  let s := N.param.initCost (Fin.last _)
+  let e := N.param.stepCost j.succ.castSucc
+  let a := fun t => η * widthScale n e * w.back N.act ξ j.succ t
+  have hhidden : v.hidden j = fun t b => w.hidden j t b - a t * w.x N.act ξ j.castSucc b := by
+    funext t b
+    simp only [v, state, trajectory, Weights.step, probe, deriv_id, mul_one, a, w, e]
+  have he : N.param.layerR j.succ = (e + s) - 1 := by
+    simp only [AbcParam.layerR, AbcParam.bodyCost, min_eq_left hc, AbcParam.firstIndicator,
+      Fin.val_succ, Nat.succ_ne_zero, if_false, add_zero, e, s]
+    ring
+  change v.h N.act ξ j.succ i = _
+  rw [weights_h_succ, hhidden, linear_rank_sub, mul_one]
+  let S := ∑ t, w.x N.act ξ j.castSucc t * v.x N.act ξ j.castSucc t
+  have hscale : widthScale n (N.param.layerR j.succ) * (S / n) =
+      widthScale n e * widthScale n s * S := by
+    rw [he, widthScale_mean hn, widthScale_add hn]
+  change _ - a i * S = _ - η * widthScale n (N.param.layerR j.succ) * (S / n) *
+    firstAdjoint N ξ j.succ n z i * deriv N.act (w.h N.act ξ j.succ i)
+  dsimp only [a]
+  rw [first_back_factor N ξ j.succ hn z i, mul_assoc η (widthScale n _) (S / n), hscale]
+  ring
+
+open NoRank.Initial in
+/-- Execute the three sweeps on the original matrices, including every positive width. -/
+private lemma first_program_finite (N : Network k d) (hi : N.param.InitStable) (ξ : Input d)
+    (η : ℝ) (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _)) (l : Layer k)
+    {K : ℕ} (hK : 2*k + l.val ≤ K) {n : ℕ} (hn : 0 < n) (z : Draw k d n) (i : Fin n) :
+    let P := firstProgram N ξ η
+    let c := fun j => widthScale n (N.param.layerR j)
+    (fun j => firstTests N ξ η l K j (Fin.append c fun b : Fin (K + 1) => P.momentAt K c z b)
+      (Fin.append (z.1 i) (P.rows K c z i))) =
+      ![(initWeights N.param z).h N.act ξ l i, (state N (probe ξ η) 1 z).h N.act ξ l i,
+        firstAdjoint N ξ l n z i] := by
+  let P := firstProgram N ξ η
+  let c := fun j => widthScale n (N.param.layerR j)
+  let w := initWeights N.param z
+  let v := state N (probe ξ η) 1 z
+  let row (t : ℕ) (u : Fin n) := Fin.append (z.1 u) (P.rows t c z u)
+  let reg (t a : ℕ) := Fin.append c fun b : Fin a => P.momentAt t c z b
+  let x (b : ℕ) (u : Fin n) := P.input b (reg b b) (row b u)
+  have slot (b : ℕ) (j : Fin k) (hm : P.mat b = some j) (u : Fin n) :
+      P.rows (b+1) c z u (Fin.last b) =
+        (if P.tr b then Ops.linearT (1 / Real.sqrt n) (blk z.2 j) (x b)
+          else Ops.linear (1 / Real.sqrt n) (blk z.2 j) (x b)) u := by
+    have hm' : P.matIndex b = j.castSucc := by simp [Program.matIndex, hm]
+    have hw : blk (zeroExtend z.2) (P.matIndex b) = blk z.2 j := by
+      rw [hm']
+      funext t s
+      simp only [blk, zeroExtend, Fin.snoc_castSucc]
+    have hx : IV.inpV P.σ (fixed P.input c) (fixed P.ψ c) z.1 (P.rows b c z) = x b := by
+      funext t
+      change 1 * _ = _
+      exact one_mul _
+    simp only [Program.rows, IV.gvarsV, Fin.snoc_last, hw, hx]
+  have col {b T : ℕ} (hb : b < T) (u : Fin n) :
+      eg (row T u) (d + 1 + b) = P.rows (b+1) c z u (Fin.last b) :=
+    first_col_at P c z hb u
+  have mom (b : ℕ) : P.momentAt b c z b = (∑ t, P.ψ b (reg b b) (row b t)) / n := by
+    change IV.momV _ _ _ b = _
+    rw [IV.momV_eq, dif_pos (le_refl b)] <;> rfl
+  have readMom {b T a : ℕ} (ha : b < a) (hT : b ≤ T) :
+      eg (reg T a) (k + 1 + b) = P.momentAt b c z b := by
+    rw [eg, dif_pos (Nat.add_lt_add_left ha _)]
+    exact (Fin.append_right c (fun j : Fin a => P.momentAt T c z j.val) ⟨b, ha⟩).trans
+      (moments_prefix P c z hT le_rfl)
+  have old (j : Layer k) : ∀ T, j.val ≤ T → ∀ u, firstOldRead ξ j (row T u) = w.h N.act ξ j u := by
+    induction j using Fin.induction with
+    | zero =>
+      intro T _ u
+      have hin : w.input = Training.Ue z.1 := by
+        have h₀ : N.param.initCost 0 = 0 := by simpa [AbcParam.firstIndicator] using hi.1 (0 : Layer k)
+        funext t b
+        simp only [w, initWeights, h₀, widthScale, neg_zero, Real.rpow_zero, one_mul]
+      simp only [firstOldRead, Fin.val_zero, if_true, row, Fin.append_left, weights_h_zero, hin]
+      exact (Training.hid_Ue z.1 ξ u).symm
+    | succ j ih =>
+      intro T hT u
+      have h := firstOp_forward j
+      have hm : P.mat j.val = some j := by simp only [P, firstProgram, h]
+      have ht : P.tr j.val = false := by simp only [P, firstProgram, h]
+      have hx : x j.val = w.x N.act ξ j.castSucc := by
+        funext t
+        change P.input j.val (reg j.val j.val) (row j.val t) = _
+        simp only [P, firstProgram, Program.input, h]
+        exact congrArg N.act (ih j.val le_rfl t)
+      simp only [firstOldRead, Fin.val_succ, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel]
+      rw [col (b := j.val) (by omega) u, slot _ j hm, ht, hx, weights_h_succ]
+      exact (first_matrix_action N hi z j _ u).1
+  have adj (j : Layer k) : ∀ T, 2*k - j.val ≤ T → ∀ u,
+      firstAdjRead j (row T u) = firstAdjoint N ξ j n z u := by
+    refine Fin.reverseInduction ?_ (fun j ih => ?_) j
+    · intro T _ u
+      simp only [firstAdjRead, Fin.val_last, if_true, row, Fin.append_left, firstAdjoint, Fin.lastCases_last] <;> rfl
+    · intro T hT u
+      let b := 2*k - 1 - j.val
+      have hj := j.isLt
+      have hb : b < T := by
+        dsimp [b]
+        change 2*k - j.val ≤ T at hT
+        omega
+      have h := firstOp_reverse j
+      have hm : P.mat b = some j := by simp only [P, firstProgram, b, h]
+      have ht : P.tr b = true := by simp only [P, firstProgram, b, h]
+      have hx : x b = fun t => firstAdjoint N ξ j.succ n z t * deriv N.act (w.h N.act ξ j.succ t) := by
+        funext t
+        change P.input b (reg b b) (row b t) = _
+        simp only [P, firstProgram, b, Program.input, h]
+        have hrev : 2*k-j.succ.val ≤ b := by
+          change 2*k-(j.val+1) ≤ 2*k-1-j.val
+          omega
+        have hfwd : j.succ.val ≤ b := by
+          change j.val+1 ≤ 2*k-1-j.val
+          omega
+        rw [ih b hrev t, old j.succ b hfwd t]
+      simp only [firstAdjRead, Fin.val_castSucc, if_neg (Nat.ne_of_lt hj)]
+      rw [col hb u, slot _ j hm, ht, hx]
+      change Ops.linearT (1 / Real.sqrt n) (blk z.2 j) _ u = _
+      rw [(first_matrix_action N hi z j _ u).2]
+      conv_rhs => simp only [firstAdjoint, Fin.lastCases_castSucc]
+      let s := widthScale n (N.param.initCost (Fin.last _))
+      have hs : s ≠ 0 := widthScale_ne hn _
+      change Ops.linearT 1 (w.hidden j) _ u = Ops.linearT 1 (w.hidden j) (w.back N.act ξ j.succ) u / s
+      apply (eq_div_iff hs).2
+      simp only [Ops.linearT_apply, mul_one, Finset.sum_mul]
+      apply Finset.sum_congr rfl
+      intro t _
+      rw [first_back_factor N ξ j.succ hn z t]
+      dsimp only [s, w]
+      ring
+  have trained (j : Layer k) : ∀ T a, 2*k + j.val ≤ T → 2*k + j.val ≤ a → ∀ u,
+      firstNewRead N ξ η j (reg T a) (row T u) = v.h N.act ξ j u := by
+    induction j using Fin.induction with
+    | zero =>
+      intro T a hT _ u
+      simp only [firstNewRead, Fin.val_zero, if_true, reg, Fin.append_left]
+      rw [old 0 T (Nat.zero_le _) u, adj 0 T (by simpa using hT) u]
+      exact (first_sgd_input N ξ η hc hn z u).symm
+    | succ j ih =>
+      intro T a hT ha u
+      let b := 2*k + j.val
+      have h := firstOp_reuse j
+      have hb : b < T := by
+        change 2*k + (j.val + 1) ≤ T at hT
+        dsimp [b]
+        omega
+      have hba : b < a := by
+        change 2*k + (j.val + 1) ≤ a at ha
+        dsimp [b]
+        omega
+      have hm : P.mat b = some j := by simp only [P, firstProgram, b, h]
+      have ht : P.tr b = false := by simp only [P, firstProgram, b, h]
+      have hx : x b = v.x N.act ξ j.castSucc := by
+        funext t
+        change P.input b (reg b b) (row b t) = _
+        simp only [P, firstProgram, b, Program.input, h]
+        exact congrArg N.act (ih _ _ le_rfl le_rfl t)
+      have hg : P.momentAt b c z b = Training.gram (w.x N.act ξ j.castSucc) (v.x N.act ξ j.castSucc) := by
+        rw [mom]
+        apply congrArg (fun S : ℝ => S / n)
+        apply Finset.sum_congr rfl
+        intro t _
+        simp only [P, firstProgram, b, h]
+        rw [old j.castSucc b (by
+          change j.val ≤ 2*k+j.val
+          omega) t, ih b b le_rfl le_rfl t] <;> rfl
+      simp only [firstNewRead, Fin.val_succ, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel]
+      rw [col hb u, readMom hba hb.le, hg, slot _ j hm, ht, hx]
+      simp only [Bool.false_eq_true, if_false, reg, Fin.append_left]
+      rw [(first_matrix_action N hi z j _ u).1, adj j.succ T (by
+        simp only [Fin.val_succ]
+        omega) u,
+        old j.succ T (by
+          simp only [Fin.val_succ]
+          omega) u]
+      exact (first_sgd_hidden N ξ η hc hn z j u).symm
+  change (fun j => firstTests N ξ η l K j (reg K (K+1)) (row K i)) = _
+  funext j
+  fin_cases j
+  · exact old l K (by omega) i
+  · exact trained l K (K+1) hK (Nat.le_succ_of_le hK) i
+  · exact adj l K (by omega) i
+
+/-- Each deterministic power register selects exactly its zero-exponent face. -/
+private lemma first_scale_limit {e : ℝ} (he : 0 ≤ e) :
+    Tendsto (fun n : ℕ => widthScale n e) atTop (𝓝 (if e = 0 then (1 : ℝ) else 0)) := by
+  by_cases hz : e = 0
+  · simp [hz, widthScale]
+  · rw [if_neg hz]
+    exact (tendsto_rpow_neg_atTop (lt_of_le_of_ne he (Ne.symm hz))).comp tendsto_natCast_atTop_atTop
+
+open private widthLaw_gaussianDraws from TensorEngine.Proofs.TP4Class.Analytic.Program
+
+/-- The master transports each tested triple onto this program's own innovation space. -/
+private lemma first_program_limit (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (ξ : Input d) (η : ℝ) (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _))
+    (l : Layer k) {K : ℕ} (hK : 2*k + l.val ≤ K)
+    (F : (Fin 3 → ℝ) → ℝ) (hF : GenX.Plx F) :
+    let P := firstProgram N ξ η
+    let R := firstTests N ξ η l K
+    let c := fun j => if N.param.layerR j = 0 then (1 : ℝ) else 0
+    AtLimit (firstTest N ξ η l F) (∫ z, F (fun j => R j
+      (Fin.append c fun b : Fin (K+1) => P.starMoment 0 1 K c b) (P.limitRow 0 1 K c z)) ∂stdPi (d+1+K)) := by
+  let P := firstProgram N ξ η
+  let R := firstTests N ξ η l K
+  let c := fun j => if N.param.layerR j = 0 then (1 : ℝ) else 0
+  let θ := fun n j => widthScale n (N.param.layerR j)
+  have hθ : Tendsto θ atTop (𝓝 c) := tendsto_pi_nhds.mpr fun j =>
+    first_scale_limit (le_trans hp.2.1 (Finset.inf'_le N.param.layerR (Finset.mem_univ j)))
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  obtain ⟨hi, hψ, hR⟩ := first_program_regular N hφ ξ η l K
+  obtain ⟨_, _, hf⟩ := hF.pl
+  have h := NoRank.Initial.master_initial_vectors_ae P 0 1 (fun b _ => hi b) (fun b _ => Or.inl (hψ b))
+    (widthLaw k d) (fun n z => z n) (widthLaw_gaussianDraws k d) (fun n _ => θ n) c
+    (ae_of_all _ fun _ => hθ) R hR hf
+  unfold AtLimit
+  filter_upwards [h] with z hz
+  apply hz.congr'
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  apply congrArg (fun S : ℝ => S / n)
+  exact Finset.sum_congr rfl fun i _ => congrArg F (first_program_finite N hp.1 ξ η hc l hK hn (z n) i)
+
+/-- The induction hypothesis fixes every previous-layer moment in the common terminal program. -/
+private lemma first_incoming_moment (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (ξ : Input d) (η : ℝ) (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _))
+    (j : Fin k) (hin : FirstIncomingLaw N ξ η j.succ) {K : ℕ} (hK : 2*k+j.val ≤ K)
+    (F : (Fin 3 → ℝ) → ℝ) (hF : GenX.Plx F) :
+    let P := firstProgram N ξ η
+    let R := firstTests N ξ η j.castSucc K
+    let c := fun a => if N.param.layerR a = 0 then (1 : ℝ) else 0
+    (∫ z, F (fun a => R a (Fin.append c fun b : Fin (K+1) => P.starMoment 0 1 K c b)
+      (P.limitRow 0 1 K c z)) ∂stdPi (d+1+K)) = ∫ z, F (firstGaussian N ξ η j.castSucc z) ∂stdPi 3 := by
+  have h₁ := first_program_limit N hφ hp ξ η hc j.castSucc hK F hF
+  have h₂ : FirstRowLaw N ξ η j.castSucc := by simpa only [FirstIncomingLaw, Fin.cases_succ] using hin
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  have hrow := h₂ F hF
+  unfold AtLimit at h₁ hrow
+  obtain ⟨z, ha, hb⟩ := (h₁.and hrow).exists
+  exact tendsto_nhds_unique ha hb
+
+/-- The three tested reads share their scalar moments and their standard Gaussian coordinates. -/
+private def firstPopRow (N : Network k d) (ξ : Input d) (η : ℝ) (l : Layer k) (K : ℕ)
+    (z : Fin (d+1+K) → ℝ) : Fin 3 → ℝ :=
+  let P := firstProgram N ξ η
+  let c := fun j => if N.param.layerR j = 0 then (1 : ℝ) else 0
+  fun j => firstTests N ξ η l K j
+    (Fin.append c fun b : Fin (K+1) => P.starMoment 0 1 K c b) (P.limitRow 0 1 K c z)
+
+open private initial_bp_grams backGram from TensorEngine.Proofs.TP4Class.Analytic.Kernel
+
+open Matrix in
+/-- The forward and reverse inputs have the initialization energies on the executed draw. -/
+private lemma first_initial_energies (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (ξ : Input d) (η : ℝ) (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _))
+    (l : Layer k) {K : ℕ} (hK : 2*k+l.val ≤ K) :
+    let Y := firstPopRow N ξ η l K
+    (∫ z, N.act (Y z 0) ^ 2 ∂stdPi (d+1+K)) = featureCov N.act (l.val+1) ξ ξ ∧
+      (∫ z, (Y z 2 * deriv N.act (Y z 0)) ^ 2 ∂stdPi (d+1+K)) =
+        ∏ j : Layer k, if l ≤ j then gaussianPair (featureCov N.act j.val) (deriv N.act) ξ ξ else 1 := by
+  let s := N.param.initCost (Fin.last _)
+  let F := fun y : Fin 3 → ℝ => N.act (y 0) * N.act (y 0)
+  let B := fun y : Fin 3 → ℝ => y 2 * deriv N.act (y 0)
+  have hF := first_comp_pl (g := N.act) hφ (by simp) (GenX.plx_coord (0 : Fin 3))
+  have hB : GenX.Plx B := (GenX.plx_coord 2).mul
+    (first_comp_pl (g := deriv N.act) hφ (by simp) (GenX.plx_coord 0))
+  have h₁ := first_program_limit N hφ hp ξ η hc l hK F (hF.mul hF)
+  have h₂ := first_program_limit N hφ hp ξ η hc l hK _ (hB.mul hB)
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  unfold AtLimit at h₁ h₂
+  obtain ⟨ω, ⟨hf, hb⟩, hw⟩ := ((h₁.and h₂).and (initial_bp_grams N hφ hp.1 ξ ξ)).exists
+  obtain ⟨hforward, hback⟩ := hw l
+  constructor
+  · have h := tendsto_nhds_unique hf (hforward.congr fun n => by
+      simp only [firstTest, F, Weights.x, dotProduct, widthScale, Real.rpow_neg_one, div_eq_mul_inv]
+      exact mul_comm _ _)
+    simpa only [firstPopRow, F, pow_two] using h
+  · have h := tendsto_nhds_unique hb (hback.congr' (by
+      filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+      let w := initWeights N.param (ω n)
+      let v := fun i => firstAdjoint N ξ l n (ω n) i * deriv N.act (w.h N.act ξ l i)
+      have he (i) : w.back N.act ξ l i = widthScale n s * v i := by
+        simpa only [s, v, w, mul_assoc] using first_back_factor N ξ l hn (ω n) i
+      have hs : widthScale n (1-2*s) * (widthScale n s * widthScale n s) = (n : ℝ)⁻¹ := by
+        rw [← widthScale_add hn, ← widthScale_add hn, show 1-2*s+(s+s) = 1 by ring]
+        exact Real.rpow_neg_one _
+      change widthScale n (1-2*s) * (∑ i, w.back N.act ξ l i * w.back N.act ξ l i) = (∑ i, v i * v i) / n
+      simp_rw [he]
+      simp only [div_eq_mul_inv, Finset.mul_sum, Finset.sum_mul]
+      refine Finset.sum_congr rfl fun i _ => ?_
+      linear_combination (v i * v i) * hs))
+    simpa only [firstPopRow, B, pow_two] using h
+
+open NoRank.Initial in
+/-- Freezing the initial scalars preserves joint regularity in moments and row coordinates. -/
+private lemma first_freeze_joint {D r : ℕ} {f : (b : ℕ) → NoRank.Initial.Kernel r D b}
+    (hf : ∀ b, Joint (f b)) (c : Fin r → ℝ) : IV.JointPLV (fixed f c) := by
+  intro b
+  obtain ⟨L, p, h⟩ := hf b
+  let m := b+(D+b)
+  let y := fun (z : Fin m → ℝ) => Fin.append
+    (Fin.append c fun t : Fin b => z (Fin.castAdd (D+b) t)) (fun t => z (Fin.natAdd b t))
+  have hy (i) : GenX.Plx (fun z => y z i) := by
+    induction i using Fin.addCases with
+    | left i =>
+      induction i using Fin.addCases with
+      | left j => simpa only [y, Fin.append_left] using (GenX.plx_const (m := m) (c j))
+      | right j => simpa only [y, Fin.append_left, Fin.append_right] using
+          (GenX.plx_coord (Fin.castAdd (D+b) j))
+    | right i => simpa only [y, Fin.append_right] using (GenX.plx_coord (Fin.natAdd b i))
+  obtain ⟨L',p',h'⟩ := (LocPL.comp_pl h (Θ := ℝ) (θ₀ := 0) (F := fun i _ z => y z i) hy).pl_at
+  exact ⟨L',p', by simpa only [NoRank.stacked, y, Fin.append_left, Fin.append_right, fixed] using h'⟩
+
+open GenX in
+/-- One opposite use reduces Yang's normal equations to scalar regression, including a null pivot. -/
+private lemma first_single_projection {M H b : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+    {φ ψ : (a : ℕ) → (Fin a → ℝ) → (Fin a → ℝ) → ℝ} (hφ : GenX.JointPL φ) (hb : b < H)
+    (t : Fin b) (ht : ∀ i : Fin b, cls mat tr i = oppClass mat tr b ↔ i = t) :
+    let θ := GenX.thetaStarG mat tr σ φ ψ H H
+    let X := xStar mat tr σ ψ (φ := φ) H
+    let U := zHat mat tr σ φ ψ H
+    let gain := (∫ z, U t z * X b z ∂stdPi H) / GenX.gramG mat tr σ φ H θ t t
+    ∀ z, GenX.zG mat tr σ φ H θ z ⟨b, hb⟩ = U b z + gain * X t z := by
+  let θ := GenX.thetaStarG mat tr σ φ ψ H H
+  let X := xStar mat tr σ ψ (φ := φ) H
+  let U := zHat mat tr σ φ ψ H
+  let G := GenX.zG mat tr σ φ H θ
+  let q := GenX.gramG mat tr σ φ H θ t t
+  let u := ∫ z, U t z * X b z ∂stdPi H
+  have sumOne (f : Fin b → ℝ) :
+      (∑ i : Fin b, if cls mat tr i = oppClass mat tr b then f i else 0) = f t := by
+    simp_rw [ht]
+    simp
+  obtain ⟨⟨coeff, span⟩, adj, unique, _⟩ := (zdot_identification mat tr σ ψ hφ H).2.2 b hb
+  have hspan (z) : G z ⟨b, hb⟩ = U b z + coeff t * X t z := by
+    simpa only [sumOne] using span z
+  have hadj : (∫ z, X t z * (G z ⟨b, hb⟩ - U b z) ∂stdPi H) = u :=
+    adj t t.isLt ((ht t).2 rfl)
+  have hu : u = coeff t * q := by
+    rw [← hadj]
+    change _ = coeff t * ∫ z, X t z * X t z ∂stdPi H
+    rw [← integral_const_mul]
+    apply integral_congr_ae (ae_of_all _ fun z => ?_)
+    rw [hspan]
+    ring
+  have hq : u / q * q = u := by
+    by_cases h : q = 0
+    · simp only [h, mul_zero, div_zero] at hu ⊢
+      exact hu.symm
+    · exact div_mul_cancel₀ _ h
+  have hnormal (s : ℕ) (hs : s < b) (hcls : cls mat tr s = oppClass mat tr b) :
+      (∑ i : Fin b, if cls mat tr i = oppClass mat tr b then
+        (u / q) * GenX.gramG mat tr σ φ H θ s i else 0) = ∫ z, U s z * X b z ∂stdPi H := by
+    have he := congrArg Fin.val ((ht ⟨s, hs⟩).1 hcls)
+    change s = t.val at he
+    rw [he, sumOne]
+    exact hq
+  intro z
+  simpa only [sumOne] using unique (fun _ => u / q) hnormal z
+
+section FirstIV
+open NoRank.Initial
+variable {M D r : ℕ} (P : Program M D r) (K : ℕ) (c : Fin r → ℝ)
+local notation "μ₀" => (0 : Fin D → ℝ)
+local notation "S₀" => (1 : Matrix (Fin D) (Fin D) ℝ)
+local notation "matₑ" => IV.encMat P.matIndex D
+local notation "trₑ" => IV.encTr P.tr D
+local notation "σₑ" => IV.encSig P.σ D
+local notation "φₑ" => IV.encPhi μ₀ (CFC.sqrt S₀) (fixed P.input c)
+local notation "ψₑ" => IV.encPsi μ₀ (CFC.sqrt S₀) (fixed P.ψ c)
+local notation "Hₑ" => (D+K)
+local notation "Zₑ" => P.limitRow μ₀ S₀ K c
+local notation "αₑ" => P.starMoment μ₀ S₀ K c
+
+/-- The coefficients of a matrix use in the common standard Gaussian vector. -/
+private def firstHatCoef (i : Fin K) (s : Fin Hₑ) : ℝ :=
+  if cls matₑ trₑ s = cls matₑ trₑ (D+i.val)
+    then GenX.cholK matₑ trₑ σₑ φₑ ψₑ Hₑ Hₑ (D+i.val) s else 0
+
+/-- Freeze the scalar moments before evaluating the input to a matrix use. -/
+private abbrev firstPopInput (i : Fin K) (z : Fin Hₑ → ℝ) : ℝ :=
+  IV.populationInput P.σ (fixed P.input c) K αₑ i (Zₑ z)
+
+/-- The fresh seed instructions do not label either orientation of an original matrix. -/
+private lemma first_seed_mat_ne (s : Fin D) (b : ℕ) : matₑ s ≠ matₑ (D+b) := by
+  intro he
+  have h := congrArg Fin.val he
+  have hb := (P.matIndex b).isLt
+  simp only [IV.encMat, s.isLt, dif_pos, dif_neg (by omega : ¬ D+b < D),
+    Nat.add_sub_cancel_left, Fin.val_castAdd] at h
+  omega
+
+/-- A matrix hat has zero coefficient on every seed innovation. -/
+private lemma first_hat_seed (i : Fin K) (s : Fin D) : firstHatCoef P K c i (Fin.castAdd K s) = 0 := by
+  unfold firstHatCoef
+  apply if_neg
+  intro he
+  exact first_seed_mat_ne P s i ((GenX.cls_eq_iff _ _).1 he).1
+
+/-- Prepending the independent seeds preserves opposite matrix classes. -/
+private lemma first_opp_encoded (i j : ℕ) :
+    cls matₑ trₑ (D+i) = oppClass matₑ trₑ (D+j) ↔ cls P.matIndex P.tr i = oppClass P.matIndex P.tr j := by
+  rw [GenX.cls_eq_opp_iff, GenX.cls_eq_opp_iff]
+  simp only [IV.encMat_ge P.matIndex (Nat.le_add_right D _), IV.encTr_ge P.tr (Nat.le_add_right D _),
+    Nat.add_sub_cancel_left, Fin.castAdd_inj]
+
+/-- Read the encoded input Gram on the decoded terminal row. -/
+private lemma first_encoded_gram (i j : Fin K) :
+    GenX.gramG matₑ trₑ σₑ φₑ Hₑ (GenX.thetaStarG matₑ trₑ σₑ φₑ ψₑ Hₑ Hₑ) (D+i.val) (D+j.val) =
+      ∫ z, firstPopInput P K c i z * firstPopInput P K c j z ∂stdPi Hₑ :=
+  integral_congr_ae (ae_of_all _ fun z => congrArg₂ (· * ·)
+    (IV.encoded_xStar_eq P.matIndex P.tr P.σ (fixed P.input c) (fixed P.ψ c) μ₀ S₀ K i z)
+    (IV.encoded_xStar_eq P.matIndex P.tr P.σ (fixed P.input c) (fixed P.ψ c) μ₀ S₀ K j z))
+
+/-- Hat covariances use the input Gram exactly on equal oriented matrix labels. -/
+private lemma first_hat_gram (hi : ∀ b, Joint (P.input b)) (i j : Fin K) :
+    dot (firstHatCoef P K c i) (firstHatCoef P K c j) =
+      if P.matIndex i = P.matIndex j ∧ P.tr i = P.tr j then
+        ∫ z, firstPopInput P K c i z * firstPopInput P K c j z ∂stdPi Hₑ else 0 := by
+  have hi' := Nat.add_lt_add_left i.isLt D
+  have hj' := Nat.add_lt_add_left j.isLt D
+  have he := (GenX.zHat_cov_sum matₑ trₑ σₑ (φ := φₑ) ψₑ hi' hj').symm.trans
+    (GenX.zHat_cov matₑ trₑ σₑ ψₑ (IV.jointPL_encPhi μ₀ (CFC.sqrt S₀) (first_freeze_joint hi c)) hi' hj')
+  simpa only [GenX.cls_eq_iff, IV.encMat_ge P.matIndex (Nat.le_add_right D _),
+    IV.encTr_ge P.tr (Nat.le_add_right D _), Nat.add_sub_cancel_left, Fin.castAdd_inj,
+    first_encoded_gram P K c i j, firstHatCoef, dot] using he
+
+/-- Decoding a matrix column leaves its encoded output value unchanged. -/
+private lemma first_output_zG (i : Fin K) (z : Fin Hₑ → ℝ) : Zₑ z (Fin.natAdd D i) =
+    GenX.zG matₑ trₑ σₑ φₑ Hₑ (GenX.thetaStarG matₑ trₑ σₑ φₑ ψₑ Hₑ Hₑ) z (Fin.natAdd D i) := by
+  unfold Program.limitRow IV.zV IV.encRow
+  rw [dif_neg (not_lt.2 (Nat.le_add_right D i.val)), eg, dif_pos (Fin.natAdd D i).isLt]
+
+/-- At a use with no previous transpose the entire output is its Gaussian hat. -/
+private lemma first_fresh_hat (hi : ∀ b, Joint (P.input b)) (b : Fin K)
+    (hf : ∀ t : Fin b.val, cls P.matIndex P.tr t ≠ oppClass P.matIndex P.tr b) (z : Fin Hₑ → ℝ) :
+    Zₑ z (Fin.natAdd D b) = dot (firstHatCoef P K c b) z := by
+  have hn (t : Fin (D+b.val)) : cls matₑ trₑ t ≠ oppClass matₑ trₑ (D+b.val) := by
+    induction t using Fin.addCases with
+    | left t => exact fun he => first_seed_mat_ne P t b ((GenX.cls_eq_opp_iff _ _).1 he).1
+    | right t => exact fun he => hf t ((first_opp_encoded P t b).1 he)
+  have hpl := IV.jointPL_encPhi μ₀ (CFC.sqrt S₀) (first_freeze_joint hi c)
+  obtain ⟨a, ha⟩ := GenX.zG_span matₑ trₑ σₑ ψₑ hpl (Nat.add_lt_add_left b.isLt D)
+  rw [first_output_zG]
+  simpa only [if_neg (hn _), Finset.sum_const_zero, add_zero] using ha z
+
+/-- A single opposite use contributes its input times the raw Gaussian regression coefficient. -/
+private lemma first_reused_hat (hi : ∀ b, Joint (P.input b)) (b t : Fin K) (ht : t < b)
+    (hf : ∀ i : Fin b.val, cls P.matIndex P.tr i = oppClass P.matIndex P.tr b ↔ i.val = t.val)
+    (z : Fin Hₑ → ℝ) :
+    Zₑ z (Fin.natAdd D b) = dot (firstHatCoef P K c b) z +
+      ((∫ y, dot (firstHatCoef P K c t) y * firstPopInput P K c b y ∂stdPi Hₑ) /
+        (∫ y, firstPopInput P K c t y * firstPopInput P K c t y ∂stdPi Hₑ)) *
+        firstPopInput P K c t z := by
+  let t' : Fin (D+b.val) := Fin.natAdd D (⟨t.val, ht⟩ : Fin b.val)
+  have hs (i : Fin (D+b.val)) : cls matₑ trₑ i = oppClass matₑ trₑ (D+b.val) ↔ i = t' := by
+    induction i using Fin.addCases with
+    | left i =>
+      constructor
+      · intro he
+        exact (first_seed_mat_ne P i b ((GenX.cls_eq_opp_iff _ _).1 he).1).elim
+      · intro he
+        have := congrArg Fin.val he
+        simp only [t', Fin.val_natAdd, Fin.val_castAdd] at this
+        omega
+    | right i =>
+      change cls matₑ trₑ (D+i.val) = oppClass matₑ trₑ (D+b.val) ↔ _
+      rw [first_opp_encoded, hf]
+      exact ⟨fun h => Fin.ext (congrArg (D + ·) h), fun h => Nat.add_left_cancel (congrArg Fin.val h)⟩
+  have hpl := IV.jointPL_encPhi μ₀ (CFC.sqrt S₀) (first_freeze_joint hi c)
+  have h := first_single_projection matₑ trₑ σₑ (ψ := ψₑ) hpl (Nat.add_lt_add_left b.isLt D) t' hs z
+  rw [first_output_zG]
+  simpa only [t', Fin.val_natAdd, IV.encoded_xStar_eq, first_encoded_gram P K c t t] using h
+
+end FirstIV
+
+/-- Restricting a Gaussian row to a prefix preserves any column already produced. -/
+private lemma first_prefix_eg {D b K : ℕ} (h : b ≤ K) {i : ℕ} (hi : i < D+b)
+    (x : Fin (D+K) → ℝ) : eg (IV.rowPrefix h x) i = eg x i := by
+  simp only [eg, dif_pos hi, dif_pos (hi.trans_le (Nat.add_le_add_left h D)), IV.rowPrefix]
+
+/-- The initial preactivation uses only columns from its forward prefix. -/
+private lemma first_old_prefix {b K : ℕ} (h : b ≤ K) (ξ : Input d) (l : Layer k)
+    (hl : l.val ≤ b) (x : Fin (d+1+K) → ℝ) :
+    firstOldRead ξ l (IV.rowPrefix h x) = firstOldRead ξ l x := by
+  by_cases h0 : l.val = 0
+  · simp only [firstOldRead, if_pos h0, IV.rowPrefix] <;> rfl
+  · simp only [firstOldRead, if_neg h0]
+    exact first_prefix_eg h (by omega) x
+
+/-- A completed backward prefix contains its upstream gradient. -/
+private lemma first_adj_prefix {b K : ℕ} (h : b ≤ K) (l : Layer k)
+    (hl : 2*k-l.val ≤ b) (x : Fin (d+1+K) → ℝ) :
+    firstAdjRead l (IV.rowPrefix h x) = firstAdjRead l x := by
+  by_cases he : l.val = k
+  · simp only [firstAdjRead, if_pos he, IV.rowPrefix]
+  · have := l.isLt
+    simp only [firstAdjRead, if_neg he]
+    exact first_prefix_eg h (by omega) x
+
+/-- The column after the scale registers reads its own population moment. -/
+private lemma first_star_arg {r a : ℕ} (c : Fin r → ℝ) (α : ℕ → ℝ) {i : ℕ} (hi : i < a) :
+    eg (Fin.append c (fun j : Fin a => α j)) (r+i) = α i := by
+  rw [eg, dif_pos (Nat.add_lt_add_left hi r)]
+  exact Fin.append_right c (fun j : Fin a => α j) ⟨i, hi⟩
+
+/-- A completed updated layer depends only on earlier columns and moments. -/
+private lemma first_new_prefix {b K : ℕ} (h : b ≤ K) (N : Network k d) (ξ : Input d) (η : ℝ)
+    (l : Layer k) (hl : 2*k+l.val ≤ b) (c : Layer k → ℝ) (α : ℕ → ℝ) (x : Fin (d+1+K) → ℝ) :
+    firstNewRead N ξ η l (Fin.append c fun i : Fin b => α i) (IV.rowPrefix h x) =
+      firstNewRead N ξ η l (Fin.append c fun i : Fin (K+1) => α i) x := by
+  simp only [firstNewRead, Fin.append_left, first_old_prefix h ξ l (by omega) x,
+    first_adj_prefix h l (by omega) x]
+  by_cases hz : l.val = 0
+  · simp only [if_pos hz]
+  · simp only [if_neg hz, first_prefix_eg h (by omega : d+1+(2*k+(l.val-1)) < d+1+b) x,
+      first_star_arg c α (by omega : 2*k+(l.val-1) < b),
+      first_star_arg c α (by omega : 2*k+(l.val-1) < K+1)]
+
+/-- Index a hidden matrix in the initialization sweep. -/
+private def firstForwardSlot (j : Fin k) : Fin (3*k) := ⟨j, by
+  have := j.isLt
+  omega⟩
+/-- Index the transpose in the backward sweep. -/
+private def firstReverseSlot (j : Fin k) : Fin (3*k) := ⟨2*k-1-j.val, by
+  have := j.isLt
+  omega⟩
+/-- Index the second forward use of the original matrix. -/
+private def firstReuseSlot (j : Fin k) : Fin (3*k) := ⟨2*k+j.val, by
+  have := j.isLt
+  omega⟩
+
+/-- The three sweeps exhaust the matrix slots at the chosen horizon. -/
+private lemma first_slots_cover (s : Fin (3*k)) : (∃ j, s = firstForwardSlot j) ∨
+    (∃ j, s = firstReverseSlot j) ∨ ∃ j, s = firstReuseSlot j := by
+  have := s.isLt
+  by_cases hf : s.val < k
+  · exact Or.inl ⟨⟨s,hf⟩, rfl⟩
+  by_cases hb : s.val < 2*k
+  · refine Or.inr (Or.inl ⟨⟨2*k-1-s.val, by omega⟩, Fin.ext ?_⟩)
+    dsimp [firstReverseSlot]
+    omega
+  · refine Or.inr (Or.inr ⟨⟨s.val-2*k, by omega⟩, Fin.ext ?_⟩)
+    dsimp [firstReuseSlot]
+    omega
+
+section FirstSweeps
+open NoRank.Initial
+variable (N : Network k d) (ξ : Input d) (η : ℝ)
+local notation "P₁" => firstProgram N ξ η
+local notation "K₁" => (3*k)
+local notation "H₁" => (d+1+K₁)
+local notation "c₁" => (fun j : Layer k => if N.param.layerR j = 0 then (1 : ℝ) else 0)
+local notation "Z₁" => P₁.limitRow 0 1 K₁ c₁
+local notation "α₁" => P₁.starMoment 0 1 K₁ c₁
+local notation "Y₁" => (fun l => firstPopRow N ξ η l K₁)
+local notation "X₁" => firstPopInput P₁ K₁ c₁
+local notation "C₁" => firstHatCoef P₁ K₁ c₁
+
+/-- Read the three matrix inputs at the common horizon. -/
+private lemma first_use_inputs (j : Fin k) (z : Fin H₁ → ℝ) :
+    X₁ (firstForwardSlot j) z = N.act (Y₁ j.castSucc z 0) ∧
+    X₁ (firstReverseSlot j) z = Y₁ j.succ z 2 * deriv N.act (Y₁ j.succ z 0) ∧
+    X₁ (firstReuseSlot j) z = N.act (Y₁ j.castSucc z 1) := by
+  have hj := j.isLt
+  constructor
+  · change 1 * P₁.input j.val _ (IV.rowPrefix (firstForwardSlot j).isLt.le (Z₁ z)) = _
+    simp only [firstProgram, Program.input, firstOp_forward, fixed, one_mul]
+    exact congrArg N.act (first_old_prefix (firstForwardSlot j).isLt.le ξ j.castSucc le_rfl _)
+  constructor
+  · let s := firstReverseSlot j
+    change 1 * P₁.input s.val _ (IV.rowPrefix s.isLt.le (Z₁ z)) = _
+    simp only [s, firstReverseSlot, firstProgram, Program.input, firstOp_reverse, fixed, one_mul]
+    rw [first_adj_prefix (firstReverseSlot j).isLt.le j.succ (by
+      change 2*k-(j.val+1) ≤ 2*k-1-j.val
+      omega),
+      first_old_prefix (firstReverseSlot j).isLt.le ξ j.succ (by
+        change j.val+1 ≤ 2*k-1-j.val
+        omega)]
+    all_goals rfl
+  · let s := firstReuseSlot j
+    change 1 * P₁.input s.val _ (IV.rowPrefix s.isLt.le (Z₁ z)) = _
+    simp only [s, firstReuseSlot, firstProgram, Program.input, firstOp_reuse, fixed, one_mul]
+    exact congrArg N.act (first_new_prefix (firstReuseSlot j).isLt.le N ξ η j.castSucc le_rfl c₁ α₁ _)
+
+/-- At a reuse slot the terminal scalar is the mixed activation moment of its input layer. -/
+private lemma first_use_overlap (hφ : Smooth N.act) (j : Fin k) :
+    α₁ (firstReuseSlot j) =
+      ∫ z, N.act (Y₁ j.castSucc z 0) * N.act (Y₁ j.castSucc z 1) ∂stdPi H₁ := by
+  let s := firstReuseSlot j
+  obtain ⟨hi,hψ,_⟩ := first_program_regular N hφ ξ η j.castSucc K₁
+  have h := IV.momLimV_eq_row_expect P₁.matIndex P₁.tr P₁.σ (fixed P₁.input c₁)
+    (fixed P₁.ψ c₁) 0 1 K₁ (first_freeze_joint hi c₁) (first_freeze_joint hψ c₁) s.isLt.le
+  refine h.trans (integral_congr_ae (ae_of_all _ fun z => ?_))
+  simp only [s, firstReuseSlot, fixed, firstProgram, firstOp_reuse]
+  rw [first_old_prefix (firstReuseSlot j).isLt.le ξ j.castSucc (by
+    change j.val ≤ 2*k+j.val
+    omega),
+    first_new_prefix (firstReuseSlot j).isLt.le N ξ η j.castSucc le_rfl c₁ α₁] <;> rfl
+
+/-- Each sweep retains the hidden matrix label on the original draw. -/
+private lemma first_sweep_labels (j : Fin k) :
+    (P₁.matIndex (firstForwardSlot j) = j.castSucc ∧ P₁.tr (firstForwardSlot j) = false) ∧
+    (P₁.matIndex (firstReverseSlot j) = j.castSucc ∧ P₁.tr (firstReverseSlot j) = true) ∧
+    (P₁.matIndex (firstReuseSlot j) = j.castSucc ∧ P₁.tr (firstReuseSlot j) = false) := by
+  simp [firstForwardSlot, firstReverseSlot, firstReuseSlot, firstProgram, Program.matIndex,
+    firstOp_forward, firstOp_reverse, firstOp_reuse]
+
+/-- Each original label has exactly one opposite use in the two later sweeps. -/
+private lemma first_opposites (j : Fin k) :
+    (∀ i : Fin (firstForwardSlot j).val, cls P₁.matIndex P₁.tr i ≠ oppClass P₁.matIndex P₁.tr (firstForwardSlot j)) ∧
+    (∀ i : Fin (firstReverseSlot j).val, cls P₁.matIndex P₁.tr i = oppClass P₁.matIndex P₁.tr (firstReverseSlot j) ↔
+      i.val = (firstForwardSlot j).val) ∧
+    (∀ i : Fin (firstReuseSlot j).val, cls P₁.matIndex P₁.tr i = oppClass P₁.matIndex P₁.tr (firstReuseSlot j) ↔
+      i.val = (firstReverseSlot j).val) := by
+  have hf (a : Fin k) := (first_sweep_labels N ξ η a).1
+  have hb (a : Fin k) := (first_sweep_labels N ξ η a).2.1
+  have hu (a : Fin k) := (first_sweep_labels N ξ η a).2.2
+  constructor
+  · intro i he
+    have hi : i.val < k := i.isLt.trans j.isLt
+    have ht : P₁.tr i = false := (hf ⟨i, hi⟩).2
+    exact ((GenX.cls_eq_opp_iff _ _).1 he).2 (ht.trans (hf j).2.symm)
+  constructor
+  · intro i
+    let a : Fin (3*k) := ⟨i, i.isLt.trans (firstReverseSlot j).isLt⟩
+    change cls P₁.matIndex P₁.tr a = oppClass P₁.matIndex P₁.tr (firstReverseSlot j) ↔ a.val = _
+    have ha : a < firstReverseSlot j := i.isLt
+    rcases first_slots_cover a with ⟨t, ht⟩ | ⟨t, ht⟩ | ⟨t, ht⟩ <;> rw [ht] at ha ⊢
+    · simp [GenX.cls_eq_opp_iff, (hf t).1, (hf t).2, (hb j).1, (hb j).2, Fin.ext_iff,
+        firstForwardSlot]
+    · simp only [GenX.cls_eq_opp_iff, (hb t).2, (hb j).2, ne_self_iff_false, and_false,
+        false_iff, firstForwardSlot, firstReverseSlot]
+      have := j.isLt
+      have := t.isLt
+      omega
+    · change 2*k+t.val < 2*k-1-j.val at ha
+      omega
+  · intro i
+    let a : Fin (3*k) := ⟨i, i.isLt.trans (firstReuseSlot j).isLt⟩
+    change cls P₁.matIndex P₁.tr a = oppClass P₁.matIndex P₁.tr (firstReuseSlot j) ↔ a.val = _
+    rcases first_slots_cover a with ⟨t, ht⟩ | ⟨t, ht⟩ | ⟨t, ht⟩ <;> rw [ht]
+    · simp only [GenX.cls_eq_opp_iff, (hf t).2, (hu j).2, ne_self_iff_false, and_false, false_iff,
+        firstForwardSlot, firstReverseSlot]
+      have := j.isLt
+      have := t.isLt
+      omega
+    · rw [GenX.cls_eq_opp_iff, (hb t).1, (hb t).2, (hu j).1, (hu j).2]
+      constructor
+      · intro h
+        have htj : t = j := Fin.castSucc_inj.mp h.1
+        rw [htj]
+      · intro he
+        have htj : t = j := by
+          apply Fin.ext
+          change 2*k-1-t.val = 2*k-1-j.val at he
+          have := j.isLt
+          have := t.isLt
+          omega
+        exact ⟨congrArg Fin.castSucc htj, by simp⟩
+    · simp only [GenX.cls_eq_opp_iff, (hu t).2, (hu j).2, ne_self_iff_false, and_false,
+        false_iff, firstReuseSlot, firstReverseSlot]
+      have := j.isLt
+      have := t.isLt
+      omega
+
+/-- Extend the training input or readout functional by zero on matrix innovations. -/
+private def firstSeedCoef (a : Fin 3) : Fin H₁ → ℝ := Fin.append (Training.zCoef ξ ξ a) 0
+
+/-- Use the input functional at layer zero and the original forward hat thereafter. -/
+private def firstOldCoef (l : Layer k) : Fin H₁ → ℝ :=
+  Fin.cases (motive := fun _ => Fin H₁ → ℝ) (firstSeedCoef (k := k) ξ 0)
+    (fun j => C₁ (firstForwardSlot j)) l
+
+/-- Use the readout functional at the output and the transpose hat below it. -/
+private def firstUpCoef (l : Layer k) : Fin H₁ → ℝ :=
+  Fin.lastCases (motive := fun _ => Fin H₁ → ℝ) (firstSeedCoef (k := k) ξ 2)
+    (fun j => C₁ (firstReverseSlot j)) l
+
+/-- Adding matrix innovations preserves the training input and readout covariance. -/
+private lemma first_seed_gram (a b : Fin 3) :
+    dot (firstSeedCoef (k := k) ξ a) (firstSeedCoef (k := k) ξ b) = Training.zCov ξ ξ a b := by
+  have h := Training.rowZ_cov ξ ξ a b
+  rw [← stdG_fin, cov_linear] at h
+  simpa only [dot, firstSeedCoef, Fin.sum_univ_add, Fin.append_left, Fin.append_right,
+    Pi.zero_apply, mul_zero, Finset.sum_const_zero, add_zero, Training.coefOf_rowZ] using h
+
+/-- A functional of the initial columns is orthogonal to every matrix hat. -/
+private lemma first_seed_perp (a : Fin 3) (j : Fin K₁) :
+    dot (firstSeedCoef (k := k) ξ a) (C₁ j) = 0 := by
+  simp only [firstSeedCoef, dot, Fin.sum_univ_add, Fin.append_left, Fin.append_right,
+    first_hat_seed, Pi.zero_apply, mul_zero, zero_mul, Finset.sum_const_zero, zero_add]
+
+/-- The zero-mean identity-covariance seed block reads its coordinates directly. -/
+private lemma first_seed_values (z : Fin H₁ → ℝ) :
+    Y₁ 0 z 0 = dot (firstSeedCoef (k := k) ξ 0) z ∧
+    Y₁ (Fin.last k) z 2 = dot (firstSeedCoef (k := k) ξ 2) z := by
+  let x := fun i : Fin (d+1) => z (Fin.castAdd K₁ i)
+  have he (i : Fin (d+1)) : Z₁ z (Fin.castAdd K₁ i) = x i := by
+    have h := IV.zV_init P₁.matIndex P₁.tr P₁.σ (fixed P₁.input c₁) (fixed P₁.ψ c₁)
+      (0 : Fin (d+1) → ℝ) (CFC.sqrt (1 : Matrix (Fin (d+1)) (Fin (d+1)) ℝ)) K₁ z i
+    simpa [x, Program.limitRow, CFC.sqrt_one, Matrix.one_apply, ite_mul] using h
+  have hd (a : Fin 3) : dot (firstSeedCoef (k := k) ξ a) z = Training.rowZ ξ ξ x a := by
+    simp only [dot, firstSeedCoef, Fin.sum_univ_add, Fin.append_left, Fin.append_right, Pi.zero_apply,
+      zero_mul, Finset.sum_const_zero, add_zero, Training.rowZ_sum, x]
+  constructor
+  · change firstOldRead ξ (0 : Layer k) (Z₁ z) = _
+    simp only [firstOldRead, Fin.val_zero, if_true, he, hd, (Training.rowZ_apply ξ ξ x).1]
+  · change firstAdjRead (Fin.last k) (Z₁ z) = _
+    simp only [firstAdjRead, Fin.val_last, if_true, he, hd, (Training.rowZ_apply ξ ξ x).2.2, Training.vrow]
+
+/-- The initialization sweep has no preceding opposite use. -/
+private lemma first_eq_old_hat (hφ : Smooth N.act) (l : Layer k) (z : Fin H₁ → ℝ) :
+    Y₁ l z 0 = dot (firstOldCoef N ξ η l) z := by
+  refine Fin.cases (first_seed_values N ξ η z).1 (fun j => ?_) l
+  change firstOldRead ξ j.succ (Z₁ z) = _
+  have h := first_fresh_hat P₁ K₁ c₁ (first_program_regular N hφ ξ η l K₁).1 (firstForwardSlot j)
+    (first_opposites N ξ η j).1 z
+  simp only [firstOldRead, Fin.val_succ, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel,
+    eg, dif_pos (Nat.add_lt_add_left (firstForwardSlot j).isLt (d+1))]
+  exact h
+
+/-- Forward hats are orthogonal to both the readout seed and transpose hats. -/
+private lemma first_forward_up_perp (hφ : Smooth N.act) (j : Fin K₁) (ht : P₁.tr j = false) (l : Layer k) :
+    dot (C₁ j) (firstUpCoef N ξ η l) = 0 := by
+  refine Fin.lastCases ?_ (fun a => ?_) l
+  · rw [firstUpCoef, Fin.lastCases_last]
+    simpa only [dot, mul_comm] using first_seed_perp N ξ η 2 j
+  · rw [firstUpCoef, Fin.lastCases_castSucc]
+    rw [first_hat_gram P₁ K₁ c₁ (first_program_regular N hφ ξ η l K₁).1]
+    simp only [ht, (first_sweep_labels N ξ η a).2.1.2,
+      Bool.false_eq_true, and_false, if_false]
+
+/-- Centering the independent upstream hat kills the initialization transpose correction. -/
+private lemma first_eq_up_hat (hφ : Smooth N.act) (l : Layer k) : ∀ z : Fin H₁ → ℝ,
+    Y₁ l z 2 = dot (firstUpCoef N ξ η l) z := by
+  refine Fin.reverseInduction (fun z => by simpa only [firstUpCoef, Fin.lastCases_last] using
+    (first_seed_values N ξ η z).2) (fun j ih z => ?_) l
+  let f := C₁ (firstForwardSlot j)
+  let u := firstUpCoef N ξ η j.succ
+  obtain ⟨_,_,hd⟩ := hφ.2 (deriv N.act) (by simp)
+  have hm : Measurable (deriv N.act) :=
+    (hd.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)).measurable
+  let F := fun y : Fin 1 → ℝ => y 0 * deriv N.act (y 0)
+  have hF : Measurable F := (measurable_pi_apply 0).mul (hm.comp (measurable_pi_apply 0))
+  have hperp := Blocks.integral_mul_perp (K := H₁) (t := 1) id Function.injective_id
+    (fun _ => f) u (fun _ => first_forward_up_perp N ξ η hφ (firstForwardSlot j) (first_sweep_labels N ξ η j).1.2 j.succ) F hF
+  have hnum : (∫ y, dot f y * X₁ (firstReverseSlot j) y ∂stdPi H₁) = 0 := by
+    refine Eq.trans (integral_congr_ae (ae_of_all _ fun y => ?_)) hperp
+    rw [(first_use_inputs N ξ η j y).2.1, ih, first_eq_old_hat N ξ η hφ j.succ]
+    change dot f y * (dot u y * deriv N.act (dot f y)) = (dot f y * deriv N.act (dot f y)) * dot u y
+    ring
+  have hj := j.isLt
+  have ht : firstForwardSlot j < firstReverseSlot j := by
+    change j.val < 2*k-1-j.val
+    omega
+  have he := first_reused_hat P₁ K₁ c₁ (first_program_regular N hφ ξ η l K₁).1
+    (firstReverseSlot j) (firstForwardSlot j) ht (first_opposites N ξ η j).2.1 z
+  rw [hnum, zero_div, zero_mul, add_zero] at he
+  change firstAdjRead j.castSucc (Z₁ z) = _
+  simp only [firstAdjRead, Fin.val_castSucc, if_neg j.isLt.ne, eg,
+    dif_pos (Nat.add_lt_add_left (firstReverseSlot j).isLt (d+1))]
+  simpa only [firstUpCoef, Fin.lastCases_castSucc] using he
+
+/-- Read both diagonal entries of the unchanged rows from the initialization contractions. -/
+private lemma first_initial_hat_gram (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _)) (l : Layer k) :
+    dot (firstOldCoef N ξ η l) (firstOldCoef N ξ η l) = featureCov N.act l.val ξ ξ ∧
+    dot (firstUpCoef N ξ η l) (firstUpCoef N ξ η l) = firstBackVar N ξ l ∧
+    dot (firstOldCoef N ξ η l) (firstUpCoef N ξ η l) = 0 := by
+  have hi := (first_program_regular N hφ ξ η l K₁).1
+  have diag (i : Fin K₁) : dot (C₁ i) (C₁ i) = ∫ z, X₁ i z * X₁ i z ∂stdPi H₁ := by
+    simpa only [if_pos (And.intro rfl rfl)] using first_hat_gram P₁ K₁ c₁ hi i i
+  have hK (a : Layer k) : 2*k+a.val ≤ K₁ := by
+    have := a.isLt
+    omega
+  constructor
+  · refine Fin.cases (first_seed_gram (k := k) ξ 0 0) (fun j => ?_) l
+    change dot (C₁ (firstForwardSlot j)) (C₁ (firstForwardSlot j)) = _
+    rw [diag]
+    simpa only [(first_use_inputs N ξ η j _).1, pow_two] using
+      (first_initial_energies N hφ hp ξ η hc j.castSucc (hK j.castSucc)).1
+  constructor
+  · refine Fin.lastCases ?_ (fun j => ?_) l
+    · have he : firstBackVar N ξ (Fin.last k) = 1 := by
+        simp [firstBackVar, show ∀ a : Layer k, ¬ Fin.last k < a from fun a => not_lt.mpr (Fin.le_last a)]
+      rw [he, firstUpCoef, Fin.lastCases_last]
+      exact first_seed_gram (k := k) ξ 2 2
+    · simp only [firstUpCoef, Fin.lastCases_castSucc]
+      rw [diag]
+      have he (a : Layer k) : j.castSucc < a ↔ j.succ ≤ a := by
+        change j.val < a.val ↔ j.val+1 ≤ a.val
+        omega
+      simpa only [firstBackVar, he, (first_use_inputs N ξ η j _).2.1, pow_two] using
+        (first_initial_energies N hφ hp ξ η hc j.succ (hK j.succ)).2
+  · have seed (a : Layer k) : dot (firstSeedCoef (k := k) ξ 0) (firstUpCoef N ξ η a) = 0 := by
+      refine Fin.lastCases ?_ (fun j => ?_) a
+      · simpa only [firstUpCoef, Fin.lastCases_last] using first_seed_gram (k := k) ξ 0 2
+      · simpa only [firstUpCoef, Fin.lastCases_castSucc] using first_seed_perp N ξ η 0 (firstReverseSlot j)
+    refine Fin.cases (seed 0) (fun j => ?_) l
+    exact first_forward_up_perp N ξ η hφ (firstForwardSlot j) (first_sweep_labels N ξ η j).1.2 j.succ
+
+/-- The previous-layer test law determines the two feature moments and the projection numerator. -/
+private lemma first_reuse_moments (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _)) (j : Fin k)
+    (hin : FirstIncomingLaw N ξ η j.succ) :
+    let v := firstMoments N ξ η j.castSucc
+    (∫ z, X₁ (firstForwardSlot j) z * X₁ (firstReuseSlot j) z ∂stdPi H₁) = v.overlap ∧
+    (∫ z, X₁ (firstReuseSlot j) z * X₁ (firstReuseSlot j) z ∂stdPi H₁) = v.energyX ∧
+    (∫ z, dot (C₁ (firstReverseSlot j)) z * X₁ (firstReuseSlot j) z ∂stdPi H₁) =
+      ∫ z, firstGaussian N ξ η j.castSucc z 2 * N.act (firstGaussian N ξ η j.castSucc z 1) ∂stdPi 3 := by
+  have hK : 2*k+j.val ≤ K₁ := by
+    have := j.isLt
+    omega
+  let G := fun (a : Fin 3) (y : Fin 3 → ℝ) => N.act (y a)
+  have hg (a : Fin 3) : GenX.Plx (G a) := first_comp_pl (g := N.act) hφ (by simp) (GenX.plx_coord a)
+  have law (F : (Fin 3 → ℝ) → ℝ) (hf : GenX.Plx F) :
+      (∫ z, F (Y₁ j.castSucc z) ∂stdPi H₁) = ∫ z, F (firstGaussian N ξ η j.castSucc z) ∂stdPi 3 :=
+    first_incoming_moment N hφ hp ξ η hc j hin hK F hf
+  have cross := law _ ((hg 0).mul (hg 1))
+  have square := law _ ((hg 1).mul (hg 1))
+  have mixed := law _ ((GenX.plx_coord 2).mul (hg 1))
+  have initial (z) := (first_use_inputs N ξ η j z).1
+  have updated (z) := (first_use_inputs N ξ η j z).2.2
+  constructor
+  · simp_rw [initial, updated]
+    refine cross.trans ?_
+    dsimp only [G, firstGaussian]
+    rw [firstMoments_unfold N ξ η j.castSucc] <;> rfl
+  constructor
+  · simp_rw [updated]
+    refine square.trans ?_
+    dsimp only [G, firstGaussian]
+    rw [firstMoments_unfold N ξ η j.castSucc] <;> simp [firstLayerMoments, firstRow, firstBackVar, pow_two]
+  · have hadj (z) : dot (C₁ (firstReverseSlot j)) z = Y₁ j.castSucc z 2 :=
+      by simpa only [firstUpCoef, Fin.lastCases_castSucc] using (first_eq_up_hat N ξ η hφ j.castSucc z).symm
+    simpa only [updated, hadj, G] using mixed
+
+/-- Recover the coherent reuse shift and the new incoming hat Gram from the same tape. -/
+private lemma first_reuse_population (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _)) (j : Fin k)
+    (hin : FirstIncomingLaw N ξ η j.succ) :
+    let v := firstMoments N ξ η j.castSucc
+    let f := firstForwardSlot j
+    let u := firstReuseSlot j
+    dot (C₁ f) (C₁ u) = v.overlap ∧ dot (C₁ u) (C₁ u) = v.energyX ∧ α₁ u = v.overlap ∧
+      ∀ z, Z₁ z (Fin.natAdd (d+1) u) = dot (C₁ u) z + firstReuseGain N ξ η j.succ *
+        (Y₁ j.succ z 2 * deriv N.act (Y₁ j.succ z 0)) := by
+  let t := firstReverseSlot j
+  let f := firstForwardSlot j
+  let u := firstReuseSlot j
+  have hi := (first_program_regular N hφ ξ η j.succ K₁).1
+  obtain ⟨hm,he,hn⟩ := first_reuse_moments N ξ η hφ hp hc j hin
+  obtain ⟨hF,_,hU⟩ := first_sweep_labels N ξ η j
+  constructor
+  · simpa only [first_hat_gram P₁ K₁ c₁ hi, hF.1, hF.2, hU.1, hU.2, if_pos (And.intro rfl rfl)] using hm
+  constructor
+  · simpa only [first_hat_gram P₁ K₁ c₁ hi, if_pos (And.intro rfl rfl)] using he
+  constructor
+  · rw [first_use_overlap N ξ η hφ]
+    simpa only [(first_use_inputs N ξ η j _).1, (first_use_inputs N ξ η j _).2.2] using hm
+  · intro z
+    have ht : t < u := by
+      change 2*k-1-j.val < 2*k+j.val
+      have := j.isLt
+      omega
+    have hr := first_reused_hat P₁ K₁ c₁ hi u t ht (first_opposites N ξ η j).2.2 z
+    have hd : dot (C₁ t) (C₁ t) = firstBackVar N ξ j.castSucc := by
+      simpa only [t, firstUpCoef, Fin.lastCases_castSucc] using (first_initial_hat_gram N ξ η hφ hp hc j.castSucc).2.1
+    have hd₀ : 0 ≤ firstBackVar N ξ j.castSucc := by
+      rw [← hd]
+      exact Finset.sum_nonneg fun b _ => mul_self_nonneg (C₁ t b)
+    have hden : (∫ y, X₁ t y * X₁ t y ∂stdPi H₁) = firstBackVar N ξ j.castSucc := by
+      simpa only [first_hat_gram P₁ K₁ c₁ hi, if_pos (And.intro rfl rfl)] using hd
+    rw [hn, hden, (first_use_inputs N ξ η j z).2.1] at hr
+    simpa only [firstReuseGain, Fin.cases_succ, Real.sq_sqrt hd₀] using hr
+
+/-- Select the raw second forward row and add its two coherent contributions. -/
+private lemma first_new_hat (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _)) (l : Layer k) :
+    FirstIncomingLaw N ξ η l →
+    let v := firstIncoming N ξ η l
+    let g := if N.param.layerR l = 0 then -v.overlap else 0
+    ∃ w : Fin H₁ → ℝ,
+      dot (firstOldCoef N ξ η l) w = v.overlap ∧ dot w w = v.energyX ∧
+      dot w (firstUpCoef N ξ η l) = 0 ∧ ∀ z, Y₁ l z 1 =
+        dot w z + (η * g + firstReuseGain N ξ η l) * Y₁ l z 2 * deriv N.act (Y₁ l z 0) := by
+  refine Fin.cases ?_ (fun j => ?_) l
+  · intro _
+    have h := first_initial_hat_gram N ξ η hφ hp hc 0
+    refine ⟨firstOldCoef N ξ η 0, h.1, h.1, h.2.2, ?_⟩
+    intro z
+    rw [← first_eq_old_hat N ξ η hφ 0 z]
+    change firstNewRead N ξ η 0 _ _ = _
+    simp only [firstNewRead, Fin.val_zero, if_true, Fin.append_left, firstReuseGain, firstIncoming,
+      Fin.cases_zero, add_zero]
+    change Y₁ 0 z 0 - η * c₁ 0 * Training.gram ξ ξ * Y₁ 0 z 2 * deriv N.act (Y₁ 0 z 0) =
+      Y₁ 0 z 0 + η * (if N.param.layerR 0 = 0 then -Training.gram ξ ξ else 0) *
+        Y₁ 0 z 2 * deriv N.act (Y₁ 0 z 0)
+    split_ifs <;> ring
+  · intro hin
+    obtain ⟨hcross,he,hα,hrow⟩ := first_reuse_population N ξ η hφ hp hc j hin
+    refine ⟨C₁ (firstReuseSlot j), hcross, he,
+      first_forward_up_perp N ξ η hφ _ (first_sweep_labels N ξ η j).2.2.2 j.succ, ?_⟩
+    intro z
+    let u := firstReuseSlot j
+    have hcol : eg (Z₁ z) (d+1+u.val) = Z₁ z (Fin.natAdd (d+1) u) := by
+      rw [eg, dif_pos (Nat.add_lt_add_left u.isLt (d+1))]
+    have hm : eg (Fin.append c₁ fun b : Fin (K₁+1) => α₁ b) (k+1+u.val) = α₁ u :=
+      first_star_arg c₁ α₁ (u.isLt.trans (Nat.lt_succ_self _))
+    change firstNewRead N ξ η j.succ _ _ = _
+    simp only [firstNewRead, Fin.val_succ, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel,
+      Fin.append_left, firstIncoming, Fin.cases_succ]
+    rw [hcol, hm, hα, hrow]
+    change _ + firstReuseGain N ξ η j.succ * (Y₁ j.succ z 2 * deriv N.act (Y₁ j.succ z 0)) -
+      η * (if N.param.layerR j.succ = 0 then 1 else 0) * (firstMoments N ξ η j.castSucc).overlap *
+        Y₁ j.succ z 2 * deriv N.act (Y₁ j.succ z 0) = _
+    split_ifs <;> ring
+
+open Matrix in
+/-- The hat Gram and coherent shift share the evaluator's Gaussian coordinates [MP:824–843]. -/
+private lemma first_population_trace (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _)) (l : Layer k)
+    (hin : FirstIncomingLaw N ξ η l) :
+    let v := firstIncoming N ξ η l
+    let q := featureCov N.act l.val ξ ξ
+    let g := if N.param.layerR l = 0 then -v.overlap else 0
+    ∃ A : Matrix (Fin 3) (Fin H₁) ℝ,
+      A * A.transpose = ![![q, v.overlap, 0], ![v.overlap, v.energyX, 0], ![0, 0, firstBackVar N ξ l]] ∧
+      ∀ z, Y₁ l z = shiftedRow N.act (η * g + firstReuseGain N ξ η l) (A *ᵥ z) := by
+  obtain ⟨h₀₀,h₂₂,h₀₂⟩ := first_initial_hat_gram N ξ η hφ hp hc l
+  obtain ⟨w,h₀₁,h₁₁,h₁₂,hnew⟩ := first_new_hat N ξ η hφ hp hc l hin
+  let o := firstOldCoef N ξ η l
+  let u := firstUpCoef N ξ η l
+  let A : Matrix (Fin 3) (Fin H₁) ℝ := ![o,w,u]
+  have comm (a b : Fin H₁ → ℝ) : dot a b = dot b a := Finset.sum_congr rfl fun i _ => mul_comm _ _
+  refine ⟨A, ?_, ?_⟩
+  · ext a b
+    fin_cases a <;> fin_cases b
+    · exact h₀₀
+    · exact h₀₁
+    · exact h₀₂
+    · exact (comm w o).trans h₀₁
+    · exact h₁₁
+    · exact h₁₂
+    · exact (comm u o).trans h₀₂
+    · exact (comm u w).trans h₁₂
+    · exact h₂₂
+  · intro z
+    funext j
+    fin_cases j
+    · exact first_eq_old_hat N ξ η hφ l z
+    · have h := hnew z
+      rw [first_eq_old_hat N ξ η hφ l z, first_eq_up_hat N ξ η hφ l z] at h
+      exact h
+    · exact first_eq_up_hat N ξ η hφ l z
+
+open Matrix in
+/-- A zero reverse energy annihilates the local adjoint on the evaluator's own Gaussian space. -/
+private lemma first_zero_pivot (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hc : N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _)) (j : Fin k)
+    (A : Matrix (Fin 3) (Fin H₁) ℝ) {g : ℝ}
+    (hrow : ∀ z, Y₁ j.succ z = shiftedRow N.act g (A *ᵥ z))
+    (hz : Real.sqrt (firstBackVar N ξ j.castSucc) = 0) :
+    ∀ᵐ z ∂stdPi H₁, (A *ᵥ z) 2 * deriv N.act ((A *ᵥ z) 0) = 0 := by
+  let B := fun z => (A *ᵥ z) 2 * deriv N.act ((A *ᵥ z) 0)
+  have hK : 2*k+j.succ.val ≤ K₁ := by
+    change 2*k+(j.val+1) ≤ 3*k
+    have := j.isLt
+    omega
+  have hold (z) : Y₁ j.succ z 0 = (A *ᵥ z) 0 := congrFun (hrow z) 0
+  have hup (z) : Y₁ j.succ z 2 = (A *ᵥ z) 2 := congrFun (hrow z) 2
+  have hidx (a : Layer k) : j.castSucc < a ↔ j.succ ≤ a := by
+    change j.val < a.val ↔ j.val+1 ≤ a.val
+    omega
+  have henergy : (∫ z, B z ^ 2 ∂stdPi H₁) = firstBackVar N ξ j.castSucc := by
+    simpa only [B, hold, hup, firstBackVar, hidx] using
+      (first_initial_energies N hφ hp ξ η hc j.succ hK).2
+  have hnon : 0 ≤ firstBackVar N ξ j.castSucc := by
+    rw [← henergy]
+    exact integral_nonneg fun z => sq_nonneg (B z)
+  have hpl (a : Fin 3) : GenX.Plx (fun z => (A *ᵥ z) a) :=
+    GenX.plx_sum (fun b (z : Fin H₁ → ℝ) => A a b * z b)
+      (fun b => (GenX.plx_const _).mul (GenX.plx_coord b))
+  obtain ⟨_,_,hB⟩ := ((hpl 2).mul (first_comp_pl (g := deriv N.act) hφ (by simp) (hpl 0))).pl
+  have h := (integral_eq_zero_iff_of_nonneg_ae (ae_of_all _ fun z => sq_nonneg (B z))
+    (Limits.integrable_pi_gaussian hB.sq (fun _ => 1))).1 (henergy.trans ((Real.sqrt_eq_zero hnon).1 hz))
+  exact h.mono fun z hzero => sq_eq_zero_iff.mp hzero
+
+end FirstSweeps
+
 open Matrix Programs.NoRank.Initial in
 /-- The executed trace and the evaluator share three terminal rows, with the displayed hat Gram. -/
 private lemma first_trace_gram (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
@@ -277,23 +1519,21 @@ private lemma first_trace_gram (N : Network k d) (hφ : Smooth N.act) (hp : N.pa
        ∀ᵐ z ∂stdPi (d + 1 + K), (fun j => R j
          (Fin.append c fun b : Fin (K + 1) => P.starMoment 0 1 K c b) (P.limitRow 0 1 K c z)) =
            shiftedRow N.act (η * localGain + firstReuseGain N ξ η l) (A *ᵥ z)) := by
-  -- Compile the old forward pass, the initialization adjoints, and the new forward pass.
-  -- Use Training.hrow at the input and hin for the preceding feature and slope tests.
-  -- Readout oddness kills the initialization transpose corrections. The reverse hat is
-  -- orthogonal to both forward hats and its variance is the suffix product of slope squares.
-  -- Transfer the initial-vector evaluator to GenX to read off the raw projection. Its
-  -- old-feature subtraction has zero reverse contraction by independence and centering.
-  -- A zero pivot is the vanishing L² norm of the reverse input. The local outer product
-  -- supplies −overlap only at layerR = 0. Keep the last readout column itself.
-  sorry
-
-/-- Each deterministic power register selects exactly its zero-exponent face. -/
-private lemma first_scale_limit {e : ℝ} (he : 0 ≤ e) :
-    Tendsto (fun n : ℕ => widthScale n e) atTop (𝓝 (if e = 0 then (1 : ℝ) else 0)) := by
-  by_cases hz : e = 0
-  · simp [hz, widthScale]
-  · rw [if_neg hz]
-    exact (tendsto_rpow_neg_atTop (lt_of_le_of_ne he (Ne.symm hz))).comp tendsto_natCast_atTop_atTop
+  let K := 3*k
+  have hK : 2*k + l.val ≤ K := by
+    dsimp [K]
+    have := l.isLt
+    omega
+  have he (j : Layer k) : 0 ≤ N.param.layerR j := by
+    rw [← hr]
+    exact Finset.inf'_le N.param.layerR (Finset.mem_univ j)
+  obtain ⟨hφP, hψP, hR⟩ := first_program_regular N hφ ξ η l K
+  obtain ⟨A, hA, hrow⟩ := first_population_trace N ξ η hφ hp hn l hin
+  refine ⟨k+1, K, N.param.layerR, firstProgram N ξ η, firstTests N ξ η l K, A, he,
+    fun b _ => hφP b, fun b _ => Or.inl (hψP b), hR, hA,
+    fun n hpos z i => first_program_finite N hp.1 ξ η hn l hK hpos z i, ?_, ae_of_all _ hrow⟩
+  rintro j rfl hj
+  exact first_zero_pivot N ξ η hφ hp hn j A hrow hj
 
 open Matrix Programs.NoRank.Initial in
 /-- Apply the given-space master to the three rows on the original product draw. -/
@@ -500,8 +1740,6 @@ private lemma first_readout_moments (N : Network k d) (hφ : Smooth N.act) (hp :
     dsimp only [firstGaussian] at hX
     rw [firstMoments_unfold N ξ η l] at hX ⊢
     exact hX
-
-open private widthScale_mean from TensorEngine.Proofs.TP4Class.Analytic.Program
 
 /-- Expanding the updated readout recovers its two empirical means at every positive width. -/
 private lemma first_logit_split (N : Network k d) (ξ : Input d) (η : ℝ) {n : ℕ} (hn : 0 < n)
