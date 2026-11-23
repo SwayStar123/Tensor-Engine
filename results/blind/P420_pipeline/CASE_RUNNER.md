@@ -38,3 +38,14 @@ Steps:
 Final message (short): counts per status, then one line per refereed cell: id, engine value, blind value, winner,
 referee confidence, measured slope. Flag anything that went wrong (session failures, schema repairs, a referee
 verdict that contradicts its own measurement).
+
+## Audit step (only when the lead asks for it)
+
+For a case whose two sides agree (nothing, or little, went to a referee), agreement of two derivations is not a
+measurement. Write `audit_cells.md`: the full agreed table from `normalised.json` (every AGREE cell: id, parameter
+or knob, coefficient, axis, exponent), as "the claimed exponents", in neutral words with no mention of how many
+derivations produced it or of any engine. Run `python .../make_prompt.py <case> audit` -> `audit_prompt.md`, create
+a fresh repo-less session with it verbatim (title `P420 audit: <case>`, model given by the lead; record the id under
+`"auditor"` in sessions.json), wait (background polling, up to ~90 minutes), write its final result verbatim to
+`audit_answer.md` and its JSON cells to `audit.json`. Report one line per audited cell: id, claimed, verdict,
+supported exponent, measured slope, confidence.

@@ -1,0 +1,1897 @@
+{
+ "cells": [
+  {
+   "id": "shared.weight|init_std|width",
+   "param_or_knob": "shared.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "shared.weight|init_std|depth",
+   "param_or_knob": "shared.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "shared.weight|lr|width",
+   "param_or_knob": "shared.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "shared.weight|lr|depth",
+   "param_or_knob": "shared.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "shared.weight|eps|width",
+   "param_or_knob": "shared.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "shared.weight|eps|depth",
+   "param_or_knob": "shared.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "shared.weight|wd|width",
+   "param_or_knob": "shared.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "shared.weight|wd|depth",
+   "param_or_knob": "shared.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn_norm.weight|init_std|width",
+   "param_or_knob": "encoder.blocks.*.attn_norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn_norm.weight|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.attn_norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn_norm.weight|lr|width",
+   "param_or_knob": "encoder.blocks.*.attn_norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn_norm.weight|lr|depth",
+   "param_or_knob": "encoder.blocks.*.attn_norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn_norm.weight|eps|width",
+   "param_or_knob": "encoder.blocks.*.attn_norm.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn_norm.weight|eps|depth",
+   "param_or_knob": "encoder.blocks.*.attn_norm.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-3/2",
+   "blind": "-1",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+  },
+  {
+   "id": "encoder.blocks.*.attn_norm.weight|wd|width",
+   "param_or_knob": "encoder.blocks.*.attn_norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn_norm.weight|wd|depth",
+   "param_or_knob": "encoder.blocks.*.attn_norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.q.weight|init_std|width",
+   "param_or_knob": "encoder.blocks.*.attn.q.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.q.weight|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.attn.q.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.q.weight|lr|width",
+   "param_or_knob": "encoder.blocks.*.attn.q.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-3/2",
+   "blind": "-3/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.q.weight|lr|depth",
+   "param_or_knob": "encoder.blocks.*.attn.q.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.q.weight|eps|width",
+   "param_or_knob": "encoder.blocks.*.attn.q.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: q,k eps width -1 at init / -1/2 aligned"
+  },
+  {
+   "id": "encoder.blocks.*.attn.q.weight|eps|depth",
+   "param_or_knob": "encoder.blocks.*.attn.q.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-3/2",
+   "blind": "-1",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+  },
+  {
+   "id": "encoder.blocks.*.attn.q.weight|wd|width",
+   "param_or_knob": "encoder.blocks.*.attn.q.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "3/2",
+   "blind": "3/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.q.weight|wd|depth",
+   "param_or_knob": "encoder.blocks.*.attn.q.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.k.weight|init_std|width",
+   "param_or_knob": "encoder.blocks.*.attn.k.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.k.weight|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.attn.k.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.k.weight|lr|width",
+   "param_or_knob": "encoder.blocks.*.attn.k.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-3/2",
+   "blind": "-3/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.k.weight|lr|depth",
+   "param_or_knob": "encoder.blocks.*.attn.k.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.k.weight|eps|width",
+   "param_or_knob": "encoder.blocks.*.attn.k.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: q,k eps width -1 at init / -1/2 aligned"
+  },
+  {
+   "id": "encoder.blocks.*.attn.k.weight|eps|depth",
+   "param_or_knob": "encoder.blocks.*.attn.k.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-3/2",
+   "blind": "-1",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+  },
+  {
+   "id": "encoder.blocks.*.attn.k.weight|wd|width",
+   "param_or_knob": "encoder.blocks.*.attn.k.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "3/2",
+   "blind": "3/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.k.weight|wd|depth",
+   "param_or_knob": "encoder.blocks.*.attn.k.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.v.weight|init_std|width",
+   "param_or_knob": "encoder.blocks.*.attn.v.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.v.weight|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.attn.v.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.v.weight|lr|width",
+   "param_or_knob": "encoder.blocks.*.attn.v.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.v.weight|lr|depth",
+   "param_or_knob": "encoder.blocks.*.attn.v.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.v.weight|eps|width",
+   "param_or_knob": "encoder.blocks.*.attn.v.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.v.weight|eps|depth",
+   "param_or_knob": "encoder.blocks.*.attn.v.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-3/2",
+   "blind": "-1",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+  },
+  {
+   "id": "encoder.blocks.*.attn.v.weight|wd|width",
+   "param_or_knob": "encoder.blocks.*.attn.v.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.v.weight|wd|depth",
+   "param_or_knob": "encoder.blocks.*.attn.v.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.relative_attention_bias.weight|init_std|width",
+   "param_or_knob": "encoder.relative_attention_bias.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.relative_attention_bias.weight|init_std|depth",
+   "param_or_knob": "encoder.relative_attention_bias.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.relative_attention_bias.weight|lr|width",
+   "param_or_knob": "encoder.relative_attention_bias.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.relative_attention_bias.weight|lr|depth",
+   "param_or_knob": "encoder.relative_attention_bias.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.relative_attention_bias.weight|eps|width",
+   "param_or_knob": "encoder.relative_attention_bias.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "0",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: position-bias eps width -1/2 at init / 0 aligned"
+  },
+  {
+   "id": "encoder.relative_attention_bias.weight|eps|depth",
+   "param_or_knob": "encoder.relative_attention_bias.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-3/2",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.relative_attention_bias.weight|wd|width",
+   "param_or_knob": "encoder.relative_attention_bias.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.relative_attention_bias.weight|wd|depth",
+   "param_or_knob": "encoder.relative_attention_bias.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.o.weight|init_std|width",
+   "param_or_knob": "encoder.blocks.*.attn.o.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.attn.o.weight|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.attn.o.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.o.weight|lr|width",
+   "param_or_knob": "encoder.blocks.*.attn.o.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.attn.o.weight|lr|depth",
+   "param_or_knob": "encoder.blocks.*.attn.o.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.attn.o.weight|eps|width",
+   "param_or_knob": "encoder.blocks.*.attn.o.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.attn.o.weight|eps|depth",
+   "param_or_knob": "encoder.blocks.*.attn.o.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1/2",
+   "blind": "0",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+  },
+  {
+   "id": "encoder.blocks.*.attn.o.weight|wd|width",
+   "param_or_knob": "encoder.blocks.*.attn.o.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.attn.o.weight|wd|depth",
+   "param_or_knob": "encoder.blocks.*.attn.o.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff_norm.weight|init_std|width",
+   "param_or_knob": "encoder.blocks.*.ff_norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff_norm.weight|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.ff_norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff_norm.weight|lr|width",
+   "param_or_knob": "encoder.blocks.*.ff_norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff_norm.weight|lr|depth",
+   "param_or_knob": "encoder.blocks.*.ff_norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff_norm.weight|eps|width",
+   "param_or_knob": "encoder.blocks.*.ff_norm.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff_norm.weight|eps|depth",
+   "param_or_knob": "encoder.blocks.*.ff_norm.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-3/2",
+   "blind": "-1",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+  },
+  {
+   "id": "encoder.blocks.*.ff_norm.weight|wd|width",
+   "param_or_knob": "encoder.blocks.*.ff_norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff_norm.weight|wd|depth",
+   "param_or_knob": "encoder.blocks.*.ff_norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wi.weight|init_std|width",
+   "param_or_knob": "encoder.blocks.*.ff.wi.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wi.weight|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.ff.wi.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wi.weight|lr|width",
+   "param_or_knob": "encoder.blocks.*.ff.wi.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wi.weight|lr|depth",
+   "param_or_knob": "encoder.blocks.*.ff.wi.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wi.weight|eps|width",
+   "param_or_knob": "encoder.blocks.*.ff.wi.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wi.weight|eps|depth",
+   "param_or_knob": "encoder.blocks.*.ff.wi.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-3/2",
+   "blind": "-1",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wi.weight|wd|width",
+   "param_or_knob": "encoder.blocks.*.ff.wi.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wi.weight|wd|depth",
+   "param_or_knob": "encoder.blocks.*.ff.wi.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wo.weight|init_std|width",
+   "param_or_knob": "encoder.blocks.*.ff.wo.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wo.weight|init_std|depth",
+   "param_or_knob": "encoder.blocks.*.ff.wo.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wo.weight|lr|width",
+   "param_or_knob": "encoder.blocks.*.ff.wo.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wo.weight|lr|depth",
+   "param_or_knob": "encoder.blocks.*.ff.wo.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wo.weight|eps|width",
+   "param_or_knob": "encoder.blocks.*.ff.wo.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wo.weight|eps|depth",
+   "param_or_knob": "encoder.blocks.*.ff.wo.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1/2",
+   "blind": "0",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wo.weight|wd|width",
+   "param_or_knob": "encoder.blocks.*.ff.wo.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "encoder.blocks.*.ff.wo.weight|wd|depth",
+   "param_or_knob": "encoder.blocks.*.ff.wo.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.final_norm.weight|init_std|width",
+   "param_or_knob": "encoder.final_norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.final_norm.weight|init_std|depth",
+   "param_or_knob": "encoder.final_norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.final_norm.weight|lr|width",
+   "param_or_knob": "encoder.final_norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.final_norm.weight|lr|depth",
+   "param_or_knob": "encoder.final_norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.final_norm.weight|eps|width",
+   "param_or_knob": "encoder.final_norm.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.final_norm.weight|eps|depth",
+   "param_or_knob": "encoder.final_norm.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1/2",
+   "blind": "0",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: encoder.final_norm eps depth -1/2 at init / 0 aligned"
+  },
+  {
+   "id": "encoder.final_norm.weight|wd|width",
+   "param_or_knob": "encoder.final_norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "encoder.final_norm.weight|wd|depth",
+   "param_or_knob": "encoder.final_norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn_norm.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.self_attn_norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn_norm.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn_norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn_norm.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.self_attn_norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn_norm.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn_norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn_norm.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.self_attn_norm.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn_norm.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn_norm.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn_norm.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.self_attn_norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn_norm.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn_norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.q.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.q.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.q.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.q.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.q.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.q.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-3/2",
+   "blind": "-3/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.q.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.q.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.q.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.q.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: q,k eps width -1 at init / -1/2 aligned"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.q.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.q.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.q.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.q.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "3/2",
+   "blind": "3/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.q.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.q.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.k.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.k.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.k.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.k.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.k.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.k.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-3/2",
+   "blind": "-3/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.k.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.k.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.k.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.k.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: q,k eps width -1 at init / -1/2 aligned"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.k.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.k.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.k.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.k.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "3/2",
+   "blind": "3/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.k.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.k.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.v.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.v.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.v.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.v.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.v.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.v.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.v.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.v.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.v.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.v.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.v.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.v.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.v.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.v.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.v.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.v.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.relative_attention_bias.weight|init_std|width",
+   "param_or_knob": "decoder.relative_attention_bias.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.relative_attention_bias.weight|init_std|depth",
+   "param_or_knob": "decoder.relative_attention_bias.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.relative_attention_bias.weight|lr|width",
+   "param_or_knob": "decoder.relative_attention_bias.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.relative_attention_bias.weight|lr|depth",
+   "param_or_knob": "decoder.relative_attention_bias.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.relative_attention_bias.weight|eps|width",
+   "param_or_knob": "decoder.relative_attention_bias.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "0",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open: position-bias eps width -1/2 at init / 0 aligned"
+  },
+  {
+   "id": "decoder.relative_attention_bias.weight|eps|depth",
+   "param_or_knob": "decoder.relative_attention_bias.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.relative_attention_bias.weight|wd|width",
+   "param_or_knob": "decoder.relative_attention_bias.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.relative_attention_bias.weight|wd|depth",
+   "param_or_knob": "decoder.relative_attention_bias.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.o.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.o.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.o.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.o.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.o.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.o.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.o.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.o.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.o.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.o.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.o.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.o.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.o.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.self_attn.o.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.self_attn.o.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.self_attn.o.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn_norm.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn_norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn_norm.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn_norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn_norm.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn_norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn_norm.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn_norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn_norm.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn_norm.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-3/2",
+   "blind": "-1",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn_norm.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn_norm.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn_norm.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn_norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn_norm.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn_norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.q.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.q.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.q.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.q.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.q.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.q.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.q.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.q.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.q.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.q.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-3/2",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.q.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.q.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.q.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.q.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "3/2",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.q.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.q.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.k.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.k.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-3/2",
+   "blind": "-1",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.k.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.k.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.k.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.k.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-2",
+   "blind": "-3/2",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.k.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.k.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.k.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.k.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.k.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.k.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.k.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.k.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "2",
+   "blind": "3/2",
+   "status": "AGREE_IN_FAMILY",
+   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.k.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.k.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.v.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.v.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.v.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.v.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.v.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.v.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.v.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.v.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.v.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.v.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.v.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.v.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.v.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.v.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.v.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.v.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.o.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.o.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.o.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.o.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.o.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.o.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.o.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.o.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.o.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.o.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.o.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.o.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.o.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.cross_attn.o.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.cross_attn.o.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.cross_attn.o.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff_norm.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.ff_norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff_norm.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.ff_norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff_norm.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.ff_norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff_norm.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.ff_norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff_norm.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.ff_norm.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff_norm.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.ff_norm.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff_norm.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.ff_norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff_norm.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.ff_norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wi.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.ff.wi.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1/2",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wi.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.ff.wi.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wi.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.ff.wi.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wi.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.ff.wi.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wi.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.ff.wi.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wi.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.ff.wi.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wi.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.ff.wi.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wi.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.ff.wi.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wo.weight|init_std|width",
+   "param_or_knob": "decoder.blocks.*.ff.wo.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wo.weight|init_std|depth",
+   "param_or_knob": "decoder.blocks.*.ff.wo.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wo.weight|lr|width",
+   "param_or_knob": "decoder.blocks.*.ff.wo.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wo.weight|lr|depth",
+   "param_or_knob": "decoder.blocks.*.ff.wo.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "-1",
+   "blind": "-1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wo.weight|eps|width",
+   "param_or_knob": "decoder.blocks.*.ff.wo.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1",
+   "blind": "-1/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wo.weight|eps|depth",
+   "param_or_knob": "decoder.blocks.*.ff.wo.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wo.weight|wd|width",
+   "param_or_knob": "decoder.blocks.*.ff.wo.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1",
+   "blind": "3/2",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.blocks.*.ff.wo.weight|wd|depth",
+   "param_or_knob": "decoder.blocks.*.ff.wo.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "1",
+   "blind": "1",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.final_norm.weight|init_std|width",
+   "param_or_knob": "decoder.final_norm.weight",
+   "coefficient": "init_std",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "const",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.final_norm.weight|init_std|depth",
+   "param_or_knob": "decoder.final_norm.weight",
+   "coefficient": "init_std",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "const",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.final_norm.weight|lr|width",
+   "param_or_knob": "decoder.final_norm.weight",
+   "coefficient": "lr",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.final_norm.weight|lr|depth",
+   "param_or_knob": "decoder.final_norm.weight",
+   "coefficient": "lr",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.final_norm.weight|eps|width",
+   "param_or_knob": "decoder.final_norm.weight",
+   "coefficient": "eps",
+   "axis": "width",
+   "engine": "-1/2",
+   "blind": "-1",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.final_norm.weight|eps|depth",
+   "param_or_knob": "decoder.final_norm.weight",
+   "coefficient": "eps",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  },
+  {
+   "id": "decoder.final_norm.weight|wd|width",
+   "param_or_knob": "decoder.final_norm.weight",
+   "coefficient": "wd",
+   "axis": "width",
+   "engine": "1/2",
+   "blind": "0",
+   "status": "DIFF"
+  },
+  {
+   "id": "decoder.final_norm.weight|wd|depth",
+   "param_or_knob": "decoder.final_norm.weight",
+   "coefficient": "wd",
+   "axis": "depth",
+   "engine": "0",
+   "blind": "0",
+   "status": "AGREE"
+  }
+ ]
+}
