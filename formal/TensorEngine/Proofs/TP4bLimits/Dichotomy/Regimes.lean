@@ -6,6 +6,7 @@ import TensorEngine.Proofs.AdamSdeLimit.Rates
 import TensorEngine.Proofs.TP4bLimits.NT.Limit
 import TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 import TensorEngine.Proofs.Programs.OuterRate.Primitive
+import TensorEngine.Proofs.Programs.OddGauss
 import TensorEngine.Proofs.Programs.Tight
 import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.ProgramsAS.Stable
@@ -5848,6 +5849,23 @@ private theorem probe_mu_preacts (hi : p.InitStable) (hg : p.InitFaithful)
   · simp only [jacobian, ← mul_assoc, hsens]
   · simp only [jacobian, ← mul_assoc, hsens, hpre]
 
+open private MuState MuPast mu_initial_state mu_history_state
+  from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
+
+/-- Read the physical preactivation from the input weights and forward actions of a μ state. -/
+private theorem probe_mu_state_pre {J : ℕ}
+    {W : (w : MuSample H d J) → Weights H d w.n} (hW : MuState W)
+    (a : Fin B) (k : ℕ) (hk : k ≤ H) :
+    RowExpr (fun w i _ => preact E.φ E.data (W w) k a i) := by
+  induction k with
+  | zero =>
+    simpa only [preact, Ops.linear_apply, mul_one] using
+      RowExpr.sum (fun j => (hW.input j).mul (RowExpr.scalar (Blocks.PLx.const (E.data a j))))
+  | succ k ih =>
+    have hx := RowExpr.activation E.activation.diff E.activation.derivative (ih (Nat.le_of_succ_le hk))
+    simpa only [preact, dif_pos (show k < H from hk), Ops.linear_apply, mul_one,
+      matrixEdge, Bool.false_eq_true, if_false] using hW.action ⟨k,hk⟩ false _ hx
+
 /-- The scalar-aware μ tape reads both preactivations before their activation instructions. -/
 private theorem probe_mu_register {J : ℕ} (a : Fin B) (k : ℕ) (hk : k ≤ H)
     (gain : Rows J → Layer H → ℝ) (hg : ∀ l, Blocks.PLx (fun c => gain c l))
@@ -5856,10 +5874,28 @@ private theorem probe_mu_register {J : ℕ} (a : Fin B) (k : ℕ) (hk : k ≤ H)
       ∀ n, 0 < n → ∀ c (z : Draw H d n) (i : Fin n), P.rows K c z i v =
         G ![preact E.φ E.data (initial (AbcdParam.mup (H+1)) z) k a i,
           preact E.φ E.data (E.probeMuStep a (gain c) z) k a i, c b * z.1 i (Fin.last d)] := by
-  -- In Clip.Maximal's μ tape, use mu_history_state at times zero and one. Its input
-  -- and action fields give the two preactivation expressions by the forward induction
-  -- of mu_state_slots. Append G with the scalar b times the original input (Fin.last d).
-  sorry
+  let S := singleProbe a 1
+  have hs : Smooth E.φ (E.routine S) :=
+    ⟨E.activation.diff, E.activation.derivative, S.regular, E.optimizer.regular⟩
+  have hstep : MuState (fun w : MuSample H d J => E.probeMuStep a (gain w.c) w.z) := by
+    simpa only [MuPast, sub_self, probeMuStep, trained, S] using
+      mu_history_state E.φ E.data (E.routine S) hs 1 (fun c _ => gain c) 1
+        (fun _ _ l => hg l) (Fin.last 1)
+  let v (s : Fin 3) : RowField H d J := fun w i _ =>
+    (![preact E.φ E.data (initial (AbcdParam.mup (H+1)) w.z) k a i,
+      preact E.φ E.data (E.probeMuStep a (gain w.c) w.z) k a i,
+      w.c b * w.z.1 i (Fin.last d)] : Rows 3) s
+  have hv (s : Fin 3) : RowExpr (v s) := by
+    fin_cases s
+    · exact E.probe_mu_state_pre mu_initial_state a k hk
+    · exact E.probe_mu_state_pre hstep a k hk
+    · exact (RowExpr.scalar (Blocks.PLx.coord b)).mul (RowExpr.input (Fin.last d))
+  obtain ⟨P,K,_,j,hP⟩ := compile_row_exprs v hv (fun x _ => G x)
+    (fun _ _ hx _ => Blocks.PLx.comp_pl hG hx)
+  refine ⟨P,K,j,fun n hn c z i => ?_⟩
+  simpa only [v, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+    mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn.ne')] using
+      (hP ⟨n,hn,c,z⟩ i).2
 
 /-- Finite register representation of the masked forward prefix with a free noise multiplier. -/
 private theorem probeRowMean_program (hi : p.InitStable) (hg : p.InitFaithful)
@@ -6784,6 +6820,434 @@ private theorem probe_column_pre_readout (hi : p.InitStable) (hg : p.InitFaithfu
   intro i _
   exact (hR η n hn z i).trans rfl
 
+/-- Project the transported feature increment onto the reused matrix's reverse operand. -/
+private def probeTransposeSlope (a : Fin B) (j : Fin H) (τ η : ℝ) : Observable H d := fun n z =>
+  let W := initial p z
+  let dx (b : Fin n) := E.feature true j.castSucc (E.weights p (singleProbe a η) 1 z) b a -
+    E.feature true j.castSucc W b a
+  let D (i : Fin n) := (n : ℝ)^p.outInit * sensitivity E.φ E.data W (j.val+1) a i
+  τ * ((∑ i, D i * ∑ b, W (.middle j i b) * dx b) / n) / E.frozenBackEnergy p a (j.val+1) n z
+
+/-- Matrix adjunction identifies the projected slope at finite width and in both successive limits. -/
+private theorem probe_transpose_moment (hi : p.InitStable) (a : Fin B) (j : Fin H) (τ : ℝ)
+    {s c : ℝ} (hm : ProbeMoment (E.probeLayerPair p a j.castSucc true id) s c)
+    (henergy : 0 < ∏ m ∈ Finset.Icc (j.val+1) H, E.slopeEnergy a m) :
+    ProbeMoment (E.probeTransposeSlope p a j τ) s
+      (τ*c / ∏ m ∈ Finset.Icc (j.val+1) H, E.slopeEnergy a m) := by
+  let energy := ∏ m ∈ Finset.Icc (j.val+1) H, E.slopeEnergy a m
+  have he (η : ℝ) (n : ℕ) (z : Draw H d n) :
+      E.probeTransposeSlope p a j τ η n z =
+        τ * E.probeLayerPair p a j.castSucc true id η n z / E.frozenBackEnergy p a (j.val+1) n z := by
+    let W := initial p z
+    have hj := j.isLt
+    have hr : H-j.val = (H-(j.val+1))+1 := by omega
+    have hu : H-(j.val+1) < H := by omega
+    have hidx : (⟨H-1-(H-(j.val+1)), by omega⟩ : Fin H) = j := by
+      apply Fin.ext
+      change H-1-(H-(j.val+1)) = j.val
+      omega
+    have hback (b : Fin n) : upstream E.φ E.data W (H-j.val) a b =
+        ∑ i, sensitivity E.φ E.data W (j.val+1) a i * W (.middle j i b) := by
+      rw [hr, upstream, dif_pos hu, Ops.linearT_apply, mul_one]
+      simp only [hidx, show H-(H-(j.val+1)) = j.val+1 by omega, sensitivity]
+    have adj (v : Rows n) :
+        (∑ i, ((n : ℝ)^p.outInit * sensitivity E.φ E.data W (j.val+1) a i) *
+          ∑ b, W (.middle j i b) * v b) =
+        ∑ b, ((n : ℝ)^p.outInit * upstream E.φ E.data W (H-j.val) a b) * v b := by
+      simp only [hback, Finset.mul_sum, Finset.sum_mul]
+      rw [Finset.sum_comm]
+      exact Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun i _ => by ring
+    simp only [probeTransposeSlope, probeLayerPair, Fin.castSucc_ne_last, if_false, if_true,
+      Fin.val_castSucc, adj]
+  obtain ⟨m, hw, hc⟩ := hm
+  refine ⟨fun η => τ*m η / energy, fun η hη => ?_, ?_⟩
+  · filter_upwards [tends_of_vanishes_sub (hw η hη),
+      E.initial_sensitivity_moment p hi a (j.val+1) j.isLt] with z hz hD
+    change Tendsto (fun n => E.frozenBackEnergy p a (j.val+1) n (z n)) atTop (𝓝 energy) at hD
+    have ht := ((hz.const_mul τ).div hD henergy.ne').sub_const (τ*m η / energy)
+    simpa only [he, sub_self] using ht
+  · apply ((hc.const_mul τ).div_const energy).congr'
+    exact Eventually.of_forall fun η => by ring
+
+/-- Choose a sign for the upstream coordinate while holding the forward coordinates fixed. -/
+private def probeFold (v : Bool) (w : Rows 3) : Rows 3 :=
+  let reflected := Programs.flipA {(2 : Fin 3)} w
+  if 0 ≤ w 2 then (if v then w else reflected) else (if v then reflected else w)
+
+/-- The last coordinate is the signed magnitude of the original upstream normal. -/
+private theorem probeFold_coords (v : Bool) (w : Rows 3) :
+    probeFold v w = ![w 0, w 1, (if v then 1 else -1) * |w 2|] := by
+  by_cases h : 0 ≤ w 2
+  · cases v <;> funext j <;> fin_cases j <;> simp [probeFold, Programs.flipA, h, abs_of_nonneg h]
+  · cases v <;> funext j <;> fin_cases j <;> simp [probeFold, Programs.flipA, h, abs_of_neg (lt_of_not_ge h)]
+
+/-- Folding the upstream normal preserves the polynomial bound of an entire rate path. -/
+private def ProbeKetPath.fold (T : ProbeKetPath) (v : Bool) : ProbeKetPath := by
+  have hs : MeasurableSet {w : Rows 3 | 0 ≤ w 2} :=
+    measurableSet_le measurable_const (measurable_pi_apply _)
+  have hr := (Programs.flipA_measurePreserving {(2 : Fin 3)}).measurable
+  have hm : Measurable (probeFold v) := by
+    cases v
+    · exact hr.ite hs measurable_id
+    · exact measurable_id.ite hs hr
+  have hb (w : Rows 3) : ‖probeFold v w‖ ≤ ‖w‖ := by
+    have h : ‖Programs.flipA {(2 : Fin 3)} w‖ ≤ ‖w‖ := by
+      apply (pi_norm_le_iff_of_nonneg (norm_nonneg w)).2
+      intro j
+      by_cases hj : j = 2 <;> simpa [Programs.flipA, hj] using norm_le_pi_norm w j
+    cases v <;> by_cases hw : 0 ≤ w 2 <;> simp [probeFold, hw, h]
+  refine { row := fun η w => T.row η (probeFold v w)
+           limit := fun w => T.limit (probeFold v w)
+           measurable := fun η hη => (T.measurable η hη).comp hm
+           measurableLimit := T.measurableLimit.comp hm
+           tends := fun w => T.tends (probeFold v w)
+           growth := ?_ }
+  obtain ⟨C,k,hC,hT⟩ := T.growth
+  exact ⟨C,k,hC,fun η hη w => (hT η hη _).trans (mul_le_mul_of_nonneg_left
+    (pow_le_pow_left₀ (by positivity) (add_le_add_left (hb w) 1) k) hC)⟩
+
+/-- Reflection expresses each integrable Gaussian test as the mean over its two folded halves. -/
+private theorem probe_fold_integral {f : Rows 3 → ℝ} (hf : Integrable f (Programs.stdPi 3)) :
+    (∫ w, f w ∂Programs.stdPi 3) =
+      ((∫ w, f (probeFold true w) ∂Programs.stdPi 3) +
+       (∫ w, f (probeFold false w) ∂Programs.stdPi 3)) / 2 := by
+  let r := Programs.flipA {(2 : Fin 3)}
+  have hr : MeasurePreserving r (Programs.stdPi 3) (Programs.stdPi 3) :=
+    Programs.flipA_measurePreserving _
+  have hi : Integrable f ((Programs.stdPi 3).map r) := by rwa [hr.map_eq]
+  have hir : Integrable (fun w => f (r w)) (Programs.stdPi 3) :=
+    (integrable_map_measure hi.aestronglyMeasurable hr.measurable.aemeasurable).1 hi
+  have he : (∫ w, f (r w) ∂Programs.stdPi 3) = ∫ w, f w ∂Programs.stdPi 3 := by
+    rw [← integral_map hr.measurable.aemeasurable hi.aestronglyMeasurable, hr.map_eq]
+  have hs : MeasurableSet {w : Rows 3 | 0 ≤ w 2} :=
+    measurableSet_le measurable_const (measurable_pi_apply _)
+  have halves (v : Bool) : Integrable (fun w => f (probeFold v w)) (Programs.stdPi 3) := by
+    cases v
+    · simpa only [probeFold, Bool.false_eq_true, if_false, apply_ite, Set.piecewise,
+        Set.mem_setOf_eq, r] using Integrable.piecewise hs hir.integrableOn hf.integrableOn
+    · simpa only [probeFold, if_true, apply_ite, Set.piecewise, Set.mem_setOf_eq, r] using
+        Integrable.piecewise hs hf.integrableOn hir.integrableOn
+  have add (w : Rows 3) : f (probeFold true w) + f (probeFold false w) = f w + f (r w) := by
+    by_cases h : 0 ≤ w 2 <;> simp [probeFold, h, r, add_comm]
+  have h := congrArg (fun g : Rows 3 → ℝ => ∫ w, g w ∂Programs.stdPi 3) (funext add)
+  change (∫ w, f (probeFold true w) + f (probeFold false w) ∂Programs.stdPi 3) =
+    ∫ w, f w + f (r w) ∂Programs.stdPi 3 at h
+  rw [integral_add (halves true) (halves false), integral_add hf hir, he] at h
+  linarith
+
+open private normal_of_rows from TensorEngine.Proofs.TP4bLimits.NT.Limit
+
+open scoped MatrixOrder in
+/-- Two input preactivations need at most two normals, even for collinear data. -/
+private theorem probe_input_forward_pair (a b : Fin B) :
+    ∃ C : Matrix (Fin 2) (Fin 2) ℝ,
+      (b = a → ∀ w, C.mulVec w = fun _ => E.initDeviation a 0 * w 0) ∧
+      MeasurePreserving C.mulVec (Programs.stdPi 2)
+        ((NT.preLaw 0 E.φ E.data 1 0).map (fun x => ![x (0,a), x (0,b)])) := by
+  classical
+  let X : Matrix (NT.Site 0 B) (Fin d) ℝ := fun s j => E.data s.2 j
+  let A : Matrix (Fin 2) (Fin d) ℝ := ![E.data a, E.data b]
+  let σ := E.initDeviation a 0
+  let C : Matrix (Fin 2) (Fin 2) ℝ :=
+    if b = a then fun _ => ![σ,0] else CFC.sqrt (A * A.transpose)
+  have gram : A * A.transpose = C * C.transpose := by
+    by_cases h : b = a
+    · subst b
+      have hs : σ ^ 2 = ∑ i, E.data a i ^ 2 := Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _)
+      ext i j
+      fin_cases i <;> fin_cases j <;>
+        simpa [A, C, Matrix.mul_apply, Fin.sum_univ_two, pow_two] using hs.symm
+    · simpa only [C, if_neg h] using (CLT.sqrt_mul_transpose (Blocks.posSemidef_mul_transpose A)).symm
+  let pick (x : NT.SiteValues 0 B) : Rows 2 := ![x (0,a), x (0,b)]
+  have hp : Measurable pick := by
+    apply measurable_pi_iff.2
+    intro j
+    fin_cases j <;> exact measurable_pi_apply _
+  have hx : MeasurePreserving X.mulVec (Programs.stdPi d) (NT.preLaw 0 E.φ E.data 1 0) := by
+    have hg : X * X.transpose = NT.decayCov 1 (fun i j : NT.Site 0 B =>
+      ∑ t, E.data i.2 t * E.data j.2 t) := by
+      ext i j
+      simp [X, Matrix.mul_apply, NT.decayCov]
+    simpa only [NT.preLaw, hg] using normal_of_rows X
+  have hproj : pick ∘ X.mulVec = A.mulVec := by
+    funext w j
+    fin_cases j <;> rfl
+  refine ⟨C, fun h w => ?_, ⟨Blocks.measurable_mulVec _, ?_⟩⟩
+  · funext j
+    simp [C, h, Matrix.mulVec, dotProduct, Fin.sum_univ_two]
+  · change _ = (NT.preLaw 0 E.φ E.data 1 0).map pick
+    rw [← hx.map_eq, Measure.map_map hp hx.measurable, hproj]
+    exact (Blocks.map_rows_eq A C gram).symm
+
+/-- At the input the independent upstream normal carries exactly the slopes of the later layers. -/
+private theorem probe_input_reverse_marginal (a : Fin B) :
+    (NT.normal (fieldCov (T := 0) E.φ E.data 1 (.inr (Fin.last H)))).map
+        (fun y => y (0,a)) = (gaussianReal 0 1).map
+          (fun u => Real.sqrt (∏ j ∈ Finset.Icc 1 H, E.slopeEnergy a j) * u) := by
+  cases H with
+  | zero =>
+    let X : Matrix (NT.Site 0 B) (Fin 1) ℝ := fun _ _ => 1
+    have he : fieldCov (T := 0) E.φ E.data 1 (.inr (Fin.last 0)) = X * X.transpose := by
+      ext i j
+      simp [fieldCov, NT.decayCov, X, Matrix.mul_apply, Fin.sum_univ_one]
+    rw [he, probe_normal_coord (Blocks.posSemidef_mul_transpose X)]
+    simp [X, Matrix.mul_apply, Fin.sum_univ_one, Finset.Icc_eq_empty_of_lt (Nat.zero_lt_succ 0)]
+  | succ h =>
+    let K := NT.second (NT.backLaw (h+1) 0 E.φ E.data 1 h)
+    have he : fieldCov (T := 0) E.φ E.data 1 (.inr (Fin.last (h+1))) = K := by
+      ext i j
+      simp [fieldCov, K, NT.decayCov]
+    have hv : K (0,a) (0,a) = ∏ j ∈ Finset.Icc 1 (h+1), E.slopeEnergy a j := by
+      simpa only [K, NT.second, Nat.succ_sub_one, pow_two] using
+        E.backLaw_probe_second a 1 (Nat.succ_le_succ (Nat.zero_le h))
+    rw [he, probe_normal_coord (E.initial_back_psd a h (Nat.le_succ h)), hv]
+
+/-- Project the joint BP limit onto the two input columns and the ungated upstream coordinate. -/
+private theorem probe_input_triple (hi : p.InitStable) (a b : Fin B) :
+    let τ := Real.sqrt (∏ j ∈ Finset.Icc 1 H, E.slopeEnergy a j)
+    ∃ C : Matrix (Fin 2) (Fin 2) ℝ,
+      (b = a → ∀ w, C.mulVec w = fun _ => E.initDeviation a 0 * w 0) ∧
+      ∀ F : Rows 3 → ℝ, Blocks.PLx F → ∀ᵐ z ∂widthLaw H d, Tendsto (fun n =>
+        (∑ i, F ![preact E.φ E.data (initial p (z n)) 0 a i,
+          preact E.φ E.data (initial p (z n)) 0 b i,
+          (n : ℝ)^p.outInit * upstream E.φ E.data (initial p (z n)) H a i]) / n) atTop
+        (𝓝 (∫ w, F (Fin.snoc (C.mulVec (fun j => w j.castSucc)) (τ*w (Fin.last 2))) ∂Programs.stdPi 3)) := by
+  classical
+  dsimp only
+  let τ := Real.sqrt (∏ j ∈ Finset.Icc 1 H, E.slopeEnergy a j)
+  obtain ⟨C,hC,hfor⟩ := E.probe_input_forward_pair a b
+  refine ⟨C,hC,fun F hF => ?_⟩
+  let i₀ : NT.Site 0 B := (0,a)
+  let pick (x : NT.SiteValues 0 B) : Rows 2 := ![x (0,a),x (0,b)]
+  have hp : Measurable pick := by
+    apply measurable_pi_iff.2
+    intro j
+    fin_cases j <;> exact measurable_pi_apply _
+  let μ := NT.preLaw 0 E.φ E.data 1 0
+  let ν := NT.normal (fieldCov (T := 0) E.φ E.data 1 (.inr (Fin.last H)))
+  have hrev : MeasurePreserving (fun v : ℝ => τ*v) (gaussianReal 0 1) (ν.map (fun y => y i₀)) :=
+    ⟨measurable_const_mul _, (E.probe_input_reverse_marginal a).symm⟩
+  have hP := ((hp.measurePreserving μ).prod ((measurable_pi_apply i₀).measurePreserving ν)).comp
+    (fieldGaussian_pair (T := 0) E.φ E.data 1 (0 : Fin (H+1)) (Fin.last H))
+  have hG := hfor.prod hrev
+  let f (xy : Rows 2 × ℝ) := F (Fin.snoc xy.1 xy.2)
+  obtain ⟨L,m,hpl⟩ := hF
+  have hf : Measurable f := by
+    apply hpl.continuous.measurable.comp
+    apply measurable_pi_iff.2
+    intro j
+    refine Fin.lastCases ?_ (fun k => ?_) j
+    · simpa only [Fin.snoc_last] using (measurable_snd : Measurable (Prod.snd : Rows 2 × ℝ → ℝ))
+    · simpa only [Fin.snoc_castSucc] using (measurable_pi_apply k).comp
+        (measurable_fst : Measurable (Prod.fst : Rows 2 × ℝ → Rows 2))
+  let q := Fintype.card (BPIndex H B)
+  let input (w : Rows q) := (pick (fieldGaussian (T := 0) E.φ E.data 1 (.inl (0 : Fin (H+1))) w),
+    fieldGaussian (T := 0) E.φ E.data 1 (.inr (Fin.last H)) w i₀)
+  let g (w : Rows 3) := (C.mulVec (fun j => w j.castSucc), τ*w (Fin.last 2))
+  have hI : (∫ w, f (input w) ∂Programs.stdPi q) = ∫ w, f (g w) ∂Programs.stdPi 3 := by
+    let S (x : Rows 2 × ℝ) : Rows 3 := Fin.snoc x.1 x.2
+    have hS := Programs.measurePreserving_snocRow 2
+    have hfg : Measurable (fun w => f (g w)) := hf.comp (by
+      dsimp [g]
+      exact ((Blocks.measurable_mulVec C).comp (measurable_pi_iff.2 fun j =>
+        measurable_pi_apply j.castSucc)).prodMk ((measurable_pi_apply (Fin.last 2)).const_mul τ))
+    calc
+      _ = ∫ x, f x ∂((Programs.stdPi q).map input) :=
+        (integral_map hP.measurable.aemeasurable hf.aestronglyMeasurable).symm
+      _ = ∫ x, f (C.mulVec x.1, τ*x.2) ∂(Programs.stdPi 2).prod (gaussianReal 0 1) := by
+        rw [show (Programs.stdPi q).map input = _ from hP.map_eq, ← hG.map_eq]
+        exact integral_map hG.measurable.aemeasurable hf.aestronglyMeasurable
+      _ = ∫ x, f (g (S x)) ∂(Programs.stdPi 2).prod (gaussianReal 0 1) := by
+        simp only [g, S, Fin.snoc_castSucc, Fin.snoc_last]
+      _ = _ := by
+        conv_rhs => rw [← hS.map_eq]
+        exact (integral_map hS.measurable.aemeasurable hfg.aestronglyMeasurable).symm
+  let slots : Fin 3 → BPIndex H B :=
+    ![(.inl 0, (0,a)), (.inl 0, (0,b)), (.inr (Fin.last H), i₀)]
+  let test (w : Rows q) := F (fun j => w (Fintype.equivFin _ (slots j)))
+  have ht : Blocks.PLx test := Blocks.PLx.comp_pl (show Blocks.PLx F from ⟨L,m,hpl⟩) (fun j => Blocks.PLx.coord
+    (Fintype.equivFin _ (slots j)))
+  have select (v : BPIndex H B → ℝ) :
+      test (fun c => v ((Fintype.equivFin _).symm c)) = F ![v (slots 0),v (slots 1),v (slots 2)] := by
+    change F (fun j => v ((Fintype.equivFin _).symm (Fintype.equivFin _ (slots j)))) = _
+    simp only [Equiv.symm_apply_apply]
+    apply congrArg F
+    funext j
+    fin_cases j <;> rfl
+  have hfinite {n : ℕ} (z : Draw H d n) (i : Fin n) :
+      test (fun c => E.initialField p ((Fintype.equivFin _).symm c) z i) =
+        F ![preact E.φ E.data (initial p z) 0 a i, preact E.φ E.data (initial p z) 0 b i,
+          (n : ℝ)^p.outInit * upstream E.φ E.data (initial p z) H a i] :=
+    select (fun j => E.initialField p j z i)
+  have hre (w : Rows q) :
+      test (fun c => E.initialGaussian ((Fintype.equivFin _).symm c) w) = f (input w) := by
+    refine (select (fun j => E.initialGaussian j w)).trans ?_
+    apply congrArg F
+    funext j
+    fin_cases j <;> rfl
+  simpa only [hfinite, hre, hI] using E.initial_field_ae p hi (singleProbe a 0) test ht
+
+/-- A joint PL row in the inverse rate extends to zero with a common Gaussian polynomial bound. -/
+private def probeInversePath (V : Rows 4 → Rows 4) (hV : ∀ j, Blocks.PLx (fun x => V x j)) :
+    ProbeKetPath := by
+  classical
+  have hc : Continuous V := by
+    apply continuous_pi
+    intro j
+    obtain ⟨_,_,h⟩ := hV j
+    exact h.continuous
+  have hm (t : ℝ) : Measurable (fun w : Rows 3 => Fin.cons t w) := by
+    apply measurable_pi_iff.2
+    exact Fin.cases measurable_const (fun j => measurable_pi_apply j)
+  refine { row := fun η w => V (Fin.cons η⁻¹ w)
+           limit := fun w => V (Fin.cons 0 w)
+           measurable := fun η _ => hc.measurable.comp (hm η⁻¹)
+           measurableLimit := hc.measurable.comp (hm 0)
+           tends := ?_
+           growth := ?_ }
+  · intro w
+    have ht : Tendsto (fun η : ℝ => Fin.cons η⁻¹ w) atTop (𝓝 (Fin.cons 0 w)) :=
+      tendsto_pi_nhds.2 (Fin.cases tendsto_inv_atTop_zero (fun _ => tendsto_const_nhds))
+    exact (hc.tendsto _).comp ht
+  · have hnorm : Blocks.PLx (fun x : Rows 4 => 1+‖x‖) :=
+      ⟨1,0,by simpa using Limits.pseudoLipschitz_one_add_norm_pow (k := 4) 0⟩
+    obtain ⟨L,m,h⟩ := Blocks.PLx.comp_pl hnorm hV
+    let C := |1+‖V 0‖|+|L|
+    have hC : 0 ≤ C := add_nonneg (abs_nonneg _) (abs_nonneg _)
+    refine ⟨C * 2^(m+1),m+1,by positivity,fun η hη w => ?_⟩
+    have ht : |η⁻¹| ≤ 1 := by
+      rw [abs_of_nonneg (inv_nonneg.mpr (zero_le_one.trans hη)), inv_eq_one_div]
+      exact (div_le_one (zero_lt_one.trans_le hη)).2 hη
+    have hn : ‖Fin.cons η⁻¹ w‖ ≤ 1+‖w‖ := by
+      apply (pi_norm_le_iff_of_nonneg (by positivity)).2
+      refine Fin.cases ?_ (fun j => ?_)
+      · exact ht.trans (by linarith [norm_nonneg w])
+      · exact (norm_le_pi_norm w j).trans (by linarith)
+    let x := Fin.cons η⁻¹ w
+    have hx : 1+‖V x‖ ≤ C*(1+‖x‖)^(m+1) := by
+      simpa only [Real.norm_eq_abs, abs_of_nonneg (show 0 ≤ 1+‖V x‖ by positivity)] using h.growth x
+    calc
+      ‖V x‖ ≤ C*(1+‖x‖)^(m+1) := by linarith
+      _ ≤ C*(2*(1+‖w‖))^(m+1) := mul_le_mul_of_nonneg_left
+        (pow_le_pow_left₀ (by positivity) (by dsimp [x]; linarith [norm_nonneg w]) _) hC
+      _ = _ := by rw [mul_pow, mul_assoc]
+
+/-- The input update sums the signed optimizer response over the fixed data coordinates. -/
+private def probeInputSlope (a b : Fin B) (h D : ℝ) : ℝ :=
+  ∑ j, -E.Q 0 0 (fun _ => -((D * deriv E.φ h) * E.data a j)) * E.data b j
+
+/-- In inverse-rate units the two moving coordinates are affine in the input slope. -/
+private def probeInputRow (a b : Fin B) (u : Rows 4) : Rows 4 :=
+  let s := E.probeInputSlope a b (u 1) (u 3)
+  ![E.φ (u 1), u 3, u 0 * u 2 + s, u 0 * (u 2 - E.φ (u 1)) + s]
+
+/-- The slope register uses the same scalar optimizer at every signed data coordinate. -/
+private theorem probe_input_row_pl (a b : Fin B) (j : Fin 4) :
+    Blocks.PLx (fun u => E.probeInputRow a b u j) := by
+  have hx := Blocks.PLx.comp_pl E.activation.pl (fun _ : Fin 1 => Blocks.PLx.coord (1 : Fin 4))
+  have hd := (Blocks.PLx.coord (3 : Fin 4)).mul
+    (Blocks.PLx.comp_pl E.activation.derivative (fun _ : Fin 1 => Blocks.PLx.coord (1 : Fin 4)))
+  have hs : Blocks.PLx (fun u : Rows 4 => E.probeInputSlope a b (u 1) (u 3)) := by
+    apply Blocks.PLx.sum Finset.univ
+    intro i _
+    have hQ := Blocks.PLx.comp_pl (E.optimizer.regular 0 0)
+      (fun _ : Fin 1 => (hd.mul_const (E.data a i)).const_mul (-1))
+    simpa only [neg_one_mul] using (hQ.const_mul (-1)).mul_const (E.data b i)
+  fin_cases j
+  · exact hx
+  · exact Blocks.PLx.coord 3
+  · exact ((Blocks.PLx.coord (0 : Fin 4)).mul (Blocks.PLx.coord 2)).add hs
+  · exact ((Blocks.PLx.coord (0 : Fin 4)).mul ((Blocks.PLx.coord 2).sub hx)).add hs
+
+/-- The ordinary input-row Gaussian path gives every fixed-rate width reading on every column. -/
+private theorem probe_input_kets (hi : p.InitStable) (hg : p.InitFaithful) (a b : Fin B)
+    (hrad : p.radius 0 = 0) :
+    let τ := Real.sqrt (∏ j ∈ Finset.Icc 1 H, E.slopeEnergy a j)
+    ∃ U : ProbeKetPath,
+      (∀ η, 0 < η → ∀ F : Rows 4 → ℝ, Blocks.PLx F →
+        Integrable (fun w => F (U.row η w)) (Programs.stdPi 3) ∧
+        Vanishes (fun n z => (∑ i, F (E.probeColumnSample p a b 0 false η 1 z i)) / n -
+          ∫ w, F (U.row η w) ∂Programs.stdPi 3)) ∧
+      (b = a → ∀ η w, U.row η w = E.probeInputRow a a
+        ![η⁻¹, E.initDeviation a 0*w 0, E.initDeviation a 0*w 0, τ*w 2]) := by
+  let τ := Real.sqrt (∏ j ∈ Finset.Icc 1 H, E.slopeEnergy a j)
+  obtain ⟨C,hC,hG⟩ := E.probe_input_triple p hi a b
+  let y (w : Rows 3) : Rows 3 := Fin.snoc (C.mulVec (fun j => w j.castSucc)) (τ*w (Fin.last 2))
+  have hy (j : Fin 3) : Blocks.PLx (fun w => y w j) := by
+    refine Fin.lastCases ?_ (fun k => ?_) j
+    · simpa only [y, Fin.snoc_last] using Blocks.PLx.const_mul τ (Blocks.PLx.coord (Fin.last 2))
+    · simp only [y, Fin.snoc_castSucc, Matrix.mulVec, dotProduct]
+      exact Blocks.PLx.sum Finset.univ fun t _ => Blocks.PLx.const_mul _ (Blocks.PLx.coord t.castSucc)
+  let input (x : Rows 4) : Rows 4 := Fin.cons (x 0) (y (fun j => x j.succ))
+  have hin (j : Fin 4) : Blocks.PLx (fun x => input x j) := by
+    refine Fin.cases (Blocks.PLx.coord 0) (fun k => ?_) j
+    exact Blocks.PLx.comp_pl (hy k) (fun s => Blocks.PLx.coord s.succ)
+  let V (x : Rows 4) := E.probeInputRow a b (input x)
+  let U := probeInversePath V (fun j => Blocks.PLx.comp_pl (E.probe_input_row_pl a b j) hin)
+  have hU (η : ℝ) (w : Rows 3) : U.row η w = E.probeInputRow a b (Fin.cons η⁻¹ (y w)) := rfl
+  refine ⟨U,fun η hη F hF => ?_,fun hab η w => ?_⟩
+  · let test (x : Rows 3) := F (E.probeInputRow a b (Fin.cons η⁻¹ x))
+    have hcons (j : Fin 4) : Blocks.PLx (fun x : Rows 3 => Fin.cons η⁻¹ x j) :=
+      Fin.cases (Blocks.PLx.const η⁻¹) (fun k => Blocks.PLx.coord k) j
+    have ht : Blocks.PLx test := Blocks.PLx.comp_pl hF fun j =>
+      Blocks.PLx.comp_pl (E.probe_input_row_pl a b j) hcons
+    have hpl : Blocks.PLx (fun w => F (U.row η w)) := Blocks.PLx.comp_pl ht hy
+    obtain ⟨_,_,h⟩ := hpl
+    refine ⟨(Rate.memLp_four_of_pl h).integrable (by norm_num), ?_⟩
+    filter_upwards [hG test ht] with z hz
+    let I := ∫ w, test (y w) ∂Programs.stdPi 3
+    change Tendsto _ atTop (𝓝 I) at hz
+    have centered := hz.sub_const I
+    rw [sub_self] at centered
+    apply centered.congr'
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    apply congrArg (fun r : ℝ => r / n - ∫ w, test (y w) ∂Programs.stdPi 3)
+    apply Finset.sum_congr rfl
+    intro i _
+    let W := initial p (z n)
+    let D := (n : ℝ)^p.outInit * upstream E.φ E.data W H a i
+    let u := preact E.φ E.data W 0 a i
+    let v := preact E.φ E.data W 0 b i
+    have hD : (if (0 : Fin (H+1)) = Fin.last H then (z n).1 i (Fin.last d) else D) = D := by
+      split
+      · rename_i eq
+        have he : H = 0 := by simpa using (congrArg Fin.val eq).symm
+        subst H
+        change _ = (n : ℝ)^p.outInit * ((n : ℝ)^(-p.outInit) * _)
+        rw [← mul_assoc, ← Real.rpow_add (Nat.cast_pos.mpr hn), add_neg_cancel, Real.rpow_zero, one_mul]
+      · rfl
+    have hd : (n : ℝ)^p.outInit * sensitivity E.φ E.data W 0 a i = D * deriv E.φ u := by
+      simp only [D, u, sensitivity, Nat.sub_zero, mul_assoc]
+    have hstep := E.probe_input_step p hg a b η (z n) i
+    rw [hrad, neg_zero, Real.rpow_zero, mul_one] at hstep
+    change _ - v = η * ∑ j, -E.Q 0 0 (fun _ =>
+      -(((n : ℝ)^p.outInit * sensitivity E.φ E.data W 0 a i) * E.data a j)) * E.data b j at hstep
+    rw [hd] at hstep
+    change _ - v = η*E.probeInputSlope a b u D at hstep
+    have he : preact E.φ E.data (E.weights p (singleProbe a η) 1 (z n)) 0 b i =
+        v + η*E.probeInputSlope a b u D := by linarith only [hstep]
+    apply congrArg F
+    change E.probeInputRow a b ![η⁻¹,u,v,D] = E.probeColumnSample p a b 0 false η 1 (z n) i
+    simp only [probeColumnSample, feature, if_true, Bool.false_eq_true, if_false,
+      Fin.val_zero, Nat.sub_zero, hD, he, Real.rpow_one]
+    let s := E.probeInputSlope a b u D
+    funext j
+    fin_cases j
+    · rfl
+    · rfl
+    · change η⁻¹*v+s = (v+η*s)/η
+      field_simp [hη.ne'] <;> ring
+    · change η⁻¹*(v-E.φ u)+s = (v+η*s-E.φ u)/η
+      field_simp [hη.ne'] <;> ring
+  · have hyw : y w = ![E.initDeviation a 0*w 0, E.initDeviation a 0*w 0, τ*w 2] := by
+      dsimp only [y]
+      rw [hC hab]
+      funext j
+      fin_cases j <;> rfl
+    calc
+      U.row η w = E.probeInputRow a b (Fin.cons η⁻¹ (y w)) := hU η w
+      _ = _ := by rw [hyw, hab] <;> rfl
+
 /-- Disintegrate the finite-rate rows and identify the leading preactivation [TP4b:3207–3218]. -/
 private theorem probe_column_kets (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (a : Fin B) (ha : ∃ i, E.data a i ≠ 0) (δ : ℝ) (hδ : ReluAsymptote E.φ δ)
@@ -6815,32 +7279,18 @@ private theorem probe_column_kets (hi : p.InitStable) (hg : p.InitFaithful) (hb 
   have hlast (h : l = Fin.last H) : τ = 1 := by
     simp [τ, energy, h, Finset.Icc_eq_empty_of_lt (Nat.lt_succ_self H)]
   obtain ⟨bar,hbar,hsum⟩ := E.probe_input_bar a ha hτ
-  have hinput (η : ℝ) {n : ℕ} (z : Draw H d n) (i : Fin n) :
-      let d₀ := (n : ℝ)^p.outInit * sensitivity E.φ E.data (initial p z) 0 a i
-      preact E.φ E.data (E.weights p (singleProbe a η) 1 z) 0 a i -
-        preact E.φ E.data (initial p z) 0 a i =
-          η*(n : ℝ)^(-p.radius 0) * bar.eval (d₀/τ) := by
-    dsimp only
-    rw [E.probe_input_step p hg, hsum]
-    apply congrArg (fun x : ℝ => η*(n : ℝ)^(-p.radius 0) * x)
-    apply Finset.sum_congr rfl
-    intro j _
-    rw [hbar]
-    have he (x y : ℝ) : τ * ((x / τ) * y) = x*y := by
-      field_simp [hτ.ne'] <;> ring
-    rw [he]
   have correction (hn : p.radius l.castSucc ≠ 0) : ∃ α : ℝ, 0 < α ∧
-      ∃ (k : Fin (H+1)) (c : ℝ), k.val+1 = l.val ∧
-        ProbeMoment (E.probeLayerPair p a k true id) (probePower p δ k) c ∧
-          α = τ*c / energy l.val := by
+      ∃ j : Fin H, j.val+1 = l.val ∧
+        ProbeMoment (E.probeTransposeSlope p a j τ) (probePower p δ j.castSucc) α := by
     obtain ⟨j,hjl,hj⟩ := hl
     have hne : j ≠ l := fun he => hn (he ▸ hj)
     have hlt : j.val < l.val := (show j < l from lt_of_le_of_ne hjl hne)
-    let k : Fin (H+1) := ⟨l.val-1, (Nat.sub_le _ _).trans_lt l.isLt⟩
+    let k : Fin H := ⟨l.val-1, by have := l.isLt; omega⟩
     have hk : k.val+1 = l.val := by dsimp [k]; omega
-    have hjk : j ≤ k := by change j.val ≤ l.val-1; omega
-    obtain ⟨c,hc,hm⟩ := prev k hk ⟨j,hjk,hj⟩ true
-    exact ⟨_, div_pos (mul_pos hτ hc) (henergy _), k, c, hk, hm, rfl⟩
+    have hjk : j ≤ k.castSucc := by change j.val ≤ l.val-1; omega
+    obtain ⟨c,hc,hm⟩ := prev k.castSucc hk ⟨j,hjk,hj⟩ true
+    exact ⟨_, div_pos (mul_pos hτ hc) (henergy (k.val+1)), k, hk,
+      E.probe_transpose_moment p hi a k τ hm (henergy (k.val+1))⟩
   choose α hα hcor using correction
   choose readout hread using fun b η (F : Rows 4 → ℝ) (hF : Blocks.PLx F) =>
     E.probe_column_pre_readout p hi hg hb a b l η (q/δ) F hF
@@ -6869,21 +7319,70 @@ private theorem probe_column_kets (hi : p.InitStable) (hg : p.InitFaithful) (hb 
       let h₀ := R.σ * w 0
       let h := h₀ + η * R.pre E.φ sign w
       (T v).row η w = ![E.φ h₀, R.τ*(sign*|w 2|), h/η, (h-E.φ h₀)/η]
-  obtain ⟨A,β,γ,hA,raw⟩ : ∃ (A : ProbeBar) (β γ : ℝ),
-      (l ≠ 0 → p.radius l.castSucc = 0 → ∀ x, A.q x = -E.Q l.castSucc 0 (fun _ => -(τ*x))) ∧
-      ∀ b, ∃ halves : Bool → ProbeKetPath,
-        (∀ η, 0 < η → ∀ F : Rows 4 → ℝ, ∀ hF : Blocks.PLx F,
-          moment b η F hF = ((∫ w, F ((halves true).row η w) ∂Programs.stdPi 3) +
-            (∫ w, F ((halves false).row η w) ∂Programs.stdPi 3)) / 2) ∧
-        (b = a → if l = 0 then inputRows (row A β γ) halves
-          else (row A β γ).realizes E.φ δ q false halves) := by
-    -- The remaining identity is between deterministic ket integrals. The
-    -- square-layer regression must identify both the hat and the coefficient hcor.
-    sorry
   have hzero (h : l = 0) : p.radius l.castSucc = 0 := by
     obtain ⟨j,hjl,hj⟩ := hl
     have he : j = l := le_antisymm hjl (by rw [h]; exact Fin.zero_le _)
     simpa only [he] using hj
+  have inputPower (hz : l = 0) : q/δ = 1 := by
+    have hqd : q = δ := by
+      change (∑ j : Fin (H+1), if j ≤ l ∧ p.radius j.castSucc = 0
+        then δ^(l.val+1-j.val) else 0) = δ
+      rw [Finset.sum_eq_single l]
+      · simp [hzero hz]
+      · intro i _ hil
+        exact if_neg fun h => hil (le_antisymm h.1 (by rw [hz]; exact Fin.zero_le _))
+      · simp
+    rw [hqd, div_self hδ.1.ne']
+  obtain ⟨A,β,γ,hA,raw⟩ : ∃ (A : ProbeBar) (β γ : ℝ),
+      (l ≠ 0 → p.radius l.castSucc = 0 → ∀ x, A.q x = -E.Q l.castSucc 0 (fun _ => -(τ*x))) ∧
+      ∀ b, ∃ U : ProbeKetPath,
+        (∀ η, 0 < η → ∀ F : Rows 4 → ℝ, ∀ hF : Blocks.PLx F,
+          Integrable (fun w => F (U.row η w)) (Programs.stdPi 3) ∧
+          moment b η F hF = ∫ w, F (U.row η w) ∂Programs.stdPi 3) ∧
+        (b = a → if l = 0 then inputRows (row A β γ) U.fold
+          else (row A β γ).realizes E.φ δ q false U.fold) := by
+    by_cases hz : l = 0
+    · have hrad := hzero hz
+      have hp := inputPower hz
+      subst l
+      refine ⟨bar,0,0,fun hn => (hn rfl).elim,fun b => ?_⟩
+      obtain ⟨U,hI,hU⟩ := E.probe_input_kets p hi hg a b hrad
+      refine ⟨U,?_,fun hab => ?_⟩
+      · intro η hη F hF
+        obtain ⟨ht,hu⟩ := hI η hη F hF
+        have hw := width b η F hF
+        rw [hp] at hw
+        obtain ⟨z,hz₁,hz₂⟩ := ((tends_of_vanishes_sub hw).and (tends_of_vanishes_sub hu)).exists
+        exact ⟨ht,tendsto_nhds_unique hz₁ hz₂⟩
+      · simp only [if_pos rfl]
+        intro v w
+        let R := row bar 0 0
+        let u := E.initDeviation a 0 * w 0
+        let sign : ℝ := if v then 1 else -1
+        let D := τ*(sign*|w 2|)
+        have hd : R.pre E.φ sign w = E.probeInputSlope a a u D := by
+          change bar.eval (deriv E.φ u * (sign*|w 2|)) = _
+          rw [hsum, probeInputSlope]
+          apply Finset.sum_congr rfl
+          intro j _
+          rw [hbar, show τ*((deriv E.φ u * (sign*|w 2|))*E.data a j) =
+            (D * deriv E.φ u)*E.data a j by dsimp [D]; ring]
+        filter_upwards [eventually_gt_atTop (0 : ℝ)] with η hη
+        change U.row η (probeFold v w) = ![E.φ u,D,(u+η*R.pre E.φ sign w)/η,
+          (u+η*R.pre E.φ sign w-E.φ u)/η]
+        rw [hU hab, probeFold_coords, hd]
+        let s := E.probeInputSlope a a u D
+        funext j
+        fin_cases j
+        · rfl
+        · rfl
+        · change η⁻¹*u+s = (u+η*s)/η
+          field_simp [hη.ne'] <;> ring
+        · change η⁻¹*(u-E.φ u)+s = (u+η*s-E.φ u)/η
+          field_simp [hη.ne'] <;> ring
+    · -- hcor gives the projection of the transported increment on the reverse operand.
+      -- The conditional law of the residual given both initial matrix uses is still needed.
+      sorry
   refine ⟨row A β γ, ⟨rfl, hlast, ?_⟩, ?_⟩
   · by_cases h : l = 0
     · simp only [row, if_pos h]
@@ -6894,22 +7393,14 @@ private theorem probe_column_kets (hi : p.InitStable) (hg : p.InitFaithful) (hb 
       · simp only [row, if_neg h, dif_neg hz]
         exact lt_of_le_of_ne (hb.1 _) (Ne.symm hz)
   · intro post b
-    obtain ⟨halves,hid,hraw⟩ := raw b
-    let T : E.ProbeColumnKets p a b l false (q/δ) := ⟨halves, fun η hη F hF => by
-      rw [← hid η hη F hF]
-      exact width b η F hF⟩
+    obtain ⟨U,hid,hraw⟩ := raw b
+    let T : E.ProbeColumnKets p a b l false (q/δ) := ⟨U.fold, fun η hη F hF => by
+      obtain ⟨hI, hηF⟩ := hid η hη F hF
+      have h := hηF.trans (probe_fold_integral hI)
+      exact h ▸ width b η F hF⟩
     have hT (he : b = a) : (row A β γ).realizes E.φ δ q false T.half := by
       by_cases hz : l = 0
-      · have hrad := hzero hz
-        have hqd : q = δ := by
-          change (∑ j : Fin (H+1), if j ≤ l ∧ p.radius j.castSucc = 0
-            then δ^(l.val+1-j.val) else 0) = δ
-          rw [Finset.sum_eq_single l]
-          · simp [hrad]
-          · intro i _ hil
-            exact if_neg fun h => hil (le_antisymm h.1 (by rw [hz]; exact Fin.zero_le _))
-          · simp
-        have hpower : q/δ = 1 := by rw [hqd, div_self hδ.1.ne']
+      · have hpower := inputPower hz
         have hrows : inputRows (row A β γ) T.half := by simpa only [if_pos hz] using hraw he
         intro v w
         let R := row A β γ
