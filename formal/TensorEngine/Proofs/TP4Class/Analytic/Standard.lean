@@ -1,4 +1,6 @@
+import Batteries.Tactic.OpenPrivate
 import TensorEngine.Proofs.TP4Class.Analytic.Witnesses
+import Mathlib.Analysis.Normed.Group.FunctionSeries
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic
@@ -292,17 +294,432 @@ theorem positive_r_no_learning (N : Network k d) (hφ : Smooth N.act) (hp : N.pa
       Soundness.rms (change N .post u t l ξ z) := abs_of_nonneg (Soundness.rms_nonneg _)
   simpa only [hrms] using htail .post u t l ξ ε hε
 
+/-- Clipping the square turns weak convergence into a Cauchy estimate on its expectations. -/
+private theorem secondLimit_of_fourth {s : Statistic k d} {law : ProbabilityMeasure (Input d → ℝ)}
+    {g : (Input d → ℝ) → ℝ} (h : TendstoInDistribution s atTop g (drawLaw k d) law)
+    (h₂ : ∀ᶠ n in atTop, Integrable (fun z => s n z ^ 2) (drawLaw k d n))
+    {C : ℝ} (h₄ : ∀ᶠ n in atTop, Integrable (fun z => s n z ^ 4) (drawLaw k d n) ∧
+      (∫ z, s n z ^ 4 ∂drawLaw k d n) ≤ C) : FiniteSecondLimit s := by
+  refine ⟨h₂, cauchySeq_tendsto_of_complete ?_⟩
+  rw [Metric.cauchySeq_iff]
+  intro ε hε
+  let R := (|C| + 1) / (ε / 4)
+  have hR : 0 < R := by
+    dsimp [R]
+    positivity
+  have hsmall : C / R < ε / 4 := (div_lt_iff₀ hR).2 (by
+    dsimp [R]
+    rw [mul_comm (ε / 4), div_mul_cancel₀ (|C| + 1) (by positivity : ε / 4 ≠ 0)]
+    linarith [le_abs_self C])
+  let f : BoundedContinuousFunction ℝ ℝ := BoundedContinuousFunction.ofNormedAddCommGroup
+    (fun x : ℝ => min (x ^ 2) R) ((continuous_id.pow 2).min continuous_const) R
+    (fun x => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (le_min (sq_nonneg x) hR.le)]
+      exact min_le_right _ _)
+  let I (n : ℕ) := ∫ z, s n z ^ 2 ∂drawLaw k d n
+  let J (n : ℕ) := ∫ z, f (s n z) ∂drawLaw k d n
+  have hfint (n : ℕ) : Integrable (fun z => f (s n z)) (drawLaw k d n) :=
+    (integrable_const R).mono' ((f.continuous.measurable.comp_aemeasurable (h.forall_aemeasurable n)).aestronglyMeasurable)
+      (ae_of_all _ fun z => by
+        change ‖min ((s n z) ^ 2) R‖ ≤ R
+        rw [Real.norm_eq_abs, abs_of_nonneg (le_min (sq_nonneg _) hR.le)]
+        exact min_le_right _ _)
+  have hgap : ∀ᶠ n in atTop, 0 ≤ I n - J n ∧ I n - J n ≤ C / R := by
+    filter_upwards [h₂, h₄] with n h2 h4
+    refine ⟨sub_nonneg.mpr (integral_mono (hfint n) h2 (fun z => min_le_left _ _)), ?_⟩
+    apply (le_div_iff₀ hR).2
+    change ((∫ z, s n z ^ 2 ∂drawLaw k d n) - (∫ z, f (s n z) ∂drawLaw k d n)) * R ≤ C
+    rw [← integral_sub h2 (hfint n), ← integral_mul_const]
+    refine (integral_mono ((h2.sub (hfint n)).mul_const R) h4.1 fun z => ?_).trans h4.2
+    change (s n z ^ 2 - min (s n z ^ 2) R) * R ≤ s n z ^ 4
+    rcases le_total (s n z ^ 2) R with hx | hx
+    · rw [min_eq_left hx, sub_self, zero_mul]
+      positivity
+    · rw [min_eq_right hx]
+      nlinarith [sq_nonneg R, mul_nonneg (sq_nonneg (s n z)) (sub_nonneg.mpr hx)]
+  have hJ : Tendsto J atTop (𝓝 (∫ x, f (g x) ∂law)) := by
+    exact ((tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ
+      h.forall_aemeasurable h.aemeasurable_limit).1 h) f
+  obtain ⟨M, hM⟩ := Metric.cauchySeq_iff.1 hJ.cauchySeq (ε / 2) (by positivity)
+  obtain ⟨N, hN⟩ := eventually_atTop.1 hgap
+  refine ⟨max M N, fun i hi j hj => ?_⟩
+  have hclose := hM i ((le_max_left M N).trans hi) j ((le_max_left M N).trans hj)
+  rw [Real.dist_eq, abs_lt] at hclose
+  have hi' := hN i ((le_max_right M N).trans hi)
+  have hj' := hN j ((le_max_right M N).trans hj)
+  change dist (I i) (I j) < ε
+  rw [Real.dist_eq, abs_lt]
+  constructor <;> linarith only [hclose.1, hclose.2, hi'.1, hi'.2, hj'.1, hj'.2, hsmall, hε]
+
+/-- A prescribed gradient sequence is executed by affine losses on the same samples. -/
+private def prescribedSlopes (η : ℝ) (xs : ℕ → Input d) (v : ℕ → ℝ) : Routine d where
+  η := η
+  sample := xs
+  loss j x := v j * x
+  diff j x := ((hasDerivAt_id' x).const_mul (v j)).differentiableAt
+  continuousGrad j := by
+    simpa only [deriv_const_mul_id'] using (continuous_const : Continuous (fun _ : ℝ => v j))
+
+/-- Replaying the gradients observed on one draw reproduces every weight on that draw. -/
+private theorem replay_slopes (N : Network k d) (u : Routine d) {n : ℕ} (z : Draw k d n) (t : ℕ) :
+    let v := prescribedSlopes u.η u.sample (fun j => predictionGradient N u j n z)
+    state N v t z = state N u t z := by
+  let v := prescribedSlopes u.η u.sample (fun j => predictionGradient N u j n z)
+  change state N v t z = state N u t z
+  induction t with
+  | zero => rfl
+  | succ j ih =>
+    change (state N v j z).step N.act N.param v j = (state N u j z).step N.act N.param u j
+    rw [ih]
+    simp only [Weights.step, v, prescribedSlopes, deriv_const_mul_id, predictionGradient, logits]
+
+/-- A single Gaussian envelope controls the finite trace on every cube of prescribed SGD slopes. -/
+private theorem standard_slope_envelope [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ : ℝ → ℝ)
+    (hφ : Smooth φ) (η : ℝ) (xs : ℕ → Input d) (T : ℕ) (ξ : Input d) :
+    let N := model (standard (k + 1) c) d φ
+    ∃ (H : Statistic k d) (m : ℕ), (∀ n > 0, ∀ z, 1 ≤ H n z) ∧
+      (∀ p : ℕ, ∃ B : ℝ, ∀ n > 0, Integrable (fun z => H n z ^ p) (drawLaw k d n) ∧
+        (∫ z, H n z ^ p ∂drawLaw k d n) ≤ B) ∧
+      ∀ (v : ℕ → ℝ) j, j ≤ T →
+        ∀ y ∈ insert ξ (xs '' Set.Iio T), ∀ n > 0, ∀ z (R : ℝ), 0 ≤ R →
+          (∀ i < j, |v i| ≤ R) →
+          |logits N (prescribedSlopes η xs v) j y n z| ≤ H n z * (1 + R) ^ m := by
+  -- Freeze the j slopes as scalar inputs. Expand each weight update as an outer product.
+  -- Keep the initial logit separate and use normalized feature and adjoint Grams for its increments.
+  -- On a cube of radius R ≥ 1, write v = R * θ. Scale each row by a power of R large enough
+  -- to bound its joint PL constants in θ and 1/R on the unit cube, including derivative means.
+  -- Use the cube moment tables for the supremum of the normalized reads. A geometric sum
+  -- of the rescaled dyadic suprema gives H. Control initial logits by conditioning on the features.
+  sorry
+
+/-- Substituting a polynomial bound into a slope estimate only changes its coefficient and degree. -/
+private theorem one_add_poly_le {x C : ℝ} (hx : 1 ≤ x) (hC : 0 ≤ C) (p m : ℕ) :
+    (1 + C * x ^ p) ^ m ≤ (1 + C) ^ m * x ^ (p * m) := by
+  have hx₀ : 0 ≤ x := zero_le_one.trans hx
+  rw [pow_mul, ← mul_pow]
+  exact pow_le_pow_left₀ (by positivity : 0 ≤ 1 + C * x ^ p)
+    (by nlinarith [one_le_pow₀ hx (n := p)]) m
+
+/-- Closing polynomial slope feedback on a finite horizon preserves every logit moment. -/
+private theorem standard_logit_moments [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ : ℝ → ℝ)
+    (hφ : Smooth φ) (u : Routine d) (hu : PolySlope u) (T : ℕ) (ξ : Input d)
+    (hm : ∀ n, AEMeasurable (logits (model (standard (k+1) c) d φ) u T ξ n) (drawLaw k d n))
+    (q : ℕ) :
+    let s := logits (model (standard (k+1) c) d φ) u T ξ
+    ∃ B : ℝ, ∀ᶠ n in atTop, Integrable (fun z => |s n z| ^ q) (drawLaw k d n) ∧
+      (∫ z, |s n z| ^ q ∂drawLaw k d n) ≤ B := by
+  let N := model (standard (k+1) c) d φ
+  obtain ⟨H, m, hH, hMom, hEval⟩ := standard_slope_envelope (k := k) c hc φ hφ u.η u.sample T ξ
+  let P (j : ℕ) (C : ℝ) (p : ℕ) := ∀ n > 0, ∀ z, ∀ i < j,
+    |predictionGradient N u i n z| ≤ C * H n z ^ p
+  have hlog {j C p} (hj : j ≤ T) (hC : 0 ≤ C) (hP : P j C p)
+      {y} (hy : y ∈ insert ξ (u.sample '' Set.Iio T)) (n : ℕ) (hn : 0 < n) (z : Draw k d n) :
+      |logits N u j y n z| ≤ (1 + C) ^ m * H n z ^ (p * m + 1) := by
+    have hx := hH n hn z
+    have hx₀ := zero_le_one.trans hx
+    let v i := predictionGradient N u i n z
+    have he := congrArg (fun w : Weights k d n => w.f φ y) (replay_slopes N u z j)
+    calc
+      _ = |logits N (prescribedSlopes u.η u.sample v) j y n z| := congrArg abs he.symm
+      _ ≤ H n z * (1 + C * H n z ^ p) ^ m :=
+        hEval v j hj y hy n hn z _ (by positivity) (hP n hn z)
+      _ ≤ H n z * ((1 + C) ^ m * H n z ^ (p * m)) :=
+        mul_le_mul_of_nonneg_left (one_add_poly_le hx hC p m) hx₀
+      _ = _ := by
+        rw [pow_succ]
+        ring
+  have hprefix (j : ℕ) (hj : j ≤ T) : ∃ (C : ℝ) (p : ℕ), 0 ≤ C ∧ P j C p := by
+    induction j with
+    | zero => exact ⟨0, 0, le_rfl, fun _ _ _ i hi => (Nat.not_lt_zero i hi).elim⟩
+    | succ j ih =>
+      have hj' := Nat.lt_of_succ_le hj
+      obtain ⟨C, p, hC, hP⟩ := ih hj'.le
+      obtain ⟨D, r, hD⟩ := hu j
+      let A := (1 + C) ^ m
+      let b := p * m + 1
+      let E := |D| * (1 + A) ^ r
+      have hA : 0 ≤ A := by
+        dsimp [A]
+        positivity
+      have hE : 0 ≤ E := by
+        dsimp [E]
+        positivity
+      refine ⟨max C E, max p (b * r), hC.trans (le_max_left _ _), ?_⟩
+      intro n hn z i hi
+      have hx := hH n hn z
+      have hx₀ := zero_le_one.trans hx
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with hij | rfl
+      · exact (hP n hn z i hij).trans (mul_le_mul (le_max_left _ _)
+          (pow_le_pow_right₀ hx (le_max_left _ _)) (pow_nonneg hx₀ _) (hC.trans (le_max_left _ _)))
+      · have hy : u.sample j ∈ insert ξ (u.sample '' Set.Iio T) :=
+          Set.mem_insert_of_mem _ ⟨j, hj', rfl⟩
+        let f := logits N u j (u.sample j) n z
+        have hf : |f| ≤ A * H n z ^ b := hlog hj'.le hC hP hy n hn z
+        calc
+          _ ≤ D * (1 + |f|) ^ r := hD f
+          _ ≤ |D| * (1 + A * H n z ^ b) ^ r := by
+            refine mul_le_mul (le_abs_self D) ?_ (by positivity) (abs_nonneg D)
+            exact pow_le_pow_left₀ (by positivity) (by linarith only [hf]) r
+          _ ≤ |D| * ((1 + A) ^ r * H n z ^ (b*r)) :=
+            mul_le_mul_of_nonneg_left (one_add_poly_le hx hA b r) (abs_nonneg _)
+          _ = E * H n z ^ (b*r) := (mul_assoc _ _ _).symm
+          _ ≤ _ := mul_le_mul (le_max_right _ _) (pow_le_pow_right₀ hx (le_max_right _ _))
+            (pow_nonneg hx₀ _) (hE.trans (le_max_right _ _))
+  obtain ⟨C, p, hC, hP⟩ := hprefix T le_rfl
+  let A := (1 + C) ^ m
+  let b := p * m + 1
+  have hA : 0 ≤ A := by
+    dsimp [A]
+    positivity
+  obtain ⟨B, hB⟩ := hMom (b*q)
+  refine ⟨A ^ q * B, ?_⟩
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  have hdom (z : Draw k d n) : |logits N u T ξ n z| ^ q ≤ A ^ q * H n z ^ (b*q) := by
+    rw [pow_mul, ← mul_pow]
+    exact pow_le_pow_left₀ (abs_nonneg _) (hlog le_rfl hC hP (Set.mem_insert _ _) n hn z) q
+  have hmajor := (hB n hn).1.const_mul (A ^ q)
+  have hint := hmajor.mono' ((hm n).abs.pow_const q).aestronglyMeasurable
+    (ae_of_all _ fun z => by simpa only [Real.norm_eq_abs, abs_pow, abs_abs] using hdom z)
+  refine ⟨hint, (integral_mono hint hmajor hdom).trans ?_⟩
+  rw [integral_const_mul]
+  exact mul_le_mul_of_nonneg_left (hB n hn).2 (pow_nonneg hA q)
+
 /-- SP logit squares have convergent expectations for polynomially bounded slopes [TP4:895–898]. -/
 theorem standard_poly_moments (k d : ℕ) [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ : ℝ → ℝ)
     (hφ : Smooth φ) (u : Routine d) (hu : PolySlope u) (t : ℕ) (ξ : Input d) :
     FiniteSecondLimit (logits (model (standard (k + 1) c) d φ) u t ξ) := by
-  sorry
+  let N := model (standard (k+1) c) d φ
+  have hp := (standard_stable_iff (L := k+1) c).2 hc
+  obtain ⟨_, law, hpanel⟩ := positive_r_kernel N hφ hp (standard_positive_rate hp).2
+  let last (v : Fin (t+1) → Fin 1 → ℝ) := v (Fin.last t) 0
+  have hlast : Continuous last := (continuous_apply (0 : Fin 1)).comp (continuous_apply (Fin.last t))
+  have h := (hpanel u t 1 (fun _ => ξ)).continuous_comp hlast
+  obtain ⟨_, h₂⟩ := standard_logit_moments c hc φ hφ u hu t ξ h.forall_aemeasurable 2
+  obtain ⟨B, h₄⟩ := standard_logit_moments c hc φ hφ u hu t ξ h.forall_aemeasurable 4
+  have hfour (x : ℝ) : |x| ^ 4 = x ^ 4 := (show Even (4 : ℕ) from ⟨2, rfl⟩).pow_abs x
+  exact secondLimit_of_fourth h (h₂.mono fun _ hn => by simpa only [sq_abs] using hn.1)
+    (C := B) (by simpa only [hfour] using h₄)
+
+open private featureCov_diag_pos from TensorEngine.Proofs.TP4Class.Analytic.Stability
+open private gaussianPair_diag_pos from TensorEngine.Proofs.TP4Class.Analytic.Witnesses
+
+/-- At the critical SP rate the one-input GP has full support and the readout contributes a positive tangent. -/
+private theorem standard_critical_panel [NeZero d] (k : ℕ) (φ : ℝ → ℝ) (hφ : Smooth φ)
+    (hne : (∃ x, φ x ≠ 0) ∧ ∃ x, deriv φ x ≠ 0) :
+    let N := model (standard (k + 1) 1) d φ
+    ∃ (law : ProbabilityMeasure (Input d → ℝ)) (q : NNReal), q ≠ 0 ∧
+      (law : Measure (Input d → ℝ)).map (fun g => g 1) = gaussianReal 0 q ∧
+      0 < tangentKernel N 1 1 ∧ PanelDynamics N (tangentKernel N) law := by
+  let N := model (standard (k + 1) 1) d φ
+  have hp := (standard_stable_iff (L := k + 1) 1).2 le_rfl
+  have hr := (standard_positive_rate hp).2
+  obtain ⟨law, hi, hgauss⟩ := initial_law N hφ hp.1
+  obtain ⟨_, _, hdpl⟩ := hφ.2 (deriv φ) (by simp)
+  have hcov (j : ℕ) := featureCov_diag_pos hφ hne.1 (1 : Input d) one_ne_zero j
+  have hb : N.param.initCost (Fin.last _) = 1 / 2 := by
+    simp [N, model, AbcParam.initCost, standard]
+  refine ⟨law, _, (Real.toNNReal_pos.2 (hcov (k+1))).ne', ?_, ?_,
+    dynamics_of_residual N hi (positive_r_residual N hφ hp hr)⟩
+  · simpa only [if_pos hb, Fin.sum_univ_one, one_mul, mul_one] using
+      hgauss 1 (fun _ => (1 : Input d)) (fun _ => 1)
+  · have hstep : N.param.stepCost (Fin.last _) = 1 := by simp [N, model, AbcParam.stepCost, standard]
+    rw [tangentKernel, if_pos hstep]
+    refine add_pos_of_pos_of_nonneg (hcov (k+1)) (Finset.sum_nonneg fun l _ => ?_)
+    split
+    · refine mul_nonneg (hcov l.val).le (Finset.prod_nonneg fun j _ => ?_)
+      split
+      · exact (gaussianPair_diag_pos hdpl (hcov j.val) hne.2).le
+      · exact zero_le_one
+    · exact le_rfl
+
+/-- A tent localizes the initial logit to a band where the eventual loss slope will be constant. -/
+private def logitTent (j : ℕ) (x : ℝ) : ℝ := max 0 (1 - |x - 4 * (j : ℝ)|)
+
+/-- A fixed critical-rate probe can make the clipped square arbitrarily large on each fixed band. -/
+private theorem critical_probe_band {N : Network k d} {law : ProbabilityMeasure (Input d → ℝ)}
+    {q : NNReal} (hq : q ≠ 0)
+    (hG : (law : Measure (Input d → ℝ)).map (fun g => g 1) = gaussianReal 0 q)
+    (hK : 0 < tangentKernel N 1 1) (hdyn : PanelDynamics N (tangentKernel N) law) (j : ℕ) :
+    ∃ a R : ℝ, 0 < a ∧ 0 < R ∧ ∀ᶠ n in atTop,
+      (j : ℝ) < ∫ z, logitTent j (initialLogit N 1 n z) ^ 2 *
+        min ((logits N (probe 1 a) 1 1 n z) ^ 2) R ∂drawLaw k d n := by
+  let w := logitTent j
+  have hw : Continuous w := by
+    dsimp [w, logitTent]
+    fun_prop
+  have hw' (x : ℝ) : 0 ≤ w x ∧ w x ≤ 1 :=
+    ⟨le_max_left _ _, max_le zero_le_one (by linarith [abs_nonneg (x - 4 * (j : ℝ))])⟩
+  let mass := ∫ g : Input d → ℝ, w (g 1) ^ 2 ∂law
+  have hmass : 0 < mass := by
+    dsimp [mass]
+    rw [← integral_map (measurable_pi_apply (1 : Input d)).aemeasurable (hw.pow 2).aestronglyMeasurable,
+      hG]
+    refine Limits.gaussAvg_sq_pos hw (C := 1) (p := 0) ?_ ?_ hq
+    · intro x
+      rw [abs_of_nonneg (hw' x).1, pow_zero, one_mul]
+      linarith [(hw' x).2]
+    · exact ⟨4 * (j : ℝ), by simp [w, logitTent]⟩
+  let R := ((j : ℝ) + 1) / mass
+  have hR : 0 < R := by
+    dsimp [R]
+    positivity
+  let a := (4 * (j : ℝ) + 2 + R) / tangentKernel N 1 1
+  have ha : 0 < a := by
+    dsimp [a]
+    positivity
+  have haK : a * tangentKernel N 1 1 = 4 * (j : ℝ) + 2 + R := div_mul_cancel₀ _ hK.ne'
+  let F (v : Fin 2 → Fin 1 → ℝ) := w (v 0 0) ^ 2 * min (v 1 0 ^ 2) R
+  have hF : Continuous F := by
+    dsimp [F]
+    fun_prop
+  have hFb (v : Fin 2 → Fin 1 → ℝ) : ‖F v‖ ≤ R := by
+    have hmin := le_min (sq_nonneg (v 1 0)) hR.le
+    rw [Real.norm_eq_abs, abs_of_nonneg (mul_nonneg (sq_nonneg _) hmin : 0 ≤ F v)]
+    exact (mul_le_mul_of_nonneg_right (pow_le_one₀ (n := 2) (hw' (v 0 0)).1 (hw' (v 0 0)).2) hmin).trans
+      (by simpa only [one_mul] using min_le_right (v 1 0 ^ 2) R)
+  let test := BoundedContinuousFunction.ofNormedAddCommGroup F hF R hFb
+  have h := hdyn (probe 1 a) 1 1 (fun _ => 1)
+  have hlim := ((tendstoInDistribution_iff_forall_integral_rclike_tendsto ℝ
+    h.forall_aemeasurable h.aemeasurable_limit).1 h) test
+  have he (x : ℝ) : w x ^ 2 * min ((x - a * tangentKernel N 1 1) ^ 2) R = w x ^ 2 * R := by
+    by_cases hz : w x = 0
+    · simp [hz]
+    · have hwpos := lt_of_le_of_ne (hw' x).1 (Ne.symm hz)
+      have hx : |x - 4 * (j : ℝ)| < 1 := by
+        change 0 < max 0 (1 - |x - 4 * (j : ℝ)|) at hwpos
+        exact sub_pos.mp ((lt_max_iff.mp hwpos).resolve_left (lt_irrefl _))
+      rw [haK, min_eq_right]
+      have hb := (abs_lt.mp hx).2
+      nlinarith [sq_nonneg (x - (4 * (j : ℝ) + 2 + R) + 1), hR.le]
+  have hval : (∫ g, test (fun (t : Fin 2) (_ : Fin 1) => kernelPath (tangentKernel N)
+      (probe 1 a) g t.val 1) ∂law) = (j : ℝ) + 1 := by
+    change (∫ g : Input d → ℝ, w (g 1) ^ 2 *
+      min ((g 1 - a * tangentKernel N 1 1 * deriv id (g 1)) ^ 2) R ∂law) = _
+    simp only [deriv_id, one_mul, mul_one, he, integral_mul_const]
+    exact mul_div_cancel₀ _ hmass.ne'
+  rw [hval] at hlim
+  exact ⟨a, R, ha, hR, hlim.eventually (lt_mem_nhds (lt_add_one _))⟩
+
+/-- Integrate disjoint plateaus to prescribe a bounded continuous derivative on all the bands. -/
+private theorem band_loss (b : ℕ → ℝ) (hb : ∀ j, 0 ≤ b j ∧ b j ≤ (1 / 2 : ℝ) ^ j) :
+    ∃ L : ℝ → ℝ, Differentiable ℝ L ∧ Continuous (deriv L) ∧ (∀ x, |deriv L x| ≤ 1) ∧
+      ∀ j x, |x - 4 * (j : ℝ)| ≤ 1 → deriv L x = b j := by
+  let bump (j : ℕ) (x : ℝ) := max 0 (min 1 (2 - |x - 4 * (j : ℝ)|))
+  have hbump (j : ℕ) (x : ℝ) : 0 ≤ bump j x ∧ bump j x ≤ 1 :=
+    ⟨le_max_left _ _, max_le zero_le_one (min_le_left _ _)⟩
+  let S (x : ℝ) := ∑' j, b j * bump j x
+  have hS : Continuous S := by
+    refine continuous_tsum (fun j => ?_) summable_geometric_two fun j x => ?_
+    · dsimp [bump]
+      fun_prop
+    · rw [Real.norm_eq_abs, abs_of_nonneg (mul_nonneg (hb j).1 (hbump j x).1)]
+      exact (mul_le_of_le_one_right (hb j).1 (hbump j x).2).trans (hb j).2
+  let D (x : ℝ) := min 1 (max 0 (S x))
+  have hD : Continuous D := continuous_const.min (continuous_const.max hS)
+  let L (x : ℝ) := ∫ y in (0 : ℝ)..x, D y
+  have hL (x : ℝ) : HasDerivAt L (D x) x := (hD.integral_hasStrictDerivAt 0 x).hasDerivAt
+  have hdL : deriv L = D := funext fun x => (hL x).deriv
+  refine ⟨L, fun x => (hL x).differentiableAt, by simpa only [hdL] using hD, ?_, ?_⟩
+  · intro x
+    rw [hdL, abs_of_nonneg (le_min zero_le_one (le_max_left _ _) : 0 ≤ D x)]
+    exact min_le_left _ _
+  · intro j x hx
+    have hon : bump j x = 1 := by
+      dsimp [bump]
+      rw [min_eq_left (by linarith), max_eq_right zero_le_one]
+    have hoff (i : ℕ) (hi : i ≠ j) : bump i x = 0 := by
+      have hsep : 2 ≤ |x - 4 * (i : ℝ)| := by
+        rcases lt_or_gt_of_ne hi with hij | hji
+        · have h : (i : ℝ) + 1 ≤ j := by exact_mod_cast Nat.succ_le_of_lt hij
+          linarith [(abs_le.mp hx).1, le_abs_self (x - 4 * (i : ℝ))]
+        · have h : (j : ℝ) + 1 ≤ i := by exact_mod_cast Nat.succ_le_of_lt hji
+          linarith [(abs_le.mp hx).2, neg_le_abs (x - 4 * (i : ℝ))]
+      exact max_eq_left ((min_le_right _ _).trans (sub_nonpos.mpr hsep))
+    have he : S x = b j := by
+      dsimp [S]
+      rw [tsum_eq_single j (fun i hi => by rw [hoff i hi, mul_zero]), hon, mul_one]
+    have hb1 := (hb j).2.trans (pow_le_one₀ (by norm_num : (0 : ℝ) ≤ 1/2) (by norm_num) : (1/2 : ℝ)^j ≤ 1)
+    rw [hdL]
+    exact (show min 1 (max 0 (S x)) = b j by rw [he, max_eq_right (hb j).1, min_eq_right hb1])
+
+open private widthScale_add from TensorEngine.Proofs.TP4Class.Analytic.Program
+
+/-- Matching the scalar rate times slope matches all three blocks of the executed first step. -/
+private theorem standard_step_match (k : ℕ) (φ : ℝ → ℝ) (u : Routine d)
+    (hη : u.η = 1) (hx : u.sample 0 = 1) (c a : ℝ) {n : ℕ} (hn : 0 < n) (z : Draw k d n)
+    (hs : deriv (u.loss 0) (initialLogit (model (standard (k+1) 1) d φ) 1 n z) =
+      a * widthScale n (1 - c)) :
+    logits (model (standard (k+1) c) d φ) u 1 1 n z =
+      logits (model (standard (k+1) 1) d φ) (probe 1 a) 1 1 n z := by
+  let w := initWeights (standard (k+1) 1) z
+  change deriv (u.loss 0) (w.f φ 1) = _ at hs
+  have hr : widthScale n c * (a * widthScale n (1-c)) = a * widthScale n 1 := by
+    rw [mul_left_comm (widthScale n c) a, ← widthScale_add hn, show c + (1 - c) = 1 by ring]
+  have hcost (e : ℝ) (i : Fin ((k+1)+1)) : (standard (k+1) e).stepCost i = e := by
+    simp [standard, AbcParam.stepCost]
+  change ((w.step φ (standard (k+1) c) u 0).f φ 1) =
+    ((w.step φ (standard (k+1) 1) (probe 1 a) 0).f φ 1)
+  have he : w.step φ (standard (k+1) c) u 0 = w.step φ (standard (k+1) 1) (probe 1 a) 0 := by
+    simp [Weights.step, hη, hx, probe, hcost, hs, hr]
+  rw [he]
 
 /-- A bounded-slope single-step loss already detects every supercritical SP rate [TP4:895–898]. -/
 theorem standard_fast_witness (k d : ℕ) [NeZero d] (c : ℝ) (hc : c < 1) :
     ∀ᶠ φ in paperActivations, ∃ (u : Routine d) (ξ : Input d), 0 < u.η ∧ ξ ≠ 0 ∧
       (∀ t z, |deriv (u.loss t) z| ≤ 1) ∧ ¬ FiniteSecondLimit (logits (model (standard (k + 1) c) d φ) u 1 ξ) := by
-  sorry
+  classical
+  filter_upwards [smooth_paper, activation_witnesses] with φ hφ hne
+  let N := model (standard (k+1) 1) d φ
+  obtain ⟨law, q, hq, hG, hK, hdyn⟩ := standard_critical_panel (d := d) k φ hφ hne
+  choose a R ha hR hband using critical_probe_band (N := N) hq hG hK hdyn
+  -- Fix each critical multiplier first, then select a width where its matching slope is small.
+  have hwidth (j : ℕ) : ∃ n : ℕ, j < n ∧
+      a j * widthScale n (1-c) ≤ (1/2 : ℝ) ^ j ∧
+      (j : ℝ) < ∫ z, logitTent j (initialLogit N 1 n z) ^ 2 *
+        min ((logits N (probe 1 (a j)) 1 1 n z) ^ 2) (R j) ∂drawLaw k d n := by
+    have hz : Tendsto (fun n => a j * widthScale n (1-c)) atTop (𝓝 0) := by
+      simpa only [mul_zero] using (widthScale_tendsto (sub_pos.mpr hc)).const_mul (a j)
+    have hsmall := hz.eventually (gt_mem_nhds (by positivity : 0 < (1/2 : ℝ)^j))
+    exact ((eventually_gt_atTop j).and ((hsmall.mono fun _ h => h.le).and (hband j))).exists
+  choose n hn hsize hband' using hwidth
+  let b (j : ℕ) := a j * widthScale (n j) (1-c)
+  have hb (j : ℕ) : 0 ≤ b j ∧ b j ≤ (1/2 : ℝ)^j :=
+    ⟨mul_nonneg (ha j).le (Real.rpow_nonneg (Nat.cast_nonneg _) _), hsize j⟩
+  obtain ⟨L, hL, hdL, hbound, hplateau⟩ := band_loss b hb
+  let u : Routine d := ⟨1, fun _ => 1, fun _ => L, fun _ => hL, fun _ => hdL⟩
+  refine ⟨u, 1, zero_lt_one, one_ne_zero, fun _ => hbound, ?_⟩
+  rintro ⟨hint, A, hlim⟩
+  let s := logits (model (standard (k+1) c) d φ) u 1 1
+  obtain ⟨M, hM⟩ := eventually_atTop.1 (hint.and (hlim.eventually (gt_mem_nhds (lt_add_one A))))
+  obtain ⟨j, hj⟩ := exists_nat_gt (max (M : ℝ) (A + 1))
+  have hMj : M ≤ j := by exact_mod_cast ((le_max_left _ _).trans hj.le : (M : ℝ) ≤ j)
+  obtain ⟨hi, hsmall⟩ := hM (n j) (hMj.trans (hn j).le)
+  let Y (z : Draw k d (n j)) := logitTent j (initialLogit N 1 (n j) z) ^ 2 *
+    min ((logits N (probe 1 (a j)) 1 1 (n j) z) ^ 2) (R j)
+  have hbig : (j : ℝ) < ∫ z, Y z ∂drawLaw k d (n j) := hband' j
+  have hY : Integrable Y (drawLaw k d (n j)) := by
+    by_contra h
+    rw [integral_undef h] at hbig
+    exact (not_lt_of_ge (Nat.cast_nonneg j)) hbig
+  have hle (z : Draw k d (n j)) : Y z ≤ s (n j) z ^ 2 := by
+    let x := initialLogit N 1 (n j) z
+    by_cases h : |x - 4 * (j : ℝ)| ≤ 1
+    · have he := standard_step_match k φ u rfl rfl c (a j) (Nat.zero_lt_of_lt (hn j)) z (hplateau j x h)
+      have hw : 0 ≤ logitTent j x ∧ logitTent j x ≤ 1 :=
+        ⟨le_max_left _ _, max_le zero_le_one (by linarith [abs_nonneg (x - 4 * (j : ℝ))])⟩
+      change logitTent j x ^ 2 * min _ _ ≤ _
+      rw [show s (n j) z = _ from he]
+      calc
+        _ ≤ 1 * min _ (R j) := mul_le_mul_of_nonneg_right
+          (pow_le_one₀ hw.1 hw.2) (le_min (sq_nonneg _) (hR j).le)
+        _ ≤ _ := by
+          rw [one_mul]
+          exact min_le_left _ _
+    · have hw : logitTent j x = 0 := max_eq_left (sub_nonpos.mpr (le_of_not_ge h))
+      change logitTent j x ^ 2 * _ ≤ _
+      simpa only [hw, zero_pow (by norm_num : 2 ≠ 0), zero_mul] using sq_nonneg (s (n j) z)
+  have hlarge := hbig.trans_le (integral_mono hY hi hle)
+  exact (not_lt_of_ge ((le_max_right _ _).trans hj.le)) (hlarge.trans hsmall)
 
 /-- TP4 Thm 4.1, the necessary rate for all C¹ routines and its kernel and feature conclusions [TP4:895–898]. -/
 theorem standard_parametrization (k d : ℕ) [NeZero d] (c : ℝ) :
