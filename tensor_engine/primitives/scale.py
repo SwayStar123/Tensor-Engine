@@ -89,6 +89,13 @@ class Scale(Primitive):
     def keeps_entries(self, op):
         return True
 
+    def row_multiple(self, op, over):
+        # one nonzero multiplier for every entry (no table)
+        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and _known_scale(op)
+
+    def init_rows(self, op, over, rows):
+        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
+
     def hidden_after(self, op, hidden):
         # a finite recorded multiplier keeps 0 (a derived factor is positive); -inf only a positive one (a negative or
         # zero one makes +inf or NaN); a buffer's entries are not recorded

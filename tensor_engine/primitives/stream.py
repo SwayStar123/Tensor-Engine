@@ -1,7 +1,7 @@
 """stream: starts a residual stream through ``depth`` repeated blocks; its output is the stream at a typical layer."""
 from __future__ import annotations
 
-from .. import rulelang
+from .. import provenance, rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
@@ -79,6 +79,18 @@ class Stream(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def init_rows(self, op, over, rows):
+        """Over a fixed number of blocks: its input's floor where every update of the stream keeps it (an induction over
+        the blocks, each layer's step the representative block's: the other layers' draws are other atoms). A growing
+        depth has none: the writes' failure probabilities add up along it."""
+        from . import of
+        if provenance.count_grows(op.attrs["depth"]):
+            return None
+        graph = rows.d.graph
+        updates = [o.output for o in graph.ops
+                   if of(o).stream_role == "update" and graph.stream_of(o.output) is op.output]
+        return rows.kept(op.output, over, rows.of(op.inputs[0], over), updates)
 
     def odd_slots(self, op):
         return (0,)                         # linear in x

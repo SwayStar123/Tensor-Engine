@@ -269,3 +269,95 @@ def independent_of_weight(facts: Facts, op: Op) -> bool:
 def symmetric_input(facts: Facts, op: Op) -> bool:
     """The op's input is symmetric entry by entry (`Facts.symmetric`)."""
     return facts.symmetric(op.inputs[0])
+
+
+# ----- row floors at init (`Primitive.floor_certificate`) -------------------------------------------------------------
+EVERY, SOME = "every row", "a share of rows"
+
+
+def weakest(*levels: str | None) -> str | None:
+    """The level of events each given the ones before it (None: one has none)."""
+    return None if None in levels else SOME if SOME in levels else EVERY
+
+
+def jointly(*levels: str | None) -> str | None:
+    """The level of events holding together with no order between them: two of positive probability may be disjoint."""
+    return None if list(levels).count(SOME) > 1 else weakest(*levels)
+
+
+class Rows:
+    """Row floors at init in derivation ``d``. A row of a tensor is its entries over trailing dims ``over`` (one row
+    per batch entry, position and leading feature index), M its second moment. `of` is EVERY where each row has
+    M >= c E M with probability -> 1 as ``over`` grows, SOME where with a probability bounded below at every size,
+    None where neither is derived: one rule per producer (`Primitive.init_rows`), none for a graph input (a data law is
+    no init law) or an exactly zero tensor. Both levels are relative to E M, never to an epsilon. Init only."""
+
+    def __init__(self, d):
+        from . import onset
+        init = provenance.zero_set(d)
+        self.d, self.facts = d, analyse(d.graph, init)
+        self.zeros = onset.zero_at_init(d.graph, provenance.zero_params(d.graph, init))[1]
+        self._found: dict[tuple, str | None] = {}
+
+    def of(self, t: Tensor, over: tuple) -> str | None:
+        from .primitives import of
+        key = (t.name, tuple(over))
+        if key not in self._found:
+            rows = bool(over) and t.producer is not None and not self.zeros[t.name] and t.dims[-len(over):] == key[1]
+            self._found[key] = of(t.producer).init_rows(t.producer, key[1], self) if rows else None
+        return self._found[key]
+
+    def kept(self, t: Tensor, over: tuple, level: str | None, steps: list[Tensor]) -> str | None:
+        """``level`` for ``t`` as an induction hypothesis every tensor of ``steps`` keeps (each reads ``t``): the
+        weakest of their levels under it."""
+        known = set(self._found)
+        self._found[t.name, tuple(over)] = level
+        levels = [self.of(step, over) for step in steps]
+        for key in set(self._found) - known:        # read under the hypothesis: not kept
+            del self._found[key]
+        return weakest(level, *levels)
+
+    def exact(self, t: Tensor) -> bool:
+        """Whether ``t``'s forward scale is the order of its entries' RMS at init, not only a bound on it."""
+        return self.d.attained_forward.get(t.name) == self.d.forward[t.name]
+
+    def fresh(self, b: Tensor, others: list[Tensor], over: tuple) -> str | None:
+        """Whether ``b`` is a fresh write beside ``others``: a certified flip W the others are independent of negates
+        its entries one index at a time along a dim of ``over``, alike in law (through producers keeping each row's
+        direction, `Primitive.row_multiple`). Given the others and |b|'s entries, b's signs along that dim are then
+        independent and symmetric, so for any x of the others E cos^2(x, b) is at most 1 / the dim's size
+        (E[(x . b)^2] = sum_i x_i^2 b_i^2, E[b_i^2 / |b|^2] = 1 / size) and P(x . b >= 0) >= 1/2 at any size:
+        EVERY (the dim grows), SOME (a fixed one)."""
+        from .primitives import of
+        while b.producer is not None and of(b.producer).row_multiple(b.producer, over):
+            b = b.producer.inputs[0]
+        found = {EVERY if provenance.count_grows(b.dims[k].size) else SOME
+                 for k in range(len(b.dims) - len(over), len(b.dims))
+                 for flip in self.facts.sliced_along(b, k, spread=True)
+                 if all(self.facts.independent(t, flip) for t in others)}
+        return EVERY if EVERY in found else SOME if found else None
+
+    def summed(self, terms: list[tuple[Tensor, object]], over: tuple) -> str | None:
+        """The floor of a sum of ``terms`` (tensor, its scale as summed), the exactly zero ones dropped: one term's
+        own; else a carried term x of exact scale with every other term b a `fresh` write no larger in scale.
+        |x + b|^2 >= (|x|^2 + |b|^2)(1 - |cos(x, b)|) keeps x's floor where the cosine is small or x . b >= 0, and
+        E |x + b|^2 = E |x|^2 + E |b|^2 is of x's order."""
+        live = [(t, scale) for t, scale in terms if not self.zeros[t.name]]
+        if len(live) == 1:
+            return self.of(live[0][0], over)
+        for x, scale in live:
+            writes = [(t, s) for t, s in live if t is not x]
+            if not self.exact(x) or not all(s.le(scale) for _, s in writes):
+                continue
+            level = weakest(self.of(x, over), *(self.fresh(b, [t for t, _ in live if t is not b], over)
+                                                for b, _ in writes))
+            if level is not None:
+                return level
+        return None
+
+
+def rows(d) -> Rows:
+    """`Rows` of ``d``, built once (`Derivation.row_floors`)."""
+    if d.row_floors is None:
+        d.row_floors = Rows(d)
+    return d.row_floors

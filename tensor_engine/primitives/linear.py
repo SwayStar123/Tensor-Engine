@@ -269,6 +269,25 @@ class Linear(Primitive):
     def certificates(self, op):
         return {s: measurable.independent_of_weight for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}
 
+    def init_rows(self, op, over, rows):
+        """A random draw W its input x is independent of, each entry of the row reading its own slice of W along every
+        dim of ``over``: given x the row's entries are independent, of one variance proportional to |x|^2 over the
+        summed side and of bounded kurtosis (`init_law.ENTRY_KURTOSIS`; an orthogonal draw's are a sphere's), so their
+        mean square is at least half that variance with probability -> 1 as ``over`` grows (Chebyshev) and with a
+        positive one at any size (Paley-Zygmund). |x|^2 is 1 for a lookup of a table with no padding row, else x's
+        own row floor."""
+        facts, y = rows.facts, op.output
+        if not measurable.independent_of_weight(facts, op) or any(
+                op.param.name not in facts.sliced_along(y, k, spread=True)
+                for k in range(len(y.dims) - len(over), len(y.dims))):
+            return None
+        if _selects(op):
+            read = None if op.attrs.get("embedding", {}).get("padding_idx") is not None else measurable.EVERY
+        else:
+            read = rows.of(op.inputs[0], summed_side(op))
+        concentrates = measurable.EVERY if provenance.count_grows(total_size(over)) else measurable.SOME
+        return measurable.weakest(read, concentrates)
+
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,

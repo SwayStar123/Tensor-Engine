@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rulelang, rules
+from .. import measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
@@ -23,7 +23,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
 from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence,
                    DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
                    equal, floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled,
-                   same_axes, stream_depth_sums, suffix_axes, undeclared, weight_gradient)
+                   same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, weight_gradient)
 
 
 def _floored_end(branch):
@@ -271,6 +271,26 @@ class Residual(Primitive):
 
     def post_solve_premises(self, op, d, readers):
         return floor_read(op, d, readers) if _normalized(op) else ()
+
+    def init_rows(self, op, over, rows):
+        """The stream plus its write (`measurable.Rows.summed`). Normalised, over every feature, with a known nonzero
+        step c: the interpolated row h = (1 - c) x + c b has |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|)
+        and E |h|^2 = (1 - c)^2 E |x|^2 + c^2 E |b|^2 for a fresh write b (`measurable.Rows.fresh`), so the stream's
+        and the write's floors together are its own, which the renormalisation keeps (as `Norm.init_rows`)."""
+        x, b = op.inputs
+        d = rows.d
+        if not _normalized(op):
+            return rows.summed([(x, d.forward[x.name]), (b, d.forward[b.name] + derived_factor(op, d))], over)
+        if over != op.output.dims or unknown_value(op) is not None:
+            return None
+        return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
+
+    def floor_certificate(self, op, d, side):
+        """The output side: the interpolated row's floor (`init_rows`); the gradient side is not derived."""
+        level = measurable.rows(d).of(op.output, op.output.dims) if side == "output" else None
+        return None if level is None else (
+            f"{level} of its interpolated stream and write keeps m at least a constant times E m at init "
+            "(`measurable.Rows`)")
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):

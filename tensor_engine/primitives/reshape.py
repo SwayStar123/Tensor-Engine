@@ -238,6 +238,10 @@ class Reshape(Gather, Primitive):
                           "the input")),))
     claims = rule_set.claims()
 
+    def init_rows(self, op, over, rows):
+        x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries
+        return rows.of(x, x.dims) if not op.attrs and over == op.output.dims else None
+
     def local_along(self, op, dim, index):
         x = op.inputs[0]
         if op.attrs.get("physical_identity") or "order" in op.attrs:

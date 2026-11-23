@@ -394,6 +394,10 @@ class Derivation(DesiderataReport):
     # the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     decided: tuple[Decided, ...] = ()       # obligations the engine decided in place of stating them
+    # by tensor in a divisor's cone, the largest of its forward scale's attained alternatives (`_unattained_divisors`);
+    # equal to ``forward``: its scale is attained at init. Empty for an evaluation
+    attained_forward: dict[str, Mono] = field(default_factory=dict)
+    row_floors: object | None = field(default=None, repr=False, compare=False)     # `measurable.rows`' memo
     claims_read: frozenset[str] = frozenset()   # the claims the derivation computed from (`claims_computed`)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
@@ -936,7 +940,8 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
 
 
 def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list]) -> frozenset[str]:
-    """Divisors whose maximal forward envelope has no attained alternative in some region."""
+    """Divisors whose maximal forward envelope has no attained alternative in some region; records the attained
+    envelopes it finds (`Derivation.attained_forward`)."""
     attained = {t.name: d.forward[t.name] for t in d.graph.tensors.values() if t.producer is None}
     trained_streams = _trained_stream_reads(d.graph, d)
 
@@ -972,6 +977,7 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
             raise DerivationError(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
         if attained_terms:
             attained[op.output.name] = mono_max(attained_terms)
+    d.attained_forward = attained
     return frozenset(name for name in divided if attained.get(name) != d.forward[name])
 
 

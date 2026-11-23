@@ -1198,14 +1198,16 @@ def _stream_graph(normalized):
 
 def test_a_floored_divisors_lower_side_is_stated_by_everything_that_normalises_with_an_eps():
     """The eps-aware rules are upper bounds under every row law: where a consumer reads the output's scale, or the
-    gradient passes the divisor, the derivation states that side attained, per op; an eps-free norm states neither."""
+    gradient passes the divisor, the derivation states that side attained, per op (here behind a dense data input and
+    a depth-growing stream, where no init certificate is derived: `test_norm_init_certificate`); an eps-free norm
+    states neither."""
     from tensor_engine import ADAM, Graph, derive_for
     from tensor_engine.assumptions import FLOOR_SIDES, floor_attained
 
     def norm_graph(**kwargs):
         g = Graph()
         d_in, width, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-        h = g.norm(g.linear(g.input("x", d_in), width, "W_in"), "ln", **kwargs)
+        h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), width, "W_in"), "ln", **kwargs)
         g.loss(g.linear(h, d_out, "W_out"))
         return g
 

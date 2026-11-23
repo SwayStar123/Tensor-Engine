@@ -539,6 +539,16 @@ class Primitive:
         at init in derivation ``d``, from the declared init law (None: no certificate: `floor_premises` states it)."""
         return None
 
+    def init_rows(self, op: Op, over: tuple, rows) -> str | None:
+        """The floor of its output's rows over the trailing dims ``over`` at init (`measurable.Rows`: EVERY, SOME, or
+        None: none derived), from its inputs' (``rows.of``)."""
+        return None
+
+    def row_multiple(self, op: Op, over: tuple) -> bool:
+        """Whether each row of its output over the trailing dims ``over`` is that row of its input 0 times one nonzero
+        number (which may read the row)."""
+        return False
+
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
         """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
         its fixed epsilon to, in float64 from its executed inputs ``xs`` as recorded and used parameter ``w``; that

@@ -110,6 +110,9 @@ class Add(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
 
+    def init_rows(self, op, over, rows):
+        return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)
+
     def lipschitz_layouts(self, op):
         return True                    # entrywise
 
