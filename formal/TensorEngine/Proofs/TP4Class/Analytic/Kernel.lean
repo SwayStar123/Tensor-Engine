@@ -649,9 +649,9 @@ private lemma initial_bp_input_encoding (M : Network 0 d) (hi : M.param.InitStab
       change Training.hid (initWeights M.param z).input x i = _
       simp only [Training.hid, Ops.linear_apply, initWeights, h₀, widthScale, neg_zero,
         Real.rpow_zero, one_mul, Training.hrow, Training.Ue]
-    let s := M.param.initCost (Fin.last _)
+    let s := M.param.initCost (Fin.last (0 + 1))
     have hv (x : Input d) (i : Fin n) :
-        widthScale n (-s) * incomingAdjoint M (initWeights M.param z) x (Fin.last 0) i =
+        widthScale n (-M.param.initCost (Fin.last (0 + 1))) * incomingAdjoint M (initWeights M.param z) x (Fin.last 0) i =
           Training.vrow (z.1 i) := by
       simp only [incomingAdjoint, Fin.lastCases_last]
       change widthScale n (-s) * (widthScale n s * Training.vrow (z.1 i)) = _
@@ -727,7 +727,7 @@ private lemma initial_gate_step (hφ : Smooth N.act) (hi : N.param.InitStable) (
   have hpair : InitialBPPair N ξ ζ l := by
     by_cases hk : k = 0
     · subst k
-      rw [show l = Fin.last 0 from Subsingleton.elim _ _]
+      rw [show l = Fin.last 0 from Fin.ext (by omega)]
       exact initial_bp_input_encoding N hi ξ ζ
     · exact initial_bp_pair_encoding N (Nat.pos_of_ne_zero hk) hφ hi ξ ζ l
   obtain ⟨m, A, B, hab, hin, hout, htest⟩ := hpair
@@ -756,14 +756,16 @@ private lemma initial_gate_step (hφ : Smooth N.act) (hi : N.param.InitStable) (
       _ = ∫ z, F (U *ᵥ z) ∂stdPi 2 := by
         change (∫ z, F (A *ᵥ z) ∂stdPi m) = _
         rw [← integral_map (Blocks.measurable_mulVec A).aemeasurable hm.aestronglyMeasurable,
-            ← integral_map (Blocks.measurable_mulVec U).aemeasurable hm.aestronglyMeasurable,
-            Blocks.map_rows_eq A U hU.symm]
+            ← integral_map (Blocks.measurable_mulVec U).aemeasurable hm.aestronglyMeasurable]
+        exact congrArg (fun μ => ∫ y, F y ∂μ) (Blocks.map_rows_eq A U hU.symm)
       _ = _ := (gaussianPair_panel_entry (hK l.val) xs U (hU.trans hA) hg 0 1).symm
   constructor
   · have h := initialMoment_limit (htest N.act (fun _ => 1) (LocPL.of_pl hact) (GenX.plx_const 1))
-    simpa only [mul_one,
-      gate N.act hφ.1.continuous.measurable, featureCov, initialPairTest, Weights.x,
-      dotProduct] using h
+    simp only [mul_one, gate N.act hφ.1.continuous.measurable] at h
+    simp only [featureCov]
+    convert h using 1
+    funext n z
+    simp only [initialPairTest, Weights.x, dotProduct, mul_one]
   · have h := initialMoment_limit (htest (deriv N.act) (fun u => u 0 * u 1) (LocPL.of_pl hder)
       (LocPL.mul (GenX.plx_coord 0) (GenX.plx_coord 1)))
     have hm : Measurable (deriv N.act) :=
@@ -1523,7 +1525,7 @@ private lemma hiddenSlopeTerm_eq {n : ℕ} (hφ : Differentiable ℝ N.act) (u :
       have h := (HasDerivAt.fun_sum (u := Finset.univ) fun p _ => (hu p).mul_const (ξ p)).mul_const
         (1 / Real.sqrt d)
       have hfan : (1 / Real.sqrt (d : ℝ)) * (1 / Real.sqrt d) = 1 / (d : ℝ) := by
-        simp only [one_div, ← mul_inv_rev, Real.mul_self_sqrt (Nat.cast_nonneg d)]
+        simp only [one_div, ← _root_.mul_inv_rev, Real.mul_self_sqrt (Nat.cast_nonneg d)]
       have hcoef : (∑ p, (-rate 0 * w.back N.act ζ 0 i * ζ p * (1 / Real.sqrt d)) * ξ p) *
           (1 / Real.sqrt d) = src 0 i := by
         simp only [src, mixedInputGram, Fin.cases_zero, Training.gram, div_eq_mul_inv, one_mul,
@@ -1589,6 +1591,8 @@ private lemma hiddenSlopeTerm_eq {n : ℕ} (hφ : Differentiable ℝ N.act) (u :
     linarith
   calc
     hiddenSlopeTerm N u t ξ w v = A (Fin.last k) := by
+      show dotProduct _ _ = dotProduct _ _
+      unfold dotProduct
       apply Finset.sum_congr rfl
       intro i _
       have hx := (hφ ((W v).h N.act ξ (Fin.last k) i)).hasDerivAt.comp v (hd (Fin.last k) i)
@@ -1675,6 +1679,7 @@ private lemma normalizedBlockGram_eq {n : ℕ} (hn : 0 < n) (body : Bool) (w w' 
     change widthScale n (q - 1) * Training.gram _ _ = widthScale n q * dotProduct _ _
     exact widthScale_mean hn q _
   | true =>
+    show ∑ l : Layer k, _ = ∑ l : Layer k, _
     apply Finset.sum_congr rfl
     intro l _
     let fan := 1 - AbcParam.firstIndicator l
@@ -1684,7 +1689,8 @@ private lemma normalizedBlockGram_eq {n : ℕ} (hn : 0 < n) (body : Bool) (w w' 
       dsimp only [fan]
       cases l using Fin.cases with
       | zero => simp [AbcParam.firstIndicator, mixedInputGram, widthScale]
-      | succ j => simpa [AbcParam.firstIndicator, mixedInputGram] using hmean
+      | succ j =>
+        simpa [AbcParam.firstIndicator, mixedInputGram] using hmean
           (w.x N.act ξ j.castSucc) (w'.x N.act ζ j.castSucc)
     have he : (m + N.param.layerR l - 1) + (1 - 2 * m) + fan = N.param.stepCost l.castSucc := by
       dsimp only [fan, m, q, AbcParam.layerR, AbcParam.bodyCost]
@@ -1777,8 +1783,11 @@ private lemma frozen_slope_variation (hφ : Smooth N.act) (hp : N.param.Pseudost
     obtain ⟨c, hc, hread⟩ := henc n hnpos a ha v hv body
     have hblock := hread z
     simp only [normalizedBlockGram_eq N hnpos] at hblock
-    rw [← hblock]
-    exact le_of_not_gt fun hlt => hgood ⟨c, hc, hlt⟩
+    intro G
+    have h : |P.eval o (Fin.snoc c (widthScale n α)) z - P.eval o (Fin.snoc c 0) z| ≤ e / 2 :=
+      le_of_not_gt fun hlt => hgood ⟨c, hc, hlt⟩
+    rw [hblock] at h
+    exact h
   let O := readoutGram N w₀ w₀ ξ (u.sample t)
   have hk : finiteTangent N ξ (u.sample t) n z - O = mixedBodyGram N w₀ w₀ ξ (u.sample t) := by
     change O + mixedBodyGram N w₀ w₀ ξ (u.sample t) - O = _
