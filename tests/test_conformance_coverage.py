@@ -156,7 +156,7 @@ def test_a_refused_module_refuses_every_coefficient_with_the_reason():
 
 
 # Null and fault of the gradient-signal check (`validate._gradient_signal`): a real gradient's float64 RMS sits ~1e6
-# above the float32 rounding error, a loss-invariant class's ~1e-9 below; the threshold 1 sits deep in that gap.
+# above the float32 rounding error, that of a class the loss ignores ~1e-9 below; the threshold 1 sits deep in the gap.
 NULL_FLOOR, FAULT_CEILING = 1e3, 1e-3
 
 
@@ -166,34 +166,36 @@ def test_every_stepped_class_has_its_gradient_far_above_float_rounding(post, mea
     assert min(signal.values()) > NULL_FLOOR, signal
 
 
-class MergedBatchNorm(nn.Module):
-    """A conv bias, positions merged by ``flatten``, then BatchNorm: the norm centres the bias away exactly, but the
-    derivation stops the invariance at the merge (findings 2026-11-21) and keeps the bias's step coefficients."""
+class SharedInput(nn.Module):
+    """``side`` reads ``z`` before a BatchNorm centring over the batch. The data, not the graph, make every example's
+    ``z`` the same, so the norm removes ``side``'s output exactly: a class the derivation rightly steps (from structure)
+    whose gradient is rounding residue."""
 
     def __init__(self, width):
         super().__init__()
-        self.conv, self.bn, self.fc = nn.Conv2d(3, width, 3, padding=1), nn.BatchNorm1d(width), nn.Linear(width, 10)
+        self.inp, self.side = nn.Linear(8, width, bias=False), nn.Linear(5, width, bias=False)
+        self.bn, self.fc = nn.BatchNorm1d(width), nn.Linear(width, 10)
 
-    def forward(self, x):
-        return self.fc(torch.relu(self.bn(self.conv(x).flatten(2))).mean(-1))
+    def forward(self, x, z):
+        return self.fc(torch.relu(self.bn(self.inp(x) + self.side(z))))
 
 
-def test_a_loss_invariant_class_fails_its_step_coefficients():
-    """P157's bug class (a bias before a centring norm given coefficients): its gradient is rounding residue, so its
-    lr, eps and decay cells fail; every other class sits above the null floor."""
-    example = lambda model: (torch.randn(4, 3, 6, 6),)  # noqa: E731
-    traced = trace(MergedBatchNorm, example, (16, 32), {"x": "BCHW"})
+def test_a_class_the_loss_ignores_fails_its_step_coefficients():
+    """The gradient-signal check's fault: a stepped class the loss does not depend on has a gradient below its float
+    rounding, so its lr, eps and decay cells fail; every other class sits above the null floor."""
+    example = lambda model: (torch.randn(16, 8), torch.randn(1, 5).repeat(16, 1))  # noqa: E731
+    traced = trace(SharedInput, example, (16, 32), {"x": "BF", "z": "BF"})
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    assert rules["conv.bias"].lr is not None
-    result = module_conformance(MergedBatchNorm, example, traced, derivation, rules, ADAM, seeds=3)
+    assert rules["side.weight"].lr is not None
+    result = module_conformance(SharedInput, example, traced, derivation, rules, ADAM, seeds=3)
     signal = dict(result.signal["width"])
-    assert signal.pop("conv.bias") < FAULT_CEILING and min(signal.values()) > NULL_FLOOR, result.signal
+    assert signal.pop("side.weight") < FAULT_CEILING and min(signal.values()) > NULL_FLOOR, result.signal
     cells = coverage(derivation, rules, result, traced.build_axes)
-    assert {c for c, by_axis in cells["conv.bias"].items() if by_axis["width"].status is Outcome.FAILED} == \
+    assert {c for c, by_axis in cells["side.weight"].items() if by_axis["width"].status is Outcome.FAILED} == \
         {"lr", "eps", "weight_decay"}
-    assert not [(name, c) for name, by_coef in cells.items() if name != "conv.bias" for c, by_axis in by_coef.items()
-                if by_axis["width"].status is Outcome.FAILED]
+    assert not [(name, c) for name, by_coef in cells.items() if name != "side.weight"
+                for c, by_axis in by_coef.items() if by_axis["width"].status is Outcome.FAILED]
 
 
 class KeyBias(nn.Module):

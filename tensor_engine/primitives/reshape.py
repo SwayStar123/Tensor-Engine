@@ -368,16 +368,17 @@ class Reshape(Gather, Primitive):
             return None
         return tuple(moved[q] for q in range(rank))
 
+    def _executed_order(self, op) -> tuple[int, ...] | None:
+        """`_feature_order` of an axis order or a physical regroup (which needs a recorded layout), else None."""
+        if "physical_shape" in op.attrs and op.inputs[0].physical_layout is None:
+            return None
+        return self._feature_order(op) if {"order", "physical_shape"} & set(op.attrs) else None
+
     def lineage(self, op, ins, sweep):
         x, y = op.inputs[0], op.output
         if {"order", "physical_shape"} & set(op.attrs):
-            # A physical regroup needs a recorded layout; a permutation carries each executed axis whole.
-            if "physical_shape" in op.attrs and x.physical_layout is None:
-                return lineage.spread(ins[0], y.dims)
-            order = self._feature_order(op)
-            if order is not None:
-                return lineage.copied(ins[0], order)
-            return lineage.spread(ins[0], y.dims)
+            order = self._executed_order(op)
+            return lineage.spread(ins[0], y.dims) if order is None else lineage.copied(ins[0], order)
         if self.keeps_entries(op):
             if y.dims == x.dims:
                 return ins[0]       # features kept (a position selection: positions are not tracked)
@@ -406,11 +407,13 @@ class Reshape(Gather, Primitive):
     def invariance(self, op, out, copies):
         # a shift the same at every position stays one under a selection of features alone: an unbound feature axis
         # (`physical_index`), or `select` ranges regrouped into as many feature axes (the executor's batch and position
-        # axes kept); another slice's selection is not recorded: no claim. A regroup passes it where each output
-        # position reads its own input position (`_keeps_positions`): one moving features onto positions does not
+        # axes kept); another slice's selection is not recorded: no claim. A regroup passes it where each output entry
+        # has its input entry's features: positions kept (`_keeps_positions`), or permuted or merged with every
+        # feature axis carried whole (`_executed_order`: a flatten of positions), not one laying features over positions
         features_only = "physical_index" in op.attrs or (
             "select" in op.attrs and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
-        kept = features_only or (not op.attrs.get("slice") and _keeps_positions(op))
+        regroup = not op.attrs.get("slice") and "position_index" not in op.attrs
+        kept = features_only or (regroup and (_keeps_positions(op) or self._executed_order(op) is not None))
         return [passes(out, {POSITION} if kept else ())]
 
     def forward_zero(self, op, z, pz):

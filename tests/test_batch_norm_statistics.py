@@ -70,6 +70,15 @@ class Biased(nn.Module):
         return self.fc(F.relu(self.bn(x if self.between is None else self.between(x))).mean((2, 3)))
 
 
+class Flattened(Biased):
+    """`Biased` with its positions merged (``flatten``) before a BatchNorm1d."""
+    def __init__(self, width):
+        super().__init__(width, nn.BatchNorm1d)
+
+    def forward(self, x):
+        return self.fc(F.relu(self.bn(self.conv1(x).flatten(2))).mean(-1))
+
+
 def _rows(batch):
     return lambda model: (torch.randn(batch, 16, generator=torch.Generator().manual_seed(0)),)
 
@@ -277,6 +286,7 @@ CENTRED = {
     "reflect_padded_conv_between": (
         lambda w: Biased(w, between=nn.Conv2d(w, w, 3, padding=1, padding_mode="reflect", bias=False)), (3, 8, 8),
         "BCHW", ("conv1",), True),
+    "merged_positions": (Flattened, (3, 8, 8), "BCHW", ("conv1",), True),
     "padded_conv_between": (lambda w: Biased(w, between=nn.Conv2d(w, w, 3, padding=1, bias=False)), (3, 8, 8),
                             "BCHW", ("conv1",), False),
     "group_norm": (lambda w: Biased(w, norm=lambda c: nn.GroupNorm(2, c)), (3, 8, 8), "BCHW", ("conv1",), False)}
@@ -285,10 +295,10 @@ CENTRED = {
 @pytest.mark.parametrize("case", CENTRED)
 def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
     """Blind test P157 (cnn): a conv bias into training-mode BatchNorm, directly or through a map keeping a shift the
-    same at every position (an unpadded or reflect-padded conv), is removed by the norm's one mean per channel: its
-    gradient is structurally zero, its executed fp64 gradient is rounding residue, and the engine gives it no lr, eps or decay, stating
-    why (not the norm's eps premise: centring is exact). The controls keep their coefficients: a zero-padded conv
-    drops taps at the border, a GroupNorm mean spans several channels."""
+    same at every position (an unpadded or reflect-padded conv, a flatten merging the positions), is removed by the
+    norm's one mean per channel: its gradient is structurally zero, its executed fp64 gradient is rounding residue, and
+    the engine gives it no lr, eps or decay, stating why (not the norm's eps premise: centring is exact). The controls
+    keep their coefficients: a zero-padded conv drops taps at the border, a GroupNorm mean spans several channels."""
     build, shape, layout, biases, cancelled = CENTRED[case]
     traced = trace(build, lambda m: (torch.randn(2, *shape),), (32, 64), {"x": layout})
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
@@ -307,15 +317,24 @@ def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
 
 
 
-def test_a_regroup_onto_positions_stops_a_position_shift():
-    """`Reshape.invariance` passes a shift the same at every position through a feature regroup, not through one
-    laying features out over positions (the shift then varies over them, and a BatchNorm after it keeps it)."""
+def test_a_regroup_passes_a_position_shift_only_carrying_every_feature_axis_whole():
+    """`Reshape.invariance` passes a shift the same at every position through a feature regroup and a merge of the
+    positions (each entry keeps its channel), not through a regroup mixing the channel into the positions (the shift
+    then varies over them, and a BatchNorm after it keeps it)."""
     g = Graph()
-    width = g.dim("width", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W")
-    h.layout = ("batch", width)
-    plain, spatial = g.reshape(h, h.dims, "plain"), g.reshape(h, h.dims, "spatial")
-    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    width, x = g.dim("width", width=1), g.input("x", g.dim("in"), encoding="dense")
+
+    def regroup(name, layout, shape=None):
+        h = g.linear(x, width, f"W_{name}")
+        h.layout = layout
+        y = g.reshape(h, h.dims, name)
+        if shape is not None:
+            y.producer.attrs.update(physical_shape=shape, source_batch_axis=0)
+        return y.producer
+
+    ops = {"plain": regroup("plain", ("batch", width)),
+           "merged": regroup("merged", ("batch", width, 2, 2), ("batch", width, 4)),
+           "mixed": regroup("mixed", ("batch", 2, width, 2), ("batch", width, 4))}
     shift = frozenset({POSITION})
-    assert POSITION in of(plain.producer).invariance(plain.producer, shift, [frozenset()])[0]
-    assert POSITION not in of(spatial.producer).invariance(spatial.producer, shift, [frozenset()])[0]
+    assert {name: POSITION in of(op).invariance(op, shift, [frozenset()])[0] for name, op in ops.items()} == \
+        {"plain": True, "merged": True, "mixed": False}

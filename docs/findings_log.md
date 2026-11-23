@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — A bias before BatchNorm behind a position merge is loss-invariant
+
+The flatten merging a conv's two position axes is a reshape with a physical shape over the channel-first layout, which
+`_keeps_positions` reads as moving positions, so `Reshape.invariance` stopped the bias's shift there and the bias kept
+lr, eps and decay. A regroup now passes the shift whenever its executed axis links carry every feature axis whole
+(`_executed_order`, as its lineage does): each output entry then has its input entry's features, so a vector the same at
+every position stays one. A regroup mixing the channel into the positions still stops it. The signal check's fault is
+now a class the data (an input the same in every example), not the graph, makes the loss ignore.
+
 ## 2026-11-23 — Conformance coverage map: 3 seeds miss post-norm depth; a loss-invariant class is caught
 
 `experiments/conformance_coverage.py`, 8 seeds, the zoo, the DeepSeek-V4.1 replica and P420's measurable cases
