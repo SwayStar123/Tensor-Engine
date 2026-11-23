@@ -14,7 +14,8 @@ import Mathlib.MeasureTheory.Measure.OpenPos
 import Mathlib.Basic.Sign.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import Mathlib.Probability.ProductMeasure
-import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
+import Mathlib.Analysis.InnerProductSpace.GramMatrix
+import Mathlib.Algebra.Order.Interval.Finset.SuccPred
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped BigOperators
@@ -1982,11 +1983,402 @@ private theorem preactProjection_le (a : Fin B) (l : Fin (H+1)) (η : ℝ)
   have hcancel : T / (n : ℝ) * n = T := div_mul_cancel₀ _ hn'.ne'
   nlinarith [mul_nonneg (div_nonneg hT hn'.le) hD]
 
-/- At the first negative radius the initial-matrix transport disappears after multiplication
-   by n^radius. The remaining row is the signed update contracted with its trained input.
-   In the small-rate limit that input returns to its initial value. Pairing with the original
-   sensitivity then gives the diagonal Jacobian contraction, with its row energy in the divisor.
-   Compile only this forward prefix, through the preactivation and before its nonlinearity. -/
+/-- Width power of a single layer's diagonal contribution to the first logit variation. -/
+private def logitPower (l : Layer H) : ℝ :=
+  if l = Fin.last (H+1) then -p.radius l else 1 - p.outInit - p.radius l
+
+/-- Evaluate a scalar register with zero external baseline and the prescribed learning rate. -/
+private def TrainingReadout.probeEval (A : TrainingReadout H d B) (η : ℝ) : Observable H d :=
+  fun n z => A.P.avg (fun row => row A.coord) (A.inputs η n 0) z
+
+/-- The width limit specializes all power registers before the rate is varied. -/
+private theorem probeEval_ae (A : TrainingReadout H d B) (η : ℝ) :
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => A.probeEval η n (z n)) atTop
+      (𝓝 (A.P.encoded.ketAvg (fun row => row A.coord) (A.center η))) := by
+  apply trainingReadout_ae
+  exact tendsto_pi_nhds.2 fun j => trainingScalar_tendsto tendsto_const_nhds (A.slot j)
+
+/-- Evaluate the masked displacement after installing the first k layer updates. -/
+private def probePrefix (a : Fin B) (q : Layer H) (k : ℕ) (η : ℝ) : Observable H d := fun n z =>
+  let W₀ := initial p z
+  let W₁ := E.weights p (singleProbe a η) 1 z
+  let W := fun e : Edge H d n => if e.layer.val < k ∨ q.val < k then W₁ e else W₀ e
+  if q = Fin.last (H+1) then logits E.φ E.data W a - logits E.φ E.data W₀ a
+  else (∑ i, ((n : ℝ) ^ p.outInit * sensitivity E.φ E.data W₀ q.val a i) *
+    (preact E.φ E.data W q.val a i - preact E.φ E.data W₀ q.val a i)) / n
+
+/-- The zero-rate layer coefficient is evaluated on the same normalized Jacobian as the optimizer. -/
+private def frozenProbe (a : Fin B) (l : Layer H) : Observable H d := fun _ z =>
+  -NT.contraction E.φ E.data (E.routine (singleProbe a 0)) 1 0
+    (fun _ b => if b = a then -1 else 0) ((0,a) : NT.Site 0 B) l z
+
+/-- The masked contraction has the downhill sign even for a non-odd optimizer. -/
+private theorem frozenProbe_ae (a : Fin B) (l : Layer H) :
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => E.frozenProbe a l n (z n)) atTop
+      (𝓝 (E.probePair a l)) := by
+  let S := singleProbe a 0
+  have hs : Smooth E.φ (E.routine S) :=
+    ⟨E.activation.diff, E.activation.derivative, S.regular, E.optimizer.regular⟩
+  have h := NT.contraction_ae E.φ E.data (E.routine S) hs 1 0
+    (fun _ b => if b = a then -1 else 0) ((0,a) : NT.Site 0 B) l
+    (fun n (z : (m : ℕ) → Draw H d m) => z n)
+    (fun n => measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n)
+  filter_upwards [h] with z hz
+  simpa [frozenProbe, S, probePair, NT.operator, NT.response, NT.timeIndex, routine, ite_mul,
+    mul_neg, integral_neg] using hz.neg
+
+/-- Compile the divided difference between two prefixes differing at a single weight layer. -/
+private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaithful)
+    (a : Fin B) (q j : Layer H) (hj : j ≤ q)
+    (hr : ∀ i : Fin (H+1), i.val < q.val → 0 ≤ p.radius i.castSucc) :
+    ∃ A : TrainingReadout H d B, ∀ n, 0 < n → ∀ z : Draw H d n,
+      A.probeEval 0 n z = E.frozenProbe a j n z ∧ ∀ η : ℝ,
+        E.probePrefix p a q (j.val+1) η n z - E.probePrefix p a q j.val η n z =
+          η * ((n : ℝ) ^ (if q = Fin.last (H+1) then logitPower p j else -p.radius j) *
+            A.probeEval η n z) := by
+  -- Both prefixes have the same trained input at j. Apply the frozen signed update there
+  -- and carry its unit displacement through the remaining initial matrices. At each
+  -- intervening activation use v * ∫₀¹ φ'(u + s*t*v) ds, with t = η n^(-radius j).
+  -- Interpolation of the two endpoints is 1-Lipschitz in their sup norm, uniformly in s,
+  -- so integrating the PL derivative preserves its polynomial Lipschitz bound.
+  -- At a hidden target stop before its activation and pair with its frozen sensitivity.
+  -- At the readout use the original Gaussian output vector, or the updated input if j is
+  -- the readout itself. The target's own unbounded gain is always factored out first.
+  -- At η = 0 the secants are derivatives: transposing the remaining initial matrices
+  -- gives exactly the frozen sensitivity at j, including the input-coordinate counting sum.
+  sorry
+
+/-- Telescoping the single-layer variations retains precisely the largest width powers. -/
+private theorem probe_prefix_expansion (hi : p.InitStable) (hg : p.InitFaithful)
+    (a : Fin B) (q : Layer H) (e : ℝ)
+    (hr : ∀ i : Fin (H+1), i.val < q.val → 0 ≤ p.radius i.castSucc)
+    (he : ∀ j : Layer H, j ≤ q →
+      (if q = Fin.last (H+1) then logitPower p j else -p.radius j) ≤ e)
+    (hm : ∀ η n, Measurable (E.probePrefix p a q (q.val+1) η n)) :
+    ProbeExpansion (E.probePrefix p a q (q.val+1)) e 1
+      (∑ i : Fin (q.val+1),
+        let j := i.castLE (Nat.succ_le_of_lt q.isLt)
+        if (if q = Fin.last (H+1) then logitPower p j else -p.radius j) = e
+        then E.probePair a j else 0) := by
+  classical
+  let idx (i : Fin (q.val+1)) : Layer H := i.castLE (Nat.succ_le_of_lt q.isLt)
+  let w (i : Fin (q.val+1)) := if q = Fin.last (H+1) then logitPower p (idx i) else -p.radius (idx i)
+  have hle (i : Fin (q.val+1)) : idx i ≤ q := Nat.le_of_lt_succ i.isLt
+  choose A hA using fun i => E.probe_layer_secant_readout p hi hg a q (idx i) (hle i) hr
+  let K (i : Fin (q.val+1)) (η : ℝ) :=
+    (A i).P.encoded.ketAvg (fun row => row (A i).coord) ((A i).center η)
+  let G (η : ℝ) := ∑ i, if w i = e then K i η else 0
+  have hK₀ (i : Fin (q.val+1)) : K i 0 = E.probePair a (idx i) := by
+    obtain ⟨z, hz, hf⟩ := ((probeEval_ae (A i) 0).and (E.frozenProbe_ae a (idx i))).exists
+    apply tendsto_nhds_unique hz
+    apply hf.congr'
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    exact (hA i n hn (z n)).1.symm
+  have hG : Continuous G := by
+    apply continuous_finsetSum
+    intro i _
+    by_cases h : w i = e
+    · simpa only [if_pos h, K] using trainingKet_continuous (A i)
+    · simp only [if_neg h]
+      exact continuous_const
+  refine ⟨fun η => η * G η, ?_, fun η _ => ⟨hm η, ?_⟩⟩
+  · have ht : Tendsto G (𝓝[>] 0) (𝓝 (G 0)) := hG.continuousAt.tendsto.mono_left nhdsWithin_le_nhds
+    have hzero : G 0 = ∑ i, if w i = e then E.probePair a (idx i) else 0 := by
+      simp only [G, hK₀]
+    rw [hzero] at ht
+    apply ht.congr'
+    filter_upwards [self_mem_nhdsWithin (s := Set.Ioi (0 : ℝ)) (a := 0)] with η hη
+    field_simp [(show 0 < η from hη).ne'] <;> ring
+  · have hpow (i : Fin (q.val+1)) : Tendsto (fun n : ℕ => (n : ℝ) ^ (w i - e)) atTop
+        (𝓝 (if w i = e then (1 : ℝ) else 0)) := by
+      by_cases h : w i = e
+      · rw [if_pos h, h]
+        simpa only [sub_self, Real.rpow_zero] using
+          (tendsto_const_nhds : Tendsto (fun _ : ℕ => (1 : ℝ)) atTop (𝓝 1))
+      · rw [if_neg h, show w i - e = -(e - w i) by ring]
+        exact (tendsto_rpow_neg_atTop (sub_pos.mpr (lt_of_le_of_ne (he _ (hle i)) h))).comp
+          tendsto_natCast_atTop_atTop
+    filter_upwards [ae_all_iff.2 (fun i => probeEval_ae (A i) η)] with z hz
+    have hterm (i : Fin (q.val+1)) :
+        Tendsto (fun n : ℕ => (n : ℝ) ^ (w i-e) * (A i).probeEval η n (z n)) atTop
+          (𝓝 (if w i = e then K i η else 0)) := by
+      have h := (hpow i).mul (hz i)
+      by_cases hh : w i = e
+      · simpa only [if_pos hh, one_mul, K] using h
+      · simpa only [if_neg hh, zero_mul] using h
+    have hsum := (tendsto_finsetSum Finset.univ (fun i _ => hterm i)).const_mul η
+    have hnorm : Tendsto (fun n : ℕ => (n : ℝ) ^ (-e) *
+        E.probePrefix p a q (q.val+1) η n (z n)) atTop (𝓝 (η * G η)) := by
+      apply hsum.congr'
+      filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+      let Y := fun k => E.probePrefix p a q k η n (z n)
+      have h₀ : Y 0 = 0 := by simp [Y, probePrefix]
+      have htel : ∑ i : Fin (q.val+1), (Y (i.val+1) - Y i.val) = Y (q.val+1) := by
+        rw [Fin.sum_univ_eq_sum_range (fun k => Y (k+1) - Y k), Finset.sum_range_sub, h₀, sub_zero]
+      change _ = (n : ℝ) ^ (-e) * Y (q.val+1)
+      rw [← htel, Finset.mul_sum, Finset.mul_sum]
+      apply Finset.sum_congr rfl
+      intro i _
+      change _ = (n : ℝ) ^ (-e) * (E.probePrefix p a q ((idx i).val+1) η n (z n) -
+        E.probePrefix p a q (idx i).val η n (z n))
+      rw [(hA i n hn (z n)).2 η]
+      have hn' : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
+      rw [Real.rpow_sub hn', Real.rpow_neg hn'.le]
+      change η * ((n : ℝ) ^ w i / (n : ℝ) ^ e * _) = _ * (η * ((n : ℝ) ^ w i * _))
+      ring
+    simpa only [sub_self] using hnorm.sub_const (η * G η)
+
+/-- The projection divisor uses the empirical energy of the initial adjoint in gradient units. -/
+private def probeEnergy (a : Fin B) (k : ℕ) : Observable H d := fun n z =>
+  (∑ i, ((n : ℝ) ^ p.outInit * sensitivity E.φ E.data (initial p z) k a i) ^ 2) / n
+
+/-- The one-step observation and its frozen sensitivity energy are measurable at every width. -/
+private theorem probe_measurable (a : Fin B) (q : Layer H) (η : ℝ) (n : ℕ) :
+    Measurable (E.probePrefix p a q (q.val+1) η n) ∧ Measurable (E.probeEnergy p a q.val n) := by
+  let S := singleProbe a η
+  let V := fun z : Draw H d n => E.weights p S 1 z
+  have hφ := E.activation.diff.continuous.measurable
+  obtain ⟨C, b, hd⟩ := E.activation.derivative
+  have hder : Measurable (deriv E.φ) :=
+    (hd.continuous.comp (continuous_pi fun _ => continuous_id)).measurable
+  have hp := fun k i => E.measurable_initial_preact p (n := n) k a i
+  have hu (k : ℕ) (i : Fin n) :
+      Measurable (fun z : Draw H d n => upstream E.φ E.data (initial p z) k a i) := by
+    induction k generalizing i with
+    | zero => exact measurable_initial_edge p (.output i)
+    | succ k ih =>
+      by_cases hk : k < H
+      · simp only [upstream, hk, ↓reduceDIte, Ops.linearT_apply, mul_one]
+        exact Finset.measurable_sum _ fun j _ => ((ih j).mul (hder.comp (hp (H-k) j))).mul
+          (measurable_initial_edge p (.middle ⟨H-1-k, by omega⟩ j i))
+      · simpa [upstream, hk] using (measurable_const : Measurable (fun _ : Draw H d n => (0 : ℝ)))
+  have hs (k : ℕ) (i : Fin n) :
+      Measurable (fun z : Draw H d n => sensitivity E.φ E.data (initial p z) k a i) :=
+    (hu (H-k) i).mul (hder.comp (hp k i))
+  have hj (e : Edge H d n) :
+      Measurable (fun z : Draw H d n => jacobian E.φ E.data (initial p z) a e) := by
+    cases e with
+    | input i j => exact (hs 0 i).mul_const _
+    | middle k i j => exact (hs (k.val+1) i).mul (hφ.comp (hp k.val j))
+    | output j => exact hφ.comp (hp H j)
+  have hw (e : Edge H d n) : Measurable (fun z => V z e) := by
+    have hgrad : Measurable (fun z : Draw H d n =>
+        optimizerInput p E.φ E.data (E.routine S) 0 (initial p z) e) := by
+      simpa [optimizerInput, S, singleProbe, routine, ite_mul] using
+        ((hj e).neg.const_mul ((n : ℝ) ^ (p.d e.layer - p.a e.layer)))
+    obtain ⟨L, m, hQ⟩ := E.optimizer.regular e.layer 0
+    have hbar : Measurable (fun z : Draw H d n =>
+        rawUpdate p E.φ E.data (E.routine S) 0 (fun _ => initial p z) e) := by
+      apply hQ.continuous.measurable.comp
+      apply measurable_pi_iff.2
+      intro u
+      obtain rfl : u = (0 : Fin 1) := Subsingleton.elim _ _
+      exact hgrad
+    change Measurable (fun z : Draw H d n => (1-0) * initial p z e -
+      η * (n : ℝ) ^ (-(p.a e.layer + p.c e.layer)) *
+        rawUpdate p E.φ E.data (E.routine S) 0 (fun _ => initial p z) e / 1)
+    exact ((measurable_initial_edge p e).const_mul _).sub ((hbar.const_mul _).div_const _)
+  have hv (k : ℕ) (i : Fin n) : Measurable (fun z => preact E.φ E.data (V z) k a i) := by
+    induction k generalizing i with
+    | zero =>
+      simp only [preact, Ops.linear_apply, mul_one]
+      exact Finset.measurable_sum _ fun j _ => (hw (.input i j)).mul_const _
+    | succ k ih =>
+      by_cases hk : k < H
+      · simp only [preact, hk, ↓reduceDIte, Ops.linear_apply, mul_one]
+        exact Finset.measurable_sum _ fun j _ => (hw (.middle ⟨k,hk⟩ i j)).mul (hφ.comp (ih j))
+      · simpa [preact, hk] using (measurable_const : Measurable (fun _ : Draw H d n => (0 : ℝ)))
+  refine ⟨?_, (Finset.measurable_sum _ fun i _ => ((hs q.val i).const_mul
+    ((n : ℝ)^p.outInit)).pow_const 2).div_const _⟩
+  simp only [probePrefix, Nat.lt_succ_self, or_true, if_true]
+  by_cases hq : q = Fin.last (H+1)
+  · simp only [if_pos hq]
+    refine Measurable.sub ?_ (E.measurable_initial_logit p a)
+    simp only [logits, Ops.linear_apply, mul_one]
+    exact Finset.measurable_sum _ fun j _ => (hw (.output j)).mul (hφ.comp (hv H j))
+  · simp only [if_neg hq]
+    exact (Finset.measurable_sum _ fun i _ => ((hs q.val i).const_mul _).mul
+      ((hv q.val i).sub (hp q.val i))).div_const _
+
+/-- The uncentered moment matrix is the Gram matrix of the coordinate functions in L². -/
+private theorem probe_second_psd (μ : Measure (NT.SiteValues 0 B))
+    (h : ∀ i : NT.Site 0 B, MemLp (fun v => v i) 2 μ) : (NT.second μ).PosSemidef := by
+  let U := fun i : NT.Site 0 B => (h i).toLp (fun v => v i)
+  have hgram : NT.second μ = Matrix.gram ℝ U := by
+    ext i j
+    change (∫ v, v i * v j ∂μ) = Matrix.gram ℝ U i j
+    rw [Matrix.gram_apply, L2.inner_def]
+    apply integral_congr_ae
+    filter_upwards [(h i).coeFn_toLp, (h j).coeFn_toLp] with v hi hj
+    simp only [U, Real.inner_apply, hi, hj, mul_comm]
+  rw [hgram]
+  exact Matrix.posSemidef_gram ℝ U
+
+/-- A coordinate of the joint Gaussian is a scaled standard normal, including at zero variance. -/
+private theorem probe_normal_coord {K : Matrix (NT.Site 0 B) (NT.Site 0 B) ℝ} (hK : K.PosSemidef)
+    (i : NT.Site 0 B) :
+    (NT.normal K).map (fun v => v i) =
+      (gaussianReal 0 1).map (fun y => Real.sqrt (K i i) * y) := by
+  have hv : (multivariateGaussian (0 : EuclideanSpace ℝ (NT.Site 0 B)) K).map (fun x => x i) =
+      gaussianReal 0 (K i i).toNNReal :=
+    (measurePreserving_eval_multivariateGaussian (μ := 0) hK (i := i)).map_eq
+  have hp : 0 ≤ K i i := hK.diag_nonneg
+  have hvar : (K i i).toNNReal = NNReal.mk (Real.sqrt (K i i) ^ 2) (sq_nonneg _) * 1 := by
+    ext
+    simp [Real.sq_sqrt hp, max_eq_left hp]
+  have hm : Measurable (WithLp.ofLp : EuclideanSpace ℝ (NT.Site 0 B) → NT.SiteValues 0 B) := by fun_prop
+  unfold NT.normal
+  rw [Measure.map_map (measurable_pi_apply i) hm]
+  change (multivariateGaussian 0 K).map (fun x => x i) = _
+  rw [hv, gaussianReal_map_const_mul, mul_zero, hvar]
+
+/-- Transfer a squared scalar test and its integrability along a coordinate marginal. -/
+private theorem probe_coord_square {μ : Measure (NT.SiteValues 0 B)} {i : NT.Site 0 B} {s : ℝ}
+    (hm : μ.map (fun v => v i) = (gaussianReal 0 1).map (fun y => s*y))
+    {F : ℝ → ℝ} (hF : Soundness.PL1 F) :
+    Integrable (fun v => F (v i)^2) μ ∧
+    (∫ v, F (v i)^2 ∂μ) = ∫ y, F (s*y)^2 ∂gaussianReal 0 1 := by
+  let f := fun t => F t ^ 2
+  have hf : Measurable f := hF.continuous.measurable.pow_const 2
+  have hm₁ : AEMeasurable (fun v : NT.SiteValues 0 B => v i) μ := (measurable_pi_apply i).aemeasurable
+  have hm₂ : AEMeasurable (fun y : ℝ => s*y) (gaussianReal 0 1) :=
+    (measurable_const_mul s).aemeasurable
+  constructor
+  · apply (integrable_map_measure hf.aestronglyMeasurable hm₁).1
+    rw [hm]
+    exact (integrable_map_measure hf.aestronglyMeasurable hm₂).2
+      (hF.memLp_scale s 1).integrable_sq
+  · change (∫ v, f (v i) ∂μ) = ∫ y, f (s*y) ∂gaussianReal 0 1
+    rw [← integral_map hm₁ hf.aestronglyMeasurable, hm, integral_map hm₂ hf.aestronglyMeasurable]
+
+/-- Forward covariance recursion gives the same marginal scale as the executed initial column. -/
+private theorem probe_pre_marginal (k : ℕ) (i : NT.Site 0 B) :
+    (NT.preLaw 0 E.φ E.data 1 k).map (fun v => v i) =
+      (gaussianReal 0 1).map (fun y => E.initDeviation i.2 k * y) := by
+  classical
+  have hφ : Soundness.PL1 E.φ := by
+    obtain ⟨C,m,h⟩ := E.activation.pl
+    exact ⟨C,m,fun x y => by simpa [Pi.norm_def, Real.norm_eq_abs] using h (fun _ => x) (fun _ => y)⟩
+  induction k generalizing i with
+  | zero =>
+    let X : Matrix (NT.Site 0 B) (Fin d) ℝ := fun i j => E.data i.2 j
+    let K : Matrix (NT.Site 0 B) (NT.Site 0 B) ℝ := fun i j => ∑ t, E.data i.2 t * E.data j.2 t
+    have hK : K.PosSemidef := by
+      have he : K = X * X.conjTranspose := by
+        ext u v
+        simp [K, X, Matrix.mul_apply, Matrix.conjTranspose_apply]
+      rw [he]
+      exact Matrix.posSemidef_self_mul_conjTranspose X
+    have hcov : NT.decayCov 1 K = K := by
+      ext u v
+      simp [NT.decayCov]
+    change (NT.normal (NT.decayCov 1 K)).map _ = _
+    rw [hcov]
+    simpa only [K, initDeviation, pow_two] using probe_normal_coord hK i
+  | succ k ih =>
+    let μ := NT.preLaw 0 E.φ E.data 1 k
+    let ν := NT.pushActivation E.φ μ
+    let act := fun v : NT.SiteValues 0 B => fun j => E.φ (v j)
+    have ha : Measurable act := measurable_pi_iff.2 fun j => hφ.continuous.measurable.comp (measurable_pi_apply j)
+    have hL (j : NT.Site 0 B) : MemLp (fun v => v j) 2 ν := by
+      apply (memLp_two_iff_integrable_sq (measurable_pi_apply j).aestronglyMeasurable).2
+      have hf : Measurable (fun v : NT.SiteValues 0 B => v j ^ 2) := (measurable_pi_apply j).pow_const 2
+      exact (integrable_map_measure hf.aestronglyMeasurable ha.aemeasurable).2 (probe_coord_square (ih j) hφ).1
+    have hdiag : NT.second ν i i = ∫ y, E.φ (E.initDeviation i.2 k * y) ^ 2 ∂gaussianReal 0 1 := by
+      change (∫ v, v i * v i ∂μ.map act) = _
+      rw [integral_map ha.aemeasurable ((measurable_pi_apply i).mul (measurable_pi_apply i)).aestronglyMeasurable]
+      simpa only [act, pow_two] using (probe_coord_square (ih i) hφ).2
+    have hcov : NT.decayCov 1 (NT.second ν) = NT.second ν := by
+      ext u v
+      simp [NT.decayCov]
+    change (NT.normal (NT.decayCov 1 (NT.second ν))).map _ = _
+    rw [hcov]
+    simpa only [hdiag, initDeviation] using probe_normal_coord (probe_second_psd ν hL) i
+
+/-- One reverse gate multiplies two independent fields on the current layer. -/
+private def probeGateLaw (k : ℕ) (K : Matrix (NT.Site 0 B) (NT.Site 0 B) ℝ) :
+    Measure (NT.SiteValues 0 B) :=
+  ((NT.preLaw 0 E.φ E.data 1 k).prod (NT.normal K)).map
+    (fun z i => deriv E.φ (z.1 i) * z.2 i)
+
+/-- The gate's diagonal moment is its slope energy times the incoming variance. -/
+private theorem probe_gate_second (k : ℕ) (K : Matrix (NT.Site 0 B) (NT.Site 0 B) ℝ)
+    (hK : K.PosSemidef) :
+    (NT.second (E.probeGateLaw k K)).PosSemidef ∧ ∀ i : NT.Site 0 B,
+      NT.second (E.probeGateLaw k K) i i = E.slopeEnergy i.2 k * K i i := by
+  let μ := NT.preLaw 0 E.φ E.data 1 k
+  let ν := NT.normal K
+  let gate := fun (z : NT.SiteValues 0 B × NT.SiteValues 0 B) (i : NT.Site 0 B) =>
+    deriv E.φ (z.1 i) * z.2 i
+  haveI : IsFiniteMeasure μ := by
+    cases k <;> exact Measure.isFiniteMeasure_map _ _
+  haveI : IsFiniteMeasure ν := Measure.isFiniteMeasure_map _ _
+  have hD : Soundness.PL1 (deriv E.φ) := by
+    obtain ⟨C,m,h⟩ := E.activation.derivative
+    exact ⟨C,m,fun x y => by simpa [Pi.norm_def, Real.norm_eq_abs] using h (fun _ => x) (fun _ => y)⟩
+  have hg : Measurable gate := measurable_pi_iff.2 fun i =>
+    (hD.continuous.measurable.comp ((measurable_pi_apply i).comp measurable_fst)).mul
+      ((measurable_pi_apply i).comp measurable_snd)
+  have hd (i : NT.Site 0 B) := probe_coord_square (E.probe_pre_marginal k i) hD
+  have hu (i : NT.Site 0 B) : Integrable (fun y => y i ^ 2) ν ∧ (∫ y, y i ^ 2 ∂ν) = K i i := by
+    have hid : Soundness.PL1 id := ⟨1, 0, fun x y => by simp⟩
+    obtain ⟨hi, hi'⟩ := probe_coord_square (probe_normal_coord hK i) hid
+    exact ⟨hi, by simpa only [id_eq, mul_pow, integral_const_mul, integral_sq_gaussianReal_zero,
+      NNReal.coe_one, mul_one, Real.sq_sqrt hK.diag_nonneg] using hi'⟩
+  constructor
+  · apply probe_second_psd
+    intro i
+    apply (memLp_two_iff_integrable_sq (measurable_pi_apply i).aestronglyMeasurable).2
+    change Integrable (fun z : NT.SiteValues 0 B => z i ^ 2) ((μ.prod ν).map gate)
+    apply (integrable_map_measure ((measurable_pi_apply i).pow_const 2).aestronglyMeasurable hg.aemeasurable).2
+    simpa only [Function.comp_def, gate, mul_pow] using (hd i).1.mul_prod (hu i).1
+  · intro i
+    change (∫ z, z i * z i ∂(μ.prod ν).map gate) = _
+    rw [integral_map hg.aemeasurable ((measurable_pi_apply i).mul (measurable_pi_apply i)).aestronglyMeasurable]
+    simp only [gate, ← sq, mul_pow]
+    rw [integral_prod_mul (fun x : NT.SiteValues 0 B => deriv E.φ (x i) ^ 2)
+      (fun y : NT.SiteValues 0 B => y i ^ 2), (hd i).2, (hu i).2]
+
+/-- The reverse Gaussian recursion gives one independent squared slope per remaining layer. -/
+private theorem backLaw_probe_second (a : Fin B) (k : ℕ) (hk : k ≤ H) :
+    (∫ v, v (0,a) ^ 2 ∂NT.backLaw H 0 E.φ E.data 1 (H-k)) =
+      ∏ j ∈ Finset.Icc k H, E.slopeEnergy a j := by
+  classical
+  let m := NT.backLaw H 0 E.φ E.data 1
+  have h (r : ℕ) : r ≤ H → (NT.second (m r)).PosSemidef ∧
+      ∀ i : NT.Site 0 B, NT.second (m r) i i = ∏ j ∈ Finset.Icc (H-r) H, E.slopeEnergy i.2 j := by
+    induction r with
+    | zero =>
+      intro _
+      let K : Matrix (NT.Site 0 B) (NT.Site 0 B) ℝ := fun _ _ => 1
+      have hK : K.PosSemidef := by
+        let X : Matrix (NT.Site 0 B) (Fin 1) ℝ := fun _ _ => 1
+        have he : K = X * X.conjTranspose := by
+          ext u v
+          simp [K, X, Matrix.mul_apply, Matrix.conjTranspose_apply, Fin.sum_univ_one]
+        rw [he]
+        exact Matrix.posSemidef_self_mul_conjTranspose X
+      have hm : m 0 = E.probeGateLaw H K := by simp [m, NT.backLaw, probeGateLaw, NT.decayCov, K]
+      rw [hm]
+      simpa [K] using E.probe_gate_second H K hK
+    | succ r ih =>
+      intro hr
+      let j := H-(r+1)
+      have hj : j+1 = H-r := by
+        dsimp [j]
+        omega
+      have hm : m (r+1) = E.probeGateLaw j (NT.second (m r)) := by
+        simp [m, NT.backLaw, probeGateLaw, NT.decayCov, j]
+      obtain ⟨hK, hd⟩ := ih (by omega)
+      obtain ⟨hK', hd'⟩ := E.probe_gate_second j (NT.second (m r)) hK
+      rw [hm]
+      refine ⟨hK', fun i => ?_⟩
+      change NT.second (E.probeGateLaw j (NT.second (m r))) i i = ∏ t ∈ Finset.Icc j H, E.slopeEnergy i.2 t
+      rw [hd' i, hd i, ← hj, ← Finset.insert_Icc_add_one_left_eq_Icc (Nat.sub_le H (r+1)),
+        Finset.prod_insert (by simp [j])]
+  have hh := (h (H-k) (Nat.sub_le _ _)).2 (0,a)
+  simpa only [NT.second, m, ← sq, Nat.sub_sub_self hk] using hh
+
 /-- First variation of the normalized projection at the first negative hidden radius [eq:Zdelh]. -/
 private theorem first_negative_preact_expansion (hi : p.InitStable) (hg : p.InitFaithful)
     (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (l : Fin (H+1))
@@ -1994,7 +2386,72 @@ private theorem first_negative_preact_expansion (hi : p.InitStable) (hg : p.Init
     ProbeExpansion (E.preactProjection p a l) (-p.radius l.castSucc) 1
       (E.probePair a l.castSucc /
         (1 + ∫ v, v (0,a) ^ 2 ∂NT.backLaw H 0 E.φ E.data 1 (H-l.val))) := by
-  sorry
+  classical
+  let q := l.castSucc
+  let e := -p.radius q
+  let b := ∫ v, v (0,a) ^ 2 ∂NT.backLaw H 0 E.φ E.data 1 (H-l.val)
+  have hq : q ≠ Fin.last (H+1) := Fin.castSucc_ne_last l
+  have hprev' (i : Fin (H+1)) (h : i.val < q.val) := hprev i h
+  have he (j : Layer H) (hj : j ≤ q) : -p.radius j ≤ e := by
+    rcases lt_or_eq_of_le hj with h | rfl
+    · let i : Fin (H+1) := ⟨j.val, (show j.val < l.val from h).trans l.isLt⟩
+      have hij : j = i.castSucc := Fin.ext rfl
+      rw [hij]
+      exact (neg_nonpos.mpr (hprev i h)).trans (neg_pos.mpr hl).le
+    · exact le_rfl
+  have hexp := E.probe_prefix_expansion p hi hg a q e hprev'
+    (fun j hj => by simpa only [if_neg hq] using he j hj)
+    (fun η n => (E.probe_measurable p a q η n).1)
+  simp only [if_neg hq] at hexp
+  have hsum : (∑ i : Fin (q.val+1),
+      if -p.radius (i.castLE (Nat.succ_le_of_lt q.isLt)) = e then
+        E.probePair a (i.castLE (Nat.succ_le_of_lt q.isLt)) else 0) = E.probePair a q := by
+    rw [Finset.sum_eq_single (Fin.last q.val)]
+    · have hi : (Fin.last q.val).castLE (Nat.succ_le_of_lt q.isLt) = q := Fin.ext rfl
+      simp [hi, e]
+    · intro i _ hne
+      have hlt : i.val < q.val := lt_of_le_of_ne (Nat.le_of_lt_succ i.isLt) (fun h => hne (Fin.ext h))
+      let j : Fin (H+1) := ⟨i.val, (show i.val < l.val from hlt).trans l.isLt⟩
+      have hij : i.castLE (Nat.succ_le_of_lt q.isLt) = j.castSucc := Fin.ext rfl
+      rw [hij, if_neg (ne_of_lt ((neg_nonpos.mpr (hprev j hlt)).trans_lt (neg_pos.mpr hl)))]
+    · simp
+  rw [hsum] at hexp
+  obtain ⟨F, hF, hwidth⟩ := hexp
+  have hb : 0 < 1+b := by
+    have hb₀ : 0 ≤ b := integral_nonneg fun _ => sq_nonneg _
+    linarith
+  have henergy : ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => E.probeEnergy p a l.val n (z n))
+      atTop (𝓝 b) := by
+    dsimp only [b]
+    rw [E.backLaw_probe_second a l.val (Nat.le_of_lt_succ l.isLt)]
+    exact E.initial_sensitivity_moment p hi a l.val (Nat.le_of_lt_succ l.isLt)
+  have hproj (η : ℝ) (n : ℕ) (z : Draw H d n) :
+      E.preactProjection p a l η n z =
+        E.probePrefix p a q (q.val+1) η n z / (1 + E.probeEnergy p a l.val n z) := by
+    cases n with
+    | zero => simp [preactProjection, probePrefix, probeEnergy, hq]
+    | succ n =>
+      let D := ∑ i, (((n+1 : ℕ) : ℝ)^p.outInit *
+        sensitivity E.φ E.data (initial p z) l.val a i)^2
+      have hn : ((n+1 : ℕ) : ℝ) ≠ 0 := by positivity
+      have hd : 1 + D / (n+1 : ℕ) = (((n+1 : ℕ) : ℝ) + D) / (n+1 : ℕ) := by
+        rw [add_div, div_self hn]
+      simp only [preactProjection, probePrefix, probeEnergy, Nat.lt_succ_self, or_true, if_true, if_neg hq]
+      change _ / (((n+1 : ℕ) : ℝ) + D) = (_ / (n+1 : ℕ)) / (1 + D / (n+1 : ℕ))
+      rw [hd, div_div_div_cancel_right₀ hn]
+  refine ⟨fun η => F η / (1+b), ?_, ?_⟩
+  · apply (hF.div_const (1+b)).congr'
+    exact Eventually.of_forall fun η => by ring
+  · intro η hη
+    obtain ⟨hm, hw⟩ := hwidth η hη
+    refine ⟨fun n => ?_, ?_⟩
+    · rw [show E.preactProjection p a l η n = _ from funext (hproj η n)]
+      exact (hm n).div (measurable_const.add (E.probe_measurable p a q η n).2)
+    · filter_upwards [tends_of_vanishes_sub hw, henergy] with z hz hD
+      have hden : Tendsto (fun n => 1 + E.probeEnergy p a l.val n (z n)) atTop (𝓝 (1+b)) :=
+        tendsto_const_nhds.add hD
+      have hlim := (hz.div hden hb.ne').sub_const (F η / (1+b))
+      simpa only [hproj, mul_div_assoc, sub_self, e, q] using hlim
 
 /-- Upper preactivation bounds rule out the first negative radius in a forward prefix. -/
 private theorem hidden_radii_nonneg (hi : p.InitStable) (hg : p.InitFaithful)
@@ -2027,10 +2484,6 @@ private theorem hidden_radii_nonneg (hi : p.InitStable) (hg : p.InitFaithful)
       exact hlo.trans (mul_le_mul_of_nonneg_left hproj (Real.rpow_nonneg (Nat.cast_nonneg n) _))
   exact fun l => aux l.val l rfl
 
-/-- Width power of a single layer's diagonal contribution to the first logit variation. -/
-private def logitPower (l : Layer H) : ℝ :=
-  if l = Fin.last (H+1) then -p.radius l else 1 - p.outInit - p.radius l
-
 /- Expand Δf = W₀ Δx + ΔW x₁ at the masked column. Propagate Δx/(η n^(-r))
    using the secant v ∫₀¹ φ'(u+sη n^(-r)v) ds, which extends to η = 0.
    At zero rate the chain rule contracts each frozen Jacobian against its own update.
@@ -2042,7 +2495,14 @@ private theorem first_logit_expansion (hi : p.InitStable) (hg : p.InitFaithful)
     let e := Finset.univ.sup' Finset.univ_nonempty (logitPower p)
     ProbeExpansion (fun η _ z => E.f p (singleProbe a η) 1 z a - E.f p (singleProbe a η) 0 z a)
       e 1 (∑ l : Layer H, if logitPower p l = e then E.probePair a l else 0) := by
-  sorry
+  let o := Fin.last (H+1)
+  let e := Finset.univ.sup' Finset.univ_nonempty (logitPower p)
+  have h := E.probe_prefix_expansion p hi hg a o e (fun i _ => hr i)
+    (fun j _ => by simpa only [o, if_pos rfl] using
+      (Finset.le_sup' (logitPower p) (Finset.mem_univ j)))
+    (fun η n => (E.probe_measurable p a o η n).1)
+  simpa only [probePrefix, Nat.lt_succ_self, or_true, if_true, o, if_pos rfl, Fin.val_last,
+    f, weights, trained, history] using h
 
 /-- Positivity prevents cancellation among the layers sharing the largest logit power. -/
 private theorem logit_powers_nonpos (hi : p.InitStable) (hg : p.InitFaithful)
