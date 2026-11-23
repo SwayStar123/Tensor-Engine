@@ -309,8 +309,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `validate` measures all its entries (measure the route's selected entries, or keep the row one-sided); the
     bound is unattained at isotropic init for P > min(fan_in, N) (no `NotMaximal` raised: record it from the rank
     reading); the grown backward (`per-block grown action`) keeps the spread reading.
-  - Coverage (`coverage`, findings 2026-11-23), open: P420 B1 detected (from 8 seeds), not fixed; undiagnosed: Llama
-    q / k through rope along width, vitmoe's k / expert lr along depth; B3 underpowered; refused: a declared SOAP spread, nGPT's plain-torch trace; a zero-init
+  - Coverage (`coverage`, findings 2026-11-23), open: post-norm depth rules (P420 B1, refused at trace: plan in
+    findings 2026-11-23); crossover constants read at 1 (mHC's alpha at 0.01 puts its change's crossover 1e4 widths
+    out); the GQA score change's small-width miss; P420's vitmoe case (not in the repo; a reconstruction conforms); B3
+    underpowered; refused: a declared SOAP spread, nGPT's plain-torch trace; a zero-init
     class's decay is unchecked (needs a second-step check); class checks bound from above only. One-call entry point
     `validate.verify`: trace, derive, measure with seeds raised until nothing is underpowered, run the `UserModule`
     assumption checks, return `conformed` rules with refusals as cells.

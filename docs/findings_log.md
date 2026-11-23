@@ -11,6 +11,18 @@ lr, eps and decay. A regroup now passes the shift whenever its executed axis lin
 (`_executed_order`, as its lineage does): each output entry then has its input entry's features, so a vector the same at
 every position stays one. A regroup mixing the channel into the positions still stops it. The signal check's fault is
 now a class the data (an input the same in every example), not the graph, makes the loss ignore.
+## 2026-11-23 — Post-norm stacks along depth: the block ended at its first add; refused until the stream reads its norms
+
+P420 B1's cause: in `x = N2(y + f2(y)), y = N1(x + f1(x))` only the first add reads the stream (a norm's output is no
+stream view, `Graph.stream_of`), so `roles.blocks` ends the block there and reads N1, f2, the second add and N2 once,
+after the stack: their rules carry no depth factor (the gains' Adam lr L^0, moving the logits like L). Theory:
+N(x + b f) = N(x + c (f - x)), c = b / (1 + b), is the normalised-stream update `residual(normalized=...)` already
+reads (no forward depth bound; memory min(L, 1/c^2) blocks), so a depth limit needs b <= L^-1/2 on both branches,
+the norm's Jacobian passes changes and gradients at Theta(1), and branch classes keep the pre-norm rules; each gain
+multiplies the stream, so L aligned gain steps add: lr L^-1, eps L^0. Unverified; the extra fall of f1's gradient
+(L^-1.27) is not derived. The frontend now refuses a stream map after a block's last update
+(`refuse_stream_maps_after_last_update`); the plan: read `N(x + f)` on a stream as a fixed-step normalised update and a
+stream gain as a stream update. Probe: `experiments/post_norm_depth.py`.
 
 ## 2026-11-23 — Conformance coverage map: 3 seeds miss post-norm depth; a loss-invariant class is caught
 
