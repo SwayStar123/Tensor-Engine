@@ -1171,23 +1171,26 @@ private lemma first_opposites (j : Fin k) :
     change cls (P₁).matIndex (P₁).tr a = oppClass (P₁).matIndex (P₁).tr (firstReverseSlot j) ↔ a.val = _
     have ha : a < firstReverseSlot j := i.isLt
     rcases first_slots_cover a with ⟨t, ht⟩ | ⟨t, ht⟩ | ⟨t, ht⟩ <;> rw [ht] at ha ⊢
-    · simp [GenX.cls_eq_opp_iff, (hf t).1, (hf t).2, (hb j).1, (hb j).2, Fin.ext_iff,
-        firstForwardSlot]
-    · simp only [GenX.cls_eq_opp_iff, (hb t).2, (hb j).2, ne_self_iff_false, and_false,
-        false_iff, firstForwardSlot, firstReverseSlot]
+    · rw [GenX.cls_eq_opp_iff, (hf t).1, (hf t).2, (hb j).1, (hb j).2]
+      simp [firstForwardSlot, Fin.ext_iff]
+    · rw [GenX.cls_eq_opp_iff, (hb t).2, (hb j).2]
+      simp only [ne_eq, not_true_eq_false, and_false, false_iff]
       have := j.isLt
       have := t.isLt
+      change ¬ 2*k-1-t.val = j.val
       omega
     · change 2*k+t.val < 2*k-1-j.val at ha
+      have := j.isLt
       omega
   · intro i
     let a : Fin (3*k) := ⟨i, i.isLt.trans (firstReuseSlot j).isLt⟩
     change cls (P₁).matIndex (P₁).tr a = oppClass (P₁).matIndex (P₁).tr (firstReuseSlot j) ↔ a.val = _
     rcases first_slots_cover a with ⟨t, ht⟩ | ⟨t, ht⟩ | ⟨t, ht⟩ <;> rw [ht]
-    · simp only [GenX.cls_eq_opp_iff, (hf t).2, (hu j).2, ne_self_iff_false, and_false, false_iff,
-        firstForwardSlot, firstReverseSlot]
+    · rw [GenX.cls_eq_opp_iff, (hf t).2, (hu j).2]
+      simp only [ne_eq, not_true_eq_false, and_false, false_iff]
       have := j.isLt
       have := t.isLt
+      change ¬ t.val = 2*k-1-j.val
       omega
     · rw [GenX.cls_eq_opp_iff, (hb t).1, (hb t).2, (hu j).1, (hu j).2]
       constructor
@@ -1202,10 +1205,11 @@ private lemma first_opposites (j : Fin k) :
           have := t.isLt
           omega
         exact ⟨congrArg Fin.castSucc htj, by simp⟩
-    · simp only [GenX.cls_eq_opp_iff, (hu t).2, (hu j).2, ne_self_iff_false, and_false,
-        false_iff, firstReuseSlot, firstReverseSlot]
+    · rw [GenX.cls_eq_opp_iff, (hu t).2, (hu j).2]
+      simp only [ne_eq, not_true_eq_false, and_false, false_iff]
       have := j.isLt
       have := t.isLt
+      change ¬ 2*k+t.val = 2*k-1-j.val
       omega
 
 /-- Extend the training input or readout functional by zero on matrix innovations. -/
@@ -1260,8 +1264,11 @@ private lemma first_eq_old_hat (hφ : Smooth N.act) (l : Layer k) (z : Fin H₁ 
   change firstOldRead ξ j.succ (Z₁ z) = _
   have h := first_fresh_hat P₁ K₁ c₁ (first_program_regular N hφ ξ η l K₁).1 (firstForwardSlot j)
     (first_opposites N ξ η j).1 z
-  simp only [firstOldRead, Fin.val_succ, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel,
-    eg, dif_pos (Nat.add_lt_add_left (firstForwardSlot j).isLt (d+1))]
+  have hlt : d + 1 + j.val < d + 1 + 3 * k := by
+    have := j.isLt
+    omega
+  simp only [firstOldRead, Fin.val_succ, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel, eg]
+  rw [dif_pos hlt]
   exact h
 
 /-- Forward hats are orthogonal to both the readout seed and transpose hats. -/
@@ -1291,6 +1298,7 @@ private lemma first_eq_up_hat (hφ : Smooth N.act) (l : Layer k) : ∀ z : Fin H
     (fun _ => f) u (fun _ => first_forward_up_perp N ξ η hφ (firstForwardSlot j) (first_sweep_labels N ξ η j).1.2 j.succ) F hF
   have hnum : (∫ y, dot f y * X₁ (firstReverseSlot j) y ∂stdPi H₁) = 0 := by
     refine Eq.trans (integral_congr_ae (ae_of_all _ fun y => ?_)) hperp
+    beta_reduce
     rw [(first_use_inputs N ξ η j y).2.1, ih, first_eq_old_hat N ξ η hφ j.succ]
     change dot f y * (dot u y * deriv N.act (dot f y)) = (dot f y * deriv N.act (dot f y)) * dot u y
     ring
@@ -1302,9 +1310,10 @@ private lemma first_eq_up_hat (hφ : Smooth N.act) (l : Layer k) : ∀ z : Fin H
     (firstReverseSlot j) (firstForwardSlot j) ht (first_opposites N ξ η j).2.1 z
   rw [hnum, zero_div, zero_mul, add_zero] at he
   change firstAdjRead j.castSucc (Z₁ z) = _
-  simp only [firstAdjRead, Fin.val_castSucc, if_neg j.isLt.ne, eg,
-    dif_pos (Nat.add_lt_add_left (firstReverseSlot j).isLt (d+1))]
-  simpa only [firstUpCoef, Fin.lastCases_castSucc] using he
+  have hlt : d + 1 + (2 * k - 1 - j.val) < d + 1 + 3 * k := by omega
+  simp only [firstAdjRead, Fin.val_castSucc, if_neg j.isLt.ne, eg]
+  rw [dif_pos hlt, firstUpCoef, Fin.lastCases_castSucc]
+  exact he
 
 /-- Read both diagonal entries of the unchanged rows from the initialization contractions. -/
 private lemma first_initial_hat_gram (hφ : Smooth N.act) (hp : N.param.Pseudostable)
@@ -1314,7 +1323,7 @@ private lemma first_initial_hat_gram (hφ : Smooth N.act) (hp : N.param.Pseudost
     dot (firstOldCoef N ξ η l) (firstUpCoef N ξ η l) = 0 := by
   have hi := (first_program_regular N hφ ξ η l K₁).1
   have diag (i : Fin K₁) : dot (C₁ i) (C₁ i) = ∫ z, X₁ i z * X₁ i z ∂stdPi H₁ := by
-    simpa only [if_pos (And.intro rfl rfl)] using first_hat_gram P₁ K₁ c₁ hi i i
+    simpa only [and_self, ite_true] using first_hat_gram P₁ K₁ c₁ hi i i
   have hK (a : Layer k) : 2*k+a.val ≤ K₁ := by
     have := a.isLt
     omega
@@ -1322,7 +1331,7 @@ private lemma first_initial_hat_gram (hφ : Smooth N.act) (hp : N.param.Pseudost
   · refine Fin.cases (first_seed_gram (k := k) ξ 0 0) (fun j => ?_) l
     change dot (C₁ (firstForwardSlot j)) (C₁ (firstForwardSlot j)) = _
     rw [diag]
-    simpa only [(first_use_inputs N ξ η j _).1, pow_two] using
+    simpa only [(first_use_inputs N ξ η j _).1, pow_two, Fin.val_castSucc, Fin.val_succ] using
       (first_initial_energies N hφ hp ξ η hc j.castSucc (hK j.castSucc)).1
   constructor
   · refine Fin.lastCases ?_ (fun j => ?_) l
@@ -1339,7 +1348,9 @@ private lemma first_initial_hat_gram (hφ : Smooth N.act) (hp : N.param.Pseudost
         (first_initial_energies N hφ hp ξ η hc j.succ (hK j.succ)).2
   · have seed (a : Layer k) : dot (firstSeedCoef (k := k) ξ 0) (firstUpCoef N ξ η a) = 0 := by
       refine Fin.lastCases ?_ (fun j => ?_) a
-      · simpa only [firstUpCoef, Fin.lastCases_last] using first_seed_gram (k := k) ξ 0 2
+      · have h := first_seed_gram (k := k) ξ 0 2
+        rw [show Training.zCov ξ ξ 0 2 = 0 by simp [Training.zCov]] at h
+        simpa only [firstUpCoef, Fin.lastCases_last] using h
       · simpa only [firstUpCoef, Fin.lastCases_castSucc] using first_seed_perp N ξ η 0 (firstReverseSlot j)
     refine Fin.cases (seed 0) (fun j => ?_) l
     exact first_forward_up_perp N ξ η hφ (firstForwardSlot j) (first_sweep_labels N ξ η j).1.2 j.succ
@@ -1397,9 +1408,9 @@ private lemma first_reuse_population (hφ : Smooth N.act) (hp : N.param.Pseudost
   obtain ⟨hm,he,hn⟩ := first_reuse_moments N ξ η hφ hp hc j hin
   obtain ⟨hF,_,hU⟩ := first_sweep_labels N ξ η j
   constructor
-  · simpa only [first_hat_gram P₁ K₁ c₁ hi, hF.1, hF.2, hU.1, hU.2, if_pos (And.intro rfl rfl)] using hm
+  · simpa only [first_hat_gram P₁ K₁ c₁ hi, hF.1, hF.2, hU.1, hU.2, and_self, ite_true] using hm
   constructor
-  · simpa only [first_hat_gram P₁ K₁ c₁ hi, if_pos (And.intro rfl rfl)] using he
+  · simpa only [first_hat_gram P₁ K₁ c₁ hi, and_self, ite_true] using he
   constructor
   · rw [first_use_overlap N ξ η hφ]
     simpa only [(first_use_inputs N ξ η j _).1, (first_use_inputs N ξ η j _).2.2] using hm
@@ -1415,7 +1426,7 @@ private lemma first_reuse_population (hφ : Smooth N.act) (hp : N.param.Pseudost
       rw [← hd]
       exact Finset.sum_nonneg fun b _ => mul_self_nonneg (C₁ t b)
     have hden : (∫ y, X₁ t y * X₁ t y ∂stdPi H₁) = firstBackVar N ξ j.castSucc := by
-      simpa only [first_hat_gram P₁ K₁ c₁ hi, if_pos (And.intro rfl rfl)] using hd
+      simpa only [first_hat_gram P₁ K₁ c₁ hi, and_self, ite_true] using hd
     rw [hn, hden, (first_use_inputs N ξ η j z).2.1] at hr
     simpa only [firstReuseGain, Fin.cases_succ, Real.sq_sqrt hd₀] using hr
 
@@ -1441,16 +1452,21 @@ private lemma first_new_hat (hφ : Smooth N.act) (hp : N.param.Pseudostable)
     change Y₁ 0 z 0 - η * c₁ 0 * Training.gram ξ ξ * Y₁ 0 z 2 * deriv N.act (Y₁ 0 z 0) =
       Y₁ 0 z 0 + η * (if N.param.layerR 0 = 0 then -Training.gram ξ ξ else 0) *
         Y₁ 0 z 2 * deriv N.act (Y₁ 0 z 0)
-    split_ifs <;> ring
+    by_cases hr : N.param.layerR 0 = 0
+    · simp only [if_pos hr]
+      ring
+    · simp only [if_neg hr]
+      ring
   · intro hin
     obtain ⟨hcross,he,hα,hrow⟩ := first_reuse_population N ξ η hφ hp hc j hin
     refine ⟨C₁ (firstReuseSlot j), hcross, he,
       first_forward_up_perp N ξ η hφ _ (first_sweep_labels N ξ η j).2.2.2 j.succ, ?_⟩
     intro z
     let u := firstReuseSlot j
-    have hcol : eg (Z₁ z) (d+1+u.val) = Z₁ z (Fin.natAdd (d+1) u) := by
-      rw [eg, dif_pos (Nat.add_lt_add_left u.isLt (d+1))]
-    have hm : eg (Fin.append c₁ fun b : Fin (K₁+1) => α₁ b) (k+1+u.val) = α₁ u :=
+    have hcol : eg (Z₁ z) (d+1+(2*k+j.val)) = Z₁ z (Fin.natAdd (d+1) u) := by
+      rw [eg, dif_pos (by have := j.isLt; omega : d+1+(2*k+j.val) < d+1+3*k)]
+      rfl
+    have hm : eg (Fin.append c₁ fun b : Fin (K₁+1) => α₁ b) (k+1+(2*k+j.val)) = α₁ u :=
       first_star_arg c₁ α₁ (u.isLt.trans (Nat.lt_succ_self _))
     change firstNewRead N ξ η j.succ _ _ = _
     simp only [firstNewRead, Fin.val_succ, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel,
@@ -1914,6 +1930,7 @@ private structure MomentJet (w q : ℝ) (v : ℝ → FirstMoments) (a : Variatio
 section GaussianJet
 
 open Function Matrix
+open scoped ContDiff
 
 open private geluSlope geluDensity hasDerivAt_geluSlope from TensorEngine.Proofs.TP4Class.Analytic.Activation
 
@@ -1927,9 +1944,9 @@ private lemma jet_fderiv_growth {E F : Type*} [NormedAddCommGroup E] [NormedSpac
 /-- Coordinate evaluation preserves temperate growth of a Gaussian test's Hessian. -/
 private lemma jet_hess_growth {ι : Type*} [Fintype ι] [DecidableEq ι]
     {f : (ι → ℝ) → ℝ} (hf : f.HasTemperateGrowth) (a b : ι) :
-    (fun u => fderiv ℝ (fderiv ℝ f) u (Pi.single a 1) (Pi.single b 1)).HasTemperateGrowth := by
-  let A := ContinuousLinearMap.apply ℝ ((ι → ℝ) →L[ℝ] ℝ) (Pi.single a (1 : ℝ))
-  let B := ContinuousLinearMap.apply ℝ ℝ (Pi.single b (1 : ℝ))
+    (fun u => fderiv ℝ (fderiv ℝ f) u (Pi.single a (1 : ℝ) : ι → ℝ) (Pi.single b (1 : ℝ) : ι → ℝ)).HasTemperateGrowth := by
+  let A := ContinuousLinearMap.apply ℝ ((ι → ℝ) →L[ℝ] ℝ) (Pi.single a (1 : ℝ) : ι → ℝ)
+  let B := ContinuousLinearMap.apply ℝ ℝ (Pi.single b (1 : ℝ) : ι → ℝ)
   exact B.hasTemperateGrowth.comp (A.hasTemperateGrowth.comp (jet_fderiv_growth (jet_fderiv_growth hf)))
 
 /-- A common growth bound for derivatives of orders zero through two supplies Price's hypotheses. -/
@@ -1983,6 +2000,7 @@ private lemma jet_gauss_regular {ι : Type*} [Fintype ι] [DecidableEq ι] (n : 
     refine ⟨_, self_mem_nhdsWithin, by simp, fun z =>
       InnerProductSpace.toDual ℝ _ (CLT.gaussHessGrad f (CLT.covMat z)), ?_, ?_⟩
     · rintro _ ⟨S, hS, rfl⟩
+      beta_reduce
       rw [CLT.covMat_covVec hS.isHermitian.isSymm]
       obtain ⟨_, _, h⟩ := jet_smooth_growth hf
       exact (CLT.gaussMean_hasGradientWithinAt_smooth h hS).hasFDerivWithinAt.mono sub

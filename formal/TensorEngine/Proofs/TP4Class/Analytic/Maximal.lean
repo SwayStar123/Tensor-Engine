@@ -1013,7 +1013,9 @@ private theorem frozen_tape_pre (N : Network k d) (hp : N.param.InitStable) (ξ 
       change Fin.snoc (α := fun _ => ℝ) (P.rows b Fin.elim0 z i) _ = Fin.snoc (Q.rows b Fin.elim0 z i) _
       rw [hh]
       apply congrArg (Fin.snoc (α := fun _ => ℝ) (Q.rows b Fin.elim0 z i))
-      trace_state
+      rw [show IV.gvarsV P.matIndex P.tr P.σ (fixed P.input Fin.elim0) (fixed P.ψ Fin.elim0) n z.1 b
+        (zeroExtend z.2) = IV.gvarsV Q.matIndex Q.tr Q.σ (fixed Q.input Fin.elim0) (fixed Q.ψ Fin.elim0) n z.1 b
+        (zeroExtend z.2) from hh]
       simp [P, Q, frozenTape, initProgram, Program.matIndex, Program.input, hlt, hlt.not_ge,
         IV.inpV, fixed]
   rw [frozenPre, dif_pos ht, ← initProgram_pre N hp ξ z l i]
@@ -1026,6 +1028,7 @@ private theorem frozen_tape_pre (N : Network k d) (hp : N.param.InitStable) (ξ 
   | right a =>
     change Fin.append (z.1 i) (P.rows t Fin.elim0 z i) (Fin.natAdd (d+1) (Fin.castLE ht a)) = _
     simp only [Fin.append_right, rows_prefix P Fin.elim0 z ht, hprefix l.val (Nat.le_of_lt_succ l.isLt)]
+    rfl
 
 open Programs.NoRank.Initial in
 /-- Reading the reverse tape after its mirrored slot gives the executed frozen-feature adjoint. -/
@@ -1042,8 +1045,11 @@ private theorem frozen_tape_back (N : Network k d) (hp : N.param.InitStable) (ξ
     have hk : k ≤ t := by
       change 2*k-k ≤ t at ht
       omega
-    simp only [frozenAdjoint, Fin.val_last, if_pos rfl, frozen_tape_pre N hp ξ z (Fin.last k) hk,
+    have hpre : frozenPre ξ k (Fin.append (z.1 i) ((frozenTape N ξ).rows t Fin.elim0 z i)) =
+        (initWeights N.param z).h N.act ξ (Fin.last k) i := frozen_tape_pre N hp ξ z (Fin.last k) hk i
+    simp only [frozenAdjoint, Fin.val_last, eq_self_iff_true, if_true, hpre,
       Weights.back, Fin.reverseInduction_last, Weights.x]
+    rfl
   · rename_i j ih
     intro t ht i
     let b := 2*k-1-j.val
@@ -1086,12 +1092,15 @@ private theorem frozen_tape_back (N : Network k d) (hp : N.param.InitStable) (ξ
       change _ = Ops.linearT 1 ((initWeights N.param z).hidden j) _ i
       simp only [initWeights, hscale, Ops.linearT_apply, mul_one, Finset.sum_mul]
       exact Finset.sum_congr rfl fun a _ => by ring
-    have hpre := frozen_tape_pre N hp ξ z j.castSucc (t := t) (by change j.val ≤ t; omega) i
+    have hpre : frozenPre ξ j.val (Fin.append (z.1 i) ((frozenTape N ξ).rows t Fin.elim0 z i)) =
+        (initWeights N.param z).h N.act ξ j.castSucc i :=
+      frozen_tape_pre N hp ξ z j.castSucc (t := t) (by change j.val ≤ t; omega) i
     change (if j.val = k then _ else eg (Fin.append (z.1 i) (P.rows t Fin.elim0 z i)) (d+1+b)) *
       deriv N.act (frozenPre ξ j.val _) = v.back N.act ξ j.castSucc i
     rw [if_neg hj.ne, hrow, hvw, hpre]
     unfold Weights.back
     rw [Fin.reverseInduction_castSucc]
+    rfl
 
 
 open ProbabilityTheory in
@@ -1106,8 +1115,10 @@ private theorem probe_affine_square (g b c : ℝ) :
     dsimp [a]
     ring
   simp_rw [he]
-  rw [integral_add ((integrable_const _).add (hi.const_mul a)) (hs.const_mul _),
-    integral_add (integrable_const _) (hi.const_mul _), integral_const_mul, integral_const_mul]
+  have h1 : Integrable (fun z : ℝ => (g*b)^2 + a*z) γ := (integrable_const _).add (hi.const_mul a)
+  have h2 : Integrable (fun z : ℝ => g^2*c^2*z^2) γ := hs.const_mul _
+  rw [integral_add h1 h2, integral_add (integrable_const _) (hi.const_mul a), integral_const_mul,
+    integral_const_mul]
   simp [γ, integral_id_gaussianReal, integral_sq_gaussianReal_zero]
 
 /-- A new Gaussian coordinate in a gated row contributes its full conditional variance. -/
@@ -1151,7 +1162,7 @@ private theorem probe_fresh_variance {M m : ℕ} (mat : ℕ → Fin M) (tr : ℕ
   have hrest : restP θ = θ₀ := restP_growP _ _
   have hpre (u : Fin (m+1) → ℝ) : Fin.init (Z u) = P (Fin.init u) := by
     simpa only [Z, P, hrest] using init_zGM mat tr σ φ θ u
-  have hcoord (n : ℕ) (p : ParG n) (i : Fin n) : Plx (fun u => zG mat tr σ φ n p u i) := by
+  have hcoord (n : ℕ) (p : GenX.ParG n) (i : Fin n) : Plx (fun u => zG mat tr σ φ n p u i) := by
     obtain ⟨L, q, h⟩ := (locPL_stGM mat tr σ φ hφ n p i 0).pl_at
     exact LocPL.of_pl h
   have hb : Plx b := by
@@ -1162,8 +1173,8 @@ private theorem probe_fresh_variance {M m : ℕ} (mat : ℕ → Fin M) (tr : ℕ
     · simpa only [Fin.snoc_castSucc] using plx_coord j
   have he (u : Fin m → ℝ) (v : ℝ) : Z (Fin.snoc u v) (Fin.last m) = b u + c*v := by
     have hc (i : Fin m) := hfirst i.val i.isLt
-    simp only [Z, b, c, zG, stG, Fin.snoc_last, Matrix.cons_val_zero, Fin.init_snoc, newG, hc,
-      if_false, Finset.sum_const_zero, zero_add, aRow, eg_last, Fin.snoc_last]
+    simp only [Z, b, c, GenX.zG, GenX.stG, Fin.snoc_last, Matrix.cons_val_zero, Fin.init_snoc,
+      GenX.newG, hc, if_false, Finset.sum_const_zero, zero_add, GenX.aRow, GenX.eg_last, Fin.snoc_last]
     ring
   have project (F : (Fin m → ℝ) → ℝ) (hF : Plx F) :
       (∫ u, F (Fin.init (Z u))^2 ∂stdPi (m+1)) = ∫ u, F (P u)^2 ∂stdPi m := by
@@ -1195,14 +1206,21 @@ private theorem probe_enc_row {D t : ℕ} (u : Fin (D+t) → ℝ) :
   classical
   funext i
   by_cases hi : i.val < D
-  · simp [IV.encRow, hi, Matrix.one_apply, ite_mul, Finset.sum_ite_eq', eg, i.isLt]
+  · simp only [IV.encRow, hi, Matrix.one_apply, ite_mul, eg, i.isLt, dite_true, one_mul, zero_mul,
+      Pi.zero_apply, zero_add]
+    rw [Finset.sum_eq_single (β := ℝ) i]
+    · simp [Fin.ext_iff]
+    · intro l _ hl
+      simp_all [Fin.ext_iff]
+    · exact fun h => absurd (Finset.mem_univ i) h
   · simp [IV.encRow, hi, eg, i.isLt]
 
 open Programs.NoRank.Initial in
 /-- Appending one matrix answer keeps every old column, including the Gaussian input columns. -/
 private theorem probe_row_init {D r : ℕ} (P : Program k D r) {n b : ℕ}
     (c : Fin r → ℝ) (z : Programs.NoRank.Initial.Draw k D n) (i : Fin n) :
-    Fin.init (Fin.append (z.1 i) (P.rows (b+1) c z i)) = Fin.append (z.1 i) (P.rows b c z i) := by
+    Fin.init (n := D + b) (Fin.append (z.1 i) (P.rows (b+1) c z i) : Fin (D + (b+1)) → ℝ) =
+      Fin.append (z.1 i) (P.rows b c z i) := by
   funext a
   induction a using Fin.addCases with
   | left a =>
@@ -1265,7 +1283,7 @@ private theorem frozen_reverse_gram_le (N : Network k d) (hφ : Smooth N.act) (h
     · obtain ⟨i, rfl⟩ : ∃ i, s = D+i := ⟨s-D, by omega⟩
       have hi : i < b := by dsimp [m] at hs; omega
       intro heq
-      obtain ⟨hw, ht⟩ := (cls_eq_iff W T).mp heq
+      obtain ⟨hw, ht⟩ := (Programs.cls_eq_iff W T).mp heq
       have hD (a : ℕ) : ¬ D+a < D := by omega
       by_cases hforward : i < k
       · simp [T, IV.encTr, m, hD, Nat.add_sub_cancel_left, P, frozenTape, hforward.not_ge, hb] at ht

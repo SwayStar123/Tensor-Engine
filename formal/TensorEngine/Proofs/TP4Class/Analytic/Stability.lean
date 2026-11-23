@@ -1463,7 +1463,8 @@ private lemma lag_adjoint_limit {N : Network k d} (hφ : Smooth N.act)
         rw [deriv_id, widthScale_factor hx.2 s q]
         dsimp only [lagRatio, q, s, X, liftRows, initRow, last]
         field_simp [hx.1.ne', widthScale_ne hx.2 (N.param.stepCost (Fin.last _))]
-        <;> first | rfl | ring
+        <;> simp only [trajectory, linearProbe]
+        <;> ring
       rw [hU] <;> rfl
     have h := gate last (hX last) hu
     apply h.congr
@@ -1609,7 +1610,8 @@ private lemma lag_action_limit {N : Network k d} (hφ : Smooth N.act)
     have hlim := (lim (hF j)).choose_spec.const_mul |Q j|
     have hsize := near_size h (A := |Q j| * (lim (hF j)).choose) (by
       refine hlim.congr fun x => ?_
-      simp only [rowSize, Soundness.rms_smul])
+      simp only [rowSize, Soundness.rms_smul]
+      rfl)
     have hc := ((probe_rate (k := k) (d := d)).pow 2).mul (probe_power (k := k) (d := d) hj)
     simp only [zero_pow (by norm_num : 2 ≠ 0), zero_mul] at hc
     apply (near_zero_mul hc hsize).congr'
@@ -1627,7 +1629,6 @@ private lemma lag_action_limit {N : Network k d} (hφ : Smooth N.act)
       funext i
       simp only [hiddenUpdate, Fin.cases_zero, Weights.h, Fin.induction_zero, Pi.sub_apply,
         Pi.zero_apply, sub_zero, Training.hid, Ops.linear_apply, sub_mul, Finset.sum_sub_distrib]
-      ring
     | succ j ih =>
       have hpre := (ih (fun i hi => hprev i (hi.trans j.castSucc_lt_succ))).2 (hprev _ j.castSucc_lt_succ)
       have hQ := probe_limit (probe_initial_grams N hφ hi ξ j.castSucc).1
@@ -1636,7 +1637,7 @@ private lemma lag_action_limit {N : Network k d} (hφ : Smooth N.act)
         (near_selfGram (hY _) hpre hsize hQ)
       refine ⟨h, fun hj => near_lip hL.1 ?_⟩
       have hsweep := near_add (near_matrix N hi j hpre) (vanish j.succ hj h)
-      simp only [add_zero] at hsweep
+      simp only [Pi.zero_apply, add_zero] at hsweep
       apply hsweep.congr
       intro x
       congr 1
@@ -1677,7 +1678,9 @@ private lemma supercritical_action_lower (p : AbcParam (k + 1)) (d : ℕ) [NeZer
     have hv := lag_action_limit (N := N) hφ hL hi hstrict ξ hlag hfirst l hprev
     have hsize : Tendsto (rowSize (fun x i => Q * liftRows (frozenBack N ξ l) x i))
         (probeFilter k d) (𝓝 (Q * A)) := by
-      simpa only [rowSize, Soundness.rms_smul, abs_of_pos hQ] using (probe_limit hF).const_mul Q
+      refine ((probe_limit hF).const_mul Q).congr fun x => ?_
+      simp only [rowSize, Soundness.rms_smul, abs_of_pos hQ]
+      try rfl
     have hqa := mul_pos hQ hA
     have H := (near_size hv hsize).eventually_const_le (half_lt_self hqa)
     change ∀ᶠ a in 𝓝[>] (0 : ℝ), ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop,
@@ -1689,8 +1692,10 @@ private lemma supercritical_action_lower (p : AbcParam (k + 1)) (d : ℕ) [NeZer
     filter_upwards [hz, eventually_gt_atTop (0 : ℕ)] with n hn hnpos
     let S := widthScale n (secondExponent N l)
     have hS : 0 < S := Real.rpow_pos_of_pos (Nat.cast_pos.mpr hnpos) _
-    rw [abs_of_nonneg (Soundness.rms_nonneg _), lag_action_eq N ξ l (a, z, n) hpos hnpos,
-      Soundness.rms_smul, abs_of_pos (mul_pos (sq_pos_of_pos hpos) hS)]
+    rw [abs_of_nonneg (Soundness.rms_nonneg _)]
+    refine le_of_le_of_eq ?_
+      (congrArg Soundness.rms (lag_action_eq N ξ l (a, z, n) hpos hnpos)).symm
+    rw [Soundness.rms_smul, abs_of_pos (mul_pos (sq_pos_of_pos hpos) hS)]
     change a ^ 2 * (Q * A / 2) * S ≤ (a ^ 2 * S) * _
     rw [mul_right_comm (a ^ 2) (Q * A / 2) S]
     exact mul_le_mul_of_nonneg_left hn (mul_nonneg (sq_nonneg a) hS.le)
@@ -1849,7 +1854,10 @@ private lemma tangent_pairing (N : Network k d) (ξ : Input d) (e : ℝ) {n : �
       replace_readout_h, gatedTangent, mul_assoc]
   calc
     _ = Training.gram (B (Fin.last k)) (T (Fin.last k)) := by simp only [Training.gram, hlast]
-    _ = _ := by simpa [v, c, B] using pref (Fin.last k)
+    _ = _ := by
+      have hp := pref (Fin.last k)
+      rw [Finset.filter_true_of_mem (fun j _ => Fin.le_last j)] at hp
+      simpa [v, c, B] using hp
 
 /-- Small-step expansion of the two empirical overlaps before the trained readout [MP:675–717, 824–843]. -/
 private lemma first_overlap_expansion (p : AbcParam (k + 1)) (hi : p.InitStable)
@@ -1887,8 +1895,9 @@ private lemma first_overlap_expansion (p : AbcParam (k + 1)) (hi : p.InitStable)
   have hxsize := lim (v := X) ((encode_initial_forward N hφ hi (linearProbe ξ 0)).feature last ξ)
   have hcross := near_gram hX hxsize.choose_spec
   have hQ : Tendsto (fun x => Training.gram (liftRows X x) (Y x)) (probeFilter k d) (𝓝 Q) := by
-    simpa only [sub_zero, sub_sub_cancel] using
-      (probe_limit (probe_initial_grams N hφ hi ξ last).1).sub hcross
+    have h := (probe_limit (probe_initial_grams N hφ hi ξ last).1).sub hcross
+    rw [sub_zero] at h
+    exact h.congr fun x => sub_sub_cancel _ _
   have hv := near_gram hD (lim (encoded_readout_column N)).choose_spec
   have hK : Tendsto (fun x => Training.gram (V x) (liftRows (gatedTangent N ξ e last) x))
       (probeFilter k d) (𝓝 K) := by
@@ -1898,12 +1907,16 @@ private lemma first_overlap_expansion (p : AbcParam (k + 1)) (hi : p.InitStable)
     intro j _
     have h := (probe_limit (probe_initial_grams N hφ hi ξ j).2).const_mul
       (liveBlock N e j * featureCov φ j.val ξ ξ)
-    by_cases hj : p.layerR j = p.r
-    · simpa only [liveBlock, if_pos ((live j).2 hj), if_pos hj, one_mul, bodyKernel] using h
+    by_cases hj : N.param.layerR j = N.param.r
+    · simp only [liveBlock, if_pos ((live j).2 hj), if_pos hj, bodyKernel, one_mul]
+      simp only [liveBlock, if_pos ((live j).2 hj), one_mul] at h
+      exact h
     · simpa only [liveBlock, if_neg (fun heq => hj ((live j).1 heq)), if_neg hj, zero_mul] using h
   have hB : Tendsto (fun x => Training.gram (V x) (probeDifference N ξ e .post last x))
       (probeFilter k d) (𝓝 K) := by
-    simpa only [sub_add_cancel, zero_add] using hv.add hK
+    have h := hv.add hK
+    rw [zero_add] at h
+    exact h.congr fun x => sub_add_cancel _ _
   intro ε hε
   have h1 := (Metric.tendsto_nhds.mp hQ ε hε).and (Metric.tendsto_nhds.mp hB ε hε)
   change ∀ᶠ a in 𝓝[>] (0 : ℝ), ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop, _ at h1
@@ -1935,7 +1948,8 @@ private lemma first_overlap_expansion (p : AbcParam (k + 1)) (hi : p.InitStable)
     ring
   refine ⟨?_, ?_⟩
   · simpa only [Real.dist_eq] using hn.1.le
-  · rw [hb, abs_neg]
+  · refine (congrArg abs hb).trans_le ?_
+    rw [abs_neg]
     simpa only [Real.dist_eq] using hn.2.le
 
 /-- The two hidden-row overlaps have opposite signs at a small positive linear-loss step. -/
