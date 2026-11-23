@@ -8,8 +8,8 @@ import torch
 
 from experiments.tp_engine_check import base_lr
 from tensor_engine.errors import DerivationError
-from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
-                           limit_reference, rules, torch_ops)
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, RouterSources, derive,
+                           derive_for, limit_reference, rules, torch_ops)
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
 from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
@@ -283,8 +283,10 @@ def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
             value = ((unused, ("hidden",)),)
         else:
             name = "W_unused" if named.kind == "param" else unused.name
-            pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "sizes", "across_overlaps"}
-            payload = {"structures": "flat", "broadcast_means": BroadcastMean(Mono())}.get(named.path[-1], Mono())
+            pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "sizes", "across_overlaps",
+                                      "router_sources"}
+            payload = {"structures": "flat", "broadcast_means": BroadcastMean(Mono()),
+                       "router_sources": RouterSources(coherent=False)}.get(named.path[-1], Mono())
             value = ((name, payload),) if pair else (name,)
         _, issues = _without_pruned(graph, unstepped_graph(graph, None)[0], _supplying(named.path, value))
         assert [issue for issue in issues if f"assumption {'.'.join(named.path)} names " in issue

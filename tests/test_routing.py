@@ -31,10 +31,12 @@ import torch.nn.functional as F
 from scipy import stats
 from scipy.stats import binom, poisson
 
-from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
-                           copies, derive_for, export_rules, primitives, provenance, rules, trace)
+from tensor_engine import (ADAM, MOONLIGHT, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono,
+                           Propagation, RouterSources, copies, derive_for, export_rules, load_rules, primitives,
+                           provenance, rules, trace)
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
-from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, DECLARED_ROUTER_SOURCES,
+                                       EXACT_CANCELLATION,
                                        FIXED_COUNT_ROUTER_UPDATE, LOSS_INVARIANT_PARAMETER, POLAR_ROUTER_ROWS,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SELECTED_BUILT_ROWS,
                                        SUMMED_ROUTER_UPDATE, TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE,
@@ -42,7 +44,7 @@ from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EX
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
-from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
+from tensor_engine.claims import ROUTER_SOURCE_ACTION, SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, parameterize
 from tensor_engine.sde import (ExposureUndetermined, TrainingScale, Undetermined, parameter_exposures,
@@ -70,7 +72,7 @@ from tensor_engine import claims, crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
 from experiments import route_flips
 from experiments.release.coord import fit_passes, law_fit, low_side, row_law, slope_check
-from tensor_engine.primitives.linear import read_fans
+from tensor_engine.primitives.linear import read_fans, router_source_counts
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
@@ -78,6 +80,7 @@ from tensor_engine.validate import (BASE_EPS, SMALL_SIZES, Check, compare, expec
                                     measure, powered_seeds)
 from tests import references as ref
 from tests import slope_null
+from tests.rank_counts import with_base_counts
 from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
@@ -3591,6 +3594,196 @@ def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
     """The rank check refuses rank-one Muon and two-sided SOAP when the router reads rank 16."""
     with pytest.raises(ValueError, match="parameter W_router: rank 'one' .* rank 16 at the base"):
         _fixed_k_growing_experts(RANK_ONE_STEPS[step])
+
+
+# ----- declared router sources (`Assumptions.router_sources`, claims.ROUTER_SOURCE_ACTION) --------------------------
+
+# the declared count against the rows N and n N / k: fixed below the rows (the single-source cap), growing with the
+# width alone (the overlap along it), with n N (the floor), and diffuse inputs (the floor, no count)
+SOURCE_REGIMES = {"cap": RouterSources(Mono(), 2), "overlap": RouterSources(Mono.of(width="1/2"), 64),
+                  "floor": RouterSources(Mono.of(width=1, experts=1, granularity=1), 4096),
+                  "diffuse": RouterSources(coherent=False)}
+ROUTER_STEPS = {"muon": MUON, "rms_matched": MOONLIGHT}       # plain and RMS-matched (`UnitRMS` by shape) polar steps
+SOURCED_BASE = {"d_model": 64}      # with `MOE_BASE`'s N = 4, k = 2
+
+
+def _sourced(regime: str | None) -> Assumptions:
+    return Assumptions(router_sources=() if regime is None else (("routed", SOURCE_REGIMES[regime]),))
+
+
+@cache
+def _sourced_rules(step: str, regime: str | None, based: bool = False):
+    graph = with_base_counts(moe_block(), SOURCED_BASE, 16) if based else moe_block()
+    d = derive_for(graph, ROUTER_STEPS[step], _sourced(regime))
+    return d, parameterize(d, ROUTER_STEPS[step])
+
+
+def _selected_gain(d):
+    """The gain over a unit flat gain that W_router's update reads on its selected rows: the claim's terms at the counts
+    its rule reads (`router_source_counts`; none declared: `SELECTED_RMS`' bound)."""
+    op = _op_of(d.graph, "W_router")
+    members, top = op.attrs["support_over"].size, op.attrs["support"]
+    counts = {count.input: count.size for count in router_source_counts(op, d.assumptions)}
+    if not counts:
+        return mono_max(SELECTED_RMS.exponent(x=Mono(), total=members, active=top))
+    claim = ROUTER_SOURCE_ACTION if "sources" in counts else ROUTER_SOURCE_ACTION.restricted((0,))
+    return mono_max(claim.exponent(x=Mono(), fan_in=read_fans(op)[0], members=members, top=top, **counts))
+
+
+@pytest.mark.parametrize("step", sorted(ROUTER_STEPS))
+def test_sources_declared_below_the_rows_keep_the_selected_rows_reading(step):
+    """V <= N on every ray: the claim's source term is `SELECTED_RMS`' bound and its floor is below it, so every rule
+    is the undeclared one."""
+    (d, declared), (plain, undeclared) = _sourced_rules(step, "cap"), _sourced_rules(step, None)
+    assert _selected_gain(d) == _selected_gain(plain)
+    assert d.delta == plain.delta and d.issues == plain.issues
+    for name, rule in undeclared.items():
+        assert (declared[name].lr, declared[name].init_std, declared[name].weight_decay) == (
+            rule.lr, rule.init_std, rule.weight_decay), name
+    assert DECLARED_ROUTER_SOURCES in d.stated and POLAR_ROUTER_ROWS not in d.stated
+    assert POLAR_ROUTER_ROWS in plain.stated and DECLARED_ROUTER_SOURCES not in plain.stated
+
+
+@pytest.mark.parametrize("regime", ["overlap", "floor", "diffuse"])
+@pytest.mark.parametrize("step", sorted(ROUTER_STEPS))
+def test_a_declared_regime_moves_the_router_lr_by_the_claims_gain(step, regime):
+    """The router's own step stays Theta(1) (`ROUTER_MAXIMALITY`), so its lr times the selected-row gain it reads is
+    the undeclared one's: the lr rises by the claim's gain below `SELECTED_RMS`' bound, whatever the step's size
+    reads (the RMS-matched one comes from the same lr chain); eps is not re-derived."""
+    (d, declared), (plain, undeclared) = _sourced_rules(step, regime), _sourced_rules(step, None)
+    gain, bound = _selected_gain(d), _selected_gain(plain)
+    assert gain.le(bound) and gain != bound
+    assert declared["W_router"].lr + gain == undeclared["W_router"].lr + bound
+    assert declared["W_router"].weight_decay + declared["W_router"].lr == (
+        undeclared["W_router"].weight_decay + undeclared["W_router"].lr)
+    assert str(declared["W_router"].eps) == str(undeclared["W_router"].eps)
+    assert not any(isinstance(i, NotDerived) for i in d.issues)
+
+
+def _source_crossovers(d, kind: str, holds: str = "above") -> dict[str, crossover.Crossover]:
+    found = [c for c in d.crossovers["delta", "W_router"] if (c.kind, c.holds) == (kind, holds)
+             and c.claim in (ROUTER_SOURCE_ACTION.name, DECLARED_ROUTER_SOURCES.name)]
+    assert len({c.axis for c in found}) == len(found)
+    return {c.axis: c for c in found}
+
+
+def test_declared_sources_report_their_regime_crossovers():
+    """At n = 64, N = 4, k = 2: a fixed V = 1024 sits on the floor at the base and meets the source term along the
+    width at n N / k = V (a sum of squares whose constant is not derived) and the rows along the experts at
+    N (1 - 1 / k) = V; sources growing with the rows hold only until the rows reach the fan-in."""
+    n, (members, top) = SOURCED_BASE["d_model"], (MOE_BASE["experts"], MOE_BASE["topk"])
+    graph = with_base_counts(moe_block(), SOURCED_BASE, 16)
+    fixed = derive_for(graph, MUON, Assumptions(router_sources=(("routed", RouterSources(Mono(), 1024)),)))
+    summed = _source_crossovers(fixed, "identity")["width"]
+    assert summed.constant is None and summed.power == 2 and summed.under == (DECLARED_ROUTER_SOURCES,)
+    assert summed.crossover == pytest.approx(1024 * top / (members * n))
+    rows = _source_crossovers(fixed, "alternatives")
+    assert rows["experts"].crossover == pytest.approx(1024 / (members * (1 - 1 / top)))
+    assert rows["experts"].constant == 1 - 1 / top and rows["experts"].conservative
+    assert not _source_crossovers(fixed, "alternatives", "below")
+    growing, _ = _sourced_rules("muon", "floor", based=True)
+    aspect = _source_crossovers(growing, "alternatives", "below")
+    assert set(aspect) == {"experts", "granularity"}
+    assert all(c.crossover == pytest.approx(n / members) for c in aspect.values())
+    exported = export_rules(growing, _sourced_rules("muon", "floor", based=True)[1], optimizer=MUON,
+                            base_sizes={"width": 64, "experts": 1, "granularity": 1})
+    assert load_rules(exported).crossovers["delta", "W_router"] == growing.crossovers["delta", "W_router"]
+
+
+def test_router_sources_are_validated_against_the_graph():
+    with pytest.raises(DerivationError, match="router_sources names no route of this graph: \\['scores'\\]"):
+        derive_for(moe_block(), MUON, Assumptions(router_sources=(("scores", SOURCE_REGIMES["cap"]),)))
+    with pytest.raises(DerivationError, match="not a scaling axis"):
+        derive_for(moe_block(), MUON, Assumptions(router_sources=(("routed", RouterSources(Mono.of(batch=1), 2)),)))
+    with pytest.raises(ValueError, match="duplicate router_sources"):
+        Assumptions(router_sources=(("routed", SOURCE_REGIMES["cap"]), ("routed", SOURCE_REGIMES["floor"])))
+    with pytest.raises(ValueError, match="RouterSources instances"):
+        Assumptions(router_sources=(("routed", Mono()),))
+    with pytest.raises(ValueError, match="have no source count"):
+        RouterSources(Mono(), 2, coherent=False)
+    with pytest.raises(ValueError, match="need their count's growth"):
+        RouterSources(Mono())
+
+
+UNREAD = "its declared router sources are not read"
+
+
+def test_sources_declared_for_a_router_that_cannot_read_them_change_nothing():
+    """A sign step (Adam) has no flat update; a router whose scores have a dense reader stays refused; sources
+    occupying more directions than the fan-in at the base build (N = 4 rows, n = 2) are outside the law. Each keeps
+    its undeclared rules and says so."""
+    def rows(d, optimizer):
+        return {name: (rule.lr, rule.init_std) for name, rule in parameterize(d, optimizer).items()}
+    declared = _sourced("floor")
+    adam = derive_for(moe_block(), ADAM, declared)
+    assert [i for i in adam.issues if UNREAD in i and "no flat update" in i]
+    assert rows(adam, ADAM) == rows(derive_for(moe_block(), ADAM), ADAM)
+    assert DECLARED_ROUTER_SOURCES not in adam.stated
+    dense = derive_for(_top_one_with_aux_scores(), MUON, Assumptions(router_sources=(
+        ("routed", RouterSources(coherent=False)),)))
+    assert [i.params for i in dense.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
+        ("router",)]
+    assert [i for i in dense.issues if UNREAD in i] and DECLARED_ROUTER_SOURCES not in dense.stated
+    tall = with_base_counts(moe_block(), {"d_model": 2}, 16)
+    outside = derive_for(tall, MUON, declared)
+    assert [i for i in outside.issues if UNREAD in i and "more than its fan-in 2" in i]
+    assert rows(outside, MUON) == rows(derive_for(tall, MUON), MUON)
+    assert POLAR_ROUTER_ROWS in outside.stated and DECLARED_ROUTER_SOURCES not in outside.stated
+
+
+def _selected_step(transform, n: int, sources: int | None, seed: int, members=64, top=2, tokens=2048,
+                   fresh=2048) -> float:
+    """The RMS over fresh tokens' selected logits of one `EngineOptimizer` step (lr 1, no decay) of a router alone
+    through the shipped score map and normalised top-k route (loss sum_t g_t y_t over ``tokens`` positions, fixed scalar
+    member values): inputs and their adjoints a function of one of ``sources`` uniform types (None: i.i.d., diffuse),
+    the fresh tokens new draws of the same population."""
+    from tensor_engine.newton_schulz import NEWTON_SCHULZ_EPS
+    gen = torch.Generator().manual_seed(seed)
+
+    def draw(*shape):
+        return torch.randn(*shape, generator=gen, dtype=torch.float64)
+    weight = nn.Parameter((torch.rand(members, n, generator=gen, dtype=torch.float64) * 2 - 1) / math.sqrt(n))
+    start, values = weight.detach().clone(), draw(members, 1)
+    if sources is None:
+        x, adjoint, held_out = draw(tokens, n), draw(tokens), draw(fresh, n)
+    else:
+        means, marks = draw(sources, n), draw(sources)
+        types = torch.randint(0, sources, (tokens,), generator=gen)
+        x, adjoint = means[types], marks[types]
+        held_out = means[torch.randint(0, sources, (fresh,), generator=gen)]
+    routed = torch_ops.route(sqrt_softplus(x @ weight.T), values.expand(tokens, members, 1), top, normalize=True)
+    (adjoint * routed.squeeze(-1)).sum().backward()
+    EngineOptimizer([{"params": [weight], "lr": 1.0, "betas": (0.9, 0.99), "eps": NEWTON_SCHULZ_EPS,
+                      "transform": transform, "weight_decay": 0.0, "out_ndim": 1}]).step()
+    selected = (held_out @ start.T).topk(top, dim=-1).indices
+    return (held_out @ (weight.detach() - start).T).gather(1, selected).pow(2).mean().sqrt().item()
+
+
+# over 5 seeds the slopes spread by 0.03 and sit within 0.07 of the rules', 0.5 apart between the regimes
+SELECTED_STEP_WIDTHS, SELECTED_STEP_TOL = (64, 128, 256, 512), 0.1
+# the fixtures of two declared regimes: 16 types (under the 64 rows' 32 directions) and i.i.d. inputs
+SELECTED_STEP_SOURCES = {"cap": 16, "diffuse": None}
+
+
+@cache
+def _selected_step_slope(step: str, regime: str, seed: int) -> float:
+    graph = moe_block()
+    transform = ROUTER_STEPS[step].transform_for(graph.params["W_router"], param_geometry(graph)["W_router"])
+    steps = [_selected_step(transform, n, SELECTED_STEP_SOURCES[regime], seed) for n in SELECTED_STEP_WIDTHS]
+    return float(np.polyfit(np.log(SELECTED_STEP_WIDTHS), np.log(steps), 1)[0])
+
+
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("regime", sorted(SELECTED_STEP_SOURCES))
+@pytest.mark.parametrize("step", sorted(ROUTER_STEPS))
+def test_the_executed_selected_step_follows_its_declared_regime_along_width(step, regime, seed):
+    """Per unit lr the fresh tokens' selected logits move as 1 / lr of the regime's derived router rule (its own step
+    Theta(1)), and not as the other regime's: the two declarations are told apart on each seed."""
+    measured = _selected_step_slope(step, regime, seed)
+    predicted = {r: -float(_sourced_rules(step, r)[1]["W_router"].lr.get("width")) for r in SELECTED_STEP_SOURCES}
+    (other,) = set(predicted) - {regime}
+    assert abs(measured - predicted[regime]) <= SELECTED_STEP_TOL, (measured, predicted)
+    assert abs(measured - predicted[other]) > SELECTED_STEP_TOL, (measured, predicted)
 
 
 def test_flat_router_is_a_built_contraction_with_equal_dense_fans():

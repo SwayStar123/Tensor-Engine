@@ -26,8 +26,8 @@ from unittest import mock
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules,
-                           torch_ops)
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, RouterSources, derive_for, primitives,
+                           roles, rules, torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
@@ -281,6 +281,11 @@ def rule_keys(ops, defaults=None) -> dict:
             over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
             every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),))
             assumptions.append(resolve_assumptions(graph, every))
+        if (route := op.attrs.get("score_route")) is not None:     # a router's rows under its route's declared sources
+            assumptions += [resolve_assumptions(graph, Assumptions(update_alignment="flat", gradient_scale=scale,
+                                                                   router_sources=((route, declared),)))
+                            for scale in ("training", "init")
+                            for declared in (RouterSources(Mono(), 1), RouterSources(coherent=False))]
         calls = set()                                   # variants that collapse to one call run once
         variants, op_calls = _param_variants(op), _calls(op)
         for a in assumptions:

@@ -18,7 +18,8 @@ from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.claims.routing import (ACT_SOFTPLUS_BACKWARD, ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, AREA,
                                           CLAIMS, ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER,
-                                          ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, SPARSE_ALIGNED_SUM, SPARSE_RMS)
+                                          ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, ROUTER_SOURCE_ACTION, SELECTED_RMS,
+                                          SPARSE_ALIGNED_SUM, SPARSE_RMS)
 from tensor_engine.newton_schulz import polar
 from tests.patching import patch_claim
 
@@ -36,8 +37,8 @@ def test_area_and_claim_names():
     assert AREA == "Routing"
     assert [c.name for c in CLAIMS] == ["route_normalizer", "route_forward", "route_backward_values",
                                         "route_weight_change", "route_weights_split", "sparse_rms", "selected_rms",
-                                        "sparse_aligned_sum", "routed_effective_positions", "routed_position_mean",
-                                        "act_softplus_forward",
+                                        "router_source_action", "sparse_aligned_sum", "routed_effective_positions",
+                                        "routed_position_mean", "act_softplus_forward",
                                         "act_softplus_lipschitz", "act_softplus_backward"]
 
 
@@ -53,6 +54,14 @@ def test_readings():
     assert SPARSE_ALIGNED_SUM.exponent(active=top, total=over, x=G) == [G + (top + over) / 2]
     # a dense aligned sum (active = total) is the law of large numbers
     assert SPARSE_ALIGNED_SUM.exponent(active=over, total=over, x=G) == [G + over]
+    # declared sources under the members occupy one direction each: the source term is `selected_rms`' bound; over
+    # them, every row direction: n N / (k V) of a unit input's energy, above a floor of occupied / fan_in
+    fan, sources = Mono.of(width=1), Mono.of(v=1)
+    args = dict(x=G, fan_in=fan, members=over, top=top, sources=sources)
+    assert ROUTER_SOURCE_ACTION.exponent(occupied=sources, **args) == [
+        G + (sources - fan) / 2, *SELECTED_RMS.exponent(x=G, total=over, active=top)]
+    assert ROUTER_SOURCE_ACTION.exponent(occupied=over, **args) == [G + (over - fan) / 2,
+                                                                    G + over - (top + sources) / 2]
     assert ACT_SOFTPLUS_FORWARD.exponent(x=G) == [Mono()]
     assert ACT_SOFTPLUS_LIPSCHITZ.exponent(dx=G) == [G] and ACT_SOFTPLUS_BACKWARD.exponent(g=G) == [G]
 
@@ -301,6 +310,28 @@ def test_selected_rms_bounds_the_executed_polar_router_step(disjoint):
         assert torch.all(selected_ms < bound * (1 - 1e-6))
 
 
+def test_router_source_action_identity():
+    """ROUTER_SOURCE_ACTION's deterministic part on a flat update U V^T of rank 6 over 3 blocks of 4 rows, 2 directions
+    per block: the selected block's energy is at most the input's, equals its 2 directions' squared coefficients, which
+    sum to 2 over an orthonormal basis of inputs and to s^2 on s times one of them."""
+    rng = torch.Generator().manual_seed(0)
+    blocks, rows, per, width = 3, 4, 2, 16
+    U = torch.zeros(blocks * rows, blocks * per, dtype=torch.float64)
+    for b in range(blocks):
+        U[b * rows:(b + 1) * rows, b * per:(b + 1) * per] = torch.linalg.qr(
+            torch.randn(rows, per, generator=rng, dtype=torch.float64)).Q
+    V = torch.linalg.qr(torch.randn(width, blocks * per, generator=rng, dtype=torch.float64)).Q
+    x = torch.randn(width, generator=rng, dtype=torch.float64)
+    selected, held = slice(rows, 2 * rows), V[:, per:2 * per]         # block 1's rows and directions
+
+    def energy(v):
+        return (U @ (V.T @ v))[selected].square().sum().item()
+    assert energy(x) <= x.square().sum().item()
+    assert math.isclose(energy(x), (held.T @ x).square().sum().item(), rel_tol=1e-12)
+    assert math.isclose(sum(energy(e) for e in torch.eye(width, dtype=torch.float64)), per, rel_tol=1e-12)
+    assert math.isclose(energy(3.0 * held[:, 0]), 9.0, rel_tol=1e-12)
+
+
 def test_forward_identity_monte_carlo():
     """E[(c sum_j w_j y_j)^2] = c^2 sum_j w_j^2 E[y_j^2] for uncorrelated mean-zero y_j of different scales."""
     torch.manual_seed(2)
@@ -359,3 +390,6 @@ def test_scaling_templates_are_exact_power_identities():
                             Nb ** (2 * (gam + t - nu / 2)) + Nb ** (2 * (gam + t / 2)))            # weights split
         assert math.isclose(Nb ** (2 * gam) * Nb ** t / Nb ** nu, Nb ** (2 * (gam + t / 2 - nu / 2)))   # sparse rms
         assert math.isclose(Nb ** t * Nb ** nu * Nb ** (2 * gam), Nb ** (2 * (t / 2 + nu / 2 + gam)))  # aligned
+        o, f = rng.uniform(-1.5, 1.5), rng.uniform(-1.5, 1.5)                                        # router sources
+        assert math.isclose(Nb ** (2 * gam) * (Nb ** o / Nb ** f + Nb ** nu / Nb ** t * (Nb ** o / Nb ** s)),
+                            Nb ** (2 * (gam - f / 2 + o / 2)) + Nb ** (2 * (gam + nu / 2 - t / 2 + o / 2 - s / 2)))
