@@ -55,8 +55,9 @@ class Onsets(NamedTuple):
 @dataclass(frozen=True)
 class SignAction:
     """The law at ``positions`` (P_eff) and ``damping`` u = eps / sqrt(Var G) (0: the sign limit). As a first-step
-    law (`Transform.action_law`) it reads ``claim``'s crossover, replacing its count ``reads`` by P_eff. Its values are
-    at one P_eff: a bracketed one is read at its `ends`."""
+    law (`Transform.action_law`) it reads ``claim``'s crossover, replacing its count ``reads`` by P_eff. Its point
+    methods (meeting, side, ...) are at ``positions.inverse``: an estimate's where its error is None, deciding no
+    certified side; a bracketed one refuses them. `report` and `declare` read the law at its `ends`."""
     positions: EffectivePositions
     damping: float = 0.0
     claim: ClassVar[str] = SIGN_UPDATE_COHERENCE.name
@@ -225,7 +226,7 @@ def _laws(d, optimizer, declared, options) -> list:
     named = isinstance(declared, Mapping)
     init = provenance.zero_set(d)
     uses = Counter(op.param.name for op in d.graph.ops if op.param is not None)
-    signed = {c.tensor for cs in d.crossovers.values() for c in cs if _readable(c, SignAction)}
+    signed = {c.tensor for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)}
     out = []
     with provenance.memoized(init):             # the init provenance once for every read
         for op in d.graph.ops:
@@ -265,13 +266,14 @@ def _laws(d, optimizer, declared, options) -> list:
     return out
 
 
+def _hard(c: Crossover, law) -> bool:
+    """Whether ``c`` is a hard-count crossover of ``law``'s claim applying at step one (above, every step)."""
+    return c.claim == law.claim and c.holds == "above" and c.regime == "any"
+
+
 def _readable(c: Crossover, law, fan_in: BaseCount | None = None) -> bool:
-    """Whether ``c`` is the hard count's crossover ``law`` reads: its claim's, above, every step, no unit, the count it
-    replaces fixed along the axis and the fan-in (where known) growing along it."""
-    ray = {c.axis: Fraction(1)}
-    return (c.claim == law.claim and c.holds == "above" and c.regime == "any" and not c.unit
-            and any(b.input == law.reads and b.size.at(ray) == 0 for b in c.base)
-            and (fan_in is None or fan_in.size.at(ray) != 0))
+    """Whether ``law`` reads ``c`` (`_unread`)."""
+    return c.claim == law.claim and _unread(c, law, fan_in) is None
 
 
 def _check(d, op, law, fan_in: BaseCount, axis: str) -> None:
@@ -280,30 +282,40 @@ def _check(d, op, law, fan_in: BaseCount, axis: str) -> None:
     ray = {axis: Fraction(1)}
     found = {c for cs in d.crossovers.values() for c in cs
              if c.tensor == op.output.name and c.claim == law.claim and c.axis == axis}
-    if any(_readable(c, law, fan_in) for c in found):
+    if any(_hard(c, law) for c in found):      # read, or undetermined along the axis
         return
     hard = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
     if hard is not None and hard.base == 1 and hard.size.at(ray) == 0:
         why = ("its trace records one use per step, where P_eff is 1 under every input law (P300 (8)) and no "
                "crossover is recorded")
     elif found:
-        why = "; ".join(sorted({_unread(c, law, ray) for c in found}))
+        why = "; ".join(sorted({_unread(c, law, fan_in) for c in found}))
     else:
         why = f"no {law.claim} crossover is recorded"
     raise DerivationError(f"{op.output.name}: the {law.what} has no crossover along {axis} to read: {why}")
 
 
-def _unread(c: Crossover, law, ray) -> str:
-    """Why `_readable` passes over ``c``."""
+def _unread(c: Crossover, law, fan_in: BaseCount | None = None) -> str | None:
+    """Why ``law`` does not read ``c`` of its claim (None: it does): above, every step, no unit, the count it replaces
+    fixed along the axis and the fan-in (where known) growing along it."""
+    ray = {c.axis: Fraction(1)}
     if c.holds != "above":
         return "its crossover holds below"
     if c.regime != "any":
         return f"its crossover bounds {c.regime} only"
     if c.unit:
         return f"its crossover reads {', '.join(c.unit)} at 1"
-    if not any(b.input == law.reads for b in c.base):
-        return f"its crossover is not set by its {law.reads} count"
-    return f"its {law.reads} count grows along the axis, so the declared one is not fixed along it"
+    if not any(b.input == law.reads and b.size.at(ray) == 0 for b in c.base):
+        return f"P_eff is not fixed along {c.axis} (no fixed {law.reads} count sets its crossover there)"
+    if fan_in is not None and fan_in.size.at(ray) == 0:
+        return f"its fan-in is fixed along {c.axis}"
+    return None
+
+
+def _along(c: Crossover, law, fan_in: BaseCount) -> str | None:
+    """Why the covered read's hard crossover ``c`` is undetermined along its axis (None: ``law`` reads it)."""
+    why = _unread(c, law, fan_in)
+    return None if why is None else f"crossover along {c.axis} undetermined: {why}: needs a declared law along it"
 
 
 def _crossing(law, fan_in: BaseCount, axis: str) -> float:
@@ -327,17 +339,17 @@ def _undetermined(c: Crossover, law, record: Stated) -> tuple[Crossover, ...]:
     (0, inf), crossed at every ratio), its read recorded in ``record``; past step one it stays."""
     base = tuple(BaseCount(law.reads, f"{c.tensor}'s first-step {law.reads} (undetermined)", b.size, None)
                  if b.input == law.reads else b for b in c.base)
-    first = replace(c, base=base, crossover=None, constant=None, conservative=True, under=c.under + (record,),
-                    regime="step one", span=(0.0, math.inf))
+    first = replace(c, base=base, crossover=None, constant=None, unit=(), conservative=True,
+                    under=c.under + (record,), regime="step one", span=(0.0, math.inf))
     return first, replace(c, regime="past step one")
 
 
 def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePositions], **options):
     """``d`` with each declared read's crossover read at step one by its transform's first-step law at the declared
     input (`_declared`; ``options``: the law's other declared inputs, e.g. ``damping``): `Derivation.crossed_along`
-    then gives the step-one change rows measured before a meeting as crossed. A read the law does not cover (`_laws`)
-    has an undetermined step-one crossover, crossed at every ratio, each with why in the stated "undetermined
-    finite-width reads". Past step one the hard count's crossover stays. No scale, exponent or rule changes. Refused:
+    then gives the step-one change rows measured before a meeting as crossed. A read the law does not cover (`_laws`),
+    or along an axis it does not read (`_along`: P_eff not fixed there), has an undetermined step-one crossover,
+    crossed at every ratio, each with why in the stated "undetermined finite-width reads". Past step one the hard count's crossover stays. No scale, exponent or rule changes. Refused:
     as `_laws`, and a covered read whose fan-in grows along an axis with no crossover to read there (`_check`)."""
     laws, missed = {}, {}
     for op, law, fan_in, why in _laws(d, optimizer, declared, options):
@@ -347,19 +359,22 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
             laws[op.output.name] = (law, fan_in)
         else:
             missed[op.output.name] = (law or SignAction, fan_in, why)
+    hard = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)))
+    whys = [f"{name}: {why}" for name, (*_, why) in missed.items()] + list(dict.fromkeys(
+        f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor]))))
     record = Stated("undetermined finite-width reads", "the declared input's law does not cover these reads, whose "
-                    "step-one crossover is undetermined: " + "; ".join(f"{name}: {why}"
-                                                                       for name, (*_, why) in missed.items()))
+                    "step-one crossover is undetermined: " + "; ".join(whys))
 
     def read(c):
-        if c.tensor in laws and _readable(c, *laws[c.tensor]):
-            return _declared(c, *laws[c.tensor])
-        if c.tensor in missed and _readable(c, *missed[c.tensor][:2]):
+        if c in hard and c.tensor in laws:
+            law, fan_in = laws[c.tensor]
+            return _declared(c, law, fan_in) if _along(c, law, fan_in) is None else _undetermined(c, law, record)
+        if c in hard and c.tensor in missed:
             return _undetermined(c, missed[c.tensor][0], record)
         return (c,)
     crossovers = {key: tuple(dict.fromkeys(new for c in found for new in read(c)))
                   for key, found in d.crossovers.items()}
-    added = tuple(s for cs in crossovers.values() for c in cs for s in c.stated) + ((record,) if missed else ())
+    added = tuple(s for cs in crossovers.values() for c in cs for s in c.stated) + ((record,) if whys else ())
     return replace(d, crossovers=crossovers, stated=tuple(dict.fromkeys(d.stated + added)), reach={})
 
 
@@ -371,16 +386,17 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
     out = []
     ray = {axis: Fraction(1)}
     for op, law, fan_in, why in _laws(d, optimizer, declared, options):
-        if fan_in is None:      # no law: reported where its hard crossover is along the axis
-            if any(c.tensor == op.output.name and c.axis == axis and _readable(c, SignAction)
-                   for cs in d.crossovers.values() for c in cs):
-                out.append(Read(op.param.name, op.output.name, axis, None, undetermined=why))
-            continue
-        rate = float(fan_in.size.at(ray))
-        if rate == 0:
-            continue
+        hard = [c for cs in d.crossovers.values() for c in cs
+                if c.tensor == op.output.name and c.axis == axis and _hard(c, SignAction)]
+        base = None if fan_in is None else fan_in.base
+        rate = 0.0 if fan_in is None else float(fan_in.size.at(ray))
+        if why is None and hard and not any(_readable(c, law, fan_in) for c in hard):
+            why = "; ".join(sorted({_along(c, law, fan_in) for c in hard}))
         if why is not None:
-            out.append(Read(op.param.name, op.output.name, axis, fan_in.base, undetermined=why))
+            if hard or rate:
+                out.append(Read(op.param.name, op.output.name, axis, base, undetermined=why))
+            continue
+        if rate == 0:
             continue
         _check(d, op, law, fan_in, axis)
         ends = law.ends

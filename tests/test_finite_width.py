@@ -191,17 +191,27 @@ def test_declaring_p_eff_moves_the_sign_crossovers_to_the_meeting_and_no_rule():
         key for key, found in d.crossovers.items() if any(c.claim == SIGN_UPDATE_COHERENCE.name for c in found)]
 
 
-def test_a_batch_scaled_use_count_reads_only_its_fixed_axis():
-    """Uses growing with the batch: along the batch the fan-in is the fixed count and P_eff is not fixed, so that
-    crossover stays; along the width (P_eff fixed, fan-in growing) it is read at the meeting."""
+def test_a_batch_scaled_use_count_is_read_along_the_width_and_undetermined_along_the_batch():
+    """Uses growing with the batch: along the width (P_eff fixed, fan-in growing) the crossover is read at the meeting;
+    along the batch P_eff is not fixed, so its step-one crossover is undetermined (recorded, crossed at every ratio,
+    reported with why), not the hard count's; past step one the hard count's stays."""
     d = derive_for(head(uses=Mono.of(batch=1), positions=Mono.of(batch=1)), ADAM)
-    batch = {c for found in d.crossovers.values() for c in found if c.axis == "batch"}
-    assert any(c.claim == SIGN_UPDATE_COHERENCE.name for c in batch)
-    read = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
-    assert {c for found in read.crossovers.values() for c in found if c.axis == "batch"} == batch
-    exact = {(c.tensor, c.axis) for found in read.crossovers.values() for c in found if c.exact}
-    assert exact == {("W1", "width"), ("head", "width")}
-    assert fw.report(d, ADAM, declared(40.0, "a test's declared P_eff"), "batch", (1, 2), **SIGN) == ()
+    batch = {c for found in d.crossovers.values() for c in found if c.axis == "batch"
+             and c.claim == SIGN_UPDATE_COHERENCE.name}
+    assert {c.tensor for c in batch} == {"W1", "head"}
+    p = declared(40.0, "a test's declared P_eff")
+    read = fw.declare(d, ADAM, p, **SIGN)
+    signs = {c for found in read.crossovers.values() for c in found if c.claim == SIGN_UPDATE_COHERENCE.name}
+    assert {(c.tensor, c.axis) for c in signs if c.exact} == {("W1", "width"), ("head", "width")}
+    first = {c for c in signs if c.axis == "batch" and c.applies(1)}
+    assert {c.tensor for c in first} == {"W1", "head"} and all(c.span == (0, math.inf) for c in first)
+    assert {c for c in signs if c.axis == "batch" and not c.applies(1)} == {replace(c, regime="past step one")
+                                                                            for c in batch}
+    (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
+    reads = fw.report(d, ADAM, p, "batch", (1, 2), **SIGN)
+    why = "crossover along batch undetermined: P_eff is not fixed along batch"
+    assert {x.tensor for x in reads} == {"W1", "head"} and all(x.undetermined.startswith(why) for x in reads)
+    assert all(f"{x.tensor}: {x.undetermined}" in record.statement for x in reads)
 
 
 def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():
@@ -300,6 +310,25 @@ def test_a_sign_read_without_an_applicable_law_is_undetermined_not_the_hard_coun
     assert not any(c.tensor == "W1" and c.claim == SIGN_UPDATE_COHERENCE.name
                    for found in d.crossovers.values() for c in found)
     assert [x.tensor for x in fw.report(d, muon, p, "width", (1, 2), **SIGN)] == ["head"]
+
+
+def test_a_sign_read_of_unknown_fan_in_is_undetermined():
+    """A fan-in with no base size: the read keeps no hard-count crossover at step one; both functions say why."""
+    g = Graph()
+    features, d = g.dim("features", width=1), g.dim("d", width=1, base_size=64)
+    h = g.linear(g.input("x", features, encoding="dense"), d, "W1", base_uses=200)
+    g.loss(g.linear(h, g.dim("vocab", base_size=50), "head", base_uses=200))
+    derived = derive_for(g, ADAM)
+    p = declared(40.0, "a test's declared P_eff")
+    why = "crossover undetermined: its fan-in at the base build is unknown"
+    reads = {x.tensor: x for x in fw.report(derived, ADAM, p, "width", (1, 2), **SIGN)}
+    assert reads["W1"] == fw.Read("W1", "W1", "width", None, undetermined=why) and reads["head"].undetermined is None
+    read = fw.declare(derived, ADAM, p, **SIGN)
+    first = {c for found in read.crossovers.values() for c in found if c.tensor == "W1" and c.applies(1)
+             and c.claim == SIGN_UPDATE_COHERENCE.name}
+    assert first and all(c.span == (0, math.inf) for c in first)
+    (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
+    assert f"W1: {why}" in record.statement
 
 
 def test_an_estimate_of_unestimated_error_decides_no_side():

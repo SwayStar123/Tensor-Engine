@@ -426,7 +426,7 @@ token collisions, a declared value, init kernels, a Gaussian law). Its lr expone
 tolerance's onset (P300 (14), `SignAction.onsets`). Predictions cover lookup reads (the collision count, only where
 the read's input is an odd position-wise map of one token lookup, at the id count and T it was computed for) and reads
 given a caller-supplied input law; every other sign read (no law declared or derived for it, mixed inputs, a
-parameter with several uses) has an undetermined crossover.
+parameter with several uses) and every axis along which P_eff is not fixed has an undetermined step-one crossover.
 `finite_width.report(d, optimizer, positions, axis, ratios, damping=u)` gives each read's conditional step-one
 prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff, no side for an estimate of
 unestimated error) or why it is undetermined;
