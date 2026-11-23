@@ -125,6 +125,21 @@ p.FullyMaximal ∧ ¬ q.LogitStable ∧ 0 < (Limits.weightLaw 2 2) {E | f₁ p E
 """,
 )
 
+TP4_STORED_WEIGHT_SHIFT = Claim(
+    name="tp4_stored_weight_shift",
+    used_by=_NO_RULE,
+    statement=("For the scalar-input, one-hidden-layer MLP with stored weights initialized from fixed draws at "
+               "n^-b and updated by one SGD step at rate n^-c, a shared SGD shift of the abc-parametrization "
+               "leaves the stored-weight step's logit unchanged for every width, activation, loss derivative, "
+               "base rate, draw and pair of inputs. This is the executed form of the shared shift "
+               "of stmt:SGDsymmetry [TP4:664]."),
+    terms=(),
+    lean_identity="""
+∀ {n : ℕ} (p : AbcParam 1) (θ : ℝ) (φ φ' dloss : ℝ → ℝ) (η : ℝ) (E : Fin n → Fin 2 → ℝ) (ξ ξ' : Fin 1 → ℝ),
+  storedWeightStep (p.shift θ) φ φ' dloss η E ξ ξ' = storedWeightStep p φ φ' dloss η E ξ ξ'
+""",
+)
+
 TP4_QUOTIENT_CHART = Claim(
     name="tp4_quotient_chart",
     used_by=_NO_RULE,
@@ -144,9 +159,10 @@ TP4_QUOTIENT_CHART = Claim(
 TP4_STABLE_POLYHEDRON = Claim(
     name="tp4_stable_polyhedron",
     used_by=_NO_RULE,
-    statement=("For every positive hidden depth L, the quotient polyhedron poly L is convex, has full affine span "
-               "(so the faces spanning hyperplanes in tp4_update_facet_span and tp4_init_facet_span are facets) "
-               "and is unbounded [TP4:2502–2506,2510]."),
+    statement=("For every positive hidden depth L, the quotient polyhedron poly L is unbounded [TP4:2506–2508]. "
+               "Convexity and full affine span are implicit in TP4's \"polyhedron\" and \"facets\" [TP4:2502–2503,2510] "
+               "(TP4 states neither); full span makes the faces of tp4_update_facet_span and tp4_init_facet_span "
+               "facets."),
     terms=(),
     lean_identity="""
 ∀ {L : ℕ} [hL : NeZero L],
@@ -158,7 +174,9 @@ TP4_NONTRIVIAL_FACETS_UNBOUNDED = Claim(
     name="tp4_nontrivial_facets_unbounded",
     used_by=_NO_RULE,
     statement=("For every positive hidden depth L, the readout update facet and each hidden-indexed readout "
-               "initialization facet of poly L are unbounded [TP4:2510–2511]."),
+               "initialization facet of poly L are unbounded. A corollary not stated in TP4, which says only "
+               "that its two nontrivial facets are unbounded \"for the same reason\" as the polyhedron "
+               "[TP4:2506–2508,2510–2511]."),
     terms=(),
     lean_identity="""
 ∀ {L : ℕ} [hL : NeZero L],
@@ -305,8 +323,9 @@ TP4_CERTIFIED_GAUGES_VS_TP4 = Claim(
 CLAIMS = (
     TP4_MUP_CHARACTERIZATION, TP4_MUP_LITERAL_COUNTEREXAMPLE, TP4_NTP_CHARACTERIZATION,
     TP4_UNIFORM_CHARACTERIZATION, TP4_STANDARD_POSITIVE_RATE, TP4_STANDARD_ONE_LAYER_TABLE,
-    TP4_SINGLE_LAYER_SHIFT_COUNTEREXAMPLE,
-    TP4_QUOTIENT_CHART, TP4_STABLE_POLYHEDRON, TP4_NONTRIVIAL_FACETS_UNBOUNDED, TP4_UPDATE_FACET_SPAN, TP4_INIT_FACET_SPAN, TP4_NONTRIVIAL_FACETS,
+    TP4_SINGLE_LAYER_SHIFT_COUNTEREXAMPLE, TP4_STORED_WEIGHT_SHIFT,
+    TP4_QUOTIENT_CHART, TP4_STABLE_POLYHEDRON, TP4_NONTRIVIAL_FACETS_UNBOUNDED, TP4_UPDATE_FACET_SPAN,
+    TP4_INIT_FACET_SPAN, TP4_NONTRIVIAL_FACETS,
     TP4_TWO_LAYER_INIT_BOUNDARY_COUNTEREXAMPLE, TP4_UNIFORM_SLICE, TP4_UNIFORM_EXPOSED_EDGE,
     TP4_MUP_NTP_VERTICES, TP4_CERTIFIED_MUP, TP4_CERTIFIED_GAUGES_VS_TP4,
 )

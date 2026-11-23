@@ -1123,8 +1123,8 @@ TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multi
 input, test inputs at t = 1 only, φ, φ′ Lipschitz. TP4 Cor 6.2 / Thm D.1, Thm 6.3: instances of the general theorems,
 no program stated. TP4 classification (Thms 3.3–3.8, 4.1, 5.6, App. G) is PARTIAL. The exponent layer
 in `claims/tp4_class.py` covers the μP, NTP, UP and SP exponent tests and the quotient geometry. In
-`claims/tp4_class_cert.py`, the shipped `Solver.MlpSgd` certificate's matrix-gradient rules are checked at the optimum and at a feasible point with
-readout slack (δ = 1). Maximizing the readout initialization exponent is a solver objective. The dynamical classification is open.
+`claims/tp4_class_cert.py`, the shipped `Solver.MlpSgd` certificate's matrix-gradient rules are checked at the
+optimum and at a feasible point with readout slack (δ = 1). Maximizing the readout initialization exponent is a solver objective. The dynamical classification is open.
 Corrections are in TP4 §9a (items 1 and 17–19). TP4b's NT limits, dichotomy (§2.8), WD / clipping limits remain OPEN.
 TP4b μ-limits (Thms 2.5.2, 2.7.1, 2.9.25): PARTIAL through the Adam instances (ε > 0, in probability, degree 1 for
 h2_t; ε = 0 only at T = 1, `adam_eps0_one_step_limit`; `adam_eps0_degenerate_no_limit` bounds Rem 2.8.4's Q = sgn

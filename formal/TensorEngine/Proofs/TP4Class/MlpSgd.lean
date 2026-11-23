@@ -25,23 +25,6 @@ def sigma (x : ℕ → ℝ) (j : Fin 3) : ℝ := x (matrixColumn "sigma" j)
 
 def mu (x : ℕ → ℝ) (j : Fin 3) : ℝ := x (matrixColumn "mu" j)
 
-/-- The matrix decoder's required labels are unique and align with the generated point. -/
-theorem columns_present :
-    lp0.names.Nodup ∧ lp0.names.length = lp0.point.length ∧
-    (∀ j : Fin 3, ∀ f ∈ ["sigma", "mu"],
-      lp0.names[matrixColumn f j]? = some (f ++ "[" ++ matrixName j ++ "]")) ∧
-    (∀ s ∈ ["F[h0]", "Dshared[h0]", "F[h1]", "Dshared[h1]", "Dlocal[h1]", "F[W_out]"],
-      lp0.names[column s]? = some s) := by
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · decide +kernel
-  · decide +kernel
-  · intro j f hf
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl <;> fin_cases j <;> decide +kernel
-  · intro s hs
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
-    rcases hs with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
-
 /-- The random and aligned branches of Gen.linearBackward at unit multiplier on the width axis. -/
 def transposeGrad (x : ℕ → ℝ) (j : Fin 3) (fan g : ℝ) : ℝ :=
   let random := Rules.Claims.LINEAR_BACKWARD_RANDOM.coef 0

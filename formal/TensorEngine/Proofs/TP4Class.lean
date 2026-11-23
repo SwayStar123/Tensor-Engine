@@ -24,6 +24,9 @@ theorem tp4_standard_one_layer_table_identity_holds : tp4_standard_one_layer_tab
 theorem tp4_single_layer_shift_counterexample_identity_holds : tp4_single_layer_shift_counterexample_identity :=
   TP4Class.single_layer_shift_counterexample
 
+theorem tp4_stored_weight_shift_identity_holds : tp4_stored_weight_shift_identity :=
+  @TP4Class.storedWeightStep_shift
+
 theorem tp4_quotient_chart_identity_holds : tp4_quotient_chart_identity :=
   @TP4Class.quotient_chart
 
