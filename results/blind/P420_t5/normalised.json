@@ -124,8 +124,8 @@
    "axis": "depth",
    "engine": "-3/2",
    "blind": "-1",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: encoder block tensors eps depth extra -1/2 at init"
   },
   {
    "id": "encoder.blocks.*.attn_norm.weight:wd:width",
@@ -188,8 +188,8 @@
    "axis": "width",
    "engine": "-1",
    "blind": "-1/2",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: q,k eps width -1 at init / -1/2 aligned"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: q,k eps width -1 at init / -1/2 aligned"
   },
   {
    "id": "encoder.blocks.*.attn.q.weight:eps:depth",
@@ -198,8 +198,8 @@
    "axis": "depth",
    "engine": "-3/2",
    "blind": "-1",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: encoder block tensors eps depth extra -1/2 at init"
   },
   {
    "id": "encoder.blocks.*.attn.q.weight:wd:width",
@@ -262,8 +262,8 @@
    "axis": "width",
    "engine": "-1",
    "blind": "-1/2",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: q,k eps width -1 at init / -1/2 aligned"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: q,k eps width -1 at init / -1/2 aligned"
   },
   {
    "id": "encoder.blocks.*.attn.k.weight:eps:depth",
@@ -272,8 +272,8 @@
    "axis": "depth",
    "engine": "-3/2",
    "blind": "-1",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: encoder block tensors eps depth extra -1/2 at init"
   },
   {
    "id": "encoder.blocks.*.attn.k.weight:wd:width",
@@ -345,8 +345,8 @@
    "axis": "depth",
    "engine": "-3/2",
    "blind": "-1",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: encoder block tensors eps depth extra -1/2 at init"
   },
   {
    "id": "encoder.blocks.*.attn.v.weight:wd:width",
@@ -409,8 +409,8 @@
    "axis": "width",
    "engine": "-1/2",
    "blind": "0",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: position-bias eps width -1/2 at init / 0 aligned"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: position-bias eps width -1/2 at init / 0 aligned"
   },
   {
    "id": "encoder.relative_attention_bias.weight:eps:depth",
@@ -491,8 +491,8 @@
    "axis": "depth",
    "engine": "-1/2",
    "blind": "0",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: encoder block tensors eps depth extra -1/2 at init"
   },
   {
    "id": "encoder.blocks.*.attn.o.weight:wd:width",
@@ -564,8 +564,8 @@
    "axis": "depth",
    "engine": "-3/2",
    "blind": "-1",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: encoder block tensors eps depth extra -1/2 at init"
   },
   {
    "id": "encoder.blocks.*.ff_norm.weight:wd:width",
@@ -637,8 +637,8 @@
    "axis": "depth",
    "engine": "-3/2",
    "blind": "-1",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: encoder block tensors eps depth extra -1/2 at init"
   },
   {
    "id": "encoder.blocks.*.ff.wi.weight:wd:width",
@@ -710,8 +710,8 @@
    "axis": "depth",
    "engine": "-1/2",
    "blind": "0",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: encoder block tensors eps depth extra -1/2 at init"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: encoder block tensors eps depth extra -1/2 at init"
   },
   {
    "id": "encoder.blocks.*.ff.wo.weight:wd:width",
@@ -783,8 +783,8 @@
    "axis": "depth",
    "engine": "-1/2",
    "blind": "0",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: encoder.final_norm eps depth -1/2 at init / 0 aligned"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: encoder.final_norm eps depth -1/2 at init / 0 aligned"
   },
   {
    "id": "encoder.final_norm.weight:wd:width",
@@ -919,8 +919,8 @@
    "axis": "width",
    "engine": "-1",
    "blind": "-1/2",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: q,k eps width -1 at init / -1/2 aligned"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: q,k eps width -1 at init / -1/2 aligned"
   },
   {
    "id": "decoder.blocks.*.self_attn.q.weight:eps:depth",
@@ -992,8 +992,8 @@
    "axis": "width",
    "engine": "-1",
    "blind": "-1/2",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: q,k eps width -1 at init / -1/2 aligned"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: q,k eps width -1 at init / -1/2 aligned"
   },
   {
    "id": "decoder.blocks.*.self_attn.k.weight:eps:depth",
@@ -1137,8 +1137,8 @@
    "axis": "width",
    "engine": "-1/2",
    "blind": "0",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open: position-bias eps width -1/2 at init / 0 aligned"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open: position-bias eps width -1/2 at init / 0 aligned"
   },
   {
    "id": "decoder.relative_attention_bias.weight:eps:depth",
@@ -1318,8 +1318,8 @@
    "axis": "width",
    "engine": "-1/2",
    "blind": "-1",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=0"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.q.weight:init_std:depth",
@@ -1337,8 +1337,8 @@
    "axis": "width",
    "engine": "-1",
    "blind": "-3/2",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=0"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.q.weight:lr:depth",
@@ -1374,8 +1374,8 @@
    "axis": "width",
    "engine": "1",
    "blind": "3/2",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=0"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.q.weight:wd:depth",
@@ -1393,8 +1393,8 @@
    "axis": "width",
    "engine": "-3/2",
    "blind": "-1",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=0"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.k.weight:init_std:depth",
@@ -1412,8 +1412,8 @@
    "axis": "width",
    "engine": "-2",
    "blind": "-3/2",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=0"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.k.weight:lr:depth",
@@ -1449,8 +1449,8 @@
    "axis": "width",
    "engine": "2",
    "blind": "3/2",
-   "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=0"
+   "status": "DIFF",
+   "blind_family_contains_engine": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.k.weight:wd:depth",

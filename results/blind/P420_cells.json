@@ -1,0 +1,1422 @@
+[
+ {
+  "case": "bert",
+  "id": "tok_emb.weight|init_std|width",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "logit slope -0.49 +- 0.01 at init in both; A/B trajectories agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "tok_emb.weight|lr|width",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "dlogit per unit step: A +0.96 +- 0.01, B -0.04 +- 0.01",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "tok_emb.weight|eps|width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "grad slope: A -0.00 +- 0.01, B -1.00 +- 0.01",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "tok_emb.weight|wd|width",
+  "engine": "0",
+  "blind": "1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories with wd=0.1 agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "pos_emb.weight|init_std|width",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "pos_emb.weight|lr|width",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "pos_emb.weight|eps|width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "grad slope: A -0.02 +- 0.01, B -1.02 +- 0.01",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "pos_emb.weight|wd|width",
+  "engine": "0",
+  "blind": "1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories with wd=0.1 agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "type_emb.weight|init_std|width",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "type_emb.weight|lr|width",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "type_emb.weight|eps|width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories with non-negligible eps agree to 2e-11 (control with wrong eps differs by 1e-2)",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "type_emb.weight|wd|width",
+  "engine": "0",
+  "blind": "1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories with wd=0.1 agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "head.norm.weight|init_std|width",
+  "engine": "-1",
+  "blind": "const",
+  "winner": "equivalent",
+  "confidence": "medium",
+  "measured": "A/B trajectories agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "head.norm.weight|lr|width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "head.norm.weight|eps|width",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "grad slope: A -0.98 +- 0.02, B +0.02 +- 0.02",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "head.norm.weight|wd|width",
+  "engine": "1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories with wd=0.1 agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "head.norm.bias|lr|width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "head.norm.bias|eps|width",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "grad slope: A -0.99 +- 0.03, B +0.01 +- 0.03",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "head.norm.bias|wd|width",
+  "engine": "1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A/B trajectories with wd=0.1 agree to 2e-11",
+  "class": "G1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn.q.weight|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "grad slope -1.24 +- 0.02 at init, -0.84 +- 0.05 after 16 steps (still drifting toward -0.75)",
+  "class": "B2"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn.q.bias|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "grad slope -1.21 +- 0.04 at init, -0.77 +- 0.09 after 16 steps",
+  "class": "B2"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn.k.weight|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "grad slope -1.25 +- 0.02 at init, -0.82 +- 0.06 after 16 steps",
+  "class": "B2"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn.k.bias|lr|width",
+  "engine": "none (no optimizer step: dead parameter)",
+  "blind": "-1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "|grad k.bias|/|grad q.bias| <= 1.2e-15",
+  "class": "EQ"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn.k.bias|lr|depth",
+  "engine": "none (no optimizer step: dead parameter)",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "|grad k.bias|/|grad q.bias| <= 1.2e-15",
+  "class": "EQ"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn.k.bias|eps|width",
+  "engine": "none (no optimizer step: dead parameter)",
+  "blind": "-3/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "|grad k.bias|/|grad q.bias| <= 1.2e-15",
+  "class": "EQ"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn.k.bias|eps|depth",
+  "engine": "none (no optimizer step: dead parameter)",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "|grad k.bias|/|grad q.bias| <= 1.2e-15",
+  "class": "EQ"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn.k.bias|wd|width",
+  "engine": "none (no optimizer step: dead parameter)",
+  "blind": "1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "|grad k.bias|/|grad q.bias| <= 1.2e-15",
+  "class": "EQ"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn.k.bias|wd|depth",
+  "engine": "none (no optimizer step: dead parameter)",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "|grad k.bias|/|grad q.bias| <= 1.2e-15",
+  "class": "EQ"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn_norm.weight|lr|depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "dlogit at fixed step: +1.02 +- 0.01 (init), +1.00 +- 0.01 (trained)",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn_norm.bias|lr|depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "dlogit at fixed step: +1.01 +- 0.01 (init), +0.93 +- 0.03 (trained)",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.attn_norm.bias|wd|depth",
+  "engine": "0",
+  "blind": "1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "post-LN bias magnitude after training: -1.02 +- 0.01 (ffn_norm.bias; follows from lr L^-1)",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.ffn.fc1.weight|eps|depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "grad slope -0.99 +- 0.01 (init), -1.01 +- 0.01 (trained) under A's fc2 init; -0.00 +- 0.02 under B's",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.ffn.fc1.bias|eps|depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "grad slope -0.96 +- 0.02 (init), -1.06 +- 0.02 (trained) under A's fc2 init",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.ffn.fc2.weight|init_std|depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "branch ratio per block: A -1.00 +- 0.00, B +0.00 +- 0.00 (confirms each scheme; criterion 3 decides)",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.ffn.fc2.weight|lr|depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "dlogit at fixed step: +1.00 +- 0.01 (init), +0.96 +- 0.01 (trained)",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.ffn.fc2.weight|wd|depth",
+  "engine": "0",
+  "blind": "1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "none (follows from init -1 and lr -1)",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.ffn.fc2.bias|lr|depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "dlogit at fixed step: +1.01 +- 0.01 (init), +0.93 +- 0.03 (trained)",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.ffn.fc2.bias|wd|depth",
+  "engine": "0",
+  "blind": "1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "|fc2.bias| after training: -1.02 +- 0.01 (follows from lr L^-1)",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.ffn_norm.weight|lr|depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "dlogit at fixed step: +1.01 +- 0.01 (init), +1.01 +- 0.01 (trained)",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.ffn_norm.bias|lr|depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "dlogit at fixed step: +1.01 +- 0.01 (init), +0.93 +- 0.03 (trained)",
+  "class": "B1"
+ },
+ {
+  "case": "bert",
+  "id": "blocks.*.ffn_norm.bias|wd|depth",
+  "engine": "0",
+  "blind": "1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "|ffn_norm.bias| after training: -1.02 +- 0.01 (follows from lr L^-1)",
+  "class": "B1"
+ },
+ {
+  "case": "gemma",
+  "id": "blocks.*.attn.q_proj.weight|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "q grad RMS slope -1.279 +- 0.010 at step 0; -0.78 +- 0.04 at step 10 (lr 2e-2); -0.95 +- 0.04 at step 12 (lr 3e-3, pre-asymptotic)",
+  "class": "B2"
+ },
+ {
+  "case": "gemma",
+  "id": "blocks.*.attn.k_proj.weight|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "k grad RMS slope -1.271 +- 0.011 at step 0; -0.78 +- 0.07 at step 10 (lr 2e-2); -0.97 +- 0.03 at step 12 (lr 3e-3, pre-asymptotic)",
+  "class": "B2"
+ },
+ {
+  "case": "llama_adafactor",
+  "id": "blocks.*.attn.q.weight|eps|width",
+  "engine": "-5/2",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "G^2 slope -2.50 +- 0.02 at init; -1.34 +- 0.05 (all n) / -1.49 +- 0.06 (n>=128) after 20 steps, -1.53 +- 0.10 with base std 0.02; drifts to about -0.8..-1.2 by 60 steps (not a clean plateau)",
+  "class": "B2"
+ },
+ {
+  "case": "llama_adafactor",
+  "id": "blocks.*.attn.k.weight|eps|width",
+  "engine": "-5/2",
+  "blind": "-3/2",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "G^2 slope -2.52 +- 0.02 at init; -1.35 +- 0.03 (all n) / -1.47 +- 0.05 (n>=128) after 20 steps, -1.48 +- 0.08 with base std 0.02; drifts to about -0.8..-1.2 by 60 steps (not a clean plateau)",
+  "class": "B2"
+ },
+ {
+  "case": "llama_soap_default",
+  "id": "blocks.*.attn.q.weight|eps|width",
+  "engine": "-1/4",
+  "blind": "1/4",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "init -0.231 +- 0.030; after 20 steps +0.351 +- 0.102",
+  "class": "B2"
+ },
+ {
+  "case": "llama_soap_default",
+  "id": "blocks.*.attn.k.weight|eps|width",
+  "engine": "-1/4",
+  "blind": "1/4",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "init -0.233 +- 0.032; after 20 steps +0.287 +- 0.140",
+  "class": "B2"
+ },
+ {
+  "case": "mamba",
+  "id": "blocks.*.mixer.dt_in.weight|eps|width",
+  "engine": "-2",
+  "blind": "-1",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "step 0: -1.95 +- 0.08; step 10: -1.13 +- 0.11",
+  "class": "B2"
+ },
+ {
+  "case": "mamba",
+  "id": "blocks.*.mixer.dt_proj.weight|eps|width",
+  "engine": "-2",
+  "blind": "-1",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "step 0: -1.94 +- 0.08; step 10: -1.13 +- 0.11",
+  "class": "B2"
+ },
+ {
+  "case": "mamba",
+  "id": "blocks.*.mixer.dt_proj.bias|eps|width",
+  "engine": "-2",
+  "blind": "-1",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "step 0: -2.00 +- 0.08; step 10: -1.22 +- 0.10",
+  "class": "B2"
+ },
+ {
+  "case": "mamba",
+  "id": "blocks.*.mixer.B_proj.weight|eps|width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "step 0: -0.99 +- 0.07; step 10: -0.00 +- 0.14",
+  "class": "B2"
+ },
+ {
+  "case": "mamba",
+  "id": "blocks.*.mixer.C_proj.weight|eps|width",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "step 0: -0.97 +- 0.06; step 10: -0.03 +- 0.14",
+  "class": "B2"
+ },
+ {
+  "case": "neox",
+  "id": "layers.*.attention.query.weight|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "neox",
+  "id": "layers.*.attention.query.bias|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "neox",
+  "id": "layers.*.attention.key.weight|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "neox",
+  "id": "layers.*.attention.key.bias|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.q.weight|eps|width",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "step 0: -1.45 +- 0.04; attention-relevant task: -0.97 +- 0.16 (step 40), -0.87 +- 0.26 (step 80); source's own-token task: -1.28 to -1.78, never reaches -1",
+  "class": "B2"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.k.weight|eps|width",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "k only in the 8-step own-token run: -1.45 +- 0.01 (step 0) to -1.32 +- 0.01 (step 7), tracking q; inconclusive on its own",
+  "class": "B2"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.s_q|eps|width",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "step 0: -1.44 +- 0.06; attention-relevant task: -1.00 +- 0.12 (step 20), -0.92 +- 0.18 (step 40); own-token task: -1.21 to -1.75",
+  "class": "B2"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.s_k|eps|width",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "identical to s_q in the 8-step run (-1.43 +- 0.04 at step 0, -1.30 +- 0.02 at step 7); not separately tracked in the long runs",
+  "class": "B2"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.s_q|width|invariant:eps_rel",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "as s_q eps",
+  "class": "B2"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.s_k|width|invariant:eps_rel",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "as s_k eps",
+  "class": "B2"
+ },
+ {
+  "case": "ngpt",
+  "id": "ALPHA_SCALE|value|depth",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B effective-alpha and logit trajectories differ by exactly 0.0 over 30 steps at L=2,4,8 (float64, eps and wd active)",
+  "class": "EQ"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.alpha_attn|lr|depth",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "trajectory difference 0.0",
+  "class": "EQ"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.alpha_attn|eps|depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "trajectory difference 0.0",
+  "class": "EQ"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.alpha_attn|wd|depth",
+  "engine": "1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "trajectory difference 0.0",
+  "class": "EQ"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.alpha_mlp|lr|depth",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "trajectory difference 0.0",
+  "class": "EQ"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.alpha_mlp|eps|depth",
+  "engine": "0",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "trajectory difference 0.0",
+  "class": "EQ"
+ },
+ {
+  "case": "ngpt",
+  "id": "blocks.*.alpha_mlp|wd|depth",
+  "engine": "1",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "trajectory difference 0.0",
+  "class": "EQ"
+ },
+ {
+  "case": "ngpt",
+  "id": "s_z|eps|width",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "grad slope -0.47 +- 0.05 at step 0, then -0.06 +- 0.01 (step 1) and 0.00 +- 0.01 from step 2 to 80, in both tasks",
+  "class": "B2"
+ },
+ {
+  "case": "ngpt",
+  "id": "s_z|width|invariant:eps_rel",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "as s_z eps",
+  "class": "B2"
+ },
+ {
+  "case": "qwen",
+  "id": "blocks.*.attn.q_norm.weight|eps|width",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "step 0: -0.53 +- 0.05; step 32: -0.20 +- 0.05; step 64: -0.05 +- 0.06; step 128: -0.17 +- 0.06 (step 200: -0.53 +- 0.11, confounded by width-dependent loss convergence)",
+  "class": "B2"
+ },
+ {
+  "case": "qwen",
+  "id": "blocks.*.attn.k_norm.weight|eps|width",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "step 0: -0.53 +- 0.04; step 32: -0.22 +- 0.04; step 64: -0.00 +- 0.06; step 128: -0.07 +- 0.06 (step 200: -0.47 +- 0.10, confounded by width-dependent loss convergence)",
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "shared.weight:init_std:width",
+  "engine": "0",
+  "blind": "-1/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "source-init own-token logit slope 0.500 +- 0.011; A vs B logits agree to 4e-16 over 10 AdamW steps",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "shared.weight:lr:width",
+  "engine": "0",
+  "blind": "-1/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories identical to 4e-16 (control with crossed eps/wd differs 2.6e-2)",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "shared.weight:eps:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "grad slope A gauge -0.491 +- 0.006 init, -0.576 +- 0.023 trained; B gauge -0.991 +- 0.006, -1.076 +- 0.023",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "shared.weight:wd:width",
+  "engine": "0",
+  "blind": "1/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories with wd active identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.final_norm.weight:init_std:width",
+  "engine": "-1/2",
+  "blind": "const",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B logits agree to 4e-16 at init and through training",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.final_norm.weight:lr:width",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.final_norm.weight:eps:width",
+  "engine": "-1/2",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "grad slope A gauge -0.958 +- 0.017 init, -1.026 +- 0.016 trained; B gauge -0.458 +- 0.017, -0.526 +- 0.016",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.final_norm.weight:wd:width",
+  "engine": "1/2",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories with wd active identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.o.weight:init_std:width",
+  "engine": "-1/2",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B logits agree to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.o.weight:lr:width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.o.weight:eps:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "grad slope A gauge -0.485 +- 0.020 init, -0.529 +- 0.029 trained; B gauge -0.985 +- 0.020, -1.029 +- 0.029",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.o.weight:wd:width",
+  "engine": "1",
+  "blind": "3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories with wd active identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.ff.wo.weight:init_std:width",
+  "engine": "-1/2",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B logits agree to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.ff.wo.weight:lr:width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.ff.wo.weight:eps:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "grad slope A gauge -0.506 +- 0.016 init, -0.536 +- 0.025 trained; B gauge -1.006 +- 0.016, -1.036 +- 0.025",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.ff.wo.weight:wd:width",
+  "engine": "1",
+  "blind": "3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories with wd active identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.self_attn.o.weight:init_std:width",
+  "engine": "-1/2",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B logits agree to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.self_attn.o.weight:lr:width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.self_attn.o.weight:eps:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "grad slope A gauge -0.503 +- 0.011 init, -0.514 +- 0.024 trained; B gauge -1.003 +- 0.011, -1.014 +- 0.024",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.self_attn.o.weight:wd:width",
+  "engine": "1",
+  "blind": "3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories with wd active identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn.o.weight:init_std:width",
+  "engine": "-1/2",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B logits agree to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn.o.weight:lr:width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn.o.weight:eps:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "grad slope A gauge -0.494 +- 0.014 init, -0.522 +- 0.026 trained; B gauge -0.994 +- 0.014, -1.022 +- 0.026",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn.o.weight:wd:width",
+  "engine": "1",
+  "blind": "3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories with wd active identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.ff.wo.weight:init_std:width",
+  "engine": "-1/2",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B logits agree to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.ff.wo.weight:lr:width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.ff.wo.weight:eps:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "grad slope A gauge -0.487 +- 0.009 init, -0.506 +- 0.025 trained; B gauge -0.987 +- 0.009, -1.006 +- 0.025",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.ff.wo.weight:wd:width",
+  "engine": "1",
+  "blind": "3/2",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "A vs B trajectories with wd active identical to 4e-16",
+  "class": "G1"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn_norm.weight:eps:width",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "-1.42 +- 0.04 at init, drifting to -1.31 +- 0.04 (t=3), -1.22 +- 0.13 (t=10), -1.15 +- 0.16 (t=20)",
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn.q.weight:eps:width",
+  "engine": "-3/2",
+  "blind": "-1/2",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "a=1/2: -0.89 +- 0.04 init -> -0.64 +- 0.15 at t=20; a=0: -1.39 +- 0.04 init -> -1.14 +- 0.15 at t=20",
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.relative_attention_bias.weight:eps:depth",
+  "engine": "-3/2",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "low",
+  "measured": "init -0.99 +- 0.10 (L>=4), -0.74 +- 0.06 (all L); after training -0.63 to -0.83 (+- 0.05 to 0.37)",
+  "class": "B3"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.relative_attention_bias.weight:eps:depth",
+  "engine": "-1",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "init -0.36 +- 0.07; after training -0.11 +- 0.08 (t=3), -0.29 +- 0.18 (t=10), -0.06 +- 0.32 (t=20)",
+  "class": "B3"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn_norm.weight:eps:depth",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.q.weight:eps:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.q.weight:eps:depth",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.k.weight:eps:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.k.weight:eps:depth",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.v.weight:eps:depth",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.relative_attention_bias.weight:eps:width",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.o.weight:eps:depth",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.ff_norm.weight:eps:depth",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.ff.wi.weight:eps:depth",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.ff.wo.weight:eps:depth",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.final_norm.weight:eps:depth",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.self_attn.q.weight:eps:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.self_attn.k.weight:eps:width",
+  "engine": "-1",
+  "blind": "-1/2",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.relative_attention_bias.weight:eps:width",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn.q.weight:init_std:width",
+  "engine": "-1/2",
+  "blind": "-1",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn.q.weight:lr:width",
+  "engine": "-1",
+  "blind": "-3/2",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn.q.weight:wd:width",
+  "engine": "1",
+  "blind": "3/2",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn.k.weight:init_std:width",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn.k.weight:lr:width",
+  "engine": "-2",
+  "blind": "-3/2",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "decoder.blocks.*.cross_attn.k.weight:wd:width",
+  "engine": "2",
+  "blind": "3/2",
+  "winner": "unrefereed",
+  "confidence": null,
+  "measured": null,
+  "class": "B2"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.q.weight|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "init -1.235 +- 0.036 (A); steps 1-8 -0.97 to -1.12 +- 0.06, relative to v.weight +0.00 to +0.14 +- 0.05 (between A and B, pre-asymptotic)",
+  "class": "B2"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.q.bias|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "init -1.235 +- 0.036; steps 1-8 -0.97 to -1.13 +- 0.06 (identical to q.weight)",
+  "class": "B2"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.k.weight|eps|width",
+  "engine": "-5/4",
+  "blind": "-3/4",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "init -1.240 +- 0.037; steps 1-8 -1.02 to -1.16 +- 0.06, relative to v.weight -0.03 to +0.09 +- 0.05",
+  "class": "B2"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.k.bias|lr|width",
+  "engine": "n/a (no step: dead parameter)",
+  "blind": "-1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "max RMS grad 1.8e-8 (float noise) vs 1e-3 to 1e-2 for q.bias",
+  "class": "EQ"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.k.bias|lr|depth",
+  "engine": "n/a (no step: dead parameter)",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "none (width run: grad is float noise)",
+  "class": "EQ"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.k.bias|lr|experts",
+  "engine": "n/a (no step: dead parameter)",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "none (width run: grad is float noise)",
+  "class": "EQ"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.k.bias|eps|width",
+  "engine": "n/a (no step: dead parameter)",
+  "blind": "-3/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "max RMS grad 1.8e-8 (float noise)",
+  "class": "EQ"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.k.bias|eps|depth",
+  "engine": "n/a (no step: dead parameter)",
+  "blind": "-1",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "none (width run: grad is float noise)",
+  "class": "EQ"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.k.bias|eps|experts",
+  "engine": "n/a (no step: dead parameter)",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "none (width run: grad is float noise)",
+  "class": "EQ"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.k.bias|wd|width",
+  "engine": "n/a (no step: dead parameter)",
+  "blind": "1/4",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "none (width run: grad is float noise)",
+  "class": "EQ"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.k.bias|wd|depth",
+  "engine": "n/a (no step: dead parameter)",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "none (width run: grad is float noise)",
+  "class": "EQ"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.attn.k.bias|wd|experts",
+  "engine": "n/a (no step: dead parameter)",
+  "blind": "0",
+  "winner": "equivalent",
+  "confidence": "high",
+  "measured": "none (width run: grad is float noise)",
+  "class": "EQ"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.moe.router.weight|eps|width",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "convention",
+  "confidence": "medium",
+  "measured": "init -0.412 +- 0.077 (A); steps 1-8 -0.10 to -0.40 +- 0.12-0.16, relative to v.weight +0.78 to +1.02 +- 0.10-0.13 (B predicts +1)",
+  "class": "B2"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.moe.router.weight|eps|experts",
+  "engine": "-1/2",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-0.463 +- 0.033 (t=1000, N=4..512); -0.45 to -0.48 at t=1..100; large-batch check -0.50 +- 0.04",
+  "class": "W"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.moe.up|eps|experts",
+  "engine": "-1/2",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-0.543 +- 0.020 (t=1000, N=4..512); -0.50 to -0.53 at t=1..100; large-batch check -0.58 +- 0.03",
+  "class": "W"
+ },
+ {
+  "case": "vitmoe",
+  "id": "blocks.*.moe.down|eps|experts",
+  "engine": "-1/2",
+  "blind": "-1",
+  "winner": "engine",
+  "confidence": "medium",
+  "measured": "-0.553 +- 0.019 (t=1000, N=4..512); -0.49 to -0.53 at t=1..100; large-batch check -0.62 +- 0.03",
+  "class": "W"
+ }
+]
