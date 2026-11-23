@@ -1467,7 +1467,7 @@ private theorem reverseBatch_good (u : Routine 0 V 0 B) (o : Outputs 0 V 0 B)
     avg_good (subst_good A hA (o i) (smooth_row_kernels_pl (o i) (ho i)))
 
 /-- The unrolling appends one gradient and updates with the extended history. -/
-private theorem assignments_succ_eq (u : Routine 0 V 0 B) (o : Outputs 0 V 0 B) (t : ℕ) :
+theorem assignments_succ_eq (u : Routine 0 V 0 B) (o : Outputs 0 V 0 B) (t : ℕ) :
     assignments u o (t+1) =
       let A := (assignments u o t).1
       let gs := Fin.snoc (α := fun _ => Fields 0 V 0) (assignments u o t).2 (reverseBatch u o t A)
@@ -1621,7 +1621,7 @@ theorem adam_initial_nonzero (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β�
   exact ⟨0, by simpa only [hfirst t] using hx⟩
 
 /-- A kernel with only the anchor slot needs no averaging. -/
-private theorem population_outer_zero (μ : Measure (Seed V)) [IsProbabilityMeasure μ]
+theorem population_outer_zero (μ : Measure (Seed V)) [IsProbabilityMeasure μ]
     (f : (Fin 1 → Fin D → ℝ) → ℝ) (es : Fin D → Row 0 V 0) (x : Seed V) :
     population μ (.outer (r := 0) f es) x = f (fun _ j => population μ (es j) x) := by
   have h (y : Fin 0 → Seed V) (a : Fin 1) : Fin.cases x y a = x := by
@@ -1629,18 +1629,18 @@ private theorem population_outer_zero (μ : Measure (Seed V)) [IsProbabilityMeas
   simp only [population, h, integral_const, probReal_univ, one_smul]
 
 /-- Without inner slots, reverse mode multiplies the cotangent by the coordinate partial. -/
-private theorem population_point_adjoint (μ : Measure (Seed V)) [IsProbabilityMeasure μ]
+theorem population_point_adjoint (μ : Measure (Seed V)) [IsProbabilityMeasure μ]
     (f : (Fin 1 → Fin D → ℝ) → ℝ) (es : Fin D → Row 0 V 0) (bar : Row 0 V 0)
     (j : Fin D) (x : Seed V) :
     population μ (outerAdjoint f es bar j) x =
       population μ bar x * slotPartial f 0 j (fun _ l => population μ (es l) x) := by
   simp only [outerAdjoint, population_outer_zero, Fin.sum_univ_one, Equiv.swap_self,
-    Equiv.refl_apply, Fin.snoc_last, Fin.snoc_castSucc]
-  exact Finset.sum_eq_single_of_mem (0 : Fin 1) (Finset.mem_univ _)
-    (fun b _ hb => absurd (Subsingleton.elim b 0) hb)
+    Equiv.refl_apply, Fin.snoc_last, Fin.snoc_castSucc] <;>
+    exact Finset.sum_eq_single_of_mem (0 : Fin 1) (Finset.mem_univ _)
+      (fun b _ hb => absurd (Subsingleton.elim b 0) hb)
 
 /-- Reading an anchor coordinate composes the slot and coordinate projections. -/
-private theorem hasFDerivAt_point_coord (i : Fin D) (z : Fin 1 → Fin D → ℝ) :
+theorem hasFDerivAt_point_coord (i : Fin D) (z : Fin 1 → Fin D → ℝ) :
     HasFDerivAt (𝕜 := ℝ) (fun w : Fin 1 → Fin D → ℝ => w 0 i)
       ((ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin D => ℝ) i).comp
         (ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin 1 => Fin D → ℝ) (0 : Fin 1))) z :=
@@ -1656,7 +1656,7 @@ private theorem slotPartial_point_coord (i j : Fin D) (z : Fin 1 → Fin D → �
   simp
 
 /-- Each factor of the readout product supplies the derivative in the other factor. -/
-private theorem slotPartial_point_mul (j : Fin 2) (z : Fin 1 → Fin 2 → ℝ) :
+theorem slotPartial_point_mul (j : Fin 2) (z : Fin 1 → Fin 2 → ℝ) :
     slotPartial (fun w => w 0 0 * w 0 1) 0 j z =
       z 0 0 * (if 1 = j then 1 else 0) + z 0 1 * (if 0 = j then 1 else 0) := by
   have h : fderiv ℝ (fun w : Fin 1 → Fin 2 → ℝ => w 0 0 * w 0 1) z = _ :=
@@ -1734,13 +1734,5 @@ theorem linear_adam_history (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β�
   filter_upwards [hmove v.rev] with x hx
   rw [hhist₁, hhist₀, hgrad 1 A v x, hgrad 0 Fields.init v x]
   exact hx
-
-/- [TP4b:1422], “the pseudo-Lipschitz conditions can likely be relaxed to allow $\phi=\relu$ and $Q^l_t=\sgn$”.
-   The conjecture concerns §2.8. This boundary for the analogous PL-readout extension uses smooth tanh,
-   squared loss at zero target, iid Gaussian μP weights, unit learning rate and a single sign step. -/
-/-- The executed one-step PL test has no deterministic limit under the iid network law [TP4b:1419-1425]. -/
-theorem sign_degenerate_readout (a : ℝ) :
-    ¬ CvP (fun n => GenX.netLawD 2 n) (fun _ x => AdamMlp.eps0Avg (AdamMlp.eps0Cfg 1 0 0 0) x) a :=
-  AdamMlp.eps0_no_limit_netLaw (by norm_num) (by norm_num) (by norm_num) a
 
 end TensorEngine.Programs.Mu

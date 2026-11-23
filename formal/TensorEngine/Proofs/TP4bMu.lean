@@ -9,6 +9,10 @@ theorem shallow_mu_limit_identity_holds : shallow_mu_limit_identity.{w} := by
   intro d B D T φ hφ ξ u hu q hq
   exact Programs.Mu.shallow_mu_limit.{w} φ hφ ξ u hu q hq
 
+theorem shallow_mu_recursion_identity_holds : shallow_mu_recursion_identity := by
+  intro d B D T u hu φ hφ ξ t test C f L p hf
+  exact Programs.Mu.shallow_mu_recursion u hu φ hφ ξ t test C hf
+
 theorem mlp_mu_limit_identity_holds : mlp_mu_limit_identity.{w} := by
   intro H d B D T φ hφ ξ u hu q hq
   exact Programs.Mu.mlp_mu_limit.{w} φ hφ ξ u hu q hq
@@ -51,19 +55,12 @@ theorem history_mu_limit_complete_identity_holds : history_mu_limit_complete_ide
   intro V B D T u o ho hε hc q hq f L p hf
   exact Programs.Mu.history_mu_limit_complete u o ho hε hc q hq f L p hf
 
-theorem nondegenerate_history_mu_limit_identity_holds : nondegenerate_history_mu_limit_identity := by
-  intro M V B D T u o ho q C δ keep hr hm f L p hf
-  exact Programs.Mu.nondegenerate_history_mu_limit u o ho q C δ keep hr hm f L p hf
-
 theorem adam_eps0_shallow_predictions_identity_holds : adam_eps0_shallow_predictions_identity.{w} := by
   intro B d D T c he h₂ h₂' φ hφ ξ error herr t test u o q h₀ Ω _ ν X hX
   exact Programs.Mu.adam_eps0_shallow_predictions c he h₂ h₂' φ hφ ξ error herr t test h₀ X hX
 
 theorem adam_eps0_two_step_counterexample_identity_holds : adam_eps0_two_step_counterexample_identity :=
   Programs.Mu.EpsZeroFrontier.adam_eps0_two_step_counterexample
-
-theorem sign_degenerate_readout_identity_holds : sign_degenerate_readout_identity :=
-  Programs.Mu.sign_degenerate_readout
 
 theorem relu_positive_product_counterexample_identity_holds :
     relu_positive_product_counterexample_identity :=

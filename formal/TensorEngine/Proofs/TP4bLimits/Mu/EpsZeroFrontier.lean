@@ -1387,54 +1387,5 @@ theorem adam_eps0_two_step_counterexample :
   exact ⟨(first_trained_ae exampleCfg rfl hη h₁'.ne h₂'.ne).mono (fun _ hω => hω.2),
     h.1, h.2, second_trained_not_in_probability exampleCfg rfl hη h₁ h₁' h₂ h₂'⟩
 
-/-- Adjoint reuse transfers the pairing with a sparse mask into a fourth-moment lower bound. -/
-theorem sparse_adjoint_fourth {n : ℕ} (W : Fin n → Fin n → ℝ) (A : Finset (Fin n)) (h : Fin n → ℝ) :
-    ((∑ j, Ops.linearT 1 W (fun i => if i ∈ A then 1 else 0) j * h j) / n)^4 ≤
-      ((A.card : ℝ) / n)^3 * ((∑ i, (Ops.linear 1 W h i)^4) / n) := by
-  classical
-  let v := Ops.linear 1 W h
-  have adj : (∑ j, Ops.linearT 1 W (fun i => if i ∈ A then 1 else 0) j * h j) = ∑ i ∈ A, v i := by
-    have ht (j : Fin n) : Ops.linearT 1 W (fun i => if i ∈ A then 1 else 0) j =
-        ∑ i ∈ A, W i j := by
-      simp [Ops.linearT_apply, ite_mul, Finset.sum_ite_mem_eq]
-    simp only [ht, Finset.sum_mul]
-    rw [Finset.sum_comm]
-    simp [v, Ops.linear_apply]
-  have cs₁ := sq_sum_le_card_mul_sum_sq (s := A) (f := v)
-  have cs₂ := sq_sum_le_card_mul_sum_sq (s := A) (f := fun i => (v i)^2)
-  have hfour : (∑ i ∈ A, v i)^4 ≤ (A.card : ℝ)^3 * ∑ i, (v i)^4 := calc
-    (∑ i ∈ A, v i)^4 = ((∑ i ∈ A, v i)^2)^2 := by ring
-    _ ≤ ((A.card : ℝ) * ∑ i ∈ A, (v i)^2)^2 := pow_le_pow_left₀ (sq_nonneg _) cs₁ 2
-    _ = (A.card : ℝ)^2 * (∑ i ∈ A, (v i)^2)^2 := mul_pow _ _ _
-    _ ≤ (A.card : ℝ)^2 * ((A.card : ℝ) * ∑ i ∈ A, ((v i)^2)^2) :=
-      mul_le_mul_of_nonneg_left cs₂ (sq_nonneg _)
-    _ ≤ (A.card : ℝ)^3 * ∑ i, (v i)^4 := by
-      have hsub := Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ A)
-        (f := fun i => (v i)^4) (fun i _ _ => by positivity)
-      simp only [← pow_mul]
-      calc
-        _ = (A.card : ℝ)^3 * ∑ i ∈ A, (v i)^4 := by ring
-        _ ≤ _ := mul_le_mul_of_nonneg_left hsub (by positivity)
-  rw [adj, div_pow, div_pow]
-  change _ ≤ ((A.card : ℝ)^3 / (n : ℝ)^3) * ((∑ i, (v i)^4) / n)
-  rw [div_mul_div_comm, ← pow_succ]
-  exact div_le_div_of_nonneg_right hfour (by positivity)
-
 end EpsZeroFrontier
 end TensorEngine.Programs.Mu
-
-#print axioms TensorEngine.Programs.Mu.adam_eps0_shallow_predictions
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.adam_two
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.nested_primitive_law
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.first_trained_ae
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.initial_gradients_ae
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.first_trained_clt
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.example_smooth
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.eps0_not_regularQ
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.relative_first_error
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.second_tracks_branch
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.second_trained_law
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.second_trained_not_in_probability
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.branch_mass
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.adam_eps0_two_step_counterexample
-#print axioms TensorEngine.Programs.Mu.EpsZeroFrontier.sparse_adjoint_fourth

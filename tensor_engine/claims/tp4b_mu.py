@@ -5,8 +5,8 @@ from .core import Claim, claim_exports
 AREA = "TP4bMu"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.TP4bLimits.Mu.EpsZeroFrontier",
-    "TensorEngine.Proofs.TP4bLimits.Mu.Innovation",
     "TensorEngine.Proofs.TP4bLimits.Mu.Representation",
+    "TensorEngine.Proofs.TP4bLimits.Mu.ShallowRecursion",
 )
 LEAN_OPENS = (
     "MeasureTheory Filter Topology",
@@ -16,7 +16,12 @@ LEAN_OPENS = (
     "TensorEngine.Limits (PseudoLipschitz)",
 )
 LEAN_UNIVERSES = ("w",)
-EXTRA_THEOREMS = ()
+AXIOM_IMPORTS = ("TensorEngine.Proofs.TP4bLimits.Mu.Innovation",)
+EXTRA_THEOREMS = (
+    "Programs.Mu.nondegenerate_history_mu_limit",
+    "Programs.Mu.shallow_stationary_step",
+    "Programs.Mu.squared_shallow_firstGradient",
+)
 
 _NO_RULE = "No rule consumes this claim"
 _MLP = ("For a scalar-output Gaussian μP MLP with H+1 hidden layers and a finite training batch, assume a "
@@ -44,7 +49,8 @@ SHALLOW_MU_LIMIT = Claim(
                "activation with pseudo-Lipschitz derivative, pseudo-Lipschitz errors and pseudo-Lipschitz "
                "time- and parameter-specific entrywise Q on full gradient histories. " + _READOUT +
                "With Gaussian initialization the convergence holds in probability and a.s. on the given space. "
-               "TP4b Thms 2.5.2 and 2.5.3 [TP4b:949-975,981-1000]."),
+               "For prediction rows, shallow_mu_recursion identifies this ket with TP4b Thms 2.5.2 "
+               "and 2.5.3 [TP4b:949-975,981-1000]."),
     terms=(),
     lean_identity="""
 ∀ {d B D T : ℕ} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
@@ -53,12 +59,35 @@ SHALLOW_MU_LIMIT = Claim(
 """,
 )
 
+SHALLOW_MU_RECURSION = Claim(
+    name="shallow_mu_recursion",
+    used_by=_NO_RULE,
+    statement=("With one Gaussian hidden layer, the ket expectation of every exact encoding of selected "
+               "prediction rows equals the joint test expectation under TP4b's explicit u,v recursion "
+               "(Thms 2.5.2–2.5.3 [TP4b:949-975,981-1000]). shallow_stationary_step recovers the "
+               "memoryless updates. Coordinate tests give held-out predictions. "
+               "The errors and history maps are pseudo-Lipschitz and the activation has a pseudo-Lipschitz "
+               "derivative. The particle expectation obeys the same equations for ε-free Adam where "
+               "the first-gradient hypothesis gives convergence."),
+    terms=(),
+    lean_identity="""
+∀ {d B D T : ℕ} (u : Routine 0 (d+1) 0 B) (hu : u.Regular) (φ : ℝ → ℝ)
+  (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ) (t : Fin D → Fin (T+1))
+  (test : Fin D → Fin d → ℝ)
+  (C : Encoding (selected u (fun b => mlpOutput 0 φ (ξ b)) (fun j => (t j, mlpOutput 0 φ (test j)))))
+  {f : (Fin D → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p),
+  C.limit f Fin.elim0 = ∫ x, f (fun j =>
+    shallowContribution φ (shallowRecursion u φ ξ (t j).val).1 (test j) x) ∂stdPi (d+1)
+""",
+)
+
 MLP_MU_LIMIT = Claim(
     name="mlp_mu_limit",
     used_by=_NO_RULE,
     statement=(_MLP + _READOUT + "Both convergence in probability and a.s. on the given space hold, with a "
-               "common a.s. event for all tests of that selection. This is the scalar-output Gaussian "
-               "MLP form of TP4b Thms 2.7.1 and 2.7.3 [TP4b:1254-1301,1324-1358]."),
+               "common a.s. event for all tests of that selection. At depths above one the equality of "
+               "this compiled-program ket with the operator recursion of TP4b Thms 2.7.1 and 2.7.3 "
+               "[TP4b:1254-1301,1324-1358] is open."),
     terms=(),
     lean_identity="""
 ∀ {H d B D T : ℕ} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
@@ -120,7 +149,8 @@ ARCHITECTURE_MU_LIMIT = Claim(
     statement=("Gaussian μP for representable outputs, with differentiable kernels and jointly pseudo-Lipschitz "
                "slot partials, pseudo-Lipschitz errors and pseudo-Lipschitz time- and parameter-specific Q "
                "on full gradient histories. The scalar update uses the error-contracted derivative, correcting "
-               "TP4b Thms 2.9.25 and 2.9.30 [TP4b:2198-2252,2284-2327]. " + _READOUT + _MODES),
+               "TP4b Thms 2.9.25 and 2.9.30 [TP4b:2198-2252,2284-2327]. Identification with their "
+               "general operator recursion is open. " + _READOUT + _MODES),
     terms=(),
     lean_identity="""
 ∀ {M V S B D T : ℕ} (u : Routine M V S B) (hu : u.Regular)
@@ -132,7 +162,9 @@ ARCHITECTURE_MU_LIMIT = Claim(
 PRIMITIVE_ARCHITECTURE_MU_LIMIT = Claim(
     name="primitive_architecture_mu_limit",
     used_by=_NO_RULE,
-    statement=("For a fixed smooth prefix of a primitive NE⊗OR⊤ program, choose finitely many input and output "
+    statement=("Assume a primitive NE⊗OR⊤ prefix has differentiable kernels with jointly pseudo-Lipschitz "
+               "partials, including in the input ξ before it is fixed, an extra restriction beyond TP4b "
+               "Assumption 2.9.17 [TP4b:1997]. Choose finitely many input and output "
                "slot pairs with shared parameters. At every width and every physical weight assignment the "
                "represented logits equal the program's averages at the chosen slots. For pseudo-Lipschitz "
                "errors and entrywise Q on full gradient histories, the resulting training obeys "
@@ -197,15 +229,16 @@ RANDOM_SCALAR_MU_LIMIT_IN_PROBABILITY = Claim(
 
 SHIPPED_ADAM_MU_LIMIT = Claim(
     name="shipped_adam_mu_limit",
-    used_by=("Validation of the Adam μP rules in `adam_mlp_t_steps_limit` for the stated gauge and "
-             "the shipped `EngineOptimizer` entrywise Adam direction (`calculus.Elementwise`)"),
+    used_by=("Forward matrix products use Ops.linear/linearT. Gradients use Lean deriv. "
+             "adam_run_matches identifies the AdamMlp run at two hidden layers and B = 1 on x0. "
+             "Other depths and batches share the entrywise AdamMlp.adS formula."),
     statement=("For a finite-batch Gaussian μP MLP of any finite hidden depth with differentiable activation "
                "and pseudo-Lipschitz derivative and errors, use the bias-corrected Adam direction with fixed "
                "0 ≤ β₁, β₂ < 1 and ε > 0 outside the square root. At every finite horizon, the ket limits of "
                "all pseudo-Lipschitz tests on any finite regular row selection hold in probability and a.s. "
-               "on the given space. The finite two-hidden-layer execution bridge is `adam_run_matches` "
-               "with the correct activation derivative. This specializes TP4b Thm 2.7.3 "
-               "[TP4b:1324-1358] to the engine's damping convention."),
+               "on the given space. TP4b footnote [TP4b:480] excludes this denominator on smoothness "
+               "grounds. shipped_adam_regular proves the history map satisfies the printed "
+               "pseudo-Lipschitz Assumption 2.3.2 [TP4b:678]."),
     terms=(),
     lean_identity="""
 ∀ {H d B D T : ℕ} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
@@ -255,31 +288,6 @@ HISTORY_MU_LIMIT_COMPLETE = Claim(
 """,
 )
 
-NONDEGENERATE_HISTORY_MU_LIMIT = Claim(
-    name="nondegenerate_history_mu_limit",
-    used_by=_NO_RULE,
-    statement=("For a scalar-parameter-free μP architecture with smooth training outputs, a finite row "
-               "selection through T and a supplied exact raw encoding with Borel kernels, assume a regular "
-               "Gaussian replay: retained population squared pivots strictly clear a positive floor, deleted "
-               "finite pivots vanish when prior retained pivots clear the floor, and the replay kernels are "
-               "polynomially bounded and continuous almost everywhere at their population slots. Each fixed "
-               "joint pseudo-Lipschitz test, of any degree, converges completely under the Gaussian primitive "
-               "law to the replay population expectation. Conditional ε = 0 extension [TP4b:1419-1425]."),
-    terms=(),
-    lean_identity="""
-∀ {M V B D T : ℕ} (u : Routine M V 0 B) (o : Outputs M V 0 B)
-  (ho : ∀ b, (o b).kernels SmoothKernel) (q : Selection M V 0 T D)
-  (C : RawEncoding (selected u o q)) (δ : ℝ) (keep : Fin C.length → Bool)
-  (hr : C.toOuterTrace.RegularReplay δ keep)
-  (hm : ∀ k : Fin C.length, Measurable (fun z : Slots k (C.order k) => C.kernel k z.1 z.2))
-  (f : (Fin D → ℝ) → ℝ) (L : ℝ) (p : ℕ) (hf : PseudoLipschitz f L p),
-  Rate.CvI Rate.SummableRate (fun n => primitiveLaw M V n)
-    (fun _ x => empirical u o q f Fin.elim0 x)
-    (∫ x, f (fun j => population (stdPi C.length) (C.toOuterTrace.reads δ keep (C.slot j)) x)
-      ∂stdPi C.length)
-""",
-)
-
 ADAM_EPS0_SHALLOW_PREDICTIONS = Claim(
     name="adam_eps0_shallow_predictions",
     used_by=_NO_RULE,
@@ -311,10 +319,12 @@ ADAM_EPS0_TWO_STEP_COUNTEREXAMPLE = Claim(
     name="adam_eps0_two_step_counterexample",
     used_by=_NO_RULE,
     statement=("Counterexample to the unconditional ε = 0 extension of TP4b's μ-limit. TP4b's printed theorems "
-               "assume Assumption 2.3.2 [TP4b:678-691]: “φ′, ε_t and Q^l_t (all l,t) are pseudo-Lipschitz”, "
-               "satisfied by “SGD and Adam with ε>0” (`docs/papers/tp4b.md`). Take one Gaussian μP softplus "
-               "neuron with unit input, both columns trained by bias-corrected Adam with ε = 0, β₁ = β₂ = 1/2 "
-               "and η = 1 on the smooth fixed quartic loss w⁴/4 − m w³/3, m the first-branch mean. On one "
+               "require pseudo-Lipschitz activation derivatives, errors and update maps at all layers and "
+               "times [TP4b:678]. The Adam example at [TP4b:688] specifies positive damping in eqn:Qexample. "
+               "Take a Gaussian μP MLP with one softplus hidden layer and scalar input 1. Train both columns "
+               "by bias-corrected Adam with ε = 0, β₁ = β₂ = 1/2 and η = 1 on the smooth fixed quartic "
+               "loss w⁴/4 − m w³/3, with m the first-branch mean. The limiting error vanishes at both "
+               "t = 0 and t = 1 by construction. On one "
                "nested iid Gaussian sample for all widths the first trained logit converges a.s. to m. The "
                "second converges in distribution to a two-point law with distinct atoms, selected by the sign "
                "of a nondegenerate centered Gaussian, and converges in probability to no random variable."),
@@ -330,21 +340,6 @@ ADAM_EPS0_TWO_STEP_COUNTEREXAMPLE = Claim(
     (EpsZeroFrontier.fluctuationLaw 1) ∧
   ∀ L : (ℕ → Seed 2) → ℝ, ¬ TendstoInMeasure EpsZeroFrontier.nestedLaw
     (EpsZeroFrontier.prediction EpsZeroFrontier.exampleCfg 2) atTop L
-""",
-)
-
-SIGN_DEGENERATE_READOUT = Claim(
-    name="sign_degenerate_readout",
-    used_by=_NO_RULE,
-    statement=("In the iid Gaussian two-hidden-layer μP tanh MLP with zero-target squared loss, unit rate "
-               "and one sign step (β₁ = β₂ = ε = 0), the mean of (v₀−v₁) tanh(h²₀) has no deterministic "
-               "limit in probability. This rules out a blanket deterministic extension of the empirical "
-               "pseudo-Lipschitz readout law to sign updates. TP4b Rem. 2.8.4 [TP4b:1419-1425] conjectures "
-               "a relaxation for the separate §2.8 classification results."),
-    terms=(),
-    lean_identity="""
-∀ a : ℝ,
-  ¬ Programs.CvP (fun n => GenX.netLawD 2 n) (fun _ x => AdamMlp.eps0Avg (AdamMlp.eps0Cfg 1 0 0 0) x) a
 """,
 )
 
@@ -380,12 +375,12 @@ SCALAR_READOUT_GRADIENT = Claim(
 )
 
 CLAIMS = (
-    SHALLOW_MU_LIMIT, MLP_MU_LIMIT, MLP_TEST_PREDICTIONS, PREDICTION_TRAJECTORY_AE,
+    SHALLOW_MU_LIMIT, SHALLOW_MU_RECURSION, MLP_MU_LIMIT, MLP_TEST_PREDICTIONS, PREDICTION_TRAJECTORY_AE,
     ARCHITECTURE_MU_LIMIT, PRIMITIVE_ARCHITECTURE_MU_LIMIT,
     RANDOM_SCALAR_MU_LIMIT, RANDOM_SCALAR_MU_LIMIT_IN_PROBABILITY, SHIPPED_ADAM_MU_LIMIT,
-    HISTORY_MU_LIMIT, HISTORY_MU_LIMIT_COMPLETE, NONDEGENERATE_HISTORY_MU_LIMIT,
+    HISTORY_MU_LIMIT, HISTORY_MU_LIMIT_COMPLETE,
     ADAM_EPS0_SHALLOW_PREDICTIONS, ADAM_EPS0_TWO_STEP_COUNTEREXAMPLE,
-    SIGN_DEGENERATE_READOUT, RELU_POSITIVE_PRODUCT_COUNTEREXAMPLE, SCALAR_READOUT_GRADIENT,
+    RELU_POSITIVE_PRODUCT_COUNTEREXAMPLE, SCALAR_READOUT_GRADIENT,
 )
 
 __all__ = claim_exports(globals())

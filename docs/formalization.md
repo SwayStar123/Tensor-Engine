@@ -1122,18 +1122,25 @@ TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multi
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training
 input, test inputs at t = 1 only, φ, φ′ Lipschitz. TP4 Cor 6.2 / Thm D.1, Thm 6.3: instances of the general theorems,
 no program stated. TP4 classification (Thms 3.3–3.8, 5.6) and TP4b's NT limits, dichotomy (§2.8), WD / clipping limits:
-OPEN. TP4b Gaussian μ-limits (Thms 2.5.2, 2.7.1, 2.9.25 and their history-dependent forms) are covered by
-`shallow_mu_limit`, `mlp_mu_limit` and `architecture_mu_limit` (`primitive_architecture_mu_limit` for NE⊗OR⊤ prefixes).
-With smooth output kernels, pseudo-Lipschitz errors and pseudo-Lipschitz entrywise Q on gradient histories, the ket law
-covers pseudo-Lipschitz empirical tests of any degree on finite-horizon selections, in probability and a.s. on the
-given space under the corresponding initial-scalar convergence. `mlp_test_predictions` covers finite held-out input/time selections and `prediction_trajectory_ae`
-puts all fixed times on one event. `shipped_adam_mu_limit` uses positive outside-root damping.
-The conditional ε = 0 extensions cover matrix-free histories with a.e. continuity and matrix traces with regular
-Gaussian replay. `adam_eps0_shallow_predictions` gives one-hidden-layer ε = 0 Adam predictions when the first
-population gradients are a.s. nonzero. `sign_degenerate_readout` rules out a blanket deterministic sign-update readout
-limit, and `adam_eps0_two_step_counterexample` (one softplus neuron, quartic loss) one for ε = 0 Adam: a deterministic
-first trained logit, a two-point second one.
-See [TP4b §9a](papers/tp4b.md#9a-errorstyposinconsistencies-in-the-paper) for the scalar error contraction and positivity corrections.
+OPEN. For Gaussian μP, `mlp_mu_limit` and `architecture_mu_limit` give convergence to the ket average of the
+compiled unrolled program. For one hidden layer, `shallow_mu_recursion` identifies the prediction with the
+Gaussian recursion of Thms 2.5.2–2.5.3. Identification with the deep and general operator recursions
+(Thms 2.7.1, 2.7.3, 2.9.25 and 2.9.30) remains open.
+The compiled-program result covers pseudo-Lipschitz empirical tests of any degree on finite selections with
+smooth output kernels and pseudo-Lipschitz errors and entrywise history maps. Initial-scalar convergence gives
+the corresponding in-probability or given-space a.s. mode. `primitive_architecture_mu_limit` also assumes
+joint smoothness in the input ξ. Held-out predictions are covered at finite sets of times and inputs, or on one
+event for a fixed test family at every time. Forward products use `Ops.linear` and `Ops.linearT`, and the VJP
+uses Lean `deriv`. The Adam run identity covers two hidden layers, one example and `AdamMlp.x0`.
+Other depths and batches use the same entrywise `adS` formula.
+
+At ε = 0 the matrix-free theorems assume `HistoryContinuity`. Shallow Adam predictions converge to the same
+recursion if each first population gradient is a.s. nonzero and 0 < β₂ < 1. The conditional matrix theorem
+`nondegenerate_history_mu_limit` requires a supplied `RegularReplay` certificate. A nondegenerate matrix
+instance remains open. In `adam_eps0_two_step_counterexample`, the quartic loss makes the limiting error zero
+at times 0 and 1 for a scalar input and one softplus hidden layer. The first trained logit has a deterministic
+limit and the second has a two-point limit in law.
+See [TP4b §9a](papers/tp4b.md#9a-errorstyposinconsistencies-in-the-paper) for the positivity, scalar update and damping corrections.
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
@@ -1452,8 +1459,8 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   fails; counter-direction x_b = (1, 1), w ∝ (1, −1)), including T = 1 for any nonzero inputs (missing
   `adam_batch_null_h2_one`, proposed: no atom of h2*_(1,b) when the readout coordinate enters nonlinearly)
 - [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, `adam_batch_network_law`; shared transport `netLaw_tendsto_cols` / `tendsto_of_map_eq`, `NetLaw/Transport.lean`)
-- Open: the ε = 0 limit for T ≥ 2 (an a.e. outer LLN for the 0-homogeneous Q = m̂/√v̂ is missing); that the limit moves
-  (checked numerically)
+- At ε = 0, one hidden layer admits all finite T under the first-gradient condition above. For two hidden
+  layers a general all-T criterion for convergence remains open. Feature movement is checked numerically.
 
 ## L4 — Muon (`claims/muon_limit.py`)
 - [x] Newton–Schulz on A C Bᵀ stays A R Bᵀ with R computed from the Gram moments only (`muon_orthogonalise_core`)
@@ -2436,8 +2443,9 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
 - **Adam ε → 0.** ε > 0 cannot be dropped in general (one witness: tanh, squared loss with target 0, T = 1; no limit at
   ε = 0 though every ε > 0 gives 0; `adam_eps0_degenerate_no_limit`, `adam_eps0_network_law`; ℓ' ≡ 0 converges). Done:
   at T = 1 and ε = 0 the limit exists when ℓ'(0) ≠ 0 and act, act' vanish only on null sets (the sign update is a
-  piecewise program, `netsorPW_master_frozen`; network law in the same claim, `adam_eps0_one_step_limit`). Open:
-  T ≥ 2 (Adam's m̂/√v̂ of a longer history is not of product form). Missing: an a.e. version of `Outer.outer_lln` /
+  piecewise program, `netsorPW_master_frozen`; network law in the same claim, `adam_eps0_one_step_limit`).
+  One hidden layer has an all-finite-T prediction limit under the first-gradient hypothesis above. At T ≥ 2
+  a general two-hidden-layer criterion remains open. One missing step is an a.e. version of `Outer.outer_lln` /
   `OuterClose` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0.
 - **Batch pivots**, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
   zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
