@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.OuterAS.Master
 import TensorEngine.Proofs.Programs.OuterNG.Empirical
 import TensorEngine.Proofs.Programs.OuterNG.ScalarHistory
 import TensorEngine.Proofs.Programs.OuterRate.Primitive

@@ -11,8 +11,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Outer"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterNG.Rademacher",
-                                 "TensorEngine.Proofs.Programs.OuterNG.RateReplacements",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterAS.Counterexample",
+                                 "TensorEngine.Proofs.Programs.OuterNG.Rademacher",
                                  "TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg",
                                  "TensorEngine.Proofs.Programs.OuterRate.Witness")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
@@ -687,7 +687,8 @@ NONGAUSSIAN_EMPIRICAL_AE = Claim(
     statement=_NG_SETUP + _EMPIRICAL_TARGET + _EMPIRICAL_GIVEN_SPACE,
     terms=(),
     lean_identity=f"""
-{_NG_FEEDBACK_SPACE}
+{_FEEDBACK_SPACE}
+    [IsProbabilityMeasure μ]
     (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r)
     (E : Programs.OuterNG.EntryLaws M) (K : ℕ),
     H.Smooth → Programs.OuterNG.SmoothPrefix P.encoded K → {_NG_GIVEN_LAW} → {_SCALAR_AE_INPUT} →
