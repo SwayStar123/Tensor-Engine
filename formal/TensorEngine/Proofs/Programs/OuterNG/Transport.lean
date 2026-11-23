@@ -998,7 +998,7 @@ theorem gaussian_empirical_complete (hX : ∀ n, MeasurePreserving (X n) (μ n) 
 end WidthLaws
 
 /-- Gaussian empirical convergence on the given space, P73 E1 extending [TP4b:1219-1246]. -/
-theorem gaussian_empirical_ae {S : Type*} [MeasurableSpace S] {μ : Measure S}
+theorem gaussian_empirical_ae_readout {S : Type*} [MeasurableSpace S] {μ : Measure S}
     {X : ∀ n, S → PrimitiveDraw M V n} (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n))
     {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}
     (hθ : ∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) :
@@ -1007,7 +1007,7 @@ theorem gaussian_empirical_ae {S : Type*} [MeasurableSpace S] {μ : Measure S}
   refine transport_ae_of_tests (fun n ω => P.rows K (θ n ω) (X n ω)) (ketRow_coordPL P K c₀) ?_
   intro f hf
   obtain ⟨L, p, hpl⟩ := Univ.polySmooth_pseudoLipschitz hf
-  filter_upwards [nexort_ae P K hX hθ] with ω hω
+  filter_upwards [nexort_ae_readout P K hX hθ] with ω hω
   exact hω f L p hpl
 
 end TensorEngine.Programs.OuterNG

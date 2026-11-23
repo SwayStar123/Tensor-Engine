@@ -104,9 +104,9 @@ def nexort_complete_identity : Prop :=
 /-- For a fixed Gaussian NE⊗OR⊤ program, Avg registers join the scalar tuple read by later jointly PL kernels on the same draw. If its initial scalars converge a.s. on the given space, all PL readouts of a fixed terminal prefix converge on one event to their ket expectations at the recursively computed scalar limits. This covers the Gaussian a.s. scalar clause of TP4b Thm 2.6.10 [TP4b:1219-1239] and P73 Thm 1.1(ii).
     Used by: No rule consumes this claim. -/
 def nexort_ae_identity : Prop :=
-  ∀ {M V d r : ℕ} (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r)
-      (K : ℕ) {S : Type*} [MeasurableSpace S] {μ : Measure S}
-      {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ},
+  ∀ {M V d r : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
+      {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}
+      (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r) (K : ℕ),
       (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) →
       (∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) →
       ∀ᵐ ω ∂μ, ∀ (f : (Fin (K + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
@@ -213,21 +213,35 @@ def nexort_shifted_avg_rate_witness_identity : Prop :=
         (Programs.OuterRate.shiftInput n ω).2 (Programs.OuterRate.shiftInput n ω).1 -
       Programs.OuterRate.shiftedAvgProgram.encoded.ketAvg Programs.OuterRate.shiftTest 0)
 
-/-- Fix an NE⊗OR⊤ program prefix whose kernels are jointly polynomially smooth in their scalar and row arguments. Its initial vectors have independent standard Gaussian entries, independent of the matrix entries. The matrix entries are independent, centred, of variance 1/n after normalization, and have one width- and entry-uniform bound at each absolute moment order after √n rescaling. Entry laws may vary with the entry and width. The primitive program also bundles a PL certificate for each kernel. Initial scalars may depend on the draw. Setup 2.6.4 [TP4b:1073-1090]. The initial scalar tuple is a.e. measurable at each width and has uniform moments of every order over positive widths. Each Avg appends its executed value to the scalar inputs available to later kernels on the same draw. The limiting register file appends the corresponding ket expectation. A.s. convergence of the initial tuple gives a.s. convergence of each smooth readout on that space, L^p membership at every width and convergence for every finite real p ≥ 1. An a.s. Õ(n^-1/2) initial error gives the same rate for the readout. Thm 2.6.10 [TP4b:1219-1239].
+/-- For a fixed Gaussian NE⊗OR⊤ program in Setup 2.6.3 [TP4b:1058-1071], Avg registers join the scalar tuple read by later jointly PL kernels on the same draw. If the initial scalars are a.e. measurable and their error to a fixed vector is a.s. Õ(n^-1/2) on the given space (TP4b Def 1.2.5 [TP4b:433]), every PL readout of a fixed terminal prefix has an a.s. Õ(n^-1/2) error to its ket expectation at the recursively computed scalar limits. This is the Gaussian rate clause of TP4b Thm 2.6.10 [TP4b:1231-1236]. Each Avg reuses `nexort_scalar_rate_as` after translating the kernels' scalar slots by the limit.
+    Used by: No rule consumes this claim. -/
+def nexort_feedback_rate_as_identity : Prop :=
+  ∀ {M V d r : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
+      {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}
+      (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r) (K : ℕ),
+      (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) →
+      (∀ n, AEMeasurable (θ n) μ) → Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
+      ∀ {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}, Limits.PseudoLipschitz f L p →
+        Programs.OuterRate.ASRootRate μ (fun n ω => P.avg f (H.eval (X n ω) (θ n ω)) (X n ω) -
+          P.encoded.ketAvg f (H.limit c₀))
+
+/-- Fix an NE⊗OR⊤ program prefix whose kernels are jointly polynomially smooth in their scalar and row arguments. Its initial vectors have independent standard Gaussian entries, independent of the matrix entries. The matrix entries are independent, centred, of variance 1/n after normalization, and have one width- and entry-uniform bound at each absolute moment order after √n rescaling. Entry laws may vary with the entry and width. The primitive program also bundles a PL certificate for each kernel. Initial scalars may depend on the draw. Setup 2.6.4 [TP4b:1073-1090]. For the L^p clause only, the initial scalar tuple is a.e. measurable at each width and has uniform moments of every order over positive widths. Each Avg appends its executed value to the scalar inputs available to later kernels on the same draw. The limiting register file appends the corresponding ket expectation. A.s. convergence of the initial tuple gives a.s. convergence of each smooth readout on that space. An a.s. Õ(n^-1/2) initial error gives the same rate for the readout. With the moment hypotheses the readout is in L^p at every width and converges in L^p for every finite real p ≥ 1. Thm 2.6.10 [TP4b:1219-1239].
     Used by: No rule consumes this claim. -/
 def nongaussian_master_identity : Prop :=
-  ∀ {M V d r K : ℕ} (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r)
-      (E : Programs.OuterNG.EntryLaws M) {f : (Fin (K + K) → ℝ) → ℝ} {c₀ : Fin d → ℝ} {S : Type*} [MeasurableSpace S] {μ : Measure S} [IsProbabilityMeasure μ]
-      {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ},
-      H.Smooth → Programs.OuterNG.SmoothPrefix P.encoded K → Programs.Univ.PolySmooth f → (∀ n, MeasurePreserving (X n) μ (Programs.OuterNG.drawLaw E V n)) →
-      (∀ n, AEMeasurable (θ n) μ) → Programs.OuterNG.ScalarMoments (fun _ => μ) θ → (∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) →
+  ∀ {M V d r K : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
+      {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}
+      [IsProbabilityMeasure μ]
+      (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r)
+      (E : Programs.OuterNG.EntryLaws M) {f : (Fin (K + K) → ℝ) → ℝ},
+      H.Smooth → Programs.OuterNG.SmoothPrefix P.encoded K → Programs.Univ.PolySmooth f → (∀ n, MeasurePreserving (X n) μ (Programs.OuterNG.drawLaw E V n)) → (∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) →
       let y := fun n ω => P.avg f (H.eval (X n ω) (θ n ω)) (X n ω)
       let a := P.encoded.ketAvg f (H.limit c₀)
       (∀ᵐ ω ∂μ, Tendsto (fun n => y n ω) atTop (𝓝 a)) ∧
-      (∀ p : ℝ, 1 ≤ p → (∀ n, MemLp (y n) (ENNReal.ofReal p) μ) ∧
-        Tendsto (fun n => eLpNorm (fun ω => y n ω - a) (ENNReal.ofReal p) μ) atTop (𝓝 0)) ∧
       (Programs.OuterRate.ASRootRate μ (fun n ω => ‖θ n ω - c₀‖) →
-        Programs.OuterRate.ASRootRate μ (fun n ω => y n ω - a))
+        Programs.OuterRate.ASRootRate μ (fun n ω => y n ω - a)) ∧
+      ((∀ n, AEMeasurable (θ n) μ) → Programs.OuterNG.ScalarMoments (fun _ => μ) θ → ∀ p : ℝ, 1 ≤ p →
+        (∀ n, MemLp (y n) (ENNReal.ofReal p) μ) ∧
+          Tendsto (fun n => eLpNorm (fun ω => y n ω - a) (ENNReal.ofReal p) μ) atTop (𝓝 0))
 
 /-- Fix an NE⊗OR⊤ program prefix whose kernels are jointly polynomially smooth in their scalar and row arguments. Its initial vectors have independent standard Gaussian entries, independent of the matrix entries. The matrix entries are independent, centred, of variance 1/n after normalization, and have one width- and entry-uniform bound at each absolute moment order after √n rescaling. Entry laws may vary with the entry and width. The primitive program also bundles a PL certificate for each kernel. Initial scalars may depend on the draw. Setup 2.6.4 [TP4b:1073-1090]. Per readout, with external scalars and a fixed polynomially smooth row test, the target is its ket expectation at the limiting scalars. Coordinatewise convergence in probability of the input scalars gives convergence in probability of the readout. Extends P73 Thm 1.1(i) and Thm 2.6.10 [TP4b:1219-1239].
     Used by: No rule consumes this claim. -/
@@ -274,7 +288,7 @@ def rademacher_feedback_witness_identity : Prop :=
         Tendsto (fun n => eLpNorm (fun ω => Programs.OuterNG.signEnergy s n (ω n) - s ^ 2)
           (ENNReal.ofReal p) Programs.OuterNG.signLaw) atTop (𝓝 0)
 
-/-- Fix an NE⊗OR⊤ program prefix with jointly pseudo-Lipschitz kernels, independent Gaussian initial vectors with standard Gaussian entries and independent Gaussian matrix entries of variance 1/n after normalization. Initial scalars may depend on the draw. Setup 2.6.3 [TP4b:1058-1071]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting external scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:thm:scalarless_vMT,lem:otimes_tp_comparison]. Coordinatewise convergence in probability of the initial scalars gives empirical convergence in probability for each fixed finite real q ≥ 1.
+/-- Fix an NE⊗OR⊤ program prefix with jointly pseudo-Lipschitz kernels, independent Gaussian initial vectors with standard Gaussian entries and independent Gaussian matrix entries of variance 1/n after normalization. Initial scalars may depend on the draw. Setup 2.6.3 [TP4b:1058-1071]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340]. With external scalars, coordinatewise convergence in probability gives empirical convergence in probability for each fixed finite real q ≥ 1.
     Used by: No rule consumes this claim. -/
 def gaussian_empirical_probability_identity : Prop :=
   ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (K : ℕ) {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
@@ -285,7 +299,7 @@ def gaussian_empirical_probability_identity : Prop :=
       ∀ {q : ℝ}, 1 ≤ q →
         Programs.OuterNG.TransportConvergence Rate.ProbRate μ (fun n ω => Programs.OuterNG.empiricalKetDistance P K q c₀ (θ n ω) (X n ω))
 
-/-- Fix an NE⊗OR⊤ program prefix with jointly pseudo-Lipschitz kernels, independent Gaussian initial vectors with standard Gaussian entries and independent Gaussian matrix entries of variance 1/n after normalization. Initial scalars may depend on the draw. Setup 2.6.3 [TP4b:1058-1071]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting external scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:thm:scalarless_vMT,lem:otimes_tp_comparison]. Coordinatewise complete convergence of the initial scalars gives summable outer probabilities of empirical deviations at every fixed positive tolerance, for each fixed finite real q ≥ 1.
+/-- Fix an NE⊗OR⊤ program prefix with jointly pseudo-Lipschitz kernels, independent Gaussian initial vectors with standard Gaussian entries and independent Gaussian matrix entries of variance 1/n after normalization. Initial scalars may depend on the draw. Setup 2.6.3 [TP4b:1058-1071]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340]. With external scalars, coordinatewise complete convergence gives summable outer probabilities of empirical deviations at every fixed positive tolerance, for each fixed finite real q ≥ 1.
     Used by: No rule consumes this claim. -/
 def gaussian_empirical_complete_identity : Prop :=
   ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (K : ℕ) {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
@@ -296,17 +310,17 @@ def gaussian_empirical_complete_identity : Prop :=
       ∀ {q : ℝ}, 1 ≤ q →
         Programs.OuterNG.TransportConvergence Rate.SummableRate μ (fun n ω => Programs.OuterNG.empiricalKetDistance P K q c₀ (θ n ω) (X n ω))
 
-/-- Fix an NE⊗OR⊤ program prefix with jointly pseudo-Lipschitz kernels, independent Gaussian initial vectors with standard Gaussian entries and independent Gaussian matrix entries of variance 1/n after normalization. Initial scalars may depend on the draw. Setup 2.6.3 [TP4b:1058-1071]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting external scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:thm:scalarless_vMT,lem:otimes_tp_comparison]. Almost-sure convergence of the initial scalar tuple gives empirical convergence a.s. on the given space, on one event for all finite real q ≥ 1. Widths may be dependent. P73 E1.
+/-- Fix an NE⊗OR⊤ program prefix with jointly pseudo-Lipschitz kernels, independent Gaussian initial vectors with standard Gaussian entries and independent Gaussian matrix entries of variance 1/n after normalization. Initial scalars may depend on the draw. Setup 2.6.3 [TP4b:1058-1071]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340]. Avg registers join the scalar tuple read by later kernels on the same draw; the target uses the recursively computed scalar limits. Almost-sure convergence of the initial scalar tuple gives empirical convergence a.s. on the given space, on one event for all finite real q ≥ 1. Widths may be dependent. P73 E1.
     Used by: No rule consumes this claim. -/
 def gaussian_empirical_ae_identity : Prop :=
-  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (K : ℕ) {S : Type*} [MeasurableSpace S] {μ : Measure S}
-      {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n},
-      (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) →
-      ∀ {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}, (∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) →
-      ∀ᵐ ω ∂μ, ∀ q : ℝ, 1 ≤ q →
-        Tendsto (fun n => Programs.OuterNG.empiricalKetDistance P K q c₀ (θ n ω) (X n ω)) atTop (𝓝 0)
+  ∀ {M V d r : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
+      {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}
+      (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r) (K : ℕ),
+      (∀ n, MeasurePreserving (X n) μ (Programs.OuterAS.primitiveLaw M V n)) → (∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) →
+      ∀ᵐ ω ∂μ, ∀ q : ℝ, 1 ≤ q → Tendsto (fun n =>
+        Programs.OuterNG.empiricalKetDistance P K q (H.limit c₀) (H.eval (X n ω) (θ n ω)) (X n ω)) atTop (𝓝 0)
 
-/-- Fix an NE⊗OR⊤ program prefix whose kernels are jointly polynomially smooth in their scalar and row arguments. Its initial vectors have independent standard Gaussian entries, independent of the matrix entries. The matrix entries are independent, centred, of variance 1/n after normalization, and have one width- and entry-uniform bound at each absolute moment order after √n rescaling. Entry laws may vary with the entry and width. The primitive program also bundles a PL certificate for each kernel. Initial scalars may depend on the draw. Setup 2.6.4 [TP4b:1073-1090]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting external scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:thm:scalarless_vMT,lem:otimes_tp_comparison]. Coordinatewise convergence in probability of the initial scalars gives empirical convergence in probability for each fixed finite real q ≥ 1.
+/-- Fix an NE⊗OR⊤ program prefix whose kernels are jointly polynomially smooth in their scalar and row arguments. Its initial vectors have independent standard Gaussian entries, independent of the matrix entries. The matrix entries are independent, centred, of variance 1/n after normalization, and have one width- and entry-uniform bound at each absolute moment order after √n rescaling. Entry laws may vary with the entry and width. The primitive program also bundles a PL certificate for each kernel. Initial scalars may depend on the draw. Setup 2.6.4 [TP4b:1073-1090]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340]. With external scalars, coordinatewise convergence in probability gives empirical convergence in probability for each fixed finite real q ≥ 1.
     Used by: No rule consumes this claim. -/
 def nongaussian_empirical_probability_identity : Prop :=
   ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (E : Programs.OuterNG.EntryLaws M) (K : ℕ) {c₀ : Fin d → ℝ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
@@ -317,7 +331,7 @@ def nongaussian_empirical_probability_identity : Prop :=
       ∀ {q : ℝ}, 1 ≤ q →
         Programs.OuterNG.TransportConvergence Rate.ProbRate μ (fun n ω => Programs.OuterNG.empiricalKetDistance P K q c₀ (θ n ω) (X n ω))
 
-/-- Fix an NE⊗OR⊤ program prefix whose kernels are jointly polynomially smooth in their scalar and row arguments. Its initial vectors have independent standard Gaussian entries, independent of the matrix entries. The matrix entries are independent, centred, of variance 1/n after normalization, and have one width- and entry-uniform bound at each absolute moment order after √n rescaling. Entry laws may vary with the entry and width. The primitive program also bundles a PL certificate for each kernel. Initial scalars may depend on the draw. Setup 2.6.4 [TP4b:1073-1090]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting external scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:thm:scalarless_vMT,lem:otimes_tp_comparison]. Coordinatewise complete convergence of the initial scalars gives summable outer probabilities of empirical deviations at every fixed positive tolerance, for each fixed finite real q ≥ 1.
+/-- Fix an NE⊗OR⊤ program prefix whose kernels are jointly polynomially smooth in their scalar and row arguments. Its initial vectors have independent standard Gaussian entries, independent of the matrix entries. The matrix entries are independent, centred, of variance 1/n after normalization, and have one width- and entry-uniform bound at each absolute moment order after √n rescaling. Entry laws may vary with the entry and width. The primitive program also bundles a PL certificate for each kernel. Initial scalars may depend on the draw. Setup 2.6.4 [TP4b:1073-1090]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340]. With external scalars, coordinatewise complete convergence gives summable outer probabilities of empirical deviations at every fixed positive tolerance, for each fixed finite real q ≥ 1.
     Used by: No rule consumes this claim. -/
 def nongaussian_empirical_complete_identity : Prop :=
   ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (E : Programs.OuterNG.EntryLaws M) (K : ℕ) {c₀ : Fin d → ℝ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
@@ -328,17 +342,17 @@ def nongaussian_empirical_complete_identity : Prop :=
       ∀ {q : ℝ}, 1 ≤ q →
         Programs.OuterNG.TransportConvergence Rate.SummableRate μ (fun n ω => Programs.OuterNG.empiricalKetDistance P K q c₀ (θ n ω) (X n ω))
 
-/-- Fix an NE⊗OR⊤ program prefix whose kernels are jointly polynomially smooth in their scalar and row arguments. Its initial vectors have independent standard Gaussian entries, independent of the matrix entries. The matrix entries are independent, centred, of variance 1/n after normalization, and have one width- and entry-uniform bound at each absolute moment order after √n rescaling. Entry laws may vary with the entry and width. The primitive program also bundles a PL certificate for each kernel. Initial scalars may depend on the draw. Setup 2.6.4 [TP4b:1073-1090]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting external scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:thm:scalarless_vMT,lem:otimes_tp_comparison]. Almost-sure convergence of the initial scalar tuple gives empirical convergence a.s. on the given space, on one event for all finite real q ≥ 1. Widths may be dependent. P73 E1.
+/-- Fix an NE⊗OR⊤ program prefix whose kernels are jointly polynomially smooth in their scalar and row arguments. Its initial vectors have independent standard Gaussian entries, independent of the matrix entries. The matrix entries are independent, centred, of variance 1/n after normalization, and have one width- and entry-uniform bound at each absolute moment order after √n rescaling. Entry laws may vary with the entry and width. The primitive program also bundles a PL certificate for each kernel. Initial scalars may depend on the draw. Setup 2.6.4 [TP4b:1073-1090]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340]. Avg registers join the scalar tuple read by later kernels on the same draw; the target uses the recursively computed scalar limits. Almost-sure convergence of the initial scalar tuple gives empirical convergence a.s. on the given space, on one event for all finite real q ≥ 1. Widths may be dependent. P73 E1.
     Used by: No rule consumes this claim. -/
 def nongaussian_empirical_ae_identity : Prop :=
-  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (E : Programs.OuterNG.EntryLaws M) (K : ℕ) {c₀ : Fin d → ℝ},
-      Programs.OuterNG.SmoothPrefix P.encoded K →
-      ∀ {S : Type*} [MeasurableSpace S] {μ : Measure S} [IsProbabilityMeasure μ]
-        {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n},
-      (∀ n, MeasurePreserving (X n) μ (Programs.OuterNG.drawLaw E V n)) →
-      ∀ {θ : ℕ → S → Fin d → ℝ}, (∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) →
-      ∀ᵐ ω ∂μ, ∀ q : ℝ, 1 ≤ q →
-        Tendsto (fun n => Programs.OuterNG.empiricalKetDistance P K q c₀ (θ n ω) (X n ω)) atTop (𝓝 0)
+  ∀ {M V d r K : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
+      {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n} {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}
+      [IsProbabilityMeasure μ]
+      (H : Programs.OuterNG.ScalarHistory M V d r) (P : Programs.OuterAS.PrimitiveProgram M V r)
+      (E : Programs.OuterNG.EntryLaws M) (K : ℕ),
+      H.Smooth → Programs.OuterNG.SmoothPrefix P.encoded K → (∀ n, MeasurePreserving (X n) μ (Programs.OuterNG.drawLaw E V n)) → (∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) →
+      ∀ᵐ ω ∂μ, ∀ q : ℝ, 1 ≤ q → Tendsto (fun n =>
+        Programs.OuterNG.empiricalKetDistance P K q (H.limit c₀) (H.eval (X n ω) (θ n ω)) (X n ω)) atTop (𝓝 0)
 
 /-- P74 §8, building on TP4b Def. 1.2.5 [TP4b:433], says to “budget arbitrarily small powers”. At any real order a, complete order n^a is equivalent to a single sequence of measurable exception sets with summable probabilities and a deterministic positive envelope u(n). Outside these sets, |X_n| ≤ n^a u(n) at every positive width, with n^(-ε) u(n) → 0 for every ε > 0.
     Used by: No rule consumes this claim. -/
@@ -351,26 +365,7 @@ def complete_order_iff_subpower_envelope_identity : Prop :=
         (∀ n, MeasurableSet (B n)) ∧ Rate.SummableRate (fun n => μ n (B n)) ∧
         ∀ n, 0 < n → ∀ ω ∉ B n, |X n ω| ≤ (n : ℝ) ^ a * u n
 
-/-- P74 §8 gives a logarithmic copy witness for the rate of TP4b Def. 1.2.5 [TP4b:433] and states “Even deleting summable-probability events cannot fix this.” With a measurable amplitude in [1,2] a.s., the logarithmic slack comes from the input. The executed Avg copies amplitude·log(n+1)/√n and has the complete Õ(n^-1/2) rate. Every positive integer absolute moment of its √n-scaled value still tends to infinity when integrated outside any measurable summable deletion.
-    Used by: No rule consumes this claim. -/
-def log_copy_scaled_moments_identity : Prop :=
-  ∀ (amplitude : Programs.OuterAS.CopySpace → ℝ), Measurable amplitude →
-      (∀ᵐ ω ∂Programs.OuterAS.copyLaw, amplitude ω ∈ Set.Icc (1 : ℝ) 2) →
-      Programs.OuterRate.RootRate (fun _ => Programs.OuterAS.copyLaw) (Programs.OuterNG.logCopy amplitude) ∧
-      ∀ (k : ℕ), 0 < k → ∀ B : ℕ → Set Programs.OuterAS.CopySpace, (∀ n, MeasurableSet (B n)) →
-        Rate.SummableRate (fun n => Programs.OuterAS.copyLaw (B n)) →
-        Tendsto (fun n : ℕ => ∫ ω in (B n)ᶜ, |Real.sqrt n * Programs.OuterNG.logCopy amplitude n ω| ^ k
-          ∂Programs.OuterAS.copyLaw) atTop atTop
-
-/-- P74 (V) couples to iid comparison rows with the “joint law of all the vector kets” (TP4b Thm 4.7.2 / Lemma 4.8.2 [TP4b:thm:scalarless_vMT,lem:otimes_tp_comparison], Remark 2.6.11 [TP4b:1241-1246]). For any two arrays with the same shape and any target row probability law, the first array's empirical W₂ error to that law is bounded by the normalized Frobenius distance between paired rows plus the second array's empirical W₂ error to the law.
-    Used by: No rule consumes this claim. -/
-def wasserstein_sampling_comparison_identity : Prop :=
-  ∀ {j n : ℕ} (A B : Fin n → Fin j → ℝ) (ν : Measure (Fin j → ℝ)) [IsProbabilityMeasure ν],
-      Programs.OuterNG.wasserstein 2 (Programs.OuterNG.empiricalLaw A) ν ≤
-        ENNReal.ofReal (Programs.OuterRate.traceDistance A B) +
-          Programs.OuterNG.wasserstein 2 (Programs.OuterNG.empiricalLaw B) ν
-
-/-- P74 (V) couples to iid comparison rows with the “joint law of all the vector kets” (TP4b Thm 4.7.2 / Lemma 4.8.2 [TP4b:thm:scalarless_vMT,lem:otimes_tp_comparison], Remark 2.6.11 [TP4b:1241-1246]). For any n rows in dimension d, with n,d > 0, the empirical W_q distance to N(0,I_d) is at least (1/4)n^(-1/d) for every finite real q ≥ 1. This lower bound holds for every array. At d=3 even iid Gaussian rows paired with themselves have a population W₂ error at least (1/4)n^(-1/3). The bound supplies no matching upper rate.
+/-- P74 (V) couples to iid comparison rows with the “joint law of all the vector kets” (TP4b Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340], Remark 2.6.11 [TP4b:1241-1246]). For any n rows in dimension d, with n,d > 0, the empirical W_q distance to N(0,I_d) is at least (1/4)n^(-1/d) for every finite real q ≥ 1. This lower bound holds for every array. At d=3 even iid Gaussian rows paired with themselves have a population W₂ error at least (1/4)n^(-1/3). The bound supplies no matching upper rate.
     Used by: No rule consumes this claim. -/
 def gaussian_quantization_floor_identity : Prop :=
   ∀ {d n : ℕ}, 0 < d → 0 < n → ∀ (A : Fin n → Fin d → ℝ) {q : ℝ}, 1 ≤ q →

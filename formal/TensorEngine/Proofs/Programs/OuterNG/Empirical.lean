@@ -45,7 +45,7 @@ theorem nongaussian_empirical_complete (hs : SmoothPrefix P.encoded K)
 end WidthLaws
 
 /-- Empirical convergence on the original Setup 2.6.4 space, P73 E1 and [TP4b:1219-1239]. -/
-theorem nongaussian_empirical_ae (hs : SmoothPrefix P.encoded K)
+theorem nongaussian_empirical_ae_readout (hs : SmoothPrefix P.encoded K)
     {S : Type*} [MeasurableSpace S] {μ : Measure S} [IsProbabilityMeasure μ]
     {X : ∀ n, S → PrimitiveDraw M V n} (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n))
     {θ : ℕ → S → Fin d → ℝ} (hθ : ∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) :

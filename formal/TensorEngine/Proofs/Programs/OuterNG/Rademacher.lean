@@ -92,12 +92,13 @@ theorem rademacher_feedback_witness (s : ℝ) :
     refine ⟨(0 : ℝ) ^ k, fun n _ => ⟨integrable_const _, ?_⟩⟩
     simp
   have hH : signHistory.Smooth := ⟨True.intro, signMatMul_smooth _ _⟩
-  obtain ⟨ha, hlp, _⟩ := nongaussian_feedback_master (K := 1) signHistory P (rademacherEntries 1)
+  obtain ⟨ha, _, hlp⟩ := nongaussian_master (K := 1) signHistory P (rademacherEntries 1)
     (c₀ := (0 : Fin 1 → ℝ)) hH (signMatMul_smooth _ _) hf
     (fun n => measurePreserving_eval_infinitePi (fun m => drawLaw (rademacherEntries 1) 0 m) n)
-    (fun _ => aemeasurable_const) hM (ae_of_all _ fun _ => tendsto_const_nhds)
-  rw [hlim] at ha hlp
-  refine ⟨?_, ha, hlp⟩
+    (ae_of_all _ fun _ => tendsto_const_nhds)
+  have hlp' := hlp (fun _ => aemeasurable_const) hM
+  rw [hlim] at ha hlp'
+  refine ⟨?_, ha, hlp'⟩
   rw [hb]
   exact signMatMul_ket (0 : Fin 2) s
 

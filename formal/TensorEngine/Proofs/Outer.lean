@@ -31,9 +31,8 @@ theorem nexort_in_probability_identity_holds : nexort_in_probability_identity :=
 theorem nexort_complete_identity_holds : nexort_complete_identity :=
   @Programs.OuterAS.nexort_complete
 
-theorem nexort_ae_identity_holds : nexort_ae_identity := by
-  intro M V d r H P K S _ μ X θ c₀ hX hθ
-  exact Programs.OuterNG.nexort_feedback_ae H P K hX hθ
+theorem nexort_ae_identity_holds : nexort_ae_identity :=
+  @Programs.OuterNG.nexort_ae
 
 theorem nexort_ae_every_coupling_identity_holds : nexort_ae_every_coupling_identity :=
   @Programs.OuterAS.nexort_ae_every_coupling
@@ -62,9 +61,11 @@ theorem nexort_scalar_rate_witness_identity_holds : nexort_scalar_rate_witness_i
 theorem nexort_shifted_avg_rate_witness_identity_holds : nexort_shifted_avg_rate_witness_identity :=
   Programs.OuterRate.nexort_shifted_avg_rate_witness
 
-theorem nongaussian_master_identity_holds : nongaussian_master_identity := by
-  intro M V d r K H P E f c₀ S _ μ _ X θ hs hP hf hX hm hM hθ
-  exact Programs.OuterNG.nongaussian_feedback_master H P E hs hP hf hX hm hM hθ
+theorem nexort_feedback_rate_as_identity_holds : nexort_feedback_rate_as_identity :=
+  @Programs.OuterNG.nexort_feedback_rate_as
+
+theorem nongaussian_master_identity_holds : nongaussian_master_identity :=
+  @Programs.OuterNG.nongaussian_master
 
 theorem rademacher_feedback_witness_identity_holds : rademacher_feedback_witness_identity :=
   Programs.OuterNG.rademacher_feedback_witness
@@ -98,12 +99,6 @@ theorem nongaussian_empirical_ae_identity_holds : nongaussian_empirical_ae_ident
 
 theorem complete_order_iff_subpower_envelope_identity_holds : complete_order_iff_subpower_envelope_identity :=
   @Programs.OuterNG.completeOrder_iff_subpower_envelope
-
-theorem log_copy_scaled_moments_identity_holds : log_copy_scaled_moments_identity :=
-  @Programs.OuterNG.logCopy_scaled_moments
-
-theorem wasserstein_sampling_comparison_identity_holds : wasserstein_sampling_comparison_identity :=
-  @Programs.OuterNG.wasserstein_sampling_comparison
 
 theorem gaussian_quantization_floor_identity_holds : gaussian_quantization_floor_identity :=
   @Programs.OuterNG.gaussian_quantization_floor
