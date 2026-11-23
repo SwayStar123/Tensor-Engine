@@ -3,13 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-23 — Metamorphic rewrites: six structure-reading gaps, the fused-slice relation
+## 2026-11-23 — Metamorphic rewrites: seven structure-reading gaps, the fused-slice relation
 
 `tests/metamorphic.py` rewrites a module into the same function written another way (22 rewrites: Linear forms,
 hand-written norms, row splits and sibling fusions, renames, residual-sum forms, identity ops, reordering, slicing and
 view forms, explicit weight sharing) and compares the rules parameter by parameter, both sides rendered by the same
 gauges. A sweep over the zoo and cl-blind-w6's P420 models (13; ngpt's own derivation is refused): 230 pairs apply,
-167 agree, 3 mismatch, 60 refused. Fixed: einsum ellipses and implicit outputs, `torch.narrow`, `unflatten`, a
+167 agree, 3 mismatch, 60 refused. The release models: Llama 19 pairs, 14 agree, 5 refused ((a), (b)); DeepSeek's
+sublayers unpack a child's tuple, so only its module rewrites apply: 7 pairs, 5 agree, 1 mismatch (g), 1 refused (b). Fixed: einsum ellipses and implicit outputs, `torch.narrow`, `unflatten`, a
 stack-sum residual, the hand-written layer norm, a constant-extent concat read as a runtime position, a `free` name
 that is no module (silently ignored). Open (pinned in `tests/test_metamorphic.py` `KNOWN`):
 - (a) an op on the stream inside a block (`x * 1` first) loses the residual; one between stacked blocks breaks the
@@ -22,6 +23,9 @@ that is no module (silently ignored). Open (pinned in `tests/test_metamorphic.py
   executed layout, so the permutation is not read as moving positions only).
 - (e) a feature regroup after a conv is refused; (f) a fused projection of width and fixed rows (GQA's fused qkv,
   Mamba's dt / B / C) is refused: its rows are not one power law.
+- (g) release DeepSeek's mHC `fn` (rows: pre, post, res) as three row blocks concatenated and then sliced: the slice
+  analysis reads the concat as "a reader mixes rows", states "row-block step unchecked" and puts eps at each block's
+  own gradient (L^-1 n^-1/2), not at pre's L^-2 as the fused `fn` does (`release_deepseek`, `split_blocked3`).
 - Also refused: `torch.finfo(x.dtype).eps` as a norm eps (graph check 5e-7), `x.var(...)` in a layer norm, a rope's
   table products summed as a list.
 

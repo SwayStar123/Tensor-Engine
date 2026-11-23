@@ -4,6 +4,8 @@ that agrees fails until it is removed)."""
 import pytest
 import torch
 
+from experiments.models.deepseek import DeepSeekV41, Dims
+from experiments.models.llama import Llama as ReleaseLlama
 from tensor_engine import ADAM
 from tensor_engine.errors import FrontendError
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP, Llama
@@ -24,6 +26,7 @@ class NormMLP(torch.nn.Module):
 
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 32)),)  # noqa: E731
+RELEASE_TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 WIDTH_DEPTH = {"width": (32, 64), "depth": (1, 2)}
 CASES = {
     "mlp": Case(MLP, lambda m: (torch.randn(4, 32),), {"x": "BF"}, {"width": (32, 64)}, ADAM),
@@ -33,6 +36,11 @@ CASES = {
     "gpt_tied": Case(lambda width, depth: GPT(width, n_layer=depth, tied=True), TOKENS, {"idx": "BT"}, WIDTH_DEPTH,
                      ADAM),
     "llama": Case(lambda width, depth: Llama(width, n_layer=depth), TOKENS, {"idx": "BT"}, WIDTH_DEPTH, ADAM),
+    # the release models (`experiments/release/arms.py`), DeepSeek's sparse MoE as the traced reference path
+    "release_llama": Case(lambda width, depth: ReleaseLlama(width, depth, 64, 16, head_dim=8), RELEASE_TOKENS,
+                          {"idx": "BT"}, WIDTH_DEPTH, ADAM),
+    "release_deepseek": Case(lambda width, depth: DeepSeekV41(width, depth, 4, vocab=64, dims=Dims()), RELEASE_TOKENS,
+                             {"idx": "BT"}, WIDTH_DEPTH, ADAM),
 }
 
 LINEARS = ("linear_matmul_t", "linear_functional", "linear_einsum", "linear_matmul")
@@ -48,6 +56,11 @@ APPLIES = {
     "gpt": (*LINEARS, *STREAM, "narrowed"),
     "gpt_tied": (*LINEARS, *STREAM, "narrowed", "explicit_sharing"),
     "llama": (*LINEARS, *STREAM, "fused_blocked", "fused_interleaved"),
+    "release_llama": (*LINEARS, *(name for name in STREAM if name != "split_blocked3"), "fused_blocked",
+                      "fused_interleaved"),
+    # a sublayer unpacks its hyper-connection's tuple, which plain fx cannot with that child kept a call: no graph
+    # rewrite applies (each module rewrite costs a minute: two of them)
+    "release_deepseek": ("manual_norms", "split_blocked3"),
 }
 
 
@@ -71,6 +84,11 @@ KNOWN = {
     **{(case, "identity_between_modules"): ("refused", "repeated block connections are not sequential")
        for case in ("gpt", "gpt_tied", "llama")},                                       # (a) an op between blocks
     ("llama", "fused_blocked"): ("refused", "is not a power law along width"),          # (f) width + fixed rows
+    **{("release_llama", name): ("refused", "no residual add found") for name in IDENTITIES},             # (a)
+    ("release_llama", "identity_between_modules"): ("refused", "repeated block connections are not sequential"),
+    ("release_llama", "split_interleaved2"): ("refused", "graph check output differs"),                    # (b)
+    ("release_deepseek", "split_blocked3"): _fields(                    # (g) a slice of row blocks' concat
+        [f"{side}.0.{sub}.hc.fn.weight" for side in ("enc", "dec") for sub in ("attn", "moe")], ("eps",)),
 }
 
 FAST = [(case, name) for case in ("mlp", "norm_mlp") for name in APPLIES[case]]
