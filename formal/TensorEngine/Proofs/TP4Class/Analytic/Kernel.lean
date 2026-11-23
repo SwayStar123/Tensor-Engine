@@ -1,4 +1,9 @@
 import TensorEngine.Proofs.TP4Class.Analytic.Observables
+import TensorEngine.Proofs.TP4Class.Analytic.Program
+import TensorEngine.Proofs.NoRank.Initial.Encoding
+import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.Programs.Training.Law
+import Mathlib.Probability.Independence.Integration
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.GramPositive
 import TensorEngine.Proofs.CLT.JointGaussian
@@ -506,6 +511,273 @@ private def backGram (ξ ζ : Input d) (l : Layer k) : Statistic k d := fun n z 
   widthScale n (1 - 2 * N.param.initCost (Fin.last _)) *
     dotProduct (w.back N.act ξ l) (w.back N.act ζ l)
 
+open private widthLaw_gaussianDraws widthScale_add widthScale_mean mean_const from
+  TensorEngine.Proofs.TP4Class.Analytic.Program
+
+/-- Before applying the gate the backward signal is either the readout or a transposed matrix use. -/
+private def incomingAdjoint {n : ℕ} (w : Weights k d n) (x : Input d) (l : Layer k) : Fin n → ℝ :=
+  Fin.lastCases (motive := fun _ => Fin n → ℝ) w.readout
+    (fun j => Ops.linearT 1 (w.hidden j) (w.back N.act x j.succ)) l
+
+/-- The covariance source for a forward matrix use includes the fixed input normalization. -/
+private def initialInputGram (ξ ζ : Input d) (l : Layer k) : Statistic k d := fun n z =>
+  let w := initWeights N.param z
+  Fin.cases (motive := fun _ => ℝ) (Training.gram ξ ζ)
+    (fun j => widthScale n 1 * dotProduct (w.x N.act ξ j.castSucc) (w.x N.act ζ j.castSucc)) l
+
+/-- The BP test can inspect the incoming signal before either of the two gates is multiplied in. -/
+private def initialPairTest (ξ ζ : Input d) (l : Layer k) (g : ℝ → ℝ) (f : (Fin 2 → ℝ) → ℝ) :
+    Statistic k d := fun n z =>
+  let w := initWeights N.param z
+  let c := widthScale n (-N.param.initCost (Fin.last _))
+  widthScale n 1 * ∑ i, g (w.h N.act ξ l i) * g (w.h N.act ζ l i) *
+    f ![c * incomingAdjoint N w ξ l i, c * incomingAdjoint N w ζ l i]
+
+open NoRank.Initial in
+/-- A scalar-free tape witnesses both an exact finite statistic and its population value. -/
+private def InitialMoment (s : Statistic k d) (a : ℝ) : Prop :=
+  ∃ (T : ℕ) (P : Program k (d + 1) 0) (o : Readout 0 (d + 1) T),
+    (∀ j < T, Joint (P.input j)) ∧ (∀ j ≤ T, Joint (P.ψ j)) ∧ o.Regular ∧
+    (∀ n, 0 < n → ∀ z, P.eval o Fin.elim0 z = s n z) ∧ P.limit 0 1 o Fin.elim0 = a
+
+open NoRank.Initial in
+/-- Apply the initial-vector master on the actual product of width laws. -/
+private lemma initialMoment_limit {s : Statistic k d} {a : ℝ} (h : InitialMoment s a) : AtLimit s a := by
+  obtain ⟨T, P, o, hP, hψ, ho, he, hl⟩ := h
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  rw [← hl]
+  filter_upwards [master_initial_ae P 0 1 hP (fun j hj => Or.inl (hψ j hj)) (widthLaw k d)
+    (fun n z => z n) (widthLaw_gaussianDraws k d) (fun _ _ => Fin.elim0) Fin.elim0
+    (ae_of_all _ fun _ => tendsto_const_nhds) o ho] with z hz
+  exact hz.congr' ((eventually_gt_atTop (0 : ℕ)).mono fun n hn => he n hn (z n))
+
+open NoRank.Initial in
+/-- A test of the Gaussian input columns alone needs no matrix instructions. -/
+private lemma initialMoment_row {s : Statistic k d} (F : (Fin (d + 1) → ℝ) → ℝ) (hf : GenX.Plx F)
+    (hs : ∀ n, 0 < n → ∀ z : Draw k d n, (∑ i, F (z.1 i)) / n = s n z) :
+    InitialMoment s (∫ v, F v ∂stdPi (d + 1)) := by
+  let P : Program k (d + 1) 0 := ⟨fun _ => none, fun _ => false, fun _ => 0, fun _ _ _ => 0, fun _ _ _ => 0⟩
+  let o : Readout 0 (d + 1) 0 := .test fun _ v => F v
+  obtain ⟨C, p, hp⟩ := hf.pl
+  have ho : o.Regular := (LocPL.comp_pl hp (Θ := ℝ) (θ₀ := 0)
+    (F := fun i (_ : ℝ) (u : Fin (1 + (d + 1)) → ℝ) => u (Fin.natAdd 1 i))
+    (fun i => GenX.plx_coord _)).pl_at
+  refine ⟨0, P, o, fun j hj => (Nat.not_lt_zero j hj).elim, fun j _ => (GenX.plx_const 0).pl, ho, ?_, ?_⟩
+  · intro n hn z
+    have hcols (u : Fin (d + 1) → ℝ) (v : Fin 0 → ℝ) : Fin.append u v = u := by
+      funext j
+      exact Fin.append_left u v j
+    simpa only [o, Program.eval, hcols] using hs n hn z
+  · change (∫ v, F (P.limitRow 0 1 0 Fin.elim0 v) ∂stdPi (d + 1)) = _
+    apply integral_congr_ae
+    filter_upwards with v
+    apply congrArg F
+    funext j
+    change IV.zV _ _ _ _ _ _ _ 0 v (Fin.castAdd 0 j) = v j
+    rw [IV.zV_init]
+    simp [CFC.sqrt_one, Matrix.one_apply, ite_mul]
+
+/-- Record the four linear projections of the BP tape before applying either final gate. -/
+private def InitialBPPair (ξ ζ : Input d) (l : Layer k) : Prop :=
+    let xs : Fin 2 → Input d := ![ξ, ζ]
+    ∃ (m : ℕ) (A B : Matrix (Fin 2) (Fin m) ℝ), A * B.transpose = 0 ∧
+      (∀ i j, InitialMoment (initialInputGram N (xs i) (xs j) l) ((A * A.transpose) i j)) ∧
+      InitialMoment (fun n z => Fin.lastCases (motive := fun _ => ℝ) 1
+        (fun j => backGram N ξ ζ j.succ n z) l)
+        (∫ v, (B *ᵥ v) 0 * (B *ᵥ v) 1 ∂stdPi m) ∧
+      ∀ (g : ℝ → ℝ) (f : (Fin 2 → ℝ) → ℝ),
+        GenX.Plx (fun u : Fin 1 → ℝ => g (u 0)) → GenX.Plx f →
+        InitialMoment (initialPairTest N ξ ζ l g f)
+          (∫ v, (g ((A *ᵥ v) 0) * g ((A *ᵥ v) 1)) * f (B *ᵥ v) ∂stdPi m)
+
+/-- The forward and transposed uses of each hidden matrix must share its tape index. -/
+private lemma initial_bp_pair_encoding (hk : 0 < k) (hφ : Smooth N.act) (hi : N.param.InitStable)
+    (ξ ζ : Input d) (l : Layer k) : InitialBPPair N ξ ζ l := by
+  -- Run both inputs through each shared matrix, then both ungated reverse uses. Removing the
+  -- readout scale leaves the last standard column. The joint readout/reverse flip is odd
+  -- on transpose inputs and even on forward inputs (TP2 §9a-21). The covariance rule of
+  -- netsor_bplike_inputs [F:179–189, 201–214] gives both source Grams and the zero cross block.
+  sorry
+
+/-- At one hidden layer both forward projections and the shared readout are Gaussian input columns. -/
+private lemma initial_bp_input_encoding (M : Network 0 d) (hi : M.param.InitStable) (ξ ζ : Input d) :
+    InitialBPPair M ξ ζ (Fin.last 0) := by
+  let A : Matrix (Fin 2) (Fin (d + 1)) ℝ := fun i => Training.zCoef ξ ζ i.castSucc
+  let B : Matrix (Fin 2) (Fin (d + 1)) ℝ := fun _ => Training.zCoef ξ ζ 2
+  have hcoef (i j : Fin 3) : (∑ a, Training.zCoef ξ ζ i a * Training.zCoef ξ ζ j a) =
+      Training.zCov ξ ζ i j := by
+    have h := Training.rowZ_cov ξ ζ i j
+    rw [← stdG_fin, cov_linear] at h
+    simpa only [Training.coefOf_rowZ] using h
+  have ha₀ (v) : (A *ᵥ v) 0 = Training.hrow ξ v := (Training.rowZ_apply ξ ζ v).1
+  have ha₁ (v) : (A *ᵥ v) 1 = Training.hrow ζ v := (Training.rowZ_apply ξ ζ v).2.1
+  have hb (v) (j : Fin 2) : (B *ᵥ v) j = Training.vrow v := (Training.rowZ_apply ξ ζ v).2.2
+  have hc (c : ℝ) : InitialMoment (k := 0) (d := d) (fun _ _ => c) c := by
+    simpa only [integral_const, probReal_univ, one_smul] using
+      initialMoment_row (k := 0) (d := d) (s := fun _ _ => c) (fun _ => c) (GenX.plx_const c)
+        (fun n hn _ => mean_const hn c)
+  refine ⟨d + 1, A, B, ?_, ?_, ?_, ?_⟩
+  · ext i j
+    change (∑ a, Training.zCoef ξ ζ i.castSucc a * Training.zCoef ξ ζ 2 a) = 0
+    rw [hcoef]
+    fin_cases i <;> rfl
+  · intro i j
+    change InitialMoment _ (∑ a, Training.zCoef ξ ζ i.castSucc a * Training.zCoef ξ ζ j.castSucc a)
+    rw [hcoef]
+    fin_cases i <;> fin_cases j <;> exact hc _
+  · simp only [hb, Training.vrow, integral_coord_mul, if_pos rfl, Fin.lastCases_last]
+    exact hc 1
+  · intro g f hg hf
+    have lin (C : Matrix (Fin 2) (Fin (d + 1)) ℝ) (i : Fin 2) :
+        GenX.Plx (fun v => (C *ᵥ v) i) :=
+      LocPL.finset_sum (F := fun j (_ : ℝ) v => C i j * v j) Finset.univ
+        (fun j _ => (GenX.plx_const _).mul (GenX.plx_coord j))
+    obtain ⟨Lg, pg, hpg⟩ := hg.pl
+    obtain ⟨Lf, pf, hpf⟩ := hf.pl
+    have gA (i : Fin 2) : GenX.Plx (fun v => g ((A *ᵥ v) i)) :=
+      LocPL.comp_pl hpg (F := fun _ (_ : ℝ) v => (A *ᵥ v) i) (fun _ => lin A i)
+    have fB : GenX.Plx (fun v => f (B *ᵥ v)) :=
+      LocPL.comp_pl hpf (F := fun i (_ : ℝ) v => (B *ᵥ v) i) (lin B)
+    apply initialMoment_row _ (((gA 0).mul (gA 1)).mul fB)
+    intro n hn z
+    have h₀ : M.param.initCost 0 = 0 := by
+      simpa [AbcParam.firstIndicator] using hi.1 (0 : Layer 0)
+    have hp (x : Input d) (i : Fin n) : (initWeights M.param z).h M.act x (Fin.last 0) i =
+        Training.hrow x (z.1 i) := by
+      change Training.hid (initWeights M.param z).input x i = _
+      simp only [Training.hid, Ops.linear_apply, initWeights, h₀, widthScale, neg_zero,
+        Real.rpow_zero, one_mul, Training.hrow, Training.Ue]
+    let s := M.param.initCost (Fin.last _)
+    have hv (x : Input d) (i : Fin n) :
+        widthScale n (-s) * incomingAdjoint M (initWeights M.param z) x (Fin.last 0) i =
+          Training.vrow (z.1 i) := by
+      simp only [incomingAdjoint, Fin.lastCases_last]
+      change widthScale n (-s) * (widthScale n s * Training.vrow (z.1 i)) = _
+      rw [← mul_assoc, ← widthScale_add hn, neg_add_cancel, widthScale, neg_zero, Real.rpow_zero, one_mul]
+    have hbv (v) : B *ᵥ v = ![Training.vrow v, Training.vrow v] := by
+      funext i
+      fin_cases i <;> exact hb v _
+    simp only [initialPairTest, hp, hv, ha₀, ha₁, hbv, div_eq_inv_mul,
+      show widthScale n 1 = (n : ℝ)⁻¹ from Real.rpow_neg_one _]
+
+/-- A pair of adjoints in readout units contributes two inverse scale factors to its empirical mean. -/
+private lemma gram_in_readout_units {n : ℕ} (hn : 0 < n) (m : ℝ) (x y : Fin n → ℝ) :
+    Training.gram (fun i => widthScale n (-m) * x i) (fun i => widthScale n (-m) * y i) =
+      widthScale n (1 - 2 * m) * dotProduct x y := by
+  have hscale : widthScale n 1 * widthScale n (-m) * widthScale n (-m) =
+      widthScale n (1 - 2 * m) := by
+    have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+    simp only [widthScale, ← Real.rpow_add hn']
+    congr 1
+    ring
+  rw [← hscale, Training.gram, div_eq_inv_mul, ← show widthScale n 1 = (n : ℝ)⁻¹ from Real.rpow_neg_one _]
+  simp only [dotProduct, Finset.mul_sum]
+  exact Finset.sum_congr rfl fun i _ => by ring
+
+/-- Restoring the readout scale after gating gives the exact normalized backward Gram. -/
+private lemma initialPairTest_back (ξ ζ : Input d) (l : Layer k) {n : ℕ} (hn : 0 < n)
+    (z : Draw k d n) :
+    initialPairTest N ξ ζ l (deriv N.act) (fun u => u 0 * u 1) n z = backGram N ξ ζ l n z := by
+  let s := N.param.initCost (Fin.last _)
+  let w := initWeights N.param z
+  have hb (x : Input d) (i : Fin n) : w.back N.act x l i =
+      incomingAdjoint N w x l i * deriv N.act (w.h N.act x l i) := by
+    cases l using Fin.lastCases <;>
+      simp only [Weights.back, incomingAdjoint, Fin.reverseInduction_last,
+        Fin.reverseInduction_castSucc, Fin.lastCases_last, Fin.lastCases_castSucc]
+  change widthScale n 1 * (∑ i, deriv N.act (w.h N.act ξ l i) * deriv N.act (w.h N.act ζ l i) *
+    ((widthScale n (-s) * incomingAdjoint N w ξ l i) * (widthScale n (-s) * incomingAdjoint N w ζ l i))) =
+      widthScale n (1 - 2 * s) * dotProduct (w.back N.act ξ l) (w.back N.act ζ l)
+  rw [← gram_in_readout_units hn s (w.back N.act ξ l) (w.back N.act ζ l), Training.gram, div_eq_inv_mul,
+    ← show widthScale n 1 = (n : ℝ)⁻¹ from Real.rpow_neg_one _]
+  apply congrArg (widthScale n 1 * ·)
+  apply Finset.sum_congr rfl
+  intro i _
+  rw [hb ξ i, hb ζ i]
+  ring
+
+/-- Orthogonal coefficient rows separate the two nonlinear tests even at singular covariances. -/
+private lemma orthogonal_pair_integral {m : ℕ} (A B : Matrix (Fin 2) (Fin m) ℝ)
+    (hab : A * B.transpose = 0) {F G : (Fin 2 → ℝ) → ℝ} (hF : Measurable F) (hG : Measurable G) :
+    (∫ z, F (A *ᵥ z) * G (B *ᵥ z) ∂stdPi m) =
+      (∫ z, F (A *ᵥ z) ∂stdPi m) * ∫ z, G (B *ᵥ z) ∂stdPi m := by
+  have hind : IndepFun (fun z => A *ᵥ z) (fun z => B *ᵥ z) (stdPi m) := by
+    rw [← stdG_fin]
+    apply indepFun_linear A.mulVecLin B.mulVecLin
+    intro i j
+    have he := congrArg (fun M : Matrix (Fin 2) (Fin 2) ℝ => M i j) hab
+    simpa only [coefOf, Matrix.mulVecLin_apply, Matrix.mulVec_single_one, Matrix.col_apply,
+      Matrix.mul_apply, Matrix.transpose_apply, Matrix.zero_apply] using he
+  exact (hind.comp hF hG).integral_fun_mul_eq_mul_integral
+    (hF.comp (Blocks.measurable_mulVec A)).aestronglyMeasurable
+    (hG.comp (Blocks.measurable_mulVec B)).aestronglyMeasurable
+
+/-- Identify the two gate tests from the covariance of one forward prefix. -/
+private lemma initial_gate_step (hφ : Smooth N.act) (hi : N.param.InitStable) (l : Layer k)
+    (hQ : ∀ x y, AtLimit (initialInputGram N x y l) (featureCov N.act l.val x y)) (ξ ζ : Input d) :
+    AtLimit (fun n z => let w := initWeights N.param z
+      widthScale n 1 * dotProduct (w.x N.act ξ l) (w.x N.act ζ l))
+        (featureCov N.act (l.val + 1) ξ ζ) ∧
+    AtLimit (fun n z => backGram N ξ ζ l n z - gaussianPair (featureCov N.act l.val)
+      (deriv N.act) ξ ζ * Fin.lastCases (motive := fun _ => ℝ) 1
+        (fun j => backGram N ξ ζ j.succ n z) l) 0 := by
+  let xs : Fin 2 → Input d := ![ξ, ζ]
+  have hpair : InitialBPPair N ξ ζ l := by
+    by_cases hk : k = 0
+    · subst k
+      rw [show l = Fin.last 0 from Subsingleton.elim _ _]
+      exact initial_bp_input_encoding N hi ξ ζ
+    · exact initial_bp_pair_encoding N (Nat.pos_of_ne_zero hk) hφ hi ξ ζ l
+  obtain ⟨m, A, B, hab, hin, hout, htest⟩ := hpair
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  have hA : A * A.transpose = Matrix.of fun i j => featureCov N.act l.val (xs i) (xs j) := by
+    ext i j
+    obtain ⟨z, ha, hq⟩ := ((initialMoment_limit (hin i j)).and (hQ (xs i) (xs j))).exists
+    exact tendsto_nhds_unique ha hq
+  obtain ⟨C, p, hact⟩ := hφ.2 N.act (by simp)
+  obtain ⟨D, q, hder⟩ := hφ.2 (deriv N.act) (by simp)
+  have hK (m : ℕ) : PositiveKernel (featureCov (d := d) N.act m) := by
+    induction m with
+    | zero => exact positive_input_gram d
+    | succ m ih => exact positive_gaussianPair ih hact
+  have gate (g : ℝ → ℝ) (hg : Measurable g) :
+      (∫ z, g ((A *ᵥ z) 0) * g ((A *ᵥ z) 1) ∂stdPi m) =
+        gaussianPair (featureCov N.act l.val) g ξ ζ := by
+    let U := CFC.sqrt (A * A.transpose)
+    have hU : U * U.transpose = A * A.transpose :=
+      CLT.sqrt_mul_transpose (Blocks.posSemidef_mul_transpose A)
+    let F (u : Fin 2 → ℝ) := g (u 0) * g (u 1)
+    have hm : Measurable F := (hg.comp (measurable_pi_apply 0)).mul (hg.comp (measurable_pi_apply 1))
+    calc
+      _ = ∫ z, F (U *ᵥ z) ∂stdPi 2 := by
+        change (∫ z, F (A *ᵥ z) ∂stdPi m) = _
+        rw [← integral_map (Blocks.measurable_mulVec A).aemeasurable hm.aestronglyMeasurable,
+            ← integral_map (Blocks.measurable_mulVec U).aemeasurable hm.aestronglyMeasurable,
+            Blocks.map_rows_eq A U hU.symm]
+      _ = _ := (gaussianPair_panel_entry (hK l.val) xs U (hU.trans hA) hg 0 1).symm
+  constructor
+  · have h := initialMoment_limit (htest N.act (fun _ => 1) (LocPL.of_pl hact) (GenX.plx_const 1))
+    simpa only [mul_one,
+      gate N.act hφ.1.continuous.measurable, featureCov, initialPairTest, Weights.x,
+      dotProduct] using h
+  · have h := initialMoment_limit (htest (deriv N.act) (fun u => u 0 * u 1) (LocPL.of_pl hder)
+      (LocPL.mul (GenX.plx_coord 0) (GenX.plx_coord 1)))
+    have hm : Measurable (deriv N.act) :=
+      (hder.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)).measurable
+    have hF : Measurable (fun u : Fin 2 → ℝ => deriv N.act (u 0) * deriv N.act (u 1)) :=
+      (hm.comp (measurable_pi_apply 0)).mul (hm.comp (measurable_pi_apply 1))
+    have hG : Measurable (fun u : Fin 2 → ℝ => u 0 * u 1) :=
+      (measurable_pi_apply 0).mul (measurable_pi_apply 1)
+    rw [orthogonal_pair_integral A B hab hF hG, gate _ hm] at h
+    filter_upwards [h, initialMoment_limit hout] with z hz hs
+    have hb := hz.congr' ((eventually_gt_atTop (0 : ℕ)).mono fun n hn =>
+      initialPairTest_back N ξ ζ l hn (z n))
+    simpa only [sub_self] using hb.sub (hs.const_mul (gaussianPair (featureCov N.act l.val) (deriv N.act) ξ ζ))
+
 /-- Opposite matrix orientations decouple the incoming adjoint from the current gate [MP:582–584]. -/
 private lemma initial_bp_contractions (hφ : Smooth N.act) (hi : N.param.InitStable) (ξ ζ : Input d) :
     ∀ᵐ z ∂widthLaw k d, ∀ l : Layer k,
@@ -517,14 +789,14 @@ private lemma initial_bp_contractions (hφ : Smooth N.act) (hi : N.param.InitSta
         gaussianPair (featureCov N.act l.val) (deriv N.act) ξ ζ *
           Fin.lastCases (motive := fun _ => ℝ) 1
             (fun j => backGram N ξ ζ j.succ n (z n)) l) atTop (𝓝 0) := by
-  -- Use each square matrix on both inputs, then both transposes in reverse layer order.
-  -- Divide adjoints by the readout scale. Flip the last Gaussian column and all reverse
-  -- coordinates together: forward inputs are even, and inputs to transposes are odd.
-  -- netsor_bplike_inputs [F:179–189, 201–214] then makes the adjoint input independent
-  -- of the two forward gates, with covariance the next adjoint Gram (one at the readout).
-  -- Apply the product tests and intersect the finite set of a.s. events. At k = 0 these
-  -- are iid row tests of the input and readout columns alone.
-  sorry
+  have hQ (l : Layer k) : ∀ x y, AtLimit (initialInputGram N x y l) (featureCov N.act l.val x y) := by
+    induction l using Fin.induction with
+    | zero => exact fun x y => ae_of_all _ fun _ => tendsto_const_nhds
+    | succ j ih => exact fun x y => (initial_gate_step N hφ hi j.castSucc ih x y).1
+  apply ae_all_iff.2
+  intro l
+  obtain ⟨hf, hb⟩ := initial_gate_step N hφ hi l (hQ l) ξ ζ
+  exact hf.and hb
 
 /-- Iterating the one-layer contractions includes the gate of the updated layer itself. -/
 private lemma initial_bp_grams (hφ : Smooth N.act) (hi : N.param.InitStable) (ξ ζ : Input d) :
@@ -1212,22 +1484,312 @@ private def controlsSlopes (u : Routine d) (t : ℕ) (ξ : Input d) (B e : ℝ) 
     |u.η * (O - readoutGram N (slopeWeights N u t w v) w ξ (u.sample t))| +
       |hiddenSlopeTerm N u t ξ w v + u.η * (finiteTangent N ξ (u.sample t) n z - O)| ≤ e
 
+/-- The input block has fixed fan-in and each subsequent block reads the previous feature row. -/
+private def mixedInputGram {n : ℕ} (w w' : Weights k d n) (ξ ζ : Input d) (l : Layer k) : ℝ :=
+  Fin.cases (motive := fun _ => ℝ) (Training.gram ξ ζ)
+    (fun j => dotProduct (w.x N.act ξ j.castSucc) (w'.x N.act ζ j.castSucc)) l
+
+/-- Each rank-one hidden update pairs two adjoints and two inputs at their respective weights. -/
+private def mixedBodyGram {n : ℕ} (w w' : Weights k d n) (ξ ζ : Input d) : ℝ :=
+  ∑ l : Layer k, widthScale n (N.param.stepCost l.castSucc) *
+    dotProduct (w.back N.act ξ l) (w'.back N.act ζ l) * mixedInputGram N w w' ξ ζ l
+
+/-- Differentiate the trial forward sweep and telescope it against the trial adjoints. -/
+private lemma hiddenSlopeTerm_eq {n : ℕ} (hφ : Differentiable ℝ N.act) (u : Routine d)
+    (t : ℕ) (ξ : Input d) (w : Weights k d n) (v : ℝ) :
+    hiddenSlopeTerm N u t ξ w v =
+      -u.η * mixedBodyGram N (slopeWeights N u t w v) w ξ (u.sample t) := by
+  classical
+  let W := slopeWeights N u t w
+  let ζ := u.sample t
+  let rate (l : Layer k) := u.η * widthScale n (N.param.stepCost l.castSucc)
+  let gate (l : Layer k) (i : Fin n) := deriv N.act ((W v).h N.act ξ l i)
+  let src (l : Layer k) (i : Fin n) :=
+    -rate l * w.back N.act ζ l i * mixedInputGram N (W v) w ξ ζ l
+  let dh : Layer k → Fin n → ℝ := Fin.induction (motive := fun _ => Fin n → ℝ) (src 0)
+    (fun j prev i => src j.succ i +
+      ∑ p, (W v).hidden j i p * (gate j.castSucc p * prev p))
+  have derivEntry (b a : ℝ) : HasDerivAt (fun y : ℝ => b - a * y) (-a) v := by
+    simpa using ((hasDerivAt_id v).const_mul a).const_sub b
+  have hd (l : Layer k) (i : Fin n) : HasDerivAt (fun y => (W y).h N.act ξ l i) (dh l i) v := by
+    induction l using Fin.induction generalizing i
+    · have hu (p : Fin d) : HasDerivAt (fun y => (W y).input i p)
+          (-rate 0 * w.back N.act ζ 0 i * ζ p * (1 / Real.sqrt d)) v := by
+        convert derivEntry (w.input i p) (rate 0 * w.back N.act ζ 0 i * ζ p * (1 / Real.sqrt d)) using 1
+        · funext y
+          simp only [W, slopeWeights, Weights.step, frozenRoutine, deriv_const_mul_id', rate, ζ]
+          ring
+        · ring
+      have h := (HasDerivAt.fun_sum (u := Finset.univ) fun p _ => (hu p).mul_const (ξ p)).mul_const
+        (1 / Real.sqrt d)
+      have hfan : (1 / Real.sqrt (d : ℝ)) * (1 / Real.sqrt d) = 1 / (d : ℝ) := by
+        simp only [one_div, ← mul_inv_rev, Real.mul_self_sqrt (Nat.cast_nonneg d)]
+      have hcoef : (∑ p, (-rate 0 * w.back N.act ζ 0 i * ζ p * (1 / Real.sqrt d)) * ξ p) *
+          (1 / Real.sqrt d) = src 0 i := by
+        simp only [src, mixedInputGram, Fin.cases_zero, Training.gram, div_eq_mul_inv, one_mul,
+          Finset.sum_mul, Finset.mul_sum]
+        apply Finset.sum_congr rfl
+        intro p _
+        have hf : (Real.sqrt (d : ℝ))⁻¹ * (Real.sqrt (d : ℝ))⁻¹ = (d : ℝ)⁻¹ := by
+          simpa only [one_div] using hfan
+        calc
+          _ = (-rate 0 * w.back N.act ζ 0 i * ζ p * ξ p) *
+              ((Real.sqrt (d : ℝ))⁻¹ * (Real.sqrt (d : ℝ))⁻¹) := by ring
+          _ = _ := by
+            rw [hf]
+            ring
+      rw [hcoef] at h
+      simpa only [Weights.h, Fin.induction_zero, dh, Training.hid, Ops.linear_apply] using h
+    · rename_i j ih
+      have hx (p : Fin n) : HasDerivAt (fun y => (W y).x N.act ξ j.castSucc p)
+          (gate j.castSucc p * dh j.castSucc p) v :=
+        (hφ ((W v).h N.act ξ j.castSucc p)).hasDerivAt.comp v (ih p)
+      have hw (p : Fin n) : HasDerivAt (fun y => (W y).hidden j i p)
+          (-rate j.succ * w.back N.act ζ j.succ i * w.x N.act ζ j.castSucc p) v := by
+        convert derivEntry (w.hidden j i p)
+          (rate j.succ * w.back N.act ζ j.succ i * w.x N.act ζ j.castSucc p) using 1
+        · funext y
+          simp only [W, slopeWeights, Weights.step, frozenRoutine, deriv_const_mul_id', rate, ζ]
+          ring
+        · ring
+      have h := HasDerivAt.fun_sum (u := Finset.univ) fun p _ => (hw p).fun_mul (hx p)
+      have hcoef : (∑ p, (-rate j.succ * w.back N.act ζ j.succ i * w.x N.act ζ j.castSucc p *
+          (W v).x N.act ξ j.castSucc p + (W v).hidden j i p * (gate j.castSucc p * dh j.castSucc p))) =
+          dh j.succ i := by
+        rw [Finset.sum_add_distrib]
+        change _ = src j.succ i + _
+        congr 1
+        simp only [src, mixedInputGram, Fin.cases_succ, dotProduct, Finset.mul_sum]
+        exact Finset.sum_congr rfl fun p _ => by ring
+      rw [hcoef] at h
+      simpa only [Weights.h, Fin.induction_succ, Ops.linear_apply, mul_one, Weights.x] using h
+  let b := (W v).back N.act ξ
+  let A (l : Layer k) := dotProduct (b l) (dh l)
+  let J (l : Layer k) := dotProduct (b l) (src l)
+  have hzero : A 0 = J 0 := rfl
+  have hsucc (j : Fin k) : A j.succ = J j.succ + A j.castSucc := by
+    change (∑ i, b j.succ i * (src j.succ i +
+      ∑ p, (W v).hidden j i p * (gate j.castSucc p * dh j.castSucc p))) = _
+    simp only [mul_add, Finset.sum_add_distrib]
+    refine congrArg₂ (· + ·) rfl ?_
+    simp only [Finset.mul_sum]
+    rw [Finset.sum_comm]
+    apply Finset.sum_congr rfl
+    intro p _
+    have hb : b j.castSucc p = (∑ i, b j.succ i * (W v).hidden j i p) * gate j.castSucc p := by
+      simp only [b, Weights.back, Fin.reverseInduction_castSucc, Ops.linearT_apply, mul_one, gate]
+    change _ = b j.castSucc p * dh j.castSucc p
+    rw [hb]
+    simp only [Finset.sum_mul]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  have htel : A (Fin.last k) = ∑ l, J l := by
+    have h := (Fin.sum_univ_castSucc A).symm.trans (Fin.sum_univ_succ A)
+    simp only [hsucc, Finset.sum_add_distrib, hzero] at h
+    rw [Fin.sum_univ_succ J]
+    linarith
+  calc
+    hiddenSlopeTerm N u t ξ w v = A (Fin.last k) := by
+      apply Finset.sum_congr rfl
+      intro i _
+      have hx := (hφ ((W v).h N.act ξ (Fin.last k) i)).hasDerivAt.comp v (hd (Fin.last k) i)
+      have he : deriv (fun y => (W y).x N.act ξ (Fin.last k) i) v =
+          gate (Fin.last k) i * dh (Fin.last k) i := hx.deriv
+      change (W v).readout i * deriv (fun y => (W y).x N.act ξ (Fin.last k) i) v = _
+      rw [he]
+      simp only [b, Weights.back, Fin.reverseInduction_last, gate, mul_assoc]
+    _ = ∑ l, J l := htel
+    _ = _ := by
+      unfold mixedBodyGram
+      rw [Finset.mul_sum]
+      apply Finset.sum_congr rfl
+      intro l _
+      simp only [J, src, dotProduct, rate, Finset.mul_sum, Finset.sum_mul, W, b, ζ]
+      exact Finset.sum_congr rfl fun i _ => by ring
+
+open NoRank.Initial in
+/-- Moving just the last register by a vanishing amount is harmless uniformly on a compact cube. -/
+private lemma uniform_snoc_gap {m : ℕ} {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)]
+    {ν : ∀ n, Measure (X n)} {T : ∀ n, (Fin (m + 1) → ℝ) → X n → ℝ}
+    {F : (Fin (m + 1) → ℝ) → ℝ} (h : UniformLimit ν T F) {τ : ℕ → ℝ}
+    (hτ : Tendsto τ atTop (𝓝 0)) {R ε : ℝ} (hR : 0 ≤ R) (hε : 0 < ε) :
+    Tendsto (fun n => ν n {z | ∃ c : Fin m → ℝ, ‖c‖ ≤ R ∧
+      ε < |T n (Fin.snoc c (τ n)) z - T n (Fin.snoc c 0) z|}) atTop (𝓝 0) := by
+  let η := ε / 3
+  have hη : 0 < η := div_pos hε (by norm_num)
+  have hcompact := isCompact_closedBall (0 : Fin (m + 1) → ℝ) (R + 1)
+  obtain ⟨δ, hδ, hmod⟩ := Metric.uniformContinuousOn_iff_le.1
+    (hcompact.uniformContinuousOn_of_continuous h.1.continuousOn) η hη
+  have hbad := ENNReal.tendsto_atTop_zero_of_tsum_ne_top (h.2 (R + 1) (by linarith) η hη)
+  have habs : Tendsto (fun n => |τ n|) atTop (𝓝 0) := by simpa only [abs_zero] using hτ.abs
+  rw [ENNReal.tendsto_nhds_zero] at hbad ⊢
+  intro γ hγ
+  filter_upwards [hbad γ hγ, habs.eventually (gt_mem_nhds (lt_min hδ one_pos))] with n hn ht
+  refine (measure_mono ?_).trans hn
+  rintro z ⟨c, hc, hfail⟩
+  by_contra hgood
+  have near (x : Fin (m + 1) → ℝ) (hx : ‖x‖ ≤ R + 1) : |T n x z - F x| ≤ η :=
+    le_of_not_gt fun hlt => hgood ⟨x, hx, hlt⟩
+  let x : Fin (m + 1) → ℝ := Fin.snoc c (τ n)
+  let y : Fin (m + 1) → ℝ := Fin.snoc c 0
+  have hx : ‖x‖ ≤ R + 1 := (Limits.norm_snoc_le c (τ n)).trans
+    (add_le_add hc (ht.le.trans (min_le_right _ _)))
+  have hy : ‖y‖ ≤ R + 1 := (Limits.norm_snoc_le c 0).trans
+    (by simpa only [abs_zero, add_zero] using hc.trans (le_add_of_nonneg_right zero_le_one))
+  have hd : dist x y ≤ δ := by
+    rw [dist_eq_norm]
+    exact (Limits.norm_snoc_sub_right c (τ n) 0).trans
+      (by simpa only [sub_zero] using ht.le.trans (min_le_left _ _))
+  have hf : |F x - F y| ≤ η := by
+    simpa only [Real.dist_eq] using hmod x (mem_closedBall_zero_iff.2 hx) y (mem_closedBall_zero_iff.2 hy) hd
+  have h₁ := near x hx
+  have h₂ := near y hy
+  have h₃ := abs_sub_le (T n x z) (F x) (T n y z)
+  have h₄ := abs_sub_le (F x) (F y) (T n y z)
+  rw [abs_sub_comm (F y) (T n y z)] at h₄
+  change ε < |T n x z - T n y z| at hfail
+  dsimp only [η] at h₁ h₂ hf
+  linarith
+
+/-- The free-slope program reads empirical means and nonnegative powers of the width. -/
+private def normalizedBlockGram {n : ℕ} (body : Bool) (w w' : Weights k d n) (ξ ζ : Input d) : ℝ :=
+  let q := N.param.stepCost (Fin.last _)
+  let m := min (N.param.initCost (Fin.last _)) q
+  if body then
+    ∑ l : Layer k, widthScale n (m + N.param.layerR l - 1) *
+      Training.gram (fun i => widthScale n (-m) * w.back N.act ξ l i)
+        (fun i => widthScale n (-m) * w'.back N.act ζ l i) *
+      Fin.cases (motive := fun _ => ℝ) (Training.gram ξ ζ)
+        (fun j => Training.gram (w.x N.act ξ j.castSucc) (w'.x N.act ζ j.castSucc)) l
+  else widthScale n (q - 1) * Training.gram (w.x N.act ξ (Fin.last k)) (w'.x N.act ζ (Fin.last k))
+
+/-- The finite fan-ins give the hidden power min(s,q)+layerR−1 and the readout power q−1. -/
+private lemma normalizedBlockGram_eq {n : ℕ} (hn : 0 < n) (body : Bool) (w w' : Weights k d n)
+    (ξ ζ : Input d) :
+    normalizedBlockGram N body w w' ξ ζ = (if body then mixedBodyGram N else readoutGram N) w w' ξ ζ := by
+  let q := N.param.stepCost (Fin.last _)
+  let m := min (N.param.initCost (Fin.last _)) q
+  have hmean (x y : Fin n → ℝ) : Training.gram x y = widthScale n 1 * dotProduct x y := by
+    simp only [Training.gram, dotProduct, div_eq_inv_mul, widthScale, Real.rpow_neg_one]
+  cases body with
+  | false =>
+    change widthScale n (q - 1) * Training.gram _ _ = widthScale n q * dotProduct _ _
+    exact widthScale_mean hn q _
+  | true =>
+    apply Finset.sum_congr rfl
+    intro l _
+    let fan := 1 - AbcParam.firstIndicator l
+    have hfan : Fin.cases (motive := fun _ => ℝ) (Training.gram ξ ζ)
+        (fun j => Training.gram (w.x N.act ξ j.castSucc) (w'.x N.act ζ j.castSucc)) l =
+        widthScale n fan * mixedInputGram N w w' ξ ζ l := by
+      dsimp only [fan]
+      cases l using Fin.cases with
+      | zero => simp [AbcParam.firstIndicator, mixedInputGram, widthScale]
+      | succ j => simpa [AbcParam.firstIndicator, mixedInputGram] using hmean
+          (w.x N.act ξ j.castSucc) (w'.x N.act ζ j.castSucc)
+    have he : (m + N.param.layerR l - 1) + (1 - 2 * m) + fan = N.param.stepCost l.castSucc := by
+      dsimp only [fan, m, q, AbcParam.layerR, AbcParam.bodyCost]
+      ring
+    have hcoef := congrArg (widthScale n) he
+    rw [widthScale_add hn, widthScale_add hn] at hcoef
+    rw [gram_in_readout_units hn, hfan, ← hcoef]
+    ring
+
+open NoRank.Initial in
+/-- Encode a signed mixed-Gram change at two settings of one scalar on the same finite draw. -/
+private lemma frozen_gram_encoding (hφ : Smooth N.act) (hi : N.param.InitStable)
+    (u : Routine d) (t : ℕ) (ξ : Input d) {B α : ℝ} (hB : 0 < B) (hα : 0 < α)
+    (hq : 1 ≤ N.param.stepCost (Fin.last _)) (hrow : ∀ l, α ≤ N.param.layerR l)
+    (hbody : ∀ l, 0 ≤ min (N.param.initCost (Fin.last _)) (N.param.stepCost (Fin.last _)) +
+      N.param.layerR l - 1)
+    (hchart : α ≤ N.param.stepCost (Fin.last _) -
+        min (N.param.initCost (Fin.last _)) (N.param.stepCost (Fin.last _)) ∨
+      ∀ l, α ≤ min (N.param.initCost (Fin.last _)) (N.param.stepCost (Fin.last _)) +
+        N.param.layerR l - 1) :
+    ∃ (m H : ℕ) (P : Program k (d + 1) (m + 1)) (o : Readout (m + 1) (d + 1) H) (R : ℝ),
+      0 ≤ R ∧ (∀ j < H, Joint (P.input j)) ∧ (∀ j ≤ H, Joint (P.ψ j)) ∧ o.Regular ∧
+      ∀ n, 0 < n → ∀ (a : ℕ → ℝ), (∀ j < t, |a j| ≤ B) → ∀ v : ℝ, |v| ≤ B →
+        ∀ body : Bool, ∃ c : Fin m → ℝ, ‖c‖ ≤ R ∧ ∀ z : Draw k d n,
+          let w := state N (frozenRoutine u a) t z
+          let w₀ := initWeights N.param z
+          let G := normalizedBlockGram N (n := n) body
+          P.eval o (Fin.snoc c (widthScale n α)) z - P.eval o (Fin.snoc c 0) z =
+            u.η * (G w₀ w₀ ξ (u.sample t) - G (slopeWeights N u t w v) w ξ (u.sample t)) := by
+  -- Use the slopes, the block selector, and nonnegative width powers as free registers.
+  -- Normalize adjoints by n^-min(s,q). Expanding rank-one updates makes each hidden matrix
+  -- correction a row times an empirical Gram with coefficient n^-layerR. Factor n^-α
+  -- from those corrections. In the first chart also factor it from n^-(q-min(s,q))
+  -- in the trained readout. Setting the register to zero then restores the original rows.
+  -- In the second chart factor it from each n^-(min(s,q)+layerR-1) multiplying the
+  -- difference of hidden blocks. Those blocks vanish at zero even if the adjoints move.
+  -- The readout block uses the unchanged n^-(q-1) times the mixed feature Gram in both charts.
+  sorry
+
 /-- The mixed prediction-gradient Gram stays at initialization on a fixed slope box [MP:675–724]. -/
 private lemma frozen_slope_variation (hφ : Smooth N.act) (hp : N.param.Pseudostable)
     (hr : 0 < N.param.r) (u : Routine d) (t : ℕ) (ξ : Input d) {B e : ℝ}
     (hB : 0 < B) (he : 0 < e) :
     Tendsto (fun n => drawLaw k d n {z | ¬ controlsSlopes N u t ξ B e z}) atTop (𝓝 0) := by
-  -- The readout Gram has prefactor n^(1-q) times a feature average. For the hidden term,
-  -- propagate the last feature derivative back through the trial transposes, collecting
-  -- the source at every updated layer. This pairs the old sample and trial query adjoints.
-  -- Expand updated matrices into the original matrix and its rank-one updates. On a bounded
-  -- slope box the normalized rows have bounded empirical moments and the feature drift
-  -- costs n⁻ʳ. PL of the derivative gives the same decay for the changes of the gates.
-  -- When s ≤ q, normalize adjoints by n⁻ˢ: the change from readout updates costs n⁻⁽ᑫ⁻ˢ⁾.
-  -- At s = q all hidden coefficients decay. When s > q, normalize by n⁻ᑫ instead:
-  -- the worst hidden coefficient is n^(1-q-layerR), which decays since q ≥ 1.
-  -- Apply compact parameter-cube bounds to the finite sweeps before selecting the slopes.
-  sorry
+  let s := N.param.initCost (Fin.last _)
+  let q := N.param.stepCost (Fin.last _)
+  let r := N.param.r
+  have hmin (l : Layer k) : r ≤ N.param.layerR l := Finset.inf'_le _ (Finset.mem_univ l)
+  have hq : 1 ≤ q := hp.2.2.1
+  have hs : 1 ≤ s + r := hp.2.2.2
+  have hbody (l : Layer k) : 0 ≤ min s q + N.param.layerR l - 1 := by
+    rcases le_total s q with h | h
+    · rw [min_eq_left h]
+      linarith [hmin l]
+    · rw [min_eq_right h]
+      linarith [hmin l, show 0 < r from hr]
+  obtain ⟨α, hα, har, hchart⟩ : ∃ α : ℝ, 0 < α ∧ α ≤ r ∧
+      (α ≤ q - min s q ∨ ∀ l, α ≤ min s q + N.param.layerR l - 1) := by
+    by_cases h : s < q
+    · refine ⟨min r (q - s), lt_min hr (sub_pos.mpr h), min_le_left _ _, Or.inl ?_⟩
+      rw [min_eq_left h.le]
+      exact min_le_right _ _
+    · refine ⟨r, hr, le_rfl, Or.inr fun l => ?_⟩
+      rw [min_eq_right (le_of_not_gt h)]
+      linarith [hmin l]
+  obtain ⟨m, H, P, o, R, hR, hP, hψ, ho, henc⟩ := frozen_gram_encoding N hφ hp.1 u t ξ hB hα hq
+    (fun l => har.trans (hmin l)) hbody hchart
+  have hlaw (n : ℕ) : drawLaw k d n = IV.ivLaw k n (0 : Fin (d + 1) → ℝ) 1 := by
+    simpa only [widthLaw, Measure.infinitePi_map_eval] using (widthLaw_gaussianDraws k d).law n
+  have hcube : NoRank.Initial.UniformLimit (drawLaw k d) (fun _ c z => P.eval o c z) (P.limit 0 1 o) := by
+    simpa only [show drawLaw k d = (fun n => IV.ivLaw k n (0 : Fin (d + 1) → ℝ) 1) from funext hlaw]
+      using NoRank.Initial.iv_readout_uniform P 0 1 hP hψ o ho
+  have hτ : Tendsto (fun n : ℕ => widthScale n α) atTop (𝓝 0) :=
+    (tendsto_rpow_neg_atTop hα).comp tendsto_natCast_atTop_atTop
+  have hbad := uniform_snoc_gap hcube hτ hR (half_pos he)
+  rw [ENNReal.tendsto_nhds_zero] at hbad ⊢
+  intro δ hδ
+  filter_upwards [hbad δ hδ, eventually_gt_atTop (0 : ℕ)] with n hn hnpos
+  refine (measure_mono ?_).trans hn
+  intro z hz
+  by_contra hgood
+  apply hz
+  intro a ha v hv
+  let w := state N (frozenRoutine u a) t z
+  let w₀ := initWeights N.param z
+  let W := slopeWeights N u t w v
+  have block (body : Bool) :
+      let G := if body then mixedBodyGram N (n := n) else readoutGram N (n := n)
+      |u.η * (G w₀ w₀ ξ (u.sample t) - G W w ξ (u.sample t))| ≤ e / 2 := by
+    obtain ⟨c, hc, hread⟩ := henc n hnpos a ha v hv body
+    have hblock := hread z
+    simp only [normalizedBlockGram_eq N hnpos] at hblock
+    rw [← hblock]
+    exact le_of_not_gt fun hlt => hgood ⟨c, hc, hlt⟩
+  let O := readoutGram N w₀ w₀ ξ (u.sample t)
+  have hk : finiteTangent N ξ (u.sample t) n z - O = mixedBodyGram N w₀ w₀ ξ (u.sample t) := by
+    change O + mixedBodyGram N w₀ w₀ ξ (u.sample t) - O = _
+    ring
+  change |u.η * (O - readoutGram N W w ξ (u.sample t))| +
+    |hiddenSlopeTerm N u t ξ w v + u.η * (finiteTangent N ξ (u.sample t) n z - O)| ≤ e
+  rw [hiddenSlopeTerm_eq N hφ.1, hk]
+  have hsplit : -u.η * mixedBodyGram N W w ξ (u.sample t) + u.η * mixedBodyGram N w₀ w₀ ξ (u.sample t) =
+      u.η * (mixedBodyGram N w₀ w₀ ξ (u.sample t) - mixedBodyGram N W w ξ (u.sample t)) := by ring
+  rw [hsplit]
+  exact (add_le_add (block false) (block true)).trans_eq (add_halves e)
 
 /-- Integrating the derivative error over the current scalar step costs at most its length. -/
 private lemma slope_error_bound {F : ℝ → ℝ} {x B e K : ℝ} (hx : |x| ≤ B)
