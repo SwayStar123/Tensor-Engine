@@ -370,6 +370,25 @@ def test_a_float_subtraction_is_measured_through_its_node_and_its_negated_subtra
     assert off(result["width"], MODULE_SIZES) == []
 
 
+class HandRMSNorm(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+        self.weight = nn.Parameter(torch.ones(width))
+
+    def forward(self, x):
+        h = self.up(x)
+        return self.down(h * torch.rsqrt(h.pow(2).mean(-1, keepdim=True) + 1e-6) * self.weight)
+
+
+def test_a_hand_written_rms_norm_is_measured_on_the_canonical_graph_the_trace_recorded():
+    """The trace renames the hand-written norm to one `rms_norm` node; the module measurement executes that graph."""
+    traced, result = _conformance(HandRMSNorm, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
+    norm = next(name for name, node in traced.tensor_nodes.items() if node == "rms_norm")
+    assert {(q, norm) for q in ("forward", "grad", "delta")} <= measured(result["width"])
+    assert off([c for c in result["width"] if c.name == norm], MODULE_SIZES) == []
+
+
 class DroppedAttention(SharedHeadsAttention):
     """SDPA with attention dropout: its random mask has no reference path."""
 
@@ -478,7 +497,7 @@ def _recorded_sdpa(cls):
     model = cls(16)
     inputs = SDPA_EXAMPLE(model)
     positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
-    recorder = _ModuleRecorder(model, inputs, traced.stack_outside,
+    recorder = _ModuleRecorder(model, inputs, traced,
                                frozenset(positions[node] for node, _ in traced.internal_nodes.values()))
     recorder.run(*inputs)
     node = next(n for n in recorder.module.graph.nodes if n.target is F.scaled_dot_product_attention)
@@ -736,7 +755,7 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
-    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
+    recorder = _ModuleRecorder(model, inputs, traced)
     out = recorder.run(*inputs)
     roles_at = {recorder.positions[node]: roles for node, roles in traced.loss_roles.items()}
     (index,) = recorder.objectives
@@ -762,7 +781,7 @@ def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
     traced = trace(FlatScores, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     assert traced.loss_roles == {}
     inputs = SDPA_EXAMPLE(None)
-    recorder = _ModuleRecorder(FlatScores(16), inputs, traced.stack_outside)
+    recorder = _ModuleRecorder(FlatScores(16), inputs, traced)
     recorder.run(*inputs)
     with pytest.raises(UnsupportedMeasurementError, match="no traced axis roles"):
         recorder.rows({})

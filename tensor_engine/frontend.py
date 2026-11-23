@@ -653,6 +653,7 @@ class Traced:
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
     build_with_keywords: bool = False
     build_axes: tuple[str, ...] = ()             # axes passed to the model builder
+    use_export: bool = False                     # the traces went through torch.export (`canonical_graph`)
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
@@ -1212,12 +1213,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         redraw = call(base)
     _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
     examples = [example(m) for m in models]
-    gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
-    for gm, model in zip(gms, models):
-        _refold_convolutions(gm, model)
-        canonical_addmm(gm)
-        parameter_matmuls_as_linear(gm)
-        canonical_activations(gm)
+    canonical = [canonical_graph(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+    gms = [gm for gm, _ in canonical]
     for gm in gms:
         for node in gm.graph.nodes:
             if node.op == "call_function" and _is_pad_target(node.target):
@@ -1225,21 +1222,13 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 amounts = pad if isinstance(pad, (tuple, list)) else (pad,)
                 if any(type(amount) is bool for amount in amounts):
                     raise FrontendError(f"{node.name}: F.pad requires integer padding")
-    records, exact_records = [], []
-    for gm, inputs in zip(gms, examples):
-        record = _record(gm, inputs)
-        if out_of_place_augmented(gm, record):
-            record = _record(gm, inputs)
-        if canonical_routes(gm, record):
-            record = _record(gm, inputs)
-        if _canonical_rms_norms(gm, record):
-            record = _record(gm, inputs)
-        records.append(record)
-        exact_records.append(_exact_record(gm, inputs))
+    records = [record for _, record in canonical]
+    exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
                        _rotary_candidates(gms, models, exact_records),
                        dict(redraw.named_parameters(remove_duplicate=False)), pretrained)
     builder.result.build_axes = tuple(base)
+    builder.result.use_export = use_export
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
     builder.run()
@@ -1314,6 +1303,24 @@ def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[s
             raise FrontendError(f"parameter {name!r} is {' and '.join(map(shown, sorted(reference[name])))} in "
                                 f"{base_label} but {' and '.join(map(shown, sorted(found[name])))} in {label}: "
                                 "parameter sharing must be the same in every build")
+
+
+def canonical_graph(model: nn.Module, inputs: tuple, *, use_export: bool = False) -> tuple[fx.GraphModule, dict[str, Any]]:
+    """The FX graph of ``model`` on ``inputs`` with every value-identical rewrite the trace applies, and its node values.
+    The trace and the module measurements execute this one graph."""
+    gm = _symbolic_trace(model, inputs, use_export=use_export)
+    _refold_convolutions(gm, model)
+    canonical_addmm(gm)
+    parameter_matmuls_as_linear(gm)
+    canonical_activations(gm)
+    record = _record(gm, inputs)
+    if out_of_place_augmented(gm, record):
+        record = _record(gm, inputs)
+    if canonical_routes(gm, record):
+        record = _record(gm, inputs)
+    if _canonical_rms_norms(gm, record):
+        record = _record(gm, inputs)
+    return gm, record
 
 
 def _record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:

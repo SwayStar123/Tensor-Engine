@@ -5,6 +5,7 @@ limit refusal may also come back as a run refusal in the reference's `out_of_rea
 import functools
 import inspect
 import random
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -380,7 +381,7 @@ def test_a_module_returning_a_non_float_tensor_is_an_unsupported_measurement():
 
     model, inputs = Returns(), (torch.randn(2, 4),)
     with pytest.raises(UnsupportedMeasurementError, match="the user's module must return a tensor or a sequence"):
-        validate._ModuleRecorder(model, inputs, {}).run(*inputs)
+        validate._ModuleRecorder(model, inputs, SimpleNamespace(stack_outside={}, use_export=False)).run(*inputs)
 
 
 def test_an_alibi_buffer_without_a_run_extent_is_a_frontend_error():
