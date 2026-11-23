@@ -2292,7 +2292,7 @@ private lemma normalizedBlockGram_eq {n : ℕ} (hn : 0 < n) (body : Bool) (w w' 
     ring
 
 /-- Independent coefficients for an SGD step expressed in normalized readout units. -/
-private structure FrozenRates (k : ℕ) where
+structure FrozenRates (k : ℕ) where
   initV : ℝ
   stepV : ℝ
   stepH : Layer k → ℝ
@@ -2348,7 +2348,7 @@ private def frozenDifference {n : ℕ} (b : FrozenRates k) (u : Routine d) (t : 
     frozenGram N b (w (t + 1)) (w t) ξ (u.sample t))
 
 /-- Row expressions of Def. 7.1 with a shared tuple of initial scalars. -/
-private inductive SweepRow {k d r : ℕ} : ((Fin r → ℝ) → Rows k d) → Prop where
+inductive SweepRow {k d r : ℕ} : ((Fin r → ℝ) → Rows k d) → Prop where
   | initial (f : (Fin (d + 1) → ℝ) → ℝ) (hf : GenX.Plx f) :
       SweepRow (fun _ _ z i => f (z.1 i))
   | scalar (f : (Fin r → ℝ) → ℝ) (hf : GenX.Plx f) : SweepRow (fun c _ _ _ => f c)
@@ -2586,7 +2586,7 @@ private lemma sweepRow_mean {r : ℕ} {v : (Fin r → ℝ) → Rows k d} (hv : S
   exact congrArg (fun s : ℝ => s / n) (Finset.sum_congr rfl fun i _ => he c n hn z i)
 
 /-- Keep both actions of each trained matrix, so the next rank-one update needs only a Gram. -/
-private structure SweepActions {r : ℕ}
+structure SweepActions {r : ℕ}
     (W : (Fin r → ℝ) → (n : ℕ) → Draw k d n → Weights k d n) : Prop where
   input (x : Input d) : SweepRow (fun c n z => Training.hid (W c n z).input x)
   hidden (j : Fin k) (tr : Bool) {v : (Fin r → ℝ) → Rows k d} (hv : SweepRow v) :
@@ -2595,7 +2595,7 @@ private structure SweepActions {r : ℕ}
   readout : SweepRow (fun c n z => (W c n z).readout)
 
 /-- Evaluate the forward sweep before using its gates in the reverse sweep. -/
-private lemma SweepActions.rows {r : ℕ} {W : (Fin r → ℝ) → (n : ℕ) → Draw k d n → Weights k d n}
+lemma SweepActions.rows {r : ℕ} {W : (Fin r → ℝ) → (n : ℕ) → Draw k d n → Weights k d n}
     (hW : SweepActions W) (hφ : Smooth N.act) (x : Input d) (l : Layer k) :
     SweepRow (fun c n z => (W c n z).x N.act x l) ∧ SweepRow (fun c n z => (W c n z).back N.act x l) := by
   have reg (g) (hg : g = N.act ∨ g = deriv N.act) : GenX.Plx (fun y : Fin 1 → ℝ => g (y 0)) := by

@@ -261,7 +261,7 @@ private lemma first_reuse_shift (N : Network k d) (hφ : Smooth N.act) (ξ : Inp
       simp only [firstLayerMoments, firstIncoming, Fin.cases_succ, mul_add, mul_assoc]
 
 /-- Each internal matrix occurs once in each of the three sweeps. -/
-private inductive FirstOp (k : ℕ) where
+inductive FirstOp (k : ℕ) where
   | forward (j : Fin k)
   | reverse (j : Fin k)
   | reuse (j : Fin k)

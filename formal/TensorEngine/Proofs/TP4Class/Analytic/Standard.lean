@@ -889,8 +889,8 @@ private theorem widthMoments_mul {F G : Statistic k d} (hf : WidthMoments F) (hg
     exact mul_le_mul (le_add_of_nonneg_right (hG n hn z)) (le_add_of_nonneg_left (hF n hn z))
       (hG n hn z) (add_nonneg (hF n hn z) (hG n hn z))
   have hi := (hB n hn).1.mono' ((hmF.mul hmG).pow p) (ae_of_all _ fun z => by
-    simpa only [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (mul_nonneg (hF n hn z) (hG n hn z)) p)]
-      using hle z)
+    simpa only [Real.norm_eq_abs, Pi.pow_apply, Pi.mul_apply,
+      abs_of_nonneg (pow_nonneg (mul_nonneg (hF n hn z) (hG n hn z)) p)] using hle z)
   exact ⟨hi, (integral_mono hi (hB n hn).1 hle).trans (hB n hn).2⟩
 
 /-- The probability of an exceptional draw decays at every inverse power of the width. -/
@@ -909,7 +909,7 @@ private theorem exceptional_width_moments {E : ∀ n, Set (Draw k d n)}
   let H : Statistic k d := fun n => (A n).indicator (fun _ => (n : ℝ) ^ D)
   have hA n : MeasurableSet (A n) := measurableSet_toMeasurable _ _
   refine ⟨H, fun n _ z => Set.indicator_nonneg (fun _ _ => pow_nonneg (Nat.cast_nonneg n) D) z,
-    ?_, fun n z hz => le_of_eq (Set.indicator_of_mem (subset_toMeasurable _ _ hz) _).symm⟩
+    ?_, fun n z hz => (Set.indicator_of_mem (subset_toMeasurable (μ n) (E n) hz) (fun _ => (n : ℝ) ^ D)).ge⟩
   intro p
   rcases Nat.eq_zero_or_pos p with rfl | hp
   · exact ⟨1, fun n _ => ⟨by simp, by simp⟩⟩
@@ -927,7 +927,7 @@ private theorem exceptional_width_moments {E : ∀ n, Set (Draw k d n)}
   rw [integral_indicator_const _ (hA n), smul_eq_mul]
   by_cases hmn : m ≤ n
   · have hb : (μ n).real (A n) ≤ C / (n : ℝ) ^ s := by
-      rw [Measure.real, show μ n (A n) = μ n (E n) from measure_toMeasurable _ _]
+      rw [Measure.real, show μ n (A n) = μ n (E n) from measure_toMeasurable (E n)]
       exact (ENNReal.toReal_mono ENNReal.ofReal_ne_top (hm n hmn)).trans_eq
         (ENNReal.toReal_ofReal (div_nonneg hC (pow_nonneg (Nat.cast_nonneg _) _)))
     exact ((le_div_iff₀ (pow_pos (Nat.cast_pos.mpr hn) s)).1 hb).trans (le_max_left _ _)
@@ -985,7 +985,7 @@ private theorem square_cube_rapid {M r : ℕ} (mat : ℕ → Fin M) (tr : ℕ �
     filter_upwards [hprob.eventually (gt_mem_nhds (ENNReal.ofReal_pos.2 (by norm_num : (0:ℝ) < 1/2)))]
       with n hn
     have hm : matsLaw M n (bad n) ≤ ENNReal.ofReal (1/2) :=
-      (measure_union_le _ _).trans ((add_le_add_right (measure_union_le _ _) _).trans hn.le)
+      (measure_union_le _ _).trans ((add_le_add (measure_union_le _ _) le_rfl).trans hn.le)
     have hreal := (ENNReal.toReal_mono ENNReal.ofReal_ne_top hm).trans_eq
       (ENNReal.toReal_ofReal (by norm_num : (0:ℝ) ≤ 1/2))
     change (matsLaw M n).real (bad n) ≤ 1/2 at hreal
@@ -1108,7 +1108,7 @@ private theorem iv_cube_rapid {r K : ℕ} (P : Program k (d+1) r)
     IV.ivLaw_apply μ S ((hE n).preimage hd)]
   exact hn
 
-open private SweepRow SweepRow.initial SweepRow.scalar SweepRow.sum sweepRow_mean
+open private sweepRow_mean
   from TensorEngine.Proofs.TP4Class.Analytic.Kernel
 
 /-- Crude finite-width growth when the width and every scalar entry fit in the same box. -/
@@ -1239,10 +1239,10 @@ private theorem widthMoments_const (a : ℝ) : WidthMoments (k := k) (d := d) (f
 /-- Empirical Gaussian energies pay for individual entries on the exceptional draws. -/
 private theorem draw_box :
     ∃ H : Statistic k d, (∀ n > 0, ∀ z, 1 ≤ H n z) ∧ WidthMoments H ∧
-      ∀ n > 0, ∀ z, (∀ i, ‖z.1 i‖ ≤ 4*(n:ℝ)^2 * H n z) ∧
+      ∀ n : ℕ, n > 0 → ∀ z, (∀ i, ‖z.1 i‖ ≤ 4*(n:ℝ)^2 * H n z) ∧
         ∀ i, |z.2 i| ≤ 4*(n:ℝ)^2 * H n z := by
-  let Q (n : ℕ) (z : Draw k d n) := (∑ i, (1+‖z.1 i‖)^1) / n
-  let Y (n : ℕ) (z : Draw k d n) := Univ.Ysum z.2 / ((n:ℝ)+1)^2
+  let Q (n : ℕ) (z : Draw k d n) : ℝ := (∑ i, (1+‖z.1 i‖)^1) / n
+  let Y (n : ℕ) (z : Draw k d n) : ℝ := Univ.Ysum z.2 / ((n:ℝ)+1)^2
   have hq (n : ℕ) (z : Draw k d n) : 0 ≤ Q n z := by
     dsimp only [Q]
     positivity
@@ -1264,7 +1264,7 @@ private theorem draw_box :
         simp only [Y, g, div_pow, pow_mul]
       simp only [hv]
       refine ⟨hi', ?_⟩
-      rw [integral_div, ← integral_map hmp.measurable.aemeasurable hm.aestronglyMeasurable, hmp.map_eq]
+      rw [integral_div, ← integral_map hmp.measurable.aemeasurable hm.aestronglyMeasurable, drawLaw, hmp.map_eq]
       exact (div_le_iff₀ (by positivity)).2 (hA n).2
   let H : Statistic k d := fun n z => (1 + Q n z) + Y n z
   have hH n (z : Draw k d n) : 1 ≤ H n z := by
@@ -1390,10 +1390,10 @@ private theorem sweep_slope_mean {r : ℕ} {v : (Fin r → ℝ) → Rows k d} (h
       ring
     _ ≤ _ := mul_le_mul_of_nonneg_right (le_add_of_nonneg_left hB) (pow_nonneg hR0 _)
 
-open private FrozenRates frozenStep frozenWalk frozenGram readoutUnits back_readoutUnits
+open private frozenStep frozenWalk frozenGram readoutUnits back_readoutUnits
   frozenStep_live normalizedBlockGram normalizedBlockGram_eq mixedBodyGram hiddenSlopeTerm
   hiddenSlopeTerm_eq readoutGram frozenRoutine slopeWeights slopeResponse slopeResponse_hasDerivAt
-  slope_error_bound SweepActions SweepActions.rows frozenStep_hidden frozenStep_input
+  slope_error_bound frozenStep_hidden frozenStep_input
   from TensorEngine.Proofs.TP4Class.Analytic.Kernel
 
 /-- The fixed input fan-in leaves an extra inverse-width factor in critical SP. -/
@@ -1520,8 +1520,9 @@ private theorem sp_trial_read (φ : ℝ → ℝ) (u : Routine d) (v : ℕ → �
     rw [hq,show (1:ℝ)-1/2=1/2 by norm_num]
   have step (j : ℕ) (q : Weights k d n) (x : ℝ) :
       frozenStep N b (U q) (u.sample j) (u.η*(γ*x)) = U (slopeWeights N u j q x) := by
+    simp only [U]
     rw [← frozenStep_live N hn live u j x q (1/2) hm hH hV]
-    simp only [U,live,frozenStep,hb,spRates]
+    simp only [live,frozenStep,hb,spRates]
     congr 1
     · funext i j
       ring
@@ -1539,12 +1540,14 @@ private theorem sp_trial_read (φ : ℝ → ℝ) (u : Routine d) (v : ℕ → �
     | zero => exact hinit
     | succ j ih =>
       have hj' := Nat.lt_of_succ_le hj
-      have hs : s j = γ*v j := by simp [s,c,min_eq_left hj'.le,hj']
+      have hs : s j = γ*v j := by
+        simp only [s, c, min_eq_left hj'.le, Fin.snoc_castSucc, Fin.val_mk, hj', ↓reduceIte]
       change frozenStep N b (W j) (u.sample j) (u.η * s j) = _
       rw [hs, ih hj'.le, step] <;> rfl
   have trial : W (t+1) = U w' := by
     change frozenStep N b (W t) (u.sample t) (u.η * s t) = _
-    rw [hist t le_rfl, show s t = γ*a by simp [s,c], step]
+    rw [hist t le_rfl, show s t = γ*a by
+      simp only [s, c, min_self, Fin.snoc_castSucc, Fin.val_mk, lt_irrefl, ↓reduceIte], step]
   have hg (l : Layer k) :
       widthScale n (1/2+N.param.layerR l-1) = spBlock ((n:ℝ)⁻¹) l := by
     rw [hl,show 1/(2:ℝ)+(1/2+AbcParam.firstIndicator l)-1 = AbcParam.firstIndicator l by ring,hfactor]
@@ -1588,7 +1591,7 @@ private theorem standard_increment_envelope (φ : ℝ → ℝ) (hφ : Smooth φ)
       intro i
       induction i using Fin.lastCases with
       | last =>
-        simp only [c,Fin.snoc_last,Real.norm_eq_abs,abs_of_nonneg (inv_nonneg.mpr (Nat.cast_nonneg n))]
+        simp only [c,Fin.snoc_last,Real.norm_eq_abs,abs_of_nonneg (inv_nonneg.mpr (Nat.cast_nonneg n : (0:ℝ) ≤ n))]
         exact (inv_le_one_of_one_le₀ hn').trans (le_max_left _ _)
       | cast j =>
         have hval : |(if j.val < t then v j.val else a)| ≤ R := by
@@ -1710,7 +1713,9 @@ private theorem standard_slope_envelope [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ 
             rw [ih]
             simp [Weights.step, prescribedSlopes]
         have hzero : logits C (prescribedSlopes 0 xs v) j y n z - initialLogit C y n z = 0 := by
-          simpa only [hw, neg_zero, zero_mul, zero_add, sub_self, zero_div, Training.gram,
+          have hw' := hw
+          simp only [C] at hw'
+          simpa only [C, hw', neg_zero, zero_mul, zero_add, sub_self, zero_div, Training.gram,
             mul_zero, Finset.sum_const_zero] using standard_logit_change φ 0 xs v j y hn z
         simp only [hzero, abs_zero, pow_zero, mul_one, zero_le_one]
     · exact standard_panel_change φ hφ η xs T s
@@ -1744,7 +1749,6 @@ private theorem standard_slope_envelope [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ 
     rw [sub_add_cancel] at ht
     exact ht.trans ((add_le_add hd hbase).trans_eq (add_comm _ _))
 
-#print axioms standard_slope_envelope
 
 /-- Substituting a polynomial bound into a slope estimate only changes its coefficient and degree. -/
 private theorem one_add_poly_le {x C : ℝ} (hx : 1 ≤ x) (hC : 0 ≤ C) (p m : ℕ) :

@@ -2243,8 +2243,6 @@ theorem initial_iff [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0)
     filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
     exact congrArg Soundness.rms (init_vector_eq N.param q N.act ξ hn (z n) l hc kind).symm
 
-#print axioms initial_iff
-#print axioms represented_limit
 
 /-- Use a row-Gram readout for an equal statistic at every positive width. -/
 private theorem represented_of_gram {v w : Rows k d} {s : Statistic k d}
