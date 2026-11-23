@@ -277,29 +277,52 @@ theorem deterministic_positive_r_example :
       (∀ ξ, AtLimit (initialLogit N ξ) 0) ∧ (∀ u t ξ, ∃ a, AtLimit (logits N u t ξ) a) ∧
       ∃ a, a ≠ 0 ∧ AtLimit (logits N (probe (1 : Input 1) 1) 1 1) a := by
   intro p N
-  have hs : p.initCost (Fin.last 1) = 1 := by norm_num [p, AbcParam.initCost]
-  have hq : p.stepCost (Fin.last 1) = 1 := by norm_num [p, AbcParam.stepCost]
+  have ha1 : p.a (Fin.last 1) = 1 / 2 := by
+    show Fin.lastCases (motive := fun _ => ℝ) (1 / 2) (fun _ => 0) (Fin.last 1) = 1 / 2
+    exact Fin.lastCases_last ..
+  have hb1 : p.b (Fin.last 1) = 1 / 2 := by
+    show Fin.lastCases (motive := fun _ => ℝ) (1 / 2) (fun _ => 0) (Fin.last 1) = 1 / 2
+    exact Fin.lastCases_last ..
+  have ha0 : p.a (Fin.castSucc (0 : Fin 1)) = 0 := by
+    show Fin.lastCases (motive := fun _ => ℝ) (1 / 2) (fun _ => 0) (Fin.castSucc (0 : Fin 1)) = 0
+    exact Fin.lastCases_castSucc ..
+  have hb0 : p.b (Fin.castSucc (0 : Fin 1)) = 0 := by
+    show Fin.lastCases (motive := fun _ => ℝ) (1 / 2) (fun _ => 0) (Fin.castSucc (0 : Fin 1)) = 0
+    exact Fin.lastCases_castSucc ..
+  have hc : p.c = 0 := rfl
+  have hs : p.initCost (Fin.last 1) = 1 := by
+    rw [AbcParam.initCost, ha1, hb1]
+    norm_num
+  have hq : p.stepCost (Fin.last 1) = 1 := by
+    rw [AbcParam.stepCost, ha1, hc]
+    norm_num
   have hlayer (i : Fin 1) : p.layerR i = 1 := by
     have hi : i = 0 := Subsingleton.elim _ _
-    rw [AbcParam.layerR, hs, hq, hi]
-    norm_num [p, AbcParam.bodyCost, AbcParam.stepCost, AbcParam.firstIndicator]
+    rw [AbcParam.layerR, hs, hq, hi, AbcParam.bodyCost, AbcParam.stepCost, ha0, hc]
+    norm_num [AbcParam.firstIndicator]
   have hr : p.r = 1 := by
     rw [AbcParam.r]
     apply le_antisymm
     · calc
         _ ≤ p.layerR (0 : Fin 1) := Finset.inf'_le _ (Finset.mem_univ _)
         _ = 1 := hlayer 0
-    · exact Finset.le_inf'_iff.mpr (fun i _ => (hlayer i).ge)
+    · exact (Finset.le_inf'_iff _ _).2 (fun i _ => (hlayer i).ge)
   have hinit : p.InitStable := by
     constructor
     · intro i
       have hi : i = 0 := Subsingleton.elim _ _
-      subst i
-      norm_num [p, AbcParam.initCost, AbcParam.firstIndicator]
-    · norm_num [hs]
+      subst hi
+      rw [AbcParam.initCost, ha0, hb0]
+      norm_num [AbcParam.firstIndicator]
+    · rw [hs]
+      norm_num
   have hrpos : 0 < p.r := by norm_num [hr]
-  have hspos : 1 / 2 < p.initCost (Fin.last 1) := by norm_num [hs]
-  have hh : 1 < p.initCost (Fin.last 1) + p.r := by norm_num [hs, hr]
+  have hspos : 1 / 2 < p.initCost (Fin.last 1) := by
+    rw [hs]
+    norm_num
+  have hh : 1 < p.initCost (Fin.last 1) + p.r := by
+    rw [hs, hr]
+    norm_num
   have hp : p.Pseudostable := ⟨hinit, hrpos.le, hq.ge, hh.le⟩
   have htanh : pure Real.tanh ≤ paperActivations := by
     unfold paperActivations
@@ -321,6 +344,7 @@ theorem deterministic_positive_r_example :
       rw [hs, hlayer l]
       norm_num
     simp only [hoff, if_false, Finset.sum_const_zero, add_zero]
+    rfl
   have hres := positive_r_residual N hφ hp hrpos
   let e : Statistic 0 1 := fun n z => logits N u 1 ξ n z - logits N u 0 ξ n z + Q
   have hme (n : ℕ) : AEMeasurable (e n) (drawLaw 0 1 n) :=
