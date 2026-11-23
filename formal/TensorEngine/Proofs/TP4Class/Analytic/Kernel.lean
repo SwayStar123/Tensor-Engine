@@ -395,12 +395,13 @@ theorem dynamics_of_residual {K : Kernel d} {law : ProbabilityMeasure (Input d �
               ((hR n p.1 p.2).comp_quasiMeasurePreserving (hp n).quasiMeasurePreserving) hB).symm
           _ = _ := by
             rw [width_map n _ (hR n p.1 p.2), Measure.map_apply_of_aemeasurable (hR n p.1 p.2) hB]
+            rfl
       simpa only [he] using hr.error u p.1.val (panel p.2) ε hε
     have hsum : Tendsto (fun n => ∑ p, widthLaw k d (bad n p)) atTop (𝓝 0) := by
       simpa only [Finset.sum_const_zero] using
         tendsto_finsetSum Finset.univ (fun p _ => hbad p)
     refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum
-      (fun _ => zero_le _) (fun n => ?_)
+      (fun _ => zero_le) (fun n => ?_)
     calc
       _ ≤ widthLaw k d (⋃ p, bad n p) := measure_mono fun z hz => by
         by_contra hn
@@ -429,7 +430,8 @@ theorem dynamics_of_residual {K : Kernel d} {law : ProbabilityMeasure (Input d �
         exact (((continuous_apply i).comp ih).sub (continuous_const.mul
           ((u.continuousGrad s).comp ((continuous_apply (train s hs)).comp ih)))).add
           ((continuous_apply i).comp ((continuous_apply (⟨s, hs⟩ : Fin T)).comp continuous_snd))
-      · simpa only [dif_neg hs] using (continuous_apply i).comp ih
+      · simp only [dif_neg hs]
+        exact (continuous_apply i).comp ih
   let output (a : P × E) (s : Fin (T + 1)) (i : Fin m) := path a s.val (i.castAdd T)
   have hout : Continuous output :=
     continuous_pi fun s => continuous_pi fun i => (continuous_apply (i.castAdd T)).comp (hc s.val)
@@ -439,8 +441,8 @@ theorem dynamics_of_residual {K : Kernel d} {law : ProbabilityMeasure (Input d �
       atTop (fun (g : Input d → ℝ) i => g (panel i)) (fun _ => widthLaw k d) law := by
     refine ⟨fun n => (hinit.forall_aemeasurable n).comp_quasiMeasurePreserving
       (hp n).quasiMeasurePreserving, hinit.aemeasurable_limit, ?_⟩
-    convert hinit.tendsto using 2 with n
-    exact Subtype.ext (width_map n _ (hinit.forall_aemeasurable n))
+    refine Tendsto.congr (fun n => ?_) hinit.tendsto
+    exact Subtype.ext (width_map n _ (hinit.forall_aemeasurable n)).symm
   have hd := hX.continuous_comp_prodMk_of_tendstoInMeasure_const hout hR'
     (fun n => AEMeasurable.of_eval fun s => AEMeasurable.of_eval fun i =>
       (hR n s i).comp_quasiMeasurePreserving (hp n).quasiMeasurePreserving)
@@ -457,7 +459,9 @@ theorem dynamics_of_residual {K : Kernel d} {law : ProbabilityMeasure (Input d �
       change (if ht : s < T then
         path a s i - u.η * K (panel i) (u.sample s) *
           deriv (u.loss s) (path a s (train s ht)) + R n (z n) ⟨s, ht⟩ i else path a s i) = _
-      rw [dif_pos hlt, ih hlt.le, htrain]
+      rw [dif_pos hlt, ih hlt.le]
+      beta_reduce
+      rw [htrain]
       dsimp only [R]
       ring
   have hlimit (g : Input d → ℝ) (s : ℕ) (hs : s ≤ T) :
@@ -472,7 +476,10 @@ theorem dynamics_of_residual {K : Kernel d} {law : ProbabilityMeasure (Input d �
       change (if ht : s < T then
         path a s i - u.η * K (panel i) (u.sample s) *
           deriv (u.loss s) (path a s (train s ht)) + 0 else path a s i) = _
-      rw [dif_pos hlt, ih hlt.le, htrain, add_zero]
+      rw [dif_pos hlt, ih hlt.le]
+      beta_reduce
+      rw [htrain, add_zero]
+      rfl
   have hd' := hd.congr
     (Y := fun n (z : Samples k d) (s : Fin (T + 1)) (i : Fin m) => logits N u s.val (xs i) n (z n))
     (T := fun (g : Input d → ℝ) (s : Fin (T + 1)) (i : Fin m) => kernelPath K u g s.val (xs i))
@@ -486,8 +493,8 @@ theorem dynamics_of_residual {K : Kernel d} {law : ProbabilityMeasure (Input d �
       logits N u s.val (xs i) n z) (drawLaw k d n) :=
     AEMeasurable.of_eval fun s => AEMeasurable.of_eval fun i => hr.measurable u s.val (xs i) n
   refine ⟨hm, hd'.aemeasurable_limit, ?_⟩
-  convert hd'.tendsto using 2 with n
-  exact Subtype.ext (width_map n _ (hm n)).symm
+  refine Tendsto.congr (fun n => ?_) hd'.tendsto
+  exact Subtype.ext (width_map n _ (hm n))
 
 /-- BP-like initialization contracts each active hidden block into Σᵐᴸ [MP:582–584, 654–675]. -/
 theorem finite_tangent_limit (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hr : 0 < N.param.r)
@@ -513,29 +520,29 @@ private theorem continuous_weight_trace {Ω : Type*} [TopologicalSpace Ω] {n : 
   have hh (l : Layer k) : ∀ i, Continuous (fun z => (w z).h N.act ξ l i) := by
     induction l using Fin.induction
     · intro i
-      simpa only [Weights.h, Fin.induction_zero, Training.hid, Ops.linear_apply] using
-        (continuous_finsetSum Finset.univ fun j _ => (hu i j).mul
+      simp only [Weights.h, Fin.induction_zero, Training.hid, Ops.linear_apply]
+      exact (continuous_finsetSum Finset.univ fun j _ => (hu i j).mul
           (continuous_const : Continuous (fun _ : Ω => ξ j))).mul
           (continuous_const : Continuous (fun _ : Ω => 1 / Real.sqrt d))
     · rename_i l ih
       intro i
-      simpa only [Weights.h, Fin.induction_succ, Ops.linear_apply, mul_one] using
-        continuous_finsetSum Finset.univ (fun j _ => (hw l i j).mul (hφ.comp (ih j)))
+      simp only [Weights.h, Fin.induction_succ, Ops.linear_apply, mul_one]
+      exact continuous_finsetSum Finset.univ (fun j _ => (hw l i j).mul (hφ.comp (ih j)))
   have hx (l : Layer k) (i : Fin n) : Continuous (fun z => (w z).x N.act ξ l i) :=
     hφ.comp (hh l i)
   refine ⟨hx, ?_, ?_⟩
   · intro l
     induction l using Fin.reverseInduction
     · intro i
-      simpa only [Weights.back, Fin.reverseInduction_last] using
-        (hv i).mul (hdφ.comp (hh (Fin.last k) i))
+      simp only [Weights.back, Fin.reverseInduction_last]
+      exact (hv i).mul (hdφ.comp (hh (Fin.last k) i))
     · rename_i l ih
       intro i
-      simpa only [Weights.back, Fin.reverseInduction_castSucc, Ops.linearT_apply, mul_one] using
-        (continuous_finsetSum Finset.univ fun j _ => (ih j).mul (hw l j i)).mul
+      simp only [Weights.back, Fin.reverseInduction_castSucc, Ops.linearT_apply, mul_one] at ih ⊢
+      exact (continuous_finsetSum Finset.univ fun j _ => (ih j).mul (hw l j i)).mul
           (hdφ.comp (hh l.castSucc i))
-  · simpa only [Weights.f, Ops.linear_apply, mul_one] using
-      continuous_finsetSum Finset.univ (fun i _ => (hv i).mul (hx (Fin.last k) i))
+  · simp only [Weights.f, Ops.linear_apply, mul_one]
+    exact continuous_finsetSum Finset.univ (fun i _ => (hv i).mul (hx (Fin.last k) i))
 
 /-- Initialization is a coordinate projection followed by a fixed rescaling. -/
 private theorem continuous_init_weights (n : ℕ) :
@@ -647,6 +654,7 @@ private theorem tight_initial_logit {law : ProbabilityMeasure (Input d → ℝ)}
     (F := Set.Ici (B : ℝ)) isClosed_Ici
   have hlim' := hlim.trans_lt hB
   refine ⟨(B : ℝ), (eventually_lt_of_limsup_lt hlim').mono fun n hn => ?_⟩
+  change Measure.map _ (drawLaw k d n) (Set.Ici (B : ℝ)) < δ at hn
   rw [Measure.map_apply_of_aemeasurable (h.forall_aemeasurable n) isClosed_Ici.measurableSet] at hn
   exact (measure_mono fun z (hz : (B : ℝ) < |initialLogit N ξ n z|) => hz.le).trans hn.le
 
@@ -721,16 +729,23 @@ theorem positive_r_residual (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hr
         have he : logits N u (t + 1) ξ n z = (a + -b) + R t ξ n z := by
           dsimp [a, b, R]
           ring
+        have hb : |b| = |u.η| * (|finiteTangent N ξ (u.sample t) n z| *
+            |deriv (u.loss t) (logits N u t (u.sample t) n z)|) := by
+          simp only [b, predictionGradient, abs_mul, mul_assoc]
         rw [he]
-        simpa only [a, b, predictionGradient, abs_neg, abs_mul, mul_assoc] using
-          (abs_add_le (a + -b) (R t ξ n z)).trans
-            (add_le_add_right (abs_add_le a (-b)) (|R t ξ n z|))
+        calc
+          _ ≤ |a + -b| + |R t ξ n z| := abs_add_le _ _
+          _ ≤ (|a| + |b|) + |R t ξ n z| := by
+            gcongr
+            exact (abs_add_le a (-b)).trans_eq (by rw [abs_neg])
+          _ = _ := by rw [hb]
   intro t ξ ε hε
   have hg := tight_continuous_abs (u.continuousGrad t) (hlog t (u.sample t))
   have hcoef : CvP (drawLaw k d) (fun n z => u.η *
       (tangentKernel N ξ (u.sample t) - finiteTangent N ξ (u.sample t) n z)) 0 := by
-    simpa only [sub_self, mul_zero] using
-      (CvP.const u.η).mul ((CvP.const _).sub (hK ξ (u.sample t)))
+    have h := (CvP.const u.η).mul
+      ((CvP.const (tangentKernel N ξ (u.sample t))).sub (hK ξ (u.sample t)))
+    exact h.congr_lim (by rw [sub_self, mul_zero])
   have he := (hR t ξ).add (cvp_zero_mul_tight hcoef hg)
   have he' : CvP (drawLaw k d) (fun n z => logits N u (t + 1) ξ n z - logits N u t ξ n z +
       u.η * tangentKernel N ξ (u.sample t) * predictionGradient N u t n z) 0 :=
