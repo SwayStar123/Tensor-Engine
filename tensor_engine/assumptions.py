@@ -756,6 +756,13 @@ GAUSSIAN_BACKWARD_LAW = Stated(
     "backward. The claims give its second moment only; claims.TRANSPOSE_EVENT_PROGRAM gives no law.",
 )
 
+UNDERIVED_DEPTH_SUM = Stated(
+    "underived depth sum",
+    "a history stream's update keeps no depth sum of its writes (a renormalised stream, `Primitive.depth_share`), so a "
+    "read of it whose scale the loss ignores has its own parameter's gradient read at the stream's state, where it "
+    "sees only the writes: an upper bound.",
+)
+
 UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "

@@ -129,7 +129,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     forward under a read whose scale the loss sees (`EARLY_READS`); behind a norm `logit_read` (the forward dual of
     the query's gradient) still reads the state, a bound where the gradient reads the writes' sum; a query's exactly
     zero first-step gradient under zero-initialised last maps is not in `DepthRead.backward_zero`; the early blocks'
-    queries are read at the representative's writes, up to (L / l)^1/2 over (findings 2026-11-23).
+    queries are read at the representative's writes, up to (L / l)^1/2 over (findings 2026-11-23); the fuzz gate
+    leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
+    ratios (the cases' deviations built for given ratios), which needs the AttnRes queries' residual finite-depth
+    error (the norm outputs' gradients') derived first.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:

@@ -385,6 +385,19 @@ class DepthShare:
     change_reading: str             # the bound the change sum is
 
 
+@dataclass(frozen=True)
+class DepthScales:
+    """The scales `Primitive.depth_share` reads, where no derivation holds them yet (`solve.read_states`); a
+    `Derivation` carries the same fields."""
+    assumptions: object
+    forward: dict
+    delta: dict
+    params: dict
+    factors: dict
+    write_means: dict
+    buffered_means: dict
+
+
 class _DepthReading:
     """A partial rule context for `Primitive.depth_rules`: the shared channel, assumptions and factor (the rest raises)."""
 
@@ -681,6 +694,10 @@ class Primitive:
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
+    # What its output being the direction of the state of the history stream it reads (a re-weighting of its entries)
+    # rests on; None: it is not. Where the loss ignores that output's scale its own parameter's gradient is orthogonal
+    # to the state, and the solver reads the stream at its writes' depth sum (`solve.read_states`).
+    state_direction: Stated | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
     # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
     # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule

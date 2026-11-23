@@ -514,14 +514,47 @@ def _writes_and_state(d, scale: str) -> tuple[Mono, Mono]:
 def test_a_query_sees_the_writes_where_the_loss_ignores_its_reads_scale(scale, norm):
     """`depth_read.STATE_DIRECTION`: under a norm the read's gradient is orthogonal to the state, so its query's
     gradient reads the stack at its writes' depth sum; a read whose scale the loss sees, at the state. At init the two
-    differ along depth; in training the writes' changes reach the start."""
+    differ along depth; in training the writes' changes reach the start. Stated on exactly the queries it moved."""
     from tensor_engine.primitives.depth_read import STATE_DIRECTION
     d = derive_for(_plain_stack(norm), ADAM, Assumptions(gradient_scale=scale))
     writes, state = _writes_and_state(d, scale)
     assert (writes != state) == (scale == "init")
     assert _query_gradient_gap(d, "read", writes if norm else state) == Mono()
     assert _query_gradient_gap(d, "read_out", writes) == Mono()          # the final read is under a norm in both
-    assert STATE_DIRECTION in d.stated
+    moved = {name for name, stated in d.param_stated.items() if STATE_DIRECTION in stated}
+    assert moved == ({"read", "read_out"} if norm else {"read_out"})
+
+
+def _read_stack(read, norm: bool = True, frozen: tuple[str, ...] = ()) -> Graph:
+    """A depth stack whose block reads it through ``read(g, stack, name)``, under a norm or not, as its output."""
+    g = Graph()
+    vocab, d_model = g.dim("vocab"), g.dim("d_model", width=1)
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d_model, "embed"), "stack", depth=L(1))
+
+    def normed(x, name):
+        return g.norm(x, name) if norm else x
+    stack = g.depth_push(stack, g.linear(normed(read(g, stack, "read"), "ln"), d_model, "W_down"), "push")
+    g.loss(g.linear(normed(read(g, stack, "read_out"), "ln_f"), vocab, "unembed"))
+    g.freeze(*frozen)
+    return g
+
+
+@pytest.mark.parametrize("read, norm, frozen", [
+    (lambda g, stack, name: g.linear(stack, g.dims["d_model"], name), True, ()),     # not the state's direction
+    (lambda g, stack, name: g.depth_read(stack, name), False, ()),                  # every read's scale seen
+    (lambda g, stack, name: g.depth_read(stack, name, zero_init=False), True, ("read", "read_out")),   # none trained
+], ids=["linear reader", "profiled reads", "frozen queries"])
+def test_only_a_trained_state_direction_read_the_loss_ignores_sees_the_writes(read, norm, frozen):
+    """`solve.state_reads` moves only a trained parameter of an op declaring its output the state's direction
+    (`Primitive.state_direction`) whose scale the loss ignores: a linear map of the stack under a norm (its gradient
+    is orthogonal to W . state, not to the state), a read the loss sees and a frozen query keep the state, and
+    `STATE_DIRECTION` is not stated."""
+    from tensor_engine.primitives.depth_read import STATE_DIRECTION
+    d = derive_for(_read_stack(read, norm, frozen), ADAM, Assumptions(gradient_scale="init"))
+    writes, state = _writes_and_state(d, "init")
+    assert writes != state and STATE_DIRECTION not in d.stated
+    for name in {"read", "read_out"} - set(frozen):
+        assert _query_gradient_gap(d, name, state) == Mono(), name
 
 
 def test_reading_the_state_behind_a_norm_is_caught(monkeypatch):
@@ -537,7 +570,9 @@ def test_reading_the_state_behind_a_norm_is_caught(monkeypatch):
 
 def test_a_stack_whose_update_keeps_no_depth_sum_is_read_at_its_state():
     """A renormalised residual writing a depth stack bounds no sum of its writes (`Residual.depth_share`: not
-    derived), so its reads' queries keep the state, the bound (`solve.read_states`)."""
+    derived), so its reads' queries keep the state, stated as the bound it is (`solve.state_reads`)."""
+    from tensor_engine.assumptions import UNDERIVED_DEPTH_SUM
+    from tensor_engine.primitives.depth_read import STATE_DIRECTION
     g = Graph()
     vocab, d_model = g.dim("vocab"), g.dim("d_model", width=1)
     stack = g.depth_stack(g.linear(g.input("tokens", vocab), d_model, "embed"), "stack", depth=L(1))
@@ -545,8 +580,10 @@ def test_a_stack_whose_update_keeps_no_depth_sum_is_read_at_its_state():
                        normalized="step")
     g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
     d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
+    assert STATE_DIRECTION not in d.stated
     for read in ("read", "read_out"):
         assert _query_gradient_gap(d, read, d.forward["stack"]) == Mono(), read
+        assert UNDERIVED_DEPTH_SUM in d.param_stated[read], read
 
 
 IDENTITY_SHAPE = ({"width": 2, "depth": 16}, {"stack": 2})       # d_model 64, 32 blocks
@@ -592,24 +629,25 @@ def query_gradient_ratios(sets: int, first: int = 0) -> dict[str, dict[str, Mean
 
 
 def test_executed_query_gradients_are_their_sources_parts_orthogonal_to_the_state():
-    """Executor at init, per block (`query_gradient_ratios`): each query's gradient is the "writes" reading's, within
-    the window its two approximations leave: 0 for orthogonal keys, the keys' mean term 1/2 log(1 + (n + 1) / N) for
-    isotropic ones (n the most sources, N the features), widened by the seed sets' band (Student t). The window was
-    checked on held-out seeds 100-115 (+0.09 .. +0.20, se at most 0.03); these are seeds 0-7. The state reading fails
-    it, with power at its derived distance, the sources' share orthogonal to the state (`depth_read.state_share`)."""
+    """A mechanism check of `depth_read.STATE_DIRECTION` on the executed model, per block (`query_gradient_ratios`),
+    tied to the shipped offsets' function (`depth_read.state_share`, from the derivation's predicted RMS): over the
+    orthogonal-key "writes" formula each query's gradient is the keys' predicted term, over the "state" formula the
+    predicted share, both within the conformance case's allowance and the seed sets' band (the attention reads sit
+    above: their positions' gradients are not independent). The state reading fails the first, with power at its
+    predicted value. Null: seeds 0-7; the window was chosen on `query_gradient_ratios(16, first=100)`."""
     from tensor_engine.primitives.depth_read import state_share
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
     from tests.slope_null import SETS
     g, d = attnres_adam()
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(dict(ATTNRES_BASE), AxisRatios(IDENTITY_SHAPE[0]),
                                                           IDENTITY_SHAPE[1]))
-    sources = model.shape.blocks(g, "stack") + 2               # the start, every block's entry, a partial sum
-    mean_term = 0.5 * math.log1p((sources + 1) / model.ctx.numel(g.tensors["stack"].dims))
     for name, by in query_gradient_ratios(SETS).items():
-        writes, state = by["writes"].narrow(), by["state"]
-        assert -writes.band <= writes.value <= mean_term + writes.band, (name, writes)
-        assert state.value < -state.band and state.rejects(0.0, at=state_share(model, g.tensors[name].producer, 16)), (
-            name, state)
+        share = state_share(model, g.tensors[name].producer, 16)
+        keys = share - state_share(model, g.tensors[name].producer, 16, isotropic=False)
+        writes, state = by["writes"].narrow(), by["state"].narrow()
+        assert abs(writes.value - keys) <= ATTNRES_SIZES + writes.band, (name, writes, keys)
+        assert abs(state.value - share) <= ATTNRES_SIZES + state.band, (name, state, share)
+        assert state.rejects(keys - ATTNRES_SIZES, at=share), (name, state)
 
 
 def test_readings_not_derived_are_stated():

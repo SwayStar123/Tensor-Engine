@@ -123,8 +123,9 @@ ATTAINS_ENTRIES = {
     **{('depth_read', 'param_activation', 'equicorrelated_sum', 0, role):
        "upper_only: the aligned (training) sum over the features needs the query's gradient terms not to cancel"
        for role in ('gain+x0', 'gain+x1')},
-    # at init, at the scale the solver reads the stack at (`depth_read.STATE_DIRECTION`: behind a normaliser the writes'
-    # depth sum): exact for uncorrelated sources, g independent of them, at most a width's worth
+    # at init, at the scale the solver reads the stack at (`depth_read.STATE_DIRECTION`): exact on condition of
+    # `depth_read.ORTHOGONAL_KEYS` (near-orthogonal keys, at most a width's worth: past it the keys' mean term adds),
+    # uncorrelated sources and g independent of them
     **{('depth_read', 'param_activation', 'equicorrelated_sum', 1, role): 'exact' for role in ('gain+x0', 'gain+x1')},
     **{('depth_read', 'param_activation', 'depthmix_uniform_weights', 0, role): 'exact'
        for role in ('gain+x0', 'gain+x1')},
