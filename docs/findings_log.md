@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — A polar router's lr is a regime law in its declared sources
+
+The selected-rows bound is one regime of three; a count the graph does not show decides which holds.
+- **Theory** (block source law; two refereed derivations, numerical probes). Per unit polar step the fresh tokens'
+  selected logits have mean square A² = J/N + c (n/k) J/V: V the fresh-token leverage count of the sources the router's
+  input is a function of, J = min(V, N(1 − 1/k), rank) the occupied rank, c ∈ [(n − J + 1)/n, 1] for J ≤ n. Floor
+  A² ≈ J/N for V ≳ nN/k (diffuse inputs: min(n, N)/N at any aspect); overlap nN/(kV) for N ≲ V ≲ nN/k; cap n/k for
+  V ≲ N, the universal bound `SELECTED_RMS` reads.
+- **Engine.** `Assumptions.router_sources` (`RouterSources`: the count's growth and base, or diffuse) per route; a flat
+  use whose rows reach the route's scores carrying its selection reads `claims.ROUTER_SOURCE_ACTION` in its place.
+  Undeclared, nothing changes: V is not structural. RMS-matched steps follow from the lr chain; ε is not re-derived.
+- **Rows** (MoE block, router lr; Muon / RMS-matched Muon): undeclared or V fixed, G^½ n^-½ / min(E^-½ n^-½, G^½ n^-1);
+  V ∝ nEG or diffuse, max(1, (EG/n)^½) / n^-½; V ∝ n^½, max(E^-½ n^-¼, G^½ n^-½) / max(E^-½ n^-¾, min(E^-½ n^-½, G^½ n^-1)).
+- **Crossovers** reported: floor | source at V = nN/k (a sum of squares; its constant is proved only as c's interval,
+  so it is read at 1); sources | rows at V = N(1 − 1/k); "below" where min(V, N) reaches n (coherent sources past it
+  are not derived; over it at the base build the declaration is not read and the bound stands).
+- **Executed** (`tests/test_routing.py`, shipped route and `EngineOptimizer`, 64 members, n = 64 … 512, 5 seeds): the
+  fresh selected step per unit lr has width slope 0.51 … 0.56 with 16 types and −0.05 … −0.03 with i.i.d. inputs
+  (rules: ½, 0); RMS-matched 1.01 … 1.06 and 0.45 … 0.47 (1, ½). Each declaration misses the other's fixture by 0.5.
+- **Open:** partial coherence (the E exponent moves with it), coherent sources of occupied rank above the fan-in, the
+  in-batch tag, Newton-Schulz out of its band, the router's ε; Lean: the claim's proofs and the rule model's branch.
+
 ## 2026-11-20 — A part of a change through routing flips: a route's selection held where its flips are dominated
 
 The built evaluation re-ran each op's change rule on a part, which is wrong where the rule is not linear in the change.
