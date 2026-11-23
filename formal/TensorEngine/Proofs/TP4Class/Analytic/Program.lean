@@ -1,5 +1,7 @@
+import TensorEngine.Proofs.Blocks.PL
 import TensorEngine.Proofs.NoRank.Initial.Master
 import TensorEngine.Proofs.TP4Class.Analytic.Observables
+import TensorEngine.Soundness.Vec
 import Mathlib.Tactic.Linarith
 
 noncomputable section
@@ -117,11 +119,81 @@ theorem encode_readout_terms (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u
       (N.param.initCost (Fin.last _) + N.param.r - 1)) := by
   sorry
 
+/-- Restore a nonincreasing width power after taking the encoded limit. -/
+private theorem atLimit_unscale {s : Statistic k d} {e a : ℝ} (he : 0 ≤ e)
+    (h : AtLimit (normalized s e) a) : AtLimit s (if e = 0 then a else 0) := by
+  by_cases he0 : e = 0
+  · subst e
+    simpa only [eq_self, if_true, normalized, widthScale, neg_zero, Real.rpow_zero, div_one] using h
+  · rw [if_neg he0]
+    have hscale : Tendsto (fun n : ℕ => widthScale n e) atTop (𝓝 0) :=
+      (tendsto_rpow_neg_atTop (lt_of_le_of_ne he (Ne.symm he0))).comp
+        tendsto_natCast_atTop_atTop
+    unfold AtLimit at h ⊢
+    filter_upwards [h] with z hz
+    have hproduct : Tendsto (fun n => normalized s e n (z n) * widthScale n e) atTop (𝓝 0) := by
+      simpa only [mul_zero] using hz.mul hscale
+    apply hproduct.congr'
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    exact div_mul_cancel₀ _
+      (Real.rpow_pos_of_pos (Nat.cast_pos.mpr hn) (-e)).ne'
+
+/-- Take the root of a converging squared RMS. -/
+private theorem atLimit_rms {v : Rows k d} {a : ℝ}
+    (h : AtLimit (fun n z => Soundness.rms (v n z) ^ 2) a) :
+    AtLimit (fun n z => Soundness.rms (v n z)) (Real.sqrt a) := by
+  unfold AtLimit at h ⊢
+  filter_upwards [h] with z hz
+  apply (Real.continuous_sqrt.continuousAt.tendsto.comp hz).congr
+  intro n
+  exact Real.sqrt_sq (Soundness.rms_nonneg _)
+
+/-- A deterministic limit gives an eventual bound with a constant envelope. -/
+private theorem starUpper_of_atLimit {s : Statistic k d} {a : ℝ} (h : AtLimit s a) :
+    StarUpper N s := by
+  refine ⟨fun _ => |a| + 1, ?_⟩
+  unfold AtLimit at h
+  filter_upwards [h] with z hz
+  have habs : Tendsto (fun n => |s n (z n)|) atTop (𝓝 |a|) :=
+    continuous_abs.continuousAt.tendsto.comp hz
+  exact (habs.eventually_lt_const (lt_add_of_pos_right _ zero_lt_one)).mono fun _ hn => hn.le
+
+/-- The two lifetime readout terms retain their limits precisely on their respective facets. -/
+private theorem atLimit_logit_change (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) (u : Routine d) (t : ℕ) (ξ : Input d) :
+    ∃ a b, AtLimit (fun n z => logits N u t ξ n z - initialLogit N ξ n z)
+      ((if N.param.stepCost (Fin.last _) - 1 = 0 then a else 0) +
+        (if N.param.initCost (Fin.last _) + N.param.r - 1 = 0 then b else 0)) := by
+  obtain ⟨hupdate, hfeature⟩ := encode_readout_terms N hφ hp u t ξ
+  obtain ⟨a, ha⟩ := represented_limit N hφ hp.1 hs _ hupdate
+  obtain ⟨b, hb⟩ := represented_limit N hφ hp.1 hs _ hfeature
+  have ha' := atLimit_unscale (sub_nonneg.mpr hp.2.2.1) ha
+  have hb' := atLimit_unscale (sub_nonneg.mpr hp.2.2.2) hb
+  refine ⟨a, b, ?_⟩
+  unfold AtLimit at ha' hb' ⊢
+  filter_upwards [ha', hb'] with z hza hzb
+  simpa only [logits, initialLogit, logit_change] using hza.add hzb
+
 theorem executed_bounds (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hs : 1/2 < N.param.initCost (Fin.last _))
     (u : Routine d) (t : ℕ) (ξ : Input d) :
     (∀ kind l, StarUpper N (fun _ z => Soundness.rms (change N kind u t l ξ z))) ∧
       StarUpper N (logits N u t ξ) := by
-  sorry
+  constructor
+  · intro kind l
+    have hbody : 0 ≤ N.param.r := hp.2.1
+    rw [AbcParam.r, Finset.le_inf'_iff] at hbody
+    have hprefix : 0 ≤ prefixRate N.param l := by
+      rw [prefixRate, Finset.le_inf'_iff]
+      exact fun j _ => hbody j (Finset.mem_univ j)
+    obtain ⟨a, ha⟩ := represented_limit N hφ hp.1 hs _ (encode_hidden_change N hφ hp u t kind l ξ)
+    exact starUpper_of_atLimit N (atLimit_rms (atLimit_unscale
+      (mul_nonneg (by norm_num : (0 : ℝ) ≤ 2) hprefix) ha))
+  · obtain ⟨a, b, hchange⟩ := atLimit_logit_change N hφ hp hs u t ξ
+    have hinit := initial_zero N hφ hp.1 hs ξ
+    refine starUpper_of_atLimit N ?_
+    unfold AtLimit at hchange hinit ⊢
+    filter_upwards [hchange, hinit] with z hzc hzi
+    simpa only [sub_add_cancel, add_zero] using hzc.add hzi
 
 /-- TP4 Thm 3.3 sufficiency on independent widths, prop:pseudostable=>stable [MP:606–611]. -/
 theorem stable_of_conditions [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0) (hp : N.param.Pseudostable)
@@ -131,13 +203,182 @@ theorem stable_of_conditions [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act
 /-- The strict output facets kill both lifetime logit terms [MP:598–604]. -/
 theorem trivial_of_strict_facets (hφ : Smooth N.act) (hp : N.param.Pseudostable)
     (hs : 1/2 < N.param.initCost (Fin.last _)) (ho : ¬ N.param.ReadoutTight) : Trivial N := by
-  sorry
+  intro u t ξ
+  have hq : N.param.stepCost (Fin.last _) - 1 ≠ 0 :=
+    fun h => ho (Or.inr (sub_eq_zero.mp h))
+  have hr : N.param.initCost (Fin.last _) + N.param.r - 1 ≠ 0 :=
+    fun h => ho (Or.inl (sub_eq_zero.mp h))
+  obtain ⟨a, b, hab⟩ := atLimit_logit_change N hφ hp hs u t ξ
+  simpa only [if_neg hq, if_neg hr, add_zero] using hab
+
+/-- Read the input projection at layer zero and the last matrix output thereafter. -/
+private def initialPreRow (ξ : Input d) : (j : ℕ) → (Fin (d + 1 + j) → ℝ) → ℝ
+  | 0, v => (∑ b : Fin d, v b.castSucc * ξ b) * (1 / Real.sqrt d)
+  | j + 1, v => v (Fin.natAdd (d + 1) (Fin.last j))
+
+/-- A unary pseudo-Lipschitz test stays regular after the initial preactivation projection. -/
+private theorem initialPreRow_joint (ξ : Input d) (a j : ℕ) {g : ℝ → ℝ}
+    (hg : ∃ C p, Limits.PseudoLipschitz (fun v : Fin 1 → ℝ => g (v 0)) C p) :
+    Joint (fun (_ : Fin a → ℝ) v => g (initialPreRow ξ j v)) := by
+  let C (j : ℕ) : (Fin (a + (d + 1 + j)) → ℝ) →L[ℝ] ℝ :=
+    match j with
+    | 0 => (1 / Real.sqrt d) • ∑ b : Fin d,
+        ξ b • ContinuousLinearMap.proj (Fin.natAdd a b.castSucc)
+    | j + 1 => ContinuousLinearMap.proj (Fin.natAdd a (Fin.natAdd (d + 1) (Fin.last j)))
+  let A : (Fin (a + (d + 1 + j)) → ℝ) →L[ℝ] (Fin 1 → ℝ) :=
+    ContinuousLinearMap.pi fun _ => C j
+  have hA (v : Fin (a + (d + 1 + j)) → ℝ) (i : Fin 1) :
+      A v i = initialPreRow ξ j (fun b => v (Fin.natAdd a b)) := by
+    cases j with
+    | zero => simp [A, C, initialPreRow, sum_apply, smul_apply, smul_eq_mul, mul_comm]
+    | succ j => simp only [A, C, ContinuousLinearMap.pi_apply, ContinuousLinearMap.proj_apply,
+        initialPreRow]
+  obtain ⟨L, p, hg⟩ := hg
+  have hpl := Blocks.pl_comp_lin hg A (max 1 ‖A‖) (le_max_left _ _) A.map_zero (by
+    intro v w
+    rw [← A.map_sub]
+    exact (A.le_opNorm (v - w)).trans
+      (mul_le_mul_of_nonneg_right (le_max_right _ _) (norm_nonneg _)))
+  change ∃ L' p', Limits.PseudoLipschitz
+    (fun v => g (initialPreRow ξ j (fun b => v (Fin.natAdd a b)))) L' p'
+  exact ⟨_, _, by simpa only [hA] using hpl⟩
+
+/-- The initialization-only program reads either kind of feature on the original draw. -/
+private theorem encode_initial_vector (hφ : Smooth N.act) (hi : N.param.InitStable)
+    (kind : Feature) (l : Layer k) (ξ : Input d) :
+    EncodedRows N (fun _ z => vector N kind (initWeights N.param z) l ξ) := by
+  let P : Program k (d + 1) 0 :=
+    { mat := fun j => if hj : j < k then some ⟨j, hj⟩ else none
+      tr := fun _ => false
+      σ := fun _ => 1
+      φ := fun j _ v => N.act (initialPreRow ξ j v)
+      ψ := fun _ _ _ => 0 }
+  let f : Test 0 (d + 1) l.val := fun _ v =>
+    match kind with
+    | .pre => initialPreRow ξ l.val v
+    | .post => N.act (initialPreRow ξ l.val v)
+  have hact := hφ.2 N.act (by simp)
+  refine ⟨0, l.val, Fin.elim0, P, f, ?_, ?_, ?_, ?_⟩
+  · intro j
+    by_cases hj : j < k
+    · simpa only [P, Program.input, dif_pos hj] using initialPreRow_joint ξ (0 + j) j hact
+    · have hz : P.input j = fun _ _ => 0 := by simp [P, Program.input, hj]
+      rw [hz]
+      refine ⟨0, 0, ?_⟩
+      intro v w
+      change |(0 : ℝ) - 0| ≤ 0 * _ * _
+      simp only [sub_zero, abs_zero, zero_mul, le_refl]
+  · exact fun _ => Or.inr ⟨fun _ => 0, continuous_const, fun _ _ => rfl⟩
+  · cases kind with
+    | pre =>
+      have hid : ∃ C p, Limits.PseudoLipschitz (fun v : Fin 1 → ℝ => v 0) C p := by
+        refine ⟨1, 0, ?_⟩
+        intro v w
+        simpa only [pow_zero, mul_one, one_mul, Pi.sub_apply, Real.norm_eq_abs] using
+          norm_le_pi_norm (v - w) (0 : Fin 1)
+      exact initialPreRow_joint ξ _ _ (g := id) hid
+    | post => exact initialPreRow_joint ξ _ _ hact
+  · intro n _ z i
+    let c : Fin 0 → ℝ := fun j => (Fin.elim0 j : Register d).value N n z
+    have hrows (j : Layer k) : ∀ i,
+        (initWeights N.param z).h N.act ξ j i =
+          initialPreRow ξ j.val (Fin.append (z.1 i) (P.rows j.val c z i)) := by
+      induction j using Fin.induction with
+      | zero =>
+        intro i
+        have hi₀ : N.param.initCost 0 = 0 := by
+          simpa [AbcParam.firstIndicator] using hi.1 (0 : Layer k)
+        have hfirst (b : Fin d) :
+            Fin.append (z.1 i) (P.rows 0 c z i) b.castSucc = z.1 i b.castSucc :=
+          Fin.append_left (z.1 i) (P.rows 0 c z i) b.castSucc
+        simp only [Weights.h, Fin.induction_zero, Training.hid, initWeights, hi₀, widthScale,
+          neg_zero, Real.rpow_zero, one_mul, Training.Ue, Ops.linear_apply, Fin.val_zero,
+          initialPreRow, hfirst]
+      | succ j ih =>
+        intro i
+        have hj : j.val < k := j.isLt
+        have hnext : initialPreRow ξ (j.val + 1) (Fin.append (z.1 i) (P.rows (j.val + 1) c z i)) =
+            Ops.linear (1 / Real.sqrt n) (blk z.2 j)
+              (fun v => N.act (initialPreRow ξ j.val (Fin.append (z.1 v) (P.rows j.val c z v)))) i := by
+          simp [initialPreRow, Program.rows, IV.gvarsV, P, Program.matIndex, hj, IV.inpV, fixed,
+            Program.input, blk, zeroExtend]
+        have hinput :
+            (fun v => N.act (initialPreRow ξ j.val (Fin.append (z.1 v) (P.rows j.val c z v)))) =
+            (initWeights N.param z).x N.act ξ j.castSucc :=
+          funext fun v => congrArg N.act (ih v).symm
+        have hj₀ : j.succ.val ≠ 0 := Nat.succ_ne_zero j.val
+        have hs : N.param.initCost j.succ.castSucc = 1 / 2 := by
+          simpa only [AbcParam.firstIndicator, if_neg hj₀, sub_zero] using hi.1 j.succ
+        have hscale : widthScale n (N.param.initCost j.succ.castSucc) = 1 / Real.sqrt n := by
+          simp only [hs, widthScale, Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow, one_div]
+        change _ = initialPreRow ξ (j.val + 1) (Fin.append (z.1 i) (P.rows (j.val + 1) c z i))
+        rw [hnext, hinput]
+        simp only [Weights.h, Fin.induction_succ, initWeights, hscale, Weights.x, Ops.linear_apply,
+          mul_one, Finset.sum_mul]
+        exact Finset.sum_congr rfl fun v _ => by ring
+    cases kind with
+    | pre => exact hrows l i
+    | post => exact congrArg N.act (hrows l i)
+
+/-- Initial RMS converges on the given width law, including at the zero input. -/
+private theorem initial_rms_limit (hφ : Smooth N.act) (hi : N.param.InitStable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) (kind : Feature) (l : Layer k) (ξ : Input d) :
+    ∃ a, AtLimit (fun _ z => Soundness.rms (vector N kind (initWeights N.param z) l ξ)) a := by
+  have hvec := encode_initial_vector N hφ hi kind l ξ
+  obtain ⟨a, ha⟩ := represented_limit N hφ hi hs _ (encode_row_gram N _ _ hvec hvec)
+  refine ⟨Real.sqrt a, atLimit_rms ?_⟩
+  simpa only [Soundness.rms_sq, Training.gram, pow_two] using ha
+
+/-- Empirical Cauchy–Schwarz in RMS units. -/
+private theorem abs_gram_le_rms {n : ℕ} (v w : Fin n → ℝ) :
+    |Training.gram v w| ≤ Soundness.rms v * Soundness.rms w := by
+  refine abs_le_of_sq_le_sq ?_ (mul_nonneg (Soundness.rms_nonneg v) (Soundness.rms_nonneg w))
+  simp only [mul_pow, Soundness.rms_sq, Training.gram, div_pow,
+    div_mul_div_comm, ← pow_two (n : ℝ)]
+  exact div_le_div_of_nonneg_right (Finset.sum_mul_sq_le_sq_mul_sq Finset.univ v w)
+    (sq_nonneg (n : ℝ))
+
+/-- A Gram term vanishes when the product of its limiting RMS norms is zero. -/
+private theorem gram_tendsto_zero {v w : (n : ℕ) → Fin n → ℝ} {a b : ℝ}
+    (hv : Tendsto (fun n => Soundness.rms (v n)) atTop (𝓝 a))
+    (hw : Tendsto (fun n => Soundness.rms (w n)) atTop (𝓝 b)) (hab : a * b = 0) :
+    Tendsto (fun n => Training.gram (v n) (w n)) atTop (𝓝 0) := by
+  rw [tendsto_zero_iff_abs_tendsto_zero]
+  refine squeeze_zero (fun _ => abs_nonneg _) (fun n => abs_gram_le_rms (v n) (w n)) ?_
+  simpa only [hab] using hv.mul hw
 
 /-- A positive prefix rate freezes each (pre)feature and its Gram [MP:612–618, eq:Zzt]. -/
 theorem fixes_of_prefix_pos (hφ : Smooth N.act) (hp : N.param.Pseudostable)
     (hs : 1/2 < N.param.initCost (Fin.last _)) (l : Layer k) (hl : 0 < prefixRate N.param l) :
     ∀ kind o, Fixes N kind o l := by
-  sorry
+  intro kind o
+  have hsq (u : Routine d) (t : ℕ) (ξ : Input d) :
+      AtLimit (fun _ z => Soundness.rms (change N kind u t l ξ z) ^ 2) 0 := by
+    obtain ⟨a, ha⟩ := represented_limit N hφ hp.1 hs _ (encode_hidden_change N hφ hp u t kind l ξ)
+    have he : 0 < 2 * prefixRate N.param l := by linarith
+    simpa only [if_neg he.ne'] using atLimit_unscale he.le ha
+  cases o with
+  | displacement => exact hsq
+  | kernel =>
+    intro u t ξ ζ
+    obtain ⟨a, ha⟩ := initial_rms_limit N hφ hp.1 hs kind l ξ
+    obtain ⟨b, hb⟩ := initial_rms_limit N hφ hp.1 hs kind l ζ
+    have hξ : AtLimit (fun _ z => Soundness.rms (change N kind u t l ξ z)) 0 := by
+      simpa only [Real.sqrt_zero] using atLimit_rms (hsq u t ξ)
+    have hζ : AtLimit (fun _ z => Soundness.rms (change N kind u t l ζ z)) 0 := by
+      simpa only [Real.sqrt_zero] using atLimit_rms (hsq u t ζ)
+    unfold AtLimit at ha hb hξ hζ ⊢
+    filter_upwards [ha, hb, hξ, hζ] with z hza hzb hzξ hzζ
+    have hleft := gram_tendsto_zero hzξ hzb (zero_mul b)
+    have hright := gram_tendsto_zero hza hzζ (mul_zero a)
+    have hboth := gram_tendsto_zero hzξ hzζ (zero_mul (0 : ℝ))
+    have hsum := (hleft.add hright).add hboth
+    simp only [add_zero] at hsum
+    apply hsum.congr
+    intro n
+    simp only [gramChange, change, Training.gram, Pi.sub_apply, sub_mul, mul_sub,
+      Finset.sum_sub_distrib]
+    ring
 
 /-- With vanishing initial logits every trained logit has a deterministic limit [MP:382–384, 593–597]. -/
 theorem deterministic_logit (hφ : Smooth N.act) (hp : N.param.Pseudostable)
