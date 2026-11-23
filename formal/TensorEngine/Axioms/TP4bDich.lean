@@ -28,7 +28,7 @@ namespace TensorEngine
 #print axioms tp4b_clipped_mu_limit_identity_holds
 #print axioms tp4b_clipped_nt_limit_identity_holds
 #print axioms tp4b_clipped_nt_transport_identity_holds
-#print axioms tp4b_engine_clip_limit_identity_holds
+#print axioms tp4b_clip_multiplier_limit_identity_holds
 #print axioms tp4b_silent_decay_increment_identity_holds
 #print axioms TP4bLimits.Clip.clipped_norm
 #print axioms TP4bLimits.Clip.printed_clip_exceeds_threshold

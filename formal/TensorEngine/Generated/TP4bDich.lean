@@ -180,7 +180,7 @@ def tp4b_mu_bar_energy_identity : Prop :=
     (A γ t (.updateEnergy l)).ket =
       ∫ v, response R.Q l t χ v ^ 2 ∂barLaw m ξ l
 
-/-- For the Gaussian scalar-output μP MLP with common retention, the clipped logits have a deterministic limit a.s. at each fixed horizon on every coupling of the Gaussian width marginals. For the same representing readouts, the raw update energy is the second moment of the history-dependent response and each product probe satisfies the decay and clipped weight update [TP4b:2336–2344, 2513–2536, eqn:muP_op_update_gclip]. The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate and layer/time optimizer map is pseudo-Lipschitz. Each layer clips its width-normalized Frobenius update at a positive threshold θ, using max(norm, θ)/θ. This corrects the printed minimum [TP4b:2410–2417, 2435–2443, 2535–2542].
+/-- For the Gaussian scalar-output μP MLP with common retention, the clipped logits have a deterministic limit a.s. at each fixed horizon on every coupling of the Gaussian width marginals. For the same representing readouts, the raw update energy is the second moment of the history-dependent response and each product probe satisfies the decay and clipped weight update [TP4b:2336–2344, 2513–2536, eqn:muP_op_update_gclip]. The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate and layer/time optimizer map is pseudo-Lipschitz. Each layer clips its width-normalized Frobenius update at a positive threshold θ, using max(norm, θ)/θ. This corrects the printed minimum [TP4b:2410–2417, 2535–2542].
     Used by: No rule consumes this claim. -/
 def tp4b_clipped_mu_limit_identity : Prop :=
   ∀ {H d B : ℕ} (θ : Clip.Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -192,7 +192,7 @@ def tp4b_clipped_mu_limit_identity : Prop :=
         ∀ᵐ ω ∂μ, ∀ t ≤ T, Tendsto (fun n => finiteMu mode φ ξ R ρ t (Z n ω)) atTop
           (𝓝 (fun a => (A (muGains mode ρ A t) t (.logit a)).ket))
 
-/-- The fixed-horizon clipped NTP logit path converges jointly in law to ntHistory. Each target time starts from its decay-only Gaussian baseline and adds all earlier clipped updates discounted by the common retention [TP4b:2387–2403, 2538–2542]. The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate and layer/time optimizer map is pseudo-Lipschitz. Each layer clips its width-normalized Frobenius update at a positive threshold θ, using max(norm, θ)/θ. This corrects the printed minimum [TP4b:2410–2417, 2435–2443, 2535–2542].
+/-- The fixed-horizon clipped NTP logit path converges jointly in law to ntHistory. Each target time starts from its decay-only Gaussian baseline and adds all earlier clipped updates discounted by the common retention [TP4b:2387–2403, 2538–2542]. The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate and layer/time optimizer map is pseudo-Lipschitz. Each layer clips its width-normalized Frobenius update at a positive threshold θ, using max(norm, θ)/θ. This corrects the printed minimum [TP4b:2410–2417, 2535–2542].
     Used by: No rule consumes this claim. -/
 def tp4b_clipped_nt_limit_identity : Prop :=
   ∀ {H d B : ℕ} (θ : Clip.Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -202,7 +202,7 @@ def tp4b_clipped_nt_limit_identity : Prop :=
       atTop (fun g : EuclideanSpace ℝ (Site T B) => ntHistory mode φ ξ ρ R g.ofLp T le_rfl)
       (primitiveLaw H (d+1)) (multivariateGaussian 0 (baseCov H T φ ξ ρ))
 
-/-- On every coupling of the Gaussian width marginals where the decay-only logits converge jointly a.s., the clipped NTP logit path converges a.s. to ntHistory from that baseline, at each fixed horizon with common retention [TP4b:2387–2403, 2538–2542]. The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate and layer/time optimizer map is pseudo-Lipschitz. Each layer clips its width-normalized Frobenius update at a positive threshold θ, using max(norm, θ)/θ. This corrects the printed minimum [TP4b:2410–2417, 2435–2443, 2535–2542].
+/-- On every coupling of the Gaussian width marginals where the decay-only logits converge jointly a.s., the clipped NTP logit path converges a.s. to ntHistory from that baseline, at each fixed horizon with common retention [TP4b:2387–2403, 2538–2542]. The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate and layer/time optimizer map is pseudo-Lipschitz. Each layer clips its width-normalized Frobenius update at a positive threshold θ, using max(norm, θ)/θ. This corrects the printed minimum [TP4b:2410–2417, 2535–2542].
     Used by: No rule consumes this claim. -/
 def tp4b_clipped_nt_transport_identity : Prop :=
   ∀ {H d B : ℕ} (θ : Clip.Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -218,7 +218,7 @@ def tp4b_clipped_nt_transport_identity : Prop :=
 
 /-- At a fixed layer, time, error history and positive threshold, the RMS multiplier of one frozen NT tensor with entrywise Q converges a.s. on every Gaussian width coupling. Its limiting squared RMS is the frozen response second moment divided by d at the input layer and unchanged elsewhere [TP4b:755–797, 2410–2417]. The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate and layer/time optimizer map is pseudo-Lipschitz.
     Used by: No rule consumes this claim. -/
-def tp4b_engine_clip_limit_identity : Prop :=
+def tp4b_clip_multiplier_limit_identity : Prop :=
   ∀ {H d B T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
       (hs : Smooth φ R) (ρ : ℝ) (s : Fin (T+1)) (χ : Fin (s.val+1) → Rows B)
       (l : Layer H) (θ : ℝ) (hθ : 0 < θ)
@@ -226,9 +226,9 @@ def tp4b_engine_clip_limit_identity : Prop :=
       (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)),
     let q := Real.sqrt ((∫ v, NT.response R.Q l s.val χ v ^ 2 ∂NT.tangent H T φ ξ ρ l) /
       (if l.val = 0 then (d : ℝ) else 1))
-    ∀ᵐ ω ∂μ, Tendsto (fun n => engineMultiplier θ (Real.sqrt (layerMeanSq
+    ∀ᵐ ω ∂μ, Tendsto (fun n => clipMultiplier θ (Real.sqrt (layerMeanSq
       (fun e => NT.response R.Q l s.val χ (NT.baseTangent (T := T) φ ξ ρ (Z n ω) e)) l)))
-      atTop (𝓝 (engineMultiplier θ q))
+      atTop (𝓝 (clipMultiplier θ q))
 
 /-- With the prescribed Gaussian NTP weights, one linear hidden layer, unit input, SGD, unit rate, zero error and λ=1/2, the first logit increment converges in distribution to a centered Gaussian of variance 9/16. The update-only right side for “$\mathring{\ff}_{t+1} - \mathring{\ff}_{0}$” is zero [TP4b:2387–2392, thm:NTlimitWD].
     Used by: No rule consumes this claim. -/

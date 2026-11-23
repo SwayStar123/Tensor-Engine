@@ -28,7 +28,7 @@ _NO_RULE = "No rule consumes this claim"
 _SMOOTH = ("The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate "
            "and layer/time optimizer map is pseudo-Lipschitz.")
 _CLIP = ("Each layer clips its width-normalized Frobenius update at a positive threshold θ, using "
-         "max(norm, θ)/θ. This corrects the printed minimum [TP4b:2410–2417, 2435–2443, 2535–2542].")
+         "max(norm, θ)/θ. This corrects the printed minimum [TP4b:2410–2417, 2535–2542].")
 _EXPERIMENT = ("The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a "
                "pseudo-Lipschitz optimizer that preserves sign on first-step inputs "
                "[TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.")
@@ -393,8 +393,8 @@ TP4B_CLIPPED_NT_TRANSPORT = Claim(
 """,
 )
 
-TP4B_ENGINE_CLIP_LIMIT = Claim(
-    name="tp4b_engine_clip_limit",
+TP4B_CLIP_MULTIPLIER_LIMIT = Claim(
+    name="tp4b_clip_multiplier_limit",
     used_by=_NO_RULE,
     statement=("At a fixed layer, time, error history and positive threshold, the RMS multiplier of one "
                "frozen NT tensor with entrywise Q converges a.s. on every Gaussian width coupling. Its "
@@ -409,9 +409,9 @@ TP4B_ENGINE_CLIP_LIMIT = Claim(
     (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)),
   let q := Real.sqrt ((∫ v, NT.response R.Q l s.val χ v ^ 2 ∂NT.tangent H T φ ξ ρ l) /
     (if l.val = 0 then (d : ℝ) else 1))
-  ∀ᵐ ω ∂μ, Tendsto (fun n => engineMultiplier θ (Real.sqrt (layerMeanSq
+  ∀ᵐ ω ∂μ, Tendsto (fun n => clipMultiplier θ (Real.sqrt (layerMeanSq
     (fun e => NT.response R.Q l s.val χ (NT.baseTangent (T := T) φ ξ ρ (Z n ω) e)) l)))
-    atTop (𝓝 (engineMultiplier θ q))
+    atTop (𝓝 (clipMultiplier θ q))
 """,
 )
 
@@ -472,7 +472,7 @@ CLAIMS = (
     TP4B_CLIPPED_MU_LIMIT,
     TP4B_CLIPPED_NT_LIMIT,
     TP4B_CLIPPED_NT_TRANSPORT,
-    TP4B_ENGINE_CLIP_LIMIT,
+    TP4B_CLIP_MULTIPLIER_LIMIT,
     TP4B_SILENT_DECAY_INCREMENT,
 )
 

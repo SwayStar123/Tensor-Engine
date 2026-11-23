@@ -1138,8 +1138,9 @@ TP4b MLP applications (`claims/tp4b_dich.py`):
   holds against executed product probes. `clipped_nt_limit` gives a joint weak limit around the time-dependent
   decay-only GP, and `clipped_nt_transport` gives the coupled a.s. form. All three use common retention and
   admit zero updates. For pure Frobenius normalization, `mu_limit_of_pos`, `nt_limit_of_regular` and
-  `nt_transport_of_regular` require positive limiting divisors. `engine_clip_limit` concerns one frozen entrywise
-  NT tensor with fixed errors. No engine rule consumes it.
+  `nt_transport_of_regular` require positive limiting divisors. `clip_multiplier_limit` concerns the RMS-threshold
+  multiplier on one frozen entrywise NT tensor with fixed errors.
+- These TP4b claims certify no shipped rule (`used_by` none): they verify the paper, not engine coefficients.
 
 TP4b μ-limits (Thms 2.5.2, 2.7.1, 2.9.25): PARTIAL through the Adam instances (ε > 0, in probability, degree 1 for
 h2_t; ε = 0 only at T = 1, `adam_eps0_one_step_limit`; `adam_eps0_degenerate_no_limit` bounds Rem 2.8.4's Q = sgn

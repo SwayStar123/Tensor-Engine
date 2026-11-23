@@ -72,8 +72,8 @@ theorem tp4b_clipped_nt_limit_identity_holds : tp4b_clipped_nt_limit_identity :=
 theorem tp4b_clipped_nt_transport_identity_holds : tp4b_clipped_nt_transport_identity :=
   @Clip.clipped_nt_transport
 
-theorem tp4b_engine_clip_limit_identity_holds : tp4b_engine_clip_limit_identity :=
-  @Clip.engine_clip_limit
+theorem tp4b_clip_multiplier_limit_identity_holds : tp4b_clip_multiplier_limit_identity :=
+  @Clip.clip_multiplier_limit
 
 theorem tp4b_silent_decay_increment_identity_holds : tp4b_silent_decay_increment_identity :=
   Clip.silent_decay_increment
