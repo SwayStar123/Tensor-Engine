@@ -18,10 +18,11 @@ from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONA
                                        GradientScale, NotMaximal)
 from tensor_engine.errors import DerivationError
 from tensor_engine.onset import orders
-from tensor_engine.calculus import Elementwise
+from tensor_engine.calculus import Elementwise, transform_rule_data
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
 from tensor_engine.exponents import mono_max, mono_min
+from tensor_engine.grades import MARK
 from tensor_engine.graph import Dim, Tensor, total_size
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -983,19 +984,21 @@ def test_engine_eps_is_root_v_in_both_regimes():
     assert signal.eps == signal_scale.mean_gradient
 
 
-def test_complete_d_p_eps_dominant_limit_is_the_engines_dominant_rule_at_gamma_minus_one():
+def test_complete_d_p_eps_dominant_limit_is_the_engines_dominant_rule():
     """Complete(d)P's eps over the co-scaled eps (e = eps / sqrt(v)) grows along D only; where it dominates, the
-    paper's step is lr / eps, the engine's `FIXED_DOMINANT` rule at gamma_D = matched - e's D power = -1, not the
-    paper's own -1/2 (findings 2026-11-23)."""
+    paper's step is lr * eps^p (p the power eps enters Adam's step at, read off its records), the engine's
+    `FIXED_DOMINANT` rule at gamma_D = its matched horizon minus e's D power, not the paper's own (findings
+    2026-11-23)."""
     paper = ref.COMPLETE_D_P_SCHEDULE
+    data = transform_rule_data(Elementwise())
+    (p,) = data.output.without(data.damping, MARK).powers_of(MARK)
     family = replace(WEAK, duration_exponent=None)
     e = paper["eps"] - ref.at_matched_horizon(Elementwise(), family).eps
     assert e.axes == {"tokens"} and e.get("tokens") > 0
     dominant = replace(family, epsilon_response="fixed_dominant")
     gamma = matched_horizon(schedule(Elementwise(), dominant).lr) - e.get("tokens")
     limit = schedule(Elementwise(), replace(dominant, duration_exponent=gamma))
-    assert limit.eps == Mono() and limit.lr == paper["lr"] - paper["eps"]
-    assert gamma == -1
+    assert limit.eps == Mono() and limit.lr == paper["lr"] + paper["eps"] * p
 
 
 def _root_v_over_one_use(batch: int, tokens: int, seed: int, base_batch: int = 8,

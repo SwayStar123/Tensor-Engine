@@ -368,6 +368,7 @@ _NGPT_EQUAL_RATE = (
 for _name in ("alpha", "s_qk", "s_z"):
     KNOWN_DISAGREEMENTS[("NGPT_SCALARS", _name, "lr_over_matrix_lr")] = _NGPT_EQUAL_RATE
 
+COMPLETE_D_P_EPS_OVER_ENGINE = Mono.of(tokens="1/2")   # paper eps / engine eps on the noise-dominated family
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
     "Differing convention (eps cell not derived in the paper [cdp:99-104]). Engine: eps keeps e = eps / sqrt(v), so "
     "noise-dominated eps ~ sigma B^-1/2 with no D factor: Adam's (g, eps) -> (c g, c eps) invariance is exact (claim "

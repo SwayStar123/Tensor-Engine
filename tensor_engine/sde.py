@@ -19,7 +19,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
-from .grades import Grade, State
+from .grades import MARK
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
@@ -125,8 +125,7 @@ ISO_HORIZON = Stated(
 )
 UNREAD_DURATION_EXPONENT = (
     "an asserted duration exponent sets a joint drift-diffusion match's tokens power; a declared response or a "
-    "mean-dominated drift-only rule takes its D power from its own statement instead (the whole schedule refused, eps "
-    "included: a mean-dominated eps ~ A takes the family's D power, which the assertion sets aside)"
+    "mean-dominated drift-only rule takes its D power from its own statement instead (the whole schedule refused)"
 )
 
 
@@ -142,39 +141,37 @@ def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
     )
 
 
-_EPS = State("eps", Grade(first=1))      # marks eps where it replaces the quantities it is added to
-
-
-def _power(p: Fraction) -> str:
-    return f"^{p}" if p.denominator == 1 else f"^({p})"
+CO_SCALED_EPS = "co-scaled eps"
+DOMINANT_EPS = "dominant eps"
 
 
 def eps_premise(data: TransformRuleData, dominant: bool) -> Stated:
     """The premise of an emitted eps, read off the step's records: co-scaled, eps's gradient degree is its damped
     quantities'; dominant, the power at which eps enters the step once it replaces them (as ``schedule`` reads it)."""
     if dominant:
-        reduced = data.output.without(data.damping)
-        power = data.output.without(data.damping, _EPS).grade.first - reduced.grade.first
+        (power,) = data.output.without(data.damping, MARK).powers_of(MARK)
+        enters = Mono.of(eps=power)
         return Stated(
-            "dominant eps",
+            DOMINANT_EPS,
             "eps dominates every damped quantity it is added to over the whole transfer range and run (binding "
             "wherever that quantity is largest over the range; not checked), so it replaces them and enters the step "
-            f"as eps{_power(power)}: only lr * eps{_power(power)} is determined (a constant eps is a gauge).")
+            f"as {enters}: an lr rule, where one is derived, fixes only lr * {enters} (a constant eps is a gauge).")
     degrees = sorted({grade.gradient for quantity in data.damping for grade in quantity.grades})
-    step = data.output.grade.gradient
     if len(degrees) == 1:
         exact = "exactly" if data.transform.covariant else "to leading order (the step is not exactly covariant)"
-        identity = (f"(gradient degree {degrees[0]}): rescaling the gradient stream g -> c g with eps -> "
-                    f"c{_power(degrees[0])} eps moves the step by c{_power(step)}, {exact}")
+        identity = (f"eps scales as the quantities it is added to (gradient degree {degrees[0]}): rescaling the "
+                    f"gradient stream g -> c g with eps -> {Mono.of(c=degrees[0])} eps scales the step by "
+                    f"{Mono.of(c=data.output.grade.gradient)}, {exact}")
     else:
-        identity = (f"(gradient degrees {', '.join(map(str, degrees))}, the smallest scale kept): no rescaling of eps "
-                    "keeps the step's form")
+        identity = (f"eps is added to quantities of gradient degrees {', '.join(map(str, degrees))}: no rescaling of "
+                    "eps keeps the step's form, and it tracks the smallest of their scales")
     return Stated(
-        "co-scaled eps",
-        f"eps scales as the quantities it is added to {identity}. No batch or duration change is an exact gradient "
-        "rescaling (a mean gradient A gives an RMS sqrt(A^2 + sigma^2 / B)): eps at the moments' scale, with the lr "
-        "and steps, rests on the memory-class weak limit; along duration on a fixed problem it is a matching choice, "
-        "not a final-loss optimum.")
+        CO_SCALED_EPS,
+        f"{identity}. A batch or duration change is not an exact gradient rescaling (a mean gradient A gives an RMS "
+        "sqrt(A^2 + sigma^2 / B)): eps at this scale, with this schedule's lr and steps, rests on the response "
+        "premises stated with it. On a noise-dominated scale and a fixed problem that stays noise-dominated, it keeps "
+        "eps relative to the damped quantities along duration (at a given state they carry no D power beyond their "
+        "filter clocks'); it is not proved a final-loss optimum.")
 
 
 _MATCHED_HORIZON_IS = "the matched horizon is gamma_D = "
