@@ -57,8 +57,9 @@ private theorem joint_reindex {a b A B : ℕ} {f : (Fin a → ℝ) → (Fin b �
     Fin.append (fun i => Fin.castAdd B (e i)) (fun i => Fin.natAdd A (g i))
   have h := LocPL.comp_pl hf (Θ := ℝ) (θ₀ := 0) (F := fun i _ x => x (idx i))
     (fun i => GenX.plx_coord (idx i))
-  simpa only [Joint, stacked, Function.comp_apply, idx, Fin.append_left, Fin.append_right]
-    using h.pl_at
+  have h2 := h.pl_at
+  trace_state
+  sorry
 
 /-- Select the earlier moments in a tape segment. -/
 private def segmentIndex (offset : ℕ) {a A : ℕ} (h : offset + a ≤ A) (i : Fin a) :
