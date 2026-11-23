@@ -9,6 +9,7 @@ import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.ProgramsAS.Initial
 import TensorEngine.Proofs.Programs.K4
 import Mathlib.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Rpow.Measurable
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
@@ -625,6 +626,778 @@ private theorem fieldGaussian_pair {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → 
   exact ((sample_normal (fieldCov φ ξ ρ (.inl k))).prod
     (sample_normal (fieldCov φ ξ ρ (.inr r)))).comp (hsplit.comp hsel)
 
+/-- The row Gram determines the law of a rectangular Gaussian image at every rank. -/
+private theorem normal_of_rows {T m : ℕ} (A : Matrix (Site T B) (Fin m) ℝ) :
+    MeasurePreserving (fun z => A *ᵥ z) (Programs.stdPi m) (normal (A * Aᵀ)) :=
+  ⟨Blocks.measurable_mulVec _, (Blocks.map_rows_eq A (CFC.sqrt (A * Aᵀ))
+    (CLT.sqrt_mul_transpose (Blocks.posSemidef_mul_transpose A)).symm).trans
+    (sample_normal (A * Aᵀ)).map_eq⟩
+
+/-- Orthogonal coefficient rows let the two fields use independent Gaussian draws. -/
+private theorem orthogonal_field_pair {T m : ℕ} (F U : Matrix (Site T B) (Fin m) ℝ)
+    (hFU : F * Uᵀ = 0) :
+    MeasurePreserving (fun z => (F *ᵥ z, U *ᵥ z)) (Programs.stdPi m)
+      ((normal (F * Fᵀ)).prod (normal (U * Uᵀ))) := by
+  classical
+  let O : Matrix (Site T B) (Fin m) ℝ := 0
+  let P := Matrix.fromRows F U
+  let D := Matrix.fromRows (Matrix.fromCols F O) (Matrix.fromCols O U)
+  have hUF : U * Fᵀ = 0 := by
+    simpa only [Matrix.transpose_mul,Matrix.transpose_transpose,Matrix.transpose_zero] using
+      congrArg Matrix.transpose hFU
+  have hgram : P * Pᵀ = D * Dᵀ := by
+    simp only [P,D,O,Matrix.transpose_fromRows,Matrix.transpose_fromCols,Matrix.fromRows_mul_fromCols,
+      Matrix.fromCols_mul_fromRows,Matrix.transpose_zero,Matrix.mul_zero,Matrix.zero_mul,
+      add_zero,zero_add,hFU,hUF]
+  let split (z : (Site T B ⊕ Site T B) → ℝ) := (z ∘ Sum.inl,z ∘ Sum.inr)
+  have hm : Measurable split := (measurable_pi_iff.2 fun a => measurable_pi_apply (.inl a)).prodMk
+    (measurable_pi_iff.2 fun a => measurable_pi_apply (.inr a))
+  have hd (z : (Fin m ⊕ Fin m) → ℝ) : split (D *ᵥ z) = (F *ᵥ (z ∘ Sum.inl),U *ᵥ (z ∘ Sum.inr)) := by
+    simp [split,D,O,Matrix.fromRows_mulVec,Matrix.fromCols_mulVec,Function.comp_def]
+  have hsplit := measurePreserving_sumPiEquivProdPi (fun _ : Fin m ⊕ Fin m => gaussianReal 0 1)
+  have hsep := ((normal_of_rows F).prod (normal_of_rows U)).comp hsplit
+  refine ⟨(Blocks.measurable_mulVec _).prodMk (Blocks.measurable_mulVec _), ?_⟩
+  calc
+    _ = ((Programs.stdPi m).map (fun z => P *ᵥ z)).map split := by
+      rw [Measure.map_map hm (Blocks.measurable_mulVec _)] <;> rfl
+    _ = ((Programs.stdG (Fin m ⊕ Fin m)).map (fun z => D *ᵥ z)).map split := by
+      rw [Blocks.map_rows_eq P D hgram]
+    _ = _ := by
+      rw [Measure.map_map hm (Blocks.measurable_mulVec _)]
+      simpa only [Function.comp_def,hd] using hsep.map_eq
+
+/-- The input dot products and the independent readout realize both boundary covariance blocks. -/
+private theorem boundary_field_pair {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ) :
+    MeasurePreserving (fun z : Rows (d+1) =>
+      ((fun a : Site T B => ρ ^ a.1.val * ∑ j, z j.castSucc * ξ a.2 j),
+       (fun a : Site T B => ρ ^ a.1.val * z (Fin.last d))))
+      (Programs.stdPi (d+1))
+      ((normal (fieldCov (H := H) φ ξ ρ (.inl 0))).prod
+        (normal (fieldCov (H := H) φ ξ ρ (.inr 0)))) := by
+  classical
+  let F : Matrix (Site T B) (Fin d) ℝ := fun a j => ρ ^ a.1.val * ξ a.2 j
+  let V : Matrix (Site T B) (Fin 1) ℝ := fun a _ => ρ ^ a.1.val
+  have hf : F * Fᵀ = fieldCov (H := H) φ ξ ρ (.inl 0) := by
+    ext a b
+    change (∑ j, (ρ ^ a.1.val * ξ a.2 j) * (ρ ^ b.1.val * ξ b.2 j)) =
+      ρ ^ (a.1.val + b.1.val) * ∑ j, ξ a.2 j * ξ b.2 j
+    rw [pow_add, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun _ _ => by ring
+  have hv : V * Vᵀ = fieldCov (H := H) φ ξ ρ (.inr 0) := by
+    ext a b
+    change (∑ _ : Fin 1, ρ ^ a.1.val * ρ ^ b.1.val) = ρ ^ (a.1.val + b.1.val) * 1
+    simp [pow_add]
+  let sel : Fin d ⊕ Fin 1 → Fin (d+1) := Sum.elim Fin.castSucc (fun _ => Fin.last d)
+  have hi : Function.Injective sel := by
+    rintro (i | i) (j | j) h
+    · exact congrArg Sum.inl (Fin.ext (congrArg Fin.val h))
+    · exact (i.castSucc_ne_last h).elim
+    · exact (j.castSucc_ne_last h.symm).elim
+    · exact congrArg Sum.inr (Subsingleton.elim i j)
+  have hsel : MeasurePreserving (fun z i => z (sel i)) (Programs.stdPi (d+1))
+      (Programs.stdG (Fin d ⊕ Fin 1)) :=
+    ⟨measurable_pi_iff.2 fun i => measurable_pi_apply _, Programs.stdG_map_comp hi⟩
+  have hsplit := measurePreserving_sumPiEquivProdPi (fun _ : Fin d ⊕ Fin 1 => gaussianReal 0 1)
+  have h := ((normal_of_rows F).prod (normal_of_rows V)).comp (hsplit.comp hsel)
+  rw [hf,hv] at h
+  convert h using 1
+  funext z
+  apply Prod.ext
+  · funext a
+    change ρ ^ a.1.val * (∑ j, z j.castSucc * ξ a.2 j) =
+      ∑ j, (ρ ^ a.1.val * ξ a.2 j) * z j.castSucc
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun _ _ => by ring
+  · funext a
+    change ρ ^ a.1.val * z (Fin.last d) = ∑ _ : Fin 1, ρ ^ a.1.val * z (Fin.last d)
+    simp
+
+/-- A linear realization of the block Gram matrix has the prescribed joint field law. -/
+private theorem fieldGram_map {T m : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
+    (A : Matrix (Fin (Fintype.card (FieldIndex H T B))) (Fin m) ℝ)
+    (hA : ∀ (j k : Fin (H+1) ⊕ Fin (H+1)) (a b : Site T B), (A * Aᵀ) (fieldSlot j a) (fieldSlot k b) =
+      if j = k then fieldCov φ ξ ρ j a b else 0) :
+    let idx := (Fintype.equivFin (FieldIndex H T B)).symm
+    (Programs.stdPi m).map (fun z => A *ᵥ z) =
+      (Programs.stdPi (Fintype.card (FieldIndex H T B))).map
+        (fun z c => fieldGaussian φ ξ ρ (idx c).1 z (idx c).2) := by
+  classical
+  let e := Fintype.equivFin (FieldIndex H T B)
+  let K (j : Fin (H+1) ⊕ Fin (H+1)) := fieldCov (T := T) φ ξ ρ j
+  let L (j : Fin (H+1) ⊕ Fin (H+1)) := CFC.sqrt (K j)
+  have hroot (j : Fin (H+1) ⊕ Fin (H+1)) : L j * (L j)ᵀ = K j := by
+    let S : Matrix (Site T B) (Fin m) ℝ := fun a => A (fieldSlot j a)
+    have hS : S * Sᵀ = K j := by
+      ext a b
+      simpa only [if_pos rfl] using hA j j a b
+    exact CLT.sqrt_mul_transpose (hS ▸ Blocks.posSemidef_mul_transpose S)
+  let D : Matrix (Fin (Fintype.card (FieldIndex H T B))) (Fin (Fintype.card (FieldIndex H T B))) ℝ :=
+    fun u v => if (e.symm u).1 = (e.symm v).1 then L (e.symm u).1 (e.symm u).2 (e.symm v).2 else 0
+  have hD j a k b : D (e (j,a)) (e (k,b)) = if j = k then L j a b else 0 := by
+    simp only [D,Equiv.symm_apply_apply]
+  have hgram : A * Aᵀ = D * Dᵀ := by
+    ext u v
+    obtain ⟨⟨j,a⟩,rfl⟩ := e.surjective u
+    obtain ⟨⟨k,b⟩,rfl⟩ := e.surjective v
+    change (A * Aᵀ) (fieldSlot j a) (fieldSlot k b) = ∑ t, D (e (j,a)) t * D (e (k,b)) t
+    rw [hA, ← e.sum_comp (fun t => D (e (j,a)) t * D (e (k,b)) t), Fintype.sum_prod_type]
+    simp only [hD]
+    rw [Finset.sum_eq_single j]
+    · by_cases hjk : j = k
+      · subst k
+        simp only [if_pos rfl]
+        exact (congrFun (congrFun (hroot j) a) b).symm
+      · simp only [if_neg hjk, if_neg hjk.symm, mul_zero, Finset.sum_const_zero]
+    · intro t _ ht
+      simp only [if_neg ht.symm, zero_mul, Finset.sum_const_zero]
+    · simp
+  have hmul (z : Rows (Fintype.card (FieldIndex H T B))) (u : Fin (Fintype.card (FieldIndex H T B))) :
+      (D *ᵥ z) u = fieldGaussian φ ξ ρ (e.symm u).1 z (e.symm u).2 := by
+    obtain ⟨⟨j,a⟩,rfl⟩ := e.surjective u
+    simp only [Equiv.symm_apply_apply]
+    change (∑ t, D (e (j,a)) t * z t) = ∑ b, L j a b * z (e (j,b))
+    rw [← e.sum_comp (fun t => D (e (j,a)) t * z t), Fintype.sum_prod_type]
+    simp only [hD]
+    rw [Finset.sum_eq_single j]
+    · simp only [if_pos rfl]
+    · intro t _ ht
+      simp only [if_neg ht.symm, zero_mul, Finset.sum_const_zero]
+    · simp
+  exact (Blocks.map_rows_eq A D hgram).trans
+    (congrArg (Measure.map · (Programs.stdPi _)) (funext fun z => funext (hmul z)))
+
+/-- Ungated fields share a single coordinate at each time, datum, layer and orientation. -/
+private def fieldRows {T n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
+    (z : Draw H d n) (i : Fin n) (c : Fin (Fintype.card (FieldIndex H T B))) :=
+  let (j,a) := (Fintype.equivFin (FieldIndex H T B)).symm c
+  let W := fun e => ρ ^ a.1.val * initial (AbcdParam.ntp (H+1)) z e
+  j.elim (fun k => preact φ ξ W k.val a.2 i) (fun r => Real.sqrt n * upstream φ ξ W r.val a.2 i)
+
+private abbrev FieldRate {k m : ℕ} (I : (ℕ → ENNReal) → Prop)
+    (row : ∀ n, Draw H d n → Fin n → Rows k) (G : Rows m → Rows k) :=
+  ∀ (f : Rows k → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+    Rate.CvI I (primitiveLaw H (d+1)) (fun n z => (∑ i, f (row n z i)) / n)
+      (∫ v, f (G v) ∂(Programs.stdPi m))
+
+set_option maxHeartbeats 3000000 in
+/-- The BP covariance recursion retains the complete-deviation bounds of the register program. -/
+private theorem bp_field_rate {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) {I : (ℕ → ENNReal) → Prop} (hI : Rate.RateIdeal I) :
+    let idx := (Fintype.equivFin (FieldIndex H T B)).symm
+    FieldRate I (fun _ => fieldRows (T := T) φ ξ ρ)
+      (fun z c => fieldGaussian φ ξ ρ (idx c).1 z (idx c).2) := by
+  classical
+  dsimp only
+  by_cases hdepth : H = 0
+  · subst H
+    let q := Fintype.card (FieldIndex 0 T B)
+    let idx := (Fintype.equivFin (FieldIndex 0 T B)).symm
+    let pack (x : SiteValues T B × SiteValues T B) (c : Fin q) :=
+      (idx c).1.elim (fun _ => x.1 (idx c).2) (fun _ => x.2 (idx c).2)
+    let entry (v : Rows (d+1)) : SiteValues T B × SiteValues T B :=
+      (fun a => ρ ^ a.1.val * ∑ j, v j.castSucc * ξ a.2 j,
+       fun a => ρ ^ a.1.val * v (Fin.last d))
+    let fields (z : Rows q) := (fieldGaussian (H := 0) (T := T) φ ξ ρ (.inl 0) z,
+      fieldGaussian (H := 0) (T := T) φ ξ ρ (.inr 0) z)
+    have hE := boundary_field_pair (H := 0) (T := T) φ ξ ρ
+    have hG := fieldGaussian_pair (H := 0) (T := T) φ ξ ρ 0 0
+    intro f L p hf
+    let F := fun x => f (pack x)
+    have hF : Measurable F := hf.continuous.measurable.comp (measurable_pi_iff.2 fun c => by
+      cases h : (idx c).1 <;> simp only [pack,h,Sum.elim_inl,Sum.elim_inr]
+      · exact (measurable_pi_apply _).comp measurable_fst
+      · exact (measurable_pi_apply _).comp measurable_snd)
+    have hpl : Blocks.PLx (fun v => F (entry v)) := by
+      apply Blocks.PLx.comp_pl (show Blocks.PLx f from ⟨L,p,hf⟩) (s := fun c v => pack (entry v) c)
+      intro c
+      cases h : (idx c).1 <;> simp only [pack,entry,h,Sum.elim_inl,Sum.elim_inr]
+      · exact Blocks.PLx.const_mul _ (Blocks.PLx.sum Finset.univ fun j _ => (Blocks.PLx.coord _).mul_const _)
+      · exact Blocks.PLx.const_mul _ (Blocks.PLx.coord _)
+    obtain ⟨A,m,hm⟩ := hpl
+    have hmean := Rate.lln_rows_I hI hm
+    have hfst (n : ℕ) : MeasurePreserving (fun z : Draw 0 d n => z.1)
+        (primitiveLaw 0 (d+1) n) (Measure.pi fun _ : Fin n => Programs.stdPi (d+1)) :=
+      measurePreserving_fst
+    have hlim := Rate.CvI.transport hI (fun n => (hfst n).measurable) (fun n => (hfst n).map_eq) hmean
+    have hint : (∫ v, F (entry v) ∂(Programs.stdPi (d+1))) = ∫ z, F (fields z) ∂(Programs.stdPi q) := by
+      calc
+        _ = ∫ x, F x ∂((Programs.stdPi (d+1)).map entry) :=
+          (integral_map hE.measurable.aemeasurable hF.aestronglyMeasurable).symm
+        _ = ∫ x, F x ∂((Programs.stdPi q).map fields) := by rw [hE.map_eq, hG.map_eq]
+        _ = _ := integral_map hG.measurable.aemeasurable hF.aestronglyMeasurable
+    have hg (z : Rows q) (c : Fin q) : pack (fields z) c = fieldGaussian φ ξ ρ (idx c).1 z (idx c).2 := by
+      cases h : (idx c).1 with
+      | inl k => simp only [pack,fields,h,Subsingleton.elim k (0 : Fin 1),Sum.elim_inl]
+      | inr k => simp only [pack,fields,h,Subsingleton.elim k (0 : Fin 1),Sum.elim_inr]
+    have hzero : (0 : Layer 0) ≠ Fin.last 1 := by
+      intro h
+      have := congrArg Fin.val h
+      simp at this
+    have hproj (z : Rows q) : pack (fields z) =
+        fun c => fieldGaussian φ ξ ρ (idx c).1 z (idx c).2 := funext (hg z)
+    refine Rate.CvI.congr_lim ?_ (hint.trans (by simp only [F,hproj]))
+    refine Rate.CvI.congr ?_ hlim
+    intro n z
+    apply congrArg (fun y : ℝ => y / n)
+    refine Finset.sum_congr rfl fun i _ => congrArg f (funext fun c => ?_)
+    have hn : (0 : ℝ) < n := Nat.cast_pos.mpr (Nat.zero_lt_of_lt i.isLt)
+    have hin (j : Fin d) : initial (AbcdParam.ntp 1) z (.input i j) = z.1 i j.castSucc := by
+      norm_num [initial, Edge.layer, Edge.noise, AbcdParam.ntp, AbcdParam.uniform, hzero]
+    have hout : initial (AbcdParam.ntp 1) z (.output i) = (Real.sqrt n)⁻¹ * z.1 i (Fin.last d) := by
+      have hexp : -((AbcdParam.ntp 1).a (Fin.last 1) + (AbcdParam.ntp 1).b (Fin.last 1)) =
+          -(1/2 : ℝ) := by norm_num [AbcdParam.ntp, AbcdParam.uniform]
+      simp only [initial, Edge.layer, Edge.noise, hexp, Real.rpow_neg hn.le, ← Real.sqrt_eq_rpow]
+    rcases hc : idx c with ⟨j,a⟩
+    cases j with
+    | inl k =>
+      simp only [pack,entry,idx,fieldRows] at hc ⊢
+      simp only [hc,Sum.elim_inl,Subsingleton.elim k (0 : Fin 1),Fin.val_zero,preact,
+        Ops.linear_apply,mul_one,hin,Finset.mul_sum,mul_assoc]
+    | inr k =>
+      simp only [pack,entry,idx,fieldRows] at hc ⊢
+      simp only [hc,Sum.elim_inr,Subsingleton.elim k (0 : Fin 1),Fin.val_zero,upstream,hout]
+      field_simp [(Real.sqrt_pos.2 hn).ne'] <;> ring
+  -- The remaining network has at least one shared square matrix.
+  let q := Fintype.card (FieldIndex H T B)
+  let idx := (Fintype.equivFin (FieldIndex H T B)).symm
+  let row := fun n (z : Draw H d n) => fieldRows (T := T) φ ξ ρ z
+  suffices hbp : ∃ (m : ℕ) (A : Matrix (Fin q) (Fin m) ℝ),
+      FieldRate I row (fun z => A *ᵥ z) ∧
+      ∀ (j k : Fin (H+1) ⊕ Fin (H+1)) (a b : Site T B), (A * Aᵀ) (fieldSlot j a) (fieldSlot k b) =
+        if j = k then fieldCov φ ξ ρ j a b else 0 by
+    obtain ⟨m,A,hrow,hcov⟩ := hbp
+    intro f L p hf
+    refine Rate.CvI.congr_lim (hrow f L p hf) ?_
+    let G := fun (z : Rows q) c => fieldGaussian φ ξ ρ (idx c).1 z (idx c).2
+    have hm : Measurable G := measurable_pi_iff.2 fun c =>
+      (measurable_pi_apply (idx c).2).comp (fieldGaussian φ ξ ρ (idx c).1).continuous.measurable
+    calc
+      _ = ∫ x, f x ∂((Programs.stdPi m).map (fun z => A *ᵥ z)) :=
+        (integral_map (Blocks.measurable_mulVec A).aemeasurable hf.continuous.aestronglyMeasurable).symm
+      _ = ∫ x, f x ∂((Programs.stdPi q).map G) := by rw [fieldGram_map φ ξ ρ A hcov]
+      _ = _ := integral_map hm.aemeasurable hf.continuous.aestronglyMeasurable
+  let N := ((T+1)*B)*(2*H)
+  let layout : Site T B × Fin (2*H) ≃ Fin N :=
+    (Equiv.prodCongr finProdFinEquiv (Equiv.refl _)).trans finProdFinEquiv
+  let slot (a : Site T B) (j : ℕ) := j + (2*H)*(finProdFinEquiv a).val
+  let decode (t : ℕ) := if ht : t < N then some (layout.symm ⟨t,ht⟩) else none
+  have hslot (a : Site T B) (j : Fin (2*H)) : decode (slot a j.val) = some (a,j) := by
+    change (if ht : (layout (a,j)).val < N then some (layout.symm ⟨_,ht⟩) else none) = _
+    rw [dif_pos (layout (a,j)).isLt]
+    exact congrArg some (layout.symm_apply_apply _)
+  let mat (t : ℕ) : Fin H := match decode t with
+    | none => ⟨0,Nat.pos_of_ne_zero hdepth⟩
+    | some (_,j) => if hj : j.val < H then ⟨j.val,hj⟩ else ⟨H-1-(j.val-H),by omega⟩
+  let tr (t : ℕ) := match decode t with
+    | none => false
+    | some (_,j) => decide (H ≤ j.val)
+  let σ (t : ℕ) := match decode t with
+    | none => 0
+    | some (a,_) => ρ ^ a.1.val
+  let pre {k : ℕ} (a : Site T B) (j : ℕ) (w : Rows k) :=
+    if j = 0 then ρ ^ a.1.val * ∑ b : Fin d, Programs.eg w b.val * ξ a.2 b
+    else Programs.eg w ((d+1) + slot a (j-1))
+  let up {k : ℕ} (a : Site T B) (r : ℕ) (w : Rows k) :=
+    if r = 0 then ρ ^ a.1.val * Programs.eg w d
+    else Programs.eg w ((d+1) + slot a (H+(r-1)))
+  let operand (t : ℕ) (w : Rows ((d+1)+t)) := match decode t with
+    | none => 0
+    | some (a,j) => if j.val < H then φ (pre a j.val w)
+      else up a (j.val-H) w * deriv φ (pre a (H-(j.val-H)) w)
+  have hget {k : ℕ} (j : ℕ) : Blocks.PLx (fun w : Rows k => Programs.eg w j) := by
+    by_cases hj : j < k
+    · simpa only [Programs.eg,dif_pos hj] using Blocks.PLx.coord (⟨j,hj⟩ : Fin k)
+    · simpa only [Programs.eg,dif_neg hj] using Blocks.PLx.const (n := k) 0
+  have hpre {k : ℕ} (a : Site T B) (j : ℕ) : Blocks.PLx (fun w : Rows k => pre a j w) := by
+    by_cases hj : j = 0
+    · simp only [pre,if_pos hj]
+      exact Blocks.PLx.const_mul _ (Blocks.PLx.sum Finset.univ fun b _ => (hget b.val).mul_const _)
+    · simpa only [pre,if_neg hj] using hget (k := k) ((d+1) + slot a (j-1))
+  have hup {k : ℕ} (a : Site T B) (r : ℕ) : Blocks.PLx (fun w : Rows k => up a r w) := by
+    by_cases hr : r = 0
+    · simpa only [up,if_pos hr] using Blocks.PLx.const_mul (ρ ^ a.1.val) (hget (k := k) d)
+    · simpa only [up,if_neg hr] using hget (k := k) ((d+1) + slot a (H+(r-1)))
+  have hop (t : ℕ) : Blocks.PLx (operand t) := by
+    cases ht : decode t with
+    | none => simpa only [operand,ht] using Blocks.PLx.const (n := (d+1)+t) 0
+    | some aj =>
+      obtain ⟨a,j⟩ := aj
+      by_cases hj : j.val < H
+      · simp only [operand,ht,if_pos hj]
+        exact Blocks.PLx.comp_pl (activation_pl hs) (s := fun _ w => pre a j.val w) fun _ => hpre a j.val
+      · simp only [operand,ht,if_neg hj]
+        exact (hup a (j.val-H)).mul (Blocks.PLx.comp_pl hs.derivative
+          (s := fun _ w => pre a (H-(j.val-H)) w) fun _ => hpre a _)
+  let ro (i : Fin (d+1)) := decide (i.val = d)
+  let odd := Programs.IV.oddV ro tr
+  have rawSign (b : Fin d) : odd b.val = false := by
+    simp only [odd,Programs.IV.oddV,dif_pos (show b.val < d+1 by omega),ro,decide_eq_false_iff_not]
+    exact b.isLt.ne
+  have readoutSign : odd d = true := by simp [odd,Programs.IV.oddV,ro]
+  have lineSign (a : Site T B) (j : ℕ) (hj : j < 2*H) :
+      odd ((d+1)+slot a j) = decide (H ≤ j) := by
+    have ht := hslot a ⟨j,hj⟩
+    simp only [odd,Programs.IV.oddV,dif_neg (show ¬ (d+1)+slot a j < d+1 by omega),
+      Nat.add_sub_cancel_left,tr,ht]
+  have preEven {k : ℕ} (w : Rows k) (a : Site T B) (j : ℕ) (hj : j ≤ H) :
+      pre a j (Programs.flipB odd w) = pre a j w := by
+    by_cases h : j = 0
+    · simp only [pre,if_pos h,Programs.eg_flipB,rawSign,Programs.pm,Bool.false_eq_true,if_false,one_mul]
+    · have hsign : odd ((d+1)+slot a (j-1)) = false := by
+        rw [lineSign a _ (by omega)]
+        exact decide_eq_false (by omega)
+      simp only [pre,if_neg h,Programs.eg_flipB,hsign,Programs.pm,Bool.false_eq_true,if_false,one_mul]
+  have upOdd {k : ℕ} (w : Rows k) (a : Site T B) (r : ℕ) (hr : r ≤ H) :
+      up a r (Programs.flipB odd w) = - up a r w := by
+    by_cases h : r = 0
+    · simp [up,h,Programs.eg_flipB,readoutSign,Programs.pm]
+    · have hsign : odd ((d+1)+slot a (H+(r-1))) = true := by
+        rw [lineSign a _ (by omega)]
+        exact decide_eq_true (by omega)
+      simp [up,h,Programs.eg_flipB,hsign,Programs.pm]
+  have hparity : Programs.IV.BPLikeV tr operand ro N := by
+    intro t ht w
+    cases hd : decode t with
+    | none => simp [operand,tr,hd]
+    | some aj =>
+      obtain ⟨a,j⟩ := aj
+      by_cases hj : j.val < H
+      · simpa [operand,tr,hd,hj,not_le.mpr hj,odd] using congrArg φ (preEven w a j.val hj.le)
+      · have hr : j.val-H ≤ H := by
+          have := j.isLt
+          omega
+        change operand t (Programs.flipB odd w) = _
+        simp only [operand,tr,hd,if_neg hj,decide_eq_true (Nat.le_of_not_lt hj),if_pos rfl,
+          upOdd w a _ hr,preEven w a _ (Nat.sub_le H _),neg_mul]
+  have hBP := ProgramsAS.netsor_bplike_inputs.2 mat tr σ operand 0 1 ro N hop Matrix.PosSemidef.one
+    (fun _ _ => rfl) (fun i j hij => by
+      have hne : i ≠ j := fun e => hij (congrArg ro e)
+      simp [Matrix.one_apply,hne]) hparity
+  obtain ⟨⟨G,hG⟩,hinput,hcross,huses,htests,_⟩ := hBP
+  let m := (d+1)+N
+  let Z := Programs.IV.zBP mat tr σ operand 0 (CFC.sqrt 1) N
+  let reg (n : ℕ) (z : Draw H d n) (i : Fin n) := Fin.append (z.1 i)
+    (Programs.IV.gvarsV mat tr σ (Programs.IV.liftV operand) Programs.IV.zeroV n z.1 N z.2 i)
+  let project (w : Rows m) (c : Fin q) := (idx c).1.elim
+    (fun k => pre (idx c).2 k.val w) (fun r => up (idx c).2 r.val w)
+  have hproject (c : Fin q) : Blocks.PLx (fun w => project w c) := by
+    cases h : (idx c).1 with
+    | inl k => simpa only [project,h,Sum.elim_inl] using hpre (k := m) (idx c).2 k.val
+    | inr r => simpa only [project,h,Sum.elim_inr] using hup (k := m) (idx c).2 r.val
+  have hlaw (n : ℕ) : Programs.IV.ivLaw H n (0 : Rows (d+1)) 1 = primitiveLaw H (d+1) n := by
+    have hrow : Programs.IV.ivRow (0 : Rows (d+1)) 1 = Programs.stdPi (d+1) := by
+      rw [Programs.IV.ivRow_eq]
+      simp
+    simp only [Programs.IV.ivLaw,hrow,primitiveLaw]
+  suffices hfit :
+      (∀ n (z : Draw H d n) i, project (reg n z i) = row n z i) ∧
+      ∃ A : Matrix (Fin q) (Fin m) ℝ, (∀ z, project (Z z) = A *ᵥ z) ∧
+        ∀ (j k : Fin (H+1) ⊕ Fin (H+1)) (a b : Site T B), (A * Aᵀ) (fieldSlot j a) (fieldSlot k b) =
+          if j = k then fieldCov φ ξ ρ j a b else 0 by
+    obtain ⟨hexec,A,hlimit,hgram⟩ := hfit
+    refine ⟨m,A,?_,hgram⟩
+    intro f L p hf
+    obtain ⟨L',p',hf'⟩ := Blocks.PLx.comp_pl (show Blocks.PLx f from ⟨L,p,hf⟩)
+      (s := fun c w => project w c) hproject
+    have h := htests I hI (fun w => f (project w)) L' p' hf'
+    intro ε hε
+    have h' := h ε hε
+    change I (fun n => Programs.IV.ivLaw H n (0 : Rows (d+1)) 1
+      {z | ε ≤ |(∑ i, f (project (reg n z i))) / n - ∫ u, f (project (Z u)) ∂(Programs.stdPi m)|}) at h'
+    simpa only [hlaw,hexec,hlimit] using h'
+  constructor
+  · intro n z i
+    have hn : (0 : ℝ) < n := Nat.cast_pos.mpr (Nat.zero_lt_of_lt i.isLt)
+    have hroot : (n : ℝ)^(-(1/2) : ℝ) = 1 / Real.sqrt n := by
+      rw [Real.rpow_neg hn.le, ← Real.sqrt_eq_rpow,one_div]
+    let W (a : Site T B) (e : Edge H d n) := ρ ^ a.1.val * initial (AbcdParam.ntp (H+1)) z e
+    let h (a : Site T B) (j : ℕ) := preact φ ξ (W a) j a.2
+    let u (a : Site T B) (r : ℕ) (i : Fin n) := Real.sqrt n * upstream φ ξ (W a) r a.2 i
+    have h0 : (0 : Layer H) ≠ Fin.last (H+1) := by
+      intro he
+      have := congrArg Fin.val he
+      simp at this
+    have wi (a : Site T B) (i : Fin n) (b : Fin d) :
+        W a (.input i b) = ρ ^ a.1.val * z.1 i b.castSucc := by
+      norm_num [W,initial,Edge.layer,Edge.noise,AbcdParam.ntp,AbcdParam.uniform,h0]
+    have wm (a : Site T B) (k : Fin H) (i j : Fin n) :
+        W a (.middle k i j) = ρ ^ a.1.val * ((1 / Real.sqrt n) * z.2 (k,i,j)) := by
+      have hk : k.succ.castSucc.val ≠ 0 := Nat.succ_ne_zero _
+      have hscl : -((AbcdParam.ntp (H+1)).a k.succ.castSucc +
+          (AbcdParam.ntp (H+1)).b k.succ.castSucc) = -(1/2 : ℝ) := by
+        norm_num [AbcdParam.ntp,AbcdParam.uniform,Fin.castSucc_ne_last,hk]
+      simp only [W,initial,Edge.layer,Edge.noise,hscl,hroot]
+    have wo (a : Site T B) (i : Fin n) :
+        W a (.output i) = ρ ^ a.1.val * ((1 / Real.sqrt n) * z.1 i (Fin.last d)) := by
+      have hscl : -((AbcdParam.ntp (H+1)).a (Fin.last (H+1)) +
+          (AbcdParam.ntp (H+1)).b (Fin.last (H+1))) = -(1/2 : ℝ) := by
+        norm_num [AbcdParam.ntp,AbcdParam.uniform]
+      simp only [W,initial,Edge.layer,Edge.noise,hscl,hroot]
+    let value (t : ℕ) (i : Fin n) := match decode t with
+      | none => 0
+      | some (a,j) => if j.val < H then h a (j.val+1) i else u a (j.val-H+1) i
+    let finitePrefix (t : ℕ) (i : Fin n) := Fin.append (z.1 i) (fun j : Fin t => value j.val i)
+    have raw (t : ℕ) (i : Fin n) (b : Fin (d+1)) : Programs.eg (finitePrefix t i) b.val = z.1 i b :=
+      (Programs.eg_of_lt (finitePrefix t i) (Fin.castAdd t b)).trans (Fin.append_left _ _ b)
+    have lookup (t : ℕ) (i : Fin n) (j : ℕ) (hj : j < t) :
+        Programs.eg (finitePrefix t i) ((d+1)+j) = value j i :=
+      (Programs.eg_of_lt (finitePrefix t i) (Fin.natAdd (d+1) ⟨j,hj⟩)).trans (Fin.append_right _ _ _)
+    have preVal (t : ℕ) (a : Site T B) (j : ℕ) (hj : j ≤ H) (i : Fin n)
+        (hr : j ≠ 0 → slot a (j-1) < t) : pre a j (finitePrefix t i) = h a j i := by
+      by_cases hz : j = 0
+      · subst j
+        simp only [pre,if_pos rfl,h,preact,Ops.linear_apply,mul_one,wi,Finset.mul_sum]
+        refine Finset.sum_congr rfl fun b _ => ?_
+        rw [show Programs.eg (finitePrefix t i) b.val = _ from raw t i b.castSucc]
+        ring
+      · rw [show pre a j (finitePrefix t i) = _ from if_neg hz, lookup t i _ (hr hz)]
+        have hj' : j-1 < H := by omega
+        have hd := hslot a (⟨j-1,by omega⟩ : Fin (2*H))
+        simp only [value,hd,if_pos hj',show j-1+1 = j by omega]
+    have upVal (t : ℕ) (a : Site T B) (r : ℕ) (hr : r ≤ H) (i : Fin n)
+        (hpast : r ≠ 0 → slot a (H+(r-1)) < t) : up a r (finitePrefix t i) = u a r i := by
+      by_cases hz : r = 0
+      · subst r
+        simp only [up,if_pos rfl,u,upstream,wo]
+        rw [show Programs.eg (finitePrefix t i) d = _ from raw t i (Fin.last d)]
+        field_simp [(Real.sqrt_pos.2 hn).ne'] <;> ring
+      · rw [show up a r (finitePrefix t i) = _ from if_neg hz,lookup t i _ (hpast hz)]
+        have hd := hslot a (⟨H+(r-1),by omega⟩ : Fin (2*H))
+        simp only [value,hd,if_neg (show ¬ H+(r-1) < H by omega),
+          show H+(r-1)-H+1 = r by omega]
+    have finiteRegisters (t : ℕ) (ht : t ≤ N) : Programs.IV.gvarsV mat tr σ (Programs.IV.liftV operand)
+        Programs.IV.zeroV n z.1 t z.2 = fun i j => value j.val i := by
+      induction t with
+      | zero =>
+        funext i j
+        exact Fin.elim0 j
+      | succ t ih =>
+        have hlt : t < N := ht
+        have ih' := ih hlt.le
+        funext i j
+        refine Fin.lastCases ?_ (fun b => ?_) j
+        · obtain ⟨⟨a,j⟩,he⟩ := layout.surjective (⟨t,hlt⟩ : Fin N)
+          have heq : slot a j.val = t := congrArg Fin.val he
+          have hd : decode t = some (a,j) := heq ▸ hslot a j
+          have hprev (v : ℕ) (hv : v < j.val) : slot a v < t := by
+            rw [← heq]
+            exact Nat.add_lt_add_right hv _
+          have hprefix (b : Fin n) : Fin.append (z.1 b) (fun c : Fin t => value c.val b) = finitePrefix t b := rfl
+          rw [Programs.IV.gvarsV]
+          simp only [Fin.snoc_last,Fin.val_last,ih']
+          by_cases hj : j.val < H
+          · have hin (i : Fin n) : operand t (finitePrefix t i) = φ (h a j.val i) := by
+              simp only [operand,hd,if_pos hj]
+              rw [preVal t a j.val hj.le i (fun hz => hprev _ (by omega))]
+            simp only [mat,tr,σ,hd,dif_pos hj,decide_eq_false (not_le.mpr hj),Bool.false_eq_true,
+              if_false,Programs.IV.inpV,Programs.IV.liftV,hprefix,hin,
+              value,if_pos hj,h,preact,dif_pos hj,Ops.linear_apply,Programs.blk,wm,mul_one,Finset.sum_mul]
+            exact Finset.sum_congr rfl fun _ _ => by ring
+          · let r := j.val-H
+            have hr : r < H := by
+              have := j.isLt
+              dsimp [r]
+              omega
+            have hin (i : Fin n) : operand t (finitePrefix t i) =
+                u a r i * deriv φ (h a (H-r) i) := by
+              simp only [operand,hd,if_neg hj]
+              change up a r (finitePrefix t i) * deriv φ (pre a (H-r) (finitePrefix t i)) = _
+              have hpos : r ≠ 0 → H+(r-1) < j.val := by
+                dsimp only [r]
+                omega
+              rw [upVal t a r hr.le i (fun hr0 => hprev _ (hpos hr0)),
+                preVal t a (H-r) (Nat.sub_le H r) i (fun _ => hprev _ (by omega))]
+            simp only [mat,tr,σ,hd,dif_neg hj,decide_eq_true (Nat.le_of_not_lt hj),if_pos rfl,
+              Programs.IV.inpV,Programs.IV.liftV,hprefix,hin,value,if_neg hj,
+              show j.val-H = r from rfl,u,upstream,dif_pos hr,Ops.linearT_apply,wm,Programs.blk,
+              mul_one,Finset.sum_mul,Finset.mul_sum,h]
+            exact Finset.sum_congr rfl fun _ _ => by ring
+        · simp only [Programs.IV.gvarsV,Fin.snoc_castSucc,ih',Fin.val_castSucc]
+    have ready (a : Site T B) (b : ℕ) (hb : b < 2*H) : slot a b < N :=
+      (layout (a,⟨b,hb⟩)).isLt
+    have hreg : reg n z i = finitePrefix N i := by simp only [reg,finiteRegisters N le_rfl,finitePrefix]
+    funext c
+    rcases hc : idx c with ⟨j,a⟩
+    cases j with
+    | inl k =>
+      simp only [project,row,fieldRows,idx] at hc ⊢
+      simp only [hc,Sum.elim_inl,hreg]
+      exact preVal N a k.val (Nat.le_of_lt_succ k.isLt) i
+        (fun _ => ready a _ (by omega))
+    | inr r =>
+      simp only [project,row,fieldRows,idx] at hc ⊢
+      simp only [hc,Sum.elim_inr,hreg]
+      exact upVal N a r.val (Nat.le_of_lt_succ r.isLt) i
+        (fun _ => ready a _ (by omega))
+  let A : Matrix (Fin q) (Fin m) ℝ := fun c t => project (fun b => G b t) c
+  have hz (v : Rows m) : Z v = Programs.mv G v := by
+    have he : Fin.append (0 : Rows (d+1)) (0 : Rows N) = (0 : Rows m) := by
+      funext c
+      exact Fin.addCases (fun b => Fin.append_left _ _ b) (fun b => Fin.append_right _ _ b) c
+    exact (hG v).trans (by rw [he,zero_add])
+  have hlin (v : Rows m) (b : ℕ) : Programs.eg (Z v) b =
+      ∑ t, Programs.eg (fun j => G j t) b * v t := by
+    by_cases hb : b < m <;> simp [hz,Programs.mv,Programs.eg,hb]
+  have hpreLin (a : Site T B) (k : ℕ) (v : Rows m) : pre a k (Z v) =
+      ∑ t, pre a k (fun j => G j t) * v t := by
+    by_cases hk : k = 0
+    · simp only [pre,if_pos hk,hlin,Finset.sum_mul,Finset.mul_sum]
+      rw [Finset.sum_comm]
+      refine Finset.sum_congr rfl fun t _ => Finset.sum_congr rfl fun b _ => ?_
+      ring
+    · simpa only [pre,if_neg hk] using hlin v ((d+1)+slot a (k-1))
+  have hupLin (a : Site T B) (r : ℕ) (v : Rows m) : up a r (Z v) =
+      ∑ t, up a r (fun j => G j t) * v t := by
+    by_cases hr : r = 0
+    · simp only [up,if_pos hr,hlin,Finset.mul_sum,mul_assoc]
+    · simpa only [up,if_neg hr] using hlin v ((d+1)+slot a (H+(r-1)))
+  refine ⟨A,?_,?_⟩
+  · intro v
+    funext c
+    cases h : (idx c).1 with
+    | inl k => simpa only [A,project,h,Sum.elim_inl,Matrix.mulVec,dotProduct] using hpreLin (idx c).2 k.val v
+    | inr r => simpa only [A,project,h,Sum.elim_inr,Matrix.mulVec,dotProduct] using hupLin (idx c).2 r.val v
+  let F (k : Fin (H+1)) : Matrix (Site T B) (Fin m) ℝ := fun a => A (fieldSlot (.inl k) a)
+  let U (r : Fin (H+1)) : Matrix (Site T B) (Fin m) ℝ := fun a => A (fieldSlot (.inr r) a)
+  let raw (i : Fin (d+1)) := G (Fin.castAdd N i)
+  let useRow (a : Site T B) (j : Fin (2*H)) := G (Fin.natAdd (d+1) (layout (a,j)))
+  let cut (t : Fin N) (v : Rows m) (c : Fin ((d+1)+t.val)) :=
+    Z v (Fin.castLE (Nat.add_le_add_left t.isLt.le (d+1)) c)
+  let arg (a : Site T B) (j : Fin (2*H)) (v : Rows m) :=
+    operand (layout (a,j)).val (cut (layout (a,j)) v)
+  let scale (a : Site T B) := ρ ^ a.1.val
+  let fidx (k : Fin H) : Fin (2*H) := ⟨k.val,by omega⟩
+  let uidx (r : Fin H) : Fin (2*H) := ⟨H+r.val,by omega⟩
+  have primal (k : Fin (H+1)) (a : Site T B) (s : Fin m) :
+      F k a s = pre a k.val (fun i => G i s) := by simp [F,A,project,fieldSlot,idx]
+  have reverse (r : Fin (H+1)) (a : Site T B) (s : Fin m) :
+      U r a s = up a r.val (fun i => G i s) := by simp [U,A,project,fieldSlot,idx]
+  have fval (k : Fin (H+1)) (a : Site T B) (v : Rows m) :
+      pre a k.val (Z v) = (F k *ᵥ v) a := by
+    simpa only [Matrix.mulVec,dotProduct,primal] using hpreLin a k.val v
+  have uval (r : Fin (H+1)) (a : Site T B) (v : Rows m) :
+      up a r.val (Z v) = (U r *ᵥ v) a := by
+    simpa only [Matrix.mulVec,dotProduct,reverse] using hupLin a r.val v
+  have fzero (a : Site T B) : F 0 a = scale a • ∑ i : Fin d, ξ a.2 i • raw i.castSucc := by
+    funext s
+    simp only [primal,Fin.val_zero,pre,if_pos rfl,Pi.smul_apply,Finset.sum_apply,smul_eq_mul,scale]
+    apply congrArg (_ * ·)
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [show Programs.eg (fun j => G j s) i.val = raw i.castSucc s from
+      Programs.eg_of_lt _ (Fin.castAdd N i.castSucc)]
+    exact mul_comm _ _
+  have uzero (a : Site T B) : U 0 a = scale a • raw (Fin.last d) := by
+    funext s
+    simp only [reverse,Fin.val_zero,up,if_pos rfl,Pi.smul_apply,smul_eq_mul,scale]
+    exact congrArg (_ * ·) (Programs.eg_of_lt (fun i => G i s) (Fin.castAdd N (Fin.last d)))
+  have fsucc (k : Fin H) (a : Site T B) : F k.succ a = useRow a (fidx k) := by
+    funext s
+    simp only [primal,pre,Fin.val_succ,Nat.succ_ne_zero,if_false,Nat.add_sub_cancel]
+    exact Programs.eg_of_lt (fun i => G i s) (Fin.natAdd (d+1) (layout (a,fidx k)))
+  have usucc (r : Fin H) (a : Site T B) : U r.succ a = useRow a (uidx r) := by
+    funext s
+    simp only [reverse,up,Fin.val_succ,Nat.succ_ne_zero,if_false,Nat.add_sub_cancel]
+    exact Programs.eg_of_lt (fun i => G i s) (Fin.natAdd (d+1) (layout (a,uidx r)))
+  have zgram (i j : Fin m) : G i ⬝ᵥ G j =
+      ∫ v, Z v i * Z v j ∂(Programs.stdPi m) := by
+    simpa only [hz,dotProduct] using (Programs.integral_mv_mul G i j).symm
+  have iraw (i j : Fin (d+1)) : raw i ⬝ᵥ raw j = if i = j then 1 else 0 := by
+    change G (Fin.castAdd N i) ⬝ᵥ G (Fin.castAdd N j) = _
+    rw [zgram]
+    simpa only [Pi.zero_apply,sub_zero,Matrix.one_apply] using hinput i j
+  have icross (i : Fin (d+1)) (a : Site T B) (j : Fin (2*H)) : raw i ⬝ᵥ useRow a j = 0 := by
+    change G _ ⬝ᵥ G _ = 0
+    rw [zgram]
+    simpa only [Pi.zero_apply,sub_zero] using hcross i (layout (a,j))
+  have decodeAt (a : Site T B) (j : Fin (2*H)) : decode (layout (a,j)).val = some (a,j) := hslot a j
+  have classes (a b : Site T B) (i j : Fin (2*H)) :
+      (mat (layout (a,i)) = mat (layout (b,j)) ∧ tr (layout (a,i)) = tr (layout (b,j))) ↔ i = j := by
+    by_cases he : i = j
+    · subst j
+      simp [mat,tr,decodeAt]
+    · refine iff_of_false ?_ he
+      rintro ⟨hm,ht⟩
+      have hv := congrArg Fin.val hm
+      simp only [mat,decodeAt] at hv
+      simp only [tr,decodeAt] at ht
+      apply he
+      apply Fin.ext
+      by_cases hi : i.val < H <;> by_cases hj : j.val < H
+      · simpa only [dif_pos hi,dif_pos hj] using hv
+      · simp [hi,hj,not_le.mpr hi,Nat.le_of_not_lt hj] at ht
+      · simp [hi,hj,Nat.le_of_not_lt hi,not_le.mpr hj] at ht
+      · simp only [dif_neg hi,dif_neg hj] at hv
+        omega
+  have iuse (a b : Site T B) (i j : Fin (2*H)) : useRow a i ⬝ᵥ useRow b j =
+      if i = j then scale a * scale b * ∫ v, arg a i v * arg b j v ∂(Programs.stdPi m) else 0 := by
+    change G _ ⬝ᵥ G _ = _
+    rw [zgram]
+    simpa only [classes,σ,decodeAt,scale,arg,cut] using huses (layout (a,i)) (layout (b,j))
+  have getCut (t : Fin N) (v : Rows m) (j : ℕ) (hj : j < (d+1)+t.val) :
+      Programs.eg (cut t v) j = Programs.eg (Z v) j := by
+    have hj' : j < m := hj.trans_le (Nat.add_le_add_left t.isLt.le _)
+    simp only [Programs.eg,dif_pos hj,dif_pos hj',cut]
+  have preCut (a : Site T B) (t : Fin N) (v : Rows m) (j : ℕ)
+      (hj : j ≠ 0 → slot a (j-1) < t.val) : pre a j (cut t v) = pre a j (Z v) := by
+    by_cases hz' : j = 0
+    · simp only [pre,if_pos hz']
+      apply congrArg (_ * ·)
+      refine Finset.sum_congr rfl fun b _ => ?_
+      rw [getCut t v b.val (by omega)]
+    · simpa only [pre,if_neg hz'] using getCut t v ((d+1)+slot a (j-1))
+        (Nat.add_lt_add_left (hj hz') _)
+  have upCut (a : Site T B) (t : Fin N) (v : Rows m) (r : ℕ)
+      (hr : r ≠ 0 → slot a (H+(r-1)) < t.val) : up a r (cut t v) = up a r (Z v) := by
+    by_cases hz' : r = 0
+    · simp only [up,if_pos hz',getCut t v d (by omega)]
+    · simpa only [up,if_neg hz'] using getCut t v ((d+1)+slot a (H+(r-1)))
+        (Nat.add_lt_add_left (hr hz') _)
+  have farg (a : Site T B) (k : Fin H) (v : Rows m) :
+      arg a (fidx k) v = φ ((F k.castSucc *ᵥ v) a) := by
+    simp only [arg,operand,decodeAt,fidx,if_pos k.isLt]
+    rw [preCut,← fval k.castSucc]
+    intro hk
+    change k.val-1 + _ < k.val + _
+    omega
+  let partner (r : Fin (H+1)) : Fin (H+1) := ⟨H-r.val,Nat.lt_succ_of_le (Nat.sub_le _ _)⟩
+  let gated (r : Fin (H+1)) (v : Rows m) := gate φ (F (partner r) *ᵥ v,U r *ᵥ v)
+  have uarg (a : Site T B) (r : Fin H) (v : Rows m) :
+      arg a (uidx r) v = gated r.castSucc v a := by
+    have hnr : ¬ H+r.val < H := by omega
+    simp only [arg,operand,decodeAt,uidx,if_neg hnr,Nat.add_sub_cancel_left,gated,gate]
+    have hprecede : H-r.val ≠ 0 → slot a (H-r.val-1) < (layout (a,uidx r)).val := by
+      intro _
+      change H-r.val-1 + _ < H+r.val + _
+      omega
+    have hprior : r.val ≠ 0 → slot a (H+(r.val-1)) < (layout (a,uidx r)).val := by
+      intro hr
+      change H+(r.val-1) + _ < H+r.val + _
+      omega
+    rw [upCut a _ v r.val hprior,preCut a _ v (H-r.val) hprecede,← uval r.castSucc,← fval (partner r.castSucc)]
+    exact mul_comm _ _
+  have rawF (i : Fin d) (a : Site T B) : raw i.castSucc ⬝ᵥ F 0 a = scale a * ξ a.2 i := by
+    simp [fzero,dotProduct_smul,dotProduct_sum,iraw,smul_eq_mul,mul_ite]
+  have FF₀ : F 0 * (F 0)ᵀ = fieldCov (H := H) φ ξ ρ (.inl 0) := by
+    ext a b
+    change F 0 a ⬝ᵥ F 0 b = ρ ^ (a.1.val+b.1.val) * ∑ i, ξ a.2 i * ξ b.2 i
+    rw [fzero a,smul_dotProduct,sum_dotProduct]
+    simp only [smul_dotProduct,rawF,smul_eq_mul,pow_add,scale,Finset.mul_sum]
+    exact Finset.sum_congr rfl fun _ _ => by ring
+  have UU₀ : U 0 * (U 0)ᵀ = fieldCov (H := H) φ ξ ρ (.inr 0) := by
+    ext a b
+    change U 0 a ⬝ᵥ U 0 b = ρ ^ (a.1.val+b.1.val) * 1
+    simp [uzero,smul_dotProduct,dotProduct_smul,iraw,pow_add,scale]
+  have FU₀ (a b : Site T B) : F 0 a ⬝ᵥ U 0 b = 0 := by
+    simp [fzero,uzero,smul_dotProduct,dotProduct_smul,sum_dotProduct,iraw,Fin.castSucc_ne_last]
+  have F₀useRow (a b : Site T B) (j : Fin (2*H)) : F 0 a ⬝ᵥ useRow b j = 0 := by
+    simp [fzero,smul_dotProduct,sum_dotProduct,icross]
+  have U₀useRow (a b : Site T B) (j : Fin (2*H)) : U 0 a ⬝ᵥ useRow b j = 0 := by
+    simp [uzero,smul_dotProduct,icross]
+  have orth (k r : Fin (H+1)) : F k * (U r)ᵀ = 0 := by
+    ext a b
+    change F k a ⬝ᵥ U r b = 0
+    cases k using Fin.cases with
+    | zero =>
+      cases r using Fin.cases with
+      | zero => exact FU₀ a b
+      | succ r => simpa only [usucc] using F₀useRow a b (uidx r)
+    | succ k =>
+      cases r using Fin.cases with
+      | zero => rw [dotProduct_comm,fsucc,U₀useRow]
+      | succ r =>
+        have hne : fidx k ≠ uidx r := by
+          intro he
+          have hv := congrArg Fin.val he
+          change k.val = H+r.val at hv
+          have := k.isLt
+          omega
+        simp only [fsucc,usucc,iuse,if_neg hne]
+  let γ := Programs.stdPi m
+  have secondMap (X : Rows m → SiteValues T B) (hX : Measurable X) (a b : Site T B) :
+      second (γ.map X) a b = ∫ v, X v a * X v b ∂γ :=
+    integral_map hX.aemeasurable ((measurable_pi_apply a).mul (measurable_pi_apply b)).aestronglyMeasurable
+  have hpreLaw (k : Fin (H+1)) : normal (fieldCov (T := T) φ ξ ρ (.inl k)) =
+      preLaw T φ ξ ρ k.val := by
+    obtain ⟨k,hk⟩ := k
+    cases k <;> rfl
+  have Fgram (k : Fin (H+1)) : F k * (F k)ᵀ = fieldCov φ ξ ρ (.inl k) := by
+    induction k using Fin.induction with
+    | zero => exact FF₀
+    | succ k ih =>
+      let X (v : Rows m) (a : Site T B) := φ ((F k.castSucc *ᵥ v) a)
+      have hpush : Measurable (fun w : SiteValues T B => fun a => φ (w a)) :=
+        measurable_pi_iff.2 fun a => hs.diff.continuous.measurable.comp (measurable_pi_apply a)
+      have hX : Measurable X := hpush.comp (Blocks.measurable_mulVec _)
+      have hx : γ.map X = pushActivation φ (preLaw T φ ξ ρ k.val) := by
+        change γ.map ((fun w : SiteValues T B => fun a => φ (w a)) ∘ (fun v => F k.castSucc *ᵥ v)) = _
+        rw [← Measure.map_map hpush (Blocks.measurable_mulVec _),(normal_of_rows _).map_eq,ih,hpreLaw] <;> rfl
+      ext a b
+      change F k.succ a ⬝ᵥ F k.succ b =
+        ρ ^ (a.1.val+b.1.val) * second (pushActivation φ (preLaw T φ ξ ρ k.val)) a b
+      simp only [fsucc,iuse,if_pos rfl,farg,← hx,secondMap X hX,scale,pow_add]
+  obtain ⟨Ld,pd,hd⟩ := hs.derivative
+  have hcont : Continuous (deriv φ) := hd.continuous.comp
+    (continuous_pi_iff.2 fun _ : Fin 1 => (continuous_id : Continuous (fun x : ℝ => x)))
+  have hgate : Measurable (gate (T := T) (B := B) φ) := measurable_pi_iff.2 fun a =>
+    (hcont.measurable.comp ((measurable_pi_apply a).comp measurable_fst)).mul
+      ((measurable_pi_apply a).comp measurable_snd)
+  have joint (r : Fin (H+1)) := orthogonal_field_pair (F (partner r)) (U r) (orth (partner r) r)
+  have gateLaw (r : Fin (H+1)) (hr : U r * (U r)ᵀ = fieldCov φ ξ ρ (.inr r)) :
+      γ.map (gated r) = backLaw H T φ ξ ρ r.val := by
+    change γ.map (gate φ ∘ (fun v => (F (partner r) *ᵥ v,U r *ᵥ v))) = _
+    rw [← Measure.map_map hgate (joint r).measurable,(joint r).map_eq,Fgram,hpreLaw,hr]
+    obtain ⟨r,hr'⟩ := r
+    cases r <;> rfl
+  have Ugram (r : Fin (H+1)) : U r * (U r)ᵀ = fieldCov φ ξ ρ (.inr r) := by
+    induction r using Fin.induction with
+    | zero => exact UU₀
+    | succ r ih =>
+      ext a b
+      change U r.succ a ⬝ᵥ U r.succ b =
+        ρ ^ (a.1.val+b.1.val) * second (backLaw H T φ ξ ρ r.val) a b
+      have hgate' : Measurable (gated r.castSucc) := hgate.comp (joint r.castSucc).measurable
+      simp only [usucc,iuse,if_pos rfl,uarg,← gateLaw r.castSucc ih,secondMap _ hgate',scale,pow_add]
+  have separate (P : Fin (H+1) → Matrix (Site T B) (Fin m) ℝ) (w : Fin H → Fin (2*H))
+      (hi : Function.Injective w) (hp : ∀ k a, P k.succ a = useRow a (w k))
+      (h₀ : ∀ a b j, P 0 a ⬝ᵥ useRow b j = 0) (i j : Fin (H+1)) (hne : i ≠ j) (a b : Site T B) :
+      P i a ⬝ᵥ P j b = 0 := by
+    cases i using Fin.cases with
+    | zero =>
+      cases j using Fin.cases with
+      | zero => exact (hne rfl).elim
+      | succ j => rw [hp,h₀]
+    | succ i =>
+      cases j using Fin.cases with
+      | zero => rw [hp,dotProduct_comm,h₀]
+      | succ j =>
+        have hne' : w i ≠ w j := fun e => hne (congrArg Fin.succ (hi e))
+        simp only [hp,iuse,if_neg hne']
+  have hfidx : Function.Injective fidx := fun _ _ h => Fin.ext (congrArg Fin.val h)
+  have huidx : Function.Injective uidx := by
+    intro i j h
+    exact Fin.ext (Nat.add_left_cancel (show H+i.val = H+j.val from congrArg Fin.val h))
+  intro j l a b
+  cases j with
+  | inl k =>
+    cases l with
+    | inl k' =>
+      by_cases he : k = k'
+      · subst k'
+        simpa only [if_pos rfl] using congrFun (congrFun (Fgram k) a) b
+      · simpa only [if_neg (fun h => he (Sum.inl.inj h))] using separate F fidx hfidx fsucc F₀useRow k k' he a b
+    | inr r => simpa only [Sum.inl_ne_inr,if_false] using congrFun (congrFun (orth k r) a) b
+  | inr r =>
+    cases l with
+    | inl k =>
+      simp only [Sum.inr_ne_inl,if_false]
+      change U r a ⬝ᵥ F k b = 0
+      exact (dotProduct_comm _ _).trans (congrFun (congrFun (orth k r) b) a)
+    | inr r' =>
+      by_cases he : r = r'
+      · subst r'
+        simpa only [if_pos rfl] using congrFun (congrFun (Ugram r) a) b
+      · simpa only [if_neg (fun h => he (Sum.inr.inj h))] using separate U uidx huidx usucc U₀useRow r r' he a b
+
 /-- Joint ungated BP rows for all forward and transposed matrix uses [TP4b:755–780]. -/
 private theorem bp_field_law {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) :
@@ -636,12 +1409,9 @@ private theorem bp_field_law {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d 
         (fun r => Real.sqrt n * upstream φ ξ W r.val a.2 i)
     Programs.Outer.LawConv (primitiveLaw H (d+1)) row
       (fun z c => fieldGaussian φ ξ ρ (idx c).1 z (idx c).2) := by
-  -- Use the moment-free prefix in jacobian_readout. Reflect the independent readout
-  -- and the transposed registers together: the forward operands are even and the
-  -- reverse operands odd. netsor_bplike_inputs gives zero cross-orientation covariance,
-  -- also at zero pivots. Distinct labels give independent Gaussian blocks. Within
-  -- each label the operand Gram times the two site scales is exactly fieldCov.
-  sorry
+  exact bp_field_rate (T := T) φ ξ R hs ρ Rate.rateIdeal_probRate
+
+#print axioms bp_field_law
 
 /-- The BP-like Gaussian row before marginal identification [TP4b:755–780, eqn:hatketcovar]. -/
 private theorem frozen_bp_row {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -1902,6 +2672,775 @@ private def baseSamples {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → �
   let J := baseTangent (T := 0) φ ξ 1 z e
   Fin.cons (J (0,a)) (fun u => ∑ b, χ u b * J (timeIndex 0 u.val,b))
 
+private def edgeAverage {n : ℕ} (l : Layer H) : Weights H d n →ₗ[ℝ] ℝ where
+  toFun f := layerSum f l / (n : ℝ)^(2*countExponent l)
+  map_add' f g := by
+    unfold layerSum
+    split_ifs <;> simp only [Pi.add_apply,Finset.sum_add_distrib,add_div]
+  map_smul' c f := by
+    unfold layerSum
+    split_ifs <;> simp only [RingHom.id_apply,Pi.smul_apply,smul_eq_mul,← Finset.mul_sum,mul_div_assoc]
+
+private theorem edgeAverage_mono {n : ℕ} (l : Layer H) {f g : Weights H d n} (h : ∀ e, f e ≤ g e) :
+    edgeAverage l f ≤ edgeAverage l g := by
+  change layerSum f l / _ ≤ layerSum g l / _
+  apply div_le_div_of_nonneg_right _ (Real.rpow_nonneg (Nat.cast_nonneg _) _)
+  unfold layerSum
+  split_ifs
+  · exact Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => h (.input i j)
+  · exact Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => h (.middle _ i j)
+  · exact Finset.sum_le_sum fun i _ => h (.output i)
+
+/-- A single frozen Jacobian moment bounds the histories for every signal in a bounded ball. -/
+private theorem baseSamples_moment_ae (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n) (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))
+    (s : ℕ) (a : Fin B) (l : Layer H) (p : ℕ) :
+    ∀ᵐ ω ∂μ, ∀ M : ℝ, ∃ K : ℝ, ∀ᶠ n in atTop, ∀ χ : Fin (s+1) → Rows B, ‖χ‖ ≤ M →
+      layerSum (fun e => (1 + ‖baseSamples φ ξ s a χ (Z n ω) e‖)^p) l /
+        (n : ℝ) ^ (2 * countExponent l) ≤ K := by
+  let proj : SiteValues 0 B →+ Rows B :=
+    { toFun := fun v b => v (0,b)
+      map_zero' := rfl
+      map_add' := fun _ _ => rfl }
+  let F (v : SiteValues 0 B) := (1 + ‖proj v‖)^(p+1)
+  have hw : Limits.PLn (fun w : Rows B => (1 + ‖w‖)^(p+1)) _ p :=
+    Limits.pseudoLipschitz_one_add_norm_pow p
+  have hF : SitePL F := ⟨_, _, hw.comp_hom proj fun v =>
+    (pi_norm_le_iff_of_nonneg (norm_nonneg v)).2 fun b => norm_le_pi_norm v (0,b)⟩
+  obtain ⟨A,hA⟩ := jacobian_readout φ ξ R hs 1 l F hF
+  filter_upwards [A.ae Z hZ] with ω hω
+  intro M
+  let C := 1 + (B : ℝ) * |M|
+  have hC : 1 ≤ C := le_add_of_nonneg_right (mul_nonneg (Nat.cast_nonneg _) (abs_nonneg _))
+  refine ⟨C^p * (|A.ket| + 1), ?_⟩
+  have hb := hω.eventually (gt_mem_nhds (show A.ket < |A.ket| + 1 by linarith [le_abs_self A.ket]))
+  filter_upwards [eventually_gt_atTop (0 : ℕ), hb] with n hn hbound
+  intro χ hχ
+  let J := baseTangent (T := 0) φ ξ 1 (Z n ω)
+  let Y := baseSamples φ ξ s a χ (Z n ω)
+  have hy (e : Edge H d n) : ‖Y e‖ ≤ C * ‖proj (J e)‖ := by
+    apply (pi_norm_le_iff_of_nonneg (mul_nonneg (by linarith only [hC]) (norm_nonneg _))).2
+    refine Fin.cases ?_ (fun u => ?_)
+    · change ‖J e (0,a)‖ ≤ _
+      exact (norm_le_pi_norm (proj (J e)) a).trans (le_mul_of_one_le_left (norm_nonneg _) hC)
+    · change ‖∑ b, χ u b * J e (timeIndex 0 u.val,b)‖ ≤ _
+      have ht : timeIndex 0 u.val = 0 := Subsingleton.elim _ _
+      rw [ht]
+      calc
+        _ ≤ ∑ b : Fin B, ‖χ u b * J e (0,b)‖ := norm_sum_le _ _
+        _ ≤ ∑ _ : Fin B, |M| * ‖proj (J e)‖ := Finset.sum_le_sum fun b _ => by
+          rw [norm_mul]
+          exact mul_le_mul ((norm_le_pi_norm (χ u) b).trans
+            ((norm_le_pi_norm χ u).trans (hχ.trans (le_abs_self _))))
+            (norm_le_pi_norm (proj (J e)) b) (norm_nonneg _) (abs_nonneg _)
+        _ ≤ _ := by
+          simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, C]
+          nlinarith only [norm_nonneg (proj (J e))]
+  have he (e : Edge H d n) : (1 + ‖Y e‖)^p ≤ C^p * F (J e) := by
+    have hv := norm_nonneg (proj (J e))
+    calc
+      _ ≤ (C * (1 + ‖proj (J e)‖))^p := pow_le_pow_left₀ (by positivity)
+        (by linarith only [hy e, hC]) _
+      _ = C^p * (1 + ‖proj (J e)‖)^p := mul_pow _ _ _
+      _ ≤ _ := mul_le_mul_of_nonneg_left
+        (pow_le_pow_right₀ (by linarith only [hv]) (Nat.le_succ p)) (pow_nonneg (by linarith only [hC]) _)
+  rw [hA n hn] at hbound
+  let v : Weights H d n := fun e => F (J e)
+  calc
+    _ ≤ edgeAverage l (C^p • v) := edgeAverage_mono l he
+    _ = C^p * edgeAverage l v := map_smul (edgeAverage l) _ _
+    _ ≤ _ := mul_le_mul_of_nonneg_left hbound.le (pow_nonneg (by linarith only [hC]) _)
+
+/-- A width-dependent envelope smaller than every positive power of the width. -/
+private structure WidthBound where
+  val : ℕ → ℝ
+  one_le : ∀ n, 1 ≤ val n
+  small : ∀ ε : ℝ, 0 < ε → ∀ᶠ n : ℕ in atTop, val n ≤ (n : ℝ)^ε
+
+private instance : CoeFun WidthBound (fun _ => ℕ → ℝ) := ⟨WidthBound.val⟩
+
+private def WidthBound.const (x : ℝ) : WidthBound where
+  val _ := max 1 x
+  one_le _ := le_max_left _ _
+  small _ h := ((tendsto_rpow_atTop h).comp tendsto_natCast_atTop_atTop).eventually_ge_atTop _
+
+private def WidthBound.add (A B : WidthBound) : WidthBound where
+  val n := A n + B n
+  one_le n := by linarith only [A.one_le n,B.one_le n]
+  small ε hε := by
+    have hg := ((tendsto_rpow_atTop (half_pos hε)).comp tendsto_natCast_atTop_atTop).eventually_ge_atTop 2
+    filter_upwards [A.small _ (half_pos hε), B.small _ (half_pos hε), hg, eventually_gt_atTop 0]
+      with n ha hb htwo hn
+    rw [← add_halves ε,Real.rpow_add (Nat.cast_pos.mpr hn)]
+    nlinarith only [ha,hb,mul_nonneg (sub_nonneg.mpr htwo) (Real.rpow_nonneg (Nat.cast_nonneg n) (ε/2))]
+
+private def WidthBound.mul (A B : WidthBound) : WidthBound where
+  val n := A n * B n
+  one_le n := one_le_mul_of_one_le_of_one_le (A.one_le n) (B.one_le n)
+  small ε hε := by
+    filter_upwards [A.small _ (half_pos hε),B.small _ (half_pos hε),eventually_gt_atTop 0] with n ha hb hn
+    rw [← add_halves ε,Real.rpow_add (Nat.cast_pos.mpr hn)]
+    exact mul_le_mul ha hb (zero_le_one.trans (B.one_le n)) (Real.rpow_nonneg (Nat.cast_nonneg _) _)
+
+private def WidthBound.pow (A : WidthBound) (p : ℕ) : WidthBound where
+  val n := A n ^ p
+  one_le n := one_le_pow₀ (A.one_le n)
+  small ε hε := by
+    cases p with
+    | zero =>
+      filter_upwards [eventually_ge_atTop (1 : ℕ)] with n hn
+      simpa only [pow_zero] using Real.one_le_rpow (by exact_mod_cast hn : 1 ≤ (n : ℝ)) hε.le
+    | succ p =>
+      let v := ε / (p+1 : ℕ)
+      have hv : 0 < v := div_pos hε (by positivity)
+      filter_upwards [A.small v hv] with n hn
+      calc
+        _ ≤ ((n : ℝ)^v)^(p+1) := pow_le_pow_left₀ (zero_le_one.trans (A.one_le n)) hn _
+        _ = (n : ℝ)^ε := by
+          dsimp only [v]
+          rw [← Real.rpow_mul_natCast (Nat.cast_nonneg n),div_mul_cancel₀ _ (by positivity)]
+
+/-- Multiplying a width envelope by the inverse square root of the width gives a vanishing error. -/
+private theorem WidthBound.div_sqrt (K : WidthBound) :
+    Tendsto (fun n : ℕ => K n / Real.sqrt n) atTop (𝓝 0) := by
+  have hlim := (tendsto_rpow_neg_atTop (by norm_num : (0 : ℝ) < 1/4)).comp tendsto_natCast_atTop_atTop
+  apply squeeze_zero' (Eventually.of_forall fun n => div_nonneg (zero_le_one.trans (K.one_le n))
+    (Real.sqrt_nonneg _)) _ hlim
+  filter_upwards [K.small (1/4) (by norm_num),eventually_gt_atTop 0] with n hn hn'
+  calc
+    _ ≤ (n : ℝ)^(1/4 : ℝ) / Real.sqrt n := div_le_div_of_nonneg_right hn (Real.sqrt_nonneg _)
+    _ = (n : ℝ)^(-(1/4) : ℝ) := by
+      rw [Real.sqrt_eq_rpow,← Real.rpow_sub (Nat.cast_pos.mpr hn')]
+      norm_num
+
+/-- Gaussian fields and operator norms obey their width bounds on a common event of the supplied coupling. -/
+private theorem frozen_width_bounds (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n) (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) :
+    ∀ᵐ ω ∂μ, ∃ K : WidthBound, (∀ n i, ‖fieldRows (T := 0) φ ξ 1 (Z n ω) i‖ ≤ K n) ∧
+      ∀ᶠ n in atTop, ∀ k : Fin H, Programs.Stab.OpNormLe
+        (fun i j => (Z n ω).2 (k,i,j) / Real.sqrt n) 8 := by
+  let X := fun n (z : Draw H d n) => fieldRows (T := 0) φ ξ 1 z
+  have hmom (b : ℕ) : ∀ᵐ ω ∂μ, ∀ᶠ n in atTop, (∑ i, ‖X n (Z n ω) i‖^(8*(b+1))) / n ≤ n := by
+    let q := 8*(b+1)-1
+    have he : q+1 = 8*(b+1) := by
+      dsimp [q]
+      omega
+    have h := bp_field_rate (T := 0) φ ξ R hs 1 Rate.rateIdeal_summableRate
+      _ _ q (Limits.pseudoLipschitz_one_add_norm_pow q)
+    have hh := ProgramsAS.ae_tendsto_of_summable h μ Z (fun n => (hZ n).measurable) (fun n => (hZ n).map_eq)
+    filter_upwards [hh] with ω hω
+    obtain ⟨M,hM⟩ : ∃ M : ℝ, ∀ᶠ n in atTop,
+        (∑ i, (1+‖X n (Z n ω) i‖)^(q+1)) / n < M := ⟨_,hω.eventually_lt_const (lt_add_one _)⟩
+    filter_upwards [hM,tendsto_natCast_atTop_atTop.eventually_ge_atTop M] with n hn hn'
+    rw [← he]
+    refine le_trans (div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg n))
+      (hn.le.trans hn')
+    exact pow_le_pow_left₀ (norm_nonneg _) (le_add_of_nonneg_left zero_le_one) _
+  have hop (k : Fin H) : ∀ᵐ ω ∂μ, ∀ᶠ n in atTop, Programs.Stab.OpNormLe
+      (fun i j => (Z n ω).2 (k,i,j) / Real.sqrt n) 8 := by
+    have hW (n : ℕ) : MeasurePreserving (fun ω => (Z n ω).2) μ (Programs.matsLaw H n) :=
+      measurePreserving_snd.comp (hZ n)
+    have h := ProgramsAS.ae_eventually_of_summable (Rate.opNorm_I Rate.rateIdeal_summableRate k) μ
+      (fun n ω => (Z n ω).2) (fun n => (hW n).measurable) (fun n => (hW n).map_eq)
+    simpa only [Set.mem_setOf_eq,not_not,Programs.blk] using h
+  filter_upwards [ae_all_iff.2 hmom,ae_all_iff.2 hop] with ω hrow hmatrix
+  let K (n : ℕ) := max 1 ‖X n (Z n ω)‖
+  have hk : ∀ ε : ℝ, 0 < ε → ∀ᶠ n : ℕ in atTop, K n ≤ (n : ℝ)^ε := by
+    intro ε hε
+    obtain ⟨b,hb⟩ := exists_nat_one_div_lt hε
+    filter_upwards [hrow b,eventually_ge_atTop 1] with n hn hn₁
+    have hn' : 1 ≤ (n : ℝ) := by exact_mod_cast hn₁
+    have hd : 1 / (4 * (↑(b+1 : ℕ) : ℝ)) ≤ ε := by
+      have hb' : 1 / ((b : ℝ) + 1) < ε := by simpa only [Nat.cast_add,Nat.cast_one] using hb
+      push_cast
+      exact (one_div_le_one_div_of_le (by positivity : (0 : ℝ) < b+1)
+        (by linarith [(Nat.cast_nonneg b : (0 : ℝ) ≤ b)] : (b : ℝ)+1 ≤ 4*(b+1))).trans hb'.le
+    refine max_le (Real.one_le_rpow hn' hε.le) ((pi_norm_le_iff_of_nonneg
+      (Real.rpow_nonneg (Nat.cast_nonneg _) _)).2 fun i => ?_)
+    exact (ProgramsAS.rows_le_of_rowMom (Nat.succ_pos b) hn₁ hn i).trans
+      (Real.rpow_le_rpow_of_exponent_le hn' hd)
+  refine ⟨⟨K,fun n => le_max_left _ _,hk⟩,fun n i => (norm_le_pi_norm (X n (Z n ω)) i).trans
+    (le_max_right _ _),Filter.eventually_all.2 hmatrix⟩
+
+private def WidthBound.total {ι : Type} [Fintype ι] (K : ι → WidthBound) : WidthBound where
+  val n := 1 + ∑ i, K i n
+  one_le n := le_add_of_nonneg_right (Finset.sum_nonneg fun i _ => zero_le_one.trans ((K i).one_le n))
+  small ε hε := by
+    let b := ε/2
+    have hb : 0 < b := half_pos hε
+    have h := ((tendsto_rpow_atTop hb).comp tendsto_natCast_atTop_atTop).eventually_ge_atTop
+      (1 + Fintype.card ι : ℝ)
+    filter_upwards [Filter.eventually_all.2 (fun i => (K i).small b hb),h,eventually_ge_atTop 1]
+      with n hk hc hn
+    have hsum := Finset.sum_le_sum (s := Finset.univ) (fun i _ => hk i)
+    simp only [Finset.sum_const,Finset.card_univ,nsmul_eq_mul] at hsum
+    have hreal : 1 ≤ (n : ℝ) := by exact_mod_cast hn
+    have h1 := Real.one_le_rpow hreal hb.le
+    rw [show ε = b+b from (add_halves ε).symm,Real.rpow_add (zero_lt_one.trans_le hreal)]
+    nlinarith only [hsum,h1,mul_le_mul_of_nonneg_right hc (Real.rpow_nonneg (Nat.cast_nonneg n) b)]
+
+private theorem WidthBound.le_total {ι : Type} [Fintype ι] (K : ι → WidthBound) (i : ι) (n : ℕ) :
+    K i n ≤ WidthBound.total K n :=
+  (Finset.single_le_sum (f := fun j => K j n) (fun j _ => zero_le_one.trans ((K j).one_le n))
+    (Finset.mem_univ i)).trans (le_add_of_nonneg_left zero_le_one)
+
+private structure RowError {n : ℕ} (x y : Rows n) (K : ℝ) : Prop where
+  left : ∀ i, |x i| ≤ K
+  right : ∀ i, |y i| ≤ K
+  gap : ProgramsAS.l2 (x-y) ≤ K
+
+private def RowClose (x y : (n : ℕ) → Rows n) : Prop :=
+  ∃ K : WidthBound, ∀ᶠ n in atTop, RowError (x n) (y n) (K n)
+
+/-- A frozen maximum and an unnormalized Euclidean error control both row maxima. -/
+private theorem rowClose_of_gap {x y : (n : ℕ) → Rows n} (A B : WidthBound)
+    (ha : ∀ᶠ n in atTop, ∀ i, |y n i| ≤ A n) (hb : ∀ᶠ n in atTop, ProgramsAS.l2 (x n-y n) ≤ B n) :
+    RowClose x y := by
+  refine ⟨A.add B, ?_⟩
+  filter_upwards [ha,hb] with n hn he
+  refine ⟨fun i => ?_,fun i => (hn i).trans (le_add_of_nonneg_right (zero_le_one.trans (B.one_le n))),
+    he.trans (le_add_of_nonneg_left (zero_le_one.trans (A.one_le n)))⟩
+  have hd := (ProgramsAS.abs_le_l2 (x n-y n) i).trans he
+  have ht := abs_add_le (x n i-y n i) (y n i)
+  rw [sub_add_cancel] at ht
+  change |x n i-y n i| ≤ B n at hd
+  change _ ≤ A n+B n
+  linarith only [hd,ht,hn i]
+
+/-- A finite PL gate preserves an unnormalized Euclidean error with a subpolynomial envelope. -/
+private theorem rowClose_map {k : ℕ} (f : Rows k → ℝ) (hf : Blocks.PLx f)
+    {x y : Fin k → (n : ℕ) → Rows n} (h : ∀ b, RowClose (x b) (y b)) :
+    RowClose (fun n i => f (fun b => x b n i)) (fun n i => f (fun b => y b n i)) := by
+  obtain ⟨L,p,hp⟩ := hf
+  have hpl : Limits.PLn f L p := hp
+  choose K hK using h
+  let M := WidthBound.total K
+  let V := (WidthBound.const (|f 0| + |L|)).mul (((WidthBound.const 1).add M).pow (p+1))
+  let D := (WidthBound.const |L|).mul (((WidthBound.const 1).add (M.add M)).pow p)
+  let C := (WidthBound.const (k+1 : ℝ)).mul M
+  have hM : ∀ᶠ n in atTop, ∀ b, RowError (x b n) (y b n) (M n) := by
+    filter_upwards [Filter.eventually_all.2 hK] with n hn b
+    exact ⟨fun i => ((hn b).left i).trans (WidthBound.le_total K b n),
+      fun i => ((hn b).right i).trans (WidthBound.le_total K b n),
+      (hn b).gap.trans (WidthBound.le_total K b n)⟩
+  apply rowClose_of_gap V (D.mul C)
+  · filter_upwards [hM] with n hn i
+    have hb : ‖fun b => y b n i‖ ≤ M n := (pi_norm_le_iff_of_nonneg
+      (zero_le_one.trans (M.one_le n))).2 fun b => by simpa only [Real.norm_eq_abs] using (hn b).right i
+    change _ ≤ max 1 (|f 0|+|L|) * (max 1 (1 : ℝ)+M n)^(p+1)
+    rw [max_self]
+    exact (hpl.growth _).trans (mul_le_mul (le_max_right _ _)
+      (pow_le_pow_left₀ (by positivity) (add_le_add_left hb 1) _) (by positivity)
+      (zero_le_one.trans (le_max_left _ _)))
+  · filter_upwards [hM] with n hn
+    let X (i : Fin n) (b : Fin k) := x b n i
+    let Y (i : Fin n) (b : Fin k) := y b n i
+    let g (i : Fin n) := ‖X i-Y i‖
+    have hd (i : Fin n) : |f (X i)-f (Y i)| ≤ D n * g i := by
+      have hm := zero_le_one.trans (M.one_le n)
+      have hx : ‖X i‖ ≤ M n := (pi_norm_le_iff_of_nonneg hm).2 fun b => by
+        simpa only [X,Real.norm_eq_abs] using (hn b).left i
+      have hy : ‖Y i‖ ≤ M n := (pi_norm_le_iff_of_nonneg hm).2 fun b => by
+        simpa only [Y,Real.norm_eq_abs] using (hn b).right i
+      apply (hpl.abs (X i) (Y i)).trans
+      apply mul_le_mul_of_nonneg_right _ (norm_nonneg _)
+      apply mul_le_mul (le_max_right _ _) _ (by positivity) (zero_le_one.trans (le_max_left _ _))
+      apply pow_le_pow_left₀ (by positivity)
+      change 1+‖X i‖+‖Y i‖ ≤ max 1 (1 : ℝ)+(M n+M n)
+      linarith only [hx,hy,le_max_left (1 : ℝ) 1]
+    have hb (b : Fin k) : (∑ i, ((x b n-y b n) i)^2) ≤ (M n)^2 := by
+      have h₂ := pow_le_pow_left₀ (ProgramsAS.l2_nonneg _) (hn b).gap 2
+      simpa only [ProgramsAS.l2,Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _)] using h₂
+    have hg : ProgramsAS.l2 g ≤ C n := by
+      change Real.sqrt (∑ i, (g i)^2) ≤ C n
+      apply Real.sqrt_le_iff.mpr
+      refine ⟨zero_le_one.trans (C.one_le n),?_⟩
+      calc
+        (∑ i, (g i)^2) ≤ ∑ i, ∑ b, ((x b n-y b n) i)^2 :=
+          Finset.sum_le_sum fun i _ => Programs.Stab.norm_sq_le_sum_sq (X i-Y i)
+        _ = ∑ b, ∑ i, ((x b n-y b n) i)^2 := Finset.sum_comm
+        _ ≤ ∑ _ : Fin k, (M n)^2 := Finset.sum_le_sum fun b _ => hb b
+        _ ≤ _ := by
+          simp only [Finset.sum_const,Finset.card_univ,Fintype.card_fin,nsmul_eq_mul]
+          change (k : ℝ)*M n^2 ≤ (max 1 ((k : ℝ)+1)*M n)^2
+          rw [max_eq_right (by linarith [(Nat.cast_nonneg k : (0 : ℝ) ≤ k)]),mul_pow]
+          apply mul_le_mul_of_nonneg_right _ (sq_nonneg _)
+          nlinarith [sq_nonneg (k : ℝ),(Nat.cast_nonneg k : (0 : ℝ) ≤ k)]
+    calc
+      _ ≤ ProgramsAS.l2 (fun i => D n * g i) := ProgramsAS.l2_mono hd
+      _ = D n * ProgramsAS.l2 g := by rw [ProgramsAS.l2_const_mul,abs_of_nonneg (zero_le_one.trans (D.one_le n))]
+      _ ≤ _ := mul_le_mul_of_nonneg_left hg (zero_le_one.trans (D.one_le n))
+
+private def weightUnit (n : ℕ) (l : Layer H) :=
+  (n : ℝ)^((AbcdParam.ntp (H+1)).a l + (AbcdParam.ntp (H+1)).c l)
+
+private def WeightsNear (W W₀ : (n : ℕ) → Weights H d n) : Prop :=
+  ∃ K : WidthBound, ∀ᶠ n in atTop, ∀ e, weightUnit n e.layer * |W n e-W₀ n e| ≤ K n
+
+private theorem nt_input_units (n : ℕ) : weightUnit n (0 : Layer H) = Real.sqrt n := by
+  have h : (0 : Layer H) ≠ Fin.last (H+1) := by
+    intro e
+    have := congrArg Fin.val e
+    simp at this
+  unfold weightUnit
+  rw [Real.sqrt_eq_rpow]
+  congr 1
+  norm_num [AbcdParam.ntp,AbcdParam.uniform,h]
+
+private theorem nt_middle_units {n : ℕ} (hn : 0 < n) (k : Fin H) :
+    weightUnit n k.succ.castSucc = (n : ℝ)*Real.sqrt n := by
+  have he : (AbcdParam.ntp (H+1)).a k.succ.castSucc + (AbcdParam.ntp (H+1)).c k.succ.castSucc =
+      1 + (1/2 : ℝ) := by
+    norm_num [AbcdParam.ntp,AbcdParam.uniform,Fin.castSucc_ne_last]
+  rw [weightUnit,he,Real.rpow_add (Nat.cast_pos.mpr hn),Real.rpow_one,Real.sqrt_eq_rpow]
+
+private theorem nt_output_units (n : ℕ) : weightUnit n (Fin.last (H+1)) = n := by
+  have he : (AbcdParam.ntp (H+1)).a (Fin.last (H+1)) + (AbcdParam.ntp (H+1)).c (Fin.last (H+1)) =
+      1 := by norm_num [AbcdParam.ntp,AbcdParam.uniform]
+  rw [weightUnit,he,Real.rpow_one]
+
+/-- The initialized matrix propagates the input error, and the changed matrix acts on the actual input. -/
+private theorem rowClose_square
+    (A F : (n : ℕ) → Fin n → Fin n → ℝ) {x y : (n : ℕ) → Rows n} (hxy : RowClose x y)
+    (W V : WidthBound) (ha : ∀ᶠ n in atTop, ∀ i j, (n : ℝ)*Real.sqrt n*|A n i j-F n i j| ≤ W n)
+    (hop : ∀ᶠ n in atTop, Programs.Stab.OpNormLe (F n) 8)
+    (href : ∀ᶠ n in atTop, ∀ i, |∑ j, F n i j*y n j| ≤ V n) :
+    RowClose (fun n i => ∑ j, A n i j*x n j) (fun n i => ∑ j, F n i j*y n j) := by
+  obtain ⟨B,hB⟩ := hxy
+  apply rowClose_of_gap V (((WidthBound.const 8).add W).mul B) href
+  filter_upwards [ha,hop,hB,eventually_gt_atTop (0 : ℕ)] with n hw hF hb hn
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have hroot := Real.sqrt_pos.2 hn'
+  let δ (i : Fin n) := ∑ j, (A n i j-F n i j)*x n j
+  let e (i : Fin n) := ∑ j, F n i j*(x n j-y n j)
+  have hδ (i : Fin n) : |δ i| ≤ (W n * B n) / Real.sqrt n := by
+    apply (Finset.abs_sum_le_sum_abs _ _).trans
+    calc
+      _ ≤ ∑ _ : Fin n, W n / ((n : ℝ)*Real.sqrt n) * B n := by
+        refine Finset.sum_le_sum fun j _ => ?_
+        rw [abs_mul]
+        apply mul_le_mul _ (hb.left j) (abs_nonneg _)
+          (div_nonneg (zero_le_one.trans (W.one_le n)) (mul_nonneg hn'.le hroot.le))
+        exact (le_div_iff₀ (mul_pos hn' hroot)).2 ((mul_comm _ _).trans_le (hw i j))
+      _ = _ := by
+        simp only [Finset.sum_const,Finset.card_univ,Fintype.card_fin,nsmul_eq_mul]
+        field_simp [hn'.ne',hroot.ne'] <;> ring
+  have hδ₂ := ProgramsAS.l2_le_of_abs_le hδ
+  have he := ProgramsAS.l2_mulVec_le (by norm_num : (0 : ℝ) ≤ 8) hF (x n-y n)
+  have hsplit : ((fun i => ∑ j, A n i j*x n j) - (fun i => ∑ j, F n i j*y n j)) = e+δ := by
+    funext i
+    simp only [e,δ,Pi.sub_apply,Pi.add_apply,← Finset.sum_sub_distrib,← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun _ _ => by ring
+  change ProgramsAS.l2 _ ≤ (max 1 (8 : ℝ)+W n)*B n
+  rw [hsplit,max_eq_right (by norm_num : (1 : ℝ) ≤ 8)]
+  have hs : Real.sqrt n * (W n*B n / Real.sqrt n) = W n*B n := by field_simp
+  have h1 : ProgramsAS.l2 e ≤ 8 * B n := he.trans (mul_le_mul_of_nonneg_left hb.gap (by norm_num))
+  linarith only [ProgramsAS.l2_add_le e δ,hδ₂.trans_eq hs,h1]
+
+/-- The forward feature and the scaled preactivation derivative are stable under NT-sized tensor increments. -/
+private theorem nt_pass_errors (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (z : (n : ℕ) → Draw H d n) (K : WidthBound)
+    (href : ∀ n i, ‖fieldRows (T := 0) φ ξ 1 (z n) i‖ ≤ K n)
+    (hop : ∀ᶠ n in atTop, ∀ k : Fin H, Programs.Stab.OpNormLe
+      (fun i j => (z n).2 (k,i,j) / Real.sqrt n) 8)
+    (W : (n : ℕ) → Weights H d n) (a : Fin B) :
+    let F := fun n => initial (AbcdParam.ntp (H+1)) (z n)
+    WeightsNear W F → ∀ k ≤ H,
+      RowClose (fun n i => φ (preact φ ξ (W n) k a i)) (fun n i => φ (preact φ ξ (F n) k a i)) ∧
+      RowClose (fun n i => Real.sqrt n * sensitivity φ ξ (W n) k a i)
+        (fun n i => Real.sqrt n * sensitivity φ ξ (F n) k a i) := by
+  intro F hnear
+  obtain ⟨L,hL⟩ := hnear
+  have fref (k : Fin (H+1)) (n : ℕ) (i : Fin n) : |preact φ ξ (F n) k.val a i| ≤ K n := by
+    simpa only [fieldRows,fieldSlot,Equiv.symm_apply_apply,Sum.elim_inl,one_pow,one_mul,Real.norm_eq_abs,F]
+      using (norm_le_pi_norm (fieldRows (T := 0) φ ξ 1 (z n) i) (fieldSlot (.inl k) (0,a))).trans (href n i)
+  have uref (r : Fin (H+1)) (n : ℕ) (i : Fin n) : |Real.sqrt n * upstream φ ξ (F n) r.val a i| ≤ K n := by
+    simpa only [fieldRows,fieldSlot,Equiv.symm_apply_apply,Sum.elim_inr,one_pow,one_mul,Real.norm_eq_abs,F]
+      using (norm_le_pi_norm (fieldRows (T := 0) φ ξ 1 (z n) i) (fieldSlot (.inr r) (0,a))).trans (href n i)
+  have fm (n : ℕ) (k : Fin H) (i j : Fin n) : F n (.middle k i j) = (z n).2 (k,i,j) / Real.sqrt n := by
+    have he : -((AbcdParam.ntp (H+1)).a k.succ.castSucc + (AbcdParam.ntp (H+1)).b k.succ.castSucc) =
+        -(1/2 : ℝ) := by norm_num [AbcdParam.ntp,AbcdParam.uniform,Fin.castSucc_ne_last]
+    simp only [F,initial,Edge.layer,Edge.noise,he,Real.rpow_neg (Nat.cast_nonneg n),← Real.sqrt_eq_rpow,
+      div_eq_mul_inv,mul_comm]
+  have closePre : ∀ k ≤ H, RowClose (fun n => preact φ ξ (W n) k a) (fun n => preact φ ξ (F n) k a) := by
+    intro k
+    induction k with
+    | zero =>
+      intro _
+      let C := WidthBound.const (∑ j, |ξ a j|)
+      apply rowClose_of_gap K (L.mul C) (Eventually.of_forall (fref 0))
+      filter_upwards [hL,eventually_gt_atTop (0 : ℕ)] with n hn hn'
+      have hroot := Real.sqrt_pos.2 (Nat.cast_pos.mpr hn' : 0 < (n : ℝ))
+      have he (i : Fin n) : |preact φ ξ (W n) 0 a i-preact φ ξ (F n) 0 a i| ≤
+          L n / Real.sqrt n * ∑ j, |ξ a j| := by
+        simp only [preact,Ops.linear_apply,mul_one,← Finset.sum_sub_distrib,Finset.mul_sum]
+        apply (Finset.abs_sum_le_sum_abs _ _).trans
+        refine Finset.sum_le_sum fun j _ => ?_
+        rw [← sub_mul,abs_mul]
+        apply mul_le_mul_of_nonneg_right _ (abs_nonneg _)
+        apply (le_div_iff₀ hroot).2
+        simpa only [Edge.layer,nt_input_units,mul_comm] using hn (.input i j)
+      refine (ProgramsAS.l2_le_of_abs_le he).trans ?_
+      calc
+        _ = L n * ∑ j, |ξ a j| := by field_simp [hroot.ne']
+        _ ≤ _ := mul_le_mul_of_nonneg_left (le_max_right _ _) (zero_le_one.trans (L.one_le n))
+    | succ k ih =>
+      intro hk
+      let j : Fin H := ⟨k,hk⟩
+      have hx := rowClose_map (fun v : Rows 1 => φ (v 0)) (activation_pl hs)
+        (x := fun _ n => preact φ ξ (W n) k a) (y := fun _ n => preact φ ξ (F n) k a)
+        (fun _ => ih (by omega))
+      have step (n : ℕ) (P : Weights H d n) (i : Fin n) :
+          preact φ ξ P (k+1) a i = ∑ b, P (.middle j i b)*φ (preact φ ξ P k a b) := by
+        simp only [preact,dif_pos (show k < H from hk),Ops.linear_apply,mul_one,j]
+      have h := rowClose_square (fun n i b => W n (.middle j i b)) (fun n i b => F n (.middle j i b))
+        hx L K (by
+          filter_upwards [hL,eventually_gt_atTop (0 : ℕ)] with n hn hn' i b
+          simpa only [Edge.layer,nt_middle_units hn'] using hn (.middle j i b))
+        (by simpa only [fm] using hop.mono (fun _ hn => hn j))
+        (Eventually.of_forall (fun n i => (step n (F n) i) ▸ fref ⟨k+1,by omega⟩ n i))
+      have hWstep : (fun n => preact φ ξ (W n) (k+1) a) =
+          fun n i => ∑ b, W n (.middle j i b)*φ (preact φ ξ (W n) k a b) := funext fun n => funext (step n (W n))
+      have hFstep : (fun n => preact φ ξ (F n) (k+1) a) =
+          fun n i => ∑ b, F n (.middle j i b)*φ (preact φ ξ (F n) k a b) := funext fun n => funext (step n (F n))
+      rwa [hWstep,hFstep]
+  let V (P : (n : ℕ) → Weights H d n) (r : ℕ) (n : ℕ) (i : Fin n) := Real.sqrt n * upstream φ ξ (P n) r a i
+  have gateClose (P P₀ Q Q₀ : (n : ℕ) → Rows n) (hP : RowClose P P₀) (hQ : RowClose Q Q₀) :
+      RowClose (fun n i => P n i * deriv φ (Q n i)) (fun n i => P₀ n i * deriv φ (Q₀ n i)) := by
+    let f := fun v : Rows 2 => v 0 * deriv φ (v 1)
+    have hg : Blocks.PLx f := (Blocks.PLx.coord 0).mul (Blocks.PLx.comp_pl hs.derivative
+      (s := fun _ (v : Rows 2) => v 1) fun _ => Blocks.PLx.coord 1)
+    apply rowClose_map f hg (x := ![P,Q]) (y := ![P₀,Q₀])
+    intro b
+    fin_cases b
+    · exact hP
+    · exact hQ
+  have closeUp : ∀ r ≤ H, RowClose (V W r) (V F r) := by
+    intro r
+    induction r with
+    | zero =>
+      intro _
+      apply rowClose_of_gap K L (Eventually.of_forall (uref 0))
+      filter_upwards [hL,eventually_gt_atTop (0 : ℕ)] with n hn hn'
+      have hp := Real.sqrt_pos.2 (Nat.cast_pos.mpr hn' : 0 < (n : ℝ))
+      have he (i : Fin n) : |(V W 0 n-V F 0 n) i| ≤ L n / Real.sqrt n := by
+        apply (le_div_iff₀ hp).2
+        change |Real.sqrt n*W n (.output i)-Real.sqrt n*F n (.output i)| * Real.sqrt n ≤ _
+        rw [← mul_sub,abs_mul,abs_of_nonneg hp.le,mul_right_comm,Real.mul_self_sqrt (Nat.cast_nonneg n)]
+        simpa only [Edge.layer,nt_output_units] using hn (.output i)
+      refine (ProgramsAS.l2_le_of_abs_le he).trans_eq ?_
+      field_simp [hp.ne']
+    | succ r ih =>
+      intro hr
+      let k : Fin H := ⟨H-1-r,by omega⟩
+      let x (P : (n : ℕ) → Weights H d n) (n : ℕ) (i : Fin n) :=
+        V P r n i * deriv φ (preact φ ξ (P n) (H-r) a i)
+      have hx : RowClose (x W) (x F) := gateClose _ _ _ _ (ih (by omega)) (closePre (H-r) (Nat.sub_le _ _))
+      have step (P : (n : ℕ) → Weights H d n) (n : ℕ) (i : Fin n) :
+          V P (r+1) n i = ∑ b, P n (.middle k b i) * x P n b := by
+        simp only [V,upstream,dif_pos (show r < H from hr),Ops.linearT_apply,mul_one,Finset.mul_sum,k,x]
+        exact Finset.sum_congr rfl fun _ _ => by ring
+      have h := rowClose_square (fun n i b => W n (.middle k b i)) (fun n i b => F n (.middle k b i))
+        hx L K (by
+          filter_upwards [hL,eventually_gt_atTop (0 : ℕ)] with n hn hn' i b
+          simpa only [Edge.layer,nt_middle_units hn'] using hn (.middle k b i))
+        (hop.mono fun n hn => by simpa only [fm] using Programs.Stab.opNormLe_transpose (hn k))
+        (Eventually.of_forall (fun n i => (step F n i) ▸ uref ⟨r+1,by omega⟩ n i))
+      have hWstep : V W (r+1) = fun n i => ∑ b, W n (.middle k b i) * x W n b := funext fun n => funext (step W n)
+      have hFstep : V F (r+1) = fun n i => ∑ b, F n (.middle k b i) * x F n b := funext fun n => funext (step F n)
+      rwa [hWstep,hFstep]
+  intro k hk
+  constructor
+  · exact rowClose_map (fun v : Rows 1 => φ (v 0)) (activation_pl hs) (x := fun _ n => preact φ ξ (W n) k a)
+      (y := fun _ n => preact φ ξ (F n) k a) (fun _ => closePre k hk)
+  · simpa only [sensitivity,V,mul_assoc] using gateClose _ _ _ _ (closeUp (H-k) (Nat.sub_le _ _)) (closePre k hk)
+
+private def jacField {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (W : Weights H d n)
+    (a : Fin B) (e : Edge H d n) := (n : ℝ)^((AbcdParam.ntp (H+1)).d e.layer -
+      (AbcdParam.ntp (H+1)).a e.layer) * jacobian φ ξ W a e
+
+private structure EdgeError {n : ℕ} (x y : Weights H d n) (K : ℝ) : Prop where
+  left : ∀ e, |x e| ≤ K
+  right : ∀ e, |y e| ≤ K
+  mean : ∀ l, layerSum (fun e => |x e-y e|) l / (n : ℝ)^(2*countExponent l) ≤ K / Real.sqrt n
+
+private def EdgeClose (x y : (n : ℕ) → Weights H d n) : Prop :=
+  ∃ K : WidthBound, ∀ᶠ n in atTop, EdgeError (x n) (y n) (K n)
+
+/-- Summing the row errors costs only a square root of the width. -/
+private theorem RowError.sum_gap {n : ℕ} {x y : Rows n} {K : ℝ} (h : RowError x y K) :
+    (∑ i, |x i-y i|) ≤ Real.sqrt n*K := by
+  have hc := Real.sum_mul_le_sqrt_mul_sqrt Finset.univ (fun _ : Fin n => (1 : ℝ)) (fun i => |x i-y i|)
+  simp only [one_mul,one_pow,Finset.sum_const,Finset.card_univ,Fintype.card_fin,nsmul_eq_mul,mul_one,sq_abs] at hc
+  exact hc.trans (mul_le_mul_of_nonneg_left h.gap (Real.sqrt_nonneg _))
+
+/-- Products at a square layer retain both row sums, including entries on the diagonal. -/
+private theorem nt_jacobian_errors (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (a : Fin B)
+    (W F : (n : ℕ) → Weights H d n)
+    (h : ∀ k ≤ H,
+      RowClose (fun n i => φ (preact φ ξ (W n) k a i)) (fun n i => φ (preact φ ξ (F n) k a i)) ∧
+      RowClose (fun n i => Real.sqrt n*sensitivity φ ξ (W n) k a i)
+        (fun n i => Real.sqrt n*sensitivity φ ξ (F n) k a i)) :
+    EdgeClose (fun n => jacField φ ξ (W n) a) (fun n => jacField φ ξ (F n) a) := by
+  classical
+  let X (P : (n : ℕ) → Weights H d n) (k : Fin (H+1)) (n : ℕ) (i : Fin n) := φ (preact φ ξ (P n) k.val a i)
+  let U (P : (n : ℕ) → Weights H d n) (k : Fin (H+1)) (n : ℕ) (i : Fin n) :=
+    Real.sqrt n*sensitivity φ ξ (P n) k.val a i
+  have hh (k : Fin (H+1)) := h k.val (Nat.le_of_lt_succ k.isLt)
+  choose V hV using fun k => (hh k).1
+  choose D hD using fun k => (hh k).2
+  let M := (WidthBound.total V).add (WidthBound.total D)
+  have hM : ∀ᶠ n in atTop, ∀ k, RowError (X W k n) (X F k n) (M n) ∧
+      RowError (U W k n) (U F k n) (M n) := by
+    filter_upwards [Filter.eventually_all.2 hV,Filter.eventually_all.2 hD] with n hx hu k
+    have lift {x y : Rows n} {c : ℝ} (h : RowError x y c) (hc : c ≤ M n) : RowError x y (M n) :=
+      ⟨fun i => (h.left i).trans hc,fun i => (h.right i).trans hc,h.gap.trans hc⟩
+    exact ⟨lift (hx k) ((WidthBound.le_total V k n).trans (le_add_of_nonneg_right
+      (zero_le_one.trans ((WidthBound.total D).one_le n)))),lift (hu k) ((WidthBound.le_total D k n).trans
+        (le_add_of_nonneg_left (zero_le_one.trans ((WidthBound.total V).one_le n))))⟩
+  let S := ∑ j, |ξ a j|
+  let K := (WidthBound.const (2+S)).mul (M.pow 2)
+  refine ⟨K,?_⟩
+  filter_upwards [hM,eventually_gt_atTop (0 : ℕ)] with n he hn
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have hr := Real.sqrt_pos.2 hn'
+  have hs : 0 ≤ S := Finset.sum_nonneg fun _ _ => abs_nonneg _
+  have hm := M.one_le n
+  have hk : (2+S)*(M n)^2 ≤ K n :=
+    mul_le_mul_of_nonneg_right (le_max_right _ _) (sq_nonneg _)
+  have hm₂ : M n ≤ (M n)^2 := le_self_pow₀ hm (by omega)
+  have h0 : (0 : Layer H) ≠ Fin.last (H+1) := by
+    intro eq
+    have := congrArg Fin.val eq
+    simp at this
+  have hidden (l : Layer H) (hl : l ≠ Fin.last (H+1)) :
+      (n : ℝ)^((AbcdParam.ntp (H+1)).d l-(AbcdParam.ntp (H+1)).a l) = Real.sqrt n := by
+    rw [Real.sqrt_eq_rpow]
+    congr 1
+    simp only [AbcdParam.ntp,AbcdParam.uniform,if_neg hl]
+    ring
+  have ji (P : (n : ℕ) → Weights H d n) (i j) :
+      jacField φ ξ (P n) a (.input i j) = U P 0 n i * ξ a j := by
+    simp only [jacField,Edge.layer,hidden _ h0,jacobian,U,Fin.val_zero,mul_assoc]
+  have jm (P : (n : ℕ) → Weights H d n) (k : Fin H) (i j) :
+      jacField φ ξ (P n) a (.middle k i j) = U P k.succ n i * X P k.castSucc n j := by
+    simp only [jacField,Edge.layer,hidden _ (Fin.castSucc_ne_last _),jacobian,U,X,
+      Fin.val_succ,Fin.val_castSucc,mul_assoc]
+  have jo (P : (n : ℕ) → Weights H d n) (i) :
+      jacField φ ξ (P n) a (.output i) = X P (Fin.last H) n i := by
+    simp [jacField,Edge.layer,AbcdParam.ntp,AbcdParam.uniform,jacobian,X]
+  have supJ (P : (n : ℕ) → Weights H d n)
+      (hp : ∀ k i, |U P k n i| ≤ M n) (hx : ∀ k i, |X P k n i| ≤ M n) (e : Edge H d n) :
+      |jacField φ ξ (P n) a e| ≤ K n := by
+    apply le_trans _ hk
+    cases e with
+    | input i j =>
+      rw [ji,abs_mul]
+      have hξ : |ξ a j| ≤ S := Finset.single_le_sum (fun b _ => abs_nonneg (ξ a b)) (Finset.mem_univ j)
+      nlinarith only [mul_le_mul (hp 0 i) hξ (abs_nonneg _) (zero_le_one.trans hm),
+        mul_le_mul_of_nonneg_right hm₂ hs,sq_nonneg (M n)]
+    | middle k i j =>
+      rw [jm,abs_mul]
+      nlinarith only [mul_le_mul (hp k.succ i) (hx k.castSucc j) (abs_nonneg _) (zero_le_one.trans hm),
+        mul_nonneg hs (sq_nonneg (M n)),sq_nonneg (M n)]
+    | output i =>
+      rw [jo]
+      nlinarith only [hx (Fin.last H) i,hm₂,sq_nonneg (M n),mul_nonneg hs (sq_nonneg (M n))]
+  refine ⟨supJ W (fun k => (he k).2.left) (fun k => (he k).1.left),
+    supJ F (fun k => (he k).2.right) (fun k => (he k).1.right),?_⟩
+  intro l
+  have divide {x c : ℝ} (hc : c ≤ K n) (hx : x ≤ Real.sqrt n*c) : x / n ≤ K n / Real.sqrt n := by
+    rw [div_le_div_iff₀ hn' hr]
+    calc
+      _ ≤ (Real.sqrt n*c)*Real.sqrt n := mul_le_mul_of_nonneg_right hx hr.le
+      _ = c*n := by rw [mul_right_comm,Real.mul_self_sqrt hn'.le,mul_comm]
+      _ ≤ _ := mul_le_mul_of_nonneg_right hc hn'.le
+  by_cases hi : l.val = 0
+  · have hden : 2*countExponent l = 1 := by norm_num [countExponent,hi]
+    simp only [layerSum,dif_pos hi,hden,Real.rpow_one,ji,← sub_mul,abs_mul,← Finset.mul_sum,← Finset.sum_mul]
+    apply divide (c := M n*S) (le_trans (by nlinarith only [mul_le_mul_of_nonneg_right hm₂ hs,sq_nonneg (M n)]) hk)
+    simpa only [mul_assoc,S] using mul_le_mul_of_nonneg_right ((he 0).2.sum_gap) hs
+  · by_cases hl : l.val ≤ H
+    · let k : Fin H := ⟨l.val-1,by omega⟩
+      have ho : l ≠ Fin.last (H+1) := fun eq => by
+        subst l
+        simp at hl
+      have hden : 2*countExponent l = 2 := by norm_num [countExponent,hi,ho]
+      have er (i j : Fin n) : |U W k.succ n i*X W k.castSucc n j-U F k.succ n i*X F k.castSucc n j| ≤
+          M n * (|U W k.succ n i-U F k.succ n i|+|X W k.castSucc n j-X F k.castSucc n j|) := by
+        rw [show U W k.succ n i*X W k.castSucc n j-U F k.succ n i*X F k.castSucc n j =
+          (U W k.succ n i-U F k.succ n i)*X W k.castSucc n j +
+          U F k.succ n i*(X W k.castSucc n j-X F k.castSucc n j) by ring]
+        refine (abs_add_le _ _).trans ?_
+        simp only [abs_mul,mul_add]
+        apply add_le_add
+        · rw [mul_comm]
+          exact mul_le_mul_of_nonneg_right ((he k.castSucc).1.left j) (abs_nonneg _)
+        · exact mul_le_mul_of_nonneg_right ((he k.succ).2.right i) (abs_nonneg _)
+      let E := ∑ i, ∑ j, |U W k.succ n i*X W k.castSucc n j-U F k.succ n i*X F k.castSucc n j|
+      have hE : E ≤ (n : ℝ)*(Real.sqrt n*(2*(M n)^2)) := by
+        calc
+          _ ≤ ∑ i, ∑ j, M n*(|U W k.succ n i-U F k.succ n i|+|X W k.castSucc n j-X F k.castSucc n j|) :=
+            Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => er i j
+          _ = (n : ℝ)*M n*((∑ i, |U W k.succ n i-U F k.succ n i|)+∑ j, |X W k.castSucc n j-X F k.castSucc n j|) := by
+            simp only [← Finset.mul_sum,Finset.sum_add_distrib,Finset.sum_const,Finset.card_univ,
+              Fintype.card_fin,nsmul_eq_mul]
+            ring
+          _ ≤ n*M n*(Real.sqrt n*M n+Real.sqrt n*M n) := mul_le_mul_of_nonneg_left
+            (add_le_add (he k.succ).2.sum_gap (he k.castSucc).1.sum_gap) (mul_nonneg hn'.le (zero_le_one.trans hm))
+          _ = _ := by ring
+      simp only [layerSum,dif_neg hi,dif_pos hl,hden,Real.rpow_two,jm]
+      change E/(n : ℝ)^2 ≤ _
+      rw [pow_two,← div_div]
+      apply divide (c := 2*M n^2) (le_trans (by nlinarith only [mul_nonneg hs (sq_nonneg (M n))]) hk)
+      exact (div_le_iff₀ hn').2 (by simpa only [mul_comm (n : ℝ) _] using hE)
+    · have ho : l = Fin.last (H+1) := by
+        apply Fin.ext
+        change l.val = H+1
+        omega
+      have hden : 2*countExponent l = 1 := by norm_num [countExponent,ho]
+      simp only [layerSum,dif_neg hi,dif_neg hl,hden,Real.rpow_one,jo]
+      exact divide ((by nlinarith only [hm₂,sq_nonneg (M n),mul_nonneg hs (sq_nonneg (M n))] :
+        M n ≤ (2+S)*M n^2).trans hk) (he (Fin.last H)).1.sum_gap
+
+/-- Dominate the normalized layer average by a finite family of entrywise error bounds. -/
+private theorem edgeAverage_bound {n : ℕ} {ι : Type} [Fintype ι] (l : Layer H) {f : Weights H d n}
+    (v : ι → Weights H d n) (c : ℝ) (h : ∀ e, f e ≤ c * ∑ i, v i e) :
+    edgeAverage l f ≤ c * ∑ i, edgeAverage l (v i) := by
+  calc
+    _ ≤ edgeAverage l (c • ∑ i, v i) := edgeAverage_mono l fun e => by
+      simpa only [Pi.smul_apply,smul_eq_mul,Finset.sum_apply] using h e
+    _ = _ := by rw [map_smul,map_sum,smul_eq_mul]
+
+/-- Finite contractions retain the error bound for any bounded, draw-dependent coefficients. -/
+private theorem edgeClose_sum {ι : Type} [Fintype ι] (c : ℕ → ι → ℝ) (M : ℝ)
+    (hc : ∀ᶠ n in atTop, ∀ b, |c n b| ≤ M)
+    {x y : ι → (n : ℕ) → Weights H d n} (h : ∀ b, EdgeClose (x b) (y b)) :
+    EdgeClose (fun n e => ∑ b, c n b*x b n e) (fun n e => ∑ b, c n b*y b n e) := by
+  choose K hK using h
+  let V := WidthBound.total K
+  let D := (WidthBound.const |M|).mul V
+  refine ⟨D,?_⟩
+  filter_upwards [hc,Filter.eventually_all.2 hK] with n hb hn
+  have hsum : (∑ i, K i n) ≤ V n := le_add_of_nonneg_left zero_le_one
+  have hDom : |M|*V n ≤ D n := mul_le_mul_of_nonneg_right (le_max_right _ _) (zero_le_one.trans (V.one_le n))
+  have sup' (u : ι → Weights H d n) (hs : ∀ i e, |u i e| ≤ K i n) (e : Edge H d n) :
+      |∑ i, c n i*u i e| ≤ D n := by
+    refine (Finset.abs_sum_le_sum_abs _ _).trans ?_
+    calc
+      _ ≤ ∑ i, |M|*K i n := Finset.sum_le_sum fun i _ => by
+        rw [abs_mul]
+        exact mul_le_mul ((hb i).trans (le_abs_self M)) (hs i e) (abs_nonneg _) (abs_nonneg _)
+      _ ≤ D n := by
+        rw [← Finset.mul_sum]
+        exact (mul_le_mul_of_nonneg_left hsum (abs_nonneg _)).trans hDom
+  refine ⟨sup' _ (fun i => (hn i).left),sup' _ (fun i => (hn i).right),?_⟩
+  intro l
+  let v (i : ι) (e : Edge H d n) := |x i n e-y i n e|
+  have he (e : Edge H d n) : |(∑ i, c n i*x i n e)-∑ i, c n i*y i n e| ≤ |M| * ∑ i, v i e := by
+    rw [← Finset.sum_sub_distrib,Finset.mul_sum]
+    apply (Finset.abs_sum_le_sum_abs _ _).trans
+    refine Finset.sum_le_sum fun i _ => ?_
+    rw [← mul_sub,abs_mul]
+    exact mul_le_mul_of_nonneg_right ((hb i).trans (le_abs_self M)) (abs_nonneg _)
+  refine (edgeAverage_bound l v |M| he).trans ?_
+  calc
+    _ ≤ |M| * ∑ i, K i n / Real.sqrt n := mul_le_mul_of_nonneg_left
+      (Finset.sum_le_sum fun i _ => (hn i).mean l) (abs_nonneg _)
+    _ ≤ D n / Real.sqrt n := by
+      rw [← Finset.sum_div,← mul_div_assoc]
+      exact div_le_div_of_nonneg_right ((mul_le_mul_of_nonneg_left hsum (abs_nonneg _)).trans hDom)
+        (Real.sqrt_nonneg _)
+
+/-- Earlier entries of the physical history agree with execution stopped at the corresponding step. -/
+private theorem nt_history_at {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (z : Draw H d n) (t : ℕ) (u : Fin (t+1)) : history (AbcdParam.ntp (H+1)) φ ξ R 0 (plain H d) z t u =
+      trained (AbcdParam.ntp (H+1)) φ ξ R 0 (plain H d) u.val z := by
+  induction t with
+  | zero =>
+    have hu : u = 0 := Fin.eq_zero u
+    subst u
+    rfl
+  | succ t ih =>
+    refine Fin.lastCases ?_ (fun b => ?_) u
+    · rfl
+    · simpa only [history,Fin.snoc_castSucc,Fin.val_castSucc] using ih b
+
+/-- A partial layer segment stays inside the two endpoint displacement envelopes. -/
+private theorem near_segment {P Q F : (n : ℕ) → Weights H d n} (hp : WeightsNear P F) (hq : WeightsNear Q F)
+    (l : Layer H) (τ : ℕ → ℝ) (hτ : ∀ n, τ n ∈ Set.Ioo 0 1) :
+    WeightsNear (fun n => segmentWeights (P n) (Q n) l (τ n)) F := by
+  obtain ⟨A,hA⟩ := hp
+  obtain ⟨B,hB⟩ := hq
+  refine ⟨A.add B,?_⟩
+  filter_upwards [hA,hB] with n ha hb e
+  have hU : 0 ≤ weightUnit n e.layer := Real.rpow_nonneg (Nat.cast_nonneg n) _
+  by_cases hi : e.layer.val < l.val
+  · simp only [segmentWeights,updatePrefix,if_pos hi,if_pos (show e.layer.val < l.val+1 by omega),
+      sub_self,mul_zero,add_zero]
+    exact (hb e).trans (le_add_of_nonneg_left (zero_le_one.trans (A.one_le n)))
+  by_cases hj : e.layer.val < l.val+1
+  · simp only [segmentWeights,updatePrefix,if_neg hi,if_pos hj]
+    have he : P n e + τ n*(Q n e-P n e)-F n e =
+        (1-τ n)*(P n e-F n e)+τ n*(Q n e-F n e) := by ring
+    rw [he]
+    have ht := (hτ n).1.le
+    have ht' := (hτ n).2.le
+    refine (mul_le_mul_of_nonneg_left (abs_add_le _ _) hU).trans ?_
+    simp only [abs_mul,abs_of_nonneg ht,abs_of_nonneg (sub_nonneg.mpr ht'),mul_add]
+    change _ ≤ A n+B n
+    apply add_le_add
+    · refine le_trans ?_ (ha e)
+      rw [← mul_assoc]
+      exact mul_le_mul_of_nonneg_right (mul_le_of_le_one_right hU (by linarith)) (abs_nonneg _)
+    · refine le_trans ?_ (hb e)
+      rw [← mul_assoc]
+      exact mul_le_mul_of_nonneg_right (mul_le_of_le_one_right hU ht') (abs_nonneg _)
+  · simp only [segmentWeights,updatePrefix,if_neg hi,if_neg hj,sub_self,mul_zero,add_zero]
+    exact (ha e).trans (le_add_of_nonneg_right (zero_le_one.trans (B.one_le n)))
+
+/-- Packing a finite number of coordinates preserves the vanishing layer average at every positive power. -/
+private theorem edgeClose_norm_power {k : ℕ} (x y : (n : ℕ) → Edge H d n → Rows k)
+    (h : ∀ b, EdgeClose (fun n e => x n e b) (fun n e => y n e b)) (l : Layer H) (p : ℕ) :
+    Tendsto (fun n => edgeAverage l (fun e => ‖x n e-y n e‖^(p+1))) atTop (𝓝 0) := by
+  choose K hK using h
+  let A := WidthBound.total K
+  let D := A.add A
+  apply squeeze_zero' _ _ (((D.pow p).mul A).div_sqrt)
+  · apply Eventually.of_forall
+    intro n
+    exact (edgeAverage l).map_zero.ge.trans (edgeAverage_mono l fun _ => pow_nonneg (norm_nonneg _) _)
+  · filter_upwards [Filter.eventually_all.2 hK] with n hn
+    let g (e : Edge H d n) := ‖x n e-y n e‖
+    let v (b : Fin k) (e : Edge H d n) := |x n e b-y n e b|
+    have hd (e : Edge H d n) : g e ≤ D n := by
+      apply (pi_norm_le_iff_of_nonneg (zero_le_one.trans (D.one_le n))).2
+      intro b
+      simp only [Pi.sub_apply,Real.norm_eq_abs]
+      refine (abs_sub _ _).trans ?_
+      exact add_le_add (((hn b).left e).trans (WidthBound.le_total K b n))
+        (((hn b).right e).trans (WidthBound.le_total K b n))
+    have hv (e : Edge H d n) : g e ≤ ∑ b, v b e := by
+      apply (pi_norm_le_iff_of_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _)).2
+      intro b
+      simpa only [Pi.sub_apply,Real.norm_eq_abs,v] using
+        Finset.single_le_sum (f := fun j => v j e) (fun _ _ => abs_nonneg _) (Finset.mem_univ b)
+    have he (e : Edge H d n) : g e^(p+1) ≤ (D n)^p * ∑ b, v b e := by
+      rw [pow_succ]
+      exact mul_le_mul (pow_le_pow_left₀ (norm_nonneg _) (hd e) p) (hv e) (norm_nonneg _)
+        (pow_nonneg (zero_le_one.trans (D.one_le n)) p)
+    refine (edgeAverage_bound l v ((D n)^p) he).trans ?_
+    calc
+      _ ≤ D n^p * ∑ b, K b n / Real.sqrt n := mul_le_mul_of_nonneg_left
+        (Finset.sum_le_sum fun b _ => (hn b).mean l) (pow_nonneg (zero_le_one.trans (D.one_le n)) p)
+      _ ≤ _ := by
+        rw [← Finset.sum_div,← mul_div_assoc]
+        exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left (le_add_of_nonneg_left zero_le_one)
+          (pow_nonneg (zero_le_one.trans (D.one_le n)) p)) (Real.sqrt_nonneg _)
+
+set_option maxHeartbeats 1600000 in
 /-- Bounded signals preserve all empirical moments and freeze the Jacobian samples in mean square. -/
 private theorem segment_sample_moments (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (hs : Smooth φ R) {S : Type*} [MeasurableSpace S] {μ : Measure S}
@@ -1916,15 +3455,142 @@ private theorem segment_sample_moments (φ : ℝ → ℝ) (ξ : Fin B → Fin d 
         (n : ℝ) ^ (2 * countExponent l) ≤ K) ∧
       Tendsto (fun n => layerSum (fun e => ‖X n e - Y n e‖^2) l /
         (n : ℝ) ^ (2 * countExponent l)) atTop (𝓝 0) := by
-  -- Work on the frozen row-moment and square-matrix operator-norm event [prop:S0_matmul].
-  -- On a bounded signal prefix, PL growth bounds the RMS updates at each fixed step.
-  -- Their physical Frobenius norms are n^o(1) at input and n^(-1/2+o(1)) elsewhere,
-  -- also on a partial segment. Propagate ℓ² errors of features and √n-scaled upstreams;
-  -- the PL gate costs n^o(1) since each row maximum is bounded by its base maximum
-  -- plus its ℓ² error (P74 R2). The product Jacobians then have normalized RMS error
-  -- n^(-1/2+o(1)). Multiplying its square by any fixed power of the maximal error
-  -- still gives o(1), so every higher moment stays bounded by the frozen moments.
-  sorry
+  classical
+  let D (n : ℕ) := (n : ℝ) ^ (2 * countExponent l)
+  let signal (ω : S) (n : ℕ) (u : Fin (s+1)) := R.error u.val (output φ ξ R u.val (Z n ω))
+  let err (ω : S) (τ : ℕ → ℝ) (q n : ℕ) := layerSum (fun e =>
+    ‖slopeSamples φ ξ R s a l (Z n ω) (τ n) e -
+      baseSamples φ ξ s a (signal ω n) (Z n ω) e‖^q) l / D n
+  suffices herr : ∀ᵐ ω ∂μ, (∃ M : ℝ, ∀ᶠ n in atTop, ‖signal ω n‖ ≤ M) →
+      ∀ τ : ℕ → ℝ, (∀ n, τ n ∈ Set.Ioo 0 1) →
+        (∃ Ke : ℝ, ∀ᶠ n in atTop, err ω τ p n ≤ Ke) ∧ Tendsto (err ω τ 2) atTop (𝓝 0) by
+    filter_upwards [baseSamples_moment_ae φ ξ R hs Z hZ s a l p, herr] with ω hbase herror
+    dsimp only
+    rintro ⟨M,hM⟩ τ hτ
+    let χ := signal ω
+    let X (n : ℕ) := slopeSamples φ ξ R s a l (Z n ω) (τ n)
+    let Y (n : ℕ) := baseSamples φ ξ s a (χ n) (Z n ω)
+    obtain ⟨Ky,hKy⟩ := hbase M
+    obtain ⟨⟨Ke,hKe⟩,h₂⟩ := herror ⟨M,hM⟩ τ hτ
+    refine ⟨⟨3^p * (Ky + Ke), ?_⟩, h₂⟩
+    filter_upwards [hKy, hM, hKe] with n hy hm he
+    let v (e : Edge H d n) := (1 + ‖Y n e‖)^p
+    let w (e : Edge H d n) := ‖X n e - Y n e‖^p
+    have hpoint (e : Edge H d n) : (1 + ‖X n e‖ + ‖Y n e‖)^p ≤ 3^p * (v e + w e) := by
+      have hx : ‖X n e‖ ≤ ‖X n e - Y n e‖ + ‖Y n e‖ := by
+        simpa only [sub_add_cancel] using norm_add_le (X n e - Y n e) (Y n e)
+      rcases le_total ‖X n e - Y n e‖ (1 + ‖Y n e‖) with h | h
+      · calc
+          _ ≤ (3 * (1 + ‖Y n e‖))^p := pow_le_pow_left₀ (by positivity) (by linarith only [hx,h]) _
+          _ = 3^p * v e := mul_pow _ _ _
+          _ ≤ _ := mul_le_mul_of_nonneg_left (le_add_of_nonneg_right (pow_nonneg (norm_nonneg _) _))
+            (by positivity)
+      · calc
+          _ ≤ (3 * ‖X n e - Y n e‖)^p := pow_le_pow_left₀ (by positivity) (by linarith only [hx,h]) _
+          _ = 3^p * w e := mul_pow _ _ _
+          _ ≤ _ := mul_le_mul_of_nonneg_left
+            (le_add_of_nonneg_left (pow_nonneg (by positivity : 0 ≤ 1 + ‖Y n e‖) _)) (by positivity)
+    calc
+      _ ≤ edgeAverage l ((3^p : ℝ) • (v+w)) := edgeAverage_mono l hpoint
+      _ = 3^p * (edgeAverage l v + edgeAverage l w) := by rw [map_smul,map_add,smul_eq_mul]
+      _ ≤ _ := mul_le_mul_of_nonneg_left (add_le_add (hy (χ n) hm) he) (by positivity)
+  filter_upwards [frozen_width_bounds φ ξ R hs Z hZ, baseSamples_moment_ae φ ξ R hs Z hZ s a l 0]
+    with ω hwidth hcount
+  obtain ⟨K,hK,hop⟩ := hwidth
+  rintro ⟨M,hM⟩ τ hτ
+  let P := AbcdParam.ntp (H+1)
+  let z := fun n => Z n ω
+  let F := fun n => initial P (z n)
+  let W := fun t n => trained P φ ξ R 0 (plain H d) t (z n)
+  let χ := fun t n => R.error t (output φ ξ R t (z n))
+  have jacClose (A : (n : ℕ) → Weights H d n) (hA : WeightsNear A F) (b : Fin B) :
+      EdgeClose (fun n => jacField φ ξ (A n) b) (fun n => jacField φ ξ (F n) b) :=
+    nt_jacobian_errors φ ξ b A F (nt_pass_errors φ ξ R hs z K hK hop A b hA)
+  have sourceClose (t : ℕ) (ht : t ≤ s) (hA : WeightsNear (W t) F) :
+      EdgeClose (fun n e => optimizerInput P φ ξ R t (W t n) e)
+        (fun n e => ∑ b, χ t n b * jacField φ ξ (F n) b e) := by
+    have hb : ∀ᶠ n in atTop, ∀ b, |χ t n b| ≤ M := by
+      filter_upwards [hM] with n hn b
+      let u : Fin (s+1) := ⟨t,by omega⟩
+      simpa only [χ,signal,z,Real.norm_eq_abs] using (norm_le_pi_norm (signal ω n u) b).trans
+        ((norm_le_pi_norm (signal ω n) u).trans hn)
+    have he (n : ℕ) (e : Edge H d n) : optimizerInput P φ ξ R t (W t n) e =
+        ∑ b, χ t n b * jacField φ ξ (W t n) b e := by
+      simp only [optimizerInput,jacField,χ,output,W,P,Finset.mul_sum]
+      exact Finset.sum_congr rfl fun _ _ => by ring
+    simpa only [he] using edgeClose_sum (χ t) M hb (fun b => jacClose (W t) hA b)
+  have near (t : ℕ) : t ≤ s+1 → WeightsNear (W t) F := by
+    induction t using Nat.strong_induction_on with
+    | h t ih =>
+      intro ht
+      cases t with
+      | zero =>
+        refine ⟨WidthBound.const 1,Eventually.of_forall fun n e => ?_⟩
+        simp [W,trained,history,F,WidthBound.const]
+      | succ t =>
+        have hpast (u : Fin (t+1)) := sourceClose u.val (by omega) (ih u.val u.isLt (by omega))
+        choose B hB using hpast
+        let C := WidthBound.total B
+        choose Lq pq hq using fun b : Layer H => hs.optimizer b t
+        let Q (b : Layer H) := (WidthBound.const (|R.Q b t 0| + |Lq b|)).mul
+          (((WidthBound.const 1).add C).pow (pq b+1))
+        let V := WidthBound.total Q
+        obtain ⟨A,hA⟩ := ih t (Nat.lt_succ_self _) (by omega)
+        refine ⟨A.add ((WidthBound.const |R.η|).mul V),?_⟩
+        filter_upwards [hA,Filter.eventually_all.2 hB,eventually_gt_atTop (0 : ℕ)] with n ha hb hn e
+        let past := history P φ ξ R 0 (plain H d) (z n) t
+        let g (u : Fin (t+1)) := optimizerInput P φ ξ R u.val (past u) e
+        have hg : ‖g‖ ≤ C n := by
+          refine (pi_norm_le_iff_of_nonneg (zero_le_one.trans (C.one_le n))).2 fun u => ?_
+          simpa only [g,past,nt_history_at,W,P,Real.norm_eq_abs] using
+            ((hb u).left e).trans (WidthBound.le_total B u n)
+        have hraw : |rawUpdate P φ ξ R t past e| ≤ V n := by
+          change |R.Q e.layer t g| ≤ V n
+          refine le_trans ?_ (WidthBound.le_total Q e.layer n)
+          have hpl : Limits.PLn (R.Q e.layer t) (Lq e.layer) (pq e.layer) := hq e.layer
+          change _ ≤ max 1 (|R.Q e.layer t 0|+|Lq e.layer|) * (max 1 (1 : ℝ)+C n)^(pq e.layer+1)
+          rw [max_self]
+          exact (hpl.growth g).trans (mul_le_mul (le_max_right _ _)
+            (pow_le_pow_left₀ (by positivity) (add_le_add_left hg 1) _) (by positivity)
+            (zero_le_one.trans (le_max_left _ _)))
+        have hu : 0 ≤ weightUnit n e.layer := Real.rpow_nonneg (Nat.cast_nonneg n) _
+        have hcancel : weightUnit n e.layer * (n : ℝ)^(-(P.a e.layer+P.c e.layer)) = 1 := by
+          rw [weightUnit,← Real.rpow_add (Nat.cast_pos.mpr hn)]
+          simp [P]
+        have hstep : W (t+1) n e = W t n e -
+            R.η*(n : ℝ)^(-(P.a e.layer+P.c e.layer))*rawUpdate P φ ξ R t past e := by
+          simp only [W,trained,history,Fin.snoc_last,sub_zero,one_mul,plain,div_one,past]
+        have he : weightUnit n e.layer*(W (t+1) n e-F n e) =
+            weightUnit n e.layer*(W t n e-F n e)-R.η*rawUpdate P φ ξ R t past e := by
+          rw [hstep]
+          linear_combination -(R.η*rawUpdate P φ ξ R t past e)*hcancel
+        rw [← abs_of_nonneg hu,← abs_mul,he]
+        refine (abs_sub _ _).trans ?_
+        simp only [abs_mul,abs_of_nonneg hu]
+        exact add_le_add (ha e) (mul_le_mul (le_max_right _ _) hraw (abs_nonneg _)
+          (zero_le_one.trans (le_max_left _ _)))
+  let seg := fun n => segmentWeights (W s n) (W (s+1) n) l (τ n)
+  have hseg : WeightsNear seg F := near_segment (near s (by omega)) (near (s+1) le_rfl) l τ hτ
+  let X := fun n => slopeSamples φ ξ R s a l (z n) (τ n)
+  let Y := fun n => baseSamples φ ξ s a (signal ω n) (z n)
+  have hcoords (b : Fin ((s+1)+1)) : EdgeClose (fun n e => X n e b) (fun n e => Y n e b) := by
+    refine Fin.cases ?_ (fun u => ?_) b
+    · simpa only [X,Y,slopeSamples,baseSamples,Fin.cons_zero,seg,W,trained,baseTangent,jacField,
+        F,P,one_pow,one_mul] using jacClose seg hseg a
+    · simpa only [X,Y,slopeSamples,baseSamples,Fin.cons_succ,nt_history_at,baseTangent,jacField,
+        χ,signal,F,P,z,W,one_pow,one_mul] using sourceClose u.val (Nat.le_of_lt_succ u.isLt)
+          (near u.val u.isLt.le)
+  have hpos (b : ℕ) : Tendsto (err ω τ (b+1)) atTop (𝓝 0) := edgeClose_norm_power X Y hcoords l b
+  refine ⟨?_,hpos 1⟩
+  cases p with
+  | zero =>
+    obtain ⟨C,hC⟩ := hcount M
+    refine ⟨C,?_⟩
+    filter_upwards [hC,hM] with n hn hb
+    simpa only [err,pow_zero,D] using hn (signal ω n) hb
+  | succ p => exact ⟨1,((hpos p).eventually_lt_const zero_lt_one).mono fun _ h => h.le⟩
+
+#print axioms segment_sample_moments
 
 /-- A bounded second moment can multiply a vanishing RMS error in the normalized layer sum. -/
 private theorem layerSum_weighted_limit (l : Layer H) (w v : (n : ℕ) → Weights H d n)
