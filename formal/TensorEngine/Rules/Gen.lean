@@ -223,7 +223,7 @@ def depthReadDelta : Expr :=
 
 /-- `primitives.depth_read.GRADIENT` -/
 def depthReadGradient : Expr :=
-  (.cat (.sum (.sum (.sum (.maxOf (.each 0 (.item .input none))) (.term (.sumGains (.var .outputSize) (.lit "aligned")) 0 (some 1))) (.term (.sumGains depthReadSources (.lit "aligned")) 0 (some 1))) depthReadWeight) (.sum (.sum (.sum (.maxOf (.each 0 (.item .input none))) (.term (.sumGains (.var .outputSize) (.lit "independent")) 0 (some 1))) (.term (.sumGains depthReadSources (.lit "independent")) 0 (some 1))) depthReadWeight))
+  (.cat (.sum (.sum (.maxOf (.each 0 (.item .input none))) (.term (.sumGains (.var .outputSize) (.lit "aligned")) 0 (some 1))) depthReadWeight) (.sum (.sum (.maxOf (.each 0 (.item .input none))) (.term (.sumGains (.var .outputSize) (.lit "independent")) 0 (some 1))) depthReadWeight))
 
 /-- `primitives.grouped.MEMBERS` -/
 def groupedMembers : Expr :=
