@@ -101,7 +101,7 @@ def causalExp [Zero α] [Sub α] [Max α] [Scalar α] {T : Nat} (q : Fin T) (s :
 
 /-- Softmax over visible keys. A fully masked positive-length row is undefined. -/
 def softmaxOn {α : Type} [Zero α] [Add α] [Sub α] [Div α] [Max α]
-    [Scalar α] {n : ℕ} (v : Fin n → Bool) (s : Fin n → α) :
+    [Scalar α] {n : Nat} (v : Fin n → Bool) (s : Fin n → α) :
     Option (Fin n → α) :=
   match (List.finRange n).filter v with
   | [] => if n = 0 then some (fun _ => 0) else none
