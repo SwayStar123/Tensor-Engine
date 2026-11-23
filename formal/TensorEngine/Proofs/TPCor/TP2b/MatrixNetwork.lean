@@ -16,36 +16,36 @@ variable {d s e v M K b : ℕ} (N : Network d s e v M K)
 private theorem feature_shift {n : ℕ} (w : Parameters d e v M n → ℝ) (y : Input s d) (i : Fin n) (t : ℝ) :
     feature N (w + t • Pi.single (.inr (.inr (.inr i))) 1) y = feature N w y := by
   have h : bodyDraw N (w + t • Pi.single (.inr (.inr (.inr i))) 1) y = bodyDraw N w y := by
-    unfold bodyDraw
-    congr 1
-    · funext i' a
-      refine Fin.addCases (fun a => ?_) (fun a => ?_) a <;> simp [Training.hid, Pi.single_apply]
-    · funext j
-      simp [Pi.single_apply]
-  simp only [feature, h]
+    refine Prod.ext (funext fun i' => funext fun a => ?_) (funext fun j => ?_)
+    · refine Fin.addCases (fun a => ?_) (fun a => ?_) a <;> simp [bodyDraw, Training.hid, Pi.single_apply]
+    · simp [bodyDraw, Pi.single_apply]
+  unfold feature
+  rw [h]
 
 /-- The readout gradient is the normalized feature, whatever the body. -/
 theorem readout_gradient (hN : N.Regular) {n : ℕ} (w : Parameters d e v M n → ℝ) (y : Input s d) (i : Fin n) :
     NTK.gradient (output N) w y (.inr (.inr (.inr i))) = feature N w y i / Real.sqrt n := by
   classical
-  let p : Parameters d e v M n := .inr (.inr (.inr i))
-  have hl : HasDerivAt (fun t : ℝ => w + t • (Pi.single p 1 : Parameters d e v M n → ℝ)) (Pi.single p 1) 0 := by
-    simpa using ((hasDerivAt_id (0 : ℝ)).smul_const (Pi.single p 1 : Parameters d e v M n → ℝ)).const_add w
-  have hD : HasDerivAt (fun t : ℝ => output N (w + t • Pi.single p 1) y)
-      (fderiv ℝ (fun u => output N u y) w (Pi.single p 1)) 0 :=
-    ((output_differentiable N hN y) w).hasFDerivAt.comp_hasDerivAt_of_eq hl (by simp)
-  have hw (t : ℝ) (j : Fin n) : (w + t • Pi.single p 1) (.inr (.inr (.inr j))) =
+  let e : Parameters d e v M n → ℝ := Pi.single (.inr (.inr (.inr i))) 1
+  have hl : HasDerivAt (fun t : ℝ => w + t • e) e 0 := by
+    simpa using ((hasDerivAt_id (0 : ℝ)).smul_const e).const_add w
+  have hD : HasDerivAt (fun t : ℝ => output N (w + t • e) y) (fderiv ℝ (fun u => output N u y) w e) 0 :=
+    ((output_differentiable N hN y) w).hasFDerivAt.comp_hasDerivAt_of_eq 0 hl (by simp)
+  have hw (t : ℝ) (j : Fin n) : (w + t • e) (.inr (.inr (.inr j))) =
       w (.inr (.inr (.inr j))) + if j = i then t else 0 := by
-    by_cases hj : j = i <;> simp [p, hj, Pi.single_apply]
-  have hline (t : ℝ) : output N (w + t • Pi.single p 1) y =
-      output N w y + t * (feature N w y i / Real.sqrt n) := by
-    simp only [output, CLT.readout, feature_shift, hw, add_mul, Finset.sum_add_distrib, add_div, ite_mul,
-      zero_mul, Finset.sum_ite_eq, Finset.sum_ite_eq', Finset.mem_univ, if_true]
+    by_cases hj : j = i <;> simp [e, hj, Pi.single_apply]
+  have hline (t : ℝ) : output N (w + t • e) y = output N w y + t * (feature N w y i / Real.sqrt n) := by
+    have hf : feature N (w + t • e) y = feature N w y := feature_shift N w y i t
+    unfold output CLT.readout
+    rw [hf]
+    simp only [hw, add_mul, Finset.sum_add_distrib, add_div, ite_mul, zero_mul, Finset.sum_ite_eq',
+      Finset.mem_univ, if_true]
     ring
   have hA : HasDerivAt (fun t : ℝ => output N w y + t * (feature N w y i / Real.sqrt n))
       (1 * (feature N w y i / Real.sqrt n)) 0 :=
     ((hasDerivAt_id (0 : ℝ)).mul_const _).const_add _
   rw [one_mul] at hA
+  show fderiv ℝ (fun u => output N u y) w e = _
   exact hD.unique (by simpa only [hline] using hA)
 
 /-- The trained readout contributes the feature Gram to the diagonal NTK. -/
@@ -95,7 +95,7 @@ private theorem zero_gate {p q : ℕ} : RegularGate (fun (_ : Fin p → ℝ) (_ 
     positivity
   · show |fderiv ℝ (fun _ : Fin (p + q) → ℝ => (0 : ℝ)) u (Pi.single i 1) -
       fderiv ℝ (fun _ : Fin (p + q) → ℝ => (0 : ℝ)) u' (Pi.single i 1)| ≤ _
-    simp only [fderiv_const, Pi.zero_apply, ContinuousLinearMap.zero_apply, sub_self, abs_zero]
+    rw [(hasFDerivAt_const (0 : ℝ) u).fderiv, (hasFDerivAt_const (0 : ℝ) u').fderiv, sub_self, abs_zero]
     positivity
 
 private theorem square_gate {p q : ℕ} (f : (Fin p → ℝ) → (Fin q → ℝ) → ℝ) (c : Fin (p + q))
@@ -103,10 +103,10 @@ private theorem square_gate {p q : ℕ} (f : (Fin p → ℝ) → (Fin q → ℝ)
   have hD (z : Fin (p + q) → ℝ) : HasFDerivAt (fun z : Fin (p + q) → ℝ => 1 + z c ^ 2)
       ((2 • z c ^ (2 - 1)) • ContinuousLinearMap.proj c) z :=
     ((hasFDerivAt_apply (𝕜 := ℝ) c z).pow 2).const_add 1
-  have hJ : Limits.PseudoLipschitz (fun z : Fin (p + q) → ℝ => 1 + z c ^ 2) 1 1 := by
-    intro u u'
-    simpa only [add_sub_add_left_eq_sub, pow_two] using pseudoLipschitz_mul_coord c c u u'
-  refine ⟨?_, ⟨1, 1, by rw [hf]; exact hJ⟩, fun i => ⟨2, 0, ?_⟩⟩ <;> rw [hf]
+  have hm := Programs.PseudoLipschitz.mul' (pseudoLipschitz_coord c) (pseudoLipschitz_coord c)
+  have hJ : Limits.PseudoLipschitz (fun z : Fin (p + q) → ℝ => 1 + z c ^ 2) _ _ := fun u u' => by
+    simpa only [add_sub_add_left_eq_sub, pow_two] using hm u u'
+  refine ⟨?_, ⟨_, _, by rw [hf]; exact hJ⟩, fun i => ⟨2, 0, ?_⟩⟩ <;> rw [hf]
   · exact fun z => (hD z).differentiableAt
   · intro u u'
     show |fderiv ℝ (fun z : Fin (p + q) → ℝ => 1 + z c ^ 2) u (Pi.single i 1) -
