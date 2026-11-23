@@ -1068,8 +1068,10 @@ private abbrev CompiledTest (S : Schedule B) (t : ℕ) (X : ℝ → Observable H
     A.P.avg (fun row => row A.coord) (A.inputs η n b) z = X η n z
 
 open private MuSample RowField RowExpr RowExpr.congr RowExpr.sum RowExpr.mul RowExpr.input
-  RowExpr.scalar RowExpr.mat RowExpr.map RowExpr.activation matrixEdge compile_row_exprs
-  MuEdge MuEdge.layer MuEdge.atRow
+  RowExpr.scalar RowExpr.mat RowExpr.map RowExpr.activation RowExpr.swap RowExpr.column
+  RowExpr.mean RowExpr.sub RowExpr.probe MuSample.mk MuSample.n MuSample.pos MuSample.c MuSample.z
+  matrixEdge compile_row_exprs MuEdge MuEdge.layer MuEdge.atRow MuEdge.input MuEdge.middle
+  MuEdge.output
   from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 
 private structure TrainingDraw (H d B : ℕ) where
@@ -1084,7 +1086,7 @@ private abbrev TrainingField (H d B : ℕ) :=
 
 private def TrainingDraw.sample (w : TrainingDraw H d B) (s : Finset (TrainingScalar B)) :
     MuSample H d (Fintype.card s) :=
-  ⟨w.n, w.pos, fun j => ((Fintype.equivFin s).symm j).val.value w.η w.n w.b, w.z⟩
+  MuSample.mk w.n w.pos (fun j => ((Fintype.equivFin s).symm j).val.value w.η w.n w.b) w.z
 
 /-- Each row expression uses finitely many scalar inputs, even when the exponents are real. -/
 private def Register (ok : TrainingDraw H d B → Prop) (v : TrainingField H d B) : Prop :=
@@ -1116,13 +1118,13 @@ private theorem scalar (c : TrainingScalar B) :
   classical
   refine ⟨{c}, fun u hu => ?_⟩
   let j := Fintype.equivFin u ⟨c, hu (Finset.mem_singleton_self c)⟩
-  exact ⟨_, .scalar (Blocks.PLx.coord j), fun w _ _ _ => by simp [TrainingDraw.sample, j]⟩
+  exact ⟨_, RowExpr.scalar (Blocks.PLx.coord j), fun w _ _ _ => by simp [TrainingDraw.sample, j]⟩
 
 private theorem const (c : ℝ) : Register ok (fun _ _ _ => c) :=
-  ⟨∅, fun _ _ => ⟨_, .scalar (Blocks.PLx.const c), fun _ _ _ _ => rfl⟩⟩
+  ⟨∅, fun _ _ => ⟨_, RowExpr.scalar (Blocks.PLx.const c), fun _ _ _ _ => rfl⟩⟩
 
 private theorem input (j : Fin (d+1)) : Register ok (fun w i _ => w.z.1 i j) :=
-  ⟨∅, fun _ _ => ⟨_, .input j, fun _ _ _ _ => rfl⟩⟩
+  ⟨∅, fun _ _ => ⟨_, RowExpr.input j, fun _ _ _ _ => rfl⟩⟩
 
 private theorem congr {f g : TrainingField H d B} (hf : Register ok f)
     (he : ∀ w, ok w → ∀ i j, f w i j = g w i j) : Register ok g := by
@@ -1137,7 +1139,7 @@ private theorem map {r : ℕ} (F : Rows r → ℝ) (hF : Blocks.PLx F)
   obtain ⟨s, hs⟩ := family hv
   refine ⟨s, fun u hu => ?_⟩
   obtain ⟨f, hf, he⟩ := hs u hu
-  exact ⟨_, .map hF hf, fun w hw i j => congrArg F (funext (he w hw i j))⟩
+  exact ⟨_, RowExpr.map hF hf, fun w hw i j => congrArg F (funext (he w hw i j))⟩
 
 private theorem unary {f : ℝ → ℝ} (hf : Blocks.PLx (fun x : Rows 1 => f (x 0)))
     {v : TrainingField H d B} (hv : Register ok v) :
@@ -1175,21 +1177,21 @@ private theorem swap {x : TrainingField H d B} (hx : Register ok x) :
   obtain ⟨s, hs⟩ := hx
   refine ⟨s, fun u hu => ?_⟩
   obtain ⟨f, hf, he⟩ := hs u hu
-  exact ⟨_, .swap hf, fun w hw i j => he w hw j i⟩
+  exact ⟨_, RowExpr.swap hf, fun w hw i j => he w hw j i⟩
 
 private theorem column {x : TrainingField H d B} (hx : Register ok x) :
     Register ok (fun w _ j => x w j j) := by
   obtain ⟨s, hs⟩ := hx
   refine ⟨s, fun u hu => ?_⟩
   obtain ⟨f, hf, he⟩ := hs u hu
-  exact ⟨_, .column hf, fun w hw _ j => he w hw j j⟩
+  exact ⟨_, RowExpr.column hf, fun w hw _ j => he w hw j j⟩
 
 private theorem mean {x : TrainingField H d B} (hx : Register ok x) :
     Register ok (fun w i _ => (∑ j, x w i j) / w.n) := by
   obtain ⟨s, hs⟩ := hx
   refine ⟨s, fun u hu => ?_⟩
   obtain ⟨f, hf, he⟩ := hs u hu
-  exact ⟨_, .mean hf, fun w hw i _ => congrArg (fun m : ℝ => m / w.n)
+  exact ⟨_, RowExpr.mean hf, fun w hw i _ => congrArg (fun m : ℝ => m / w.n)
     (Finset.sum_congr rfl fun j _ => he w hw i j)⟩
 
 private theorem mat (k : Fin H) (tr : Bool) {x : TrainingField H d B} (hx : Register ok x) :
@@ -1198,7 +1200,7 @@ private theorem mat (k : Fin H) (tr : Bool) {x : TrainingField H d B} (hx : Regi
   obtain ⟨s, hs⟩ := hx
   refine ⟨s, fun u hu => ?_⟩
   obtain ⟨f, hf, he⟩ := hs u hu
-  exact ⟨_, .mat k tr hf, fun w hw i _ => Finset.sum_congr rfl fun j _ =>
+  exact ⟨_, RowExpr.mat k tr hf, fun w hw i _ => Finset.sum_congr rfl fun j _ =>
     congrArg (fun y => ((w.n : ℝ) ^ (-(1/2) : ℝ) *
       (matrixEdge k tr i j : Edge H d w.n).noise w.z) * y) (he w hw j j)⟩
 
@@ -1236,9 +1238,11 @@ private theorem segmentSlope_pl : Blocks.PLx (segmentSlope E.φ) := by
   change |(∫ t in (0 : ℝ)..1, deriv E.φ (A t v)) - (∫ t in (0 : ℝ)..1, deriv E.φ (A t w))| ≤ _
   rw [← intervalIntegral.integral_sub ((hcont v).intervalIntegrable 0 1)
     ((hcont w).intervalIntegrable 0 1)]
+  rw [← Real.norm_eq_abs]
   apply le_trans (intervalIntegral.norm_integral_le_of_norm_le_const (C :=
     |C| * (1 + ‖v‖ + ‖w‖)^m * ‖v-w‖) ?_) (by simp)
   intro t ht
+  rw [Real.norm_eq_abs]
   rw [Set.uIoc_of_le zero_le_one] at ht
   have ht' : t ∈ Set.Icc (0 : ℝ) 1 := ⟨ht.1.le, ht.2⟩
   have hd : |A t v - A t w| ≤ ‖v-w‖ := by
@@ -1256,7 +1260,7 @@ private theorem segmentSlope_pl : Blocks.PLx (segmentSlope E.φ) := by
   simp only [hn] at hb
   exact hb.trans (mul_le_mul
     (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
-      (add_le_add (add_le_add_left (hA t ht' v) 1) (hA t ht' w)) _) (abs_nonneg _))
+      (by linarith [hA t ht' v, hA t ht' w]) _) (abs_nonneg _))
     hd (abs_nonneg _) (by positivity))
 
 /-- Multiplying by the segment length gives the activation difference, including at length zero. -/
@@ -1265,7 +1269,10 @@ private theorem segmentSlope_step (x y : ℝ) :
   let A (t : ℝ) := (1-t)*x + t*y
   have hA (t : ℝ) : HasDerivAt A (y-x) t := by
     convert (((hasDerivAt_const t (1 : ℝ)).sub (hasDerivAt_id t)).mul_const x).add
-      ((hasDerivAt_id t).mul_const y) using 1 <;> simp [A] <;> ring
+      ((hasDerivAt_id t).mul_const y) using 1
+    · funext s
+      simp [A]
+    · ring
   have hd (t : ℝ) := (E.activation.diff (A t)).hasDerivAt.comp t (hA t)
   have hc : Continuous (fun t => deriv E.φ (A t) * (y-x)) :=
     (E.continuous_slope.comp (by
@@ -1295,7 +1302,10 @@ private theorem initial_matrix_eq (hi : p.InitStable) {n : ℕ} (z : Draw H d n)
     initial p z (matrixEdge k tr i j) =
       (n : ℝ)^(-(1/2) : ℝ) * (matrixEdge k tr i j : Edge H d n).noise z := by
   have h : p.a k.succ.castSucc + p.b k.succ.castSucc = 1/2 := by simpa using hi.1 k.succ
-  cases tr <;> simp [matrixEdge, initial, Edge.layer, h]
+  have h2 : -p.b k.castSucc.succ + -p.a k.castSucc.succ = -(1/2) := by
+    simp only [Fin.succ_castSucc]
+    linarith
+  cases tr <;> simp [matrixEdge, initial, Edge.layer, h2]
 
 /-- The factor of width in a square update is supplied by its copied-row average. -/
 private theorem change_action {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B}
@@ -1307,8 +1317,8 @@ private theorem change_action {ok : TrainingDraw H d B → Prop} {W : DrawWeight
   have hU : Register ok (fun w i j => (w.n : ℝ)^(p.a l + p.c l) *
       (W w (matrixEdge k tr i j) - initial p w.z (matrixEdge k tr i j))) := by
     cases tr with
-    | false => exact hW (.middle k)
-    | true => exact (hW (.middle k)).swap
+    | false => exact hW (MuEdge.middle k)
+    | true => exact (hW (MuEdge.middle k)).swap
   apply ((Register.power (sub_nonpos.mpr hq)).mul ((hU.mul hx.column).mean)).congr
   intro w _ i _
   have hn : (0 : ℝ) < w.n := Nat.cast_pos.mpr w.pos
@@ -1328,14 +1338,15 @@ private theorem change_action {ok : TrainingDraw H d B → Prop} {W : DrawWeight
 private theorem input_change {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B}
     (hW : StoredChanges p ok W) (b : Fin d) (q : ℝ) (hq : q ≤ p.radius 0) :
     Register ok (fun w i _ => (w.n : ℝ)^q * (W w (.input i b) - initial p w.z (.input i b))) := by
-  apply ((Register.power (sub_nonpos.mpr hq)).mul (hW (.input b))).congr
+  apply ((Register.power (sub_nonpos.mpr hq)).mul (hW (MuEdge.input b))).congr
   intro w _ i _
   change (w.n : ℝ)^(q-p.radius 0) * ((w.n : ℝ)^(p.a 0 + p.c 0) * _) = _
   rw [← mul_assoc, ← Real.rpow_add (Nat.cast_pos.mpr w.pos)]
   have he : q - p.radius 0 + (p.a 0+p.c 0) = q := by
-    simp only [AbcdParam.radius, Fin.val_zero, if_pos rfl, sub_zero]
+    simp only [AbcdParam.radius, Fin.val_zero, if_true]
     ring
   rw [he]
+  rfl
 
 /-- Canonical forward weights and normalized weight changes produce both ordinary feature rows. -/
 private theorem forward_registers (hi : p.InitStable) (hb : p.TrainBounds)
@@ -1423,6 +1434,7 @@ private theorem increment_register (hi : p.InitStable) (hb : p.TrainBounds)
     intro j _
     rw [← initial_matrix_eq p hi w.z l false i j]
     change _ + (w.n : ℝ)^q * (W w (.middle l i j) - initial p w.z (.middle l i j)) * _ = _
+    rw [show matrixEdge l false i j = Edge.middle l i j from rfl]
     ring
 
 /-- Backpropagation uses the same matrix draw, with the copied indices transposed in its update. -/
@@ -1434,7 +1446,7 @@ private theorem upstream_register (hi : p.InitStable) (hb : p.TrainBounds)
   induction k with
   | zero =>
     have he : p.b o - p.c o ≤ 0 := sub_nonpos.mpr hb.2.2
-    apply ((Register.input (Fin.last d)).add ((Register.power he).mul (hW .output))).congr
+    apply ((Register.input (Fin.last d)).add ((Register.power he).mul (hW MuEdge.output))).congr
     intro w _ i _
     have hn : (0 : ℝ) < w.n := Nat.cast_pos.mpr w.pos
     have h1 : (w.n : ℝ)^(p.b o-p.c o) * (w.n : ℝ)^(p.a o+p.c o) = (w.n : ℝ)^p.outInit := by
@@ -1503,7 +1515,7 @@ private theorem signal_register (hi : p.InitStable) (hb : p.TrainBounds)
         _ = _ := by
           simp only [logits, Ops.linear_apply, mul_one, Finset.mul_sum]
           exact Finset.sum_congr rfl fun j _ => (mul_assoc _ _ _).symm
-    have hstep := ((hW .output).mul (Register.unary E.activation.pl hpre)).column.mean
+    have hstep := ((hW MuEdge.output).mul (Register.unary E.activation.pl hpre)).column.mean
     have hdx := E.increment_register p hi hb hW b p.r H le_rfl
       (fun j _ => Finset.inf'_le _ (Finset.mem_univ j)) true
     have htrans := (hnoise.mul hdx).column.mean
@@ -1555,12 +1567,13 @@ private theorem gradient_register (hi : p.InitStable) (hg : p.InitFaithful) (hb 
     apply (Register.sum fun a => (err a).mul ((sens 0 a).mul (Register.const (E.data a b)))).congr
     intro w _ i j
     simp only [optimizerInput, MuEdge.atRow, Edge.layer, jacobian, Finset.mul_sum,
-      show p.d 0 - p.a 0 = p.outInit from he 0, routine, W]
+      show p.d 0 - p.a 0 = p.outInit from he 0, routine, W, Fin.val_zero]
     exact Finset.sum_congr rfl fun a _ => by ring
   | middle k =>
     apply (Register.sum fun a => (err a).mul ((sens k.succ a).mul (x k.castSucc a).column)).congr
     intro w _ i j
-    simp only [optimizerInput, MuEdge.atRow, Edge.layer, jacobian, he, Finset.mul_sum, routine, W]
+    simp only [optimizerInput, MuEdge.atRow, Edge.layer, jacobian, he, Finset.mul_sum, routine, W,
+      Fin.val_succ, Fin.val_castSucc, add_comm 1]
     exact Finset.sum_congr rfl fun a _ => by ring
   | output =>
     apply (Register.sum fun a => (err a).mul (x (Fin.last H) a)).congr
@@ -1637,7 +1650,10 @@ private theorem compile_training_fields {ι : Type} [Fintype ι]
   apply congrArg (fun x : ℝ => x / w.n)
   apply Finset.sum_congr rfl
   intro i _
-  simpa only [he w hw] using (hP (w.sample s) i).2
+  have he' (i j : Fin w.n) (a : ι) : f a (w.sample s) i j = v a w i j := he w hw i j a
+  refine (hP (w.sample s) i).2.trans ?_
+  change (∑ j : Fin w.n, F (fun a => f a (w.sample s) i i) fun a => f a (w.sample s) j j) / (w.n : ℝ) = _
+  simp only [he']
 
 /-- A copied row contracts the low-rank updates in either orientation on the original matrix draw. -/
 private theorem normalized_history_registers (hi : p.InitStable) (hg : p.InitFaithful)
@@ -1666,9 +1682,9 @@ private theorem normalized_history_registers (hi : p.InitStable) (hg : p.InitFai
     | increment post l a =>
       exact E.increment_register p hi hb hW a (e l) l.val (Nat.le_of_lt_succ l.isLt) (hle l) post
     | noise => exact Register.input (Fin.last d)
-    | outputStep => exact hW .output
-    | inputGradient j => exact E.gradient_register p hi hg hb S t t le_rfl hW (.input j)
-    | outputGradient => exact E.gradient_register p hi hg hb S t t le_rfl hW .output
+    | outputStep => exact hW MuEdge.output
+    | inputGradient j => exact E.gradient_register p hi hg hb S t t le_rfl hW (MuEdge.input j)
+    | outputGradient => exact E.gradient_register p hi hg hb S t t le_rfl hW MuEdge.output
     | middleFactor k a =>
       have hu := E.upstream_register p hi hb hW a (H-(k.val+1)) (Nat.sub_le _ _)
       have hd := Register.unary E.activation.derivative
@@ -2092,7 +2108,7 @@ private theorem cutoff_kernel {X Y : Type*} [NormedAddCommGroup X] [NormedAddCom
           exact mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hw q) (abs_nonneg L))
             (hdec _ (hR i) x y) (norm_nonneg _) (by positivity)
         _ = (|L| * 3^q) * ‖x-y‖ * R i ^ ((m+1)*q+m) := by
-          rw [pow_add, pow_mul, mul_pow]
+          rw [mul_pow, ← pow_mul, pow_add (R i) ((m+1)*q) m]
           ring
         _ ≤ C * ‖x-y‖ * R i ^ e := by
           exact mul_le_mul (mul_le_mul_of_nonneg_right (le_add_of_nonneg_right (mul_nonneg (by norm_num) hD))
@@ -2100,8 +2116,12 @@ private theorem cutoff_kernel {X Y : Type*} [NormedAddCommGroup X] [NormedAddCom
     · simpa only [abs_sub_comm (v j y), norm_sub_rev y x] using across j i h y x hj hi
   obtain ⟨g,hg,heq⟩ := hon.extend_real
   refine ⟨g, ⟨C, fun x y => ?_⟩, ?_⟩
-  · simpa only [Real.dist_eq, dist_eq_norm, pow_zero, mul_one] using hg.dist_le_mul x y
-  · intro i x ht hx
+  · have h := hg.dist_le_mul x y
+    rw [Real.dist_eq, dist_eq_norm] at h
+    refine h.trans_eq ?_
+    simp only [pow_zero, mul_one]
+    rfl
+  · intro i x R' ht hx
     have hi : valid x i := ⟨ht,hx⟩
     exact (heq (show x ∈ s from ⟨i,hi⟩)).symm.trans (congrArg (fun j => v j x) (index x hi))
 
@@ -2123,7 +2143,9 @@ private theorem unpackSlots_bound {J k r m : ℕ} (w : ℕ → ℕ) (hm : 1 ≤ 
   have proj (i : Fin (k+k)) : R ^ (Fin.addCases (fun j : Fin k => w j.val)
       (fun j : Fin k => w j.val) i) ≤ R^m := by
     apply pow_le_pow_right₀ hR
-    refine Fin.addCases (fun j => ?_) (fun j => ?_) i <;> simpa using hw j j.isLt
+    refine Fin.addCases (fun j => ?_) (fun j => ?_) i
+    · simpa only [Fin.addCases_left] using hw j j.isLt
+    · simpa only [Fin.addCases_right] using hw j j.isLt
   have row (u v : Rows (k+k)) (h : ‖u-v‖ ≤ dxy) :
       ‖unpackRow w R u - unpackRow w R v‖ ≤ R^m * dxy := by
     apply (pi_norm_le_iff_of_nonneg (mul_nonneg (pow_nonneg h₀ _) (norm_nonneg (x-y)))).2
@@ -2199,9 +2221,10 @@ private theorem cutoffProgram_exists {M V J : ℕ} (P : PrimitiveProgram M V J) 
   choose g hg hs using ker
   refine ⟨⟨w, fun c k x y => g k (c,x,y), fun k => ⟨(hg k).choose,0,(hg k).choose_spec⟩,
     fun k v hv => if_pos ⟨v,hv⟩, ?_⟩⟩
-  intro k hk j x ht hx
+  intro k hk j x R' ht hx
   have hw : w k = (cap k+1)*(q k+1)+2 := if_neg (fun ⟨v,hv⟩ => hk v hv)
-  rw [hs k j x ht hx, hw]
+  have hR' : R' = (j : ℝ)+1 := rfl
+  rw [hs k j x ht hx, hw, hR']
   have hpos : 0 < (j : ℝ)+1 := by positivity
   field_simp [ne_of_gt hpos]
 
@@ -2211,10 +2234,10 @@ private theorem prefixRow_le {n a b : ℕ} {r : ℕ → ℕ} (ψ : Programs.Oute
     ‖Programs.Outer.row r ψ G b hb i‖ ≤ ‖Programs.Outer.row r ψ G a le_rfl i‖ := by
   apply (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2
   intro j
-  apply Fin.addCases (fun t => ?_) (fun t => ?_) j
-  · simpa only [Programs.Outer.row, Fin.append_left] using
+  refine Fin.addCases (fun t => ?_) (fun t => ?_) j
+  · simpa only [Programs.Outer.row, Fin.append_left, Fin.castLE_castLE, Fin.val_castLE] using
       norm_le_pi_norm (Programs.Outer.row r ψ G a le_rfl i) ((Fin.castLE hb t).castAdd a)
-  · simpa only [Programs.Outer.row, Fin.append_right] using
+  · simpa only [Programs.Outer.row, Fin.append_right, Fin.castLE_castLE, Fin.val_castLE] using
       norm_le_pi_norm (Programs.Outer.row r ψ G a le_rfl i) (Fin.natAdd a (Fin.castLE hb t))
 
 /-- Multiplying a cutoff register by its stored power recovers the original outer sum. -/
@@ -2237,10 +2260,12 @@ private theorem CutoffProgram.register_eq {M V J n a : ℕ} {P : PrimitiveProgra
     let Y := Programs.Outer.row P.order (A.program.lineKernel c) G' b hb
     have hrow (i : Fin n) : X i = unpackRow A.w R (Y i) := by
       funext h
-      apply Fin.addCases (fun u => ?_) (fun u => ?_) h
-      · simpa only [X, Y, Programs.Outer.row, Fin.append_left, unpackRow, Fin.addCases_left] using
+      refine Fin.addCases (fun u => ?_) (fun u => ?_) h
+      · simpa only [X, Y, R, Programs.Outer.row, Fin.append_left, unpackRow, Fin.addCases_left,
+          Fin.val_castLE] using
           hG i (Fin.castLE hb u)
-      · simpa only [X, Y, Programs.Outer.row, Fin.append_right, unpackRow, Fin.addCases_right] using
+      · simpa only [X, Y, R, Programs.Outer.row, Fin.append_right, unpackRow, Fin.addCases_right,
+          Fin.val_castLE] using
           ih u u.isLt (u.isLt.le.trans hb) i
     have hterm (β : Fin (P.order b) → Fin n) :
         P.lineKernel s b (X i) (fun t => X (β t)) =
@@ -2271,10 +2296,12 @@ private theorem CutoffProgram.register_eq {M V J n a : ℕ} {P : PrimitiveProgra
         rw [hl₁, hl₂]
         simp only [hrow]
         exact he.symm
-    rw [Programs.Outer.reg_of_le _ _ G hb, Programs.Outer.reg_of_le _ _ G' hb]
-    change (∑ β, P.lineKernel s b (X i) (fun t => X (β t))) / _ = _
+    rw [Programs.Outer.reg_of_le P.order (P.lineKernel s) G hb,
+      Programs.Outer.reg_of_le P.order (A.program.lineKernel c) G' hb]
+    change (∑ β : Fin (P.order b) → Fin n, P.lineKernel s b (X i) (fun t => X (β t))) / _ = _
     simp_rw [hterm]
     rw [← Finset.mul_sum, mul_div_assoc]
+    rfl
 
 /-- Both orientations of MatMul preserve the register scaling. -/
 private theorem CutoffProgram.rows_eq {M V J n : ℕ} {P : PrimitiveProgram M V J}
@@ -2297,7 +2324,7 @@ private theorem CutoffProgram.rows_eq {M V J n : ℕ} {P : PrimitiveProgram M V 
       have hr := A.register_eq j c ct hc (G k) (G' k) hprev (hbnd k hk') k le_rfl
       intro i b
       rcases Fin.eq_castSucc_or_eq_last b with ⟨u,rfl⟩ | rfl
-      · simpa only [G, G', PrimitiveProgram.gvars, Fin.snoc_castSucc] using hprev i u
+      · simpa only [G, G', PrimitiveProgram.gvars, Fin.snoc_castSucc, Fin.val_castSucc] using hprev i u
       · cases hs : P.step k with
         | register => simp [G,G', PrimitiveProgram.gvars, CutoffProgram.program, hs]
         | input v => simp [G,G', PrimitiveProgram.gvars, CutoffProgram.program, hs, A.input k v hs]
@@ -2309,15 +2336,16 @@ private theorem CutoffProgram.rows_eq {M V J n : ℕ} {P : PrimitiveProgram M V 
           cases tr <;>
             simp only [G, G', PrimitiveProgram.gvars, CutoffProgram.program, hs, Bool.false_eq_true,
               if_false, if_true, Fin.snoc_last, Ops.linear_apply, Ops.linearT_apply] <;>
-            apply sum_scale <;> intro b <;> rw [hr b] <;> ring
+            apply sum_scale <;> intro b <;> rw [hr b] <;>
+            simp only [G', CutoffProgram.program, R] <;> ring
   have hG := cols K le_rfl
   have hreg := A.register_eq j c ct hc (G K) (G' K) hG (hbnd K le_rfl)
   funext b
-  apply Fin.addCases (fun u => ?_) (fun u => ?_) b
-  · simpa only [PrimitiveProgram.rows, Programs.Outer.row, Fin.append_left, unpackRow, Fin.addCases_left]
-      using hG i u
-  · simpa only [PrimitiveProgram.rows, Programs.Outer.row, Fin.append_right, unpackRow, Fin.addCases_right]
-      using hreg u u.isLt.le i
+  refine Fin.addCases (fun u => ?_) (fun u => ?_) b
+  · simpa only [G, G', R, s, PrimitiveProgram.rows, Programs.Outer.row, Fin.append_left, unpackRow,
+      Fin.addCases_left, Fin.val_castLE] using hG i (Fin.castLE le_rfl u)
+  · simpa only [G, G', R, s, CutoffProgram.program, PrimitiveProgram.rows, Programs.Outer.row,
+      Fin.append_right, unpackRow, Fin.addCases_right, Fin.val_castLE] using hreg u u.isLt.le i
 
 /-- A high empirical moment bounds the largest row of an execution with convergent inputs. -/
 private theorem cutoff_row_bound {J : ℕ} (P : PrimitiveProgram H (d+1) J) (k : ℕ)
@@ -2368,7 +2396,7 @@ private theorem gaussian_baseline_program_tail (hi : p.InitStable) (ho : p.outIn
     dsimp only [R]
     linarith [Nat.cast_nonneg (α := ℝ) (j n)]
   have hRp (n) : 0 < R n := zero_lt_one.trans_le (hR₁ n)
-  have hlow (n) : (n : ℝ)^a ≤ R n := (Nat.le_ceil _).trans (le_add_of_nonneg_right zero_le_one)
+  have hlow (n : ℕ) : (n : ℝ)^a ≤ R n := (Nat.le_ceil _).trans (le_add_of_nonneg_right zero_le_one)
   let s (n : ℕ) (z : Draw H d n) := A.inputs η n (E.externalBaseline p z)
   let c (n : ℕ) (z : Draw H d n) : Rows (A.J+1) := Fin.cons (R n)⁻¹ (fun h => s n z h / R n)
   have hsm (n) : Measurable (s n) := by
@@ -2394,7 +2422,7 @@ private theorem gaussian_baseline_program_tail (hi : p.InitStable) (ho : p.outIn
     filter_upwards [E.initial_logit_subpower p hi S hb] with z hz
     apply tendsto_pi_nhds.2
     intro h
-    apply Fin.cases ?_ (fun u => ?_) h
+    refine Fin.cases ?_ (fun u => ?_) h
     · change Tendsto (fun n => (R n)⁻¹) atTop (𝓝 0)
       exact tendsto_inv_atTop_zero.comp (tendsto_atTop_mono hlow hrpow)
     · change Tendsto (fun n => s n (z n) u / R n) atTop (𝓝 0)
@@ -2445,7 +2473,8 @@ private theorem gaussian_baseline_program_tail (hi : p.InitStable) (ho : p.outIn
       (hbnd A.K le_rfl i))
   have hupper : R n ≤ (n : ℝ)^(a*2) := by
     have hceil := Nat.ceil_lt_add_one (Real.rpow_nonneg hpos.le a)
-    have hsq := mul_nonneg (sub_nonneg.mpr hlarge) (by positivity : 0 ≤ (n : ℝ)^a+1)
+    have hlarge' : (2 : ℝ) ≤ (n : ℝ)^a := hlarge
+    have hsq := mul_nonneg (sub_nonneg.mpr hlarge') (by positivity : 0 ≤ (n : ℝ)^a+1)
     dsimp [R,j]
     rw [Real.rpow_mul hpos.le, Real.rpow_two]
     nlinarith
@@ -2975,9 +3004,9 @@ private theorem initialField_eq (hi : p.InitStable) {q : AbcdParam (H+1)} (hq : 
 private theorem initial_field_program (hi : p.InitStable) :
     ∃ (P : PrimitiveProgram H (d+1) 0) (K : ℕ) (loc : BPIndex H B → Fin (K+K)),
       ∀ n, 0 < n → ∀ z (i : Fin n) j, P.rows K 0 z i (loc j) = E.initialField p j z i := by
-  let v (j : BPIndex H B) : RowField H d 0 := fun w i _ => E.initialField p j w.z i
+  let v (j : BPIndex H B) : RowField H d 0 := fun w i _ => E.initialField p j (MuSample.z w) i
   have pre (k : ℕ) (hk : k ≤ H) (a : Fin B) :
-      RowExpr (fun (w : MuSample H d 0) i _ => preact E.φ E.data (initial p w.z) k a i) := by
+      RowExpr (fun (w : MuSample H d 0) i _ => preact E.φ E.data (initial p (MuSample.z w)) k a i) := by
     induction k with
     | zero =>
       apply RowExpr.congr (RowExpr.sum fun b : Fin d =>
@@ -2991,27 +3020,27 @@ private theorem initial_field_program (hi : p.InitStable) :
       intro w i _
       simp only [preact, dif_pos (show k < H from hk), Ops.linear_apply, mul_one]
       exact Finset.sum_congr rfl fun j _ =>
-        congrArg (· * _) (initial_matrix_eq p hi w.z l false i j).symm
+        congrArg (· * _) (initial_matrix_eq p hi (MuSample.z w) l false i j).symm
   have up (r : ℕ) (hr : r ≤ H) (a : Fin B) :
-      RowExpr (fun (w : MuSample H d 0) i _ => (w.n : ℝ)^p.outInit *
-        upstream E.φ E.data (initial p w.z) r a i) := by
+      RowExpr (fun (w : MuSample H d 0) i _ => ((MuSample.n w) : ℝ)^p.outInit *
+        upstream E.φ E.data (initial p (MuSample.z w)) r a i) := by
     induction r with
     | zero =>
       apply RowExpr.congr (RowExpr.input (Fin.last d))
       intro w i _
-      change _ = (w.n : ℝ)^p.outInit * ((w.n : ℝ)^(-p.outInit) * w.z.1 i (Fin.last d))
-      rw [← mul_assoc, ← Real.rpow_add (Nat.cast_pos.mpr w.pos), add_neg_cancel, Real.rpow_zero, one_mul]
+      change _ = ((MuSample.n w) : ℝ)^p.outInit * (((MuSample.n w) : ℝ)^(-p.outInit) * (MuSample.z w).1 i (Fin.last d))
+      rw [← mul_assoc, ← Real.rpow_add (Nat.cast_pos.mpr (MuSample.pos w)), add_neg_cancel, Real.rpow_zero, one_mul]
     | succ r ih =>
       let l : Fin H := ⟨H-1-r, by omega⟩
       have hd := RowExpr.map E.activation.derivative (v := fun _ =>
-        fun (w : MuSample H d 0) i _ => preact E.φ E.data (initial p w.z) (H-r) a i)
+        fun (w : MuSample H d 0) i _ => preact E.φ E.data (initial p (MuSample.z w)) (H-r) a i)
         (fun _ => pre (H-r) (Nat.sub_le _ _) a)
       apply RowExpr.congr (RowExpr.mat l true (RowExpr.mul (ih (by omega)) hd))
       intro w i _
       simp only [upstream, dif_pos (show r < H from hr), Ops.linearT_apply, mul_one, Finset.mul_sum]
       apply Finset.sum_congr rfl
       intro j _
-      rw [← initial_matrix_eq p hi w.z l true i j]
+      rw [← initial_matrix_eq p hi (MuSample.z w) l true i j]
       simp only [l, matrixEdge, if_true]
       ring
   have hv (j : BPIndex H B) : RowExpr (v j) := by
@@ -3019,13 +3048,13 @@ private theorem initial_field_program (hi : p.InitStable) :
     · exact pre k.val (Nat.le_of_lt_succ k.isLt) b.2
     · exact up r.val (Nat.le_of_lt_succ r.isLt) b.2
   obtain ⟨P,K,loc,_,h⟩ := compile_row_exprs v hv (fun _ _ => 0) (fun _ _ _ _ => Blocks.PLx.const 0)
-  exact ⟨P,K,loc,fun n hn z i => (h ⟨n,hn,0,z⟩ i).1⟩
+  exact ⟨P,K,loc,fun n hn z i => (h (MuSample.mk n hn 0 z) i).1⟩
 
 /-- The same test has a given-space readout limit and the BP Gaussian probability limit. -/
 private theorem initial_field_ae (hi : p.InitStable) (S : Schedule B)
     (F : Rows (Fintype.card (BPIndex H B)) → ℝ) (hF : Blocks.PLx F) :
     let idx := (Fintype.equivFin (BPIndex H B)).symm
-    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n =>
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n : ℕ =>
       (∑ i, F (fun c => E.initialField p (idx c) (z n) i)) / n) atTop
       (𝓝 (∫ y, F (fun c => E.initialGaussian (idx c) y) ∂Programs.stdPi _)) := by
   classical
@@ -3079,7 +3108,7 @@ private theorem initial_field_ae (hi : p.InitStable) (S : Schedule B)
 /-- Project one forward register and one ungated reverse register onto their product Gaussian law. -/
 private theorem initial_pair_ae (hi : p.InitStable) (a : Fin B) (k r : Fin (H+1))
     (F : Rows 2 → ℝ) (hF : Blocks.PLx F) :
-    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n =>
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n : ℕ =>
       (∑ i, F ![preact E.φ E.data (initial p (z n)) k.val a i,
         (n : ℝ)^p.outInit * upstream E.φ E.data (initial p (z n)) r.val a i]) / n) atTop
       (𝓝 (∫ xy, F ![xy.1 (0,a), xy.2 (0,a)] ∂(NT.preLaw 0 E.φ E.data 1 k.val).prod
@@ -3196,8 +3225,8 @@ private theorem initial_gate_ae (hi : p.InitStable) (a : Fin B) (l : Fin (H+1)) 
   have he : (∫ xy, g ![xy.1 b,xy.2 b] ∂μ) =
       NT.second (NT.backLaw H 0 E.φ E.data 1 r.val) b b := by
     change _ = ∫ v, v b * v b ∂NT.backLaw H 0 E.φ E.data 1 r.val
-    rw [← hmap, integral_map hm.aemeasurable ((measurable_pi_apply b).mul
-      (measurable_pi_apply b)).aestronglyMeasurable]
+    have hsq : Measurable (fun v : NT.SiteValues 0 B => v b * v b) := by fun_prop
+    rw [← hmap, integral_map hm.aemeasurable hsq.aestronglyMeasurable]
     exact integral_congr_ae (ae_of_all _ fun xy => pow_two (gate xy b))
   have hp := E.initial_pair_ae p hi a l r g hg
   change ∀ᵐ z ∂widthLaw H d, Tendsto _ atTop (𝓝 (NT.second (NT.backLaw H 0 E.φ E.data 1 r.val) b b))
@@ -3208,7 +3237,7 @@ private theorem initial_gate_ae (hi : p.InitStable) (a : Fin B) (l : Fin (H+1)) 
     (Finset.sum_congr rfl fun i _ => by
       change (deriv E.φ _ * ((n : ℝ)^p.outInit * upstream E.φ E.data _ r.val a i))^2 =
         ((n : ℝ)^p.outInit * (upstream E.φ E.data _ (H-l.val) a i * deriv E.φ _))^2
-      dsimp only [r]
+      dsimp only [r, Matrix.cons_val_zero]
       ring)
 
 /-- The BP gate law has finite coordinate second moments, also for a singular covariance. -/
@@ -3275,9 +3304,9 @@ private theorem initial_upstream_centered (hi : p.InitStable) (a : Fin B) (k : �
     have he := integral_prod_mul (μ := μ) (ν := ν)
       (fun x : NT.SiteValues 0 B => G (x b)) (fun _ => (1 : ℝ))
     have he' : (∫ z, G (z.1 b) ∂μ.prod ν) = m := by simpa [m] using he
-    change ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => (∑ i, h n (z n) i) / n) atTop
-      (𝓝 (∫ z, G (z.1 b) ∂μ.prod ν)) at hp
-    rwa [he'] at hp
+    rw [← he']
+    simp only [Matrix.cons_val_zero] at hp
+    exact hp
   have hpair : ∀ᵐ z ∂widthLaw H d, Tendsto (fun n =>
       (∑ i, h n (z n) i * (u n (z n) i)^2) / n) atTop (𝓝 (m * K b b)) := by
     have hp := E.initial_pair_ae p hi a l rev _ hGsq
@@ -3286,10 +3315,9 @@ private theorem initial_upstream_centered (hi : p.InitStable) (a : Fin B) (k : �
       (fun x : NT.SiteValues 0 B => G (x b)) (fun y => y b ^ 2)
     rw [hv] at he
     change (∫ z, G (z.1 b) * z.2 b ^ 2 ∂μ.prod ν) = m * K b b at he
-    change ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => (∑ i, h n (z n) i *
-      ((n : ℝ)^p.outInit * upstream E.φ E.data (initial p (z n)) rev.val a i)^2) / n) atTop
-      (𝓝 (∫ z, G (z.1 b) * z.2 b ^ 2 ∂μ.prod ν)) at hp
-    rwa [he,hr] at hp
+    rw [← he]
+    simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.head_cons, hr] at hp
+    exact hp
   filter_upwards [hpair,hmean,E.initial_gate_ae p hi a next] with z hp hm hg
   have hzero := hp.sub (hm.mul hg)
   change Tendsto _ atTop (𝓝 (m * K b b - m * K b b)) at hzero
@@ -3971,7 +3999,10 @@ private theorem probeSlope_spec (u v : ℝ) :
   let x (s : ℝ) := (1-s)*u + s*v
   have dx (s : ℝ) : HasDerivAt x (v-u) s := by
     convert (((hasDerivAt_const s (1 : ℝ)).sub (hasDerivAt_id s)).mul_const u).add
-      ((hasDerivAt_id s).mul_const v) using 1 <;> simp [x] <;> ring
+      ((hasDerivAt_id s).mul_const v) using 1
+    · funext t
+      simp [x]
+    · ring
   obtain ⟨_, _, h⟩ := E.activation.derivative
   have hd : Continuous (deriv E.φ) := h.continuous.comp
     (show Continuous (fun t : ℝ => fun _ : Fin 1 => t) by fun_prop)
@@ -4029,7 +4060,7 @@ private theorem probeSlope_pl : Blocks.PLx (fun z : Rows 2 => probeSlope E.φ (z
     rw [hdiff] at hb
     exact hb.trans (mul_le_mul
       (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
-        (add_le_add (add_le_add_left (hm s ht z) 1) (hm s ht w)) k) (abs_nonneg L))
+        (by linarith [hm s ht z, hm s ht w]) k) (abs_nonneg L))
       (hm s ht (z-w)) (abs_nonneg _) (by positivity))
   simpa only [Real.norm_eq_abs, sub_zero, abs_one, mul_one] using
     intervalIntegral.norm_integral_le_of_norm_le_const hbound
@@ -4077,8 +4108,11 @@ private theorem probeTail_spec {n : ℕ} (U V : Weights H d n) (a : Fin B) (k : 
     intro i
     by_cases h : k+r < H
     · have hprev := ih (fun l h₁ h₂ => hmat l h₁ (by omega))
-      have hw := hmat ⟨k+r,h⟩ (by omega) (by omega)
-      simp only [Nat.add_succ, preact, probeTail, dif_pos h, Ops.linear_apply, mul_one, hw,
+      have hw := hmat ⟨k+r,h⟩ (Nat.le_add_right k r) (by
+        change k + r < k + (r+1)
+        omega)
+      rw [← add_assoc]
+      simp only [preact, probeTail, dif_pos h, Ops.linear_apply, mul_one, hw,
         ← Finset.sum_sub_distrib, Finset.mul_sum]
       apply Finset.sum_congr rfl
       intro j _
@@ -4141,7 +4175,8 @@ private theorem probe_first_weight (a : Fin B) (η : ℝ) {n : ℕ} (z : Draw H 
         jacobian E.φ E.data (initial p z) a e) := by
     simp [optimizerInput, singleProbe, routine, ite_mul]
   simp only [weights, trained, history, Fin.snoc_last, sub_zero, one_mul, plain, div_one,
-    rawUpdate, hgrad, routine, singleProbe]
+    rawUpdate, hgrad]
+  rfl
 
 /-- The input displacement retains the signed coordinates of the original example. -/
 private theorem probe_input_step (hg : p.InitFaithful) (a b : Fin B) (η : ℝ) {n : ℕ}
@@ -4164,7 +4199,7 @@ private def probeSeed (a c : Fin B) (η : ℝ) {n : ℕ} (z : Draw H d n) : ℕ 
   | 0 => fun i => ∑ b, -E.Q 0 0 (fun _ => -(((n : ℝ)^p.outInit *
       sensitivity E.φ E.data (initial p z) 0 a i) * E.data a b)) * E.data c b
   | k+1 => if hk : k < H then fun i =>
-      (∑ b, let e : Edge H d n := .middle ⟨k,hk⟩ i b
+      (∑ b, let e : Edge H d n := .middle ⟨k,hk⟩ i b;
             -E.Q e.layer 0 (fun _ => -((n : ℝ)^(p.d e.layer - p.a e.layer) *
               jacobian E.φ E.data (initial p z) a e)) *
                 E.φ (preact E.φ E.data (E.weights p (singleProbe a η) 1 z) k c b)) / n
@@ -4228,8 +4263,10 @@ private theorem frozenProbe_register (a : Fin B) (j : Layer H) :
   let χ : Fin 1 → Rows B := fun _ b => if b = a then -1 else 0
   have hf := (NT.response_tests (E.routine S) j 0 (hs.optimizer j 0) χ).1 ((0,a) : NT.Site 0 B)
   obtain ⟨C,hC⟩ := NT.jacobian_readout E.φ E.data (E.routine S) hs 1 j _ hf
-  let D : Readout H d := { C with test := fun w => -C.test w,
-    regular := by simpa only [neg_one_mul] using C.regular.const_mul (-1) }
+  let D : Readout H d :=
+    { C with
+      test := fun w => -C.test w
+      regular := by simpa only [neg_one_mul] using C.regular.const_mul (-1) }
   obtain ⟨P,K,addr,_,hP⟩ := Clip.mu_history_registers (p := 0) E.φ E.data (E.routine S) hs
     1 0 (fun _ _ _ => 0) (fun _ _ _ => Blocks.PLx.const 0) (fun _ : Fin 1 => D)
     (fun _ _ => 0) (fun _ _ _ _ => Blocks.PLx.const 0)
@@ -4385,8 +4422,10 @@ private theorem probe_output_register (hi : p.InitStable) (hg : p.InitFaithful) 
   apply Finset.sum_congr rfl
   intro i _
   rw [he]
-  simp only [F, hinit, hnow i (Fin.last H) a le_rfl, Fin.val_last, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-    nsmul_eq_mul, mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn.ne')]
+  have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+  simp only [F, hinit, hnow i (Fin.last H) a le_rfl, Fin.val_last, Finset.sum_const,
+    Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_div_cancel_left₀ _ hn']
+  rfl
 
 /-- A square insertion averages the frozen bar against the trained incoming column. -/
 private theorem probe_middle_register (hi : p.InitStable) (hg : p.InitFaithful)
@@ -4407,15 +4446,18 @@ private theorem probe_middle_register (hi : p.InitStable) (hg : p.InitFaithful)
   obtain ⟨A,_,_,h⟩ := E.probe_history_register p hi hg a b.val hr F hF
   refine ⟨A,fun η n hn z => ?_⟩
   obtain ⟨x,_,he,hinit,had,hnow⟩ := h η n hn z
-  have hexp : p.d l-p.a l = p.outInit := by rw [hg.1 b.succ]; ring
+  have hexp : p.d b.succ.castSucc - p.a b.succ.castSucc = p.outInit := by
+    rw [hg.1 b.succ]
+    ring
   change (∑ i, A.P.rows A.K (A.inputs η n 0) z i A.coord) / n = _
   apply congrArg (fun t : ℝ => t / n)
   apply Finset.sum_congr rfl
   intro i _
   rw [he]
   simp only [F, hinit, had, fun u => hnow u b.castSucc a le_rfl, Fin.val_castSucc, Fin.val_succ,
-    probeSeed, dif_pos b.isLt, Edge.layer, jacobian, hexp, ← mul_div_assoc, Finset.mul_sum,
-    ← mul_assoc]
+    probeSeed, dif_pos b.isLt, Edge.layer, jacobian, Fin.eta, hexp, ← mul_div_assoc,
+    Finset.mul_sum, ← mul_assoc]
+  rfl
 
 /-- The frozen output contraction uses the untrained last feature in both factors. -/
 private theorem probe_output_frozen (hi : p.InitStable) (a : Fin B) {n : ℕ} (z : Draw H d n) :
@@ -4430,14 +4472,16 @@ private theorem probe_output_frozen (hi : p.InitStable) (a : Fin B) {n : ℕ} (z
   have hJ (i : Fin n) : NT.baseTangent (T := 0) E.φ E.data 1 z (.output i) (0,a) = x i := by
     change (n : ℝ)^(m.d o-m.a o) * jacobian E.φ E.data (fun e => 1^((0 : Fin 1).val) *
       initial m z e) a (.output i) = _
-    simp only [hm.2.1.2, sub_self, Real.rpow_zero, one_pow, one_mul, jacobian, x,
+    have ho : m.d o - m.a o = 0 := sub_eq_zero.mpr hm.2.1.2
+    simp only [ho, Real.rpow_zero, one_pow, one_mul, jacobian, x,
       E.probe_initial_preact p hi hm.1 z a H]
   have hresp (i : Fin n) : NT.response E.Q o 0 (fun _ b => if b = a then -1 else 0)
       (NT.baseTangent (T := 0) E.φ E.data 1 z (.output i)) = E.Q o 0 (fun _ => -x i) := by
     apply congrArg (E.Q o 0)
     funext s
     have htime : NT.timeIndex 0 s.val = 0 := Fin.eq_zero _
-    simp [NT.response, htime, ite_mul, hJ]
+    have htime₀ : NT.timeIndex 0 0 = 0 := Fin.eq_zero _
+    simp [NT.response, htime, htime₀, ite_mul, hJ]
   have hden : 2*NT.countExponent o = 1 := by norm_num [NT.countExponent, o]
   change E.frozenProbe a o n z = (∑ i, -E.Q o 0 (fun _ => -x i) * x i) / n
   have h₀ : o.val ≠ 0 := Nat.succ_ne_zero H
@@ -4457,7 +4501,7 @@ private theorem probeTail_adjoint {n : ℕ} (W : Weights H d n) (a : Fin B) (k :
   | zero => rfl
   | succ r ih =>
     let t := k+r
-    have ht : t < H := hr
+    have ht : k + r < H := hr
     let l : Fin H := ⟨t,ht⟩
     let gate (i : Fin n) := deriv E.φ (preact E.φ E.data W t a i)
     have hback (b : Fin n) : sensitivity E.φ E.data W t a b =
@@ -4468,8 +4512,8 @@ private theorem probeTail_adjoint {n : ℕ} (W : Weights H d n) (a : Fin B) (k :
       change upstream E.φ E.data W (H-t) a b * gate b = _
       rw [hh, upstream, dif_pos hu, Ops.linearT_apply, mul_one]
       simp only [he, show H-(H-(t+1)) = t+1 by omega, sensitivity]
-    rw [← ih (Nat.le_of_succ_le hr)]
-    simp only [Nat.add_succ, probeTail, dif_pos ht, Ops.linear_apply, mul_one, hg, Finset.mul_sum]
+    rw [← ih (Nat.le_of_succ_le hr), ← add_assoc]
+    simp only [probeTail, dif_pos ht, Ops.linear_apply, mul_one, hg, Finset.mul_sum]
     rw [Finset.sum_comm]
     apply Finset.sum_congr rfl
     intro b _
@@ -4496,7 +4540,8 @@ private theorem probeSeed_frozen (hi : p.InitStable) (hg : p.InitFaithful)
     apply congrArg (E.Q l 0)
     funext s
     have htime : NT.timeIndex 0 s.val = 0 := Fin.eq_zero _
-    simp [NT.response, htime, ite_mul, hJ]
+    have htime₀ : NT.timeIndex 0 0 = 0 := Fin.eq_zero _
+    simp [NT.response, htime, htime₀, ite_mul, hJ]
   have hd (l : Fin (H+1)) : p.d l.castSucc - p.a l.castSucc = p.outInit := by rw [hg.1]; ring
   obtain ⟨k,hk⟩ := j
   cases k with
@@ -4526,7 +4571,9 @@ private theorem probeSeed_frozen (hi : p.InitStable) (hg : p.InitFaithful)
     apply congrArg (fun x : ℝ => x / ((n : ℝ)*n))
     simp only [← Finset.sum_neg_distrib, Finset.mul_sum, J, Edge.layer, jacobian, hd,
       ← mul_assoc]
-    exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun c _ => by ring
+    refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun c _ => ?_
+    simp only [l, b, Fin.val_castSucc, Fin.val_succ, Nat.add_sub_cancel]
+    ring
 
 /-- A row field on the original draw, parametrized by the probe rate. -/
 private abbrev ProbeField (H d : ℕ) := ℝ → (n : ℕ) → Draw H d n → Rows n
@@ -4595,8 +4642,9 @@ private theorem probe_emit (A : TrainingReadout H d B) {X : ProbeField H d} (hX 
       regular := fun j => by
         by_cases h : j = K
         · subst j
-          exact ⟨|L|,m,by simpa only [Function.update_self] using
-            (show Limits.PLn f L m from hf).comp_hom π hπ⟩
+          refine ⟨|L|,m,?_⟩
+          simp only [Function.update_self]
+          exact (show Limits.PLn f L m from hf).comp_hom π hπ
         · simpa only [Function.update_of_ne h] using P.regular j }
   let carry : Fin (K+K) → Fin ((K+1)+(K+1)) := Fin.addCases
     (fun b => Fin.castAdd (K+1) b.castSucc) (fun b => Fin.natAdd (K+1) b.castSucc)
@@ -4631,8 +4679,10 @@ private theorem probe_emit (A : TrainingReadout H d B) {X : ProbeField H d} (hX 
       | zero => rfl
       | succ b ih =>
         have hstep : Q.step b = P.step b := Function.update_of_ne (Nat.lt_of_succ_le hb).ne _ _
-        simp only [PrimitiveProgram.gvars, ih (Nat.le_of_succ_le hb), hstep,
-          show Q.order = P.order from rfl, fun G : Fin n → Rows b => hreg G b (Nat.lt_of_succ_le hb)]
+        have hr : Programs.Outer.reg Q.order (Q.lineKernel c) (P.gvars c z b) b =
+            Programs.Outer.reg P.order (P.lineKernel c) (P.gvars c z b) b :=
+          hreg (P.gvars c z b) b (Nat.lt_of_succ_le hb)
+        simp only [PrimitiveProgram.gvars, ih (Nat.le_of_succ_le hb), hstep, hr]
     have hrows (i : Fin n) : Q.rows K c z i = P.rows K c z i := by
       unfold PrimitiveProgram.rows Programs.Outer.row
       simp only [htrace K le_rfl, show Q.order = P.order from rfl]
@@ -4699,8 +4749,9 @@ private theorem probe_emit (A : TrainingReadout H d B) {X : ProbeField H d} (hX 
   apply congrArg u
   funext b
   refine Fin.addCases (fun a => ?_) (fun a => ?_) b
-  · simp [idx, C, TrainingReadout.inputs]
-  · simpa only [idx, Fin.addCases_right, Fin.append_right] using (run η n hn z i).1 a
+  · simp [idx, C, K, TrainingReadout.inputs]
+  · simp only [idx, C, K, Fin.addCases_right, Fin.append_right]
+    exact (run η n hn z i).1 a
 
 /-- Subsequent instructions can decode the newly emitted coordinate. -/
 private theorem probe_emit_reads (A : TrainingReadout H d B) {X : ProbeField H d} (hX : ProbeReads A X)
@@ -4750,7 +4801,7 @@ private theorem probe_compile_input (A : TrainingReadout H d B) (a : Fin B) :
         · exact hw
         · exact hD _ hs)
         (((Blocks.PLx.coord (0 : Fin 2)).mul_const (E.data a b)).add (Blocks.PLx.coord 1))
-      exact ⟨D,fun X hX => hD X (hC X hX),hrow.congr (fun _ _ _ _ _ => (Finset.sum_insert hb).symm)⟩
+      exact ⟨D,fun X hX => hD X (hC X hX),hrow.congr (fun _ _ _ _ _ => by simp [v, S, Finset.sum_insert hb])⟩
   exact aux Finset.univ
 
 /-- Read the insertion, its incoming feature, the terminal adjoint and its scalar gain together. -/
@@ -4791,9 +4842,10 @@ private theorem probe_seed_inputs (hi : p.InitStable) (hg : p.InitFaithful) (a c
     rw [he]
     have hpred (u : Fin n) := h₁ u pred c (Nat.sub_le j.val 1)
     have hscale : p.d j.castSucc - p.a j.castSucc = p.outInit := by rw [hg.1 j]; ring
+    have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
     by_cases hz : j.val = 0
-    · simp only [F, if_pos hz, hd, hz, probeSeed, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-        nsmul_eq_mul, mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn.ne')]
+    · simp only [F, if_pos hz, hd, hz, probeSeed, ↓reduceIte, Finset.sum_const, Finset.card_univ,
+        Fintype.card_fin, nsmul_eq_mul, mul_div_cancel_left₀ _ hn']
     · have hj' : 0 < j.val := Nat.pos_of_ne_zero hz
       have hprev : pred.val+1 = j.val := by dsimp [pred]; omega
       have hlt : pred.val < H := by have := j.isLt; omega
@@ -4903,6 +4955,7 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
     simp only [Finset.mul_sum]
     exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun b _ => by ring
   obtain ⟨g,hgPL,hgates⟩ := E.probe_secant_kernel
+  have hjv : j.val ≤ q.val := hj
   let o : Layer H := Fin.last (H+1)
   let k := min q.val H
   let r := k-j.val
@@ -4952,7 +5005,7 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
           H a (fun i b => hw _ (by simp [Edge.layer, hjo, o]))
           (fun l _ i b => hw _ (by simpa [Edge.layer, hjo, o] using Nat.succ_lt_succ l.isLt))
         simpa only [pair, if_pos hjo, v, hpre] using hreg η n hn z
-    let b : Fin (H+1) := ⟨j.val, lt_of_le_of_ne (Fin.le_last j) hjo⟩
+    let b : Fin (H+1) := ⟨j.val, Fin.val_lt_last hjo⟩
     have hb : b.castSucc = j := Fin.ext rfl
     have hjk : j.val ≤ k := le_min hj (Nat.le_of_lt_succ b.isLt)
     have hk : j.val+r = k := Nat.add_sub_of_le hjk
@@ -4990,7 +5043,7 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
         intro i _
         rw [(hgates _ 0 _).2, E.terminal_gate_row p a hn z i]
         ring
-      · have hqH : q.val ≤ H := Nat.le_of_lt_succ (lt_of_le_of_ne (Fin.le_last q) hqo)
+      · have hqH : q.val ≤ H := Nat.le_of_lt_succ (Fin.val_lt_last hqo)
         change pair 0 z v = _
         simpa only [pair, if_neg hjo, if_neg hqo, hy, show k = q.val from min_eq_left hqH] using hlim
     suffices program : ∃ A : TrainingReadout H d B, ∀ n, 0 < n → ∀ z : Draw H d n,
@@ -5006,7 +5059,7 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
           simp [W, he, Nat.lt_succ_of_lt he])
         (fun e he => by
           rw [hb] at he
-          simp [W, he, not_lt_of_ge hj]) i
+          simp [W, he, not_lt_of_ge hjv]) i
       simpa only [hb] using hs
     by_cases heq : j = q
     · have hjpos : 0 < j.val := Nat.pos_of_ne_zero fun h => hq (heq.symm.trans (Fin.ext h))
@@ -5041,12 +5094,13 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
       obtain ⟨D,hD,hw⟩ := probe_mat_reads p hi C m false hx
       exact ⟨D,hD,hw.congr (fun _ _ _ _ _ => by
         simp only [W, Edge.layer, Fin.val_castSucc, Fin.val_succ, not_lt_of_ge hjm,
-          not_lt_of_ge hj, or_self, if_false])⟩
+          not_lt_of_ge hjv, or_self, if_false, Bool.false_eq_true])⟩
     have start : ∃ C : TrainingReadout H d B, ProbeKeeps A₀ C ∧ ProbeReads C (pre 0) := by
       obtain ⟨C,hC,hx⟩ := E.probe_base_reads p hi a a b A₀ hin
       refine ⟨C,hC,hx.congr ?_⟩
       intro η n hn z i
-      simp only [pre, Nat.add_zero, W, not_lt_of_ge hj, or_false, probeBefore, b]
+      simp only [pre, Nat.add_zero, W, not_lt_of_ge hjv, or_false, probeBefore, b]
+      rfl
     have stages (m : ℕ) (hm : j.val+m ≤ k) : ∃ C : TrainingReadout H d B,
         ProbeKeeps A₀ C ∧ ProbeReads C (pre m) ∧ ProbeReads C (vel m) := by
       induction m with
@@ -5064,7 +5118,9 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
         obtain ⟨D',hD',hvel'⟩ := mulMat D l hjl hgate
         refine ⟨D',fun X hX => hD' X (hD X (hC X hX)), hD' _ (hpre'.congr ?_), hvel'.congr ?_⟩
         · intro η n hn z i
-          simp only [pre, Nat.add_succ, preact, dif_pos hmH, Ops.linear_apply, mul_one, l]
+          simp only [pre]
+          rw [← add_assoc]
+          simp only [preact, dif_pos hmH, Ops.linear_apply, mul_one, l]
         · intro η n hn z i
           simp only [pre, vel, gain, probeTail, dif_pos hmH, Ops.linear_apply, mul_one, l]
     obtain ⟨C,hC,hp,hv⟩ := stages r hk.le
@@ -5088,7 +5144,7 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
     · have hkH : j.val+r = H := hk.trans (by simp [k, hqo, o])
       simp only [TrainingReadout.probeEval, PrimitiveProgram.avg, hA η n hn z, probeLineValue,
         field, pair, if_neg hjo, if_pos hqo, pre, vel, unit, seed, hkH]
-    · have hqH : q.val ≤ H := Nat.le_of_lt_succ (lt_of_le_of_ne (Fin.le_last q) hqo)
+    · have hqH : q.val ≤ H := Nat.le_of_lt_succ (Fin.val_lt_last hqo)
       simp only [TrainingReadout.probeEval, PrimitiveProgram.avg, hA η n hn z, probeLineValue,
         field, pair, if_neg hjo, if_neg hqo, adj, vel, seed, unit, show k = q.val from min_eq_left hqH]
   refine ⟨A, fun n hn z => ⟨(hA n hn z).1, fun η => ?_⟩⟩
@@ -5098,12 +5154,15 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
   have hlog (hq' : q = o) :
       E.probePrefix p a q (j.val+1) η n z - E.probePrefix p a q j.val η n z =
         logits E.φ E.data V a - logits E.φ E.data U a := by
-    simp only [probePrefix, if_pos hq', V, U, W]
+    have hq'' : q = Fin.last (H+1) := hq'
+    simp only [probePrefix, if_pos hq'', V, U, W]
     ring
   by_cases hjo : j = o
   · have hqo : q = o := le_antisymm (Fin.le_last q) (hjo ▸ hj)
     have he (e : Edge H d n) (h : e.layer.val < j.val) : V e = U e := by
-      simp [V, U, W, h, Nat.lt_succ_of_lt h]
+      have h₁ : e.layer.val < j.val + 1 := Nat.lt_succ_of_lt h
+      simp only [V, U, W]
+      rw [if_pos (Or.inl h₁), if_pos (Or.inl h)]
     have hpre : preact E.φ E.data V H a = preact E.φ E.data U H a :=
       E.preact_congr_prefix H a (fun i b => he _ (by simp [Edge.layer, hjo, o]))
         (fun l _ i b => he _ (by simpa [Edge.layer, hjo, o] using Nat.succ_lt_succ l.isLt))
@@ -5122,7 +5181,7 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
     dsimp only [t]
     ring
   · have hjH : j.val ≤ H := by
-      have hlt := lt_of_le_of_ne (Fin.le_last j) hjo
+      have hlt := Fin.val_lt_last hjo
       exact Nat.le_of_lt_succ hlt
     have hjk : j.val ≤ k := le_min hj hjH
     have hk : j.val+r = k := Nat.add_sub_of_le hjk
@@ -5132,8 +5191,7 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
       have hkq : k ≤ q.val := min_le_left _ _
       have h₁' : ¬ (l.val+1 < j.val+1 ∨ q.val < j.val+1) := by omega
       have h₂' : ¬ (l.val+1 < j.val ∨ q.val < j.val) := by omega
-      simp only [V, U, W, Edge.layer, Fin.val_castSucc, Fin.val_succ]
-      rw [if_neg h₁', if_neg h₂']
+      simp only [V, U, W, Edge.layer, Fin.val_castSucc, Fin.val_succ, h₁', h₂', if_false]
     have he := E.probeTail_spec U V a j.val g (fun u t v => (hgates u t v).1) (t η n) v hv r hm
     rw [hk] at he
     by_cases hqo : q = o
@@ -5145,9 +5203,7 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
         have hoq : q.val = H+1 := congrArg Fin.val hqo
         have h₁ : ¬ (H+1 < j.val+1 ∨ q.val < j.val+1) := by omega
         have h₂ : ¬ (H+1 < j.val ∨ q.val < j.val) := by omega
-        simp only [V, U, W, Edge.layer, Fin.val_last]
-        rw [if_neg h₁, if_neg h₂]
-        exact ⟨rfl,rfl⟩
+        simp only [V, U, W, Edge.layer, Fin.val_last, h₁, h₂, if_false, and_self]
       have hφ (i : Fin n) : E.φ (preact E.φ E.data V H a i) - E.φ (preact E.φ E.data U H a i) =
           t η n * g ![preact E.φ E.data U H a i, t η n, unit η z v i] := by
         have hx : preact E.φ E.data V H a i =
@@ -5166,8 +5222,9 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
         congr 1
         ring
       rw [hlog hqo, hpair, if_pos hqo]
+      have hlp : logitPower p j = 1 - p.outInit - p.radius j := if_neg hjo
       simp only [logits, Ops.linear_apply, mul_one, fun i => (hout i).1, fun i => (hout i).2,
-        ← Finset.sum_sub_distrib, pair, if_neg hjo, if_pos hqo, logitPower]
+        ← Finset.sum_sub_distrib, pair, if_neg hjo, if_pos hqo, hlp]
       change (∑ i, (initial p z (.output i) * _ - initial p z (.output i) * _)) =
         η * ((n : ℝ)^(1-p.outInit-p.radius j) * ((∑ i : Fin n,
           z.1 i (Fin.last d) * g ![preact E.φ E.data U H a i, t η n, unit η z v i]) / n))
@@ -5178,12 +5235,13 @@ private theorem probe_layer_secant_readout (hi : p.InitStable) (hg : p.InitFaith
       change (n : ℝ)^(-p.outInit) * z.1 i (Fin.last d) * (t η n * _) = _
       dsimp only [t]
       ring
-    · have hqH : q.val ≤ H := Nat.le_of_lt_succ (lt_of_le_of_ne (Fin.le_last q) hqo)
+    · have hqH : q.val ≤ H := Nat.le_of_lt_succ (Fin.val_lt_last hqo)
       have hkq : k = q.val := min_eq_left hqH
       rw [hkq] at he
       rw [hpair, if_neg hqo]
-      simp only [probePrefix, if_neg hqo, pair, if_neg hjo, ← sub_div, ← Finset.sum_sub_distrib,
-        ← mul_div_assoc]
+      have hqo' : q ≠ Fin.last (H+1) := hqo
+      simp only [probePrefix, if_neg hqo', if_neg hqo, pair, if_neg hjo, ← sub_div,
+        ← Finset.sum_sub_distrib, ← mul_div_assoc]
       apply congrArg (fun x : ℝ => x / n)
       simp only [Finset.mul_sum]
       apply Finset.sum_congr rfl
@@ -5835,6 +5893,7 @@ private theorem probeRowMean_program (hi : p.InitStable) (hg : p.InitFaithful)
   apply congrArg (fun x : ℝ => x / n)
   exact Finset.sum_congr rfl fun i _ => by
     rw [hP n (Nat.pos_of_ne_zero hn) c z i, hb, h₀, h₁]
+    rfl
 
 /-- The scalar-input ket is continuous in the rate and agrees at zero with the frozen forward law. -/
 private theorem probeRowMean_limit (hi : p.InitStable) (hg : p.InitFaithful)
@@ -6484,8 +6543,14 @@ private theorem probe_input_bar (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) {τ :
       simp [q, hz]
     · have hn := sign_eq_neg_one_iff.mp (h.trans (sign_neg (neg_neg_of_pos (mul_pos hτ hx))))
       exact (sign_pos (neg_pos.mpr hn)).trans (sign_pos hx).symm
-  refine ⟨{ μ := μ, q := q, sign := hs, aligned := ?_, pair_integrable := hint _,
-      pairing := ?_, integrable := fun _ => hint _, continuous := ?_ }, fun _ => rfl,
+  refine ⟨{ μ := μ
+            q := q
+            sign := hs
+            aligned := ?_
+            pair_integrable := hint _
+            pairing := ?_
+            integrable := fun _ => hint _
+            continuous := ?_ }, fun _ => rfl,
     fun s => heval (fun xy => q (s*xy.1)*xy.2)⟩
   · apply ae_finsetSum_measure_iff.mpr
     intro j _
@@ -6589,7 +6654,9 @@ private theorem probe_post_path {δ q : ℝ} (hδ : ReluAsymptote E.φ δ) (hq :
     · exact hi 0
     · exact hi 1
     · exact hy
-    · simpa only [sub_zero] using hy.sub hx
+    · change Tendsto (fun x => E.φ (h x) / x^q - T.row x w 0 / x^q) atTop
+        (𝓝 ((max (T.limit w 2) 0)^δ))
+      simpa only [sub_zero] using hy.sub hx
   · obtain ⟨C,k,hC,hT⟩ := T.growth
     obtain ⟨D,m,hD,hU⟩ := E.probePostMap_growth hδ hq
     refine ⟨D*(1+C)^m,k*m, by positivity, fun η hη w => ?_⟩
@@ -6623,7 +6690,9 @@ private theorem probe_post_kets {δ q : ℝ} (hδ : ReluAsymptote E.φ δ) (hq :
       · exact Blocks.PLx.coord 0
       · exact Blocks.PLx.coord 1
       · exact hy
-      · simpa only [div_eq_mul_inv] using hy.sub ((Blocks.PLx.coord (0 : Fin 4)).mul_const (η^q)⁻¹)
+      · change Blocks.PLx fun u : Rows 4 => E.φ (η^(q/δ) * u 2) / η^q - u 0 / η^q
+        simpa only [div_eq_mul_inv] using
+          hy.sub ((Blocks.PLx.coord (0 : Fin 4)).mul_const (η^q)⁻¹)
     have hs (n : ℕ) (z : Draw H d n) (i : Fin n) :
         probePostMap E.φ δ q η (E.probeColumnSample p a b l false η (q/δ) z i) =
           E.probeColumnSample p a b l true η q z i := by
@@ -6693,8 +6762,10 @@ private theorem probe_column_pre_readout (hi : p.InitStable) (hg : p.InitFaithfu
     fin_cases j
     · exact Blocks.PLx.coord 0
     · exact Blocks.PLx.coord 1
-    · simpa only [div_eq_mul_inv] using (Blocks.PLx.coord (2 : Fin 3)).mul_const (η^e)⁻¹
-    · simpa only [div_eq_mul_inv] using
+    · change Blocks.PLx fun w : Rows 3 => w 2 / η^e
+      simpa only [div_eq_mul_inv] using (Blocks.PLx.coord (2 : Fin 3)).mul_const (η^e)⁻¹
+    · change Blocks.PLx fun w : Rows 3 => (w 2 - w 0) / η^e
+      simpa only [div_eq_mul_inv] using
         ((Blocks.PLx.coord (2 : Fin 3)).sub (Blocks.PLx.coord 0)).mul_const (η^e)⁻¹
   let x₀ : ProbeField H d := fun _ _ z i => E.φ (preact E.φ E.data (initial p z) l.val a i)
   have hx := probe_reads_map (A := U) (X := ![x₀,D,Y]) (fun j => by
@@ -6813,7 +6884,7 @@ private theorem probe_column_kets (hi : p.InitStable) (hg : p.InitFaithful) (hb 
   refine ⟨row A β γ, ⟨rfl, hlast, ?_⟩, ?_⟩
   · by_cases h : l = 0
     · simp only [row, if_pos h]
-      exact ⟨hzero h, fun x => by simpa only [h] using hbar x⟩
+      exact ⟨hzero h, fun x => by simpa only [h, Fin.castSucc_zero] using hbar x⟩
     · by_cases hz : p.radius l.castSucc = 0
       · simp only [row, if_neg h, dif_pos hz]
         exact ⟨hz, hA h hz⟩
@@ -7243,12 +7314,17 @@ private theorem frozen_test_rate (l : Layer H) (F : NT.SiteValues 0 B → ℝ) (
   have hμ (n : ℕ) : ((widthLaw H d).map (X n)).map Prod.fst = primitiveLaw H (d+1) n :=
     (Measure.map_map measurable_fst (hm n)).trans (Measure.infinitePi_map_eval _ n)
   have hzero : Programs.OuterRate.ASRootRate (widthLaw H d) (fun n z => ‖(X n z).2‖) :=
-    ae_of_all _ fun _ _ _ => by simp [X]
+    ae_of_all _ fun _ _ _ => by
+      simp only [X, norm_zero, mul_zero]
+      exact tendsto_const_nhds
   obtain ⟨L,k,hk⟩ := A.regular
   have ht : Limits.PLn A.test L k := hk
-  have hr : Programs.OuterRate.ASRootRate (widthLaw H d) (fun n z => A.eval (z n)-A.ket) :=
-    Programs.OuterRate.nexort_scalar_rate_as A.program _ X hm hμ hzero A.K
-      (ht.comp_hom (AddMonoidHom.snd (Rows 0) (Rows (A.K+A.K))) norm_snd_le)
+  have hr0 := Programs.OuterRate.nexort_scalar_rate_as A.program (widthLaw H d) X hm hμ hzero A.K
+    (ht.comp_hom (AddMonoidHom.snd (Rows 0) (Rows (A.K+A.K))) norm_snd_le)
+  have hr : Programs.OuterRate.ASRootRate (widthLaw H d) (fun n z => A.eval (z n)-A.ket) := by
+    refine hr0.mono fun z hz ε hε => ?_
+    refine (hz ε hε).congr fun n => ?_
+    rfl
   filter_upwards [hr] with z hz
   intro ε hε
   refine (hz ε hε).congr' ?_
@@ -7276,7 +7352,11 @@ private theorem frozen_lipschitz_truncation {V : Type*} [NormedAddCommGroup V] {
   obtain ⟨G,hG,heq⟩ := hon.extend_real
   have hG0 : G 0 = 0 := (heq (show (0 : V) ∈ s by simpa [s] using hRp.le)).symm.trans h0
   refine ⟨G,hG0,fun x y => ?_,fun x => ?_⟩
-  · simpa only [Real.dist_eq, dist_eq_norm, pow_zero, mul_one] using hG.dist_le_mul x y
+  · have h := hG.dist_le_mul x y
+    rw [Real.dist_eq, dist_eq_norm] at h
+    refine h.trans_eq ?_
+    simp only [pow_zero, mul_one]
+    rfl
   · by_cases hx : x ∈ s
     · rw [heq hx, sub_self, abs_zero]
       positivity
@@ -7289,7 +7369,10 @@ private theorem frozen_lipschitz_truncation {V : Type*} [NormedAddCommGroup V] {
         (pow_le_pow_left₀ (by positivity) (by linarith : 1+‖x‖ ≤ 2*‖x‖) _) hL) (norm_nonneg _))
     have h₂ : |G x| ≤ L*(3*‖x‖)^k*‖x‖ := by
       have hh : |G x| ≤ C * ‖x‖ := by
-        simpa only [Real.dist_eq, dist_eq_norm, hG0, sub_zero] using hG.dist_le_mul x 0
+        have h := hG.dist_le_mul x 0
+        rw [Real.dist_eq, dist_eq_norm] at h
+        simp only [hG0, sub_zero] at h
+        exact h
       exact hh.trans (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
         (pow_le_pow_left₀ (by linarith : 0 ≤ 1+2*R) (by linarith : 1+2*R ≤ 3*‖x‖) _) hL) (norm_nonneg _))
     calc
@@ -7312,7 +7395,7 @@ private theorem frozen_sum_bound {n : ℕ} (l : Layer H) (z : Draw H d n)
   dsimp only
   rw [← sub_div, abs_div, abs_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg n) _), ← mul_div_assoc]
   apply div_le_div_of_nonneg_right _ (Real.rpow_nonneg (Nat.cast_nonneg n) _)
-  have sumBound {ι : Type*} [Fintype ι] (u v w : ι → ℝ) (hu : ∀ i, |u i-v i| ≤ c*w i) :
+  have sumBound {ι : Type} [Fintype ι] (u v w : ι → ℝ) (hu : ∀ i, |u i-v i| ≤ c*w i) :
       |(∑ i, u i) - ∑ i, v i| ≤ c * ∑ i, w i := by
     rw [← Finset.sum_sub_distrib, Finset.mul_sum]
     exact (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun i _ => hu i)
