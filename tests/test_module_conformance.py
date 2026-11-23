@@ -590,7 +590,7 @@ def _projection_values(cls, name):
         def keep(module, inputs, output):
             if output.requires_grad:
                 output.retain_grad()
-            captured.append(output)
+            captured.append((module, torch.is_grad_enabled(), module.training, output))
         getattr(model, name).register_forward_hook(keep)
         return model
 
@@ -599,9 +599,12 @@ def _projection_values(cls, name):
     values, _, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
-    per = len(captured) // len(values)      # per width: record, probe, step, the class probes (`_class_changes`), after
-    return traced, values, [(captured[i + 1], captured[i + 2], captured[i + per - 1])
-                            for i in range(0, len(captured), per)]
+    passes = {}     # per measured instance (one per width; the base build's records have no gradient): its passes
+    for module, grad, training, output in captured:
+        passes.setdefault(module, []).append((grad, training, output))
+    return traced, values, [(next(x for grad, training, x in run if grad and not training),     # probe
+                             next(x for _, training, x in run if training), run[-1][2])         # step, after
+                            for run in passes.values() if any(grad for grad, _, _ in run)]
 
 
 def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():
