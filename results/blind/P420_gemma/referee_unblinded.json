@@ -1,1 +1,26 @@
-{"cells": []}
+{
+ "cells": [
+  {
+   "id": "blocks.*.attn.q_proj.weight|eps|width",
+   "verdict": "B",
+   "correct": "-3/4",
+   "confidence": "medium",
+   "measured": "q grad RMS slope -1.279 +- 0.010 at step 0; -0.78 +- 0.04 at step 10 (lr 2e-2); -0.95 +- 0.04 at step 12 (lr 3e-3, pre-asymptotic)",
+   "why": "The weight gradient is |dL/dscore| * n^(-3/4), and dL/dscore goes from n^(-1/2) at init to Theta(1) once o_proj/v alignment appears after one step, so the quantity eps is added to scales as n^(-3/4) in the trained regime. A's -5/4 holds only for the first step and would let eps/sqrt(v) shrink as n^(-1/2) for all later steps.",
+   "engine": "-5/4",
+   "blind": "-3/4",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.attn.k_proj.weight|eps|width",
+   "verdict": "B",
+   "correct": "-3/4",
+   "confidence": "medium",
+   "measured": "k grad RMS slope -1.271 +- 0.011 at step 0; -0.78 +- 0.07 at step 10 (lr 2e-2); -0.97 +- 0.03 at step 12 (lr 3e-3, pre-asymptotic)",
+   "why": "Symmetric to q_proj: the key gradient is |dL/dscore| * q * scaling, which is n^(-3/4) once the score gradient is Theta(1) after alignment. The measured slope moves from -5/4 at init to about -3/4 within a few steps, matching B's declared family and choice.",
+   "engine": "-5/4",
+   "blind": "-3/4",
+   "winner": "blind"
+  }
+ ]
+}
