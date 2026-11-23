@@ -1,0 +1,1211 @@
+{
+ "config": {
+  "width": 256,
+  "seed": 1,
+  "stop": 0,
+  "full": [
+   0
+  ],
+  "out": "out/u256_s1.json",
+  "micro": 8,
+  "held": 64,
+  "uniform": true,
+  "check": false,
+  "trace_seqs": 1,
+  "data": "/tmp/claude-0/data/shards",
+  "log2_lr": -8,
+  "steps": 512,
+  "batch_seqs": 256,
+  "seq": 1024,
+  "accum": 32,
+  "groups": [
+   {
+    "name": "tok.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "in"
+   },
+   {
+    "name": "blocks.0.attn_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   {
+    "name": "blocks.0.mixer.wq.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.0.mixer.wk.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.0.mixer.wv.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.0.mixer.wo.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   {
+    "name": "blocks.0.mlp_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   {
+    "name": "blocks.0.mlp.w1.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.0.mlp.w3.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.0.mlp.w2.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   {
+    "name": "blocks.1.attn_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   {
+    "name": "blocks.1.mixer.wq.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.1.mixer.wk.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.1.mixer.wv.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.1.mixer.wo.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   {
+    "name": "blocks.1.mlp_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   {
+    "name": "blocks.1.mlp.w1.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.1.mlp.w3.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.1.mlp.w2.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   {
+    "name": "blocks.2.attn_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   {
+    "name": "blocks.2.mixer.wq.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.2.mixer.wk.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.2.mixer.wv.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.2.mixer.wo.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   {
+    "name": "blocks.2.mlp_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   {
+    "name": "blocks.2.mlp.w1.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.2.mlp.w3.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.2.mlp.w2.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   {
+    "name": "blocks.3.attn_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   {
+    "name": "blocks.3.mixer.wq.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.3.mixer.wk.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.3.mixer.wv.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.3.mixer.wo.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   {
+    "name": "blocks.3.mlp_norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   {
+    "name": "blocks.3.mlp.w1.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.3.mlp.w3.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "hidden"
+   },
+   {
+    "name": "blocks.3.mlp.w2.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "write"
+   },
+   {
+    "name": "norm.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "vector"
+   },
+   {
+    "name": "out.weight",
+    "lr": 0.00390625,
+    "betas": [
+     0.9,
+     0.95
+    ],
+    "eps": 1e-08,
+    "weight_decay": 0.1,
+    "gradient_coupled_l2": false,
+    "role": "out"
+   }
+  ],
+  "stated": [
+   "Stated(name='traced power laws along width', statement='Every extent, scalar and RMS the trace reads along width is one power law over its builds at width = 256, 512, 1024 (integers and scalars exact over the pair; at the third build integers within one rounding, scalars exact or an exact power of such a traced integer extent, else refused even if rounded; loaded tables within their sampling noise): a clamp outside these builds is not seen.', consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='uniform ids', statement=\"a lookup's ids follow the one-hot encoding's law (`param_geometry.LOOKUP_ENCODINGS`: uniform, two uses share an id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` bounds the safe size from above only for a K that is attained\", consequence=(), special_cases=(), references=(), check='uniform_ids', irreducible=None)",
+   "Stated(name='norm eps dominance', statement=\"at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled structurally.\", consequence=(), special_cases=(), references=(), check='norm_eps_dominance', irreducible=None)",
+   "Stated(name='norm eps dominance beyond the sample', statement=\"the rows the init check does not sample, and every row in training, keep their normalising second moment at least epsilon: an input's change does not cancel its init part below it.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='bounded radial share', statement=\"at init, on the statistics sampled at the base build, the output gradient times the gain is not radial: its part orthogonal to the normalised input exceeds the rounding floor (what follows reads the output's direction, not only its magnitude).\", consequence=(), special_cases=(), references=(), check='bounded_radial_share', irreducible=None)",
+   "Stated(name='bounded radial share beyond the sample', statement=\"the output gradient's radial share stays below a constant c < 1 along the scaling axes and in training, so the input gradient is the output gradient times the gain over the input's RMS (exact in exponent); a consumer reading the output's magnitude at a higher order than its direction (a loss on it) breaks this: over-estimate, stable. At init, in the width limit of a finite Gaussian-init Tensor Program (i.i.d. Gaussian matrices, pseudo-Lipschitz nonlinearities, fixed length and fan ratios) whose output feeds a fixed set of matrices w each used forward before transposed, P39 (unverified; Lean proves only the algebraic core `radial_share_bound`, given orthogonalities the limit is not shown to supply) bounds the share by 1 - prod_w (1 + fan_out_w / fan_in_w)^-1; a consumer's backward built from its own forward output (a loss on W y) can make it Theta(1), not ~1/n (measured: tests/test_transpose_bounds.py, width 512)\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='tested-use noncancellation', statement='Assume a common mean mu = E Z_j across the n terms Z_j = x_j sign G_j. A sign-like matrix update U acting on a tested input x (fan-in n, coordinates normalised to E x_j^2 = 1, P_sign = mu^-2, infinite at mu = 0) has an action whose root second moment over the joint law is at least a fixed fraction of the response prediction rms(U) rms(x) sqrt(n + n^2/P_sign), fluctuation term included, and exceeds a fixed fraction of it with fixed probability (kappa, tau uniform in width). Not on every draw: independent Rademacher inputs at P_sign = infinity cancel with probability 1/2 (n = 2). Proved (claims `sign_sum_second_moment`, `sign_sum_small_ball`, `sign_sum_coherent`) for independent Z_j = x_j sign G_j with tau <= E Z_j^2 <= 1, E Z_j^4 <= kappa, E Z_j E Z_j^3 >= 0 and tau > 0: take s in {-1, 1} with s mu = |mu|, rho := s mu = |mu| and a = b = 1. Then E y^2 >= tau n + n (n - 1) mu^2 and Pr(y^2 >= lambda A_* D) >= (1 - lambda)^2 / K_* for 0 < lambda < 1, with D = n + n^2 mu^2, A_* = min(tau/2, 1), K_0 = (kappa + 3)/tau^2 and K_* = K_0 + 2 sqrt K_0 + 3 (claim `sign_sum_small_ball`). For 0 < delta <= 1, Pr(y^2 >= D/8) >= 1 - delta holds in the coherent regime n/P_sign >= 4/delta. For G = c x + R, the prose steps from conditional symmetry to E Z E Z^3 >= 0, and from atomless conditional laws to tau = 1 (or small-ball bounds to tau = 1/2), are not formalised. Under dependence the bound holds in a conditional-independence setting or with an aggregate covariance / fourth-moment certificate: scalar marginals, P_sign and a nonzero aggregate gradient do not imply it. A joint-law assumption on activations, backward signals and any data-dependent mixing weights.', consequence=(), special_cases=('sign_sum_second_moment', 'sign_sum_small_ball', 'sign_sum_coherent'), references=(), check='', irreducible=None)",
+   "Stated(name='declared P_eff', statement=\"A sign-like update reads P_eff = 1 effective positions in its weight gradient per step, as declared or derived from the declared positions (the graph's or the use's `positions`), not from the data: it is fixed along every axis it does not name. For jointly Gaussian positions the covariance count is Q S_ii / (S g)_i^2, where S is the positions' covariance matrix, g their backward coefficients and Q = g^T S g the summed gradient's variance; mu^-2 is pi/2 times that count. Diagonal S makes it Theta(P) if the contributions |g_p| sigma_p stay comparable; partial independence (value_independence > 0 along seq) alone does not establish this, nor does vanishing covariance. In general the gain reads mu^-2 for the actual sign response mu = E[x sign G], with E x^2 = 1, rather than the covariance count.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='product change moments', statement=\"Each term of a product's change (da b, a db, da db) has mean square within constant factors of the product of its factors' mean squares: no magnitude conspiracy between a change and what it multiplies (training correlates them; this bounds the derived change) and no change concentrated where the other factor is small, as a gate can do (this makes the largest term attained). In a summed bilinear op Cauchy-Schwarz bounds each kept index's sum, but the operands typically share kept axes (batch), and the mean over them is this assumption.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='contraction forward moments', statement=\"Given each common input x, both contraction rows are in L2, the first row has second-moment matrix sa(x)^2 I, and the second row's second-moment trace is d sb(x)^2. The product sa^2 sb^2 is integrable. For the exponent reading, sa(x)^2 and sb(x)^2 have positive lower and finite upper bounds uniform in x, of orders N^(2a) and N^(2b) with constants independent of N. Marginal RMS scales alone imply neither these conditional moments nor these two-sided bounds. The engine leaves these premises stated.\", consequence=('contract_init_forward',), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='spread attention', statement=\"at init on the base build, the scores' variance over each sampled row's unmasked keys, averaged over the rows, is at most the derivation's predicted score mean square in expectation over the init draw (a one-sided bound over seeds at the check's level), and every unmasked score is finite.\", consequence=(), special_cases=(), references=(), check='spread_attention', irreducible=None)",
+   "Stated(name='spread attention beyond the sample', statement='K_eff = 1 / sum_k p_k^2 is Theta(keys) supports only the aggregate reading (weights ~1/keys on average). The per-entry readings, weights -keys and the softmax derivative v - keys (the softmax and sink_softmax rules), need every weight in [a/keys, b/keys] with a, b > 0 fixed, i.e. a score range bounded independently of the scaling axes (at init 2M bounds every weight in [e^-2M / keys, e^2M / keys], claims.SOFTMAX_UNIFORM_INIT), at every size and row; the derivative\\'s lower bound also needs the output gradient noncancelling, |v - mean(v) 1| >= eps |v| with eps > 0 fixed independently of the scaling axes. With a sink (K_eff = O(1)) the per-entry readings under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0; sharpness learned through q.k is not covered. Training over a growing key count need not preserve it. In P49/P42\\'s setting (one head, iid N(0,1) initialization, averaged-loss score-rate exponent beta > 0), for ordinary attention on frozen tokens under simultaneous plain SGD at a fixed rate exponent and fixed T, realizable normalised Grams (PSD, unit diagonal, rank <= width), losses with |l\\'(0)| <= 1 and a common Lipschitz constant L on l\\', and keys ~ width^gamma below a threshold that falls with T are sufficient for the trained scores to reach their fixed-keys limits (not necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 \"Spread attention\\'s derivative\" and \"Trained attention at the critical keys rate\")', consequence=('softmax_derivative', 'softmax_derivative_noncancellation', 'softmax_uniform_init', 'sink_softmax_normalisation'), special_cases=('softmax_uniform_init',), references=(), check='', irreducible=None)",
+   "Stated(name='head-averaged scores', statement=\"with a growing retained score axis (heads, positions) at a fixed contracted size d, the exponents read scores, score changes and head shares as averages (mean squares) along it, which converge at a fixed step count (heads, canonical-rate SGD: shown in P43, not formalised; other optimizers stated). No bound uniform along it holds: over H heads the max score d^-1/2 q.k is ~ ln(H) / sqrt(d) at init, and after t steps the max score and change is O_P(ln^k_t H) with k_1 = 3 and k_2 = 5, both attained by examples (t = 1 at a bounded initial readout norm), k_t = 3 (5^(t-1) + 1) / 2 for t >= 3, not known sharp (2t + 1 given stable raw-query Grams or frozen output layers); with a positive mean change the max / mean share is O_P(ln^(2 k_t) H), changes alone included. The smallest weight over heads in a causal row p is, at init, H^(-beta_p + o_P(1)), beta_p = max_{q,r <= p} sqrt(2 (1 - C_qr) / d) > 0 for distinct tokens, so no per-head softmax constant is uniform; after t steps it is at least (p + 1)^-1 exp(-O_P(ln^k_t H)), and in the attaining examples -log P_min = Theta_P(ln^3 H) at t = 1 and Theta_P(ln^5 H) at t = 2. P43's results hold at fixed positions S, d and T, on frozen tokens of Gram C, under canonical-rate SGD with Lipschitz loss derivatives\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='operand coordinates uncorrelated', statement=\"scaled_dot_product_attention_scores (rotary along f64: 'blocks.0.mixer.wq.weight'), scaled_dot_product_attention_scores (scaled_dot_product_attention_key_shared along f64: 'blocks.0.mixer.wk.weight'), scaled_dot_product_attention_1_scores (rotary_2 along f64: 'blocks.1.mixer.wq.weight'), scaled_dot_product_attention_1_scores (scaled_dot_product_attention_1_key_shared along f64: 'blocks.1.mixer.wk.weight'), scaled_dot_product_attention_2_scores (rotary_4 along f64: 'blocks.2.mixer.wq.weight'), scaled_dot_product_attention_2_scores (scaled_dot_product_attention_2_key_shared along f64: 'blocks.2.mixer.wk.weight'), scaled_dot_product_attention_3_scores (rotary_6 along f64: 'blocks.3.mixer.wq.weight'), scaled_dot_product_attention_3_scores (scaled_dot_product_attention_3_key_shared along f64: 'blocks.3.mixer.wk.weight'): ops reading an operand's coordinates along a fixed dim as uncorrelated where its lineage reads one source entry at several of them (`Dependence.uncorrelated`): a rotation of each pair keeps them uncorrelated, a copy does not (k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='common part of copy sum at scaled_dot_product_attention_key_shared', statement=\"the copies' gradients' mean (zero at init where a readout reads them, `provenance.copy_sums`) is taken nonzero once a trainable weight on or after their consumers has moved (its update, built from the copies' values, gives the downstream gradient a part common to them; measured in experiments/copy_gradient.py), so the sum is read as coherent at the training gradient scale; necessary, not sufficient: the mean's size is not derived; the parameter's gradient is read at its largest order, an upper bound: where the mean is smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='common part of copy sum at scaled_dot_product_attention_value_shared', statement=\"the copies' gradients' mean (zero at init where a readout reads them, `provenance.copy_sums`) is taken nonzero once a trainable weight on or after their consumers has moved (its update, built from the copies' values, gives the downstream gradient a part common to them; measured in experiments/copy_gradient.py), so the sum is read as coherent at the training gradient scale; necessary, not sufficient: the mean's size is not derived; the parameter's gradient is read at its largest order, an upper bound: where the mean is smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='common part of copy sum at scaled_dot_product_attention_1_key_shared', statement=\"the copies' gradients' mean (zero at init where a readout reads them, `provenance.copy_sums`) is taken nonzero once a trainable weight on or after their consumers has moved (its update, built from the copies' values, gives the downstream gradient a part common to them; measured in experiments/copy_gradient.py), so the sum is read as coherent at the training gradient scale; necessary, not sufficient: the mean's size is not derived; the parameter's gradient is read at its largest order, an upper bound: where the mean is smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='common part of copy sum at scaled_dot_product_attention_1_value_shared', statement=\"the copies' gradients' mean (zero at init where a readout reads them, `provenance.copy_sums`) is taken nonzero once a trainable weight on or after their consumers has moved (its update, built from the copies' values, gives the downstream gradient a part common to them; measured in experiments/copy_gradient.py), so the sum is read as coherent at the training gradient scale; necessary, not sufficient: the mean's size is not derived; the parameter's gradient is read at its largest order, an upper bound: where the mean is smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='common part of copy sum at scaled_dot_product_attention_2_key_shared', statement=\"the copies' gradients' mean (zero at init where a readout reads them, `provenance.copy_sums`) is taken nonzero once a trainable weight on or after their consumers has moved (its update, built from the copies' values, gives the downstream gradient a part common to them; measured in experiments/copy_gradient.py), so the sum is read as coherent at the training gradient scale; necessary, not sufficient: the mean's size is not derived; the parameter's gradient is read at its largest order, an upper bound: where the mean is smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='common part of copy sum at scaled_dot_product_attention_2_value_shared', statement=\"the copies' gradients' mean (zero at init where a readout reads them, `provenance.copy_sums`) is taken nonzero once a trainable weight on or after their consumers has moved (its update, built from the copies' values, gives the downstream gradient a part common to them; measured in experiments/copy_gradient.py), so the sum is read as coherent at the training gradient scale; necessary, not sufficient: the mean's size is not derived; the parameter's gradient is read at its largest order, an upper bound: where the mean is smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='common part of copy sum at scaled_dot_product_attention_3_key_shared', statement=\"the copies' gradients' mean (zero at init where a readout reads them, `provenance.copy_sums`) is taken nonzero once a trainable weight on or after their consumers has moved (its update, built from the copies' values, gives the downstream gradient a part common to them; measured in experiments/copy_gradient.py), so the sum is read as coherent at the training gradient scale; necessary, not sufficient: the mean's size is not derived; the parameter's gradient is read at its largest order, an upper bound: where the mean is smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='common part of copy sum at scaled_dot_product_attention_3_value_shared', statement=\"the copies' gradients' mean (zero at init where a readout reads them, `provenance.copy_sums`) is taken nonzero once a trainable weight on or after their consumers has moved (its update, built from the copies' values, gives the downstream gradient a part common to them; measured in experiments/copy_gradient.py), so the sum is read as coherent at the training gradient scale; necessary, not sufficient: the mean's size is not derived; the parameter's gradient is read at its largest order, an upper bound: where the mean is smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='canonical built part', statement=\"The part of a change built through W^T is b = k W^T v and the rest is independent of W and mean zero, so the propagation split's two terms add exactly (`transpose_reuse_mixed`); for any other built part the split is only an upper bound.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='unit crossover constant', statement=\"Where a claim does not fix its terms' constants (no `Claim.term_constants`), or its leading and dropped terms differ in an argument that is not a count (a scale, a built share), that part of a crossover is read at 1: the terms are taken equal where their exponent readings are, with every count at its base value and every other argument at 1. It locates where a derived exponent is measurable, not the exponent.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='non-lazy tensors', statement=\"open: add; add_1; add_2; add_3; add_4; add_5; add_6; add_7; blocks.0.attn_norm.weight; blocks.0.mixer.wk.weight; blocks.0.mixer.wo.weight; blocks.0.mixer.wq.weight; blocks.0.mixer.wv.weight; blocks.0.mlp.w1.weight; blocks.0.mlp.w2.weight; blocks.0.mlp.w3.weight; blocks.0.mlp_norm.weight; blocks.1.attn_norm.weight; blocks.1.mixer.wk.weight; blocks.1.mixer.wo.weight; blocks.1.mixer.wq.weight; blocks.1.mixer.wv.weight; blocks.1.mlp.w1.weight; blocks.1.mlp.w2.weight; blocks.1.mlp.w3.weight; blocks.1.mlp_norm.weight; blocks.2.attn_norm.weight; blocks.2.mixer.wk.weight; blocks.2.mixer.wo.weight; blocks.2.mixer.wq.weight; blocks.2.mixer.wv.weight; blocks.2.mlp.w1.weight; blocks.2.mlp.w2.weight; blocks.2.mlp.w3.weight; blocks.2.mlp_norm.weight; blocks.3.attn_norm.weight; blocks.3.mixer.wk.weight; blocks.3.mixer.wo.weight; blocks.3.mixer.wq.weight; blocks.3.mixer.wv.weight; blocks.3.mlp.w1.weight; blocks.3.mlp.w2.weight; blocks.3.mlp.w3.weight; blocks.3.mlp_norm.weight; mul; mul_1; mul_2; mul_3; norm.weight; out.weight; reshape; reshape_1; reshape_2; reshape_3; rms_norm; rms_norm_1; rms_norm_2; rms_norm_3; rms_norm_4; rms_norm_5; rms_norm_6; rms_norm_7; rotary; rotary_1; rotary_2; rotary_3; rotary_4; rotary_5; rotary_6; rotary_7; scaled_dot_product_attention; scaled_dot_product_attention_1; scaled_dot_product_attention_1_key_shared; scaled_dot_product_attention_1_probs; scaled_dot_product_attention_1_scores; scaled_dot_product_attention_1_value_shared; scaled_dot_product_attention_2; scaled_dot_product_attention_2_key_shared; scaled_dot_product_attention_2_probs; scaled_dot_product_attention_2_scores; scaled_dot_product_attention_2_value_shared; scaled_dot_product_attention_3; scaled_dot_product_attention_3_key_shared; scaled_dot_product_attention_3_probs; scaled_dot_product_attention_3_scores; scaled_dot_product_attention_3_value_shared; scaled_dot_product_attention_key_shared; scaled_dot_product_attention_probs; scaled_dot_product_attention_scores; scaled_dot_product_attention_value_shared; silu; silu_1; silu_2; silu_3; tok.weight; view; view_1; view_10; view_11; view_2; view_3; view_4; view_5; view_6; view_7; view_8; view_9. Each changes under its own parameters' updates at least as much as its init scale (the layer is not linear in its parameters); not derived here.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='nondegenerate reads', statement=\"open: blocks.0.mlp.w1.weight (read by silu); blocks.1.mlp.w1.weight (read by silu_1); blocks.2.mlp.w1.weight (read by silu_2); blocks.3.mlp.w1.weight (read by silu_3); scaled_dot_product_attention_1_scores (read by scaled_dot_product_attention_1_probs); scaled_dot_product_attention_2_scores (read by scaled_dot_product_attention_2_probs); scaled_dot_product_attention_3_scores (read by scaled_dot_product_attention_3_probs); scaled_dot_product_attention_scores (read by scaled_dot_product_attention_probs). Each input an op reads against an O(1) scale of its own (`rules._regime`: an activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1), so the op is not linearised in training; not derived here.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='trained random backward independence', statement=\"At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient, which training correlates with W0. Stated where `backward_scale` does not certify the use (`Derivation.decided` gives the reason). Past the query budget at fan_out / fan_in >= 1 it is refuted in general (P60c: constructed losses drive the gain to d^-2 or into W0^T's kernel); natural training kept it within [0.58, 3.6] (P60c 5d), unproved.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='backward alignment', statement=\"A grown weight part's W^T g is read with the update's declared structure acting on the backward signal g as it acts on its tested input, the fans swapped (claims.LINEAR_BACKWARD_ALIGNED). It fails if the update's output side does not relate to g as its input side relates to the tested input.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='summed backward noncancellation', statement=\"Where a stored parameter gradient upstream of a random init matrix's backward product W0^T g sums those vectors (batch, positions, a shared or depth-tied weight's uses), their Z-dot parts are read as neither cancelling the summed CLT parts nor adding coherently past a constant, at init and at training gradient scale: `random backward independence` for the sum, which claims.TRANSPOSE_EVENT_PROGRAM does not give (it bounds each vector, with probability >= 1 - delta and only at d_w >= 64 ln 9 (1 + rho) cap / eps^2 or more; task 129, P51 Theorem 1B). That the sum's coherent part keeps one use's is `use-sum noncancellation`.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='product scale coefficient', statement=\"The backward product W0^T g at a use `backward_scale` certifies is read at its CLT size s^2 fan_out ms(g) with coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified (P60b, P60c: refereed on paper, not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source tall on the whole family (any g, any training), else read only through causal products with Q queries per orientation fixed along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within `backward_scale.band`. In training that Q counts the stated run length (`Assumptions.steps`): the premise is that the run length is fixed, the certificate does not hold across a duration or batch transfer, which the engine does not check. The skip-branch cross moment is not covered (`attained change not cancelled`).\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='use-sum noncancellation', statement=\"at init at the base build, on the declared data and loss, a parameter's gradient contributions from its uses within each example (positions, broadcast copies and ops, pooled) are positively aligned beyond independent sign-symmetric contributions: ||sum_u g_u||^2 / sum_u ||g_u||^2 exceeds its sign-flip null. Short-range correlated or weakly shared contributions pass it; a fixed coherent fraction is the remainder's.\", consequence=(), special_cases=(), references=(), check='use_sum_noncancellation', irreducible=None)",
+   "Stated(name='use-sum noncancellation beyond the sample', statement=\"A parameter's gradient averaged over its uses per example, a count that grows or is not known not to (positions, broadcast copies), has a coherent part that keeps a fixed fraction of one use's, at the base build, along the scaling axes and in training: `rules.param_activation` reads the mean's coherent part as one use's, so the uses' sum grows as the count. A premise on the mean, not on a nonzero sum (a sum of norm 2 over T uses is a mean of 2/T of one's). It keeps the coherent part c of `TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. The mean loss's share of the uses' positions (`solve.mean_shares`) scales that coherent part, so it rests on this too. The Z-dot parts of summed random backward products: `summed backward noncancellation`.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='random backward independence', statement=\"The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out (claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor exceeds it by more than a constant (their sums: `summed backward noncancellation`). Lean bounds each transposed vector, with probability >= 1 - delta, within [1 - eps, 1 + rho + eps] of the CLT size (rho = fan_out / fan_in of the certified block, d_w its input width) only under claims.TRANSPOSE_EVENT_PROGRAM's ordering (one pass: not across steps, a tied embedding or checkpointing) and width condition d_w >= 64 (1 + rho) (cap ln 9 + ln(4 |Wc| / delta)) / eps^2 (|Wc| certified matrices; cap: W0's matrix-vector uses per direction, batch x seq at least), so at least 64 ln 9 (1 + rho) cap / eps^2, unsatisfiable at realistic widths; reading the engine's pass as such a program is not formalised. A fan ratio growing with width has only the operator-norm upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or exceed 1 + rho (P51 6.1; measured: tests/test_transpose_bounds.py, tests/test_backward_chronology.py). Stated where `backward_scale` does not certify its source at one snapshot (Q = its per-step uses), in any order; where it does, only the coefficient (`product scale coefficient`). At training gradient scale: `trained random backward independence`.\", consequence=(), special_cases=('netsor_transpose_master_theorem', 'netsor_transpose_zdot', 'propagation_zdot', 'transpose_sandwich_limit', 'transpose_event_program'), references=(), check='', irreducible=None)",
+   "Stated(name='conditionally Gaussian update coherence', statement=\"A sign-like update's coherence is the actual response mu = E[x sign G] of a tested coordinate to its gradient entry (P_sign = mu^-2; E y^2 = n + n (n - 1) mu^2 for pairs (x_j, G_j) independent across j with E x_j^2 = 1, a common mu and G_j != 0 almost surely, `sign_response_sum`; ties, zero-gradient atoms with sign(0) = 0, lower the n term). The covariance-based P_eff satisfies P_sign = (pi/2) P_eff for conditionally Gaussian coordinates; for activated coordinates (tanh, ReLU, exact GELU; centred gradients, bounded kurtosis and positive-definite latent covariance included) covariance can call the action coherent when it is not, incoherent when it is, or give it the wrong sign, so the general quantity is the actual-transform optimizer-response fraction. With G = c x + R, E x^2 = 1, E x^4 <= kappa, the two-sided order q_1 |c| / sqrt(v + kappa c^2) <= |mu| <= q_2 |c| / sqrt(v) holds for R conditionally symmetric with small-ball bounds, or median zero and log-concave (P41, unformalised gpt-pro answer); a nonzero median costs an additive loss, and median zero with radial small-ball bounds alone fails (mu = c^2). Uniformly over a class of conditional remainder laws (every normalised x), P41's unformalised gpt-pro answer says that order with sign mu = sign c holds iff every law's kernel h(t) = E sign(t + R) has h(0) = 0 and both h(t) and -h(-t) lie in [q_1 min(1, t/sqrt v), q_2 min(1, t/sqrt v)] for t > 0, up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under a tail-energy bound.\", consequence=('sign_response_sum', 'sign_update_coherence'), special_cases=('sign_update_coherence', 'gaussian_effective_positions'), references=(), check='', irreducible=None)",
+   "Stated(name='attained step magnitude', statement=\"A damped or gradient-free (sign, normalised) update's derived change reads its step bound as attained: writing the update over its normalisation basis (entries, a column's or row's norm, eigen- or singular-vector pairs q p^T), on elements carrying a fixed share of the input energy they act on (x_j^2 for an entry or column j, (p.x)^2 for a pair; uniform where only the update's norm is used, as in a graft), the damped quantity is not below its damping and the numerator keeps a fixed share of it (a coefficient-level `momentum numerator noncancellation`); a sign or normalised argument is not below a fixed share of its scale (no cancellation to zero). A normalised step (sphere, update RMS) has an exact total size but needs the same share. Otherwise the derived change is an upper bound only (`docs/research/gain_cotangent_nondegeneracy.md`). At step one (G_ij = u_i.v_j over the uses, A = E u u^T, B_x = E x^2 v v^T, F the limiting CDF of |G_ij| / rms(G), weighted by x_j^2 / E x^2) the width-limit entry share 1 - F(0) is positive exactly when tr(A B_x) > 0 (P40, unformalised gpt-pro answer; given rms(G) -> s > 0, E x^2 > 0 and converging moments; uniform over small thresholds in probability, not almost surely): only its finite form is formalised (`entry_attainment_criterion`), whose witness has a nonzero gradient on a training input (tr(A B) > 0) and zero share. Spectral attainment implies it (m^T A m <= M tr(A B_x), formalised); the m^T A m > 0 band criterion is an unformalised gpt-pro answer (P40's reconciliation). A share eta of entries with |g| >= c rms(G), eps <= d rms(G), gives the damped magnitude eta (c / (c + d))^2 (`damped_entry_share`).\", consequence=('adam_step_bound',), special_cases=('entry_attainment_criterion', 'damped_entry_share'), references=(), check='', irreducible=None)",
+   "Stated(name='dense gradient support', statement=\"at init on the base build, no coordinate of the parameter's gradient (for a column lookup, of the columns its ids reach) is structurally zero through the graph: on inputs with no exactly zero entry, each is nonzero beyond its rounding at some seed.\", consequence=(), special_cases=(), references=(), check='dense_gradient_support', irreducible=None)",
+   "Stated(name='dense gradient support beyond the sample', statement=\"Every coordinate of the parameter's gradient (for a column lookup, every coordinate of the columns it reads) receives signal on the user's data and at every size: the data's inputs have no always-zero coordinate, and no coordinate of what its declared applications pair it with is structurally zero (the input a weight or gain multiplies; for an offset such as a bias or a sink logit, the backward signal at the entries it is added to) beyond the base build, and its outputs' downstream reads cover every coordinate. Not derived: that needs per-coordinate structural zeros of the inputs and of the downstream reads (`Primitive.gradient_support` reads neither). Read by the entrywise batch law, the whole-tensor range rows and compounding's flush and eps onsets.\", consequence=(), special_cases=(), references=(), check='', irreducible=None)",
+   "Stated(name='readout coherence, generic constants', statement=\"The derivation reads the init weight W of out.weight acting on its input's change dx with the coherent gain (claims.PROPAGATION_SPLIT); that reading is attained, and W's derived init maximal, only while the coherence coefficient (1/n) sum_j Z_W,j dx_j stays bounded away from zero (Lean `Soundness.Coherence k`, claims.SOUNDNESS_STAGE1). No sign argument covers every base constant, so it is assumed for generic base constants only; where it vanishes a larger init of W is stable (docs/findings_log.md 2026-10-31). Per readout:\\nout.weight: attend has no sign rule; contract has no sign rule; expand has no sign rule; mul has no sign rule; norm has no sign rule; reshape has no sign rule; rope has no sign rule; silu is not monotone; softmax has no sign rule\", consequence=(), special_cases=(), references=(), check='', irreducible=None)"
+  ],
+  "build_s": 10.010802030563354
+ },
+ "inbatch": {
+  "0": {
+   "blocks.0.mixer.wq": {
+    "P_eff_in_row": 43573.42229282052,
+    "P_eff_in_pool": 43465.14117560922
+   },
+   "blocks.0.mixer.wk": {
+    "P_eff_in_row": 38370.75568881588,
+    "P_eff_in_pool": 37055.972678867816
+   },
+   "blocks.0.mixer.wv": {
+    "P_eff_in_row": 37705.74057360215,
+    "P_eff_in_pool": 36832.3698966457
+   },
+   "blocks.0.mixer.wo": {
+    "P_eff_in_row": 208.34675872170126,
+    "P_eff_in_pool": 205.04246029400085
+   },
+   "blocks.0.mlp.w1": {
+    "P_eff_in_row": 43201.69390140024,
+    "P_eff_in_pool": 43403.993377306164
+   },
+   "blocks.0.mlp.w3": {
+    "P_eff_in_row": 40525.25418313475,
+    "P_eff_in_pool": 40222.755439351204
+   },
+   "blocks.0.mlp.w2": {
+    "P_eff_in_row": 10087.834836200382,
+    "P_eff_in_pool": 10053.928947067716
+   },
+   "blocks.1.mixer.wq": {
+    "P_eff_in_row": 34244.91810273631,
+    "P_eff_in_pool": 33782.801462060444
+   },
+   "blocks.1.mixer.wk": {
+    "P_eff_in_row": 29491.98228877331,
+    "P_eff_in_pool": 29611.82449575703
+   },
+   "blocks.1.mixer.wv": {
+    "P_eff_in_row": 37464.37519653647,
+    "P_eff_in_pool": 36713.83715961876
+   },
+   "blocks.1.mixer.wo": {
+    "P_eff_in_row": 181.91866326479973,
+    "P_eff_in_pool": 178.5215573403861
+   },
+   "blocks.1.mlp.w1": {
+    "P_eff_in_row": 33861.97374835949,
+    "P_eff_in_pool": 33437.23001764933
+   },
+   "blocks.1.mlp.w3": {
+    "P_eff_in_row": 33368.18786880599,
+    "P_eff_in_pool": 33341.015745523306
+   },
+   "blocks.1.mlp.w2": {
+    "P_eff_in_row": 9941.845378914446,
+    "P_eff_in_pool": 9894.001089994124
+   },
+   "blocks.2.mixer.wq": {
+    "P_eff_in_row": 28476.64337435003,
+    "P_eff_in_pool": 28420.144964817384
+   },
+   "blocks.2.mixer.wk": {
+    "P_eff_in_row": 23602.85065556903,
+    "P_eff_in_pool": 22982.86201753697
+   },
+   "blocks.2.mixer.wv": {
+    "P_eff_in_row": 20726.19013745793,
+    "P_eff_in_pool": 20489.58567679026
+   },
+   "blocks.2.mixer.wo": {
+    "P_eff_in_row": 160.17994524444637,
+    "P_eff_in_pool": 157.37783449039037
+   },
+   "blocks.2.mlp.w1": {
+    "P_eff_in_row": 27369.67890604116,
+    "P_eff_in_pool": 27138.84745453434
+   },
+   "blocks.2.mlp.w3": {
+    "P_eff_in_row": 27237.90831403583,
+    "P_eff_in_pool": 26878.03288792722
+   },
+   "blocks.2.mlp.w2": {
+    "P_eff_in_row": 10707.71524645404,
+    "P_eff_in_pool": 10655.825456486045
+   },
+   "blocks.3.mixer.wq": {
+    "P_eff_in_row": 23074.492862596264,
+    "P_eff_in_pool": 23050.79289317816
+   },
+   "blocks.3.mixer.wk": {
+    "P_eff_in_row": 20404.4646721035,
+    "P_eff_in_pool": 19713.153172560924
+   },
+   "blocks.3.mixer.wv": {
+    "P_eff_in_row": 17126.7641120606,
+    "P_eff_in_pool": 16903.060690905997
+   },
+   "blocks.3.mixer.wo": {
+    "P_eff_in_row": 138.4525842711537,
+    "P_eff_in_pool": 135.03616356562145
+   },
+   "blocks.3.mlp.w1": {
+    "P_eff_in_row": 22544.836166174617,
+    "P_eff_in_pool": 22411.7043217436
+   },
+   "blocks.3.mlp.w3": {
+    "P_eff_in_row": 24735.576053039353,
+    "P_eff_in_pool": 24451.013461213264
+   },
+   "blocks.3.mlp.w2": {
+    "P_eff_in_row": 10465.526361408694,
+    "P_eff_in_pool": 10415.299604177406
+   },
+   "out": {
+    "P_eff_in_row": 20638.225540374435,
+    "P_eff_in_pool": 20741.580095506706
+   }
+  }
+ },
+ "full": {
+  "0": {
+   "blocks.0.mixer.wq": {
+    "n": 256,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 43573.42229282052,
+    "P_eff_in_pool": 43465.14117560922,
+    "h_in": 68443.97168344533,
+    "rho2": -0.005545984810881215,
+    "rho2_se": 0.001708217390881061,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 49349.76162516802,
+    "P_x": 49029.55684447668,
+    "eig_top1": 0.004681320491007451
+   },
+   "blocks.0.mixer.wk": {
+    "n": 256,
+    "m": 64,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 38370.75568881588,
+    "P_eff_in_pool": 37055.972678867816,
+    "h_in": 60271.64209233636,
+    "rho2": 0.001204108413344689,
+    "rho2_se": 0.010110085405425275,
+    "chi": -0.0008083578513895543,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 49349.76162516802,
+    "P_x": 48037.73311491043,
+    "eig_top1": 0.004681320491007451
+   },
+   "blocks.0.mixer.wv": {
+    "n": 256,
+    "m": 64,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 37705.74057360215,
+    "P_eff_in_pool": 36832.3698966457,
+    "h_in": 59227.03879209555,
+    "rho2": 0.004332107285770683,
+    "rho2_se": 0.004737729693415753,
+    "chi": 0.00018488784532650314,
+    "chi_se": 0.0030535255253167615,
+    "P_G": 5408.684374216421,
+    "P_G_lo": 158.93352057854332,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 49349.76162516802,
+    "P_x": 46933.97298910504,
+    "eig_top1": 0.004681320491007451
+   },
+   "blocks.0.mixer.wo": {
+    "n": 256,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 208.34675872170126,
+    "P_eff_in_pool": 205.04246029400085,
+    "h_in": 326.2703232996709,
+    "rho2": 0.0025269358442624756,
+    "rho2_se": 0.005553325312421945,
+    "chi": 0.026827361290257878,
+    "chi_se": NaN,
+    "P_G": 37.275376775991056,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 247.1086841065212,
+    "P_x": 241.8393231145731,
+    "eig_top1": 0.024837687219656457
+   },
+   "blocks.0.mlp.w1": {
+    "n": 256,
+    "m": 704,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 43201.69390140024,
+    "P_eff_in_pool": 43403.993377306164,
+    "h_in": 67860.06209163698,
+    "rho2": -0.0015569803100683442,
+    "rho2_se": 0.003031533334149679,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 47029.77993569124,
+    "P_x": 47019.25741743806,
+    "eig_top1": 0.004705899771921713
+   },
+   "blocks.0.mlp.w3": {
+    "n": 256,
+    "m": 704,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 40525.25418313475,
+    "P_eff_in_pool": 40222.755439351204,
+    "h_in": 63655.92041329758,
+    "rho2": -0.0035242385210447215,
+    "rho2_se": 0.003792398995470431,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 47029.77993569124,
+    "P_x": 47026.24603376888,
+    "eig_top1": 0.004705899771921713
+   },
+   "blocks.0.mlp.w2": {
+    "n": 704,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 10087.834836200382,
+    "P_eff_in_pool": 10053.928947067716,
+    "h_in": 15844.933906017157,
+    "rho2": -0.0006142446590182291,
+    "rho2_se": 0.005240928728301303,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 10704.260056677227,
+    "P_x": 10708.330898764347,
+    "eig_top1": 0.004864808807732189
+   },
+   "blocks.1.mixer.wq": {
+    "n": 256,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 34244.91810273631,
+    "P_eff_in_pool": 33782.801462060444,
+    "h_in": 53790.79156717025,
+    "rho2": 0.0020499535328580773,
+    "rho2_se": 0.005350138090252828,
+    "chi": -0.00048719893945538446,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 38614.8336192721,
+    "P_x": 38417.294739038894,
+    "eig_top1": 0.004777258391064912
+   },
+   "blocks.1.mixer.wk": {
+    "n": 256,
+    "m": 64,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 29491.98228877331,
+    "P_eff_in_pool": 29611.82449575703,
+    "h_in": 46324.897449105265,
+    "rho2": 0.0015431224242239208,
+    "rho2_se": 0.01163860476774754,
+    "chi": -0.0016567963005089397,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 38614.8336192721,
+    "P_x": 37589.249285732985,
+    "eig_top1": 0.004777258391064912
+   },
+   "blocks.1.mixer.wv": {
+    "n": 256,
+    "m": 64,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 37464.37519653647,
+    "P_eff_in_pool": 36713.83715961876,
+    "h_in": 58847.90294438532,
+    "rho2": 0.0023172591434224795,
+    "rho2_se": 0.025191139567192673,
+    "chi": -0.001046544763161513,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 38614.8336192721,
+    "P_x": 36392.43769836174,
+    "eig_top1": 0.004777258391064912
+   },
+   "blocks.1.mixer.wo": {
+    "n": 256,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 181.91866326479973,
+    "P_eff_in_pool": 178.5215573403861,
+    "h_in": 284.7571680317851,
+    "rho2": -0.009329776439223267,
+    "rho2_se": 0.005709011206551768,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 202.82943190818364,
+    "P_x": 202.43286485450275,
+    "eig_top1": 0.02920782787437192
+   },
+   "blocks.1.mlp.w1": {
+    "n": 256,
+    "m": 704,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 33861.97374835949,
+    "P_eff_in_pool": 33437.23001764933,
+    "h_in": 53189.263981948294,
+    "rho2": -8.272471356361353e-05,
+    "rho2_se": 0.0038239653160028904,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 36477.63348005977,
+    "P_x": 36486.98964252095,
+    "eig_top1": 0.004805997751764442
+   },
+   "blocks.1.mlp.w3": {
+    "n": 256,
+    "m": 704,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 33368.18786880599,
+    "P_eff_in_pool": 33341.015745523306,
+    "h_in": 52413.62693612248,
+    "rho2": -0.0019949120213642985,
+    "rho2_se": 0.004393216239372553,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 36477.63348005977,
+    "P_x": 36455.80273775479,
+    "eig_top1": 0.004805997751764442
+   },
+   "blocks.1.mlp.w2": {
+    "n": 704,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 9941.845378914446,
+    "P_eff_in_pool": 9894.001089994124,
+    "h_in": 15615.614202761628,
+    "rho2": 0.0020891833672806535,
+    "rho2_se": 0.0080770130250923,
+    "chi": 0.0003410923815904527,
+    "chi_se": NaN,
+    "P_G": 2931.757066332526,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 10467.605697569308,
+    "P_x": 10470.885760558149,
+    "eig_top1": 0.005102532133657243
+   },
+   "blocks.2.mixer.wq": {
+    "n": 256,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 28476.64337435003,
+    "P_eff_in_pool": 28420.144964817384,
+    "h_in": 44730.006811877254,
+    "rho2": 0.001944541194904307,
+    "rho2_se": 0.002102279833332788,
+    "chi": 0.0011750996088573662,
+    "chi_se": 0.0019556347466873677,
+    "P_G": 850.9916882470686,
+    "P_G_lo": 196.60389954027522,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 30271.819855398327,
+    "P_x": 30020.944584532437,
+    "eig_top1": 0.004840638912593274
+   },
+   "blocks.2.mixer.wk": {
+    "n": 256,
+    "m": 64,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 23602.85065556903,
+    "P_eff_in_pool": 22982.86201753697,
+    "h_in": 37074.271111656344,
+    "rho2": 0.01658357903709927,
+    "rho2_se": 0.019188389144020383,
+    "chi": -2.2049714894719057e-05,
+    "chi_se": 0.00028654551270176204,
+    "P_G": Infinity,
+    "P_G_lo": 1814.7459744472662,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 30271.819855398327,
+    "P_x": 29016.250943094085,
+    "eig_top1": 0.004840638912593274
+   },
+   "blocks.2.mixer.wv": {
+    "n": 256,
+    "m": 64,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 20726.19013745793,
+    "P_eff_in_pool": 20489.58567679026,
+    "h_in": 32555.623336371526,
+    "rho2": -0.009455447073637211,
+    "rho2_se": 0.021776815867000778,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 30271.819855398327,
+    "P_x": 27908.371561209577,
+    "eig_top1": 0.004840638912593274
+   },
+   "blocks.2.mixer.wo": {
+    "n": 256,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 160.17994524444637,
+    "P_eff_in_pool": 157.37783449039037,
+    "h_in": 250.61006961618403,
+    "rho2": -0.004710972047352923,
+    "rho2_se": 0.011857530163807292,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 168.98497601885498,
+    "P_x": 170.76592237714763,
+    "eig_top1": 0.0337337444163185
+   },
+   "blocks.2.mlp.w1": {
+    "n": 256,
+    "m": 704,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 27369.67890604116,
+    "P_eff_in_pool": 27138.84745453434,
+    "h_in": 42991.191091165216,
+    "rho2": -0.003024306097483635,
+    "rho2_se": 0.0013789680944537557,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 29199.207920791767,
+    "P_x": 29254.037890242875,
+    "eig_top1": 0.004848603271837414
+   },
+   "blocks.2.mlp.w3": {
+    "n": 256,
+    "m": 704,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 27237.90831403583,
+    "P_eff_in_pool": 26878.03288792722,
+    "h_in": 42784.20632926366,
+    "rho2": -0.003489452666807828,
+    "rho2_se": 0.001923192959906116,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 29199.207920791767,
+    "P_x": 29230.681160733227,
+    "eig_top1": 0.004848603271837414
+   },
+   "blocks.2.mlp.w2": {
+    "n": 704,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 10707.71524645404,
+    "P_eff_in_pool": 10655.825456486045,
+    "h_in": 16818.639777495715,
+    "rho2": -0.0034669715138204867,
+    "rho2_se": 0.0012749042403559909,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 10936.188879248117,
+    "P_x": 10938.412766744104,
+    "eig_top1": 0.004663612004552962
+   },
+   "blocks.3.mixer.wq": {
+    "n": 256,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 23074.492862596264,
+    "P_eff_in_pool": 23050.79289317816,
+    "h_in": 36244.328631221266,
+    "rho2": 0.0028048170458322206,
+    "rho2_se": 0.006696985044502873,
+    "chi": 0.00023109044567895878,
+    "chi_se": NaN,
+    "P_G": 4327.310015184466,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 25783.087607522968,
+    "P_x": 25606.521508244507,
+    "eig_top1": 0.004883933324113286
+   },
+   "blocks.3.mixer.wk": {
+    "n": 256,
+    "m": 64,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 20404.4646721035,
+    "P_eff_in_pool": 19713.153172560924,
+    "h_in": 32050.258157156408,
+    "rho2": 0.0029963515924714998,
+    "rho2_se": 0.010860695230308796,
+    "chi": 0.0017501987278538212,
+    "chi_se": NaN,
+    "P_G": 571.3636880688679,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 25783.087607522968,
+    "P_x": 24795.189709086284,
+    "eig_top1": 0.004883933324113286
+   },
+   "blocks.3.mixer.wv": {
+    "n": 256,
+    "m": 64,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 17126.7641120606,
+    "P_eff_in_pool": 16903.060690905997,
+    "h_in": 26901.658157107446,
+    "rho2": -0.013213017686529074,
+    "rho2_se": 0.013252820625140719,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 25783.087607522968,
+    "P_x": 23733.56599939183,
+    "eig_top1": 0.004883933324113286
+   },
+   "blocks.3.mixer.wo": {
+    "n": 256,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 138.4525842711537,
+    "P_eff_in_pool": 135.03616356562145,
+    "h_in": 216.48081080838912,
+    "rho2": -0.008355587108496326,
+    "rho2_se": 0.010134011798222929,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 139.62400867407655,
+    "P_x": 141.79065962940706,
+    "eig_top1": 0.043316470522900705
+   },
+   "blocks.3.mlp.w1": {
+    "n": 256,
+    "m": 704,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 22544.836166174617,
+    "P_eff_in_pool": 22411.7043217436,
+    "h_in": 35412.34583801983,
+    "rho2": 0.0007685265241909145,
+    "rho2_se": 0.0011474875056680836,
+    "chi": 0.00026290761896709,
+    "chi_se": 0.01041399291488924,
+    "P_G": 3803.617422457343,
+    "P_G_lo": 47.413828268118124,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 24744.5916454847,
+    "P_x": 24787.321867172228,
+    "eig_top1": 0.004895378389592343
+   },
+   "blocks.3.mlp.w3": {
+    "n": 256,
+    "m": 704,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 24735.576053039353,
+    "P_eff_in_pool": 24451.013461213264,
+    "h_in": 38853.55200527002,
+    "rho2": 0.00038145037516633824,
+    "rho2_se": 0.0020024961879751453,
+    "chi": -0.002233468150143122,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 24744.5916454847,
+    "P_x": 24813.918692469408,
+    "eig_top1": 0.004895378389592343
+   },
+   "blocks.3.mlp.w2": {
+    "n": 704,
+    "m": 256,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 10465.526361408694,
+    "P_eff_in_pool": 10415.299604177406,
+    "h_in": 16438.210366475938,
+    "rho2": -0.0005828114097578736,
+    "rho2_se": 0.002138933138845211,
+    "chi": NaN,
+    "chi_se": NaN,
+    "P_G": Infinity,
+    "P_G_lo": Infinity,
+    "P_G_hi": Infinity,
+    "P_x_unweighted": 10775.961529142884,
+    "P_x": 10778.829174274424,
+    "eig_top1": 0.004813324544800157
+   },
+   "out": {
+    "n": 256,
+    "m": 50304,
+    "P": 262144,
+    "Ph": 65536,
+    "P_eff_in_row": 20638.225540374435,
+    "P_eff_in_pool": 20741.580095506706,
+    "h_in": 32417.448870384782,
+    "rho2": 0.00677217849301243,
+    "rho2_se": 0.0004373495560917238,
+    "chi": 9.497021410717274e-05,
+    "chi_se": 2.7287074751653484e-05,
+    "P_G": 10529.617200520492,
+    "P_G_lo": 6686.978872735812,
+    "P_G_hi": 24754.886640722503,
+    "P_x_unweighted": 22549.39208001371,
+    "P_x": 22549.141534136746,
+    "eig_top1": 0.004945953527579347
+   }
+  }
+ },
+ "loss": {
+  "0": 10.992099225521088
+ }
+}

@@ -59,16 +59,38 @@ def fmt(v):
     return "inf" if not math.isfinite(v) else f"{v:.3g}"
 
 
-def main(out_dir):
-    runs = defaultdict(dict)
-    for f in sorted(Path(out_dir).glob("w*_s*.json")):
-        w, s = map(int, re.match(r"w(\d+)_s(\d+)", f.stem).groups())
-        runs[w][s] = json.loads(f.read_text())
-    print(f"T_eff (512-step schedule x EMA half-life 32) = {TE:.1f}\n")
-    for w, seeds in sorted(runs.items()):
+def summary(runs):
+    """read x full-probe update -> median P_eff_in, fan band over seeds (min lo, max hi), side of the width."""
+    print("## Summary: P_eff_in (median over seeds) / fan [lowest, highest over seeds and P_Gbar band] / side\n")
+    for (kind, w), seeds in sorted(runs.items(), key=lambda kv: (kv[0][0] == "u", kv[0][1])):
         any_run = next(iter(seeds.values()))
         names = list(next(iter(any_run["inbatch"].values())))
-        print(f"## width {w}, seeds {sorted(seeds)}\n")
+        ts = sorted({int(t) for r in seeds.values() for t in r["full"]})
+        print(f"### {'uniform-id control, ' if kind == 'u' else ''}width {w}, seeds {sorted(seeds)}\n")
+        print("| read | " + " | ".join(f"t={t}" for t in ts) + " |\n" + "|---" * (len(ts) + 1) + "|")
+        for n in names:
+            cells = []
+            for t in ts:
+                xs = [r["full"][str(t)][n] for r in seeds.values() if str(t) in r["full"]]
+                ints = [fans(x) for x in xs]
+                pe = np.median([x["P_eff_in_row"] for x in xs])
+                cells.append(f"{fmt(pe)} / [{fmt(min(l for l, _ in ints))}, {fmt(max(h for _, h in ints))}] / "
+                             f"{side(ints, w)} ({len(xs)})")
+            print(f"| {label(n)} | " + " | ".join(cells) + " |")
+        print()
+
+
+def main(out_dir):
+    runs = defaultdict(dict)
+    for f in sorted(Path(out_dir).glob("[wu]*_s*.json")):
+        kind, w, s = re.match(r"([wu])(\d+)_s(\d+)", f.stem).groups()
+        runs[(kind, int(w))][int(s)] = json.loads(f.read_text())
+    print(f"T_eff (512-step schedule x EMA half-life 32) = {TE:.1f}\n")
+    summary(runs)
+    for (kind, w), seeds in sorted(runs.items(), key=lambda kv: (kv[0][0] == "u", kv[0][1])):
+        any_run = next(iter(seeds.values()))
+        names = list(next(iter(any_run["inbatch"].values())))
+        print(f"## {'uniform-id control, ' if kind == 'u' else ''}width {w}, seeds {sorted(seeds)}\n")
         print("Training loss by update (mean over seeds): " + ", ".join(
             f"{t}: {np.mean([r['loss'][t] for r in seeds.values() if t in r['loss']]):.3f}"
             for t in any_run["loss"] if int(t) % 4 == 0 or int(t) < 4) + "\n")
