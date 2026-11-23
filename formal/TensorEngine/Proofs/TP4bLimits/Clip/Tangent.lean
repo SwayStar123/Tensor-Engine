@@ -812,8 +812,11 @@ private lemma nt_near_frobenius {W A : (n : ℕ) → Weights H d n} (h : ntNear 
     by_cases hlast : l = Fin.last (H+1)
     · subst l
       norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, Fin.val_last]
-    · by_cases h0 : l.val = 0 <;>
-        norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, h0, hlast]
+    · by_cases h0 : l.val = 0
+      · have hl0 : l = 0 := Fin.ext (by simpa using h0)
+        norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, h0, hl0, hlast]
+      · have hl0 : l ≠ 0 := fun h => h0 (by simp [h])
+        norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, h0, hl0, hlast]
   change Real.sqrt (layerSum (fun a => U n a ^ 2) l) / (n : ℝ) ^ countExponent l ≤ C at hu
   rw [he] at hu
   rw [he]
