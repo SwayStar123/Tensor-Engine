@@ -629,6 +629,7 @@ private lemma BPSweep.source_pl {D : ℕ} (S : BPSweep k D) (a b : Fin (D + S.H)
     obtain ⟨C, p, h⟩ := (S.regular j).pl
     exact LocPL.comp_pl h (F := fun i (_ : ℝ) x => x (Fin.castLE (Nat.add_le_add_left j.isLt.le D) i))
       (fun i => GenX.plx_coord _)
+  change GenX.Plx (fun x => S.source a b x)
   cases a using Fin.addCases <;> cases b using Fin.addCases <;>
     simp only [BPSweep.source, Fin.append_left, Fin.append_right]
   · exact GenX.plx_const _
@@ -662,7 +663,7 @@ private lemma BPSweep.population {D : ℕ} (S : BPSweep k D) :
   have hblock (i j : Fin D) (h : ro i ≠ ro j) : (1 : Matrix (Fin D) (Fin D) ℝ) i j = 0 := by
     exact if_neg (fun he => h (congrArg ro he))
   have hpl := fun j => (S.regular j).pl
-  obtain ⟨⟨C, hC⟩, hin, hcross, hmat, _⟩ := ProgramsAS.netsor_bplike_inputs.2 P.matIndex S.tr
+  obtain ⟨⟨C, hC⟩, hin, hcross, hmat, _⟩ := ProgramsAS.netsor_bplike_inputs.{0}.2 P.matIndex S.tr
     (fun _ => 1) S.input 0 1 ro S.H hpl Matrix.PosSemidef.one hμ hblock S.parity
   have hz (x) : Z x = C *ᵥ x := by
     rw [show Z x = Fin.append (0 : Fin D → ℝ) (0 : Fin S.H → ℝ) + mv C x from hC x]
@@ -770,8 +771,11 @@ private def bwdSlot (j : Fin k) (i : Fin 2) := 2 * (2*k - 1 - j.val) + i.val
 private lemma pairOp_fwd (j : Fin k) (i : Fin 2) : pairOp k (fwdSlot j i) = .fwd j i := by
   have hj := j.isLt
   have hi := i.isLt
-  simp only [pairOp, fwdSlot, dif_pos (show 2*j.val + i.val < 2*k by omega)]
-  congr 1 <;> apply Fin.ext <;> dsimp <;> omega
+  unfold pairOp fwdSlot
+  split_ifs with h
+  · dsimp only
+    congr 1 <;> apply Fin.ext <;> dsimp <;> omega
+  all_goals omega
 
 /-- The reverse slots reuse the original matrix labels. -/
 private lemma pairOp_bwd (j : Fin k) (i : Fin 2) : pairOp k (bwdSlot j i) = .bwd j i := by
@@ -810,8 +814,7 @@ private lemma pair_parity (xs : Fin 2 → Input d) (b : ℕ) (v : Fin (d + 1 + b
   let ro (a : Fin (d + 1)) := decide (a.val + 1 = d + 1)
   let flip := flipB (IV.oddV ro (pairTr k)) v
   have seed (a : Fin d) : flip (Fin.castAdd b a.castSucc) = v (Fin.castAdd b a.castSucc) := by
-    simp [flip, flipB, IV.oddV, ro, show a.val < d + 1 by omega,
-      show a.val + 1 ≠ d + 1 by omega]
+    simp [flip, flipB, IV.oddV, ro, show a.val < d + 1 by omega, a.isLt.ne]
   have readout : flip (Fin.castAdd b (Fin.last d)) = -v (Fin.castAdd b (Fin.last d)) := by
     simp [flip, flipB, IV.oddV, ro]
   have slot (s : ℕ) : eg flip (d + 1 + s) =
@@ -858,6 +861,7 @@ private def panelSweep (hk : 0 < k) (hφ : Smooth N.act) (xs : Fin 2 → Input d
         GenX.Plx (fun v : Fin (d + 1 + b) → ℝ => g (pairPre xs i l v)) := by
       obtain ⟨C, p, hp⟩ := hφ.2 g (by rcases hg with rfl | rfl <;> simp)
       exact LocPL.comp_pl hp (F := fun _ (_ : ℝ) v => pairPre xs i l v) (fun _ => pre i l)
+    show GenX.Plx (fun v => pairInput N xs b v)
     cases h : pairOp k b with
     | stop => simpa only [pairInput, h] using (GenX.plx_const (0 : ℝ) : GenX.Plx (fun _ : Fin (d + 1 + b) → ℝ => 0))
     | fwd j i => simpa only [pairInput, h] using comp N.act (Or.inl rfl) i j.castSucc
@@ -945,6 +949,8 @@ private lemma panelSweep_replay (hk : 0 < k) (hφ : Smooth N.act) (hi : N.param.
         neg_add_cancel, widthScale, neg_zero, Real.rpow_zero]
     simp only [pairAdj, Fin.lastCases_last, row, Fin.append_left, incomingAdjoint, w, initWeights,
       ← mul_assoc, hc, one_mul, Training.ve, Training.vrow]
+    rw [show widthScale n (-N.param.initCost (Fin.last (k + 1))) *
+      widthScale n (N.param.initCost (Fin.last (k + 1))) = 1 from hc, one_mul]
   | cast j ih =>
     intro b hb a
     let s := bwdSlot j i
@@ -987,6 +993,9 @@ private lemma sweepPort_source {D : ℕ} (S : BPSweep k D) (p q : SweepPort D S.
       | _, _ => 0 := by
   cases p <;> cases q <;> simp [BPSweep.pairSource, SweepPort.coeff, Fin.sum_univ_add,
     BPSweep.source, dotProduct, Pi.single_apply, ite_mul, mul_ite]
+  rename_i a b
+  rw [Finset.sum_eq_single_of_mem a (Finset.mem_univ _) (fun c _ hc => by simp [hc])]
+  simp
 
 /-- A slot in the joint terminal row sees the same earlier columns as at execution time. -/
 private lemma sweep_restrict (S : BPSweep k (d + 1)) (j : Fin S.H) {n : ℕ} (z : Draw k d n) (a : Fin n) :
@@ -1067,13 +1076,17 @@ private lemma initial_bp_sweep (hk : 0 < k) (hφ : Smooth N.act) (hi : N.param.I
       dotProduct (F s i).coeff (row S.H a) = w.h N.act (xs i) s a := by
     rw [← pre i s S.H (by change 2*s.val ≤ 4*k; omega) a, sweepPort_read]
     cases s using Fin.cases with
-    | zero => simp only [F, Fin.cases_zero, pairPre, fseed]
+    | zero =>
+      simp only [F, Fin.cases_zero, pairPre, fseed]
+      rfl
     | succ j => simpa only [F, Fin.cases_succ, pairPre] using val (f j i) a
   have Hadj (s : Layer k) (i : Fin 2) (a : Fin n) :
       dotProduct (B s i).coeff (row S.H a) = c * incomingAdjoint N w (xs i) s a := by
     rw [← adj i s S.H (by change 2*(2*k - s.val) ≤ 4*k; omega) a, sweepPort_read]
     cases s using Fin.lastCases with
-    | last => simp only [B, Fin.lastCases_last, pairAdj, bseed, Training.vrow]
+    | last =>
+      simp only [B, Fin.lastCases_last, pairAdj, bseed, Training.vrow]
+      rfl
     | cast j => simpa only [B, Fin.lastCases_castSucc, pairAdj] using val (b j i) a
   have fx (j : Fin k) (i : Fin 2) (a : Fin n) : S.input (f j i) (row (f j i) a) =
       w.x N.act (xs i) j.castSucc a := by
@@ -1110,6 +1123,7 @@ private lemma initial_bp_sweep (hk : 0 < k) (hφ : Smooth N.act) (hi : N.param.I
         exact congrArg₂ (· * ·) (fx p i a) (fx p j a)
       change (∑ a, S.pairSource _ _ (row S.H a)) / n = _
       simp only [entry, initialInputGram, Fin.cases_succ, widthScale, Real.rpow_neg_one, dotProduct, div_eq_inv_mul, w]
+      rfl
   · cases l using Fin.lastCases with
     | last =>
       simpa only [B, Fin.lastCases_last, sweepPort_source, hcoef, show Training.zCov ξ ζ 2 2 = 1 from rfl] using
@@ -1190,8 +1204,7 @@ private lemma initial_bp_pair_encoding (hk : 0 < k) (hφ : Smooth N.act) (hi : N
     intro i _
     change g ((U *ᵥ row i) 0) * g ((U *ᵥ row i) 1) * f (V *ᵥ row i) = _
     rw [hu i 0, hu i 1, hv' i]
-
-#print axioms initial_bp_pair_encoding
+    rfl
 
 /-- At one hidden layer both forward projections and the shared readout are Gaussian input columns. -/
 private lemma initial_bp_input_encoding (M : Network 0 d) (hi : M.param.InitStable) (ξ ζ : Input d) :
@@ -2297,14 +2310,14 @@ private lemma back_readoutUnits {n : ℕ} (w : Weights k d n) (c : ℝ) (x : Inp
   | last =>
     funext i
     simp only [Weights.back, Fin.reverseInduction_last]
-    change c * w.readout i * _ = c * (w.readout i * _)
+    change c * w.readout i * deriv N.act (w.h N.act x (Fin.last k) i) =
+      c * (w.readout i * deriv N.act (w.h N.act x (Fin.last k) i))
     ring
   | cast j ih =>
     funext i
-    change Ops.linearT 1 (w.hidden j) ((readoutUnits w c).back N.act x j.succ) i *
-      deriv N.act (w.h N.act x j.castSucc i) =
-      c * (Ops.linearT 1 (w.hidden j) (w.back N.act x j.succ) i * _)
+    simp only [Weights.back, Fin.reverseInduction_castSucc] at ih ⊢
     rw [ih, Ops.linearT_smul, mul_assoc]
+    rfl
 
 /-- Only the internal hidden matrices have a width-sized fan-in. -/
 private def frozenStep {n : ℕ} (b : FrozenRates k) (w : Weights k d n) (x : Input d) (g : ℝ) :
@@ -2318,7 +2331,7 @@ private def frozenStep {n : ℕ} (b : FrozenRates k) (w : Weights k d n) (x : In
 private def frozenWalk {n : ℕ} (b : FrozenRates k) (u : Routine d) (a : ℕ → ℝ)
     (z : Draw k d n) : ℕ → Weights k d n
   | 0 => { initWeights N.param z with readout := fun i => b.initV * Training.ve z.1 i }
-  | j + 1 => frozenStep N b (frozenWalk N b u a z j) (u.sample j) (u.η * a j)
+  | j + 1 => frozenStep N b (frozenWalk b u a z j) (u.sample j) (u.η * a j)
 
 /-- Free block coefficients multiply empirical Grams of the normalized adjoints. -/
 private def frozenGram {n : ℕ} (b : FrozenRates k) (w w' : Weights k d n) (ξ ζ : Input d) : ℝ :=
@@ -2397,7 +2410,7 @@ private lemma sweep_prefix_args {D b H n : ℕ} (P : Program k D r) (hb : b ≤ 
   · apply congrArg (Fin.append (z.1 i))
     funext j
     change P.rows H c z i ⟨0 + j.val, _⟩ = _
-    simpa only [Nat.zero_add] using rows_prefix P c z hb i j
+    exact (congrArg (P.rows H c z i) (Fin.ext (Nat.zero_add j.val))).trans (rows_prefix P c z hb i j)
 
 /-- The appended slot records its input mean and optionally applies a matrix to the same input. -/
 private lemma sweep_emit {v : (Fin r → ℝ) → Rows k d} (hv : SweepBuild v)
@@ -2485,7 +2498,7 @@ private lemma sweep_emit {v : (Fin r → ℝ) → Rows k d} (hv : SweepBuild v)
         rw [hi, hσ, one_mul]
         exact (args f c z b).trans (he c n hn z b)
       have ht : Q.tr (K + 1) = tr := if_pos rfl
-      simp only [Program.rows] at hx
+      simp only [Program.rows, IV.gvarsV] at hx
       simp only [j, Program.rows, IV.gvarsV, Fin.snoc_last, ht, hw, hx]
 
 /-- Thread two decoders through the same prefix before applying a binary row map. -/
@@ -2502,6 +2515,7 @@ private lemma sweep_binary {v w : (Fin r → ℝ) → Rows k d} (hv : SweepBuild
     obtain ⟨M, q, h₂⟩ := hg
     exact (hF (LocPL.of_pl h₁) (LocPL.of_pl h₂)).pl
   · intro c n hn z i
+    beta_reduce
     rw [hfe c n hn z i, hge c n hn z i]
 
 /-- Compile each row term starting after all previously requested terms. -/
@@ -2591,8 +2605,10 @@ private lemma SweepActions.rows {r : ℕ} {W : (Fin r → ℝ) → (n : ℕ) →
     induction j using Fin.induction with
     | zero => simpa only [weights_h_zero] using hW.input x
     | succ j ih =>
-      simpa only [weights_h_succ, Bool.false_eq_true, if_false, Weights.x] using
-        hW.hidden j false (ih.map N.act (reg _ (Or.inl rfl)))
+      have h := hW.hidden j false (ih.map N.act (reg _ (Or.inl rfl)))
+      simp only [Bool.false_eq_true, if_false] at h
+      simp only [weights_h_succ]
+      exact h
   refine ⟨(pre l).map N.act (reg _ (Or.inl rfl)), ?_⟩
   induction l using Fin.reverseInduction with
   | last =>
@@ -2780,8 +2796,11 @@ private lemma frozenDifference_zero {n : ℕ} (b : FrozenRates k) (u : Routine d
         congr <;> assumption
       have hw (j : ℕ) : w j = w 0 := eqWeights _ _ (hweights j).1 (hweights j).2.1 ((hweights j).2.2 h)
       rw [hw (t + 1), hw t]
-    · simp only [frozenGram, h, zero_mul, Finset.sum_const_zero, add_zero, Weights.x, Weights.h,
-        (hweights (t + 1)).1, (hweights (t + 1)).2.1, (hweights t).1, (hweights t).2.1]
+    · have hx (j : ℕ) : (w j).x N.act = (w 0).x N.act := by
+        funext x l i
+        simp only [Weights.x, Weights.h, (hweights j).1, (hweights j).2.1]
+      simp only [frozenGram, h, zero_mul, Finset.sum_const_zero, add_zero]
+      rw [hx (t + 1), hx t]
   change u.η * (_ - frozenGram N b (w (t + 1)) (w t) ξ (u.sample t)) = 0
   rw [hgram, sub_self, mul_zero]
 
@@ -2814,6 +2833,7 @@ private lemma frozenDifference_live {n : ℕ} (hn : 0 < n) (b : FrozenRates k) (
       change frozenStep N b (readoutUnits _ _) _ _ = _
       rw [frozenStep_live N hn b u j (a j) _ m hm hsH hsV]
       simp only [state, trajectory, slopeWeights, Weights.step, frozenRoutine, deriv_const_mul_id']
+      rfl
   have trial : W (t + 1) = U (slopeWeights N u t (state N (frozenRoutine u a) t z) v) := by
     change frozenStep N b (W t) _ _ = _
     rw [hist t le_rfl, ht]
@@ -2881,7 +2901,7 @@ private lemma frozen_gram_encoding (hφ : Smooth N.act) (hi : N.param.InitStable
     if body then 0 else widthScale n (q - 1)]
   let c : Fin D → ℝ := Fin.append hist (Fin.append rows (Fin.append blocks tail))
   have bound {b : ℝ} (hb : 0 ≤ b) : ‖widthScale n b‖ ≤ R := by
-    rw [Real.norm_eq_abs, abs_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg n) _)]
+    rw [Real.norm_eq_abs, widthScale, abs_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg n) _)]
     exact (Real.rpow_le_one_of_one_le_of_nonpos (by exact_mod_cast hn) (neg_nonpos.mpr hb)).trans
       (le_max_right _ _)
   have hq' : 0 ≤ q - m := sub_nonneg.mpr (min_le_right _ _)
@@ -2905,7 +2925,7 @@ private lemma frozen_gram_encoding (hφ : Smooth N.act) (hi : N.param.InitStable
           | true =>
             apply bound
             by_cases h : first
-            · simpa [pow, h] using hbody l
+            · simpa [pow, h, e, m, s, q] using hbody l
             · simpa [pow, h] using sub_nonneg.mpr (he' h l)
         · simp only [c, Fin.append_right]
           fin_cases i
@@ -2936,15 +2956,25 @@ private lemma frozen_gram_encoding (hφ : Smooth N.act) (hi : N.param.InitStable
       simpa only [rates, K, c, blocks, Fin.snoc_last, Fin.snoc_castSucc, Fin.append_left,
         Fin.append_right, if_true] using live (¬ first) (e l)
   have hh (j : ℕ) (hj : j < t) : slope j (Fin.snoc c τ) = a j := by
-    simp [slope, I, c, hist, min_eq_left hj.le, hj]
-  have ht : slope t (Fin.snoc c τ) = v := by simp [slope, I, c, hist]
+    simp only [slope, Fin.snoc_castSucc, I, c, Fin.append_left, hist]
+    simp [min_eq_left hj.le, hj]
+  have ht : slope t (Fin.snoc c τ) = v := by
+    simp only [slope, Fin.snoc_castSucc, I, c, Fin.append_left, hist]
+    simp
   have hlive := frozenDifference_live N hn (rates (Fin.snoc c τ)) u t ξ v a
     (fun j => slope j (Fin.snoc c τ)) z body m rfl
-    (by simp [rates, L, c, tail])
-    (by simpa [rates, L, c, tail] using live first (q - m))
-    (fun l => by simp [rates, J, c, rows, τ, ← widthScale_add hn,
-      show α + (N.param.layerR l - α) = N.param.layerR l by ring])
-    (by simp [rates, L, c, tail, q]) liveH hh ht
+    (by
+      simp only [rates, L, Fin.snoc_castSucc, c, Fin.append_right]
+      rfl)
+    (by
+      simp only [rates, L, Fin.snoc_castSucc, Fin.snoc_last, c, Fin.append_right]
+      exact live first (q - m))
+    (fun l => by
+      simp only [rates, J, Fin.snoc_castSucc, Fin.snoc_last, c, Fin.append_right, Fin.append_left, rows, τ]
+      rw [← widthScale_add hn, show α + (N.param.layerR l - α) = N.param.layerR l by ring])
+    (by
+      simp only [rates, L, Fin.snoc_castSucc, c, Fin.append_right]
+      rfl) liveH hh ht
   have hzero := frozenDifference_zero N (rates (Fin.snoc c 0)) u t ξ
     (fun j => slope j (Fin.snoc c 0)) z (fun l => by simp [rates])
     (by
@@ -2954,7 +2984,6 @@ private lemma frozen_gram_encoding (hφ : Smooth N.act) (hi : N.param.InitStable
   rw [heval _ n hn z, heval _ n hn z, hzero, sub_zero]
   exact hlive
 
-#print axioms frozen_gram_encoding
 
 /-- The mixed prediction-gradient Gram stays at initialization on a fixed slope box [MP:675–724]. -/
 private lemma frozen_slope_variation (hφ : Smooth N.act) (hp : N.param.Pseudostable)
