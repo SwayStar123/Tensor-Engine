@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — A depth read's query gradient counted its sources twice
+
+`depth_read`'s query gradient sum_s alpha_s (g . (v_s - h)) u_s read each source at the stack's scale and summed the
+n sources again (n^1/2 at init, n in training). The stack's scale is its state, the sources' own depth sum, so that
+count is already in it: the gradient is the adjoint of the op's `logit_read` and carries its gains, weight 1/n × g ×
+state × the features' gain. General rule: a sum over a stream's entries of terms linear in them is the state's depth
+sum, never a second count gain.
+- AttnRes at init: `read_out` L^1/2 → L^0, in-block reads L^-1/2 → L^-1; the queries' Adam / Muon eps and SGD lr
+  follow (SGD in-block lr L^0 → L, `read_out` L^-1 → L^0). In training the over-statement was L.
+- At init this is a bound where a norm follows the read: g ⟂ h projects out the start, so the query sees only the
+  pushed entries (the sharp init law is open: todo O7b).
+- QUERY_UPDATE's "early queries' gradients over-stated by up to L" was false: under a norm the read's 1/l and the
+  norm's l cancel; without one the early queries' gradients are up to L / l larger (`EARLY_READS`).
+- `sum_rule` read the query gradient's sum over the sources aligned in training; its coefficients sum to zero, so it
+  is a CLT sum at either scale (an accumulation, no exponent moved).
+
+EXECUTED: <lead fills raw numbers>
+
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 
 With #340, V4.1's preset steps `hc.fn` by RMS-matched Muon (`UnitRMS` over `Orthogonal`), not Balanced, so #334's

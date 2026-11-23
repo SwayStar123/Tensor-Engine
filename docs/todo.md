@@ -126,7 +126,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     check in `residual` / `hyper_residual` (mHC-gated lead); an executed check of the push's summed per-step change
     (the AttnRes conformance case cannot see it); AbsInt `depth_read_state`; why the derived gauge degenerates the
     AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); the early blocks'
-    forward under a read whose scale the loss sees (`EARLY_READS`).
+    forward under a read whose scale the loss sees (`EARLY_READS`); the sharp init law of a depth query's gradient
+    behind a norm (the start projected out: the pushed entries' sum, not the state; findings 2026-11-23).
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:

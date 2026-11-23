@@ -770,12 +770,12 @@ HAND = {
         ("key mean square", W, W, STRUCTURAL), ("logits", W, W, TR), ("denominator", L, L, STRUCTURAL),
         ("mixture", L, ONE, TR), ("mixing-weight gradient", W, W, TR),
         ("weighted gradient", L, L, TR), ("key radial gradient", W, W, TR),
-        ("weight gradient", B + L, B / 2 + L, TR)]),
+        ("query gradient", L, L / 2, STRUCTURAL), ("weight gradient", B, B / 2, STRUCTURAL)]),
     "depth_read-init": ("depth_read", attnres_graph, "read_attn0", "init", [
         ("key mean square", W, W, STRUCTURAL), ("logits", W, W, TR), ("denominator", L, L, STRUCTURAL),
         ("mixture", L, ONE, TR), ("mixing-weight gradient", W, W / 2, STRUCTURAL),
         ("weighted gradient", L, L / 2, STRUCTURAL), ("key radial gradient", W, W / 2, STRUCTURAL),
-        ("weight gradient", B + L, (B + L) / 2, STRUCTURAL)]),
+        ("query gradient", L, L / 2, STRUCTURAL), ("weight gradient", B, B / 2, STRUCTURAL)]),
     "depth_push": ("depth_push", attnres_graph, "push", "training", [("stack gradient", L, L, TR)]),
     "depth_push-init": ("depth_push", attnres_graph, "push", "init", [("stack gradient", L, L / 2, STRUCTURAL)]),
     "normalised residual": ("residual", lambda: normalised(), "res", "training", [
@@ -823,8 +823,8 @@ def test_declared_sums_by_hand(case):
       over d, the trainable query read aligned; the softmax denominator over the L sources (positive, K); the mixture,
       the stack's state over L, over its largest term (the embedding's, 1/L of the state the embedding sets: the block
       sums start at L^-1) gives 1; backward g . v_s over d, sum_s alpha_s dalpha_s over L, the keys' radial projection over d (K in
-      training, K / 2 at init); the query's gradient over B uses x L sources: all independent at init ((B L)^(1/2)),
-      aligned within a use in training (B^(1/2) L).
+      training, K / 2 at init); the query's gradient over the L sources, its coefficients summing to zero (no common
+      mode: K / 2 at either scale), then over the B uses (B^(1/2)).
     * depth_push: an entry's gradient sums the reads of the L later blocks (K in training, K / 2 at init).
     * normalised residual: c = factor x step = L^-1 (derived, alpha = 1) or L^(-1/2) (imposed); with writes
       uncorrelated with the stream, |(1 - c) x + c b| = 1 - c + O(c^2), so renormalising forgets the past at rate c^2:
