@@ -126,13 +126,13 @@ logits: model.py(knobs = base x ratio^exponent) vs engine-executed: max rel gap 
 wte.weight                   written 1.0 engine 1.0
 wpe.weight                   written 1.0 engine 1.0
 blocks.0.ln_1.weight         written 1.0 engine 1.0
-blocks.0.attn.q.weight       written 1.0 engine 0.17677669529663687
-blocks.0.attn.k.weight       written 1.0 engine 0.17677669529663687
-blocks.0.attn.v.weight       written 1.0 engine 0.17677669529663687
-blocks.0.attn.o.weight       written 1.0 engine 0.3148161675526152
+blocks.0.attn.q.weight       written 0.17677669529663687 engine 0.17677669529663687
+blocks.0.attn.k.weight       written 0.17677669529663687 engine 0.17677669529663687
+blocks.0.attn.v.weight       written 0.17677669529663687 engine 0.17677669529663687
+blocks.0.attn.o.weight       written 0.3148161675526152 engine 0.3148161675526152
 blocks.0.ln_2.weight         written 1.0 engine 1.0
-blocks.0.mlp.fc1.weight      written 1.0 engine 0.17677669529663687
-blocks.0.mlp.fc2.weight      written 1.0 engine 0.1355462476112425
+blocks.0.mlp.fc1.weight      written 0.17677669529663687 engine 0.17677669529663687
+blocks.0.mlp.fc2.weight      written 0.1355462476112425 engine 0.1355462476112425
 ln_f.weight                  written 1.0 engine 1.0
-head.weight                  written 1.0 engine 0.17677669529663687
+head.weight                  written 0.17677669529663687 engine 0.17677669529663687
 init plan at base: [('wte.weight', 'normal', 1.0), ('wpe.weight', 'normal', 1.0), ('blocks.0.ln_1.weight', 'const', 1.0), ('blocks.0.attn.q.weight', 'normal', 1.0), ('blocks.0.attn.k.weight', 'normal', 1.0), ('blocks.0.attn.v.weight', 'normal', 1.0), ('blocks.0.attn.o.weight', 'normal', 1.0), ('blocks.0.ln_2.weight', 'const', 1.0), ('blocks.0.mlp.fc1.weight', 'normal', 1.0), ('blocks.0.mlp.fc2.weight', 'normal', 1.0), ('ln_f.weight', 'const', 1.0), ('head.weight', 'normal', 1.0)]

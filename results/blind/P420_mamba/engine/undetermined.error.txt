@@ -1,0 +1,1 @@
+ValueError('cannot capture final desiderata: variables absent from solver call: Dlocal[blocks.0.mixer.in_proj.weight], Dprop[blocks.0.mixer.in_proj.weight], Dprop_grown[blocks.0.mixer.in_proj.weight], Dshared[blocks.0.mixer.in_proj.weight], mu[blocks.0.mixer.in_proj.weight], sigma[blocks.0.mixer.in_proj.weight]')

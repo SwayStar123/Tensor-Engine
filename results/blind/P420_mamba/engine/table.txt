@@ -1,0 +1,16 @@
+param                           shape       multiplier  init std       lr         eps        wd   1-beta1  1-beta2
+------------------------------  ----------  ----------  -------------  ---------  ---------  ---  -------  -------
+embedding.weight                n32 x f16   1           1              1          n^-1       1    1        1
+blocks.0.norm.weight            n32         1           1              1          L^-1 n^-1  1    1        1
+blocks.0.mixer.in_proj.weight   n128 x n32  1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.mixer.conv_weight      n64 x f4    1           1              1          L^-1 n^-1  1    1        1
+blocks.0.mixer.conv_bias        n64         1           0              1          L^-1 n^-1  1    1        1
+blocks.0.mixer.dt_in.weight     n2 x n64    1           n^(-1/2)       n^-1       L^-1 n^-2  n    1        1
+blocks.0.mixer.dt_proj.weight   n64 x n2    1           n^(-1/2)       n^-1       L^-1 n^-2  n    1        1
+blocks.0.mixer.dt_proj.bias     n64         1           1              1          L^-1 n^-2  1    1        1
+blocks.0.mixer.B_proj.weight    f4 x n64    1           n^-1           n^-1       L^-1 n^-1  n    1        1
+blocks.0.mixer.C_proj.weight    f4 x n64    1           n^-1           n^-1       L^-1 n^-1  n    1        1
+blocks.0.mixer.D                n64         1           1              1          L^-1 n^-1  1    1        1
+blocks.0.mixer.out_proj.weight  n32 x n64   1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+norm_f.weight                   n32         1           1              1          n^-1       1    1        1
+head.weight                     f16 x n32   1           n^-1           n^-1       1          n    1        1

@@ -32,7 +32,7 @@ RuntimeError: Given groups=64, weight of size [64, 1, 4], expected input[2, 6, 6
 The above exception was the direct cause of the following exception:
 
 Traceback (most recent call last):
-  File "/home/user/Tensor-Engine/results/blind/P420_mamba/engine_case.py", line 61, in freeze
+  File "/home/user/Tensor-Engine/results/blind/P420_mamba/engine_case.py", line 90, in freeze
     traced = trace(builder(mixer), EXAMPLE, None, {"tokens": "BT"}, axes=AXES)
   File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
     return func(*args, **kwds)
@@ -48,30 +48,9 @@ Traceback (most recent call last):
     raise FrontendError(f"graph check could not run an engine op: {exc}") from exc
 tensor_engine.errors.FrontendError: graph check could not run an engine op: Given groups=64, weight of size [64, 1, 4], expected input[2, 6, 64] to have 64 channels, but got 6 channels instead
 
-== prefix_scan: REFUSED
-Traceback (most recent call last):
-  File "/home/user/Tensor-Engine/results/blind/P420_mamba/engine_case.py", line 61, in freeze
-    traced = trace(builder(mixer), EXAMPLE, None, {"tokens": "BT"}, axes=AXES)
-  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
-    return func(*args, **kwds)
-  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
-    builder.run()
-    ~~~~~~~~~~~^^
-  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3398, in run
-    value = self.visit(n1)
-  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3504, in visit
-    value = self.visit_materialized(n1)
-  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3969, in visit_materialized
-    return self.call_function(n1)
-           ~~~~~~~~~~~~~~~~~~^^^^
-  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5138, in call_function
-    return self.multiply(n1, args, divide=t in (operator.truediv, torch.div) or t == "div")
-           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6176, in multiply
-    raise FrontendError(f"{n.name}: division of two tensors is not supported")
-tensor_engine.errors.FrontendError: truediv: division of two tensors is not supported
-
-== per_channel_A: REFUSED
+== unfold_conv: traced
+== per_channel_A: traced
+== transposed_conv_repro: REFUSED
 Traceback (most recent call last):
   File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1589, in _run_check_graph
     outputs, values = engine(None, inputs=given, record=True, retain_grad=True)
@@ -84,9 +63,9 @@ Traceback (most recent call last):
   File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 569, in forward
     self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
     ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 532, in _walk
-    run(block_op, layer)
-    ~~~^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 537, in _walk
+    run(op, 0)
+    ~~~^^^^^^^
   File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 569, in <lambda>
     self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
                                  ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -100,13 +79,14 @@ Traceback (most recent call last):
   File "/home/user/Tensor-Engine/tensor_engine/torch_ops.py", line 98, in convolution
     return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
            ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-RuntimeError: Given groups=64, weight of size [64, 1, 4], expected input[2, 6, 64] to have 64 channels, but got 6 channels instead
+RuntimeError: Given groups=8, weight of size [8, 1, 3], expected input[2, 4, 8] to have 8 channels, but got 4 channels instead
 
 The above exception was the direct cause of the following exception:
 
 Traceback (most recent call last):
-  File "/home/user/Tensor-Engine/results/blind/P420_mamba/engine_case.py", line 61, in freeze
-    traced = trace(builder(mixer), EXAMPLE, None, {"tokens": "BT"}, axes=AXES)
+  File "/home/user/Tensor-Engine/results/blind/P420_mamba/engine_case.py", line 97, in freeze
+    trace(TransposedConv, lambda m: (torch.randn(2, 4, 3),), None, {"x": "BTF"}, axes={"width": (8, 16)})
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
     return func(*args, **kwds)
   File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1277, in trace
@@ -119,6 +99,6 @@ Traceback (most recent call last):
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1591, in _run_check_graph
     raise FrontendError(f"graph check could not run an engine op: {exc}") from exc
-tensor_engine.errors.FrontendError: graph check could not run an engine op: Given groups=64, weight of size [64, 1, 4], expected input[2, 6, 64] to have 64 channels, but got 6 channels instead
+tensor_engine.errors.FrontendError: graph check could not run an engine op: Given groups=8, weight of size [8, 1, 3], expected input[2, 4, 8] to have 8 channels, but got 4 channels instead
 
-chosen: None
+chosen: unfold_conv
