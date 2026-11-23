@@ -908,7 +908,7 @@ private theorem probe_layer_step (hi : p.InitStable) (hg : p.InitFaithful) (hb :
       integral_congr_ae (ae_of_all _ fun w => by
         change F ![E.φ (σ * w 0), τ * w 2, y η w, y η w - E.φ (σ * w 0) / η^e] = _
         rw [hyT w])
-    have htr := E.probe_hidden_transition p hi hg hb a ha k η e hη W hW (hin η hη) F hF
+    have htr := E.probe_hidden_transition p hi hg hb a ha k η e W hW (hin η hη) F hF
     change Vanishes (fun n z => (∑ i, F (E.probeColumnSample p a a k.succ false η e z i)) / n -
       ∫ w, F (R.rateRow E.φ e y η w) ∂Programs.stdPi 3)
     rw [hI]

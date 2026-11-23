@@ -1,4 +1,4 @@
-"""TP4b abcd stability, neural-tangent limits, clipping and weight decay."""
+"""TP4b abcd stability and dynamical dichotomy, neural-tangent limits, clipping and weight decay."""
 
 from .core import Claim, claim_exports
 
@@ -152,8 +152,7 @@ TP4B_LEARNS_AFTER_ACTIVE = Claim(
     statement=("Under the three exponent tests, a zero radius at or before a hidden layer gives, for each "
                "of its preactivation, activation and Gram observables, a schedule and time with an a.s. "
                "eventual positive lower bound on the displacement from initialization "
-               "[TP4b:1675–1705, 3141–3231]. The witness is a one-example first step at a large rate, "
-               "with the width limit taken first. " + _EXPERIMENT),
+               "[TP4b:1675–1705, 3141–3231]. " + _EXPERIMENT),
     terms=(),
     lean_identity="""
 ∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))

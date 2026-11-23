@@ -1,6 +1,3 @@
-import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
-import Mathlib.Analysis.PSeries
-import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.TP4bLimits.Dichotomy.Regimes
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -37,8 +34,6 @@ def OperatorRegime : Prop :=
   ∃ K : (t : ℕ) → (Fin (t+1) → Rows B) → Rows B, RespectsMemory E.Q K ∧ ∀ (S : Schedule B) (t : ℕ),
     Vanishes (fun _ z => ‖E.f p S (t+1) z - E.f p S t z +
       S.η • K t (fun u => S.error u.val (E.f p S u.val z))‖)
-
-open private MuSample.z from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 
 end Experiment
 end TensorEngine.TP4bLimits

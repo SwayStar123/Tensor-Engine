@@ -1200,7 +1200,7 @@ private theorem integral_swap (G : Rows 3 → ℝ) :
 
 /-- Width limit of the first-step preactivation row behind a reused hidden matrix [TP4b:3207–3218]. -/
 theorem probe_hidden_transition (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
-    (a : Fin B) (ha : ∃ i, E.data a i ≠ 0) (k : Fin H) (η e : ℝ) (_hη : 0 < η)
+    (a : Fin B) (ha : ∃ i, E.data a i ≠ 0) (k : Fin H) (η e : ℝ)
     (W : Rows 3 → Rows 3) (hW : ∀ j, Blocks.PLx (fun w => W w j))
     (hin : ∀ G : Rows 3 → ℝ, Blocks.PLx G → Vanishes (fun n (z : Draw H d n) =>
       (∑ j, G ![E.feature true k.castSucc (initial p z) j a,

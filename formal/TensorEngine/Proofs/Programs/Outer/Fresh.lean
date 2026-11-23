@@ -1,10 +1,5 @@
-/- A fresh Gaussian coordinate behind frozen rows (`lawConv_fresh`). Frozen rows b_i with limit row Φ(ξ) are extended
-   by the coordinate m_i + β (ζ_i − dir_i ⟨dir, ζ⟩), ζ a fresh N(0, I_n) vector: the conditional law of a Gaussian
-   matrix response. The extended rows have limit row (Φ(ξ), M(Φ(ξ)) + β₀ s), s an independent standard normal.
-
-   Route: the ideal rows (b_i, ζ_i) obey the row law by Chebyshev given the frozen rows (`lawConv_snoc`), a row map
-   with pseudo-Lipschitz coordinates carries the law along (`LawConv.comp`), and rows at vanishing even-moment
-   distance share their limits (`LawConv.transfer`). -/
+/- A fresh Gaussian coordinate behind frozen rows (`lawConv_fresh`): rows b_i extended by m_i + β (ζ_i − dir_i ⟨dir, ζ⟩),
+   the conditional law of a Gaussian matrix response, have limit row (Φ(ξ), M(Φ(ξ)) + β₀ s). -/
 import TensorEngine.Proofs.Blocks.PLx
 import TensorEngine.Proofs.Programs.Outer.Vstat
 import TensorEngine.Proofs.Programs.Stability.Tail

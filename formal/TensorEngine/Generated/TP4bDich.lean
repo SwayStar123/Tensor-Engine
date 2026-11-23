@@ -69,7 +69,7 @@ def tp4b_fixes_before_active_identity : Prop :=
       (l : Fin (H+1)) (hr : ∀ j : Fin (H+1), j ≤ l → 0 < p.radius j.castSucc),
     ∀ post kernel, E.Fixes p post kernel l
 
-/-- Under the three exponent tests, a zero radius at or before a hidden layer gives, for each of its preactivation, activation and Gram observables, a schedule and time with an a.s. eventual positive lower bound on the displacement from initialization [TP4b:1675–1705, 3141–3231]. The witness is a one-example first step at a large rate, with the width limit taken first. The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a pseudo-Lipschitz optimizer that preserves sign on first-step inputs [TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.
+/-- Under the three exponent tests, a zero radius at or before a hidden layer gives, for each of its preactivation, activation and Gram observables, a schedule and time with an a.s. eventual positive lower bound on the displacement from initialization [TP4b:1675–1705, 3141–3231]. The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a pseudo-Lipschitz optimizer that preserves sign on first-step inputs [TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.
     Used by: No rule consumes this claim. -/
 def tp4b_learns_after_active_identity : Prop :=
   ∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))

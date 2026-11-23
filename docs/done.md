@@ -2076,7 +2076,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **TP gaps G2⁺/G3 (2026-11-22).** Formalised BP-like ⁺ Gaussian limits for PL tests, a.s. at square widths and in
   probability and integral Lʳ at real ratios. Identified TP3's VarDim Ż with computed moments, including the expected
   partial formula for differentiable frozen row maps.
-- **TP4b executed dichotomy (2026-11-23).** Proved Thms 2.8.15 and 2.8.19 and the nonresonant Cor. 2.8.20 on the
+- **TP4b executed dichotomy (2026-11-23).** Proved Thm 2.8.15, Thm 2.8.19 (its "operator only if r > 0" off resonance) and the nonresonant Cor. 2.8.20 on the
   executed first-step trajectory of the plain Gaussian MLP (8 claims in `tp4b_dich`). The reused hidden matrix goes
   through `probe_hidden_transition` (exact Gaussian conditioning plus `Programs.Outer.lawConv_fresh`). Resonant
   exclusivity stays open.
