@@ -144,7 +144,7 @@ ACTS = {"swiglu": "silu", "biased": "silu", "geglu": "gelu", "geglu_biased": "ge
 def _graph(gate):
     """The gate's program as an engine graph: classes false / true are the growing dims F / T, W, V: F -> T."""
     g = Graph()
-    f, t, scalar = g.dim("F", width=1), g.dim("T", width=1), g.dim("scalar", base_size=1)
+    f, t, scalar = g.dim("F", width=1), g.dim("T", width=1), g.dim("scalar")
     one = g.input("one", scalar, encoding="dense")
     ones_f = g.expand(one, (f,), "ones_f", new=())
     z0, z1 = g.linear(ones_f, t, "W"), g.linear(ones_f, t, "V")

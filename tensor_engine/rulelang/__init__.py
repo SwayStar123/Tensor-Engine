@@ -3,7 +3,7 @@ lists."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, Callable, ClassVar
 
 from ..assumptions import ACTIVATION_ALIGNMENT, Stated
 
@@ -509,6 +509,7 @@ class RuleSet:
     ranks: int | None = None
     # reads its weights' logits after its inputs (`rules.operands`) and its input's Gram overlap (P36)
     reads_logits: bool = False
+    claim_premise: Callable[[Any], Stated | None] | None = None
 
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:

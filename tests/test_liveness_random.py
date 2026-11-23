@@ -248,7 +248,6 @@ def projections(net: Net, queries: Tensor, keys: Tensor, grouped: bool = False, 
     q = net.linear(queries, (heads, hd))
     if grouped:
         kv = net.fresh_dim("kv", 1, width=1)
-        net.g.require_dim_multiple(heads, kv)
         k, v = (net.g.expand(net.linear(keys, (kv, hd)), (heads, hd), net.fresh("shared"), new=()) for _ in "kv")
     else:
         k, v = net.linear(keys, (heads, hd)), net.linear(keys, (heads, hd))

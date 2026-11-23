@@ -30,7 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .exponents import Mono
-from .graph import DENSE, Dim, Graph, Op, Tensor
+from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
@@ -38,8 +38,7 @@ from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
-from .primitives.base import KEPT, MASKED, Moments, visible_keys, weight_std
-from .primitives.keymask import require_valid_scores
+from .primitives.base import Moments, weight_std
 from .provenance import coherent_at_init, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales
@@ -69,27 +68,12 @@ class Shape:
 
     def size(self, graph: Graph, dim_name: str) -> int:
         d = graph.dims[dim_name]
-        base = self.base[dim_name]
-        d.validate_extent(base)
-        scale = d.size
-        copies_from = 1
-        if (source := graph.dim_multiples.get(d)) is not None:
-            base = self._base_repeats(d, source)
-            scale = d.size - source.size
-            copies_from = self.size(graph, source.name)
-        return copies_from * max(1, round(base * scale.value(self.ratios) if scale.powers else base))
-
-    def _base_repeats(self, target: Dim, source: Dim) -> int:
-        want, have = self.base[target.name], self.base[source.name]
-        if any(type(n) is not int or n <= 0 for n in (want, have)) or want % have:
-            raise ValueError(f"base size of {target} must be a positive integer multiple of {source}")
-        return want // have
+        d.validate_extent(self.base[dim_name])
+        return max(1, round(self.base[dim_name] * d.size.value(self.ratios)))
 
     def validate(self, graph: Graph) -> None:
         for d in graph.dims.values():
             d.validate_extent(self.base[d.name])
-        for target, (source, _) in graph.dim_multiples.items():
-            self._base_repeats(target, source)
 
     def blocks(self, graph: Graph, stream: str) -> int:
         """Number of blocks of a stream: its base depth scaled by the stream's own depth (`Graph.stream`'s
@@ -595,17 +579,8 @@ class GraphModel(torch.nn.Module):
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""
         w = None if op.param is None else self.used_parameter(op, layer)
-        primitive = of(op)
-        out = primitive.run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
-        if (op, layer) in self.op_scale:
-            out = out * self.op_scale[(op, layer)]
-        if primitive.elementwise and primitive.hidden_after(op, MASKED) == KEPT:
-            for source, scores in zip(op.inputs, xs):
-                restriction = visible_keys(source)
-                if restriction is not None and restriction.hidden == MASKED:
-                    # A restriction introduces -inf only at hidden keys and arithmetic must preserve that encoding.
-                    require_valid_scores(torch.where(scores.isneginf(), out.isneginf(), out.isfinite()))
-        return out
+        out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
+        return out * self.op_scale[(op, layer)] if (op, layer) in self.op_scale else out
 
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]

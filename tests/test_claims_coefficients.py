@@ -376,6 +376,20 @@ def test_readout_bracket_claim_identity_comes_from_activation_record():
         assert activation.readout_bracket.derivative in claim.lean_identity
 
 
+def test_rebound_readout_bracket_is_stated(monkeypatch):
+    from dataclasses import replace
+
+    from tensor_engine.activations import ACTIVATIONS, USER_ACTIVATION_BINDING
+
+    silu = ACTIVATIONS["silu"]
+    monkeypatch.setitem(ACTIVATIONS, "silu", replace(silu, readout_bracket=ACTIVATIONS["gelu"].readout_bracket))
+    _, _, targets, _ = certify(SHIPPED["MlpSiluSgd"])
+    readout = next(t for t in targets if t.target == "sigma[W_out]")
+    assert readout.certified
+    assert USER_ACTIVATION_BINDING.name in readout.assumptions
+    assert "smooth_readout_bracket_silu" not in readout.cites
+
+
 def test_smooth_readout_bracket_uses_lower_nonexact_gaussian_moment(monkeypatch):
     original = cc.backward_readings
 

@@ -15,7 +15,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono, mono_max
-from ..graph import Dim, Graph, Tensor
+from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
@@ -23,10 +23,11 @@ from ..rulelang import semantics
 from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    PositionMap, Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys,
                    gradient_formed, passes, visible_counts, visible_keys, same_axes)
-from .keymask import Keymask, Visibility, require_valid_scores
+from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
 MASKS = get_args(Mask)
+_SHIFT_FACTS = {"causal": "causal_softmax_shift_invariant", "none": "softmax_shift_invariant"}  # KEY_POSITION_NULL's
 VISIBLE = Need(Attr("keys"), "attrs[keys]")              # the keys each query sees
 ATTENDING = Need(Attr("queries"), "attrs[queries]")      # the queries that see each key
 
@@ -85,8 +86,8 @@ class Softmax(Primitive):
     def softmax(graph: Graph, x: Tensor, name: str, mask: Mask = "causal", keys: Mono | None = None,
                 queries: Mono | None = None, key_count=None) -> Tensor:
         """Softmax over the implicit key positions (``keys`` of them per query, ``queries`` per key; default: a
-        key-restricted input's (`Primitive.visible_keys`), else the graph's ``seq``). ``mask``: "causal" (keys up to the
-        query index) or "none" (every query sees every key,
+        key-restricted input's (`Primitive.visible_keys`), else the graph's ``seq``). ``mask``: "causal" (each query sees
+        itself and earlier positions; key k is seen by T - k queries, Theta(T)) or "none" (every query sees every key,
         or every key a restricted input leaves visible). ``key_count``: the finite key-count expression when it is
         not the queries'."""
         if mask not in MASKS:
@@ -145,8 +146,9 @@ class Softmax(Primitive):
         return op.inputs[0]
 
     def invariance(self, op, out, copies):
-        fact = _shift_fact(op)
-        shifts = fact is not None and fact in KEY_POSITION_NULL.facts
+        # softmax(s + c) = softmax(s) for any c constant along the keys (claims.KEY_POSITION_NULL, per mask; a mask
+        # without a proved fact gets none)
+        shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
         return [passes(out) | ({KEYS} if shifts else set())]
 
     def forward_zero(self, op, z, pz):
@@ -175,11 +177,7 @@ class Softmax(Primitive):
         return softmax_constants(readable(_mask(op), step.constants[0]), 2)
 
     def run(self, op, xs, w, ctx):
-        scores, source, mask = xs[0], op.inputs[0], _mask(op)
-        restricted = not plain_rows(source)
-        if mask == "causal" and not restricted and scores.shape[1] != scores.shape[2] and _square_scores(source):
-            raise ValueError(f"{op.output.name}: causal softmax requires square scores for this graph")
-        return softmax(scores, mask, restricted=restricted)
+        return softmax(xs[0], _mask(op))
 
     def predict(self, op, xs, ctx):
         # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
@@ -207,11 +205,10 @@ class Softmax(Primitive):
                 queries, keys = x.shape[1:3]
                 future = ~torch.ones(queries, keys, dtype=torch.bool).tril()
                 hidden = hidden | future.reshape(1, queries, keys, *[1] * (len(x.shape) - 3))
-            keys = x.axes.index("K")
-            if x.shape[keys] and bool(hidden.all(keys).any()):
-                raise LimitRefusal(f"{name}: a fully masked softmax row has no visible finite key")
-            masked = x.mask
-            fn = lambda s: softmax(s.masked_fill(masked, float("-inf")), _mask(op), restricted=True)
+            if bool(hidden.all(x.axes.index("K")).any()):
+                raise LimitRefusal(f"{name}: a fully masked softmax row produces NaNs in execution")
+            masked, plain = x.mask, fn
+            fn = lambda s: plain(s.masked_fill(masked, float("-inf")))
         return model.smooth(fn, op, x, x.axes, name)
 
 
@@ -257,70 +254,6 @@ def plain_rows(scores: Tensor) -> bool:
     `Primitive.visible_keys`)."""
     restriction = visible_keys(scores)
     return restriction is None or restriction.hidden != MASKED
-
-
-def _position_source(t: Tensor) -> Tensor:
-    from . import of
-    while (op := t.producer) is not None and len(op.inputs) == 1 and of(op).position_map(op).keeps:
-        t = op.inputs[0]
-    return t
-
-
-def _pair_extents(scores: Tensor) -> tuple[int, int] | None:
-    layout = scores.physical_layout
-    if layout is not None and len(layout) >= 3 and all(isinstance(n, int) for n in layout[1:3]):
-        return layout[1], layout[2]
-    return None
-
-
-def _square_scores(scores: Tensor) -> bool:
-    from . import of
-    if (extents := _pair_extents(scores)) is not None:
-        return extents[0] == extents[1]
-    op = scores.producer
-    if op is not None and of(op).contracts_pairs and len(op.inputs) == 2:
-        return _position_source(op.inputs[0]) is _position_source(op.inputs[1])
-    return False
-
-
-def _nonempty_masked_rows(scores: Tensor) -> bool:
-    from . import of
-    op = scores.producer
-    if plain_rows(scores):
-        extents = _pair_extents(scores)
-        return extents[1] > 0 if extents is not None else _square_scores(scores)
-    primitive = of(op)
-    if isinstance(primitive, Keymask):
-        count = op.attrs["count"]
-        source = op.inputs[0]
-        minimum = (count.extent or 1) if isinstance(count, Dim) else count
-        if not isinstance(minimum, int) or minimum <= 0 or not plain_rows(source):
-            return False
-        if op.attrs["mode"] == "window":
-            if (extents := _pair_extents(source)) is not None:
-                queries, keys = extents
-                return keys > 0 and queries <= keys + minimum - 1
-            return _square_scores(source)
-        if op.attrs["mode"] == "topk":
-            return _nonempty_masked_rows(op.inputs[1])
-        return False
-    if op.kind == "concat":
-        combine = any if op.attrs["along"] == "positions" and op.attrs.get("physical_axis", 2) == 2 else all
-        return combine(_nonempty_masked_rows(x) for x in op.inputs)
-    held = [x for x in op.inputs if not plain_rows(x)]
-    return (len(held) == 1 and primitive.hidden_after(op, MASKED) == KEPT
-            and _nonempty_masked_rows(held[0]))
-
-
-def _shift_fact(op) -> str | None:
-    scores = op.inputs[0]
-    if _mask(op) == "none":
-        if plain_rows(scores):
-            return "softmax_shift_invariant"
-        return "visible_softmax_shift_invariant" if _nonempty_masked_rows(scores) else None
-    if _mask(op) == "causal" and plain_rows(scores):
-        return "causal_softmax_shift_invariant" if _square_scores(scores) else "visible_softmax_shift_invariant"
-    return None
 
 
 def softmax_of(t: Tensor):
@@ -379,29 +312,21 @@ def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries
 
 def causal_softmax(scores):
     """Softmax over keys (dim 2), each query attending to itself and earlier positions."""
-    return softmax(scores, "causal")
+    import torch
+    queries, keys = scores.shape[1:3]
+    allowed = torch.ones(queries, keys, dtype=torch.bool, device=scores.device).tril()
+    allowed = allowed.view(1, queries, keys, *([1] * (scores.dim() - 3)))
+    return torch.softmax(scores.masked_fill(~allowed, float("-inf")), dim=2)
 
 
-def softmax(scores, mask: str = "causal", *, restricted: bool = False):
+def softmax(scores, mask: str = "causal"):
     """Softmax over keys (dim 2), causally masked or unmasked."""
     import torch
-    allowed = None
     if mask == "causal":
-        queries, keys = scores.shape[1:3]
-        allowed = torch.ones(queries, keys, dtype=torch.bool, device=scores.device).tril()
-        allowed = allowed.view(1, queries, keys, *([1] * (scores.dim() - 3)))
-        scores = scores.masked_fill(~allowed, float("-inf"))
-    elif mask != "none":
-        raise ValueError(f"unknown softmax mask {mask!r}")
-    if scores.shape[2] > 0:
-        finite = torch.isfinite(scores)
-        valid = finite
-        if restricted:
-            valid = valid | torch.isneginf(scores)
-        elif allowed is not None:
-            valid = valid | ~allowed
-        require_valid_scores(valid.all(dim=2) & finite.any(dim=2))
-    return torch.softmax(scores, dim=2)
+        return causal_softmax(scores)
+    if mask == "none":
+        return torch.softmax(scores, dim=2)
+    raise ValueError(f"unknown softmax mask {mask!r}")
 
 
 SAMPLES = 20000         # fixed-seed draws per row composition

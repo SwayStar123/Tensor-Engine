@@ -99,17 +99,6 @@ def rowMax [Max α] {T : Nat} (q : Fin T) (s : Fin T → α) : α :=
 def causalExp [Zero α] [Sub α] [Max α] [Scalar α] {T : Nat} (q : Fin T) (s : Fin T → α) (k : Fin T) : α :=
   if k ≤ q then Scalar.exp (s k - rowMax q s) else 0
 
-/-- Softmax over visible keys. A fully masked positive-length row is undefined. -/
-def softmaxOn {α : Type} [Zero α] [Add α] [Sub α] [Div α] [Max α]
-    [Scalar α] {n : Nat} (v : Fin n → Bool) (s : Fin n → α) :
-    Option (Fin n → α) :=
-  match (List.finRange n).filter v with
-  | [] => if n = 0 then some (fun _ => 0) else none
-  | j :: js =>
-    let a := js.foldl (fun acc k => max acc (s k)) (s j)
-    let w := fun k => if v k then Scalar.exp (s k - a) else 0
-    some (fun k => w k / sumFin n w)
-
 /-- One query row of `primitives.softmax.causal_softmax`. -/
 def causalSoftmaxRow [Zero α] [Add α] [Sub α] [Div α] [Max α] [Scalar α] {T : Nat} (q : Fin T)
     (s : Fin T → α) : Fin T → α :=

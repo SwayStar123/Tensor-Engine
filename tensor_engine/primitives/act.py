@@ -1,7 +1,6 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
-import functools
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -13,6 +12,7 @@ from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
+from ..claims.core import assuming_claims
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -29,6 +29,10 @@ FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
 
 
+def binding_premise(op) -> Stated | None:
+    return ACTIVATIONS.premise(op.attrs["fn"])
+
+
 def executed(op) -> str:
     """The registry key of the function ``op`` executes (a family member at its parameter, `activations.key`)."""
     fn = op.attrs["fn"]
@@ -43,7 +47,7 @@ def range_claims(fn: str) -> tuple[str, ...]:
     `subgaussian_claims` beside them)."""
     a = ACTIVATIONS[fn]
     return tuple(getattr(claims, c).name for c in (a.forward_claim, a.lipschitz_claim or "ACT_LIPSCHITZ",
-                                                   a.backward_claim or "ACT_BACKWARD"))
+                                                   a.backward_claim or "ACT_BACKWARD") if c is not None)
 
 
 def subgaussian_claims(fn: str) -> tuple[str, ...]:
@@ -123,7 +127,6 @@ def _lipschitz_claim(fn: str):
     return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
 
 
-@functools.cache
 def _rule_set(table: tuple) -> rulelang.RuleSet:
     """The rules for the activations in ``table`` ((fn, `Activation`) pairs): an activation's own claims
     (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``) or the shared ones."""
@@ -140,20 +143,26 @@ def _rule_set(table: tuple) -> rulelang.RuleSet:
         delta=rulelang.Do(bounded, _by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ",
                                         lambda c: present(c, dx=rulelang.DX), 1)),
         backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad")),
-                         2),))
+                         2),),
+        claim_premise=binding_premise)
 
 
 class _Registry:
     """The activation registry as last read and its rules (rebuilt only when the registry changed)."""
-    snapshot: dict = {}
-    rules: rulelang.RuleSet | None = None
+    snapshot = dict(ACTIVATIONS.shipped)
+    shipped = _rule_set(tuple(sorted(snapshot.items())))
+    rules = shipped
 
 
 def _registered() -> rulelang.RuleSet:
     """The rules for the registry as it is now (activations can be registered at run time; `claims` and the generated
     Lean rule cover the registry at import and generation time)."""
-    if _Registry.rules is None or _Registry.snapshot != ACTIVATIONS:
-        _Registry.snapshot, _Registry.rules = dict(ACTIVATIONS), _rule_set(tuple(sorted(ACTIVATIONS.items())))
+    snapshot = _Registry.snapshot
+    if len(snapshot) != len(ACTIVATIONS) or any(ACTIVATIONS.get(fn) is not a for fn, a in snapshot.items()):
+        snapshot = dict(ACTIVATIONS)
+        shipped = len(snapshot) == len(ACTIVATIONS.shipped) and all(ACTIVATIONS.premise(fn) is None for fn in snapshot)
+        _Registry.rules = _Registry.shipped if shipped else _rule_set(tuple(sorted(snapshot.items())))
+        _Registry.snapshot = snapshot
     return _Registry.rules
 
 
@@ -185,11 +194,11 @@ class Act(Primitive):
     def position_map(self, op):
         return POSITION_WISE  # elementwise
 
-    @property
-    def rule_set(self):
+    def _rules(self):
         return _registered()
 
-    claims = _registered().claims()
+    rule_set = _Registry.shipped
+    claims = rule_set.claims()
 
     builders = ("act",)
 
@@ -220,6 +229,8 @@ class Act(Primitive):
         if fn not in ACTIVATIONS:
             raise ValueError(f"unsupported activation {fn!r}")
         fn, params = member(fn, params)     # an endpoint is the activation it equals, outside the range is refused
+        if params:
+            ACTIVATIONS[key(fn, params)]
         name = name or f"{fn}({x.name})"
         if _ranged(fn) and _range_premises(name, fn, x) is None:
             raise DerivationError(_unranged(name, fn, x))
@@ -248,6 +259,8 @@ class Act(Primitive):
         fn = op.attrs["fn"]
         regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
         own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
+        if (premise := binding_premise(op)) is not None:
+            own += (premise,)
         if not _ranged(fn):
             return own
         premises = _range_premises(op.output.name, fn, op.inputs[0])
@@ -397,11 +410,14 @@ class Act(Primitive):
         """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""
         fn = op.attrs["fn"]
         claim = _lipschitz_claim(fn)
-        lipschitz = dict(claim.constants).get(f"lipschitz_{fn}")
-        if lipschitz is None:
+        constant = f"lipschitz_{fn}"
+        if constant not in dict(claim.constants):
             return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")
-        phi0 = abs(float(ACTIVATIONS[executed(op)].numpy(0.0)))
-        return Nonlin(executed(op), lipschitz, phi0, ACTIVATIONS[fn].homogeneity_claim)
+        member = executed(op)
+        activation = ACTIVATIONS[member]
+        with assuming_claims(binding_premise(op)):
+            lipschitz = claim.value(constant)
+        return Nonlin(member, lipschitz, abs(float(activation.numpy(0.0))), activation.homogeneity_claim)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):

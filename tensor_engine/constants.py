@@ -13,6 +13,7 @@ from scipy.integrate import quad
 
 from . import claims
 from .activations import ACTIVATIONS
+from .claims.core import assuming_claims
 from .errors import DerivationError
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
@@ -116,7 +117,8 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     if claim is not None:
         if not math.isfinite(input_rms) or input_rms < 0:
             raise ValueError(f"{fn}: input RMS must be finite and nonnegative, got {input_rms}")
-        return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))
+        with assuming_claims(ACTIVATIONS.premise(fn)):
+            return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))
     return math.sqrt(act_moment(fn, 2, input_rms))
 
 

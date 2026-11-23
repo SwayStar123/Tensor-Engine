@@ -729,25 +729,20 @@ class Traced:
         """Entries of ``dims``, each of the size the model was built with (`_built_sizes`)."""
         return math.prod(sizes[dim.name] for dim in dims)
 
+    def _extent_size(self, extent, ratios: Mapping[str, float]) -> float:
+        """The exact ``base * ratio`` of a dim (clean of float noise), a fixed integer extent as is."""
+        if isinstance(extent, Dim):
+            return round(self.base_sizes[extent.name] * extent.size.value(ratios), 9)
+        return extent
+
     def _built_sizes(self, param: Param, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
         """Each dim's size in ``param`` stored as ``shape`` where ``extents`` at ``ratios`` are expected; None if
-        ``shape`` is not that. Independent dims can floor or ceil, and linked dims use the graph extent. Stored dims
+        ``shape`` is not that. A builder may floor or ceil ``base * ratio`` (``int(8 * width / 3)``). The stored dims
         are matched to the extents in blocks of equal entries in the base build (`_storage_blocks`: a convolution's
         kernel dims are one extent, a grouped convolution's merged channels several), each block compared dim by dim."""
-        def size(dim, rounding=round):
-            return self.graph.dim_extent(dim, self.base_sizes, ratios, rounding=rounding)
-
-        linked = self.graph.dim_multiples.keys() | {source for source, _ in self.graph.dim_multiples.values()}
-
-        def allowed(extent):
-            if not isinstance(extent, Dim):
-                return {extent}
-            if extent in linked:
-                return {size(extent)}
-            return {size(extent, lambda n: math.floor(round(n, 9))), size(extent, lambda n: math.ceil(round(n, 9)))}
-
-        options = [allowed(extent) for extent in extents]
-        sizes = {dim.name: size(dim)
+        exact = [self._extent_size(extent, ratios) for extent in extents]
+        options = [{max(1, math.floor(size)), max(1, math.ceil(size))} for size in exact]
+        sizes = {dim.name: max(1, round(self._extent_size(dim, ratios)))
                  for dim in (*param.shape, *(extent for extent in extents if isinstance(extent, Dim)))}
         base_stored = self.stored_shapes[param.name]
         base = [self.base_sizes[extent.name] if isinstance(extent, Dim) else extent for extent in extents]
@@ -7077,37 +7072,16 @@ class _Builder:
         return self.materialize_layout(n, joined, n, force=True) if physical else joined
 
     def repeat(self, n, x: Value) -> Value:
-        """Lower uniform repeat_interleave to feature copies."""
-        repeats = node_argument(n, "repeats", 1)
-        counts = []
-        for node, record in zip(self.groups[n.name], self.records):
-            argument = node_argument(node, "repeats", 1)
-            count = record[argument.name] if isinstance(argument, fx.Node) else argument
-            if isinstance(count, torch.Tensor):
-                if count.numel() != 1 or (isinstance(argument, fx.Node) and argument.op != "get_attr"):
-                    raise FrontendError(f"{n.name}: repeat_interleave requires a scalar repeat count in every build")
-                count = count.item()
-            if type(count) is not int or count <= 0:
-                raise FrontendError(f"{n.name}: repeat_interleave requires a positive repeat count in every build")
-            if isinstance(argument, fx.Node) and argument.op != "get_attr":
-                raise FrontendError(f"{n.name}: repeat_interleave count depends on a runtime value")
-            counts.append(count)
-        if any(len(shape) != len(x.axes) for shape in self.shapes(n)):
-            raise FrontendError(f"{n.name}: repeat_interleave must retain the input axes")
-        axes = list(x.axes)
-        for k, a in enumerate(x.axes):
-            sizes = self.sizes(n, k)
-            if self.sizes(n.args[0], k) == sizes:
-                continue
-            if a.role == "feat":
-                target = self.dim(*sizes)
-                try:
-                    self.g.require_dim_multiple(target, a.dim, copies=self.factor(*counts))
-                except ValueError as exc:
-                    raise FrontendError(f"{n.name}: {exc}") from exc
-                axes[k] = Axis("feat", target)
-            else:
-                axes[k] = self.copy_axis(n, x, k, repeats)
+        """repeat_interleave: repeated features keep their axis (a larger feature dim, e.g. grouped-query attention's
+        key / value heads); a size-1 axis repeated is a new axis of copies (`copy_axis`)."""
+        repeats = n.kwargs.get("repeats", n.args[1] if len(n.args) > 1 else None)
+        counts = self.records[0][repeats.name] if isinstance(repeats, fx.Node) else repeats
+        if isinstance(counts, torch.Tensor) and counts.numel() != 1:
+            raise FrontendError(f"{n.name}: repeat_interleave with a tensor of repeats (each entry its own count) is "
+                                "not supported")
+        axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat"
+                else self.copy_axis(n, x, k, repeats) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
+                for k, a in enumerate(x.axes)]
         return self.expand_copies(n, x, axes, n.args[0], n.name)
 
     def copies(self, n, x: Value) -> Value:

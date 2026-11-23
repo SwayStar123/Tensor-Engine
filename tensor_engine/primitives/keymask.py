@@ -277,18 +277,13 @@ class Keymask(Primitive):
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
-        from .base import visible_keys
-
         count = op.attrs["count"]
         if isinstance(count, Dim):
             count = ctx.size(count)
         block = ctx.size(op.attrs["block"]) if op.attrs["block"] is not None else None
         scores = xs[0].movedim((1, 2), (-2, -1))
         selector = xs[1].movedim((1, 2), (-2, -1)) if len(xs) > 1 else None
-        restriction = visible_keys(op.inputs[0])
-        restricted = restriction is not None and restriction.hidden == MASKED
-        return keymask(scores, op.attrs["mode"], count=count, block=block, selector=selector,
-                       restricted=restricted).movedim((-2, -1), (1, 2))
+        return keymask(scores, op.attrs["mode"], count=count, block=block, selector=selector).movedim((-2, -1), (1, 2))
 
     def predict(self, op, xs, ctx):
         # the visible scores keep their moments; the restriction is noted for the softmax / attend downstream
@@ -424,19 +419,7 @@ def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | 
     raise ValueError(f"unknown keymask mode {mode!r}")
 
 
-def require_valid_scores(valid) -> None:
-    import torch
-    # Inspect every lane under torch.func transforms.
-    functorch = torch._C._functorch
-    valid = valid.all()
-    while functorch.is_functorch_wrapped_tensor(valid):
-        valid = functorch.get_unwrapped(valid)
-    if not bool(valid.all()):
-        raise ValueError("softmax requires a visible finite key and finite visible scores in every nonempty row")
-
-
-def keymask(scores, mode: str, count: int | None = None, block: int | None = None, selector=None, *,
-            restricted: bool = False):
+def keymask(scores, mode: str, count: int | None = None, block: int | None = None, selector=None):
     """Scores (batch, *dims, queries, keys) with the keys a query does not see set to -inf (`Keymask`): mode
     "window" (the last ``count`` positions), "blocks" (entry i visible to query t iff t // ``block`` > i) or "topk" (the
     top ``count`` keys of ``selector``, (batch, *prefix of dims, queries, keys), among its finite entries)."""
@@ -444,9 +427,6 @@ def keymask(scores, mode: str, count: int | None = None, block: int | None = Non
         extra = scores.dim() - selector.dim()
         selector = selector.reshape(selector.shape[:-2] + (1,) * extra + selector.shape[-2:])
     mask = visible(mode, scores.shape[-2], scores.shape[-1], count, block, selector, scores.device)
-    if restricted:
-        mask = mask & ~scores.isneginf()
-    require_valid_scores(scores.isfinite() | ~mask)
     return scores.masked_fill(~mask, float("-inf"))
 
 

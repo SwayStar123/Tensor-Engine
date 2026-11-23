@@ -1284,7 +1284,6 @@ EXPAND_FORWARD = Claim(
                "copies are perfectly correlated, which matters downstream (their gradients add coherently "
                "or independently: `broadcast_backward_sum`) but not for the scale."),
     terms=((("x", F(1)),),),
-    bounds=Bounds.EXACT,
     lean_identity="""
 ∀ (n K : ℕ) (x : Fin n → ℝ),
   ∑ j, ∑ c, (Ops.expandCopies K x j c) ^ 2 = (K : ℝ) * ∑ j, x j ^ 2 ∧

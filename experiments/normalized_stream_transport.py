@@ -7,7 +7,7 @@ import copy
 import functools
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import sys
 from typing import NamedTuple
@@ -22,6 +22,7 @@ from experiments.normalized_stream_constants import branch_derivative_moments, p
 from experiments.normalized_stream_depth import build_case
 from experiments.prenorm_depth_alpha import mean_square
 from tensor_engine import torch_ops
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.torch_optim import EngineOptimizer
 
 
@@ -560,14 +561,15 @@ def _patterns(model, states):
 LINEAR_EPS_FACTOR, LINEAR_LR_FACTOR = 1e14, 250.0
 
 
+@contextlib.contextmanager
 def smooth_activation():
     """Run the stack's ReLU as GELU for the smooth control."""
-    act = torch_ops.act
-
-    def smooth(x, fn):
-        return torch.nn.functional.gelu(x) if fn == "relu" else act(x, fn)
-
-    return mock.patch.object(torch_ops, "act", smooth)
+    relu = ACTIVATIONS["relu"]
+    ACTIVATIONS["relu"] = replace(relu, torch=ACTIVATIONS["gelu"].torch)
+    try:
+        yield
+    finally:
+        ACTIVATIONS["relu"] = relu
 
 
 def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int, steps: int = 2,

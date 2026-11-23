@@ -54,35 +54,21 @@ def momentum_ledger_identity : Prop :=
           (∑ k ∈ Finset.range L', (k : ℝ) * |e k| +
             ∑ i, |c' i| * |r' i| ^ L' * (L' * (1 - |r' i|) + |r' i|) / (1 - |r' i|) ^ 2)) * qmax * dmax
 
-/-- A positive-length softmax row requires a visible finite key. Its weights sum to one and are invariant to a common visible-key shift (`visible_softmax_shift_invariant`). A common key-vector shift induces that row shift under contraction. The auxiliary VJP corollary annihilates directions whose projection is constant across keys.
-    Used by: primitives.softmax.Softmax.invariance (KEYS on defined rows: `softmax_shift_invariant`, `causal_softmax_shift_invariant` or `visible_softmax_shift_invariant`) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `contract_key_shift`).
+/-- Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and `Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a row-constant score shift (`contract_key_shift`). End to end (`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W, rows p_i summing to one, any upstream g and queries q, the explicit formula sum_j (sum_i p_ij (g_ij - sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every position. That chain is linear -> contract -> softmax only; the engine's composition also passes through reshape, scale, offset, add and bias ops, which it does not cover.
+    Used by: primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, `softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``.
     Read by (generated): primitives.contract.Contract.invariance, primitives.softmax.Softmax.invariance. -/
 def key_position_null_identity : Prop :=
   (∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
     Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧
-  (∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ),
-    Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s) ∧
-  (∀ (Tq Tk d : ℕ) (k : ℝ)
-      (a : Fin Tq → Fin d → ℝ) (b : Fin Tk → Fin d → ℝ) (b0 : Fin d → ℝ),
-    Ops.contract k a (fun j l => b j l + b0 l) =
-      fun i j => Ops.contract k a b i j + (∑ l, a i l * b0 l) * k) ∧
-  (∀ (n : ℕ) (v : Fin n → Bool) (s : Fin n → ℝ) (c : ℝ),
-    let w : Fin n → ℝ := fun j => if v j then Real.exp (s j) else 0
-    let hasKey := (List.finRange n).any v
-    Ops.softmaxOn v s =
-        (if hasKey then some (fun j => w j / ∑ k, w k)
-         else if n = 0 then some (fun _ => 0) else none) ∧
-      Ops.softmaxOn v (fun j => s j + c) = Ops.softmaxOn v s ∧
-      (Ops.softmaxOn v s).map (fun p => ∑ j, p j) =
-        (if hasKey then some (1 : ℝ) else if n = 0 then some 0 else none)) ∧
-  (∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ)
-      (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
+  (∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s) ∧
+  (∀ (Tq Tk d : ℕ) (k : ℝ) (a : Fin Tq → Fin d → ℝ) (b : Fin Tk → Fin d → ℝ) (b0 : Fin d → ℝ),
+    Ops.contract k a (fun j c => b j c + b0 c) = fun i j => Ops.contract k a b i j + (∑ c, a i c * b0 c) * k) ∧
+  ∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
       (v : Fin n → ℝ) (c : ℝ),
-    (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) → (
+    (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
     (∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0) ∧
     (∀ a, ∑ j, ∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a = 0) ∧
-    (∀ a, ∑ l, (∑ j, (∑ i, p i j *
-      (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)))
+    (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)
 
 /-- Consequence `causal_softmax_shift_invariant` of `key_position_null_identity`, read by the rules. -/
 def key_position_null_causal_softmax_shift_invariant : Prop :=
@@ -91,35 +77,19 @@ def key_position_null_causal_softmax_shift_invariant : Prop :=
 
 /-- Consequence `softmax_shift_invariant` of `key_position_null_identity`, read by the rules. -/
 def key_position_null_softmax_shift_invariant : Prop :=
-  ∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ),
-    Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s
+  ∀ (n : ℕ) (s : Fin n → ℝ) (c : ℝ), Ops.softmaxRow (fun j => s j + c) = Ops.softmaxRow s
 
 /-- Consequence `contract_key_shift` of `key_position_null_identity`, read by the rules. -/
 def key_position_null_contract_key_shift : Prop :=
-  ∀ (Tq Tk d : ℕ) (k : ℝ)
-      (a : Fin Tq → Fin d → ℝ) (b : Fin Tk → Fin d → ℝ) (b0 : Fin d → ℝ),
-    Ops.contract k a (fun j l => b j l + b0 l) =
-      fun i j => Ops.contract k a b i j + (∑ l, a i l * b0 l) * k
-
-/-- Consequence `visible_softmax_shift_invariant` of `key_position_null_identity`, read by the rules. -/
-def key_position_null_visible_softmax_shift_invariant : Prop :=
-  ∀ (n : ℕ) (v : Fin n → Bool) (s : Fin n → ℝ) (c : ℝ),
-    let w : Fin n → ℝ := fun j => if v j then Real.exp (s j) else 0
-    let hasKey := (List.finRange n).any v
-    Ops.softmaxOn v s =
-        (if hasKey then some (fun j => w j / ∑ k, w k)
-         else if n = 0 then some (fun _ => 0) else none) ∧
-      Ops.softmaxOn v (fun j => s j + c) = Ops.softmaxOn v s ∧
-      (Ops.softmaxOn v s).map (fun p => ∑ j, p j) =
-        (if hasKey then some (1 : ℝ) else if n = 0 then some 0 else none)
+  ∀ (Tq Tk d : ℕ) (k : ℝ) (a : Fin Tq → Fin d → ℝ) (b : Fin Tk → Fin d → ℝ) (b0 : Fin d → ℝ),
+    Ops.contract k a (fun j c => b j c + b0 c) = fun i j => Ops.contract k a b i j + (∑ c, a i c * b0 c) * k
 
 /-- Consequence `key_gradient_annihilates_position_constants` of `key_position_null_identity`, read by the rules. -/
 def key_position_null_key_gradient_annihilates_position_constants : Prop :=
-  ∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ)
-      (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
+  ∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
       (v : Fin n → ℝ) (c : ℝ),
-    (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) → ∀ a, ∑ l, (∑ j, (∑ i, p i j *
-      (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0
+    (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
+    ∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0
 
 /-- The weighted Kantorovich inequality gives the stated cone-coherence bound.
     Used by: capture.DEPTH_CONE_GEOMETRY (a pure inequality, tied to the engine only through that stated assumption). -/

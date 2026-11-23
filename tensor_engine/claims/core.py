@@ -145,8 +145,20 @@ def log_claim_reads(used, inputs) -> None:
     for log, reads in ((_USED.get(), used), (_READS.get(), inputs or ())):
         if log is not None:
             log.extend(reads)
-    for claim in used:
-        _computed(claim)
+
+
+@contextmanager
+def assuming_claims(premise: Stated | None):
+    """Use claims under a stated binding without recording proof credit."""
+    if premise is None:
+        yield
+        return
+    read_under(premise)
+    token = _COMPUTED.set(None)
+    try:
+        yield
+    finally:
+        _COMPUTED.reset(token)
 
 
 @contextmanager

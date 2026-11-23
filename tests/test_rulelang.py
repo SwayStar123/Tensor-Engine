@@ -752,14 +752,25 @@ def test_the_shipped_forward_applies_the_reads_the_rule_set_lists(build):
 
 
 def test_an_activation_registered_at_run_time_has_its_own_rules(monkeypatch):
-    """A runtime alias of sigmoid uses its rules in every direction."""
-    from tensor_engine.activations import ACTIVATIONS
+    from dataclasses import replace
+
+    from tensor_engine.activations import ACTIVATIONS, USER_ACTIVATION_BINDING
+    from tensor_engine.claims.core import claims_computed, regimes_read
     from tensor_engine.primitives import PRIMITIVES
-    monkeypatch.setitem(ACTIVATIONS, "probe", ACTIVATIONS["sigmoid"])
+
+    monkeypatch.setitem(ACTIVATIONS, "probe", replace(ACTIVATIONS["tanh"], forward_claim="ACT_SIGMOID_FORWARD"))
     act = PRIMITIVES["act"]
-    probe, sigmoid, tanh = (_unary(lambda g, x, fn=fn: g.act(x, fn, "y")) for fn in ("probe", "sigmoid", "tanh"))
-    assert act.forward(probe, [W], None, _Ctx()) == [Mono()]
+    probe, tanh = (_unary(lambda g, x, fn=fn: g.act(x, fn, "y")) for fn in ("probe", "tanh"))
+    with claims_computed() as credited:
+        with regimes_read(None) as forward_change:
+            forward = act.forward(probe, [W], None, _Ctx())
+            delta = act.delta(probe, [W], [L], None, _Ctx())
+        with regimes_read(1) as backward:
+            grads = act.backward(probe, [W], L, None, None, rules.Assumptions())
+    assert credited == set()
+    assert forward_change == [(None, USER_ACTIVATION_BINDING)] * 2
+    assert backward == [(0, USER_ACTIVATION_BINDING)]
+    assert forward == [Mono()]
     assert act.forward(tanh, [W], None, _Ctx()) == [W]
-    assert act.delta(probe, [W], [L], None, _Ctx()) == act.delta(sigmoid, [W], [L], None, _Ctx())
-    assert act.backward(probe, [W], L, None, None, rules.Assumptions()) == act.backward(
-        sigmoid, [W], L, None, None, rules.Assumptions())
+    assert delta == act.delta(tanh, [W], [L], None, _Ctx())
+    assert grads == act.backward(tanh, [W], L, None, None, rules.Assumptions())

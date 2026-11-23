@@ -456,8 +456,7 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
 
     assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
     declared = ACTIVATIONS["gelu"]
-    monkeypatch.setitem(ACTIVATIONS, "gelu", replace(declared, numpy=lambda x: 2 * declared.numpy(x),
-                                                   readout_bracket=None))
+    monkeypatch.setitem(ACTIVATIONS, "gelu", replace(declared, numpy=lambda x: 2 * declared.numpy(x)))
     assert misses()
     monkeypatch.setitem(ACTIVATIONS, "gelu", declared)
     assert not misses()

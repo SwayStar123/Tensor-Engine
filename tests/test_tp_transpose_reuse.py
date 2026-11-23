@@ -35,7 +35,7 @@ INPUTS = {"x": 0.7 * torch.ones(1, 1, 1, dtype=torch.float64), "one": torch.ones
 def _program():
     g = Graph()
     f, t, h = g.dim("F", width=1), g.dim("T", width=1), g.dim("H", width=1)
-    scalar, classes = g.dim("scalar", base_size=1), g.dim("classes")
+    scalar, classes = g.dim("scalar"), g.dim("classes")
     x0 = g.expand(g.input("x", scalar, encoding="dense"), (f,), "x0", new=())
     z0 = g.linear(x0, t, "A")
     pre = g.add(z0, g.expand(g.input("one", scalar, encoding="dense"), (t,), "oneT", new=()), "pre")

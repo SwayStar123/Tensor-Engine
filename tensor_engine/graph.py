@@ -21,7 +21,7 @@ import math
 import weakref
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
-from typing import Any, Mapping, Union
+from typing import Any, Union
 
 from .assumptions import Stated
 from .errors import DerivationError
@@ -357,7 +357,6 @@ class Graph:
         self.positions = positions
         self.uses = uses
         self.dims: dict[str, Dim] = {}
-        self.dim_multiples: dict[Dim, tuple[Dim, Mono]] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
         self.ops: list[Op] = []
@@ -387,49 +386,6 @@ class Graph:
         d = Dim(name, Mono.from_dict(axes), base_size)
         self.dims[name] = d
         return d
-
-    def is_dim_multiple(self, target: Dim, source: Dim) -> bool:
-        """Whether every shape gives a positive integer number of copies per source entry."""
-        if self.dims.get(source.name) != source or self.dims.get(target.name) != target:
-            return False
-        have, want = source.extent, target.extent
-        if target == source or have == 1 or (have and want and want % have == 0):
-            return True
-        relation = self.dim_multiples.get(target)
-        return relation is not None and self.is_dim_multiple(relation[0], source)
-
-    def require_dim_multiple(self, target: Dim, source: Dim, *, copies: Mono = ONE) -> None:
-        """Tie extents by uniform copies with declared growth."""
-        if self.is_dim_multiple(target, source):
-            return
-        if self.dims.get(source.name) != source or self.dims.get(target.name) != target:
-            raise ValueError("dimension multiples require dimensions of the same graph")
-        if target in self.dim_multiples or self.is_dim_multiple(source, target):
-            raise ValueError(f"cannot size dimension {target} as a multiple of {source}: conflicting extents")
-        if any(power < 0 for _, power in copies.powers) or target.size != source.size + copies:
-            raise ValueError(f"dimension {target} requires its source {source} and repeat count to match its growth law "
-                             "with no shrinking repeat axis")
-        if target.base_size is not None and source.base_size is not None and target.base_size % source.base_size:
-            raise ValueError(f"base size of {target} must be a positive integer multiple of {source}")
-        self.dim_multiples[target] = (source, copies)
-
-    @staticmethod
-    def dim_repeats(target: Dim, source: Dim, base: Mapping[str, int]) -> int:
-        want, have = base[target.name], base[source.name]
-        if any(type(n) is not int or n <= 0 for n in (want, have)) or want % have:
-            raise ValueError(f"base size of {target} must be a positive integer multiple of {source}")
-        return want // have
-
-    def dim_extent(self, dim: Dim, base: Mapping[str, int], ratios: Mapping[str, float], *, rounding=round) -> int:
-        extent = base[dim.name]
-        dim.validate_extent(extent)
-        if (relation := self.dim_multiples.get(dim)) is None:
-            return max(1, rounding(extent * dim.size.value(ratios)) if dim.size.powers else round(extent))
-        source, copies = relation
-        repeats = self.dim_repeats(dim, source, base)
-        if copies.powers:
-            repeats = max(1, rounding(repeats * copies.value(ratios)))
-        return repeats * self.dim_extent(source, base, ratios, rounding=rounding)
 
     def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data") -> Tensor:
         """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,

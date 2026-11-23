@@ -342,11 +342,10 @@ ACTIVATION_DERIVATIVE_SUPS = Claim(
 """,
 )
 
-def _smooth_readout_bracket_claim(activation: str) -> Claim:
-    facts = ACTIVATIONS[activation].readout_bracket
-    if facts is None:
-        raise ValueError(f"activation {activation!r} lacks smooth-readout bracket facts")
-    derivative = facts.derivative
+SMOOTH_READOUT_BRACKET_LOWER = F(1, 16)
+
+
+def _smooth_readout_bracket_claim(activation: str, derivative: str) -> Claim:
     return Claim(
         name=f"smooth_readout_bracket_{activation}",
         used_by=f"{_USED_BY}: lower bound for the hidden-update readout under executed {activation}",
@@ -354,7 +353,7 @@ def _smooth_readout_bracket_claim(activation: str) -> Claim:
                    f"expectation of the executed {activation} derivative D(s) D(s-c D(s)u) is at least 1/16. The "
                    "shipped coefficient certificate uses this theorem only on its eta <= 10 box."),
         terms=(),
-        constants=(("lower", F(1, 16)),),
+        constants=(("lower", SMOOTH_READOUT_BRACKET_LOWER),),
         activation=activation,
         lean_identity=f"""
 ∀ c : ℝ, ∀ σ τ : NNReal,
@@ -366,7 +365,8 @@ def _smooth_readout_bracket_claim(activation: str) -> Claim:
 
 
 SMOOTH_READOUT_BRACKET_CLAIMS = tuple(
-    _smooth_readout_bracket_claim(name) for name, activation in ACTIVATIONS.items()
+    _smooth_readout_bracket_claim(name, activation.readout_bracket.derivative)
+    for name, activation in ACTIVATIONS.shipped.items()
     if activation.readout_bracket is not None
 )
 
@@ -378,7 +378,7 @@ def readout_bracket_instances_lean() -> str:
              "import TensorEngine.Generated.Coefficients",
              "import TensorEngine.Proofs.Coefficients.ShiftBracket", "", "namespace TensorEngine", ""]
     for claim in SMOOTH_READOUT_BRACKET_CLAIMS:
-        facts = ACTIVATIONS[claim.activation].readout_bracket
+        facts = ACTIVATIONS.shipped[claim.activation].readout_bracket
         lines.extend([
             f"theorem {claim.name}_identity_holds : {claim.name}_identity := by",
             "  intro c σ τ",
@@ -400,7 +400,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Coefficients.siluD_le_five_quarters", "Coefficients.geluD_le_five_quarters",
     "Coefficients.gaussianPDFReal_reflect_le", "Coefficients.reflected_shift_pair_lower",
 ) + tuple(dict.fromkeys(
-    fact for activation in ACTIVATIONS.values() if activation.readout_bracket is not None
+    fact for activation in ACTIVATIONS.shipped.values() if activation.readout_bracket is not None
     for fact in (activation.readout_bracket.measurable, activation.readout_bracket.reflection,
                  activation.readout_bracket.nonnegative_halfline, activation.readout_bracket.abs_bound)
 )) + tuple(

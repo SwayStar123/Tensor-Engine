@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..claims.core import effect_regimes, gradient_of, held_regimes, log_regimes, read_under
+from ..claims.core import assuming_claims, effect_regimes, gradient_of, held_regimes, log_regimes, read_under
 from ..errors import DerivationError
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -102,8 +102,11 @@ def _claim_combinations(node: Claim, env) -> tuple:
 def _claim(node: Claim, env) -> list:
     c, combos = _claim_combinations(node, env)
     out = []
-    for combo in combos:
-        out += rules._present(c, **combo) if node.present else c.exponent(**combo)
+    premise = env.rule_set.claim_premise if env.rule_set is not None else None
+    if combos:
+        with assuming_claims(None if premise is None else premise(env.op)):
+            for combo in combos:
+                out += rules._present(c, **combo) if node.present else c.exponent(**combo)
     return out
 
 

@@ -127,7 +127,7 @@ def test_recursion_matches_the_hand_derived_values(statistic):
 def _graph():
     """The program as an engine graph: classes false / true are the growing dims F / T, A: F -> T."""
     g = Graph()
-    f, t, scalar = g.dim("F", width=1), g.dim("T", width=1), g.dim("scalar", base_size=1)
+    f, t, scalar = g.dim("F", width=1), g.dim("T", width=1), g.dim("scalar")
     x, one = (g.input(name, scalar, encoding="dense") for name in ("x", "one"))
     z0 = g.linear(g.expand(x, (f,), "x0", new=()), t, "A")
     z1 = g.linear(g.act(g.add(z0, g.expand(one, (t,), "ones", new=()), "z0+1"), "tanh", name="x1"), f, "At", shared="A")

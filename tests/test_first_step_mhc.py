@@ -71,7 +71,6 @@ def _heads_from_fixed_kv(heads_grow):
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     heads = g.dim("heads", width=1) if heads_grow else g.dim("heads")
     kv, head_dim = g.dim("kv"), g.dim("hd") if heads_grow else g.dim("hd", width=1)
-    g.require_dim_multiple(heads, kv)
     v = g.expand(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), (kv, head_dim), "W_v"), (heads, head_dim),
                  "v_rep", new=())
     o = g.linear(g.act(v, "tanh", name="a"), d, "W_o")
