@@ -21,6 +21,9 @@ import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import Mathlib.MeasureTheory.Measure.OpenPos
 import Mathlib.Basic.Sign.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
+import Mathlib.Analysis.PSeries
+import Mathlib.MeasureTheory.Constructions.Polish.Basic
+import Mathlib.MeasureTheory.MeasurableSpace.Instances
 import Mathlib.Probability.ProductMeasure
 import Mathlib.Analysis.InnerProductSpace.GramMatrix
 import Mathlib.Algebra.Order.Interval.Finset.SuccPred
@@ -7323,6 +7326,664 @@ private theorem frozen_sum_bound {n : ℕ} (l : Layer H) (z : Draw H d n)
     · exact sumBound _ _ _ fun i => sumBound _ _ _ fun j => h _
     · exact sumBound _ _ _ fun i => h _
 
+namespace FrozenGrid
+
+open scoped Classical
+
+variable {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+private abbrev Nodes (ι : Type*) (m : ℕ) := ι → Fin (2 * (m + 1)^2 + 1)
+
+private def radius (m : ℕ) : ℝ := (m : ℝ) + 1
+
+private def point {m : ℕ} (j : Nodes ι m) (i : ι) : ℝ :=
+  ((j i).val : ℝ) / radius m - radius m
+
+private def tent {m : ℕ} (j : Nodes ι m) (x : ι → ℝ) : ℝ :=
+  max 0 (2 - radius m * ‖x - point j‖)
+
+private def denom (m : ℕ) (x : ι → ℝ) : ℝ := max 1 (∑ j : Nodes ι m, tent j x)
+
+private def bump {m : ℕ} (j : Nodes ι m) (x : ι → ℝ) := tent j x / denom m x
+
+private def count (ι : Type*) [Fintype ι] [DecidableEq ι] (m : ℕ) : ℝ := Fintype.card (Nodes ι m)
+
+private def slope (ι : Type*) [Fintype ι] [DecidableEq ι] (m : ℕ) := radius m * (1 + count ι m)
+
+/-- Level zero already covers the unit cube. -/
+private theorem radius_one (m : ℕ) : 1 ≤ radius m := by simp [radius]
+
+/-- The constant zero index is available in every dimension. -/
+private theorem count_pos (m : ℕ) : 0 < count ι m := by
+  letI : Nonempty (Nodes ι m) := ⟨fun _ => ⟨0, Nat.succ_pos _⟩⟩
+  unfold count
+  exact_mod_cast (Fintype.card_pos : 0 < Fintype.card (Nodes ι m))
+
+/-- The lower cutoff keeps the normalized tents globally Lipschitz. -/
+private theorem denom_one (m : ℕ) (x : ι → ℝ) : 1 ≤ denom m x := le_max_left _ _
+
+/-- Each nonnegative tent contributes at most the total height. -/
+private theorem bump_bounds {m : ℕ} (j : Nodes ι m) (x : ι → ℝ) :
+    0 ≤ bump j x ∧ bump j x ≤ 1 := by
+  have hd := zero_lt_one.trans_le (denom_one m x)
+  refine ⟨div_nonneg (le_max_left _ _) hd.le, (div_le_one hd).2 ?_⟩
+  exact (Finset.single_le_sum (f := fun a => tent a x)
+    (fun _ _ => le_max_left _ _) (Finset.mem_univ j)).trans (le_max_right _ _)
+
+/-- Normalizing the tents costs at most one slope per grid node. -/
+private theorem bump_lip {m : ℕ} (j : Nodes ι m) (x y : ι → ℝ) :
+    |bump j x - bump j y| ≤ slope ι m * ‖x-y‖ := by
+  classical
+  have hr := zero_le_one.trans (radius_one m)
+  have clip (a u v : ℝ) : |max a u - max a v| ≤ |u-v| := by
+    rw [max_comm a u, max_comm a v]
+    exact abs_max_sub_max_le_abs u v a
+  have ht (a : Nodes ι m) : |tent a x - tent a y| ≤ radius m * ‖x-y‖ := by
+    apply (clip 0 _ _).trans
+    rw [show (2 - radius m * ‖x-point a‖) - (2 - radius m * ‖y-point a‖) =
+      radius m * (‖y-point a‖ - ‖x-point a‖) by ring, abs_mul, abs_of_nonneg hr, abs_sub_comm]
+    apply mul_le_mul_of_nonneg_left _ hr
+    simpa only [sub_sub_sub_cancel_right] using abs_norm_sub_norm_le (x-point a) (y-point a)
+  have hd : |denom m x - denom m y| ≤ count ι m * (radius m * ‖x-y‖) := by
+    apply (clip 1 _ _).trans
+    rw [← Finset.sum_sub_distrib]
+    exact (Finset.abs_sum_le_sum_abs _ _).trans ((Finset.sum_le_sum fun i _ => ht i).trans_eq
+      (by simp [count, nsmul_eq_mul]))
+  have hx := zero_lt_one.trans_le (denom_one m x)
+  have hy := zero_lt_one.trans_le (denom_one m y)
+  have hb := bump_bounds j y
+  have he : (bump j x - bump j y) * denom m x =
+      (tent j x - tent j y) + bump j y * (denom m y - denom m x) := by
+    unfold bump
+    field_simp [hx.ne', hy.ne']
+    <;> ring
+  calc
+    _ ≤ |bump j x - bump j y| * denom m x := le_mul_of_one_le_right (abs_nonneg _) (denom_one m x)
+    _ = |(bump j x - bump j y) * denom m x| := by rw [abs_mul, abs_of_pos hx]
+    _ ≤ |tent j x - tent j y| + bump j y * |denom m x - denom m y| := by
+      rw [he, abs_sub_comm (denom m x)]
+      simpa only [abs_mul, abs_of_nonneg hb.1] using abs_add_le (tent j x - tent j y)
+        (bump j y * (denom m y - denom m x))
+    _ ≤ radius m * ‖x-y‖ + 1 * (count ι m * (radius m * ‖x-y‖)) :=
+      add_le_add (ht j) (mul_le_mul hb.2 hd (abs_nonneg _) zero_le_one)
+    _ = _ := by unfold slope; ring
+
+/-- Centering the grid places all its nodes in the truncation cube. -/
+private theorem point_norm {m : ℕ} (j : Nodes ι m) : ‖point j‖ ≤ radius m := by
+  have hr := zero_lt_one.trans_le (radius_one m)
+  apply (pi_norm_le_iff_of_nonneg hr.le).2
+  intro i
+  have h : (j i).val ≤ 2 * (m+1)^2 := Nat.le_of_lt_succ (j i).isLt
+  have hc : ((j i).val : ℝ) ≤ 2 * (radius m)^2 := by
+    unfold radius
+    exact_mod_cast h
+  rw [Real.norm_eq_abs, abs_le]
+  constructor
+  · dsimp [point]
+    linarith [div_nonneg (Nat.cast_nonneg (j i).val) hr.le]
+  · change ((j i).val : ℝ) / radius m - radius m ≤ radius m
+    have := (div_le_iff₀ hr).2 (show ((j i).val : ℝ) ≤ (2*radius m)*radius m by nlinarith)
+    linarith
+
+/-- Rounding down each translated coordinate finds a tent of height at least one. -/
+private theorem tent_cover (m : ℕ) (x : ι → ℝ) (hx : ‖x‖ ≤ radius m) :
+    1 ≤ ∑ j : Nodes ι m, tent j x := by
+  classical
+  let r := radius m
+  have hr : 0 < r := zero_lt_one.trans_le (radius_one m)
+  have hcoord (i : ι) : |x i| ≤ r := (norm_le_pi_norm x i).trans hx
+  let u := fun i => (x i + r)*r
+  have hu (i) : 0 ≤ u i := mul_nonneg (by linarith [(abs_le.mp (hcoord i)).1]) hr.le
+  have htop (i) : u i ≤ 2*r^2 := by
+    calc
+      _ ≤ (r+r)*r := mul_le_mul_of_nonneg_right (add_le_add_right (abs_le.mp (hcoord i)).2 _) hr.le
+      _ = _ := by ring
+  let j : Nodes ι m := fun i => ⟨⌊u i⌋₊, by
+    apply Nat.lt_succ_of_le
+    have h : (⌊u i⌋₊ : ℝ) ≤ 2*r^2 := (Nat.floor_le (hu i)).trans (htop i)
+    dsimp [r, radius] at h
+    exact_mod_cast h⟩
+  have hnear : ‖x - point j‖ ≤ 1/r := by
+    apply (pi_norm_le_iff_of_nonneg (by positivity : 0 ≤ 1/r)).2
+    intro i
+    change |x i - ((⌊u i⌋₊ : ℝ)/r - r)| ≤ 1/r
+    have he : x i - ((⌊u i⌋₊ : ℝ)/r - r) = (u i - ⌊u i⌋₊)/r := by
+      dsimp [u]
+      field_simp [hr.ne']
+      <;> ring
+    rw [he, abs_div, abs_of_pos hr]
+    apply div_le_div_of_nonneg_right _ hr.le
+    rw [abs_le]
+    have ha := Nat.floor_le (hu i)
+    have hb := Nat.lt_floor_add_one (u i)
+    constructor <;> linarith
+  have hmul := mul_le_mul_of_nonneg_left hnear hr.le
+  rw [mul_one_div_cancel hr.ne'] at hmul
+  exact (show 1 ≤ tent j x from (by dsimp [tent]; exact le_max_of_le_right (by linarith))).trans
+    (Finset.single_le_sum (f := fun a => tent a x) (fun _ _ => le_max_left _ _) (Finset.mem_univ j))
+
+/-- Interpolation on the cube has mesh error inside and a second-moment bound outside. -/
+private theorem approximation (m : ℕ) {F : (ι → ℝ) → ℝ} {L : ℝ} (hL : 0 ≤ L)
+    (h0 : F 0 = 0) (hF : Limits.PLn F L 0) (x : ι → ℝ) :
+    |F x - ∑ j : Nodes ι m, F (point j) * bump j x| ≤
+      (2*L/radius m) * (1+‖x‖^2) := by
+  classical
+  let r := radius m
+  have hr : 0 < r := zero_lt_one.trans_le (radius_one m)
+  have lip (u v) : |F u - F v| ≤ L*‖u-v‖ := by simpa using hF u v
+  have growth (v) : |F v| ≤ L*‖v‖ := by simpa [h0] using lip v 0
+  have hd := zero_lt_one.trans_le (denom_one m x)
+  have hsum : ∑ j : Nodes ι m, bump j x ≤ 1 := by
+    simp only [bump, ← Finset.sum_div]
+    exact (div_le_one hd).2 (le_max_right _ _)
+  by_cases hx : ‖x‖ ≤ r
+  · have hone : ∑ j : Nodes ι m, bump j x = 1 := by
+      have hcov := tent_cover m x hx
+      simp only [bump, ← Finset.sum_div, denom, max_eq_right hcov, div_self (zero_lt_one.trans_le hcov).ne']
+    have hb (j : Nodes ι m) : |(F x - F (point j)) * bump j x| ≤ (2*L/r)*bump j x := by
+      by_cases hz : bump j x = 0
+      · simp [hz]
+      have hnon : 0 ≤ tent j x := le_max_left _ _
+      have ht : 0 < tent j x := lt_of_le_of_ne hnon (fun he => hz (by simp [bump, ← he]))
+      have hnear : ‖x-point j‖ ≤ 2/r := by
+        apply (le_div_iff₀ hr).2
+        have := (lt_max_iff.mp ht).resolve_left (lt_irrefl _)
+        linarith only [this, mul_comm (radius m) ‖x-point j‖]
+      rw [abs_mul, abs_of_nonneg (bump_bounds j x).1]
+      apply mul_le_mul_of_nonneg_right _ (bump_bounds j x).1
+      exact (lip x _).trans ((mul_le_mul_of_nonneg_left hnear hL).trans_eq (by ring))
+    calc
+      _ = |∑ j : Nodes ι m, (F x-F (point j))*bump j x| := by
+        simp only [sub_mul, Finset.sum_sub_distrib, ← Finset.mul_sum, hone, mul_one]
+      _ ≤ ∑ j : Nodes ι m, (2*L/r)*bump j x :=
+        (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => hb j)
+      _ = 2*L/r := by rw [← Finset.mul_sum, hone, mul_one]
+      _ ≤ _ := le_mul_of_one_le_right (by positivity) (by nlinarith [sq_nonneg ‖x‖])
+  · have ha : |∑ j : Nodes ι m, F (point j)*bump j x| ≤ L*r := by
+      calc
+        _ ≤ ∑ j : Nodes ι m, |F (point j)*bump j x| := Finset.abs_sum_le_sum_abs _ _
+        _ ≤ ∑ j : Nodes ι m, (L*r)*bump j x := Finset.sum_le_sum fun j _ => by
+          rw [abs_mul, abs_of_nonneg (bump_bounds j x).1]
+          exact mul_le_mul_of_nonneg_right ((growth _).trans (mul_le_mul_of_nonneg_left (point_norm j) hL))
+            (bump_bounds j x).1
+        _ ≤ _ := by rw [← Finset.mul_sum]; simpa using mul_le_mul_of_nonneg_left hsum (mul_nonneg hL hr.le)
+    calc
+      _ ≤ L*‖x‖ + L*r := (abs_sub _ _).trans (add_le_add (growth x) ha)
+      _ ≤ L*(2*‖x‖) := by nlinarith [mul_le_mul_of_nonneg_left (le_of_not_ge hx) hL]
+      _ ≤ _ := by
+        rw [div_mul_eq_mul_div, le_div_iff₀ hr]
+        have h := mul_le_mul_of_nonneg_left (le_of_not_ge hx) (norm_nonneg x)
+        nlinarith [mul_le_mul_of_nonneg_left h hL]
+
+private abbrev Bits (ι : Type*) := (Σ m, Nodes ι m) → Bool
+
+private def budget (m : ℕ) := 1 / (radius m)^2
+
+private def weight (ι : Type*) [Fintype ι] [DecidableEq ι] (m : ℕ) :=
+  budget m / (count ι m * (1 + slope ι m))
+
+/-- Every probe coefficient can be recovered by division. -/
+private theorem weight_pos (m : ℕ) : 0 < weight ι m := by
+  have hr := zero_lt_one.trans_le (radius_one m)
+  have hc := count_pos (ι := ι) m
+  dsimp [weight, budget, slope]
+  positivity
+
+/-- The inverse-square level budgets have finite sum. -/
+private theorem budget_sum : Summable budget := by
+  have h := (summable_nat_add_iff 1).2 (Real.summable_one_div_nat_pow.2 (by norm_num : 1 < 2))
+  simpa [budget, radius, Nat.cast_add, Nat.cast_one] using h
+
+private def term (s : Bits ι) (m : ℕ) (x : ι → ℝ) :=
+  weight ι m * ∑ j : Nodes ι m, if s ⟨m,j⟩ then bump j x else 0
+
+private def probe (s : Bits ι) (x : ι → ℝ) := ∑' m, term s m x
+
+/-- The same summable budget controls the values and the slopes of the whole series. -/
+private theorem term_bounds (s : Bits ι) (m : ℕ) (x y : ι → ℝ) :
+    |term s m x| ≤ budget m ∧ |term s m x - term s m y| ≤ budget m * ‖x-y‖ := by
+  classical
+  let A := slope ι m
+  let N := count ι m
+  let w := weight ι m
+  have hr := zero_lt_one.trans_le (radius_one m)
+  have hN : 0 < N := count_pos m
+  have ha : 0 ≤ A := mul_nonneg hr.le (by linarith)
+  have hw : 0 < w := weight_pos m
+  have hbudget : w * (N*(1+A)) = budget m :=
+    div_mul_cancel₀ _ (mul_pos hN (by linarith)).ne'
+  have hver (z : ι → ℝ) (j : Nodes ι m) : |if s ⟨m,j⟩ then bump j z else 0| ≤ 1 := by
+    split
+    · simpa [abs_of_nonneg (bump_bounds j z).1] using (bump_bounds j z).2
+    · norm_num
+  constructor
+  · unfold term
+    rw [abs_mul, abs_of_pos hw]
+    calc
+      _ ≤ w * ∑ j : Nodes ι m, (1 : ℝ) := mul_le_mul_of_nonneg_left
+        ((Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => hver x j)) hw.le
+      _ = w*N := by simp [N, count]
+      _ ≤ _ := by nlinarith [mul_nonneg (mul_nonneg hw.le hN.le) ha]
+  · unfold term
+    rw [← mul_sub, abs_mul, abs_of_pos hw, ← Finset.sum_sub_distrib]
+    have hdiff (j : Nodes ι m) :
+        |(if s ⟨m,j⟩ then bump j x else 0) - (if s ⟨m,j⟩ then bump j y else 0)| ≤ A * ‖x-y‖ := by
+      cases h : s ⟨m,j⟩ <;> simp only [h, Bool.false_eq_true, ↓reduceIte, sub_self, abs_zero]
+      · exact mul_nonneg ha (norm_nonneg _)
+      · exact bump_lip j x y
+    calc
+      _ ≤ w * ∑ _ : Nodes ι m, A * ‖x-y‖ := mul_le_mul_of_nonneg_left
+        ((Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => hdiff j)) hw.le
+      _ = (w*N*A)*‖x-y‖ := by simp [N, count, nsmul_eq_mul] <;> ring
+      _ ≤ _ := mul_le_mul_of_nonneg_right (by nlinarith [mul_nonneg hw.le hN.le]) (norm_nonneg _)
+
+/-- The level budgets dominate the probe series at each site. -/
+private theorem term_sum (s : Bits ι) (x : ι → ℝ) : Summable (fun m => term s m x) :=
+  budget_sum.of_norm_bounded fun m => (term_bounds s m x x).1
+
+/-- The probes share an integrable constant envelope under every finite tangent law. -/
+private theorem probe_bound (s : Bits ι) (x : ι → ℝ) : ‖probe s x‖ ≤ ∑' m, budget m :=
+  (norm_tsum_le_tsum_norm ((term_sum s x).norm)).trans
+    (((term_sum s x).norm).tsum_le_tsum (fun m => (term_bounds s m x x).1) budget_sum)
+
+/-- Summing the slope budgets gives a single admissible site test for each mask. -/
+private theorem probe_lip (s : Bits ι) : Limits.PLn (probe s) (∑' m, budget m) 0 := by
+  intro x y
+  simp only [probe, pow_zero, mul_one, ← (term_sum s x).tsum_sub (term_sum s y)]
+  have h := (term_sum s x).sub (term_sum s y)
+  calc
+    _ ≤ ∑' m, ‖term s m x - term s m y‖ := norm_tsum_le_tsum_norm h.norm
+    _ ≤ ∑' m, budget m * ‖x-y‖ := h.norm.tsum_le_tsum (fun m => (term_bounds s m x y).2)
+      (budget_sum.mul_right _)
+    _ = _ := tsum_mul_right
+
+/-- Finite masked sums are jointly measurable in the mask and the site. -/
+private theorem measurable_probe : Measurable (fun v : Bits ι × (ι → ℝ) => probe v.1 v.2) := by
+  classical
+  have hb {m} (j : Nodes ι m) : Measurable (bump j) := by
+    have h : Limits.PLn (bump j) (slope ι m) 0 := fun x y => by simpa using bump_lip j x y
+    exact h.continuous.measurable
+  apply Measurable.tsum
+  intro m
+  apply Measurable.const_mul
+  apply Finset.measurable_sum
+  intro j _
+  exact Measurable.ite (measurableSet_eq_fun ((measurable_pi_apply ⟨m,j⟩).comp measurable_fst)
+    measurable_const) ((hb j).comp measurable_snd) measurable_const
+
+private def flip {J : Type*} (i : J) (s : J → Bool) (j : J) :=
+  if j = i then !(s j) else s j
+
+/-- Switching on one coefficient changes the probe by precisely that weighted tent. -/
+private theorem probe_flip (s : Bits ι) (m : ℕ) (j : Nodes ι m)
+    (hoff : s ⟨m,j⟩ = false) (x : ι → ℝ) :
+    probe (flip ⟨m,j⟩ s) x - probe s x = weight ι m * bump j x := by
+  classical
+  rw [probe, probe, ← (term_sum _ x).tsum_sub (term_sum _ x)]
+  trans ∑' a : ℕ, if a = m then weight ι m * bump j x else 0
+  · apply tsum_congr
+    intro a
+    by_cases h : a = m
+    · subst a
+      simp only [if_pos rfl, term, ← mul_sub, ← Finset.sum_sub_distrib]
+      congr 1
+      rw [Finset.sum_eq_single j]
+      · simp [flip, hoff]
+      · intro b _ hb
+        have hn : (Sigma.mk m b : Σ t, Nodes ι t) ≠ ⟨m,j⟩ := by simpa using hb
+        simp [flip, hn]
+      · simp
+    · simp only [if_neg h, term, ← mul_sub, ← Finset.sum_sub_distrib]
+      have hn (b : Nodes ι a) : (Sigma.mk a b : Σ t, Nodes ι t) ≠ ⟨m,j⟩ :=
+        fun he => h (congrArg Sigma.fst he)
+      simp [flip, hn]
+  · simp
+
+private def coin : Measure Bool :=
+  (2 : ℝ≥0∞)⁻¹ • (Measure.dirac true + Measure.dirac false)
+
+private instance : IsProbabilityMeasure coin := ⟨by norm_num [coin, Measure.smul_apply, smul_eq_mul]⟩
+
+private def coins (J : Type*) : Measure (J → Bool) := Measure.infinitePi fun _ => coin
+
+private instance (J : Type*) : IsProbabilityMeasure (coins J) := by unfold coins; infer_instance
+
+/-- Complementing one fair bit preserves the entire product law. -/
+private theorem flip_preserves {J : Type*} (i : J) :
+    MeasurePreserving (flip i) (coins J) (coins J) := by
+  let f (j : J) (b : Bool) := if j = i then !b else b
+  have hf (j : J) : Measurable (f j) := measurable_of_countable _
+  have hnot : Measurable Bool.not := measurable_of_countable _
+  have he (j : J) : coin.map (f j) = coin := by
+    by_cases hj : j = i
+    · have h : f j = Bool.not := by funext b; simp [f, hj]
+      rw [h]
+      simp [coin, Measure.map_smul, Measure.map_add, Measure.map_dirac, hnot, hnot.aemeasurable, add_comm]
+    · have h : f j = id := by funext b; simp [f, hj]
+      rw [h, Measure.map_id]
+  exact ⟨measurable_pi_iff.2 (fun j => (hf j).comp (measurable_pi_apply j)),
+    (Measure.infinitePi_map_pi (fun _ : J => coin) hf).trans (by simp only [he, coins])⟩
+
+/-- A set containing more than half of the masks contains both ends of an edge in each direction. -/
+private theorem good_flip {J : Type*} {A : Set (J → Bool)} (hA : MeasurableSet A)
+    (hm : (1/2 : ℝ≥0∞) < coins J A) (i : J) :
+    ∃ s, s i = false ∧ s ∈ A ∧ flip i s ∈ A := by
+  classical
+  let P := coins J
+  have hp := flip_preserves i
+  have he : P (flip i ⁻¹' A) = P A := by
+    rw [← Measure.map_apply hp.measurable hA, hp.map_eq]
+  have hn : ∃ s ∈ A, flip i s ∈ A := by
+    by_contra! h
+    have hd : Disjoint A (flip i ⁻¹' A) := Set.disjoint_left.2 fun s hs ht => h s hs ht
+    have hle := prob_le_one (μ := P) (s := A ∪ (flip i ⁻¹' A))
+    rw [measure_union hd (hp.measurable hA), he] at hle
+    have hlt : (1/2 : ℝ≥0∞) + 1/2 < P A + P A := ENNReal.add_lt_add hm hm
+    rw [ENNReal.add_halves] at hlt
+    exact hlt.not_ge hle
+  obtain ⟨s, hs, hflip⟩ := hn
+  cases hi : s i with
+  | false => exact ⟨s, hi, hs, hflip⟩
+  | true =>
+    refine ⟨flip i s, by simp [flip, hi], hflip, ?_⟩
+    have hinv : flip i (flip i s) = s := by
+      funext j
+      by_cases hj : j = i <;> simp [flip, hj]
+    rwa [hinv]
+
+/-- Fubini supplies one width cutoff for extracting every coordinate of a random probe. -/
+private theorem simultaneous_flips {J Z : Type*} [MeasurableSpace Z]
+    (μ : Measure Z) [IsProbabilityMeasure μ] (err : ℕ → (J → Bool) × Z → ℝ) (a : ℕ → ℝ)
+    (hmeas : ∀ n, Measurable (err n)) (h : ∀ s, ∀ᵐ z ∂μ, ∀ᶠ n in atTop, |err n (s,z)| ≤ a n) :
+    ∀ᵐ z ∂μ, ∀ᶠ n in atTop, ∀ i : J, ∃ s, s i = false ∧
+      |err n (s,z)| ≤ a n ∧ |err n (flip i s,z)| ≤ a n := by
+  classical
+  let good (p : (J → Bool) × Z) := ∃ N : ℕ, ∀ n ≥ N, |err n p| ≤ a n
+  have hg : MeasurableSet {p | good p} := by
+    simp only [good, Set.setOf_exists, Set.setOf_forall]
+    exact MeasurableSet.iUnion fun N => MeasurableSet.iInter fun n => MeasurableSet.iInter fun _ =>
+      measurableSet_le (hmeas n).abs measurable_const
+  have hsg : ∀ᵐ s ∂coins J, ∀ᵐ z ∂μ, good (s,z) := ae_of_all _ fun s =>
+    (h s).mono fun _ hn => eventually_atTop.1 hn
+  filter_upwards [(Measure.ae_ae_comm (p := fun s z => good (s,z)) hg).1 hsg] with z hz
+  let A (N : ℕ) := {s : J → Bool | ∀ n ≥ N, |err n (s,z)| ≤ a n}
+  have hm (N) : MeasurableSet (A N) := by
+    simp only [A, Set.setOf_forall]
+    exact MeasurableSet.iInter fun n => MeasurableSet.iInter fun _ =>
+      measurableSet_le ((hmeas n).comp (measurable_id.prodMk measurable_const)).abs measurable_const
+  have hmono : Monotone A := fun _ _ hNM _ hs n hn => hs n (hNM.trans hn)
+  have hunion : coins J (⋃ N, A N) = 1 := by
+    have hmem : ∀ᵐ s ∂coins J, s ∈ ⋃ N, A N := hz.mono fun s hs => Set.mem_iUnion.2 hs
+    exact (mem_ae_iff_prob_eq_one (MeasurableSet.iUnion hm)).1 hmem
+  have ht := tendsto_measure_iUnion_atTop (μ := coins J) hmono
+  rw [hunion] at ht
+  obtain ⟨N,hN⟩ := (ht.eventually (Ioi_mem_nhds (by norm_num : (1/2 : ℝ≥0∞) < 1))).exists
+  filter_upwards [eventually_ge_atTop N] with n hn
+  intro i
+  obtain ⟨s, hs, hs₁, hs₂⟩ := good_flip (hm N) hN i
+  exact ⟨s, hs, hs₁ n hn, hs₂ n hn⟩
+
+/-- The cost of recovering a whole grid grows polynomially in its radius. -/
+private theorem grid_cost :
+    ∃ (K : ℝ) (p : ℕ), 0 ≤ K ∧ ∀ m, 2 * radius m * count ι m / weight ι m ≤ K*(radius m)^p := by
+  let D := Fintype.card ι
+  refine ⟨6*(3:ℝ)^(D*3), 4+2*(D*3), by positivity, ?_⟩
+  intro m
+  let r := radius m
+  let N := count ι m
+  have hr : 1 ≤ r := radius_one m
+  have hrp : 0 < r := zero_lt_one.trans_le hr
+  have hN : 1 ≤ N := by
+    have h := count_pos (ι := ι) m
+    change 0 < ((Fintype.card (Nodes ι m) : ℕ) : ℝ) at h
+    have h' : 0 < Fintype.card (Nodes ι m) := by exact_mod_cast h
+    change (1 : ℝ) ≤ (Fintype.card (Nodes ι m) : ℝ)
+    exact_mod_cast (Nat.succ_le_of_lt h')
+  have hNp := zero_lt_one.trans_le hN
+  have hform : N = (2*r^2+1)^D := by simp [N, count, Nodes, Fintype.card_fun, r, radius, D]
+  have hN' : N ≤ (3*r^2)^D := by
+    rw [hform]
+    exact pow_le_pow_left₀ (by positivity) (by nlinarith [sq_nonneg (r-1)]) _
+  have hs : 1 + r*(1+N) ≤ 3*r*N := by
+    nlinarith [mul_le_mul_of_nonneg_left hN hrp.le, mul_le_mul_of_nonneg_right hr (zero_le_one.trans hN)]
+  have hs' : 0 < 1+r*(1+N) := by positivity
+  calc
+    _ = (2*r^3*N^2)*(1+r*(1+N)) := by
+      change 2*r*N / ((1/r^2)/(N*(1+r*(1+N)))) = _
+      field_simp [hrp.ne', (zero_lt_one.trans_le hN).ne', hs'.ne']
+      <;> ring
+    _ ≤ (2*r^3*N^2)*(3*r*N) := mul_le_mul_of_nonneg_left hs (by positivity)
+    _ = 6*r^4*N^3 := by ring
+    _ ≤ 6*r^4*((3*r^2)^D)^3 := mul_le_mul_of_nonneg_left
+      (pow_le_pow_left₀ (zero_le_one.trans hN) hN' _) (by positivity)
+    _ = _ := by simp only [pow_add, pow_mul, mul_pow]; ring
+
+end FrozenGrid
+
+section
+
+open FrozenGrid
+
+open private edgeAverage tangent_isFiniteMeasure from TensorEngine.Proofs.TP4bLimits.NT.Limit
+
+/-- The empirical reading is linear in the site test, including both indices of a square layer. -/
+private def frozenEval (l : Layer H) {n : ℕ} (z : Draw H d n) : (NT.SiteValues 0 B → ℝ) →ₗ[ℝ] ℝ :=
+  (edgeAverage l).comp (LinearMap.pi fun e => LinearMap.proj (NT.baseTangent (T := 0) E.φ E.data 1 z e))
+
+/-- Dropping the scalar rate factor gives the population reading of a fixed test. -/
+private theorem frozen_limit (l : Layer H) (F : NT.SiteValues 0 B → ℝ) (hF : NT.SitePL F) :
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => E.frozenEval l (z n) F) atTop
+      (𝓝 (∫ v, F v ∂NT.tangent H 0 E.φ E.data 1 l)) := by
+  filter_upwards [E.frozen_test_rate l F hF] with z hz
+  let I := ∫ v, F v ∂NT.tangent H 0 E.φ E.data 1 l
+  have h : Tendsto (fun n => E.frozenEval l (z n) F - I) atTop (𝓝 0) := by
+    simpa only [sub_self, Real.rpow_zero, one_mul] using hz (1/2) (by norm_num)
+  simpa only [sub_add_cancel, zero_add] using h.add_const I
+
+/-- The site vector of each edge is measurable before choosing a test. -/
+private theorem measurable_frozen_site {n : ℕ} (e : Edge H d n) :
+    Measurable (fun z : Draw H d n => NT.baseTangent (T := 0) E.φ E.data 1 z e) := by
+  let p := AbcdParam.ntp (H+1)
+  have hpre := fun k a i => E.measurable_initial_preact p (n := n) k a i
+  obtain ⟨C,k,hder⟩ := E.activation.derivative
+  have hd : Measurable (deriv E.φ) :=
+    (hder.continuous.comp (continuous_pi fun _ => continuous_id)).measurable
+  have hup (a : Fin B) (k : ℕ) (i : Fin n) :
+      Measurable (fun z : Draw H d n => upstream E.φ E.data (initial p z) k a i) := by
+    induction k generalizing i with
+    | zero => exact measurable_initial_edge p (.output i)
+    | succ k ih =>
+      by_cases hk : k < H
+      · simp only [upstream, hk, ↓reduceDIte, Ops.linearT_apply, mul_one]
+        exact Finset.measurable_sum _ fun j _ => ((ih j).mul (hd.comp (hpre (H-k) a j))).mul
+          (measurable_initial_edge p (.middle ⟨H-1-k, by omega⟩ j i))
+      · simp [upstream, hk]
+  apply measurable_pi_iff.2
+  intro a
+  simp only [NT.baseTangent, one_pow, one_mul]
+  apply Measurable.const_mul
+  have hs (k : ℕ) (i : Fin n) := (hup a.2 (H-k) i).mul (hd.comp (hpre k a.2 i))
+  have hφ := E.activation.diff.continuous.measurable
+  cases e with
+  | input i j => exact (hs 0 i).mul_const _
+  | middle k i j => exact (hs (k.val+1) i).mul (hφ.comp (hpre k.val a.2 j))
+  | output j => exact hφ.comp (hpre H a.2 j)
+
+/-- Scalar rates for the mask and its one-bit flip control every weighted grid coefficient. -/
+private theorem frozen_grid_rate (l : Layer H) :
+    ∀ᵐ z ∂widthLaw H d, ∀ᶠ n : ℕ in atTop, ∀ m (j : Nodes (NT.Site 0 B) m),
+      weight (NT.Site 0 B) m * |E.frozenEval l (z n) (bump j) -
+        ∫ v, bump j v ∂NT.tangent H 0 E.φ E.data 1 l| ≤ 2*(n : ℝ)^(-(1/4 : ℝ)) := by
+  classical
+  let μ := NT.tangent H 0 E.φ E.data 1 l
+  letI : IsFiniteMeasure μ := tangent_isFiniteMeasure E.φ E.data l
+  let I := fun F : NT.SiteValues 0 B → ℝ => ∫ v, F v ∂μ
+  let Z := (n : ℕ) → Draw H d n
+  let err (n : ℕ) (p : Bits (NT.Site 0 B) × Z) := E.frozenEval l (p.2 n) (probe p.1) - I (probe p.1)
+  have hm (n) : Measurable (err n) := by
+    have hproj : Measurable (fun p : Bits (NT.Site 0 B) × Z => p.2 n) :=
+      (measurable_pi_apply n).comp measurable_snd
+    have hsite (e : Edge H d n) := (E.measurable_frozen_site e).comp hproj
+    have hterm (e : Edge H d n) := measurable_probe.comp (measurable_fst.prodMk (hsite e))
+    apply Measurable.sub
+    · change Measurable (fun p : Bits (NT.Site 0 B) × Z =>
+        layerSum (fun e => probe p.1 (NT.baseTangent E.φ E.data 1 (p.2 n) e)) l / _)
+      apply Measurable.div_const
+      unfold layerSum
+      split
+      · exact Finset.measurable_sum _ fun i _ => Finset.measurable_sum _ fun j _ => hterm (.input i j)
+      · split
+        · exact Finset.measurable_sum _ fun i _ => Finset.measurable_sum _ fun j _ => hterm (.middle _ i j)
+        · exact Finset.measurable_sum _ fun j _ => hterm (.output j)
+    · exact (measurable_probe.stronglyMeasurable.integral_prod_right' (ν := μ)).measurable.comp measurable_fst
+  have hfixed (s : Bits (NT.Site 0 B)) : ∀ᵐ z ∂widthLaw H d, ∀ᶠ n in atTop,
+      |err n (s,z)| ≤ (n : ℝ)^(-(1/4 : ℝ)) := by
+    filter_upwards [E.frozen_test_rate l (probe s) ⟨_,_,probe_lip s⟩] with z hz
+    have ht := (tendsto_zero_iff_abs_tendsto_zero _).1 (hz (1/4) (by norm_num))
+    filter_upwards [ht.eventually (Iio_mem_nhds zero_lt_one), eventually_gt_atTop (0 : ℕ)] with n hn hn₀
+    have hp : 0 < (n : ℝ) := by exact_mod_cast hn₀
+    change |(n : ℝ)^((1/2:ℝ)-1/4) * err n (s,z)| < 1 at hn
+    rw [show (1/2:ℝ)-1/4 = 1/4 by norm_num, abs_mul, abs_of_pos (Real.rpow_pos_of_pos hp _)] at hn
+    rw [Real.rpow_neg hp.le, ← one_div]
+    exact (le_div_iff₀ (Real.rpow_pos_of_pos hp _)).2 (by simpa only [mul_comm] using hn.le)
+  have hf := simultaneous_flips (widthLaw H d) err _ hm hfixed
+  have hint (s : Bits (NT.Site 0 B)) : Integrable (probe s) μ :=
+    Integrable.of_bound (probe_lip s).continuous.measurable.aestronglyMeasurable _ (ae_of_all _ (probe_bound s))
+  filter_upwards [hf] with z hz
+  filter_upwards [hz] with n hn
+  intro m j
+  obtain ⟨s, hs, h₁, h₂⟩ := hn ⟨m,j⟩
+  let t := flip ⟨m,j⟩ s
+  let w := weight (NT.Site 0 B) m
+  have he : probe t - probe s = w • bump j := funext (probe_flip s m j hs)
+  have heval := congrArg (E.frozenEval l (z n)) he
+  simp only [map_sub, map_smul, smul_eq_mul] at heval
+  have hI : I (probe t) - I (probe s) = w * I (bump j) := by
+    change (∫ x, probe t x ∂μ) - (∫ x, probe s x ∂μ) = _
+    rw [← integral_sub (hint t) (hint s)]
+    change (∫ x, (probe t - probe s) x ∂μ) = _
+    rw [he]
+    exact integral_const_mul _ _
+  have hid : w * (E.frozenEval l (z n) (bump j) - I (bump j)) = err n (t,z) - err n (s,z) := by
+    dsimp only [err]
+    linarith only [heval, hI]
+  calc
+    _ = |w * (E.frozenEval l (z n) (bump j) - I (bump j))| := by
+      rw [abs_mul, abs_of_pos (weight_pos (ι := NT.Site 0 B) m)]
+    _ = |err n (t,z) - err n (s,z)| := congrArg abs hid
+    _ ≤ _ := (abs_sub _ _).trans ((add_le_add h₂ h₁).trans_eq (two_mul _).symm)
+
+/-- A growing grid balances interpolation, the second-moment tail and the scalar rate. -/
+private theorem frozen_lipschitz_rate (l : Layer H) :
+    ∃ b : ℝ, 0 < b ∧ ∀ᵐ z ∂widthLaw H d, ∀ᶠ n : ℕ in atTop,
+      ∀ (F : NT.SiteValues 0 B → ℝ) (L : ℝ), 0 ≤ L → F 0 = 0 → Limits.PLn F L 0 →
+        |(∫ v, F v ∂NT.tangent H 0 E.φ E.data 1 l) - E.frozenEval l (z n) F| ≤ L * (n : ℝ)^(-b) := by
+  classical
+  let I := fun F : NT.SiteValues 0 B → ℝ => ∫ v, F v ∂NT.tangent H 0 E.φ E.data 1 l
+  let W := fun x : NT.SiteValues 0 B => 1 + ‖x‖^2
+  have hW : NT.SitePL W := by
+    refine ⟨1,1,fun x y => ?_⟩
+    calc
+      |W x-W y| = (‖x‖+‖y‖)*|‖x‖-‖y‖| := by
+        rw [← abs_of_nonneg (add_nonneg (norm_nonneg x) (norm_nonneg y)), ← abs_mul]
+        congr 1
+        dsimp [W]
+        ring
+      _ ≤ (1+‖x‖+‖y‖)*‖x-y‖ := mul_le_mul (by linarith) (abs_norm_sub_norm_le x y)
+        (abs_nonneg _) (by positivity)
+      _ = _ := by simp
+  let M := |I W|+1
+  have hM : I W < M := (le_abs_self _).trans_lt (lt_add_one _)
+  have hM₀ : 0 ≤ M := by dsimp [M]; positivity
+  obtain ⟨C,p,hC,hcost⟩ := grid_cost (ι := NT.Site 0 B)
+  obtain ⟨u,hu,hcube⟩ := polynomial_cube C hC p (by norm_num : 0 < (1/8:ℝ))
+  let v := min u (1/8 : ℝ)
+  have hv : 0 < v := lt_min hu (by norm_num)
+  have hconst := ((tendsto_rpow_atTop (half_pos hv)).comp tendsto_natCast_atTop_atTop).eventually_ge_atTop
+    (4*M+1)
+  refine ⟨v/2, half_pos hv, ?_⟩
+  filter_upwards [E.frozen_grid_rate l, E.frozen_limit l W hW] with z hz hzw
+  filter_upwards [hz, hzw.eventually (Iio_mem_nhds hM), hcube, hconst,
+    eventually_ge_atTop (1 : ℕ)] with n hn hm hc hc' hn₁
+  have h₁ : (1:ℝ) ≤ n := by exact_mod_cast hn₁
+  have hpos := zero_lt_one.trans_le h₁
+  let m := ⌊(n:ℝ)^u⌋₊
+  let r := radius m
+  let N := count (NT.Site 0 B) m
+  let w := weight (NT.Site 0 B) m
+  have hr : 0 < r := zero_lt_one.trans_le (radius_one m)
+  have hw : 0 < w := weight_pos m
+  have hlo : (n:ℝ)^u ≤ r := (Nat.lt_floor_add_one _).le
+  have hhi : r ≤ 1+2*(n:ℝ)^u := by
+    change (⌊(n:ℝ)^u⌋₊:ℝ)+1 ≤ _
+    linarith [Nat.floor_le (Real.rpow_nonneg (Nat.cast_nonneg n) u), Real.rpow_nonneg (Nat.cast_nonneg n) u]
+  have hprice : 2*r*N/w ≤ (n:ℝ)^(1/8:ℝ) := (hcost m).trans
+    ((mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hr.le hhi p) hC).trans hc)
+  intro F L hL h0 hF
+  let U : NT.SiteValues 0 B → ℝ := ∑ j : Nodes (NT.Site 0 B) m, F (point j) • bump j
+  let pop := ∑ j : Nodes (NT.Site 0 B) m, F (point j) * I (bump j)
+  let c := 2*L/r
+  have hdiff (x) : |F x-U x| ≤ c*W x := by
+    simpa only [U, Finset.sum_apply, Pi.smul_apply, smul_eq_mul] using approximation m hL h0 hF x
+  have hfin (a : ℕ) (y : Draw H d a) : E.frozenEval l y U =
+      ∑ j : Nodes (NT.Site 0 B) m, F (point j) * E.frozenEval l y (bump j) := by
+    simp only [U, map_sum, map_smul, smul_eq_mul]
+  have hpop : |I F-pop| ≤ c * I W := by
+    have hbumps (j : Nodes (NT.Site 0 B) m) : NT.SitePL (bump j) :=
+      ⟨slope (NT.Site 0 B) m,0,fun x y => by simpa using bump_lip j x y⟩
+    obtain ⟨y,hyF,hyW,hyj⟩ := ((E.frozen_limit l F ⟨_,_,hF⟩).and
+      ((E.frozen_limit l W hW).and (ae_all_iff.2 fun j => E.frozen_limit l (bump j) (hbumps j)))).exists
+    have hyU : Tendsto (fun a => E.frozenEval l (y a) U) atTop (𝓝 pop) := by
+      simp only [hfin, pop]
+      exact tendsto_finsetSum _ fun j _ => (hyj j).const_mul _
+    exact le_of_tendsto_of_tendsto' (hyF.sub hyU).abs (hyW.const_mul c)
+      (fun a => E.frozen_sum_bound l (y a) F U W c hdiff)
+  have hmid : |E.frozenEval l (z n) U - pop| ≤ L*(n:ℝ)^(-(1/8:ℝ)) := by
+    have hb (j : Nodes (NT.Site 0 B) m) :
+        |F (point j) * (E.frozenEval l (z n) (bump j) - I (bump j))| ≤
+          (L*r)*(2*(n:ℝ)^(-(1/4:ℝ))/w) := by
+      have hcoef : |F (point j)| ≤ L*r := by
+        have h := hF (point j) 0
+        simp only [h0, sub_zero, pow_zero, mul_one] at h
+        exact h.trans (mul_le_mul_of_nonneg_left (point_norm j) hL)
+      rw [abs_mul]
+      apply mul_le_mul hcoef _ (abs_nonneg _) (mul_nonneg hL hr.le)
+      exact (le_div_iff₀ hw).2 (by simpa only [mul_comm] using hn m j)
+    calc
+      _ = |∑ j : Nodes (NT.Site 0 B) m, F (point j) * (E.frozenEval l (z n) (bump j)-I (bump j))| := by
+        simp only [hfin, pop, mul_sub, Finset.sum_sub_distrib]
+      _ ≤ ∑ _ : Nodes (NT.Site 0 B) m, (L*r)*(2*(n:ℝ)^(-(1/4:ℝ))/w) :=
+        (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => hb j)
+      _ = L*((2*r*N/w)*(n:ℝ)^(-(1/4:ℝ))) := by simp [N, count, nsmul_eq_mul] <;> ring
+      _ ≤ L*((n:ℝ)^(1/8:ℝ)*(n:ℝ)^(-(1/4:ℝ))) := mul_le_mul_of_nonneg_left
+        (mul_le_mul_of_nonneg_right hprice (Real.rpow_nonneg hpos.le _)) hL
+      _ = _ := by rw [← Real.rpow_add hpos]; norm_num
+  have hc₀ : 0 ≤ c := div_nonneg (by linarith) hr.le
+  have htail : |E.frozenEval l (z n) F - E.frozenEval l (z n) U| ≤ c*M :=
+    (E.frozen_sum_bound l (z n) F U W c hdiff).trans (mul_le_mul_of_nonneg_left hm.le hc₀)
+  rw [abs_sub_comm] at hmid htail
+  have he := (abs_sub_le (I F) pop (E.frozenEval l (z n) F)).trans (add_le_add
+    (hpop.trans (mul_le_mul_of_nonneg_left hM.le hc₀))
+    ((abs_sub_le pop (E.frozenEval l (z n) U) (E.frozenEval l (z n) F)).trans
+      (add_le_add hmid htail)))
+  have hrv : (n:ℝ)^v ≤ r := (Real.rpow_le_rpow_of_exponent_le h₁ (min_le_left ..)).trans hlo
+  have hinv : 1/r ≤ (n:ℝ)^(-v) := by
+    rw [Real.rpow_neg hpos.le, ← one_div]
+    exact one_div_le_one_div_of_le (Real.rpow_pos_of_pos hpos _) hrv
+  have hmrate : (n:ℝ)^(-(1/8:ℝ)) ≤ (n:ℝ)^(-v) :=
+    Real.rpow_le_rpow_of_exponent_le h₁ (neg_le_neg (min_le_right ..))
+  calc
+    _ ≤ c*M + (L*(n:ℝ)^(-(1/8:ℝ)) + c*M) := he
+    _ = L*(4*M*(1/r)+(n:ℝ)^(-(1/8:ℝ))) := by dsimp [c]; ring
+    _ ≤ L*(4*M*((n:ℝ)^(-v))+(n:ℝ)^(-v)) := mul_le_mul_of_nonneg_left
+      (add_le_add (mul_le_mul_of_nonneg_left hinv (by positivity)) hmrate) hL
+    _ = L*((4*M+1)*(n:ℝ)^(-v)) := by ring
+    _ ≤ L*((n:ℝ)^(v/2)*(n:ℝ)^(-v)) := mul_le_mul_of_nonneg_left
+      (mul_le_mul_of_nonneg_right hc' (Real.rpow_nonneg hpos.le _)) hL
+    _ = _ := by rw [← Real.rpow_add hpos, show v/2 + -v = -(v/2) by ring]
+
+end
+
 /-- Polynomial dual-Lipschitz discrepancy of the frozen tangent entries at one layer. -/
 private theorem frozen_site_discrepancy (l : Layer H) (k : ℕ) :
     ∃ δ : ℝ, 0 < δ ∧ ∀ᵐ z ∂widthLaw H d, ∀ᶠ n : ℕ in atTop,
@@ -7352,10 +8013,7 @@ private theorem frozen_site_discrepancy (l : Layer H) (k : ℕ) :
       layerSum (fun e => F (NT.baseTangent E.φ E.data 1 z e)) l / (n : ℝ)^(2*NT.countExponent l)
     have limit (F : NT.SiteValues 0 B → ℝ) (hf : NT.SitePL F) :
         ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => eval n (z n) F) atTop (𝓝 (I F)) := by
-      filter_upwards [E.frozen_test_rate l F hf] with z hz
-      have h : Tendsto (fun n => eval n (z n) F - I F) atTop (𝓝 0) := by
-        simpa only [sub_self, Real.rpow_zero, one_mul] using (hz (1/2) (by norm_num))
-      simpa only [sub_add_cancel, zero_add] using h.add_const (I F)
+      exact E.frozen_limit l F hf
     have hW : NT.SitePL W := by
       obtain ⟨C,p,h⟩ := Programs.NoRank.pl_normPow 1 (k+2)
       have h' : Limits.PLn (fun x : Rows 1 => ‖x‖^(k+2)) C p := h
@@ -7420,10 +8078,7 @@ private theorem frozen_site_discrepancy (l : Layer H) (k : ℕ) :
       _ ≤ L*(n : ℝ)^(u/2)/R := div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hc hL) hp.le
       _ = _ := by
         rw [mul_div_assoc, ← Real.rpow_sub hpos, show u/2-u = -(u/2) by ring]
-  -- Compare the joint frozen rows with their iid kets, then bound the bin counts on a
-  -- growing box simultaneously. For a square layer use the product of the empirical
-  -- marginals, including diagonal pairs. For the input layer sum over the fixed columns.
-  sorry
+  exact E.frozen_lipschitz_rate l
 
 /-- Freezing the error coordinates in the joint response costs a polynomial in their norm. -/
 private theorem frozen_response_modulus (t : ℕ) (l : Layer H) (a : Fin B) :
