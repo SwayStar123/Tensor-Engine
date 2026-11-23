@@ -112,6 +112,22 @@ numbers reproduced bit for bit.
   one. Steps are read from `SCHEDULE.steps` (no number changes). From here on the criteria live only in the script's
   dicts; this file states the rationale and the outcomes.
 
+## Amendment 3 after the PR #423 review (2026-11-23; criteria in `AMENDED_3`)
+
+Registered text above and below is kept as registered; where it differs from this section, this section is current.
+- Theory statements superseded by `docs/research/adam_eps_duration.md` (its T3 replaces the "(ii)", "T4", "T4a",
+  "T4d" cited in Round 4): no loss-optimal eps* or lr* along D is derived (the quadratic-toy rates are withdrawn); the
+  paper rule's ODE* value is a D -> infinity limit, not a predicted plateau at these sizes; sqrt(v_hat) ~ D^0 needs the
+  path-averaged second moment to carry no D power.
+- The weak family is realised approximately (only the label-noise part of the toy's noise is held fixed), and the
+  invariance along D at fixed B is a limit statement. So "verify the invariance" and "the invariance holds" above
+  read: C measures the finite-size departure from it on an approximate family.
+- C2's null pooled within-cell distances (no cross-duration covariance, the unshifted window for the paper shift) and
+  put an SE on the engine side only. C2 stays as registered: PASS at B x1 (engine excess -0.00100 +- 0.00120, paper
+  +0.09049) and B x4 (-0.00108 +- 0.00039, paper +0.08663). Beside it, C2a gates the per-seed contrast (engine excess
+  minus a tenth of the paper's, each with its own shifted stream-split null): B x1 -0.0108 (SE 0.0024), B x4 -0.0090
+  (SE 0.0009), both PASS. `--stage finite` rerun, 823 s; every other number reproduces.
+
 ## Round 4 (preregistered 2026-11-23, before any evaluation run; criteria in `REGISTERED_R4`)
 
 Evaluation seeds 400..404. The MLP tasks' base (lr, eps) was chosen on design seeds 110..115 only

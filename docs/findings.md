@@ -568,7 +568,7 @@ before they are relied on.
   - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
   - Complete(d)P's batch/token ε √(D/B) is Malladi's batch rule at κ = m_B/m_D: a differing assumption, equal to the
     engine's along B. Along D the engine's B^-½ D^0 is the weak limit's ε on its iso-horizon family and keeps ε/√v
-    on a fixed loss whose path-averaged second moment has no D power (measured: √v̂ within 0.05 per doubling with
+    on a fixed loss whose path-averaged second moment has no D power (measured: √v̂ within 0.06 per doubling with
     label noise); the paper's raises ε/√v by √m_D and tends to a D-independent loss as D grows (sketch). At one
     state the steps differ by at most (ε/√v)(√m_D − 1). No loss optimum of ε along D is derived; where the loss
     interpolates √v̂ falls with D and neither keeps ε/√v (2026-11-23).
