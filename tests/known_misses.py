@@ -55,8 +55,8 @@ _JOINT_LOGITS = ("the logits' JOINT change under every group's first step, not t
                  "passing 'finite law' row): upstream sign steps not yet coherent, read through the init readout")
 _JOINT_TODO = ("results/pro_answers/verify/release_misses_diagnosis.md (branch cl-diagnose-misses) sections 3 and 6.4: "
                "the logits' joint first-step change, a theorem to ask for")
-_MIXER_INPUT = ("the finite law's premise fails: the matrix reads its mixer's output (attention or delta rule), not "
-                "Gaussian coordinates; its first step's slope sits 0.006-0.013 below the law's")
+_MIXER_INPUT = ("not diagnosed; candidate: the law's Gaussian-coordinate premise, as the matrix reads its mixer's output "
+                "(attention or delta rule); its first step's slope sits 0.006-0.013 below the law's")
 _KDA_GATE = ("the decay gate's JOINT change: f_down's own step passes its 'finite law' row; f_up's own step and the "
              "upstream change read through init f_down fall like n^-1/2 at step 1 (diagnosis section 4)")
 _WRONG_EXPONENT = ("no explanation or candidate cause (the init reading equals the training one here): a candidate "

@@ -14,7 +14,7 @@ import torch
 from tensor_engine.validate import Check
 
 MIN_FAN = 7         # the leave-two-out inverse chi-square below has a finite variance from n - 2 > 4
-CHUNK = 8           # outputs per block of the n x n pair sums
+BLOCK = 2 ** 22     # entries per block of the outputs' n x n pair sums (32 MiB of float64)
 
 
 def mean_square(X: torch.Tensor, D: torch.Tensor, moved: torch.Tensor) -> float:
@@ -31,7 +31,8 @@ def mean_square(X: torch.Tensor, D: torch.Tensor, moved: torch.Tensor) -> float:
     A = (D.T @ X)[moved]                            # row i: a = Xᵀd_i
     Q = (A ** 2).sum(1)
     ratio = 0.0
-    for a, q in zip(A.split(CHUNK), Q.split(CHUNK)):
+    chunk = max(1, BLOCK // n ** 2)
+    for a, q in zip(A.split(chunk), Q.split(chunk)):
         a2 = a ** 2
         rest = q[:, None, None] - a2[:, :, None] - a2[:, None, :]
         rest.diagonal(dim1=1, dim2=2).fill_(1)       # j = k carries no pair (C's diagonal is 0)

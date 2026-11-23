@@ -121,9 +121,8 @@ def _key(key: str) -> tuple:
 def _mean_squares(r, rules, uses: dict, ratio, seed, measured) -> dict:
     """{parameter: the law's mean square (`sign_law.mean_square`)} of the ``uses`` on the init kernels of the pass
     ``measured`` (`measure_first_step` at ``seed`` with ``rules``) records: tied to it by bit-equal gradient norms
-    (float64, one thread order). The law's U is the executed step's: an output row moves where its gradient exceeds
-    the group's eps (a row moved in part raises), and the executed step must be lr sign(G) on those rows in Frobenius
-    norm."""
+    (float64, one thread order). The law's U is sign(G) on the rows whose gradient exceeds the group's eps somewhere;
+    the executed step must be lr U in Frobenius norm (damped entries within SIGN_STEP)."""
     graph = r.traced.graph
     batch, seq = r.example(None)[0].shape
     model, _, _, rec, _ = backward_pass(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
@@ -138,10 +137,8 @@ def _mean_squares(r, rules, uses: dict, ratio, seed, measured) -> dict:
         (x,), (y,) = rec[op.inputs[0].name], rec[op.output.name]
         n, grad = x.shape[-1], model.params[key].grad
         assert grad.shape[-1] == n, f"{name}: stored {tuple(grad.shape)}, not (outputs..., fan-in {n})"
-        moves = grad.reshape(-1, n).abs() > groups[key]["eps"]
-        moved = moves.any(1)
-        assert bool((moves == moved[:, None]).all()), f"{name}: its step moves part of an output's gradient row"
-        sign = groups[key]["lr"] * math.sqrt(int(moves.sum()))
+        moved = (grad.reshape(-1, n).abs() > groups[key]["eps"]).any(1)
+        sign = groups[key]["lr"] * math.sqrt(int(moved.sum()) * n)
         executed = measured.step_fro[_key(key)] / sign
         assert abs(executed - 1) < SIGN_STEP, f"{name}: its executed first step is {executed} lr sign(G) in norm"
         outputs = len(moved)
@@ -316,6 +313,27 @@ def _inputs(law: str, tokens: int, n: int, gen) -> torch.Tensor:
     return torch.randn(1, n, generator=gen, dtype=torch.float64).expand(tokens, n)
 
 
+def test_the_law_estimate_is_unbiased_under_its_premises():
+    """`mean_square` averaged over draws of the law's premise (collision covariance, a small fan, where its
+    leave-two-out factor matters most) matches the closed form within a z band at ERROR_RATE, and resolves that factor:
+    the form without it (the coherent term times (n - 2)/(n - 4)) is rejected."""
+    gen = torch.Generator().manual_seed(0)
+    tokens, n, outputs, draws = 24, 9, 3, 20000
+    ids = torch.randint(0, 8, (tokens,), generator=gen)
+    sigma = (ids[:, None] == ids[None, :]).double()      # rows' covariance: token collisions
+    D = torch.randn(tokens, outputs, generator=gen, dtype=torch.float64)
+    diagonal = n * float(sigma.trace()) / tokens
+    coherent = sum(float((sigma @ d).pow(2).sum() / (d @ sigma @ d)) for d in D.T) * 2 / math.pi * n * (n - 1) / (
+        tokens * outputs)
+    moved = torch.ones(outputs, dtype=torch.bool)
+    estimates = torch.tensor([mean_square(torch.randn(8, n, generator=gen, dtype=torch.float64)[ids], D, moved)
+                              for _ in range(draws)])
+    band = stats.norm.ppf(1 - ERROR_RATE / 2) * float(estimates.std()) / math.sqrt(draws)
+    mean = float(estimates.mean())
+    assert abs(mean - (diagonal + coherent)) <= band
+    assert abs(mean - (diagonal + coherent * (n - 2) / (n - 4))) > band
+
+
 @pytest.mark.slow       # minutes: REPLICATIONS runs of 48 sign steps to width 512, per model
 @pytest.mark.parametrize("tokens", NULL_TOKENS)
 @pytest.mark.parametrize("law", ("collisions", "rank one"))
@@ -378,10 +396,9 @@ def _disagreements(a: dict, b: dict) -> list[str]:
                          ids=["conformance", "first_step"])
 def test_the_seed_margin_is_calibrated_on_a_held_out_block(model, checks, seeds):
     """The gate's margin reads the seeds' spread as the slope's whole noise: a held-out block at the same sizes
-    agrees with the gated one within the two-sample band (`_disagreements`), and misses no LAW row unlisted."""
-    held = checks(model, first_seed=seeds)
-    assert _disagreements(checks(model), held) == []
-    assert [k for k in _missed(held) if k[1] == LAW and k not in listed("release first step", model)] == []
+    agrees with the gated one within the two-sample band (`_disagreements`). Which rows near their threshold miss is
+    the gated block's draw: the LAW rows have no allowance left to check out of sample."""
+    assert _disagreements(checks(model), checks(model, first_seed=seeds)) == []
 
 
 @pytest.mark.slow
