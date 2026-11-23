@@ -61,10 +61,10 @@ class Crossover:
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
-    upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``exact``: an identity whose
-    counts, constant and power are exact, none a bound or read at 1 (a finite law's at a declared input,
-    `finite_width.declare`), so ``crossover`` is the value itself, not a bound (not ``conservative``), and ratios
-    before it are crossed (`crossed_by`), not a bias under an upper bound."""
+    upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a step-one identity
+    placed by a finite law at a declared input (`finite_width.declare`): the interval its crossover lies in ((0, inf):
+    the law undetermined for the read, ``crossover`` None), ``crossover`` its upper end, so ratios before that are
+    crossed (`crossed_by`), not a bias under an upper bound; `exact` where the interval is a point."""
     tensor: str
     quantity: str
     axis: str
@@ -81,7 +81,7 @@ class Crossover:
     under: tuple[Stated, ...] = ()
     holds: str = "above"
     regime: str = "any"
-    exact: bool = False
+    span: tuple[float, float] | None = None
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
@@ -90,22 +90,30 @@ class Crossover:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
         if self.holds == "below" and self.kind not in ("alternatives", "identity", "coverage"):
             raise ValueError(f"a below crossover's terms are alternatives, an identity or a coverage, not {self.kind!r}")
-        if self.exact and (self.kind != "identity" or self.holds != "above" or self.constant is None or self.unit
-                           or any(c.bound for c in self.base) or self.conservative):
-            raise ValueError(f"{self.tensor} {self.quantity}: an exact crossover is an above identity with a derived "
-                             "constant, no unit argument, no bounded count and no bound on its value")
+        if self.span is not None:
+            low, high = self.span
+            if (self.kind != "identity" or self.holds != "above" or self.regime != "step one" or self.unit
+                    or any(c.bound for c in self.base) or not 0 <= low <= high
+                    or self.crossover != (None if high == math.inf and low == 0 else high)
+                    or (self.constant is None) != (self.crossover is None) or self.conservative == self.exact):
+                raise ValueError(f"{self.tensor} {self.quantity}: a law's crossover is a step-one above identity with "
+                                 "no unit argument or bounded count, its crossover its span's upper end (None: "
+                                 "undetermined), with a constant where determined, conservative unless exact")
+
+    @property
+    def exact(self) -> bool:
+        """Whether a finite law places it at one value (`span` a point)."""
+        return self.span is not None and self.span[0] == self.span[1]
 
     def applies(self, step: int) -> bool:
-        """Whether it bounds a measurement of the change through optimizer step ``step``: a "past step one" one steps 2
-        on (the rank reading's: its L the stationary one, which bounds steps 2 to k where the partial L_t lies between
-        L(1) and it, so it is the more conservative of step one's crossing), a "step one" one step 1 and, when
-        ``exact`` (a law declared for step one, `finite_width.declare`, which no later crossover dominates), every
-        change through k >= 2, which contains step one's update: crossed there, it may cross the change."""
+        """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
+        one" crossover step 1's only (a law's included: later steps may dominate or cancel step one's update, so for a
+        change through them it is advisory), a "past step one" one later ones (its L the stationary one, which bounds
+        steps 2 to k where the partial L_t lies between L(1) and it; a change through k includes step 1, whose crossing
+        the past-step-one one is the more conservative of)."""
         if step < 1:
             raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")
-        if self.regime == "step one":
-            return step == 1 or self.exact
-        return self.regime == "any" or step > 1
+        return self.regime == "any" or (self.regime == "step one") == (step == 1)
 
     def _scaled(self, base: float, exponent: float) -> float | None:
         """``crossover * base ** exponent``; None where a saturated (inf) crossover meets a factor below 1 (an
@@ -149,19 +157,20 @@ class Crossover:
     def crossed_by(self, lowest: float, widest: float, tolerance: float | None = None) -> bool:
         """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
         may): past a "below" one (`max_ratio` at ``tolerance``), or before an "above" one of alternatives (a max or
-        min: below it the other term is all of it, `min_ratio`) or an ``exact`` one (below `min_ratio` at ``tolerance``
-        its slope departs by more; no tolerance: below the crossover). Any other "above" identity's dropped term only
+        min: below it the other term is all of it, `min_ratio`) or a law's (`span`: below `min_ratio` at ``tolerance``
+        its slope may depart by more; no tolerance: below the crossover). Any other "above" identity's dropped term only
         fades: a finite-size bias under an upper bound."""
         if self.holds == "below":
             return (high := self.max_ratio(tolerance)) is None or widest > high
-        if self.exact:
+        if self.span is not None:
             low = self.crossover if tolerance is None else self.min_ratio(tolerance)
             return low is None or lowest < low
         return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        return self.under + ((UNIT_CROSSOVER_CONSTANT,) if self.constant is None or self.unit else ())
+        unit = self.span is None and (self.constant is None or self.unit)
+        return self.under + ((UNIT_CROSSOVER_CONSTANT,) if unit else ())
 
     def __str__(self) -> str:
         def base(c):
@@ -178,8 +187,11 @@ class Crossover:
             at = f"~1e{round(math.log10(self.crossover))}x the base {self.axis}"    # a unit reading: its magnitude
         constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
-        if self.exact:
-            kind = f"; exact under {', '.join(a.name for a in self.under)}"
+        if self.span is not None:
+            under = ", ".join(a.name for a in self.under)
+            low, high = self.span
+            kind = (f"; exact under {under}" if self.exact else f"; undetermined under {under}"
+                    if self.crossover is None else f"; between {low:.4g}x and {high:.4g}x under {under}")
         elif self.kind != "identity":
             kind = f"; its terms are {self.kind}"
         else:

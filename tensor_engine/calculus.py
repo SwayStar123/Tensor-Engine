@@ -757,7 +757,8 @@ class Transform:
         """The finite-width law of its first step's action on its own input (read by `finite_width`: its claim, the
         count it replaces, meeting, sides, drift) at the input the user ``declared`` for a read (a sign step's P_eff,
         `effective_positions`) and declared ``options``; None: no law derived for that input (its crossover keeps the
-        hard count and `crossover.UNIT_CROSSOVER_CONSTANT`)."""
+        hard count and `crossover.UNIT_CROSSOVER_CONSTANT`). A law's ``fixed_rms``: whether it fixes the step's RMS
+        (`Wrapper.scalar_reads_step`)."""
         return None
 
     # whether the step is a function of the gradient's singular values on its own singular vectors, U f(S) V^T (Muon, Shampoo,
@@ -868,6 +869,10 @@ class Wrapper(Transform):
     # filtered gradient, its unit rows, its one-use direction and its signs carry over (`keeps_row_space`, `unit_rows`,
     # `one_use_direction`, `keeps_sign`)
     scalar_multiple = False
+    # its scalar reads the realised inner step (its RMS): it factors out of a first-step law's expectation only where
+    # that RMS is fixed under the law (`action_law`); otherwise the scalar is fixed given the init (a shape constant,
+    # RMS(W), Corrected's c_1 = g_1)
+    scalar_reads_step = False
     covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
 
     executable = _inner("executable")
@@ -907,9 +912,11 @@ class Wrapper(Transform):
     full_rank_rms = _inner_hook("full_rank_rms")
 
     def action_law(self, geometry, declared, **options):
-        """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`; at step one
-        `Corrected`'s c_1 = g_1): the scalar scales both terms, so the law's meeting and slopes stay; else none."""
-        return self.inner.action_law(geometry, declared, **options) if self.scalar_multiple else None
+        """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
+        the law's expectation: fixed given the init, or reading the step's RMS where the law fixes it
+        (`scalar_reads_step`); it scales both terms, so the law's meeting and slopes stay. Else none."""
+        law = self.inner.action_law(geometry, declared, **options) if self.scalar_multiple else None
+        return law if law is None or not self.scalar_reads_step or law.fixed_rms else None
 
     def lifted_by(self, geometry):
         """This wrapper over the inner's (its own `lag_response`: none unless it declares one)."""
@@ -1555,18 +1562,22 @@ class Elementwise(Transform):
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
         return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)
 
-    def action_law(self, geometry, declared, damping: float = 0.0):
+    def action_law(self, geometry, declared, damping: float | None = None):
         """The entrywise sign or first-step Adam step's at a declared P_eff (`finite_width.SignAction`: P300 (8), (10));
-        the row, column, block and factored estimators have no derived finite law. ``damping`` u = eps / sqrt(Var G)
-        > 0 is (10)'s only for eps on sqrt(V) (power 1) of a bias-corrected V: refused elsewhere."""
+        the row, column, block and factored estimators have no derived finite law. A damped step needs ``damping``
+        u = eps / sqrt(Var G) declared (0: the sign limit); u > 0 is (10)'s only for eps on sqrt(V) (power 1) of a
+        bias-corrected V: refused elsewhere."""
         from .effective_positions import EffectivePositions
         from .finite_width import SignAction
         if not isinstance(declared, EffectivePositions) or self.moment.resolved(geometry) is not SecondMoment.ENTRY:
             return None
+        if damping is None and self.damped:
+            raise ValueError(f"{self.name}'s first step is damped by eps: declare damping=u, u = eps / sqrt(Var G) of "
+                             "each row's gradient entries at init (0 declares the sign limit, eps negligible)")
         if damping and not (self.damped and self.power == 1 and self.second_moment_bias_corrected):
             raise ValueError(f"damping {damping} on {self.name}: P300 (10) is the first step of bias-corrected Adam "
                              "with eps on sqrt(V); a sign step has no eps, eps on g^2 or an uncorrected V another law")
-        return SignAction(declared, damping)
+        return SignAction(declared, damping or 0.0)
 
     def momentum_filter(self, betas):
         if self.damped:

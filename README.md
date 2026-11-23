@@ -420,13 +420,15 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 
 ### Finite-width sign crossover
 
-A sign or first-step Adam step's lr exponent holds from the fan-in h (πP_eff/2 − 1 in the sign limit), P_eff the
-effective position count it reads (`effective_positions`: token collisions, a declared value, init kernels). The
-collision count applies only to reads whose input is an odd position-wise map of one token lookup (distinct ids'
-inputs centred and independent), at the id count and T it was computed for; elsewhere P_eff is undetermined unless
-declared per read. `finite_width.report(d, optimizer, positions, axis, ratios)`
-gives each read's side of h, lr drift, delivered step and onsets; `finite_width.declare` reads step one's crossovers
-at that P_eff. Neither changes a rule.
+A sign or first-step Adam step's action has two terms whose energies are equal at the fan-in h (πP_eff/2 − 1 in the
+sign limit, where the action's slope is 3/4), P_eff the effective position count it reads (`effective_positions`:
+token collisions, a declared value, init kernels, a Gaussian law). Its lr exponent holds within a tolerance from that
+tolerance's onset (P300 (14), `SignAction.onsets`). Predictions cover lookup reads (the collision count, only where
+the read's input is an odd position-wise map of one token lookup, at the id count and T it was computed for) and reads
+given a caller-supplied input law; elsewhere, and for a parameter with several uses, the crossover is undetermined.
+`finite_width.report(d, optimizer, positions, axis, ratios, damping=u)` gives each read's conditional step-one
+prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff) or why it is undetermined;
+`finite_width.declare` reads step one's crossovers at that P_eff. Neither changes a rule.
 
 ## Ablation-transfer demos (pending)
 

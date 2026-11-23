@@ -51,12 +51,19 @@ class EffectivePositions:
     """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first); ``error``: its evaluation error
     estimate against that law's exact value (quadrature tails and step, or a bracket's half-width; None: not estimated,
     a single sample's estimate); ``bracket``: certified bounds on the exact value (up to floating-point rounding) where
-    computed; ``scope``: what the law asks of a read (None: nothing, the declarer's premise; `IdScope`)."""
+    computed; ``approximate``: ``inverse`` is only the bracket's midpoint, so the law reads the bracket (`span`);
+    ``scope``: what the law asks of a read (None: nothing, the declarer's premise; `IdScope`); ``bounded``: the law
+    establishes P_eff <= the read's uses per step T (`finite_width` checks it); ``moving``: the share of output rows
+    whose gradient is not identically zero (d'Sd > 0; the others' step is zero, so the action is the moving rows' law
+    times it, its meeting theirs)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
     bracket: tuple[float, float] | None = None
+    approximate: bool = False
     scope: IdScope | None = None
+    bounded: bool = False
+    moving: float = 1.0
 
     def __post_init__(self):
         # 1/P_eff <= 1: d'S^2 d / d'S d <= lambda_max(S) <= tr S; the slack absorbs rounding of that ratio
@@ -68,6 +75,15 @@ class EffectivePositions:
             raise ValueError(f"error {self.error} is not a finite nonnegative number")
         if self.bracket is not None and not 0 <= self.bracket[0] <= self.bracket[1] <= 1:
             raise ValueError(f"bracket {self.bracket} is not an interval in [0, 1]")
+        if self.approximate and self.bracket is None:
+            raise ValueError("an approximate 1/P_eff is a bracket's midpoint: it needs the bracket")
+        if not 0 < self.moving <= 1:
+            raise ValueError(f"moving row share {self.moving} is not in (0, 1]")
+
+    @property
+    def span(self) -> tuple[float, float]:
+        """The interval 1/P_eff is known to lie in: the bracket where ``inverse`` is its midpoint, else the value."""
+        return self.bracket if self.approximate else (self.inverse, self.inverse)
 
     @property
     def value(self) -> float:
@@ -95,7 +111,7 @@ class EffectivePositions:
             elif uses != self.scope.uses:
                 why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} the collision P_eff was "
                        "computed for: trace at, or compute it for, the run's shape")
-        return None if why is None else f"{why}; declare its P_eff (`effective_positions.declared`)"
+        return why
 
 
 def _lookup(op, zero: frozenset) -> tuple:
@@ -139,22 +155,25 @@ def _lookup(op, zero: frozenset) -> tuple:
     return None, f"its input is not a function of a one-hot lookup (it reads graph input {t.name}, {t.encoding})"
 
 
-def declared(p_eff: float, law: str) -> EffectivePositions:
+def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePositions:
     """A P_eff the user declares (e.g. a real-text count from a separate derivation), stated as declared: it applies to
-    every read it is given for. P_eff >= 1 (1/P_eff <= 1 for every law, see `EffectivePositions`); math.inf declares no
-    overlap."""
+    every read it is given for, every output row moving. P_eff >= 1 (1/P_eff <= 1 for every law, see
+    `EffectivePositions`); math.inf declares no overlap. ``bounded``: ``law`` establishes P_eff <= the read's uses per
+    step (checked against each read's)."""
     if isinstance(p_eff, bool) or not isinstance(p_eff, (int, float)) or math.isnan(p_eff) or p_eff < 1:
         raise ValueError(f"P_eff = {p_eff!r}: a declared count is a number >= 1 (or math.inf)")
     if not isinstance(law, str) or not law.strip():
         raise ValueError("declared P_eff needs the law it was derived under")
     return EffectivePositions(0.0 if p_eff == math.inf else 1 / p_eff,
-                              (Stated("declared positions law", f"P_eff = {p_eff} as declared: {law}"), SIGN_LAW))
+                              (Stated("declared positions law", f"P_eff = {p_eff} as declared: {law}"), SIGN_LAW),
+                              bounded=bounded)
 
 
 def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:
-    """1/P_eff = mean_i d_i'S^2 d_i / (tr S d_i'S d_i) on declared init kernels: input Gram ``gram`` (T x T, x x^T / n)
-    and cotangent rows ``cotangents`` (T x m; rows with d'Sd = 0 do not move). ``coordinates``: ``gram`` is the sample
-    Gram of n Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
+    """1/P_eff = mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over the moving rows of declared init kernels: input Gram
+    ``gram`` (T x T, x x^T / n) and cotangent rows ``cotangents`` (T x m; a row with d'Sd = 0 has a zero gradient and
+    does not move: `EffectivePositions.moving`, as P300 normalises by all m rows). ``coordinates``: ``gram`` is the
+    sample Gram of n Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
     (1 - 1/n)/P_eff + 1/n, which is inverted. That is one draw's estimate: its error is not estimated, the ratio's bias
     from dividing by the sample trace is not removed, and a plug-in at or below the 1/n floor is refused (noise there
     does not determine P_eff), so the estimates it returns are selected above the floor: their mean over draws is
@@ -172,10 +191,11 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     if not keep.any():
         raise ValueError("no cotangent row has d'Sd > 0: no row moves")
     plug = float(((sd[:, keep] ** 2).sum(0) / w[keep]).mean() / np.trace(s))
-    text = (f"1/P_eff read from declared init kernels: T = {s.shape[0]} uses, {int(keep.sum())} cotangent rows, "
-            "mean_i d_i'S^2 d_i / (tr S d_i'S d_i)")
+    moving = float(keep.mean())
+    text = (f"1/P_eff read from declared init kernels: T = {s.shape[0]} uses, {int(keep.sum())} of {keep.size} "
+            "cotangent rows moving, mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over them")
     if coordinates is None:
-        return EffectivePositions(plug, (Stated("init kernels", text), SIGN_LAW))
+        return EffectivePositions(plug, (Stated("init kernels", text), SIGN_LAW), moving=moving)
     if not isinstance(coordinates, int) or coordinates < 2:
         raise ValueError(f"coordinates = {coordinates!r}: the sample Gram's coordinate count is an int >= 2")
     n = coordinates
@@ -186,7 +206,7 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     text += (f"; S the sample Gram of n = {n} Gaussian coordinates, its 1/n self term removed: "
              "E[d'S^2d / d'Sd] = (1 - 1/n) d'Sigma^2 d / d'Sigma d + tr Sigma / n; one draw, its error not estimated, "
              "the ratio's bias from the sample trace in the denominator not removed")
-    return EffectivePositions(corrected, (Stated("init kernels", text), SIGN_LAW), None)
+    return EffectivePositions(corrected, (Stated("init kernels", text), SIGN_LAW), None, moving=moving)
 
 
 def _laplace(evaluate, head: float, scale: float) -> tuple[float, float]:
@@ -255,7 +275,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     across ids, e.g. a first block reading a normalised embedding), with independent equal-variance Gaussian cotangents
     across the T = batch x seq_len uses and i.i.d. ids of unigram law ``tokens`` (None: uniform over ``vocab``). It
     applies only to reads for which that holds by graph structure, at this id count and T (`IdScope`,
-    `EffectivePositions.misses`).
+    `EffectivePositions.misses`), and establishes P_eff <= T (``bounded``: 1/P_eff = (1 + a nonnegative mean) / T).
 
     Given occupancy counts c_v, S is the id-indicator Gram, D_v ~ N(0, c_v) the summed cotangents of id v, and
     1/P_eff = (1/T) E[sum c_v D_v^2 / sum D_v^2] = (1/T)(1 + E sum_v c_v (c_v - 1) Z_v^2 / Q), Q = sum c_v Z_v^2.
@@ -263,7 +283,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     T! [x^T] prod_v sum_k phi_t(k) (p_v x)^k / k!, by nonnegative power-series products (relative accuracy kept).
     Bracket (always): upper the trace ratio 1/T + (1 - 1/T) sum p^2 (P300 #8); lower Jensen over the other ids'
     energy, E[Z_v^2/Q] >= E[Z^2 / (c_v Z^2 + T - c_v)]. Above EXACT_BUDGET the value is the bracket's midpoint,
-    stated so."""
+    stated so and read as the bracket (``approximate``)."""
     if not all(isinstance(x, int) and x >= 1 for x in (batch, seq_len)):
         raise ValueError(f"batch {batch!r} and seq_len {seq_len!r} must be positive ints")
     total = batch * seq_len
@@ -304,7 +324,8 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     stated = (read, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW,
               Stated("collision P_eff method", f"{method}; certified bracket [{lower:.8g}, {upper:.8g}] on 1/P_eff: "
                      "upper the isotropic trace ratio, lower Jensen over the other ids' energy"))
-    return EffectivePositions(float(inverse), stated, float(error), (lower, upper), IdScope(vocab or p.size, total))
+    return EffectivePositions(float(inverse), stated, float(error), (lower, upper), total > 1 and cost > EXACT_BUDGET,
+                              IdScope(vocab or p.size, total), bounded=True)
 
 
 def _psi(beta: np.ndarray) -> np.ndarray:

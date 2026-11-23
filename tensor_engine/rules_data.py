@@ -335,7 +335,7 @@ def _crossover(c: Crossover) -> dict:
             "crossover": _infinite(c.crossover),
             "power": c.power, "constant": c.constant, "unit": list(c.unit),
             "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
-            "regime": c.regime, "exact": c.exact}
+            "regime": c.regime, "span": None if c.span is None else [_infinite(x) for x in c.span]}
 
 
 def _crossovers(derivation: Derivation) -> list[dict]:
@@ -351,7 +351,8 @@ def _load_crossover(c) -> Crossover:
                         _load_infinite(b["base"], "crossovers.base.base"), b["bound"]) for b in c["base"]),
         _load_infinite(c["crossover"], "crossovers.crossover"), c["power"], c["constant"], tuple(c["unit"]),
         c["conservative"],
-        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"], c["exact"])
+        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"],
+        None if c["span"] is None else tuple(_load_infinite(x, "crossovers.span") for x in c["span"]))
 
 
 def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:

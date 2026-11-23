@@ -840,9 +840,10 @@ ASSUMPTION_DISPOSITIONS = {
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
     "first-step sign action law": ("conditional modelling assumption, not proved here — a sign read's finite-width "
-                                   "action at its declared P_eff and damping is the conditionally Gaussian law's at "
-                                   "init (P300 (8), (10)), step one only, without an error bound for non-Gaussian "
-                                   "inputs; it locates where the derived lr exponent is measurable, not the exponent"),
+                                   "action at its declared input law's P_eff (or bracket) and declared damping is the "
+                                   "conditionally Gaussian law's at init (P300 (8), (10)), a step-one prediction "
+                                   "advisory past step one, without an error bound for non-Gaussian inputs; it "
+                                   "locates where the derived lr exponent is measurable, not the exponent"),
     "Gaussian sign response": ("conditional modelling assumption, not proved here — a sign or first-step Adam step's "
                                "P_eff is P300 (8)'s count: conditionally Gaussian input coordinates independent "
                                "across coordinates, cotangents independent of the inputs, a uniform tested use"),
@@ -860,9 +861,9 @@ ASSUMPTION_DISPOSITIONS = {
                              "(`effective_positions._lookup`, `effective_positions.IdScope`, Gaussian input by "
                              "`Primitive.law`); the cotangents' independent equal-variance Gaussian law is stated; "
                              "other reads undetermined"),
-    "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law is not derived "
-                                        "for (`finite_width.declare`), each with why; they keep the hard count's "
-                                        "crossover"),
+    "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law does not cover "
+                                        "(`finite_width.declare`), each with why; their step-one crossover is "
+                                        "undetermined"),
     "collision P_eff method": ("numerical method, stated — the collision P_eff's Laplace quadrature with an error "
                                "estimate, or past `effective_positions.EXACT_BUDGET` the midpoint of a bracket proved "
                                "in the docstring (trace-ratio upper, Jensen lower), not in Lean"),

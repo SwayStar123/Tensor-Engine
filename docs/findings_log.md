@@ -8,12 +8,13 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 The engine placed a sign or first-step Adam read's width crossover at its hard use count T (fan ≈ πT/2, 201 at 128
 tokens). Under P300 (8) it is h = πP_eff/2 − 1 with P_eff below T through token collisions: 85.97 at 8 × 16 tokens,
 vocab 256 (`effective_positions.collisions`, exact; the trace-ratio bound gives 85.56, 1/(1/T + Σp²) 85.33), so the
-meeting is at fan ≈ 134. `finite_width.declare` reads step one's crossover at a declared P_eff (a change through later
-steps may cross it; past step one the law is not derived); `finite_width.report` gives each read's side and lr drift.
-No rule changes. Executed (`tests/test_finite_width_executed.py`, dense and KDA, 8 seeds): the lookup reads follow the
+meeting is at fan ≈ 134. `finite_width.declare` reads step one's crossover at a declared P_eff (advisory for a change
+through later steps, where the law is not derived); `finite_width.report` gives each read's conditional step-one side
+and lr drift. Predictions cover lookup reads and caller-supplied input laws; other sign reads' step-one crossover is
+undetermined. No rule changes. Executed (`tests/test_finite_width_executed.py`, dense and KDA, 8 seeds): the lookup reads follow the
 shipped collision prediction within 0.0035 of slope (bound 0.008). The collision count is
 applied only to reads whose input is an odd position-wise map of one token lookup, by graph structure (block 0's Q /
-K / V here); elsewhere P_eff is undetermined unless declared per read (measured: 41-93 across dense's normed
+K / V here); elsewhere the crossover is undetermined unless a joint input / cotangent law is declared per read (measured: 41-93 across dense's normed
 matrices at 128 tokens; at the proxy shape `wo` 11-48 against 700-3,900 for the others). Measured on the dense CPU
 release model (feasibility scripts outside the repo), the engine's theory init kernels (`step_constants`' coherence
 in its own-output population form, or P300 (9)) reproduce the per-matrix P_eff only for block 0's Q / K / V (every

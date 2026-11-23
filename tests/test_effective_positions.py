@@ -85,7 +85,7 @@ def test_collisions_exhaustive(total, probs):
 def test_collisions_bracket_contains_exact():
     for batch, seq, vocab in itertools.product((1, 2, 4), (2, 3, 8, 32), (2, 16, 256, 10_000)):
         r = ep.collisions(batch, seq, vocab=vocab)
-        assert _method(r).startswith("exact")
+        assert _method(r).startswith("exact") and not r.approximate and r.span == (r.inverse, r.inverse)
         lower, upper = r.bracket
         assert r.error < 1e-7 * r.inverse
         assert lower - r.error <= r.inverse <= upper + r.error, (batch, seq, vocab)
@@ -130,7 +130,7 @@ def test_collisions_demo_shape_bracket():
     """262,144 uses over 50,304 ids: beyond the exact budget, the bracket's midpoint, stated as an approximation."""
     r = ep.collisions(256, 1024, vocab=50304)
     lower, upper = r.bracket
-    assert _method(r).startswith("approximation: the bracket's midpoint")
+    assert _method(r).startswith("approximation: the bracket's midpoint") and r.approximate and r.span == r.bracket
     assert r.inverse == (lower + upper) / 2 and r.error == (upper - lower) / 2
     assert (upper - lower) / upper < 1e-4
     assert 1 / upper == pytest.approx(1 / (1 / 262144 + (1 - 1 / 262144) / 50304), rel=1e-14, abs=0)
@@ -207,16 +207,31 @@ def test_declared():
     lambda: ep.gaussian(np.zeros((2, 2))),
     lambda: ep.EffectivePositions(1.5, (ep.SIGN_LAW,)),
     lambda: ep.EffectivePositions(0.5, ()),
+    lambda: ep.EffectivePositions(0.5, (ep.SIGN_LAW,), approximate=True),        # a midpoint needs its bracket
+    lambda: ep.EffectivePositions(0.5, (ep.SIGN_LAW,), moving=0.0),
 ])
 def test_rejects(call):
     with pytest.raises(ValueError):
         call()
 
 
-def test_only_the_collision_law_carries_a_scope():
+def test_only_the_collision_law_carries_a_scope_and_a_use_bound():
     """A declared or kernel P_eff applies wherever it is given; a collision P_eff is scoped to its id count and T
-    (`IdScope`; graph-level reads: `tests/test_finite_width.py`)."""
+    (`IdScope`; graph-level reads: `tests/test_finite_width.py`) and establishes P_eff <= T, which a Gaussian or kernel
+    law does not, and a declared one only as declared."""
     assert ep.declared(50.0, "a test's declared P_eff").misses(None, None, {}) is None
     assert ep.from_kernels(np.eye(4), np.ones((4, 2))).misses(None, None, {}) is None
     assert ep.collisions(2, 4, vocab=8).scope == ep.IdScope(8, 8)
     assert ep.collisions(2, 4, [0.5, 0.5, 0.0]).scope == ep.IdScope(3, 8)
+    assert ep.collisions(2, 4, vocab=8).bounded and ep.declared(5.0, "law", bounded=True).bounded
+    unbounded = (ep.declared(5.0, "law"), ep.gaussian(np.eye(2)), ep.from_kernels(np.eye(2), np.eye(2)))
+    assert not any(p.bounded for p in unbounded)
+
+
+def test_from_kernels_counts_still_rows():
+    """A cotangent row with d'Sd = 0 (on S's null space) has a zero gradient: it is left out of the mean and counted as
+    still (`EffectivePositions.moving`)."""
+    s = np.array([[1.0, 1.0], [1.0, 1.0]])
+    moving = ep.from_kernels(s, np.array([[1.0], [0.3]]))
+    both = ep.from_kernels(s, np.array([[1.0, 1.0], [0.3, -1.0]]))
+    assert (moving.moving, both.moving) == (1.0, 0.5) and both.inverse == moving.inverse == pytest.approx(1.0)

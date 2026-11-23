@@ -22,8 +22,8 @@ ETA = 1e-6      # the measured step's base lr: the change is linear in it
 class Step:
     """One matrix's executed first step at one width and seed: fan-in ``n``, per-unit-base lr ``lr``, input mean square
     ``s``, P_eff read from its init kernels (``kernels``: sample-corrected; ``plug_in``: not), ``change``, the RMS
-    change of the matrix's own output per unit base lr, and ``damping``, Adam's eps over the median |gradient| entry
-    (the first step's u = eps / |g| there; 0 is the sign limit)."""
+    change of the matrix's own output per unit base lr, and ``damping``, the largest first-step u = eps / RMS(g_i)
+    over its moving output rows i, eps the executed group's (0: an undamped group; the sign limit as u -> 0)."""
     n: int
     lr: float
     s: float
@@ -61,9 +61,11 @@ def _producer_kind(tensor) -> str | None:
     return None if tensor.producer is None else tensor.producer.kind
 
 
-def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int, seq: int) -> dict[str, Step]:
-    """Each matrix in ``names`` stepped alone (`EngineOptimizer` given only its `param_groups` group) from one seeded
-    init and batch, built as `validate._model_and_inputs` builds it but with the released rules."""
+def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int, seq: int,
+                eps: float = DEFAULT_EPS) -> dict[str, Step]:
+    """Each matrix in ``names`` stepped alone (`EngineOptimizer` given only its `param_groups` group, base eps
+    ``eps``) from one seeded init and batch, built as `validate._model_and_inputs` builds it but with the released
+    rules."""
     graph, rules = release.traced.graph, release.rules
     ratios = V._ratios_of({"width": ratio})
     torch.default_generator.manual_seed(seed)
@@ -81,11 +83,12 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
         n = xs.shape[1]
         gram = (xs @ xs.T / n).numpy()
         cotangents = y.grad.detach().reshape(-1, y.shape[-1]).numpy()
-        groups = [g for g in param_groups(model, ETA, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
+        groups = [g for g in param_groups(model, ETA, eps, optimizer=ADAM, base_betas=DEFAULT_BETAS)
                   if g["name"].rsplit("__", 1)[0] == name]
         stepped = [p for g in groups for p in g["params"]]
         saved = [p.detach().clone() for p in stepped]
-        damping = DEFAULT_EPS / float(torch.cat([p.grad.abs().flatten() for p in stepped]).median())
+        damping = _row_damping(max(g.get("eps") or 0.0 for g in groups), torch.cat([p.grad.flatten() for p in stepped]),
+                               cotangents.T @ xs.numpy())
         EngineOptimizer(groups).step()
         V._set_rng_states(masks)
         with torch.no_grad():
@@ -97,6 +100,17 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
                          change=V._rms([V._change(a, b) for a, b in zip(after[op.output.name], rec[op.output.name])])
                          / ETA, damping=damping)
     return out
+
+
+def _row_damping(eps: float, grad: torch.Tensor, rows: np.ndarray) -> float:
+    """The largest u = eps / RMS over the moving output rows of the executed gradient ``grad``, which is c ``rows``
+    (cotangents' x inputs, one row per output unit) up to layout: checked entrywise, c from the Frobenius norms."""
+    g = np.sort(np.abs(grad.detach().numpy()))
+    scale = math.sqrt(float((g ** 2).sum()) / float((rows ** 2).sum()))
+    if not np.allclose(g, scale * np.sort(np.abs(rows.flatten())), rtol=1e-9, atol=1e-12 * g.max()):
+        raise AssertionError("the executed gradient is not a multiple of the cotangents' outer product with the inputs")
+    rms = scale * np.sqrt((rows ** 2).mean(1))
+    return float(eps / rms[rms > 0].min())
 
 
 def paired_slopes(steps: dict, ratios: tuple[int, ...], measured, predicted) -> np.ndarray:
