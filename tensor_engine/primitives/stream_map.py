@@ -160,16 +160,23 @@ class StreamMap(Primitive):
             ("seeds", powered_seeds(10))))
 
 
-def conformance_graph() -> Graph:
-    """A post-norm stack: two ReLU MLP branches per block, each added to the stream and followed by a LayerNorm with a
-    gain and a bias on the stream itself; the branch multiplier is derived."""
+def conformance_graph(weights: bool = False, gain: bool = True, bias: bool = True) -> Graph:
+    """A post-norm stack: two ReLU MLP branches per block, each added to the stream and followed by a LayerNorm on the
+    stream itself (with a ``gain``, a ``bias``); the branch multiplier is derived. The matrices are frozen unless
+    ``weights``: beside their updates the in-stream parameters' are too small to measure at these depths."""
     g = Graph()
     d_in, d, d_ff, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("d_ff", width=1), g.dim("out")
-    h = g.linear(g.input("x", d_in, encoding=DENSE), d, "W_e")
-    h = g.stream(g.bias(g.norm(h, "ln_e", kind="layer"), "b_e"), "stream", depth=Mono.of(depth=1))
+
+    def norm(x, k):
+        y = g.norm(x, f"ln{k}", kind="layer", gain=gain)
+        return g.bias(y, f"b{k}") if bias else y
+
+    h = g.stream(norm(g.linear(g.input("x", d_in, encoding=DENSE), d, "W_e"), "_e"), "stream", depth=Mono.of(depth=1))
     for k in (1, 2):
         branch = g.linear(g.act(g.linear(h, d_ff, f"W_a{k}"), "relu", name=f"act{k}"), d, f"W_b{k}")
         h = g.residual(h, branch, f"res{k}")
-        h = g.stream_map(h, g.bias(g.norm(h, f"ln{k}", kind="layer"), f"b{k}"), f"map{k}")
+        h = g.stream_map(h, norm(h, k), f"map{k}")
     g.loss(g.linear(h, d_out, "W_out"))
+    if not weights:
+        g.freeze(*(name for name in g.params if name.startswith("W")))
     return g

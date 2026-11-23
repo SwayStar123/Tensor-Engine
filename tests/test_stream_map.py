@@ -1,5 +1,6 @@
 """stream_map: a stream continued at a map of it applied in every block (`tests/test_frontend_postnorm.py` traces one)."""
 from fractions import Fraction
+from functools import partial
 
 import pytest
 
@@ -16,56 +17,41 @@ from tests.test_conformance import _shifted
 DEPTH = dict(PRIMITIVES["stream_map"].conformance_case().kwargs)
 
 
+TRAINED = partial(conformance_graph, weights=True)
+
+
 @pytest.fixture(scope="module")
 def depth_checks():
-    return conformance(conformance_graph(), ADAM, "depth", **DEPTH)
+    return conformance(TRAINED(), ADAM, "depth", **DEPTH)
 
 
 def test_executed_depth_slopes_are_the_derived_ones(depth_checks):
-    """`GraphModel` over 2-16 blocks: both branches, the in-stream gains and biases and the stream after each map."""
-    graph = conformance_graph()
+    """`GraphModel` over 2-16 blocks with every parameter stepping: both branches and the stream after each map."""
+    graph = TRAINED()
     assert measured(depth_checks) == expected_quantities(graph)
     assert {("delta", f"map{k}") for k in (1, 2)} <= {(c.quantity, c.name) for c in depth_checks if c.bound}
     assert off(depth_checks, SMALL_SIZES) == []
 
 
 def test_a_branch_written_without_its_depth_factor_fires():
-    checks = conformance(conformance_graph(), ADAM, "depth", **DEPTH,
+    checks = conformance(TRAINED(), ADAM, "depth", **DEPTH,
                          edit_rules=_shifted({("W_b2", "init_std"): Fraction(1)}, "depth"))
     assert [f for f in fired(checks, SMALL_SIZES) if f.startswith("forward W_b2 ")]
-
-
-def in_stream_only(gain: bool) -> Graph:
-    """`conformance_graph` with frozen weights, training only the norms' gains (``gain``) or only their biases: beside
-    the weights' updates the in-stream parameters' are too small to measure at these depths."""
-    g = Graph()
-    d_in, d, d_ff, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("d_ff", width=1), g.dim("out")
-
-    def norm(x, k):
-        y = g.norm(x, f"ln{k}", kind="layer", gain=gain)
-        return y if gain else g.bias(y, f"b{k}")
-
-    h = g.stream(norm(g.linear(g.input("x", d_in, encoding=DENSE), d, "W_e"), "_e"), "stream", depth=Mono.of(depth=1))
-    for k in (1, 2):
-        h = g.residual(h, g.linear(g.act(g.linear(h, d_ff, f"W_a{k}"), "relu", name=f"act{k}"), d, f"W_b{k}"), f"res{k}")
-        h = g.stream_map(h, norm(h, k), f"map{k}")
-    g.loss(g.linear(h, d_out, "W_out"))
-    g.freeze(*(name for name in g.params if name.startswith("W")))
-    return g
 
 
 @pytest.mark.parametrize("gain", [True, False])
 def test_in_stream_parameters_alone_move_the_stream_at_the_derived_rate(gain):
     """Stepping only the in-stream gains (biases), the change of everything downstream is flat in depth at their derived
     lr; at the lr of a parameter inside a branch (L^+1 faster) it grows with depth, which fails."""
-    graph = in_stream_only(gain)
+    build = partial(conformance_graph, gain=gain, bias=not gain)
+    graph = build()
     stepped = [name for name in graph.params if graph.params[name].trainable and not name.endswith("_e")]
     assert stepped == (["ln1", "ln2"] if gain else ["b1", "b2"])
-    checks = conformance(in_stream_only(gain), ADAM, "depth", **DEPTH)
+    checks = conformance(build(), ADAM, "depth", **DEPTH)
     assert measured(checks) == expected_quantities(graph)
     assert off(checks, SMALL_SIZES) == []
     assert not [c for c in checks if c.quantity == "delta" and c.bound]         # two-sided: the depth sum is attained
-    faster = conformance(in_stream_only(gain), ADAM, "depth", **DEPTH,
+    faster = conformance(build(), ADAM, "depth", **DEPTH,
                          edit_rules=_shifted({(name, "lr"): Fraction(1) for name in stepped}, "depth"))
     assert [f for f in fired(faster, SMALL_SIZES) if f.startswith("delta   map2 ")]
 
@@ -98,7 +84,7 @@ def test_a_map_that_rescales_its_stream_is_refused():
 
 
 def test_only_the_map_is_exempt_from_the_non_lazy_desideratum():
-    graph = conformance_graph()
+    graph = TRAINED()
     d = derive_for(graph, ADAM)
     assert {op.output.name for op in graph.ops if id(op) in stream_maps(graph)} == {"ln1", "b1", "ln2", "b2"}
     learning = {t.name for t in d._learning()}
@@ -111,12 +97,12 @@ def test_only_the_map_is_exempt_from_the_non_lazy_desideratum():
 
 def test_the_maps_idempotence_at_init_is_stated():
     from tensor_engine.primitives.stream_map import NEAR_IDENTITY
-    assert NEAR_IDENTITY in derive_for(conformance_graph(), ADAM).stated
+    assert NEAR_IDENTITY in derive_for(TRAINED(), ADAM).stated
 
 
 def test_the_maps_own_changes_summed_over_depth_are_the_streams_change():
     """`Primitive.depth_share`, which lint reads for every stream update."""
-    graph = conformance_graph()
+    graph = TRAINED()
     d = derive_for(graph, ADAM)
     maps = [op for op in graph.ops if op.kind == "stream_map"]
     assert [op.output.name for op in maps] == ["map1", "map2"]
