@@ -1319,7 +1319,7 @@
    "engine": "-1/2",
    "blind": "-1",
    "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+   "family": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.q.weight|init_std|depth",
@@ -1338,7 +1338,7 @@
    "engine": "-1",
    "blind": "-3/2",
    "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+   "family": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.q.weight|lr|depth",
@@ -1375,7 +1375,7 @@
    "engine": "1",
    "blind": "3/2",
    "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+   "family": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.q.weight|wd|depth",
@@ -1394,7 +1394,7 @@
    "engine": "-3/2",
    "blind": "-1",
    "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+   "family": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.k.weight|init_std|depth",
@@ -1413,7 +1413,7 @@
    "engine": "-2",
    "blind": "-3/2",
    "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+   "family": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.k.weight|lr|depth",
@@ -1450,7 +1450,7 @@
    "engine": "2",
    "blind": "3/2",
    "status": "AGREE_IN_FAMILY",
-   "family": "blind open q/k split family, member a=[Fraction(0, 1)]"
+   "family": "blind open q/k split family, member a=0"
   },
   {
    "id": "decoder.blocks.*.cross_attn.k.weight|wd|depth",
