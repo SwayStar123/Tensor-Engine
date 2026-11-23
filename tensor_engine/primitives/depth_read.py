@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import functools
 import math
+from fractions import Fraction
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING, Coherence,
@@ -43,12 +44,11 @@ from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, normaliser
-from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
-                        INIT_COHERENT, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains,
-                        TRAINING, Term, UpdateGains, Under, Var, claim, param_part, present, present_)
+from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
+                        If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
+                        UpdateGains, Under, Var, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
-from .linear import _base_size
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
                    product_sum, weight_gradient, same_axes)
 from .depth_push import UNCORRELATED
@@ -232,7 +232,7 @@ class DepthRead(Primitive):
         return (BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op),
                           None if blocks is None else blocks + 1),
                 BaseCount("fan_out", "the keys' features", semantics.quantity(FEATURES, op),
-                          _base_size(op.output.dims)))
+                          linear._base_size(op.output.dims)))
 
     def gradient_positions(self, op, graph):
         return op.attrs["positions"]
@@ -563,9 +563,9 @@ def state_share(model, read, seq: int, isotropic: bool = True) -> float | None:
 
 def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
     """`STATE_SHARE`'s bend of each query's gradient slope along depth at a conformance case's settings (``kwargs``),
-    by query: the least-squares slope of `state_share` over the ratios, less the exponent the derivation read the
-    sources at over the state (its init gradient over the read's and the rule's own gains). A query without a gradient
-    at some ratio has none."""
+    by query: the least-squares slope of `state_share` over the ratios, less the depth exponent of the derivation's
+    init gradient over its reading at the state through orthogonal keys (the read's gradient, the weight, the
+    features' CLT gain and the state). A query without a gradient at some ratio has none."""
     import numpy as np
     from dataclasses import replace
     from ..assumptions import GradientScale
@@ -585,9 +585,10 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
         if None in shares:
             continue
         query, state = op.param.name, init.forward[stack_start(op.inputs[0]).output.name]
-        own = rules.param_activation(op, [Mono()] * len(op.inputs), init.assumptions)
-        sources = init.params[query].grad - init.grad[op.output.name] - own
-        bends[query] = float(np.polyfit(np.log(ratios), shares, 1)[0]) - float((sources - state).get("depth"))
+        orthogonal = semantics.quantity(WEIGHT, op) + rules.init_gain(op.output.size) + state      # keys at the state
+        sources = sum(sign * scale.at({"depth": Fraction(1)}) for sign, scale in (
+            (1, init.params[query].grad), (-1, init.grad[op.output.name]), (-1, orthogonal)))
+        bends[query] = float(np.polyfit(np.log(ratios), shares, 1)[0]) - float(sources)
     return bends
 
 

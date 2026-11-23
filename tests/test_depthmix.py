@@ -597,6 +597,32 @@ def test_a_stack_whose_update_keeps_no_depth_sum_is_read_at_its_state():
         assert UNDERIVED_DEPTH_SUM in d.param_stated[read], read
 
 
+def test_the_init_query_gradient_records_its_keys_crossover():
+    """`depth_read.ORTHOGONAL_KEYS`: each query's init gradient carries claims.PROPAGATION_SPLIT's crossover on its
+    "param" row, along depth (the keys' mean term leads; the CLT one holds below) where the sources, the base blocks
+    and the start, reach the features, along width its mirror. Adam's rule has it through its eps, sized at the init
+    reading; SGD's, the training gradient's alone, reads no keys' term."""
+    from tensor_engine import validate
+    from tensor_engine.calculus import SGD
+    from tensor_engine.claims import PROPAGATION_SPLIT
+    blocks, features = 2, dict(ATTNRES_BASE)["d_model"]
+    g = validate.at_measurement(attnres_graph(), dict(ATTNRES_BASE), {"stack": blocks}, batch=4, seq=16)
+    d = derive_for(g, ADAM, init_independent_of=())
+    queries = [op.param.name for op in g.ops if op.kind == "depth_read"]
+    for name in queries:
+        depth, width = sorted(d.crossovers["param", name], key=lambda c: c.axis)
+        assert (depth.axis, width.axis) == ("depth", "width") and depth.claim == width.claim == PROPAGATION_SPLIT.name
+        assert depth.holds == width.holds == "above"
+        assert depth.crossover == pytest.approx(features / (blocks + 1)) == pytest.approx(1 / width.crossover)
+        keys = rules.propagation_gain(stack_depth(g.tensors[name].producer.inputs[0]), n(1), Mono())
+        for found in (depth, width):
+            ray = {found.axis: Fraction(1)}
+            assert (found.leading, found.dropped) == (keys.at(ray), min(t.at(ray) for t in keys.terms)), name
+        eps = d.params[name].eps_gradient           # its two readings are the keys' two terms
+        assert {a - b for a in eps.terms for b in eps.terms} == {a - b for a in keys.terms for b in keys.terms}, name
+    assert not [key for key in derive_for(g, SGD, init_independent_of=()).crossovers if key[0] == "param"]
+
+
 def test_a_partial_sum_that_is_the_start_drops_to_the_writes_with_it():
     """`DepthRead.state_projection`: a partial sum that is the stack's start value has the start entry's key, so the
     projection off the state removes both and the query reads the writes; any other partial keeps its own scale."""

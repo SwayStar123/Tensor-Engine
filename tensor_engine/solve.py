@@ -117,8 +117,8 @@ from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages,
                          coherent_copies_stated, coherent_copy_sums, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, derive_propagation,
-                         extrapolate_propagation, grows, init_coherence, nonlinear_gradients, reads_copies_coherent,
-                         score_readers, share_owners, stated_for)
+                         extrapolate_propagation, grows, init_coherence, nonlinear_gradients, own_reading,
+                         reads_copies_coherent, score_readers, share_owners, stated_for)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -3068,8 +3068,9 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     both scales and at each step of the split graph's recurrence, `parts.slice_steps`; each step of the undamped onset
     recurrence, `onset.orders`, aligned and not); a falling step's, its sizing gradient. None for one that may still
     damp a step: a reading exactly zero, a falling step's below its size, column blocks of a concat not read. With the
-    backward regimes those readings rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at
-    both scales (the split recurrence reads those two). None where a reading is refused or not settled."""
+    backward regimes those readings rest on, by parameter: ``other``'s, its own gradient rule's at ``scale``
+    (`provenance.own_reading`), and a per-entry eps's split evaluations' at both scales (the split recurrence reads
+    those two). None where a reading is refused or not settled."""
     if isinstance(other, DerivationError) or other.unsettled:
         return None
     from .onset import orders     # cycle: onset imports solve
@@ -3101,6 +3102,12 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
         else:       # an envelope where readings cross: `Transform.eps`, the rules, their export and range read one
             sizes[name] = mono_min(readings)
     regimes = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, names).merged({})
+    at_scale = replace(other.assumptions, gradient_scale=scale)
+    own: dict[str, tuple[Stated, ...]] = {}
+    for op in d.graph.ops:
+        if op.param is not None and op.param.name in names:
+            own[op.param.name] = own.get(op.param.name, ()) + own_reading(op, at_scale)[1]
+    regimes = ReadRegimes(own).merged(regimes)
     for split in sliced_regimes if by_slice else ():
         regimes = split(by_slice).merged(regimes)
     return sizes, ReadRegimes(regimes)
@@ -7361,8 +7368,8 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
     """By (quantity, name), forward and change rows, the crossovers (`crossover.crossovers` of each rule's claim
     readings, with its primitive's `base_counts`, and `_eps_crossovers`) its exponent rests on: `rests_on`'s closure,
     which over-includes (a rule's crossovers reach every row reading it, whether or not they move it there: `_reach` is
-    precise). A copy deviation run (`copies`) counts as its op's change rule. Tensor gradient rules' readings are not recorded;
-    a parameter gradient rule's are its row's alone (`_param_crossovers`).
+    precise). A copy deviation run (`copies`) counts as its op's change rule. Tensor gradient rules' readings are not
+    recorded; a parameter gradient rule's are its row's alone (`_param_crossovers`).
     Every rule must have run (`_propagate` reads given init scales without running their rules)."""
     missing = [op.output.name for op in graph.ops for q in ("forward", "delta")
                if (q, op.output.name) not in ctx.claim_reads]
