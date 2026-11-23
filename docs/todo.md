@@ -133,8 +133,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     term of a read at the state is a bound (state × n^1/2, over where the start dominates: exact needs the writes'
     sum as the rule's own variable) and its crossover's constant behind a norm (2) is read at 1; the fuzz gate
     leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
-    ratios (the cases' deviations built for given ratios), which needs the AttnRes queries' residual finite-depth
-    error (the norm outputs' gradients') derived first; executed and open (findings 2026-11-23): a query of a
+    ratios (the cases' deviations built for given ratios), which needs the AttnRes attention reads' consumer gradients
+    derived first (an attention branch's backward gain and its positions' dependent gradients: `query_moments` reads
+    the forward gain, up to 3x low at block 0; `read_out` at width 32, 64 -> 128 blocks, sits 0.17 above); executed and open (findings 2026-11-23): a query of a
     read the loss sees is measured at the earliest block (flat) but derived at the representative's n; under Muon
     block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
     measure L^-1/2 for L^-1 across the graph.

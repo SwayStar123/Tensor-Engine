@@ -24,10 +24,11 @@ depth sum, never a second count gain.
   crossover below which -1/2 and -3/2 hold (`Derivation.crossovers`, "param" rows); in training at most 1 and L^-1
   (attained once the writes grow to the start with a non-cancelling part orthogonal to the read). SGD lr follows the
   training gradient; Adam / Muon eps is sized at the smallest reading (`eps_readings`), the init one.
-- The init exponent is approached from above: the sources' share orthogonal to the state, 1 - Σ r_s^4 / (Σ r_s^2)^2,
-  and the keys' mean term (`ORTHOGONAL_KEYS`) are derived per block from the predicted RMS (`depth_read.state_share`)
-  and offset the conformance case's query rows; per block the executed gradient is that reading's, not the state's
-  (`test_executed_query_gradients_are_their_sources_parts_orthogonal_to_the_state`).
+- Finite depth (`depth_read.key_share`, `query_moments`, from the predicted RMS): given the keys' cosines the
+  gradient's second moment is N sum_st (V^T P V)_st c_st exactly; its mean to second order in them adds a 1/N term
+  to the orthogonal keys' 1 - Σ r_s^4 / (Σ r_s^2)^2 (two equal sources: 1 + 1/N; remainder (n / N)^2). A query's
+  blocks pool by their consumers' gradients, a backward recursion over the reads (a branch's backward gain read as
+  its forward one: exact for a linear branch, not derived for an attention or a nonlinearity).
 - A read at block l sees the l writes so far: the representative reading over-states the early queries by up to
   (L / l)^1/2 at init, L / l in coherent training; without a norm the early queries' gradients are up to L / l
   larger (`EARLY_READS`).
@@ -42,9 +43,12 @@ gradients, `read_out` then the in-block range):
   fitted) give -0.37; -1.37.
 - d_model 32, local slope 64 -> 128 blocks: -0.04 ± 0.06; -1.13 to -1.20. The two terms give -0.21; -1.21: the
   in-block rows agree, `read_out` sits 0.17 above (not explained).
-- Conformance rows after the derived offsets: residuals +0.11 to +0.50; `read_attn0`, `read_attn1` and `read_mlp1`
-  pass only within their seed margin. Not derived (todo O7b), so the case's depth `Miss` stays for them and for the
-  block rows, and the fuzz band stays calibrated without its two runs.
+- Conformance rows against those finite-depth predictions (three seed sets): `read_mlp0` +0.05, `read_mlp1` +0.03,
+  `read_out` +0.10 / -0.02 / +0.04, `read_attn1` +0.19, `read_attn0` +0.31 ± 0.06 (were +0.26, +0.33, +0.11, +0.38,
+  +0.50 with equal block weights; the 1/N correction alone moved nothing). The attention reads' consumer gradients
+  are up to 3x the recursion's at block 0 (todo O7b): the case's depth `Miss` stays for them and the block rows, and
+  the fuzz band stays calibrated without its two runs. Only a bend beyond the case's allowance is declared
+  (`read_attn0`).
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 
