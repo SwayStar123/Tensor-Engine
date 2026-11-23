@@ -1,0 +1,169 @@
+{
+ "cells": [
+  {
+   "id": "blocks.*.q.weight|eps|width",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "step 0: -1.45 +- 0.04; attention-relevant task: -0.97 +- 0.16 (step 40), -0.87 +- 0.26 (step 80); source's own-token task: -1.28 to -1.78, never reaches -1",
+   "why": "Gradient is (1/n)*dL/dscore, and dL/dscore is n^-1/2 only while value differences are uncorrelated with the backward signal; under the regime's worst-case alignment it is Theta(1), giving n^-1. B's -3/2 is the init/unaligned scale, which the data show persists only when attention is idle.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.k.weight|eps|width",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "k only in the 8-step own-token run: -1.45 +- 0.01 (step 0) to -1.32 +- 0.01 (step 7), tracking q; inconclusive on its own",
+   "why": "Same path and same factor (1/n)*dL/dscore as q by symmetry of the score in q and k. Verdict rests on the derivation plus the q measurement on the attention-relevant task.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.s_q|eps|width",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "step 0: -1.44 +- 0.06; attention-relevant task: -1.00 +- 0.12 (step 20), -0.92 +- 0.18 (step 40); own-token task: -1.21 to -1.75",
+   "why": "dL/ds_q = sum dL/dscore * SCORE_SCALE * qhat*khat*s_k, i.e. n^-1 times dL/dscore, which is Theta(1) once aligned. The init scale n^-3/2 holds at step 0 and in the unaligned case only.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.s_k|eps|width",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "identical to s_q in the 8-step run (-1.43 +- 0.04 at step 0, -1.30 +- 0.02 at step 7); not separately tracked in the long runs",
+   "why": "Mirror image of s_q; same gradient scale. Trained-regime scale is n^-1 under worst-case alignment.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.s_q|width|invariant:eps_rel",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "as s_q eps",
+   "why": "SQK_INIT and SQK_SCALE are width 0 on both sides, so eps_rel equals the eps exponent. Follows the s_q eps verdict.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.s_k|width|invariant:eps_rel",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "as s_k eps",
+   "why": "SQK knobs are width 0, so eps_rel equals the eps exponent. Follows the s_k eps verdict.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind"
+  },
+  {
+   "id": "ALPHA_SCALE|value|depth",
+   "verdict": "EQUIVALENT",
+   "correct": "family s; A picks 0, B picks -1",
+   "confidence": "high",
+   "measured": "A vs B effective-alpha and logit trajectories differ by exactly 0.0 over 30 steps at L=2,4,8 (float64, eps and wd active)",
+   "why": "B is A shifted by s=-1 along the stored-scale reparameterisation symmetry, with lr, eps and wd shifted consistently. All four invariants agree on both sides.",
+   "engine": "-1",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.alpha_attn|lr|depth",
+   "verdict": "EQUIVALENT",
+   "correct": "s (lr_rel = 0)",
+   "confidence": "high",
+   "measured": "trajectory difference 0.0",
+   "why": "lr tracks ALPHA_SCALE on both sides, so lr_rel = 0 in each. Same training rule.",
+   "engine": "-1",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.alpha_attn|eps|depth",
+   "verdict": "EQUIVALENT",
+   "correct": "-1 - s (eps_rel = 0)",
+   "confidence": "high",
+   "measured": "trajectory difference 0.0",
+   "why": "Stored gradient scales as L^(-1-s), and each side's eps matches its own s. eps_rel = 0 on both.",
+   "engine": "0",
+   "blind": "-1",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.alpha_attn|wd|depth",
+   "verdict": "EQUIVALENT",
+   "correct": "-s (lr_wd = 0)",
+   "confidence": "high",
+   "measured": "trajectory difference 0.0",
+   "why": "lr*wd is depth-independent on both sides. Only the split between lr and wd differs.",
+   "engine": "1",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.alpha_mlp|lr|depth",
+   "verdict": "EQUIVALENT",
+   "correct": "s (lr_rel = 0)",
+   "confidence": "high",
+   "measured": "trajectory difference 0.0",
+   "why": "Same symmetry as alpha_attn with the shared ALPHA knobs. lr_rel = 0 on both sides.",
+   "engine": "-1",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.alpha_mlp|eps|depth",
+   "verdict": "EQUIVALENT",
+   "correct": "-1 - s (eps_rel = 0)",
+   "confidence": "high",
+   "measured": "trajectory difference 0.0",
+   "why": "Same symmetry as alpha_attn. eps_rel = 0 on both sides.",
+   "engine": "0",
+   "blind": "-1",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.alpha_mlp|wd|depth",
+   "verdict": "EQUIVALENT",
+   "correct": "-s (lr_wd = 0)",
+   "confidence": "high",
+   "measured": "trajectory difference 0.0",
+   "why": "Same symmetry as alpha_attn. lr_wd = 0 on both sides.",
+   "engine": "1",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "s_z|eps|width",
+   "verdict": "A",
+   "correct": "0",
+   "confidence": "high",
+   "measured": "grad slope -0.47 +- 0.05 at step 0, then -0.06 +- 0.01 (step 1) and 0.00 +- 0.01 from step 2 to 80, in both tasks",
+   "why": "dL/ds_z is dL/dz times the pre-gain logit, which is n^-1/2 only at exact init and Theta(1) after one head step. B's -1/2 keeps the eps ratio fixed for the first step only.",
+   "engine": "-1/2",
+   "blind": "0",
+   "winner": "blind"
+  },
+  {
+   "id": "s_z|width|invariant:eps_rel",
+   "verdict": "A",
+   "correct": "0",
+   "confidence": "high",
+   "measured": "as s_z eps",
+   "why": "SZ_INIT and SZ_SCALE are width 0, so eps_rel equals the eps exponent. Follows the s_z eps verdict.",
+   "engine": "-1/2",
+   "blind": "0",
+   "winner": "blind"
+  }
+ ]
+}
