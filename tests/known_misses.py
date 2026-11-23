@@ -64,6 +64,8 @@ _KDA_GATE = ("KDA's decay gate's JOINT change under every group's first step (di
 _V41_OFFSETS = ("undiagnosed: width and depth offsets of DeepSeek-V4.1's rows, most half-integer, through its mHC "
                 "gates and compressed attention")
 _UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
+_LAW_UNDERPOWERED = ("unresolved: an mHC pre-mix matrix (its input a stream mix, not Gaussian coordinates) 0.04 below "
+                      "the finite law, within FINITE_LAW but underpowered at STEP_SEEDS")
 _FROZEN_ZERO = ("the derivation cannot evaluate a group's step alone: the other mHC bias parameters stay exactly "
                 "zero, which the bias rule's scale cannot express (`Need(grown)`)")
 # The release models' misses (tests/test_release_checks.py at its CPU sizes): (model, group, cause, todo, {check key:
@@ -385,118 +387,66 @@ _RELEASE = (
             "slope -2.04 se 0.093 against +0.00 (upper bound): underpowered, needs ~122 seeds",
     }),
     ("deepseek_v41", "release first step", _FROZEN_ZERO, _RELEASE_TODO, {
-        ("width", "delta", "embed.weight -> embed.weight"): "slope +0.00, no derived exponent",
-        ("width", "delta", "enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight"): "slope -0.33, no derived exponent",
-        ("width", "delta", "enc.0.attn.hc.alpha_pre -> mul"): "slope -0.06, no derived exponent",
-        ("width", "delta", "enc.0.attn.hc.base_pre -> enc.0.attn.hc.base_pre"): "slope +0.74, no derived exponent",
-        ("width", "delta", "enc.0.attn.hc.alpha_post -> mul_1"): "slope -0.51, no derived exponent",
-        ("width", "delta", "enc.0.attn.hc.base_post -> enc.0.attn.hc.base_post"): "slope -0.00, no derived exponent",
-        ("width", "delta", "enc.0.attn.hc.alpha_res -> mul_3"): "slope +nan, no derived exponent",
-        ("width", "delta", "enc.0.attn.hc.base_res -> enc.0.attn.hc.base_res"): "slope -inf, no derived exponent",
-        ("width", "delta", "enc.0.attn.norm.weight -> enc.0.attn.norm.weight"): "slope -0.00, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.wq_a.weight -> enc.0.attn.body.wq_a.weight"):
-            "slope -0.33, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.q_norm.weight -> enc.0.attn.body.q_norm.weight"):
-            "slope -0.00, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.wq_b.weight -> enc.0.attn.body.wq_b.weight"):
-            "slope -0.40, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.wkv.weight -> enc.0.attn.body.wkv.weight"):
-            "slope -0.33, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.kv_norm.weight -> enc.0.attn.body.kv_norm.weight"):
-            "slope +0.00, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.wkv_c.weight -> enc.0.attn.body.wkv_c.weight"):
-            "slope -0.33, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.wgate_c.weight -> enc.0.attn.body.wgate_c.weight"):
-            "slope -0.33, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.c_norm.weight -> enc.0.attn.body.c_norm.weight"):
-            "slope -0.00, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.indexer.wq.weight -> enc.0.attn.body.indexer.wq.weight"):
-            "slope -0.40, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.indexer.wk.weight -> enc.0.attn.body.indexer.wk.weight"):
-            "slope -0.01, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.indexer.weights.weight -> enc.0.attn.body.indexer.weights.weight"):
-            "slope -0.32, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.sink -> sink_softmax"): "slope +0.00, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.out.wo_a -> enc.0.attn.body.out.wo_a"): "slope -0.25, no derived exponent",
-        ("width", "delta", "enc.0.attn.body.out.wo_b.weight -> enc.0.attn.body.out.wo_b.weight"):
-            "slope -0.27, no derived exponent",
-        ("width", "delta", "enc.0.moe.hc.fn.weight -> enc.0.moe.hc.fn.weight"): "slope -0.31, no derived exponent",
-        ("width", "delta", "enc.0.moe.hc.alpha_pre -> mul_7"): "slope -0.50, no derived exponent",
-        ("width", "delta", "enc.0.moe.hc.base_pre -> enc.0.moe.hc.base_pre"): "slope +0.00, no derived exponent",
-        ("width", "delta", "enc.0.moe.hc.alpha_post -> mul_8"): "slope -0.51, no derived exponent",
-        ("width", "delta", "enc.0.moe.hc.base_post -> enc.0.moe.hc.base_post"): "slope +0.00, no derived exponent",
-        ("width", "delta", "enc.0.moe.hc.alpha_res -> mul_10"): "slope -0.51, no derived exponent",
-        ("width", "delta", "enc.0.moe.hc.base_res -> enc.0.moe.hc.base_res"): "slope -0.00, no derived exponent",
-        ("width", "delta", "enc.0.moe.norm.weight -> enc.0.moe.norm.weight"): "slope -0.00, no derived exponent",
-        ("width", "delta", "enc.0.moe.body.router.weight -> enc.0.moe.body.router.weight"):
-            "slope -0.33, no derived exponent",
-        ("width", "delta", "enc.0.moe.body.w_gate -> enc.0.moe.body.w_gate"): "slope -0.34, no derived exponent",
-        ("width", "delta", "enc.0.moe.body.w_up -> enc.0.moe.body.w_up"): "slope -0.34, no derived exponent",
-        ("width", "delta", "enc.0.moe.body.w_down -> enc.0.moe.body.w_down"): "slope -0.42, no derived exponent",
-        ("width", "delta", "enc.0.moe.body.shared_gate.weight -> enc.0.moe.body.shared_gate.weight"):
-            "slope -0.34, no derived exponent",
-        ("width", "delta", "enc.0.moe.body.shared_up.weight -> enc.0.moe.body.shared_up.weight"):
-            "slope -0.34, no derived exponent",
-        ("width", "delta", "enc.0.moe.body.shared_down.weight -> enc.0.moe.body.shared_down.weight"):
-            "slope -0.42, no derived exponent",
-        ("width", "delta", "enc_collapse.fn.weight -> enc_collapse.fn.weight"): "slope -0.30, no derived exponent",
-        ("width", "delta", "enc_collapse.alpha -> mul_13"): "slope -0.50, no derived exponent",
-        ("width", "delta", "enc_collapse.base -> enc_collapse.base"): "slope +0.00, no derived exponent",
-        ("width", "delta", "enc_norm.weight -> enc_norm.weight"): "slope +0.00, no derived exponent",
-        ("width", "delta", "wkv_global.weight -> wkv_global.weight"): "slope -0.35, no derived exponent",
-        ("width", "delta", "kv_global_norm.weight -> kv_global_norm.weight"): "slope -0.00, no derived exponent",
-        ("width", "delta", "dec.0.attn.hc.fn.weight -> dec.0.attn.hc.fn.weight"): "slope -0.32, no derived exponent",
-        ("width", "delta", "dec.0.attn.hc.alpha_pre -> mul_14"): "slope -0.50, no derived exponent",
-        ("width", "delta", "dec.0.attn.hc.base_pre -> dec.0.attn.hc.base_pre"): "slope -0.00, no derived exponent",
-        ("width", "delta", "dec.0.attn.hc.alpha_post -> mul_15"): "slope -0.49, no derived exponent",
-        ("width", "delta", "dec.0.attn.hc.base_post -> dec.0.attn.hc.base_post"): "slope -0.00, no derived exponent",
-        ("width", "delta", "dec.0.attn.hc.alpha_res -> mul_17"): "slope -0.50, no derived exponent",
-        ("width", "delta", "dec.0.attn.hc.base_res -> dec.0.attn.hc.base_res"): "slope -0.00, no derived exponent",
-        ("width", "delta", "dec.0.attn.norm.weight -> dec.0.attn.norm.weight"): "slope -0.00, no derived exponent",
-        ("width", "delta", "dec.0.attn.body.wq_a.weight -> dec.0.attn.body.wq_a.weight"):
-            "slope -0.35, no derived exponent",
-        ("width", "delta", "dec.0.attn.body.q_norm.weight -> dec.0.attn.body.q_norm.weight"):
-            "slope -0.00, no derived exponent",
-        ("width", "delta", "dec.0.attn.body.wq_b.weight -> dec.0.attn.body.wq_b.weight"):
-            "slope -0.41, no derived exponent",
-        ("width", "delta", "dec.0.attn.body.wkv.weight -> dec.0.attn.body.wkv.weight"):
-            "slope -0.35, no derived exponent",
-        ("width", "delta", "dec.0.attn.body.kv_norm.weight -> dec.0.attn.body.kv_norm.weight"):
-            "slope +0.00, no derived exponent",
-        ("width", "delta", "dec.0.attn.body.indexer.wq.weight -> dec.0.attn.body.indexer.wq.weight"):
-            "slope -0.42, no derived exponent",
-        ("width", "delta", "dec.0.attn.body.indexer.wk.weight -> dec.0.attn.body.indexer.wk.weight"):
-            "slope -0.02, no derived exponent",
-        ("width", "delta", "dec.0.attn.body.indexer.weights.weight -> dec.0.attn.body.indexer.weights.weight"):
-            "slope -0.35, no derived exponent",
-        ("width", "delta", "dec.0.attn.body.sink -> sink_softmax_1"): "slope -0.00, no derived exponent",
-        ("width", "delta", "dec.0.attn.body.out.wo_a -> dec.0.attn.body.out.wo_a"): "slope -0.24, no derived exponent",
-        ("width", "delta", "dec.0.attn.body.out.wo_b.weight -> dec.0.attn.body.out.wo_b.weight"):
-            "slope -0.28, no derived exponent",
-        ("width", "delta", "dec.0.moe.hc.fn.weight -> dec.0.moe.hc.fn.weight"): "slope -0.33, no derived exponent",
-        ("width", "delta", "dec.0.moe.hc.alpha_pre -> mul_21"): "slope -0.48, no derived exponent",
-        ("width", "delta", "dec.0.moe.hc.base_pre -> dec.0.moe.hc.base_pre"): "slope -0.00, no derived exponent",
-        ("width", "delta", "dec.0.moe.hc.alpha_post -> mul_22"): "slope -0.51, no derived exponent",
-        ("width", "delta", "dec.0.moe.hc.base_post -> dec.0.moe.hc.base_post"): "slope -0.00, no derived exponent",
-        ("width", "delta", "dec.0.moe.hc.alpha_res -> mul_24"): "slope -0.51, no derived exponent",
-        ("width", "delta", "dec.0.moe.hc.base_res -> dec.0.moe.hc.base_res"): "slope -0.00, no derived exponent",
-        ("width", "delta", "dec.0.moe.norm.weight -> dec.0.moe.norm.weight"): "slope -0.00, no derived exponent",
-        ("width", "delta", "dec.0.moe.body.router.weight -> dec.0.moe.body.router.weight"):
-            "slope -0.35, no derived exponent",
-        ("width", "delta", "dec.0.moe.body.w_gate -> dec.0.moe.body.w_gate"): "slope -0.36, no derived exponent",
-        ("width", "delta", "dec.0.moe.body.w_up -> dec.0.moe.body.w_up"): "slope -0.36, no derived exponent",
-        ("width", "delta", "dec.0.moe.body.w_down -> dec.0.moe.body.w_down"): "slope -0.43, no derived exponent",
-        ("width", "delta", "dec.0.moe.body.shared_gate.weight -> dec.0.moe.body.shared_gate.weight"):
-            "slope -0.36, no derived exponent",
-        ("width", "delta", "dec.0.moe.body.shared_up.weight -> dec.0.moe.body.shared_up.weight"):
-            "slope -0.36, no derived exponent",
-        ("width", "delta", "dec.0.moe.body.shared_down.weight -> dec.0.moe.body.shared_down.weight"):
-            "slope -0.42, no derived exponent",
-        ("width", "delta", "collapse.fn.weight -> collapse.fn.weight"): "slope -0.33, no derived exponent",
-        ("width", "delta", "collapse.alpha -> mul_27"): "slope -0.49, no derived exponent",
-        ("width", "delta", "collapse.base -> collapse.base"): "slope -0.00, no derived exponent",
-        ("width", "delta", "norm.weight -> norm.weight"): "slope -0.00, no derived exponent",
-        ("width", "delta", "head.weight -> head.weight"): "slope -0.36, no derived exponent",
+        ('width', 'delta', 'embed.weight -> embed.weight'): 'slope +0.00, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.hc.alpha_pre -> mul'): 'slope -0.06, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.hc.base_pre -> enc.0.attn.hc.base_pre'): 'slope +0.74, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.hc.alpha_post -> mul_1'): 'slope -0.51, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.hc.base_post -> enc.0.attn.hc.base_post'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.hc.alpha_res -> mul_3'): 'slope +nan, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.hc.base_res -> enc.0.attn.hc.base_res'): 'slope -inf, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.norm.weight -> enc.0.attn.norm.weight'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.body.q_norm.weight -> enc.0.attn.body.q_norm.weight'):
+            'slope -0.00, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.body.kv_norm.weight -> enc.0.attn.body.kv_norm.weight'):
+            'slope +0.00, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.body.c_norm.weight -> enc.0.attn.body.c_norm.weight'):
+            'slope -0.00, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.body.sink -> sink_softmax'): 'slope +0.00, no derived exponent',
+        ('width', 'delta', 'enc.0.attn.body.out.wo_a -> enc.0.attn.body.out.wo_a'): 'slope -0.25, no derived exponent',
+        ('width', 'delta', 'enc.0.moe.hc.alpha_pre -> mul_7'): 'slope -0.50, no derived exponent',
+        ('width', 'delta', 'enc.0.moe.hc.base_pre -> enc.0.moe.hc.base_pre'): 'slope +0.00, no derived exponent',
+        ('width', 'delta', 'enc.0.moe.hc.alpha_post -> mul_8'): 'slope -0.51, no derived exponent',
+        ('width', 'delta', 'enc.0.moe.hc.base_post -> enc.0.moe.hc.base_post'): 'slope +0.00, no derived exponent',
+        ('width', 'delta', 'enc.0.moe.hc.alpha_res -> mul_10'): 'slope -0.51, no derived exponent',
+        ('width', 'delta', 'enc.0.moe.hc.base_res -> enc.0.moe.hc.base_res'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'enc.0.moe.norm.weight -> enc.0.moe.norm.weight'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'enc.0.moe.body.w_gate -> enc.0.moe.body.w_gate'): 'slope -0.34, no derived exponent',
+        ('width', 'delta', 'enc.0.moe.body.w_up -> enc.0.moe.body.w_up'): 'slope -0.34, no derived exponent',
+        ('width', 'delta', 'enc.0.moe.body.w_down -> enc.0.moe.body.w_down'): 'slope -0.42, no derived exponent',
+        ('width', 'delta', 'enc_collapse.alpha -> mul_13'): 'slope -0.50, no derived exponent',
+        ('width', 'delta', 'enc_collapse.base -> enc_collapse.base'): 'slope +0.00, no derived exponent',
+        ('width', 'delta', 'enc_norm.weight -> enc_norm.weight'): 'slope +0.00, no derived exponent',
+        ('width', 'delta', 'kv_global_norm.weight -> kv_global_norm.weight'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.attn.hc.alpha_pre -> mul_14'): 'slope -0.50, no derived exponent',
+        ('width', 'delta', 'dec.0.attn.hc.base_pre -> dec.0.attn.hc.base_pre'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.attn.hc.alpha_post -> mul_15'): 'slope -0.49, no derived exponent',
+        ('width', 'delta', 'dec.0.attn.hc.base_post -> dec.0.attn.hc.base_post'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.attn.hc.alpha_res -> mul_17'): 'slope -0.50, no derived exponent',
+        ('width', 'delta', 'dec.0.attn.hc.base_res -> dec.0.attn.hc.base_res'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.attn.norm.weight -> dec.0.attn.norm.weight'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.attn.body.q_norm.weight -> dec.0.attn.body.q_norm.weight'):
+            'slope -0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.attn.body.kv_norm.weight -> dec.0.attn.body.kv_norm.weight'):
+            'slope +0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.attn.body.sink -> sink_softmax_1'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.attn.body.out.wo_a -> dec.0.attn.body.out.wo_a'): 'slope -0.24, no derived exponent',
+        ('width', 'delta', 'dec.0.moe.hc.alpha_pre -> mul_21'): 'slope -0.48, no derived exponent',
+        ('width', 'delta', 'dec.0.moe.hc.base_pre -> dec.0.moe.hc.base_pre'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.moe.hc.alpha_post -> mul_22'): 'slope -0.51, no derived exponent',
+        ('width', 'delta', 'dec.0.moe.hc.base_post -> dec.0.moe.hc.base_post'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.moe.hc.alpha_res -> mul_24'): 'slope -0.51, no derived exponent',
+        ('width', 'delta', 'dec.0.moe.hc.base_res -> dec.0.moe.hc.base_res'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.moe.norm.weight -> dec.0.moe.norm.weight'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'dec.0.moe.body.w_gate -> dec.0.moe.body.w_gate'): 'slope -0.36, no derived exponent',
+        ('width', 'delta', 'dec.0.moe.body.w_up -> dec.0.moe.body.w_up'): 'slope -0.36, no derived exponent',
+        ('width', 'delta', 'dec.0.moe.body.w_down -> dec.0.moe.body.w_down'): 'slope -0.43, no derived exponent',
+        ('width', 'delta', 'collapse.alpha -> mul_27'): 'slope -0.49, no derived exponent',
+        ('width', 'delta', 'collapse.base -> collapse.base'): 'slope -0.00, no derived exponent',
+        ('width', 'delta', 'norm.weight -> norm.weight'): 'slope -0.00, no derived exponent',
+    }),
+    ("deepseek_v41", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, {
+        ('width', 'finite law', 'enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight'):
+            "slope -0.33 se 0.010 against the law's -0.28: underpowered, needs ~10 seeds",
     }),
 )
 
