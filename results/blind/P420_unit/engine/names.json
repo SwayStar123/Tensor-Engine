@@ -1,0 +1,14 @@
+{
+ "wte.weight": "wte.weight",
+ "wpe.weight": "wpe.weight",
+ "blocks.0.ln_1.weight": "blocks.0.ln_1.weight",
+ "blocks.0.attn.q.weight": "blocks.0.attn.q.weight",
+ "blocks.0.attn.k.weight": "blocks.0.attn.k.weight",
+ "blocks.0.attn.v.weight": "blocks.0.attn.v.weight",
+ "blocks.0.attn.o.weight": "blocks.0.attn.o.weight",
+ "blocks.0.ln_2.weight": "blocks.0.ln_2.weight",
+ "blocks.0.mlp.fc1.weight": "blocks.0.mlp.fc1.weight",
+ "blocks.0.mlp.fc2.weight": "blocks.0.mlp.fc2.weight",
+ "ln_f.weight": "ln_f.weight",
+ "head.weight": "head.weight"
+}

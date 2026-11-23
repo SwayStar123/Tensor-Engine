@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/P420_ngpt/engine_case.py", line 49, in probe_lerp
+    traced = trace(lambda width, depth: variant_lerp.Model(width=width, depth=depth), example, None, {"idx": "BT"},
+                   axes=AXES)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1245, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3372, in run
+    self.find_stream_inputs(nodes[0])
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 3264, in find_stream_inputs
+    raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
+tensor_engine.errors.FrontendError: no residual add found in stacks ['blocks']

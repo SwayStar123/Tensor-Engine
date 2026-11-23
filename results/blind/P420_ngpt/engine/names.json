@@ -1,0 +1,15 @@
+{
+ "embed.weight": "embed",
+ "head.weight": "unembed",
+ "s_z": "logit_scale",
+ "blocks.0.q.weight": "W_q",
+ "blocks.0.k.weight": "W_k",
+ "blocks.0.v.weight": "W_v",
+ "blocks.0.o.weight": "W_o",
+ "blocks.0.s_q": "q_norm",
+ "blocks.0.s_k": "k_norm",
+ "blocks.0.alpha_attn": "step_attn",
+ "blocks.0.up.weight": "W_up",
+ "blocks.0.down.weight": "W_down",
+ "blocks.0.alpha_mlp": "step_mlp"
+}

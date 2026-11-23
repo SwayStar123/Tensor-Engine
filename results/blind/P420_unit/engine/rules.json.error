@@ -1,0 +1,1 @@
+ValueError("rules do not match the derivation and rendering options: ['blocks.0.attn.k.weight', 'blocks.0.attn.o.weight', 'blocks.0.attn.q.weight', 'blocks.0.attn.v.weight', 'blocks.0.ln_1.weight', 'blocks.0.ln_2.weight', 'blocks.0.mlp.fc1.weight', 'blocks.0.mlp.fc2.weight', 'head.weight', 'ln_f.weight', 'wpe.weight', 'wte.weight']")

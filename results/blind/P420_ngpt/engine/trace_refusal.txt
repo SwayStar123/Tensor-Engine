@@ -1,0 +1,58 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/P420_ngpt/engine_case.py", line 66, in freeze
+    derivation = derive_for(traced.graph, OPT)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 2975, in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3275, in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3847, in _derive_stepped
+    derivation = _derive(graph, assumptions, init_independent_of, init)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4056, in _derive
+    return held(False)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4048, in held
+    return _derived_propagation(
+        assumptions, step, start,
+        final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
+                                     hold_inits),
+        floated=None if hold_inits else lambda d: d.floated_inits, implied=implied)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6270, in _derived_propagation
+    starts = [s for s in (nothing_built(step), start) if s is not None]
+                          ~~~~~~~~~~~~~^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6149, in nothing_built
+    whole, _ = solved(step, Propagation())
+               ~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 6139, in solved
+    result = step(assumed[id(current)][1])
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4041, in step
+    _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4271, in _derive_with
+    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+                        pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4842, in _solve
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+                             pinned_factors, hold_inits, every_level, unproved, builds)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 5052, in _solve_rows
+    derivation = settle()
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4983, in settle
+    derivation = solved()
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4992, in solved
+    for v, x in attempt(axis).items():
+                ~~~~~~~^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 4962, in attempt
+    return _solve_axis(rows, variables, order, axis, pins(axis), requested(axis))
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 2389, in _solve_axis
+    solution = _solve_axis_unlogged(rows, variables, order, axis, pinned, desiderata)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 2482, in _solve_axis_unlogged
+    raise failure
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 2466, in _solve_axis_unlogged
+    outcome = run()
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 2413, in run
+    result = _enforce(rows, variables, order, axis, pinned, desiderata)
+  File "/home/user/Tensor-Engine/tensor_engine/desiderata.py", line 199, in enforce
+    return split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES])
+  File "/home/user/Tensor-Engine/tensor_engine/desiderata.py", line 254, in split
+    raise infeasible() from None
+tensor_engine.solve.Infeasible: [depth] no stable parameterization exists: every case of the stability and desiderata constraints is infeasible; conflicting rows: term of F[rms_norm_3]; term of F[sub]; term of F[mul_6]; branches of add summed over depth stay within the stream's scale at init, under the pinned values of sigma[blocks.0.alpha_attn]

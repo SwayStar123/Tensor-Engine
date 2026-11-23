@@ -1,0 +1,14 @@
+param                      shape      multiplier  init std       lr        eps            wd        1-beta1  1-beta2
+-------------------------  ---------  ----------  -------------  --------  -------------  --------  -------  -------
+tok_emb.weight             n32 x f64  1           1              n^(1/2)   n^(-1/2)       n^(-1/2)  1        1
+blocks.0.attn_norm.weight  n32        1           1              1         L^-1 n^-1      1         1        1
+blocks.0.attn.q.weight     n32 x n32  1           n^(-3/4)       n^(-1/4)  L^-1 n^(-1/4)  n^(1/4)   1        1
+blocks.0.attn.k.weight     n32 x n32  1           n^(-3/4)       n^(-1/4)  L^-1 n^(-1/4)  n^(1/4)   1        1
+blocks.0.attn.v.weight     n32 x n32  1           n^(-1/2)       1         L^-1           1         1        1
+blocks.0.attn.o.weight     n32 x n32  1           L^-1 n^(-1/2)  L^-1      1              L         1        1
+blocks.0.mlp_norm.weight   n32        1           1              1         L^-1 n^-1      1         1        1
+blocks.0.mlp.gate.weight   n85 x n32  1           n^(-1/2)       1         L^-1           1         1        1
+blocks.0.mlp.up.weight     n85 x n32  1           n^(-1/2)       1         L^-1           1         1        1
+blocks.0.mlp.down.weight   n32 x n85  1           L^-1 n^(-1/2)  L^-1      1              L         1        1
+final_norm.weight          n32        1           1              1         n^-1           1         1        1
+lm_head.weight             f64 x n32  1           n^-1           n^(-1/2)  n^(1/2)        n^(1/2)   1        1

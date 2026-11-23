@@ -1,0 +1,28 @@
+param                                    shape       multiplier  init std       lr         eps                wd       1-beta1  1-beta2
+---------------------------------------  ----------  ----------  -------------  ---------  -----------------  -------  -------  -------
+shared.weight                            n32 x f32   1           1              1          n^-1               1        1        1
+encoder.blocks.0.attn_norm.weight        n32         1           1              1          L^(-3/2) n^-1      1        1        1
+encoder.blocks.0.attn.q.weight           n32 x n32   1           n^-1           n^(-3/2)   L^(-3/2) n^-1      n^(3/2)  1        1
+encoder.blocks.0.attn.k.weight           n32 x n32   1           n^-1           n^(-3/2)   L^(-3/2) n^-1      n^(3/2)  1        1
+encoder.blocks.0.attn.v.weight           n32 x n32   1           n^(-1/2)       n^-1       L^(-3/2) n^-1      n        1        1
+encoder.relative_attention_bias.weight   f8 x f2     1           1              1          L^(-3/2) n^(-1/2)  1        1        1
+encoder.blocks.0.attn.o.weight           n32 x n32   1           L^-1 n^(-1/2)  L^-1 n^-1  L^(-1/2) n^-1      L n      1        1
+encoder.blocks.0.ff_norm.weight          n32         1           1              1          L^(-3/2) n^-1      1        1        1
+encoder.blocks.0.ff.wi.weight            n128 x n32  1           n^(-1/2)       n^-1       L^(-3/2) n^-1      n        1        1
+encoder.blocks.0.ff.wo.weight            n32 x n128  1           L^-1 n^(-1/2)  L^-1 n^-1  L^(-1/2) n^-1      L n      1        1
+encoder.final_norm.weight                n32         1           1              1          L^(-1/2) n^-1      1        1        1
+decoder.blocks.0.self_attn_norm.weight   n32         1           1              1          L^-1 n^-1          1        1        1
+decoder.blocks.0.self_attn.q.weight      n32 x n32   1           n^-1           n^(-3/2)   L^-1 n^-1          n^(3/2)  1        1
+decoder.blocks.0.self_attn.k.weight      n32 x n32   1           n^-1           n^(-3/2)   L^-1 n^-1          n^(3/2)  1        1
+decoder.blocks.0.self_attn.v.weight      n32 x n32   1           n^(-1/2)       n^-1       L^-1 n^-1          n        1        1
+decoder.relative_attention_bias.weight   f8 x f2     1           1              1          L^-1 n^(-1/2)      1        1        1
+decoder.blocks.0.self_attn.o.weight      n32 x n32   1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1               L n      1        1
+decoder.blocks.0.cross_attn_norm.weight  n32         1           1              1          L^-1 n^(-3/2)      1        1        1
+decoder.blocks.0.cross_attn.q.weight     n32 x n32   1           n^(-1/2)       n^-1       L^-1 n^(-3/2)      n        1        1
+decoder.blocks.0.cross_attn.k.weight     n32 x n32   1           n^(-3/2)       n^-2       L^-1 n^(-1/2)      n^2      1        1
+decoder.blocks.0.cross_attn.v.weight     n32 x n32   1           n^(-1/2)       n^-1       L^-1 n^-1          n        1        1
+decoder.blocks.0.cross_attn.o.weight     n32 x n32   1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1               L n      1        1
+decoder.blocks.0.ff_norm.weight          n32         1           1              1          L^-1 n^-1          1        1        1
+decoder.blocks.0.ff.wi.weight            n128 x n32  1           n^(-1/2)       n^-1       L^-1 n^-1          n        1        1
+decoder.blocks.0.ff.wo.weight            n32 x n128  1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1               L n      1        1
+decoder.final_norm.weight                n32         1           n^(-1/2)       n^(-1/2)   n^(-1/2)           n^(1/2)  1        1

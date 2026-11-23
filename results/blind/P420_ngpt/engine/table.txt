@@ -1,0 +1,15 @@
+param        shape                       multiplier  init std  lr    eps            wd  1-beta1  1-beta2
+-----------  --------------------------  ----------  --------  ----  -------------  --  -------  -------
+embed        d_model x vocab             1           1         1     n^-1           -   1        1
+W_q          heads x head_dim x d_model  1           n^(-1/2)  n^-1  L^-1 n^(-3/2)  -   1        1
+W_k          heads x head_dim x d_model  1           n^(-1/2)  n^-1  L^-1 n^(-3/2)  -   1        1
+W_v          heads x head_dim x d_model  1           n^(-1/2)  n^-1  L^-1 n^-1      -   1        1
+q_norm       head_dim                    1           1         1     L^-1 n^(-3/2)  1   1        1
+k_norm       head_dim                    1           1         1     L^-1 n^(-3/2)  1   1        1
+W_o          d_model x d_model           1           n^(-1/2)  n^-1  L^-1 n^-1      -   1        1
+step_attn    d_model                     1           L^-1      L^-1  n^-1           L   1        1
+W_up         d_ff x d_model              1           n^(-1/2)  n^-1  L^-1 n^-1      -   1        1
+W_down       d_model x d_ff              1           n^(-1/2)  n^-1  L^-1 n^-1      -   1        1
+step_mlp     d_model                     1           L^-1      L^-1  n^-1           L   1        1
+unembed      vocab x d_model             1           n^-1      n^-1  1              -   1        1
+logit_scale  vocab                       1           1         1     n^(-1/2)       1   1        1

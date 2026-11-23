@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/P420_pipeline/freeze.py", line 23, in <module>
+    frozen = module.freeze()
+  File "/home/user/Tensor-Engine/results/blind/P420_mamba/engine_case.py", line 69, in freeze
+    raise RuntimeError("model.py refused; see probe.txt")
+RuntimeError: model.py refused; see probe.txt

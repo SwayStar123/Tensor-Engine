@@ -1,0 +1,138 @@
+== scale {'width': 32, 'depth': 1}
+wte.weight                   knob m_wte                  exponent 1                rule 1  unit 1.0  total 1.0
+wpe.weight                   knob m_wpe                  exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.ln_1.weight         knob blocks.0.m_ln_1        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.attn.q.weight       knob blocks.0.attn.m_q      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.attn.k.weight       knob blocks.0.attn.m_k      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.attn.v.weight       knob blocks.0.attn.m_v      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.attn.o.weight       knob blocks.0.attn.m_o      exponent L^-1 n^(-1/2)    rule 1  unit 0.3148161675526152  total 0.3148161675526152
+blocks.0.ln_2.weight         knob blocks.0.m_ln_2        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.mlp.fc1.weight      knob blocks.0.mlp.m_fc1     exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.mlp.fc2.weight      knob blocks.0.mlp.m_fc2     exponent L^-1 n^(-1/2)    rule 1  unit 0.1355462476112425  total 0.1355462476112425
+ln_f.weight                  knob m_ln_f                 exponent 1                rule 1  unit 1.0  total 1.0
+head.weight                  knob m_head                 exponent n^-1             rule 1  unit 0.17677669529663687  total 0.17677669529663687
+logits: model.py(knobs = base x ratio^exponent) vs engine-executed: max rel gap 6.07e-07; knob ratio total/predicted per param: 
+== scale {'width': 64, 'depth': 1}
+wte.weight                   knob m_wte                  exponent 1                rule 1  unit 1.0  total 1.0
+wpe.weight                   knob m_wpe                  exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.ln_1.weight         knob blocks.0.m_ln_1        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.attn.q.weight       knob blocks.0.attn.m_q      exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.0.attn.k.weight       knob blocks.0.attn.m_k      exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.0.attn.v.weight       knob blocks.0.attn.m_v      exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.0.attn.o.weight       knob blocks.0.attn.m_o      exponent L^-1 n^(-1/2)    rule 0.707107  unit 0.3148161675526152  total 0.2226086469036146
+blocks.0.ln_2.weight         knob blocks.0.m_ln_2        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.mlp.fc1.weight      knob blocks.0.mlp.m_fc1     exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.0.mlp.fc2.weight      knob blocks.0.mlp.m_fc2     exponent L^-1 n^(-1/2)    rule 0.707107  unit 0.1355462476112425  total 0.09584567085030045
+ln_f.weight                  knob m_ln_f                 exponent 1                rule 1  unit 1.0  total 1.0
+head.weight                  knob m_head                 exponent n^-1             rule 0.5  unit 0.17677669529663687  total 0.08838834764831843
+logits: model.py(knobs = base x ratio^exponent) vs engine-executed: max rel gap 3.35e-07; knob ratio total/predicted per param: 
+== scale {'width': 128, 'depth': 1}
+wte.weight                   knob m_wte                  exponent 1                rule 1  unit 1.0  total 1.0
+wpe.weight                   knob m_wpe                  exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.ln_1.weight         knob blocks.0.m_ln_1        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.attn.q.weight       knob blocks.0.attn.m_q      exponent n^(-1/2)         rule 0.5  unit 0.17677669529663687  total 0.08838834764831843
+blocks.0.attn.k.weight       knob blocks.0.attn.m_k      exponent n^(-1/2)         rule 0.5  unit 0.17677669529663687  total 0.08838834764831843
+blocks.0.attn.v.weight       knob blocks.0.attn.m_v      exponent n^(-1/2)         rule 0.5  unit 0.17677669529663687  total 0.08838834764831843
+blocks.0.attn.o.weight       knob blocks.0.attn.m_o      exponent L^-1 n^(-1/2)    rule 0.5  unit 0.3148161675526152  total 0.1574080837763076
+blocks.0.ln_2.weight         knob blocks.0.m_ln_2        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.mlp.fc1.weight      knob blocks.0.mlp.m_fc1     exponent n^(-1/2)         rule 0.5  unit 0.17677669529663687  total 0.08838834764831843
+blocks.0.mlp.fc2.weight      knob blocks.0.mlp.m_fc2     exponent L^-1 n^(-1/2)    rule 0.5  unit 0.1355462476112425  total 0.06777312380562125
+ln_f.weight                  knob m_ln_f                 exponent 1                rule 1  unit 1.0  total 1.0
+head.weight                  knob m_head                 exponent n^-1             rule 0.25  unit 0.17677669529663687  total 0.044194173824159216
+logits: model.py(knobs = base x ratio^exponent) vs engine-executed: max rel gap 5.32e-07; knob ratio total/predicted per param: 
+== scale {'width': 32, 'depth': 2}
+wte.weight                   knob m_wte                  exponent 1                rule 1  unit 1.0  total 1.0
+wpe.weight                   knob m_wpe                  exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.ln_1.weight         knob blocks.0.m_ln_1        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.attn.q.weight       knob blocks.0.attn.m_q      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.attn.k.weight       knob blocks.0.attn.m_k      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.attn.v.weight       knob blocks.0.attn.m_v      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.attn.o.weight       knob blocks.0.attn.m_o      exponent L^-1 n^(-1/2)    rule 0.5  unit 0.3148161675526152  total 0.1574080837763076
+blocks.0.ln_2.weight         knob blocks.0.m_ln_2        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.mlp.fc1.weight      knob blocks.0.mlp.m_fc1     exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.mlp.fc2.weight      knob blocks.0.mlp.m_fc2     exponent L^-1 n^(-1/2)    rule 0.5  unit 0.13554625622643263  total 0.06777312811321631
+blocks.1.ln_1.weight         knob blocks.1.m_ln_1        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.1.attn.q.weight       knob blocks.1.attn.m_q      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.1.attn.k.weight       knob blocks.1.attn.m_k      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.1.attn.v.weight       knob blocks.1.attn.m_v      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.1.attn.o.weight       knob blocks.1.attn.m_o      exponent L^-1 n^(-1/2)    rule 0.5  unit 0.2959481974223387  total 0.14797409871116934
+blocks.1.ln_2.weight         knob blocks.1.m_ln_2        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.1.mlp.fc1.weight      knob blocks.1.mlp.m_fc1     exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.1.mlp.fc2.weight      knob blocks.1.mlp.m_fc2     exponent L^-1 n^(-1/2)    rule 0.5  unit 0.13554624996083983  total 0.06777312498041992
+ln_f.weight                  knob m_ln_f                 exponent 1                rule 1  unit 1.0  total 1.0
+head.weight                  knob m_head                 exponent n^-1             rule 1  unit 0.17677669529663687  total 0.17677669529663687
+logits: model.py(knobs = base x ratio^exponent) vs engine-executed: max rel gap 0.0229; knob ratio total/predicted per param: blocks.0.mlp.fc2.weight=1, blocks.1.attn.o.weight=0.940067, blocks.1.mlp.fc2.weight=1
+== scale {'width': 32, 'depth': 4}
+wte.weight                   knob m_wte                  exponent 1                rule 1  unit 1.0  total 1.0
+wpe.weight                   knob m_wpe                  exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.ln_1.weight         knob blocks.0.m_ln_1        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.attn.q.weight       knob blocks.0.attn.m_q      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.attn.k.weight       knob blocks.0.attn.m_k      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.attn.v.weight       knob blocks.0.attn.m_v      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.attn.o.weight       knob blocks.0.attn.m_o      exponent L^-1 n^(-1/2)    rule 0.25  unit 0.3148161675526152  total 0.0787040418881538
+blocks.0.ln_2.weight         knob blocks.0.m_ln_2        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.mlp.fc1.weight      knob blocks.0.mlp.m_fc1     exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.0.mlp.fc2.weight      knob blocks.0.mlp.m_fc2     exponent L^-1 n^(-1/2)    rule 0.25  unit 0.13554625935922895  total 0.03388656483980724
+blocks.1.ln_1.weight         knob blocks.1.m_ln_1        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.1.attn.q.weight       knob blocks.1.attn.m_q      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.1.attn.k.weight       knob blocks.1.attn.m_k      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.1.attn.v.weight       knob blocks.1.attn.m_v      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.1.attn.o.weight       knob blocks.1.attn.m_o      exponent L^-1 n^(-1/2)    rule 0.25  unit 0.30907861720715774  total 0.07726965430178943
+blocks.1.ln_2.weight         knob blocks.1.m_ln_2        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.1.mlp.fc1.weight      knob blocks.1.mlp.m_fc1     exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.1.mlp.fc2.weight      knob blocks.1.mlp.m_fc2     exponent L^-1 n^(-1/2)    rule 0.25  unit 0.13554625721102573  total 0.03388656430275643
+blocks.2.ln_1.weight         knob blocks.2.m_ln_1        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.2.attn.q.weight       knob blocks.2.attn.m_q      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.2.attn.k.weight       knob blocks.2.attn.m_k      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.2.attn.v.weight       knob blocks.2.attn.m_v      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.2.attn.o.weight       knob blocks.2.attn.m_o      exponent L^-1 n^(-1/2)    rule 0.25  unit 0.30382181331009844  total 0.07595545332752461
+blocks.2.ln_2.weight         knob blocks.2.m_ln_2        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.2.mlp.fc1.weight      knob blocks.2.mlp.m_fc1     exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.2.mlp.fc2.weight      knob blocks.2.mlp.m_fc2     exponent L^-1 n^(-1/2)    rule 0.25  unit 0.13554625529506076  total 0.03388656382376519
+blocks.3.ln_1.weight         knob blocks.3.m_ln_1        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.3.attn.q.weight       knob blocks.3.attn.m_q      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.3.attn.k.weight       knob blocks.3.attn.m_k      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.3.attn.v.weight       knob blocks.3.attn.m_v      exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.3.attn.o.weight       knob blocks.3.attn.m_o      exponent L^-1 n^(-1/2)    rule 0.25  unit 0.2990090206954304  total 0.0747522551738576
+blocks.3.ln_2.weight         knob blocks.3.m_ln_2        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.3.mlp.fc1.weight      knob blocks.3.mlp.m_fc1     exponent n^(-1/2)         rule 1  unit 0.17677669529663687  total 0.17677669529663687
+blocks.3.mlp.fc2.weight      knob blocks.3.mlp.m_fc2     exponent L^-1 n^(-1/2)    rule 0.25  unit 0.13554625357560496  total 0.03388656339390124
+ln_f.weight                  knob m_ln_f                 exponent 1                rule 1  unit 1.0  total 1.0
+head.weight                  knob m_head                 exponent n^-1             rule 1  unit 0.17677669529663687  total 0.17677669529663687
+logits: model.py(knobs = base x ratio^exponent) vs engine-executed: max rel gap 0.0148; knob ratio total/predicted per param: blocks.0.mlp.fc2.weight=1, blocks.1.attn.o.weight=0.981775, blocks.1.mlp.fc2.weight=1, blocks.2.attn.o.weight=0.965077, blocks.2.mlp.fc2.weight=1, blocks.3.attn.o.weight=0.949789, blocks.3.mlp.fc2.weight=1
+== scale {'width': 64, 'depth': 2}
+wte.weight                   knob m_wte                  exponent 1                rule 1  unit 1.0  total 1.0
+wpe.weight                   knob m_wpe                  exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.ln_1.weight         knob blocks.0.m_ln_1        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.attn.q.weight       knob blocks.0.attn.m_q      exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.0.attn.k.weight       knob blocks.0.attn.m_k      exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.0.attn.v.weight       knob blocks.0.attn.m_v      exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.0.attn.o.weight       knob blocks.0.attn.m_o      exponent L^-1 n^(-1/2)    rule 0.353553  unit 0.3148161675526152  total 0.1113043234518073
+blocks.0.ln_2.weight         knob blocks.0.m_ln_2        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.0.mlp.fc1.weight      knob blocks.0.mlp.m_fc1     exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.0.mlp.fc2.weight      knob blocks.0.mlp.m_fc2     exponent L^-1 n^(-1/2)    rule 0.353553  unit 0.13554625622643263  total 0.04792283847107991
+blocks.1.ln_1.weight         knob blocks.1.m_ln_1        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.1.attn.q.weight       knob blocks.1.attn.m_q      exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.1.attn.k.weight       knob blocks.1.attn.m_k      exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.1.attn.v.weight       knob blocks.1.attn.m_v      exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.1.attn.o.weight       knob blocks.1.attn.m_o      exponent L^-1 n^(-1/2)    rule 0.353553  unit 0.29594819742233863  total 0.10463348863863539
+blocks.1.ln_2.weight         knob blocks.1.m_ln_2        exponent 1                rule 1  unit 1.0  total 1.0
+blocks.1.mlp.fc1.weight      knob blocks.1.mlp.m_fc1     exponent n^(-1/2)         rule 0.707107  unit 0.17677669529663687  total 0.125
+blocks.1.mlp.fc2.weight      knob blocks.1.mlp.m_fc2     exponent L^-1 n^(-1/2)    rule 0.353553  unit 0.13554624996083983  total 0.047922836255858324
+ln_f.weight                  knob m_ln_f                 exponent 1                rule 1  unit 1.0  total 1.0
+head.weight                  knob m_head                 exponent n^-1             rule 0.5  unit 0.17677669529663687  total 0.08838834764831843
+logits: model.py(knobs = base x ratio^exponent) vs engine-executed: max rel gap 0.0214; knob ratio total/predicted per param: blocks.0.mlp.fc2.weight=1, blocks.1.attn.o.weight=0.940067, blocks.1.mlp.fc2.weight=1
+== model.py's written base knobs against the engine's base multipliers
+wte.weight                   written 1.0 engine 1.0
+wpe.weight                   written 1.0 engine 1.0
+blocks.0.ln_1.weight         written 1.0 engine 1.0
+blocks.0.attn.q.weight       written 1.0 engine 0.17677669529663687
+blocks.0.attn.k.weight       written 1.0 engine 0.17677669529663687
+blocks.0.attn.v.weight       written 1.0 engine 0.17677669529663687
+blocks.0.attn.o.weight       written 1.0 engine 0.3148161675526152
+blocks.0.ln_2.weight         written 1.0 engine 1.0
+blocks.0.mlp.fc1.weight      written 1.0 engine 0.17677669529663687
+blocks.0.mlp.fc2.weight      written 1.0 engine 0.1355462476112425
+ln_f.weight                  written 1.0 engine 1.0
+head.weight                  written 1.0 engine 0.17677669529663687
+init plan at base: [('wte.weight', 'normal', 1.0), ('wpe.weight', 'normal', 1.0), ('blocks.0.ln_1.weight', 'const', 1.0), ('blocks.0.attn.q.weight', 'normal', 1.0), ('blocks.0.attn.k.weight', 'normal', 1.0), ('blocks.0.attn.v.weight', 'normal', 1.0), ('blocks.0.attn.o.weight', 'normal', 1.0), ('blocks.0.ln_2.weight', 'const', 1.0), ('blocks.0.mlp.fc1.weight', 'normal', 1.0), ('blocks.0.mlp.fc2.weight', 'normal', 1.0), ('ln_f.weight', 'const', 1.0), ('head.weight', 'normal', 1.0)]
