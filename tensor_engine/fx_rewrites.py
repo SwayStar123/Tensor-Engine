@@ -114,8 +114,9 @@ def narrows_as_slices(gm: fx.GraphModule) -> fx.GraphModule:
         with gm.graph.inserting_before(node):
             if isinstance(start, int) and isinstance(length, int):
                 stop = None if start < 0 and start + length == 0 else start + length    # x[-k:0] would be empty
-            elif isinstance(start, int) and start < 0:
-                raise FrontendError(f"{node.name}: torch.narrow with a negative start and a traced length")
+            elif not isinstance(start, int) or start < 0:     # a negative start would need a None stop
+                raise FrontendError(f"{node.name}: torch.narrow with a traced length needs a literal start of 0 or "
+                                    "more")
             else:
                 stop = gm.graph.call_function(operator.add, (start, length))
             index = (*[slice(None)] * dim, slice(start, stop)) if dim >= 0 else \

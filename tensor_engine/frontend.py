@@ -1237,6 +1237,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             record = _record(gm, inputs)
         if _canonical_rms_norms(gm, record):
             record = _record(gm, inputs)
+        if _concat_pieces(gm, record):
+            record = _record(gm, inputs)
         records.append(record)
         exact_records.append(_exact_record(gm, inputs))
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
@@ -2215,6 +2217,66 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
                     gm.graph.erase_node(dead)
             rewritten = True
             break
+    if rewritten:
+        gm.recompile()
+    return rewritten
+
+
+def _piece_range(piece, record) -> tuple[fx.Node, int, int] | None:
+    """(the concat, start, stop) when ``piece`` selects a contiguous range of a ``torch.cat``'s concatenated axis and
+    the whole of its other axes: a slice of it, or one output of its split / chunk / tensor_split."""
+    if op_key(piece) != "getitem" or len(piece.args) != 2:
+        return None
+    container, index = piece.args
+    if isinstance(container, fx.Node) and op_key(container) in ("split", "chunk", "tensor_split") \
+            and isinstance(index, int):
+        source, dim = container.args[0], node_argument(container, "dim", 2, 0)
+        if not (isinstance(source, fx.Node) and op_key(source) == "cat") or not isinstance(dim, int):
+            return None
+        rank = record[source.name].ndim
+        outs = record[container.name]
+        if dim % rank != node_argument(source, "dim", 1, 0) % rank:
+            return None
+        start = sum(out.shape[dim] for out in outs[:index])
+        return source, start, start + outs[index].shape[dim]
+    if not (isinstance(container, fx.Node) and op_key(container) == "cat"):
+        return None
+    rank = record[container.name].ndim
+    items = index if isinstance(index, tuple) else (index,)
+    if items[:1] == (Ellipsis,):
+        items = (slice(None),) * (rank - len(items) + 1) + items[1:]
+    if len(items) > rank or not all(isinstance(item, slice) and item.step in (None, 1) for item in items):
+        return None
+    dim = node_argument(container, "dim", 1, 0) % rank
+    if any(item != slice(None) for k, item in enumerate(items) if k != dim) or len(items) <= dim:
+        return None
+    start, stop, _ = items[dim].indices(record[container.name].shape[dim])
+    return container, start, stop
+
+
+def _concat_pieces(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite a piece of ``torch.cat(xs, dim)`` that is exactly one ``x`` (`_piece_range`) to that ``x``, e.g. q, k, v
+    split back out of their projections' concat. Returns whether it rewrote."""
+    rewritten = False
+    for piece in list(gm.graph.nodes):
+        found = _piece_range(piece, record)
+        if found is None:
+            continue
+        cat, start, stop = found
+        dim = node_argument(cat, "dim", 1, 0) % record[cat.name].ndim
+        offset = 0
+        for x in node_argument(cat, "tensors", 0):
+            extent = record[x.name].shape[dim] if isinstance(x, fx.Node) else None
+            if extent is None:
+                break
+            if (offset, offset + extent) == (start, stop):
+                piece.replace_all_uses_with(x)
+                for dead in dict.fromkeys((piece, piece.args[0], cat)):
+                    if not dead.users:
+                        gm.graph.erase_node(dead)
+                rewritten = True
+                break
+            offset += extent
     if rewritten:
         gm.recompile()
     return rewritten

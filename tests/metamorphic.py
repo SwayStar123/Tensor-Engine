@@ -21,7 +21,10 @@ from torch.fx.graph_module import _forward_from_src
 from torch.fx.passes.shape_prop import ShapeProp
 
 from tensor_engine import MultiplierFree, UnitInit, derive_for, parameterize, trace
-from tensor_engine.frontend import _leaf_functions
+from tensor_engine.exponents import ONE, Mono
+from tensor_engine.frontend import FX_TRACE_ERRORS, _leaf_functions
+from tensor_engine.parameterization import Status
+from tensor_engine.rescaling import Rescalings, moved_rule
 
 SOURCES = "_metamorphic_sources"     # attribute of a created parameter: the original parameters it holds rows of
 COMPARED = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2", "status",
@@ -200,7 +203,7 @@ def _graphs(model: nn.Module, inputs: tuple) -> dict[str, fx.GraphModule] | None
             continue
         try:
             graph = _ChildrenAsCalls().trace(m, concrete_args=dict.fromkeys(nones[m]))
-        except Exception:   # noqa: BLE001  (a forward plain fx cannot trace: this rewrite does not apply)
+        except FX_TRACE_ERRORS:     # a forward plain fx cannot trace: this rewrite does not apply
             return None
         graphs[path] = fx.GraphModule(m, graph)
         object.__setattr__(graphs[path], "metamorphic_module", m)
@@ -628,26 +631,34 @@ def _in_every_build(case: Case, rewrite: Planned) -> set:
     return found
 
 
-def _coefficients(rule, tied: bool = False) -> tuple[str, ...]:
-    """The compared fields; ``tied``: without eps, which a fused parameter sizes at its smallest slice's gradient
-    under its one rule (`parts.row_block_steps`), not at any slice's own."""
-    return tuple(str(getattr(rule, field)) for field in COMPARED if not (tied and field == "eps"))
+SCALES = ("multiplier", "init_std", "lr", "eps", "weight_decay")     # what a gauge move changes (`moved_rule`)
+
+
+def _shift(fine, coarse):
+    """The init std's move from ``coarse`` to ``fine`` (ONE where either has none to read it from)."""
+    if not all(isinstance(rule.init_std, Mono) for rule in (fine, coarse)):
+        return ONE
+    return fine.init_std - coarse.init_std
 
 
 @dataclass(frozen=True)
 class Comparison:
-    """The rules' ``mismatches`` across a rewrite. ``tied``: parameters fused on one side whose slices' rules differ on
-    the other: one rule must serve every slice, so it must be one slice's (a ``fused`` mismatch otherwise), and the
-    rest of the network may adapt to the tie: its other differences are ``adapted``, not mismatches."""
+    """The rules' ``mismatches`` across a rewrite. ``tied``: the coarse side's parameters whose fine images' rules
+    differ (one rule must serve their slices: its eps sits at the smallest slice's gradient, `parts.row_block_steps`,
+    so eps is not compared there, nor a slice no gradient reaches beyond its init); ``moved``: the fine side's parameters moved by an exact rescaling of the loss
+    (`rescaling.Rescalings.exact`), each rule compared as its counterpart's moved by it (`rescaling.moved_rule`)."""
     mismatches: tuple[Mismatch, ...]
     tied: tuple[str, ...] = ()
-    adapted: tuple[Mismatch, ...] = ()
+    moved: tuple[str, ...] = ()
 
 
 def compare(case: Case, name: str, reference=None) -> Comparison | None:
-    """The rules of ``case`` against those of its ``name`` rewrite, each rendered by the same gauges (so a difference
-    is never a gauge's), parameter by parameter through `sources` (None: the rewrite does not apply). Roles are
-    compared between one-to-one parameters: a fused one's role is every slice's."""
+    """The rules of ``case`` against those of its ``name`` rewrite parameter by parameter through `sources` (None: the
+    rewrite does not apply), each rendered by the same gauges, differences up to the loss's exact rescalings: the
+    coarser side's rules (a fused parameter's serving each slice) are mapped onto the finer side's parameters and moved
+    by the init std's shifts there when those form an exact rescaling of the finer graph; under another gauge than
+    `MultiplierFree` a moved parameter's scales are not compared (`moved_rule` renders the multiplier-free one). Roles
+    are compared between one-to-one parameters."""
     rewrite = copy.copy(REWRITES[name])
     if isinstance(rewrite, Planned):
         rewrite.only = _in_every_build(case, rewrite)
@@ -658,41 +669,53 @@ def compare(case: Case, name: str, reference=None) -> Comparison | None:
     free = _moved(case.free, paths, rewritten)
     if free is not None and not set(free) <= {path for path, _ in rewritten.named_modules()}:
         return None     # the rewrite removed a module the user declared free
-    traced, _, rules = reference or rules_of(case, case.build)
+    traced, derivation, rules = reference or rules_of(case, case.build)
     try:
-        new_traced, _, new_rules = rules_of(replace(case, free=free), _rewritten_build(case, rewrite))
+        new_traced, new_derivation, new_rules = rules_of(replace(case, free=free), _rewritten_build(case, rewrite))
     except _NotApplicable:
         return None
     every = [(new_traced.engine_name(new), traced.engine_name(old))
              for new, origin in sources(names, rewritten).items() for old in origin]
-    mismatches, tied = [], []
+    plain = MultiplierFree().name
+    mismatches = []
     for gauge, table in new_rules.items():
-        edges = [(new, old) for new, old in every if new in table and old in rules[gauge]]
-        mismatches += [Mismatch(new, old, gauge, "presence", "a rule" if new in table else "none",
-                                "a rule" if old in rules[gauge] else "none")
+        mismatches += [Mismatch(new, old, gauge, "presence", "a rule" if old in rules[gauge] else "none",
+                                "a rule" if new in table else "none")
                        for new, old in every if (new in table) != (old in rules[gauge])]
         mismatches += [Mismatch("", old, gauge, "presence", "a rule", "no parameter")
                        for old in set(rules[gauge]) - {o for _, o in every}]
-        parts = {old: {n for n, o in edges if o == old} for _, old in edges}
-        whole = {new: {o for n, o in edges if n == new} for new, _ in edges}
-        for new, old in edges:
-            group = ({_coefficients(rules[gauge][o]) for o in whole[new]} if len(whole[new]) > 1
-                     else {_coefficients(table[n]) for n in parts[old]})
-            if len(group) > 1:      # a fused parameter, its slices' rules differing (either side of the rewrite)
-                tied.append(new if len(whole[new]) > 1 else old)
-                many, few = (whole[new], [new]) if len(whole[new]) > 1 else (parts[old], [old])
-                one, other = (table, rules[gauge]) if len(whole[new]) > 1 else (rules[gauge], table)
-                if not {_coefficients(one[f], True) for f in few} <= {_coefficients(other[m], True) for m in many}:
-                    mismatches.append(Mismatch(new, old, gauge, "fused", "a slice's rule", str(_coefficients(
-                        one[few[0]], True))))
-                continue
-            fields = COMPARED + (("role",) if len(whole[new]) == len(parts[old]) == 1 else ())
-            for field in fields:
-                a, b = getattr(rules[gauge][old], field), getattr(table[new], field)
-                if field == "role":
-                    a, b = a.role_key, b.role_key
-                if str(a) != str(b):
-                    mismatches.append(Mismatch(new, old, gauge, field, str(a), str(b)))
-    checked = [m for m in mismatches if not tied or m.field in ("fused", "presence")]
-    return Comparison(tuple(checked), tuple(dict.fromkeys(tied)),
-                      tuple(m for m in mismatches if m not in checked))
+    edges = [(new, old) for new, old in every if new in new_rules[plain] and old in rules[plain]]
+    olds = {new: {o for n, o in edges if n == new} for new, _ in edges}
+    fine_is_new = all(len(found) == 1 for found in olds.values())
+    pairs = edges if fine_is_new else [(old, new) for new, old in edges]     # (fine, coarse)
+    if not fine_is_new and len(dict(pairs)) < len(pairs):
+        raise ValueError(f"{name}: parameters both split and fused across the rewrite")
+    fine, coarse = (new_rules, rules) if fine_is_new else (rules, new_rules)
+    fine_derivation = new_derivation if fine_is_new else derivation
+    images = {c: {f for f, c2 in pairs if c2 == c} for _, c in pairs}
+    tied = {c for c, found in images.items()
+            if len({tuple(str(getattr(fine[plain][f], k)) for k in COMPARED if k != "eps") for f in found}) > 1}
+    shifts = {f: m for f, c in pairs if (m := _shift(fine[plain][f], coarse[plain][c])) != ONE}
+    rescalings = Rescalings.of(fine_derivation.graph)
+    exact = bool(shifts) and rescalings.exact(shifts) and not rescalings.rests_on(shifts)
+    for gauge in new_rules:
+        for f, c in pairs:
+            ours, theirs = fine[gauge][f], coarse[gauge][c]
+            expected = {k: getattr(theirs, k) for k in COMPARED}
+            skipped = {"eps"} if c in tied else set()
+            if c in tied and ours.status is Status.UNSTEPPED:      # a slice no gradient reaches: no step moves it
+                skipped |= set(COMPARED) - {"multiplier", "init_std"}
+            if exact and f in shifts:
+                if gauge == plain:
+                    expected |= moved_rule(theirs, shifts[f], case.optimizer, fine_derivation.params[f])
+                else:
+                    skipped |= set(SCALES)
+            new, old = (f, c) if fine_is_new else (c, f)
+            for k in COMPARED:
+                if k not in skipped and str(expected[k]) != str(getattr(ours, k)):
+                    a, b = (expected[k], getattr(ours, k)) if fine_is_new else (getattr(ours, k), expected[k])
+                    mismatches.append(Mismatch(new, old, gauge, k, str(a), str(b)))
+            if len(images[c]) == 1 and theirs.role.role_key != ours.role.role_key:
+                mismatches.append(Mismatch(new, old, gauge, "role", str(rules[gauge][old].role.role_key),
+                                           str(new_rules[gauge][new].role.role_key)))
+    return Comparison(tuple(mismatches), tuple(sorted(tied)), tuple(sorted(shifts)) if exact else ())

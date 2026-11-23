@@ -2057,3 +2057,27 @@ def test_an_equivalent_form_gets_the_plain_forms_rules(form, plain):
     fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] + [rule.role.role_key]  # noqa: E731
                         for k, rule in r.items()}
     assert fields(rules[0]) == fields(rules[1])
+
+
+class _Pieces(nn.Module):
+    """Two projections read directly, or split back out of their concat (``form``); their gradients differ in scale."""
+
+    def __init__(self, width, form):
+        super().__init__()
+        self.width, self.form, self.a, self.b, self.c = width, form, *(nn.Linear(width, width) for _ in range(3))
+
+    def forward(self, x):
+        u, v = self.a(x), self.b(x)
+        if self.form == "split":
+            u, v = torch.cat([u, v], -1).split(self.width, -1)
+        elif self.form == "slice":
+            u, v = torch.cat([u, v], -1)[..., :self.width], torch.cat([u, v], dim=2)[:, :, self.width:]
+        return self.c(u * v.mean(-1, keepdim=True))    # v's gradient averaged over its features
+
+
+@pytest.mark.parametrize("form", ["split", "slice"])
+def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
+    rules = [parameterize(derive_for(trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph, ADAM),
+                          ADAM) for f in (form, "direct")]
+    fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] for k, rule in r.items()}  # noqa: E731
+    assert fields(rules[0]) == fields(rules[1])

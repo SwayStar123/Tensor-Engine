@@ -36,6 +36,9 @@ CASES = {
     "gpt_tied": Case(lambda width, depth: GPT(width, n_layer=depth, tied=True), TOKENS, {"idx": "BT"}, WIDTH_DEPTH,
                      ADAM),
     "llama": Case(lambda width, depth: Llama(width, n_layer=depth), TOKENS, {"idx": "BT"}, WIDTH_DEPTH, ADAM),
+    # two heads growing with the width: q, k and v's own rules differ
+    "gpt_heads": Case(lambda width, depth: GPT(width, n_layer=depth, head_dim=width // 2), TOKENS, {"idx": "BT"},
+                      WIDTH_DEPTH, ADAM),
     # the release models (`experiments/release/arms.py`), DeepSeek's sparse MoE as the traced reference path
     "release_llama": Case(lambda width, depth: ReleaseLlama(width, depth, 64, 16, head_dim=8), RELEASE_TOKENS,
                           {"idx": "BT"}, WIDTH_DEPTH, ADAM),
@@ -56,6 +59,7 @@ APPLIES = {
     "gpt": (*LINEARS, *STREAM, "narrowed"),
     "gpt_tied": (*LINEARS, *STREAM, "narrowed", "explicit_sharing"),
     "llama": (*LINEARS, *STREAM, "fused_blocked", "fused_interleaved"),
+    "gpt_heads": ("split_blocked3",),
     "release_llama": (*LINEARS, *(name for name in STREAM if name != "split_blocked3"), "fused_blocked",
                       "fused_interleaved"),
     # a sublayer unpacks its hyper-connection's tuple, which plain fx cannot with that child kept a call: no graph
@@ -91,6 +95,12 @@ KNOWN = {
         [f"{side}.0.{sub}.hc.fn.weight" for side in ("enc", "dec") for sub in ("attn", "moe")], ("eps",)),
 }
 
+# (case, rewrite) -> the coarse parameters whose fine images' rules differ, and the fine parameters an exact
+# rescaling moves (`Comparison.tied`, `.moved`); none elsewhere
+GAUGED = {("gpt_heads", "split_blocked3"): (("h.0.c_attn.bias", "h.0.c_attn.weight"),
+                                            ("h.0.c_attn.parts.2.bias", "h.0.c_attn.parts.2.weight", "h.0.c_proj.weight")),
+          **{(case, "split_blocked3"): (("h.0.c_attn.bias",), ()) for case in ("gpt", "gpt_tied")}}  # k's bias: no gradient
+
 FAST = [(case, name) for case in ("mlp", "norm_mlp") for name in APPLIES[case]]
 SLOW = [(case, name) for case, names in APPLIES.items() for name in names if (case, name) not in FAST]
 
@@ -110,7 +120,7 @@ def _check(case: str, name: str, references: dict) -> None:
         assert expected[0] == "refused" and expected[1] in str(error), error
         return
     assert result is not None, f"{name} no longer changes {case}"
-    assert not result.tied and not result.adapted       # no fused slices' rules differ in these cases
+    assert (result.tied, result.moved) == GAUGED.get((case, name), ((), ()))
     found = frozenset((m.source, m.field) for m in result.mismatches)
     assert (("mismatch" if found else "agrees"), found) == expected, result.mismatches
 
@@ -128,8 +138,7 @@ def test_rewrite_keeps_rules_slow(case, name, references):
 def test_another_model_mismatches():
     """The comparison can fire: GPT's renamed rules against those of GPT with two heads growing with the width (its
     fused q, k, v take q and k's rule)."""
-    two_heads = Case(lambda width, depth: GPT(width, n_layer=depth, head_dim=width // 2), TOKENS, {"idx": "BT"},
-                     WIDTH_DEPTH, ADAM)
+    two_heads = CASES["gpt_heads"]
     result = compare(CASES["gpt"], "rename_opaque", rules_of(two_heads, two_heads.build))
     assert "h.0.c_attn.weight" in {m.source for m in result.mismatches}
 
@@ -137,4 +146,4 @@ def test_another_model_mismatches():
 def test_the_tables_name_rewrites_and_cases():
     assert set(APPLIES) == set(CASES)
     assert {name for names in APPLIES.values() for name in names} == set(REWRITES)
-    assert set(KNOWN) <= {(case, name) for case, names in APPLIES.items() for name in names}
+    assert set(KNOWN) | set(GAUGED) <= {(case, name) for case, names in APPLIES.items() for name in names}
