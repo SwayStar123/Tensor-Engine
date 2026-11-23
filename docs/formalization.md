@@ -1131,8 +1131,11 @@ TP4b MLP applications (`claims/tp4b_dich.py`):
 - **Abcd stability (§2.8, §5.4).** The registered `init_scales`, `init_gradient_scales`, `stable_faithful` and
   `fixes_before_active` concern the executed Gaussian MLP. `uniform_unique` classifies the corrected uniform
   exponent family modulo shifts. TP4b §9a records the quantifier and product-coupling qualifications and the
-  resonant slope counterexample. The full executed nontriviality, feature-learning and operator classifications
-  (Thms 2.8.15 and 2.8.19) and the exclusivity in Cor. 2.8.20 remain open.
+  resonant slope counterexample. `nontrivial_iff` is the executed Thm 2.8.15. `feature_iff_zero`, `learns_after_active`,
+  `positive_operator` and `feature_output_limit` are the executed Thm 2.8.19 (feature movement iff r = 0, an
+  error-history operator when r > 0, a deterministic logit limit at r = 0). `nonresonant_dichotomy` is Cor. 2.8.20
+  off resonance, with the corrected large-rate power of §9a-26; `dynamical_dichotomy_iff` reduces the resonant case
+  to excluding the operator at r = 0, which remains open.
 - **Decay and clipping (§2.10).** For positive layer thresholds, `clipped_mu_limit` gives deterministic a.s.
   logit limits. `mu_bar_energy` identifies the raw update energy in the gain, and the clipped weight equation
   holds against executed product probes. `clipped_nt_limit` gives a joint weak limit around the time-dependent
