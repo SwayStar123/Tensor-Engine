@@ -103,10 +103,10 @@ private theorem tight_program_readout {K : ℕ} (j : ℕ) :
     · obtain ⟨hfree, hreg⟩ := freeMoment_smooth P hP
       obtain ⟨F, hF, hread⟩ := hb.2
       have hsnoc (s : Statistic k d) (hs : Tight (drawLaw k d) (fun n z => |s n z|)) :
-          ∀ i, Tight (drawLaw k d) (fun n z => |Fin.snoc (a n z) (s n z) i|) := by
+          ∀ i, Tight (drawLaw k d) (fun n z => |(Fin.snoc (α := fun _ => ℝ) (a n z) (s n z) i : ℝ)|) := by
         intro i
         refine Fin.lastCases (motive := fun i => Tight (drawLaw k d)
-          (fun n z => |Fin.snoc (a n z) (s n z) i|)) ?_ (fun i => ?_) i
+          (fun n z => |(Fin.snoc (α := fun _ => ℝ) (a n z) (s n z) i : ℝ)|)) ?_ (fun i => ?_) i
         · simpa only [Fin.snoc_last] using hs
         · simpa only [Fin.snoc_castSucc] using ha i
       let b (n : ℕ) (z : Draw k d n) := P.momentAt K (a n z) z
@@ -168,7 +168,7 @@ private theorem tight_of_logit_law {s : Statistic k d} {law : ProbabilityMeasure
   have htail := tendsto_measure_iInter_atTop (μ := (law : Measure (Input d → ℝ)).map g)
     (fun j => (hclosed j).measurableSet.nullMeasurableSet) hanti
   rw [hEmpty, measure_empty] at htail
-  obtain ⟨j, hj⟩ := (htail.eventually (gt_mem_nhds hδ)).exists
+  obtain ⟨j, hj⟩ := ((htail ⟨0, measure_ne_top _ _⟩).eventually (gt_mem_nhds hδ)).exists
   have hls := ProbabilityMeasure.limsup_measure_closed_le_of_tendsto h.tendsto (hclosed j)
   have hev : ∀ᶠ n in atTop, (drawLaw k d n).map (s n) (E j) < δ :=
     eventually_lt_of_limsup_lt (hls.trans_lt hj)
@@ -179,7 +179,7 @@ private theorem tight_of_logit_law {s : Statistic k d} {law : ProbabilityMeasure
 /-- A positive width exponent gives a vanishing deterministic scale. -/
 private theorem widthScale_tendsto {e : ℝ} (he : 0 < e) :
     Tendsto (fun n => widthScale n e) atTop (𝓝 0) :=
-  (Real.tendsto_rpow_neg_atTop he).comp tendsto_natCast_atTop_atTop
+  (tendsto_rpow_neg_atTop he).comp tendsto_natCast_atTop_atTop
 
 /-- Both kinds of external register are tight, including initial logits on the Gaussian face. -/
 private theorem tight_register (N : Network k d) (hφ : Smooth N.act) (hi : N.param.InitStable)
@@ -217,7 +217,7 @@ private theorem not_starLower_of_tails (N : Network k d) (s : Statistic k d)
         _ = drawLaw k d n C :=
           (measurePreserving_eval_infinitePi (drawLaw k d) n).measure_preimage
             (measurableSet_toMeasurable _ _).nullMeasurableSet
-        _ = drawLaw k d n (B n) := measure_toMeasurable _ _
+        _ = drawLaw k d n (B n) := measure_toMeasurable _
     apply nonpos_iff_eq_zero.mp
     by_contra! hpos
     have hsmall := (h (1 / ((j : ℝ) + 1)) (by positivity)).eventually (gt_mem_nhds hpos)
@@ -226,7 +226,7 @@ private theorem not_starLower_of_tails (N : Network k d) (s : Statistic k d)
   have hnull : widthLaw k d (⋃ j : ℕ, ⋃ m : ℕ, E j m) = 0 :=
     measure_iUnion_null fun j => measure_iUnion_null (hE j)
   have havoid : ∀ᵐ z ∂widthLaw k d, z ∉ ⋃ j : ℕ, ⋃ m : ℕ, E j m :=
-    ae_iff.2 (by simpa only [not_not] using hnull)
+    ae_iff.2 (by simpa only [not_not, Set.setOf_mem_eq] using hnull)
   have hfalse : ∀ᵐ _z ∂widthLaw k d, False := by
     filter_upwards [hA, havoid] with z hz hno
     obtain ⟨j, hj⟩ := exists_nat_one_div_lt hz.1
@@ -261,7 +261,7 @@ theorem positive_r_no_learning (N : Network k d) (hφ : Smooth N.act) (hp : N.pa
       intro z
       exact le_of_eq (congrArg abs (heval n hn z))
     apply tendsto_order.2
-    refine ⟨fun δ hδ => (not_lt_of_ge (zero_le δ) hδ).elim, ?_⟩
+    refine ⟨fun δ hδ => (not_lt_zero' hδ).elim, ?_⟩
     intro δ hδ
     obtain ⟨δ', hδ', hlt⟩ := exists_between hδ
     obtain ⟨B, hB⟩ := ht δ' hδ'
