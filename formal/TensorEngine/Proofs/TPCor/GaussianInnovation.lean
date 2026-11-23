@@ -160,8 +160,8 @@ theorem gaussian_innovation_step (hm : ∀ j, Measurable (φ j)) (j : ℕ)
   · intro t
     have hi : ∫ u : Fin (j + 1) → ℝ, u (Fin.last j) * u t ∂(choleskyLaw mat tr σ φ (j + 1)) =
         ∑ s : Fin (j + 1), L j s * L t s := by
-      rw [choleskyLaw, integral_map (continuous_mv (limStage c σ φ (j + 1))).measurable.aemeasurable
-        ((continuous_apply (Fin.last j)).mul (continuous_apply t)).aestronglyMeasurable,
+      rw [choleskyLaw, integral_map (f := fun u : Fin (j + 1) → ℝ => u (Fin.last j) * u t)
+        (continuous_mv (limStage c σ φ (j + 1))).measurable.aemeasurable (by fun_prop),
         integral_mv_mul (limStage c σ φ (j + 1)) (Fin.last j) t]
       exact sum_congr rfl fun s _ => by simp only [hrow, Fin.val_last]
     rw [hi]
@@ -204,6 +204,7 @@ theorem gaussian_innovation_step (hm : ∀ j, Measurable (φ j)) (j : ℕ)
       have hle : Submodule.span ℝ (Set.range fun t : Fin j => if c t = c j then X t else 0) ≤ (ℝ ∙ v)ᗮ := by
         refine Submodule.span_le.2 ?_
         rintro _ ⟨t, rfl⟩
+        show (if c t = c j then X t else 0) ∈ _
         split_ifs with ht
         · exact horth t t.isLt ht
         · exact Submodule.zero_mem _
@@ -364,7 +365,8 @@ theorem opposite_orthogonal_of_parity (hm : ∀ j, Measurable (φ j))
   change (∫ u, F u ∂γ) = 0
   rw [hLaw]
   have hmp : MeasurePreserving (flipB b) (stdPi k) (stdPi k) := by
-    rw [flipB_eq_flipA]
+    rw [show flipB b = flipA (univ.filter fun s : Fin k => b s = true) from
+      funext (flipB_eq_flipA b)]
     exact flipA_measurePreserving _
   have hodd (ξ : Fin k → ℝ) : G (flipB b ξ) = -G ξ := by
     change eg (mv L (flipB b ξ)) t * resStar mat tr σ φ γ (mv L (flipB b ξ)) = _

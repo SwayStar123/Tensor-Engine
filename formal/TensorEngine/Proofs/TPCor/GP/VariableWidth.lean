@@ -88,9 +88,9 @@ private theorem gram_eq (N : C → ℕ) (q : Sample I S N) (a a' : Fin b) :
   · simp only [if_pos h]
     rw [Finset.sum_eq_single (reader a)]
     · unfold GaussianInputs.inputAverage
-      rw [← Finset.sum_div, Finset.mul_sum]
+      rw [Finset.sum_div, Finset.mul_sum]
       refine Finset.sum_congr rfl fun i _ => ?_
-      simp only [coefficients, if_pos (Eq.refl (reader a)), if_pos h.symm]
+      simp only [coefficients, if_pos h.symm, if_true]
       rw [div_mul_div_comm, Real.mul_self_sqrt (Nat.cast_nonneg _)]
       simp only [div_eq_mul_inv]
       ring
@@ -141,9 +141,9 @@ theorem gram_profile (a a' : Fin b) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
       ext q
       simp only [Set.mem_setOf_eq, Set.mem_empty_iff_false, gram_eq, kernel, if_neg h,
         sub_self, abs_zero, not_le_of_gt hε]
-    calc
-      _ = 0 := by rw [hempty, measure_empty]
-      _ ≤ _ := bot_le
+    change I.inputLaw S N {q | ε ≤ |(A N q * (A N q).transpose) a a' - G a a'|} ≤ _
+    rw [hempty, measure_empty]
+    exact zero_le
 
 variable (N : ℕ → C → ℕ) (hN : ∀ m c, 0 < N m c)
 include hN
@@ -155,7 +155,7 @@ theorem gram_cvp (hmin : Tendsto (fun m => minDim (N m)) atTop atTop) (a a' : Fi
   have hinv : Tendsto (fun m => (minDim (N m) : ℝ≥0∞)⁻¹) atTop (𝓝 0) :=
     ENNReal.tendsto_inv_nat_nhds_zero.comp hmin
   have hbound : Tendsto (fun m => (K : ℝ≥0∞) * (minDim (N m) : ℝ≥0∞)⁻¹) atTop (𝓝 0) := by
-    simpa only [mul_zero] using
+    simpa only [mul_zero, Function.comp_def] using
       (ENNReal.continuousAt_const_mul (a := (K : ℝ≥0∞)) (b := 0)
         (Or.inl ENNReal.coe_ne_top)).tendsto.comp hinv
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hbound

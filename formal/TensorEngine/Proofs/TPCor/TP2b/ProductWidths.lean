@@ -26,8 +26,7 @@ def constantFeatureOutput (n : ℕ) (u : OneLayerDraw n) : ℝ :=
 private lemma measurable_constant_readout (n : ℕ) :
     Measurable (CLT.readout (fun _ : Fin (n + 1) => (1 : ℝ))) := by
   unfold CLT.readout
-  exact (Finset.measurable_sum _ fun i _ =>
-    (measurable_pi_apply i).mul_const (1 : ℝ)).div_const _
+  fun_prop
 
 theorem constant_feature_law (n : ℕ) :
     (oneLayerLaw n).map (constantFeatureOutput n) = gaussianReal 0 1 := by
