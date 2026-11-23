@@ -705,7 +705,7 @@ private theorem sum_fixedSlot {n r : ℕ} (t : Option (Fin r)) (B : (Option (Fin
       simp only [f, ht, div_eq_mul_inv, Finset.sum_mul]
       exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun β _ => by ring
 
-/-- Fixing any differentiated slot leaves exactly r free indices [TP4b:eqn:outernonlin]. -/
+/-- Fixing any differentiated slot leaves exactly r free indices [TP4b:1037-1040]. -/
 theorem regular_outer {M d k : ℕ} {m : ℕ → ℝ} (P : ScalarKernels d)
     (hs : PolySmooth (flatKernel P k)) (F : Fin (k + k) → ScalarFamily M d Fin)
     (h : ∀ j, RowRegular m (F j)) :
@@ -934,18 +934,29 @@ def copiedEntry {n : ℕ} (e : Idx 1 n) (B : Idx 1 n → ℝ) : ℝ :=
     (fun _ => (Real.sqrt n)⁻¹ * B e) ((fun _ => Fin.elim0), B)
 
 -- [TP4b:5486,5490] "and any scalar $c$ of the program," and "\EV \left|\partial^\PP c \right|^p = O(n^{-p})".
--- The sign input is ±1/√n, hence tends to zero on every sign path with all moments bounded.
-/-- Differentiating through the supplied input gives first absolute derivative moment one. -/
+/-- The supplied input is ±1/√n a.s., yet differentiating through it gives first absolute derivative moment one. -/
 theorem copied_entry_partial {n : ℕ} (hn : 0 < n) (e : Idx 1 n) :
-    dir e (copiedEntry e) = (fun _ => 1) ∧
+    (∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n), |(Real.sqrt n)⁻¹ * B e| = (Real.sqrt n)⁻¹) ∧
+      dir e (copiedEntry e) = (fun _ => 1) ∧
       (∫ B, |dir e (copiedEntry e) B| ∂prodLaw ((rademacherEntries 1).law n)) = 1 := by
+  have hdirac (a : ℝ) (ha : |a| = 1) : ∀ᵐ x ∂Measure.dirac a, |x| = 1 := by
+    rw [ae_dirac_eq]
+    exact Filter.eventually_pure.2 ha
+  have hsign : ∀ᵐ x ∂rademacher, |x| = 1 :=
+    ae_add_measure_iff.2 ⟨Measure.ae_smul_measure (hdirac 1 abs_one) _,
+      Measure.ae_smul_measure (hdirac (-1) (by norm_num)) _⟩
+  have hinput : ∀ᵐ B ∂prodLaw ((rademacherEntries 1).law n),
+      |(Real.sqrt n)⁻¹ * B e| = (Real.sqrt n)⁻¹ := by
+    change ∀ᵐ B ∂Measure.pi (fun _ : Idx 1 n => rademacher), _
+    filter_upwards [Measure.tendsto_eval_ae_ae.eventually hsign] with B hB
+    rw [abs_mul, hB, mul_one, abs_of_nonneg (inv_nonneg.2 (Real.sqrt_nonneg _))]
   have hcopy : copiedEntry e = (fun B => (Real.sqrt n)⁻¹ * B e) := by
     funext B
     exact (copy_values 1 0 (0 : Fin 1) _).1 n hn _
   have hdir : dir e (copiedEntry e) = fun _ => 1 := by
     rw [hcopy, dir_const_mul _ (contDiff_apply ℝ ℝ e), dir_coord]
     simp [(Real.sqrt_pos.2 (Nat.cast_pos.2 hn)).ne']
-  refine ⟨hdir, ?_⟩
+  refine ⟨hinput, hdir, ?_⟩
   rw [hdir]
   change (∫ _ : Idx 1 n → ℝ, |(1 : ℝ)| ∂iidLaw rademacher 1 n) = 1
   simp

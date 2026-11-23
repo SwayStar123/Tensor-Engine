@@ -21,7 +21,8 @@ theorem measurable_readout (hf : Continuous f) (n : ℕ) :
   refine Measurable.div_const (Finset.measurable_fun_sum Finset.univ fun i _ => ?_) _
   exact hf.measurable.comp ((measurable_pi_apply i).comp (measurable_primitive_rows P K n))
 
-/-- The same exceptional set works for all scalar values in a deterministic neighborhood [TP4b:5416-5430]. -/
+/-- The same exceptional set works for all scalar values in a deterministic neighborhood [TP4b:5416-5430];
+    the paper defers this proof to a future paper [TP4b:5423]. -/
 theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f) (c₀ : Fin d → ℝ) :
     ∃ (A : ℝ) (U : ∀ n, PrimitiveDraw M V n → ℝ), (∀ n, Measurable (U n)) ∧
       RootRate (drawLaw E V) U ∧ CvI InvSqRate (drawLaw E V) U 0 ∧

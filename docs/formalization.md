@@ -1001,8 +1001,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 | TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | Jointly PL external parameters can use initial scalar registers (`master_initial_ae`), at every degree without a rank hypothesis. General parameter control is G5b. | 9a#3 "Fix a NETSOR⊤ program"; 9a#16: [A:144-159] is false under `assm:asRankStab` (P70 §1) | FALSE as printed. Lean covers PL and stable subclasses. |
 | TP3 NoRS = TP4 7.4 = TP2b | `master_initial_ae`, `master_initial_vectors_ae`, `master_initial_in_probability`, `master_initial_complete` | Rank-free at every PL degree. Square Gaussian matrices and independent iid Gaussian initial vector rows (singular covariance allowed). Random scalars may depend on both. A3(1) continuous parameter-only moments, all moments and finite vector tests through the terminal moment. The mode follows the scalar hypothesis: a.s. on the given space, in probability, or complete. Lean proves convergence to the IV recursion `Program.limit`. Its identification with TP4 Def 7.3 is open in Lean for this object (`netsor_zdot_identification` applies to GenX). `netsor_moment_master_complete` gives O(n⁻²) for JointPL without initial data. | TP3 proof gaps (tp3 9a#12, #13, #15). Complete convergence from only a.s. scalar convergence is false (P70 §4). | COVERED for convergence to the IV limit with independent Gaussian matrix/vector draws (G1). |
 | TP3 VarDim NETSOR⊤ / ⁺ | `vardim_balanced_rate`, `vardim_balanced_complete`, `vardim_balanced_as_of_summable`<br>`netsor_master_vardim_real_pl`, `cdc_zdot_identification` (moment-free), `cdc_plus_zdot_identification`, `cdc_plus_zdot_derivative`<br>`cdc_plus_master_real_ratios`, `local_feedback_master_real_ratios`, `cdc_plus_master_commensurate` (`RankStableG`)<br>`vardim_moment_free_modes`, `vardim_modes` (a.s. on positive proportional schedules, rank-free feedback) | Moment-free PL with constant initial vectors gives every-order tails to the moving expectation in a balanced box and complete and a.s. tracking under every coupling on summable schedules. At positive limiting ratios, every PL degree converges without rank stability. The moment-free and global joint PL cases give convergence in probability and Lʳ. Local joint PL gives convergence in probability, including ε-free norms with positive limiting denominators. Yang's Z with computed moments [A:321], including the expected-partial formula for differentiable frozen row maps (G3). Non-PL VarDim (G5), a.s. feedback (G9), initial scalars (G1) and the VarDim rank bridge (G4) remain open. | 9a#3, 9a#12b (variance /n vs /m) | PARTIAL: G1, G4, G5, G9 |
-| TP4b NE⊗OR⊤ scalars (Thm 2.6.10) | `nexort_ae`, `nongaussian_master` (scalar feedback). Per readout: `nexort_in_probability`, `nexort_complete`, `nexort_ae_every_coupling`, `nexort_deterministic`, `nexort_tight_moments`, `nexort_scalar_rate_as`, `nexort_scalar_rate`, `nongaussian_scalar_in_probability`, `nongaussian_scalar_complete`, `nongaussian_scalar_rate` | Avg appends an executed coordinate average to the scalar tuple read by later kernels. Gaussian jointly PL prefixes give a.s. convergence on the given space. In Setup 2.6.4 the polynomially smooth prefixes give a.s. convergence, every finite real L^p for p ≥ 1 and the conditional a.s. root rate. The initial scalar moment assumption propagates through Avg. `PrimitiveProgram` also asks for a PL certificate, redundant on smooth executed lines. | 9a#7 undefined scalar arity, 9a#19 partial vs total derivative | Fixed-program scalar feedback for these modes. Gaussian rate and the other per-readout statements use external scalars. |
-| TP4b vector comparison (Thm 4.7.2, Lemma 4.8.2) | `nexort_vector_rate_as`, `nexort_vector_rate`, `gaussian_empirical_*`, `nongaussian_empirical_*` | Gaussian normalized Frobenius error to iid joint ket rows inherits the input root rate, a.s. on an extension preserving the sample or completely under complete-rate inputs. With the corresponding external-scalar hypotheses, both setups give population empirical W_q convergence in probability and completely for each fixed finite real q ≥ 1. The given-space a.s. event works for all such q | — | Gaussian vector comparison and both empirical extensions covered |
+| TP4b NE⊗OR⊤ scalars (Thm 2.6.10) | `nexort_ae`, `nexort_feedback_rate_as`, `nongaussian_master` (scalar feedback). Per readout: `nexort_in_probability`, `nexort_complete`, `nexort_ae_every_coupling`, `nexort_deterministic`, `nexort_tight_moments`, `nexort_scalar_rate_as`, `nexort_scalar_rate`, `nongaussian_scalar_in_probability`, `nongaussian_scalar_complete`, `nongaussian_scalar_rate` | Avg appends an executed coordinate average to the scalar tuple read by later kernels. Gaussian jointly PL prefixes give a.s. convergence and the conditional a.s. root rate on the given space. In Setup 2.6.4 the polynomially smooth prefixes give the same two conclusions without moment hypotheses, and every finite real L^p for p ≥ 1 when the initial scalars have uniform moments, which propagate through Avg. `PrimitiveProgram` also asks for a PL certificate, redundant on smooth executed lines. | 9a#7 undefined scalar arity, 9a#19 partial vs total derivative | All three Thm 2.6.10 conclusions with fixed-program scalar feedback. The other per-readout statements use external scalars. Constants uniform over program families (Lemmas 4.9.2–3) open. |
+| TP4b vector comparison (Thm 4.7.2, Lemma 4.8.2) | `nexort_vector_rate_as`, `nexort_vector_rate`, `gaussian_empirical_*`, `nongaussian_empirical_*` | Gaussian normalized Frobenius error to iid joint ket rows inherits the input root rate, a.s. on an extension preserving the sample or completely under complete-rate inputs. With external scalars, both setups give population empirical W_q convergence in probability and completely for each fixed finite real q ≥ 1. The given-space a.s. form allows Avg feedback and works on one event for all such q | — | Gaussian vector comparison and both empirical extensions covered |
 
 ### Gaps, in dependency order
 
@@ -1104,24 +1104,22 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     remain open in Lean. Rank-free a.s. feedback at real ratios remains open in mathematics.
   - **G6.** `vardim_modes` and `vardim_moment_free_modes` give a.s. for PL programs on positive proportional
     schedules, including rank-free feedback. The `_reindex` forms cover mean and distribution modes.
-- **G10 (NE⊗OR⊤ readouts and empirical laws).** `nexort_ae` and `nongaussian_master` thread every
-  earlier Avg through the scalar arguments of subsequent vector kernels on the same draw.
-  `replayPrefix_agrees` preserves earlier vector rows and kets when a scalar slot is added, and
-  `replayPrefix_smooth` preserves the executed kernels’ smoothness. Both master theorems give
-  a.s. convergence on the supplied space. Setup 2.6.4 also gives convergence in every finite real L^p
-  for p ≥ 1 and passes the initial a.s. root rate through feedback when assumed. The Rademacher witness
-  reuses its matrix after Avg feedback and has a nonconstant Gaussian ket for nonzero scale.
-  The Gaussian scalar and coupled-vector rate statements take external scalars. A scalar copy with an
-  a.s. input root rate can fail complete convergence (`nexort_as_init_not_complete`) and diverge after
-  independent recoupling (`nexort_copy_product_diverges`). `nexort_scalar_rate_witness` rules out faster
-  complete orders. For both primitive setups, the empirical law converges to the population ket in W_q
-  in probability or completely for each fixed finite q ≥ 1 under the corresponding scalar hypothesis.
-  The given-space a.s. form holds on one event for all such q.
-  `complete_order_iff_subpower_envelope` characterizes the subpower allowance. In `log_copy_scaled_moments`
-  the input supplies the logarithm that survives summable deletions. The paired-row W₂ inequality
-  reduces population error to a comparison array's sampling error plus the paired discrepancy.
-  Three Gaussian input columns give a ¼n^(-1/3) floor. A matching population W₂ rate remains open here,
-  as do constants uniform over program families with common smoothness bounds (Lemmas 4.9.2–3).
+- **G10 (NE⊗OR⊤ readouts and empirical laws).** `nexort_ae`, `nexort_feedback_rate_as` and `nongaussian_master`
+  thread every earlier Avg through the scalar arguments of later vector kernels on the same draw. Encoding Def
+  2.6.1's interleaved program as a `ScalarHistory` is a convention, not a theorem (`replayPrefix_agrees` and
+  `replayPrefix_smooth` check one replay step). Both setups give a.s. convergence and the conditional a.s. root
+  rate on the supplied space; the Gaussian rate recentres `nexort_scalar_rate_as` at each Avg's limit. Setup
+  2.6.4 adds every finite real L^p for p ≥ 1 under uniform initial moments. The Rademacher witness feeds
+  back Avg(1 + g²) → 2 into a reuse of its matrix and changes the limit from s² to 9s².
+  A scalar copy with an a.s. input root rate can fail complete convergence (`nexort_as_init_not_complete`) and
+  diverge after independent recoupling (`nexort_copy_product_diverges`). `nexort_scalar_rate_witness` rules out
+  faster complete orders. With external scalars, the empirical law converges to the population ket in W_q in
+  probability or completely for each fixed finite q ≥ 1; the given-space a.s. form allows feedback and holds on
+  one event for all such q. `complete_order_iff_subpower_envelope` characterizes the subpower allowance (the
+  lemma `logCopy_scaled_moments` records that Õ admits log factors). Three Gaussian input columns give a
+  ¼n^(-1/3) empirical W₂ floor. Open: a matching population W₂ rate, constants uniform over program families
+  with common smoothness bounds (Lemmas 4.9.2–3), and Lemma 4.9.3 for fed-back scalars with (p,P)-oblivious
+  constants (`readout_partials` covers one Avg of a feedback-free prefix with external scalars held fixed).
 
 ### Applications (not in the contract)
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,

@@ -334,7 +334,7 @@ private lemma paired_row_cost {j n : ℕ} (hn : 0 < n) (A B : Fin n → Fin j �
   rw [← ENNReal.ofReal_sum_of_nonneg (fun i _ => hd i),
     div_eq_mul_inv (ENNReal.ofReal (∑ i, d i)) (n : ℝ≥0∞), mul_comm ((n : ℝ≥0∞)⁻¹)]
 
-/-- The two empirical errors differ by at most the paired row error, P74 (V), [TP4b:lem:otimes_tp_comparison]. -/
+/-- The two empirical errors differ by at most the paired row error, P74 (V), [TP4b:5340]. -/
 theorem wasserstein_sampling_comparison {j n : ℕ} (A B : Fin n → Fin j → ℝ)
     (ν : Measure (Fin j → ℝ)) [IsProbabilityMeasure ν] :
     wasserstein 2 (empiricalLaw A) ν ≤ ENNReal.ofReal (traceDistance A B) +
@@ -454,7 +454,8 @@ private lemma gaussian_interval_mass_le (a r : ℝ) :
         ← ENNReal.ofReal_mul (by norm_num : (0 : ℝ) ≤ 1 / 2)]
       exact congrArg ENNReal.ofReal (by ring)
 
-/-- Any n-point empirical law in dimension d > 0 is at W_q distance ≥ ¼ n^(-1/d) from N(0, I_d); d = 3 gives the n^(-1/3) floor [TP4b:1241-1246]. -/
+/-- Any n-point empirical law in dimension d > 0 is at W_q distance ≥ ¼ n^(-1/d) from N(0, I_d);
+    d = 3 gives the n^(-1/3) floor [TP4b:1241-1246]. -/
 theorem gaussian_quantization_floor {d n : ℕ} (hd : 0 < d) (hn : 0 < n)
     (A : Fin n → Fin d → ℝ) {q : ℝ} (hq : 1 ≤ q) :
     ENNReal.ofReal ((1 / 4 : ℝ) * (n : ℝ) ^ (-(1 / (d : ℝ)))) ≤

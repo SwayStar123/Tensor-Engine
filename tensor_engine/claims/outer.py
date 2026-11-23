@@ -517,18 +517,20 @@ NONGAUSSIAN_MASTER = Claim(
 RADEMACHER_FEEDBACK_WITNESS = Claim(
     name="rademacher_feedback_witness",
     used_by="No rule consumes this claim",
-    statement=("With independent sign entries B, let g = B1/√n and c = Avg(g). Reuse B to compute "
-               "h = s B((1+c)1)/√n. Its ket coordinate is |s|ξ for standard normal ξ. On the "
-               "product space Avg(h²) converges to s² a.s. and in every finite real L^p, p ≥ 1."),
+    statement=("With independent sign entries B, let g = B1/√n and c = Avg(1 + g²), whose limit is 2. Reuse B "
+               "to compute h = s B((1+c)1)/√n. Its ket coordinate is 3|s|ξ for standard normal ξ (|s|ξ with the "
+               "feedback removed). On the product space Avg(h²) converges to 9s² a.s. and in every finite "
+               "real L^p, p ≥ 1."),
     terms=(),
     lean_identity="""
-∀ s : ℝ,
+∀ s : ℝ, Programs.OuterNG.signHistory.limit 0 0 = 2 ∧
     (∀ ξ, Programs.OuterNG.signColumn ((Programs.OuterNG.signMatMul (0 : Fin 2) s).encoded.ketRow
-      (Programs.OuterNG.signHistory.limit 0) 1 1 ξ) = |s| * ξ 0) ∧
-    (∀ᵐ ω ∂Programs.OuterNG.signLaw, Tendsto (fun n => Programs.OuterNG.signEnergy s n (ω n)) atTop (𝓝 (s ^ 2))) ∧
+      (Programs.OuterNG.signHistory.limit 0) 1 1 ξ) = 3 * |s| * ξ 0) ∧
+    (∀ᵐ ω ∂Programs.OuterNG.signLaw,
+      Tendsto (fun n => Programs.OuterNG.signEnergy s n (ω n)) atTop (𝓝 (9 * s ^ 2))) ∧
     ∀ p : ℝ, 1 ≤ p →
       (∀ n, MemLp (fun ω => Programs.OuterNG.signEnergy s n (ω n)) (ENNReal.ofReal p) Programs.OuterNG.signLaw) ∧
-      Tendsto (fun n => eLpNorm (fun ω => Programs.OuterNG.signEnergy s n (ω n) - s ^ 2)
+      Tendsto (fun n => eLpNorm (fun ω => Programs.OuterNG.signEnergy s n (ω n) - 9 * s ^ 2)
         (ENNReal.ofReal p) Programs.OuterNG.signLaw) atTop (𝓝 0)
 """,
 )

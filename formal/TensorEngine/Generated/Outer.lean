@@ -276,16 +276,17 @@ def nongaussian_scalar_rate_identity : Prop :=
       Programs.OuterRate.RootRate μ (fun n ω => ‖θ n ω - c₀‖) →
       Programs.OuterRate.RootRate μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀)
 
-/-- With independent sign entries B, let g = B1/√n and c = Avg(g). Reuse B to compute h = s B((1+c)1)/√n. Its ket coordinate is |s|ξ for standard normal ξ. On the product space Avg(h²) converges to s² a.s. and in every finite real L^p, p ≥ 1.
+/-- With independent sign entries B, let g = B1/√n and c = Avg(1 + g²), whose limit is 2. Reuse B to compute h = s B((1+c)1)/√n. Its ket coordinate is 3|s|ξ for standard normal ξ (|s|ξ with the feedback removed). On the product space Avg(h²) converges to 9s² a.s. and in every finite real L^p, p ≥ 1.
     Used by: No rule consumes this claim. -/
 def rademacher_feedback_witness_identity : Prop :=
-  ∀ s : ℝ,
+  ∀ s : ℝ, Programs.OuterNG.signHistory.limit 0 0 = 2 ∧
       (∀ ξ, Programs.OuterNG.signColumn ((Programs.OuterNG.signMatMul (0 : Fin 2) s).encoded.ketRow
-        (Programs.OuterNG.signHistory.limit 0) 1 1 ξ) = |s| * ξ 0) ∧
-      (∀ᵐ ω ∂Programs.OuterNG.signLaw, Tendsto (fun n => Programs.OuterNG.signEnergy s n (ω n)) atTop (𝓝 (s ^ 2))) ∧
+        (Programs.OuterNG.signHistory.limit 0) 1 1 ξ) = 3 * |s| * ξ 0) ∧
+      (∀ᵐ ω ∂Programs.OuterNG.signLaw,
+        Tendsto (fun n => Programs.OuterNG.signEnergy s n (ω n)) atTop (𝓝 (9 * s ^ 2))) ∧
       ∀ p : ℝ, 1 ≤ p →
         (∀ n, MemLp (fun ω => Programs.OuterNG.signEnergy s n (ω n)) (ENNReal.ofReal p) Programs.OuterNG.signLaw) ∧
-        Tendsto (fun n => eLpNorm (fun ω => Programs.OuterNG.signEnergy s n (ω n) - s ^ 2)
+        Tendsto (fun n => eLpNorm (fun ω => Programs.OuterNG.signEnergy s n (ω n) - 9 * s ^ 2)
           (ENNReal.ofReal p) Programs.OuterNG.signLaw) atTop (𝓝 0)
 
 /-- Fix an NE⊗OR⊤ program prefix with jointly pseudo-Lipschitz kernels, independent Gaussian initial vectors with standard Gaussian entries and independent Gaussian matrix entries of variance 1/n after normalization. Initial scalars may depend on the draw. Setup 2.6.3 [TP4b:1058-1071]. Compare the empirical law of all executed rows in the prefix to the population joint ket law at the limiting scalars in Euclidean W_q. P73 §1 and §2.4 extend Thm 2.6.10 [TP4b:1219-1239] and the Gaussian vector comparison Thm 4.7.2 / Lemma 4.8.2 [TP4b:5026,5340]. With external scalars, coordinatewise convergence in probability gives empirical convergence in probability for each fixed finite real q ≥ 1.

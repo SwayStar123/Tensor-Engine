@@ -7,8 +7,9 @@ namespace TensorEngine.Programs.OuterNG
 
 open OuterAS
 
-/- Vector dependencies of each Avg are a primitive prefix. A later prefix can replay an earlier vector
-   line on the same draw by reading its original scalar slots, shifted past the newer averages. -/
+/- Encoding Def 2.6.1's interleaved program as a `ScalarHistory` (each Avg reads a primitive prefix on the
+   same draw) is a convention, not a theorem. `replayPrefix` checks one step of it: a later prefix replays an
+   earlier vector line by reading its original scalar slots, shifted past the newer averages. -/
 
 /-- A finite sequence of Avg instructions, with the newest scalar in slot zero [TP4b:1020-1046]. -/
 inductive ScalarHistory (M V d : ℕ) : ℕ → Type where

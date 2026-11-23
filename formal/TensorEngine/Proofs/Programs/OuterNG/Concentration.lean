@@ -1976,7 +1976,7 @@ private theorem primitive_avg_measurable (hf : Continuous f) (c : Fin d → ℝ)
   exact (Finset.measurable_fun_sum Finset.univ fun i _ =>
     hf.measurable.comp ((measurable_pi_apply i).comp hrow)).div_const (n : ℝ)
 
-/-- The smooth scalar bias changes by O(1/√n) in the Lindeberg swap [TP4b:lemma:dc_bound]. -/
+/-- The smooth scalar bias changes by O(1/√n) in the Lindeberg swap [TP4b:5484-5495]. -/
 theorem mean_gaussian_comparison (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f) (c₀ : Fin d → ℝ) :
     ∃ C : ℝ, ∀ n, 0 < n →
       |readoutMean P E f n c₀ - ∫ x, P.avg f c₀ x ∂primitiveLaw M V n| ≤ C / Real.sqrt n := by
