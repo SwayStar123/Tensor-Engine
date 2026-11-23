@@ -9,12 +9,12 @@ namespace TensorEngine
 #print axioms tp4b_equivalent_iff_scales_identity_holds
 #print axioms tp4b_history_shift_identity_holds
 #print axioms tp4b_sgd_history_identity_holds
-#print axioms tp4b_adaptive_epsilon_rescale_identity_holds
-#print axioms tp4b_exponent_dichotomy_identity_holds
+#print axioms tp4b_init_scales_identity_holds
+#print axioms tp4b_init_gradient_scales_identity_holds
+#print axioms tp4b_stable_faithful_identity_holds
+#print axioms tp4b_fixes_before_active_identity_holds
 #print axioms tp4b_endpoint_readout_radius_identity_holds
 #print axioms tp4b_uniform_unique_identity_holds
-#print axioms tp4b_mup_unique_identity_holds
-#print axioms tp4b_ntp_unique_identity_holds
 #print axioms tp4b_zero_signal_gradient_identity_holds
 #print axioms tp4b_ntp_initial_logits_unbounded_identity_holds
 #print axioms tp4b_disjoint_positive_phases_identity_holds
@@ -23,16 +23,14 @@ namespace TensorEngine
 #print axioms tp4b_jacobian_ket_identity_holds
 #print axioms tp4b_baseline_gp_identity_holds
 #print axioms tp4b_nt_memoryful_identity_holds
-#print axioms tp4b_nt_memoryless_identity_holds
 #print axioms tp4b_nt_transport_identity_holds
-#print axioms tp4b_effective_step_identity_holds
+#print axioms tp4b_mu_bar_energy_identity_holds
 #print axioms tp4b_clipped_mu_limit_identity_holds
 #print axioms tp4b_clipped_nt_limit_identity_holds
 #print axioms tp4b_clipped_nt_transport_identity_holds
 #print axioms tp4b_engine_clip_limit_identity_holds
-#print axioms tp4b_coupled_decay_scale_identity_holds
-#print axioms tp4b_default_decay_exponent_identity_holds
-#print axioms tp4b_silent_decay_step_identity_holds
 #print axioms tp4b_silent_decay_increment_identity_holds
+#print axioms TP4bLimits.Clip.clipped_norm
+#print axioms TP4bLimits.Clip.printed_clip_exceeds_threshold
 
 end TensorEngine

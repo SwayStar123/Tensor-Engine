@@ -550,7 +550,7 @@ theorem clipped_mu_limit (θ : Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → F
     obtain ⟨before, after, bar, hp⟩ := hw.2 hs row col v
     refine ⟨before, after, bar, hp, ?_⟩
     have hgain : muGains mode ρ A (t+1) t l = (normDivisor (some θ) l (Real.sqrt energy))⁻¹ := by
-      rw [muGains, if_pos rfl]
+      simp only [muGains, if_pos rfl]
       change (normDivisor (some θ) l (Real.sqrt (A γ t (.updateEnergy l)).ket))⁻¹ = _
       rw [he]
     rw [← hgain]
