@@ -717,6 +717,10 @@ ASSUMPTION_DISPOSITIONS = {
                                   "bound over k"),
     "summed router update": ("conditional modelling approximation — a sign, aligned or flat router update keeps the "
                              "descent exponents, with the along part bounded and the rest summed uncorrelated"),
+    "declared router sources": ("declared data law, not derivable from the graph — the router's input a function of "
+                                "one of a declared count of sources. `claims.ROUTER_SOURCE_ACTION` proves the selected "
+                                "rows' bound and their decomposition over the occupied directions; the block source "
+                                "law's expectations and the occupied rank's bound by the fan-in are unformalised"),
     "polar router rows": ("upper-bound reading — `selected_rms` proves the selected-row gain is at most the flat "
                           "gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
     "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "

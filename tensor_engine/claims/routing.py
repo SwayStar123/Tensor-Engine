@@ -17,7 +17,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 The flip term a re-selection adds (`route_flip`) is in `claims/route_flips.py`."""
 from __future__ import annotations
 
-from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
+from ..assumptions import ALIGNED_MEMBERS, DECLARED_ROUTER_SOURCES, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
@@ -222,6 +222,46 @@ SELECTED_RMS = Claim(
 """,
 )
 
+ROUTER_SOURCE_ACTION = Claim(
+    name="router_source_action",
+    used_by=("linear flat maps' update gains on selected output rows under declared router sources "
+             "(`Assumptions.router_sources`), in place of `selected_rms`' bound"),
+    statement=("A rank-r flat update T = U V^T (U m x r, V n x r, orthonormal columns) read on a token's selected rows "
+               "S. Deterministic: sum_{i in S} (T x)_i^2 <= |x|^2 (the bound `selected_rms` reads); where the "
+               "selected rows carry exactly the directions C (U's columns in C vanish off S, the others on S), "
+               "sum_{i in S} (T x)_i^2 = sum_{c in C} <v_c, x>^2, whose sum over an orthonormal basis of inputs is "
+               "|C| and whose value at x = s v_c, c in C, is s^2. Under the declared sources (the block source law: "
+               "k rows per block, J = min(V, N (1 - 1/k), the rank cap) occupied directions spread evenly, |C| = "
+               "J k / N, inputs of squared norm n that are a function of one of V sources): the token's own "
+               "direction carries n J / V in expectation and each other one 1, so the selected mean square is "
+               "J / N + c (n / k) J / V, c in [(n - J + 1) / n, 1] for J <= n. Exponent reading in the flat gain's "
+               "units (entries of RMS 1: T's energy times n N / r, the gain x = n / sqrt(r)): floor "
+               "x - fan_in / 2 + occupied / 2, source x + members / 2 - top / 2 + occupied / 2 - sources / 2. At "
+               "V <= N the source term is `selected_rms`' (occupied = sources) and the floor is below it. Diffuse "
+               "inputs have no source term and occupied = r: the gain fan_in / 2."),
+    terms=((("x", F(1)), ("fan_in", F(-1, 2)), ("occupied", F(1, 2))),
+           (("x", F(1)), ("members", F(1, 2)), ("top", F(-1, 2)), ("occupied", F(1, 2)), ("sources", F(-1, 2)))),
+    counts=("fan_in", "members", "top", "occupied", "sources"),
+    terms_kind="identity",
+    identity_under=DECLARED_ROUTER_SOURCES,
+    lean_identity="""
+∀ (m n r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ) (S : Finset (Fin m)) (x : Fin n → ℝ),
+  (∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0) →
+  (∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0) →
+  ∑ i ∈ S, (∑ c, U i c * ∑ j, V j c * x j) ^ 2 ≤ ∑ j, x j ^ 2 ∧
+  ∀ C : Finset (Fin r), (∀ c ∈ C, ∀ i, i ∉ S → U i c = 0) → (∀ c, c ∉ C → ∀ i ∈ S, U i c = 0) →
+    ∑ i ∈ S, (∑ c, U i c * ∑ j, V j c * x j) ^ 2 = ∑ c ∈ C, (∑ j, V j c * x j) ^ 2 ∧
+    ∑ j, ∑ c ∈ C, V j c ^ 2 = C.card ∧
+    ∀ c₀ ∈ C, ∀ s : ℝ, ∑ c ∈ C, (∑ j, V j c * (s * V j c₀)) ^ 2 = s ^ 2
+""",
+    lean_scaling="""
+∀ (N ξ f ν κ o σ : ℝ), 0 < N →
+  (N ^ ξ) ^ 2 * (N ^ o / N ^ f + N ^ ν / N ^ κ * (N ^ o / N ^ σ))
+    = (N ^ ({c0_x} * ξ + {c0_fan_in} * f + {c0_occupied} * o)) ^ 2
+      + (N ^ ({c1_x} * ξ + {c1_members} * ν + {c1_top} * κ + {c1_occupied} * o + {c1_sources} * σ)) ^ 2
+""",
+)
+
 SPARSE_ALIGNED_SUM = Claim(
     name="sparse_aligned_sum",
     used_by=("the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the "
@@ -419,8 +459,8 @@ ACT_SOFTPLUS_BACKWARD = Claim(
 )
 
 CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT,
-          SPARSE_RMS, SELECTED_RMS, SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS, ROUTED_POSITION_MEAN,
-          ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, ACT_SOFTPLUS_BACKWARD)
+          SPARSE_RMS, SELECTED_RMS, ROUTER_SOURCE_ACTION, SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS,
+          ROUTED_POSITION_MEAN, ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, ACT_SOFTPLUS_BACKWARD)
 
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -438,6 +478,8 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "term: attained up to constants by the router's own per-position descent step (route_weights_split's "
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
+_SOURCED_GROWN = ("upper_only: the grown part's accumulated flat updates on an input change, whose sources are the "
+                  "declared ones only while the input stays their function: a training statement")
 _TIES = "upper_only: product terms of a change can cancel (ties)"
 _POSITIONS = ("upper_only: routed_effective_positions proves the selected-position count M's law. The gains that use "
               "it read routed sign coherence for P_eff = Theta(M) or routed position alignment for M/P.")
@@ -452,6 +494,14 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- linear: a routed fan-out (the router) -----
     ("linear", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
     ("linear", "backward", "sparse_aligned_sum", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    # a flat update on the router's rows under declared sources (`linear._sourced`): two-sided for the update on its
+    # input (the source term's constant in [(n - J + 1) / n, 1], J the occupied rank), a bound for the grown part
+    **{("linear", "delta", "router_source_action", term, "factor+gain+mu+x0"): "exact: given declared router sources"
+       for term in (0, 1)},
+    **{("linear", direction, "router_source_action", term, role): _SOURCED_GROWN for term in (0, 1)
+       for direction, role in (("forward", "factor+gain+grown+x0"), ("delta", "dx0+factor+gain+grown"),
+                               ("delta", "emit prop_grown: dx0+factor+gain+grown"),
+                               ("delta", "emit shared: dx0+factor+gain+grown"))},
     # the positions a member's update sums over (a factor of its update terms)
     **{("linear", "delta", "routed_effective_positions", term, role): _POSITIONS for term in (0, 1)
        for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown",

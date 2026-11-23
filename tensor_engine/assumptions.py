@@ -1571,6 +1571,15 @@ POLAR_ROUTER_ROWS = Stated(
     "positions per step (active rows = active members times rows per member) whose own descent directions dominate "
     "their selected rows, and in training where inputs align with the directions the update maps onto those rows")
 
+DECLARED_ROUTER_SOURCES = Stated(
+    "declared router sources",
+    "the router's input, hence its selection, is at every step a function of one of the declared sources "
+    "(`RouterSources`: their fresh-token leverage count, the number of types at uniform frequencies, and its growth "
+    "per axis), which the momentum window covers; diffuse inputs (not ``coherent``) share none. The selected scores' "
+    "gradients have mean zero (else the floor's constant lies in [1, E[z^2 | selected]], no exponent). The occupied "
+    "rank min(sources, rows, rank cap) is at most the fan-in at the base build",
+    consequence=("router_source_action",))
+
 SELECTED_BUILT_ROWS = Stated(
     "selected built rows",
     "the built change on the selected rows has an upper bound attained by W^T of a gradient on those rows "
@@ -1978,6 +1987,29 @@ class DataLaw:
         return (stated if self.targets_filled else supplied(self, stated)), INDEPENDENT_TOKENS
 
 
+@dataclass(frozen=True)
+class RouterSources:
+    """What a route's router reads (`Assumptions.router_sources`), a fact of the data that no graph shows.
+
+    ``sources``: the fresh-token (population) leverage count of the sources the router's input is a function of, as
+    its growth per scaling axis; ``base``: its value at the base build. Uniform types: their number; otherwise
+    sum m^2 / sum m^3 over the frequencies m. ``coherent`` False: diffuse inputs, a function of no source (no count)."""
+    sources: Mono | None = None
+    base: int | None = None
+    coherent: bool = True
+
+    def __post_init__(self):
+        if not isinstance(self.coherent, bool):
+            raise ValueError(f"RouterSources.coherent must be a bool, not {self.coherent!r}")
+        if not self.coherent:
+            if self.sources is not None or self.base is not None:
+                raise ValueError("RouterSources: diffuse inputs (coherent=False) have no source count")
+        elif (type(self.sources) is not Mono or isinstance(self.base, bool) or not isinstance(self.base, int)
+              or self.base < 1):
+            raise ValueError("RouterSources: coherent sources need their count's growth (a Mono) and its base value "
+                             f"(an integer >= 1), not {self.sources!r} and {self.base!r}")
+
+
 INPUT_TYPES = (DataLaw,)    # the user-input types whose ``declares`` decide assumptions (`supplied`)
 
 
@@ -2118,6 +2150,10 @@ class Assumptions:
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
         Exact-output reads retain the stated remainder and Gaussian head-bound hypotheses; the Gram is not their proof.
+    router_sources: per route (its output's name), what its router's input is a function of (`RouterSources`): a flat
+        update of a parameter whose rows carry the route's selection then reads its selected-row change from
+        claims.ROUTER_SOURCE_ACTION in place of the selected-rows bound. Declared, never derived: the graph does not
+        show the data's sources. Default: none, the bound (the smallest such learning rate).
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
@@ -2149,6 +2185,7 @@ class Assumptions:
     fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
     init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = field(default=None, metadata={"names": "random"})
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
+    router_sources: tuple[tuple[str, RouterSources], ...] = field(default=(), metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
@@ -2189,11 +2226,14 @@ class Assumptions:
             if any(not dims or not all(isinstance(d, str) for d in dims) for _, dims in entries):
                 raise ValueError("init_coherent entries name an output tensor and a nonempty tuple of dim names")
             put("init_coherent", entries)
-        for name in ("across_overlaps", "broadcast_means", "init_coherent"):    # one entry per output (as Lean reads)
+        for name in ("across_overlaps", "broadcast_means", "init_coherent", "router_sources"):    # one entry per output
             names = [getattr(output, "name", output) for output, _ in getattr(self, name) or ()]
             duplicates = sorted(output for output in set(names) if names.count(output) > 1)
             if duplicates:
                 raise ValueError(f"duplicate {name} outputs {duplicates}")
+        put("router_sources", self.router_sources or ())      # None (a caller dropping every tensor-named field): none
+        if any(not isinstance(sources, RouterSources) for _, sources in self.router_sources):
+            raise ValueError("router_sources values must be RouterSources instances")
         if self.broadcast_means is not None:
             if any(not isinstance(mean, BroadcastMean) for _, mean in self.broadcast_means):
                 raise ValueError("broadcast_means values must be BroadcastMean instances")

@@ -254,7 +254,7 @@ class Residual(Primitive):
                           "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
                           "earlier writes by a factor no rule bounds)", SUMMED_BOUND)
 
-    def base_counts(self, op, graph):
+    def base_counts(self, op, graph, assumptions=None):
         start = graph.stream_of(op.output).name       # the blocks the branches are summed over
         return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
 

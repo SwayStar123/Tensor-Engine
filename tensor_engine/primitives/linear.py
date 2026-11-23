@@ -8,11 +8,11 @@ from functools import reduce
 import numpy as np
 
 from .. import lineage, measurable, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
-                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, ROUTED_POSITION_ALIGNMENT,
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, DECLARED_ROUTER_SOURCES,
+                           PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, ROUTED_POSITION_ALIGNMENT,
                            SELECTED_BUILT_ROWS, TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT,
-                           Propagation)
-from ..crossover import BaseCount
+                           Propagation, Structure)
+from ..crossover import BaseCount, Crossover
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, member_share, routed_share, sequence_uses,
@@ -23,7 +23,7 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, BuiltShare, Cat, Do, Else,
                         Emit, Expr, Flag, If, Let, MaxOf, Need, OnTestedInput, Or, PropagationGain, Ref, Scale, Str,
-                        StrIn, Sub, Sum, Under, UpdateGains, Var, claim, present_, str_eq)
+                        StrIn, Sub, Sum, Under, UpdateGains, Var, claim, present, present_, str_eq)
 from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
                    Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, param_along, passes,
                    per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
@@ -75,9 +75,20 @@ def _selected(e: Expr, stated) -> Expr:
     return Under((stated,), claim("SELECTED_RMS", x=e, total=ROUTED, active=Attr("support")))
 
 
+# the route's declared sources at a use whose rows reach its scores (`router_source_counts`; absent: none read)
+OCCUPIED, SOURCES = Var("router_occupied"), Var("router_sources")
+
+
+def _sourced(e: Expr) -> Expr:
+    """``e``, a flat gain, on the selected rows under the route's declared sources: its floor and, coherent, its source
+    term (claims.ROUTER_SOURCE_ACTION), at most `_selected`'s bound."""
+    return Under((DECLARED_ROUTER_SOURCES,), present("ROUTER_SOURCE_ACTION", x=e, fan_in=FAN_IN, members=ROUTED,
+                                                     top=Attr("support"), occupied=OCCUPIED, sources=SOURCES))
+
+
 def _forward_gains(part: str) -> Expr:
     gains = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, part)
-    return If(FLAT_ROUTED, _selected(gains, POLAR_ROUTER_ROWS),
+    return If(FLAT_ROUTED, If(present_(OCCUPIED), _sourced(gains), _selected(gains, POLAR_ROUTER_ROWS)),
               If(And(str_eq(STRUCTURE, "aligned"),
                      And(Flag("gradient_linear"), ROUTED_STEP)),
                  Under((ROUTED_POSITION_ALIGNMENT,), Sum(gains, ALIGNED_ROUTED_SHIFT)), gains))
@@ -198,6 +209,112 @@ def summed_side(op) -> tuple:
     """The dims a linear use sums over (its input side as used: a transposed shared weight sums its out dims)."""
     p = op.param
     return p.out_dims if op.attrs.get("transpose") else p.in_dims
+
+
+def _declared_sources(op, assumptions):
+    """The `RouterSources` a flat use reads (`FLAT_ROUTED`): those declared for the route whose scores its rows reach
+    carrying its selection (``score_route``), if any."""
+    declared = None if assumptions is None else dict(assumptions.router_sources).get(op.attrs.get("score_route"))
+    if (declared is None or rules.param_structure(op, assumptions) != Structure.FLAT
+            or not semantics.condition(present_(ROUTED), op)):
+        return None
+    return declared
+
+
+def _top_base(op) -> int | None:
+    """k at the base build of the route whose selection a use carries: its k / N share of the members' base size."""
+    over, constant = op.attrs["support_over"], op.attrs.get("exposure_constant")
+    if over.base_size is None or constant is None:
+        return None
+    return routed_share(over.base_size, constant, f"members selected of {over.name}")
+
+
+def _source_terms(op, assumptions, declared) -> tuple[BaseCount, BaseCount, BaseCount]:
+    """(sources, rows, fan-in): the declared count, the directions the rows hold (under a declared rank cap, whose base
+    is unknown) and the fan-in, the terms of the rank coherent sources occupy."""
+    from ..calculus import counted_rank
+    fan_in, fan_out = read_fans(op)
+    summed, other = fan_dims(op)
+    cap = rules.update_rank(op, assumptions)
+    return (BaseCount("sources", f"declared sources of route {op.attrs['score_route']}", declared.sources,
+                      declared.base),
+            BaseCount("rows", f"rows {_names(other)}" + ("" if cap is None else " under the rank cap"),
+                      counted_rank(cap, fan_out, fan_out), None if cap is not None else _base_size(other)),
+            BaseCount("fan_in", f"fan-in {_names(summed)}", fan_in, _base_size(summed)))
+
+
+def unread_sources(op, assumptions) -> str | None:
+    """Why a flat use does not read the sources declared for its route (`router_source_counts`), None where it does
+    or none are declared: a one-hot input has no dense fan-in for the law, and coherent sources occupying more
+    directions than the fan-in at the base build are outside it."""
+    declared = _declared_sources(op, assumptions)
+    if declared is None:
+        return None
+    if is_lookup_input(op.inputs[0]):
+        return f"{op.output.name} reads a one-hot input"
+    if declared.coherent:
+        sources, rows, fan_in = _source_terms(op, assumptions, declared)
+        if None not in (rows.base, fan_in.base) and min(sources.base, rows.base) > fan_in.base:
+            return (f"the sources occupy min(sources, rows) = {min(sources.base, rows.base)} directions of "
+                    f"{op.output.name}, more than its fan-in {fan_in.base}, at the base build")
+    return None
+
+
+def router_source_counts(op, assumptions) -> tuple[BaseCount, ...]:
+    """The counts claims.ROUTER_SOURCE_ACTION reads at a flat use whose rows reach a route's scores carrying its
+    selection, under that route's `Assumptions.router_sources`: the occupied rank, min(sources, the counted rank)
+    (diffuse inputs: the counted rank), and, coherent, the sources; none where none are declared or read
+    (`unread_sources`)."""
+    from ..calculus import counted_rank
+    declared = _declared_sources(op, assumptions)
+    if declared is None or unread_sources(op, assumptions) is not None:
+        return ()
+    rank = counted_rank(rules.update_rank(op, assumptions), *read_fans(op))
+    if not declared.coherent:
+        return (BaseCount("occupied", f"counted rank of {op.output.name}", rank, None),)
+    sources, rows, _ = _source_terms(op, assumptions, declared)
+    return (BaseCount("occupied", f"min(declared sources, rank) of {op.output.name}", sources.size.min(rank),
+                      None if rows.base is None else min(sources.base, rows.base)), sources)
+
+
+def _meeting(lead: float | None, other: float | None, gap: Fraction) -> float | None:
+    """The ratio along an axis where a count of base ``lead`` meets one of base ``other`` growing ``gap`` faster."""
+    return None if lead is None or other is None else (lead / other) ** (1 / float(gap))
+
+
+def router_source_crossovers(op, assumptions) -> tuple[Crossover, ...]:
+    """Where the rank the coherent declared sources of a use occupy (`router_source_counts`), min(sources, rows),
+    changes term along an axis, at the use's change row: "above" the ratio where the slower-growing of the two
+    undercuts the other (the sources: the single-source cap; the rows: the overlap), the rows counted as
+    N (1 - 1 / k) with k at the base build (exact where k is fixed along the axis, else the end of 1 - 1 / k's range
+    that puts the ratio later); "below" the ratio where it reaches the fan-in (past it the source term is not derived).
+    The floor against the source term is the claim's own crossover (`crossover.crossovers`)."""
+    declared = _declared_sources(op, assumptions)
+    if declared is None or not declared.coherent or unread_sources(op, assumptions) is not None:
+        return ()
+    sources, rows, fan_in = terms = _source_terms(op, assumptions, declared)
+    top = _top_base(op)
+    off_mean = None if top is None or top < 2 else 1 - 1 / top
+    found = []
+
+    def crossing(axis, leading, dropped, counts, ratio, constant, conservative, holds):
+        found.append(Crossover(op.output.name, "delta", axis, DECLARED_ROUTER_SOURCES.name, "alternatives", leading,
+                               dropped, counts, ratio, 1, constant, (), conservative, (DECLARED_ROUTER_SOURCES,),
+                               holds))
+    for axis in sorted(set().union(*(term.size.axes for term in terms))):
+        rates = {term: term.size.get(axis) for term in terms}
+        lead, late = sorted((sources, rows), key=rates.get)
+        if rates[lead] != rates[late]:
+            # 1 - 1 / k rises to 1 where k grows: its base value delays the sources' lead, 1 the rows'
+            constant = off_mean if op.attrs["support"].get(axis) == 0 or lead is sources else 1.0
+            bases = {sources: sources.base, rows: None if None in (rows.base, constant) else rows.base * constant}
+            crossing(axis, rates[lead], rates[late], (sources, rows),
+                     _meeting(bases[lead], bases[late], rates[late] - rates[lead]), constant, True, "above")
+        if rates[lead] > rates[fan_in]:
+            occupied = None if rows.base is None else min(sources.base, rows.base)
+            crossing(axis, rates[lead], rates[fan_in], terms,
+                     _meeting(fan_in.base, occupied, rates[lead] - rates[fan_in]), 1.0, False, "below")
+    return tuple(found)
 
 
 def executes_plain_linear(op) -> bool:
@@ -568,12 +685,11 @@ class Linear(Primitive):
             sums.append(weight_gradient(op, d, self.gradient_positions(op, d.graph)))
         return tuple(sums)
 
-    def base_counts(self, op, graph):
+    def base_counts(self, op, graph, assumptions=None):
         fan_in, fan_out = read_fans(op)
         summed, other = fan_dims(op)
         selects = semantics.condition(Flag("selects"), op)
         fans = (1 if selects else _base_size(summed), _base_size(other))
-        over = op.attrs.get("support_over")
         uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
         # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
         # unrecorded share leaves its base unknown
@@ -588,13 +704,11 @@ class Linear(Primitive):
                   BaseCount("cap", f"{op.output.name}'s outer-product terms per step", *terms, bound=True),
                   BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
                             None if None in fans else min(fans))]
-        if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
-            constant = op.attrs.get("exposure_constant")
-            top = None if over.base_size is None or constant is None else routed_share(
-                over.base_size, constant, f"members selected of {over.name}")
+        if (over := op.attrs.get("support_over")) is not None:
+            # a routed member: k of the N members of its group (`route.refresh_routed_support`)
             counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
-                       BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
-        return tuple(counts)
+                       BaseCount("top", f"members selected of {over.name}", op.attrs["support"], _top_base(op))]
+        return tuple(counts) + router_source_counts(op, assumptions)
 
     # Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS).
     def lipschitz_layouts(self, op):

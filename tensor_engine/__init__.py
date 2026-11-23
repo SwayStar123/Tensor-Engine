@@ -13,7 +13,7 @@ from ._version import __version__
 # submodule -> the public names it defines (literal: tools/test_select.py reads it)
 _EXPORTS = {
     "assumptions": ("Assumptions", "Beta", "BroadcastMean", "Coherence", "GradientScale", "JointLaw", "Propagation",
-                    "Structure"),
+                    "RouterSources", "Structure"),
     "graph": ("Graph",),
     "init_law": ("InitLaw",),
     "buffers": ("AlibiSlopes", "BufferFamily", "RotaryFrequencies"),

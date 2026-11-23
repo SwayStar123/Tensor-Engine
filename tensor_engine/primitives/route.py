@@ -252,6 +252,23 @@ def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
     return (NotDerived(f"coefficients not derived: {_unsplit_reason(op, unsplit)}", tuple(unsplit)),) if unsplit else ()
 
 
+def _unread_sources(op: Op, assumptions) -> tuple[str, ...]:
+    """Why the sources declared for the route (`Assumptions.router_sources`) leave a reading at the selected-rows
+    bound: no flat update's rows reach its scores carrying its selection, or one does not read them
+    (`linear.unread_sources`)."""
+    from .linear import router_source_counts, unread_sources
+    if op.output.name not in dict(assumptions.router_sources):
+        return ()
+    uses = [use for use, _ in _trained_uses(op, 0, assumptions, False)
+            if use.attrs.get("score_route") == op.output.name]
+    unread = [why for use in uses if (why := unread_sources(use, assumptions)) is not None]
+    if not unread and any(router_source_counts(use, assumptions) for use in uses):
+        return ()
+    why = "; ".join(unread) or "no flat update's rows reach its scores carrying its selection"
+    return (f"route {op.output.name}: its declared router sources are not read ({why}); the selected-rows bound "
+            "stands where it is read",)
+
+
 def _rescaled_members(op: Op, assumptions) -> dict[str, str]:
     """The routed members whose sign or aligned step is rescaled by the whole step (`_trained_uses`), the selection
     not fixed (`_fixed_selection`; a fixed one fixes the selected share the rescale reads, up to a constant):
@@ -499,7 +516,7 @@ class Route(Primitive):
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
                 + (() if assumptions is None else _update_stated(op, assumptions, split)))
 
-    def base_counts(self, op, graph):
+    def base_counts(self, op, graph, assumptions=None):
         over, values = op.inputs[0].dims[0], op.output.dims
         sizes = [d.base_size for d in values]
         top = top_base(op)
@@ -561,7 +578,8 @@ class Route(Primitive):
                      "gets no gradient there (nor along any axis k does not grow with) and its base constants cannot "
                      "be tuned at the reference; declare a reference k >= 2",)
         return ((reference if op.attrs["normalize"] and op.attrs["top"] != ONE and top_base(op) == 1 else ())
-                + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
+                + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions)
+                + _unread_sources(op, assumptions))
 
     def local_along(self, op, dim, index):
         return dim != op.inputs[0].dims[0]          # sums over its group's members
@@ -716,7 +734,7 @@ class Route(Primitive):
 
 
 
-ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")
+ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads", "score_route")
 
 
 def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
@@ -751,7 +769,8 @@ DENSE = "dense"
 def refresh_routed_support(graph: Graph) -> None:
     """Mark each member parameter (a route's group among its dims) whose output gradient carries one route's selection
     (`carried_selections`) with ``support_over`` = the group, ``support`` = k, the route's exposure, what its weights'
-    spread rests on (``support_spreads``: `spreads`) and ``private_input`` (`member_private`), and each route with
+    spread rests on (``support_spreads``: `spreads`), ``score_route`` = the route where its output reaches the route's
+    scores (`_score_uses`: the router's rows) and ``private_input`` (`member_private`), and each route with
     ``member_values`` (`member_values`), from the whole graph (`solve.derive` re-runs it, so a consumer added after the
     route counts). A support declared on a use no route carries keeps its attrs, its spread `SPREAD_ROUTING` unless
     declared."""
@@ -770,8 +789,9 @@ def refresh_routed_support(graph: Graph) -> None:
                 raise DerivationError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
                                       f"and {over}: nested routing is not derived")
             op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
-                                               route.attrs["exposure_constant"],
-                                               spreads(route))))   # Mono attrs: `Graph.along` maps them
+                                               route.attrs["exposure_constant"], spreads(route),
+                                               route.output.name if id(op) in _score_uses(route) else None)))
+            # (Mono attrs: `Graph.along` maps them)
             op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
     for op in graph.ops:
         if op.kind == Route.kind:

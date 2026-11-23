@@ -57,6 +57,14 @@ def _support_over_size(env):
     return None if over is None else over.size
 
 
+def _router_source_count(name: str):
+    """The count ``name`` a flat routed use reads of its route's declared sources (`linear.router_source_counts`)."""
+    def read(env):
+        from ..primitives.linear import router_source_counts
+        return next((count.size for count in router_source_counts(env.op, env.a) if count.input == name), None)
+    return read
+
+
 def _required(value, what):
     if value is None:
         raise KeyError(what)
@@ -184,6 +192,8 @@ VARS: dict[str, Callable] = {
     # the op's `Assumptions.across_overlaps` entry (absent: none)
     "across_overlap": lambda env: dict(env.a.across_overlaps or ()).get(env.op.output.name),
     "across_effective_count": _across_effective_count,
+    # the route's `Assumptions.router_sources` at a use whose rows reach its scores (absent: none read)
+    "router_occupied": _router_source_count("occupied"), "router_sources": _router_source_count("sources"),
     # the size of the summed dims `Assumptions.init_coherent` reads the op's sum coherent along
     "coherent_size": lambda env: rules.coherent_size(env.op, env.a),
 }

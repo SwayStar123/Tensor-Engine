@@ -73,6 +73,7 @@ from . import (absorption, backward_scale, coordinates, copies, crossover, fixpo
 from .crossover import Crossover, Rise
 from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
+from .primitives.linear import router_source_crossovers
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
@@ -3630,9 +3631,9 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
 
 def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
     """Record in ``d`` the crossovers at each trained parameter use's change row, closed like the rules'
-    (`rests_on`): its rank reading's (`Optimizer.rank_reading`), its rank floors' (`_rank_floor_crossovers`) and a
-    routed member's selection's (`selection_crossovers`); what each parameter's reading rests on (`derive_uncertified`
-    states it)."""
+    (`rests_on`): its rank reading's (`Optimizer.rank_reading`), its rank floors' (`_rank_floor_crossovers`), a
+    routed member's selection's (`selection_crossovers`) and its declared sources' (`router_source_crossovers`);
+    what each parameter's reading rests on (`derive_uncertified` states it)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
     own: dict[tuple[str, str], tuple] = {}
@@ -3641,7 +3642,8 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
             reading = readings.get(op.param.name)
             rank = () if reading is None else reading.crossovers_at(op.output.name)
             floors = _rank_floor_crossovers(d, optimizer, geometry, op)
-            if found := rank + floors + selection_crossovers(op, d.graph):
+            sourced = router_source_crossovers(op, d.assumptions)
+            if found := rank + floors + selection_crossovers(op, d.graph) + sourced:
                 own["delta", op.output.name] = _union(own.get(("delta", op.output.name), ()), found)
     for key, found in rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):
@@ -4674,7 +4676,7 @@ def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
 
 
 def _check_assumed_names(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses assumptions naming an op the graph does not have."""
+    """Refuses assumptions naming an op the graph does not have, or a declared count along no scaling axis of it."""
     unknown = sorted({name for name, _ in assumptions.across_overlaps or ()} - set(score_readers(graph)))
     if unknown:
         raise DerivationError("across_overlaps names no average of this graph reading its score-value covariance "
@@ -4683,6 +4685,14 @@ def _check_assumed_names(graph: Graph, assumptions: Assumptions) -> None:
                            - dict(broadcast_parameter_means(graph)).keys())
     if unknown_means:
         raise DerivationError(f"broadcast_means names no broadcast parameter use: {unknown_means}")
+    routes = {op.output.name for op in graph.ops if op.kind == "route"}
+    if unrouted := sorted({name for name, _ in assumptions.router_sources} - routes):
+        raise DerivationError(f"router_sources names no route of this graph: {unrouted}")
+    for name, declared in assumptions.router_sources:
+        if declared.coherent and declared.sources.axes - graph.scaling_axes:
+            raise DerivationError(f"router_sources at {name}: {declared.sources} names "
+                                  f"{sorted(declared.sources.axes - graph.scaling_axes)}, not a scaling axis of the "
+                                  f"graph ({sorted(graph.scaling_axes)})")
 
 
 def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tuple[Assumptions, list[str]]:
@@ -4806,7 +4816,8 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                        graph: Graph, projected: Graph) -> Assumptions:
     """The assumptions' exponent-valued settings along a sampled direction, mapped as `Graph.along` maps the graph's
-    scales (the rank caps of flat updates, the averages' score-value overlaps, the broadcast means)."""
+    scales (the rank caps of flat updates, the averages' score-value overlaps, the routers' declared sources, the
+    broadcast means)."""
     prop = assumptions.propagation
     if prop is not None:
         def along(m):
@@ -4827,6 +4838,9 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
                    across_overlaps=None if assumptions.across_overlaps is None else tuple(
                        (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
+                   router_sources=tuple(
+                       (name, replace(declared, sources=along_scale(declared.sources, rates)) if declared.coherent
+                        else declared) for name, declared in assumptions.router_sources),
                    broadcast_means=None if assumptions.broadcast_means is None else tuple(
                        (name, m if m.exponent is None else replace(m, exponent=along_scale(m.exponent, rates)))
                        for name, m in assumptions.broadcast_means))
@@ -5890,7 +5904,7 @@ class _EvalContext(_Channels):
         try:
             with claim_reads() as reads, shifted(None if carried is None else crossover.probe(
                     carried, op.output.name, kept_as or quantity, probe[1],
-                    primitives.of(op).base_counts(op, self.graph))):
+                    primitives.of(op).base_counts(op, self.graph, self.assumptions))):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
         except NotUniform as error:     # the innermost rule names the read whose answer differs between slices
@@ -7354,7 +7368,7 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
                if (q, op.output.name) not in ctx.claim_reads]
     if missing:
         raise RuntimeError(f"no claim readings of the rules of {missing[:3]}: their crossovers would be dropped")
-    counts = {op.output.name: primitives.of(op).base_counts(op, graph) for op in graph.ops}
+    counts = {op.output.name: primitives.of(op).base_counts(op, graph, assumptions) for op in graph.ops}
     own: dict[tuple[str, str], tuple] = _eps_crossovers(graph, fwd)
     for (quantity, name), reads in ctx.claim_reads.items():
         if found := tuple(crossover.crossovers(name, quantity, reads, counts[name])):
