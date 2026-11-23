@@ -3,42 +3,41 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-23 — Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, a differing eps convention
+## 2026-11-23 — Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, a differing assumption
 
-- **Theory.** No engine exponent changes. Adam's step is exactly invariant under (g, eps) -> (c g, c eps) (claim
-  adam_sde_scale_invariance): keeping e = eps / sqrt(v) is that identity's eps half. A batch change rescales only the
-  noise (gradient RMS sqrt(A^2 + sigma^2 / B)), so the lr and steps are Malladi's weak SDE limit, for Adam from
-  matched warm-started states (`docs/papers/adaptive_sde.md` [sqrt_scaling:14-38,48-55]); noise-dominated it gives
-  eps ~ sigma B^-1/2, and D^0 on the iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise).
-  Complete(d)P's table [tab:40,47,58,59,61] is Malladi's batch rule with kappa = m_B/m_D in its lr, eps, beta and
-  step cells (no change when B and D grow together [cdp:151-154]); its eps cell is not derived (the derivation omits
-  eps), its eps-matches-gradient argument is for width [app:169,179,185] and its token rule changes the SNR on
-  purpose. Under the engine's convention the D^1/2 factor keeps e only if the compared sqrt(v) grows as D^1/2: sqrt(v)
-  has no explicit D dependence at a given state (checked below on one toy), though a longer or differently paced run
-  can visit states of other noise scale. Along D on a fixed problem neither rule is an invariance: keeping e is a
-  matching choice, not a final-loss optimum; at the D^-1/2 lr the paper's growing eps acts as an lr cut (per-entry lr
-  exponent along D: -1/2 - 1/2 rho/(1+rho), rho = eps / sqrt(v)). The rules are indistinguishable while
-  (eps / sqrt(v)) sqrt(m_D) << 1; where eps dominates, the paper's rule is the engine's `FIXED_DOMINANT` at
-  gamma_D = -1 (tests/test_rule_findings.py section 6).
-- **Engine.** An emitted eps now states its response, generated from the step's grade records: `co-scaled eps` (eps
-  at its damped quantities' gradient degree, exact under a gradient rescaling) or `dominant eps` (unchecked range; only
-  lr * eps^p determined, p the power eps enters the step at: -1 for Adam, -1/2 for eps on g^2 and Shampoo's quarter
-  roots). Signal-dominated with gamma_D asserted stays refused, eps included (a mean-dominated eps ~ A takes the
-  family's D power, which the assertion sets aside).
-- **Experiment** (`experiments/eps_duration.py`, shipped `param_groups` + `EngineOptimizer`, eps binding (rho ~ 1), 5
-  seeds, registered before the run in `experiments/eps_duration_preregistration.md`; one linear toy, one group).
-  - Fixed loss (what D^1/2 needs to keep eps / sqrt(v) under the engine's convention): sqrt(v_hat) moves
-    -0.001 +- 0.002 (B x1) and +0.003 +- 0.001 (B x4; the sign unexplained) octaves per D doubling under either
-    rule, against the 1/2 required, and -0.501 +- 0.002 per B doubling. The toy's label noise dominates its
-    gradient, so sqrt(v) is state-independent there: this shows no bias from the EMA or the clocks, and says
-    nothing about a second moment that drifts in training.
-  - Fixed loss (outcome, descriptive): at the D^-1/2 lr the paper's eps has the lower loss (log ratio -0.31 +- 0.02
-    at D x16); with lr retuned per rule and cell (0.5-octave grid, interior optima) the engine's has
-    (+0.16 +- 0.01), so the growing eps is more than an lr cut here.
-  - Iso-horizon family (verifies the invariance, cannot separate the rules: the loss times sqrt(D) is the paper's
-    family): the loss-optimal eps moves +0.005 +- 0.013 (B x1) and +0.032 +- 0.012 (B x4) octaves per D doubling
-    over D x4..64. The registered finite-size gate failed at B x4: the departure shrank 1.9x from D x1..16, under
-    the registered 2x. The gauge control's trajectory is bitwise exact.
+- **Theory** (`docs/research/adam_eps_duration.md`; no engine exponent changes). Adam's trajectory law reads eps
+  only as eps sqrt(B) (the step's gauge, claim adam_sde_scale_invariance).
+  - Along B at fixed D both rules are Malladi's (B^-1/2), a weak-limit match.
+  - Along D on the iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise) the engine's D^0 is the
+    exact invariance at finite size; the paper's sqrt(D) freezes the run. With one-sample noise ~ D^1/2 instead
+    (the same family in another gauge) the roles swap, so only a fixed loss separates the rules.
+  - On a fixed noise-dominated loss sqrt(v) has no D power at a state: the engine keeps rho = eps / sqrt(v), the
+    paper raises it by sqrt(m_D) and tends to a heavy-ball gradient flow of D-independent time and loss
+    (`FIXED_DOMINANT` at gamma_D = -1). No rule is a diffusive invariance there, and neither is a proved loss
+    optimum; a quadratic toy has eps* ~ D^0 and lr* ~ D^-1 log D, off both rules' D^-1/2 lr.
+  - The paper's cell follows from its stated "B and D together need no change" plus the batch rule: a differing
+    assumption, not an error. The steps differ by at most rho (sqrt(m_D) - 1) relative.
+- **Engine.** An emitted eps states its response, generated from the step's grade records: `co-scaled eps` or
+  `dominant eps` (unchecked range; only lr * eps^p determined, p read off the records).
+- **Experiment** (`experiments/eps_duration.py`, shipped `param_groups` + `EngineOptimizer`, 5 seeds per round, null
+  = stream split, registered in `experiments/eps_duration_preregistration.md`; failed gates listed there).
+  - sqrt(v_hat) along D on a fixed loss, per doubling (the paper's factor keeps rho only at +1/2): linear toy
+    -0.001 +- 0.002 and +0.003 +- 0.001; label-noise MLP, three groups, -0.05 to +0.04 (SE <= 0.009), each >= 60 SE
+    from +1/2. Under the paper's eps rho moves +0.46 to +0.55. Planted sqrt(D) controls return +1/2 exactly.
+  - Interpolating MLP (no label noise): sqrt(v_hat) falls -0.29 to -0.38 per doubling, so rho grows under the
+    engine's eps too (and +0.70 to +0.87 under the paper's): neither rule keeps rho where the noise shrinks with
+    the loss.
+  - eps binding hard (rho ~ 25, linear toy, pinned constants): the paper rule's loss approaches the derived
+    gradient-flow value (log2 ratio +0.63, +0.32, +0.16, +0.08 at D x1, 4, 16, 64) and its D-slope flattens to
+    -0.06; the engine rule's loss falls at -0.91 per doubling. The registered "slope within 3 SE of 0" failed
+    (-0.062 +- 0.002).
+  - rho ~ 1, pinned D^-1/2 lr: the paper's transferred point has the lower loss (regret 0.18 against 0.50 log units
+    at D x16): the loss-optimal lr falls as D^-0.79 +- 0.01 and the growing eps supplies part of that cut. The joint
+    optimum's eps* is not resolved (fits not bracketed, gate INVALID); descriptively it moves -0.2 to -0.4 per
+    doubling, 8 to 10 SE from +1/2.
+  - Iso-horizon family (verifies the invariance at finite size, cannot separate the rules): loss-optimal eps moves
+    +0.005 +- 0.008 (B x1) and +0.032 +- 0.008 (B x4, resolved; gate failed) per doubling over D x4..64, 62 SE from
+    the paper's. The gauge control's trajectory is bitwise exact.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

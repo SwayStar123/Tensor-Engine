@@ -93,10 +93,15 @@ numbers reproduced bit for bit.
   (divided by Sxx, not Sxx^2, endpoints only). One helper (`_null_slope`) now takes, per seed, the slope of half the
   stream difference over every cell. That is sum_dd' w_d w_d' Cov_dd' with w_d = (x_d - mean x)/Sxx. It keeps the
   cross-cell covariance, which is not zero: a stream's data seed is the same at every cell. Point estimates are
-  unchanged; SEs change. Rerun of round 3 on seeds 300..304: _numbers to be filled in; a flipped gate is a failure._
+  unchanged; SEs change. Rerun of round 3 on seeds 300..304 (`--stage all`, 1075 s): every point estimate
+  reproduces. One gate flips: C3 B x1 now FAILS (rho D-slope +0.0042, SE 0.0014, 3.0 SE from 0; 0.004 octave per
+  doubling). C1 B x4 still FAILS and its long-run slope is now resolved from the engine's 0: +0.032 (SE 0.008, +4.3
+  SE; 62 SE from the paper's). C1 B x1 passes (+0.005, SE 0.008). F1 is unchanged (-0.0011, SE 0.0015; +0.0033, SE
+  0.0013, +2.5 SE). So on the weak family at finite size the engine's invariance holds to 0.03 octave per doubling,
+  not exactly.
 - G1's planted part was Adam's loss-scale gauge again. It is replaced by G2: the loss times PAPER_EPS across D
   x{1,4,16} on the weak family (B x1, seeds 300..302, both streams) through `weak_verdicts` must add exactly PAPER_EPS's
-  tokens exponent to every seed's eps* slope. Result: _to be filled in_.
+  tokens exponent to every seed's eps* slope. Result: PASS, added +0.5 on each seed (planted slope +0.549, SE 0.019).
 - F3's retuned lr is the argmin on a 0.5-octave grid. It can be off by up to 1/4 octave per rule, so "more than an lr
   cut" is not resolved at this resolution. Round 4's J fits the vertex.
 - Framing: the paper's eps is Malladi's batch rule with kappa = m_B/m_D, a differing convention. It is not "eps tracks
