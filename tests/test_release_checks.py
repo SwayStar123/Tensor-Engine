@@ -44,6 +44,7 @@ WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
 REPLICATIONS = 100              # the law null's independent runs per model
+SIGN_STEP = 1e-4                # a first step's damped share in Frobenius norm: under a fifth of a law row's least se
 NULL_ALARM = 1e-3               # the law null test's own false-alarm rate (its binomial bound's tail)
 NULL_OUTPUTS = 16               # the law null's outputs (the law is per output: any count)
 STEP_SEEDS = 16                 # first-step checks: 8 under-read a few-output law row's spread (held-out calibration)
@@ -133,7 +134,8 @@ def _mean_squares(r, rules, uses: dict, ratio, seed, measured) -> dict:
     for name, op in uses.items():
         (key,) = [k for k in model.params if _key(k)[0] == name]
         sign = lrs[key] * math.sqrt(int((model.params[key].grad != 0).sum()))
-        assert abs(measured.step_fro[_key(key)] / sign - 1) < 1e-6, f"{name}: its executed first step is not lr sign(G)"
+        executed = measured.step_fro[_key(key)] / sign
+        assert abs(executed - 1) < SIGN_STEP, f"{name}: its executed first step is {executed} lr sign(G) in norm"
         (x,), (y,) = rec[op.inputs[0].name], rec[op.output.name]
         out[name] = mean_square(x.detach(), y.grad.detach())
     return out
