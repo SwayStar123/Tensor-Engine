@@ -85,6 +85,8 @@ def test_grouped_heads_limit(optimizer, monkeypatch):
     ratios = (8, 32) if optimizer is MUON else (32,)
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
                           ratios=ratios, derivation=d)
-    # the per-head blocks' init is n^-1/2 since #353 (the stacked matrix's propagation): no member value below a^-K
+    # the broadcast stack inits at its fan-in d_model, n^-1/2: its members are orthogonalised on their own, and polar
     _check_muon(optimizer, record, d, {1: {"dense"}, 2: {"dense", "grown", "explicit"}}, {"W_o"})
+    if optimizer is MUON:
+        assert {(c.step, c.kind) for c in record.calls} >= {(1, "member"), (2, "member")}
     assert_matches(cmp, 32, at_least=4)

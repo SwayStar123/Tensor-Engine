@@ -408,8 +408,9 @@ def fires(gate: Gate, stats: Iterable[SlopeStat]) -> bool:
     return any(v.verdict in FIRES for v in gate.judge(stats))
 
 
-# `calibrate` on every run of the calibration half (`split`), re-selected by tests/test_fuzz_gate.py.
-CALIBRATED = Gate(0.18, ALPHA, f"calibrate() on all runs of split()[0] at seeds 0..{LOOKS[-1] - 1}",
+# `calibrate` on `calibration_runs`, re-selected by tests/test_fuzz_gate.py.
+CALIBRATED = Gate(0.16, ALPHA,
+                  f"calibrate() on the runs of split()[0] without a known miss at seeds 0..{LOOKS[-1] - 1}",
                   frozenset({"compression", "depth", "experts", "groups", "width"}),
                   optimizers=frozenset({"adam", "muon"}))
 
@@ -423,6 +424,7 @@ class Run:
     graph: Callable
     kwargs: dict
     expected: frozenset
+    miss: str | None = None     # the case's known engine miss along this axis (`validate.Miss`)
 
     @property
     def name(self) -> str:
@@ -466,13 +468,20 @@ def case_runs(kinds: Iterable[str] | None = None, seed_offset: int = 0) -> list[
         ratios = extended(kwargs.pop("ratios", (1, 2, 4)))
         expected = frozenset((dev.quantity, dev.name) if dev.axis is None else (dev.axis, dev.quantity, dev.name)
                              for dev in case.deviations())
-        runs += [Run(kind, axis, opt, case.graph, {**kwargs, "ratios": ratios, "seed_offset": seed_offset}, expected)
+        misses = {m.axis: m.why for m in case.misses}
+        runs += [Run(kind, axis, opt, case.graph, {**kwargs, "ratios": ratios, "seed_offset": seed_offset}, expected,
+                     misses.get(axis))
                  for kind, axis, opt in identities]
     return runs
 
 
 def _hash(kind: str) -> bytes:
     return hashlib.sha256(kind.encode()).digest()
+
+
+def calibration_runs() -> list[Run]:
+    """The calibration half's runs (`split`) without a known engine miss (`Run.miss`): `CALIBRATED`'s."""
+    return [r for r in case_runs(split()[0]) if r.miss is None]
 
 
 def split() -> tuple[list[str], list[str]]:
