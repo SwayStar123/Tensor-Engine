@@ -448,10 +448,11 @@ private theorem standard_logit_moments [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ :
       intro n hn z i hi
       have hx := hH n hn z
       have hx₀ := zero_le_one.trans hx
-      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with hij | rfl
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with hij | hij
       · exact (hP n hn z i hij).trans (mul_le_mul (le_max_left _ _)
           (pow_le_pow_right₀ hx (le_max_left _ _)) (pow_nonneg hx₀ _) (hC.trans (le_max_left _ _)))
-      · have hy : u.sample j ∈ insert ξ (u.sample '' Set.Iio T) :=
+      · subst i
+        have hy : u.sample j ∈ insert ξ (u.sample '' Set.Iio T) :=
           Set.mem_insert_of_mem _ ⟨j, hj', rfl⟩
         let f := logits N u j (u.sample j) n z
         have hf : |f| ≤ A * H n z ^ b := hlog hj'.le hC hP hy n hn z
@@ -520,8 +521,9 @@ private theorem standard_critical_panel [NeZero d] (k : ℕ) (φ : ℝ → ℝ) 
     simp [N, model, AbcParam.initCost, standard]
   refine ⟨law, _, (Real.toNNReal_pos.2 (hcov (k+1))).ne', ?_, ?_,
     dynamics_of_residual N hi (positive_r_residual N hφ hp hr)⟩
-  · simpa only [if_pos hb, Fin.sum_univ_one, one_mul, mul_one] using
-      hgauss 1 (fun _ => (1 : Input d)) (fun _ => 1)
+  · have h := hgauss 1 (fun _ => (1 : Input d)) (fun _ => 1)
+    simp only [if_pos hb, Fin.sum_univ_one, one_mul, mul_one] at h
+    exact h
   · have hstep : N.param.stepCost (Fin.last _) = 1 := by simp [N, model, AbcParam.stepCost, standard]
     rw [tangentKernel, if_pos hstep]
     refine add_pos_of_pos_of_nonneg (hcov (k+1)) (Finset.sum_nonneg fun l _ => ?_)
@@ -545,15 +547,17 @@ private theorem critical_probe_band {N : Network k d} {law : ProbabilityMeasure 
         min ((logits N (probe 1 a) 1 1 n z) ^ 2) R ∂drawLaw k d n := by
   let w := logitTent j
   have hw : Continuous w := by
-    dsimp [w, logitTent]
-    fun_prop
+    exact continuous_const.max (continuous_const.sub ((continuous_id.sub continuous_const).abs))
   have hw' (x : ℝ) : 0 ≤ w x ∧ w x ≤ 1 :=
     ⟨le_max_left _ _, max_le zero_le_one (by linarith [abs_nonneg (x - 4 * (j : ℝ))])⟩
   let mass := ∫ g : Input d → ℝ, w (g 1) ^ 2 ∂law
   have hmass : 0 < mass := by
     dsimp [mass]
-    rw [← integral_map (measurable_pi_apply (1 : Input d)).aemeasurable (hw.pow 2).aestronglyMeasurable,
-      hG]
+    have hint : ∫ x, w x ^ 2 ∂(Measure.map (fun g : Input d → ℝ => g 1) (law : Measure _)) =
+        ∫ g : Input d → ℝ, w (g 1) ^ 2 ∂(law : Measure _) :=
+      integral_map (φ := fun g : Input d → ℝ => g 1) (f := fun x => w x ^ 2)
+        (measurable_pi_apply (1 : Input d)).aemeasurable (hw.pow 2).aestronglyMeasurable
+    rw [← hint, hG]
     refine Limits.gaussAvg_sq_pos hw (C := 1) (p := 0) ?_ ?_ hq
     · intro x
       rw [abs_of_nonneg (hw' x).1, pow_zero, one_mul]
@@ -603,7 +607,7 @@ private theorem critical_probe_band {N : Network k d} {law : ProbabilityMeasure 
 /-- Integrate disjoint plateaus to prescribe a bounded continuous derivative on all the bands. -/
 private theorem band_loss (b : ℕ → ℝ) (hb : ∀ j, 0 ≤ b j ∧ b j ≤ (1 / 2 : ℝ) ^ j) :
     ∃ L : ℝ → ℝ, Differentiable ℝ L ∧ Continuous (deriv L) ∧ (∀ x, |deriv L x| ≤ 1) ∧
-      ∀ j x, |x - 4 * (j : ℝ)| ≤ 1 → deriv L x = b j := by
+      ∀ (j : ℕ) x, |x - 4 * (j : ℝ)| ≤ 1 → deriv L x = b j := by
   let bump (j : ℕ) (x : ℝ) := max 0 (min 1 (2 - |x - 4 * (j : ℝ)|))
   have hbump (j : ℕ) (x : ℝ) : 0 ≤ bump j x ∧ bump j x ≤ 1 :=
     ⟨le_max_left _ _, max_le zero_le_one (min_le_left _ _)⟩

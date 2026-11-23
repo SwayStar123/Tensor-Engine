@@ -271,8 +271,8 @@ private theorem lower_of_limit {s : Statistic k d} {c : ℝ} (hc : c ≠ 0) (h :
   refine ⟨|c| / 2, half_pos hp, ?_⟩
   filter_upwards [h] with z hz
   have hAbs := continuous_abs.continuousAt.tendsto.comp hz
-  simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using
-    hAbs.eventually_const_le (half_lt_self hp)
+  have h := hAbs.eventually_const_le (half_lt_self hp)
+  simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one, Function.comp_apply] using h
 
 /-- The diagonal of a two-time probe overlap at zero step size is the initialization energy. -/
 private theorem probe_feature_overlap (N : Network k d) (hφ : Smooth N.act)
@@ -392,8 +392,14 @@ private theorem probe_term_rms (N : Network k d) (ξ : Input d) (a : ℝ) (l : L
     AtLimit (fun n z => Soundness.rms (hiddenActionTerm N (probe ξ a) t ξ l j n z)) (|-a * G| * B) := by
   filter_upwards [hG, hB] with z hzG hzB
   have h := (continuous_abs.continuousAt.tendsto.comp (hzG.const_mul (-a))).mul hzB
-  simpa only [hiddenActionTerm, probeBack, probe, deriv_id, mul_one, Soundness.rms_smul,
-    Function.comp_apply] using h
+  refine h.congr fun n => ?_
+  have e : hiddenActionTerm N (probe ξ a) t ξ l j n (z n) =
+      fun i => (-a * actionInputGram (state N (probe ξ a) j (z n)) (state N (probe ξ a) t (z n)) N.act ξ ξ l) *
+        probeBack N ξ a j l n (z n) i := by
+    funext i
+    simp only [hiddenActionTerm, probeBack, probe, deriv_id, mul_one]
+  rw [e]
+  exact (Soundness.rms_smul _ _).symm
 
 /-- A vanishing first update cannot cancel a nonzero second update in RMS. -/
 private theorem rms_add_limit_zero_left (v w : Rows k d) {B : ℝ}
@@ -482,7 +488,9 @@ private theorem readout_probe_witness (N : Network k d) [NeZero d] (hφ : Smooth
   filter_upwards [hG a] with z hz
   refine (hz.const_mul (-a)).congr fun n => ?_
   have he := (probe_readout_updates N hq ξ a (z n)).1
-  rw [Action.stat, he]
+  rw [Action.stat]
+  beta_reduce at he ⊢
+  rw [he]
   simp only [Training.gram, mul_comm]
 
 open private lag_first_features probe_displacement_limit from TensorEngine.Proofs.TP4Class.Analytic.Witnesses
@@ -529,7 +537,7 @@ private theorem slow_readout_chart (p : AbcParam (k + 1)) (hp : p.Pseudostable)
     · rw [hq]
       norm_num
     · rw [hs, hr]
-      exact hp.2.2.2.trans (add_le_add_right hS _)
+      exact hp.2.2.2.trans (add_le_add hS le_rfl)
   refine ⟨q, hstable, hs, hq, hr, ?_⟩
   intro φ ξ a n hn z
   let w (v : AbcParam (k + 1)) := trajectory v φ (probe ξ a) z
@@ -590,7 +598,9 @@ private theorem slow_probe_limits (p : AbcParam (k + 1)) (hp : p.Pseudostable)
     refine hz.congr' ?_
     filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
     dsimp only [normalized, A, M]
-    rw [(hpath φ ξ a hn (z n)).1]
+    have h1 := (hpath φ ξ a hn (z n)).1
+    dsimp only at h1
+    rw [h1]
     exact mul_div_cancel_left₀ _ (positive_widthScale hn _).ne'
   · filter_upwards [hzero] with z hz
     refine hz.congr' ?_
@@ -677,7 +687,8 @@ private theorem initial_readout_probe_witness (p : AbcParam (k + 1)) (d : ℕ) [
       have e := logit_change (initWeights q (z n)) (state M (probe ξ a) 1 (z n)) φ ξ
       change logits M (probe ξ a) 1 ξ n (z n) - initialLogit M ξ n (z n) = _ at e
       change (logits M (probe ξ a) 1 ξ n (z n) - initialLogit M ξ n (z n)) -
-        readoutUpdate _ _ φ ξ = readoutOnFeatureChange _ _ φ ξ
+        readoutUpdate (initWeights q (z n)) (state M (probe ξ a) 1 (z n)) φ ξ =
+          readoutOnFeatureChange (initWeights q (z n)) (state M (probe ξ a) 1 (z n)) φ ξ
       rw [e]
       ring
     · have hpos : 0 < q.r := lt_of_le_of_ne hq.2.1 (Ne.symm hflat)
