@@ -6,7 +6,11 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine.certified import ROOT_BUDGET, at_most_one, equals_one, power
+from tensor_engine.certified import ROOT_BUDGET, equals_one, exceeds_one, scaled_power
+
+
+def at_most_one(x, y, g):
+    return None if exceeds_one(x, y, g) else scaled_power(x, y, g)
 
 
 def endpoints(seed, count=300):
@@ -57,10 +61,12 @@ def test_a_float_is_returned_only_when_certified():
 
 
 def test_a_root_is_taken_on_the_cheaper_side():
-    """Review 6: 3^-1 (3^2001)^(1/2001) = 1 needs only 3^2001 from x's side (root order 1), not y's 2001st root; where
-    both roots cost past ROOT_BUDGET equality is undecided (None), not False."""
+    """Review 6: 3^-1 (3^2001)^(1/2001) = 1 needs only 3^2001 from x's side (root order 1), not y's 2001st root; review
+    7: 2^1000 is no 10000th power, False before any budget; where both roots cost past ROOT_BUDGET equality is
+    undecided (None), not False."""
     assert equals_one(Fraction(1, 3), Fraction(3 ** 2001), Fraction(1, 2001))
     assert equals_one(Fraction(3 ** 2001), Fraction(1, 3), Fraction(2001))
+    assert equals_one(Fraction(1, 2 ** 1000), Fraction(2 ** 3500), Fraction(10000, 2001)) is False     # review 7
     x, y, g = Fraction(1, 3 ** 2001), Fraction(3 ** 2003), Fraction(2001, 2003)
     assert min(2001 * (3 ** 2001).bit_length(), 2003 * (3 ** 2003).bit_length()) > ROOT_BUDGET
     assert equals_one(x, y, g) is None
@@ -72,9 +78,9 @@ def test_a_power_is_the_correctly_rounded_float():
     rng = random.Random(3)
     for _ in range(200):
         x, g = Fraction(rng.randint(1, 10 ** 6), rng.randint(1, 10 ** 6)), Fraction(rng.randint(-40, 40))
-        assert power(x, g) == float(x ** g)
-    assert power(Fraction(2 ** 53 + 1), Fraction(1)) == float(2 ** 53)
-    assert power(Fraction(1, 4), Fraction(-1, 2)) == 2.0
+        assert scaled_power(Fraction(1), x, g) == float(x ** g)
+    assert scaled_power(Fraction(1), Fraction(2 ** 53 + 1), Fraction(1)) == float(2 ** 53)
+    assert scaled_power(Fraction(1), Fraction(1, 4), Fraction(-1, 2)) == 2.0
     with pytest.raises(ValueError, match="float range"):       # the overflow threshold rounds half-even to inf
-        power(Fraction(2 ** 1024 - 2 ** 970), Fraction(1))
-    assert power(Fraction(2 ** 1024 - 2 ** 970 - 1), Fraction(1)) == 1.7976931348623157e308
+        scaled_power(Fraction(1), Fraction(2 ** 1024 - 2 ** 970), Fraction(1))
+    assert scaled_power(Fraction(1), Fraction(2 ** 1024 - 2 ** 970 - 1), Fraction(1)) == 1.7976931348623157e308

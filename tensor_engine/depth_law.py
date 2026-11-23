@@ -20,7 +20,8 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, Stated
-from .certified import Arithmetic, Interval, at_most_one, power, rounded
+from .certified import (Arithmetic, Interval, exact_power, exceeds_one, product_is_one, rounded,
+                        scaled_power)
 from .errors import DerivationError
 from .exponents import Envelope, Mono
 from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, parameterize
@@ -68,18 +69,24 @@ class RunCoherence:
         if not 0 <= self.rho <= 1:
             raise ValueError(f"rho = {self.rho} is outside [0, 1]")
 
-    def at(self, depth: float, base_depth: int) -> float:
-        """rho_T at ``depth``, rho_0 (L / L0)^-g decided against 1 and rounded rigorously (`certified`); ValueError past
-        1 (a positive drift below the base depth, a negative one above it) or where it stays undecided."""
+    def _operands(self, depth: float, base_depth: int) -> tuple[Fraction, Fraction, Fraction] | None:
+        """rho_T = x y^g as (x, y, g); None where it is rho_0 itself."""
         if not all(d > 0 and not (isinstance(d, float) and math.isinf(d)) for d in (depth, base_depth)):
             raise ValueError("depths must be positive and finite")
         ratio = Fraction(depth) / base_depth
-        if self.rho == 0 or self.drift == 0 or ratio == 1:
-            return float(self.rho)
-        rho = at_most_one(self.rho, ratio, -self.drift)
-        if rho is None:
+        return None if self.rho == 0 or self.drift == 0 or ratio == 1 else (self.rho, ratio, -self.drift)
+
+    def admit(self, depth: float, base_depth: int) -> None:
+        """ValueError where rho_T > 1 at ``depth`` (a positive drift below the base depth, a negative one above it),
+        decided without rounding rho_T (`certified.exceeds_one`)."""
+        if (operands := self._operands(depth, base_depth)) and exceeds_one(*operands):
             raise ValueError("rho_T > 1 at the target depth under the asserted rho_0 and drift g")
-        return rho
+
+    def at(self, depth: float, base_depth: int) -> float:
+        """rho_T at ``depth``, admitted (`admit`) and rounded rigorously (`certified`); ValueError where undecided."""
+        self.admit(depth, base_depth)
+        operands = self._operands(depth, base_depth)
+        return float(self.rho) if operands is None else scaled_power(*operands)
 
 
 @dataclass(frozen=True)
@@ -145,10 +152,18 @@ def _depth_units(graph) -> None:
 def _transfer(coherence: RunCoherence, base_depth: int, target_depth: int, e_ind: Fraction, e_coh: Fraction) -> float:
     """L^e_ind (1 + (L - 1) rho_T)^(e_coh - e_ind) over the same at L0 as one certified expression: its log
     e_ind ln r + (e_coh - e_ind) (ln S_L - ln S_0), r = L / L0, ln S = softplus(ln((L - 1) rho_0) - g ln r) (g = 0 at
-    L0), rounded once (`certified.rounded`)."""
+    L0), rounded once (`certified.rounded`). A tie is decided exactly where rho_T is rational; an irrational rho_T has
+    none (a power of S_L = 1 + c w, c > 0 and w an irrational power of (L / L0)^(1 / q), g = p / q, has a positive
+    coefficient on a non-constant power of that radical, so the transfer is irrational)."""
     r = Fraction(target_depth, base_depth)
     if coherence.rho == 0 or e_coh == e_ind:
-        return power(r, e_ind)
+        return scaled_power(Fraction(1), r, e_ind)
+    shift = exact_power(r, -coherence.drift)
+    s = None if shift is None else ((1 + (target_depth - 1) * coherence.rho * shift)
+                                    / (1 + (base_depth - 1) * coherence.rho))
+
+    def tie(m: Fraction) -> bool | None:
+        return None if s is None else product_is_one([(r, e_ind), (s, e_coh - e_ind), (m, Fraction(-1))])
 
     def log_sum(a: Arithmetic, depth: int, drift: Fraction) -> Interval:
         if depth == 1:
@@ -158,7 +173,7 @@ def _transfer(coherence: RunCoherence, base_depth: int, target_depth: int, e_ind
     def log(a: Arithmetic) -> Interval:
         sums = a.sub(log_sum(a, target_depth, coherence.drift), log_sum(a, base_depth, Fraction(0)))
         return a.add(a.mul(a.value(e_ind), a.ln(r)), a.mul(a.value(e_coh - e_ind), sums))
-    return rounded(log)
+    return rounded(log, tie)
 
 
 def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coherence: RunCoherence | None = None,
@@ -172,7 +187,7 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     _depth_units(derivation.graph)
     ratio = Fraction(target_depth, base_depth)
     if coherence is not None:
-        coherence.at(target_depth, base_depth)
+        coherence.admit(target_depth, base_depth)
     ends = {how: _solution(derivation, optimizer, gauge, how)
             for how in (Coherence.ALIGNED, Coherence.INDEPENDENT) + INTERIOR}
     exponents = {how: found for how, (_, found) in ends.items()}
@@ -189,7 +204,7 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
                               f"{not_affine}")
     @functools.cache
     def bound(e: Fraction) -> float:
-        return power(ratio, e)
+        return scaled_power(Fraction(1), ratio, e)
     out = {}
     for key in sorted(keys - set(undetermined)):
         e_ind, e_coh = independent[key], coherent[key]

@@ -239,8 +239,8 @@ def test_an_exact_endpoint_is_decided_from_its_cheaper_side():
 
 
 def test_an_exact_endpoint_behind_two_costly_roots_is_refused_not_guessed():
-    """rho_0 = 3^-2001, g = -2001/2003, L / L0 = 3^2003: rho_T = 1 exactly, both roots past ROOT_BUDGET, so the
-    interval decides, cannot exclude 1 and refuses at the precision cap."""
+    """Outside the domain (a depth of 3^2003): rho_0 = 3^-2001, g = -2001/2003, L / L0 = 3^2003 is rho_T = 1 exactly,
+    both roots past ROOT_BUDGET, so the interval decides, cannot exclude 1 and refuses at the precision cap."""
     with pytest.raises(ValueError, match="undecided at precision"):
         RunCoherence(Fraction(1, 3 ** 2001), Fraction(-2001, 2003)).at(3 ** 2003, 1)
 
@@ -273,10 +273,24 @@ def test_a_depth_must_be_positive_and_finite(depth):
         RunCoherence(Fraction(1, 2), Fraction(1, 2)).at(depth, 1)
 
 
-def test_an_undecidable_comparison_is_refused():
-    """rho_T = 1 + 1e-4000 relative, not equal to 1: past the precision cap it is refused, not rounded to 1."""
-    with pytest.raises(ValueError, match="undecided at precision"):
-        RunCoherence(Fraction(10 ** 4000 + 1, 10 ** 4000 << 10), Fraction(-10)).at(8, 4)
+@pytest.mark.parametrize("power, outcome", ((4000, "> 1"), (6000, "undecided at precision")))
+def test_a_comparison_past_the_operand_domain_is_decided_or_refused(power, outcome):
+    """Outside the domain (a 13300-bit, a 19900-bit rho_0): rho_T = 1 + 10^-power relative is decided above 1 where the
+    cap's digits resolve it, refused as undecided where they do not; never rounded to 1."""
+    with pytest.raises(ValueError, match=outcome):
+        RunCoherence(Fraction(10 ** power + 1, 10 ** power << 10), Fraction(-10)).at(8, 4)
+
+
+def test_review_7_ties_and_admission_are_decided():
+    """Review 7: the transfer of (-1/2, -1) at L0 = 1, L = 4, g = 0 equal to the midpoint m = 1/2 - 2^-55 rounds
+    half-even to 0.5 (a rational rho_T's tie decided exactly); a rho_T just above the midpoint below 1 is admitted
+    without rounding it, and its transfer is 0.5."""
+    m = Fraction(1, 2) - Fraction(1, 2 ** 55)
+    tie = RunCoherence((1 / (4 * m * m) - 1) / 3, 0)
+    assert depth_law._transfer(tie, 1, 4, Fraction(-1, 2), Fraction(-1)) == 0.5
+    near = RunCoherence((1 - Fraction(1, 2 ** 54)) * (1 + Fraction(1, 2 ** 10000)) / 2, Fraction(-1))
+    near.admit(2, 1)
+    assert depth_law._transfer(near, 1, 2, Fraction(-1, 2), Fraction(-1)) == 0.5
 
 
 def test_the_callers_decimal_context_is_not_read():

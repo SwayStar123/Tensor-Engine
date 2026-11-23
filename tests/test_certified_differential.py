@@ -1,10 +1,12 @@
 """`RunCoherence.at` and `depth_factors`' bounds and ratios against an independent reference: mpmath at REF_DIGITS
-digits, rounded to a float through its exact binary value. Draws are extreme: depths up to 2^3000, both drift signs,
-rho_0 near 0 and 1, rho_T straddling 1, results past the float range, subnormal, and near rounding midpoints. Every
-outcome must be one the reference allows anywhere in v (1 +- DELTA): the correctly rounded float, the refusal of
-rho_T > 1, the float-range error; the undecided error only where that band holds more than one. Never another
-exception. The law runs on fabricated exponents (`_solution` replays a real derivation with them), so its arithmetic
-is drawn widely; the exponents' extraction from the ends is `tests/test_depth_law.py`'s."""
+digits, rounded to a float through its exact binary value, or exact rational arithmetic at a constructed tie. Draws
+inside `certified`'s domain (random, exact ties and their neighbours, near-unit ratios) must be decided: the correctly
+rounded float (the reference's at a tie), the refusal of rho_T > 1, or the float-range error, each only where the
+reference allows it anywhere in v (1 +- DELTA). Draws outside it (depths up to 2^3000, steep drifts) may also be
+refused as undecided. Never another exception. The law runs on fabricated exponents (`_solution` replays a real
+derivation with them), so its arithmetic is drawn widely; the exponents' extraction from the ends is
+`tests/test_depth_law.py`'s."""
+import math
 import random
 from fractions import Fraction
 
@@ -13,11 +15,12 @@ import pytest
 
 from tensor_engine import ADAM, Coherence, RunCoherence, depth_factors, derive_for
 from tensor_engine import depth_law
+from tensor_engine.certified import DEPTH_BITS, EXPONENT, OPERAND_BITS, SPAN_BITS
 from tensor_engine.model_zoo.models import deep_transformer
 
 REF_DIGITS, DELTA_DIGITS = 2600, 2000
 OVER, REFUSED, UNDECIDED = "float range", "> 1", "undecided"
-EXPONENTS = tuple(Fraction(n, 2) for n in range(-4, 5))
+EXPONENTS = tuple(Fraction(n, 4) for n in range(-8, 9))
 DRAWS = 150
 
 
@@ -65,16 +68,31 @@ def outcome(call):
         return kinds[0]
 
 
-def check_at(rho, drift, depth, base) -> str | None:
+def in_domain(rho, drift, depth, base, pairs=()) -> bool:
+    def bits(x):
+        return max(abs(x.numerator).bit_length(), x.denominator.bit_length())
+    return (max(depth, base) <= 2 ** DEPTH_BITS and max(bits(rho), bits(drift)) <= OPERAND_BITS
+            and abs(drift) * abs(math.log2(Fraction(depth, base))) <= SPAN_BITS
+            and all(abs(e) <= EXPONENT and e.denominator <= EXPONENT for pair in pairs for e in pair))
+
+
+def judged(got, allowed_values, refuse, domain, exact=None) -> bool:
+    """Whether an outcome is allowed: a float in the band (equal to ``exact``'s float at a tie), REFUSED where rho_T
+    may exceed 1, OVER where admitted and the band overflows, UNDECIDED outside the domain only."""
+    if isinstance(got, float):
+        return None in refuse and got in allowed_values and (exact is None or got == float(exact))
+    return (got == REFUSED and REFUSED in refuse or got == OVER and None in refuse and OVER in allowed_values
+            or got == UNDECIDED and not domain)
+
+
+def check_at(rho, drift, depth, base, exact=None) -> str | None:
     """None if `RunCoherence.at` is allowed by the reference, else the discrepancy."""
     with mpmath.workdps(REF_DIGITS):
         rho_t = reference_rho(rho, drift, depth, base)
-        refuse = refusals(rho_t)
-        values = allowed(rho_t) if None in refuse else set()
+        refuse, values = refusals(rho_t), allowed(rho_t)
     got = outcome(lambda: RunCoherence(rho, drift).at(depth, base))
-    ok = (got in values or (got == REFUSED and REFUSED in refuse)
-          or (got == UNDECIDED and len(values | refuse - {None}) > 1))
-    return None if ok else f"at({rho}, {drift}, {depth}, {base}): {got!r}, allowed {values | refuse - {None}}"
+    ok = judged(got, values, refuse, in_domain(rho, drift, depth, base), exact)
+    return None if ok else f"at({rho}, {drift}, {depth}, {base}): {got!r}, allowed {values | refuse}"
 
 
 @pytest.fixture(scope="module")
@@ -96,37 +114,33 @@ def law(derivation, monkeypatch, pairs, base, target, coherence):
     return depth_factors(derivation, ADAM, base, target, coherence)
 
 
-def check_law(derivation, monkeypatch, pairs, base, target, rho, drift) -> str | None:
-    """None if every bound and ratio of the law is allowed by the reference, else the discrepancy."""
+def check_law(derivation, monkeypatch, pairs, base, target, rho, drift, exact=None) -> str | None:
+    """None if every bound and ratio of the law is allowed by the reference, else the discrepancy; ``exact``: the first
+    pair's ratio at a constructed tie."""
     with mpmath.workdps(REF_DIGITS):
         r = mp(Fraction(target, base))
-        refuse = refusals(reference_rho(rho, drift, target, base))
+        rho_t = reference_rho(rho, drift, target, base)
+        refuse = refusals(rho_t)
 
         def factor(e_ind, e_coh, depth, rho_d):
             return mpmath.mpf(depth) ** mp(e_ind) * (1 + (depth - 1) * rho_d) ** mp(e_coh - e_ind)
-        rho_t = reference_rho(rho, drift, target, base)
         want = {}
         for i, (ind, coh) in enumerate(pairs):
             low, high = sorted((r ** mp(ind), r ** mp(coh)))
             ratio = factor(ind, coh, target, rho_t) / factor(ind, coh, base, mp(rho))
             want[f"w{i}"] = allowed(low), allowed(high), allowed(ratio)
+    domain = in_domain(rho, drift, target, base, pairs)
     got = outcome(lambda: law(derivation, monkeypatch, pairs, base, target, RunCoherence(rho, drift)).factors)
-    every = set().union(*(s for sets in want.values() for s in sets)) | (refuse - {None})
     case = f"law({pairs}, {base}, {target}, {rho}, {drift})"
-    if isinstance(got, dict):
-        bad = [(name, f.bounds, f.ratio) for (name, _), f in got.items()
-               if not (f.bounds[0] in want[name][0] and f.bounds[1] in want[name][1] and f.ratio in want[name][2])]
-        return None if None in refuse and not bad else f"{case}: {bad or 'admitted'}, allowed {every}"
-    if got == UNDECIDED and len(pairs) > 1:     # attributed: some pair alone is undecided, where its band is ambiguous
-        undecided = [pair for pair in pairs if outcome(
-            lambda: law(derivation, monkeypatch, [pair], base, target, RunCoherence(rho, drift)).factors) == UNDECIDED]
-        if not undecided:
-            return f"{case}: undecided, but every pair alone is decided"
-        return next(filter(None, (check_law(derivation, monkeypatch, [pair], base, target, rho, drift)
-                                  for pair in undecided)), None)
-    ambiguous = any(len(s) > 1 for sets in want.values() for s in sets) or len(refuse) > 1
-    ok = got == REFUSED and REFUSED in refuse or got == OVER and OVER in every or got == UNDECIDED and ambiguous
-    return None if ok else f"{case}: {got!r}, allowed {every}"
+    if not isinstance(got, dict):
+        every = set().union(*(s for sets in want.values() for s in sets))
+        return None if judged(got, every, refuse, domain) else f"{case}: {got!r}, allowed {every | refuse}"
+    if {name for name, _ in got} != set(want):
+        return f"{case}: coefficients {sorted(got)}"
+    bad = [(name, f.bounds, f.ratio) for (name, _), f in got.items()
+           if not all(judged(v, s, refuse, domain, exact if (name, k) == ("w0", 2) else None)
+                      for k, (v, s) in enumerate(zip((*f.bounds, f.ratio), want[name])))]
+    return f"{case}: {bad}, allowed {want}, rho_T admitted: {None in refuse}" if bad else None
 
 
 def midpoint(rng, top) -> Fraction:
@@ -134,49 +148,83 @@ def midpoint(rng, top) -> Fraction:
     return Fraction(2 ** 53 + 2 * rng.randrange(2 ** 52) + 1, 2 ** 54) * Fraction(2) ** top
 
 
+def span_drift(rng, depth, base) -> Fraction:
+    """A drift of either sign within the domain's span at this ratio, drawn over many scales."""
+    span = SPAN_BITS / max(abs(math.log2(Fraction(depth, base))), 2.0 ** -70)
+    limit = Fraction(span * rng.choice((1e-30, 1e-6, 1e-3, 0.1, 0.5, 0.99)))
+    return rng.choice((-1, 1)) * rng.choice((Fraction(0), limit, Fraction(rng.randint(1, 40), rng.randint(1, 7)),
+                                             Fraction(rng.getrandbits(4000) + 1, rng.getrandbits(4000) + 1)))
+
+
+def depths(rng) -> tuple[int, int]:
+    """(depth, base) within 2^64: far apart, or the base and a near neighbour."""
+    base = rng.randint(1, 2 ** rng.choice((1, 4, 12, 30, 64)))
+    near = min(max(base + rng.randint(-3, 3), 1), 2 ** DEPTH_BITS)
+    return rng.choice((rng.randint(1, 2 ** rng.choice((1, 4, 12, 30, 64))), near)), base
+
+
+def rhos(rng, base) -> Fraction:
+    return rng.choice((Fraction(0), Fraction(1), Fraction(1, 2 ** rng.randint(1, OPERAND_BITS - 1)),
+                       1 - Fraction(1, 2 ** rng.randint(1, OPERAND_BITS - 1)), Fraction(rng.randint(1, 999), 1000),
+                       Fraction(1, base)))
+
+
 def law_draws(seed):
-    """(pairs, base, target, rho_0, g): random extremes, then midpoint neighbourhoods of a bound and of a ratio."""
+    """(pairs, base, target, rho_0, g[, exact]): random in the domain, random outside it, exact ties of a ratio and of a
+    bound with their neighbours."""
     rng = random.Random(seed)
     for _ in range(DRAWS):
-        base, far = (rng.randint(1, 2 ** rng.choice((1, 4, 12, 60, 400, 1100, 2100, 3000))) for _ in range(2))
-        target = rng.choice((far, base + rng.randint(1 - base, base)))        # half within a factor 2 of the base
-        rho = rng.choice((Fraction(0), Fraction(1), Fraction(1, 2 ** rng.randint(1, 3000)),
-                          1 - Fraction(1, 2 ** rng.randint(1, 200)), Fraction(rng.randint(1, 999), 1000),
-                          Fraction(1, base)))
-        drift = rng.choice((Fraction(0), Fraction(rng.randint(1, 40), rng.randint(1, 7)), Fraction(150),
-                            Fraction(1, 10 ** 30))) * rng.choice((-1, 1))
+        target, base = depths(rng)
         pairs = [(Fraction(-1, 2), Fraction(-1))] + [tuple(rng.choice(EXPONENTS) for _ in range(2)) for _ in range(2)]
-        yield pairs, base, target, rho, drift
-    for _ in range(DRAWS // 3):
-        m, scale = midpoint(rng, 0), 10 ** 30
-        side = rng.choice((-1, 0, 1))
-        yield ([(Fraction(-1), Fraction(-1))], m.numerator * scale + side, m.denominator * scale, Fraction(1, 2),
-               Fraction(0))
-        k = Fraction(2 * rng.randrange(2 ** 52) + 1, 2 ** 53)       # 1 + k: a midpoint in [1, 2)
-        yield [(Fraction(0), Fraction(1))], 1, 2, k * (1 + side * Fraction(1, 10 ** 40)), Fraction(0)
+        yield pairs, base, target, rhos(rng, base), span_drift(rng, target, base)
+    for _ in range(DRAWS // 3):         # outside: depths to 2^3000, steep drifts
+        base, far = (rng.randint(1, 2 ** rng.choice((60, 400, 1100, 2100, 3000))) for _ in range(2))
+        target = rng.choice((far, base + rng.randint(1 - base, base)))
+        drift = rng.choice((Fraction(rng.randint(1, 40), rng.randint(1, 7)), Fraction(150))) * rng.choice((-1, 1))
+        pairs = [(Fraction(-1, 2), Fraction(-1))] + [tuple(rng.choice(EXPONENTS) for _ in range(2)) for _ in range(2)]
+        yield pairs, base, target, rhos(rng, base), drift
+    for _ in range(DRAWS // 3):         # ties: (L / L0)^-1/2 (1 + (L - 1) rho_T)^-1/2 = m at L0 = 1, L = 4 j^2
+        j, g = rng.randint(1, 2 ** 20), rng.choice((0, -1, -2))
+        depth = 4 * j * j
+        m = midpoint(rng, -2 - 2 * j.bit_length()) * rng.choice((1, 2, 4))
+        rho_t = (1 / (4 * j * j * m * m) - 1) / (depth - 1)
+        if 0 < rho_t <= 1:
+            for move in (0, Fraction(1, 10 ** 40), -Fraction(1, 10 ** 40)):
+                yield ([(Fraction(-1, 2), Fraction(-1))], 1, depth, rho_t * Fraction(depth) ** g * (1 + move),
+                       Fraction(g), m if move == 0 else None)
+        m, scale = midpoint(rng, 0), rng.randint(1, 2 ** 9)     # a bound r^-1 = m: L0, L its numerator, denominator
+        for side in (0, 1, -1):
+            yield ([(Fraction(-1), Fraction(-1))], m.numerator * scale + side, m.denominator * scale, Fraction(1, 2),
+                   Fraction(0), m if side == 0 else None)
 
 
 def at_draws(seed):
-    """(rho_0, g, L, L0): random extremes, exact endpoints rho_T = 1 and their 1e-50 neighbours, midpoints."""
+    """(rho_0, g, L, L0[, exact]): random in and outside the domain, exact endpoints rho_T = 1 and midpoints with
+    their neighbours, near-unit ratios under steep drifts."""
     rng = random.Random(seed)
     for _ in range(DRAWS):
-        base, depth = (rng.randint(1, 2 ** rng.choice((1, 4, 60, 1100, 3000))) for _ in range(2))
-        rho = rng.choice((Fraction(1), Fraction(1, 2 ** rng.randint(1, 3000)),
-                          1 - Fraction(1, 2 ** rng.randint(1, 200)), Fraction(rng.randint(1, 999), 1000)))
-        yield rho, rng.choice((-1, 1)) * Fraction(rng.randint(0, 3000), rng.randint(1, 9)), depth, base
+        depth, base = depths(rng)
+        yield rhos(rng, base) or Fraction(1, 2), span_drift(rng, depth, base), depth, base
+    for _ in range(DRAWS // 3):         # outside
+        base, depth = (rng.randint(1, 2 ** rng.choice((60, 1100, 3000))) for _ in range(2))
+        yield rhos(rng, base) or Fraction(1, 2), rng.choice((-1, 1)) * Fraction(rng.randint(0, 3000), 7), depth, base
     for _ in range(DRAWS // 3):
         b = Fraction(rng.randint(2, 60), rng.randint(1, 30))
         p, q = rng.randint(1, 9), rng.randint(1, 9)
         b = max(b, 1 / b)
         r = b ** q
-        for move in (0, Fraction(1, 10 ** 50), -Fraction(1, 10 ** 50)):
-            yield b ** -p, Fraction(-p, q) + move, r.numerator, r.denominator       # rho_T = b^-p r^(p/q) = 1
+        if r.numerator <= 2 ** DEPTH_BITS:
+            for move in (0, Fraction(1, 10 ** 50), -Fraction(1, 10 ** 50)):     # rho_T = b^-p r^(p/q) = 1
+                yield b ** -p, Fraction(-p, q) + move, r.numerator, r.denominator, 1 if move == 0 else None
         g = Fraction(rng.randint(-5, 5))
         r = Fraction(rng.randint(1, 10 ** 6), rng.randint(1, 10 ** 6))
         m = midpoint(rng, rng.randint(-1060, -1))
-        rho = m * r ** g * (1 + rng.choice((-1, 0, 1)) * Fraction(1, 10 ** 40))
+        side = rng.choice((-1, 0, 1))
+        rho = m * r ** g * (1 + side * Fraction(1, 10 ** 40))
         if rho <= 1:
-            yield rho, g, r.numerator, r.denominator
+            yield rho, g, r.numerator, r.denominator, m if side == 0 else None
+        base = 2 ** rng.randint(10, DEPTH_BITS - 1)         # (1 + 1/B)^(-c B): a near-unit ratio, a steep drift
+        yield Fraction(1), Fraction(rng.randint(1, 30) * base, rng.randint(1, 30)), base + 1, base
 
 
 REVIEW_CASES = [      # review 6, must-fix 1: an overflowing correction; a constant rho = 1 at L = 2 L0 for large L0
