@@ -10,12 +10,12 @@ on the shipped executor (`validate.measure_first_step`, the released rules). A m
 compared with the sign step's finite-width law on its init kernels times the derivation's step scale
 (`tests/sign_law.py`: exact under its premises, so no allowance); every other layer output with the derivation with
 that group alone stepped (`slope_null.alone`, allowance `validate.SMALL_SIZES`). The first steps run in the sign regime
-(a LAW row off it is undetermined), so they test no eps exponent. A check misses where it fails its allowance plus its seed margin, Bonferroni
-over the model's checks, or is underpowered there (unresolved, so not passed); a listed miss must keep its category. The
-margin's null is calibrated at the same sizes on a held-out seed block, the law statistic's on the law's own model;
-rendered coefficients perturbed fire both checks and the release gate. Executed: conformance runs the traced module
-with `Traced.param_groups`, which the release arm's groups (`arms.make_groups`) are tied to; the first steps run
-`GraphModel` with `torch_model.param_groups`, the same rules.
+(a LAW row off it is undetermined), so they test no eps exponent. A check misses where it fails its allowance plus its
+seed margin, Bonferroni over the model's checks, or is underpowered there (unresolved, so not passed); a listed miss
+must keep its category. The margin's null is calibrated at the same sizes on a held-out seed block, the law
+statistic's on the law's own model; rendered coefficients perturbed fire both checks and the release gate. Executed:
+conformance runs the traced module with `Traced.param_groups`, which the release arm's groups (`arms.make_groups`) are
+tied to; the first steps run `GraphModel` with `torch_model.param_groups`, the same rules.
 Slow: minutes per Llama, more for DeepSeek-V4.1 (every check of a release model, seeds to power, widths to 16x)."""
 import math
 from dataclasses import replace
