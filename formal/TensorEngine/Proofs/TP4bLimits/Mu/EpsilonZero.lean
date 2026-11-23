@@ -1,6 +1,8 @@
 import TensorEngine.Proofs.TP4bLimits.Mu.MLP
 import TensorEngine.Proofs.TP4bLimits.Mu.Adam
 import TensorEngine.Proofs.Programs.Adam.AdamMap
+import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Events
+import TensorEngine.Proofs.Programs.Adam.Eps0SignDefs
 import TensorEngine.Proofs.Programs.Adam.Eps0Limit
 import TensorEngine.Proofs.Programs.NonSmooth.PB
 import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
@@ -1602,6 +1604,58 @@ theorem adam_initial_nonzero (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β�
   filter_upwards [h₀ v] with x hx
   exact ⟨0, by simpa only [hfirst t] using hx⟩
 
+/-- A kernel with only the anchor slot needs no averaging. -/
+private theorem population_outer_zero (μ : Measure (Seed V)) [IsProbabilityMeasure μ]
+    (f : (Fin 1 → Fin D → ℝ) → ℝ) (es : Fin D → Row 0 V 0) (x : Seed V) :
+    population μ (.outer (r := 0) f es) x = f (fun _ j => population μ (es j) x) := by
+  have h (y : Fin 0 → Seed V) (a : Fin 1) : Fin.cases x y a = x := by
+    rw [Subsingleton.elim a (0 : Fin 1)] <;> rfl
+  simp only [population, h, integral_const, probReal_univ, one_smul]
+
+/-- Without inner slots, reverse mode multiplies the cotangent by the coordinate partial. -/
+private theorem population_point_adjoint (μ : Measure (Seed V)) [IsProbabilityMeasure μ]
+    (f : (Fin 1 → Fin D → ℝ) → ℝ) (es : Fin D → Row 0 V 0) (bar : Row 0 V 0)
+    (j : Fin D) (x : Seed V) :
+    population μ (outerAdjoint f es bar j) x =
+      population μ bar x * slotPartial f 0 j (fun _ l => population μ (es l) x) := by
+  simp only [outerAdjoint, population_outer_zero, Fin.sum_univ_one, Equiv.swap_self,
+    Equiv.refl_apply, Fin.snoc_last, Fin.snoc_castSucc]
+
+/-- Reading an anchor coordinate composes the slot and coordinate projections. -/
+private theorem hasFDerivAt_point_coord (i : Fin D) (z : Fin 1 → Fin D → ℝ) :
+    HasFDerivAt (𝕜 := ℝ) (fun w : Fin 1 → Fin D → ℝ => w 0 i)
+      ((ContinuousLinearMap.proj i).comp (ContinuousLinearMap.proj (0 : Fin 1))) z :=
+  (hasFDerivAt_apply (𝕜 := ℝ) i (z 0)).comp z (hasFDerivAt_apply (0 : Fin 1) z)
+
+/-- The projection kernel passes the cotangent to the selected coordinate. -/
+private theorem slotPartial_point_coord (i j : Fin D) (z : Fin 1 → Fin D → ℝ) :
+    slotPartial (fun w => w 0 i) 0 j z = if i = j then 1 else 0 := by
+  rw [slotPartial, (hasFDerivAt_point_coord i z).fderiv]
+  simp
+
+/-- Each factor of the readout product supplies the derivative in the other factor. -/
+private theorem slotPartial_point_mul (j : Fin 2) (z : Fin 1 → Fin 2 → ℝ) :
+    slotPartial (fun w => w 0 0 * w 0 1) 0 j z =
+      z 0 0 * (if 1 = j then 1 else 0) + z 0 1 * (if 0 = j then 1 else 0) := by
+  have h : fderiv ℝ (fun w : Fin 1 → Fin 2 → ℝ => w 0 0 * w 0 1) z = _ :=
+    ((hasFDerivAt_point_coord 0 z).mul (hasFDerivAt_point_coord 1 z)).fderiv
+  rw [slotPartial, h]
+  simp [smul_eq_mul]
+
+/-- Unit input and error give the opposite weight as each gradient [eqn:1LP_u_update, eqn:1LP_v_update]. -/
+private theorem linear_adam_gradient (η : ℝ) (q : HistoryMap) (t : ℕ) (A : Fields 0 2 0)
+    (v : Fin 2) (x : Seed 2) :
+    let g := reverseBatch (sharedRoutine (B := 1) η (fun _ _ _ => 1) q)
+      (fun _ => mlpOutput 0 id (![1] : Fin 1 → ℝ)) t A
+    population (stdPi 2) (g.vector v) x = population (stdPi 2) (A.vector v.rev) x := by
+  fin_cases v <;>
+    simp [reverseBatch, sharedRoutine, mlpOutput, preactivation, Row.times, Row.point, Row.const,
+      Fields.combine, Fields.subst, pull, population_outer_zero, population_point_adjoint,
+      Fin.sum_univ_one, Fin.sum_univ_two, slotPartial_point_coord, slotPartial_point_mul,
+      show (0 : Fin 2).rev = 1 from rfl, show (1 : Fin 2).rev = 0 from rfl,
+      show Fin.last 1 = (1 : Fin 2) from rfl,
+      show (0 : Fin 1).castSucc = (0 : Fin 2) from rfl]
+
 /-- Both gradient histories change after the first positive-rate Adam step of the linear neuron. -/
 theorem linear_adam_history (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1) (T : ℕ) :
     let u : Routine 0 2 0 1 := sharedRoutine c.η (fun _ _ _ => 1) (fun _ g => AdamMlp.adS c g)
@@ -1609,7 +1663,55 @@ theorem linear_adam_history (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β�
     let hist := (assignments u o 2).2
     HistoryContinuity u o T ∧ (0 < c.η → c.β₁ ≠ 1 → ∀ v : Fin 2, ∀ᵐ x ∂stdPi 2,
       population (stdPi 2) ((hist 1).vector v) x ≠ population (stdPi 2) ((hist 0).vector v) x) := by
-  sorry
+  intro u o hist
+  have hgrad (t : ℕ) (A : Fields 0 2 0) (v : Fin 2) (x : Seed 2) :
+      population (stdPi 2) ((reverseBatch u o t A).vector v) x =
+        population (stdPi 2) (A.vector v.rev) x :=
+    linear_adam_gradient c.η (fun _ g => AdamMlp.adS c g) t A v x
+  have hne (i : Fin 2) : ∀ᵐ x ∂stdPi 2, x i ≠ 0 := by
+    rw [ae_iff]
+    simpa only [stdPi, ne_eq, not_not] using
+      TensorEngine.LearningRateTransfer.SPTanh.pi_coord_eq_zero (V := 1) one_ne_zero i
+  let g₀ := reverseBatch u o 0 Fields.init
+  have h₀ (v : Fin 2) : ∀ᵐ x ∂stdPi 2, population (stdPi 2) (g₀.vector v) x ≠ 0 := by
+    filter_upwards [hne v.rev] with x hx
+    change population (stdPi 2) ((reverseBatch u o 0 Fields.init).vector v) x ≠ 0
+    rw [hgrad 0 Fields.init v x]
+    exact hx
+  refine ⟨adam_initial_nonzero c he h₂ h₂' u o (fun _ _ _ => rfl) h₀, ?_⟩
+  intro hη hβ
+  let A := (assignments u o 1).1
+  have hsingle (j : Fin 1) : (assignments u o 1).2 j = g₀ := by
+    change Fin.snoc (α := fun _ => Fields 0 2 0) Fin.elim0 g₀ j = g₀
+    rw [Fin.snoc_zero]
+  have hhist₀ : hist 0 = reverseBatch u o 0 Fields.init := by
+    change Fin.snoc (α := fun _ => Fields 0 2 0) (assignments u o 1).2
+      (reverseBatch u o 1 A) (0 : Fin 1).castSucc = g₀
+    rw [Fin.snoc_castSucc, hsingle]
+  have hhist₁ : hist 1 = reverseBatch u o 1 A := by
+    change Fin.snoc (α := fun _ => Fields 0 2 0) (assignments u o 1).2
+      (reverseBatch u o 1 A) (Fin.last 1) = reverseBatch u o 1 A
+    rw [Fin.snoc_last]
+  have hweight (v : Fin 2) (x : Seed 2) :
+      population (stdPi 2) (A.vector v) x =
+        x v + (-c.η) * Real.sign (population (stdPi 2) (g₀.vector v) x) := by
+    change population (stdPi 2) (Row.plusScaled (.vector v) (-c.η)
+      (Row.point (fun g : Fin 1 → ℝ => AdamMlp.adS c g)
+        (fun j => ((assignments u o 1).2 j).vector v))) x = _
+    simp only [Row.plusScaled, Row.point, population_outer_zero, Matrix.cons_val_zero,
+      Matrix.cons_val_one, AdamMlp.adS_one_eps0 he hβ h₂'.ne, hsingle] <;> rfl
+  have hmove (v : Fin 2) : ∀ᵐ x ∂stdPi 2, population (stdPi 2) (A.vector v) x ≠ x v := by
+    filter_upwards [h₀ v] with x hx
+    rw [hweight]
+    intro h
+    have hs : Real.sign (population (stdPi 2) (g₀.vector v) x) ≠ 0 :=
+      fun hz => hx (Real.sign_eq_zero_iff.mp hz)
+    exact mul_ne_zero (neg_ne_zero.mpr (ne_of_gt hη)) hs
+      (add_left_cancel (h.trans (add_zero (x v)).symm))
+  intro v
+  filter_upwards [hmove v.rev] with x hx
+  rw [hhist₁, hhist₀, hgrad 1 A v x, hgrad 0 Fields.init v x]
+  exact hx
 
 /- [TP4b:1422], “the pseudo-Lipschitz conditions can likely be relaxed to allow $\phi=\relu$ and $Q^l_t=\sgn$”.
    The conjecture concerns §2.8. This boundary for the analogous PL-readout extension uses smooth tanh,
