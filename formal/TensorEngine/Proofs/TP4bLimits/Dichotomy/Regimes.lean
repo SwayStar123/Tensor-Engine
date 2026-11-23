@@ -9,6 +9,7 @@ import TensorEngine.Soundness.DeepInitBasic
 import TensorEngine.Soundness.GaussLayer
 import TensorEngine.Soundness.RatesBasic
 import Mathlib.MeasureTheory.Measure.OpenPos
+import Mathlib.Basic.Sign.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import Mathlib.Probability.ProductMeasure
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
@@ -2131,13 +2132,327 @@ theorem nontrivial_iff (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBo
     E.Nontrivial p ↔ p.ActiveOutput := by
   sorry
 
+/-- Take the width limit at fixed rate before extracting a large-rate coefficient. -/
+private def ProbeMoment (X : ℝ → Observable H d) (s c : ℝ) : Prop :=
+  ∃ m : ℝ → ℝ, (∀ η, 0 < η → Vanishes (fun n z => X η n z - m η)) ∧
+    Tendsto (fun η => m η / η ^ s) atTop (𝓝 c)
+
+/-- Each subsequent activation acts on the power inherited from an active hidden layer. -/
+private def probePower (δ : ℝ) (l : Fin (H+1)) : ℝ :=
+  ∑ j : Fin (H+1), if j ≤ l ∧ p.radius j.castSucc = 0 then δ ^ (l.val + 1 - j.val) else 0
+
+/-- The masked column is tested against its initial activation or its initial upstream derivative. -/
+private def probePair (a : Fin B) (l : Fin (H+1)) (back : Bool) (g : ℝ → ℝ) (η : ℝ) :
+    Observable H d := fun n z =>
+  let W := initial p z
+  let y := E.feature true l (E.weights p (singleProbe a η) 1 z)
+  let x := E.feature true l W
+  let D := if l = Fin.last H then fun i => z.1 i (Fin.last d)
+    else fun i => (n : ℝ) ^ p.outInit * upstream E.φ E.data W (H-l.val) a i
+  (∑ i, if back then D i * (y i a - x i a) else g (x i a) * y i a) / n
+
+/-- The two induction coefficients needed by the next square matrix. -/
+private def ProbeOverlap (δ : ℝ) (a : Fin B) (l : Fin (H+1)) : Prop :=
+  ∀ back : Bool, ∃ c, 0 < c ∧ ProbeMoment (E.probePair p a l back id) (probePower p δ l) c
+
+/-- The incoming pair law is empirical counting measure at the input and a ket law at square layers. -/
+private structure ProbeBar where
+  μ : Measure (ℝ × ℝ)
+  q : ℝ → ℝ
+  sign : ∀ x, SignType.sign (q x) = SignType.sign x
+  aligned : ∀ᵐ xy ∂μ, 0 ≤ xy.1 * xy.2
+  pair_integrable : Integrable (fun xy => xy.1 * xy.2) μ
+  pairing : 0 < ∫ xy, xy.1 * xy.2 ∂μ
+  integrable : ∀ s : ℝ, Integrable (fun xy => q (s * xy.1) * xy.2) μ
+  continuous : Continuous (fun s : ℝ => ∫ xy, q (s * xy.1) * xy.2 ∂μ)
+
+private def ProbeBar.eval (A : ProbeBar) (s : ℝ) : ℝ := ∫ xy, A.q (s * xy.1) * xy.2 ∂A.μ
+
+/-- Aligned pairs of either sign contribute strictly on their overlap [lem:Qupdate_sign]. -/
+private theorem ProbeBar.eval_sign (A : ProbeBar) (s : ℝ) :
+    (0 < s → 0 < A.eval s) ∧ (s ≤ 0 → A.eval s ≤ 0) := by
+  have hsign (xy : ℝ × ℝ) : SignType.sign (A.q (s * xy.1) * xy.2) =
+      SignType.sign (s * (xy.1 * xy.2)) := by
+    rw [sign_mul, A.sign, ← sign_mul, mul_assoc]
+  constructor
+  · intro hs
+    have hge : ∀ᵐ xy ∂A.μ, 0 ≤ A.q (s * xy.1) * xy.2 := by
+      filter_upwards [A.aligned] with xy hxy
+      rw [← sign_nonneg_iff, hsign, sign_nonneg_iff]
+      exact mul_nonneg hs.le hxy
+    apply (integral_pos_iff_support_of_nonneg_ae hge (A.integrable s)).2
+    have hm := (integral_pos_iff_support_of_nonneg_ae A.aligned A.pair_integrable).mp A.pairing
+    refine hm.trans_le (measure_mono fun xy hxy => ?_)
+    change A.q (s * xy.1) * xy.2 ≠ 0
+    rw [← sign_ne_zero, hsign, sign_ne_zero]
+    exact mul_ne_zero hs.ne' hxy
+  · intro hs
+    apply integral_nonpos_of_ae
+    filter_upwards [A.aligned] with xy hxy
+    rw [← sign_nonpos_iff, hsign, sign_nonpos_iff]
+    exact mul_nonpos_of_nonpos_of_nonneg hs hxy
+
+/-- An active layer applies its bar response; an inactive layer retains the transpose correction. -/
+private inductive ProbeDrive where
+  | active (bar : ProbeBar)
+  | inactive (b c k : ℝ) (hk : 0 < k)
+
+private def ProbeDrive.eval (A : ProbeDrive) (h w d₀ : ℝ) : ℝ :=
+  match A with
+  | .active bar => bar.eval d₀
+  | .inactive b c k _ => b * h + c * w + k * d₀
+
+/-- The Gaussian coordinates are the initial forward row, an independent hat innovation and the upstream row. -/
+private structure ProbeRow where
+  σ : ℝ
+  τ : ℝ
+  σpos : 0 < σ
+  τpos : 0 < τ
+  drive : ProbeDrive
+
+private def ProbeRow.pre (R : ProbeRow) (φ : ℝ → ℝ) (v : ℝ) (w : Rows 3) : ℝ :=
+  R.drive.eval (R.σ * w 0) (w 1) (deriv φ (R.σ * w 0) * (v * |w 2|))
+
+private def ProbeRow.value (R : ProbeRow) (φ : ℝ → ℝ) (δ : ℝ) (post : Bool)
+    (v : ℝ) (w : Rows 3) : ℝ :=
+  let h := R.pre φ v w
+  if post then (max h 0) ^ δ else h
+
+/-- Homogeneity turns one uniform asymptote estimate into a global bounded activation error. -/
+private theorem probe_activation_error (δ : ℝ) (hδ : ReluAsymptote E.φ δ) :
+    ∃ C : ℝ, ∀ x : ℝ, |E.φ x - (max x 0) ^ δ| ≤ C := by
+  obtain ⟨b, hb, h⟩ := hδ.2 1 one_pos
+  let t := b / 2
+  have ht : 0 < t := half_pos hb
+  have hpow := Real.rpow_pos_of_pos ht δ
+  refine ⟨1 / t ^ δ, fun x => (le_div_iff₀ hpow).2 ?_⟩
+  have hmax : max (t*x) 0 = t * max x 0 := by
+    rcases le_total 0 x with hx | hx
+    · rw [max_eq_left hx, max_eq_left (mul_nonneg ht.le hx)]
+    · rw [max_eq_right hx, max_eq_right (mul_nonpos_of_nonneg_of_nonpos ht.le hx), mul_zero]
+  have he : t*x/t = x := by field_simp [ht.ne'] <;> ring
+  have herr := h t ht (half_lt_self hb) (t*x)
+  rw [he, hmax, Real.mul_rpow ht.le (le_max_right _ _), ← mul_sub, abs_mul, abs_of_pos hpow] at herr
+  exact (mul_comm _ _).trans_le herr.le
+
+/-- The uniform asymptote forces a strictly positive derivative somewhere on the positive half-line. -/
+private theorem probe_deriv_pos (δ : ℝ) (hδ : ReluAsymptote E.φ δ) :
+    ∃ h, 0 < h ∧ 0 < deriv E.φ h := by
+  obtain ⟨C, hC⟩ := E.probe_activation_error δ hδ
+  obtain ⟨x, hx, hx'⟩ := (((tendsto_rpow_atTop hδ.1).eventually_gt_atTop
+    (C + E.φ 0)).and (eventually_gt_atTop (0 : ℝ))).exists
+  have herr := (abs_le.mp (hC x)).1
+  rw [max_eq_left hx'.le] at herr
+  have hinc : E.φ 0 < E.φ x := by linarith
+  obtain ⟨u, hu, hd⟩ := exists_deriv_eq_slope E.φ hx' E.activation.diff.continuous.continuousOn
+    E.activation.diff.differentiableOn
+  refine ⟨u, hu.1, ?_⟩
+  rw [hd, sub_zero]
+  exact div_pos (sub_pos.mpr hinc) hx'
+
+/-- Fold the upstream normal at zero, keeping the two forward hat coordinates fixed. -/
+private theorem probe_row_separates (R : ProbeRow) (δ : ℝ) (hδ : ReluAsymptote E.φ δ) :
+    (∀ w, R.value E.φ δ true (-1) w ≤ R.value E.φ δ true 1 w) ∧
+    ∃ w : Rows 3, 0 < R.σ * w 0 ∧ 0 < |w 2| ∧
+      0 < R.pre E.φ 1 w ∧ R.pre E.φ (-1) w ≤ 0 := by
+  obtain ⟨h, hh, hd⟩ := E.probe_deriv_pos δ hδ
+  have hscale : R.σ * (h / R.σ) = h := by field_simp [R.σpos.ne'] <;> ring
+  constructor
+  · intro w
+    apply Real.rpow_le_rpow (le_max_right _ _) _ hδ.1.le
+    have hg := (E.activation.nonneg (R.σ * w 0)).2
+    cases hA : R.drive with
+    | active bar =>
+      have hn : R.pre E.φ (-1) w ≤ 0 := by
+        simp only [ProbeRow.pre, hA, ProbeDrive.eval, neg_one_mul]
+        exact (bar.eval_sign _).2 (mul_nonpos_of_nonneg_of_nonpos hg (neg_nonpos.mpr (abs_nonneg _)))
+      rw [max_eq_right hn]
+      exact le_max_right _ _
+    | inactive b c k hk =>
+      apply max_le_max_right
+      simp only [ProbeRow.pre, hA, ProbeDrive.eval, neg_one_mul, one_mul]
+      exact add_le_add_left (mul_le_mul_of_nonneg_left
+        (mul_le_mul_of_nonneg_left (neg_le_self (abs_nonneg _)) hg) hk.le) _
+  · cases hA : R.drive with
+    | active bar =>
+      let w : Rows 3 := ![h / R.σ, 0, 1]
+      have he (v : ℝ) : R.pre E.φ v w = bar.eval (deriv E.φ h * v) := by
+        change R.drive.eval (R.σ * (h / R.σ)) 0 (deriv E.φ (R.σ * (h / R.σ)) * (v * |(1:ℝ)|)) = _
+        simp only [hscale, hA, ProbeDrive.eval, abs_one, mul_one]
+      have hw₀ : 0 < R.σ * w 0 := hscale.symm ▸ hh
+      have hw₂ : 0 < |w 2| := abs_pos.mpr (show (1 : ℝ) ≠ 0 from one_ne_zero)
+      refine ⟨w, hw₀, hw₂, ?_, ?_⟩
+      · rw [he, mul_one]
+        exact (bar.eval_sign _).1 hd
+      · rw [he, mul_neg_one]
+        exact (bar.eval_sign _).2 (neg_nonpos.mpr hd.le)
+    | inactive b c k hk =>
+      let v := (|b*h| + 1) / (k * deriv E.φ h)
+      have hkd := mul_pos hk hd
+      have hv : 0 < v := div_pos (by positivity) hkd
+      have heq : k * deriv E.φ h * v = |b*h| + 1 := by
+        dsimp [v]
+        field_simp [hk.ne', hd.ne'] <;> ring
+      let w : Rows 3 := ![h / R.σ, 0, v]
+      have he (s : ℝ) : R.pre E.φ s w = b*h + k * (deriv E.φ h * (s*v)) := by
+        change R.drive.eval (R.σ * (h / R.σ)) 0 (deriv E.φ (R.σ * (h / R.σ)) * (s * |v|)) = _
+        simp only [hscale, hA, ProbeDrive.eval, abs_of_pos hv, mul_zero, add_zero]
+      refine ⟨w, hscale.symm ▸ hh, (abs_pos.mpr hv.ne'), ?_, ?_⟩
+      · rw [he, one_mul, ← mul_assoc, heq]
+        linarith [neg_abs_le (b*h)]
+      · rw [he, neg_one_mul, mul_neg, mul_neg, ← mul_assoc, heq]
+        linarith [le_abs_self (b*h)]
+
+/-- Each half of the folded row is continuous even for a singular forward hat covariance. -/
+private theorem probe_value_continuous (R : ProbeRow) {δ : ℝ} (hδ : 0 < δ) (post : Bool) (v : ℝ) :
+    Continuous (R.value E.φ δ post v) := by
+  obtain ⟨_, _, hpl⟩ := E.activation.derivative
+  have hd : Continuous (deriv E.φ) :=
+    hpl.continuous.comp (show Continuous (fun x : ℝ => fun _ : Fin 1 => x) by fun_prop)
+  have hpre : Continuous (R.pre E.φ v) := by
+    cases hA : R.drive with
+    | active bar =>
+      simp only [ProbeRow.pre, hA, ProbeDrive.eval]
+      exact bar.continuous.comp (by fun_prop)
+    | inactive b c k hk =>
+      simp only [ProbeRow.pre, hA, ProbeDrive.eval]
+      fun_prop
+  cases post
+  · exact hpre
+  · change Continuous (fun w => (max (R.pre E.φ v w) 0) ^ δ)
+    fun_prop (disch := positivity)
+
+/-- Folded moments distinguish the sign-changing upstream probe from the two nonnegative forward halves. -/
+private def ProbeRow.pairTest (R : ProbeRow) (φ : ℝ → ℝ) (δ : ℝ) (back : Bool)
+    (g : ℝ → ℝ) (w : Rows 3) : ℝ :=
+  let y := R.value φ δ true 1 w
+  let y' := R.value φ δ true (-1) w
+  if back then R.τ * |w 2| * (y - y') / 2 else g (φ (R.σ * w 0)) * (y + y') / 2
+
+private def ProbeRow.squareTest (R : ProbeRow) (φ : ℝ → ℝ) (δ : ℝ) (post : Bool) (w : Rows 3) : ℝ :=
+  (R.value φ δ post 1 w ^ 2 + R.value φ δ post (-1) w ^ 2) / 2
+
+/-- One-layer disintegration of the normalized first-step empirical moments on the given width law. -/
+private theorem probe_row_transition (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (a : Fin B) (ha : ∃ i, E.data a i ≠ 0) (δ : ℝ) (hδ : ReluAsymptote E.φ δ)
+    (l : Fin (H+1)) (hl : ∃ j ≤ l, p.radius j.castSucc = 0)
+    (prev : ∀ k : Fin (H+1), k.val + 1 = l.val → (∃ j ≤ k, p.radius j.castSucc = 0) →
+      E.ProbeOverlap p δ a k) :
+    ∃ R : ProbeRow, (R.σ = E.initDeviation a l.val ∧ (l = Fin.last H → R.τ = 1) ∧
+        match R.drive with
+        | .active bar => p.radius l.castSucc = 0 ∧
+            ∀ x, bar.q x = -E.Q l.castSucc 0 (fun _ => -(R.τ * x))
+        | .inactive _ _ _ _ => 0 < p.radius l.castSucc) ∧
+      (∀ (back : Bool) (g : ℝ → ℝ), Blocks.PLx (fun u : Rows 1 => g (u 0)) →
+        let G := R.pairTest E.φ δ back g
+        Integrable G (Programs.stdPi 3) ∧
+          ProbeMoment (E.probePair p a l back g) (probePower p δ l) (∫ w, G w ∂Programs.stdPi 3)) ∧
+      (∀ post : Bool, ∃ other : ℝ, 0 ≤ other ∧
+        let G := R.squareTest E.φ δ post
+        Integrable G (Programs.stdPi 3) ∧
+          ProbeMoment (fun η => E.featureSize p post (singleProbe a η) 1 l)
+            (2 * (if post then probePower p δ l else probePower p δ l / δ))
+            (other + (∫ w, G w ∂Programs.stdPi 3) / B)) := by
+  -- At fixed η unroll the one-step outer program, with the sample mask in optimizerInput.
+  -- Normalize its kets before taking η to infinity. After division by η^(eδ), the activation
+  -- error from probe_activation_error is at most C/η^(eδ), uniformly in the row. Gaussian
+  -- polynomial envelopes give moment convergence. The unselected column squares contribute other.
+  -- At an active square the drive is E[-Q(-d X)Y]; the forward part of prev gives E[XY]>0.
+  -- The first matrix uses the signed finite input sum. An untouched prefix uses Y=X.
+  -- At an inactive square the hat has form b h+c w; its dot coefficient is proportional to
+  -- E[D_prev Y]/E[d²], strictly positive by prev (E[D_prev X]=0). Fold the independent normal.
+  sorry
+
+/-- Continuous folded tests are strictly positive in expectation when they separate at one row. -/
+private theorem probe_pair_pos (R : ProbeRow) (δ : ℝ) (hδ : ReluAsymptote E.φ δ)
+    (back : Bool) (g : ℝ → ℝ) (hc : Continuous g) (hg : ∀ x, 0 ≤ x → 0 ≤ g x)
+    (hg' : ∀ x, 0 < x → 0 < g x) (hi : Integrable (R.pairTest E.φ δ back g) (Programs.stdPi 3)) :
+    0 < ∫ w, R.pairTest E.φ δ back g w ∂Programs.stdPi 3 := by
+  obtain ⟨hle, w, hh, hv, hp, hn⟩ := E.probe_row_separates R δ hδ
+  have hplus : 0 < R.value E.φ δ true 1 w :=
+    Real.rpow_pos_of_pos (hp.trans_le (le_max_left _ _)) _
+  have hminus : R.value E.φ δ true (-1) w = 0 := by
+    simp [ProbeRow.value, max_eq_right hn, Real.zero_rpow hδ.1.ne']
+  have hcont := E.probe_value_continuous R hδ.1 true
+  have hφ := E.activation.diff.continuous
+  haveI := Programs.isOpenPosMeasure_stdPi 3
+  refine integral_pos_of_integrable_nonneg_nonzero (x := w) ?_ hi ?_ ?_
+  · cases back
+    · exact ((hc.comp (hφ.comp (continuous_const.mul (continuous_apply (0 : Fin 3))))).mul
+        ((hcont 1).add (hcont (-1)))).div_const 2
+    · exact ((continuous_const.mul (continuous_apply (2 : Fin 3)).abs).mul
+        ((hcont 1).sub (hcont (-1)))).div_const 2
+  · intro u
+    cases back
+    · exact div_nonneg (mul_nonneg (hg _ (E.activation.nonneg _).1)
+        (add_nonneg (Real.rpow_nonneg (le_max_right _ _) _) (Real.rpow_nonneg (le_max_right _ _) _))) (by norm_num)
+    · exact div_nonneg (mul_nonneg (mul_nonneg R.τpos.le (abs_nonneg _)) (sub_nonneg.mpr (hle u))) (by norm_num)
+  · cases back
+    · change g (E.φ (R.σ * w 0)) * (_ + _) / 2 ≠ 0
+      rw [hminus, add_zero]
+      exact (div_pos (mul_pos (hg' _ (E.activation.positive _ hh)) hplus) (by norm_num)).ne'
+    · change R.τ * |w 2| * (_ - _) / 2 ≠ 0
+      rw [hminus, sub_zero]
+      exact (div_pos (mul_pos (mul_pos R.τpos hv) hplus) (by norm_num)).ne'
+
+/-- Both masked pairings propagate past every active or inactive successor. -/
+private theorem probe_overlap_prefix (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (a : Fin B) (ha : ∃ i, E.data a i ≠ 0) (δ : ℝ) (hδ : ReluAsymptote E.φ δ) :
+    ∀ l : Fin (H+1), (∃ j ≤ l, p.radius j.castSucc = 0) → E.ProbeOverlap p δ a l := by
+  suffices ∀ k, ∀ l : Fin (H+1), l.val = k → (∃ j ≤ l, p.radius j.castSucc = 0) →
+      E.ProbeOverlap p δ a l from fun l => this l.val l rfl
+  intro k
+  induction k using Nat.strong_induction_on with
+  | _ k ih =>
+    intro l hl hactive
+    obtain ⟨R, _, hpair, _⟩ := E.probe_row_transition p hi hg hb a ha δ hδ l hactive
+      (fun i hprev => ih i.val (by omega) i rfl)
+    intro back
+    obtain ⟨hint, hm⟩ := hpair back id (Blocks.PLx.coord 0)
+    exact ⟨_, E.probe_pair_pos R δ hδ back id continuous_id (fun _ h => h) (fun _ h => h) hint, hm⟩
+
 /-- A one-example first step has arbitrarily large limiting energy after the first active layer [TP4b:3165–3231]. -/
 theorem large_step_energy (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (l j : Fin (H+1)) (hj : j ≤ l) (hr : p.radius j.castSucc = 0) (post : Bool) :
     ∀ a : Fin B, (∃ i, E.data a i ≠ 0) → ∃ v : ℝ → ℝ, Tendsto v atTop atTop ∧
       ∀ η : ℝ, 0 < η →
         Vanishes (fun n z => E.featureSize p post (singleProbe a η) 1 l n z - v η) := by
-  sorry
+  intro a ha
+  obtain ⟨δ, hδ⟩ := E.activation.asymptote
+  obtain ⟨R, _, _, henergy⟩ := E.probe_row_transition p hi hg hb a ha δ hδ l ⟨j, hj, hr⟩
+    (fun k _ => E.probe_overlap_prefix p hi hg hb a ha δ hδ k)
+  obtain ⟨other, hother, hint, v, hwidth, hrate⟩ := henergy post
+  obtain ⟨_, w, _, _, hp, _⟩ := E.probe_row_separates R δ hδ
+  have hval : 0 < R.value E.φ δ post 1 w := by
+    cases post
+    · exact hp
+    · exact Real.rpow_pos_of_pos (hp.trans_le (le_max_left _ _)) _
+  haveI := Programs.isOpenPosMeasure_stdPi 3
+  have hsq : 0 < ∫ u, R.squareTest E.φ δ post u ∂Programs.stdPi 3 := by
+    refine integral_pos_of_integrable_nonneg_nonzero (x := w) ?_ hint ?_ ?_
+    · have hcont := E.probe_value_continuous R hδ.1 post
+      exact (((hcont 1).pow 2).add ((hcont (-1)).pow 2)).div_const 2
+    · exact fun u => div_nonneg (add_nonneg (sq_nonneg _) (sq_nonneg _)) (by norm_num)
+    · exact (div_pos (add_pos_of_pos_of_nonneg (sq_pos_of_pos hval) (sq_nonneg _)) (by norm_num)).ne'
+  have hB : (0 : ℝ) < B := by exact_mod_cast Fin.pos a
+  have hc := add_pos_of_nonneg_of_pos hother (div_pos hsq hB)
+  have hδpos := hδ.1
+  have hs : 0 < probePower p δ l := by
+    unfold probePower
+    apply Finset.sum_pos'
+    · intro i _
+      split <;> positivity
+    · refine ⟨j, Finset.mem_univ _, ?_⟩
+      rw [if_pos ⟨hj, hr⟩]
+      exact pow_pos hδpos _
+  let s := 2 * (if post then probePower p δ l else probePower p δ l / δ)
+  have hsp : 0 < s := by
+    dsimp [s]
+    split <;> positivity
+  refine ⟨v, ((tendsto_rpow_atTop hsp).atTop_mul_pos hc hrate).congr' ?_, hwidth⟩
+  filter_upwards [eventually_gt_atTop (0 : ℝ)] with η hη
+  change η ^ s * (v η / η ^ s) = v η
+  field_simp [(Real.rpow_pos_of_pos hη s).ne'] <;> ring
 
 /-- A zero update exponent makes every subsequent (pre)feature and Gram observable move [thm:r=0impliesFL]. -/
 theorem learns_after_active (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
@@ -2217,12 +2532,147 @@ def activeOperator (t : ℕ) (χ : Fin (t+1) → Rows B) : Rows B :=
         (l ≠ Fin.last (H+1) ∧ p.outInit + p.radius l = 1) then
       NT.operator (NT.tangent H 0 E.φ E.data 1) E.Q t χ (0,a) l else 0
 
+/-- Evaluate the saturated tangent contractions on the original, finite initialization. -/
+private def empiricalActiveOperator (S : Schedule B) (t : ℕ) (χ : Fin (t+1) → Rows B)
+    {n : ℕ} (z : Draw H d n) : Rows B := fun a => ∑ l : Layer H,
+  if (l = Fin.last (H+1) ∧ p.radius l = 0) ∨
+      (l ≠ Fin.last (H+1) ∧ p.outInit + p.radius l = 1) then
+    NT.contraction E.φ E.data (E.routine S) 1 t χ ((0 : Fin 1), a) l z else 0
+
+/-- The frozen empirical operator is uniformly accurate on a slowly growing cube of error histories. -/
+private theorem frozen_contraction_cube (S : Schedule B) (t : ℕ) :
+    ∃ ε : ℝ, 0 < ε ∧ ∀ᵐ z ∂widthLaw H d, ∀ᶠ n : ℕ in atTop,
+      ∀ χ : Fin (t+1) → Rows B, ‖χ‖ ≤ (n : ℝ) ^ ε →
+        ‖E.activeOperator p t χ - E.empiricalActiveOperator p S t χ (z n)‖ ≤ (n : ℝ) ^ (-ε) := by
+  -- Couple the fixed tangent fields to iid ket rows at the P74 vector rate. On a polynomial
+  -- mesh bound centered outer averages by high even moments, retaining diagonal collisions.
+  -- Interpolate by the PL response bound and take ε small after fixing the moment degree and mesh.
+  sorry
+
+private def prescribed (η : ℝ) (χ : ℕ → Rows B) : Schedule B :=
+  ⟨η, fun t _ => χ t, fun _ _ => Blocks.PLx.const _⟩
+
+/-- Looking back in a weight history recovers the state at the indicated time. -/
+private theorem history_entry (S : Schedule B) {n : ℕ} (z : Draw H d n) (t : ℕ)
+    (u : Fin (t+1)) :
+    history p E.φ E.data (E.routine S) 0 (plain H d) z t u = E.weights p S u.val z := by
+  induction t with
+  | zero =>
+    obtain rfl := Subsingleton.elim u (0 : Fin 1)
+    rfl
+  | succ t ih =>
+    refine Fin.lastCases ?_ (fun v => ?_) u
+    · rfl
+    · simpa only [history, Fin.snoc_castSucc, Fin.coe_castSucc] using ih v
+
+/-- Replaying the realized error sequence reproduces every finite logit on the same draw. -/
+private theorem f_prescribed (S : Schedule B) {n : ℕ} (z : Draw H d n) (t : ℕ) :
+    E.f p (prescribed S.η (fun s => S.error s (E.f p S s z))) t z = E.f p S t z := by
+  let T := prescribed S.η (fun s => S.error s (E.f p S s z))
+  let past := history p E.φ E.data (E.routine S) 0 (plain H d) z
+  have hraw (s : ℕ) (e : Edge H d n) :
+      rawUpdate p E.φ E.data (E.routine T) s (past s) e =
+        rawUpdate p E.φ E.data (E.routine S) s (past s) e := by
+    change E.Q e.layer s _ = E.Q e.layer s _
+    congr 1
+    funext u
+    have he : past s u = E.weights p S u.val z := E.history_entry p S z s u
+    simp only [optimizerInput, he, routine, T, prescribed, f]
+  have hh (s : ℕ) : history p E.φ E.data (E.routine T) 0 (plain H d) z s = past s := by
+    induction s with
+    | zero => rfl
+    | succ s ih =>
+      change Fin.snoc _ _ = Fin.snoc (past s) _
+      rw [ih]
+      congr 1
+      funext e
+      rw [hraw s e]
+  change logits E.φ E.data (history p E.φ E.data (E.routine T) 0 (plain H d) z t (Fin.last t)) =
+    logits E.φ E.data (past t (Fin.last t))
+  rw [hh]
+
+/-- Uniform finite Taylor transport on a cube of prescribed errors, including its next feedback read. -/
+private theorem prescribed_tangent_cube (hi : p.InitStable) (hg : p.InitFaithful)
+    (hb : p.TrainBounds) (hr : 0 < p.r) (S : Schedule B) (t : ℕ) (b : ℝ) (hb' : 0 < b) :
+    ∃ ε : ℝ, 0 < ε ∧ ∀ᵐ z ∂widthLaw H d, ∀ᶠ n : ℕ in atTop, ∀ χ : ℕ → Rows B,
+      (∀ s < t, ‖χ s‖ ≤ (n : ℝ) ^ ε) →
+        let T := prescribed S.η χ
+        ‖S.error t (E.f p T t (z n))‖ ≤ (n : ℝ) ^ b ∧
+          (‖χ t‖ ≤ (n : ℝ) ^ ε →
+            ‖E.f p T (t+1) (z n) - E.f p T t (z n) +
+              S.η • E.empiricalActiveOperator p S t (fun u => χ u.val) (z n)‖ ≤ (n : ℝ) ^ (-ε)) := by
+  -- The conditional Gaussian initial logit is subpolynomial. Unroll the finite Taylor remainder
+  -- with χ as scalar parameters. Discarded terms carry a hidden radius or strict output-gain loss.
+  -- Saturating a hidden gain forces b_out<c_out, so its normalized upstream freezes as well.
+  -- Bound row moments on the cube and choose ε after b, the smallest loss and the PL degrees.
+  sorry
+
+/-- The Taylor estimate transfers to feedback one causal prefix at a time. -/
+private theorem finite_tangent_transport (hi : p.InitStable) (hg : p.InitFaithful)
+    (hb : p.TrainBounds) (hr : 0 < p.r) (S : Schedule B) (t : ℕ) :
+    let χ := fun {n : ℕ} (z : Draw H d n) (u : Fin (t+1)) => S.error u.val (E.f p S u.val z)
+    (∀ ε : ℝ, 0 < ε → ∀ᵐ z ∂widthLaw H d, ∀ᶠ n : ℕ in atTop, ‖χ (z n)‖ ≤ (n : ℝ) ^ ε) ∧
+      Vanishes (fun _ z => ‖E.f p S (t+1) z - E.f p S t z +
+        S.η • E.empiricalActiveOperator p S t (χ z) z‖) := by
+  let χ {n : ℕ} (z : Draw H d n) (s : ℕ) := S.error s (E.f p S s z)
+  have hsignal (s : ℕ) (b : ℝ) (hb' : 0 < b) :
+      ∀ᵐ z ∂widthLaw H d, ∀ᶠ n : ℕ in atTop, ‖χ (z n) s‖ ≤ (n : ℝ) ^ b := by
+    induction s using Nat.strong_induction_on generalizing b with
+    | _ s ih =>
+      obtain ⟨ε, hε, hcube⟩ := E.prescribed_tangent_cube p hi hg hb hr S s b hb'
+      have hprev := ae_all_iff.2 (fun u : Fin s => ih u.val u.isLt ε hε)
+      filter_upwards [hprev, hcube] with z hprev' hC
+      filter_upwards [Filter.eventually_all.2 hprev', hC] with n hn h
+      have hread := (h (χ (z n)) (fun i hi' => hn ⟨i, hi'⟩)).1
+      simpa only [χ, E.f_prescribed p S] using hread
+  have hall (ε : ℝ) (hε : 0 < ε) := ae_all_iff.2
+    (fun u : Fin (t+1) => hsignal u.val ε hε)
+  constructor
+  · intro ε hε
+    filter_upwards [hall ε hε] with z hz
+    filter_upwards [Filter.eventually_all.2 hz] with n hn
+    exact (pi_norm_le_iff_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg n) ε)).2 hn
+  · obtain ⟨ε, hε, hcube⟩ := E.prescribed_tangent_cube p hi hg hb hr S t 1 one_pos
+    have hrate : Tendsto (fun n : ℕ => (n : ℝ) ^ (-ε)) atTop (𝓝 0) :=
+      (tendsto_rpow_neg_atTop hε).comp tendsto_natCast_atTop_atTop
+    unfold Vanishes
+    filter_upwards [hall ε hε, hcube] with z hz hC
+    apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hrate
+    · exact Filter.Eventually.of_forall fun _ => norm_nonneg _
+    · filter_upwards [Filter.eventually_all.2 hz, hC] with n hn h
+      have he := (h (χ (z n)) (fun s hs => hn ⟨s, Nat.lt_succ_of_lt hs⟩)).2 (hn (Fin.last t))
+      simpa only [χ, E.f_prescribed p S] using he
+
 /-- Only saturated output-gain inequalities contribute to the frozen tangent sum [eq:delflimit]. -/
 theorem active_operator_update (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (hr : 0 < p.r) (S : Schedule B) (t : ℕ) :
     Vanishes (fun _ z => ‖E.f p S (t+1) z - E.f p S t z +
       S.η • E.activeOperator p t (fun u => S.error u.val (E.f p S u.val z))‖) := by
-  sorry
+  let χ {n : ℕ} (z : Draw H d n) (u : Fin (t+1)) := S.error u.val (E.f p S u.val z)
+  obtain ⟨ε, hε, hcube⟩ := E.frozen_contraction_cube p S t
+  obtain ⟨henv, htransport⟩ := E.finite_tangent_transport p hi hg hb hr S t
+  have hrate : Tendsto (fun n : ℕ => (n : ℝ) ^ (-ε)) atTop (𝓝 0) :=
+    (tendsto_rpow_neg_atTop hε).comp tendsto_natCast_atTop_atTop
+  unfold Vanishes at htransport ⊢
+  filter_upwards [henv ε hε, hcube, htransport] with z hχ hC hT
+  let K (n : ℕ) := E.activeOperator p t (χ (z n))
+  let C (n : ℕ) := E.empiricalActiveOperator p S t (χ (z n)) (z n)
+  have hnorm : Tendsto (fun n => ‖K n - C n‖) atTop (𝓝 0) := by
+    apply tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hrate
+    · exact Filter.Eventually.of_forall fun n => norm_nonneg _
+    · filter_upwards [hχ, hC] with n hn h
+      exact h _ hn
+  have hD : Tendsto (fun n => K n - C n) atTop (𝓝 0) :=
+    tendsto_zero_iff_norm_tendsto_zero.mpr hnorm
+  have hF : Tendsto (fun n => E.f p S (t+1) (z n) - E.f p S t (z n) + S.η • C n)
+      atTop (𝓝 0) := tendsto_zero_iff_norm_tendsto_zero.mpr hT
+  apply tendsto_zero_iff_norm_tendsto_zero.mp
+  have hsum := hF.add (hD.const_smul S.η)
+  simp only [smul_zero, add_zero] at hsum
+  refine hsum.congr fun n => ?_
+  change _ + S.η • C n + S.η • (K n - C n) = _ + S.η • K n
+  rw [smul_sub]
+  abel
 
 /-- Frozen active tangent contributions give an operator of the error history [eqn:memoryfulkernelupdate]. -/
 theorem positive_operator (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
@@ -2264,6 +2714,70 @@ theorem inactive_layer_power :
 def Resonant : Prop :=
   p.radius (Fin.last (H+1)) ≠ 0 ∧ ∃ δ, ReluAsymptote E.φ δ ∧ featurePower p δ = 1
 
+/-- The masked downhill readout response includes the optimizer used by the execution. -/
+private def readoutResponse (x : ℝ) : ℝ := -E.Q (Fin.last (H+1)) 0 (fun _ => -x)
+
+/-- On a masked example the output step splits exactly into two empirical pairings. -/
+private theorem probe_output_split (hg : p.InitFaithful) (ho : p.outInit = 1) (a : Fin B)
+    (η : ℝ) {n : ℕ} (hn : 0 < n) (z : Draw H d n) :
+    E.f p (singleProbe a η) 1 z a - E.f p (singleProbe a η) 0 z a =
+      E.probePair p a (Fin.last H) true id η n z +
+        (η * (n : ℝ) ^ (-p.radius (Fin.last (H+1)))) *
+          E.probePair p a (Fin.last H) false E.readoutResponse η n z := by
+  let o := Fin.last (H+1)
+  let S := singleProbe a η
+  let W := initial p z
+  let W' := E.weights p S 1 z
+  let x (i : Fin n) := E.feature true (Fin.last H) W i a
+  let y (i : Fin n) := E.feature true (Fin.last H) W' i a
+  let D (i : Fin n) := z.1 i (Fin.last d)
+  let A := η * (n : ℝ) ^ (-p.radius o)
+  have hn' : 0 < (n : ℝ) := by exact_mod_cast hn
+  have hw (i : Fin n) : W (.output i) = (n : ℝ)⁻¹ * D i := by
+    change (n : ℝ) ^ (-p.outInit) * D i = _
+    rw [ho, Real.rpow_neg_one]
+  have hQ (i : Fin n) :
+      rawUpdate p E.φ E.data (E.routine S) 0 (fun _ => W) (.output i) =
+        E.Q o 0 (fun _ => -x i) := by
+    change E.Q o 0 _ = E.Q o 0 _
+    congr 1
+    funext u
+    simp [optimizerInput, Edge.layer, hg.2, routine, S, singleProbe, ite_mul, jacobian, x, feature]
+  have hexp : -(p.a o + p.c o) = -p.radius o + (-1) := by
+    have hne : o.val ≠ 0 := Nat.succ_ne_zero H
+    rw [AbcdParam.radius, if_neg hne]
+    ring
+  have hw' (i : Fin n) :
+      W' (.output i) = (n : ℝ)⁻¹ * D i + A * (n : ℝ)⁻¹ * E.readoutResponse (x i) := by
+    change (1-0) * W (.output i) -
+      η * (n : ℝ) ^ (-(p.a o + p.c o)) *
+        rawUpdate p E.φ E.data (E.routine S) 0 (fun _ => W) (.output i) / 1 = _
+    rw [hw, hQ, hexp, Real.rpow_add hn', Real.rpow_neg_one]
+    dsimp only [A, readoutResponse, o]
+    ring
+  have hf₁ : E.f p S 1 z a = ∑ i, W' (.output i) * y i := by
+    simp only [f, logits, Ops.linear_apply, mul_one, y, feature, if_true, W'] <;> rfl
+  have hf₀ : E.f p S 0 z a = ∑ i, W (.output i) * x i := by
+    simp only [f, logits, Ops.linear_apply, mul_one, x, feature, if_true, W,
+      weights, trained, history] <;> rfl
+  rw [hf₁, hf₀]
+  simp only [probePair, if_pos rfl, Bool.false_eq_true, if_false, if_true]
+  change (∑ i, W' (.output i) * y i) - (∑ i, W (.output i) * x i) =
+    (∑ i, D i * (y i - x i)) / n + A * ((∑ i, E.readoutResponse (x i) * y i) / n)
+  rw [← Finset.sum_sub_distrib, Finset.sum_div, Finset.sum_div, Finset.mul_sum,
+    ← Finset.sum_add_distrib]
+  apply Finset.sum_congr rfl
+  intro i _
+  rw [hw', hw, div_eq_mul_inv, div_eq_mul_inv]
+  ring
+
+/-- A finite hidden prefix attains its minimum radius. -/
+private theorem exists_zero_hidden_radius (hr : p.r = 0) :
+    ∃ j : Fin (H+1), p.radius j.castSucc = 0 := by
+  obtain ⟨j, _, hj⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty
+    (fun i : Fin (H+1) => p.radius i.castSucc)
+  exact ⟨j, hj.symm.trans hr⟩
+
 /-- The one-step logit has a positive large-rate coefficient on a masked nonzero example. -/
 theorem one_step_output_power (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (hn : p.ActiveOutput) (hr : p.r = 0) (δ : ℝ) (hδ : ReluAsymptote E.φ δ)
@@ -2273,14 +2787,80 @@ theorem one_step_output_power (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.
         E.f p (singleProbe a η) 1 z a - E.f p (singleProbe a η) 0 z a - F η)) ∧
       Tendsto (fun η => F η / η ^ (featurePower p δ +
         (if p.radius (Fin.last (H+1)) = 0 then 1 else 0))) atTop (𝓝 c) := by
-  sorry
-
-/-- A finite hidden prefix attains its minimum radius. -/
-private theorem exists_zero_hidden_radius (hr : p.r = 0) :
-    ∃ j : Fin (H+1), p.radius j.castSucc = 0 := by
-  obtain ⟨j, _, hj⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty
-    (fun i : Fin (H+1) => p.radius i.castSucc)
-  exact ⟨j, hj.symm.trans hr⟩
+  let o := Fin.last (H+1)
+  let l := Fin.last H
+  have ho : p.outInit = 1 := by
+    rcases hn with hout | hout
+    · have hne : o.val ≠ 0 := Nat.succ_ne_zero H
+      change p.radius o = 0 at hout
+      rw [AbcdParam.radius, if_neg hne] at hout
+      have hlo : 1 ≤ p.outInit := by simpa only [hr, add_zero] using hb.2.1
+      change p.a o + p.b o = 1
+      change 1 ≤ p.a o + p.b o at hlo
+      have hbc : p.b o ≤ p.c o := hb.2.2
+      linarith only [hlo, hout, hbc]
+    · simpa only [hr, add_zero] using hout
+  obtain ⟨j, hj⟩ := exists_zero_hidden_radius p hr
+  obtain ⟨R, _, hpairs, _⟩ := E.probe_row_transition p hi hg hb a ha δ hδ l
+    ⟨j, Fin.le_last j, hj⟩ (fun k _ => E.probe_overlap_prefix p hi hg hb a ha δ hδ k)
+  have hpow : probePower p δ l = featurePower p δ := by
+    simp only [l, probePower, featurePower, Fin.le_last, true_and, Fin.val_last]
+  have hq : Blocks.PLx (fun u : Rows 1 => E.readoutResponse (u 0)) := by
+    have hneg : Blocks.PLx (fun u : Rows 1 => -u 0) := by
+      simpa only [neg_one_mul] using (Blocks.PLx.coord (0 : Fin 1)).const_mul (-1)
+    have h := Blocks.PLx.comp_pl (s := fun (_ : Fin 1) (u : Rows 1) => -u 0)
+      (E.optimizer.regular o 0) (fun _ => hneg)
+    simpa only [readoutResponse, neg_one_mul, o] using h.const_mul (-1)
+  have hqpos {x : ℝ} (hx : 0 < x) : 0 < E.readoutResponse x :=
+    neg_pos.mpr (sign_eq_neg_one_iff.mp ((E.optimizer.first o (-x)).trans (sign_neg (neg_lt_zero.mpr hx))))
+  have hqzero : E.readoutResponse 0 = 0 := by
+    have h := E.optimizer.first o 0
+    rw [sign_zero, sign_eq_zero_iff] at h
+    change -E.Q o 0 (fun _ => -(0 : ℝ)) = 0
+    rw [neg_zero, h, neg_zero]
+  have hcont : Continuous E.readoutResponse := by
+    obtain ⟨_, _, hqcont⟩ := hq
+    exact hqcont.continuous.comp (show Continuous (fun x : ℝ => fun _ : Fin 1 => x) by fun_prop)
+  obtain ⟨hU, U, hUw, hUr⟩ := hpairs true id (Blocks.PLx.coord 0)
+  obtain ⟨hV, V, hVw, hVr⟩ := hpairs false E.readoutResponse hq
+  have hcu := E.probe_pair_pos R δ hδ true id continuous_id (fun _ h => h) (fun _ h => h) hU
+  have hcv := E.probe_pair_pos R δ hδ false E.readoutResponse hcont
+    (fun x hx => by
+      rcases hx.eq_or_lt with rfl | h
+      · exact hqzero.ge
+      · exact (hqpos h).le) (fun _ hx => hqpos hx) hV
+  rw [hpow] at hUr hVr
+  let F (η : ℝ) := U η + (if p.radius o = 0 then η else 0) * V η
+  have hwidth (η : ℝ) (hη : 0 < η) : Vanishes (fun _ z =>
+      E.f p (singleProbe a η) 1 z a - E.f p (singleProbe a η) 0 z a - F η) := by
+    have hgN : Tendsto (fun n : ℕ => η * (n : ℝ) ^ (-p.radius o)) atTop
+        (𝓝 (if p.radius o = 0 then η else 0)) := by
+      by_cases hz : p.radius o = 0
+      · simp only [hz, if_true, neg_zero, Real.rpow_zero, mul_one]
+        exact tendsto_const_nhds
+      · have hpos := lt_of_le_of_ne (hb.1 o) (Ne.symm hz)
+        simpa only [if_neg hz, mul_zero] using
+          ((tendsto_rpow_neg_atTop hpos).comp tendsto_natCast_atTop_atTop).const_mul η
+    filter_upwards [tends_of_vanishes_sub (hUw η hη), tends_of_vanishes_sub (hVw η hη)]
+      with z hu hv
+    have hsum := hu.add (hgN.mul hv)
+    have hlim : Tendsto (fun n => E.f p (singleProbe a η) 1 (z n) a -
+          E.f p (singleProbe a η) 0 (z n) a) atTop (𝓝 (F η)) := by
+      refine hsum.congr' ?_
+      filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn'
+      exact (E.probe_output_split p hg ho a η hn' (z n)).symm
+    simpa only [sub_self] using hlim.sub_const (F η)
+  by_cases hz : p.radius (Fin.last (H+1)) = 0
+  · refine ⟨F, _, hcv, hwidth, ?_⟩
+    have hinv : Tendsto (fun η : ℝ => η⁻¹) atTop (𝓝 0) := tendsto_inv_atTop_zero
+    have hlim := (hUr.mul hinv).add hVr
+    simp only [mul_zero, zero_add] at hlim
+    refine hlim.congr' ?_
+    filter_upwards [eventually_gt_atTop (0 : ℝ)] with η hη
+    simp only [F, o, if_pos hz, Real.rpow_add_one hη.ne']
+    field_simp [hη.ne', (Real.rpow_pos_of_pos hη (featurePower p δ)).ne'] <;> ring
+  · refine ⟨F, _, hcu, hwidth, ?_⟩
+    simpa only [F, o, if_neg hz, zero_mul, add_zero] using hUr
 
 /-- The product law has a nonempty almost-sure event for any path-independent claim it supports. -/
 private theorem of_ae_widthLaw {q : Prop} (hq : ∀ᵐ _ ∂widthLaw H d, q) : q := by
