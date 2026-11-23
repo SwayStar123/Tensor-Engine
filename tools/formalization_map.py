@@ -374,12 +374,13 @@ ASSUMPTION_DISPOSITIONS = {
     "coupled L2 force balance": "conditional modelling assumption, not proved: gradient-coupled L2 balances the mean force at the init parameter scale, assumed independent of batch and duration (slow and hybrid memory)",
     "beta clock kept": ("transfer convention — each 1 - beta moves by its declared clock factor, -log beta within "
                         "1/beta of it (claim sde_beta_clock); neither it nor beta^f is proved optimal"),
-    "co-scaled eps": ("transfer convention — eps scales as the damped quantity it is added to (step degree-0 in "
-                      "gradient and eps): exact along batch (Adam: claim adam_sde_scale_invariance) and on the "
-                      "iso-horizon family along duration; on a fixed problem a matching choice, not a final-loss "
-                      "optimum"),
+    "co-scaled eps": ("transfer convention — eps scales as the damped quantities it is added to, at their gradient "
+                      "degree (exact under a gradient rescaling, by the step's grade records; Adam: claim "
+                      "adam_sde_scale_invariance); along batch and duration it rests on the memory-class weak limit, "
+                      "on a fixed problem a matching choice, not a final-loss optimum"),
     "dominant eps": ("conditional transfer regime — declared by the user, not checked: eps dominates its damped "
-                     "quantities over the whole range (binding where they are largest); only lr / eps is determined"),
+                     "quantities over the whole range (binding where they are largest); only lr times eps to the "
+                     "power it enters the step at (read off the records) is determined"),
     "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",

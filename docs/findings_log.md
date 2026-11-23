@@ -3,21 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-23 — Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, exact only under sqrt(D) noise
+## 2026-11-23 — Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, a differing eps convention
 
 - **Theory.** No engine exponent changes. Adam's step is exactly invariant under (g, eps) -> (c g, c eps) (claim
-  adam_sde_scale_invariance), so keeping e = eps / sqrt(v) gives noise-dominated eps ~ sigma B^-1/2: exact along batch,
-  and along D on the iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise), where Malladi's theorem
-  under this gauge gives D^0. Complete(d)P's table [tab:40,47,58,59,61] is Malladi's batch rule with kappa = m_B/m_D
-  in its lr, eps, beta and step cells (its "no HP change when B and D grow together" [cdp:151-154]): exact only if the
-  one-sample noise grows as sqrt(D); a fixed noise-dominated loss gives none (a priori; checked below), so the factor breaks its
-  own eps-matches-gradient principle. Along D on a fixed problem neither rule is an invariance: keeping e is a
+  adam_sde_scale_invariance): keeping e = eps / sqrt(v) is that identity's eps half. A batch change rescales only the
+  noise (gradient RMS sqrt(A^2 + sigma^2 / B)), so the lr and steps are Malladi's weak SDE limit, for Adam from
+  matched warm-started states (`docs/papers/adaptive_sde.md` [sqrt_scaling:14-38,48-55]); noise-dominated it gives
+  eps ~ sigma B^-1/2, and D^0 on the iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise).
+  Complete(d)P's table [tab:40,47,58,59,61] is Malladi's batch rule with kappa = m_B/m_D in its lr, eps, beta and
+  step cells (no change when B and D grow together [cdp:151-154]); its eps cell is not derived (the derivation omits
+  eps), its eps-matches-gradient argument is for width [app:169,179,185] and its token rule changes the SNR on
+  purpose. Under the engine's convention the D^1/2 factor keeps e only if the compared sqrt(v) grows as D^1/2: sqrt(v)
+  has no explicit D dependence at a given state (checked below on one toy), though a longer or differently paced run
+  can visit states of other noise scale. Along D on a fixed problem neither rule is an invariance: keeping e is a
   matching choice, not a final-loss optimum; at the D^-1/2 lr the paper's growing eps acts as an lr cut (per-entry lr
   exponent along D: -1/2 - 1/2 rho/(1+rho), rho = eps / sqrt(v)). The rules are indistinguishable while
   (eps / sqrt(v)) sqrt(m_D) << 1; where eps dominates, the paper's rule is the engine's `FIXED_DOMINANT` at
   gamma_D = -1 (tests/test_rule_findings.py section 6).
-- **Engine.** An emitted eps now states its response (`co-scaled eps`; `dominant eps`: unchecked range, only lr / eps
-  determined). Signal-dominated with gamma_D asserted stays refused, eps included (a mean-dominated eps ~ A takes the
+- **Engine.** An emitted eps now states its response, generated from the step's grade records: `co-scaled eps` (eps
+  at its damped quantities' gradient degree, exact under a gradient rescaling) or `dominant eps` (unchecked range; only
+  lr * eps^p determined, p the power eps enters the step at: -1 for Adam, -1/2 for eps on g^2 and Shampoo's quarter
+  roots). Signal-dominated with gamma_D asserted stays refused, eps included (a mean-dominated eps ~ A takes the
   family's D power, which the assertion sets aside).
 - **Experiment** (`experiments/eps_duration.py`, shipped `param_groups` + `EngineOptimizer`, eps binding (rho ~ 1), 5
   seeds, registered before the run in `experiments/eps_duration_preregistration.md`; one linear toy, one group).

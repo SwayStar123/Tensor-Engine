@@ -369,17 +369,17 @@ for _name in ("alpha", "s_qk", "s_z"):
     KNOWN_DISAGREEMENTS[("NGPT_SCALARS", _name, "lr_over_matrix_lr")] = _NGPT_EQUAL_RATE
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
-    "Inconsistent (not derived; breaks its own principle). Engine: eps keeps e = eps / sqrt(v), so "
-    "noise-dominated eps ~ sigma B^-1/2 with no D factor (Adam's exact scale invariance, claim "
-    "adam_sde_scale_invariance; Malladi's eps / sqrt(kappa), docs/papers/adaptive_sde.md [sqrt_scaling:8-10]). "
-    "Complete(d)P's sqrt(m_D/m_B) [tab:47], not derived in its text [cdp:99-104], is Malladi's batch rule with "
-    "kappa = m_B/m_D in its lr, eps, beta and step cells (so no change when B and D grow together [cdp:151-154]): "
-    "exact only if the one-sample gradient noise grows as sqrt(D); a fixed noise-dominated loss gives none (a "
-    "priori), so the factor breaks its own eps-matches-gradient principle [app:169,179,185]. On the family where its "
-    "lr rule is a match (mean gradient ~ D^-1/2 at fixed one-sample noise) Malladi's theorem gives D^0. Both agree "
-    "at fixed D and are indistinguishable while eps / sqrt(v) * sqrt(m_D) << 1. Neither is a proved final-loss optimum "
-    "along D on a fixed problem (the paper's growing eps acts as an lr cut). sqrt(v) checked in "
-    "tests/test_rule_findings.py and experiments/eps_duration.py."
+    "Differing convention (eps cell not derived in the paper [cdp:99-104]). Engine: eps keeps e = eps / sqrt(v), so "
+    "noise-dominated eps ~ sigma B^-1/2 with no D factor: Adam's (g, eps) -> (c g, c eps) invariance is exact (claim "
+    "adam_sde_scale_invariance), the lr and steps are Malladi's weak SDE limit (warm-started Adam, "
+    "docs/papers/adaptive_sde.md [sqrt_scaling:8-10,14-38,48-55]). Complete(d)P's sqrt(m_D/m_B) [tab:47] is "
+    "Malladi's batch rule with kappa = m_B/m_D in its lr, eps, beta and step cells (no change when B and D grow "
+    "together [cdp:151-154]). Its eps-matches-gradient argument is for width [app:169,179,185] and its token rule "
+    "changes the SNR on purpose [cdp:151-154]; under the engine's convention the D^1/2 factor keeps e only if the "
+    "compared sqrt(v) grows as D^1/2, which has no explicit D dependence at a given state (a run can still visit "
+    "noisier states). Both agree at fixed D and are indistinguishable while e * sqrt(m_D) << 1; neither is a proved "
+    "final-loss optimum along D on a fixed problem. sqrt(v) checked in tests/test_rule_findings.py and "
+    "experiments/eps_duration.py."
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (

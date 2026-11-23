@@ -28,13 +28,12 @@ from tensor_engine.grades import CONSTANT, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
-from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
-                               FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
-                               HYBRID_LIMIT, ISO_HORIZON,
+from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
+                               DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
-                               parameter_schedules, schedule)
+                               eps_premise, parameter_schedules, schedule)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -861,28 +860,49 @@ def test_innovations_exclude_a_skewed_stationary_response():
         TrainingScale(innovations="heavy_tailed")
 
 
-def test_a_dominant_eps_is_the_co_scaled_rule_in_the_constant_eps_gauge():
-    """`FIXED_DOMINANT` keeps the co-scaled rule's lr / eps and per-step decay, with eps held constant."""
-    co_scaled = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2")))
-    dominant = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2"), epsilon_response="fixed_dominant"))
-    assert dominant.eps == Mono()
-    assert dominant.lr - dominant.eps == co_scaled.lr - co_scaled.eps
+DAMPED = [Elementwise(), Elementwise(power=2), Elementwise(moment="block"), Elementwise(power=2, moment="factored"),
+          Kronecker(0.25, 0.25), Kronecker(0.5, 0.5), Rotated(True, True), AdEMAMix(), Corrected()]
+CO_SCALED, DOMINANT = (eps_premise(transform_rule_data(Elementwise()), dominant=d).name for d in (False, True))
+
+
+def _exponent(power: Fraction) -> str:
+    return f"^{power}" if power.denominator == 1 else f"^({power})"
+
+
+@pytest.mark.parametrize("transform", DAMPED, ids=str)
+def test_each_eps_premise_states_the_power_its_schedules_read(transform):
+    """Co-scaled eps is b (the root second moment's scale) times its gradient degree, the degree its premise states;
+    `FIXED_DOMINANT` holds eps constant and keeps lr * eps^p and the per-step decay, p the power its premise states
+    (eps^-1/2 for eps on g^2 and for Shampoo's two quarter roots: not lr / eps)."""
+    scale = ranged(Mono.of(tokens="-1/2"))
+    co_scaled = schedule(transform, scale)
+    dominant = schedule(transform, replace(scale, epsilon_response="fixed_dominant"))
+    b = scale.moments()[1]
+    degree = co_scaled.eps.get("batch") / b.get("batch")
+    power = (dominant.lr - co_scaled.lr).get("batch") / co_scaled.eps.get("batch")
+    assert co_scaled.eps == b * degree and dominant.eps == Mono()
+    assert dominant.lr == co_scaled.lr + co_scaled.eps * power
     assert dominant.weight_decay_decoupled == co_scaled.weight_decay_decoupled
+    (stated_co,) = [a for a in co_scaled.assumes if a.name in (CO_SCALED, DOMINANT)]
+    (stated_dominant,) = [a for a in dominant.assumes if a.name in (CO_SCALED, DOMINANT)]
+    assert stated_co.name == CO_SCALED and f"eps -> c{_exponent(degree)} eps" in stated_co.statement
+    assert stated_dominant.name == DOMINANT and f"only lr * eps{_exponent(power)} is" in stated_dominant.statement
 
 
-EPS_PREMISES = (CO_SCALED_EPS.name, DOMINANT_EPS.name)
-
-
-def _eps_premises(transform, **kwargs):
-    return [a for a in schedule(transform, ranged(Mono.of(tokens="-1/2"), **kwargs)).assumes if a.name in EPS_PREMISES]
+def _eps_premises(assumes):
+    return [a for a in assumes if a.name in (CO_SCALED, DOMINANT)]
 
 
 @pytest.mark.parametrize("memory", ["slow", "hybrid", "fixed"])
 def test_an_emitted_eps_states_its_response(memory):
     """A damped eps factor carries its response's premise, the same whether the user declares it or not."""
     adam = Elementwise(memory_class=memory)
-    assert _eps_premises(adam) == _eps_premises(adam, epsilon_response="co_scaled") == [CO_SCALED_EPS]
-    assert _eps_premises(adam, epsilon_response="fixed_dominant") == [DOMINANT_EPS]
+    data = transform_rule_data(adam)
+    scale = ranged(Mono.of(tokens="-1/2"))
+    for declared, dominant in ((None, False), ("co_scaled", False), ("fixed_dominant", True)):
+        stated = _eps_premises(schedule(adam, replace(scale, epsilon_response=declared)).assumes)
+        assert stated == [eps_premise(data, dominant)]
+        assert stated[0].name == (DOMINANT if dominant else CO_SCALED)
 
 
 @pytest.mark.parametrize("transform,scale", [
@@ -893,14 +913,38 @@ def test_an_emitted_eps_states_its_response(memory):
 def test_no_eps_premise_without_an_emitted_eps(transform, scale):
     result = schedule(transform, scale)
     assert not is_mono(result.eps)
-    assert not [a for a in result.assumes if a.name in EPS_PREMISES]
+    assert not _eps_premises(result.assumes)
 
 
-def test_the_shipped_rules_carry_the_eps_premise():
-    for optimizer, count in ((ADAM, 1), (LION, 0)):
+@pytest.mark.parametrize("response,dominant", [(None, False), ("co_scaled", False), ("fixed_dominant", True)])
+def test_the_shipped_rules_carry_the_eps_premise(response, dominant):
+    training = replace(WEAK, epsilon_response=response)
+    expected = [eps_premise(transform_rule_data(ADAM.transform), dominant)]
+    for optimizer, premises in ((ADAM, expected), (LION, [])):
         derivation = derive_for(mlp(), optimizer)
-        for rule in parameterize(derivation, optimizer, training=WEAK).values():
-            assert sum(a.name in EPS_PREMISES for a in rule.assumes) == count, optimizer
+        for rule in parameterize(derivation, optimizer, training=training).values():
+            assert _eps_premises(rule.assumes) == premises, optimizer
+
+
+@pytest.mark.parametrize("field", ["rho3", "eps_bias"])
+def test_innovations_exclude_the_skewed_law_inputs(field):
+    with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
+        TrainingScale(**{field: 0.1})        # the default law is Gaussian
+    with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
+        TrainingScale(innovations="gaussian", **{field: 0.1})
+    with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
+        TrainingScale(innovations="sign_symmetric", **{field: 0.1})
+    assert TrainingScale(innovations=None, **{field: 0.1}).innovations is None
+
+
+def test_innovations_exclude_a_skewed_stationary_response():
+    for law in ({}, {"innovations": "sign_symmetric"}):
+        with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
+            TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration", **law)
+    assert TrainingScale(innovations=None, stationary_response="skewed",
+                         skew_batch_regime="sqrt_duration").innovations is None
+    with pytest.raises(ValueError, match="unknown innovations"):
+        TrainingScale(innovations="heavy_tailed")
 
 
 @pytest.mark.parametrize("field", ["rho3", "eps_bias"])

@@ -566,11 +566,12 @@ before they are relied on.
   (tuned SP 1.498 vs HyperP 1.593 at width 256).
 - **Disagreements with papers.**
   - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
-  - Complete(d)P's batch/token ε √(D/B) is Malladi's batch rule with κ = m_B/m_D: exact only if the one-sample noise
-    grows as √D; a fixed noise-dominated loss gives none (a priori; checked on toys), so the factor breaks its own ε-matches-gradient
-    principle. The engine keeps ε/√v (noise-dominated B^-½, no D factor). Equal at fixed D, indistinguishable while
-    (ε/√v)√m_D ≪ 1; neither is a proved loss optimum along D on a fixed problem: at the D^-½ lr the paper's ε has
-    the lower loss, with lr retuned the engine's does (one toy, 5 seeds; 2026-11-23).
+  - Complete(d)P's batch/token ε √(D/B) is Malladi's batch rule with κ = m_B/m_D, its ε cell not derived (its
+    ε-matches-gradient argument is for width). The engine keeps ε/√v (noise-dominated B^-½, no D factor), under which
+    √D needs √v ∝ √D: no explicit D dependence at a given state (one toy flat), though a run may visit noisier states.
+    Equal at fixed D, indistinguishable while (ε/√v)√m_D ≪ 1; neither is a proved loss optimum along D on a fixed
+    problem: at the D^-½ lr the paper's ε has the lower loss, with lr retuned the engine's does (one toy, 5 seeds;
+    2026-11-23).
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
@@ -680,7 +681,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, exact only under sqrt(D) noise](findings_log.md#2026-11-23--adam-eps-along-duration-completedps-sqrtd-is-malladis-batch-rule-exact-only-under-sqrtd-noise)
+- [Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, a differing eps convention](findings_log.md#2026-11-23--adam-eps-along-duration-completedps-sqrtd-is-malladis-batch-rule-a-differing-eps-convention)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)
 - [A bias before training-mode BatchNorm got coefficients (blind test P157, cnn)](findings_log.md#2026-11-21--a-bias-before-training-mode-batchnorm-got-coefficients-blind-test-p157-cnn)
