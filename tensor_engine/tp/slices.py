@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 
 import torch
-from torch.autograd import forward_ad
+from torch._C._functorch import is_functorch_wrapped_tensor
 from torch.utils._pytree import tree_map
 
 
@@ -119,7 +119,7 @@ def _pointwise(func, args, kwargs) -> SliceView | None:
     if any(x.ids != views[0].ids or not first.aligned(x.slices) for x in views) or any(
             isinstance(x, (list, tuple, dict)) or isinstance(x, torch.Tensor) and not isinstance(x, SliceView) and (
                 torch.broadcast_shapes(x.shape, first.value.shape) != first.value.shape or x.requires_grad
-                or forward_ad.unpack_dual(x).tangent is not None) for x in leaves):     # keyed by entries alone
+                or is_functorch_wrapped_tensor(x)) for x in leaves):     # keyed by entries alone: no tangent
         return None
     key = (func, tuple(kwargs)) + tuple(_leaf_key(x) for x in leaves)
 
