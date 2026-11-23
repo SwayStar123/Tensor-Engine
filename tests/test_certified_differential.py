@@ -117,9 +117,13 @@ def check_law(derivation, monkeypatch, pairs, base, target, rho, drift) -> str |
         bad = [(name, f.bounds, f.ratio) for (name, _), f in got.items()
                if not (f.bounds[0] in want[name][0] and f.bounds[1] in want[name][1] and f.ratio in want[name][2])]
         return None if None in refuse and not bad else f"{case}: {bad or 'admitted'}, allowed {every}"
-    if got == UNDECIDED and len(pairs) > 1:         # attributed: some pair alone must be undecided and ambiguous
-        alone = [check_law(derivation, monkeypatch, [pair], base, target, rho, drift) for pair in pairs]
-        return next((f for f in alone if f), None)
+    if got == UNDECIDED and len(pairs) > 1:     # attributed: some pair alone is undecided, where its band is ambiguous
+        undecided = [pair for pair in pairs if outcome(
+            lambda: law(derivation, monkeypatch, [pair], base, target, RunCoherence(rho, drift)).factors) == UNDECIDED]
+        if not undecided:
+            return f"{case}: undecided, but every pair alone is decided"
+        return next(filter(None, (check_law(derivation, monkeypatch, [pair], base, target, rho, drift)
+                                  for pair in undecided)), None)
     ambiguous = any(len(s) > 1 for sets in want.values() for s in sets) or len(refuse) > 1
     ok = got == REFUSED and REFUSED in refuse or got == OVER and OVER in every or got == UNDECIDED and ambiguous
     return None if ok else f"{case}: {got!r}, allowed {every}"
