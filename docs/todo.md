@@ -175,7 +175,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
-    of 5), residual_forward's base scales, the norm eps moment's base value.
+    of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
     (a) Softmax row moments, `mean_sum_p2`, `member_overlap`, `cross_entropy_gradient_ms` (20 000 fixed-seed draws, rare
@@ -527,10 +527,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
     a data statement or a check.
-  - Norm eps (Gemma3's sandwich norms refute it at init, #168): the forward attained reading without `norm eps
-    dominance` at a moment of exponent 0 needs a width-uniform E ms² / (E ms)² of the input's rows (a statement or
-    derivation) and the input's attainment read through the norm; the moment form and the backward's Jensen step are
-    proved (findings 2026-11-09). Then the rule model's `NormLower`.
+  - Floored divisors (`norm eps dominance` is deleted, findings 2026-11-23): the output side at init is derived where
+    every row keeps m >= c E m (`measurable.Rows`). Open: that certificate for the fixed-group Q/K and delta-rule
+    output norms, the gradient side and training (stated, `floor_attained`), then the rule model's `NormLower`.
   P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).

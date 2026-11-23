@@ -284,12 +284,8 @@ class Residual(Primitive):
             return None
         return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
 
-    def floor_certificate(self, op, d, side):
-        """The output side: the interpolated row's floor (`init_rows`); the gradient side is not derived."""
-        level = measurable.rows(d).of(op.output, op.output.dims) if side == "output" else None
-        return None if level is None else (
-            f"{level} of its interpolated stream and write keeps m at least a constant times E m at init "
-            "(`measurable.Rows`)")
+    def floor_rows(self, op):
+        return op.output.dims if _normalized(op) else None
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):

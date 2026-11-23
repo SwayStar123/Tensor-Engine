@@ -286,11 +286,10 @@ def jointly(*levels: str | None) -> str | None:
 
 
 class Rows:
-    """Row floors at init in derivation ``d``. A row of a tensor is its entries over trailing dims ``over`` (one row
-    per batch entry, position and leading feature index), M its second moment. `of` is EVERY where each row has
-    M >= c E M with probability -> 1 as ``over`` grows, SOME where with a probability bounded below at every size,
-    None where neither is derived: one rule per producer (`Primitive.init_rows`), none for a graph input (a data law is
-    no init law) or an exactly zero tensor. Both levels are relative to E M, never to an epsilon. Init only."""
+    """Row floors at init in ``d``. A row of a tensor is its entries over trailing dims ``over``, M its second moment.
+    `of` is EVERY where each row has M >= c E M with probability -> 1 as ``over`` grows, SOME where with a probability
+    bounded below at every size, None where neither is derived: one rule per producer (`Primitive.init_rows`), none
+    for a graph input or an exactly zero tensor. Relative to E M, never to an epsilon."""
 
     def __init__(self, d):
         from . import onset
@@ -308,8 +307,7 @@ class Rows:
         return self._found[key]
 
     def kept(self, t: Tensor, over: tuple, level: str | None, steps: list[Tensor]) -> str | None:
-        """``level`` for ``t`` as an induction hypothesis every tensor of ``steps`` keeps (each reads ``t``): the
-        weakest of their levels under it."""
+        """The weakest of ``steps``' levels (each reads ``t``) under ``level`` for ``t`` as an induction hypothesis."""
         known = set(self._found)
         self._found[t.name, tuple(over)] = level
         levels = [self.of(step, over) for step in steps]
@@ -323,11 +321,9 @@ class Rows:
 
     def fresh(self, b: Tensor, others: list[Tensor], over: tuple) -> str | None:
         """Whether ``b`` is a fresh write beside ``others``: a certified flip W the others are independent of negates
-        its entries one index at a time along a dim of ``over``, alike in law (through producers keeping each row's
-        direction, `Primitive.row_multiple`). Given the others and |b|'s entries, b's signs along that dim are then
-        independent and symmetric, so for any x of the others E cos^2(x, b) is at most 1 / the dim's size
-        (E[(x . b)^2] = sum_i x_i^2 b_i^2, E[b_i^2 / |b|^2] = 1 / size) and P(x . b >= 0) >= 1/2 at any size:
-        EVERY (the dim grows), SOME (a fixed one)."""
+        its entries one index at a time along a dim of ``over`` (through producers keeping each row's direction,
+        `Primitive.row_multiple`). The signs along that dim are then independent and symmetric given the others, so E
+        cos^2(x, b) <= 1 / the dim's size and P(x . b >= 0) >= 1/2: EVERY (the dim grows), SOME (a fixed one)."""
         from .primitives import of
         while b.producer is not None and of(b.producer).row_multiple(b.producer, over):
             b = b.producer.inputs[0]
@@ -339,9 +335,8 @@ class Rows:
 
     def summed(self, terms: list[tuple[Tensor, object]], over: tuple) -> str | None:
         """The floor of a sum of ``terms`` (tensor, its scale as summed), the exactly zero ones dropped: one term's
-        own; else a carried term x of exact scale with every other term b a `fresh` write no larger in scale.
-        |x + b|^2 >= (|x|^2 + |b|^2)(1 - |cos(x, b)|) keeps x's floor where the cosine is small or x . b >= 0, and
-        E |x + b|^2 = E |x|^2 + E |b|^2 is of x's order."""
+        own; else a carried term x of exact scale with every other term a `fresh` write no larger in scale:
+        |x + b|^2 >= (|x|^2 + |b|^2)(1 - |cos(x, b)|) and E |x + b|^2 = E |x|^2 + E |b|^2 is of x's order."""
         live = [(t, scale) for t, scale in terms if not self.zeros[t.name]]
         if len(live) == 1:
             return self.of(live[0][0], over)

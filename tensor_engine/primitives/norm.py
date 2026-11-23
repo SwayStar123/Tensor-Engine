@@ -7,7 +7,7 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
-from .. import lineage, measurable, provenance, rulelang, rules
+from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
                            FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN,
@@ -25,7 +25,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains,
                    PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError,
-                   backward_sum, constant_start, declared_base, floor_ratio, floor_read, gradient_formed, mapped_parameter, passes,
+                   backward_sum, constant_start, floor_ratio, floor_read, gradient_formed, mapped_parameter, passes,
                    refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
@@ -246,18 +246,8 @@ class Norm(Primitive):
         # (concave): m >= t E m gives A(m) >= t E A, the input's floor
         return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
 
-    def floor_certificate(self, op, d, side):
-        """The output side over its own rows (`row_multiple`): a row with m >= c E m has A >= c / (1 + c) min(1,
-        E m / eps), so the input's row floor gives E A its order (`measurable.Rows`). The gradient side reads the rows'
-        joint law of (u, m), which no row floor gives; a centred statistic is not derived."""
-        x, over = op.inputs[0], op.attrs["over"].extents
-        level = measurable.rows(d).of(x, over) if side == "output" and self.row_multiple(op, over) else None
-        if level is None:
-            return None
-        moment, against, known = self.eps_moment(op, [d.forward[x.name]], [declared_base(x)])
-        onset = provenance.count_grows(moment) and not (known and against is not None and against < 1)
-        return (f"{level} of its input {x.name} keeps m at least a constant times E m at init (`measurable.Rows`)"
-                + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else ""))
+    def floor_rows(self, op):
+        return op.attrs["over"].extents
 
     def unattained_inputs(self, op, claim, graph):
         if claim.name == f"{op.attrs.get('norm_kind', 'rms')}_norm_backward":

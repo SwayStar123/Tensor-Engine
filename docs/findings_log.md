@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — `norm eps dominance` was false on release GDN and unnecessary there; a floored divisor reads its base branch
+
+P402 (referee `results/pro_answers/verify/P402.md`): at init 3.6-6.3% of the position-0 heads of release GDN's output
+norm (eps 1e-6, groups of 8) have a moment below eps at every width, while its forward and gradient slopes stay at the
+derived 0 (`tests/test_norm_eps_dominance.py`, control C). The premise is deleted. A floored divisor is never an exact
+scale symmetry (rho = eps / (m + eps)); its rule is the branch its derived base moment selects (eps-free, or floor-bound:
+D = sqrt(eps), the map linear), the other branch a crossover; both are upper bounds at every eps. What stays stated,
+per op: the base branch where the moment's order is nonzero (checked, `validate.floor_branch`), and that the bound is
+attained (output side; gradient side), at init and in training. The output side at init is derived where every row
+keeps m >= c E m (`measurable.Rows`: fresh rows, a fresh sliced write onto a carried row). No release field became
+premise-free: the fixed-group Q/K and delta-rule output norms, the gradient side and training stay stated, and
+`verification.statuses` is an all-fields union. Carrying min(1, m / eps) as the asymptotic rule was rejected: at
+eps = 1e-12 its branch holds only past ~1e12x the base size.
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

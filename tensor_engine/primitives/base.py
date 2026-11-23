@@ -61,7 +61,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
-from .. import lineage, provenance, rules
+from .. import lineage, measurable, provenance, rules
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
@@ -521,22 +521,33 @@ class Primitive:
 
     def eps_moment(self, op: Op, ins: list[Mono], bases: list[float | None]) -> tuple[Mono, float | None, bool] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
-        over the quantity's base value from the inputs' ``bases`` (`declared_base`), None: unknown; whether that is
-        the value, not only an upper bound of it), None: no epsilon."""
+        over the quantity's base value from ``bases`` (`declared_base`; None: unknown); whether that is the value, not
+        only an upper bound), None: no epsilon."""
         return None
 
     def floor_bound(self, op: Op) -> bool:
-        """Whether the quantity this op adds a fixed epsilon to is at or below it at the base build (`eps_moment` at
-        the inputs' `declared_base`): its rules then read the divisor at the epsilon (the floor-bound branch), else at
-        the quantity (the eps-free branch, also where the base value is not derived: `solve._eps_crossovers` records
-        where either ends)."""
+        """Whether that quantity is at or below its epsilon at the base build: its rules then read the divisor at the
+        epsilon (floor-bound branch), else at the quantity (eps-free, also where the base value is not derived)."""
         found = self.eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
         return found is not None and found[2] and found[1] is not None and found[1] >= 1
 
-    def floor_certificate(self, op: Op, d, side: str) -> str | None:
-        """Why the reading of ``side`` (`assumptions.FLOOR_SIDES`) of this op's floored divisor is attained
-        at init in derivation ``d``, from the declared init law (None: no certificate: `floor_premises` states it)."""
+    def floor_rows(self, op: Op) -> tuple | None:
+        """The trailing dims over which its output's rows carry the floored divisor's moment (None: not derived)."""
         return None
+
+    def floor_certificate(self, op: Op, d, side: str) -> str | None:
+        """Why ``side`` (`assumptions.FLOOR_SIDES`) of this op's floored divisor is attained at init (None: stated):
+        the output side from its rows' floor (`floor_rows`, `measurable.Rows`); the gradient side reads a joint law no
+        row floor gives."""
+        over = self.floor_rows(op)
+        level = measurable.rows(d).of(op.output, over) if side == "output" and over else None
+        if level is None:
+            return None
+        moment, against, known = self.eps_moment(op, [d.forward[t.name] for t in op.inputs],
+                                                 [declared_base(t) for t in op.inputs])
+        onset = provenance.count_grows(moment) and not (known and against is not None and against < 1)
+        return (f"{level} of its output rows keeps m at least a constant times E m at init (`measurable.Rows`)"
+                + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else ""))
 
     def init_rows(self, op: Op, over: tuple, rows) -> str | None:
         """The floor of its output's rows over the trailing dims ``over`` at init (`measurable.Rows`: EVERY, SOME, or
@@ -1458,8 +1469,7 @@ def floor_ratio(eps: float, base: float | None) -> float | None:
 
 
 def branch_stated(op: Op, d: Derivation) -> Stated | None:
-    """`assumptions.floor_branch` of ``op`` where its moment moves along some axis (the branches' exponents differ);
-    None at order 0 on every axis, where they agree."""
+    """`assumptions.floor_branch` of ``op`` where its moment moves along some axis; None where the branches agree."""
     from . import of
     bases = {t.name: declared_base(t) for t in op.inputs}
     found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
@@ -1471,10 +1481,9 @@ def branch_stated(op: Op, d: Derivation) -> Stated | None:
 
 def floor_read(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]],
                output: bool | None = None) -> tuple[Stated | Decided, ...]:
-    """What reading ``op``'s floored divisor rests on, per side a consumer reads (`floor_premises`): its output's scale
-    (``output``; default `reads_scale`); its one factor 1 / D where the backward forms an input's gradient for a
-    trainable parameter upstream, or the output read passes on an input's change. With either, its branch
-    (`branch_stated`)."""
+    """What reading ``op``'s floored divisor rests on, per side read (`floor_premises`), with its branch
+    (`branch_stated`): the output's scale (``output``; default `reads_scale`); the factor 1 / D where the backward
+    forms an input's gradient for a trainable parameter upstream, or the output read passes on an input's change."""
     from ..solve import upstream_params     # cycle: solve imports the primitives
     read = reads_scale(op, d, readers) if output is None else output
     formed = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))

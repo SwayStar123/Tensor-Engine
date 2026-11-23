@@ -5,6 +5,7 @@ from functools import cache
 
 import pytest
 import torch
+from torch import nn
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import (_SUPPLIED, BOUNDED_RADIAL_SHARE, CHECKS, DECAY_EQUILIBRIUM, DataLaw, Decided,
@@ -497,23 +498,7 @@ def test_a_decided_concat_is_counted_derived_and_its_gap_bounded():
 
 # ----- checks run on the model (#168): only a confirming run discharges an assumption -----
 
-EPS_ABOVE_FLOOR = Stated("eps above floor (test)", "every sampled row's moment is at least its epsilon at init.",
-                         check="norm_eps_dominance")
-
-
-@pytest.fixture
-def eps_check(monkeypatch):
-    """The eps diagnostic bound to a statement of this module's: the engine states none it checks (the eps-aware rule
-    needs no such premise), so the tool's count of a check that confirms, refutes or cannot run is exercised on it."""
-    monkeypatch.setitem(CHECKS, "norm_eps_dominance", (EPS_ABOVE_FLOOR.name,))
-    monkeypatch.setattr(validate.norm_eps_dominance, "checks", CHECKS["norm_eps_dominance"], raising=False)
-    family = reach.family
-    monkeypatch.setattr(reach, "family", lambda name: name if name == EPS_ABOVE_FLOOR.name else family(name))
-    return EPS_ABOVE_FLOOR
-
-
-def _stating(d, stated: Stated):
-    return replace(d, stated=(*d.stated, stated))
+BRANCH = "floored divisor base branch"      # the shipped checked statement (`assumptions.floor_branch`)
 
 
 def _assess(d, rules_list, executed, model: str = MODEL) -> dict:
@@ -544,158 +529,6 @@ def test_undeclared_data_facts_count_unchecked():
         assert data["stated"][name]["status"] == status
         assert reach.unchecked(data) == reach.unchecked(_without(data, name)) + 1
     assert set(ids["stated"]["uniform ids"]["unmeasured"].values()) == {"ids are not declared data"}
-
-
-def _norm_mlp(eps: float) -> Graph:
-    """x -> W_in -> rms norm (``eps``) -> W_out, its base build declared."""
-    g = Graph()
-    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", width=1, base_size=32), g.dim("out", base_size=8)
-    g.loss(g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "norm", eps=eps), d_out, "W_out"))
-    return g
-
-
-def _norm_mlp_unbuilt() -> Graph:
-    """`_norm_mlp` with no base build declared: the check cannot run."""
-    g = Graph()
-    g.loss(g.linear(g.norm(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "norm", eps=1e-5),
-                    g.dim("out"), "W_out"))
-    return g
-
-
-def _shipped(graph) -> dict:
-    d = _stating(derive_for(graph, ADAM), EPS_ABOVE_FLOOR)
-    return _assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))
-
-
-def _assessed(eps: float) -> dict:
-    return _shipped(_norm_mlp(eps))
-
-
-def test_a_check_counts_as_checked_only_where_it_confirms(eps_check):
-    """The check runs on the model: confirmed at a tiny epsilon; refuted (not checked) at one above every row's moment
-    at init, which the confirmed run measured; unmeasured without a base build. Only the first is off the unchecked
-    count."""
-    confirmed = _assessed(1e-12)
-    eps = confirmed["stated"][eps_check.name]
-    assert eps["rung"] == Rung.CHECKABLE.value and eps["status"] == "checked"
-    moment = max(validate.norm_eps_dominance(validate.ShippedModel(derive_for(_norm_mlp(1e-12), ADAM), ADAM)
-                                             ).margins["norm"]) * 1e-12
-    refuted = _assessed(2 * moment)
-    assert refuted["stated"][eps_check.name]["status"] == "refuted"
-    assert refuted["stated"][eps_check.name]["refuted"] == ["norm"]
-    assert reach.unchecked(refuted) == reach.unchecked(confirmed) + 1
-    d = _stating(derive_for(GRAPHS["deep"](), ADAM), eps_check)
-    rules_list = [parameterize(d, ADAM)]
-    unbuilt = _assess(d, rules_list, validate.ShippedModel(d, ADAM, inputs_are_data=True))["stated"]
-    assert unbuilt[eps_check.name]["status"] == "unmeasured"
-    reasons = unbuilt[eps_check.name]["unmeasured"]
-    assert reasons and all("no base build" in reason for reason in reasons.values())
-    report = reach.report({"confirmed": confirmed, "refuted": refuted}, golden_only=True)
-    assert f"| {eps_check.name} | refuted | norm | 1 |" in report
-
-
-def test_a_grid_model_is_checked_at_its_declared_base_build(eps_check):
-    """The grid declares each graph's base build (`derivation_grid.BASE_BUILDS`): a check runs there, and the norms
-    after attention, which its drawn ids' joint law decides, stay unmeasured, so the assumption unchecked."""
-    graph, optimizer, _ = MODEL.removeprefix("grid:").split(" / ")
-    d, rules_list = derived(graph, optimizer)
-    run = validate.ShippedModel(d, OPTIMIZERS[optimizer], *BASE_BUILDS[graph])
-    found = _assess(_stating(d, eps_check), rules_list, run)["stated"][eps_check.name]
-    assert found["status"] == "unmeasured" and found["unmeasured"] and not found["partial"]
-    assert all("joint law is not declared" in why for why in found["unmeasured"].values())
-
-
-def _module(scale: float, inputs_are_data: bool = True) -> dict:
-    """A user's x -> Linear -> RMSNorm(eps 1e-5) -> Linear on its example of RMS ``scale``, assessed by the tool."""
-    from torch import nn
-
-    from tensor_engine import derive
-    from tensor_engine.frontend import trace
-    from tests.test_norm_eps_dominance import NormMLP
-
-    def build(width):
-        return NormMLP(width, lambda n: nn.RMSNorm(n, eps=1e-5))
-
-    def example(model):
-        return (torch.randn(8, 16) * scale,)
-    traced = trace(build, example, (16, 32), {"x": "BF"})
-    d = _stating(derive(traced.graph), EPS_ABOVE_FLOOR)
-    rules = parameterize(d, ADAM)
-    return _assess(d, [rules], validate.UserModule(build, example, traced, d, rules, inputs_are_data=inputs_are_data))
-
-
-def _reported_unchecked(dump: dict, model: str) -> int:
-    """The unchecked cell of ``model``'s row in the report's models table."""
-    text = reach.report(dump, golden_only=True)
-    (row,) = [line for line in text[text.index("## Models"):].splitlines() if line.startswith(f"| {model} |")]
-    return int(row.split("|")[1 + 1 + reach.COLUMNS.index("unchecked")])
-
-
-def _availability(data: dict) -> dict:
-    """``data`` as a tool counting a check's existence (its rung) would: what the controls must tell apart."""
-    return {**data, "stated": {n: dict(a, status="checked" if a["rung"] == Rung.CHECKABLE.value else a["status"])
-                               for n, a in data["stated"].items()}}
-
-
-def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
-    """``control``'s norm eps check reads ``status``: unchecked in its report row and the totals, one more than the
-    confirmed model's per checkable assumption it confirms and the control does not (the eps one among them); a tool
-    counting availability would see none of the control's unconfirmed checkable ones."""
-    eps = EPS_ABOVE_FLOOR.name
-    assert confirmed["stated"][eps]["status"] == "checked" and control["stated"][eps]["status"] == status
-    assert control["stated"][eps]["rung"] == Rung.CHECKABLE.value
-    lost = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked"
-               and confirmed["stated"][name]["status"] == "checked" for name, a in control["stated"].items()
-               if name in confirmed["stated"])
-    # stated by one model alone: the control's backward readings that the confirmed model's base build certifies
-    # (`backward_scale`'s tall readout) less the confirmed model's product scale coefficient the control lacks
-    extra = (sum(a["status"] not in reach.DISCHARGED for name, a in control["stated"].items()
-                 if name not in confirmed["stated"])
-             - sum(a["status"] not in reach.DISCHARGED for name, a in confirmed["stated"].items()
-                   if name not in control["stated"]))
-    dump = {"control": control, "confirmed": confirmed}
-    assert _reported_unchecked(dump, "control") == reach.unchecked(control) == reach.unchecked(confirmed) + lost + extra
-    assert reach.headline(dump)["unchecked"] == 2 * reach.unchecked(confirmed) + lost + extra
-    unseen = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked" for a in control["stated"].values())
-    assert reach.unchecked(_availability(control)) == reach.unchecked(control) - unseen
-
-
-@pytest.mark.parametrize("path", ["shipped", "module"])
-def test_a_refuted_check_stays_unchecked_in_the_report_and_the_totals(path, eps_check):
-    confirmed, refuted = ((_assessed(1e-12), _assessed(1e3)) if path == "shipped" else (_module(1.0), _module(1e-3)))
-    _assert_counted_unchecked(refuted, confirmed, "refuted")
-
-
-@pytest.mark.parametrize("path", ["shipped", "module"])
-def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path, eps_check):
-    """No base build (shipped), or a synthetic example whose law decides the op (module): the check does not run."""
-    confirmed, unrun = ((_assessed(1e-12), _shipped(_norm_mlp_unbuilt())) if path == "shipped"
-                        else (_module(1.0), _module(1.0, inputs_are_data=False)))
-    # without base sizes the fans are unknown, so the tall readout W_out's backward is not certified: both readings stay stated
-    assert set(unrun["stated"]) - set(confirmed["stated"]) == (
-        {RANDOM_BACKWARD_INDEPENDENCE.name, TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name} if path == "shipped" else set())
-    _assert_counted_unchecked(unrun, confirmed, "unmeasured")
-
-
-def test_a_runs_verdict_cannot_be_edited_into_a_confirmation(eps_check):
-    d = _stating(derive_for(_norm_mlp(1e3), ADAM), eps_check)
-    rules_list = [parameterize(d, ADAM)]
-    run = reach.runs_on(d, rules_list, MODEL, validate.ShippedModel(d, ADAM))[eps_check.name]
-    assert run.status == "refuted"
-    for edit in (lambda v: v.margins.__setitem__("norm", (5.0,)), lambda v: v.unmeasured.clear(),
-                 lambda v: v.partial.__setitem__("norm", "r")):
-        with pytest.raises((TypeError, AttributeError)):
-            edit(run.verdict)
-    assert reach.assess(d, rules_list, MODEL, {eps_check.name: run})["stated"][eps_check.name]["status"] == "refuted"
-
-
-def test_a_check_that_raises_is_never_confirmed(eps_check, monkeypatch):
-    def broken(model, **_):
-        raise RuntimeError("the check failed to run")
-    broken.checks = validate.norm_eps_dominance.checks
-    monkeypatch.setattr(validate, "norm_eps_dominance", broken)
-    with pytest.raises(RuntimeError, match="failed to run"):
-        _assessed(1e-12)
 
 
 def test_a_counterfactual_zero_mean_is_never_reported_declared():
@@ -744,12 +577,11 @@ def test_decided_only_families_are_not_assumptions_in_the_family_table():
     assert "unexercised" not in "".join(l for l in families.splitlines() if any(n in l for n in names))
 
 
-
 # ----- the shipped checked statement of a floored divisor's branch (`assumptions.floor_branch`) -----
 
 def _moving_norm_mlp(built: bool = True) -> Graph:
-    """`_norm_mlp` with a width^-1 multiplier before the norm: its moment moves along width, so its branch is stated;
-    ``built``: with its base build declared."""
+    """x -> W_in -> width^-1 multiplier -> norm -> W_out: the norm's moment moves along width, so its branch is
+    stated; ``built``: with its base build declared."""
     from tensor_engine import Mono
     g = Graph()
     d_in, n, d_out = (g.dim(name, base_size=size if built else None, **axes)
@@ -772,19 +604,134 @@ class _OffScale:
                 for op, found in self.shipped.executions(ops, seed).items()}
 
 
+def _assessed(scale: float = 1.0, built: bool = True) -> dict:
+    """`_moving_norm_mlp` assessed on its shipped model, its data scaled by ``scale``."""
+    d = derive_for(_moving_norm_mlp(built), ADAM)
+    shipped = validate.ShippedModel(d, ADAM)
+    return _assess(d, [parameterize(d, ADAM)], shipped if scale == 1.0 else _OffScale(shipped, scale))
+
+
 def test_the_branch_statement_counts_as_checked_only_where_its_check_confirms():
     """The branch the rules read is stated with its check (`validate.floor_branch`): checked on the model as built,
     refuted on data that puts every row below the floor (the derivation read it above), unmeasured without a base
     build; only the first is off the unchecked count."""
-    name = "floored divisor base branch"
+    confirmed, refuted = _assessed(), _assessed(1e-8)
+    assert confirmed["stated"][BRANCH]["rung"] == Rung.CHECKABLE.value
+    assert confirmed["stated"][BRANCH]["status"] == "checked"
+    assert refuted["stated"][BRANCH]["status"] == "refuted" and refuted["stated"][BRANCH]["refuted"] == ["norm"]
+    assert reach.unchecked(refuted) == reach.unchecked(confirmed) + 1
+    found = _assessed(built=False)["stated"][BRANCH]
+    assert found["status"] == "unmeasured" and "no base build" in found["unmeasured"]["norm"]
+    assert f"| {BRANCH} | refuted | norm | 1 |" in reach.report({"confirmed": confirmed, "refuted": refuted},
+                                                              golden_only=True)
+
+
+def test_a_grid_model_is_checked_at_its_declared_base_build():
+    """The grid declares each graph's base build (`derivation_grid.BASE_BUILDS`): a check runs there, and the norms
+    after attention, which its drawn ids' joint law decides, stay unmeasured, so the assumption unchecked."""
+    d, rules_list = derived("attnres", "adam")
+    run = validate.ShippedModel(d, OPTIMIZERS["adam"], *BASE_BUILDS["attnres"])
+    found = _assess(d, rules_list, run)["stated"][BRANCH]
+    assert found["status"] == "unmeasured" and found["unmeasured"] and not found["partial"]
+    assert all("joint law is not declared" in why for why in found["unmeasured"].values())
+
+
+class _SoftmaxNormMLP(nn.Module):
+    """x -> Linear -> softmax -> RMSNorm(eps) -> Linear: the norm's moment (~width^-2) moves along width."""
+    def __init__(self, width, eps):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.norm = nn.RMSNorm(width, eps=eps)
+        self.down = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.down(self.norm(torch.softmax(self.up(x), -1)))
+
+
+def _module(eps: float, inputs_are_data: bool = True) -> dict:
+    """`_SoftmaxNormMLP` of norm epsilon ``eps`` as a user's module, assessed by the tool."""
+    from tensor_engine import derive
+    from tensor_engine.frontend import trace
+
+    def build(width):
+        return _SoftmaxNormMLP(width, eps)
+
+    def example(model):
+        return (torch.randn(8, 16),)
+    traced = trace(build, example, (16, 32), {"x": "BF"})
+    d = derive(traced.graph)
+    rules = parameterize(d, ADAM)
+    return _assess(d, [rules], validate.UserModule(build, example, traced, d, rules, inputs_are_data=inputs_are_data))
+
+
+def _reported_unchecked(dump: dict, model: str) -> int:
+    """The unchecked cell of ``model``'s row in the report's models table."""
+    text = reach.report(dump, golden_only=True)
+    (row,) = [line for line in text[text.index("## Models"):].splitlines() if line.startswith(f"| {model} |")]
+    return int(row.split("|")[1 + 1 + reach.COLUMNS.index("unchecked")])
+
+
+def _availability(data: dict) -> dict:
+    """``data`` as a tool counting a check's existence (its rung) would: what the controls must tell apart."""
+    return {**data, "stated": {n: dict(a, status="checked" if a["rung"] == Rung.CHECKABLE.value else a["status"])
+                               for n, a in data["stated"].items()}}
+
+
+def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
+    """``control``'s branch check reads ``status``: unchecked in its report row and the totals, one more than the
+    confirmed model's per checkable assumption it confirms and the control does not (the branch one among them); a
+    tool counting availability would see none of the control's unconfirmed checkable ones."""
+    assert confirmed["stated"][BRANCH]["status"] == "checked" and control["stated"][BRANCH]["status"] == status
+    assert control["stated"][BRANCH]["rung"] == Rung.CHECKABLE.value
+    lost = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked"
+               and confirmed["stated"][name]["status"] == "checked" for name, a in control["stated"].items()
+               if name in confirmed["stated"])
+    # stated by one model alone: the control's backward readings that the confirmed model's base build certifies
+    # (`backward_scale`'s tall readout) less the confirmed model's product scale coefficient the control lacks
+    extra = (sum(a["status"] not in reach.DISCHARGED for name, a in control["stated"].items()
+                 if name not in confirmed["stated"])
+             - sum(a["status"] not in reach.DISCHARGED for name, a in confirmed["stated"].items()
+                   if name not in control["stated"]))
+    dump = {"control": control, "confirmed": confirmed}
+    assert _reported_unchecked(dump, "control") == reach.unchecked(control) == reach.unchecked(confirmed) + lost + extra
+    assert reach.headline(dump)["unchecked"] == 2 * reach.unchecked(confirmed) + lost + extra
+    unseen = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked" for a in control["stated"].values())
+    assert reach.unchecked(_availability(control)) == reach.unchecked(control) - unseen
+
+
+@pytest.mark.parametrize("path", ["shipped", "module"])
+def test_a_refuted_check_stays_unchecked_in_the_report_and_the_totals(path):
+    confirmed, refuted = ((_assessed(), _assessed(1e-8)) if path == "shipped" else (_module(1e-5), _module(1e-2)))
+    _assert_counted_unchecked(refuted, confirmed, "refuted")
+
+
+@pytest.mark.parametrize("path", ["shipped", "module"])
+def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
+    """No base build (shipped), or a synthetic example whose law decides the op (module): the check does not run."""
+    confirmed, unrun = ((_assessed(), _assessed(built=False)) if path == "shipped"
+                        else (_module(1e-5), _module(1e-5, inputs_are_data=False)))
+    # without base sizes the fans are unknown, so the tall readout W_out's backward is not certified: both readings stay stated
+    assert set(unrun["stated"]) - set(confirmed["stated"]) == (
+        {RANDOM_BACKWARD_INDEPENDENCE.name, TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name} if path == "shipped" else set())
+    _assert_counted_unchecked(unrun, confirmed, "unmeasured")
+
+
+def test_a_runs_verdict_cannot_be_edited_into_a_confirmation():
     d = derive_for(_moving_norm_mlp(), ADAM)
     rules_list = [parameterize(d, ADAM)]
-    shipped = validate.ShippedModel(d, ADAM)
-    confirmed = _assess(d, rules_list, shipped)
-    assert confirmed["stated"][name]["rung"] == Rung.CHECKABLE.value and confirmed["stated"][name]["status"] == "checked"
-    refuted = _assess(d, rules_list, _OffScale(shipped, 1e-8))
-    assert refuted["stated"][name]["status"] == "refuted" and refuted["stated"][name]["refuted"] == ["norm"]
-    assert reach.unchecked(refuted) == reach.unchecked(confirmed) + 1
-    unbuilt = derive_for(_moving_norm_mlp(built=False), ADAM)
-    found = _assess(unbuilt, [parameterize(unbuilt, ADAM)], validate.ShippedModel(unbuilt, ADAM))["stated"][name]
-    assert found["status"] == "unmeasured" and "no base build" in found["unmeasured"]["norm"]
+    run = reach.runs_on(d, rules_list, MODEL, _OffScale(validate.ShippedModel(d, ADAM), 1e-8))[BRANCH]
+    assert run.status == "refuted"
+    for edit in (lambda v: v.margins.__setitem__("norm", (5.0,)), lambda v: v.unmeasured.clear(),
+                 lambda v: v.partial.__setitem__("norm", "r")):
+        with pytest.raises((TypeError, AttributeError)):
+            edit(run.verdict)
+    assert reach.assess(d, rules_list, MODEL, {BRANCH: run})["stated"][BRANCH]["status"] == "refuted"
+
+
+def test_a_check_that_raises_is_never_confirmed(monkeypatch):
+    def broken(model, **_):
+        raise RuntimeError("the check failed to run")
+    broken.checks = validate.floor_branch.checks
+    monkeypatch.setattr(validate, "floor_branch", broken)
+    with pytest.raises(RuntimeError, match="failed to run"):
+        _assessed()

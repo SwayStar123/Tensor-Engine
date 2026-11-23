@@ -1747,18 +1747,18 @@ LOADED_TABLE_ENTRIES = Stated(
 # P402 1c, 2c), stated per op where a consumer reads that side (`primitives.base.floor_read`); the eps crossovers
 # (`solve._eps_crossovers`) place where the branch the rule reads ends.
 _FLOOR_OUTPUT = (
-    "each row is attenuated by A = m / D^2 <= min(1, m / eps), m its normalising second moment. The rule reads the "
-    "output on the branch E m selects at the base build: its eps-free scale above eps, (E m / eps)^1/2 of it at or "
-    "below. Each is an upper bound under every row law, attained iff E A is of the order min(1, E m / eps), which "
-    "E m does not give (m = N with probability 1/N: E m = 1, E A ~ 1/N). Read as attained: a share of rows bounded "
-    "below along the scaling axes keeps m at least a constant times E m")
+    "each row is attenuated by A = m / D^2 <= min(1, m / eps), m its normalising second moment. The rule reads it on "
+    "the branch E m selects at the base build: eps-free above eps, (E m / eps)^1/2 of that at or below. Each is an "
+    "upper bound under every row law, attained iff E A is of the order min(1, E m / eps), which E m does not give "
+    "(m = N with probability 1/N: E m = 1, E A ~ 1/N). Read as attained: a share of rows bounded below along the "
+    "scaling axes keeps m at least a constant times E m")
 _FLOOR_GRADIENT = (
     "the backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain; an input "
-    "change passes the same way. The rule reads the one factor 1 / D at E m, or at eps on the floor-bound branch "
-    "(E m at most eps at the base build). Under the rows' joint law of (u, m) that is neither a bound "
-    "(rows near zero: m = N^a Z^2 gives E 1/(m + eps) ~ N^(-a/2), not N^-a) nor given by a floor on most rows' output "
-    "(the cotangent may weight the others; two floored factors need E[s_q^2 s_k^2], not their marginals). Read as the "
-    "gradient's order: E[|u_perp|^2 / (m + eps)] is of the order E |u|^2 / (E m + eps)")
+    "change passes the same way. The rule reads the one factor 1 / D at E m, or at eps on the floor-bound branch. "
+    "Under the rows' joint law of (u, m) that is neither a bound (rows near zero: m = N^a Z^2 gives E 1/(m + eps) ~ "
+    "N^(-a/2), not N^-a) nor given by a floor on most rows' output (the cotangent may weight the others; two floored "
+    "factors need E[s_q^2 s_k^2], not their marginals). Read as the gradient's order: E[|u_perp|^2 / (m + eps)] is "
+    "of the order E |u|^2 / (E m + eps)")
 FLOOR_SIDES = ("output", "gradient")
 
 
@@ -1779,14 +1779,14 @@ def floor_attained(side: str, name: str) -> Stated:
 
 
 def floor_branch(name: str, bound: bool, bases: str) -> Stated:
-    """Which side of its floor op ``name``'s base moment is read on (`primitives.base.Primitive.floor_bound`), stated
-    where the two branches' exponents differ (`primitives.base.floor_read`); ``bases``: what it is read from."""
+    """The side of its floor ``name``'s base moment is read on (`Primitive.floor_bound`), stated where the branches'
+    exponents differ (`floor_read`); ``bases``: what it is read from."""
     side, branch = ("at most", "floor-bound") if bound else ("above", "eps-free")
     return Stated("floored divisor base branch",
-                  f"{name}: at the base build every row's normalising second moment is {side} its epsilon, so the "
-                  f"rules read the {branch} branch, whose exponents differ from the other's along the axes the moment "
-                  f"moves on. Read from {bases}, with the data's scale, the init constants and every other base "
-                  "constant the rules leave open at 1.", check="floor_branch")
+                  f"{name}: at the base build every row's normalising second moment is {side} its epsilon: the rules "
+                  f"read the {branch} branch, whose exponents differ from the other's along the axes the moment moves "
+                  f"on. Read from {bases}, with the data's scale, the init constants and every other base constant "
+                  "the rules leave open at 1.", check="floor_branch")
 
 
 # What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).
@@ -1794,9 +1794,8 @@ NORM_EPS_NEGLIGIBLE = Stated(
     "norm eps negligible",
     "on every row this reading uses, at init and in training, the normaliser's floor is negligible beside its "
     "normalising second moment m. An added epsilon passes the share rho = eps / (m + eps) of a rescaling of its input "
-    "(x . dF/dx = rho F(x), nonzero for every eps > 0); a clamp is degree 0 only on rows strictly above it. The "
-    "reading takes rho = 0: the output unchanged by the rescaling, the gradient along it zero (m >= eps would only "
-    "bound rho by 1/2).")
+    "(x . dF/dx = rho F(x)); a clamp is degree 0 only on rows strictly above it. The reading takes rho = 0: the "
+    "output unchanged by the rescaling, the gradient along it zero (m >= eps would only bound rho by 1/2).")
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",
