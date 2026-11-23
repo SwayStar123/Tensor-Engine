@@ -12,7 +12,7 @@ import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.General.Algebra
 
 open MeasureTheory ProbabilityTheory
-open scoped MatrixOrder
+open scoped MatrixOrder Matrix
 
 noncomputable section
 
@@ -415,10 +415,13 @@ private theorem row_instruction {n K t : ℕ} (q : Draw L (seeds L d) n) (i : Fi
     rw [hm]
     funext j l
     simp only [blk, NoRank.Initial.zeroExtend, Fin.snoc_castSucc, hs, dif_pos, weight, unpack]
-  simp only [eg_of_lt, Fin.append_right, IV.gvarsV, Fin.snoc_last, IV.inpV, IV.liftV,
-    physical_slot_scale L x h hs hm, one_mul, hw]
-  cases ht' : (P).tr t
-  all_goals simp only [ht', Bool.false_eq_true, if_false, if_pos rfl]
+  have hin : IV.inpV (P).scale (IV.liftV (P).φ) IV.zeroV q.1
+      (IV.gvarsV (P).mat (P).tr (P).scale (IV.liftV (P).φ) IV.zeroV n q.1 t
+        (NoRank.Initial.zeroExtend q.2)) = fun j => (P).φ t ((P).row t q j) := by
+    funext j
+    exact (congrArg (· * (P).φ t ((P).row t q j)) (physical_slot_scale L x h hs hm)).trans
+      (one_mul _)
+  simp only [eg_of_lt, Fin.append_right, IV.gvarsV, Fin.snoc_last, hw, hin]
 
 theorem trace_execution {n : ℕ} (q : Draw L (seeds L d) n) (s : ℕ) (hs : s ≤ L)
     (a : Fin b) (i : Fin n) :
@@ -442,8 +445,8 @@ theorem trace_execution {n : ℕ} (q : Draw L (seeds L d) n) (s : ℕ) (hs : s �
           have := l.isLt
           unfold seeds
           omega⟩
-      simp only [preRead, hbias 0 (Nat.zero_le L), if_pos rfl, pre, Pi.add_apply, Training.hinit,
-        Training.hid, Ops.linear_apply, hu]
+      simp only [preRead, hbias 0 (Nat.zero_le L), pre, Pi.add_apply, Training.hinit,
+        Training.hid, Ops.linear_apply, hu, ↓reduceIte]
       ring
     | succ j ih =>
       intro hj k hk i
@@ -457,8 +460,8 @@ theorem trace_execution {n : ℕ} (q : Draw L (seeds L d) n) (s : ℕ) (hs : s �
           φ (pre φ (unpack L q) (x a) j l) :=
         congrArg φ (ih hlt.le (j * b + a.val) (by omega) l)
       simp only [preRead, hbias (j + 1) hj, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel,
-        pre, Pi.add_apply, Nat.add_assoc]
-      rw [row_instruction L x h q i ht hlt hm, htr, if_neg Bool.false_ne_true, hg]
+        pre, Pi.add_apply]
+      rw [Nat.add_assoc (seeds L d) (j * b) a.val, row_instruction L x h q i ht hlt hm, htr, if_neg Bool.false_ne_true, hg]
       simp only [hin, add_comm]
   have hr (r : ℕ) : r ≤ L → ∀ k, L * b + r * b ≤ k → ∀ i : Fin n,
       adjointRead L x Dφ (L - r) a ((P).row k q i) = delta φ Dφ (unpack L q) (x a) r i := by
@@ -468,7 +471,7 @@ theorem trace_execution {n : ℕ} (q : Draw L (seeds L d) n) (s : ℕ) (hs : s �
       have hp := hf L le_rfl k (by omega) i
       have hv : eg ((P).row k q i) (d + L + 1) = reader (unpack L q) i :=
         row_seed L x h q i (Fin.last (d + L + 1))
-      simp only [Nat.sub_zero, adjointRead, hp, upstreamRead, if_pos rfl, hv, delta, mul_comm]
+      simp only [Nat.sub_zero, adjointRead, hp, upstreamRead, ↓reduceIte, hv, delta, mul_comm]
     | succ r ih =>
       intro hrL k hk i
       have hp := hf (L - (r + 1)) (by omega) k
@@ -481,10 +484,10 @@ theorem trace_execution {n : ℕ} (q : Draw L (seeds L d) n) (s : ℕ) (hs : s �
         omega
       have hin (l : Fin n) : adjointRead L x Dφ (L - r) a ((P).row (L * b + r * b + a.val) q l) =
           delta φ Dφ (unpack L q) (x a) r l := ih hlt.le (L * b + r * b + a.val) (by omega) l
-      simp only [adjointRead, hp, upstreamRead, show L - (r + 1) ≠ L by omega, if_neg,
-        show L - 1 - (L - (r + 1)) = r by omega, delta, Nat.add_assoc]
-      rw [← Nat.add_assoc (L * b) (r * b), row_instruction L x h q i ht (by omega) hm,
-        htr, if_pos rfl, hg]
+      simp only [adjointRead, hp, upstreamRead, show L - (r + 1) ≠ L by omega, ↓reduceIte,
+        show L - 1 - (L - (r + 1)) = r by omega, delta]
+      rw [show seeds L d + L * b + r * b + a.val = seeds L d + (L * b + r * b + a.val) by omega,
+        row_instruction L x h q i ht (by omega) hm, htr, if_pos rfl, hg]
       simp only [hin]
   exact ⟨hf s hs k₀ (le_trans (Nat.mul_le_mul_right b hs) (by omega)) i,
     by simpa only [show L - (L - s) = s by omega] using
@@ -527,9 +530,13 @@ private theorem cholesky_pairs (K : ℕ) : K ≤ N → ∀ c e : Fin K,
   obtain ⟨hm, h₂⟩ := (P).encoded_moments hg
   have hinput (K t : ℕ) : Measurable (inputAt K t) := by
     by_cases ht : t ≤ K
-    · simp only [inp, dif_pos ht]
+    · have e : inputAt K t =
+          fun u => (P).encScale t * (P).encGate t fun i => u (Fin.castLE ht i) :=
+        funext fun u => dif_pos ht
+      rw [e]
       exact ((hm t).comp (measurable_pi_iff.2 fun i => measurable_pi_apply (Fin.castLE ht i))).const_mul _
-    · simp only [inp, dif_neg ht]
+    · have e : inputAt K t = fun _ => 0 := funext fun u => dif_neg ht
+      rw [e]
       exact measurable_const
   induction K with
   | zero =>
@@ -545,7 +552,10 @@ private theorem cholesky_pairs (K : ℕ) : K ≤ N → ∀ c e : Fin K,
         fun z => funext (mv_limStage_castSucc χ (P).encScale (P).encGate K z)
       simp only [inp_init _ _ hr, inp_init _ _ ht, hi]
       have hf := (((hinput K r).mul (hinput K t)).comp (continuous_mv (chol K)).measurable)
-      rw [← integral_map (measurable_init K).aemeasurable hf.aestronglyMeasurable, stdPi_map_init]
+      have hmap := integral_map (μ := stdPi (K + 1)) (measurable_init K).aemeasurable
+        hf.aestronglyMeasurable
+      rw [stdPi_map_init] at hmap
+      exact hmap.symm
     have hlast (t : Fin (K + 1)) :
         (∫ z, mv (chol (K + 1)) z (Fin.last K) * mv (chol (K + 1)) z t ∂stdPi (K + 1)) =
         if χ K = χ t then
@@ -558,18 +568,23 @@ private theorem cholesky_pairs (K : ℕ) : K ≤ N → ∀ c e : Fin K,
       simp only [choleskyLaw, Programs.Measurable.popGram] at he
       have hp := (measurable_pi_apply (Fin.last K) : Measurable (fun u : Fin (K + 1) → ℝ => u (Fin.last K))).mul
         (measurable_pi_apply t)
-      rw [integral_map (continuous_mv (chol (K + 1))).measurable.aemeasurable hp.aestronglyMeasurable] at he
-      rw [he, hgram le_rfl ht,
-        integral_map (continuous_mv (chol K)).measurable.aemeasurable
-          ((hinput K K).mul (hinput K t)).aestronglyMeasurable]
+      have hmap := integral_map (μ := stdPi (K + 1)) (continuous_mv (chol (K + 1))).measurable.aemeasurable
+        hp.aestronglyMeasurable
+      have hmap2 := integral_map (μ := stdPi K) (continuous_mv (chol K)).measurable.aemeasurable
+        ((hinput K K).mul (hinput K t)).aestronglyMeasurable
+      refine hmap.symm.trans (he.trans ?_)
+      rw [hgram le_rfl ht]
+      exact congrArg (fun v => if χ K = χ t then v else 0) hmap2
     refine Fin.lastCases (hlast e) (fun c => ?_) c
     refine Fin.lastCases ?_ (fun e => ?_) e
     · simpa only [Fin.val_last, mul_comm, eq_comm] using hlast c.castSucc
     · simp only [mv_limStage_castSucc, Fin.val_castSucc]
       have hf := ((measurable_pi_apply c).mul (measurable_pi_apply e)).comp (continuous_mv (chol K)).measurable
-      rw [← integral_map (measurable_init K).aemeasurable hf.aestronglyMeasurable, stdPi_map_init,
-        hgram c.isLt.le e.isLt.le]
-      exact ih (by omega) c e
+      have hmap := integral_map (μ := stdPi (K + 1)) (measurable_init K).aemeasurable
+        hf.aestronglyMeasurable
+      rw [stdPi_map_init] at hmap
+      rw [hgram c.isLt.le e.isLt.le]
+      exact hmap.symm.trans (ih (by omega) c e)
 
 /-- Each seed is an independent centred Gaussian coordinate of variance one. -/
 private theorem seed_pair (c e : Fin (seeds L d)) :
@@ -589,8 +604,8 @@ private theorem seed_pair (c e : Fin (seeds L d)) :
       rfl
   have hi (j : Fin (seeds L d)) (u : Fin N → ℝ) : inputAt N j u = 1 := by
     have hj : j.val < seeds L d := j.isLt
-    simp only [inp, dif_pos (show j.val ≤ N by omega), IV.encSig, hj, if_pos,
-      IV.encPhiP, not_le.mpr hj, if_neg, mul_one]
+    simp only [inp, dif_pos (show j.val ≤ N by omega), IV.encSig, hj, ↓reduceIte,
+      IV.encPhiP, not_le.mpr hj, mul_one]
   rw [gaussianRow_eq]
   change (∫ z, eg (mv (chol N) z) (Fin.castAdd k₀ c : Fin N) *
     eg (mv (chol N) z) (Fin.castAdd k₀ e : Fin N) ∂stdPi N) = _
@@ -604,6 +619,7 @@ private theorem seed_slot_pair (c : Fin (seeds L d)) {t : ℕ} (ht : t < k₀) :
   have hne : χ c ≠ χ (seeds L d + t) := by
     intro he
     have hm := ((cls_eq_iff _ _).mp he).1
+    simp only [RowProgram.encMat] at hm
     rw [IV.encMat_lt _ c.isLt, IV.encMat_ge _ (Nat.le_add_right _ _), Nat.add_sub_cancel_left] at hm
     have hv := congrArg Fin.val hm
     simp only [Fin.val_natAdd, Fin.val_castAdd] at hv
@@ -613,7 +629,8 @@ private theorem seed_slot_pair (c : Fin (seeds L d)) {t : ℕ} (ht : t < k₀) :
   change (∫ z, eg (mv (chol N) z) (Fin.castAdd k₀ c : Fin N) *
     eg (mv (chol N) z) (Fin.natAdd (seeds L d) ⟨t, ht⟩ : Fin N) ∂stdPi N) = _
   simp only [eg_of_lt]
-  rw [cholesky_pairs L x h N le_rfl, if_neg hne]
+  rw [cholesky_pairs L x h N le_rfl]
+  simp only [Fin.val_castAdd, Fin.val_natAdd, Fin.val_mk, hne, ↓reduceIte]
 
 /-- Different orientations are orthogonal in the Gaussian row. -/
 private theorem opposite_slot_pair {t u : ℕ} (ht : t < k₀) (hu : u < k₀) (htr : (P).tr t ≠ (P).tr u) :
@@ -621,6 +638,7 @@ private theorem opposite_slot_pair {t u : ℕ} (ht : t < k₀) (hu : u < k₀) (
   have hne : χ (seeds L d + t) ≠ χ (seeds L d + u) := by
     intro he
     have hh := ((cls_eq_iff _ _).mp he).2
+    simp only [RowProgram.encTr] at hh
     rw [IV.encTr_ge _ (Nat.le_add_right _ _), IV.encTr_ge _ (Nat.le_add_right _ _),
       Nat.add_sub_cancel_left, Nat.add_sub_cancel_left] at hh
     exact htr hh
@@ -628,17 +646,20 @@ private theorem opposite_slot_pair {t u : ℕ} (ht : t < k₀) (hu : u < k₀) (
   change (∫ z, eg (mv (chol N) z) (Fin.natAdd (seeds L d) ⟨t, ht⟩ : Fin N) *
     eg (mv (chol N) z) (Fin.natAdd (seeds L d) ⟨u, hu⟩ : Fin N) ∂stdPi N) = _
   simp only [eg_of_lt]
-  rw [cholesky_pairs L x h N le_rfl, if_neg hne]
+  rw [cholesky_pairs L x h N le_rfl]
+  simp only [Fin.val_castAdd, Fin.val_natAdd, Fin.val_mk, hne, ↓reduceIte]
 
 /-- A physical slot reads the same gate in the encoded trace. -/
 private theorem encoded_slot_input {t s : ℕ} (ht : t < k₀) (hs : s < L)
     (hm : (P).mat t = Fin.castSucc ⟨s, hs⟩) (u : Fin N → ℝ) :
     inputAt N (seeds L d + t) u = (P).φ t (fun c => eg u c) := by
   have hle : seeds L d + t ≤ N := by omega
-  rw [inp, dif_pos hle, IV.encSig_add, physical_slot_scale L x h hs hm, one_mul]
-  change IV.encPhiP 0 (CFC.sqrt (1 : Matrix (Fin (seeds L d)) (Fin (seeds L d)) ℝ))
-    (P).φ (seeds L d + t) (fun c => u (Fin.castLE hle c)) = _
-  rw [CFC.sqrt_one, IV.encPhiP_add, decode_identity]
+  rw [inp, dif_pos hle]
+  change IV.encSig (P).scale (seeds L d) (seeds L d + t) *
+    IV.encPhiP 0 (CFC.sqrt (1 : Matrix (Fin (seeds L d)) (Fin (seeds L d)) ℝ))
+      (P).φ (seeds L d + t) (fun c => u (Fin.castLE hle c)) = _
+  rw [IV.encSig_add, physical_slot_scale L x h hs hm, one_mul, CFC.sqrt_one, IV.encPhiP_add,
+    decode_identity]
   apply congrArg ((P).φ t)
   funext c
   exact (eg_of_lt u (Fin.castLE hle c)).symm
@@ -650,15 +671,18 @@ private theorem same_slot_pair {t u : ℕ} (ht : t < k₀) (hu : u < k₀)
       ∫ z, inputAt N (seeds L d + t) (Z z) * inputAt N (seeds L d + u) (Z z) ∂stdPi N := by
   have hc : χ (seeds L d + t) = χ (seeds L d + u) := by
     refine (cls_eq_iff _ _).2 ⟨?_, ?_⟩
-    · rw [IV.encMat_ge _ (Nat.le_add_right _ _), IV.encMat_ge _ (Nat.le_add_right _ _),
+    · simp only [RowProgram.encMat]
+      rw [IV.encMat_ge _ (Nat.le_add_right _ _), IV.encMat_ge _ (Nat.le_add_right _ _),
         Nat.add_sub_cancel_left, Nat.add_sub_cancel_left, hm]
-    · rw [IV.encTr_ge _ (Nat.le_add_right _ _), IV.encTr_ge _ (Nat.le_add_right _ _),
+    · simp only [RowProgram.encTr]
+      rw [IV.encTr_ge _ (Nat.le_add_right _ _), IV.encTr_ge _ (Nat.le_add_right _ _),
         Nat.add_sub_cancel_left, Nat.add_sub_cancel_left, htr]
   rw [gaussianRow_eq]
   change (∫ z, eg (mv (chol N) z) (Fin.natAdd (seeds L d) ⟨t, ht⟩ : Fin N) *
     eg (mv (chol N) z) (Fin.natAdd (seeds L d) ⟨u, hu⟩ : Fin N) ∂stdPi N) = _
   simp only [eg_of_lt]
-  rw [cholesky_pairs L x h N le_rfl, if_pos hc]
+  rw [cholesky_pairs L x h N le_rfl]
+  simp only [Fin.val_natAdd, Fin.val_mk, hc, ↓reduceIte]
 
 /-- A read within the prefix is unchanged by restricting the row. -/
 private theorem eg_prefix {p q c : ℕ} (u : Fin q → ℝ) (hc : c < p) :
@@ -680,11 +704,11 @@ private theorem preceding_slot {s k : ℕ} (hs : s ≠ 0) (hk : s * b ≤ k) (a 
 private theorem pre_prefix {s k K : ℕ} (hs : s ≤ L) (hk : s * b ≤ k) (a : Fin b)
     (u : Fin (seeds L d + K) → ℝ) :
     preRead L x s a (fun c : Fin (seeds L d + k) => eg u c) = preRead L x s a u := by
-  have he : (fun i : Fin d => eg (fun c : Fin (seeds L d + k) => eg u c) i) =
-      fun i => eg u i := funext fun i => eg_prefix u (by
-        have := i.isLt
-        unfold seeds
-        omega)
+  have he (i : Fin d) : eg (fun c : Fin (seeds L d + k) => eg u c) i = eg u i :=
+    eg_prefix u (by
+      have := i.isLt
+      unfold seeds
+      omega)
   have hb : d + s < seeds L d + k := by
     unfold seeds
     omega
@@ -718,10 +742,11 @@ private theorem forward_slot_pair (s : ℕ) (hs : s < L) (i j : Fin b) :
   obtain ⟨hj, hmj, htj, hgj⟩ := forward_slot L x h s hs j
   have hi' : s * b + i.val < k₀ := by omega
   have hj' : s * b + j.val < k₀ := by omega
-  simp only [Nat.add_assoc]
-  rw [same_slot_pair L x h hi' hj' (hmi.trans hmj.symm) (hti.trans htj.symm)]
+  rw [Nat.add_assoc (seeds L d) (s * b) i.val, Nat.add_assoc (seeds L d) (s * b) j.val,
+    same_slot_pair L x h hi' hj' (hmi.trans hmj.symm) (hti.trans htj.symm)]
   unfold RowProgram.meanTest
   refine integral_congr_ae (Filter.Eventually.of_forall fun z => ?_)
+  beta_reduce
   rw [encoded_slot_input L x h hi' hs hmi, encoded_slot_input L x h hj' hs hmj, hgi, hgj]
   simp only [activationRead, pre_prefix L x hs.le (Nat.le_add_right (s * b) i.val),
     pre_prefix L x hs.le (Nat.le_add_right (s * b) j.val)]
@@ -737,6 +762,7 @@ private theorem reverse_slot_pair (r : ℕ) (hr : r < L) (i j : Fin b) :
   rw [same_slot_pair L x h hi hj (hmi.trans hmj.symm) (hti.trans htj.symm)]
   unfold RowProgram.meanTest
   refine integral_congr_ae (Filter.Eventually.of_forall fun z => ?_)
+  beta_reduce
   rw [encoded_slot_input L x h hi hs hmi, encoded_slot_input L x h hj hs hmj, hgi, hgj]
   have he : L - (L - r) = r := by omega
   rw [adjoint_prefix L x (k := L * b + r * b + i.val) (show L - r ≤ L by omega)
@@ -755,8 +781,10 @@ private theorem register_mul_integrable (c e : ℕ) :
   by_cases hc : c < N
   · by_cases he : e < N
     · simpa only [eg, dif_pos hc, dif_pos he] using IV.integrable_mv_mul (chol N) ⟨c, hc⟩ ⟨e, he⟩
-    · simp only [eg, dif_neg he, mul_zero, integrable_zero]
-  · simp only [eg, dif_neg hc, zero_mul, integrable_zero]
+    · simp only [eg, dif_neg he, mul_zero]
+      exact integrable_zero _ _ _
+  · simp only [eg, dif_neg hc, zero_mul]
+    exact integrable_zero _ _ _
 
 /-- The initial preactivation reads the fixed-dimensional embedding and its bias. -/
 private theorem pre_zero_sum {k : ℕ} (a : Fin b) (u : Fin (seeds L d + k) → ℝ) :
@@ -826,7 +854,7 @@ private theorem pre_zero_pair (i j : Fin b) :
   have hseed (l m : Fin (d + 1)) :
       (∫ z, eg (Z z) l * eg (Z z) m ∂stdPi N) = if l = m then 1 else 0 := by
     have hc : c l = c m ↔ l = m :=
-      ⟨fun e => Fin.ext (congrArg Fin.val e), congrArg c⟩
+      ⟨fun e => Fin.ext (congrArg (Fin.val (n := seeds L d)) e), congrArg c⟩
     simpa only [hc] using seed_pair L x h (c l) (c m)
   simp only [pre_zero_sum]
   rw [IV.integral_sum_mul_sum (w i) (w j) (fun l z => eg (Z z) l) (fun m z => eg (Z z) m)
@@ -851,9 +879,9 @@ private theorem pre_succ_pair (s : ℕ) (hs : s < L) (i j : Fin b) :
     omega⟩
   let p (a : Fin b) := seeds L d + s * b + a.val
   let R (q : ℕ) (z : Fin N → ℝ) := eg (Z z) q
-  have hic := register_mul_integrable L x h
-  have hbb : (∫ z, R c z * R c z ∂stdPi N) = 1 := by
-    simpa only [if_pos rfl] using seed_pair L x h c c
+  have hic (c e : ℕ) : Integrable (fun z => R c z * R e z) (stdPi N) :=
+    register_mul_integrable L x h c e
+  have hbb : (∫ z, R c z * R c z ∂stdPi N) = 1 := (seed_pair L x h c c).trans (if_pos rfl)
   have hbf (a : Fin b) : (∫ z, R c z * R (p a) z ∂stdPi N) = 0 := by
     have ht : s * b + a.val < L * b := (forward_slot L x h s hs a).1
     simpa only [p, R, Nat.add_assoc] using seed_slot_pair L x h c (t := s * b + a.val) (by omega)
@@ -863,9 +891,15 @@ private theorem pre_succ_pair (s : ℕ) (hs : s < L) (i j : Fin b) :
   change (∫ z, (R c z + R (p i) z) * (R c z + R (p j) z) ∂stdPi N) = _
   simp only [add_mul]
   simp only [mul_add]
-  rw [integral_add ((hic c c).add (hic c (p j))) ((hic (p i) c).add (hic (p i) (p j))),
-    integral_add (hic c c) (hic c (p j)), integral_add (hic (p i) c) (hic (p i) (p j)),
-    hbb, hbf, hfb, forward_slot_pair L x h s hs i j]
+  have hff : (∫ z, R (p i) z * R (p j) z ∂stdPi N) =
+      (P).meanTest (k := k₀) (fun u => activationRead L x φ s i u * activationRead L x φ s j u) :=
+    forward_slot_pair L x h s hs i j
+  have h1 : Integrable (fun z => R c z * R c z + R c z * R (p j) z) (stdPi N) :=
+    (hic c c).add (hic c (p j))
+  have h2 : Integrable (fun z => R (p i) z * R c z + R (p i) z * R (p j) z) (stdPi N) :=
+    (hic (p i) c).add (hic (p i) (p j))
+  rw [integral_add h1 h2, integral_add (hic c c) (hic c (p j)),
+    integral_add (hic (p i) c) (hic (p i) (p j)), hbb, hbf, hfb, hff]
   ring
 
 /-- A measurable test of the preactivations depends only on their Gaussian covariance. -/
@@ -925,7 +959,7 @@ private theorem upstream_read_matrix (s : ℕ) : ∃ B : Matrix (Fin b) (Fin N) 
 
 /-- The forward preactivations and the incoming adjoints use orthogonal Gaussian classes. -/
 private theorem pre_upstream_independent (s : ℕ) (hs : s ≤ L) :
-    IndepFun (fun z a => preRead L x s a (Z z)) (fun z a => upstreamRead L s a (Z z)) (stdPi N) := by
+    IndepFun (fun z (a : Fin b) => preRead L x s a (Z z)) (fun z (a : Fin b) => upstreamRead L s a (Z z)) (stdPi N) := by
   let c (a : Fin b) := if s = L then d + L + 1 else seeds L d + L * b + (L - 1 - s) * b + a.val
   let v : Fin (seeds L d) := Fin.last (d + L + 1)
   have hread (j : Fin b) (z : Fin N → ℝ) : upstreamRead L s j (Z z) = eg (Z z) (c j) := by
@@ -940,18 +974,31 @@ private theorem pre_upstream_independent (s : ℕ) (hs : s ≤ L) :
         have hv := congrArg Fin.val hkv
         change k.val = d + L + 1 at hv
         omega
-      simpa only [c, if_pos he, if_neg hn] using seed_pair L x h k v
+      have hcj : c j = d + L + 1 := if_pos he
+      rw [hcj]
+      exact (seed_pair L x h k v).trans (if_neg hn)
     · have ht := (reverse_slot L x h (L - 1 - s) (by omega) j).2.1
-      simpa only [c, if_neg he, Nat.add_assoc] using seed_slot_pair L x h k ht
+      have hcj : c j = seeds L d + (L * b + (L - 1 - s) * b + j.val) := by
+        simp only [c, if_neg he]
+        omega
+      rw [hcj]
+      exact seed_slot_pair L x h k ht
   have hslot {t : ℕ} (ht : t < k₀) (hf : (P).tr t = false) (j : Fin b) :
       (∫ z, eg (Z z) (seeds L d + t) * eg (Z z) (c j) ∂stdPi N) = 0 := by
     by_cases he : s = L
-    · simpa only [c, if_pos he, mul_comm] using seed_slot_pair L x h v ht
+    · have hcj : c j = d + L + 1 := if_pos he
+      rw [hcj]
+      exact Eq.trans (integral_congr_ae (Filter.Eventually.of_forall fun z => mul_comm _ _))
+        (seed_slot_pair L x h v ht)
     · obtain ⟨_, hu, _, hr, _⟩ := reverse_slot L x h (L - 1 - s) (by omega) j
       have hn : (P).tr t ≠ (P).tr (L * b + (L - 1 - s) * b + j.val) := by
         rw [hf, hr]
         exact Bool.false_ne_true
-      simpa only [c, if_neg he, Nat.add_assoc] using opposite_slot_pair L x h ht hu hn
+      have hcj : c j = seeds L d + (L * b + (L - 1 - s) * b + j.val) := by
+        simp only [c, if_neg he]
+        omega
+      rw [hcj]
+      exact opposite_slot_pair L x h ht hu hn
   have hcross (i j : Fin b) :
       (∫ z, preRead L x s i (Z z) * upstreamRead L s j (Z z) ∂stdPi N) = 0 := by
     simp only [hread]
@@ -981,10 +1028,17 @@ private theorem pre_upstream_independent (s : ℕ) (hs : s ≤ L) :
       have hk : k.val < d + L + 1 := by
         change d + (s + 1) < d + L + 1
         omega
-      simp only [preRead, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel, add_mul, Nat.add_assoc]
-      rw [integral_add (register_mul_integrable L x h k (c j))
-        (register_mul_integrable L x h (seeds L d + (s * b + i.val)) (c j)),
-        hseed k hk j, hslot htk ht' j, add_zero]
+      simp only [preRead, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel, add_mul]
+      have e1 : Integrable (fun z => eg (Z z) (d + (s + 1)) * eg (Z z) (c j)) (stdPi N) :=
+        register_mul_integrable L x h _ _
+      have e2 : Integrable (fun z => eg (Z z) (seeds L d + s * b + i.val) * eg (Z z) (c j))
+          (stdPi N) :=
+        register_mul_integrable L x h _ _
+      have h1 : (∫ z, eg (Z z) (d + (s + 1)) * eg (Z z) (c j) ∂stdPi N) = 0 := hseed k hk j
+      have h2 : (∫ z, eg (Z z) (seeds L d + s * b + i.val) * eg (Z z) (c j) ∂stdPi N) = 0 := by
+        rw [Nat.add_assoc (seeds L d) (s * b) i.val]
+        exact hslot htk ht' j
+      rw [integral_add e1 e2, h1, h2, add_zero]
   obtain ⟨A, hA⟩ := pre_read_matrix L x h s
   obtain ⟨B, hB⟩ := upstream_read_matrix L x h s
   have hA' : (fun z a => preRead L x s a (Z z)) = (A.mulVecLin : (Fin N → ℝ) → Fin b → ℝ) := funext hA
@@ -996,7 +1050,7 @@ private theorem pre_upstream_independent (s : ℕ) (hs : s ≤ L) :
   have hj (z : Fin N → ℝ) : (B *ᵥ z) j = upstreamRead L s j (Z z) := congrFun (hB z).symm j
   have hm := mulVec_pair_moment L A B i j
   simp only [hi, hj, hcross, Matrix.mul_apply, Matrix.transpose_apply] at hm
-  simpa only [coefOf, Matrix.mulVecLin_apply, Matrix.mulVec_single_one, Matrix.col] using hm.symm
+  simpa only [coefOf, Matrix.mulVecLin_apply, Matrix.mulVec_single_one, Matrix.col, Matrix.transpose_apply] using hm.symm
 
 /-- Independence factors the derivative pairing from the incoming adjoint pairing. -/
 private theorem adjoint_pair_factor (s : ℕ) (hs : s ≤ L) (i j : Fin b) :
@@ -1012,7 +1066,7 @@ private theorem adjoint_pair_factor (s : ℕ) (hs : s ≤ L) (i j : Fin b) :
   have hmA : Measurable (fun z a => preRead L x s a (Z z)) := by
     rw [funext hA]
     exact Blocks.measurable_mulVec A
-  have hmB : Measurable (fun z a => upstreamRead L s a (Z z)) := by
+  have hmB : Measurable (fun z (a : Fin b) => upstreamRead L s a (Z z)) := by
     rw [funext hB]
     exact Blocks.measurable_mulVec B
   have he := ((pre_upstream_independent L x h s hs).comp hf hg).integral_fun_mul_eq_mul_integral
@@ -1024,7 +1078,9 @@ private theorem adjoint_pair_factor (s : ℕ) (hs : s ≤ L) (i j : Fin b) :
     funext z
     simp only [f, g, adjointRead]
     ring
-  rw [hfun, he, hpre]
+  rw [hfun]
+  refine he.trans ?_
+  exact congrArg₂ (· * ·) hpre rfl
 
 /-- Independent forward and reverse Gaussian classes factor each derivative pairing [M:247-258,F:179-189]. -/
 theorem backward_pair_mean (s : ℕ) (hs : s ≤ L) (i j : Fin b) :
@@ -1039,9 +1095,12 @@ theorem backward_pair_mean (s : ℕ) (hs : s ≤ L) (i j : Fin b) :
       intro _
       let v : Fin (seeds L d) := Fin.last (d + L + 1)
       have hread : (∫ z, upstreamRead L L i (Z z) * upstreamRead L L j (Z z) ∂stdPi N) = 1 := by
-        simpa only [upstreamRead, if_pos rfl] using seed_pair L x h v v
+        have hu (a : Fin b) (z : Fin N → ℝ) : upstreamRead L L a (Z z) = eg (Z z) (v : ℕ) :=
+          if_pos rfl
+        simp only [hu]
+        exact (seed_pair L x h v v).trans (if_pos rfl)
       rw [Nat.sub_zero, adjoint_pair_factor L x h L le_rfl i j, hread, mul_one]
-      simp only [backwardCov, Fin.prod_univ_one, Fin.val_zero, Nat.sub_zero]
+      simp only [backwardCov, Fin.prod_univ_succ, Fin.prod_univ_zero, mul_one, Fin.val_zero, Nat.sub_zero]
     | succ r ih =>
       intro hr
       have hread : (∫ z, upstreamRead L (L - (r + 1)) i (Z z) * upstreamRead L (L - (r + 1)) j (Z z)
@@ -1073,7 +1132,7 @@ private lemma quadratic_bias_gradient {n : ℕ} (w : Param 0 1 n → ℝ) (i : F
   have hD := hsum.const_mul ((Real.sqrt n)⁻¹)
   rw [gradient, hout, hD.fderiv]
   have hread (j : Fin n) :
-      (Pi.single (.inr (.inr (.inl (0, i))) : Param 0 1 n) (1 : ℝ)) (.inr (.inr (.inr j))) = 0 := by
+      (Pi.single (.inr (.inr (.inl (0, i))) : Param 0 1 n) (1 : ℝ) : Param 0 1 n → ℝ) (.inr (.inr (.inr j))) = 0 := by
     simp [Pi.single_apply]
   simp only [smul_apply, sum_apply,
     ContinuousLinearMap.add_apply, smul_eq_mul, R, B, ContinuousLinearMap.proj_apply, hread, mul_zero, add_zero]
@@ -1115,8 +1174,8 @@ private lemma quadratic_bias_rate :
   have h8 (j : Fin 2) : Integrable (fun u : Fin 2 → ℝ => u j ^ 8) (stdPi 2) := by
     have hj := (memLp_id_gaussianReal (μ := 0) (v := 1) 8).comp_measurePreserving
       (measurePreserving_eval (fun _ : Fin 2 => gaussianReal 0 1) j)
-    simpa only [Real.norm_eq_abs, Even.pow_abs (by decide : Even 8)] using
-      hj.integrable_norm_pow (by norm_num : (8 : ℕ) ≠ 0)
+    simpa only [stdPi, Function.comp_apply, id_eq, Function.eval, Real.norm_eq_abs,
+      Even.pow_abs (by decide : Even 8)] using hj.integrable_norm_pow (by norm_num : (8 : ℕ) ≠ 0)
   have hF4 : MemLp F 4 (stdPi 2) := by
     refine (memLp_norm_rpow_iff (q := 4) hF.aestronglyMeasurable (by simp) (by simp)).1 ?_
     rw [ENNReal.div_self (by simp) (by simp), memLp_one_iff_integrable]
@@ -1143,13 +1202,14 @@ private lemma quadratic_bias_rate :
       (fun n (u : Fin n → Fin 2 → ℝ) => (∑ i, F (u i)) / n) 4 := by
     intro ε hε
     obtain ⟨C, -, hC⟩ := Rate.lln_pi_fourth_le (stdPi 2) hF4 hε
-    exact Rate.rateIdeal_invSqRate.ofReal_inv_sq (fun _ => prob_le_one) (by simpa only [hmean] using hC)
+    simp only [hmean] at hC
+    exact Rate.rateIdeal_invSqRate.ofReal_inv_sq (fun _ => prob_le_one) fun n hn => hC n hn
   refine Rate.CvI.congr ?_ (Rate.CvI.transport Rate.rateIdeal_invSqRate hm hlaw hLLN)
   intro n w
   rw [Finset.sum_div]
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [quadratic_bias_gradient, div_pow, Real.sq_sqrt (Nat.cast_nonneg n)]
-  simp only [F, rows, slot, if_pos rfl, if_neg (by decide : (1 : Fin 2) ≠ 0), reader]
+  simp only [F, rows, slot, ↓reduceIte, if_neg (by decide : (1 : Fin 2) ≠ 0), reader]
   congr 1 <;> ring
 
 /- TP2 eq:MLPGradKernelRec [M:254-257], verbatim from maintext.tex:
@@ -1178,6 +1238,7 @@ theorem quadratic_gate_covariance_index :
       CLT.gaussMean (fun u : Fin 1 → ℝ => f (u 0)) (fun _ _ => (v : ℝ)) = Limits.gaussAvg f v := by
     let S : Matrix (Fin 1) (Fin 1) ℝ := fun _ _ => (v : ℝ)
     have hV : S.PosSemidef := CLT.posSemidef_fin_one.2 (show (0 : ℝ) ≤ v by positivity)
+    unfold CLT.gaussMean Limits.gaussAvg
     simpa only [S, Real.toNNReal_coe] using CLT.integral_eval_multivariateGaussian hV hf
   have hderiv (v : NNReal) :
       CLT.gaussMean (fun u : Fin 1 → ℝ => (2 * u 0) ^ 2) (fun _ _ => (v : ℝ)) = 4 * (v : ℝ) := by

@@ -43,8 +43,8 @@ private theorem pre_measurable {n : ℕ} (ξ : Fin d → ℝ) (s : ℕ) (a : Fin
   induction s generalizing a with
   | zero =>
     simp only [pre, Training.hid, Pi.add_apply, Ops.linear_apply]
-    exact ((Finset.measurable_sum _ fun j _ =>
-      (measurable_pi_apply (.inl (a, j) : Param L d n)).mul_const (ξ j)).mul_const _).add (hb 0 a)
+    exact (measurable_const.mul (Finset.measurable_sum _ fun j _ =>
+      measurable_const.mul (measurable_pi_apply (.inl (a, j) : Param L d n)))).add (hb 0 a)
   | succ s ih =>
     simp only [pre, Pi.add_apply, Ops.linear_apply]
     exact ((Finset.measurable_sum _ fun j _ =>
@@ -112,7 +112,7 @@ private theorem pre_derivative_ae {n : ℕ} (ξ : Fin d → ℝ) (s : Fin (L + 1
     Equiv.piEquivPiSubtypeProd_symm_apply ..
   have H : ∀ᵐ q ∂(stdG (Subtype p)).prod (stdG {k // ¬p k}),
       pre φ (e.symm q) ξ s a ∉ B := by
-    apply (ae_prod_iff_ae_ae (((pre_measurable h ξ s a).comp e.symm.measurable) hB.compl)).2
+    apply (Measure.ae_prod_iff_ae_ae (((pre_measurable h ξ s a).comp e.symm.measurable) hB.compl)).2
     refine Filter.Eventually.of_forall fun v => ?_
     let c := pre φ (e.symm (v, 0)) ξ s a
     have hc (q : {k // ¬p k} → ℝ) : pre φ (e.symm (v, q)) ξ s a = c + q j₀ := by
@@ -166,7 +166,10 @@ private theorem pre_fderiv (u : Raw) (ξ : Fin d → ℝ)
   let proj (p : Param L d n) : Raw →L[ℝ] ℝ := ContinuousLinearMap.proj p
   have hb (t : ℕ) (ht : t < L + 1) (i : Fin n) :
       HasFDerivAt (fun v : Raw => bias v t i) (proj (.inr (.inr (.inl (⟨t, ht⟩, i))))) u := by
-    simpa only [bias, dif_pos ht] using (proj (.inr (.inr (.inl (⟨t, ht⟩, i))))).hasFDerivAt (x := u)
+    have e : (fun v : Raw => bias v t i) = fun v => v (.inr (.inr (.inl (⟨t, ht⟩, i)))) :=
+      funext fun v => by simp only [bias, dif_pos ht]
+    rw [e]
+    exact (proj (.inr (.inr (.inl (⟨t, ht⟩, i))))).hasFDerivAt (x := u)
   induction s generalizing a with
   | zero =>
     have hs₀ := HasFDerivAt.fun_sum (u := Finset.univ) fun (j : Fin d) _ =>
@@ -174,10 +177,12 @@ private theorem pre_fderiv (u : Raw) (ξ : Fin d → ℝ)
     have hf : HasFDerivAt (fun v : Raw => pre φ v ξ 0 a)
         ((1 / Real.sqrt d) • (∑ j : Fin d, ξ j • proj (.inl (a, j))) +
           proj (.inr (.inr (.inl (⟨0, by omega⟩, a))))) u := by
-      simpa only [pre, Training.hid, Pi.add_apply, Ops.linear_apply, mul_comm] using
+      simpa only [proj, ContinuousLinearMap.proj_apply, Pi.add_def, pre, Training.hid,
+        Pi.add_apply, Ops.linear_apply, mul_comm] using
         (hs₀.const_mul (1 / Real.sqrt d)).add (hb 0 (by omega) a)
     refine ⟨hf.differentiableAt, fun z => ?_⟩
-    simp only [hf.fderiv, proj, ContinuousLinearMap.add_apply, ContinuousLinearMap.smul_apply,
+    rw [hf.fderiv]
+    simp only [proj, ContinuousLinearMap.add_apply, ContinuousLinearMap.smul_apply,
       sum_apply, ContinuousLinearMap.proj_apply, smul_eq_mul,
       preForcing, pre, Training.hid, Pi.add_apply, Ops.linear_apply, bias, dif_pos (by omega : 0 < L + 1),
       mul_comm]
@@ -187,17 +192,21 @@ private theorem pre_fderiv (u : Raw) (ξ : Fin d → ℝ)
       (hu s (by omega) j).comp_hasFDerivAt u (ih (by omega) j).1.hasFDerivAt
     have hw (j : Fin n) :
         HasFDerivAt (fun v : Raw => weight v s a j) (proj (.inr (.inl (⟨s, hlt⟩, a, j)))) u := by
-      simpa only [weight, dif_pos hlt] using (proj (.inr (.inl (⟨s, hlt⟩, a, j)))).hasFDerivAt (x := u)
+      have e : (fun v : Raw => weight v s a j) = fun v => v (.inr (.inl (⟨s, hlt⟩, a, j))) :=
+        funext fun v => by simp only [weight, dif_pos hlt]
+      rw [e]
+      exact (proj (.inr (.inl (⟨s, hlt⟩, a, j)))).hasFDerivAt (x := u)
     have hsum := HasFDerivAt.fun_sum (u := Finset.univ) fun (j : Fin n) _ => (hw j).fun_mul (ha j)
     have hf : HasFDerivAt (fun v : Raw => pre φ v ξ (s + 1) a)
         ((1 / Real.sqrt n) • (∑ j : Fin n,
-          weight u s a j • (Dφ (pre φ u ξ s j) • fderiv ℝ (fun v : Raw => pre φ v ξ s j) u) +
-          φ (pre φ u ξ s j) • proj (.inr (.inl (⟨s, hlt⟩, a, j)))) +
+          (weight u s a j • (Dφ (pre φ u ξ s j) • fderiv ℝ (fun v : Raw => pre φ v ξ s j) u) +
+          φ (pre φ u ξ s j) • proj (.inr (.inl (⟨s, hlt⟩, a, j))))) +
           proj (.inr (.inr (.inl (⟨s + 1, by omega⟩, a))))) u := by
       simpa only [pre, Pi.add_apply, Ops.linear_apply, Function.comp_def, mul_comm] using
         (hsum.const_mul (1 / Real.sqrt n)).add (hb (s + 1) (by omega) a)
     refine ⟨hf.differentiableAt, fun z => ?_⟩
-    simp only [hf.fderiv, proj, ContinuousLinearMap.add_apply, ContinuousLinearMap.smul_apply,
+    rw [hf.fderiv]
+    simp only [proj, ContinuousLinearMap.add_apply, ContinuousLinearMap.smul_apply,
       sum_apply, ContinuousLinearMap.proj_apply, smul_eq_mul, Function.comp_def,
       preForcing, Pi.add_apply, Ops.linear_apply, Finset.sum_add_distrib, bias,
       dif_pos (by omega : s + 1 < L + 1), weight, dif_pos hlt]
