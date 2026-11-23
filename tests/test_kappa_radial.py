@@ -135,8 +135,8 @@ def off_sphere(k: int) -> GraphModel:
 def test_a_readout_input_moving_off_any_sphere_reads_b_perp_from_the_stencil(k, monkeypatch):
     """W's b_perp is read from the stencil's second difference of ||z||^2 and extrapolated with b: the executed E[b]
     lies within the estimator's own bound (`FirstStep.b_error`) plus Z of its standard errors, from above also by the
-    in-span share, at most rows / (K - 1 - rows) of b. At K = 512 (b_perp most of b) the estimator without b_perp
-    misses the executed E[b] by its own bound. The readout itself (z fixed) reads none."""
+    in-span share D / (K - 1 - D) of b_perp (the replicas' mean, `engine`). At K = 512 (b_perp most of b) the estimator
+    without b_perp misses the executed E[b] by its own bound. The readout itself (z fixed) reads none."""
     m = off_sphere(k)
     op = m.graph.tensors[m.graph.loss_inputs[0].name].producer
     assert kappa._radial(m, "W", op) is True and kappa._radial(m, "out", op) is False
@@ -144,14 +144,14 @@ def test_a_readout_input_moving_off_any_sphere_reads_b_perp_from_the_stencil(k, 
     found = kappa.first_steps(m, ADAM, **probe(k), **limit)["W"]
     found = getattr(found, "estimate", found)
     run = kappa.executed(m, ADAM, "W", **probe(k), seeds=range(SEEDS))
-    share = BATCH * SEQ / (k - 1 - BATCH * SEQ)
-    assert found.b - found.b_error - Z * run.b_se <= run.b <= found.b * (1 + share) + found.b_error + Z * run.b_se, (
+    share = mean_se([perp * d / (k - 1 - d) for _, perp, d, _, _ in engine(m, "W", k)])[0]
+    assert found.b - found.b_error - Z * run.b_se <= run.b <= found.b + share + found.b_error + Z * run.b_se, (
         run, found)
     if k == 512:
         monkeypatch.setattr(kappa, "_perp", lambda *args: 0.0)
         mutant = kappa.first_steps(m, ADAM, **probe(k), **limit)["W"]
         mutant = getattr(mutant, "estimate", mutant)
-        assert run.b > mutant.b * (1 + share) + mutant.b_error + Z * run.b_se, (run, mutant)
+        assert run.b > mutant.b + share + mutant.b_error + Z * run.b_se, (run, mutant)
 
 
 def test_the_gains_b_perp_under_integrated_targets_is_refused():

@@ -133,7 +133,8 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   (`LimitModel.degenerate_at_init`, recorded by the normaliser's own limit rule); R3, a row on a singularity at init
   ($\rho=\infty$ at every $h$: an entry on a kink the limit does not average, `LimitModel.smooth_reach`); a finite
   $\rho>\sqrt{3/11}$ at the piloted $h$ is not refused: $\rho$ is linear in $c$, so that replica halves its $h$ until
-  under it (each replica's extrapolation is in its own $h$; the mean's expansion is in the shared one); a fixed-axis
+  under it (down to $\sqrt{\epsilon_{64}/10^{-12}}$ of the piloted $h$, below which second differences are rounding: refused;
+  each replica's extrapolation and step bound are in its own $h$); a fixed-axis
   normaliser whose $\epsilon$ vanishes in the limit and whose input vanishes with order $k\le4$ refuses the gradient
   through it (below); R4, $\kappa$ within its error bound of 0, or $\bar a,\bar b\le0$
   at $h$ or $h/2$;
@@ -151,16 +152,18 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   arises; the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
   $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ estimated from the replicas
   (its own noise uncovered), and
-  $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term $T$ removed) bounded by its paired $t$-quantile SE, times
+  for $\bar a$ and $\bar b$ each the replicas' mean $|T_r|$, $T_r=\tfrac13(x_r(h/2)-x_r(h))$ the $h^2$ term a
+  replica's extrapolation removed at its own $h$, with its $t$-quantile SE, times
   $3/(3-4q)$, $q=\rho^2/(1-\rho^2)$ with $\rho$ the stencil's largest: if $|k_jh^{2j}|\le\rho^{2j-2}|k_1h^2|$ in
-  $\kappa_h=\kappa+\sum_jk_jh^{2j}$ (no singularity nearer than the recorded ones: `KAPPA_STEP_EXPANSION`),
+  each replica's $x_h=x+\sum_jk_jh^{2j}$ (no singularity nearer than the recorded ones: `KAPPA_STEP_EXPANSION`),
   $|T|\ge|k_1h^2|(\tfrac14-\tfrac q3)$
   and Richardson leaves at most $|k_1h^2|\,q/3$; every stencil keeps $\rho^2\le3/11$ (the remainder at most $|T|$, the
   factor at most 2). No Chebyshev step: coverage is per term,
   not joint. Not bounded: what no replica sampled. The limit's $r^{-1/2}$ gap to finite width is not an MC error.
   The readout's rows outside the step residuals' span add $b_\perp=\frac{K-1-D}{2K}v\,\partial_c^2\|z\|^2$ ($z$ the
-  readout's input, $v$ its entry variance, $D$ the step's distinct targets) at the model's own $n$, $K$ and init ($v$ from the model's base stds), to first order in the init logits'
-  variance $v\|z\|^2$: exactly 0, to every order, behind an ε-free norm of uniform fixed gain; otherwise read from the
+  readout's input, $v$ its entry variance, $D$ the step's distinct targets) at the model's own $n$, $K$ and init
+  ($v$ from the model's base stds), to first order in the init logits' variance $v\|z\|^2$ (the remainder, of that
+  relative order, is in no bound): exactly 0, to every order, behind an ε-free norm of uniform fixed gain; otherwise read from the
   stencil's second difference of $\|z\|^2$, extrapolated and bounded with $b$ (exact for $z$ affine in $c$:
   $(K-1-D)vn\eta^2/K$ for that norm's gain under sign, where it dominates κ at $K\gtrsim n$) (`KAPPA_LIMIT_READOUT`,
   `_perp`).

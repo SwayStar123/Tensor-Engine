@@ -1574,6 +1574,11 @@ def constant_start(op: Op, shape, scale, ctx):
     return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
 
 
+def constant_base(op: Op, ctx) -> float:
+    """A traced constant's base value (``ctx.base_std``); 1 without one."""
+    return ctx.base_std.get(op.param.name, 1.0) if op.param.init_law == "const" else 1.0
+
+
 def base_std(op: Op, ctx) -> float:
     """Base std of the op's parameter: an override, 1 for unit scaling, else the base gain of the use it is
     initialised at (`Context.init_op`; a shared weight's later uses read the same entries)."""

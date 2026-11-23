@@ -26,7 +26,6 @@ from experiments.release import arms
 from tensor_engine import ADAM, architecture_part
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.parameterization import Status
-from tensor_engine.primitives import of
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -44,18 +43,12 @@ def data_law(model) -> DataLaw:
 
 def graph_model(cfg):
     """The engine arm's trace of ``cfg`` (`arms.derived`, issues included) as a `GraphModel` at its target scale and
-    the arm's init (`Traced.init_`: Gaussian redraws at the module's base stds, its constants kept; a gain starts at
-    1, so another constant on one is refused); each traced stack at the trace's base depth (an untraced depth is
-    unrolled in the trace)."""
+    the arm's init (`Traced.base_std`: Gaussian redraws at the module's base stds, its constants kept); each traced
+    stack at the trace's base depth (an untraced depth is unrolled in the trace)."""
     traced, derivation, rules = arms.derived(cfg)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     shape = Shape(base, traced.ratios(arms.target_scale(cfg)), dict(traced.graph.base_depths))
-    gains = {op.param.name for op in traced.graph.ops if op.param is not None and of(op).constant_param}
-    if off := {name: value for name, (kind, value) in traced.base_init.items() if name in gains and value != 1}:
-        raise ValueError(f"gains the module does not start at 1: {off}: the GraphModel starts them at 1")
-    base_std = {name: value for name, (kind, value) in traced.base_init.items()
-                if kind == "normal" or (kind == "const" and value and name not in gains)}
-    return GraphModel(traced.graph, derivation, rules, shape, base_std)
+    return GraphModel(traced.graph, derivation, rules, shape, traced.base_std())
 
 
 def proxy(variant):
@@ -65,11 +58,11 @@ def proxy(variant):
 
 def _parts(name, configure, **limit):
     a, b = configs = [configure(variant) for variant in plan.PAIRS[name]]
-    if (a.betas, a.eps, a.batch_seqs, a.seq) != (b.betas, b.eps, b.batch_seqs, b.seq):
-        raise ValueError(f"{name}: A and B differ in betas, eps, batch or sequence")
+    if (a.betas, a.eps, a.weight_decay, a.batch_seqs, a.seq) != (b.betas, b.eps, b.weight_decay, b.batch_seqs, b.seq):
+        raise ValueError(f"{name}: A and B differ in betas, eps, weight decay, batch or sequence")
     models = [graph_model(cfg) for cfg in configs]
-    part = architecture_part(*models, ADAM, betas=tuple(b.betas), eps=b.eps, batch=b.batch_seqs, seq_len=b.seq,
-                              **{"data": data_law(models[1]), **limit})
+    part = architecture_part(*models, ADAM, betas=tuple(b.betas), eps=b.eps, weight_decay=b.weight_decay,
+                              batch=b.batch_seqs, seq_len=b.seq, **{"data": data_law(models[1]), **limit})
     return configs, models, part
 
 

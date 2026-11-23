@@ -662,7 +662,8 @@ FACTORISED_RATE_SPLIT = Stated(
 KAPPA_AT_INIT = Stated(
     "kappa at init",
     "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "
-    "first optimizer step at init per unit base constant, the group stepping alone, b the full second derivative "
+    "first optimizer step at init per unit base constant, the group stepping alone and without weight decay (a decayed "
+    "group under a nonzero decay is refused), b the full second derivative "
     "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
     "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
@@ -678,10 +679,11 @@ KAPPA_STEP_EXPANSION = Stated(
     "`tp.kappa`'s step bound: kappa at step h is kappa + sum_j k_j h^(2j) with |k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, "
     "rho the stencil's largest distance ratio to a recorded singularity in c (a normaliser row's complex zero, a kink "
     "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. A replica whose stencil would reach past "
-    "rho^2 = 3/11 (where the remainder equals the removed h^2 term) runs it at a smaller step, h the replicas' shared "
-    "one. Likewise for a paired ratio of two models' "
-    "kappa_h (`tp.kappa.ratio`), rho the larger of the two, the denominator's kappa_h having no zero nearer (checked "
-    "only as each side's kappa bounded away from 0 by its Monte Carlo and step terms). Not derived.",
+    "rho^2 = 3/11 (where the remainder equals the removed h^2 term) runs it at a smaller step of its own, so the "
+    "expansion is each replica's in its own h and the bound reads the replicas' mean |removed term|. Likewise for a paired ratio of two models' "
+    "kappa_h (`tp.kappa.ratio`: its step error the four means', to first order), rho the larger of the two, the "
+    "denominator's kappa_h having no zero nearer (checked only as each side's kappa bounded away from 0 by its Monte "
+    "Carlo and step terms). Not derived.",
 )
 
 
@@ -716,11 +718,14 @@ KAPPA_LIMIT_READOUT = Stated(
     "eps-free norm; machine eps counts as free: b_perp = 0, to every order); any other z reads the second difference "
     "of ||z||^2 along the step's stencil, exact where z is affine in the step (a norm's gain under sign: "
     "(K - 1 - D) v n eta^2 / K), else with an h^2 term removed and bounded with b's (`KAPPA_STEP_EXPANSION`). "
-    "Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's b_perp, "
-    "findings 2026-11-19), the readout step's finite-n excess, which closes with width, and the same components' "
-    "first derivative, -(K - 1 - D) v / (2K) d/dc ||z||^2 in a and in the step's own gradient (0 on the fixed "
-    "sphere; not derived for a step not linear in the gradient): where b_perp is read, kappa is not first-order "
-    "complete.")
+    "The rule's own remainder, of relative order v ||z||^2, is in no bound (kappaexact §2: about 15% off the sphere "
+    "at eps = 3). Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's "
+    "b_perp, findings 2026-11-19), the readout step's finite-n excess, which closes with width, and the executed "
+    "step's own finite-K gradient delta = (K - 1 - D) v / K J^T z0 (J = dz / dtheta; even in the readout, so absent "
+    "from the limit's step, whose a it leaves unbiased): it moves E[a] and E[b] at second order in delta against the "
+    "gradient's entries (SGD: eta E ||delta||^2 in E[a]). Where a group moves ||z|| at v ||z||^2 = Theta(1) (a final "
+    "gain under a module's default readout init) that is not small and kappa is not certified (kappaexact §2: the "
+    "gain's frozen kappa 1.70 against the executed 1.22 at v n = 1/3). Not derived.")
 
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",
