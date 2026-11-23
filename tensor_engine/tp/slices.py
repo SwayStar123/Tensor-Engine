@@ -71,7 +71,7 @@ def _coordinates(dims: tuple, shape: tuple) -> torch.Tensor:
 
 class SliceView(torch.Tensor):
     """The entries of the slices ``ids`` of a `Slices` (zero elsewhere), never stored: ``any``, ``detach``, an integer
-    ``sum``, a permutation of dims (`_permuted`) and a zero-preserving pointwise map of views of aligned slices
+    ``sum``, a permutation of dims (`_permuted`), a gather (``index``) and a zero-preserving pointwise map of views of aligned slices
     (`_pointwise`) read the slices' structure; every other op runs on `dense`."""
 
     @staticmethod
@@ -81,18 +81,20 @@ class SliceView(torch.Tensor):
         view.slices, view.ids = slices, ids
         return view
 
-    def dense(self) -> torch.Tensor:
-        """The entries as a tensor; for all ids the shared init itself (no copy; `series._owned` copies it)."""
-        if len(self.ids) == self.slices.count:
-            return self.slices.value
+    def member(self) -> torch.Tensor:
+        """Whether each entry is in the view's slices, at the index's (broadcasting) shape."""
         index = self.slices.index
         if len(self.ids) == 1:
-            mask = index == self.ids[0]
-        else:
-            mask = torch.zeros(self.slices.count, dtype=torch.bool)
-            mask[list(self.ids)] = True
-            mask = mask[index]
-        return self.slices.value * mask.to(self.dtype)
+            return index == self.ids[0]
+        mask = torch.zeros(self.slices.count, dtype=torch.bool)
+        mask[list(self.ids)] = True
+        return mask[index]
+
+    def dense(self) -> torch.Tensor:
+        """The entries as a tensor; for all ids the shared init itself (no copy: coefficients are never written in place)."""
+        if len(self.ids) == self.slices.count:
+            return self.slices.value
+        return self.slices.value * self.member().to(self.dtype)
 
     @classmethod
     def __torch_dispatch__(cls, func, types, args=(), kwargs=None):
@@ -106,6 +108,8 @@ class SliceView(torch.Tensor):
             return args[0].slices.totals[list(args[0].ids)].sum()
         if func in PERMUTES:
             return _permuted(func, args[0], args[1:])
+        if func is torch.ops.aten.index.Tensor and isinstance(args[0], SliceView):
+            return _gathered(args[0], args[1])
         if torch.Tag.pointwise in func.tags:
             out = _pointwise(func, args, kwargs or {})
             if out is not None:
@@ -126,6 +130,22 @@ def _permuted(func, view: SliceView, dims: tuple) -> SliceView:
         permuted = Slices(func(slices.value, *dims), index, slices.count, slices.dims)
         permuted.__dict__.update({k: v for k, v in slices.__dict__.items() if k in ("peaks", "live", "totals")})
         slices.derived[key] = (permuted, [slices])
+    return SliceView(slices.derived[key][0], view.ids)
+
+
+def _gathered(view: SliceView, indices: list) -> SliceView:
+    """A gather (``x[indices]``, a lookup's) of a view: the view of its slices' value and index gathered alike (each
+    entry read keeps its slice), one per indices and slices (`Slices.derived`)."""
+    slices = view.slices
+    key = ("index",) + tuple(None if i is None else _leaf_key(i) for i in indices)
+    if key not in slices.derived:
+        index = slices.index
+        if index.ndim and any(i is not None and index.shape[k] != slices.value.shape[k] for k, i in enumerate(indices)):
+            index = index.expand(slices.value.shape)        # a broadcast dim the gather reads
+        gather = torch.ops.aten.index.Tensor
+        index = gather(index, indices) if index.ndim else index
+        gathered = Slices(gather(slices.value, indices), index, slices.count, slices.dims)
+        slices.derived[key] = (gathered, [slices])
     return SliceView(slices.derived[key][0], view.ids)
 
 

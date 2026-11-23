@@ -469,8 +469,7 @@ class Node:
         self.split = pull.split
 
     def zeros(self, dtype) -> torch.Tensor:
-        """A zero of its shape that holds no storage (zero strides): a probe of a map's shape or linear part."""
-        return torch.zeros((), dtype=dtype).expand(self.shape)
+        return torch.zeros(self.shape, dtype=dtype)
 
     def __repr__(self) -> str:
         return f"Node({self.name}: {self.value})"
@@ -764,7 +763,6 @@ class Tape:
         gradient read their refusals and the op's own so far. ``selection``: the series whose orders chose a
         piecewise-linear gather; an output order e depends on its orders >= e forward, and on all of them backward."""
         closes = frozenset(self.pending).union(*(d.refused for d in data)) if data else frozenset()
-        shape = tuple(fn(x.zeros(self.dtype)).shape)
         names = self.layout._names
         moved = frozenset().union(*(before for before, after in segments), *(after for before, after in segments))
         dropped = names(x.axes) - names(axes) - moved
@@ -792,6 +790,8 @@ class Tape:
             return out
 
         out = selected(self._regrouped(x.value.map(fn), segments), forward=True)
+        mapped = next(iter(out.terms.values()), None)      # its shape, else a zero's (no full-size probe)
+        shape = tuple((fn(x.zeros(self.dtype)) if mapped is None else mapped.coef).shape)
         for parity in [p for t in out.terms.values() for _, p, _ in t.parts()] + (
                 [] if out.floor is None else [out.floor.parity]):
             self.layout.keeps_derived_axes(parity, axes, name)

@@ -189,10 +189,6 @@ def _peak(c) -> float:
     return float(c.detach().abs().max())
 
 
-def _owned(c):
-    """A term's coefficient as an array of its own: a view is materialised, and the shared init (a view of every slice) copied."""
-    d = dense(c)
-    return d.clone() if isinstance(c, SliceView) and d is c.slices.value else d
 
 
 def _sum(coefs: list):
@@ -264,11 +260,11 @@ class Term:
                     cp for k, cp in enumerate(comps) if k not in (i, j)]
             comps = [cp[:3] for cp in comps]
         if len(comps) == 1:
-            return Term(_owned(comps[0][0]), comps[0][1], component_dependencies=comps[0][2], origin=origin)
+            return Term(dense(comps[0][0]), comps[0][1], component_dependencies=comps[0][2], origin=origin)
         parity = comps[0][1]
         for _, p, _ in comps[1:]:
             parity = par_merge(parity, p)
-        return Term(_owned(_sum([c for c, _, _ in comps])), parity, tuple(comps), origin=origin)
+        return Term(dense(_sum([c for c, _, _ in comps])), parity, tuple(comps), origin=origin)
 
     def mapped(self, fn) -> "Term":
         """The term under a linear map of its coefficient (every component)."""
