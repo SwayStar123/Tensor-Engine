@@ -11,6 +11,7 @@ variant the registered predictions (predictions.json) mark refused has no runs.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from dataclasses import asdict
 import hashlib
 import json
@@ -510,6 +511,21 @@ def arm_d_cost(pairs=None):
     return out
 
 
+def arm_d_runs(pairs=None):
+    """{variant: arm (d)'s runs over the pairs that fire (`arm_d_cost`)}, a variant's scan counted once however many
+    pairs scan it: the same groups from the same proxy optimum are the same runs (`arm_d_config`'s names)."""
+    pairs = arm_d.inputs() if pairs is None else pairs
+    costs = arm_d_cost(pairs)
+    total, scans = Counter(), Counter()
+    for name, pair in pairs.items():
+        if costs[name]["fires"]:
+            total.update(costs[name]["runs"])
+            scans.update((variant, tuple(pair["stepped"][variant])) for variant in (pair["A"], pair["B"]))
+    for (variant, groups), count in scans.items():
+        total[variant] -= (count - 1) * len(ARM_D_SCAN) * len(groups)
+    return dict(total)
+
+
 def write_jobs(root, phase):
     """Write the phase's unfinished configs to ROOT/configs and their paths to ROOT/jobs/PHASE.txt; a config already on
     disk must be the same (a changed plan never resumes an old run's checkpoint)."""
@@ -563,9 +579,8 @@ def cost_table(seeds=COMPARED_SEEDS):
     for phase, c, runs in planned(seeds):
         hours[variant_of(c), phase] += sweep.config_gpu_hours(c) * runs
     arm_d_costs = arm_d_cost()
-    for cost in arm_d_costs.values():
-        for variant, runs in cost["runs"].items() if cost["fires"] else ():
-            hours[variant, "D"] += sweep.config_gpu_hours(config(variant, "engine", PROXY, 0.0, 1)) * runs
+    for variant, runs in arm_d_runs().items():
+        hours[variant, "D"] += sweep.config_gpu_hours(config(variant, "engine", PROXY, 0.0, 1)) * runs
     lines = [f"{seeds} compared seeds (Engine, SP), {MUP_SEEDS} (μP):", "",
              "| variant | " + " | ".join(phases) + " | total |", "|---" * (len(phases) + 2) + "|"]
     for variant in VARIANTS:

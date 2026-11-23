@@ -118,8 +118,9 @@ def cross_costs(rows):
 
 
 def arm_d_verdicts(rows):
-    """Per exported pair that can fire (`arm_d.blockers`): arm (d)'s verdict (`arm_d.verdict`) and per converted group
-    log₂(c_B,h / c*_B,h); "undetermined" where a scan or the d1 grid diverged or a scan's optimum lies beyond its grid;
+    """Per exported pair that can fire (`arm_d.blockers`): arm (d)'s verdict (`arm_d.verdict`), per converted group
+    log₂(c_B,h / c*_B,h) and the groups whose |log₂(c_B,h / c*_B,h)| exceeds `arm_d.RADIUS` (reported: a ratio error
+    beyond its interval, a displaced centre, either scan's vertex error, or a non-additive loss); "undetermined" where a scan or the d1 grid diverged or a scan's optimum lies beyond its grid;
     `verdicts.Pending` while a run is absent."""
     out = {}
     for name, pair in arm_d.inputs().items():
@@ -137,8 +138,9 @@ def arm_d_verdicts(rows):
         records = {s: {**{label: found[runs[label][s]["name"]] for label in ("a", "b", "d0", "d1")},
                        "replaced": {h: found[runs["replaced"][h, s]["name"]] for h in pair["stepped"][pair["B"]]}}
                    for s in plan.ARM_D_SEEDS}
-        out[name] = {**arm_d.verdict(records, set(arm_d.unconverted(pair))),
-                     "signature": {h: c - planned["optima"][h] for h, c in planned["conversion"].items()}}
+        signature = {h: c - planned["optima"][h] for h, c in planned["conversion"].items()}
+        out[name] = {**arm_d.verdict(records, set(arm_d.unconverted(pair))), "signature": signature,
+                     "beyond τ": sorted(h for h, x in signature.items() if abs(x) > arm_d.RADIUS)}
     return out
 
 
@@ -170,7 +172,8 @@ def _cost_lines(rows):
 def _arm_d_lines(rows):
     return [f"| {name} | " + " | ".join(str(result.get(key, result.get("why"))) for key in
                                         ("verdict", "secondary", "I_b", "D - S", "D - H", "D1"))
-            + f" | {result.get('signature', '')} |" for name, result in arm_d_verdicts(rows).items()]
+            + f" | {result.get('signature', '')} | {result.get('beyond τ', '')} |"
+            for name, result in arm_d_verdicts(rows).items()]
 
 
 def report(root):
@@ -183,7 +186,8 @@ def report(root):
     lines = _section(lines + ["", "| hybrid | dense → own proxy optimum (octaves) | cost of dense's base lr, per width |",
                               "|---|---|---|"], lambda: _cost_lines(rows))
     lines = _section(lines + ["", "| arm (d) pair | verdict | secondary | I_b | D − S | D − H | D1 | "
-                              "log₂(c_B,h / c*_B,h) |", "|---|---|---|---|---|---|---|---|"], lambda: _arm_d_lines(rows))
+                              "log₂(c_B,h / c*_B,h) | beyond τ |", "|---|---|---|---|---|---|---|---|---|"],
+                     lambda: _arm_d_lines(rows))
     return "\n".join(lines)
 
 
