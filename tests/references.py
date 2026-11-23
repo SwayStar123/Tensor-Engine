@@ -246,8 +246,7 @@ for _reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EP
     KNOWN_DISAGREEMENTS.update({(_reference, name, "eps"): _QK_NORM_EPS for name in ("q_norm", "k_norm")})
 
 # The engine's value at each CompleteP disagreement that is not a gauge fold (an unembedding cell agrees once the
-# multiplier is folded in) or lr * wd constant (a weight decay): pinned with the reason, so a disagreement pins both
-# sides.
+# multiplier is folded in): pinned with the reason, so a disagreement pins both sides.
 DISAGREEMENT_ENGINE_VALUES = {
     **{(reference, "unembed", "multiplier"): ONE for reference in ("COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE")},
     **{(reference, name, "eps"): Mono.of(depth=depth, width=-2)

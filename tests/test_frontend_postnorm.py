@@ -274,7 +274,7 @@ DECLARED = [dict(axes={"width": (16, 32)}, stacks={"blocks": "depth"}),       # 
 
 
 def test_a_block_handing_on_a_linear_map_of_its_stream_is_refused():
-    with pytest.raises(FrontendError):
+    with pytest.raises(FrontendError, match="where the block's last stream update is"):
         trace(stack(MixedStream), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
 
 
@@ -333,3 +333,37 @@ def test_the_depth_premise_names_its_witness(traced):
 
     assert "executes the depth=2 build" in premise(traced)
     assert "No deeper build was executed" in premise(declared)
+
+
+class ParallelBlock(PostNormBlock):
+    """Both branches read the block's input: ``x + f(x) + g(x)``."""
+    def forward(self, x):
+        return x + self.first(self.first_norm(x)) + self.second(self.second_norm(x))
+
+
+def test_parallel_branches_update_one_stream():
+    graph = traced_with(ParallelBlock).graph
+    assert [op.kind for op in graph.ops if op.kind in ("residual", "stream_map")] == ["residual", "residual"]
+
+
+class ScaledBlock(PostNormBlock):
+    scale = 1.0
+
+    def forward(self, x):
+        x = self.first_norm(x + self.first(x))
+        return self.second_norm(x + self.scale * self.second(x))
+
+
+class Growing(PostNorm):
+    """Each block scales its second branch by its index, which one traced block does not show."""
+    block = ScaledBlock
+
+    def __init__(self, width=16, depth=1):
+        super().__init__(width, depth)
+        for index, block in enumerate(self.blocks):
+            block.scale = index + 1.0
+
+
+def test_a_stack_that_is_not_its_block_repeated_is_refused_at_the_deeper_build():
+    with pytest.raises(FrontendError, match="added blocks do not execute the same operations as the base block"):
+        trace(Growing, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})

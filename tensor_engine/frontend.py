@@ -2702,10 +2702,10 @@ def carried_chains(nodes, block_of: Callable) -> dict:
 
 def _carried(n, key, block_of: Callable, leaves: Mapping) -> list | None:
     """The node outside block ``key`` that ``n`` is carried from inside it, then the nodes from ``n`` back to it:
-    through the skip of an add (the operand its other one is computed from, or the one from outside the block where
-    neither is; a subtraction's minuend), the stream of a stream-update call and the one value input of any other
-    node. None: no such chain (an add of two outside values, a node of several inputs) or one without an update (a
-    block that is no residual)."""
+    through the skip of an add (the operand its other one is computed from; where neither is, the one from outside
+    the block or itself carried so: ``x + f(x) + g(x)``; a subtraction's minuend), the stream of a stream-update call
+    and the one value input of any other node. None: no such chain (an add of two outside values, a node of several
+    inputs) or one without an update (a block that is no residual)."""
     chain, updated = [], False
     while block_of(n) == key:
         chain.append(n)
@@ -2714,7 +2714,7 @@ def _carried(n, key, block_of: Callable, leaves: Mapping) -> list | None:
         if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
             skips = [a for a in operands[:1 if op_key(n) in SUBTRACTIONS else 2]
                      if any(a in _ancestors([b]) for b in operands if b is not a)]
-            skips = skips or [a for a in operands if block_of(a) != key]
+            skips = skips or [a for a in operands if block_of(a) != key or _carried(a, key, block_of, leaves)]
         elif update:
             skips = operands[:1]
         else:
@@ -3398,7 +3398,7 @@ class _Builder:
                 and (isinstance(v, Value) and v.tensor is head or entered and name == self.stream_input[prefix])]
         reads = [user for source in held for user in source.users
                  if user not in held and source in _value_inputs(user)]        # (not its shape's)
-        return x if all(user in self.ancestors(m) for user in reads) else None
+        return x if held and all(user in self.ancestors(m) for user in reads) else None
 
     def _updated(self, start: Tensor) -> bool:
         """Whether some stream op already updates the stream ``start`` starts."""

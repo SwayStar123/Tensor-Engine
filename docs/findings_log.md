@@ -12,8 +12,8 @@ and everything after the first fell outside the repeated block: the graph was L 
   rectifier), read as the residual `x + (T(x) - x)`: the map keeps the stream's scale, a stream change passes once,
   its own parameters' updates are summed over depth.
 - Transport is derived per composition (`roles.maps_stream`), not per op: ops that are the identity at init and one
-  rectifier are 1-Lipschitz everywhere; one normaliser at a uniform gain g (g² > ε) has ‖J‖ = 1 on its invariant
-  sphere, which attracts. A rectifier with a normaliser has no invariant set (relu∘LN doubles (1, −1, 0, 0): 2^L)
+  rectifier are 1-Lipschitz everywhere; one normaliser at a uniform gain g > 0 has ‖J‖ = 1 on its invariant
+  sphere, which attracts where its statistic is at least its ε (the norm's stated `NORM_EPS_DOMINANCE`). A rectifier with a normaliser has no invariant set (relu∘LN doubles (1, −1, 0, 0): 2^L)
   and is refused, as are two normalisers, a pooled statistic, 2h, tanh, a second input, a noise draw. Stated
   (`stream_map.TRANSPORT`, on the trainable parameters behind a map): the branches' Jacobians through training, the
   trained gains' and biases' per-entry steps over a fixed number of steps, attainment. A rectifier's forward range is

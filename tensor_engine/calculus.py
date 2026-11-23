@@ -280,22 +280,23 @@ class Optimizer:
         recorded decided at the use (`DECAY_EQUILIBRIUM_TANGENT`, `Rule.decided`) for an unweighted one-pole linear
         step on an exactly scale-invariant weight).
 
-        ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" sets radius = step,
-        so ratio = 1 and weight decay times lr is the update scale. Only "init" carries the equilibrium-
-        radius principle's content; a zero-init weight has no init radius and falls back to "update". Experiments
-        validate these predictions; they do not select a constant for this theory-only engine.
-
-        ``share``: under "update", for a weight with an init, one step's update relative to what the weight holds
-        where it acts (`parameterization._update_share`); the step's decay is that share of it.
+        ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" makes one step's
+        decay the size of its update where the weight acts: lr wd = ``share``, the update's share of what the weight
+        holds there (`parameterization._update_share`), which is the claim at ratio = share^1/2 (1 for a weight that
+        is not lazy: radius = step; a zero-init weight holds only its updates: 1). Only "init" carries the
+        equilibrium-radius principle's content; a zero-init weight has no init radius and falls back to "update".
+        Experiments validate these predictions; they do not select a constant for this theory-only engine.
         """
         from .sde import Undetermined
         if isinstance(lr, Undetermined):       # (a weight-relative step without a weight scale, `Chain.lr`)
             return lr
         radius = DecayRadius(radius).value
         # the radius is the step's own scale (ratio 1) unless the init reading has an init to hold
-        held = radius == "init" and r.sigma is not None
-        wd = WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=r.mu - r.sigma if held else ONE, lr=lr)[0]
-        return wd if held or r.sigma is None else wd + share
+        if r.sigma is None:
+            ratio = ONE
+        else:
+            ratio = r.mu - r.sigma if radius == "init" else share * Fraction(1, 2)
+        return WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=ratio, lr=lr)[0]
 
 
 class DecayRadius(Choice):
