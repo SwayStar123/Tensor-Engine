@@ -756,8 +756,8 @@ class Transform:
     def action_law(self, geometry: ParamGeometry, declared, **options):
         """The finite-width law of its first step's action on its own input (read by `finite_width`: its claim, the
         count it replaces, meeting, sides, drift) at the input the user ``declared`` for a read (a sign step's P_eff,
-        `effective_positions`) and declared ``options``; None: no law derived for that input (its crossover keeps the
-        hard count and `crossover.UNIT_CROSSOVER_CONSTANT`). A law's ``fixed_rms``: whether it fixes the step's RMS
+        `effective_positions`) and declared ``options``; None: no law derived for that input (its step-one crossover is
+        undetermined, `finite_width.declare`). A law's ``fixed_rms``: whether it fixes the step's RMS
         (`Wrapper.scalar_reads_step`)."""
         return None
 
@@ -869,9 +869,11 @@ class Wrapper(Transform):
     # filtered gradient, its unit rows, its one-use direction and its signs carry over (`keeps_row_space`, `unit_rows`,
     # `one_use_direction`, `keeps_sign`)
     scalar_multiple = False
-    # its scalar reads the realised inner step (its RMS): it factors out of a first-step law's expectation only where
-    # that RMS is fixed under the law (`action_law`); otherwise the scalar is fixed given the init (a shape constant,
-    # RMS(W), Corrected's c_1 = g_1)
+    # its first step is a positive scalar times the inner's first step on the gradient (`action_law`), stated per
+    # wrapper: a step-one property, which `scalar_multiple` (every step, on the inner's own input) does not decide
+    first_step_multiple = False
+    # that scalar reads the realised inner step (its RMS): it factors out of a first-step law's expectation only where
+    # that RMS is fixed under the law; otherwise the scalar is fixed given the init (a shape constant, RMS(W), a tap)
     scalar_reads_step = False
     covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
 
@@ -912,10 +914,10 @@ class Wrapper(Transform):
     full_rank_rms = _inner_hook("full_rank_rms")
 
     def action_law(self, geometry, declared, **options):
-        """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
-        the law's expectation: fixed given the init, or reading the step's RMS where the law fixes it
+        """The inner's where its first step is a positive scalar times the inner's (`first_step_multiple`) that factors
+        out of the law's expectation: fixed given the init, or reading the step's RMS where the law fixes it
         (`scalar_reads_step`); it scales both terms, so the law's meeting and slopes stay. Else none."""
-        law = self.inner.action_law(geometry, declared, **options) if self.scalar_multiple else None
+        law = self.inner.action_law(geometry, declared, **options) if self.first_step_multiple else None
         return law if law is None or not self.scalar_reads_step or law.fixed_rms else None
 
     def lifted_by(self, geometry):

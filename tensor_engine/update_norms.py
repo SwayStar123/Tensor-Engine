@@ -87,6 +87,7 @@ class UnitRMS(Wrapper):
     gamma: float = 0.2
     by: str = "shape"
     scalar_multiple = True
+    first_step_multiple = True          # the inner's first step times gamma / rho (`first_step`)
     covariant = _inner("covariant")     # gamma over a shape constant or the step's own RMS
 
     @property
@@ -236,6 +237,7 @@ class Clipped(Wrapper):
     own_assumptions = (UPDATE_CLIPPING,)
     clip_premise = UPDATE_CLIPPING
     scalar_multiple = True
+    first_step_multiple = True          # the inner's first step times min(1, d / RMS) (`first_step`)
     scalar_reads_step = True
     covariant = False       # RMS(U) is compared with the fixed d
 

@@ -61,7 +61,7 @@ from typing import NamedTuple
 import copy
 import itertools
 import math
-from functools import cached_property, reduce, wraps
+from functools import cache, cached_property, reduce, wraps
 from math import gcd
 from typing import TYPE_CHECKING
 
@@ -7420,10 +7420,15 @@ def _reach(d: Derivation, axis: str) -> dict:
                for q, by in (("forward", d.forward), ("delta", d.delta)) for name, v in by.items()}
     if any(derived.get(key) != slope for key, slope in base.items()):
         raise RuntimeError("the derivation's sweep re-run at its scales on the ray does not give its rows")
-    out, start = {}, None
-    for c in found:
+    start = None
+
+    @cache
+    def probed(tensor, quantity, kind):
+        """(lowered, raised, whole-gap rows, diverging, rows grown per hop, failures) of one claim reading's probes: a
+        crossover's step-one and past-step-one copies (`finite_width.declare`) share them."""
+        nonlocal start
         grown = set()
-        carried = {(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}
+        carried = {(tensor, quantity): {kind}}
         probes, failed = [], []
         for share, side in ((crossover.PROBE, "lowered"), (-crossover.PROBE, "raised"), (Fraction(1), "whole-gap")):
             try:
@@ -7446,6 +7451,10 @@ def _reach(d: Derivation, axis: str) -> dict:
             if hopped is not None:
                 raised, grown = hopped
                 diverging = False
+        return lowered, raised, far, diverging, grown, failed
+    out = {}
+    for c in found:
+        lowered, raised, far, diverging, grown, failed = probed(c.tensor, c.quantity, (c.claim, c.leading, c.dropped))
         for key, slope in base.items():
             if failed:
                 reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed))

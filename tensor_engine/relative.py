@@ -47,6 +47,7 @@ class Relative(Wrapper):
     entrywise = False           # RMS(W) and the normalisation couple the entries
     own_assumptions = (RELATIVE_WEIGHT_SCALE,)
     scalar_multiple = True
+    first_step_multiple = True          # the inner's first step times s, over its RMS where normalised (`first_step`)
     covariant = _inner("covariant")     # its clamp is in units of RMS(W_1)
 
     @property

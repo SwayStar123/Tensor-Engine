@@ -840,15 +840,18 @@ ASSUMPTION_DISPOSITIONS = {
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
     "first-step sign action law": ("conditional modelling assumption, not proved here — a sign read's finite-width "
-                                   "action at its declared input law's P_eff (or bracket) and declared damping is the "
-                                   "conditionally Gaussian law's at init (P300 (8), (10)), a step-one prediction "
-                                   "advisory past step one, without an error bound for non-Gaussian inputs; it "
-                                   "locates where the derived lr exponent is measurable, not the exponent"),
+                                   "action at its declared input law's P_eff (or bracket) and declared damping, "
+                                   "both taken fixed along the axis, is the conditionally Gaussian law's at init "
+                                   "(P300 (8), (10)), a step-one prediction advisory past step one, without an error "
+                                   "bound for non-Gaussian inputs; it locates where the derived lr exponent is "
+                                   "measurable, not the exponent"),
     "Gaussian sign response": ("conditional modelling assumption, not proved here — a sign or first-step Adam step's "
                                "P_eff is P300 (8)'s count: conditionally Gaussian input coordinates independent "
                                "across coordinates, cotangents independent of the inputs, a uniform tested use"),
     "declared positions law": ("user declaration — a P_eff given with the law it was derived under "
-                               "(`effective_positions.declared`), not checked"),
+                               "(`effective_positions.declared`); its value is not checked, its bound by the read's "
+                               "uses per step is where the law is declared to establish it (`bounded=True`, "
+                               "`finite_width._laws`)"),
     "init kernels": ("declared modelling input — P_eff read from declared init kernels "
                      "(`effective_positions.from_kernels`); a sample Gram's 1/n self term is removed in expectation, "
                      "the ratio's bias from the sample trace is not, and one draw's error is not estimated"),

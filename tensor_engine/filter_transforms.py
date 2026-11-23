@@ -67,6 +67,7 @@ class AdEMAMix(Wrapper):
         return (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND) if self.alpha > 0 else ()   # alpha = 0: Adam's step, no slow term
 
     covariant = _inner("covariant")     # its numerator stays linear in the gradients
+    first_step_multiple = True          # the inner's first step times 1 + alpha_1 (1 - beta3_1) (`first_step`)
 
     def __post_init__(self):
         if not (isinstance(self.inner, Elementwise) and self.inner.damped):
@@ -193,6 +194,7 @@ class Corrected(Wrapper):
     gain: float = 0.475
     own_assumptions = (MARS_APPROXIMATE,)
     scalar_multiple = True      # the inner's map on its own input, the corrected gradient c_t
+    first_step_multiple = True  # c_1 = g_1: the inner's first step
     covariant = _inner("covariant")     # c_t is linear in the gradients
 
     @property

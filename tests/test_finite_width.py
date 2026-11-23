@@ -3,19 +3,22 @@ declared P_eff (`declare`, `report`): the meeting, the sides and drifts, the rea
 rule moves."""
 import json
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
 from scipy import integrate
 
+import tensor_engine
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import effective_positions, solve
 from tensor_engine import finite_width as fw
-from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
+from tensor_engine.calculus import ADAM_MINI, Assignment, Chain, Elementwise, SecondMoment, Wrapper
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, collisions, declared, from_kernels, gaussian
 from tensor_engine.errors import DerivationError
-from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.update_norms import Clipped, UnitRMS
 from tests.cached import cache
 
@@ -44,7 +47,8 @@ def test_the_sign_law_is_p300_8_and_its_terms_meet_at_h():
         assert C0 / p * h ** 2 == pytest.approx(a.own * h, rel=1e-12)
         static = SIGN_UPDATE_COHERENCE.term_constants
         assert p * static[1] / static[0] == pytest.approx(h + 1, rel=1e-13)
-        assert a.constant == pytest.approx(C0 / (1 - C0 / p), rel=1e-13)
+        assert a.constant() == pytest.approx(C0 / (1 - C0 / p), rel=1e-13)
+        assert a.constant(fw.OWN) == pytest.approx((1 - C0 / p) / C0, rel=1e-13)
         assert (a.side(h * 0.999), a.side(h), a.deficit(h)) == (fw.BEFORE, fw.AFTER, pytest.approx(0.25))
 
 
@@ -110,11 +114,11 @@ def test_a_damped_first_adam_step_reads_p300_10():
         law(p, -1.0)
 
 
-def head(base_uses=200, **counts):
-    """features (width, base 32) -> W1 -> d (width, base 64) -> head -> vocab (fixed 50), ``base_uses`` uses per step
-    (``counts``: their scale, `Graph.linear`'s ``uses`` / ``positions``)."""
+def head(base_uses=200, fan=None, **counts):
+    """features (``fan``: width, base 32) -> W1 -> d (width, base 64) -> head -> vocab (fixed 50), ``base_uses`` uses
+    per step (``counts``: their scale, `Graph.linear`'s ``uses`` / ``positions``)."""
     g = Graph()
-    features, d = g.dim("features", width=1, base_size=32), g.dim("d", width=1, base_size=64)
+    features, d = g.dim("features", base_size=32, **(fan or {"width": 1})), g.dim("d", width=1, base_size=64)
     h = g.linear(g.input("x", features, encoding="dense"), d, "W1", base_uses=base_uses, **counts)
     g.loss(g.linear(h, g.dim("vocab", base_size=50), "head", base_uses=base_uses, **counts))
     return g
@@ -122,10 +126,11 @@ def head(base_uses=200, **counts):
 
 def test_only_an_entrywise_sign_like_transform_has_a_law():
     """`Transform.action_law`: Adam's entrywise step has the sign law at the declared P_eff and damping, which it must
-    be given; a row estimator, SGD, Muon, a wrapper not declared a scalar multiple of the inner's
-    (`Wrapper.scalar_multiple`) and an input that is not a P_eff have none; a scalar-multiple wrapper keeps the inner's
-    where its scalar factors out: fixed given the init, or reading the step's RMS (`Wrapper.scalar_reads_step`) only
-    where the law fixes it (the sign limit), not over damped Adam."""
+    be given; a row estimator, SGD, Muon and an input that is not a P_eff have none. A wrapper keeps the inner's only
+    where it states its first step a scalar multiple of the inner's (`Wrapper.first_step_multiple`: AdEMAMix's
+    1 + alpha_1 (1 - beta3_1), MARS's c_1 = g_1; an every-step `scalar_multiple` alone does not state it) and the scalar
+    factors out: fixed given the init, or reading the step's RMS (`Wrapper.scalar_reads_step`) only where the law fixes
+    it (the sign limit), not over damped Adam."""
     d = derive_for(head(), ADAM)
     p = declared(50.0, "a test's declared P_eff")
     results = d.params["W1"]
@@ -140,7 +145,15 @@ def test_only_an_entrywise_sign_like_transform_has_a_law():
         assert found(optimizer.transform_for(results.param, results.geometry)) is None
     assert found(Elementwise(moment=SecondMoment.ROWS)) is None
     assert found(adam, 50.0, **SIGN) is None
-    assert found(AdEMAMix()) is None
+    for wrapper in (AdEMAMix(), Corrected()):      # a fixed scalar at step one, damped or not
+        assert not wrapper.scalar_reads_step
+        assert found(wrapper, **SIGN) == law(50.0) and found(wrapper, damping=0.5) == law(50.0, 0.5)
+
+    @dataclass(frozen=True)
+    class Unstated(Wrapper):
+        name = "unstated"
+        scalar_multiple = True
+    assert found(Unstated(adam), **SIGN) is None
     actual = UnitRMS(Elementwise(memory_class="fixed"), by="actual")
     for wrapper in (Clipped(adam), actual):        # the scalar reads the realised step's RMS
         assert wrapper.scalar_reads_step and found(wrapper, **SIGN) == law(50.0)
@@ -368,7 +381,7 @@ def test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them():
     read = fw.declare(d, ADAM, p, **SIGN)
     (first,) = {c for found in read.crossovers.values() for c in found if c.span is not None and c.tensor == "W1"}
     assert first.span == pytest.approx(r.crossover, rel=1e-12) and first.crossover == first.span[1]
-    assert not first.exact and first.conservative and first.constant == pytest.approx(high.constant)
+    assert not first.exact and first.conservative and first.constant == pytest.approx(high.constant())
     assert "between" in str(first)
 
 
@@ -382,11 +395,17 @@ def test_a_p_eff_above_the_use_count_is_admitted_unless_its_law_bounds_it():
     d = derive_for(head(2), ADAM)
     reads = {r.param: r for r in fw.report(d, ADAM, p, "width", (1, 2), **SIGN)}
     assert all(r.undetermined is None and r.law.count == pytest.approx(8) for r in reads.values())
-    assert {c.tensor for found in fw.declare(d, ADAM, p, **SIGN).crossovers.values() for c in found if c.exact} == {
-        "W1", "head"}
+    first = {c.tensor: c for found in fw.declare(d, ADAM, p, **SIGN).crossovers.values() for c in found
+             if c.span is not None}
+    assert first.keys() == {"W1", "head"}       # read within the quadrature's error estimate
+    assert all(c.span == pytest.approx((c.crossover,) * 2, rel=1e-12) for c in first.values())
     d = derive_for(head(), ADAM)
-    assert fw.declare(d, ADAM, declared(200, "a test's", bounded=True), **SIGN).crossovers != d.crossovers
-    assert fw.declare(d, ADAM, declared(201.0, "a test's"), **SIGN).crossovers != d.crossovers
+    for admitted in (declared(200, "a test's", bounded=True), declared(201.0, "a test's")):
+        first = {c.tensor: c for found in fw.declare(d, ADAM, admitted, **SIGN).crossovers.values() for c in found
+                 if c.exact}
+        assert {name: c.crossover for name, c in first.items()} == pytest.approx(
+            {name: fw.SignAction(admitted).meeting / fan_in for name, fan_in in (("W1", 32), ("head", 64))}, rel=1e-13)
+        assert {c.base[0].base for c in first.values()} == {admitted.value}
     for p_eff in (201.0, math.inf):
         with pytest.raises(DerivationError, match="which its input law bounds it by"):
             fw.declare(d, ADAM, declared(p_eff, "a test's", bounded=True), **SIGN)
@@ -461,6 +480,7 @@ def dense():
     return release("llama dense", cpu=True)
 
 
+@pytest.mark.slow
 def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premise_holds():
     """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens): the token-collision P_eff (exact, inside its certified
     bracket, below the hard count 128) is read only by the matrices whose normed input is a lookup of the ids (block
@@ -599,8 +619,9 @@ def test_the_collision_law_is_bound_to_its_trace_shape():
 
 
 def test_an_uncovered_read_does_not_refuse_the_declaration():
-    """A read the law does not cover (the head, past W's new space) is neither bound- nor crossover-checked, only
-    recorded; declared for itself, its one use per step records no crossover to read, so it is refused."""
+    """A read the law does not cover (the head, past W's new space) is neither bound- nor crossover-checked; with one
+    use per step it has no sign crossover, so `declare` records no undetermined read; declared for itself, there is no
+    crossover to read, so it is refused."""
     g = Graph()
     vocab, d = g.dim("vocab", base_size=256), g.dim("d", width=1, base_size=32)
     e = g.linear(g.input("ids", vocab), d, "embed", base_uses=128)
@@ -610,8 +631,9 @@ def test_an_uncovered_read_does_not_refuse_the_declaration():
     p = collisions(8, 16, vocab=256)
     reads = {x.tensor: x for x in fw.report(d_, ADAM, p, "width", (1, 4), **SIGN)}
     assert reads["W"].undetermined is None and "new coordinate space" in reads["head"].undetermined
-    (record,) = (s for s in fw.declare(d_, ADAM, p, **SIGN).stated if s.name == "undetermined finite-width reads")
-    assert f"head: {reads['head'].undetermined}" in record.statement
+    read = fw.declare(d_, ADAM, p, **SIGN)
+    signs = {c.tensor for found in read.crossovers.values() for c in found if c.claim == SIGN_UPDATE_COHERENCE.name}
+    assert signs == {"W"} and "undetermined finite-width reads" not in {s.name for s in read.stated}
     with pytest.raises(DerivationError, match="one use per step"):
         fw.declare(d_, ADAM, {"head": declared(40.0, "a test's declared P_eff")}, **SIGN)
 
@@ -648,3 +670,162 @@ def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
                                             **SIGN)}
     assert "2 uses" in reads["W"].undetermined and not reads["W"].widths
     assert "not an odd map" in reads["W2"].undetermined
+
+
+def two_term(p_eff: float):
+    """A^2(n) = C n^2 + V n of the sign limit, in closed form (P300 (8)), and its meeting h = V / C."""
+    c, v = C0 / p_eff, 1 - C0 / p_eff
+    return (lambda n: c * n * n + v * n), v / c
+
+
+@pytest.mark.parametrize("fan, axis, held", [({"width": 1, "heads": -1}, "heads", fw.OWN),
+                                             ({"width": 1, "heads": Fraction(-1, 2)}, "heads", fw.OWN),
+                                             ({"width": 2}, "width", fw.COHERENT),
+                                             ({"width": Fraction(1, 2)}, "width", fw.COHERENT)],
+                         ids=["rate -1", "rate -1/2", "rate 2", "rate 1/2"])
+def test_the_derived_lr_holds_the_term_leading_along_the_axis(fan, axis, held):
+    """A fan-in of any rate along the axis: the derived lr holds the term its hard crossover leads with (the own one
+    where the fan-in shrinks, so the derived exponent holds before the meeting). The drift, the delivered step, the
+    onsets (P300 (14), low side z = n / h) and the declared crossover's constant and slope onset are the closed
+    form's, computed here."""
+    p, tol, base = 40.0, 0.1, 32
+    rate = float(fan[axis])
+    d = derive_for(head(fan=fan), ADAM)
+    action_sq, h = two_term(p)
+    given = declared(p, "a test's declared P_eff")
+    ratios = (1, 2, 4, 64)
+    (r,) = (x for x in fw.report(d, ADAM, given, axis, ratios, tolerance=tol, **SIGN) if x.tensor == "W1")
+    assert r.held == held and r.crossover == pytest.approx(((h / base) ** (1 / rate),) * 2, rel=1e-12)
+    lead = (lambda n: C0 / p * n * n) if held == fw.COHERENT else (lambda n: (1 - C0 / p) * n)
+    for w in r.widths:
+        n = base * w.ratio ** rate
+        assert w.fan_in == pytest.approx(n) and w.side == (fw.BEFORE if n < h else fw.AFTER)
+        assert w.step == pytest.approx((math.sqrt(action_sq(n) / action_sq(base) * lead(base) / lead(n)),) * 2,
+                                       rel=1e-12)
+        up, down = (base * (w.ratio * math.exp(e)) ** rate for e in (1e-5, -1e-5))
+        holding = -math.log(action_sq(up) / action_sq(down)) / 4e-5        # the slope of the lr that holds the step
+        derived = -math.log(lead(up) / lead(down)) / 4e-5
+        assert w.lr_drift == pytest.approx((holding - derived,) * 2, abs=1e-7)
+        assert w.lr_drift[0] > 0
+    assert r.widths[-1].lr_drift[0] < r.widths[0].lr_drift[0]      # the largest ratio is furthest on the held side
+    (onsets, _) = r.onsets
+    assert abs(math.sqrt(action_sq(onsets.amplitude) / lead(onsets.amplitude)) - 1) == pytest.approx(tol, rel=1e-10)
+    assert 1 - math.sqrt(lead(onsets.lr) / action_sq(onsets.lr)) == pytest.approx(tol, rel=1e-10)
+    slope = math.log(action_sq(onsets.slope * (1 + 1e-6)) / action_sq(onsets.slope * (1 - 1e-6))) / (4e-6)
+    assert abs(slope - float(held)) == pytest.approx(tol, rel=1e-5)
+    held_side = (lambda n: n >= h) if held == fw.COHERENT else (lambda n: n <= h)
+    assert all(held_side(x) for x in onsets)
+    text = str(r)
+    assert ("holds the own term, leading up to fan-in" if held == fw.OWN else
+            "holds the coherent term, leading from fan-in") in text
+    (first,) = {c for found in fw.declare(d, ADAM, given, **SIGN).crossovers.values() for c in found
+                if c.exact and (c.tensor, c.axis) == ("W1", axis)}
+    assert first.leading == held * Fraction(fan[axis]) and first.crossover == pytest.approx(r.crossover[0], rel=1e-12)
+    coherent_over_own = C0 / (1 - C0 / p)
+    assert first.constant == pytest.approx(coherent_over_own if held == fw.COHERENT else 1 / coherent_over_own)
+    # the slope tolerance along the axis is |rate| times the fan-in's
+    assert first.min_ratio(abs(rate) * tol) == pytest.approx((onsets.slope / base) ** (1 / rate), rel=1e-10)
+
+
+def test_a_depth_tied_read_is_undetermined_by_both():
+    """A matrix tied across a stream's L = 4 layers (`Graph.tie_depth`) is one op whose step sums the layers'
+    gradients (`ParamGeometry.uses`: 4 x 64 terms): undetermined with that reason, as a shared matrix; its untied
+    neighbours are read."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=32)
+    h = g.stream(g.input("x", n, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    block = g.linear(g.act(g.linear(g.linear(h, n, "A", base_uses=64), n, "W", base_uses=64), "tanh", "t"), n, "B",
+                     base_uses=64)
+    g.loss(g.linear(g.residual(h, block, "res"), g.dim("out", base_size=8), "head", base_uses=64))
+    g.tie_depth("W")
+    g.base_depths["stream"] = 4
+    d = derive_for(g, ADAM)
+    assert (d.params["W"].geometry.base_uses, d.params["A"].geometry.base_uses) == (256, 64)
+    p = declared(40.0, "a test's declared P_eff")
+    reads = {x.tensor: x for x in fw.report(d, ADAM, p, "width", (1, 4), **SIGN)}
+    assert "W's step sums 256 gradient terms per step, not this use's 64" in reads["W"].undetermined
+    assert "joint update law" in reads["W"].undetermined and reads["W"].law is None and not reads["W"].widths
+    assert all(reads[name].undetermined is None and reads[name].widths for name in ("A", "B", "head"))
+    read = fw.declare(d, ADAM, p, **SIGN)
+    laws = {c for found in read.crossovers.values() for c in found if c.span is not None}
+    assert {c.tensor for c in laws if c.crossover is None} == {"W"}
+    assert {c.tensor for c in laws if c.exact} == {"A", "B", "head"}
+    (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
+    assert f"W: {reads['W'].undetermined}" in record.statement
+
+
+def test_damping_is_declared_per_read_beside_a_mapping():
+    """``damping`` by output name, as the P_eff: each read's law carries its own u; a named read without one is
+    refused as an undeclared damping, a name no read has as an unknown read."""
+    d = derive_for(head(), ADAM)
+    p = declared(40.0, "a test's declared P_eff")
+    reads = {x.tensor: x for x in fw.report(d, ADAM, {"W1": p, "head": p}, "width", (1, 2),
+                                            damping={"W1": 0.0, "head": 0.5})}
+    assert (reads["W1"].law, reads["head"].law) == (fw.SignAction(p), fw.SignAction(p, 0.5))
+    assert reads["head"].crossover[0] * 64 == pytest.approx(fw.SignAction(p, 0.5).meeting, rel=1e-12)
+    first = {c.tensor: c for found in fw.declare(d, ADAM, p, damping={"W1": 0.0, "head": 0.5}).crossovers.values()
+             for c in found if c.exact}
+    assert first["head"].constant == pytest.approx(fw.SignAction(p, 0.5).constant(), rel=1e-12)
+    assert first["W1"].constant == pytest.approx(fw.SignAction(p).constant(), rel=1e-12) != first["head"].constant
+    with pytest.raises(ValueError, match="declare damping=u"):
+        fw.report(d, ADAM, p, "width", (1, 2), damping={"W1": 0.0})
+    with pytest.raises(DerivationError, match="no use there has a first-step law"):
+        fw.report(d, ADAM, p, "width", (1, 2), damping={"W1": 0.0, "head": 0.0, "nothing": 0.0})
+
+
+def test_a_declared_derivation_is_refused_as_declared():
+    d = derive_for(head(), ADAM)
+    p = declared(40.0, "a test's declared P_eff")
+    read = fw.declare(d, ADAM, p, **SIGN)
+    with pytest.raises(DerivationError, match="already carries a first-step law's crossovers"):
+        fw.declare(read, ADAM, p, **SIGN)
+    with pytest.raises(DerivationError, match="already carries a first-step law's crossovers"):
+        fw.report(read, ADAM, p, "width", (1, 2), **SIGN)
+
+
+def test_a_law_of_another_claim_does_not_read_the_sign_crossovers():
+    """The generic paths read the claim of the law the transform returns: a law of a claim with no crossover here is
+    refused for it, and the sign crossovers are not rewritten as its own."""
+    class Other(fw.SignAction):
+        claim = "another claim"
+
+    @dataclass(frozen=True)
+    class OtherStep(Elementwise):
+        def action_law(self, geometry, declared, damping=None):
+            return Other(declared)
+    optimizer = Chain(OtherStep(), "other")
+    d = derive_for(head(), optimizer)
+    assert any(c.claim == SIGN_UPDATE_COHERENCE.name for found in d.crossovers.values() for c in found)
+    p = declared(40.0, "a test's declared P_eff")
+    with pytest.raises(DerivationError, match="no another claim crossover is recorded"):
+        fw.declare(d, optimizer, p)
+    with pytest.raises(DerivationError, match="no another claim crossover is recorded"):
+        fw.report(d, optimizer, p, "width", (1, 2))
+
+
+def test_a_declared_crossovers_two_copies_are_probed_once(monkeypatch):
+    """`Derivation.crossover_reach`: a crossover's step-one and past-step-one copies read one claim reading, probed
+    once, so the declared derivation runs the undeclared one's sweeps and both copies get its reach."""
+    calls = []
+    probed = solve._probed_rows
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return probed(*args, **kwargs)
+    monkeypatch.setattr(solve, "_probed_rows", counted)
+    d = derive_for(head(), ADAM)
+    plain = d.crossover_reach("width")
+    undeclared = len(calls)
+    read = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    reach = read.crossover_reach("width")
+    assert undeclared > 1 and len(calls) == 2 * undeclared
+    assert reach.keys() == plain.keys()
+    for key, found in plain.items():
+        signs = [x for x in found if x.crossover.claim == SIGN_UPDATE_COHERENCE.name]
+        copies = [x for x in reach[key] if x.crossover.claim == SIGN_UPDATE_COHERENCE.name]
+        assert len(copies) == 2 * len(signs)
+        assert {(x.direction, x.coefficient) for x in copies} == {(x.direction, x.coefficient) for x in signs}
+
+
+def test_effective_positions_is_a_public_module():
+    assert "effective_positions" in tensor_engine.__all__ and tensor_engine.effective_positions is effective_positions

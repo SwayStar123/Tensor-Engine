@@ -15,11 +15,8 @@ meeting is at fan ≈ 134.
 - Predictions cover lookup reads (the collision count, by graph structure: block 0's Q / K / V here) and
   caller-supplied input laws; every other sign read's step-one crossover is undetermined.
 - Executed (`tests/test_finite_width_executed.py`, dense and KDA, 8 seeds): the lookup reads follow the shipped
-  collision prediction within 0.0035 of slope (bound 0.008).
-- Measured P_eff past mixing: 41-93 across dense's normed matrices at 128 tokens; at the proxy shape `wo` 11-48
-  against 700-3,900 for the others. The theory init kernels (`step_constants`' coherence in its own-output
-  population form, or P300 (9)) reproduce it only for block 0's Q / K / V and w1 / w3 (128 tokens); deeper blocks
-  read 1.1-1.7x too high, `wo` 1.3-1.5x, the head 2.3x, so they are not wired as a per-read source.
+  collision prediction within the test's slope bound (0.008), and block 0's measured P_eff is the collision count,
+  not the hard count. No per-read P_eff past a token-mixing op is derived or wired (todo R6).
 - A plug-in kernel estimate on a sample Gram of n coordinates has mean (1 − 1/n)/P_eff + 1/n, so the correction is
   (plug − 1/n)/(1 − 1/n); (plug − 1/n)/(1 + 1/n) misses by over 20 standard errors at n = 4
   (`tests/test_effective_positions.py`).

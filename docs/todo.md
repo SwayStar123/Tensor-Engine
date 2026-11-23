@@ -100,16 +100,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Validate / release checks compare change rows with the finite law through `finite_width.declare`.
   - A joint input / cotangent law past a token-mixing op (`wo`, deeper blocks: crossover undetermined now; the
     collision count applies only where the read's input is an odd position-wise map of one token lookup), and a joint
-    update law for tied / shared parameters: the theory init kernels read deeper blocks 1.1-1.7x, `wo` 1.3-1.5x, the
-    head 2.3x too high (findings 2026-11-23).
-    Causes: `attend`, `mul` and `rope` drop `Uses.spread_within/across`, so the shared-direction share decays with
-    depth; key / value cotangent kernels through attention are not derived; `Coherence.sign_action` carries the logit
-    Jacobian mixing and the finite-n term, so it is not the own-output 1/P_eff.
+    update law for tied / shared / depth-tied parameters (findings 2026-11-23).
   - `step_constants` refuses the dense release model: `Expand.first_step` gates GQA's fixed-ratio kv-head repeat
     conservatively (`GatedStatistic` at blocks.0.mlp_norm) although the head count grows.
   - Measured P_eff drifts with width at small token counts and for `wo` (GQA) and `w2`: one population P_eff per read
     cannot carry it.
-  - The damping u derived from the rule's eps (declared now; damped Adam has no default).
+  - The damping u derived from the rule's eps (declared now; damped Adam has no default), and whether it is fixed
+    along the axis: needs the init-scale row gradient beside `ParamResult.eps_gradient` and its finite-size law.
   - The Identity / SGD meeting, after P300 items 1-2.
   - The demo registers its drift.
   - A tighter collision bracket for heavily skewed laws at large T.
