@@ -30,7 +30,8 @@ class Mixer(nn.Module):
         inner = EXPAND * width
         dt_rank = width // DT_DIV
         self.in_proj = nn.Linear(width, 2 * inner, bias=False)
-        self.conv = nn.Conv1d(inner, inner, D_CONV, groups=inner, padding=D_CONV - 1, bias=True)
+        self.conv_weight = nn.Parameter(torch.empty(inner, D_CONV))
+        self.conv_bias = nn.Parameter(torch.empty(inner))
         self.dt_in = nn.Linear(inner, dt_rank, bias=False)
         self.B_proj = nn.Linear(inner, D_STATE, bias=False)
         self.C_proj = nn.Linear(inner, D_STATE, bias=False)
@@ -39,8 +40,8 @@ class Mixer(nn.Module):
         self.out_proj = nn.Linear(inner, width, bias=False)
 
         normal_(self.in_proj.weight, width)
-        normal_(self.conv.weight, D_CONV)
-        nn.init.zeros_(self.conv.bias)
+        normal_(self.conv_weight, D_CONV)
+        nn.init.zeros_(self.conv_bias)
         for proj in (self.dt_in, self.B_proj, self.C_proj):
             normal_(proj.weight, inner)
         normal_(self.dt_proj.weight, dt_rank)
@@ -49,6 +50,10 @@ class Mixer(nn.Module):
             self.dt_proj.bias.copy_(dt + torch.log(-torch.expm1(-dt)))
             self.D.fill_(1.0)
         normal_(self.out_proj.weight, inner)
+
+    def causal_conv(self, x):
+        windows = F.pad(x, (0, 0, D_CONV - 1, 0)).unfold(1, D_CONV, 1)
+        return (windows * self.conv_weight).sum(-1) + self.conv_bias
 
     def scan(self, decay, drive):
         h = drive[:, 0]
@@ -60,8 +65,7 @@ class Mixer(nn.Module):
 
     def forward(self, u):
         x, z = self.in_proj(u).chunk(2, dim=-1)
-        x = self.conv(x.transpose(1, 2).contiguous())[:, :, :SEQ].transpose(1, 2)
-        x = F.silu(x)
+        x = F.silu(self.causal_conv(x))
         s = self.dt_proj(self.dt_in(x))
         delta = F.softplus(s)
         decay = states(torch.sigmoid(-s))
@@ -108,7 +112,10 @@ if __name__ == "__main__":
     mixer = model.blocks[0].mixer
     with torch.no_grad():
         x, _ = mixer.in_proj(model.blocks[0].norm(model.embedding(tokens))).chunk(2, dim=-1)
-        x = F.silu(mixer.conv(x.transpose(1, 2).contiguous())[:, :, :SEQ].transpose(1, 2))
+        conv = F.conv1d(x.transpose(1, 2), mixer.conv_weight.unsqueeze(1), mixer.conv_bias, padding=D_CONV - 1,
+                        groups=x.shape[-1])[:, :, :SEQ].transpose(1, 2)
+        assert torch.allclose(conv, mixer.causal_conv(x), atol=1e-6)
+        x = F.silu(conv)
         delta = F.softplus(mixer.dt_proj(mixer.dt_in(x)))
         B = mixer.B_proj(x)
         A = -torch.ones(x.shape[-1], D_STATE)

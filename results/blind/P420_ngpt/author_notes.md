@@ -79,6 +79,12 @@ Gauge family to allow when comparing: for each reparameterised vector Adam is in
 e(eps) - e(X_INIT) + e(X_SCALE), e(lr) + e(wd). The engine's member keeps the multiplier fixed. The embedding is
 followed by a norm, so its init/lr pair is also only fixed up to a common factor.
 
+## Lint (zoo graph, `engine/lint.txt`)
+
+`[gauge]` q_norm / k_norm trade a factor c (so `SQK_*` / `s_q`, `s_k` have a degenerate direction); `[vanishing]` the
+head-specific part of the scores read at n^-1/2 at init (fixed heads, growing head dim); liveness unchecked (lint of a
+bare graph has no sizes).
+
 ## Things that look suspicious (not fixed)
 
 - `freeze.py` writes `derivation.undetermined` with `getattr`, but it is a method (`DesiderataReport.undetermined`):
