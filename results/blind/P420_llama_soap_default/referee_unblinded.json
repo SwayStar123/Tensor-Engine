@@ -1,0 +1,26 @@
+{
+ "cells": [
+  {
+   "id": "blocks.*.attn.q.weight|eps|width",
+   "verdict": "A",
+   "correct": "1/4",
+   "confidence": "medium",
+   "measured": "init -0.231 +- 0.030; after 20 steps +0.351 +- 0.102",
+   "why": "The q gradient's typical singular value is n^(1/2) x (score-gradient scale) x (k coordinate n^(-1/4)), and the score gradient goes from n^(-1/2) at init to Theta(1) once o/v training aligns o^T dL/dx with the values, giving n^(+1/4) in the trained regime the task prescribes. B's -1/4 is the init-only scale, which the measurement reproduces at step 1 but rejects by about 6 se at step 20.",
+   "engine": "-1/4",
+   "blind": "1/4",
+   "winner": "blind"
+  },
+  {
+   "id": "blocks.*.attn.k.weight|eps|width",
+   "verdict": "A",
+   "correct": "1/4",
+   "confidence": "medium",
+   "measured": "init -0.233 +- 0.032; after 20 steps +0.287 +- 0.140",
+   "why": "By the q/k symmetry at the agreed symmetric split (both init -3/4, lr -1/4), the k gradient's singular value is n^(1/2) x Theta(1) x (q coordinate n^(-1/4)) = n^(+1/4) once the score gradient is aligned. The measured slope is -1/4 at init and consistent with +1/4 after 20 steps, about 4 se from B's value.",
+   "engine": "-1/4",
+   "blind": "1/4",
+   "winner": "blind"
+  }
+ ]
+}

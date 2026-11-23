@@ -15,3 +15,4 @@ Counts: AGREE 72, NA_BOTH 24 (all eps cells), DIFF 0, ONE_SIDED 0, AGREE_IN_FAMI
   pattern low-rank/aligned" corresponds to the engine's stated `declared P_eff`. The engine's undetermined
   attn_norm/v Tradeoff has no blind counterpart (blind pinned v by Theta(1) hidden coordinates).
 - The prompt was sent with the file's single trailing newline dropped; otherwise byte-identical (diffed).
+- Audit (session_017usgYomFfS9AY4idybE6zY): interrupted by a usage limit (429) mid-run, then resumed in the same session with one message from the lead ("The usage limit has reset. Please continue from where you stopped and finish with your per-cell reasoning and the JSON block in the requested format.").
