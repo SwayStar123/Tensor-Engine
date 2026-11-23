@@ -6,6 +6,7 @@ import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.TP4bLimits.Clip.Rules
 import Mathlib.Probability.ProductMeasure
 import Mathlib.Analysis.Matrix.Normed
+import Mathlib.Tactic.DeriveFintype
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped BigOperators
@@ -56,10 +57,490 @@ def Represents (A : KetTable H d B) (φ : ℝ → ℝ) (ξ : Fin B → Fin d →
     (R : Routine H B) (ρ : ℝ) : Prop :=
   ∀ γ t s n, 0 < n → ∀ z : Draw H d n, (A γ t s).eval z = frozenStatistic φ ξ R ρ γ t s z
 
+/-- Addresses in the common forward, backward and probe trace through time t. -/
+inductive MuSlot (H d B t m : ℕ) where
+  | feature (s : Fin (t+1)) (l : Fin (H+1)) (a : Fin B)
+  | adjoint (s : Fin (t+1)) (l : Fin (H+1)) (a : Fin B)
+  | signal (s : Fin (t+1)) (a : Fin B)
+  | inputWeight (j : Fin d)
+  | outputWeight
+  | probe (b : Fin m)
+  | action (k : Fin H) (b : Fin m)
+  deriving Fintype
+
+/-- Read each address on the same finite history, in the units of the μ recursion. -/
+def muSlotValue {t m n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (past : Fin (t+1) → Weights H d n) (probes : Fin m → Readout H d) (z : Draw H d n)
+    (i : Fin n) : MuSlot H d B t m → ℝ
+  | .feature s l a => φ (preact φ ξ (past s) l.val a i)
+  | .adjoint s l a => (n : ℝ) * sensitivity φ ξ (past s) l.val a i
+  | .signal s a => R.error s.val (logits φ ξ (past s)) a
+  | .inputWeight j => past (Fin.last t) (.input i j)
+  | .outputWeight => (n : ℝ) * past (Fin.last t) (.output i)
+  | .probe b => (probes b).test ((probes b).program.rows (probes b).K 0 z i)
+  | .action k b => ∑ j, past (Fin.last t) (.middle k i j) *
+      (probes b).test ((probes b).program.rows (probes b).K 0 z j)
+
+private abbrev MuPast {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (ρ : ℝ) (γ : Gains H) (z : Draw H d n) (t : ℕ) :=
+  history (AbcdParam.mup (H+1)) φ ξ R (1-ρ) (fun _ s _ _ l => (γ s l)⁻¹) z t
+
+private abbrev PairKernel (ι : Type) := (ι → ℝ) → (ι → ℝ) → ℝ
+
+/-- A terminal kernel accepts PL decoders for the anchor and the copied row. -/
+def MuKernelPL {ι : Type} (F : (ι → ℝ) → (ι → ℝ) → ℝ) : Prop :=
+  ∀ {k : ℕ} (x y : ι → Rows k → ℝ), (∀ a, Blocks.PLx (x a)) → (∀ a, Blocks.PLx (y a)) →
+    Blocks.PLx (fun w => F (fun a => x a w) (fun a => y a w))
+
+private def pairMean {n : ℕ} {ι : Type} (x : Fin n → ι → ℝ) (F : PairKernel ι) : ℝ :=
+  (∑ i, (∑ j, F (x i) (x j)) / n) / n
+
+/-- An unused copy cancels even at width one. -/
+private lemma pairMean_left {n : ℕ} (hn : 0 < n) {ι : Type} (x : Fin n → ι → ℝ)
+    (f : (ι → ℝ) → ℝ) : pairMean x (fun a _ => f a) = (∑ i, f (x i)) / n := by
+  have h : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+  simp only [pairMean, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+    mul_div_cancel_left₀ _ h]
+
+/-- Summing a square-layer kernel uses the product empirical measure, including collisions. -/
+private lemma pairMean_double {n : ℕ} {ι : Type} (x : Fin n → ι → ℝ) (F : PairKernel ι) :
+    pairMean x F = (∑ i, ∑ j, F (x i) (x j)) / (n : ℝ) ^ 2 := by
+  rw [pairMean, ← Finset.sum_div, div_div, pow_two]
+
+/-- Edge shapes select the two operands of the same optimizer at every source time. -/
+private inductive MuEdge (H d : ℕ) where
+  | input (a : Fin d)
+  | middle (k : Fin H)
+  | output
+
+private def MuEdge.atRow {n : ℕ} : MuEdge H d → Fin n → Fin n → Edge H d n
+  | .input a, i, _ => .input i a
+  | .middle k, i, j => .middle k i j
+  | .output, i, _ => .output i
+
+private def MuEdge.layer : MuEdge H d → Layer H
+  | .input _ => 0
+  | .middle k => k.succ.castSucc
+  | .output => Fin.last (H+1)
+
+private def muJac {t m : ℕ} (ξ : Fin B → Fin d → ℝ) (s : Fin (t+1)) (a : Fin B)
+    (u : MuEdge H d) (x y : MuSlot H d B t m → ℝ) : ℝ :=
+  match u with
+  | .input b => x (.adjoint s 0 a) * ξ a b
+  | .middle k => x (.adjoint s k.succ a) * y (.feature s k.castSucc a)
+  | .output => x (.feature s (Fin.last H) a)
+
+private def muBar {t m : ℕ} (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (u : MuEdge H d) : PairKernel (MuSlot H d B t m) := fun x y =>
+  R.Q u.layer t fun s => ∑ a, x (.signal s a) * muJac ξ s a u x y
+
+/-- The gain acts after Q, so the history passed to Q only reads the trained rows. -/
+private lemma muBar_pl {t m : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (u : MuEdge H d) : MuKernelPL (muBar (t := t) (m := m) ξ R u) := by
+  intro k x y hx hy
+  apply Blocks.PLx.comp_pl (hs.optimizer u.layer t)
+  intro s
+  apply Blocks.PLx.sum Finset.univ
+  intro a _
+  apply (hx (.signal s a)).mul
+  cases u with
+  | input b => exact (hx (.adjoint s 0 a)).mul_const (ξ a b)
+  | middle l => exact (hx (.adjoint s l.succ a)).mul (hy (.feature s l.castSucc a))
+  | output => exact hx (.feature s (Fin.last H) a)
+
+/-- In μ units the physical Jacobian acquires one width factor on each hidden tensor. -/
+private lemma muBar_value {n t m : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (past : Fin (t+1) → Weights H d n) (probes : Fin m → Readout H d)
+    (z : Draw H d n) (u : MuEdge H d) (i j : Fin n) :
+    muBar ξ R u (muSlotValue φ ξ R past probes z i) (muSlotValue φ ξ R past probes z j) =
+      rawUpdate (AbcdParam.mup (H+1)) φ ξ R t past (u.atRow i j) := by
+  cases u with
+  | input b =>
+    apply congrArg (R.Q 0 t)
+    funext s
+    simp only [muSlotValue, muJac, optimizerInput, MuEdge.atRow, Edge.layer, jacobian]
+    have he : (AbcdParam.mup (H+1)).d 0 - (AbcdParam.mup (H+1)).a 0 = 1 := by
+      norm_num [AbcdParam.mup, AbcdParam.uniform, Fin.ext_iff]
+    rw [he, Real.rpow_one, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun a _ => by ring
+  | middle k =>
+    apply congrArg (R.Q k.succ.castSucc t)
+    funext s
+    simp only [muSlotValue, muJac, optimizerInput, MuEdge.atRow, Edge.layer, jacobian,
+      Fin.val_succ, Fin.val_castSucc]
+    have he : (AbcdParam.mup (H+1)).d k.succ.castSucc -
+        (AbcdParam.mup (H+1)).a k.succ.castSucc = 1 := by
+      norm_num [AbcdParam.mup, AbcdParam.uniform, Fin.castSucc_ne_last]
+    rw [he, Real.rpow_one, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun a _ => by ring
+  | output =>
+    apply congrArg (R.Q (Fin.last (H+1)) t)
+    funext s
+    simp [muSlotValue, muJac, optimizerInput, MuEdge.atRow, Edge.layer, jacobian,
+      AbcdParam.mup, AbcdParam.uniform]
+
+private structure MuSample (H d p : ℕ) where
+  n : ℕ
+  pos : 0 < n
+  c : Rows p
+  z : Draw H d n
+
+private abbrev RowField (H d p : ℕ) :=
+  (w : MuSample H d p) → Fin w.n → Fin w.n → ℝ
+
+private def matrixEdge {n : ℕ} (k : Fin H) (tr : Bool) (i j : Fin n) : Edge H d n :=
+  if tr then .middle k j i else .middle k i j
+
+/-- A two-row expression can retain a row after summing its other index. -/
+private inductive RowExpr {H d p : ℕ} : RowField H d p → Prop where
+  | scalar {f : Rows p → ℝ} (h : Blocks.PLx f) : RowExpr (H := H) (d := d) (fun w _ _ => f w.c)
+  | input (b : Fin (d+1)) : RowExpr (H := H) (p := p) (d := d) (fun w i _ => w.z.1 i b)
+  | probe (a : Readout H d) : RowExpr (p := p) (fun w i _ => a.test (a.program.rows a.K 0 w.z i))
+  | map {r : ℕ} {f : Rows r → ℝ} (h : Blocks.PLx f) {v : Fin r → RowField H d p}
+      (hv : ∀ b, RowExpr (v b)) : RowExpr (fun w i j => f (fun b => v b w i j))
+  | activation {φ : ℝ → ℝ} (hd : Differentiable ℝ φ)
+      (h : Blocks.PLx (fun u : Rows 1 => deriv φ (u 0))) {v : RowField H d p} (hv : RowExpr v) :
+      RowExpr (fun w i j => φ (v w i j))
+  | mul {f g : RowField H d p} (hf : RowExpr f) (hg : RowExpr g) :
+      RowExpr (fun w i j => f w i j * g w i j)
+  | sub {f g : RowField H d p} (hf : RowExpr f) (hg : RowExpr g) :
+      RowExpr (fun w i j => f w i j - g w i j)
+  | sum {r : ℕ} {f : Fin r → RowField H d p} (hf : ∀ b, RowExpr (f b)) :
+      RowExpr (fun w i j => ∑ b, f b w i j)
+  | swap {f : RowField H d p} (hf : RowExpr f) : RowExpr (fun w i j => f w j i)
+  | column {f : RowField H d p} (hf : RowExpr f) : RowExpr (fun w _ j => f w j j)
+  | mean {f : RowField H d p} (hf : RowExpr f) : RowExpr (fun w i _ => (∑ j, f w i j) / w.n)
+  | mat (k : Fin H) (tr : Bool) {v : RowField H d p} (hv : RowExpr v) :
+      RowExpr (fun w i _ => ∑ j, ((w.n : ℝ) ^ (-(1/2) : ℝ) *
+        (matrixEdge k tr i j : Edge H d w.n).noise w.z) * v w j j)
+
+/-- Change the evaluator of an expression by a finite, pointwise identity. -/
+private lemma RowExpr.congr {p : ℕ} {f g : RowField H d p} (hf : RowExpr f)
+    (h : ∀ w i j, f w i j = g w i j) : RowExpr g := (funext fun w => funext fun i => funext (h w i)) ▸ hf
+
+/-- Lower a finite family of two-row expressions into one primitive program on the original draw. -/
+private lemma compile_row_exprs {p : ℕ} {ι : Type} [Finite ι] (v : ι → RowField H d p)
+    (hv : ∀ a, RowExpr (v a)) (F : PairKernel ι) (hF : MuKernelPL F) :
+    ∃ (P : PrimitiveProgram H (d+1) p) (K : ℕ) (addr : ι → Fin (K+K))
+      (result : Fin (K+K)), ∀ (w : MuSample H d p) (i : Fin w.n),
+        (∀ a, P.rows K w.c w.z i (addr a) = v a w i i) ∧
+          P.rows K w.c w.z i result =
+            (∑ j, F (fun a => v a w i i) (fun a => v a w j j)) / w.n := by
+  -- Keep a PL decoder on two rows for each operand. Append operand prefixes successively,
+  -- relabelling both halves of the row and retaining the original input and matrix labels.
+  -- Replay probe lines with their zero scalar tuple. Scalar reads, arithmetic and swaps
+  -- compose decoders; the mean-value bound from the PL derivative handles activation.
+  -- Materialize a mean by an order-one register and a matrix operand by its diagonal
+  -- decoder on the MatMul line. Finally store each diagonal and one order-one F register.
+  sorry
+
+private abbrev TensorField (H d p : ℕ) := (w : MuSample H d p) → Weights H d w.n
+
+/-- A trained square weight is represented by its two actions, including on arbitrary probe rows. -/
+private structure MuState {H d p : ℕ} (W : TensorField H d p) : Prop where
+  input : ∀ b : Fin d, RowExpr (fun w i _ => W w (.input i b))
+  output : RowExpr (fun w i _ => (w.n : ℝ) * W w (.output i))
+  action : ∀ (k : Fin H) (tr : Bool) (v : RowField H d p), RowExpr v →
+    RowExpr (fun w i _ => ∑ j, W w (matrixEdge k tr i j) * v w j j)
+
+/-- Boundary vectors are unscaled Gaussian inputs and square weights use the primitive matrix scale. -/
+private lemma mu_initial_state {p : ℕ} :
+    MuState (fun w : MuSample H d p => initial (AbcdParam.mup (H+1)) w.z) := by
+  constructor
+  · intro b
+    apply (RowExpr.input b.castSucc).congr
+    intro w i j
+    norm_num [initial, Edge.layer, Edge.noise, AbcdParam.mup, AbcdParam.uniform, Fin.ext_iff]
+  · apply (RowExpr.input (Fin.last d)).congr
+    intro w i j
+    have hn : (w.n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr w.pos.ne'
+    norm_num [initial, Edge.layer, Edge.noise, AbcdParam.mup, AbcdParam.uniform,
+      Real.rpow_neg_one, ← mul_assoc, hn]
+  · intro k tr v hv
+    apply (RowExpr.mat k tr hv).congr
+    intro w i j
+    apply Finset.sum_congr rfl
+    intro b _
+    cases tr <;> norm_num [matrixEdge, initial, Edge.layer, AbcdParam.mup, AbcdParam.uniform,
+      Fin.castSucc_ne_last]
+
+/-- Forward and reverse sweeps read the same trained tensors in μ units. -/
+private lemma mu_state_slots {p m t : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (past : (w : MuSample H d p) → Fin (t+1) → Weights H d w.n)
+    (hW : ∀ s, MuState (fun w => past w s)) (probes : Fin m → Readout H d) (a : MuSlot H d B t m) :
+    RowExpr (fun w i _ => muSlotValue φ ξ R (past w) probes w.z i a) := by
+  have pre (s : Fin (t+1)) (a : Fin B) (k : ℕ) (hk : k ≤ H) :
+      RowExpr (fun w i _ => preact φ ξ (past w s) k a i) := by
+    induction k with
+    | zero =>
+      simpa only [preact, Ops.linear_apply, mul_one] using
+        RowExpr.sum (fun b => ((hW s).input b).mul (RowExpr.scalar (Blocks.PLx.const (ξ a b))))
+    | succ k ih =>
+      have hf := RowExpr.activation hs.diff hs.derivative (ih (Nat.le_of_succ_le hk))
+      simpa only [preact, dif_pos (show k < H from hk), Ops.linear_apply, mul_one, matrixEdge,
+        Bool.false_eq_true, if_false] using (hW s).action ⟨k,hk⟩ false _ hf
+  have act (s : Fin (t+1)) (a : Fin B) (k : Fin (H+1)) :=
+    RowExpr.activation hs.diff hs.derivative (pre s a k.val (Nat.le_of_lt_succ k.isLt))
+  have der (s : Fin (t+1)) (a : Fin B) (k : ℕ) (hk : k ≤ H) :
+      RowExpr (fun w i _ => deriv φ (preact φ ξ (past w s) k a i)) :=
+    RowExpr.map hs.derivative (v := fun _ => fun w i _ => preact φ ξ (past w s) k a i)
+      (fun _ => pre s a k hk)
+  have up (s : Fin (t+1)) (a : Fin B) (k : ℕ) (hk : k ≤ H) :
+      RowExpr (fun w i _ => (w.n : ℝ) * upstream φ ξ (past w s) k a i) := by
+    induction k with
+    | zero => exact (hW s).output
+    | succ k ih =>
+      have hf := (ih (Nat.le_of_succ_le hk)).mul (der s a (H-k) (Nat.sub_le _ _))
+      apply ((hW s).action ⟨H-1-k, by omega⟩ true _ hf).congr
+      intro w i j
+      simp only [upstream, dif_pos (show k < H from hk), Ops.linearT_apply, mul_one,
+        matrixEdge, ↓reduceIte, Finset.mul_sum]
+      exact Finset.sum_congr rfl fun b _ => by ring
+  cases a with
+  | feature s l a => exact act s a l
+  | adjoint s l a =>
+    apply ((up s a (H-l.val) (Nat.sub_le _ _)).mul (der s a l.val (Nat.le_of_lt_succ l.isLt))).congr
+    intro w i j
+    simp only [muSlotValue, sensitivity, mul_assoc]
+  | signal s a =>
+    apply RowExpr.map (hs.signals s.val a) (v := fun b w _ _ => logits φ ξ (past w s) b)
+    intro b
+    apply (((hW s).output.mul (act s b (Fin.last H))).column.mean).congr
+    intro w i j
+    have hn : (w.n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr w.pos.ne'
+    simp only [logits, Ops.linear_apply, mul_one, Fin.val_last, mul_assoc, ← Finset.mul_sum,
+      mul_div_cancel_left₀ _ hn]
+  | inputWeight b => exact (hW (Fin.last t)).input b
+  | outputWeight => exact (hW (Fin.last t)).output
+  | probe b => exact RowExpr.probe (probes b)
+  | action k b => exact (hW (Fin.last t)).action k false _ (RowExpr.probe (probes b))
+
+/-- Each time slice of Q sees the same pair of source indices. -/
+private lemma mu_bar_expr {p t : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (past : (w : MuSample H d p) → Fin (t+1) → Weights H d w.n)
+    (hW : ∀ s, MuState (fun w => past w s)) (u : MuEdge H d) :
+    RowExpr (fun w i j => rawUpdate (AbcdParam.mup (H+1)) φ ξ R t (past w) (u.atRow i j)) := by
+  let x (w : MuSample H d p) := muSlotValue φ ξ R (past w) (m := 0) Fin.elim0 w.z
+  have hx (a : MuSlot H d B t 0) : RowExpr (fun w i _ => x w i a) :=
+    mu_state_slots φ ξ R hs past hW Fin.elim0 a
+  have hb : RowExpr (fun w i j => muBar ξ R u (x w i) (x w j)) := by
+    apply RowExpr.map (hs.optimizer u.layer t)
+    intro s
+    apply RowExpr.sum
+    intro a
+    apply (hx (.signal s a)).mul
+    cases u with
+    | input b => exact (hx (.adjoint s 0 a)).mul (RowExpr.scalar (Blocks.PLx.const (ξ a b)))
+    | middle k => exact (hx (.adjoint s k.succ a)).mul (hx (.feature s k.castSucc a)).column
+    | output => exact hx (.feature s (Fin.last H) a)
+  exact hb.congr fun w i j => muBar_value φ ξ R (past w) Fin.elim0 w.z u i j
+
+/-- A normalized square update acts by one empirical average in either orientation. -/
+private lemma mu_history_state {p : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) (g : Rows p → Gains H)
+    (t : ℕ) (hg : ∀ s < t, ∀ l, Blocks.PLx (fun c => g c s l)) :
+    ∀ b : Fin (t+1), MuState (fun w : MuSample H d p => MuPast φ ξ R ρ (g w.c) w.z t b) := by
+  induction t with
+  | zero => exact fun _ => mu_initial_state
+  | succ t ih =>
+    let past (w : MuSample H d p) := MuPast φ ξ R ρ (g w.c) w.z t
+    let W (w : MuSample H d p) := past w (Fin.last t)
+    let U (w : MuSample H d p) := rawUpdate (AbcdParam.mup (H+1)) φ ξ R t (past w)
+    let W' (w : MuSample H d p) := MuPast φ ξ R ρ (g w.c) w.z (t+1) (Fin.last (t+1))
+    let α (l : Layer H) (w : MuSample H d p) := R.η * g w.c t l
+    have hp : ∀ s, MuState (fun w => past w s) :=
+      ih (fun s h l => hg s (h.trans (Nat.lt_succ_self t)) l)
+    have hw : MuState W := hp (Fin.last t)
+    have hu (u : MuEdge H d) : RowExpr (fun w i j => U w (u.atRow i j)) :=
+      mu_bar_expr φ ξ R hs past hp u
+    have hα (l : Layer H) : RowExpr (fun (w : MuSample H d p) _ _ => α l w) :=
+      RowExpr.scalar (Blocks.PLx.const_mul R.η (hg t (Nat.lt_succ_self t) l))
+    have hc : RowExpr (fun (_ : MuSample H d p) _ _ => ρ) := RowExpr.scalar (Blocks.PLx.const ρ)
+    have step (w : MuSample H d p) (e : Edge H d w.n) :
+        W' w e = ρ * W w e - (α e.layer w * U w e) *
+          (w.n : ℝ) ^ (-((AbcdParam.mup (H+1)).a e.layer + (AbcdParam.mup (H+1)).c e.layer)) := by
+      simp only [W', W, U, α, past, MuPast, history, Fin.snoc_last, div_inv_eq_mul]
+      ring
+    have hnext : MuState W' := by
+      constructor
+      · intro b
+        apply ((hc.mul (hw.input b)).sub ((hα 0).mul (hu (.input b)))).congr
+        intro w i j
+        rw [step]
+        norm_num [MuEdge.atRow, Edge.layer, AbcdParam.mup, AbcdParam.uniform, Fin.ext_iff]
+      · apply ((hc.mul hw.output).sub ((hα (Fin.last (H+1))).mul (hu .output))).congr
+        intro w i j
+        rw [step]
+        have hn : (w.n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr w.pos.ne'
+        norm_num [MuEdge.atRow, Edge.layer, AbcdParam.mup, AbcdParam.uniform, Real.rpow_neg_one]
+        <;> field_simp [hn] <;> ring
+      · intro k tr v hv
+        let l : Layer H := k.succ.castSucc
+        have hmat : RowExpr (fun w i j => U w (matrixEdge k tr i j)) := by
+          cases tr with
+          | false => exact hu (.middle k)
+          | true => exact (hu (.middle k)).swap
+        apply ((hc.mul (hw.action k tr v hv)).sub ((hα l).mul (hmat.mul hv.column).mean)).congr
+        intro w i j
+        have hterm (b : Fin w.n) :
+            W' w (matrixEdge k tr i b) * v w b b =
+            ρ * (W w (matrixEdge k tr i b) * v w b b) -
+              (α l w / w.n) * (U w (matrixEdge k tr i b) * v w b b) := by
+          rw [step]
+          have hl : (matrixEdge k tr i b : Edge H d w.n).layer = l := by cases tr <;> rfl
+          rw [hl]
+          have he : (AbcdParam.mup (H+1)).a l + (AbcdParam.mup (H+1)).c l = 1 := by
+            norm_num [l, AbcdParam.mup, AbcdParam.uniform, Fin.castSucc_ne_last]
+          rw [he, Real.rpow_neg_one]
+          ring
+        simp only [hterm, Finset.sum_sub_distrib, ← Finset.mul_sum]
+        ring
+    intro b
+    refine Fin.lastCases (motive := fun s => MuState (fun w : MuSample H d p =>
+      MuPast φ ξ R ρ (g w.c) w.z (t+1) s)) hnext (fun s => ?_) b
+    simpa only [MuPast, history, Fin.snoc_castSucc, past] using hp s
+
+/-- The finite μ history keeps joint row addresses through every update [TP4b:1310–1311,2346–2367]. -/
+theorem mu_history_registers {p m : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) (t : ℕ) (g : Rows p → Gains H)
+    (hg : ∀ s < t, ∀ l, Blocks.PLx (fun c => g c s l)) (probes : Fin m → Readout H d)
+    (F : (MuSlot H d B t m → ℝ) → (MuSlot H d B t m → ℝ) → ℝ) (hF : MuKernelPL F) :
+    ∃ (P : PrimitiveProgram H (d+1) p) (K : ℕ) (addr : MuSlot H d B t m → Fin (K+K))
+      (result : Fin (K+K)), ∀ n, 0 < n → ∀ c z (i : Fin n),
+        let x := muSlotValue φ ξ R
+          (history (AbcdParam.mup (H+1)) φ ξ R (1-ρ) (fun _ s _ _ l => (g c s l)⁻¹) z t) probes z
+        (∀ a, P.rows K c z i (addr a) = x i a) ∧
+          P.rows K c z i result = (∑ j, F (x i) (x j)) / n := by
+  let past (w : MuSample H d p) := MuPast φ ξ R ρ (g w.c) w.z t
+  let v (a : MuSlot H d B t m) : RowField H d p :=
+    fun w i _ => muSlotValue φ ξ R (past w) probes w.z i a
+  have hv (a : MuSlot H d B t m) : RowExpr (v a) :=
+    mu_state_slots φ ξ R hs past (mu_history_state φ ξ R hs ρ g t hg) probes a
+  obtain ⟨P, K, addr, b, h⟩ := compile_row_exprs v hv F hF
+  exact ⟨P, K, addr, b, fun n hn c z i => h ⟨n, hn, c, z⟩ i⟩
+
+/-- Project the terminal register before taking a limit or specializing the gains. -/
+private lemma mu_kernel_program {p m : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) (t : ℕ) (g : Rows p → Gains H)
+    (hg : ∀ s < t, ∀ l, Blocks.PLx (fun c => g c s l)) (probes : Fin m → Readout H d)
+    (F : PairKernel (MuSlot H d B t m)) (hF : MuKernelPL F) :
+    ∃ (P : PrimitiveProgram H (d+1) p) (K : ℕ) (f : Rows (K+K) → ℝ), Blocks.PLx f ∧
+      ∀ n, 0 < n → ∀ c (z : Draw H d n), P.avg f c z =
+        pairMean (muSlotValue φ ξ R (MuPast φ ξ R ρ (g c) z t) probes z) F := by
+  obtain ⟨P, K, addr, b, hb⟩ := mu_history_registers φ ξ R hs ρ t g hg probes F hF
+  refine ⟨P, K, fun w => w b, Blocks.PLx.coord b, ?_⟩
+  intro n hn c z
+  exact congrArg (fun v : ℝ => v / n) (Finset.sum_congr rfl fun i _ => (hb n hn c z i).2)
+
+/-- The input coordinate is summed, while a square parameter uses one independent row index. -/
+private def layerKernel {ι : Type} (l : Layer H) (F : MuEdge H d → PairKernel ι) : PairKernel ι :=
+  if h₀ : l.val = 0 then fun x _ => ∑ b : Fin d, F (.input b) x x
+  else if h : l.val ≤ H then F (.middle ⟨l.val-1, by omega⟩)
+  else fun x _ => F .output x x
+
+/-- Summing fixed input coordinates preserves joint pseudo-Lipschitz regularity. -/
+private lemma layerKernel_pl {ι : Type} (l : Layer H) (F : MuEdge H d → PairKernel ι)
+    (hF : ∀ u, MuKernelPL (F u)) : MuKernelPL (layerKernel l F) := by
+  intro r x y hx hy
+  unfold layerKernel
+  split
+  · exact Blocks.PLx.sum Finset.univ fun b _ => hF (.input b) x x hx hx
+  · split
+    · exact hF _ x y hx hy
+    · exact hF .output x x hx hx
+
+/-- The two row averages give precisely the denominator selected by the layer exponent. -/
+private lemma layerKernel_value {n : ℕ} (hn : 0 < n) {ι : Type} (l : Layer H)
+    (x : Fin n → ι → ℝ) (F : MuEdge H d → PairKernel ι) (U : Weights H d n)
+    (h : ∀ u i j, F u (x i) (x j) = U (u.atRow i j)) :
+    pairMean x (layerKernel l F) = layerSum U l / (n : ℝ) ^ (2 * NT.countExponent l) := by
+  by_cases h₀ : l.val = 0
+  · have he : 2 * NT.countExponent l = 1 := by norm_num [NT.countExponent, h₀]
+    simp only [layerKernel, dif_pos h₀, pairMean_left hn, h, MuEdge.atRow, layerSum, he,
+      Real.rpow_one]
+  · by_cases hm : l.val ≤ H
+    · have hl : l ≠ Fin.last (H+1) := by
+        intro e
+        rw [e] at hm
+        exact (Nat.not_succ_le_self H) hm
+      have he : 2 * NT.countExponent l = 2 := by norm_num [NT.countExponent, h₀, hl]
+      simp only [layerKernel, dif_neg h₀, dif_pos hm, pairMean_double, h, MuEdge.atRow,
+        layerSum, he, Real.rpow_two]
+    · have hl : l = Fin.last (H+1) := by
+        apply Fin.ext
+        have := l.isLt
+        change l.val = H+1
+        omega
+      have he : 2 * NT.countExponent l = 1 := by norm_num [NT.countExponent, hl]
+      simp only [layerKernel, dif_neg h₀, dif_neg hm, pairMean_left hn, h, MuEdge.atRow,
+        layerSum, he, Real.rpow_one]
+
+/-- The square and both boundary energies are empirical tests in their physical μ units. -/
+private def statKernel {t : ℕ} (ξ : Fin B → Fin d → ℝ) (R : Routine H B) :
+    Statistic H B → PairKernel (MuSlot H d B t 0)
+  | .logit a => fun x _ => x .outputWeight * x (.feature (Fin.last t) (Fin.last H) a)
+  | .inputEnergy => fun x _ => ∑ b : Fin d, x (.inputWeight b) ^ 2
+  | .outputEnergy => fun x _ => x .outputWeight ^ 2
+  | .updateEnergy l => layerKernel l fun u x y => muBar ξ R u x y ^ 2
+
+/-- Squaring an optimizer response is an admissible terminal test. -/
+private lemma statKernel_pl {t : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (q : Statistic H B) : MuKernelPL (statKernel (t := t) ξ R q) := by
+  cases q with
+  | logit a =>
+    intro k x y hx hy
+    exact (hx .outputWeight).mul (hx (.feature (Fin.last t) (Fin.last H) a))
+  | inputEnergy =>
+    intro k x y hx hy
+    exact Blocks.PLx.sum Finset.univ fun b _ => by
+      simpa only [pow_two] using (hx (.inputWeight b)).mul (hx (.inputWeight b))
+  | outputEnergy =>
+    intro k x y hx hy
+    simpa only [statKernel, pow_two] using (hx .outputWeight).mul (hx .outputWeight)
+  | updateEnergy l =>
+    apply layerKernel_pl
+    intro u k x y hx hy
+    have hb := muBar_pl φ ξ R hs u x y hx hy
+    simpa only [pow_two] using hb.mul hb
+
+/-- Boundary products recover the physical logit and Frobenius readings at every positive width. -/
+private lemma statKernel_value {n : ℕ} (hn : 0 < n) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (ρ : ℝ) (γ : Gains H) (t : ℕ) (q : Statistic H B) (z : Draw H d n) :
+    pairMean (muSlotValue φ ξ R (MuPast φ ξ R ρ γ z t) (m := 0) Fin.elim0 z)
+        (statKernel ξ R q) = frozenStatistic φ ξ R ρ γ t q z := by
+  cases q with
+  | logit a =>
+    have h : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+    simp only [statKernel, pairMean_left hn, muSlotValue, frozenStatistic, logits,
+      Ops.linear_apply, mul_one, Fin.val_last, mul_assoc, ← Finset.mul_sum]
+    exact mul_div_cancel_left₀ _ h
+  | inputEnergy => rw [statKernel, pairMean_left hn]
+  | outputEnergy => rw [statKernel, pairMean_left hn]
+  | updateEnergy l =>
+    apply layerKernel_value hn
+    intro u i j
+    exact congrArg (fun a : ℝ => a ^ 2) (muBar_value φ ξ R _ Fin.elim0 z u i j)
+
+/-- The same finite code works for every value of its scalar inputs. -/
+private lemma statistic_program {p : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) (t : ℕ) (q : Statistic H B)
+    (g : Rows p → Gains H) (hg : ∀ s < t, ∀ l, Blocks.PLx (fun c => g c s l)) :
+    ∃ (P : PrimitiveProgram H (d+1) p) (K : ℕ) (f : Rows (K+K) → ℝ), Blocks.PLx f ∧
+      ∀ n, 0 < n → ∀ c (z : Draw H d n), P.avg f c z = frozenStatistic φ ξ R ρ (g c) t q z := by
+  obtain ⟨P, K, f, hf, he⟩ := mu_kernel_program φ ξ R hs ρ t g hg Fin.elim0 (statKernel ξ R q)
+    (statKernel_pl φ ξ R hs q)
+  exact ⟨P, K, f, hf, fun n hn c z => (he n hn c z).trans (statKernel_value hn φ ξ R ρ _ t q z)⟩
+
 /-- Unroll the input, transpose, readout and outer updates before taking their kets [eqn:muP_op_update_wd]. -/
 theorem frozen_readouts (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (hs : Smooth φ R) (ρ : ℝ) : ∃ A : KetTable H d B, Represents A φ ξ R ρ := by
-  sorry
+  have h (γ : Gains H) (t : ℕ) (q : Statistic H B) :
+      ∃ a : Readout H d, ∀ n, 0 < n → ∀ z : Draw H d n, a.eval z = frozenStatistic φ ξ R ρ γ t q z := by
+    obtain ⟨P, K, f, hf, he⟩ := statistic_program φ ξ R hs ρ t q (fun _ : Rows 0 => γ)
+      (fun s _ l => Blocks.PLx.const (γ s l))
+    exact ⟨⟨P, K, f, hf⟩, fun n hn z => he n hn 0 z⟩
+  choose A hA using h
+  exact ⟨A, hA⟩
 
 /-- The ket is intrinsic to the finite observable, independently of its register layout [thm:MasterTheorem]. -/
 theorem ket_table_unique (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
@@ -189,6 +670,114 @@ private theorem finite_pair_equation (φ : ℝ → ℝ) (ξ : Fin B → Fin d �
       rw [hCD, hb, hg]
       simp only [weightPair, div_eq_mul_inv, C, f, g, past, ν, p] <;> ring
 
+private def probePair (row col : Readout H d) : Fin 2 → Readout H d :=
+  Fin.cons row (fun _ => col)
+
+/-- Match the row and column of each probe with the corresponding optimizer operands. -/
+private def probeFactor {t : ℕ} (v : Fin d → ℝ) : MuEdge H d → PairKernel (MuSlot H d B t 2)
+  | .input b => fun x _ => x (.probe 0) * v b
+  | .middle _ => fun x y => x (.probe 0) * y (.probe 1)
+  | .output => fun x _ => x (.probe 1)
+
+private def weightKernel {t : ℕ} (l : Layer H) (v : Fin d → ℝ) : PairKernel (MuSlot H d B t 2) :=
+  if h₀ : l.val = 0 then fun x _ => ∑ b, x (.inputWeight b) * (x (.probe 0) * v b)
+  else if hm : l.val ≤ H then fun x _ => x (.probe 0) * x (.action ⟨l.val-1, by omega⟩ 1)
+  else fun x _ => x .outputWeight * x (.probe 1)
+
+/-- Multiplying the executed probe by a boundary weight or matrix action preserves regularity. -/
+private lemma weightKernel_pl {t : ℕ} (l : Layer H) (v : Fin d → ℝ) :
+    MuKernelPL (weightKernel (t := t) (B := B) l v) := by
+  intro k x y hx hy
+  unfold weightKernel
+  split
+  · exact Blocks.PLx.sum Finset.univ fun b _ => (hx (.inputWeight b)).mul ((hx (.probe 0)).mul_const _)
+  · split
+    · exact (hx (.probe 0)).mul (hx (.action _ 1))
+    · exact (hx .outputWeight).mul (hx (.probe 1))
+
+/-- Testing the square physical weight uses its action on the executed column probe. -/
+private lemma weightKernel_value {t n : ℕ} (hn : 0 < n) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (past : Fin (t+1) → Weights H d n) (z : Draw H d n) (l : Layer H)
+    (row col : Readout H d) (v : Fin d → ℝ) :
+    pairMean (muSlotValue φ ξ R past (probePair row col) z) (weightKernel l v) =
+      weightPair l (past (Fin.last t)) (productProbe row col v n z) := by
+  let p := AbcdParam.mup (H+1)
+  change pairMean _ _ = (n : ℝ) ^ (p.a l + p.c l - 2 * NT.countExponent l) * layerSum _ l
+  have hp₀ : probePair row col 0 = row := by simp only [probePair, Fin.cons_zero]
+  have hp₁ : probePair row col 1 = col := by simp only [probePair, Fin.cons_one]
+  by_cases h₀ : l.val = 0
+  · have hl : l ≠ Fin.last (H+1) := by
+      intro e
+      rw [e] at h₀
+      exact Nat.succ_ne_zero H h₀
+    have he : p.a l + p.c l - 2 * NT.countExponent l = -1 := by
+      norm_num [p, AbcdParam.mup, AbcdParam.uniform, NT.countExponent, h₀, hl]
+    simp only [weightKernel, dif_pos h₀, pairMean_left hn, muSlotValue, weightPair, he,
+      Real.rpow_neg_one, layerSum, productProbe, hp₀, div_eq_inv_mul]
+  · by_cases hm : l.val ≤ H
+    · have hl : l ≠ Fin.last (H+1) := by
+        intro e
+        rw [e] at hm
+        exact (Nat.not_succ_le_self H) hm
+      have he : p.a l + p.c l - 2 * NT.countExponent l = -1 := by
+        norm_num [p, AbcdParam.mup, AbcdParam.uniform, NT.countExponent, h₀, hl]
+      simp only [weightKernel, dif_neg h₀, dif_pos hm, pairMean_left hn, muSlotValue,
+        weightPair, he, Real.rpow_neg_one, layerSum, productProbe, hp₀, hp₁, div_eq_inv_mul,
+        Finset.mul_sum, mul_comm, mul_left_comm, mul_assoc]
+    · have hl : l = Fin.last (H+1) := by
+        apply Fin.ext
+        have := l.isLt
+        change l.val = H+1
+        omega
+      have he : p.a l + p.c l - 2 * NT.countExponent l = 0 := by
+        norm_num [p, AbcdParam.mup, AbcdParam.uniform, NT.countExponent, hl]
+      have h : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+      simp only [weightKernel, dif_neg h₀, dif_neg hm, pairMean_left hn, muSlotValue,
+        weightPair, he, Real.rpow_zero, one_mul, layerSum, productProbe, hp₁, mul_assoc,
+        ← Finset.mul_sum]
+      exact mul_div_cancel_left₀ _ h
+
+/-- Specializing scalar inputs to a fixed gain schedule gives an ordinary program readout. -/
+private lemma probe_kernel_readout (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (ρ : ℝ) (γ : Gains H) (t : ℕ) (row col : Readout H d)
+    (F : PairKernel (MuSlot H d B t 2)) (hF : MuKernelPL F) :
+    ∃ A : Readout H d, ∀ n, 0 < n → ∀ z : Draw H d n, A.eval z =
+      pairMean (muSlotValue φ ξ R (MuPast φ ξ R ρ γ z t) (probePair row col) z) F := by
+  obtain ⟨P, K, f, hf, he⟩ := mu_kernel_program φ ξ R hs ρ t (fun _ : Rows 0 => γ)
+    (fun s _ l => Blocks.PLx.const (γ s l)) (probePair row col) F hF
+  exact ⟨⟨P, K, f, hf⟩, fun n hn z => he n hn 0 z⟩
+
+/-- Both time slices and the raw bar use exactly the same probe programs and draw. -/
+private lemma product_probe_readings (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (ρ : ℝ) (γ : Gains H) (t : ℕ) (l : Layer H) (row col : Readout H d)
+    (v : Fin d → ℝ) :
+    ∃ before after bar, PairReadings φ ξ R ρ γ t l (productProbe row col v) before after bar := by
+  have weight (s : ℕ) : ∃ A : Readout H d, ∀ n, 0 < n → ∀ z : Draw H d n,
+      A.eval z = weightPair l (MuPast φ ξ R ρ γ z s (Fin.last s)) (productProbe row col v n z) := by
+    obtain ⟨a, ha⟩ := probe_kernel_readout φ ξ R hs ρ γ s row col (weightKernel l v) (weightKernel_pl l v)
+    exact ⟨a, fun n hn z => (ha n hn z).trans (weightKernel_value hn φ ξ R _ z l row col v)⟩
+  let F (u : MuEdge H d) : PairKernel (MuSlot H d B t 2) :=
+    fun x y => muBar ξ R u x y * probeFactor v u x y
+  have hF (u : MuEdge H d) : MuKernelPL (F u) := by
+    intro k x y hx hy
+    apply (muBar_pl φ ξ R hs u x y hx hy).mul
+    cases u with
+    | input b => exact (hx (.probe 0)).mul_const (v b)
+    | middle k => exact (hx (.probe 0)).mul (hy (.probe 1))
+    | output => exact hx (.probe 1)
+  obtain ⟨before, hb⟩ := weight t
+  obtain ⟨after, ha⟩ := weight (t+1)
+  obtain ⟨bar, hu⟩ := probe_kernel_readout φ ξ R hs ρ γ t row col (layerKernel l F) (layerKernel_pl l F hF)
+  refine ⟨before, after, bar, ?_⟩
+  intro n hn z
+  refine ⟨hb n hn z, ha n hn z, (hu n hn z).trans ?_⟩
+  apply layerKernel_value hn
+  intro u i j
+  dsimp only [F]
+  rw [muBar_value]
+  apply congrArg (fun x : ℝ => _ * x)
+  cases u <;> rfl
+
 /-- The weak bar equation holds for represented probes, which include every executed product probe. -/
 theorem mu_weight_equation (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (ρ : ℝ) (γ : Gains H) (t : ℕ) (l : Layer H) :
@@ -212,12 +801,33 @@ theorem mu_weight_equation (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R 
     refine tendsto_nhds_unique_of_eventuallyEq ha he ?_
     filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
     exact finite_pair_equation φ ξ R ρ γ t l test before after bar h n hn (z n)
-  · sorry
+  · intro hs row col v
+    exact product_probe_readings φ ξ R hs ρ γ t l row col v
 
 def finiteMu (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (ρ : ℝ) (t : ℕ) {n : ℕ} (z : Draw H d n) : Rows B :=
   let p := AbcdParam.mup (H+1)
   logits φ ξ (trained (mode.param p) φ ξ R (1-ρ) (mode.finite p) t z)
+
+/-- Gains after the final snoc cannot change any source weight in the prefix. -/
+private lemma muPast_congr {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (ρ : ℝ) (z : Draw H d n) (γ δ : Gains H) (t : ℕ)
+    (h : ∀ s < t, γ s = δ s) : MuPast φ ξ R ρ γ z t = MuPast φ ξ R ρ δ z t := by
+  induction t with
+  | zero => rfl
+  | succ t ih =>
+    have hp := ih (fun s hs => h s (hs.trans (Nat.lt_succ_self t)))
+    dsimp only [MuPast] at hp ⊢
+    simp only [history, hp, h t (Nat.lt_succ_self t)]
+
+/-- Truncating gains at the observation time also preserves the current raw update. -/
+private lemma statistic_congr {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (ρ : ℝ) (z : Draw H d n) (γ δ : Gains H) (t : ℕ) (q : Statistic H B)
+    (h : ∀ s < t, γ s = δ s) :
+    frozenStatistic φ ξ R ρ γ t q z = frozenStatistic φ ξ R ρ δ t q z := by
+  have hp := muPast_congr φ ξ R ρ z γ δ t h
+  dsimp only [MuPast] at hp
+  cases q <;> simp only [frozenStatistic, hp]
 
 /-- Frozen μ observables tolerate convergent adapted gain prefixes [thm:MasterTheorem, eqn:muP_in_update_gclip]. -/
 theorem adapted_readout (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
@@ -228,7 +838,36 @@ theorem adapted_readout (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : R
     (hγ : ∀ᵐ ω ∂μ, ∀ s < t, Tendsto (fun n => γ n ω s) atTop (𝓝 (γ₀ s))) :
     ∀ᵐ ω ∂μ, Tendsto (fun n => frozenStatistic φ ξ R ρ (γ n ω) t q (Z n ω)) atTop
       (𝓝 (A γ₀ t q).ket) := by
-  sorry
+  let e : Fin t × Layer H ≃ Fin (t * ((H+1)+1)) := finProdFinEquiv
+  let pack (δ : Gains H) : Rows (t * ((H+1)+1)) := fun b => δ (e.symm b).1.val (e.symm b).2
+  let g (c : Rows (t * ((H+1)+1))) : Gains H := fun s l =>
+    if h : s < t then c (e (⟨s,h⟩, l)) else γ₀ s l
+  have hg (s : ℕ) (hst : s < t) (l : Layer H) : Blocks.PLx (fun c => g c s l) := by
+    simpa only [g, dif_pos hst] using Blocks.PLx.coord (e (⟨s,hst⟩, l))
+  have hpack (δ : Gains H) (s : ℕ) (hst : s < t) : g (pack δ) s = δ s := by
+    funext l
+    simp only [g, dif_pos hst, pack, Equiv.symm_apply_apply]
+  obtain ⟨P, K, f, ⟨C, r, hf⟩, he⟩ := statistic_program φ ξ R hs ρ t q g hg
+  have hread (n : ℕ) (hn : 0 < n) (δ : Gains H) (z : Draw H d n) :
+      P.avg f (pack δ) z = frozenStatistic φ ξ R ρ δ t q z :=
+    (he n hn (pack δ) z).trans (statistic_congr φ ξ R ρ z _ δ t q (hpack δ))
+  have hθ : ∀ᵐ ω ∂μ, Tendsto (fun n => pack (γ n ω)) atTop (𝓝 (pack γ₀)) := by
+    filter_upwards [hγ] with ω hw
+    apply tendsto_pi_nhds.mpr
+    intro b
+    exact tendsto_pi_nhds.mp (hw (e.symm b).1.val (e.symm b).1.isLt) (e.symm b).2
+  have had := nexort_ae P K hZ (θ := fun n ω => pack (γ n ω)) (c₀ := pack γ₀) hθ
+  have hfix := nexort_ae P K hZ (θ := fun _ _ => pack γ₀) (c₀ := pack γ₀)
+    (ae_of_all μ fun _ => tendsto_const_nhds)
+  filter_upwards [had, hfix, (A γ₀ t q).ae Z hZ] with ω ha hb hc
+  have hk : P.encoded.ketAvg f (pack γ₀) = (A γ₀ t q).ket := by
+    apply tendsto_nhds_unique_of_eventuallyEq (hb f C r hf) hc
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    exact (hread n hn γ₀ (Z n ω)).trans (hA γ₀ t q n hn (Z n ω)).symm
+  rw [← hk]
+  apply (ha f C r hf).congr'
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  exact hread n hn (γ n ω) (Z n ω)
 
 /-- The square matrix contributes n² independent squares, giving summable Chebyshev tails. -/
 private lemma hidden_noise_energy (k : Fin H) {S : Type*} [MeasurableSpace S] {μ : Measure S}
