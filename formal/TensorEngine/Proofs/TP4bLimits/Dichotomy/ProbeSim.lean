@@ -69,7 +69,7 @@ private def probeOperandPair (a b : Fin B) (k : Fin H) (η e : ℝ) {n : ℕ}
 /-- Both operands are read on the same column index before applying the square matrix. -/
 private theorem probe_operand_width (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (a b : Fin B) (k : Fin H) (η e : ℝ) (F : Rows 2 → ℝ) (hF : Blocks.PLx F) :
-    ∃ m : ℝ, ∀ᵐ z ∂widthLaw H d, Tendsto (fun n =>
+    ∃ m : ℝ, ∀ᵐ z ∂widthLaw H d, Tendsto (fun n : ℕ =>
       (∑ i, F (E.probeOperandPair p a b k η e (z n) i)) / n) atTop (𝓝 m) := by
   let test (w : Rows 4) := F ![w 0, E.φ (w 2) / η^e]
   have hφ := Blocks.PLx.comp_pl E.activation.pl (fun _ : Fin 1 => Blocks.PLx.coord (2 : Fin 4))
@@ -78,7 +78,8 @@ private theorem probe_operand_width (hi : p.InitStable) (hg : p.InitFaithful) (h
     intro j
     fin_cases j
     · exact Blocks.PLx.coord 0
-    · simpa only [div_eq_mul_inv] using hφ.mul_const (η^e)⁻¹
+    · change Blocks.PLx (fun w : Rows 4 => E.φ (w 2) / η^e)
+      simpa only [div_eq_mul_inv] using hφ.mul_const (η^e)⁻¹
   obtain ⟨A,hA⟩ := E.probe_column_pre_readout p hi hg hb a b k.castSucc η 0 test ht
   refine ⟨A.P.encoded.ketAvg (fun w => w A.coord) (A.center η), ?_⟩
   filter_upwards [probeEval_ae A η] with z hz
@@ -155,16 +156,20 @@ theorem probe_hat_factor {m : ℕ} (A : Matrix (Fin 3) (Fin m) ℝ)
     have h₂₀ := (symm 2 0).trans h₀₂
     have h₂₁ := (symm 2 1).trans h₁₂
     ext i j
-    fin_cases i <;> fin_cases j
-    · simpa [C, Matrix.mul_apply, Fin.sum_univ_three, pow_two, mul_comm] using (show K 0 0 = σ^2 from h₀)
-    · simpa [C, Matrix.mul_apply, Fin.sum_univ_three, pow_two, mul_comm] using hb.symm
-    · simpa [C, Matrix.mul_apply, Fin.sum_univ_three, pow_two, mul_comm] using (show K 0 2 = 0 from h₀₂)
-    · simpa [C, Matrix.mul_apply, Fin.sum_univ_three, pow_two, mul_comm] using h₁₀
-    · simpa [C, Matrix.mul_apply, Fin.sum_univ_three, pow_two, mul_comm] using hsum.symm
-    · simpa [C, Matrix.mul_apply, Fin.sum_univ_three, pow_two, mul_comm] using (show K 1 2 = 0 from h₁₂)
-    · simpa [C, Matrix.mul_apply, Fin.sum_univ_three, pow_two, mul_comm] using h₂₀
-    · simpa [C, Matrix.mul_apply, Fin.sum_univ_three, pow_two, mul_comm] using h₂₁
-    · simpa [C, Matrix.mul_apply, Fin.sum_univ_three, pow_two, mul_comm] using (show K 2 2 = τ^2 from h₂)
+    have h₀' : K 0 0 = σ^2 := h₀
+    have h₂' : K 2 2 = τ^2 := h₂
+    rw [Matrix.mul_apply, Fin.sum_univ_three]
+    simp only [Matrix.transpose_apply]
+    fin_cases i <;> fin_cases j <;> simp [C]
+    · linear_combination h₀'
+    · linear_combination -hb
+    · exact h₀₂
+    · linear_combination h₁₀
+    · linear_combination -hsum
+    · exact h₁₂
+    · exact h₂₀
+    · exact h₂₁
+    · linear_combination h₂'
   have hC : C.mulVec = fun w : Rows 3 => ![σ*w 0, b*w 0+c*w 1, τ*w 2] := by
     funext w j
     fin_cases j <;> simp [C, Matrix.mulVec, dotProduct, Fin.sum_univ_three]
@@ -234,8 +239,12 @@ theorem probe_outer_path (T : ProbeKetPath) {r : ℕ} (F : Rows (r+4) → ℝ)
     let A := (|F 0|+|L|)*(1+B)^(p+1)
     let J (w : Rows 3) := (1+‖w‖)^(d*(p+1))
     have hj : Integrable J (Programs.stdPi 3) := Programs.integrable_one_add_norm_pow_stdPi 3 _
-    have hJ : 0 ≤ ∫ w, J w ∂Programs.stdPi 3 := integral_nonneg fun w => by dsimp [J]; positivity
-    have hA : 0 ≤ A := by dsimp [A]; positivity
+    have hJ : 0 ≤ ∫ w, J w ∂Programs.stdPi 3 := integral_nonneg fun w => by
+      dsimp [J]
+      positivity
+    have hA : 0 ≤ A := by
+      dsimp [A]
+      positivity
     refine ⟨A*(∫ w, J w ∂Programs.stdPi 3),p+1,mul_nonneg hA hJ,fun η hη u => ?_⟩
     have hdom (w : Rows 3) : ‖F (Fin.append u (T.row η w))‖ ≤ A*(1+‖u‖)^(p+1)*J w := by
       let v := T.row η w
@@ -243,18 +252,22 @@ theorem probe_outer_path (T : ProbeKetPath) {r : ℕ} (F : Rows (r+4) → ℝ)
       have hv₀ : ‖v‖ ≤ B*(1+‖w‖)^d := hw η hη w
       have hv : 1+‖v‖ ≤ (1+B)*(1+‖w‖)^d := by linarith only [hv₀, hbase]
       have hsize : 1+‖Fin.append u v‖ ≤ (1+‖u‖)*((1+B)*(1+‖w‖)^d) := by
-        calc _ ≤ 1+‖(u,v)‖ := add_le_add_left (Programs.Univ.norm_append_le u v) 1
+        calc _ ≤ 1+‖(u,v)‖ := add_le_add le_rfl (Programs.Univ.norm_append_le u v)
              _ ≤ (1+‖u‖)*(1+‖v‖) := Programs.Outer.one_add_norm_prod_le u v
              _ ≤ _ := mul_le_mul_of_nonneg_left hv (by positivity)
       calc
         ‖F (Fin.append u v)‖ ≤ (|F 0|+|L|)*(1+‖Fin.append u v‖)^(p+1) := hpl.growth _
         _ ≤ (|F 0|+|L|)*((1+‖u‖)*((1+B)*(1+‖w‖)^d))^(p+1) :=
           mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hsize _) (by positivity)
-        _ = A*(1+‖u‖)^(p+1)*J w := by simp only [A,J,mul_pow,pow_mul]; ring
+        _ = A*(1+‖u‖)^(p+1)*J w := by
+          simp only [A,J,mul_pow,pow_mul]
+          ring
     calc
       _ ≤ ∫ w, A*(1+‖u‖)^(p+1)*J w ∂Programs.stdPi 3 :=
         norm_integral_le_of_norm_le (hj.const_mul _) (ae_of_all _ hdom)
-      _ = _ := by rw [integral_const_mul]; ring
+      _ = _ := by
+        rw [integral_const_mul]
+        ring
 
 /-- Lift a normalized scalar preactivation on the three normal coordinates to both column readings. -/
 theorem probe_scalar_path (R : ProbeRow) {δ q : ℝ} (he : 0 < q/δ)
@@ -292,7 +305,8 @@ theorem probe_scalar_path (R : ProbeRow) {δ q : ℝ} (he : 0 < q/δ)
     · exact tendsto_const_nhds
     · exact tendsto_const_nhds
     · exact ht w
-    · simpa only [sub_zero] using (ht w).sub hzero
+    · change Tendsto (fun η => y η w - x w/η^(q/δ)) atTop (𝓝 (z w))
+      simpa only [sub_zero] using (ht w).sub hzero
   have hbase : Programs.Outer.CoordPL (fun w : Rows 3 => (![x w,D w] : Rows 2)) := by
     intro i
     fin_cases i
@@ -338,8 +352,7 @@ theorem probe_scalar_path (R : ProbeRow) {δ q : ℝ} (he : 0 < q/δ)
         · exact h₁.trans (by nlinarith only [mul_nonneg hC hM])
         · exact h₂.trans (by nlinarith only [mul_nonneg hB hM])
         · change |y η w - x w/η^(q/δ)| ≤ _
-          calc _ ≤ |y η w| + |x w/η^(q/δ)| := by simpa only [sub_eq_add_neg, abs_neg] using
-                  abs_add_le (y η w) (-(x w/η^(q/δ)))
+          calc _ ≤ |y η w| + |x w/η^(q/δ)| := abs_sub _ _
                _ ≤ C*M+B*M := add_le_add h₂ h₃
                _ = _ := by ring }
   refine ⟨U,fun _ _ => rfl,fun η hη F hF => ?_,fun hsel v w => ?_⟩
@@ -355,9 +368,9 @@ theorem probe_scalar_path (R : ProbeRow) {δ q : ℝ} (he : 0 < q/δ)
     · filter_upwards [eventually_gt_atTop (0 : ℝ)] with η hη
       have hcoords := probeFold_coords v w
       have hx' : x w' = E.φ (R.σ*w 0) :=
-        congrArg (fun u : Rows 3 => E.φ (R.σ*u 0)) hcoords
+        (congrArg (fun u : Rows 3 => E.φ (R.σ*u 0)) (hcoords : w' = _) :)
       have hD' : D w' = R.τ*((if v then 1 else -1)*|w 2|) :=
-        congrArg (fun u : Rows 3 => R.τ*u 2) hcoords
+        (congrArg (fun u : Rows 3 => R.τ*u 2) (hcoords : w' = _) :)
       change (![x w', D w', y η w', y η w' - x w'/η^(q/δ)] : Rows 4) = _
       simp only [Bool.false_eq_true, if_false, sub_div, hcancel η hη, hx', hD']
 
@@ -375,7 +388,10 @@ private theorem probe_replay_forward {n : ℕ} (a : Fin B) (k : Fin H) {W V : We
     by_cases hH : t < H
     · let j : Fin H := ⟨t,hH⟩
       have hj : j ≠ k := fun h => ht (congrArg Fin.val h)
-      simp only [preact, dif_pos hH, Ops.linear_apply, mul_one, ih, hmat j hj]
+      have hW : (fun i s => W (.middle j i s)) = fun i s => V (.middle j i s) :=
+        funext₂ (hmat j hj)
+      simp only [preact, dif_pos hH, ih]
+      exact congrArg (fun M => Ops.linear 1 M _) hW
     · simp only [preact, dif_neg hH]
 
 /-- Above the cut the reverse query is unnecessary, and below it its value suffices. -/
@@ -396,7 +412,10 @@ private theorem probe_replay_reverse {n : ℕ} (a : Fin B) (k : Fin H) {W V : We
         have h : H-k.val = r+1 := by omega
         simpa only [h] using hobs (by omega)
       have hprev := ih (fun h => hobs (Nat.le_succ_of_le h))
-      simp only [upstream, dif_pos hr, Ops.linearT_apply, mul_one, hprev, hf, hmat j hj]
+      have hW : (fun i s => W (.middle j i s)) = fun i s => V (.middle j i s) :=
+        funext₂ (hmat j hj)
+      simp only [upstream, dif_pos hr, hprev, hf]
+      exact congrArg (fun M => Ops.linearT 1 M _) hW
     · simp only [upstream, dif_neg hr]
 
 /-- The trained operand on any column factors through the two queries made on the masked column. -/
@@ -435,7 +454,10 @@ private theorem probe_perp_orthogonal {n : ℕ} (u v : Rows n) (hu : ∑ i, u i 
       exact Finset.sum_congr rfl fun l _ => by
         change (v l - c * u l) * u l = u l * v l - c * u l ^ 2
         ring
-    _ = 0 := by rw [hu]; dsimp only [c]; ring
+    _ = 0 := by
+      rw [hu]
+      dsimp only [c]
+      ring
 
 /-- The completion preserves both queries even when the reverse operand vanishes. -/
 private theorem probe_query_matrix_spec {n : ℕ} (u : Rows n) (hu : ∑ i, u i ^ 2 = 1)
@@ -459,8 +481,12 @@ private theorem probe_query_matrix_spec {n : ℕ} (u : Rows n) (hu : ∑ i, u i 
     calc
       _ = g i * (∑ l, u l ^ 2) + (d₀ i / s) * ∑ l, Soundness.perp u v l * u l := by
         simp only [Finset.mul_sum, ← Finset.sum_add_distrib]
-        exact Finset.sum_congr rfl fun _ _ => by dsimp only [probeQueryMatrix, s]; ring
-      _ = g i := by rw [hu, probe_perp_orthogonal u v hu]; ring
+        exact Finset.sum_congr rfl fun _ _ => by
+          dsimp only [probeQueryMatrix, s]
+          ring
+      _ = g i := by
+        rw [hu, probe_perp_orthogonal u v hu]
+        ring
   · funext j
     change (∑ i, probeQueryMatrix u g d₀ v (i,j) * d₀ i) = v j
     by_cases hs : s = 0
@@ -473,11 +499,14 @@ private theorem probe_query_matrix_spec {n : ℕ} (u : Rows n) (hu : ∑ i, u i 
     · calc
         _ = (∑ i, g i * d₀ i) * u j + (∑ i, d₀ i ^ 2) * (Soundness.perp u v j / s) := by
           simp only [Finset.sum_mul, ← Finset.sum_add_distrib]
-          exact Finset.sum_congr rfl fun _ _ => by dsimp only [probeQueryMatrix, s]; ring
+          exact Finset.sum_congr rfl fun _ _ => by
+            dsimp only [probeQueryMatrix, s]
+            ring
         _ = v j := by
           rw [adj]
           change c * u j + s * ((v j - c * u j) / s) = v j
-          field_simp [hs] <;> ring
+          field_simp [hs]
+          ring
 
 private abbrev ProbeRest (d n : ℕ) (k : Fin H) :=
   (Fin n → Fin (d+1) → ℝ) × (Programs.Univ.Rest H n k → ℝ)
@@ -495,7 +524,9 @@ private theorem probe_join_law (d n : ℕ) (k : Fin H) :
   let u := Programs.Univ.restLaw (gaussianReal 0 1) H n k
   let b := Programs.Univ.blockLaw (gaussianReal 0 1) n
   let v := Limits.weightLaw n (d+1)
-  haveI : IsProbabilityMeasure v := by dsimp [v, Limits.weightLaw]; infer_instance
+  haveI : IsProbabilityMeasure v := by
+    dsimp [v, Limits.weightLaw]
+    infer_instance
   have hs := (Programs.Univ.measurePreserving_split (n := n) (gaussianReal 0 1) k).symm
     (Programs.Univ.splitEquiv k)
   have hp := hs.comp (Measure.measurePreserving_swap (μ := u) (ν := b))
@@ -516,7 +547,7 @@ private theorem probe_operands_measurable (hi : p.InitStable) (hg : p.InitFaithf
       Measurable (fun z : Draw H d n => fun i =>
         E.feature true k.castSucc (E.weights p (singleProbe a η) 1 z) i b) := by
   obtain ⟨A,addr,_,h⟩ := E.probe_history_register p hi hg a k.val (fun l _ => hb.1 l.castSucc)
-    (fun _ _ => 0) (by intro s x y hx hy; exact Blocks.PLx.const 0)
+    (fun _ _ => 0) (fun _ _ _ _ => Blocks.PLx.const 0)
   let read (s : Clip.MuSlot H d B 1 0) (z : Draw H d n) (i : Fin n) :=
     A.P.rows A.K (A.inputs η n 0) z i (addr s)
   have hm (s : Clip.MuSlot H d B 1 0) (i : Fin n) : Measurable (fun z => read s z i) :=
@@ -531,6 +562,7 @@ private theorem probe_operands_measurable (hi : p.InitStable) (hg : p.InitFaithf
     obtain ⟨x,hx,_,_,hd,_⟩ := h η n hn z
     change _ = A.P.rows A.K (A.inputs η n 0) z i _ / _
     rw [hx, hd, mul_div_cancel_left₀ _ hpos]
+    rfl
   · apply measurable_pi_iff.2
     intro i
     convert hm (.feature 1 k.castSucc b) i using 1
@@ -666,7 +698,10 @@ private theorem probe_reverse_response {n : ℕ} (u g d₀ x ξ ζ : Rows n) (hu
         exact Finset.sum_congr rfl fun j _ => by
           change (x j - t*u j)^2 = _
           ring
-      _ = _ := by rw [hu]; change _ - (2*t)*t + t^2*1 = _; ring
+      _ = _ := by
+        rw [hu]
+        change _ - (2*t)*t + t^2*1 = _
+        ring
   have hv : (∑ j, v j * r j) = Real.sqrt s * ∑ j, ξ j * r j := by
     calc
       _ = a * (∑ j, u j * r j) + Real.sqrt s * (∑ j, ξ j * r j) -
@@ -675,19 +710,21 @@ private theorem probe_reverse_response {n : ℕ} (u g d₀ x ξ ζ : Rows n) (hu
         exact Finset.sum_congr rfl fun j _ => by
           change (u j * a + Real.sqrt s * (ξ j - u j * b)) * r j = _
           ring
-      _ = _ := by rw [ho]; ring
+      _ = _ := by
+        rw [ho]
+        ring
   funext i
   by_cases hs : s = 0
   · change _ + Real.sqrt (∑ j, r j ^ 2) * _ = (if s = 0 then _ else _) + _
     rw [if_pos hs, variance]
-  · have hpos : 0 < s := lt_of_le_of_ne (Finset.sum_nonneg fun j _ => sq_nonneg (d₀ j)) hs.symm
+  · have hpos : 0 < s := lt_of_le_of_ne (Finset.sum_nonneg fun j _ => sq_nonneg (d₀ j)) (Ne.symm hs)
     have hσ := Real.sqrt_pos.2 hpos
     have hdrift : Soundness.unitDir d₀ i * (∑ j, ξ j * r j) = d₀ i * (∑ j, v j * r j) / s := by
       calc
         _ = d₀ i * (Real.sqrt s * ∑ j, ξ j * r j) / (Real.sqrt s)^2 := by
           change (if s = 0 then _ else d₀ i / Real.sqrt s) * _ = _
           rw [if_neg hs]
-          field_simp [hσ.ne'] <;> ring
+          field_simp [hσ.ne']
         _ = _ := by rw [Real.sq_sqrt hpos.le, hv]
     change _ + Real.sqrt (∑ j, r j ^ 2) * _ =
       (if s = 0 then _ else d₀ i * (∑ j, v j * r j) / s) + _
@@ -739,7 +776,9 @@ theorem probe_hidden_queries (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.T
       (primitiveLaw H (d+1) n).map (E.probeColumnSample p a b k.succ false η e) =
         (probeNoiseLaw d n k).map (E.probeSquareSim p a k η e D Y) := by
   intro μ ν u d₀ y
-  haveI : IsProbabilityMeasure μ := by dsimp [μ, probeRestLaw, Limits.weightLaw]; infer_instance
+  haveI : IsProbabilityMeasure μ := by
+    dsimp [μ, probeRestLaw, Limits.weightLaw]
+    infer_instance
   let W (r : ProbeRest d n k) (A : Fin n × Fin n → ℝ) := initial p (probeJoin k r A)
   let x (r : ProbeRest d n k) (i : Fin n) := E.feature true k.castSucc (W r 0) i a
   let c := (n : ℝ)^(-(p.a k.succ.castSucc + p.b k.succ.castSucc))
@@ -760,16 +799,20 @@ theorem probe_hidden_queries (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.T
     rw [Finset.mul_sum]
     apply Finset.sum_congr rfl
     intro j _
-    linear_combination (c * A (i,j)) * Soundness.eq_sqrt_mul_unitDir (x r) j
+    have hx : x r j = Real.sqrt (∑ j, x r j ^ 2) * u r j := Soundness.eq_sqrt_mul_unitDir (x r) j
+    linear_combination (c * A (i,j)) * hx
   have sameFw (r) {A C : Fin n × Fin n → ℝ} (h : Soundness.rowLin (u r) A = Soundness.rowLin (u r) C) :
       preact E.φ E.data (W r A) (k.val+1) a = preact E.φ E.data (W r C) (k.val+1) a := by
     funext i
     rw [fw, fw, h]
   have sameUp (r) {A C : Fin n × Fin n → ℝ} (h : Soundness.rowLin (u r) A = Soundness.rowLin (u r) C) :
       upstream E.φ E.data (W r A) (H-(k.val+1)) a = upstream E.φ E.data (W r C) (H-(k.val+1)) a := by
-    have hpre := E.probe_replay_forward a k (fun _ _ => rfl) (off r A C) (sameFw r h)
-    exact E.probe_replay_reverse a k (fun _ => rfl) (off r A C) hpre (H-(k.val+1))
-      (fun h => by have := k.isLt; omega)
+    have hpre := E.probe_replay_forward (W := W r A) (V := W r C) a k (fun _ _ => rfl) (off r A C)
+      (sameFw r h)
+    exact E.probe_replay_reverse (W := W r A) (V := W r C) a k (fun _ => rfl) (off r A C) hpre (H-(k.val+1))
+      (fun h => by
+        have := k.isLt
+        omega)
   have sameD (r) {A C : Fin n × Fin n → ℝ} (h : Soundness.rowLin (u r) A = Soundness.rowLin (u r) C) :
       d₀ (probeJoin k r A) = d₀ (probeJoin k r C) := by
     funext i
@@ -779,7 +822,9 @@ theorem probe_hidden_queries (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.T
       upstream E.φ E.data (W r A) (H-k.val) a i = c * Soundness.colLin (d₀ (probeJoin k r A)) A i := by
     have hk := k.isLt
     have hrev : H-k.val = (H-(k.val+1))+1 := by omega
-    have hidx : (⟨H-1-(H-(k.val+1)), by omega⟩ : Fin H) = k := Fin.ext (by dsimp; omega)
+    have hidx : (⟨H-1-(H-(k.val+1)), by omega⟩ : Fin H) = k := Fin.ext (by
+      dsimp only
+      omega)
     simp only [hrev, upstream, dif_pos (show H-(k.val+1) < H by omega), Ops.linearT_apply,
       mul_one, hidx, atCut, show H-(H-(k.val+1)) = k.val+1 by omega,
       Soundness.colLin, LinearMap.coe_mk, AddHom.coe_mk]
@@ -797,7 +842,7 @@ theorem probe_hidden_queries (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.T
   have hu : Measurable u := measurable_pi_iff.2 (Soundness.measurable_unitDir (fun i =>
     E.activation.diff.continuous.measurable.comp ((E.measurable_initial_preact p k.val a i).comp
       (hj.comp (measurable_id.prodMk measurable_const)))))
-  have cm {Ω : Type*} [MeasurableSpace Ω] {u' g d' v : Ω → Rows n} (h₁ : Measurable u')
+  have cm {Ω : Type} [MeasurableSpace Ω] {u' g d' v : Ω → Rows n} (h₁ : Measurable u')
       (h₂ : Measurable g) (h₃ : Measurable d') (h₄ : Measurable v) :
       Measurable (fun s => probeQueryMatrix (u' s) (g s) (d' s) (v s)) := by
     apply measurable_pi_iff.2
@@ -835,7 +880,7 @@ theorem probe_hidden_queries (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.T
       rw [bw, bw, sameD r h₁, h₂]
     have htrained := E.probe_replay_operand p a b k η (probeJoin k r A') (probeJoin k r A)
       (fun _ _ => rfl) (fun _ => rfl) (off r A' A) (sameFw r h₁) hr
-    exact ⟨hD, funext fun i => congrArg (fun h => E.φ (h i) / η^e) htrained⟩
+    exact ⟨hD, funext fun i => congrArg (fun h : Fin n → ℝ => E.φ (h i) / η^e) htrained⟩
   let obs (s : ProbeRest d n k × (Fin n × Fin n → ℝ)) :=
     let z := probeJoin k s.1 s.2
     (((s.1, Soundness.rowLin (u s.1) s.2),Soundness.colLin (d₀ z) s.2),Soundness.rowLin (y z) s.2)
@@ -866,14 +911,20 @@ theorem probe_hidden_queries (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.T
     have hy' : Measurable y := measurable_pi_iff.2 fun i => ((measurable_pi_apply i).comp hy).div_const _
     have hd' := hd.comp hj
     have hx' := hy'.comp hj
-    have hu' := hu.comp (measurable_fst (β := Fin n × Fin n → ℝ))
-    have hA (i j : Fin n) := (measurable_pi_apply (i,j)).comp
-      (measurable_snd (α := ProbeRest d n k) (β := Fin n × Fin n → ℝ))
+    have hu' : Measurable (fun s : ProbeRest d n k × (Fin n × Fin n → ℝ) => u s.1) :=
+      hu.comp measurable_fst
+    have hA (i j : Fin n) : Measurable (fun s : ProbeRest d n k × (Fin n × Fin n → ℝ) => s.2 (i,j)) :=
+      (measurable_pi_apply (i,j)).comp measurable_snd
     refine ((measurable_fst.prodMk (measurable_pi_iff.2 (fun i => ?_))).prodMk
       (measurable_pi_iff.2 (fun j => ?_))).prodMk (measurable_pi_iff.2 (fun i => ?_))
-    · exact Finset.measurable_sum _ fun j _ => (hA i j).mul ((measurable_pi_apply j).comp hu')
-    · exact Finset.measurable_sum _ fun i _ => (hA i j).mul ((measurable_pi_apply i).comp hd')
-    · exact Finset.measurable_sum _ fun j _ => (hA i j).mul ((measurable_pi_apply j).comp hx')
+    · change Measurable (fun s : ProbeRest d n k × (Fin n × Fin n → ℝ) => ∑ j, s.2 (i,j) * u s.1 j)
+      exact Finset.measurable_sum _ fun j _ => (hA i j).mul ((measurable_pi_apply j).comp hu')
+    · change Measurable (fun s : ProbeRest d n k × (Fin n × Fin n → ℝ) =>
+        ∑ i, s.2 (i,j) * d₀ (probeJoin k s.1 s.2) i)
+      exact Finset.measurable_sum _ fun i _ => (hA i j).mul ((measurable_pi_apply i).comp hd')
+    · change Measurable (fun s : ProbeRest d n k × (Fin n × Fin n → ℝ) =>
+        ∑ j, s.2 (i,j) * y (probeJoin k s.1 s.2) j)
+      exact Finset.measurable_sum _ fun j _ => (hA i j).mul ((measurable_pi_apply j).comp hx')
   have hsim : Measurable sim := by
     let s (q : ProbeNoise d n k) := q.1.1
     have hs : Measurable s := measurable_fst.comp measurable_fst
@@ -892,10 +943,13 @@ theorem probe_hidden_queries (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.T
     rcases s with ⟨r,A⟩
     let z := probeJoin k r A
     let g := Soundness.rowLin (u r) A
-    have h0 : Soundness.colLin (0 : Rows n) A = 0 := by funext i; simp [Soundness.colLin]
+    have h0 : Soundness.colLin (0 : Rows n) A = 0 := by
+      funext i
+      simp [Soundness.colLin]
     have hC := (probe_query_matrix_spec (u r) (hu1 r) A 0).1
     rw [h0] at hC
-    have hf := E.probe_replay_forward a k (fun _ _ => rfl) (off r (C (r,g)) A) (sameFw r hC)
+    have hf := E.probe_replay_forward (W := W r (C (r,g))) (V := W r A) a k (fun _ _ => rfl)
+      (off r (C (r,g)) A) (sameFw r hC)
     have hD := sameD r hC
     have hB := sameUp r hC
     have hJ (i j : Fin n) : jacobian E.φ E.data (initial p (Z (r,g))) a (.middle k i j) =
@@ -916,15 +970,19 @@ theorem probe_hidden_queries (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.T
       E.probeSquareRow p a k η e z (y z) (Soundness.rowLin (y z) (fun ij => z.2 (k,ij)))
     rw [hA]
     funext i
-    simp only [probeSquareRow, hx, hup, hJ] <;> rfl
+    simp only [probeSquareRow, hx, hup, hJ]
+    rfl
   have raw : Measurable (E.probeColumnSample p a b k.succ false η e (n := n)) := by
     let split (z : Draw H d n) : ProbeRest d n k × (Fin n × Fin n → ℝ) :=
       ((z.1,fun j => z.2 j.val),fun ij => z.2 (k,ij))
-    have hm : Measurable split := by dsimp only [split]; fun_prop
+    have hm : Measurable split := by
+      dsimp only [split]
+      fun_prop
     convert hmread.comp (hobs.comp hm) using 1
     funext z
     have hz : probeJoin k (split z).1 (split z).2 = z := by
-      apply Prod.ext rfl
+      refine Prod.ext ?_ ?_
+      · rfl
       funext ⟨j,i,b⟩
       by_cases h : j = k <;> simp [split, probeJoin, Programs.Univ.join, h]
     exact (he (split z) |>.trans (congrArg _ hz)).symm
