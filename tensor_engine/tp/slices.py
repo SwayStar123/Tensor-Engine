@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 
 import torch
+from torch.autograd import forward_ad
 from torch.utils._pytree import tree_map
 
 
@@ -116,8 +117,9 @@ def _pointwise(func, args, kwargs) -> SliceView | None:
         return None
     first = views[0].slices
     if any(x.ids != views[0].ids or not first.aligned(x.slices) for x in views) or any(
-            isinstance(x, (list, tuple, dict)) or isinstance(x, torch.Tensor) and not isinstance(x, SliceView)
-            and torch.broadcast_shapes(x.shape, first.value.shape) != first.value.shape for x in leaves):
+            isinstance(x, (list, tuple, dict)) or isinstance(x, torch.Tensor) and not isinstance(x, SliceView) and (
+                torch.broadcast_shapes(x.shape, first.value.shape) != first.value.shape or x.requires_grad
+                or forward_ad.unpack_dual(x).tangent is not None) for x in leaves):     # keyed by entries alone
         return None
     key = (func, tuple(kwargs)) + tuple(_leaf_key(x) for x in leaves)
 

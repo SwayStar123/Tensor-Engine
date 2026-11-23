@@ -1,6 +1,7 @@
 """The Tensor Programs limit calculator (`tensor_engine.tp`): its machinery against explicit finite
 computations, its limit against finite-width training, and its verdicts on the engine's exponents."""
 import copy
+from collections import Counter
 import functools
 import inspect
 import math
@@ -44,9 +45,8 @@ TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 
 
 def test_each_init_is_drawn_once_and_is_random_exactly_where_another_seed_changes_it(monkeypatch):
-    """`LimitModel._init` draws each parameter once (a vocabulary-sized table is not held twice); a start reads as random
-    (a parity source) exactly where a draw at another seed differs (the embedding, the readout), else deterministic
-    (the norms' ones)."""
+    """`LimitModel._init` draws each random parameter once (a vocabulary-sized table is not held twice); a start reads
+    as random (a parity source) exactly where a draw at another seed differs, else deterministic."""
     g = deep_transformer()
     d = derive_for(g, ADAM, init_independent_of=("depth",))
     calls = []
@@ -58,9 +58,10 @@ def test_each_init_is_drawn_once_and_is_random_exactly_where_another_seed_change
         return value, drawn
     monkeypatch.setattr(LimitModel, "_draw", recorded)
     model = LimitModel(g, d, parameterize(d, ADAM), ADAM, TF_BASE, {"stream": 1}, virtual=8)
-    assert sorted(name for name, _, _ in calls) == sorted(k.rsplit("__", 1)[0] for k, p in model.params.items()
-                                                          if isinstance(p, Node))
-    assert {name for name, drawn, _ in calls if drawn} == {"embed", "unembed"}
+    counts = Counter(name for name, _, _ in calls)      # a deterministic start is confirmed by a second draw
+    assert sorted(counts) == sorted(k.rsplit("__", 1)[0] for k, p in model.params.items() if isinstance(p, Node))
+    assert all(counts[name] == (1 if drawn else 2) for name, drawn, _ in calls)
+    assert {drawn for _, drawn, _ in calls} == {True, False}
     assert all(drawn == differs for _, drawn, differs in calls), calls
     assert all((f"{name}__0" in model.layout.sources) == drawn for name, drawn, _ in calls)
 

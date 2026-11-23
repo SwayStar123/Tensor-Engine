@@ -507,7 +507,7 @@ class LimitModel:
         value, drawn = self._draw(op, shape, init.coef, seed)
         if not bool(torch.any(value != 0)):
             return Node.leaf(Series(), axes, shape, key)
-        if not drawn:
+        if not drawn and torch.equal(value, self._draw(op, shape, init.coef, seed + 1)[0]):
             return Node.leaf(Series.of(value, init.exp), axes, shape, key)
         self.layout.add_source(key, axes)
         slices = self._slices(value, axes)
@@ -535,7 +535,8 @@ class LimitModel:
 
     def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> tuple[torch.Tensor, bool]:
         """(the parameter's init as the executor draws it (`Primitive.init`), at the virtual shape; whether it read the
-        seeded stream, i.e. is random rather than a deterministic start)."""
+        seeded stream: random, so not drawn again. A start that did not is confirmed by a draw at another seed (an init
+        on another generator))."""
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(seed)       # the CPU stream only, as the fork restores
             seeded = torch.default_generator.get_state()
