@@ -289,6 +289,108 @@ private theorem init_pair_law (hi : p.InitStable) (a : Fin B) (k : Fin H) (f : R
   filter_upwards [hp] with z hz
   simpa only [Fin.val_succ, hr] using hz
 
+open private probe_replay_forward probe_replay_reverse probeQueryMatrix ProbeRest probeJoin
+  probe_join_law probe_operands_measurable probeSquareRow probeDirection probeReverseResponse
+  from TensorEngine.Proofs.TP4bLimits.Dichotomy.ProbeSim
+
+section Replay
+
+variable {n : ℕ} (a : Fin B) (k : Fin H)
+
+/-- Initial weights away from the reused matrix ignore its entries. -/
+private theorem join_off (r : ProbeRest d n k) (A C : Fin n × Fin n → ℝ) (j : Fin H) (hj : j ≠ k)
+    (i s : Fin n) :
+    initial p (probeJoin k r A) (.middle j i s) = initial p (probeJoin k r C) (.middle j i s) := by
+  simp [initial, Edge.noise, probeJoin, Programs.Univ.join, hj]
+
+/-- The reused initial matrix is the scaled inserted block. -/
+private theorem join_cut (r : ProbeRest d n k) (A : Fin n × Fin n → ℝ) (i j : Fin n) :
+    initial p (probeJoin k r A) (.middle k i j) =
+      (n : ℝ)^(-(p.a k.succ.castSucc + p.b k.succ.castSucc)) * A (i,j) := by
+  simp [initial, Edge.noise, Edge.layer, probeJoin, Programs.Univ.join]
+
+/-- The forward pass below the reused matrix ignores its entries. -/
+private theorem join_prefix (r : ProbeRest d n k) (A C : Fin n × Fin n → ℝ) :
+    preact E.φ E.data (initial p (probeJoin k r A)) k.val a =
+      preact E.φ E.data (initial p (probeJoin k r C)) k.val a :=
+  E.preact_congr_prefix k.val a (fun _ _ => rfl)
+    (fun j hj => join_off p k r A C j (fun h => (Nat.ne_of_lt hj) (congrArg Fin.val h)))
+
+/-- The new preactivation is the first query scaled by the incoming norm. -/
+private theorem join_forward (r : ProbeRest d n k) (A : Fin n × Fin n → ℝ) (i : Fin n) :
+    preact E.φ E.data (initial p (probeJoin k r A)) (k.val+1) a i =
+      (n : ℝ)^(-(p.a k.succ.castSucc + p.b k.succ.castSucc)) *
+        Real.sqrt (∑ j, E.feature true k.castSucc (initial p (probeJoin k r 0)) j a ^ 2) *
+        Soundness.rowLin (probeDirection E p a k r) A i := by
+  let x (j : Fin n) := E.feature true k.castSucc (initial p (probeJoin k r 0)) j a
+  let c := (n : ℝ)^(-(p.a k.succ.castSucc + p.b k.succ.castSucc))
+  simp only [preact, dif_pos k.isLt, Ops.linear_apply, mul_one, join_cut, E.join_prefix p a k r A 0]
+  change (∑ j, (c * A (i,j)) * x j) = c * Real.sqrt (∑ j, x j ^ 2) * ∑ j, A (i,j) * Soundness.unitDir x j
+  rw [Finset.mul_sum]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  have hx : x j = Real.sqrt (∑ j, x j ^ 2) * Soundness.unitDir x j := Soundness.eq_sqrt_mul_unitDir x j
+  linear_combination (c * A (i,j)) * hx
+
+/-- Matching the first query replays the forward pass and the later upstream rows. -/
+private theorem join_replay (r : ProbeRest d n k) {A C : Fin n × Fin n → ℝ}
+    (h : Soundness.rowLin (probeDirection E p a k r) A = Soundness.rowLin (probeDirection E p a k r) C) :
+    (∀ t, preact E.φ E.data (initial p (probeJoin k r A)) t a =
+      preact E.φ E.data (initial p (probeJoin k r C)) t a) ∧
+    upstream E.φ E.data (initial p (probeJoin k r A)) (H-(k.val+1)) a =
+      upstream E.φ E.data (initial p (probeJoin k r C)) (H-(k.val+1)) a := by
+  have hf : preact E.φ E.data (initial p (probeJoin k r A)) (k.val+1) a =
+      preact E.φ E.data (initial p (probeJoin k r C)) (k.val+1) a := by
+    funext i
+    rw [E.join_forward, E.join_forward, h]
+  have hpre := probe_replay_forward E a k (fun _ _ => rfl) (join_off p k r A C) hf
+  refine ⟨hpre, probe_replay_reverse E a k (fun _ => rfl) (join_off p k r A C) hpre (H-(k.val+1))
+    (fun h => ?_)⟩
+  have := k.isLt
+  omega
+
+/-- The earlier upstream row is the second query scaled by the initialization. -/
+private theorem join_reverse (r : ProbeRest d n k) (A : Fin n × Fin n → ℝ) (i : Fin n) :
+    upstream E.φ E.data (initial p (probeJoin k r A)) (H-k.val) a i =
+      (n : ℝ)^(-(p.a k.succ.castSucc + p.b k.succ.castSucc)) * Soundness.colLin
+        (sensitivity E.φ E.data (initial p (probeJoin k r A)) (k.val+1) a) A i := by
+  have hk := k.isLt
+  have hrev : H-k.val = (H-(k.val+1))+1 := by omega
+  have hidx : (⟨H-1-(H-(k.val+1)), by omega⟩ : Fin H) = k := Fin.ext (by
+    dsimp only
+    omega)
+  simp only [hrev, upstream, dif_pos (show H-(k.val+1) < H by omega), Ops.linearT_apply,
+    mul_one, hidx, join_cut, show H-(H-(k.val+1)) = k.val+1 by omega,
+    Soundness.colLin, LinearMap.coe_mk, AddHom.coe_mk]
+  change (∑ j, _) = _ * ∑ j, _
+  rw [Finset.mul_sum]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  change (_ * _) * (_ * _) = _ * (_ * (_ * _))
+  ring
+
+/-- The cut matrix answers the first query with the prescribed response. -/
+private theorem cut_first (u g : Rows n) (hu : ∑ j, u j ^ 2 = 1) :
+    Soundness.rowLin u (probeQueryMatrix u g 0 0) = g := by
+  funext i
+  change (∑ j, (g i * u j + (0 / ∑ l, (0 : Rows n) l ^ 2) * Soundness.perp u 0 j) * u j) = g i
+  calc
+    _ = g i * ∑ j, u j ^ 2 := by
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun j _ => by ring
+    _ = g i := by rw [hu, mul_one]
+
+/-- The draw whose reused matrix answers only the first query. -/
+private def cutDraw (s : ProbeRest d n k × Rows n) : Draw H d n :=
+  probeJoin k s.1 (probeQueryMatrix (probeDirection E p a k s.1) s.2 0 0)
+
+/-- Removing and reinserting the reused matrix recovers the draw. -/
+private theorem join_split (z : Draw H d n) :
+    probeJoin k (z.1, fun j => z.2 j.val) (fun ij => z.2 (k,ij)) = z := by
+  refine Prod.ext rfl ?_
+  funext ⟨j,i,b⟩
+  by_cases h : j = k <;> simp [probeJoin, Programs.Univ.join, h]
+
+end Replay
+
 end Experiment
 
 end TensorEngine.TP4bLimits
