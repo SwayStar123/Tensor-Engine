@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — The Sinkhorn output's init gradient is the later writes' sum; V4.1's alpha_res / base_res eps move
+
+`results/pro_answers/verify/v41_rows/sinkhorn.md`: grad B on copies is L^-1/2 below the engine's init reading. Derived
+(Euler's identity through the transports, `STREAM_RADIAL_PAIRING`): conformance graph, depth 2 to 16, 45 seeds: engine
+-0.50, measured -0.50 ± 0.02 (two-sided; width -0.50 against -0.51 ± 0.02); with an un-normalised readout the engine
+keeps 0 and measures -0.01 ± 0.03. The report's "no coefficient moves" does not hold: the logits' L^-1 n^-1/2 init
+reading was the eps defect times that gradient, not their centred term (L^-1 n^-1), so in V4.1 the Adam eps of the
+four `hc.base_res` reads max(L^-3/2 n^-1/2, L^-1 n^-1) (was L^-1 n^-1/2) and of `hc.alpha_res`
+max(L^-3/2 n^-1, L^-1 n^-3/2) (was L^-1 n^-1), each times B^-1/2; nothing else moves. Both stay upper bounds (W2).
+Not derived: a read that ignores the stream's scale but not each copy's and reaches a loss outside the updates.
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

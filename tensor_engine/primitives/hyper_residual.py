@@ -3,9 +3,10 @@ from __future__ import annotations
 
 
 from .. import provenance, rulelang, rules
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, GradientScale,
+                           Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
-from ..claims import COEFFICIENT_GRADIENT
+from ..claims import COEFFICIENT_GRADIENT, STREAM_RADIAL_PAIRING
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
@@ -23,7 +24,11 @@ FIXED_MIXING = Stated(
     "the stream's depth upper bound for writes not read as one vector takes the mixings as fixed and the blocks' "
     "writes orthogonal across blocks (writes read as one vector take claims.HYPER_DEPTH_SUM_COHERENT); the mixing "
     "depends on the stream through its coefficient projection, which correlates it with earlier writes at any gate "
-    "scale (mHC's alpha ~ 0.01 included): this assumes it away")
+    "scale (mHC's alpha ~ 0.01 included): this assumes it away. The mixing's init gradient on copies reads the later "
+    "writes' pairings with their gradients the same way (claims.STREAM_RADIAL_PAIRING), each write independent of the "
+    "gradient reaching it, and a block's write and mixing as moving by at most their own scale when the copies it "
+    "reads are rescaled",
+    consequence=("stream_radial_pairing",))
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",
@@ -88,6 +93,7 @@ GRADIENT_MEAN = common_part(FEATURES, Str("gradient_coherence"))
 DEPTH_BOUND = If(Flag("depth_tied"),
                  claim("HYPER_DEPTH_SUM_COHERENT", factor=K, depth=DEPTH, write=WRITE, branch=BRANCH, stream=STREAM),
                  claim("HYPER_DEPTH_BOUND", factor=K, depth=DEPTH, write=WRITE, branch=BRANCH, stream=STREAM))
+WRITTEN = Sum(STREAM, DEPTH_BOUND)      # the L blocks' writes summed at init, as the forward rule reads them
 
 
 def coefficient_gradient(operand, factor):
@@ -131,7 +137,7 @@ class HyperResidual(Primitive):
                   Under((STREAM_GRADIENT_INDEPENDENCE,), MaxOf(
                       If(TRAINING, claim("WEIGHTED_SUM_COHERENT", size=STREAMS, weight=WRITE, x=G, factor=K),
                          claim("WEIGHTED_SUM_ORTHOGONAL", size=STREAMS, weight=WRITE, x=G, factor=K))), STREAMS)))
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("STREAM_RADIAL_PAIRING",)      # its copy rule reads the later writes' pairings
 
     builders = ("hyper_residual",)
 
@@ -209,13 +215,29 @@ class HyperResidual(Primitive):
         return sums + tuple(backward_sum(what, length, d) for i, (what, length) in enumerate(gradients)
                             if gradient_formed(op, d, i))
 
-    def unattained_inputs(self, op, claim, graph):
-        """claims.COEFFICIENT_GRADIENT is not known attained for the mixing's gradient where the streams start as copies
-        of one input (its `unattained`); the write's reads the branch, not a copy."""
+    def unattained_inputs(self, op, claim, graph, assumptions):
+        """claims.COEFFICIENT_GRADIENT is not known attained for the mixing's gradient on streams that are copies along
+        the stream axis, exact or deviating (its `unattained`), but where the copy rule reads the later writes
+        (`_radial`); the write's reads the branch, not a copy."""
         from .. import copies
         if claim.name != COEFFICIENT_GRADIENT.name:
-            return super().unattained_inputs(op, claim, graph)
-        return frozenset({1}) if 0 in copies.exact_axes(graph).get(op.attrs["stream"], frozenset()) else frozenset()
+            return super().unattained_inputs(op, claim, graph, assumptions)
+        start, axis = op.attrs["stream"], op.attrs[AXIS].name
+        flows = [flow for flow in copies.flows(graph) if flow.axis == axis and start in flow.derived]
+        if not flows and 0 not in copies.exact_axes(graph).get(start, frozenset()):
+            return frozenset()
+        updates = copies.stream_updates(graph)
+        later = [[t.producer for after in copies.scale_free(graph, flow).get(start, ()) for t in updates[after]]
+                 for flow in flows]
+        return frozenset() if any(self._radial(found, assumptions) for found in later) else frozenset({1})
+
+    def _radial(self, later, a) -> bool:
+        """Whether the mixing gradient's source-constant part is the later writes' pairings with their gradients
+        (claims.STREAM_RADIAL_PAIRING): at init, on a stream whose scale no read sees (`copies.scale_free`: ``later``,
+        the updates writing into it, not empty), written by these updates alone. In training the pairings add
+        coherently, which the Cauchy-Schwarz reading bounds."""
+        return (a.gradient_scale == GradientScale.INIT and bool(later)
+                and all(update.kind == self.kind for update in later))
 
     def copy_flow(self, op, copies, shared):
         """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing
@@ -280,7 +302,9 @@ class HyperResidual(Primitive):
         """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
         are not normalised, so a copy-constant cotangent reaches the streams unequally); the mixing's source-centered
         part <g_k, X_j - mean X> is first order in the streams' deviation; the write's is the output's centered part
-        on the branch."""
+        on the branch. The mixing's whole gradient is that part and its source-constant one <g_k, mean X>, which where
+        no read sees the stream's scale (`_radial`) is the later writes' pairings with their gradients, summed over
+        depth as the forward rule sums the writes (claims.STREAM_RADIAL_PAIRING)."""
         from .. import copies
         grads = rules.backward(op, xs, g, p, factor, a)
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
@@ -291,9 +315,15 @@ class HyperResidual(Primitive):
         count = total_size(op.inputs[0].dims[1:])
         common = rules.gradient_common(count, a)       # backward's reading of the same gradients, under its regime
         cen[0][axis] = grads[0]
+        centered = None if dev is None else mono_max(
+            COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=dev + common, noise=dev, factor=ONE))
         if axis in sym.axes[1]:
-            cen[1][axis] = None if dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=dev + common, noise=dev, factor=ONE))
+            cen[1][axis] = centered
+        later = sym.writes.get(axis, ())
+        if self._radial([update for update, _, _ in later], a):
+            written = [w for update, scales, k in later for w in semantics.terms(WRITTEN, update, scales, a, k)]
+            constant = [t for w in written for t in STREAM_RADIAL_PAIRING.exponent(grad=g, count=count, writes=w)]
+            grads[1] = mono_max(constant + ([] if centered is None else [centered]))
         if axis in sym.axes[2]:
             cen[2][axis] = None if c is None else mono_max(
                 COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))
@@ -448,9 +478,10 @@ class HyperResidual(Primitive):
 
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
-                      streams: int | None = None) -> Graph:
+                      streams: int | None = None, normalized_readout: bool = True) -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
-    n's exact extent (as a trace records it)."""
+    n's exact extent (as a trace records it). ``normalized_readout`` False: the head reads the collapsed streams'
+    scale."""
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=streams), g.dim("d_ff", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
@@ -468,6 +499,6 @@ def conformance_graph(scale: Mono | None = None, random_biases: bool = False, ep
     X = g.hyper_residual(X, B, C, branch, "res", scale=scale)
     xf = g.norm(X, "xf", gain=False)
     pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre", zero_init=not random_biases), "sigmoid", name="head_pre")
-    y = g.norm(g.mix(pre, X, n, "collapse"), "ln_f")
-    g.loss(g.linear(y, vocab, "head"))
+    y = g.mix(pre, X, n, "collapse")
+    g.loss(g.linear(g.norm(y, "ln_f") if normalized_readout else y, vocab, "head"))
     return g

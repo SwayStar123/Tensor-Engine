@@ -20,8 +20,8 @@ from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims.streammix import (AREA, CLAIMS, COEFFICIENT_GRADIENT,
                                             COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION, HYPER_DEPTH_BOUND,
                                             HYPER_DEPTH_SUM_COHERENT, HYPER_STREAM_DEVIATION, SINKHORN_EXECUTED,
-                                            SINKHORN_STEP_DERIVATIVE, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
-                                            WEIGHTED_SUM_VJP)
+                                            SINKHORN_STEP_DERIVATIVE, STREAM_RADIAL_PAIRING, WEIGHTED_SUM_COHERENT,
+                                            WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP)
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_ops import sinkhorn
 from tests.patching import patch_claim, without_facts
@@ -65,7 +65,8 @@ def test_area_and_claim_names():
     assert [c.name for c in CLAIMS] == [
         "weighted_sum_coherent", "weighted_sum_orthogonal", "coefficient_gradient", "weighted_sum_vjp",
         "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
-        "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound", "hyper_depth_sum_coherent"]
+        "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound", "hyper_depth_sum_coherent",
+        "stream_radial_pairing"]
 
 
 def test_weighted_sum_readings():
@@ -82,6 +83,7 @@ def test_stream_readings():
     assert HYPER_DEPTH_BOUND.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d / 2 + c + b - s]
     assert HYPER_DEPTH_SUM_COHERENT.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d + c + b - s]
     assert HYPER_STREAM_DEVIATION.exponent(eps=k, change=c, mean=b) == [k + c + b]
+    assert STREAM_RADIAL_PAIRING.exponent(grad=G, count=N, writes=k + d / 2 + c + b) == [G + N / 2 + k + d / 2 + c + b]
     assert SINKHORN_EXECUTED.exponent(eps=k, change=G, size=N) == [k + G, N * -1]
     assert FIXED_SUM_ANNIHILATION.exponent(change=k, deviation=b) == [k + b]
     assert SINKHORN_STEP_DERIVATIVE.exponent(v=G, size=N) == [G - N]
@@ -399,7 +401,8 @@ def test_lean_templates_fill(claim):
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
     # the executed-map claims read the Lean executed ops checked against `torch_ops` (`Ops.sinkhorn`, `Ops.hyperUpdate`)
-    executed = {SINKHORN_EXECUTED: "Ops.sinkhorn", HYPER_DEPTH_SUM_COHERENT: "Ops.hyperUpdate"}
+    executed = {SINKHORN_EXECUTED: "Ops.sinkhorn", HYPER_DEPTH_SUM_COHERENT: "Ops.hyperUpdate",
+                STREAM_RADIAL_PAIRING: "Ops.hyperUpdate"}
     assert ("Ops." in claim.lean_identity) == (claim in executed)
     assert "Ops." not in claim.lean_identity.replace(executed.get(claim, "Ops."), "")
     assert claim.lean_identity.count("(") == claim.lean_identity.count(")")

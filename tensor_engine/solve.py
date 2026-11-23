@@ -1120,11 +1120,11 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
     return needed
 
 
-def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
+def _unattained_inputs(graph: Graph, op, used, a: Assumptions) -> frozenset[int]:
     """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
     found: set[int] = set()
     for claim in dict.fromkeys(claim for claim in used if claim.unattained):    # (a claim's hash reads all its terms)
-        found |= primitives.of(op).unattained_inputs(op, claim, graph)
+        found |= primitives.of(op).unattained_inputs(op, claim, graph, a)
     return frozenset(found)
 
 
@@ -1168,7 +1168,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         with claims_used() as used:
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
         summed = op.output.name in bounded          # an expand's input, a broadcast parameter's own gradient
-        cut = _unattained_inputs(graph, op, used) | (frozenset(range(len(op.inputs))) if summed and p is None
+        cut = _unattained_inputs(graph, op, used, a) | (frozenset(range(len(op.inputs))) if summed and p is None
                                                       else frozenset())
         edges |= {(id(op), i) for i in cut}
         attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
@@ -1176,7 +1176,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
-            if summed or _unattained_inputs(graph, op, used):
+            if summed or _unattained_inputs(graph, op, used, a):
                 uses.add(op.output.name)
             elif op.output in attained:
                 strong.add(op.param.name)
@@ -1227,7 +1227,7 @@ def _tags(term) -> frozenset[str]:
     return axes_carried(term.const if isinstance(term, Affine) else term, UNATTAINED_MARK)
 
 
-def _split_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> tuple[dict, dict] | None:
+def _split_terms(graph: Graph, op: Op, run: Callable[[], dict], a: Assumptions) -> tuple[dict, dict] | None:
     """The terms per channel of ``run()`` (a delta rule call) that rest on no claim unattained for ``op``
     (`_unattained_inputs`), and those that do: re-run with every term of such a claim's readings tagged by a fresh axis.
     A tag survives sums, scalings and the maxes and minimums a rule takes while they keep its member; None where the
@@ -1237,7 +1237,7 @@ def _split_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> tuple[dict, d
     issued = []
 
     def tag(claim, inputs, out):
-        if not (claim.unattained and primitives.of(op).unattained_inputs(op, claim, graph)):
+        if not (claim.unattained and primitives.of(op).unattained_inputs(op, claim, graph, a)):
             return out
         axes = [f"{UNATTAINED_MARK}{len(issued) + i}" for i in range(len(out))]      # one fresh axis per term
         issued.extend(axes)
@@ -1252,9 +1252,9 @@ def _split_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> tuple[dict, d
             {c: [_unmarked(t) for t in tagged[c] if _marked(t)] for c in CHANNELS})
 
 
-def _attained_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> dict | None:
+def _attained_terms(graph: Graph, op: Op, run: Callable[[], dict], a: Assumptions) -> dict | None:
     """`_split_terms`' attained terms."""
-    split = _split_terms(graph, op, run)
+    split = _split_terms(graph, op, run, a)
     return None if split is None else split[0]
 
 
@@ -1378,7 +1378,7 @@ def _attained_change(graph, op, xs, change, live, frozen, partial, carried, upda
         runs.append(scratch)
         return _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
                             scratch)
-    terms = run() if claims_ok else _attained_terms(graph, op, run)
+    terms = run() if claims_ok else _attained_terms(graph, op, run, a)
     if terms is None:
         return {}
     first = runs[0]
@@ -1494,7 +1494,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             claims_attained = not any(claim.unattained for claim in used)
             affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
             forward_metadata[out] = (op, affine_terms, claims_attained)
-            if (_unattained_inputs(graph, op, used) or any(t.name in ctx.bounded for t in op.inputs)):
+            if (_unattained_inputs(graph, op, used, a) or any(t.name in ctx.bounded for t in op.inputs)):
                 ctx.bounded.add(out.name)
             init_zero[out] = primitives.of(op).forward_zero(
                 op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
@@ -1555,10 +1555,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             ctx.frozen = ctx.used_known
         # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`). A part
         # an op may absorb (`_blurred`) leaves its verdicts open (`evaluate`), not its rows.
-        attained = not _unattained_inputs(graph, op, used)
+        attained = not _unattained_inputs(graph, op, used, a)
         if not attained:
             exempt.append(out.name)
-        claims_ok = not _unattained_inputs(graph, op, used[delta_before:])
+        claims_ok = not _unattained_inputs(graph, op, used[delta_before:], a)
         whole = claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
         if not whole:
             partial[out] = dict(NO_CHANGE)
@@ -6804,8 +6804,9 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
                    assumptions: Assumptions):
     """The copies' state the backward pass reads (`copies.Symmetry`), or None without copies: per copy axis the
     deviations at the gradient scale (at the init scales; the trained ones at training scale) of the per-copy parameters'
-    random parts and updates (none at init, their updates at training scale, the sweep's own) and the loss's
-    invariances of every tensor (`onset.invariances`)."""
+    random parts and updates (none at init, their updates at training scale, the sweep's own), the loss's
+    invariances of every tensor (`onset.invariances`) and, for the streams whose scale no read sees
+    (`copies.scale_free`), the updates writing into them at their scales."""
     from .onset import invariances            # cycle: onset imports solve
     flows = copies.flows(graph)
     if not flows:
@@ -6824,7 +6825,12 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
             parts = [v for v in (s.sigma if random else None, updates.get(name)) if v is not None]
             size = [v for v in (s.sigma, None if init else s.grown) if v is not None]
             relative[(name, flow.axis)] = mono_max(parts) - mono_max(size) if parts and size else None
-    return copies.Symmetry(flows, deviations, relative, invariances(graph).kinds)
+    updates = copies.stream_updates(graph)
+    writes = {(start, flow.axis): tuple((t.producer, [fwd[x] for x in t.producer.inputs],
+                                         ctx.factor(t.producer) if t.producer.has_factor else None)
+                                        for later in after for t in updates[later])
+              for flow in flows for start, after in copies.scale_free(graph, flow).items()}
+    return copies.Symmetry(flows, deviations, relative, invariances(graph).kinds, writes)
 
 
 def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: set[str] | None = None) -> dict:
@@ -7966,7 +7972,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = rule_memo.delta_terms(_delta_terms, op, operand_xs, change, scales.get(name), frozen.get(name),
                                           ctx)
-        claims_ok = not _unattained_inputs(graph, op, used)
+        claims_ok = not _unattained_inputs(graph, op, used, ctx.assumptions)
         update_ok = name not in ctx.weak_params
         blurred = _blurred(op)
         whole = claims_ok and update_ok and not blurred and not any(t in partial for t in rules.operands(op))
@@ -7998,7 +8004,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                     return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
                                                  scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
                                                  scratch)
-                split = (run(), None) if claims_ok else _split_terms(graph, op, run)
+                split = (run(), None) if claims_ok else _split_terms(graph, op, run, ctx.assumptions)
                 attained = NO_CHANGE if split is None else {c: mono_max(split[0][c]) for c in CHANNELS}
                 if split is not None and split[1] is not None and update_ok and not any(t in partial for t in inputs):
                     # only its unattained claims' terms are unattained: they bound that part (else the whole change)

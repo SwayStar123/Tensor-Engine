@@ -37,7 +37,7 @@ from tensor_engine.validate import (Check, Deviation, conformance, expect, expec
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
-from tensor_engine.graph import Count
+from tensor_engine.graph import Count, total_size
 from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
                                        subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
@@ -1595,29 +1595,74 @@ def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_
     assert _through_logits(g, out.producer) == expected
 
 
-def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
-    """`COEFFICIENT_GRADIENT`'s unattained reading (Cauchy-Schwarz plus a measured L^-1/2) cuts the mixing's gradient
-    alone where the streams start as copies (`HyperResidual.unattained_inputs`): grad B is an upper bound along every
-    axis; the write's (C) and a mix weight's (A) gradients are not."""
+def _mixing_gradients(graph):
+    """A multi-stream conformance graph's update, with its derivations at the training and the init gradient scale."""
+    (op,) = (op for op in graph.ops if op.kind == "hyper_residual")
+    return op, {scale: derive_for(graph, ADAM, Assumptions(gradient_scale=scale)) for scale in ("training", "init")}
+
+
+def _later_writes(op, d):
+    """The L writes of ``op`` summed at init as its forward rule reads them (claims.HYPER_DEPTH_BOUND on the stream)."""
+    from tensor_engine.claims import HYPER_DEPTH_BOUND
+    stream, _, write, branch = (d.forward[t.name] for t in op.inputs)
+    (gap,) = HYPER_DEPTH_BOUND.exponent(factor=d.evaluated_factors[op.output.name], depth=op.attrs["depth"],
+                                        write=write, branch=branch, stream=stream)
+    return gap + stream
+
+
+def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_derived_at_init_and_an_upper_bound_in_training():
+    """On streams that are copies whose scale no read sees, the mixing's gradient (grad B) is at init the later writes'
+    pairings with their gradients (claims.STREAM_RADIAL_PAIRING, two-sided) and in training `COEFFICIENT_GRADIENT`'s
+    Cauchy-Schwarz reading, an upper bound along every axis (`HyperResidual.unattained_inputs`); the write's (C) and
+    a mix weight's (A) gradients are bounds in neither."""
     from tensor_engine.bounds import bounds
+    from tensor_engine.claims import STREAM_RADIAL_PAIRING
     from tensor_engine.primitives.hyper_residual import conformance_graph
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=())
+    op, derived = _mixing_gradients(conformance_graph())
     for axis in ("width", "depth"):
-        found = bounds(d, d, axis, None)
-        assert found[("grad", "B")].side == UPPER
-        assert ("grad", "C") not in found and ("grad", "A") not in found
+        for scale, d in derived.items():
+            found = bounds(derived["training"], d, axis, None)
+            assert (found[("grad", "B")].side == UPPER) if scale == "training" else ("grad", "B") not in found
+            assert ("grad", "C") not in found and ("grad", "A") not in found
+    d = derived["init"]
+    assert [d.grad["B"]] == STREAM_RADIAL_PAIRING.exponent(
+        grad=d.grad[op.output.name], count=total_size(op.inputs[0].dims[1:]), writes=_later_writes(op, d))
+    assert d.grad["B"].get("depth") < derived["training"].grad["B"].get("depth")
+
+
+def test_a_read_of_the_streams_scale_keeps_the_mixing_gradient_s_bound_and_its_slope_leaves_the_derived_one():
+    """The detector of claims.STREAM_RADIAL_PAIRING's premise: with the head reading the collapsed streams
+    un-normalised, the mixing's init gradient keeps `COEFFICIENT_GRADIENT`'s reading, an upper bound, and the executed
+    slope along depth sits at it: the check planted with the normalised graph's derived exponent fires."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    case = _cases()["hyper_residual"]
+    seen = conformance_graph(normalized_readout=False)
+    op, derived = _mixing_gradients(seen)
+    d = derived["init"]
+    xs = [d.forward[t.name] for t in op.inputs]
+    plain = solve.rules.backward(op, xs, d.grad[op.output.name], None, d.evaluated_factors[op.output.name],
+                                 d.assumptions)[1]
+    assert d.grad["B"] == plain and "B" in d.unattained_grads[1]
+    radial = _mixing_gradients(conformance_graph())[1]["init"].grad["B"]
+    assert radial.get("depth") < plain.get("depth")
+    checks = conformance(seen, ADAM, "depth", **dict(case.kwargs))
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("grad", "B"))
+    assert check.engine == float(plain.get("depth")) and check.side == UPPER
+    assert validate.fired([check], case.allowance) == []
+    assert validate.fired([replace(check, engine=float(radial.get("depth")), bound=None)], case.allowance)
 
 
 def test_a_multi_stream_mixing_s_own_gradient_is_attained_off_copies(monkeypatch):
-    """Where the streams do not start as copies, `COEFFICIENT_GRADIENT` cuts no input of the multi-stream residual."""
+    """Where the streams are not copies, `COEFFICIENT_GRADIENT` cuts no input of the multi-stream residual."""
     from tensor_engine import copies
     from tensor_engine.claims import COEFFICIENT_GRADIENT
     from tensor_engine.primitives.hyper_residual import conformance_graph
     g = conformance_graph()
     (op,) = (op for op in g.ops if op.kind == "hyper_residual")
-    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset({1})
+    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g, Assumptions()) == frozenset({1})
     monkeypatch.setattr(copies, "exact_axes", lambda graph: {})
-    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset()
+    monkeypatch.setattr(copies, "flows", lambda graph: ())
+    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g, Assumptions()) == frozenset()
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])

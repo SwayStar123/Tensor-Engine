@@ -9,6 +9,8 @@
    (`docs/research/spectral_view.md` §1). -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.Calculus.Deriv.Add
+import Mathlib.Analysis.Calculus.Deriv.Comp
+import Mathlib.Algebra.BigOperators.Intervals
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Inv
 import Mathlib.Analysis.Real.Sqrt
@@ -2077,6 +2079,83 @@ theorem hyper_depth_sum_coherent_identity_holds : hyper_depth_sum_coherent_ident
 theorem hyper_depth_sum_coherent_scaling_holds : hyper_depth_sum_coherent_scaling := by
   intro N D φ ω β ς hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 1; ring
+
+/-! ### stream_radial_pairing -/
+
+/-- A map constant along `t ↦ x + (t - 1) • v` for `t > 0` has derivative zero along `v` at `x`. -/
+lemma fderiv_scale_free {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] {f : E → ℝ} {f' : E →L[ℝ] ℝ}
+    {x v : E} (hf : HasFDerivAt f f' x) (hinv : ∀ t : ℝ, 0 < t → f (x + (t - 1) • v) = f x) : f' v = 0 := by
+  have hpath : HasDerivAt (fun t : ℝ => x + (t - 1) • v) v 1 := by
+    simpa using (((hasDerivAt_id (1 : ℝ)).sub_const 1).smul_const v).const_add x
+  have hx : HasFDerivAt f f' (x + ((1 : ℝ) - 1) • v) := by simpa using hf
+  have hcomp : HasDerivAt (fun t : ℝ => f (x + (t - 1) • v)) (f' v) 1 :=
+    hx.comp_hasDerivAt (1 : ℝ) hpath
+  have hconst : HasDerivAt (fun t : ℝ => f (x + (t - 1) • v)) 0 1 := by
+    refine (hasDerivAt_const (1 : ℝ) (f x)).congr_of_eventuallyEq ?_
+    filter_upwards [Ioi_mem_nhds (zero_lt_one : (0 : ℝ) < 1)] with t ht using hinv t ht
+  exact hcomp.unique hconst
+
+/-- One block: column `k` of the mixing gradient, weighted by the mixing, is the output's radial pairing minus the
+    write's. -/
+lemma hyperUpdate_column_pairing {n d : ℕ} (s : ℝ) (X g : Fin n → Fin d → ℝ) (M : Fin n → Fin n → ℝ)
+    (c : Fin n → ℝ) (b : Fin d → ℝ) (k : Fin n) :
+    ∑ j, M j k * ∑ r, X j r * g k r
+      = ∑ r, Ops.hyperUpdate s X M c b k r * g k r - ∑ r, s * (c k * b r) * g k r := by
+  simp only [Ops.hyperUpdate_apply, add_mul, Finset.sum_add_distrib, add_sub_cancel_right, Finset.mul_sum,
+    Finset.sum_mul]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun r _ => Finset.sum_congr rfl fun j _ => by ring
+
+/-- A stack whose every read but the transports has no radial pairing: the stream's radial pairing at level `l`,
+    which is its mixing gradient's pairing with the mixing, is minus the later writes'. -/
+lemma hyperUpdate_radial_telescope (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ)
+    (b : ℕ → Fin d → ℝ) (X g ρ : ℕ → Fin n → Fin d → ℝ)
+    (hX : ∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l))
+    (hg : ∀ l j r, g l j r = ∑ k, M l j k * g (l + 1) k r + ρ l j r)
+    (hρ : ∀ l, ∑ j, ∑ r, X l j r * ρ l j r = 0)
+    (hL : ∑ j, ∑ r, X L j r * g L j r = 0) :
+    ∀ l, l ≤ L → ∑ j, ∑ k, M l j k * ∑ r, X l j r * g (l + 1) k r
+      = -∑ i ∈ Finset.Ico l L, ∑ k, ∑ r, s * (c i k * b i r) * g (i + 1) k r := by
+  have hrad : ∀ l, ∑ j, ∑ r, X l j r * g l j r = ∑ j, ∑ k, M l j k * ∑ r, X l j r * g (l + 1) k r := by
+    intro l
+    have h : ∑ j, ∑ r, X l j r * g l j r
+        = ∑ j, ∑ k, M l j k * ∑ r, X l j r * g (l + 1) k r + ∑ j, ∑ r, X l j r * ρ l j r := by
+      rw [← Finset.sum_add_distrib]
+      refine Finset.sum_congr rfl fun j _ => ?_
+      simp only [hg l j, mul_add, Finset.sum_add_distrib, Finset.mul_sum]
+      rw [Finset.sum_comm]
+      congr 1
+      exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun r _ => by ring
+    rw [h, hρ l, add_zero]
+  have hstep : ∀ l, ∑ j, ∑ r, X l j r * g l j r
+      = ∑ j, ∑ r, X (l + 1) j r * g (l + 1) j r - ∑ k, ∑ r, s * (c l k * b l r) * g (l + 1) k r := by
+    intro l
+    rw [hrad l, Finset.sum_comm, hX l, ← Finset.sum_sub_distrib]
+    exact Finset.sum_congr rfl fun k _ => hyperUpdate_column_pairing s (X l) (g (l + 1)) (M l) (c l) (b l) k
+  have htel : ∀ m l, l + m = L → ∑ j, ∑ r, X l j r * g l j r
+      = -∑ i ∈ Finset.Ico l L, ∑ k, ∑ r, s * (c i k * b i r) * g (i + 1) k r := by
+    intro m
+    induction m with
+    | zero => intro l hl; simp at hl; subst hl; simpa using hL
+    | succ m ih =>
+      intro l hl
+      have hlt : l < L := by omega
+      rw [hstep l, ih (l + 1) (by omega), Finset.sum_eq_sum_Ico_succ_bot hlt]
+      ring
+  intro l hl
+  rw [← hrad l]
+  exact htel (L - l) l (by omega)
+
+theorem stream_radial_pairing_identity_holds : stream_radial_pairing_identity := by
+  refine ⟨fun n d s X g M c b k => ⟨hyperUpdate_column_pairing s X g M c b k, fun m hm hsum j => ?_⟩,
+    hyperUpdate_radial_telescope, fun n d f f' x v hf hinv => fderiv_scale_free hf hinv⟩
+  rw [← hyperUpdate_column_pairing s X g M c b k]
+  simp only [hm, ← Finset.sum_mul, hsum, one_mul]
+
+theorem stream_radial_pairing_scaling_holds : stream_radial_pairing_scaling := by
+  intro N t γ ω hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
 
 end TensorEngine

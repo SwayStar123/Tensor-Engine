@@ -480,10 +480,10 @@ class Primitive:
         return self.declared_regime_reads(op) + margin_reads(op) + (
             () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
 
-    def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
+    def unattained_inputs(self, op, claim, graph, assumptions) -> frozenset[int]:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
-        upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose backward results
-        differ in attainment returns fewer."""
+        upper bound only, where the op uses it in ``graph`` under ``assumptions``. Default: all of them; a primitive
+        whose backward results differ in attainment returns fewer."""
         return frozenset(range(max(1, len(op.inputs))))
 
     def derived_extents(self, op, size) -> dict[str, int]:

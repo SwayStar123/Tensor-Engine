@@ -1,7 +1,7 @@
 """Propagate deviations from copy symmetry and their centered gradients."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import rules
 from .assumptions import EXACT_COPIES, Stated
@@ -109,6 +109,91 @@ def stream_updates(graph: Graph) -> dict[str, list[Tensor]]:
         if of(op).stream_role == "update":
             residuals.setdefault(Graph.stream_of(op.output).name, []).append(op.output)
     return residuals
+
+
+def scale_free(graph: Graph, flow: Flow) -> dict[str, tuple[str, ...]]:
+    """By stream start derived on ``flow`` whose scale no read outside the blocks sees along the flow's axis: the
+    starts whose updates write into it afterwards (itself, then the streams continuing it). Every read of its tensors
+    but its updates' own (input 0) continues the stream (a stream start keeping its input's value, of such a stream),
+    ignores a rescaling of each copy (`_ignores_copy_scales`), or ignores the stream's scale (`SCALE`) and sends the
+    loss a gradient through those updates' other inputs alone (a read inside a block). To first order in the copies'
+    deviation."""
+    from . import rule_memo
+    from .onset import eps_dominated, invariances       # cycle: onset imports this module
+    from .primitives.base import SCALE
+
+    def compute():
+        updates = stream_updates(graph)
+        streams = {start: (start, *(t.name for t in outputs)) for start, outputs in updates.items()
+                   if all(name in flow.derived for name in (start, *(t.name for t in outputs)))}
+        of_stream = {name: start for start, names in streams.items() for name in names}
+        along = {name: frozenset(k for k, d in enumerate(graph.tensors[name].dims) if d.name == flow.axis)
+                 for name in of_stream}
+        dominated = frozenset(eps_dominated(graph))
+        kinds = invariances(graph, along, dominated).kinds
+        reads = [(op, i, of_stream[t.name]) for op in graph.ops for i, t in enumerate(op.inputs)
+                 if t.name in of_stream and not (i == 0 and of(op).stream_role == "update")]
+        continues = {(id(op), i) for op, i, _ in reads
+                     if of(op).stream_role == "start" and i in of(op).value_preserving_inputs(op)}
+        after = {start: sorted(op.output.name for op, i, s in reads if s == start and (id(op), i) in continues)
+                 for start in streams}
+
+        def chain(start):
+            return (start, *(later for name in after[start] for later in chain(name)))
+        free = {start for start in streams if all(later in streams for later in chain(start))}
+        for op, i, start in reads:
+            if start not in free or (id(op), i) in continues:
+                continue
+            copied = [along.get(t.name, frozenset()) for t in op.inputs]
+            read = of(op).operand_invariances(op, kinds[op.output.name], copied)
+            gates = {id(t.producer) for later in chain(start) for t in updates[later]}
+            inside = SCALE in read[i] and _reaches_loss_through(graph, op, gates)
+            if not (inside or _ignores_copy_scales(op, i, copied, read, dominated)):
+                free.discard(start)
+        return {start: chain(start) for start in free if all(later in free for later in chain(start))}
+    return rule_memo.once(("scale free streams", graph, flow.axis), graph, compute)
+
+
+def _ignores_copy_scales(op: Op, index: int, copied: list[frozenset[int]], read: list[frozenset],
+                         dominated: frozenset[str]) -> bool:
+    """Whether the loss ignores, through ``op``'s read of input ``index``, a rescaling of each of its slices along the
+    axes ``copied[index]`` (``read``: the operands' invariances there): it ignores the input (`ANY`); or the op acts
+    slice by slice along them and its output ignores the input's scale (`Primitive.local_along`, its own `SCALE`: a
+    norm per copy); or the input multiplies a factor indexed by them (`Primitive.multiplicative_inputs`,
+    `axis_links`), of which the rescaling is a change, and the loss ignores that factor (`ANY`: a mix of copies read up
+    to a rescaling)."""
+    from .primitives.base import ANY, SCALE, linked_slots
+    primitive, t = of(op), op.inputs[index]
+    if ANY in read[index]:
+        return True
+    own = primitive.operand_invariances(op, frozenset(), [frozenset()] * len(op.inputs))[index]
+    if (op.output.name not in dominated and SCALE in own
+            and all(primitive.local_along(op, t.dims[k], index) is True for k in copied[index])):
+        return True
+    linked = linked_slots(op, primitive.axis_links(op))
+    return any(value == index and ANY in read[factor]
+               and all(any(slot[:2] == ("in", factor) for slot in linked.get(("in", index, k), ()))
+                       for k in copied[index])
+               for value, factor in primitive.multiplicative_inputs(op))
+
+
+def _reaches_loss_through(graph: Graph, op: Op, gates: set[int]) -> bool:
+    """Whether every path from ``op``'s output to a loss that carries a gradient (`backward_cuts`) passes one of the
+    ops ``gates`` (by id)."""
+    from .primitives.base import backward_cuts
+    losses = {t.name for t in graph.loss_inputs}
+    seen, pending = {op.output.name}, [op.output.name]
+    while pending:
+        name = pending.pop()
+        if name in losses:
+            return False
+        for user in graph.ops:
+            cuts = backward_cuts(user)[0]
+            carried = any(t.name == name and not cut for t, cut in zip(user.inputs, cuts))
+            if carried and id(user) not in gates and user.output.name not in seen:
+                seen.add(user.output.name)
+                pending.append(user.output.name)
+    return True
 
 
 def deviation_dependencies(graph: Graph, flow: Flow, name: str,
@@ -233,6 +318,8 @@ class OpSymmetry:
     centered: dict
     param_relative: dict
     invariance: frozenset
+    writes: dict = field(default_factory=dict)  # a stream update's: by axis its stream is `scale_free` along, the
+                                                # later updates as (op, its inputs' scales, its factor)
 
 
 @dataclass(frozen=True)
@@ -242,6 +329,8 @@ class Symmetry:
     deviations: dict
     relative: dict
     invariance: dict[str, frozenset]
+    writes: dict[tuple[str, str], tuple]    # (`scale_free` stream start, axis) -> the updates of the streams it
+                                            # names, as (op, its inputs' scales, its factor)
 
     def axes(self, t: Tensor) -> frozenset[str]:
         return frozenset(f.axis for f in self.flows if t.name in f.tensors)
@@ -250,10 +339,12 @@ class Symmetry:
         def devs(t):
             return {a: self.deviations[(t, a)] for a in self.axes(t)}
         name = op.param.name if op.param else None
+        start = Graph.stream_of(op.output).name if of(op).stream_role == "update" else None
         return OpSymmetry(tuple(self.axes(t) for t in op.inputs), tuple(devs(t) for t in op.inputs),
                           self.axes(op.output), devs(op.output), out_scale, centered_part,
                           {a: r for (p, a), r in self.relative.items() if p == name},
-                          self.invariance.get(op.output.name, frozenset()))
+                          self.invariance.get(op.output.name, frozenset()),
+                          {a: found for (s, a), found in self.writes.items() if s == start})
 
 
 def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:

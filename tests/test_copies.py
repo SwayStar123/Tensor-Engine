@@ -696,3 +696,58 @@ def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
     g.loss(g.linear(g.bias(shared, "b", zero_init=False), g.dim("classes"), "W_out"))
     (flow,) = copies.flows(g)
     assert flow.exact == {"copies", "W_shared"} and "W_shared" not in flow.per_copy and flow.per_copy["b"]
+
+
+def _stream_chain(normalized_readout=True, auxiliary=None):
+    """Two multi-stream residual streams, the second continuing the first. ``auxiliary``: a loss on a gate of the
+    first's jointly normalised stream ("read"), or of that stream detached ("cut")."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+
+    def gate(x, dims, name):
+        return g.bias(g.linear(x, dims, "W_" + name), "S_" + name)
+
+    def block(X, tag):
+        xh = g.norm(X, "xh_" + tag, gain=False)
+        read = g.mix(g.act(gate(xh, (n,), "pre_" + tag), "sigmoid", name="A_" + tag), X, n, "read_" + tag)
+        write = g.act(gate(xh, (n,), "post_" + tag), "sigmoid", name="C_" + tag)
+        mixing = g.sinkhorn(gate(xh, (n, n), "res_" + tag), n, n, "B_" + tag)
+        if auxiliary is not None and tag == "a":
+            seen = g.stop_gradient(xh, "held") if auxiliary == "cut" else xh
+            g.loss(g.linear(gate(seen, (n,), "selector"), vocab, "auxiliary"))
+        return g.hyper_residual(X, mixing, write, g.linear(g.norm(read, "ln_" + tag), d, "W_down_" + tag), "res_" + tag)
+
+    first = block(g.stream(X, "first", depth=Mono.of(depth=1)), "a")
+    second = block(g.stream(first, "second", depth=Mono.of(depth=1)), "b")
+    xf = g.norm(second, "xf", gain=False)
+    y = g.mix(g.act(gate(xf, (n,), "head_pre"), "sigmoid", name="pre"), second, n, "collapse")
+    g.loss(g.linear(g.norm(y, "ln_f") if normalized_readout else y, vocab, "head"))
+    return g
+
+
+def _scale_free(graph):
+    (flow,) = (flow for flow in copies.flows(graph) if flow.axis == "n")
+    return copies.scale_free(graph, flow)
+
+
+def test_a_stream_is_scale_free_where_no_read_outside_its_blocks_sees_its_scale():
+    """`copies.scale_free` on the multi-stream conformance graph: its reads are a joint norm and a mix inside the
+    block, and a gate and a mix behind the readout's norm; without that norm the head sees the collapsed scale."""
+    assert _scale_free(conformance_graph()) == {"stream": ("stream",)}
+    assert _scale_free(conformance_graph(normalized_readout=False)) == {}
+
+
+def test_a_continued_stream_is_written_by_the_stream_continuing_it():
+    """A stream start reading another stream's output continues it: the first stream's later writes are both streams',
+    and a read of the second's scale is a read of the first's."""
+    assert _scale_free(_stream_chain()) == {"first": ("first", "second"), "second": ("second",)}
+    assert _scale_free(_stream_chain(normalized_readout=False)) == {}
+
+
+@pytest.mark.parametrize("auxiliary, expected", [("cut", {"first": ("first", "second"), "second": ("second",)}),
+                                                 ("read", {"second": ("second",)})])
+def test_a_loss_inside_a_block_reads_past_the_updates_unless_a_stop_gradient_cuts_it(auxiliary, expected):
+    """A gate of the jointly normalised stream ignores the stream's scale, not each copy's: it must reach the loss
+    through the updates alone. A loss on it is outside them unless it reads the stream detached."""
+    assert _scale_free(_stream_chain(auxiliary=auxiliary)) == expected

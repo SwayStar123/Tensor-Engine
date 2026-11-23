@@ -526,6 +526,12 @@ def quantity(e: Expr, op, xs=()):
     return _one(evaluate(e, _op_env(op, xs)), "quantity")
 
 
+def terms(e: Expr, op, xs, a, factor) -> list:
+    """The terms of an expression of the op, its inputs' scales ``xs``, the assumptions and its factor, outside any
+    rule."""
+    return evaluate(e, _Env(None, "", op, list(xs), [], None, None, None, lambda: a, lambda: factor))
+
+
 def condition(c: Cond, op) -> bool:
     """Whether a condition of the op alone holds, outside any rule."""
     return holds(c, _op_env(op))

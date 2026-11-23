@@ -263,4 +263,30 @@ def hyper_depth_sum_coherent_scaling : Prop :=
     (N ^ D) ^ 2 * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2)) / (N ^ ς) ^ 2
       = (N ^ ((1 : ℝ) * φ + (1 : ℝ) * D + (1 : ℝ) * ω + (1 : ℝ) * β + (-1 : ℝ) * ς)) ^ 2
 
+/-- The executed update Y_k = sum_j M_jk X_j + w_k (`Ops.hyperUpdate`, w_k = s c_k b) with mixing gradient G_jk = <X_j, g_k> for an output gradient g: (1) sum_j M_jk G_jk = <Y_k, g_k> - <w_k, g_k> for every target k, so for equal sources and a unit column sum every entry G_jk is <Y_k, g_k> - <w_k, g_k>. (2) A stack of L such blocks whose stream gradient at each level is the next level's transported, sum_k M_jk g_k, plus a part rho with sum_j <X_j, rho_j> = 0, and whose last level has sum_j <X_j, g_j> = 0: sum_jk M_jk G_jk at level l equals minus the sum over the blocks l <= i < L of sum_k <w_k, g_k> (the radial pairing telescopes to the later writes'). (3) Euler: a map f with f(x + (t - 1) v) = f(x) for every t > 0 has derivative zero along v at x (v = x: a read ignoring the stream's scale; v = one copy of x: a read ignoring that copy's), which is (2)'s premise on rho. Deterministic. Exponent reading of the source-constant part with the pairings <w, g> sums over N^count coordinates of a write independent of g = N^grad, and the writes' sum over the later blocks N^writes as the forward rule reads it (`hyper_depth_bound`, orthogonal across blocks: its second moment is `weighted_sum_orthogonal`'s; `hyper_depth_sum_coherent` for writes read as one vector): grad + count/2 + writes. The sum over the targets is exact; the entries' spread over the targets is transported by the later mixings (`column_substochastic_transport`, backward) and no larger.
+    Used by: the multi-stream residual's mixing gradient at init on streams that are copies along the stream axis and whose every read but the transports ignores each copy's scale (`HyperResidual.copy_backward`): its source-constant part is the later blocks' writes paired with their gradients.
+    Read by (generated): primitives.hyper_residual.HyperResidual.copy_backward. -/
+def stream_radial_pairing_identity : Prop :=
+  (∀ (n d : ℕ) (s : ℝ) (X g : Fin n → Fin d → ℝ) (M : Fin n → Fin n → ℝ) (c : Fin n → ℝ) (b : Fin d → ℝ) (k : Fin n),
+      (∑ j, M j k * ∑ r, X j r * g k r
+          = ∑ r, Ops.hyperUpdate s X M c b k r * g k r - ∑ r, s * (c k * b r) * g k r) ∧
+        ∀ m : Fin d → ℝ, (∀ j, X j = m) → ∑ j, M j k = 1 →
+          ∀ j, ∑ r, X j r * g k r
+            = ∑ r, Ops.hyperUpdate s X M c b k r * g k r - ∑ r, s * (c k * b r) * g k r) ∧
+    (∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
+        (X g ρ : ℕ → Fin n → Fin d → ℝ),
+      (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l)) →
+      (∀ l j r, g l j r = ∑ k, M l j k * g (l + 1) k r + ρ l j r) →
+      (∀ l, ∑ j, ∑ r, X l j r * ρ l j r = 0) →
+      ∑ j, ∑ r, X L j r * g L j r = 0 →
+      ∀ l, l ≤ L → ∑ j, ∑ k, M l j k * ∑ r, X l j r * g (l + 1) k r
+        = -∑ i ∈ Finset.Ico l L, ∑ k, ∑ r, s * (c i k * b i r) * g (i + 1) k r) ∧
+    ∀ (n d : ℕ) (f : (Fin n → Fin d → ℝ) → ℝ) (f' : (Fin n → Fin d → ℝ) →L[ℝ] ℝ) (x v : Fin n → Fin d → ℝ),
+      HasFDerivAt f f' x → (∀ t : ℝ, 0 < t → f (x + (t - 1) • v) = f x) → f' v = 0
+
+/-- Exponent reading of `stream_radial_pairing_identity` (coefficients generated from the engine). -/
+def stream_radial_pairing_scaling : Prop :=
+  ∀ (N t γ ω : ℝ), 0 < N →
+    N ^ t * ((N ^ γ) ^ 2 * (N ^ ω) ^ 2) = (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * t + (1 : ℝ) * ω)) ^ 2
+
 end TensorEngine
