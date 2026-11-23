@@ -99,6 +99,9 @@ numbers reproduced bit for bit.
   SE; 62 SE from the paper's). C1 B x1 passes (+0.005, SE 0.008). F1 is unchanged (-0.0011, SE 0.0015; +0.0033, SE
   0.0013, +2.5 SE). So on the weak family at finite size the engine's invariance holds to 0.03 octave per doubling,
   not exactly.
+- C1's residual null took the two cells as independent; it is now the stream split of the residual contrast itself
+  (third review). `--stage finite` rerun (795 s): no gate changes; the residual SEs move 0.031 -> 0.021 and 0.022 ->
+  0.020 (B x1), 0.017 -> 0.011 (B x4; the long-run residual +0.006 stays unresolved).
 - G1's planted part was Adam's loss-scale gauge again. It is replaced by G2: the loss times PAPER_EPS across D
   x{1,4,16} on the weak family (B x1, seeds 300..302, both streams) through `weak_verdicts` must add exactly PAPER_EPS's
   tokens exponent to every seed's eps* slope. Result: PASS, added +0.5 on each seed (planted slope +0.549, SE 0.019).
