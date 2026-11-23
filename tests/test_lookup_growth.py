@@ -111,9 +111,8 @@ def test_rows_read_growing_by_ray_are_refused_and_derived_ray_by_ray(rates):
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
-    """Executed lookup slopes match the derivation; stored-matrix gradient RMS includes vocabulary sparsity. A
-    gradient row whose rule's crossover the derivation cannot place (`Crossover.crossover` None: the token table's
-    share against the one-use floor, no base count) is reported undetermined, not compared."""
+    """Executed lookup slopes match the derivation; stored-matrix gradient RMS includes vocabulary sparsity. Rows
+    whose rule crossover is unplaced (the token table's `linear_lookup_rows`) are undetermined, not compared."""
     checks = conformance(lookup_mlp(positions=True), opt, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=LOOKUP_SEEDS)
     assert measured(checks) == expected_quantities(lookup_mlp(positions=True))
@@ -124,7 +123,8 @@ def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
     assert {key for key, c in by.items() if c.undetermined is not None} == unplaced
     sparse = tuple(dev for dev in SPARSE if ("param", dev.name) not in unplaced)
     checks = expect([c for c in checks if c.undetermined is None], sparse, "width")
-    assert sparse and off([c for c in checks if c.expected is not None], SPARSE_SIZES) == []
+    assert [c.name for c in checks if c.expected is not None] == [dev.name for dev in sparse] != []
+    assert off([c for c in checks if c.expected is not None], SPARSE_SIZES) == []
     assert off(checks, LOOKUP_SIZES) == [] and stale([checks], sparse, LOOKUP_SIZES) == []
 
 
