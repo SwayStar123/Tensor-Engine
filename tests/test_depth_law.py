@@ -3,6 +3,7 @@ and its local exponent read against the exponent solutions the engine derives (n
 import dataclasses
 import decimal
 import math
+import time
 from fractions import Fraction
 
 import pytest
@@ -199,10 +200,10 @@ NEAR = 10 ** 59
 @pytest.mark.parametrize("rho, drift, depth, base", [
     (Fraction(1, 1000), Fraction(-3), 40, 4),
     ((Fraction(4.000844421851525) / 4) ** -2, Fraction(-2), 4.000844421851525, 4),     # a float depth's ratio near 1
-    (Fraction(1, 4), Fraction(1, 2), 1, 16),                                           # a fractional g below L0
-    (Fraction(1, 1 << HUGE), Fraction(-HUGE), 8, 4)])                                  # 4e6-bit powers
+    (Fraction(1, 4), Fraction(1, 2), 1, 16)])                                          # a fractional g below L0
 def test_rho_t_equal_to_one_is_decided_exactly(rho, drift, depth, base):
-    """rho_T = 1 exactly is admitted at any size; a drift steeper by 1e-55 is refused, one shallower admitted."""
+    """rho_T = 1 exactly (operands within EXACT_BITS) is admitted; a drift steeper by 1e-55 is refused, one shallower
+    admitted."""
     assert RunCoherence(rho, drift).at(depth, base) == 1
     delta = Fraction(1, 10 ** 55) if drift > 0 else -Fraction(1, 10 ** 55)
     with pytest.raises(ValueError, match="> 1"):
@@ -217,6 +218,33 @@ def test_values_near_one_keep_their_digits():
     assert RunCoherence(Fraction(1, 2), Fraction(10 ** 53)).at(NEAR + 1, NEAR) == pytest.approx(
         0.5 * math.exp(-1e-6), rel=1e-14, abs=0)
     assert RunCoherence(Fraction(99, 100 << HUGE), Fraction(-HUGE)).at(8, 4) == pytest.approx(0.99, rel=1e-14, abs=0)
+
+
+def test_past_the_exact_cap_an_endpoint_is_refused_and_its_neighbours_decided():
+    """rho_0 = 2^-4e6, g = -4e6, L / L0 = 2 is rho_T = 1 with operands past EXACT_BITS: refused as undecided, never
+    guessed, within seconds; a drift 1e-55 away either side is decided."""
+    start = time.perf_counter()
+    with pytest.raises(ValueError, match="undecided at precision"):
+        RunCoherence(Fraction(1, 1 << HUGE), Fraction(-HUGE)).at(8, 4)
+    assert time.perf_counter() - start < 30
+    with pytest.raises(ValueError, match="> 1"):
+        RunCoherence(Fraction(1, 1 << HUGE), -HUGE - Fraction(1, 10 ** 55)).at(8, 4)
+    assert RunCoherence(Fraction(1, 1 << HUGE), -HUGE + Fraction(1, 10 ** 55)).at(8, 4) == 1.0
+
+
+def test_a_large_ratio_under_a_moderate_root_order_is_fast():
+    """The review-4 hang: L / L0 = (2^3003000 + 1) / 3 under g = -1/1001 (a 1001st root of a 3e6-bit integer) is
+    past EXACT_BITS, so the logs decide it: rho_T > 1, within seconds."""
+    start = time.perf_counter()
+    with pytest.raises(ValueError, match="> 1"):
+        RunCoherence(Fraction(1, 3), Fraction(-1, 1001)).at(2 ** 3003000 + 1, 3)
+    assert time.perf_counter() - start < 10
+
+
+@pytest.mark.parametrize("depth", (0, -2.0, 0.0, float("inf"), float("nan")))
+def test_a_depth_must_be_positive_and_finite(depth):
+    with pytest.raises(ValueError, match="positive and finite"):
+        RunCoherence(Fraction(1, 2), Fraction(1, 2)).at(depth, 1)
 
 
 def test_an_undecidable_comparison_is_refused():

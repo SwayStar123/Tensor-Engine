@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from decimal import MAX_EMAX, MIN_EMIN, ROUND_CEILING, ROUND_FLOOR, Context, Decimal
 from fractions import Fraction
 
-START, CAP = 40, 3000           # digits: the first precision and the largest tried (doubling)
+START, CAP = 40, 3000           # digits: the first precision, doubled while at most CAP (the last tried: 2560)
+EXACT_BITS = 4096               # equality is decided exactly only for operands (numerators, denominators) this small
 WIDTH = Decimal("5e-16")        # the log's radius at which the value is returned: relative width below 1e-15
 FLOAT_FLOOR = Decimal(-746)     # a log below it is a value that underflows float: 0.0
 UP = Context(prec=30, rounding=ROUND_CEILING, Emax=MAX_EMAX, Emin=MIN_EMIN, traps=[])    # radii, rounded up
@@ -27,7 +28,8 @@ def _root(n: int, k: int) -> int | None:
 
 def equals_one(x: Fraction, y: Fraction, g: Fraction) -> bool:
     """x y^g == 1 exactly (x, y > 0). With g = p / q in lowest terms x^q y^p = 1 forces q | v_l(y) at every prime l, so y
-    = b^q and x = b^-p; the root and a bit-length bound keep the cost within the inputs' sizes."""
+    = b^q and x = b^-p; the root and a bit-length bound keep the cost within the inputs' sizes, which `at_most_one`
+    caps at EXACT_BITS."""
     p, q = g.numerator, g.denominator
     num, den = _root(y.numerator, q), _root(y.denominator, q)
     if num is None or den is None:
@@ -80,17 +82,19 @@ class _Arithmetic:
 
     def div(self, a: _Ball, b: _Ball) -> _Ball:
         """b's ball excludes 0: |a/b - a.c/b.c| <= (|a.c| b.r + |b.c| a.r) / (|b.c| (|b.c| - b.r))."""
-        low = self.ctx.subtract(self.ctx.copy_abs(b.c), b.r)
+        low = DOWN.subtract(self.ctx.copy_abs(b.c), b.r)
         if low <= 0:
             raise ValueError("division by a ball holding 0")
         r = UP.divide(UP.add(UP.multiply(UP.abs(a.c), b.r), UP.multiply(UP.abs(b.c), a.r)),
-                      UP.multiply(UP.abs(b.c), low))
+                      DOWN.multiply(self.ctx.copy_abs(b.c), low))
         return self._rounded(self.ctx.divide(a.c, b.c), r)
 
     def exp(self, a: _Ball) -> _Ball:
-        """|e^x - e^a.c| <= e^a.c (e^a.r - 1) <= e^a.c a.r e^a.r."""
+        """|e^x - e^a.c| <= e^a.c (e^a.r - 1) <= e^a.c (a.r + a.r^2) for a.r <= 1 (infinite past it), in UP
+        arithmetic (Decimal's exp rounds half-even in any context, so it does not bound the radius)."""
         c = self.ctx.exp(a.c)
-        return self._rounded(c, UP.multiply(UP.multiply(UP.abs(c), a.r), UP.exp(a.r)))
+        growth = UP.add(a.r, UP.multiply(a.r, a.r)) if a.r <= 1 else Decimal("Infinity")
+        return self._rounded(c, UP.multiply(UP.abs(c), growth))
 
     def ln(self, x: Fraction) -> _Ball:
         """ln x (x > 0): within 1/4 of 1, 2 atanh((x - 1) / (x + 1)) summed until a term is below an ulp of the sum,
@@ -120,9 +124,11 @@ class _Arithmetic:
 
 
 def at_most_one(x: Fraction, y: Fraction, g: Fraction) -> float | None:
-    """x y^g as a float if it is at most 1, None if above (x, y > 0); the log's ball excludes 0 and is narrower than
-    WIDTH (or below FLOAT_FLOOR) before a value is returned, at doubling precision; ValueError past CAP digits."""
-    if equals_one(x, y, g):
+    """x y^g as a float if it is at most 1, None if above (x, y > 0): 1.0 where equality is decided exactly (operands
+    within EXACT_BITS), else once the log's ball excludes 0 and is narrower than WIDTH (or below FLOAT_FLOOR), at
+    doubling precision; ValueError past CAP digits (an exact 1 with larger operands is refused so, never guessed)."""
+    operands = (x.numerator, x.denominator, y.numerator, y.denominator, g.numerator, g.denominator)
+    if max(abs(n).bit_length() for n in operands) <= EXACT_BITS and equals_one(x, y, g):
         return 1.0
     digits = START
     while digits <= CAP:

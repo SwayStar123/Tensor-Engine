@@ -38,3 +38,17 @@ def test_the_value_and_its_side_of_one_match_exact_evaluation():
             exact = x * factor * y ** g if g >= 0 else x * factor / y ** -g
             value = at_most_one(x * factor, y, g)
             assert value is None if exact > 1 else value == pytest.approx(float(exact), rel=1e-15, abs=0)
+
+
+def test_fractional_g_matches_exact_powers():
+    """Fractional g (the series branch where y is within 1/4 of 1): x y^(p/q) <= 1 iff x^q y^p <= 1, and the value is
+    the float of the q-th root, at points 1e-40 from the endpoints and at random scales."""
+    rng = random.Random(3)
+    for x, y, g in endpoints(4):
+        for factor in (1 - Fraction(1, 10 ** 40), 1 + Fraction(1, 10 ** 40), Fraction(rng.randint(1, 99), 100)):
+            p, q = g.numerator, g.denominator
+            power = (x * factor) ** q * (y ** p if p >= 0 else 1 / y ** -p)
+            value = at_most_one(x * factor, y, g)
+            assert (value is None) == (power > 1)
+            if value is not None:
+                assert value == pytest.approx(float(power) ** (1 / q), rel=1e-13, abs=0)

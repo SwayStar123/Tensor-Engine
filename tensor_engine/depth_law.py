@@ -14,6 +14,7 @@ multiplies it.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
@@ -69,12 +70,14 @@ class RunCoherence:
     def at(self, depth: float, base_depth: int) -> float:
         """rho_T at ``depth``, rho_0 (L / L0)^-g decided against 1 rigorously (`rational_power`); ValueError past 1 (a
         positive drift below the base depth, a negative one above it) or where the comparison stays undecided."""
+        if not all(d > 0 and not (isinstance(d, float) and math.isinf(d)) for d in (depth, base_depth)):
+            raise ValueError("depths must be positive and finite")
         ratio = Fraction(depth) / base_depth
         if self.rho == 0 or self.drift == 0 or ratio == 1:
             return float(self.rho)
         rho = at_most_one(self.rho, ratio, -self.drift)
         if rho is None:
-            raise ValueError(f"rho_T({depth}) > 1 under the asserted rho_0 and drift g")
+            raise ValueError("rho_T > 1 at the target depth under the asserted rho_0 and drift g")
         return rho
 
 
