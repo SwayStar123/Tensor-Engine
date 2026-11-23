@@ -758,6 +758,9 @@ ASSUMPTION_DISPOSITIONS = {
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
+    "depth read direction": "conditional modelling assumption — exact at init for uncorrelated entries and a gradient isotropic in the read's complement; a bound in training, over-stated at the early blocks",
+    "near-orthogonal depth keys": "conditional modelling assumption — past a width's worth of sources the keys' mean term makes the query's gradient under-stated",
+    "underived depth sum": "conservative fallback — a read of a renormalised history stream is read at its state: an upper bound",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
     "trained memory alignment": ("conditional modelling assumption — the Cauchy-Schwarz bound on a growing trained "
                                  "memory sum always holds; its attainment (the sum read aligned) is certified only "
