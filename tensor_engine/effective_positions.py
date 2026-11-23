@@ -210,12 +210,9 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
                               bounded=bounded)
 
 
-def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:
+def from_kernels(gram, cotangents) -> EffectivePositions:
     """1/P_eff = mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over the moving rows (d'Sd > 0) of declared init kernels: input
-    Gram ``gram`` (T x T, x x^T / n), cotangent rows ``cotangents`` (T x m). ``coordinates``: ``gram`` is the sample
-    Gram of n Gaussian coordinates, whose plug-in mean given d and the population trace is (1 - 1/n)/P_eff + 1/n,
-    inverted here: one draw's estimate (error not estimated, the sample trace's bias in the denominator kept), refused
-    at or below the 1/n floor, so the estimates returned are selected above it."""
+    Gram ``gram`` (T x T, x x^T / n), cotangent rows ``cotangents`` (T x m)."""
     s, lam, _ = _psd(gram, "gram")
     t_uses = s.shape[0]
     d = np.asarray(cotangents, dtype=float)
@@ -229,23 +226,10 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     keep = w > 3 * t_uses ** 2 * np.finfo(float).eps * lam[-1] * (d * d).sum(0)
     if not keep.any():
         raise ValueError("no cotangent row has d'Sd > 0: no row moves")
-    plug = float(((sd[:, keep] ** 2).sum(0) / w[keep]).mean() / np.trace(s))
-    moving = float(keep.mean())
     text = (f"1/P_eff read from declared init kernels: T = {t_uses} uses, {int(keep.sum())} of {keep.size} "
             "cotangent rows moving (d'Sd above its rounding), mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over them")
-    if coordinates is None:
-        return EffectivePositions(plug, (Stated("init kernels", text), SIGN_LAW), moving=moving)
-    if isinstance(coordinates, bool) or not isinstance(coordinates, numbers.Integral) or coordinates < 2:
-        raise ValueError(f"coordinates = {coordinates!r}: the sample Gram's coordinate count is an int >= 2")
-    n = int(coordinates)
-    corrected = (plug - 1 / n) / (1 - 1 / n)
-    if corrected <= 0:
-        raise ValueError(f"plug-in 1/P_eff {plug:.6g} at or below its 1/n floor {1 / n:.6g}: one draw's noise there "
-                         "does not determine P_eff")
-    text += (f"; S the sample Gram of n = {n} Gaussian coordinates, its 1/n self term removed: "
-             "E[d'S^2d / d'Sd] = (1 - 1/n) d'Sigma^2 d / d'Sigma d + tr Sigma / n; one draw, its error not estimated, "
-             "the ratio's bias from the sample trace in the denominator not removed")
-    return EffectivePositions(corrected, (Stated("init kernels", text), SIGN_LAW), None, moving=moving)
+    return EffectivePositions(float(((sd[:, keep] ** 2).sum(0) / w[keep]).mean() / np.trace(s)),
+                              (Stated("init kernels", text), SIGN_LAW), moving=float(keep.mean()))
 
 
 def _laplace(evaluate, head: float, scale: float) -> tuple[float, float]:

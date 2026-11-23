@@ -20,6 +20,8 @@ meeting is at fan ≈ 134.
 - A plug-in kernel estimate on a sample Gram of n coordinates has mean (1 − 1/n)/P_eff + 1/n, so the correction is
   (plug − 1/n)/(1 − 1/n); (plug − 1/n)/(1 + 1/n) misses by over 20 standard errors at n = 4
   (`tests/test_effective_positions.py`).
+- Correction: the sample-Gram correction is a test-side estimator (`tests/finite_width_measure.sample_corrected`,
+  tested in `tests/test_finite_width_measure.py`), not part of `effective_positions.from_kernels`.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

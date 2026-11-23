@@ -348,11 +348,11 @@ def test_a_sign_read_of_unknown_fan_in_is_undetermined():
 
 
 def test_an_estimate_of_unestimated_error_decides_no_side():
-    """A one-draw kernel estimate (`from_kernels(coordinates=n)`, error None) is not bounded: its span is all of
-    [0, 1], so its crossover is not exact, its sides are undetermined and its output says so."""
+    """A one-draw kernel estimate (error None) is not bounded: its span is all of [0, 1], so its crossover is not
+    exact, its sides are undetermined and its output says so."""
     rng = np.random.default_rng(3)
     x = rng.normal(size=(200, 64))
-    q = from_kernels(x @ x.T / 64, rng.normal(size=(200, 8)), coordinates=64)
+    q = replace(from_kernels(x @ x.T / 64, rng.normal(size=(200, 8))), error=None)
     assert q.error is None and q.span == (0.0, 1.0)
     d = derive_for(head(), ADAM)
     (r,) = (x for x in fw.report(d, ADAM, q, "width", (1, 4, 16), **SIGN) if x.tensor == "W1")
@@ -479,8 +479,8 @@ def test_a_declared_crossover_round_trips_the_rules_json():
 
 @cache
 def dense():
-    from experiments.release_models import release
-    return release("llama dense", cpu=True)
+    from experiments.release_models import config, release
+    return release(config("llama dense"))
 
 
 @pytest.mark.slow

@@ -1,6 +1,6 @@
 """P300 (8)'s finite-width law of the first sign step against the executed step on the shipped path: released models at
 CPU sizes (`experiments.release_models`), each normed-input matrix stepped alone by `EngineOptimizer`, its own output's
-change against lr(n) A(n) at the P_eff read from its own init kernels (`effective_positions.from_kernels`,
+change against lr(n) A(n) at the P_eff read from its own init kernels (`finite_width_measure.sample_corrected`,
 `finite_width.SignAction`), and the shipped prediction (`effective_positions.collisions`, `finite_width.report`) on the
 reads it covers. Nothing is fitted: the statistic is the per-seed paired slope gap over widths, averaged. Premise: Adam
 at `DEFAULT_EPS` is in the sign limit, asserted per matrix: every moving output row's first-step u = eps / RMS(g), eps
@@ -43,14 +43,10 @@ ONE_EPS = DEFAULT_EPS * SIGN_LIMIT  # one token: a row gradient is cotangent x i
 
 @cache
 def _release(name, seq=SEQ):
-    """``name`` as released, or retraced at sequence length ``seq`` (positions are the traced extent)."""
-    from experiments.release import arms
-    from experiments.release_models import CPU, Release, config, release
-    assert CPU["vocab"] == VOCAB and config(name, cpu=True).seq == SEQ
-    if seq == SEQ:
-        return release(name, cpu=True)
-    cfg = replace(config(name, cpu=True), seq=seq)
-    return Release(*arms._builders(arms._engine_key(cfg)), *arms.derived(cfg))
+    """``name`` as released, retraced at sequence length ``seq`` (positions are the traced extent)."""
+    from experiments.release_models import CPU, config, release
+    assert CPU["vocab"] == VOCAB and CPU["seq"] == SEQ
+    return release(replace(config(name), seq=seq))
 
 
 @cache

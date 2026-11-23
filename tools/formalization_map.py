@@ -853,8 +853,7 @@ ASSUMPTION_DISPOSITIONS = {
                                "uses per step is where the law is declared to establish it (`bounded=True`, "
                                "`finite_width._laws`)"),
     "init kernels": ("declared modelling input — P_eff read from declared init kernels "
-                     "(`effective_positions.from_kernels`); a sample Gram's 1/n self term is removed in expectation, "
-                     "the ratio's bias from the sample trace is not, and one draw's error is not estimated"),
+                     "(`effective_positions.from_kernels`)"),
     "Gaussian uses": ("input law of a computed P_eff — Gaussian inputs of a declared covariance across uses and "
                       "Gaussian cotangents, by P300 (9)'s quadrature (`effective_positions.gaussian`) with an error "
                       "estimate, not a bound"),

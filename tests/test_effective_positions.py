@@ -238,37 +238,6 @@ def test_from_kernels_population_matches_quadrature():
     assert abs(r.inverse - ep.gaussian(s).inverse) < 4 * ratios.std() / math.sqrt(ratios.size)
 
 
-def test_from_kernels_sample_gram_correction():
-    """n = 4 Gaussian coordinates: the corrected formula (plug - 1/n)/(1 - 1/n), averaged over all 4000 seeded Grams
-    (those below the 1/n floor included, which `from_kernels` refuses), matches the population value within 4 standard
-    errors (the ratio's unremoved sample-trace bias is below one here); `from_kernels` returns it on the others; the
-    ratio-of-expectations correction (plug - 1/n)/(1 + 1/n) misses by over 20."""
-    rng = np.random.default_rng(1)
-    t, n, draws = 64, 4, 4000
-    sigma = np.kron(np.eye(8), 0.7 * np.eye(8) + 0.3)
-    d = rng.normal(size=(t, 16))
-    population = ep.from_kernels(sigma, d).inverse
-    chol = np.linalg.cholesky(sigma)
-    corrected, plug, refused = [], [], 0
-    for _ in range(draws):
-        x = chol @ rng.normal(size=(t, n))
-        gram = x @ x.T / n
-        plug.append(ep.from_kernels(gram, d).inverse)
-        corrected.append((plug[-1] - 1 / n) / (1 - 1 / n))
-        if corrected[-1] > 0:
-            r = ep.from_kernels(gram, d, coordinates=n)
-            assert r.inverse == pytest.approx(corrected[-1], rel=1e-12) and r.error is None    # one draw's estimate
-        else:       # noise below the 1/n floor determines no P_eff
-            with pytest.raises(ValueError, match="floor"):
-                ep.from_kernels(gram, d, coordinates=n)
-            refused += 1
-    assert 0 < refused < draws / 2
-    corrected = np.array(corrected)
-    se = corrected.std() / math.sqrt(draws)
-    assert abs(corrected.mean() - population) < 4 * se
-    assert abs((np.mean(plug) - 1 / n) / (1 + 1 / n) - population) > 20 * se
-
-
 def test_declared():
     r = ep.declared(170.5, "Llama probe token law (P161)")
     assert r.value == pytest.approx(170.5) and "Llama probe" in r.stated[0].statement
@@ -279,7 +248,6 @@ def test_declared():
 def test_numpy_scalars_are_numbers():
     assert ep.declared(np.float32(4.0), "law").value == ep.declared(np.int64(4), "law").value == 4
     assert ep.collisions(np.int64(2), np.int32(4), vocab=np.int64(8)).inverse == ep.collisions(2, 4, vocab=8).inverse
-    assert ep.from_kernels(np.eye(2), np.eye(2), coordinates=np.int64(4)).moving == 1
 
 
 @pytest.mark.parametrize("call,match", [
@@ -298,8 +266,6 @@ def test_numpy_scalars_are_numbers():
     (lambda: ep.collisions(2, 4, vocab=True), "vocab = True must be a positive int"),
     (lambda: ep.from_kernels(np.eye(3), np.ones((4, 2))), r"cotangents \(4, 2\) must be finite and T x m, T = 3"),
     (lambda: ep.from_kernels(np.eye(3), np.zeros((3, 2))), "no row moves"),
-    (lambda: ep.from_kernels(np.eye(3), np.ones((3, 2)), coordinates=1), "coordinate count is an int >= 2"),
-    (lambda: ep.from_kernels(np.eye(4), np.ones((4, 2)), coordinates=4), "at or below its 1/n floor"),
     (lambda: ep.from_kernels([[1.0, 2.0], [0.0, 1.0]], np.ones((2, 1))), "gram is not symmetric"),
     (lambda: ep.from_kernels([[1.0, 2.0], [2.0, 1.0]], np.ones((2, 1))), "gram is not positive semidefinite"),
     (lambda: ep.gaussian(np.eye(2), [[1.0, 0.0], [0.0, -1.0]]), "cotangent covariance is not positive semidefinite"),

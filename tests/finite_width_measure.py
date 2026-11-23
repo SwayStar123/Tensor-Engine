@@ -3,13 +3,14 @@ released rules, `param_groups`, `EngineOptimizer`), with the init kernels P300's
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import torch
 
 from tensor_engine import ADAM
 from tensor_engine import validate as V
+from tensor_engine.assumptions import Stated
 from tensor_engine.effective_positions import EffectivePositions, from_kernels
 from tensor_engine.finite_width import SignAction
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -21,7 +22,7 @@ ETA = 1e-6      # the measured step's base lr: the change is linear in it
 @dataclass(frozen=True)
 class Step:
     """One matrix's executed first step at one width and seed: fan-in ``n``, per-unit-base lr ``lr``, input mean square
-    ``s``, P_eff read from its init kernels (``kernels``: sample-corrected; ``plug_in``: not), ``change``, the RMS
+    ``s``, P_eff read from its init kernels (``kernels``: `sample_corrected`; ``plug_in``: not), ``change``, the RMS
     change of the matrix's own output per unit base lr, and ``damping``, the largest first-step u = eps / RMS(g_i)
     over its moving output rows i, eps the executed group's (0: an undamped group; the sign limit as u -> 0)."""
     n: int
@@ -89,10 +90,22 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
             for p, p0 in zip(stepped, saved):
                 p.copy_(p0)
         out[name] = Step(n=n, lr=float(rules[name].lr.value(ratios)), s=float(gram.diagonal().mean()),
-                         kernels=from_kernels(gram, cotangents, coordinates=n), plug_in=from_kernels(gram, cotangents),
+                         kernels=sample_corrected(gram, cotangents, n), plug_in=from_kernels(gram, cotangents),
                          change=V._rms([V._change(a, b) for a, b in zip(after[op.output.name], rec[op.output.name])])
                          / ETA, damping=damping)
     return out
+
+
+def sample_corrected(gram, cotangents, n: int) -> EffectivePositions:
+    """`from_kernels` on ``gram``, the sample Gram of ``n`` Gaussian coordinates, its 1/n self term removed: one draw's
+    estimate (error None), the ratio's bias from the sample trace in the denominator kept; refused at its 1/n floor."""
+    plug = from_kernels(gram, cotangents)
+    # E[d'S^2 d / d'S d | d, tr S] = (1 - 1/n) d'Sigma^2 d / d'Sigma d + tr Sigma / n for S = x x^T / n, x Gaussian
+    corrected = (plug.inverse - 1 / n) / (1 - 1 / n)
+    if corrected <= 0:
+        raise ValueError(f"plug-in 1/P_eff {plug.inverse:.6g} at or below its 1/n floor {1 / n:.6g}")
+    return replace(plug, inverse=corrected, error=None, stated=(*plug.stated, Stated(
+        "sample Gram", f"S the sample Gram of n = {n} Gaussian coordinates, its 1/n self term removed in expectation")))
 
 
 def still_matrices(release, names: list[str], *, batch: int, seq: int) -> list[str]:
