@@ -8,6 +8,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.TPCor.GP.VariableWidth",
     "TensorEngine.Proofs.TPCor.NTK.MLP",
     "TensorEngine.Proofs.TPCor.NTK.VariableWidth",
+    "TensorEngine.Proofs.TPCor.TP2b.Dynamics",
     "TensorEngine.Proofs.TPCor.TP2b.OscillatingGate",
     "TensorEngine.Proofs.TPCor.TP2b.ProductWidths",
 )
@@ -280,22 +281,6 @@ INDEPENDENT_WIDTHS_NO_OUTPUT_LIMIT = Claim(
 """,
 )
 
-CLAIMS = (
-    NETSOR_GP_MARGINAL,
-    NETSOR_GP_KERNEL_AE,
-    GP_MARGINAL,
-    VARDIM_GP_KERNEL_AE,
-    NETWORK_NTK_AT_INIT,
-    MLP_NTK_AT_INIT,
-    NTK_AT_REAL_RATIOS,
-    QUADRATIC_GATE_COVARIANCE_INDEX,
-    NO_DETERMINISTIC_NTK,
-    INDEPENDENT_WIDTHS_NO_OUTPUT_LIMIT,
-)
-
-__all__ = [claim.name.upper() for claim in CLAIMS]
-
-# These declarations depend on executed_reverse_tape.
 MIXED_NTK_ENCODING = Claim(
     name="mixed_ntk_encoding",
     used_by=_NO_RULE,
@@ -441,7 +426,17 @@ NTK_TRAJECTORY_IN_DISTRIBUTION = Claim(
 """,
 )
 
-PENDING_TAPE = (
+CLAIMS = (
+    NETSOR_GP_MARGINAL,
+    NETSOR_GP_KERNEL_AE,
+    GP_MARGINAL,
+    VARDIM_GP_KERNEL_AE,
+    NETWORK_NTK_AT_INIT,
+    MLP_NTK_AT_INIT,
+    NTK_AT_REAL_RATIOS,
+    QUADRATIC_GATE_COVARIANCE_INDEX,
+    NO_DETERMINISTIC_NTK,
+    INDEPENDENT_WIDTHS_NO_OUTPUT_LIMIT,
     MIXED_NTK_ENCODING,
     GRADIENT_BALL_LIMIT,
     TANGENT_ENCODING,
@@ -450,3 +445,5 @@ PENDING_TAPE = (
     NTK_TRAINING_DYNAMICS,
     NTK_TRAJECTORY_IN_DISTRIBUTION,
 )
+
+__all__ = [claim.name.upper() for claim in CLAIMS]

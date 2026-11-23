@@ -1133,7 +1133,7 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   jointly PL first partials and C¹ losses. On a fixed finite input set, `ntk_training_dynamics` uses
   an explicit width coupling carrying the initial GP, and `ntk_trajectory_in_distribution` gives
   the joint finite-horizon law. `training_on_coupling` assumes joint a.s. initial output convergence
-  on the given coupling. These claims await `executed_reverse_tape` in `PENDING_TAPE`.
+  on the given coupling.
   `independent_widths_no_output_limit` and `no_deterministic_ntk` give the counterexamples in tp2b §9a.
 
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,

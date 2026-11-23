@@ -32,4 +32,25 @@ theorem no_deterministic_ntk_identity_holds : no_deterministic_ntk_identity :=
 theorem independent_widths_no_output_limit_identity_holds : independent_widths_no_output_limit_identity :=
   TPCor.TP2b.independent_widths_no_output_limit
 
+theorem mixed_ntk_encoding_identity_holds : mixed_ntk_encoding_identity :=
+  @TPCor.TP2b.mixed_ntk_encoding
+
+theorem gradient_ball_limit_identity_holds : gradient_ball_limit_identity :=
+  @TPCor.TP2b.gradient_ball_limit
+
+theorem tangent_encoding_identity_holds : tangent_encoding_identity :=
+  @TPCor.TP2b.tangent_encoding
+
+theorem initial_tangent_limit_identity_holds : initial_tangent_limit_identity :=
+  @TPCor.TP2b.initial_tangent_limit
+
+theorem training_on_coupling_identity_holds : training_on_coupling_identity :=
+  @TPCor.TP2b.training_on_coupling
+
+theorem ntk_training_dynamics_identity_holds : ntk_training_dynamics_identity :=
+  @TPCor.TP2b.ntk_training_dynamics
+
+theorem ntk_trajectory_in_distribution_identity_holds : ntk_trajectory_in_distribution_identity :=
+  @TPCor.TP2b.ntk_trajectory_in_distribution
+
 end TensorEngine

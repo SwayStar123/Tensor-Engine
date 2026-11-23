@@ -111,3 +111,4 @@ import TensorEngine.Axioms.GateLevel
 import TensorEngine.Axioms.AttentionScale
 import TensorEngine.Axioms.SignLaws
 import TensorEngine.Axioms.RoutedCount
+import TensorEngine.Axioms.TPCor
