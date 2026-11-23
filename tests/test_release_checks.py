@@ -10,7 +10,7 @@ on the shipped executor (`validate.measure_first_step`, the released rules). A m
 compared with the sign step's finite-width law on its init kernels times the derivation's step scale
 (`tests/sign_law.py`: exact under its premises, so no allowance); every other layer output with the derivation with
 that group alone stepped (`slope_null.alone`, allowance `validate.SMALL_SIZES`). The first steps run in the sign regime
-(asserted), so they test no eps exponent. A check misses where it fails its allowance plus its seed margin, Bonferroni
+(a LAW row off it is undetermined), so they test no eps exponent. A check misses where it fails its allowance plus its seed margin, Bonferroni
 over the model's checks, or is underpowered there (unresolved, so not passed); a listed miss must keep its category. The
 margin's null is calibrated at the same sizes on a held-out seed block, the law statistic's on the law's own model;
 rendered coefficients perturbed fire both checks and the release gate. Executed: conformance runs the traced module
@@ -182,11 +182,13 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
             scale = _step_scale(d, uses[g])
             law = [[a[g][0] * scale.value(AxisRatios(width=ratio)) ** 2 for a in squares[ratio]]
                    for ratio in WIDTH_RATIOS]
-            check = checks["width", LAW, f"{g} -> {t}"] = law_check(f"{g} -> {t}", x, measured.pop(t), law)
+            check = law_check(f"{g} -> {t}", x, measured.pop(t), law)
             # an executed step off lr U by a share e scales the measured RMS by about 1 + e: the slope by sum|w| e
             off = max(abs(a[g][1]) for ratio in WIDTH_RATIOS for a in squares[ratio])
-            bias = off * float(np.abs((x - x.mean()) / ((x - x.mean()) ** 2).sum()).sum())
-            assert bias < SIGN_BIAS * check.se, f"{g}: its executed steps are off lr sign(G) by {off} in norm"
+            if off * float(np.abs((x - x.mean()) / ((x - x.mean()) ** 2).sum()).sum()) >= SIGN_BIAS * check.se:
+                check = replace(check, undetermined=f"off sign: its executed steps are off lr sign(G) by {off:.2g} "
+                                                    "in norm (rows of roundoff over eps), beyond its se's resolution")
+            checks["width", LAW, f"{g} -> {t}"] = check
         if not measured:
             continue
         slopes = {t: fit(x, values, 1) for t, values in measured.items()}

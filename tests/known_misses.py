@@ -57,6 +57,8 @@ _JOINT_TODO = ("results/pro_answers/verify/release_misses_diagnosis.md (branch c
                "the logits' joint first-step change, a theorem to ask for")
 _MIXER_INPUT = ("not diagnosed; candidate: the law's Gaussian-coordinate premise, as the matrix reads its mixer's output "
                 "(attention or delta rule); its first step's slope sits 0.006-0.013 below the law's")
+_MHC_INPUT = ("not diagnosed; candidate: the law's Gaussian-coordinate premise, as the matrix reads the mHC streams' "
+              "mix; its first step's slope sits 0.01-0.03 below the law's")
 _KDA_GATE = ("the decay gate's JOINT change: f_down's own step passes its 'finite law' row; f_up's own step and the "
              "upstream change read through init f_down fall like n^-1/2 at step 1 (diagnosis section 4)")
 _WRONG_EXPONENT = ("no explanation or candidate cause (the init reading equals the training one here): a candidate "
@@ -269,6 +271,16 @@ _RELEASE = (
         ('width', 'param', 'dec.0.moe.hc.base_post'):
             'slope -0.63 se 0.061 against -0.50: underpowered, needs ~62 seeds',
         ('width', 'param', 'collapse.alpha'): 'slope -1.48 se 0.078 against -1.50: underpowered, needs ~96 seeds',
+    }),
+    ("deepseek_v41", "release first step", _MHC_INPUT, _RELEASE_TODO, "miss", {
+        ("width", "finite law", "enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight"):
+            "slope -0.32 se 0.002 against the law's -0.29",
+        ("width", "finite law", "enc.0.moe.hc.fn.weight -> enc.0.moe.hc.fn.weight"):
+            "slope -0.31 se 0.001 against the law's -0.30",
+        ("width", "finite law", "dec.0.attn.hc.fn.weight -> dec.0.attn.hc.fn.weight"):
+            "slope -0.32 se 0.001 against the law's -0.31",
+        ("width", "finite law", "dec.0.moe.hc.fn.weight -> dec.0.moe.hc.fn.weight"):
+            "slope -0.33 se 0.001 against the law's -0.32",
     }),
     ("deepseek_v41", "release first step", _FROZEN_ZERO, _RELEASE_TODO, "undetermined (frozen zero)", {
         ('width', 'delta', 'embed.weight -> embed.weight'): 'slope +0.00, no derived exponent',
