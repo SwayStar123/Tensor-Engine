@@ -28,6 +28,7 @@ from tensor_engine.tp.gaussian import GaussianMatrix
 from tensor_engine.tp.program import LimitModel, LogitsGrow
 from tensor_engine.tp.series import Scalar, Series
 from tensor_engine.tp.series import WINDOW
+from tensor_engine.tp.tape import Node
 from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_schulz_core, polar_core, sum_power,
                                       take_unreached)
 
@@ -40,6 +41,28 @@ from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
 TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+
+
+def test_each_init_is_drawn_once_and_is_random_exactly_where_another_seed_changes_it(monkeypatch):
+    """`LimitModel._init` draws each parameter once (a vocabulary-sized table is not held twice); a start reads as random
+    (a parity source) exactly where a draw at another seed differs (the embedding, the readout), else deterministic
+    (the norms' ones)."""
+    g = deep_transformer()
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    calls = []
+    draw = LimitModel._draw
+
+    def recorded(self, op, shape, scale, seed):
+        value, drawn = draw(self, op, shape, scale, seed)
+        calls.append((op.param.name, drawn, not torch.equal(value, draw(self, op, shape, scale, seed + 1)[0])))
+        return value, drawn
+    monkeypatch.setattr(LimitModel, "_draw", recorded)
+    model = LimitModel(g, d, parameterize(d, ADAM), ADAM, TF_BASE, {"stream": 1}, virtual=8)
+    assert sorted(name for name, _, _ in calls) == sorted(k.rsplit("__", 1)[0] for k, p in model.params.items()
+                                                          if isinstance(p, Node))
+    assert {name for name, drawn, _ in calls if drawn} == {"embed", "unembed"}
+    assert all(drawn == differs for _, drawn, differs in calls), calls
+    assert all((f"{name}__0" in model.layout.sources) == drawn for name, drawn, _ in calls)
 
 
 def test_fast_zero_tangents_keeps_values_shapes_and_the_reference_kernel():
@@ -1065,7 +1088,7 @@ def test_grouped_radial_sum_counts_the_particles_of_one_group():
     from tensor_engine.primitives import of
     from tensor_engine.primitives.norm import radial_share
     from tensor_engine.tp.nulltest import Resolution
-    from tensor_engine.tp.tape import Layout, Node, Tape
+    from tensor_engine.tp.tape import Layout, Tape
 
     graph = Graph()
     width = graph.dim("width", width=1)

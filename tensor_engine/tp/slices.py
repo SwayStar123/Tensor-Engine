@@ -107,16 +107,17 @@ class SliceView(torch.Tensor):
 
 
 def _pointwise(func, args, kwargs) -> SliceView | None:
-    """A pointwise map of views of the same slices of aligned `Slices` and scalars, zero where they are all zero: the
-    view of the map of their whole values (computed once per map and slices, `Slices.derived`); else None."""
+    """A pointwise map of views of the same slices of aligned `Slices`, scalars and tensors broadcasting into them
+    (a per-class scale), zero where the views are all zero: the view of the map of their whole values (computed once
+    per map, operands and slices, `Slices.derived`); else None."""
     leaves = list(args) + list(kwargs.values())
     views = [x for x in leaves if isinstance(x, SliceView)]
     if not views:
         return None
     first = views[0].slices
     if any(x.ids != views[0].ids or not first.aligned(x.slices) for x in views) or any(
-            isinstance(x, (list, tuple, dict)) or isinstance(x, torch.Tensor) and not isinstance(x, SliceView) and x.dim()
-            for x in leaves):
+            isinstance(x, (list, tuple, dict)) or isinstance(x, torch.Tensor) and not isinstance(x, SliceView)
+            and torch.broadcast_shapes(x.shape, first.value.shape) != first.value.shape for x in leaves):
         return None
     key = (func, tuple(kwargs)) + tuple(_leaf_key(x) for x in leaves)
 
@@ -134,10 +135,12 @@ def _pointwise(func, args, kwargs) -> SliceView | None:
 
 def _leaf_key(x) -> tuple:
     """An argument of a pointwise map as a cache key: a view by its slices, a scalar by type and repr (2, 2.0 and True,
-    or 0.0 and -0.0, are equal but map differently)."""
+    or 0.0 and -0.0, are equal but map differently), a tensor by its entries."""
     if isinstance(x, SliceView):
         return "view", id(x.slices)
     if isinstance(x, torch.Tensor):
+        if x.dim():
+            return "tensor", x.dtype, tuple(x.shape), x.detach().cpu().reshape(-1).view(torch.uint8).numpy().tobytes()
         return "tensor", x.dtype, repr(x.item())
     return type(x).__name__, repr(x)
 

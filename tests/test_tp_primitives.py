@@ -17,7 +17,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import NORMALISER_TAIL
+from tensor_engine.assumptions import FIXED_EPS_PARTICLES, NORMALISER_TAIL
 from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives.rope import rotary
 
@@ -1514,7 +1514,6 @@ def test_the_first_positions_query_cotangent_through_a_fixed_eps_norm_is_exact()
     """o_0 = beta (q . k) v from the zero state, y = o / sqrt(s + eps) (s its mean square over dv): dL/dq =
     beta eps (g . v) k / (s + eps)^(3/2) per head, g = dL/dy. At eps 1e-2 (order 0, eps kept by the limit) the tape's q
     cotangent is that, to float64 rounding, under `FIXED_EPS_PARTICLES`; at eps 0 (eps-free, order 1) it is refused."""
-    from tensor_engine.assumptions import FIXED_EPS_PARTICLES
     eps = 1e-2
     limit = _gdn_backward(eps)
     values = {name: limit.values[name, 0] for name in ("q", "k", "v", "beta", "o", "on")}
@@ -1549,14 +1548,15 @@ def test_compressed_attention_limit():
 
 
 def test_attnres_limit():
-    """Block AttnRes: depth_stack, depth_push and zero-initialised depth_read queries that learn."""
+    """Block AttnRes: depth_stack, depth_push and zero-initialised depth_read queries that learn (its branch multiplier
+    derived, so that its inits are independent of depth, `limit_vs_finite`)."""
     from tensor_engine.primitives.depth_read import attnres_graph
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-    cmp = limit_vs_finite(attnres_graph(layers=1), ADAM, base, tokens, targets, 2, ratios=(32,),
+    cmp = limit_vs_finite(attnres_graph(layers=1, branch_scale=None), ADAM, base, tokens, targets, 2, ratios=(32,),
                           base_depth={"stack": 2}, other={"depth": 1.0})
     assert_matches(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
-                   at_least=8, stated=(NORMALISER_TAIL,), refusals=(UNDETERMINED,))      # its per-head qk norms
+                   at_least=8, stated=(NORMALISER_TAIL, FIXED_EPS_PARTICLES), refusals=(UNDETERMINED,))   # qk norms
     # the first read's zero-init query reads a one-entry stack: its gradient is exactly zero (finite width: 0 at
     # r = 8, 32, 128) but cancels above its floor (the TP limit cannot prove it: a one-entry softmax's zero derivative
     # is not a parity fact), and Adam steps it by an unknown O(lr)
@@ -1571,7 +1571,7 @@ def test_gradients_match_finite_width(case):
     if case == "attnres":
         from tensor_engine.primitives.depth_read import attnres_graph
         tokens, targets, _ = data(positions=6)
-        graph, base = attnres_graph(layers=1), {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+        graph, base = attnres_graph(layers=1, branch_scale=None), {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
         extra = {"base_depth": {"stack": 2}, "other": {"depth": 1.0}}
     elif case == "moe":
         from tensor_engine.primitives.route import moe_block

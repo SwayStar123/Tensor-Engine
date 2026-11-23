@@ -1438,6 +1438,21 @@ def test_a_zero_preserving_pointwise_map_of_slice_views_stays_a_view():
         assert out.dtype == want.dtype and torch.equal(out.dense(), want)
 
 
+def test_a_per_class_scale_of_slice_views_stays_a_view_mapped_once():
+    """A tensor broadcasting into the slices' value (a per-row scale, `tp.kappa`'s reduced classes) maps the whole value
+    once, keyed by its entries: every row's product is a view of it, equal to the op on the masked copy. One that is not
+    zero at zero (+ t) or widens the value's shape runs on the masked copies."""
+    from tensor_engine.tp.slices import SliceView
+    _, views, copies = _views(5, 3)
+    scale = torch.arange(1.0, 6.0, dtype=torch.float64).reshape(5, 1)
+    outs = [v * scale.clone() for v, _ in views]
+    assert all(isinstance(out, SliceView) and torch.equal(out.dense(), c * scale) for out, (c, _) in zip(outs, copies))
+    assert len({id(out.slices) for out in outs}) == 1
+    v, c = views[2][0], copies[2][0]
+    for out, want in ((v + scale, c + scale), (v * scale.reshape(5, 1, 1), c * scale.reshape(5, 1, 1))):
+        assert not isinstance(out, SliceView) and torch.equal(out, want)
+
+
 def test_parities_of_many_slices_hash_apart():
     """One source's bit is 2^i, which an int hashes mod 2^61 - 1: slice parities would share 61 hashes and a term of
     K slices cost O(K^2) lookups (`Parity.__hash__` hashes the bits instead)."""

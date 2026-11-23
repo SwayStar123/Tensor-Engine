@@ -504,10 +504,10 @@ class LimitModel:
         if init is None:
             return Node.leaf(Series(), axes, shape, key)
         seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.stream(f"param {key}")))
-        value, again = (self._draw(op, shape, init.coef, s) for s in (seed, seed + 1))
+        value, drawn = self._draw(op, shape, init.coef, seed)
         if not bool(torch.any(value != 0)):
             return Node.leaf(Series(), axes, shape, key)
-        if torch.equal(value, again):
+        if not drawn:
             return Node.leaf(Series.of(value, init.exp), axes, shape, key)
         self.layout.add_source(key, axes)
         slices = self._slices(value, axes)
@@ -533,11 +533,14 @@ class LimitModel:
             index = index * shape[k] + torch.arange(shape[k]).reshape([shape[k] if j == k else 1 for j in range(len(shape))])
         return Slices(value, index, count, tuple(axes[k] for k in fixed))
 
-    def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
-        """The parameter's init as the executor draws it (`Primitive.init`), at the virtual shape."""
+    def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> tuple[torch.Tensor, bool]:
+        """(the parameter's init as the executor draws it (`Primitive.init`), at the virtual shape; whether it read the
+        seeded stream, i.e. is random rather than a deterministic start)."""
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(seed)       # the CPU stream only, as the fork restores
-            return of(op).init(op, list(shape), scale, self.ctx).to(self.dtype)
+            seeded = torch.default_generator.get_state()
+            value = of(op).init(op, list(shape), scale, self.ctx).to(self.dtype)
+            return value, not torch.equal(torch.default_generator.get_state(), seeded)
 
     def factor(self, op: Op) -> Scalar:
         """The op's fused multiplier: fixed, or derived times its base value (`Primitive.base_factor`)."""

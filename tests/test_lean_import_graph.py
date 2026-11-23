@@ -15,8 +15,9 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # (Rules.Forward), 32774 / 32783 (Rules.Delta), 2494 / 2494 (Rules.Backward), 44462 / 45045 (Ops.Norm); a generated
 # claim file's at most 22567 / 23150 (Generated.Norm). With PNInitHolder at Gaussian init (`TrainedDeep/Init*`,
 # `GaussShift`, `BallHolder`, `Witness7`): 47845 (Ops.Norm), 25734 (Generated.Norm); with HORTH at Gaussian init
-# (`HorthGauss`): 48166, 26055; the others within budget.
-BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33000,
+# (`HorthGauss`): 48166, 26055; the others within budget. On train v43's head (#372's generated `TrainedDeep` claims):
+# 29748, 32329, 33046 (Rules.Delta), 2496, 48209; 26096.
+BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 34000,
            "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 49000}
 GENERATED_BUDGET = 27000
 
