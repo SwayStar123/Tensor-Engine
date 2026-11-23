@@ -48,11 +48,12 @@ each slope or residual. SE = max(seed se, null se).
   (SE 0.0013, +2.5 SE) under both. |slope| <= 0.004 against the 1/2 required (267-376 SE; 4 dof). The B x4 sign is
   positive where <= 0 was registered (unexplained). Label noise dominates this toy's gradient, so the result confirms
   the a-priori D^0; it is not evidence about a second moment that drifts in training.
-- F2 PASS: B-slope -0.5014 +- 0.0013 (predicted -1/2).
+- F2 PASS: B-slope -0.5014 +- 0.0013 (predicted -1/2). SE amended (see Amendment).
 - F3 (descriptive), paper - engine log loss: pinned lr: D x4 -0.067 +- 0.009, D x16 -0.310 +- 0.016 (paper ahead, as
-  theory says); lr retuned: D x4 +0.063 +- 0.005, D x16 +0.156 +- 0.006 (engine ahead). All optima interior: engine
-  log2 lr -0.5 / -1.0, paper 0 / 0. The lr shift between the rules is 0.5 / 1.0 octave. The homogeneous-group lr-cut
-  factor at measured rho_b = 2^0.65 gives 0.69 / 1.50; the premise does not hold here, so this is descriptive.
+  theory says; wording amended, see Amendment); lr retuned: D x4 +0.063 +- 0.005, D x16 +0.156 +- 0.006 (engine
+  ahead). All optima interior: engine log2 lr -0.5 / -1.0, paper 0 / 0. The lr shift between the rules is 0.5 / 1.0
+  octave. The homogeneous-group lr-cut factor at measured rho_b = 2^0.65 gives 0.69 / 1.50; the premise does not hold
+  here, so this is descriptive.
 - C1 B x1 PASS: eps* slope +0.041 (SE 0.021; unresolved) -> +0.005 (SE 0.013); residual -0.014 -> +0.031 (SE 0.022).
 - C1 B x4 FAIL: slope +0.061 (SE 0.019) -> +0.032 (SE 0.012, +2.6 SE). It shrank 1.9x against the registered >= 2x
   (predicted ~4x). Residual -0.072 (SE 0.019) -> +0.006 (SE 0.017). Range of all 20 per-(B, seed) slopes:
@@ -64,3 +65,22 @@ not fire). Round 2 (seeds 200..204): eps* slope +0.035 (2.9 SE from 0, 39 SE fro
 test failed (-3.0 SE). Its framing as a discrimination of the rules was gauge-circular (see above).
 Caveats: one toy (linear regression, one group, 64 rows sharing x); weak family constructed; F3 is 5 seeds with
 lr chosen on design seeds; the B x4 finite-size departure shrinks more slowly than eta^2 predicts.
+
+## Amendment after review (2026-11-23)
+
+The changes below were made after the registered run. The criteria are in `AMENDED`. The rerun used the same seeds
+(300..304), torch 2.14.1 (registered run: 2.15.0), `spawn` workers (registered: `fork`) and 3 workers. All 212 stored
+numbers reproduced bit for bit.
+- Wording (F3): "theory: paper ahead, an lr cut" overstated what theory says. A larger eps cuts the per-entry effective
+  lr at a common state. Whether that lowers the loss is an empirical question. Here it did at the pinned lr.
+- G1, C1 bracketing: the eps* fits had kept edge and extrapolated optima. Now every eps* a gate uses must be bracketed:
+  stream means, plus the per-stream fits behind the split null. If one is not, the gate is INVALID. None of the
+  registered optima was unbracketed (G1: 4 curves x 3 seeds; C: 2 B x 4 D x 5 seeds, mean and both streams). G1 and C1
+  are unchanged.
+- F2: the registered SE pooled 15 slopes (5 seeds x 3 D, pseudo-replicated) and left out the null. Now there is one
+  B-slope per seed (the mean over D), the stream-split null goes through the same statistic, SE = max(seed, null), and
+  the slope must also lie >= 3 SE from 0. Result: -0.5014 +- 0.0013 becomes -0.5014, SE 0.0018 (seed 0.0010, null
+  0.0018). That is -0.8 SE from -1/2 and 284 SE from 0. PASS.
+- C1, C3: these gates now also require >= 3 SE from the paper premise's slope, so that a large SE cannot pass them.
+  For eps* that slope is +1/2: C1 long is -37.0 SE (B x1) and -38.4 SE (B x4) from it. For rho it is -1/2: C3 is 280
+  and 531 SE from it. C1 B x1 still passes, C1 B x4 still FAILS, and C3 still passes.

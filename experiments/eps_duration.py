@@ -78,6 +78,12 @@ REGISTERED = {
     "C2": "weak family, D x{4,16,64}: engine-shift collapse excess below 1/10 of the paper-shift excess (mean + K SE)",
     "C3": "weak family: rho = eps / sqrt(v_hat) D-slope within K null SE of 0 under the engine's eps",
 }
+AMENDED = {  # after review, 2026-11-23 (preregistration, "Amendment")
+    "G1, C1": "every eps* used (stream means and the split null's per-stream fits) bracketed, else the gate is INVALID",
+    "F2": "one B-slope per seed (mean over D), stream-split null through the same statistic, SE = max(seed, null); "
+          "also >= K SE from 0",
+    "C1, C3": "also >= K SE from the paper premise's slope (eps*: engine + PAPER_EPS tokens exponent; rho: minus it)",
+}
 
 
 @lru_cache(maxsize=None)
@@ -108,6 +114,14 @@ def _model(rb: int, rd: int, seed: int):
     return GraphModel(g, d, rules, Shape(DIMS, ratios, {})).to(torch.float64), ratios
 
 
+def _groups(model, ratios: dict, lr: float, eps: float, rule: str, eps_scale: float = 1.0) -> list[dict]:
+    """The engine's rendered groups; the paper rule multiplies every eps by PAPER_EPS."""
+    groups = param_groups(model, lr, eps, optimizer=ADAM, base_betas=BETAS)
+    for group in groups:
+        group["eps"] *= eps_scale * (PAPER_EPS.value(ratios) if rule == "paper" else 1.0)
+    return groups
+
+
 def run(rb: int, rd: int, seed: int, lr: float = LR0, eps: float = EPS0, rule: str = "engine", loss_scale: float = 1.0,
         eps_scale: float = 1.0, stream: int = STREAMS[0], fixed: bool = False, trajectory: bool = False) -> dict:
     """One run at batch B_0 rb, duration D_0 rd from base ``lr`` / ``eps``."""
@@ -117,9 +131,7 @@ def run(rb: int, rd: int, seed: int, lr: float = LR0, eps: float = EPS0, rule: s
     teacher = w.detach().clone()
     gen = torch.Generator().manual_seed(TEACHER_SEED + seed)
     teacher[:, :RELEVANT[0]] += TEACHER * torch.randn(DIMS["out"], RELEVANT[0], generator=gen, dtype=torch.float64)
-    groups = param_groups(model, lr, eps, optimizer=ADAM, base_betas=BETAS)
-    for group in groups:
-        group["eps"] *= eps_scale * (PAPER_EPS.value(ratios) if rule == "paper" else 1.0)
+    groups = _groups(model, ratios, lr, eps, rule, eps_scale)
     opt = EngineOptimizer(groups)
     c, noise = _family(ratios, fixed)
     s = _scales()
@@ -154,7 +166,7 @@ def _call(job: dict) -> dict:
 def _map(jobs: list[dict], workers: int) -> list[dict]:
     if workers == 1:
         return [run(**job) for job in jobs]
-    with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
+    with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
         return list(pool.map(_call, jobs, chunksize=2))
 
 
@@ -181,6 +193,29 @@ def eps_star(losses: np.ndarray, grid=EPS_GRID) -> tuple[float, bool]:
     curve = losses.mean(0) if losses.ndim == 2 else losses
     o = quadratic_optimum(grid, np.log(curve))
     return (o.grid if o.fit is None else o.fit), not o.flag
+
+
+def unbracketed(*curve_sets, grid=EPS_GRID) -> list[str]:
+    """Keys (and stream, for a per-stream fit) whose eps* is not bracketed: stream means, then each stream."""
+    bad = []
+    for cur in curve_sets:
+        for key, c in cur.items():
+            fits = [("mean", c["loss"])] + (list(enumerate(c["loss"])) if len(c["loss"]) > 1 else [])
+            bad += [f"{key} {which}" for which, losses in fits if not eps_star(losses, grid)[1]]
+    return bad
+
+
+def shifts(ref: dict, moved: dict, grid=EPS_GRID) -> list[float | None]:
+    """Per key, eps*(moved) - eps*(ref); None unless both optima are bracketed."""
+    out = []
+    for key in ref:
+        (a, ok_a), (b, ok_b) = eps_star(ref[key]["loss"], grid), eps_star(moved[key]["loss"], grid)
+        out.append(b - a if ok_a and ok_b else None)
+    return out
+
+
+def exact(values, target: float) -> bool:
+    return all(v is not None and abs(v - target) < 1e-9 for v in values)
 
 
 def _se(values) -> float:
@@ -211,7 +246,7 @@ def weak_verdicts(cur: dict, batches, durations, seeds, grid=EPS_GRID) -> dict:
     lo, hi = durations[0], durations[-1]
     star = {k: eps_star(c["loss"], grid)[0] for k, c in cur.items()}
     split = {k: [eps_star(c["loss"][i], grid)[0] for i in range(2)] for k, c in cur.items()}
-    out = {"interior": float(np.mean([eps_star(c["loss"], grid)[1] for c in cur.values()])), "per_B": {}}
+    out = {"per_B": {}}
     i0 = int(np.argmin(np.abs(grid)))
     paper_shift = _shift(float(PAPER_EPS.get("tokens")) * math.log2(hi / lo), grid)
     window = len(grid) - paper_shift
@@ -233,13 +268,17 @@ def weak_verdicts(cur: dict, batches, durations, seeds, grid=EPS_GRID) -> dict:
         out["per_B"][rb] = {"slope": float(np.mean(slopes)), "slope_se": max(_se(slopes), null_slope),
                             "slopes": slopes, "resid": float(np.mean(resid)), "resid_se": max(_se(resid), null_resid),
                             "excess": {n: (float(np.mean(v)), _se(v)) for n, v in excess.items()},
-                            "rho_slope": float(np.mean(rho)), "rho_se": max(_se(rho), null_rho)}
+                            "rho_slope": float(np.mean(rho)), "rho_se": max(_se(rho), null_rho),
+                            "unbracketed": unbracketed({(rb, d, s): cur[rb, d, s] for d in durations for s in seeds},
+                                                       grid=grid)}
     return out
 
 
-def _gate(name: str, ok: bool, text: str, verdicts: dict) -> None:
-    verdicts[name] = {"pass": bool(ok), "detail": text}
-    print(f"  {name} {'PASS' if ok else 'FAIL'}: {text}")
+def _gate(name: str, ok: bool, text: str, verdicts: dict, bad: list[str] = ()) -> None:
+    """Record a gate; one resting on an unbracketed eps* is INVALID (never a pass)."""
+    status = "INVALID" if bad else "PASS" if ok else "FAIL"
+    verdicts[name] = {"pass": bool(ok) and not bad, "status": status, "detail": text, "unbracketed": list(bad)}
+    print(f"  {name} {status}: {text}" + (f"; unbracketed eps*: {bad}" if bad else ""))
 
 
 def stage_controls(workers: int, seeds=SEEDS[:3]) -> dict:
@@ -251,13 +290,13 @@ def stage_controls(workers: int, seeds=SEEDS[:3]) -> dict:
     scaled = curves([(1, 1)], seeds, workers, streams=one, loss_scale=4.0)
     plain = curves([(1, 4)], seeds, workers, streams=one)
     planted = curves([(1, 4)], seeds, workers, streams=one, loss_scale=PAPER_EPS.value({"tokens": 4}))
-    star = lambda c, k: eps_star(c[k]["loss"])[0]
+    planted_shift = shifts(plain, planted)
     out = {"trajectory_max_abs_diff": float((a["path"] - b["path"]).abs().max()),
-           "loss_x4_shift": [star(scaled, (1, 1, s)) - star(base, (1, 1, s)) for s in seeds],
-           "planted_slope_added": [(star(planted, (1, 4, s)) - star(plain, (1, 4, s))) / math.log2(4) for s in seeds]}
-    ok = (out["trajectory_max_abs_diff"] == 0.0 and all(abs(x - math.log2(4)) < 1e-9 for x in out["loss_x4_shift"])
-          and all(abs(x - float(PAPER_EPS.get("tokens"))) < 1e-9 for x in out["planted_slope_added"]))
-    _gate("G1", ok, str(out), out)
+           "loss_x4_shift": shifts(base, scaled),
+           "planted_slope_added": [None if x is None else x / math.log2(4) for x in planted_shift]}
+    ok = (out["trajectory_max_abs_diff"] == 0.0 and exact(out["loss_x4_shift"], math.log2(4))
+          and exact(out["planted_slope_added"], float(PAPER_EPS.get("tokens"))))
+    _gate("G1", ok, str(out), out, unbracketed(base, scaled, plain, planted))
     return out
 
 
@@ -278,12 +317,22 @@ def stage_finite(workers: int, batches=(1, 4), seeds=SEEDS) -> dict:
     cur = curves([(rb, rd) for rb in batches for rd in (1, 4, 16, 64)], seeds, workers)
     short = weak_verdicts(cur, batches, (1, 4, 16), seeds)
     long = weak_verdicts(cur, batches, (4, 16, 64), seeds)
+    verdicts = finite_gates(short, long, batches)
+    every = [x for v in (short, long) for b in batches for x in v["per_B"][b]["slopes"]]
+    print(f"  range of all per-(B, seed) eps* slopes: [{min(every):+.4f}, {max(every):+.4f}]")
+    return {"short": short, "long": long, "verdicts": verdicts}
+
+
+def finite_gates(short: dict, long: dict, batches) -> dict:
+    """C1-C3 from `weak_verdicts` over the short and long duration ranges. The alternative is the paper's premise
+    (sqrt(v) ~ D^PAPER_EPS): eps* slope engine + its tokens exponent, rho slope minus it under the engine's eps."""
     engine = float(SCHEDULE.eps.get("tokens"))
+    shift = float(PAPER_EPS.get("tokens"))
+    paper = engine + shift
     verdicts = {}
-    paper = engine + float(PAPER_EPS.get("tokens"))
     for rb in batches:
         s, l = short["per_B"][rb], long["per_B"][rb]
-        ok = True
+        ok = abs(l["slope"] - paper) >= K * l["slope_se"]
         for key, target in (("slope", engine), ("resid", 0.0)):
             before, after = s[key] - target, l[key] - target
             if abs(before) >= K * s[f"{key}_se"]:       # a resolved departure must at least halve
@@ -294,14 +343,22 @@ def stage_finite(workers: int, batches=(1, 4), seeds=SEEDS) -> dict:
               f"{_z(l['slope'] - engine, l['slope_se']):+.1f} SE from engine, "
               f"{_z(l['slope'] - paper, l['slope_se']):+.1f} from paper); residual {s['resid']:+.4f} "
               f"(SE {s['resid_se']:.4f}) -> {l['resid']:+.4f} (SE {l['resid_se']:.4f}); per-seed slopes "
-              f"{np.round(s['slopes'], 3).tolist()} -> {np.round(l['slopes'], 3).tolist()}", verdicts)
+              f"{np.round(s['slopes'], 3).tolist()} -> {np.round(l['slopes'], 3).tolist()}", verdicts,
+              s["unbracketed"] + l["unbracketed"])
         (me, se_e), (mp, _) = l["excess"]["engine"], l["excess"]["paper"]
         _gate(f"C2 B{rb}", me + K * se_e < mp / 10, f"engine excess {me:+.5f} +- {se_e:.5f}, paper {mp:+.5f}", verdicts)
-        _gate(f"C3 B{rb}", abs(l["rho_slope"]) < K * l["rho_se"],
+        _gate(f"C3 B{rb}", abs(l["rho_slope"]) < K * l["rho_se"] <= abs(l["rho_slope"] + shift),
               f"rho D-slope {l['rho_slope']:+.4f} +- {l['rho_se']:.4f}", verdicts)
-    every = [x for v in (short, long) for b in batches for x in v["per_B"][b]["slopes"]]
-    print(f"  range of all per-(B, seed) eps* slopes: [{min(every):+.4f}, {max(every):+.4f}]")
-    return {"short": short, "long": long, "verdicts": verdicts}
+    return verdicts
+
+
+def batch_slope(root_v: dict, seeds, durations=(1, 4, 16)) -> tuple[float, float, float]:
+    """Engine rule, B x1 -> x4: mean B-slope of log2 sqrt(v_hat), its seed se (one value per seed, the mean over D)
+    and the stream-split null se of the same statistic."""
+    per_stream = [np.mean([root_v["engine", 4, d, s] - root_v["engine", 1, d, s] for d in durations], 0) / math.log2(4)
+                  for s in seeds]
+    per_seed = [p.mean() for p in per_stream]
+    return float(np.mean(per_seed)), _se(per_seed), _split_sd(per_stream) / math.sqrt(len(seeds))
 
 
 def _tuned_lr(rd: int, rule: str, workers: int) -> tuple[float, bool]:
@@ -332,11 +389,11 @@ def stage_fixed(workers: int, seeds=SEEDS) -> dict:
                   f"sqrt(v_hat) D-slope {m:+.4f}, SE {se:.4f} (emp {_se(slopes):.4f}, null {null:.4f}): "
                   f"{_z(m, se):+.1f} SE from 0, {_z(m - paper_exp, se):+.1f} SE from {paper_exp}", verdicts)
     engine_b = float(SCHEDULE.eps.get("batch"))
-    b_slopes = [(root_v["engine", 4, rd, s].mean() - root_v["engine", 1, rd, s].mean()) / math.log2(4)
-                for rd in (1, 4, 16) for s in seeds]
-    m, se = float(np.mean(b_slopes)), _se(b_slopes)
-    _gate("F2", abs(m - engine_b) < K * se, f"sqrt(v_hat) B-slope {m:+.4f} +- {se:.4f} (predicted {engine_b})",
-          verdicts)
+    m, emp, null = batch_slope(root_v, seeds)
+    se = max(emp, null)
+    _gate("F2", abs(m - engine_b) < K * se <= abs(m),
+          f"sqrt(v_hat) B-slope {m:+.4f}, SE {se:.4f} (emp {emp:.4f}, null {null:.4f}; predicted {engine_b}): "
+          f"{_z(m - engine_b, se):+.1f} SE from it, {_z(m, se):+.1f} SE from 0", verdicts)
     outcome, rho_b = {}, float(np.mean([runs["engine", 1, 1, s]["log2_rho"].mean() for s in seeds]))
     for rd in (1, 4, 16):
         tuned = {rule: _tuned_lr(rd, rule, workers) for rule in ("engine", "paper")}
@@ -381,6 +438,7 @@ def main(argv=None):
         result = {s: globals()[f"stage_{s}"](args.workers) for s in stages}
     result["wall_s"] = time.time() - t0
     result["registered"] = REGISTERED
+    result["amended"] = AMENDED
     path = OUT / f"{'quick' if args.quick else args.stage}.json"
     path.write_text(json.dumps(result, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
     print(f"wrote {path} ({result['wall_s']:.0f} s)")
