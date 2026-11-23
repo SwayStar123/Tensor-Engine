@@ -198,10 +198,11 @@ print(summary(rules))   # every coefficient conformance did not pass on this mod
 The checks cover each coefficient (`tensor_engine.coverage`): the forward size its init and multiplier set, the change
 its lr sets, and per parameter class its gradient, its own step's change of the loss inputs (`step`), its decay's
 (`decay`), both bounded by the whole step's, and its eps against the measured gradient it tracks (`eps`). A class whose
-gradient is float rounding residue (loss-invariant) fails its lr, eps and decay. `verification.conformed` records each
-coefficient's `verification.Outcome` per axis with why (e.g. bounded: a reading check is one-sided; unchecked: a zero
-init has no first-step decay); `summary` lists every one not fully passed. Raise `seeds` until no cell is
-underpowered.
+gradient is float rounding residue (loss-invariant) fails its lr, eps and decay. Gradients are measured at the first
+step, so they are compared with the derivation's init reading (`gradient_scale`), which an onset eps is sized at.
+`verification.conformed` records each coefficient's `verification.Outcome` per axis with why (e.g. bounded: a reading
+check is one-sided; unchecked: a zero init has no first-step decay); `summary` lists every one not fully passed. Raise
+`seeds` until no cell is underpowered.
 
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a

@@ -678,7 +678,8 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [A bias before BatchNorm behind a position merge is loss-invariant](findings_log.md#2026-11-23--a-bias-before-batchnorm-behind-a-position-merge-is-loss-invariant)
-- [Post-norm stacks along depth: the block ended at its first add; refused until the stream reads its norms](findings_log.md#2026-11-23--post-norm-stacks-along-depth-the-block-ended-at-its-first-add-refused-until-the-stream-reads-its-norms)
+- [Coverage failures diagnosed: a gradient compared at the wrong reading, two crossovers, one misread block](findings_log.md#2026-11-23--coverage-failures-diagnosed-a-gradient-compared-at-the-wrong-reading-two-crossovers-one-misread-block)
+- [Post-norm stacks along depth: the norm after a block's last add was read once; refused](findings_log.md#2026-11-23--post-norm-stacks-along-depth-the-norm-after-a-blocks-last-add-was-read-once-refused)
 - [Conformance coverage map: 3 seeds miss post-norm depth; a loss-invariant class is caught](findings_log.md#2026-11-23--conformance-coverage-map-3-seeds-miss-post-norm-depth-a-loss-invariant-class-is-caught)
 - [One-step conformance is blind to a misread residual; a class's own step sees it](findings_log.md#2026-11-23--one-step-conformance-is-blind-to-a-misread-residual-a-classs-own-step-sees-it)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)

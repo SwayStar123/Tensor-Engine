@@ -3,6 +3,33 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — Coverage failures diagnosed: a gradient compared at the wrong reading, two crossovers, one misread block
+
+The zoo and the DeepSeek-V4.1 replica at 8 seeds (P420's case directory is not in the repo: its cells are not
+re-measured).
+
+- **Llama q / k gradients along width (measurement).** Grouped keys and values start at n^-1/2 and train to 1, so the
+  training reading of the q / k gradients (n^-1, 1) sits n above the init reading (n^-2, n^-1), which the eps is sized
+  at. `module_conformance` measures the first step's gradient and compared it with the training reading. Against the
+  init reading, fresh seeds 100 .. 107: wq -2.05 ± 0.04, wk -1.01 ± 0.04, wv -0.54 ± 0.05, scores -1.52 ± 0.04. It now
+  compares the init reading by default and checks each eps at the compared reading; no coefficient changes. Llama's
+  failed cells 1 -> 0, the replica's 9 -> 8 (`collapse.fn.weight`'s gradient).
+- **mHC's alpha along width (7 lr cells; a derived crossover).** The use is alpha m with m = fn(x) ~ n^-1/2 at init
+  and alpha_0 = 0.01: its change alpha_0 dm + m dalpha has its n^-1/2 term 1 / alpha_0 = 100 times the leading one at
+  the base width, so the slope follows m's (-0.40 .. -0.51). Shipped path, the same gate at alpha_0 = 1: -0.03 ± 0.04
+  and -0.05 ± 0.06 (engine 0; alpha_0 = 0.01: -0.32 ± 0.05, -0.37 ± 0.08; two seed sets of 8). The engine reads
+  crossover constants at 1 (`unit crossover constant`), so the check is not marked undetermined. Coefficients stand.
+- **The replica's decoder router along width (1 lr cell).** -0.43 ± 0.02 against 0. The derived sign-coherence
+  crossover (128 uses per step, 3.1x the base width) gives -0.30 over these widths; the remaining -0.13 is inside the
+  allowance of that reading but not derived. Open.
+- **Grouped-query score change along width (no coefficient cell).** -0.45 at widths 32 .. 128, -0.13 at 256 .. 1024,
+  the same at 8 .. 512 positions per step (two seed sets each): not an n^-1/2 exponent, and not the positions'
+  crossover. A two-term estimate (dq k_0 against q dk) gives -0.28 and -0.07: the direction, not the size. Open.
+- **A bias before BatchNorm behind a position merge:** the entry below (engine bug, fixed).
+- **Post-norm depth (P420 B1, 11 cells):** the entry below (engine bug, refused).
+- **vitmoe's k / expert lr along depth:** a reconstruction (pre-norm ViT, separate q / k / v, top-2 of 4 routed
+  experts) conforms on every key and expert row at 8 seeds. Not reproduced without the case.
+
 ## 2026-11-23 — A bias before BatchNorm behind a position merge is loss-invariant
 
 The flatten merging a conv's two position axes is a reshape with a physical shape over the channel-first layout, which
@@ -10,19 +37,20 @@ The flatten merging a conv's two position axes is a reshape with a physical shap
 lr, eps and decay. A regroup now passes the shift whenever its executed axis links carry every feature axis whole
 (`_executed_order`, as its lineage does): each output entry then has its input entry's features, so a vector the same at
 every position stays one. A regroup mixing the channel into the positions still stops it. The signal check's fault is
-now a class the data (an input the same in every example), not the graph, makes the loss ignore.
-## 2026-11-23 — Post-norm stacks along depth: the block ended at its first add; refused until the stream reads its norms
+now a class the data (an input the same in every example), not the graph, makes the loss ignore. The frontend records
+the layout such a regroup reads (a conv output's was unrecorded, so the links could not read it).
 
-P420 B1's cause: in `x = N2(y + f2(y)), y = N1(x + f1(x))` only the first add reads the stream (a norm's output is no
-stream view, `Graph.stream_of`), so `roles.blocks` ends the block there and reads N1, f2, the second add and N2 once,
-after the stack: their rules carry no depth factor (the gains' Adam lr L^0, moving the logits like L). Theory:
-N(x + b f) = N(x + c (f - x)), c = b / (1 + b), is the normalised-stream update `residual(normalized=...)` already
-reads (no forward depth bound; memory min(L, 1/c^2) blocks), so a depth limit needs b <= L^-1/2 on both branches,
-the norm's Jacobian passes changes and gradients at Theta(1), and branch classes keep the pre-norm rules; each gain
-multiplies the stream, so L aligned gain steps add: lr L^-1, eps L^0. Unverified; the extra fall of f1's gradient
-(L^-1.27) is not derived. The frontend now refuses a stream map after a block's last update
-(`refuse_stream_maps_after_last_update`); the plan: read `N(x + f)` on a stream as a fixed-step normalised update and a
-stream gain as a stream update. Probe: `experiments/post_norm_depth.py`.
+## 2026-11-23 — Post-norm stacks along depth: the norm after a block's last add was read once; refused
+
+P420 B1's cause: `roles.blocks` ends the repeated block at its last residual add, so in
+`x = N2(y + f2(y)), y = N1(x + f1(x))` the norm N2 (applied in every block) is read once, after the stack: its gain
+keeps Adam lr L^0 and L aligned gain steps move the logits like L (both adds are read as residual writes;
+`experiments/post_norm_depth.py`). Plain torch, L = 2 .. 16, 5 seeds: a sign step of every gain at lr L^0 moves the
+logits with slope +1.02 ± 0.03, at lr L^-1 +0.02 ± 0.03. Not derived: the forward reading (N(x + b f) is the
+normalised-stream update with c = b / (1 + b), which needs b <= L^-1/2) and the first branch's gradient (L^-1.27,
+L^-2.21 measured). The frontend refuses a parameterised or inexact map of the stream after a block's last update
+along depth (`refuse_stream_maps_after_last_update`); the other axes trace. Plan: read a stream gain as a stream
+update and `N(x + f)` as a fixed-step normalised update.
 
 ## 2026-11-23 — Conformance coverage map: 3 seeds miss post-norm depth; a loss-invariant class is caught
 
