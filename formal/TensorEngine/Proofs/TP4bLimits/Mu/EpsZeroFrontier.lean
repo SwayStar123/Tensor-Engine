@@ -701,6 +701,21 @@ theorem example_smooth (η : ℝ) :
     rw [show a^2*(a-m)-b^2*(b-m) = (a^2+a*b+b^2-m*(a+b))*(a-b) by ring, abs_mul]
     exact mul_le_mul hcoeff hdist (abs_nonneg _) ((abs_nonneg _).trans hcoeff)
 
+/-- The nonlinear ε-free instance: softplus, squared loss with target one, nonzero inputs. -/
+theorem softplus_eps0_predictions {d D T : ℕ} (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂)
+    (h₂' : c.β₂ < 1) (ξ : Fin d → ℝ) (hξ : ∀ i, ξ i ≠ 0) (t : Fin D → Fin (T+1))
+    (test : Fin D → Fin d → ℝ) :
+    let u : Routine 0 (d+1) 0 1 := sharedRoutine c.η (fun _ z _ => z 0 - 1) (fun _ g => AdamMlp.adS c g)
+    ∀ {Ω : Type*} [MeasurableSpace Ω] {ν : Measure Ω} (X : ∀ n, Ω → PrimitiveDraw 0 (d+1) n),
+      (∀ n, MeasurePreserving (X n) ν (primitiveLaw 0 (d+1) n)) →
+      ∀ᵐ ω ∂ν, Tendsto (fun n j => (mlpOutput 0 softplus (test j)).mean
+        (run u (fun _ => mlpOutput 0 softplus ξ) (initial Fin.elim0 (X n ω)) (t j).val).1) atTop
+        (𝓝 (fun j => ∫ x, shallowContribution softplus (shallowRecursion u softplus (fun _ => ξ) (t j).val).1
+          (test j) x ∂stdPi (d+1))) := by
+  intro u Ω _ ν X hX
+  obtain ⟨herr, h₀⟩ := softplus_firstGradient c ξ hξ
+  exact adam_eps0_shallow_predictions c he h₂ h₂' softplus (example_smooth 0).1 (fun _ => ξ) _ herr t test h₀ X hX
+
 /-- At zero damping the first history map already violates the printed PL hypothesis. -/
 theorem eps0_not_regularQ (c : AdamMlp.Cfg) (he : c.ε = 0) (h₁ : c.β₁ ≠ 1) (h₂ : c.β₂ ≠ 1) :
     ¬ RegularQ (fun _ g => AdamMlp.adS c g) := by

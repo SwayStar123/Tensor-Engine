@@ -22,6 +22,7 @@ namespace TensorEngine
 #print axioms Programs.Mu.shallow_stationary_step
 #print axioms Programs.Mu.shallow_firstGradient
 #print axioms Programs.Mu.EpsZeroFrontier.softplus_firstGradient
+#print axioms Programs.Mu.EpsZeroFrontier.softplus_eps0_predictions
 #print axioms Programs.Mu.adam_run_matches
 #print axioms Programs.Mu.linear_adam_history
 #print axioms Programs.Mu.paper_adam_regular

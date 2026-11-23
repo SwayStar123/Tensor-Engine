@@ -19,6 +19,7 @@ EXTRA_THEOREMS = (
     "Programs.Mu.shallow_stationary_step",
     "Programs.Mu.shallow_firstGradient",
     "Programs.Mu.EpsZeroFrontier.softplus_firstGradient",
+    "Programs.Mu.EpsZeroFrontier.softplus_eps0_predictions",
     "Programs.Mu.adam_run_matches",
     "Programs.Mu.linear_adam_history",
     "Programs.Mu.paper_adam_regular",
@@ -52,7 +53,7 @@ SHALLOW_MU_LIMIT = Claim(
                "time- and parameter-specific entrywise Q on full gradient histories. Under the Gaussian law at "
                "each width, the executed held-out predictions at any finite family of input and time pairs "
                "converge a.s. on the given space to the Gaussian expectations of TP4b's u,v recursion "
-               "(Thm 2.5.2 [TP4b:949-975,981-1000])."),
+               "(Thms 2.5.2–2.5.3 [TP4b:949-975,981-1000])."),
     terms=(),
     lean_identity="""
 ∀ {d B D T : ℕ} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
@@ -234,10 +235,11 @@ ADAM_EPS0_SHALLOW_PREDICTIONS = Claim(
                "direction with ε = 0 and 0 < β₂ < 1, which is not pseudo-Lipschitz. If every coordinate of the "
                "population first backward pass is a.s. nonzero, the vector of held-out predictions at any finite "
                "family of input and time pairs converges a.s. on the given space, under the Gaussian law at each "
-               "width, to the Gaussian expectations of TP4b's u,v recursion (Thm 2.5.2 [TP4b:949-975]) run with "
-               "this Q. shallow_firstGradient gives the hypothesis for one example with nonzero inputs, nonzero "
-               "initial error and nowhere-vanishing φ and φ′; softplus_firstGradient instantiates it for "
-               "softplus with squared loss. Conditional ε = 0 extension [TP4b:1419-1425]."),
+               "width, to the Gaussian expectations of TP4b's u,v recursion with this Q (Thms 2.5.2–2.5.3 "
+               "[TP4b:949-975,981-1000]). shallow_firstGradient gives the hypothesis for one example with nonzero "
+               "inputs, nonzero initial error and nowhere-vanishing φ and φ′. softplus_firstGradient instantiates it "
+               "for softplus with squared loss, and softplus_eps0_predictions composes the two. Conditional ε = 0 "
+               "extension [TP4b:1419-1425]."),
     terms=(),
     lean_identity="""
 ∀ {B d D T : ℕ} (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1)
@@ -265,8 +267,8 @@ ADAM_EPS0_TWO_STEP_COUNTEREXAMPLE = Claim(
                "Take a Gaussian μP MLP with one softplus hidden layer and scalar input 1. Train both columns "
                "by bias-corrected Adam with ε = 0, β₁ = β₂ = 1/2 and η = 1 on the smooth fixed quartic "
                "loss w⁴/4 − m w³/3, with m the first-branch mean: softplus has a pseudo-Lipschitz derivative and the "
-               "loss gradient is pseudo-Lipschitz, while the ε = 0 history map is not pseudo-Lipschitz. The "
-               "limiting error vanishes at both t = 0 and t = 1 by construction. On one nested iid Gaussian sample "
+               "loss gradient is pseudo-Lipschitz, while the ε = 0 history map is not pseudo-Lipschitz. On one nested "
+               "iid Gaussian sample "
                "for all widths every finite first gradient is a.s. nonzero, so no 0/0 convention enters. The "
                "first trained logit converges a.s. to m. The second converges in distribution to a two-point law "
                "with distinct atoms of mass ½ each, selected by the sign of a centered Gaussian, and converges in "

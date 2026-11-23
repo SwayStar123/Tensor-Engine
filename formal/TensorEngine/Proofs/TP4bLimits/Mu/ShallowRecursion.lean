@@ -186,7 +186,7 @@ theorem shallow_mu_recursion (u : Routine 0 (d+1) 0 B) (hu : u.Regular) (φ : �
     hu.1 hc _ (fun j => mlp_output_pl φ hφ (test j)) C hf).trans
     (shallow_particle_recursion u φ hφ.1 ξ t test f)
 
-/-- TP4b Thm 2.5.2 [TP4b:949-975]: the executed held-out predictions converge a.s. to the recursion. -/
+/-- TP4b Thms 2.5.2-2.5.3 [TP4b:949-975,981-1000]: executed held-out predictions converge a.s. to the recursion. -/
 theorem shallow_mu_limit.{w} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
     (u : Routine 0 (d+1) 0 B) (hu : u.Regular) (t : Fin D → Fin (T+1)) (test : Fin D → Fin d → ℝ)
     {Ω : Type w} [MeasurableSpace Ω] {μ : Measure Ω} (X : ∀ n, Ω → PrimitiveDraw 0 (d+1) n)
