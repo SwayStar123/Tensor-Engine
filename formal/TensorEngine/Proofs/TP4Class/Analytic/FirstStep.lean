@@ -7,7 +7,6 @@ import TensorEngine.Proofs.TP4Class.Analytic.Program
 import TensorEngine.Proofs.TP4Class.Analytic.Stability
 import Mathlib.Analysis.Calculus.IteratedDeriv.Defs
 import TensorEngine.Proofs.TP4Class.Analytic.Activation
-import TensorEngine.Proofs.Programs.Stein
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
 
 noncomputable section
