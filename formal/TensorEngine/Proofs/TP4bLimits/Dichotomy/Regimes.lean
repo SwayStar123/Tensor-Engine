@@ -9046,6 +9046,149 @@ private theorem abs_edgeAverage_le {n : ℕ} (l : Layer H) {f g : Weights H d n}
     exact edgeAverage_mono l fun e => (abs_le.mp (h e)).1
   · exact edgeAverage_mono l fun e => (abs_le.mp (h e)).2
 
+/-- One neuron index suffices at the boundary, while a square weight reads two neurons. -/
+private def edgeRowMax {n : ℕ} (D : Rows n) : Edge H d n → ℝ
+  | .input i _ => D i
+  | .middle _ i j => max (D i) (D j)
+  | .output i => D i
+
+/-- Replicating a row on a square layer costs at most twice its empirical second moment. -/
+private theorem edgeRowMax_energy {n : ℕ} (hn : 0 < n) (l : Layer H) (D : Rows n)
+    {v : ℝ} (hv : 0 ≤ v) (hD : ∑ i, D i ^ 2 ≤ (n : ℝ) * v) :
+    edgeAverage l (fun e : Edge H d n => edgeRowMax D e ^ 2) ≤ (d + 2 : ℝ) * v := by
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  change layerSum _ l / _ ≤ _
+  by_cases h₀ : l.val = 0
+  · have he : 2 * NT.countExponent l = 1 := by norm_num [NT.countExponent, h₀]
+    rw [he, Real.rpow_one, div_le_iff₀ hn']
+    simp only [layerSum, dif_pos h₀, edgeRowMax, Finset.sum_const, Finset.card_univ,
+      Fintype.card_fin, nsmul_eq_mul, ← Finset.mul_sum]
+    nlinarith only [mul_le_mul_of_nonneg_left hD (Nat.cast_nonneg d), mul_nonneg hn'.le hv]
+  by_cases hm : l.val ≤ H
+  · have ho : l ≠ Fin.last (H+1) := by
+      intro h
+      subst l
+      change H+1 ≤ H at hm
+      omega
+    have he : 2 * NT.countExponent l = 2 := by norm_num [NT.countExponent, h₀, ho]
+    rw [he, Real.rpow_two, div_le_iff₀ (sq_pos_of_pos hn')]
+    simp only [layerSum, dif_neg h₀, dif_pos hm, edgeRowMax]
+    have hmax (i j : Fin n) : (max (D i) (D j))^2 ≤ D i^2 + D j^2 := by
+      rcases le_total (D i) (D j) with h | h
+      · rw [max_eq_right h]
+        exact le_add_of_nonneg_left (sq_nonneg _)
+      · rw [max_eq_left h]
+        exact le_add_of_nonneg_right (sq_nonneg _)
+    calc
+      _ ≤ ∑ i, ∑ j, (D i^2 + D j^2) :=
+        Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => hmax i j
+      _ = 2 * (n : ℝ) * ∑ i, D i^2 := by
+        simp only [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+          nsmul_eq_mul, ← Finset.mul_sum]
+        ring
+      _ ≤ 2 * (n : ℝ) * ((n : ℝ) * v) := mul_le_mul_of_nonneg_left hD (by positivity)
+      _ ≤ _ := by nlinarith only [mul_nonneg (Nat.cast_nonneg d) (mul_nonneg hv (sq_nonneg (n : ℝ)))]
+  · have ho : l = Fin.last (H+1) := by
+      apply Fin.ext
+      have hl := l.isLt
+      change l.val = H+1
+      omega
+    have he : 2 * NT.countExponent l = 1 := by norm_num [NT.countExponent, ho]
+    rw [he, Real.rpow_one, div_le_iff₀ hn']
+    simp only [layerSum, dif_neg h₀, dif_neg hm, edgeRowMax]
+    exact hD.trans (by nlinarith only [mul_nonneg (Nat.cast_nonneg d) (mul_nonneg hv hn'.le),
+      mul_nonneg hv hn'.le])
+
+/-- The reverse factor carries the optimizer's width units on each physical edge. -/
+private def jacobianFactor {n : ℕ} (W : Weights H d n) (b : Fin B) (back : Bool)
+    (e : Edge H d n) : ℝ :=
+  if back then (n : ℝ) ^ (p.d e.layer - p.a e.layer) * (match e with
+    | .input i _ => sensitivity E.φ E.data W 0 b i
+    | .middle k i _ => sensitivity E.φ E.data W (k.val+1) b i
+    | .output _ => 1)
+  else match e with
+    | .input _ j => E.data b j
+    | .middle k _ j => E.φ (preact E.φ E.data W k.val b j)
+    | .output j => E.φ (preact E.φ E.data W H b j)
+
+/-- Multiplying the two row factors recovers the executed Jacobian in optimizer units. -/
+private theorem jacobianFactor_mul {n : ℕ} (W : Weights H d n) (b : Fin B) (e : Edge H d n) :
+    E.jacobianFactor p W b true e * E.jacobianFactor p W b false e =
+      (n : ℝ)^(p.d e.layer - p.a e.layer) * jacobian E.φ E.data W b e := by
+  cases e <;> simp [jacobianFactor, jacobian, mul_assoc]
+
+/-- The mixed pass occupies the head slot and each history slot reads its executed weights. -/
+private def prescribedPasses (T : Schedule B) (s : ℕ) (l : Layer H) {n : ℕ}
+    (z : Draw H d n) (t : ℝ) : Fin ((s+1)+1) → Weights H d n :=
+  Fin.cons (segmentWeights (E.weights p T s z) (E.weights p T (s+1) z) l t)
+    (history p E.φ E.data (E.routine T) 0 (plain H d) z s)
+
+/-- The remaining Gaussian estimate concerns single-neuron forward and reverse factors. -/
+private theorem prescribed_pass_row_moment (hi : p.InitStable) (hg : p.InitFaithful)
+    (hb : p.TrainBounds) (hr : 0 < p.r) (η : ℝ) (s : ℕ) (l : Layer H) (k : ℕ) :
+    ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ n : ℕ, 0 < n → ∀ R : ℝ, 1 ≤ R →
+      ∃ V : Draw H d n → ℝ, Integrable (fun z => V z ^ k) (primitiveLaw H (d+1) n) ∧
+        (∫ z, V z ^ k ∂primitiveLaw H (d+1) n) ≤ (n : ℝ) * (C * (1+2*R)^q) ∧
+        ∀ z, max R (B : ℝ) ≤ V z ∧ ∀ χ : ℕ → Rows B, (∀ j ≤ s, ‖χ j‖ ≤ R) →
+          ∀ t ∈ Set.Ioo (0 : ℝ) 1, ∃ D : Rows n, (∀ i, 1 ≤ D i) ∧
+            (∑ i, D i^2) ≤ (n : ℝ) * V z^2 ∧
+            ∀ (u : Fin ((s+1)+1)) (b : Fin B) (back : Bool) (e : Edge H d n),
+              let W := E.prescribedPasses p (prescribed η χ) s l z t u
+              let x := E.jacobianFactor p W b back e
+              let y := E.jacobianFactor p (initial p z) b back e
+              |x| ≤ V z ∧ |y| ≤ V z ∧
+                (n : ℝ)^(freezeLoss p e.layer) * |x-y| ≤ edgeRowMax D e := by
+  -- Unroll the mixed weights as initial weights plus copied-row updates, with χ and t
+  -- as external scalars. The forward recursion in increment_register carries n^p.r.
+  -- In reverse, apply the initial transpose to the sensitivity difference and the
+  -- update transpose to the ordinary sensitivity. The former costs its operator norm.
+  -- The latter costs at most n^(-radius) times the largest normalized update entry
+  -- in Frobenius norm. The boundary term costs n^(b_out-c_out) in readout units.
+  -- PL control of the gate difference uses the scaled forward difference in RMS.
+  -- Take D_i to be the maximum of 1 and the finitely many scaled row errors at i.
+  -- P73 (26) on the scalar grid bounds the ordinary register maxima by n^ε times
+  -- a polynomial in R. Choose ε after the finite recursion degree and k. On the
+  -- complement, pair a coarse 2k-th moment O(n^A) with failure probability O(n^-A)
+  -- by Cauchy–Schwarz, retaining the polynomial in R from each estimate.
+  sorry
+
+/-- A common scalar envelope survives the finite signal contraction and the head projection. -/
+private def packJacobians {s : ℕ} (a : Fin B) (χ : Fin (s+1) → Rows B) :
+    (Fin ((s+1)+1) → Rows B) →ₗ[ℝ] Rows ((s+1)+1) where
+  toFun x := Fin.cons (x 0 a) (fun u => ∑ b, χ u b * x u.succ b)
+  map_add' x y := by
+    funext j
+    refine Fin.cases ?_ (fun u => ?_) j
+    · rfl
+    · simp only [Pi.add_apply, Fin.cons_succ, mul_add, Finset.sum_add_distrib]
+  map_smul' c x := by
+    funext j
+    refine Fin.cases ?_ (fun u => ?_) j
+    · rfl
+    · simp only [Pi.smul_apply, Fin.cons_succ, RingHom.id_apply, smul_eq_mul, Finset.mul_sum]
+      exact Finset.sum_congr rfl fun _ _ => by ring
+
+/-- The packing norm costs at most one factor each for batch size and signal amplitude. -/
+private theorem packJacobians_bound {s : ℕ} (a : Fin B) (χ : Fin (s+1) → Rows B)
+    {M A : ℝ} (hM : 1 ≤ M) (hB : (B : ℝ) ≤ M) (hχ : ∀ u b, |χ u b| ≤ M)
+    (hA : 0 ≤ A) (x : Fin ((s+1)+1) → Rows B) (hx : ∀ u b, |x u b| ≤ A) :
+    ‖packJacobians a χ x‖ ≤ M^2 * A := by
+  apply (pi_norm_le_iff_of_nonneg (mul_nonneg (sq_nonneg _) hA)).2
+  refine Fin.cases ?_ (fun u => ?_)
+  · change ‖x 0 a‖ ≤ _
+    rw [Real.norm_eq_abs]
+    exact (hx 0 a).trans (le_mul_of_one_le_left hA (one_le_pow₀ hM))
+  · change ‖∑ b, χ u b * x u.succ b‖ ≤ _
+    calc
+      _ ≤ ∑ b, ‖χ u b * x u.succ b‖ := norm_sum_le _ _
+      _ ≤ ∑ _ : Fin B, M * A := Finset.sum_le_sum fun b _ => by
+        rw [Real.norm_eq_abs, abs_mul]
+        exact mul_le_mul (hχ u b) (hx u.succ b) (abs_nonneg _) (zero_le_one.trans hM)
+      _ = (B : ℝ) * (M * A) := by simp [nsmul_eq_mul]
+      _ ≤ M * (M * A) := mul_le_mul_of_nonneg_right hB (mul_nonneg (zero_le_one.trans hM) hA)
+      _ = _ := by ring
+
+
 /-- A common moment envelope for the Jacobian histories and their scaled mean-square difference. -/
 private theorem prescribed_jacobian_box_energy (hi : p.InitStable) (hg : p.InitFaithful)
     (hb : p.TrainBounds) (hr : 0 < p.r) (S : Schedule B) (s : ℕ) (a : Fin B) (l : Layer H)
@@ -9059,18 +9202,149 @@ private theorem prescribed_jacobian_box_energy (hi : p.InitStable) (hg : p.InitF
             let Y := baseSamples E.φ E.data s a (fun j => χ j.val) z
             edgeAverage l (fun e => (1 + ‖X e‖ + ‖Y e‖)^m +
               ((n : ℝ)^(freezeLoss p l) * ‖X e - Y e‖)^2) ≤ U z := by
-  -- Take the supremum over the compact signal prefix box and [0,1]. Continuity gives
-  -- measurability by a countable dense subset. In the P73 (26) grid for the ordinary
-  -- registers, the PL bounds and the grid cardinality depend polynomially on R.
-  -- Write Wᵀv - W₀ᵀv₀ = W₀ᵀ(v-v₀) + (W-W₀)ᵀv. Use the initial operator norm
-  -- on the first term and the update Frobenius norm on the second. In readout units
-  -- the latter costs n^(b-c) at the output and n^(-radius) in the square layers.
-  -- Forward differences cost n^(-p.r). After scaling, PL multipliers in the squared
-  -- edge average cost powers of register maxima. Take the grid's row moment high
-  -- enough that those powers, including the outer r-th power, cost at most n.
-  -- If the coarse envelope has 2r-th moment ≤ n^A P(R), choose grid failure
-  -- probability ≤ n^(-A) Q(R). Cauchy–Schwarz costs at most √(P(R) Q(R)) there.
-  sorry
+  let K := 4*m+6
+  let c : ℝ := (3^m+4) * ((d : ℝ)+2)
+  have hc : 0 ≤ c := by
+    dsimp [c]
+    positivity
+  obtain ⟨C,q,hC,hbox⟩ := E.prescribed_pass_row_moment p hi hg hb hr S.η s l ((K+2)*r)
+  refine ⟨c^r*C, q, mul_nonneg (pow_nonneg hc _) hC, ?_⟩
+  intro n hn R hR
+  obtain ⟨V,hint,hI,hV⟩ := hbox n hn R hR
+  have hpow (z : Draw H d n) : (c * V z^(K+2))^r = c^r * V z^((K+2)*r) := by
+    rw [mul_pow, ← pow_mul]
+  refine ⟨fun z => c * V z^(K+2), ?_, ?_, ?_⟩
+  · simp_rw [hpow]
+    exact hint.const_mul _
+  · calc
+      _ = c^r * (∫ z, V z^((K+2)*r) ∂primitiveLaw H (d+1) n) := by
+        simp_rw [hpow]
+        exact integral_const_mul _ _
+      _ ≤ c^r * ((n : ℝ) * (C * (1+2*R)^q)) := mul_le_mul_of_nonneg_left hI (pow_nonneg hc _)
+      _ = _ := by ring
+  intro z χ hχ t ht
+  let M := V z
+  have hRM : R ≤ M := (le_max_left _ _).trans (hV z).1
+  have hBM : (B : ℝ) ≤ M := (le_max_right _ _).trans (hV z).1
+  have hM := hR.trans hRM
+  have hM₀ := zero_le_one.trans hM
+  obtain ⟨D,hD,hmean,hrows⟩ := (hV z).2 χ hχ t ht
+  let G : Weights H d n := edgeRowMax D
+  have hG (e : Edge H d n) : 1 ≤ G e := by
+    cases e with
+    | input i j => exact hD i
+    | middle k i j => exact (hD i).trans (le_max_left _ _)
+    | output i => exact hD i
+  let T := prescribed S.η χ
+  let W := E.prescribedPasses p T s l z t
+  let P := AbcdParam.ntp (H+1)
+  have hP : P.UniformConditions (1/2) := uniform_self (H := H) (1/2) (by norm_num) le_rfl
+  let X := E.mixedSlopeSamples p T s a l z t
+  let Y := baseSamples E.φ E.data s a (fun u => χ u.val) z
+  let x (e : Edge H d n) (u : Fin ((s+1)+1)) (b : Fin B) :=
+    (n : ℝ)^(p.d e.layer - p.a e.layer) * jacobian E.φ E.data (W u) b e
+  let y (e : Edge H d n) (_ : Fin ((s+1)+1)) (b : Fin B) :=
+    (n : ℝ)^(p.d e.layer - p.a e.layer) * jacobian E.φ E.data (initial p z) b e
+  let L := packJacobians a (fun u : Fin (s+1) => χ u.val)
+  have hX (e : Edge H d n) : X e = L (x e) := by
+    funext j
+    refine Fin.cases ?_ (fun u => ?_) j
+    · rfl
+    · change (n : ℝ)^(p.d e.layer - p.a e.layer) *
+          (∑ b, χ u.val b * jacobian E.φ E.data (W u.succ) b e) =
+          ∑ b, χ u.val b * ((n : ℝ)^(p.d e.layer - p.a e.layer) * jacobian E.φ E.data (W u.succ) b e)
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun _ _ => by ring
+  have hY (e : Edge H d n) : Y e = L (y e) := by
+    have hbase (i : Fin 1) (u : Fin ((s+1)+1)) (b : Fin B) :
+        NT.baseTangent (T := 0) E.φ E.data 1 z e (i,b) = y e u b := by
+      simpa only [NT.baseTangent, one_pow, one_mul, y, P] using
+        (E.probe_hidden_jacobian p hi hg hP.1 hP.2.1 hn z b e).symm
+    funext j
+    refine Fin.cases (hbase 0 0 a) (fun u => ?_) j
+    exact Finset.sum_congr rfl fun b _ =>
+      congrArg (χ u.val b * ·) (hbase (NT.timeIndex 0 u.val) u.succ b)
+  let w (e : Edge H d n) := (n : ℝ)^(freezeLoss p e.layer)
+  have hw (e : Edge H d n) : 0 ≤ w e := Real.rpow_nonneg (Nat.cast_nonneg _) _
+  have hpair (e : Edge H d n) (u : Fin ((s+1)+1)) (b : Fin B) :
+      |x e u b| ≤ M^2 ∧ |y e u b| ≤ M^2 ∧ w e * |x e u b - y e u b| ≤ 2*M*G e := by
+    let A := fun h => E.jacobianFactor p (W u) b h e
+    let F := fun h => E.jacobianFactor p (initial p z) b h e
+    have h (back : Bool) : |A back| ≤ M ∧ |F back| ≤ M ∧
+        w e * |A back - F back| ≤ G e := hrows u b back e
+    have hx : x e u b = A true * A false := (E.jacobianFactor_mul p (W u) b e).symm
+    have hy : y e u b = F true * F false := (E.jacobianFactor_mul p (initial p z) b e).symm
+    simp only [hx, hy, abs_mul, pow_two]
+    refine ⟨mul_le_mul (h true).1 (h false).1 (abs_nonneg _) hM₀,
+      mul_le_mul (h true).2.1 (h false).2.1 (abs_nonneg _) hM₀, ?_⟩
+    rw [show A true*A false - F true*F false =
+      (A true-F true)*A false + F true*(A false-F false) by ring]
+    calc
+      _ ≤ w e * (|(A true-F true)*A false| + |F true*(A false-F false)|) :=
+        mul_le_mul_of_nonneg_left (abs_add_le _ _) (hw e)
+      _ = (w e * |A true-F true|) * |A false| + |F true| * (w e * |A false-F false|) := by
+        simp only [abs_mul]
+        ring
+      _ ≤ G e*M + M*G e := add_le_add
+        (mul_le_mul (h true).2.2 (h false).1 (abs_nonneg _) (zero_le_one.trans (hG e)))
+        (mul_le_mul (h true).2.1 (h false).2.2 (mul_nonneg (hw e) (abs_nonneg _)) hM₀)
+      _ = _ := by ring
+  have hsig (u : Fin (s+1)) (b : Fin B) : |χ u.val b| ≤ M := by
+    simpa only [Real.norm_eq_abs] using
+      (norm_le_pi_norm (χ u.val) b).trans ((hχ u.val (Nat.le_of_lt_succ u.isLt)).trans hRM)
+  let A : ℝ := (3^m+4) * M^K
+  have hA : 0 ≤ A := mul_nonneg (by positivity) (pow_nonneg hM₀ K)
+  have hpoint (e : Edge H d n) :
+      (1 + ‖X e‖ + ‖Y e‖)^m + (w e * ‖X e - Y e‖)^2 ≤ A * G e^2 := by
+    have pack {Z : Fin ((s+1)+1) → Rows B} {a₀ : ℝ} (ha₀ : 0 ≤ a₀)
+        (hZ : ∀ u b, |Z u b| ≤ a₀) : ‖L Z‖ ≤ M^2 * a₀ :=
+      packJacobians_bound _ _ hM hBM hsig ha₀ Z hZ
+    have hsize : 1 + ‖X e‖ + ‖Y e‖ ≤ 3*M^4 := by
+      rw [hX, hY]
+      nlinarith only [pack (sq_nonneg M) (fun u b => (hpair e u b).1),
+        pack (sq_nonneg M) (fun u b => (hpair e u b).2.1), (one_le_pow₀ hM : 1 ≤ M^4)]
+    have hdiff : w e * ‖X e - Y e‖ ≤ 2*M^3*G e := by
+      have hz : 0 ≤ 2*M*G e := mul_nonneg (mul_nonneg (by norm_num) hM₀) (zero_le_one.trans (hG e))
+      have hf := pack (Z := w e • (x e - y e)) hz (fun u b => by
+        change |w e * (x e u b - y e u b)| ≤ _
+        rw [abs_mul, abs_of_nonneg (hw e)]
+        exact (hpair e u b).2.2)
+      rw [map_smul, map_sub, ← hX, ← hY, norm_smul, Real.norm_eq_abs, abs_of_nonneg (hw e)] at hf
+      calc
+        _ ≤ M^2 * (2*M*G e) := hf
+        _ = _ := by ring
+    have hK₁ : M^(4*m) ≤ M^K := pow_le_pow_right₀ hM (Nat.le_add_right _ _)
+    have hK₂ : M^6 ≤ M^K := pow_le_pow_right₀ hM (Nat.le_add_left _ _)
+    have hlarge : (1+‖X e‖+‖Y e‖)^m ≤ 3^m * (M^K * G e^2) := calc
+      _ ≤ (3*M^4)^m := pow_le_pow_left₀ (by positivity) hsize _
+      _ = 3^m * M^(4*m) := by rw [mul_pow, pow_mul]
+      _ ≤ _ := mul_le_mul_of_nonneg_left (hK₁.trans
+        (le_mul_of_one_le_right (pow_nonneg hM₀ _) (one_le_pow₀ (hG e)))) (by positivity)
+    have hsmall : (w e * ‖X e - Y e‖)^2 ≤ 4 * (M^K * G e^2) := calc
+      _ ≤ (2*M^3*G e)^2 := pow_le_pow_left₀ (mul_nonneg (hw e) (norm_nonneg _)) hdiff _
+      _ = 4 * (M^6 * G e^2) := by ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hK₂ (sq_nonneg _)) (by norm_num)
+    calc
+      _ ≤ _ := add_le_add hlarge hsmall
+      _ = _ := by
+        dsimp only [A]
+        ring
+  let g : Weights H d n := fun e => G e^2
+  calc
+    _ = edgeAverage l (fun e => (1+‖X e‖+‖Y e‖)^m + (w e * ‖X e - Y e‖)^2) := by
+      change layerSum _ l / _ = layerSum _ l / _
+      apply congrArg (fun v : ℝ => v / (n : ℝ)^(2*NT.countExponent l))
+      apply layerSum_eq_on l
+      intro e he
+      simp only [w, he]
+    _ ≤ edgeAverage l (A • g) := edgeAverage_mono l hpoint
+    _ = A * edgeAverage l g := map_smul (edgeAverage l) A g
+    _ ≤ A * (((d : ℝ)+2) * M^2) := mul_le_mul_of_nonneg_left
+      (edgeRowMax_energy hn l D (sq_nonneg M) hmean) hA
+    _ = c * V z^(K+2) := by
+      dsimp only [A,c,M]
+      rw [pow_add (V z) K 2]
+      ring
 
 /-- Moment envelope for the normalized directional derivative and its frozen error on a finite signal box. -/
 private theorem prescribed_slope_box_moment (hi : p.InitStable) (hg : p.InitFaithful)
