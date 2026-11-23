@@ -38,9 +38,54 @@ private def pushTrace {N k r : ℕ} (P : OuterTrace N) (m : Fin N) (t : Bool) (s
   kernel b :=
     if hb : b = k then by
       subst b
-      simpa only [if_pos rfl] using f
+      simpa only [↓reduceIte] using f
     else by
       simpa only [if_neg hb] using P.kernel b
+
+/-- The replaced line has the new order. -/
+private theorem pushTrace_order_self {N k r : ℕ} (P : OuterTrace N) (m : Fin N) (t : Bool) (s : ℝ)
+    (f : (Fin (k+k) → ℝ) → (Fin r → Fin (k+k) → ℝ) → ℝ) : (pushTrace P m t s f).order k = r :=
+  if_pos rfl
+
+/-- The replaced line carries the new kernel, up to the order cast. -/
+private theorem pushTrace_kernel_self {N k r : ℕ} (P : OuterTrace N) (m : Fin N) (t : Bool) (s : ℝ)
+    (f : (Fin (k+k) → ℝ) → (Fin r → Fin (k+k) → ℝ) → ℝ) : (pushTrace P m t s f).kernel k ≍ f := by
+  simp only [pushTrace]
+  exact cast_heq _ _
+
+/-- Other lines keep their order. -/
+private theorem pushTrace_order_ne {N k r b : ℕ} (P : OuterTrace N) (m : Fin N) (t : Bool) (s : ℝ)
+    (f : (Fin (k+k) → ℝ) → (Fin r → Fin (k+k) → ℝ) → ℝ) (hb : b ≠ k) :
+    (pushTrace P m t s f).order b = P.order b :=
+  if_neg hb
+
+/-- Other lines keep their kernel, up to the order cast. -/
+private theorem pushTrace_kernel_ne {N k r b : ℕ} (P : OuterTrace N) (m : Fin N) (t : Bool) (s : ℝ)
+    (f : (Fin (k+k) → ℝ) → (Fin r → Fin (k+k) → ℝ) → ℝ) (hb : b ≠ k) :
+    (pushTrace P m t s f).kernel b ≍ P.kernel b := by
+  simp only [pushTrace, dif_neg hb]
+  exact cast_heq _ _
+
+/-- A register average depends on its kernel only up to a cast of the order. -/
+private theorem avg_kernel_heq {n b o o' : ℕ} (ho : o = o')
+    {K : (Fin (b+b) → ℝ) → (Fin o → Fin (b+b) → ℝ) → ℝ}
+    {K' : (Fin (b+b) → ℝ) → (Fin o' → Fin (b+b) → ℝ) → ℝ} (hK : K ≍ K')
+    (R : Fin n → Fin (b+b) → ℝ) (i : Fin n) :
+    (∑ β : Fin o → Fin n, K (R i) (fun l => R (β l))) / (n : ℝ) ^ o =
+      (∑ β : Fin o' → Fin n, K' (R i) (fun l => R (β l))) / (n : ℝ) ^ o' := by
+  subst ho
+  cases hK
+  rfl
+
+/-- Kernel measurability is invariant under a cast of the order. -/
+private theorem measurable_kernel_heq {b o o' : ℕ} (ho : o = o')
+    {K : (Fin (b+b) → ℝ) → (Fin o → Fin (b+b) → ℝ) → ℝ}
+    {K' : (Fin (b+b) → ℝ) → (Fin o' → Fin (b+b) → ℝ) → ℝ} (hK : K ≍ K') :
+    Measurable (fun p : (Fin (b+b) → ℝ) × (Fin o → Fin (b+b) → ℝ) => K p.1 p.2) ↔
+      Measurable (fun p : (Fin (b+b) → ℝ) × (Fin o' → Fin (b+b) → ℝ) => K' p.1 p.2) := by
+  subst ho
+  cases hK
+  rfl
 
 /-- Changing an instruction preserves the registers computed before it. -/
 private theorem reg_before_push {N k r n a : ℕ} (P : OuterTrace N) (m : Fin N) (t : Bool) (s : ℝ)
@@ -63,7 +108,8 @@ private theorem reg_before_push {N k r n a : ℕ} (P : OuterTrace N) (m : Fin N)
     funext i
     rw [Outer.reg_of_le _ _ G ha, Outer.reg_of_le _ _ G ha]
     simp only [hrow]
-    simp only [pushTrace, if_neg (Nat.ne_of_lt hb), dif_neg (Nat.ne_of_lt hb)]
+    exact avg_kernel_heq (pushTrace_order_ne P m t s f (Nat.ne_of_lt hb))
+      (pushTrace_kernel_ne P m t s f (Nat.ne_of_lt hb)) _ i
 
 /-- Changing a line preserves the executed G-vars of its prefix. -/
 private theorem gvars_before_push {N k r n : ℕ} (P : OuterTrace N) (m : Fin N) (t : Bool) (s : ℝ)
@@ -78,8 +124,9 @@ private theorem gvars_before_push {N k r n : ℕ} (P : OuterTrace N) (m : Fin N)
     intro ha
     have hlt : a < k := ha
     simp only [GenX.gvarsT, ih hlt.le]
-    rw [Outer.xin_xO _ _ (a := a) le_rfl, Outer.xin_xO _ _ (a := a) le_rfl]
-    simp only [reg_before_push P m t s f _ a hlt le_rfl, pushTrace, if_neg (Nat.ne_of_lt hlt)]
+    rw [Outer.xin_xO _ _ (a := a) le_rfl, Outer.xin_xO _ _ (a := a) le_rfl,
+      reg_before_push P m t s f _ a hlt le_rfl]
+    simp only [pushTrace, if_neg (Nat.ne_of_lt hlt)]
 
 /-- Reindex the requested observations of a trace. -/
 private def raw_select {d e : ℕ} {es : Fin d → Row M V 0} (C : RawEncoding es)
@@ -135,20 +182,26 @@ private theorem raw_snoc {d r : ℕ} {es : Fin d → Row M V 0} (C : RawEncoding
       rw [Outer.reg_of_le _ _ G le_rfl, Row.eval]
       change (∑ b : Fin (P.order k) → Fin n, P.kernel k (R i') (fun l => R (b l))) /
         (n : ℝ) ^ P.order k = _
-      simp only [P, pushTrace, if_pos rfl, dif_pos rfl]
-      change (∑ b : Fin r → Fin n, ker (R i') (fun l => R (b l))) / (n : ℝ)^r = _
+      refine (avg_kernel_heq (pushTrace_order_self C.toOuterTrace m t s ker)
+        (pushTrace_kernel_self C.toOuterTrace m t s ker) R i').trans ?_
       apply congrArg (fun v : ℝ => v / (n : ℝ)^r)
       refine Finset.sum_congr rfl fun b _ => ?_
       unfold ker
       apply congrArg f
       funext a j
       refine Fin.cases ?_ (fun l => ?_) a
-      · simp only [Fin.cases_zero, hR, C.exactRows W x hx]
-      · simp only [Fin.cases_succ, hR, C.exactRows W x hx]
+      · simp only [Fin.cases_zero, hR]
+        exact C.exactRows W x hx i' j
+      · simp only [Fin.cases_succ, hR]
+        exact C.exactRows W x hx (b l) j
     have hnext : GenX.gvarsT P.mat P.tr (Outer.xO P.order P.kernel P.scale) n (k+1) W =
         fun j => Fin.snoc (α := fun _ => ℝ) (G j) (v j) := by
-      rw [GenX.gvarsT, Outer.xin_xO _ _ (a := k) le_rfl]
-      simp only [P, pushTrace, if_pos rfl, v, h]
+      simp only [GenX.gvarsT]
+      rw [Outer.xin_xO _ _ (a := k) le_rfl]
+      have hmat : P.mat k = m := if_pos rfl
+      have htr : P.tr k = t := if_pos rfl
+      have hsc : P.scale k = s := if_pos rfl
+      rw [hmat, htr, hsc]
     have hrow :
         Outer.exRows P.mat P.tr P.scale P.order P.kernel (k+1) n W i =
           Outer.row P.order P.kernel (fun j => Fin.snoc (α := fun _ => ℝ) (G j) (v j)) (k+1) le_rfl i := by
@@ -159,27 +212,30 @@ private theorem raw_snoc {d r : ℕ} {es : Fin d → Row M V 0} (C : RawEncoding
           (lift l) = R i l := by
       refine Fin.addCases (fun a => ?_) (fun a => ?_) l
       · simp only [lift, Fin.addCases_left, Outer.row, Fin.append_left, Fin.snoc_castSucc, R]
-      · simpa only [lift, Fin.addCases_right, Outer.row, Fin.append_right, R] using
-          congrFun (Outer.reg_snoc P.order P.kernel G v a a.isLt.le) i
+        exact Fin.snoc_castSucc (α := fun _ => ℝ) (p := G i) (x := v i) (i := Fin.castLE (le_refl k) a)
+      · simpa only [lift, Fin.addCases_right, Outer.row, Fin.append_right, R, Fin.coe_castSucc] using
+          congrFun (Outer.reg_snoc (r := P.order) (ψ := P.kernel) G v a a.isLt.le) i
     refine Fin.lastCases ?_ (fun l => ?_) j
     · rw [Fin.snoc_last, hrow]
       have hg := he W x hx i
       cases readG <;>
         simpa only [out, Bool.false_eq_true, if_false, if_true, Outer.row,
           Fin.append_left, Fin.append_right, Fin.snoc_last,
-          Outer.reg_snoc P.order P.kernel G v k le_rfl, hregister, v, h] using hg
+          Fin.val_last, Fin.castLE_refl, Outer.reg_snoc (r := P.order) (ψ := P.kernel) G _ k le_rfl, hregister, v, h] using hg
     · rw [Fin.snoc_castSucc, Fin.snoc_castSucc, hrow, hold, hR]
       exact C.exactRows W x hx i l
   · intro hC hf b
     by_cases hb : b = k
     · subst b
-      simp only [P, pushTrace, if_pos rfl, dif_pos rfl, ker]
+      refine (measurable_kernel_heq (pushTrace_order_self C.toOuterTrace m t s ker)
+        (pushTrace_kernel_self C.toOuterTrace m t s ker)).2 ?_
       refine (hm hf).comp (measurable_pi_iff.2 fun a => measurable_pi_iff.2 fun j => ?_)
-      refine Fin.cases ?_ (fun l => ?_) a
-      · simpa only [Fin.cases_zero] using (measurable_pi_apply (C.slot j)).comp measurable_fst
-      · simpa only [Fin.cases_succ] using
+      rcases Fin.eq_zero_or_eq_succ a with rfl | ⟨l, rfl⟩
+      · simpa only [Fin.cases_zero, Function.comp_def] using (measurable_pi_apply (C.slot j)).comp measurable_fst
+      · simpa only [Fin.cases_succ, Function.comp_def] using
           (measurable_pi_apply (C.slot j)).comp ((measurable_pi_apply l).comp measurable_snd)
-    · simpa only [P, pushTrace, if_neg hb, dif_neg hb] using hC b
+    · exact (measurable_kernel_heq (pushTrace_order_ne C.toOuterTrace m t s ker hb)
+        (pushTrace_kernel_ne C.toOuterTrace m t s ker hb)).2 (hC b)
 
 
 /-- Compile a finite family in order, retaining the original observations. -/
@@ -196,7 +252,7 @@ private theorem raw_family {d k : ℕ} {es : Fin d → Row M V 0} (fs : Fin k �
   | zero =>
     refine ⟨raw_select C _ (Fin.addCases id Fin.elim0) ?_, fun h _ => h⟩
     intro j
-    refine Fin.addCases (fun l => ?_) Fin.elim0 j
+    refine Fin.addCases (fun l => ?_) (fun i => Fin.elim0 i) j
     simp only [Fin.addCases_left, Fin.append_left, id_eq]
   | succ k ih =>
     obtain ⟨A, hA⟩ := ih (fun j => fs j.castSucc) (fun j => build j.castSucc)
@@ -204,14 +260,15 @@ private theorem raw_family {d k : ℕ} {es : Fin d → Row M V 0} (fs : Fin k �
     have hshape : Fin.snoc (α := fun _ => Row M V 0) (Fin.append es (fun j => fs j.castSucc))
         (fs (Fin.last k)) = Fin.append es fs := by
       funext j
-      refine Fin.addCases (fun l => ?_) (fun l => ?_) j
-      · have hl : Fin.castAdd (k+1) l = (Fin.castAdd k l).castSucc := rfl
-        rw [Fin.append_left, hl, Fin.snoc_castSucc, Fin.append_left]
-      · refine Fin.lastCases ?_ (fun i => ?_) l
-        · have hl : Fin.natAdd d (Fin.last k) = Fin.last (d+k) := rfl
-          rw [Fin.append_right, hl, Fin.snoc_last]
-        · have hl : Fin.natAdd d i.castSucc = (Fin.natAdd d i).castSucc := rfl
-          rw [Fin.append_right, hl, Fin.snoc_castSucc, Fin.append_right]
+      refine Fin.lastCases ?_ (fun j => ?_) j
+      · have hl : Fin.last (d+k) = Fin.natAdd d (Fin.last k) := rfl
+        rw [Fin.snoc_last, hl, Fin.append_right]
+      · rw [Fin.snoc_castSucc]
+        refine Fin.addCases (fun l => ?_) (fun l => ?_) j
+        · have hl : (Fin.castAdd k l).castSucc = Fin.castAdd (k+1) l := rfl
+          rw [Fin.append_left, hl, Fin.append_left]
+        · have hl : (Fin.natAdd d l).castSucc = Fin.natAdd d l.castSucc := rfl
+          rw [Fin.append_right, hl, Fin.append_right]
     refine ⟨raw_select B _ id (congrFun hshape), fun hC hf => ?_⟩
     exact hB (hA hC (fun j => hf j.castSucc)) (hf (Fin.last k))
 
@@ -257,7 +314,7 @@ private theorem raw_row (e : Row M V 0) :
       intro n W x hx i
       let w := initial Fin.elim0 x
       have hreg (j : Fin n) : (Row.outer f (Fin.append es (fun _ : Fin 1 => e))).eval w j = e.eval w j := by
-        rw [Row.eval, Fintype.sum_unique, pow_zero, div_one]
+        simp only [Row.eval, Fintype.sum_unique, pow_zero, div_one]
         simp only [f, arg, Fin.cases_zero, Fin.append_right]
       have hw (a b : Fin n) : blk W (Fin.castAdd V m.castSucc) a b = x.2 (m, a, b) :=
         hx.matrices (m, a, b)
@@ -376,6 +433,7 @@ private theorem replay_used (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool
     intro hk j
     refine Fin.lastCases ?_ (fun s => ?_) j
     · rw [replay, Fin.snoc_last]
+      rfl
     · rw [replay, Fin.snoc_castSucc]
       exact ih (Nat.le_trans (Nat.le_succ k) hk) s
 
@@ -384,7 +442,7 @@ private theorem replay_used (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool
 private theorem eval_point {n k : ℕ} (w : Weights 0 K 0 n) (f : (Fin k → ℝ) → ℝ)
     (es : Fin k → Row 0 K 0) (i : Fin n) :
     (Row.point f es).eval w i = f (fun j => (es j).eval w i) := by
-  rw [Row.point, Row.eval, Fintype.sum_unique, pow_zero, div_one] <;> rfl
+  simp only [Row.point, Row.eval, Fin.cases_zero, Fintype.sum_unique, pow_zero, div_one]
 
 /-- The broadcast product computes the empirical inner product at every row. -/
 private theorem eval_inner {n : ℕ} (w : Weights 0 K 0 n) (a b : Row 0 K 0) (i : Fin n) :
@@ -445,7 +503,7 @@ theorem replay_exact (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool)
   let i₀ : Fin n := ⟨0, Nat.pos_of_ne_zero hn⟩
   let w : Weights 0 K 0 n := initial Fin.elim0 (x, fun e => Fin.elim0 e.1)
   let c := cls P.mat P.tr
-  let X := Outer.xO P.order P.kernel P.scale
+  let X : GenX.InMap := Outer.xO P.order P.kernel P.scale
   let E (k : ℕ) (hk : k ≤ K) := fun (i : Fin n) (j : Fin k) => x i (Fin.castLE hk j)
   let A (k : ℕ) (hk : k ≤ K) := GenX.ansS P.mat P.tr X k (E k hk)
   let G (k : ℕ) (hk : k ≤ K) := GenX.Fprog P.mat P.tr X k (A k hk)
@@ -477,14 +535,18 @@ theorem replay_exact (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool)
       have hA : A (k+1) hk = fun i => Fin.snoc (α := fun _ => ℝ) (a i) (aNew i) := by
         have he : (fun i => Fin.init (E (k+1) hk i)) = E k hk' := rfl
         change GenX.ansS P.mat P.tr X (k+1) (E (k+1) hk) = _
-        rw [GenX.ansS, he] <;> rfl
+        rw [GenX.ansS]
+        beta_reduce
+        rw [he]
+        rfl
       have hG : G (k+1) hk = fun i => Fin.snoc (α := fun _ => ℝ) (g i) (z i) := by
         change GenX.Fprog P.mat P.tr X (k+1) (A (k+1) hk) = _
         rw [GenX.Fprog]
+        beta_reduce
         have ha : (fun i => Fin.init (A (k+1) hk i)) = a := by
           funext i
           rw [hA, Fin.init_snoc]
-        rw [ha] <;> rfl
+        rw [ha]
       have hOld (l : ℕ) (hl : l < k) : all l = GenX.colOf a l := by
         funext i
         change GenX.colOf (A (k+1) hk) l i = _
@@ -507,7 +569,8 @@ theorem replay_exact (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool)
         simp only [GenX.gam, hqd l hl]
         congr 1
         refine Finset.sum_congr rfl fun t _ => ?_
-        rw [hqd t (t.isLt.le.trans hl)]
+        simp only [c] at hqd ⊢
+        rw [hqd t (t.isLt.le.trans hl), hqd l hl]
       have hgamOld (l : ℕ) (hl : l < k) :
           GenX.gam P.mat P.tr X g all l = GenX.gam P.mat P.tr X g (GenX.colOf a) l := by
         simp only [GenX.gam, hOld l hl]
@@ -518,8 +581,10 @@ theorem replay_exact (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool)
             Outer.row P.order P.kernel g k le_rfl i := by
         funext l
         refine Fin.addCases (fun t => ?_) (fun t => ?_) l
-        · simpa only [Outer.row, Fin.append_left] using congrFun (hprev t).2.1 i
-        · simpa only [Outer.row, Fin.append_right] using congrFun (hprev t).1 i
+        · simp only [Outer.row, Fin.append_left]
+          exact congrFun (hprev t).2.1 i
+        · simp only [Outer.row, Fin.append_right]
+          exact congrFun (hprev t).1 i
       have hreg (i : Fin n) : s.reg.eval w i = Outer.reg P.order P.kernel g k i := by
         rw [Outer.reg_of_le _ _ g le_rfl]
         simp only [s, replayStep, Row.eval, Fin.cases_zero, Fin.cases_succ, hrow]
@@ -627,7 +692,8 @@ theorem replay_exact (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool)
         rw [add_comm]
         congr 1
         · refine Finset.sum_congr rfl fun l _ => ?_
-          rw [← (gs_chol c u k).1 l l.isLt]
+          rw [show cholRec (cls P.mat P.tr) (GenX.empGram X g) k l =
+            cholRec c (fun a b => ip (u a) (u b)) k l from rfl, ← (gs_chol c u k).1 l l.isLt]
           by_cases hl : same l
           · rw [if_pos hl, eval_times, eval_inner, hd, hcol, gsCoef_of_lt c u l.isLt ((hsame l).2 hl)]
             rw [show uRow.eval w = u k from funext hu]
@@ -640,13 +706,13 @@ theorem replay_exact (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool)
           rw [hdiag]
       refine Fin.lastCases ?_ (fun l => ?_) j
       · rw [replay, Fin.snoc_last]
-        exact ⟨(funext hreg).trans (by rw [hG, Outer.reg_snoc _ _ g z k le_rfl]),
+        exact ⟨(funext hreg).trans (by rw [hG, Fin.val_last, Outer.reg_snoc (r := P.order) (ψ := P.kernel) g z k le_rfl]),
           hresult.trans (by simp only [hG, Fin.snoc_last]),
           hQ.trans (hdir k le_rfl).symm, hanswer.trans hLast.symm,
           hcolumn.trans (hgam k le_rfl).symm⟩
       · rw [replay, Fin.snoc_castSucc]
-        exact ⟨(hprev l).1.trans (by rw [hG, Outer.reg_snoc _ _ g z l l.isLt.le]),
-          (hprev l).2.1.trans (by simp only [hG, Fin.snoc_castSucc]),
+        exact ⟨(hprev l).1.trans (by rw [hG, Fin.coe_castSucc, Outer.reg_snoc (r := P.order) (ψ := P.kernel) g z l l.isLt.le]),
+          (hprev l).2.1.trans (by simp only [hG, Fin.snoc_castSucc]; rfl),
           (hd l).trans (hdir l l.isLt.le).symm, ha l,
           (hcol l).trans (hgam l l.isLt.le).symm⟩
   have hG : G K le_rfl = GenX.resGen P.mat P.tr X K x := by
@@ -656,8 +722,10 @@ theorem replay_exact (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool)
   intro i j
   rw [← hG]
   refine Fin.addCases (fun l => ?_) (fun l => ?_) j
-  · simpa only [reads, Outer.row, Fin.append_left] using congrFun (hm K le_rfl l).2.1 i
-  · simpa only [reads, Outer.row, Fin.append_right] using congrFun (hm K le_rfl l).1 i
+  · simp only [reads, Outer.row, Fin.append_left]
+    exact congrFun (hm K le_rfl l).2.1 i
+  · simp only [reads, Outer.row, Fin.append_right]
+    exact congrFun (hm K le_rfl l).1 i
 
 /-- On any sequence of good seed arrays the unclipped resampler eventually uses the prescribed pivots. -/
 theorem replay_quadrature (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool) (hr : P.RegularReplay δ keep)
@@ -684,7 +752,7 @@ theorem replay_quadrature (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool) 
           replay_used P δ keep le_rfl j
         dsimp only [pivot]
         rw [hh]
-        simp only [replayStep, eval_inner]
+        simp only [replayStep, eval_inner, implies_true]
       change δ < (∑ i', (pivot j).eval w i') / (n : ℝ) at hn
       simp only [hconstant, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at hn
       have hn0 : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Fin.pos i).ne'
@@ -749,12 +817,13 @@ theorem replay_complete (P : OuterTrace N) (δ : ℝ) (keep : Fin K → Bool) (h
     | zero => rfl
     | succ k ih =>
       simp only [replay, ih, replayStep, hker k hk]
+      rfl
   have hreads : Q.reads δ keep = P.reads δ keep := by
     unfold reads
     rw [hreplay K le_rfl]
   have hrQ : Q.RegularReplay δ keep := by
     simpa only [RegularReplay, hreads, hreplay K le_rfl] using hr
-  let X := Outer.xO Q.order Q.kernel Q.scale
+  let X : GenX.InMap := Outer.xO Q.order Q.kernel Q.scale
   have hX : GenX.Meas X := Outer.meas_xO Q.scale hmQ
   let a : ℝ := ∫ x, f (fun j => population (stdPi K) (P.reads δ keep j) x) ∂stdPi K
   let observe (n : ℕ) (G : Fin n → Seed K) : ℝ :=
