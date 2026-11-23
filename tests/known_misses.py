@@ -51,11 +51,16 @@ _TIED_CAUSE = ("undiagnosed: not Adam's eps, the CLT reading or the graph's posi
                "each position's input like T^-1/2 down to an input-dim floor, a crossover the engine does not model")
 
 _RELEASE_TODO = "todo R4 'Release readiness': diagnose the release models' misses (tests/test_release_checks.py)"
-_SIGN_STEP = ("undiagnosed: every hidden matrix's first step moves its own output below the engine's Theta(1) "
-              "(widths 32-512, 128 tokens), further at more tokens (-0.38 at 1024); as `_TIED_CAUSE`, a sign step's "
-              "alignment c (n^-1/2 + d^-1/2) over n tokens and fan d crosses over at d ~ n, unplaced by the derivation")
-_KDA_GATE = ("undiagnosed: KDA's low-rank decay gate (f_down to a fixed rank, f_up back): f_down's gradient and value "
-             "fall like width^-1/2 below the engine, f_up's value 1/2 below it, the gate's changes -0.3 to -0.5")
+_JOINT_LOGITS = ("the logits' JOINT change under every group's first step, not a check of the head's own rule (the "
+                 "head's own step is a first-step 'finite law' row, and passes): the upstream matrices' steps, not yet "
+                 "coherent at these widths, read through the init readout; no closed prediction exists (it needs each "
+                 "layer's backward kernel)")
+_JOINT_TODO = ("results/pro_answers/verify/release_misses_diagnosis.md (cl-diagnose-misses) section 3, theory item 4: "
+               "the logits' joint first-step change")
+_KDA_GATE = ("KDA's decay gate's JOINT change under every group's first step (diagnosis section 4): f_down's own "
+             "step is the sign law's crossover and passes its 'finite law' row; f_up's own step (its input f_down's "
+             "output, n^-1/2 at init) and the upstream stream's change read through init f_down fall like n^-1/2 at "
+             "step 1, as the isolated-step derivation says; the joint change has no closed prediction")
 _V41_OFFSETS = ("undiagnosed: width and depth offsets of DeepSeek-V4.1's rows, most half-integer, through its mHC "
                 "gates and compressed attention")
 _UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
@@ -64,71 +69,13 @@ _FROZEN_ZERO = ("the derivation cannot evaluate a group's step alone: the other 
 # The release models' misses (tests/test_release_checks.py at its CPU sizes): (model, group, cause, todo, {check key:
 # measured}); each fails every coefficient of its model (`verification.failed`) and blocks the release.
 _RELEASE = (
-    ("llama dense", "release conformance", _HEAD, _HEAD_TODO, {
+    ("llama dense", "release conformance", _JOINT_LOGITS, _JOINT_TODO, {
         ("width", "delta", "out.weight"): "slope -0.35 se 0.006 against +0.00",
     }),
-    ("llama dense", "release first step", _SIGN_STEP, _RELEASE_TODO, {
-        ("width", "delta", "blocks.0.mlp.w3.weight -> blocks.0.mlp.w3.weight"): "slope -0.26 se 0.002 against +0.00",
-        ("width", "delta", "blocks.1.mixer.wq.weight -> blocks.1.mixer.wq.weight"):
-            "slope -0.27 se 0.003 against +0.00",
-        ("width", "delta", "blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight"):
-            "slope -0.27 se 0.004 against +0.00",
-        ("width", "delta", "blocks.2.mixer.wk.weight -> blocks.2.mixer.wk.weight"):
-            "slope -0.28 se 0.005 against +0.00",
-    }),
-    ("llama gdn", "release conformance", _HEAD, _HEAD_TODO, {
+    ("llama gdn", "release conformance", _JOINT_LOGITS, _JOINT_TODO, {
         ("width", "delta", "out.weight"): "slope -0.45 se 0.007 against +0.00",
     }),
-    ("llama gdn", "release first step", _SIGN_STEP, _RELEASE_TODO, {
-        ("width", "delta", "blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight"):
-            "slope -0.30 se 0.003 against +0.00",
-        ("width", "delta", "blocks.0.mlp.w1.weight -> blocks.0.mlp.w1.weight"): "slope -0.27 se 0.002 against +0.00",
-        ("width", "delta", "blocks.0.mlp.w3.weight -> blocks.0.mlp.w3.weight"): "slope -0.27 se 0.002 against +0.00",
-        ("width", "delta", "blocks.1.mixer.wq.weight -> blocks.1.mixer.wq.weight"):
-            "slope -0.28 se 0.002 against +0.00",
-        ("width", "delta", "blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight"):
-            "slope -0.28 se 0.002 against +0.00",
-        ("width", "delta", "blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight"):
-            "slope -0.28 se 0.002 against +0.00",
-        ("width", "delta", "blocks.1.mixer.g_proj.weight -> blocks.1.mixer.g_proj.weight"):
-            "slope -0.27 se 0.002 against +0.00",
-        ("width", "delta", "blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight"):
-            "slope -0.31 se 0.001 against +0.00",
-        ("width", "delta", "blocks.1.mlp.w1.weight -> blocks.1.mlp.w1.weight"): "slope -0.28 se 0.002 against +0.00",
-        ("width", "delta", "blocks.1.mlp.w3.weight -> blocks.1.mlp.w3.weight"): "slope -0.28 se 0.001 against +0.00",
-        ("width", "delta", "blocks.2.mixer.wq.weight -> blocks.2.mixer.wq.weight"):
-            "slope -0.29 se 0.002 against +0.00",
-        ("width", "delta", "blocks.2.mixer.wk.weight -> blocks.2.mixer.wk.weight"):
-            "slope -0.29 se 0.002 against +0.00",
-        ("width", "delta", "blocks.2.mixer.wv.weight -> blocks.2.mixer.wv.weight"):
-            "slope -0.29 se 0.002 against +0.00",
-        ("width", "delta", "blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight"):
-            "slope -0.29 se 0.005 against +0.00",
-        ("width", "delta", "blocks.2.mixer.g_proj.weight -> blocks.2.mixer.g_proj.weight"):
-            "slope -0.29 se 0.002 against +0.00",
-        ("width", "delta", "blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight"):
-            "slope -0.30 se 0.002 against +0.00",
-        ("width", "delta", "blocks.2.mlp.w1.weight -> blocks.2.mlp.w1.weight"): "slope -0.29 se 0.001 against +0.00",
-        ("width", "delta", "blocks.2.mlp.w3.weight -> blocks.2.mlp.w3.weight"): "slope -0.29 se 0.001 against +0.00",
-        ("width", "delta", "blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight"):
-            "slope -0.29 se 0.000 against +0.00",
-        ("width", "delta", "blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight"):
-            "slope -0.30 se 0.002 against +0.00",
-        ("width", "delta", "blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight"):
-            "slope -0.30 se 0.003 against +0.00",
-        ("width", "delta", "blocks.3.mlp.w1.weight -> blocks.3.mlp.w1.weight"): "slope -0.29 se 0.001 against +0.00",
-        ("width", "delta", "blocks.3.mlp.w3.weight -> blocks.3.mlp.w3.weight"): "slope -0.29 se 0.001 against +0.00",
-    }),
     ("llama kda", "release conformance", _KDA_GATE, _RELEASE_TODO, {
-        ("width", "grad", "blocks.0.mixer.f_down.weight"): "slope -0.54 se 0.012 against +0.00",
-        ("width", "grad", "blocks.1.mixer.f_down.weight"): "slope -0.51 se 0.010 against +0.00",
-        ("width", "grad", "blocks.2.mixer.f_down.weight"): "slope -0.52 se 0.012 against +0.00",
-        ("width", "param", "blocks.0.mixer.f_down.weight"): "slope -0.54 se 0.012 against +0.00",
-        ("width", "param", "blocks.0.mixer.f_up.weight"): "slope -1.55 se 0.013 against -1.00",
-        ("width", "param", "blocks.1.mixer.f_down.weight"): "slope -0.52 se 0.010 against +0.00",
-        ("width", "param", "blocks.1.mixer.f_up.weight"): "slope -1.52 se 0.010 against -1.00",
-        ("width", "param", "blocks.2.mixer.f_down.weight"): "slope -0.52 se 0.012 against +0.00",
-        ("width", "param", "blocks.2.mixer.f_up.weight"): "slope -1.52 se 0.012 against -1.00",
         ("width", "delta", "blocks.0.mixer.f_up.weight"): "slope -0.32 se 0.003 against +0.00",
         ("width", "delta", "blocks.0.mixer.decay_bias"): "slope -0.29 se 0.003 against +0.00",
         ("width", "delta", "bounded_decay"): "slope -0.34 se 0.004 against +0.00",
@@ -144,52 +91,8 @@ _RELEASE = (
         ("width", "delta", "bounded_decay_2"): "slope -0.50 se 0.011 against +0.00",
         ("width", "delta", "view_13"): "slope -0.50 se 0.011 against +0.00",
     }),
-    ("llama kda", "release conformance", _HEAD, _HEAD_TODO, {
+    ("llama kda", "release conformance", _JOINT_LOGITS, _JOINT_TODO, {
         ("width", "delta", "out.weight"): "slope -0.43 se 0.006 against +0.00",
-    }),
-    ("llama kda", "release first step", _SIGN_STEP, _RELEASE_TODO, {
-        ("width", "delta", "blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight"):
-            "slope -0.31 se 0.002 against +0.00",
-        ("width", "delta", "blocks.0.mlp.w1.weight -> blocks.0.mlp.w1.weight"): "slope -0.27 se 0.003 against +0.00",
-        ("width", "delta", "blocks.0.mlp.w3.weight -> blocks.0.mlp.w3.weight"): "slope -0.27 se 0.003 against +0.00",
-        ("width", "delta", "blocks.1.mixer.wq.weight -> blocks.1.mixer.wq.weight"):
-            "slope -0.28 se 0.002 against +0.00",
-        ("width", "delta", "blocks.1.mixer.wk.weight -> blocks.1.mixer.wk.weight"):
-            "slope -0.28 se 0.003 against +0.00",
-        ("width", "delta", "blocks.1.mixer.wv.weight -> blocks.1.mixer.wv.weight"):
-            "slope -0.28 se 0.004 against +0.00",
-        ("width", "delta", "blocks.1.mixer.f_down.weight -> blocks.1.mixer.f_down.weight"):
-            "slope -0.28 se 0.004 against +0.00",
-        ("width", "delta", "blocks.1.mixer.g_proj.weight -> blocks.1.mixer.g_proj.weight"):
-            "slope -0.27 se 0.004 against +0.00",
-        ("width", "delta", "blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight"):
-            "slope -0.31 se 0.003 against +0.00",
-        ("width", "delta", "blocks.1.mlp.w1.weight -> blocks.1.mlp.w1.weight"): "slope -0.28 se 0.003 against +0.00",
-        ("width", "delta", "blocks.1.mlp.w3.weight -> blocks.1.mlp.w3.weight"): "slope -0.28 se 0.003 against +0.00",
-        ("width", "delta", "blocks.2.mixer.wq.weight -> blocks.2.mixer.wq.weight"):
-            "slope -0.29 se 0.003 against +0.00",
-        ("width", "delta", "blocks.2.mixer.wk.weight -> blocks.2.mixer.wk.weight"):
-            "slope -0.29 se 0.003 against +0.00",
-        ("width", "delta", "blocks.2.mixer.wv.weight -> blocks.2.mixer.wv.weight"):
-            "slope -0.29 se 0.003 against +0.00",
-        ("width", "delta", "blocks.2.mixer.b_proj.weight -> blocks.2.mixer.b_proj.weight"):
-            "slope -0.28 se 0.004 against +0.00",
-        ("width", "delta", "blocks.2.mixer.f_down.weight -> blocks.2.mixer.f_down.weight"):
-            "slope -0.29 se 0.006 against +0.00",
-        ("width", "delta", "blocks.2.mixer.g_proj.weight -> blocks.2.mixer.g_proj.weight"):
-            "slope -0.29 se 0.003 against +0.00",
-        ("width", "delta", "blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight"):
-            "slope -0.31 se 0.002 against +0.00",
-        ("width", "delta", "blocks.2.mlp.w1.weight -> blocks.2.mlp.w1.weight"): "slope -0.29 se 0.003 against +0.00",
-        ("width", "delta", "blocks.2.mlp.w3.weight -> blocks.2.mlp.w3.weight"): "slope -0.29 se 0.003 against +0.00",
-        ("width", "delta", "blocks.3.mixer.wq.weight -> blocks.3.mixer.wq.weight"):
-            "slope -0.29 se 0.002 against +0.00",
-        ("width", "delta", "blocks.3.mixer.wk.weight -> blocks.3.mixer.wk.weight"):
-            "slope -0.30 se 0.004 against +0.00",
-        ("width", "delta", "blocks.3.mixer.wv.weight -> blocks.3.mixer.wv.weight"):
-            "slope -0.29 se 0.005 against +0.00",
-        ("width", "delta", "blocks.3.mlp.w1.weight -> blocks.3.mlp.w1.weight"): "slope -0.30 se 0.002 against +0.00",
-        ("width", "delta", "blocks.3.mlp.w3.weight -> blocks.3.mlp.w3.weight"): "slope -0.29 se 0.002 against +0.00",
     }),
     ("deepseek_v41", "release conformance", _V41_OFFSETS, _RELEASE_TODO, {
         ("depth", "grad", "getitem_31"): "slope -0.46 se 0.027 against +0.00",

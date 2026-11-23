@@ -2760,11 +2760,12 @@ def _read_output(graph, outputs):
 
 def backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
-                   init_law: InitLaw | str = InitLaw.GAUSSIAN):
-    """`_model_and_inputs` and one `_record_pass`: (model, inputs, logits, recording, loss input)."""
+                   init_law: InitLaw | str = InitLaw.GAUSSIAN, rules: Mapping | None = None):
+    """`_model_and_inputs` and one `_record_pass`: (model, inputs, logits, recording, loss input); at a seed, the init
+    and batch `measure_first_step` draws there."""
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
-                                      init_independent_of=init_independent_of, init_law=init_law)
+                                      init_independent_of=init_independent_of, init_law=init_law, rules=rules)
     return (model, inputs, *_record_pass(graph, model, inputs, batch=batch, seq=seq, data=data))
 
 
