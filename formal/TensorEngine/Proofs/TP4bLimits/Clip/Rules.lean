@@ -45,7 +45,7 @@ theorem clipped_norm (θ : Threshold H) (l : Layer H) (r : ℝ) :
 def printedDivisor (θ r : ℝ) : ℝ := min r θ
 
 /-- Under the printed divisor, an update with norm r above the threshold θ leaves with norm r/θ > 1. -/
-theorem printed_clip_exceeds_threshold (r θ : ℝ) (hθ : 0 < θ) (hr : θ < r) :
+theorem printed_clip_exceeds_unit (r θ : ℝ) (hθ : 0 < θ) (hr : θ < r) :
     r / printedDivisor θ r > 1 := by
   rw [printedDivisor, min_eq_right hr.le, gt_iff_lt, one_lt_div hθ]
   exact hr

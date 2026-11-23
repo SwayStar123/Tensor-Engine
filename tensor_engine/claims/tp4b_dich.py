@@ -22,7 +22,7 @@ LEAN_OPENS = (
     "private silentLogit from TensorEngine.Proofs.TP4bLimits.Clip.DecayWitness",
 )
 LEAN_UNIVERSES = ("u",)
-EXTRA_THEOREMS = ("TP4bLimits.Clip.clipped_norm", "TP4bLimits.Clip.printed_clip_exceeds_threshold")
+EXTRA_THEOREMS = ("TP4bLimits.Clip.clipped_norm", "TP4bLimits.Clip.printed_clip_exceeds_unit")
 
 _NO_RULE = "No rule consumes this claim"
 _SMOOTH = ("The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate "

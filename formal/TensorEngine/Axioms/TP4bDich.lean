@@ -31,6 +31,6 @@ namespace TensorEngine
 #print axioms tp4b_clip_multiplier_limit_identity_holds
 #print axioms tp4b_silent_decay_increment_identity_holds
 #print axioms TP4bLimits.Clip.clipped_norm
-#print axioms TP4bLimits.Clip.printed_clip_exceeds_threshold
+#print axioms TP4bLimits.Clip.printed_clip_exceeds_unit
 
 end TensorEngine
