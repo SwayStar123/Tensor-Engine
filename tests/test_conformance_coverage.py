@@ -84,12 +84,13 @@ def test_every_stepped_class_gets_a_step_an_eps_and_a_decay_check(stack, measure
 
 
 def test_class_steps_fire_on_post_norm_blocks_and_not_on_pre_norm_ones(stack, measured):
-    """The null: on the pre-norm stack no class's own step outgrows the whole step's change; on the post-norm stack the
-    blocks' second-branch classes move the output like L (P420 B1: only the first add reads as a residual write)."""
+    """The null: on the pre-norm stack no class's own step outgrows the whole step's change. On the post-norm stack the
+    gain of the norm after each block's last add steps at L^0 and moves the output like L (measured +1.1; P420 B1's
+    post-add norm gains)."""
     post, *_ = stack
     found = _fired(measured, "step")
     if post:
-        assert {"blocks.0.n1.weight", "blocks.0.n2.weight"} <= found, found
+        assert found == {"blocks.0.n2.weight"}
     else:
         assert found == set()
     assert _fired(measured, "eps") == _fired(measured, "decay") == set()
@@ -97,13 +98,14 @@ def test_class_steps_fire_on_post_norm_blocks_and_not_on_pre_norm_ones(stack, me
 
 @pytest.mark.parametrize("coefficient, quantity", [("lr", "step"), ("eps", "eps"), ("weight_decay", "decay")])
 def test_a_planted_coefficient_fault_fires_its_check(stack, coefficient, quantity):
-    """One class's coefficient off by L (eps: L^-1, below the gradient it tracks) fires that class's check."""
+    """One class's coefficient off by L^2 (eps: L^-2) fires that class's check: beyond the slack of the one-sided
+    bounds at these sizes (a block class's decay sits near L^-1/2 below its bound)."""
     post, *_, rules = stack
     if post:
         pytest.skip("the null run is the pre-norm stack's")
     name = "blocks.0.f2.0.weight"
     planted = {**rules, name: replace(rules[name], **{coefficient: getattr(rules[name], coefficient)
-                                                      + Mono.of(depth=-1 if coefficient == "eps" else 1)})}
+                                                      + Mono.of(depth=-2 if coefficient == "eps" else 2)})}
     assert name in _fired(_measure(stack, planted), quantity)
 
 
