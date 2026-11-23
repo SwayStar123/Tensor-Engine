@@ -172,20 +172,23 @@ def test_the_limit_runs_decoupled_decay_on_a_curved_group_as_the_executed_step()
     assert abs(run) > band + error, (run, band, predicted, error)
 
 
-READOUT_K = 64      # classes against at most 8 step rows: K - 1 - D stays far from 0
+READOUT_K = 256     # classes against at most 8 step rows: the dropped in-span share D / (K - 1 - D) stays ~3%
 READOUT_PROBE = {"betas": DEFAULT_BETAS, "batch": 2, "seq_len": 4, "data": DataLaw.zipf(READOUT_K)}
+READOUT_STD = {"W_out": 0.08}      # v n = 0.1: the init logits small enough for L_perp's quadratic expansion
 
 
 def test_the_readouts_own_decay_adds_its_finite_k_terms_and_nothing_at_leading_order():
     """The readout's init logits vanish in the limit, so its decay leaves fdot (and r0^T fddot) unchanged; its rows
     outside the step residuals' span scale by 1 - c k, adding L_perp = P (1 - c k)^2 q with q = ||z||^2 / n = 1 behind
     the eps-free norm and P = (K - 1 - D) v n / (2K) (`KAPPA_LIMIT_READOUT`): per replica a moves by 2 k P and b by
-    2 k^2 P exactly (to rounding), D its step batch's distinct targets; under SGD's integrated targets (no D) it
-    refuses."""
+    2 k^2 P exactly (to rounding), D its step batch's distinct targets. The executed change in a, paired on the same
+    seeds at the model's own shape, lies within the limit's paired bound plus Z of its standard error, and outside it
+    without the term (b's is not compared: the stated cross term with the step's finite-K gradient delta dominates it).
+    Under SGD's integrated targets (no D) it refuses."""
     base = {**MLP_BASE, "out": READOUT_K}
-    model = _model(mlp(), ADAM, base)
+    model = _model(mlp(), ADAM, base, base_std=READOUT_STD)
     k = _decay(model, "W_out", STRONG)
-    plain, decayed = (_first_step(first_steps(model, ADAM, **READOUT_PROBE, weight_decay=wd, replicas=4,
+    plain, decayed = (_first_step(first_steps(model, ADAM, **READOUT_PROBE, weight_decay=wd, replicas=12,
                                               groups={"W_out"})["W_out"]) for wd in (0.0, STRONG))
     distinct = []
     for seed in plain.seeds:
@@ -198,10 +201,16 @@ def test_the_readouts_own_decay_adds_its_finite_k_terms_and_nothing_at_leading_o
     expected = torch.zeros_like(plain.replicas)
     expected[:, 0::2] = 2 * k * perp[:, None]
     expected[:, 1::2] = 2 * k * k * perp[:, None]
-    assert bool((expected[:, 0] > 0).all()), expected
-    torch.testing.assert_close(decayed.replicas - plain.replicas, expected, rtol=1e-9, atol=1e-12)
-    sgd = first_steps(_model(mlp(), SGD, base), SGD, **READOUT_PROBE, weight_decay=STRONG, replicas=2, virtual=4,
-                      groups={"W_out"})["W_out"]
+    moved = decayed.replicas - plain.replicas
+    torch.testing.assert_close(moved, expected, rtol=1e-9, atol=1e-12)
+    predicted, _, error = kappa._bounded(moved, 0, kappa._quantile(len(moved)), max(plain.reach, decayed.reach))
+    runs = [executed(model, ADAM, "W_out", **READOUT_PROBE, weight_decay=wd, seeds=range(256)) for wd in (0.0, STRONG)]
+    change = runs[1].seeded[:, 0] - runs[0].seeded[:, 0]
+    run, band = change.mean().item(), Z * kappa._se(change)
+    assert abs(run - predicted) <= band + error, (run, band, predicted, error)
+    assert abs(run) > band + error, (run, band, predicted, error)
+    sgd = first_steps(_model(mlp(), SGD, base, base_std=READOUT_STD), SGD, **READOUT_PROBE, weight_decay=STRONG,
+                      replicas=2, virtual=4, groups={"W_out"})["W_out"]
     assert isinstance(sgd, Undetermined) and "integrated targets" in sgd.reason, sgd
 
 

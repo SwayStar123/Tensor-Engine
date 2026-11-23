@@ -725,9 +725,12 @@ KAPPA_LIMIT_READOUT = Stated(
     "- 1 - D) of a gain's b_perp, findings 2026-11-19), the readout step's finite-n excess, which closes with width, "
     "and the executed step's own finite-K gradient delta = (K - 1 - D) v / K J^T z0 (J = dz / dtheta; even in the "
     "readout, so absent from the limit's step, whose a it leaves unbiased): it moves E[a] and E[b] at second order in "
-    "delta against the gradient's entries (SGD: eta E ||delta||^2 in E[a]). Where a group moves ||z|| at v ||z||^2 = "
-    "Theta(1) (a final gain under a module's default readout init) that is not small and kappa is not certified "
-    "(kappaexact §2: the gain's frozen kappa 1.70 against the executed 1.22 at v n = 1/3). Not derived.")
+    "delta against the gradient's entries (SGD: eta E ||delta||^2 in E[a]). Under the readout's own decay that delta's "
+    "cross term with the decaying init logits enters b at first order in delta and is not in the rule either (Adam, K = "
+    "64, k = 1: at v n = 0.1 the executed b moves 0.89 against the rule's 0.09, at v n = 1 5.7 against 0.88; a's term "
+    "holds to its in-span share). Where a group moves ||z|| at v ||z||^2 = Theta(1) (a final gain under a module's "
+    "default readout init) that is not small and kappa is not certified (kappaexact §2: the gain's frozen kappa 1.70 "
+    "against the executed 1.22 at v n = 1/3). Not derived.")
 
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",
