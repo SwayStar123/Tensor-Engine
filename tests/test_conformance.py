@@ -584,7 +584,7 @@ def test_measurement_rederives_the_route_exposure():
     assert {exposures[name].constant for name in members} == {Fraction(k, n)} != {declared}
     for op in measured_graph.ops:
         if op.param is not None and op.param.name in members:
-            (top,) = (c for c in of(op).base_counts(op, measured_graph) if c.input == "top")
+            (top,) = (c for c in of(op).base_counts(op, measured_graph, Assumptions()) if c.input == "top")
             assert top.base == k
 
 

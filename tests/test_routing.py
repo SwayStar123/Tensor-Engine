@@ -72,7 +72,7 @@ from tensor_engine import claims, crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
 from experiments import route_flips
 from experiments.release.coord import fit_passes, law_fit, low_side, row_law, slope_check
-from tensor_engine.primitives.linear import read_fans, router_source_counts
+from tensor_engine.primitives.linear import read_fans, source_reading
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
@@ -335,7 +335,7 @@ def test_a_support_declared_without_a_route_states_its_spread():
     # no route recorded its exposure: the selected count's base stays unknown
     op = y.producer
     assert op.attrs.get("exposure_constant") is None
-    (top,) = (c for c in of(op).base_counts(op, g) if c.input == "top")
+    (top,) = (c for c in of(op).base_counts(op, g, Assumptions()) if c.input == "top")
     assert top.base is None
 
 
@@ -617,7 +617,8 @@ def test_mono_top_requires_and_uses_an_exact_reference_size():
     data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes={})
     assert data["parameters"]["W"]["exposure"]["constant"] == {"numerator": 1, "denominator": 4}
     route = derivation.graph.tensors["routed"].producer
-    assert [(c.input, c.base) for c in of(route).base_counts(route, derivation.graph)][0] == ("top", 2)
+    counts = of(route).base_counts(route, derivation.graph, derivation.assumptions)
+    assert [(c.input, c.base) for c in counts][0] == ("top", 2)
     for optimizer in (ADAM, SGD):
         (centering,) = [r for r in derive_for(graph(2), optimizer).rises if r.stated is SELECTED_MEAN_CENTERING]
         assert centering.factor(lambda x: 1.0, 1) == pytest.approx(0.5 ** 0.5), optimizer
@@ -3598,96 +3599,148 @@ def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
 
 # ----- declared router sources (`Assumptions.router_sources`, claims.ROUTER_SOURCE_ACTION) --------------------------
 
-# the declared count against the rows N and n N / k: fixed below the rows (the single-source cap), growing with the
-# width alone (the overlap along it), with n N (the floor), and diffuse inputs (the floor, no count)
-SOURCE_REGIMES = {"cap": RouterSources(Mono(), 2), "overlap": RouterSources(Mono.of(width="1/2"), 64),
-                  "floor": RouterSources(Mono.of(width=1, experts=1, granularity=1), 4096),
+# the declared count V against the rows' R = N (1 - 1 / k) = 2 at `MOE_BASE` and n N / k: at most R (the single-source
+# cap), fixed above it (the overlap), growing with n N (the floor), and diffuse inputs (the floor, no count)
+SOURCE_REGIMES = {"cap": RouterSources(Mono(), 2), "overlap": RouterSources(Mono(), 64),
+                  "floor": RouterSources(Mono.of(width=1, experts=1), 4096),
                   "diffuse": RouterSources(coherent=False)}
 ROUTER_STEPS = {"muon": MUON, "rms_matched": MOONLIGHT}       # plain and RMS-matched (`UnitRMS` by shape) polar steps
 SOURCED_BASE = {"d_model": 64}      # with `MOE_BASE`'s N = 4, k = 2
 
 
 def _sourced(regime: str | None) -> Assumptions:
-    return Assumptions(router_sources=() if regime is None else (("routed", SOURCE_REGIMES[regime]),))
+    return Assumptions(router_sources=None if regime is None else (("routed", SOURCE_REGIMES[regime]),))
+
+
+def _sourced_block(held: bool, base: dict | None = None) -> Graph:
+    """The MoE block; ``held``: its router's input frozen (no input change for the grown router to act on)."""
+    graph = moe_block()
+    if held:
+        graph.freeze("embed", "ln")
+    return graph if base is None else with_base_counts(graph, base, 16)
 
 
 @cache
-def _sourced_rules(step: str, regime: str | None, based: bool = False):
-    graph = with_base_counts(moe_block(), SOURCED_BASE, 16) if based else moe_block()
-    d = derive_for(graph, ROUTER_STEPS[step], _sourced(regime))
+def _sourced_rules(step: str, regime: str | None, held: bool = True, based: bool = False):
+    d = derive_for(_sourced_block(held, SOURCED_BASE if based else None), ROUTER_STEPS[step], _sourced(regime))
     return d, parameterize(d, ROUTER_STEPS[step])
 
 
 def _selected_gain(d):
     """The gain over a unit flat gain that W_router's update reads on its selected rows: the claim's terms at the counts
-    its rule reads (`router_source_counts`; none declared: `SELECTED_RMS`' bound)."""
+    its rule reads (`source_reading`; none declared: `SELECTED_RMS`' bound)."""
     op = _op_of(d.graph, "W_router")
     members, top = op.attrs["support_over"].size, op.attrs["support"]
-    counts = {count.input: count.size for count in router_source_counts(op, d.assumptions)}
-    if not counts:
+    reading = source_reading(op, d.assumptions)
+    if reading is None:
         return mono_max(SELECTED_RMS.exponent(x=Mono(), total=members, active=top))
+    counts = {count.input: count.size for count in reading.counts}
     claim = ROUTER_SOURCE_ACTION if "sources" in counts else ROUTER_SOURCE_ACTION.restricted((0,))
     return mono_max(claim.exponent(x=Mono(), fan_in=read_fans(op)[0], members=members, top=top, **counts))
 
 
+@pytest.mark.parametrize("held", [True, False], ids=["held-input", "trained-input"])
 @pytest.mark.parametrize("step", sorted(ROUTER_STEPS))
-def test_sources_declared_below_the_rows_keep_the_selected_rows_reading(step):
-    """V <= N on every ray: the claim's source term is `SELECTED_RMS`' bound and its floor is below it, so every rule
-    is the undeclared one."""
-    (d, declared), (plain, undeclared) = _sourced_rules(step, "cap"), _sourced_rules(step, None)
+def test_sources_declared_under_the_rows_keep_the_selected_rows_reading(step, held):
+    """V <= N (1 - 1 / k) at the base: the sources are the occupied term, the claim's source term is `SELECTED_RMS`'
+    bound and its floor is below it, so every rule is the undeclared one."""
+    (d, declared), (plain, undeclared) = _sourced_rules(step, "cap", held), _sourced_rules(step, None, held)
     assert _selected_gain(d) == _selected_gain(plain)
     assert d.delta == plain.delta and d.issues == plain.issues
     for name, rule in undeclared.items():
         assert (declared[name].lr, declared[name].init_std, declared[name].weight_decay) == (
             rule.lr, rule.init_std, rule.weight_decay), name
-    assert DECLARED_ROUTER_SOURCES in d.stated and POLAR_ROUTER_ROWS not in d.stated
+    # (the grown router on a trained input's change keeps the bound's premise)
+    assert DECLARED_ROUTER_SOURCES in d.stated and (POLAR_ROUTER_ROWS in d.stated) == (not held)
     assert POLAR_ROUTER_ROWS in plain.stated and DECLARED_ROUTER_SOURCES not in plain.stated
 
 
 @pytest.mark.parametrize("regime", ["overlap", "floor", "diffuse"])
 @pytest.mark.parametrize("step", sorted(ROUTER_STEPS))
-def test_a_declared_regime_moves_the_router_lr_by_the_claims_gain(step, regime):
-    """The router's own step stays Theta(1) (`ROUTER_MAXIMALITY`), so its lr times the selected-row gain it reads is
-    the undeclared one's: the lr rises by the claim's gain below `SELECTED_RMS`' bound, whatever the step's size
-    reads (the RMS-matched one comes from the same lr chain); eps is not re-derived."""
+def test_a_declared_regime_moves_the_router_lr_by_the_gain_its_rule_reads(step, regime):
+    """With the router's input held, its own step stays Theta(1) (`ROUTER_MAXIMALITY`): the lr moves by exactly the
+    gain its rule reads below `SELECTED_RMS`' bound, whatever the step's size reads (the RMS-matched one comes from the
+    same lr chain); eps is not re-derived. A consistency of the lr chain with the rule: the executed slopes below are
+    the check of the rule itself."""
     (d, declared), (plain, undeclared) = _sourced_rules(step, regime), _sourced_rules(step, None)
     gain, bound = _selected_gain(d), _selected_gain(plain)
-    assert gain.le(bound) and gain != bound
+    assert gain != bound
     assert declared["W_router"].lr + gain == undeclared["W_router"].lr + bound
     assert declared["W_router"].weight_decay + declared["W_router"].lr == (
         undeclared["W_router"].weight_decay + undeclared["W_router"].lr)
     assert str(declared["W_router"].eps) == str(undeclared["W_router"].eps)
+    assert d.issues == [] and DECLARED_ROUTER_SOURCES in d.stated and POLAR_ROUTER_ROWS not in d.stated
+
+
+@pytest.mark.parametrize("regime", sorted(SOURCE_REGIMES))
+@pytest.mark.parametrize("step", sorted(ROUTER_STEPS))
+def test_a_trained_router_input_keeps_the_lr_within_the_bound(step, regime):
+    """The grown router acts on its input's change at the selected-rows bound (a change is no draw of the declared
+    sources), so where that input trains no declaration lifts the lr above the undeclared one."""
+    (d, declared), (_, undeclared) = _sourced_rules(step, regime, held=False), _sourced_rules(step, None, held=False)
+    assert declared["W_router"].lr.le(undeclared["W_router"].lr)
     assert not any(isinstance(i, NotDerived) for i in d.issues)
 
 
-def _source_crossovers(d, kind: str, holds: str = "above") -> dict[str, crossover.Crossover]:
-    found = [c for c in d.crossovers["delta", "W_router"] if (c.kind, c.holds) == (kind, holds)
-             and c.claim in (ROUTER_SOURCE_ACTION.name, DECLARED_ROUTER_SOURCES.name)]
-    assert len({c.axis for c in found}) == len(found)
-    return {c.axis: c for c in found}
+RAY_RATES = [dict(zip(("width", "experts", "granularity"), rates)) for rates in itertools.product(range(3), repeat=3)
+             if any(rates)]
 
 
-def test_declared_sources_report_their_regime_crossovers():
-    """At n = 64, N = 4, k = 2: a fixed V = 1024 sits on the floor at the base and meets the source term along the
-    width at n N / k = V (a sum of squares whose constant is not derived) and the rows along the experts at
-    N (1 - 1 / k) = V; sources growing with the rows hold only until the rows reach the fan-in."""
+@pytest.mark.parametrize("regime", ["cap", "overlap", "floor"])
+@pytest.mark.parametrize("step", sorted(ROUTER_STEPS))
+def test_a_coherent_lr_exceeds_the_bounds_only_on_covered_or_flagged_rays(step, regime):
+    """Where a coherent declaration's lr grows faster than the undeclared one's on a ray, the occupied rank stays
+    within the fan-in on it (the law is derived there), or the ray is a joint one along which an emitted "below"
+    crossover with nothing derived past it grows: never on a single-axis ray. The floor has both kinds of ray."""
+    (d, declared), (_, undeclared) = _sourced_rules(step, regime), _sourced_rules(step, None)
+    reading = source_reading(_op_of(d.graph, "W_router"), d.assumptions)
+    occupied, fan_in = reading.counts[0].size, reading.fan_in.size
+    flagged = {c.axis for c in d.crossovers["delta", "W_router"]
+               if c.claim == DECLARED_ROUTER_SOURCES.name and c.dropped is None}
+    above = [ray for ray in RAY_RATES if declared["W_router"].lr.at(ray) > undeclared["W_router"].lr.at(ray)]
+    uncovered = [ray for ray in above if occupied.at(ray) > fan_in.at(ray)]
+    for ray in uncovered:
+        assert sum(map(bool, ray.values())) > 1 and any(ray[axis] for axis in flagged), ray
+    covered = [ray for ray in above if ray not in uncovered]
+    assert (bool(covered), bool(uncovered)) == ((True, True) if regime == "floor" else (False, False))
+
+
+def _source_crossovers(d, kind: str, holds: str) -> dict[str, list[crossover.Crossover]]:
+    found: dict[str, list] = {}
+    for c in d.crossovers["delta", "W_router"]:
+        if (c.kind, c.holds) == (kind, holds) and c.claim in (ROUTER_SOURCE_ACTION.name, DECLARED_ROUTER_SOURCES.name):
+            found.setdefault(c.axis, []).append(c)
+    return found
+
+
+def test_declared_sources_report_where_their_regime_ends():
+    """At n = 64, N = 4, k = 2 (R = 2) with V = 1024 fixed: the base sits on the floor of the rows' regime and meets
+    the source term along the width at n N / k = V (a sum of squares whose constant is not derived); along the experts
+    the rows reach the fan-in at R = n, past which nothing is derived, and the sources at R = V, past which the
+    sources' law holds; along the granularity k grows, so the rows count whole (the earlier end). Diffuse inputs report
+    the counted rank's switch at N = n."""
     n, (members, top) = SOURCED_BASE["d_model"], (MOE_BASE["experts"], MOE_BASE["topk"])
-    graph = with_base_counts(moe_block(), SOURCED_BASE, 16)
+    held = members * (1 - 1 / top)
+    graph = _sourced_block(True, SOURCED_BASE)
     fixed = derive_for(graph, MUON, Assumptions(router_sources=(("routed", RouterSources(Mono(), 1024)),)))
-    summed = _source_crossovers(fixed, "identity")["width"]
+    (summed,) = _source_crossovers(fixed, "identity", "above")["width"]
     assert summed.constant is None and summed.power == 2 and summed.under == (DECLARED_ROUTER_SOURCES,)
     assert summed.crossover == pytest.approx(1024 * top / (members * n))
-    rows = _source_crossovers(fixed, "alternatives")
-    assert rows["experts"].crossover == pytest.approx(1024 / (members * (1 - 1 / top)))
-    assert rows["experts"].constant == 1 - 1 / top and rows["experts"].conservative
-    assert not _source_crossovers(fixed, "alternatives", "below")
-    growing, _ = _sourced_rules("muon", "floor", based=True)
-    aspect = _source_crossovers(growing, "alternatives", "below")
-    assert set(aspect) == {"experts", "granularity"}
-    assert all(c.crossover == pytest.approx(n / members) for c in aspect.values())
-    exported = export_rules(growing, _sourced_rules("muon", "floor", based=True)[1], optimizer=MUON,
-                            base_sizes={"width": 64, "experts": 1, "granularity": 1})
-    assert load_rules(exported).crossovers["delta", "W_router"] == growing.crossovers["delta", "W_router"]
+    below = _source_crossovers(fixed, "alternatives", "below")
+    assert set(below) == {"experts", "granularity"}
+    for axis, rows, exact in (("experts", held, True), ("granularity", members, False)):
+        aspect, sources = sorted(below[axis], key=lambda c: c.dropped is not None)
+        assert (aspect.dropped, sources.dropped, aspect.conservative, sources.conservative) == (None, 0, exact, exact)
+        assert aspect.crossover == pytest.approx(n / rows) and sources.crossover == pytest.approx(1024 / rows)
+        assert "not derived past it" in str(aspect) and aspect.max_ratio() == aspect.crossover
+    assert not _source_crossovers(fixed, "alternatives", "above")
+    rules_ = parameterize(fixed, MUON)
+    exported = export_rules(fixed, rules_, optimizer=MUON, base_sizes={"width": 64, "experts": 1, "granularity": 1})
+    assert load_rules(exported).crossovers["delta", "W_router"] == fixed.crossovers["delta", "W_router"]
+    diffuse = derive_for(graph, MUON, _sourced("diffuse"))
+    switch = _source_crossovers(diffuse, "alternatives", "above")
+    assert {axis: [c.crossover for c in found] for axis, found in switch.items()} == {
+        "experts": [n / members], "granularity": [n / members], "width": [members / n]}
 
 
 def test_router_sources_are_validated_against_the_graph():
@@ -3710,8 +3763,8 @@ UNREAD = "its declared router sources are not read"
 
 def test_sources_declared_for_a_router_that_cannot_read_them_change_nothing():
     """A sign step (Adam) has no flat update; a router whose scores have a dense reader stays refused; sources
-    occupying more directions than the fan-in at the base build (N = 4 rows, n = 2) are outside the law. Each keeps
-    its undeclared rules and says so."""
+    occupying more directions than the fan-in at the base build (R = 2, n = 1) are outside the law; under a rank cap
+    the smaller of sources and rows at the base is unknown. Each keeps its undeclared rules and says so."""
     def rows(d, optimizer):
         return {name: (rule.lr, rule.init_std) for name, rule in parameterize(d, optimizer).items()}
     declared = _sourced("floor")
@@ -3724,14 +3777,16 @@ def test_sources_declared_for_a_router_that_cannot_read_them_change_nothing():
     assert [i.params for i in dense.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
         ("router",)]
     assert [i for i in dense.issues if UNREAD in i] and DECLARED_ROUTER_SOURCES not in dense.stated
-    tall = with_base_counts(moe_block(), {"d_model": 2}, 16)
-    outside = derive_for(tall, MUON, declared)
-    assert [i for i in outside.issues if UNREAD in i and "more than its fan-in 2" in i]
-    assert rows(outside, MUON) == rows(derive_for(tall, MUON), MUON)
-    assert POLAR_ROUTER_ROWS in outside.stated and DECLARED_ROUTER_SOURCES not in outside.stated
+    capped = Chain(Orthogonal(rank=Mono.of(width="1/2")), "muon_capped")
+    for graph, optimizer, why in ((_sourced_block(True, {"d_model": 1}), MUON, "more than its fan-in 1"),
+                                  (_sourced_block(True), capped, "rank cap's base value is")):
+        outside = derive_for(graph, optimizer, declared)
+        assert [i for i in outside.issues if UNREAD in i and why in i], (why, outside.issues)
+        assert rows(outside, optimizer) == rows(derive_for(graph, optimizer), optimizer)
+        assert POLAR_ROUTER_ROWS in outside.stated and DECLARED_ROUTER_SOURCES not in outside.stated
 
 
-def _selected_step(transform, n: int, sources: int | None, seed: int, members=64, top=2, tokens=2048,
+def _selected_step(transform, n: int, members: int, sources: int | None, seed: int, top=2, tokens=2048,
                    fresh=2048) -> float:
     """The RMS over fresh tokens' selected logits of one `EngineOptimizer` step (lr 1, no decay) of a router alone
     through the shipped score map and normalised top-k route (loss sum_t g_t y_t over ``tokens`` positions, fixed scalar
@@ -3746,11 +3801,10 @@ def _selected_step(transform, n: int, sources: int | None, seed: int, members=64
     start, values = weight.detach().clone(), draw(members, 1)
     if sources is None:
         x, adjoint, held_out = draw(tokens, n), draw(tokens), draw(fresh, n)
-    else:
-        means, marks = draw(sources, n), draw(sources)
-        types = torch.randint(0, sources, (tokens,), generator=gen)
-        x, adjoint = means[types], marks[types]
-        held_out = means[torch.randint(0, sources, (fresh,), generator=gen)]
+    else:       # only the drawn types' means are made
+        drawn, types = torch.unique(torch.randint(0, sources, (tokens + fresh,), generator=gen), return_inverse=True)
+        means, marks = draw(len(drawn), n), draw(len(drawn))
+        x, adjoint, held_out = means[types[:tokens]], marks[types[:tokens]], means[types[tokens:]]
     routed = torch_ops.route(sqrt_softplus(x @ weight.T), values.expand(tokens, members, 1), top, normalize=True)
     (adjoint * routed.squeeze(-1)).sum().backward()
     EngineOptimizer([{"params": [weight], "lr": 1.0, "betas": (0.9, 0.99), "eps": NEWTON_SCHULZ_EPS,
@@ -3759,29 +3813,43 @@ def _selected_step(transform, n: int, sources: int | None, seed: int, members=64
     return (held_out @ (weight.detach() - start).T).gather(1, selected).pow(2).mean().sqrt().item()
 
 
-# over 5 seeds the slopes spread by 0.03 and sit within 0.07 of the rules', 0.5 apart between the regimes
-SELECTED_STEP_WIDTHS, SELECTED_STEP_TOL = (64, 128, 256, 512), 0.1
-# the fixtures of two declared regimes: 16 types (under the 64 rows' 32 directions) and i.i.d. inputs
-SELECTED_STEP_SOURCES = {"cap": 16, "diffuse": None}
+# The fixtures of the declared regimes along an axis: (regime, axis) -> (the axis's sizes, the step's arguments at a
+# size, the regime whose rule must miss it). Sources against R = N (1 - 1 / k) and n N / k (k = 2): the cap 16 <= 32;
+# the overlap 8 < 64 < 8 n along width and 4 E <= 32 < 256 < 1024 E along experts; the floor 512 n > 32 n.
+SELECTED_STEPS = {
+    ("cap", "width"): ((64, 128, 256, 512), lambda n: dict(n=n, members=64, sources=16), "diffuse"),
+    ("diffuse", "width"): ((64, 128, 256, 512), lambda n: dict(n=n, members=64, sources=None), "cap"),
+    ("floor", "width"): ((64, 128, 256, 512), lambda n: dict(n=n, members=64, sources=512 * n), "cap"),
+    ("overlap", "width"): ((128, 256, 512, 1024), lambda n: dict(n=n, members=16, sources=64), "floor"),
+    ("overlap", "experts"): ((8, 16, 32, 64), lambda e: dict(n=1024, members=e, sources=256, tokens=4096), "cap"),
+}
+# over 5 seeds every fixture's slope sits within 0.061 of its rule's (the overlap along experts, whose floor still
+# shows at E = 8) with a spread of at most 0.05, and the i.i.d. and capped nulls along experts within [-0.063, 0.028];
+# the rules told apart differ by 0.5
+SELECTED_STEP_TOL = 0.1
 
 
 @cache
-def _selected_step_slope(step: str, regime: str, seed: int) -> float:
+def _selected_step_slope(step: str, regime: str, axis: str, seed: int) -> float:
     graph = moe_block()
     transform = ROUTER_STEPS[step].transform_for(graph.params["W_router"], param_geometry(graph)["W_router"])
-    steps = [_selected_step(transform, n, SELECTED_STEP_SOURCES[regime], seed) for n in SELECTED_STEP_WIDTHS]
-    return float(np.polyfit(np.log(SELECTED_STEP_WIDTHS), np.log(steps), 1)[0])
+    sizes, arguments, _ = SELECTED_STEPS[regime, axis]
+    steps = [_selected_step(transform, seed=seed, **arguments(size)) for size in sizes]
+    return float(np.polyfit(np.log(sizes), np.log(steps), 1)[0])
 
 
 @pytest.mark.parametrize("seed", range(3))
-@pytest.mark.parametrize("regime", sorted(SELECTED_STEP_SOURCES))
+@pytest.mark.parametrize("regime,axis", sorted(SELECTED_STEPS))
 @pytest.mark.parametrize("step", sorted(ROUTER_STEPS))
-def test_the_executed_selected_step_follows_its_declared_regime_along_width(step, regime, seed):
-    """Per unit lr the fresh tokens' selected logits move as 1 / lr of the regime's derived router rule (its own step
-    Theta(1)), and not as the other regime's: the two declarations are told apart on each seed."""
-    measured = _selected_step_slope(step, regime, seed)
-    predicted = {r: -float(_sourced_rules(step, r)[1]["W_router"].lr.get("width")) for r in SELECTED_STEP_SOURCES}
-    (other,) = set(predicted) - {regime}
+def test_the_executed_selected_step_follows_its_declared_regime(step, regime, axis, seed):
+    """Per unit lr the fresh tokens' selected logits move as 1 / lr of the regime's derived router rule (its input
+    held, its own step Theta(1)), and not as the rule of another regime: told apart on each seed. The RMS-matched step
+    is not run along experts: its shape factor reads min(n, N) at its asymptote N > n there, at any declaration."""
+    if (step, axis) == ("rms_matched", "experts"):
+        pytest.skip("the shape factor's min(fan-in, rows) is read past N = n along experts alone")
+    measured = _selected_step_slope(step, regime, axis, seed)
+    other = SELECTED_STEPS[regime, axis][2]
+    predicted = {r: -float(_sourced_rules(step, r)[1]["W_router"].lr.get(axis)) for r in (regime, other)}
     assert abs(measured - predicted[regime]) <= SELECTED_STEP_TOL, (measured, predicted)
     assert abs(measured - predicted[other]) > SELECTED_STEP_TOL, (measured, predicted)
 

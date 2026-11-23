@@ -10,7 +10,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
-from tensor_engine import Mono, derive_for, parameterize, primitives, rules
+from tensor_engine import Assumptions, Mono, derive_for, parameterize, primitives, rules
 from tensor_engine.errors import DerivationError
 from tensor_engine.claims import FLAT_UPDATE_ACTION
 from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SELECTION, ExactRank, Structure
@@ -644,7 +644,7 @@ def test_a_routed_members_base_counts_agree_with_the_rank_readings_share(base_us
     counts = {}
     for op in graph.ops:
         if op.output.name in ("up", "gate"):
-            counts[op.output.name] = {c.input: c for c in primitives.of(op).base_counts(op, graph)}
+            counts[op.output.name] = {c.input: c for c in primitives.of(op).base_counts(op, graph, Assumptions())}
     cap, positions = counts["up"]["cap"], counts["up"]["positions"]
     assert (cap.size, cap.base) == (reading.size, reading.base) and cap.base < base_uses
     assert (positions.size, positions.base) == (geometry["up"].uses, geometry["up"].base_uses)
