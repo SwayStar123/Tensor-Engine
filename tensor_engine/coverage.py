@@ -3,17 +3,18 @@
 A coefficient of parameter P is read by the checks of the quantities it sets (`READS`): on each use's output (the
 forward size its init and multiplier set, the change its lr sets) or on P itself (its gradient, its own step's and its
 decay's effect on the loss inputs, its eps against the measured gradient). A cell no check reads says why: a refused
-axis, a quantity no node observes, or the reason the measurement recorded (`ModuleConformance.unchecked`).
+axis, a quantity no node observes, or the reason the measurement recorded (`ModuleConformance.unchecked`); a cell read
+only by one-sided checks is bounded, not passed (`verification.Outcome`).
 """
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
-from enum import Enum
 
 from .parameterization import PRODUCT_COEFFICIENTS
 from .sde import Undetermined
+from .verification import Outcome
 from .validate import ERROR_RATE, SMALL_SIZES, Check, ModuleConformance, _structural_zeros, n_tests, param_uses
 
 # coefficient -> the quantities it sets: on a use's output (forward, delta) or on the parameter (the rest)
@@ -22,39 +23,38 @@ READS = {"init_std": ("forward",), "multiplier": ("forward", "param"), "lr": ("d
 ON_USES = frozenset({"forward", "delta"})
 
 
-class Status(Enum):
-    FAILED = "failed"               # a check reading it fails beyond its calibrated band
-    UNDETERMINED = "undetermined"   # its coefficient, or a check reading it, has no exponent over the range
-    UNDERPOWERED = "underpowered"   # no failure, but a check's noise would hide a deviation the allowance admits
-    PASSED = "passed"
-    REFUSED = "refused"             # conformance refused the module along this axis
-    UNCHECKED = "unchecked"         # no check reads it on this model
-
-
 @dataclass(frozen=True)
 class Cell:
-    status: Status
-    reason: str = ""                # why unchecked, refused or undetermined
+    status: Outcome
+    reason: str = ""                # why unchecked, refused or undetermined, and what of it no check measures
     checks: tuple[str, ...] = ()    # the checks reading it (`Check.__str__`)
 
 
-def _status(check: Check, level: float) -> Status:
+def _outcome(check: Check, level: float) -> Outcome:
     if check.undetermined is not None:
-        return Status.UNDETERMINED
+        return Outcome.UNDETERMINED
     if check.failure(SMALL_SIZES, level) is not None:
-        return Status.FAILED
-    return Status.UNDERPOWERED if check.seeds_needed(SMALL_SIZES, level) is not None else Status.PASSED
+        return Outcome.FAILED
+    if check.seeds_needed(SMALL_SIZES, level) is not None:
+        return Outcome.UNDERPOWERED
+    return Outcome.BOUNDED if check.side is not None else Outcome.PASSED
 
 
 def _cell(keys, by_key: Mapping, level: float, why: Mapping) -> Cell:
+    """The worst outcome of the checks reading it (passed if any passing one is two-sided, else bounded); the keys no
+    check measures are named with why."""
     found = [by_key[k] for k in keys if k in by_key]
+    missing = [k for k in keys if k not in by_key]
+    unmeasured = "; ".join(dict.fromkeys(why.get(k, f"no check measures {k[0]}") for k in missing))
     if not found:
-        reasons = dict.fromkeys(why[k] for k in keys if k in why)
-        return Cell(Status.UNCHECKED, "; ".join(reasons) or f"no check measures {', '.join(sorted({q for q, _ in keys}))}")
-    statuses = {_status(c, level) for c in found}
-    worst = min(statuses, key=list(Status).index)
-    reason = "; ".join(c.undetermined for c in found if c.undetermined) if worst is Status.UNDETERMINED else ""
-    return Cell(worst, reason, tuple(map(str, found)))
+        return Cell(Outcome.UNCHECKED, unmeasured)
+    outcomes = {_outcome(c, level) for c in found}
+    worst = min(outcomes, key=list(Outcome).index)
+    if worst is Outcome.BOUNDED and Outcome.PASSED in outcomes:
+        worst = Outcome.PASSED
+    reasons = [c.undetermined for c in found if c.undetermined] if worst is Outcome.UNDETERMINED else []
+    reasons += [f"unmeasured {', '.join(f'{q} {n}' for q, n in missing)}: {unmeasured}"] if missing else []
+    return Cell(worst, "; ".join(reasons), tuple(map(str, found)))
 
 
 def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes, refused: str = "") \
@@ -82,14 +82,14 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
             out[name][coefficient] = cells = {}
             for axis in axes:
                 if isinstance(value, Undetermined):
-                    cells[axis] = Cell(Status.UNDETERMINED, "the theory leaves the coefficient open")
+                    cells[axis] = Cell(Outcome.UNDETERMINED, "the theory leaves the coefficient open")
                 elif result is None or axis not in result:
-                    cells[axis] = Cell(Status.REFUSED, refused)
+                    cells[axis] = Cell(Outcome.REFUSED, refused)
                 else:
                     checks = result[axis]
                     level = ERROR_RATE / max(n_tests(checks), 1)
-                    why = {**structural, **{(u.quantity, u.name): u.reason for u in result.unobservable if u.axis == axis},
-                           **result.unchecked.get(axis, {})}
+                    hidden = {(u.quantity, u.name): u.reason for u in result.unobservable if u.axis == axis}
+                    why = {**structural, **hidden, **result.unchecked.get(axis, {})}
                     cells[axis] = _cell(keys, {(c.quantity, c.name): c for c in checks}, level, why)
     return out
 

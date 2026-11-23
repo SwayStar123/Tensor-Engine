@@ -827,9 +827,8 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
 
     monkeypatch.setattr(HeldSelection, "mask", spy)
     module_conformance(TopKAttention, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
-    # per ratio: the canonical graph's record, probe, step, each class's own step and decay (`_class_changes`), after
-    passes = len(draws) // 3
-    assert len(draws) == 3 * passes and passes == 4 + 2 * 6         # six stepped classes, each with a decay
+    passes = len(draws) // 3        # per ratio: probe, step, each class's own step and decay (`_class_changes`), after
+    assert len(draws) == 3 * passes and passes == 3 + 2 * 6         # six stepped classes, each with a decay
     moved = False
     for probe, *held in (draws[i:i + passes] for i in range(0, len(draws), passes)):
         assert all((later[0] == probe[0]).all() for later in held)

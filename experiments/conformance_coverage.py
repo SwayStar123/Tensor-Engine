@@ -20,7 +20,7 @@ from typing import Callable
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, trace, validate
-from tensor_engine.coverage import Status, counts, coverage
+from tensor_engine.coverage import counts, coverage
 from tensor_engine.model_zoo import torch_models as zoo
 
 DEPTH_RATIOS = (2, 4, 8)
@@ -85,7 +85,8 @@ def _blind(folder: Path) -> Case:
 
 
 def blind_cases(root: Path) -> list[Case]:
-    return [_blind(p) for p in sorted(root.iterdir()) if (p / "engine_case.py").is_file() and (p / "model.py").is_file()]
+    return [_blind(p) for p in sorted(root.iterdir())
+            if (p / "engine_case.py").is_file() and (p / "model.py").is_file()]
 
 
 def run(case: Case, seeds: int) -> dict:

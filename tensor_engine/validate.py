@@ -921,9 +921,10 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
 
 # A parameter gradient's seeds hold mean squares (its point is the RMS of their mean); every other quantity's an RMS.
 _POWER = {"param": 2}
+SLOPE_ROUNDING = 1e-9      # below it, two slopes computed from exact exponents are equal
 CLASS_QUANTITIES = ("step", "decay")    # a parameter class's own step's, and its decay's, change of the loss inputs
-# Base weight decay of the decay probe (`_class_changes`): lr wd is the base lr, so the decay's change stays linear in it
-# (its slope does not depend on the value, which is not tuned).
+# Base weight decay of the decay probe (`_class_changes`): lr wd is the base lr, so the decay's change stays linear in
+# it (its slope does not depend on the value, which is not tuned).
 DECAY_PROBE = 1.0
 
 
@@ -1081,8 +1082,9 @@ def engine_slope(m, axis, ratios) -> float:
 
 class _ModuleRecorder(torch.fx.Interpreter):
     """Execute the user's canonical FX graph (`frontend.canonical_graph`), retaining every node's floating value
-    (``values``) and other tensor (``ids``). Nodes at ``reference_positions`` execute their reference path (forward and backward; `fused_reference`), checked equal
-    to the fused op in float64 at each pass, and their intermediates are retained under ``(node, role)``.
+    (``values``) and other tensor (``ids``). Nodes at ``reference_positions`` execute their reference path (forward and
+    backward; `fused_reference`), checked equal to the fused op in float64 at each pass, and their intermediates are
+    retained under ``(node, role)``.
     ``keep_values``: every node's value stays in ``env`` (`rerun`)."""
 
     def __init__(self, graph, stacks, reference_positions=frozenset(), keep_values=False):
@@ -1349,16 +1351,14 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
             values[axis] = round(values[axis])
             acc: dict[tuple[str, str], list[float]] = {}
             for seed in range(first_seed, first_seed + seeds):
+                torch.manual_seed(seed)
+                scale = {**fixed_scale, **values}
+                model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale, device,
+                                             init_law, seq_len)
+                traced.hold_modes(model.eval())
+                graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]    # its record runs: unheld
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
-                    torch.manual_seed(seed)
-                    scale = {**fixed_scale, **values}
-                    model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
-                                                 device, init_law, seq_len)
-                    traced.hold_modes(model.eval())
-                    # its canonical graph, recorded once (an eval-mode pass, the first of the held selections)
-                    graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]
-                    held.rewind()
                     recorder = _ModuleRecorder(graph, traced.stack_outside, reference_positions)
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
@@ -1479,9 +1479,10 @@ def _class_changes(model, traced, d: Derivation, rules, groups, decayed, loss_va
 
 
 def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, gradient_scale) -> tuple[list, dict]:
-    """Each stepped parameter's eps against the gradient this pass measured (its "param" check): ``optimizer``'s eps
-    (`calculus.Optimizer.eps`) read at the measured stored gradient, which it tracks; an eps sized below the first
-    step's gradient (`ParamResult.eps_gradient`) is only bounded by it. Then the eps left unchecked, with why."""
+    """Each stepped parameter's emitted eps against ``optimizer``'s eps law (`calculus.Optimizer.eps`) read at the
+    gradient this pass measured (its "param" check): a wrong emitted eps or gradient fires it, the law itself is not
+    executed. An eps sized below the first step's gradient (`ParamResult.eps_gradient`) is only bounded by it. Then
+    the eps left unchecked, with why."""
     out, skipped = [], {}
     for c in checks:
         rule = rules.get(c.name)
@@ -1499,12 +1500,12 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, grad
             shifted = replace(r, eps_gradient=r.grad + Mono.from_dict({axis: shift}))
             return engine_slope(optimizer.eps(shifted, rule.multiplier), axis, ratios)
         tracking, rate = at(0), at(1) - at(0)
-        if abs(rate) < 1e-12:
+        if abs(rate) < SLOPE_ROUNDING:
             skipped["eps", c.name] = "its eps does not track the gradient"
             continue
         engine = engine_slope(rule.eps, axis, ratios)
         bound = (Bound(LOWER, f"eps sized at {r.eps_gradient}, below the first step's gradient {r.grad}")
-                 if r.eps_gradient not in (None, r.grad) and engine < tracking - 1e-9 else None)
+                 if r.eps_gradient not in (None, r.grad) and engine < tracking - SLOPE_ROUNDING else None)
         out.append(Check("eps", c.name, engine, tracking + rate * c.error, abs(rate) * c.se, c.seeds, bound,
                          stated=c.stated))
     return out, skipped
@@ -1569,10 +1570,10 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     for axis in axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
-        data, executed, unchecked = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
-                                         base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds,
-                                         first_seed=first_seed, steps=steps, device=device, stack_sizes=stack_sizes,
-                                         init_law=init_law, seq_len=seq_len)
+        data, executed, unchecked = _module_measure(
+            build, example, traced, derivation, rules, optimizer, axis, executed_ratios, base_lr=base_lr,
+            base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,
+            stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len)
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],

@@ -1305,9 +1305,10 @@ def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[s
                                 "parameter sharing must be the same in every build")
 
 
-def canonical_graph(model: nn.Module, inputs: tuple, *, use_export: bool = False) -> tuple[fx.GraphModule, dict[str, Any]]:
-    """The FX graph of ``model`` on ``inputs`` with every value-identical rewrite the trace applies, and its node values.
-    The trace and the module measurements execute this one graph."""
+def canonical_graph(model: nn.Module, inputs: tuple, *,
+                    use_export: bool = False) -> tuple[fx.GraphModule, dict[str, Any]]:
+    """The FX graph of ``model`` on ``inputs`` with every value-identical rewrite the trace applies, and its node
+    values. The trace and the module measurements execute this one graph."""
     gm = _symbolic_trace(model, inputs, use_export=use_export)
     _refold_convolutions(gm, model)
     canonical_addmm(gm)
