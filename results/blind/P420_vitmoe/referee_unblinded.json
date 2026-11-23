@@ -142,6 +142,42 @@
    "engine": "-1/2",
    "blind": "0",
    "winner": "convention"
+  },
+  {
+   "id": "blocks.*.moe.router.weight|eps|experts",
+   "verdict": "A",
+   "correct": "-1/2",
+   "confidence": "medium",
+   "measured": "-0.463 +- 0.033 (t=1000, N=4..512); -0.45 to -0.48 at t=1..100; large-batch check -0.50 +- 0.04",
+   "why": "Only the two selected router rows get gradient per token (the renormalised top-2 gate cancels the full-softmax normaliser), so each row is active on a ~1/N fraction of steps with an N-independent gradient, giving sqrt(v) ~ N^-1/2. The -1 member needs many coherently adding slots per expert, which fails at fixed batch and was not seen even with 2560 slots; exponent 0 is defensible only for a first-activation, fixed-step reading.",
+   "engine": "-1/2",
+   "blind": "-1",
+   "winner": "engine",
+   "round": 2
+  },
+  {
+   "id": "blocks.*.moe.up|eps|experts",
+   "verdict": "A",
+   "correct": "-1/2",
+   "confidence": "medium",
+   "measured": "-0.543 +- 0.020 (t=1000, N=4..512); -0.50 to -0.53 at t=1..100; large-batch check -0.58 +- 0.03",
+   "why": "An expert's slice gets an N-independent gradient (measured active-row slope about 0) on a ~1/N fraction of steps, so the second-moment RMS scales as N^-1/2. The measured slope is about 2 se from -1/2 and more than 20 se from -1, and B's own family lists -1/2 as the steady-state member.",
+   "engine": "-1/2",
+   "blind": "-1",
+   "winner": "engine",
+   "round": 2
+  },
+  {
+   "id": "blocks.*.moe.down|eps|experts",
+   "verdict": "A",
+   "correct": "-1/2",
+   "confidence": "medium",
+   "measured": "-0.553 +- 0.019 (t=1000, N=4..512); -0.49 to -0.53 at t=1..100; large-batch check -0.62 +- 0.03",
+   "why": "Same sparse-activation mechanism as moe.up: N-independent per-slot gradient, activation frequency ~1/N, so sqrt(v) ~ N^-1/2. The measured slope is about 3 se from -1/2 and more than 20 se from -1 at every step count and in the large-batch check.",
+   "engine": "-1/2",
+   "blind": "-1",
+   "winner": "engine",
+   "round": 2
   }
  ]
 }
