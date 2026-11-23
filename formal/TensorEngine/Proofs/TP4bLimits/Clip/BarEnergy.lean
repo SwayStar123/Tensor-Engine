@@ -26,6 +26,20 @@ def trainedRow (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H 
   if back then (n : ℝ) * sensitivity φ ξ W l.val i.2 j
   else φ (preact φ ξ W l.val i.2 j)
 
+/-- Looking up an earlier state of a snoc history agrees with stopping at that step. -/
+private lemma history_lookup (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (decay : ℝ) (ν : Divisor H d) {n : ℕ} (z : Draw H d n)
+    (t : ℕ) (s : Fin (t+1)) :
+    history p φ ξ R decay ν z t s = trained p φ ξ R decay ν s.val z := by
+  induction t with
+  | zero =>
+    have he : s = Fin.last 0 := Fin.ext (by have := s.isLt; simp only [Fin.val_last]; omega)
+    subst s
+    rfl
+  | succ t ih =>
+    refine Fin.lastCases rfl (fun u => ?_) s
+    simpa only [history, Fin.snoc_castSucc, Fin.val_castSucc] using ih u
+
 /-- Register addresses for the whole trained history in one finite execution. -/
 private theorem trained_row_registers (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) (γ : Gains H) (T : ℕ) :
@@ -33,13 +47,21 @@ private theorem trained_row_registers (φ : ℝ → ℝ) (ξ : Fin B → Fin d �
       (addr : Fin (H+1) → Bool → Site T B → Fin (K+K)),
       ∀ n, 0 < n → ∀ (z : Draw H d n) j l b i,
         P.rows K 0 z j (addr l b i) = trainedRow φ ξ R ρ γ l b n z j i := by
-  -- Induct over time, retaining input weights and n times the readout as row registers.
-  -- The action of a hidden weight on v is ρ^t W₀v minus the sum over s < t of
-  -- η γ_s ρ^(t-1-s) times the row average of Q_s(history_ij) v_j.
-  -- Each bar action uses one averaged row for the entire source history and the
-  -- current operand. Swap anchor and averaged row for a transpose. Broadcast each
-  -- logit by Avg before forming the error registers for the next update.
-  sorry
+  obtain ⟨P, K, addr, _, h⟩ := mu_history_registers (p := 0) (m := 0) φ ξ R hs ρ T
+    (fun _ => γ) (fun s _ l => Blocks.PLx.const (γ s l)) Fin.elim0
+    (fun _ _ => 0) (by
+      intro k x y hx hy
+      exact Blocks.PLx.const 0)
+  refine ⟨P, K, fun l b i => addr (if b then .adjoint i.1 l i.2 else .feature i.1 l i.2), ?_⟩
+  intro n hn z j l b i
+  have hslot := (h n hn 0 z j).1
+  cases b with
+  | false =>
+    simpa only [muSlotValue, history_lookup, trainedRow, Bool.false_eq_true, ite_false] using
+      hslot (.feature i.1 l i.2)
+  | true =>
+    simpa only [muSlotValue, history_lookup, trainedRow, ite_true] using
+      hslot (.adjoint i.1 l i.2)
 
 /-- The ket row of a primitive prefix is a coordinatewise PL Gaussian image. -/
 private lemma ketRow_regular (P : PrimitiveProgram H (d+1) 0) (K : ℕ) :
@@ -94,20 +116,6 @@ def barLaw (m : Fin (H+1) → Bool → Measure (SiteValues T B)) (ξ : Fin B →
     let x := m ⟨l.val-1, by omega⟩ false
     (g.prod x).map (fun z i => z.1 i * z.2 i)
   else m (Fin.last H) false
-
-/-- Looking up an earlier state of a snoc history agrees with stopping at that step. -/
-private lemma history_lookup (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
-    (R : Routine H B) (decay : ℝ) (ν : Divisor H d) {n : ℕ} (z : Draw H d n)
-    (t : ℕ) (s : Fin (t+1)) :
-    history p φ ξ R decay ν z t s = trained p φ ξ R decay ν s.val z := by
-  induction t with
-  | zero =>
-    have he : s = Fin.last 0 := Fin.ext (by have := s.isLt; simp only [Fin.val_last]; omega)
-    subst s
-    rfl
-  | succ t ih =>
-    refine Fin.lastCases rfl (fun u => ?_) s
-    simpa only [history, Fin.snoc_castSucc, Fin.val_castSucc] using ih u
 
 /-- Factor a scaled physical Jacobian into row histories at the same time and datum. -/
 private def edgeField {n : ℕ} (row : Fin (H+1) → Bool → Fin n → SiteValues T B)
