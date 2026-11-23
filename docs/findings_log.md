@@ -27,11 +27,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   family's D power, which the assertion sets aside).
 - **Experiment** (`experiments/eps_duration.py`, shipped `param_groups` + `EngineOptimizer`, eps binding (rho ~ 1), 5
   seeds, registered before the run in `experiments/eps_duration_preregistration.md`; one linear toy, one group).
-  - Fixed loss (the premise the factor needs under eps-matches-gradient): sqrt(v_hat) moves -0.001 +- 0.002 (B x1)
-    and +0.003 +- 0.001 (B x4; the sign unexplained) octaves per D doubling under either rule, against the 1/2
-    required, and -0.501 +- 0.001 per B doubling. The toy's label noise dominates its gradient, so this confirms
-    the a-priori D^0 (no bias from the EMA or the clocks); it says nothing about a second moment that drifts in
-    training.
+  - Fixed loss (what D^1/2 needs to keep eps / sqrt(v) under the engine's convention): sqrt(v_hat) moves
+    -0.001 +- 0.002 (B x1) and +0.003 +- 0.001 (B x4; the sign unexplained) octaves per D doubling under either
+    rule, against the 1/2 required, and -0.501 +- 0.002 per B doubling. The toy's label noise dominates its
+    gradient, so sqrt(v) is state-independent there: this shows no bias from the EMA or the clocks, and says
+    nothing about a second moment that drifts in training.
   - Fixed loss (outcome, descriptive): at the D^-1/2 lr the paper's eps has the lower loss (log ratio -0.31 +- 0.02
     at D x16); with lr retuned per rule and cell (0.5-octave grid, interior optima) the engine's has
     (+0.16 +- 0.01), so the growing eps is more than an lr cut here.
