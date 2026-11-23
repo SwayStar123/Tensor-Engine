@@ -79,7 +79,7 @@ from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
-from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
+from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul, narrows_as_slices,
                           out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
@@ -1026,7 +1026,7 @@ class Traced:
             if len(values) > 1 and stack_member(self.stack_outside, name) is not None:
                 if members is None:
                     try:
-                        members = _concrete_stack_members(self, _symbolic_trace(model))
+                        members = _concrete_stack_members(self, _fx_trace(model))
                     except FX_TRACE_ERRORS as error:
                         raise FrontendError(f"{name}: its layer's unit op constant needs the blocks' order, but the "
                                             f"model does not FX-trace without inputs: {error}") from error
@@ -1972,7 +1972,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
         try:
             graph = _unregistered(tracer.trace(m))
             if _fingerprint([get() for get, _ in generators]) == _fingerprint(states):
-                return stacks_as_cat(fx.GraphModule(m, graph))
+                return narrows_as_slices(stacks_as_cat(fx.GraphModule(m, graph)))
             symbolic_error = "the forward drew random numbers in Python, which the graph would fix"
         except FX_TRACE_ERRORS as error:
             symbolic_error = error
@@ -2029,7 +2029,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                 else:
                     setattr(m, target, value)
                 node.target = target
-        return stacks_as_cat(fx.GraphModule(m, exported.graph))
+        return narrows_as_slices(stacks_as_cat(fx.GraphModule(m, exported.graph)))
     except Exception as reconstruction_error:
         raise FrontendError(f"torch.export graph reconstruction failed: {reconstruction_error}") \
             from reconstruction_error
@@ -2784,7 +2784,7 @@ def _validate_stack_connections(base, deeper, outside):
                             if name not in others] for prefix, others in outside.items()}
         try:
             leaves = tuple(path for paths in members.values() for path in paths)
-            graph = _symbolic_trace(copy.deepcopy(model), leaf_modules=leaves).graph
+            graph = _fx_trace(copy.deepcopy(model), leaf_modules=leaves).graph
         except Exception as exc:
             raise FrontendError(f"stacks {sorted(outside)!r}: cannot validate sequential connections: {exc}") from exc
         for prefix in sorted(outside):
@@ -2817,7 +2817,7 @@ def _block_graph(module: nn.Module) -> tuple[tuple, tuple]:
     parameter, buffer and submodule bound by its first-use position (shared parameters share one); and the attribute
     paths at those positions. Equal signatures mean the same computation whatever the attribute names."""
     try:
-        gm = _symbolic_trace(module)
+        gm = _fx_trace(module)
     except Exception as exc:
         raise FrontendError(f"block {type(module).__name__}: cannot compare executed graph: {exc}") from exc
     indices = {node: k for k, node in enumerate(gm.graph.nodes)}
@@ -7049,9 +7049,10 @@ class _Builder:
                     raise FrontendError(f"{n.name}: concatenated physical axis {dim} has no runtime source and "
                                         f"differs between builds {sizes}")
                 extents.append(extent if extent is not None else sizes[0])
-            lineage = ("add", *extents)
+            lineage = canonical_extent(("add", *extents))     # literal extents fold: a fixed axis
             axes[dim] = Axis(x.axes[dim].role,
-                             runtime_position=lineage if x.axes[dim].role == "pos" else None,
+                             runtime_position=lineage if x.axes[dim].role == "pos" and isinstance(lineage, tuple)
+                             else None,
                              source_extent=lineage)
             execution_axis = dim if x.physical_axes is not None or dim <= 1 else None
             tensor = self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions",

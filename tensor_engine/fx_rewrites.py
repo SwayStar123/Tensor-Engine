@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import operator
+import string
 from typing import Any, Callable, Mapping
 
 import torch
@@ -60,6 +61,46 @@ def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
         gm.graph.erase_node(node)
         joined._rename(name)
     if stacks:
+        gm.recompile()
+    return gm
+
+
+def explicit_equation(equation: str, ranks: list[int]) -> str:
+    """``equation`` for operands of ``ranks`` with each ellipsis spelt as fresh labels (right-aligned, as torch
+    broadcasts them) and an implicit output written out (ellipsis labels, then the labels used once, sorted)."""
+    equation = equation.replace(" ", "")
+    inputs, arrow, output = equation.partition("->")
+    terms = inputs.split(",")
+    named = lambda term: len(term.replace("...", ""))  # noqa: E731
+    width = max((rank - named(term) for term, rank in zip(terms, ranks) if "..." in term), default=0)
+    fresh = "".join([c for c in string.ascii_letters if c not in equation][:width])
+    terms = [term.replace("...", fresh[width - (rank - named(term)):]) for term, rank in zip(terms, ranks)]
+    labels = "".join(terms)
+    output = output.replace("...", fresh) if arrow else fresh + "".join(
+        sorted(c for c in set(labels) if c not in fresh and labels.count(c) == 1))
+    return f"{','.join(terms)}->{output}"
+
+
+def narrows_as_slices(gm: fx.GraphModule) -> fx.GraphModule:
+    """Rewrite ``torch.narrow(x, dim, start, length)`` to its definition, the slice ``x[..., start:start + length]``
+    along ``dim``."""
+    narrows = [node for node in gm.graph.nodes if node.target is torch.narrow
+               or node.op == "call_method" and node.target == "narrow"]
+    for node in narrows:
+        x, dim, start, length = (node_argument(node, key, k) for k, key in enumerate(("input", "dim", "start",
+                                                                                         "length")))
+        if not isinstance(dim, int):
+            raise FrontendError(f"{node.name}: torch.narrow needs a literal dim")
+        with gm.graph.inserting_before(node):
+            stop = start + length if isinstance(start, int) and isinstance(length, int) else \
+                gm.graph.call_function(operator.add, (start, length))
+            index = (*[slice(None)] * dim, slice(start, stop)) if dim >= 0 else \
+                (Ellipsis, slice(start, stop), *[slice(None)] * (-dim - 1))
+            sliced = gm.graph.call_function(operator.getitem, (x, index))
+        sliced.meta = dict(node.meta)
+        node.replace_all_uses_with(sliced)
+        gm.graph.erase_node(node)
+    if narrows:
         gm.recompile()
     return gm
 
@@ -136,6 +177,12 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
             continue
         if node.kwargs or not isinstance(node.args[0], str):
             raise FrontendError(f"{node.name}: einsum needs a literal equation and no keyword arguments")
+        if "." in node.args[0] or "->" not in node.args[0]:
+            if inputs and any(shape(operand) is None for operand in operands_of(node)):
+                _fake_shapes(gm, inputs)
+            if all(shape(operand) is not None for operand in operands_of(node)):
+                node.args = (explicit_equation(node.args[0], [len(shape(op)) for op in operands_of(node)]),
+                             *node.args[1:])
         plan = einsum_plan(node.name, node.args[0], len(operands_of(node)))
         if plan is not None:
             plans[node] = plan
