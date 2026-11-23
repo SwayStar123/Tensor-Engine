@@ -230,6 +230,7 @@ theorem storedWeightStep_eq_scalarInputStep {n : ℕ} (p : AbcParam 1) (φ φ' d
   simp only [storedWeightStep, scalarInputStep, outAfter, hi, hs]
   rfl
 
+/-- A shared SGD shift leaves the stored-weight step's logit unchanged for every draw [TP4:664]. -/
 theorem storedWeightStep_shift {n : ℕ} (p : AbcParam 1) (θ : ℝ) (φ φ' dloss : ℝ → ℝ)
     (η : ℝ) (E : Fin n → Fin 2 → ℝ) (ξ ξ' : Fin 1 → ℝ) :
     storedWeightStep (p.shift θ) φ φ' dloss η E ξ ξ' = storedWeightStep p φ φ' dloss η E ξ ξ' := by

@@ -5,7 +5,9 @@ from fractions import Fraction
 
 from tensor_engine import SGD, Mono, derive_for
 from tensor_engine.assumptions import BroadcastMean
-from tensor_engine.claims import AREAS, AXIOMS_DIR, GENERATED_DIR, axioms_lean, generated_lean, tp4_class, tp4_class_cert
+from tensor_engine.claims import (
+    AREAS, AXIOMS_DIR, GENERATED_DIR, axioms_lean, generated_lean, tp4_class, tp4_class_cert,
+)
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parameterization import MultiplierFree, UnitInit, parameterize
 from tensor_engine.provenance import broadcast_parameter_means
@@ -36,15 +38,16 @@ def _lean_exp(token):
     return Mono.of(width=Fraction(re.fullmatch(r"\(width \(?([^()]+)\)?\)", token).group(1)))
 
 
-def _lean_mlp2_ops(rules_dir):
-    """`Rules.Mlp2.ops` as (kind, fn, name, input, fan_in, fan_out, output size), read through its helper defs."""
-    source = (rules_dir / "Examples.lean").read_text(encoding="utf-8")
-    body = source.split("namespace Mlp2", 1)[1].split("end Mlp2", 1)[0]
-    default_fan_in = re.search(r"paramFanIn : Exp := (\S+)", (rules_dir / "Op.lean").read_text(encoding="utf-8"))
+def _lean_mlp2_ops(examples, op_source):
+    """`Rules.Mlp2.ops` as op tuples (see `_engine_ops`), read through its helper defs."""
+    body = examples.split("namespace Mlp2", 1)[1].split("end Mlp2", 1)[0]
+    default_fan_in = re.search(r"paramFanIn : Exp := (\S+)", op_source)
     helpers = {}
-    for name, binders, op in re.findall(r"def (\w+) (\(name : String\).*?) : GOp :=\s*\{ op := \{(.*?)\}", body, re.S):
+    pattern = r"def (\w+) (\(name : String\).*?) : GOp :=\s*\{ op := \{(.*?)\}.*?ctx := \{(.*?)\}"
+    for name, binders, op, ctx in re.findall(pattern, body, re.S):
         params = re.findall(r"\w+", " ".join(re.findall(r"\(([^:]+):", binders)))
-        fields = dict(re.findall(r"(\w+) := (\"[^\"]*\"|[^,]+?)(?:,|$)", " ".join(op.split())))
+        text = " ".join(op.split()) + ", " + " ".join(ctx.split())
+        fields = dict(re.findall(r"(\w+) := (\"[^\"]*\"|\[[^\]]*\]|[^,]+?)(?:,|$)", text))
         helpers[name] = params, fields
     ops = re.search(r"def ops : List GOp :=\s*\[(.*?)\]\s*$", body, re.S).group(1)
     result = []
@@ -56,18 +59,49 @@ def _lean_mlp2_ops(rules_dir):
         value = {field: env.get(arg, arg).strip('"') for field, arg in fields.items()}
         fans = ((_lean_exp(value.get("paramFanIn", default_fan_in.group(1))), _lean_exp(value["paramFanOut"]))
                 if "paramName" in value else (None, None))
+        tokens = re.findall(r"[^\[\],\s]+(?: [^\[\],\s]+)*", value["inputSizes"])
+        sizes = [_lean_exp(env.get(token, token)) for token in tokens]
+        optional = {field: None if value.get(field, "none") == "none" else _lean_exp(value[field].removeprefix("some "))
+                    for field in ("positions", "factor")}
         result.append((value["kind"], value["fn"], value["outputName"], int(env["i"]), *fans,
-                       _lean_exp(value["outputSize"])))
+                       _lean_exp(value["outputSize"]), sizes, optional["positions"], optional["factor"]))
     return result
+
+
+def _engine_ops(graph):
+    tensors = [graph.ops[0].inputs[0].name] + [op.output.name for op in graph.ops]
+    return [(op.kind, op.attrs.get("fn", "-"), op.output.name, tensors.index(op.inputs[0].name),
+             op.param and op.param.fan_in, op.param and op.param.fan_out, op.output.size,
+             [t.size for t in op.inputs], op.attrs.get("positions"), op.factor if op.has_factor else None)
+            for op in graph.ops]
+
+
+def _lean_read_abc(source):
+    """`MlpSgd.readAbc` as a function (grad, mu, sigma, c) -> (a, b, c), evaluated from its Lean text."""
+    match = re.search(r"def readAbc .*?:=\s*let a := fun j => (.*?)\n\s*⟨a, fun j => (.*?), c⟩", source, re.S)
+    assert match
+    names = (("grad x j", "g"), ("mu x j", "m"), ("sigma x j", "s"), ("a j", "a"))
+
+    def translate(expr):
+        for lean, py in names:
+            expr = expr.replace(lean, py)
+        return expr
+
+    a_expr, b_expr = translate(match.group(1)), translate(match.group(2))
+
+    def decode(g, m, s, c):
+        env = {"__builtins__": {}, "g": g, "m": m, "s": s, "c": c}
+        env["a"] = eval(a_expr, env)
+        return env["a"], eval(b_expr, env), c
+    return decode
 
 
 def test_mlp_sgd_certificate_matches_engine():
     graph = mlp()
-    tensors = [graph.ops[0].inputs[0].name] + [op.output.name for op in graph.ops]
-    assert _lean_mlp2_ops(GENERATED_DIR.parent / "Rules") == [
-        (op.kind, op.attrs.get("fn", "-"), op.output.name, tensors.index(op.inputs[0].name),
-         op.param and op.param.fan_in, op.param and op.param.fan_out, op.output.size)
-        for op in graph.ops]
+    rules_dir = GENERATED_DIR.parent / "Rules"
+    examples = (rules_dir / "Examples.lean").read_text(encoding="utf-8")
+    op_source = (rules_dir / "Op.lean").read_text(encoding="utf-8")
+    assert _lean_mlp2_ops(examples, op_source) == _engine_ops(graph)
     derivation = derive_for(graph, SGD)
     resolved = resolve_assumptions(graph, derivation.assumptions)
     lean_file = GENERATED_DIR.parent / "Proofs/TP4Class/MlpSgdCertificate.lean"
@@ -96,12 +130,23 @@ def test_mlp_sgd_certificate_matches_engine():
     matrices = {name: result for name, result in derivation.params.items() if result.param.is_matrix}
     assert sorted(lean_gradients) == sorted((name, result.grad.get("width")) for name, result in matrices.items())
 
-    # readAbc decodes a = -α, b = -init, c = -lr through this renderer (zero and nonzero width multipliers).
+    # readAbc decodes a = -α, b = -init, c = -lr from (grad, mu, sigma): the engine's rules must satisfy it.
+    decode = _lean_read_abc((GENERATED_DIR.parent / "Proofs/TP4Class/MlpSgd.lean").read_text(encoding="utf-8"))
     for gauge in (MultiplierFree(), UnitInit()):
         rules = parameterize(derivation, SGD, gauge)
         for name, exponent in lean_gradients:
             result, rule = matrices[name], rules[name]
-            alpha = gauge.multiplier(result)
-            assert (rule.multiplier, rule.init_std, rule.lr) == (
-                alpha, result.sigma - alpha, result.mu - Mono.of(width=exponent) - 2 * alpha
-            )
+            a, b, c = decode(Fraction(exponent), result.mu.get("width"), result.sigma.get("width"),
+                             -rule.lr.get("width"))
+            assert (a, b) == (-rule.multiplier.get("width"), -rule.init_std.get("width")), (gauge, name)
+
+
+def test_lean_graph_comparison_detects_each_field():
+    rules_dir = GENERATED_DIR.parent / "Rules"
+    examples = (rules_dir / "Examples.lean").read_text(encoding="utf-8")
+    op_source = (rules_dir / "Op.lean").read_text(encoding="utf-8")
+    expected = _engine_ops(mlp())
+    for old, new in (("inputSizes := [fi]", "inputSizes := [fo]"), ("positions := some Exp.one", "positions := none"),
+                     ("factor := some Exp.one", "factor := none")):
+        assert old in examples
+        assert _lean_mlp2_ops(examples.replace(old, new, 1), op_source) != expected, old

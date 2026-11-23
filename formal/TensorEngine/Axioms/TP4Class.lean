@@ -13,6 +13,7 @@ namespace TensorEngine
 #print axioms tp4_standard_positive_rate_identity_holds
 #print axioms tp4_standard_one_layer_table_identity_holds
 #print axioms tp4_single_layer_shift_counterexample_identity_holds
+#print axioms tp4_stored_weight_shift_identity_holds
 #print axioms tp4_quotient_chart_identity_holds
 #print axioms tp4_stable_polyhedron_identity_holds
 #print axioms tp4_nontrivial_facets_unbounded_identity_holds

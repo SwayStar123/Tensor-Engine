@@ -61,6 +61,12 @@ def tp4_single_layer_shift_counterexample_identity : Prop :=
     storedWeightStep z Ops.tanhAct (Ops.tanhVjp 1) (fun _ => 1) 1 E (fun _ => 1) (fun _ => 1)
   p.FullyMaximal ∧ ¬ q.LogitStable ∧ 0 < (Limits.weightLaw 2 2) {E | f₁ p E ≠ f₁ q E}
 
+/-- For the scalar-input, one-hidden-layer MLP with stored weights initialized from fixed draws at n^-b and updated by one SGD step at rate n^-c, a shared SGD shift of the abc-parametrization leaves the stored-weight step's logit unchanged for every width, activation, loss derivative, base rate, draw and pair of inputs. This is the executed form of the shared shift of stmt:SGDsymmetry [TP4:664].
+    Used by: No rule consumes this claim. -/
+def tp4_stored_weight_shift_identity : Prop :=
+  ∀ {n : ℕ} (p : AbcParam 1) (θ : ℝ) (φ φ' dloss : ℝ → ℝ) (η : ℝ) (E : Fin n → Fin 2 → ℝ) (ξ ξ' : Fin 1 → ℝ),
+    storedWeightStep (p.shift θ) φ φ' dloss η E ξ ξ' = storedWeightStep p φ φ' dloss η E ξ ξ'
+
 /-- At every positive hidden depth L, two pseudostable real abc-parametrizations have the same coordinates (s,y,d) iff they differ by a shared SGD shift, and every point of poly L has a pseudostable preimage. Here s = a_out+b_out, y = 2a_out+c and d_i = 2a_i+c−1+1_{i=1}. The polyhedron imposes s ≥ 1/2, y ≥ 1, and s+d_i ≥ 0, y+d_i ≥ 0, 2s+d_i ≥ 1 for every hidden i [MP:49–75, TP4:2502–2505].
     Used by: No rule consumes this claim. -/
 def tp4_quotient_chart_identity : Prop :=
@@ -68,13 +74,13 @@ def tp4_quotient_chart_identity : Prop :=
     (∀ p q : AbcParam L, p.Pseudostable → q.Pseudostable → (coords p = coords q ↔ SameOrbit p q)) ∧
     (∀ x ∈ poly L, ∃ p : AbcParam L, p.Pseudostable ∧ coords p = x)
 
-/-- For every positive hidden depth L, the quotient polyhedron poly L is convex, has full affine span (so the faces spanning hyperplanes in tp4_update_facet_span and tp4_init_facet_span are facets) and is unbounded [TP4:2502–2506,2510].
+/-- For every positive hidden depth L, the quotient polyhedron poly L is unbounded [TP4:2506–2508]. Convexity and full affine span are implicit in TP4's "polyhedron" and "facets" [TP4:2502–2503,2510] (TP4 states neither); full span makes the faces of tp4_update_facet_span and tp4_init_facet_span facets.
     Used by: No rule consumes this claim. -/
 def tp4_stable_polyhedron_identity : Prop :=
   ∀ {L : ℕ} [hL : NeZero L],
     Convex ℝ (poly L) ∧ affineSpan ℝ (poly L) = ⊤ ∧ ¬ Bornology.IsBounded (poly L)
 
-/-- For every positive hidden depth L, the readout update facet and each hidden-indexed readout initialization facet of poly L are unbounded [TP4:2510–2511].
+/-- For every positive hidden depth L, the readout update facet and each hidden-indexed readout initialization facet of poly L are unbounded. A corollary not stated in TP4, which says only that its two nontrivial facets are unbounded "for the same reason" as the polyhedron [TP4:2506–2508,2510–2511].
     Used by: No rule consumes this claim. -/
 def tp4_nontrivial_facets_unbounded_identity : Prop :=
   ∀ {L : ℕ} [hL : NeZero L],

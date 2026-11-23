@@ -106,17 +106,6 @@ theorem sameOrbit_iff_costs (p q : AbcParam L) :
     · change q.c = p.c - 2 * ((p.c - q.c) / 2)
       linarith only
 
-theorem shift_add (p : AbcParam L) (s t : ℝ) : (p.shift s).shift t = p.shift (s + t) := by
-  apply AbcParam.ext
-  · funext j
-    change (p.a j + s) + t = p.a j + (s + t)
-    exact add_assoc _ _ _
-  · funext j
-    change (p.b j - s) - t = p.b j - (s + t)
-    linarith only
-  · change (p.c - 2 * s) - 2 * t = p.c - 2 * (s + t)
-    linarith only
-
 theorem shift_zero (p : AbcParam L) : p.shift 0 = p := by
   ext <;> simp [shift]
 

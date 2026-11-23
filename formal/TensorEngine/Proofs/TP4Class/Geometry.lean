@@ -525,24 +525,6 @@ theorem uniform_slice :
         (q ∈ poly 1 ∧ q.2.1 = 1)
       rw [lift_mem q]
 
-/-- The uniform-body test of prop:uniformupdate cuts out the constant hidden-coordinate slice [TP4:2520, 2554]. -/
-theorem uniformBody_iff_constant (p : AbcParam L) :
-    p.UniformBody ↔ ∀ i j : Fin L, (coords p).2.2 i = (coords p).2.2 j := by
-  change p.UniformBody ↔ ∀ i j : Fin L, p.bodyCost i = p.bodyCost j
-  constructor
-  · intro h i j
-    have hij : p.layerR i = p.layerR j := (h i).trans (h j).symm
-    unfold layerR at hij
-    exact add_left_cancel hij
-  · intro h
-    obtain ⟨j, _, hj⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty p.layerR
-    intro i
-    calc
-      p.layerR i = p.layerR j := by
-        unfold layerR
-        rw [h i j]
-      _ = p.r := hj.symm
-
 theorem uniform_coords (t : ℝ) :
     coords (uniform L t) = (1 - t, 1, fun _ => 2 * t - 1) := by
   refine Prod.ext ?_ (Prod.ext ?_ ?_)
