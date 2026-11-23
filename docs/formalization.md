@@ -1136,8 +1136,8 @@ Gaussian face remain open. Activation-specific witnesses use tanh or sufficientl
 threshold allowed to depend on the fixed network parameters.
 
 The μP, NTP, UP and SP exponent tests and their quotient geometry include the critical face (TP4 §9a items
-1 and 17–19). For the two-hidden-layer SGD certificate, the matrix gradient decoder agrees with the
-generated rules at the optimum and at a feasible point with readout slack (δ = 1). The readout
+1 and 17–19). In `claims/tp4_class_cert.py`, the shipped `Solver.MlpSgd` certificate's matrix-gradient rules
+agree with the generated rules at the optimum and at a feasible point with readout slack (δ = 1). The readout
 initialization exponent is a solver objective. Initializing and iterating `shipStep` at the certificate’s
 σ, μ and gradient exponents gives the μP trajectory for its three bias-free matrices.
 

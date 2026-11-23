@@ -230,7 +230,7 @@ theorem storedWeightStep_eq_scalarInputStep {n : ℕ} (p : AbcParam 1) (φ φ' d
   simp only [storedWeightStep, scalarInputStep, outAfter, hi, hs]
   rfl
 
-theorem scalarInputStep_shift {n : ℕ} (p : AbcParam 1) (θ : ℝ) (φ φ' dloss : ℝ → ℝ)
+theorem storedWeightStep_shift {n : ℕ} (p : AbcParam 1) (θ : ℝ) (φ φ' dloss : ℝ → ℝ)
     (η : ℝ) (E : Fin n → Fin 2 → ℝ) (ξ ξ' : Fin 1 → ℝ) :
     storedWeightStep (p.shift θ) φ φ' dloss η E ξ ξ' = storedWeightStep p φ φ' dloss η E ξ ξ' := by
   obtain ⟨hi, hs⟩ := costs_shift p θ
@@ -347,20 +347,6 @@ theorem ntp_characterization (p : AbcParam L) :
       linarith [(uniform_readout_costs h).2.1]
   rw [half, uniform_characterization, uniform_half (L := L)]
   exact ⟨And.right, fun h => ⟨⟨by norm_num, le_rfl⟩, h⟩⟩
-
-/-- The zero-rate case has an attaining hidden matrix, and the positive case makes every hidden rate strict [MP:49–53]. -/
-theorem exponent_dichotomy {p : AbcParam L} (h : p.BodyStable) :
-    (p.r = 0 ∧ ∃ i : Fin L, p.layerR i = 0) ∨
-    (0 < p.r ∧ ∀ i : Fin L, 0 < p.layerR i) := by
-  rcases eq_or_lt_of_le h with he | hp
-  · obtain ⟨i, _, hi⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty p.layerR
-    exact Or.inl ⟨he.symm, i, hi.symm.trans he.symm⟩
-  · exact Or.inr ⟨hp, fun i => hp.trans_le (Finset.inf'_le p.layerR (Finset.mem_univ i))⟩
-
-/-- The exponent bound used in the proof of thm:main(4) [MP:1149–1151]. -/
-theorem initCost_of_r_zero {p : AbcParam L} (h : p.LogitStable) (hr : p.r = 0) :
-    1 ≤ p.initCost (Fin.last L) := by
-  simpa only [hr, add_zero] using h.2
 
 include hL in
 /-- The readout follows the fan-in initialization rule. -/

@@ -2617,7 +2617,7 @@ theorem deterministic_of_zero_r (hφ : Smooth N.act) (hp : N.param.Pseudostable)
     (∀ ξ, AtLimit (initialLogit N ξ) 0) ∧
     ∀ u t ξ, ∃ a, AtLimit (logits N u t ξ) a := by
   have hs : 1 / 2 < N.param.initCost (Fin.last _) := by
-    linarith [initCost_of_r_zero hp.2.2 hr]
+    linarith only [hp.2.2.2, hr]
   exact ⟨initial_zero N hφ hp.1 hs, deterministic_logit N hφ hp hs⟩
 
 end TensorEngine.TP4Class.Analytic

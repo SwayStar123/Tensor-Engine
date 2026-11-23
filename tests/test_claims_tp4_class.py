@@ -1,6 +1,7 @@
 """TP4 claim registration and the SGD certificate's Python–Lean bridge."""
 
 import re
+from fractions import Fraction
 
 from tensor_engine import SGD, Mono, derive_for
 from tensor_engine.assumptions import BroadcastMean
@@ -29,8 +30,44 @@ def _lean_records(source, field, record_pattern):
     return records
 
 
+def _lean_exp(token):
+    if token == "Exp.one":
+        return Mono()
+    return Mono.of(width=Fraction(re.fullmatch(r"\(width \(?([^()]+)\)?\)", token).group(1)))
+
+
+def _lean_mlp2_ops(rules_dir):
+    """`Rules.Mlp2.ops` as (kind, fn, name, input, fan_in, fan_out, output size), read through its helper defs."""
+    source = (rules_dir / "Examples.lean").read_text(encoding="utf-8")
+    body = source.split("namespace Mlp2", 1)[1].split("end Mlp2", 1)[0]
+    default_fan_in = re.search(r"paramFanIn : Exp := (\S+)", (rules_dir / "Op.lean").read_text(encoding="utf-8"))
+    helpers = {}
+    for name, binders, op in re.findall(r"def (\w+) (\(name : String\).*?) : GOp :=\s*\{ op := \{(.*?)\}", body, re.S):
+        params = re.findall(r"\w+", " ".join(re.findall(r"\(([^:]+):", binders)))
+        fields = dict(re.findall(r"(\w+) := (\"[^\"]*\"|[^,]+?)(?:,|$)", " ".join(op.split())))
+        helpers[name] = params, fields
+    ops = re.search(r"def ops : List GOp :=\s*\[(.*?)\]\s*$", body, re.S).group(1)
+    result = []
+    for call in ops.split(",\n"):
+        helper, *args = re.findall(r'^\w+|"[^"]*"|\(width (?:\([^)]*\)|[^)]*)\)|Exp\.one|\d+', call.strip())
+        params, fields = helpers[helper]
+        assert len(params) == len(args), call
+        env = dict(zip(params, args))
+        value = {field: env.get(arg, arg).strip('"') for field, arg in fields.items()}
+        fans = ((_lean_exp(value.get("paramFanIn", default_fan_in.group(1))), _lean_exp(value["paramFanOut"]))
+                if "paramName" in value else (None, None))
+        result.append((value["kind"], value["fn"], value["outputName"], int(env["i"]), *fans,
+                       _lean_exp(value["outputSize"])))
+    return result
+
+
 def test_mlp_sgd_certificate_matches_engine():
     graph = mlp()
+    tensors = [graph.ops[0].inputs[0].name] + [op.output.name for op in graph.ops]
+    assert _lean_mlp2_ops(GENERATED_DIR.parent / "Rules") == [
+        (op.kind, op.attrs.get("fn", "-"), op.output.name, tensors.index(op.inputs[0].name),
+         op.param and op.param.fan_in, op.param and op.param.fan_out, op.output.size)
+        for op in graph.ops]
     derivation = derive_for(graph, SGD)
     resolved = resolve_assumptions(graph, derivation.assumptions)
     lean_file = GENERATED_DIR.parent / "Proofs/TP4Class/MlpSgdCertificate.lean"
@@ -59,7 +96,7 @@ def test_mlp_sgd_certificate_matches_engine():
     matrices = {name: result for name, result in derivation.params.items() if result.param.is_matrix}
     assert sorted(lean_gradients) == sorted((name, result.grad.get("width")) for name, result in matrices.items())
 
-    # Check storedRule against the shipped renderer with both zero and nonzero width multipliers.
+    # readAbc decodes a = -α, b = -init, c = -lr through this renderer (zero and nonzero width multipliers).
     for gauge in (MultiplierFree(), UnitInit()):
         rules = parameterize(derivation, SGD, gauge)
         for name, exponent in lean_gradients:

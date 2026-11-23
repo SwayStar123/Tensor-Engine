@@ -29,6 +29,12 @@ theorem tp4_single_layer_shift_counterexample_identity_holds : tp4_single_layer_
 theorem tp4_quotient_chart_identity_holds : tp4_quotient_chart_identity :=
   @TP4Class.quotient_chart
 
+theorem tp4_stable_polyhedron_identity_holds : tp4_stable_polyhedron_identity :=
+  ⟨TP4Class.poly_convex, TP4Class.poly_full_span, TP4Class.poly_unbounded⟩
+
+theorem tp4_nontrivial_facets_unbounded_identity_holds : tp4_nontrivial_facets_unbounded_identity :=
+  @TP4Class.nontrivial_facets_unbounded
+
 theorem tp4_update_facet_span_identity_holds : tp4_update_facet_span_identity :=
   @TP4Class.update_facet_span
 

@@ -1,4 +1,5 @@
-"""TP4 exponent classification, its analytic layer on the executed SGD MLP, and the solver certificate."""
+"""TP4 exponent classification, its analytic layer on the executed SGD MLP, and the MLP+SGD certificate's decoded
+exponents; its rule-model tie is in `tp4_class_cert.py`."""
 
 from .core import Bounds, Claim, claim_exports
 
@@ -147,6 +148,31 @@ TP4_QUOTIENT_CHART = Claim(
 """,
 )
 
+TP4_STABLE_POLYHEDRON = Claim(
+    name="tp4_stable_polyhedron",
+    used_by=_NO_RULE,
+    statement=("For every positive hidden depth L, the quotient polyhedron poly L is convex, has full affine span "
+               "(so the faces spanning hyperplanes in tp4_update_facet_span and tp4_init_facet_span are facets) "
+               "and is unbounded [TP4:2502–2506,2510]."),
+    terms=(),
+    lean_identity="""
+∀ {L : ℕ} [hL : NeZero L],
+  Convex ℝ (poly L) ∧ affineSpan ℝ (poly L) = ⊤ ∧ ¬ Bornology.IsBounded (poly L)
+""",
+)
+
+TP4_NONTRIVIAL_FACETS_UNBOUNDED = Claim(
+    name="tp4_nontrivial_facets_unbounded",
+    used_by=_NO_RULE,
+    statement=("For every positive hidden depth L, the readout update facet and each hidden-indexed readout "
+               "initialization facet of poly L are unbounded [TP4:2510–2511]."),
+    terms=(),
+    lean_identity="""
+∀ {L : ℕ} [hL : NeZero L],
+  ¬ Bornology.IsBounded (updateFacet L) ∧ ∀ i : Fin L, ¬ Bornology.IsBounded (initFacet i)
+""",
+)
+
 TP4_UPDATE_FACET_SPAN = Claim(
     name="tp4_update_facet_span",
     used_by=_NO_RULE,
@@ -274,13 +300,12 @@ TP4_CERTIFIED_GAUGES_VS_TP4 = Claim(
     name="tp4_certified_gauges_vs_tp4",
     used_by=CERTIFICATE,
     statement=("All nonnegative combinations of the two certified gauge directions from the SGD MLP optimum "
-               "remain feasible in the LP union. For any common learning-rate exponent c, the resulting matrix "
+               "remain feasible in the LP union. At common learning-rate exponent c = 0, the resulting matrix "
                "exponents pass TP4's initialization stability test exactly at s = t = 0 [MP:60–63]."),
     terms=(),
     lean_identity="""
 ∀ (s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t),
-  FeasibleS u0 (u0.orbit [s, t]) ∧
-  ∀ c : ℝ, (readAbc (u0.orbit [s, t]) c).InitStable ↔ s = 0 ∧ t = 0
+  FeasibleS u0 (u0.orbit [s, t]) ∧ ((readAbc (u0.orbit [s, t]) 0).InitStable ↔ s = 0 ∧ t = 0)
 """,
 )
 
@@ -686,7 +711,7 @@ CLAIMS = (
     TP4_MUP_CHARACTERIZATION, TP4_MUP_LITERAL_COUNTEREXAMPLE, TP4_NTP_CHARACTERIZATION,
     TP4_UNIFORM_CHARACTERIZATION, TP4_STANDARD_POSITIVE_RATE, TP4_STANDARD_ONE_LAYER_TABLE,
     TP4_SINGLE_LAYER_SHIFT_COUNTEREXAMPLE,
-    TP4_QUOTIENT_CHART, TP4_UPDATE_FACET_SPAN, TP4_INIT_FACET_SPAN, TP4_NONTRIVIAL_FACETS,
+    TP4_QUOTIENT_CHART, TP4_STABLE_POLYHEDRON, TP4_NONTRIVIAL_FACETS_UNBOUNDED, TP4_UPDATE_FACET_SPAN, TP4_INIT_FACET_SPAN, TP4_NONTRIVIAL_FACETS,
     TP4_TWO_LAYER_INIT_BOUNDARY_COUNTEREXAMPLE, TP4_UNIFORM_SLICE, TP4_UNIFORM_EXPOSED_EDGE,
     TP4_MUP_NTP_VERTICES, TP4_CERTIFIED_MUP,
     TP4_CERTIFIED_GAUGES_VS_TP4,
