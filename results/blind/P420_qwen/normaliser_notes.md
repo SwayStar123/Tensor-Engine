@@ -1,11 +1,11 @@
 # P420 qwen: normaliser notes
 
-- Counts (112 cells = 14 params x {init_std, lr, eps, wd} x {width, depth}): AGREE 110, AGREE_IN_FAMILY 2, DIFF 0,
+- Counts (112 cells = 14 params x {init_std, lr, eps, wd} x {width, depth}): AGREE 110, DIFF 2, AGREE_IN_FAMILY 0,
   NA_BOTH 0, ONE_SIDED 0. No knobs on either side (engine factors empty, all multipliers 1; blind `knobs: {}`).
-- AGREE_IN_FAMILY: `blocks.*.attn.q_norm.weight|eps|width` and `blocks.*.attn.k_norm.weight|eps|width`. Engine -1/2;
-  blind chose 0 but its `open` list gives "width exponent -1/2 at init (independent heads) vs 0 after training
-  (aligned heads); chosen 0". Read literally as an open family containing the engine's value. Without that entry
-  these two cells would be DIFF; the lead may want them refereed (author_notes flags this rule as worth a look).
+- DIFF: `blocks.*.attn.q_norm.weight|eps|width` and `blocks.*.attn.k_norm.weight|eps|width`: engine -1/2, blind
+  chose 0 from its declared family ("-1/2 at initialisation, 0 once trained; chose 0"). First classed
+  AGREE_IN_FAMILY; reclassed DIFF under the lead's revised rule (compare a blind open family by its chosen member).
+  Coin 0: A = blind, B = engine.
 - Schema readings: blind `init_std: "const"` for the six gains vs engine init `1` (exponent 0 on a ones init) read
   as AGREE. Blind keys `blocks.*.` matched to engine `blocks.0.`. The engine's 1-beta1 / 1-beta2 columns are not
   asked of the blind side (betas fixed) and are not compared.
