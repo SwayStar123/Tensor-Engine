@@ -95,8 +95,14 @@ def judged(got, allowed_values, refuse, domain, exact=None) -> bool:
             or got == UNDECIDED and not domain)
 
 
+def unit(rho, drift, depth, base) -> bool:
+    """rho_T = 1 exactly by its form (rho_0 = 1 under no drift or at the base depth)."""
+    return rho == 1 and (drift == 0 or depth == base)
+
+
 def check_at(rho, drift, depth, base, exact=None) -> str | None:
     """None if `RunCoherence.at` is allowed by the reference, else the discrepancy."""
+    exact = 1 if exact is None and unit(rho, drift, depth, base) else exact
     with mpmath.workdps(REF_DIGITS):
         rho_t = reference_rho(rho, drift, depth, base)
         refuse, values = refusals(rho_t), allowed(rho_t)
@@ -130,7 +136,7 @@ def check_law(derivation, monkeypatch, pairs, base, target, rho, drift, exact=No
     with mpmath.workdps(REF_DIGITS):
         r = mp(Fraction(target, base))
         rho_t = reference_rho(rho, drift, target, base)
-        refuse = refusals(rho_t)
+        refuse = {None} if unit(rho, drift, target, base) else refusals(rho_t)       # rho_T = 1 is admitted
 
         def factor(e_ind, e_coh, depth, rho_d):
             return mpmath.mpf(depth) ** mp(e_ind) * (1 + (depth - 1) * rho_d) ** mp(e_coh - e_ind)
@@ -275,9 +281,11 @@ def planted(monkeypatch, at=None, factors=None):
     if at is not None:
         monkeypatch.setattr(sys.modules[__name__], "RunCoherence", type("Planted", (RunCoherence,), {"at": at}))
     if factors is not None:
+        def rewritten(*args):
+            found = real(*args)
+            return dataclasses.replace(found, factors=factors(found.factors))
         real = law
-        monkeypatch.setattr(sys.modules[__name__], "law", lambda *args: dataclasses.replace(
-            real(*args), factors=factors(real(*args).factors)))
+        monkeypatch.setattr(sys.modules[__name__], "law", rewritten)
 
 
 def refuse_at(self, depth, base):
@@ -288,26 +296,38 @@ def undecided_at(self, depth, base):
     raise ValueError("undecided at precision 5120 digits (planted)")
 
 
+def other_float(m: Fraction) -> float:
+    """The float beside the midpoint m that half-even does not choose."""
+    return math.nextafter(float(m), -math.inf if float(m) > m else math.inf)
+
+
+def other_ratio(factors):
+    """Every ratio replaced by TRANSFER_TIE's other float; the bounds kept."""
+    return {key: dataclasses.replace(f, ratio=other_float(TRANSFER_M)) for key, f in factors.items()}
+
+
 def other_neighbour(factors):
     """Both bounds replaced by TIE's other neighbouring float (inside the reference band, not half-even's choice);
     the ratio kept."""
-    chosen = float(TIE)
-    other = math.nextafter(chosen, -math.inf if chosen > TIE else math.inf)
-    return {key: dataclasses.replace(f, bounds=(other, other)) for key, f in factors.items()}
+    return {key: dataclasses.replace(f, bounds=(other_float(TIE),) * 2) for key, f in factors.items()}
 
 
 TIE = midpoint(random.Random(7), 0)
 BOUND_TIE = ([(Fraction(-1), Fraction(-1))], TIE.numerator, TIE.denominator, Fraction(1, 2), Fraction(0), (TIE,) * 3)
+TRANSFER_M = Fraction(1, 2) - Fraction(1, 2 ** 55)      # review 7: (-1/2, -1) at L0 = 1, L = 4, g = 0 is exactly m
+TRANSFER_TIE = ([(Fraction(-1, 2), Fraction(-1))], 1, 4, (1 / (4 * TRANSFER_M ** 2) - 1) / 3, Fraction(0),
+                (None, None, TRANSFER_M))
 SPAN_CASE = (Fraction(1), Fraction(2 ** 64), 2 ** 63 + 1025, 2 ** 63)     # span 2957.5, binary64 log2 gave 5909
 
 
-@pytest.mark.parametrize("plant", ("renamed keys", "a bound tie's other float", "a refusal at rho_T = 1",
-                                   "an undecided in the domain"))
+@pytest.mark.parametrize("plant", ("renamed keys", "a bound tie's other float", "a transfer tie's other float",
+                                   "a refusal at rho_T = 1", "an undecided in the domain"))
 def test_the_oracle_rejects_a_planted_wrong_answer(derivation, monkeypatch, plant):
-    """Each tightened check fires: keys other than the requested (wN, "lr"); the float beside a bound tie's half-even
-    one; a refusal at an exact rho_T = 1; an undecided at an in-domain span that binary64 log2 put outside. The
-    unplanted answers pass."""
+    """Each tightened check fires: keys other than the requested (wN, "lr"); the float beside a bound tie's or a
+    transfer tie's half-even one; a refusal at an exact rho_T = 1; an undecided at an in-domain span that binary64 log2
+    put outside. The unplanted answers pass."""
     assert check_law(derivation, monkeypatch, *BOUND_TIE) is None and check_at(*SPAN_CASE) is None
+    assert check_law(derivation, monkeypatch, *TRANSFER_TIE) is None
     assert check_at(Fraction(1, 4), Fraction(-2), 4, 2, 1) is None
     if plant == "renamed keys":
         renamed = {(name, "eps"): f for (name, _), f in law(derivation, monkeypatch, *BOUND_TIE[:3],
@@ -315,11 +335,15 @@ def test_the_oracle_rejects_a_planted_wrong_answer(derivation, monkeypatch, plan
         planted(monkeypatch, factors=lambda _: renamed)
     elif plant == "a bound tie's other float":
         planted(monkeypatch, factors=other_neighbour)
+    elif plant == "a transfer tie's other float":
+        planted(monkeypatch, factors=other_ratio)
     else:
         planted(monkeypatch, at=refuse_at if plant == "a refusal at rho_T = 1" else undecided_at)
     if plant == "a refusal at rho_T = 1":
         assert check_at(Fraction(1, 4), Fraction(-2), 4, 2, 1)
     elif plant == "an undecided in the domain":
         assert check_at(*SPAN_CASE)
+    elif plant == "a transfer tie's other float":
+        assert check_law(derivation, monkeypatch, *TRANSFER_TIE)
     else:
         assert check_law(derivation, monkeypatch, *BOUND_TIE)
