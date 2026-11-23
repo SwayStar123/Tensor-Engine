@@ -1,7 +1,8 @@
-"""Conformance coverage map: every emitted coefficient of a model as checked (passed / failed / underpowered),
-refused, undetermined or unchecked by `validate.module_conformance` (`tensor_engine.coverage`).
+"""Conformance coverage map: every emitted coefficient of a model with its verdict per axis (`tensor_engine.coverage`)
+from `validate.confirmed` (a pilot sizing a fixed confirmation run), with each cell's evidence.
 
-python -m experiments.conformance_coverage [--case NAME ...] [--cases DIR] [--seeds S] [--out DIR]
+python -m experiments.conformance_coverage [--case NAME ...] [--cases DIR] [--pilot-seeds S] [--max-seeds N]
+    [--out DIR]
 
 Cases: the zoo's torch models, the DeepSeek-V4.1 replica, and every directory of ``--cases`` holding a blind-wave case
 (``model.py`` with ``Model``; ``engine_case.py`` with ``freeze()`` and ``example``). One JSON per case in ``--out``.
@@ -25,9 +26,6 @@ from tensor_engine import ADAM, derive_for, parameterize, trace, validate
 from tensor_engine.coverage import counts, coverage
 from tensor_engine.errors import REFUSALS
 from tensor_engine.model_zoo import torch_models as zoo
-
-DEPTH_RATIOS = (2, 4, 8)
-
 
 @dataclass
 class Case:
@@ -92,36 +90,38 @@ def blind_cases(root: Path) -> list[Case]:
             if (p / "engine_case.py").is_file() and (p / "model.py").is_file()]
 
 
-def run(case: Case, seeds: int) -> dict:
+def run(case: Case, pilot_seeds: int, max_seeds: int) -> dict:
     traced, derivation, rules, optimizer = case.freeze()
     axes = list(traced.build_axes)
-    ratios = {axis: DEPTH_RATIOS for axis in axes if axis in traced.stacks.values()}
-    result, refused = None, ""
+    ratios = {axis: validate.STACK_RATIOS for axis in axes if axis in traced.stacks.values()}
+    result, refused, seeds = None, "", None
     try:
-        result = validate.module_conformance(case.build, case.example, traced, derivation, rules, optimizer,
-                                             ratios=ratios, seeds=seeds, allow_unobservable=True,
-                                             seq_len=case.seq_len())
+        result, seeds = validate.confirmed(case.build, case.example, traced, derivation, rules, optimizer, ratios,
+                                           pilot_seeds=pilot_seeds, max_seeds=max_seeds, allow_unobservable=True,
+                                           seq_len=case.seq_len())
     except (*REFUSALS, ValueError) as error:       # a refusal is a coverage outcome, recorded with its reason
         refused = f"{type(error).__name__}: {error}"
         traceback.print_exc()
     cells = coverage(derivation, rules, result, axes, refused)
-    return {"case": case.name, "axes": axes, "seeds": seeds, "refused": refused,
+    return {"case": case.name, "axes": axes, "pilot_seeds": pilot_seeds, "seeds": seeds, "refused": refused,
             # the default call (no ``allow_unobservable``) refuses a module with unobservable quantities
             "default_refuses": bool(result and result.unobservable),
             "counts": {s.value: n for s, n in counts(cells).items()},
-            "cells": {p: {c: {a: [cell.status.value, cell.reason] for a, cell in by_axis.items()}
-                          for c, by_axis in by_coef.items()} for p, by_coef in cells.items()}}
+            "cells": {p: {c: {a: {"status": cell.status.value, "reason": cell.reason, "checks": list(cell.checks)}
+                              for a, cell in by_axis.items()} for c, by_axis in by_coef.items()}
+                      for p, by_coef in cells.items()}}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", action="append", help="run only these cases")
     parser.add_argument("--cases", type=Path, help="a directory of blind-wave case directories")
-    parser.add_argument("--seeds", type=int, default=3)
+    parser.add_argument("--pilot-seeds", type=int, default=4)
+    parser.add_argument("--max-seeds", type=int, default=64)
     parser.add_argument("--out", type=Path, default=Path("runs/coverage"))
     args = parser.parse_args(argv)
-    if args.seeds < 2:
-        parser.error("--seeds: a check's margin needs at least 2 seeds")
+    if args.pilot_seeds < 2:
+        parser.error("--pilot-seeds: a check's spread needs at least 2 seeds")
     torch.set_num_threads(2)
     cases = zoo_cases() + (blind_cases(args.cases) if args.cases else [])
     if args.case:
@@ -129,7 +129,7 @@ def main(argv=None):
     args.out.mkdir(parents=True, exist_ok=True)
     for case in cases:
         try:
-            report = run(case, args.seeds)
+            report = run(case, args.pilot_seeds, args.max_seeds)
         except Exception as error:
             report = {"case": case.name, "error": f"{type(error).__name__}: {error}"}
             traceback.print_exc()

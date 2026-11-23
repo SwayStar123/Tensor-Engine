@@ -98,20 +98,12 @@ def failed(rules: Mapping, misses: Iterable[str]) -> dict:
 
 def conformed(rules: Mapping, cells: Mapping) -> dict:
     """``rules`` with each coefficient's executed conformance per axis (`coverage.coverage`'s ``cells``), never silent:
-    an `Outcome` with why; a failed one is `CONFORMANCE_FAILED`."""
-    out = {}
-    for name, rule in rules.items():
-        found = {}
-        for c, v in rule.verification.items():
-            notes = tuple((axis, cell.status, cell.reason) for axis, cell in cells.get(name, {}).get(c, {}).items())
-            found[c] = replace(v, conformance=notes, level=Level.CONFORMANCE_FAILED
-                               if _fails(notes) and v.level is not Level.UNDETERMINED else v.level)
-        out[name] = replace(rule, verification=found)
-    return out
-
-
-def _fails(notes) -> bool:
-    return any(outcome is Outcome.FAILED for _, outcome, _ in notes)
+    an `Outcome` with why; a failed cell is a miss charged as `failed` charges one."""
+    misses = [f"{name} {c} ({axis}): {cell.reason}" for name, by_coef in cells.items() for c, by_axis in by_coef.items()
+              for axis, cell in by_axis.items() if cell.status is Outcome.FAILED]
+    return failed({name: replace(rule, verification={c: replace(v, conformance=tuple(
+        (axis, cell.status, cell.reason) for axis, cell in cells.get(name, {}).get(c, {}).items()))
+        for c, v in rule.verification.items()}) for name, rule in rules.items()}, misses)
 
 
 def follows(given: Mapping[str, Verification] | None, rendered: Mapping[str, Verification]) -> bool:
@@ -119,8 +111,7 @@ def follows(given: Mapping[str, Verification] | None, rendered: Mapping[str, Ver
     never a stronger level."""
     def one(g, r):
         added = g.misses[len(r.misses):]
-        failing = added or _fails(g.conformance)
-        level = r.level if not failing or r.level is Level.UNDETERMINED else Level.CONFORMANCE_FAILED
+        level = r.level if not added or r.level is Level.UNDETERMINED else Level.CONFORMANCE_FAILED
         return (g.misses[:len(r.misses)] == r.misses
                 and replace(g, level=r.level, misses=r.misses, conformance=r.conformance) == r and g.level is level)
     return given is not None and given.keys() == rendered.keys() and all(one(given[c], rendered[c]) for c in given)

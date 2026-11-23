@@ -1596,6 +1596,23 @@ def _gradient_signal(graph, inputs, traced, held, classes) -> dict[str, float]:
     return {cls: math.sqrt(high / low) if low else math.inf if high else 0.0 for cls, (high, low) in out.items()}
 
 
+STEP_QUANTITIES = ("param", "own", "signal", *CLASS_QUANTITIES, "eps")    # read off a parameter's gradient or step
+
+
+def _unstepped_reasons(d: Derivation, rules) -> dict:
+    """Why a parameter's gradient and step quantities (`STEP_QUANTITIES`) are not measured, where it takes no step or
+    its first update is structurally zero."""
+    zero = _structural_zeros(d.graph)
+    reasons = {}
+    for name, rule in rules.items():
+        why = ("it takes no step (no lr)" if rule.lr is None else
+               "the derivation leaves it unstepped (`Derivation.unstepped`)" if name in d.unstepped else
+               "its first update is structurally zero (`onset`)" if zero("param", name) else None)
+        if why is not None:
+            reasons.update(dict.fromkeys(((q, name) for q in STEP_QUANTITIES), why))
+    return reasons
+
+
 def _class_changes(model, traced, rules, groups, decayed, probe: Callable, uses) -> tuple[dict, dict]:
     """Per stepped parameter class (engine name), from its first step alone, the gradients held: the RMS change of its
     use outputs ("own", ``uses``: by class) and of the loss inputs ("step"), and the loss inputs' part its weight decay
@@ -1759,7 +1776,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {ratio:.2g}", (
             f"below {SIGNAL_FLOOR:.2g}: rounding residue, the loss does not depend on it" if name in residue else None))
             for name, ratio in result.signal[axis].items()]
-        result.unchecked[axis] = {**unchecked, **unchecked_eps,
+        result.unchecked[axis] = {**_unstepped_reasons(derivation, rules), **unchecked, **unchecked_eps,
                                   **{("eps", name): unchecked[("param", name)] for name in residue}}
         got, expected = measured(result[axis]), expected_quantities(derivation.graph)
         missing = expected - got - dropped
@@ -1790,14 +1807,28 @@ class Verified:
     refused: str = ""
 
 
+def confirmed(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, optimizer,
+              ratios, *, pilot_seeds: int = 4, max_seeds: int = 64, **options) -> tuple[ModuleConformance, int]:
+    """`module_conformance` sized by an independent pilot: the pilot (seeds from ``first_seed``, default 0) gives each
+    check's spread, the confirmation runs on the seeds after it, as many as the check needing most to reach `POWER`
+    against `DEPARTURE` asks (at most ``max_seeds``); only the confirmation is judged, at its own fixed-run error rate.
+    Returns it and its seed count."""
+    first = options.pop("first_seed", 0)
+    pilot = module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=pilot_seeds,
+                               first_seed=first, **options)
+    seeds = max([pilot_seeds, *(c.seeds_for(DEPARTURE, POWER, ERROR_RATE / max(n_tests(checks), 1), max_seeds)
+                                or max_seeds for checks in pilot.values() for c in checks
+                                if isinstance(c, Check) and c.undetermined is None)])
+    return module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
+                              first_seed=first + pilot_seeds, **options), seeds
+
+
 def verify(build: Callable, example: Callable, layouts: Mapping, optimizer, axes: Mapping, *,
            ratios: Sequence[float] | Mapping[str, Sequence[float]] | None = None, pilot_seeds: int = 4,
            max_seeds: int = 64, **options) -> Verified:
-    """Trace ``build`` along ``axes``, derive and render its rules, and verify every coefficient on the user's module:
-    a pilot run (seeds from 0) sizes a confirmation run on fresh seeds to the fewest seeds giving each check `POWER`
-    against `DEPARTURE` (at most ``max_seeds``), and only the confirmation is judged (`coverage`), its error rate the
-    fixed run's. A refusal is recorded on every cell, not raised. ``ratios``: default `DEFAULT_RATIOS`, a stack's axis
-    `STACK_RATIOS`. ``options`` go to `module_conformance`."""
+    """Trace ``build`` along ``axes``, derive and render its rules, and verify every coefficient on the user's module
+    (`confirmed`, then `coverage`). A refusal is recorded on every cell, not raised. ``ratios``: default
+    `DEFAULT_RATIOS`, a stack's axis `STACK_RATIOS`. ``options`` go to `module_conformance`."""
     from .coverage import coverage
     from .errors import REFUSALS
     from .verification import conformed
@@ -1805,18 +1836,10 @@ def verify(build: Callable, example: Callable, layouts: Mapping, optimizer, axes
     derivation = derive_for(traced.graph, optimizer)
     rules = parameterize(derivation, optimizer)
     ratios = {axis: STACK_RATIOS for axis in traced.stacks.values()} if ratios is None else ratios
-
-    def run(seeds, first):
-        return module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
-                                  first_seed=first, allow_unobservable=True, **options)
-
-    seeds, result, refused = pilot_seeds, None, ""
+    result, seeds, refused = None, pilot_seeds, ""
     try:
-        pilot = run(pilot_seeds, 0)
-        needed = [c.seeds_for(DEPARTURE, POWER, ERROR_RATE / max(n_tests(checks), 1), max_seeds) or max_seeds
-                  for checks in pilot.values() for c in checks if isinstance(c, Check) and c.undetermined is None]
-        seeds = max([pilot_seeds, *needed])
-        result = run(seeds, pilot_seeds)
+        result, seeds = confirmed(build, example, traced, derivation, rules, optimizer, ratios,
+                                  pilot_seeds=pilot_seeds, max_seeds=max_seeds, allow_unobservable=True, **options)
     except REFUSALS as error:
         refused = f"{type(error).__name__}: {error}"
     cells = coverage(derivation, rules, result, traced.build_axes, refused)

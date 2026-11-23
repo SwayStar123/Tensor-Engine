@@ -130,17 +130,19 @@ def test_a_too_small_decay_is_at_best_consistent():
 
 
 def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(post, measured):
-    """Every emitted coefficient gets a cell; a failed one fails its verification; the summary names the rest."""
+    """Every emitted coefficient gets a cell; a failed one is a miss on every coefficient (`verification.failed`), each
+    keeping its own cell; the summary names the cells not passed."""
     _, traced, derivation, rules = _case(post)
     cells = coverage(derivation, rules, measured, traced.build_axes)
     assert {name: set(by_coef) for name, by_coef in cells.items()} == {
         name: {c for c in COEFFICIENTS if getattr(rule, c) is not None}
         for name, rule in rules.items()}
     out = conformed(rules, cells)
-    failed = {(name, c) for name, by_coef in cells.items() for c, by_axis in by_coef.items()
-              if by_axis["depth"].status is Outcome.FAILED}
-    assert failed == {(name, c) for name, rule in out.items() for c, v in rule.verification.items()
-                      if v.level is Level.CONFORMANCE_FAILED}
+    failed = {f"{name} {c} (depth): {by_axis['depth'].reason}" for name, by_coef in cells.items()
+              for c, by_axis in by_coef.items() if by_axis["depth"].status is Outcome.FAILED}
+    assert all(set(v.misses) == failed and (v.level is Level.CONFORMANCE_FAILED) == bool(failed)
+               and v.conformance == tuple((a, cell.status, cell.reason) for a, cell in cells[name][c].items())
+               for name, rule in out.items() for c, v in rule.verification.items())
     assert bool(failed) == post
     text = summary(out)
     for name, by_coef in cells.items():
