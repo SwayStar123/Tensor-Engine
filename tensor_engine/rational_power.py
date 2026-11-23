@@ -27,9 +27,9 @@ def _root(n: int, k: int) -> int | None:
 
 
 def equals_one(x: Fraction, y: Fraction, g: Fraction) -> bool:
-    """x y^g == 1 exactly (x, y > 0). With g = p / q in lowest terms x^q y^p = 1 forces q | v_l(y) at every prime l, so y
-    = b^q and x = b^-p; the root and a bit-length bound keep the cost within the inputs' sizes, which `at_most_one`
-    caps at EXACT_BITS."""
+    """x y^g == 1 exactly (x, y > 0). With g = p / q in lowest terms x^q y^p = 1 forces q | v_l(y) at every prime l,
+    so y = b^q and x = b^-p; the root and a bit-length bound keep the cost within the inputs' sizes, which
+    `at_most_one` caps at EXACT_BITS."""
     p, q = g.numerator, g.denominator
     num, den = _root(y.numerator, q), _root(y.denominator, q)
     if num is None or den is None:
