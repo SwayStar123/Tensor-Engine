@@ -44,7 +44,7 @@ WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
 REPLICATIONS = 100              # the law null's independent runs per model
-SIGN_STEP = 1e-4                # a first step's damped share in Frobenius norm: under a fifth of a law row's least se
+SIGN_BIAS = 0.2                 # bound on the slope bias of a LAW row's off-sign moves, as a share of its se
 NULL_ALARM = 1e-3               # the law null test's own false-alarm rate (its binomial bound's tail)
 NULL_OUTPUTS = 16               # the law null's outputs (the law is per output: any count)
 STEP_SEEDS = 16                 # first-step checks: 8 under-read a few-output law row's spread (held-out calibration)
@@ -121,8 +121,8 @@ def _key(key: str) -> tuple:
 def _mean_squares(r, rules, uses: dict, ratio, seed, measured) -> dict:
     """{parameter: the law's mean square (`sign_law.mean_square`)} of the ``uses`` on the init kernels of the pass
     ``measured`` (`measure_first_step` at ``seed`` with ``rules``) records: tied to it by bit-equal gradient norms
-    (float64, one thread order). The law's U is sign(G) on the rows whose gradient exceeds the group's eps somewhere;
-    the executed step must be lr U in Frobenius norm (damped entries within SIGN_STEP)."""
+    (float64, one thread order), with the executed step's norm over lr U's, less 1. The law's U is sign(G) on the rows
+    whose gradient exceeds the group's eps somewhere; the rest move by roundoff over eps, damped entries less."""
     graph = r.traced.graph
     batch, seq = r.example(None)[0].shape
     model, _, _, rec, _ = backward_pass(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
@@ -139,12 +139,11 @@ def _mean_squares(r, rules, uses: dict, ratio, seed, measured) -> dict:
         assert grad.shape[-1] == n, f"{name}: stored {tuple(grad.shape)}, not (outputs..., fan-in {n})"
         moved = (grad.reshape(-1, n).abs() > groups[key]["eps"]).any(1)
         sign = groups[key]["lr"] * math.sqrt(int(moved.sum()) * n)
-        executed = measured.step_fro[_key(key)] / sign
-        assert abs(executed - 1) < SIGN_STEP, f"{name}: its executed first step is {executed} lr sign(G) in norm"
         outputs = len(moved)
         trailing = [math.prod(y.shape[k:]) for k in range(y.dim())]
         assert outputs in trailing, f"{name}: its output's trailing dims {tuple(y.shape)} are not its {outputs} outputs"
-        out[name] = mean_square(x.detach().reshape(-1, n), y.grad.detach().reshape(-1, outputs), moved)
+        out[name] = (mean_square(x.detach().reshape(-1, n), y.grad.detach().reshape(-1, outputs), moved),
+                     measured.step_fro[_key(key)] / sign - 1)
     return out
 
 
@@ -181,8 +180,13 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
         if g in uses:
             t = uses[g].output.name
             scale = _step_scale(d, uses[g])
-            law = [[a[g] * scale.value(AxisRatios(width=ratio)) ** 2 for a in squares[ratio]] for ratio in WIDTH_RATIOS]
-            checks["width", LAW, f"{g} -> {t}"] = law_check(f"{g} -> {t}", x, measured.pop(t), law)
+            law = [[a[g][0] * scale.value(AxisRatios(width=ratio)) ** 2 for a in squares[ratio]]
+                   for ratio in WIDTH_RATIOS]
+            check = checks["width", LAW, f"{g} -> {t}"] = law_check(f"{g} -> {t}", x, measured.pop(t), law)
+            # an executed step off lr U by a share e scales the measured RMS by about 1 + e: the slope by sum|w| e
+            off = max(abs(a[g][1]) for ratio in WIDTH_RATIOS for a in squares[ratio])
+            bias = off * float(np.abs((x - x.mean()) / ((x - x.mean()) ** 2).sum()).sum())
+            assert bias < SIGN_BIAS * check.se, f"{g}: its executed steps are off lr sign(G) by {off} in norm"
         if not measured:
             continue
         slopes = {t: fit(x, values, 1) for t, values in measured.items()}
