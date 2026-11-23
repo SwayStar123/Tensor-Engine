@@ -677,6 +677,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Conformance coverage map: 3 seeds miss post-norm depth; a loss-invariant class is caught](findings_log.md#2026-11-23--conformance-coverage-map-3-seeds-miss-post-norm-depth-a-loss-invariant-class-is-caught)
 - [One-step conformance is blind to a misread residual; a class's own step sees it](findings_log.md#2026-11-23--one-step-conformance-is-blind-to-a-misread-residual-a-classs-own-step-sees-it)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)
