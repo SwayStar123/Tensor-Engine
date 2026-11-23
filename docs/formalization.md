@@ -1122,9 +1122,15 @@ TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multi
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training
 input, test inputs at t = 1 only, φ, φ′ Lipschitz. TP4 Cor 6.2 / Thm D.1, Thm 6.3: instances of the general theorems,
 no program stated. TP4 classification (Thms 3.3–3.8, 5.6) and TP4b's NT limits, dichotomy (§2.8), WD / clipping limits:
-OPEN. TP4b μ-limits (Thms 2.5.2, 2.7.1, 2.9.25): PARTIAL through the Adam instances (ε > 0, in probability, degree 1 for
-h2_t; ε = 0 only at T = 1, `adam_eps0_one_step_limit`; `adam_eps0_degenerate_no_limit` bounds Rem 2.8.4's Q = sgn
-conjecture). Paper errors there: tp4b 9a#1–3 (Lemma 3.1.5 false).
+OPEN. TP4b Gaussian μ-limits (Thms 2.5.2, 2.7.1, 2.9.25 and their history-dependent forms) are covered by
+`shallow_mu_limit`, `mlp_mu_limit` and `architecture_mu_limit` (`primitive_architecture_mu_limit` for NE⊗OR⊤ prefixes).
+With smooth output kernels, pseudo-Lipschitz errors and pseudo-Lipschitz entrywise Q on gradient histories, the ket law
+covers pseudo-Lipschitz empirical tests of any degree on finite-horizon selections, in probability and a.s. on the
+given space under the corresponding initial-scalar convergence. `mlp_test_predictions` covers finite held-out input/time selections and `prediction_trajectory_ae`
+puts all fixed times on one event. `shipped_adam_mu_limit` uses positive outside-root damping.
+The conditional ε = 0 extensions cover matrix-free histories with a.e. continuity and matrix traces with regular
+Gaussian replay. `sign_degenerate_readout` rules out a blanket deterministic sign-update readout limit.
+See [TP4b §9a](papers/tp4b.md#9a-errorstyposinconsistencies-in-the-paper) for the scalar error contraction and positivity corrections.
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
