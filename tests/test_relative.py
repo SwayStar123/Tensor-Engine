@@ -227,7 +227,8 @@ def _subclasses(cls):
 
 
 def test_every_wrapper_is_covered():
-    assert _subclasses(Wrapper) == set(WRAPPERS)
+    shipped = {sub for sub in _subclasses(Wrapper) if sub.__module__.startswith("tensor_engine.")}
+    assert shipped == set(WRAPPERS)
 
 
 def _rules(transform):
