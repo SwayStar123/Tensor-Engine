@@ -587,7 +587,8 @@ class Derivation(DesiderataReport):
         self._structure()
         lazy = self.lazy()
         return [t.name for t in self._learning()
-                if self.delta[t.name] is not None and t.name not in lazy and t.name not in self.exempt and self.unattained_delta.get(t.name) is not None]
+                if self.delta[t.name] is not None and t.name not in lazy and t.name not in self.exempt
+                and self.unattained_delta.get(t.name) is not None]
 
     def _attained_non_lazy(self, name: str) -> bool:
         """Whether ``name``'s attained change, and its own channels' part where `lazy` reads one, reach its natural
@@ -1298,8 +1299,7 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
     members; record FAILED if any failed. Where every member reads attained the members are named open all the same:
     that reading rests on `absorption` knowing every change an op ignores, which break-it rounds keep refuting (lerp of
     equal operands, attend over values equal at every key; todo), so it is never recorded derived."""
-    covered = [t.name for t in graph.tensors.values()
-               if t.producer is not None and not _in_stream(t.producer) and d.delta[t.name] is not None]
+    covered = [t.name for t in d._learning() if d.delta[t.name] is not None]
     regimes = d.regimes()
     read = [r for r in d.reads if r.enforced]
     named = [f"{r.tensor} (read by {r.op})" for r in read]

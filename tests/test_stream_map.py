@@ -6,6 +6,7 @@ import pytest
 from tensor_engine import ADAM, Mono, derive_for
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import DENSE, Graph
+from tensor_engine.linting import lint
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.stream_map import conformance_graph
 from tensor_engine.roles import stream_maps
@@ -81,7 +82,6 @@ def _stack(value):
     lambda g, h, d: g.linear(g.input("y", g.dim("in2"), encoding=DENSE), d, "V"),      # not computed from the stream
     lambda g, h, d: g.linear(h, d, "V"),                                               # a new coordinate space
     lambda g, h, d: g.norm(g.dropout(h, 0.1, "drop"), "ln"),                           # a mask drawn in every block
-    lambda g, h, d: h,
 ])
 def test_only_a_map_in_the_streams_coordinates_continues_it(value):
     g, h, other = _stack(value)
@@ -105,3 +105,25 @@ def test_only_the_map_is_exempt_from_the_non_lazy_desideratum():
     assert {"ln1", "b1", "ln2", "b2"}.isdisjoint(learning)
     assert {"W_a1", "act1", "W_b1", "ln_e", "b_e", "W_out"} <= learning
     assert all(of(op).stream_role is None for op in graph.ops if op.output.name in learning)
+    (non_lazy,) = [s for s in d.stated if s.name == "non-lazy tensors"]
+    assert "W_a1" in non_lazy.statement and not any(name in non_lazy.statement for name in ("ln1", "ln2"))
+
+
+def test_the_maps_idempotence_at_init_is_stated():
+    from tensor_engine.primitives.stream_map import NEAR_IDENTITY
+    assert NEAR_IDENTITY in derive_for(conformance_graph(), ADAM).stated
+
+
+def test_the_maps_own_changes_summed_over_depth_are_the_streams_change():
+    """`Primitive.depth_share`, which lint reads for every stream update."""
+    graph = conformance_graph()
+    d = derive_for(graph, ADAM)
+    maps = [op for op in graph.ops if op.kind == "stream_map"]
+    assert [op.output.name for op in maps] == ["map1", "map2"]
+    for op in maps:
+        share = of(op).depth_share(op, d)
+        assert share.init is None
+        assert share.change == share.each_change + op.attrs["depth"]        # one block's, summed aligned
+        assert share.change == d.delta[op.output.name]
+    assert not [f for f in lint(graph, ADAM) if f.kind in ("fading", "unchecked")]
+

@@ -295,8 +295,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - in-stream maps (`stream_map`, findings 2026-11-23): a post-norm graph in the derivation grid and the execution
-    golden; a map's own noise (refused) and copy deviations (not summed over depth); its two AbsInt obligations are
-    open (`tools/absint_queue.py`);
+    golden; a map's own noise (refused) and copy deviations (not summed over depth); a block mapping its stream
+    before its first add (`x = LN(x); x = x + f(x)`) is refused (`stream_inputs`); its two AbsInt obligations are open
+    (`tools/absint_queue.py`);
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
   - MoE as libraries write it (grouped_mm, per-expert biases, capacity, stacked expert weights);
   - norms over batch / group axes (BatchNorm / GroupNorm init, first step, TP limit, unit-scaling constants);
@@ -730,7 +731,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   - Experiments: PROTOCOL deliverable (a)'s drift slope; `p06_jupiter` verdict labels need registered criteria;
     `coord.py` on validate's privates; ten lr-optimum fitters; six unreferenced scripts and `tools/coverage_lines.py`.
   - Structural top-20 items #1, #4–#6, #9, #11–#13, #15–#19: task 128 or the owner's.
-- **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (43 of 43 kinds generated; Python-only parts left),
+- **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (44 of 44 kinds generated; Python-only parts left),
   statement review per round, map follow-ups.
 - **P40 / P41 open parts (task 114b).** Measure-theoretic: fixed-P entry-share convergence, Gaussian ReLU F(0), the
   small-ball transfer bounds, the scalar sign response (1) with its log-concave constants and the kernel criterion,

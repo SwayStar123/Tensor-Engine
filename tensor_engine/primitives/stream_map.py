@@ -1,31 +1,37 @@
 """stream_map: the stream that is its input 0 continues at its input 1, a map of it applied in every block.
 
-A block may transform its stream beside writing branches into it: ``x = T(x + f(x))`` (post-norm: T a norm with a
-gain and a bias; a post-activation ResNet: T an activation). The op's output is the map's value; the stream stays one
-stream, so the adds that follow are its updates and the map's ops lie in its repeated block (`roles.blocks`).
+``x = T(x + f(x))``: post-norm (T a norm with a gain and a bias), a post-activation ResNet. The stream stays one
+stream: the adds that follow update it and the map's ops lie in its repeated block (`roles.blocks`).
 
-Read as the residual ``x + (T(x) - x)`` whose branch the exponents cannot form (a difference of equal scales): the map
-keeps the stream's scale (required both ways: the stream at a typical layer is at its start's), a stream change
-passes through it once (not summed: the map of a change the stream already holds; one it amplified would compound
-over the blocks, which its row against the stream's change refuses), and the changes its own parameters' updates
-build are one write per block, summed over depth as a residual's (`rules.depth_coherence`). That sum being O(1)
-bounds each block's grown map within L^-1 of the identity, so the grown maps do not compound either. Only those
-changes are summed: a map keeps the stream's coordinates and draws no noise (`roles.maps_stream`), and its
-parameters' deviations along a copy axis pass unsummed.
+Read as the residual ``x + (T(x) - x)``, whose branch the exponents cannot form (a difference of equal scales):
+* the map keeps the stream's scale (required both ways), and at init leaves a mapped stream as it is (`NEAR_IDENTITY`);
+* a stream change passes through it once (the stream already holds it; one it amplified fails its row against the
+  stream's change);
+* the changes its own parameters' updates build are one write per block, summed over depth as a residual's
+  (`rules.depth_coherence`). That sum being O(1) keeps each block's grown map within L^-1 of the identity.
+Only those changes are summed: a map draws no noise (`roles.maps_stream`); its parameters' copy deviations pass unsummed.
 """
 from __future__ import annotations
 
 from .. import rulelang
+from ..assumptions import Stated
 from ..crossover import BaseCount
-from ..exponents import Mono
+from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import NOTHING, Attr, Cat, Change, Do, G, If, Input, Require, Str, StrIn, Sum, SumGains
-from .base import CARRIES, POSITION_WISE, Dependence, OwnGains, Primitive, Sums, rescaled, same_axes
+from .base import CARRIES, POSITION_WISE, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled, same_axes
+from .residual import SUMMED_BOUND
 
 STREAM, VALUE, DEPTH = Input(0), Input(1), Attr("depth")
 KEEPS_SCALE = "the map {name} of a stream keeps its scale (the stream at a typical layer is at its start's)"
 OWN = StrIn(Str("channel"), ("shared", "local"))        # built by the map's own parameters' updates
+
+NEAR_IDENTITY = Stated(
+    "stream map near identity",
+    "at init a stream's map leaves a stream it has already mapped unchanged up to 1 + O(1/L) (a norm at unit gain and "
+    "zero bias, an idempotent activation), so its L applications do not compound; the exponents see only that it keeps "
+    "the stream's scale: a fixed factor c != 1 per block would act as c^L")
 
 
 class StreamMap(Primitive):
@@ -36,6 +42,7 @@ class StreamMap(Primitive):
     affine = True
     elementwise = True
     stream_role = "update"
+    assumes = (NEAR_IDENTITY,)
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])
@@ -54,7 +61,7 @@ class StreamMap(Primitive):
         from ..roles import maps_stream
         graph._same(stream, value)
         start = graph.stream_of(stream)
-        if value is stream or not maps_stream(value, stream):
+        if not maps_stream(value, stream):
             raise ValueError(f"{name}: {value.name} is not the stream {stream.name} mapped in its own coordinates "
                              "(`roles.maps_stream`)")
         return graph._op(StreamMap.kind, (stream, value), stream.dims, name, stream=start.name,
@@ -65,6 +72,17 @@ class StreamMap(Primitive):
         forward=Do(Require(VALUE, KEEPS_SCALE, bound=STREAM), Do(Require(STREAM, KEEPS_SCALE, bound=VALUE), VALUE)),
         delta=Cat(Change(0), If(OWN, Sum(SumGains(DEPTH, Str("depth_how")), Change(1)), Change(1))),
         backward=(NOTHING, G))              # the stream is read through the map alone
+
+    def depth_share(self, op, derivation):
+        """The changes the L maps' own parameters build, summed as the rule sums them; none at init."""
+        stream, value = op.inputs
+        dxs = [None, derivation.own[value.name]]
+        _, changes = self.depth_rules(op, derivation, dxs)
+        _, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
+        return DepthShare(stream, (value,), derivation.forward[value.name],
+                          mono_max(one_changes) if one_changes else None, None,
+                          mono_max(changes) if changes else None,
+                          "not derived: the map's write x -> T(x) - x is a difference of equal scales", SUMMED_BOUND)
 
     def base_counts(self, op, graph):
         start = graph.stream_of(op.output).name

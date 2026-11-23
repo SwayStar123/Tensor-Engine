@@ -1169,6 +1169,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     Its output and the gradients of a deterministic scalar projection are checked against the module.  Random
     operations use the same fixed RNG seed on both executions (the module's train/eval state is preserved).  Pass
     ``check=False`` only when deliberately tracing an op or input which :class:`GraphModel` cannot execute.
+    A stack found from a depth axis is checked at its deeper build too; one declared with ``stacks`` has no deeper
+    build to check.
     Returns:
         A :class:`Traced` bridge containing the structural graph, base sizes, and
         methods that apply rendered rules. The trace assumes the builds differ
@@ -1286,8 +1288,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 _check_graph(builder.result, model, inputs, gm, _exact_record(gm, inputs),
                              builder.result.ratios({**builder.result.bases, a: blocks}))
             except FrontendError as error:
-                raise FrontendError(f"the graph's one block repeated does not execute the {a}={blocks} build "
-                                    f"({error}): the stack is not its traced block applied to its own output") from error
+                raise FrontendError(f"{error} at the {a}={blocks} build: the graph's one block repeated does not "
+                                    "execute it") from error
     return builder.result
 
 
@@ -3298,30 +3300,27 @@ class _Builder:
         self.record_layout(self.streams[prefix])
 
     def continue_streams(self, n) -> None:
-        """Where node ``n`` reads a stack's stream through a map of it the block applies (`continuation`), continue the
-        stream there (a stream_map op): ``n`` is outside that stack (the map ends its block), or adds a branch
-        computed from the map's value to it (the map precedes a residual add)."""
+        """Where node ``n`` reads a stack's stream through a map of it the block applies (`continuation`), the stream
+        continues there (a stream_map op), measured at the map's own node."""
         for m in _value_inputs(n):
             prefix = self.stack_of(m)
-            if prefix not in self.streams or (self.current_stack == prefix and not self.skips(n, m)):
-                continue
-            x = self.continuation(m, prefix)
+            x = self.continuation(m, prefix) if prefix in self.streams else None
             if x is not None:
-                name = x.tensor.name + ".stream"
-                self.values[m.name] = replace(x, tensor=self.g.stream_map(self.stream_head(prefix), x.tensor, name))
-                self.traced.tensor_nodes[name] = m.name
+                mapped = self.g.stream_map(self.stream_head(prefix), x.tensor, x.tensor.name + ".stream")
+                self.values[m.name] = replace(x, tensor=mapped)
+                self.traced.tensor_nodes[mapped.name] = m.name
                 self.record_layout(self.values[m.name])
-
-    def skips(self, n, m) -> bool:
-        """Whether ``n`` adds to its operand ``m`` a branch computed from it (subtracts one: ``m`` its minuend)."""
-        if op_key(n) not in ("add", "iadd", *SUBTRACTIONS) or (op_key(n) in SUBTRACTIONS and n.args[0] is not m):
-            return False
-        return any(isinstance(o, fx.Node) and o is not m and m in self.ancestors(o) for o in n.args[:2])
 
     def ancestors(self, n) -> set:
         """The FX nodes ``n`` is computed from."""
         if n not in self._ancestors:
-            self._ancestors[n] = {a for m in n.all_input_nodes for a in (m, *self.ancestors(m))}
+            found, todo = set(), list(n.all_input_nodes)
+            while todo:
+                m = todo.pop()
+                if m not in found:
+                    found.add(m)
+                    todo.extend(m.all_input_nodes)
+            self._ancestors[n] = found
         return self._ancestors[n]
 
     def stream_head(self, prefix: str) -> Tensor:

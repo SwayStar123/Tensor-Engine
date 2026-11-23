@@ -5,30 +5,24 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-23 — A post-norm block's stream ended at its first norm
 
-Blind wave 6, class B1 (bert): in `x = LN(x + attn(x)); x = LN(x + ffn(x))` the engine gave `attn.o` L^-1 on init and
-lr, `ffn.fc2` and the post-add norms' gains and biases none. Cause: the frontend read a residual add only where the
-skip was the stack's stream itself, and a norm's output was not one. The second add became a plain `add`, and
-everything after the first add fell outside the repeated block (`roles.blocks`): the graph was L attention blocks
-followed by one FFN, not the module (output difference 4.7 at depth 2 on a small post-norm stack).
-- `stream_map` (new primitive): the stream continues at a map of it applied in every block. Read as the residual
-  `x + (T(x) - x)`: the map keeps the stream's scale (required), a stream change passes once, the changes its own
-  parameters' updates build are summed over depth. The frontend continues a stream where the block reads it again
-  only through the map, in its own coordinates (`roles.maps_stream`).
-- Derived for post-norm (Adam, depth): branch outputs init L^-1, lr L^-1, wd L; branch-internal eps L^-1; in-stream
-  gains and biases lr L^-1, wd L. Both branches alike. The branch rows are pre-norm's: the norm's renormalisation
-  is O(c^2) per block for a branch at c = L^-1. HyperP's `thm:depth_scaling_fnorm` part 3 (`docs/papers/hyperp.md`)
-  states the same exponent for post-norm; no paper in `docs/papers/` gives the in-stream gains' and biases'.
-- The map's ops are exempt from the non-lazy desideratum as stream ops are (each block changes the stream by L^-1 of
-  it); without that the solver shrank the stream to L^-1 to keep the gains' change at their init scale.
-- `trace` now runs the graph check on the deeper build of a found stack: a stack that is not its traced block
-  repeated is refused (a block ending in its own linear map of the stream).
+Blind wave 6, class B1 (bert): in `x = LN(x + attn(x)); x = LN(x + ffn(x))` only `attn.o` got L^-1. Cause: the
+frontend read a residual add only where the skip was the stack's stream itself, so the second add was a plain `add`
+and everything after the first fell outside the repeated block: the graph was L attention blocks, then one FFN.
+- `stream_map` continues a stream at a map of it applied in every block, read as the residual `x + (T(x) - x)`: the
+  map keeps the stream's scale, a stream change passes once, its own parameters' updates are summed over depth. The
+  frontend finds it where the block reads its stream again only through the map (`roles.maps_stream`).
+- Derived (Adam, depth): branch outputs init L^-1, lr L^-1, wd L, the pre-norm block's rules (HyperP's
+  `thm:depth_scaling_fnorm` part 3 states the same exponent); in-stream gains and biases lr L^-1, wd L, which no paper
+  in `docs/papers/` gives.
+- The map's ops are exempt from the non-lazy desideratum, as stream ops are; with it the solver shrank the stream
+  to L^-1 to keep the gains' change at their init scale.
+- `trace` checks a found stack's graph against the deeper build (a stack not its block repeated is refused).
 - Measured (`tests/test_stream_map.py`, `tests/test_frontend_postnorm.py`): `GraphModel` over 2-16 blocks and the
-  module over 2-8 conform; stepping only the in-stream gains (biases), everything downstream changes flat in depth at
-  lr L^-1 (two-sided) and as L^+0.8 at the old lr. Beside the weights' updates the gains' are too small to see at
-  these depths, so the joint run has no power for them.
-- Open: the gain's wd L is the "update" decay radius's (wd lr constant), where the blind solver held it at 1; trained
-  transport through the per-block norm Jacobians is `GROWN_MAP_NEAR_IDENTITY`'s reading, not proved; a map's own
-  copy deviations are not summed over depth; no derivation golden holds a post-norm graph.
+  module over 2-8 conform. Stepping only the in-stream gains (biases), the change downstream is flat in depth at lr
+  L^-1 and rises as L^+0.8 at the old lr; beside the weights' updates theirs are too small for the joint run to see.
+- Open: the map's idempotence at init is stated (`stream_map.NEAR_IDENTITY`), not derived; trained transport through
+  the norm Jacobians is `GROWN_MAP_NEAR_IDENTITY`'s reading; the gain's wd L is the "update" decay radius's, where
+  the blind solver held 1; a map's copy deviations are not summed over depth.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

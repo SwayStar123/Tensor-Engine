@@ -474,18 +474,22 @@ def stream_maps(graph: Graph) -> set[int]:
     """ids of the ops of the streams' maps: on a path from a stream to the value its update continues it at (an update
     whose output is another input's value, `Primitive.value_preserving_inputs`). Each is its stream seen inside the
     block, so like a stream op (`solve._in_stream`) its blocks' own change is L^-1 of it, not lazy."""
-    out: set[int] = set()
-    for op in graph.ops:
-        if of(op).stream_role != "update":
-            continue
-        stream = op.inputs[0]
-        todo = [op.inputs[i] for i in of(op).value_preserving_inputs(op) if i]
-        while todo:
-            t = todo.pop()
-            if t is not stream and t.producer is not None and id(t.producer) not in out and depends_on(t, stream):
-                out.add(id(t.producer))
-                todo.extend(t.producer.inputs)
-    return out
+    from .provenance import cached      # cycle: provenance reads the roles
+
+    def compute() -> set[int]:
+        out: set[int] = set()
+        for op in graph.ops:
+            if of(op).stream_role != "update":
+                continue
+            stream = op.inputs[0]
+            todo = [op.inputs[i] for i in of(op).value_preserving_inputs(op) if i]
+            while todo:
+                t = todo.pop()
+                if t is not stream and t.producer is not None and id(t.producer) not in out and depends_on(t, stream):
+                    out.add(id(t.producer))
+                    todo.extend(t.producer.inputs)
+        return out
+    return cached(("stream maps",), graph, compute)
 
 
 def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:
