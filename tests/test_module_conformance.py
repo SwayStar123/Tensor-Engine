@@ -759,9 +759,10 @@ def _projection_values(cls, name):
     passes = {}     # per measured instance (one per width; the base build's records have no gradient): its passes
     for module, grad, training, output in captured:
         passes.setdefault(module, []).append((grad, training, output))
-    return traced, values, [(next(x for grad, training, x in run if grad and not training),     # probe
-                             next(x for _, training, x in run if training), run[-1][2])         # step, after
-                            for run in passes.values() if any(grad for grad, _, _ in run)]
+    # the measured instances' (not the gradient signal's copies, which never step): probe, step, after
+    return traced, values, [(next(x for grad, training, x in run if grad and not training),
+                             next(x for grad, training, x in run if grad and training), run[-1][2])
+                            for run in passes.values() if any(grad and training for grad, training, _ in run)]
 
 
 def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():

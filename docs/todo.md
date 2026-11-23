@@ -309,10 +309,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `validate` measures all its entries (measure the route's selected entries, or keep the row one-sided); the
     bound is unattained at isotropic init for P > min(fan_in, N) (no `NotMaximal` raised: record it from the rank
     reading); the grown backward (`per-block grown action`) keeps the spread reading.
-  - Coverage (`coverage`, findings 2026-11-23), open: P420 B1 (post-norm depth) is now detected, not fixed; refusals
-    left: dims not proportional to their axis (Llama's `int(8 w / 3)` gate), SOAP's incomplete `tok_emb` use records;
-    the class checks bound a class's change from above only (a sub-maximal class passes); a one-call entry point
-    (`validate.verify(build, example, ...)`: trace, derive, measure, `conformed`) so coverage is not opt-in.
+  - Coverage (`coverage`, findings 2026-11-23), open: P420 B1 (post-norm depth) is detected (from 8 seeds), not
+    fixed; a bias before BatchNorm behind a position merge keeps coefficients (the signal check fails it); zoo Llama's
+    wk gradient along width (-1.94 vs -1, before this change too) is undiagnosed; a zero-init class's decay is
+    unchecked (a second-step decay check); the class checks bound from above only (a sub-maximal class passes); a
+    one-call entry point (`validate.verify(build, example, layouts, optimizer, axes)`: trace, derive, measure with
+    seeds raised until no check is underpowered, the `UserModule` assumption checks, `conformed`, refusals as cells)
+    so coverage is not opt-in.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
