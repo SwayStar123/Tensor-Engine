@@ -218,10 +218,8 @@ Ranges over the laws:
 
 The release's arm (d) (`experiments/release/PROTOCOL.md`; `docs/research/cross_arch_conversion.md` §6, Theorem S's
 second form) on each `plan.PAIRS` pair, A → B, Engine arm, at the proxy, with κ at init from the engine (d-init) in
-place of a measured κ. Registered, not run: a pair runs only once its preconditions hold (below, generated). Today
-neither pair can: κ is undetermined at every hybrid group (the delta mixers' L2 `normalize` has no first-step rule).
-Another lead (`cl-134b-first-step`, stacked on #233) adds the L2 `normalize` and `delta_rule` first steps; once it
-lands, regenerating the export says whether the pairs fire.
+place of a measured κ. Registered, not run: a pair runs only once its preconditions hold (below, generated). The
+export must be regenerated (`--write`) before any phase-D run; the regenerated block says whether each pair fires.
 
 **Why per-group optima.** The rule S = D rests on a and on A's constants being per-group optima. With the demo's one
 global base lr on both sides, additive (Q) gives D − S = Σ_h [q_h(c*_A κ_g/κ_h) − q_h(c_a)] over the matched non-gated h
@@ -240,7 +238,9 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   the pair's sum only. The pass is not run jointly.
 - **Inputs** (frozen, `arm_d_inputs.json` and the block below, `python -m experiments.demos.architecture_part --write`;
   `--check` and `test_arm_d_inputs_are_current` find it stale): per pair the match, κ_g and κ_h (6 significant
-  digits), e_h/e_g at the proxy, shares, gates, each variant's stepped groups and engine-arm refusal
+  digits, context only), the ratio κ_g/κ_h paired over the replicas both sides share with its se and interval
+  (`tp.kappa.ratio`, bounds rounded outward) or why it is undetermined, the replica count, e_h/e_g at the proxy,
+  shares, gates, each variant's stepped groups and engine-arm refusal
   (`cross_arch.architecture_part` on both variants' engine-arm traces at the proxy config, first step at B's batch,
   betas and the trace's sequence `predictions.TRACE_SEQ`). The analysis and the plan read only
   this export. Nothing measured.
@@ -248,9 +248,12 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   group's ratio ≠ 1; the conversion refuses such a group without α̂ (`arm_d.conversion`). A pair with a ratio ≠ 1 needs
   A's per-group optima at a second horizon (c*_T ∝ T^(−α/(α+1))), which the plan does not run.
 - **Conversion** (`arm_d.conversion`). A matched group h of B gets c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1))
-  over its matches g (s_h = 1/m for one of m factors of a composed map, `FACTORISED_RATE_SPLIT`; else 1).
+  over its matches g (s_h = 1/m for one of m factors of a composed map, `FACTORISED_RATE_SPLIT`; else 1), κ_g/κ_h
+  the paired ratio, the point its interval is about (dividing the two unpaired κ would apply a different estimator).
+  Stated (`arm_d.STATED`): Theorem S's residual-share factor ρ_h^(1/(α+1)) is taken as 1; ρ_h is a data statistic (a
+  ratio of residual-weighted spectral masses) that neither the export nor the runs measure.
 - **U** (`arm_d.unconverted`), each stepped B group once: the unmatched, the gated (non-empty gates), and the matched
-  ones with κ_g or κ_h undetermined. No taring.
+  ones whose paired ratio is undetermined. No taring.
 - **Runs on B** (phase D, `plan.arm_d_plan`; seeds `plan.ARM_D_SEEDS` = 2–4): a = B at c*_B,h; b = B zero-shot at A's
   proxy optimum, a matched group at c*_A,g of its one match (several matches: refused), an unmatched one at c*_A;
   d0 = the conversion, U at its b value; d1 = d0 times one global scalar re-tuned on B (a `plan.ARM_D_GRID`-point
@@ -262,22 +265,59 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   void if |I_b| > 2 SE(I_b), else pass if |D − S| ≤ 2 SE(D − S), else fail. Secondary, H = ½(b − a): substantial,
   inconclusive or insufficient as D − H is below −2 SE, within ±2 SE, or above 2 SE. Each SE is the per-seed values'
   sd over √3 (2 df); a diverged run makes the verdict undetermined. Reported: D1 = d1 − a, and per converted group
-  log₂(c_B,h / c*_B,h) (the release's spectral-shape signature). Prediction: pass, under the additive premise and the
-  premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`).
+  log₂(c_B,h / c*_B,h) (the release's spectral-shape signature) with the groups whose |signature| exceeds τ (below):
+  a ratio error beyond its interval, a displaced centre, a scan's vertex error or a non-additive loss. Prediction:
+  pass, under the additive premise and the premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`).
+- **Tolerance** (`arm_d.tolerance`, `arm_d.certificate`, `plan.arm_d_blockers`; referee P306). A converted group h
+  whose applied ratio is off by y_h octaves costs k_h y_h²/2 (quadratic in log₂ lr, k_h an upper curvature). The budget
+  is the release's registered margin Δ = κ_lcb h²/8 (`verdicts.tolerance`, σ- and |U|-free) and the sum is bounded by
+  Σ_C k_h ≤ κ_ucb, both from B's global-lr curvature at the proxy anchor (`plan.curvature_interval`, each bound
+  one-sided at 0.05). Then Σ_C k_h y_h²/2 ≤ Δ for every |y_h| ≤ τ = (h/2)√(κ_lcb/κ_ucb), and with only the sum bounded
+  that is also the joint test's worst case. A ratio interval [lo, hi] about the applied point v passes iff log₂(v/lo)
+  and log₂(hi/v) are both ≤ τ; as a symmetric relative error, δ_max = 1 − 2^(−τ) (binding case: the true ratio below
+  v; 2^τ − 1 would admit log errors past τ). From the export alone (`arm_d.blockers`, the generated block) τ = h/2 =
+  0.25 octave, δ_max = 15.9%: an upper limit, anti-conservative by √(κ_lcb/κ_ucb); phase D and the analysis recheck at
+  the runs' τ. Hypotheses (`arm_d.TOLERANCE_STATED`): the global-lr curvature at B's per-group optimum is the one read
+  at the global-lr anchor with every group at its gauge default (a different point); Σ_C k_h is bounded by it only with
+  no cross-term between any two groups (converted or in U) and every group convex (otherwise Σ_C k_h becomes
+  max_s sᵀHs, and U's zero-shot offsets add a term linear in y); exact centres (a centre displaced by d adds k|d|τ,
+  linear in Δ); curvature bounds within h of the optimum; and the interval is `tp.kappa.ratio`'s, stated
+  (`KAPPA_SAMPLING_NORMAL`, `KAPPA_PARTICLE_BIAS`, `KAPPA_STEP_EXPANSION`), width limit only. Coverage: each interval
+  is a union of 4 two-sided t-terms at 0.27%, so n converted ratios hold jointly at ≥ 1 − 0.0108 n (stated; six ratios,
+  three roles × two pairs: 93.5%), and κ_ucb spends another 0.05; the generated block reports the ratios' part.
+  "Certified" below means this: a stated interval inside a registered tolerance, not a finite-sample guarantee.
 - **Deviations from the release arm.** Groups, not roles; per-group scans on both sides, not role scans on the source
   only; κ at init from the engine, not measured; U at its zero-shot value, not the gauge default; unmatched groups'
   zero-shot value A's global optimum.
-- **Preconditions** per pair (`arm_d.blockers`, evaluated from the export): both variants' engine arms run; some
-  stepped B group is converted; no converted group needs α̂; and the conversion is not vacuous: a one-sided paired t
-  test (level 0.05, 2 df) sees d0 below b with power ≥ 0.95 when the conversion is right (`arm_d.power`). The power
-  reads the quadratic model in log₂ lr with every converted group's curvature the global κ (stated: read as an upper
-  bound on each), so the gain is κ Σ_h m_h²/2 over the conversion's moves m_h = log₂(c_B,h / b_h), against the paired
-  sd √2σ, at r = σ/(κh²) = 0.05, the least noise the release's power table considers. A pair failing it is vacuous at
-  any noise the release plans for.
+- **Preconditions** per pair (`arm_d.blockers` from the export, `plan.arm_d_blockers` once B's curvature runs are in):
+  both variants' engine arms run; some stepped B group is converted; every converted ratio's interval within the
+  tolerance (else "κ ratio not certified at the loss budget", with a heuristic replica range: the whole half-width
+  shrinking as z_R/√R gives the low end, only its se term shrinking the high end, none where the held rest alone
+  exceeds δ_max; reported, not acted on); B's curvature has a positive lower bound; no converted group needs α̂; and the
+  conversion is not vacuous: a one-sided paired t test (level 0.05, 2 df) sees d0 below b with power ≥ 0.95 when the
+  conversion is right (`arm_d.power`). The power reads the quadratic model in log₂ lr under the tolerance's
+  Σ_C k_h ≤ κ, whose largest gain is κ max_h m_h²/2 over the conversion's moves m_h = log₂(c_B,h / b_h) (the whole sum
+  on the farthest moved), against the paired sd √2σ, at r = σ/(κh²) = 0.05, the least noise the release's power table
+  considers. A pair failing it is vacuous at any noise the release plans for and any split of κ.
+- **Why an uncertified pair is blocked, not run as exploratory.** Outside the tolerance the conversion's own ratio
+  error can cost more than Δ, so neither verdict reads on Theorem S: a pass could hide it (see the verdict's blind spot
+  below) and a fail could be the interval's. A release claim needs the sound default; exploratory runs would need
+  their own change-log entry.
+- **Stated limitations** (not fixed by the rule): the verdict |D − S| ≤ 2 SE(D − S) has little power against one
+  group's error: under `power`'s noise model SE(D − S) = σ √((|U|² − |U| + 2)/3) (|U| ≈ 57 / 60 unconverted groups:
+  ≈ 33σ), so one converted group's error of up to at least `arm_d.detectable` octaves (≈ 1.3 at r = 0.05) is
+  invisible to it;
+  the tolerance and the signature above carry the per-group check. Additivity (H2) is least plausible on exactly the
+  shared roles (final norm gain and readout write the same logits; the embedding shares the stream) and is checked only
+  at b (I_b). The width limit's κ differs from the executed one on two shared roles (`findings_log.md` 2026-11-19/20:
+  the final gain's limit κ 0.41–0.56 of the executed, `out.weight`'s executed b 1.5–2.1× the limit's at n = 32); no
+  interval covers that gap. A seed-1 three-point vertex leaves centres displaced by a fraction of an octave, where the
+  tolerance is linear in Δ, not √Δ.
 - **Cost** (`plan.arm_d_cost`, `sweep.config_gpu_hours` at the proxy config, before extensions): 5 scan runs per
   stepped group on A and B, and on B (stepped groups + 4) × 3 + 7 more; the wall-clock on `plan.ARM_D_GPUS` GPUs, each
   scan step after the one before (A and B side by side), then B's runs, then d1's best. Per pair below; the groups,
-  matches and κ are in `arm_d_inputs.json`.
+  matches and κ are in `arm_d_inputs.json`. Both pairs scan dense identically (the same named runs), so the cost table
+  counts dense's scan once (`plan.arm_d_runs`).
 
 <!-- arm (d) inputs: generated by `python -m experiments.demos.architecture_part --write`; do not edit -->
 
@@ -382,3 +422,8 @@ contingency, $1,283 at $2 and $962 at $1.5 per GPU-h; at 16 (the cubic law's exp
   (`verdicts.NoOptimum` in the gate).
 - 2026-11-18, before any run: predictions and arm (d)'s inputs regenerated on train 1123 (#283's ε sizing, #277's
   κ particle-bias refusal, #259's gates): KDA's `f_down` / `f_up` ε exponents and the stated sets move; no pair fires.
+- 2026-11-23, before any run (referee P306): arm (d) applies the paired ratio κ_g/κ_h and exports its interval; a
+  pair fires only with every converted ratio's interval inside τ = (h/2)√(κ_lcb/κ_ucb) of B's curvature (δ_max =
+  1 − 2^(−τ); h/2 from the export alone, an upper limit) at the budget Δ = κ_lcb h²/8, else blocked; `arm_d.power`'s
+  gain κ max_h m_h²/2 under Σ_C k_h ≤ κ (was κ Σ_h m_h²/2); the signature reports groups beyond τ; ρ_h = 1 stated; the
+  verdict's blind spot and the intervals' joint coverage reported; dense's shared scan counted once in the cost table.
