@@ -5,36 +5,38 @@ L_h(c): the mean cross-entropy on a held-out probe batch after group h alone tak
 independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0) in the width limit
 (`program.LimitModel`) at fixed batch, positions, depth and vocabulary K. kappa = E[b] / E[a] over replicas.
 
-The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish,
-so the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot (the network-curvature
-term vanishes), plus the finite-K term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0
-behind an eps-free norm of uniform fixed gain, else read from the stencil's second difference of the readout input's
-squared norm, its step and particle errors extrapolated and bounded with b's; its own remainder, of relative order the
-init logits' variance v ||z||^2, is in no bound). The class contractions are exact (r_c^T r_d = [c = d] - 1/K,
-r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets are integrated over the data law. A run carries no K-sized
-array: its readout writes a reduced class space (`_classes`) on which every hidden backward is exact. Under a step
-linear in the gradient (SGD) the step's targets are integrated too (two reduced rows); otherwise they are sampled (one
-row per class of the step's targets and one for the rest). b reads fdot's square as the product of two independent
-particle halves of the readout's fan-in (`_Line._halves`): no readout Wishart self-term, so no K / V bias. What stays
-particle-biased is the hidden law's
-population statistics (normalisers, attention, conditioning): its 1/V series, with K-free coefficients, is read from
-virtual widths V/2, V and 2V (`_particle`, `KAPPA_PARTICLE_BIAS`, Stated). That series assumes a deterministic limit:
-after its own step a fixed-size map shared across heads (KDA's f_down) has a random rank-d Gram, and kappa is then the
-init-averaged E[b] / E[a] over replicas.
+The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish, so
+the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot + r0^T fddot (the
+network-curvature term, from the stencil's second differences, `_replica`: odd in the readout's init, so 0 in the limit,
+unless a decay moves the init, whose cross term with the step carries it twice), plus the finite-K term b_perp of the
+readout's rows outside the step residuals' span (`_perp`: 0 behind an eps-free norm of uniform fixed gain, else read
+from the stencil's second difference of the readout input's squared norm, its step and particle errors extrapolated and
+bounded with b's; its own remainder, of relative order the init logits' variance v ||z||^2, is in no bound). The class
+contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets are
+integrated over the data law. A run carries no K-sized array: its readout writes a reduced class space (`_classes`) on
+which every hidden backward is exact. Under a step linear in the gradient (SGD) the step's targets are integrated too
+(two reduced rows); otherwise they are sampled (one row per class of the step's targets and one for the rest). b reads
+fdot's square as the product of two independent particle halves of the readout's fan-in (`_Line._halves`): no readout
+Wishart self-term, so no K / V bias. What stays particle-biased is the hidden law's population statistics (normalisers,
+attention, conditioning): its 1/V series, with K-free coefficients, is read from virtual widths V/2, V and 2V
+(`_particle`, `KAPPA_PARTICLE_BIAS`, Stated). That series assumes a deterministic limit: after its own step a fixed-size
+map shared across heads (KDA's f_down) has a random rank-d Gram, and kappa is then the init-averaged E[b] / E[a] over
+replicas.
 
-Every limit update is linear in its lr, so a run steps once at c = 1 and evaluates theta0 + c u (`_Line`) on one
-conditioned sample path. Central differences of the reduced logits at h (`MOVE`) and h/2 give per replica a, b at each
-step; the replicas are adjusted by control variates of known mean 0 (`_controls`, leave-one-out coefficients:
-`_adjusted`); E[a] and E[b] are Richardson-extrapolated in the step and each bounded (`_bounded`: t-quantile se under
-`KAPPA_SAMPLING_NORMAL`, particle bias, removed h^2 term widened by its remainder under `KAPPA_STEP_EXPANSION`), and
-kappa = E[b] / E[a] by P115 (92): |kappa-bar - kappa| <= (e_b + |kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`)
-unless E[a] > e_a and the bound is below kappa. A stencil reaching past `REACH` of the way to a rule's nearest
-singularity in c (`LimitModel.smooth_reach`, rho = |c| / R) runs at a smaller h (`_replica`); one on a singularity at
-init (rho infinite at any h) or moving the statistic of a rule degenerate at init (`LimitModel.degenerate_at_init`)
-refuses. Under `FIXED_EPS_PARTICLES` (a group whose stencil moves such a normaliser's input), `_doubling` screens the
-paired replicas for particle variance halving per doubling of V. Two models' kappas run on the same seeds draw every
-source they share alike (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas and refuses a
-fired side.
+Every limit update is linear in its lr, and so is decoupled weight decay's theta0 (1 - lr wd) (k = lr wd at c = 1,
+`EngineOptimizer`'s), so a run steps once at c = 1 and evaluates theta0 + c (u - k theta0) (`_Line`) on one conditioned
+sample path; the readout's own decay also scales its finite-K rows (`_decay`, `_perp`). Central differences of the
+reduced logits at h (`MOVE`) and h/2 give per replica a, b at each step; the replicas are adjusted by control variates
+of known mean 0 (`_controls`, leave-one-out coefficients: `_adjusted`); E[a] and E[b] are Richardson-extrapolated in the
+step and each bounded (`_bounded`: t-quantile se under `KAPPA_SAMPLING_NORMAL`, particle bias, removed h^2 term widened
+by its remainder under `KAPPA_STEP_EXPANSION`), and kappa = E[b] / E[a] by P115 (92): |kappa-bar - kappa| <= (e_b +
+|kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`) unless E[a] > e_a and the bound is below kappa. A stencil
+reaching past `REACH` of the way to a rule's nearest singularity in c (`LimitModel.smooth_reach`, rho = |c| / R) runs at
+a smaller h (`_replica`); one on a singularity at init (rho infinite at any h) or moving the statistic of a rule
+degenerate at init (`LimitModel.degenerate_at_init`) refuses. Under `FIXED_EPS_PARTICLES` (a group whose stencil moves
+such a normaliser's input), `_doubling` screens the paired replicas for particle variance halving per doubling of V. Two
+models' kappas run on the same seeds draw every source they share alike (`LimitModel.stream`), so `ratio` bounds
+kappa_g / kappa_h on the paired replicas and refuses a fired side.
 """
 from __future__ import annotations
 
@@ -65,7 +67,7 @@ from ..validate import expected_loss, mean_loss
 from . import MOVED_TOL
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, keyed, transform_of, with_init
-from .series import Saturated
+from .series import Saturated, Scalar
 from .tape import Layout, Node
 from .updates import take_unreached
 
@@ -94,8 +96,6 @@ def _class_constant(logits: list[torch.Tensor]) -> bool:
     return all(_rms(x - x.mean(-1, keepdim=True)) <= ZERO_TOL * _rms(x) for x in logits)
 
 
-_DECAYED = ("its step carries a weight decay: lr x decay shrinks the group in proportion to c, a first-order part of "
-            "its step that the limit does not run")
 _NO_GRADIENT = ("the targets' law is uniform and the init logits are class-constant: the population gradient "
                 "p(x) - E[y|x] vanishes at the init prediction, so the held-out E[a] is zero in the limit and kappa = "
                 "E[b] / E[a] needs a declared DataLaw with a skewed target law (or an input-dependent init prediction)")
@@ -257,12 +257,12 @@ def _radial(model, group: str, op: Op) -> bool:
     return not all(bool((v == v.reshape(-1)[0]).all()) for v in gains)
 
 
-def _perp(model, group: str, op: Op, classes: _Classes) -> float:
-    """b_perp per unit of d^2/dc^2 (||z||^2 / n) (`_Replica.radial`) at the model's own shape (`KAPPA_LIMIT_READOUT`):
-    (K - 1 - D) v n / (2K), v the readout's entry variance, n its growing fan-in, D the step's distinct targets (at
-    most K - 1 independent residuals); 0 where `_radial` reads nothing. Refused under integrated targets, which draw
-    no D."""
-    if not _radial(model, group, op):
+def _perp(model, group: str, op: Op, classes: _Classes, decay: float = 0.0) -> float:
+    """b_perp per unit of d^2/dc^2 ((1 - c k)^2 ||z||^2 / n) at the model's own shape (`KAPPA_LIMIT_READOUT`), k the
+    readout's own decay ``decay`` (`_decay`): (K - 1 - D) v n / (2K), v the readout's entry variance, n its growing
+    fan-in, D the step's distinct targets (at most K - 1 independent residuals); 0 where `_radial` reads nothing and
+    the readout does not decay. Refused under integrated targets, which draw no D."""
+    if not decay and not _radial(model, group, op):
         return 0.0
     if classes.labels is None:
         raise LimitRefusal("its b_perp reads d^2 ||z||^2 with the step's distinct targets D, which the integrated "
@@ -271,6 +271,17 @@ def _perp(model, group: str, op: Op, classes: _Classes) -> float:
     fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
     n = math.prod(model.shape.size(model.graph, dim.name) for dim in fan_in if Layout.grows(dim))
     return (k - 1 - min(d, k - 1)) / (2 * k) * model.weight_std(op) ** 2 * n
+
+
+def _decay(model, group: str, op: Op, weight_decay: float) -> float:
+    """k = lr wd of the readout's decoupled decay at the model's shape where ``group`` is the readout, else 0. Its
+    rows outside the step residuals' span then scale by 1 - c k, and z, which an untied readout does not read
+    (`_readout`), stays put: d^2/dc^2 ((1 - c k)^2 ||z||^2 / n) = 2 k^2 ||z||^2 / n at c = 0, `_Replica.radial`'s
+    0 plus 2 k^2 `_Replica.start`."""
+    rule = model.rules[group]
+    if op.param.name != group or rule.weight_decay is None:
+        return 0.0
+    return weight_decay * rule.lr.value(model.shape.ratios) * rule.weight_decay.value(model.shape.ratios)
 
 
 def kernel_step(k: torch.Tensor, lam: float, q: torch.Tensor, v: torch.Tensor, law: torch.Tensor) -> tuple[float, float]:
@@ -384,8 +395,9 @@ class _Scaled:
 
 
 class _Line:
-    """theta0 + c u on a run stepped once at base constant 1 (``explicit``: its explicit parameters, each rebuilt from
-    its init and its moves, `with_init`): `forward` sets c and returns the held-out rows' reduced logits (r^0) per
+    """theta0 + c (u - k theta0) on a run stepped once at base constant 1, k its decoupled decay's lr x wd
+    (`LimitModel.start`, `GrownMatrix.shrink`; ``explicit``: its explicit parameters, each rebuilt from its init and
+    its moves, `with_init`): `forward` sets c and returns the held-out rows' reduced logits (r^0) per
     particle half. A step moving the input of a rule degenerate at init (`LimitModel.degenerate_at_init`: a
     normaliser's statistic zero or eps-dominated) is refused through the logits it reaches (`_logits`), with each
     degeneracy's consequence (`cross_arch_conversion.md` §2, R1 / R2)."""
@@ -395,13 +407,15 @@ class _Line:
         limit.tape.clear()
         limit.tape.recording = False        # only forwards from here: nothing is differentiated
         self.explicit = explicit
-        self.grown = [(m, list(m.updates)) for m in _matrices(limit) if m.updates]
+        self.grown = [(m, list(m.updates), m.shrink) for m in _matrices(limit) if m.updates or m.shrink]
+        self.decays = any(h.decay is not None for h in limit.hyper.values())
 
     def forward(self, c: float) -> torch.Tensor:
         for key in self.explicit:
-            self.limit.params[key].value = with_init(self.limit.param_init[key], self.limit.moves[key].scale(c))
-        for m, updates in self.grown:
+            self.limit.params[key].value = with_init(self.limit.start(key, c), self.limit.moves[key].scale(c))
+        for m, updates, shrink in self.grown:
             m.updates = [_Scaled(u, c) for u in updates] if c else []
+            m.shrink = Scalar(c * shrink.coef, shrink.exp) if shrink is not None and c else None
         tokens, _, inputs = self.joint
         try:
             self.limit.forward(tokens, step=1, inputs=inputs)
@@ -465,7 +479,7 @@ class _Line:
 
 
 def _stepped(model, group: str, rules: dict, optimizer, betas, eps: float, virtual: int, seed: int, data: DataLaw,
-             step_batch, held_out) -> _Line:
+             step_batch, held_out, weight_decay: float = 0.0) -> _Line:
     """A run stepped once at c = 1 on ``step_batch`` in its reduced class space (`_classes`): its `_Line` on
     ``held_out``. Refused where ``group``'s gradient flows back through a tensor whose backward the limit could not
     determine (`Tape.refuse_gradient`, read through `_logits`), where the init logits do not vanish (the limit
@@ -485,7 +499,8 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, eps: float, virtu
     graph, dim = _reclassed(model.graph, op, len(classes.scales))
     limit = LimitModel(graph, model.derivation, rules, optimizer, {**model.shape.base, dim: len(classes.scales)},
                        dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=eps,
-                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed, base_std=model.base_std)
+                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed, base_std=model.base_std,
+                       base_weight_decay=weight_decay)
     op = limit.graph.tensors[op.output.name].producer
     layer = limit._final_layer(op.output)
     key = limit._param_key(op, layer)
@@ -544,37 +559,42 @@ def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, dict[str, float]]:
 @dataclass
 class _Replica:
     """One run: a and b at h and h / 2 (`_row`), the step h it ran, the stencil's largest rho and what the limit
-    stated; ``radial`` the second differences of ||z||^2 / n at h and h / 2 (`_Line.squared`, `_perp`); ``pilot``
-    the step it was given, before any halving."""
+    stated; ``radial`` the second differences of ||z||^2 / n at h and h / 2 (`_Line.squared`, `_perp`), ``start``
+    its value at init; ``pilot`` the step it was given, before any halving."""
     row: list
     stated: tuple[Stated, ...]
     step: float
     reach: float
     radial: tuple
+    start: float
     pilot: float
 
 
 def _replica(line: _Line, step: float) -> _Replica:
     """The run's a and b at h and h / 2: fdot by central differences of the reduced logits per half, a of the halves'
-    mean, b of their product (`_Classes`), after checking that the forward at c = 0 gives the init (vanishing) logits;
-    refused where the limit could not determine something. h is ``step`` halved until the stencil's rho is at most
-    `REACH` (rho is linear in c to first order): this run's own h, extrapolated and bounded per replica
-    (`_step_term`); refused below `FLOOR` of ``step`` or where halving does not shrink rho. `FIXED_EPS_PARTICLES` is
-    stated only of a normaliser whose input the stencil moves: a and b read no derivative of another."""
+    mean, b of their product (`_Classes`) plus, under decay, r0^T fddot (-a's contraction of the halves' mean second
+    difference), after checking that the forward at c = 0 gives the init (vanishing) logits; refused where the limit
+    could not determine something. h is ``step`` halved until the stencil's rho is at most `REACH` (rho is linear in c
+    to first order): this run's own h, extrapolated and bounded per replica (`_step_term`); refused below `FLOOR` of
+    ``step`` or where halving does not shrink rho. `FIXED_EPS_PARTICLES` is stated only of a normaliser whose input the
+    stencil moves: a and b read no derivative of another."""
     limit, classes = line.limit, line.readout.classes
     if _rms(line.forward(0.0)) > 0:
         raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
     q0, beta = line.squared(), line.update_part()
+    still = torch.zeros_like(beta[0])       # the readout's own update is linear in c: no second difference
+    curved = 1.0 if line.decays else 0.0     # r0^T fddot is 0 in the limit without decay: no particle noise read
     pilot, last = step, math.inf
     while True:
         row, radial, reached = [], [], {}
         for c in (step, step / 2):
             (plus, r_plus, q_plus), (minus, r_minus, q_minus) = [(*_admissible(line, s), line.squared())
                                                                  for s in (c, -c)]
-            f = (plus - minus) / (2 * c)
+            f, s = (plus - minus) / (2 * c), (plus + minus) / c ** 2     # the init logits vanish (above)
             row += [classes.gain(f.mean(0), beta.mean(0)).item(),
-                    classes.curvature(f[0], f[1], beta[0], beta[1]).item()]
+                    classes.curvature(f[0], f[1], beta[0], beta[1]).item()
+                    - curved * classes.gain(s.mean(0), still).item()]
             radial.append((q_plus - 2 * q0 + q_minus) / c ** 2)
             for name, r in (*r_plus.items(), *r_minus.items()):
                 reached[name] = max(r, reached.get(name, 0.0))
@@ -596,19 +616,22 @@ def _replica(line: _Line, step: float) -> _Replica:
         raise LimitRefusal("; ".join(f"a damping regime starts only beyond width ratio {x:g}" for x in unreached))
     stated = tuple(dict.fromkeys(s for where, s in limit.stated
                                  if s is not FIXED_EPS_PARTICLES or reached.get(where, 0.0) > 0))
-    return _Replica(row, stated, step, reach, tuple(radial), pilot)
+    return _Replica(row, stated, step, reach, tuple(radial), q0, pilot)
 
 
 def _run(model, group: str, rules: dict, optimizer, betas, eps: float, virtual: int, seed: int, data: DataLaw, batches,
-         step: float | None) -> _Replica:
+         step: float | None, weight_decay: float = 0.0) -> _Replica:
     """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
-    line = _stepped(model, group, rules, optimizer, betas, eps, virtual, seed, data, *batches)
+    line = _stepped(model, group, rules, optimizer, betas, eps, virtual, seed, data, *batches, weight_decay)
     readout = line.readout
     replica = _replica(line, _pilot(lambda c: line.forward(c).mean(0)) if step is None else step)
     del line        # nothing else holds it (a kept bound `forward` would): collected here, not during the next run
     gc.collect()
-    perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
-    replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
+    op = model.graph.tensors[readout.op.output.name].producer
+    decay = _decay(model, group, op, weight_decay)
+    perp = _perp(model, group, op, readout.classes, decay)
+    curvature = [r + 2 * decay ** 2 * replica.start for r in replica.radial]
+    replica.row = [x + perp * curvature[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]
     return replica
 
 
@@ -784,8 +807,8 @@ def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[floa
     return value, _se(psi), z * _se(psi) + particle + _step_term(_removed(lambda m: at(m, 2), y), z, reach)
 
 
-def _group(model, h: str, optimizer, betas, eps, batch, seq_len, data, replicas, virtual,
-           seed) -> FirstStep | Unbounded:
+def _group(model, h: str, optimizer, betas, eps, batch, seq_len, data, replicas, virtual, seed,
+           weight_decay: float = 0.0) -> FirstStep | Unbounded:
     if _averaged(model, h, optimizer):
         raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries are "
                        "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series in 1/V "
@@ -798,7 +821,7 @@ def _group(model, h: str, optimizer, betas, eps, batch, seq_len, data, replicas,
         for r in seeds:
             gen = torch.Generator().manual_seed(r)
             batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
-            runs.append(_run(model, h, rules, optimizer, betas, eps, v, r, data, batches, step))
+            runs.append(_run(model, h, rules, optimizer, betas, eps, v, r, data, batches, step, weight_decay))
             step = runs[0].pilot    # piloted once: a halving stays its own run's
             if v == virtual:
                 controls.append(_controls(model.graph, model.shape.base, data, batches))
@@ -920,7 +943,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     the optimizer's base eps the trained model runs, times the rule's (in the limit: vanishing, held at that value or
     dominating by its width exponent against the gradient's); the model's base init stds (``model.base_std``) are the
     limit's, a traced constant's base value among them (`_unstarted` refuses one without). ``weight_decay``: the
-    trained optimizer's base decay; a nonzero one refuses every group whose rule decays (`_DECAYED`). ``batch`` x
+    trained optimizer's base decay, run on the line (`_Line`; L2 coupled into the gradient refuses,
+    `program.COUPLED_DECAY`). ``batch`` x
     ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with class-constant init logits
     refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same
     at V and 2V), shared by the model's groups."""
@@ -939,11 +963,9 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
         return {h: Undetermined(f"the limit does not run this model: {'; '.join(unrun)}") for h in groups}
     found = {}
     for h in groups:
-        if weight_decay and model.rules[h].weight_decay is not None:
-            found[h] = Undetermined(_DECAYED)
-            continue
         try:
-            found[h] = _group(model, h, optimizer, betas, eps, batch, seq_len, data, replicas, virtual, seed)
+            found[h] = _group(model, h, optimizer, betas, eps, batch, seq_len, data, replicas, virtual, seed,
+                              weight_decay)
         except LimitRefusal as e:
             found[h] = Undetermined(str(e))
         except LogitsGrow as e:
@@ -964,9 +986,10 @@ class Executed:
 
 
 def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
-             data: DataLaw, eps: float = DEFAULT_EPS) -> Executed:
+             data: DataLaw, eps: float = DEFAULT_EPS, weight_decay: float = 0.0) -> Executed:
     """`first_steps`' estimator on the executed model at ``model``'s shape (a `torch_model.GraphModel` rebuilt per
-    seed in float64 with its base stds, stepped by `torch_optim.EngineOptimizer` at base eps ``eps``): per seed a fresh
+    seed in float64 with its base stds, stepped by `torch_optim.EngineOptimizer` at base eps ``eps`` and base decay
+    ``weight_decay``, coupled or decoupled linear in the lr as the update is): per seed a fresh
     init, a step batch and a held-out batch, ``group`` alone stepped at base constant 1, a and b by central differences
     at h (`MOVE`, piloted on the first seed and shared, `_pilot`) and h / 2, the held-out loss's target integrated as
     there (`expected_loss`), kappa Richardson-extrapolated and adjusted by the same controls (`_controls`); refused
@@ -985,7 +1008,8 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
         controls.append(_controls(model.graph, model.shape.base, data, batches))
         mean_loss(model.graph, net(tokens, inputs=inputs or None)[0], targets, batch).backward()
         before = {k: p.detach().clone() for k, p in net.params.items()}
-        EngineOptimizer([g for g in param_groups(net, 1.0, eps, optimizer=optimizer, base_betas=betas)
+        EngineOptimizer([g for g in param_groups(net, 1.0, eps, optimizer=optimizer, base_weight_decay=weight_decay,
+                                                 base_betas=betas)
                          if g["name"].rsplit("__", 1)[0] == group]).step()
         step = {k: net.params[k].detach() - before[k] for k in before}
 

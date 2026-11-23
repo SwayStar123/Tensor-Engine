@@ -25,9 +25,9 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
-from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.program import COUPLED_DECAY, LATER_DECAY, LimitModel, to_scalar
 from tensor_engine.tp.select import UNTRACKED
-from tensor_engine.tp.series import Series, Term
+from tensor_engine.tp.series import Scalar, Series, Term
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
 from tests.known_misses import listed
 
@@ -105,13 +105,76 @@ def test_a_reach_halving_cannot_bring_under_its_bound_refuses(reach, why, monkey
     assert isinstance(found, Undetermined) and found.reason.startswith("no admissible step") and why in found.reason
 
 
-def test_a_decayed_group_under_a_nonzero_weight_decay_is_refused_saying_so():
-    """The limit runs no weight decay: lr x decay is a first-order part of the step, so a nonzero base decay refuses
-    every group whose rule decays, before any run."""
+WD = 0.1    # the release demo's AdamW base decay
+
+
+def _decay(model, group: str) -> float:
+    """k = lr wd at c = 1 in the limit (`Hyper.decay`): its r^0 coefficient, 0 where it vanishes with width."""
+    rule = model.rules[group]
+    k = to_scalar(rule.lr, {}) * Scalar(WD) * to_scalar(rule.weight_decay, {})
+    assert k.exp <= 0, k
+    return k.coef if k.exp == 0 else 0.0
+
+
+def _invariant() -> Graph:
+    """W_h read only through an eps-free norm: its loss is scale-invariant in W_h."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh", name="h0")
+    g.loss(g.linear(g.norm(g.linear(h, n, "W_h"), "z", gain=False, eps=0.0), g.dim("out"), "W_out"))
+    return g
+
+
+def _first_step(found) -> FirstStep:
+    """A group's `FirstStep`, kept by `Unbounded` where its kappa's own bound reaches 0."""
+    found = found.estimate if isinstance(found, kappa.Unbounded) else found
+    assert isinstance(found, FirstStep), found
+    return found
+
+
+def test_decay_of_a_scale_invariant_group_moves_b_by_minus_2k_a():
+    """L(theta0 (1 - c k) + c u) = L(theta0 + c u / (1 - c k)) behind an eps-free norm: a is unchanged and b moves by
+    2 k grad L . u = -2 k a (the network-curvature term, by Euler's identity), per replica on the same seeds. The paired
+    difference b_decayed - b + 2 k a is 0 within its own bound (`kappa._bounded`); without the -2 k a it is not."""
+    model = _model(_invariant(), ADAM, MLP_BASE)
+    k = _decay(model, "W_h")
+    plain, decayed = (_first_step(first_steps(model, ADAM, **PROBE, weight_decay=wd, replicas=12,
+                                              groups={"W_h"})["W_h"]) for wd in (0.0, WD))
+    assert decayed.a == pytest.approx(plain.a, rel=1e-9), (plain, decayed)
+    moved = decayed.replicas - plain.replicas
+    gain = torch.zeros_like(moved)
+    gain[:, 1::2] = plain.replicas[:, 0::2]       # each b column's a
+    z, reach = kappa._quantile(len(moved)), max(plain.reach, decayed.reach)
+    value, _, error = kappa._bounded(moved + 2 * k * gain, 1, z, reach)
+    assert abs(value) <= error, (value, error, k)
+    value, _, error = kappa._bounded(moved, 1, z, reach)
+    assert abs(value) > error, (value, error, k)
+
+
+def test_the_limit_runs_decoupled_decay_on_a_curved_group_as_the_executed_step():
+    """W_h behind tanh: its decay's cross term with the step moves b at leading order. The executed AdamW-decayed
+    first step at width ratio 16 lies within the decayed limit's bound, and outside the undecayed limit's."""
+    graph = mlp()
+    run = executed(_model(graph, ADAM, MLP_BASE, 16.0), ADAM, "W_h", **PROBE, weight_decay=WD, seeds=range(64))
+    model = _model(graph, ADAM, MLP_BASE)
+    plain, decayed = (first_steps(model, ADAM, **PROBE, weight_decay=wd, replicas=REPLICAS, groups={"W_h"})["W_h"]
+                      for wd in (0.0, WD))
+    assert isinstance(plain, FirstStep) and isinstance(decayed, FirstStep), (plain, decayed)
+    assert abs(run.kappa - decayed.kappa) - Z * run.se <= decayed.error, (run, decayed)
+    assert abs(run.kappa - plain.kappa) - Z * run.se > plain.error, (run, plain)
+
+
+def test_coupled_l2_and_decay_past_the_first_update_are_refused_saying_so():
+    """L2 coupled into Adam's gradient puts theta0 inside the transform (no gradient factor the limit runs), and a
+    later update would have to shrink the earlier ones: both refuse, before any run."""
     model = _model(mlp(), ADAM, MLP_BASE)
-    found = first_steps(model, ADAM, **PROBE, weight_decay=0.1, replicas=2, virtual=4)
-    decayed = {name for name, rule in model.rules.items() if rule.weight_decay is not None}
-    assert decayed and all(found[name] == Undetermined(kappa._DECAYED) for name in decayed), found
+    rules = {**model.rules, "W_h": replace(model.rules["W_h"], gradient_coupled_l2=True)}
+    coupled = _model(mlp(), ADAM, MLP_BASE, rules=rules)
+    found = first_steps(coupled, ADAM, **PROBE, weight_decay=WD, replicas=2, virtual=4, groups={"W_h"})["W_h"]
+    assert found == Undetermined(f"W_h: {COUPLED_DECAY}"), found
+    limit = LimitModel(model.graph, model.derivation, model.rules, ADAM, MLP_BASE, base_weight_decay=WD)
+    with pytest.raises(LimitRefusal, match=LATER_DECAY):
+        limit.step(2)
 
 
 def _zero_branch(factor: float | None) -> Graph:
@@ -957,12 +1020,12 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     seen, screened = [], []
     stated = () if doubling_score is None else (FIXED_EPS_PARTICLES,)
 
-    def run(model, group, rules, optimizer, betas, eps, virtual, seed, data, batches, step):
+    def run(model, group, rules, optimizer, betas, eps, virtual, seed, data, batches, step, weight_decay):
         seen.append((virtual, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
         return kappa._Replica([a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h], stated, h, 0.0,
-                              (0.0, 0.0), h)
+                              (0.0, 0.0), 0.0, h)
 
     def screen(x):
         screened.append(x)

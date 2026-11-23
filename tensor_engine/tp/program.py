@@ -79,6 +79,10 @@ from .updates import Hyper, take_unreached
 
 SATURATED = ("a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so "
              "their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles")
+COUPLED_DECAY = ("its weight decay is L2 coupled into the gradient: the limit's update rules transform the gradient's "
+                 "factors, not g + lambda theta0, whose init part is no such factor")
+LATER_DECAY = ("decoupled weight decay past the first update: the limit shrinks the init, not the updates already "
+               "taken")
 
 
 INDEPENDENT_COORDINATES = Stated(
@@ -233,6 +237,7 @@ class GrownMatrix:
             self.gauss = GaussianMatrix(key, self.c_in, self.c_out, self.base_out / self.base_in, gen, dtype,
                                         along=self.along)
         self.updates: list = []
+        self.shrink: Scalar | None = None         # the init's change: W0 acts as W0 (1 + shrink) (`Hyper.decay`)
         self.step_updates: list[list] = []        # per update: the FiniteRank terms it added
         self.pairs: list = []                     # this step's (D, X) gradient factors, column series
         self.history: list = []                   # per step: its list of (D, X)
@@ -269,6 +274,8 @@ class GrownMatrix:
                         regressed |= part is parts.dot
                         z, par, dependencies = part
                         out.add_parts(e + self.scale.exp + shift, [(z * self.scale.coef, par, dependencies)], t.origin)
+        if self.shrink is not None:
+            out = out + out.times(self.shrink)
         for u in self.updates:
             applied = u.apply(x, transpose)
             self.sampled |= applied.prune().top is not None
@@ -291,6 +298,8 @@ class GrownMatrix:
                                             if node.grad_refused or node.cotangent() is not None))
         self.uses = []
         added = self.rule.grown_step(self, t)
+        if self.hyper.decay is not None:        # decoupled: the first update only (`LimitModel.step`)
+            self.shrink = Scalar(-self.hyper.decay.coef, self.hyper.decay.exp)
         self.updates.extend(added)
         self.step_updates.append(added)
         return added
@@ -360,7 +369,9 @@ class LimitModel:
     (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's).
     ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily` laws;
     fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates.
-    ``base_std``: per-parameter base init stds (`GraphModel`'s)."""
+    ``base_std``: per-parameter base init stds (`GraphModel`'s). ``base_weight_decay``: the base of each rule's
+    decoupled decay, run as `EngineOptimizer` runs it (theta <- theta (1 - lr wd), then the update; `Hyper.decay`) on
+    the first update (`LATER_DECAY`); a rule coupling it into the gradient refuses (`COUPLED_DECAY`)."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
@@ -369,7 +380,7 @@ class LimitModel:
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
                  test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW,
-                 base_std: dict | None = None):
+                 base_std: dict | None = None, base_weight_decay: float = 0.0):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
@@ -404,8 +415,13 @@ class LimitModel:
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
                 eps = None if (base_eps is None or r.eps is None) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
+                decay = None
+                if base_weight_decay and r.weight_decay is not None:
+                    if r.gradient_coupled_l2:
+                        raise LimitRefusal(f"{name}: {COUPLED_DECAY}")
+                    decay = lr * Scalar(base_weight_decay) * to_scalar(r.weight_decay, self.ratios)
                 self.hyper[name] = Hyper(transform_of(optimizer, p, geometry[name], momentum), lr, eps,
-                                         to_scalar(r.multiplier, self.ratios), betas)
+                                         to_scalar(r.multiplier, self.ratios), betas, decay)
             self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult
         if momentum is not None and not any(_takes(h.transform, "momentum") for h in self.hyper.values()):
             raise ValueError(f"momentum={momentum}: no trained parameter's transform takes it (SGD's heavy ball runs "
@@ -1177,7 +1193,10 @@ class LimitModel:
 
     @_kept
     def step(self, t: int) -> dict:
-        """Apply update t to every parameter; returns {key: (exponent, RMS coefficient) of the change}."""
+        """Apply update t to every parameter; returns {key: (exponent, RMS coefficient) of the change, its decay
+        aside}."""
+        if t > 1 and any(h.decay is not None for h in self.hyper.values()):
+            raise LimitRefusal(LATER_DECAY)
         sizes, self.update_refused = {}, {}
         for key, p in self.params.items():
             if self.hyper[key.rsplit("__", 1)[0]].transform is None:
@@ -1193,6 +1212,14 @@ class LimitModel:
                 sizes[key] = self._step_explicit(key, p, t)
         return sizes
 
+    def start(self, key: str, c: float = 1.0) -> Series:
+        """An explicit parameter's init as its stepped value holds it: shrunk by its decay (`Hyper.decay`) at lr
+        times ``c`` once it has stepped, theta0 (1 - c lr wd)."""
+        init, decay = self.param_init[key], self.hyper[key.rsplit("__", 1)[0]].decay
+        if decay is None or key not in self.moves:
+            return init
+        return init - init.times(decay).scale(c)
+
     def _step_explicit(self, key: str, node: Node, t: int):
         name = key.rsplit("__", 1)[0]
         h, st = self.hyper[name], self.state[key]
@@ -1206,7 +1233,7 @@ class LimitModel:
         for e, term in delta.terms.items():
             moves.add_parts(e, term.parts(), term.origin)
         self.moves[key] = moves
-        node.value = with_init(self.param_init[key], self.moves[key])
+        node.value = with_init(self.start(key), self.moves[key])
         if delta.undetermined:
             self.update_refused[key] = self.tape.refusal(f"{key} (update {t}): {UNDETERMINED}")
         if node.value.undetermined:

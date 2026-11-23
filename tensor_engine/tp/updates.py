@@ -41,12 +41,14 @@ from .series import (ROUNDING, UNDETERMINED, Families, Floor, Origin, Parity, Sc
 @dataclass
 class Hyper:
     """How one parameter is updated: its transform (None: frozen, never updated, no lr), its scaled
-    hyperparameters, and the multiplier between stored and effective weights."""
+    hyperparameters, and the multiplier between stored and effective weights; ``decay`` decoupled weight decay's lr x wd
+    (None: none), the weight's shrink per step."""
     transform: Transform | None
     lr: Scalar | None
     eps: Scalar | None
     mult: Scalar
     betas: tuple = (0.9, 0.99)       # momentum and other execution settings are the transform's own
+    decay: Scalar | None = None
 
 
 def leading_common(pairs: list[tuple[Series, Series]]):
