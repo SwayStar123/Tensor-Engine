@@ -1,5 +1,8 @@
 import TensorEngine.Proofs.TP4bLimits.Clip.Rules
 import TensorEngine.OpsReal
+import TensorEngine.Proofs.Programs.Rate.Fourth
+import TensorEngine.Proofs.Programs.Rate.Ideal
+import TensorEngine.Proofs.ProgramsAS.Coupling
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.MeasureTheory.Integral.Prod
 
@@ -437,6 +440,564 @@ private lemma nt_frozen_energy (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
   filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
   exact hA n hn (Z n ω)
 
+/-- Enumerate a single tensor, keeping the input dimension and both square-matrix indices. -/
+private lemma nt_layer_entries {n : ℕ} (l : Layer H) :
+    ∃ (I : Type) (_ : Fintype I) (e : I → Edge H d n), (∀ i, (e i).layer = l) ∧
+      ∀ w, layerSum w l = ∑ i, w (e i) := by
+  by_cases h₀ : l.val = 0
+  · refine ⟨Fin n × Fin d, inferInstance, fun i => .input i.1 i.2,
+      fun _ => Fin.ext h₀.symm, fun w => ?_⟩
+    simp only [layerSum, dif_pos h₀, Fintype.sum_prod_type]
+  by_cases hm : l.val ≤ H
+  · let k : Fin H := ⟨l.val-1, by omega⟩
+    refine ⟨Fin n × Fin n, inferInstance, fun i => .middle k i.1 i.2, ?_, fun w => ?_⟩
+    · intro i
+      apply Fin.ext
+      change l.val - 1 + 1 = l.val
+      omega
+    · simp only [layerSum, dif_neg h₀, dif_pos hm, k, Fintype.sum_prod_type]
+  · refine ⟨Fin n, inferInstance, Edge.output, ?_, fun w => ?_⟩
+    · intro i
+      apply Fin.ext
+      have := l.isLt
+      change H + 1 = l.val
+      omega
+    · simp only [layerSum, dif_neg h₀, dif_neg hm]
+
+/-- In layer coordinates the normalized Frobenius reading is a Euclidean norm. -/
+private lemma nt_norm_entries {n : ℕ} (l : Layer H) {I : Type} [Fintype I]
+    (e : I → Edge H d n) (he : ∀ w, layerSum w l = ∑ i, w (e i))
+    (w : Weights H d n) (b : ℝ) :
+    ntNorm w l b = ‖(WithLp.toLp 2 (fun i => w (e i)) : EuclideanSpace ℝ I)‖ / (n : ℝ) ^ b := by
+  simp only [ntNorm, he, EuclideanSpace.norm_eq, Real.norm_eq_abs, sq_abs,
+    WithLp.ofLp_toLp]
+
+/-- Size of a direction before multiplication by its NTP step scale. -/
+private def ntBounded (U : (n : ℕ) → Weights H d n) : Prop :=
+  ∀ l, ∃ C : ℝ, ∀ᶠ n in atTop, ntNorm (U n) l (countExponent l) ≤ C
+
+/-- The displacement is a bounded direction in the physical update units of its own layer. -/
+private def ntNear (A W : (n : ℕ) → Weights H d n) : Prop :=
+  let p := AbcdParam.ntp (H+1)
+  ∃ U : (n : ℕ) → Weights H d n, ntBounded U ∧ ∀ n e,
+    W n e = A n e + (n : ℝ) ^ (-(p.a e.layer + p.c e.layer)) * U n e
+
+/-- A bounded scalar multiple of another bounded direction stays in the same neighborhood. -/
+private lemma nt_near_add {A W W' : (n : ℕ) → Weights H d n} (hW : ntNear A W)
+    {V : (n : ℕ) → Weights H d n} (hV : ntBounded V) (c : ℕ → Layer H → ℝ)
+    (hc : ∀ l, ∃ C : ℝ, ∀ᶠ n in atTop, |c n l| ≤ C)
+    (hstep : ∀ n e, W' n e = W n e +
+      (n : ℝ) ^ (-((AbcdParam.ntp (H+1)).a e.layer + (AbcdParam.ntp (H+1)).c e.layer)) *
+        (c n e.layer * V n e)) : ntNear A W' := by
+  obtain ⟨U, hU, h⟩ := hW
+  refine ⟨fun n e => U n e + c n e.layer * V n e, ?_, fun n e => ?_⟩
+  · intro l
+    obtain ⟨u, hu⟩ := hU l
+    obtain ⟨v, hv⟩ := hV l
+    obtain ⟨k, hk⟩ := hc l
+    refine ⟨u + |k| * v, ?_⟩
+    filter_upwards [hu, hv, hk] with n hun hvn hkn
+    obtain ⟨I, inst, e, hl, he⟩ := nt_layer_entries (d := d) (n := n) l
+    let row (w : Weights H d n) : EuclideanSpace ℝ I := WithLp.toLp 2 (fun i => w (e i))
+    have hr : row (fun b => U n b + c n b.layer * V n b) = row (U n) + c n l • row (V n) := by
+      ext i
+      change U n (e i) + c n (e i).layer * V n (e i) = U n (e i) + c n l * V n (e i)
+      rw [hl]
+    let b := countExponent l
+    have hn := Real.rpow_nonneg (Nat.cast_nonneg n) b
+    simp only [nt_norm_entries l e he] at hun hvn ⊢
+    change ‖row (fun a => U n a + c n a.layer * V n a)‖ / (n : ℝ) ^ b ≤ _
+    rw [hr]
+    calc
+      _ ≤ (‖row (U n)‖ + ‖c n l • row (V n)‖) / (n : ℝ) ^ b :=
+        div_le_div_of_nonneg_right (norm_add_le _ _) hn
+      _ = ‖row (U n)‖ / (n : ℝ) ^ b + |c n l| * (‖row (V n)‖ / (n : ℝ) ^ b) := by
+        rw [norm_smul, Real.norm_eq_abs, add_div, mul_div_assoc]
+      _ ≤ _ := add_le_add hun (mul_le_mul (hkn.trans (le_abs_self k)) hvn
+        (div_nonneg (norm_nonneg _) hn) (abs_nonneg k))
+  · rw [hstep, h]
+    ring
+
+/-- Every prefix of prescribed updates is near the decay-only tensor at its evaluation time. -/
+private lemma nt_slice_near (ρ η : ℝ) (z : (n : ℕ) → Draw H d n)
+    (U : (n : ℕ) → ℕ → Weights H d n) (γ : ℕ → ℕ → Layer H → ℝ) (t m : ℕ)
+    (hU : ∀ u < m, ntBounded (fun n => U n u))
+    (hγ : ∀ u < m, ∀ l, ∃ c : ℝ, Tendsto (fun n => γ n u l) atTop (𝓝 c)) :
+    ntNear (fun n e => ρ ^ t * initial (AbcdParam.ntp (H+1)) (z n) e)
+      (fun n => ntSlice ρ η (z n) (U n) (γ n) t m) := by
+  induction m with
+  | zero =>
+    refine ⟨fun _ _ => 0, fun l => ⟨0, ?_⟩, fun n e => ?_⟩
+    · exact Eventually.of_forall fun n => by simp [ntNorm, layerSum]
+    · simp [ntSlice]
+  | succ m ih =>
+    have hp := ih (fun u hu => hU u (Nat.lt_succ_of_lt hu))
+      (fun u hu => hγ u (Nat.lt_succ_of_lt hu))
+    let k := -η * ρ ^ (t-1-m)
+    apply nt_near_add hp (hU m (Nat.lt_succ_self m)) (fun n l => k * γ n m l)
+    · intro l
+      obtain ⟨c, hc⟩ := hγ m (Nat.lt_succ_self m) l
+      have h := (hc.const_mul k).abs
+      exact ⟨|k * c| + 1, (h.eventually_lt_const (by linarith : |k * c| < |k * c| + 1)).mono
+        fun _ hn => hn.le⟩
+    · intro n e
+      rw [ntSlice_succ]
+      dsimp only [k]
+      ring
+
+/-- Fourth-moment tails are summable for every Gaussian array with at least n entries. -/
+private lemma nt_noise_mean {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (m : ℕ → ℕ) (hm : ∀ n, n ≤ m n) (Y : (n : ℕ) → S → Rows (m n))
+    (hY : ∀ n, MeasurePreserving (Y n) μ (Programs.stdPi (m n))) :
+    ∀ᵐ ω ∂μ, Tendsto (fun n => (∑ i, Y n ω i ^ 2) / (m n : ℝ)) atTop (𝓝 1) := by
+  let ν := gaussianReal 0 1
+  have hsq : MemLp (fun x : ℝ => x ^ 2) 4 ν := by
+    apply (integrable_norm_rpow_iff (f := fun x : ℝ => x ^ 2) (μ := ν) (p := 4)
+      (by fun_prop) (by norm_num) (by norm_num)).1
+    apply (Limits.integrable_abs_pow_gaussian 8 1).congr
+    refine ae_of_all _ fun x => ?_
+    change |x| ^ (8 : ℕ) = ‖x ^ (2 : ℕ)‖ ^ (4 : ENNReal).toReal
+    rw [show (4 : ENNReal).toReal = ((4 : ℕ) : ℝ) by norm_num, Real.rpow_natCast,
+      Real.norm_eq_abs, abs_pow, ← pow_mul]
+  have hmean : ∫ x : ℝ, x ^ 2 ∂ν = 1 := Limits.gaussAvg_sq 1
+  refine ProgramsAS.ae_tendsto_of_summable (μ := fun n => Programs.stdPi (m n))
+    (X := fun n y => (∑ i, y i ^ 2) / (m n : ℝ)) ?_ μ Y
+    (fun n => (hY n).measurable) (fun n => (hY n).map_eq)
+  intro ε hε
+  obtain ⟨C, hC, h⟩ := Rate.lln_pi_fourth_le ν hsq hε
+  rw [hmean] at h
+  apply Rate.invSq_summable (fun _ => prob_le_one)
+  refine ⟨ENNReal.ofReal C, ENNReal.ofReal_ne_top, fun n hn => ?_⟩
+  have hpos : 0 < n := hn
+  have hmn : (n : ℝ) ≤ m n := by exact_mod_cast hm n
+  refine (h (m n) (hpos.trans_le (hm n))).trans ?_
+  rw [← Rate.ofReal_div_sq C hpos.ne']
+  apply ENNReal.ofReal_le_ofReal
+  exact div_le_div_of_nonneg_left hC (by positivity) (pow_le_pow_left₀ (Nat.cast_nonneg n) hmn 2)
+
+/-- The frozen trainable tensor has unit Gaussian energy per entry, including each input column. -/
+private lemma nt_noise_norm {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n)
+    (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) :
+    ∀ᵐ ω ∂μ, ∀ l : Layer H, Tendsto (fun n =>
+      ntNorm (fun e => e.noise (Z n ω)) l (countExponent l)) atTop
+        (𝓝 (if l.val = 0 then Real.sqrt d else 1)) := by
+  classical
+  have hcol (j : Fin (d+1)) := nt_noise_mean id (fun _ => le_rfl)
+    (fun n ω i => (Z n ω).1 i j) (fun n =>
+      (measurePreserving_pi (fun _ : Fin n => Programs.stdPi (d+1))
+        (fun _ : Fin n => gaussianReal 0 1)
+        (fun _ => measurePreserving_eval (fun _ : Fin (d+1) => gaussianReal 0 1) j)).comp
+        (measurePreserving_fst.comp (hZ n)))
+  have hsquare (k : Fin H) : ∀ᵐ ω ∂μ, Tendsto
+      (fun n => (∑ i, ∑ j, (Z n ω).2 (k,i,j) ^ 2) / (n : ℝ)^2) atTop (𝓝 1) := by
+    let e (n : ℕ) : Fin n × Fin n ≃ Fin (n*n) := finProdFinEquiv
+    let idx (n : ℕ) (j : Fin (n*n)) : Programs.Idx H n := (k, (e n).symm j)
+    let Y (n : ℕ) (ω : S) (j : Fin (n*n)) := (Z n ω).2 (idx n j)
+    have hY (n : ℕ) : MeasurePreserving (Y n) μ (Programs.stdPi (n*n)) := by
+      let f (w : Programs.Idx H n → ℝ) (j : Fin (n*n)) := w (idx n j)
+      have hm (j : Fin (n*n)) : Measurable (fun w : Programs.Idx H n → ℝ => f w j) :=
+        measurable_pi_apply _
+      have hi : Function.Injective (idx n) := fun _ _ he =>
+        (e n).symm.injective (congrArg Prod.snd he)
+      have hI : iIndepFun (fun (i : Programs.Idx H n) (w : Programs.Idx H n → ℝ) => w i)
+          (Programs.matsLaw H n) := iIndepFun_pi (X := fun _ => id) (fun _ => aemeasurable_id)
+      have hf : MeasurePreserving f (Programs.matsLaw H n) (Programs.stdPi (n*n)) := by
+        refine ⟨Measurable.of_eval hm, ?_⟩
+        rw [(iIndepFun_iff_map_fun_eq_pi_map (fun j => (hm j).aemeasurable)).1 (hI.precomp hi)]
+        unfold Programs.stdPi
+        congr 1
+        funext j
+        exact (measurePreserving_eval (fun _ : Programs.Idx H n => gaussianReal 0 1) (idx n j)).map_eq
+      exact hf.comp (measurePreserving_snd.comp (hZ n))
+    filter_upwards [nt_noise_mean (fun n => n*n) (fun n => Nat.le_mul_self n) Y hY] with ω hw
+    apply hw.congr fun n => ?_
+    rw [← Equiv.sum_comp (e n), Fintype.sum_prod_type, Nat.cast_mul, pow_two (n : ℝ)]
+    simp [Y, idx]
+  filter_upwards [ae_all_iff.2 hcol, ae_all_iff.2 hsquare] with ω hvec hmat
+  intro l
+  by_cases h₀ : l.val = 0
+  · have h := tendsto_finsetSum Finset.univ (fun j (_ : j ∈ (Finset.univ : Finset (Fin d))) =>
+      hvec j.castSucc)
+    have he : Tendsto (fun n => (∑ i, ∑ j : Fin d, (Z n ω).1 i j.castSucc ^ 2) / (n : ℝ))
+        atTop (𝓝 (d : ℝ)) := by
+      simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one] at h
+      apply h.congr fun n => ?_
+      rw [← Finset.sum_div, Finset.sum_comm]
+    rw [if_pos h₀]
+    apply (Real.continuous_sqrt.continuousAt.tendsto.comp he).congr fun n => ?_
+    have hc : countExponent l = 1/2 := if_pos (Or.inl h₀)
+    simp only [Function.comp_apply, ntNorm, layerSum, dif_pos h₀, hc, Edge.noise,
+      Real.sqrt_div' _ (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
+  by_cases hm : l.val ≤ H
+  · let k : Fin H := ⟨l.val-1, by omega⟩
+    have hl : l ≠ Fin.last (H+1) := fun he => by simpa [he] using hm
+    have h := Real.continuous_sqrt.continuousAt.tendsto.comp (hmat k)
+    rw [Real.sqrt_one] at h
+    simp only [if_neg h₀]
+    apply h.congr fun n => ?_
+    have hc : countExponent l = 1 := if_neg (fun h => h.elim h₀ hl)
+    simp only [Function.comp_apply, ntNorm, layerSum, dif_neg h₀, dif_pos hm, hc, Real.rpow_one,
+      Edge.noise, k, Real.sqrt_div' _ (sq_nonneg (n : ℝ)), Real.sqrt_sq (Nat.cast_nonneg n)]
+  · have hl : l = Fin.last (H+1) := by
+      apply Fin.ext
+      have := l.isLt
+      change l.val = H+1
+      omega
+    have h := Real.continuous_sqrt.continuousAt.tendsto.comp (hvec (Fin.last d))
+    rw [Real.sqrt_one] at h
+    simp only [if_neg h₀]
+    apply h.congr fun n => ?_
+    have hc : countExponent l = 1/2 := if_pos (Or.inr hl)
+    simp only [Function.comp_apply, id_eq, ntNorm, layerSum, dif_neg h₀, dif_neg hm, hc,
+      Edge.noise, Real.sqrt_div' _ (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
+
+/-- The reverse triangle inequality bounds the current-norm error by a vanishing trainable step. -/
+private lemma nt_near_current (ρ : ℝ) (t : ℕ) (z : (n : ℕ) → Draw H d n)
+    (W : (n : ℕ) → Weights H d n)
+    (hW : ntNear (fun n e => ρ ^ t * initial (AbcdParam.ntp (H+1)) (z n) e) W)
+    (l : Layer H) {v : ℝ}
+    (hv : Tendsto (fun n => ntNorm (fun e => e.noise (z n)) l (countExponent l)) atTop (𝓝 v)) :
+    let p := AbcdParam.ntp (H+1)
+    Tendsto (fun n => ntNorm (fun e => (n : ℝ) ^ p.a e.layer * W n e)
+      l (countExponent l - p.b l)) atTop (𝓝 (|ρ| ^ t * v)) := by
+  let p := AbcdParam.ntp (H+1)
+  have hbc : p.b l = 0 ∧ 0 < p.c l := by
+    by_cases hl : l = Fin.last (H+1)
+    · subst l
+      norm_num [p, AbcdParam.ntp, AbcdParam.uniform]
+    · by_cases h₀ : l.val = 0 <;> norm_num [p, AbcdParam.ntp, AbcdParam.uniform, hl, h₀]
+  obtain ⟨U, hU, heq⟩ := hW
+  obtain ⟨C, hC⟩ := hU l
+  let b := countExponent l
+  let w (n : ℕ) (e : Edge H d n) := (n : ℝ) ^ p.a e.layer * W n e
+  let base (n : ℕ) := |ρ| ^ t * ntNorm (fun e => e.noise (z n)) l b
+  have hr : Tendsto (fun n : ℕ => (n : ℝ) ^ (-p.c l)) atTop (𝓝 0) :=
+    (tendsto_rpow_neg_atTop hbc.2).comp tendsto_natCast_atTop_atTop
+  have hb := hv.const_mul (|ρ| ^ t)
+  have herr : Tendsto (fun n => ntNorm (w n) l b - base n) atTop (𝓝 0) := by
+    apply squeeze_zero_norm' _ (show Tendsto (fun n : ℕ => (n : ℝ) ^ (-p.c l) * C) atTop (𝓝 0) by
+      simpa only [zero_mul] using hr.mul_const C)
+    filter_upwards [eventually_gt_atTop (0 : ℕ), hC] with n hn hUn
+    obtain ⟨I, inst, e, hl, he⟩ := nt_layer_entries (d := d) (n := n) l
+    let row (f : Weights H d n) : EuclideanSpace ℝ I := WithLp.toLp 2 (fun i => f (e i))
+    let g : Weights H d n := fun a => a.noise (z n)
+    let a := ρ ^ t • row g
+    let k := (n : ℝ) ^ (-p.c l)
+    have hp : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+    have hrow : row (w n) = a + k • row (U n) := by
+      ext i
+      change (n : ℝ) ^ p.a (e i).layer * W n (e i) =
+        ρ ^ t * g (e i) + k * U n (e i)
+      rw [heq]
+      simp only [initial, hl, hbc.1, add_zero, g, k, mul_add]
+      have h1 : (n : ℝ) ^ p.a l * (n : ℝ) ^ (-p.a l) = 1 := by
+        rw [← Real.rpow_add hp, add_neg_cancel, Real.rpow_zero]
+      have h2 : (n : ℝ) ^ p.a l * (n : ℝ) ^ (-(p.a l + p.c l)) = k := by
+        rw [← Real.rpow_add hp, show p.a l + -(p.a l + p.c l) = -p.c l by ring]
+      linear_combination (ρ ^ t * (e i).noise (z n)) * h1 + U n (e i) * h2
+    have hk : 0 ≤ k := Real.rpow_nonneg hp.le _
+    have ha : ‖a‖ = |ρ| ^ t * ‖row g‖ := by
+      rw [show a = ρ ^ t • row g from rfl, norm_smul, Real.norm_eq_abs, abs_pow]
+    have hdelta := abs_norm_sub_norm_le (a + k • row (U n)) a
+    rw [add_sub_cancel_left, norm_smul k (row (U n)), Real.norm_eq_abs k, abs_of_nonneg hk] at hdelta
+    rw [nt_norm_entries l e he] at hUn
+    simp only [base, nt_norm_entries l e he, Real.norm_eq_abs]
+    change |‖row (w n)‖ / (n : ℝ)^b - |ρ|^t * (‖row g‖ / (n : ℝ)^b)| ≤ k * C
+    rw [← mul_div_assoc, ← ha, ← sub_div, abs_div, abs_of_nonneg (Real.rpow_nonneg hp.le b), hrow]
+    exact (div_le_div_of_nonneg_right hdelta (Real.rpow_nonneg hp.le b)).trans
+      (by
+        rw [mul_div_assoc]
+        exact mul_le_mul_of_nonneg_left hUn hk)
+  change Tendsto (fun n => ntNorm (w n) l (countExponent l - p.b l)) atTop _
+  rw [hbc.1, sub_zero]
+  have h : Tendsto (fun n => (ntNorm (w n) l b - base n) + base n) atTop
+      (𝓝 (0 + |ρ| ^ t * v)) := herr.add hb
+  simpa only [zero_add, sub_add_cancel] using h
+
+/-- A diagonal choice from a countable dense graph realizes each population value along nearby signals. -/
+private lemma nt_graph_trace {E S : Type*} [NormedAddCommGroup E] [SecondCountableTopology E]
+    [MeasurableSpace S] {μ : Measure S} (f : ℕ → S → E → ℝ) (g : E → ℝ)
+    (hf : ∀ x, ∀ᵐ ω ∂μ, Tendsto (fun n => f n ω x) atTop (𝓝 (g x))) :
+    ∀ᵐ ω ∂μ, ∀ x, ∃ y : ℕ → E, Tendsto y atTop (𝓝 x) ∧
+      Tendsto (fun n => f n ω (y n)) atTop (𝓝 (g x)) := by
+  classical
+  let G := Set.range (fun x : E => (x, g x))
+  letI : Nonempty G := ⟨⟨(0, g 0), ⟨0, rfl⟩⟩⟩
+  obtain ⟨q, hq⟩ := TopologicalSpace.exists_dense_seq G
+  have hgraph (j : ℕ) : g (q j).val.1 = (q j).val.2 := by
+    obtain ⟨v, hv⟩ := (q j).property
+    exact (congrArg g (congrArg Prod.fst hv)).symm.trans (congrArg Prod.snd hv)
+  filter_upwards [ae_all_iff.2 (fun j => hf (q j).val.1)] with ω hω
+  intro x
+  let r (k : ℕ) := 1 / ((k : ℝ) + 1)
+  have hr (k : ℕ) : 0 < r k := by
+    dsimp [r]
+    positivity
+  let p : G := ⟨(x, g x), ⟨x, rfl⟩⟩
+  have hclose (k : ℕ) := hq.mem_nhds (Metric.ball_mem_nhds p (hr k))
+  choose j hj using hclose
+  have hx (k : ℕ) : max (dist (q (j k)).val.1 x) (dist (q (j k)).val.2 (g x)) < r k := hj k
+  have hev (k : ℕ) := Metric.tendsto_atTop.1 (hω (j k)) (r k) (hr k)
+  choose N hN using hev
+  let k (n : ℕ) := Nat.findGreatest (fun i => N i ≤ n) n
+  have hk : Tendsto k atTop atTop := by
+    refine tendsto_atTop.2 fun i => ?_
+    filter_upwards [eventually_ge_atTop (max i (N i))] with n hn
+    exact Nat.le_findGreatest ((le_max_left _ _).trans hn) ((le_max_right _ _).trans hn)
+  have hrk : Tendsto (fun n => r (k n)) atTop (𝓝 0) :=
+    tendsto_one_div_add_atTop_nhds_zero_nat.comp hk
+  refine ⟨fun n => (q (j (k n))).val.1, Metric.tendsto_nhds.2 ?_, Metric.tendsto_nhds.2 ?_⟩
+  · intro ε hε
+    filter_upwards [hrk.eventually_lt_const hε] with n hn
+    exact ((max_lt_iff.mp (hx (k n))).1).trans hn
+  · intro ε hε
+    filter_upwards [hrk.eventually_lt_const (half_pos hε), eventually_ge_atTop (N 0)] with n hn hn₀
+    have ht : N (k n) ≤ n := Nat.findGreatest_spec (P := fun i => N i ≤ n) (Nat.zero_le n) hn₀
+    have hval := hN (k n) n ht
+    rw [hgraph] at hval
+    exact (dist_triangle _ (q (j (k n))).val.2 _).trans_lt (by
+      linarith only [hval, (max_lt_iff.mp (hx (k n))).2, hn])
+
+/-- The full scaled Jacobian keeps all time and data coordinates of one edge together. -/
+private def ntField {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (A : Fin (T+1) → Weights H d n) (e : Edge H d n) (i : Site T B) : ℝ :=
+  let p := AbcdParam.ntp (H+1)
+  (n : ℝ) ^ (p.d e.layer - p.a e.layer) * jacobian φ ξ (A i.1) i.2 e
+
+/-- Entry average in TP units, with total mass d on the input layer. -/
+private def ntAvg {n : ℕ} (l : Layer H) (w : Weights H d n) : ℝ :=
+  layerSum w l / (n : ℝ) ^ (2 * countExponent l)
+
+/-- Polynomially weighted Jacobian errors vanish in the NTP neighborhood, on the given draws. -/
+private lemma nt_jacobian_moment_gap (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (T : ℕ) {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n)
+    (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) :
+    ∀ᵐ ω ∂μ, ∀ A : (n : ℕ) → Fin (T+1) → Weights H d n,
+      (∀ t, ntNear (fun n e => ρ ^ t.val * initial (AbcdParam.ntp (H+1)) (Z n ω) e)
+        (fun n => A n t)) → ∀ l q,
+      Tendsto (fun n => ntAvg l fun e =>
+        let x := ntField φ ξ (A n) e
+        let y := baseTangent (T := T) φ ξ ρ (Z n ω) e
+        (1 + ‖x‖ + ‖y‖) ^ (q : ℕ) * ‖x-y‖) atTop (𝓝 0) := by
+  -- Intersect frozen row moment events at all integer orders and the Gaussian matrix norm event.
+  -- The three physical perturbations have Frobenius sizes O(1), O(n⁻¹ᐟ²), O(n⁻¹ᐟ²).
+  -- Forward induction, then reverse induction in √n upstream units, gives unnormalized ℓ²
+  -- differences n^o(1): the frozen matrix has bounded operator norm, the matrix displacement
+  -- acts on a vector of size n^(1/2+o(1)), and PL multipliers cost n^o(1) (P74 R2).
+  -- Factor the square-layer Jacobian into row and column factors. Cauchy–Schwarz then gives
+  -- normalized ℓ² error n^(-1/2+o(1)) at every site. Multiplying by any fixed power of
+  -- the two field maxima still gives a vanishing normalized ℓ¹ error.
+  sorry
+
+/-- Each polynomial envelope of the frozen Jacobian has an eventual bound on the original draws. -/
+private lemma nt_frozen_moments (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (T : ℕ) {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n)
+    (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) :
+    ∀ᵐ ω ∂μ, ∀ l q, ∃ C : ℝ, ∀ᶠ n in atTop, ntAvg l (fun e =>
+      (1 + ‖baseTangent (T := T) φ ξ ρ (Z n ω) e‖)^((q : ℕ)+1)) ≤ C := by
+  apply ae_all_iff.2
+  intro l
+  apply ae_all_iff.2
+  intro q
+  let k : Fin ((T+1)*B) ≃ Site T B := finProdFinEquiv.symm
+  let flatten : SiteValues T B →+ Rows ((T+1)*B) :=
+    { toFun := fun v j => v (k j), map_zero' := rfl, map_add' := fun _ _ => rfl }
+  have hn (v : SiteValues T B) : ‖flatten v‖ = ‖v‖ := by
+    apply le_antisymm
+    · exact (pi_norm_le_iff_of_nonneg (norm_nonneg v)).2 fun j => norm_le_pi_norm v (k j)
+    · apply (pi_norm_le_iff_of_nonneg (norm_nonneg (flatten v))).2
+      intro i
+      have hi := norm_le_pi_norm (flatten v) (k.symm i)
+      change ‖v (k (k.symm i))‖ ≤ _ at hi
+      rwa [k.apply_symm_apply] at hi
+  let F (v : SiteValues T B) := (1 + ‖flatten v‖)^(q+1)
+  have hp : Limits.PLn (fun v : Rows ((T+1)*B) => (1+‖v‖)^(q+1)) _ q :=
+    Limits.pseudoLipschitz_one_add_norm_pow q
+  obtain ⟨A,hA⟩ := jacobian_readout φ ξ R hs ρ l F ⟨_, _, hp.comp_hom flatten (fun v => (hn v).le)⟩
+  filter_upwards [A.ae Z hZ] with ω hω
+  refine ⟨A.ket + 1, ?_⟩
+  filter_upwards [eventually_gt_atTop (0 : ℕ), hω.eventually_lt_const (lt_add_one A.ket)] with n hn' h
+  simpa only [hA n hn', F, hn, ntAvg] using h.le
+
+/-- A slowly converging signal costs its error times an eventually bounded empirical moment. -/
+private lemma nt_signal_moment_gap (l : Layer H) (X Y : (n : ℕ) → Edge H d n → SiteValues T B)
+    (hY : ∀ q : ℕ, ∃ C : ℝ, ∀ᶠ n in atTop,
+      ntAvg l (fun e => (1 + ‖Y n e‖)^(q+1)) ≤ C)
+    (hXY : ∀ q : ℕ, Tendsto (fun n => ntAvg l fun e =>
+      (1+‖X n e‖+‖Y n e‖)^q * ‖X n e-Y n e‖) atTop (𝓝 0))
+    (q : ℕ) (δ : ℕ → ℝ) (hδ : Tendsto δ atTop (𝓝 0)) :
+    Tendsto (fun n => ntAvg l fun e =>
+      (1+‖X n e‖+‖Y n e‖)^q * (‖X n e-Y n e‖ + |δ n|)) atTop (𝓝 0) := by
+  let w (n : ℕ) (e : Edge H d n) := (1+‖X n e‖+‖Y n e‖)^q
+  let r (n : ℕ) (e : Edge H d n) := ‖X n e-Y n e‖
+  obtain ⟨C, hC⟩ := hY q
+  have hb : ∀ᶠ n in atTop, ntAvg l (w n) ≤ (2 : ℝ)^q * C + 1 := by
+    filter_upwards [hC, (hXY q).eventually_lt_const zero_lt_one] with n hn herr
+    obtain ⟨I, inst, e, _, he⟩ := nt_layer_entries (d := d) (n := n) l
+    let b (a : Edge H d n) := (1 + ‖Y n a‖)^(q+1)
+    have hpt (a : Edge H d n) : w n a ≤ 2^q * b a + w n a * r n a := by
+      have hw₀ : 0 ≤ w n a := by
+        dsimp [w]
+        positivity
+      have hb₀ : 0 ≤ b a := by
+        dsimp [b]
+        positivity
+      by_cases hr : r n a ≤ 1
+      · have hx : ‖X n a‖ ≤ 1 + ‖Y n a‖ := by
+          change ‖X n a-Y n a‖ ≤ 1 at hr
+          linarith [norm_sub_norm_le (X n a) (Y n a)]
+        have hw : w n a ≤ (2 * (1 + ‖Y n a‖))^q :=
+          pow_le_pow_left₀ (by positivity) (by linarith) q
+        rw [mul_pow] at hw
+        refine hw.trans ((mul_le_mul_of_nonneg_left ?_ (by positivity)).trans
+          (le_add_of_nonneg_right (mul_nonneg hw₀ (norm_nonneg _))))
+        dsimp only [b]
+        rw [pow_succ]
+        exact le_mul_of_one_le_right (by positivity) (by linarith [norm_nonneg (Y n a)])
+      · exact (le_mul_of_one_le_right hw₀ (le_of_lt (lt_of_not_ge hr))).trans
+          (le_add_of_nonneg_left (mul_nonneg (by positivity) hb₀))
+    calc
+      ntAvg l (w n) ≤ ntAvg l (fun a => 2^q * b a + w n a * r n a) := by
+        simp only [ntAvg, he]
+        exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => hpt (e j))
+          (Real.rpow_nonneg (Nat.cast_nonneg n) _)
+      _ = 2^q * ntAvg l b + ntAvg l (fun a => w n a * r n a) := by
+        simp only [ntAvg, he, Finset.sum_add_distrib, ← Finset.mul_sum, add_div, mul_div_assoc]
+      _ ≤ _ := add_le_add (mul_le_mul_of_nonneg_left hn (by positivity)) herr.le
+  have hslow : Tendsto (fun n => ntAvg l (w n) * |δ n|) atTop (𝓝 0) := by
+    apply squeeze_zero' _ _ (show Tendsto (fun n => ((2 : ℝ)^q*C+1) * |δ n|) atTop (𝓝 0) by
+      simpa only [abs_zero, mul_zero] using hδ.abs.const_mul ((2 : ℝ)^q*C+1))
+    · apply Eventually.of_forall
+      intro n
+      obtain ⟨I, inst, e, _, he⟩ := nt_layer_entries (d := d) (n := n) l
+      apply mul_nonneg _ (abs_nonneg _)
+      simp only [ntAvg, he, w]
+      positivity
+    · exact hb.mono fun n hn => mul_le_mul_of_nonneg_right hn (abs_nonneg _)
+  have h := (hXY q).add hslow
+  rw [zero_add] at h
+  apply h.congr fun n => ?_
+  obtain ⟨I, inst, e, _, he⟩ := nt_layer_entries (d := d) (n := n) l
+  simp only [ntAvg, he, w, mul_add, Finset.sum_add_distrib, add_div, ← Finset.sum_mul]
+  ring
+
+/-- Place the signal history and the tangent field in one sup-norm vector for joint PL tests. -/
+private def ntPack {s : ℕ} (x : Fin (s+1) → Rows B) (v : SiteValues T B) :
+    Rows (Fintype.card ((Fin (s+1) × Fin B) ⊕ Site T B)) :=
+  fun j => Sum.elim (fun i => x i.1 i.2) v ((Fintype.equivFin _).symm j)
+
+/-- A square probe and a target-times-probe are jointly PL in the signals and Jacobian field. -/
+private lemma nt_packed_tests (R : Routine H B) (l : Layer H) (s : ℕ) (hq : Blocks.PLx (R.Q l s))
+    (i : Option (Site T B)) :
+    ∃ f : Rows (Fintype.card ((Fin (s+1) × Fin B) ⊕ Site T B)) → ℝ, Blocks.PLx f ∧
+      ∀ x v, f (ntPack x v) = match i with
+        | none => response R.Q l s x v ^ 2
+        | some a => v a * response R.Q l s x v := by
+  let k := Fintype.equivFin ((Fin (s+1) × Fin B) ⊕ Site T B)
+  let probe (w : Rows (Fintype.card ((Fin (s+1) × Fin B) ⊕ Site T B))) := R.Q l s (fun u => ∑ a : Fin B,
+    w (k (.inl (u,a))) * w (k (.inr (timeIndex T u.val,a))))
+  have h : Blocks.PLx probe := Blocks.PLx.comp_pl hq fun u =>
+    Blocks.PLx.sum Finset.univ fun a _ => (Blocks.PLx.coord _).mul (Blocks.PLx.coord _)
+  have he (x : Fin (s+1) → Rows B) (v : SiteValues T B) :
+      probe (ntPack x v) = response R.Q l s x v := by
+    simp only [probe, ntPack, k, Equiv.symm_apply_apply, Sum.elim_inl, Sum.elim_inr, response]
+  cases i with
+  | none =>
+    exact ⟨fun w => probe w * probe w, h.mul h, fun x v => by rw [he, pow_two]⟩
+  | some a =>
+    refine ⟨fun w => w (k (.inr a)) * probe w, (Blocks.PLx.coord _).mul h, fun x v => ?_⟩
+    rw [he]
+    simp only [ntPack, k, Equiv.symm_apply_apply, Sum.elim_inr]
+
+/-- A vanishing weighted field error transfers any jointly PL scalar reading. -/
+private lemma nt_test_gap {s : ℕ} (l : Layer H)
+    (X Y : (n : ℕ) → Edge H d n → SiteValues T B)
+    (u v : ℕ → Fin (s+1) → Rows B) {x : Fin (s+1) → Rows B}
+    (hu : Tendsto u atTop (𝓝 x)) (hv : Tendsto v atTop (𝓝 x))
+    (hg : ∀ q : ℕ, ∀ δ : ℕ → ℝ, Tendsto δ atTop (𝓝 0) →
+      Tendsto (fun n => ntAvg l fun e =>
+        (1 + ‖X n e‖ + ‖Y n e‖)^q * (‖X n e-Y n e‖ + |δ n|)) atTop (𝓝 0))
+    (f : Rows (Fintype.card ((Fin (s+1) × Fin B) ⊕ Site T B)) → ℝ) (hf : Blocks.PLx f) :
+    Tendsto (fun n => ntAvg l (fun e => f (ntPack (u n) (X n e))) -
+      ntAvg l (fun e => f (ntPack (v n) (Y n e)))) atTop (𝓝 0) := by
+  obtain ⟨L, q, hpl⟩ := hf
+  let M := ‖x‖ + 1
+  let K := |L| * (1 + 2*M)^q
+  have hM : 0 ≤ M := by
+    dsimp [M]
+    positivity
+  have hnorm (a : Fin (s+1) → Rows B) (b : SiteValues T B) :
+      ‖ntPack a b‖ ≤ ‖a‖ + ‖b‖ := by
+    apply (pi_norm_le_iff_of_nonneg (by positivity)).2
+    intro j
+    unfold ntPack
+    cases (Fintype.equivFin ((Fin (s+1) × Fin B) ⊕ Site T B)).symm j with
+    | inl i => exact ((norm_le_pi_norm (a i.1) i.2).trans (norm_le_pi_norm a i.1)).trans
+        (le_add_of_nonneg_right (norm_nonneg _))
+    | inr i => exact (norm_le_pi_norm b i).trans (le_add_of_nonneg_left (norm_nonneg _))
+  have hsub (a c : Fin (s+1) → Rows B) (b d' : SiteValues T B) :
+      ntPack a b - ntPack c d' = ntPack (a-c) (b-d') := by
+    funext j
+    simp only [ntPack, Pi.sub_apply]
+    cases (Fintype.equivFin ((Fin (s+1) × Fin B) ⊕ Site T B)).symm j <;> rfl
+  have hd : Tendsto (fun n => ‖u n-v n‖) atTop (𝓝 0) := by
+    simpa only [sub_self, norm_zero] using (hu.sub hv).norm
+  apply squeeze_zero_norm' _ (show Tendsto (fun n => K * ntAvg l (fun e =>
+    (1 + ‖X n e‖ + ‖Y n e‖)^q * (‖X n e-Y n e‖ + |‖u n-v n‖|))) atTop (𝓝 0) by
+    simpa only [mul_zero] using (hg q _ hd).const_mul K)
+  have hlt : ‖x‖ < M := by
+    dsimp [M]
+    linarith
+  filter_upwards [hu.norm.eventually_lt_const hlt, hv.norm.eventually_lt_const hlt] with n hun hvn
+  obtain ⟨I, inst, e, _, he⟩ := nt_layer_entries (d := d) (n := n) l
+  simp only [Real.norm_eq_abs, ntAvg, he, ← sub_div, ← Finset.sum_sub_distrib,
+    abs_div, abs_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg n) _), ← mul_div_assoc,
+    Finset.mul_sum]
+  apply div_le_div_of_nonneg_right _ (Real.rpow_nonneg (Nat.cast_nonneg n) _)
+  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => ?_)
+  let b := X n (e j)
+  let d' := Y n (e j)
+  have hmult : 1 + ‖ntPack (u n) b‖ + ‖ntPack (v n) d'‖ ≤
+      (1 + 2*M) * (1 + ‖b‖ + ‖d'‖) := by
+    nlinarith only [hnorm (u n) b, hnorm (v n) d', hun, hvn,
+      mul_nonneg hM (norm_nonneg b), mul_nonneg hM (norm_nonneg d')]
+  calc
+    _ ≤ |L| * (1 + ‖ntPack (u n) b‖ + ‖ntPack (v n) d'‖)^q *
+        ‖ntPack (u n) b - ntPack (v n) d'‖ := Limits.PLn.abs hpl _ _
+    _ ≤ |L| * ((1 + 2*M) * (1 + ‖b‖ + ‖d'‖))^q * (‖u n-v n‖ + ‖b-d'‖) := by
+      rw [hsub]
+      exact mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hmult q)
+        (abs_nonneg _)) (hnorm _ _) (norm_nonneg _) (by positivity)
+    _ = _ := by
+      rw [abs_of_nonneg (norm_nonneg (u n-v n)), mul_pow]
+      dsimp only [K, b, d']
+      ring
+
+/-- On its own layer the prescribed probe contracts exactly the scaled Jacobian field. -/
+private lemma nt_field_response {n s : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (l : Layer H) (e : Edge H d n) (hl : e.layer = l)
+    (χ : Fin (s+1) → Rows B) (A : Fin (T+1) → Weights H d n)
+    (S : Fin (s+1) → Weights H d n) (hA : ∀ u, A (timeIndex T u.val) = S u) :
+    response R.Q l s χ (ntField φ ξ A e) = ntProbe φ ξ R s χ S e := by
+  subst l
+  unfold response ntProbe
+  apply congrArg (R.Q e.layer s)
+  funext u
+  simp only [ntField, hA, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  ring
+
+/-- The layer RMS is the square root of its TP-normalized energy at every width. -/
+private lemma nt_norm_energy {n : ℕ} (l : Layer H) (w : Weights H d n) :
+    Real.sqrt (ntAvg l (fun e => w e ^ 2)) = ntNorm w l (countExponent l) := by
+  unfold ntAvg ntNorm
+  rw [Real.sqrt_div' _ (Real.rpow_nonneg (Nat.cast_nonneg n) _),
+    mul_comm 2 (countExponent l), Real.rpow_mul (Nat.cast_nonneg n), Real.rpow_two,
+    Real.sqrt_sq (Real.rpow_nonneg (Nat.cast_nonneg n) _)]
+
 /-- Uniform normalized Jacobian and norm readings in bounded perturbations of a decay-only path. -/
 private lemma nt_perturbed_readouts (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
     (R : Routine H B) (hs : Smooth φ R) (T : ℕ)
@@ -472,19 +1033,113 @@ private lemma nt_perturbed_readouts (φ : ℝ → ℝ) (ξ : Fin B → Fin d →
           jacobian φ ξ (fun b => W n i.1.val s.val b + θ n * D n b) i.2 e * V n e) l /
             (n : ℝ) ^ (2 * countExponent l)) atTop
           (𝓝 (operator (tangent H T φ ξ ρ) R.Q s.val χ i l)) := by
-  -- Bounded previous RMS gives physical Frobenius displacements O(1), O(1/√n), O(1/√n)
-  -- at input, square and output layers. The reverse triangle inequality and Gaussian
-  -- second moments give the current norm, including the sum of d input variances.
-  -- On the frozen Gaussian operator-norm and row-moment event, propagate the unnormalized
-  -- ℓ² errors of activations and √n-scaled upstreams through the forward and reverse passes.
-  -- They are n^o(1): matrix multiplication costs O(1), and PL slopes cost n^o(1)
-  -- since a row maximum is bounded by its frozen maximum plus the ℓ² error (P74 R2).
-  -- Thus normalized Jacobians have vanishing empirical L² error, also after applying Q.
-  -- The source estimate bounds the added direction everywhere on the target segment.
-  -- Pair the scaled target Jacobian with V by Cauchy–Schwarz in the normalized edge sum.
-  -- Apply henergy and hpair on rational signal nets. The PL modulus on each bounded
-  -- signal cube is controlled by frozen higher moments, giving a single event (P73 E1).
-  sorry
+  classical
+  let test (s : ℕ) (l : Layer H) (j : Option (Site T B)) (x : Fin (s+1) → Rows B)
+      (v : SiteValues T B) := match j with
+    | none => response R.Q l s x v ^ 2
+    | some i => v i * response R.Q l s x v
+  let mean (s : ℕ) (l : Layer H) (j : Option (Site T B)) (x : Fin (s+1) → Rows B) :=
+    ∫ v, test s l j x v ∂tangent H T φ ξ ρ l
+  have trace (s : Fin T) (l : Layer H) (j : Option (Site T B)) :=
+    nt_graph_trace (μ := μ) (fun n ω x => ntAvg l fun e =>
+      test s.val l j x (baseTangent φ ξ ρ (Z n ω) e)) (mean s.val l j) (by
+        intro x
+        cases j with
+        | none => exact henergy s.val x l
+        | some i => exact hpair s.val x i l)
+  filter_upwards [nt_jacobian_moment_gap φ ξ ρ R hs T Z hZ, nt_frozen_moments φ ξ ρ R hs T Z hZ,
+    nt_noise_norm Z hZ,
+    ae_all_iff.2 (fun s => ae_all_iff.2 (fun l => ae_all_iff.2 (trace s l)))]
+    with ω hgap hmom hnoise htrace
+  intro s U γ hU hγ χn χ hχ
+  let p := AbcdParam.ntp (H+1)
+  let z (n : ℕ) := Z n ω
+  let base (n : ℕ) (t : Fin (T+1)) (e : Edge H d n) := ρ ^ t.val * initial p (z n) e
+  let W (n : ℕ) := ntSlice ρ R.η (z n) (U n) (γ n)
+  let V (n : ℕ) := ntProbe φ ξ R s.val (χn n) (fun u => W n u.val u.val)
+  have near (t : Fin (T+1)) (m : ℕ) (hm : m ≤ s.val) :
+      ntNear (fun n => base n t) (fun n => W n t.val m) :=
+    nt_slice_near ρ R.η z U γ t.val m (fun u hu => hU u (hu.trans_le hm))
+      (fun u hu => hγ u (hu.trans_le hm))
+  have read (A : (n : ℕ) → Fin (T+1) → Weights H d n)
+      (hA : ∀ t, ntNear (fun n => base n t) (fun n => A n t))
+      (l : Layer H) (j : Option (Site T B)) :
+      Tendsto (fun n => ntAvg l fun e => test s.val l j (χn n) (ntField φ ξ (A n) e))
+        atTop (𝓝 (mean s.val l j χ)) := by
+    obtain ⟨y, hy, hfrozen⟩ := htrace s l j χ
+    obtain ⟨f, hf, htest⟩ := nt_packed_tests R l s.val (hs.optimizer l s.val) j
+    have he (u : Fin (s.val+1) → Rows B) (v : SiteValues T B) :
+        f (ntPack u v) = test s.val l j u v := htest u v
+    have herr := nt_test_gap l (fun n => ntField φ ξ (A n))
+      (fun n => baseTangent φ ξ ρ (z n)) χn y hχ hy
+      (nt_signal_moment_gap l _ _ (hmom l) (hgap A hA l)) f hf
+    simp only [he] at herr
+    have h := herr.add hfrozen
+    simpa only [sub_add_cancel, zero_add, z] using h
+  let S (n : ℕ) (t : Fin (T+1)) := W n t.val (min t.val s.val)
+  have hS (t : Fin (T+1)) := near t _ (min_le_right t.val s.val)
+  have htime (u : Fin (s.val+1)) : (timeIndex T u.val).val = u.val := by
+    exact min_eq_left ((Nat.lt_succ_iff.mp u.isLt).trans s.isLt.le)
+  have hsrc (n : ℕ) (u : Fin (s.val+1)) : S n (timeIndex T u.val) = W n u.val u.val := by
+    simp only [S, htime, min_eq_left (Nat.lt_succ_iff.mp u.isLt)]
+  have energy (l : Layer H) : Tendsto (fun n => ntNorm (V n) l (countExponent l)) atTop
+      (𝓝 (Real.sqrt (∫ v, response R.Q l s.val χ v ^ 2 ∂tangent H T φ ξ ρ l))) := by
+    apply (Real.continuous_sqrt.continuousAt.tendsto.comp (read S hS l none)).congr
+    intro n
+    rw [← nt_norm_energy]
+    apply congrArg Real.sqrt
+    obtain ⟨I, inst, e, hl, he⟩ := nt_layer_entries (d := d) (n := n) l
+    change ntAvg l (fun b => response R.Q l s.val (χn n) (ntField φ ξ (S n) b) ^ 2) = _
+    unfold ntAvg
+    rw [he, he]
+    apply congrArg (fun r : ℝ => r / (n : ℝ) ^ (2 * countExponent l))
+    refine Finset.sum_congr rfl fun b _ => ?_
+    rw [nt_field_response φ ξ R l _ (hl b) (χn n) (S n) _ (hsrc n)]
+  refine ⟨energy, fun l => nt_near_current ρ s.val z (fun n => W n s.val s.val)
+    (near ⟨s.val, Nat.lt_succ_of_lt s.isLt⟩ s.val le_rfl) l (hnoise l), ?_⟩
+  intro i hi c c₀ hc θ hθ l
+  let D (n : ℕ) (e : Edge H d n) := -(R.η * (n : ℝ) ^ (-(p.a e.layer + p.c e.layer)) *
+    c n e.layer * V n e)
+  let target (n : ℕ) (e : Edge H d n) := W n i.1.val s.val e + θ n * D n e
+  have hV : ntBounded V := by
+    intro b
+    exact ⟨_, ((energy b).eventually_lt_const (lt_add_one _)).mono fun _ h => h.le⟩
+  have ht : ntNear (fun n => base n i.1) target := by
+    apply nt_near_add (near i.1 s.val le_rfl) hV (fun n b => -θ n * (R.η * c n b))
+    · intro b
+      have h := (tendsto_pi_nhds.mp hc b).abs.eventually_lt_const (lt_add_one _)
+      refine ⟨|R.η| * (|c₀ b|+1), ?_⟩
+      filter_upwards [h] with n hn
+      rw [abs_mul, abs_neg, abs_of_pos (hθ n).1, abs_mul]
+      exact (mul_le_of_le_one_left (by positivity) (hθ n).2.le).trans
+        (mul_le_mul_of_nonneg_left hn.le (abs_nonneg _))
+    · intro n e
+      dsimp [target, D]
+      ring
+  let A (n : ℕ) (t : Fin (T+1)) := if t = i.1 then target n else S n t
+  have hA (t : Fin (T+1)) : ntNear (fun n => base n t) (fun n => A n t) := by
+    by_cases h : t = i.1
+    · subst t
+      simpa only [A, if_pos rfl] using ht
+    · simpa only [A, if_neg h] using hS t
+  have hprior (n : ℕ) (u : Fin (s.val+1)) : A n (timeIndex T u.val) = W n u.val u.val := by
+    have hne : timeIndex T u.val ≠ i.1 := by
+      intro he
+      have h := congrArg Fin.val he
+      rw [htime] at h
+      exact (Nat.lt_of_le_of_lt (Nat.lt_succ_iff.mp u.isLt) hi).ne h
+    simpa only [A, if_neg hne] using hsrc n u
+  apply (read A hA l (some i)).congr
+  intro n
+  obtain ⟨I, inst, e, hl, he⟩ := nt_layer_entries (d := d) (n := n) l
+  change ntAvg l (fun b => ntField φ ξ (A n) b i *
+    response R.Q l s.val (χn n) (ntField φ ξ (A n) b)) = ntAvg l _
+  unfold ntAvg
+  rw [he, he]
+  apply congrArg (fun r : ℝ => r / (n : ℝ) ^ (2 * countExponent l))
+  refine Finset.sum_congr rfl fun b _ => ?_
+  rw [nt_field_response φ ξ R l _ (hl b) (χn n) (A n) _ (hprior n)]
+  simp only [ntField, A, if_pos rfl, target, D, p, V, W, z]
 
 /-- A convergent decay-only path determines the trained path wherever its divisors are positive [TP4b:2389–2403,2538–2542]. -/
 theorem clipped_nt_transport (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
