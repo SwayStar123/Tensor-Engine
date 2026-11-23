@@ -1,0 +1,14 @@
+derivation gradient_scale: training
+block_null: ['enc.0.attn.hc.alpha_pre', 'enc.0.attn.hc.base_pre']
+enc.0.attn.hc.alpha_pre: grad training L^-2 init L^-2 n^(-3/2) eps_gradient L^-2 n^(-3/2) | rule init_std 1 mult 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^(-3/2) wd B^(1/2) D^(-1/2) | block_null True | states exact cancellation True
+enc.0.attn.hc.base_pre: grad training L^-2 init L^-2 n^-1 eps_gradient L^-2 n^-1 | rule init_std None mult 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^-1 wd B^(1/2) D^(-1/2) | block_null True | states exact cancellation True
+enc.0.attn.hc.fn.weight: grad training L^-1 init L^-1 n^(-1/2) eps_gradient L^-2 n^-1 | rule init_std n^-1 mult 1 lr B^(1/2) D^(-1/2) n^-1 eps B^(-1/2) L^-2 n^-1 wd B^(1/2) D^(-1/2) n | block_null False | states exact cancellation False
+enc.0.moe.hc.alpha_pre: grad training L^-2 init L^-2 n^(-3/2) eps_gradient L^-2 n^(-3/2) | rule init_std 1 mult 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^(-3/2) wd B^(1/2) D^(-1/2) | block_null False | states exact cancellation False
+enc.0.moe.hc.base_pre: grad training L^-2 init L^-2 n^-1 eps_gradient L^-2 n^-1 | rule init_std None mult 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^-1 wd B^(1/2) D^(-1/2) | block_null False | states exact cancellation False
+enc.0.moe.hc.fn.weight: grad training L^-1 init L^-1 n^(-1/2) eps_gradient L^-2 n^-1 | rule init_std n^-1 mult 1 lr B^(1/2) D^(-1/2) n^-1 eps B^(-1/2) L^-2 n^-1 wd B^(1/2) D^(-1/2) n | block_null False | states exact cancellation False
+dec.0.attn.hc.alpha_pre: grad training L^-2 init L^-2 n^(-3/2) eps_gradient L^-2 n^(-3/2) | rule init_std 1 mult 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^(-3/2) wd B^(1/2) D^(-1/2) | block_null False | states exact cancellation False
+dec.0.attn.hc.base_pre: grad training L^-2 init L^-2 n^-1 eps_gradient L^-2 n^-1 | rule init_std None mult 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^-1 wd B^(1/2) D^(-1/2) | block_null False | states exact cancellation False
+dec.0.attn.hc.fn.weight: grad training L^-1 init L^-1 n^(-1/2) eps_gradient L^-2 n^-1 | rule init_std n^-1 mult 1 lr B^(1/2) D^(-1/2) n^-1 eps B^(-1/2) L^-2 n^-1 wd B^(1/2) D^(-1/2) n | block_null False | states exact cancellation False
+dec.0.moe.hc.alpha_pre: grad training L^-2 init L^-2 n^(-3/2) eps_gradient L^-2 n^(-3/2) | rule init_std 1 mult 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^(-3/2) wd B^(1/2) D^(-1/2) | block_null False | states exact cancellation False
+dec.0.moe.hc.base_pre: grad training L^-2 init L^-2 n^-1 eps_gradient L^-2 n^-1 | rule init_std None mult 1 lr B^(1/2) D^(-1/2) eps B^(-1/2) L^-2 n^-1 wd B^(1/2) D^(-1/2) | block_null False | states exact cancellation False
+dec.0.moe.hc.fn.weight: grad training L^-1 init L^-1 n^(-1/2) eps_gradient L^-2 n^-1 | rule init_std n^-1 mult 1 lr B^(1/2) D^(-1/2) n^-1 eps B^(-1/2) L^-2 n^-1 wd B^(1/2) D^(-1/2) n | block_null False | states exact cancellation False

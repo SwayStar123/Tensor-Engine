@@ -1,0 +1,8 @@
+enc.attn.alpha_pre
+  depths [2, 4, 8] seeds 48: check -1.05 se 0.109 | ens -1.41 se 0.069 | block 0 dropped: check -1.25 se 0.109, ens -1.61 se 0.070
+enc.moe.alpha_pre
+  depths [2, 4, 8] seeds 48: check -1.73 se 0.076 | ens -1.94 se 0.084
+dec.attn.alpha_pre
+  depths [2, 4, 8] seeds 48: check -1.58 se 0.082 | ens -1.76 se 0.079
+dec.moe.alpha_pre
+  depths [2, 4, 8] seeds 48: check -1.62 se 0.086 | ens -1.79 se 0.073

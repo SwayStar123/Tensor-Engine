@@ -1,0 +1,24 @@
+enc.attn.alpha_pre
+  depths [2, 4, 8] seeds 96: check -1.15 se 0.089 | ens -1.63 se 0.091 | block 0 dropped: check -1.35 se 0.089, ens -1.83 se 0.097
+  depths [4, 8, 16] seeds 96: check -1.67 se 0.045 | ens -1.81 se 0.037 | block 0 dropped: check -1.75 se 0.045, ens -1.89 se 0.038
+  depths [8, 16, 32] seeds 48: check -1.94 se 0.043 | ens -1.98 se 0.044 | block 0 dropped: check -1.98 se 0.043, ens -2.02 se 0.042
+  depths [16, 32, 64] seeds 27: check -1.98 se 0.040 | ens -2.00 se 0.041 | block 0 dropped: check -2.00 se 0.040, ens -2.01 se 0.043
+  depths [8, 16, 32, 64] seeds 27: check -1.98 se 0.036 | ens -2.01 se 0.030 | block 0 dropped: check -2.00 se 0.036, ens -2.04 se 0.030
+enc.moe.alpha_pre
+  depths [2, 4, 8] seeds 96: check -1.72 se 0.054 | ens -1.92 se 0.058
+  depths [4, 8, 16] seeds 96: check -1.93 se 0.035 | ens -2.02 se 0.037
+  depths [8, 16, 32] seeds 48: check -2.05 se 0.040 | ens -2.08 se 0.041
+  depths [16, 32, 64] seeds 27: check -1.95 se 0.039 | ens -1.95 se 0.039
+  depths [8, 16, 32, 64] seeds 27: check -2.02 se 0.026 | ens -2.04 se 0.023
+dec.attn.alpha_pre
+  depths [2, 4, 8] seeds 96: check -1.60 se 0.059 | ens -1.79 se 0.049
+  depths [4, 8, 16] seeds 96: check -1.82 se 0.037 | ens -1.89 se 0.039
+  depths [8, 16, 32] seeds 48: check -1.91 se 0.055 | ens -1.98 se 0.049
+  depths [16, 32, 64] seeds 27: check -1.92 se 0.050 | ens -1.95 se 0.044
+  depths [8, 16, 32, 64] seeds 27: check -1.90 se 0.043 | ens -1.95 se 0.035
+dec.moe.alpha_pre
+  depths [2, 4, 8] seeds 96: check -1.67 se 0.057 | ens -1.82 se 0.049
+  depths [4, 8, 16] seeds 96: check -1.79 se 0.035 | ens -1.87 se 0.036
+  depths [8, 16, 32] seeds 48: check -1.94 se 0.048 | ens -2.02 se 0.045
+  depths [16, 32, 64] seeds 27: check -1.95 se 0.040 | ens -1.97 se 0.038
+  depths [8, 16, 32, 64] seeds 27: check -1.94 se 0.037 | ens -1.99 se 0.034

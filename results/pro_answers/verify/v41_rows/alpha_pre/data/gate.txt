@@ -1,0 +1,29 @@
+enc.attn.alpha_pre
+  depths [2, 4, 8] seeds 96: slope -1.15 se 0.089: against -2.0 FAILS, against -1.5 underpowered (243), against -1.0 underpowered (243), against -2.5 FAILS, against -3.0 FAILS
+  depths [2, 4, 8] seeds 96 null block left out: slope -1.35 se 0.089: against -2.0 underpowered (243), against -1.5 underpowered (243), against -1.0 underpowered (243), against -2.5 FAILS, against -3.0 FAILS
+  depths [4, 8, 16] seeds 96: slope -1.67 se 0.045: against -2.0 passes, against -1.5 passes, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [4, 8, 16] seeds 96 null block left out: slope -1.75 se 0.045: against -2.0 passes, against -1.5 passes, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [8, 16, 32] seeds 48: slope -1.94 se 0.043: against -2.0 passes, against -1.5 passes, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [8, 16, 32] seeds 48 null block left out: slope -1.98 se 0.043: against -2.0 passes, against -1.5 FAILS, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [16, 32, 64] seeds 27: slope -1.98 se 0.040: against -2.0 passes, against -1.5 FAILS, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [16, 32, 64] seeds 27 null block left out: slope -2.00 se 0.040: against -2.0 passes, against -1.5 FAILS, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [8, 16, 32, 64] seeds 27: slope -1.98 se 0.036: against -2.0 passes, against -1.5 FAILS, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [8, 16, 32, 64] seeds 27 null block left out: slope -2.00 se 0.036: against -2.0 passes, against -1.5 FAILS, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+enc.moe.alpha_pre
+  depths [2, 4, 8] seeds 96: slope -1.72 se 0.054: against -2.0 passes, against -1.5 passes, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [4, 8, 16] seeds 96: slope -1.93 se 0.035: against -2.0 passes, against -1.5 FAILS, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [8, 16, 32] seeds 48: slope -2.05 se 0.040: against -2.0 passes, against -1.5 FAILS, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [16, 32, 64] seeds 27: slope -1.95 se 0.039: against -2.0 passes, against -1.5 passes, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [8, 16, 32, 64] seeds 27: slope -2.02 se 0.026: against -2.0 passes, against -1.5 FAILS, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+dec.attn.alpha_pre
+  depths [2, 4, 8] seeds 96: slope -1.60 se 0.059: against -2.0 underpowered (113), against -1.5 underpowered (113), against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [4, 8, 16] seeds 96: slope -1.82 se 0.037: against -2.0 passes, against -1.5 passes, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [8, 16, 32] seeds 48: slope -1.91 se 0.055: against -2.0 underpowered (55), against -1.5 underpowered (55), against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [16, 32, 64] seeds 27: slope -1.92 se 0.050: against -2.0 underpowered (30), against -1.5 underpowered (30), against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [8, 16, 32, 64] seeds 27: slope -1.90 se 0.043: against -2.0 passes, against -1.5 passes, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+dec.moe.alpha_pre
+  depths [2, 4, 8] seeds 96: slope -1.67 se 0.057: against -2.0 underpowered (106), against -1.5 underpowered (106), against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [4, 8, 16] seeds 96: slope -1.79 se 0.035: against -2.0 passes, against -1.5 passes, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [8, 16, 32] seeds 48: slope -1.94 se 0.048: against -2.0 passes, against -1.5 passes, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [16, 32, 64] seeds 27: slope -1.95 se 0.040: against -2.0 passes, against -1.5 passes, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS
+  depths [8, 16, 32, 64] seeds 27: slope -1.94 se 0.037: against -2.0 passes, against -1.5 passes, against -1.0 FAILS, against -2.5 FAILS, against -3.0 FAILS

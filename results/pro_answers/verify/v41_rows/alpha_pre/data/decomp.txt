@@ -1,0 +1,34 @@
+dec.attn
+  L=  2 rows   12: rebuilt-from-dev rel err max 1.4e-12, max|cos(g_h,h)| 1.2e-16, rms dev/h 3.544e-04, g_h 2.078e-04, gate spread 1.269e-03, grad 8.662e-06
+  L=  4 rows   24: rebuilt-from-dev rel err max 7.3e-12, max|cos(g_h,h)| 1.5e-16, rms dev/h 1.871e-04, g_h 1.446e-04, gate spread 1.268e-03, grad 3.555e-06
+  L=  8 rows   48: rebuilt-from-dev rel err max 1.3e-10, max|cos(g_h,h)| 1.3e-16, rms dev/h 9.877e-05, g_h 7.523e-05, gate spread 1.251e-03, grad 8.990e-07
+  L= 16 rows   96: rebuilt-from-dev rel err max 4.3e-11, max|cos(g_h,h)| 1.6e-16, rms dev/h 4.958e-05, g_h 3.825e-05, gate spread 1.257e-03, grad 2.447e-07
+  L= 32 rows  192: rebuilt-from-dev rel err max 2.7e-10, max|cos(g_h,h)| 1.6e-16, rms dev/h 2.542e-05, g_h 1.952e-05, gate spread 1.267e-03, grad 5.494e-08
+  slopes per doubling: dev_over_h -0.95, g_h -0.87, spread_pre -0.00, autograd -1.85 | last three depths: dev_over_h -0.98, g_h -0.97, spread_pre +0.01, autograd -2.02
+dec.moe
+  L=  2 rows   12: rebuilt-from-dev rel err max 1.8e-12, max|cos(g_h,h)| 5.0e-16, rms dev/h 1.435e-04, g_h 5.425e-04, gate spread 1.261e-03, grad 1.073e-05
+  L=  4 rows   24: rebuilt-from-dev rel err max 3.6e-11, max|cos(g_h,h)| 4.0e-16, rms dev/h 7.417e-05, g_h 3.559e-04, gate spread 1.258e-03, grad 2.050e-06
+  L=  8 rows   48: rebuilt-from-dev rel err max 3.7e-11, max|cos(g_h,h)| 4.2e-16, rms dev/h 3.747e-05, g_h 1.954e-04, gate spread 1.254e-03, grad 7.009e-07
+  L= 16 rows   96: rebuilt-from-dev rel err max 4.4e-10, max|cos(g_h,h)| 4.6e-16, rms dev/h 1.892e-05, g_h 9.749e-05, gate spread 1.243e-03, grad 1.856e-07
+  L= 32 rows  192: rebuilt-from-dev rel err max 1.2e-09, max|cos(g_h,h)| 6.2e-16, rms dev/h 9.765e-06, g_h 4.828e-05, gate spread 1.257e-03, grad 5.708e-08
+  slopes per doubling: dev_over_h -0.97, g_h -0.88, spread_pre -0.00, autograd -1.86 | last three depths: dev_over_h -0.97, g_h -1.01, spread_pre +0.00, autograd -1.81
+enc.attn
+  L=  2 rows    6: rebuilt-from-dev rel err max 8.6e-13, max|cos(g_h,h)| 1.9e-16, rms dev/h 3.518e-04, g_h 3.917e-04, gate spread 1.276e-03, grad 1.189e-05
+  L=  4 rows   18: rebuilt-from-dev rel err max 1.1e-10, max|cos(g_h,h)| 1.8e-16, rms dev/h 1.920e-04, g_h 2.439e-04, gate spread 1.281e-03, grad 4.793e-06
+  L=  8 rows   42: rebuilt-from-dev rel err max 5.2e-12, max|cos(g_h,h)| 1.9e-16, rms dev/h 9.769e-05, g_h 1.205e-04, gate spread 1.271e-03, grad 1.663e-06
+  L= 16 rows   90: rebuilt-from-dev rel err max 7.8e-11, max|cos(g_h,h)| 2.0e-16, rms dev/h 4.874e-05, g_h 5.975e-05, gate spread 1.253e-03, grad 3.744e-07
+  L= 32 rows  186: rebuilt-from-dev rel err max 4.9e-10, max|cos(g_h,h)| 2.9e-16, rms dev/h 2.462e-05, g_h 2.952e-05, gate spread 1.266e-03, grad 8.613e-08
+  slopes per doubling: dev_over_h -0.97, g_h -0.95, spread_pre -0.01, autograd -1.79 | last three depths: dev_over_h -0.99, g_h -1.01, spread_pre -0.00, autograd -2.14
+enc.attn block 0
+  L=  2 rows    6: rebuilt-from-dev rel err max 2.2e+01, max|cos(g_h,h)| 2.0e-16, rms dev/h 8.310e-17, g_h 4.713e-04, gate spread 1.311e-03, grad 3.431e-18
+  L=  4 rows    6: rebuilt-from-dev rel err max 4.0e+00, max|cos(g_h,h)| 1.4e-16, rms dev/h 8.052e-17, g_h 2.471e-04, gate spread 1.221e-03, grad 1.178e-18
+  L=  8 rows    6: rebuilt-from-dev rel err max 2.9e+00, max|cos(g_h,h)| 1.2e-16, rms dev/h 8.168e-17, g_h 1.396e-04, gate spread 1.211e-03, grad 9.746e-19
+  L= 16 rows    6: rebuilt-from-dev rel err max 4.4e+00, max|cos(g_h,h)| 1.2e-16, rms dev/h 8.284e-17, g_h 6.888e-05, gate spread 1.258e-03, grad 6.232e-19
+  L= 32 rows    6: rebuilt-from-dev rel err max 2.1e+01, max|cos(g_h,h)| 1.6e-16, rms dev/h 8.288e-17, g_h 2.943e-05, gate spread 1.199e-03, grad 2.659e-19
+enc.moe
+  L=  2 rows   12: rebuilt-from-dev rel err max 1.0e-11, max|cos(g_h,h)| 3.1e-16, rms dev/h 1.606e-04, g_h 7.432e-04, gate spread 1.237e-03, grad 1.239e-05
+  L=  4 rows   24: rebuilt-from-dev rel err max 1.4e-11, max|cos(g_h,h)| 4.1e-16, rms dev/h 8.289e-05, g_h 4.308e-04, gate spread 1.242e-03, grad 3.543e-06
+  L=  8 rows   48: rebuilt-from-dev rel err max 5.2e-10, max|cos(g_h,h)| 4.2e-16, rms dev/h 4.333e-05, g_h 2.107e-04, gate spread 1.247e-03, grad 9.624e-07
+  L= 16 rows   96: rebuilt-from-dev rel err max 1.5e-10, max|cos(g_h,h)| 5.6e-16, rms dev/h 2.089e-05, g_h 1.025e-04, gate spread 1.243e-03, grad 2.180e-07
+  L= 32 rows  192: rebuilt-from-dev rel err max 1.9e-09, max|cos(g_h,h)| 5.3e-16, rms dev/h 1.051e-05, g_h 4.890e-05, gate spread 1.250e-03, grad 5.475e-08
+  slopes per doubling: dev_over_h -0.99, g_h -0.99, spread_pre +0.00, autograd -1.97 | last three depths: dev_over_h -1.02, g_h -1.05, spread_pre +0.00, autograd -2.07

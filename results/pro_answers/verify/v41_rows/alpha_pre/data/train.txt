@@ -1,0 +1,55 @@
+step  0 dec.attn.alpha_pre | 2-8 (12 seeds): -1.81 se 0.164 | 4-16 (12 seeds): -1.85 se 0.096 | 8-32 (6 seeds): -2.02 se 0.118 | 2-32 (6 seeds): -1.85 se 0.055
+step  0 dec.moe.alpha_pre  | 2-8 (12 seeds): -1.91 se 0.133 | 4-16 (12 seeds): -1.82 se 0.093 | 8-32 (6 seeds): -1.81 se 0.158 | 2-32 (6 seeds): -1.86 se 0.058
+step  0 enc.attn.alpha_pre | 2-8 (12 seeds): -1.41 se 0.106 | 4-16 (12 seeds): -1.97 se 0.081 | 8-32 (6 seeds): -2.14 se 0.133 | 2-32 (6 seeds): -1.79 se 0.112 | block 0 / live mean square 6.6e-07
+step  0 enc.moe.alpha_pre  | 2-8 (12 seeds): -1.64 se 0.135 | 4-16 (12 seeds): -2.01 se 0.086 | 8-32 (6 seeds): -2.07 se 0.090 | 2-32 (6 seeds): -1.97 se 0.075
+step  1 dec.attn.alpha_pre | 2-8 (12 seeds): -1.79 se 0.151 | 4-16 (12 seeds): -1.84 se 0.086 | 8-32 (6 seeds): -2.02 se 0.108 | 2-32 (6 seeds): -1.83 se 0.062
+step  1 dec.moe.alpha_pre  | 2-8 (12 seeds): -1.81 se 0.144 | 4-16 (12 seeds): -1.89 se 0.094 | 8-32 (6 seeds): -1.81 se 0.138 | 2-32 (6 seeds): -1.83 se 0.042
+step  1 enc.attn.alpha_pre | 2-8 (12 seeds): -1.62 se 0.162 | 4-16 (12 seeds): -1.99 se 0.093 | 8-32 (6 seeds): -2.11 se 0.114 | 2-32 (6 seeds): -1.80 se 0.151 | block 0 / live mean square 8.8e-07
+step  1 enc.moe.alpha_pre  | 2-8 (12 seeds): -1.66 se 0.120 | 4-16 (12 seeds): -2.00 se 0.074 | 8-32 (6 seeds): -2.12 se 0.104 | 2-32 (6 seeds): -1.95 se 0.070
+step  2 dec.attn.alpha_pre | 2-8 (12 seeds): -1.75 se 0.149 | 4-16 (12 seeds): -1.83 se 0.100 | 8-32 (6 seeds): -2.02 se 0.110 | 2-32 (6 seeds): -1.83 se 0.079
+step  2 dec.moe.alpha_pre  | 2-8 (12 seeds): -1.74 se 0.129 | 4-16 (12 seeds): -1.96 se 0.098 | 8-32 (6 seeds): -1.83 se 0.132 | 2-32 (6 seeds): -1.81 se 0.041
+step  2 enc.attn.alpha_pre | 2-8 (12 seeds): -1.79 se 0.198 | 4-16 (12 seeds): -2.00 se 0.094 | 8-32 (6 seeds): -2.07 se 0.118 | 2-32 (6 seeds): -1.83 se 0.206 | block 0 / live mean square 4.6e-05
+step  2 enc.moe.alpha_pre  | 2-8 (12 seeds): -1.71 se 0.129 | 4-16 (12 seeds): -2.00 se 0.064 | 8-32 (6 seeds): -2.14 se 0.111 | 2-32 (6 seeds): -1.96 se 0.097
+step  4 dec.attn.alpha_pre | 2-8 (12 seeds): -1.74 se 0.132 | 4-16 (12 seeds): -1.81 se 0.108 | 8-32 (6 seeds): -1.99 se 0.106 | 2-32 (6 seeds): -1.82 se 0.110
+step  4 dec.moe.alpha_pre  | 2-8 (12 seeds): -1.76 se 0.108 | 4-16 (12 seeds): -2.06 se 0.103 | 8-32 (6 seeds): -1.88 se 0.137 | 2-32 (6 seeds): -1.82 se 0.041
+step  4 enc.attn.alpha_pre | 2-8 (12 seeds): -1.98 se 0.303 | 4-16 (12 seeds): -2.01 se 0.119 | 8-32 (6 seeds): -1.97 se 0.124 | 2-32 (6 seeds): -1.87 se 0.228 | block 0 / live mean square 2.2e-07
+step  4 enc.moe.alpha_pre  | 2-8 (12 seeds): -1.80 se 0.155 | 4-16 (12 seeds): -2.01 se 0.064 | 8-32 (6 seeds): -2.15 se 0.110 | 2-32 (6 seeds): -1.97 se 0.134
+step  8 dec.attn.alpha_pre | 2-8 (12 seeds): -1.72 se 0.131 | 4-16 (12 seeds): -1.81 se 0.099 | 8-32 (6 seeds): -1.94 se 0.082 | 2-32 (6 seeds): -1.79 se 0.102
+step  8 dec.moe.alpha_pre  | 2-8 (12 seeds): -1.91 se 0.127 | 4-16 (12 seeds): -2.11 se 0.090 | 8-32 (6 seeds): -1.95 se 0.124 | 2-32 (6 seeds): -1.97 se 0.075
+step  8 enc.attn.alpha_pre | 2-8 (12 seeds): -2.01 se 0.365 | 4-16 (12 seeds): -2.02 se 0.112 | 8-32 (6 seeds): -1.78 se 0.156 | 2-32 (6 seeds): -1.84 se 0.177 | block 0 / live mean square 1.5e-07
+step  8 enc.moe.alpha_pre  | 2-8 (12 seeds): -1.89 se 0.176 | 4-16 (12 seeds): -2.02 se 0.100 | 8-32 (6 seeds): -2.12 se 0.148 | 2-32 (6 seeds): -1.97 se 0.126
+step 16 dec.attn.alpha_pre | 2-8 (12 seeds): -1.73 se 0.140 | 4-16 (12 seeds): -1.85 se 0.098 | 8-32 (6 seeds): -2.09 se 0.090 | 2-32 (6 seeds): -1.76 se 0.085
+step 16 dec.moe.alpha_pre  | 2-8 (12 seeds): -1.60 se 0.150 | 4-16 (12 seeds): -2.01 se 0.068 | 8-32 (6 seeds): -2.24 se 0.170 | 2-32 (6 seeds): -1.82 se 0.069
+step 16 enc.attn.alpha_pre | 2-8 (12 seeds): -1.80 se 0.314 | 4-16 (12 seeds): -1.93 se 0.096 | 8-32 (6 seeds): -1.66 se 0.123 | 2-32 (6 seeds): -1.69 se 0.087 | block 0 / live mean square 1.8e-08
+step 16 enc.moe.alpha_pre  | 2-8 (12 seeds): -1.97 se 0.173 | 4-16 (12 seeds): -2.00 se 0.064 | 8-32 (6 seeds): -1.95 se 0.229 | 2-32 (6 seeds): -1.94 se 0.095
+step  0: |alpha_pre - 0.01| / 0.01 mean 0.000
+step  1: |alpha_pre - 0.01| / 0.01 mean 0.090
+step  2: |alpha_pre - 0.01| / 0.01 mean 0.173
+step  4: |alpha_pre - 0.01| / 0.01 mean 0.329
+step  8: |alpha_pre - 0.01| / 0.01 mean 0.619
+step 16: |alpha_pre - 0.01| / 0.01 mean 1.154
+L^4 x seed-mean of the live blocks' g^2 (flat in L at L^-2; x4 per doubling at L^-1):
+step  0 dec.attn.alpha_pre L=2: 2.02e-09 (12) L=4: 2.48e-09 (12) L=8: 3.38e-09 (12) L=16: 3.72e-09 (12) L=32: 3.16e-09 (6)
+step  0 dec.moe.alpha_pre  L=2: 1.88e-09 (12) L=4: 1.61e-09 (12) L=8: 2.42e-09 (12) L=16: 2.68e-09 (12) L=32: 3.41e-09 (6)
+step  0 enc.attn.alpha_pre L=2: 1.76e-09 (12) L=4: 7.36e-09 (12) L=8: 9.03e-09 (12) L=16: 8.04e-09 (12) L=32: 7.78e-09 (6)
+step  0 enc.moe.alpha_pre  L=2: 1.77e-09 (12) L=4: 2.89e-09 (12) L=8: 4.75e-09 (12) L=16: 2.82e-09 (12) L=32: 3.14e-09 (6)
+step  1 dec.attn.alpha_pre L=2: 2.10e-09 (12) L=4: 2.53e-09 (12) L=8: 3.81e-09 (12) L=16: 3.92e-09 (12) L=32: 3.66e-09 (6)
+step  1 dec.moe.alpha_pre  L=2: 1.58e-09 (12) L=4: 1.93e-09 (12) L=8: 2.65e-09 (12) L=16: 2.64e-09 (12) L=32: 3.42e-09 (6)
+step  1 enc.attn.alpha_pre L=2: 3.11e-09 (12) L=4: 7.85e-09 (12) L=8: 9.05e-09 (12) L=16: 8.05e-09 (12) L=32: 8.12e-09 (6)
+step  1 enc.moe.alpha_pre  L=2: 1.94e-09 (12) L=4: 3.04e-09 (12) L=8: 4.90e-09 (12) L=16: 3.01e-09 (12) L=32: 3.32e-09 (6)
+step  2 dec.attn.alpha_pre L=2: 2.51e-09 (12) L=4: 2.98e-09 (12) L=8: 4.94e-09 (12) L=16: 4.83e-09 (12) L=32: 4.78e-09 (6)
+step  2 dec.moe.alpha_pre  L=2: 1.71e-09 (12) L=4: 2.67e-09 (12) L=8: 3.54e-09 (12) L=16: 2.99e-09 (12) L=32: 3.93e-09 (6)
+step  2 enc.attn.alpha_pre L=2: 6.03e-09 (12) L=4: 9.90e-09 (12) L=8: 1.08e-08 (12) L=16: 9.88e-09 (12) L=32: 1.00e-08 (6)
+step  2 enc.moe.alpha_pre  L=2: 2.60e-09 (12) L=4: 3.61e-09 (12) L=8: 5.83e-09 (12) L=16: 3.61e-09 (12) L=32: 4.05e-09 (6)
+step  4 dec.attn.alpha_pre L=2: 4.91e-09 (12) L=4: 5.74e-09 (12) L=8: 1.00e-08 (12) L=16: 9.67e-09 (12) L=32: 1.05e-08 (6)
+step  4 dec.moe.alpha_pre  L=2: 4.01e-09 (12) L=4: 6.17e-09 (12) L=8: 7.70e-09 (12) L=16: 5.22e-09 (12) L=32: 6.75e-09 (6)
+step  4 enc.attn.alpha_pre L=2: 2.01e-08 (12) L=4: 2.17e-08 (12) L=8: 2.14e-08 (12) L=16: 2.10e-08 (12) L=32: 2.15e-08 (6)
+step  4 enc.moe.alpha_pre  L=2: 6.14e-09 (12) L=4: 6.99e-09 (12) L=8: 1.07e-08 (12) L=16: 6.87e-09 (12) L=32: 7.94e-09 (6)
+step  8 dec.attn.alpha_pre L=2: 2.51e-08 (12) L=4: 3.18e-08 (12) L=8: 5.41e-08 (12) L=16: 5.41e-08 (12) L=32: 6.60e-08 (6)
+step  8 dec.moe.alpha_pre  L=2: 3.07e-08 (12) L=4: 3.61e-08 (12) L=8: 3.92e-08 (12) L=16: 2.68e-08 (12) L=32: 3.04e-08 (6)
+step  8 enc.attn.alpha_pre L=2: 1.69e-07 (12) L=4: 1.56e-07 (12) L=8: 1.65e-07 (12) L=16: 1.46e-07 (12) L=32: 1.79e-07 (6)
+step  8 enc.moe.alpha_pre  L=2: 4.39e-08 (12) L=4: 4.44e-08 (12) L=8: 5.91e-08 (12) L=16: 4.19e-08 (12) L=32: 5.16e-08 (6)
+step 16 dec.attn.alpha_pre L=2: 7.81e-07 (12) L=4: 1.10e-06 (12) L=8: 1.66e-06 (12) L=16: 1.69e-06 (12) L=32: 1.69e-06 (6)
+step 16 dec.moe.alpha_pre  L=2: 3.88e-07 (12) L=4: 8.81e-07 (12) L=8: 1.19e-06 (12) L=16: 8.58e-07 (12) L=32: 8.00e-07 (6)
+step 16 enc.attn.alpha_pre L=2: 6.09e-06 (12) L=4: 6.14e-06 (12) L=8: 1.06e-05 (12) L=16: 7.49e-06 (12) L=32: 1.19e-05 (6)
+step 16 enc.moe.alpha_pre  L=2: 1.59e-06 (12) L=4: 1.41e-06 (12) L=8: 1.73e-06 (12) L=16: 1.42e-06 (12) L=32: 2.47e-06 (6)
