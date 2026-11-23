@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/TP4bMu.lean. -/
 import TensorEngine.Proofs.TP4bLimits.Mu.EpsZeroFrontier
 import TensorEngine.Proofs.TP4bLimits.Mu.Representation
-import TensorEngine.Proofs.TP4bLimits.Mu.ShallowRecursion
 open MeasureTheory Filter Topology
 open TensorEngine.Programs
 open TensorEngine.Programs.OuterAS

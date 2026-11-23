@@ -6,7 +6,6 @@ AREA = "TP4bMu"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.TP4bLimits.Mu.EpsZeroFrontier",
     "TensorEngine.Proofs.TP4bLimits.Mu.Representation",
-    "TensorEngine.Proofs.TP4bLimits.Mu.ShallowRecursion",
 )
 LEAN_OPENS = (
     "MeasureTheory Filter Topology",
