@@ -15,7 +15,8 @@ r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets are integrated over th
 array: its readout writes a reduced class space (`_classes`) on which every hidden backward is exact. Under a step
 linear in the gradient (SGD) the step's targets are integrated too (two reduced rows); otherwise they are sampled (one
 row per class of the step's targets and one for the rest). b reads fdot's square as the product of two independent
-particle halves of the readout's fan-in (`_Line._halves`): no readout Wishart self-term, so no K / V bias. What stays particle-biased is the hidden law's
+particle halves of the readout's fan-in (`_Line._halves`): no readout Wishart self-term, so no K / V bias. What stays
+particle-biased is the hidden law's
 population statistics (normalisers, attention, conditioning): its 1/V series, with K-free coefficients, is read from
 virtual widths V/2, V and 2V (`_particle`, `KAPPA_PARTICLE_BIAS`, Stated). That series assumes a deterministic limit:
 after its own step a fixed-size map shared across heads (KDA's f_down) has a random rank-d Gram, and kappa is then the
@@ -755,13 +756,20 @@ def _averaged(model, group: str, optimizer) -> bool:
     return False
 
 
-def _step_term(y: torch.Tensor, column: int, z: float, reach: float) -> float:
-    """The bound on a mean's step error, of columns ``column`` (h) and ``column`` + 2 (h/2): the replicas' mean
-    |T_r|, T_r = (x_r(h/2) - x_r(h)) / 3 the h^2 term each replica's extrapolation removed at its own h, with its
-    t-quantile se, widened by the remainder (`_step_bound`: each replica's series in its own h, rho at most ``reach``).
-    Per replica: their steps differ (`_replica`), so the mean is no one series whose removed term bounds the rest."""
-    removed = (y[:, column + 2] - y[:, column]).abs() / 3
-    return _step_bound(removed.mean().item() + z * _se(removed), reach)
+def _removed(f, y: torch.Tensor) -> torch.Tensor:
+    """Per replica, the h^2 term its extrapolation removed from ``f`` of the means (columns a, b at h then h / 2 per
+    block), to first order in f: sum over the h / 2 columns c of df/dm_c (x_r(h/2) - x_r(h)) / 4 (an extrapolated
+    (4 m_(h/2) - m_h) / 3 moves by its removed (m_(h/2) - m_h) / 3; df/dm_c is 4/3 of f's derivative in it)."""
+    grad = torch.autograd.functional.jacobian(f, y.mean(0))
+    return sum(grad[c] * (y[:, c] - y[:, c - 2]) for c in range(y.shape[1]) if c % 4 >= 2) / 4
+
+
+def _step_term(removed: torch.Tensor, z: float, reach: float) -> float:
+    """The bound on a step error from the replicas' ``removed`` h^2 terms T_r: their mean |T_r| with its t-quantile
+    se, widened by the remainder (`_step_bound`: each replica's series in its own h, rho at most ``reach``). Per
+    replica: their steps differ (`_replica`), so the mean is no one series whose removed term bounds the rest."""
+    size = removed.abs()
+    return _step_bound(size.mean().item() + z * _se(size), reach)
 
 
 def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[float, float, float]:
@@ -772,7 +780,7 @@ def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[floa
         return (4 * m[4 * i + column + 2] - m[4 * i + column]) / 3
     value, psi, _ = _delta(lambda m: at(m, 2), y)
     _, particle = _particle(y, at, z)
-    return value, _se(psi), z * _se(psi) + particle + _step_term(y, 8 + column, z, reach)
+    return value, _se(psi), z * _se(psi) + particle + _step_term(_removed(lambda m: at(m, 2), y), z, reach)
 
 
 def _group(model, h: str, optimizer, betas, eps, batch, seq_len, data, replicas, virtual,
@@ -845,9 +853,11 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     numbers wherever the models' draws coincide, `LimitModel.stream`, and the same probe batches where their inputs
     do; the pairing is valid regardless, only its gain depends on the overlap), adjusted by both sides' controls
     (`_adjusted`). The bound is the ratio's own, as kappa's (`_group`): its t-quantile se, its particle bias over
-    V/2, V, 2V (`_particle`, `KAPPA_PARTICLE_BIAS` for R), its O(1/R) delta-method bias, and its step error to first
-    order: the four means' relative step terms (`_step_term` at the larger reach), summed. A side whose own kappa is
-    `Unbounded` still pairs if its kappa at each width is bounded away from 0 by its Monte Carlo, second-order and step terms alone
+    V/2, V, 2V (`_particle`, `KAPPA_PARTICLE_BIAS` for R), its O(1/R) delta-method bias, and its step term: the
+    replicas' removed h^2 terms of R, linearised in the four means and paired (`_removed`, `_step_term` at the larger
+    reach). A side whose own kappa is
+    `Unbounded` still pairs if its kappa at each width is bounded away from 0 by its Monte Carlo, second-order and
+    step terms alone
     (only the particle bias, which the pairing bounds on R, excused): R's delta method then holds and R_h has no pole
     from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not
     positive, a side is not so bounded, or the bound reaches the ratio."""
@@ -869,20 +879,16 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
         return _richardson(m[4 * i:4 * i + 4]) / _richardson(m[width + 4 * i:width + 4 * i + 4])
 
     z, reach, last = _quantile(len(y)), max(source.reach, target.reach), width // 4 - 1
-    mean = y.mean(0)
-
-    def relative(at_column):    # a kappa's relative step error at a width: its a's and b's (`_step_term`), first order
-        return sum(3 * _step_term(y, at_column + j, z, reach)
-                   / abs(4 * mean[at_column + j + 2] - mean[at_column + j]).item() for j in (0, 1))
     for (side, at_side), i in product((("source", 0), ("target", width)), range(width // 4)):    # no pole
         columns = slice(at_side + 4 * i, at_side + 4 * i + 4)
         kappa, psi, second = _delta(lambda m: _richardson(m[columns]), y)
-        if z * _se(psi) + abs(second) + kappa * relative(at_side + 4 * i) >= kappa:
+        steps = _step_term(_removed(lambda m: _richardson(m[columns]), y), z, reach)
+        if z * _se(psi) + abs(second) + steps >= kappa:
             return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at width {i} is not bounded away from 0 "
                                 "by its Monte Carlo and step terms alone")
     value, psi, second = _delta(lambda m: at(m, last), y)
     bias, particle = _particle(y, at, z)
-    steps = value * (relative(width - 4) + relative(2 * width - 4))
+    steps = _step_term(_removed(lambda m: at(m, last), y), z, reach)
     error = z * _se(psi) + particle + abs(second) + steps
     if error >= value:
         return Undetermined(f"paired: the ratio {value:.4g} is within its error bound {error:.3g} of 0 (se "
@@ -914,7 +920,8 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     dominating by its width exponent against the gradient's); the model's base init stds (``model.base_std``) are the
     limit's, a traced constant's base value among them (`_unstarted` refuses one without). ``weight_decay``: the
     trained optimizer's base decay; a nonzero one refuses every group whose rule decays (`_DECAYED`). ``batch`` x
-    ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same
+    ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with class-constant init logits
+    refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same
     at V and 2V), shared by the model's groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")

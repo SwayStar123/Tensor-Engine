@@ -79,9 +79,12 @@ def test_the_step_term_reads_each_replicas_removed_term_so_opposite_ones_do_not_
     mean size with its t-quantile se, widened by the remainder at the reach."""
     y = torch.zeros(4, 12, dtype=torch.float64)
     y[:, 8] = torch.tensor([3.0, -3.0, 6.0, -6.0])     # x(h) - x(h/2) = 3 T_r, x(h/2) = 0
-    removed = torch.tensor([1.0, 1.0, 2.0, 2.0], dtype=torch.float64)
-    expected = kappa._step_bound(removed.mean().item() + 3.0 * kappa._se(removed), 0.4)
-    assert kappa._step_term(y, 8, 3.0, 0.4) == pytest.approx(expected) and expected > 1.5
+    removed = kappa._removed(lambda m: (4 * m[10] - m[8]) / 3, y)
+    assert removed.tolist() == pytest.approx([-1.0, 1.0, -2.0, 2.0]) and removed.mean().item() == pytest.approx(0)
+    size = torch.tensor([1.0, 1.0, 2.0, 2.0], dtype=torch.float64)
+    expected = kappa._step_bound(size.mean().item() + 3.0 * kappa._se(size), 0.4)
+    assert kappa._step_term(removed, 3.0, 0.4) == pytest.approx(expected) and expected > 1.5
+    assert kappa._bounded(y, 0, 3.0, 0.4)[2] >= expected
 
 
 @pytest.mark.parametrize("reach, why", [(lambda c, h: 0.9, "a smaller step does not bring its reach"),

@@ -681,7 +681,7 @@ KAPPA_STEP_EXPANSION = Stated(
     "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. A replica whose stencil would reach past "
     "rho^2 = 3/11 (where the remainder equals the removed h^2 term) runs it at a smaller step of its own, so the "
     "expansion is each replica's in its own h and the bound reads the replicas' mean |removed term|. Likewise for a paired ratio of two models' "
-    "kappa_h (`tp.kappa.ratio`: its step error the four means', to first order), rho the larger of the two, the "
+    "kappa_h (`tp.kappa.ratio`: per replica, linearised in the four means), rho the larger of the two, the "
     "denominator's kappa_h having no zero nearer (checked only as each side's kappa bounded away from 0 by its Monte "
     "Carlo and step terms). Not derived.",
 )
