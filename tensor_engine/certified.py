@@ -10,9 +10,10 @@ The domain (`depth_law`'s queries): depths at most 2^DEPTH_BITS; rho_0 and the d
 OPERAND_BITS bits (numerator and denominator); |g log2(L / L0)| <= SPAN_BITS; depth exponents e with |e| <= EXPONENT
 and denominator at most EXPONENT. In it every query is decided: an exact tie (rho_T = 1, a value on a float midpoint)
 by exact rational arithmetic within ROOT_BUDGET, anything else by intervals, which resolve a value whose relative
-distance to the boundary exceeds about 2^-17000 at CAP digits (operands of the domain's sizes are not known to come
-nearer than about 2^-8300 without meeting it: a heuristic bound, checked by `tests/test_certified_differential.py`).
-Outside it a query may be refused as undecided."""
+distance to the boundary exceeds about 2^-17000 at CAP digits. That a value off a boundary is never nearer is an
+assumption, not a proof (operands of the domain's sizes are not known to come nearer than about 2^-8300; the
+differential test samples it). SPAN_BITS keeps the logs far inside Decimal's range; EXPONENT bounds the exact powers
+of a tie. Outside the domain a query may be refused as undecided."""
 import math
 from collections.abc import Callable
 from decimal import MAX_EMAX, MIN_EMIN, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN, Context, Decimal
@@ -20,7 +21,7 @@ from fractions import Fraction
 
 START, CAP = 40, 6000           # digits: the first precision, doubled while at most CAP (the last tried: 5120)
 ROOT_BUDGET = 1 << 22           # the most root order times operand bits, or power bits, an exact decision computes
-DEPTH_BITS, OPERAND_BITS, SPAN_BITS, EXPONENT = 64, 4096, 4096, 4       # the domain
+DEPTH_BITS, OPERAND_BITS, SPAN_BITS, EXPONENT = 64, 4096, 4096, 4       # the domain (EXPONENT: |e| and its denominator)
 ZERO = Decimal(0)
 
 Interval = tuple[Decimal, Decimal]

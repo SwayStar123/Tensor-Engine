@@ -152,13 +152,14 @@ def _depth_units(graph) -> None:
 def _transfer(coherence: RunCoherence, base_depth: int, target_depth: int, e_ind: Fraction, e_coh: Fraction) -> float:
     """L^e_ind (1 + (L - 1) rho_T)^(e_coh - e_ind) over the same at L0 as one certified expression: its log
     e_ind ln r + (e_coh - e_ind) (ln S_L - ln S_0), r = L / L0, ln S = softplus(ln((L - 1) rho_0) - g ln r) (g = 0 at
-    L0), rounded once (`certified.rounded`). A tie is decided exactly where rho_T is rational; an irrational rho_T has
-    none (a power of S_L = 1 + c w, c > 0 and w an irrational power of (L / L0)^(1 / q), g = p / q, has a positive
-    coefficient on a non-constant power of that radical, so the transfer is irrational)."""
+    L0), rounded once (`certified.rounded`). A tie is decided exactly where S_L is rational (rho_T rational, or L = 1);
+    at L > 1 an irrational rho_T has none (a power of S_L = 1 + c w, c > 0 and w an irrational power of
+    (L / L0)^(1 / q), g = p / q, has a positive coefficient on a non-constant power of that radical, so the transfer is
+    irrational)."""
     r = Fraction(target_depth, base_depth)
     if coherence.rho == 0 or e_coh == e_ind:
         return scaled_power(Fraction(1), r, e_ind)
-    shift = exact_power(r, -coherence.drift)
+    shift = Fraction(1) if target_depth == 1 else exact_power(r, -coherence.drift)     # L = 1: S_L = 1
     s = None if shift is None else ((1 + (target_depth - 1) * coherence.rho * shift)
                                     / (1 + (base_depth - 1) * coherence.rho))
 

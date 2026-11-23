@@ -20,7 +20,8 @@ from tensor_engine.model_zoo.models import deep_transformer
 
 REF_DIGITS, DELTA_DIGITS = 2600, 2000
 OVER, REFUSED, UNDECIDED = "float range", "> 1", "undecided"
-EXPONENTS = tuple(Fraction(n, 4) for n in range(-8, 9))
+EXPONENTS = tuple(sorted({Fraction(n, d) for d in range(1, EXPONENT + 1)
+                          for n in range(-EXPONENT * d, EXPONENT * d + 1)}))
 DRAWS = 150
 
 
@@ -192,6 +193,13 @@ def law_draws(seed):
             for move in (0, Fraction(1, 10 ** 40), -Fraction(1, 10 ** 40)):
                 yield ([(Fraction(-1, 2), Fraction(-1))], 1, depth, rho_t * Fraction(depth) ** g * (1 + move),
                        Fraction(g), m if move == 0 else None)
+        m, g = midpoint(rng, 1), rng.choice((Fraction(1, 3), -Fraction(1, 3), -Fraction(2, 3)))
+        s_l = (2 / m) ** 12             # 8^(1/3) S_L^(-1/12) = m at L0 = 1, L = 8: a fractional drift, 8^-g rational
+        if 1 < s_l <= 8 and (rho := (s_l - 1) / 7 * Fraction(2) ** int(3 * g)) <= 1:
+            for move in (0, Fraction(1, 10 ** 40), -Fraction(1, 10 ** 40)):
+                yield ([(Fraction(1, 3), Fraction(1, 4))], 1, 8, rho * (1 + move), g, m if move == 0 else None)
+        m = midpoint(rng, 0)            # 1 / (1 + rho_0) = m at L0 = 2, L = 1: S_L = 1 whatever the drift
+        yield [(Fraction(0), Fraction(1))], 2, 1, 1 / m - 1, -Fraction(1, 2), m
         m, scale = midpoint(rng, 0), rng.randint(1, 2 ** 9)     # a bound r^-1 = m: L0, L its numerator, denominator
         for side in (0, 1, -1):
             yield ([(Fraction(-1), Fraction(-1))], m.numerator * scale + side, m.denominator * scale, Fraction(1, 2),
