@@ -20,7 +20,7 @@ of the same observable equals the engine's eps batch exponent -1/2 within 3 SE.
 **F3 (descriptive).** B x1, D x{1,4,16}: paper - engine log loss at the pinned D^-1/2 lr (theory: paper ahead, an lr
 cut), and with lr retuned per rule and cell (grid log2 lr/LR0 in [-3, 1], tuned on design seeds 100..105, evaluated on
 new seeds; every optimum must be interior). The retuned-lr shift is compared with the lr-cut factor
-(1 + rho_b sqrt(m_D))/(1 + rho_b) (theory.md E5). That factor assumes a homogeneous group, which this task is not.
+(1 + rho_b sqrt(m_D))/(1 + rho_b) (a per-entry step lr / (sqrt(v) + eps)). That factor assumes a homogeneous group, which this task is not.
 
 **C (weak family, finite size).** B x1 and x4, D x{1,4,16,64}, eps grid log2(eps/EPS0) in [-2, 3]. Round 2's departures
 (eps* slope +0.001/+0.035/+0.068 at B x1/x2/x4; loss residual -0.028) are attributed to discretisation. Weak error ~

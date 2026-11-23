@@ -19,7 +19,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 - **Engine.** An emitted eps now states its response (`co-scaled eps`; `dominant eps`: unchecked range, only lr / eps
   determined). Signal-dominated with gamma_D asserted stays refused, eps included (a mean-dominated eps ~ A takes the
   family's D power, which the assertion sets aside).
-- **Experiment.** TBD
+- **Experiment** (`experiments/eps_duration.py`, shipped `param_groups` + `EngineOptimizer`, eps binding (rho ~ 1), 5
+  seeds, registered before the run in `experiments/eps_duration_preregistration.md`; one linear toy, one group).
+  - Fixed loss (the premise): sqrt(v_hat) moves -0.001 +- 0.002 (B x1) and +0.003 +- 0.001 (B x4) octaves per D
+    doubling under either rule, and -0.501 +- 0.001 per B doubling; the +1/2 the paper's factor needs is excluded.
+  - Fixed loss (outcome, descriptive): at the D^-1/2 lr the paper's eps has the lower loss (log ratio -0.31 +- 0.02
+    at D x16, the lr cut); with lr retuned per rule and cell the engine's has (+0.16 +- 0.01).
+  - Iso-horizon family (verifies the invariance, cannot separate the rules: the loss times sqrt(D) is the paper's
+    family): the loss-optimal eps moves +0.005 +- 0.013 (B x1) and +0.032 +- 0.012 (B x4) octaves per D doubling
+    over D x4..64. The registered finite-size gate failed at B x4: the departure shrank 1.9x from D x1..16, under
+    the registered 2x. Gauge controls are bitwise exact.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
