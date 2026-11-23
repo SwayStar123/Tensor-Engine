@@ -106,12 +106,13 @@ def test_a_reach_halving_cannot_bring_under_its_bound_refuses(reach, why, monkey
 
 
 WD = 0.1    # the release demo's AdamW base decay
+STRONG = 1.0    # a base decay whose first-step effect stands above the paired bounds
 
 
-def _decay(model, group: str) -> float:
+def _decay(model, group: str, weight_decay: float) -> float:
     """k = lr wd at c = 1 in the limit (`Hyper.decay`): its r^0 coefficient, 0 where it vanishes with width."""
     rule = model.rules[group]
-    k = to_scalar(rule.lr, {}) * Scalar(WD) * to_scalar(rule.weight_decay, {})
+    k = to_scalar(rule.lr, {}) * Scalar(weight_decay) * to_scalar(rule.weight_decay, {})
     assert k.exp <= 0, k
     return k.coef if k.exp == 0 else 0.0
 
@@ -137,9 +138,9 @@ def test_decay_of_a_scale_invariant_group_moves_b_by_minus_2k_a():
     2 k grad L . u = -2 k a (the network-curvature term, by Euler's identity), per replica on the same seeds. The paired
     difference b_decayed - b + 2 k a is 0 within its own bound (`kappa._bounded`); without the -2 k a it is not."""
     model = _model(_invariant(), ADAM, MLP_BASE)
-    k = _decay(model, "W_h")
+    k = _decay(model, "W_h", STRONG)
     plain, decayed = (_first_step(first_steps(model, ADAM, **PROBE, weight_decay=wd, replicas=12,
-                                              groups={"W_h"})["W_h"]) for wd in (0.0, WD))
+                                              groups={"W_h"})["W_h"]) for wd in (0.0, STRONG))
     assert decayed.a == pytest.approx(plain.a, rel=1e-9), (plain, decayed)
     moved = decayed.replicas - plain.replicas
     gain = torch.zeros_like(moved)
@@ -152,16 +153,21 @@ def test_decay_of_a_scale_invariant_group_moves_b_by_minus_2k_a():
 
 
 def test_the_limit_runs_decoupled_decay_on_a_curved_group_as_the_executed_step():
-    """W_h behind tanh: its decay's cross term with the step moves b at leading order. The executed AdamW-decayed
-    first step at width ratio 16 lies within the decayed limit's bound, and outside the undecayed limit's."""
+    """W_h behind tanh: its decay's cross term with the step moves b at leading order (the readout's init
+    twice). The change in b, paired on the same seeds, of the executed AdamW step at width ratio 16 lies within the
+    limit's paired change's bound (`kappa._bounded`) plus Z of its own standard errors, and outside them if decay is
+    left out (a change of 0)."""
     graph = mlp()
-    run = executed(_model(graph, ADAM, MLP_BASE, 16.0), ADAM, "W_h", **PROBE, weight_decay=WD, seeds=range(64))
-    model = _model(graph, ADAM, MLP_BASE)
-    plain, decayed = (first_steps(model, ADAM, **PROBE, weight_decay=wd, replicas=REPLICAS, groups={"W_h"})["W_h"]
-                      for wd in (0.0, WD))
-    assert isinstance(plain, FirstStep) and isinstance(decayed, FirstStep), (plain, decayed)
-    assert abs(run.kappa - decayed.kappa) - Z * run.se <= decayed.error, (run, decayed)
-    assert abs(run.kappa - plain.kappa) - Z * run.se > plain.error, (run, plain)
+    model, wide = _model(graph, ADAM, MLP_BASE), _model(graph, ADAM, MLP_BASE, 16.0)
+    plain, decayed = (_first_step(first_steps(model, ADAM, **PROBE, weight_decay=wd, replicas=12,
+                                              groups={"W_h"})["W_h"]) for wd in (0.0, STRONG))
+    moved = decayed.replicas - plain.replicas
+    limit_b, _, error = kappa._bounded(moved, 1, kappa._quantile(len(moved)), max(plain.reach, decayed.reach))
+    runs = [executed(wide, ADAM, "W_h", **PROBE, weight_decay=wd, seeds=range(64)) for wd in (0.0, STRONG)]
+    change = runs[1].seeded[:, 1] - runs[0].seeded[:, 1]
+    run_b, band = change.mean().item(), Z * kappa._se(change)
+    assert abs(run_b - limit_b) <= band + error, (run_b, band, limit_b, error)
+    assert abs(run_b) > band + error, (run_b, band, limit_b, error)
 
 
 def test_coupled_l2_and_decay_past_the_first_update_are_refused_saying_so():

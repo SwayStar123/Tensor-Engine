@@ -976,13 +976,15 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
 @dataclass(frozen=True)
 class Executed:
     """The executed first step's quadratic model at one finite width: ``kappa`` (`_richardson`'s) with standard error
-    ``se``, ``a`` = E[a] and ``b`` = E[b] (Richardson-extrapolated) with ``a_se``, ``b_se``."""
+    ``se``, ``a`` = E[a] and ``b`` = E[b] (Richardson-extrapolated) with ``a_se``, ``b_se``; ``seeded`` per seed its
+    extrapolated (a, b) before the controls: what a paired difference across runs on the same seeds reads."""
     kappa: float
     se: float
     a: float
     a_se: float
     b: float
     b_se: float
+    seeded: torch.Tensor = field(compare=False)
 
 
 def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
@@ -1034,11 +1036,12 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             plus, minus = loss(c), loss(-c)
             row += [(minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2]
         rows.append(row)
-    y = _adjusted(torch.tensor(rows, dtype=torch.float64), torch.stack(controls))
+    x = torch.tensor(rows, dtype=torch.float64)
+    y = _adjusted(x, torch.stack(controls))
     try:
         _quadratic(y)
     except LimitRefusal as e:
         raise UnsupportedMeasurementError(str(e)) from None
     kappa, psi, _ = _delta(_richardson, y)
     a, b = (4 * y[:, 2] - y[:, 0]) / 3, (4 * y[:, 3] - y[:, 1]) / 3
-    return Executed(kappa, _se(psi), a.mean().item(), _se(a), b.mean().item(), _se(b))
+    return Executed(kappa, _se(psi), a.mean().item(), _se(a), b.mean().item(), _se(b), (4 * x[:, 2:] - x[:, :2]) / 3)
