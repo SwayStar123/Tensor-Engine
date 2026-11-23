@@ -717,7 +717,10 @@ KAPPA_LIMIT_READOUT = Stated(
     "of ||z||^2 along the step's stencil, exact where z is affine in the step (a norm's gain under sign: "
     "(K - 1 - D) v n eta^2 / K), else with an h^2 term removed and bounded with b's (`KAPPA_STEP_EXPANSION`). "
     "Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's b_perp, "
-    "findings 2026-11-19), and the readout step's finite-n excess, which closes with width.")
+    "findings 2026-11-19), the readout step's finite-n excess, which closes with width, and the same components' "
+    "first derivative, -(K - 1 - D) v / (2K) d/dc ||z||^2 in a and in the step's own gradient (0 on the fixed "
+    "sphere; not derived for a step not linear in the gradient): where b_perp is read, kappa is not first-order "
+    "complete.")
 
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",
