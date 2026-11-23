@@ -1,0 +1,30 @@
+== Vin=32 unif gauss Vout=1024 s=2.0 adam ce T=128 P=64 widths=[64, 128, 256] seeds=5 (134s)
+   log2 eta0*: +0.089 -0.108 -0.176   min loss: 0.6204 0.5734 0.5565
+   drift     : -0.197(0.101) -0.068(0.027)   secant -0.132(0.040)
+== Vin=32 unif gauss Vout=1024 s=2.0 adam ggn T=128 P=64 widths=[64, 128, 256] seeds=5 (137s)
+   log2 eta0*: -0.329 -0.372 -0.380   min loss: 0.5276 0.4884 0.4770
+   drift     : -0.043(0.035) -0.009(0.015)   secant -0.026(0.015)
+== Vin=32 unif gauss Vout=1024 s=2.0 adam quad T=128 P=64 widths=[64, 128, 256] seeds=5 (129s)
+   log2 eta0*: +1.056 +0.326 +0.127   min loss: 0.0090 0.0060 0.0056
+   drift     : -0.730(0.061) -0.198(0.026)   secant -0.464(0.025)
+== Vin=2048 zipf gauss Vout=1024 s=2.0 adam ce T=128 P=256 widths=[64, 128, 256] seeds=5 (291s)
+   log2 eta0*: +0.475 +1.064 +1.447   min loss: 1.8626 1.6651 1.5038
+   drift     : +0.589(0.020) +0.383(0.017)   secant +0.486(0.012)
+== Vin=2048 zipf gauss Vout=1024 s=2.0 adam ggn T=128 P=256 widths=[64, 128, 256] seeds=5 (417s)
+   log2 eta0*: -0.374 +0.160 +0.570   min loss: 1.4138 1.2529 1.1223
+   drift     : +0.534(0.008) +0.411(0.008)   secant +0.472(0.005)
+== Vin=2048 zipf gauss Vout=1024 s=2.0 adam quad T=128 P=256 widths=[64, 128, 256] seeds=5 (258s)
+   log2 eta0*: -0.323 +0.578 +1.585   min loss: 1.8698 1.5946 1.2860
+   drift     : +0.901(0.019) +1.007(0.009)   secant +0.954(0.012)
+== Vin=64 unif gauss Vout=16 s=0.5 sign quad T=128 P=64 widths=[128, 256, 512] seeds=8 (2s)
+   log2 eta0*: +0.833 +0.232 -0.130   min loss: 0.0128 0.0079 0.0064
+   drift     : -0.601(0.036) -0.362(0.032)   secant -0.481(0.019)
+== Vin=64 unif gauss Vout=16 s=0.5 adam quad T=128 P=64 widths=[128, 256, 512] seeds=8 (5s)
+   log2 eta0*: +0.727 +0.018 -0.344   min loss: 0.0102 0.0077 0.0069
+   drift     : -0.709(0.033) -0.362(0.032)   secant -0.535(0.022)
+== Vin=64 unif gauss Vout=16 s=4.0 sign quad T=128 P=64 widths=[128, 256, 512] seeds=8 (2s)
+   log2 eta0*: +2.257 +1.378 +0.953   min loss: 0.0241 0.0114 0.0087
+   drift     : -0.879(0.034) -0.426(0.018)   secant -0.652(0.021)
+== Vin=64 unif gauss Vout=16 s=4.0 adam quad T=128 P=64 widths=[128, 256, 512] seeds=8 (5s)
+   log2 eta0*: +2.272 +1.364 +0.934   min loss: 0.0193 0.0111 0.0092
+   drift     : -0.908(0.043) -0.431(0.009)   secant -0.669(0.023)

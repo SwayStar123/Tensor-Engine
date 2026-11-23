@@ -1,0 +1,12 @@
+V=128 tau=1.0 T=128 SGD: NSR opt +4.190 +3.279 +2.829 +2.582
+   256->512: NSR drift -0.910   formula -0.747   <kappa>_w 3.45   lower-edge slope -dlog2 lam_min -1.530   F +0.179
+   512->1024: NSR drift -0.450   formula -0.349   <kappa>_w 4.32   lower-edge slope -dlog2 lam_min -0.753   F +0.109
+   1024->2048: NSR drift -0.247   formula -0.169   <kappa>_w 4.82   lower-edge slope -dlog2 lam_min -0.406   F +0.061
+V=32 tau=4.0 T=128 SGD: NSR opt +1.374 +0.713 +0.315 +0.171
+   64->128: NSR drift -0.662   formula -0.433   <kappa>_w 2.89   lower-edge slope -dlog2 lam_min -0.823   F +0.179
+   128->256: NSR drift -0.397   formula -0.273   <kappa>_w 3.45   lower-edge slope -dlog2 lam_min -0.731   F +0.109
+   256->512: NSR drift -0.145   formula -0.096   <kappa>_w 3.83   lower-edge slope -dlog2 lam_min -0.424   F +0.061
+V=128 tau=1.0 T=512 SGD: NSR opt +2.920 +1.901 +1.402 +1.133
+   256->512: NSR drift -1.019   formula -0.975   <kappa>_w 4.60   lower-edge slope -dlog2 lam_min -1.530   F +0.179
+   512->1024: NSR drift -0.499   formula -0.461   <kappa>_w 5.78   lower-edge slope -dlog2 lam_min -0.753   F +0.109
+   1024->2048: NSR drift -0.269   formula -0.229   <kappa>_w 6.49   lower-edge slope -dlog2 lam_min -0.406   F +0.061

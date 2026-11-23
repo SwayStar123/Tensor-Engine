@@ -1,0 +1,19 @@
+pass 1 seq 0 [1s]
+pass 1 seq 32 [6s]
+pass 1 seq 64 [10s]
+pass 1 seq 96 [14s]
+pass 1 seq 128 [18s]
+pass 1 seq 160 [23s]
+pass 1 seq 192 [29s]
+pass 1 seq 224 [33s]
+win B=256 seed=201 P=262144 distinct=23886  sum c^2/P^2=0.00778  [61s]
+   wo input: <s> = tr S/P = 0.02950; cross-head copy covariance / <s> = 0.5998; participation k_p p at p=10,100,1000: 1.96 2.31 2.56
+   proj           1/P_eff 0.024766 +- 0.000893   P_eff    40.38   h    62.4
+   w1             1/P_eff 0.020360 +- 0.001068   P_eff    49.12   h    76.2
+   w3             1/P_eff 0.020966 +- 0.000964   P_eff    47.70   h    73.9
+   wq             1/P_eff 0.019937 +- 0.000514   P_eff    50.16   h    77.8
+   wk             1/P_eff 0.023089 +- 0.001004   P_eff    43.31   h    67.0
+   wv             1/P_eff 0.029785 +- 0.000366   P_eff    33.57   h    51.7
+   white          1/P_eff 0.007078 +- 0.000390   P_eff   141.27   h   220.9
+   wo(one head)   1/P_eff 0.245277 +- 0.010706   P_eff     4.08   h     5.4
+   wo(pair term)  1/P_eff 0.230478 +- 0.011273   P_eff     4.34   h     5.8

@@ -1,0 +1,25 @@
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+# width 128 B 8 S 64: mean over 4 batches
+name                     coh_sign  baseline  rms_cos  sigma    tau   bulk   pred_EoR pred_RoE
+blocks.0.mixer.wq        0.203     0.112     0.190    0.0083    1.59  1.05  0.110    0.112
+blocks.0.mixer.wk        0.186     0.112     0.163    0.0083    0.39  1.18  0.052    0.052
+blocks.0.mixer.wv        0.333     0.112     0.334    0.0083   26.62  1.11  0.366    0.407
+blocks.0.mixer.wo        0.420     0.107     0.413    0.0970    5.14  1.58  0.443    0.509
+blocks.0.mlp.w1          0.203     0.112     0.192    0.0098    1.23  1.22  0.099    0.099
+blocks.0.mlp.w3          0.214     0.112     0.205    0.0098    1.57  1.22  0.111    0.113
+blocks.0.mlp.w2          0.259     0.071     0.279    0.0166    5.31  1.21  0.248    0.262
+blocks.1.mixer.wq        0.220     0.114     0.206    0.0099    1.70  1.05  0.124    0.126
+blocks.1.mixer.wk        0.164     0.114     0.158    0.0099    0.39  1.15  0.056    0.057
+blocks.1.mixer.wv        0.372     0.114     0.360    0.0099   27.35  1.22  0.382    0.427
+blocks.1.mixer.wo        0.434     0.113     0.431    0.0861    5.60  1.47  0.446    0.513
+blocks.1.mlp.w1          0.209     0.114     0.196    0.0115    1.28  1.26  0.107    0.108
+blocks.1.mlp.w3          0.212     0.114     0.196    0.0115    1.48  1.26  0.114    0.116
+blocks.1.mlp.w2          0.243     0.072     0.279    0.0139    5.71  1.24  0.235    0.247
+blocks.3.mixer.wq        0.210     0.114     0.196    0.0130    1.28  1.05  0.124    0.126
+blocks.3.mixer.wk        0.176     0.114     0.171    0.0130    0.40  1.16  0.066    0.067
+blocks.3.mixer.wv        0.391     0.114     0.373    0.0130   31.40  1.48  0.408    0.462
+blocks.3.mixer.wo        0.388     0.105     0.402    0.1022    5.08  1.30  0.475    0.554
+blocks.3.mlp.w1          0.207     0.112     0.193    0.0149    1.30  1.20  0.125    0.127
+blocks.3.mlp.w3          0.204     0.112     0.191    0.0149    1.41  1.19  0.130    0.132
+blocks.3.mlp.w2          0.229     0.070     0.246    0.0139    5.13  1.21  0.227    0.238

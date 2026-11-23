@@ -1,0 +1,102 @@
+# dense: widths [64, 128, 256], seeds per width [4, 4, 3]; P = 512, V = 50304
+
+## joint row: log(executed first-order |dZ|^2 / formula), mean ± se over seeds; then t-only and quadrature (sum of groups' own) as controls
+  width   64 z0     : formula -0.0136 ± 0.0058 | t-only +0.4334 ± 0.0080 | quadrature +0.0048 ± 0.0027 | per position, unit base lr^2: 129.58
+  width   64 z1     : formula -0.0129 ± 0.0074 | t-only +0.0266 ± 0.0093 | quadrature +0.7673 ± 0.0216 | per position, unit base lr^2: 1.2223e+05
+  width   64 z2     : formula -0.0163 ± 0.0092 | t-only +0.0064 ± 0.0105 | quadrature +1.2887 ± 0.0216 | per position, unit base lr^2: 4.372e+05
+  width   64 z3     : formula -0.0194 ± 0.0128 | t-only -0.0046 ± 0.0131 | quadrature +1.6233 ± 0.0221 | per position, unit base lr^2: 9.9062e+05
+  width   64 logitF : formula -0.0218 ± 0.0111 | t-only -0.0027 ± 0.0113 | quadrature +1.6468 ± 0.0282 | per position, unit base lr^2: 2.0303e+09
+  width   64 logitH : formula -0.0246 ± 0.0140 | t-only -0.0134 ± 0.0138 | quadrature +1.9929 ± 0.0332 | per position, unit base lr^2: 66663
+  width  128 z0     : formula -0.0149 ± 0.0075 | t-only +0.4348 ± 0.0042 | quadrature +0.0022 ± 0.0060 | per position, unit base lr^2: 258.84
+  width  128 z1     : formula -0.0323 ± 0.0123 | t-only -0.0092 ± 0.0136 | quadrature +0.8030 ± 0.0157 | per position, unit base lr^2: 2.2037e+05
+  width  128 z2     : formula -0.0367 ± 0.0081 | t-only -0.0246 ± 0.0085 | quadrature +1.3286 ± 0.0235 | per position, unit base lr^2: 8.353e+05
+  width  128 z3     : formula -0.0344 ± 0.0056 | t-only -0.0265 ± 0.0059 | quadrature +1.6753 ± 0.0176 | per position, unit base lr^2: 1.8998e+06
+  width  128 logitF : formula -0.0284 ± 0.0047 | t-only -0.0141 ± 0.0050 | quadrature +1.5594 ± 0.0346 | per position, unit base lr^2: 1.0278e+09
+  width  128 logitH : formula -0.0292 ± 0.0055 | t-only -0.0230 ± 0.0055 | quadrature +2.1092 ± 0.0478 | per position, unit base lr^2: 44538
+  width  256 z0     : formula +0.0194 ± 0.0273 | t-only +0.4388 ± 0.0036 | quadrature +0.0042 ± 0.0016 | per position, unit base lr^2: 514.08
+  width  256 z1     : formula -0.0277 ± 0.0092 | t-only -0.0134 ± 0.0103 | quadrature +0.8471 ± 0.0139 | per position, unit base lr^2: 3.4404e+05
+  width  256 z2     : formula -0.0331 ± 0.0081 | t-only -0.0255 ± 0.0087 | quadrature +1.3731 ± 0.0128 | per position, unit base lr^2: 1.2481e+06
+  width  256 z3     : formula -0.0373 ± 0.0087 | t-only -0.0321 ± 0.0092 | quadrature +1.7142 ± 0.0224 | per position, unit base lr^2: 2.8552e+06
+  width  256 logitF : formula -0.0305 ± 0.0099 | t-only -0.0173 ± 0.0090 | quadrature +1.2752 ± 0.0226 | per position, unit base lr^2: 4.232e+08
+  width  256 logitH : formula -0.0373 ± 0.0113 | t-only -0.0333 ± 0.0118 | quadrature +2.1942 ± 0.0551 | per position, unit base lr^2: 25679
+
+## joint row slope per doubling of the RMS (0.5 * d log2 |dZ|^2 / d log2 n), measured, seeds paired
+  z0      64->128: +0.4991 ± 0.0060
+  z0      128->256: +0.4959 ± 0.0072
+  z1      64->128: +0.4216 ± 0.0418
+  z1      128->256: +0.3511 ± 0.0497
+  z2      64->128: +0.4617 ± 0.0441
+  z2      128->256: +0.3345 ± 0.0423
+  z3      64->128: +0.4656 ± 0.0522
+  z3      128->256: +0.3326 ± 0.0533
+  logitF  64->128: -0.4981 ± 0.0665
+  logitF  128->256: -0.5884 ± 0.0578
+  logitH  64->128: -0.3052 ± 0.1117
+  logitH  128->256: -0.3105 ± 0.0494
+
+## pair terms by kind (summed over blocks, lr-weighted, share of the joint): measured | formula; diagonal = kinds' own incl. cross-block
+### logitF, width 64: groups' own |f_g|^2 rms log error 0.082; cross-group terms carry 0.807 of the joint, formula misses them by -0.0217 ± 0.0096 of the joint; pair cosines (groups above 1e-3 of the largest): mean +0.174, min -0.013, share negative 0.050
+### logitF, width 128: groups' own |f_g|^2 rms log error 0.069; cross-group terms carry 0.789 of the joint, formula misses them by -0.0265 ± 0.0042 of the joint; pair cosines (groups above 1e-3 of the largest): mean +0.183, min -0.007, share negative 0.030
+### logitF, width 256: groups' own |f_g|^2 rms log error 0.057; cross-group terms carry 0.720 of the joint, formula misses them by -0.0286 ± 0.0056 of the joint; pair cosines (groups above 1e-3 of the largest): mean +0.193, min -0.006, share negative 0.016
+              embed         gains            wq            wk            wv            wo            w1            w3            w2          head
+ embed+0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.001|+0.001 +0.001|+0.001 +0.001|+0.001 +0.001|+0.001 +0.000|+0.000
+ gains+0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000
+    wq+0.000|+0.000 +0.000|+0.000 +0.007|+0.007 +0.003|+0.003 +0.003|+0.003 +0.005|+0.005 +0.005|+0.005 +0.005|+0.005 +0.008|+0.008 +0.000|+0.000
+    wk+0.000|+0.000 +0.000|+0.000 +0.003|+0.003 +0.005|+0.005 +0.002|+0.002 +0.003|+0.003 +0.003|+0.003 +0.002|+0.002 +0.004|+0.004 +0.000|+0.000
+    wv+0.000|+0.000 +0.000|+0.000 +0.003|+0.003 +0.002|+0.002 +0.044|+0.043 +0.043|+0.043 +0.008|+0.008 +0.008|+0.008 +0.013|+0.013 +0.000|+0.000
+    wo+0.001|+0.001 +0.000|+0.000 +0.005|+0.005 +0.003|+0.003 +0.043|+0.043 +0.077|+0.077 +0.014|+0.014 +0.014|+0.014 +0.022|+0.024 +0.000|+0.000
+    w1+0.001|+0.001 +0.000|+0.000 +0.005|+0.005 +0.003|+0.003 +0.008|+0.008 +0.014|+0.014 +0.037|+0.037 +0.029|+0.029 +0.041|+0.045 +0.000|+0.000
+    w3+0.001|+0.001 +0.000|+0.000 +0.005|+0.005 +0.002|+0.002 +0.008|+0.008 +0.014|+0.014 +0.029|+0.029 +0.035|+0.035 +0.040|+0.043 +0.000|+0.000
+    w2+0.001|+0.001 +0.000|+0.000 +0.008|+0.008 +0.004|+0.004 +0.013|+0.013 +0.022|+0.024 +0.041|+0.045 +0.040|+0.043 +0.069|+0.082 +0.000|+0.001
+  head+0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.001 +0.164|+0.164
+### logitH, width 64: groups' own |f_g|^2 rms log error 0.089; cross-group terms carry 0.863 of the joint, formula misses them by -0.0233 ± 0.0128 of the joint; pair cosines (groups above 1e-3 of the largest): mean +0.233, min +0.001, share negative 0.000
+### logitH, width 128: groups' own |f_g|^2 rms log error 0.070; cross-group terms carry 0.878 of the joint, formula misses them by -0.0274 ± 0.0048 of the joint; pair cosines (groups above 1e-3 of the largest): mean +0.276, min +0.010, share negative 0.000
+### logitH, width 256: groups' own |f_g|^2 rms log error 0.060; cross-group terms carry 0.888 of the joint, formula misses them by -0.0352 ± 0.0104 of the joint; pair cosines (groups above 1e-3 of the largest): mean +0.328, min +0.039, share negative 0.000
+              embed         gains            wq            wk            wv            wo            w1            w3            w2          head
+ embed+0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.001|+0.001 +0.001|+0.001 +0.001|+0.001 +0.001|+0.001 +0.000|+0.000
+ gains+0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000
+    wq+0.000|+0.000 +0.000|+0.000 +0.003|+0.003 +0.001|+0.001 +0.003|+0.003 +0.004|+0.005 +0.005|+0.005 +0.005|+0.005 +0.007|+0.008 +0.002|+0.002
+    wk+0.000|+0.000 +0.000|+0.000 +0.001|+0.001 +0.002|+0.002 +0.002|+0.002 +0.003|+0.003 +0.002|+0.002 +0.002|+0.002 +0.004|+0.004 +0.001|+0.001
+    wv+0.000|+0.000 +0.000|+0.000 +0.003|+0.003 +0.002|+0.002 +0.033|+0.033 +0.049|+0.049 +0.009|+0.009 +0.009|+0.009 +0.015|+0.016 +0.009|+0.009
+    wo+0.001|+0.001 +0.000|+0.000 +0.004|+0.005 +0.003|+0.003 +0.049|+0.049 +0.090|+0.091 +0.017|+0.017 +0.017|+0.017 +0.028|+0.029 +0.017|+0.017
+    w1+0.001|+0.001 +0.000|+0.000 +0.005|+0.005 +0.002|+0.002 +0.009|+0.009 +0.017|+0.017 +0.029|+0.029 +0.026|+0.026 +0.040|+0.043 +0.011|+0.011
+    w3+0.001|+0.001 +0.000|+0.000 +0.005|+0.005 +0.002|+0.002 +0.009|+0.009 +0.017|+0.017 +0.026|+0.026 +0.027|+0.027 +0.038|+0.042 +0.011|+0.011
+    w2+0.001|+0.001 +0.000|+0.000 +0.007|+0.008 +0.004|+0.004 +0.015|+0.016 +0.028|+0.029 +0.040|+0.043 +0.038|+0.042 +0.065|+0.077 +0.018|+0.019
+  head+0.000|+0.000 +0.000|+0.000 +0.002|+0.002 +0.001|+0.001 +0.009|+0.009 +0.017|+0.017 +0.011|+0.011 +0.011|+0.011 +0.018|+0.019 +0.032|+0.031
+### z3, width 64: groups' own |f_g|^2 rms log error 0.077; cross-group terms carry 0.803 of the joint, formula misses them by -0.0187 ± 0.0110 of the joint; pair cosines (groups above 1e-3 of the largest): mean +0.174, min -0.023, share negative 0.011
+### z3, width 128: groups' own |f_g|^2 rms log error 0.070; cross-group terms carry 0.813 of the joint, formula misses them by -0.0309 ± 0.0047 of the joint; pair cosines (groups above 1e-3 of the largest): mean +0.185, min -0.023, share negative 0.036
+### z3, width 256: groups' own |f_g|^2 rms log error 0.055; cross-group terms carry 0.820 of the joint, formula misses them by -0.0335 ± 0.0077 of the joint; pair cosines (groups above 1e-3 of the largest): mean +0.195, min -0.010, share negative 0.007
+              embed         gains            wq            wk            wv            wo            w1            w3            w2          head
+ embed+0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.001|+0.001 +0.001|+0.001 +0.001|+0.001 +0.001|+0.001 +0.002|+0.002 +0.000|+0.000
+ gains+0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000
+    wq+0.000|+0.000 +0.000|+0.000 +0.012|+0.012 +0.004|+0.004 +0.004|+0.004 +0.005|+0.005 +0.006|+0.006 +0.006|+0.006 +0.010|+0.010 +0.000|+0.000
+    wk+0.000|+0.000 +0.000|+0.000 +0.004|+0.004 +0.008|+0.008 +0.002|+0.002 +0.003|+0.003 +0.003|+0.003 +0.003|+0.003 +0.005|+0.005 +0.000|+0.000
+    wv+0.001|+0.001 +0.000|+0.000 +0.004|+0.004 +0.002|+0.002 +0.055|+0.055 +0.044|+0.044 +0.008|+0.008 +0.008|+0.008 +0.014|+0.015 +0.000|+0.000
+    wo+0.001|+0.001 +0.000|+0.000 +0.005|+0.005 +0.003|+0.003 +0.044|+0.044 +0.080|+0.080 +0.015|+0.015 +0.015|+0.015 +0.025|+0.026 +0.000|+0.000
+    w1+0.001|+0.001 +0.000|+0.000 +0.006|+0.006 +0.003|+0.003 +0.008|+0.008 +0.015|+0.015 +0.051|+0.051 +0.039|+0.039 +0.051|+0.056 +0.000|+0.000
+    w3+0.001|+0.001 +0.000|+0.000 +0.006|+0.006 +0.003|+0.003 +0.008|+0.008 +0.015|+0.015 +0.039|+0.039 +0.049|+0.049 +0.050|+0.054 +0.000|+0.000
+    w2+0.002|+0.002 +0.000|+0.000 +0.010|+0.010 +0.005|+0.005 +0.014|+0.015 +0.025|+0.026 +0.051|+0.056 +0.050|+0.054 +0.088|+0.103 +0.000|+0.000
+  head+0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000 +0.000|+0.000
+
+## split of the logits row (per position, unit base lr^2): head own, stream (all other groups), 2 x cross; aligned gain; executed/first-order
+  width 64: F head 9.783e+07 ± 2.3e+06, stream 1.935e+09 ± 5.7e+07, 2cross -2.79e+06 ± 8.2e+05 | H head 1580 ± 24, stream 6.064e+04 ± 2.3e+03, 2cross 4439 ± 4e+02 | aligned gain sum eta|G|_1 804.8 ± 12 (head 200.7)
+      base lr 2^-12: executed/first-order |dZ|^2 F 0.995 H 0.994, gain 1.004; bilinear |dU dh|^2 / |dU h|^2 0.000915; loss change -0.1960
+      base lr 2^-10: executed/first-order |dZ|^2 F 0.948 H 0.944, gain 0.998; bilinear |dU dh|^2 / |dU h|^2 0.0147; loss change -0.7658
+      base lr 2^-8: executed/first-order |dZ|^2 F 0.607 H 0.593, gain 0.832; bilinear |dU dh|^2 / |dU h|^2 0.185; loss change -2.4252
+      base lr 2^-6: executed/first-order |dZ|^2 F 0.150 H 0.135, gain 0.338; bilinear |dU dh|^2 / |dU h|^2 0.843; loss change -3.5182
+  width 128: F head 7.824e+07 ± 5e+06, stream 9.47e+08 ± 8.2e+07, 2cross 2.54e+06 ± 2.1e+06 | H head 1059 ± 29, stream 3.94e+04 ± 5.2e+03, 2cross 4076 ± 3.6e+02 | aligned gain sum eta|G|_1 788 ± 8.1 (head 186.3)
+      base lr 2^-12: executed/first-order |dZ|^2 F 0.994 H 0.991, gain 1.000; bilinear |dU dh|^2 / |dU h|^2 0.000698; loss change -0.1919
+      base lr 2^-10: executed/first-order |dZ|^2 F 0.944 H 0.931, gain 0.985; bilinear |dU dh|^2 / |dU h|^2 0.0117; loss change -0.7493
+      base lr 2^-8: executed/first-order |dZ|^2 F 0.608 H 0.571, gain 0.809; bilinear |dU dh|^2 / |dU h|^2 0.161; loss change -2.3973
+      base lr 2^-6: executed/first-order |dZ|^2 F 0.151 H 0.127, gain 0.358; bilinear |dU dh|^2 / |dU h|^2 0.736; loss change -4.0475
+  width 256: F head 6.94e+07 ± 2e+06, stream 3.523e+08 ± 2.1e+07, 2cross 1.46e+06 ± 3.5e+05 | H head 793 ± 8.3, stream 2.136e+04 ± 2.4e+03, 2cross 3529 ± 4.2e+02 | aligned gain sum eta|G|_1 768 ± 11 (head 181.1)
+      base lr 2^-12: executed/first-order |dZ|^2 F 1.005 H 1.004, gain 1.000; bilinear |dU dh|^2 / |dU h|^2 0.000275; loss change -0.1874
+      base lr 2^-10: executed/first-order |dZ|^2 F 0.991 H 0.985, gain 0.989; bilinear |dU dh|^2 / |dU h|^2 0.0044; loss change -0.7382
+      base lr 2^-8: executed/first-order |dZ|^2 F 0.733 H 0.709, gain 0.838; bilinear |dU dh|^2 / |dU h|^2 0.0743; loss change -2.4716
+      base lr 2^-6: executed/first-order |dZ|^2 F 0.224 H 0.191, gain 0.395; bilinear |dU dh|^2 / |dU h|^2 0.458; loss change -4.5508
+
+## stream: rms(dz_l)^2 per unit base lr^2 (joint, first order), per width; log(meas/formula)
+  z0: 64: 2.0246 (log -0.0136 ± 0.0058); 128: 2.0222 (log -0.0149 ± 0.0075); 256: 2.0081 (log +0.0194 ± 0.0273)
+  z1: 64: 1909.8 (log -0.0129 ± 0.0074); 128: 1721.6 (log -0.0323 ± 0.0123); 256: 1343.9 (log -0.0277 ± 0.0092)
+  z2: 64: 6831.2 (log -0.0163 ± 0.0092); 128: 6525.8 (log -0.0367 ± 0.0081); 256: 4875.5 (log -0.0331 ± 0.0081)
+  z3: 64: 15478 (log -0.0194 ± 0.0128); 128: 14842 (log -0.0344 ± 0.0056); 256: 11153 (log -0.0373 ± 0.0087)

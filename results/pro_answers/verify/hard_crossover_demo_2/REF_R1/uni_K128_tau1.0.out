@@ -1,0 +1,4 @@
+target energy share on top-128 tokens: 1.000
+== unigram K=128 opt=adam T=256 P=512 tau=1.0 widths=[128, 256, 512, 1024] seeds=5 (92s)
+   log2 eta0*: -2.262 -1.551 -1.000 -0.629
+   drift     : +0.711(0.014) +0.551(0.009) +0.371(0.010)   secant +0.544(0.004)

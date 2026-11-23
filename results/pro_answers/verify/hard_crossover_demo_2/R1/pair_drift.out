@@ -1,0 +1,40 @@
+== pairII_A_sign: opt=sign T=128 P=64 tau=1.0 widths [128, 256, 512]
+   opt log2 eta0  measured: +0.949 +0.195 -0.190  NSR: +1.048 +0.201 -0.177
+   drift measured : -0.753±0.015 -0.386±0.006
+   drift NSR      : -0.846 -0.378   z: -6.2 +1.2
+   secant 128->512: measured -0.570±0.007  NSR -0.612
+== pairII_B_sign: opt=sign T=128 P=64 tau=1.0 widths [128, 256, 512]
+   opt log2 eta0  measured: +0.006 +0.054 +0.050  NSR: -0.246 -0.158 +0.020
+   drift measured : +0.048±0.040 -0.005±0.034
+   drift NSR      : +0.088 +0.178   z: +1.0 +5.3
+   secant 128->512: measured +0.022±0.011  NSR +0.133
+== pairII_A_adam: opt=adam T=128 P=64 tau=1.0 widths [128, 256, 512]
+   opt log2 eta0  measured: +0.758 -0.156 -0.594  NSR: +0.892 -0.105 -0.509
+   drift measured : -0.915±0.024 -0.437±0.011
+   drift NSR      : -0.997 -0.404   z: -3.5 +2.9
+   secant 128->512: measured -0.676±0.015  NSR -0.701
+== pairII_B_adam: opt=adam T=128 P=64 tau=1.0 widths [128, 256, 512]
+   opt log2 eta0  measured: -0.043 -0.139 -0.264  NSR: -0.579 -0.529 -0.348
+   drift measured : -0.097±0.064 -0.125±0.049
+   drift NSR      : +0.050 +0.181   z: +2.3 +6.2
+   secant 128->512: measured -0.111±0.017  NSR +0.116
+== pairI_A_sign: opt=sign T=128 P=64 tau=1.0 widths [128, 256, 512]
+   opt log2 eta0  measured: +2.074 +1.600 +0.929  NSR: +2.028 +1.574 +0.918
+   drift measured : -0.474±0.036 -0.670±0.014
+   drift NSR      : -0.454 -0.656   z: +0.6 +1.0
+   secant 128->512: measured -0.572±0.021  NSR -0.555
+== pairI_B_sign: opt=sign T=128 P=64 tau=0.6614378277661477 widths [128, 256, 512]
+   opt log2 eta0  measured: +1.850 +2.876 +2.294  NSR: +1.909 +2.813 +2.248
+   drift measured : +1.026±0.054 -0.582±0.023
+   drift NSR      : +0.904 -0.565   z: -2.3 +0.7
+   secant 128->512: measured +0.222±0.018  NSR +0.170
+== pairI_A_adam: opt=adam T=128 P=64 tau=1.0 widths [128, 256, 512]
+   opt log2 eta0  measured: +2.586 +1.438 +0.574  NSR: +2.468 +1.410 +0.591
+   drift measured : -1.148±0.041 -0.865±0.013
+   drift NSR      : -1.058 -0.819   z: +2.2 +3.6
+   secant 128->512: measured -1.006±0.020  NSR -0.939
+== pairI_B_adam: opt=adam T=128 P=64 tau=0.6614378277661477 widths [128, 256, 512]
+   opt log2 eta0  measured: +2.121 +3.347 +2.118  NSR: +2.128 +3.220 +2.124
+   drift measured : +1.226±0.035 -1.229±0.032
+   drift NSR      : +1.092 -1.096   z: -3.9 +4.2
+   secant 128->512: measured -0.001±0.015  NSR -0.002

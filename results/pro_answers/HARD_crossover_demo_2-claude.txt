@@ -1,0 +1,566 @@
+HARD_crossover_demo, round 2: the width-drift question past step one and across groups
+
+Reads on top of round 1 (`HARD_crossover_demo-claude.txt`); nothing there is re-derived. Labels: [proved] has a proof
+or a reduction to a named refereed result; [heuristic] is a derivation with a stated gap; [numerical] is a seeded
+computation. Numerics check derivations and are never their input. Each part was refereed by a separate agent; where
+author and referee disagree the referee's version is stated. Backing scripts, logs and reports:
+`verify/hard_crossover_demo_2/` (§9). Convention: drift = octaves of loss-optimal base lr per width doubling,
+positive = rises with width; tau = 0.083. "CPU shape" = shipped Engine arm, real text, depth 4, V = 50,304,
+S <= 128, B <= 32, widths 64-512.
+
+
+0. Verdict
+==========
+
+V1 [numerical; frozen-feature linear reads, quadratic loss] Round 1's interval is withdrawn. The drift of the lr
+   optimum is not a function of round 1's step-1 statistics. A fixed-task pair with rho^2, P_x, P_Ḡ and the fan h(1) matched to <= 2% at every width drifts
+   +0.01(1) against -0.14(1) (sign descent) and -0.10(2) against -0.30(1) (Adam), and its optima differ by 1.0
+   to 1.5 octaves (§1.4). Inside that class the drift is a functional of the full init joint measure
+   (lambda_k(n), e_k(0)), which no declared table supplies; with trained features it is not derived. Premises F and
+   Q (drift from the 1 + h/n factor) are not the mechanism in any toy tested: round 1's referee toy (128 uniform
+   atoms, Adam, 1024 -> 2048) has F +0.04 and measures -0.24, and where the sample Gram is width-invariant the
+   drift is ~0 whatever h is.
+V2 [heuristic; numerical on linear reads] What the optimum reads is the width dependence of each read's sample Gram
+   at the modes that still carry residual at the horizon (§1.2). Three regimes on frozen features: width-invariant
+   Gram: ~0 (sign), small negative O(N/n) (Adam); loaded modes resolved (fewer than n): <= 0, up to -0.8 per
+   doubling for a degenerate cluster near n, ~-0.05 for a spread spectrum; loaded modes beyond the resolved count:
+   positive, +0.4 to +1.
+V3 [numerical] The positive regime needs frozen token features. With the embedding trained at the Engine's rule
+   (std 1, lr = base) the drift is <= 0 in every cell tested (12 cells: quadratic and cross-entropy, read fan-out 8
+   to n/2, with a trained hidden layer, T = 128 and 512, the counted unigram table): secants -0.02 to -1.0. A
+   trained hidden matrix alone does not do this (+0.76 with the embedding frozen). At fixed V the effect decays
+   like V/n once n > V: a finite-size effect, not an exponent error (§1.5). The demo sits at n < V at every width,
+   where it does not decay.
+V4 [proved in part] The trained fans collapse because every writer pumps the stream's mean over positions, at a
+   rate that is width-free under the Engine's lr (lr x fan_in = Θ(1) for every group; §2). The collapse step at the
+   demo shape is k* ≈ 3-11 for base lr 2^-7..2^-10 [heuristic, bias-corrected], against 512 steps. Given a shared
+   direction of share s the step-1 fan is bounded in closed form (h <= 21, 8.1, 1.0 at s = 0.31, 0.5, 0.97)
+   [proved for white Gaussian cotangents]. A floor on s for the rest of the run is not derived; block 0's token readers never collapse.
+V5 [proved] The exact step-1 estimand for structured cotangents on a mixed Gram is a one-dimensional integral
+   (§3.1); it replaces refusal R15. [closure, numerical] From declared tables alone it gives P_eff 39.5 (h 61) for
+   the Gaussian-row reference, within 1σ of real windows. It needs the cross-token target-collision matrix, not beta_v or power
+   sums [numerical counterexample]. `w2` has a scale-mixture law, exact under its independence premise (P_eff 57.0,
+   h 88.5); `wq` 50, `wk` 44,
+   `wv` 33.5, `wo` 4.2 (h 5.6) at the demo shape [numerical evaluation].
+V6 The joint logits row is a conditional theorem (§4): coherent group means add as vectors, fluctuations in
+   quadrature across families only. Its premise fails in the network at finite width, so no proof that a finite
+   kernel list suffices for the Llama is given. The groups' rows do not add in quadrature: cross-group terms carry 72-89% of the row at CPU shape.
+   Theory-only demo slopes, first order, init kernels [heuristic]: Frobenius -0.37, curvature at the unigram -0.035
+   per doubling. The hybrids' first-order rows are not their executed rows at any usable lr.
+V7 The registration (§5): `undetermined`. No interval is derived. Expected sign under premise P-res only
+   [heuristic]: <= 0; magnitude undetermined (toys -0.02 to -1.0, not decaying while n is below the loaded token
+   count). Excluded by measurement at CPU shape, not by theory (§6.2): drifts of +0.2 or more (the frozen-feature
+   regime) and round 1's step-1 F/Q readings. The demo's grid (n <= 2048, below the loaded token count) cannot
+   separate an exponent error from the finite-size effects of §1: the drift test is not a test of the engine's
+   exponents.
+
+
+1. Target 1 (O1): the lr optimum with feedback
+==============================================
+
+1.1 Class and what one step reads
+Class: m iid rows, read W (m x n) on atoms v with law p and features x_v, residual r = W X^T - A, quadratic loss,
+batch counts Mult(P, p), label noise, step W -= (eta_0 s_t/n) u_t with u the sign, Adam or SGD direction.
+T1.1 [proved algebra] In the eigenbasis of the sample Gram M_n = D^{1/2} X X^T D^{1/2}/n (eigenvalues lambda_k, mode
+     energies e_k) round 1's kernel numbers are low moments of the joint spectral measure (lambda_k, e_k):
+     rho^2 = sum lambda e / N,  1/P_Ḡ + 1/n = sum lambda^2 e / sum lambda e,  1/P_x + 1/n = sum lambda^2/(sum lambda)^2.
+T1.2 [algebra under a heuristic closure: exchangeable Gaussian entries, Bussgang form of the entrywise map]
+     E ΔL = -a s g_s sum lambda e + (a^2 s^2/2)[g_s^2 sum lambda^2 e + g_n^2 sum lambda^2 N + nu^2 sum lambda / n],
+     a the base step, s the schedule, g_s and g_n the map's gains on signal and noise, nu^2 its white residual
+     (sign: 1 - 2/π), N_k the per-mode noise power.
+     The aligned gain reads the first moment and has no crossover (round 1 T3.0). The curvature cost reads the second
+     moments and nu^2/n; this is where 1 + h/n lives. The per-step-greedy optimum is round 1's Q.
+T1.3 [heuristic] Over T steps the fast modes deplete first, so the final loss reads the whole measure:
+     L_T ≈ sum_k e_k(0) exp(-2 a lambda_k Γ_T) + floor, Γ_T = sum_t s_t g_t. The optimum balances the slowest loaded modes against the
+     floor. Its width dependence comes from d log lambda_k/d log n at those modes (first order), from e_k(0; n),
+     and from the floor (the only F-like term, suppressed by 1/<kappa>, <kappa> = 2.9-6.5).
+
+1.2 Drift regimes on frozen features [numerical; author's and referee's independent simulators agree]
+Per doubling, widths 64 -> 128 -> 256 -> 512, 5-8 paired seeds, standard errors in brackets:
+
+  case                                      sign                           Adam
+  uniform V = 32, Gaussian features         -0.76(5) -0.38(2) -0.21(1)     -0.86(7) -0.30(3) -0.12(3)
+  same, orthogonal features (Gram fixed)    +0.01(1)  0.00(1)  0.00(0)     -0.12(3) -0.04(0) -0.01(0)
+  Zipf V = 512, Gaussian features           +0.96(9) +0.74(6) +0.64(4)     +1.14(5) +1.06(7) +0.65(3)
+  resolved spread spectrum (p ∝ 0.7^k, V = 16), n 128 -> 1024, secant: -0.008(3)   -0.051(6)
+
+- Swapping Gaussian for orthogonal features with everything else fixed removes the drift: it is the sample Gram.
+- SGD shows the same drifts as Adam (round 1's referee toy, 128 uniform atoms, n 128 -> 2048: -1.28 -0.87 -0.47
+  -0.23 against -1.16 -0.86 -0.45 -0.24): it is not a sign effect.
+- "First order sqrt(N/n)" holds for degenerate loaded clusters only (Marchenko-Pastur lower edge). Size 0.4-0.65 of
+  d log2 (1 - sqrt(N_c/n))^2.
+- The resolved count on the counted unigram table is n_res(n) = #{v: p_v > (tail mass beyond v)/n} ≈ 33, 66, 138,
+  419 at n = 256, 512, 1024, 2048, not 1/pi_2 = 129. With frozen Gaussian features and targets on the top K
+  tokens (V = 49,774, Adam): K = all: +0.84; 128: +0.54; 32: +0.26; 8: -0.11; 1: -0.04.
+- The Marchenko-Pastur structure is not a toy artefact [heuristic]: coordinates are iid given the inputs, so a
+  read's sample Gram is Wishart-like around its limit kernel; block 0's readers see exactly the iid embeddings at
+  init. Toy-specific: isotropic population kernels, frozen features, quadratic loss.
+
+1.3 The closed recursion (NSR): a rough heuristic only
+A per-mode second-moment recursion under T1.2's closure reproduces the referees' round-1 toys in sign and rough size
+(e.g. -1.06 -0.87 -0.40 -0.19 against measured -1.16 -0.86 -0.45 -0.24), but is within 2 standard errors at every
+doubling in 3 of 15 new toys only, overstates demo-shape cells by 25-40%, misses Adam's O(N/n) term, and has the
+wrong sign on softmax heads. It is not a predictor and is not used for any number below.
+
+1.4 Step-1 statistics do not determine the drift [numerical counterexample, fixed tasks]
+One token law (levels of 2, 8, 64, 4096 tokens at p = 0.1, 0.0235, 0.008, 0.1/4096), same features, P = 64; the two
+models differ only in how target energy is split over the levels, by a vector in the null space of the moments
+(1, p, p^2) [proved: the three population moments agree], plus a width-independent label-noise split. Measured
+paired differences at n = 128/256/512 (12 seeds): rho^2 -0.001(9) on 0.61; P_x identical; P_Ḡ -0.3(2) on 17; h(1)
+-0.4(3), -0.1(3), 0.0(2) on 47. Drift 128 -> 256 -> 512 (8 seeds):
+     sign  A: +0.024(14) -0.003(18)    B: -0.157(16) -0.125(8)     optima apart by 1.0-1.5 octaves
+     Adam  A: -0.081(21) -0.112(24)    B: -0.321(15) -0.287(13)
+Scope: frozen-feature linear reads, quadratic loss. Both members are <= 0: the gap is in size (2-2.5 tau), not sign.
+With (rho^2, P_x, P_Ḡ) matched but h(1) not (202 against 257) a second pair differs in sign: -0.47 against +1.03.
+Minimal extra input inside the class: where the residual sits relative to the resolved modes, i.e. the full init
+joint measure (lambda_k(n), e_k(0)). It is computable at init from the read's features and targets but from no
+declared table; round 1's four statistics are its low moments only.
+
+1.5 Trained embedding [numerical; kernel statements proved]
+Toy: embedding E (V x n, std 1, Adam at lr eta) -> read W (m x n, Adam at lr eta·256/n) -> quadratic loss or softmax
+cross-entropy. Secants over 64 -> 512 unless stated:
+
+  cell                                              E frozen       E trained (Engine rule)
+  Zipf V = 512, quadratic, m = 8                    +0.73(1)       -0.56(1)     referee: +0.73(2), -0.54(2)
+  Zipf V = 2048, quadratic                          +0.71(2)       -0.43(1)
+  counted unigram V = 49,774, quadratic             +0.46(1)       -0.21(2)
+  Zipf 512, cross-entropy, 16 outputs               +0.34(2)       -0.44(2)
+  Zipf 512, cross-entropy, 256 outputs > n          +0.80(1)       -1.00(2)     (n 32 -> 128)
+  Zipf 512, cross-entropy, 1024 outputs, data-limited  +0.11(1)    -0.02(2)     (n 64 -> 256)
+  m = n/2 (referee)                                 +0.73(1)       -0.42(1)
+  read std 1/sqrt(3n) (referee)                     +0.93(2)       -0.52(2)
+  trained hidden n x n layer between (referee)      +0.76(4)       -0.35(4)
+  T = 512 (referee)                                 +1.18(2)       -0.62(1)
+
+T1.4 [proved] The embedding part of the pair's tangent kernel is δ_uv on tokens at every width: rank V, no
+     Marchenko-Pastur fluctuation. The read part is the rank-n Wishart Gram of round 1.
+T1.5 [proved for W independent of the residual d, i.e. at init] E[W sign(W^T d)] = sqrt(2Φ/π) d̂, Φ = n‖W‖_F^2/m.
+- Mechanism [heuristic, from the loss curves]: the large-lr branch of the loss is width-invariant (the embedding's
+  per-coordinate step); the small-lr branch improves with n (the read fits about n token directions); the optimum
+  sits at their junction and moves down.
+- RMSNorm and the read's init constant change nothing. A "Φ law" (drift ≈ -½ d log Φ/d log n) was proposed and
+  refuted by the referee (scaling the embedding lr by sqrt(256/n) leaves -0.30 where it predicts ~0).
+- Finite-size: V = 128, n 128 -> 2048: -0.72 -0.45 -0.22 -0.11 (halving per doubling once n > V). While n is below
+  the loaded token count it does not decay. The demo (V = 50,304) sits on that side at every width.
+
+1.6 Softmax [numerical]
+Fixed features, head from zero. The cross-entropy drift lies between two directly simulated quadratic twins
+(uniform curvature; the exact local quadratic at the teacher) in 12 of 12 comparisons, two within noise. For Adam
+the twins agree in sign in every cell, so the input-Gram regime of §1.2 fixes the sign: resolved -0.19(3) (twins
+-0.65, -0.13); orthogonal 0.00; unresolved +0.84(2). The size is 0.2-0.7 of the uniform-curvature twin and shrinks
+as the teacher sharpens. For sign descent on a resolved cluster the twins straddle zero; the measured sign is
+negative in 4 of 4 cells but is not implied. The output count against n does not matter. No softmax functional is
+derived.
+
+1.7 What follows for the demo
+D1 [numerical -> heuristic for the demo] If the demo's drift comes from token resolution (a read seeing tokens
+   through a rank-n Gram), the trained embedding makes it <= 0. Size: undetermined (toy secants -0.02 to -1.0; the
+   one cell with far more outputs than n and limited data reads -0.02(2)).
+D2 [numerical, toy class] Reads whose loaded modes are few and resolved (the collapsed position-mixed reads of §2)
+   give <= 0 to within about 0.05; the first doubling reaches -0.13 for a degenerate cluster of 16.
+D3 Not covered by any toy: depth, attention, the mean collapse of §2 interacting with the optimum, weight decay,
+   the weight EMA. Which read dominates the network's optimum is not derived.
+Deciding measurements: (a) freeze the embedding (lr 0) at widths 256 and 512 and re-find the optimum: a positive
+shift of the drift confirms §1.5's mechanism in the network; (b) per read, the spectrum of the held-out input Gram
+weighted by the late residual: loaded modes <= ~16 and separated from the tail put the read in D2.
+
+
+2. Target 2 (O5): the trained Gram
+==================================
+
+2.1 The Engine arm as rendered [numerical read of the groups at widths 64, 128; the width^-1 rule beyond]
+Embedding std 1, lr base. Hidden matrices std 1/sqrt(3 fan_in), lr base·256/n. Head std (1/sqrt 768)(256/n), lr
+base·256/n. So lr x fan_in = base·256·(fan_in/n) at every width. Unit: Λ_t = (base/2^-8)·sum_{t'<t} sched(t'); the
+demo's 10-step warmup gives Λ_t = t(t+1)/20.
+
+2.2 What the shared direction is [numerical, CPU shape]
+The share s of the stream's position-mean in its squared norm goes 0.01 -> 0.95 in three to four steps (block-2 `w1`
+input, width 256, B = 8: 0.010, 0.012, 0.023, 0.10, 0.54, 0.95 at t = 0, 1, 2, 3, 4, 6); the top eigenvector's cosine with
+the mean is 1.00 from t = 4. The pre-norm stream's squared norm grows 141 -> 29,100 by t = 8 (width 128, S = 64):
+one common vector.
+The `wo` matrices lead. The cotangent's common-mean share stays 0.002-0.03: what grows is every writer's input
+mean. The head reads the mean as the unigram (correlation of W h̄ with log p: 0.16 -> 0.90-0.95 by t = 8; KL(p‖π̄)
+3.16 -> 1.05, 0.72, 0.45 at B = 2, 8, 32).
+
+2.3 Laws
+T2.1 [proved] Per-step rate bound: |(ΔW a)_i| <= eta·c_A·‖a‖_1, c_A = 1 at step 1 and <= (1 - beta_1)/
+     sqrt((1 - beta_2)(1 - beta_1^2/beta_2)) = 1.165 at any step (decoupled weight decay excluded). With the
+     rendered lr this is width-free for every group at every width.
+T2.2 [proved for Gaussian rows; referee MC 0.504(5) against 0.503 and four more cells within 2%] Coherence of one
+     sign step on a mean input: kappa^2 = 1 - ψ(c), c^2 = (1 - σ)b/(σ τ), ψ(c) = c sqrt(π/2) e^{c^2/2} erfc(c/sqrt 2);
+     σ the input's mean share, τ = |sum_p δ_p|^2/sum_p |δ_p|^2, b the bulk energy factor. The written vector is not
+     along the mean cotangent: its alignment falls from 0.99 to 0.81 as kappa -> 1.
+T2.3 [heuristic] Onset recursion through depth (attention mean channel only), L = 4 blocks:
+        μ_0^2 = pi_2/(1 - pi_2),  μ_l = μ_{l-1} + A(Λ) m_{l-1},  m = μ/sqrt(1 + μ^2),  s = μ_L^2/(1 + μ_L^2),
+        A(Λ) = c_1 ρ (κ_o + c_1 κ_v) Λ + c_1^2 κ_o κ_v Λ^2,  c_1 = sqrt(2/π),  ρ = 1/sqrt 3,
+     κ_o, κ_v the coherences of `wo` and `wv` from T2.2 with τ = 1 + B·S·pi_2 and σ_wo = pi_2/(pi_2 + H_S/S)
+     (H_S the harmonic number); Λ is scaled by c_A past step 1. Linear regime: s = pi_2·Π(1 + A_l)^2: the growth
+     is a depth product, not a loop. Λ*(s) is the Λ at which the recursion reaches share s. With
+     kappa from declared inputs only it is early in all 10 measured runs, by 1.2-1.75x in Λ at s = ½; it has no
+     saturation or decay; its declared σ(S) dependence is contradicted (B·S decides, measured).
+T2.4 [heuristic; one clean width pair] s_t is width-independent to leading order (every increment is
+     eta·fan_in x an O(1) statistic). Measured Λ at s = ½: 1.88 (width 64), 2.26 (128) at equal shape, +20% per
+     doubling toward later collapse. Widths 256 and 512 show the same top shares from t = 8 (round 1).
+T2.5 [proved algebra] Fresh collision count with a spike: 1/P_x(s) = s^2 + 2s(1 - s)μ_0 + (1 - s)^2/P_0. Against
+     round 1's table, 45 cells: measured/formula geometric mean 0.90 (range 0.42-1.22; the low cells are `w2`).
+T2.6 [proved to leading order in concentration (P_0 >> 1); 1-3% low against MC] Step-1 estimand, white cotangents:
+     1/P_eff(s) = s + 2(1 - s)/P_0 - (s + (1 - s)/P_0) ψ(sqrt((1 - s)/s)).
+     MC / closed / ratio of expectations at s = 0.1, 0.31, 0.5, 0.8 (real unigram counts, P = 1024):
+     58.9/57.4/53.0, 12.95/12.79/9.51, 5.67/5.61/3.91, 2.23/2.21/1.56. The expectation of the ratio is above the
+     ratio of expectations by up to 1.46 (near s = 0.5): this is round 1's M3 gap, now in closed form. A direct
+     sign step agrees (13.1(2), 5.73(9), 2.25(1)).
+T2.7 [proved for white Gaussian cotangents] P_eff <= 1/(s_1(1 - ψ(sqrt((1 - s_1)/s_1)))), s_1 the top eigen-share: h <= 21.3, 8.1, 4.6, 1.0 at
+     s_1 = 0.31, 0.5, 0.64, 0.97. Round 1's measured in-batch P_eff is below it in every collapsed cell.
+T2.8 [numerical toy] Cotangent-column dependence. A^2 = nD + n(n - 1)C needs only exchangeability. The own-column
+     part of the feedback moves the accumulated fan by -5 to -9% at n = 256 and -1.5 to -5% at n = 1024. The
+     coherent part is not small: with full feedback the accumulated fan reads 154 against 58 at T = 5 and has no
+     finite value by T = 20-60 (C -> 0). So round 1's T2.2 on frozen kernels describes a step, or a window of the
+     1-4-step correlation time, not the run's accumulated update. No bound is proved. The expectation of the ratio
+     for the accumulated estimand is not derived (the spike's coefficient is one Gaussian per row at any T).
+
+2.4 The collapse step k*
+Every step-1 fan is already below 256 at the demo, so "step fan below w" holds from step 0; the useful thresholds
+are the plateau ones. For the accumulated estimand k* is undetermined (T2.8: no finite accumulated fan). Share needed [recomputed by the referee from T2.6]: h <= 128: s >= 0.071; h <= 57/51: 0.156/0.169;
+h <= 12: 0.403 (white cotangents). s runs 0.03 -> 0.8 within 1.4-2.4 units of Λ: one or two steps at base 2^-8,
+6-10 steps at 2^-10.
+  k*(w) = min{t: Λ_t >= Λ*(s_w)}, s_w the share at which T2.6's fan equals the target, Λ* from T2.3;  inside a warmup of w steps k* ≈ sqrt(2 w Λ*/(base/2^-8)) ∝ lr^-1/2.
+  Dependences: B and S through κ(σ, τ); the token law through pi_2 (μ_0, σ, τ); beta_1, beta_2 only through
+  c_A ∈ [1, 1.165] multiplying Λ; lr and schedule through Λ_t; not width to leading order.
+  CPU shape [numerical]: first step with P_x < 20 for the head and block-2 `w1` is 3-5 at lr 2^-8 for B = 2, 8, 32;
+  Λ at s = ½ is 1.6-2.5 across lr 2^-9..2^-7, so steps and lr trade through Λ within 15%.
+  Demo shape [heuristic; nothing was run at B·S = 262,144]: the model gives Λ* = 0.8-1.6; with its measured early
+  bias, 0.95-1.4. k* = 3-4 at base 2^-7, 4-5 at 2^-8, 6-7 at 2^-9, 9-11 at 2^-10 (the release grid's lowest point); 33 in the
+  worst case examined (Λ* = 3.5 at 2^-11). k* << 512 at every width. Steps before k* carry 0.15% / 0.7% / 1.9% /
+  4.3% of the run's sched^2 weight at k* = 4 / 7 / 10 / 15.
+
+2.5 What does not collapse, and what is not derived
+- Block 0's `wq`, `wk`, `wv` (token inputs): mean share 0.008-0.009 to t = 40; P_x 115-145 to t = 256. Their fan in
+  training: P_Ḡ >= 1/p_max = 24.6 [proved, table form]; an upper value needs the premise that per-token gradient
+  energy is ≲ 1/p_v. Undetermined (round 1's O6 stays open).
+- Block 0's `w1`/`w3`: s peaks at 0.15 (t = 16) and returns to 0.03 by t = 40; P_x ≈ 116 after that. They are
+  position-mixed and do not stay collapsed.
+- Persistence. s falls after the unigram is fitted: 0.95 (t = 8-16), 0.61-0.77 (t = 32-64), 0.31-0.59 (t = 256) at
+  CPU shape. A lower bound on s_t is not derived. Conditional statement [arithmetic under round 1's M1, M3, which
+  T2.8 undercuts]: if s >= s_min after k*, the run's noise-side fan is <= 9.0 (s_min = 0.31), 20.6 (0.2), 56.7
+  (0.1), 98 (0.05). At B·S = 262,144 the unigram is fitted in a few steps, so the decay of s may be faster and
+  deeper than at CPU shape.
+
+2.6 Counterexamples [numerical, same arm, width 128]
+C1 False: "no common mean, no collapse". Uniform ids and targets: the mean share stays <= 0.05 but the top
+   eigen-share goes 0.014 -> 0.90 by t = 16, a zero-mean direction, about 5x later in Λ.
+C2 False: "a head bias prevents it". Bias at base lr: s identical to 4 digits. Bias at 256x lr: s dips to 0.49 at
+   t = 9 and is back at 0.95 at t = 12.
+C3 True [proved, one line]: batch-centred cotangents cannot see the common input component.
+C4 Strongest true statement [heuristic]: under a per-entry sign step with lr x fan_in = Θ(1), a persistent rank-one
+   gradient component is amplified through the depth product within Λ = O(1), independent of width. Real text
+   supplies one at step 1; pure noise supplies one later.
+
+
+3. Target 3 (O2, O3): exact step-1 estimands
+============================================
+
+3.1 Structured cotangents on a mixed Gram
+T3.1 [proved; referee re-derived, 7 random PSD pairs incl. rank-1 and singular cases, |z| <= 1.5] For d ~ N(0, Γ),
+     S ⪰ 0, ΓS ≠ 0:
+        E[d^T S^2 d / d^T S d] = ∫_0^∞ det(I + 2tSΓ)^{-1/2} tr(S^2 Γ (I + 2tSΓ)^{-1}) dt
+                               = ∫_0^∞ Π_k (1 + 2tλ_k)^{-1/2} sum_k a_k/(1 + 2tλ_k) dt,
+     Γ^½ S Γ^½ = W diag(λ) W^T, a_k = (W^T Γ^½ S^2 Γ^½ W)_kk; 1/P_eff is this over tr S. Proof: 1/D = ∫ e^{-tD} dt,
+     Tonelli, Gaussian tilt.
+T3.2 [proved] Factor reduction. If S = W W^T then with E = W^T d the ratio is E^T W^T W E/E^T E. Token-determined
+     input: D = Z^T d ~ N(0, Σ), ratio = sum_u c_u D_u^2/sum_u D_u^2. Hidden rows at the uniform softmax:
+     Γ = T - 11^T/V exactly (T the batch's target-collision matrix), so Σ = N H N^T, N the batch's (input, target)
+     count matrix, H the centring. Exact given the batch.
+T3.3 [proved as P -> ∞; a closure at finite P, error <= 0.6% in checks, 1.5% worst] Declared-table form:
+     Σ(c) = C(K - 1/V)C + C(1 - β), C = diag(c), K_uv = sum_y q(y|u) q(y|v).
+     The table required is the cross-token matrix K (in practice its block on the frequent tokens; the tail enters
+     as independent diagonal factors). Convergence to the P -> ∞ limit can be slow (5.30 at P = 65,536 against a
+     limit of 5.15 for a shared-successor law). beta_v, the power sums b_k, or K's spectrum alone do not suffice
+     [numerical counterexample, referee-reproduced]: two target laws with identical beta_v for every v (Zipf 1.1,
+     V = 64, P = 65,536) give P_eff 6.29 and 5.30; the b_k ratio of expectations says 5.15 for both.
+T3.4 [proved] Scalar bounds when only tables of moments are declared: 1/P_eff >= (E N)^2/(P·E[N D]),
+     E[N D] = tr(CΣ) tr Σ + 2 tr(CΣ^2), and 1/P_eff <= E[c_max]/P (= p_max in table form c = Pp). At the demo:
+     24.65 <= P_eff <= 61.0. The ratio of expectations is neither bound when Γ ≠ I (it errs both ways over random
+     laws).
+Demo shape, real tables (K counted for the top 8192 inputs, 87% of mass):
+     table form 39.55 (h 61.1); iid pairs from the declared law, MC 39.42 [39.15, 39.69]; real windows 39.21
+     [38.91, 39.51] (round 1: 40.17 [39.77, 40.58]); P -> ∞ limit 38.96; ratio of expectations 9% low.
+     Context beyond the current token: windows minus iid in 1/P_eff is +0.5 ± 1.0%, not resolved.
+
+3.2 Head rows
+T3.5 [proved under Poissonised independent tokens; small-V MC 0.12923 against 0.12902(7)] The head's cotangent
+     1/V - 1[y_p = y] is deterministic given the batch, so T3.1 does not apply; with D_u = c_u/V - N_uy,
+     E R_y = ∫ Π_u φ_u(t) sum_u ψ_u/φ_u dt, φ_u = E e^{-t D_u^2}, ψ_u = E c_u D_u^2 e^{-t D_u^2}. It needs column y
+     of the joint table. Not evaluated by quadrature at the demo shape.
+Demo shape by MC: uniform rows 49.4 (declared law) against 46.6 (real windows); target-weighted 73.3 against 74.2;
+absent rows 32.8 in both; present rows 87. The 46.6 gap is the absent-row fraction only (0.462 declared, 0.525
+counted: targets are burstier across windows than the declared law). It needs a counted absent fraction.
+
+3.3 `w2`
+T3.6 [proved; premises: coordinates independent across the fan-in, cotangents independent of them] A^2 = nD +
+     n(n - 1)C with D = <x^2>, C the mean of μ_p^2, μ_p = E[x_p sign G]; P_eff = (2/π) D/C.
+T3.7 [proved for a Gaussian scale mixture x = s·b] With s = silu(a), a, b ~ N(0, 1/3):
+        1/P_eff = sum_w c_w D_w^2 I_w^2/(P·E s^2),   I_w = π^{-½} ∫ t^{-½} (ψ/φ)(t D_w^2) Π_v φ(t D_v^2) dt,
+     φ(z) = E e^{-z s^2}, ψ = -φ': a one-dimensional quadrature per (row, token), the row average over D by MC over
+     §3.1's cotangent law. The coordinate's kurtosis is 18.3 (not 9). One dominant token gives the factor
+     (E|s|)^2/E s^2 = 0.532.
+     Checks: referee's synthetic batch, law 8.91 against direct sign MC z = +1.65 (n = 96), -0.35 (n = 24), no
+     n-dependence; real windows n = 1024: law 56.95(44), direct 54.4 [53.2, 55.8]; shipped model at B = 4, 6
+     seeds: 88.4 against 88.2.
+     Demo: P_eff 57.0 (h 88.5) on real windows, 55.2 (h 85.7) under the declared law. The Gaussian-coordinate
+     estimand on the same rows is 40.3.
+     The independence premise is needed: a cotangent dependence of O(1/sqrt n) per coordinate already biases the
+     law by 2% at n = 96 [referee].
+
+3.4 Attention, block 0 [structure heuristic (unchecked independently); values numerical]
+Given the forward values every read's sums are linear in the head's Gaussian rows, so T3.1-T3.2 apply per draw.
+`wq`, `wk`, `wv` read the token collision Gram. `wv`: Γ = sum over the group's heads of A^T T̃ A (the common target
+mean survives the causal sum). `wq`: the query cotangent is first order, e_ps = a_ps ξ_p·(v_s - v̄_p): its size is
+the spread of values under the attention, not the logits' spread; its covariance carries RoPE's mean cosine and the
+context collisions. `wk`: same-token keys in one sequence are coherent through the shared query. `wo`: S = W W^T,
+W = A Z (attention mass on each token), Γ = T̃.
+Demo shape (B = 256, S = 1024; real windows, 5 batches; forward values drawn from the init law):
+
+  kind                      P_eff                 h      round 1
+  Gaussian-row reference    39.7 [39.2, 40.2]     61     40.2
+  w1                        47.5 [46.7, 48.3]     74     46.5-47.9
+  w3                        45.9 [44.9, 47.0]     71     46.9
+  wq                        50.1 [48.9, 51.3]     78     "as w1"
+  wk                        43.7 [41.3, 46.4]     68     not derived   (declared law: 38.7)
+  wv                        33.5 [33.1, 33.8]     52     "36-41 exact" (wrong direction)
+  wo, true targets          4.20 [4.14, 4.27]     5.6    ≲ 15.6
+  wo, white cotangents      17.3 [15.5, 19.5]     26     11.3-15.6
+
+Shipped model, direct A^2 of sign(G), B = 4, six seeds, law / model: wq 100.1/95.2 (z -1.8), wk 77.3/81.5 (+0.9),
+wv 43.2/44.8 (+0.6), wo 4.63/5.10 (+1.2), w1 81.3/79.7 (-0.8), w3 85.4/81.4 (-2.0), w2 88.4/88.2 (-0.2).
+`wo` reconciled: round 1's ≲ 15.6 was the white-cotangent value; its shipped-path 3.6-4.2 was the true-target
+value. The answer for `wo` is P_eff ≈ 4.2, h ≈ 5.6, consistent with B-independence. The four copies of a value
+coordinate (GQA) add about 5% (8% at most).
+Init: block 0's values hold for the Engine arm's rendered init at width 256 (stds within 1%; built at vocab 4096,
+sequence 128); at block 3 a Gaussian
+redraw reads `wq` and `wv` 8-13% higher. Blocks 1-3 as constructed: wq 96-102, wk 83-84, wv 48-52, wo 3.8-4.4 at
+B = 4; their drift with depth is not derived.
+
+3.5 Still refused or approximate
+Table closure labelled "closure", not "exact". Head rows at the demo: form stated, not evaluated. Attention kinds
+have no table-only quadrature: they need an MC over the attention draw. Refuse: non-Gaussian inputs without a
+scale law; cotangents dependent on the read's own coordinates; blocks >= 1 once branches are not small; anything
+trained.
+
+
+4. Target 4 (O7): joint rows
+============================
+
+4.1 The joint logits row
+Setup: f_g = J_g[sign G_g], δZ^(1) = -sum_g eta_g f_g.
+Notation: J_i the backward Jacobian of row i's output to the logits, d_i = J_i^T e its cotangent row, d̂_i its
+direction, z_i the row's mean-to-sd ratio of G, M the metric, Ξ round 1's two-row sign kernel.
+T4.0 [proved, exact] ‖δZ^(1)‖_M^2 = sum_{g,g'} eta_g eta_g' <f_g, f_g'>_M in any metric M. Dropped: second order,
+     which contains the bilinear head x stream term.
+T4.1 [proved] For Gaussian entries E sign G = erf(z/sqrt 2) and, centred, E[u u'] = c·asin ρ, c = 2/π. Round 1's
+     joint law used c·ρ and no mean.
+T4.2 [proved under Premise A; referee toy with population kernels, 400 draws: log(executed/formula) -0.017(15)
+     at n = 8, +0.008(6) at n = 64; dropping the input mean +0.62; families in quadrature +0.18]
+     Premise A: given all backward Jacobians, each family's input columns are iid N(μ, S), families independent
+     (a family = the groups reading one input: wq/wk/wv; w1/w3; others alone). Then
+        E‖δZ^(1)‖^2 = ‖sum_g eta_g m_g‖^2 + sum_fam v_fam,
+        m_g = n sum_i J_i a_i,  a_i = μ erf(z_i/sqrt 2) + sqrt(c) e^{-z_i^2/2} S d̂_i,
+        v_fam = n sum eta_i eta_i' [tr(J^T M J' Ξ) - a^T J^T M J' a'] >= 0,  Ξ round 1's two-row kernel.
+     Kernels it reads: per family μ, S; per group the cotangent rows; per pair the backward cross Gram contracted
+     with a a^T (every pair) and with Ξ (inside a family). Sufficiency of this list is a corollary of Premise A,
+     not a separate result; the per-pair backward cross Grams amount to the realised network.
+     For the network Premise A is a mean-field premise that fails at finite width (the cotangent and the backward
+     Jacobians are functions of the columns): with a column-dependent cotangent the toy reads +0.070(20) at n = 8,
+     +0.014(16) at n = 64. So for the Llama T4.2 is [heuristic] with an O(1/n)-type error, and no proof that a
+     finite kernel list suffices is given.
+- Cross terms: in the Frobenius metric the part of <m_g, m_g'> along e is positive (each group's aligned gain is
+  positive); the total has no sign constraint.
+- Inputs' means: the unconditional per-column mean of every hidden-matrix input is zero at init [proved by sign-flip
+  symmetry]; conditional on the backward Jacobians it is not proved. The mean term matters for relu- or
+  sigmoid-gated inputs (it fixes round 1's 1.4-3.3x failure on the referee's relu toy: -0.003 to -0.05 after).
+[numerical, CPU shape; shipped Engine arm, 39 groups, widths 64/128/256] With the row gains and the correction term
+computed from the realised gradient the formula matches the executed first-order row within 2-4% in both metrics;
+97-99.7% of that is plugged in from the executed gradient, so this checks the Bussgang gain sqrt(2/π) per row and
+the bookkeeping, not a population prediction. Measured facts: quadrature of the groups' rows is low by 3.6-9x
+(cross-group terms carry 72-89%); pair cosines average +0.17 to +0.19 (Frobenius), +0.23 to +0.33 (curvature);
+hidden groups move the stream about 100x more than the embedding; first order is the executed row only for
+eta <= 2^-10 (executed/first-order energy 0.61-0.73 at 2^-8).
+
+4.2 Leading-order closed form [heuristic: zero branch share, uniform softmax, Gaussian head, orthogonal tokens,
+ratio of expectations; MLP groups and head only]
+Every token-determined group's coherent stream step is along the token-aggregated cotangent with amplitude
+eta·256·κ_g: κ_w2 = 0.4001, κ_w1 = 0.2468, κ_w3 = 0.2413 [quadrature over the init law; referee 0.40014, 0.24679,
+0.24130]; four blocks K_mlp = 3.553. The attention groups' amplitude is not derived (it needs the attention
+logits' law at init); at CPU shape the MLP-only closed row is low by 1.6-2.2x in energy.
+Theory-only demo values with K = K_mlp (three counted batches, B = 256, S = 1024):
+     Frobenius RMS secant -0.37 per doubling (stream share 0.87 -> 0.51 over 256 -> 2048): the hidden groups'
+     coherent stream step read incoherently by the head (V >> n), ∝ n^-1.
+     Curvature at the unigram: RMS secant -0.035, ‖δZ‖_H^2 -0.069: width dependence 1 + 1/n + n_2^H/n with
+     n_2^H = (1 - pi_2)/(P_s χ_H) = 48 (ratio of expectations; 44.5 with the exact P_s), not V_eff^H = 132;
+     P_s the stream groups' joint count (35.9 roe, 38.9 exact), χ_H = 5.7e-4 the curvature-weighted collision sum.
+     Aligned gain per eta, flat in width: >= 137 (stream groups) + 78 (head).
+K >= K_mlp is not a two-sided bracket: larger K makes the slopes steeper, and K's value is undetermined.
+These rows are first order at init kernels and say nothing about the gate: the optimum sits outside first order's
+validity, where second-order corrections are width-dependent.
+
+4.3 Hybrids and the KDA gate
+The demo hybrids are three delta blocks then attention: gates exist at blocks 0-2.
+T4.3 [heuristic: second moment over `f_down`'s init, given independence that the gradient path violates]
+     Round 1's gate decomposition a^2 = D^2 + U^2 + R^2, n_gate = (π P_d/2)(1 + ρ_U + ρ_R), P_d the gate matrix's
+     own count, m_d the gate's head dim, P_u the upstream count:
+     ρ_R(l) = σ_0^2·rms(δz_l)^2/eta^2, σ_0^2 = 1/768; rms(δz_l) is T4.2 with identity readout at z_l. At block 0,
+     ρ_R = 2/768 + 3n/256^2 (the gate bias's own step). ρ_U = 3 m_d σ_0^2 (1 + c(m_d - 1)/P_u).
+[numerical, CPU shape] The formula for rms(δz_l), built from the realised gradient as in §4.1, holds within 1-6% on
+the KDA arm, but first-order rows are not
+executed rows for the hybrids: 70% of first-order ‖δz_3‖^2 sits at sequence positions < 4 (the delta mixer's
+output norm where the output is near zero), and executed/first-order is 1.18 at lr 2^-18, 0.45 at 2^-14, 0.25 at
+2^-12 (seed-dependent).
+Demo shape, derivable part only (MLP aligned step) [heuristic, first order]: rms(δz_l)^2/eta^2 >= 2, 1444, 5770 for
+l = 0, 1, 2 (ratio-of-expectations P_s; the bounds below use the exact P_s); with P_d ∈ [38.9, 129.3]: n_gate(0) = 93-98 to 273-289 (width-dependent through 3n/256^2);
+n_gate(1) >= 198-622; n_gate(2) >= 515-1676. The delta mixers' own amplitude and P_d at the demo batch are
+undetermined, so the hybrids' rows stay unpredicted. Minimal premise: the law of the output-norm singularity.
+
+
+5. Target 5: the registration
+=============================
+
+5.1 What to register
+  Engine width drift: `undetermined`. No predicted interval.
+  Premises and what each would give (none derived for the network):
+    P-res   The reads that set the optimum have few, resolved loaded modes (D2), and token resolution acts through a
+            trained embedding (D1). Then drift <= 0. Size from toys only: 0 to about -0.1 on the secant for
+            clustered resolved reads; down to -1.0 where an unresolved token read dominates through the embedding.
+    P-froz  A token-level read with effectively frozen rare-token features dominates. Then +0.4 to +1.
+    P-inv   Every dominant read's sample Gram is width-invariant at these widths. Then ~0 (Adam: 0 to about -0.12
+            at N/n = ½-1, shrinking like N/n; the positive floor exists for sign descent only).
+  Expected [heuristic]: P-res; sign <= 0; magnitude undetermined. Under Adam no premise here predicts a positive
+  drift except P-froz.
+  Refutation conditions:
+    drift > +0.2 beyond noise    refutes P-res and P-inv; consistent with P-froz or a mechanism of D3. Excluded at
+                                 CPU shape (§6.2).
+    drift in (0, +0.2]           is not evidence for round 1's F or Q; a mixture, or a mechanism of D3.
+    drift in [-tau, 0]           consistent with P-res and P-inv.
+    drift < -tau                 consistent with P-res or a mechanism of D3.
+    The demo's grid (n <= 2048, below the loaded token count) cannot separate an exponent error from these
+    finite-size effects, which do not decay inside the grid. The drift test is not a test of the engine's
+    exponents; a width grid at a small vocabulary (n > V) would be.
+  The gate. With the drift undetermined and plausibly negative at up to several tau in toys, the demo's Engine arm
+  can fail a |drift| <= tau test without any rule being wrong. The preregistration should say so, and carry the
+  two deciding measurements of §1.7.
+Statement for PROTOCOL.md: "Engine width drift: undetermined. The step-one statistics the engine emits (P_eff, the
+meeting fans) do not fix the drift of the lr optimum (counterexample pair, round 2 §1.4). Expected sign: not
+positive, from token resolution through the trained embedding and collapsed position-mixed reads; magnitude not
+derived. A drift above +0.2 octaves per doubling would contradict the expected mechanism. At widths below the
+vocabulary's loaded token count this test does not test the engine's exponents."
+
+5.2 Engine rule: changes to round 1's §6.3-§6.5
+Inputs (§6.3)
+- `DataLaw.cross_target_collision` (declared in round 1) becomes required for a value: the matrix K_uv = sum_y q(y|u) q(y|v) on a declared head block of
+  tokens plus the per-token `target_collision` for the tail. Power sums and beta_v alone are refused as inputs to
+  a value; they give bounds only (T3.4).
+- `DataLaw` gains `absent_rows`: the counted fraction of head rows with no target at the declared batch (the
+  declared law's 0.462 misses the counted 0.525).
+- `use_kernels.inverse_positions(gram, gamma) -> (value, kind)` computes T3.1 for any PSD pair, dense or factored:
+  kind "exact". Collision Gram with declared (p, beta, K): T3.3, kind "closure" (emits a crossover; its finite-P
+  error is printed). Only power sums: T3.4's two bounds and no value, kind "bounded", no crossover. `Meeting.kind`
+  and `crossed_by` read {exact, closure, approximate, bounded}; "lower" is gone.
+- New entry points: a deterministic-row form for the head (T3.5), and a per-primitive scale law for non-Gaussian
+  coordinates (`Stat.scale_law`: the mixture's φ, ψ), used by T3.7; a product primitive without one is refused.
+Stated texts (§6.4): round 1's texts stand, with these changes.
+`law_positions`, the estimand sentence replaced by:
+"1/P_eff = E_d[d^T S^2 d / (K <s> d^T S d)], d ~ N(0, Gamma), evaluated exactly by the one-dimensional integral of `use_kernels.inverse_positions` on the use's population Gram and cotangent covariance; from declared tables it reads the cross-token target-collision matrix (`DataLaw.cross_target_collision`), kind closure."
+`MEETING_SCOPE`, last sentence replaced by:
+"It locates where the use's derived change exponent is measurable at that step. It says nothing of a trained Gram, other data, a later step (but `meeting past step one`), and it does not bound the width drift of the loss-optimal learning rate: P_eff and the meeting fan do not determine that drift (HARD_crossover_demo_2 section 1.4). It moves no exponent or coefficient."
+`MEETING_COORDINATES`, added sentence:
+"A coordinate law that is a Gaussian scale mixture reads its own sign response (`Stat.scale_law`), exact under the same independence; the cotangents are independent of the read's own input coordinates (a dependence of order n^-1/2 per coordinate already moves the level by percents)."
+`MEETING_PAST_STEP_ONE`, added sentences:
+"In training a per-entry sign step with lr x fan-in of order one moves a row by at most eta c_A ||a||_1 per step, c_A <= (1 - beta1) / sqrt((1 - beta2)(1 - beta1^2 / beta2)), a width-free rate; heuristically it amplifies a shared stream direction within a few steps. Given a top eigen-share s of a use's input covariance and white Gaussian cotangents its step-one P_eff is at most 1 / (s (1 - psi(sqrt((1 - s) / s)))). The share itself is not derived past onset, so no trained meeting is emitted."
+New `MEETING_OPTIMUM`, "meeting and the lr optimum":
+"A meeting is a statement about a step's size, not about the loss-optimal learning rate. The optimum's width drift reads how each use's sample Gram changes with width at the modes that still carry residual at the horizon, and whether token features are trained; a meeting carries neither. No drift is derived from meetings."
+Refusals (§6.5)
+  R15 replaced: mixed Gram with any Gamma: emitted, kind "exact" (dense or factored kernels) or "closure" (declared
+      tables). Where the declared law lacks `cross_target_collision`: no meeting; the bounds are reported.
+  R6  amended: a declared `Stat.scale_law` lifts the kurtosis flag (the mixture is then handled exactly).
+  R9  `w2`: emitted with its scale law (T3.7), under `meeting coordinates`' independence premise.
+  R16 unchanged: every read is refused until P300 item 1 gives the own-output, population field; T3.1 is that
+      field's estimand.
+  R17 (new) Attention reads `wq`, `wk`, `wv`, `wo`: values need an average over the attention draw; emitted as
+      "approximate" with the draw count and its standard error, or refused where the mixer's Gram is not composed.
+  R18 (new) A use whose cotangent depends on its own input coordinates (tied or self-fed reads): refused.
+  R11 unchanged, and strengthened by `MEETING_OPTIMUM`: no trained meeting, no drift.
+`predictions.py`: `meeting_drift` is removed. The Engine's direction is always "undetermined": the optimum is not
+derived. `step1_interval` is replaced by the per-read `change_ratio` table (a step-size statement), and the JSON
+carries `"optimum": "not derived"` with the pointer to §1.4.
+Still zero rendered coefficient moves.
+
+
+6. Numerical checks on the shipped path
+=======================================
+
+6.1 Spike growth per step (Engine arm, real text, S = 128) [numerical]
+Head-input mean share s_t and unweighted P_x:
+
+  condition                 t=2          t=3          t=4          t=6          t=8          t=32         t=64
+  w256, lr 2^-8, B=8        .023         .10          .54          .95          .96          .77          .61   (block-2 w1)
+  w256, lr 2^-8, B=2        .017/140     .055/103     .28/11       .90/1.2      .97/1.0      .96/1.1      .79/1.4
+  w256, lr 2^-8, B=32       .066/90      .46/4.5      .92/1.2      .97/1.0      .96/1.1      .78/1.5      .67/1.9
+
+First step with P_x < 20: head 3-4; block-2 `w1` 3-5; block-0 stream, `wq` never; block-0 `w1` never (B = 2) or
+t = 8 (B = 32). Full tables for lr 2^-9, 2^-7, widths 128 and 512, the two warmup variants and the controls:
+`verify/hard_crossover_demo_2/NUM2/A/tables.md`.
+
+6.2 lr-optimum drift at CPU shape
+@@NUM2C@@
+
+
+7. Counterexamples and strongest true replacements (beyond §2.6)
+================================================================
+
+X1 False (round 1): "the drift lies in [0, +0.17], set by the fans through F or Q". Counter: round 1's referee toy
+   (128 uniform atoms, Adam), 1024 -> 2048: F +0.04, measured -0.24; orthogonal features (width-invariant Gram):
+   F +0.16, measured +0.02.
+   True: §1.2's three regimes; step-1 fans locate step sizes only.
+X2 False: "equal (rho^2, P_x, P_Ḡ, h(1)), equal drift". Counter: §1.4.
+   True: the drift is a functional of the joint spectral measure (lambda_k(n), e_k) and of which features train.
+X3 False: "V = 50,304 >> n makes token reads drift upward by about one octave per doubling". Counter: §1.5, trained
+   embedding: -0.21 on the counted table.
+   True: only with frozen token features.
+X4 False: "a trained network resolves tokens". Counter: trained hidden layer, frozen embedding: +0.76.
+   True: only the per-token table has a δ_uv kernel.
+X5 False: "the relevant token count is 1/pi_2 = 129". True: the resolved count n_res(n) ≈ 33 at n = 256.
+X6 False: "the drift is a sign-update effect". Counter: SGD shows the same drifts.
+X7 False: "beta_v (or b_k) determines P_eff under structured cotangents". Counter: T3.3's pair.
+X8 False: "`wo` reads P_eff ≲ 15.6" and "`wv` exact is 36-41". True: 4.2 and 33.5.
+X9 False: "the groups' logit rows add in quadrature" (low by 3.6-9x) and "the curvature fan of the joint row is
+   V_eff^H = 132" (it is 44-48).
+X10 False: "p_max >= 1/P_eff" in general. Counter: uniform p, V = 64, P = 64, deterministic successors: 0.0371
+   against p_max = 0.0156. True: 1/P_eff <= E[c_max]/P.
+X11 False: "the collapse needs the unigram mean" and "a head bias prevents it": §2.6.
+
+
+8. Open
+=======
+
+N1 A functional for the optimum on a network: softmax curvature along the run, trained features, depth. Even on
+   linear reads only a rough recursion exists.
+N2 Which read dominates the network's optimum.
+N3 A floor on the shared direction's share after the unigram is fitted; the onset law beyond its early bias; the
+   law of the noise-grown direction.
+N4 Block 0's token readers in training (round 1's O6).
+N5 The accumulated estimand with feedback (T2.8): no finite fan by T = 20-60 in the toy.
+N6 Attention groups' coherent amplitude K; head rows by quadrature at the demo shape; `wk` under the declared law
+   (38.7) against windows (43.7).
+N7 Hybrids at usable lr; P_d at the demo batch.
+N8 Demo-shape confirmation: k* (one run with the per-step probe of §6.1), and the two deciding measurements of
+   §1.7. The parallel demo-shape probe (`cl-probe-demo-fans`) had no demo-shape results when this was written.
+
+
+9. Files
+========
+
+`results/pro_answers/verify/hard_crossover_demo_2/`:
+  R1/, R1b/      lr optimum: reports, simulators, toy logs;  REF_R1/, REF_R1b/  referees' independent simulators
+  R2/, REF_R2/   trained Gram: report, probes, recursion, fan-with-spike checks; referee
+  R3/, REF_R3/   exact estimands: integral, tables, `w2`, attention kernels; referee
+  R4/, REF_R4/   joint rows: kernel formula, shipped-arm checks, closed form, hybrids; referee
+  NUM2/          shipped-path spike tables and the lr-optimum grid
+Each directory's `HANDBACK.md` is that part's report; referee reports override author reports where they differ.

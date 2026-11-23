@@ -1,0 +1,14 @@
+unigram rho0^2=0.3 n=256: learnable share 0.331  lam_max 0.0489 lam_med*n 0.635  NSR opt -1.511  excess-over-unlearnable min 0.0069
+unigram rho0^2=0.3 n=512: learnable share 0.398  lam_max 0.0461 lam_med*n 0.581  NSR opt -0.816  excess-over-unlearnable min 0.0123
+unigram rho0^2=0.3 n=1024: learnable share 0.478  lam_max 0.0437 lam_med*n 0.524  NSR opt -0.081  excess-over-unlearnable min 0.0220
+unigram rho0^2=0.3 n=2048: learnable share 0.561  lam_max 0.0424 lam_med*n 0.459  NSR opt +0.560  excess-over-unlearnable min 0.0372
+unigram rho0^2=0.3: drift per doubling +0.695 +0.736 +0.641  secant +0.690
+unigram rho0^2=40.0 n=256: learnable share 0.331  lam_max 0.0489 lam_med*n 0.635  NSR opt -2.866  excess-over-unlearnable min 0.0001
+unigram rho0^2=40.0 n=512: learnable share 0.398  lam_max 0.0461 lam_med*n 0.581  NSR opt -1.878  excess-over-unlearnable min 0.0002
+unigram rho0^2=40.0 n=1024: learnable share 0.478  lam_max 0.0437 lam_med*n 0.524  NSR opt -0.787  excess-over-unlearnable min 0.0004
+unigram rho0^2=40.0 n=2048: learnable share 0.561  lam_max 0.0424 lam_med*n 0.459  NSR opt +0.366  excess-over-unlearnable min 0.0009
+unigram rho0^2=40.0: drift per doubling +0.987 +1.091 +1.153  secant +1.077
+
+real	3m7.880s
+user	1m47.112s
+sys	0m2.343s

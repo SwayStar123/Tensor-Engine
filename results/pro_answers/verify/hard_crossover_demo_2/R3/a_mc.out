@@ -1,0 +1,8 @@
+iid proj  : 1/P_eff 0.025369 +- 0.000175   P_eff   39.42 [39.15, 39.69]  (nb=24, rows=32)
+iid shuf  : 1/P_eff 0.024175 +- 0.000307   P_eff   41.37 [40.85, 41.90]  (nb=24, rows=32)
+iid white : 1/P_eff 0.007336 +- 0.000119   P_eff  136.32 [134.14, 138.56]  (nb=24, rows=32)
+iid proj roe: P_eff 35.91
+win proj  : 1/P_eff 0.025506 +- 0.000197   P_eff   39.21 [38.91, 39.51]  (nb=24, rows=32)
+win shuf  : 1/P_eff 0.024394 +- 0.000219   P_eff   40.99 [40.63, 41.36]  (nb=24, rows=32)
+win white : 1/P_eff 0.007423 +- 0.000084   P_eff  134.71 [133.20, 136.25]  (nb=24, rows=32)
+win proj roe: P_eff 35.92

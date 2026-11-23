@@ -1,0 +1,49 @@
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+width 64
+<scratch>/work2/R2/groups.py:18: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  print(f"  {n:28s} {tuple(p.shape)!s:16s} lr {g['lr']:.5g} (x{g['lr']/2**-8:.3g}) eps {g['eps']:.2g} wd {g['weight_decay']:.3g} std {float(p.std()):.4g} mean {float(p.mean()):.3g}")
+  tok.weight                   (50304, 64)      lr 0.0039062 (x1) eps 4e-08 wd 0.1 std 1 mean 0.000398
+  blocks.0.attn_norm.weight    (64,)            lr 0.0039062 (x1) eps 4e-08 wd 0.1 std 0 mean 1
+  blocks.0.mixer.wq.weight     (64, 64)         lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.07233 mean -0.00196
+  blocks.0.mixer.wk.weight     (16, 64)         lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.07028 mean 0.00131
+  blocks.0.mixer.wv.weight     (16, 64)         lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.0737 mean 3.8e-05
+  blocks.0.mixer.wo.weight     (64, 64)         lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.07099 mean -0.00135
+  blocks.0.mlp_norm.weight     (64,)            lr 0.0039062 (x1) eps 4e-08 wd 0.1 std 0 mean 1
+  blocks.0.mlp.w1.weight       (176, 64)        lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.07215 mean -0.000341
+  blocks.0.mlp.w3.weight       (176, 64)        lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.07203 mean 0.000655
+  blocks.0.mlp.w2.weight       (64, 176)        lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.04412 mean -0.000529
+  blocks.1.attn_norm.weight    (64,)            lr 0.0039062 (x1) eps 4e-08 wd 0.1 std 0 mean 1
+  blocks.1.mixer.wq.weight     (64, 64)         lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.07209 mean 0.000621
+  blocks.1.mixer.wk.weight     (16, 64)         lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.07231 mean 0.00105
+  blocks.1.mixer.wv.weight     (16, 64)         lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.07227 mean 0.00275
+  blocks.1.mixer.wo.weight     (64, 64)         lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.0712 mean -0.00061
+  blocks.1.mlp_norm.weight     (64,)            lr 0.0039062 (x1) eps 4e-08 wd 0.1 std 0 mean 1
+  blocks.1.mlp.w1.weight       (176, 64)        lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.07243 mean -0.00103
+  blocks.1.mlp.w3.weight       (176, 64)        lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.07181 mean -0.000517
+  blocks.1.mlp.w2.weight       (64, 176)        lr 0.015625 (x4) eps 4e-08 wd 0.025 std 0.0437 mean -0.000162
+  norm.weight                  (64,)            lr 0.0039062 (x1) eps 4e-08 wd 0.1 std 0 mean 1
+  out.weight                   (50304, 64)      lr 0.015625 (x4) eps 1e-08 wd 0.025 std 0.1443 mean 0.000118
+width 128
+  tok.weight                   (50304, 128)     lr 0.0039062 (x1) eps 2e-08 wd 0.1 std 0.9999 mean -0.000279
+  blocks.0.attn_norm.weight    (128,)           lr 0.0039062 (x1) eps 2e-08 wd 0.1 std 0 mean 1
+  blocks.0.mixer.wq.weight     (128, 128)       lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.05156 mean -0.000349
+  blocks.0.mixer.wk.weight     (32, 128)        lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.05047 mean -0.000408
+  blocks.0.mixer.wv.weight     (32, 128)        lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.05163 mean 0.000247
+  blocks.0.mixer.wo.weight     (128, 128)       lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.05078 mean -5.22e-05
+  blocks.0.mlp_norm.weight     (128,)           lr 0.0039062 (x1) eps 2e-08 wd 0.1 std 0 mean 1
+  blocks.0.mlp.w1.weight       (352, 128)       lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.05094 mean -5.84e-05
+  blocks.0.mlp.w3.weight       (352, 128)       lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.05111 mean 3.34e-05
+  blocks.0.mlp.w2.weight       (128, 352)       lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.03071 mean -0.000141
+  blocks.1.attn_norm.weight    (128,)           lr 0.0039062 (x1) eps 2e-08 wd 0.1 std 0 mean 1
+  blocks.1.mixer.wq.weight     (128, 128)       lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.0506 mean 0.000351
+  blocks.1.mixer.wk.weight     (32, 128)        lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.0511 mean 0.00096
+  blocks.1.mixer.wv.weight     (32, 128)        lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.04947 mean -0.00092
+  blocks.1.mixer.wo.weight     (128, 128)       lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.05141 mean 1.44e-05
+  blocks.1.mlp_norm.weight     (128,)           lr 0.0039062 (x1) eps 2e-08 wd 0.1 std 0 mean 1
+  blocks.1.mlp.w1.weight       (352, 128)       lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.05138 mean -0.000392
+  blocks.1.mlp.w3.weight       (352, 128)       lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.05137 mean 0.000217
+  blocks.1.mlp.w2.weight       (128, 352)       lr 0.0078125 (x2) eps 2e-08 wd 0.05 std 0.03089 mean 6.66e-06
+  norm.weight                  (128,)           lr 0.0039062 (x1) eps 2e-08 wd 0.1 std 0 mean 1
+  out.weight                   (50304, 128)     lr 0.0078125 (x2) eps 1e-08 wd 0.05 std 0.07214 mean 5.58e-06

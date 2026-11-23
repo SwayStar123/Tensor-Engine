@@ -1,0 +1,28 @@
+scale law sa2=0.3333: E s^2 0.09977  kurtosis of x = 3 E s^4/(E s^2)^2 = 18.346  single-token factor (E|s|)^2/E s^2 = 0.5317
+win batch 0: law   58.64  direct sign   59.08  Gaussian-coordinate estimand   40.89
+win batch 1: law   57.18  direct sign   50.48  Gaussian-coordinate estimand   42.01
+win batch 2: law   57.32  direct sign   55.60  Gaussian-coordinate estimand   39.78
+win batch 3: law   58.08  direct sign   53.47  Gaussian-coordinate estimand   41.23
+win batch 4: law   56.37  direct sign   55.22  Gaussian-coordinate estimand   40.22
+win batch 5: law   55.51  direct sign   48.72  Gaussian-coordinate estimand   38.56
+win batch 6: law   57.56  direct sign   57.80  Gaussian-coordinate estimand   40.02
+win batch 7: law   55.09  direct sign   56.78  Gaussian-coordinate estimand   39.83
+SUMMARY win n=1024: law 1/P_eff 0.017561+-0.000135 (P_eff 56.95); direct 0.018372+-0.000440 (P_eff 54.43); paired law-direct -0.000811+-0.000409; Gaussian estimand P_eff 40.29; h(law) 88.4
+scale law sa2=0.3333: E s^2 0.09977  kurtosis of x = 3 E s^4/(E s^2)^2 = 18.346  single-token factor (E|s|)^2/E s^2 = 0.5317
+win batch 0: law   57.16  direct sign   51.49  Gaussian-coordinate estimand   40.34
+win batch 1: law   56.66  direct sign   53.96  Gaussian-coordinate estimand   39.40
+win batch 2: law   60.30  direct sign   56.00  Gaussian-coordinate estimand   43.86
+win batch 3: law   57.30  direct sign   56.22  Gaussian-coordinate estimand   40.91
+win batch 4: law   55.24  direct sign   54.95  Gaussian-coordinate estimand   40.24
+win batch 5: law   54.59  direct sign   65.72  Gaussian-coordinate estimand   38.07
+win batch 6: law   57.16  direct sign   71.56  Gaussian-coordinate estimand   39.54
+win batch 7: law   59.90  direct sign   65.64  Gaussian-coordinate estimand   43.76
+SUMMARY win n=256: law 1/P_eff 0.017474+-0.000213 (P_eff 57.23); direct 0.017028+-0.000687 (P_eff 58.73); paired law-direct +0.000446+-0.000717; Gaussian estimand P_eff 40.68; h(law) 88.9
+scale law sa2=0.3333: E s^2 0.09977  kurtosis of x = 3 E s^4/(E s^2)^2 = 18.346  single-token factor (E|s|)^2/E s^2 = 0.5317
+iid batch 0: law   53.99  direct sign   52.20  Gaussian-coordinate estimand   37.79
+iid batch 1: law   55.90  direct sign   60.18  Gaussian-coordinate estimand   39.42
+iid batch 2: law   56.82  direct sign   55.37  Gaussian-coordinate estimand   40.58
+iid batch 3: law   53.13  direct sign   54.64  Gaussian-coordinate estimand   36.39
+iid batch 4: law   53.39  direct sign   55.02  Gaussian-coordinate estimand   37.52
+iid batch 5: law   58.53  direct sign   52.80  Gaussian-coordinate estimand   40.95
+SUMMARY iid n=1024: law 1/P_eff 0.018108+-0.000284 (P_eff 55.22); direct 0.018208+-0.000365 (P_eff 54.92); paired law-direct -0.000100+-0.000454; Gaussian estimand P_eff 38.70; h(law) 85.7

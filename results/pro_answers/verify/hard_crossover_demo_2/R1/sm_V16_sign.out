@@ -1,0 +1,10 @@
+Vout=16 sign n=64: measured opt +1.206±0.074 (min loss 0.1787)  row-NSR +0.546
+Vout=16 sign n=128: measured opt +1.103±0.074 (min loss 0.1227)  row-NSR +1.052
+Vout=16 sign n=256: measured opt +1.005±0.111 (min loss 0.1070)  row-NSR +1.372
+Vout=16 sign n=512: measured opt +0.871±0.116 (min loss 0.0975)  row-NSR +1.566
+Vout=16 sign drift measured: -0.103±0.014 -0.098±0.049 -0.134±0.043
+Vout=16 sign drift row-NSR : +0.506 +0.320 +0.194
+
+real	0m12.180s
+user	0m8.207s
+sys	0m0.107s

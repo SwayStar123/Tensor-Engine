@@ -1,0 +1,11 @@
+n2H = (1-pi2)/(Ps chi) = 48.27; with exact P_s 38.9: 44.5
+theory-only K_mlp, h_J closed: h_J 3.17; F share 0.87->0.51; H share 0.906->0.896; secant F -0.367, H -0.0345, |dZ|_H^2 -0.0689; gain 137.3; eta* 2^-8.60->2^-8.40 (+0.069/doubling)
+1.85 K_mlp, h_J 17 (CPU-measured inputs): h_J 16.97; F share 0.96->0.78; H share 0.951->0.944; secant F -0.455, H -0.0374, |dZ|_H^2 -0.0747; gain 254.0; eta* 2^-9.43->2^-9.21 (+0.075/doubling)
+P_d 38.9 n 256: rho_U 0.508 rho_R(0) 0.0143 n_gate(0) 93
+P_d 38.9 n 2048: rho_U 0.508 rho_R(0) 0.0964 n_gate(0) 98
+   l 1: dz2 1444 rho_R 1.880 n_gate 207  (with exact P_s in dz2: 198)
+   l 2: dz2 5770 rho_R 7.513 n_gate 551  (with exact P_s in dz2: 515)
+P_d 129.3 n 256: rho_U 0.328 rho_R(0) 0.0143 n_gate(0) 273
+P_d 129.3 n 2048: rho_U 0.328 rho_R(0) 0.0964 n_gate(0) 289
+   l 1: dz2 1444 rho_R 1.880 n_gate 652  (with exact P_s in dz2: 622)
+   l 2: dz2 5770 rho_R 7.513 n_gate 1796  (with exact P_s in dz2: 1676)

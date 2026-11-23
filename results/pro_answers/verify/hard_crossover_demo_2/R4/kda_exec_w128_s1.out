@@ -1,0 +1,18 @@
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+  first-order z0: share of |d|^2 at sequence position 0: 0.007, positions < 4: 0.031, < 16: 0.122, top position 52
+  first-order z1: share of |d|^2 at sequence position 0: 0.003, positions < 4: 0.199, < 16: 0.261, top position 1
+  first-order z2: share of |d|^2 at sequence position 0: 0.104, positions < 4: 0.228, < 16: 0.308, top position 0
+  first-order z3: share of |d|^2 at sequence position 0: 0.045, positions < 4: 0.194, < 16: 0.300, top position 1
+  first-order a0: share of |d|^2 at sequence position 0: 0.005, positions < 4: 0.016, < 16: 0.108, top position 126
+  first-order a1: share of |d|^2 at sequence position 0: 0.003, positions < 4: 0.195, < 16: 0.260, top position 1
+  first-order a2: share of |d|^2 at sequence position 0: 0.044, positions < 4: 0.149, < 16: 0.229, top position 1
+base lr 2^-30: |dZ|^2_F/lr^2 per position 2.266e+09 (x1.000 of the 2^-30 value); rms(dz_l)^2/lr^2: 2.112 (x1.00) 7283 (x1.00) 2.446e+04 (x1.00) 5.67e+04 (x1.00) 411.4 (x1.00) 2156 (x1.00) 5418 (x1.00)
+base lr 2^-26: |dZ|^2_F/lr^2 per position 2.266e+09 (x1.000 of the 2^-30 value); rms(dz_l)^2/lr^2: 2.112 (x1.00) 7283 (x1.00) 2.446e+04 (x1.00) 5.67e+04 (x1.00) 411.4 (x1.00) 2156 (x1.00) 5418 (x1.00)
+base lr 2^-22: |dZ|^2_F/lr^2 per position 2.266e+09 (x1.000 of the 2^-30 value); rms(dz_l)^2/lr^2: 2.112 (x1.00) 7284 (x1.00) 2.445e+04 (x1.00) 5.67e+04 (x1.00) 411.4 (x1.00) 2156 (x1.00) 5418 (x1.00)
+base lr 2^-18: |dZ|^2_F/lr^2 per position 2.265e+09 (x0.999 of the 2^-30 value); rms(dz_l)^2/lr^2: 2.112 (x1.00) 7299 (x1.00) 2.44e+04 (x1.00) 5.668e+04 (x1.00) 411.4 (x1.00) 2157 (x1.00) 5417 (x1.00)
+base lr 2^-16: |dZ|^2_F/lr^2 per position 2.259e+09 (x0.997 of the 2^-30 value); rms(dz_l)^2/lr^2: 2.112 (x1.00) 7337 (x1.01) 2.421e+04 (x0.99) 5.655e+04 (x1.00) 411.4 (x1.00) 2158 (x1.00) 5412 (x1.00)
+base lr 2^-14: |dZ|^2_F/lr^2 per position 2.212e+09 (x0.976 of the 2^-30 value); rms(dz_l)^2/lr^2: 2.112 (x1.00) 7310 (x1.00) 2.33e+04 (x0.95) 5.54e+04 (x0.98) 411.4 (x1.00) 2105 (x0.98) 5344 (x0.99)
+base lr 2^-12: |dZ|^2_F/lr^2 per position 2.112e+09 (x0.932 of the 2^-30 value); rms(dz_l)^2/lr^2: 2.112 (x1.00) 6308 (x0.87) 2.269e+04 (x0.93) 5.241e+04 (x0.92) 411.4 (x1.00) 1823 (x0.85) 5305 (x0.98)
+base lr 2^-10: |dZ|^2_F/lr^2 per position 1.439e+09 (x0.635 of the 2^-30 value); rms(dz_l)^2/lr^2: 2.112 (x1.00) 5083 (x0.70) 1.629e+04 (x0.67) 3.455e+04 (x0.61) 411.5 (x1.00) 1565 (x0.73) 4067 (x0.75)
+base lr 2^-8: |dZ|^2_F/lr^2 per position 6.554e+08 (x0.289 of the 2^-30 value); rms(dz_l)^2/lr^2: 2.112 (x1.00) 3434 (x0.47) 8804 (x0.36) 1.504e+04 (x0.27) 412.1 (x1.00) 1190 (x0.55) 2477 (x0.46)

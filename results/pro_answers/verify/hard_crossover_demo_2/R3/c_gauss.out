@@ -1,0 +1,8 @@
+Gaussian redraw (the Engine arm's entry law at the proxy width) against torch-default, same windows, B=4, seeds 100-102: P_eff from mean 1/P_eff
+  mixer.wq  | block 0: default  96.56 gauss  95.06 (paired z +0.4) | block 3: default 107.28 gauss  94.67 (paired z +6.6)
+  mixer.wk  | block 0: default  77.47 gauss  83.55 (paired z -1.0) | block 3: default  83.14 gauss  80.95 (paired z +0.7)
+  mixer.wv  | block 0: default  47.17 gauss  49.23 (paired z -1.2) | block 3: default  58.89 gauss  54.42 (paired z +10.8)
+  mixer.wo  | block 0: default   5.24 gauss   4.82 (paired z +0.5) | block 3: default   4.22 gauss   4.09 (paired z +0.4)
+  mlp.w1    | block 0: default  83.66 gauss  82.17 (paired z +0.5) | block 3: default  85.28 gauss  86.37 (paired z -0.8)
+  mlp.w3    | block 0: default  85.91 gauss  83.19 (paired z +1.0) | block 3: default  87.89 gauss  85.40 (paired z +1.3)
+  mlp.w2    | block 0: default  93.39 gauss  91.42 (paired z +0.5) | block 3: default  96.82 gauss  93.21 (paired z +0.6)

@@ -1,0 +1,8 @@
+K=10 rS=1 rG=10: author lap.py 1.3395895  referee quad 1.3395990  rel -7.1e-06
+K=10 rS=2 rG=10: author lap.py 17.8711344  referee quad 17.8711346  rel -1.2e-08
+K=10 rS=2 rG=3: author lap.py 0.3543192  referee quad 0.3543192  rel -1.0e-08
+K=8 rS=5 rG=8: author lap.py 8.0822560  referee quad 8.0822561  rel -1.2e-08
+K=12 rS=12 rG=4: author lap.py 63.3306791  referee quad 63.3306798  rel -1.1e-08
+K=15 rS=3 rG=15: author lap.py 3.5589620  referee quad 3.5589620  rel -1.2e-08
+K=6 rS=1 rG=2: author lap.py 4.8046364  referee quad 4.8046705  rel -7.1e-06
+K=30 rS=1 rG=30: author lap.py 2.7409022  referee quad 2.7409216  rel -7.1e-06

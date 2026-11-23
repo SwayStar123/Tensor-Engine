@@ -1,0 +1,30 @@
+B=4 model seed 5 data seed 105 torch-default
+  blocks.0.mixer.wq      direct 1/P_eff 0.010777  P_eff    92.79  zeros 0.000
+  blocks.0.mixer.wk      direct 1/P_eff 0.011672  P_eff    85.68  zeros 0.000
+  blocks.0.mixer.wv      direct 1/P_eff 0.021854  P_eff    45.76  zeros 0.000
+  blocks.0.mixer.wo      direct 1/P_eff 0.192025  P_eff     5.21  zeros 0.000
+  blocks.0.mlp.w1        direct 1/P_eff 0.012614  P_eff    79.28  zeros 0.000
+  blocks.0.mlp.w3        direct 1/P_eff 0.012719  P_eff    78.62  zeros 0.000
+  blocks.0.mlp.w2        direct 1/P_eff 0.011056  P_eff    90.45  zeros 0.000
+  blocks.1.mixer.wq      direct 1/P_eff 0.009682  P_eff   103.29  zeros 0.000
+  blocks.1.mixer.wk      direct 1/P_eff 0.011828  P_eff    84.54  zeros 0.000
+  blocks.1.mixer.wv      direct 1/P_eff 0.023492  P_eff    42.57  zeros 0.000
+  blocks.1.mixer.wo      direct 1/P_eff 0.213970  P_eff     4.67  zeros 0.000
+  blocks.1.mlp.w1        direct 1/P_eff 0.012567  P_eff    79.58  zeros 0.000
+  blocks.1.mlp.w3        direct 1/P_eff 0.013145  P_eff    76.07  zeros 0.000
+  blocks.1.mlp.w2        direct 1/P_eff 0.011413  P_eff    87.62  zeros 0.000
+  blocks.2.mixer.wq      direct 1/P_eff 0.009745  P_eff   102.62  zeros 0.000
+  blocks.2.mixer.wk      direct 1/P_eff 0.010500  P_eff    95.24  zeros 0.000
+  blocks.2.mixer.wv      direct 1/P_eff 0.020326  P_eff    49.20  zeros 0.000
+  blocks.2.mixer.wo      direct 1/P_eff 0.274547  P_eff     3.64  zeros 0.000
+  blocks.2.mlp.w1        direct 1/P_eff 0.012081  P_eff    82.78  zeros 0.000
+  blocks.2.mlp.w3        direct 1/P_eff 0.012078  P_eff    82.80  zeros 0.000
+  blocks.2.mlp.w2        direct 1/P_eff 0.012085  P_eff    82.75  zeros 0.000
+  blocks.3.mixer.wq      direct 1/P_eff 0.009778  P_eff   102.27  zeros 0.000
+  blocks.3.mixer.wk      direct 1/P_eff 0.009825  P_eff   101.78  zeros 0.000
+  blocks.3.mixer.wv      direct 1/P_eff 0.020157  P_eff    49.61  zeros 0.000
+  blocks.3.mixer.wo      direct 1/P_eff 0.251860  P_eff     3.97  zeros 0.000
+  blocks.3.mlp.w1        direct 1/P_eff 0.011490  P_eff    87.03  zeros 0.000
+  blocks.3.mlp.w3        direct 1/P_eff 0.011471  P_eff    87.18  zeros 0.000
+  blocks.3.mlp.w2        direct 1/P_eff 0.010032  P_eff    99.68  zeros 0.000
+  out (uniform rows)     direct 1/P_eff 0.025044  P_eff    39.93  zeros 0.000

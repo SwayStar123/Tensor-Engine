@@ -1,0 +1,4 @@
+E[ND] formula 3.901318e+11  MC 3.900214e+11 +- 1.1e+09
+1/P_eff exact 0.11511  MC 0.11515  C-S lower 0.08229  p_max 0.17441
+sampled counts V=64 P=64 beta=1: 1/P_eff 0.03709 +- 0.00007  vs p_max 0.01562  (bound violated if larger)
+roe vs exact (P=1e6 table form), 300 random laws: exact>roe by >1%: 51 (e.g. (0.06304945406530624, np.float64(0.050237662957936816))); exact<roe by >1%: 243 (e.g. (0.10809125034466054, np.float64(0.1117914637851692)))

@@ -1,0 +1,12 @@
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+f,t done 2.7s
+virtual done 27.3s
+z0      joint meas 66077 pred 67060 log -0.0148 | t-only 43178 quadrature 65327
+z1      joint meas 5.9877e+07 pred 6.0999e+07 log -0.0186 | t-only 5.9382e+07 quadrature 2.852e+07
+z2      joint meas 2.243e+08 pred 2.3365e+08 log -0.0408 | t-only 2.2936e+08 quadrature 6.3319e+07
+z3      joint meas 4.8259e+08 pred 5.0274e+08 log -0.0409 | t-only 4.9636e+08 quadrature 9.9491e+07
+logitF  joint meas 9.9098e+11 pred 1.0202e+12 log -0.0291 | t-only 1.0024e+12 quadrature 2.0297e+11
+logitH  joint meas 3.0595e+07 pred 3.1352e+07 log -0.0245 | t-only 3.1011e+07 quadrature 4.5545e+06
+gain: sum eta|G|_1 = 780.6140816617059 executed {-12: 782.6971053604796, -10: 776.7214312613334, -8: 653.6892023262727, -6: 268.8175186039169}
+executed F / first-order F: {-12: np.float64(0.9885829713570727), -10: np.float64(0.9295275103021026), -8: np.float64(0.5869130579590054), -6: np.float64(0.15381650061622398)} H: {-12: np.float64(0.9858735432305605), -10: np.float64(0.9180690512278754), -8: np.float64(0.5603343299029337), -6: np.float64(0.12894356524605174)}

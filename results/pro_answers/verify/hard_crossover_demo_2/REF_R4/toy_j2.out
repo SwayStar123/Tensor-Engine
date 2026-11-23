@@ -1,0 +1,16 @@
+variant fixed n 8 draws 400: executed E|dZ|^2 = 24520 +- 374
+  J2 (mean incl.)          formula 24931  log(exec/formula) = -0.0166 (se 0.0153); per-draw ratio mean 0.9835 +- 0.0150
+  J2 without input mean    formula 13191  log(exec/formula) = +0.6199 (se 0.0153); per-draw ratio mean 1.8588 +- 0.0284
+  families in quadrature   formula 20510  log(exec/formula) = +0.1786 (se 0.0153); per-draw ratio mean 1.1955 +- 0.0182
+variant fixed n 64 draws 400: executed E|dZ|^2 = 1.2003e+06 +- 7.18e+03
+  J2 (mean incl.)          formula 1.1908e+06  log(exec/formula) = +0.0080 (se 0.0060); per-draw ratio mean 1.0080 +- 0.0060
+  J2 without input mean    formula 5.7996e+05  log(exec/formula) = +0.7274 (se 0.0060); per-draw ratio mean 2.0697 +- 0.0124
+  families in quadrature   formula 9.0787e+05  log(exec/formula) = +0.2793 (se 0.0060); per-draw ratio mean 1.3222 +- 0.0079
+variant dep n 8 draws 400: executed E|dZ|^2 = 50977 +- 996
+  J2 (mean incl.)          formula 47531  log(exec/formula) = +0.0700 (se 0.0195); per-draw ratio mean 1.0677 +- 0.0147
+  J2 without input mean    formula 18203  log(exec/formula) = +1.0298 (se 0.0195); per-draw ratio mean 2.7880 +- 0.0497
+  families in quadrature   formula 33913  log(exec/formula) = +0.4076 (se 0.0195); per-draw ratio mean 1.4786 +- 0.0224
+variant dep n 64 draws 400: executed E|dZ|^2 = 1.569e+06 +- 2.48e+04
+  J2 (mean incl.)          formula 1.5472e+06  log(exec/formula) = +0.0140 (se 0.0158); per-draw ratio mean 1.0123 +- 0.0068
+  J2 without input mean    formula 9.8697e+05  log(exec/formula) = +0.4635 (se 0.0158); per-draw ratio mean 1.6056 +- 0.0223
+  families in quadrature   formula 1.1281e+06  log(exec/formula) = +0.3299 (se 0.0158); per-draw ratio mean 1.3738 +- 0.0124

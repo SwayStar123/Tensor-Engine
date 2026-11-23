@@ -1,0 +1,6 @@
+n=64: at eta*=2^-3.61: Phi 40.04(1.33) loss 0.1184 | at eta=2^-4.5: Phi 37.74(0.85) loss 0.1396
+n=128: at eta*=2^-3.96: Phi 65.93(1.95) loss 0.0968 | at eta=2^-4.5: Phi 68.80(0.83) loss 0.1012
+n=256: at eta*=2^-4.47: Phi 117.92(0.19) loss 0.0802 | at eta=2^-4.5: Phi 118.59(0.19) loss 0.0802
+n=512: at eta*=2^-4.91: Phi 209.98(1.41) loss 0.0684 | at eta=2^-4.5: Phi 189.12(0.82) loss 0.0702
+dlog2 Phi*/doubling: [0.72  0.839 0.833]  dlog2 Phi(fixed eta)/doubling: [0.866 0.785 0.673]
+log2(eta* sqrt(Phi*)): [-0.95  -0.944 -1.033 -1.054]

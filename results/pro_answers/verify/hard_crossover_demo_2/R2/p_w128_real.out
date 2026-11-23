@@ -1,0 +1,47 @@
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+<scratch>/work2/R2/probe.py:96: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  row = {"t": step, "loss": float(loss)}
+t   0 loss 11.152 s_fin 0.0149 top 0.051 gamma 0.0079 KL 3.176 1/Spi2 49621 CEb 10.835
+t   1 loss 11.098 s_fin 0.0145 top 0.050 gamma 0.0079 KL 3.144 1/Spi2 49657 CEb 10.809
+t   2 loss 10.977 s_fin 0.0228 top 0.049 gamma 0.0083 KL 3.063 1/Spi2 49434 CEb 10.749
+t   3 loss 10.754 s_fin 0.0781 top 0.108 gamma 0.0094 KL 2.862 1/Spi2 47788 CEb 10.615
+t   4 loss 10.282 s_fin 0.3585 top 0.417 gamma 0.0085 KL 2.468 1/Spi2 37037 CEb 10.255
+t   5 loss 9.590 s_fin 0.8434 top 0.890 gamma 0.0043 KL 1.934 1/Spi2 6495 CEb 9.630
+t   6 loss 9.117 s_fin 0.9501 top 0.974 gamma 0.0030 KL 1.471 1/Spi2 1207 CEb 9.151
+t   7 loss 8.745 s_fin 0.9726 top 0.988 gamma 0.0032 KL 1.116 1/Spi2 207 CEb 8.786
+t   8 loss 8.558 s_fin 0.9782 top 0.992 gamma 0.0035 KL 0.960 1/Spi2 79 CEb 8.621
+t   9 loss 8.551 s_fin 0.9789 top 0.993 gamma 0.0061 KL 0.976 1/Spi2 48 CEb 8.634
+t  10 loss 8.581 s_fin 0.9807 top 0.994 gamma 0.0068 KL 1.025 1/Spi2 49 CEb 8.689
+t  11 loss 8.569 s_fin 0.9822 top 0.993 gamma 0.0116 KL 1.056 1/Spi2 61 CEb 8.722
+t  12 loss 8.447 s_fin 0.9831 top 0.991 gamma 0.0097 KL 0.984 1/Spi2 107 CEb 8.651
+t  13 loss 8.403 s_fin 0.9747 top 0.985 gamma 0.0091 KL 0.925 1/Spi2 404 CEb 8.603
+t  14 loss 8.336 s_fin 0.9735 top 0.983 gamma 0.0094 KL 0.862 1/Spi2 573 CEb 8.544
+t  15 loss 8.266 s_fin 0.9765 top 0.983 gamma 0.0016 KL 0.808 1/Spi2 227 CEb 8.487
+t  16 loss 8.280 s_fin 0.9746 top 0.981 gamma 0.0163 KL 0.829 1/Spi2 65 CEb 8.504
+t  17 loss 8.216 s_fin 0.9640 top 0.972 gamma 0.0027 KL 0.757 1/Spi2 114 CEb 8.447
+t  18 loss 8.208 s_fin 0.9485 top 0.959 gamma 0.0137 KL 0.742 1/Spi2 222 CEb 8.457
+t  19 loss 8.189 s_fin 0.9432 top 0.955 gamma 0.0083 KL 0.737 1/Spi2 156 CEb 8.455
+t  20 loss 8.179 s_fin 0.9366 top 0.950 gamma 0.0033 KL 0.744 1/Spi2 122 CEb 8.458
+t  21 loss 8.185 s_fin 0.9342 top 0.949 gamma 0.0066 KL 0.777 1/Spi2 87 CEb 8.478
+t  22 loss 8.173 s_fin 0.9102 top 0.931 gamma 0.0034 KL 0.768 1/Spi2 107 CEb 8.476
+t  23 loss 8.252 s_fin 0.8159 top 0.861 gamma 0.0488 KL 0.775 1/Spi2 348 CEb 8.568
+t  24 loss 8.151 s_fin 0.8540 top 0.888 gamma 0.0086 KL 0.726 1/Spi2 192 CEb 8.470
+t  25 loss 8.139 s_fin 0.8851 top 0.911 gamma 0.0102 KL 0.749 1/Spi2 106 CEb 8.458
+t  26 loss 8.096 s_fin 0.8576 top 0.888 gamma 0.0034 KL 0.690 1/Spi2 122 CEb 8.412
+t  27 loss 8.117 s_fin 0.7596 top 0.804 gamma 0.0289 KL 0.648 1/Spi2 204 CEb 8.434
+t  28 loss 8.082 s_fin 0.7282 top 0.774 gamma 0.0179 KL 0.615 1/Spi2 157 CEb 8.386
+t  29 loss 8.058 s_fin 0.7904 top 0.825 gamma 0.0180 KL 0.630 1/Spi2 65 CEb 8.318
+t  30 loss 7.984 s_fin 0.7641 top 0.799 gamma 0.0018 KL 0.594 1/Spi2 110 CEb 8.291
+t  31 loss 8.140 s_fin 0.6622 top 0.713 gamma 0.1076 KL 0.690 1/Spi2 516 CEb 8.469
+t  32 loss 7.960 s_fin 0.8406 top 0.860 gamma 0.0045 KL 0.625 1/Spi2 123 CEb 8.306
+t  33 loss 8.022 s_fin 0.8809 top 0.897 gamma 0.0336 KL 0.715 1/Spi2 74 CEb 8.379
+t  34 loss 8.005 s_fin 0.8863 top 0.904 gamma 0.0247 KL 0.703 1/Spi2 87 CEb 8.374
+t  35 loss 7.956 s_fin 0.8718 top 0.894 gamma 0.0044 KL 0.644 1/Spi2 171 CEb 8.333
+t  36 loss 8.006 s_fin 0.8428 top 0.872 gamma 0.0552 KL 0.670 1/Spi2 467 CEb 8.392
+t  37 loss 7.968 s_fin 0.8210 top 0.857 gamma 0.0453 KL 0.634 1/Spi2 417 CEb 8.369
+t  38 loss 7.901 s_fin 0.8075 top 0.849 gamma 0.0039 KL 0.571 1/Spi2 187 CEb 8.297
+t  39 loss 7.930 s_fin 0.7895 top 0.838 gamma 0.0168 KL 0.578 1/Spi2 83 CEb 8.292
+t  40 loss 7.937 s_fin 0.7582 top 0.813 gamma 0.0153 KL 0.562 1/Spi2 78 CEb 8.284
+done 208.76176643371582

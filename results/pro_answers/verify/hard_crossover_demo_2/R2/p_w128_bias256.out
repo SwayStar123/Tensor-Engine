@@ -1,0 +1,19 @@
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+<scratch>/work2/R2/probe.py:96: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  row = {"t": step, "loss": float(loss)}
+t   0 loss 11.152 s_fin 0.0149 top 0.051 gamma 0.0079 KL 3.176 1/Spi2 49621 CEb 10.835
+t   1 loss 10.939 s_fin 0.0145 top 0.050 gamma 0.0079 KL 2.986 1/Spi2 49571 CEb 10.809
+t   2 loss 10.481 s_fin 0.0227 top 0.049 gamma 0.0082 KL 2.572 1/Spi2 47653 CEb 10.749
+t   3 loss 9.770 s_fin 0.0776 top 0.108 gamma 0.0087 KL 1.893 1/Spi2 27387 CEb 10.616
+t   4 loss 8.919 s_fin 0.3485 top 0.407 gamma 0.0045 KL 1.148 1/Spi2 597 CEb 10.266
+t   5 loss 9.110 s_fin 0.8132 top 0.864 gamma 0.0258 KL 1.478 1/Spi2 16 CEb 9.704
+t   6 loss 9.571 s_fin 0.8824 top 0.923 gamma 0.0176 KL 1.975 1/Spi2 24 CEb 9.579
+t   7 loss 9.645 s_fin 0.8708 top 0.911 gamma 0.0168 KL 2.136 1/Spi2 43 CEb 9.852
+t   8 loss 9.428 s_fin 0.7770 top 0.827 gamma 0.0121 KL 1.954 1/Spi2 111 CEb 10.748
+t   9 loss 9.373 s_fin 0.4854 top 0.529 gamma 0.0095 KL 1.690 1/Spi2 404 CEb 12.282
+t  10 loss 8.999 s_fin 0.7565 top 0.796 gamma 0.0047 KL 1.528 1/Spi2 289 CEb 12.296
+t  11 loss 8.856 s_fin 0.8948 top 0.918 gamma 0.0120 KL 1.429 1/Spi2 119 CEb 12.325
+t  12 loss 8.657 s_fin 0.9513 top 0.962 gamma 0.0075 KL 1.230 1/Spi2 168 CEb 12.696
+done 88.8526394367218

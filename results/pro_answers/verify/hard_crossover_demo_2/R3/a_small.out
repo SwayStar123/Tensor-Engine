@@ -1,0 +1,44 @@
+theorem, random pair K=12 rank-5 S: quadrature 14.09221  MC 14.09398 +- 0.00295
+2x2 rho=1/2, Gamma=I: 0.566987 (P300: 0.566987)
+V=64 zipf=1.1 theta=0.5 P=256: b1=0.2670 pi2=0.0932
+   mc     1/P_eff 0.14906 +- 0.00112   P_eff    6.708
+   cond   1/P_eff 0.14881 +- 0.00105   P_eff    6.720
+   table  1/P_eff 0.14891 +- 0.00097   P_eff    6.715
+   sign   1/P_eff 0.15311 +- 0.00367   P_eff    6.531
+   mc - cond paired: +0.00026 +- 0.00037
+   table - cond paired: +0.00011 +- 0.00037  (relative +0.072%)
+   det c=Pp 0.14758 (P_eff 6.776)  limit 0.15884 (P_eff 6.296)  roe 0.18572 (P_eff 5.385)
+   scalar bounds on 1/P_eff (c=Pp): >= EN^2/(P E[ND]) = 0.08697;  <= c_max/P = 0.25050; roe(det) 0.18315
+V=64 zipf=1.1 theta=0.5 P=4096: b1=0.2670 pi2=0.0932
+   mc     1/P_eff 0.15691 +- 0.00053   P_eff    6.373
+   cond   1/P_eff 0.15683 +- 0.00031   P_eff    6.376
+   table  1/P_eff 0.15690 +- 0.00029   P_eff    6.374
+   sign   1/P_eff 0.15965 +- 0.00232   P_eff    6.264
+   mc - cond paired: +0.00007 +- 0.00042
+   table - cond paired: +0.00006 +- 0.00011  (relative +0.041%)
+   det c=Pp 0.15763 (P_eff 6.344)  limit 0.15847 (P_eff 6.310)  roe 0.19297 (P_eff 5.182)
+   scalar bounds on 1/P_eff (c=Pp): >= EN^2/(P E[ND]) = 0.08830;  <= c_max/P = 0.25050; roe(det) 0.19285
+V=64 zipf=1.1 theta=0.0 P=1024: b1=0.0465 pi2=0.0932
+   mc     1/P_eff 0.13777 +- 0.00071   P_eff    7.259
+   cond   1/P_eff 0.13799 +- 0.00061   P_eff    7.247
+   table  1/P_eff 0.13714 +- 0.00053   P_eff    7.292
+   mc - cond paired: -0.00022 +- 0.00040
+   table - cond paired: -0.00084 +- 0.00028  (relative -0.612%)
+   det c=Pp 0.13781 (P_eff 7.256)  limit 0.16945 (P_eff 5.902)  roe 0.17505 (P_eff 5.713)
+   scalar bounds on 1/P_eff (c=Pp): >= EN^2/(P E[ND]) = 0.07672;  <= c_max/P = 0.25050; roe(det) 0.17429
+V=256 zipf=1.0 theta=0.3 P=1024: b1=0.0992 pi2=0.0438
+   mc     1/P_eff 0.08439 +- 0.00065   P_eff   11.850
+   cond   1/P_eff 0.08454 +- 0.00060   P_eff   11.828
+   table  1/P_eff 0.08490 +- 0.00051   P_eff   11.778
+   mc - cond paired: -0.00015 +- 0.00031
+   table - cond paired: +0.00036 +- 0.00032  (relative +0.427%)
+   det c=Pp 0.08537 (P_eff 11.714)  limit 0.09796 (P_eff 10.208)  roe 0.10648 (P_eff 9.391)
+   scalar bounds on 1/P_eff (c=Pp): >= EN^2/(P E[ND]) = 0.05581;  <= c_max/P = 0.16328; roe(det) 0.10607
+V=256 zipf=1.0 theta=0.3 P=65536: b1=0.1004 pi2=0.0438
+   mc     1/P_eff 0.09811 +- 0.00058   P_eff   10.192
+   cond   1/P_eff 0.09830 +- 0.00013   P_eff   10.173
+   table  1/P_eff 0.09829 +- 0.00012   P_eff   10.174
+   mc - cond paired: -0.00018 +- 0.00054
+   table - cond paired: -0.00000 +- 0.00006  (relative -0.002%)
+   det c=Pp 0.09846 (P_eff 10.156)  limit 0.09872 (P_eff 10.129)  roe 0.12019 (P_eff 8.320)
+   scalar bounds on 1/P_eff (c=Pp): >= EN^2/(P E[ND]) = 0.05814;  <= c_max/P = 0.16328; roe(det) 0.12019

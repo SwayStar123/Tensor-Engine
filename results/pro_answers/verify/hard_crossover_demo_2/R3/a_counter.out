@@ -1,0 +1,4 @@
+P=1024 law A: beta_0 0.10422 b1 0.10422  table 1/P_eff 0.14904 (P_eff 6.71)  MC 0.14894 +- 0.00102  large-P roe from b_k: P_eff 5.15
+P=1024 law B: beta_0 0.10422 b1 0.10422  table 1/P_eff 0.15335 (P_eff 6.52)  MC 0.15566 +- 0.00102  large-P roe from b_k: P_eff 5.15
+P=65536 law A: beta_0 0.10422 b1 0.10422  table 1/P_eff 0.15885 (P_eff 6.30)  MC 0.15847 +- 0.00079  large-P roe from b_k: P_eff 5.15
+P=65536 law B: beta_0 0.10422 b1 0.10422  table 1/P_eff 0.18796 (P_eff 5.32)  MC 0.18875 +- 0.00034  large-P roe from b_k: P_eff 5.15

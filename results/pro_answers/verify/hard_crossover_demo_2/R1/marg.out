@@ -1,0 +1,10 @@
+gaussA V128 adam T128          drift -0.866 -0.406 -0.219   -dlog2 lam_marg +0.344 +0.198 +0.103   ratio -2.51 -2.06 -2.13
+gaussA V128 sign T128          drift -0.704 -0.355 -0.182   -dlog2 lam_marg +0.304 +0.178 +0.093   ratio -2.32 -2.00 -1.95
+gaussA V128 adam T512          drift -0.996 -0.431 -0.233   -dlog2 lam_marg +0.375 +0.206 +0.106   ratio -2.65 -2.09 -2.20
+unif V32 sign tau4             drift -0.461 -0.285 -0.108   -dlog2 lam_marg +0.258 +0.146 +0.104   ratio -1.78 -1.95 -1.04
+zipf V512 adam (V>=n)          drift +1.104 +1.106 +0.643   -dlog2 lam_marg +0.296 +0.012 +0.034   ratio 3.73 89.36 18.92
+zipf V2048 adam P256           drift +0.993 +1.047 +1.002   -dlog2 lam_marg +0.480 +0.170 +0.001   ratio 2.07 6.15 1491.96
+teacher V1024 adam             drift +0.959 +0.975 +0.715   -dlog2 lam_marg +0.272 +0.082 +0.104   ratio 3.52 11.93 6.90
+spike.6 N16 bulk tgt, T512     drift -0.111 -0.087 -0.011   -dlog2 lam_marg -0.068 +0.023 +0.054   ratio 1.63 -3.72 -0.20
+spike.6 N16 shared tgt, T512   drift -0.031 -0.016 -0.055   -dlog2 lam_marg -0.069 +0.022 +0.054   ratio 0.45 -0.69 -1.02
+all doublings: corr -0.148  least-squares slope through 0: 0.079  rms residual 0.653  sign agreement 0.41

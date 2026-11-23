@@ -1,0 +1,9 @@
+K=10 rank S=1 rank G=10: integral 0.197831 (quad err 1.2e-11)  MC 0.197831 +- 0.000000  z +1.53
+K=10 rank S=2 rank G=10: integral 14.704890 (quad err 2.5e-12)  MC 14.704887 +- 0.002960  z +0.00
+K=10 rank S=2 rank G=3: integral 91.364787 (quad err 1.0e-12)  MC 91.378089 +- 0.028671  z -0.46
+K=8 rank S=5 rank G=8: integral 25.079764 (quad err 6.3e-10)  MC 25.076401 +- 0.015978  z +0.21
+K=12 rank S=12 rank G=4: integral 95.180251 (quad err 8.4e-09)  MC 95.242920 +- 0.053769  z -1.17
+K=15 rank S=3 rank G=15: integral 79.122328 (quad err 6.2e-09)  MC 79.123072 +- 0.022545  z -0.03
+K=6 rank S=1 rank G=2: integral 69.654831 (quad err 5.5e-08)  MC 69.654831 +- 0.000000  z +0.52
+rank-1 S=2.5 vv': integral 2.4999999999998943 (must be 2.5)
+2x2 rho=1/2 G=I: 1.1339745962155614

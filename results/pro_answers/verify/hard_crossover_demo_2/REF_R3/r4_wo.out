@@ -1,0 +1,5 @@
+B=2 S=96: true-target P_eff 5.30 (reps [6.46 4.73 4.71])  white P_eff 7.27  heuristic <s>/pi2 3.50
+B=4 S=96: true-target P_eff 6.08 (reps [6.66 6.   5.59])  white P_eff 10.02  heuristic <s>/pi2 4.02
+B=8 S=96: true-target P_eff 5.21 (reps [6.02 5.16 4.46])  white P_eff 10.59  heuristic <s>/pi2 3.86
+direct sign check B=4 true: law P_eff 4.26  direct 4.21 +- 0.12
+direct sign check B=4 white: law P_eff 7.12  direct 7.20 +- 0.29

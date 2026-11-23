@@ -1,0 +1,9 @@
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+z0      log(meas/formula): Gaussian gain +0.0730  row gain +0.0894
+z1      log(meas/formula): Gaussian gain -0.0365  row gain -0.0205
+z2      log(meas/formula): Gaussian gain -0.0417  row gain -0.0245
+z3      log(meas/formula): Gaussian gain -0.0449  row gain -0.0273
+logitF  log(meas/formula): Gaussian gain -0.0341  row gain -0.0166
+logitH  log(meas/formula): Gaussian gain -0.0394  row gain -0.0219
+mean row gain E|G|/sd by kind (Gaussian 0.7979): {'tok': 0.798, 'attn_norm': 0.78, 'wq': 0.798, 'wk': 0.799, 'wv': 0.796, 'wo': 0.798, 'mlp_norm': 0.793, 'w1': 0.798, 'w3': 0.799, 'w2': 0.783, 'norm': 0.926, 'out': 0.792}

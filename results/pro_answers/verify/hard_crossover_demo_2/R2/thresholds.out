@@ -1,0 +1,30 @@
+## s needed so that the step-1 fan h = (pi/2) P_eff(s) - 1 <= target (P0 = 1/pi2 = 129.3)
+<scratch>/work2/R2/fan_spike.py:14: RuntimeWarning: overflow encountered in exp
+  return c * np.sqrt(np.pi / 2) * np.exp(c * c / 2) * erfc(c / np.sqrt(2))
+<scratch>/work2/R2/fan_spike.py:14: RuntimeWarning: invalid value encountered in scalar multiply
+  return c * np.sqrt(np.pi / 2) * np.exp(c * c / 2) * erfc(c / np.sqrt(2))
+  white cotangents, exact closed form: h<=128.2: s>=0  h<=71: s>=0  h<=56.6: s>=0  h<=51: s>=0  h<=12: s>=0
+  common-mean cotangent gamma=0.0077, P=1024: h<=128.2: s>=0.018  h<=71: s>=0.050  h<=56.6: s>=0.064  h<=51: s>=0.071  h<=12: s>=0.227
+  common-mean cotangent gamma=0.0077, P=262144: h<=128.2: s>=0  h<=71: s>=0  h<=56.6: s>=0.015  h<=51: s>=0.020  h<=12: s>=0.117
+  noise side 1.0087 P_x(s) - 1 (accumulated, T2.2): h<=128.2: s>=0.009  h<=71: s>=0.080  h<=56.6: s>=0.099  h<=51: s>=0.108  h<=12: s>=0.265
+## kappa^2 = 1 - psi(c), c^2 = (1-sigma) bulk/(sigma tau); sigma_wo = pi2/(pi2 + a H_S/S), tau = 1 + B S pi2' 
+  B=8 S=64 attention count factor 1.00: sigma_wo=0.094 tau=5.0 kappa_o=0.497
+  B=8 S=64 attention count factor 2.72: sigma_wo=0.037 tau=5.0 kappa_o=0.360
+  B=8 S=128 attention count factor 1.00: sigma_wo=0.154 tau=8.9 kappa_o=0.649
+  B=8 S=128 attention count factor 2.72: sigma_wo=0.063 tau=8.9 kappa_o=0.517
+  B=256 S=1024 attention count factor 1.00: sigma_wo=0.513 tau=2027.8 kappa_o=0.987
+  B=256 S=1024 attention count factor 2.72: sigma_wo=0.279 tau=2027.8 kappa_o=0.978
+## token-input reader at init, population limit: cos^2 = pi2 gamma/(pi2 gamma + theta), theta = b_2c = 2.4079e-4: 0.445
+## run-long noise-side count: 1/P_x,run = sum_t w_t^2 / P_x(s_t) / sum_t w_t^2, s_t = pi2-level before k*, s_min after
+  demo: k*=4 s_min=0.31: weight before k* 0.0015  P_x,run=9.71  h<= 8.80
+  demo: k*=4 s_min=0.5: weight before k* 0.0015  P_x,run=3.91  h<= 2.95
+  demo: k*=7 s_min=0.31: weight before k* 0.0068  P_x,run=9.76  h<= 8.85
+  demo: k*=7 s_min=0.5: weight before k* 0.0068  P_x,run=3.94  h<= 2.97
+  demo: k*=10 s_min=0.31: weight before k* 0.0187  P_x,run=9.87  h<= 8.96
+  demo: k*=10 s_min=0.5: weight before k* 0.0187  P_x,run=3.98  h<= 3.02
+  TRAIN: k*=4 s_min=0.31: weight before k* 0.0116  P_x,run=9.81  h<= 8.89
+  TRAIN: k*=4 s_min=0.5: weight before k* 0.0116  P_x,run=3.95  h<= 2.99
+  TRAIN: k*=7 s_min=0.31: weight before k* 0.0408  P_x,run=10.08  h<= 9.17
+  TRAIN: k*=7 s_min=0.5: weight before k* 0.0408  P_x,run=4.07  h<= 3.11
+  TRAIN: k*=10 s_min=0.31: weight before k* 0.0698  P_x,run=10.37  h<= 9.46
+  TRAIN: k*=10 s_min=0.5: weight before k* 0.0698  P_x,run=4.19  h<= 3.23

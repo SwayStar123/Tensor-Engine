@@ -1,0 +1,10 @@
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+blocks.0.mlp.w2.weight: |f|^2 5.477e+08 |t|^2 5.433e+08 sum_k|Y_k|^2 2.159e+08 sum_k|Yhat_k|^2 1.735e+08 => coherent f 3.317e+08 t 3.699e+08 | row kurtosis of G 3.62, E|G|/sd 0.779 (Gauss 0.798)
+blocks.0.mixer.wo.weight: |f|^2 9.711e+08 |t|^2 8.402e+08 sum_k|Y_k|^2 1.067e+08 sum_k|Yhat_k|^2 8.226e+07 => coherent f 8.645e+08 t 7.579e+08 | row kurtosis of G 2.72, E|G|/sd 0.819 (Gauss 0.798)
+blocks.1.mlp.w2.weight: |f|^2 4.758e+08 |t|^2 4.393e+08 sum_k|Y_k|^2 2.041e+08 sum_k|Yhat_k|^2 1.574e+08 => coherent f 2.717e+08 t 2.819e+08 | row kurtosis of G 3.56, E|G|/sd 0.783 (Gauss 0.798)
+blocks.1.mixer.wo.weight: |f|^2 5.149e+08 |t|^2 5.861e+08 sum_k|Y_k|^2 9.479e+07 sum_k|Yhat_k|^2 8.569e+07 => coherent f 4.201e+08 t 5.004e+08 | row kurtosis of G 3.49, E|G|/sd 0.786 (Gauss 0.798)
+blocks.2.mlp.w2.weight: |f|^2 4.247e+08 |t|^2 4.121e+08 sum_k|Y_k|^2 1.961e+08 sum_k|Yhat_k|^2 1.576e+08 => coherent f 2.286e+08 t 2.545e+08 | row kurtosis of G 3.66, E|G|/sd 0.775 (Gauss 0.798)
+blocks.2.mixer.wo.weight: |f|^2 5.724e+08 |t|^2 5.106e+08 sum_k|Y_k|^2 8.927e+07 sum_k|Yhat_k|^2 6.765e+07 => coherent f 4.831e+08 t 4.43e+08 | row kurtosis of G 2.93, E|G|/sd 0.817 (Gauss 0.798)
+blocks.3.mlp.w2.weight: |f|^2 4.267e+08 |t|^2 6.085e+08 sum_k|Y_k|^2 1.911e+08 sum_k|Yhat_k|^2 2.484e+08 => coherent f 2.356e+08 t 3.602e+08 | row kurtosis of G 6.29, E|G|/sd 0.754 (Gauss 0.798)
+blocks.3.mixer.wo.weight: |f|^2 4.161e+08 |t|^2 3.63e+08 sum_k|Y_k|^2 7.058e+07 sum_k|Yhat_k|^2 4.917e+07 => coherent f 3.456e+08 t 3.138e+08 | row kurtosis of G 2.71, E|G|/sd 0.809 (Gauss 0.798)

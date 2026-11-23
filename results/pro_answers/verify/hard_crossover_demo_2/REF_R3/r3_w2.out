@@ -1,0 +1,4 @@
+E s^2 0.09977  kurtosis of x 18.346  single-token factor (E|s|)^2/Es^2 0.5345
+collision batch V=24 P=240 rows=48 n=96: law 1/P_eff 0.11227 (P_eff 8.91)  direct sign MC 0.11112 +- 0.00070 (P_eff 9.00)  z +1.65  Gaussian estimand P_eff 5.94
+same batch n=24: direct 0.11259 +- 0.00092  z -0.35  (law has no n)
+dominant token: law/Gaussian = 0.5344 (claimed limit 0.532)

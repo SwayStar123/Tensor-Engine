@@ -1,0 +1,12 @@
+pair I model A n=128: rho2 0.2499±0.0018  P_x 127.2±0.7  P_Gbar 124.4±1.8  h(1) fresh sign action 202.8±2.2
+pair I model B n=128: rho2 0.2545±0.0041  P_x 127.2±0.5  P_Gbar 126.8±2.5  h(1) fresh sign action 257.8±3.9
+pair I model A n=256: rho2 0.2479±0.0014  P_x 126.9±0.5  P_Gbar 127.2±1.0  h(1) fresh sign action 201.6±1.1
+pair I model B n=256: rho2 0.2535±0.0022  P_x 127.8±0.7  P_Gbar 128.1±1.6  h(1) fresh sign action 258.1±3.1
+pair I model A n=512: rho2 0.2493±0.0011  P_x 127.7±0.1  P_Gbar 127.2±0.4  h(1) fresh sign action 202.3±0.4
+pair I model B n=512: rho2 0.2543±0.0015  P_x 128.3±0.2  P_Gbar 127.4±1.4  h(1) fresh sign action 256.2±2.4
+pair II model A n=128: rho2 0.4901±0.0065  P_x 63.7±0.6  P_Gbar 65.2±1.1  h(1) fresh sign action 102.6±1.5
+pair II model B n=128: rho2 0.4937±0.0188  P_x 63.7±0.6  P_Gbar 61.0±6.1  h(1) fresh sign action 96.3±3.5
+pair II model A n=256: rho2 0.4942±0.0062  P_x 63.7±0.3  P_Gbar 64.9±0.7  h(1) fresh sign action 101.9±1.2
+pair II model B n=256: rho2 0.5178±0.0486  P_x 63.7±0.3  P_Gbar 64.9±4.0  h(1) fresh sign action 101.7±2.5
+pair II model A n=512: rho2 0.4965±0.0060  P_x 63.9±0.1  P_Gbar 64.6±0.3  h(1) fresh sign action 101.8±0.7
+pair II model B n=512: rho2 0.4992±0.0438  P_x 63.9±0.1  P_Gbar 63.7±0.9  h(1) fresh sign action 101.5±0.5

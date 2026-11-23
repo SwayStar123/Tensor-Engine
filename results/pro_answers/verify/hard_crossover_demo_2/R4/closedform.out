@@ -1,0 +1,165 @@
+== dense_w128_s1.npz: n 128 P 512 | batch kernels P_s 84.2 (roe 80.6) chi_H 1.220e-04 P_h 35.6 P_h^pi 47.1
+  w2 block 0 own step at z1: measured 2.842e+06 closed 2.804e+06 log +0.013
+  w2 block 1 own step at z2: measured 2.802e+06 closed 2.804e+06 log -0.001
+  w2 block 2 own step at z3: measured 2.414e+06 closed 2.804e+06 log -0.150
+  cosines at z3 (executed f / tangent t): w2-w2 0.678 / 0.747; w2-reader 0.477 / 0.513; reader-reader 0.376 / 0.395
+  rms(dz_1)^2 per unit base lr^2: measured 1715.2; MLP-only aligned closed form 614.32 (ratio 2.79, implied K/K_mlp 1.67)
+  rms(dz_2)^2 per unit base lr^2: measured 6182.7; MLP-only aligned closed form 2457.3 (ratio 2.52, implied K/K_mlp 1.59)
+  rms(dz_3)^2 per unit base lr^2: measured 13765; MLP-only aligned closed form 5528.9 (ratio 2.49, implied K/K_mlp 1.58)
+  logits F: measured 9.4248e+08; closed [MLP only] head 8.429e+07 + stream 3.644e+08 + 2 cross 7.947e+05 = 4.4949e+08 (log +0.740)
+  logits H: measured 41047; closed [MLP only] head 1391 + stream 1.585e+04 + 2 cross 2372 = 19616 (log +0.738)
+  head own F: measured 7.5609e+07 closed 8.429e+07; H: measured 1004 closed 1390.8
+  aligned gain: head measured 187.9 closed nu sqrt(c) sum_v sigma_v / P = 172.8; stream groups measured 617, MLP groups measured 416.8 closed nu^2 K_mlp sigma0 sqrt(T)/P = 424.1
+  measured split F: head 7.561e+07 stream 8.682e+08 2cross -1.366e+06; H: head 1004 stream 3.605e+04 2cross 3993
+  curvature/Frobenius readout ratio of the joint stream step, Stream_H V / Stream_F: measured 2.094; closed (1-pi2) + (n+1) chi_H P_s = 2.261
+  stream F / (V sigma_U^2 n rms(dh)^2): h not stored; z3-based ratio 1.881
+== dense_w128_s2.npz: n 128 P 512 | batch kernels P_s 84.9 (roe 79.8) chi_H 1.217e-04 P_h 36.6 P_h^pi 48.4
+  w2 block 0 own step at z1: measured 2.195e+06 closed 2.787e+06 log -0.238
+  w2 block 1 own step at z2: measured 2.646e+06 closed 2.787e+06 log -0.052
+  w2 block 2 own step at z3: measured 2.457e+06 closed 2.787e+06 log -0.126
+  cosines at z3 (executed f / tangent t): w2-w2 0.678 / 0.749; w2-reader 0.478 / 0.515; reader-reader 0.378 / 0.398
+  rms(dz_1)^2 per unit base lr^2: measured 1389.2; MLP-only aligned closed form 609.05 (ratio 2.28, implied K/K_mlp 1.51)
+  rms(dz_2)^2 per unit base lr^2: measured 5418.9; MLP-only aligned closed form 2436.2 (ratio 2.22, implied K/K_mlp 1.49)
+  rms(dz_3)^2 per unit base lr^2: measured 12749; MLP-only aligned closed form 5481.5 (ratio 2.33, implied K/K_mlp 1.53)
+  logits F: measured 8.3638e+08; closed [MLP only] head 8.271e+07 + stream 3.677e+08 + 2 cross 7.86e+05 = 4.5117e+08 (log +0.617)
+  logits H: measured 34526; closed [MLP only] head 1367 + stream 1.589e+04 + 2 cross 2594 = 19851 (log +0.553)
+  head own F: measured 6.6156e+07 closed 8.2712e+07; H: measured 1015.4 closed 1366.5
+  aligned gain: head measured 184.4 closed nu sqrt(c) sum_v sigma_v / P = 173.9; stream groups measured 586.8, MLP groups measured 400.2 closed nu^2 K_mlp sigma0 sqrt(T)/P = 413.2
+  measured split F: head 6.616e+07 stream 7.68e+08 2cross 2.226e+06; H: head 1015 stream 3.019e+04 2cross 3316
+  curvature/Frobenius readout ratio of the joint stream step, Stream_H V / Stream_F: measured 1.983; closed (1-pi2) + (n+1) chi_H P_s = 2.245
+  stream F / (V sigma_U^2 n rms(dh)^2): h not stored; z3-based ratio 1.796
+== dense_w128_s3.npz: n 128 P 512 | batch kernels P_s 77.4 (roe 75.0) chi_H 9.718e-05 P_h 26.3 P_h^pi 38.1
+  w2 block 0 own step at z1: measured 2.82e+06 closed 2.983e+06 log -0.056
+  w2 block 1 own step at z2: measured 2.505e+06 closed 2.983e+06 log -0.175
+  w2 block 2 own step at z3: measured 2.489e+06 closed 2.983e+06 log -0.181
+  cosines at z3 (executed f / tangent t): w2-w2 0.677 / 0.753; w2-reader 0.476 / 0.513; reader-reader 0.386 / 0.402
+  rms(dz_1)^2 per unit base lr^2: measured 1889.3; MLP-only aligned closed form 668.38 (ratio 2.83, implied K/K_mlp 1.68)
+  rms(dz_2)^2 per unit base lr^2: measured 6865.9; MLP-only aligned closed form 2673.5 (ratio 2.57, implied K/K_mlp 1.60)
+  rms(dz_3)^2 per unit base lr^2: measured 15747; MLP-only aligned closed form 6015.4 (ratio 2.62, implied K/K_mlp 1.62)
+  logits F: measured 1.1016e+09; closed [MLP only] head 1.049e+08 + stream 3.902e+08 + 2 cross 9.902e+05 = 4.9605e+08 (log +0.798)
+  logits H: measured 41943; closed [MLP only] head 1599 + stream 1.459e+04 + 2 cross 2189 = 18379 (log +0.825)
+  head own F: measured 9.0246e+07 closed 1.0486e+08; H: measured 1124.1 closed 1598.6
+  aligned gain: head measured 187.6 closed nu sqrt(c) sum_v sigma_v / P = 171.7; stream groups measured 590, MLP groups measured 389.4 closed nu^2 K_mlp sigma0 sqrt(T)/P = 403.9
+  measured split F: head 9.025e+07 stream 1.01e+09 2cross 9.003e+05; H: head 1124 stream 3.686e+04 2cross 3959
+  curvature/Frobenius readout ratio of the joint stream step, Stream_H V / Stream_F: measured 1.840; closed (1-pi2) + (n+1) chi_H P_s = 1.932
+  stream F / (V sigma_U^2 n rms(dh)^2): h not stored; z3-based ratio 1.913
+== dense_w128_s4.npz: n 128 P 512 | batch kernels P_s 63.2 (roe 60.6) chi_H 1.557e-04 P_h 24.9 P_h^pi 34.9
+  w2 block 0 own step at z1: measured 2.832e+06 closed 3.478e+06 log -0.205
+  w2 block 1 own step at z2: measured 2.726e+06 closed 3.478e+06 log -0.244
+  w2 block 2 own step at z3: measured 2.409e+06 closed 3.478e+06 log -0.367
+  cosines at z3 (executed f / tangent t): w2-w2 0.694 / 0.756; w2-reader 0.499 / 0.533; reader-reader 0.385 / 0.400
+  rms(dz_1)^2 per unit base lr^2: measured 1892.8; MLP-only aligned closed form 817.7 (ratio 2.31, implied K/K_mlp 1.52)
+  rms(dz_2)^2 per unit base lr^2: measured 7635.6; MLP-only aligned closed form 3270.8 (ratio 2.33, implied K/K_mlp 1.53)
+  rms(dz_3)^2 per unit base lr^2: measured 17107; MLP-only aligned closed form 7359.3 (ratio 2.32, implied K/K_mlp 1.52)
+  logits F: measured 1.2306e+09; closed [MLP only] head 1.095e+08 + stream 4.784e+08 + 2 cross 1.096e+06 = 5.8901e+08 (log +0.737)
+  logits H: measured 60634; closed [MLP only] head 1700 + stream 2.049e+04 + 2 cross 2830 = 25019 (log +0.885)
+  head own F: measured 8.0946e+07 closed 1.0952e+08; H: measured 1092.4 closed 1699.7
+  aligned gain: head measured 185.1 closed nu sqrt(c) sum_v sigma_v / P = 171.3; stream groups measured 613.3, MLP groups measured 404.6 closed nu^2 K_mlp sigma0 sqrt(T)/P = 409.9
+  measured split F: head 8.095e+07 stream 1.141e+09 2cross 8.414e+06; H: head 1092 stream 5.451e+04 2cross 5036
+  curvature/Frobenius readout ratio of the joint stream step, Stream_H V / Stream_F: measured 2.409; closed (1-pi2) + (n+1) chi_H P_s = 2.209
+  stream F / (V sigma_U^2 n rms(dh)^2): h not stored; z3-based ratio 1.989
+== dense_w256_s1.npz: n 256 P 512 | batch kernels P_s 84.2 (roe 80.6) chi_H 1.220e-04 P_h 35.6 P_h^pi 47.1
+  w2 block 0 own step at z1: measured 1.661e+07 closed 1.939e+07 log -0.154
+  w2 block 1 own step at z2: measured 1.661e+07 closed 1.939e+07 log -0.155
+  w2 block 2 own step at z3: measured 1.551e+07 closed 1.939e+07 log -0.223
+  cosines at z3 (executed f / tangent t): w2-w2 0.784 / 0.837; w2-reader 0.538 / 0.565; reader-reader 0.418 / 0.429
+  rms(dz_1)^2 per unit base lr^2: measured 1360.4; MLP-only aligned closed form 614.32 (ratio 2.21, implied K/K_mlp 1.49)
+  rms(dz_2)^2 per unit base lr^2: measured 5134.4; MLP-only aligned closed form 2457.3 (ratio 2.09, implied K/K_mlp 1.45)
+  rms(dz_3)^2 per unit base lr^2: measured 12224; MLP-only aligned closed form 5528.9 (ratio 2.21, implied K/K_mlp 1.49)
+  logits F: measured 4.6531e+08; closed [MLP only] head 7.164e+07 + stream 1.779e+08 + 2 cross 7.947e+05 = 2.5029e+08 (log +0.620)
+  logits H: measured 30604; closed [MLP only] head 1138 + stream 1.214e+04 + 2 cross 2372 = 15650 (log +0.671)
+  head own F: measured 7.22e+07 closed 7.1643e+07; H: measured 805.3 closed 1138.2
+  aligned gain: head measured 183.3 closed nu sqrt(c) sum_v sigma_v / P = 172.8; stream groups measured 606.8, MLP groups measured 410.7 closed nu^2 K_mlp sigma0 sqrt(T)/P = 424.1
+  measured split F: head 7.22e+07 stream 3.916e+08 2cross 1.464e+06; H: head 805.3 stream 2.543e+04 2cross 4365
+  curvature/Frobenius readout ratio of the joint stream step, Stream_H V / Stream_F: measured 3.283; closed (1-pi2) + (n+1) chi_H P_s = 3.519
+  stream F / (V sigma_U^2 n rms(dh)^2): h not stored; z3-based ratio 1.911
+== dense_w256_s2.npz: n 256 P 512 | batch kernels P_s 84.9 (roe 79.8) chi_H 1.217e-04 P_h 36.6 P_h^pi 48.4
+  w2 block 0 own step at z1: measured 1.39e+07 closed 1.925e+07 log -0.325
+  w2 block 1 own step at z2: measured 1.527e+07 closed 1.925e+07 log -0.231
+  w2 block 2 own step at z3: measured 1.563e+07 closed 1.925e+07 log -0.208
+  cosines at z3 (executed f / tangent t): w2-w2 0.771 / 0.827; w2-reader 0.520 / 0.546; reader-reader 0.391 / 0.402
+  rms(dz_1)^2 per unit base lr^2: measured 1287.1; MLP-only aligned closed form 609.05 (ratio 2.11, implied K/K_mlp 1.45)
+  rms(dz_2)^2 per unit base lr^2: measured 4632.3; MLP-only aligned closed form 2436.2 (ratio 1.90, implied K/K_mlp 1.38)
+  rms(dz_3)^2 per unit base lr^2: measured 10369; MLP-only aligned closed form 5481.5 (ratio 1.89, implied K/K_mlp 1.38)
+  logits F: measured 3.8739e+08; closed [MLP only] head 7.006e+07 + stream 1.795e+08 + 2 cross 7.86e+05 = 2.5034e+08 (log +0.437)
+  logits H: measured 20956; closed [MLP only] head 1114 + stream 1.215e+04 + 2 cross 2594 = 15853 (log +0.279)
+  head own F: measured 6.5457e+07 closed 7.0058e+07; H: measured 796.46 closed 1113.9
+  aligned gain: head measured 182.3 closed nu sqrt(c) sum_v sigma_v / P = 173.9; stream groups measured 577.5, MLP groups measured 398.3 closed nu^2 K_mlp sigma0 sqrt(T)/P = 413.2
+  measured split F: head 6.546e+07 stream 3.199e+08 2cross 2.065e+06; H: head 796.5 stream 1.705e+04 2cross 3112
+  curvature/Frobenius readout ratio of the joint stream step, Stream_H V / Stream_F: measured 2.695; closed (1-pi2) + (n+1) chi_H P_s = 3.487
+  stream F / (V sigma_U^2 n rms(dh)^2): h not stored; z3-based ratio 1.840
+== dense_w256_s3.npz: n 256 P 512 | batch kernels P_s 77.4 (roe 75.0) chi_H 9.718e-05 P_h 26.3 P_h^pi 38.1
+  w2 block 0 own step at z1: measured 1.637e+07 closed 2.082e+07 log -0.241
+  w2 block 1 own step at z2: measured 1.461e+07 closed 2.082e+07 log -0.354
+  w2 block 2 own step at z3: measured 1.538e+07 closed 2.082e+07 log -0.303
+  cosines at z3 (executed f / tangent t): w2-w2 0.772 / 0.833; w2-reader 0.531 / 0.561; reader-reader 0.413 / 0.424
+  rms(dz_1)^2 per unit base lr^2: measured 1384.3; MLP-only aligned closed form 668.38 (ratio 2.07, implied K/K_mlp 1.44)
+  rms(dz_2)^2 per unit base lr^2: measured 4859.9; MLP-only aligned closed form 2673.5 (ratio 1.82, implied K/K_mlp 1.35)
+  rms(dz_3)^2 per unit base lr^2: measured 10866; MLP-only aligned closed form 6015.4 (ratio 1.81, implied K/K_mlp 1.34)
+  logits F: measured 4.1689e+08; closed [MLP only] head 9.229e+07 + stream 1.908e+08 + 2 cross 9.902e+05 = 2.8407e+08 (log +0.384)
+  logits H: measured 25476; closed [MLP only] head 1347 + stream 1.063e+04 + 2 cross 2189 = 14167 (log +0.587)
+  head own F: measured 7.0551e+07 closed 9.2294e+07; H: measured 777.3 closed 1346.9
+  aligned gain: head measured 177.7 closed nu sqrt(c) sum_v sigma_v / P = 171.7; stream groups measured 576.5, MLP groups measured 393 closed nu^2 K_mlp sigma0 sqrt(T)/P = 403.9
+  measured split F: head 7.055e+07 stream 3.455e+08 2cross 8.572e+05; H: head 777.3 stream 2.159e+04 2cross 3111
+  curvature/Frobenius readout ratio of the joint stream step, Stream_H V / Stream_F: measured 3.159; closed (1-pi2) + (n+1) chi_H P_s = 2.864
+  stream F / (V sigma_U^2 n rms(dh)^2): h not stored; z3-based ratio 1.896
+== dense_w64_s1.npz: n 64 P 512 | batch kernels P_s 84.2 (roe 80.6) chi_H 1.220e-04 P_h 35.6 P_h^pi 47.1
+  w2 block 0 own step at z1: measured 4.256e+05 closed 4.457e+05 log -0.046
+  w2 block 1 own step at z2: measured 3.903e+05 closed 4.457e+05 log -0.133
+  w2 block 2 own step at z3: measured 3.765e+05 closed 4.457e+05 log -0.169
+  cosines at z3 (executed f / tangent t): w2-w2 0.511 / 0.594; w2-reader 0.406 / 0.452; reader-reader 0.347 / 0.377
+  rms(dz_1)^2 per unit base lr^2: measured 2071.1; MLP-only aligned closed form 614.32 (ratio 3.37, implied K/K_mlp 1.84)
+  rms(dz_2)^2 per unit base lr^2: measured 6813.7; MLP-only aligned closed form 2457.3 (ratio 2.77, implied K/K_mlp 1.67)
+  rms(dz_3)^2 per unit base lr^2: measured 15364; MLP-only aligned closed form 5528.9 (ratio 2.78, implied K/K_mlp 1.67)
+  logits F: measured 1.9526e+09; closed [MLP only] head 1.096e+08 + stream 7.662e+08 + 2 cross 7.947e+05 = 8.7658e+08 (log +0.801)
+  logits H: measured 70875; closed [MLP only] head 1896 + stream 2.385e+04 + 2 cross 2372 = 28114 (log +0.925)
+  head own F: measured 9.6091e+07 closed 1.0958e+08; H: measured 1564 closed 1895.9
+  aligned gain: head measured 202.5 closed nu sqrt(c) sum_v sigma_v / P = 172.8; stream groups measured 633.7, MLP groups measured 427.6 closed nu^2 K_mlp sigma0 sqrt(T)/P = 424.1
+  measured split F: head 9.609e+07 stream 1.862e+09 2cross -5.254e+06; H: head 1564 stream 6.438e+04 2cross 4930
+  curvature/Frobenius readout ratio of the joint stream step, Stream_H V / Stream_F: measured 1.742; closed (1-pi2) + (n+1) chi_H P_s = 1.631
+  stream F / (V sigma_U^2 n rms(dh)^2): h not stored; z3-based ratio 1.807
+== dense_w64_s2.npz: n 64 P 512 | batch kernels P_s 84.9 (roe 79.8) chi_H 1.217e-04 P_h 36.6 P_h^pi 48.4
+  w2 block 0 own step at z1: measured 3.992e+05 closed 4.435e+05 log -0.105
+  w2 block 1 own step at z2: measured 3.516e+05 closed 4.435e+05 log -0.232
+  w2 block 2 own step at z3: measured 3.881e+05 closed 4.435e+05 log -0.133
+  cosines at z3 (executed f / tangent t): w2-w2 0.503 / 0.599; w2-reader 0.391 / 0.448; reader-reader 0.333 / 0.362
+  rms(dz_1)^2 per unit base lr^2: measured 1722.9; MLP-only aligned closed form 609.05 (ratio 2.83, implied K/K_mlp 1.68)
+  rms(dz_2)^2 per unit base lr^2: measured 6494.1; MLP-only aligned closed form 2436.2 (ratio 2.67, implied K/K_mlp 1.63)
+  rms(dz_3)^2 per unit base lr^2: measured 15402; MLP-only aligned closed form 5481.5 (ratio 2.81, implied K/K_mlp 1.68)
+  logits F: measured 2.0582e+09; closed [MLP only] head 1.08e+08 + stream 7.727e+08 + 2 cross 7.86e+05 = 8.8153e+08 (log +0.848)
+  logits H: measured 69916; closed [MLP only] head 1872 + stream 2.395e+04 + 2 cross 2594 = 28413 (log +0.900)
+  head own F: measured 9.554e+07 closed 1.0802e+08; H: measured 1601.6 closed 1871.8
+  aligned gain: head measured 203.5 closed nu sqrt(c) sum_v sigma_v / P = 173.9; stream groups measured 592.5, MLP groups measured 394.8 closed nu^2 K_mlp sigma0 sqrt(T)/P = 413.2
+  measured split F: head 9.554e+07 stream 1.965e+09 2cross -2.01e+06; H: head 1602 stream 6.308e+04 2cross 5230
+  curvature/Frobenius readout ratio of the joint stream step, Stream_H V / Stream_F: measured 1.617; closed (1-pi2) + (n+1) chi_H P_s = 1.623
+  stream F / (V sigma_U^2 n rms(dh)^2): h not stored; z3-based ratio 1.902
+== dense_w64_s3.npz: n 64 P 512 | batch kernels P_s 77.4 (roe 75.0) chi_H 9.718e-05 P_h 26.3 P_h^pi 38.1
+  w2 block 0 own step at z1: measured 4.497e+05 closed 4.68e+05 log -0.040
+  w2 block 1 own step at z2: measured 3.978e+05 closed 4.68e+05 log -0.162
+  w2 block 2 own step at z3: measured 4.368e+05 closed 4.68e+05 log -0.069
+  cosines at z3 (executed f / tangent t): w2-w2 0.548 / 0.628; w2-reader 0.434 / 0.477; reader-reader 0.353 / 0.385
+  rms(dz_1)^2 per unit base lr^2: measured 2017.9; MLP-only aligned closed form 668.38 (ratio 3.02, implied K/K_mlp 1.74)
+  rms(dz_2)^2 per unit base lr^2: measured 7171.9; MLP-only aligned closed form 2673.5 (ratio 2.68, implied K/K_mlp 1.64)
+  rms(dz_3)^2 per unit base lr^2: measured 16420; MLP-only aligned closed form 6015.4 (ratio 2.73, implied K/K_mlp 1.65)
+  logits F: measured 2.175e+09; closed [MLP only] head 1.3e+08 + stream 8.177e+08 + 2 cross 9.902e+05 = 9.487e+08 (log +0.830)
+  logits H: measured 66107; closed [MLP only] head 2102 + stream 2.308e+04 + 2 cross 2189 = 27369 (log +0.882)
+  head own F: measured 9.4933e+07 closed 1.2999e+08; H: measured 1521.8 closed 2102.1
+  aligned gain: head measured 198.7 closed nu sqrt(c) sum_v sigma_v / P = 171.7; stream groups measured 607.8, MLP groups measured 405.3 closed nu^2 K_mlp sigma0 sqrt(T)/P = 403.9
+  measured split F: head 9.493e+07 stream 2.082e+09 2cross -1.951e+06; H: head 1522 stream 6.11e+04 2cross 3480
+  curvature/Frobenius readout ratio of the joint stream step, Stream_H V / Stream_F: measured 1.478; closed (1-pi2) + (n+1) chi_H P_s = 1.466
+  stream F / (V sigma_U^2 n rms(dh)^2): h not stored; z3-based ratio 1.891
+== dense_w64_s4.npz: n 64 P 512 | batch kernels P_s 63.2 (roe 60.6) chi_H 1.557e-04 P_h 24.9 P_h^pi 34.9
+  w2 block 0 own step at z1: measured 4.315e+05 closed 5.297e+05 log -0.205
+  w2 block 1 own step at z2: measured 4.626e+05 closed 5.297e+05 log -0.136
+  w2 block 2 own step at z3: measured 4.148e+05 closed 5.297e+05 log -0.245
+  cosines at z3 (executed f / tangent t): w2-w2 0.561 / 0.656; w2-reader 0.436 / 0.494; reader-reader 0.381 / 0.414
+  rms(dz_1)^2 per unit base lr^2: measured 1827.3; MLP-only aligned closed form 817.7 (ratio 2.23, implied K/K_mlp 1.49)
+  rms(dz_2)^2 per unit base lr^2: measured 6845.1; MLP-only aligned closed form 3270.8 (ratio 2.09, implied K/K_mlp 1.45)
+  rms(dz_3)^2 per unit base lr^2: measured 14728; MLP-only aligned closed form 7359.3 (ratio 2.00, implied K/K_mlp 1.41)
+  logits F: measured 1.9355e+09; closed [MLP only] head 1.346e+08 + stream 9.939e+08 + 2 cross 1.096e+06 = 1.1296e+09 (log +0.539)
+  logits H: measured 59755; closed [MLP only] head 2202 + stream 3.074e+04 + 2 cross 2830 = 35776 (log +0.513)
+  head own F: measured 1.0477e+08 closed 1.3462e+08; H: measured 1631.2 closed 2202.3
+  aligned gain: head measured 198.2 closed nu sqrt(c) sum_v sigma_v / P = 171.3; stream groups measured 582.5, MLP groups measured 386.7 closed nu^2 K_mlp sigma0 sqrt(T)/P = 409.9
+  measured split F: head 1.048e+08 stream 1.833e+09 2cross -1.951e+06; H: head 1631 stream 5.401e+04 2cross 4115
+  curvature/Frobenius readout ratio of the joint stream step, Stream_H V / Stream_F: measured 1.484; closed (1-pi2) + (n+1) chi_H P_s = 1.605
+  stream F / (V sigma_U^2 n rms(dh)^2): h not stored; z3-based ratio 1.855

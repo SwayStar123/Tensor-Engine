@@ -1,0 +1,10 @@
+B=4, seeds [100, 101, 102, 103, 104, 105]:  P_eff = 1/mean(1/P_eff);  z = (law - model)/SE of the paired difference
+  wq  law  100.08 | block 0:  95.15 (z -1.8) | block 1:  96.91 (z -1.0) | block 2:  96.19 (z -1.1) | block 3: 102.00 (z +0.7)
+  wk  law   77.26 | block 0:  81.46 (z +0.9) | block 1:  83.64 (z +1.7) | block 2:  82.81 (z +2.3) | block 3:  83.62 (z +3.0)
+  wv  law   43.22 | block 0:  44.76 (z +0.6) | block 1:  47.91 (z +1.4) | block 2:  49.74 (z +2.1) | block 3:  51.66 (z +2.5)
+  wo  law    4.63 | block 0:   5.10 (z +1.2) | block 1:   4.35 (z -0.8) | block 2:   3.83 (z -2.1) | block 3:   3.87 (z -2.4)
+  w1  law   81.31 | block 0:  79.73 (z -0.8) | block 1:  82.03 (z +0.3) | block 2:  81.65 (z +0.1) | block 3:  82.71 (z +0.9)
+  w3  law   85.42 | block 0:  81.44 (z -2.0) | block 1:  81.02 (z -1.9) | block 2:  82.54 (z -2.4) | block 3:  84.62 (z -0.6)
+  w2  law   88.44 | block 0:  88.15 (z -0.2) | block 1:  89.08 (z +0.3) | block 2:  83.12 (z -2.1) | block 3:  88.99 (z +0.1)
+  wo one-head law 4.39  copy covariance 0.592
+  head (uniform rows) model 41.4   Gaussian-row reference law 68.29  white 119.98

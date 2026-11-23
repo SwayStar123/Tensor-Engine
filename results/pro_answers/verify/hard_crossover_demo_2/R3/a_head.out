@@ -1,0 +1,10 @@
+iid uniform rows         0.020263 +- 0.000022   P_eff   49.35
+iid target-weighted      0.013641 +- 0.000018   P_eff   73.31
+iid absent fraction      0.461790 +- 0.000296
+iid absent rows 1/P_eff  0.030497 +- 0.000028   P_eff   32.79
+iid present rows         0.011481 +- 0.000018   P_eff   87.10
+win uniform rows         0.021462 +- 0.000073   P_eff   46.59
+win target-weighted      0.013481 +- 0.000057   P_eff   74.18
+win absent fraction      0.525372 +- 0.001134
+win absent rows 1/P_eff  0.030518 +- 0.000094   P_eff   32.77
+win present rows         0.011437 +- 0.000050   P_eff   87.44

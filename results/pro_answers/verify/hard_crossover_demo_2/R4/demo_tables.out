@@ -1,0 +1,40 @@
+kernels: P_s roe 35.86 exact 38.90; chi_H 5.7326e-04; n2H = (1-pi2)/(P_s chi_H) = 48.3; X_F 0.3932 X_H 1.2177e-03; P_h 46.4 P_h^pi 68.7
+aligned amplitude K_mlp(4 blocks) = 3.553; joint stream fan h_J = (pi P_s / 2) sum kappa^2 (n/n_g) / K^2 = 3.17 (single group: 60)
+
+== K = 1.0 x K_mlp = 3.55, joint stream fan h_J = 3.2  (per position, per unit base lr^2; F summed over the V logits)
+  n  256: F head 5.795e+07 (0.13) stream 3.936e+08 (0.87) 2cross 1.35e+06 | H head 860.7 (0.016) stream 48352 (0.906) 2cross 4180 (0.078) | rms(dh_L)^2 23357 | stream aligned gain 137.3, one-step eta* = gain/J_H 2.572e-03 = 2^-8.60
+  n  512: F head 5.16e+07 (0.21) stream 1.966e+08 (0.79) 2cross 1.35e+06 | H head 733.8 (0.015) stream 44387 (0.900) 2cross 4180 (0.085) | rms(dh_L)^2 23215 | stream aligned gain 137.3, one-step eta* = gain/J_H 2.785e-03 = 2^-8.49 | slope/doubling F -0.430 H -0.058
+  n 1024: F head 4.842e+07 (0.33) stream 9.899e+07 (0.67) 2cross 1.35e+06 | H head 670.4 (0.014) stream 42422 (0.897) 2cross 4180 (0.088) | rms(dh_L)^2 23143 | stream aligned gain 137.3, one-step eta* = gain/J_H 2.905e-03 = 2^-8.43 | slope/doubling F -0.373 H -0.030
+  n 2048: F head 4.683e+07 (0.48) stream 5.04e+07 (0.51) 2cross 1.35e+06 | H head 638.7 (0.014) stream 41444 (0.896) 2cross 4180 (0.090) | rms(dh_L)^2 23108 | stream aligned gain 137.3, one-step eta* = gain/J_H 2.968e-03 = 2^-8.40 | slope/doubling F -0.297 H -0.016
+  secant 256->2048: F -0.367  H -0.034 per doubling (RMS); curvature second moment J_H^2: -0.069
+
+== K = 1.5 x K_mlp = 5.33, joint stream fan h_J = 3.2  (per position, per unit base lr^2; F summed over the V logits)
+  n  256: F head 5.795e+07 (0.06) stream 8.857e+08 (0.94) 2cross 2.02e+06 | H head 860.7 (0.007) stream 1.0879e+05 (0.938) 2cross 6269 (0.054) | rms(dh_L)^2 52554 | stream aligned gain 206, one-step eta* = gain/J_H 1.777e-03 = 2^-9.14
+  n  512: F head 5.16e+07 (0.10) stream 4.424e+08 (0.89) 2cross 2.02e+06 | H head 733.8 (0.007) stream 99871 (0.934) 2cross 6269 (0.059) | rms(dh_L)^2 52233 | stream aligned gain 206, one-step eta* = gain/J_H 1.927e-03 = 2^-9.02 | slope/doubling F -0.466 H -0.059
+  n 1024: F head 4.842e+07 (0.18) stream 2.227e+08 (0.82) 2cross 2.02e+06 | H head 670.4 (0.007) stream 95449 (0.932) 2cross 6269 (0.061) | rms(dh_L)^2 52073 | stream aligned gain 206, one-step eta* = gain/J_H 2.012e-03 = 2^-8.96 | slope/doubling F -0.430 H -0.031
+  n 2048: F head 4.683e+07 (0.29) stream 1.134e+08 (0.70) 2cross 2.02e+06 | H head 638.7 (0.006) stream 93249 (0.931) 2cross 6269 (0.063) | rms(dh_L)^2 51992 | stream aligned gain 206, one-step eta* = gain/J_H 2.057e-03 = 2^-8.93 | slope/doubling F -0.376 H -0.016
+  secant 256->2048: F -0.424  H -0.035 per doubling (RMS); curvature second moment J_H^2: -0.070
+
+== K = 1.5 x K_mlp = 5.33, joint stream fan h_J = 15.3  (per position, per unit base lr^2; F summed over the V logits)
+  n  256: F head 5.795e+07 (0.06) stream 9.268e+08 (0.94) 2cross 2.02e+06 | H head 860.7 (0.007) stream 1.0961e+05 (0.939) 2cross 6269 (0.054) | rms(dh_L)^2 55010 | stream aligned gain 206, one-step eta* = gain/J_H 1.765e-03 = 2^-9.15
+  n  512: F head 5.16e+07 (0.10) stream 4.527e+08 (0.89) 2cross 2.02e+06 | H head 733.8 (0.007) stream 1.0007e+05 (0.935) 2cross 6269 (0.059) | rms(dh_L)^2 53461 | stream aligned gain 206, one-step eta* = gain/J_H 1.924e-03 = 2^-9.02 | slope/doubling F -0.481 H -0.062
+  n 1024: F head 4.842e+07 (0.18) stream 2.253e+08 (0.82) 2cross 2.02e+06 | H head 670.4 (0.007) stream 95500 (0.932) 2cross 6269 (0.061) | rms(dh_L)^2 52687 | stream aligned gain 206, one-step eta* = gain/J_H 2.011e-03 = 2^-8.96 | slope/doubling F -0.438 H -0.032
+  n 2048: F head 4.683e+07 (0.29) stream 1.141e+08 (0.70) 2cross 2.02e+06 | H head 638.7 (0.006) stream 93261 (0.931) 2cross 6269 (0.063) | rms(dh_L)^2 52299 | stream aligned gain 206, one-step eta* = gain/J_H 2.056e-03 = 2^-8.93 | slope/doubling F -0.380 H -0.016
+  secant 256->2048: F -0.433  H -0.037 per doubling (RMS); curvature second moment J_H^2: -0.074
+
+== K = 1.85 x K_mlp = 6.57, joint stream fan h_J = 17.0  (per position, per unit base lr^2; F summed over the V logits)
+  n  256: F head 5.795e+07 (0.04) stream 1.419e+09 (0.96) 2cross 2.5e+06 | H head 860.7 (0.005) stream 1.6689e+05 (0.951) 2cross 7732 (0.044) | rms(dh_L)^2 84199 | stream aligned gain 254, one-step eta* = gain/J_H 1.448e-03 = 2^-9.43
+  n  512: F head 5.16e+07 (0.07) stream 6.907e+08 (0.93) 2cross 2.5e+06 | H head 733.8 (0.005) stream 1.5227e+05 (0.947) 2cross 7732 (0.048) | rms(dh_L)^2 81582 | stream aligned gain 254, one-step eta* = gain/J_H 1.581e-03 = 2^-9.31 | slope/doubling F -0.495 H -0.063
+  n 1024: F head 4.842e+07 (0.12) stream 3.432e+08 (0.87) 2cross 2.5e+06 | H head 670.4 (0.004) stream 1.4528e+05 (0.945) 2cross 7732 (0.050) | rms(dh_L)^2 80273 | stream aligned gain 254, one-step eta* = gain/J_H 1.653e-03 = 2^-9.24 | slope/doubling F -0.459 H -0.032
+  n 2048: F head 4.683e+07 (0.21) stream 1.736e+08 (0.78) 2cross 2.5e+06 | H head 638.7 (0.004) stream 1.4186e+05 (0.944) 2cross 7732 (0.051) | rms(dh_L)^2 79619 | stream aligned gain 254, one-step eta* = gain/J_H 1.691e-03 = 2^-9.21 | slope/doubling F -0.411 H -0.016
+  secant 256->2048: F -0.455  H -0.037 per doubling (RMS); curvature second moment J_H^2: -0.075
+
+== KDA gate at the demo shape: rho_R(l) = sigma0^2 rms(dz_l)^2 / lr^2, n_gate = (pi P_d / 2)(1 + rho_U + rho_R)
+  K = 1.0 K_mlp, block 0: rms(dz_l)^2 2, rho_R 0.0026; P_d 38.9: rho_U 0.51 n_gate 92; P_d 129.3: rho_U 0.33 n_gate 270
+  K = 1.0 K_mlp, block 1: rms(dz_l)^2 1444, rho_R 1.88; P_d 38.9: rho_U 0.51 n_gate 207; P_d 129.3: rho_U 0.33 n_gate 652
+  K = 1.0 K_mlp, block 2: rms(dz_l)^2 5770, rho_R 7.51; P_d 38.9: rho_U 0.51 n_gate 551; P_d 129.3: rho_U 0.33 n_gate 1796
+  K = 1.0 K_mlp, block 3: rms(dz_l)^2 12980, rho_R 16.9; P_d 38.9: rho_U 0.51 n_gate 1125; P_d 129.3: rho_U 0.33 n_gate 3702
+  K = 1.5 K_mlp, block 0: rms(dz_l)^2 2, rho_R 0.0026; P_d 38.9: rho_U 0.51 n_gate 92; P_d 129.3: rho_U 0.33 n_gate 270
+  K = 1.5 K_mlp, block 1: rms(dz_l)^2 3246.5, rho_R 4.23; P_d 38.9: rho_U 0.51 n_gate 350; P_d 129.3: rho_U 0.33 n_gate 1128
+  K = 1.5 K_mlp, block 2: rms(dz_l)^2 12980, rho_R 16.9; P_d 38.9: rho_U 0.51 n_gate 1125; P_d 129.3: rho_U 0.33 n_gate 3702
+  K = 1.5 K_mlp, block 3: rms(dz_l)^2 29203, rho_R 38; P_d 38.9: rho_U 0.51 n_gate 2415; P_d 129.3: rho_U 0.33 n_gate 7993

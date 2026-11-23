@@ -1,0 +1,6 @@
+Vout=16 adam n=64: measured opt +1.387±0.104 (min loss 0.1394)  row-NSR +0.702
+Vout=16 adam n=128: measured opt +1.108±0.087 (min loss 0.0937)  row-NSR +0.918
+Vout=16 adam n=256: measured opt +0.901±0.057 (min loss 0.0800)  row-NSR +0.988
+Vout=16 adam n=512: measured opt +0.717±0.046 (min loss 0.0728)  row-NSR +1.011
+Vout=16 adam drift measured: -0.279±0.027 -0.207±0.041 -0.184±0.039
+Vout=16 adam drift row-NSR : +0.217 +0.070 +0.023

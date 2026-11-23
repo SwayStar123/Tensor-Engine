@@ -1,0 +1,13 @@
+/bin/bash: line 137:   950 Killed                  python a_real.py 0
+table form, c = P p head           m= 1024: 1/P_eff 0.025276  P_eff   39.564  h   61.15   [23s]
+   head-block scalars: roe 0.027910 (P_eff 35.83);  C-S bound 1/P_eff >= 0.016401 (P_eff <= 60.97);  1/P_eff <= p_max = 0.04056 (P_eff >= 24.65)
+   top eigenvalues of Sig / trace: [0.44412156 0.3071691  0.06803781 0.05351791 0.04198746 0.01605922]
+   P -> inf limit: 1/P_eff 0.025661  P_eff 38.969;  roe b3c/b2c: P_eff 35.763
+table form, c = P p head           m= 2048: 1/P_eff 0.025282  P_eff   39.554  h   61.13   [22s]
+   head-block scalars: roe 0.027836 (P_eff 35.92);  C-S bound 1/P_eff >= 0.016375 (P_eff <= 61.07);  1/P_eff <= p_max = 0.04056 (P_eff >= 24.65)
+   top eigenvalues of Sig / trace: [0.44295605 0.30645816 0.06791323 0.05337634 0.04191837 0.01601822]
+   P -> inf limit: 1/P_eff 0.025665  P_eff 38.963;  roe b3c/b2c: P_eff 35.763
+table form, c = P p head           m= 4096: 1/P_eff 0.025287  P_eff   39.545  h   61.12   [32s]
+   head-block scalars: roe 0.027780 (P_eff 36.00);  C-S bound 1/P_eff >= 0.016355 (P_eff <= 61.14);  1/P_eff <= p_max = 0.04056 (P_eff >= 24.65)
+   top eigenvalues of Sig / trace: [0.44206968 0.30588947 0.06780933 0.05326864 0.04184253 0.01599402]
+   P -> inf limit: 1/P_eff 0.025667  P_eff 38.960;  roe b3c/b2c: P_eff 35.763

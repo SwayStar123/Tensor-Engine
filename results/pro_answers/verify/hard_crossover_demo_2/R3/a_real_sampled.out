@@ -1,0 +1,4 @@
+table form, sampled head counts #0 m= 2048: 1/P_eff 0.025111  P_eff   39.823  h   61.55   [24s]
+table form, sampled head counts #1 m= 2048: 1/P_eff 0.025485  P_eff   39.239  h   60.64   [50s]
+table form, sampled head counts #2 m= 2048: 1/P_eff 0.025335  P_eff   39.471  h   61.00   [73s]
+   mean 0.025310 +- 0.000108  P_eff 39.509

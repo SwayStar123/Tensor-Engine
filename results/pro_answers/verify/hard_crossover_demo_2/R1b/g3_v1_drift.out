@@ -1,0 +1,12 @@
+== G3 pair model A opt=sign T=128 P=64 tau=1.0 widths=[128, 256, 512] seeds=6 (7s)
+   log2 eta0*: -1.065 -0.802 -0.537
+   drift     : +0.262(0.012) +0.265(0.007)   secant +0.264(0.004)
+== G3 pair model A opt=adam T=128 P=64 tau=1.0 widths=[128, 256, 512] seeds=6 (10s)
+   log2 eta0*: -1.110 -0.856 -0.559
+   drift     : +0.254(0.008) +0.298(0.015)   secant +0.276(0.006)
+== G3 pair model B opt=sign T=128 P=64 tau=1.0 widths=[128, 256, 512] seeds=6 (7s)
+   log2 eta0*: +0.045 +0.413 +0.581
+   drift     : +0.368(0.011) +0.169(0.011)   secant +0.268(0.004)
+== G3 pair model B opt=adam T=128 P=64 tau=1.0 widths=[128, 256, 512] seeds=6 (9s)
+   log2 eta0*: -0.022 +0.373 +0.516
+   drift     : +0.395(0.018) +0.143(0.008)   secant +0.269(0.010)

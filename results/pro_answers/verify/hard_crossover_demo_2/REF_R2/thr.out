@@ -1,0 +1,8 @@
+white exact closed form (P0=1/pi2=129.3): h<=128.2: s>=0.071
+white exact closed form (P0=1/pi2=129.3): h<=71: s>=0.131
+white exact closed form (P0=1/pi2=129.3): h<=56.6: s>=0.156
+white exact closed form (P0=1/pi2=129.3): h<=51: s>=0.169
+white exact closed form (P0=1/pi2=129.3): h<=12: s>=0.403
+s=0.071: MC h = 120.5 (in-batch P0 differs from 1/pi2 at P=2048)
+s=0.156: MC h = 55.8 (in-batch P0 differs from 1/pi2 at P=2048)
+s=0.403: MC h = 11.8 (in-batch P0 differs from 1/pi2 at P=2048)
