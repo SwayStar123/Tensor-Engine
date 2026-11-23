@@ -905,22 +905,469 @@ theorem init_scales : E.StableInit p ↔ p.InitStable := by
     · exact hlim.mono fun _ hz => ((tendsto_order.1 hz).2 (m+1) (by linarith)).mono fun _ hn => hn.le
     · exact hlim.mono fun _ hz => ((tendsto_order.1 hz).1 (m/2) (half_lt_self hm)).mono fun _ hn => hn.le
 
+/-- The only nonconstant scalar inputs are the baseline logits and nonpositive width powers. -/
+private inductive TrainingScalar (B : ℕ) where
+  | baseline (a : Fin B)
+  | rate
+  | power (e : ℝ) (he : 0 ≤ e)
+
+private def TrainingScalar.value (η : ℝ) (n : ℕ) (b : Rows B) : TrainingScalar B → ℝ
+  | .baseline a => b a
+  | .rate => η
+  | .power e _ => (n : ℝ) ^ (-e)
+
+private def TrainingScalar.limit (η : ℝ) : TrainingScalar B → ℝ
+  | .baseline _ => 0
+  | .rate => η
+  | .power e _ => if e = 0 then 1 else 0
+
+/-- At zero baseline the scalar registers converge even along a varying rate sequence. -/
+private theorem trainingScalar_tendsto {η : ℕ → ℝ} {η₀ : ℝ} (hη : Tendsto η atTop (𝓝 η₀))
+    (q : TrainingScalar B) :
+    Tendsto (fun n => q.value (η n) n 0) atTop (𝓝 (q.limit η₀)) := by
+  cases q with
+  | baseline a => exact tendsto_const_nhds
+  | rate => exact hη
+  | power e he =>
+    by_cases hz : e = 0
+    · subst e
+      simpa [TrainingScalar.value, TrainingScalar.limit] using
+        (tendsto_const_nhds : Tendsto (fun _ : ℕ => (1 : ℝ)) atTop (𝓝 1))
+    · simpa only [TrainingScalar.value, TrainingScalar.limit, if_neg hz] using
+        (tendsto_rpow_neg_atTop (lt_of_le_of_ne he (Ne.symm hz))).comp tendsto_natCast_atTop_atTop
+
+/-- At readout exponent at least one the baseline itself is a bounded power times a row average. -/
+private def externalBaseline {n : ℕ} (z : Draw H d n) : Rows B :=
+  if p.outInit < 1 then logits E.φ E.data (initial p z) else 0
+
+private inductive TrainingTest (H B : ℕ) where
+  | readoutStep (a : Fin B)
+  | transport (a : Fin B)
+  | displacement (post : Bool) (l : Fin (H+1))
+  | gradient (l : Layer H)
+
+private def trainingTest (S : Schedule B) (t : ℕ) (q : TrainingTest H B) : Observable H d :=
+  fun n z =>
+    let W := E.weights p S t z
+    let W₀ := initial p z
+    let x := fun (a : Fin B) (i : Fin n) => E.φ (preact E.φ E.data W H a i)
+    let x₀ := fun (a : Fin B) (i : Fin n) => E.φ (preact E.φ E.data W₀ H a i)
+    let o := Fin.last (H+1)
+    match q with
+    | .readoutStep a => (∑ i, ((n : ℝ) ^ (p.a o + p.c o) *
+        (W (.output i) - W₀ (.output i))) * x a i) / n
+    | .transport a => (∑ i, Edge.noise z (.output i) *
+        ((n : ℝ) ^ p.r * (x a i - x₀ a i))) / n
+    | .displacement post l => E.movement p post false S t l n z
+    | .gradient l => E.gradSize p S t l n z
+
+/-- The finite logit difference is the sum of two normalized empirical pairings [eq:delflimit]. -/
+private theorem logit_change_eq (S : Schedule B) (t : ℕ) {n : ℕ} (hn : 0 < n)
+    (z : Draw H d n) (a : Fin B) :
+    E.f p S t z a - E.f p S 0 z a =
+      (n : ℝ) ^ (-p.radius (Fin.last (H+1))) * E.trainingTest p S t (.readoutStep a) n z +
+      (n : ℝ) ^ (1 - p.outInit - p.r) * E.trainingTest p S t (.transport a) n z := by
+  let o := Fin.last (H+1)
+  let W := E.weights p S t z
+  let W₀ := initial p z
+  let x := fun i => E.φ (preact E.φ E.data W H a i)
+  let x₀ := fun i => E.φ (preact E.φ E.data W₀ H a i)
+  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+  have hne : o.val ≠ 0 := Nat.succ_ne_zero H
+  have hstep : (n : ℝ) ^ (-p.radius o) * (n : ℝ) ^ (p.a o + p.c o) = n := by
+    rw [← Real.rpow_add hn', show -p.radius o + (p.a o + p.c o) = 1 by
+      rw [AbcdParam.radius, if_neg hne]
+      ring, Real.rpow_one]
+  have htrans : (n : ℝ) ^ (1 - p.outInit - p.r) * (n : ℝ) ^ p.r =
+      (n : ℝ) * (n : ℝ) ^ (-p.outInit) := by
+    calc
+      _ = (n : ℝ) ^ (1 + -p.outInit) := by
+        rw [← Real.rpow_add hn', show 1 - p.outInit - p.r + p.r = 1 + -p.outInit by ring]
+      _ = _ := by rw [Real.rpow_add hn', Real.rpow_one]
+  change logits E.φ E.data W a - logits E.φ E.data W₀ a = _
+  simp only [logits, Ops.linear_apply, mul_one]
+  change _ = (n : ℝ) ^ (-p.radius o) *
+      ((∑ i, ((n : ℝ) ^ (p.a o + p.c o) * (W (.output i) - W₀ (.output i))) * x i) / n) +
+    (n : ℝ) ^ (1 - p.outInit - p.r) *
+      ((∑ i, Edge.noise z (.output i) * ((n : ℝ) ^ p.r * (x i - x₀ i))) / n)
+  rw [← Finset.sum_sub_distrib]
+  simp only [← Finset.sum_div, Finset.mul_sum, ← Finset.sum_add_distrib]
+  apply Finset.sum_congr rfl
+  intro i _
+  have hinit : W₀ (.output i) = (n : ℝ) ^ (-p.outInit) * Edge.noise z (.output i) := rfl
+  have hs : (n : ℝ) ^ (-p.radius o) * (n : ℝ) ^ (p.a o + p.c o) / n = 1 := by
+    rw [hstep, div_self hn'.ne']
+  have ht : (n : ℝ) ^ (1 - p.outInit - p.r) * (n : ℝ) ^ p.r / n = (n : ℝ) ^ (-p.outInit) := by
+    rw [htrans, mul_div_cancel_left₀ _ hn'.ne']
+  calc
+    _ = 1 * ((W (.output i) - W₀ (.output i)) * x i) +
+        (n : ℝ) ^ (-p.outInit) * (Edge.noise z (.output i) * (x i - x₀ i)) := by
+          rw [hinit]
+          ring
+    _ = _ := by
+      conv_lhs => rw [← hs, ← ht]
+      ring
+
+private structure TrainingReadout (H d B : ℕ) where
+  J : ℕ
+  K : ℕ
+  P : PrimitiveProgram H (d+1) J
+  slot : Fin J → TrainingScalar B
+  coord : Fin (K+K)
+
+private def TrainingReadout.inputs (A : TrainingReadout H d B) (η : ℝ) (n : ℕ) (b : Rows B) :
+    Rows A.J := fun j => (A.slot j).value η n b
+
+private def TrainingReadout.center (A : TrainingReadout H d B) (η : ℝ) : Rows A.J :=
+  fun j => (A.slot j).limit η
+
+/-- Compile the normalized forward and transpose registers on the actual primitive draw [TP4b:2736–3126]. -/
+private theorem normalized_training_readout (hi : p.InitStable) (hg : p.InitFaithful)
+    (hb : p.TrainBounds) (S : Schedule B) (t : ℕ) (q : TrainingTest H B) :
+    ∃ A : TrainingReadout H d B, ∀ η n (z : Draw H d n) (b : Rows B), 0 < n →
+      (∀ u ≤ t, ∀ y, S.error u (b + y) = S.error u (E.externalBaseline p z + y)) →
+      A.P.avg (fun row => row A.coord) (A.inputs η n b) z =
+        E.trainingTest p { S with η := η } t q n z := by
+  -- Unroll history, storing n^outInit times the sensitivities and n^r times the hidden
+  -- displacements from initialization. Hidden updates have gain n^(r-radius) in the forward
+  -- difference and n^(-radius) in the transpose pass. The normalized readout step has gain n^(b-c).
+  -- Apply the activation divided difference v * ∫₀¹ φ'(h + uτv) dτ at u=n^(-r).
+  -- Broadcast the two output pairings with gains n^(-radius_out) and n^(1-outInit-r).
+  -- When outInit ≥ 1 also broadcast the initial pairing with gain n^(1-outInit).
+  -- A matrix gradient square is an outer average over both indices, including collisions.
+  sorry
+
+/-- A coordinate readout is dominated by the first empirical row moment of the completed program. -/
+private theorem trainingReadout_tight (A : TrainingReadout H d B)
+    (θ : (n : ℕ) → Draw H d n → Rows A.J)
+    (hθ : Programs.Tight (primitiveLaw H (d+1)) (fun n z => ‖θ n z‖)) :
+    BoundedScale (fun n z => A.P.avg (fun row => row A.coord) (θ n z) z) := by
+  let μ := primitiveLaw H (d+1)
+  let ν := fun n => (μ n).prod (Programs.matsLaw ((d+1)+1) n)
+  choose W hW hmatch using fun n => lift_gaussian_vector_inputs (MeasurePreserving.id (μ n))
+  have mass (n : ℕ) (s : Set (Draw H d n)) : ν n (Prod.fst ⁻¹' s) = μ n s := by
+    change ((μ n).prod _) (Prod.fst ⁻¹' s) = μ n s
+    rw [← Set.prod_univ, Measure.prod_prod, measure_univ, mul_one]
+  have ht : Programs.Tight ν (fun n z => ‖θ n z.1‖) := by
+    intro δ hδ
+    obtain ⟨C,hC⟩ := hθ δ hδ
+    exact ⟨C, hC.mono fun n hn => (mass n {w | C < ‖θ n w‖}).le.trans hn⟩
+  have hm := nexort_tight_moments A.P.encoded hW ht A.K 1
+  have ha : Programs.Tight ν (fun n z => |A.P.avg (fun row => row A.coord) (θ n z.1) z.1|) := by
+    apply Programs.Tight.mono _ hm
+    filter_upwards with n z
+    rw [← avg_of_completion A.P (hmatch n z) (fun row => row A.coord) (θ n z.1)]
+    let R := A.P.encoded.rows A.K (θ n z.1) n (W n z)
+    change |(∑ i, R i A.coord) / (n : ℝ)| ≤ _
+    rw [abs_div, abs_of_nonneg (Nat.cast_nonneg n)]
+    apply div_le_div_of_nonneg_right _ (Nat.cast_nonneg n)
+    calc
+      |∑ i, R i A.coord| ≤ ∑ i, |R i A.coord| := Finset.abs_sum_le_sum_abs _ _
+      _ ≤ ∑ i, (1 + ‖R i‖) ^ 1 := Finset.sum_le_sum fun i _ => by
+        rw [pow_one, ← Real.norm_eq_abs]
+        linarith [norm_le_pi_norm (R i) A.coord]
+  intro δ hδ
+  obtain ⟨C,hC⟩ := ha δ hδ
+  exact ⟨C, hC.mono fun n hn =>
+    (mass n {w | C < |A.P.avg (fun row => row A.coord) (θ n w) w|}).symm.le.trans hn⟩
+
+/-- The external baseline is tight even at neural tangent initialization. -/
+private theorem trainingTest_tight (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (S : Schedule B) (t : ℕ) (q : TrainingTest H B) : BoundedScale (E.trainingTest p S t q) := by
+  obtain ⟨A,hA⟩ := E.normalized_training_readout p hi hg hb S t q
+  let θ := fun n (z : Draw H d n) => A.inputs S.η n (E.externalBaseline p z)
+  have hbase := ((E.init_scales p).mpr hi).1
+  have hθ : Programs.Tight (primitiveLaw H (d+1)) (fun n z => ‖θ n z‖) := by
+    apply Programs.Tight.mono _ ((Programs.tight_const (|S.η| + 1)).add hbase)
+    filter_upwards [eventually_ge_atTop (1 : ℕ)] with n hn z
+    rw [abs_of_nonneg (norm_nonneg _)]
+    apply (pi_norm_le_iff_of_nonneg (by positivity)).2
+    intro j
+    change ‖(A.slot j).value S.η n (E.externalBaseline p z)‖ ≤ _
+    cases A.slot j with
+    | baseline a =>
+      by_cases ho : p.outInit < 1
+      · simp only [TrainingScalar.value, externalBaseline, if_pos ho]
+        linarith [norm_le_pi_norm (logits E.φ E.data (initial p z)) a, abs_nonneg S.η]
+      · simp only [TrainingScalar.value, externalBaseline, if_neg ho, Pi.zero_apply, norm_zero]
+        positivity
+    | rate =>
+      simp only [TrainingScalar.value, Real.norm_eq_abs]
+      linarith [norm_nonneg (logits E.φ E.data (initial p z))]
+    | power e he =>
+      rw [TrainingScalar.value, Real.norm_eq_abs, abs_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg n) _)]
+      have h := Real.rpow_le_one_of_one_le_of_nonpos (by exact_mod_cast hn : 1 ≤ (n : ℝ)) (neg_nonpos.mpr he)
+      linarith [abs_nonneg S.η, norm_nonneg (logits E.φ E.data (initial p z))]
+  apply Programs.Tight.mono _ (trainingReadout_tight A θ hθ)
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn z
+  exact (congrArg abs (hA S.η n z (E.externalBaseline p z) hn (fun _ _ _ => rfl))).symm.le
+
+/-- With a convergent deterministic scalar input the physical-width readout has its ket limit. -/
+private theorem trainingReadout_ae (A : TrainingReadout H d B) {c : ℕ → Rows A.J} {c₀ : Rows A.J}
+    (hc : Tendsto c atTop (𝓝 c₀)) :
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => A.P.avg (fun row => row A.coord) (c n) (z n))
+      atTop (𝓝 (A.P.encoded.ketAvg (fun row => row A.coord) c₀)) := by
+  obtain ⟨L,k,h⟩ := Blocks.PLx.coord A.coord
+  have hZ := fun n => measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n
+  exact (nexort_ae A.P A.K hZ (θ := fun n _ => c n) (ae_of_all _ fun _ => hc)).mono
+    fun _ hz => hz _ L k h
+
+/-- Vanishing prefix scales freeze features and their data-by-data Gram matrices [eq:Zzt]. -/
+theorem fixes_before_active (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (l : Fin (H+1)) (hr : ∀ j : Fin (H+1), j ≤ l → 0 < p.radius j.castSucc) :
+    ∀ post kernel, E.Fixes p post kernel l := by
+  sorry
+
 /-- Normalized forward increments give bounded features and logits [eq:Zdelh, eq:delflimit]. -/
 theorem bounded_forward_training (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) :
     E.StableTraining p := by
-  sorry
+  intro S t
+  constructor
+  · have hcoord (a : Fin B) : BoundedScale (fun _ z => E.f p S t z a - E.f p S 0 z a) := by
+      have h₁ := E.trainingTest_tight p hi hg hb S t (.readoutStep a)
+      have h₂ := E.trainingTest_tight p hi hg hb S t (.transport a)
+      apply Programs.Tight.mono _ (Programs.Tight.add h₁ h₂)
+      filter_upwards [eventually_ge_atTop (1 : ℕ)] with n hn z
+      have hn' : (1 : ℝ) ≤ n := by exact_mod_cast hn
+      have hpow (e : ℝ) (he : e ≤ 0) (v : ℝ) : |(n : ℝ) ^ e * v| ≤ |v| := by
+        rw [abs_mul, abs_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg n) _)]
+        exact mul_le_of_le_one_left (abs_nonneg v) (Real.rpow_le_one_of_one_le_of_nonpos hn' he)
+      rw [E.logit_change_eq p S t hn z a]
+      exact (abs_add_le _ _).trans (add_le_add (hpow _ (neg_nonpos.mpr (hb.1 _)) _)
+        (hpow _ (by linarith [hb.2.1]) _))
+    apply Programs.Tight.mono _ (Programs.Tight.sum Finset.univ (fun a _ => hcoord a))
+    filter_upwards with n z
+    rw [abs_of_nonneg (norm_nonneg _)]
+    apply (pi_norm_le_iff_of_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _)).2
+    intro a
+    change ‖E.f p S t z a - E.f p S 0 z a‖ ≤ _
+    rw [Real.norm_eq_abs]
+    exact Finset.single_le_sum (f := fun b => |E.f p S t z b - E.f p S 0 z b|)
+      (fun _ _ => abs_nonneg _) (Finset.mem_univ a)
+  · intro post l
+    by_cases ho : p.outInit < 1
+    · have hr : 0 < p.r := by linarith [hb.2.1]
+      have hprefix (j : Fin (H+1)) (_ : j ≤ l) : 0 < p.radius j.castSucc :=
+        hr.trans_le (Finset.inf'_le (fun i : Fin (H+1) => p.radius i.castSucc) (Finset.mem_univ j))
+      have h : ∀ᵐ z ∂widthLaw H d,
+          Tendsto (fun n => E.movement p post false S t l n (z n)) atTop (𝓝 0) :=
+        E.fixes_before_active p hi hg hb l hprefix post false S t
+      exact ⟨1, zero_lt_one, h.mono fun _ hz =>
+        ((tendsto_order.1 hz).2 1 zero_lt_one).mono fun _ hn => hn.le⟩
+    · obtain ⟨A,hA⟩ := E.normalized_training_readout p hi hg hb S t (.displacement post l)
+      have hc : Tendsto (fun n => A.inputs S.η n 0) atTop (𝓝 (A.center S.η)) :=
+        tendsto_pi_nhds.2 fun j => trainingScalar_tendsto tendsto_const_nhds (A.slot j)
+      let m := A.P.encoded.ketAvg (fun row => row A.coord) (A.center S.η)
+      refine ⟨|m|+1, by positivity, ?_⟩
+      filter_upwards [trainingReadout_ae A hc] with z hz
+      have hu := (tendsto_order.1 hz).2 (|m|+1) (show m < |m|+1 by linarith [le_abs_self m])
+      filter_upwards [eventually_gt_atTop (0 : ℕ), hu] with n hn hupper
+      have he := hA S.η n (z n) 0 hn (fun _ _ _ => by rw [externalBaseline, if_neg ho])
+      exact he.symm.le.trans hupper.le
 
 /-- Reverse-mode scaling bounds every gradient presented to Q [eqn:dx, eq:ZhatW]. -/
 theorem bounded_optimizer_inputs (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (S : Schedule B) (s : ℕ) (l : Layer H) : BoundedScale (E.gradSize p S s l) := by
+  exact E.trainingTest_tight p hi hg hb S s (.gradient l)
+
+/-- The uniform local P73 estimate makes the ket continuous in the learning rate. -/
+private theorem trainingKet_continuous (A : TrainingReadout H d B) :
+    Continuous (fun η => A.P.encoded.ketAvg (fun row => row A.coord) (A.center η)) := by
+  let P := A.P.encoded
+  let f := fun row : Rows (A.K+A.K) => row A.coord
+  obtain ⟨L,k,hf⟩ := Blocks.PLx.coord A.coord
+  have hcenter : Continuous A.center := by
+    apply continuous_pi
+    intro j
+    change Continuous (fun η => (A.slot j).limit η)
+    cases A.slot j with
+    | baseline a => exact continuous_const
+    | rate => exact continuous_id
+    | power e he => exact continuous_const
+  suffices hk : Continuous (fun c => P.ketAvg f c) by exact hk.comp hcenter
+  apply Metric.continuous_iff.2
+  intro c ε hε
+  obtain ⟨δ,hδ,hbad⟩ := local_avg_invSq P hf c (ε/2) (half_pos hε)
+  refine ⟨δ,hδ,?_⟩
+  intro c' hc'
+  let M := (H+1)+(d+1)
+  let μ := Measure.infinitePi (fun n => Programs.matsLaw M n)
+  have hW (n : ℕ) := measurePreserving_eval_infinitePi (Programs.matsLaw M) n
+  let bad := fun n => {W : Programs.Idx M n → ℝ | ∃ u : Rows A.J, ‖u-c‖ < δ ∧
+    ε/2 ≤ |P.avg f u n W - P.ketAvg f c|}
+  have htail := ProgramsAS.ae_eventually_of_summable (A := bad)
+    (Rate.invSq_summable (fun _ => prob_le_one) hbad) μ (fun n z => z n)
+    (fun n => (hW n).measurable) (fun n => (hW n).map_eq)
+  have hlim := avg_ae_of_ae_scalars P hf hW (θ := fun _ _ => c')
+    (ae_of_all μ fun _ => tendsto_const_nhds)
+  obtain ⟨z,hz,hz'⟩ := (htail.and hlim).exists
+  have hbound : ∀ᶠ n in atTop, |P.avg f c' n (z n) - P.ketAvg f c| ≤ ε/2 := by
+    filter_upwards [hz] with n hn
+    exact (lt_of_not_ge fun h => hn ⟨c', by simpa only [dist_eq_norm] using hc', h⟩).le
+  rw [Real.dist_eq]
+  exact (le_of_tendsto (hz'.sub_const (P.ketAvg f c)).abs hbound).trans_lt (half_lt_self hε)
+
+private def slopeEnergy (a : Fin B) (k : ℕ) : ℝ :=
+  ∫ y, deriv E.φ (E.initDeviation a k * y) ^ 2 ∂gaussianReal 0 1
+
+/-- A ReLU asymptote rules out constant activation, so each positive-variance Gaussian sees a slope. -/
+private theorem slopeEnergy_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (k : ℕ) :
+    0 < E.slopeEnergy a k := by
+  have hder : ∃ x, deriv E.φ x ≠ 0 := by
+    by_contra! hz
+    obtain ⟨δ,hδ,h⟩ := E.activation.asymptote
+    obtain ⟨b,hb,hb'⟩ := h (1/4) (by norm_num)
+    have h₀ := hb' (b/2) (half_pos hb) (half_lt_self hb) 0
+    have h₁ := hb' (b/2) (half_pos hb) (half_lt_self hb) 1
+    rw [is_const_of_deriv_eq_zero E.activation.diff hz (1 / (b/2)) (0 / (b/2))] at h₁
+    simp only [max_self, Real.zero_rpow hδ.ne'] at h₀
+    simp only [max_eq_left zero_le_one, Real.one_rpow] at h₁
+    linarith [(abs_lt.mp h₀).2, (abs_lt.mp h₁).1]
+  obtain ⟨x,hx⟩ := hder
+  have hs := E.initDeviation_pos a ha k
+  have hpl : Soundness.PL1 (deriv E.φ) := by
+    obtain ⟨L,r,h⟩ := E.activation.derivative
+    exact ⟨L,r,fun u v => by simpa [Pi.norm_def, Real.norm_eq_abs] using h (fun _ => u) (fun _ => v)⟩
+  apply gaussian_sq_pos (y := x / E.initDeviation a k)
+    (hpl.continuous.comp (continuous_const.mul continuous_id))
+    ((hpl.sq.memLp_scale _ 1).integrable one_le_two)
+  have harg : E.initDeviation a k * (x / E.initDeviation a k) = x := by
+    field_simp [hs.ne'] <;> ring
+  simpa only [harg] using hx
+
+/-- The frozen reverse pass has one independent squared slope factor per remaining hidden layer. -/
+private theorem initial_sensitivity_moment (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k ≤ H) :
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n =>
+      (∑ i, ((n : ℝ) ^ p.outInit * sensitivity E.φ E.data (initial p (z n)) k a i) ^ 2) / n)
+      atTop (𝓝 (∏ j ∈ Finset.Icc k H, E.slopeEnergy a j)) := by
+  -- Start the normalized reverse pass at the independent standard Gaussian readout. At init the
+  -- BP-like Gaussian recursion (zero transpose corrections) makes each upstream ket independent
+  -- of its same-layer preactivation. Multiplication by φ' multiplies its second moment by the
+  -- displayed Gaussian integral. Apply the squared-row test to the shared forward/transpose program.
   sorry
+
+/-- At rate zero every entry of the executed history stays at its Gaussian initialization. -/
+private theorem zero_probe_weights (a : Fin B) (t : ℕ) {n : ℕ} (z : Draw H d n) :
+    E.weights p (singleProbe a 0) t z = initial p z := by
+  induction t with
+  | zero => rfl
+  | succ t ih =>
+    simpa only [weights, trained, history, Fin.snoc_last, routine, singleProbe, sub_zero,
+      one_mul, zero_mul, zero_div] using ih
+
+/-- Squaring an outer product separates its two empirical second moments, including the diagonal. -/
+private theorem meanSq_outer {m n : ℕ} (u : Fin m → ℝ) (v : Fin n → ℝ) :
+    (∑ i, ∑ j, (u i * v j) ^ 2) / ((m : ℝ) * n) =
+      ((∑ i, u i ^ 2) / m) * ((∑ j, v j ^ 2) / n) := by
+  rw [div_mul_div_comm]
+  simp_rw [mul_pow, ← Finset.mul_sum, ← Finset.sum_mul]
+
+/-- At zero rate the masked tensor energy is strictly positive in the width limit. -/
+private theorem zero_probe_energy (hi : p.InitStable) (hg : p.InitFaithful)
+    (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (s : ℕ) (l : Layer H) :
+    ∃ m : ℝ, 0 < m ∧ ∀ᵐ z ∂widthLaw H d,
+      Tendsto (fun n => E.gradSize p (singleProbe a 0) s l n (z n)) atTop (𝓝 m) := by
+  let U (k n : ℕ) (z : Draw H d n) (i : Fin n) :=
+    (n : ℝ) ^ p.outInit * sensitivity E.φ E.data (initial p z) k a i
+  let X (k n : ℕ) (z : Draw H d n) (i : Fin n) := E.φ (preact E.φ E.data (initial p z) k a i)
+  let back (k : ℕ) := ∏ j ∈ Finset.Icc k H, E.slopeEnergy a j
+  have hback (k : ℕ) : 0 < back k := Finset.prod_pos fun j _ => E.slopeEnergy_pos a ha j
+  have hX (k : ℕ) (hk : k ≤ H) : ∀ᵐ z ∂widthLaw H d,
+      Tendsto (fun n => (∑ i, X k n (z n) i ^ 2) / n) atTop (𝓝 (E.initDeviation a (k+1) ^ 2)) := by
+    have h := E.init_column_cvI p hi.1 a k hk (F := fun x => E.φ x ^ 2)
+      (by simpa only [pow_two] using E.activation.pl.mul E.activation.pl)
+    have he := ProgramsAS.ae_tendsto_of_summable h (widthLaw H d) (fun n z => z n)
+      (fun n => (measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n).measurable)
+      (fun n => (measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n).map_eq)
+    have hσ : E.initDeviation a (k+1) ^ 2 =
+        ∫ y, E.φ (E.initDeviation a k * y) ^ 2 ∂gaussianReal 0 1 :=
+      Real.sq_sqrt (integral_nonneg fun _ => sq_nonneg _)
+    rw [hσ]
+    exact he
+  let G {n : ℕ} (z : Draw H d n) := optimizerInput p E.φ E.data (E.routine (singleProbe a 0))
+    s (initial p z)
+  have hG {n : ℕ} (z : Draw H d n) (e : Edge H d n) : G z e =
+      -((n : ℝ) ^ (p.d e.layer - p.a e.layer) * jacobian E.φ E.data (initial p z) a e) := by
+    simp [G, optimizerInput, routine, singleProbe, ite_mul]
+  have hsize {n : ℕ} (z : Draw H d n) :
+      E.gradSize p (singleProbe a 0) s l n z = layerMeanSq (G z) l := by
+    simp only [gradSize, E.zero_probe_weights p, G]
+  have hhidden (j : Fin (H+1)) : p.d j.castSucc - p.a j.castSucc = p.outInit := by
+    rw [hg.1 j]
+    ring
+  by_cases h₀ : l.val = 0
+  · let v := (∑ j, E.data a j ^ 2) / (d : ℝ)
+    obtain ⟨j,hj⟩ := ha
+    have hv : 0 < v := div_pos ((sq_pos_of_ne_zero hj).trans_le
+      (Finset.single_le_sum (fun i _ => sq_nonneg (E.data a i)) (Finset.mem_univ j)))
+      (by exact_mod_cast j.pos)
+    refine ⟨back 0 * v, mul_pos (hback 0) hv, ?_⟩
+    filter_upwards [E.initial_sensitivity_moment p hi a 0 (Nat.zero_le H)] with z hz
+    refine (hz.mul_const v).congr' (Eventually.of_forall fun n => ?_)
+    rw [hsize]
+    have hi₀ : p.d 0 - p.a 0 = p.outInit := hhidden 0
+    have he (i : Fin n) (j : Fin d) : (G (z n) (.input i j)) ^ 2 =
+        (U 0 n (z n) i * E.data a j) ^ 2 := by
+      simp only [hG, Edge.layer, hi₀, jacobian, neg_sq, U, mul_assoc]
+    simp only [layerMeanSq, layerSum, dif_pos h₀, he, Finset.sum_const, Finset.card_univ,
+      Fintype.card_fin, nsmul_eq_mul, mul_one, meanSq_outer, U, v]
+  · by_cases hmid : l.val ≤ H
+    · let k : Fin H := ⟨l.val-1, by omega⟩
+      refine ⟨back (k.val+1) * E.initDeviation a (k.val+1) ^ 2,
+        mul_pos (hback _) (sq_pos_of_pos (E.initDeviation_pos a ha _)), ?_⟩
+      filter_upwards [E.initial_sensitivity_moment p hi a (k.val+1) (Nat.succ_le_of_lt k.isLt),
+        hX k.val (Nat.le_of_lt k.isLt)] with z hu hx
+      refine (hu.mul hx).congr' (Eventually.of_forall fun n => ?_)
+      rw [hsize]
+      have he (i j : Fin n) : (G (z n) (.middle k i j)) ^ 2 =
+          (U (k.val+1) n (z n) i * X k.val n (z n) j) ^ 2 := by
+        simp only [hG, Edge.layer, hhidden k.succ, jacobian, neg_sq, U, X, mul_assoc]
+      simp only [layerMeanSq, layerSum, dif_neg h₀, dif_pos hmid, he, Finset.sum_const,
+        Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one, meanSq_outer, U]
+    · refine ⟨E.initDeviation a (H+1) ^ 2, sq_pos_of_pos (E.initDeviation_pos a ha _), ?_⟩
+      filter_upwards [hX H le_rfl] with z hx
+      refine hx.congr' (Eventually.of_forall fun n => ?_)
+      rw [hsize]
+      have he (i : Fin n) : (G (z n) (.output i)) ^ 2 = X H n (z n) i ^ 2 := by
+        simp only [hG, Edge.layer, hg.2, sub_self, Real.rpow_zero, one_mul, neg_sq, jacobian, X]
+      simp only [layerMeanSq, layerSum, dif_neg h₀, dif_neg hmid, he, Finset.sum_const,
+        Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
+
+/-- Each masked energy has a continuous ket with its frozen positive value at rate zero. -/
+private theorem masked_energy_near_zero (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (s : ℕ) (l : Layer H) :
+    ∀ᶠ η in 𝓝 (0 : ℝ), Lower (E.gradSize p (singleProbe a η) s l) := by
+  obtain ⟨A,hA⟩ := E.normalized_training_readout p hi hg hb (singleProbe a 0) s (.gradient l)
+  let v := fun η => A.P.encoded.ketAvg (fun row => row A.coord) (A.center η)
+  have hlim (η : ℝ) : ∀ᵐ z ∂widthLaw H d,
+      Tendsto (fun n => E.gradSize p (singleProbe a η) s l n (z n)) atTop (𝓝 (v η)) := by
+    have hc : Tendsto (fun n => A.inputs η n 0) atTop (𝓝 (A.center η)) :=
+      tendsto_pi_nhds.2 fun j => trainingScalar_tendsto tendsto_const_nhds (A.slot j)
+    filter_upwards [trainingReadout_ae A hc] with z hz
+    exact hz.congr' ((eventually_gt_atTop (0 : ℕ)).mono fun n hn =>
+      hA η n (z n) 0 hn (fun _ _ _ => rfl))
+  obtain ⟨m,hm,h₀⟩ := E.zero_probe_energy p hi hg a ha s l
+  obtain ⟨z,hz,hz'⟩ := ((hlim 0).and h₀).exists
+  have hv : 0 < v 0 := (tendsto_nhds_unique hz hz').symm ▸ hm
+  have hcont : ContinuousAt v 0 := (trainingKet_continuous A).continuousAt
+  filter_upwards [hcont (Ioi_mem_nhds hv)] with η hη
+  refine ⟨v η / 2, half_pos hη, (hlim η).mono fun _ h => ?_⟩
+  exact ((tendsto_order.1 h).1 _ (half_lt_self hη)).mono fun _ h' => h'.le
 
 /-- A single masked-example routine excites every layer through a given finite horizon [eqn:faithful_init]. -/
 theorem attainable_optimizer_inputs (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (t : ℕ) (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) :
     ∃ ε : ℝ, 0 < ε ∧ ∀ η : ℝ, 0 < η → η < ε →
       ∀ s ≤ t, ∀ l, Lower (E.gradSize p (singleProbe a η) s l) := by
-  sorry
+  have hall : ∀ᶠ η in 𝓝 (0 : ℝ), ∀ s : Fin (t+1), ∀ l : Layer H,
+      Lower (E.gradSize p (singleProbe a η) s.val l) :=
+    Filter.eventually_all.2 fun s => Filter.eventually_all.2 fun l =>
+      E.masked_energy_near_zero p hi hg hb a ha s.val l
+  obtain ⟨ε,hε,hball⟩ := Metric.mem_nhds_iff.mp hall
+  refine ⟨ε,hε,fun η hη hηε s hs l => ?_⟩
+  have hmem : η ∈ Metric.ball (0 : ℝ) ε := by
+    simpa only [Metric.mem_ball, Real.dist_eq, sub_zero, abs_of_pos hη] using hηε
+  exact hball hmem (⟨s, Nat.lt_succ_of_le hs⟩ : Fin (t+1)) l
 
 /-- The initial optimizer input is a measurable function of the draw. -/
 private theorem measurable_gradSize_zero (S : Schedule B) (l : Layer H) (n : ℕ) :
@@ -1195,12 +1642,6 @@ theorem stable_faithful :
 /-- The readout and transported feature terms are the two possible active terms [thm:nontrivial]. -/
 theorem nontrivial_iff (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) :
     E.Nontrivial p ↔ p.ActiveOutput := by
-  sorry
-
-/-- Vanishing prefix scales freeze features and their data-by-data Gram matrices [eq:Zzt]. -/
-theorem fixes_before_active (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
-    (l : Fin (H+1)) (hr : ∀ j : Fin (H+1), j ≤ l → 0 < p.radius j.castSucc) :
-    ∀ post kernel, E.Fixes p post kernel l := by
   sorry
 
 /-- A one-example first step has arbitrarily large limiting energy after the first active layer [TP4b:3165–3231]. -/
