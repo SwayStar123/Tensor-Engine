@@ -3,7 +3,6 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.TP4bMu
-import TensorEngine.Proofs.TP4bLimits.Mu.Innovation
 
 namespace TensorEngine
 
@@ -11,11 +10,8 @@ namespace TensorEngine
 #print axioms shallow_mu_recursion_identity_holds
 #print axioms mlp_mu_limit_identity_holds
 #print axioms mlp_test_predictions_identity_holds
-#print axioms prediction_trajectory_ae_identity_holds
 #print axioms architecture_mu_limit_identity_holds
 #print axioms primitive_architecture_mu_limit_identity_holds
-#print axioms random_scalar_mu_limit_identity_holds
-#print axioms random_scalar_mu_limit_in_probability_identity_holds
 #print axioms shipped_adam_mu_limit_identity_holds
 #print axioms history_mu_limit_identity_holds
 #print axioms history_mu_limit_complete_identity_holds
@@ -23,8 +19,11 @@ namespace TensorEngine
 #print axioms adam_eps0_two_step_counterexample_identity_holds
 #print axioms relu_positive_product_counterexample_identity_holds
 #print axioms scalar_readout_gradient_identity_holds
-#print axioms Programs.Mu.nondegenerate_history_mu_limit
 #print axioms Programs.Mu.shallow_stationary_step
-#print axioms Programs.Mu.squared_shallow_firstGradient
+#print axioms Programs.Mu.shallow_firstGradient
+#print axioms Programs.Mu.EpsZeroFrontier.softplus_firstGradient
+#print axioms Programs.Mu.adam_run_matches
+#print axioms Programs.Mu.linear_adam_history
+#print axioms Programs.Mu.paper_adam_regular
 
 end TensorEngine

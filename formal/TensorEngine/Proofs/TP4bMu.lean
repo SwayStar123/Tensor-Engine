@@ -6,8 +6,8 @@ namespace TensorEngine
 universe w
 
 theorem shallow_mu_limit_identity_holds : shallow_mu_limit_identity.{w} := by
-  intro d B D T φ hφ ξ u hu q hq
-  exact Programs.Mu.shallow_mu_limit.{w} φ hφ ξ u hu q hq
+  intro d B D T φ hφ ξ u hu t test Ω _ μ X hX
+  exact Programs.Mu.shallow_mu_limit φ hφ ξ u hu t test X hX
 
 theorem shallow_mu_recursion_identity_holds : shallow_mu_recursion_identity := by
   intro d B D T u hu φ hφ ξ t test C f L p hf
@@ -21,10 +21,6 @@ theorem mlp_test_predictions_identity_holds : mlp_test_predictions_identity.{w} 
   intro H d B D T φ hφ ξ u hu t test
   exact Programs.Mu.mlp_test_predictions.{w} φ hφ ξ u hu t test
 
-theorem prediction_trajectory_ae_identity_holds : prediction_trajectory_ae_identity.{w} := by
-  intro M V S B D u hu o ho test ht
-  exact Programs.Mu.prediction_trajectory_ae.{w} u hu o ho test ht
-
 theorem architecture_mu_limit_identity_holds : architecture_mu_limit_identity.{w} := by
   intro M V S B D T u hu o ho q hq
   exact Programs.Mu.architecture_mu_limit.{w} u hu o ho q hq
@@ -34,18 +30,9 @@ theorem primitive_architecture_mu_limit_identity_holds :
   intro M V S d B D T P k hs ξ out u hu q hq
   exact Programs.Mu.primitive_architecture_mu_limit.{w} P k hs ξ out u hu q hq
 
-theorem random_scalar_mu_limit_identity_holds : random_scalar_mu_limit_identity.{w} := by
-  intro M V S B D T u o ho q C Ω _ μ X hX θ c hθ
-  exact Programs.Mu.random_scalar_mu_limit u o ho q C X hX θ c hθ
-
-theorem random_scalar_mu_limit_in_probability_identity_holds :
-    random_scalar_mu_limit_in_probability_identity.{w} := by
-  intro M V S B D T u o ho q C Ω _ μ X hX θ c hθ f L p hf hc
-  exact Programs.Mu.random_scalar_mu_limit_in_probability u o ho q C X hX θ c hθ f L p hf hc
-
 theorem shipped_adam_mu_limit_identity_holds : shipped_adam_mu_limit_identity.{w} := by
-  intro H d B D T φ hφ ξ c h₁ h₁' h₂ h₂' he ε hε q hq
-  exact Programs.Mu.shipped_adam_mu_limit.{w} φ hφ ξ c h₁ h₁' h₂ h₂' he ε hε q hq
+  intro H d B D T φ hφ ξ c h₂ h₂' he ε hε q hq
+  exact Programs.Mu.shipped_adam_mu_limit.{w} φ hφ ξ c h₂ h₂' he ε hε q hq
 
 theorem history_mu_limit_identity_holds : history_mu_limit_identity.{w} := by
   intro V B D T u o ho hε hc q hq Ω _ ν X hX

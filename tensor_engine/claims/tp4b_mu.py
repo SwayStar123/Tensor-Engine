@@ -16,11 +16,13 @@ LEAN_OPENS = (
     "TensorEngine.Limits (PseudoLipschitz)",
 )
 LEAN_UNIVERSES = ("w",)
-AXIOM_IMPORTS = ("TensorEngine.Proofs.TP4bLimits.Mu.Innovation",)
 EXTRA_THEOREMS = (
-    "Programs.Mu.nondegenerate_history_mu_limit",
     "Programs.Mu.shallow_stationary_step",
-    "Programs.Mu.squared_shallow_firstGradient",
+    "Programs.Mu.shallow_firstGradient",
+    "Programs.Mu.EpsZeroFrontier.softplus_firstGradient",
+    "Programs.Mu.adam_run_matches",
+    "Programs.Mu.linear_adam_history",
+    "Programs.Mu.paper_adam_regular",
 )
 
 _NO_RULE = "No rule consumes this claim"
@@ -34,7 +36,8 @@ _READOUT = ("For each finite selection of rows with pseudo-Lipschitz kernels at 
 _MODES = ("Coordinatewise convergence in probability of the initial scalars to a deterministic tuple gives "
           "convergence in probability of each fixed test. On the given space the law "
           "gives almost-sure convergence for all tests on one event when the initial tuple converges a.s., "
-          "with the ket evaluated at the realized limit tuple. It also gives convergence in probability on "
+          "with the ket evaluated at the realized limit tuple (countably many selections, e.g. one per time, "
+          "share one event by intersection). It also gives convergence in probability on "
           "the given space for each fixed test when the tuple converges in probability to a measurable random "
           "tuple. All forms use the prescribed iid Gaussian matrix and vector law at each width.")
 _HISTORY = ("For a matrix-free, scalar-parameter-free μP architecture with Gaussian vector initialization, "
@@ -47,15 +50,19 @@ SHALLOW_MU_LIMIT = Claim(
     used_by=_NO_RULE,
     statement=("For one hidden layer with all input columns and the readout trainable, assume a differentiable "
                "activation with pseudo-Lipschitz derivative, pseudo-Lipschitz errors and pseudo-Lipschitz "
-               "time- and parameter-specific entrywise Q on full gradient histories. " + _READOUT +
-               "With Gaussian initialization the convergence holds in probability and a.s. on the given space. "
-               "For prediction rows, shallow_mu_recursion identifies this ket with TP4b Thms 2.5.2 "
-               "and 2.5.3 [TP4b:949-975,981-1000]."),
+               "time- and parameter-specific entrywise Q on full gradient histories. Under the Gaussian law at "
+               "each width, the executed held-out predictions at any finite family of input and time pairs "
+               "converge a.s. on the given space to the Gaussian expectations of TP4b's u,v recursion "
+               "(Thm 2.5.2 [TP4b:949-975,981-1000])."),
     terms=(),
     lean_identity="""
 ∀ {d B D T : ℕ} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
-  (u : Routine 0 (d+1) 0 B) (hu : u.Regular) (q : Selection 0 (d+1) 0 T D)
-  (hq : ∀ j, (q j).2.kernels KernelPL), MuLimit.{w} u (fun b => mlpOutput 0 φ (ξ b)) q
+  (u : Routine 0 (d+1) 0 B) (hu : u.Regular) (t : Fin D → Fin (T+1)) (test : Fin D → Fin d → ℝ)
+  {Ω : Type w} [MeasurableSpace Ω] {μ : Measure Ω} (X : ∀ n, Ω → PrimitiveDraw 0 (d+1) n),
+  (∀ n, MeasurePreserving (X n) μ (primitiveLaw 0 (d+1) n)) →
+  ∀ᵐ ω ∂μ, Tendsto (fun n j => (mlpOutput 0 φ (test j)).mean
+      (run u (fun b => mlpOutput 0 φ (ξ b)) (initial Fin.elim0 (X n ω)) (t j).val).1) atTop
+    (𝓝 (fun j => ∫ x, shallowContribution φ (shallowRecursion u φ ξ (t j).val).1 (test j) x ∂stdPi (d+1)))
 """,
 )
 
@@ -67,8 +74,7 @@ SHALLOW_MU_RECURSION = Claim(
                "(Thms 2.5.2–2.5.3 [TP4b:949-975,981-1000]). shallow_stationary_step recovers the "
                "memoryless updates. Coordinate tests give held-out predictions. "
                "The errors and history maps are pseudo-Lipschitz and the activation has a pseudo-Lipschitz "
-               "derivative. The particle expectation obeys the same equations for ε-free Adam where "
-               "the first-gradient hypothesis gives convergence."),
+               "derivative."),
     terms=(),
     lean_identity="""
 ∀ {d B D T : ℕ} (u : Routine 0 (d+1) 0 B) (hu : u.Regular) (φ : ℝ → ℝ)
@@ -119,30 +125,6 @@ MLP_TEST_PREDICTIONS = Claim(
 """,
 )
 
-PREDICTION_TRAJECTORY_AE = Claim(
-    name="prediction_trajectory_ae",
-    used_by=_NO_RULE,
-    statement=("For a regular chronological μP routine and smooth representable training outputs, fix a finite "
-               "family of test rows with pseudo-Lipschitz kernels at each natural time. On the given space "
-               "with the Gaussian one-width laws and a.s.-convergent initial scalar tuple, the vector of "
-               "test-row means at each fixed time converges to its ket means at the realized scalar limit. "
-               "One event works simultaneously for all times. TP4b Thm 2.9.25 [TP4b:2198-2206]."),
-    terms=(),
-    lean_identity="""
-∀ {M V S B D : ℕ} (u : Routine M V S B) (hu : u.Regular)
-  (o : Outputs M V S B) (ho : ∀ b, (o b).kernels SmoothKernel)
-  (test : ℕ → Fin D → Row M V S) (ht : ∀ t j, (test t j).kernels KernelPL),
-  let q := fun (t : ℕ) (j : Fin D) => (Fin.last t, test t j)
-  ∃ C : (t : ℕ) → Encoding (selected u o (q t)),
-    ∀ {Ω : Type w} [MeasurableSpace Ω] {μ : Measure Ω} (X : ∀ n, Ω → PrimitiveDraw M V n),
-    (∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n)) →
-    ∀ (θ : ℕ → Ω → Fin S → ℝ) (c : Ω → Fin S → ℝ),
-    (∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 (c ω))) →
-    ∀ᵐ ω ∂μ, ∀ t, Tendsto (fun n j => (test t j).mean (run u o (initial (θ n ω) (X n ω)) t).1)
-      atTop (𝓝 (fun j => (C t).limit (fun z => z j) (c ω)))
-""",
-)
-
 ARCHITECTURE_MU_LIMIT = Claim(
     name="architecture_mu_limit",
     used_by=_NO_RULE,
@@ -184,66 +166,23 @@ PRIMITIVE_ARCHITECTURE_MU_LIMIT = Claim(
 """,
 )
 
-RANDOM_SCALAR_MU_LIMIT = Claim(
-    name="random_scalar_mu_limit",
-    used_by=_NO_RULE,
-    statement=("For smooth training outputs and a supplied exact encoding of a finite row selection through T, "
-               "given the Gaussian matrix and vector law at each width and an a.s.-convergent initial scalar "
-               "tuple on that space, the empirical readouts converge a.s. to the encoding's ket expectations "
-               "at the realized tuple, simultaneously for all pseudo-Lipschitz tests of any degree. "
-               "This includes using one shared independent Gaussian scalar initialization at all widths "
-               "(TP4b Thm 2.9.25 and Rem. 2.9.27 [TP4b:2244-2248,2263])."),
-    terms=(),
-    lean_identity="""
-∀ {M V S B D T : ℕ} (u : Routine M V S B) (o : Outputs M V S B)
-  (ho : ∀ b, (o b).kernels SmoothKernel) (q : Selection M V S T D) (C : Encoding (selected u o q))
-  {Ω : Type w} [MeasurableSpace Ω] {μ : Measure Ω} (X : ∀ n, Ω → PrimitiveDraw M V n)
-  (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n))
-  (θ : ℕ → Ω → Fin S → ℝ) (c : Ω → Fin S → ℝ)
-  (hθ : ∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 (c ω))),
-  ∀ᵐ ω ∂μ, ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
-    Tendsto (fun n => empirical u o q f (θ n ω) (X n ω)) atTop (𝓝 (C.limit f (c ω)))
-""",
-)
-
-RANDOM_SCALAR_MU_LIMIT_IN_PROBABILITY = Claim(
-    name="random_scalar_mu_limit_in_probability",
-    used_by=_NO_RULE,
-    statement=("For smooth training outputs and a supplied exact encoding of a finite row selection through T, "
-               "given the Gaussian matrix and vector law at each width and convergence in probability of the "
-               "initial scalar tuple to a measurable random tuple on the same space, each fixed "
-               "pseudo-Lipschitz empirical test of any degree converges in probability to its ket expectation "
-               "at the realized tuple. TP4b scalar initialization [TP4b:2244-2248,2263]."),
-    terms=(),
-    lean_identity="""
-∀ {M V S B D T : ℕ} (u : Routine M V S B) (o : Outputs M V S B)
-  (ho : ∀ b, (o b).kernels SmoothKernel) (q : Selection M V S T D) (C : Encoding (selected u o q))
-  {Ω : Type w} [MeasurableSpace Ω] {μ : Measure Ω} (X : ∀ n, Ω → PrimitiveDraw M V n)
-  (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n))
-  (θ : ℕ → Ω → Fin S → ℝ) (c : Ω → Fin S → ℝ)
-  (hθ : Programs.CvP (fun _ => μ) (fun n ω => ‖θ n ω - c ω‖) 0)
-  (f : (Fin D → ℝ) → ℝ) (L : ℝ) (p : ℕ) (hf : PseudoLipschitz f L p) (hc : Measurable c),
-  Programs.CvP (fun _ => μ) (fun n ω => empirical u o q f (θ n ω) (X n ω) - C.limit f (c ω)) 0
-""",
-)
-
 SHIPPED_ADAM_MU_LIMIT = Claim(
     name="shipped_adam_mu_limit",
     used_by=("Forward matrix products use Ops.linear/linearT. Gradients use Lean deriv. "
-             "adam_run_matches identifies the AdamMlp run at two hidden layers and B = 1 on x0. "
+             "adam_run_matches (axiom-checked) identifies the AdamMlp run at two hidden layers and B = 1 on x0. "
              "Other depths and batches share the entrywise AdamMlp.adS formula."),
     statement=("For a finite-batch Gaussian μP MLP of any finite hidden depth with differentiable activation "
-               "and pseudo-Lipschitz derivative and errors, use the bias-corrected Adam direction with fixed "
-               "0 ≤ β₁, β₂ < 1 and ε > 0 outside the square root. At every finite horizon, the ket limits of "
+               "and pseudo-Lipschitz derivative and errors, use the bias-corrected Adam direction with any fixed β₁, "
+               "fixed 0 ≤ β₂ < 1 and ε > 0 outside the square root. At every finite horizon, the ket limits of "
                "all pseudo-Lipschitz tests on any finite regular row selection hold in probability and a.s. "
                "on the given space. TP4b footnote [TP4b:480] excludes this denominator on smoothness "
                "grounds. shipped_adam_regular proves the history map satisfies the printed "
-               "pseudo-Lipschitz Assumption 2.3.2 [TP4b:678]."),
+               "pseudo-Lipschitz Assumption 2.3.2 [TP4b:678]; paper_adam_regular does the same for the "
+               "inside-root damping of eqn:Adam."),
     terms=(),
     lean_identity="""
 ∀ {H d B D T : ℕ} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
-  (c : AdamMlp.Cfg) (_h₁ : 0 ≤ c.β₁) (_h₁' : c.β₁ < 1)
-  (h₂ : 0 ≤ c.β₂) (h₂' : c.β₂ < 1) (he : 0 < c.ε)
+  (c : AdamMlp.Cfg) (h₂ : 0 ≤ c.β₂) (h₂' : c.β₂ < 1) (he : 0 < c.ε)
   (ε : ℕ → (Fin B → ℝ) → Fin B → ℝ) (hε : ∀ t b, ∃ L p, PseudoLipschitz (fun z => ε t z b) L p)
   (q : Selection H (d+1) 0 T D) (hq : ∀ j, (q j).2.kernels KernelPL),
   MuLimit.{w} (sharedRoutine c.η ε (fun _ g => AdamMlp.adS c g)) (fun b => mlpOutput H φ (ξ b)) q
@@ -296,7 +235,10 @@ ADAM_EPS0_SHALLOW_PREDICTIONS = Claim(
                "direction with ε = 0 and 0 < β₂ < 1, which is not pseudo-Lipschitz. If every coordinate of the "
                "population first backward pass is a.s. nonzero, the vector of held-out predictions at any finite "
                "family of input and time pairs converges a.s. on the given space, under the Gaussian law at each "
-               "width, to its population limit. Conditional ε = 0 extension [TP4b:1419-1425]."),
+               "width, to the Gaussian expectations of TP4b's u,v recursion (Thm 2.5.2 [TP4b:949-975]) run with "
+               "this Q. shallow_firstGradient gives the hypothesis for one example with nonzero inputs, nonzero "
+               "initial error and nowhere-vanishing φ and φ′; softplus_firstGradient instantiates it for "
+               "softplus with squared loss. Conditional ε = 0 extension [TP4b:1419-1425]."),
     terms=(),
     lean_identity="""
 ∀ {B d D T : ℕ} (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1)
@@ -311,7 +253,7 @@ ADAM_EPS0_SHALLOW_PREDICTIONS = Claim(
     (∀ n, MeasurePreserving (X n) ν (primitiveLaw 0 (d+1) n)) →
     ∀ᵐ ω ∂ν, Tendsto (fun n j => (mlpOutput 0 φ (test j)).mean
       (run u o (initial Fin.elim0 (X n ω)) (t j).val).1) atTop
-      (𝓝 (fun j => particleLimit u o q (fun z => z j)))
+      (𝓝 (fun j => ∫ x, shallowContribution φ (shallowRecursion u φ ξ (t j).val).1 (test j) x ∂stdPi (d+1)))
 """,
 )
 
@@ -323,14 +265,26 @@ ADAM_EPS0_TWO_STEP_COUNTEREXAMPLE = Claim(
                "times [TP4b:678]. The Adam example at [TP4b:688] specifies positive damping in eqn:Qexample. "
                "Take a Gaussian μP MLP with one softplus hidden layer and scalar input 1. Train both columns "
                "by bias-corrected Adam with ε = 0, β₁ = β₂ = 1/2 and η = 1 on the smooth fixed quartic "
-               "loss w⁴/4 − m w³/3, with m the first-branch mean. The limiting error vanishes at both "
-               "t = 0 and t = 1 by construction. On one "
-               "nested iid Gaussian sample for all widths the first trained logit converges a.s. to m. The "
-               "second converges in distribution to a two-point law with distinct atoms, selected by the sign "
-               "of a nondegenerate centered Gaussian, and converges in probability to no random variable."),
+               "loss w⁴/4 − m w³/3, with m the first-branch mean: softplus has a pseudo-Lipschitz derivative and the "
+               "loss gradient is pseudo-Lipschitz, while the ε = 0 history map is not pseudo-Lipschitz. The "
+               "limiting error vanishes at both t = 0 and t = 1 by construction. On one nested iid Gaussian sample "
+               "for all widths every finite first gradient is a.s. nonzero, so no 0/0 convention enters. The "
+               "first trained logit converges a.s. to m. The second converges in distribution to a two-point law "
+               "with distinct atoms of mass ½ each, selected by the sign of a centered Gaussian, and converges in "
+               "probability to no random variable."),
     terms=(),
     lean_identity="""
-(∀ᵐ ω ∂EpsZeroFrontier.nestedLaw, Tendsto
+(SmoothActivation EpsZeroFrontier.softplus ∧
+  (∀ z : ℝ, HasDerivAt (fun w : ℝ => w^4/4 - EpsZeroFrontier.center 0 1 * w^3/3)
+    (EpsZeroFrontier.errorAt 1 z) z) ∧
+  ∃ L p, PseudoLipschitz (fun z : Fin 1 → ℝ => EpsZeroFrontier.errorAt 1 (z 0)) L p) ∧
+  ¬ RegularQ (fun _ g => AdamMlp.adS EpsZeroFrontier.exampleCfg g) ∧
+  (∀ᵐ ω ∂EpsZeroFrontier.nestedLaw, ∀ (n : ℕ) (v : Fin 2) (i : Fin (n+1)),
+    (gradient (EpsZeroFrontier.neuron EpsZeroFrontier.softplus) (EpsZeroFrontier.atWidth (n+1) ω)
+      (fun _ => EpsZeroFrontier.errorAt 1 (logits (EpsZeroFrontier.neuron EpsZeroFrontier.softplus)
+        (EpsZeroFrontier.atWidth (n+1) ω) 0))).vector v i ≠ 0) ∧
+  (EpsZeroFrontier.fluctuationLaw 1).real (Set.Ioi 0) = 1/2 ∧
+  (∀ᵐ ω ∂EpsZeroFrontier.nestedLaw, Tendsto
   (fun n => EpsZeroFrontier.prediction EpsZeroFrontier.exampleCfg 1 n ω) atTop
   (𝓝 (EpsZeroFrontier.center 0 1))) ∧
   EpsZeroFrontier.twoPoint EpsZeroFrontier.exampleCfg 1 <
@@ -365,7 +319,7 @@ SCALAR_READOUT_GRADIENT = Claim(
     used_by=_NO_RULE,
     statement=("At every positive width, if the logits all read the same trainable scalar c, its gradient "
                "is the sum of the incoming errors over the logits. The scalar update in TP4b Thm 2.9.25 "
-               "[TP4b:2232, eqn:muP_scalar_update_general] must apply Q to the error-contracted scalar "
+               "[TP4b:2231-2232, eqn:muP_scalar_update_general] must apply Q to the error-contracted scalar "
                "Jacobian. The same correction applies to each history entry in Thm 2.9.30 [TP4b:2299-2326]."),
     terms=(),
     lean_identity="""
@@ -375,9 +329,9 @@ SCALAR_READOUT_GRADIENT = Claim(
 )
 
 CLAIMS = (
-    SHALLOW_MU_LIMIT, SHALLOW_MU_RECURSION, MLP_MU_LIMIT, MLP_TEST_PREDICTIONS, PREDICTION_TRAJECTORY_AE,
+    SHALLOW_MU_LIMIT, SHALLOW_MU_RECURSION, MLP_MU_LIMIT, MLP_TEST_PREDICTIONS,
     ARCHITECTURE_MU_LIMIT, PRIMITIVE_ARCHITECTURE_MU_LIMIT,
-    RANDOM_SCALAR_MU_LIMIT, RANDOM_SCALAR_MU_LIMIT_IN_PROBABILITY, SHIPPED_ADAM_MU_LIMIT,
+    SHIPPED_ADAM_MU_LIMIT,
     HISTORY_MU_LIMIT, HISTORY_MU_LIMIT_COMPLETE,
     ADAM_EPS0_SHALLOW_PREDICTIONS, ADAM_EPS0_TWO_STEP_COUNTEREXAMPLE,
     RELU_POSITIVE_PRODUCT_COUNTEREXAMPLE, SCALAR_READOUT_GRADIENT,

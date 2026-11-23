@@ -141,7 +141,8 @@ theorem mlp_output_pl (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin d
     (mlpOutput H φ ξ).kernels KernelPL := by
   exact kernels_pl_of_smooth _ (mlp_output_smooth φ hφ ξ)
 
-/-- μP at any positive hidden depth, including time- and layer-dependent histories [thm:mulimit_MLP, TP4b:1254-1301,1324-1358]. -/
+/-- Convergence of μP at any depth to the compiled program's ket [thm:mulimit_MLP, TP4b:1254-1301,1324-1358].
+    Above depth one its identification with the printed recursion is open. -/
 theorem mlp_mu_limit.{w} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
     (u : Routine H (d+1) 0 B) (hu : u.Regular) (q : Selection H (d+1) 0 T D)
     (hq : ∀ j, (q j).2.kernels KernelPL) : MuLimit.{w} u (fun b => mlpOutput H φ (ξ b)) q :=
@@ -164,11 +165,5 @@ theorem mlp_test_predictions.{w} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) 
   intro Ω _ μ X hX
   exact (h C).predictions_ae X hX (fun _ _ => Fin.elim0) (fun _ => Fin.elim0)
     (ae_of_all _ fun _ => tendsto_const_nhds)
-
-/-- One hidden layer with arbitrary history updates [thm:muLimit_1LP, eqn:1LP_u_update, TP4b:981-1000]. -/
-theorem shallow_mu_limit.{w} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
-    (u : Routine 0 (d+1) 0 B) (hu : u.Regular) (q : Selection 0 (d+1) 0 T D)
-    (hq : ∀ j, (q j).2.kernels KernelPL) : MuLimit.{w} u (fun b => mlpOutput 0 φ (ξ b)) q :=
-  mlp_mu_limit φ hφ ξ u hu q hq
 
 end TensorEngine.Programs.Mu

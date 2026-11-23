@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.Programs.Adam.Exec
 import TensorEngine.Proofs.TP4bLimits.Mu.MLP
+import TensorEngine.Proofs.NetLaw.Defs
 
 noncomputable section
 
@@ -32,10 +33,9 @@ theorem sharedRoutine_regular (η : ℝ) (ε : ℕ → (Fin B → ℝ) → Fin B
     (sharedRoutine (M := M) (V := V) (S := S) η ε q).Regular :=
   ⟨hε, fun _ => hq, fun _ => hq, fun _ => hq⟩
 
-/-- Constant-beta Adam with positive outside-root damping at every finite depth and horizon [TP4b:1324-1358]. -/
+/-- Adam with any β₁, 0 ≤ β₂ < 1 and positive outside-root damping, at every depth and horizon [TP4b:1324-1358]. -/
 theorem shipped_adam_mu_limit.{w} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
-    (c : AdamMlp.Cfg) (_h₁ : 0 ≤ c.β₁) (_h₁' : c.β₁ < 1)
-    (h₂ : 0 ≤ c.β₂) (h₂' : c.β₂ < 1) (he : 0 < c.ε)
+    (c : AdamMlp.Cfg) (h₂ : 0 ≤ c.β₂) (h₂' : c.β₂ < 1) (he : 0 < c.ε)
     (ε : ℕ → (Fin B → ℝ) → Fin B → ℝ) (hε : ∀ t b, ∃ L p, PseudoLipschitz (fun z => ε t z b) L p)
     (q : Selection H (d+1) 0 T D) (hq : ∀ j, (q j).2.kernels KernelPL) :
     MuLimit.{w} (sharedRoutine c.η ε (fun _ g => AdamMlp.adS c g)) (fun b => mlpOutput H φ (ξ b)) q :=
@@ -86,7 +86,8 @@ theorem adam_gradients_match {n : ℕ} (hn : 0 < n) (c : AdamMlp.Cfg)
     let g := gradient (adamOutputs c) (adamWeights w) χ
     (∀ i j, g.matrix 0 i j = (n * Real.sqrt n) *
       GenX.netGradW c.act c.dact c.dl w.W w.U w.v AdamMlp.x0 i j) ∧
-    (∀ (i : Fin n) (j : Fin 2), g.vector j.castSucc i = n * GenX.netGradU c.act c.dact c.dl w.W w.U w.v AdamMlp.x0 i j) ∧
+    (∀ (i : Fin n) (j : Fin 2),
+      g.vector j.castSucc i = n * GenX.netGradU c.act c.dact c.dl w.W w.U w.v AdamMlp.x0 i j) ∧
     (∀ i, g.vector (Fin.last 2) i = n * GenX.netGradV c.act c.dl w.W w.U w.v AdamMlp.x0 i) := by
   have hroot : 0 < Real.sqrt n := Real.sqrt_pos.2 (Nat.cast_pos.2 hn)
   let χ := c.dl (GenX.netOut c.act w.W w.U w.v AdamMlp.x0)

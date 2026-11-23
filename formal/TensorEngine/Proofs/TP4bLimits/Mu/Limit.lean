@@ -352,7 +352,8 @@ theorem random_scalar_mu_limit_in_probability {T : ℕ} (u : Routine M V S B) (o
     exact (measure_union_le _ _).trans (add_le_add le_rfl ((hX n).measure_preimage_le (E n)))
   exact ((measure_mono hsub).trans hbound).trans_lt hn
 
-/-- Gaussian μ-limit for a representable architecture [thm:mulimit_anyarch, TP4b:2198-2252,2284-2327]. -/
+/-- Convergence of a representable μP architecture to its compiled program's ket [TP4b:2198-2252,2284-2327].
+    Identification with the printed operator recursion is open. -/
 theorem architecture_mu_limit.{w} {T : ℕ} (u : Routine M V S B) (hu : u.Regular)
     (o : Outputs M V S B) (ho : ∀ b, (o b).kernels SmoothKernel)
     (q : Selection M V S T D) (hq : ∀ j, (q j).2.kernels KernelPL) : MuLimit.{w} u o q := by
@@ -377,23 +378,5 @@ theorem ReadoutLaw.predictions_ae.{w} {T : ℕ} {u : Routine M V S B} {o : Outpu
       atTop (𝓝 (fun j => C.limit (fun z => z j) (c ω))) := by
   filter_upwards [h.ae X hX θ c hθ] with ω hω
   exact tendsto_pi_nhds.2 fun j => hω (fun z => z j) 1 0 (Programs.pseudoLipschitz_coord j)
-
-/-- A fixed sequence of finite test sets gives one event for the entire prediction trajectory [TP4b:2198-2206]. -/
-theorem prediction_trajectory_ae.{w} (u : Routine M V S B) (hu : u.Regular)
-    (o : Outputs M V S B) (ho : ∀ b, (o b).kernels SmoothKernel)
-    (test : ℕ → Fin D → Row M V S) (ht : ∀ t j, (test t j).kernels KernelPL) :
-    let q := fun (t : ℕ) (j : Fin D) => (Fin.last t, test t j)
-    ∃ C : (t : ℕ) → Encoding (selected u o (q t)),
-      ∀ {Ω : Type w} [MeasurableSpace Ω] {μ : Measure Ω} (X : ∀ n, Ω → PrimitiveDraw M V n),
-      (∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n)) →
-      ∀ (θ : ℕ → Ω → Fin S → ℝ) (c : Ω → Fin S → ℝ), (∀ᵐ ω ∂μ, Tendsto (fun n => θ n ω) atTop (𝓝 (c ω))) →
-      ∀ᵐ ω ∂μ, ∀ t, Tendsto (fun n j => (test t j).mean (run u o (initial (θ n ω) (X n ω)) t).1)
-        atTop (𝓝 (fun j => (C t).limit (fun z => z j) (c ω))) := by
-  let q (t : ℕ) : Selection M V S t D := fun j => (Fin.last t, test t j)
-  have laws (t : ℕ) : MuLimit.{w} u o (q t) := architecture_mu_limit u hu o ho (q t) (ht t)
-  let C (t : ℕ) := Classical.choice (laws t).1
-  refine ⟨C, ?_⟩
-  intro Ω _ μ X hX θ c hθ
-  exact ae_all_iff.2 fun t => ((laws t).2 (C t)).predictions_ae X hX θ c hθ
 
 end TensorEngine.Programs.Mu

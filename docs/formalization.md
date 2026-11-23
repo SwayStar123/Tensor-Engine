@@ -1122,24 +1122,11 @@ TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multi
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training
 input, test inputs at t = 1 only, φ, φ′ Lipschitz. TP4 Cor 6.2 / Thm D.1, Thm 6.3: instances of the general theorems,
 no program stated. TP4 classification (Thms 3.3–3.8, 5.6) and TP4b's NT limits, dichotomy (§2.8), WD / clipping limits:
-OPEN. For Gaussian μP, `mlp_mu_limit` and `architecture_mu_limit` give convergence to the ket average of the
-compiled unrolled program. For one hidden layer, `shallow_mu_recursion` identifies the prediction with the
-Gaussian recursion of Thms 2.5.2–2.5.3. Identification with the deep and general operator recursions
-(Thms 2.7.1, 2.7.3, 2.9.25 and 2.9.30) remains open.
-The compiled-program result covers pseudo-Lipschitz empirical tests of any degree on finite selections with
-smooth output kernels and pseudo-Lipschitz errors and entrywise history maps. Initial-scalar convergence gives
-the corresponding in-probability or given-space a.s. mode. `primitive_architecture_mu_limit` also assumes
-joint smoothness in the input ξ. Held-out predictions are covered at finite sets of times and inputs, or on one
-event for a fixed test family at every time. Forward products use `Ops.linear` and `Ops.linearT`, and the VJP
-uses Lean `deriv`. The Adam run identity covers two hidden layers, one example and `AdamMlp.x0`.
-Other depths and batches use the same entrywise `adS` formula.
-
-At ε = 0 the matrix-free theorems assume `HistoryContinuity`. Shallow Adam predictions converge to the same
-recursion if each first population gradient is a.s. nonzero and 0 < β₂ < 1. The conditional matrix theorem
-`nondegenerate_history_mu_limit` requires a supplied `RegularReplay` certificate. A nondegenerate matrix
-instance remains open. In `adam_eps0_two_step_counterexample`, the quartic loss makes the limiting error zero
-at times 0 and 1 for a scalar input and one softplus hidden layer. The first trained logit has a deterministic
-limit and the second has a two-point limit in law.
+OPEN. TP4b μ-limits (`claims/tp4b_mu.py`): Gaussian μP converges to its compiled program's ket at any depth
+(`mlp_mu_limit`, `architecture_mu_limit`); one hidden layer is identified with Thm 2.5.2 (`shallow_mu_limit`), also
+for ε-free Adam under a first-gradient hypothesis (`adam_eps0_shallow_predictions`). Open: identification with the
+deep and general recursions (Thms 2.7.1, 2.7.3, 2.9.25, 2.9.30); an ε = 0 limit with a matrix beyond T = 1. The
+unconditional ε = 0 extension is false (`adam_eps0_two_step_counterexample`).
 See [TP4b §9a](papers/tp4b.md#9a-errorstyposinconsistencies-in-the-paper) for the positivity, scalar update and damping corrections.
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)

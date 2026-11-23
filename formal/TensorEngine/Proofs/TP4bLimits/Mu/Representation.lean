@@ -202,7 +202,8 @@ theorem prefix_smooth (P : PrimitiveProgram M V (S+d)) (ξ : Fin d → ℝ) (k :
       · simpa only [Fin.snoc_last] using hH
       · simpa only [Fin.snoc_castSucc] using hprev (Fin.natAdd k l)
 
-/-- Theorem 2.9.25 for a supplied NE⊗OR⊤ representation and its actual input/output slots [thm:mulimit_anyarch]. -/
+/-- Convergence for a supplied NE⊗OR⊤ representation at its input/output slots [thm:mulimit_anyarch].
+    Identification with the printed operator recursion is open. -/
 theorem primitive_architecture_mu_limit.{w} (P : PrimitiveProgram M V (S+d)) (k : ℕ)
     (hs : ∀ j < k, SmoothKernel (instructionKernel P j)) (ξ : Fin B → Fin d → ℝ)
     (out : Fin B → Fin (k+k)) (u : Routine M V S B) (hu : u.Regular)

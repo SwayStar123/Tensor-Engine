@@ -2,7 +2,7 @@ import Mathlib.Probability.StrongLaw
 import TensorEngine.Proofs.CLT.VectorDelta
 import TensorEngine.Proofs.Coefficients.ActSups
 import TensorEngine.Proofs.Routing
-import TensorEngine.Proofs.TP4bLimits.Mu.EpsilonZero
+import TensorEngine.Proofs.TP4bLimits.Mu.ShallowRecursion
 
 open MeasureTheory Filter Topology Set
 
@@ -12,7 +12,7 @@ namespace TensorEngine.Programs.Mu
 
 open OuterAS
 
-/-- Simultaneous held-out predictions for one hidden layer on every Gaussian coupling. -/
+/-- ε-free Adam: held-out predictions for one hidden layer converge to the recursion of Thm 2.5.2. -/
 theorem adam_eps0_shallow_predictions {B d D T : ℕ} (c : AdamMlp.Cfg) (he : c.ε = 0)
     (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1) (φ : ℝ → ℝ) (hφ : SmoothActivation φ)
     (ξ : Fin B → Fin d → ℝ) (error : ℕ → (Fin B → ℝ) → Fin B → ℝ)
@@ -26,12 +26,15 @@ theorem adam_eps0_shallow_predictions {B d D T : ℕ} (c : AdamMlp.Cfg) (he : c.
       (∀ n, MeasurePreserving (X n) ν (primitiveLaw 0 (d+1) n)) →
       ∀ᵐ ω ∂ν, Tendsto (fun n j => (mlpOutput 0 φ (test j)).mean
         (run u o (initial Fin.elim0 (X n ω)) (t j).val).1) atTop
-        (𝓝 (fun j => particleLimit u o q (fun z => z j))) := by
+        (𝓝 (fun j => ∫ x, shallowContribution φ (shallowRecursion u φ ξ (t j).val).1 (test j) x
+          ∂stdPi (d+1))) := by
   intro u o q h₀ Ω _ ν X hX
   have hc := adam_initial_nonzero (T := T) c he h₂ h₂' u o (fun _ _ _ => rfl) h₀
   filter_upwards [history_mu_limit u o (fun b => mlp_output_smooth φ hφ (ξ b))
     herr hc q (fun j => mlp_output_pl φ hφ (test j)) X hX] with ω hω
-  exact tendsto_pi_nhds.2 fun j => hω _ 1 0 (pseudoLipschitz_coord j)
+  refine tendsto_pi_nhds.2 fun j => ?_
+  rw [← shallow_particle_recursion u φ hφ.1 ξ t test (fun z => z j)]
+  exact hω _ 1 0 (pseudoLipschitz_coord j)
 
 namespace EpsZeroFrontier
 
@@ -232,6 +235,17 @@ private theorem softplus_deriv_pos (x : ℝ) : 0 < deriv softplus x := by
   rw [show deriv softplus x = 1 / (1 + Real.exp (-x)) from (RoutingProofs.hasDerivAt_softplus x).deriv]
   exact RoutingProofs.sigma_pos x
 
+/-- A nonlinear witness of the first-gradient hypothesis: softplus, squared loss with target one. -/
+theorem softplus_firstGradient {d : ℕ} (c : AdamMlp.Cfg) (ξ : Fin d → ℝ) (hξ : ∀ i, ξ i ≠ 0) :
+    let u : Routine 0 (d+1) 0 1 := sharedRoutine c.η (fun _ z _ => z 0 - 1) (fun _ g => AdamMlp.adS c g)
+    (∀ t b, ∃ L p, Limits.PseudoLipschitz (fun z => u.error t z b) L p) ∧
+      ∀ v, ∀ᵐ x ∂stdPi (d+1),
+        population (stdPi (d+1)) ((reverseBatch u (fun _ => mlpOutput 0 softplus ξ) 0 .init).vector v) x ≠ 0 := by
+  intro u
+  refine ⟨fun t b => ⟨1, 0, fun x y => ?_⟩, shallow_firstGradient u softplus softplus_diff ξ hξ
+    (fun z => (softplus_pos z).ne') (fun z => (softplus_deriv_pos z).ne') (by norm_num [u, sharedRoutine])⟩
+  simpa only [u, sharedRoutine, sub_sub_sub_cancel_right] using pseudoLipschitz_coord (0 : Fin 1) x y
+
 /-- Both deterministic shifts act on the same Gaussian neuron. -/
 def contribution (η a : ℝ) (z : Seed 2) : ℝ :=
   branchRow softplus a (firstRow η (z 0) (z 1))
@@ -261,7 +275,8 @@ private theorem contribution_pb (η a : ℝ) : PB (contribution η a) := by
     have h := RoutingProofs.ideal_softplus_lipschitz (x 0) (y 0)
     exact (by simpa [softplus] using h : |softplus (x 0) - softplus (y 0)| ≤ |x 0 - y 0|).trans
       (by simpa only [Pi.sub_apply, Real.norm_eq_abs] using norm_le_pi_norm (x-y) (0 : Fin 1))
-  exact (hv.sub (PB.const a)).mul (PB.comp_pl hsp (f := fun _ : Fin 1 => fun z => U z - a * Real.sign (V z)) (fun _ => hh))
+  exact (hv.sub (PB.const a)).mul
+    (PB.comp_pl hsp (f := fun _ : Fin 1 => fun z => U z - a * Real.sign (V z)) (fun _ => hh))
 
 private theorem contribution_memLp (η a : ℝ) : MemLp (contribution η a) 2 (stdPi 2) := by
   have h := contribution_pb η a
@@ -1089,7 +1104,8 @@ theorem second_tracks_branch (c : AdamMlp.Cfg) (he : c.ε = 0) (hη : 0 < c.η)
         field_simp [htpos.ne'] <;> ring
       simpa only [h1, mul_one] using hsum 1 (χ y) (r n ω) htpos (ω i)
     · rw [if_neg h]
-      have htn : χ y < 0 := mul_neg_of_pos_of_neg (sq_pos_of_ne_zero hy₀) (sub_neg.mpr (lt_of_le_of_ne (le_of_not_gt h) hy))
+      have htn : χ y < 0 :=
+        mul_neg_of_pos_of_neg (sq_pos_of_ne_zero hy₀) (sub_neg.mpr (lt_of_le_of_ne (le_of_not_gt h) hy))
       apply congrArg (fun b : ℝ => b / n)
       refine Finset.sum_congr rfl fun i _ => ?_
       have h1 : -(χ y) * (-1 * r n ω) = χ x := by
@@ -1344,7 +1360,8 @@ theorem second_trained_not_in_probability (c : AdamMlp.Cfg) (he : c.ε = 0) (hη
   exact (mul_pos (hpos 1 2 (by norm_num)) (hpos (-4) (-3) (by norm_num))).not_ge
     (by simpa only [ENNReal.toReal_zero] using h)
 
-/-- The explicit positive-memory configuration uses the same smooth bounded-below loss twice. -/
+/-- The explicit positive-memory configuration. `prediction` reads only η, β₁, β₂ and ε; it hard-codes the
+    softplus neuron and `errorAt`, which the activation and loss fields record. -/
 def exampleCfg : AdamMlp.Cfg :=
   ⟨softplus, deriv softplus, errorAt 1, 1, 1/2, 1/2, 0⟩
 
@@ -1367,12 +1384,21 @@ theorem branch_mass (η : ℝ) : (fluctuationLaw η).real (Set.Ioi 0) = 1/2 := b
   linarith
 
 /- Assumption 2.3.2 [TP4b:678-679]: “Assume $\phi'$, $\eps_t$, and $Q^l_t$ for all $l,t$ are pseudo-Lipschitz.”
-   Remark 2.8.4 [TP4b:1422]: “the pseudo-Lipschitz conditions can likely be relaxed to allow $\phi=\relu$ and $Q^l_t=\sgn$”.
+   Remark 2.8.4 [TP4b:1422]: “the pseudo-Lipschitz conditions can likely be relaxed to allow $\phi=\relu$ and
+   $Q^l_t=\sgn$”.
    The second passage concerns §2.8. Here the input is 1. The input and readout columns have
    (a,b,c,d)=(0,0,0,1) and (1,0,0,1) [TP4b:907-926]. Both are trained. -/
 
 /-- One trained Gaussian μP MLP has a deterministic first logit and a non-Cauchy second logit. -/
 theorem adam_eps0_two_step_counterexample :
+    (SmoothActivation softplus ∧
+      (∀ z : ℝ, HasDerivAt (fun w : ℝ => w^4/4 - center 0 1 * w^3/3) (errorAt 1 z) z) ∧
+      ∃ L p, Limits.PseudoLipschitz (fun z : Fin 1 → ℝ => errorAt 1 (z 0)) L p) ∧
+    ¬ RegularQ (fun _ g => AdamMlp.adS exampleCfg g) ∧
+    (∀ᵐ ω ∂nestedLaw, ∀ (n : ℕ) (v : Fin 2) (i : Fin (n+1)),
+      (gradient (neuron softplus) (atWidth (n+1) ω)
+        (fun _ => errorAt 1 (logits (neuron softplus) (atWidth (n+1) ω) 0))).vector v i ≠ 0) ∧
+    (fluctuationLaw 1).real (Set.Ioi 0) = 1/2 ∧
     (∀ᵐ ω ∂nestedLaw, Tendsto (fun n => prediction exampleCfg 1 n ω) atTop (𝓝 (center 0 1))) ∧
     twoPoint exampleCfg 1 < twoPoint exampleCfg (-1) ∧
     TendstoInDistribution (prediction exampleCfg 2) atTop (twoPoint exampleCfg) (fun _ => nestedLaw)
@@ -1384,7 +1410,8 @@ theorem adam_eps0_two_step_counterexample :
   have h₂' : exampleCfg.β₂ < 1 := by norm_num [exampleCfg]
   have hη : 0 < exampleCfg.η := zero_lt_one
   have h := second_trained_law exampleCfg rfl hη h₁ h₁' h₂ h₂'
-  exact ⟨(first_trained_ae exampleCfg rfl hη h₁'.ne h₂'.ne).mono (fun _ hω => hω.2),
+  exact ⟨example_smooth 1, eps0_not_regularQ exampleCfg rfl h₁'.ne h₂'.ne, initial_gradients_ae 1,
+    branch_mass 1, (first_trained_ae exampleCfg rfl hη h₁'.ne h₂'.ne).mono (fun _ hω => hω.2),
     h.1, h.2, second_trained_not_in_probability exampleCfg rfl hη h₁ h₁' h₂ h₂'⟩
 
 end EpsZeroFrontier

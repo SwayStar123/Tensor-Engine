@@ -296,8 +296,9 @@ private theorem small_seed_cells {ε : ℝ} (hε : 0 < ε) {η : ℝ≥0∞} (h�
         rw [show partialSups U (i + 1) = partialSups U i ∪ U (i + 1) from
           partialSups_succ U i]
         exact ⟨ih.1.union Metric.isOpen_ball,
-          measure_mono_null (frontier_union_subset _ _) (measure_union_null (measure_mono_null Set.inter_subset_left ih.2)
-            (measure_mono_null Set.inter_subset_right (hU (i + 1))))⟩
+          measure_mono_null (frontier_union_subset _ _)
+            (measure_union_null (measure_mono_null Set.inter_subset_left ih.2)
+              (measure_mono_null Set.inter_subset_right (hU (i + 1))))⟩
   let A := disjointed U
   have hA (i : ℕ) : MeasurableSet (A i) ∧ stdPi V (frontier (A i)) = 0 := by
     dsimp only [A]
@@ -944,9 +945,11 @@ theorem population_coupling (x : (n : ℕ) → Fin n → Seed V) (γ : ℕ → M
       rw [Real.norm_eq_abs] at h
       linarith
     have hvL : BoundedMoments γ (L (.vector v)) := boundedMoments_poly hγ hleft
-      (hL (.vector v) trivial) (C := 1) (d := 1) zero_le_one (fun _ z => by simpa only [L, population, one_mul, pow_one] using hv z.1)
+      (hL (.vector v) trivial) (C := 1) (d := 1) zero_le_one
+        (fun _ z => by simpa only [L, population, one_mul, pow_one] using hv z.1)
     have hvR : BoundedMoments γ (R (.vector v)) := boundedMoments_poly hγ hright
-      (hR (.vector v) trivial) (C := 1) (d := 1) zero_le_one (fun _ z => by simpa only [R, population, one_mul, pow_one] using hv z.2)
+      (hR (.vector v) trivial) (C := 1) (d := 1) zero_le_one
+        (fun _ z => by simpa only [R, population, one_mul, pow_one] using hv z.2)
     refine ⟨hvL, hvR, fun q hq => ?_⟩
     have hvD : CvP γ (fun n z => L (.vector v) n z - R (.vector v) n z) 0 := by
       apply CvP.of_le (fun ε n => γ n {z | ε ≤ |‖z.1 - z.2‖ - 0|}) hz

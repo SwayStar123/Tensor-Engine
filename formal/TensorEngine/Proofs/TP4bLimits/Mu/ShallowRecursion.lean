@@ -6,7 +6,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.Mu
 
-open OuterAS
+open OuterAS ProbabilityTheory
 open Limits (PseudoLipschitz)
 
 variable {V d B D T : ℕ}
@@ -186,42 +186,69 @@ theorem shallow_mu_recursion (u : Routine 0 (d+1) 0 B) (hu : u.Regular) (φ : �
     hu.1 hc _ (fun j => mlp_output_pl φ hφ (test j)) C hf).trans
     (shallow_particle_recursion u φ hφ.1 ξ t test f)
 
-/-- Squared loss with target one meets the first-gradient condition for ε-free Adam at every horizon. -/
-theorem squared_shallow_firstGradient (c : AdamMlp.Cfg) :
-    let u : Routine 0 2 0 1 := sharedRoutine c.η (fun _ z _ => z 0 - 1) (fun _ g => AdamMlp.adS c g)
-    let o : Outputs 0 2 0 1 := fun _ => mlpOutput 0 id (![1] : Fin 1 → ℝ)
-    (∀ t b, ∃ L p, PseudoLipschitz (fun z => u.error t z b) L p) ∧
-      ∀ v, ∀ᵐ x ∂stdPi 2, population (stdPi 2) ((reverseBatch u o 0 .init).vector v) x ≠ 0 := by
-  intro u o
-  constructor
-  · intro t b
-    refine ⟨1, 0, ?_⟩
-    intro x y
-    simpa only [u, sharedRoutine, sub_sub_sub_cancel_right] using
-      (pseudoLipschitz_coord (0 : Fin 1) x y)
-  · have hmean : (∫ x, shallowContribution id (fieldKets (Fields.init : Fields 0 2 0))
-        (![1] : Fin 1 → ℝ) x ∂stdPi 2) = 0 := by
-      simpa [shallowContribution, shallowPre, fieldKets, Fields.init, population, Fin.sum_univ_one,
-        show Fin.last 1 = (1 : Fin 2) from rfl, show (0 : Fin 1).castSucc = (0 : Fin 2) from rfl]
-        using integral_coord_mul 2 1 0
-    have hg := shallow_reverse u id differentiable_id (fun _ : Fin 1 => (![1] : Fin 1 → ℝ))
-      0 Fields.init
-    have hne (j : Fin 2) : ∀ᵐ x ∂stdPi 2, x j ≠ 0 := by
-      rw [ae_iff]
-      simpa only [stdPi, ne_eq, not_not] using
-        TensorEngine.LearningRateTransfer.SPTanh.pi_coord_eq_zero (V := 1) one_ne_zero j
-    intro v
-    filter_upwards [hne 0, hne 1] with x h0 h1
-    change fieldKets (reverseBatch u o 0 Fields.init) v x ≠ 0
-    rw [hg]
-    simp only [shallowGradient, Fin.sum_univ_one, u, sharedRoutine, hmean, zero_sub, neg_mul, one_mul]
-    refine Fin.lastCases ?_ (fun i => ?_) v
-    · simp only [Fin.lastCases_last]
-      simpa [shallowPre, fieldKets, Fields.init, population, show (0 : Fin 1).castSucc = (0 : Fin 2) from rfl]
-        using h0
-    · simp only [Fin.lastCases_castSucc]
-      fin_cases i
-      simpa [shallowPre, fieldKets, Fields.init, population, show Fin.last 1 = (1 : Fin 2) from rfl,
-        show (0 : Fin 1).castSucc = (0 : Fin 2) from rfl] using h1
+/-- TP4b Thm 2.5.2 [TP4b:949-975]: the executed held-out predictions converge a.s. to the recursion. -/
+theorem shallow_mu_limit.{w} (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
+    (u : Routine 0 (d+1) 0 B) (hu : u.Regular) (t : Fin D → Fin (T+1)) (test : Fin D → Fin d → ℝ)
+    {Ω : Type w} [MeasurableSpace Ω] {μ : Measure Ω} (X : ∀ n, Ω → PrimitiveDraw 0 (d+1) n)
+    (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw 0 (d+1) n)) :
+    ∀ᵐ ω ∂μ, Tendsto (fun n j => (mlpOutput 0 φ (test j)).mean
+        (run u (fun b => mlpOutput 0 φ (ξ b)) (initial Fin.elim0 (X n ω)) (t j).val).1) atTop
+      (𝓝 (fun j => ∫ x, shallowContribution φ (shallowRecursion u φ ξ (t j).val).1 (test j) x
+        ∂stdPi (d+1))) := by
+  obtain ⟨C, -, h⟩ := mlp_test_predictions.{w} φ hφ ξ u hu t test
+  have hC : (fun j => C.limit (fun z => z j) Fin.elim0) = fun j =>
+      ∫ x, shallowContribution φ (shallowRecursion u φ ξ (t j).val).1 (test j) x ∂stdPi (d+1) :=
+    funext fun j => shallow_mu_recursion u hu φ hφ ξ t test C (pseudoLipschitz_coord j)
+  rw [← hC]
+  exact h X hX
+
+/-- At initialization the readout column is independent of the preactivation, so the mean prediction is 0. -/
+private theorem initial_prediction (φ : ℝ → ℝ) (hφ : Continuous φ) (ξ : Fin d → ℝ) :
+    ∫ x, shallowContribution φ (fieldKets (Fields.init : Fields 0 (d+1) 0)) ξ x ∂stdPi (d+1) = 0 := by
+  let flip (i : Fin (d+1)) : ℝ → ℝ := if i = Fin.last d then fun a => -a else id
+  have hflip (i : Fin (d+1)) : MeasurePreserving (flip i) (gaussianReal 0 1) (gaussianReal 0 1) := by
+    by_cases hi : i = Fin.last d
+    · simp only [flip, if_pos hi]
+      exact ⟨measurable_neg, by simpa only [neg_zero] using gaussianReal_map_neg (μ := 0) (v := 1)⟩
+    · simp only [flip, if_neg hi]
+      exact MeasurePreserving.id _
+  have hR := measurePreserving_pi _ _ hflip
+  let g := shallowContribution φ (fieldKets (Fields.init : Fields 0 (d+1) 0)) ξ
+  have hg : Continuous g := by
+    change Continuous fun x : Seed (d+1) => x (Fin.last d) * φ (∑ i : Fin d, x i.castSucc * ξ i)
+    fun_prop
+  have hodd (x : Seed (d+1)) : g (fun i => flip i (x i)) = -g x := by
+    simp [g, shallowContribution, shallowPre, fieldKets, Fields.init, population, flip,
+      Fin.castSucc_ne_last]
+  have h := integral_map hR.measurable.aemeasurable hg.aestronglyMeasurable (μ := stdPi (d+1))
+  rw [show Measure.pi (fun _ => gaussianReal 0 1) = stdPi (d+1) from rfl] at hR
+  rw [hR.map_eq] at h
+  simp only [hodd, integral_neg] at h
+  change ∫ x, g x ∂stdPi (d+1) = 0
+  linarith
+
+/-- A primitive sufficient condition for the first-gradient hypothesis of ε-free Adam: one example with
+    nonzero inputs, a nonzero initial error and nowhere-vanishing φ and φ′. -/
+theorem shallow_firstGradient (u : Routine 0 (d+1) 0 1) (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)
+    (ξ : Fin d → ℝ) (hξ : ∀ i, ξ i ≠ 0) (hp : ∀ z, φ z ≠ 0) (hd : ∀ z, deriv φ z ≠ 0)
+    (he : u.error 0 (fun _ => 0) 0 ≠ 0) :
+    ∀ v, ∀ᵐ x ∂stdPi (d+1),
+      population (stdPi (d+1)) ((reverseBatch u (fun _ => mlpOutput 0 φ ξ) 0 .init).vector v) x ≠ 0 := by
+  have hmean := initial_prediction φ hφ.continuous ξ
+  have hg := shallow_reverse u φ hφ (fun _ => ξ) 0 Fields.init
+  have hlast : ∀ᵐ x ∂stdPi (d+1), x (Fin.last d) ≠ 0 := by
+    rw [ae_iff]
+    simpa only [stdPi, ne_eq, not_not] using
+      TensorEngine.LearningRateTransfer.SPTanh.pi_coord_eq_zero (V := 1) one_ne_zero (Fin.last d)
+  intro v
+  filter_upwards [hlast] with x hx
+  change fieldKets (reverseBatch u (fun _ => mlpOutput 0 φ ξ) 0 Fields.init) v x ≠ 0
+  rw [hg]
+  simp only [shallowGradient, Fin.sum_univ_one, hmean]
+  refine mul_ne_zero he ?_
+  refine Fin.lastCases ?_ (fun i => ?_) v
+  · simpa only [Fin.lastCases_last] using hp _
+  · simp only [Fin.lastCases_castSucc]
+    exact mul_ne_zero (mul_ne_zero (by simpa [fieldKets, Fields.init, population] using hx) (hd _)) (hξ i)
 
 end TensorEngine.Programs.Mu

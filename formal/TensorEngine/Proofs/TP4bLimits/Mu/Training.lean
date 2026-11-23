@@ -46,7 +46,7 @@ def coordinateGradient (F : Weights M V S n → ℝ) (w : Weights M V S n) : Wei
 def gradient (o : Outputs M V S B) (w : Weights M V S n) (χ : Fin B → ℝ) : Weights M V S n :=
   coordinateGradient (fun v => ∑ b, χ b * logits o v b) w
 
-/- [eqn:muP_scalar_update_general, TP4b:2232] prints
+/- [eqn:muP_scalar_update_general, TP4b:2231-2232] prints
         \mathring c_{t+1} &= \mathring c_t - \eta \overline{\db \mathring c_t}
 The Jacobian in [TP4b:1911,1974-1988] is taken before applying the error. Broadcast the
 trainable scalar c to every row. Each logit is c and its Jacobian is 1. With one output,
@@ -89,7 +89,8 @@ def reverseBatch (u : Routine M V S B) (o : Outputs M V S B) (t : ℕ) (A : Fiel
   Fields.combine (fun z => ∑ j, z j) (fun b : Fin B =>
     pull A (o b) (Row.point (fun z => u.error t z b) values))
 
-/-- The three μP assignment updates [eqn:muP_op_update_general, eqn:muP_ket_update_general, eqn:muP_scalar_update_general]. -/
+/-- The three μP assignment updates
+    [eqn:muP_op_update_general, eqn:muP_ket_update_general, eqn:muP_scalar_update_general]. -/
 def update (u : Routine M V S B) (t : ℕ) (A : Fields M V S) (gs : Fin (t+1) → Fields M V S) :
     Fields M V S where
   matrix m := PairKernel.point (fun z => z 0 - u.eta * z 1)
