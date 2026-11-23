@@ -28,7 +28,8 @@ from tensor_engine import ADAM, Mono
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import bounds
 from tensor_engine.errors import MissingScale
-from tensor_engine.torch_model import AxisRatios
+from tensor_engine.torch_model import AxisRatios, param_groups
+from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, backward_pass, compared, fit,
                                     measure_first_step, module_conformance, n_tests)
 from tests import cached, known_misses
@@ -38,8 +39,10 @@ from tests.sign_law import FINITE_LAW, action, kernels, law_check
 WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
+REPLICATIONS = 100              # the law null's independent runs
 STEP_SEEDS = 8                  # the Llamas' first-step checks all powered (the power rule at 4 seeds: <= 5)
 PERTURBATION = Mono.of(width=Fraction(1, 2))    # the negative control's shift of an lr exponent
+NULL_TOKENS = (128, 512)    # the first steps' batches (the Llamas' 8 x 16, V4.1's 8 x 64): the law null's
 LAW = "finite law"      # a first-step row's kind when `sign_law` predicts it (else "delta": the derivation's exponent)
 
 
@@ -101,19 +104,27 @@ def _step_scale(d, rules, op) -> Mono:
     return rule.lr + rule.multiplier + fused
 
 
-def _actions(r, uses: dict, ratio, seed) -> dict:
-    """{parameter: the law's action A} of the ``uses`` executed once, on the init kernels of the pass
-    `measure_first_step` records at ``seed``."""
+def _actions(r, uses: dict, ratio, seed) -> tuple[dict, dict]:
+    """({parameter: the law's action A} of the ``uses``, executed once each, {(parameter, use): its gradient's squared
+    norm}) on the pass `measure_first_step` records at ``seed`` (the norms tie the two); each step checked to be
+    sign(G) under its group's eps (the law's step)."""
     graph = r.traced.graph
     batch, seq = r.example(None)[0].shape
-    _, _, _, rec, _ = backward_pass(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
-                                    seed=seed, base_depth=graph.base_depths, data=None, derivation=r.derivation,
-                                    init_independent_of=("depth",), rules=r.rules)
+    model, _, _, rec, _ = backward_pass(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
+                                        seed=seed, base_depth=graph.base_depths, data=None, derivation=r.derivation,
+                                        init_independent_of=("depth",), rules=r.rules)
+    groups = {g["name"]: g for g in param_groups(model, 1.0, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)}
     out = {}
     for name, op in uses.items():
+        (key,) = [k for k in model.params if k.rsplit("__", 1)[0] == name]
+        g, group = model.params[key].grad.abs(), groups[key]
+        damping = group["eps"] / math.sqrt(1 - group["betas"][1])     # against the uncorrected second moment too
+        assert float((g ** 2 / (g + damping)).sum() / g.sum()) > 1 - 1e-6, f"{name}: its first step is not sign(G)"
         (x,), (y,) = rec[op.inputs[0].name], rec[op.output.name]
         out[name] = action(x.shape[-1], *kernels(x.detach(), y.grad.detach()))
-    return out
+    norms = {(k.rsplit("__", 1)[0], int(k.rsplit("__", 1)[1])): float(p.grad.pow(2).sum())
+             for k, p in model.params.items() if p.grad is not None}
+    return out, norms
 
 
 @cached.cache
@@ -128,17 +139,22 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
     r = _release(model)
     graph, d = r.traced.graph, r.derivation
     batch, seq = r.example(None)[0].shape
+    assert batch * seq in NULL_TOKENS, "the law statistic's null is not calibrated at this batch"
     groups = _stepped(r)
     rules = _rules(r, perturbed)
     seeds = range(first_seed, first_seed + STEP_SEEDS)
-    # its default eps is negligible against every gradient, so the step is lr sign(G): the law's step (conformance's
-    # damps)
     runs = {ratio: [measure_first_step(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
                                        seed=seed, base_depth=graph.base_depths, derivation=d, rules=rules,
                                        groups={g: [g] for g in groups})
                     for seed in seeds] for ratio in WIDTH_RATIOS}
     uses = {g: op for g, op in _law_uses(graph).items() if g in groups}
-    actions = {ratio: [_actions(r, uses, ratio, seed) for seed in seeds] for ratio in WIDTH_RATIOS}
+    actions = {}
+    for ratio in WIDTH_RATIOS:
+        actions[ratio] = []
+        for seed, m in zip(seeds, runs[ratio]):
+            a, norms = _actions(r, uses, ratio, seed)
+            assert norms == m.grad_f2, f"the kernels' pass is not the measured step's at width ratio {ratio}, seed {seed}"
+            actions[ratio].append(a)
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
     checks = {}
     for g in groups:
@@ -232,28 +248,34 @@ def test_release_model_first_steps_move_their_layers_as_derived_or_are_listed(mo
     _ratchet(listed("release first step", model), checks)
 
 
-@pytest.mark.parametrize("tokens", (128, 512))      # the Llamas' and V4.1's CPU batches: 8 x 16, 8 x 64 positions
+@pytest.mark.slow       # minutes: REPLICATIONS runs of 24 sign steps to width 512
+@pytest.mark.parametrize("tokens", NULL_TOKENS)
 def test_the_finite_law_statistic_passes_its_own_model_and_rejects_the_limit(tokens):
     """The law's own model (token-collision Gaussian inputs over the CPU vocab, Gaussian cotangents, one sign step) at
-    the first-step checks' fans and seeds, read by `law_check`: the law passes FINITE_LAW, the engine's limit reading
-    (each step coherent from the base: A grows like the fan) fails it."""
+    the first-step checks' fans and seeds, read by `law_check` in REPLICATIONS independent runs: the law fails
+    FINITE_LAW at most at its level's binomial bound, the engine's limit reading (each step coherent from the base: A
+    grows like the fan) in every run."""
     gen = torch.Generator().manual_seed(tokens)
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
-    measured, law, limit = [], [], []
-    for ratio in WIDTH_RATIOS:
-        n = CPU["width"] * ratio
-        drawn = []
-        for _ in range(STEP_SEEDS):
-            ids = torch.randint(0, CPU["vocab"], (tokens,), generator=gen)
-            inputs = torch.randn(CPU["vocab"], n, generator=gen, dtype=torch.float64)[ids]
-            cotangents = torch.randn(tokens, n, generator=gen, dtype=torch.float64)
-            change = float((torch.sign(cotangents.T @ inputs) @ inputs.T).pow(2).mean().sqrt())
-            drawn.append((change, action(n, *kernels(inputs, cotangents))))
-        measured.append([c for c, _ in drawn])
-        law.append([a for _, a in drawn])
-        limit.append([n] * STEP_SEEDS)
-    assert law_check("law", x, measured, law).failure(FINITE_LAW, ERROR_RATE) is None
-    assert law_check("limit", x, measured, limit).failure(FINITE_LAW, ERROR_RATE) is not None
+    rejected = {"law": 0, "limit": 0}
+    for _ in range(REPLICATIONS):
+        measured, law, limit = [], [], []
+        for ratio in WIDTH_RATIOS:
+            n = CPU["width"] * ratio
+            drawn = []
+            for _ in range(STEP_SEEDS):
+                ids = torch.randint(0, CPU["vocab"], (tokens,), generator=gen)
+                inputs = torch.randn(CPU["vocab"], n, generator=gen, dtype=torch.float64)[ids]
+                cotangents = torch.randn(tokens, n, generator=gen, dtype=torch.float64)
+                change = float((torch.sign(cotangents.T @ inputs) @ inputs.T).pow(2).mean().sqrt())
+                drawn.append((change, action(n, *kernels(inputs, cotangents))))
+            measured.append([c for c, _ in drawn])
+            law.append([a for _, a in drawn])
+            limit.append([n] * STEP_SEEDS)
+        for name, predicted in (("law", law), ("limit", limit)):
+            rejected[name] += law_check(name, x, measured, predicted).failure(FINITE_LAW, ERROR_RATE) is not None
+    assert rejected["law"] <= stats.binom.ppf(1 - ERROR_RATE, REPLICATIONS, ERROR_RATE), rejected
+    assert rejected["limit"] == REPLICATIONS, rejected
 
 
 def _disagreements(a: dict, b: dict) -> list[str]:
@@ -283,8 +305,11 @@ def _disagreements(a: dict, b: dict) -> list[str]:
                          ids=["conformance", "first_step"])
 def test_the_seed_margin_is_calibrated_on_a_held_out_block(model, checks, seeds):
     """The gate's margin reads the seeds' spread as the slope's whole noise: a held-out block at the same sizes
-    agrees with the gated one within the two-sample band (`_disagreements`)."""
-    assert _disagreements(checks(model), checks(model, first_seed=seeds)) == []
+    agrees with the gated one within the two-sample band (`_disagreements`), and misses no LAW row unlisted
+    (FINITE_LAW holds on seeds it was not set on)."""
+    held = checks(model, first_seed=seeds)
+    assert _disagreements(checks(model), held) == []
+    assert [k for k in _missed(held) if k[1] == LAW and k not in listed("release first step", model)] == []
 
 
 @pytest.mark.slow
