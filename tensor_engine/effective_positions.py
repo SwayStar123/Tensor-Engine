@@ -9,6 +9,7 @@ traces (which is its upper bound when the cotangents are isotropic, P300 #8).
 from __future__ import annotations
 
 import math
+import numbers
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -40,22 +41,19 @@ SIGN_LAW = Stated(
 @dataclass(frozen=True)
 class IdScope:
     """What a token-collision P_eff was computed for: a read whose input at each use is a coordinate-carrying odd map of
-    that use's row of a fresh Gaussian table (`_lookup`), Gaussian at init (`Primitive.law`), over ``ids`` distinct ids,
-    a count fixed along every axis, at ``uses`` uses per step."""
+    that use's row of a fresh Gaussian table, Gaussian in the width limit (`Primitive.law`), over ``ids`` distinct ids
+    (fixed along every axis) at ``uses`` uses per step."""
     ids: int
     uses: int
 
 
 @dataclass(frozen=True)
 class EffectivePositions:
-    """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first); ``error``: its evaluation error
-    estimate against that law's exact value (quadrature tails and step, or a bracket's half-width; None: not estimated,
-    a single sample's estimate); ``bracket``: certified bounds on the exact value (up to floating-point rounding) where
-    computed; ``approximate``: ``inverse`` is only the bracket's midpoint, so the law reads the bracket (`span`);
-    ``scope``: what the law asks of a read (None: nothing, the declarer's premise; `IdScope`); ``bounded``: the law
-    establishes P_eff <= the read's uses per step T (`finite_width` checks it); ``moving``: the share of output rows
-    whose gradient is not identically zero (d'Sd > 0; the others' step is zero, so the action is the moving rows' law
-    times it, its meeting theirs)."""
+    """1/P_eff (``inverse``; 0: no overlap) under the law ``stated`` (its source first). ``error``: the evaluation
+    error's estimate against the law's value (None: not estimated); ``bracket``: certified bounds (up to rounding);
+    ``approximate``: ``inverse`` is the bracket's midpoint; ``scope``: what the law asks of a read (None: nothing);
+    ``bounded``: the law establishes P_eff <= the read's uses per step; ``moving``: the share of output rows with
+    d'Sd > 0 (the others' step is zero)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -82,11 +80,13 @@ class EffectivePositions:
 
     @property
     def span(self) -> tuple[float, float]:
-        """The interval 1/P_eff is known to lie in: the bracket where ``inverse`` is its midpoint, all of [0, 1] for an
-        estimate whose error is not estimated (``error`` None: it decides no side), else the value."""
+        """The interval 1/P_eff lies in: the bracket where ``inverse`` is its midpoint, all of [0, 1] where ``error``
+        is not estimated, else ``inverse`` +- ``error`` (a point only at zero error)."""
         if self.approximate:
             return self.bracket
-        return (0.0, 1.0) if self.error is None else (self.inverse, self.inverse)
+        if self.error is None:
+            return 0.0, 1.0
+        return max(0.0, self.inverse - self.error), min(1.0, self.inverse + self.error)
 
     @property
     def value(self) -> float:
@@ -118,13 +118,9 @@ class EffectivePositions:
 
 
 def _lookup(op, zero: frozenset) -> tuple:
-    """(the one-hot lookup the read ``op``'s input is a coordinate-carrying odd map of, None), or (None, why not):
-    every op upstream position-wise and deterministic (`PositionMap.rows` 1) and, from the input back, each odd in its
-    one input (`Primitive.odd_slots`) and carrying its coordinates (`Primitive.carried`: a linear map starts a new
-    space, whose coordinates are correlated across the fan given its weight), not a stream and not using the read's
-    parameter, to a lookup of a one-hot graph input odd in a table that is a fresh random draw (`differs_at_init`, not
-    in the zero set ``zero``, not pretrained, no traced non-normal init: rows independent, entries i.i.d. symmetric):
-    distinct ids' inputs are centred and independent, and independent across the fan."""
+    """(the lookup in a fresh i.i.d. table whose row the read ``op``'s input is a position-wise, coordinate-carrying odd
+    map of, None), or (None, why not): distinct ids' inputs are then centred, independent, and independent across the
+    fan."""
     if len(op.inputs) != 1:
         return None, f"it reads {len(op.inputs)} inputs"
     if mixing := [o.output.name for o in Graph.upstream_ops(op.inputs) if of(o).position_map(o).rows != 1]:
@@ -159,14 +155,13 @@ def _lookup(op, zero: frozenset) -> tuple:
 
 
 def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePositions:
-    """A P_eff the user declares (e.g. a real-text count from a separate derivation), stated as declared: it applies to
-    every read it is given for, every output row moving. P_eff >= 1 (1/P_eff <= 1 for every law, see
-    `EffectivePositions`); math.inf declares no overlap. ``bounded``: ``law`` establishes P_eff <= the read's uses per
-    step (checked against each read's)."""
-    if isinstance(p_eff, bool) or not isinstance(p_eff, (int, float)) or math.isnan(p_eff) or p_eff < 1:
+    """A P_eff the user declares (e.g. a real-text count from a separate derivation), every output row moving;
+    math.inf declares no overlap. ``bounded``: ``law`` establishes P_eff <= each read's uses per step."""
+    if isinstance(p_eff, bool) or not isinstance(p_eff, numbers.Real) or math.isnan(p_eff) or p_eff < 1:
         raise ValueError(f"P_eff = {p_eff!r}: a declared count is a number >= 1 (or math.inf)")
     if not isinstance(law, str) or not law.strip():
         raise ValueError("declared P_eff needs the law it was derived under")
+    p_eff = float(p_eff)
     return EffectivePositions(0.0 if p_eff == math.inf else 1 / p_eff,
                               (Stated("declared positions law", f"P_eff = {p_eff} as declared: {law}; every output "
                                       "row moving; P_eff <= the read's uses per step "
@@ -175,35 +170,33 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
 
 
 def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:
-    """1/P_eff = mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over the moving rows of declared init kernels: input Gram
-    ``gram`` (T x T, x x^T / n) and cotangent rows ``cotangents`` (T x m; a row with d'Sd = 0 has a zero gradient and
-    does not move: `EffectivePositions.moving`, as P300 normalises by all m rows). ``coordinates``: ``gram`` is the
-    sample Gram of n Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
-    (1 - 1/n)/P_eff + 1/n, which is inverted. That is one draw's estimate: its error is not estimated, the ratio's bias
-    from dividing by the sample trace is not removed, and a plug-in at or below the 1/n floor is refused (noise there
-    does not determine P_eff), so the estimates it returns are selected above the floor: their mean over draws is
-    biased up (towards smaller P_eff) where the floor is within the noise."""
-    s = np.asarray(gram, dtype=float)
+    """1/P_eff = mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over the moving rows (d'Sd > 0) of declared init kernels: input
+    Gram ``gram`` (T x T, x x^T / n), cotangent rows ``cotangents`` (T x m). ``coordinates``: ``gram`` is the sample
+    Gram of n Gaussian coordinates, whose plug-in mean given d and the population trace is (1 - 1/n)/P_eff + 1/n,
+    inverted here: one draw's estimate (error not estimated, the sample trace's bias in the denominator kept), refused
+    at or below the 1/n floor, so the estimates returned are selected above it."""
+    s, lam, _ = _psd(gram, "gram")
+    t_uses = s.shape[0]
     d = np.asarray(cotangents, dtype=float)
     d = d[:, None] if d.ndim == 1 else d
-    if s.ndim != 2 or s.shape[0] != s.shape[1] or d.ndim != 2 or d.shape[0] != s.shape[0]:
-        raise ValueError(f"gram {s.shape} must be T x T and cotangents {d.shape} T x m")
-    if not (np.isfinite(s).all() and np.isfinite(d).all() and np.allclose(s, s.T) and np.trace(s) > 0):
-        raise ValueError("gram must be a finite symmetric Gram with positive trace, cotangents finite")
+    if d.ndim != 2 or d.shape[0] != t_uses or not d.size or not np.isfinite(d).all():
+        raise ValueError(f"cotangents {d.shape} must be finite and T x m, T = {t_uses} the gram's")
     sd = s @ d
     w = (d * sd).sum(0)
-    keep = w > 0
+    # still: d'Sd within its rounding (S's entries, two length-T sums), <= (2T^2 + T) eps lambda_max |d|^2 as
+    # |d|'|S||d| <= T lambda_max |d|^2
+    keep = w > 3 * t_uses ** 2 * np.finfo(float).eps * lam[-1] * (d * d).sum(0)
     if not keep.any():
         raise ValueError("no cotangent row has d'Sd > 0: no row moves")
     plug = float(((sd[:, keep] ** 2).sum(0) / w[keep]).mean() / np.trace(s))
     moving = float(keep.mean())
-    text = (f"1/P_eff read from declared init kernels: T = {s.shape[0]} uses, {int(keep.sum())} of {keep.size} "
-            "cotangent rows moving, mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over them")
+    text = (f"1/P_eff read from declared init kernels: T = {t_uses} uses, {int(keep.sum())} of {keep.size} "
+            "cotangent rows moving (d'Sd above its rounding), mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over them")
     if coordinates is None:
         return EffectivePositions(plug, (Stated("init kernels", text), SIGN_LAW), moving=moving)
-    if not isinstance(coordinates, int) or coordinates < 2:
+    if isinstance(coordinates, bool) or not isinstance(coordinates, numbers.Integral) or coordinates < 2:
         raise ValueError(f"coordinates = {coordinates!r}: the sample Gram's coordinate count is an int >= 2")
-    n = coordinates
+    n = int(coordinates)
     corrected = (plug - 1 / n) / (1 - 1 / n)
     if corrected <= 0:
         raise ValueError(f"plug-in 1/P_eff {plug:.6g} at or below its 1/n floor {1 / n:.6g}: one draw's noise there "
@@ -234,19 +227,22 @@ def _laplace(evaluate, head: float, scale: float) -> tuple[float, float]:
 def gaussian(gram, cotangent_covariance=None) -> EffectivePositions:
     """P300 (9): 1/P_eff = (1/tr S) int_0^inf tr[J (I + 2tL)^-1] det(I + 2tL)^-1/2 dt, L = Gamma^1/2 S Gamma^1/2,
     J = Gamma^1/2 S^2 Gamma^1/2, for fixed Gaussian input covariance S across uses and cotangent covariance Gamma
-    (None: identity)."""
-    s = np.asarray(gram, dtype=float)
+    (None: identity). Both are scaled to unit largest entry (1/P_eff is scale-invariant) and their eigenvalues within
+    rounding read as zero. Gamma proportional to I bounds P_eff by T: d'S^2d/d'Sd >= d'Sd/d'd, whose mean is tr S/T."""
+    s, s_eig, _ = _psd(gram, "gram")
     t_uses = s.shape[0]
-    gamma = np.eye(t_uses) if cotangent_covariance is None else np.asarray(cotangent_covariance, dtype=float)
-    root = _psd_root(gamma, "cotangent covariance")
-    s_eig = np.linalg.eigvalsh(_symmetric(s, "gram"))
-    if s_eig[0] < -1e-12 * max(s_eig[-1], 0.0) or s_eig[-1] <= 0:
-        raise ValueError("gram is not a nonzero positive semidefinite matrix")
+    if cotangent_covariance is None:
+        isotropic, root = True, np.eye(t_uses)
+    else:
+        gamma, g_eig, g_vec = _psd(cotangent_covariance, "cotangent covariance", t_uses)
+        isotropic = np.array_equal(gamma, np.eye(t_uses))
+        root = np.eye(t_uses) if isotropic else (g_vec * np.sqrt(g_eig)) @ g_vec.T
     lam, u = np.linalg.eigh(root @ s @ root)
-    lam = np.clip(lam, 0.0, None)
+    lam = np.where(lam > _rounding(lam), lam, 0.0)
     if lam[-1] <= 0:
         raise ValueError("Gamma^1/2 S Gamma^1/2 = 0: the summed gradient has no variance")
-    j = np.einsum("ik,ij,jk->k", u, root @ s @ s @ root, u)
+    # J vanishes on L's null space (L u = 0 gives S Gamma^1/2 u = 0): its rounding there would never decay
+    j = np.where(lam > 0, np.einsum("ik,ij,jk->k", u, root @ s @ s @ root, u), 0.0)
 
     def evaluate(t):
         q = 1 + 2 * t[:, None] * lam
@@ -256,47 +252,61 @@ def gaussian(gram, cotangent_covariance=None) -> EffectivePositions:
     trace = float(np.trace(s))
     cotangents = "isotropic" if cotangent_covariance is None else "declared"
     law = Stated("Gaussian uses", f"inputs N(0, S) across T = {t_uses} uses with {cotangents} Gaussian cotangents; "
-                 f"1/P_eff by P300 (9)'s Laplace quadrature, estimated error {error / trace:.2g} (tail bounds plus a "
-                 "trapezoid estimate, read as exact); every output row moving (d'Sd > 0 almost surely, L != 0)")
-    return EffectivePositions(float(integral / trace), (law, SIGN_LAW), float(error / trace))
+                 f"1/P_eff by P300 (9)'s Laplace quadrature, eigenvalues within rounding read as zero, estimated error "
+                 f"{error / trace:.2g} (tail bounds plus a trapezoid estimate); every output row moving (d'Sd > 0 "
+                 "almost surely, L != 0)" + ("; P_eff <= T (Gamma proportional to I)" if isotropic else ""))
+    return EffectivePositions(float(integral / trace), (law, SIGN_LAW), float(error / trace), bounded=isotropic)
 
 
-def _symmetric(m: np.ndarray, name: str) -> np.ndarray:
-    if m.ndim != 2 or m.shape[0] != m.shape[1] or not np.isfinite(m).all() or not np.allclose(m, m.T):
-        raise ValueError(f"{name} must be a finite symmetric square matrix")
-    return (m + m.T) / 2
+def _rounding(eig: np.ndarray) -> float:
+    """Eigenvalues at or below it are rounding: eigh's backward error is a small multiple of T eps lambda_max."""
+    return 4 * len(eig) * np.finfo(float).eps * max(eig[-1], 0.0)
 
 
-def _psd_root(m: np.ndarray, name: str) -> np.ndarray:
-    lam, u = np.linalg.eigh(_symmetric(m, name))
-    if lam[0] < -1e-12 * max(lam[-1], 0.0):
-        raise ValueError(f"{name} is not positive semidefinite")
-    return (u * np.sqrt(np.clip(lam, 0.0, None))) @ u.T
+def _psd(m, name: str, size: int | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``m`` scaled to unit largest entry and symmetrised, its eigenvalues (within rounding: zero) and vectors."""
+    m = np.asarray(m, dtype=float)
+    if m.ndim != 2 or m.shape[0] != m.shape[1] or not m.size or not np.isfinite(m).all():
+        raise ValueError(f"{name} {m.shape} must be a finite nonempty square matrix")
+    if size is not None and m.shape[0] != size:
+        raise ValueError(f"{name} is {m.shape[0]} x {m.shape[0]}, not T x T, T = {size} the gram's")
+    top = np.abs(m).max()
+    if top == 0:
+        raise ValueError(f"{name} is zero")
+    m = m / top
+    if not np.allclose(m, m.T):
+        raise ValueError(f"{name} is not symmetric")
+    m = (m + m.T) / 2
+    lam, u = np.linalg.eigh(m)
+    floor = _rounding(lam)
+    if lam[0] < -floor:
+        raise ValueError(f"{name} is not positive semidefinite (eigenvalue {lam[0]:.3g} of largest {lam[-1]:.3g})")
+    return m, np.where(lam > floor, lam, 0.0), u
+
+
+def _count(x, name: str) -> int:
+    if isinstance(x, bool) or not isinstance(x, numbers.Integral) or x < 1:
+        raise ValueError(f"{name} = {x!r} must be a positive int")
+    return int(x)
 
 
 def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *,
                vocab: int | None = None) -> EffectivePositions:
-    """P_eff of a read whose input is a function of its own use's token id alone (i.i.d. standard Gaussian coordinates
-    across ids, e.g. a first block reading a normalised embedding), with independent equal-variance Gaussian cotangents
-    across the T = batch x seq_len uses and i.i.d. ids of unigram law ``tokens`` (None: uniform over ``vocab``). It
-    applies only to reads for which that holds by graph structure, at this id count and T (`IdScope`,
-    `EffectivePositions.misses`), and establishes P_eff <= T (``bounded``: 1/P_eff = (1 + a nonnegative mean) / T).
+    """P_eff of a read whose input at each use is a function of that use's token id alone, for i.i.d. ids of unigram law
+    ``tokens`` (None: uniform over ``vocab``) at T = batch x seq_len uses with independent equal-variance Gaussian
+    cotangents; scoped to reads where that holds by structure (`IdScope`), it establishes P_eff <= T.
 
-    Given occupancy counts c_v, S is the id-indicator Gram, D_v ~ N(0, c_v) the summed cotangents of id v, and
-    1/P_eff = (1/T) E[sum c_v D_v^2 / sum D_v^2] = (1/T)(1 + E sum_v c_v (c_v - 1) Z_v^2 / Q), Q = sum c_v Z_v^2.
-    Exact: the Laplace integral of the multinomial expectation, a coefficient extraction
-    T! [x^T] prod_v sum_k phi_t(k) (p_v x)^k / k!, by nonnegative power-series products (relative accuracy kept).
-    Bracket (always): upper the trace ratio 1/T + (1 - 1/T) sum p^2 (P300 #8); lower Jensen over the other ids'
-    energy, E[Z_v^2/Q] >= E[Z^2 / (c_v Z^2 + T - c_v)]. Above EXACT_BUDGET the value is the bracket's midpoint,
-    stated so and read as the bracket (``approximate``)."""
-    if not all(isinstance(x, int) and x >= 1 for x in (batch, seq_len)):
-        raise ValueError(f"batch {batch!r} and seq_len {seq_len!r} must be positive ints")
+    Given occupancy counts c_v, 1/P_eff = (1/T)(1 + E sum_v c_v (c_v - 1) Z_v^2 / Q), Q = sum c_v Z_v^2. Exact: the
+    Laplace integral of the multinomial expectation, T! [x^T] prod_v sum_k phi_t(k) (p_v x)^k / k!, by nonnegative
+    power-series products. Bracket: upper the trace ratio 1/T + (1 - 1/T) sum p^2 (P300 #8), lower Jensen over the other
+    ids' energy, E[Z_v^2/Q] >= E[Z^2 / (c_v Z^2 + T - c_v)]. Above EXACT_BUDGET, the bracket's midpoint
+    (``approximate``)."""
+    batch, seq_len = _count(batch, "batch"), _count(seq_len, "seq_len")
     total = batch * seq_len
     if (tokens is None) == (vocab is None):
         raise ValueError("give exactly one of tokens (a unigram law) and vocab (uniform ids)")
     if tokens is None:
-        if not isinstance(vocab, int) or vocab < 1:
-            raise ValueError(f"vocab = {vocab!r} must be a positive int")
+        vocab = _count(vocab, "vocab")
         probs, counts = np.array([1 / vocab]), np.array([vocab])
         law = f"token ids uniform over {vocab}"
     else:
@@ -308,9 +318,12 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     collision = float(counts @ probs ** 2)
     law += f" (collision probability {collision:.6g}), T = {batch} x {seq_len} = {total} uses"
     read = Stated("token-collision read",
-                  "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
-                  "Gaussian input by `Primitive.law`); stated: cotangents independent equal-variance Gaussians across "
-                  "uses")
+                  "applied only where its scope holds by structure: the read's input a position-wise, "
+                  "coordinate-carrying odd map of its use's row of a fresh i.i.d. Gaussian table, Gaussian in the "
+                  "width limit (`Primitive.law`), at this id count and T (`IdScope`); stated: cotangents independent "
+                  "equal-variance Gaussians across uses. The collision expectation is exact under the id law; its "
+                  "Gaussian-coordinate premise is exact where the read's input copies the table's entries (a raw "
+                  "Gaussian table) and a width-limit approximation, off by O(1/fan-in), behind a norm")
     upper = (1 + (total - 1) * collision) / total
     lower = (1 + _jensen(total, probs, counts)) / total
     cost = 3 * CHUNK * (total + 1) ** 2 * sum(2 * int(m).bit_length() for m in counts)
