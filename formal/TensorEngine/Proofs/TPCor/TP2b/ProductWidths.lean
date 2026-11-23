@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.CLT.GaussianMixture
-import TensorEngine.Proofs.Programs.K4
-import TensorEngine.Proofs.TPCor.TP2b.Network
 import TensorEngine.Proofs.ProgramsAS.Coupling
+import TensorEngine.Proofs.TPCor.TP2b.Network
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

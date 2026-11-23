@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.CLT.GramPositive
 import TensorEngine.Proofs.NoRank.Initial.Master
-import TensorEngine.Proofs.Programs.Rate.CvI
 
 open MeasureTheory Matrix Filter Topology
 

@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.Programs.Degenerate.BPLike
-import TensorEngine.Proofs.Programs.Kernel
-import TensorEngine.Proofs.Programs.Measurable.Master
+import TensorEngine.Proofs.Programs.Measurable.ACZero
+import TensorEngine.Proofs.Programs.Measurable.Moments
+import TensorEngine.Proofs.Programs.Measurable.PopGS
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped RealInnerProductSpace

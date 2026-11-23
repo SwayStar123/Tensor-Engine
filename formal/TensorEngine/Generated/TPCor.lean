@@ -2,7 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/TPCor.lean. -/
 import TensorEngine.Proofs.TPCor.GP.Readout
 import TensorEngine.Proofs.TPCor.GP.VariableWidth
-import TensorEngine.Proofs.TPCor.NTK.MLP
+import TensorEngine.Proofs.TPCor.NTK.MLPModel
 import TensorEngine.Proofs.TPCor.NTK.VariableWidth
 import TensorEngine.Proofs.TPCor.TP2b.Dynamics
 import TensorEngine.Proofs.TPCor.TP2b.OscillatingGate

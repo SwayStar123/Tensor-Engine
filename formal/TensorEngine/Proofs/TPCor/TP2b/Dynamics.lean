@@ -4,10 +4,8 @@ import Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Commute
 import Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Continuity
 import Mathlib.Data.Matrix.ColumnRowPartitioned
 import TensorEngine.Proofs.CLT.GramLaw
-import TensorEngine.Proofs.Programs.Rate.Ideal
 import TensorEngine.Proofs.TPCor.TP2b.InitialMoment
 import TensorEngine.Proofs.TPCor.TP2b.Stability
-import TensorEngine.Proofs.VardimReal.CfcPinv
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
 open scoped MatrixOrder

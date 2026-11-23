@@ -1,15 +1,10 @@
 import Mathlib.Analysis.Calculus.FDeriv.Pow
-import TensorEngine.Proofs.Blocks.Iid
 import TensorEngine.Proofs.CLT.GramSingle
-import TensorEngine.Proofs.Programs.Rate.Fourth
-import TensorEngine.Proofs.Programs.Training.Step
-import TensorEngine.Proofs.TPCor.NTK.Initialization
-import TensorEngine.Proofs.TPCor.NTK.MLPModel
-import TensorEngine.Proofs.Programs.Initial.Law
-import TensorEngine.Proofs.Programs.K4
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
-import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.Programs.General.Algebra
+import TensorEngine.Proofs.Programs.Training.Step
+import TensorEngine.Proofs.TPCor.NTK.Gradient
+import TensorEngine.Proofs.TPCor.NTK.MLPModel
+import TensorEngine.Proofs.TPCor.Rows
 
 open MeasureTheory ProbabilityTheory
 open scoped MatrixOrder Matrix

@@ -1,13 +1,8 @@
-import TensorEngine.Proofs.TPCor.GaussianInnovation
 import TensorEngine.Proofs.Blocks.RectZdot.Orth
 import TensorEngine.Proofs.NoRank.Initial.Encoding
-import TensorEngine.Proofs.Programs.Initial.BPLike
-import TensorEngine.Proofs.Programs.Master
 import TensorEngine.Proofs.Programs.Measurable.Master
-import TensorEngine.Proofs.Programs.Rate.CvI
-import TensorEngine.Proofs.Programs.Univ.Apriori.Program
-import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.ProgramsAS.Initial
+import TensorEngine.Proofs.TPCor.GaussianInnovation
 
 open MeasureTheory Filter Topology Matrix ProbabilityTheory
 open scoped MatrixOrder

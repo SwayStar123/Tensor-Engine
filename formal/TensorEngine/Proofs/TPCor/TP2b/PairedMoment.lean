@@ -1,10 +1,7 @@
-import TensorEngine.Proofs.ProgramsAS.Complete
-import TensorEngine.Proofs.Programs.Rate.Stab
-import TensorEngine.Proofs.RatesPair.Layer
 import Mathlib.Analysis.Calculus.FDeriv.Mul
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
-import TensorEngine.Proofs.ProgramsAS.ExecStable
-import TensorEngine.Proofs.TPCor.TP2b.InitialMoment
+import TensorEngine.Proofs.NoRank.Initial.Master
+import TensorEngine.Proofs.RatesPair.Layer
 import TensorEngine.Proofs.TPCor.TP2b.Network
 
 open MeasureTheory Filter Topology Matrix

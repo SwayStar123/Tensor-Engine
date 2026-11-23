@@ -1,4 +1,5 @@
 import TensorEngine.Generated.TPCor
+import TensorEngine.Proofs.TPCor.NTK.MLP
 
 namespace TensorEngine
 

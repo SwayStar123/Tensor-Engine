@@ -6,7 +6,7 @@ AREA = "TPCor"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.TPCor.GP.Readout",
     "TensorEngine.Proofs.TPCor.GP.VariableWidth",
-    "TensorEngine.Proofs.TPCor.NTK.MLP",
+    "TensorEngine.Proofs.TPCor.NTK.MLPModel",
     "TensorEngine.Proofs.TPCor.NTK.VariableWidth",
     "TensorEngine.Proofs.TPCor.TP2b.Dynamics",
     "TensorEngine.Proofs.TPCor.TP2b.OscillatingGate",

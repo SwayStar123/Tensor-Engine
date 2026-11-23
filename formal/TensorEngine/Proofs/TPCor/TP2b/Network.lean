@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.CLT.GaussianMixture
-import TensorEngine.Proofs.NoRank.Initial.Master
+import TensorEngine.Proofs.NoRank.Initial.Program
 import TensorEngine.Proofs.Programs.Training.Defs
 import TensorEngine.Proofs.TPCor.NTK.Gradient
 

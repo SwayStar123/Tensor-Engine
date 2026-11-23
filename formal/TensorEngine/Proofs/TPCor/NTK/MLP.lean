@@ -1,4 +1,3 @@
-import TensorEngine.OpsReal
 import TensorEngine.Proofs.TPCor.NTK.MLPTrace
 
 open MeasureTheory ProbabilityTheory Filter Topology
