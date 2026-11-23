@@ -1,21 +1,25 @@
-"""Which Adam eps rule along batch B and duration D is right: the engine's eps ~ sqrt(v) (B^-1/2 D^0, `sde.schedule`)
-or Complete(d)P's eps ~ sqrt(D / B) (`tests.references.COMPLETE_D_P_SCHEDULE`)? Both share lr, betas and steps.
+"""Adam eps along batch B and duration D on the shipped path: what the engine's eps ~ sqrt(v) (B^-1/2 D^0,
+`sde.schedule`) rests on, and the premise behind Complete(d)P's eps ~ sqrt(D / B) (`tests.references`).
 
-Shipped path: an engine graph x -> W -> loss, `param_groups` + `EngineOptimizer` Adam (lr / betas / eps rendered per
-cell); the paper's rule multiplies each group's eps by PAPER_EPS. Task: linear teacher-student regression; the teacher
-reads the large-scale inputs only, the small-scale ones are distractors, so eps shapes the preconditioner and the base
-optimum has eps ~ sqrt(v). Each (B, D) cell realises the engine's own run family `WEAK` (mean gradient ~ D^-1/2 at
-fixed one-sample noise: curvature c^2 = mean_gradient / displacement, label noise ~ token_noise / c), on which Adam's
-trajectory law is invariant along D under the engine's eps and invariant in eps / sqrt(m_D) under the paper's
-(Malladi's batch rule under Adam's exact scale gauge). Loss: exact population excess loss / c^2, averaged over the
-last TAIL run fraction (a law-invariant functional).
+Both rules share lr, betas and steps and both make eps track sqrt(v); they differ in the premise of how sqrt(v) moves
+along D. Two parts (protocol: experiments/eps_duration_preregistration.md):
+- weak: the engine's run family `WEAK` (mean gradient ~ D^-1/2 at fixed one-sample noise) realised per cell. Theory
+  says the trajectory law is invariant along D under the engine's eps (Malladi's batch rule under Adam's scale gauge).
+  This verifies that invariance at finite size and that eps* tracks sqrt(v_hat); it does not decide between the rules,
+  because the loss times sqrt(D) is the family on which the paper's eps is the invariant one (the planted control).
+- fixed: one loss at every D, the family-independent test of the premise: the D-slope of sqrt(v_hat) on the executed
+  optimizer state (the paper's factor is exact only if it equals its eps exponent), and descriptive outcomes.
+Task: linear teacher-student regression; the teacher reads the large-scale inputs only, so eps shapes the
+preconditioner and eps ~ sqrt(v) at the base optimum. Loss: exact population excess loss / c^2, averaged over run
+fractions 0.8 .. 1 (a law-invariant functional).
 
-    python -m experiments.eps_duration [--stage design|controls|main|transfer|fixed|all] [--quick] [--workers 3]
+    python -m experiments.eps_duration [--stage controls|design|weak|finite|fixed|all] [--quick] [--workers 4]
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import multiprocessing
 import sys
 import time
@@ -33,43 +37,46 @@ from tensor_engine import ADAM, EngineOptimizer, Graph, TrainingScale, derive_fo
 from tensor_engine.calculus import Elementwise
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from experiments.reporting import quadratic_optimum, slope
 from tests import references as ref
 
 WEAK = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 SCHEDULE = schedule(Elementwise(), WEAK)
-PAPER_EPS = ref.COMPLETE_D_P_SCHEDULE["eps"] - SCHEDULE.eps   # the paper's eps over the engine's (exponents subtract)
-# Task constants, chosen on DESIGN_SEEDS (experiment notes): an interior eps optimum needs the distractors (without
-# them the joint optimum is eps -> 0); out = 64 rows are near-independent replicates that cut the loss noise.
+PAPER = ref.COMPLETE_D_P_SCHEDULE
+PAPER_EPS = PAPER["eps"] - SCHEDULE.eps        # the paper's eps over the engine's (exponents subtract)
+# Task constants, chosen on DESIGN_SEEDS: without the distractors the joint (lr, eps) optimum is eps -> 0; the 64
+# output rows are near-independent replicates; the tail mean beat the final iterate on effect / null (9.2 vs 6.0).
 RELEVANT = (8, 0.0, 2.0)        # inputs the teacher reads: count, log2 scale range
 DISTRACTORS = (24, -3.0, -1.0)  # inputs it ignores
 DIMS = {"in": RELEVANT[0] + DISTRACTORS[0], "out": 64}
 SIGMA = 4.0                     # label noise at the base cell
 TEACHER = 0.125                 # std of the teacher's displacement from the init on the relevant inputs
+TEACHER_SEED = 50_000           # offset: the teacher's draw is independent of the init's
 BASE_BATCH, BASE_STEPS = 8, 512
 BETAS = (0.9, 0.99)
-TAIL = 0.2                      # loss = mean over run fractions 0.8, 0.85, ..., 1
-LR0, EPS0 = 0.005 * 2 ** -0.5, 2 ** 0.5   # the base cell's (lr, eps) optimum on DESIGN_SEEDS (eps: on the LR0 row)
+TAIL = (0.8, 0.85, 0.9, 0.95, 1.0)   # run fractions the loss and sqrt(v_hat) are averaged over
+LR0, EPS0 = 0.005 * 2 ** -0.5, 2 ** 0.5   # base (lr, eps) optimum on DESIGN_SEEDS (rho = eps / sqrt(v_hat) ~ 1)
 DESIGN_SEEDS = (100, 101, 102, 103, 104, 105)
-SEEDS = (200, 201, 202, 203, 204)     # confirmatory evaluation seeds (round 1 used 0..4)
-STREAMS = (10_000, 11_000)            # data-stream offsets; each loss is their mean
-RESAMPLE = (20_000, 21_000)           # the null's fresh streams (same teacher and init)
-EPS_GRID = np.arange(-2.0, 4.01, 0.5)          # log2 (base eps / EPS0)
-LR_GRID = np.arange(-1.0, 1.01, 0.5)           # log2 (base lr / LR0), per-cell tuning
-TUNE_EPS_GRID = np.arange(-2.0, 4.01, 1.0)
-BATCHES, DURATIONS = (1, 2, 4), (1, 4, 16)
+SEEDS = (300, 301, 302, 303, 304)    # round 3 (rounds 1, 2 used 0..4, 200..204)
+STREAMS = (10_000, 11_000)           # two independent data streams per run: their split is the null
+EPS_GRID = np.arange(-2.0, 3.01, 0.5)      # log2 (base eps / EPS0)
+LR_GRID = np.arange(-3.0, 1.01, 0.5)       # log2 (base lr / LR0), per-cell tuning on the fixed problem
+K = 3                                      # decision multiple of SE; 5 seeds = 4 dof
 OUT = Path("results/eps_duration")
-# Registered criteria (experiment notes §2): statistic, prediction, and the SE multiple that decides.
 REGISTERED = {
-    "G1": "loss x4 with eps x4 bitwise; eps* moves log2 4 = 2 octaves (|err| < 1e-9); planted PAPER_EPS adds 1/2",
-    "G2": "base cell: log L(eps0 x4) - log L(eps0) and log L(eps0 / 4) - log L(eps0) both >= 3 SE",
-    "G3": ">= 80% of (cell, seed) eps* interior",
-    "P1": "eps* slope per D doubling (pooled over B): engine 0, paper 1/2; decisive if the other is >= 3 SE away",
-    "P2": "curve collapse at D x16 (pooled over B): engine shift excess over the null < 3 SE, paper shift >= 3 SE",
-    "P3": "loss residual at D x16: engine arm within 3 SE of 0; paper arm >= 3 SE and within 3 SE of its prediction",
-    "S1": "eps* slope per B doubling: -1/2 (both rules) within 3 SE",
-    "S2": "rho = eps / sqrt(v_hat): engine D- and B-slope within 0.05 of 0; paper D-slope 1/2",
-    "S3": "transfer (B x1): paired paper - engine log loss vs the engine- and paper-invariance predictions",
-    "S4": "fixed D, B x2 / x4: engine residual within 3 SE of 0; eps-unscaled control claimed if predicted >= 3 SE",
+    "G1": "loss x4 with eps x4: bitwise trajectory; loss x4 alone moves eps* by log2 4; planted PAPER_EPS adds its "
+          "tokens exponent to the eps* D-slope (all exact)",
+    "F1": "fixed problem, each rule, B x1 and x4: D-slope of log2 sqrt(v_hat) <= K SE above 0 and the paper's eps "
+          "tokens exponent >= K SE away (its factor is exact only at that slope)",
+    "F2": "fixed problem: B-slope of log2 sqrt(v_hat) within K SE of the engine's eps batch exponent (the observable "
+          "resolves a known slope)",
+    "F3": "fixed problem, descriptive: paper - engine log loss at the pinned lr and with lr retuned per rule and cell "
+          "(interior optima required); retuned-lr shift against the homogeneous-group lr-cut factor",
+    "C1": "weak family, finite size, per B: the eps* D-slope (vs the engine's eps tokens exponent) and the engine loss "
+          "residual over D x{4,16,64} against D x{1,4,16} on the same seeds; weak error ~ eta^2 ~ 1/K predicts a factor "
+          "~4. Pass: a departure resolved at K SE must at least halve, and each is within K SE at D x{4,16,64}",
+    "C2": "weak family, D x{4,16,64}: engine-shift collapse excess below 1/10 of the paper-shift excess (mean + K SE)",
+    "C3": "weak family: rho = eps / sqrt(v_hat) D-slope within K null SE of 0 under the engine's eps",
 }
 
 
@@ -86,25 +93,29 @@ def _scales() -> torch.Tensor:
 
 
 def _family(ratios: dict, fixed: bool) -> tuple[float, float]:
-    """(input scale c, label noise): WEAK at these ratios, or the base problem at every D if ``fixed``."""
+    """(input scale c, label noise): WEAK at these ratios (c^2 = mean_gradient / displacement, c * noise ~
+    token_noise), or the base problem at every D if ``fixed``."""
     if fixed:
         return 1.0, SIGMA
     c = (WEAK.mean_gradient.value(ratios) / WEAK.displacement.value(ratios)) ** 0.5
     return c, SIGMA * WEAK.token_noise.value(ratios) / c
 
 
-def run(rb: int, rd: int, seed: int, lr: float = LR0, eps: float = EPS0, rule: str = "engine", loss_scale: float = 1.0,
-        eps_scale: float = 1.0, stream: int = STREAMS[0], fixed: bool = False, trajectory: bool = False) -> dict:
-    """One run at batch B_0 rb, duration D_0 rd from base ``lr`` / ``eps``; ``loss_scale`` and ``eps_scale`` serve the
-    gauge control."""
-    torch.set_num_threads(1)
+def _model(rb: int, rd: int, seed: int):
     torch.manual_seed(seed)
     g, d, rules = _engine()
     ratios = {"batch": rb, "tokens": rd, "width": 1}
-    model = GraphModel(g, d, rules, Shape(DIMS, ratios, {})).to(torch.float64)
+    return GraphModel(g, d, rules, Shape(DIMS, ratios, {})).to(torch.float64), ratios
+
+
+def run(rb: int, rd: int, seed: int, lr: float = LR0, eps: float = EPS0, rule: str = "engine", loss_scale: float = 1.0,
+        eps_scale: float = 1.0, stream: int = STREAMS[0], fixed: bool = False, trajectory: bool = False) -> dict:
+    """One run at batch B_0 rb, duration D_0 rd from base ``lr`` / ``eps``."""
+    torch.set_num_threads(1)
+    model, ratios = _model(rb, rd, seed)
     (w,) = model.parameters()
     teacher = w.detach().clone()
-    gen = torch.Generator().manual_seed(seed)
+    gen = torch.Generator().manual_seed(TEACHER_SEED + seed)
     teacher[:, :RELEVANT[0]] += TEACHER * torch.randn(DIMS["out"], RELEVANT[0], generator=gen, dtype=torch.float64)
     groups = param_groups(model, lr, eps, optimizer=ADAM, base_betas=BETAS)
     for group in groups:
@@ -113,9 +124,9 @@ def run(rb: int, rd: int, seed: int, lr: float = LR0, eps: float = EPS0, rule: s
     c, noise = _family(ratios, fixed)
     s = _scales()
     steps = BASE_STEPS * rd // rb
-    marks = {round(steps * (1 - TAIL * k / 4)) for k in range(5)}
+    marks = {round(steps * f) for f in TAIL}
     data = torch.Generator().manual_seed(stream + seed)
-    tail, path = [], []
+    loss, root_v, path = [], [], []
     for k in range(1, steps + 1):
         x = c * s * torch.randn(BASE_BATCH * rb, DIMS["in"], generator=data, dtype=torch.float64)
         t = x @ teacher.T + noise * torch.randn(len(x), DIMS["out"], generator=data, dtype=torch.float64)
@@ -124,13 +135,13 @@ def run(rb: int, rd: int, seed: int, lr: float = LR0, eps: float = EPS0, rule: s
         (loss_scale * ((y - t) ** 2).sum(-1).mean()).backward()
         opt.step()
         if k in marks:
-            tail.append(float(((w.detach() - teacher) ** 2 * s ** 2).sum()))
+            state = opt.state[w]
+            loss.append(float(((w.detach() - teacher) ** 2 * s ** 2).sum()))
+            root_v.append(float(torch.log2((state["v"] / (1 - state["v_beta_product"])).sqrt()).median()))
         if trajectory:
             path.append(w.detach().clone())
-    state = opt.state[w]
-    log_rho = torch.log2(groups[0]["eps"] / (state["v"] / (1 - state["v_beta_product"])).sqrt())
-    out = {"loss": float(np.mean(tail)), "log2_rho": float(log_rho.median()),
-           "eps_actual": groups[0]["eps"]}
+    out = {"loss": float(np.mean(loss)), "log2_root_v": float(np.mean(root_v)),
+           "log2_rho": float(np.log2(groups[0]["eps"])) - float(np.mean(root_v))}
     if trajectory:
         out["path"] = torch.stack(path)
     return out
@@ -141,59 +152,89 @@ def _call(job: dict) -> dict:
 
 
 def _map(jobs: list[dict], workers: int) -> list[dict]:
-    with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:   # inherits --quick
+    if workers == 1:
+        return [run(**job) for job in jobs]
+    with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
         return list(pool.map(_call, jobs, chunksize=2))
 
 
-def replicated(jobs: list[dict], workers: int, streams=None) -> list[dict]:
-    """Each job averaged over the data streams (default STREAMS)."""
-    streams = STREAMS if streams is None else streams
+def streamed(jobs: list[dict], workers: int, streams=STREAMS) -> list[dict]:
+    """Each job on every stream: {statistic: array over streams}."""
     runs = _map([dict(job, stream=o) for job in jobs for o in streams], workers)
-    return [{key: float(np.mean([r[key] for r in runs[k * len(streams):(k + 1) * len(streams)]]))
-             for key in ("loss", "log2_rho", "eps_actual")} for k in range(len(jobs))]
+    n = len(streams)
+    return [{key: np.array([r[key] for r in runs[k * n:(k + 1) * n]]) for key in ("loss", "log2_root_v", "log2_rho")}
+            for k in range(len(jobs))]
 
 
-def curves(cells, seeds, workers, streams=None, **job) -> dict:
-    """{(rb, rd, seed): (log loss, log2 rho) arrays over EPS_GRID}."""
+def curves(cells, seeds, workers, grid=EPS_GRID, streams=STREAMS, **job) -> dict:
+    """{(rb, rd, seed): {statistic: array (streams, grid)}} over the eps grid."""
     keys = [(rb, rd, s) for rb, rd in cells for s in seeds]
-    runs = replicated([dict(rb=rb, rd=rd, seed=s, eps=EPS0 * 2.0 ** e, **job) for rb, rd, s in keys for e in EPS_GRID],
-                      workers, streams)
-    n = len(EPS_GRID)
-    return {key: {"log_loss": np.log([r["loss"] for r in runs[k * n:(k + 1) * n]]),
-                  "log2_rho": np.array([r["log2_rho"] for r in runs[k * n:(k + 1) * n]])}
+    runs = streamed([dict(rb=rb, rd=rd, seed=s, eps=EPS0 * 2.0 ** e, **job) for rb, rd, s in keys for e in grid],
+                    workers, streams)
+    n = len(grid)
+    return {key: {stat: np.stack([r[stat] for r in runs[k * n:(k + 1) * n]], 1) for stat in runs[0]}
             for k, key in enumerate(keys)}
 
 
-def argmin_log2(log_loss: np.ndarray, xs: np.ndarray = None) -> tuple[float, bool]:
-    """Parabola argmin over the 5 grid points around the discrete minimum, and whether it is interior."""
-    xs = EPS_GRID if xs is None else xs
-    i = int(np.argmin(log_loss))
-    lo, hi = max(i - 2, 0), min(i + 3, len(xs))
-    a, b, _ = np.polyfit(xs[lo:hi], log_loss[lo:hi], 2)
-    if a <= 0:
-        return float(xs[i]), False
-    return float(np.clip(-b / (2 * a), xs[lo], xs[hi - 1])), 2 <= i <= len(xs) - 3
+def eps_star(losses: np.ndarray, grid=EPS_GRID) -> tuple[float, bool]:
+    """log2 (eps* / EPS0) from a loss curve (stream mean if 2-d), and whether the optimum is bracketed."""
+    curve = losses.mean(0) if losses.ndim == 2 else losses
+    o = quadratic_optimum(grid, np.log(curve))
+    return (o.grid if o.fit is None else o.fit), not o.flag
 
 
-def log2_eps_star(rb: int, curve: dict) -> float:
-    """log2 of the optimal actual eps (the engine renders EPS0 rb^-1/2 here)."""
-    return argmin_log2(curve["log_loss"])[0] + float(np.log2(EPS0 * SCHEDULE.eps.value({"batch": rb, "tokens": 1})))
+def _se(values) -> float:
+    return float(np.std(values, ddof=1) / np.sqrt(len(values)))
 
 
-def _offset(octaves: float) -> int:
-    """Grid steps for a shift in octaves."""
-    return int(round(octaves / (EPS_GRID[1] - EPS_GRID[0])))
+def _z(value: float, se: float) -> float:
+    return value / se if se > 0 else math.copysign(math.inf, value)
 
 
-def collapse(base: np.ndarray, target: np.ndarray, shift: int) -> float:
-    """Mean squared difference of log loss between base(c) and target(c + shift) over the window both rules share."""
-    window = len(EPS_GRID) - _offset(2.0)              # c + shift on the grid for every registered shift <= 2 octaves
-    return float(np.mean((target[shift:shift + window] - base[:window]) ** 2))
+def _split_sd(per_stream: list[np.ndarray]) -> float:
+    """sd of a two-stream mean from the stream split: sd(a - b) / 2, over seeds."""
+    return float(np.std([a - b for a, b in per_stream], ddof=1) / 2)
 
 
-def _ms(values) -> tuple[float, float]:
-    v = np.asarray(values, dtype=float)
-    return float(v.mean()), float(v.std(ddof=1) / np.sqrt(len(v)))
+def _shift(octaves: float, grid) -> int:
+    return int(round(octaves / (grid[1] - grid[0])))
+
+
+def collapse(base: np.ndarray, target: np.ndarray, shift: int, window: int) -> float:
+    """Mean squared log-loss difference between base(c) and target(c + shift) over ``window`` grid points."""
+    return float(np.mean((np.log(target[shift:shift + window]) - np.log(base[:window])) ** 2))
+
+
+def weak_verdicts(cur: dict, batches, durations, seeds, grid=EPS_GRID) -> dict:
+    """eps* D-slopes per B (engine predicts SCHEDULE's eps tokens exponent, the planted family PAPER's), the engine
+    loss residual, and the collapse under each rule's shift, with stream-split nulls."""
+    lo, hi = durations[0], durations[-1]
+    star = {k: eps_star(c["loss"], grid)[0] for k, c in cur.items()}
+    split = {k: [eps_star(c["loss"][i], grid)[0] for i in range(2)] for k, c in cur.items()}
+    out = {"interior": float(np.mean([eps_star(c["loss"], grid)[1] for c in cur.values()])), "per_B": {}}
+    i0 = int(np.argmin(np.abs(grid)))
+    paper_shift = _shift(float(PAPER_EPS.get("tokens")) * math.log2(hi / lo), grid)
+    window = len(grid) - paper_shift
+    for rb in batches:
+        slopes = [slope(durations, [2.0 ** star[rb, rd, s] for rd in durations]) for s in seeds]
+        x = np.log2(durations)
+        null_slope = math.sqrt(sum(_split_sd([split[rb, d, s] for s in seeds]) ** 2 for d in (lo, hi))
+                               / ((x - x.mean()) ** 2).sum() / len(seeds))
+        resid = [math.log(cur[rb, hi, s]["loss"][:, i0].mean() / cur[rb, lo, s]["loss"][:, i0].mean()) for s in seeds]
+        null_resid = math.sqrt(sum(_split_sd([np.log(cur[rb, d, s]["loss"][:, i0]) for s in seeds]) ** 2
+                                   for d in (lo, hi)) / len(seeds))
+        null_level = np.mean([collapse(cur[rb, d, s]["loss"][0], cur[rb, d, s]["loss"][1], 0, window) / 2
+                              for d in (lo, hi) for s in seeds])
+        excess = {name: [collapse(cur[rb, lo, s]["loss"].mean(0), cur[rb, hi, s]["loss"].mean(0), shift, window)
+                         - null_level for s in seeds] for name, shift in (("engine", 0), ("paper", paper_shift))}
+        rho = [slope(durations, [2.0 ** cur[rb, rd, s]["log2_rho"][:, i0].mean() for rd in durations]) for s in seeds]
+        null_rho = math.sqrt(sum(_split_sd([cur[rb, d, s]["log2_rho"][:, i0] for s in seeds]) ** 2 for d in (lo, hi))
+                             / ((x - x.mean()) ** 2).sum() / len(seeds))
+        out["per_B"][rb] = {"slope": float(np.mean(slopes)), "slope_se": max(_se(slopes), null_slope),
+                            "slopes": slopes, "resid": float(np.mean(resid)), "resid_se": max(_se(resid), null_resid),
+                            "excess": {n: (float(np.mean(v)), _se(v)) for n, v in excess.items()},
+                            "rho_slope": float(np.mean(rho)), "rho_se": max(_se(rho), null_rho)}
+    return out
 
 
 def _gate(name: str, ok: bool, text: str, verdicts: dict) -> None:
@@ -201,223 +242,155 @@ def _gate(name: str, ok: bool, text: str, verdicts: dict) -> None:
     print(f"  {name} {'PASS' if ok else 'FAIL'}: {text}")
 
 
-def stage_design(workers: int, seeds=DESIGN_SEEDS, cell=(1, 1), streams=STREAMS) -> dict:
-    """The (lr, eps) grid at one cell on design seeds: LR0 / EPS0 at the base cell, the tuned baseline elsewhere."""
-    jobs = [dict(rb=cell[0], rd=cell[1], seed=s, lr=LR0 * 2.0 ** a, eps=EPS0 * 2.0 ** e)
-            for a in LR_GRID for e in TUNE_EPS_GRID for s in seeds]
-    losses = np.array([r["loss"] for r in replicated(jobs, workers, streams)])
-    mean = np.log(losses).reshape(len(LR_GRID), len(TUNE_EPS_GRID), len(seeds)).mean(-1)
-    a, e = np.unravel_index(int(np.argmin(mean)), mean.shape)
-    print(f"design (lr, eps) grid at {cell}, seeds {seeds}: mean log loss, rows log2 lr/LR0, columns log2 eps/EPS0")
-    print("       " + " ".join(f"{x:+7.1f}" for x in TUNE_EPS_GRID))
-    for x, row in zip(LR_GRID, mean):
-        print(f"{x:+6.1f} " + " ".join(f"{v:7.4f}" for v in row))
-    best = (float(LR_GRID[a]), float(TUNE_EPS_GRID[e]))
-    print(f"argmin (log2 lr/LR0, log2 eps/EPS0) = {best}")
-    return {"cell": cell, "mean_log_loss": mean.tolist(), "best": best}
-
-
 def stage_controls(workers: int, seeds=SEEDS[:3]) -> dict:
-    """G1: the exact gauge (bitwise trajectory; eps* moves log2 4 octaves) and a planted D^1/2 factor in the loss."""
+    """G1: Adam's exact scale gauge, and the planted paper factor."""
     a = run(1, 1, seeds[0], trajectory=True)
     b = run(1, 1, seeds[0], loss_scale=4.0, eps_scale=4.0, trajectory=True)
     one = STREAMS[:1]
-    base = curves([(1, 1)], seeds, workers, one)
-    scaled = curves([(1, 1)], seeds, workers, one, loss_scale=4.0)
-    shift = [argmin_log2(scaled[1, 1, s]["log_loss"])[0] - argmin_log2(base[1, 1, s]["log_loss"])[0] for s in seeds]
-    plain = curves([(1, 4)], seeds, workers, one)
-    planted = curves([(1, 4)], seeds, workers, one, loss_scale=PAPER_EPS.value({"tokens": 4}))
-    added = [(argmin_log2(planted[1, 4, s]["log_loss"])[0] - argmin_log2(plain[1, 4, s]["log_loss"])[0]) / 2
-             for s in seeds]                                 # per D doubling
-    out = {"trajectory_max_abs_diff": float((a["path"] - b["path"]).abs().max()), "loss_x4_shift": shift,
-           "planted_slope_added": added}
-    print(f"controls: {out}")
+    base = curves([(1, 1)], seeds, workers, streams=one)
+    scaled = curves([(1, 1)], seeds, workers, streams=one, loss_scale=4.0)
+    plain = curves([(1, 4)], seeds, workers, streams=one)
+    planted = curves([(1, 4)], seeds, workers, streams=one, loss_scale=PAPER_EPS.value({"tokens": 4}))
+    star = lambda c, k: eps_star(c[k]["loss"])[0]
+    out = {"trajectory_max_abs_diff": float((a["path"] - b["path"]).abs().max()),
+           "loss_x4_shift": [star(scaled, (1, 1, s)) - star(base, (1, 1, s)) for s in seeds],
+           "planted_slope_added": [(star(planted, (1, 4, s)) - star(plain, (1, 4, s))) / 2 for s in seeds]}
+    ok = (out["trajectory_max_abs_diff"] == 0.0 and all(abs(x - 2) < 1e-9 for x in out["loss_x4_shift"])
+          and all(abs(x - float(PAPER_EPS.get("tokens"))) < 1e-9 for x in out["planted_slope_added"]))
+    _gate("G1", ok, str(out), out)
     return out
+
+
+def stage_design(workers: int, seeds=DESIGN_SEEDS) -> dict:
+    """The base cell's (lr, eps) grid on design seeds (chose LR0, EPS0)."""
+    lrs, epss = np.arange(-1.0, 1.01, 0.5), np.arange(-2.0, 4.01, 1.0)
+    runs = streamed([dict(rb=1, rd=1, seed=s, lr=LR0 * 2.0 ** a, eps=EPS0 * 2.0 ** e)
+                     for a in lrs for e in epss for s in seeds], workers)
+    mean = np.log([r["loss"].mean() for r in runs]).reshape(len(lrs), len(epss), len(seeds)).mean(-1)
+    print("design grid (1, 1): mean log loss; rows log2 lr/LR0 " + str(lrs.tolist()) + ", columns log2 eps/EPS0 "
+          + str(epss.tolist()))
+    print(np.round(mean, 4))
+    return {"lrs": lrs.tolist(), "epss": epss.tolist(), "mean_log_loss": mean.tolist()}
+
+
+def stage_weak(workers: int, batches=(1, 2, 4), durations=(1, 4, 16), seeds=SEEDS) -> dict:
+    """The weak family (round 2's configuration): verification of the invariance, not a discrimination."""
+    cur = curves([(rb, rd) for rb in batches for rd in durations], seeds, workers)
+    out = weak_verdicts(cur, batches, durations, seeds)
+    print(f"  weak family: {out}")
+    return out
+
+
+def stage_finite(workers: int, batches=(1, 4), seeds=SEEDS) -> dict:
+    """C1-C3: the weak family over D x{1,4,16} and D x{4,16,64} on the same seeds."""
+    cur = curves([(rb, rd) for rb in batches for rd in (1, 4, 16, 64)], seeds, workers)
+    short = weak_verdicts(cur, batches, (1, 4, 16), seeds)
+    long = weak_verdicts(cur, batches, (4, 16, 64), seeds)
+    engine = float(SCHEDULE.eps.get("tokens"))
+    verdicts = {}
+    paper = engine + float(PAPER_EPS.get("tokens"))
+    for rb in batches:
+        s, l = short["per_B"][rb], long["per_B"][rb]
+        ok = True
+        for key, target in (("slope", engine), ("resid", 0.0)):
+            before, after = s[key] - target, l[key] - target
+            if abs(before) >= K * s[f"{key}_se"]:       # a resolved departure must at least halve
+                ok &= abs(after) <= abs(before) / 2
+            ok &= abs(after) < K * l[f"{key}_se"]
+        _gate(f"C1 B{rb}", ok,
+              f"slope {s['slope']:+.4f} (SE {s['slope_se']:.4f}) -> {l['slope']:+.4f} (SE {l['slope_se']:.4f}: "
+              f"{_z(l['slope'] - engine, l['slope_se']):+.1f} SE from engine, "
+              f"{_z(l['slope'] - paper, l['slope_se']):+.1f} from paper); residual {s['resid']:+.4f} "
+              f"(SE {s['resid_se']:.4f}) -> {l['resid']:+.4f} (SE {l['resid_se']:.4f}); per-seed slopes "
+              f"{np.round(s['slopes'], 3).tolist()} -> {np.round(l['slopes'], 3).tolist()}", verdicts)
+        (me, se_e), (mp, _) = l["excess"]["engine"], l["excess"]["paper"]
+        _gate(f"C2 B{rb}", me + K * se_e < mp / 10, f"engine excess {me:+.5f} +- {se_e:.5f}, paper {mp:+.5f}", verdicts)
+        _gate(f"C3 B{rb}", abs(l["rho_slope"]) < K * l["rho_se"],
+              f"rho D-slope {l['rho_slope']:+.4f} +- {l['rho_se']:.4f}", verdicts)
+    every = [x for v in (short, long) for b in batches for x in v["per_B"][b]["slopes"]]
+    print(f"  range of all per-(B, seed) eps* slopes: [{min(every):+.4f}, {max(every):+.4f}]")
+    return {"short": short, "long": long, "verdicts": verdicts}
+
+
+def _tuned_lr(rd: int, rule: str, workers: int) -> tuple[float, bool]:
+    """Fixed problem: the lr (log2 over LR0) minimising mean log loss on design seeds, and whether it is interior."""
+    runs = streamed([dict(rb=1, rd=rd, seed=s, lr=LR0 * 2.0 ** a, rule=rule, fixed=True)
+                     for a in LR_GRID for s in DESIGN_SEEDS], workers, STREAMS[:1])
+    mean = np.log([r["loss"].mean() for r in runs]).reshape(len(LR_GRID), -1).mean(-1)
+    i = int(np.argmin(mean))
+    return float(LR_GRID[i]), 0 < i < len(LR_GRID) - 1
+
+
+def stage_fixed(workers: int, seeds=SEEDS) -> dict:
+    """F1-F3 on the fixed problem."""
+    verdicts, cells = {}, [(rb, rd) for rb in (1, 4) for rd in (1, 4, 16)]
+    runs = streamed([dict(rb=rb, rd=rd, seed=s, rule=rule, fixed=True)
+                     for rule in ("engine", "paper") for rb, rd in cells for s in seeds], workers)
+    root_v = {(rule, rb, rd, s): r["log2_root_v"] for (rule, (rb, rd), s), r in
+              zip(((rule, c, s) for rule in ("engine", "paper") for c in cells for s in seeds), runs)}
+    paper_exp = float(PAPER["eps"].get("tokens"))
+    x = np.log2((1, 4, 16))
+    for rule in ("engine", "paper"):
+        for rb in (1, 4):
+            slopes = [np.polyfit(x, [root_v[rule, rb, rd, s].mean() for rd in (1, 4, 16)], 1)[0] for s in seeds]
+            null = math.sqrt(sum(_split_sd([root_v[rule, rb, d, s] for s in seeds]) ** 2 for d in (1, 16))
+                             / ((x - x.mean()) ** 2).sum() / len(seeds))
+            m, se = float(np.mean(slopes)), max(_se(slopes), null)
+            _gate(f"F1 {rule} B{rb}", m <= K * se and paper_exp - m >= K * se,
+                  f"sqrt(v_hat) D-slope {m:+.4f}, SE {se:.4f} (emp {_se(slopes):.4f}, null {null:.4f}): "
+                  f"{_z(m, se):+.1f} SE from 0, {_z(m - paper_exp, se):+.1f} SE from {paper_exp}", verdicts)
+    engine_b = float(SCHEDULE.eps.get("batch"))
+    b_slopes = [(root_v["engine", 4, rd, s].mean() - root_v["engine", 1, rd, s].mean()) / 2
+                for rd in (1, 4, 16) for s in seeds]
+    m, se = float(np.mean(b_slopes)), _se(b_slopes)
+    _gate("F2", abs(m - engine_b) < K * se, f"sqrt(v_hat) B-slope {m:+.4f} +- {se:.4f} (predicted {engine_b})",
+          verdicts)
+    outcome, rho_b = {}, float(np.mean([r["log2_rho"].mean() for r in runs[:len(seeds)]]))
+    for rd in (1, 4, 16):
+        tuned = {rule: _tuned_lr(rd, rule, workers) for rule in ("engine", "paper")}
+        jobs = [dict(rb=1, rd=rd, seed=s, rule=rule, lr=LR0 * 2.0 ** a, fixed=True)
+                for rule in ("engine", "paper") for a in (0.0, tuned[rule][0]) for s in seeds]
+        loss = np.log([r["loss"].mean() for r in streamed(jobs, workers)]).reshape(2, 2, len(seeds))
+        lr_cut = math.log2((1 + 2 ** rho_b * math.sqrt(rd)) / (1 + 2 ** rho_b))
+        outcome[rd] = {"tuned_log2_lr": tuned, "pinned": (float(np.mean(loss[1, 0] - loss[0, 0])),
+                                                           _se(loss[1, 0] - loss[0, 0])),
+                       "retuned": (float(np.mean(loss[1, 1] - loss[0, 1])), _se(loss[1, 1] - loss[0, 1])),
+                       "lr_shift": tuned["paper"][0] - tuned["engine"][0], "homogeneous_lr_cut": lr_cut}
+        print(f"  F3 D x{rd}: {outcome[rd]}")
+    verdicts["F3"] = {"pass": all(v for o in outcome.values() for _, v in o["tuned_log2_lr"].values()),
+                      "detail": "all retuned optima interior", "outcome": outcome, "log2_rho_base": rho_b}
+    print(f"  F3 interior optima: {verdicts['F3']['pass']}; median log2 rho at the base cell {rho_b:+.3f}")
+    return {"root_v": {f"{k[0]} {k[1]},{k[2]},{k[3]}": v.tolist() for k, v in root_v.items()}, "verdicts": verdicts}
 
 
 def stage_rho(workers: int, seed=SEEDS[0]) -> dict:
-    """S2 on a small grid: median log2 rho at EPS0 under each rule (one seed, one stream)."""
+    """Quick check: log2 rho at EPS0 per rule on three cells (one seed, one stream)."""
     cells = [(1, 1), (1, 4), (2, 1)]
     jobs = [dict(rb=rb, rd=rd, seed=seed, rule=rule) for rule in ("engine", "paper") for rb, rd in cells]
-    runs = _map(jobs, workers)
-    rho = {f"{job['rule']} {job['rb']},{job['rd']}": r["log2_rho"] for job, r in zip(jobs, runs)}
-    slopes = {rule: {"D": (rho[f"{rule} 1,4"] - rho[f"{rule} 1,1"]) / 2, "B": rho[f"{rule} 2,1"] - rho[f"{rule} 1,1"]}
-              for rule in ("engine", "paper")}
-    print(f"rho slopes per doubling: {slopes}")
-    return {"rho": rho, "slopes": slopes}
-
-
-def stage_main(workers: int, seeds=SEEDS) -> dict:
-    """Curves on every cell, the resampling null at (rb, 1) and (rb, 16) for every rb, and the registered verdicts."""
-    cells = [(rb, rd) for rb in BATCHES for rd in DURATIONS]
-    ends = [(rb, rd) for rb in BATCHES for rd in (DURATIONS[0], DURATIONS[-1])]
-    cur = curves(cells, seeds, workers)
-    null = curves(ends, seeds, workers, RESAMPLE)
-    return {"curves": {",".join(map(str, k)): {n: v.tolist() for n, v in c.items()} for k, c in cur.items()},
-            "null": {",".join(map(str, k)): {n: v.tolist() for n, v in c.items()} for k, c in null.items()},
-            "verdicts": verdicts(cur, null, seeds)}
-
-
-def verdicts(cur: dict, null: dict, seeds) -> dict:
-    """REGISTERED G2, G3, P1-P3, S1, S2 (rho on the full grid), S4 from the curves; SE = max(empirical, null)."""
-    out = {}
-    n, top = len(seeds), DURATIONS[-1]
-    i0 = int(np.argmin(np.abs(EPS_GRID)))
-    up = [cur[1, 1, s]["log_loss"][i0 + _offset(2)] - cur[1, 1, s]["log_loss"][i0] for s in seeds]
-    down = [cur[1, 1, s]["log_loss"][i0 - _offset(2)] - cur[1, 1, s]["log_loss"][i0] for s in seeds]
-    (mu, su), (md, sd) = _ms(up), _ms(down)
-    _gate("G2", mu >= 3 * su and md >= 3 * sd, f"x4 {mu:+.4f} ({mu / su:.1f} SE), /4 {md:+.4f} ({md / sd:.1f} SE)", out)
-    interior = [argmin_log2(c["log_loss"])[1] for c in cur.values()]
-    _gate("G3", np.mean(interior) >= 0.8, f"{sum(interior)}/{len(interior)} interior", out)
-
-    star = {k: log2_eps_star(k[0], c) for k, c in cur.items()}
-    redraw = {k: log2_eps_star(k[0], c) for k, c in null.items()}
-    star_sd = {k: float(np.std([redraw[k + (s,)] - star[k + (s,)] for s in seeds], ddof=1) / np.sqrt(2))
-               for k in {k[:2] for k in null}}
-    x = np.log2(DURATIONS)
-    sxx = float(((x - x.mean()) ** 2).sum())
-    per_seed = [np.mean([np.polyfit(x, [star[rb, rd, s] for rd in DURATIONS], 1)[0] for rb in BATCHES]) for s in seeds]
-    m, se_emp = _ms(per_seed)
-    se_null = np.sqrt(np.mean([star_sd[rb, 1] ** 2 + star_sd[rb, top] ** 2 for rb in BATCHES]) / sxx
-                      / len(BATCHES) / n)
-    se = max(se_emp, se_null, 1e-12)
-    near, far = (0.0, 0.5) if abs(m) <= abs(m - 0.5) else (0.5, 0.0)
-    _gate("P1", abs(m - far) >= 3 * se, f"s_D = {m:+.4f} (se_emp {se_emp:.4f}, null {se_null:.4f}); nearer "
-          f"{'engine' if near == 0 else 'paper'}; engine {m / se:+.1f} SE, paper {(m - 0.5) / se:+.1f} SE; "
-          f"null sd of log2 eps* {({f'{k[0]},{k[1]}': round(v, 3) for k, v in star_sd.items()})}", out)
-    out["P1"].update(slope=m, se=se, per_seed=per_seed)
-
-    h = _offset(0.5 * np.log2(top))
-    zero = {rb: [collapse(cur[rb, rd, s]["log_loss"], null[rb, rd, s]["log_loss"], 0)
-                 for rd in (1, top) for s in seeds] for rb in BATCHES}
-    excess = {rule: [np.mean([collapse(cur[rb, 1, s]["log_loss"], cur[rb, top, s]["log_loss"], shift)
-                              - np.mean(zero[rb]) for rb in BATCHES]) for s in seeds]
-              for rule, shift in (("engine", 0), ("paper", h))}
-    zero_se = float(np.std([np.mean([zero[rb][k] for rb in BATCHES]) for k in range(2 * n)], ddof=1) / np.sqrt(n))
-    (me, se_e), (mp, se_p) = _ms(excess["engine"]), _ms(excess["paper"])
-    se_e, se_p = max(se_e, zero_se), max(se_p, zero_se)
-    _gate("P2", me < 3 * se_e and mp >= 3 * se_p, f"engine shift excess {me:+.5f} ({me / se_e:+.1f} SE), paper shift "
-          f"{mp:+.5f} ({mp / se_p:+.1f} SE); null level {np.mean([np.mean(z) for z in zero.values()]):.5f}", out)
-
-    loss_sd = {k: float(np.std([null[k + (s,)]["log_loss"][i0] - cur[k + (s,)]["log_loss"][i0] for s in seeds],
-                               ddof=1) / np.sqrt(2)) for k in {k[:2] for k in null}}
-    resid_se = np.sqrt(np.mean([loss_sd[rb, 1] ** 2 + loss_sd[rb, top] ** 2 for rb in BATCHES]) / len(BATCHES) / n)
-    arm = {name: [np.mean([cur[rb, top, s]["log_loss"][i0 + shift] - cur[rb, 1, s]["log_loss"][i0] for rb in BATCHES])
-                  for s in seeds] for name, shift in (("engine", 0), ("paper", h))}
-    pred = {"paper": [np.mean([cur[rb, 1, s]["log_loss"][i0 + h] - cur[rb, 1, s]["log_loss"][i0] for rb in BATCHES])
-                      for s in seeds],
-            "engine_if_paper_right": [np.mean([cur[rb, 1, s]["log_loss"][i0 - h] - cur[rb, 1, s]["log_loss"][i0]
-                                               for rb in BATCHES]) for s in seeds]}
-    (re, see), (rp, sep) = _ms(arm["engine"]), _ms(arm["paper"])
-    gap, seg = _ms(np.subtract(arm["paper"], pred["paper"]))
-    see, sep, seg = max(see, resid_se), max(sep, resid_se), max(seg, resid_se)
-    _gate("P3", abs(re) < 3 * see and rp >= 3 * sep and abs(gap) < 3 * seg,
-          f"engine {re:+.4f} ({re / see:+.1f} SE; paper-right prediction {np.mean(pred['engine_if_paper_right']):+.4f})"
-          f", paper {rp:+.4f} ({rp / sep:+.1f} SE), predicted {np.mean(pred['paper']):+.4f} (gap {gap / seg:+.1f} SE)"
-          f"; null sd of log L {({f'{k[0]},{k[1]}': round(v, 4) for k, v in loss_sd.items()})}", out)
-
-    xb = np.log2(BATCHES)
-    sb = [np.mean([np.polyfit(xb, [star[rb, rd, s] for rb in BATCHES], 1)[0] for rd in DURATIONS]) for s in seeds]
-    mb, seb = _ms(sb)
-    _gate("S1", abs(mb + 0.5) < 3 * max(seb, se_null), f"s_B = {mb:+.4f} +- {seb:.4f}", out)
-
-    rho = {k: c["log2_rho"][i0] for k, c in cur.items()}
-    rd_slope = _ms([np.polyfit(x, [rho[rb, rd, s] for rd in DURATIONS], 1)[0] for rb in BATCHES for s in seeds])
-    rb_slope = _ms([np.polyfit(xb, [rho[rb, rd, s] for rb in BATCHES], 1)[0] for rd in DURATIONS for s in seeds])
-    paper_rho = _ms([(cur[1, top, s]["log2_rho"][i0 + h] - cur[1, 1, s]["log2_rho"][i0]) / np.log2(top)
-                     for s in seeds])
-    _gate("S2", abs(rd_slope[0]) < 0.05 and abs(rb_slope[0]) < 0.05 and abs(paper_rho[0] - 0.5) < 0.05,
-          f"engine D {rd_slope[0]:+.4f} +- {rd_slope[1]:.4f}, B {rb_slope[0]:+.4f} +- {rb_slope[1]:.4f}; "
-          f"paper D {paper_rho[0]:+.4f}", out)
-
-    rows = []
-    for rd in (1, top):
-        for rb in BATCHES[1:]:
-            j = _offset(0.5 * np.log2(rb))
-            r = _ms([cur[rb, rd, s]["log_loss"][i0] - cur[1, rd, s]["log_loss"][i0] for s in seeds])
-            neg = _ms([cur[rb, rd, s]["log_loss"][i0 + j] - cur[1, rd, s]["log_loss"][i0] for s in seeds])
-            p = _ms([cur[1, rd, s]["log_loss"][i0 + j] - cur[1, rd, s]["log_loss"][i0] for s in seeds])[0]
-            s_null = np.sqrt(loss_sd[rb, rd] ** 2 + loss_sd[1, rd] ** 2) / np.sqrt(n)
-            rows.append((rd, rb, r, neg, p, s_null))
-    ok = all(abs(r[0]) < 3 * max(r[1], sn) for _, _, r, _, _, sn in rows)
-    _gate("S4", ok, "; ".join(f"D{rd} B{rb}: rule {r[0]:+.4f} ({r[0] / max(r[1], sn):+.1f} SE), eps unscaled "
-                              f"{neg[0]:+.4f} (pred {p:+.4f}, {p / max(neg[1], sn):.1f} SE: "
-                              f"{'powered' if p >= 3 * max(neg[1], sn) else 'unpowered'})"
-                              for rd, rb, r, neg, p, sn in rows), out)
-    out["cells"] = {f"{rb},{rd}": {"log2_eps_star": _ms([star[rb, rd, s] for s in seeds]),
-                                   "log_loss_at_eps0": _ms([cur[rb, rd, s]["log_loss"][i0] for s in seeds])}
-                    for rb in BATCHES for rd in DURATIONS}
-    for k, v in out["cells"].items():
-        print(f"  cell B,D = {k}: log2 eps* {v['log2_eps_star'][0]:+.3f} +- {v['log2_eps_star'][1]:.3f}, "
-              f"log L(eps0) {v['log_loss_at_eps0'][0]:+.4f} +- {v['log_loss_at_eps0'][1]:.4f}")
-    return out
-
-
-def stage_transfer(workers: int, seeds=SEEDS) -> dict:
-    """S3: base-tuned (LR0, EPS0) transferred to (1, rd) by each rule, against the per-cell (lr, eps) optimum chosen on
-    design seeds; the invariance predictions read the base cell's curve (engine: the paper run is the base run at
-    eps x sqrt(rd); paper: the engine run is the base run at eps / sqrt(rd))."""
-    i0 = int(np.argmin(np.abs(EPS_GRID)))
-    base = curves([(1, 1)], seeds, workers)
-    out = {}
-    for rd in DURATIONS[1:]:
-        a, e = stage_design(workers, cell=(1, rd), streams=STREAMS[:1])["best"]
-        jobs = [dict(rb=1, rd=rd, seed=s, rule=rule) for rule in ("engine", "paper") for s in seeds]
-        jobs += [dict(rb=1, rd=rd, seed=s, lr=LR0 * 2.0 ** a, eps=EPS0 * 2.0 ** e) for s in seeds]
-        loss = np.log([r["loss"] for r in replicated(jobs, workers)]).reshape(3, len(seeds))
-        h = _offset(0.5 * np.log2(rd))
-        diff = _ms(loss[1] - loss[0])
-        pred_engine = _ms([base[1, 1, s]["log_loss"][i0 + h] - base[1, 1, s]["log_loss"][i0] for s in seeds])
-        pred_paper = _ms([base[1, 1, s]["log_loss"][i0] - base[1, 1, s]["log_loss"][i0 - h] for s in seeds])
-        out[rd] = {"tuned_at": (a, e), "regret_engine": _ms(loss[0] - loss[2]), "regret_paper": _ms(loss[1] - loss[2]),
-                   "paper_minus_engine": diff, "pred_engine_invariance": pred_engine,
-                   "pred_paper_invariance": pred_paper}
-        print(f"  transfer D x{rd}: {out[rd]}")
-    return out
-
-
-def stage_fixed(workers: int, seeds=SEEDS[:3]) -> dict:
-    """E3, descriptive: the fixed problem along D (off the engine's family) at rb = 1, each eps rule at the pinned lr
-    and with lr retuned per cell and rule (chosen on design seeds)."""
-    out = {}
-    for rd in DURATIONS:
-        cell = {}
-        for rule in ("engine", "paper"):
-            design = replicated([dict(rb=1, rd=rd, seed=s, lr=LR0 * 2.0 ** a, rule=rule, fixed=True)
-                                 for a in LR_GRID for s in DESIGN_SEEDS[:3]], workers, STREAMS[:1])
-            mean = np.log([r["loss"] for r in design]).reshape(len(LR_GRID), -1).mean(-1)
-            a = float(LR_GRID[int(np.argmin(mean))])
-            runs = replicated([dict(rb=1, rd=rd, seed=s, lr=LR0 * 2.0 ** b, rule=rule, fixed=True)
-                               for b in (0.0, a) for s in seeds], workers)
-            loss = np.log([r["loss"] for r in runs]).reshape(2, len(seeds))
-            cell[rule] = {"pinned": loss[0].tolist(), "tuned": loss[1].tolist(), "tuned_log2_lr": a}
-        cell["paper_minus_engine"] = {k: _ms(np.subtract(cell["paper"][k], cell["engine"][k]))
-                                      for k in ("pinned", "tuned")}
-        out[rd] = cell
-        print(f"  fixed problem D x{rd}: lr retuned {cell['engine']['tuned_log2_lr']:+.1f} (engine eps), "
-              f"{cell['paper']['tuned_log2_lr']:+.1f} (paper eps); paper - engine {cell['paper_minus_engine']}")
+    rho = {(j["rule"], j["rb"], j["rd"]): r["log2_rho"] for j, r in zip(jobs, _map(jobs, workers))}
+    out = {rule: {"D": (rho[rule, 1, 4] - rho[rule, 1, 1]) / 2, "B": rho[rule, 2, 1] - rho[rule, 1, 1]}
+           for rule in ("engine", "paper")}
+    print(f"rho slopes per doubling: {out}")
     return out
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stage", choices=("design", "controls", "main", "transfer", "fixed", "all"), default="all")
-    ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--stage", choices=("controls", "design", "weak", "finite", "fixed", "all"), default="all")
+    ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--quick", action="store_true", help="exact / near-deterministic checks only (< 60 s)")
     args = ap.parse_args(argv)
     OUT.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     if args.quick:
-        global EPS_GRID
-        EPS_GRID = np.arange(-3.0, 6.01, 1.0)
         result = {"controls": stage_controls(args.workers, seeds=SEEDS[:1]), "rho": stage_rho(args.workers)}
     else:
-        stages = ("design", "controls", "main", "transfer", "fixed") if args.stage == "all" else (args.stage,)
+        stages = ("controls", "fixed", "finite") if args.stage == "all" else (args.stage,)
         result = {s: globals()[f"stage_{s}"](args.workers) for s in stages}
     result["wall_s"] = time.time() - t0
     result["registered"] = REGISTERED
     path = OUT / f"{'quick' if args.quick else args.stage}.json"
-    path.write_text(json.dumps(result, indent=1, default=float))
+    path.write_text(json.dumps(result, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
     print(f"wrote {path} ({result['wall_s']:.0f} s)")
 
 
