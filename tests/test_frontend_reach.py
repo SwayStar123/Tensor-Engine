@@ -16,11 +16,12 @@ from torch import nn
 from tensor_engine import Mono, derive
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
+from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, canonical_graph, trace
 from tensor_engine.graph import Count, Dim
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
+from tensor_engine.validate import _block_of, _node_positions
 from tests.cached import cache
 
 TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
@@ -188,6 +189,46 @@ def test_hand_written_tanh_gelu_is_its_activation():
         return y * 0.5 * (torch.tanh(inner) + 1.0)
     traced = _trace(body)
     assert [op.attrs["fn"] for op in traced.graph.ops if op.kind == "act"] == ["gelu_tanh"]
+
+
+class _HandWrittenBlock(nn.Module):
+    """A residual block with a hand-written RMS norm and tanh GELU (both rewritten by the canonical graph)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        y = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-6)
+        y = self.fc(y)
+        return x + 0.5 * y * (1.0 + torch.tanh(math.sqrt(2.0 / math.pi) * (y + 0.044715 * torch.pow(y, 3.0))))
+
+
+class _HandWrittenStack(nn.Module):
+    def __init__(self, depth, width=8):
+        super().__init__()
+        self.blocks = nn.ModuleList(_HandWrittenBlock(width) for _ in range(depth))
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return self.out(x)
+
+
+def test_rewritten_nodes_keep_their_block():
+    """The norm and activation a rewrite inserts stay in their block: outside the stack each build has the same nodes,
+    so the returned value's structural position is the same at every depth (P420 gemma: conformance refused it)."""
+    outside = []
+    for depth in (1, 3):
+        model = _HandWrittenStack(depth)
+        gm = canonical_graph(model, (torch.randn(2, 4, 8),))[0]
+        rewritten = [n for n in gm.graph.nodes if n.target in (F.rms_norm, F.gelu)]
+        assert len(rewritten) == 2 * depth
+        assert all(_block_of(n, {"blocks": frozenset()}) is not None for n in rewritten)
+        positions = _node_positions(gm, {"blocks": frozenset()})
+        outside.append([n.op for n in gm.graph.nodes if positions[n.name][0] == "outside"])
+    assert outside[0] == outside[1]
 
 
 @pytest.mark.parametrize("shared", [True, False])

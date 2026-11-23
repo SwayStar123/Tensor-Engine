@@ -158,8 +158,7 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
                     b = expanded(b, -2, len(second), operands[0], first[-1], created)
                 created.append(gm.graph.call_function(operator.matmul, (a, b)))
             permuted(created[-1] if created else parts[0], output or (), created)
-        for new in created:
-            new.meta = {key: value for key, value in node.meta.items() if key not in ("val", "example_value")}
+        inherit_meta(node, created)
         if created:
             _computed_by(node, created[-1])
         else:
@@ -180,6 +179,13 @@ def _fake_shapes(gm: fx.GraphModule, inputs: tuple) -> None:
     except Exception as error:
         raise FrontendError(f"einsum lowering reads its operands' shapes (a size-1 contracted label is broadcast) from "
                             f"a fake-tensor run, which failed: {error}") from error
+
+
+def inherit_meta(node: fx.Node, created) -> None:
+    """Give nodes a rewrite inserts for ``node`` its meta but its value's, so they keep its module path (structural
+    positions agree across builds)."""
+    for new in created:
+        new.meta = {key: value for key, value in node.meta.items() if key not in ("val", "example_value")}
 
 
 def _computed_by(node: fx.Node, new: fx.Node) -> None:
@@ -275,6 +281,7 @@ def canonical_activations(gm: fx.GraphModule) -> None:
                 continue
             with gm.graph.inserting_before(node):
                 call = gm.graph.call_function(resolve(activation.functions[0]), (source,), dict(activation.options))
+            inherit_meta(node, [call])
             node.replace_all_uses_with(call)
             for dead in [current for current in reversed(gm.graph.nodes) if current in inner]:
                 gm.graph.erase_node(dead)

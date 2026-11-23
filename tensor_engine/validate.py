@@ -1471,8 +1471,8 @@ def _class_changes(model, traced, d: Derivation, rules, groups, decayed, loss_va
         rule = rules[cls]
         if rule.weight_decay is None or isinstance(rule.weight_decay, Undetermined):
             continue
-        if rule.init_std is None:
-            skipped["decay", cls] = "zero init: the first step has no weight to decay"
+        if not any(p.any() for p in model.parameters() if engine[id(p)] == cls):
+            skipped["decay", cls] = "zero at init: the first step has no weight to decay"
             continue
         changes["decay", cls] = _rms([_change(x, y) for x, y in zip(change(decayed, cls), stepped)])
     return changes, skipped
@@ -1640,7 +1640,8 @@ def _structural_zeros(graph):
     o = onset(graph, strict=False)
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
              "delta": lambda n: o.change[n] != 1, "param": lambda n: o.update[n] != 1}
-    return lambda quantity, name: first[quantity](name)
+    first["step"] = first["param"]      # a class's own step moves nothing where its update is zero
+    return lambda quantity, name: quantity in first and first[quantity](name)
 
 
 def measure_noise_layers(model: GraphModel, inputs: dict, names=None,

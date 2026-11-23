@@ -79,7 +79,7 @@ from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
-from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
+from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul, inherit_meta,
                           out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
@@ -738,11 +738,15 @@ class Traced:
 
     def _built_sizes(self, param: Param, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
         """Each dim's size in ``param`` stored as ``shape`` where ``extents`` at ``ratios`` are expected; None if
-        ``shape`` is not that. A builder may floor or ceil ``base * ratio`` (``int(8 * width / 3)``). The stored dims
-        are matched to the extents in blocks of equal entries in the base build (`_storage_blocks`: a convolution's
-        kernel dims are one extent, a grouped convolution's merged channels several), each block compared dim by dim."""
+        ``shape`` is not that. A builder may floor or ceil ``base * ratio``, or, failing that, have rounded the base too
+        (``int(8 * width / 3)``: base ``b`` from an exact size in (b - 1, b + 1)). The stored dims are matched to the
+        extents in blocks of equal entries in the base build (`_storage_blocks`: a convolution's kernel dims are one
+        extent, a grouped convolution's merged channels several), each block compared dim by dim."""
         exact = [self._extent_size(extent, ratios) for extent in extents]
-        options = [{max(1, math.floor(size)), max(1, math.ceil(size))} for size in exact]
+        rounded = [{max(1, math.floor(size)), max(1, math.ceil(size))} for size in exact]
+        widened = [set(range(max(1, math.floor(size - size / base)), math.ceil(size + size / base) + 1))
+                   if isinstance(extent, Dim) and (base := self.base_sizes[extent.name]) != size else options
+                   for extent, size, options in zip(extents, exact, rounded)]
         sizes = {dim.name: max(1, round(self._extent_size(dim, ratios)))
                  for dim in (*param.shape, *(extent for extent in extents if isinstance(extent, Dim)))}
         base_stored = self.stored_shapes[param.name]
@@ -753,13 +757,16 @@ class Traced:
                              f"its dims {tuple(base)}, so the size at another scale cannot be checked per dim")
         if len(shape) != len(base_stored):
             return None
-        found, unclear = set(), set()
-        for placed in _singleton_placements(blocks, base, base_stored, extents):
-            outcome = self._block_sizes(param, placed, base_stored, extents, options, shape)
-            if isinstance(outcome, str):
-                unclear.add(outcome)
-            elif outcome is not None:
-                found.add(tuple(sorted(outcome.items())))
+        for options in (rounded, widened):
+            found, unclear = set(), set()
+            for placed in _singleton_placements(blocks, base, base_stored, extents):
+                outcome = self._block_sizes(param, placed, base_stored, extents, options, shape)
+                if isinstance(outcome, str):
+                    unclear.add(outcome)
+                elif outcome is not None:
+                    found.add(tuple(sorted(outcome.items())))
+            if found or unclear:
+                break
         if unclear or len(found) > 1:
             raise FrontendError(f"{param.name}: {'; '.join(sorted(unclear)) or 'its stored dims'} at {tuple(shape)}: "
                              "the dims' sizes cannot be told apart")
@@ -2075,6 +2082,7 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
         gm.add_submodule(path, module)
         with gm.graph.inserting_before(node):
             call = gm.graph.call_module(path, (node.args[0],))
+        inherit_meta(node, [call])
         node.replace_all_uses_with(call)
         gm.graph.erase_node(node)
         refolded = True
@@ -2189,6 +2197,7 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
             with gm.graph.inserting_before(node):
                 norm = gm.graph.call_function(
                     F.rms_norm, (x, tuple(record[x.name].shape[-count:]), None, eps))
+            inherit_meta(node, [norm])
             node.replace_all_uses_with(norm)
             for dead in (node, scale, *read):
                 if not dead.users:

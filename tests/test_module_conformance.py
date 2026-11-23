@@ -371,6 +371,25 @@ def test_a_hand_written_rms_norm_is_measured_on_the_canonical_graph_the_trace_re
     assert off([c for c in result["width"] if c.name == norm], MODULE_SIZES) == []
 
 
+class OffsetGain(nn.Module):
+    """Gemma's RMS norm gain ``1 + w``, w zero at init."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+        self.weight = nn.Parameter(torch.zeros(width))
+
+    def forward(self, x):
+        return self.down(F.rms_norm(self.up(x), (self.up.out_features,)) * (1.0 + self.weight))
+
+
+def test_a_class_zero_at_init_has_its_decay_listed_unchecked_and_the_others_measured():
+    """A weight zero at init decays nothing in the first step, whatever its init rule (here the gain's offset is 1)."""
+    traced, result = _conformance(OffsetGain, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
+    assert result.unchecked["width"][("decay", "weight")] == "zero at init: the first step has no weight to decay"
+    assert {c.name for c in result["width"] if c.quantity == "decay"} == {"up.weight", "down.weight"}
+
+
 class BiasedMLP(nn.Module):
     """Biased nn.Linear, nn.LayerNorm and F.linear: each lowers to its op then a bias, in one FX node."""
 

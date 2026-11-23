@@ -3983,6 +3983,17 @@ def test_setup_accepts_a_hidden_width_the_builder_floors(setup):
         SETUPS[setup](t, FloorHidden(104), rules, {"width": 100})
 
 
+@pytest.mark.parametrize("setup", SETUPS)
+def test_setup_accepts_a_hidden_width_floored_at_the_base_too(setup):
+    """Traced at width 32, int(8 * width / 3) is 85 (exact 85.33): at width 128 it is 341, not 4 * 85 = 340. The exact
+    base lies in (84, 86), so 4x of it in (336, 344); 346 (built at 130) is not the model."""
+    t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
+    rules = parameterize(derive(t.graph), ADAM)
+    SETUPS[setup](t, FloorHidden(128), rules, {"width": 128})
+    with pytest.raises(ValueError, match="is not its shape at scale"):
+        SETUPS[setup](t, FloorHidden(130), rules, {"width": 128})
+
+
 class ConvHidden(nn.Module):
     """A convolution whose output channels the builder floors; ``swapped``: its in / out channels the other way round."""
     def __init__(self, width, swapped=False):
