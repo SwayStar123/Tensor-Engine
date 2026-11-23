@@ -1262,6 +1262,8 @@ def _node_positions(gm, stacks):
             target, head = str(node.target), child_path(*found) + "."
             if target.startswith(head):
                 target = child_path(found[0], "*.") + target[len(head):]
+            elif node.op == "get_attr" and "." not in target:     # a constant the tracer lifted, named per use
+                target = "constant"
             block_ops.setdefault(found, []).append((node.op, target))
     for prefix in stacks:
         blocks = [(block, ops) for (candidate, block), ops in block_ops.items() if candidate == prefix]

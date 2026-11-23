@@ -231,6 +231,34 @@ def test_rewritten_nodes_keep_their_block():
     assert outside[0] == outside[1]
 
 
+class _ConstantBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        return x + self.fc(x) * torch.tensor(0.5)
+
+
+class _ConstantStack(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.blocks = nn.ModuleList(_ConstantBlock(8) for _ in range(2))
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return x
+
+
+def test_blocks_lifting_a_tensor_constant_each_have_one_structure():
+    """The tracer names each block's lifted constant apart (``_tensor_constant0``, ``1``): one structural op."""
+    gm = _symbolic_trace(_ConstantStack(), (torch.randn(2, 8),))
+    assert len({n.target for n in gm.graph.nodes if n.op == "get_attr" and "constant" in n.target}) == 2
+    positions = _node_positions(gm, {"blocks": frozenset()})
+    assert [p for p in positions.values() if p[0] == "stack"].count(("stack", "blocks", 0)) == 2
+
+
 @pytest.mark.parametrize("shared", [True, False])
 def test_formula_with_a_shared_intermediate_is_not_rewritten(shared):
     """The tanh GELU formula is rewritten to its activation, unless another node reads its cube: then it traces op by
