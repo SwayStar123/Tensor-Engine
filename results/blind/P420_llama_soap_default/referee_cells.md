@@ -23,7 +23,7 @@ Context: both sides' values for the agreeing cells of the same parameters (ident
 | `blocks.*.attn.k.weight` | eps | (disputed) | -1 |
 | `blocks.*.attn.k.weight` | wd | 1/4 | 0 |
 
-Declarations: A declared the q / k eps width exponent open over the family [-1/4, 1/4] (the lower end sized at
-initialisation, the upper end in the trained, aligned regime) and chose 1/4. A also declared the split of the fixed
+Declarations: A declared the q / k eps width exponent open over the family [-1/4, 1/4] and chose
+1/4. A also declared the split of the fixed
 score scale between q and k open (q and k output scales n^(-a) and n^(-(1/2-a)), a in [0, 1/2], with eps width
 exponents +a and +(1/2-a)) and chose the symmetric a = 1/4. B declared nothing open for these cells.
