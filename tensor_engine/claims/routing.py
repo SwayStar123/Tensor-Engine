@@ -226,33 +226,62 @@ ROUTER_SOURCE_ACTION = Claim(
     name="router_source_action",
     used_by=("linear flat maps' update gains on selected output rows under declared router sources "
              "(`Assumptions.router_sources`), in place of `selected_rms`' bound"),
-    statement=("A rank-r flat update T = U V^T (U m x r, V n x r, orthonormal columns) read on a token's selected rows "
-               "S. Deterministic: sum_{i in S} (T x)_i^2 <= |x|^2 (the bound `selected_rms` reads); where the "
-               "selected rows carry exactly the directions C (U's columns in C vanish off S, the others on S), "
-               "sum_{i in S} (T x)_i^2 = sum_{c in C} <v_c, x>^2, whose sum over an orthonormal basis of inputs is "
-               "|C| and whose value at x = s v_c, c in C, is s^2. Under the declared sources (the block source law: "
-               "k rows per block, J = min(V, N (1 - 1/k), the rank cap) occupied directions spread evenly, |C| = "
-               "J k / N, inputs of squared norm n that are a function of one of V sources): the token's own "
-               "direction carries n J / V in expectation and each other one 1, so the selected mean square is "
-               "J / N + c (n / k) J / V, c in [(n - J + 1) / n, 1] for J <= n. Exponent reading in the flat gain's "
-               "units (entries of RMS 1: T's energy times n N / r, the gain x = n / sqrt(r)): floor "
-               "x - fan_in / 2 + occupied / 2, source x + members / 2 - top / 2 + occupied / 2 - sources / 2. At "
-               "V <= N the source term is `selected_rms`' (occupied = sources) and the floor is below it. Diffuse "
-               "inputs have no source term and occupied = r: the gain fan_in / 2."),
+    statement=("The exact polar factor T = E P of an accumulated router gradient D = E Y (E: m x r, orthonormal "
+               "columns, the occupied directions, each supported on one selection block; Y: r x n; Y = M P with P's "
+               "rows orthonormal and M symmetric positive semidefinite, the polar decomposition), read on a token's "
+               "selected rows S, which carry exactly the directions C (|C| = r_b). Deterministic, per history: "
+               "r <= n; sum_{i in S} (T x)_i^2 = sum_{c in C} (P x)_c^2, whose sum over the inputs' basis is r_b; at "
+               "x = Y_j, j in C, it is sum_{c in C} M_jc^2, between sum_a <q_a, Y_j>^2 for orthonormal q_a orthogonal "
+               "to the other rows of Y (the squared distance of Y_j from their span) and |Y_j|^2. So a token "
+               "x = lam Y_j + beta xi, xi of mean 0 and identity second moment over a finite law, has selected energy "
+               "lam^2 sum_{c in C} M_jc^2 + beta^2 r_b: with leverage q (lam^2 = q / l, beta^2 = 1 - q, l the "
+               "per-coordinate variance of row j) and row j of second moment l I, the means of the two bounds are "
+               "(1 - q) r_b + p q and (1 - q) r_b + n q, p the number of q_a. Counting: the blocks' r_b sum to r, "
+               "and the leverages t^2 / (their direction's sum of t^2) of the types sum to the number of occupied "
+               "directions. Under the declared sources (the block source law: N / k blocks of k rows with k - 1 "
+               "centred contrasts each, R = N (1 - 1 / k) directions; V uniform source types spread evenly over "
+               "J = min(V, R, the declared rank cap) of them, all occupied; inputs of squared norm n that are a "
+               "function of their source; independent Gaussian rows, so p = n - J + 1, which needs J <= n): "
+               "E r_b = J k / N and E q = J / V, so the selected mean square is (1 - q) J / N + c (n / k) J / V, "
+               "c in [(n - J + 1) / n, 1]. Not formalised: the rows' law and their full rank. Exponent reading in "
+               "the flat gain's units (entries of RMS 1: T's energy times n N / r, the gain x = n / sqrt(r)): floor "
+               "x - fan_in / 2 + occupied / 2, source x + members / 2 - top / 2 + occupied / 2 - sources / 2 "
+               "(R reads as the members: 1 - 1 / k in [1/2, 1)). At V <= R the source term is `selected_rms`' "
+               "(occupied = sources) and the floor is below it. With J growing like n the constant c is only in "
+               "[1 / n, 1]: the source term is then an upper bound. Diffuse inputs (q = 0) have no source term: "
+               "the gain is the floor's."),
     terms=((("x", F(1)), ("fan_in", F(-1, 2)), ("occupied", F(1, 2))),
            (("x", F(1)), ("members", F(1, 2)), ("top", F(-1, 2)), ("occupied", F(1, 2)), ("sources", F(-1, 2)))),
     counts=("fan_in", "members", "top", "occupied", "sources"),
     terms_kind="identity",
     identity_under=DECLARED_ROUTER_SOURCES,
     lean_identity="""
-∀ (m n r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ) (S : Finset (Fin m)) (x : Fin n → ℝ),
-  (∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0) →
-  (∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0) →
-  ∑ i ∈ S, (∑ c, U i c * ∑ j, V j c * x j) ^ 2 ≤ ∑ j, x j ^ 2 ∧
-  ∀ C : Finset (Fin r), (∀ c ∈ C, ∀ i, i ∉ S → U i c = 0) → (∀ c, c ∉ C → ∀ i ∈ S, U i c = 0) →
-    ∑ i ∈ S, (∑ c, U i c * ∑ j, V j c * x j) ^ 2 = ∑ c ∈ C, (∑ j, V j c * x j) ^ 2 ∧
-    ∑ j, ∑ c ∈ C, V j c ^ 2 = C.card ∧
-    ∀ c₀ ∈ C, ∀ s : ℝ, ∑ c ∈ C, (∑ j, V j c * (s * V j c₀)) ^ 2 = s ^ 2
+(∀ (m n r p : ℕ) (E : Fin m → Fin r → ℝ) (P : Fin r → Fin n → ℝ) (M : Fin r → Fin r → ℝ) (Q : Fin n → Fin p → ℝ)
+    (S : Finset (Fin m)) (C : Finset (Fin r)) (j : Fin r),
+  (∀ c c', ∑ i, E i c * E i c' = if c = c' then 1 else 0) →
+  (∀ c c', ∑ b, P c b * P c' b = if c = c' then 1 else 0) →
+  (∀ c c', M c c' = M c' c) → (∀ v : Fin r → ℝ, 0 ≤ ∑ c, ∑ c', v c * M c c' * v c') →
+  (∀ c ∈ C, ∀ i, i ∉ S → E i c = 0) → (∀ c, c ∉ C → ∀ i ∈ S, E i c = 0) → j ∈ C →
+  (∀ a a', ∑ b, Q b a * Q b a' = if a = a' then 1 else 0) →
+  (∀ c, c ≠ j → ∀ a, ∑ b, Q b a * ∑ l, M c l * P l b = 0) →
+  r ≤ n ∧
+  (∀ x : Fin n → ℝ, ∑ i ∈ S, (∑ c, E i c * ∑ b, P c b * x b) ^ 2 = ∑ c ∈ C, (∑ b, P c b * x b) ^ 2) ∧
+  ∑ b, ∑ i ∈ S, (∑ c, E i c * P c b) ^ 2 = C.card ∧
+  ∑ c ∈ C, (∑ b, P c b * ∑ l, M j l * P l b) ^ 2 = ∑ c ∈ C, M j c ^ 2 ∧
+  ∑ a, (∑ b, Q b a * ∑ l, M j l * P l b) ^ 2 ≤ ∑ c ∈ C, M j c ^ 2 ∧
+  ∑ c ∈ C, M j c ^ 2 ≤ ∑ b, (∑ l, M j l * P l b) ^ 2 ∧
+  (∀ (K : ℕ) (w : Fin K → ℝ) (ξ : Fin K → Fin n → ℝ) (lam β : ℝ), ∑ ω, w ω = 1 → (∀ b, ∑ ω, w ω * ξ ω b = 0) →
+    (∀ b b', ∑ ω, w ω * (ξ ω b * ξ ω b') = if b = b' then 1 else 0) →
+    ∑ ω, w ω * ∑ i ∈ S, (∑ c, E i c * ∑ b, P c b * (lam * (∑ l, M j l * P l b) + β * ξ ω b)) ^ 2
+      = lam ^ 2 * ∑ c ∈ C, M j c ^ 2 + β ^ 2 * C.card) ∧
+  ∀ (K : ℕ) (w : Fin K → ℝ) (y : Fin K → Fin n → ℝ) (l : ℝ),
+    (∀ b b', ∑ ω, w ω * (y ω b * y ω b') = if b = b' then l else 0) →
+    ∑ ω, w ω * ∑ a, (∑ b, Q b a * y ω b) ^ 2 = l * p ∧ ∑ ω, w ω * ∑ b, y ω b ^ 2 = l * n) ∧
+(∀ (R B : ℕ) (blk : Fin R → Fin B) (O : Finset (Fin R)),
+  ∑ b, ((O.filter fun c => blk c = b).card : ℝ) = O.card) ∧
+∀ (V R : ℕ) (dir : Fin V → Fin R) (t : Fin V → ℝ),
+  ∑ τ, t τ ^ 2 / ∑ τ' ∈ Finset.univ.filter (fun τ' => dir τ' = dir τ), t τ' ^ 2
+    = ∑ c, if ∑ τ' ∈ Finset.univ.filter (fun τ' => dir τ' = c), t τ' ^ 2 = 0 then (0 : ℝ) else 1
 """,
     lean_scaling="""
 ∀ (N ξ f ν κ o σ : ℝ), 0 < N →
@@ -478,6 +507,8 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "term: attained up to constants by the router's own per-position descent step (route_weights_split's "
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
+_SOURCED = ("exact: given declared router sources whose occupied rank J grows slower than the fan-in n (the source "
+            "term's constant is in [(n - J + 1) / n, 1]); with J growing like n that is [1 / n, 1]: an upper bound")
 _SOURCED_GROWN = ("upper_only: the grown part's accumulated flat updates on an input change, whose sources are the "
                   "declared ones only while the input stays their function: a training statement")
 _TIES = "upper_only: product terms of a change can cancel (ties)"
@@ -495,9 +526,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("linear", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
     ("linear", "backward", "sparse_aligned_sum", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
     # a flat update on the router's rows under declared sources (`linear._sourced`): two-sided for the update on its
-    # input (the source term's constant in [(n - J + 1) / n, 1], J the occupied rank), a bound for the grown part
-    **{("linear", "delta", "router_source_action", term, "factor+gain+mu+x0"): "exact: given declared router sources"
-       for term in (0, 1)},
+    # input, a bound for the grown part
+    **{("linear", "delta", "router_source_action", term, "factor+gain+mu+x0"): _SOURCED for term in (0, 1)},
     **{("linear", direction, "router_source_action", term, role): _SOURCED_GROWN for term in (0, 1)
        for direction, role in (("forward", "factor+gain+grown+x0"), ("delta", "dx0+factor+gain+grown"),
                                ("delta", "emit prop_grown: dx0+factor+gain+grown"),

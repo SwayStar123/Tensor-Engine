@@ -455,6 +455,13 @@ three. By area:
   weights, (k − 1)² + 2(k − 1) and (k − 1)(D − 1) (the selected-mean centering's two factors); their ratio to a member's term within [1/3, 2] of k²/D + k. Stated:
   the descent (`router's own descent`), its upper-bound reading for updates summed over positions (`summed router
   update`); not formalised: the rotation to a basis whose first vector is ĝ.
+  The exact polar factor E P of a router gradient E Y (Y = M P, M positive semidefinite) on a token's selected rows
+  (`router_source_action`, 2026-11-23), per history: r ≤ n; the rows read their r_b directions; at row j of Y the
+  energy Σ_{c ∈ C} M_jc² lies between the row's squared distance from the other rows (M_jj ≥ that distance) and
+  |Y_j|²; a token λ Y_j + β ξ averages to λ² times it plus β² r_b; the two bounds' means under a row of second
+  moment ℓ I are ℓ p and ℓ n; the blocks' r_b sum to r and the types' leverages to the occupied directions. Stated
+  (`declared router sources`), not formalised: the block source law's independent full-rank rows (p = n − J + 1)
+  and its occupancy.
 - **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums (eps = 0), entries in
   [0, 1], cross-ratio bounds, one ε step's derivative along any positive curve (relative form, chains over steps);
   the executed eps-final map (`sinkhorn_executed`, 2026-10-14): `Ops.sinkhorn` itself is positive with column sums at

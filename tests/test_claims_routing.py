@@ -311,25 +311,44 @@ def test_selected_rms_bounds_the_executed_polar_router_step(disjoint):
 
 
 def test_router_source_action_identity():
-    """ROUTER_SOURCE_ACTION's deterministic part on a flat update U V^T of rank 6 over 3 blocks of 4 rows, 2 directions
-    per block: the selected block's energy is at most the input's, equals its 2 directions' squared coefficients, which
-    sum to 2 over an orthonormal basis of inputs and to s^2 on s times one of them."""
+    """ROUTER_SOURCE_ACTION's deterministic part on the polar factor of D = E Y, 3 blocks of 4 rows with 2 directions
+    each in width 16: the selected block reads its 2 directions (2 over the inputs' basis); at row j of Y its energy
+    lies between the row's squared distance from the other rows and its squared norm, strictly; a token
+    lam Y_j + beta xi averages to lam^2 times it plus 2 beta^2; a type's leverages sum to the occupied directions."""
     rng = torch.Generator().manual_seed(0)
     blocks, rows, per, width = 3, 4, 2, 16
-    U = torch.zeros(blocks * rows, blocks * per, dtype=torch.float64)
+    rank = blocks * per
+    E = torch.zeros(blocks * rows, rank, dtype=torch.float64)
     for b in range(blocks):
-        U[b * rows:(b + 1) * rows, b * per:(b + 1) * per] = torch.linalg.qr(
+        E[b * rows:(b + 1) * rows, b * per:(b + 1) * per] = torch.linalg.qr(
             torch.randn(rows, per, generator=rng, dtype=torch.float64)).Q
-    V = torch.linalg.qr(torch.randn(width, blocks * per, generator=rng, dtype=torch.float64)).Q
-    x = torch.randn(width, generator=rng, dtype=torch.float64)
-    selected, held = slice(rows, 2 * rows), V[:, per:2 * per]         # block 1's rows and directions
+    Y = torch.randn(rank, width, generator=rng, dtype=torch.float64)
+    u, s, vh = torch.linalg.svd(Y, full_matrices=False)
+    M, P = (u * s) @ u.T, u @ vh
+    left, _, right = torch.linalg.svd(E @ Y, full_matrices=False)
+    T = E @ P
+    assert torch.allclose(T, left[:, :rank] @ right[:rank], atol=1e-12) and torch.allclose(M @ P, Y, atol=1e-12)
+    selected, held, j = slice(rows, 2 * rows), slice(per, 2 * per), per       # block 1's rows, directions, one of them
 
     def energy(v):
-        return (U @ (V.T @ v))[selected].square().sum().item()
-    assert energy(x) <= x.square().sum().item()
-    assert math.isclose(energy(x), (held.T @ x).square().sum().item(), rel_tol=1e-12)
-    assert math.isclose(sum(energy(e) for e in torch.eye(width, dtype=torch.float64)), per, rel_tol=1e-12)
-    assert math.isclose(energy(3.0 * held[:, 0]), 9.0, rel_tol=1e-12)
+        return (T @ v)[selected].square().sum().item()
+    x = torch.randn(width, generator=rng, dtype=torch.float64)
+    basis = torch.eye(width, dtype=torch.float64)
+    assert math.isclose(energy(x), (P @ x)[held].square().sum().item(), rel_tol=1e-12)
+    assert math.isclose(sum(energy(e) for e in basis), per, rel_tol=1e-12)
+    source = M[j, held].square().sum().item()
+    assert math.isclose(energy(Y[j]), source, rel_tol=1e-12)
+    others = torch.cat([Y[:j], Y[j + 1:]])
+    Q = torch.linalg.svd(others).Vh[rank - 1:].T              # the width - rank + 1 directions off the other rows
+    assert Q.shape[1] == width - rank + 1 and (others @ Q).abs().max() < 1e-12
+    assert (Y[j] @ Q).square().sum().item() < source * (1 - 1e-3)
+    assert source < Y[j].square().sum().item() * (1 - 1e-3)
+    lam, beta = 0.7, 1.3
+    tokens = [lam * Y[j] + sign * beta * math.sqrt(width) * e for e in basis for sign in (1, -1)]
+    assert math.isclose(sum(map(energy, tokens)) / len(tokens), lam ** 2 * source + beta ** 2 * per, rel_tol=1e-12)
+    taps, direction = torch.tensor([1.0, 2.0, 0.5, 3.0, 0.0], dtype=torch.float64), [0, 0, 2, 2, 3]
+    totals = torch.zeros(4, dtype=torch.float64).index_add(0, torch.tensor(direction), taps.square())
+    assert math.isclose(sum((taps[i] ** 2 / totals[d]).item() for i, d in enumerate(direction) if totals[d] > 0), 2)
 
 
 def test_forward_identity_monte_carlo():

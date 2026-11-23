@@ -8,6 +8,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
+import Mathlib.Algebra.QuadraticDiscriminant
 import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
@@ -15,6 +16,7 @@ import TensorEngine.Generated.Routing
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.UpdatesBasic
 
 open MeasureTheory ProbabilityTheory
 
@@ -634,6 +636,259 @@ theorem selected_rms_scaling_holds : selected_rms_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 1
   ring
+
+/-! ### router_source_action -/
+
+namespace RoutingProofs.SourceAction
+
+variable {m n r : ℕ}
+
+/-- Bessel: the coefficients along orthonormal columns carry at most the vector's energy. -/
+lemma bessel (V : Fin n → Fin r → ℝ) (hV : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0) (x : Fin n → ℝ) :
+    ∑ c, (∑ j, V j c * x j) ^ 2 ≤ ∑ j, x j ^ 2 := by
+  set a : Fin r → ℝ := fun c => ∑ j, V j c * x j with ha
+  have h1 : ∑ j, x j * ∑ c, V j c * a c = ∑ c, a c ^ 2 := by
+    simp only [Finset.mul_sum]
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun c _ => ?_
+    rw [sq, ha]
+    simp only [Finset.sum_mul]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  have h2 : ∑ j, (∑ c, V j c * a c) ^ 2 = ∑ c, a c ^ 2 := Updates.sum_sq_of_orthonormal V a hV
+  have h3 : ∑ j, (x j - ∑ c, V j c * a c) ^ 2
+      = ∑ j, x j ^ 2 - 2 * ∑ j, x j * ∑ c, V j c * a c + ∑ j, (∑ c, V j c * a c) ^ 2 := by
+    rw [Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  have h0 : 0 ≤ ∑ j, (x j - ∑ c, V j c * a c) ^ 2 := Finset.sum_nonneg fun j _ => sq_nonneg _
+  linarith only [h0, h1, h2, h3]
+
+/-- Rows `S` carrying exactly the directions `C` read those directions' coefficients. -/
+lemma selected (E : Fin m → Fin r → ℝ) (hE : ∀ c c', ∑ i, E i c * E i c' = if c = c' then 1 else 0)
+    (S : Finset (Fin m)) (C : Finset (Fin r)) (hin : ∀ c ∈ C, ∀ i, i ∉ S → E i c = 0)
+    (hout : ∀ c, c ∉ C → ∀ i ∈ S, E i c = 0) (z : Fin r → ℝ) :
+    ∑ i ∈ S, (∑ c, E i c * z c) ^ 2 = ∑ c ∈ C, z c ^ 2 := by
+  set b : Fin r → ℝ := fun c => if c ∈ C then z c else 0 with hb
+  have hon : ∀ i ∈ S, ∑ c, E i c * z c = ∑ c, E i c * b c := fun i hi =>
+    Finset.sum_congr rfl fun c _ => by
+      by_cases hc : c ∈ C <;> simp [hb, hc, hout c, hi]
+  have hoff : ∀ i, i ∉ S → ∑ c, E i c * b c = 0 := fun i hi =>
+    Finset.sum_eq_zero fun c _ => by
+      by_cases hc : c ∈ C <;> simp [hb, hc, hin c, hi]
+  calc ∑ i ∈ S, (∑ c, E i c * z c) ^ 2
+      = ∑ i ∈ S, (∑ c, E i c * b c) ^ 2 := Finset.sum_congr rfl fun i hi => by rw [hon i hi]
+    _ = ∑ i, (∑ c, E i c * b c) ^ 2 :=
+        Finset.sum_subset (Finset.subset_univ S) fun i _ hi => by simp [hoff i hi]
+    _ = ∑ c, b c ^ 2 := Updates.sum_sq_of_orthonormal E b hE
+    _ = ∑ c ∈ C, z c ^ 2 := by simp [hb, Finset.sum_ite_mem]
+
+/-- A finite law of second moment `l I` reads a direction `u` with mean square `l |u|²`. -/
+lemma second_moment {K : ℕ} (w : Fin K → ℝ) (y : Fin K → Fin n → ℝ) (l : ℝ)
+    (h : ∀ b b', ∑ ω, w ω * (y ω b * y ω b') = if b = b' then l else 0) (u : Fin n → ℝ) :
+    ∑ ω, w ω * (∑ b, u b * y ω b) ^ 2 = l * ∑ b, u b ^ 2 := by
+  calc ∑ ω, w ω * (∑ b, u b * y ω b) ^ 2
+      = ∑ ω, ∑ b, ∑ b', (u b * u b') * (w ω * (y ω b * y ω b')) := Finset.sum_congr rfl fun ω _ => by
+        rw [sq, Finset.sum_mul_sum, Finset.mul_sum]
+        refine Finset.sum_congr rfl fun b _ => ?_
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun b' _ => by ring
+    _ = ∑ b, ∑ b', (u b * u b') * ∑ ω, w ω * (y ω b * y ω b') := by
+        rw [Finset.sum_comm]
+        refine Finset.sum_congr rfl fun b _ => ?_
+        rw [Finset.sum_comm]
+        exact Finset.sum_congr rfl fun b' _ => (Finset.mul_sum _ _ _).symm
+    _ = l * ∑ b, u b ^ 2 := by
+        simp only [h, mul_ite, mul_zero, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun b _ => by ring
+
+/-- Cauchy-Schwarz of a symmetric positive semidefinite form against a coordinate. -/
+lemma psd_coordinate (M : Fin r → Fin r → ℝ) (hM : ∀ c c', M c c' = M c' c)
+    (hpsd : ∀ v : Fin r → ℝ, 0 ≤ ∑ c, ∑ c', v c * M c c' * v c') (v : Fin r → ℝ) (j : Fin r) :
+    (∑ l, M j l * v l) ^ 2 ≤ M j j * ∑ c, ∑ c', v c * M c c' * v c' := by
+  have expand : ∀ t : ℝ, ∑ c, ∑ c', (v c + t * if c = j then 1 else 0) * M c c' * (v c' + t * if c' = j then 1 else 0)
+      = M j j * (t * t) + 2 * (∑ l, M j l * v l) * t + ∑ c, ∑ c', v c * M c c' * v c' := fun t => by
+    have term : ∀ c c', (v c + t * if c = j then 1 else 0) * M c c' * (v c' + t * if c' = j then 1 else 0)
+        = v c * M c c' * v c' + (if c = j then t * (M c c' * v c') else 0)
+          + (if c' = j then t * (v c * M c c') else 0) + (if c = j then if c' = j then t * t * M c c' else 0 else 0) :=
+      fun c c' => by by_cases hc : c = j <;> by_cases hc' : c' = j <;> simp [hc, hc'] <;> ring
+    simp only [term, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ite_true,
+      Finset.sum_ite_irrel, Finset.sum_const_zero, ← Finset.mul_sum]
+    have hs : ∑ c, v c * M c j = ∑ l, M j l * v l := Finset.sum_congr rfl fun c _ => by rw [hM c j]; ring
+    rw [hs]
+    ring
+  have h := discrim_le_zero fun t => (expand t) ▸ hpsd fun c => v c + t * if c = j then 1 else 0
+  rw [discrim] at h
+  nlinarith only [h]
+
+end RoutingProofs.SourceAction
+
+open RoutingProofs.SourceAction in
+theorem router_source_action_identity_holds : router_source_action_identity := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro m n r p E P M Q S C j hE hP hM hpsd hin hout hj hQ hQY
+    have hPc : ∀ c c', ∑ b, (fun b c => P c b) b c * (fun b c => P c b) b c' = if c = c' then 1 else 0 := hP
+    -- `P Yᵀ = M`
+    have hPY : ∀ k c, ∑ b, P c b * ∑ l, M k l * P l b = M k c := fun k c => by
+      simp only [Finset.mul_sum]
+      rw [Finset.sum_comm]
+      have : ∀ l, ∑ b, P c b * (M k l * P l b) = M k l * if c = l then 1 else 0 := fun l => by
+        rw [← hP c l, Finset.mul_sum]
+        exact Finset.sum_congr rfl fun b _ => by ring
+      simp [this]
+    have hsel := selected E hE S C hin hout
+    have hsrc : ∑ c ∈ C, (∑ b, P c b * ∑ l, M j l * P l b) ^ 2 = ∑ c ∈ C, M j c ^ 2 := by simp only [hPY]
+    have hrow : ∑ b, (∑ l, M j l * P l b) ^ 2 = ∑ c, M j c ^ 2 := by
+      rw [← Updates.sum_sq_of_orthonormal (fun b c => P c b) (fun c => M j c) hPc]
+      exact Finset.sum_congr rfl fun b _ => by
+        congr 1
+        exact Finset.sum_congr rfl fun l _ => mul_comm _ _
+    refine ⟨?_, fun x => hsel _, ?_, hsrc, ?_, ?_, ?_, ?_⟩
+    · -- each coordinate's coefficients along the orthonormal rows have energy at most 1
+      have hcol : ∀ b, ∑ c, P c b ^ 2 ≤ 1 := fun b => by
+        have h := bessel (fun b c => P c b) hPc fun b' => if b' = b then 1 else 0
+        simpa using h
+      have hsum : (r : ℝ) = ∑ b, ∑ c, P c b ^ 2 := by
+        rw [Finset.sum_comm]
+        simp [sq, hP]
+      have hle : (r : ℝ) ≤ n := by
+        rw [hsum]
+        simpa using Finset.sum_le_sum fun b (_ : b ∈ Finset.univ) => hcol b
+      exact_mod_cast hle
+    · calc ∑ b, ∑ i ∈ S, (∑ c, E i c * P c b) ^ 2 = ∑ b, ∑ c ∈ C, P c b ^ 2 :=
+            Finset.sum_congr rfl fun b _ => hsel fun c => P c b
+        _ = ∑ c ∈ C, ∑ b, P c b * P c b := by rw [Finset.sum_comm]; simp [sq]
+        _ = C.card := by simp [hP]
+    · -- the residual `p` of row `j` off the other rows, read through the polar factor
+      set t : Fin p → ℝ := fun a => ∑ b, Q b a * ∑ l, M j l * P l b with ht
+      set τ : ℝ := ∑ a, t a ^ 2 with hτ
+      set res : Fin n → ℝ := fun b => ∑ a, Q b a * t a with hres
+      set av : Fin r → ℝ := fun c => ∑ b, P c b * res b with hav
+      have hnorm : ∑ b, res b ^ 2 = τ := Updates.sum_sq_of_orthonormal Q t hQ
+      have hresY : ∀ c, ∑ b, res b * ∑ l, M c l * P l b = if c = j then τ else 0 := fun c => by
+        have swap : ∑ b, res b * ∑ l, M c l * P l b = ∑ a, t a * ∑ b, Q b a * ∑ l, M c l * P l b := by
+          calc ∑ b, res b * ∑ l, M c l * P l b
+              = ∑ b, ∑ a, t a * (Q b a * ∑ l, M c l * P l b) := Finset.sum_congr rfl fun b _ => by
+                rw [hres, Finset.sum_mul]
+                exact Finset.sum_congr rfl fun a _ => by ring
+            _ = ∑ a, ∑ b, t a * (Q b a * ∑ l, M c l * P l b) := Finset.sum_comm
+            _ = ∑ a, t a * ∑ b, Q b a * ∑ l, M c l * P l b :=
+                Finset.sum_congr rfl fun a _ => (Finset.mul_sum _ _ _).symm
+        rw [swap]
+        by_cases hc : c = j
+        · subst hc
+          simp only [ite_true, hτ, sq]
+          rfl
+        · simp [hc, hQY c hc]
+      have hMav : ∀ c, ∑ l, M c l * av l = if c = j then τ else 0 := fun c => by
+        rw [← hresY c]
+        simp only [hav, Finset.mul_sum]
+        rw [Finset.sum_comm]
+        exact Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun l _ => by ring
+      have hform : ∑ c, ∑ c', av c * M c c' * av c' = av j * τ := by
+        have : ∀ c, ∑ c', av c * M c c' * av c' = av c * if c = j then τ else 0 := fun c => by
+          rw [← hMav c, Finset.mul_sum]
+          exact Finset.sum_congr rfl fun c' _ => by ring
+        simp [this]
+      have hcs := psd_coordinate M hM hpsd av j
+      rw [hMav j, hform] at hcs
+      simp only [ite_true] at hcs
+      have hMjj : 0 ≤ M j j := by
+        have h := hpsd fun c => if c = j then 1 else 0
+        simpa using h
+      have havj : av j ^ 2 ≤ τ := by
+        have h1 : av j ^ 2 ≤ ∑ c, av c ^ 2 :=
+          Finset.single_le_sum (f := fun c => av c ^ 2) (fun c _ => sq_nonneg _) (Finset.mem_univ j)
+        have h2 : ∑ c, av c ^ 2 ≤ ∑ b, res b ^ 2 := bessel (fun b c => P c b) hPc res
+        linarith only [h1, h2, hnorm]
+      have hτ0 : 0 ≤ τ := Finset.sum_nonneg fun a _ => sq_nonneg _
+      have hbound : τ ≤ M j j ^ 2 := by
+        rcases hτ0.eq_or_lt with h0 | hpos
+        · rw [← h0]
+          exact sq_nonneg _
+        · have h1 : τ ≤ M j j * av j := by
+            refine le_of_mul_le_mul_right ?_ hpos
+            calc τ * τ = τ ^ 2 := (sq τ).symm
+              _ ≤ M j j * (av j * τ) := hcs
+              _ = M j j * av j * τ := by ring
+          have h2 : τ ^ 2 ≤ M j j ^ 2 * τ :=
+            calc τ ^ 2 ≤ (M j j * av j) ^ 2 := pow_le_pow_left₀ hτ0 h1 2
+              _ = M j j ^ 2 * av j ^ 2 := by ring
+              _ ≤ M j j ^ 2 * τ := mul_le_mul_of_nonneg_left havj (sq_nonneg _)
+          refine le_of_mul_le_mul_right ?_ hpos
+          calc τ * τ = τ ^ 2 := (sq τ).symm
+            _ ≤ M j j ^ 2 * τ := h2
+      exact hbound.trans (Finset.single_le_sum (f := fun c => M j c ^ 2) (fun c _ => sq_nonneg _) hj)
+    · rw [hrow]
+      exact Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ C) fun c _ _ => sq_nonneg _
+    · intro K w ξ lam β hw hmean hcov
+      set g : Fin K → Fin r → ℝ := fun ω c => ∑ b, P c b * ξ ω b with hg
+      have hread : ∀ ω c, ∑ b, P c b * (lam * (∑ l, M j l * P l b) + β * ξ ω b) = lam * M j c + β * g ω c :=
+        fun ω c => by
+          rw [← hPY j c, hg, Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib]
+          exact Finset.sum_congr rfl fun b _ => by ring
+      have hg1 : ∀ c, ∑ ω, w ω * g ω c = 0 := fun c => by
+        simp only [hg, Finset.mul_sum]
+        rw [Finset.sum_comm]
+        have : ∀ b, ∑ ω, w ω * (P c b * ξ ω b) = P c b * ∑ ω, w ω * ξ ω b := fun b => by
+          rw [Finset.mul_sum]
+          exact Finset.sum_congr rfl fun ω _ => by ring
+        simp [this, hmean]
+      have hg2 : ∀ c, ∑ ω, w ω * g ω c ^ 2 = 1 := fun c => by
+        rw [second_moment w ξ 1 hcov fun b => P c b, one_mul]
+        simpa [sq] using hP c c
+      have hper : ∀ c, ∑ ω, w ω * (lam * M j c + β * g ω c) ^ 2 = lam ^ 2 * M j c ^ 2 + β ^ 2 := fun c => by
+        have : ∀ ω, w ω * (lam * M j c + β * g ω c) ^ 2
+            = lam ^ 2 * M j c ^ 2 * w ω + 2 * lam * β * M j c * (w ω * g ω c) + β ^ 2 * (w ω * g ω c ^ 2) :=
+          fun ω => by ring
+        simp only [this, Finset.sum_add_distrib, ← Finset.mul_sum, hw, hg1, hg2]
+        ring
+      calc ∑ ω, w ω * ∑ i ∈ S, (∑ c, E i c * ∑ b, P c b * (lam * (∑ l, M j l * P l b) + β * ξ ω b)) ^ 2
+          = ∑ ω, ∑ c ∈ C, w ω * (lam * M j c + β * g ω c) ^ 2 := Finset.sum_congr rfl fun ω _ => by
+            rw [hsel, Finset.mul_sum]
+            exact Finset.sum_congr rfl fun c _ => by rw [hread]
+        _ = ∑ c ∈ C, (lam ^ 2 * M j c ^ 2 + β ^ 2) := by
+            rw [Finset.sum_comm]
+            exact Finset.sum_congr rfl fun c _ => hper c
+        _ = lam ^ 2 * ∑ c ∈ C, M j c ^ 2 + β ^ 2 * C.card := by
+            rw [Finset.sum_add_distrib, ← Finset.mul_sum, Finset.sum_const, nsmul_eq_mul]
+            ring
+    · intro K w y l hcov
+      refine ⟨?_, ?_⟩
+      · calc ∑ ω, w ω * ∑ a, (∑ b, Q b a * y ω b) ^ 2 = ∑ a, ∑ ω, w ω * (∑ b, Q b a * y ω b) ^ 2 := by
+              simp only [Finset.mul_sum]
+              exact Finset.sum_comm
+          _ = ∑ a : Fin p, l := Finset.sum_congr rfl fun a _ => by
+              rw [second_moment w y l hcov fun b => Q b a]
+              have := hQ a a
+              simp only [ite_true] at this
+              simp [sq, this]
+          _ = l * p := by simp [mul_comm]
+      · calc ∑ ω, w ω * ∑ b, y ω b ^ 2 = ∑ b, ∑ ω, w ω * (y ω b * y ω b) := by
+              simp only [Finset.mul_sum, sq]
+              exact Finset.sum_comm
+          _ = l * n := by simp [hcov, mul_comm]
+  · intro R B blk O
+    exact_mod_cast (Finset.card_eq_sum_card_fiberwise fun c _ => Finset.mem_univ (blk c)).symm
+  · intro V R dir t
+    rw [← Finset.sum_fiberwise Finset.univ dir]
+    refine Finset.sum_congr rfl fun c _ => ?_
+    have hfib : ∑ τ ∈ Finset.univ.filter (fun τ => dir τ = c),
+          t τ ^ 2 / ∑ τ' ∈ Finset.univ.filter (fun τ' => dir τ' = dir τ), t τ' ^ 2
+        = (∑ τ ∈ Finset.univ.filter (fun τ => dir τ = c), t τ ^ 2)
+          / ∑ τ' ∈ Finset.univ.filter (fun τ' => dir τ' = c), t τ' ^ 2 := by
+      rw [Finset.sum_div]
+      exact Finset.sum_congr rfl fun τ hτ => by rw [(Finset.mem_filter.mp hτ).2]
+    rw [hfib]
+    by_cases h0 : ∑ τ' ∈ Finset.univ.filter (fun τ' => dir τ' = c), t τ' ^ 2 = 0
+    · simp [h0]
+    · simp [h0]
+
+theorem router_source_action_scaling_holds : router_source_action_scaling := by
+  intro N ξ f ν κ o σ hN
+  simp only [rpow_sq_eq hN]
+  rw [mul_add, ← Real.rpow_sub hN, ← Real.rpow_sub hN, ← Real.rpow_sub hN, ← Real.rpow_add hN, ← Real.rpow_add hN,
+    ← Real.rpow_add hN]
+  congr 1 <;> congr 1 <;> ring
 
 /-! ### sparse_aligned_sum -/
 
