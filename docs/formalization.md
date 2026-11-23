@@ -1125,21 +1125,21 @@ no program stated. TP4 classification (Thms 3.3–3.8, 5.6): OPEN.
 
 TP4b MLP applications (`claims/tp4b_dich.py`):
 
-- **NT (§5.1):** `jacobian_ket` identifies the frozen tangent law. `nt_memoryful` and `nt_memoryless` give joint
-  weak limits for layer/time history-valued Q and stationary current-gradient Q, respectively. `nt_transport` gives
-  a.s. convergence on a common space with a.s. initial logit convergence.
-- **Dichotomy (§2.8, §5.4):** the abcd shift, exponent tests and corrected μP/NTP uniqueness modulo shifts are registered.
-  The zero-signal, initial tightness, error-history and resonant slope corrections are in TP4b §9a. The executed
-  stability/faithfulness characterization (`init_scales`, `init_gradient_scales`, `stable_faithful`) and
-  `fixes_before_active` are proved, not yet registered. Deferred to a follow-up and still open: the executed
-  classification and dichotomy (`nontrivial_iff`, `feature_iff_zero`, `learns_after_active`, `feature_output_limit`,
-  `positive_operator`, `regime_alternatives`, `nonresonant_dichotomy`, `dynamical_dichotomy_iff`), which rest on two
-  open Regimes leaves.
-- **Decay and norms (§2.10):** `clipped_mu_limit` gives a.s. logit limits and `clipped_nt_limit` gives a joint weak
-  limit, with `clipped_nt_transport` giving the coupled a.s. form. These use common retention and positive limiting
-  divisors for the fixed horizon. The NT recursion includes the decay-only baseline. `engine_clip_limit` covers
-  `Clipped.execute`'s RMS multiplier on frozen NT updates. `default_decay_exponent` specializes the engine's
-  default-radius decay rule.
+- **NT (§5.1).** `jacobian_ket` gives a.s. convergence of each PL-tested frozen layer sum to its tangent-law
+  integral. `nt_memoryful` gives the joint weak logit limit for full-history entrywise Q, including stationary
+  current-gradient updates. `nt_transport` gives the a.s. limit on a coupling with convergent initial logits.
+- **Abcd stability (§2.8, §5.4).** The registered `init_scales`, `init_gradient_scales`, `stable_faithful` and
+  `fixes_before_active` concern the executed Gaussian MLP. `uniform_unique` classifies the corrected uniform
+  exponent family modulo shifts. TP4b §9a records the quantifier and product-coupling qualifications and the
+  resonant slope counterexample. The full executed nontriviality, feature-learning and operator classifications
+  (Thms 2.8.15 and 2.8.19) and the exclusivity in Cor. 2.8.20 remain open.
+- **Decay and clipping (§2.10).** For positive layer thresholds, `clipped_mu_limit` gives deterministic a.s.
+  logit limits. `mu_bar_energy` identifies the raw update energy in the gain, and the clipped weight equation
+  holds against executed product probes. `clipped_nt_limit` gives a joint weak limit around the time-dependent
+  decay-only GP, and `clipped_nt_transport` gives the coupled a.s. form. All three use common retention and
+  admit zero updates. For pure Frobenius normalization, `mu_limit_of_pos`, `nt_limit_of_regular` and
+  `nt_transport_of_regular` require positive limiting divisors. `engine_clip_limit` concerns one frozen entrywise
+  NT tensor with fixed errors. No engine rule consumes it.
 
 TP4b μ-limits (Thms 2.5.2, 2.7.1, 2.9.25): PARTIAL through the Adam instances (ε > 0, in probability, degree 1 for
 h2_t; ε = 0 only at T = 1, `adam_eps0_one_step_limit`; `adam_eps0_degenerate_no_limit` bounds Rem 2.8.4's Q = sgn

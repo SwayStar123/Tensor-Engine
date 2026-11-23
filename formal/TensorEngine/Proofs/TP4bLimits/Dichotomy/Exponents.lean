@@ -153,35 +153,5 @@ theorem uniform_unique [NeZero L] (p : AbcdParam L) {s : ℝ} (hs : 0 ≤ s) (hs
     rw [hout]
     exact (hidden i).2.2
 
-/-- Every layer updates maximally and the readout is maximally initialized [rem:mupmaximal]. -/
-theorem mup_unique [NeZero L] (p : AbcdParam L) :
-    p.UniformConditions 0 ↔ (mup L).Equivalent p :=
-  uniform_unique p (by norm_num) (by norm_num)
-
-/-- The NT endpoint also requires maximal initialization noise [TP4b:1715–1718,1744–1750]. -/
-theorem ntp_unique [NeZero L] (p : AbcdParam L) :
-    (p.InitStable ∧ p.InitFaithful ∧ p.outInit = 1/2 ∧ p.radius (Fin.last L) = 0 ∧
-      ∀ i : Fin L, p.outInit + p.radius i.castSucc = 1) ↔ (ntp L).Equivalent p := by
-  have hu := uniform_unique p (s := 1/2) (by norm_num) (by norm_num)
-  constructor
-  · rintro ⟨hi,hg,ho,hr,hh⟩
-    apply hu.mp
-    refine ⟨hi,hg,?_,hr,?_⟩
-    · intro i
-      linarith [hh i]
-    · linarith
-  · intro h
-    obtain ⟨hi,hg,hh,hr,ho⟩ := hu.mpr h
-    refine ⟨hi,hg,?_,hr,?_⟩
-    · linarith
-    · intro i
-      linarith [hh i]
-
-/-- The stability inequalities exhaust the two possible feature scales [def:r, cor:dichotomyMain]. -/
-theorem exponent_dichotomy [NeZero L] (p : AbcdParam L) (h : p.TrainBounds) :
-    p.r = 0 ∨ 0 < p.r := by
-  have hmin : 0 ≤ p.r := (Finset.le_inf'_iff _ _).2 (fun i _ => h.1 i.castSucc)
-  exact (eq_or_lt_of_le hmin).imp Eq.symm id
-
 end AbcdParam
 end TensorEngine.TP4bLimits

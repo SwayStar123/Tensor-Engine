@@ -15,12 +15,6 @@ theorem tp4b_history_shift_identity_holds : tp4b_history_shift_identity :=
 theorem tp4b_sgd_history_identity_holds : tp4b_sgd_history_identity :=
   @sgd_history
 
-theorem tp4b_adaptive_epsilon_rescale_identity_holds : tp4b_adaptive_epsilon_rescale_identity :=
-  adaptive_epsilon_rescale
-
-theorem tp4b_exponent_dichotomy_identity_holds : tp4b_exponent_dichotomy_identity :=
-  @AbcdParam.exponent_dichotomy
-
 theorem tp4b_init_scales_identity_holds : tp4b_init_scales_identity :=
   @Experiment.init_scales
 
@@ -38,12 +32,6 @@ theorem tp4b_endpoint_readout_radius_identity_holds : tp4b_endpoint_readout_radi
 
 theorem tp4b_uniform_unique_identity_holds : tp4b_uniform_unique_identity :=
   @AbcdParam.uniform_unique
-
-theorem tp4b_mup_unique_identity_holds : tp4b_mup_unique_identity :=
-  @AbcdParam.mup_unique
-
-theorem tp4b_ntp_unique_identity_holds : tp4b_ntp_unique_identity :=
-  @AbcdParam.ntp_unique
 
 theorem tp4b_zero_signal_gradient_identity_holds : tp4b_zero_signal_gradient_identity :=
   @zero_signal_gradient
@@ -69,14 +57,11 @@ theorem tp4b_baseline_gp_identity_holds : tp4b_baseline_gp_identity :=
 theorem tp4b_nt_memoryful_identity_holds : tp4b_nt_memoryful_identity :=
   @NT.nt_memoryful
 
-theorem tp4b_nt_memoryless_identity_holds : tp4b_nt_memoryless_identity :=
-  @NT.nt_memoryless
-
 theorem tp4b_nt_transport_identity_holds : tp4b_nt_transport_identity :=
   @NT.nt_transport
 
-theorem tp4b_effective_step_identity_holds : tp4b_effective_step_identity :=
-  @Clip.effective_step
+theorem tp4b_mu_bar_energy_identity_holds : tp4b_mu_bar_energy_identity :=
+  @Clip.mu_bar_energy
 
 theorem tp4b_clipped_mu_limit_identity_holds : tp4b_clipped_mu_limit_identity :=
   @Clip.clipped_mu_limit
@@ -89,15 +74,6 @@ theorem tp4b_clipped_nt_transport_identity_holds : tp4b_clipped_nt_transport_ide
 
 theorem tp4b_engine_clip_limit_identity_holds : tp4b_engine_clip_limit_identity :=
   @Clip.engine_clip_limit
-
-theorem tp4b_coupled_decay_scale_identity_holds : tp4b_coupled_decay_scale_identity :=
-  Clip.coupled_decay_scale
-
-theorem tp4b_default_decay_exponent_identity_holds : tp4b_default_decay_exponent_identity :=
-  Clip.default_decay_exponent
-
-theorem tp4b_silent_decay_step_identity_holds : tp4b_silent_decay_step_identity :=
-  @Clip.silent_decay_step
 
 theorem tp4b_silent_decay_increment_identity_holds : tp4b_silent_decay_increment_identity :=
   Clip.silent_decay_increment

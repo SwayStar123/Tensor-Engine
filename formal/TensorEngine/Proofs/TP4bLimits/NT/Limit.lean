@@ -1710,7 +1710,7 @@ private theorem ket_of_cvp (A : Readout H d) {Y : (n : ℕ) → Draw H d n → �
   exact ae_of_all _ fun z => (hY n hn z).symm
 
 /-- Identify the ket of the same readout by the forward and backward Gaussian recursions [TP4b:755–797]. -/
-theorem jacobian_ket {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+theorem jacobian_readout_ket {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (hs : Smooth φ R) (ρ : ℝ) (l : Layer H) (F : SiteValues T B → ℝ) (hF : SitePL F)
     (A : Readout H d) (hA : ∀ n, 0 < n → ∀ z : Draw H d n, A.eval z =
       layerSum (fun e => F (baseTangent φ ξ ρ z e)) l / (n : ℝ) ^ (2 * countExponent l)) :
@@ -1846,6 +1846,29 @@ theorem jacobian_ket {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
       rw [integral_map hprod.measurable.aemeasurable (hFm.comp hmul).aestronglyMeasurable]
       exact integral_congr_ae (ae_of_all _ fun z => htest' _ _)
 
+/-- Frozen observables can use a silent routine because they read only the activation. -/
+private theorem exists_smooth_routine (H B : ℕ) (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)
+    (hφ' : Blocks.PLx (fun z : Rows 1 => deriv φ (z 0))) :
+    ∃ R : Routine H B, Smooth φ R :=
+  ⟨⟨0, fun _ _ _ => 0, fun _ _ _ => 0⟩, hφ, hφ',
+    fun _ _ => Blocks.PLx.const 0, fun _ _ => Blocks.PLx.const 0⟩
+
+/-- Frozen layer sums converge on every coupling of the Gaussian width marginals [TP4b:755–797]. -/
+theorem jacobian_ket {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (hφ : Differentiable ℝ φ)
+    (hφ' : Blocks.PLx (fun z : Rows 1 => deriv φ (z 0))) (ρ : ℝ) (l : Layer H)
+    (F : SiteValues T B → ℝ) (hF : SitePL F)
+    {S : Type*} [MeasurableSpace S] {μ : Measure S} (Z : (n : ℕ) → S → Draw H d n)
+    (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) :
+    ∀ᵐ ω ∂μ, Tendsto (fun n => layerSum (fun e => F (baseTangent φ ξ ρ (Z n ω) e)) l /
+      (n : ℝ) ^ (2 * countExponent l)) atTop (𝓝 (∫ v, F v ∂tangent H T φ ξ ρ l)) := by
+  obtain ⟨R, hs⟩ := exists_smooth_routine H B φ hφ hφ'
+  obtain ⟨A, hA⟩ := jacobian_readout φ ξ R hs ρ l F hF
+  rw [← jacobian_readout_ket φ ξ R hs ρ l F hF A hA]
+  filter_upwards [A.ae Z hZ] with ω hw
+  apply hw.congr'
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  exact hA n hn (Z n ω)
+
 /-- The readout and squared norm use PL tests of the same Jacobian history [eqn:KQ, TP4b:2513–2520]. -/
 theorem response_tests {T : ℕ} (R : Routine H B) (l : Layer H) (s : ℕ)
     (hq : Blocks.PLx (R.Q l s)) (χ : Fin (s+1) → Rows B) :
@@ -1882,7 +1905,7 @@ theorem contraction_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d �
       A.ket = operator (tangent H T φ ξ ρ) R.Q s χ i l := by
   have hf := (response_tests R l s (hs.optimizer l s) χ).1 i
   obtain ⟨A,hA⟩ := jacobian_readout φ ξ R hs ρ l _ hf
-  exact ⟨A,hA,jacobian_ket φ ξ R hs ρ l _ hf A hA⟩
+  exact ⟨A,hA,jacobian_readout_ket φ ξ R hs ρ l _ hf A hA⟩
 
 /-- Read the frozen tangent contraction on the original network draws [thm:MasterTheorem, eqn:KQ]. -/
 theorem contraction_ae {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
@@ -2006,7 +2029,7 @@ private theorem baseline_gram_ae {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fi
       (baselineDesign φ ξ ρ (Z n ω) * (baselineDesign φ ξ ρ (Z n ω)).transpose) a b)
       atTop (𝓝 (baseCov H T φ ξ ρ a b)) := by
     obtain ⟨A, hA⟩ := jacobian_readout φ ξ R hs ρ l _ (site_product_pl a b)
-    have hk := jacobian_ket φ ξ R hs ρ l _ (site_product_pl a b) A hA
+    have hk := jacobian_readout_ket φ ξ R hs ρ l _ (site_product_pl a b) A hA
     have hk' : A.ket = second (pushActivation φ (preLaw T φ ξ ρ H)) a b := by
       rw [tangent, if_neg hl₀, if_pos hlout] at hk
       exact hk
@@ -2353,11 +2376,12 @@ theorem law_of_coupled_paths {I E : Type} [Fintype I] [DecidableEq I]
     (fun n => (hYZ n).aemeasurable) hFg.aemeasurable).1 hc f
 
 /-- Joint GP of the untrained, decayed copies, with their shared readout [TP4b:843–856,2369–2399]. -/
-theorem baseline_gp (H T : ℕ) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
-    (hs : Smooth φ R) (ρ : ℝ) :
+theorem baseline_gp (H T : ℕ) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (hφ : Differentiable ℝ φ)
+    (hφ' : Blocks.PLx (fun z : Rows 1 => deriv φ (z 0))) (ρ : ℝ) :
     TendstoInDistribution (fun n (z : Draw H d n) (i : Site T B) =>
       logits φ ξ (fun e => ρ ^ i.1.val * initial (AbcdParam.ntp (H+1)) z e) i.2)
       atTop WithLp.ofLp (primitiveLaw H (d+1)) (multivariateGaussian 0 (baseCov H T φ ξ ρ)) := by
+  obtain ⟨R, hs⟩ := exists_smooth_routine H B φ hφ hφ'
   obtain ⟨μ, hZ, hg, ha⟩ := baseline_coupling H T φ ξ R hs ρ
   exact law_of_coupled_paths _ μ _ _ hZ hg _ _
     (measurable_baseline T φ ξ hs.diff.continuous.measurable ρ) (by fun_prop) ha
@@ -4100,17 +4124,6 @@ theorem nt_memoryful (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Rout
   apply tendsto_pi_nhds.2
   intro a
   simpa [output, trained, history] using (tendsto_pi_nhds.1 hz (0,a))
-
-/-- A single stationary update function acts on the current error signal [thm:memorylessNTK]. -/
-theorem nt_memoryless (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (η : ℝ) (Q : ℝ → ℝ)
-    (ε : ℕ → Rows B → Rows B)
-    (hs : Smooth φ (⟨η, fun _ t g => Q (g (Fin.last t)), ε⟩ : Routine H B)) (T : ℕ) :
-    let R : Routine H B := ⟨η, fun _ t g => Q (g (Fin.last t)), ε⟩
-    TendstoInDistribution (fun n (z : Draw H d n) (s : Fin (T+1)) => output φ ξ R s.val z)
-      atTop (fun g : EuclideanSpace ℝ (Site 0 B) =>
-        trajectory (tangent H 0 φ ξ 1) R (fun a => g (0,a)) T)
-      (primitiveLaw H (d+1)) (multivariateGaussian 0 (baseCov H 0 φ ξ 1)) :=
-  nt_memoryful φ ξ _ hs T
 
 end NT
 end TensorEngine.TP4bLimits

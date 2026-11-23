@@ -51,7 +51,7 @@ theorem tangent_norm_readout (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (
       A.ket = ∫ v, response R.Q l s χ v ^ 2 ∂tangent H T φ ξ ρ l := by
   have hf := (response_tests (T := T) R l s (hs.optimizer l s) χ).2
   obtain ⟨A,hA⟩ := jacobian_readout φ ξ R hs ρ l _ hf
-  exact ⟨A,hA,jacobian_ket φ ξ R hs ρ l _ hf A hA⟩
+  exact ⟨A,hA,jacobian_readout_ket φ ξ R hs ρ l _ hf A hA⟩
 
 /-- The raw update and inverse divisor are read before the step is taken. -/
 private def ntControls (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -189,14 +189,8 @@ private lemma nt_gain_limit (mode : Rule H) (p : AbcdParam (H+1)) (l : Layer H)
   refine Filter.Tendsto.inv₀ ?_ hpos.ne'
   cases mode with
   | unscaled => exact tendsto_const_nhds
-  | update θ =>
-    cases θ with
-    | none => exact hu
-    | some θ => exact hu.min tendsto_const_nhds
-  | current θ =>
-    cases θ with
-    | none => exact hw
-    | some θ => exact hw.min tendsto_const_nhds
+  | update θ => exact (continuous_normDivisor θ l).continuousAt.tendsto.comp hu
+  | current θ => exact (continuous_normDivisor θ l).continuousAt.tendsto.comp hw
 
 /-- The optimizer can be probed with errors supplied independently of the network logits. -/
 private def ntProbe (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B) {n : ℕ}
@@ -1726,7 +1720,7 @@ private lemma nt_perturbed_readouts (φ : ℝ → ℝ) (ξ : Fin B → Fin d →
   simp only [ntField, A, if_pos rfl, target, D, p, V, W, z]
 
 /-- A convergent decay-only path determines the trained path wherever its divisors are positive [TP4b:2389–2403,2538–2542]. -/
-theorem clipped_nt_transport (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+theorem nt_transport_of_regular (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (ρ : ℝ) (R : Routine H B) (hs : Smooth φ R) (T : ℕ)
     {S : Type*} [MeasurableSpace S] {μ : Measure S} (Z : (n : ℕ) → S → Draw H d n)
     (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))
@@ -1916,21 +1910,15 @@ private lemma measurable_snoc {X Y : Type*} [MeasurableSpace X] [MeasurableSpace
   · simp only [Fin.snoc_castSucc]
     exact (measurable_pi_apply j).comp hf
 
-/-- Capping a norm preserves measurability. -/
+/-- The layer divisor is Borel as a function of its two norm readings. -/
 private lemma measurable_divisor {X : Type*} [MeasurableSpace X]
     (mode : Rule H) (l : Layer H) {u w : X → ℝ}
     (hu : Measurable u) (hw : Measurable w) :
     Measurable (fun x => mode.divisor l (u x) (w x)) := by
   cases mode with
   | unscaled => exact measurable_const
-  | update θ =>
-    cases θ with
-    | none => exact hu
-    | some v => exact hu.min measurable_const
-  | current θ =>
-    cases θ with
-    | none => exact hw
-    | some v => exact hw.min measurable_const
+  | update θ => exact (continuous_normDivisor θ l).measurable.comp hu
+  | current θ => exact (continuous_normDivisor θ l).measurable.comp hw
 
 /-- The forward and reverse passes use only Borel coordinate operations. -/
 private lemma measurable_passes {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -2141,7 +2129,7 @@ theorem clipped_measurable (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fi
     exact (hhistory T le_rfl).comp (PiLp.continuous_ofLp 2 _).measurable
 
 /-- The clipped or normalized NT limit, including decoupled decay [defn:NTPgradclip, thm:NTlimitWD]. -/
-theorem clipped_nt_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+theorem nt_limit_of_regular (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (ρ : ℝ) (R : Routine H B) (hs : Smooth φ R) (T : ℕ)
     (hpos : ∀ᵐ g ∂multivariateGaussian 0 (baseCov H T φ ξ ρ),
       regularPath mode φ ξ ρ R g.ofLp) :
@@ -2151,8 +2139,41 @@ theorem clipped_nt_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin 
   obtain ⟨μ,hZ,hg,hbase⟩ := baseline_coupling H T φ ξ R hs ρ
   obtain ⟨hm,hF⟩ := clipped_measurable mode φ ξ ρ R hs T
   apply law_of_coupled_paths _ μ _ _ hZ hg _ _ hm hF
-  have ht := clipped_nt_transport mode φ ξ ρ R hs T _ hZ _ hbase
+  have ht := nt_transport_of_regular mode φ ξ ρ R hs T _ hZ _ hbase
   filter_upwards [ht, hg.quasiMeasurePreserving.ae hpos] with z hz hp
   exact hz hp
+
+/-- Every path is regular for a positive update threshold, including paths with zero raw update. -/
+private theorem clip_regularPath (θ : Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (ρ : ℝ) (R : Routine H B) (base : SiteValues T B) :
+    regularPath (.update (some θ)) φ ξ ρ R base := by
+  intro s l
+  exact clip_divisor_pos θ l _
+
+/-- Positive-threshold clipping transports the whole NT path under a coupled decay-only baseline. -/
+theorem clipped_nt_transport (θ : Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (ρ : ℝ) (R : Routine H B) (hs : Smooth φ R) (T : ℕ)
+    {S : Type*} [MeasurableSpace S] {μ : Measure S} (Z : (n : ℕ) → S → Draw H d n)
+    (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))
+    (g : S → SiteValues T B) (hg : ∀ᵐ ω ∂μ, Tendsto (fun n (i : Site T B) =>
+      logits φ ξ (fun e => ρ ^ i.1.val * initial (AbcdParam.ntp (H+1)) (Z n ω) e) i.2)
+      atTop (𝓝 (g ω))) :
+    let mode := Rule.update (some θ)
+    ∀ᵐ ω ∂μ, Tendsto (fun n (s : Fin (T+1)) => finiteNT mode φ ξ ρ R s.val (Z n ω))
+      atTop (𝓝 (ntHistory mode φ ξ ρ R (g ω) T le_rfl)) := by
+  intro mode
+  exact (nt_transport_of_regular mode φ ξ ρ R hs T Z hZ g hg).mono fun ω hw =>
+    hw (clip_regularPath θ φ ξ ρ R (g ω))
+
+/-- Joint weak limit of the clipped NT trajectory around its decay-only Gaussian baseline. -/
+theorem clipped_nt_limit (θ : Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (ρ : ℝ) (R : Routine H B) (hs : Smooth φ R) (T : ℕ) :
+    let mode := Rule.update (some θ)
+    TendstoInDistribution (fun n (z : Draw H d n) (s : Fin (T+1)) => finiteNT mode φ ξ ρ R s.val z)
+      atTop (fun g : EuclideanSpace ℝ (Site T B) => ntHistory mode φ ξ ρ R g.ofLp T le_rfl)
+      (primitiveLaw H (d+1)) (multivariateGaussian 0 (baseCov H T φ ξ ρ)) := by
+  intro mode
+  exact nt_limit_of_regular mode φ ξ ρ R hs T
+    (ae_of_all _ fun g => clip_regularPath θ φ ξ ρ R g.ofLp)
 
 end TensorEngine.TP4bLimits.Clip

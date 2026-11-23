@@ -664,7 +664,7 @@ private theorem resonance_step_ae (b η : ℝ) (hφ : ReluLike (shiftedSoftplus 
   The hidden step sends U to U+ηVφ′(U). The trained readout is V/n+ηφ(U)/n².
   The second summand vanishes in the width limit for each fixed η. The uniform
   scaled ReLU error is at most t(|b|+log 2), and φ′ is the positive sigmoid. -/
-/-- In this executed resonant MLP the slopes agree, but its nonzero intercept excludes an operator. -/
+/-- The resonant MLP has matching endpoint slopes and a strictly negative large-rate intercept. -/
 theorem resonant_slopes_can_agree :
     ∃ (b : ℝ) (hφ : ReluLike (shiftedSoftplus b)),
       let E := resonanceExperiment b hφ
@@ -675,7 +675,9 @@ theorem resonant_slopes_can_agree :
           E.f p (Experiment.singleProbe 0 η) 1 z 0 - E.f p (Experiment.singleProbe 0 η) 0 z 0 -
             frozenReadoutStep b η)) ∧
         Tendsto (fun η => frozenReadoutStep b η / η) atTop (𝓝 (deriv (frozenReadoutStep b) 0)) ∧
-        ¬ E.OperatorRegime p := by
+        let c := b * ∫ v : ℝ, max v 0 ∂gaussianReal 0 1
+        c < 0 ∧ Tendsto (fun η => frozenReadoutStep b η - η * deriv (frozenReadoutStep b) 0)
+          atTop (𝓝 c) := by
   obtain ⟨b, hb, hroot⟩ := sigmoid_slope_root
   let hφ := shiftedSoftplus_reluLike b
   let E := resonanceExperiment b hφ
@@ -725,44 +727,6 @@ theorem resonant_slopes_can_agree :
   refine ⟨b, hφ, hb, hδ, hi, hg, ht, ha, hr, hres, fun η _ => hstep η, ?_, ?_⟩
   · rw [hderiv]
     exact hlarge
-  rintro ⟨K, _, hK⟩
-  let c : ℝ := K 0 (fun _ _ => -1) 0
-  have hlinear (η : ℝ) (hη : 0 < η) : frozenReadoutStep b η = -(η * c) := by
-    let S := Experiment.singleProbe (0 : Fin 1) η
-    have hop := hK S 0
-    letI : IsProbabilityMeasure (widthLaw 0 1) := by unfold widthLaw; infer_instance
-    obtain ⟨z, hz₁, hz₂⟩ := ((hstep η).and hop).exists
-    have hχ (n : ℕ) : (fun u : Fin 1 => S.error u.val
-        ((resonanceExperiment b hφ).f resonanceParam S u.val (z n))) = fun _ _ => -1 := by
-      funext u a
-      have ha : a = 0 := Subsingleton.elim _ _
-      change (if a = 0 then (-1 : ℝ) else 0) = -1
-      simp [ha]
-    simp_rw [hχ] at hz₂
-    have hv := tendsto_zero_iff_norm_tendsto_zero.mpr hz₂
-    have hcoord := ((continuous_apply (0 : Fin 1)).continuousAt.tendsto.comp hv)
-    have h := hcoord.sub hz₁
-    have hconst : Tendsto (fun _ : ℕ => frozenReadoutStep b η + η * c) atTop (𝓝 0) := by
-      rw [sub_zero] at h
-      apply h.congr
-      intro n
-      change (E.f p S 1 (z n) 0 - E.f p S 0 (z n) 0 + η * c) -
-        (E.f p S 1 (z n) 0 - E.f p S 0 (z n) 0 - frozenReadoutStep b η) = _
-      ring
-    have hzero : frozenReadoutStep b η + η * c = 0 :=
-      tendsto_nhds_unique tendsto_const_nhds hconst
-    linarith only [hzero]
-  have hratio : Tendsto (fun η => frozenReadoutStep b η / η) atTop (𝓝 (-c)) := by
-    apply tendsto_const_nhds.congr'
-    filter_upwards [eventually_gt_atTop (0 : ℝ)] with η hη
-    rw [hlinear η hη]
-    field_simp [hη.ne'] <;> ring
-  have hmc : m = -c := tendsto_nhds_unique hlarge hratio
-  have hz : Tendsto (fun η => frozenReadoutStep b η - η * m) atTop (𝓝 0) := by
-    apply tendsto_const_nhds.congr'
-    filter_upwards [eventually_gt_atTop (0 : ℝ)] with η hη
-    rw [hlinear η hη, hmc]
-    ring
   letI := standardGaussian_openPos
   have hpos : 0 < ∫ v : ℝ, max v 0 ∂gaussianReal 0 1 := by
     have hi : Integrable (fun v : ℝ => max v 0) (gaussianReal 0 1) := by
@@ -773,6 +737,8 @@ theorem resonant_slopes_can_agree :
     refine integral_pos_of_integrable_nonneg_nonzero (x := 1) (by fun_prop) hi
       (fun v => le_max_right v 0) ?_
     norm_num
-  exact (mul_neg_of_neg_of_pos hb hpos).ne (tendsto_nhds_unique hintercept hz)
+  refine ⟨mul_neg_of_neg_of_pos hb hpos, ?_⟩
+  rw [hderiv]
+  exact hintercept
 
 end TensorEngine.TP4bLimits

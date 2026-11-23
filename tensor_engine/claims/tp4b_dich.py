@@ -1,9 +1,10 @@
-"""TP4b abcd classification, neural-tangent limits and decay with norm rules."""
+"""TP4b abcd stability, neural-tangent limits, clipping and weight decay."""
 
 from .core import Claim, claim_exports
 
 AREA = "TP4bDich"
 LEAN_MODULES = (
+    "TensorEngine.Proofs.TP4bLimits.Clip.BarEnergy",
     "TensorEngine.Proofs.TP4bLimits.Clip.DecayWitness",
     "TensorEngine.Proofs.TP4bLimits.Dichotomy.Initialization",
     "TensorEngine.Proofs.TP4bLimits.Dichotomy.Resonance",
@@ -21,13 +22,13 @@ LEAN_OPENS = (
     "private silentLogit from TensorEngine.Proofs.TP4bLimits.Clip.DecayWitness",
 )
 LEAN_UNIVERSES = ("u",)
-EXTRA_THEOREMS = ()
+EXTRA_THEOREMS = ("TP4bLimits.Clip.clipped_norm", "TP4bLimits.Clip.printed_clip_exceeds_threshold")
 
 _NO_RULE = "No rule consumes this claim"
 _SMOOTH = ("The activation is differentiable with pseudo-Lipschitz derivative, and every error coordinate "
            "and layer/time optimizer map is pseudo-Lipschitz.")
-_FROBENIUS = ("The modes are unscaled, update Frobenius norm, or current-weight Frobenius norm, "
-              "with optional min(norm, threshold) in the two norm modes as printed in TP4b.")
+_CLIP = ("Each layer clips its width-normalized Frobenius update at a positive threshold θ, using "
+         "max(norm, θ)/θ. This corrects the printed minimum [TP4b:2410–2417, 2435–2443, 2535–2542].")
 _EXPERIMENT = ("The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a "
                "pseudo-Lipschitz optimizer that preserves sign on first-step inputs "
                "[TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.")
@@ -71,33 +72,6 @@ TP4B_SGD_HISTORY = Claim(
   let abc := p.toSgd
   history p φ ξ R 0 (plain H d) z t =
     history ⟨abc.a, abc.b, abc.c, 0⟩ φ ξ R 0 (plain H d) z t
-""",
-)
-
-TP4B_ADAPTIVE_EPSILON_RESCALE = Claim(
-    name="tp4b_adaptive_epsilon_rescale",
-    used_by=_NO_RULE,
-    statement=("For an inside-root Adam denominator with nonnegative second moment, multiplying the first "
-               "moment by k > 0 and the second by k² is equivalent to dividing ε by k "
-               "[TP4b:620–624, eqn:Qexample]."),
-    terms=(),
-    lean_identity="""
-∀ (m v ε k : ℝ) (hv : 0 ≤ v) (hk : 0 < k),
-  (k*m) / Real.sqrt (k^2*v + ε^2) = m / Real.sqrt (v + (ε/k)^2)
-""",
-)
-
-TP4B_EXPONENT_DICHOTOMY = Claim(
-    name="tp4b_exponent_dichotomy",
-    used_by=_NO_RULE,
-    statement=("At positive hidden depth the training exponent bounds imply that the hidden minimum r is zero "
-               "or positive. TrainBounds requires r_l ≥ 0 including readout, a_out+b_out+r ≥ 1 and "
-               "b_out ≤ c_out. InitStable requires a+b = 0 at input, 1/2 at interior layers and ≥ 1/2 "
-               "at readout. InitFaithful requires d_l = a_l+a_out+b_out at hidden layers and d_out = a_out "
-               "[TP4b:1431–1439, 1509–1549, Lemmas 2.8.10–2.8.11 and Thm 2.8.12]."),
-    terms=(),
-    lean_identity="""
-∀ {L : ℕ} [NeZero L] (p : AbcdParam L) (h : p.TrainBounds), p.r = 0 ∨ 0 < p.r
 """,
 )
 
@@ -195,33 +169,6 @@ TP4B_UNIFORM_UNIQUE = Claim(
 """,
 )
 
-TP4B_MUP_UNIQUE = Claim(
-    name="tp4b_mup_unique",
-    used_by=_NO_RULE,
-    statement=("At positive hidden depth, the initialization exponent conditions, every radius zero and "
-               "readout initialization exponent 1 characterize μP up to the abcd shifts "
-               "[TP4b:907–926, 1369–1374, 1744–1750, rem:mupmaximal, §9a.4]."),
-    terms=(),
-    lean_identity="""
-∀ {L : ℕ} [NeZero L] (p : AbcdParam L), p.UniformConditions 0 ↔ (mup L).Equivalent p
-""",
-)
-
-TP4B_NTP_UNIQUE = Claim(
-    name="tp4b_ntp_unique",
-    used_by=_NO_RULE,
-    statement=("At positive hidden depth, the initialization exponent conditions, readout initialization "
-               "exponent 1/2, readout radius zero and each hidden radius plus the readout initialization "
-               "exponent equal to 1 characterize NTP up to the abcd shifts "
-               "[TP4b:700–717, 1715–1718, 1744–1750, §9a.4]."),
-    terms=(),
-    lean_identity="""
-∀ {L : ℕ} [NeZero L] (p : AbcdParam L),
-  (p.InitStable ∧ p.InitFaithful ∧ p.outInit = 1/2 ∧ p.radius (Fin.last L) = 0 ∧
-    ∀ i : Fin L, p.outInit + p.radius i.castSucc = 1) ↔ (ntp L).Equivalent p
-""",
-)
-
 TP4B_ZERO_SIGNAL_GRADIENT = Claim(
     name="tp4b_zero_signal_gradient",
     used_by=_NO_RULE,
@@ -297,7 +244,7 @@ TP4B_RESONANT_SLOPES_CAN_AGREE = Claim(
                "Its large-rate slope agrees with its derivative at zero, correcting the asserted "
                "“$\\braket{\\widehat{W}_{0}^{L+1}}{\\tilde{x}_{1}^{L}} \\ne "
                "\\partial_\\eta \\braket{\\widehat{W}_{0}^{L+1}}{{x}_{1}^{L}}|_{\\eta=0}$” "
-               "[TP4b:3259–3264]. This example still lies outside the operator regime."),
+               "[TP4b:3259–3264]. Its large-rate intercept is strictly negative."),
     terms=(),
     lean_identity="""
 ∃ (b : ℝ) (hφ : ReluLike (shiftedSoftplus b)),
@@ -309,21 +256,22 @@ TP4B_RESONANT_SLOPES_CAN_AGREE = Claim(
       E.f p (Experiment.singleProbe 0 η) 1 z 0 - E.f p (Experiment.singleProbe 0 η) 0 z 0 -
         frozenReadoutStep b η)) ∧
     Tendsto (fun η => frozenReadoutStep b η / η) atTop (𝓝 (deriv (frozenReadoutStep b) 0)) ∧
-    ¬ E.OperatorRegime p
+    let c := b * ∫ v : ℝ, max v 0 ∂gaussianReal 0 1
+    c < 0 ∧ Tendsto (fun η => frozenReadoutStep b η - η * deriv (frozenReadoutStep b) 0)
+      atTop (𝓝 c)
 """,
 )
 
 TP4B_BASELINE_GP = Claim(
     name="tp4b_baseline_gp",
     used_by=_NO_RULE,
-    statement=("For the Gaussian scalar-output NTP MLP on fixed finite data and horizon, the joint logits "
-               "of the decay-only copies converge in distribution to a centered Gaussian with covariance "
-               "baseCov, the last activation's second moment times ρ^(s+t) at times s and t. Every weight "
-               "is multiplied by ρ^t in the time-t copy [TP4b:755–765, 843–856, 2369–2399]. " + _SMOOTH),
+    statement=("The joint decay-only logits of the Gaussian scalar-output NTP MLP converge in law to a "
+               "centered Gaussian with covariance baseCov. Each time-t copy multiplies all initial weights "
+               "by ρ^t. The activation is differentiable with PL derivative [TP4b:755–765, 2369–2399]."),
     terms=(),
     lean_identity="""
-∀ {d B : ℕ} (H T : ℕ) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
-    (hs : Smooth φ R) (ρ : ℝ),
+∀ {d B : ℕ} (H T : ℕ) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (hφ : Differentiable ℝ φ)
+    (hφ' : Blocks.PLx (fun z : Rows 1 => deriv φ (z 0))) (ρ : ℝ),
   TendstoInDistribution (fun n (z : Draw H d n) (i : Site T B) =>
     logits φ ξ (fun e => ρ ^ i.1.val * initial (AbcdParam.ntp (H+1)) z e) i.2)
     atTop WithLp.ofLp (primitiveLaw H (d+1)) (multivariateGaussian 0 (baseCov H T φ ξ ρ))
@@ -341,25 +289,6 @@ TP4B_NT_MEMORYFUL = Claim(
     lean_identity="""
 ∀ {H d B : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (hs : Smooth φ R) (T : ℕ),
-  TendstoInDistribution (fun n (z : Draw H d n) (s : Fin (T+1)) => NT.output φ ξ R s.val z)
-    atTop (fun g : EuclideanSpace ℝ (Site 0 B) =>
-      trajectory (tangent H 0 φ ξ 1) R (fun a => g (0,a)) T)
-    (primitiveLaw H (d+1)) (multivariateGaussian 0 (baseCov H 0 φ ξ 1))
-""",
-)
-
-TP4B_NT_MEMORYLESS = Claim(
-    name="tp4b_nt_memoryless",
-    used_by=_NO_RULE,
-    statement=("The fixed-horizon NTP logit trajectory converges jointly in distribution to the NT recursion "
-               "from one Gaussian initial logit vector, when the same scalar Q reads only the current "
-               "gradient at every layer and step [TP4b:784–797, 843–856, thm:memorylessNTK]. " + _SMOOTH),
-    terms=(),
-    lean_identity="""
-∀ {H d B : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (η : ℝ) (Q : ℝ → ℝ)
-    (ε : ℕ → Rows B → Rows B)
-    (hs : Smooth φ (⟨η, fun _ t g => Q (g (Fin.last t)), ε⟩ : Routine H B)) (T : ℕ),
-  let R : Routine H B := ⟨η, fun _ t g => Q (g (Fin.last t)), ε⟩
   TendstoInDistribution (fun n (z : Draw H d n) (s : Fin (T+1)) => NT.output φ ξ R s.val z)
     atTop (fun g : EuclideanSpace ℝ (Site 0 B) =>
       trajectory (tangent H 0 φ ξ 1) R (fun a => g (0,a)) T)
@@ -386,40 +315,40 @@ TP4B_NT_TRANSPORT = Claim(
 """,
 )
 
-TP4B_EFFECTIVE_STEP = Claim(
-    name="tp4b_effective_step",
+TP4B_MU_BAR_ENERGY = Claim(
+    name="tp4b_mu_bar_energy",
     used_by=_NO_RULE,
-    statement=("At positive width, subtracting the divisor exponent from c exactly cancels the width power "
-               "of the divisor in the physical step. This uses e_l for update Frobenius norms and e_l−b_l "
-               "for current-weight Frobenius norms [TP4b:2435–2447, 2449–2487, 2577–2595, "
-               "Defns 2.10.4, 2.10.5 and 2.10.9]."),
+    statement=("For a prescribed μP gain history, the ket of each layer's raw update energy equals the "
+               "second moment of its entrywise response to the joint error history. The hidden-layer "
+               "integral uses independent gradient and activation row copies [TP4b:2513–2536]. " + _SMOOTH),
     terms=(),
     lean_identity="""
-∀ {H : ℕ} (mode : Clip.Rule H) (p : AbcdParam (H+1)) (l : Layer H)
-    (n : ℕ) (hn : 0 < n) (ν : ℝ),
-  (n : ℝ) ^ (-((mode.param p).a l + (mode.param p).c l)) /
-      ((n : ℝ) ^ mode.exponent p l * ν) =
-    (n : ℝ) ^ (-(p.a l + p.c l)) / ν
+∀ {H d B : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) (ρ : ℝ) (γ : Gains H) (t : ℕ) (l : Layer H)
+    (A : KetTable H d B) (hA : Represents A φ ξ R ρ)
+    (m : Fin (H+1) → Bool → Measure (SiteValues t B))
+    (hm : ∀ k b, RowKet (trainedRow φ ξ R ρ γ k b) (m k b)),
+  let χ := fun s : Fin (t+1) => R.error s.val (fun a => (A γ s.val (.logit a)).ket)
+  (A γ t (.updateEnergy l)).ket =
+    ∫ v, response R.Q l t χ v ^ 2 ∂barLaw m ξ l
 """,
 )
 
 TP4B_CLIPPED_MU_LIMIT = Claim(
     name="tp4b_clipped_mu_limit",
     used_by=_NO_RULE,
-    statement=("For the Gaussian scalar-output μP MLP, a ket table represents logits, raw-update energies "
-               "and boundary-weight energies for prescribed gain schedules. At each fixed horizon with "
-               "positive limiting divisors at the steps used, "
-               "the finite logits converge a.s. on any space with the prescribed Gaussian width marginals "
-               "to the logit readout of the adaptive ket recursion. All layers have the same per-step "
-               "retention ρ [TP4b:2336–2344, 2469–2487, 2577–2595, Defns 2.10.5 and 2.10.9]. "
-               + _SMOOTH + " " + _FROBENIUS),
+    statement=("For the Gaussian scalar-output μP MLP with common retention, the clipped logits have a "
+               "deterministic limit a.s. at each fixed horizon on every coupling of the Gaussian width "
+               "marginals. For the same representing readouts, the raw update energy is the second moment "
+               "of the history-dependent response and each product probe satisfies the decay and clipped "
+               "weight update [TP4b:2336–2344, 2513–2536, eqn:muP_op_update_gclip]. " + _SMOOTH + " " + _CLIP),
     terms=(),
     lean_identity="""
-∀ {H d B : ℕ} (mode : Clip.Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+∀ {H d B : ℕ} (θ : Clip.Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ),
-  ∃ A : KetTable H d B, Represents A φ ξ R ρ ∧ ∀ T : ℕ,
-    (∀ s < T, ∀ l, 0 < muDivisor mode ρ A (muGains mode ρ A s) s l) →
-    ∀ {S : Type u} [MeasurableSpace S] (μ : Measure S) (Z : (n : ℕ) → S → Draw H d n),
+  let mode := Clip.Rule.update (some θ)
+  ∃ A : KetTable H d B, Represents A φ ξ R ρ ∧ (∀ t, ClippedMuStep θ φ ξ R ρ A t) ∧
+    ∀ (T : ℕ) {S : Type u} [MeasurableSpace S] (μ : Measure S) (Z : (n : ℕ) → S → Draw H d n),
       (∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) →
       ∀ᵐ ω ∂μ, ∀ t ≤ T, Tendsto (fun n => finiteMu mode φ ξ R ρ t (Z n ω)) atTop
         (𝓝 (fun a => (A (muGains mode ρ A t) t (.logit a)).ket))
@@ -429,18 +358,14 @@ TP4B_CLIPPED_MU_LIMIT = Claim(
 TP4B_CLIPPED_NT_LIMIT = Claim(
     name="tp4b_clipped_nt_limit",
     used_by=_NO_RULE,
-    statement=("For the Gaussian scalar-output NTP MLP with common retention ρ, the entire fixed-horizon "
-               "logit path converges in distribution to ntHistory if all limiting divisors used are positive "
-               "on almost every Gaussian baseline path. The recursion starts each target time from its "
-               "decay-only logit and adds its contracted, decay-discounted earlier updates. This corrects "
-               "the baseline in thm:NTlimitWD [TP4b:2387–2392, 2449–2467, 2538–2542, 2573–2576, "
-               "Defns 2.10.4 and 2.10.8]. " + _SMOOTH + " " + _FROBENIUS),
+    statement=("The fixed-horizon clipped NTP logit path converges jointly in law to ntHistory. Each "
+               "target time starts from its decay-only Gaussian baseline and adds all earlier clipped "
+               "updates discounted by the common retention [TP4b:2387–2403, 2538–2542]. " + _SMOOTH + " " + _CLIP),
     terms=(),
     lean_identity="""
-∀ {H d B : ℕ} (mode : Clip.Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
-    (ρ : ℝ) (R : Routine H B) (hs : Smooth φ R) (T : ℕ)
-    (hpos : ∀ᵐ g ∂multivariateGaussian 0 (baseCov H T φ ξ ρ),
-      regularPath mode φ ξ ρ R g.ofLp),
+∀ {H d B : ℕ} (θ : Clip.Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (ρ : ℝ) (R : Routine H B) (hs : Smooth φ R) (T : ℕ),
+  let mode := Clip.Rule.update (some θ)
   TendstoInDistribution (fun n (z : Draw H d n) (s : Fin (T+1)) => finiteNT mode φ ξ ρ R s.val z)
     atTop (fun g : EuclideanSpace ℝ (Site T B) => ntHistory mode φ ξ ρ R g.ofLp T le_rfl)
     (primitiveLaw H (d+1)) (multivariateGaussian 0 (baseCov H T φ ξ ρ))
@@ -450,34 +375,31 @@ TP4B_CLIPPED_NT_LIMIT = Claim(
 TP4B_CLIPPED_NT_TRANSPORT = Claim(
     name="tp4b_clipped_nt_transport",
     used_by=_NO_RULE,
-    statement=("On a common space with prescribed Gaussian width marginals, if the decay-only NTP logits "
-               "converge a.s. jointly to a given path, the trained fixed-horizon trajectory converges a.s. "
-               "to ntHistory on samples whose limiting divisors are positive at the steps used "
-               "[TP4b:2387–2403, 2538–2542]. " + _SMOOTH + " " + _FROBENIUS),
+    statement=("On every coupling of the Gaussian width marginals where the decay-only logits converge "
+               "jointly a.s., the clipped NTP logit path converges a.s. to ntHistory from that baseline, "
+               "at each fixed horizon with common retention [TP4b:2387–2403, 2538–2542]. " + _SMOOTH + " " + _CLIP),
     terms=(),
     lean_identity="""
-∀ {H d B : ℕ} (mode : Clip.Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+∀ {H d B : ℕ} (θ : Clip.Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (ρ : ℝ) (R : Routine H B) (hs : Smooth φ R) (T : ℕ)
     {S : Type u} [MeasurableSpace S] {μ : Measure S} (Z : (n : ℕ) → S → Draw H d n)
     (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))
     (g : S → SiteValues T B) (hg : ∀ᵐ ω ∂μ, Tendsto (fun n (i : Site T B) =>
       logits φ ξ (fun e => ρ ^ i.1.val * initial (AbcdParam.ntp (H+1)) (Z n ω) e) i.2)
       atTop (𝓝 (g ω))),
-  ∀ᵐ ω ∂μ, regularPath mode φ ξ ρ R (g ω) →
-    Tendsto (fun n (s : Fin (T+1)) => finiteNT mode φ ξ ρ R s.val (Z n ω))
-      atTop (𝓝 (ntHistory mode φ ξ ρ R (g ω) T le_rfl))
+  let mode := Clip.Rule.update (some θ)
+  ∀ᵐ ω ∂μ, Tendsto (fun n (s : Fin (T+1)) => finiteNT mode φ ξ ρ R s.val (Z n ω))
+    atTop (𝓝 (ntHistory mode φ ξ ρ R (g ω) T le_rfl))
 """,
 )
 
 TP4B_ENGINE_CLIP_LIMIT = Claim(
     name="tp4b_engine_clip_limit",
-    used_by="update_norms.Clipped.execute (whole-tensor RMS multiplier on frozen NT updates)",
-    statement=("For fixed error history, layer, time, common retention and positive clip threshold, the "
-               "engine RMS factor on the frozen finite NT optimizer tensor converges a.s. on any space with "
-               "Gaussian width marginals. Its limit is 1 up to the threshold and threshold/RMS above it. "
-               "The limiting squared RMS is the frozen response second moment divided by d for the input "
-               "tensor and unchanged for other tensors. TP4b §2.10 instead specifies the Frobenius divisor "
-               "“$\\nu\\leftarrow\\min(\\nu,\\theta^l)$” [TP4b:2410–2417]. " + _SMOOTH),
+    used_by=_NO_RULE,
+    statement=("At a fixed layer, time, error history and positive threshold, the RMS multiplier of one "
+               "frozen NT tensor with entrywise Q converges a.s. on every Gaussian width coupling. Its "
+               "limiting squared RMS is the frozen response second moment divided by d at the input "
+               "layer and unchanged elsewhere [TP4b:755–797, 2410–2417]. " + _SMOOTH),
     terms=(),
     lean_identity="""
 ∀ {H d B T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
@@ -487,45 +409,9 @@ TP4B_ENGINE_CLIP_LIMIT = Claim(
     (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)),
   let q := Real.sqrt ((∫ v, NT.response R.Q l s.val χ v ^ 2 ∂NT.tangent H T φ ξ ρ l) /
     (if l.val = 0 then (d : ℝ) else 1))
-  (∀ᵐ ω ∂μ, Tendsto (fun n => engineMultiplier θ (Real.sqrt (layerMeanSq
+  ∀ᵐ ω ∂μ, Tendsto (fun n => engineMultiplier θ (Real.sqrt (layerMeanSq
     (fun e => NT.response R.Q l s.val χ (NT.baseTangent (T := T) φ ξ ρ (Z n ω) e)) l)))
-    atTop (𝓝 (engineMultiplier θ q))) ∧
-    (q ≤ θ → engineMultiplier θ q = 1) ∧ (θ < q → engineMultiplier θ q = θ / q)
-""",
-)
-
-TP4B_COUPLED_DECAY_SCALE = Claim(
-    name="tp4b_coupled_decay_scale",
-    used_by=_NO_RULE,
-    statement=("At positive width and nonzero base rate, multiplying η n⁻ᶜ by the group decay coefficient "
-               "λ nᶜ/η gives the prescribed per-step shrink coefficient λ [TP4b:2336–2344]."),
-    terms=(),
-    lean_identity="""
-∀ (c : ℝ) (n : ℕ) (hn : 0 < n) (η lwd : ℝ) (hη : η ≠ 0),
-  (η * (n : ℝ) ^ (-c)) * (lwd / η * (n : ℝ) ^ c) = lwd
-""",
-)
-
-TP4B_DEFAULT_DECAY_EXPONENT = Claim(
-    name="tp4b_default_decay_exponent",
-    used_by="calculus.Optimizer.weight_decay (default update radius, via weight_decay_equilibrium)",
-    statement=("At positive scale N and exponent c, setting the step/radius exponent to zero in "
-               "SchedWd.scaling gives decay scaling Nᶜ for a learning-rate scaling N⁻ᶜ [TP4b:2336–2344]."),
-    terms=(),
-    lean_identity="∀ (N c : ℝ) (hN : 0 < N), (N ^ (0 : ℝ)) ^ 2 / N ^ (-c) = N ^ c",
-)
-
-TP4B_SILENT_DECAY_STEP = Claim(
-    name="tp4b_silent_decay_step",
-    used_by=_NO_RULE,
-    statement=("At every positive width in the one-hidden-layer linear NTP MLP with unit input, SGD, "
-               "unit rate, zero error and λ=1/2, the first logit increment is −3/4 of the initial logit. "
-               "This corrects the printed update-only formula with left side "
-               "“$\\mathring{\\ff}_{t+1} - \\mathring{\\ff}_{0}$” [TP4b:2387–2392, thm:NTlimitWD]."),
-    terms=(),
-    lean_identity="""
-∀ {n : ℕ} (hn : 0 < n) (z : Draw 0 1 n),
-  silentLogit 1 z - silentLogit 0 z = -(3/4) * silentLogit 0 z
+    atTop (𝓝 (engineMultiplier θ q))
 """,
 )
 
@@ -547,29 +433,47 @@ TendstoInDistribution (fun n (z : Draw 0 1 n) => silentLogit 1 z - silentLogit 0
 TP4B_JACOBIAN_KET = Claim(
     name="tp4b_jacobian_ket",
     used_by=_NO_RULE,
-    statement=("For a pseudo-Lipschitz test of the frozen NTP Jacobian across sites, any readout representing "
-               "the width-normalized layer sum on all positive widths has ket equal to the integral "
-               "under the forward/backward Gaussian tangent recursion [TP4b:755–797]. " + _SMOOTH),
+    statement=("For every pseudo-Lipschitz test of the frozen NTP Jacobian over a finite set of sites, "
+               "the normalized layer sum converges a.s. to the forward/backward tangent-law integral "
+               "on any coupling of the Gaussian width marginals. The activation is differentiable with "
+               "pseudo-Lipschitz derivative [TP4b:755–797]."),
     terms=(),
     lean_identity="""
-∀ {H d B T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
-    (hs : Smooth φ R) (ρ : ℝ) (l : Layer H) (F : SiteValues T B → ℝ) (hF : SitePL F)
-    (A : Readout H d) (hA : ∀ n, 0 < n → ∀ z : Draw H d n, A.eval z =
-      layerSum (fun e => F (baseTangent φ ξ ρ z e)) l / (n : ℝ) ^ (2 * countExponent l)),
-  A.ket = ∫ v, F v ∂tangent H T φ ξ ρ l
+∀ {H d B T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (hφ : Differentiable ℝ φ)
+    (hφ' : Blocks.PLx (fun z : Rows 1 => deriv φ (z 0))) (ρ : ℝ) (l : Layer H)
+    (F : SiteValues T B → ℝ) (hF : SitePL F)
+    {S : Type u} [MeasurableSpace S] {μ : Measure S} (Z : (n : ℕ) → S → Draw H d n)
+    (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)),
+  ∀ᵐ ω ∂μ, Tendsto (fun n => layerSum (fun e => F (baseTangent φ ξ ρ (Z n ω) e)) l /
+    (n : ℝ) ^ (2 * countExponent l)) atTop (𝓝 (∫ v, F v ∂tangent H T φ ξ ρ l))
 """,
 )
 
 CLAIMS = (
-    TP4B_EQUIVALENT_IFF_SCALES, TP4B_HISTORY_SHIFT, TP4B_SGD_HISTORY, TP4B_ADAPTIVE_EPSILON_RESCALE,
-    TP4B_EXPONENT_DICHOTOMY, TP4B_INIT_SCALES, TP4B_INIT_GRADIENT_SCALES, TP4B_STABLE_FAITHFUL,
-    TP4B_FIXES_BEFORE_ACTIVE, TP4B_ENDPOINT_READOUT_RADIUS, TP4B_UNIFORM_UNIQUE, TP4B_MUP_UNIQUE,
-    TP4B_NTP_UNIQUE, TP4B_ZERO_SIGNAL_GRADIENT, TP4B_NTP_INITIAL_LOGITS_UNBOUNDED,
-    TP4B_DISJOINT_POSITIVE_PHASES, TP4B_INTEGRAL_MUL_POS_OF_OVERLAP, TP4B_RESONANT_SLOPES_CAN_AGREE,
-    TP4B_JACOBIAN_KET, TP4B_BASELINE_GP, TP4B_NT_MEMORYFUL, TP4B_NT_MEMORYLESS, TP4B_NT_TRANSPORT,
-    TP4B_EFFECTIVE_STEP, TP4B_CLIPPED_MU_LIMIT, TP4B_CLIPPED_NT_LIMIT, TP4B_CLIPPED_NT_TRANSPORT,
-    TP4B_ENGINE_CLIP_LIMIT, TP4B_COUPLED_DECAY_SCALE, TP4B_DEFAULT_DECAY_EXPONENT,
-    TP4B_SILENT_DECAY_STEP, TP4B_SILENT_DECAY_INCREMENT,
+    TP4B_EQUIVALENT_IFF_SCALES,
+    TP4B_HISTORY_SHIFT,
+    TP4B_SGD_HISTORY,
+    TP4B_INIT_SCALES,
+    TP4B_INIT_GRADIENT_SCALES,
+    TP4B_STABLE_FAITHFUL,
+    TP4B_FIXES_BEFORE_ACTIVE,
+    TP4B_ENDPOINT_READOUT_RADIUS,
+    TP4B_UNIFORM_UNIQUE,
+    TP4B_ZERO_SIGNAL_GRADIENT,
+    TP4B_NTP_INITIAL_LOGITS_UNBOUNDED,
+    TP4B_DISJOINT_POSITIVE_PHASES,
+    TP4B_INTEGRAL_MUL_POS_OF_OVERLAP,
+    TP4B_RESONANT_SLOPES_CAN_AGREE,
+    TP4B_JACOBIAN_KET,
+    TP4B_BASELINE_GP,
+    TP4B_NT_MEMORYFUL,
+    TP4B_NT_TRANSPORT,
+    TP4B_MU_BAR_ENERGY,
+    TP4B_CLIPPED_MU_LIMIT,
+    TP4B_CLIPPED_NT_LIMIT,
+    TP4B_CLIPPED_NT_TRANSPORT,
+    TP4B_ENGINE_CLIP_LIMIT,
+    TP4B_SILENT_DECAY_INCREMENT,
 )
 
 __all__ = claim_exports(globals())

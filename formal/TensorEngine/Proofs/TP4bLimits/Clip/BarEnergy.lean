@@ -8,6 +8,8 @@ open scoped BigOperators
 noncomputable section
 namespace TensorEngine.TP4bLimits.Clip
 
+universe u
+
 open NT Programs Programs.OuterAS
 variable {H d B T : ℕ}
 
@@ -506,5 +508,54 @@ theorem mu_bar_energy (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Rou
   rw [hm']
   exact hket.trans (hprod.trans (barTest_integral (stdPi K) x hx ξ l (F c₀)
     hf.continuous (fun _ => sq_nonneg _) hint))
+
+/-- Population update energy and the clipped weight equation against executed product probes. -/
+def ClippedMuStep (θ : Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (ρ : ℝ) (A : KetTable H d B) (t : ℕ) : Prop :=
+  let mode := Rule.update (some θ)
+  let γ := muGains mode ρ A t
+  let χ := fun s : Fin (t+1) => R.error s.val (fun a => (A γ s.val (.logit a)).ket)
+  ∃ m : Fin (H+1) → Bool → Measure (SiteValues t B),
+    (∀ k b, RowKet (trainedRow φ ξ R ρ γ k b) (m k b)) ∧ ∀ l : Layer H,
+      let energy := ∫ v, response R.Q l t χ v ^ 2 ∂barLaw m ξ l
+      (A γ t (.updateEnergy l)).ket = energy ∧
+      ∀ (row col : Readout H d) (v : Fin d → ℝ), ∃ before after bar,
+        PairReadings φ ξ R ρ (muGains mode ρ A (t+1)) t l (productProbe row col v) before after bar ∧
+        after.ket = ρ * before.ket - R.η * (normDivisor (some θ) l (Real.sqrt energy))⁻¹ * bar.ket
+
+/-- The clipped μP logits have a deterministic limit with the gclip update on product probes. -/
+theorem clipped_mu_limit (θ : Threshold H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) :
+    let mode := Rule.update (some θ)
+    ∃ A : KetTable H d B, Represents A φ ξ R ρ ∧ (∀ t, ClippedMuStep θ φ ξ R ρ A t) ∧
+      ∀ (T : ℕ) {S : Type u} [MeasurableSpace S] (μ : Measure S) (Z : (n : ℕ) → S → Draw H d n),
+        (∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) →
+        ∀ᵐ ω ∂μ, ∀ t ≤ T, Tendsto (fun n => finiteMu mode φ ξ R ρ t (Z n ω)) atTop
+          (𝓝 (fun a => (A (muGains mode ρ A t) t (.logit a)).ket)) := by
+  intro mode
+  obtain ⟨A, hA, hlim⟩ := mu_limit_of_pos.{u} mode φ ξ R hs ρ
+  refine ⟨A, hA, ?_, ?_⟩
+  · intro t
+    let γ := muGains mode ρ A t
+    let χ := fun s : Fin (t+1) => R.error s.val (fun a => (A γ s.val (.logit a)).ket)
+    obtain ⟨m, hm⟩ := trained_row_kets φ ξ R hs ρ γ t
+    refine ⟨m, hm, ?_⟩
+    intro l
+    let energy := ∫ v, response R.Q l t χ v ^ 2 ∂barLaw m ξ l
+    have he : (A γ t (.updateEnergy l)).ket = energy :=
+      mu_bar_energy φ ξ R hs ρ γ t l A hA m hm
+    refine ⟨he, ?_⟩
+    intro row col v
+    have hw := mu_weight_equation φ ξ R ρ (muGains mode ρ A (t+1)) t l
+    obtain ⟨before, after, bar, hp⟩ := hw.2 hs row col v
+    refine ⟨before, after, bar, hp, ?_⟩
+    have hgain : muGains mode ρ A (t+1) t l = (normDivisor (some θ) l (Real.sqrt energy))⁻¹ := by
+      rw [muGains, if_pos rfl]
+      change (normDivisor (some θ) l (Real.sqrt (A γ t (.updateEnergy l)).ket))⁻¹ = _
+      rw [he]
+    rw [← hgain]
+    exact hw.1 _ before after bar hp
+  · intro T S inst μ Z hZ
+    exact hlim T (fun _ _ l => clip_divisor_pos θ l _) μ Z hZ
 
 end TensorEngine.TP4bLimits.Clip

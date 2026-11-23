@@ -1074,20 +1074,6 @@ theorem frozen_readouts (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : R
   choose A hA using h
   exact ⟨A, hA⟩
 
-/-- The ket is intrinsic to the finite observable, independently of its register layout [thm:MasterTheorem]. -/
-theorem ket_table_unique (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
-    (ρ : ℝ) (A A' : KetTable H d B) (hA : Represents A φ ξ R ρ) (hA' : Represents A' φ ξ R ρ)
-    (γ : Gains H) (t : ℕ) (q : Statistic H B) : (A γ t q).ket = (A' γ t q).ket := by
-  let F : Fin 2 → Readout H d := Fin.cons (A γ t q) (fun _ => A' γ t q)
-  obtain ⟨z, hz⟩ := exists_readout_path F
-  have h₀ : Tendsto (fun n => (A γ t q).eval (z n)) atTop (𝓝 (A γ t q).ket) := by
-    simpa only [F, Fin.cons_zero] using hz 0
-  have h₁ : Tendsto (fun n => (A' γ t q).eval (z n)) atTop (𝓝 (A' γ t q).ket) := by
-    simpa only [F, Fin.cons_succ] using hz (Fin.succ (0 : Fin 1))
-  refine tendsto_nhds_unique_of_eventuallyEq h₀ h₁ ?_
-  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
-  exact (hA γ t q n hn (z n)).trans (hA' γ t q n hn (z n)).symm
-
 def muDivisor (mode : Rule H) (ρ : ℝ) (A : KetTable H d B) (γ : Gains H) (s : ℕ)
     (l : Layer H) : ℝ :=
   let w := if l.val = 0 then Real.sqrt (A γ s .inputEnergy).ket
@@ -1651,13 +1637,6 @@ private lemma observed_history (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B �
       congrArg (fun x => (1 - (1-ρ)) * W e - R.η * u e * x)
         (effective_step mode p l n hn ν)
 
-/-- The capped divisor is continuous in the norm it reads. -/
-private lemma continuous_cap (θ : Option (Layer H → ℝ)) (l : Layer H) :
-    Continuous (cap θ l) := by
-  cases θ with
-  | none => exact continuous_id
-  | some v => exact continuous_id.min continuous_const
-
 /-- Normalize the executed Frobenius readings before taking their ket limits. -/
 private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) (A : KetTable H d B) (hA : Represents A φ ξ R ρ)
@@ -1674,14 +1653,14 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
   | update θ =>
     let γ : ℕ → S → Gains H := fun n ω u j => (observedDivisor (.update θ) φ ξ R ρ (Z n ω) u j)⁻¹
     filter_upwards [adapted_readout φ ξ R hs ρ A hA s (.updateEnergy l) Z hZ γ γ₀ hγ] with ω hω
-    have h := (continuous_cap θ l).continuousAt.tendsto.comp
+    have h := (continuous_normDivisor θ l).continuousAt.tendsto.comp
       (Real.continuous_sqrt.continuousAt.tendsto.comp hω)
     apply h.congr'
     filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
     have hh := observed_history (.update θ) φ ξ R ρ hn (Z n ω) s
     simp only [observedDivisor, hh, frozenStatistic, γ, inv_inv, Rule.divisor, Rule.exponent,
       Function.comp_apply]
-    apply congrArg (cap θ l)
+    apply congrArg (normDivisor θ l)
     apply sqrt_width_energy
     unfold layerSum
     split
@@ -1694,7 +1673,7 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
     let γ : ℕ → S → Gains H := fun n ω u j => (observedDivisor (.current θ) φ ξ R ρ (Z n ω) u j)⁻¹
     have hobs (n : ℕ) (hn : 0 < n) (ω : S) :
         observedDivisor (.current θ) φ ξ R ρ (Z n ω) s l =
-          cap θ l (Real.sqrt (layerSum (fun e =>
+          normDivisor θ l (Real.sqrt (layerSum (fun e =>
             ((n : ℝ) ^ (p.a e.layer) *
               trained p φ ξ R (1-ρ) (fun _ u _ _ j => (γ n ω u j)⁻¹) s (Z n ω) e) ^ 2) l) /
             (n : ℝ) ^ (NT.countExponent l - p.b l)) := by
@@ -1714,7 +1693,7 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
         apply Fin.ext
         simpa only [Edge.layer, Fin.val_zero] using h0.symm
       filter_upwards [adapted_readout φ ξ R hs ρ A hA s .inputEnergy Z hZ γ γ₀ hγ] with ω hω
-      have h := (continuous_cap θ l).continuousAt.tendsto.comp
+      have h := (continuous_normDivisor θ l).continuousAt.tendsto.comp
         (Real.continuous_sqrt.continuousAt.tendsto.comp hω)
       rw [muDivisor, if_pos h0, Rule.divisor]
       apply h.congr'
@@ -1722,7 +1701,7 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
       rw [hobs n hn ω]
       simp only [Function.comp_apply, frozenStatistic, trained, layerSum, dif_pos h0, hi, ha, hb,
         Real.rpow_zero, one_mul, hc, sub_zero]
-      apply congrArg (cap θ l)
+      apply congrArg (normDivisor θ l)
       rw [Real.sqrt_div' _ (Nat.cast_nonneg n), Real.sqrt_eq_rpow (n : ℝ)]
     · by_cases hl : l = Fin.last (H+1)
       · have hm : ¬ l.val ≤ H := by
@@ -1733,7 +1712,7 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
         have hb : p.b l = 0 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, hl]
         have hc : NT.countExponent l = 1/2 := if_pos (Or.inr hl)
         filter_upwards [adapted_readout φ ξ R hs ρ A hA s .outputEnergy Z hZ γ γ₀ hγ] with ω hω
-        have h := (continuous_cap θ l).continuousAt.tendsto.comp
+        have h := (continuous_normDivisor θ l).continuousAt.tendsto.comp
           (Real.continuous_sqrt.continuousAt.tendsto.comp hω)
         rw [muDivisor, if_neg h0, if_pos hl, Rule.divisor]
         apply h.congr'
@@ -1741,7 +1720,7 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
         rw [hobs n hn ω]
         simp only [Function.comp_apply, frozenStatistic, trained, layerSum, dif_neg h0, dif_neg hm,
           Edge.layer, ha, hb, Real.rpow_one, hc, sub_zero]
-        apply congrArg (cap θ l)
+        apply congrArg (normDivisor θ l)
         rw [Real.sqrt_div' _ (Nat.cast_nonneg n), Real.sqrt_eq_rpow (n : ℝ)]
       · have hne : l.val ≠ H + 1 := fun he => hl (Fin.ext he)
         have hlt := l.isLt
@@ -1757,14 +1736,14 @@ private lemma observed_divisor_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fi
         have hb : p.b l = 1/2 := by norm_num [p, AbcdParam.mup, AbcdParam.uniform, h0, h0', hl]
         have hc : NT.countExponent l = 1 := if_neg (fun h => h.elim h0 hl)
         filter_upwards [hidden_weight_norm φ ξ R hs ρ s k Z hZ γ γ₀ hγ] with ω hω
-        have h := (continuous_cap θ l).continuousAt.tendsto.comp hω
+        have h := (continuous_normDivisor θ l).continuousAt.tendsto.comp hω
         rw [muDivisor, if_neg h0, if_neg hl, Rule.divisor]
         apply h.congr'
         filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
         rw [hobs n hn ω]
         simp only [Function.comp_apply, layerSum, dif_neg h0, dif_pos hm, hk, hi, ha, hb,
           Real.rpow_zero, one_mul, hc, show (1 : ℝ) - 1/2 = 1/2 by norm_num]
-        apply congrArg (cap θ l)
+        apply congrArg (normDivisor θ l)
         rw [Real.sqrt_div' _ (Nat.cast_nonneg n), Real.sqrt_eq_rpow (n : ℝ)]
 
 /-- Closing the finite scalar feedback gives the three tilted μ updates [eqn:muP_in_update_gclip, eqn:muP_op_update_gclip, eqn:muP_out_update_gclip]. -/
@@ -1815,7 +1794,7 @@ theorem mu_feedback (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d →
   · exact ae_of_all μ fun _ h => (ht h).elim
 
 /-- μP with decay and either Frobenius rule on the executed MLP [defn:muPgradclip, defn:muPgradclip2]. -/
-theorem clipped_mu_limit (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+theorem mu_limit_of_pos (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) :
     ∃ A : KetTable H d B, Represents A φ ξ R ρ ∧ ∀ T : ℕ,
       (∀ s < T, ∀ l, 0 < muDivisor mode ρ A (muGains mode ρ A s) s l) →

@@ -3809,7 +3809,7 @@ private theorem probe_test_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (l : L
   have hs : Smooth E.φ (E.routine S) :=
     ⟨E.activation.diff, E.activation.derivative, S.regular, E.optimizer.regular⟩
   obtain ⟨A, hA⟩ := NT.jacobian_readout E.φ E.data (E.routine S) hs 1 l _ htest
-  rw [← NT.jacobian_ket E.φ E.data (E.routine S) hs 1 l _ htest A hA]
+  rw [← NT.jacobian_readout_ket E.φ E.data (E.routine S) hs 1 l _ htest A hA]
   have hread := A.ae (fun n (z : (m : ℕ) → Draw H d m) => z n)
     (fun n => measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n)
   obtain ⟨z, hz, hzL⟩ := (hread.and hlow).exists
@@ -7388,7 +7388,7 @@ private theorem frozen_test_rate (l : Layer H) (F : NT.SiteValues 0 B → ℝ) (
   have hs : Smooth E.φ (E.routine S) :=
     ⟨E.activation.diff, E.activation.derivative, S.regular, E.optimizer.regular⟩
   obtain ⟨A,hA⟩ := NT.jacobian_readout E.φ E.data (E.routine S) hs 1 l F hF
-  have hket := NT.jacobian_ket E.φ E.data (E.routine S) hs 1 l F hF A hA
+  have hket := NT.jacobian_readout_ket E.φ E.data (E.routine S) hs 1 l F hF A hA
   let X (n : ℕ) (z : (m : ℕ) → Draw H d m) : Draw H d n × Rows 0 := (z n, 0)
   have hm (n : ℕ) : Measurable (X n) := (measurable_pi_apply n).prodMk measurable_const
   have hμ (n : ℕ) : ((widthLaw H d).map (X n)).map Prod.fst = primitiveLaw H (d+1) n :=
@@ -8682,14 +8682,6 @@ private theorem feedback_cube [Nonempty (Fin B)] (S : Schedule B) (t : ℕ) {b :
 def featurePower (δ : ℝ) : ℝ :=
   ∑ j : Fin (H+1), if p.radius j.castSucc = 0 then δ ^ (H + 1 - j.val) else 0
 
-/-- Squared ReLU after an inactive second matrix gives power four with just one active matrix. -/
-theorem inactive_layer_power :
-    let q : AbcdParam 2 := ⟨![0, 0, 1], ![0, 1/2, 0], ![0, 2, 1], 1⟩
-    q.radius 0 = 0 ∧ q.radius 1 = 1 ∧ q.radius 2 = 1 ∧ q.outInit = 1 ∧
-      featurePower (H := 1) q 2 = 4 := by
-  norm_num [featurePower, AbcdParam.radius, AbcdParam.outInit, Fin.sum_univ_succ,
-    Fin.last, Fin.castSucc, Fin.succ]
-
 def Resonant : Prop :=
   p.radius (Fin.last (H+1)) ≠ 0 ∧ ∃ δ, ReluAsymptote E.φ δ ∧ featurePower p δ = 1
 
@@ -8923,7 +8915,7 @@ private theorem tangent_test_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (l :
   have hs : Smooth E.φ (E.routine S) :=
     ⟨E.activation.diff, E.activation.derivative, S.regular, E.optimizer.regular⟩
   obtain ⟨A,hA⟩ := NT.jacobian_readout E.φ E.data (E.routine S) hs 1 l F hF
-  rw [← NT.jacobian_ket E.φ E.data (E.routine S) hs 1 l F hF A hA]
+  rw [← NT.jacobian_readout_ket E.φ E.data (E.routine S) hs 1 l F hF A hA]
   have hZ (n : ℕ) : MeasurePreserving (fun z : (m : ℕ) → Draw H d m => z n)
       (widthLaw H d) (primitiveLaw H (d+1) n) :=
     measurePreserving_eval_infinitePi (fun m => primitiveLaw H (d+1) m) n
@@ -9042,10 +9034,6 @@ private theorem not_learns_of_fixes {post kernel : Bool} {l : Fin (H+1)}
   apply of_ae_widthLaw (H := H) (d := d)
   filter_upwards [hlow, hvan] with z hzlow hzvan
   exact (not_le_of_gt hc) (ge_of_tendsto hzvan hzlow)
-
-def ExclusiveRegimes : Prop :=
-  ((∃ l, E.Learns p true false l) ∧ ¬ E.OperatorRegime p) ∨
-    (E.OperatorRegime p ∧ ¬ ∃ l, E.Learns p true false l)
 
 end Experiment
 end TensorEngine.TP4bLimits

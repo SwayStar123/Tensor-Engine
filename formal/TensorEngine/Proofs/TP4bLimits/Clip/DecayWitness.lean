@@ -51,11 +51,6 @@ private theorem silent_logit_increment {n : ℕ} (z : Draw 0 1 n) :
 Here L=d=B=1, input 1, φ=id, Q=SGD, ε=0, η=1, λ=1/2, with the prescribed
 independent Gaussian NTP weights. The derivative, optimizer and signal are PL.
 Every barred update vanishes. The printed right side predicts a zero increment. -/
-/-- Decaying both weights of the linear one-hidden-layer MLP multiplies its logit by one quarter. -/
-theorem silent_decay_step {n : ℕ} (hn : 0 < n) (z : Draw 0 1 n) :
-    silentLogit 1 z - silentLogit 0 z = -(3/4) * silentLogit 0 z := by
-  exact silent_logit_increment z
-
 /-- The discrepancy in [thm:NTlimitWD] has limiting variance 9/16 even with no optimizer update. -/
 theorem silent_decay_increment :
     TendstoInDistribution (fun n (z : Draw 0 1 n) => silentLogit 1 z - silentLogit 0 z)
@@ -93,7 +88,7 @@ theorem silent_decay_increment :
       exact Blocks.PLx.const 0
     · intro l t
       exact Blocks.PLx.coord (Fin.last t)
-  have hgp := NT.baseline_gp 0 0 id ξ silentSGD hs 1
+  have hgp := NT.baseline_gp 0 0 id ξ hs.diff hs.derivative 1
   rw [hcov] at hgp
   let f : NT.SiteValues 0 1 → ℝ := fun v => -(3/4 : ℝ) * v i
   have h := hgp.continuous_comp (g := f) (by

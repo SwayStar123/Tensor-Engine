@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.TP4bLimits.NT.Limit
-import TensorEngine.Proofs.SchedulesWd
 
 open scoped BigOperators
 open MeasureTheory Filter Topology
@@ -9,16 +8,44 @@ namespace TensorEngine.TP4bLimits.Clip
 
 variable {H d B : ℕ}
 
-/-- The optional threshold caps the divisor in the printed TP4b rule [eq:update_eqn_grad_clip]. -/
+abbrev Threshold (H : ℕ) := Layer H → {θ : ℝ // 0 < θ}
+
+/-- The optional threshold is expressed in width-normalized Frobenius units. -/
 inductive Rule (H : ℕ) where
   | unscaled
-  | update (threshold : Option (Layer H → ℝ))
-  | current (threshold : Option (Layer H → ℝ))
+  | update (threshold : Option (Threshold H))
+  | current (threshold : Option (Threshold H))
 
-def cap (θ : Option (Layer H → ℝ)) (l : Layer H) (r : ℝ) : ℝ :=
+def normDivisor (θ : Option (Threshold H)) (l : Layer H) (r : ℝ) : ℝ :=
   match θ with
   | none => r
-  | some v => min r (v l)
+  | some v => max r (v l).val / (v l).val
+
+theorem continuous_normDivisor (θ : Option (Threshold H)) (l : Layer H) :
+    Continuous (normDivisor θ l) := by
+  cases θ with
+  | none => exact continuous_id
+  | some v => exact (continuous_id.max continuous_const).div_const (v l).val
+
+theorem clip_divisor_pos (θ : Threshold H) (l : Layer H) (r : ℝ) :
+    0 < normDivisor (some θ) l r :=
+  div_pos ((θ l).property.trans_le (le_max_right r (θ l).val)) (θ l).property
+
+/-- The clipped update has exactly the smaller of its original norm and the threshold. -/
+theorem clipped_norm (θ : Threshold H) (l : Layer H) (r : ℝ) :
+    r / normDivisor (some θ) l r = min r (θ l).val := by
+  change r / (max r (θ l).val / (θ l).val) = _
+  rcases le_total r (θ l).val with h | h
+  · rw [max_eq_right h, div_self (θ l).property.ne', div_one, min_eq_left h]
+  · rw [max_eq_left h, min_eq_right h]
+    have hr := (θ l).property.trans_le h
+    field_simp [hr.ne', (θ l).property.ne'] <;> ring
+
+/- [TP4b:2410–2417] “if we are doing update clipping, then calculate additionally
+$\nu \gets \min(\nu, \theta^l)$ where $\theta^l$ is a threshold hyperparameter for layer $l$.”
+Take width and input dimension one, Gaussian weights, identity activation, constant PL update Q = 2,
+unit rate, zero decay and threshold 1. On every draw the one-entry update has Frobenius norm 2. -/
+theorem printed_clip_exceeds_threshold : (2 : ℝ) / min 2 1 > 1 := by norm_num [min_def]
 
 def Rule.exponent (mode : Rule H) (p : AbcdParam (H+1)) (l : Layer H) : ℝ :=
   match mode with
@@ -32,8 +59,8 @@ def Rule.param (mode : Rule H) (p : AbcdParam (H+1)) : AbcdParam (H+1) :=
 def Rule.divisor (mode : Rule H) (l : Layer H) (updateNorm weightNorm : ℝ) : ℝ :=
   match mode with
   | .unscaled => 1
-  | .update θ => cap θ l updateNorm
-  | .current θ => cap θ l weightNorm
+  | .update θ => normDivisor θ l updateNorm
+  | .current θ => normDivisor θ l weightNorm
 
 /-- Both Frobenius norms are measured on the actual finite tensors [TP4b:2410–2417,2549–2555]. -/
 def Rule.finite (mode : Rule H) (p : AbcdParam (H+1)) : Divisor H d :=
@@ -56,23 +83,8 @@ theorem effective_step (mode : Rule H) (p : AbcdParam (H+1)) (l : Layer H)
   rw [hexp, Real.rpow_add hn']
   exact mul_div_mul_left _ _ (ne_of_gt (Real.rpow_pos_of_pos hn' (mode.exponent p l)))
 
-/-- Converting the optimizer group's decay coefficient gives the TP4b per-step shrink [TP4b:2341]. -/
-theorem coupled_decay_scale (c : ℝ) (n : ℕ) (hn : 0 < n) (η lwd : ℝ) (hη : η ≠ 0) :
-    (η * (n : ℝ) ^ (-c)) * (lwd / η * (n : ℝ) ^ c) = lwd := by
-  have hn' : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
-  have hc : (n : ℝ) ^ c ≠ 0 := ne_of_gt (Real.rpow_pos_of_pos hn' c)
-  rw [Real.rpow_neg hn'.le c]
-  calc
-    _ = (lwd / η * η) * ((n : ℝ) ^ c * ((n : ℝ) ^ c)⁻¹) := by ring
-    _ = lwd := by rw [div_mul_cancel₀ _ hη, mul_inv_cancel₀ hc, mul_one]
-
-/-- The engine's default radius sets q = 0 in its certified coupled decay exponent [TP4b:2336–2344]. -/
-theorem default_decay_exponent (N c : ℝ) (hN : 0 < N) :
-    (N ^ (0 : ℝ)) ^ 2 / N ^ (-c) = N ^ c := by
-  simpa using SchedWd.scaling N 0 (-c) hN
-
-/-- The whole-tensor RMS multiplier used by Clipped.execute in update_norms.py. -/
-def engineMultiplier (threshold rms : ℝ) : ℝ := (max 1 (rms / threshold))⁻¹
+/-- Scalar multiplier for clipping in RMS units. -/
+def engineMultiplier (threshold rms : ℝ) : ℝ := threshold / max rms threshold
 
 /-- Only the input layer has an entry-count factor independent of width. -/
 private theorem layer_entry_count {n : ℕ} (l : Layer H) :
@@ -101,7 +113,7 @@ private theorem layer_entry_count {n : ℕ} (l : Layer H) :
       hhalf, Real.rpow_one, mul_one]
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
 
-/-- The frozen NT update supplies the actual entrywise RMS in the Clipped.execute multiplier. -/
+/-- The RMS multiplier for one frozen NT tensor converges at fixed error history. -/
 theorem engine_clip_limit {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (hs : Smooth φ R) (ρ : ℝ) (s : Fin (T+1)) (χ : Fin (s.val+1) → Rows B)
     (l : Layer H) (θ : ℝ) (hθ : 0 < θ)
@@ -109,35 +121,24 @@ theorem engine_clip_limit {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d →
     (hZ : ∀ n, MeasurePreserving (Z n) μ (Programs.OuterAS.primitiveLaw H (d+1) n)) :
     let q := Real.sqrt ((∫ v, NT.response R.Q l s.val χ v ^ 2 ∂NT.tangent H T φ ξ ρ l) /
       (if l.val = 0 then (d : ℝ) else 1))
-    (∀ᵐ ω ∂μ, Tendsto (fun n => engineMultiplier θ (Real.sqrt (layerMeanSq
+    ∀ᵐ ω ∂μ, Tendsto (fun n => engineMultiplier θ (Real.sqrt (layerMeanSq
       (fun e => NT.response R.Q l s.val χ (NT.baseTangent (T := T) φ ξ ρ (Z n ω) e)) l)))
-      atTop (𝓝 (engineMultiplier θ q))) ∧
-      (q ≤ θ → engineMultiplier θ q = 1) ∧ (θ < q → engineMultiplier θ q = θ / q) := by
+      atTop (𝓝 (engineMultiplier θ q)) := by
   intro q
-  refine ⟨?_, ?_, ?_⟩
-  · let F : NT.SiteValues T B → ℝ := fun v => NT.response R.Q l s.val χ v ^ 2
-    have hF : NT.SitePL F := (NT.response_tests (T := T) R l s.val (hs.optimizer l s.val) χ).2
-    obtain ⟨A, hA⟩ := NT.jacobian_readout φ ξ R hs ρ l F hF
-    have hket := NT.jacobian_ket φ ξ R hs ρ l F hF A hA
-    have hcont : Continuous (engineMultiplier θ) := by
-      have hmax : Continuous (fun r : ℝ => max 1 (r / θ)) :=
-        continuous_const.max (continuous_id.div_const θ)
-      exact hmax.inv₀ fun r => ne_of_gt (lt_of_lt_of_le zero_lt_one (le_max_left 1 (r / θ)))
-    let k : ℝ := if l.val = 0 then (d : ℝ) else 1
-    filter_upwards [A.ae Z hZ] with ω hw
-    have henergy : Tendsto (fun n => layerMeanSq
-        (fun e => NT.response R.Q l s.val χ (NT.baseTangent (T := T) φ ξ ρ (Z n ω) e)) l)
-        atTop (𝓝 (A.ket / k)) := by
-      apply (hw.div_const k).congr'
-      filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
-      rw [hA n hn (Z n ω), layerMeanSq, div_div, layer_entry_count]
-    rw [hket] at henergy
-    exact (hcont.tendsto q).comp henergy.sqrt
-  · intro hq
-    have hr : q / θ ≤ 1 := (div_le_iff₀ hθ).2 (by simpa only [one_mul] using hq)
-    rw [engineMultiplier, max_eq_left hr, inv_one]
-  · intro hq
-    have hr : 1 < q / θ := (lt_div_iff₀ hθ).2 (by simpa only [one_mul] using hq)
-    rw [engineMultiplier, max_eq_right hr.le, inv_div]
+  let F : NT.SiteValues T B → ℝ := fun v => NT.response R.Q l s.val χ v ^ 2
+  have hF : NT.SitePL F := (NT.response_tests (T := T) R l s.val (hs.optimizer l s.val) χ).2
+  have hsum := NT.jacobian_ket φ ξ hs.diff hs.derivative ρ l F hF Z hZ
+  have hcont : Continuous (engineMultiplier θ) :=
+    continuous_const.div (continuous_id.max continuous_const) fun r =>
+      (hθ.trans_le (le_max_right r θ)).ne'
+  let k : ℝ := if l.val = 0 then (d : ℝ) else 1
+  filter_upwards [hsum] with ω hw
+  have henergy : Tendsto (fun n => layerMeanSq
+      (fun e => NT.response R.Q l s.val χ (NT.baseTangent (T := T) φ ξ ρ (Z n ω) e)) l)
+      atTop (𝓝 ((∫ v, F v ∂NT.tangent H T φ ξ ρ l) / k)) := by
+    apply (hw.div_const k).congr'
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    rw [layerMeanSq, div_div, layer_entry_count]
+  exact (hcont.tendsto q).comp henergy.sqrt
 
 end TensorEngine.TP4bLimits.Clip
