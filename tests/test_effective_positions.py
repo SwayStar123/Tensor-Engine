@@ -150,8 +150,8 @@ def test_from_kernels_population_matches_quadrature():
 
 
 def test_from_kernels_sample_gram_correction():
-    """n = 4 Gaussian coordinates: the corrected estimate's seeded mean over 4000 Grams matches the population value
-    within 4 standard errors (the sample trace's unremoved bias is below one here); the ratio-of-expectations
+    """n = 4 Gaussian coordinates: the corrected estimate's seeded mean over 4000 Grams (`from_kernels` refuses the
+    draws below the 1/n floor) matches the population value within 4 standard errors (the sample trace's unremoved bias is below one here); the ratio-of-expectations
     correction (plug - 1/n)/(1 + 1/n) misses by over 20."""
     rng = np.random.default_rng(1)
     t, n, draws = 64, 4, 4000
@@ -159,12 +159,20 @@ def test_from_kernels_sample_gram_correction():
     d = rng.normal(size=(t, 16))
     population = ep.from_kernels(sigma, d).inverse
     chol = np.linalg.cholesky(sigma)
-    corrected, plug = [], []
+    corrected, plug, refused = [], [], 0
     for _ in range(draws):
         x = chol @ rng.normal(size=(t, n))
         gram = x @ x.T / n
-        corrected.append(ep.from_kernels(gram, d, coordinates=n).inverse)
         plug.append(ep.from_kernels(gram, d).inverse)
+        corrected.append((plug[-1] - 1 / n) / (1 - 1 / n))
+        if corrected[-1] > 0:
+            r = ep.from_kernels(gram, d, coordinates=n)
+            assert r.inverse == pytest.approx(corrected[-1], rel=1e-12) and r.error is None    # one draw's estimate
+        else:       # noise below the 1/n floor determines no P_eff
+            with pytest.raises(ValueError, match="floor"):
+                ep.from_kernels(gram, d, coordinates=n)
+            refused += 1
+    assert 0 < refused < draws / 2
     corrected = np.array(corrected)
     se = corrected.std() / math.sqrt(draws)
     assert abs(corrected.mean() - population) < 4 * se
@@ -180,6 +188,7 @@ def test_declared():
 
 @pytest.mark.parametrize("call", [
     lambda: ep.declared(0.5, "law"),
+    lambda: ep.declared(True, "law"),
     lambda: ep.declared(math.nan, "law"),
     lambda: ep.declared(10.0, " "),
     lambda: ep.collisions(0, 4, vocab=8),
@@ -191,6 +200,7 @@ def test_declared():
     lambda: ep.from_kernels(np.eye(3), np.ones((4, 2))),
     lambda: ep.from_kernels(np.eye(3), np.zeros((3, 2))),
     lambda: ep.from_kernels(np.eye(3), np.ones((3, 2)), coordinates=1),
+    lambda: ep.from_kernels(np.eye(4), np.ones((4, 2)), coordinates=4),     # the plug-in at its 1/n floor
     lambda: ep.from_kernels([[1.0, 2.0], [0.0, 1.0]], np.ones((2, 1))),
     lambda: ep.gaussian(np.eye(2), [[1.0, 0.0], [0.0, -1.0]]),
     lambda: ep.gaussian(np.zeros((2, 2))),
@@ -200,3 +210,11 @@ def test_declared():
 def test_rejects(call):
     with pytest.raises(ValueError):
         call()
+
+
+def test_only_the_collision_law_asks_a_read_for_its_own_id():
+    """A declared or kernel P_eff applies wherever it is given; the collision law misses a read whose input mixes
+    positions (`EffectivePositions.misses`; graph-level reads: `tests/test_finite_width.py`)."""
+    assert ep.declared(50.0, "a test's declared P_eff").misses(None, None) is None
+    assert ep.from_kernels(np.eye(4), np.ones((4, 2))).misses(None, None) is None
+    assert "token-mixing" in ep.collisions(2, 4, vocab=8).misses(None, None)

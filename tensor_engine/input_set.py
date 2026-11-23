@@ -70,7 +70,7 @@ def _reads(op: Op, factors: dict[str, Factors], counts: dict[str, Bound]) -> Fac
     return reads | {op.output.name}
 
 
-def _factors(graph: Graph) -> tuple[dict[str, Factors], dict[str, Bound]]:
+def factors(graph: Graph) -> tuple[dict[str, Factors], dict[str, Bound]]:
     """Per tensor its factors, and each factor's count. A tensor read before it is produced (a cycle in the ops) has
     no entry, nor has what reads it (`use_bound` refuses such an input)."""
     written: dict[str, Factors] = {}
@@ -101,9 +101,9 @@ def _factors(graph: Graph) -> tuple[dict[str, Factors], dict[str, Bound]]:
 
 def distinct_inputs(graph: Graph) -> dict[str, Bound | None]:
     """Per tensor name, the distinct values it takes at one position per step (None: not bounded by the graph; no
-    entry: read before it is produced, `_factors`)."""
-    factors, counts = _factors(graph)
-    return {name: None if read is None else _product(counts[f] for f in read) for name, read in factors.items()}
+    entry: read before it is produced, `factors`)."""
+    found, counts = factors(graph)
+    return {name: None if read is None else _product(counts[f] for f in read) for name, read in found.items()}
 
 
 def drifting(graph: Graph) -> set[str]:

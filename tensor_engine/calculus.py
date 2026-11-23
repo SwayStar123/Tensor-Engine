@@ -753,10 +753,11 @@ class Transform:
         step as isotropic."""
         return 1.0
 
-    def action_meeting(self, positions, geometry: ParamGeometry, damping: float = 0.0) -> float | None:
-        """The fan-in at which its step's coherent action on its own input meets its own term, at the declared P_eff
-        ``positions`` (`effective_positions`) and ``damping`` eps / sqrt(Var G); None: no finite law derived (its
-        crossover keeps the hard count and `crossover.UNIT_CROSSOVER_CONSTANT`)."""
+    def action_law(self, geometry: ParamGeometry, declared, **options):
+        """The finite-width law of its first step's action on its own input (read by `finite_width`: its claim, the
+        count it replaces, meeting, sides, drift) at the input the user ``declared`` for a read (a sign step's P_eff,
+        `effective_positions`) and declared ``options``; None: no law derived for that input (its crossover keeps the
+        hard count and `crossover.UNIT_CROSSOVER_CONSTANT`)."""
         return None
 
     # whether the step is a function of the gradient's singular values on its own singular vectors, U f(S) V^T (Muon, Shampoo,
@@ -898,13 +899,17 @@ class Wrapper(Transform):
     stored_rows = _inner_hook("stored_rows")
     second_moment_statistics = _inner_hook("second_moment_statistics")
     action_ratio = _inner_hook("action_ratio")
-    action_meeting = _inner_hook("action_meeting")
     momentum_filter = _inner_hook("momentum_filter")
     step_scale_filter = _inner_hook("step_scale_filter")
     zero_state_term = _inner_hook("zero_state_term")
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
+
+    def action_law(self, geometry, declared, **options):
+        """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`; at step one
+        `Corrected`'s c_1 = g_1): the scalar scales both terms, so the law's meeting and slopes stay; else none."""
+        return self.inner.action_law(geometry, declared, **options) if self.scalar_multiple else None
 
     def lifted_by(self, geometry):
         """This wrapper over the inner's (its own `lag_response`: none unless it declares one)."""
@@ -1550,13 +1555,18 @@ class Elementwise(Transform):
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
         return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)
 
-    def action_meeting(self, positions, geometry, damping=0.0):
-        """The entrywise sign or first-step Adam step's (`finite_width.SignAction`: P300 (8), (10)); the row, column,
-        block and factored estimators have no derived finite law."""
+    def action_law(self, geometry, declared, damping: float = 0.0):
+        """The entrywise sign or first-step Adam step's at a declared P_eff (`finite_width.SignAction`: P300 (8), (10));
+        the row, column, block and factored estimators have no derived finite law. ``damping`` u = eps / sqrt(Var G)
+        > 0 is (10)'s only for eps on sqrt(V) (power 1) of a bias-corrected V: refused elsewhere."""
+        from .effective_positions import EffectivePositions
         from .finite_width import SignAction
-        if self.moment.resolved(geometry) is not SecondMoment.ENTRY:
+        if not isinstance(declared, EffectivePositions) or self.moment.resolved(geometry) is not SecondMoment.ENTRY:
             return None
-        return SignAction(positions, damping).meeting
+        if damping and not (self.damped and self.power == 1 and self.second_moment_bias_corrected):
+            raise ValueError(f"damping {damping} on {self.name}: P300 (10) is the first step of bias-corrected Adam "
+                             "with eps on sqrt(V); a sign step has no eps, eps on g^2 or an uncorrected V another law")
+        return SignAction(declared, damping)
 
     def momentum_filter(self, betas):
         if self.damped:

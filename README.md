@@ -421,9 +421,11 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 ### Finite-width sign crossover
 
 A sign or first-step Adam step's lr exponent holds from the fan-in h (πP_eff/2 − 1 in the sign limit), P_eff the
-effective position count it reads (`effective_positions`: token collisions, a declared value, init kernels). `finite_width.report(d,
-optimizer, positions, axis, ratios)` gives each such read's side of h, lr drift and delivered step at each ratio;
-`finite_width.declare` reads the derivation's step-one crossovers at that P_eff. Neither changes a rule.
+effective position count it reads (`effective_positions`: token collisions, a declared value, init kernels). The
+collision count applies only to reads whose input is a function of their own token id (no token-mixing op upstream);
+past one, P_eff is undetermined unless declared per read. `finite_width.report(d, optimizer, positions, axis, ratios)`
+gives each read's side of h, lr drift, delivered step and onsets; `finite_width.declare` reads step one's crossovers
+at that P_eff. Neither changes a rule.
 
 ## Ablation-transfer demos (pending)
 

@@ -35,8 +35,8 @@ REGIMES = ("any", "step one", "past step one")
 class BaseCount:
     """A count a primitive's rules pass to a claim as its argument ``input`` (`Primitive.base_counts`): ``what`` it is
     in graph terms, its scale ``size`` and its value at the trace's base build (None: unknown; a float: a declared
-    P_eff, `finite_width.declare`). ``bound``: the claim reads a quantity at most this count (a P_eff bounded by the
-    hard use count)."""
+    count, `finite_width.declare`, inf for none). ``bound``: the claim reads a quantity at most this count (a P_eff
+    bounded by the hard use count)."""
     input: str
     what: str
     size: Mono
@@ -61,9 +61,9 @@ class Crossover:
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
-    upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``declared``: its count and
-    constant are a finite law's at a declared input (`finite_width.declare`), so ratios before it are crossed
-    (`crossed_by`), not a bias under an upper bound."""
+    upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``exact``: an identity whose
+    counts, constant and power are exact, none a bound or read at 1 (a finite law's at a declared input,
+    `finite_width.declare`), so ratios before it are crossed (`crossed_by`), not a bias under an upper bound."""
     tensor: str
     quantity: str
     axis: str
@@ -80,7 +80,7 @@ class Crossover:
     under: tuple[Stated, ...] = ()
     holds: str = "above"
     regime: str = "any"
-    declared: bool = False
+    exact: bool = False
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
@@ -89,12 +89,17 @@ class Crossover:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
         if self.holds == "below" and self.kind not in ("alternatives", "identity", "coverage"):
             raise ValueError(f"a below crossover's terms are alternatives, an identity or a coverage, not {self.kind!r}")
+        if self.exact and (self.kind != "identity" or self.holds != "above" or self.constant is None or self.unit
+                           or any(c.bound for c in self.base)):
+            raise ValueError(f"{self.tensor} {self.quantity}: an exact crossover is an above identity with a derived "
+                             "constant, no unit argument and no bounded count")
 
     def applies(self, step: int) -> bool:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
-        one" crossover step 1's only, a "past step one" one later ones (its L the stationary one, which bounds steps 2
-        to k where the partial L_t lies between L(1) and it; a change through k includes step 1, whose crossing the
-        past-step-one one is the more conservative of)."""
+        one" crossover step 1's only, a "past step one" one later ones. A change through k >= 2 steps reads the past
+        step one one alone: the rank reading's (its L the stationary one, which bounds steps 2 to k where the partial
+        L_t lies between L(1) and it) is the more conservative of step one's crossing; a finite law declared for step
+        one (`finite_width.declare`) is not derived past it (P300 T1), so its crossing is not read there."""
         if step < 1:
             raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")
         return self.regime == "any" or (self.regime == "step one") == (step == 1)
@@ -141,12 +146,12 @@ class Crossover:
     def crossed_by(self, lowest: float, widest: float, tolerance: float | None = None) -> bool:
         """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
         may): past a "below" one (`max_ratio` at ``tolerance``), or before an "above" one of alternatives (a max or
-        min: below it the other term is all of it, `min_ratio`) or a ``declared`` one (below `min_ratio` at
-        ``tolerance`` its slope departs by more; no tolerance: below the crossover). Any other "above" identity's
-        dropped term only fades: a finite-size bias under an upper bound."""
+        min: below it the other term is all of it, `min_ratio`) or an ``exact`` one (below `min_ratio` at ``tolerance``
+        its slope departs by more; no tolerance: below the crossover). Any other "above" identity's dropped term only
+        fades: a finite-size bias under an upper bound."""
         if self.holds == "below":
             return (high := self.max_ratio(tolerance)) is None or widest > high
-        if self.declared:
+        if self.exact:
             return lowest < (self.crossover if tolerance is None else self.min_ratio(tolerance))
         return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
 
@@ -169,8 +174,8 @@ class Crossover:
             at = f"~1e{round(math.log10(self.crossover))}x the base {self.axis}"    # a unit reading: its magnitude
         constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
-        if self.declared:
-            kind = f"; the finite law at the declared count, under {len(self.under)} stated assumptions"
+        if self.exact:
+            kind = f"; exact under {', '.join(a.name for a in self.under)}"
         elif self.kind != "identity":
             kind = f"; its terms are {self.kind}"
         else:
@@ -181,7 +186,7 @@ class Crossover:
                     f"below {at}, {self.dropped} past it (set by {counts}; constant {constant}{unit}{steps})")
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
-                f"{'' if self.conservative else '; not an upper bound'}{steps})")
+                f"{'' if self.conservative or self.exact else '; not an upper bound'}{steps})")
 
 
 LOWERS, RAISES, MIXED = "lowers", "raises", "mixed"

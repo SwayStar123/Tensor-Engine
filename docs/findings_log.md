@@ -7,10 +7,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 The engine placed a sign or first-step Adam read's width crossover at its hard use count T (fan ≈ πT/2, 201 at 128
 tokens). Under P300 (8) it is h = πP_eff/2 − 1 with P_eff below T through token collisions: 85.97 at 8 × 16 tokens,
-vocab 256 (`effective_positions.collisions`, exact; 85.3 is the trace-ratio bound), so the meeting is at fan ≈ 134.
-`finite_width.declare` reads step one's crossover at a declared P_eff (later steps keep the hard count's);
-`finite_width.report` gives each read's side and lr drift. No rule changes. The collision count is exact only for a
-first-block read; deeper reads rest on it as a stated premise or a declared per-read value. Measured on the dense CPU
+vocab 256 (`effective_positions.collisions`, exact; the trace-ratio bound gives 85.56, 1/(1/T + Σp²) 85.33), so the
+meeting is at fan ≈ 134. `finite_width.declare` reads step one's crossover at a declared P_eff (later steps keep the
+hard count's); `finite_width.report` gives each read's side and lr drift. No rule changes. The collision count is
+applied only to reads whose input is a function of their own token id by graph structure (block 0's Q / K / V here);
+past a token-mixing op P_eff is undetermined unless declared per read (measured: 41-93 across dense's normed
+matrices at 128 tokens; at the proxy shape `wo` 11-48 against 700-3,900 for the others). Measured on the dense CPU
 release model (feasibility scripts outside the repo), the engine's theory init kernels (`step_constants`' coherence
 in its own-output population form, or P300 (9)) reproduce the per-matrix P_eff only for block 0's Q / K / V (every
 token count) and w1 / w3 (128 tokens); deeper blocks read 1.1-1.7x too high, `wo` 1.3-1.5x, the head 2.3x, so they

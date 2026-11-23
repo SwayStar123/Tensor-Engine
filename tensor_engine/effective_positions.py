@@ -17,12 +17,13 @@ from numpy.lib.stride_tricks import sliding_window_view
 from scipy.special import erfcx, gammaln, xlog1py, xlogy
 
 from .assumptions import INDEPENDENT_TOKENS, Stated
+from .graph import ONE_HOT
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
 CHUNK = 192             # nodes evaluated per pass, until the tail bound falls below TAIL of the integral
 TAIL = 1e-14
-RIGHT = 690.0           # last allowed node (t stays finite)
+RIGHT = 690.0           # no node past it (t stays finite)
 EXACT_BUDGET = 2e9      # multiply-adds of the exact sum (one pass of CHUNK nodes) above which only the bracket is used
 WINDOW = 40.0           # binomial window (in sd, plus as many counts) of the lower bound; dropped terms only lower it
 
@@ -35,13 +36,16 @@ SIGN_LAW = Stated(
 
 @dataclass(frozen=True)
 class EffectivePositions:
-    """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first); ``error``: its evaluation error estimate against
-    that law's exact value (quadrature tails and step, or a bracket's half-width); ``bracket``: certified bounds on the
-    exact value (up to floating-point rounding) where computed."""
+    """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first); ``error``: its evaluation error
+    estimate against that law's exact value (quadrature tails and step, or a bracket's half-width; None: not estimated,
+    a single sample's estimate); ``bracket``: certified bounds on the exact value (up to floating-point rounding) where
+    computed; ``own_id``: the law holds only for a read whose input at each use is a function of that use's one-hot id
+    alone (`misses`)."""
     inverse: float
     stated: tuple[Stated, ...]
-    error: float = 0.0
+    error: float | None = 0.0
     bracket: tuple[float, float] | None = None
+    own_id: bool = False
 
     def __post_init__(self):
         # 1/P_eff <= 1: d'S^2 d / d'S d <= lambda_max(S) <= tr S; the slack absorbs rounding of that ratio
@@ -49,7 +53,7 @@ class EffectivePositions:
             raise ValueError(f"1/P_eff = {self.inverse} is not in [0, 1]")
         if not self.stated or not all(isinstance(s, Stated) for s in self.stated):
             raise ValueError("EffectivePositions needs the `Stated` law it was computed under")
-        if not (math.isfinite(self.error) and self.error >= 0):
+        if self.error is not None and not (math.isfinite(self.error) and self.error >= 0):
             raise ValueError(f"error {self.error} is not a finite nonnegative number")
         if self.bracket is not None and not 0 <= self.bracket[0] <= self.bracket[1] <= 1:
             raise ValueError(f"bracket {self.bracket} is not an interval in [0, 1]")
@@ -58,11 +62,25 @@ class EffectivePositions:
     def value(self) -> float:
         return math.inf if self.inverse == 0 else 1 / self.inverse
 
+    def misses(self, graph, factors) -> str | None:
+        """Why the law does not hold for a read whose input is a position-wise function of ``factors``
+        (`input_set.factors`; None: it reads other positions), or None."""
+        if not self.own_id:
+            return None
+        if factors is None:
+            return ("its input mixes positions (an op upstream reads another position, `PositionMap.rows`): P_eff is "
+                    "not derived past a token-mixing op; declare it for this read (`effective_positions.declared`)")
+        if len(factors) != 1 or graph.tensors[next(iter(factors))].encoding != ONE_HOT:
+            return (f"its input is a function of {sorted(factors)}, not of its own use's one-hot id alone: P_eff is "
+                    "not derived there; declare it for this read (`effective_positions.declared`)")
+        return None
+
 
 def declared(p_eff: float, law: str) -> EffectivePositions:
-    """A P_eff the user declares (e.g. a real-text count from a separate derivation), stated as declared. P_eff >= 1
-    (1/P_eff <= 1 for every law, see `EffectivePositions`); math.inf declares no overlap."""
-    if not isinstance(p_eff, (int, float)) or math.isnan(p_eff) or p_eff < 1:
+    """A P_eff the user declares (e.g. a real-text count from a separate derivation), stated as declared: it applies to
+    every read it is given for. P_eff >= 1 (1/P_eff <= 1 for every law, see `EffectivePositions`); math.inf declares no
+    overlap."""
+    if isinstance(p_eff, bool) or not isinstance(p_eff, (int, float)) or math.isnan(p_eff) or p_eff < 1:
         raise ValueError(f"P_eff = {p_eff!r}: a declared count is a number >= 1 (or math.inf)")
     if not isinstance(law, str) or not law.strip():
         raise ValueError("declared P_eff needs the law it was derived under")
@@ -74,7 +92,9 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     """1/P_eff = mean_i d_i'S^2 d_i / (tr S d_i'S d_i) on declared init kernels: input Gram ``gram`` (T x T, x x^T / n)
     and cotangent rows ``cotangents`` (T x m; rows with d'Sd = 0 do not move). ``coordinates``: ``gram`` is the sample
     Gram of n Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
-    (1 - 1/n)/P_eff + 1/n, which is inverted (the sample trace's own bias is not removed)."""
+    (1 - 1/n)/P_eff + 1/n, which is inverted. That is one draw's estimate: its error is not estimated, the ratio's bias
+    from dividing by the sample trace is not removed, and a plug-in at or below the 1/n floor is refused (noise there
+    does not determine P_eff)."""
     s = np.asarray(gram, dtype=float)
     d = np.asarray(cotangents, dtype=float)
     d = d[:, None] if d.ndim == 1 else d
@@ -96,17 +116,18 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
         raise ValueError(f"coordinates = {coordinates!r}: the sample Gram's coordinate count is an int >= 2")
     n = coordinates
     corrected = (plug - 1 / n) / (1 - 1 / n)
+    if corrected <= 0:
+        raise ValueError(f"plug-in 1/P_eff {plug:.6g} at or below its 1/n floor {1 / n:.6g}: one draw's noise there "
+                         "does not determine P_eff")
     text += (f"; S the sample Gram of n = {n} Gaussian coordinates, its 1/n self term removed: "
-             "E[d'S^2d / d'Sd] = (1 - 1/n) d'Sigma^2 d / d'Sigma d + tr Sigma / n; the bias of the sample trace in the "
-             "denominator is not removed")
-    if corrected < 0:
-        text += f"; the plug-in {plug:.6g} fell below its 1/n floor and the estimate is clamped to 0"
-    return EffectivePositions(max(corrected, 0.0), (Stated("init kernels", text), SIGN_LAW))
+             "E[d'S^2d / d'Sd] = (1 - 1/n) d'Sigma^2 d / d'Sigma d + tr Sigma / n; one draw, its error not estimated, "
+             "the ratio's bias from the sample trace in the denominator not removed")
+    return EffectivePositions(corrected, (Stated("init kernels", text), SIGN_LAW), None)
 
 
 def _laplace(evaluate, head: float, scale: float) -> tuple[float, float]:
-    """I = int_0^inf a(t) dt for a completely monotone a, trapezoid in y = log(scale t), and an error bound: the dropped
-    head (e^LEFT ``head`` / scale, ``head`` = a(0)), the tail bound ``evaluate`` returns at the last node and
+    """I = int_0^inf a(t) dt for a completely monotone a, trapezoid in y = log(scale t), and an error estimate: the
+    dropped head (e^LEFT ``head`` / scale, ``head`` = a(0)), the tail bound ``evaluate`` returns at the last node and
     |I_h - I_2h| (an estimate). ``evaluate(t)`` -> (a(t), bound on int_t^inf a), vectorized."""
     values, start = [], LEFT
     while True:
@@ -116,7 +137,7 @@ def _laplace(evaluate, head: float, scale: float) -> tuple[float, float]:
         start += STEP * CHUNK
         f = np.concatenate(values)
         total = STEP * f.sum()
-        if tail[-1] <= TAIL * total or start > RIGHT:
+        if tail[-1] <= TAIL * total or start + STEP * (CHUNK - 1) > RIGHT:
             break
     return total, abs(total - 2 * STEP * f[::2].sum()) + math.exp(LEFT) * head / scale + tail[-1]
 
@@ -146,7 +167,7 @@ def gaussian(gram, cotangent_covariance=None) -> EffectivePositions:
     trace = float(np.trace(s))
     cotangents = "isotropic" if cotangent_covariance is None else "declared"
     law = Stated("Gaussian uses", f"inputs N(0, S) across T = {t_uses} uses with {cotangents} Gaussian cotangents; "
-                 f"1/P_eff by P300 (9)'s Laplace quadrature, error <= {error / trace:.2g} (tail bounds plus a "
+                 f"1/P_eff by P300 (9)'s Laplace quadrature, estimated error {error / trace:.2g} (tail bounds plus a "
                  "trapezoid estimate)")
     return EffectivePositions(float(integral / trace), (law, SIGN_LAW), float(error / trace))
 
@@ -166,9 +187,10 @@ def _psd_root(m: np.ndarray, name: str) -> np.ndarray:
 
 def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *,
                vocab: int | None = None) -> EffectivePositions:
-    """P_eff of a read whose input is a function of the token id alone (i.i.d. standard Gaussian coordinates across
-    ids, e.g. a first block reading a normalised embedding), with independent equal-variance Gaussian cotangents
-    across the T = batch x seq_len uses and i.i.d. ids of unigram law ``tokens`` (None: uniform over ``vocab``).
+    """P_eff of a read whose input is a function of its own use's token id alone (i.i.d. standard Gaussian coordinates
+    across ids, e.g. a first block reading a normalised embedding), with independent equal-variance Gaussian cotangents
+    across the T = batch x seq_len uses and i.i.d. ids of unigram law ``tokens`` (None: uniform over ``vocab``). It
+    applies only to reads for which that holds by graph structure (``own_id``, `EffectivePositions.misses`).
 
     Given occupancy counts c_v, S is the id-indicator Gram, D_v ~ N(0, c_v) the summed cotangents of id v, and
     1/P_eff = (1/T) E[sum c_v D_v^2 / sum D_v^2] = (1/T)(1 + E sum_v c_v (c_v - 1) Z_v^2 / Q), Q = sum c_v Z_v^2.
@@ -196,9 +218,10 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     collision = float(counts @ probs ** 2)
     law += f" (collision probability {collision:.6g}), T = {batch} x {seq_len} = {total} uses"
     read = Stated("token-collision read",
-                  "the read's input is a function of the token id alone, i.i.d. Gaussian coordinates across ids (a "
-                  "first block reading a normalised embedding at init); cotangents independent equal-variance "
-                  "Gaussians across uses, so the uses' Gram is the id-indicator Gram")
+                  "applied only to a read whose input at each use is a function of that use's one-hot id alone, "
+                  "read off the graph (`input_set.factors`: no op upstream reads another position); stated: i.i.d. "
+                  "Gaussian coordinates across ids (a normalised embedding row at init) and cotangents independent "
+                  "equal-variance Gaussians across uses, so the uses' Gram is the id-indicator Gram")
     upper = (1 + (total - 1) * collision) / total
     lower = (1 + _jensen(total, probs, counts)) / total
     cost = 3 * CHUNK * (total + 1) ** 2 * sum(2 * int(m).bit_length() for m in counts)
@@ -208,7 +231,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
         integral, error = _laplace(lambda t: _collision_terms(t, total, probs, counts),
                                    total * (total - 1) * collision, total)
         inverse, error = (1 + integral) / total, error / total
-        method = (f"exact: Laplace integral of the multinomial expectation, error <= {error:.2g} on 1/P_eff "
+        method = (f"exact: Laplace integral of the multinomial expectation, estimated error {error:.2g} on 1/P_eff "
                   "(tail bounds plus a trapezoid estimate)")
     else:
         inverse, error = (lower + upper) / 2, (upper - lower) / 2
@@ -217,7 +240,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     stated = (read, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW,
               Stated("collision P_eff method", f"{method}; certified bracket [{lower:.8g}, {upper:.8g}] on 1/P_eff: "
                      "upper the isotropic trace ratio, lower Jensen over the other ids' energy"))
-    return EffectivePositions(float(inverse), stated, float(error), (lower, upper))
+    return EffectivePositions(float(inverse), stated, float(error), (lower, upper), own_id=True)
 
 
 def _psi(beta: np.ndarray) -> np.ndarray:

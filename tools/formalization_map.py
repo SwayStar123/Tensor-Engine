@@ -841,8 +841,8 @@ ASSUMPTION_DISPOSITIONS = {
                        "proves it"),
     "first-step sign action law": ("conditional modelling assumption, not proved here — a sign read's finite-width "
                                    "action at its declared P_eff and damping is the conditionally Gaussian law's at "
-                                   "init (P300 (8), (10)), step one only; it locates where the derived lr exponent "
-                                   "is measurable, not the exponent"),
+                                   "init (P300 (8), (10)), step one only, without an error bound for non-Gaussian "
+                                   "inputs; it locates where the derived lr exponent is measurable, not the exponent"),
     "Gaussian sign response": ("conditional modelling assumption, not proved here — a sign or first-step Adam step's "
                                "P_eff is P300 (8)'s count: conditionally Gaussian input coordinates independent "
                                "across coordinates, cotangents independent of the inputs, a uniform tested use"),
@@ -850,16 +850,16 @@ ASSUMPTION_DISPOSITIONS = {
                                "(`effective_positions.declared`), not checked"),
     "init kernels": ("declared modelling input — P_eff read from declared init kernels "
                      "(`effective_positions.from_kernels`); a sample Gram's 1/n self term is removed in expectation, "
-                     "the sample trace's bias is not"),
+                     "the ratio's bias from the sample trace is not, and one draw's error is not estimated"),
     "Gaussian uses": ("input law of a computed P_eff — Gaussian inputs of a declared covariance across uses and Gaussian "
                       "cotangents, by P300 (9)'s quadrature (`effective_positions.gaussian`) with an error estimate, "
                       "not a bound"),
     "token law": ("data input — the token ids' unigram law and the batch shape (`effective_positions.collisions`) are "
                   "not derivable from the graph"),
-    "token-collision read": ("conditional modelling assumption, not derived from the graph — the read's input is a "
-                             "function of the token id alone with i.i.d. Gaussian coordinates across ids, so its Gram "
-                             "is the id-indicator Gram: a first block's read at init; a deeper read is an "
-                             "approximation without a bound"),
+    "token-collision read": ("conditional modelling assumption, scope derived from the graph — applied only to a read "
+                             "whose input is a function of its own use's one-hot id alone (`input_set.factors`, "
+                             "`EffectivePositions.misses`); i.i.d. Gaussian coordinates across ids and Gaussian "
+                             "cotangents stay stated; reads past a token-mixing op are undetermined, not read"),
     "collision P_eff method": ("numerical method, stated — the collision P_eff's Laplace quadrature with an error "
                                "estimate, or past `effective_positions.EXACT_BUDGET` the midpoint of a bracket proved "
                                "in the docstring (trace-ratio upper, Jensen lower), not in Lean"),
