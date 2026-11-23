@@ -67,6 +67,12 @@
  "tests/test_capture.py": {
   "fast": 8.3
  },
+ "tests/test_certified.py": {
+  "fast": 0.7
+ },
+ "tests/test_certified_differential.py": {
+  "fast": 132.8
+ },
  "tests/test_claim_readers.py": {
   "fast": 2.9
  },
@@ -438,14 +444,14 @@
   "fast": 10.6
  },
  "tests/test_depth_law.py": {
-  "fast": 261.6
+  "fast": 195.8
  },
  "tests/test_depth_tied.py": {
   "fast": 15.9,
   "slow": 18.2
  },
  "tests/test_depth_write_gram.py": {
-  "slow": 885.1
+  "slow": 1063.9
  },
  "tests/test_depth_zero_init.py": {
   "fast": 4.6,
