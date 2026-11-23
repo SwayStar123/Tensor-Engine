@@ -44,7 +44,7 @@ WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
 REPLICATIONS = 100              # the law null's independent runs per model
-SIGN_STEP = 1e-4                # a first step's damped share in Frobenius norm: under a fifth of a law row's least se
+SIGN_STEP = 1e-4                # a first step's damped share in Frobenius norm (damped entries in moved rows too)
 NULL_ALARM = 1e-3               # the law null test's own false-alarm rate (its binomial bound's tail)
 NULL_OUTPUTS = 16               # the law null's outputs (the law is per output: any count)
 STEP_SEEDS = 16                 # first-step checks: 8 under-read a few-output law row's spread (held-out calibration)
@@ -396,8 +396,9 @@ def _disagreements(a: dict, b: dict) -> list[str]:
                          ids=["conformance", "first_step"])
 def test_the_seed_margin_is_calibrated_on_a_held_out_block(model, checks, seeds):
     """The gate's margin reads the seeds' spread as the slope's whole noise: a held-out block at the same sizes
-    agrees with the gated one within the two-sample band (`_disagreements`). Which rows near their threshold miss is
-    the gated block's draw: the LAW rows have no allowance left to check out of sample."""
+    agrees with the gated one within the two-sample band (`_disagreements`). That checks the noise, not a LAW row's
+    accuracy: a bias near its threshold (dense block 0's w2, -0.002 in three blocks) misses in some blocks only, and
+    the list is the gated block's."""
     assert _disagreements(checks(model), checks(model, first_seed=seeds)) == []
 
 
