@@ -171,7 +171,11 @@ def residual_stream(net: Net):
     stream = g.stream(x.t, net.fresh("stream"), Mono.of(depth=1))
     for _ in range(net.rng.choice((1, 2))):
         branch = net.linear(net.act(net.linear(net.norm(stream), net.d), net.rng.choice(SMOOTH)), net.d)
-        stream = g.residual(stream, branch, net.fresh("res"), normalized=net.rng.choice((None, "step")))
+        normalized = net.rng.choice((None, "step"))
+        stream = g.residual(stream, branch, net.fresh("res"), normalized=normalized)
+        # a norm mapping the stream after the add (post-norm); its own generator's draw, so the other seeds' graphs stay
+        if normalized is None and random.Random(hash(net.rng.getstate())).random() < 0.5:
+            stream = g.stream_map(stream, net.norm(stream), net.fresh("map"))
     return Pos(stream, x.n)
 
 

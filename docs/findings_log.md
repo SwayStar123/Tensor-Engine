@@ -12,8 +12,8 @@ and everything after the first fell outside the repeated block: the graph was L 
   map keeps the stream's scale, a stream change passes once, its own parameters' updates are summed over depth. The
   frontend finds it where the block reads its stream again only through the map (`roles.maps_stream`).
 - Derived (Adam, depth): branch outputs init L^-1, lr L^-1, wd L, the pre-norm block's rules (HyperP's
-  `thm:depth_scaling_fnorm` part 3 states the same exponent); in-stream gains and biases lr L^-1, wd L, which no paper
-  in `docs/papers/` gives.
+  `thm:depth_scaling_fnorm` part 3 states the same exponent); in-stream gains and biases lr L^-1, wd L, which none
+  of the paper notes gives.
 - The map's ops are exempt from the non-lazy desideratum, as stream ops are; with it the solver shrank the stream
   to L^-1 to keep the gains' change at their init scale.
 - `trace` checks a found stack's graph against the deeper build (a stack not its block repeated is refused).
