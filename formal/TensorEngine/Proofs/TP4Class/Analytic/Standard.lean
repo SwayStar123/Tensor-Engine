@@ -617,6 +617,252 @@ private theorem initial_panel_envelope (N : Network k d) (hφ : Smooth N.act)
       nlinarith [sq_nonneg (|X n z| - 1 / 2), hH n hn z]
     · exact (hs a ha n hn z).trans (le_add_of_nonneg_right (sq_nonneg _))
 
+/-- A shallow particle reads its own initial weights and the width-scaled slopes. -/
+private def shallowArgs {n : ℕ} (w : Weights 0 d n) (i : Fin n) (v : ℕ → ℝ) (t : ℕ) :
+    Fin ((d + 1) + t) → ℝ :=
+  Fin.append (Fin.snoc (α := fun _ => ℝ) (w.input i) (w.readout i)) (fun j => (n : ℝ)⁻¹ * v j)
+
+open private first_comp_pl from TensorEngine.Proofs.TP4Class.Analytic.FirstStep
+
+/-- Each shallow particle's contribution is one width-independent PL function of its arguments. -/
+private theorem shallow_row_read (φ : ℝ → ℝ) (hφ : Smooth φ) (η : ℝ) (xs : ℕ → Input d)
+    (T : ℕ) (y : Input d) :
+    let N := model (standard 1 1) d φ
+    ∃ F : (Fin ((d + 1) + T) → ℝ) → ℝ, GenX.Plx F ∧
+      ∀ (n : ℕ) (z : Draw 0 d n) (i : Fin n) (v : ℕ → ℝ),
+        let w := state N (prescribedSlopes η xs v) T z
+        F (shallowArgs (initWeights N.param z) i v T) = w.readout i * w.x φ y (Fin.last 0) i := by
+  let N := model (standard 1 1) d φ
+  let A := Fin ((d + 1) + T) → ℝ
+  let pre (U : Fin d → A → ℝ) (x : Input d) (a : A) :=
+    (∑ l, U l a * x l) * (1 / Real.sqrt d)
+  have hpre {U : Fin d → A → ℝ} (hU : ∀ l, GenX.Plx (U l)) (x : Input d) :
+      GenX.Plx (pre U x) :=
+    (GenX.plx_sum (fun l : Fin d => fun a : A => U l a * x l)
+      (fun l => (hU l).mul (GenX.plx_const (x l)))).mul (GenX.plx_const _)
+  have hlast : Fin.last 0 = (0 : Layer 0) := rfl
+  have hh {n} (w : Weights 0 d n) (x : Input d) (i : Fin n) :
+      w.h φ x (Fin.last 0) i = (∑ l, w.input i l * x l) * (1 / Real.sqrt d) := by
+    simp only [hlast, Weights.h, Fin.induction_zero, Training.hid, Ops.linear_apply]
+  have hstate (j : ℕ) (hj : j ≤ T) :
+      ∃ (U : Fin d → A → ℝ) (V : A → ℝ), (∀ l, GenX.Plx (U l)) ∧ GenX.Plx V ∧
+        ∀ (n : ℕ) (z : Draw 0 d n) (i : Fin n) (v : ℕ → ℝ),
+          let a := shallowArgs (initWeights N.param z) i v T
+          let w := state N (prescribedSlopes η xs v) j z
+          (∀ l, U l a = w.input i l) ∧ V a = w.readout i := by
+    induction j with
+    | zero =>
+      refine ⟨fun l a => a (Fin.castAdd T l.castSucc), fun a => a (Fin.castAdd T (Fin.last d)),
+        fun _ => GenX.plx_coord _, GenX.plx_coord _, ?_⟩
+      intro n z i v
+      refine ⟨fun l => ?_, ?_⟩ <;>
+        simp only [shallowArgs, Fin.append_left, Fin.snoc_castSucc, Fin.snoc_last, state, trajectory]
+    | succ j ih =>
+      obtain ⟨U, V, hU, hV, he⟩ := ih (Nat.le_of_succ_le hj)
+      let α (a : A) := η * a (Fin.natAdd (d + 1) ⟨j, Nat.lt_of_succ_le hj⟩)
+      let D (a : A) := V a * deriv φ (pre U (xs j) a)
+      have hα : GenX.Plx α := LocPL.mul (GenX.plx_const _) (GenX.plx_coord _)
+      have hD : GenX.Plx D := hV.mul (first_comp_pl (g := deriv φ) hφ (by simp) (hpre hU _))
+      refine ⟨fun l a => U l a - α a * D a * xs j l * (1 / Real.sqrt d),
+        fun a => V a - α a * φ (pre U (xs j) a), fun l =>
+          (hU l).sub (((hα.mul hD).mul (GenX.plx_const _)).mul (GenX.plx_const _)),
+        hV.sub (hα.mul (first_comp_pl (g := φ) hφ (by simp) (hpre hU _))), ?_⟩
+      intro n z i v
+      let a := shallowArgs (initWeights N.param z) i v T
+      let w := state N (prescribedSlopes η xs v) j z
+      obtain ⟨hu, hv⟩ : (∀ l, U l a = w.input i l) ∧ V a = w.readout i := he n z i v
+      have hx : pre U (xs j) a = w.h φ (xs j) (Fin.last 0) i := by
+        rw [hh]
+        simp only [pre, hu]
+      have hb : w.back φ (xs j) 0 i = w.readout i * deriv φ (w.h φ (xs j) (Fin.last 0) i) := by
+        rw [← hlast, Weights.back, Fin.reverseInduction_last]
+      have ha : α a = η * ((n : ℝ)⁻¹ * v j) := by
+        simp only [α, a, shallowArgs, Fin.append_right]
+      change (∀ l, U l a - α a * D a * xs j l * (1 / Real.sqrt d) =
+          (w.step φ (standard 1 1) (prescribedSlopes η xs v) j).input i l) ∧
+        V a - α a * φ (pre U (xs j) a) =
+          (w.step φ (standard 1 1) (prescribedSlopes η xs v) j).readout i
+      refine ⟨fun l => ?_, ?_⟩ <;>
+        simp only [D, hx, ha, hu, hv, Weights.step, prescribedSlopes, deriv_const_mul_id, Weights.x,
+          AbcParam.stepCost, standard, mul_zero, zero_add, widthScale, Real.rpow_neg_one, hb, mul_assoc]
+  obtain ⟨U, V, hU, hV, he⟩ := hstate T le_rfl
+  refine ⟨fun a => V a * φ (pre U y a), hV.mul (first_comp_pl (g := φ) hφ (by simp) (hpre hU y)), ?_⟩
+  intro n z i v
+  obtain ⟨hu, hv⟩ := he n z i v
+  simp only [pre, hu, hv, Weights.x, hh]
+
+/-- Jensen bounds a power of the empirical Gaussian row moment by one higher row moment. -/
+private theorem gaussian_row_mean_moments (r : ℕ) : WidthMoments (k := k) (d := d)
+    (fun n z => (∑ i, (1 + ‖z.1 i‖) ^ r) / n) := by
+  let f (q : ℕ) (x : Fin (d + 1) → ℝ) := (1 + ‖x‖) ^ q
+  have hf (q : ℕ) : Measurable (f q) := (measurable_const.add measurable_norm).pow_const q
+  have hi (q : ℕ) : Integrable (f q) (stdPi (d + 1)) := integrable_one_add_norm_pow_stdPi _ _
+  intro p
+  cases p with
+  | zero =>
+    refine ⟨1, fun n _ => ?_⟩
+    simp only [pow_zero]
+    exact ⟨integrable_const _, by simp⟩
+  | succ p =>
+    let q := r * (p + 1)
+    refine ⟨∫ x, f q x ∂stdPi (d + 1), fun n hn => ?_⟩
+    have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+    have hrow (i : Fin n) : MeasurePreserving (fun z : Draw k d n => z.1 i)
+        (drawLaw k d n) (stdPi (d + 1)) :=
+      (measurePreserving_eval (fun _ : Fin n => stdPi (d + 1)) i).comp
+        (measurePreserving_fst (μ := Limits.weightLaw n (d+1)) (ν := matsLaw k n))
+    have hri (i : Fin n) : Integrable (fun z : Draw k d n => f q (z.1 i)) (drawLaw k d n) :=
+      ((hrow i).integrable_comp (hf q).aestronglyMeasurable).2 (hi q)
+    have hev (i : Fin n) : (∫ z : Draw k d n, f q (z.1 i) ∂drawLaw k d n) =
+        ∫ x, f q x ∂stdPi (d + 1) := by
+      rw [← (hrow i).map_eq, integral_map (hrow i).measurable.aemeasurable (hf q).aestronglyMeasurable]
+    have hdom (z : Draw k d n) : ((∑ i, f r (z.1 i)) / n) ^ (p+1) ≤
+        (∑ i, f q (z.1 i)) / n := by
+      have hJ := pow_sum_div_card_le_sum_pow (s := (Finset.univ : Finset (Fin n)))
+        (f := fun i => f r (z.1 i)) (fun _ _ => pow_nonneg (by positivity) _) p
+      rw [Finset.card_univ, Fintype.card_fin] at hJ
+      rw [div_pow, pow_succ (n : ℝ), ← div_div]
+      exact div_le_div_of_nonneg_right (by simpa only [q, f, pow_mul] using hJ) hn'.le
+    have hmajor := (integrable_finsetSum Finset.univ fun i _ => hri i).div_const (n : ℝ)
+    have hm : Measurable (fun z : Draw k d n => ((∑ i, f r (z.1 i)) / n) ^ (p+1)) :=
+      ((Finset.measurable_sum _ fun i _ => (hf r).comp (hrow i).measurable).div_const _).pow_const _
+    have hI := hmajor.mono' hm.aestronglyMeasurable (ae_of_all _ fun z => by
+      have h0 : 0 ≤ ((∑ i, f r (z.1 i)) / n) ^ (p+1) := by
+        dsimp only [f]
+        positivity
+      simpa only [Real.norm_eq_abs, abs_of_nonneg h0] using hdom z)
+    refine ⟨hI, (integral_mono hI hmajor hdom).trans ?_⟩
+    simp only [integral_div, integral_finsetSum _ (fun i _ => hri i), hev, Finset.sum_const,
+      Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_div_cancel_left₀ _ hn'.ne', le_refl]
+
+/-- The PL increment between two particle runs retains the effective factor 1/n. -/
+private theorem shallow_logit_change_bound (φ : ℝ → ℝ) (hφ : Smooth φ) (η : ℝ)
+    (xs : ℕ → Input d) (t : ℕ) (y : Input d) :
+    let N := model (standard 1 1) d φ
+    ∃ (C : ℝ) (p : ℕ), 0 ≤ C ∧ ∀ (v : ℕ → ℝ) n, 0 < n → ∀ (z : Draw 0 d n) R, 0 ≤ R →
+      (∀ j < t, |v j| ≤ R) →
+      |logits N (prescribedSlopes η xs v) t y n z - initialLogit N y n z| ≤
+        C * ((∑ i, (1 + ‖z.1 i‖) ^ p) / n) * (1 + R) ^ (p+1) := by
+  let N := model (standard 1 1) d φ
+  obtain ⟨F, hF, he⟩ := shallow_row_read φ hφ η xs t y
+  obtain ⟨L, p, hL⟩ := hF.pl
+  refine ⟨|L| * 2 ^ p, p, by positivity, ?_⟩
+  intro v n hn z R hR hv
+  let w := initWeights N.param z
+  let a (u : ℕ → ℝ) (i : Fin n) := shallowArgs w i u t
+  have hn' : (1 : ℝ) ≤ n := by exact_mod_cast (show 1 ≤ n from hn)
+  have hsc : widthScale n (1/2) ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hn' (by norm_num)
+  have hinit (i : Fin n) (l : Fin (d+1)) :
+      ‖Fin.snoc (α := fun _ => ℝ) (w.input i) (w.readout i) l‖ ≤ ‖z.1 i‖ := by
+    induction l using Fin.lastCases with
+    | last =>
+      have hs : 0 ≤ widthScale n (1/2) := Real.rpow_nonneg (Nat.cast_nonneg _) _
+      have hcost : N.param.initCost (Fin.last 1) = 1 / 2 := by norm_num [N, model, standard, AbcParam.initCost]
+      simp only [Fin.snoc_last, w, initWeights, hcost, Training.ve, norm_mul, Real.norm_of_nonneg hs]
+      exact (mul_le_of_le_one_left (norm_nonneg _) hsc).trans (norm_le_pi_norm _ _)
+    | cast l =>
+      have hcost : N.param.initCost 0 = 0 := by simp [N, model, standard, AbcParam.initCost]
+      simpa only [Fin.snoc_castSucc, w, initWeights, hcost, widthScale, neg_zero, Real.rpow_zero,
+        one_mul, Training.Ue] using norm_le_pi_norm (z.1 i) l.castSucc
+  have hinv : 0 ≤ (n : ℝ)⁻¹ := inv_nonneg.mpr (Nat.cast_nonneg n)
+  have hslope (u : ℕ → ℝ) (hu : ∀ j < t, |u j| ≤ R) (j : Fin t) :
+      ‖(n : ℝ)⁻¹ * u j‖ ≤ (n : ℝ)⁻¹ * R := by
+    rw [norm_mul, Real.norm_of_nonneg hinv, Real.norm_eq_abs]
+    exact mul_le_mul_of_nonneg_left (hu _ j.isLt) hinv
+  have hnorm (u : ℕ → ℝ) (hu : ∀ j < t, |u j| ≤ R) (i : Fin n) : ‖a u i‖ ≤ ‖z.1 i‖ + R := by
+    apply (pi_norm_le_iff_of_nonneg (add_nonneg (norm_nonneg _) hR)).2
+    intro j
+    induction j using Fin.addCases with
+    | left j =>
+      simpa only [a, shallowArgs, Fin.append_left] using (hinit i j).trans (le_add_of_nonneg_right hR)
+    | right j =>
+      have h := (hslope u hu j).trans (mul_le_of_le_one_left hR (inv_le_one_of_one_le₀ hn'))
+      simpa only [a, shallowArgs, Fin.append_right] using h.trans (le_add_of_nonneg_left (norm_nonneg _))
+  have hzero : ∀ j < t, |(0 : ℕ → ℝ) j| ≤ R := by
+    intro j _
+    simpa using hR
+  have hdiff (i : Fin n) : ‖a v i - a 0 i‖ ≤ (n : ℝ)⁻¹ * R := by
+    apply (pi_norm_le_iff_of_nonneg (mul_nonneg hinv hR)).2
+    intro j
+    induction j using Fin.addCases with
+    | left j => simp only [Pi.sub_apply, a, shallowArgs, Fin.append_left, sub_self, norm_zero,
+        mul_nonneg hinv hR]
+    | right j => simpa only [Pi.sub_apply, a, shallowArgs, Fin.append_right, Pi.zero_apply,
+        mul_zero, sub_zero] using hslope v hv j
+  have hrow (i : Fin n) : |F (a v i) - F (a 0 i)| ≤
+      (|L| * 2 ^ p) * ((1 + ‖z.1 i‖) ^ p / n) * (1 + R) ^ (p+1) := by
+    have hsize : 1 + ‖a v i‖ + ‖a 0 i‖ ≤ 2 * (1 + ‖z.1 i‖) * (1 + R) := by
+      nlinarith only [hnorm v hv i, hnorm 0 hzero i, mul_nonneg (norm_nonneg (z.1 i)) hR]
+    calc
+      _ ≤ |L| * (2 * (1 + ‖z.1 i‖) * (1 + R)) ^ p * ((n : ℝ)⁻¹ * R) :=
+        (hL.abs_const _ _).trans (mul_le_mul (mul_le_mul_of_nonneg_left
+          (pow_le_pow_left₀ (by positivity) hsize p) (abs_nonneg L)) (hdiff i) (norm_nonneg _) (by positivity))
+      _ ≤ |L| * (2 * (1 + ‖z.1 i‖) * (1 + R)) ^ p * ((n : ℝ)⁻¹ * (1 + R)) := by
+        exact mul_le_mul_of_nonneg_left
+          (mul_le_mul_of_nonneg_left (le_add_of_nonneg_left zero_le_one) hinv) (by positivity)
+      _ = _ := by
+        rw [pow_succ]
+        simp only [mul_pow, div_eq_mul_inv]
+        ring
+  have hw (j : ℕ) : state N (prescribedSlopes η xs 0) j z = w := by
+    induction j with
+    | zero => rfl
+    | succ j ih =>
+      change (state N _ j z).step φ N.param _ j = _
+      rw [ih]
+      simp [Weights.step, prescribedSlopes, deriv_const_mul_id]
+  have hsum (u : ℕ → ℝ) : (∑ i, F (a u i)) = logits N (prescribedSlopes η xs u) t y n z := by
+    simp only [logits, Weights.f, Ops.linear_apply, mul_one]
+    exact Finset.sum_congr rfl (fun i _ => he n z i u)
+  have hz : (∑ i, F (a 0 i)) = initialLogit N y n z := by
+    exact (hsum 0).trans (congrArg (fun W : Weights 0 d n => W.f φ y) (hw t))
+  rw [← hsum v, ← hz, ← Finset.sum_sub_distrib]
+  refine (Finset.abs_sum_le_sum_abs _ _).trans ((Finset.sum_le_sum fun i _ => hrow i).trans_eq ?_)
+  rw [← Finset.sum_mul, ← Finset.mul_sum, Finset.sum_div]
+
+/-- Multiplication by a fixed nonnegative coefficient preserves the width moment bounds. -/
+private theorem widthMoments_const_mul {G : Statistic k d} (hG : WidthMoments G) {C : ℝ}
+    (hC : 0 ≤ C) : WidthMoments (fun n z => C * G n z) := by
+  intro p
+  obtain ⟨B, hB⟩ := hG p
+  refine ⟨C ^ p * B, fun n hn => ⟨?_, ?_⟩⟩
+  · simpa only [mul_pow] using (hB n hn).1.const_mul (C ^ p)
+  · simp only [mul_pow, integral_const_mul]
+    exact mul_le_mul_of_nonneg_left (hB n hn).2 (pow_nonneg hC p)
+
+/-- One empirical row moment covers all times and inputs in a shallow panel. -/
+private theorem shallow_panel_change (φ : ℝ → ℝ) (hφ : Smooth φ) (η : ℝ) (xs : ℕ → Input d)
+    (T : ℕ) (s : Finset (Input d)) :
+    let N := model (standard 1 1) d φ
+    ∃ (G : Statistic 0 d) (m : ℕ), (∀ n > 0, ∀ z, 0 ≤ G n z) ∧ WidthMoments G ∧
+      ∀ (v : ℕ → ℝ) j, 0 < j → j ≤ T → ∀ y ∈ s, ∀ n > 0, ∀ z (R : ℝ), 0 ≤ R →
+        (∀ i < j, |v i| ≤ R) →
+        |logits N (prescribedSlopes η xs v) j y n z - initialLogit N y n z| ≤ G n z * (1 + R) ^ m := by
+  classical
+  let I := Fin (T+1) × ↥s
+  choose L p hL hb using (fun a : I => shallow_logit_change_bound φ hφ η xs a.1 a.2.val)
+  let C := ∑ a, L a
+  let b := Finset.univ.sup p
+  let Q (e n : ℕ) (z : Draw 0 d n) := (∑ i, (1 + ‖z.1 i‖) ^ e) / n
+  have hC : 0 ≤ C := Finset.sum_nonneg fun a _ => hL a
+  have hQ (e n : ℕ) (z : Draw 0 d n) : 0 ≤ Q e n z := by
+    dsimp only [Q]
+    positivity
+  refine ⟨fun n z => C * Q b n z, b+1, fun n _ z => mul_nonneg hC (hQ b n z),
+    widthMoments_const_mul (gaussian_row_mean_moments b) hC, ?_⟩
+  intro v j _ hj y hy n hn z R hR hv
+  let a : I := (⟨j, Nat.lt_succ_of_le hj⟩, ⟨y, hy⟩)
+  have hp : p a ≤ b := Finset.le_sup (s := Finset.univ) (f := p) (Finset.mem_univ a)
+  have hq : Q (p a) n z ≤ Q b n z :=
+    div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ =>
+      pow_le_pow_right₀ (by linarith [norm_nonneg (z.1 i)] : 1 ≤ 1 + ‖z.1 i‖) hp)
+      (Nat.cast_nonneg n)
+  have hcoef : L a ≤ C := Finset.single_le_sum (fun i _ => hL i) (Finset.mem_univ a)
+  exact (hb a v n hn z R hR hv).trans (mul_le_mul
+    (mul_le_mul hcoef hq (hQ _ n z) hC)
+    (pow_le_pow_right₀ (by linarith : 1 ≤ 1 + R) (Nat.succ_le_succ hp))
+    (pow_nonneg (by linarith) _) (mul_nonneg hC (hQ _ n z)))
+
 /-- A single Gaussian envelope controls the finite trace on every cube of prescribed SGD slopes. -/
 private theorem standard_slope_envelope [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ : ℝ → ℝ)
     (hφ : Smooth φ) (η : ℝ) (xs : ℕ → Input d) (T : ℕ) (ξ : Input d) :
@@ -642,6 +888,9 @@ private theorem standard_slope_envelope [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ 
       ∀ (v : ℕ → ℝ) j, 0 < j → j ≤ T → ∀ y ∈ s, ∀ n > 0, ∀ z (R : ℝ), 0 ≤ R →
         (∀ i < j, |v i| ≤ R) →
         |logits C (prescribedSlopes η xs v) j y n z - initialLogit C y n z| ≤ G n z * (1 + R) ^ m := by
+    by_cases hk : k = 0
+    · subst k
+      exact shallow_panel_change φ hφ η xs T s
     by_cases h : T = 0 ∨ η = 0
     · refine ⟨fun _ _ => 1, 0, fun _ _ _ => zero_le_one,
         fun p => ⟨1, fun n _ => ⟨integrable_const _, by simp⟩⟩, ?_⟩
@@ -671,12 +920,7 @@ private theorem standard_slope_envelope [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ 
           dsimp [K]
           positivity
         refine ⟨fun n z => K * J n z, b + 1, fun n hn z => mul_nonneg hK (hJ n hn z), ?_, ?_⟩
-        · intro p
-          obtain ⟨A, hA⟩ := hJm p
-          refine ⟨K ^ p * A, fun n hn => ⟨?_, ?_⟩⟩
-          · simpa only [mul_pow] using ((hA n hn).1.const_mul (K ^ p))
-          · simp only [mul_pow, integral_const_mul]
-            exact mul_le_mul_of_nonneg_left (hA n hn).2 (pow_nonneg hK p)
+        · exact widthMoments_const_mul hJm hK
         · intro v j hj hjT y hy n hn z R hR hv
           let B := J n z * (1 + R) ^ b
           have hB : 0 ≤ B := mul_nonneg (hJ n hn z) (pow_nonneg (by linarith) _)
@@ -707,8 +951,12 @@ private theorem standard_slope_envelope [NeZero d] (c : ℝ) (hc : 1 ≤ c) (φ 
               dsimp only [B]
               rw [pow_succ]
               ring
-      -- Freeze and rescale the slopes on each dyadic cube before taking either Gram supremum.
-      -- Fixed-parameter moment bounds alone do not bound the supremum on the same draw.
+      -- For R ≤ n^(1/4), scale both the readout and all slopes by γ = n^(-1/4).
+      -- Body step cost 1/2 absorbs the two factors γ (slope and adjoint); readout step cost stays 1.
+      -- Thus the body trajectory is shared with a unit-cube run whose initial readout cost is 3/4.
+      -- In the logit-change goal above, slopeResponse_hasDerivAt cancels γ against the step length.
+      -- This still needs moment bounds for the mixed Grams over that entire unit cube on one draw.
+      -- For larger R, any fixed power of n in a crude finite-trace bound can be absorbed by R.
       sorry
   obtain ⟨G, m, hG, hGm, hchange⟩ := hchange
   refine ⟨fun n z => I n z + G n z, m, fun n hn z => (hI n hn z).trans
