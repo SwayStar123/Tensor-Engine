@@ -11,7 +11,7 @@ from tensor_engine import ADAM, SGD, derive_for, exchange, parameterize, rescali
 from tensor_engine.assumptions import (BOUNDED_RADIAL_SHARE, DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT,
                                        LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE, Assumptions, Decision)
 from tensor_engine.errors import LimitRefusal
-from tensor_engine.exponents import Mono
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import executed, liveness
 from tensor_engine.onset import invariances, invariant_reliance
@@ -22,7 +22,7 @@ from tensor_engine.rescaling import gauges, scale_invariant
 from tensor_engine.solve import rescalings, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp import kappa
-from tensor_engine.validate import _ratios_of
+from tensor_engine.validate import SMALL_SIZES, _ratios_of, conformance, off
 
 FLOORS = {"eps": dict(eps=1e-6), "machine eps": dict(default_eps=True), "tiny eps": dict(eps=1e-300)}
 MLP = {"in": 16, "hidden": 32, "out": 8}
@@ -106,6 +106,37 @@ def test_a_gate_before_a_floored_norm_is_dead_by_a_statement_not_a_proof(floor):
         assert bool(live.proved("gate__0").all()) is exact
         names, constraints, _, _ = rescaling._sweep(graph, ADAM)
         assert ("gate" in rescaling._projected(graph, names, constraints, ())[1]) is exact
+
+
+def _floor_bound_gate() -> Graph:
+    """`_normed(gate=True)` at declared base sizes, a fixed multiplier of base value 1e-4 before the gate: the norm's
+    moment ~1e-8 sits below its eps 1e-6 at the base build (`Primitive.floor_bound`)."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in", base_size=MLP["in"])), g.dim("hidden", base_size=MLP["hidden"], width=1),
+                 "W_in")
+    h = g.gain(g.scale(h, ONE, "scaled", base_factor=1e-4), "gate", ())
+    g.loss(g.linear(g.norm(h, "norm", eps=1e-6), g.dim("out", base_size=MLP["out"]), "W_out"))
+    return g
+
+
+def test_a_floor_bound_norm_is_no_scale_symmetry_and_a_gate_before_it_is_stepped():
+    """At or below its floor the norm passes the share rho ~ 0.99 of a rescaling (the control below): its rule gives
+    no `SCALE` and pins its input, so nothing is read under `NORM_EPS_NEGLIGIBLE`: the gate is live and stepped, its
+    exchange with W_in exact, and the measured width slopes of its output's gradient and change are the derived ones
+    (its own gradient, one scalar's, has a derived row no six seeds resolve)."""
+    graph = _floor_bound_gate()
+    op = _norm_op(graph)
+    rule = Norm().rescaling(op)
+    assert Norm().floor_bound(op) and 0 not in rule.degrees and not rule.stated
+    assert "scale" not in Norm().invariance(op, frozenset(), [frozenset()])[0]
+    assert "gate" not in invariant_reliance(graph) and "scale" not in invariances(graph).kinds["gate"]
+    d = derive_for(graph, ADAM)
+    assert not d.unstepped and NORM_EPS_NEGLIGIBLE not in d.stated
+    assert [(g.params, g.stated) for g in gauges(graph, ADAM) if "gate" in g.params] == [(("W_in", "gate"), ())]
+    model, inputs = executed(graph, MLP)
+    assert liveness(model, inputs=inputs).params["gate__0"].all()
+    checks = {(c.quantity, c.name): c for c in conformance(graph, ADAM, "width", (1, 2, 4, 8), base=MLP, seeds=6)}
+    assert ("param", "gate") in checks and not off([checks["grad", "gate"], checks["delta", "gate"]], SMALL_SIZES)
 
 
 def test_the_executed_radial_derivative_of_a_floored_norm_is_rho_times_its_output():

@@ -18,7 +18,7 @@ from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
-from tensor_engine.primitives.base import declared_base
+from tensor_engine.primitives.base import AT_MOST, EXACT, declared_base
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
 
@@ -120,10 +120,10 @@ def test_a_width_constant_moment_keeps_its_eps_regime_at_every_width(base_factor
     verdict at the base build and at 4x its width alike."""
     d = derive_for(_scaled_norm(base_factor), ADAM)
     op = next(op for op in d.graph.ops if op.output.name == "norm")
-    moment, ratio, exact = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
-                                             [declared_base(t) for t in op.inputs])
+    moment, ratio, side = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
+                                            [declared_base(t) for t in op.inputs])
     assert not moment.axes and not {name for name, _ in d.eps_crossovers()} & {"norm"}
-    assert exact and ratio == pytest.approx(op.attrs["eps"] / base_factor ** 2)
+    assert side == EXACT and ratio == pytest.approx(op.attrs["eps"] / base_factor ** 2)
     assert of(op).floor_bound(op) is (ratio >= 1)
     for k in (1, 4):
         base = {**NORM_MLP, "hidden": NORM_MLP["hidden"] * k}
@@ -788,11 +788,15 @@ def test_p402_a_width_constant_moment_keeps_its_derived_slopes_with_eps_on_eithe
             assert free[0] > 5 * out and free[1] > 5 * gain
 
 
-def test_p402_negative_control_b_a_moment_falling_below_eps_takes_its_eps_dominated_slopes():
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_p402_negative_control_b_a_moment_falling_below_eps_takes_its_eps_dominated_slopes(kind):
     """B: a multiplier width^-1 (moment order -2, below eps over WIDTHS): out RMS slope -1, gain slope 0, which the
-    derivation must give (½ min(a, 0) = -1 on the forward, the gain's +1 cancelled). Fails on the eps-free rule."""
-    d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-4), ADAM)
+    derivation must give (½ min(a, 0) = -1 on the forward, the gain's +1 cancelled). Fails on the eps-free rule. A
+    centred statistic is only bounded by the input's: that upper bound below eps reads the same branch."""
+    d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-4, kind=kind), ADAM)
     op = _norm(d, "norm")
+    _, ratio, side = of(op).eps_moment(op, [d.forward["scaled"]], [declared_base(op.inputs[0])])
+    assert ratio == pytest.approx(100) and side == (EXACT if kind == "rms" else AT_MOST) and of(op).floor_bound(op)
     assert _diagnostic(d, 1).refuted == ("norm",)       # it reads the base build only, where the multiplier is 1e-4
     failures = _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
     assert not failures, failures
@@ -865,10 +869,11 @@ def _at_scale(shipped: ShippedModel, factor: float) -> Replayed:
 
 @pytest.mark.parametrize("factor, base_factor, kind, clamp, bound, moved", [
     (Mono.of(width=-1), 1e-4, "rms", False, True, 1e3),     # B: floor-bound as built, above its floor at data x1e3
+    (Mono.of(width=-1), 1e-4, "layer", False, True, 1e3),   # its centred statistic, bounded by the input's
     (ONE, 1e-9, "l2", True, True, 1e6),                     # A'': likewise under a clamp
     (ONE, 1.0, "l2", True, False, 1e-8),                    # a clamped l2 norm above its floor, below it at data x1e-8
     (Mono.of(width=-1), 1.0, "rms", False, False, 1e-8),    # the eps-free branch of B's graph
-], ids=["B", "A''", "clamped_eps_free", "eps_free"])
+], ids=["B", "B_centred", "A''", "clamped_eps_free", "eps_free"])
 def test_the_branch_is_stated_where_it_sets_exponents_and_its_check_refutes_a_base_on_the_other_side(
         factor, base_factor, kind, clamp, bound, moved):
     """A moment moving along width: the side of the floor its base value is read on is stated (the unit base constants
@@ -907,3 +912,134 @@ def test_a_floor_bound_norms_gain_reads_the_attenuated_entries():
     checks = [c for c in conformance(graph, ADAM, "width", WIDTHS, base=base, seeds=2 * SEEDS)
               if (c.quantity, c.name) in {("param", "norm"), ("delta", "norm")}]
     assert len(checks) == 2 and not off(checks, SMALL_SIZES)
+
+
+# ----- the rows a branch change reaches, and the base value the branch is read from (`declared_base`) -----
+
+def _conformance(graph, widths, seeds: int):
+    from tensor_engine.validate import conformance
+    base = {name: dim.base_size for name, dim in graph.dims.items()}
+    return {(c.quantity, c.name): c for c in conformance(graph, ADAM, "width", widths, base=base, seeds=seeds)}
+
+
+def test_past_a_floored_divisors_crossover_every_row_resting_on_it_is_not_derived():
+    """B on its eps-free branch (base moment 1e-2 over eps 1e-6: it ends at 100x the base width). Below it every
+    row's measured slope is the derived one; past it the rows resting on the divisor (`solve.rests_on`: forward and
+    change, and the gradient and parameter rows its backward reaches) are reported across the crossover, the measured
+    input gradient off its eps-free exponent, and the other rows still pass."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.validate import SMALL_SIZES, engine_slope, off
+    graph = _scaled_mlp(Mono.of(width=-1), 1e-1)
+    d = derive_for(graph, ADAM)
+    resting = {key for key, found in d.crossovers.items() if any(c.claim == FLOORED_DIVISOR for c in found)}
+    assert all(c.crossover == pytest.approx(100) and c.holds == "below"
+               for key in resting for c in d.crossovers[key] if c.claim == FLOORED_DIVISOR)
+    assert resting >= {("forward", "norm"), ("delta", "norm"), ("grad", "scaled"), ("grad", "W_in"),
+                       ("param", "W_in"), ("param", "norm")}
+    assert not resting & {("forward", "scaled"), ("delta", "scaled"), ("delta", "W_in"), ("grad", "W_out")}
+    below = _conformance(graph, WIDTHS, 2 * SEEDS)
+    assert not off(list(below.values()), SMALL_SIZES)
+    past_widths = (256, 512, 1024)
+    past = _conformance(graph, past_widths, SEEDS)
+    assert {key for key, c in past.items() if c.undetermined is not None} == resting & past.keys()
+    assert all(FLOORED_DIVISOR in past[key].undetermined for key in resting & past.keys())
+    assert not off([c for c in past.values() if c.undetermined is None], SMALL_SIZES)
+    eps_free = engine_slope(d.grad["W_in"], "width", past_widths)
+    assert abs(past["grad", "W_in"].measured - eps_free) > 3 * SMALL_SIZES
+
+
+def _through(mid, eps: float) -> Graph:
+    """x -> W_in -> ``mid`` -> an RMS norm at ``eps`` -> W_out, its base sizes declared."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = mid(g, g.linear(g.input("x", d_in), n, "W_in"), n)
+    g.loss(g.linear(g.norm(h, "norm", eps=eps), d_out, "W_out"))
+    return g
+
+
+def _unit_l2(g, x, n):
+    return g.norm(x, "mid", kind="l2", eps=0.0, gain=False)
+
+
+# what feeds the norm -> whether its rule gives its output's base value (`Primitive.base_value`)
+FEEDS = {
+    "unit_l2": (_unit_l2, True),                                                        # entries size^-1/2
+    "floor_bound_norm": (lambda g, x, n: g.norm(x, "mid", eps=100.0, gain=False), True),    # (m / (m + eps))^1/2
+    "gain": (lambda g, x, n: g.gain(x, "mid", ()), True),
+    "softmax": (lambda g, x, n: g.feature_softmax(x, n, "mid"), False),                 # 1 / n
+    "relu": (lambda g, x, n: g.act(x, "relu", name="mid"), False),
+    "product": (lambda g, x, n: g.mul(g.scale(x, ONE, "a", base_factor=1e-2),
+                                      g.scale(x, ONE, "b", base_factor=1e-2), "mid"), False),
+}
+
+
+@pytest.mark.parametrize("feed", FEEDS)
+def test_a_declared_base_value_is_the_executed_rms_or_not_derived(feed):
+    """`declared_base` holds a value only through ops whose rule gives it, and it is then the RMS the base build
+    executes; elsewhere it is not derived and the norm's moment has no known ratio to its eps."""
+    from tensor_engine.validate import backward_pass
+    build, derived = FEEDS[feed]
+    d = derive_for(_through(build, 1e-2), ADAM)
+    op = _norm(d, "norm")
+    value = declared_base(op.inputs[0])
+    assert (value is not None) is derived
+    assert (of(op).eps_moment(op, [d.forward["mid"]], [value])[1] is not None) is derived
+    if derived:
+        *_, rec, _ = backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": 1}, batch=4, seq=4, seed=0,
+                                   base_depth={}, data=None, derivation=d, init_independent_of=())
+        assert _rms(_rows(rec["mid"]).detach()) == pytest.approx(value, rel=0.05)
+
+
+@pytest.mark.parametrize("eps", [1e-2, 5e-2], ids=["eps_free", "floor_bound"])
+def test_a_norm_after_a_unit_l2_norm_reads_its_branch_at_the_unit_vectors_entries(eps):
+    """A unit-l2 vector over 32 entries has moment 1/32: above eps 1e-2 (the eps-free branch, ending at 3.125x the
+    base width), below 5e-2 (floor-bound, the measured slopes the derived ones). The branch check confirms each."""
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.validate import SMALL_SIZES, floor_branch, off
+    graph = _through(_unit_l2, eps)
+    d = derive_for(graph, ADAM)
+    bound = eps * 32 >= 1
+    assert of(_norm(d, "norm")).floor_bound(_norm(d, "norm")) is bound
+    assert floor_branch(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4), seeds=SEEDS).confirmed
+    ends = [c.crossover for c in d.crossovers.get(("forward", "norm"), ()) if c.claim == FLOORED_DIVISOR]
+    assert ends == ([] if bound else [pytest.approx(1 / (32 * eps))])
+    if bound:
+        assert not off(list(_conformance(graph, WIDTHS, 2 * SEEDS).values()), SMALL_SIZES)
+
+
+def _small_start_stream() -> Graph:
+    """A stream started at 1e-4 width^-1 whose blocks write a pre-normed branch at width^-1."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=64), g.dim("d", base_size=32, width=1)
+    x = g.scale(g.linear(g.input("tokens", vocab), n, "embed"), Mono.of(width=-1), "start", base_factor=1e-4)
+    s = g.stream(x, "s", depth=ONE)
+    write = g.scale(g.linear(g.norm(s, "pre", eps=P402_EPS, gain=False), n, "W"), Mono.of(width=-1), "write")
+    g.loss(g.linear(g.residual(s, write, "res", scale=ONE), vocab, "U"))
+    return g
+
+
+def test_a_streams_base_value_is_not_its_starts():
+    """Past block 0 the pre-norm reads the writes (moment ~1, not the start's 1e-8): the stream's base value is not
+    derived, the norm reads its eps-free branch to an unknown end, and over blocks 1-3 its measured output slope is
+    the derived one. A normalised residual's moment (it reads the write and the step) is not derived either."""
+    import numpy as np
+
+    from tensor_engine.crossover import FLOORED_DIVISOR
+    from tensor_engine.validate import SMALL_SIZES, Check, backward_pass, engine_slope, fit, off
+    d = derive_for(_small_start_stream(), ADAM, init_independent_of=("depth",))
+    op = _norm(d, "pre")
+    assert declared_base(op.inputs[0]) is None and not of(op).floor_bound(op)
+    (end,) = [c for c in d.crossovers["forward", "pre"] if c.tensor == "pre"]
+    assert end.claim == FLOORED_DIVISOR and end.holds == "below" and end.crossover is None
+    (branch,) = _branch(d)
+    assert "is above its epsilon" in branch.statement and "s: not derived" in branch.statement
+    rms = [[_rms(_rows(backward_pass(
+        d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=4, seq=4, seed=seed, base_depth={"s": 4}, data=None,
+        derivation=d, init_independent_of=("depth",))[-2]["pre"][1:]).detach()) for seed in range(SEEDS)]
+        for ratio in WIDTHS]
+    f = fit(np.log(np.array(WIDTHS, dtype=float)), rms, 1)
+    assert not off([Check("forward", "pre", engine_slope(d.forward["pre"], "width", WIDTHS), f.slope, f.se, SEEDS)],
+                   SMALL_SIZES)
+    renormalised = next(op for op in deep_transformer(stream="normalized").ops if op.kind == "residual")
+    assert of(renormalised).eps_moment(renormalised, [ONE, ONE], [1e-8, 1.0])[1] is None
+    assert not of(renormalised).floor_bound(renormalised)

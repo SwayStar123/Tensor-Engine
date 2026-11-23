@@ -366,19 +366,7 @@ def _floor_bound_norm(kind: str, gain: bool = True) -> Graph:
     return g
 
 
-def _floor_bound_stream() -> Graph:
-    """A normalised stream started below its renormalisation's eps (as `_floor_bound_norm`)."""
-    g = Graph()
-    vocab, n = g.dim("vocab"), g.dim("d", width=1)
-    e = g.scale(g.linear(g.input("tokens", vocab), n, "E"), Mono(), "small", base_factor=1e-8)
-    s = g.stream(e, "s", depth=Mono.of(depth=1))
-    s = g.residual(s, g.norm(g.linear(s, n, "W"), "b", gain=False), "res", scale=Mono(), normalized="step")
-    g.loss(g.linear(s, vocab, "U"))
-    return g
-
-
 GRAPHS += [partial(_floor_bound_norm, kind, gain) for kind in ("rms", "l2", "layer") for gain in (True, False)]
-GRAPHS.append(_floor_bound_stream)
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights

@@ -1203,9 +1203,9 @@ def test_a_norm_eps_crossover_is_carried_per_row_and_the_limit_judges_its_rows(e
 
 
 def test_only_rows_recorded_past_an_unheld_crossover_are_crossover_rows():
-    """With the norm's eps not held, W's forward (recorded on ln's eps crossover, `Derivation.crossovers`) reads past
-    it: "crossover". The embedding's rows (upstream: its gradient reads the norm, but none is recorded) stay real, as
-    every row does where the run held the eps."""
+    """With the norm's eps not held, W's forward and the embedding's gradient (the norm's backward), both recorded on
+    ln's eps crossover (`Derivation.crossovers`), read past it: "crossover". The embedding's forward (upstream) and
+    its update row (none is recorded) stay real, as every row does where the run held the eps."""
     d = _tied_norm(1e-6)
 
     def kinds(held):
@@ -1213,7 +1213,7 @@ def test_only_rows_recorded_past_an_unheld_crossover_are_crossover_rows():
                 for quantity, name, step in (("forward", "W", 0), ("forward", "embed", 0), ("grad", "embed", 0),
                                              ("update", "embed", 1))]
         return [r.kind for r in _past_crossovers(rows, d, held)]
-    assert kinds(set()) == ["crossover", "real", "real", "real"]
+    assert kinds(set()) == ["crossover", "real", "crossover", "real"]
     assert kinds({"ln"}) == ["real"] * 4
 
 

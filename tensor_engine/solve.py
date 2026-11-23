@@ -71,7 +71,7 @@ import numpy as np
 from . import (absorption, backward_scale, coordinates, copies, crossover, fixpoint, measurable, parts, primitives,
                rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import declared_base, loss_key_count, pairwise_contractions, unknown_value
+from .primitives.base import EXACT, above_floor, declared_base, loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
@@ -357,8 +357,9 @@ class Derivation(DesiderataReport):
     # the unit-scale check (`_propagate`), primitives' `issues` and `issue` calls (rope's), `_across_issues`,
     # `_buffer_issues` and gradient rules' checks
     violations: tuple[Violation, ...] = ()
-    # (quantity, name) -> the crossovers its forward or change exponent rests on (`_crossovers`: a closure that
-    # over-includes; `crossover_reach` keeps the rows each one moves, with its direction)
+    # (quantity, name) -> the crossovers its exponent rests on (`_crossovers`: a closure that over-includes;
+    # `crossover_reach` keeps the rows each one moves, with its direction); a gradient or parameter row's: the floored
+    # divisors' only
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
     # the finite-size factors the rules read at their asymptote (`crossover.Rise`), from the ops stating them
     rises: tuple[Rise, ...] = ()
@@ -7300,17 +7301,18 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     scale moves on: the ratio where the moment, from its declared base value (`primitives.base.declared_base`), meets
     eps and the branch the rules read (`Primitive.floor_bound`) ends. The eps-free branch (base moment above eps)
     holds below it for a moment of negative order; the floor-bound one (at or below eps) for a positive order. Where
-    the base value is not derived the eps-free branch is read: its end is unknown for a negative order, and for a
-    positive one it holds only above an unknown onset. Read at init: an input's change adds to the moment. A moment of
-    exponent 0 has none: both branches share the exponents."""
+    the base value is not derived or only a bound the ratio is unknown: the eps-free branch's end for a negative
+    order, its onset for a positive one (none where a lower bound is above eps, `above_floor`), the floor-bound
+    branch's end. Read at init: an input's change adds to the moment. A moment of exponent 0 has none: both branches
+    share the exponents."""
     out = {}
     for op in graph.ops:
         primitive = primitives.of(op)
         found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t) for t in op.inputs])
         if found is None:
             continue
-        moment, eps, exact = found
-        bound, known = primitive.floor_bound(op), exact and eps is not None
+        moment, eps, side = found
+        bound, known = primitive.floor_bound(op), eps is not None and side == EXACT
 
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
@@ -7324,7 +7326,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
                 records.append(record(axis, order, Fraction(0), order, "below"))
             elif not bound and order < 0:
                 records.append(record(axis, order, order, Fraction(0), "below"))
-            elif not bound and order > 0 and not known and (eps is None or eps > 1):
+            elif not bound and order > 0 and not above_floor(found):
                 records.append(record(axis, order, order, Fraction(0), "above"))
         if records:
             out["forward", op.output.name] = tuple(records)
@@ -7411,10 +7413,11 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
 
 
 def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
-    """By (quantity, name), forward and change rows only, the crossovers (`crossover.crossovers` of each rule's claim
-    readings, with its primitive's `base_counts`, and `_eps_crossovers`) its exponent rests on: `rests_on`'s closure,
-    which over-includes (a rule's crossovers reach every row reading it, whether or not they move it there: `_reach` is
-    precise). A copy deviation run (`copies`) counts as its op's change rule. Gradient rules' readings are not recorded.
+    """By (quantity, name) the crossovers (`crossover.crossovers` of each rule's claim readings, with its primitive's
+    `base_counts`, and `_eps_crossovers`) its exponent rests on: `rests_on`'s closure, which over-includes (a rule's
+    crossovers reach every row reading it, whether or not they move it there: `_reach` is precise). A copy deviation
+    run (`copies`) counts as its op's change rule. Gradient rules' readings are not recorded, so a gradient or
+    parameter row holds only the floored divisors' (their backward reads the same branch).
     Every rule must have run (`_propagate` reads given init scales without running their rules)."""
     missing = [op.output.name for op in graph.ops for q in ("forward", "delta")
                if (q, op.output.name) not in ctx.claim_reads]
@@ -7426,7 +7429,13 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
         if found := tuple(crossover.crossovers(name, quantity, reads, counts[name])):
             row = "delta" if quantity.startswith(copies.DEVIATION_ROW) else quantity
             own[row, name] = _union(own.get((row, name), ()), found)
-    return {key: found for key, found in rests_on(graph, own, assumptions).items() if key[0] in ("forward", "delta")}
+    out = {}
+    for key, found in rests_on(graph, own, assumptions).items():
+        if key[0] not in ("forward", "delta"):
+            found = tuple(c for c in found if c.claim == crossover.FLOORED_DIVISOR)
+        if found:
+            out[key] = found
+    return out
 
 
 # the probed claim readings, ({(tensor, quantity): {(claim, leading, dropped)}}, shift as a share of each gap)
@@ -7650,11 +7659,10 @@ def _union(*parts: tuple) -> tuple:
 
 
 def _scale_free(op: Op) -> set[int]:
-    """The inputs op's output is invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0, a floored
-    norm's on its eps-free branch, `Primitive.floor_bound`), so its forward scale reads none of theirs."""
+    """The inputs op's output is invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0; a norm's on
+    its floor-bound branch is pinned), so its forward scale reads none of theirs."""
     r = primitives.of(op).rescaling(op)
-    free = {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
-    return {i for i in free if not r.stated.get(i)} if primitives.of(op).floor_bound(op) else free
+    return {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
 
 
 def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[str]:

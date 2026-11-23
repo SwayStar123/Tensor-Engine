@@ -519,17 +519,23 @@ class Primitive:
         count none of them is has an unknown base value."""
         return ()
 
-    def eps_moment(self, op: Op, ins: list[Mono], bases: list[float | None]) -> tuple[Mono, float | None, bool] | None:
+    def eps_moment(self, op: Op, ins: list[Mono],
+                   bases: list[float | None]) -> tuple[Mono, float | None, str | None] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
-        over the quantity's base value from ``bases`` (`declared_base`; None: unknown); whether that is the value, not
-        only an upper bound), None: no epsilon."""
+        over a base value of the quantity from ``bases`` (`declared_base`; None: not derived); how that value bounds
+        the quantity's: `EXACT`, `AT_MOST` or `AT_LEAST`), None: no epsilon."""
         return None
 
     def floor_bound(self, op: Op) -> bool:
-        """Whether that quantity is at or below its epsilon at the base build: its rules then read the divisor at the
-        epsilon (floor-bound branch), else at the quantity (eps-free, also where the base value is not derived)."""
+        """Whether that quantity is proved at or below its epsilon at the base build: its rules then read the divisor
+        at the epsilon (floor-bound branch), else at the quantity (eps-free)."""
         found = self.eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
-        return found is not None and found[2] and found[1] is not None and found[1] >= 1
+        return found is not None and found[1] is not None and found[1] >= 1 and found[2] != AT_LEAST
+
+    def base_value(self, op: Op, bases: list[float | None]) -> float | None:
+        """Its output's RMS at the base build per unit of the base constants the rules leave open, before its fused
+        multiplier's base value, from its inputs' (``bases``, `declared_base`); None: its rule does not give it."""
+        return None
 
     def floor_rows(self, op: Op) -> tuple | None:
         """The trailing dims over which its output's rows carry the floored divisor's moment (None: not derived)."""
@@ -543,9 +549,8 @@ class Primitive:
         level = measurable.rows(d).of(op.output, over) if side == "output" and over else None
         if level is None:
             return None
-        moment, against, known = self.eps_moment(op, [d.forward[t.name] for t in op.inputs],
-                                                 [declared_base(t) for t in op.inputs])
-        onset = provenance.count_grows(moment) and not (known and against is not None and against < 1)
+        found = self.eps_moment(op, [d.forward[t.name] for t in op.inputs], [declared_base(t) for t in op.inputs])
+        onset = provenance.count_grows(found[0]) and not above_floor(found)
         return (f"{level} of its output rows keeps m at least a constant times E m at init (`measurable.Rows`)"
                 + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else ""))
 
@@ -1412,10 +1417,19 @@ def product_sum(what: str, length: Mono, term: Scale, op: Op, d: Derivation,
     return Accumulation(what, length, d.trained(op.output.name) - term, assumes + trained)
 
 
+# how an `eps_moment`'s base value bounds the quantity's: it is the value, the quantity is at most it, at least it
+EXACT, AT_MOST, AT_LEAST = "exact", "at most", "at least"
+
+
+def above_floor(found: tuple) -> bool:
+    """Whether an `eps_moment` proves its quantity above its epsilon at the base build."""
+    return found[1] is not None and found[1] < 1 and found[2] != AT_MOST
+
+
 def declared_base(t: Tensor) -> float | None:
-    """``t``'s value at the base build per unit of the base constants the rules leave open: the fixed multipliers'
-    base values (``base_factor``) carried through the ops' homogeneity degrees (`Primitive.rescaling`); None where a
-    value other than 1 meets a slot whose degree is pinned, tied to another value or stated."""
+    """``t``'s RMS at the base build per unit of the base constants the rules leave open (the data's scale, the init
+    constants): 1 for a graph input, else its producer's `Primitive.base_value` times its fused multiplier's base
+    value (``base_factor``); None: not derived."""
     from . import of
     found: dict[Tensor, float | None] = {}
     pending = [t]
@@ -1427,14 +1441,8 @@ def declared_base(t: Tensor) -> float | None:
         elif missing := [x for x in op.inputs if x not in found]:
             pending += missing
         else:
-            rescaling = of(op).rescaling(op)
-            values = dict(enumerate(found[x] for x in op.inputs)) | ({PARAM: 1.0} if op.param is not None else {})
-            moved = [slot for slot, value in values.items() if value != 1.0]
-            carried = not any(not values[slot] or rescaling.stated.get(slot) for slot in moved) and all(
-                math.isclose(sum(float(k) * math.log(values[slot]) for slot, k in tie.items()), 0.0, abs_tol=1e-12)
-                for tie in rescaling.ties)
-            found[pending.pop()] = abs(op.attrs.get("base_factor", 1.0)) * math.prod(
-                values[slot] ** float(rescaling.degrees.get(slot, 0)) for slot in moved) if carried else None
+            value = of(op).base_value(op, [found[x] for x in op.inputs])
+            found[pending.pop()] = None if value is None else abs(op.attrs.get("base_factor", 1.0)) * value
     return found[t]
 
 
@@ -1688,6 +1696,14 @@ def constant_start(op: Op, shape, scale, ctx):
     RMS."""
     import torch
     return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
+
+
+def unit_start(op: Op) -> bool:
+    """Whether a constant-param op's parameter starts at RMS 1 per unit of its base constant (`constant_start`), as it
+    multiplies: not zero, pretrained, a kept module's ("rescaled") or read through a parameter map."""
+    p = op.param
+    return (not p.zero_init and p.pretrained is None and p.init_law != "rescaled"
+            and "parameter_map" not in op.attrs)
 
 
 def base_std(op: Op, ctx) -> float:

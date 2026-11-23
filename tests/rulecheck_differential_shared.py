@@ -133,14 +133,11 @@ def zero_gain_norm_graph() -> Graph:
 
 
 def floor_bound_graph() -> Graph:
-    """Each norm kind and a normalised stream fed below their eps at the base build (a fixed multiplier of base value
-    1e-8): the rms and l2 norms' and the stream's rules read the floor-bound branch (`Primitive.floor_bound`), the
-    layer norm's (its centred moment not derived) the eps-free one."""
+    """Each norm kind fed below its eps at the base build (a fixed multiplier of base value 1e-8): its rules read the
+    floor-bound branch (`Primitive.floor_bound`)."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=32), g.dim("out")
-    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
-    s = g.stream(h, "s", depth=Mono.of(depth=1))
-    s = g.residual(s, g.norm(g.linear(s, n, "W"), "b", gain=False), "res", scale=Mono(), normalized="step")
+    s = h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
     for kind, gain in (("rms", True), ("l2", False), ("layer", True)):
         s = g.add(s, g.norm(h, f"{kind}_norm", kind=kind, gain=gain), f"with_{kind}")
     g.loss(g.linear(s, d_out, "W_out"))

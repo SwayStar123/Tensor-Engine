@@ -9,7 +9,7 @@ from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pic
 from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
                    Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along,
                    passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
-                   weight_gradient)
+                   unit_start, weight_gradient)
 
 
 def aligned(op, w):
@@ -75,6 +75,9 @@ class Gain(Primitive):
 
     def parameter_multiplied_inputs(self, op):
         return (0,)
+
+    def base_value(self, op, bases):
+        return bases[0] if unit_start(op) else None
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

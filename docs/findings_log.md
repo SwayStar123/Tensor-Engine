@@ -15,7 +15,12 @@ attained (output side; gradient side), at init and in training. The output side 
 keeps m >= c E m (`measurable.Rows`: fresh rows, a fresh sliced write onto a carried row). No release field became
 premise-free: the fixed-group Q/K and delta-rule output norms, the gradient side and training stay stated, and
 `verification.statuses` is an all-fields union. Carrying min(1, m / eps) as the asymptotic rule was rejected: at
-eps = 1e-12 its branch holds only past ~1e12x the base size.
+eps = 1e-12 its branch holds only past ~1e12x the base size. The base moment is derived only through ops whose rule
+gives their output's base value (`Primitive.base_value`: fixed multipliers, fresh weights, unit gains, norms), else the
+eps-free branch is read with an unknown end; an upper bound at or below eps proves floor-bound (a centred statistic).
+A floor-bound norm pins its input (rho ~ 1: no `SCALE`), and its crossover sits on every row resting on the divisor,
+gradient and parameter rows included. A normalised residual has no floor-bound branch: one such block multiplies
+the stream by eps^-1/2.
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

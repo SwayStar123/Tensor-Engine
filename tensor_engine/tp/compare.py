@@ -546,10 +546,11 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
 
 
 def _past_crossovers(rows: list[Row], derivation, held: set[str]) -> list[Row]:
-    """Forward and change rows "real" whose exponent the derivation records as holding only below a crossover along
-    width (`Derivation.crossovers`, `Crossover.holds`) become "crossover": the limit reads past it, where the derivation
-    claims nothing (no gradient or update row: none is recorded, so a fault there stays real). A norm eps the run held
-    at its moment's scale (``held``, `LimitModel.eps_moments`) is no such crossover: its rows are judged."""
+    """Rows "real" whose exponent the derivation records as holding only below a crossover along width
+    (`Derivation.crossovers`, `Crossover.holds`) become "crossover": the limit reads past it, where the derivation
+    claims nothing (a gradient row records a floored divisor's only, an update row none, so a fault there stays real).
+    A norm eps the run held at its moment's scale (``held``, `LimitModel.eps_moments`) is no such crossover: its rows
+    are judged."""
     for r in rows:
         found = [c for c in derivation.crossovers.get((r.quantity.rstrip("*"), r.name), ())
                  if c.holds == "below" and c.axis == "width"

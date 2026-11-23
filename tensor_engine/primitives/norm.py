@@ -23,10 +23,12 @@ from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains,
-                   PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError,
+from .base import (ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation,
+                   Dependence, OwnGains, PositionMap, GatedStatistic, Primitive, per_entry_support, Sums,
+                   UnsupportedFirstStepError,
                    backward_sum, constant_start, floor_ratio, floor_read, gradient_formed, mapped_parameter, passes,
-                   refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   refuse_unknown_gain, rescaled, unit_start, unknown_value, weight_gradient, param_axes, same_axes,
+                   suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -295,8 +297,8 @@ class Norm(Primitive):
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where
         # `exactly_scale_free`: under a floor `SCALE` is the reading `rescaling` states (`onset.invariances` and
-        # `liveness` carry it; the sweep's ``exact`` drops it); a statistic over batch or positions (BatchNorm,
-        # GroupNorm) sees a different factor per position
+        # `liveness` carry it; the sweep's ``exact`` drops it), none on the floor-bound branch; a statistic over batch
+        # or positions (BatchNorm, GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
         position_wise = not couples_slots(op)
@@ -308,7 +310,7 @@ class Norm(Primitive):
             centred = {POSITION}
         else:
             centred = set()
-        scale = {SCALE} if position_wise else set()
+        scale = {SCALE} if position_wise and not self.floor_bound(op) else set()
         # centring one entry leaves 0 whatever it is
         single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
@@ -326,7 +328,10 @@ class Norm(Primitive):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 
     def rescaling(self, op):
-        # degree 0 in x (`exactly_scale_free`, else while its floor is negligible); its gain scales it
+        # its gain scales it; degree 0 in x (`exactly_scale_free`, else while its floor is negligible). On the
+        # floor-bound branch x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0, which no rule reads
+        if self.floor_bound(op):
+            return rescaled(op, {PARAM: 1})
         return rescaled(op, {0: 0, PARAM: 1},
                         stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
 
@@ -417,7 +422,9 @@ class Norm(Primitive):
         over = op.attrs["over"]
         unit = (op.attrs.get("norm_kind", "rms") == "l2" and op.param is None and over.groups == 1
                 and over.axes is None and op.attrs.get("constant_gain", 1.0) == 1.0)
-        return (over.extents, self.rescaling(op).stated.get(0, ())) if unit else None
+        if not unit or self.floor_bound(op):        # at its floor the output is x / eps, below unit
+            return None
+        return over.extents, self.rescaling(op).stated.get(0, ())
 
     def renormalises_output(self, op):
         constant = op.param is None or (not op.param.zero_init and unknown_value(op) is None)
@@ -444,16 +451,26 @@ class Norm(Primitive):
         # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
         if not self.floored(op):
             return None
-        moment, over = ins[0] * 2, op.attrs["over"]       # the second moment; an L2 norm sums it over its dims
-        l2 = op.attrs.get("norm_kind", "rms") == "l2"
-        sizes = [e.base_size if isinstance(e, Dim) else None for e in over.extents] if l2 else []
-        if l2:
-            moment += over.size
-        known = None not in sizes
-        entries = math.prod(sizes) / over.groups if l2 and known else 1
-        # a centred statistic is at most the input's: its base value is not the input's
-        exact = known and bases[0] is not None and op.attrs.get("norm_kind", "rms") != "layer"
-        return moment, floor_ratio(_against(op, _eps(op)) / entries, bases[0]), exact
+        kind, entries = op.attrs.get("norm_kind", "rms"), _summed_entries(op)
+        moment = ins[0] * 2 + (op.attrs["over"].size if kind == "l2" else ONE)      # an L2 norm sums it over its dims
+        # a centred statistic is at most the input's; a sum over undeclared sizes at least one entry's
+        side = AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT
+        return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), bases[0]), side
+
+    def base_value(self, op, bases):
+        """c (m / D^2)^1/2 at the input's base value, an l2 norm's over its root entry count: c a gain starting at 1
+        (`unit_start`) times the constant one. A centred statistic's value is not derived."""
+        entries = _summed_entries(op)
+        if entries is None or op.attrs.get("norm_kind", "rms") == "layer" or not (op.param is None or unit_start(op)):
+            return None
+        gain = abs(op.attrs.get("constant_gain", 1.0)) / math.sqrt(entries)
+        if not self.floored(op):
+            return gain
+        ratio = floor_ratio(_against(op, _eps(op)) / entries, bases[0])
+        if ratio is None:
+            return None
+        passed = min(1.0, 1 / ratio) if op.attrs.get("clamp") else 1 / (1 + ratio)
+        return gain * math.sqrt(passed)
 
     def eps_statistic(self, op, xs, w, ctx):
         import torch
@@ -794,6 +811,15 @@ def _statistic(op, a, coef, centred=None):
 def _order(op, x, power):
     """The true statistic's order in r: r^(2 lead + l2's growing power) times the leading coefficients' (`_statistic`)."""
     return 2 * x.lead + (power if op.attrs.get("norm_kind", "rms") == "l2" else 0)
+
+
+def _summed_entries(op) -> float | None:
+    """The entries an l2 norm's statistic sums at the base build (None: a size not declared); 1 for a mean square."""
+    if op.attrs.get("norm_kind", "rms") != "l2":
+        return 1
+    over = op.attrs["over"]
+    sizes = [e.base_size if isinstance(e, Dim) else None for e in over.extents]
+    return None if None in sizes else math.prod(sizes) / over.groups
 
 
 def _against(op, eps) -> float:
