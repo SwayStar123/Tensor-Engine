@@ -469,7 +469,8 @@ class Node:
         self.split = pull.split
 
     def zeros(self, dtype) -> torch.Tensor:
-        return torch.zeros(self.shape, dtype=dtype)
+        """A zero of its shape that holds no storage (zero strides): a probe of a map's shape or linear part."""
+        return torch.zeros((), dtype=dtype).expand(self.shape)
 
     def __repr__(self) -> str:
         return f"Node({self.name}: {self.value})"

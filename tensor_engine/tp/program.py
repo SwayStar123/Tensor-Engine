@@ -63,6 +63,7 @@ from ..parameterization import rule_for
 from ..physical_layout import expanded
 from ..primitives import of
 from ..primitives.base import weight_std
+from ..primitives.linear import executes_plain_linear
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
@@ -74,7 +75,7 @@ from .series import (MAX_PARTS, UNDETERMINED, WINDOW, Families, Origin, Saturate
                      par_generic, par_merge, par_mul, smooth as series_smooth, sum_origin)
 from .slices import Slices
 from .spaces import split
-from .tape import Exact, Layout, Node, Tape, Unknown, regroup
+from .tape import Exact, Layout, Node, Tape, Unknown, exact, regroup
 from .updates import Hyper, take_unreached
 
 SATURATED = ("a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so "
@@ -343,6 +344,25 @@ def _kept(method):
     return run
 
 
+class LookupInput(Node):
+    """A one-hot graph input held as its ``ids`` (batch, positions) over ``size`` classes: a plain linear lookup gathers
+    its rows (`LimitModel.lookup`); its value, the one-hot array, is built on each read."""
+    __slots__ = ("ids", "size", "dtype")
+
+    def __init__(self, ids: torch.Tensor, size: int, dtype, axes: tuple, name: str):
+        self.ids, self.size, self.dtype = ids, size, dtype
+        super().__init__(Series(), axes, (*ids.shape, size), name)
+        self.set_noise(exact)
+
+    @property
+    def value(self) -> Series:
+        return Series.of(F.one_hot(self.ids, self.size).to(self.dtype))
+
+    @value.setter
+    def value(self, _) -> None:
+        """Its value is its ids' (`Node.__init__` sets one)."""
+
+
 class LimitModel:
     """An engine graph trained in the infinite-width limit (see module docstring).
 
@@ -585,6 +605,11 @@ class LimitModel:
                 raise LimitRefusal(f"input {t.name!r} has a width-growing dim")
             if t.name in given:
                 x = given[t.name]
+            elif self._gathered(t):
+                axes, size = self.act_axes(t), self.layout.base[t.dims[0].name]
+                values[(t.name, 0)] = LookupInput(tokens, size, self.dtype, axes, t.name)
+                self._runtime_shapes[t.name] = (*tokens.shape, size)
+                continue
             else:
                 build = ops.ENCODINGS[t.encoding].build
                 if build is None:
@@ -596,7 +621,8 @@ class LimitModel:
             if len(axes) != x.ndim:
                 raise ValueError(f"input {t.name!r}: TP physical rank {x.ndim} does not match axes {axes}")
             values[(t.name, 0)] = Node.leaf(Series.of(x), axes, tuple(x.shape), t.name)
-        self._batch, self._same_batch = {k: v.value.coef(0) for k, v in values.items()}, None
+        self._batch = {k: v.ids if isinstance(v, LookupInput) else v.value.coef(0) for k, v in values.items()}
+        self._same_batch = None
         if step == 0:
             self.init_batch = self._batch
         done = set()
@@ -715,10 +741,11 @@ class LimitModel:
         if self.layout._names(value.axes) - self.layout._names(axes):
             raise LimitRefusal(f"parameter_map_coordinate_provenance: {op.param.name!r} drops growing storage "
                                "axes without a certificate distinguishing selection from summation")
-        fn = parameter_map.apply
+        fn, name = parameter_map.apply, f"{key}.map"      # `compare._floor` reads the parameter off the key
+        if not parameter_map.value_changing:        # a layout map (a view, reshape or index read): fixed and linear
+            return self.tape.linear_map(value, fn, axes, name)
         degree, odd = symmetry(fn, value.shape, self.dtype)
-        return self.tape.smooth(fn, [value], [degree], axes, odd=odd,
-                                name=f"{key}.map")     # `compare._floor` reads the parameter off the key
+        return self.tape.smooth(fn, [value], [degree], axes, odd=odd, name=name)
 
     @staticmethod
     def _mapped_axes(op: Op, stored: tuple) -> tuple:
@@ -735,6 +762,21 @@ class LimitModel:
         if op not in self.in_block or op.param.name in self.graph.depth_tied:
             layer = 0
         return f"{op.param.name}__{layer}"
+
+    def _gathered(self, t: Tensor) -> bool:
+        """Whether input ``t`` is held as its ids (`LookupInput`): built from token ids, and read only by plain linear
+        lookups, which gather its rows (`lookup`)."""
+        return ops.ENCODINGS[t.encoding].from_ids and all(
+            executes_plain_linear(op) for op in self.graph.ops if t in op.inputs)
+
+    def lookup(self, op: Op, w: Node, x: "LookupInput", transpose: bool, axes: tuple, name: str) -> Node:
+        """W x of a one-hot input held as its ids: a fixed linear map of W, its rows gathered (`torch_ops.lookup`)."""
+        n_out = len(op.param.out_dims)
+        return self.tape.linear_map(w, lambda ww: ops.lookup(x.ids, ww, n_out, transpose=transpose), axes, name)
+
+    @staticmethod
+    def is_lookup(x: Node) -> bool:
+        return isinstance(x, LookupInput)
 
     @staticmethod
     def is_grown(w) -> bool:

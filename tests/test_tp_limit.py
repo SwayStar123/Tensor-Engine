@@ -26,7 +26,7 @@ from tensor_engine.tp.limits import ORTHOGONAL
 from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
-from tensor_engine.tp.program import LimitModel, LogitsGrow
+from tensor_engine.tp.program import LimitModel, LogitsGrow, LookupInput
 from tensor_engine.tp.series import Scalar, Series
 from tensor_engine.tp.series import WINDOW
 from tensor_engine.tp.tape import Node
@@ -64,6 +64,48 @@ def test_each_init_is_drawn_once_and_is_random_exactly_where_another_seed_change
     assert {drawn for _, drawn, _ in calls} == {True, False}
     assert all(drawn == differs for _, drawn, differs in calls), calls
     assert all((f"{name}__0" in model.layout.sources) == drawn for name, drawn, _ in calls)
+
+
+@pytest.mark.parametrize("transpose", [False, True])
+def test_a_lookup_gathers_the_one_hot_products_rows(transpose):
+    """`torch_ops.lookup` is `torch_ops.linear` of the one-hot ids, bit for bit (each row sums one product); its weight
+    gradient equals the one-hot product's up to summation order."""
+    ids = torch.randint(0, 7, (3, 5), generator=torch.Generator().manual_seed(0))
+    w = torch.randn((7, 2, 3) if transpose else (2, 3, 7), dtype=torch.float64, requires_grad=True)
+    one_hot = torch.nn.functional.one_hot(ids, 7).double()
+    dense = torch_ops.linear(one_hot, w, 1 if transpose else 2, 2 if transpose else 1, 0.5, transpose=transpose)
+    gathered = torch_ops.lookup(ids, w, 1 if transpose else 2, 0.5, transpose=transpose)
+    assert torch.equal(gathered, dense)
+    g = torch.randn(dense.shape, dtype=torch.float64)
+    torch.testing.assert_close(torch.autograd.grad(gathered, w, g)[0], torch.autograd.grad(dense, w, g)[0],
+                               rtol=1e-14, atol=0)
+
+
+def test_the_limit_holds_a_lookup_input_as_ids_and_runs_as_on_its_one_hot(monkeypatch):
+    """A one-hot input read only by linear lookups is held as its ids (`LookupInput`, no vocabulary-wide array): every
+    value and tensor gradient equals the run on its dense one-hot bit for bit, each update to summation order. The
+    dense run alone records the input's own gradient (data: never compared)."""
+    g = deep_transformer()
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    tokens, targets = (torch.randint(0, 16, (2, 6), generator=torch.Generator().manual_seed(s)) for s in (0, 1))
+
+    def run():
+        model = LimitModel(g, d, parameterize(d, ADAM), ADAM, TF_BASE, {"stream": 1}, virtual=8)
+        return model, model.train(tokens, targets, 2)
+    gathered_model, gathered = run()
+    assert isinstance(gathered_model.values[("tokens", 0)], LookupInput)
+    monkeypatch.setattr(LimitModel, "_gathered", lambda self, t: False)
+    dense_model, dense = run()
+    assert not isinstance(dense_model.values[("tokens", 0)], LookupInput)
+    for a, b, dense_only in [*((a, b, set()) for a, b in zip(gathered.values, dense.values)),
+                             *((a, b, {("tokens", 0)}) for a, b in zip(gathered.grads, dense.grads))]:
+        assert a.keys() == b.keys() - dense_only
+        for key, series in a.items():
+            assert series.terms.keys() == b[key].terms.keys(), key
+            assert all(torch.equal(t.coef, b[key].terms[e].coef) for e, t in series.terms.items()), key
+    for a, b in zip(gathered.updates, dense.updates):
+        assert a.keys() == b.keys()
+        assert all(a[k][0] == b[k][0] and a[k][1] == pytest.approx(b[k][1], rel=1e-12) for k in a)
 
 
 def test_fast_zero_tangents_keeps_values_shapes_and_the_reference_kernel():

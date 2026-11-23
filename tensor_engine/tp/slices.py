@@ -27,8 +27,12 @@ class Slices:
 
     @functools.cached_property
     def peaks(self) -> torch.Tensor:
-        """Each slice's largest |entry| (`_peak`)."""
-        return self.per_slice(self.value.abs(), "amax")
+        """Each slice's largest |entry| (`_peak`): max(max x, -min x) along the dims ``index`` broadcasts first (no
+        full-size |x|)."""
+        x = self.value
+        spread = tuple(k for k, n in enumerate(self.index.shape) if n == 1 and x.shape[k] > 1)
+        x = torch.maximum(x.amax(spread, keepdim=True), -x.amin(spread, keepdim=True)) if spread else x.abs()
+        return self.per_slice(x, "amax")
 
     @functools.cached_property
     def live(self) -> torch.Tensor:
@@ -67,8 +71,8 @@ def _coordinates(dims: tuple, shape: tuple) -> torch.Tensor:
 
 class SliceView(torch.Tensor):
     """The entries of the slices ``ids`` of a `Slices` (zero elsewhere), never stored: ``any``, ``detach``, an integer
-    ``sum`` and a zero-preserving pointwise map of views of aligned slices (`_pointwise`) read the slices' structure;
-    every other op runs on `dense`."""
+    ``sum``, a permutation of dims (`_permuted`) and a zero-preserving pointwise map of views of aligned slices
+    (`_pointwise`) read the slices' structure; every other op runs on `dense`."""
 
     @staticmethod
     def __new__(cls, slices: Slices, ids: tuple):
@@ -100,11 +104,29 @@ class SliceView(torch.Tensor):
             return args[0].slices.live[list(args[0].ids)].any()
         if func is torch.ops.aten.sum.default and not (args[0].dtype.is_floating_point or args[0].dtype.is_complex):
             return args[0].slices.totals[list(args[0].ids)].sum()
+        if func in PERMUTES:
+            return _permuted(func, args[0], args[1:])
         if torch.Tag.pointwise in func.tags:
             out = _pointwise(func, args, kwargs or {})
             if out is not None:
                 return out
         return func(*tree_map(dense, args), **tree_map(dense, kwargs or {}))
+
+
+PERMUTES = (torch.ops.aten.t.default, torch.ops.aten.transpose.int, torch.ops.aten.permute.default)
+
+
+def _permuted(func, view: SliceView, dims: tuple) -> SliceView:
+    """A permutation of a view's dims (`PERMUTES`): the view of its slices with value and index permuted alike (a full
+    rank index; a 0-dim one broadcasts as it is), one per permutation and slices (`Slices.derived`)."""
+    slices = view.slices
+    key = (func, tuple(tuple(d) if isinstance(d, list) else d for d in dims))     # permute's dims come as a list
+    if key not in slices.derived:
+        index = slices.index if slices.index.ndim == 0 else func(slices.index, *dims)
+        permuted = Slices(func(slices.value, *dims), index, slices.count, slices.dims)
+        permuted.__dict__.update({k: v for k, v in slices.__dict__.items() if k in ("peaks", "live", "totals")})
+        slices.derived[key] = (permuted, [slices])
+    return SliceView(slices.derived[key][0], view.ids)
 
 
 def _pointwise(func, args, kwargs) -> SliceView | None:
