@@ -2065,3 +2065,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
 - **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
+- **Release-check checker (2026-11-23).** Gradients measured at init read the init scale (`gradient_scale` argument
+  removed); a stacked parameter's gradient averages the blocks `onset.null_blocks` reads live, each null block checked a
+  rounding residue; rows pooling a changing block count are fitted pooled (`validate.fit_pooled`). Release conformance
+  misses: V4.1 242 -> 99, KDA 24 -> 15.

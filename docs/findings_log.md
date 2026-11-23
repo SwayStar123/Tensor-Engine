@@ -10,7 +10,7 @@ Three checker defects behind DeepSeek-V4.1's and KDA's release misses (`results/
 - **Reading.** `conformance` (first step) and `module_conformance` measure gradients at init and compared them with the
   training reading by default. They now read the init scale always (no `gradient_scale` argument; a later step's read
   the derivation's own). Closed: feature_reduce's two listed deviations (-1.44, -0.67 against the init reading's -1.5,
-  -0.5), KDA's 9 gate rows, 143 of V4.1's 242. Exposed: pool's readout along compression, -0.08 against the init
+  -0.5), KDA's 9 gate rows, 145 of V4.1's 242 (2 more newly underpowered: 99 left). Exposed: pool's readout along compression, -0.08 against the init
   reading's -0.50 (the training reading's 0), listed.
 - **Null blocks.** A stacked parameter's gradient is averaged over the blocks `onset.null_blocks` reads live; a block
   it reads null must be a rounding residue (its share of the live blocks' RMS in float64 below 2^-10 of float32's, first

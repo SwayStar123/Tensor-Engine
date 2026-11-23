@@ -54,8 +54,9 @@ _RELEASE_TODO = "todo R4 'Release readiness': diagnose the release models' misse
 _SIGN_STEP = ("undiagnosed: every hidden matrix's first step moves its own output below the engine's Theta(1) "
               "(widths 32-512, 128 tokens), further at more tokens (-0.38 at 1024); as `_TIED_CAUSE`, a sign step's "
               "alignment c (n^-1/2 + d^-1/2) over n tokens and fan d crosses over at d ~ n, unplaced by the derivation")
-_KDA_GATE = ("undiagnosed: KDA's low-rank decay gate (f_down to a fixed rank, f_up back): f_down's gradient and value "
-             "fall like width^-1/2 below the engine, f_up's value 1/2 below it, the gate's changes -0.3 to -0.5")
+_KDA_GATE = ("KDA's low-rank decay gate (f_down to a fixed rank, f_up back): the gate's changes fall -0.3 to -0.5 "
+             "below the engine; f_down's own step is the sign-step crossover, f_up's and the upstream part fall like "
+             "width^-1/2 at step 1 (results/pro_answers/verify/release_misses_diagnosis.md section 4), not emitted")
 _V41_SINKHORN = ("the engine's init reading of the Sinkhorn output's gradient is flat along depth; at init it is "
                  "L^-1/2 (the later blocks' writes add as independent terms: "
                  "results/pro_answers/verify/v41_rows/sinkhorn.md); the decoder's rows are gated two-sided, the "
@@ -125,15 +126,6 @@ _RELEASE = (
         ("width", "delta", "blocks.3.mlp.w3.weight -> blocks.3.mlp.w3.weight"): "slope -0.29 se 0.001 against +0.00",
     }),
     ("llama kda", "release conformance", _KDA_GATE, _RELEASE_TODO, {
-        ("width", "grad", "blocks.0.mixer.f_down.weight"): "slope -0.54 se 0.012 against +0.00",
-        ("width", "grad", "blocks.1.mixer.f_down.weight"): "slope -0.51 se 0.010 against +0.00",
-        ("width", "grad", "blocks.2.mixer.f_down.weight"): "slope -0.52 se 0.012 against +0.00",
-        ("width", "param", "blocks.0.mixer.f_down.weight"): "slope -0.54 se 0.012 against +0.00",
-        ("width", "param", "blocks.0.mixer.f_up.weight"): "slope -1.55 se 0.013 against -1.00",
-        ("width", "param", "blocks.1.mixer.f_down.weight"): "slope -0.52 se 0.010 against +0.00",
-        ("width", "param", "blocks.1.mixer.f_up.weight"): "slope -1.52 se 0.010 against -1.00",
-        ("width", "param", "blocks.2.mixer.f_down.weight"): "slope -0.52 se 0.012 against +0.00",
-        ("width", "param", "blocks.2.mixer.f_up.weight"): "slope -1.52 se 0.012 against -1.00",
         ("width", "delta", "blocks.0.mixer.f_up.weight"): "slope -0.32 se 0.003 against +0.00",
         ("width", "delta", "blocks.0.mixer.decay_bias"): "slope -0.29 se 0.003 against +0.00",
         ("width", "delta", "bounded_decay"): "slope -0.34 se 0.004 against +0.00",
