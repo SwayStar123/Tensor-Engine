@@ -2197,6 +2197,8 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
             with gm.graph.inserting_before(node):
                 norm = gm.graph.call_function(
                     F.rms_norm, (x, tuple(record[x.name].shape[-count:]), None, eps))
+            # where it was written: the module it is in (its stack's block)
+            norm.meta = {key: value for key, value in node.meta.items() if key not in ("val", "example_value")}
             node.replace_all_uses_with(norm)
             for dead in (node, scale, *read):
                 if not dead.users:
@@ -2678,36 +2680,50 @@ def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str,
 
 def stream_inputs(nodes, block_of: Callable) -> dict:
     """Per stack block (``block_of``: a node's block key, None outside every stack), the node whose value enters it as
-    the residual stream: the operand of the block's first stream update computed outside the block (a residual add, or
-    a call of a traced function whose primitive updates a stream, its stream being its first argument). A block with
-    none maps its stream first (``z = norm(x); z + f(z)``): the one outside value the skip of its first add of a skip
-    and a branch computed from it is computed from."""
-    leaves, found, mapped = _leaf_functions(), {}, {}
+    the residual stream (`carried_chains`)."""
+    return {key: chain[0] for key, chain in carried_chains(nodes, block_of).items()}
+
+
+def carried_chains(nodes, block_of: Callable) -> dict:
+    """Per stack block whose carried outgoing values (those read outside it that `_carried` finds a chain for) each lie
+    on the way to the last: the outside value they are carried from, the node entering the block as its residual
+    stream, then the block's nodes from the last one back to it. The stream's updates are the adds among them: an add
+    of the stream inside a branch (``x + f(x + cond)``) is not one. What else is read of the block is
+    `_Builder.refuse_other_feedback`'s."""
+    leaves, chains = _leaf_functions(), {}
     for n in nodes:
         key = block_of(n)
-        if key is None or key in found:
-            continue
+        if key is not None and any(block_of(user) != key for user in n.users):
+            chains.setdefault(key, []).append(_carried(n, key, block_of, leaves))
+    chains = {key: [chain for chain in found if chain is not None] for key, found in chains.items()}
+    longest = {key: max(found, key=len) for key, found in chains.items() if found}
+    return {key: chain for key, chain in longest.items() if all(set(other) <= set(chain) for other in chains[key])}
+
+
+def _carried(n, key, block_of: Callable, leaves: Mapping) -> list | None:
+    """The node outside block ``key`` that ``n`` is carried from inside it, then the nodes from ``n`` back to it:
+    through the skip of an add (the operand its other one is computed from, or the one from outside the block where
+    neither is; a subtraction's minuend), the stream of a stream-update call and the one value input of any other
+    node. None: no such chain (an add of two outside values, a node of several inputs) or one without an update (a
+    block that is no residual)."""
+    chain, updated = [], False
+    while block_of(n) == key:
+        chain.append(n)
+        operands = [a for a in n.args[:2] if isinstance(a, fx.Node)]
+        update = n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update"
         if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
-            operands = [a for a in n.args[:2] if isinstance(a, fx.Node)]
-            outside = [a for a in operands if block_of(a) != key]
-            if len(outside) == 1:
-                found[key] = outside[0]
-            elif not outside and key not in mapped:
-                entering = [_entering(skip, key, block_of) for skip in operands
-                            if any(skip in _ancestors([branch]) for branch in operands if branch is not skip)]
-                if len(entering) == 1 and len(entering[0]) == 1:
-                    (mapped[key],) = entering[0]
-        elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
-            stream = n.args[0] if n.args else None
-            if isinstance(stream, fx.Node) and block_of(stream) != key:
-                found[key] = stream
-    return {**mapped, **found}
-
-
-def _entering(n, key, block_of: Callable) -> set:
-    """The nodes outside block ``key`` whose values ``n`` is computed from inside it."""
-    inside = _ancestors([n], lambda m: block_of(m) == key, _value_inputs)
-    return {m for i in inside for m in _value_inputs(i) if block_of(m) != key}
+            skips = [a for a in operands[:1 if op_key(n) in SUBTRACTIONS else 2]
+                     if any(a in _ancestors([b]) for b in operands if b is not a)]
+            skips = skips or [a for a in operands if block_of(a) != key]
+        elif update:
+            skips = operands[:1]
+        else:
+            skips = [m for m in _value_inputs(n) if not size_read(m)]       # (not a shape it is laid out by)
+        if len(skips) != 1:
+            return None
+        updated = updated or update or op_key(n) in ("add", "iadd", *SUBTRACTIONS)
+        (n,) = skips
+    return [n, *chain] if updated else None
 
 
 def _own_tensors(module: nn.Module) -> frozenset[str]:
@@ -2990,6 +3006,8 @@ class _Builder:
         self.stream_input: dict[str, str] = {}     # stack container -> name of the node that enters it
         self.streams: dict[str, Value] = {}        # stack container -> its stream value
         self._ancestors: dict = {}                 # `ancestors`
+        self.handed_on: list[tuple] = []           # `note_feedback`
+        self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
         self.current_stack: str | None = None
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
@@ -3288,8 +3306,10 @@ class _Builder:
                      if (member := stack_member(self.traced.stack_outside, path)) is not None), None)
 
     def find_stream_inputs(self, nodes) -> None:
-        """For each stack, the name of the node whose value enters it as the residual stream (`stream_inputs`)."""
-        self.stream_input = {prefix: n.name for prefix, n in stream_inputs(nodes, self.stack_of).items()}
+        """For each stack, the name of the node whose value enters it as the residual stream, and its carried chain."""
+        chains = carried_chains(nodes, self.stack_of)
+        self.stream_input = {prefix: chain[0].name for prefix, chain in chains.items()}
+        self.carried = {prefix: {n.name for n in chain} for prefix, chain in chains.items()}
         missing = set(self.stacks) - set(self.stream_input)
         if missing:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
@@ -3326,23 +3346,31 @@ class _Builder:
                 self.traced.tensor_nodes[mapped.name] = m.name
                 self.record_layout(self.values[m.name])
 
-    def refuse_other_feedback(self, n) -> None:
-        """A value ``n`` reads from a stack it is outside of, computed from the stack's stream with its features, is
-        what the block hands the next one: the stream itself, or the stack is not the traced block applied to its own
-        output (the graph feeds back the stream's last update)."""
+    def note_feedback(self, n) -> None:
+        """Record what ``n`` reads from a stack it is outside of with the stack's stream's features and computed from
+        it: what the block hands on (`refuse_other_feedback`, once the block's last update is known)."""
         for m in _value_inputs(n):
             prefix = self.stack_of(m)
             x = self.values.get(m.name)
             if prefix not in self.streams or prefix == self.current_stack or not isinstance(x, Value) \
-                    or x.tensor is None or x.kind != "float" or self.is_stream(x, prefix):
+                    or x.tensor is None or x.kind != "float":
                 continue
+            start = self.streams[prefix].tensor
+            if x.tensor.dims == start.dims and depends_on(x.tensor, start):
+                self.handed_on.append((prefix, n.name, m.name, x.tensor))
+
+    def refuse_other_feedback(self) -> None:
+        """A block hands the next one what is read of it outside its stack: the graph's repeated block feeds back the
+        stream after its last update (`roles.Block.output`), so anything else read there (an earlier state of the
+        stream, a map out of its coordinates, a value beside it) is not the traced block applied to its own output."""
+        for prefix, reader, read, tensor in self.handed_on:
             head = self.stream_head(prefix)
-            if x.tensor.dims == head.dims and depends_on(x.tensor, head):
+            if tensor is not head:
                 raise FrontendError(
-                    f"stack {prefix!r}: {n.name} reads {m.name}, computed from the stack's stream {head.name} with its "
-                    "features but not the stream (a map out of its coordinates, or one beside which the block reads "
-                    "the stream again). If the block returns it, the stack is not a residual stream; a read beside "
-                    "the stream (an auxiliary head on a block's branch) cannot be told from it in one traced block")
+                    f"stack {prefix!r}: {reader} reads {read} ({tensor.name}), computed from the stack's stream with "
+                    f"its features, where the block's last stream update is {head.name}. If the block returns it, the "
+                    "stack is not that block repeated; a read beside the stream (an auxiliary head on a branch, an "
+                    "earlier state) cannot be told from it in one traced block")
 
     def ancestors(self, n) -> set:
         if n not in self._ancestors:
@@ -3365,8 +3393,11 @@ class _Builder:
         head = self.stream_head(prefix)
         if x.tensor.dims != head.dims or maps_stream(self.g, x.tensor, head) is None:
             return None
-        source = self.groups[self.traced.tensor_nodes.get(head.name, self.stream_input[prefix])][0]
-        reads = [user for user in source.users if source in _value_inputs(user)]      # (not its shape's)
+        entered = head is self.streams[prefix].tensor         # the head and its copies (a cast)
+        held = [self.groups[name][0] for name, v in self.values.items() if name in self.groups
+                and (isinstance(v, Value) and v.tensor is head or entered and name == self.stream_input[prefix])]
+        reads = [user for source in held for user in source.users
+                 if user not in held and source in _value_inputs(user)]        # (not its shape's)
         return x if all(user in self.ancestors(m) for user in reads) else None
 
     def _updated(self, start: Tensor) -> bool:
@@ -3480,7 +3511,7 @@ class _Builder:
             self.groups[n1.name] = group
             first_op = len(self.g.ops)
             self.continue_streams(n1)       # first: a stack may start at another's mapped stream
-            self.refuse_other_feedback(n1)
+            self.note_feedback(n1)
             if self.current_stack is not None:
                 self.start_stream(self.current_stack, n1)
             value = self.visit(n1)
@@ -3503,6 +3534,7 @@ class _Builder:
             if name not in observed:       # a reason recorded where it was lowered stands
                 self.hide(name, f"internal to the lowering of {node}", tuple(
                     q for q in ("forward", "grad", "delta") if (q, name) not in self.traced.unobservable))
+        self.refuse_other_feedback()
         self.hide_shared_layout_grads()
         uses = {name: [op for op in self.g.ops if op.param is param]
                 for name, param in self.g.params.items()}
@@ -5626,7 +5658,7 @@ class _Builder:
                 return self.add_param(n, x, c, n.args[k])
         self.refuse_ids_as_data(n, a, b)
         prefix = self.current_stack
-        if prefix is not None:
+        if prefix is not None and n.name in self.carried[prefix]:
             for skip, branch in ((a, b), (b, a)):
                 if self.is_stream(skip, prefix) and not self.is_stream(branch, prefix):
                     return replace(skip, tensor=self.g.residual(skip.tensor, branch.tensor, n.name, scale=ONE))

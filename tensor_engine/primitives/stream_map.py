@@ -28,18 +28,20 @@ TRANSPORT = Stated(
     "stream map transport",
     "along a mapped stream x_k+1 = T_k(x_k + c f_k(x_k)) the products of the blocks' Jacobians J_T (I + c J_f) are "
     "bounded uniformly in the depth, at init and after the updates: what a stream map's change rule reads (a stream "
-    "change passes once; the maps' own writes add to an upper bound). The map's own factor is derived at init: a "
-    "normaliser at a uniform gain has Jacobian norm 1 / sigma, kills the radial part (a centring one the mean too) "
-    "and pins its output's scale, the gains' and biases' spread over the blocks being the rule's own depth sum; a "
-    "retraction has norm at most 1. "
-    "Stated: the branches' Jacobians stay bounded on average over the blocks through training (c L avg ||J_f|| = "
-    "O(1)), and attainment (a later normaliser erases a write's mean and radial parts)")
+    "change passes once; the maps' own writes add to an upper bound). Derived at init for each admitted composition "
+    "(`roles.maps_stream`): ops that are the identity there and one rectifier are 1-Lipschitz everywhere, so is "
+    "their chain; one normaliser at a uniform gain g > 0 has, where its statistic is at least its eps (the norm's "
+    "own stated eps dominance), ||J_T|| = 1 on its invariant sphere, which attracts (multiplier eps / g^2), so "
+    "||J_T|| <= 1 + O(c) along the stream. Stated: the branches' Jacobians stay "
+    "bounded on average over the blocks through training (c L avg ||J_f|| = O(1)); the trained gains' and biases' "
+    "per-entry steps are at most K lr (derived for sign-like steps), over a fixed number of steps, which bounds "
+    "their cost by e^(K t) at the rule's own lr; and attainment (a later normaliser "
+    "erases a write's radial part)")
 RANGE = Stated(
     "stream map range",
-    "a map with no normaliser of each stream vector at a uniform gain (a rectifier; a gain drawn per entry; a "
-    "statistic pooled over batch or positions) is non-expansive but pins no scale: that the mapped stream stays on "
-    "the map's range, so its scale is not lost over the blocks, is stated")
-
+    "a rectifier on a stream is non-expansive but pins no scale: that the mapped stream keeps its start's scale at a "
+    "typical layer needs the branches bounded relative to the stream (|f(x)| <= K |x|, so L blocks clip at most a "
+    "constant factor of it), which the exponents cannot tell from an additive bound: stated")
 
 class StreamMap(Primitive):
     kind = "stream_map"
@@ -67,16 +69,21 @@ class StreamMap(Primitive):
         from ..roles import maps_stream
         graph._same(stream, value)
         start = graph.stream_of(stream)
-        transport = maps_stream(graph, value, stream)
-        if transport is None:
+        found = maps_stream(graph, value, stream)
+        if found is None:
             raise ValueError(f"{name}: {value.name} is not the stream {stream.name} mapped in its own coordinates by "
-                             "normalisers and retractions (`roles.maps_stream`)")
-        return graph._op(StreamMap.kind, (stream, value), stream.dims, name, stream=start.name, transport=transport,
+                             "one normaliser or one rectifier (`roles.maps_stream`)")
+        return graph._op(StreamMap.kind, (stream, value), stream.dims, name, stream=start.name, map=found,
                          depth=of(start.producer).stream_depth(start.producer))
 
+    def own_stated(self, op, assumptions=None):
+        """`RANGE` for a rectifier, whoever reads the stream: a normaliser pins its scale, the identity keeps it."""
+        from ..roles import RECTIFIER
+        return super().own_stated(op, assumptions) + ((RANGE,) if op.attrs["map"] == RECTIFIER else ())
+
     def upstream_stated(self, op, d, optimizer):
-        from ..roles import STATED
-        return (TRANSPORT,) + ((RANGE,) if op.attrs["transport"] == STATED else ())
+        """`TRANSPORT`, carried by the parameters whose changes pass through the map; the stream itself needs none."""
+        return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
 
     rule_set = rulelang.RuleSet(
         "stream_map",

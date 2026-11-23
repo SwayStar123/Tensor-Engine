@@ -9,29 +9,40 @@ Blind wave 6, class B1 (bert): in `x = LN(x + attn(x)); x = LN(x + ffn(x))` only
 frontend read a residual add only where the skip was the stack's stream itself, so the second add was a plain `add`
 and everything after the first fell outside the repeated block: the graph was L attention blocks, then one FFN.
 - `stream_map` continues a stream at a map of it applied in every block (the norm before or after the add, a
-  rectifier, nGPT's trailing retraction), read as the residual `x + (T(x) - x)`: the map keeps the stream's scale, a
-  stream change passes once, its own parameters' updates are summed over depth.
-- What that rests on (`stream_map.TRANSPORT`, carried by every parameter upstream of a map, not the head): the
-  products of the blocks' Jacobians along the stream stay bounded in depth. Derived at init for the map's own factor
-  (a normaliser at a uniform gain: norm 1 / sigma, radial part killed, scale pinned; a retraction: norm at most 1);
-  stated for the branches' Jacobians through training and for attainment (a later norm erases a write's radial
-  part). A map that is neither is refused (2 h, tanh, a second input, a noise draw).
+  rectifier), read as the residual `x + (T(x) - x)`: the map keeps the stream's scale, a stream change passes once,
+  its own parameters' updates are summed over depth.
+- Transport is derived per composition (`roles.maps_stream`), not per op: ops that are the identity at init and one
+  rectifier are 1-Lipschitz everywhere; one normaliser at a uniform gain g (g² > ε) has ‖J‖ = 1 on its invariant
+  sphere, which attracts. A rectifier with a normaliser has no invariant set (relu∘LN doubles (1, −1, 0, 0): 2^L)
+  and is refused, as are two normalisers, a pooled statistic, 2h, tanh, a second input, a noise draw. Stated
+  (`stream_map.TRANSPORT`, on the trainable parameters behind a map): the branches' Jacobians through training, the
+  trained gains' and biases' per-entry steps over a fixed number of steps, attainment. A rectifier's forward range is
+  a separate premise (`RANGE`), stated whoever trains.
 - Forced, given that and a coherent sum over the blocks: each block's branch-output update and each in-stream gain's
   and bias's step at most L^-1 (lr L^-1). Policy, not forced by the norm (which pins the scale for any branch size):
   the branch's init at L^-1, chosen as for pre-norm by the non-lazy desideratum inside the block. The branch rules are
   the pre-norm block's (HyperP's `thm:depth_scaling_fnorm` part 3 bounds the same exponent, gains and biases left out).
-- Decay: an in-stream gain is held at its init radius, wd L^-1 (`parameterize`; the first version had L). Its radial
-  part has no restoring gradient, so at lr wd constant it falls to the step and every map turns the stream by
-  Theta(1) per step. Executed (AdamW, gains alone, 4-16 blocks): radius flat in depth at L^-1, falling with the step
-  at L. The zero-initialised bias is not scale-invariant and keeps the update's radius (wd L).
+- Decay, engine-wide: "decay the size of the update" is now read where the weight acts. One step's lr·wd is the
+  update's share of what the weight holds at its uses' outputs (`parameterization._update_share`), 1 for a tensor
+  that is not lazy. An in-stream gain steps by the stream's budget, so wd L^0 at lr L^-1 (the blind solver's value;
+  earlier versions had L, then L^-1). The same rule gives the α = ½ block weights lr·wd L^-½: CompleteP's hidden
+  decay, a recorded disagreement until now (`tests/references.py`). Goldens: only wd cells of `deep_alpha_half` and
+  `deep_normalized_alpha_half` move (W_v, W_o, W_up, W_down, and the pre-norm gains in the first), each by L^-½.
+- Validation, not the rule's source (AdamW on the shipped path, gains alone, 3 seeds, 800 steps, 4-16 blocks): the
+  gains' radius against depth has slope +0.02 at wd L^-1, −0.64 at L^0, −1.57 at L. Under the per-step rule a
+  scale-invariant gain's radius drifts with depth over a long run. Whether decay should hold the equilibrium radius
+  instead is an engine-wide question about the objective (it would also undo the α = ½ agreement); open.
 - A map's op may be lazy by its stream's depth, no more and on no other axis (`solve._own_budget`); without that
   the solver shrank the stream to L^-1 to keep the gains' change at their init scale.
-- `trace` refuses a block handing on anything but its stream, and checks a found stack against the deeper build.
-- Measured (`tests/test_stream_map.py`, `tests/test_frontend_postnorm.py`): `GraphModel` over 2-16 blocks and the
+- `trace` reads the stream as what the block's outgoing value is carried from (an add inside a branch, or of a
+  conditioning vector, is not an update), refuses a block handing on anything but its last update, and checks a
+  found stack against the deeper build. nGPT's written-out update traces as that topology (a residual and a map);
+  its depth law is not claimed.
+- Measured (`tests/test_stream_map*.py`, `tests/test_frontend_postnorm.py`): `GraphModel` over 2-16 blocks and the
   module over 2-8 conform. Stepping only the in-stream gains (biases), nothing upstream, the change downstream is
-  flat in depth at lr L^-1 and leaves it by L^+-1 at an lr a depth factor off.
-- Open: the blind solver held the gain's wd at 1 (its one-step criterion; the engine's is the equilibrium's);
-  attainment of the maps' writes is not derived.
+  flat in depth at lr L^-1 and leaves it by L^+-1 at an lr a depth factor off; one step's decay against the update's
+  displacement is flat at the derived wd and off by a depth factor either side.
+- Open: attainment of the maps' writes; the decay objective above.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

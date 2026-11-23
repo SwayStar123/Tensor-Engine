@@ -6,8 +6,7 @@ from torch import nn
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
-from tensor_engine.model_zoo.models import prenorm_mlp_stack
-from tensor_engine.frontend import _Builder, _check_graph, _exact_record, _symbolic_trace, trace
+from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.roles import blocks
 from tensor_engine.validate import module_conformance, off, powered_seeds
 from tests.test_module_conformance import MODULE_SIZES
@@ -143,13 +142,50 @@ class Retracted(nn.Module):
         return self.head(x)
 
 
-def test_a_trailing_retraction_maps_the_stream_and_its_step_gets_the_normalised_residuals_depth_rules():
+def test_a_trailing_retraction_traces_as_a_residual_and_a_map():
+    """The topology only: the interpolation is an ordinary residual with a learned factor in its branch, not the
+    normalised residual's rule (`residual.sum_rule`: its depth memory min(L, c^-2) is not claimed here)."""
     traced = trace(Retracted, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
     assert updates(traced) == ["residual", "stream_map"]
-    step = parameterize(derive_for(traced.graph, ADAM), ADAM)["blocks.0.step"]
-    zoo = prenorm_mlp_stack(stream="normalized")
-    reference = parameterize(derive_for(zoo, ADAM), ADAM)["step"]
-    assert [m.get("depth") for m in (step.init_std, step.lr)] == [m.get("depth") for m in (reference.init_std, reference.lr)]
+    assert not any(op.attrs.get("normalized") for op in traced.graph.ops if op.kind == "residual")
+
+
+class Conditioned(nn.Module):
+    """``z = LN(x); z + f(z + cond)``: the add inside the branch reads the stream and an outside value."""
+    def __init__(self, width=16, depth=1):
+        super().__init__()
+        self.embed, self.cond = nn.Linear(8, width), nn.Linear(8, width)
+        self.blocks = nn.ModuleList(ConditionedBlock(width) for _ in range(depth))
+        self.head = nn.Linear(width, 4)
+
+    def forward(self, x):
+        cond, h = self.cond(x), self.embed(x)
+        for block in self.blocks:
+            h = block(h, cond)
+        return self.head(h)
+
+
+class ConditionedBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.norm, self.f = nn.LayerNorm(width), Branch(width)
+
+    def forward(self, x, cond):
+        z = self.norm(x)
+        return z + self.f(z + cond)
+
+
+def test_the_stream_is_what_the_blocks_output_is_carried_from():
+    """Not the conditioning vector the branch adds to it, which is no update of the stream either: it is read once per
+    block like any branch input, so its rules are the embedding's."""
+    traced = trace(Conditioned, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+    (block,) = blocks(traced.graph).values()
+    assert block.stream.producer.inputs[0].name == "embed.bias"
+    assert updates(traced) == ["stream_map", "residual"]
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    for part in ("weight", "bias"):
+        assert (rules[f"cond.{part}"].init_std, rules[f"cond.{part}"].lr) == (
+            rules[f"embed.{part}"].init_std, rules[f"embed.{part}"].lr)
 
 
 def test_a_pre_norm_block_has_no_map():
@@ -233,23 +269,59 @@ class MixedStream(PostNormBlock):
         return self.mix(super().forward(x))
 
 
-@pytest.mark.parametrize("kwargs", [
-    dict(axes={"width": (16, 32), "depth": (1, 2)}),
-    dict(axes={"width": (16, 32), "depth": (1, 2)}, check=False),
-    dict(axes={"width": (16, 32)}, stacks={"blocks": "depth"}),         # declared: no deeper build
-])
-def test_a_block_handing_on_something_other_than_its_stream_is_refused(kwargs):
-    """Refused from the traced block alone, whatever is executed."""
-    with pytest.raises(FrontendError, match="computed from the stack's stream .* but not the stream"):
+DECLARED = [dict(axes={"width": (16, 32)}, stacks={"blocks": "depth"}),       # no deeper build
+            dict(axes={"width": (16, 32), "depth": (1, 2)}, check=False)]        # nothing executed
+
+
+def test_a_block_handing_on_a_linear_map_of_its_stream_is_refused():
+    with pytest.raises(FrontendError):
+        trace(stack(MixedStream), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
+@pytest.mark.parametrize("kwargs", DECLARED)
+def test_it_is_refused_from_the_traced_block_alone(kwargs):
+    with pytest.raises(FrontendError, match="where the block's last stream update is"):
         trace(stack(MixedStream), example, None, {"x": "BF"}, **kwargs)
 
 
-def test_the_deeper_build_is_executed_against_the_block_repeated(monkeypatch):
-    """The numerical backstop of the structural refusal above, alone: the block's last stream update fed back is not
-    the two-block build."""
-    monkeypatch.setattr(_Builder, "refuse_other_feedback", lambda self, n: None)
-    with pytest.raises(FrontendError, match="at the depth=2 build: the graph's one block repeated does not"):
-        trace(stack(MixedStream), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+class EarlyBlock(PostNormBlock):
+    """Hands on the stream before its last update, which it returns beside it."""
+    def forward(self, x):
+        x = self.first_norm(x + self.first(x))
+        return x, self.second_norm(x + self.second(x))
+
+
+class Early(PostNorm):
+    block = EarlyBlock
+
+    def forward(self, x):
+        x = self.embed_norm(self.embed(x))
+        for block in self.blocks:
+            x, later = block(x)
+        return self.head(x) + self.head(later)
+
+
+def test_a_block_handing_on_an_earlier_state_of_its_stream_is_refused():
+    """The graph's repeated block feeds back its last update (`roles.Block.output`), the module another value; with
+    no deeper build to wire the blocks by, the traced block alone shows it."""
+    with pytest.raises(FrontendError, match="reads .*first_norm.*where the block's last stream update is "
+                                            r"\S*second_norm"):
+        trace(Early, example, None, {"x": "BF"}, **DECLARED[0])
+
+
+class PlainBlock(nn.Module):
+    """No residual: nothing is carried through the block."""
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(width, width)
+
+    def forward(self, x):
+        return torch.relu(self.fc(x))
+
+
+def test_a_block_without_a_residual_has_no_stream():
+    with pytest.raises(FrontendError, match="no residual add found in stacks"):
+        trace(stack(PlainBlock), example, None, {"x": "BF"}, **DECLARED[0])
 
 
 def test_the_depth_premise_names_its_witness(traced):

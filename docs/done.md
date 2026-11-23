@@ -2073,3 +2073,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   it and maps outside it are refused; in-stream gains decay at their init radius (wd L^-1); a map's op is non-lazy
   within its stream's depth; `trace` refuses a block handing on anything but its stream, and finds a stream mapped
   at the block's start.
+- **Post-norm streams, second review round (2026-11-23):** a map's transport is derived per composition (a rectifier
+  with a normaliser is refused) and its forward range stated separately; "update" decay reads the update's share
+  where the weight acts (gain wd L^0; α = ½ block weights lr·wd L^-½, CompleteP's, the recorded disagreement gone;
+  the decay objective itself is open, findings 2026-11-23);
+  `trace` finds the stream from the block's outgoing value and refuses any other feedback; upstream premises are
+  charged to trainable parameters only.

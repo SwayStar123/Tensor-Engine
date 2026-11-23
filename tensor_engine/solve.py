@@ -3553,7 +3553,7 @@ def _state_upstream_premises(d: Derivation, optimizer) -> None:
     """State each op's `Primitive.upstream_stated` premises, at any gradient scale, on the trainable parameters
     upstream of it, and record its decided obligations."""
     for op in d.graph.ops:
-        names = upstream_params(list(op.inputs)) & d.params.keys()
+        names = {name for name in upstream_params(list(op.inputs)) & d.params.keys() if d.graph.params[name].trainable}
         for premise in primitives.of(op).upstream_stated(op, d, optimizer) if names else ():
             if isinstance(premise, Decided):
                 decide(d, premise, premise.outcome, premise.reason)

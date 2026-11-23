@@ -176,20 +176,13 @@ for _quantity in ("init_std", "multiplier", "lr", "eps"):
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", "unembed", _quantity)] = _COMPLETEP_OUTPUT_GAUGE
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_ONE", "unembed", _quantity)] = _COMPLETEP_OUTPUT_GAUGE
 
-for _name in _COMPLETEP_HIDDEN:
-    KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, "weight_decay")] = (
-        "CompleteP explicitly gives AdamW lambda no depth correction, so lr*lambda scales as L^-1/2. "
-        "The engine's update-radius decay rule keeps lr*weight_decay constant and therefore gives "
-        "weight_decay L^1/2*n. This is a differing decay desideratum, not an engine bug."
-    )
-
 _COMPLETEP_LITERAL_SCORE = (
     "CompleteP divides fixed-head-dimension attention scores by model width N. With that imposed factor, the engine's "
     "query/key path differs from Table 1. The fixture's ALiBi is an exponent-only fixed-table offset that does not "
     "encode the concrete per-head table, so this classification is conditional on that table."
 )
 for _name in ("W_q", "W_k"):
-    for _quantity in ("lr", "eps", "weight_decay"):
+    for _quantity in ("lr", "eps"):
         KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, _quantity)] = _COMPLETEP_LITERAL_SCORE
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_ONE", _name, "eps")] = _COMPLETEP_LITERAL_SCORE
 KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", "b_q", "lr")] = _COMPLETEP_LITERAL_SCORE

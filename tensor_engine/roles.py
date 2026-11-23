@@ -457,35 +457,44 @@ def depends_on(t: Tensor, source: Tensor) -> bool:
     return False
 
 
-DERIVED, STATED = "derived", "stated"       # `maps_stream`: how a map's own part of its stream's transport is known
+IDENTITY, NORMALISER, RECTIFIER = "identity", "normaliser", "rectifier"      # `maps_stream`: what a stream's map is
 
 
 def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
-    """Whether ``value`` is ``stream`` mapped in its own coordinates by a map whose L applications neither compound
-    nor expand (`stream_map.TRANSPORT`), and how that is known; None: not such a map.
+    """What ``value`` is as a map of ``stream`` in its own coordinates, applied in every block; None: no map whose L
+    applications `stream_map.TRANSPORT` covers.
 
-    A chain of ops (none: the stream itself) each reading only the stream so far and its own parameter (a second input
-    would be written or multiplied in at every block, a noise draw or a deviation along a copy axis added over depth:
-    none summed by the rule), each a normaliser (`Primitive.floored`: its Jacobian has norm 1 / sigma and kills the radial part, a
-    centring one the mean too, and it pins its output's scale) or a retraction (`Primitive.retraction`). `DERIVED`: a normaliser at a
-    uniform gain over each stream vector among them. `STATED`: no such normaliser (a rectifier: non-expansive, the
-    stream's scale from below stated; a gain drawn per entry; a statistic pooled over batch or positions). Anything
-    else (a fixed factor, an activation that is no retraction, a linear map: a new coordinate space) is refused."""
-    copied = {op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op)}
+    A chain of ops each reading only the stream so far and its own parameter (a second input would be written or
+    multiplied in at every block, a noise draw or a deviation along a copy axis the value carries added over depth:
+    none summed by the rule), all the identity at init (`Primitive.retraction` ops returning their input: a bias at
+    zero, a reshape keeping entries) but at most one:
+    * `NORMALISER`: a normaliser of each stream vector (`Primitive.floored`) at a uniform positive gain (a negative
+      one flips the stream in every block);
+    * `RECTIFIER`: a retraction that changes values (relu, abs).
+    Two of them compose to neither: relu after a LayerNorm fixes (1, 1, 0, 0), whose centred RMS is 1/2, and doubles
+    (1, -1, 0, 0) there, 2^L over the blocks at a constant scale. A fixed factor, an activation that is no retraction,
+    a statistic pooled over batch or positions, a gain drawn per entry and a linear map are refused too."""
+    copied = {op.output.dims[j].name for op in Graph.upstream_ops((value,)) for j in of(op).copy_axes(op)}
     if any(d.name in copied for d in stream.dims):
         return None
-    found, t = STATED, value
+    found, t = IDENTITY, value
     while t is not stream:
         op = t.producer
         if op is None or len(op.inputs) != 1 or of(op).noise_channel(op) is not None or not of(op).carried(op):
             return None
-        if of(op).floored(op) is not None:
-            if (op.param is not None and op.param.zero_init) or op.attrs.get("constant_gain", 1.0) == 0:
-                return None             # a zero gain: no stream left
-            if (op.param is None or unknown_value(op) is None) and not couples_slots(op):
-                found = DERIVED
-        elif not of(op).retraction(op):
+        primitive = of(op)
+        if primitive.floored(op) is not None:
+            uniform = (op.param is None or (not op.param.zero_init and unknown_value(op) is None)) \
+                and op.attrs.get("constant_gain", 1.0) > 0
+            kind = NORMALISER if uniform and not couples_slots(op) else None
+        elif primitive.retraction(op):
+            identity = op.param is not None or primitive.value_preserving_inputs(op) == (0,)
+            kind = IDENTITY if identity else RECTIFIER
+        else:
+            kind = None
+        if kind is None or (kind != IDENTITY and found != IDENTITY):
             return None
+        found = kind if kind != IDENTITY else found
         t = op.inputs[0]
     return found
 
