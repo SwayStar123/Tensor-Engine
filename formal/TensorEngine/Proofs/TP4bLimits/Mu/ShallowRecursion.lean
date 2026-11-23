@@ -85,12 +85,13 @@ private theorem slotPartial_dot (ξ : Fin d → ℝ) (j : Fin d) (z : Fin 1 → 
   have hd := HasFDerivAt.fun_sum (u := Finset.univ) (fun (i : Fin d) _ =>
     (hasFDerivAt_point_coord i z).mul_const (ξ i))
   rw [slotPartial, hd.fderiv]
-  simp [ContinuousLinearMap.sum_apply, smul_eq_mul, mul_ite]
+  simp [smul_eq_mul, mul_ite]
 
 private theorem slotPartial_activation (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)
     (z : Fin 1 → Fin 1 → ℝ) :
     slotPartial (fun w : Fin 1 → Fin 1 → ℝ => φ (w 0 0)) 0 0 z = deriv φ (z 0 0) := by
-  have hd := (hφ (z 0 0)).hasDerivAt.comp_hasFDerivAt z (hasFDerivAt_point_coord 0 z)
+  have hd : HasFDerivAt (fun w : Fin 1 → Fin 1 → ℝ => φ (w 0 0)) _ z :=
+    (hφ (z 0 0)).hasDerivAt.comp_hasFDerivAt z (hasFDerivAt_point_coord 0 z)
   rw [slotPartial, hd.fderiv]
   simp [smul_eq_mul]
 
@@ -115,7 +116,7 @@ private theorem shallow_pull (A : Fields 0 (d+1) 0) (φ : ℝ → ℝ) (hφ : Di
   have hne (i : Fin d) : Fin.last d ≠ i.castSucc := (Fin.castSucc_ne_last i).symm
   refine Fin.lastCases ?_ (fun i => ?_) v <;>
     simp [mlpOutput, preactivation, Row.times, Row.point, population_pull_point,
-      Fin.sum_univ_two, Fin.sum_univ_one, population_pull_vector, population_point_adjoint,
+      Fin.sum_univ_two, population_pull_vector, population_point_adjoint,
       Fields.subst, population_outer_zero, slotPartial_point_mul, slotPartial_activation φ hφ,
       slotPartial_dot, Fin.castSucc_inj, Fin.castSucc_ne_last, hne, shallowPre, fieldKets, mul_assoc]
 
@@ -214,9 +215,13 @@ theorem squared_shallow_firstGradient (c : AdamMlp.Cfg) :
     change fieldKets (reverseBatch u o 0 Fields.init) v x ≠ 0
     rw [hg]
     simp only [shallowGradient, Fin.sum_univ_one, u, sharedRoutine, hmean, zero_sub, neg_mul, one_mul]
-    fin_cases v <;>
-      simp [shallowPre, Fin.sum_univ_one, fieldKets,
-        Fields.init, population, h0, h1, show Fin.last 1 = (1 : Fin 2) from rfl,
-        show (0 : Fin 1).castSucc = (0 : Fin 2) from rfl, Fin.lastCases]
+    refine Fin.lastCases ?_ (fun i => ?_) v
+    · simp only [Fin.lastCases_last]
+      simpa [shallowPre, fieldKets, Fields.init, population, show (0 : Fin 1).castSucc = (0 : Fin 2) from rfl]
+        using h0
+    · simp only [Fin.lastCases_castSucc]
+      fin_cases i
+      simpa [shallowPre, fieldKets, Fields.init, population, show Fin.last 1 = (1 : Fin 2) from rfl,
+        show (0 : Fin 1).castSucc = (0 : Fin 2) from rfl] using h1
 
 end TensorEngine.Programs.Mu
