@@ -5,29 +5,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-23 — Conformance coverage map: 3 seeds miss post-norm depth; a loss-invariant class is caught
 
-`experiments/conformance_coverage.py` at 8 seeds, cells = coefficient x axis, on the zoo, the DeepSeek-V4.1 replica
-and P420's cases (cl-blind-w6), 3777 cells, before (cl-train-v43) -> after: refused 1135 -> 0, unchecked 1234 -> 169
-(a zero init's decay, a quantity no node records), passed 777 -> 754, bounded 15 -> 720 (a reading check is
-one-sided), underpowered 603 -> 2043, undetermined 0 -> 60, failed 13 -> 31. The default call (no
-`allow_unobservable`) refuses 6 measured cases before, 3 after (unobservable fused internals). Refusals closed:
-rewrites dropped their block's module path (gemma, vitmoe: positions shifted with depth), Llama's `int(8 w / 3)`
-rounds the base too, SOAP's use count read no embedding ids nor built sizes, T5's per-block tensor constants, unit
-gauge, post-norm.
-Left: `llama_soap` (the derivation refuses the declared spread) and nGPT (a zoo graph, no module).
+`experiments/conformance_coverage.py`, 8 seeds, the zoo, the DeepSeek-V4.1 replica and P420's measurable cases
+(3777 coefficient x axis cells), cl-train-v43 -> this change: refused 1135 -> 0, unchecked 1234 -> 169, failed
+13 -> 31. Not in the count: `llama_soap` (its derivation refuses the declared spread) and nGPT (no traced module).
 
-- P420 B1 fails 11 BERT cells (post-add norms, fc1, fc2) from 8 seeds; at the default 3 all are underpowered.
-- P157 (a bias before BatchNorm given coefficients), with the fix reverted: its lr / eps / decay passed or were
-  underpowered even at 8 seeds. A class's float64 gradient over the float32 one's rounding is ~1e6 for real classes
-  and ~1e-9 for these; below 1 now fails the step coefficients. It fires on the current engine too: a bias, a
-  position-merging flatten, then BatchNorm keeps its coefficients (`test_conformance_coverage`).
-- NeoX's blocked fused qkv (one rule, v at q/k's): an exact Adam abc-gauge of the split rules for init, lr and wd;
-  only v's eps sits n^-1/2 further below its gradient. No cell fails: correct, no function-space bug.
-- B2 (eps sized at the first step's gradient): conformance checks the first step, so it agrees with the engine by
-  construction; the statement stays the only record.
-- P420 B3 (T5's score-bias table eps along depth): underpowered at 8 seeds, not caught.
-- New, undiagnosed: vitmoe's k, moe.up and moe.down lr along depth fail (refused before).
-- New, undiagnosed: the Llama q / k gradients through rope fall like n^-1.94 against n^-1 (zoo Llama on v43 too; the
-  P420 Llamas, refused before, fail the same q / k multiplier cells).
+- P420 B1 fails 11 BERT cells from 8 seeds; at the default 3 all are underpowered.
+- P157 (a bias before BatchNorm given coefficients), fix reverted: no cell failed even at 8 seeds. A class's float64
+  gradient over its float32 rounding is ~1e6 for real classes, ~1e-9 for these; below 1 now fails its step
+  coefficients, and fires on the current engine (a bias, a position-merging flatten, BatchNorm).
+- Not caught: B2 (a first-step check agrees by construction), B3 (underpowered); NeoX's fused qkv rule is an exact
+  gauge of the split one (only v's eps differs), so nothing fails, correctly.
+- Undiagnosed: the Llama q / k gradients through rope along width (n^-1.94 vs n^-1, on v43 too); vitmoe's k and
+  expert lr along depth.
 
 ## 2026-11-23 — One-step conformance is blind to a misread residual; a class's own step sees it
 

@@ -1250,6 +1250,7 @@ def _node_positions(gm, stacks):
     """Structural FX positions: outside-stack order, or order within each repeated block (``stacks``:
     `Traced.stack_outside`)."""
     positions, outside, block_counts, block_ops = {}, 0, {}, {}
+    lifted = {name for name, _ in gm.named_buffers(recurse=False)}    # root tensors: the tracer's constants
     for node in gm.graph.nodes:
         found = _block_of(node, stacks)
         if found is None:
@@ -1262,7 +1263,7 @@ def _node_positions(gm, stacks):
             target, head = str(node.target), child_path(*found) + "."
             if target.startswith(head):
                 target = child_path(found[0], "*.") + target[len(head):]
-            elif node.op == "get_attr" and "." not in target:     # a constant the tracer lifted, named per use
+            elif node.op == "get_attr" and target in lifted:       # named per use
                 target = "constant"
             block_ops.setdefault(found, []).append((node.op, target))
     for prefix in stacks:

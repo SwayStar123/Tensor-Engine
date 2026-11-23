@@ -200,8 +200,8 @@ its lr sets, and per parameter class its gradient, its own step's change of the 
 (`decay`), both bounded by the whole step's, and its eps against the measured gradient it tracks (`eps`). A class whose
 gradient is float rounding residue (loss-invariant) fails its lr, eps and decay. `verification.conformed` records each
 coefficient's `verification.Outcome` per axis with why (e.g. bounded: a reading check is one-sided; unchecked: a zero
-init has no first-step decay); `summary` lists every one not fully passed. At the default 3 seeds most cells are
-underpowered: P420's post-norm depth bug fails only from 8 seeds.
+init has no first-step decay); `summary` lists every one not fully passed. Raise `seeds` until no cell is
+underpowered: P420's post-norm depth bug fails from 8 seeds, not at the default 3.
 
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
