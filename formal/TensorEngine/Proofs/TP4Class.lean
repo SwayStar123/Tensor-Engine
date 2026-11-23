@@ -138,6 +138,7 @@ theorem tp4_maximal_mup_orbit_identity_holds : tp4_maximal_mup_orbit_identity :=
 
 open Filter TP4Class.Analytic in
 theorem tp4_deterministic_positive_r_example_identity_holds : tp4_deterministic_positive_r_example_identity := by
+  unfold tp4_deterministic_positive_r_example_identity
   intro p N
   have h := deterministic_positive_r_example
   have hstable : Stable N := h.2.2.2.1
@@ -145,7 +146,8 @@ theorem tp4_deterministic_positive_r_example_identity_holds : tp4_deterministic_
   have hφ : Smooth N.act := eventually_pure.1 (smooth_paper.filter_mono htanh)
   have hne : ∃ x, N.act x ≠ 0 := (eventually_pure.1 (activation_witnesses.filter_mono htanh)).1
   have hs : 1 / 2 < p.initCost (Fin.last 1) := by
-    norm_num [p, TP4Class.AbcParam.initCost, Fin.lastCases_last]
+    simp only [p, TP4Class.AbcParam.initCost, Fin.lastCases_last]
+    norm_num
   exact ⟨shallow_tanh_starred_feature_learning p ((initial_iff N hφ hne).mp hstable.1) hs, h⟩
 
 theorem tp4_standard_parametrization_identity_holds : tp4_standard_parametrization_identity := by
