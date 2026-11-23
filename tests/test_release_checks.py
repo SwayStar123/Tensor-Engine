@@ -26,7 +26,7 @@ from experiments.release import arms
 from experiments.release_models import CPU, names, release
 from tensor_engine import ADAM, Mono
 from tensor_engine.assumptions import GradientScale
-from tensor_engine.bounds import bounds
+from tensor_engine.bounds import LOWER, bounds
 from tensor_engine.errors import MissingScale
 from tensor_engine.torch_model import AxisRatios, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
@@ -279,23 +279,25 @@ def test_the_finite_law_statistic_passes_its_own_model_and_rejects_the_limit(tok
 
 
 def _disagreements(a: dict, b: dict) -> list[str]:
-    """The checks whose two independent seed blocks' slopes differ beyond their two-sample t band (Welch), Bonferroni
-    at ERROR_RATE over the checks: under the null (one process) the family rejects none at rate 1 - ERROR_RATE."""
+    """The checks whose two independent seed blocks' gated errors (slope less prediction: a LAW row's prediction is
+    per seed, its se the paired one) differ beyond their two-sample t band (Welch), Bonferroni at ERROR_RATE over the
+    checks: under the null (one process) the family rejects none at rate 1 - ERROR_RATE."""
     out = []
     for key, x in a.items():
         y = b[key]
-        if not (math.isfinite(x.measured) and math.isfinite(y.measured)):    # an output the step leaves unchanged
-            out += [] if not (math.isfinite(x.measured) or math.isfinite(y.measured)) else [
-                f"{key}: {x.measured} and {y.measured}, undefined in one block only"]
+        ex, ey = (c.measured - (c.engine if math.isfinite(c.engine) else 0) for c in (x, y))
+        if not (math.isfinite(ex) and math.isfinite(ey)):    # an output the step leaves unchanged
+            out += [] if not (math.isfinite(ex) or math.isfinite(ey)) else [
+                f"{key}: {ex} and {ey}, undefined in one block only"]
             continue
         sx, sy = x.se ** 2, y.se ** 2
         if sx + sy == 0:        # an exact slope (a sign step's gain): equal blocks or a disagreement
-            out += [] if x.measured == y.measured else [f"{key}: {x.measured} and {y.measured} at zero spread"]
+            out += [] if ex == ey else [f"{key}: {ex} and {ey} at zero spread"]
             continue
         df = (sx + sy) ** 2 / (sx ** 2 / (x.seeds - 1) + sy ** 2 / (y.seeds - 1))
         band = stats.t.ppf(1 - ERROR_RATE / (2 * len(a)), df) * math.sqrt(sx + sy)
-        if not abs(x.measured - y.measured) <= band:
-            out.append(f"{key}: {x.measured:+.3f} and {y.measured:+.3f}, band {band:.3f}")
+        if not abs(ex - ey) <= band:
+            out.append(f"{key}: errors {ex:+.3f} and {ey:+.3f}, band {band:.3f}")
     return out
 
 
@@ -327,8 +329,11 @@ def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypa
         before, after = checks(model)[k], checks(model, perturbed=targets)[k]
         finite = math.isfinite(before.measured) and math.isfinite(after.measured)
         return after.undetermined is None and finite and after.measured > before.measured
-    passing = [g for g in _stepped(_release(model))
-               if all(own(checks(model), g) and not own(_missed(checks(model)), g) for checks in groups.values())]
+    def plantable(checks, g):  # own rows, all passing, one a change row closed above (an upward shift can fail it)
+        mine = own(checks(model), g)
+        return (not own(_missed(checks(model)), g)
+                and any(k[1] in ("delta", LAW) and checks(model)[k].side != LOWER for k in mine))
+    passing = [g for g in _stepped(_release(model)) if all(plantable(checks, g) for checks in groups.values())]
     read = {k[2].split(" -> ")[0] for k in _first_steps(model) if k[1] == LAW}
     targets = (next(g for g in passing if g in read), next(g for g in passing if g not in read))
     fired = {group: _missed(checks(model, perturbed=targets), underpowered=False) for group, checks in groups.items()}
