@@ -448,6 +448,34 @@ def test_the_steps_execute_the_forward_traced_in_training_mode(monkeypatch):
     assert True in modes and False in modes
 
 
+class UnitBiased(nn.Module):
+    """Biased linear layers over tokens: under the unit gauge each weight's multiplier is a parametrization."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(16, width), nn.Linear(width, 8)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.up(x)))
+
+
+def test_a_unit_gauge_biased_linear_is_measured_through_its_parametrized_weight():
+    """The unit gauge stores unit entries and puts each use's multiplier on its weight as a parametrization: the fused
+    bias's reference reads the weight as the forward does (scaled, float64 in its check), and every pass conforms."""
+    from tensor_engine.geometry import PRESETS
+    unit = PRESETS["unit"]
+    example = lambda model: (torch.randn(2, 4, 16),)  # noqa: E731
+    traced = trace(UnitBiased, example, (16, 32), {"x": "BTF"})
+    derivation = derive_for(traced.graph, unit.optimizer)
+    rules = parameterize(derivation, unit.optimizer, unit.gauge)
+    assert any(rule.unit and rule.multiplier != Mono() for rule in rules.values())
+    result = module_conformance(UnitBiased, example, traced, derivation, rules, unit.optimizer, seeds=MODULE_SEEDS,
+                                seq_len=4)
+    assert traced.internal_nodes["up.weight"] == ("up", UNBIASED)
+    assert ("forward", "up.weight") in measured(result["width"])
+    assert off([c for c in result["width"] if c.quantity in ("forward", "delta")], MODULE_SIZES) == []
+
+
 class BiasedMLP(nn.Module):
     """Biased nn.Linear, nn.LayerNorm and F.linear: each lowers to its op then a bias, in one FX node."""
 

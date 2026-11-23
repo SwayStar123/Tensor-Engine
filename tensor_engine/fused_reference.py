@@ -7,15 +7,17 @@ buffers added by name (`module_call`).
 """
 from __future__ import annotations
 
-import itertools
 import math
 import operator
+import weakref
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Callable
 
 import torch
 import torch.nn.functional as F
 from torch import nn
+from torch.nn.utils import parametrize
 from torch.nn.modules.batchnorm import _BatchNorm
 
 SCORES, MASKED, PROBS = "scores", "masked", "probs"
@@ -109,14 +111,41 @@ def group_norm(input, num_groups, weight=None, bias=None, eps=1e-5):
     return _biased(unbiased, _per_channel(bias, unbiased))
 
 
+def module_parameters(module) -> dict:
+    """``module``'s own parameters as its forward reads them, by attribute: a parametrized one computed (so a
+    multiplier applies and gradients reach the stored original)."""
+    names = [name for name, _ in module.named_parameters(recurse=False)]
+    if parametrize.is_parametrized(module):
+        names += list(module.parametrizations)
+    return {name: getattr(module, name) for name in names}
+
+
+_PLAIN = weakref.WeakKeyDictionary()     # a parametrized module's structure without its parametrizations
+
+
+def _plain(module):
+    """``module``, or for a parametrized one a copy of its structure with plain parameters in place of the
+    parametrized ones (the class torch makes for a parametrization is shared, so the copy leaves it as it is)."""
+    if not parametrize.is_parametrized(module):
+        return module
+    if module not in _PLAIN:
+        copy = deepcopy(module)
+        copy.__class__ = type(module).__bases__[0]
+        del copy._modules["parametrizations"]
+        for name in module.parametrizations:
+            copy.register_parameter(name, nn.Parameter(getattr(module, name).detach().clone()))
+        _PLAIN[module] = copy
+    return _PLAIN[module]
+
+
 def module_call(module, args, kwargs, **replaced):
-    """``module`` called on ``args`` and ``kwargs``, the entries naming its own parameters and buffers (or ``replaced``)
-    standing in for them."""
-    own = {name for name, _ in itertools.chain(module.named_parameters(recurse=False),
-                                               module.named_buffers(recurse=False))}
+    """``module`` called on ``args`` and ``kwargs``, the entries naming its own parameters (as `module_parameters`
+    names them) and buffers (or ``replaced``) standing in for them; a parametrized module runs on those values with
+    its structure only."""
+    own = {*module_parameters(module), *(name for name, _ in module.named_buffers(recurse=False))}
     rest = {key: value for key, value in kwargs.items() if key not in own}
     state = {key: value for key, value in kwargs.items() if key in own} | replaced
-    return torch.func.functional_call(module, state, args, rest)
+    return torch.func.functional_call(_plain(module), state, args, rest)
 
 
 def _module_without_bias(per_channel):

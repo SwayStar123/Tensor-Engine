@@ -639,6 +639,7 @@ MISSES: tuple[Miss, ...] = (
     # tests/test_conformance_coverage.py's post-norm stack (P420 B1): `x = LN(x + f(x))` twice per block
     *(Miss("post-norm stack class checks", key, measured, _POST_NORM, "todo P0.10.2 'Coverage'")
       for key, measured in ((("step", "blocks.0.n2.weight"), "+1.10 ± 0.045 over L = 2 .. 8 (bound 0)"),
+                            (("own", "blocks.0.n2.weight"), "+0.85 ± 0.006 over L = 2 .. 8 (engine 0)"),
                             (("eps", "blocks.0.f1.0.weight"), "-2.21 ± 0.079 (engine -1)"),
                             (("eps", "blocks.0.f1.2.weight"), "-1.27 ± 0.102 (engine 0)"))),
 )

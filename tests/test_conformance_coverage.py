@@ -8,10 +8,13 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine.calculus import SOAP, Rotated
 from tensor_engine.coverage import coverage
-from tensor_engine.frontend import trace
-from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
-from tensor_engine.validate import fired, module_conformance
+from tensor_engine.frontend import canonical_graph, trace
+from tensor_engine.parameterization import COEFFICIENTS
+from tensor_engine.validate import (DEPARTURE, POWER, SIGNAL_FLOOR, SMALL_SIZES, Check, HeldSelection, _gradient_signal,
+                                    fired, module_conformance)
+from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests.known_misses import listed
 
@@ -55,7 +58,7 @@ class Stack(nn.Module):
         return self.head(self.norm(x))
 
 
-CLASS_CHECKS = ("step", "eps", "decay")
+CLASS_CHECKS = ("step", "own", "eps", "decay")
 FAULTS = {"lr": "step", "eps": "eps", "weight_decay": "decay"}
 PLANTED = "blocks.0.f2.0.weight"
 
@@ -117,13 +120,13 @@ def test_a_planted_coefficient_fault_fires_its_check(coefficient):
     assert (FAULTS[coefficient], PLANTED) in _fired(_measure(False, _planted(coefficient, exponent)), CLASS_CHECKS)
 
 
-def test_a_too_small_decay_is_never_reported_passed():
-    """The decay check is one-sided: a decay L^2 too small does not fail it, and its coverage cell says bounded (or
-    underpowered), never passed. (A too-small lr is not caught either where upstream changes dominate its use's.)"""
+def test_a_too_small_decay_is_at_best_consistent():
+    """The decay check bounds the first step's decay by the whole step, not the radius the rule sizes it at: a decay L^2
+    too small does not fail it, and its cell is consistent (or underpowered), never bounded or passed."""
     _, traced, derivation, _ = _case(False)
     planted = _planted("weight_decay", -2)
     cell = coverage(derivation, planted, _measure(False, planted), traced.build_axes)[PLANTED]["weight_decay"]["depth"]
-    assert cell.status in (Outcome.BOUNDED, Outcome.UNDERPOWERED), cell
+    assert cell.status in (Outcome.CONSISTENT, Outcome.UNDERPOWERED), cell
 
 
 def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(post, measured):
@@ -131,7 +134,7 @@ def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(
     _, traced, derivation, rules = _case(post)
     cells = coverage(derivation, rules, measured, traced.build_axes)
     assert {name: set(by_coef) for name, by_coef in cells.items()} == {
-        name: {c for c in PRODUCT_COEFFICIENTS if getattr(rule, c) is not None}
+        name: {c for c in COEFFICIENTS if getattr(rule, c) is not None}
         for name, rule in rules.items()}
     out = conformed(rules, cells)
     failed = {(name, c) for name, by_coef in cells.items() for c, by_axis in by_coef.items()
@@ -154,15 +157,11 @@ def test_a_refused_module_refuses_every_coefficient_with_the_reason():
     assert found == {(Outcome.REFUSED, "UnsupportedMeasurementError: why")}
 
 
-# Null and fault of the gradient-signal check (`validate._gradient_signal`): a real gradient's float64 RMS sits ~1e6
-# above the float32 rounding error, a loss-invariant class's ~1e-9 below; the threshold 1 sits deep in that gap.
-NULL_FLOOR, FAULT_CEILING = 1e3, 1e-3
-
-
-def test_every_stepped_class_has_its_gradient_far_above_float_rounding(post, measured):
+def test_every_stepped_class_has_a_real_gradient(post, measured):
+    """The signal's null: a real gradient's float64 RMS over its float32 one is about 1, far above `SIGNAL_FLOOR`."""
     signal = measured.signal["depth"]
     assert set(signal) == {name for name, rule in _case(post)[3].items() if rule.lr is not None}
-    assert min(signal.values()) > NULL_FLOOR, signal
+    assert all(abs(ratio - 1) < 1e-3 for ratio in signal.values()), signal
 
 
 class MergedBatchNorm(nn.Module):
@@ -177,9 +176,10 @@ class MergedBatchNorm(nn.Module):
         return self.fc(torch.relu(self.bn(self.conv(x).flatten(2))).mean(-1))
 
 
-def test_a_loss_invariant_class_fails_its_step_coefficients():
-    """P157's bug class (a bias before a centring norm given coefficients): its gradient is rounding residue, so its
-    lr, eps and decay cells fail; every other class sits above the null floor."""
+def test_a_loss_invariant_class_fails_its_step_coefficients_through_the_gate():
+    """P157's bug class (a bias before a centring norm given coefficients): its gradient is rounding residue (about
+    eps64 / eps32, far below `SIGNAL_FLOOR`), so its finding fails the gate and its lr, eps and decay cells; its
+    gradient's slopes are not fitted; every other class's ratio is about 1."""
     example = lambda model: (torch.randn(4, 3, 6, 6),)  # noqa: E731
     traced = trace(MergedBatchNorm, example, (16, 32), {"x": "BCHW"})
     derivation = derive_for(traced.graph, ADAM)
@@ -187,12 +187,61 @@ def test_a_loss_invariant_class_fails_its_step_coefficients():
     assert rules["conv.bias"].lr is not None
     result = module_conformance(MergedBatchNorm, example, traced, derivation, rules, ADAM, seeds=3)
     signal = dict(result.signal["width"])
-    assert signal.pop("conv.bias") < FAULT_CEILING and min(signal.values()) > NULL_FLOOR, result.signal
+    assert signal.pop("conv.bias") < SIGNAL_FLOOR / 1e3 and all(abs(r - 1) < 1e-3 for r in signal.values()), signal
+    assert [line.split()[:2] for line in fired(result["width"], SMALL_SIZES)] == [["signal", "conv.bias"]]
+    assert not {("param", "conv.bias"), ("step", "conv.bias"), ("own", "conv.bias")} & quantities(result["width"])
     cells = coverage(derivation, rules, result, traced.build_axes)
-    assert {c for c, by_axis in cells["conv.bias"].items() if by_axis["width"].status is Outcome.FAILED} == \
-        {"lr", "eps", "weight_decay"}
-    assert not [(name, c) for name, by_coef in cells.items() if name != "conv.bias" for c, by_axis in by_coef.items()
-                if by_axis["width"].status is Outcome.FAILED]
+    assert {(name, c) for name, by_coef in cells.items() for c, by_axis in by_coef.items()
+            if by_axis["width"].status is Outcome.FAILED} == {("conv.bias", c) for c in ("lr", "eps", "weight_decay")}
+
+
+class _Stub:
+    """The traced attributes `_gradient_signal` reads, for a plain module (no stacks, names as the module's)."""
+    stack_outside = {}
+
+    @staticmethod
+    def hold_modes(model):
+        return model
+
+    @staticmethod
+    def engine_name(name):
+        return name
+
+
+class _Readout(nn.Module):
+    """``w`` read through ``body``, then a fixed readout."""
+
+    def __init__(self, body, w):
+        super().__init__()
+        self.body, self.w = body, nn.Parameter(torch.full((4,), w))
+
+    def forward(self, x):
+        return self.body(x * self.w)
+
+
+def _signal(body, w=1.0):
+    model = _Readout(body, w)
+    x = (torch.randn(3, 4, generator=torch.Generator().manual_seed(1)),)
+    with HeldSelection() as held:
+        return _gradient_signal(canonical_graph(model, x)[0], x, _Stub, held, {"w"})["w"]
+
+
+def test_the_signal_reads_values_that_cancel_under_a_sum_as_real():
+    """Logits (z, -z) sum to zero, so a summed loss's gradient is exactly zero; the cross entropy depends on z. A random
+    cotangent reads the real gradient."""
+    assert abs(_signal(lambda z: torch.cat([z, -z], -1)) - 1) < 1e-6
+
+
+def test_the_signal_reads_a_real_gradient_rounding_changes_as_real():
+    """4 z - 3 ReLU(1 - (1 - z)) at z ~ 2^-26: its derivative is 1 in float64 and 4 in float32 (1 - z rounds to 1),
+    a ratio near 1/4, far above the floor; a residue's is ~eps64 / eps32."""
+    found = _signal(lambda z: 4 * z - 3 * torch.relu(1 - (1 - z)), w=2.0 ** -26)
+    assert 0.2 < found < 1 and found > 1e3 * SIGNAL_FLOOR, found
+
+
+def test_the_signal_reads_an_exact_zero_as_residue():
+    """A parameter added and taken away has a gradient exactly zero at both precisions: zero over zero is residue."""
+    assert _signal(lambda z: z - z + z.detach()) == 0.0
 
 
 class KeyBias(nn.Module):
@@ -219,3 +268,95 @@ def test_the_signal_reads_the_stepped_classes_only():
     result = module_conformance(KeyBias, example, traced, derivation, rules, ADAM, seeds=2)
     assert set(result.signal["width"]) == {name for name, rule in rules.items() if rule.lr is not None}
 
+
+# ----- identification: a check credits a coefficient only on the sides moving it moves the check ---------------------
+
+class BiasedMLP(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc1, self.fc2 = nn.Linear(8, width), nn.Linear(width, width)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(torch.relu(self.fc2(torch.relu(self.fc1(x)))))
+
+
+MLP_EXAMPLE = lambda model: (torch.randn(16, 8),)  # noqa: E731
+MLP_SEEDS = 32      # `verify`'s pilot sizes this model's confirmation at 32: below it checks are underpowered
+
+
+@cache
+def _mlp(optimizer=ADAM):
+    traced = trace(BiasedMLP, MLP_EXAMPLE, (16, 32), {"x": "BF"})
+    derivation = derive_for(traced.graph, optimizer)
+    return traced, derivation, parameterize(derivation, optimizer)
+
+
+def _mlp_cells(planted=None, coefficient=None, exponent=0, optimizer=ADAM):
+    traced, derivation, rules = _mlp(optimizer)
+    if planted is not None:
+        rule = rules[planted]
+        rules = {**rules, planted: replace(rule, **{coefficient: getattr(rule, coefficient) + Mono.of(width=exponent)})}
+    result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, optimizer, seeds=MLP_SEEDS)
+    return coverage(derivation, rules, result, traced.build_axes)
+
+
+def test_a_bias_masked_on_its_use_is_not_passed_and_its_init_execution_still_fails_a_fault():
+    """fc2.bias adds to fc2's Wx, as large: a smaller bias init does not move fc2's output, so the forward check bounds
+    it from one side only; its init n^-2 too small fails the executed-init check."""
+    assert _mlp_cells()["fc2.bias"]["init_std"]["width"].status is Outcome.BOUNDED
+    cell = _mlp_cells("fc2.bias", "init_std", -2)["fc2.bias"]["init_std"]["width"]
+    assert cell.status is Outcome.FAILED and "init    fc2.bias" in cell.reason, cell
+
+
+def test_an_undersized_lr_masked_on_its_use_fails_its_own_change():
+    """fc2's output changes as much through W0 times its input's change as through its own update: an lr n^-2 too
+    small leaves that change at its derived size but fails the class's own change at its use."""
+    cell = _mlp_cells("fc2.weight", "lr", -2)["fc2.weight"]["lr"]["width"]
+    assert cell.status is Outcome.FAILED and "own     fc2.weight" in cell.reason, cell
+
+
+def test_eps_is_never_more_than_consistent_even_with_a_wrong_law(monkeypatch):
+    """SOAP's eps law with an exponent planted wrong (n^1) emits a wrong eps that the law-consistency check passes:
+    no eps cell may claim more than consistent."""
+    law = Rotated.eps
+    monkeypatch.setattr(Rotated, "eps", lambda self, g, fi, fo: law(self, g, fi, fo) + Mono.of(width=1))
+    cells = _mlp_cells(optimizer=SOAP)
+    statuses = {by_coef["eps"]["width"].status for by_coef in cells.values() if "eps" in by_coef}
+    assert Outcome.CONSISTENT in statuses and not statuses & {Outcome.PASSED, Outcome.BOUNDED}, statuses
+
+
+# ----- power: underpowered means short of `POWER` against `DEPARTURE` beyond the allowance ---------------------------
+
+def _runs(error, spread, seeds, runs=4000):
+    """Checks of ``runs`` simulated fits: per-seed slopes normal around ``error`` with ``spread``."""
+    slopes = torch.randn(runs, seeds, generator=torch.Generator().manual_seed(0), dtype=torch.float64) * spread + error
+    return [Check("forward", "x", 0.0, float(s.mean()), float(s.std() / seeds ** 0.5), seeds) for s in slopes]
+
+
+def test_the_power_rule_holds_its_level_at_the_allowance_and_its_power_beyond_it():
+    """At the coverage allowance's edge a correct exponent fails at most at the level; a pilot's spread sets the seeds
+    giving `POWER` against a `DEPARTURE` beyond it, which the confirmation's simulated runs attain."""
+    level, spread = 0.01, 0.3
+    pilot = _runs(0.0, spread, 4, runs=1)[0]
+    seeds = pilot.seeds_for(DEPARTURE, POWER, level, 512)
+    null = [c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES, spread, seeds)]
+    beyond = [c.failure(SMALL_SIZES, level) is not None for c in _runs(SMALL_SIZES + DEPARTURE, spread, seeds)]
+    assert sum(null) / len(null) < level / 2 + 0.005 and sum(beyond) / len(beyond) > POWER - 0.05, (
+        seeds, sum(null), sum(beyond))
+
+
+def test_verify_sizes_a_fresh_confirmation_from_an_independent_pilot(monkeypatch):
+    """`verify` runs the pilot from seed 0 and the confirmation, at the pilot's power-rule seed count, from the seed
+    after it; the cells are the confirmation's."""
+    import tensor_engine.validate as validate
+    calls, run = [], validate.module_conformance
+
+    def spy(*args, seeds, first_seed, **kwargs):
+        calls.append((seeds, first_seed))
+        return run(*args, seeds=seeds, first_seed=first_seed, **kwargs)
+
+    monkeypatch.setattr(validate, "module_conformance", spy)
+    verified = validate.verify(BiasedMLP, MLP_EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, max_seeds=12)
+    assert calls == [(verified.pilot_seeds, 0), (verified.seeds, verified.pilot_seeds)]
+    assert verified.seeds > verified.pilot_seeds and verified.result["width"][0].seeds == verified.seeds
