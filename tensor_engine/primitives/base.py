@@ -535,7 +535,7 @@ class Primitive:
         return found is not None and found[2] and found[1] is not None and found[1] >= 1
 
     def floor_certificate(self, op: Op, d, side: str) -> str | None:
-        """Why the eps-aware reading of ``side`` (`assumptions.FLOOR_SIDES`) of this op's floored divisor is attained
+        """Why the reading of ``side`` (`assumptions.FLOOR_SIDES`) of this op's floored divisor is attained
         at init in derivation ``d``, from the declared init law (None: no certificate: `floor_premises` states it)."""
         return None
 
@@ -561,8 +561,8 @@ class Primitive:
         """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
         by (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). Every
         primitive with this property answers (the RMS norm, a residual that renormalises its sum);
-        `attainment.InitStructure` also requires m not identically zero; below eps the output attains the eps-aware
-        rule's scale instead (`assumptions.floor_attained`)."""
+        `attainment.InitStructure` also requires m not identically zero; that m >= eps holds on the eps-free
+        branch is `assumptions.floor_attained`."""
         return False
 
     def overlap_carry(self, op: Op, i: int) -> Carry | None:

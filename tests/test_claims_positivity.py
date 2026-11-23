@@ -354,6 +354,31 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           _tied_attnres,
           # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
           lambda: hyper_residual_graph(eps=1e-6)]
+
+
+def _floor_bound_norm(kind: str, gain: bool = True) -> Graph:
+    """A norm whose input enters through a fixed multiplier of base value 1e-8: its moment sits below its eps at the
+    base build, so its rules read the floor-bound branch (`Primitive.floor_bound`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", width=1, base_size=32), g.dim("out", base_size=8)
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
+    g.loss(g.linear(g.norm(h, "norm", kind=kind, gain=gain), d_out, "W_out"))
+    return g
+
+
+def _floor_bound_stream() -> Graph:
+    """A normalised stream started below its renormalisation's eps (as `_floor_bound_norm`)."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("d", width=1)
+    e = g.scale(g.linear(g.input("tokens", vocab), n, "E"), Mono(), "small", base_factor=1e-8)
+    s = g.stream(e, "s", depth=Mono.of(depth=1))
+    s = g.residual(s, g.norm(g.linear(s, n, "W"), "b", gain=False), "res", scale=Mono(), normalized="step")
+    g.loss(g.linear(s, vocab, "U"))
+    return g
+
+
+GRAPHS += [partial(_floor_bound_norm, kind, gain) for kind in ("rms", "l2", "layer") for gain in (True, False)]
+GRAPHS.append(_floor_bound_stream)
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights

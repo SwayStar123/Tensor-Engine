@@ -201,11 +201,11 @@ RMS_NORM_OUTPUT_LOWER = Claim(
                "input with m = E ms(x), M = E ms(x)^2: lo m^2 <= (M + eps m) E ms(out) (the moment form, as "
                "`act_tanh_lower`'s: ms/(ms + eps) >= 2 l ms - l^2 ms (ms + eps) for every l, at l = m / (M + eps m)), "
                "so E ms(out) >= (lo / (2 kappa)) min(1, m / eps) with kappa = M / m^2. Deterministic (the first "
-               "two). Exponent: the eps-aware rule's gain + min(x, 0) (`primitives.norm.through_floor`), attained "
+               "two). Exponent: the rule's branch, gain or gain + x (`primitives.norm.through_floor`), attained "
                "row by row with constant 1/2; over the rows' law it is attained where E min(1, ms / eps) is of the "
                "order min(1, m / eps) (kappa width-uniform; `assumptions.floor_attained`, stated per op). The "
                "scaling statement records the eps window for a fixed eps and an input of negative exponent x < 0: "
-               "eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)), past which the rule's eps branch holds "
+               "eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)), where the eps-free branch ends "
                "(`solve._eps_crossovers` places it)."),
     terms=RMS_NORM_OUTPUT.terms,
     lean_identity="""

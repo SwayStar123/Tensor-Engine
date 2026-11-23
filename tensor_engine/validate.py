@@ -2043,12 +2043,13 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
 
 
 def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """A diagnostic of the branch a floored divisor's eps-aware rule (`primitives.norm.through_floor`) sits in at the
-    base build, at init: per op with an eps moment (`Primitive.eps_moment`), each seed's smallest ratio of a sampled
-    row's normalising moment to its epsilon (`_smallest_ratio`; at least 1: every sampled row is on the eps-free
-    branch, attenuated by at most 1/2); an op whose sampled rows include zero ones (data-dependent) is partial; one
-    whose inputs as executed are no evidence about the user's data (`model.undeclared`) is unmeasured. It is no
-    premise: it sets no coefficient and discharges no assumption."""
+    """A diagnostic of the branch a floored divisor's rows sit in at the base build, at init (the rules read the
+    branch its declared base moment selects, `Primitive.floor_bound`): per op with an eps moment
+    (`Primitive.eps_moment`), each seed's smallest ratio of a sampled row's normalising moment to its epsilon
+    (`_smallest_ratio`; at least 1: every sampled row is on the eps-free branch, attenuated by at most 1/2); an op
+    whose sampled rows include zero ones (data-dependent) is partial; one whose inputs as executed are no evidence
+    about the user's data (`model.undeclared`) is unmeasured. It is no premise: it sets no coefficient and
+    discharges no assumption."""
     d = model.derivation
     stating = [op for op in d.graph.ops
                if of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs)) is not None]

@@ -664,3 +664,182 @@ def test_law_free_does_not_confirm_a_norm_reading_ids_with_their_positions():
     assert _ids_attenuation(shipped, {"a": torch.arange(8).expand(4, 8).contiguous()}) < 0.5
     found = norm_eps_dominance(shipped, seeds=SEEDS)
     assert "ln" in found.unmeasured and "joint law is not declared" in found.unmeasured["ln"] and not found.confirmed
+
+
+# ----- P402 executed controls (results/pro_answers/verify/P402.md, item 4): measured width slopes = the derivation's
+# exponents, the init diagnostic beside them. GraphModel, float64, SEEDS seeds; slopes gated as `validate.conformance`'s
+# (`Check.failure` at the `SMALL_SIZES` allowance plus k se, `validate.off`). -----
+
+WIDTHS = (1, 2, 4, 8)       # width ratios to the base build
+P402_EPS = 1e-6
+
+
+def _scaled_mlp(factor, base_factor: float, kind: str = "rms", clamp: bool = False) -> Graph:
+    """x -> W_in -> a fixed multiplier ``factor`` (``base_factor`` at the base) -> norm (eps P402_EPS) -> W_out, its
+    base sizes declared (the engine reads the base moment)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), factor, "scaled", base_factor=base_factor)
+    g.loss(g.linear(g.norm(h, "norm", kind=kind, eps=P402_EPS, clamp=clamp), d_out, "W_out"))
+    return g
+
+
+def _base_sizes(d, ratio: float) -> dict:
+    graph = d.graph
+    shape = Shape({name: dim.base_size for name, dim in graph.dims.items()}, {"width": float(ratio)}, {})
+    return {name: shape.size(graph, name) for name in graph.dims}
+
+
+def _rows(tensors) -> torch.Tensor:
+    return torch.cat([t.reshape(-1, t.shape[-1]) for t in tensors])
+
+
+def _passes(d, op, batch: int, seq: int) -> list[list[tuple]]:
+    """Per width ratio, per seed: (x, x grad, y, y grad) of ``op`` (rows over its last axis) in one float64 backward
+    pass of the shipped model at that width."""
+    from tensor_engine.validate import backward_pass
+    assert [o for o in d.graph.ops if op.inputs[0] in o.inputs] == [op]    # x's gradient is the norm's VJP alone
+    out = []
+    for ratio in WIDTHS:
+        seeds = []
+        for seed in range(SEEDS):
+            *_, rec, _ = backward_pass(d.graph, ADAM, _base_sizes(d, 1), {"width": ratio}, batch=batch, seq=seq,
+                                       seed=seed, base_depth=d.graph.base_depths, data=None, derivation=d,
+                                       init_independent_of=())
+            xs, ys = rec[op.inputs[0].name], rec[op.output.name]
+            seeds.append((_rows(xs).detach(), _rows([x.grad for x in xs]), _rows(ys).detach(),
+                          _rows([y.grad for y in ys])))
+        out.append(seeds)
+    return out
+
+
+def _rms(t: torch.Tensor) -> float:
+    return t.pow(2).mean().sqrt().item()
+
+
+def _derived(d, op) -> tuple[float, float]:
+    """The derivation's slopes over WIDTHS of ``op``'s output (forward row) and of its VJP gain (its input's gradient
+    row less its output's)."""
+    from tensor_engine.validate import engine_slope
+    grad = {t.name: engine_slope(d.grad[t.name], "width", WIDTHS) for t in (op.inputs[0], op.output)}
+    return engine_slope(d.forward[op.output.name], "width", WIDTHS), grad[op.inputs[0].name] - grad[op.output.name]
+
+
+def _onset(d, op):
+    """The (forward, gain) slopes the derivation reads for ``op``, with the onset it records along width asserted: one
+    crossover its floor-bound reading holds below, past WIDTHS."""
+    onsets = [c for c in d.crossovers.get(("forward", op.output.name), ())
+              if c.tensor == op.output.name and c.axis == "width" and c.holds == "below"]
+    assert onsets, f"{op.output.name}: no onset recorded along width"
+    (onset,) = onsets
+    assert onset.crossover is not None and onset.crossover > max(WIDTHS), onset
+    return _derived(d, op)
+
+
+def _slope_failures(op, passes, derived: tuple[float, float]) -> list[str]:
+    """`validate.off` of the measured output-RMS and VJP-gain slopes against ``derived``."""
+    import numpy as np
+
+    from tensor_engine.validate import SMALL_SIZES, Check, fit, off
+    x = np.log(np.array(WIDTHS, dtype=float))
+    forward = [[_rms(y) for _, _, y, _ in seeds] for seeds in passes]
+    gain = [[_rms(xbar) / _rms(u) for _, xbar, _, u in seeds] for seeds in passes]
+    checks = [Check(quantity, op.output.name, engine, f.slope, f.se, SEEDS)
+              for quantity, engine, f in (("forward", derived[0], fit(x, forward, 1)),
+                                          ("gain", derived[1], fit(x, gain, 1)))]
+    return off(checks, SMALL_SIZES)
+
+
+def _norm(d, name: str):
+    return next(op for op in d.graph.ops if op.output.name == name)
+
+
+def _diagnostic(d, ratio: float, **kwargs):
+    return norm_eps_dominance(ShippedModel(d, ADAM, _base_sizes(d, ratio), batch=4, seq=4, **kwargs), seeds=SEEDS)
+
+
+def _rms_norm_identity(x, u, eps: float) -> tuple[float, float]:
+    """(output RMS, VJP gain) of a unit-gain RMS norm at ``eps`` on rows ``x`` with cotangent ``u``: y = x / D,
+    x̄ = (u_⊥ + ρ u_∥) / D, D² = m + eps, ρ = eps / D² (P402 1a, 1g)."""
+    m = x.pow(2).mean(-1, keepdim=True)
+    D, rho = (m + eps).sqrt(), eps / (m + eps)
+    along = (u * x).sum(-1, keepdim=True) / x.pow(2).sum(-1, keepdim=True) * x
+    return _rms(x / D), _rms((u - along + rho * along) / D) / _rms(u)
+
+
+@pytest.mark.parametrize("base_factor", [1e-4, 1.0], ids=["A_below_eps", "A_prime_null"])
+def test_p402_a_width_constant_moment_keeps_its_derived_slopes_with_eps_on_either_side(base_factor):
+    """A (moment ~1e-8 << eps, order 0): the diagnostic refutes at every width, the slopes are the derived ones, and
+    the constants are eps-aware (out RMS √(m/(m+eps)), gain ~1/√(m+eps)), not the eps-free 1 and 1/√m. A′ (multiplier
+    1): confirmed, same slopes."""
+    d = derive_for(_scaled_mlp(ONE, base_factor), ADAM)
+    op = _norm(d, "norm")
+    for ratio in WIDTHS:
+        found = _diagnostic(d, ratio)
+        assert found.confirmed is (base_factor == 1) and set(found.margins) == {"norm"}
+        assert all((r < 1) is (base_factor < 1) for r in found.margins["norm"])
+    passes = _passes(d, op, batch=4, seq=4)
+    assert not _slope_failures(op, passes, _derived(d, op))
+    for x, xbar, y, u in (run for seeds in passes for run in seeds):
+        out, gain = _rms_norm_identity(x, u, P402_EPS)
+        assert _rms(y) == pytest.approx(out, rel=1e-10) and _rms(xbar) / _rms(u) == pytest.approx(gain, rel=1e-10)
+        if base_factor < 1:     # the eps-free reading is ~10x off on both
+            free = _rms_norm_identity(x, u, 0.0)
+            assert free[0] > 5 * out and free[1] > 5 * gain
+
+
+def test_p402_negative_control_b_a_moment_falling_below_eps_takes_its_eps_dominated_slopes():
+    """B: a multiplier width^-1 (moment order -2, below eps over WIDTHS): out RMS slope -1, gain slope 0, which the
+    derivation must give (½ min(a, 0) = -1 on the forward, the gain's +1 cancelled). Fails on the eps-free rule."""
+    d = derive_for(_scaled_mlp(Mono.of(width=-1), 1e-4), ADAM)
+    op = _norm(d, "norm")
+    assert _diagnostic(d, 1).refuted == ("norm",)       # it reads the base build only, where the multiplier is 1e-4
+    failures = _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
+    assert not failures, failures
+
+
+def test_p402_negative_control_a_double_prime_a_growing_moment_below_a_clamp_reads_its_onset():
+    """A″: a clamped L2 norm over the width dim, its norm below eps on all of WIDTHS (moment order +1): the derivation
+    records an onset past WIDTHS and the measured slopes (+½, +½) are its reading before it."""
+    d = derive_for(_scaled_mlp(ONE, 1e-9, kind="l2", clamp=True), ADAM)
+    op = _norm(d, "norm")
+    assert all(_diagnostic(d, ratio).refuted == ("norm",) for ratio in WIDTHS)
+    failures = _slope_failures(op, _passes(d, op, batch=4, seq=4), _onset(d, op))
+    assert not failures, failures
+
+
+GDN_BATCH = 16      # sequences per pass: ~4% of position-0 heads below eps leaves no seed without one at the base
+
+
+def _release_gdn():
+    """The release Llama with one `DeltaMixer("gdn")` block (head_dim 8, seq 8), traced and derived along width."""
+    from experiments.models.llama import Llama
+
+    def build(**sizes):
+        return Llama(depth=1, vocab=64, seq=8, head_dim=8, mixers=("gdn",), **sizes)
+
+    def example(model):
+        return (torch.randint(0, 64, (2, 8)),)
+    return derive_for(trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)}).graph, ADAM)
+
+
+@pytest.mark.slow       # the release model's trace alone takes ~30 s
+def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its_derived_slopes(monkeypatch):
+    """C: the mixer's output RMS norm (eps `OUTPUT_NORM_EPS`), read on the declared drawn ids: refuted at the base
+    build (a width-free share of position-0 heads below eps), confirmed with eps below its smallest row moment, while
+    over widths 32-256 its output-RMS and VJP-gain slopes are the derived exponents."""
+    from experiments.models.llama import OUTPUT_NORM_EPS
+    d = _release_gdn()
+    (op,) = [op for op in d.graph.ops if op.kind == "norm" and op.inputs[0].producer is not None
+             and op.inputs[0].producer.kind == "delta_rule"]
+    name = op.output.name
+    assert op.attrs["eps"] == OUTPUT_NORM_EPS
+    failures = _slope_failures(op, _passes(d, op, batch=GDN_BATCH, seq=8), _derived(d, op))
+    assert not failures, failures
+
+    def read(eps):      # the statistic and the executor read the op's eps; its moment lies upstream of it
+        monkeypatch.setitem(op.attrs, "eps", eps)
+        return norm_eps_dominance(ShippedModel(d, ADAM, batch=GDN_BATCH, seq=8, inputs_are_data=True), seeds=SEEDS)
+    null, below, above = _bracket(read, OUTPUT_NORM_EPS, [name])
+    assert null.refuted == (name,) and all(r < 1 for r in null.margins[name]) and not null.unmeasured
+    assert below.confirmed and above.refuted == (name,)
