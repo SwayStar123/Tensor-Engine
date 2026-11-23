@@ -600,12 +600,12 @@ def test_rank_crossover_reports_an_unknown_lift_when_the_use_count_grows(kind):
     transform = kind(rank="auto", momentum=0)
     reading = transform.rank_reading(geometry)
     assert transform.resolved(geometry).rank == reading.rank == "one"
-    assert reading.chosen.input == "input_set"
+    assert {term.input for _, term in reading.limits} == {"input_set"}     # r along every axis
     assert lag_bounds(transform, 1) == (1.0, 1.0) and lag_bounds(transform, 2) is None
     (crossing,) = reading.crossovers_at("W")
     assert (crossing.axis, crossing.holds, crossing.regime) == ("batch", "above", "past step one")
     assert (crossing.crossover, crossing.constant) == (None, None)
-    assert tuple(term.input for term in crossing.base) == ("input_set", "uses")
+    assert tuple(term.input for term in crossing.base) == ("uses", "input_set")    # r below it, then above
 
 
 @pytest.mark.parametrize("make", [_vocab_graph, _fixed_vocab_graph])

@@ -346,15 +346,10 @@ def test_posthoc_changes_are_explained(key):
 
 # ----- the Tensor Programs limit on the rows where the derived reading differs or is new ---------------------------------
 
-GQA_NAMES = ("ln_attn", "W_k", "W_v", "ln_f", "unembed")
-# per case, the selected rows the limit refuses (quantity, name, step) and the read it cannot determine there
+# per case, the selected rows the limit refuses (quantity, name, step) and the read it cannot determine there (GQA:
+# none, its q_norm's eps kept in the limit bounding every derivative, `norm._tail_guard`, `FIXED_EPS_PARTICLES`)
 REFUSED = {
-    "gqa_fixed_kv": ({("delta", n, s) for n in GQA_NAMES for s in (1, 2, 3)}
-                     | {("grad", n, s) for n in GQA_NAMES for s in (1, 2)}
-                     | {("grad", n, 0) for n in GQA_NAMES[:3]} | {("update", n, 1) for n in GQA_NAMES[:3]}
-                     | {("update", n, s) for n in GQA_NAMES for s in (2, 3)},
-                     "its input W_q: it vanishes with order 8: the gradient through it reads E ||x||^-2 and its particle "
-                     "estimate E ||x||^-4, eps-dominated at order 8 or below and not sampled by the particles"),
+    "gqa_fixed_kv": (set(), ""),
     "two_heads_detached": ({("delta", "W_side", 3)}, "W_side@0 (change 3): no decided order"),
 }
 
@@ -365,7 +360,7 @@ def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name, w
     """GQA's shared K / V over fixed kv heads (`expand`) and the stop-gradient head: the rows where the derived reading
     differs from the old one or is new. The Tensor Programs limit runs the graph (no op kind is refused), the named
     weights' first updates are among the selected rows, the rows it refuses are exactly `REFUSED`'s, each reporting
-    refused for its stated read (GQA: q_norm's eps-dominated read, which the particles do not sample), and every other
+    refused for its stated read (GQA: none), and every other
     selected row agrees with the limit's order under SGD (without the particle-noise test no row is excused as noise)."""
     from tensor_engine.tp.compare import OPEN
     case = {c.name: c for c in P.CASES}[name]

@@ -910,6 +910,11 @@ MISSES: tuple[Miss, ...] = (
          0.2189),
     *(Miss(group, key, measured, cause, todo, category, model=model)
       for model, group, cause, todo, category, found in _RELEASE for key, measured in found.items()),
+    # test_first_step_pool: SGD's first-step gains at random logits on an overlapping biased pool (shared input)
+    *(Miss("pool shared input gain gaps", ("sgd", "overlap bias", (name, 0)), f"predicted / measured {ratio}",
+           "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
+           "findings 2026-11-19 'Pool's shared input at random logits'")
+      for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
 )
 
 

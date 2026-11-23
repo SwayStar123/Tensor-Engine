@@ -17,6 +17,7 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
 ROOT_FILES = {"LICENSE", "NOTICE", "README.md", "pyproject.toml", "MANIFEST.in", ".gitignore", ".gitattributes"}
 DIRS = ("tensor_engine/", "tests/", "tools/", "formal/", "experiments/", "docs/")
 PRIVATE = Path(__file__).with_suffix(".private.py")  # never exported
