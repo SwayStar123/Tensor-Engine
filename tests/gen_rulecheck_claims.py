@@ -16,7 +16,7 @@ from tensor_engine.claims import Claim
 RULES = Path(__file__).resolve().parent.parent / "formal" / "TensorEngine" / "Rules"
 TARGET = RULES / "Claims"
 # The rule model: `Model.lean` assembles the rules from these modules (`Gen`: the generated rule sets).
-MODEL_MODULES = ("Op", "Parse", "Gains", "Read", "Lang", "Gen", "Forward", "Delta", "Backward", "Model")
+MODEL_MODULES = ("Op", "Parse", "Gains", "Read", "Lang", "Gen", "Forward", "Delta", "Backward", "ParamActivation", "Model")
 
 
 def model_source() -> str:

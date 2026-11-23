@@ -5,7 +5,7 @@ from .core import Claim, claim_exports
 AREA = "TP4Class"
 LEAN_MODULES = (
     "TensorEngine.Proofs.TP4Class.Geometry",
-    "TensorEngine.Proofs.TP4Class.MlpSgd",
+    "TensorEngine.Proofs.TP4Class.MlpSgdCertificate",
 )
 LEAN_IMPORTS = LEAN_MODULES
 LEAN_OPENS = (
