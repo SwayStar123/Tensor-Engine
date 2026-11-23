@@ -2,7 +2,7 @@
 
 Paper derivation, 2026-11-23, not formalised. Status per statement: **[P]** proved here; **[S]** proof sketch;
 **[C]** rests on a cited result, under that result's hypotheses; **[A]** assumption. Paper attributions are checked
-against `docs/papers/` only. Measured counterparts: `docs/findings_log.md` 2026-11-23.
+against the paper notes cited below only. Measured counterparts: `docs/findings_log.md` 2026-11-23.
 
 ## Setting
 
@@ -31,12 +31,14 @@ two moments, the reduction is not exact: already the first update's law differs.
 **T1 (batch at fixed D) [C].** Both rules give ε ∝ B^-½, Malladi's `def:adam_scaling`
 (`docs/papers/adaptive_sde.md` [sqrt_scaling:8-10]). What is proved about it:
 - Malladi's `thm:scaling_rules` [sqrt_scaling:14-38]: a weak error (on expectations of test functions) C(1 + κ)η²
-  between the two batch sizes, for an Adam whose update reads v_k, not v_{k+1} [prelim:6], a well-behaved oracle with low skewness and bounded moments, noise dominating the mean gradient, and
-  states matched at a positive time t₀ (a warm start; [sqrt_scaling:48-55]). It does not cover a run from zero moments.
+  between the two batch sizes, for an Adam whose update reads v_k, not v_{k+1} [prelim:6], a well-behaved oracle
+  with low skewness and bounded moments, noise dominating the mean gradient, and states matched at a positive time
+  t₀ (a warm start; [sqrt_scaling:48-55]). It does not cover a run from zero moments.
 - For the shipped zero-initialised update: P47 item 1 (the premise `sde.SLOW_MEMORY_RESPONSE`), convergence of the
-  slow-memory chain as h → 0 with ε = e·s at fixed e ≥ 0 (s = σB^-½ the per-step noise scale), under Lipschitz force, bounded elliptic Lipschitz Σ^½ and
-  uniform fourth moments; a general O(h) weak rate is refuted there. Two batch sizes at one D are two values of h on
-  that chain (force √D·A/σ): each is as close to the limit as its own h allows.
+  slow-memory chain as h → 0 with ε = e·s at fixed e ≥ 0 (s = σB^-½ the per-step noise scale), under Lipschitz
+  force, bounded elliptic Lipschitz Σ^½ and uniform fourth moments; a general O(h) weak rate is refuted there. Two
+  batch sizes at one D are two values of h on that chain (force √D·A/σ): each is as close to the limit as its own h
+  allows.
 
 "Right" = approximate law invariance, with no general rate. Both rules are right.
 
@@ -61,7 +63,7 @@ invariance (exact along B ∝ D, in the limit along D).
   σ(θ_j)²/B + A(θ_j)² over the path, not the current state's value. Under (H4) [A]: along the compared runs this path
   average carries no D power (for example σ constant and A√B/σ ≪ 1 throughout), √v̂ ∝ B^-½ D^0 under either rule, so
   the engine's eps keeps ρ and the paper's raises it by √m_D. H4 fails where σ falls with the loss (an interpolating
-  problem). "Right" = keeping the operating point ρ; the engine's rule is right exactly as far as H4 holds.
+  problem). "Right" = keeping the operating point ρ: under H4 the engine's rule does, and the paper's does not.
 - (b) [S] Under the paper's rule, as D → ∞ at fixed B and e_b, ρ → ∞ and the step is (η₀/e_b) K^-1 m̂ (1 + O(1/ρ)),
   an Euler scheme with an O(K^-½) martingale for
 
@@ -74,8 +76,9 @@ invariance (exact along B ∝ D, in the limit along D).
   time ∝ √D; the paper's has per-step lr ∝ B/D and total time ∝ D^0.
 - (d) No loss optimum of eps along D is derived for either rule.
 
-**T4 (the paper's table) [algebra P; the paper's claims as `docs/papers/complete_d_p.md` records them].** Its lr, eps, β and step cells are Malladi's rule at κ = m_B/m_D: "B and D
-grown together at fixed iterations need no change" [cdp:151-154] composed with the batch rule [cdp:173-174].
+**T4 (the paper's table) [algebra P; the paper's claims as `docs/papers/complete_d_p.md` records them].** Its lr,
+eps, β and step cells are Malladi's rule at κ = m_B/m_D: "B and D grown together at fixed iterations need no change"
+[cdp:151-154] composed with the batch rule [cdp:173-174].
 Malladi's rule holds the SDE coefficients σ₀ = ση, ε₀ = εη, c_i fixed when the step noise scales as κ^-½ at a fixed
 mean gradient [sqrt_scaling:39-47]: a sufficient condition. Along D at fixed B on a fixed loss the noise does not
 move, so σ₀ ∝ D^-½; the paper holds ε₀, the engine holds ε₀/σ₀, and neither holds every coefficient. The paper
@@ -86,8 +89,8 @@ for width [app:169, 179, 185]. A differing assumption, not an error.
 entry by the factor (1 + ρ)/(1 + ρ√m_D), ρ the engine's: near 1 only while ρ√m_D ≪ 1. Closeness of whole
 trajectories on a fixed loss is not proved.
 
-**Signal-dominated corner [P, gauge].** v̂ → A²: eps ∝ |A|, B^0, with A's own D power on a stated family: D^-½ on the
-iso-horizon one, which the engine's signal-dominated scale emits. There the noise-dominated D^0 is half a power off
+**Signal-dominated corner [the gauge P; the emitted power is read from `sde`].** v̂ → A²: eps ∝ |A|, B^0, with A's
+own D power on a stated family: D^-½ on the iso-horizon one, which the engine's signal-dominated scale emits. There the noise-dominated D^0 is half a power off
 and the paper's D^+½ a full power.
 
 ## Predictions on a fixed loss (engine / paper)
@@ -101,5 +104,5 @@ and the paper's D^+½ a full power.
 
 ## Not proved
 
-T1 and T2b are cited, each under its source's hypotheses. T2c, T2d's engine limit and T3b are sketches. H4 is an assumption about the
-run. No final-loss optimum of eps along D is derived for either rule.
+T1 and T2b are cited, each under its source's hypotheses. T2c, T2d's engine limit and T3b are sketches. H4 is an
+assumption about the run. No final-loss optimum of eps along D is derived for either rule.
