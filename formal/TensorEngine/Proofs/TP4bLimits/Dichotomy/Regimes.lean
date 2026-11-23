@@ -8,9 +8,11 @@ import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.Programs.Univ.Layered.Block
 import TensorEngine.Proofs.Programs.Univ.Layered.Split
 import TensorEngine.Proofs.Programs.Rate.Rows
+import TensorEngine.Proofs.Programs.OuterRate.Projection
 import TensorEngine.Soundness.DeepInitBasic
 import TensorEngine.Soundness.GaussLayer
 import TensorEngine.Soundness.RatesBasic
+import TensorEngine.Soundness.RatesProd
 import Mathlib.MeasureTheory.Measure.OpenPos
 import Mathlib.Basic.Sign.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
@@ -1408,16 +1410,198 @@ private theorem slopeEnergy_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (k : 
   rw [harg]
   exact hx
 
+/-- The summable forward test holds along the draws used by the training experiment. -/
+private theorem init_column_ae (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k ≤ H)
+    {G : ℝ → ℝ} (hG : Blocks.PLx (fun u : Rows 1 => G (u 0))) :
+    ∀ᵐ z ∂widthLaw H d, Tendsto
+      (fun n => (∑ i, G (preact E.φ E.data (initial p (z n)) k a i)) / n) atTop
+      (𝓝 (∫ y, G (E.initDeviation a k * y) ∂gaussianReal 0 1)) :=
+  ProgramsAS.ae_tendsto_of_summable (E.init_column_cvI p hi.1 a k hk hG)
+    (widthLaw H d) (fun n z => z n)
+    (fun n => (measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n).measurable)
+    (fun n => (measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n).map_eq)
+
+/-- Empirical squared sensitivity in the units of the initialization readout. -/
+private def frozenBackEnergy (a : Fin B) (k : ℕ) : Observable H d := fun n z =>
+  (∑ i, ((n : ℝ) ^ p.outInit * sensitivity E.φ E.data (initial p z) k a i) ^ 2) / n
+
+/-- The terminal gate multiplies its slope by the original standard Gaussian coordinate. -/
+private theorem terminal_gate_row (a : Fin B) {n : ℕ} (hn : 0 < n) (z : Draw H d n) (i : Fin n) :
+    (n : ℝ) ^ p.outInit * sensitivity E.φ E.data (initial p z) H a i =
+      z.1 i (Fin.last d) * deriv E.φ (preact E.φ E.data (initial p z) H a i) := by
+  have hp : 0 < (n : ℝ) := by exact_mod_cast hn
+  simp only [sensitivity, Nat.sub_self, upstream]
+  change (n : ℝ) ^ p.outInit * (((n : ℝ) ^ (-p.outInit) * _) * _) = _
+  rw [mul_assoc ((n : ℝ) ^ (-p.outInit)), ← mul_assoc, ← Real.rpow_add hp,
+    add_neg_cancel, Real.rpow_zero, one_mul]
+
+/-- The terminal μ adjoint represents the normalized last gate for every stable initialization. -/
+private theorem terminal_gate_readout (hi : p.InitStable) (a : Fin B) :
+    ∃ A : Readout H d, ∀ n, 0 < n → ∀ z, A.eval z = E.frozenBackEnergy p a H n z := by
+  let q := AbcdParam.mup (H+1)
+  have hq : q.InitStable :=
+    ((AbcdParam.uniform_unique q (s := 0) (by norm_num) (by norm_num)).mpr
+      ⟨0, by simp [q, AbcdParam.mup, AbcdParam.shift]⟩).1
+  have hscale (l : Fin (H+1)) : p.a l.castSucc + p.b l.castSucc =
+      q.a l.castSucc + q.b l.castSucc := (hi.1 l).trans (hq.1 l).symm
+  have hin : p.a 0 + p.b 0 = q.a 0 + q.b 0 := hscale 0
+  have hpre {n : ℕ} (z : Draw H d n) : preact E.φ E.data (initial p z) H a =
+      preact E.φ E.data (initial q z) H a :=
+    E.preact_congr_prefix H a (fun i j => by simp only [initial, Edge.layer, hin])
+      (fun l _ i j => by simp only [initial, Edge.layer, hscale l.succ])
+  let S := singleProbe a 0
+  have hs : Smooth E.φ (E.routine S) :=
+    ⟨E.activation.diff, E.activation.derivative, S.regular, E.optimizer.regular⟩
+  obtain ⟨P,K,addr,_,hP⟩ := Clip.mu_history_registers (p := 0) (m := 0) E.φ E.data
+    (E.routine S) hs 1 0 (fun _ _ _ => 0) (fun _ _ _ => Blocks.PLx.const 0)
+    Fin.elim0 (fun _ _ => 0) (by
+      intro k x y hx hy
+      exact Blocks.PLx.const 0)
+  let j := addr (.adjoint 0 (Fin.last H) a)
+  let A : Readout H d := ⟨P,K,fun w => w j ^ 2,
+    by simpa only [pow_two] using (Blocks.PLx.coord j).mul (Blocks.PLx.coord j)⟩
+  refine ⟨A, fun n hn z => ?_⟩
+  change (∑ i, (P.rows K 0 z i j) ^ 2) / n = _
+  apply congrArg (fun x : ℝ => x / n)
+  apply Finset.sum_congr rfl
+  intro i _
+  have h := (hP n hn 0 z i).1 (.adjoint 0 (Fin.last H) a)
+  change P.rows K 0 z i j = (n : ℝ) * sensitivity E.φ E.data (initial q z) H a i at h
+  have hpow : (n : ℝ) ^ q.outInit = n := by
+    simp [q, AbcdParam.outInit, AbcdParam.mup, AbcdParam.uniform]
+  have hμ := E.terminal_gate_row q a hn z i
+  rw [hpow] at hμ
+  rw [h, hμ, E.terminal_gate_row p a hn z i, hpre z]
+
+/-- Conditional chi-square concentration identifies the terminal adjoint register's ket. -/
+private theorem terminal_gate_energy (hi : p.InitStable) (a : Fin B) :
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => E.frozenBackEnergy p a H n (z n))
+      atTop (𝓝 (E.slopeEnergy a H)) := by
+  obtain ⟨A, hA⟩ := E.terminal_gate_readout p hi a
+  let μ := primitiveLaw H (d+1)
+  let D (n : ℕ) (z : Draw H d n) (i : Fin n) := deriv E.φ (preact E.φ E.data (initial p z) H a i)
+  -- Replace only the readout, so the slope field is measurable on the first factor.
+  let ν (n : ℕ) := (μ n).prod (Programs.stdG (Fin n))
+  let withReadout (n : ℕ) (x : Draw H d n × Rows n) : Draw H d n :=
+    (Programs.snocCol (Programs.initCol x.1.1, x.2), x.1.2)
+  have hreplace (n : ℕ) : MeasurePreserving (withReadout n) (ν n) (μ n) := by
+    have hd : MeasurePreserving Programs.initCol (Limits.weightLaw n (d+1)) (Limits.weightLaw n d) :=
+      ⟨Programs.measurable_initCol n d, Programs.weightLaw_map_initCol n d⟩
+    have hdrop := ((MeasurePreserving.id (Programs.matsLaw H n)).prod hd).comp
+      (Measure.measurePreserving_swap (μ := Limits.weightLaw n (d+1)) (ν := Programs.matsLaw H n))
+    have hj := ((MeasurePreserving.id (Programs.matsLaw H n)).prod (Programs.measurePreserving_snocCol n d)).comp
+      (measurePreserving_prodAssoc (Programs.matsLaw H n) (Limits.weightLaw n d) (Programs.stdG (Fin n)))
+    exact (Measure.measurePreserving_swap.comp hj).comp (hdrop.prod (MeasurePreserving.id _))
+  have hD {n : ℕ} (x : Draw H d n × Rows n) (i : Fin n) : D n (withReadout n x) i = D n x.1 i := by
+    exact congrArg (deriv E.φ) (congrFun (E.preact_congr_prefix (U := initial p (withReadout n x))
+      (V := initial p x.1) H a (fun _ _ => by simp [initial, Edge.noise, withReadout, Programs.snocCol,
+        Programs.initCol, Fin.init]) (fun _ _ _ _ => rfl)) i)
+  have hDmeas (n : ℕ) : Measurable (D n) := by
+    obtain ⟨L,b,h⟩ := E.activation.derivative
+    have hd : Continuous (deriv E.φ) := h.continuous.comp (continuous_pi fun _ => continuous_id)
+    exact measurable_pi_iff.2 fun i => hd.measurable.comp (E.measurable_initial_preact p H a i)
+  have hsq : Blocks.PLx (fun u : Rows 1 => deriv E.φ (u 0) ^ 2) := by
+    simpa only [pow_two] using E.activation.derivative.mul E.activation.derivative
+  have hfour : Blocks.PLx (fun u : Rows 1 => deriv E.φ (u 0) ^ 4) := by
+    simpa only [show (4 : ℕ) = 2+2 by rfl, pow_add] using hsq.mul hsq
+  have h2 : Programs.CvP μ (fun n z => (∑ i, D n z i ^ 2) / n) (E.slopeEnergy a H) :=
+    fun ε hε => Rate.rateIdeal_summableRate.null
+      (E.init_column_cvI p hi.1 a H le_rfl (F := fun x => deriv E.φ x ^ 2) hsq ε hε)
+  have h4 : Programs.Tight μ (fun n z => (∑ i, D n z i ^ 4) / n) :=
+    Soundness.tight_of_cvP ((E.init_column_cvI p hi.1 a H le_rfl (F := fun x => deriv E.φ x ^ 4)
+      hfour).of_subset (J := Rate.ProbRate) Rate.rateIdeal_summableRate.null)
+  have hχ := Soundness.cvP_chi2_weighted μ D hDmeas h4
+  have h2' : Programs.CvP ν (fun n x => (∑ i, D n x.1 i ^ 2) / n) (E.slopeEnergy a H) :=
+    h2.transport (fun n => (measurePreserving_fst (μ := μ n) (ν := Programs.stdG (Fin n))).measurable)
+      (fun n => (measurePreserving_fst (μ := μ n) (ν := Programs.stdG (Fin n))).map_eq)
+  have hT : Programs.CvP ν (fun n x => (∑ i, D n x.1 i ^ 2 * x.2 i ^ 2) / n) (E.slopeEnergy a H) := by
+    simpa only [sub_add_cancel, zero_add] using hχ.add h2'
+  obtain ⟨L,b,hreg⟩ := A.regular
+  have hket : Programs.CvP ν (fun n x => A.eval (withReadout n x)) A.ket :=
+    nexort_in_probability A.program hreg (X := withReadout) (θ := fun _ _ => 0) (c₀ := 0)
+      hreplace (fun i => i.elim0)
+  have hid : A.ket = E.slopeEnergy a H := by
+    apply Programs.CvP.unique hket
+    apply hT.congr_ae
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    refine ae_of_all _ fun x => ?_
+    rw [hA n hn]
+    unfold frozenBackEnergy
+    apply congrArg (fun t : ℝ => t / n)
+    apply Finset.sum_congr rfl
+    intro i _
+    rw [E.terminal_gate_row p a hn (withReadout n x) i, mul_pow]
+    change D n x.1 i ^ 2 * x.2 i ^ 2 = (Programs.snocCol (Programs.initCol x.1.1, x.2) i (Fin.last d)) ^ 2 *
+      D n (withReadout n x) i ^ 2
+    rw [hD]
+    simp only [Programs.snocCol, Fin.snoc_last, mul_comm]
+  filter_upwards [A.ae (fun n (z : (s : ℕ) → Draw H d s) => z n)
+    (fun n => measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n)] with z hz
+  rw [← hid]
+  apply hz.congr'
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  exact hA n hn (z n)
+
+/-- The centered squared upstream field has zero limiting pairing with a forward row test. -/
+private theorem initial_upstream_centered (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k < H)
+    (G : ℝ → ℝ) (hG : Blocks.PLx (fun u : Rows 1 => G (u 0))) :
+    Vanishes (fun n z =>
+      (∑ i, G (preact E.φ E.data (initial p z) k a i) *
+        (((n : ℝ) ^ p.outInit * upstream E.φ E.data (initial p z) (H-k) a i) ^ 2 -
+          E.frozenBackEnergy p a (k+1) n z)) / n) := by
+  -- The transpose reuses the forward matrix: reflect the centered readout, fixing every forward operand.
+  -- The reverse operand is odd, so the BP-like opposite-orientation correction is zero.
+  -- Its Gaussian ket is independent of the forward preactivation, with variance equal to
+  -- the next gate's ket energy. Apply the two empirical PL tests on the same width draws.
+  sorry
+
 /-- The frozen reverse pass has one independent squared slope factor per remaining hidden layer. -/
 private theorem initial_sensitivity_moment (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k ≤ H) :
     ∀ᵐ z ∂widthLaw H d, Tendsto (fun n : ℕ =>
       (∑ i, ((n : ℝ) ^ p.outInit * sensitivity E.φ E.data (initial p (z n)) k a i) ^ 2) / n)
       atTop (𝓝 (∏ j ∈ Finset.Icc k H, E.slopeEnergy a j)) := by
-  -- Start the normalized reverse pass at the independent standard Gaussian readout. At init the
-  -- BP-like Gaussian recursion (zero transpose corrections) makes each upstream ket independent
-  -- of its same-layer preactivation. Multiplication by φ' multiplies its second moment by the
-  -- displayed Gaussian integral. Apply the squared-row test to the shared forward/transpose program.
-  sorry
+  let G (x : ℝ) := deriv E.φ x ^ 2
+  have hG : Blocks.PLx (fun u : Rows 1 => G (u 0)) := by
+    simpa only [G, pow_two] using E.activation.derivative.mul E.activation.derivative
+  let m (j : ℕ) := ∏ b ∈ Finset.Icc j H, E.slopeEnergy a b
+  let P (j : ℕ) := ∀ᵐ z ∂widthLaw H d,
+    Tendsto (fun n => E.frozenBackEnergy p a j n (z n)) atTop (𝓝 (m j))
+  have terminal : P H := by simpa [P, m] using E.terminal_gate_energy p hi a
+  have step (j : ℕ) (hj : j < H) (hnext : P (j+1)) : P j := by
+    have hm : m j = E.slopeEnergy a j * m (j+1) := by
+      unfold m
+      rw [← Finset.insert_Icc_add_one_left_eq_Icc hj.le, Finset.prod_insert (by simp)]
+    filter_upwards [E.initial_upstream_centered p hi a j hj G hG,
+      E.init_column_ae p hi a j hj.le hG, hnext] with z herror hslope hback
+    change Tendsto _ atTop (𝓝 (E.slopeEnergy a j)) at hslope
+    rw [hm]
+    have h := herror.add (hslope.mul hback)
+    rw [zero_add] at h
+    refine h.congr' (Eventually.of_forall fun n => ?_)
+    let b := E.frozenBackEnergy p a (j+1) n (z n)
+    let w := initial p (z n)
+    let D := fun i => deriv E.φ (preact E.φ E.data w j a i)
+    let u := fun i => (n : ℝ) ^ p.outInit * upstream E.φ E.data w (H-j) a i
+    change (∑ i, D i ^ 2 * (u i ^ 2 - b)) / n + ((∑ i, D i ^ 2) / n) * b =
+      E.frozenBackEnergy p a j n (z n)
+    rw [show E.frozenBackEnergy p a j n (z n) =
+      (∑ i, ((n : ℝ) ^ p.outInit * sensitivity E.φ E.data w j a i) ^ 2) / n from rfl,
+      div_mul_eq_mul_div₀, ← add_div, Finset.sum_mul, ← Finset.sum_add_distrib]
+    congr 1
+    apply Finset.sum_congr rfl
+    intro i _
+    dsimp [D, u, w, sensitivity]
+    ring
+  have descend (r : ℕ) : ∀ j, j + r = H → P j := by
+    induction r with
+    | zero =>
+      intro j hj
+      have he : j = H := by omega
+      exact he.symm ▸ terminal
+    | succ r ih =>
+      intro j hj
+      exact step j (by omega) (ih (j+1) (by omega))
+  exact descend (H-k) k (by omega)
 
 /-- At rate zero every entry of the executed history stays at its Gaussian initialization. -/
 private theorem zero_probe_weights (a : Fin B) (t : ℕ) {n : ℕ} (z : Draw H d n) :
@@ -2590,10 +2774,95 @@ private def lastRowStatistic (a : Fin B) (F : Rows 3 → ℝ) (β : ℝ → ℕ 
     preact E.φ E.data W H a i, β η n * Edge.noise z (.output i)]
   layerMeanSq (E.lastRowTensor a W u) (Fin.last H).castSucc
 
-/- Compile the bounded-gain hidden prefix at step one. Broadcast β as a scalar tending to
-   zero on widthLaw. At each fixed η its ket is the zero-noise-register ket. Now send η
-   to zero in that ket with the noise register fixed at zero. The two preactivations then
-   coincide. The edge average factors exactly, with a divisor d at the input tensor. -/
+/-- A row average on the masked column, with the readout-noise multiplier supplied separately. -/
+private def probeRowMean (a : Fin B) (k : ℕ) (G : Rows 3 → ℝ) (η b : ℝ) :
+    Observable H d := fun n z =>
+  (∑ i, G ![preact E.φ E.data (initial p z) k a i,
+    preact E.φ E.data (E.weights p (singleProbe a η) 1 z) k a i,
+    b * Edge.noise z (.output i)]) / n
+
+/-- Finite register representation of the masked forward prefix with a free noise multiplier. -/
+private theorem probeRowMean_program (hi : p.InitStable) (hg : p.InitFaithful)
+    (hr : ∀ i : Fin (H+1), 0 ≤ p.radius i.castSucc) (a : Fin B) (k : ℕ) (hk : k ≤ H)
+    (G : Rows 3 → ℝ) (hG : Blocks.PLx G) :
+    ∃ A : TrainingReadout H d B, ∀ η b n (z : Draw H d n),
+      A.P.avg (fun u => u A.coord) (A.inputs η n (fun _ => b)) z =
+        E.probeRowMean p a k G η b n z := by
+  -- Store the frozen activations and n^outInit times each sensitivity using the same matrices.
+  -- At the input, contract Q₀(-scaledSensitivity_i * data_j) against data_j by a fixed sum.
+  -- At a square layer, apply the initial matrix to the trained incoming feature. Subtract
+  -- η n^(-radius) times the row average of Q₀(-scaledSensitivity_i * initialFeature_j)
+  -- times trainedFeature_j. Faithfulness gives these arguments exactly at positive width.
+  -- A baseline slot carries b; multiply it by the original readout coordinate before G.
+  -- Both empirical means are zero at width zero.
+  sorry
+
+/-- The scalar-input ket is continuous in the rate and agrees at zero with the frozen forward law. -/
+private theorem probeRowMean_limit (hi : p.InitStable) (hg : p.InitFaithful)
+    (hr : ∀ i : Fin (H+1), 0 ≤ p.radius i.castSucc) (a : Fin B) (k : ℕ) (hk : k ≤ H)
+    (G : Rows 3 → ℝ) (hG : Blocks.PLx G) :
+    ∃ m : ℝ → ℝ, Continuous m ∧
+      m 0 = (∫ y, G ![E.initDeviation a k * y, E.initDeviation a k * y, 0] ∂gaussianReal 0 1) ∧
+      ∀ η (v : ℕ → ℝ), Tendsto v atTop (𝓝 0) →
+        (∀ n, Measurable (E.probeRowMean p a k G η (v n) n)) ∧
+        ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => E.probeRowMean p a k G η (v n) n (z n))
+          atTop (𝓝 (m η)) := by
+  obtain ⟨A, hA⟩ := E.probeRowMean_program p hi hg hr a k hk G hG
+  let m (η : ℝ) := A.P.encoded.ketAvg (fun row => row A.coord) (A.center η)
+  have hwidth (η : ℝ) (v : ℕ → ℝ) (hv : Tendsto v atTop (𝓝 0)) :
+      ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => E.probeRowMean p a k G η (v n) n (z n))
+        atTop (𝓝 (m η)) := by
+    have hc : Tendsto (fun n => A.inputs η n (fun _ => v n)) atTop (𝓝 (A.center η)) := by
+      apply tendsto_pi_nhds.2
+      intro j
+      change Tendsto (fun n => (A.slot j).value η n (fun _ => v n)) atTop (𝓝 ((A.slot j).limit η))
+      cases A.slot j with
+      | baseline i => exact hv
+      | rate => exact tendsto_const_nhds
+      | power e he =>
+        exact trainingScalar_tendsto (η := fun _ => η) tendsto_const_nhds (.power e he : TrainingScalar B)
+    filter_upwards [trainingReadout_ae A hc] with z hz
+    exact hz.congr' (Eventually.of_forall fun n => hA η (v n) n (z n))
+  refine ⟨m, trainingKet_continuous A, ?_, ?_⟩
+  · let f (j : Fin 3) (u : Rows 1) := (![u 0, u 0, 0] : Rows 3) j
+    have hf (j : Fin 3) : Blocks.PLx (f j) := by
+      fin_cases j
+      · exact Blocks.PLx.coord 0
+      · exact Blocks.PLx.coord 0
+      · exact Blocks.PLx.const 0
+    have hdiag : Blocks.PLx (fun u : Rows 1 => G ![u 0, u 0, 0]) :=
+      Blocks.PLx.comp_pl hG hf
+    obtain ⟨z, hz, hz₀⟩ := ((hwidth 0 (fun _ => 0) tendsto_const_nhds).and
+      (E.init_column_ae p hi a k hk (G := fun x => G ![x,x,0]) hdiag)).exists
+    apply tendsto_nhds_unique hz
+    simpa only [probeRowMean, E.zero_probe_weights p, zero_mul] using hz₀
+  · intro η v hv
+    refine ⟨fun n => ?_, hwidth η v hv⟩
+    let c := A.inputs η n (fun _ => v n)
+    have hrow : Measurable (fun z : Draw H d n => A.P.rows A.K c z) :=
+      (Programs.OuterRate.measurable_primitive_rows A.P A.K n).comp (measurable_id.prodMk measurable_const)
+    have hread : Measurable (fun z : Draw H d n => A.P.avg (fun row => row A.coord) c z) :=
+      (Finset.measurable_sum _ fun i _ =>
+        (measurable_pi_apply A.coord).comp ((measurable_pi_apply i).comp hrow)).div_const _
+    exact (funext (hA η (v n) n)) ▸ hread
+
+/-- The last tensor square separates its incoming energy and its tested row mean at every width. -/
+private theorem lastRowStatistic_factor (a : Fin B) (F : Rows 3 → ℝ) (β : ℝ → ℕ → ℝ)
+    (η : ℝ) (n : ℕ) (z : Draw H d n) :
+    E.lastRowStatistic p a F β η n z =
+      (if H = 0 then (∑ j, E.data a j ^ 2) / d else
+        E.probeRowMean p a (H-1) (fun u => E.φ (u 1) ^ 2) η 0 n z) *
+      E.probeRowMean p a H (fun u => F u ^ 2) η (β η n) n z := by
+  by_cases h₀ : H = 0
+  · simp only [lastRowStatistic, layerMeanSq, layerSum, Fin.val_castSucc, Fin.val_last,
+      dif_pos h₀, if_pos h₀, lastRowTensor, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+      nsmul_eq_mul, mul_one, meanSq_outer, probeRowMean]
+    exact mul_comm _ _
+  · simp only [lastRowStatistic, layerMeanSq, layerSum, Fin.val_castSucc, Fin.val_last,
+      dif_neg h₀, dif_pos le_rfl, if_neg h₀, lastRowTensor, Finset.sum_const, Finset.card_univ,
+      Fintype.card_fin, nsmul_eq_mul, mul_one, meanSq_outer, probeRowMean]
+    exact mul_comm _ _
+
 /-- Joint one-step row-test continuity at zero rate on a masked column [TP4b:2674–2679]. -/
 private theorem last_row_test_expansion (hi : p.InitStable) (hg : p.InitFaithful)
     (hr : ∀ i : Fin (H+1), 0 ≤ p.radius i.castSucc) (a : Fin B)
@@ -2603,7 +2872,49 @@ private theorem last_row_test_expansion (hi : p.InitStable) (hg : p.InitFaithful
     ProbeExpansion (E.lastRowStatistic p a F β) 0 0
       ((s ^ 2 / (if H = 0 then (d : ℝ) else 1)) *
         ∫ y, F ![s*y, s*y, 0] ^ 2 ∂gaussianReal 0 1) := by
-  sorry
+  let Y (η : ℝ) : Observable H d := fun n z =>
+    if H = 0 then (∑ j, E.data a j ^ 2) / d else
+      E.probeRowMean p a (H-1) (fun u => E.φ (u 1) ^ 2) η 0 n z
+  have hY : ∃ q : ℝ → ℝ, Continuous q ∧
+      q 0 = E.initDeviation a H ^ 2 / (if H = 0 then (d : ℝ) else 1) ∧
+      ∀ η, (∀ n, Measurable (Y η n)) ∧
+        ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => Y η n (z n)) atTop (𝓝 (q η)) := by
+    by_cases h₀ : H = 0
+    · refine ⟨fun _ => (∑ j, E.data a j ^ 2) / d, continuous_const, ?_, ?_⟩
+      · rw [if_pos h₀, congrArg (E.initDeviation a) h₀, initDeviation,
+          Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _)]
+      · intro η
+        simp only [Y, if_pos h₀]
+        exact ⟨fun _ => measurable_const, ae_of_all _ fun _ => tendsto_const_nhds⟩
+    · have hφ : Blocks.PLx (fun u : Rows 3 => E.φ (u 1)) :=
+        Blocks.PLx.comp_pl E.activation.pl (fun _ : Fin 1 => Blocks.PLx.coord (1 : Fin 3))
+      obtain ⟨q, hq, hq₀, hw⟩ := E.probeRowMean_limit p hi hg hr a (H-1) (Nat.sub_le _ _)
+        (fun u => E.φ (u 1) ^ 2) (by simpa only [pow_two] using hφ.mul hφ)
+      refine ⟨q, hq, ?_, fun η => ?_⟩
+      · have he : H-1+1 = H := by omega
+        have hs : E.initDeviation a ((H-1)+1) ^ 2 =
+            ∫ y, E.φ (E.initDeviation a (H-1) * y) ^ 2 ∂gaussianReal 0 1 :=
+          Real.sq_sqrt (integral_nonneg fun _ => sq_nonneg _)
+        rw [he] at hs
+        rw [if_neg h₀, div_one, hs]
+        exact hq₀
+      · simpa only [Y, if_neg h₀] using hw η (fun _ => 0) tendsto_const_nhds
+  obtain ⟨q, hq, hq₀, hYwidth⟩ := hY
+  obtain ⟨m, hm, hm₀, hMwidth⟩ := E.probeRowMean_limit p hi hg hr a H le_rfl
+    (fun u => F u ^ 2) (by simpa only [pow_two] using hF.mul hF)
+  refine ⟨fun η => q η * m η, ?_, ?_⟩
+  · have hlim : Tendsto (fun η => q η * m η) (𝓝[>] 0) (𝓝 (q 0 * m 0)) :=
+      (hq.mul hm).continuousAt.tendsto.mono_left nhdsWithin_le_nhds
+    simpa only [pow_zero, div_one, hq₀, hm₀] using hlim
+  · intro η hη
+    obtain ⟨hYm, hYlim⟩ := hYwidth η
+    obtain ⟨hMm, hMlim⟩ := hMwidth η (β η) (hβ η hη)
+    constructor
+    · intro n
+      simpa only [E.lastRowStatistic_factor p, Y] using (hYm n).mul (hMm n)
+    · filter_upwards [hYlim, hMlim] with z hy hx
+      simpa only [neg_zero, Real.rpow_zero, one_mul, E.lastRowStatistic_factor p, Y, sub_self] using
+        (hy.mul hx).sub_const (q η * m η)
 
 /-- In readout-step units the old Gaussian and the signed optimizer output are on the same row. -/
 private def updatedReadoutRow (u : Rows 3) : ℝ :=
