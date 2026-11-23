@@ -316,10 +316,11 @@ def test_the_seed_margin_is_calibrated_on_a_held_out_block(model, checks, seeds)
 
 @pytest.mark.slow
 def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypatch):
-    """One model stands for the shared machinery: two parameters whose own checks pass, one whose first step the finite
-    law reads and one read against the derivation, their lr exponents raised by PERTURBATION, each fail an own change
-    row of each check upward (beyond the margin), unlisted for each ratchet, and listed they make the release tree
-    refuse."""
+    """One model stands for the shared machinery: two parameters whose own checks pass, their lr exponents raised by
+    PERTURBATION: one read against the derivation fails an own change row of each check upward (beyond the margin),
+    one the finite law reads fails its first-step LAW row (its joint conformance row sits below its exponent at these
+    widths, so the shift only reaches SMALL_SIZES there); unlisted for each ratchet, and listed they make the release
+    tree refuse."""
     from tests.test_release_tree import Rules
     from tools import release_tree
     model = RELEASE_MODELS[0]
@@ -333,13 +334,16 @@ def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypa
         mine = own(checks(model), g)
         return (not own(_missed(checks(model)), g)
                 and any(k[1] in ("delta", LAW) and checks(model)[k].side != LOWER for k in mine))
-    passing = [g for g in _stepped(_release(model)) if all(plantable(checks, g) for checks in groups.values())]
+    stepped = _stepped(_release(model))
     read = {k[2].split(" -> ")[0] for k in _first_steps(model) if k[1] == LAW}
-    targets = (next(g for g in passing if g in read), next(g for g in passing if g not in read))
+    law = next(g for g in stepped if g in read and plantable(_first_steps, g)
+               and not own(_missed(_conformance(model)), g))
+    exponent = next(g for g in stepped if g not in read and all(plantable(checks, g) for checks in groups.values()))
+    targets = (law, exponent)
     fired = {group: _missed(checks(model, perturbed=targets), underpowered=False) for group, checks in groups.items()}
     for group, checks in groups.items():
         planted_keys = set()
-        for target in targets:
+        for target in (exponent, law) if checks is _first_steps else (exponent,):
             mine = {k for k in own(fired[group], target) if k[1] in ("delta", LAW) and raised(checks, k)}
             assert mine, (target, fired[group])
             planted_keys |= mine
