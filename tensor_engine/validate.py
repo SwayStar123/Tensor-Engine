@@ -1419,10 +1419,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                             for name, ms in layers.items():
                                 acc.setdefault(("param", name), []).append(float(np.mean(ms)))
                             if ratio == ratios[0]:      # at the first size, its largest over the seeds
-                                stepped = {traced.engine_name(n) for n, p in model.named_parameters()
-                                           if p.grad is not None and not zero("param", traced.engine_name(n))}
+                                stepped = {n for n in layers if rules[n].lr is not None and not zero("param", n)}
                                 for name, found in _gradient_signal(graph, inputs, traced, roles_at, held,
-                                                                    stepped & set(layers)).items():
+                                                                    stepped).items():
                                     signal[name] = max(signal.get(name, 0.0), found)
                             decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                           base_betas=base_betas, base_weight_decay=DECAY_PROBE)

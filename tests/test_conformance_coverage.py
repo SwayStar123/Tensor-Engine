@@ -194,3 +194,28 @@ def test_a_loss_invariant_class_fails_its_step_coefficients():
     assert not [(name, c) for name, by_coef in cells.items() if name != "conv.bias" for c, by_axis in by_coef.items()
                 if by_axis["width"].status is Outcome.FAILED]
 
+
+class KeyBias(nn.Module):
+    """Single-head attention whose zero key bias softmax removes (BERT's): unstepped, no onset, its gradient computed."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.q, self.k, self.v = nn.Linear(8, width), nn.Linear(8, width), nn.Linear(8, width, bias=False)
+        self.out = nn.Linear(width, 4, bias=False)
+        nn.init.zeros_(self.q.bias)
+        nn.init.zeros_(self.k.bias)
+
+    def forward(self, x):
+        scores = self.q(x) @ self.k(x).transpose(-1, -2) / self.q.out_features
+        return self.out(scores.softmax(-1) @ self.v(x))
+
+
+def test_the_signal_reads_the_stepped_classes_only():
+    example = lambda model: (torch.randn(2, 6, 8),)  # noqa: E731
+    traced = trace(KeyBias, example, (16, 32), {"x": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    assert rules["k.bias"].lr is None
+    result = module_conformance(KeyBias, example, traced, derivation, rules, ADAM, seeds=2)
+    assert set(result.signal["width"]) == {name for name, rule in rules.items() if rule.lr is not None}
+
