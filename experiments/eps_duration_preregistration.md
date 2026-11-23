@@ -86,3 +86,55 @@ numbers reproduced bit for bit.
   and 531 SE from it. C1 B x1 still passes, C1 B x4 still FAILS, and C3 still passes.
   C1's residual clause has no derived alternative: unresolved, it passes. So a C1 pass means the eps* slope is resolved
   from the paper premise and the departures are not resolved from the engine's values, not that they are zero.
+
+## Amendment 2 after the second review (2026-11-23; criteria in `AMENDED_2`)
+
+- Null SE: the D-slopes' stream-split null (C1 eps*, C3 rho, F1) had twice the variance of the least-squares slope
+  (divided by Sxx, not Sxx^2, endpoints only). One helper (`_null_slope`) now takes, per seed, the slope of half the
+  stream difference over every cell. That is sum_dd' w_d w_d' Cov_dd' with w_d = (x_d - mean x)/Sxx. It keeps the
+  cross-cell covariance, which is not zero: a stream's data seed is the same at every cell. Point estimates are
+  unchanged; SEs change. Rerun of round 3 on seeds 300..304: _numbers to be filled in; a flipped gate is a failure._
+- G1's planted part was Adam's loss-scale gauge again. It is replaced by G2: the loss times PAPER_EPS across D
+  x{1,4,16} on the weak family (B x1, seeds 300..302, both streams) through `weak_verdicts` must add exactly PAPER_EPS's
+  tokens exponent to every seed's eps* slope. Result: _to be filled in_.
+- F3's retuned lr is the argmin on a 0.5-octave grid. It can be off by up to 1/4 octave per rule, so "more than an lr
+  cut" is not resolved at this resolution. Round 4's J fits the vertex.
+- Framing: the paper's eps is Malladi's batch rule with kappa = m_B/m_D, a differing convention. It is not "eps tracks
+  sqrt(v)". F1 is a bias check of the EMA and clocks on a state-independent second moment; round 4's N tests a drifting
+  one. Steps are read from `SCHEDULE.steps` (no number changes). From here on the criteria live only in the script's
+  dicts; this file states the rationale and the outcomes.
+
+## Round 4 (preregistered 2026-11-23, before any evaluation run; criteria in `REGISTERED_R4`)
+
+Evaluation seeds 400..404. The MLP tasks' base (lr, eps) is chosen on design seeds 110..115 only
+(`--stage design_nonlinear`: the joint-grid minimum at B x1, D x1, eps binding, rho ~ 1). The constants are committed
+before the evaluation stages run. The null is the stream split through the same statistic (`_null_slope`), with SE =
+max(seed, null). Decisions are at K = 3 SE (4 dof). Unbracketed optima and unresolved SEs make a gate INVALID. Theory:
+the referee derivation's (ii), T4 and its prediction table.
+
+- **J (joint optimum, fixed problem).** This is what a transfer rule must get right: where the tuned eps* goes. Theory
+  (T4d, frozen-v quadratic, constant lr): eps* ~ D^0, with a log-slow drift, and lr* ~ D^-1 log D. So neither rule's
+  D^-1/2 lr is the loss optimum on a fixed loss, and the lr* slope is descriptive. Fit: a 2-D quadratic in log loss on
+  the 3x3 cells around the grid minimum, not 1-D profiles. The cross term follows the lr-eps ridge, and the fit is
+  exact on a log-quadratic bowl, so J2's planted shift comes back exactly. Outcomes: engine (eps* D-free) supports the
+  engine's rule. Paper (eps* ~ D^1/2) counts **against the engine's rule**. Neither (a resolved slope at another rate)
+  also counts against the engine's D^0, though not for the paper.
+- **N (MLP teacher-student, W1 / b1 / W2 groups).** One task has label noise (a noise floor). The other has none: it
+  interpolates, its per-sample noise shrinks with the loss, and sqrt(v_hat) can drift. Theory (T4a): sqrt(v_hat) ~ D^0
+  under both rules if the visited noise scale does not drift with D. Then rho ~ D^0 under the engine and D^1/2 under the
+  paper. N1 tests this on the label-noise task. A slope resolved within 3 SE of +1/2 there means the paper's premise
+  holds and counts **against the engine's rule**. A resolved positive slope below that means the state's noise grows
+  with D (partial). For the label-free task, theory expects a slope <= 0 and never +1/2. That slope is reported as the
+  measured drift, not as a pass or fail on the engine. A negative drift means the engine's rho grows with D (eps binds
+  more), the opposite direction from the paper's factor.
+- **P (eps binding hard).** The linear task with eps x 16, so rho_b >> 1 (measured rho_b reported), at the pinned
+  transferred (lr, eps). Theory: the paper rule tends to (ODE*), a deterministic heavy-ball flow of fixed total time
+  eta0/e_b. Its tail loss plateaus (D-slope -> 0) and its stream spread falls ~D^-1. The engine rule is SGD-momentum
+  with gradient-flow time ~ D^1/2, so its loss keeps falling. Failure meanings: P1 FAIL means the paper's loss keeps
+  improving, so ODE* is not reached at this rho. P2 FAIL means the statistic cannot resolve a falling loss, so P1 is
+  uninterpretable. P3 FAIL means the runs move away from ODE*, which contradicts the limit, or the constants map
+  (betas -> c1, steps x lr/eps) is wrong. This is rho >> 1 only. It says nothing at rho << 1, where the rules cannot be
+  told apart.
+- Detectors: J2 and N3 put PAPER_EPS across the D cells through the same fit or slope (exact). N2 checks the B-slope
+  where label noise dominates. P2 is P's detector. The MLP's J (B x1, label noise) runs only if the measured per-step
+  cost allows it; if run, it uses J's criteria.

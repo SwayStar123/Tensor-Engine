@@ -1,7 +1,9 @@
-"""experiments/eps_duration: the gauge control, the renderer and the family it relies on, and its detector."""
+"""experiments/eps_duration: the gauge control, the renderer and the family it relies on, the nulls, the joint fit, the
+MLP task and the eps-dominant flow constants, and the detectors."""
 import math
 
 import numpy as np
+import torch
 
 from experiments import eps_duration as E
 from tests import references as ref
@@ -15,17 +17,13 @@ def test_gauge_control_is_bitwise():
     assert float((a["path"] - b["path"]).abs().max()) == 0.0
 
 
-def test_eps_star_moves_by_the_gauge_and_the_planted_factor():
-    """loss x4 moves a bracketed eps* by log2 4; a planted PAPER_EPS factor by its tokens exponent per doubling."""
+def test_eps_star_moves_by_the_gauge():
+    """loss x4 moves a bracketed eps* by log2 4."""
     one = E.STREAMS[:1]
     base = E.curves([(1, 1)], (0,), 1, streams=one)
     scaled = E.curves([(1, 1)], (0,), 1, streams=one, loss_scale=4.0)
-    plain = E.curves([(1, 4)], (0,), 1, streams=one)
-    planted = E.curves([(1, 4)], (0,), 1, streams=one, loss_scale=E.PAPER_EPS.value({"tokens": 4}))
-    assert E.unbracketed(base, scaled, plain, planted) == []
+    assert E.unbracketed(base, scaled) == []
     assert E.exact(E.shifts(base, scaled), math.log2(4))
-    (added,) = E.shifts(plain, planted)
-    assert E.exact([added / math.log2(4)], float(E.PAPER_EPS.get("tokens")))
 
 
 def _parabola(centre: float) -> dict:
@@ -61,14 +59,39 @@ def test_run_trains_with_the_schedule_and_the_paper_eps_override():
     assert E.PAPER_EPS.value(ratios) != 1.0
 
 
+def _measured_gradients(rd: int) -> tuple[float, float]:
+    """On run's sampler (the same draws at every D) and loss at the init: the population gradient's norm and the
+    one-sample label-noise gradient's RMS."""
+    spec = E.TASKS["linear"]
+    model, ratios = E._model(1, rd, 0)
+    teacher = spec.teacher(model, 0)
+    x, t = E._batch(spec, teacher, *E._family(ratios, False, spec), 4096, torch.Generator().manual_seed(0))
+    (y,), _ = model(None, inputs={"x": x})
+    params = list(model.parameters())
+    (mean,) = torch.autograd.grad(((y - spec.target(teacher, x)) ** 2).sum(-1).mean(), params, retain_graph=True)
+    (full,) = torch.autograd.grad(((y - t) ** 2).sum(-1).mean(), params)
+    return float(mean.norm()), float((full - mean).norm()) * math.sqrt(len(x))
+
+
 def test_family_realises_weak():
-    for rd in (1, 4, 16, 64):
-        ratios = {"batch": 1, "tokens": rd}
-        c, noise = E._family(ratios, fixed=False)
-        mean = E.WEAK.mean_gradient.value(ratios) / E.WEAK.displacement.value(ratios)
-        assert math.isclose(c ** 2, mean, rel_tol=1e-12)
-        assert math.isclose(noise * c, E.SIGMA * E.WEAK.token_noise.value(ratios), rel_tol=1e-12)
-        assert E._family(ratios, fixed=True) == (1.0, E.SIGMA)
+    """The realised mean gradient and one-sample noise move along D as WEAK's mean_gradient and token_noise."""
+    (g1, n1), (g16, n16) = _measured_gradients(1), _measured_gradients(16)
+    at = lambda rd: {"batch": 1, "tokens": rd, "width": 1}
+    assert math.isclose(g16 / g1, E.WEAK.mean_gradient.value(at(16)) / E.WEAK.mean_gradient.value(at(1)), rel_tol=1e-9)
+    assert math.isclose(n16 / n1, E.WEAK.token_noise.value(at(16)) / E.WEAK.token_noise.value(at(1)), rel_tol=1e-9)
+    assert E._family(at(16), fixed=True, spec=E.TASKS["linear"]) == (1.0, E.SIGMA)
+
+
+def test_null_slope_is_the_weighted_split_variance():
+    """sd over seeds of the half-stream-difference slope = sqrt(w^T C w / n), w_d = (x_d - mean x) / Sxx, C the cells'
+    split covariance (sum_d w_d^2 var_d when the cells are independent), on an unequally spaced grid."""
+    rng = np.random.default_rng(1)
+    x = np.log2([1.0, 2.0, 8.0, 64.0])
+    per_stream = [rng.normal(size=(2, len(x))) for _ in range(6)]
+    half = np.array([(a - b) / 2 for a, b in per_stream])
+    w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    expected = math.sqrt(w @ np.cov(half.T) @ w / len(per_stream))
+    assert math.isclose(E._null_slope(per_stream, x), expected, rel_tol=1e-12)
 
 
 def _synthetic(k: float, b: float, batches, durations, seeds, jitter: float = 0.0, offset: float = 0.0) -> dict:
@@ -117,3 +140,66 @@ def test_batch_slope_is_per_seed_with_the_stream_split_null():
     assert math.isclose(m, per_seed.mean(), rel_tol=1e-12)
     assert math.isclose(emp, np.std(per_seed, ddof=1) / 2, rel_tol=1e-12)
     assert math.isclose(null, np.std(2 * split, ddof=1) / 2 / 2, rel_tol=1e-12)
+
+
+def _bowls(k: float, grids: dict, seeds, eps0: float = 0.3) -> dict:
+    """Two identical streams of log-quadratic surfaces (with a cross term) whose optimum sits at log2 lr -0.3 and
+    log2 eps eps0 + (k + 0.01 seed) log2 rd."""
+    out = {}
+    for rd, (lr, eps) in grids.items():
+        for s in seeds:
+            u = (lr[:, None] + 0.3) / (lr[1] - lr[0])
+            v = eps[None, :] - eps0 - (k + 0.01 * s) * math.log2(rd)
+            loss = np.exp(u ** 2 + v ** 2 + 0.3 * u * v + 1)
+            out[1, rd, s] = {"loss": np.stack([loss] * 2), "log2_rho": np.zeros((2, *loss.shape))}
+    return out
+
+
+def test_joint_fit_assigns_the_rules_recovers_the_planted_shift_and_is_invalid_on_an_edge():
+    """Through `joint_table` and `joint_verdicts`: an eps* moving at the engine's (paper's) tokens exponent is assigned
+    to it; the planted surfaces (shifted by PAPER_SHIFT log2 D on the shifted grid) add exactly PAPER_SHIFT; an optimum
+    beyond the grid is INVALID."""
+    seeds, x = (0, 1, 2), np.log2(E.DURATIONS_R4)
+    engine, paper = float(E.SCHEDULE.eps.get("tokens")), float(E.PAPER["eps"].get("tokens"))
+    slopes = {}
+    for k, winner in ((engine, "engine"), (paper, "paper")):
+        verdicts = {}
+        table, bad = E.joint_table(_bowls(k, E.J_GRIDS, seeds), 1, E.DURATIONS_R4, seeds, E.J_GRIDS)
+        stats = E.joint_verdicts(table, bad, seeds, "synthetic", verdicts)
+        assert bad == [] and stats["label"] == winner
+        assert math.isclose(stats["eps"]["slope"], engine + k + 0.01, abs_tol=1e-9)
+        assert math.isclose(stats["lr"]["slope"], float(E.SCHEDULE.lr.get("tokens")), abs_tol=1e-9)
+        assert verdicts["J1 synthetic"]["status"] == ("PASS" if winner == "engine" else "FAIL")
+        slopes[k] = [np.polyfit(x, table[s][1, 0], 1)[0] for s in seeds]
+    shifted = {rd: (lr, eps + E.PAPER_SHIFT * math.log2(rd)) for rd, (lr, eps) in E.J_GRIDS.items()}
+    planted, bad = E.joint_table(_bowls(engine + E.PAPER_SHIFT, shifted, seeds), 1, E.DURATIONS_R4, seeds, shifted)
+    added = [np.polyfit(x, planted[s][1, 0], 1)[0] - a for s, a in zip(seeds, slopes[engine])]
+    assert bad == [] and E.exact(added, E.PAPER_SHIFT)
+    verdicts = {}
+    edge = _bowls(engine, E.J_GRIDS, seeds, eps0=E.J_GRIDS[1][1][-1] + 0.6)
+    E.joint_verdicts(*E.joint_table(edge, 1, E.DURATIONS_R4, seeds, E.J_GRIDS), seeds, "edge", verdicts)
+    assert verdicts["J1 edge"]["status"] == "INVALID"
+
+
+def test_mlp_task_on_the_shipped_path():
+    """The MLP preset: one rendered group per graph parameter (several), the same teacher at every cell (a fixed
+    problem), and Adam's gauge (loss and eps x2) leaves the run bitwise unchanged while every group's sqrt(v_hat) moves
+    by exactly one octave (the N3 mechanism)."""
+    spec = E.TASKS["mlp_noisy"]
+    model, ratios = E._model(1, 1, 0, "mlp_noisy")
+    groups = E._groups(model, ratios, 1e-2, 1e-3, "engine")
+    assert len(groups) > 1
+    assert sorted(g["name"].rsplit("__", 1)[0] for g in groups) == sorted(model.graph.params)
+    assert torch.equal(spec.teacher(model, 0)["y"], spec.teacher(E._model(4, 16, 0, "mlp_noisy")[0], 0)["y"])
+    job = dict(rb=1, rd=1, seed=0, lr=1e-2, eps=1e-3, task="mlp_noisy", fixed=True, trajectory=True)
+    a, b = E.run(**job), E.run(**job, loss_scale=2.0, eps_scale=2.0)
+    assert float((a["path"] - b["path"]).abs().max()) == 0.0
+    assert len(a["group_log2_root_v"]) == len(groups) and math.isfinite(a["loss"])
+    assert all(abs(y - x - 1) < 1e-12 for x, y in zip(a["group_log2_root_v"], b["group_log2_root_v"]))
+
+
+def test_paper_flow_constants_are_duration_free():
+    """The paper rule's rendered steps x lr / eps and steps x (1 - beta1), (ODE*)'s time and momentum rate, are the
+    same at D x1 and x64."""
+    one, many = (E._flow_constants(*E._model(1, rd, 0)) for rd in (1, 64))
+    assert all(math.isclose(a, b, rel_tol=1e-12) for a, b in zip(one, many))
