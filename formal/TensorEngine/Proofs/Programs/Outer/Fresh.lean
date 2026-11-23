@@ -103,9 +103,9 @@ private lemma pl_init {j : ℕ} {g : (Fin j → ℝ) → ℝ} {L : ℝ} {p : ℕ
   PLn.comp_hom (show PLn g L p from hg) (initHom j) fun x =>
     (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2 fun i : Fin j => norm_le_pi_norm x i.castSucc
 
-/-- A row map that maps the prefix by G and appends a pseudo-Lipschitz coordinate has pseudo-Lipschitz coordinates. -/
-private lemma coordPL_snoc {j k : ℕ} {G : (Fin j → ℝ) → Fin k → ℝ} (hG : CoordPL G) {h : (Fin (j + 1) → ℝ) → ℝ}
-    (hh : Blocks.PLx h) :
+/-- Mapping the prefix by G and appending a pseudo-Lipschitz coordinate gives pseudo-Lipschitz coordinates. -/
+private lemma coordPL_snoc {j k : ℕ} {G : (Fin j → ℝ) → Fin k → ℝ} (hG : CoordPL G)
+    {h : (Fin (j + 1) → ℝ) → ℝ} (hh : Blocks.PLx h) :
     CoordPL fun w : Fin (j + 1) → ℝ => (Fin.snoc (α := fun _ => ℝ) (G (Fin.init w)) (h w) : Fin (k + 1) → ℝ) := by
   intro c
   refine Fin.lastCases ?_ (fun c' => ?_) c
@@ -222,10 +222,9 @@ private lemma proj_tail {n : ℕ} {c : Fin n → ℝ} (hc : ∑ i, c i ^ 2 ≤ 1
         exact mul_meas_ge_le_integral_of_nonneg (Eventually.of_forall fun z => by positivity)
           (Limits.integrable_one_add_abs_pow _ 1) _
 
-variable {dir : ∀ n, Ω n → Fin n → ℝ}
-
 /-- The projection ⟨dir, ζ⟩ of fresh normals on a direction in the unit ball: its even powers are o(n). -/
-private lemma cvp_proj (hdm : ∀ n, Measurable (dir n)) (hdir : ∀ n ω, ∑ i, dir n ω i ^ 2 ≤ 1) (r : ℕ) :
+private lemma cvp_proj {dir : ∀ n, Ω n → Fin n → ℝ} (hdm : ∀ n, Measurable (dir n))
+    (hdir : ∀ n ω, ∑ i, dir n ω i ^ 2 ≤ 1) (r : ℕ) :
     CvP (fun n => (P n).prod (stdG (Fin n)))
       (fun n q => (∑ l, dir n q.1 l * q.2 l) ^ (2 * r + 2) / n) 0 := by
   refine CvP.of_le (fun ε n => ENNReal.ofReal ((∫ z, (1 + |z|) ^ (2 * r + 2) ∂gaussianReal 0 1) / ε / n))
@@ -233,7 +232,8 @@ private lemma cvp_proj (hdm : ∀ n, Measurable (dir n)) (hdir : ∀ n ω, ∑ i
   · rw [← ENNReal.ofReal_zero]
     exact ENNReal.tendsto_ofReal (tendsto_const_div_atTop_nhds_zero_nat _)
   · filter_upwards [eventually_gt_atTop 0] with n hn
-    have hS : MeasurableSet {q : Ω n × (Fin n → ℝ) | ε ≤ |(∑ l, dir n q.1 l * q.2 l) ^ (2 * r + 2) / n - 0|} := by
+    have hS : MeasurableSet
+        {q : Ω n × (Fin n → ℝ) | ε ≤ |(∑ l, dir n q.1 l * q.2 l) ^ (2 * r + 2) / n - 0|} := by
       refine measurableSet_le measurable_const
         ((((Finset.measurable_sum _ fun l _ => ?_).pow_const _).div_const _).sub_const _).abs
       exact ((measurable_pi_apply l).comp ((hdm n).comp measurable_fst)).mul
@@ -241,14 +241,15 @@ private lemma cvp_proj (hdm : ∀ n, Measurable (dir n)) (hdir : ∀ n ω, ∑ i
     rw [Measure.prod_apply hS]
     exact (lintegral_mono fun ω => proj_tail (hdir n ω) hn hε r).trans_eq (by simp)
 
-variable {j k : ℕ} (b : ∀ n, Ω n → Fin n → Fin k → ℝ) (hb : ∀ n, Measurable (b n)) {Φ : (Fin j → ℝ) → Fin k → ℝ}
+variable {j k : ℕ} (b : ∀ n, Ω n → Fin n → Fin k → ℝ) (hb : ∀ n, Measurable (b n))
 
 include hb in
 /-- Appending fresh standard normals to frozen rows appends an independent standard normal to the limit row. -/
-theorem lawConv_snoc (hΦ : CoordPL Φ) (hlaw : LawConv P b Φ) :
+theorem lawConv_snoc {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : CoordPL Φ) (hlaw : LawConv P b Φ) :
     LawConv (fun n => (P n).prod (stdG (Fin n)))
       (fun n q i => Fin.snoc (α := fun _ => ℝ) (b n q.1 i) (q.2 i))
-      (fun w : Fin (j + 1) → ℝ => Fin.snoc (α := fun _ => ℝ) (Φ (Fin.init w)) (w (Fin.last j))) := fun f L p hf => by
+      (fun w : Fin (j + 1) → ℝ => Fin.snoc (α := fun _ => ℝ) (Φ (Fin.init w)) (w (Fin.last j))) := by
+  intro f L p hf
   have hΦ' := coordPL_snoc hΦ (Blocks.PLx.coord (Fin.last j))
   have hcA := Limits.pseudoLipschitz_condAvg hf 1
   have hlim : ∫ w, f (Fin.snoc (α := fun _ => ℝ) (Φ (Fin.init w)) (w (Fin.last j))) ∂stdPi (j + 1)
@@ -262,7 +263,6 @@ theorem lawConv_snoc (hΦ : CoordPL Φ) (hlaw : LawConv P b Φ) :
     ⟨_, mul_nonneg (by positivity) (integral_nonneg fun z => by positivity),
       fun u => Limits.condSq_le hf (v := 1) (R := 1) (by simp) u⟩
   set A := ∫ ξ, (1 + ‖Φ ξ‖) ^ (2 * p + 1 + 1) ∂stdPi j
-  have hA : 0 ≤ A := integral_nonneg fun _ => by positivity
   have hmomv := CvP.vanish_gt (hlaw.momA (2 * p + 1))
   have hT : CvP (fun n => (P n).prod (stdG (Fin n)))
       (fun n q => (∑ i, f (Fin.snoc (α := fun _ => ℝ) (b n q.1 i) (q.2 i))) / n
@@ -317,12 +317,13 @@ theorem lawConv_snoc (hΦ : CoordPL Φ) (hlaw : LawConv P b Φ) :
 
 include hb in
 /-- Fresh standard normals behind frozen rows obey the row law of large numbers at every pseudo-Lipschitz test. -/
-theorem lawConv_fresh (hΦ : CoordPL Φ) (hlaw : LawConv P b Φ) (m : ∀ n, Ω n → Fin n → ℝ)
+theorem lawConv_fresh (Φ : (Fin j → ℝ) → Fin k → ℝ) (hΦ : CoordPL Φ) (hlaw : LawConv P b Φ)
+    (m : ∀ n, Ω n → Fin n → ℝ)
     (M : (Fin k → ℝ) → ℝ) {L : ℝ} {p : ℕ} (hM : PseudoLipschitz M L p)
     (hdrift : CvP P (fun n ω => (∑ i, (m n ω i - M (b n ω i)) ^ 2) / n) 0)
     (hmom : ∀ q : ℕ, ∃ C : ℝ, Vanish P fun n => {ω | C ≤ (∑ i, |m n ω i - M (b n ω i)| ^ q) / n})
     (β : ∀ n, Ω n → ℝ) (β₀ : ℝ) (hβ : CvP P β β₀)
-    (hdm : ∀ n, Measurable (dir n)) (hdir : ∀ n ω, ∑ i, dir n ω i ^ 2 ≤ 1) :
+    (dir : ∀ n, Ω n → Fin n → ℝ) (hdm : ∀ n, Measurable (dir n)) (hdir : ∀ n ω, ∑ i, dir n ω i ^ 2 ≤ 1) :
     LawConv (fun n => (P n).prod (stdG (Fin n)))
       (fun n q i => Fin.snoc (α := fun _ => ℝ) (b n q.1 i)
         (m n q.1 i + β n q.1 * (q.2 i - dir n q.1 i * ∑ l, dir n q.1 l * q.2 l)))
@@ -336,13 +337,36 @@ theorem lawConv_fresh (hΦ : CoordPL Φ) (hlaw : LawConv P b Φ) (m : ∀ n, Ω 
   simp only [Fin.init_snoc, Fin.snoc_last] at hideal
   refine hideal.transfer fun r => ?_
   have hq : Even (2 * r + 2) := ⟨r + 1, by ring⟩
-  have hγ := cvp_fst P (((hβ.sub (CvP.const β₀)).comp (fun x => x ^ (2 * r + 2)) (by fun_prop)).mul
-    (CvP.const (μ := P) 1))
+  have hγ := cvp_fst P ((hβ.sub (CvP.const β₀)).comp (fun x => x ^ (2 * r + 2)) (by fun_prop))
   have hζ : CvP (fun n => stdG (Fin n)) (fun n y => (∑ i, (1 + |y i|) ^ (2 * r + 2)) / n)
       (∫ z, (1 + |z|) ^ (2 * r + 2) ∂gaussianReal 0 1) :=
-    CvP.pi_mean (gaussianReal 0 1) ((memLp_two_iff_integrable_sq (by fun_prop)).2 (by
-      simpa only [← pow_mul] using Limits.integrable_one_add_abs_pow ((2 * r + 2) * 2) 1))
-  sorry
+    CvP.pi_mean (gaussianReal 0 1) (ψ := fun z => (1 + |z|) ^ (2 * r + 2))
+      ((memLp_two_iff_integrable_sq (by fun_prop)).2 (by
+        simpa only [← pow_mul] using Limits.integrable_one_add_abs_pow ((2 * r + 2) * 2) 1))
+  have hZ := (CvP.const (μ := fun n => (P n).prod (stdG (Fin n))) ((4 : ℝ) ^ (2 * r + 2))).mul
+    ((cvp_fst P (cvp_even_moment hdrift hmom r)).add (((hγ.mul (cvp_snd P hζ))).add
+      ((cvp_fst P (hβ.comp (fun x => x ^ (2 * r + 2)) (by fun_prop))).mul (cvp_proj P hdm hdir r))))
+  refine Rate.CvI.zero_of_abs_le Rate.rateIdeal_probRate (hZ.congr_lim (by simp)) fun n q => ?_
+  rw [abs_of_nonneg (by positivity)]
+  have he : ∀ i, |dir n q.1 i| ≤ 1 := fun i => (sq_le_one_iff_abs_le_one _).1
+    ((single_le_sum (f := fun i => dir n q.1 i ^ 2) (fun _ _ => sq_nonneg _) (mem_univ i)).trans (hdir n q.1))
+  have hpt : ∀ i, ‖(Fin.snoc (α := fun _ => ℝ) (b n q.1 i)
+        (m n q.1 i + β n q.1 * (q.2 i - dir n q.1 i * ∑ l, dir n q.1 l * q.2 l)) : Fin (k + 1) → ℝ)
+      - Fin.snoc (α := fun _ => ℝ) (b n q.1 i) (M (b n q.1 i) + β₀ * q.2 i)‖ ^ (2 * r + 2)
+      ≤ 4 ^ (2 * r + 2) * ((m n q.1 i - M (b n q.1 i)) ^ (2 * r + 2)
+        + ((β n q.1 - β₀) ^ (2 * r + 2) * (1 + |q.2 i|) ^ (2 * r + 2)
+          + β n q.1 ^ (2 * r + 2) * (∑ l, dir n q.1 l * q.2 l) ^ (2 * r + 2) * dir n q.1 i ^ 2)) := fun i => by
+    refine (pow_le_pow_left₀ (norm_nonneg _) (Limits.norm_snoc_sub_right _ _ _) _).trans ?_
+    rw [show m n q.1 i + β n q.1 * (q.2 i - dir n q.1 i * ∑ l, dir n q.1 l * q.2 l)
+        - (M (b n q.1 i) + β₀ * q.2 i) = (m n q.1 i - M (b n q.1 i)) + ((β n q.1 - β₀) * q.2 i
+          + -(β n q.1 * (dir n q.1 i * ∑ l, dir n q.1 l * q.2 l))) by ring]
+    exact dev_pow_le _ _ _ _ _ _ (he i) r
+  refine (div_le_div_of_nonneg_right (sum_le_sum fun i _ => hpt i) (Nat.cast_nonneg n)).trans ?_
+  rw [← mul_sum, sum_add_distrib, sum_add_distrib, ← mul_sum, ← mul_sum, mul_div_assoc]
+  refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+  rw [add_div, add_div, mul_div_assoc, ← mul_div_assoc (β n q.1 ^ (2 * r + 2))]
+  refine add_le_add le_rfl (add_le_add le_rfl (div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n)))
+  exact mul_le_of_le_one_right (mul_nonneg (hq.pow_nonneg _) (hq.pow_nonneg _)) (hdir n q.1)
 
 end Fresh
 
