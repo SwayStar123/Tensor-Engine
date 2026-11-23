@@ -187,7 +187,7 @@
    "axis": "width",
    "engine": "-5/2",
    "blind": "-3/2",
-   "status": "AGREE_IN_FAMILY"
+   "status": "DIFF"
   },
   {
    "id": "blocks.*.attn.q.weight|eps|depth",
@@ -259,7 +259,7 @@
    "axis": "width",
    "engine": "-5/2",
    "blind": "-3/2",
-   "status": "AGREE_IN_FAMILY"
+   "status": "DIFF"
   },
   {
    "id": "blocks.*.attn.k.weight|eps|depth",
