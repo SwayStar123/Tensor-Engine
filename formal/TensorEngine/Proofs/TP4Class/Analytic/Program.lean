@@ -510,14 +510,16 @@ private theorem appendStep_args {M D r K n : ℕ} (P : Program M D r) (w : Optio
     exact hm j
   · exact congrArg (Fin.append (z.1 i)) (funext hr)
 
-/-- Multiply an encoded row by the normalized initial matrix at its original index. -/
-private theorem encoded_matrix {v : Rows k d} (hv : EncodedRows N v) (w : Fin k) :
-    EncodedRows N (fun n z i => Ops.linear (1 / Real.sqrt n) (blk z.2 w) (v n z) i) := by
+/-- Append either orientation of the same Gaussian matrix to an encoded row. -/
+private theorem encoded_matrix_action {v : Rows k d} (hv : EncodedRows N v) (w : Fin k) (tr : Bool) :
+    EncodedRows N (fun n z => if tr then Ops.linearT (1 / Real.sqrt n) (blk z.2 w) (v n z)
+      else Ops.linear (1 / Real.sqrt n) (blk z.2 w) (v n z)) := by
   obtain ⟨r, K, a, P, f, hP, hψ, hf, he⟩ := hv
   let f' : Kernel r (d + 1) (K + 1) :=
     segmentKernel id 0 (Nat.zero_add (K + 1)).le (by omega) f
   let f₀ : Kernel r (d + 1) (K + 1) := fun _ _ => 0
-  let Q := appendStep P K (some w) f' f₀
+  let Q₀ := appendStep P K (some w) f' f₀
+  let Q : Program k (d + 1) r := { Q₀ with tr := fun j => if j = K + 1 then tr else Q₀.tr j }
   have hf' : Joint f' := joint_reindex hf _ _
   have hf₀ : Joint f₀ := (GenX.plx_const 0).pl
   have hreg := appendStep_regular P (some w) hP hψ hf' (Or.inl hf₀)
@@ -526,7 +528,8 @@ private theorem encoded_matrix {v : Rows k d} (hv : EncodedRows N v) (w : Fin k)
   · exact (GenX.plx_coord _).pl
   · intro n hn z i
     let c := fun j => (a j).value N n z
-    show Ops.linear (1 / Real.sqrt n) (blk z.2 w) (v n z) i =
+    show (if tr then Ops.linearT (1 / Real.sqrt n) (blk z.2 w) (v n z)
+      else Ops.linear (1 / Real.sqrt n) (blk z.2 w) (v n z)) i =
       g (Fin.append c fun j => Q.momentAt (K + 2) c z ↑j) (Fin.append (z.1 i) (Q.rows (K + 2) c z i))
     have hg : g (Fin.append c fun j => Q.momentAt (K + 2) c z ↑j)
         (Fin.append (z.1 i) (Q.rows (K + 2) c z i)) = Q.rows (K + 2) c z i (Fin.last (K + 1)) := by
@@ -534,24 +537,40 @@ private theorem encoded_matrix {v : Rows k d} (hv : EncodedRows N v) (w : Fin k)
     rw [hg]
     have hlt : ¬ K + 1 ≤ K := by omega
     have hmi : Q.matIndex (K + 1) = w.castSucc := by
-      simp [Q, Program.matIndex, appendStep]
+      simp [Q, Q₀, Program.matIndex, appendStep]
     have hmat : blk (zeroExtend z.2) (Q.matIndex (K + 1)) = blk z.2 w := by
       rw [hmi]
       funext i j
       simp only [blk, zeroExtend, Fin.snoc_castSucc]
+    have hrows (b : ℕ) (hb : b ≤ K + 1) : Q.rows b c z = Q₀.rows b c z := by
+      induction b with
+      | zero => rfl
+      | succ b ih =>
+        have hr := ih (Nat.le_of_succ_le hb)
+        have ht : Q.tr b = Q₀.tr b := if_neg (by omega)
+        unfold Program.rows at hr ⊢
+        simp only [IV.gvarsV, ht, hr]
     have hx : IV.inpV Q.σ (fixed Q.input c) (fixed Q.ψ c) z.1
         (Q.rows (K + 1) c z) = v n z := by
+      rw [hrows _ le_rfl]
       funext i
       rw [IV.inpV]
-      change Q.σ (K + 1) * Q.input (K + 1) _ _ = _
-      simp only [Q, Program.input, appendStep, if_neg hlt, if_pos rfl, dif_pos rfl, one_mul]
+      change Q₀.σ (K + 1) * Q₀.input (K + 1) _ _ = _
+      simp only [Q₀, Program.input, appendStep, if_neg hlt, if_pos rfl, dif_pos rfl, one_mul]
       exact (appendStep_args P (some w) f' f₀ f c z i).trans (he n hn z i).symm
-    have ht : Q.tr (K + 1) = false := by simp only [Q, appendStep, if_neg hlt]
-    rw [show Q.rows (K + 2) c z i (Fin.last (K + 1)) =
-      Ops.linear (1 / Real.sqrt n) (blk (zeroExtend z.2) (Q.matIndex (K + 1)))
-        (IV.inpV Q.σ (fixed Q.input c) (fixed Q.ψ c) z.1 (Q.rows (K + 1) c z)) i by
-      simp only [Program.rows, IV.gvarsV, Fin.snoc_last, ht, Bool.false_eq_true, ↓reduceIte],
-      hmat, hx]
+    have ht : Q.tr (K + 1) = tr := if_pos rfl
+    let A := blk (zeroExtend z.2) (Q.matIndex (K + 1))
+    let x := IV.inpV Q.σ (fixed Q.input c) (fixed Q.ψ c) z.1 (Q.rows (K + 1) c z)
+    have hout : Q.rows (K + 2) c z i (Fin.last (K + 1)) =
+        (if tr then Ops.linearT (1 / Real.sqrt n) A x else Ops.linear (1 / Real.sqrt n) A x) i := by
+      simp only [A, x, Program.rows, IV.gvarsV, Fin.snoc_last, ht]
+    dsimp only [A, x] at hout
+    rw [hout, hmat, hx]
+
+/-- Multiply an encoded row by the normalized initial matrix at its original index. -/
+private theorem encoded_matrix {v : Rows k d} (hv : EncodedRows N v) (w : Fin k) :
+    EncodedRows N (fun n z i => Ops.linear (1 / Real.sqrt n) (blk z.2 w) (v n z) i) :=
+  encoded_matrix_action N hv w false
 
 /-- The first preactivation uses the fixed input fan-in. -/
 private theorem weights_h_zero {n : ℕ} (w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d) :
@@ -867,6 +886,71 @@ private theorem linear_rank_sub {m n : ℕ} (c : ℝ) (W : Fin m → Fin n → �
     exact Finset.sum_congr rfl (fun j _ => mul_assoc _ _ _)
   simp only [Ops.linear_apply, sub_mul, Finset.sum_sub_distrib, hsum]
 
+/-- Broadcast the empirical inner product through a scalar moment. -/
+private theorem encoded_gram_rows {v w : Rows k d} (hv : EncodedRows N v) (hw : EncodedRows N w) :
+    EncodedRows N (fun n z _ => Training.gram (v n z) (w n z)) :=
+  encoded_feedback N (encoded_mul N hv hw) id continuous_id
+
+/-- Restore the two width factors when turning the output Grams into sums [MP:498–509]. -/
+private theorem scaled_readout_grams {n : ℕ} (hn : 0 < n) (p : AbcParam (k + 1))
+    (z : Draw k d n) (w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d) (e : ℝ) :
+    let s := p.initCost (Fin.last _)
+    let q := p.stepCost (Fin.last _)
+    let w₀ := initWeights p z
+    let x := w.x φ ξ (Fin.last k)
+    widthScale n (q - 1) * Training.gram (fun i => (w.readout i - w₀.readout i) / widthScale n q) x =
+        readoutUpdate w₀ w φ ξ ∧
+      widthScale n (s + e - 1) * Training.gram (Training.ve z.1)
+        (fun i => (x i - w₀.x φ ξ (Fin.last k) i) / widthScale n e) = readoutOnFeatureChange w₀ w φ ξ := by
+  constructor
+  · unfold Training.gram readoutUpdate
+    rw [widthScale_mean hn, Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro i _
+    field_simp [widthScale_ne hn (p.stepCost (Fin.last _))] <;> ring
+  · unfold Training.gram readoutOnFeatureChange
+    rw [widthScale_mean hn, widthScale_add hn, Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro i _
+    change widthScale n _ * widthScale n e * (Training.ve z.1 i * (_ / widthScale n e)) =
+      widthScale n (p.initCost (Fin.last _)) * Training.ve z.1 i * _
+    field_simp [widthScale_ne hn e] <;> ring
+
+/-- The continuous loss derivative reads the logit through scalar-only feedback [MP:382–384]. -/
+private theorem encoded_loss_slope (hp : N.param.Pseudostable) (u : Routine d) (t : ℕ)
+    (ht : ForwardEncoding N u t) :
+    EncodedRows N (fun _ z _ => deriv (u.loss t) ((state N u t z).f N.act (u.sample t))) := by
+  let ξ := u.sample t
+  let l := Fin.last k
+  let e := prefixRate N.param l
+  let s := N.param.initCost (Fin.last _)
+  let q := N.param.stepCost (Fin.last _)
+  have he : e = N.param.r := by simp [e, l, prefixRate, AbcParam.r, Fin.le_last]
+  have hq : 0 ≤ q - 1 := sub_nonneg.mpr hp.2.2.1
+  have hs : 0 ≤ s + e - 1 := by
+    rw [he]
+    exact sub_nonneg.mpr hp.2.2.2
+  have hA := encoded_mul N (encoded_register N (.scale _ hq))
+    (encoded_gram_rows N ht.readout (ht.feature l ξ))
+  have hB := encoded_mul N (encoded_register N (.scale _ hs))
+    (encoded_gram_rows N (encoded_readout_column N) (ht.changeRow .post l ξ))
+  have hlog : EncodedRows N (fun _ z _ => (state N u t z).f N.act ξ) := by
+    apply encoded_congr N (encoded_add N (encoded_register N (.initial ξ)) (encoded_add N hA hB))
+    intro n hn z i
+    let w₀ := initWeights N.param z
+    let w := state N u t z
+    have h := scaled_readout_grams hn N.param z w N.act ξ e
+    calc
+      _ = initialLogit N ξ n z + (readoutUpdate w₀ w N.act ξ + readoutOnFeatureChange w₀ w N.act ξ) :=
+        congrArg (fun y => initialLogit N ξ n z + y) (congrArg₂ (· + ·) h.1 h.2)
+      _ = w.f N.act ξ := by
+        rw [← logit_change w₀ w N.act ξ]
+        change w₀.f N.act ξ + (w.f N.act ξ - w₀.f N.act ξ) = w.f N.act ξ
+        ring
+  apply encoded_congr N (encoded_feedback N hlog (deriv (u.loss t)) (u.continuousGrad t))
+  intro n hn z i
+  rw [mean_const hn]
+
 /-- Expand all past outer products against the new forward inputs [MP:415–469, 493–509]. -/
 theorem encode_next_forward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d) (t : ℕ)
     (past : ∀ j, j ≤ t → ForwardEncoding N u j ∧ BackEncoding N u j) :
@@ -885,14 +969,11 @@ theorem encode_next_forward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u 
     fun _ z i => (initWeights p z).h N.act ξ l i
   let Y (kind : Feature) (j : ℕ) (l : Layer k) (ξ : Input d) : Rows k d :=
     fun n z i => change N kind u j l ξ z i / widthScale n (ρ l)
-  let V (j : ℕ) : Rows k d :=
-    fun n z i => ((w z j).readout i - (initWeights p z).readout i) / widthScale n q
   -- MP:357–361 uses preactivation adjoints in the weight updates (TP4 notes §9a-9).
   let B (j : ℕ) (l : Layer k) : Rows k d :=
     fun n z i => (w z j).back N.act (u.sample j) l i / widthScale n m
   let G (j : ℕ) : Rows k d :=
     fun _ z _ => deriv (u.loss j) ((w z j).f N.act (u.sample j))
-  let v₀ : Rows k d := fun _ z i => Training.ve z.1 i
   have hr (l : Layer k) (a : Layer k) (ha : a ≤ l) : ρ l ≤ e a :=
     Finset.inf'_le p.layerR (s := Finset.univ.filter (· ≤ l))
       (Finset.mem_filter.mpr ⟨Finset.mem_univ a, ha⟩)
@@ -900,9 +981,6 @@ theorem encode_next_forward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u 
   have hρ (l : Layer k) : p.r ≤ ρ l :=
     (Finset.le_inf'_iff _ _).2 (fun a _ => hglobal a)
   have hρ₀ (l : Layer k) : 0 ≤ ρ l := le_trans hp.2.1 (hρ l)
-  have hlast : ρ (Fin.last k) = p.r := by
-    apply le_antisymm _ (hρ _)
-    exact (Finset.le_inf'_iff _ _).2 (fun a _ => hr (Fin.last k) a (Fin.le_last a))
   have hρstep (l : Fin k) : ρ l.succ ≤ ρ l.castSucc :=
     (Finset.le_inf'_iff _ _).2 (fun a ha => hr l.succ a ((Finset.mem_filter.mp ha).2.trans
       (show l.castSucc ≤ l.succ from Nat.le_succ _)))
@@ -915,59 +993,13 @@ theorem encode_next_forward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u 
       Nat.add_one_ne_zero, if_false]
     dsimp only [m, s, q]
     ring
-  have hq : 0 ≤ q - 1 := sub_nonneg.mpr hp.2.2.1
-  have hs : 0 ≤ s + ρ (Fin.last k) - 1 := by
-    rw [hlast]
-    exact sub_nonneg.mpr hp.2.2.2
   have hprev (j : ℕ) (hj : j < T) : ForwardEncoding N u j ∧ BackEncoding N u j :=
     past j (Nat.le_of_lt_succ hj)
   have epow (a : ℝ) (ha : 0 ≤ a) :
       EncodedRows N (fun n _ _ => widthScale n a) :=
     encoded_register N (.scale a ha)
-  have egram {v v' : Rows k d} (hv : EncodedRows N v) (hv' : EncodedRows N v') :
-      EncodedRows N (fun n z _ => Training.gram (v n z) (v' n z)) :=
-    encoded_feedback N (encoded_mul N hv hv') id continuous_id
-  have eG (j : ℕ) (hj : j < T) : EncodedRows N (G j) := by
-    let ξ := u.sample j
-    let l := Fin.last k
-    have h1 := encoded_mul N (epow (q - 1) hq)
-      (egram (hprev j hj).1.readout ((hprev j hj).1.feature l ξ))
-    have h2 := encoded_mul N (epow (s + ρ l - 1) hs)
-      (egram (encoded_readout_column N) ((hprev j hj).1.changeRow .post l ξ))
-    have elog : EncodedRows N (fun _ z _ => (w z j).f N.act ξ) := by
-      apply encoded_congr N (encoded_add N (encoded_register N (.initial ξ)) (encoded_add N h1 h2))
-      intro n hn z i
-      change initialLogit N ξ n z +
-        (widthScale n (q - 1) * Training.gram (V j n z) (X j l ξ n z) +
-          widthScale n (s + ρ l - 1) * Training.gram (v₀ n z) (Y .post j l ξ n z)) = _
-      have hA : widthScale n (q - 1) * Training.gram (V j n z) (X j l ξ n z) =
-          readoutUpdate (initWeights p z) (w z j) N.act ξ := by
-        unfold Training.gram readoutUpdate
-        rw [widthScale_mean hn]
-        simp only [Finset.mul_sum]
-        apply Finset.sum_congr rfl
-        intro i _
-        dsimp only [V, X]
-        field_simp [widthScale_ne hn q] <;> ring
-      have hB : widthScale n (s + ρ l - 1) * Training.gram (v₀ n z) (Y .post j l ξ n z) =
-          readoutOnFeatureChange (initWeights p z) (w z j) N.act ξ := by
-        unfold Training.gram readoutOnFeatureChange
-        rw [widthScale_mean hn, widthScale_add hn]
-        simp only [Finset.mul_sum]
-        apply Finset.sum_congr rfl
-        intro i _
-        change widthScale n s * widthScale n (ρ l) *
-            (Training.ve z.1 i * (((w z j).x N.act ξ l i - (initWeights p z).x N.act ξ l i) /
-              widthScale n (ρ l))) =
-          widthScale n s * Training.ve z.1 i *
-            ((w z j).x N.act ξ l i - (initWeights p z).x N.act ξ l i)
-        field_simp [widthScale_ne hn (ρ l)] <;> ring
-      rw [hA, hB, ← logit_change (initWeights p z) (w z j)]
-      change (initWeights p z).f N.act ξ + ((w z j).f N.act ξ - (initWeights p z).f N.act ξ) = _
-      ring
-    apply encoded_congr N (encoded_feedback N elog (deriv (u.loss j)) (u.continuousGrad j))
-    intro n hn z i
-    rw [mean_const hn]
+  have eG (j : ℕ) (hj : j < T) : EncodedRows N (G j) :=
+    encoded_loss_slope N hp u j (hprev j hj).1
   have hback {n : ℕ} (hn : 0 < n) (z : Draw k d n) (j : ℕ) (l : Layer k) (i : Fin n) :
       (w z j).back N.act (u.sample j) l i = widthScale n m * B j l n z i := by
     dsimp only [B]
@@ -1041,7 +1073,7 @@ theorem encode_next_forward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u 
         encoded_mul N (encoded_mul N (encoded_mul N (encoded_mul N
           (epow _ (sub_nonneg.mpr (hr l.succ l.succ le_rfl))) (encoded_const N (-u.η)))
           (eG j hj)) ((hprev j hj).2 l.succ (u.sample j)))
-          (egram ((hprev j hj).1.feature l.castSucc (u.sample j)) ih.1)
+          (encoded_gram_rows N ((hprev j hj).1.feature l.castSucc (u.sample j)) ih.1)
       have hA : EncodedRows N A := encoded_mul N
         (epow _ (sub_nonneg.mpr (hρstep l))) (encoded_matrix N ih.2.2 l)
       apply finish l.succ ξ
@@ -1123,11 +1155,118 @@ theorem encode_next_forward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u 
     change _ = (f T - f 0) / widthScale n q
     rw [normalized_motion hn _ f (fun j => D j n z i) hf, sub_self, zero_div, zero_add]
 
+/-- One transposed SGD correction contracts the two adjoints on their shared row index [MP:357,469–495]. -/
+private theorem transpose_step_apply {n : ℕ} (hn : 0 < n) (p : AbcParam (k + 1))
+    (w : Weights k d n) (φ : ℝ → ℝ) (u : Routine d) (j : ℕ) (l : Fin k)
+    (v : Fin n → ℝ) (i : Fin n) (m : ℝ) :
+    Ops.linearT 1 ((w.step φ p u j).hidden l) v i =
+      Ops.linearT 1 (w.hidden l) v i +
+        (-u.η * deriv (u.loss j) (w.f φ (u.sample j)) * w.x φ (u.sample j) l.castSucc i) *
+        (widthScale n (p.stepCost l.succ.castSucc + m - 1) *
+          Training.gram (fun a => w.back φ (u.sample j) l.succ a / widthScale n m) v) := by
+  rw [Training.gram, widthScale_mean hn, widthScale_add hn]
+  simp only [Weights.step, Ops.linearT_apply, mul_one, mul_sub, Finset.sum_sub_distrib, Finset.mul_sum]
+  rw [sub_eq_add_neg, ← Finset.sum_neg_distrib]
+  apply congrArg (fun x : ℝ => (∑ a, v a * w.hidden l a i) + x)
+  apply Finset.sum_congr rfl
+  intro a _
+  field_simp [widthScale_ne hn m] <;> ring
+
+/-- Replay the trained transpose on a fixed encoded row, one past rank-one update at a time. -/
+private theorem encoded_hidden_transpose (hp : N.param.Pseudostable) (u : Routine d) (l : Fin k)
+    {v : Rows k d} (hv : EncodedRows N v) (t : ℕ)
+    (past : ∀ j, j < t → ForwardEncoding N u j ∧ BackEncoding N u j) :
+    EncodedRows N (fun n z => Ops.linearT 1 ((state N u t z).hidden l) (v n z)) := by
+  induction t with
+  | zero =>
+    apply encoded_congr N (encoded_matrix_action N hv l true)
+    intro n hn z i
+    have hl : N.param.initCost l.succ.castSucc = 1 / 2 := by
+      simpa [AbcParam.firstIndicator] using hp.1.1 l.succ
+    have hscale : widthScale n (N.param.initCost l.succ.castSucc) = 1 / Real.sqrt n := by
+      rw [hl, widthScale, Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
+      exact (one_div _).symm
+    change Ops.linearT (1 / Real.sqrt n) (blk z.2 l) (v n z) i =
+      Ops.linearT 1 ((initWeights N.param z).hidden l) (v n z) i
+    simp only [Ops.linearT_apply, initWeights, hscale, mul_one, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun a _ => by ring
+  | succ j ih =>
+    let m := min (N.param.initCost (Fin.last _)) (N.param.stepCost (Fin.last _))
+    let e := N.param.stepCost l.succ.castSucc + m - 1
+    have hrate : N.param.layerR l.succ = e := by
+      simp only [AbcParam.layerR, AbcParam.bodyCost, AbcParam.firstIndicator, Fin.val_succ,
+        Nat.add_one_ne_zero, if_false, add_zero, e, m]
+      ring
+    have hmin : N.param.r ≤ N.param.layerR l.succ := Finset.inf'_le _ (Finset.mem_univ _)
+    have he : 0 ≤ e := (le_trans hp.2.1 hmin).trans_eq hrate
+    obtain ⟨hf, hb⟩ := past j (Nat.lt_succ_self j)
+    have hleft := encoded_mul N (encoded_mul N (encoded_const N (-u.η)) (encoded_loss_slope N hp u j hf))
+      (hf.feature l.castSucc (u.sample j))
+    have hright := encoded_mul N (encoded_register N (.scale e he))
+      (encoded_gram_rows N (hb l.succ (u.sample j)) hv)
+    apply encoded_congr N (encoded_add N (ih fun a ha => past a (Nat.lt_succ_of_lt ha))
+      (encoded_mul N hleft hright))
+    intro n hn z i
+    exact (transpose_step_apply hn N.param (state N u j z) N.act u j l (v n z) i m).symm
+
 /-- Transposed propagation uses the current forward rows and only earlier SGD updates [MP:469–495]. -/
 theorem encode_backward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d) (t : ℕ)
     (now : ForwardEncoding N u t) (past : ∀ j, j < t → ForwardEncoding N u j ∧ BackEncoding N u j) :
     BackEncoding N u t := by
-  sorry
+  let s := N.param.initCost (Fin.last _)
+  let q := N.param.stepCost (Fin.last _)
+  let m := min s q
+  have hread : EncodedRows N (fun n z i => (state N u t z).readout i / widthScale n m) := by
+    have hs : 0 ≤ s - m := sub_nonneg.mpr (min_le_left _ _)
+    have hq : 0 ≤ q - m := sub_nonneg.mpr (min_le_right _ _)
+    apply encoded_congr N (encoded_add N
+      (encoded_mul N (encoded_register N (.scale _ hs)) (encoded_readout_column N))
+      (encoded_mul N (encoded_register N (.scale _ hq)) now.readout))
+    intro n hn z i
+    let v := Training.ve z.1 i
+    let r := (state N u t z).readout i
+    change widthScale n (s - m) * v + widthScale n (q - m) *
+      ((r - widthScale n s * v) / widthScale n q) = r / widthScale n m
+    have ratio (a : ℝ) : widthScale n (a - m) = widthScale n a / widthScale n m :=
+      (eq_div_iff (widthScale_ne hn m)).2 ((mul_comm _ _).trans (widthScale_factor hn a m).symm)
+    rw [ratio s, ratio q]
+    field_simp [widthScale_ne hn m, widthScale_ne hn q] <;> ring
+  intro l ξ
+  have gate (a : Layer k) : EncodedRows N (fun _ z i => deriv N.act ((state N u t z).h N.act ξ a i)) := by
+    let e := prefixRate N.param a
+    have he : 0 ≤ e := (Finset.le_inf'_iff _ _).2 fun b _ =>
+      le_trans hp.2.1 (Finset.inf'_le N.param.layerR (Finset.mem_univ b))
+    have hpre : EncodedRows N (fun _ z i => (state N u t z).h N.act ξ a i) := by
+      apply encoded_congr N (encoded_add N (encoded_initial_pre N hφ hp.1 a ξ)
+        (encoded_mul N (encoded_register N (.scale e he)) (now.changeRow .pre a ξ)))
+      intro n hn z i
+      let h₀ := (initWeights N.param z).h N.act ξ a i
+      let h := (state N u t z).h N.act ξ a i
+      change h₀ + widthScale n e * ((h - h₀) / widthScale n e) = h
+      field_simp [widthScale_ne hn e] <;> ring
+    exact encoded_map N hpre (deriv N.act) (hφ.2 (deriv N.act) (by simp))
+  induction l using Fin.reverseInduction
+  · apply encoded_congr N (encoded_mul N hread (gate (Fin.last k)))
+    intro n hn z i
+    simp only [Weights.back, Fin.reverseInduction_last]
+    ring
+  · rename_i l ih
+    have hprop := encoded_hidden_transpose N hp u l ih t past
+    apply encoded_congr N (encoded_mul N hprop (gate l.castSucc))
+    intro n hn z i
+    let w := state N u t z
+    let b := w.back N.act ξ l.succ
+    let c := widthScale n m
+    have hrec : w.back N.act ξ l.castSucc i =
+        Ops.linearT 1 (w.hidden l) b i * deriv N.act (w.h N.act ξ l.castSucc i) := by
+      unfold Weights.back
+      rw [Fin.reverseInduction_castSucc]
+    have hb : (fun a => b a / c) = fun a => c⁻¹ * b a :=
+      funext fun a => by rw [div_eq_mul_inv, mul_comm]
+    change Ops.linearT 1 (w.hidden l) (fun a => b a / c) i * deriv N.act (w.h N.act ξ l.castSucc i) =
+      w.back N.act ξ l.castSucc i / c
+    rw [hb, Ops.linearT_smul, hrec, div_eq_mul_inv]
+    ring
 
 theorem encode_stage (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d) (t : ℕ) :
     ForwardEncoding N u t ∧ BackEncoding N u t := by
@@ -1478,12 +1617,30 @@ theorem represented_limit (hφ : Smooth N.act) (hi : N.param.InitStable)
     ∃ a, AtLimit s a := by
   sorry
 
+/-- Use a row-Gram readout for an equal statistic at every positive width. -/
+private theorem represented_of_gram {v w : Rows k d} {s : Statistic k d}
+    (hv : EncodedRows N v) (hw : EncodedRows N w)
+    (h : ∀ n, 0 < n → ∀ z, s n z = Training.gram (v n z) (w n z)) : Represented N s := by
+  obtain ⟨m, K, a, P, o, hP, hψ, ho, he⟩ := encode_row_gram N v w hv hw
+  exact ⟨m, K, a, P, o, hP, hψ, ho, fun n hn z => (h n hn z).trans (he n hn z)⟩
+
 /-- Squared normalized lifetime (pre)feature displacement, eq:Zzt [MP:415–509, 612–618]. -/
 theorem encode_hidden_change (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d)
     (t : ℕ) (kind : Feature) (l : Layer k) (ξ : Input d) :
     Represented N (normalized (fun _ z => (Soundness.rms (change N kind u t l ξ z)) ^ 2)
       (2 * prefixRate N.param l)) := by
-  sorry
+  have h := (encode_stage N hφ hp u t).1.changeRow kind l ξ
+  apply represented_of_gram N h h
+  intro n hn z
+  let v := change N kind u t l ξ z
+  let e := prefixRate N.param l
+  change Soundness.rms v ^ 2 / widthScale n (2 * e) =
+    Training.gram (fun i => v i / widthScale n e) (fun i => v i / widthScale n e)
+  rw [Soundness.rms_sq, two_mul, widthScale_add hn, Training.gram]
+  simp only [div_eq_mul_inv, Finset.sum_mul]
+  apply Finset.sum_congr rfl
+  intro i _
+  field_simp [widthScale_ne hn e, (Nat.cast_pos.mpr hn : 0 < (n : ℝ)).ne'] <;> ring
 
 /-- The two empirical readouts in eq:delflimit after their separate width scalings [MP:498–509, 593–604]. -/
 theorem encode_readout_terms (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d)
@@ -1493,7 +1650,22 @@ theorem encode_readout_terms (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u
     Represented N (normalized (fun _ z =>
       readoutOnFeatureChange (initWeights N.param z) (state N u t z) N.act ξ)
       (N.param.initCost (Fin.last _) + N.param.r - 1)) := by
-  sorry
+  have ht := (encode_stage N hφ hp u t).1
+  let l := Fin.last k
+  have hl : prefixRate N.param l = N.param.r := by simp [l, prefixRate, AbcParam.r, Fin.le_last]
+  constructor
+  · apply represented_of_gram N ht.readout (ht.feature l ξ)
+    intro n hn z
+    have h := (scaled_readout_grams hn N.param z (state N u t z) N.act ξ N.param.r).1
+    exact (div_eq_iff (widthScale_ne hn _)).2 (h.symm.trans (mul_comm _ _))
+  · apply represented_of_gram N (encoded_readout_column N) (ht.changeRow .post l ξ)
+    intro n hn z
+    change readoutOnFeatureChange (initWeights N.param z) (state N u t z) N.act ξ /
+      widthScale n (N.param.initCost (Fin.last _) + N.param.r - 1) =
+      Training.gram (Training.ve z.1) (fun i => change N .post u t l ξ z i / widthScale n (prefixRate N.param l))
+    rw [hl]
+    have h := (scaled_readout_grams hn N.param z (state N u t z) N.act ξ N.param.r).2
+    exact (div_eq_iff (widthScale_ne hn _)).2 (h.symm.trans (mul_comm _ _))
 
 /-- Restore a nonincreasing width power after taking the encoded limit. -/
 private theorem atLimit_unscale {s : Statistic k d} {e a : ℝ} (he : 0 ≤ e)
