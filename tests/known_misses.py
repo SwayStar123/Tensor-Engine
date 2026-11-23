@@ -55,8 +55,8 @@ _JOINT_LOGITS = ("the logits' JOINT change under every group's first step, not t
                  "passing 'finite law' row): upstream sign steps not yet coherent, read through the init readout")
 _JOINT_TODO = ("results/pro_answers/verify/release_misses_diagnosis.md (branch cl-diagnose-misses) sections 3 and 6.4: "
                "the logits' joint first-step change, a theorem to ask for")
-_MIXER_INPUT = ("the finite law's premise fails: the matrix reads the delta-rule mixer's output, not Gaussian "
-                "coordinates; its first step's slope sits 0.006-0.011 below the law's")
+_MIXER_INPUT = ("the finite law's premise fails: the matrix reads its mixer's output (attention or delta rule), not "
+                "Gaussian coordinates; its first step's slope sits 0.006-0.013 below the law's")
 _KDA_GATE = ("the decay gate's JOINT change: f_down's own step passes its 'finite law' row; f_up's own step and the "
              "upstream change read through init f_down fall like n^-1/2 at step 1 (diagnosis section 4)")
 _WRONG_EXPONENT = ("no explanation or candidate cause (the init reading equals the training one here): a candidate "
@@ -74,6 +74,12 @@ _RELEASE = (
     ("llama dense", "release conformance", _JOINT_LOGITS, _JOINT_TODO, "miss", {
         ("width", "delta", "out.weight"): "slope -0.35 se 0.006 against +0.00",
     }),
+    ("llama dense", "release first step", _MIXER_INPUT, _RELEASE_TODO, "miss", {
+        ("width", "finite law", "blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight"):
+            "slope -0.201 se 0.002 against the law's -0.190",
+        ("width", "finite law", "blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight"):
+            "slope -0.194 se 0.003 against the law's -0.182",
+    }),
     ("llama gdn", "release conformance", _JOINT_LOGITS, _JOINT_TODO, "miss", {
         ("width", "delta", "out.weight"): "slope -0.45 se 0.007 against +0.00",
     }),
@@ -84,6 +90,14 @@ _RELEASE = (
             "slope -0.309 se 0.001 against the law's -0.302",
         ("width", "finite law", "blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight"):
             "slope -0.305 se 0.001 against the law's -0.299",
+    }),
+    ("llama kda", "release first step", _MIXER_INPUT, _RELEASE_TODO, "miss", {
+        ("width", "finite law", "blocks.0.mixer.wo.weight -> blocks.0.mixer.wo.weight"):
+            "slope -0.312 se 0.001 against the law's -0.301",
+        ("width", "finite law", "blocks.1.mixer.wo.weight -> blocks.1.mixer.wo.weight"):
+            "slope -0.309 se 0.001 against the law's -0.302",
+        ("width", "finite law", "blocks.2.mixer.wo.weight -> blocks.2.mixer.wo.weight"):
+            "slope -0.307 se 0.001 against the law's -0.301",
     }),
     ("llama kda", "release conformance", _KDA_GATE, _RELEASE_TODO, "miss", {
         ("width", "delta", "blocks.0.mixer.f_up.weight"): "slope -0.32 se 0.003 against +0.00",
