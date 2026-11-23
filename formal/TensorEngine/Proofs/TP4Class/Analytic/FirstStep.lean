@@ -242,7 +242,9 @@ private lemma first_reuse_shift (N : Network k d) (hφ : Smooth N.act) (ξ : Inp
       simp only [shiftedRow, mul_assoc, hz, mul_zero]
     · have hg : firstReuseGain N ξ η j.succ =
           η * (firstMoments N ξ η j.castSucc).beta * (firstMoments N ξ η j.castSucc).slopeOverlap := by
-        rw [firstReuseGain, Fin.cases_succ, first_reverse_moment N hφ ξ η j.castSucc]
+        rw [firstReuseGain, Fin.cases_succ]
+        dsimp only
+        rw [first_reverse_moment N hφ ξ η j.castSucc]
         apply (div_eq_iff (pow_ne_zero 2 hs)).2
         ring
       apply ae_of_all _ fun z => ?_
@@ -291,7 +293,7 @@ private lemma first_scale_limit {e : ℝ} (he : 0 ≤ e) :
   by_cases hz : e = 0
   · simp [hz, widthScale]
   · rw [if_neg hz]
-    exact (tendsto_rpow_neg_atTop (lt_of_le_of_ne he hz.symm)).comp tendsto_natCast_atTop_atTop
+    exact (tendsto_rpow_neg_atTop (lt_of_le_of_ne he (Ne.symm hz))).comp tendsto_natCast_atTop_atTop
 
 open Matrix Programs.NoRank.Initial in
 /-- Apply the given-space master to the three rows on the original product draw. -/
@@ -385,14 +387,16 @@ private lemma firstFactor_law {m : ℕ} (A : Matrix (Fin 3) (Fin m) ℝ) {q c e 
   have hvv : Real.sqrt v * Real.sqrt v = v := Real.mul_self_sqrt (hv ▸ diag 2)
   apply Blocks.map_rows_eq
   rw [hA]
-  have haa' : a * a = q := by simpa only [pow_two] using haa
-  have hba : b * a = c := (mul_comm _ _).trans hab
-  have hfactor : firstFactor q c e v =
-      ![![a, 0, 0], ![b, Real.sqrt (e - b ^ 2), 0], ![0, 0, Real.sqrt v]] := rfl
-  rw [hfactor]
+  have haa' : Real.sqrt q * Real.sqrt q = q := by simpa only [pow_two] using haa
+  have hab' : Real.sqrt q * (c / Real.sqrt q) = c := hab
+  have hba' : c / Real.sqrt q * Real.sqrt q = c := (mul_comm _ _).trans hab
+  have hbb' : c / Real.sqrt q * (c / Real.sqrt q) +
+      Real.sqrt (e - (c / Real.sqrt q) ^ 2) * Real.sqrt (e - (c / Real.sqrt q) ^ 2) = e := hbb
   ext i j
+  rw [Matrix.mul_apply]
+  simp only [Matrix.transpose_apply, Fin.sum_univ_three]
   fin_cases i <;> fin_cases j <;>
-    simp [Matrix.mul_apply, Fin.sum_univ_three, haa', hab, hba, hbb, hvv]
+    simp [firstFactor, haa', hab', hba', hbb', hvv]
 
 open Matrix in
 /-- Propagate the joint law through the layers, including singular forward or reverse Grams. -/
@@ -447,14 +451,18 @@ private lemma first_state_energy (N : Network k d) (hφ : Smooth N.act) (hp : N.
     have h := H _ (hc.mul hc)
     dsimp only [firstGaussian] at h
     rw [firstMoments_unfold N ξ η l] at h ⊢
-    simpa [firstTest, firstRow, energy, firstLayerMoments, firstBackVar, vector,
-      Training.gram, pow_two] using h
+    convert h using 1
+    · funext n z
+      simp [firstTest, vector, Training.gram]
+    · simp [firstRow, energy, firstLayerMoments, firstBackVar, firstIncoming, pow_two]
   | post =>
     have h := H _ (ha.mul ha)
     dsimp only [firstGaussian] at h
     rw [firstMoments_unfold N ξ η l] at h ⊢
-    simpa [firstTest, firstRow, energy, firstLayerMoments, firstBackVar, vector,
-      Weights.x, Training.gram, pow_two] using h
+    convert h using 1
+    · funext n z
+      simp [firstTest, vector, Weights.x, Training.gram]
+    · simp [firstRow, energy, firstLayerMoments, firstBackVar, firstIncoming, pow_two]
 
 /-- Same-input specialization of eq:Zzt, including singular Gaussian pairs [MP:510–597, 824–843]. -/
 theorem first_energy_limit (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
@@ -655,7 +663,7 @@ private theorem first_moment_jet (N : Network k d) (hφ : PaperMap N.act) (ξ : 
     let q := Training.gram ξ ξ
     let v : ℝ → FirstMoments := fun _ => ⟨q, q, q, 1, 0⟩
     have hbase : MomentJet w q v (fun _ => 0) := by
-      refine ⟨hq, rfl, rfl, fun _ => ?_, ?_, fun _ _ => contDiffAt_const, fun _ _ => ?_,
+      refine ⟨hq, rfl, rfl, fun _ => ?_, ?_, fun f _ => by simp only [v]; exact contDiffAt_const, fun _ _ => ?_,
         ?_, ?_, ?_, ?_⟩
       · exact le_of_eq (pow_two q)
       · simp [v, oldReadout]
@@ -796,7 +804,8 @@ private theorem tanh_diagonal_tests (q : ℝ) (hq : 0 < q) :
   have hE : iteratedDeriv 2 (fun x => u x ^ 2) = A := by
     have hfirst : deriv (fun x => u x ^ 2) = fun x => 2 * u x * s x := by
       funext x
-      simpa using ((GenX.hasDerivAt_tanh x).pow 2).deriv
+      refine (((GenX.hasDerivAt_tanh x).pow 2).deriv).trans ?_
+      norm_num [s, u]
     change iteratedDeriv (1 + 1) (fun x => u x ^ 2) = A
     rw [iteratedDeriv_succ, iteratedDeriv_one, hfirst]
     exact funext fun x => (hd x).deriv
@@ -813,8 +822,8 @@ private theorem tanh_diagonal_tests (q : ℝ) (hq : 0 < q) :
   change TestSigns (frozenTests u q 1)
   constructor
   · exact hq
-  · have hm := ((hu.comp (continuous_const.mul continuous_id)).pow 2
-        : Continuous (fun x : ℝ => u (Real.sqrt q * x) ^ 2)).measurable
+  · have hm : Measurable (fun x : ℝ => u (Real.sqrt q * x) ^ 2) :=
+      ((hu.comp (continuous_const.mul continuous_id)).pow 2).measurable
     change 0 < ∫ z : Fin 2 → ℝ, u (Real.sqrt q * z 0) ^ 2 ∂stdPi 2
     rw [integral_stdPi_coord (0 : Fin 2) hm]
     have he := Limits.gaussAvg_eq_std (fun x => u x ^ 2) (hu.pow 2).measurable q.toNNReal
@@ -835,7 +844,9 @@ private theorem tanh_diagonal_tests (q : ℝ) (hq : 0 < q) :
   · change Limits.gaussAvg (fun x => u x * iteratedDeriv 2 u x) q.toNNReal / 2 ≤ 0
     rw [h₂]
     apply div_nonpos_of_nonpos_of_nonneg _ (by norm_num)
-    exact integral_nonpos fun x => by nlinarith only [mul_nonneg (sq_nonneg (u x)) (hs₀ x)]
+    exact integral_nonpos fun x => by
+      dsimp only [Pi.zero_apply]
+      nlinarith only [mul_nonneg (sq_nonneg (u x)) (hs₀ x)]
   · simp only [frozenTests, h₂, h₁]
     apply integral_nonpos
     intro x
@@ -872,7 +883,9 @@ private theorem gelu_relative_scale (q : ℝ → ℝ) {v : ℝ} (hv : 0 < v)
     Tendsto (fun σ => σ / Real.sqrt (q σ)) (𝓝[>] 0) (𝓝[>] 0) := by
   have hσ : Tendsto (fun σ : ℝ => σ) (𝓝[>] 0) (𝓝 0) := tendsto_id.mono_left nhdsWithin_le_nhds
   refine tendsto_nhdsWithin_iff.mpr ⟨?_, ?_⟩
-  · simpa only [zero_div] using hσ.div hq.sqrt (Real.sqrt_pos.mpr hv).ne'
+  · have h := hσ.div hq.sqrt (Real.sqrt_pos.mpr hv).ne'
+    rw [zero_div] at h
+    exact h
   · filter_upwards [eventually_mem_nhdsWithin (a := (0 : ℝ)) (s := Set.Ioi 0),
       hq.eventually_const_lt hv] with σ hσ' hq'
     exact div_pos hσ' (Real.sqrt_pos.mpr hq')
@@ -946,7 +959,8 @@ private theorem gelu_scale_free_limits (q : ℝ → ℝ) {v : ℝ} (hv : 0 < v)
       (fun σ _ => (mE σ).mul ((mS σ).pow_const 2))
       (fun σ a hσ ha x => by rw [(scale σ a hσ ha x).2.1, (scale σ a hσ ha x).1]) hES
   · have h := (gelu_mean_rescale q hv hq X mX (fun σ a hσ ha x => (scale σ a hσ ha x).2.2) hX).div_const 2
-    simpa only [zero_div] using h
+    rw [zero_div] at h
+    exact h
   · exact gelu_mean_rescale q hv hq (fun σ x => X σ x * S σ x ^ 2)
       (fun σ hσ => (mX σ hσ).mul ((mS σ).pow_const 2))
       (fun σ a hσ ha x => by rw [(scale σ a hσ ha x).2.2, (scale σ a hσ ha x).1]) hXS
@@ -1015,14 +1029,15 @@ private theorem gelu_next_variance (q : ℝ → ℝ) {v : ℝ} (hv : 0 < v)
     hq.eventually_const_lt hv] with σ hσ' hq'
   have hc : Continuous (sigmaGelu σ) := continuous_iff_continuousAt.mpr fun x =>
     (hasDerivAt_sigmaGelu hσ' x).continuousAt
-  have hm := ((hc.comp (continuous_const.mul continuous_id)).pow 2 :
-    Continuous (fun x : ℝ => sigmaGelu σ (a σ * x) ^ 2)).measurable
+  have hm : Measurable (fun x : ℝ => sigmaGelu σ (a σ * x) ^ 2) :=
+    ((hc.comp (continuous_const.mul continuous_id)).pow 2).measurable
   change q σ * (∫ x, sigmaGelu (σ / a σ) x ^ 2 ∂gaussianReal 0 1) =
     ∫ z : Fin 2 → ℝ, sigmaGelu σ (a σ * z 0) ^ 2 ∂stdPi 2
   rw [integral_stdPi_coord (0 : Fin 2) hm, ← integral_const_mul]
   apply integral_congr_ae
   apply ae_of_all
   intro x
+  change q σ * sigmaGelu (σ / Real.sqrt (q σ)) x ^ 2 = sigmaGelu σ (Real.sqrt (q σ) * x) ^ 2
   rw [(gelu_scale_tests hσ' (Real.sqrt_pos.mpr hq') x).2.1, mul_pow, Real.sq_sqrt hq'.le]
 
 /-- Weighted third-derivative integrals in the shrinking smoothing region [MP:978–990]. -/
@@ -1047,6 +1062,7 @@ private theorem gelu_diagonal_tests (q : ℝ → ℝ) {v : ℝ} (hv : 0 < v)
     apply Limits.gaussAvg_sq_pos (Gelu.continuous_normCdf.comp (continuous_const.mul continuous_id))
       (C := 1) (p := 0)
     · intro x
+      change |Ops.normCdf (Real.sqrt 2 * x)| ≤ 1 * (1 + |x| ^ 0)
       rw [abs_of_nonneg (Gelu.normCdf_nonneg _), pow_zero, one_mul]
       exact (Gelu.normCdf_le_one _).trans (by norm_num)
     · exact ⟨0, (Gelu.normCdf_pos _).ne'⟩
@@ -1071,6 +1087,7 @@ private theorem gelu_diagonal_tests (q : ℝ → ℝ) {v : ℝ} (hv : 0 < v)
       have hpos : 0 < σ := hσ'
       have hx := (gelu_square_limits (q σ).toNNReal (Real.toNNReal_pos.mpr hq')).2.2.2.2.2 σ hpos
       change 1 / _ = σ * Limits.gaussAvg _ (q σ).toNNReal
+      beta_reduce at hx
       rw [hx, Real.coe_toNNReal _ hq'.le]
       field_simp [Real.pi_pos.ne', hpos.ne', (Real.sqrt_pos.mpr
         (show 0 < σ ^ 2 + 4 * q σ by positivity)).ne'] <;> ring
@@ -1090,7 +1107,9 @@ private theorem diagonal_feature_succ (φ : ℝ → ℝ) (ξ : Input d) (j : ℕ
     rw [← pow_two, Real.sq_sqrt hq.le]
   change (∫ z : Fin 2 → ℝ, φ (Real.sqrt q * z 0) *
     φ (q / Real.sqrt q * z 0 + Real.sqrt (q - (q / Real.sqrt q) ^ 2) * z 1) ∂stdPi 2) = _
-  simp only [hb, Real.sq_sqrt hq.le, sub_self, Real.sqrt_zero, zero_mul, add_zero, ← pow_two]
+  have hs : Real.sqrt q ^ 2 = q := Real.sq_sqrt hq.le
+  simp only [hb, hs, sub_self, Real.sqrt_zero, zero_mul, add_zero, ← pow_two]
+  rfl
 
 /-- Positive and zero limiting variances are distinguished before taking the next Gaussian mean. -/
 private theorem gelu_test_table (ξ : Input d) (hq : 0 < Training.gram ξ ξ) :
@@ -1284,9 +1303,8 @@ theorem first_energy_curvature (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp :
 /-- Only the first derivative of the learning-rate prefactor survives Leibniz's formula at zero. -/
 private theorem cubic_rate_mul {g : ℝ → ℝ} (hg : ContDiffAt ℝ 3 g 0) :
     iteratedDeriv 3 (fun η => η * g η) 0 = 3 * iteratedDeriv 2 g 0 := by
-  change iteratedDeriv 3 (id * g) 0 = _
-  rw [iteratedDeriv_mul (contDiffAt_id : ContDiffAt ℝ 3 id (0 : ℝ)) hg]
-  norm_num [Finset.sum_range_succ, iteratedDeriv_id, Nat.choose]
+  rw [iteratedDeriv_fun_mul (f := fun x : ℝ => x) contDiffAt_id hg]
+  norm_num [Finset.sum_range_succ, iteratedDeriv_fun_id, Nat.choose]
 
 /-- The cubic coefficient includes the product-rule factor three [MP:1019, 1073]. -/
 theorem first_logit_cubic (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
@@ -1313,14 +1331,16 @@ theorem first_logit_cubic (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Ps
   have hC : ContDiffAt ℝ 3 cross 0 := J.regular FirstMoments.overlap (by simp)
   refine ⟨1, one_ne_zero, ?_⟩
   by_cases hu : p.stepCost (Fin.last _) = 1
-  · have hfun : firstLogit N 1 = fun η => η * (old - cross) η := by
+  · have hfun : firstLogit N 1 = fun η => η * (old η - cross η) := by
       funext η
-      simp only [firstLogit, N, model, if_pos hinit, if_pos hu, old, cross, oldReadout, v, Pi.sub_apply]
+      simp only [firstLogit, N, model, if_pos hinit, if_pos hu, old, cross, oldReadout, v]
     rw [hfun]
     refine ⟨contDiffAt_id.mul (hO.sub hC), ?_⟩
     have hO₂ : ContDiffAt ℝ 2 old 0 := hO.of_le (by norm_num)
     have hC₂ : ContDiffAt ℝ 2 cross 0 := hC.of_le (by norm_num)
-    rw [cubic_rate_mul (hO.sub hC), iteratedDeriv_sub hO₂ hC₂]
+    have hsub : iteratedDeriv 2 (fun η => old η - cross η) 0 =
+        iteratedDeriv 2 old 0 - iteratedDeriv 2 cross 0 := iteratedDeriv_sub hO₂ hC₂
+    rw [cubic_rate_mul (g := fun η => old η - cross η) (hO.sub hC), hsub]
     apply mul_ne_zero (by norm_num)
     apply sub_ne_zero.mpr
     intro heq
