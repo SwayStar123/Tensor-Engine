@@ -7689,6 +7689,160 @@ private theorem layerIncrement_eq_slope (T : Schedule B) (s : ℕ) (a : Fin B) (
   simpa only [secantPath, layerIncrement, sub_zero, sub_self, zero_mul, one_mul,
     add_zero, zero_add, div_one] using he.symm
 
+open private updatePrefix layerLogit layerLogit_deriv segmentWeights baseSamples edgeAverage
+  edgeAverage_mono from TensorEngine.Proofs.TP4bLimits.NT.Limit
+open private layerSum_eq_on from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
+
+/-- The head is the mixed Jacobian in optimizer units and the tail is the executed input history. -/
+private def mixedSlopeSamples (T : Schedule B) (s : ℕ) (a : Fin B) (l : Layer H)
+    {n : ℕ} (z : Draw H d n) (t : ℝ) (e : Edge H d n) : Rows ((s+1)+1) :=
+  let U := segmentWeights (E.weights p T s z) (E.weights p T (s+1) z) l t
+  let past := history p E.φ E.data (E.routine T) 0 (plain H d) z s
+  Fin.cons ((n : ℝ)^(p.d e.layer - p.a e.layer) * jacobian E.φ E.data U a e)
+    (fun u => optimizerInput p E.φ E.data (E.routine T) u.val (past u) e)
+
+/-- Faithfulness converts the physical step on each tensor to its normalized edge average. -/
+private theorem secantPath_deriv_eq (hg : p.InitFaithful) (T : Schedule B) (s : ℕ) (a : Fin B)
+    (l : Layer H) {n : ℕ} (hn : 0 < n) (z : Draw H d n) (t : ℝ) :
+    let X := E.mixedSlopeSamples p T s a l z t
+    deriv (E.secantPath p T s a l z) t = (-T.η * (n : ℝ)^(logitPower p l)) *
+      edgeAverage l (fun e => X e 0 * E.Q l s (fun u => X e u.succ)) := by
+  let W := fun u => E.weights p T u z
+  let J := jacobian E.φ E.data (segmentWeights (W s) (W (s+1)) l t) a
+  let X := E.mixedSlopeSamples p T s a l z t
+  let f := fun e => X e 0 * E.Q l s (fun u => X e u.succ)
+  let D := (n : ℝ)^(2 * NT.countExponent l)
+  let c := (-T.η * (n : ℝ)^(logitPower p l)) / D
+  have hp : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have hexp : logitPower p l + (p.d l - p.a l) - 2 * NT.countExponent l =
+      -(p.a l + p.c l) := by
+    by_cases ho : l = Fin.last (H+1)
+    · subst l
+      have hlast : (Fin.last (H+1)).val ≠ 0 := Nat.succ_ne_zero H
+      simp [logitPower, NT.countExponent, AbcdParam.radius, hg.2, hlast] <;> ring
+    · have hd : p.d l = p.a l + p.outInit := by
+        obtain ⟨i, rfl⟩ := Fin.eq_castSucc_of_ne_last ho
+        exact hg.1 i
+      by_cases h₀ : l.val = 0 <;>
+        simp [logitPower, NT.countExponent, AbcdParam.radius, ho, h₀, hd] <;> ring
+  have hscale : (n : ℝ)^(-(p.a l + p.c l)) =
+      ((n : ℝ)^(logitPower p l) * (n : ℝ)^(p.d l - p.a l)) / D := by
+    dsimp only [D]
+    rw [← Real.rpow_add hp, ← Real.rpow_sub hp, hexp]
+  have path : E.secantPath p T s a l z = layerLogit E.φ E.data (W s) (W (s+1)) l a := by
+    funext u
+    apply congrArg (fun A : Weights H d n => logits E.φ E.data A a)
+    funext e
+    change (1-u) * updatePrefix (W s) (W (s+1)) l.val e +
+      u * updatePrefix (W s) (W (s+1)) (l.val+1) e =
+      updatePrefix (W s) (W (s+1)) l.val e + u *
+        (updatePrefix (W s) (W (s+1)) (l.val+1) e - updatePrefix (W s) (W (s+1)) l.val e)
+    ring
+  have he (e : Edge H d n) (hl : e.layer = l) :
+      J e * (W (s+1) e - W s e) = c * f e := by
+    let past := history p E.φ E.data (E.routine T) 0 (plain H d) z s
+    have hstep : W (s+1) e - W s e = -(T.η * (n : ℝ)^(-(p.a e.layer + p.c e.layer)) *
+        rawUpdate p E.φ E.data (E.routine T) s past e) := by
+      change (history p E.φ E.data (E.routine T) 0 (plain H d) z (s+1) (Fin.last (s+1))) e -
+        past (Fin.last s) e = _
+      simp only [history, Fin.snoc_last, sub_zero, one_mul, plain, div_one, past, routine]
+      ring
+    rw [hstep]
+    change J e * -(T.η * _ * E.Q e.layer s (fun u =>
+      optimizerInput p E.φ E.data (E.routine T) u.val (past u) e)) =
+      c * (((n : ℝ)^(p.d e.layer - p.a e.layer) * J e) *
+        E.Q l s (fun u => optimizerInput p E.φ E.data (E.routine T) u.val (past u) e))
+    rw [hl, hscale]
+    dsimp only [c]
+    ring
+  rw [path, layerLogit_deriv E.φ E.activation.diff]
+  change layerSum (fun e => J e * (W (s+1) e - W s e)) l =
+    (-T.η * (n : ℝ)^(logitPower p l)) * (layerSum f l / D)
+  calc
+    _ = layerSum (fun e => c * f e) l := layerSum_eq_on l he
+    _ = c * layerSum f l := by
+      unfold layerSum
+      split_ifs <;> simp only [Finset.mul_sum]
+    _ = _ := by
+      dsimp only [c]
+      ring
+
+/-- Young's inequality uses only a squared error moment for a pseudo-Lipschitz test. -/
+private theorem slope_test_energy {j : ℕ} (F : Rows j → ℝ) (hF : Blocks.PLx F) (h₀ : F 0 = 0) :
+    ∃ (L : ℝ) (m : ℕ), 0 ≤ L ∧ ∀ (x y : Rows j) (b : ℝ), 0 ≤ b →
+      let G := (1 + ‖x‖ + ‖y‖)^m + (b * ‖x-y‖)^2
+      |F x| ≤ L * G ∧ b * |F x - F y| ≤ L * G := by
+  obtain ⟨L,q,h⟩ := hF
+  have hpl : Limits.PLn F L q := h
+  refine ⟨|L|, (q+1)*2, abs_nonneg _, ?_⟩
+  intro x y b hb
+  let A := 1 + ‖x‖ + ‖y‖
+  let u := A^(q+1)
+  let v := b * ‖x-y‖
+  have hA : 1 ≤ A := by
+    dsimp [A]
+    linarith [norm_nonneg x, norm_nonneg y]
+  have hu : 1 ≤ u := one_le_pow₀ hA
+  have hq : A^q ≤ u := pow_le_pow_right₀ hA (Nat.le_succ q)
+  have hv : 0 ≤ v := mul_nonneg hb (norm_nonneg _)
+  change |F x| ≤ |L| * (A^((q+1)*2) + v^2) ∧
+    b * |F x - F y| ≤ |L| * (A^((q+1)*2) + v^2)
+  rw [pow_mul]
+  change |F x| ≤ |L| * (u^2 + v^2) ∧ b * |F x - F y| ≤ |L| * (u^2 + v^2)
+  constructor
+  · have hsize : (1 + ‖x‖)^(q+1) ≤ u :=
+      pow_le_pow_left₀ (by positivity) (le_add_of_nonneg_right (norm_nonneg y)) _
+    calc
+      |F x| ≤ |L| * (1 + ‖x‖)^(q+1) := by
+        simpa only [h₀, abs_zero, zero_add] using hpl.growth x
+      _ ≤ |L| * u := mul_le_mul_of_nonneg_left hsize (abs_nonneg _)
+      _ ≤ _ := mul_le_mul_of_nonneg_left
+        (by nlinarith only [sq_nonneg v, mul_nonneg (zero_le_one.trans hu) (sub_nonneg.mpr hu)])
+        (abs_nonneg _)
+  · calc
+      b * |F x - F y| ≤ b * (|L| * A^q * ‖x-y‖) := mul_le_mul_of_nonneg_left (hpl.abs x y) hb
+      _ = |L| * (A^q * v) := by
+        dsimp only [v]
+        ring
+      _ ≤ |L| * (u*v) := mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hq hv) (abs_nonneg _)
+      _ ≤ _ := mul_le_mul_of_nonneg_left
+        (by nlinarith only [sq_nonneg (u-v), sq_nonneg u, sq_nonneg v]) (abs_nonneg _)
+
+/-- A positive edge average preserves a two-sided bound. -/
+private theorem abs_edgeAverage_le {n : ℕ} (l : Layer H) {f g : Weights H d n}
+    (h : ∀ e, |f e| ≤ g e) : |edgeAverage l f| ≤ edgeAverage l g := by
+  apply abs_le.mpr
+  constructor
+  · rw [← map_neg]
+    exact edgeAverage_mono l fun e => (abs_le.mp (h e)).1
+  · exact edgeAverage_mono l fun e => (abs_le.mp (h e)).2
+
+/-- A common moment envelope for the Jacobian histories and their scaled mean-square difference. -/
+private theorem prescribed_jacobian_box_energy (hi : p.InitStable) (hg : p.InitFaithful)
+    (hb : p.TrainBounds) (hr : 0 < p.r) (S : Schedule B) (s : ℕ) (a : Fin B) (l : Layer H)
+    (m r : ℕ) :
+    ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ n : ℕ, 0 < n → ∀ R : ℝ, 1 ≤ R →
+      ∃ U : Draw H d n → ℝ, Integrable (fun z => U z ^ r) (primitiveLaw H (d+1) n) ∧
+        (∫ z, U z ^ r ∂primitiveLaw H (d+1) n) ≤ (n : ℝ) * (C * (1 + 2*R)^q) ∧
+        ∀ (z : Draw H d n) (χ : ℕ → Rows B), (∀ j ≤ s, ‖χ j‖ ≤ R) →
+          ∀ t ∈ Set.Ioo (0 : ℝ) 1,
+            let X := E.mixedSlopeSamples p (prescribed S.η χ) s a l z t
+            let Y := baseSamples E.φ E.data s a (fun j => χ j.val) z
+            edgeAverage l (fun e => (1 + ‖X e‖ + ‖Y e‖)^m +
+              ((n : ℝ)^(freezeLoss p l) * ‖X e - Y e‖)^2) ≤ U z := by
+  -- Take the supremum over the compact signal prefix box and [0,1]. Continuity gives
+  -- measurability by a countable dense subset. In the P73 (26) grid for the ordinary
+  -- registers, the PL bounds and the grid cardinality depend polynomially on R.
+  -- Write Wᵀv - W₀ᵀv₀ = W₀ᵀ(v-v₀) + (W-W₀)ᵀv. Use the initial operator norm
+  -- on the first term and the update Frobenius norm on the second. In readout units
+  -- the latter costs n^(b-c) at the output and n^(-radius) in the square layers.
+  -- Forward differences cost n^(-p.r). After scaling, PL multipliers in the squared
+  -- edge average cost powers of register maxima. Take the grid's row moment high
+  -- enough that those powers, including the outer r-th power, cost at most n.
+  -- If the coarse envelope has 2r-th moment ≤ n^A P(R), choose grid failure
+  -- probability ≤ n^(-A) Q(R). Cauchy–Schwarz costs at most √(P(R) Q(R)) there.
+  sorry
+
 /-- Moment envelope for the normalized directional derivative and its frozen error on a finite signal box. -/
 private theorem prescribed_slope_box_moment (hi : p.InitStable) (hg : p.InitFaithful)
     (hb : p.TrainBounds) (hr : 0 < p.r) (S : Schedule B) (s : ℕ) (a : Fin B) (l : Layer H)
@@ -7704,16 +7858,70 @@ private theorem prescribed_slope_box_moment (hi : p.InitStable) (hg : p.InitFait
             let K := NT.contraction E.φ E.data (E.routine S) 1 s (fun j => χ j.val) ((0 : Fin 1),a) l z
             (max ((n : ℝ)^(-w) * |v|) ((n : ℝ)^(freezeLoss p l-w) *
               |v + S.η * (n : ℝ)^w * K|))^k ≤ M z := by
-  -- Pair the mixed Jacobian with the stored optimizer output. Subtract the frozen
-  -- pairing by changing one factor at a time. Cauchy–Schwarz costs the normalized
-  -- forward difference n^(-r), and for hidden layers also the readout gain n^(b-c).
-  -- Control reverse differences in empirical ℓ² using the initial matrix operator
-  -- norm and the update Frobenius norm. Apply the P73 (26) grid to the s+1 signals
-  -- and t together. In the grid and interpolation estimates retain polynomial factors
-  -- in R; use higher row moments to absorb coordinate maxima into the spare factor n.
-  -- For the fourth moment, raise the grid deviation order above the polynomial cost
-  -- of the coarse bound on grid failure. Gaussian norm tails cover operator-norm failure.
-  sorry
+  let F (x : Rows ((s+1)+1)) := x 0 * E.Q l s (fun u => x u.succ)
+  have hF : Blocks.PLx F := (Blocks.PLx.coord 0).mul
+    (Blocks.PLx.comp_pl (E.optimizer.regular l s) (s := fun u x => x u.succ)
+      fun u => Blocks.PLx.coord u.succ)
+  obtain ⟨L,m,hL,htest⟩ := slope_test_energy F hF (by simp [F])
+  obtain ⟨C,q,hC,hbox⟩ := E.prescribed_jacobian_box_energy p hi hg hb hr S s a l m (k*4)
+  let D := |S.η| * L
+  let c := D^(k*4)
+  have hc : 0 ≤ c := pow_nonneg (mul_nonneg (abs_nonneg S.η) hL) _
+  refine ⟨c*C, q, mul_nonneg hc hC, ?_⟩
+  intro n hn R hR
+  obtain ⟨U,hint,hI,hU⟩ := hbox n hn R hR
+  have hpow (z : Draw H d n) : ((D * U z)^k)^4 = c * U z^(k*4) := by
+    rw [← pow_mul, mul_pow]
+  refine ⟨fun z => (D * U z)^k, ?_, ?_, ?_⟩
+  · simp_rw [hpow]
+    exact hint.const_mul c
+  · calc
+      _ = c * (∫ z, U z^(k*4) ∂primitiveLaw H (d+1) n) := by
+        simp_rw [hpow]
+        exact integral_const_mul _ _
+      _ ≤ c * ((n : ℝ) * (C * (1 + 2*R)^q)) := mul_le_mul_of_nonneg_left hI hc
+      _ = _ := by ring
+  · intro z χ hχ t ht
+    let T := prescribed S.η χ
+    let X := E.mixedSlopeSamples p T s a l z t
+    let Y := baseSamples E.φ E.data s a (fun j => χ j.val) z
+    let A : Weights H d n →ₗ[ℝ] ℝ := edgeAverage l
+    let x : Weights H d n := fun e => F (X e)
+    let y : Weights H d n := fun e => F (Y e)
+    let b := (n : ℝ)^(freezeLoss p l)
+    let G : Weights H d n := fun e => (1 + ‖X e‖ + ‖Y e‖)^m + (b * ‖X e - Y e‖)^2
+    have hb₀ : 0 ≤ b := Real.rpow_nonneg (Nat.cast_nonneg _) _
+    have hG : A G ≤ U z := hU z χ hχ t ht
+    have bound (f : Weights H d n) (hf : ∀ e, |f e| ≤ L * G e) : |A f| ≤ L * U z := calc
+      |A f| ≤ A (L • G) := abs_edgeAverage_le l hf
+      _ = L * A G := map_smul A L G
+      _ ≤ _ := mul_le_mul_of_nonneg_left hG hL
+    have hx : |A x| ≤ L * U z := bound x fun e => (htest (X e) (Y e) b hb₀).1
+    have hxy : b * |A x - A y| ≤ L * U z := by
+      have h := bound (b • (x-y)) fun e => by
+        change |b * (F (X e) - F (Y e))| ≤ L * G e
+        rw [abs_mul, abs_of_nonneg hb₀]
+        exact (htest (X e) (Y e) b hb₀).2
+      simpa only [map_smul, map_sub, smul_eq_mul, abs_mul, abs_of_nonneg hb₀] using h
+    let w := logitPower p l
+    have hp : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+    have hv : deriv (E.secantPath p T s a l z) t = (-S.η * (n : ℝ)^w) * A x :=
+      E.secantPath_deriv_eq p hg T s a l hn z t
+    have hpair : (-S.η * (n : ℝ)^w) * A x + S.η * (n : ℝ)^w * A y =
+        (-S.η * (n : ℝ)^w) * (A x - A y) := by ring
+    have scale (v Z : ℝ) : (n : ℝ)^v * |(-S.η * (n : ℝ)^w) * Z| =
+        |S.η| * ((n : ℝ)^(v+w) * |Z|) := by
+      rw [abs_mul, abs_mul, abs_neg, abs_of_nonneg (Real.rpow_nonneg hp.le _), Real.rpow_add hp]
+      ring
+    change (max ((n : ℝ)^(-w) * |deriv (E.secantPath p T s a l z) t|)
+      ((n : ℝ)^(freezeLoss p l-w) * |deriv (E.secantPath p T s a l z) t +
+        S.η * (n : ℝ)^w * A y|))^k ≤ (D * U z)^k
+    rw [hv, hpair, scale, scale, neg_add_cancel, sub_add_cancel, Real.rpow_zero, one_mul]
+    apply pow_le_pow_left₀ ((mul_nonneg (abs_nonneg _) (abs_nonneg _)).trans (le_max_left _ _))
+    change max (|S.η| * |A x|) (|S.η| * (b * |A x - A y|)) ≤ (|S.η| * L) * U z
+    rw [mul_assoc]
+    exact max_le (mul_le_mul_of_nonneg_left hx (abs_nonneg _))
+      (mul_le_mul_of_nonneg_left hxy (abs_nonneg _))
 
 /-- A one-width tail for one normalized mixed-layer secant at a prescribed moment order. -/
 private theorem prescribed_secant_moment_tail (hi : p.InitStable) (hg : p.InitFaithful)
