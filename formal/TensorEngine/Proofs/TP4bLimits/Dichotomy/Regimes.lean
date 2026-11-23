@@ -2977,6 +2977,94 @@ private def probeRowMean (a : Fin B) (k : ℕ) (G : Rows 3 → ℝ) (η b : ℝ)
     preact E.φ E.data (E.weights p (singleProbe a η) 1 z) k a i,
     b * Edge.noise z (.output i)]) / n
 
+/-- A single masked update in μP units, with a separate gain for each physical tensor. -/
+private def probeMuStep (a : Fin B) (g : Layer H → ℝ) {n : ℕ} (z : Draw H d n) :=
+  trained (AbcdParam.mup (H+1)) E.φ E.data (E.routine (singleProbe a 1)) 0
+    (fun _ _ _ _ l => (g l)⁻¹) 1 z
+
+/-- The first hidden update is unchanged by moving the readout scale into the gradient units. -/
+private theorem probe_mu_preacts (hi : p.InitStable) (hg : p.InitFaithful)
+    (a : Fin B) (η : ℝ) {n : ℕ} (hn : 0 < n) (z : Draw H d n) (g : Layer H → ℝ)
+    (hgain : ∀ j : Fin (H+1), g j.castSucc = η * (n : ℝ) ^ (-p.radius j.castSucc))
+    (k : ℕ) :
+    preact E.φ E.data (initial p z) k a = preact E.φ E.data (initial (AbcdParam.mup (H+1)) z) k a ∧
+    preact E.φ E.data (E.weights p (singleProbe a η) 1 z) k a =
+      preact E.φ E.data (E.probeMuStep a g z) k a := by
+  let m := AbcdParam.mup (H+1)
+  have hm : m.UniformConditions 0 :=
+    ((AbcdParam.uniform_unique m (s := 0) (by norm_num) (by norm_num)).mpr
+      ⟨0, by simp [m, AbcdParam.mup, AbcdParam.shift]⟩)
+  obtain ⟨hmi, hmg, hmr, _, _⟩ := hm
+  have hp : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
+  have hw (j : Fin (H+1)) (e : Edge H d n) (he : e.layer = j.castSucc) :
+      initial p z e = initial m z e := by
+    simp only [initial, he, hi.1 j, hmi.1 j]
+  have hpre (u : ℕ) (b : Fin B) :
+      preact E.φ E.data (initial p z) u b = preact E.φ E.data (initial m z) u b :=
+    E.preact_congr_prefix u b (fun i j => hw 0 (.input i j) rfl)
+      (fun l _ i j => hw l.succ (.middle l i j) rfl)
+  have hup (u : ℕ) (i : Fin n) :
+      (n : ℝ)^p.outInit * upstream E.φ E.data (initial p z) u a i =
+      (n : ℝ)^m.outInit * upstream E.φ E.data (initial m z) u a i := by
+    induction u generalizing i with
+    | zero =>
+      change (n : ℝ)^p.outInit * ((n : ℝ)^(-p.outInit) * _) =
+        (n : ℝ)^m.outInit * ((n : ℝ)^(-m.outInit) * _)
+      simp only [← mul_assoc, ← Real.rpow_add hp, add_neg_cancel, Real.rpow_zero]
+    | succ u ih =>
+      by_cases hu : u < H
+      · simp only [upstream, dif_pos hu, Ops.linearT_apply, mul_one, Finset.mul_sum]
+        apply Finset.sum_congr rfl
+        intro b _
+        simp only [← mul_assoc, ih, hpre, hw (Fin.succ (⟨H-1-u, by omega⟩ : Fin H))
+          (.middle ⟨H-1-u, by omega⟩ b i) rfl]
+      · simp [upstream, hu]
+  have hsens (u : ℕ) (i : Fin n) :
+      (n : ℝ)^p.outInit * sensitivity E.φ E.data (initial p z) u a i =
+      (n : ℝ)^m.outInit * sensitivity E.φ E.data (initial m z) u a i := by
+    simp only [sensitivity, ← mul_assoc, hup, hpre]
+  have hstep (j : Fin (H+1)) (e : Edge H d n) (he : e.layer = j.castSucc)
+      (hJ : (n : ℝ)^p.outInit * jacobian E.φ E.data (initial p z) a e =
+        (n : ℝ)^m.outInit * jacobian E.φ E.data (initial m z) a e) :
+      E.weights p (singleProbe a η) 1 z e = E.probeMuStep a g z e := by
+    have hraw : rawUpdate p E.φ E.data (E.routine (singleProbe a η)) 0
+        (fun _ => initial p z) e =
+        rawUpdate m E.φ E.data (E.routine (singleProbe a 1)) 0 (fun _ => initial m z) e := by
+      apply congrArg (E.Q e.layer 0)
+      funext v
+      simpa [optimizerInput, routine, singleProbe, ite_mul, he, hg.1 j, hmg.1 j] using
+        congrArg (fun x : ℝ => -x) hJ
+    have hexp : -(m.a j.castSucc + m.c j.castSucc) + -p.radius j.castSucc =
+        -(p.a j.castSucc + p.c j.castSucc) := by
+      have h := hmr j
+      unfold AbcdParam.radius at h ⊢
+      linarith
+    simp only [weights, probeMuStep, trained, history, Fin.snoc_last, routine, singleProbe,
+      plain, sub_zero, one_mul, div_one, div_inv_eq_mul]
+    change initial p z e - η * (n : ℝ)^(-(p.a e.layer + p.c e.layer)) *
+        rawUpdate p E.φ E.data (E.routine (singleProbe a η)) 0 (fun _ => initial p z) e =
+      initial m z e - ((n : ℝ)^(-(m.a e.layer + m.c e.layer)) *
+        rawUpdate m E.φ E.data (E.routine (singleProbe a 1)) 0 (fun _ => initial m z) e) * g e.layer
+    rw [hw j e he, hraw, he, hgain, ← hexp, Real.rpow_add hp]
+    ring
+  refine ⟨hpre k a, E.preact_congr_prefix k a (fun i b => hstep 0 (.input i b) rfl ?_)
+    (fun l _ i j => hstep l.succ (.middle l i j) rfl ?_)⟩
+  · simp only [jacobian, ← mul_assoc, hsens]
+  · simp only [jacobian, ← mul_assoc, hsens, hpre]
+
+/-- The scalar-aware μ tape reads both preactivations before their activation instructions. -/
+private theorem probe_mu_register {J : ℕ} (a : Fin B) (k : ℕ) (hk : k ≤ H)
+    (gain : Rows J → Layer H → ℝ) (hg : ∀ l, Blocks.PLx (fun c => gain c l))
+    (b : Fin J) (G : Rows 3 → ℝ) (hG : Blocks.PLx G) :
+    ∃ (P : PrimitiveProgram H (d+1) J) (K : ℕ) (v : Fin (K+K)),
+      ∀ n, 0 < n → ∀ c (z : Draw H d n) (i : Fin n), P.rows K c z i v =
+        G ![preact E.φ E.data (initial (AbcdParam.mup (H+1)) z) k a i,
+          preact E.φ E.data (E.probeMuStep a (gain c) z) k a i, c b * z.1 i (Fin.last d)] := by
+  -- In Clip.Maximal's μ tape, use mu_history_state at times zero and one. Its input
+  -- and action fields give the two preactivation expressions by the forward induction
+  -- of mu_state_slots. Append G with the scalar b times the original input (Fin.last d).
+  sorry
+
 /-- Finite register representation of the masked forward prefix with a free noise multiplier. -/
 private theorem probeRowMean_program (hi : p.InitStable) (hg : p.InitFaithful)
     (hr : ∀ i : Fin (H+1), 0 ≤ p.radius i.castSucc) (a : Fin B) (k : ℕ) (hk : k ≤ H)
@@ -2984,14 +3072,34 @@ private theorem probeRowMean_program (hi : p.InitStable) (hg : p.InitFaithful)
     ∃ A : TrainingReadout H d B, ∀ η b n (z : Draw H d n),
       A.P.avg (fun u => u A.coord) (A.inputs η n (fun _ => b)) z =
         E.probeRowMean p a k G η b n z := by
-  -- Store the frozen activations and n^outInit times each sensitivity using the same matrices.
-  -- At the input, contract Q₀(-scaledSensitivity_i * data_j) against data_j by a fixed sum.
-  -- At a square layer, apply the initial matrix to the trained incoming feature. Subtract
-  -- η n^(-radius) times the row average of Q₀(-scaledSensitivity_i * initialFeature_j)
-  -- times trainedFeature_j. Faithfulness gives these arguments exactly at positive width.
-  -- A baseline slot carries b; multiply it by the original readout coordinate before G.
-  -- Both empirical means are zero at width zero.
-  sorry
+  let slot : Fin (2+(H+1)) → TrainingScalar B := Fin.addCases
+    (fun j : Fin 2 => if j = 0 then .rate else .baseline a)
+    (fun j => .power (p.radius j.castSucc) (hr j))
+  let gain (c : Rows (2+(H+1))) : Layer H → ℝ :=
+    Fin.lastCases 0 (fun j => c (Fin.castAdd (H+1) 0) * c (Fin.natAdd 2 j))
+  have hgain (l : Layer H) : Blocks.PLx (fun c => gain c l) := by
+    refine Fin.lastCases ?_ (fun j => ?_) l
+    · simpa only [gain, Fin.lastCases_last] using (Blocks.PLx.const (n := 2+(H+1)) 0)
+    · simpa only [gain, Fin.lastCases_castSucc] using
+        (Blocks.PLx.coord (Fin.castAdd (H+1) (0 : Fin 2))).mul (Blocks.PLx.coord (Fin.natAdd 2 j))
+  let ib := Fin.castAdd (H+1) (1 : Fin 2)
+  obtain ⟨P,K,v,hP⟩ := E.probe_mu_register a k hk gain hgain ib G hG
+  let A : TrainingReadout H d B := ⟨_, K, P, slot, v⟩
+  refine ⟨A, fun η b n z => ?_⟩
+  by_cases hn : n = 0
+  · subst n
+    simp [PrimitiveProgram.avg, probeRowMean]
+  let c := A.inputs η n (fun _ => b)
+  have hg' (j : Fin (H+1)) : gain c j.castSucc = η * (n : ℝ)^(-p.radius j.castSucc) := by
+    simp [gain, c, A, TrainingReadout.inputs, slot, Fin.addCases_right, TrainingScalar.value]
+  have hb : c ib = b := by
+    simp [c, A, ib, TrainingReadout.inputs, slot, TrainingScalar.value]
+  obtain ⟨h₀,h₁⟩ := E.probe_mu_preacts p hi hg a η (Nat.pos_of_ne_zero hn) z (gain c) hg' k
+  change (∑ i, P.rows K c z i v) / n = _
+  unfold probeRowMean
+  apply congrArg (fun x : ℝ => x / n)
+  exact Finset.sum_congr rfl fun i _ => by
+    rw [hP n (Nat.pos_of_ne_zero hn) c z i, hb, h₀, h₁]
 
 /-- The scalar-input ket is continuous in the rate and agrees at zero with the frozen forward law. -/
 private theorem probeRowMean_limit (hi : p.InitStable) (hg : p.InitFaithful)
@@ -4371,23 +4479,128 @@ private def scaledSecantSize (S : Schedule B) (s : ℕ) (a : Fin B) (l : Layer H
   let K := NT.contraction E.φ E.data (E.routine S) 1 s (fun j => χ j.val) ((0 : Fin 1),a) l z
   max ((n : ℝ) ^ (-w) * |D|) ((n : ℝ) ^ (freezeLoss p l - w) * |D + S.η * (n : ℝ)^w * K|)
 
+/-- The line segment joins two successive prefixes of the physical weight update. -/
+private def secantPath (T : Schedule B) (s : ℕ) (a : Fin B) (l : Layer H)
+    {n : ℕ} (z : Draw H d n) (t : ℝ) : ℝ :=
+  let W (k : ℕ) (e : Edge H d n) :=
+    if e.layer.val < k then E.weights p T (s+1) z e else E.weights p T s z e
+  logits E.φ E.data (fun e => (1-t) * W l.val e + t * W (l.val+1) e) a
+
+/-- The same interior slope gives both the increment and its difference from the frozen slope. -/
+private theorem layerIncrement_eq_slope (T : Schedule B) (s : ℕ) (a : Fin B) (l : Layer H)
+    {n : ℕ} (z : Draw H d n) :
+    ∃ t ∈ Set.Ioo (0 : ℝ) 1, E.layerIncrement p T s z a l = deriv (E.secantPath p T s a l z) t := by
+  let W (k : ℕ) (e : Edge H d n) :=
+    if e.layer.val < k then E.weights p T (s+1) z e else E.weights p T s z e
+  let U (t : ℝ) (e : Edge H d n) := (1-t) * W l.val e + t * W (l.val+1) e
+  have hu (e : Edge H d n) : Differentiable ℝ (fun t => U t e) := by
+    dsimp [U]
+    fun_prop
+  have hpre (j : ℕ) (i : Fin n) : Differentiable ℝ (fun t => preact E.φ E.data (U t) j a i) := by
+    induction j generalizing i with
+    | zero =>
+      simp only [preact, Ops.linear_apply, mul_one]
+      exact Differentiable.fun_sum fun b _ => (hu _).mul (differentiable_const _)
+    | succ j ih =>
+      by_cases hj : j < H
+      · simp only [preact, dif_pos hj, Ops.linear_apply, mul_one]
+        exact Differentiable.fun_sum fun b _ => (hu _).mul (E.activation.diff.comp (ih b))
+      · simpa only [preact, dif_neg hj, Pi.zero_apply] using
+          (differentiable_const 0 : Differentiable ℝ (fun _ : ℝ => (0 : ℝ)))
+  have hd : Differentiable ℝ (E.secantPath p T s a l z) := by
+    change Differentiable ℝ (fun t => logits E.φ E.data (U t) a)
+    simp only [logits, Ops.linear_apply, mul_one]
+    exact Differentiable.fun_sum fun i _ => (hu _).mul (E.activation.diff.comp (hpre H i))
+  obtain ⟨t, ht, he⟩ := exists_deriv_eq_slope (E.secantPath p T s a l z) (zero_lt_one : (0 : ℝ) < 1)
+    hd.continuous.continuousOn hd.differentiableOn
+  refine ⟨t, ht, ?_⟩
+  simpa only [secantPath, layerIncrement, sub_zero, sub_self, zero_mul, one_mul,
+    add_zero, zero_add, div_one] using he.symm
+
+/-- Moment envelope for the normalized directional derivative and its frozen error on a finite signal box. -/
+private theorem prescribed_slope_box_moment (hi : p.InitStable) (hg : p.InitFaithful)
+    (hb : p.TrainBounds) (hr : 0 < p.r) (S : Schedule B) (s : ℕ) (a : Fin B) (l : Layer H)
+    (k : ℕ) :
+    ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ n : ℕ, 0 < n → ∀ R : ℝ, 1 ≤ R →
+      ∃ M : Draw H d n → ℝ,
+        Integrable (fun z => M z ^ 4) (primitiveLaw H (d+1) n) ∧
+        (∫ z, M z ^ 4 ∂primitiveLaw H (d+1) n) ≤ (n : ℝ) * (C * (1 + 2*R)^q) ∧
+        ∀ (z : Draw H d n) (χ : ℕ → Rows B), (∀ j ≤ s, ‖χ j‖ ≤ R) →
+          ∀ t ∈ Set.Ioo (0 : ℝ) 1,
+            let w := logitPower p l
+            let v := deriv (E.secantPath p (prescribed S.η χ) s a l z) t
+            let K := NT.contraction E.φ E.data (E.routine S) 1 s (fun j => χ j.val) ((0 : Fin 1),a) l z
+            (max ((n : ℝ)^(-w) * |v|) ((n : ℝ)^(freezeLoss p l-w) *
+              |v + S.η * (n : ℝ)^w * K|))^k ≤ M z := by
+  -- Pair the mixed Jacobian with the stored optimizer output. Subtract the frozen
+  -- pairing by changing one factor at a time. Cauchy–Schwarz costs the normalized
+  -- forward difference n^(-r), and for hidden layers also the readout gain n^(b-c).
+  -- Control reverse differences in empirical ℓ² using the initial matrix operator
+  -- norm and the update Frobenius norm. Apply the P73 (26) grid to the s+1 signals
+  -- and t together. In the grid and interpolation estimates retain polynomial factors
+  -- in R; use higher row moments to absorb coordinate maxima into the spare factor n.
+  -- For the fourth moment, raise the grid deviation order above the polynomial cost
+  -- of the coarse bound on grid failure. Gaussian norm tails cover operator-norm failure.
+  sorry
+
 /-- A one-width tail for one normalized mixed-layer secant at a prescribed moment order. -/
 private theorem prescribed_secant_moment_tail (hi : p.InitStable) (hg : p.InitFaithful)
     (hb : p.TrainBounds) (hr : 0 < p.r) (S : Schedule B) (s : ℕ) (a : Fin B) (l : Layer H) (k : ℕ) :
     ∃ e : ℝ, 0 < e ∧ Rate.SummableRate (fun n => primitiveLaw H (d+1) n
       {z | ∃ χ : ℕ → Rows B, (∀ j ≤ s, ‖χ j‖ ≤ (n : ℝ)^e) ∧
         (n : ℝ) < (E.scaledSecantSize p S s a l χ z)^k}) := by
-  -- Interpolate tensor l between the two mixed networks. Dividing its slope by n^w gives
-  -- a normalized pairing of the physical Jacobian with the optimizer bar. Store forward
-  -- differences in units n^(-r), using v ∫₀¹ φ'(h+τεv) dτ for an increment εv.
-  -- Control normalized reverse differences in empirical ℓ²: the initial transpose has bounded
-  -- operator norm, the update has bounded Frobenius norm in its normalized units, and the PL
-  -- bound on φ' controls the gate difference. This costs n^(-r) + n^(b_out-c_out) before
-  -- normalization; the readout needs only forward differences. Apply Cauchy–Schwarz to the
-  -- optimizer and Jacobian replacements. High moments of the actual and frozen registers bound
-  -- their coordinate maxima. In the P73 (26) mesh argument include the interpolation coordinate
-  -- in [0,1]; fix the mesh exponent and moment order at e ≤ 1, then shrink e to absorb constants.
-  sorry
+  obtain ⟨C,q,hC,hbox⟩ := E.prescribed_slope_box_moment p hi hg hb hr S s a l k
+  let e : ℝ := 1 / ((q : ℝ) + 1)
+  have he : 0 < e := by
+    dsimp [e]
+    positivity
+  refine ⟨e, he, Rate.rateIdeal_summableRate.ofReal_inv_sq (fun _ => prob_le_one) (C := C * 3^q) ?_⟩
+  intro n hn
+  let μ := primitiveLaw H (d+1) n
+  have hp : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have h₁ : (1 : ℝ) ≤ n := by exact_mod_cast hn
+  let R := (n : ℝ)^e
+  have hR : 1 ≤ R := Real.one_le_rpow h₁ he.le
+  obtain ⟨M,hint,hI,hM⟩ := hbox n hn R hR
+  have hRq : R^q ≤ n := by
+    have hd : 0 < (q : ℝ) + 1 := by positivity
+    have heq : e * (q : ℝ) ≤ 1 := by
+      dsimp only [e]
+      rw [one_div_mul_eq_div, div_le_one hd]
+      linarith
+    calc
+      R^q = (n : ℝ)^(e * (q : ℝ)) := (Real.rpow_mul_natCast hp.le e q).symm
+      _ ≤ (n : ℝ)^(1 : ℝ) := Real.rpow_le_rpow_of_exponent_le h₁ heq
+      _ = _ := Real.rpow_one _
+  have hpoly : C * (1 + 2*R)^q ≤ (C * 3^q) * n := by
+    calc
+      _ ≤ C * (3 * R)^q :=
+        mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by linarith) (by linarith) q) hC
+      _ = (C * 3^q) * R^q := by rw [mul_pow, mul_assoc]
+      _ ≤ _ := mul_le_mul_of_nonneg_left hRq (by positivity)
+  let bad := {z : Draw H d n | (n : ℝ)^4 ≤ M z ^ 4}
+  have hprob : μ.real bad ≤ C * 3^q / (n : ℝ)^2 := by
+    have hm := mul_meas_ge_le_integral_of_nonneg (μ := μ) (f := fun z => M z ^ 4)
+      (ae_of_all _ fun _ => by positivity) hint ((n : ℝ)^4)
+    change (n : ℝ)^4 * μ.real bad ≤ _ at hm
+    have hbnd := hm.trans (hI.trans (mul_le_mul_of_nonneg_left hpoly hp.le))
+    apply (le_div_iff₀ (sq_pos_of_pos hp)).2
+    apply le_of_mul_le_mul_left (a := (n : ℝ)^2) _ (sq_pos_of_pos hp)
+    calc
+      _ = (n : ℝ)^4 * μ.real bad := by ring
+      _ ≤ _ := hbnd
+      _ = _ := by ring
+  have hsub : {z : Draw H d n | ∃ χ : ℕ → Rows B, (∀ j ≤ s, ‖χ j‖ ≤ R) ∧
+      (n : ℝ) < (E.scaledSecantSize p S s a l χ z)^k} ⊆ bad := by
+    rintro z ⟨χ, hχ, hz⟩
+    obtain ⟨t, ht, hv⟩ := E.layerIncrement_eq_slope p (prescribed S.η χ) s a l z
+    have hm : (E.scaledSecantSize p S s a l χ z)^k ≤ M z := by
+      simpa only [scaledSecantSize, hv] using hM z χ hχ t ht
+    exact pow_le_pow_left₀ hp.le (hz.le.trans hm) 4
+  calc
+    _ ≤ μ bad := measure_mono hsub
+    _ = ENNReal.ofReal (μ.real bad) := (ofReal_measureReal (measure_ne_top μ bad)).symm
+    _ ≤ _ := ENNReal.ofReal_le_ofReal hprob
 
 /-- A common width event gives quantitative secants throughout a fixed training horizon. -/
 private theorem prescribed_layer_secants (hi : p.InitStable) (hg : p.InitFaithful)
