@@ -113,7 +113,7 @@ AMENDED_2 = {  # after the second review (preregistration, "Amendment 2")
     "F3": "the retuned lr is a 0.5-octave grid argmin: lr-discretisation error up to 1/4 octave per rule (J supersedes)",
 }
 REGISTERED_R4 = {
-    "J1": "fixed problem, B x1 and x4 (linear; MLP B x1 if run), D x{1,4,16}, grids `J_GRIDS`: per seed, the D-slope of "
+    "J1": "linear fixed problem, B x1 and x4, D x{1,4,16}, grids `J_GRIDS`: per seed, the D-slope of "
           "log2 eps* (2-D quadratic in log loss on the 3x3 cells around the grid minimum of the stream-mean surface) "
           "plus SCHEDULE's eps tokens exponent; SE = max(seed se, `_null_slope`). PASS: within K SE of SCHEDULE's eps "
           "tokens exponent and >= K SE from PAPER's; FAIL: otherwise; INVALID: any fit (mean or per stream) "
@@ -148,8 +148,8 @@ class Task:
     target: Callable            # (teacher, inputs) -> noiseless targets
     excess: Callable            # (student model, teacher) -> population excess loss
     sigma: float                # label noise
-    lr0: float | None           # base (lr, eps), chosen on design seeds
-    eps0: float | None
+    lr0: float                  # base (lr, eps), chosen on design seeds
+    eps0: float
     weak: bool
     joint_batches: tuple[int, ...]
 
@@ -215,8 +215,12 @@ _MLP = dict(graph=_mlp_graph, dims=MLP_DIMS, teacher=_mlp_teacher, target=_mlp_t
 TASKS = {
     "linear": Task(_linear_graph, DIMS, _linear_teacher, _linear_target, _linear_excess, SIGMA, LR0, EPS0, True,
                    (1, 4)),
-    "mlp_noisy": Task(sigma=MLP_SIGMA, lr0=None, eps0=None, **_MLP),   # base (lr, eps): set from design_nonlinear
-    "mlp_clean": Task(sigma=0.0, lr0=None, eps0=None, **_MLP),         # interpolating: noise shrinks with the loss
+    # design_nonlinear on DESIGN_SEEDS_R4: the grid minimum (its 3x3 fit is not a bowl: an lr-eps ridge), log2 rho
+    # per group (W1, b1, W2) 0.74 / -0.96 / -1.64
+    "mlp_noisy": Task(sigma=MLP_SIGMA, lr0=2 ** -7, eps0=2 ** -2.519, **_MLP),
+    # interpolating (noise shrinks with the loss). An operating point, not a tuned optimum: the loss is a ridge
+    # rising to the lr-grid edge (lr x2 with eps x4 within 0.005); this cell is within 0.005 of the best
+    "mlp_clean": Task(sigma=0.0, lr0=2 ** -6, eps0=2 ** -3.579, **_MLP),
 }
 
 

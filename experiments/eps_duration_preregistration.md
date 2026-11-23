@@ -106,9 +106,15 @@ numbers reproduced bit for bit.
 
 ## Round 4 (preregistered 2026-11-23, before any evaluation run; criteria in `REGISTERED_R4`)
 
-Evaluation seeds 400..404. The MLP tasks' base (lr, eps) is chosen on design seeds 110..115 only
-(`--stage design_nonlinear`: the joint-grid minimum at B x1, D x1, eps binding, rho ~ 1). The constants are committed
-before the evaluation stages run. The null is the stream split through the same statistic (`_null_slope`), with SE =
+Evaluation seeds 400..404. The MLP tasks' base (lr, eps) was chosen on design seeds 110..115 only
+(`--stage design_nonlinear`, B x1, D x1, 1-octave grid):
+- Label noise: lr 2^-7, eps 2^-2.519. This is the grid minimum, which is interior. The 3x3 vertex fit is not a bowl
+  (lr-eps ridge), so the grid point is used. log2 rho per group (W1, b1, W2) is 0.74 / -0.96 / -1.64.
+- Label-free: lr 2^-6, eps 2^-3.579, a stated operating point, not a tuned optimum. Its loss is a ridge that rises to
+  the lr-grid edge (lr x2 with eps x4 changes it by < 0.005); this cell is within 0.005 of the best. N reports this
+  task's drift only, so no optimum is needed. Its measured rho is reported.
+
+The constants are committed before the evaluation stages run. The null is the stream split through the same statistic (`_null_slope`), with SE =
 max(seed, null). Decisions are at K = 3 SE (4 dof). Unbracketed optima and unresolved SEs make a gate INVALID. Theory:
 the referee derivation's (ii), T4 and its prediction table.
 
@@ -136,5 +142,5 @@ the referee derivation's (ii), T4 and its prediction table.
   (betas -> c1, steps x lr/eps) is wrong. This is rho >> 1 only. It says nothing at rho << 1, where the rules cannot be
   told apart.
 - Detectors: J2 and N3 put PAPER_EPS across the D cells through the same fit or slope (exact). N2 checks the B-slope
-  where label noise dominates. P2 is P's detector. The MLP's J (B x1, label noise) runs only if the measured per-step
-  cost allows it; if run, it uses J's criteria.
+  where label noise dominates. P2 is P's detector. The MLP's J is not run: at the measured 1.4 ms per step it would take
+  about 45 min.
