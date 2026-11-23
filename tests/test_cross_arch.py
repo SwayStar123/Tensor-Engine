@@ -253,9 +253,9 @@ def test_first_steps_run_for_the_matched_groups_only_and_are_the_groups_own(monk
     assert asked == [{m.name for name in matched for m in part.groups[name].matches}, matched]
     assert "W_gate" not in matched and part.groups["W_gate"].first_step is cross_arch.UNMATCHED
     assert target.rules["W_gate"].status is Status.STEPPED
-    alone = first_steps(target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1, groups={"embed"}, **_kappa(target))
-    assert part.groups["embed"].first_step == alone["embed"]
-    assert torch.equal(part.groups["embed"].first_step.replicas, alone["embed"].replicas)
+    alone = first_steps(target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1, groups={"head"}, **_kappa(target))
+    assert isinstance(alone["head"], Unbounded) and part.groups["head"].first_step == alone["head"]
+    assert torch.equal(part.groups["head"].first_step.estimate.replicas, alone["head"].estimate.replicas)
 
 
 def test_routed_experts_match_the_dense_mlp_up_to_their_exposure():
