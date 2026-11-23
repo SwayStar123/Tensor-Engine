@@ -1,7 +1,6 @@
 import Mathlib.Data.ZMod.Basic
 import Mathlib.GroupTheory.Perm.Cycle.Type
 import Mathlib.Logic.Equiv.Fin.Rotate
-import Mathlib.Logic.Equiv.Option
 import Mathlib.Tactic.Abel
 import Mathlib.Tactic.LinearCombination
 import TensorEngine.Proofs.TPCor.RMT.GaussianWords

@@ -1,6 +1,3 @@
-import Mathlib.Algebra.FreeAlgebra
-import Mathlib.Data.List.Chain
-import Mathlib.Data.List.FinRange
 import Mathlib.Probability.Independence.Integration
 import TensorEngine.Proofs.Programs.Initial.Defs
 import TensorEngine.Proofs.Programs.Measurable.Master

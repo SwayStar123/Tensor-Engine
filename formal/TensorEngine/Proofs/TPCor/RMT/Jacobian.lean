@@ -1,14 +1,8 @@
-import Mathlib.Analysis.Calculus.Deriv.Comp
-import Mathlib.Analysis.Calculus.FDeriv.Prod
 import Mathlib.Analysis.Matrix.PosDef
-import Mathlib.Data.List.OfFn
-import Mathlib.Topology.Algebra.Module.FiniteDimension
 import Mathlib.Analysis.Calculus.Deriv.Mul
-import Mathlib.Analysis.Calculus.TangentCone.Real
 import Mathlib.MeasureTheory.Integral.RieszMarkovKakutani.Real
 import Mathlib.MeasureTheory.Measure.LevyProkhorovMetric
 import Mathlib.MeasureTheory.Measure.Prokhorov
-import Mathlib.Topology.Order.ProjIcc
 import TensorEngine.Proofs.BlockDepthTwo.HalfIntervals
 import TensorEngine.Proofs.CLT.GaussianMeanDerivative
 import TensorEngine.Proofs.Programs.OuterAS.Concentration

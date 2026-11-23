@@ -1,4 +1,3 @@
-import Mathlib.Algebra.BigOperators.NatAntidiagonal
 import Mathlib.Algebra.Polynomial.Derivative
 import Mathlib.RingTheory.PowerSeries.Basic
 import TensorEngine.Proofs.MuonBatch.Sums

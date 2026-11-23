@@ -1,12 +1,8 @@
-import Mathlib.Algebra.MvPolynomial.PDeriv
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import Mathlib.Analysis.Convex.Integral
-import Mathlib.Analysis.Convex.SpecificFunctions.Basic
 import Mathlib.Probability.Distributions.Gaussian.Fernique
 import Mathlib.Probability.Moments.SubGaussian
-import Mathlib.Analysis.CStarAlgebra.Matrix
-import Mathlib.Analysis.SpecificLimits.Basic
 import TensorEngine.Proofs.DepthRay.DriftHalf
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.Programs.Measurable.Moments
