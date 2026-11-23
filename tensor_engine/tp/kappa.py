@@ -555,6 +555,7 @@ def _replica(line: _Line, step: float) -> _Replica:
         raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
     q0, beta = line.squared(), line.update_part()
+    last = math.inf
     while True:
         row, radial, reached = [], [], {}
         for c in (step, step / 2):
@@ -566,9 +567,15 @@ def _replica(line: _Line, step: float) -> _Replica:
             radial.append((q_plus - 2 * q0 + q_minus) / c ** 2)
             for name, r in (*r_plus.items(), *r_minus.items()):
                 reached[name] = max(r, reached.get(name, 0.0))
-        reach = max(reached.values(), default=0.0)
+            reach = max(reached.values(), default=0.0)
+            if reach > REACH:       # the half step's rho is below this one's: decided here
+                break
         if reach <= REACH:
             break
+        if not reach < last:
+            raise LimitRefusal(f"no admissible step: at c = {step:.3g} a smaller step does not bring its reach "
+                               f"{reach:.3g} nearer a rule's smooth region: not a distance in c")
+        last = reach
         step /= 2 ** math.ceil(math.log2(reach / REACH))
     unreached = take_unreached()
     if unreached:
