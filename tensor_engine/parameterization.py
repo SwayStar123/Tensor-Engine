@@ -20,7 +20,7 @@ from .capture import Capture
 from .claims.core import claims_computed
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
-from .exponents import ONE, Envelope, Mono, mono_min
+from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
@@ -206,10 +206,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
-    step scale; only "init" carries the equilibrium-radius principle's content, and a zero-init weight under it
-    falls back to "update". Under "update" one step's decay is the step's share of what the weight holds where it
-    acts (`_update_share`): weight decay times lr is 1 for a weight whose step moves that by Theta(1) of it and for a
-    zero-init one (it holds only its updates), L^-1 for a gain on a stream, whose step is the stream's budget.
+    step scale, so ratio = 1 and weight decay times lr is the update scale; only "init"
+    carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
     dropped one has no multiplier and a zero init, or no init at all if no loss reaches it (`UNREACHED_PARAMETER`);
     `Rule.status` says which.
@@ -263,7 +261,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         extra = schedules.get(name)
         coupled_l2 = name in coupled
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
-        wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value, _update_share(d, name))
+        wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value)
         beta1, beta2 = ONE, ONE
         if extra:
             lr = _schedule_factor(lr, extra.lr)
@@ -329,13 +327,6 @@ def one_pole(filt: Filter, betas) -> bool:
 
 def _shape(param) -> str:
     return " x ".join(dim.name for dim in param.shape)
-
-
-def _update_share(d: Derivation, name: str) -> Mono:
-    """One step's own change of what parameter ``name`` holds at a use's output, relative to that output (at most 1):
-    the least over its uses, the one its decay disturbs most."""
-    return mono_min((ONE, *(d.own[op.output.name] - d.forward[op.output.name].min(ONE) for op in d.graph.ops
-                            if op.param is not None and op.param.name == name and d.own.get(op.output.name) is not None)))
 
 
 def format_table(rules: dict[str, Rule]) -> str:

@@ -273,29 +273,24 @@ class Optimizer:
         `eps` reads the fans, which a lookup-only step may refuse ray by ray (`ParamGeometry.read_fan_in`)."""
         return False
 
-    def weight_decay(self, r: ParamResult, lr: Mono, radius: str = "update", share: Mono = ONE) -> Mono | None:
+    def weight_decay(self, r: ParamResult, lr: Mono, radius: str = "update") -> Mono | None:
         """PyTorch-coupled decay whose equilibrium weight norm is the weight's scale (claim
         `weight_decay_equilibrium`: wd = 2 ratio - lr, ratio = step / radius. Here step is the long-run step
         ``eta U sqrt(K_a)``, read at mu: K_a = Theta(1) is `DECAY_EQUILIBRIUM`, which `parameterize` states, or
         recorded decided at the use (`DECAY_EQUILIBRIUM_TANGENT`, `Rule.decided`) for an unweighted one-pole linear
         step on an exactly scale-invariant weight).
 
-        ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" makes one step's
-        decay the size of its update where the weight acts: lr wd = ``share``, the update's share of what the weight
-        holds there (`parameterization._update_share`), which is the claim at ratio = share^1/2 (1 for a weight that
-        is not lazy: radius = step; a zero-init weight holds only its updates: 1). Only "init" carries the
-        equilibrium-radius principle's content; a zero-init weight has no init radius and falls back to "update".
-        Experiments validate these predictions; they do not select a constant for this theory-only engine.
+        ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" sets radius = step,
+        so ratio = 1 and weight decay times lr is the update scale. Only "init" carries the equilibrium-
+        radius principle's content; a zero-init weight has no init radius and falls back to "update". Experiments
+        validate these predictions; they do not select a constant for this theory-only engine.
         """
         from .sde import Undetermined
         if isinstance(lr, Undetermined):       # (a weight-relative step without a weight scale, `Chain.lr`)
             return lr
         radius = DecayRadius(radius).value
         # the radius is the step's own scale (ratio 1) unless the init reading has an init to hold
-        if r.sigma is None:
-            ratio = ONE
-        else:
-            ratio = r.mu - r.sigma if radius == "init" else share * Fraction(1, 2)
+        ratio = r.mu - r.sigma if radius == "init" and r.sigma is not None else ONE
         return WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=ratio, lr=lr)[0]
 
 
@@ -3268,13 +3263,13 @@ class Chain(Optimizer):
     def has_eps(self, param, geometry):
         return self._for(param, geometry).eps(ONE, param.fan_in, param.fan_out) is not None
 
-    def weight_decay(self, r, lr, radius: str = "update", share: Mono = ONE):
+    def weight_decay(self, r, lr, radius: str = "update"):
         """A weight-relative step shrinks with its weight, so no radius holds at the step's own scale: it takes the
         init reading, whose lr wd = lr^2 matches decay to the step's own growth of ||W||^2, whatever ``radius`` asks.
         Not an error: the radius is one setting for every group (an assignment mixes relative and absolute steps), and
         the override is a stated assumption of the derivation (`relative.RELATIVE_WEIGHT_SCALE`)."""
         weight_relative = self._for(r.param, r.geometry).weight_relative
-        return super().weight_decay(r, lr, DecayRadius.INIT.value if weight_relative else radius, share)
+        return super().weight_decay(r, lr, DecayRadius.INIT.value if weight_relative else radius)
 
 
 SGD = Chain(Identity(), "sgd")
@@ -3647,11 +3642,11 @@ class Assignment(Optimizer):
         inner = optimizer.below_damping_degree(param, geometry)
         return inner if manifold is None else manifold.below_damping_degree(inner)
 
-    def weight_decay(self, r, lr, radius: str = "update", share: Mono = ONE):
+    def weight_decay(self, r, lr, radius: str = "update"):
         """None on a fixed-radius manifold: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there
         coupled decay is a pure lr rescaling). A spectral ball is no radius: decay stays the optimizer's."""
         optimizer, manifold = self._update(r.param, r.geometry)
-        return optimizer.weight_decay(r, lr, radius, share) if manifold is None or not manifold.fixed_radius else None
+        return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
 
 
 def update_descriptor(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple:

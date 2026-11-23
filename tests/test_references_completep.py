@@ -115,7 +115,7 @@ def concrete_completep_rules(alpha):
 
 def check_claim(reference_name, name, quantity, rules, claims):
     """The engine's cell is the paper's (an unembedding cell in the multiplier gauge), or a recorded disagreement
-    with its reason that pins the engine's value (`DISAGREEMENT_ENGINE_VALUES`)."""
+    with its reason that pins the engine's value: lr * wd constant for a decay, else `DISAGREEMENT_ENGINE_VALUES`."""
     key = (reference_name, name, quantity)
     rule, claimed = rules[name], claims[(name, quantity)]
     got = getattr(rule, quantity)
@@ -126,7 +126,7 @@ def check_claim(reference_name, name, quantity, rules, claims):
     elif key in ref.KNOWN_DISAGREEMENTS:
         assert got != claimed, f"{key} now agrees; remove its disagreement"
         assert ref.KNOWN_DISAGREEMENTS[key].strip(), f"{key}: no stated reason"
-        assert got == ref.DISAGREEMENT_ENGINE_VALUES[key], key
+        assert got == (-rule.lr if quantity == "weight_decay" else ref.DISAGREEMENT_ENGINE_VALUES[key]), key
     else:
         assert got == claimed, f"{key}: engine {got}, paper {claimed}"
 

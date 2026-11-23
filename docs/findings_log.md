@@ -15,23 +15,24 @@ and everything after the first fell outside the repeated block: the graph was L 
   rectifier are 1-Lipschitz everywhere; one normaliser at a uniform gain g > 0 has ‖J‖ = 1 on its invariant
   sphere, which attracts where its statistic is at least its ε (the norm's stated `NORM_EPS_DOMINANCE`). A rectifier with a normaliser has no invariant set (relu∘LN doubles (1, −1, 0, 0): 2^L)
   and is refused, as are two normalisers, a pooled statistic, 2h, tanh, a second input, a noise draw. Stated
-  (`stream_map.TRANSPORT`, on the trainable parameters behind a map): the branches' Jacobians through training, the
+  (`stream_map.TRANSPORT`, on the parameters behind a map): the branches' Jacobians through training, the
   trained gains' and biases' per-entry steps over a fixed number of steps, attainment. A rectifier's forward range is
   a separate premise (`RANGE`), stated whoever trains.
 - Forced, given that and a coherent sum over the blocks: each block's branch-output update and each in-stream gain's
   and bias's step at most L^-1 (lr L^-1). Policy, not forced by the norm (which pins the scale for any branch size):
   the branch's init at L^-1, chosen as for pre-norm by the non-lazy desideratum inside the block. The branch rules are
   the pre-norm block's (HyperP's `thm:depth_scaling_fnorm` part 3 bounds the same exponent, gains and biases left out).
-- Decay, engine-wide: "decay the size of the update" is now read where the weight acts. One step's lr·wd is the
-  update's share of what the weight holds at its uses' outputs (`parameterization._update_share`), 1 for a tensor
-  that is not lazy. An in-stream gain steps by the stream's budget, so wd L^0 at lr L^-1 (the blind solver's value;
-  earlier versions had L, then L^-1). The same rule gives the α = ½ block weights lr·wd L^-½: CompleteP's hidden
-  decay, a recorded disagreement until now (`tests/references.py`). Goldens: only wd cells of `deep_alpha_half` and
-  `deep_normalized_alpha_half` move (W_v, W_o, W_up, W_down, and the pre-norm gains in the first), each by L^-½.
-- Validation, not the rule's source (AdamW on the shipped path, gains alone, 3 seeds, 800 steps, 4-16 blocks): the
-  gains' radius against depth has slope +0.02 at wd L^-1, −0.64 at L^0, −1.57 at L. Under the per-step rule a
-  scale-invariant gain's radius drifts with depth over a long run. Whether decay should hold the equilibrium radius
-  instead is an engine-wide question about the objective (it would also undo the α = ½ agreement); open.
+- Decay: an in-stream gain takes the rule every group does, with no radius of its own ("update": lr·wd constant, so
+  wd L at lr L^-1; the zero-initialised bias the same). One step's decay is then a depth factor above the gain's
+  update (executed, `tests/test_stream_map_decay.py`). The blind solver's wd L^0 is the per-step reading "decay the
+  size of the update where the weight acts" (lr·wd = the update's share of what the weight holds at its use's
+  output). Tried engine-wide: it gives the gain L^0 and the α = ½ block weights CompleteP's lr·λ ∝ L^-½ (only wd
+  cells of `deep_alpha_half` and `deep_normalized_alpha_half` move), and breaks the one lr·wd shared by every group
+  that the duration rules (`lambda is undetermined`), the trained-substack theorem's hypotheses and
+  `tests/test_attention_coherence.py` rest on. Read at the parameter (step / weight entrywise) it moves 22 goldens'
+  width cells. Not shipped: an engine-wide question about the decay objective.
+- Validation only (AdamW on the shipped path, gains alone, 3 seeds, 800 steps, 4-16 blocks): the gains' radius
+  against depth has slope +0.02 at wd L^-1 (the init radius' equilibrium), −0.64 at L^0, −1.57 at L (shipped).
 - A map's op may be lazy by its stream's depth, no more and on no other axis (`solve._own_budget`); without that
   the solver shrank the stream to L^-1 to keep the gains' change at their init scale.
 - `trace` reads the stream as what the block's outgoing value is carried from (an add inside a branch, or of a
@@ -41,7 +42,7 @@ and everything after the first fell outside the repeated block: the graph was L 
 - Measured (`tests/test_stream_map*.py`, `tests/test_frontend_postnorm.py`): `GraphModel` over 2-16 blocks and the
   module over 2-8 conform. Stepping only the in-stream gains (biases), nothing upstream, the change downstream is
   flat in depth at lr L^-1 and leaves it by L^+-1 at an lr a depth factor off; one step's decay against the update's
-  displacement is flat at the derived wd and off by a depth factor either side.
+  displacement scale over depth as their rendered lr and lr·wd.
 - Open: attainment of the maps' writes; the decay objective above.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step

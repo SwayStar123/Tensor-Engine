@@ -176,13 +176,20 @@ for _quantity in ("init_std", "multiplier", "lr", "eps"):
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", "unembed", _quantity)] = _COMPLETEP_OUTPUT_GAUGE
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_ONE", "unembed", _quantity)] = _COMPLETEP_OUTPUT_GAUGE
 
+for _name in _COMPLETEP_HIDDEN:
+    KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, "weight_decay")] = (
+        "CompleteP explicitly gives AdamW lambda no depth correction, so lr*lambda scales as L^-1/2. "
+        "The engine's update-radius decay rule keeps lr*weight_decay constant and therefore gives "
+        "weight_decay L^1/2*n. This is a differing decay desideratum, not an engine bug."
+    )
+
 _COMPLETEP_LITERAL_SCORE = (
     "CompleteP divides fixed-head-dimension attention scores by model width N. With that imposed factor, the engine's "
     "query/key path differs from Table 1. The fixture's ALiBi is an exponent-only fixed-table offset that does not "
     "encode the concrete per-head table, so this classification is conditional on that table."
 )
 for _name in ("W_q", "W_k"):
-    for _quantity in ("lr", "eps"):
+    for _quantity in ("lr", "eps", "weight_decay"):
         KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, _quantity)] = _COMPLETEP_LITERAL_SCORE
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_ONE", _name, "eps")] = _COMPLETEP_LITERAL_SCORE
 KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", "b_q", "lr")] = _COMPLETEP_LITERAL_SCORE
@@ -246,7 +253,8 @@ for _reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EP
     KNOWN_DISAGREEMENTS.update({(_reference, name, "eps"): _QK_NORM_EPS for name in ("q_norm", "k_norm")})
 
 # The engine's value at each CompleteP disagreement that is not a gauge fold (an unembedding cell agrees once the
-# multiplier is folded in): pinned with the reason, so a disagreement pins both sides.
+# multiplier is folded in) or lr * wd constant (a weight decay): pinned with the reason, so a disagreement pins both
+# sides.
 DISAGREEMENT_ENGINE_VALUES = {
     **{(reference, "unembed", "multiplier"): ONE for reference in ("COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE")},
     **{(reference, name, "eps"): Mono.of(depth=depth, width=-2)

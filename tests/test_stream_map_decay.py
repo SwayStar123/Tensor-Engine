@@ -1,4 +1,4 @@
-"""Decay on a mapped stream: the per-step rule (`parameterization._update_share`) rendered and executed."""
+"""Decay on a mapped stream: the engine's rule for every group, rendered and executed."""
 from fractions import Fraction
 from functools import partial
 
@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine.calculus import DecayRadius
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives.stream_map import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -20,20 +21,15 @@ GAINS = partial(conformance_graph, bias=False)
 RATIOS = (1, 2, 4, 8)
 
 
-def test_decay_is_the_updates_share_of_what_a_weight_holds():
-    """lr * wd of a weight with an init is its update's share of its use's output: 1 where the output is not lazy, the
-    stream's depth for a gain on the stream, whose step is the stream's budget."""
-    graph = TRAINED()
-    d = derive_for(graph, ADAM)
+def test_an_in_stream_gain_decays_by_the_rule_every_group_does():
+    """No radius of its own: lr * wd is every group's under "update", and its init's under "init"."""
+    d = derive_for(TRAINED(), ADAM)
+    for radius in DecayRadius:
+        rules = parameterize(d, ADAM, decay_radius=radius)
+        for name, r in d.params.items():
+            assert rules[name].weight_decay == ADAM.weight_decay(r, rules[name].lr, radius.value), (name, radius)
     rules = parameterize(d, ADAM)
-    assert d.lazy() == {}
-    for name in ("W_a1", "W_b1", "W_out"):
-        assert rules[name].lr + rules[name].weight_decay == ONE
-    for name in ("ln1", "ln2"):
-        assert rules[name].lr + rules[name].weight_decay == Mono.of(depth=-1)
-        assert rules[name].weight_decay == ONE
-    for name in ("b1", "b2"):       # zero-initialised: nothing held yet, the step's radius
-        assert rules[name].lr + rules[name].weight_decay == ONE
+    assert {rules[name].lr + rules[name].weight_decay for name in rules} == {ONE}
 
 
 def _displacements(rules, derivation, ratio: int) -> tuple[float, float]:
@@ -62,19 +58,19 @@ def _slopes(rules, derivation) -> tuple[float, float]:
     return tuple(float(np.polyfit(np.log(RATIOS), found[:, k], 1)[0]) for k in (0, 1))
 
 
-def test_one_steps_decay_of_an_in_stream_gain_is_the_size_of_its_update_at_every_depth():
-    """Executed on 2-16 blocks: the two displacements keep one ratio over depth at the rendered decay, and part by a
-    depth factor at a decay that much off."""
+def test_one_steps_executed_decay_and_update_of_an_in_stream_gain_scale_as_rendered():
+    """Executed on 2-16 blocks: the update's displacement falls as lr and the decay's as lr * wd of the gain (at
+    "update" a depth factor above its update: findings 2026-11-23), also at a decay a depth factor off."""
     graph = GAINS()
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     assert [name for name, p in graph.params.items() if p.trainable] == ["ln1", "ln2"]
-    update, decay = _slopes(rules, d)
-    assert abs(decay - update) <= SMALL_SIZES
-    for shift in (1, -1):
+    for shift in (0, 1, -1):
         edited = _shifted({(name, "weight_decay"): Fraction(shift) for name in ("ln1", "ln2")}, "depth")(dict(rules))
+        lr, wd = (dict(getattr(edited["ln1"], quantity).powers).get("depth", 0) for quantity in ("lr", "weight_decay"))
         update, decay = _slopes(edited, d)
-        assert abs(decay - update - shift) <= SMALL_SIZES
+        assert abs(update - lr) <= SMALL_SIZES
+        assert abs(decay - (lr + wd)) <= SMALL_SIZES
 
 
 @pytest.fixture(scope="module")

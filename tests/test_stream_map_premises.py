@@ -44,20 +44,15 @@ def derived(what, freeze):
 @pytest.mark.parametrize("what", sorted(KINDS))
 @pytest.mark.parametrize("freeze", [False, True])
 def test_a_maps_premises_are_stated_where_they_apply(what, freeze):
-    """Change transport on every trainable parameter whose change passes through the map and on no other: the stream
+    """Change transport on every parameter whose change would pass through the map and on no other: the stream
     itself is no map, a bias at zero is one (its trained values cost transport like any map's). The forward range of a
     rectifier whoever trains."""
     g, d = derived(what, freeze)
-    behind = {name for name, p in g.params.items() if p.trainable} - {"W_out"}
     carrying = {name for name, stated in d.param_stated.items() if TRANSPORT in stated}
-    assert carrying == (set() if what == "the stream itself" else behind)
+    assert carrying == (set() if what == "the stream itself" else set(g.params) - {"W_out"})
     assert (TRANSPORT in d.stated) == bool(carrying)
     assert (RANGE in d.stated) == (KINDS[what] == RECTIFIER)
-
-
-def test_a_rectifiers_range_is_stated_with_nothing_trainable_behind_it():
-    g, d = derived("a rectifier", freeze=True)
-    assert RANGE in d.stated and TRANSPORT not in d.stated
+    assert not any(RANGE in stated for stated in d.param_stated.values())
 
 
 @pytest.mark.parametrize("fn", sorted(ACTIVATIONS))
