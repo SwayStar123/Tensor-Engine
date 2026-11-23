@@ -490,7 +490,8 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     axis = next(i for i, d in enumerate(node.axes) if isinstance(d, Dim) and d.name == dim)
     shape = [1] * len(node.shape)
     shape[axis] = len(classes.scales)
-    node.value = node.value.map(lambda x: x * classes.scales.reshape(shape))
+    scales = classes.scales.reshape(shape)
+    node.value = node.value.map(lambda x: x * scales)       # one array for every slice's view (`slices._pointwise`)
     limit.param_init[key] = node.value
     take_unreached()
     try:
@@ -570,9 +571,9 @@ def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: i
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
     line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
-    forward, readout = line.forward, line.readout
-    replica = _replica(line, _pilot(lambda c: forward(c).mean(0)) if step is None else step)
-    del line
+    readout = line.readout
+    replica = _replica(line, _pilot(lambda c: line.forward(c).mean(0)) if step is None else step)
+    del line        # nothing else holds it (a kept bound `forward` would): collected here, not during the next run
     gc.collect()
     perp = _perp(model, group, model.graph.tensors[readout.op.output.name].producer, readout.classes)
     replica.row = [x + perp * replica.radial[i // 2] if i % 2 else x for i, x in enumerate(replica.row)]

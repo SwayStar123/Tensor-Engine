@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import weakref
 
 import torch
 from torch.utils._pytree import tree_map
@@ -14,7 +15,7 @@ class Slices:
 
     def __init__(self, value: torch.Tensor, index: torch.Tensor, count: int, dims: tuple):
         self.value, self.index, self.count, self.dims = value, index, count, dims
-        self.derived: dict = {}     # its pointwise maps (`_pointwise`): one weight each, bounded by the program's maps
+        self.derived: dict = {}     # its pointwise maps (`_pointwise`): one weight each, per map and live array operand
 
     def per_slice(self, x: torch.Tensor, reduce: str) -> torch.Tensor:
         """``x`` (``value``'s shape) reduced per slice ("amax" or an integer "sum"), first along the dims ``index`` broadcasts."""
@@ -107,16 +108,18 @@ class SliceView(torch.Tensor):
 
 
 def _pointwise(func, args, kwargs) -> SliceView | None:
-    """A pointwise map of views of the same slices of aligned `Slices` and scalars, zero where they are all zero: the
-    view of the map of their whole values (computed once per map and slices, `Slices.derived`); else None."""
+    """A pointwise map of views of the same slices of aligned `Slices`, scalars and arrays broadcasting into their shape,
+    zero where the views are all zero whatever the arrays hold there: the view of the map of their whole values
+    (computed once per map, slices and live array, `Slices.derived`); else None."""
     leaves = list(args) + list(kwargs.values())
     views = [x for x in leaves if isinstance(x, SliceView)]
     if not views:
         return None
     first = views[0].slices
+    shape = first.value.shape
     if any(x.ids != views[0].ids or not first.aligned(x.slices) for x in views) or any(
-            isinstance(x, (list, tuple, dict)) or isinstance(x, torch.Tensor) and not isinstance(x, SliceView) and x.dim()
-            for x in leaves):
+            isinstance(x, (list, tuple, dict)) or isinstance(x, torch.Tensor) and not isinstance(x, SliceView)
+            and torch.broadcast_shapes(x.shape, shape) != shape for x in leaves):
         return None
     key = (func, tuple(kwargs)) + tuple(_leaf_key(x) for x in leaves)
 
@@ -125,18 +128,23 @@ def _pointwise(func, args, kwargs) -> SliceView | None:
         return func(*values[:len(args)], **dict(zip(kwargs, values[len(args):])))
     if key not in first.derived:
         at_zero = call(lambda x: torch.zeros((), dtype=x.dtype))
-        first.derived[key] = None if not isinstance(at_zero, torch.Tensor) or bool(at_zero.any()) else (
-            Slices(call(lambda x: x.slices.value), first.index, first.count, first.dims),
-            [x.slices for x in views])     # held: the key reads their id()s
-    found = first.derived[key]
-    return None if found is None else SliceView(found[0], views[0].ids)
+        derived = None if not isinstance(at_zero, torch.Tensor) or bool(at_zero.any()) else Slices(
+            call(lambda x: x.slices.value), first.index, first.count, first.dims)
+        # the key reads id()s: the slices are held, an array's entry is dropped with the array
+        first.derived[key] = (derived, [x.slices for x in views], [
+            weakref.ref(x, lambda _, key=key: first.derived.pop(key, None)) for x in leaves
+            if isinstance(x, torch.Tensor) and not isinstance(x, SliceView) and x.dim()])
+    found = first.derived[key][0]
+    return None if found is None else SliceView(found, views[0].ids)
 
 
 def _leaf_key(x) -> tuple:
-    """An argument of a pointwise map as a cache key: a view by its slices, a scalar by type and repr (2, 2.0 and True,
-    or 0.0 and -0.0, are equal but map differently)."""
+    """An argument of a pointwise map as a cache key: a view by its slices, an array by identity, a scalar by type and
+    repr (2, 2.0 and True, or 0.0 and -0.0, are equal but map differently)."""
     if isinstance(x, SliceView):
         return "view", id(x.slices)
+    if isinstance(x, torch.Tensor) and x.dim():
+        return "array", id(x), x._version      # a write in place is another array
     if isinstance(x, torch.Tensor):
         return "tensor", x.dtype, repr(x.item())
     return type(x).__name__, repr(x)
