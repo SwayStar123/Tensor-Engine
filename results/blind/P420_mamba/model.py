@@ -60,7 +60,7 @@ class Mixer(nn.Module):
 
     def forward(self, u):
         x, z = self.in_proj(u).chunk(2, dim=-1)
-        x = self.conv(x.transpose(1, 2))[:, :, :SEQ].transpose(1, 2)
+        x = self.conv(x.transpose(1, 2).contiguous())[:, :, :SEQ].transpose(1, 2)
         x = F.silu(x)
         s = self.dt_proj(self.dt_in(x))
         delta = F.softplus(s)
@@ -108,7 +108,7 @@ if __name__ == "__main__":
     mixer = model.blocks[0].mixer
     with torch.no_grad():
         x, _ = mixer.in_proj(model.blocks[0].norm(model.embedding(tokens))).chunk(2, dim=-1)
-        x = F.silu(mixer.conv(x.transpose(1, 2))[:, :, :SEQ].transpose(1, 2))
+        x = F.silu(mixer.conv(x.transpose(1, 2).contiguous())[:, :, :SEQ].transpose(1, 2))
         delta = F.softplus(mixer.dt_proj(mixer.dt_in(x)))
         B = mixer.B_proj(x)
         A = -torch.ones(x.shape[-1], D_STATE)

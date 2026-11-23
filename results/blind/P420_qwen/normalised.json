@@ -259,8 +259,8 @@
    "axis": "width",
    "engine": "-1/2",
    "blind": "0",
-   "status": "AGREE_IN_FAMILY",
-   "blind_family": "{-1/2 (init, independent heads), 0 (after training, aligned heads)}; chosen 0"
+   "status": "DIFF",
+   "blind_declared_family": "-1/2 at initialisation, 0 once trained; chose 0"
   },
   {
    "id": "blocks.*.attn.q_norm.weight|eps|depth",
@@ -404,8 +404,8 @@
    "axis": "width",
    "engine": "-1/2",
    "blind": "0",
-   "status": "AGREE_IN_FAMILY",
-   "blind_family": "{-1/2 (init, independent heads), 0 (after training, aligned heads)}; chosen 0"
+   "status": "DIFF",
+   "blind_declared_family": "-1/2 at initialisation, 0 once trained; chose 0"
   },
   {
    "id": "blocks.*.attn.k_norm.weight|eps|depth",

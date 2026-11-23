@@ -1,5 +1,6 @@
 """Mamba blind case: model.py (Mamba with A = -1 fixed; author_notes.md says why). Also traces, for the record
-(engine/probe.txt), the same recurrence in cumprod/cumsum form and a trainable per-channel A with a sigmoid step."""
+(engine/probe.txt), the conv written as unfold windows, a trainable per-channel A with a sigmoid step, and the
+transposed-conv repro."""
 import traceback
 from pathlib import Path
 
@@ -15,15 +16,42 @@ EXAMPLE = lambda m: (torch.randint(0, M.VOCAB, (M.BATCH, M.SEQ)),)  # noqa: E731
 PROBE = Path(__file__).parent / "engine" / "probe.txt"
 
 
-class Prefix(M.Mixer):
-    """h_t = P_t * sum_{s <= t} drive_s / P_s with P the prefix product of the decays."""
+class UnfoldConv(M.Mixer):
+    """The depthwise causal conv written on the token layout: left-pad, unfold windows of D_CONV, weighted sum."""
 
-    def scan(self, decay, drive):
-        prefix = decay.cumprod(1)
-        return prefix * (drive / prefix).cumsum(1)
+    def __init__(self, width):
+        super().__init__(width)
+        inner = M.EXPAND * width
+        del self.conv
+        self.conv_weight = nn.Parameter(torch.empty(inner, M.D_CONV))
+        self.conv_bias = nn.Parameter(torch.zeros(inner))
+        M.normal_(self.conv_weight, M.D_CONV)
+
+    def forward(self, u):
+        x, z = self.in_proj(u).chunk(2, dim=-1)
+        windows = F.pad(x, (0, 0, M.D_CONV - 1, 0)).unfold(1, M.D_CONV, 1)
+        x = F.silu((windows * self.conv_weight).sum(-1) + self.conv_bias)
+        s = self.dt_proj(self.dt_in(x))
+        decay = M.states(torch.sigmoid(-s))
+        drive = M.states(F.softplus(s) * x) * self.B_proj(x).unsqueeze(2)
+        y = (self.scan(decay, drive) * self.C_proj(x).unsqueeze(2)).sum(-1) + x * self.D
+        return self.out_proj(y * F.silu(z))
 
 
-class PerChannelA(M.Mixer):
+class TransposedConv(nn.Module):
+    """Smallest repro: a depthwise conv of a transposed token-layout projection."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp = nn.Linear(3, width, bias=False)
+        self.conv = nn.Conv1d(width, width, 3, groups=width, padding=2, bias=False)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        return self.out(self.conv(self.inp(x).transpose(1, 2))[:, :, :x.shape[1]].transpose(1, 2))
+
+
+class PerChannelA(UnfoldConv):
     """A = -exp(A_log) trainable per channel (shared by the states), Δ = sigmoid(s)."""
 
     def __init__(self, width):
@@ -32,7 +60,8 @@ class PerChannelA(M.Mixer):
 
     def forward(self, u):
         x, z = self.in_proj(u).chunk(2, dim=-1)
-        x = F.silu(self.conv(x.transpose(1, 2))[:, :, :M.SEQ].transpose(1, 2))
+        windows = F.pad(x, (0, 0, M.D_CONV - 1, 0)).unfold(1, M.D_CONV, 1)
+        x = F.silu((windows * self.conv_weight).sum(-1) + self.conv_bias)
         delta = torch.sigmoid(self.dt_proj(self.dt_in(x)))
         decay = M.states(torch.exp(delta * -torch.exp(self.A_log)))
         drive = M.states(delta * x) * self.B_proj(x).unsqueeze(2)
@@ -50,8 +79,8 @@ def builder(mixer):
     return build
 
 
-VARIANTS = {"model": M.Mixer, "prefix_scan": Prefix, "per_channel_A": PerChannelA}
-FREEZABLE = ("model", "prefix_scan")    # the same function as model.py
+VARIANTS = {"model": M.Mixer, "unfold_conv": UnfoldConv, "per_channel_A": PerChannelA}
+FREEZABLE = ("model", "unfold_conv")    # the same function as model.py
 
 
 def freeze():
@@ -64,6 +93,11 @@ def freeze():
                 chosen = chosen or (name, mixer, traced)
         except Exception:
             log.append(f"== {name}: REFUSED\n{traceback.format_exc()}\n")
+    try:
+        trace(TransposedConv, lambda m: (torch.randn(2, 4, 3),), None, {"x": "BTF"}, axes={"width": (8, 16)})
+        log.append("== transposed_conv_repro: traced\n")
+    except Exception:
+        log.append(f"== transposed_conv_repro: REFUSED\n{traceback.format_exc()}\n")
     PROBE.write_text("".join(log) + f"chosen: {chosen and chosen[0]}\n")
     if chosen is None:
         raise RuntimeError("model.py refused; see probe.txt")

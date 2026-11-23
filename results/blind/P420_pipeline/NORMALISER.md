@@ -19,8 +19,10 @@ Write:
    rational strings; engine values read from table.txt (multiplier column and factors mapped to the knobs as
    author_notes.md says; an envelope such as min(...)/max(...) is copied verbatim). `status`:
    `AGREE` (identical exponent), `DIFF`, `NA_BOTH`, or `ONE_SIDED` (one side says n/a, zero-gradient,
-   undetermined or open and the other gives a number). A blind "open family" that contains the engine's value
-   is `AGREE_IN_FAMILY`. Compare literally: do not reinterpret either side to make cells agree, and do not apply
+   undetermined or open and the other gives a number). Where the blind side declares an open family, compare its CHOSEN member:
+   equal to the engine's value is `AGREE`; a different member is `DIFF` (it goes to the referee, with the
+   declared family stated in one neutral sentence on that side), whether or not the family contains the
+   engine's value. Compare literally: do not reinterpret either side to make cells agree, and do not apply
    gauge transformations yourself.
 2. `referee_cells.md`: every DIFF and ONE_SIDED cell, as claims "A" and "B". Flip one fair coin for the whole case
    (python -c "import secrets; print(secrets.randbelow(2))") to decide whether A is the engine; keep that

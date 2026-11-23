@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 
 from model import BATCH, SEQ, VOCAB, Model
-from tensor_engine import PRESETS, derive_for, export_rules, format_table, parameterize, trace
+from tensor_engine import PRESETS, derive_for, export_rules, format_table, lint, parameterize, trace
 from tensor_engine.model_zoo import models as M
 
 HERE = Path(__file__).resolve().parent
@@ -68,7 +68,11 @@ def freeze():
     except Exception:
         (OUT / "trace_refusal.txt").write_text(traceback.format_exc())
         write(OUT, zoo_derivation, zoo_rules)
-        (OUT / "lint.txt").write_text("not run: the zoo graph is frozen (trace refused, engine/trace_refusal.txt)\n")
+        try:
+            findings = "".join(f"{finding}\n" for finding in lint(zoo, OPT, derivation=zoo_derivation))
+        except Exception as error:
+            findings = f"lint failed: {error!r}\n"
+        (OUT / "lint.txt").write_text(f"(lint of the zoo graph)\n{findings}")
         print("FROZEN P420_ngpt (zoo graph; trace refused)")
         raise SystemExit(0)
     return dict(traced=traced, derivation=derivation, rules=rules, optimizer=OPT, model=Model(width=32, depth=1))
