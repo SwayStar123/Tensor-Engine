@@ -2662,8 +2662,9 @@ def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str,
 
 def stream_inputs(nodes, block_of: Callable) -> dict:
     """Per stack block (``block_of``: a node's block key, None outside every stack), the node whose value enters it as
-    the residual stream: the operand of the block's first stream update computed outside the block (a residual add, or
-    a call of a traced function whose primitive updates a stream, its stream being its first argument)."""
+    the residual stream: the operand of the block's first stream update computed outside the block (a residual add,
+    whose other operand the block computes from it: not a stack-level score bias; or a call of a traced function whose
+    primitive updates a stream, its stream being its first argument)."""
     leaves, found = _leaf_functions(), {}
     for n in nodes:
         key = block_of(n)
@@ -2671,13 +2672,27 @@ def stream_inputs(nodes, block_of: Callable) -> dict:
             continue
         if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
             outside = [a for a in n.args if isinstance(a, fx.Node) and block_of(a) != key]
-            if len(outside) == 1:
+            inside = [a for a in n.args if isinstance(a, fx.Node) and block_of(a) == key]
+            if len(outside) == 1 and any(_reads(a, outside[0]) for a in inside):
                 found[key] = outside[0]
         elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
             stream = n.args[0] if n.args else None
             if isinstance(stream, fx.Node) and block_of(stream) != key:
                 found[key] = stream
     return found
+
+
+def _reads(node: fx.Node, source: fx.Node) -> bool:
+    """Whether ``node`` is computed from ``source``."""
+    seen, todo = set(), [node]
+    while todo:
+        n = todo.pop()
+        if n is source:
+            return True
+        if n not in seen:
+            seen.add(n)
+            todo.extend(n.all_input_nodes)
+    return False
 
 
 def _own_tensors(module: nn.Module) -> frozenset[str]:
@@ -4273,6 +4288,8 @@ class _Builder:
         rank, kind = len(mod.kernel_size), type(mod).__name__
         if [axis.role for axis in x.axes] != ["batch", "feat"] + ["pos"] * rank:
             raise FrontendError(f"{n.name}: {kind} requires batch, channel, and {rank} spatial axes")
+        if x.physical_axes is None:     # e.g. a token tensor transposed to channels-first: run on that layout
+            x = self.materialize_layout(n, x, n.args[0], force=True)
         if any((modules[path].groups == 1) != (mod.groups == 1) for modules in self.modules):
             raise FrontendError(f"{path}: {kind} changes between grouped and ungrouped builds")
         for option in ("kernel_size", "stride", "padding", "dilation", "padding_mode"):
@@ -5902,8 +5919,8 @@ class _Builder:
             raise FrontendError(f"{n.name}: physical layout requires one batch and {positions} position axes")
         return [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
 
-    def broadcast(self, n, x: Value, source) -> Value:
-        """Materialise feature-axis broadcasting as an expand op in the engine graph."""
+    def broadcast(self, n, x: Value, source, suffix: str = "") -> Value:
+        """Materialise feature-axis broadcasting as an expand op in the engine graph, named ``n.name + suffix``."""
         source_shapes = self.shapes(source)
         output_shapes = self.shapes(n)
         if source_shapes == output_shapes:
@@ -5922,15 +5939,16 @@ class _Builder:
                 raise FrontendError(f"{n.name}: broadcast expansion along {axis.role} axis {k} is not modelled")
             axes[k] = Axis("feat", self.dim(*after))
         if any(a.role != b.role for a, b in zip(x.axes, axes)):     # e.g. a score per position copied over features
-            return self.expand_copies(n, x, axes, source, n.name + "_expand")
+            return self.expand_copies(n, x, axes, source, suffix + "_expand")
+        name = n.name + suffix + "_expand"
         tensor = x.tensor
         order = None
         if x.physical_axes is not None:
             order = self.physical_token_order(n, x, positions=None)
-            tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_expand_canonical", order=order)
-        tensor = self.g.expand(tensor, self.feat_dims(axes), n.name + "_expand", new=())     # broadcast in place
+            tensor = self.g.reshape(tensor, self.feat_dims(x.axes), name + "_canonical", order=order)
+        tensor = self.g.expand(tensor, self.feat_dims(axes), name, new=())     # broadcast in place
         if order is not None:
-            tensor = self.g.reshape(tensor, self.feat_dims(axes), n.name + "_expand_restore",
+            tensor = self.g.reshape(tensor, self.feat_dims(axes), name + "_restore",
                                     order=[order.index(k) for k in range(len(order))])
         return replace(x, tensor=tensor, axes=axes)
 
@@ -6178,7 +6196,7 @@ class _Builder:
             a, b = self.materialize_virtual_broadcast(n, a, b)
             if self.feat_dims(a.axes) != self.feat_dims(b.axes):
                 # a size-1 feature axis broadcasts as copies (e.g. a per-token gate); the backward sums over them
-                a, b = self.broadcast(n, a, n.args[0]), self.broadcast(n, b, n.args[1])
+                a, b = self.broadcast(n, a, n.args[0], "_operand0"), self.broadcast(n, b, n.args[1], "_operand1")
             return replace(a, tensor=self.g.mul(a.tensor, b.tensor, n.name))
         k = 1 if isinstance(a, Value) else 0           # the constant's argument position
         x, c = (a, b) if k == 1 else (b, a)
@@ -7082,7 +7100,7 @@ class _Builder:
         axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat"
                 else self.copy_axis(n, x, k, repeats) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
                 for k, a in enumerate(x.axes)]
-        return self.expand_copies(n, x, axes, n.args[0], n.name)
+        return self.expand_copies(n, x, axes, n.args[0])
 
     def copies(self, n, x: Value) -> Value:
         """Tensor.expand / Tensor.repeat of a float tensor: size-1 axes (from unsqueeze or None indexing) copied to
@@ -7104,11 +7122,13 @@ class _Builder:
         new = self.feat_dims(axes)
         if new == self.feat_dims(x.axes):
             return replace(x, axes=axes)
-        return self.expand_copies(n, x, axes, n.args[0], n.name)
+        return self.expand_copies(n, x, axes, n.args[0])
 
-    def expand_copies(self, n, x: Value, axes: list[Axis], source, name: str) -> Value:
+    def expand_copies(self, n, x: Value, axes: list[Axis], source, suffix: str = "") -> Value:
         """Remove physical singleton positions (sizes read at ``source``) before expanding them into feature copies; the
-        new axes of copies are the axes that become features (axis provenance, never their sizes)."""
+        new axes of copies are the axes that become features (axis provenance, never their sizes); named ``n.name +
+        suffix``."""
+        name = n.name + suffix
         features = [k for k, axis in enumerate(axes) if axis.role == "feat"]
         new = tuple(j for j, k in enumerate(features) if x.axes[k].role != "feat")
         copied = [k for k, (before, after) in enumerate(zip(x.axes, axes))
@@ -7122,7 +7142,7 @@ class _Builder:
                 raise FrontendError(f"{n.name}: copies require singleton position axes")
             kept = [k for k in range(len(x.axes)) if k not in copied]
             remaining = [x.axes[k].role for k in kept]
-            tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + "_copies_source")
+            tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), name + "_copies_source")
             tensor.producer.attrs["source_batch_axis"] = 0
             tensor.producer.attrs["physical_shape"] = tuple(
                 "batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
@@ -7133,7 +7153,8 @@ class _Builder:
                 if remaining.count("batch") != 1 or remaining[0] != "batch":
                     raise FrontendError(f"{n.name}: copies require a leading batch axis")
                 kept_value = Value(tensor, [x.axes[k] for k in kept], physical_axes=remaining)
-                x = self.canonical_operand(n, kept_value, "_copies_canonical", positions=remaining.count("pos"))
+                x = self.canonical_operand(n, kept_value, suffix + "_copies_canonical",
+                                           positions=remaining.count("pos"))
         return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new=new), axes)
 
     def copy_axis(self, n, x: Value, k: int, count) -> Axis:
@@ -7602,7 +7623,7 @@ class _Builder:
             output = self.g.slice(src.tensor, self.feat_dims(axes), n.name, select)
             if select is None:            # positions split over axes: kept per feature axis, not executable
                 output.producer.attrs["feature_select"] = kept
-            return replace(src, tensor=output, axes=axes, storage_axes=tuple(axis.role for axis in axes))
+            return replace(src, tensor=output, axes=axes)     # a feature slice keeps the storage order
         if isinstance(container, Value):
             items = _index_items(index, len(container.axes))
             if container.kind == "float" and items and isinstance(items[-1], int) \
