@@ -1,6 +1,9 @@
 import TensorEngine.Proofs.TP4Class.Analytic.Observables
 import TensorEngine.Proofs.TP4Class.MlpSgd
+import TensorEngine.Soundness.Blocks
 import TensorEngine.Soundness.Defs
+
+open MeasureTheory ProbabilityTheory
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic
@@ -30,23 +33,89 @@ def engineExponents (p : AbcParam (k + 1)) (g : Fin (k + 2) → ℝ) : Soundness
 def engineDraw (z : Draw k d n) : Soundness.Par (k + 1) d n → ℝ :=
   parameters (⟨Programs.Training.Ue z.1, Programs.blk z.2, Programs.Training.ve z.1⟩ : Weights k d n)
 
+/-- The readout occupies the last column of the input rows. -/
+private def drawIndex (k d n : ℕ) :
+    Soundness.Par (k + 1) d n ≃ (Fin n × Fin (d + 1)) ⊕ Programs.Idx k n where
+  toFun
+    | .inl (i, j) => .inl (i, j.castSucc)
+    | .inr (.inl e) => .inr e
+    | .inr (.inr i) => .inl (i, Fin.last d)
+  invFun
+    | .inl (i, j) => Fin.lastCases (.inr (.inr i)) (fun a => .inl (i, a)) j
+    | .inr e => .inr (.inl e)
+  left_inv := by
+    rintro (⟨i, j⟩ | e | i)
+    · simp
+    · rfl
+    · simp
+  right_inv := by
+    rintro (⟨i, j⟩ | e)
+    · refine Fin.lastCases ?_ (fun a => ?_) j <;> simp
+    · rfl
+
 /-- Regrouping the independent input, body and readout entries preserves the shipped initialization law [MP:25–27]. -/
 theorem engine_draw_law : MeasureTheory.MeasurePreserving (engineDraw (k := k) (d := d) (n := n))
     (drawLaw k d n) (Soundness.law (k + 1) d n) := by
-  sorry
+  let rows := MeasurableEquiv.curry (Fin n) (Fin (d + 1)) ℝ
+  let split := MeasurableEquiv.sumPiEquivProdPi (fun _ : (Fin n × Fin (d + 1)) ⊕ Programs.Idx k n => ℝ)
+  let reindex := MeasurableEquiv.piCongrLeft (fun _ : Soundness.Par (k + 1) d n => ℝ)
+    (drawIndex k d n).symm
+  let flatten := Prod.map (⇑rows.symm) (id : (Programs.Idx k n → ℝ) → (Programs.Idx k n → ℝ))
+  have he : (engineDraw (k := k) (d := d) (n := n)) = ⇑reindex ∘ ⇑split.symm ∘ flatten := by
+    funext z e
+    calc
+      engineDraw z e = split.symm (flatten z) (drawIndex k d n e) := by
+        rcases e with ⟨i, j⟩ | ⟨l, i, j⟩ | i <;> rfl
+      _ = (⇑reindex ∘ ⇑split.symm ∘ flatten) z e := by
+        symm
+        simpa only [reindex, Function.comp_apply, Equiv.symm_apply_apply] using
+          MeasurableEquiv.piCongrLeft_apply_apply (drawIndex k d n).symm
+            (split.symm (flatten z)) (drawIndex k d n e)
+  have hrows := (Soundness.mp_curry (Fin n) (Fin (d + 1))).symm rows
+  have hsplit := measurePreserving_sumPiEquivProdPi_symm
+    (X := fun _ : (Fin n × Fin (d + 1)) ⊕ Programs.Idx k n => ℝ) (fun _ => gaussianReal 0 1)
+  have hreindex := measurePreserving_piCongrLeft (α := fun _ : Soundness.Par (k + 1) d n => ℝ)
+    (fun _ => gaussianReal 0 1) (drawIndex k d n).symm
+  rw [he]
+  exact hreindex.comp (hsplit.comp (hrows.prod (MeasurePreserving.id (Programs.matsLaw k n))))
 
 /-- The same standard normals and the same initialization powers go into shipProbe [MP:25–27]. -/
 theorem engine_init (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (u : Routine d) (t : ℕ)
     (g : Fin (k + 2) → ℝ) (z : Draw k d n) :
     parameters (initWeights p z) = (engineSetup φ u t).init (engineExponents p g) (engineDraw z) := by
-  sorry
+  funext e
+  rcases e with ⟨i, j⟩ | ⟨l, i, j⟩ | i <;>
+    simp only [parameters, initWeights, engineDraw, engineSetup, Soundness.Setup.init,
+      engineExponents, widthScale, Soundness.layer, one_mul] <;> rfl
 
 /-- Equality of the executed forward pass in the shipped coordinates [TP4:275–277]. -/
 theorem engine_forward (φ : ℝ → ℝ) (u : Routine d) (t : ℕ) (w : Weights k d n) :
     let S : Soundness.Setup (k + 1) d := engineSetup φ u t
     (∀ l : Layer k, S.pre (parameters w) (parameters w) l.val = w.h φ (u.sample t) l) ∧
     S.out (parameters w) (parameters w) 0 = w.f φ (u.sample t) := by
-  sorry
+  let S : Soundness.Setup (k + 1) d := engineSetup φ u t
+  have hpre (l : Layer k) :
+      S.pre (parameters w) (parameters w) l.val = w.h φ (u.sample t) l := by
+    induction l using Fin.induction with
+    | zero =>
+      rw [Weights.h, Fin.induction_zero]
+      funext i
+      change Ops.linear 1 w.input (fun j => u.sample t j * (1 / Real.sqrt d)) i =
+        Programs.Training.hid w.input (u.sample t) i
+      simp only [Programs.Training.hid, Ops.linear_apply, mul_one, Finset.sum_mul]
+      exact Finset.sum_congr rfl fun j _ => (mul_assoc _ _ _).symm
+    | succ l ih =>
+      have hl : l.val < (k + 1) - 1 := l.isLt
+      have hprev : S.pre (parameters w) (parameters w) l.val = w.h φ (u.sample t) l.castSucc := ih
+      change S.pre (parameters w) (parameters w) (l.val + 1) = w.h φ (u.sample t) l.succ
+      rw [Soundness.Setup.pre, dif_pos hl, Weights.h, Fin.induction_succ]
+      change Ops.linear 1 (w.hidden l) (φ ∘ S.pre (parameters w) (parameters w) l.val) =
+        Ops.linear 1 (w.hidden l) (φ ∘ w.h φ (u.sample t) l.castSucc)
+      rw [hprev]
+  refine ⟨hpre, ?_⟩
+  exact congrArg
+    (fun h : Fin n → ℝ => Ops.linear 1 (fun _ : Fin 1 => w.readout) (φ ∘ h) 0)
+    (hpre (Fin.last k))
 
 /-- Each abc step is the engine's shipStep on its actual entrywise loss derivatives [MP:355–361]. -/
 theorem engine_step (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)
