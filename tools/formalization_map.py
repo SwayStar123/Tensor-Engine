@@ -826,6 +826,8 @@ ASSUMPTION_DISPOSITIONS = {
     "common part of copy sum at " + PREFIX_MARK: ("conditional modelling assumption — a structural, necessary but "
                                                   "not sufficient criterion (`provenance.copy_common`) reads a sum "
                                                   "over copies as coherent; the common part's size is not derived"),
+    "family adequacy of " + PREFIX_MARK: ("conditional modelling assumption — the run is a dropped premise or one of "
+                                          "its declared alternatives (`assumptions.FAMILIES`, `narrowing.adequacy`)"),
     "coherent copies at " + PREFIX_MARK: ("upper bound or user declaration — a sum over copies not derived identical "
                                           "read coherent: where neither identical nor mean-zero copies are "
                                           "derived, or given (`Assumptions.init_coherent`; "

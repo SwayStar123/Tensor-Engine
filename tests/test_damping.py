@@ -189,6 +189,7 @@ def test_stream_memo_accounts_for_solver_context():
     audited = {
         "_parametric_affine._feasibility_cache": "`mutable_lp_state_active` bypasses an enclosing feasibility cache.",
         "_parametric_affine._work_budget": "`mutable_lp_state_active` bypasses an active LP work budget.",
+        "assumptions._WORLD": "A world is read only by `solve._for`, which the stream solver never calls.",
         "claims.core._ATTRIBUTION": "`rule_memo._live` bypasses an active claim attribution recorder.",
         "claims.core._COMPUTED": "The solver evaluates no claims. `Logs` forwards recorded claim computations.",
         "claims.core._GRADIENT_OF": "The solver calls no backward rules or `read_under`.",
