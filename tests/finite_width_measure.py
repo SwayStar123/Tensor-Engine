@@ -67,13 +67,7 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
     ``eps``) from one seeded init and batch, built as `validate._model_and_inputs` builds it but with the released
     rules."""
     graph, rules = release.traced.graph, release.rules
-    ratios = V._ratios_of({"width": ratio})
-    torch.default_generator.manual_seed(seed)
-    model = GraphModel(graph, release.derivation, rules, Shape(release.traced.base_sizes, ratios, graph.base_depths))
-    model = model.double()
-    inputs = V.draw_inputs(model, batch, seq)
-    masks = V._rng_states()
-    _, rec, _ = V._record_pass(graph, model, inputs, batch=batch, seq=seq, data=None)
+    model, ratios, inputs, masks, rec = _recorded(release, ratio, seed, batch, seq)
     ops = {op.param.name: op for op in graph.ops if op.param is not None and op.param.name in names}
     out = {}
     for name in names:
@@ -83,8 +77,7 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
         n = xs.shape[1]
         gram = (xs @ xs.T / n).numpy()
         cotangents = y.grad.detach().reshape(-1, y.shape[-1]).numpy()
-        groups = [g for g in param_groups(model, ETA, eps, optimizer=ADAM, base_betas=DEFAULT_BETAS)
-                  if g["name"].rsplit("__", 1)[0] == name]
+        groups = _groups(model, name, eps)
         stepped = [p for g in groups for p in g["params"]]
         saved = [p.detach().clone() for p in stepped]
         damping = _row_damping(max(g.get("eps") or 0.0 for g in groups), torch.cat([p.grad.flatten() for p in stepped]),
@@ -100,6 +93,31 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
                          change=V._rms([V._change(a, b) for a, b in zip(after[op.output.name], rec[op.output.name])])
                          / ETA, damping=damping)
     return out
+
+
+def still_matrices(release, names: list[str], *, batch: int, seq: int) -> list[str]:
+    """The matrices in ``names`` whose executed gradient is exactly zero (seed 0's init and batch, base width)."""
+    model, *_ = _recorded(release, 1, 0, batch, seq)
+    return [name for name in names if not any(p.grad.any() for g in _groups(model, name, DEFAULT_EPS)
+                                              for p in g["params"])]
+
+
+def _recorded(release, ratio, seed, batch, seq):
+    """(model, ratios, inputs, mask states, recorded pass with gradients) at one seeded init and batch."""
+    graph = release.traced.graph
+    ratios = V._ratios_of({"width": ratio})
+    torch.default_generator.manual_seed(seed)
+    model = GraphModel(graph, release.derivation, release.rules,
+                       Shape(release.traced.base_sizes, ratios, graph.base_depths)).double()
+    inputs = V.draw_inputs(model, batch, seq)
+    masks = V._rng_states()
+    _, rec, _ = V._record_pass(graph, model, inputs, batch=batch, seq=seq, data=None)
+    return model, ratios, inputs, masks, rec
+
+
+def _groups(model, name, eps):
+    return [g for g in param_groups(model, ETA, eps, optimizer=ADAM, base_betas=DEFAULT_BETAS)
+            if g["name"].rsplit("__", 1)[0] == name]
 
 
 def _row_damping(eps: float, grad: torch.Tensor, rows: np.ndarray) -> float:

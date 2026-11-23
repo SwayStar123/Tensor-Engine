@@ -4,8 +4,10 @@ change against lr(n) A(n) at the P_eff read from its own init kernels (`effectiv
 `finite_width.SignAction`), and the shipped prediction (`effective_positions.collisions`, `finite_width.report`) on the
 reads it covers. Nothing is fitted: the statistic is the per-seed paired slope gap over widths, averaged. Premise: Adam
 at `DEFAULT_EPS` is in the sign limit, asserted per matrix: every moving output row's first-step u = eps / RMS(g), eps
-its executed group's, is below SIGN_LIMIT (a negative control shows the check fails on damped rows)."""
+its executed group's, is below SIGN_LIMIT (a negative control shows the check fails on damped rows). Negative control
+for drift: at one token the law and the executed step are flat, where the 128-token step is not."""
 import math
+from dataclasses import replace
 from functools import cache
 
 import numpy as np
@@ -17,48 +19,59 @@ from tensor_engine.effective_positions import collisions, declared
 from tensor_engine.finite_width import AFTER, SignAction, report
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests.finite_width_measure import (_row_damping, first_steps, law_change, lookup_matrices, normed_input_matrices,
-                                        paired_slopes)
+                                        paired_slopes, still_matrices)
 
 pytestmark = [pytest.mark.slow, pytest.mark.torch_threads(2)]
 
-# |measured - law| slope bound of the release-misses diagnosis (widths 32-512). Covered here: dense and KDA at 128 and
-# 16 tokens, 8 seeds. Omitted: dense at 32 tokens (one matrix at 0.0083 +/- 0.0024 over 8 seeds, the diagnosis's own
-# 3-seed 0.0082: not distinguishable from the bound), dense at 1024 tokens and GDN (cost)
+# |measured - law| slope bound of the release-misses diagnosis (widths 32-512), on all five of its runs: dense, GDN and
+# KDA at 128 tokens and dense at 1024 (8 seeds), dense at 32 (16 seeds); and on one token (flat, 128 seeds). The
+# shipped collision prediction is read at the traced 128 tokens only: at 1024 the engine refuses it, as it must
 TOLERANCE = 0.008
 REJECT_SE = 3           # a wrong prediction is rejected when its gap exceeds TOLERANCE by this many paired se
 SIGN_LIMIT = 1e-6       # largest first-step u = eps / RMS(g_i) read as the sign limit: the law's terms move by O(u)
 SEQ, VOCAB = 16, 256
-BATCH = 8               # 128 tokens: widths 32-512 cross every matrix's meeting
+BATCH = 8               # 128 tokens, the release's traced count: widths 32-512 cross every matrix's meeting
+MANY = 64               # 1024 tokens: as well
+FEW = 2                 # 32 tokens: widths 32-512 end past every matrix's meeting
+FEW_SEEDS = range(16)   # 8 seeds put one matrix at 0.0083 +/- 0.0024; 16 at most 0.0043 +/- 0.0027
 CROSSING = (1, 4, 16)
-FEW = 1                 # 16 tokens: widths 256-1024 are past every matrix's meeting
-PAST = (8, 16, 32)
 SEEDS = range(8)
+ONE = 1                 # one token: one sequence of one position, every matrix past its meeting from width 32
+ONE_SEEDS = range(128)  # 8 seeds put a mean at -0.0086 +/- 0.0043 (law -0.003); 128 at most -0.0049 +/- 0.0014
+ONE_EPS = DEFAULT_EPS * SIGN_LIMIT  # one token: a row gradient is cotangent x input; at DEFAULT_EPS the max u is 2e-4
 
 
 @cache
-def _release(name):
-    from experiments.release_models import CPU, release
-    assert CPU["vocab"] == VOCAB
-    return release(name, cpu=True)
+def _release(name, seq=SEQ):
+    """``name`` as released, or retraced at sequence length ``seq`` (positions are the traced extent)."""
+    from experiments.release import arms
+    from experiments.release_models import CPU, Release, config, release
+    assert CPU["vocab"] == VOCAB and config(name, cpu=True).seq == SEQ
+    if seq == SEQ:
+        return release(name, cpu=True)
+    cfg = replace(config(name, cpu=True), seq=seq)
+    return Release(*arms._builders(arms._engine_key(cfg)), *arms.derived(cfg))
 
 
 @cache
-def _steps(name, batch, ratios):
-    r = _release(name)
-    names = normed_input_matrices(r.traced.graph)
-    return names, {q: {seed: first_steps(r, q, seed, names, batch=batch, seq=SEQ) for seed in SEEDS} for q in ratios}
+def _steps(name, batch, ratios, seq=SEQ, seeds=SEEDS, eps=DEFAULT_EPS, left_out=()):
+    r = _release(name, seq)
+    names = [m for m in normed_input_matrices(r.traced.graph) if m not in left_out]
+    return names, {q: {seed: first_steps(r, q, seed, names, batch=batch, seq=seq, eps=eps) for seed in seeds}
+                   for q in ratios}
 
 
-@pytest.fixture(params=["llama dense", "llama kda"])
+@pytest.fixture(params=[("llama dense", BATCH), ("llama gdn", BATCH), ("llama kda", BATCH), ("llama dense", MANY)],
+                ids=lambda run: f"{run[0]}-{run[1] * SEQ}")
 def crossing(request):
-    return request.param, *_steps(request.param, BATCH, CROSSING)
+    return *request.param, *_steps(*request.param, CROSSING)
 
 
-def _gap(steps, name, predicted):
-    """(mean, paired se) over seeds of the measured slope minus ``predicted``'s."""
+def _gap(steps, name, predicted, measured=lambda s: s.change):
+    """(mean, paired se) over seeds of the ``measured`` slope (default: the executed change's) minus ``predicted``'s."""
     ratios = tuple(sorted(steps))
     per = {q: {seed: by[name] for seed, by in steps[q].items()} for q in ratios}
-    gap = paired_slopes(per, ratios, lambda s: s.change, predicted)
+    gap = paired_slopes(per, ratios, measured, predicted)
     return float(gap.mean()), float(gap.std(ddof=1) / math.sqrt(len(gap)))
 
 
@@ -82,6 +95,21 @@ def _flat(step):
     return 1.0
 
 
+def _softmax_only(graph) -> set[str]:
+    """The normed-input matrices every path from whose output to a loss input passes a softmax."""
+    consumers = {}
+    for op in graph.ops:
+        for t in op.inputs:
+            consumers.setdefault(t.name, []).append(op)
+    heads = {t.name for t in graph.loss_inputs}
+
+    @cache
+    def free(name):
+        return name in heads or any(op.kind != "softmax" and free(op.output.name) for op in consumers.get(name, ()))
+    outputs = {op.param.name: op.output.name for op in graph.ops if op.param is not None}
+    return {name for name in normed_input_matrices(graph) if not free(outputs[name])}
+
+
 def test_normed_input_class_leaves_out_the_head():
     graph = _release("llama dense").traced.graph
     heads = {t.name for t in graph.loss_inputs}
@@ -91,7 +119,7 @@ def test_normed_input_class_leaves_out_the_head():
 
 
 def test_executed_slope_follows_the_law_across_the_meeting(crossing):
-    _, names, steps = crossing
+    *_, names, steps = crossing
     assert _sign_limit(steps, names)
     assert all(n0 < h0 and h1 < n1 for (n0, h0), (n1, h1) in (_meetings(steps, name) for name in names))
     assert not _off(steps, names)
@@ -126,25 +154,30 @@ def test_the_sign_limit_check_fails_on_damped_rows():
 
 
 def test_the_shipped_collision_prediction_follows_the_reads_it_covers(crossing):
-    """`finite_width.report` at the collision P_eff determines exactly the lookup reads; there the executed slope
-    follows both its law (lr(n) A(n)) and its delivered steps across the widths."""
-    model, _, steps = crossing
-    p = collisions(BATCH, SEQ, vocab=VOCAB)
+    """`finite_width.report` at the collision P_eff determines exactly the lookup reads at the traced token count, and
+    none at another (the release is traced at BATCH sequences); there the executed slope follows both its law
+    (lr(n) A(n)) and its delivered steps at both ends of their span across the widths."""
+    model, batch, _, steps = crossing
+    p = collisions(batch, SEQ, vocab=VOCAB)
     r = _release(model)
-    reads = {x.param: x for x in report(r.derivation, ADAM, p, "width", CROSSING, damping=0.0)
-             if x.undetermined is None}
-    assert set(reads) == set(lookup_matrices(r.traced.graph)) and _sign_limit(steps, reads)
+    lookups = set(lookup_matrices(r.traced.graph))
+    found = report(r.derivation, ADAM, p, "width", CROSSING, damping=0.0)
+    if batch != BATCH:
+        assert {x.param for x in found if f"not the T = {batch * SEQ}" in (x.undetermined or "")} == lookups
+        return
+    reads = {x.param: x for x in found if x.undetermined is None}
+    assert set(reads) == lookups and _sign_limit(steps, reads)
     for name, read in reads.items():
-        delivered = {w.fan_in: w.step[0] for w in read.widths}
-        assert all(w.step[0] == w.step[1] for w in read.widths)
-        for predicted in (lambda s: law_change(s, p), lambda s: delivered[s.n]):
-            assert abs(_gap(steps, name, predicted)[0]) <= TOLERANCE, name
+        assert abs(_gap(steps, name, lambda s: law_change(s, p))[0]) <= TOLERANCE, name
+        for end in (0, 1):
+            delivered = {w.fan_in: w.step[end] for w in read.widths}
+            assert abs(_gap(steps, name, lambda s: delivered[s.n])[0]) <= TOLERANCE, (name, end)
 
 
 @pytest.mark.parametrize("wrong", ["no 1/n correction", "coherent from the base", "P_eff = uses"])
 def test_detector_rejects_wrong_predictions(crossing, wrong):
-    model, names, steps = crossing
-    uses = declared(BATCH * SEQ, "every use its own position: no token collisions or shared directions")
+    model, batch, names, steps = crossing
+    uses = declared(batch * SEQ, "every use its own position: no token collisions or shared directions")
     predicted = {"no 1/n correction": lambda s: law_change(s, s.plug_in),
                  "coherent from the base": lambda s: s.lr * s.n,
                  "P_eff = uses": lambda s: law_change(s, uses)}[wrong]
@@ -155,32 +188,47 @@ def test_detector_rejects_wrong_predictions(crossing, wrong):
     assert not kept, f"{wrong} not rejected: {kept}"
 
 
-def test_past_the_meeting_the_slope_follows_the_law_and_drifts_less_than_across_it():
-    """Negative control: with 16 tokens every matrix is past its meeting from width 256. The executed slope there
-    follows the law's small residual and is flatter than the same matrix's across the meeting at 128 tokens."""
-    _, across = _steps("llama dense", BATCH, CROSSING)
-    names, steps = _steps("llama dense", FEW, PAST)
+def test_at_32_tokens_the_slope_follows_the_law_into_the_meeting():
+    """Dense at 32 tokens: some matrices meet below width 32, every one by width 512; the slope follows the law."""
+    names, steps = _steps("llama dense", FEW, CROSSING, seeds=FEW_SEEDS)
+    assert _sign_limit(steps, names)
+    assert all(h1 < n1 for _, (n1, h1) in (_meetings(steps, name) for name in names))
+    assert not _off(steps, names)
+
+
+def test_one_token_gives_no_drift():
+    """Negative control: one token, the model retraced at sequence length 1 with the released rules, the crossing's
+    widths. Every matrix is past its meeting at width 32 and the law's own slope is within TOLERANCE of flat; the
+    executed slope is flat within TOLERANCE, where the same flat prediction is rejected at 128 tokens. Matrices reaching
+    the loss only through a softmax (Q, K: the causal softmax over one key is constant) have exactly zero gradient and
+    are left out by that structure. The base eps is ONE_EPS so the sign-limit premise holds."""
+    r = _release("llama dense", ONE)
+    assert r.rules == _release("llama dense").rules
+    still = still_matrices(r, normed_input_matrices(r.traced.graph), batch=ONE, seq=ONE)
+    assert still and set(still) == _softmax_only(r.traced.graph)
+    names, steps = _steps("llama dense", ONE, CROSSING, ONE, ONE_SEEDS, ONE_EPS, tuple(still))
+    across_names, across = _steps("llama dense", BATCH, CROSSING)
     assert _sign_limit(steps, names)
     assert all(SignAction(by[name].kernels).side(by[name].n) == AFTER
-               for by in steps[PAST[0]].values() for name in names)
-    assert not _off(steps, names)
-    steep = {}
-    for name in names:
-        (late, late_se), (early, early_se) = _gap(steps, name, _flat), _gap(across, name, _flat)
-        if late - early <= REJECT_SE * math.hypot(late_se, early_se):
-            steep[name] = (late, early)
-    assert not steep, f"no less drift past the meeting: {steep}"
+               for by in steps[CROSSING[0]].values() for name in names)
+    law = {name: g for name in names if abs((g := _gap(steps, name, _flat, law_change))[0]) >= TOLERANCE}
+    assert not law, f"the law predicts drift: {law}"
+    drift = {name: g for name in names if abs((g := _gap(steps, name, _flat))[0]) > TOLERANCE}
+    assert not drift, f"drift past the meeting: {drift}"
+    kept = {name: g for name in across_names
+            if abs((g := _gap(across, name, _flat))[0]) - TOLERANCE <= REJECT_SE * g[1]}
+    assert not kept, f"flat not rejected across the meeting: {kept}"
 
 
 def test_block_zero_p_eff_is_the_collision_count(crossing):
     """The lookup reads' kernel 1/P_eff (the law is an expectation of the inverse), averaged over seeds, is the
     collision count's within REJECT_SE se, and not the hard count's."""
-    model, _, steps = crossing
-    expected = collisions(BATCH, SEQ, vocab=VOCAB).inverse
+    model, batch, _, steps = crossing
+    expected = collisions(batch, SEQ, vocab=VOCAB).inverse
     names = lookup_matrices(_release(model).traced.graph)
     assert names
     for name in names:
         read = np.array([steps[CROSSING[-1]][seed][name].kernels.inverse for seed in SEEDS])
         se = read.std(ddof=1) / math.sqrt(len(read))
         assert abs(read.mean() - expected) <= REJECT_SE * se, (name, read)
-        assert abs(read.mean() - 1 / (BATCH * SEQ)) > REJECT_SE * se, (name, read)
+        assert abs(read.mean() - 1 / (batch * SEQ)) > REJECT_SE * se, (name, read)
