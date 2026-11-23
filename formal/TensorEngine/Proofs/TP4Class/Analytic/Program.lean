@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.NoRank.Initial.Master
 import TensorEngine.Proofs.TP4Class.Analytic.Observables
+import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import Mathlib.Tactic.Linarith
 
 noncomputable section
@@ -139,11 +140,50 @@ theorem fixes_of_prefix_pos (hφ : Smooth N.act) (hp : N.param.Pseudostable)
     ∀ kind o, Fixes N kind o l := by
   sorry
 
+/-- Restore a width factor that converges to zero or one. -/
+private theorem atLimit_of_normalized {s : Statistic k d} {e a : ℝ} (he : 0 ≤ e)
+    (h : AtLimit (normalized s e) a) : ∃ b, AtLimit s b := by
+  obtain ⟨c, hc⟩ : ∃ c : ℝ, Tendsto (fun n : ℕ => widthScale n e) atTop (𝓝 c) := by
+    by_cases hz : e = 0
+    · refine ⟨1, ?_⟩
+      simpa only [widthScale, hz, neg_zero, Real.rpow_zero] using
+        (tendsto_const_nhds : Tendsto (fun _ : ℕ => (1 : ℝ)) atTop (𝓝 1))
+    · have he' : 0 < e := lt_of_le_of_ne he (Ne.symm hz)
+      exact ⟨0, (tendsto_rpow_neg_atTop he').comp tendsto_natCast_atTop_atTop⟩
+  refine ⟨a * c, ?_⟩
+  unfold AtLimit at h ⊢
+  filter_upwards [h] with z hz
+  refine (hz.mul hc).congr' ?_
+  filter_upwards [eventually_ne_atTop (0 : ℕ)] with n hn
+  have hn' : 0 < (n : ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn)
+  have hScale : widthScale n e ≠ 0 := (Real.rpow_pos_of_pos hn' (-e)).ne'
+  exact div_mul_cancel₀ (s n (z n)) hScale
+
 /-- With vanishing initial logits every trained logit has a deterministic limit [MP:382–384, 593–597]. -/
 theorem deterministic_logit (hφ : Smooth N.act) (hp : N.param.Pseudostable)
     (hs : 1 / 2 < N.param.initCost (Fin.last _)) (u : Routine d) (t : ℕ) (ξ : Input d) :
     ∃ a, AtLimit (logits N u t ξ) a := by
-  sorry
+  let update : Statistic k d := fun _ z =>
+    readoutUpdate (initWeights N.param z) (state N u t z) N.act ξ
+  let feature : Statistic k d := fun _ z =>
+    readoutOnFeatureChange (initWeights N.param z) (state N u t z) N.act ξ
+  obtain ⟨hUpdate, hFeature⟩ := encode_readout_terms N hφ hp u t ξ
+  obtain ⟨a, ha⟩ := represented_limit N hφ hp.1 hs _ hUpdate
+  obtain ⟨b, hb⟩ := represented_limit N hφ hp.1 hs _ hFeature
+  obtain ⟨a', ha'⟩ := atLimit_of_normalized (s := update) (sub_nonneg.mpr hp.2.2.1) ha
+  obtain ⟨b', hb'⟩ := atLimit_of_normalized (s := feature) (sub_nonneg.mpr hp.2.2.2) hb
+  have hInitial := initial_zero N hφ hp.1 hs ξ
+  refine ⟨a' + b', ?_⟩
+  unfold AtLimit at hInitial ha' hb' ⊢
+  filter_upwards [hInitial, ha', hb'] with z hz hza hzb
+  have hSum : Tendsto (fun n => initialLogit N ξ n (z n) + (update n (z n) + feature n (z n)))
+      atTop (𝓝 (a' + b')) := by
+    simpa only [zero_add] using hz.add (hza.add hzb)
+  refine hSum.congr fun n => ?_
+  have hChange : logits N u t ξ n (z n) - initialLogit N ξ n (z n) =
+      update n (z n) + feature n (z n) :=
+    logit_change (initWeights N.param (z n)) (state N u t (z n)) N.act ξ
+  linarith only [hChange]
 
 /-- TP4 thm:main (4), including the deterministic trained logits [MP:172–175, 593–597]. -/
 theorem deterministic_of_zero_r (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hr : N.param.r = 0) :
