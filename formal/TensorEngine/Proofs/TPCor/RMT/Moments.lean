@@ -29,16 +29,16 @@ variable {Ω : Type*} [MeasurableSpace Ω]
 def ASLimit (P : Measure Ω) (X : ℕ → Ω → ℝ) (c : ℝ) : Prop :=
   ∀ᵐ ω ∂P, Tendsto (fun n => X n ω) atTop (𝓝 c)
 
-/-- TP3 [R:11] quantifies over compactly supported continuous tests before the null set. -/
+/-- Almost surely all compactly supported continuous tests converge simultaneously, strengthening TP3 [R:11–15]. -/
 def WeakAS (P : Measure Ω) (μ : ℕ → Ω → Measure ℝ) (ν : Measure ℝ) : Prop :=
-  ∀ f : ℝ → ℝ, Continuous f → HasCompactSupport f →
-    ASLimit P (fun n ω => ∫ x, f x ∂(μ n ω)) (∫ x, f x ∂ν)
+  ∀ᵐ ω ∂P, ∀ f : ℝ → ℝ, Continuous f → HasCompactSupport f →
+    Tendsto (fun n => ∫ x, f x ∂(μ n ω)) atTop (𝓝 (∫ x, f x ∂ν))
 
 theorem WeakAS.congr {P : Measure Ω} {μ μ' : ℕ → Ω → Measure ℝ} {ν : Measure ℝ}
     (h : WeakAS P μ ν) (he : ∀ᵐ ω ∂P, ∀ᶠ n in atTop, μ n ω = μ' n ω) : WeakAS P μ' ν := by
+  filter_upwards [h, he] with ω hω heω
   intro f hf hc
-  filter_upwards [h f hf hc, he] with ω hω heω
-  exact hω.congr' (heω.mono fun n hn => congrArg (fun ξ : Measure ℝ => ∫ x, f x ∂ξ) hn)
+  exact (hω f hf hc).congr' (heω.mono fun n hn => congrArg (fun ξ : Measure ℝ => ∫ x, f x ∂ξ) hn)
 
 /-- Each marginal is the repo's joint standard Gaussian matrix law, at positive width n + 1. -/
 structure SquareDraw (P : Measure Ω) (M : ℕ) where
@@ -230,11 +230,11 @@ theorem weakAS_of_trace_moments {P : Measure Ω} {ν : Measure ℝ} {d : ℕ →
     (hA : ∀ n ω, (A n ω).IsHermitian) (hν : CompactLaw ν)
     (hm : ∀ k, ASLimit P (fun n ω => normalizedTrace (A n ω ^ k)) (moment ν k)) :
     WeakAS P (fun n ω => esd (hA n ω)) ν := by
-  intro f hf hc
   have hall : ∀ᵐ ω ∂P, ∀ k, Tendsto (fun n => normalizedTrace (A n ω ^ k)) atTop
       (𝓝 (moment ν k)) := ae_all_iff.2 hm
   have hd₀ (n : ℕ) : (d n : ENNReal) ≠ 0 := by exact_mod_cast (hd n).ne'
   filter_upwards [hall] with ω hω
+  intro f hf hc
   refine compact_moment_method hν (fun n => esd (hA n ω)) ?_ ?_ ?_ f hf hc
   · intro n
     refine ⟨?_⟩

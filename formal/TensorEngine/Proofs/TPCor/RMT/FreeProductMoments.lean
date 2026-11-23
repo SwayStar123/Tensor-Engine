@@ -241,7 +241,7 @@ def noncrossingPerms (k : ℕ) : Finset (Equiv.Perm (Fin k)) := by
   classical
   exact Finset.univ.filter NoncrossingPairs
 
-/-- Moments of a ⊠ MP(1) ⊠ b via noncrossing permutations and their Kreweras complements [J:46–57]. -/
+/-- The noncrossing moment formula for one transition, classically the moments of a ⊠ MP(1) ⊠ b [J:46–57]. -/
 def freeWishart (a b : ℕ → ℝ) (k : ℕ) : ℝ :=
   if k = 0 then 1 else
     ∑ π : Equiv.Perm (Fin k),
@@ -495,7 +495,7 @@ private lemma card_matching_mp (k : ℕ) : (Nat.card (Matching k) : ℝ) = naray
       · simp only [if_pos h, show n - r.val = 0 by omega, show narayanaMoment 1 0 = 1 from rfl]
       · simp [h]
 
-/-- With both population laws δ₁, the free-product factor is exactly the MP(1) law of [J:79–81]. -/
+/-- Two unit point masses give the MP(1) moments in the noncrossing formula [J:79–81]. -/
 theorem freeWishart_unit_mp (k : ℕ) :
     freeWishart (fun _ => 1) (fun _ => 1) k = moment (marchenkoPastur 1) k := by
   classical
@@ -506,7 +506,7 @@ theorem freeWishart_unit_mp (k : ℕ) :
   simp only [Multiset.prod_map_one, one_mul, ← noncrossing_iff_cycle_count (Nat.pos_of_ne_zero hk)]
   simp [Matching, Nat.card_eq_fintype_card, Fintype.card_subtype, Finset.sum_boole]
 
-/-- Each hidden transition contributes its squared gate law and one unit-aspect MP factor. -/
+/-- Iterate the noncrossing moment formula over the squared gates, with one MP(1) factor per transition. -/
 def productMoments {s : ℕ} (g : Fin s → ℕ → ℝ) : ℕ → ℝ :=
   (List.ofFn g).foldr freeWishart (fun _ => 1)
 

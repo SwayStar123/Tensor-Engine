@@ -768,7 +768,7 @@ theorem diagonal_opNormLe {n : ℕ} (a : Fin n → ℝ) (R : ℝ) (h : ∀ i, |a
       _ ≤ R ^ 2 := pow_le_pow_left₀ (abs_nonneg _) (h i) 2
   exact mul_le_mul_of_nonneg_right hs (sq_nonneg (v i))
 
-/-- All bounded diagonal images share one colour in TP3 [F:37–47, thm:FreeIndependencePrinciple]. -/
+/-- Uniformly bounded diagonals may depend on the Gaussian draw and share one colour [F:37–47]. -/
 theorem gaussian_diagonal_free (X : SquareDraw P M) (b : (n : ℕ) → Ω → Fin D → Fin (n + 1) → ℝ)
     (R : ℝ) (hb : ∀ n ω d i, |b n ω d i| ≤ R) (σ : Fin M → ℝ) :
     AsymptoticallyFree P (fun n ω w => σ w • X.weight n ω w)

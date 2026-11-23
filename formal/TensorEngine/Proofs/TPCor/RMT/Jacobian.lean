@@ -770,17 +770,16 @@ theorem existsUnique_gram_law {A : (n : ℕ) → Ω → Square (n + 1)}
         rw [ha k]
         exact hm k)
   letI : IsProbabilityMeasure η := hη.1.1
+  obtain ⟨w, hwη, hwν⟩ := (Filter.Eventually.and (weak η hη.1 hη.2.2) (weak ν hν hmoment)).exists
   apply Measure.ext_of_integral_eq_on_compactlySupported
   intro f
-  have hηf := weak η hη.1 hη.2.2 f f.continuous f.hasCompactSupport
-  have hνf := weak ν hν hmoment f f.continuous f.hasCompactSupport
-  obtain ⟨w, hwη, hwν⟩ := (Filter.Eventually.and hηf hνf).exists
-  exact tendsto_nhds_unique hwη hwν
+  exact tendsto_nhds_unique (hwη f f.continuous f.hasCompactSupport) (hwν f f.continuous f.hasCompactSupport)
 
 /-- Positive Gram ESD convergence pushes forward to the singular values by square root [J:32–36]. -/
 theorem weakAS_sqrt {μ : ℕ → Ω → Measure ℝ} {ν : Measure ℝ}
     (h : WeakAS P μ ν) (hp : ∀ n ω, ∀ᵐ x ∂(μ n ω), 0 ≤ x) (hν : ∀ᵐ x ∂ν, 0 ≤ x) :
     WeakAS P (fun n ω => (μ n ω).map Real.sqrt) (ν.map Real.sqrt) := by
+  filter_upwards [h] with ω hω
   intro f hf hc
   let F (x : ℝ) := f (Real.sqrt ‖x‖)
   have hF : Continuous F := hf.comp (Real.continuous_sqrt.comp continuous_norm)
@@ -793,13 +792,10 @@ theorem weakAS_sqrt {μ : ℕ → Ω → Measure ℝ} {ν : Measure ℝ}
       (∫ x, F x ∂ξ) = ∫ y, f y ∂ξ.map Real.sqrt := by
     rw [integral_map Real.continuous_sqrt.measurable.aemeasurable hf.aestronglyMeasurable]
     exact integral_congr_ae (hξ.mono fun x hx => by simp only [F, Real.norm_eq_abs, abs_of_nonneg hx])
-  change ∀ᵐ ω ∂P, Tendsto (fun n => ∫ y, f y ∂(μ n ω).map Real.sqrt) atTop
-    (𝓝 (∫ y, f y ∂ν.map Real.sqrt))
   rw [← heq ν hν]
-  filter_upwards [h F hF hcF] with ω hω
-  exact hω.congr (fun n => heq (μ n ω) (hp n ω))
+  exact (hω F hF hcF).congr (fun n => heq (μ n ω) (hp n ω))
 
-/-- The body Gram ESD and singular-value ESD converge to the squared-gate free product and its square root [J:73–83, thm:JacSVMLP corrected]. -/
+/-- The noncrossing moments determine the Gram limit, whose square root gives the singular-value law [J:73–83]. -/
 theorem mlp_body_gate_spectra {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g : ℝ → ℝ}
     (hg : GateData φ g) (x : Fin d → ℝ) :
     let μ := fun n ω => esd (bodyGram_hermitian φ g x s (X.raw n ω))
@@ -825,18 +821,24 @@ theorem mlp_body_derivative_esd {s : ℕ} (X : MLPDraw P d s) (hd : 0 < d) {φ g
     (hzero : ∀ j : Fin s, 0 < Limits.kernel 1 φ ((∑ i, x i ^ 2) / d) j ∨ HasDerivAt φ (g 0) 0) :
     let μ := fun n ω => esd (Matrix.isHermitian_conjTranspose_mul_self
       (derivativeMatrix φ x s (X.raw n ω)))
-    ∃ ν : Measure ℝ, (CompactLaw ν ∧ (∀ᵐ y ∂ν, 0 ≤ y) ∧
+    (∀ᵐ ω ∂P, ∀ᶠ n in atTop,
+      DifferentiableAt ℝ (bodyMap φ s (X.raw n ω)) (firstPre φ x s (X.raw n ω))) ∧
+    ∃! ν : Measure ℝ, (CompactLaw ν ∧ (∀ᵐ y ∂ν, 0 ≤ y) ∧
       ∀ k, moment ν k = productMoments (fun j : Fin s => gateMoment φ g x j) k) ∧
       WeakAS P μ ν ∧ WeakAS P (fun n ω => (μ n ω).map Real.sqrt) (ν.map Real.sqrt) := by
-  obtain ⟨ν, ⟨hν, hw, hs⟩, _⟩ := mlp_body_gate_spectra X hd hg x
+  have hderiv := bodyGateProduct_eq_derivative_as X hd hg x hder hzero
+  refine ⟨hderiv.mono (fun ω hω => hω.mono fun n hn => hn.1), ?_⟩
+  obtain ⟨ν, ⟨hν, hw, hs⟩, hu⟩ := mlp_body_gate_spectra X hd hg x
   have he : ∀ᵐ ω ∂P, ∀ᶠ n in atTop, esd (bodyGram_hermitian φ g x s (X.raw n ω)) =
       esd (Matrix.isHermitian_conjTranspose_mul_self (derivativeMatrix φ x s (X.raw n ω))) := by
-    filter_upwards [bodyGateProduct_eq_derivative_as X hd hg x hder hzero] with ω hω
+    filter_upwards [hderiv] with ω hω
     exact hω.mono fun n hn => congrArg
       (fun J : Square (n + 1) => esd (Matrix.isHermitian_conjTranspose_mul_self J)) hn.2.symm
-  refine ⟨ν, hν, hw.congr he, hs.congr ?_⟩
-  filter_upwards [he] with ω hω
-  exact hω.mono fun n hn => congrArg (fun ξ : Measure ℝ => ξ.map Real.sqrt) hn
+  have heSqrt := he.mono fun ω hω => hω.mono fun n hn => congrArg (fun ξ : Measure ℝ => ξ.map Real.sqrt) hn
+  refine ⟨ν, ⟨hν, hw.congr he, hs.congr heSqrt⟩, ?_⟩
+  intro η hη
+  exact hu η ⟨hη.1, hη.2.1.congr (he.mono fun ω hω => hω.mono fun n hn => hn.symm),
+    hη.2.2.congr (heSqrt.mono fun ω hω => hω.mono fun n hn => hn.symm)⟩
 
 /-- A compactly supported cutoff lets weak ESD convergence test a power on bounded spectra. -/
 private theorem weakAS_moment_eq {A : (n : ℕ) → Ω → Square (n + 1)}
@@ -867,8 +869,8 @@ private theorem weakAS_moment_eq {A : (n : ℕ) → Ω → Square (n + 1)}
       Tendsto (fun n => ∫ y, f y ∂(esd (hA n ω))) atTop (𝓝 (moment ν k)) ∧
       (∀ᶠ n in atTop, ∀ i, (hA n ω).eigenvalues i ∈ Set.Icc 0 R) := by
     rw [← hνf]
-    exact Filter.Eventually.and ht
-      (Filter.Eventually.and (hw f (hχ.mul (continuous_id.pow k)) hχc.mul_right) hR)
+    filter_upwards [ht, hw, hR] with ω htω hwω hRω
+    exact ⟨htω, hwω f (hχ.mul (continuous_id.pow k)) hχc.mul_right, hRω⟩
   obtain ⟨ω, htrace, hweak, hbound⟩ := hboth.exists
   have he : (fun n => ∫ y, f y ∂(esd (hA n ω))) =ᶠ[atTop]
       (fun n => normalizedTrace (A n ω ^ k)) := by
@@ -915,7 +917,7 @@ private theorem compactLaw_dilate {ν : Measure ℝ} (hν : CompactLaw ν) (c : 
     rw [integral_map hc.aemeasurable (by fun_prop : Continuous fun z : ℝ => z ^ k).aestronglyMeasurable]
     simp only [mul_pow, integral_const_mul]
 
-/-- The gate exponents of every term in the free Wishart sum add up to its degree. -/
+/-- The gate exponents of each noncrossing summand add up to its degree. -/
 private theorem freeWishart_dilate_unit (c : ℝ) (k : ℕ) :
     freeWishart (fun r => c ^ r) (fun _ => 1) k =
       c ^ k * freeWishart (fun _ => 1) (fun _ => 1) k := by
@@ -1051,7 +1053,8 @@ private theorem identity_two_gate_moments :
   · rw [h, h₃] <;> norm_num
 
 /- [J:85] “When $\phi$ is identity, \cref{thm:JacSVMLP} just recovers the Marchenko-Pastur Law.”
-   L = 3, φ = id, g = 1, independent [J:39] weights. Matching moment two forces ρ = 2,
+   The remark holds at L = 2. At L = 3, [J:79] has two MP factors. With φ = id, g = 1
+   and independent [J:39] weights, matching moment two forces ρ = 2,
    where the third MP moment is 11 and the executed limit is 12. -/
 theorem identity_two_weights_counterexample (X : MLPDraw P 1 2) :
     let g := fun _ : ℝ => (1 : ℝ)
@@ -1113,8 +1116,7 @@ private theorem not_differentiableAt_mul_relu {c : ℝ} (hc : c ≠ 0) :
     _ = derivWithin f (Set.Iic 0) 0 := (hdl.derivWithin (uniqueDiffWithinAt_Iic 0)).symm
     _ = 0 := hleft.derivWithin (uniqueDiffWithinAt_Iic 0)
 
-/- [J:77] “Then its Jacobian $J=\partial h^L/\partial {h^1} \in \R^{n\times n}$ on a fixed input $\xi \in \R^d$ has the $n\to\infty$ limit”.
-   ReLU is the explicit example in [J:75]. With ξ=0 and L=2 the first preactivation is exactly zero. -/
+/-- Zero-input ReLU motivates the derivative-at-zero alternative in the classical body theorem [J:32–34, J:73–76]. -/
 theorem relu_zero_input_body_nondifferentiable (X : MLPDraw P 1 1) (n : ℕ) :
     ∀ᵐ ω ∂P, ¬ DifferentiableAt ℝ (bodyMap (fun z => max z 0) 1 (X.raw n ω))
       (firstPre (fun z => max z 0) (fun _ : Fin 1 => 0) 1 (X.raw n ω)) := by

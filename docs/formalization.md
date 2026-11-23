@@ -1119,12 +1119,14 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 
 ### Applications (not in the contract)
 
-TP3 matrix laws (`claims/tp_rmt.py`, `Proofs/TPCor/RMT/`). Lean proves almost-sure limits in `semicircle_trace_moments`,
-`semicircle_esd`, `marchenkoPastur_trace_moments`, `marchenkoPastur_esd`, `netsor_asymptotically_free`
-for square programs with bounded diagonals in one algebra, and `gaussian_deterministic_free` for one
-uniformly operator-bounded deterministic family. The corrected body proofs `bodyGram_trace_moments`,
-`mlp_body_gate_spectra` and `mlp_body_derivative_esd` use squared gates. Weak ESD convergence is almost sure for each compactly supported continuous test.
-The five refutations are recorded in [TP3 §9a](papers/tp3.md#9a-errors-typos-inconsistencies-in-the-paper).
+TP3 matrix laws (`claims/tp_rmt.py`, `Proofs/TPCor/RMT/`). `semicircle_trace_moments`, `semicircle_esd`,
+`marchenkoPastur_trace_moments` and `marchenkoPastur_esd` use Gaussian trace probes and programs.
+Gaussian word expansion and concentration give `gaussian_diagonal_free` for arbitrary uniformly bounded random
+diagonals in one algebra, and `gaussian_deterministic_free` for one uniformly operator-bounded deterministic family.
+Both freeness results concern square weights. `bodyGram_trace_moments`, `mlp_body_gate_spectra` and
+`mlp_body_derivative_esd` use executed gate moments and the noncrossing moment formula for squared gates.
+Each weak ESD limit holds on a single probability-one event for all compactly supported continuous tests.
+[TP3 §9a](papers/tp3.md#9a-errors-typos-inconsistencies-in-the-paper) records three errors in these applications. They are the row-trace normalisation typo (7), the missing gate square (9), and freeness of separate diagonal collections (17).
 
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training
