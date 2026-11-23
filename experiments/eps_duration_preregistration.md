@@ -84,3 +84,5 @@ numbers reproduced bit for bit.
 - C1, C3: these gates now also require >= 3 SE from the paper premise's slope, so that a large SE cannot pass them.
   For eps* that slope is +1/2: C1 long is -37.0 SE (B x1) and -38.4 SE (B x4) from it. For rho it is -1/2: C3 is 280
   and 531 SE from it. C1 B x1 still passes, C1 B x4 still FAILS, and C3 still passes.
+  C1's residual clause has no derived alternative: unresolved, it passes. So a C1 pass means the eps* slope is resolved
+  from the paper premise and the departures are not resolved from the engine's values, not that they are zero.

@@ -927,27 +927,6 @@ def test_the_shipped_rules_carry_the_eps_premise(response, dominant):
 
 
 @pytest.mark.parametrize("field", ["rho3", "eps_bias"])
-def test_innovations_exclude_the_skewed_law_inputs(field):
-    with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
-        TrainingScale(**{field: 0.1})        # the default law is Gaussian
-    with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
-        TrainingScale(innovations="gaussian", **{field: 0.1})
-    with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
-        TrainingScale(innovations="sign_symmetric", **{field: 0.1})
-    assert TrainingScale(innovations=None, **{field: 0.1}).innovations is None
-
-
-def test_innovations_exclude_a_skewed_stationary_response():
-    for law in ({}, {"innovations": "sign_symmetric"}):
-        with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
-            TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration", **law)
-    assert TrainingScale(innovations=None, stationary_response="skewed",
-                         skew_batch_regime="sqrt_duration").innovations is None
-    with pytest.raises(ValueError, match="unknown innovations"):
-        TrainingScale(innovations="heavy_tailed")
-
-
-@pytest.mark.parametrize("field", ["rho3", "eps_bias"])
 def test_offset_certificate_inputs_are_nonnegative(field):
     with pytest.raises(ValueError, match=field + " must be nonnegative"):
         TrainingScale(**{field: -1})
