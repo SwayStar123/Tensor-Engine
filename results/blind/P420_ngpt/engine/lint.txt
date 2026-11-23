@@ -1,1 +1,4 @@
-not run: the zoo graph is frozen (trace refused, engine/trace_refusal.txt)
+(lint of the zoo graph)
+[unchecked] -: liveness: the graph does not execute at these sizes after 'attn': shape '[2, 9, 4]' is invalid for input of size 288; scaling: dead parameters not checked; fix: pass sizes= consistent with its reshapes (a trace records them); else the op that follows fails to execute
+[vanishing] k_norm, q_norm: attend 'attn' reads its head-specific score part 'scores' below its trained scale; scaling: the read is n^(-1/2), vanishing on the ray width=1; fix: a diagnostic, not a failure: training dominates the init part of 'scores'; grow the axes that keep it Theta(1) along with this ray if that regime is unwanted
+[gauge] k_norm, q_norm: the loss is invariant to rescaling k_norm by c^-1, q_norm by c [in each layer]; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
