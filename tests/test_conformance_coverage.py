@@ -5,13 +5,14 @@ from functools import cache
 
 import pytest
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.coverage import coverage
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
-from tensor_engine.validate import fired, module_conformance
+from tensor_engine.validate import ERROR_RATE, SMALL_SIZES, engine_slope, fired, module_conformance, n_tests
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests.known_misses import listed
 
@@ -219,3 +220,47 @@ def test_the_signal_reads_the_stepped_classes_only():
     result = module_conformance(KeyBias, example, traced, derivation, rules, ADAM, seeds=2)
     assert set(result.signal["width"]) == {name for name, rule in rules.items() if rule.lr is not None}
 
+
+class GroupedQuery(nn.Module):
+    """Grouped-query attention (Llama's): query heads grow with the width; the fixed key / value heads are copied."""
+
+    def __init__(self, width, head_dim=8, kv_heads=2):
+        super().__init__()
+        self.heads, self.kv_heads, self.head_dim = width // head_dim, kv_heads, head_dim
+        self.embed, self.norm = nn.Embedding(32, width), nn.RMSNorm(width)
+        self.q = nn.Linear(width, width, bias=False)
+        self.k, self.v = (nn.Linear(width, kv_heads * head_dim, bias=False) for _ in range(2))
+        self.o, self.head = nn.Linear(width, width, bias=False), nn.Linear(width, 32, bias=False)
+
+    def forward(self, tokens):
+        x = self.embed(tokens)
+        B, T, C = x.shape
+        h = self.norm(x)
+        q = self.q(h).view(B, T, self.heads, self.head_dim).transpose(1, 2)
+        k, v = (m(h).view(B, T, self.kv_heads, self.head_dim).transpose(1, 2)
+                .repeat_interleave(self.heads // self.kv_heads, dim=1) for m in (self.k, self.v))
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        return self.head(x + self.o(y.transpose(1, 2).contiguous().view(B, T, C)))
+
+
+def test_first_step_gradients_are_compared_with_the_init_reading():
+    """Grouped keys and values start below their trained size, so the training reading of the q / k gradients sits a
+    power of the width above the first step's (the zoo Llama's failed cell): the measurement agrees with the init
+    reading, which the check compares, and not with the training one; each eps sized at it is checked two-sided."""
+    example = lambda model: (torch.randint(0, 32, (4, 8)),)  # noqa: E731
+    traced = trace(GroupedQuery, example, (32, 64), {"tokens": "BT"})
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    checks = module_conformance(GroupedQuery, example, traced, derivation, rules, ADAM, seeds=8)["width"]
+    by_key = {(c.quantity, c.name): c for c in checks}
+    level = ERROR_RATE / n_tests(checks)
+    init = derive_for(traced.graph, ADAM, replace(derivation.assumptions, gradient_scale="init")).params
+    for name in ("q.weight", "k.weight"):
+        first, trained = (engine_slope(rules[name].multiplier + r[name].grad, "width", (1, 2, 4))
+                          for r in (init, derivation.params))
+        assert trained - first == pytest.approx(1)
+        check, eps = by_key["param", name], by_key["eps", name]
+        assert check.engine == first and check.failure(SMALL_SIZES, level) is None, check
+        assert replace(check, engine=trained).failure(SMALL_SIZES, level) is not None, check
+        assert derivation.params[name].eps_gradient == init[name].grad
+        assert eps.side is None and eps.failure(SMALL_SIZES, level) is None, eps
