@@ -142,22 +142,26 @@ def _depth_units(graph) -> None:
                                   "depth units L^1")
 
 
+def _power(ratio: Fraction, log_ratio: float, e: Fraction) -> float:
+    """ratio^e: the float power where ratio is a normal float (exact for integer powers), else exp(e ln ratio)."""
+    as_float = float(ratio) if 2.0 ** -1022 <= ratio <= 2.0 ** 1023 else None
+    return as_float ** float(e) if as_float is not None else math.exp(float(e) * log_ratio)
+
+
 def _log_sums(coherence: RunCoherence, base_depth: int, target_depth: int) -> tuple[float, float]:
-    """ln(1 + (L - 1) rho) at the base and the target depth, each (L - 1) rho one product (ln(L - 1) + ln rho, rho_T's
-    log certified from rho_0 (L / L0)^-g, `rational_power`), never a float of either depth: no overflow at huge depths,
-    no underflow of rho_T. ValueError where rho_T > 1 (`RunCoherence.at`)."""
+    """ln(1 + (L - 1) rho) at the base and the target depth, each (L - 1) rho one certified log (`rational_power`):
+    (L0 - 1) rho_0 at the base, (L - 1) rho_0 (L / L0)^-g at the target, never a float of either depth (no overflow
+    at huge depths, no underflow of rho_T, no cancellation of separately rounded logs). ValueError where rho_T > 1."""
     coherence.at(target_depth, base_depth)
     if coherence.rho == 0:
         return 0.0, 0.0
-    ratio = Fraction(target_depth, base_depth)
-    logs = (log_float(coherence.rho, ONE, ZERO), log_float(coherence.rho, ratio, -coherence.drift))
 
-    def log_sum(depth: int, log_rho: float) -> float:       # ln(1 + e^t), t = ln((L - 1) rho)
+    def log_sum(depth: int, y: Fraction, g: Fraction) -> float:      # ln(1 + e^t), t = ln((L - 1) rho_0 y^g)
         if depth == 1:
             return 0.0
-        t = log_float(Fraction(depth - 1), ONE, ZERO) + log_rho
+        t = log_float((depth - 1) * coherence.rho, y, g)
         return t + math.log1p(math.exp(-t)) if t > 0 else math.log1p(math.exp(t))
-    return log_sum(base_depth, logs[0]), log_sum(target_depth, logs[1])
+    return log_sum(base_depth, ONE, ZERO), log_sum(target_depth, Fraction(target_depth, base_depth), -coherence.drift)
 
 
 def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coherence: RunCoherence | None = None,
@@ -189,11 +193,11 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     out = {}
     for key in sorted(keys - set(undetermined)):
         e_ind, e_coh = independent[key], coherent[key]
-        limits = tuple(math.exp(float(e) * log_ratio) for e in (e_ind, e_coh))
+        limits = tuple(_power(ratio, log_ratio, e) for e in (e_ind, e_coh))
         factor = DepthFactor(e_ind, e_coh, None, (min(limits), max(limits)))
         if log_sums is not None:
-            factor = replace(factor, ratio=math.exp(float(e_ind) * log_ratio
-                                                    + float(e_coh - e_ind) * (log_sums[1] - log_sums[0])))
+            factor = replace(factor, ratio=_power(ratio, log_ratio, e_ind)
+                             * math.exp(float(e_coh - e_ind) * (log_sums[1] - log_sums[0])))
         out[key] = factor
     own = set(map(str, derivation.issues))
     extra = tuple(dict.fromkeys(s for d, _ in ends.values() for s in d.stated

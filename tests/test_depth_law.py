@@ -237,15 +237,17 @@ def test_an_exact_endpoint_behind_a_costly_root_is_refused_not_guessed():
         RunCoherence(Fraction(1, 3), Fraction(-1, 2001)).at(3 ** 2001, 1)
 
 
-def test_the_transfer_keeps_huge_depths_relative():
-    """Review 5: L0 = 2^1100, L = 2 L0, rho_0 = 1/L0, g = -1: rho_T = 2 / L0 underflows a float but (L - 1) rho_T is
-    about 4; a coefficient with exponents (-1/2, -1) transfers by 2^-1/2 ((1 + 4) / (1 + 1))^-1/2 = 5^-1/2."""
+@pytest.mark.parametrize("bits", (1100, 10 ** 5))
+def test_the_transfer_keeps_huge_depths_relative(bits):
+    """Review 5: L0 = 2^bits, L = 2 L0, rho_0 = 1/L0, g = -1: rho_T = 2 / L0 underflows a float but (L - 1) rho_T is
+    about 4; a coefficient with exponents (-1/2, -1) transfers by 2^-1/2 ((1 + 4) / (1 + 1))^-1/2 = 5^-1/2, to a few
+    roundings at any bits ((L - 1) rho_T one certified log, no cancellation growing with ln L)."""
     derivation = derive_for(deep_transformer(), ADAM)
-    base = 2 ** 1100
+    base = 2 ** bits
     law = depth_factors(derivation, ADAM, base, 2 * base, RunCoherence(Fraction(1, base), Fraction(-1)))
     exact = ((1 + (2 * base - 1) * Fraction(2, base)) / (1 + (base - 1) * Fraction(1, base)))
     branch = [f for f in law.factors.values() if (f.independent, f.coherent) == (Fraction(-1, 2), -1)]
-    assert branch and all(f.ratio == pytest.approx(float(2 * exact) ** -0.5, rel=1e-14, abs=0) for f in branch)
+    assert branch and all(f.ratio == pytest.approx(float(2 * exact) ** -0.5, rel=1e-15, abs=0) for f in branch)
 
 
 def test_a_large_ratio_under_a_moderate_root_order_is_fast():

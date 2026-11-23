@@ -1,6 +1,7 @@
 """`rational_power`: x y^g = 1 decided exactly (y = b^q and x = b^-p for g = p / q in lowest terms), and the value's
 comparison with 1 by ball arithmetic, against exact rational evaluation where it is cheap."""
 import decimal
+import math
 import random
 from fractions import Fraction
 
@@ -57,10 +58,13 @@ def test_a_float_is_returned_only_when_certified():
 
 
 def test_log_float_is_the_correctly_rounded_log():
-    """ln of rationals far from and near 1 against a 60-digit Decimal reference rounded to float; exactly 0 at 1."""
-    reference = decimal.Context(prec=60)
-    for x in (Fraction(2), Fraction(3, 7), Fraction(2 ** 900), Fraction(1, 2 ** 1074), 1 + Fraction(1, 10 ** 12)):
+    """ln of rationals far from and near 1 against a 400-digit Decimal reference rounded to float; exactly 0 at 1."""
+    reference = decimal.Context(prec=400)     # enough to survive the 1 - 1e-300 cancellation
+    for x in (Fraction(2), Fraction(3, 7), Fraction(2 ** 900), Fraction(1, 2 ** 1074), 1 + Fraction(1, 10 ** 12),
+              1 - Fraction(1, 10 ** 12), 1 - Fraction(1, 10 ** 300)):
         exact = reference.subtract(*(reference.ln(decimal.Decimal(n)) for n in (x.numerator, x.denominator)))
         assert log_float(x, Fraction(1), Fraction(0)) == float(exact), x
     assert log_float(1 + Fraction(1, 10 ** 59), Fraction(1), Fraction(0)) == 1e-59
     assert log_float(Fraction(5), Fraction(1, 5), Fraction(1)) == 0.0
+    below_subnormal = log_float(1 - Fraction(1, 10 ** 400), Fraction(1), Fraction(0))
+    assert below_subnormal == 0.0 and math.copysign(1, below_subnormal) == -1       # -1e-400 rounds to -0.0
