@@ -82,10 +82,40 @@ def SameOrbit (p q : AbcParam L) : Prop := ∃ θ, q = p.shift θ
 /-- Complete invariants for SGD with one global learning rate [TP4:660–666, stmt:SGDsymmetry]. -/
 theorem sameOrbit_iff_costs (p q : AbcParam L) :
     SameOrbit p q ↔ p.initCost = q.initCost ∧ p.stepCost = q.stepCost := by
-  sorry
+  constructor
+  · rintro ⟨θ, rfl⟩
+    constructor
+    · funext j
+      change p.a j + p.b j = (p.a j + θ) + (p.b j - θ)
+      linarith only
+    · funext j
+      change 2 * p.a j + p.c = 2 * (p.a j + θ) + (p.c - 2 * θ)
+      linarith only
+  · rintro ⟨hInit, hStep⟩
+    have ha : q.a = (p.shift ((p.c - q.c) / 2)).a := by
+      funext j
+      have h : 2 * p.a j + p.c = 2 * q.a j + q.c := congrFun hStep j
+      change q.a j = p.a j + (p.c - q.c) / 2
+      linarith only [h]
+    refine ⟨(p.c - q.c) / 2, AbcParam.ext ha ?_ ?_⟩
+    · funext j
+      have h : p.a j + p.b j = q.a j + q.b j := congrFun hInit j
+      have hj : q.a j = p.a j + (p.c - q.c) / 2 := congrFun ha j
+      change q.b j = p.b j - (p.c - q.c) / 2
+      linarith only [h, hj]
+    · change q.c = p.c - 2 * ((p.c - q.c) / 2)
+      linarith only
 
 theorem shift_add (p : AbcParam L) (s t : ℝ) : (p.shift s).shift t = p.shift (s + t) := by
-  sorry
+  apply AbcParam.ext
+  · funext j
+    change (p.a j + s) + t = p.a j + (s + t)
+    exact add_assoc _ _ _
+  · funext j
+    change (p.b j - s) - t = p.b j - (s + t)
+    linarith only
+  · change (p.c - 2 * s) - 2 * t = p.c - 2 * (s + t)
+    linarith only
 
 theorem shift_zero (p : AbcParam L) : p.shift 0 = p := by
   ext <;> simp [shift]
@@ -98,7 +128,14 @@ variable [NeZero L]
 
 theorem rates_shift (p : AbcParam L) (θ : ℝ) :
     (p.shift θ).layerR = p.layerR ∧ (p.shift θ).r = p.r := by
-  sorry
+  obtain ⟨hInit, hStep⟩ := costs_shift p θ
+  have hLayer : (p.shift θ).layerR = p.layerR := by
+    funext i
+    unfold layerR bodyCost
+    rw [← hInit, ← hStep]
+  refine ⟨hLayer, ?_⟩
+  unfold r
+  rw [hLayer]
 
 /-- Each exponent test descends to the global SGD orbit [stmt:SGDsymmetry, TP4:658–666]. -/
 theorem conditions_shift (p : AbcParam L) (θ : ℝ) :
@@ -109,7 +146,40 @@ theorem conditions_shift (p : AbcParam L) (θ : ℝ) :
     (q.ReadoutMaxUpdate ↔ p.ReadoutMaxUpdate) ∧ (q.ReadoutMaxInit ↔ p.ReadoutMaxInit) ∧
     (q.UniformBody ↔ p.UniformBody) ∧ (q.CriticalReadoutInit ↔ p.CriticalReadoutInit) ∧
     (q.FullyMaximal ↔ p.FullyMaximal) ∧ (q.UniformMaximal ↔ p.UniformMaximal) := by
-  sorry
+  dsimp only
+  obtain ⟨hInit, hStep⟩ := costs_shift p θ
+  obtain ⟨hLayer, hRate⟩ := rates_shift p θ
+  have hInitStable : (p.shift θ).InitStable ↔ p.InitStable := by
+    unfold InitStable
+    rw [← hInit]
+  have hBodyStable : (p.shift θ).BodyStable ↔ p.BodyStable := by
+    unfold BodyStable
+    rw [hRate]
+  have hLogitStable : (p.shift θ).LogitStable ↔ p.LogitStable := by
+    unfold LogitStable
+    rw [← hInit, ← hStep, hRate]
+  have hStable : (p.shift θ).Pseudostable ↔ p.Pseudostable := by
+    simp only [Pseudostable, hInitStable, hBodyStable, hLogitStable]
+  have hReadoutUpdate : (p.shift θ).ReadoutMaxUpdate ↔ p.ReadoutMaxUpdate := by
+    unfold ReadoutMaxUpdate
+    rw [← hStep]
+  have hReadoutInit : (p.shift θ).ReadoutMaxInit ↔ p.ReadoutMaxInit := by
+    unfold ReadoutMaxInit
+    rw [← hInit, hRate]
+  have hMaxUpdated : ∀ j, (p.shift θ).MaxUpdated j ↔ p.MaxUpdated j := by
+    intro j
+    unfold MaxUpdated
+    rw [propext hReadoutUpdate, hLayer]
+  have hUniform : (p.shift θ).UniformBody ↔ p.UniformBody := by
+    unfold UniformBody
+    rw [hLayer, hRate]
+  refine ⟨hInitStable, hBodyStable, hLogitStable, hStable, ?_, hMaxUpdated,
+    hReadoutUpdate, hReadoutInit, hUniform, ?_, ?_, ?_⟩
+  · simp only [ReadoutTight, hReadoutInit, hReadoutUpdate]
+  · unfold CriticalReadoutInit
+    rw [← hInit]
+  · simp only [FullyMaximal, hStable, hMaxUpdated, hReadoutInit]
+  · simp only [UniformMaximal, hStable, hUniform, hReadoutUpdate, hReadoutInit]
 
 end AbcParam
 end TensorEngine.TP4Class
