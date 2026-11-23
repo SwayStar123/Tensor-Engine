@@ -1438,6 +1438,29 @@ def test_a_zero_preserving_pointwise_map_of_slice_views_stays_a_view():
         assert out.dtype == want.dtype and torch.equal(out.dense(), want)
 
 
+def test_a_pointwise_map_of_slice_views_and_an_array_stays_a_view_where_zero_at_zero():
+    """A view times an array broadcasting into its shape (per slice, per particle, per entry) is the view of the whole
+    value times it, one weight per array for every slice's view; a map not zero at zero under the array (x + a), or an
+    array enlarging the shape, runs on the masked copies. Each equals the op on the masked copies."""
+    from tensor_engine.tp.slices import SliceView
+    value, views, copies = _views(5, 3)
+    (v, _), (c, _) = views[2], copies[2]
+    gen = torch.Generator().manual_seed(1)
+    for shape in ((5, 1), (1, 3), (5, 3), (3,)):
+        a = torch.randn(shape, generator=gen, dtype=value.dtype)
+        out = v * a
+        assert isinstance(out, SliceView) and torch.equal(out.dense(), c * a), shape
+        assert (views[4][0] * a).slices is out.slices and torch.equal(out.slices.value, value * a)
+        assert not isinstance(v + a, SliceView) and torch.equal(v + a, c + a)
+    wide = torch.randn(2, 5, 3, generator=gen, dtype=value.dtype)
+    assert not isinstance(v * wide, SliceView) and torch.equal(v * wide, c * wide)
+    kept = len(v.slices.derived)
+    a.mul_(2)       # written in place: another array
+    assert torch.equal((v * a).dense(), c * a) and len(v.slices.derived) == kept + 1
+    del a, out
+    assert len(v.slices.derived) == kept - 2      # an entry lives as long as its array: (3,)'s product and sum went
+
+
 def test_parities_of_many_slices_hash_apart():
     """One source's bit is 2^i, which an int hashes mod 2^61 - 1: slice parities would share 61 hashes and a term of
     K slices cost O(K^2) lookups (`Parity.__hash__` hashes the bits instead)."""

@@ -90,8 +90,8 @@ class _Reach:
 @dataclass(frozen=True)
 class _Unit:
     """A group, or a chain's composite, as the matcher reads it: ``forward`` and ``stepping`` the
-    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes, ``first_step`` its `FirstStep`;
-    the three None for a composite (not compared)."""
+    `FORWARD_COEFFICIENTS` and `STEP_COEFFICIENTS` exponents on the common axes, ``first_step`` `UNSHOWN` (its kappa
+    is computed after the matching, which never reads its value); the three None for a composite (not compared)."""
     names: tuple[str, ...]
     geometry: tuple[str, ...]
     step: tuple[str, str] | None
@@ -99,7 +99,7 @@ class _Unit:
     stepping: tuple | None
     paths: tuple[_Reach, ...]
     group: str
-    first_step: FirstStep | Undetermined | None
+    first_step: Undetermined | None
 
 
 def _on_axes(x, axes: set[str]):
@@ -113,9 +113,9 @@ def _on_axes(x, axes: set[str]):
 
 class _Model:
     """One model's stepped groups (graph order) as units, its factor chains' composites and its shares; ``roles`` and
-    ``reached`` its `roles.role_writes`, ``ids`` its writes' `_align` ids, ``steps`` its groups' first steps."""
+    ``reached`` its `roles.role_writes`, ``ids`` its writes' `_align` ids."""
 
-    def __init__(self, model, optimizer, axes: set[str], roles, reached, ids: dict[Write, int], steps: dict):
+    def __init__(self, model, optimizer, axes: set[str], roles, reached, ids: dict[Write, int]):
         graph = model.graph
         self.graph, self.rules, self.roles = graph, model.rules, roles
         self.reaches = {name: tuple(sorted(
@@ -138,7 +138,7 @@ class _Model:
             forward, stepping = (tuple(_on_axes(getattr(self.rules[name], c), axes) for c in coefficients)
                                  for coefficients in (FORWARD_COEFFICIENTS, STEP_COEFFICIENTS))
             self.units[name] = _Unit((name,), tuple(role.geometry[f] for f in MATCHED_FIELDS), step, forward,
-                                     stepping, self.reaches[name], role.geometry["group"], steps[name])
+                                     stepping, self.reaches[name], role.geometry["group"], UNSHOWN)
         self.chains = [self._composite(chain) for chain in factor_chains(graph)
                        if all(name in self.units for name in chain)]
         self.shares = shares(graph)
@@ -237,10 +237,13 @@ def _components(edges: set) -> list[tuple[set, set]]:
     return list(found.values())
 
 
+UNSHOWN = Undetermined("a Monte Carlo kappa cannot show two groups' first steps equal")
+
+
 def _same(x, y) -> bool:
-    """Two compared fields agree: equal. A first step agrees with nothing: a Monte Carlo kappa cannot show two groups'
-    laws equal (that needs a symmetry of the graph the matcher does not derive), nor can an undetermined one."""
-    return not isinstance(x, (FirstStep, Undetermined)) and x == y
+    """Two compared fields agree: equal. A first step (`UNSHOWN`) agrees with nothing: showing two groups' laws equal
+    needs a symmetry of the graph the matcher does not derive."""
+    return x is not UNSHOWN and x == y
 
 
 UNIT_FIELDS = ("geometry", "step", "paths", "group", "forward", "stepping", "first_step")
@@ -375,12 +378,18 @@ class _Matcher:
         return "no candidate"
 
 
-def _first_steps(model, optimizer, betas, eps, weight_decay, batch, seq_len, data, replicas, virtual) -> dict:
-    """Each group's `FirstStep` (`tp.kappa.first_steps`), or why it is undetermined."""
+UNMATCHED = Undetermined("kappa was not computed: the group has no match")
+
+
+def _first_steps(model, groups: set[str], optimizer, betas, eps, weight_decay, batch, seq_len, data, replicas,
+                 virtual) -> dict:
+    """The `FirstStep` of each of ``groups`` (`tp.kappa.first_steps`), or why a group's is undetermined: the limit's
+    refusal, `UNMATCHED` outside ``groups``, not stepped."""
     found = first_steps(model, optimizer, betas=betas, eps=eps, weight_decay=weight_decay, batch=batch,
-                        seq_len=seq_len, data=data, replicas=replicas, virtual=virtual)
+                        seq_len=seq_len, data=data, replicas=replicas, virtual=virtual, groups=groups) if groups else {}
     absent = Undetermined("no first step at init (not stepped)")
-    return {name: found.get(name, absent) for name in model.graph.params}
+    return {name: found.get(name, UNMATCHED if model.rules[name].status is Status.STEPPED else absent)
+            for name in model.graph.params}
 
 
 def _kappa_ratio(source: FirstStep | Undetermined, target: FirstStep | Undetermined) -> tuple:
@@ -426,9 +435,11 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
                       data: DataLaw, eps: float = DEFAULT_EPS, weight_decay: float = 0.0,
                       replicas: int = REPLICAS, virtual: int = VIRTUAL) -> ArchitecturePart:
     """Theorem S's architecture part from ``source`` (A) to ``target`` (B), two `torch_model.GraphModel`s (a traced
-    graph with its derivation and rules at a shape) rendered for ``optimizer``. ``betas``, ``eps``, ``weight_decay``, ``batch``,
-    ``seq_len``, ``data``, ``replicas``, ``virtual``: the first steps' (`tp.kappa.first_steps`; the two models on the same replicas,
-    paired in their ratios). A group the limit refuses gets its kappa undetermined with why. Matching, exposures and shares are
+    graph with its derivation and rules at a shape) rendered for ``optimizer``. ``betas``, ``eps``, ``weight_decay``,
+    ``batch``, ``seq_len``, ``data``, ``replicas``, ``virtual``: the first steps' (`tp.kappa.first_steps`; the two models
+    on the same replicas, paired in their ratios), computed for the matched groups only (the matching reads no kappa; an
+    unmatched group's is `UNMATCHED`). A group the limit refuses gets its kappa undetermined with why. Matching,
+    exposures and shares are
     reported regardless (units interchangeable by structure: `_paired`). Loaded rules have no recorded optimizer and
     are refused, as is an optimizer differing from the rules' recorded update. The optimizer must be the same object or
     have value-equal resolved descriptors."""
@@ -437,11 +448,13 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
     ids_a, ids_b, writes = _align(*({w for paths in reached.values() for ws in paths.values() for w in ws}
                                     for reached in (reached_a, reached_b)))
-    steps_a, steps_b = (_first_steps(m, optimizer, betas, eps, weight_decay, batch, seq_len, data, replicas, virtual)
-                        for m in (source, target))
-    a = _Model(source, optimizer, common, roles_a, reached_a, ids_a, steps_a)
-    b = _Model(target, optimizer, common, roles_b, reached_b, ids_b, steps_b)
+    a = _Model(source, optimizer, common, roles_a, reached_a, ids_a)
+    b = _Model(target, optimizer, common, roles_b, reached_b, ids_b)
     matcher = _Matcher(a, b)
+    taken = {s for names in matcher.matched.values() for s in names}
+    steps_a, steps_b = (_first_steps(m, groups, optimizer, betas, eps, weight_decay, batch, seq_len, data, replicas,
+                                     virtual)
+                        for m, groups in ((source, taken), (target, set(matcher.matched))))
     groups = {}
     for name, rule in target.rules.items():
         role = b.roles[name]
@@ -462,7 +475,6 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
             share=Fraction(1, len(chain)) if chain else Fraction(1), factors=chain,
             agreement=AGREEMENTS[matcher.agreement[name]],
             differences=_differences(theirs, mine, a.products, b.products))
-    taken = {s for names in matcher.matched.values() for s in names}
     unmatched_sources = {name: matcher.why(name, "s") for name in source.rules if name not in taken}
     axes = [f"scaled by the source only: {sorted(source_axes - target_axes)}"] if source_axes - target_axes else []
     axes += [f"scaled by the target only: {sorted(target_axes - source_axes)}"] if target_axes - source_axes else []

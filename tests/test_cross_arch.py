@@ -236,6 +236,28 @@ def test_a_gated_branch_matches_its_groups_by_embedded_path_and_reports_the_gate
     assert part.groups["embed"].agreement == "exact key"
 
 
+def test_first_steps_run_for_the_matched_groups_only_and_are_the_groups_own(monkeypatch):
+    """kappa is computed after the matching, for the matched groups of each side only (the same `FirstStep` as
+    `first_steps` on that group alone: the groups share nothing but their seeds); an unmatched stepped group's is
+    `cross_arch.UNMATCHED`."""
+    from tensor_engine import cross_arch
+    base, depth, asked = {"vocab": 64, "d": 32, "d_ff": 64, "one": 1}, {"stream": 2}, []
+
+    def recorded(model, *args, groups, **kwargs):
+        asked.append(set(groups))
+        return first_steps(model, *args, groups=groups, **kwargs)
+    monkeypatch.setattr(cross_arch, "first_steps", recorded)
+    target = _model(gated_residual(), base, depth)
+    part = _part(_dense_twin(stream=True), gated_residual(), base, batch=4, seq_len=1, depth=depth)
+    matched = {name for name, group in part.groups.items() if group.matches}
+    assert asked == [{m.name for name in matched for m in part.groups[name].matches}, matched]
+    assert "W_gate" not in matched and part.groups["W_gate"].first_step is cross_arch.UNMATCHED
+    assert target.rules["W_gate"].status is Status.STEPPED
+    alone = first_steps(target, ADAM, betas=DEFAULT_BETAS, batch=4, seq_len=1, groups={"head"}, **_kappa(target))
+    assert isinstance(alone["head"], Unbounded) and part.groups["head"].first_step == alone["head"]
+    assert torch.equal(part.groups["head"].first_step.estimate.replicas, alone["head"].estimate.replicas)
+
+
 def test_routed_experts_match_the_dense_mlp_up_to_their_exposure():
     """The exposure ratio e_h / e_g is the routing's k / N (exact: a rational times a monomial, from the graph's
     routed dims); the member count is a difference, not a criterion."""
