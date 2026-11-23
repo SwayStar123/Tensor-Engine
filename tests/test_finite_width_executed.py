@@ -61,6 +61,10 @@ def _meetings(steps, name):
     return float(np.median([SignAction(by[name].kernels).meeting for by in steps[max(steps)].values()])), first, last
 
 
+def _flat(step):
+    return 1.0
+
+
 def test_normed_input_class_leaves_out_the_head():
     graph = _release("llama dense").traced.graph
     heads = {t.name for t in graph.loss_inputs}
@@ -97,10 +101,9 @@ def test_drift_vanishes_past_the_meeting():
     assert all(SignAction(by[name].kernels).side(by[name].n) == AFTER
                for by in steps[PAST[0]].values() for name in names)
     assert not _off(steps, names)
-    flat = lambda s: 1.0  # noqa: E731
     steep = {}
     for name in names:
-        (late, late_se), (early, early_se) = _gap(steps, name, flat), _gap(across, name, flat)
+        (late, late_se), (early, early_se) = _gap(steps, name, _flat), _gap(across, name, _flat)
         if late - early <= REJECT_SE * math.hypot(late_se, early_se):
             steep[name] = (late, early)
     assert not steep, f"no less drift past the meeting: {steep}"
