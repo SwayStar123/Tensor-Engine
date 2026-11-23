@@ -5197,7 +5197,7 @@ class _Builder:
         if n1.op == "call_method" and t == "movedim" or t is torch.movedim:
             return self.movedim(n1, args)
         if t is torch.cat:
-            return self.concat(n1, args[0])
+            return self.concat(n1, node_argument(n1, "tensors", 0))
         if t in ("repeat_interleave", torch.repeat_interleave):
             return self.repeat(n1, args[0])
         if t in (operator.add, torch.add, operator.iadd) or t == "add":
@@ -7080,7 +7080,7 @@ class _Builder:
         values["stride"] = values["stride"] or values["kernel_size"]
         return {"kind": "avg", **values}
 
-    def concat(self, n, nodes) -> Value:
+    def concat(self, n, nodes) -> Value | tuple:
         """Lower `torch.cat` over a feature or recorded physical axis. An operand empty in every build (e.g. an
         empty key/value cache) contributes nothing."""
         nodes = [node for node in nodes if not (isinstance(node, fx.Node) and all(
@@ -7640,8 +7640,9 @@ class _Builder:
 
     def concat_pieces(self, n, dim: int) -> dict[str, fx.Node] | None:
         """{reader: operand} when every reader of the feature concat ``n`` is a piece of it that is exactly one operand
-        in every build (`_piece_range`; a feature extent is fixed by the build, not by the input), none written in
-        place; a 1-D empty operand, which torch skips, adds nothing. None: lower the concat."""
+        in every build (`_piece_range`; a feature extent is fixed by the build, not by the input), of the concat's
+        dtype, with no operand, piece or the concat written in place; a 1-D empty operand, which torch skips, adds
+        nothing. None: lower the concat."""
         readers, splits = [], []
         for user in n.users:
             if op_key(user) in ("split", "chunk", "tensor_split") and all(op_key(g) == "getitem" for g in user.users):
@@ -7651,9 +7652,9 @@ class _Builder:
                 readers.append(user)
             else:
                 return None
-        if any(m in self.writes for m in (n, *splits, *readers)):
-            return None
         operands, found = node_argument(n, "tensors", 0), {}
+        if any(m in self.writes for m in (n, *splits, *readers, *operands)):
+            return None
         for reader in readers:
             picks = set()
             for build, record in zip(self.by_name, self.records):
@@ -7661,12 +7662,15 @@ class _Builder:
                 if piece is None:
                     return None
                 cat, start, stop = piece
+                if start == stop:
+                    return None
                 offset, pick = 0, None
                 for j, x in enumerate(node_argument(cat, "tensors", 0)):
                     value = record[x.name] if isinstance(x, fx.Node) else None
                     if isinstance(value, torch.Tensor) and value.shape == (0,):
                         continue                # torch.cat skips a 1-D empty operand
-                    if not isinstance(value, torch.Tensor) or value.ndim != record[cat.name].ndim:
+                    if not isinstance(value, torch.Tensor) or value.ndim != record[cat.name].ndim \
+                            or value.dtype != record[cat.name].dtype:      # torch.cat would promote it
                         return None
                     if (offset, offset + value.shape[dim]) == (start, stop):
                         pick = j

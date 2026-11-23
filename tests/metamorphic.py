@@ -645,7 +645,9 @@ def _canonical(rule, optimizer, r) -> dict:
 
 
 def _split(gauge, rule) -> Mono | None:
-    """The multiplier ``gauge`` gives a parameter of ``rule``'s scale (its init std in multiplier-free coordinates)."""
+    """The multiplier ``gauge`` gives a parameter of ``rule``'s scale (its init std in multiplier-free coordinates).
+    It catches a multiplier off a scale-independent gauge's (multiplier-free); the unit gauge's follows the scale, which
+    the multiplier-free coordinates check."""
     if not isinstance(rule.multiplier, Mono):
         return None
     scale = rule.init_std + rule.multiplier if isinstance(rule.init_std, Mono) else None

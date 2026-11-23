@@ -2075,6 +2075,19 @@ class _Pieces(nn.Module):
             u, v = torch.cat([u, v], -1).split(self.width, -1)
         elif self.form == "slice":
             u, v = torch.cat([u, v], -1)[..., :self.width], torch.cat([u, v], dim=2)[:, :, self.width:]
+        elif self.form == "chunk":
+            u, v = torch.cat([u, v], -1).chunk(2, -1)
+        elif self.form == "tensor_split":
+            u, v = torch.tensor_split(torch.cat([u, v], -1), 2, dim=-1)
+        elif self.form == "keywords":
+            pieces = torch.cat(tensors=[u, v], dim=-1).split(self.width, dim=-1)
+            u, v = pieces[0], pieces[-1]
+        elif self.form == "operand_written":      # the concat copied u before u is written
+            joined = torch.cat([u, v], -1)
+            u.mul_(2)
+            u = u + joined[..., :self.width]
+        elif self.form == "promoted":             # torch.cat promotes u to v's float64
+            u, v = (p.float() for p in torch.cat([u, v.double()], -1).split(self.width, -1))
         elif self.form == "empty":
             u, v = torch.cat([u, torch.zeros(0), v], -1).split(self.width, -1)
         elif self.form == "straddling":
@@ -2094,7 +2107,7 @@ def _concats(form):
     return any(op.kind == "concat" for op in trace(lambda w: _Pieces(w, form), TOKENS, (8, 16), {"x": "BTF"}).graph.ops)
 
 
-@pytest.mark.parametrize("form", ["split", "slice", "empty"])
+@pytest.mark.parametrize("form", ["split", "slice", "chunk", "tensor_split", "keywords", "empty"])
 def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
     assert not _concats(form)
     rules = [parameterize(derive_for(trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph, ADAM),
@@ -2105,10 +2118,13 @@ def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
 
 @pytest.mark.parametrize("form, refusal", [("straddling", None), ("positions", None),
                                            ("base_width_cut", "the slice keeps a different part of its axis"),
-                                           ("in_place", "writes in place while another node reads it")])
+                                           ("in_place", "writes in place while another node reads it"),
+                                           ("operand_written", "writes in place while another node reads it"),
+                                           ("promoted", "unsupported op double")])
 def test_a_concat_piece_is_kept_unless_it_is_one_operand_in_every_build(form, refusal):
     """A piece straddling the operands and a cut of positions (fixed by the example, not the build) keep their concat;
-    a piece matching an operand at the base width only, and one written in place, are refused, not rewritten."""
+    a piece matching an operand at the base width only, a piece or an operand written in place, and a promoting concat
+    are refused, not rewritten."""
     if refusal is None:
         assert _concats(form)
     else:
@@ -2161,7 +2177,7 @@ def test_a_narrow_with_a_traced_bound_is_a_slice_from_a_literal_start(start, len
 
 
 @pytest.mark.parametrize("axis, layout", [(1, ("batch", ("add", 4, 3), "f")), (-2, ("batch", ("add", 4, 3), "f")),
-                                          (2, None), (3, None)])
+                                          (2, None), (3, None), (-4, None)])
 def test_a_position_concat_layout_reads_its_physical_axis(axis, layout):
     """The parts' extents add along the executed axis, negative as torch.cat takes it; the feature axis or one beyond
     the layout has none."""

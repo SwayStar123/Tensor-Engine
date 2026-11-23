@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 import torch
 import torch.nn.functional as F
+from torch import nn
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama as ReleaseLlama
@@ -82,22 +83,17 @@ APPLIES = {
 KNOWN_FILE = Path(__file__).with_name("metamorphic_known.json")
 
 
-def _known(text: str) -> dict:
-    """(case, rewrite) -> its outcome while a finding is open (findings_log.md 2026-11-23 "Metamorphic rewrites"): the
-    refusal's message ("{number}" any number), or each mismatch as [param, source, gauge, field, original, rewritten]."""
-    return {tuple(key.split("|")): entry for key, entry in json.loads(text).items()}
+def _lists(text: str) -> tuple[dict, dict | None]:
+    """The file's lists by (case, rewrite). ``known``: the outcome while a finding is open (findings_log.md 2026-11-23
+    "Metamorphic rewrites"), the refusal's message ("{number}" any number) or each mismatch as [param, source, gauge,
+    field, original, rewritten]. ``gauged`` (None in a version before it was listed): the coarse parameters whose fine
+    images' rules differ and the fine parameters an exact rescaling moves, with their shifts (`Comparison`)."""
+    data = json.loads(text)
+    by_pair = lambda table: {tuple(key.split("|")): entry for key, entry in table.items()}  # noqa: E731
+    return (by_pair(data["known"]), by_pair(data["gauged"])) if "known" in data else (by_pair(data), None)
 
 
-KNOWN = _known(KNOWN_FILE.read_text())
-
-# (case, rewrite) -> the coarse parameters whose fine images' rules differ, and the fine parameters an exact
-# rescaling moves with their shifts (`Comparison.tied`, `.moved`); none elsewhere
-QUARTER = Mono.of(width=Fraction(1, 4))
-GAUGED = {("gpt_heads", "split_blocked3"): (("h.0.c_attn.bias", "h.0.c_attn.weight"), (     # v against c_proj
-              ("h.0.c_attn.parts.2.bias", QUARTER), ("h.0.c_attn.parts.2.weight", QUARTER),
-              ("h.0.c_proj.weight", -QUARTER))),
-          # k's bias slice: no gradient reaches it
-          **{(case, "split_blocked3"): (("h.0.c_attn.bias",), ()) for case in ("gpt", "gpt_tied")}}
+KNOWN, GAUGED = _lists(KNOWN_FILE.read_text())
 
 FAST = [(case, name) for case in ("mlp", "norm_mlp") for name in APPLIES[case]]
 SLOW = [(case, name) for case, names in APPLIES.items() for name in names if (case, name) not in FAST]
@@ -123,7 +119,8 @@ def _check(case: str, name: str, references: dict) -> None:
         return
     assert result is not None, f"{name} no longer changes {case}"
     assert "refused" not in expected, f"{case}, {name} no longer refused"
-    assert (result.tied, result.moved) == GAUGED.get((case, name), ((), ()))
+    assert {"tied": list(result.tied), "moved": [[p, str(m)] for p, m in result.moved]} == GAUGED.get(
+        (case, name), {"tied": [], "moved": []})
     found = sorted([m.param, m.source, m.gauge, m.field, m.original, m.rewritten] for m in result.mismatches)
     assert found == expected.get("mismatches", []), found
 
@@ -152,21 +149,22 @@ def test_the_tables_name_rewrites_and_cases():
     assert set(KNOWN) | set(GAUGED) <= {(case, name) for case, names in APPLIES.items() for name in names}
 
 
-def test_known_only_shrinks():
-    """Against the merge base with origin/master, a listed pair may disappear or lose mismatches, never appear or
-    change (the base has no list before the suite lands)."""
-    base = subprocess.run(["git", "merge-base", "HEAD", "origin/master"], capture_output=True, text=True, check=True,
-                          cwd=KNOWN_FILE.parent).stdout.strip()
+def test_the_lists_only_shrink():
+    """Along the file's history, oldest first, and into the working tree, a listed pair may disappear or lose
+    mismatches, never appear or otherwise change; so may a gauged pair (a waiver), once listed."""
     path = KNOWN_FILE.relative_to(KNOWN_FILE.parents[1]).as_posix()
-    shown = subprocess.run(["git", "show", f"{base}:{path}"], capture_output=True, text=True, cwd=KNOWN_FILE.parent)
-    old = _known(shown.stdout) if shown.returncode == 0 else None
-    if old is None:
-        assert "does not exist" in shown.stderr or "exists on disk, but not in" in shown.stderr, shown.stderr
-        return
-    for key, entry in KNOWN.items():
-        assert key in old, f"{key} is not listed at {base}"
-        assert entry.get("refused") == old[key].get("refused"), key
-        assert all(m in old[key].get("mismatches", []) for m in entry.get("mismatches", [])), key
+    git = lambda *args: subprocess.run(["git", *args], capture_output=True, text=True, check=True,  # noqa: E731
+                                       cwd=KNOWN_FILE.parents[1]).stdout
+    versions = [_lists(git("show", f"{sha}:{path}")) for sha in reversed(git("log", "--format=%H", "--", path).split())]
+    versions.append((KNOWN, GAUGED))
+    assert len(versions) > 1
+    for (old_known, old_gauged), (known, gauged) in zip(versions, versions[1:]):
+        for key, entry in known.items():
+            assert key in old_known, f"{key} newly listed"
+            assert entry.get("refused") == old_known[key].get("refused"), key
+            assert all(m in old_known[key].get("mismatches", []) for m in entry.get("mismatches", [])), key
+        if old_gauged is not None:
+            assert all(old_gauged.get(key) == entry for key, entry in gauged.items()), "a gauged pair newly listed"
 
 
 HALF = Mono.of(width=Fraction(1, 2))
@@ -191,60 +189,134 @@ def _perturbed(side: int, param: str, gauge: str, change):
     # the query bias reported unstepped, though an executed gradient reaches it
     (1, "h.0.c_attn.parts.0.bias", "mup", lambda r: {"lr": None, "status": Status.UNSTEPPED},
      ("h.0.c_attn.parts.0.bias", "mup", "status")),
+    # a wrong lr on a slice of the tied bias that a gradient reaches
+    (1, "h.0.c_attn.parts.0.bias", "unit", lambda r: {"lr": r.lr + HALF}, ("h.0.c_attn.parts.0.bias", "unit", "lr")),
+    # the multiplier alone: off the multiplier-free gauge's split; under the unit gauge, off its scale
+    (1, "h.0.c_fc.weight", "mup", lambda r: {"multiplier": r.multiplier + HALF}, ("h.0.c_fc.weight", "mup", "split")),
+    (1, "h.0.c_fc.weight", "unit", lambda r: {"multiplier": r.multiplier + HALF},
+     ("h.0.c_fc.weight", "unit", "init_std")),
 ])
 def test_a_perturbed_rule_mismatches(side, param, gauge, change, found, references):
     """Negative controls on an accepted rewrite (`GAUGED`): no rule under test waives its own check."""
     case = "gpt_heads"
     if case not in references:
         references[case] = rules_of(CASES[case], CASES[case].build)
+    clean = compare(CASES[case], "split_blocked3", references[case])
     result = compare(CASES[case], "split_blocked3", references[case], _perturbed(side, param, gauge, change))
+    assert found not in {(m.param, m.gauge, m.field) for m in clean.mismatches}
     assert found in {(m.param, m.gauge, m.field) for m in result.mismatches}, result.mismatches
 
 
+RATIO = 2.0     # the width (and depth) ratio a scale exponent is executed at
+factor = lambda m: m.value({axis: RATIO for axis in m.axes})  # noqa: E731
+
+
+def _executed(case: Case, model: nn.Module):
+    """``model`` in float64, its loss on the example and fixed targets, and each parameter's gradient RMS there (the
+    eps scale at which eps matters)."""
+    model = model.double()
+    tokens = case.example(model)[0]
+    targets = torch.randint(0, 64, tokens.shape)
+
+    def loss(m):
+        return F.cross_entropy(m(tokens).flatten(0, 1), targets.flatten())
+
+    probe = copy.deepcopy(model)
+    loss(probe).backward()
+    return model, loss, {name: float(p.grad.square().mean().sqrt()) or 1e-8 for name, p in probe.named_parameters()}
+
+
+def _adamw_step(model: nn.Module, loss, settings: dict) -> None:
+    """One AdamW step of each parameter at its (lr, eps, weight decay)."""
+    optimizer = torch.optim.AdamW([{"params": [p], "lr": lr, "eps": eps, "weight_decay": decay}
+                                   for p, (lr, eps, decay) in settings.items()])
+    loss(model).backward()
+    optimizer.step()
+
+
 def test_an_accepted_move_is_an_executed_symmetry(references):
-    """`GAUGED`'s move of gpt_heads, executed: rescaling each moved parameter by its shift (at width ratio 2) keeps
-    the loss, and one AdamW step at the rule's lr, eps and weight decay moved by `rescaling.moved_rule` (the contract
-    `compare` reads) keeps the rescaled parameters the rescaled ones and the loss the same."""
+    """`GAUGED`'s move of gpt_heads, executed: rescaling each moved parameter by its shift keeps the loss, and one
+    AdamW step at the rule's lr, eps and weight decay moved by `rescaling.moved_rule` (the contract `compare` reads)
+    keeps the rescaled parameters the rescaled ones and the loss the same."""
     case = CASES["gpt_heads"]
     rewrite = copy.copy(REWRITES["split_blocked3"])
     rewrite.only = _in_every_build(case, rewrite)
     built = _rewritten_build(case, rewrite)
     traced, derivation, rules = rules_of(case, built)
-    moved = dict(GAUGED[("gpt_heads", "split_blocked3")][1])
-    factor = lambda m: m.value({axis: 2.0 for axis in m.axes})  # noqa: E731
+    if "gpt_heads" not in references:
+        references["gpt_heads"] = rules_of(case, case.build)
+    moved = dict(compare(case, "split_blocked3", references["gpt_heads"]).moved)
+    assert [[p, str(m)] for p, m in moved.items()] == GAUGED[("gpt_heads", "split_blocked3")]["moved"]
     torch.manual_seed(0)
-    model = built(width=32, depth=1).double()
-    tokens = case.example(model)[0]
-    targets = torch.randint(0, 64, tokens.shape)
+    model, loss, scale = _executed(case, built(width=32, depth=1))
     scaled = copy.deepcopy(model)
-    torch_names = {traced.engine_name(name): name for name, _ in model.named_parameters()}
+    shift = {name: moved.get(traced.engine_name(name), Mono.of()) for name, _ in model.named_parameters()}
     with torch.no_grad():
-        for name, shift in moved.items():
-            scaled.get_parameter(torch_names[name]).mul_(factor(shift))
-
-    def loss(m):
-        return F.cross_entropy(m(tokens).flatten(0, 1), targets.flatten())
-
+        for name, p in scaled.named_parameters():
+            p.mul_(factor(shift[name]))
     torch.testing.assert_close(loss(scaled), loss(model), rtol=1e-12, atol=0)
 
-    def step(m, move: bool):
-        groups = []
-        for name, p in m.named_parameters():
-            engine = traced.engine_name(name)
-            lr, eps, decay = 1e-3, 1e-8, 0.1
-            if move and engine in moved:
-                rule = rules["mup"][engine]
-                law = moved_rule(rule, moved[engine], ADAM, derivation.params[engine])
-                lr, eps = lr * factor(law["lr"] - rule.lr), eps * factor(law["eps"] - rule.eps)
-                decay *= factor(law["weight_decay"] - rule.weight_decay)
-            groups.append({"params": [p], "lr": lr, "eps": eps, "weight_decay": decay})
-        optimizer = torch.optim.AdamW(groups)
-        loss(m).backward()
-        optimizer.step()
+    def moved_settings(name):
+        rule = rules["mup"][traced.engine_name(name)]
+        if rule.lr is None:
+            return 0.0, 1e-8, 0.0
+        law = moved_rule(rule, shift[name], ADAM, derivation.params[traced.engine_name(name)])
+        return (1e-3 * factor(law["lr"] - rule.lr), scale[name] * factor(law["eps"] - rule.eps),
+                0.1 * factor(law["weight_decay"] - rule.weight_decay))
 
-    step(model, False)
-    step(scaled, True)
+    _adamw_step(model, loss, {p: (1e-3, scale[name], 0.1) if rules["mup"][traced.engine_name(name)].lr is not None
+                              else (0.0, 1e-8, 0.0) for name, p in model.named_parameters()})
+    _adamw_step(scaled, loss, {p: moved_settings(name) for name, p in scaled.named_parameters()})
     for name, p in model.named_parameters():
-        f = factor(moved.get(traced.engine_name(name), Mono.of()))
-        torch.testing.assert_close(scaled.get_parameter(name), f * p, rtol=1e-9, atol=0)
+        torch.testing.assert_close(scaled.get_parameter(name), factor(shift[name]) * p, rtol=1e-9, atol=0)
     torch.testing.assert_close(loss(scaled), loss(model), rtol=1e-9, atol=0)
+
+
+class _Multiplied(nn.Module):
+    """A stored tensor read times a fixed multiplier."""
+
+    def __init__(self, multiplier: float):
+        super().__init__()
+        self.multiplier = multiplier
+
+    def forward(self, stored):
+        return self.multiplier * stored
+
+    def right_inverse(self, value):
+        return value / self.multiplier
+
+
+def test_the_unit_gauge_executes_as_the_multiplier_free_rules(references):
+    """gpt_heads' unit-gauge rules executed as written (each weight W = multiplier * w, AdamW stepping w at the unit
+    lr, eps and weight decay) take the same step as its multiplier-free rules: the change of coordinates `compare`
+    reads both in (`_canonical`), executed."""
+    case = CASES["gpt_heads"]
+    if "gpt_heads" not in references:
+        references["gpt_heads"] = rules_of(case, case.build)
+    traced, _, rules = references["gpt_heads"]
+    torch.manual_seed(0)
+    model, loss, scale = _executed(case, case.build(width=32, depth=1))
+    unit = copy.deepcopy(model)
+    stored = {}
+    for name, _ in list(model.named_parameters()):
+        rule = rules["unit"][traced.engine_name(name)]
+        assert rules["mup"][traced.engine_name(name)].multiplier == Mono.of()
+        owner, _, leaf = name.rpartition(".")
+        module = unit.get_submodule(owner)
+        torch.nn.utils.parametrize.register_parametrization(module, leaf, _Multiplied(factor(rule.multiplier)))
+        stored[name] = module.parametrizations[leaf].original
+    torch.testing.assert_close(loss(unit), loss(model), rtol=1e-12, atol=0)
+
+    def settings(name, gauge):
+        rule, plain = rules[gauge][traced.engine_name(name)], rules["mup"][traced.engine_name(name)]
+        if rule.lr is None:
+            return 0.0, 1e-8, 0.0
+        return (1e-3 * factor(rule.lr - plain.lr), scale[name] * factor(rule.eps - plain.eps),
+                0.1 * factor(rule.weight_decay - plain.weight_decay))
+
+    _adamw_step(model, loss, {p: settings(name, "mup") for name, p in model.named_parameters()})
+    _adamw_step(unit, loss, {stored[name]: settings(name, "unit") for name in stored})
+    for name, p in model.named_parameters():
+        torch.testing.assert_close(unit.get_parameter(name.rpartition(".")[0] + ".parametrizations."
+                                                      + name.rpartition(".")[2] + ".original")
+                                   * factor(rules["unit"][traced.engine_name(name)].multiplier), p, rtol=1e-9, atol=0)
