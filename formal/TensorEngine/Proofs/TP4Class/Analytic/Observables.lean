@@ -60,7 +60,7 @@ def initialHistory (z : Samples k d) (n : ℕ) (ξ : Input d) : ℝ := initialLo
 /-- Absolute initial logits summed over a finite input panel. -/
 def panelSize (X : Finset (Input d)) : Statistic k d := fun n z => ∑ ξ ∈ X, |initialLogit N ξ n z|
 
-/-- The constant is a nondecreasing function of the same-width initial logits on a finite panel 𝒳, i.e. it
+/-- The constant is a nondecreasing function of the width-n initial logits on a finite panel 𝒳, i.e. it
 depends locally boundedly on f₀(𝒳) [MP:20–22, 38–46, 384–409]. -/
 def StarUpper (s : Statistic k d) : Prop :=
   ∃ (X : Finset (Input d)) (B : ℝ → ℝ), Monotone B ∧ ∀ᵐ z ∂widthLaw k d,

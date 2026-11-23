@@ -510,7 +510,7 @@ TP4_MOVES_OF_ZERO_PREFIX = Claim(
     used_by=_NO_RULE,
     statement=(_PAPER + ", a zero minimum rate through a layer gives a routine with a positive lower "
                "bound for its displacement or feature Gram change, for pre- and post-activations. "
-               "The witness satisfies both the same-width and uniform lower bounds [MP:89–128, 1086–1104]."),
+               "The witness satisfies both the starred (panel-envelope) and the width-uniform lower bounds [MP:89–128, 1086–1104]."),
     terms=(),
     lean_identity="""
 ∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
@@ -570,7 +570,7 @@ TP4_DYNAMICAL_DICHOTOMY = Claim(
 TP4_CLASSIFICATION = Claim(
     name="tp4_classification",
     used_by=_NO_RULE,
-    statement=(_PAPER + ", on the full nontrivial pseudostable region a layer has a uniformly positive "
+    statement=(_PAPER + ", on the full nontrivial pseudostable region a layer has a width-uniform positive "
                "movement witness exactly when its prefix rate is zero, for both pre- and post-activations "
                "and for displacement and Gram changes. On the strict readout face, positive prefix rate "
                "also gives almost-sure fixing. Kernel dynamics hold iff r > 0. At r = 0 the initial logits "

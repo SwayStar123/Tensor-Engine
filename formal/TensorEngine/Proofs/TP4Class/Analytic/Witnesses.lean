@@ -2321,7 +2321,7 @@ theorem lower_of_diagonal (N : Network k d) (hi : InitialStable N) {l kind t}
       _ ≤ Soundness.rms (x - y) * D :=
         mul_le_mul_of_nonneg_left (by dsimp only [D]; linarith only [hy, hsmall]) (Soundness.rms_nonneg _)
 
-/-- The same constant witness controls both width-uniform and same-width observations. -/
+/-- The same constant witness satisfies both the starred and the width-uniform lower bounds. -/
 theorem moves_of_diagonal (N : Network k d) (hi : InitialStable N) {l kind t} (ht : 0 < t)
     (hw : DiagonalWitness N l kind t) (o : Observable) :
     UniformMoves N kind o l ∧ Moves N kind o l := by

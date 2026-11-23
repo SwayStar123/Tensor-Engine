@@ -266,7 +266,7 @@ private theorem step_scale (p p' : AbcParam (k + 1)) (φ : ℝ → ℝ) (u : Rou
   · simp only [Weights.step, hl, deriv_id, Weights.x, hh, hlast]
     ring
 
-/-- With a linear first loss, `p` and `lifted p` share every matrix after one step on the same draw. -/
+/-- With a linear first loss, `p` and `lifted p` share every input and hidden matrix after one step on the same draw (the readouts differ by a factor n at init, with equal increments). -/
 private theorem lifted_matrices (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (u : Routine d) (hl : u.loss 0 = id)
     {n : ℕ} (hn : 0 < n) (z : Draw k d n) :
     (initWeights p z).input = (initWeights (lifted p) z).input ∧
