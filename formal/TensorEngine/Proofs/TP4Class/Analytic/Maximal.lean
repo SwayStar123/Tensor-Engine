@@ -1,4 +1,6 @@
+import Batteries.Tactic.OpenPrivate
 import TensorEngine.Proofs.TP4Class.Analytic.Stability
+import TensorEngine.Proofs.TP4Class.Analytic.Witnesses
 import TensorEngine.Soundness.Vec
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 
@@ -259,11 +261,458 @@ theorem action_upper (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudo
           Finset.sum_le_sum (fun j hj => (le_abs_self _).trans (hnBound j hj))
         _ ≤ _ := by linarith
 
+open private featureCov_diag_pos from TensorEngine.Proofs.TP4Class.Analytic.Stability
+open private probe_readout_updates gaussianPair_diag_pos from TensorEngine.Proofs.TP4Class.Analytic.Witnesses
+
+/-- Half the absolute limiting value works simultaneously for almost every width history. -/
+private theorem lower_of_limit {s : Statistic k d} {c : ℝ} (hc : c ≠ 0) (h : AtLimit s c) :
+    Lower s := by
+  have hp := abs_pos.mpr hc
+  refine ⟨|c| / 2, half_pos hp, ?_⟩
+  filter_upwards [h] with z hz
+  have hAbs := continuous_abs.continuousAt.tendsto.comp hz
+  simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using
+    hAbs.eventually_const_le (half_lt_self hp)
+
+/-- The diagonal of a two-time probe overlap at zero step size is the initialization energy. -/
+private theorem probe_feature_overlap (N : Network k d) (hφ : Smooth N.act)
+    (hp : N.param.Pseudostable) (ξ : Input d) (l : Layer k) (j t : ℕ) (hj : j ≤ t) (ht : t ≤ 2) :
+    ∃ G : ℝ → ℝ, (∀ a, AtLimit (fun _ z => Training.gram
+      ((state N (probe ξ a) j z).x N.act ξ l) ((state N (probe ξ a) t z).x N.act ξ l)) (G a)) ∧
+      ContinuousAt G 0 ∧ G 0 = featureCov N.act (l.val + 1) ξ ξ := by
+  -- Compile the constant loss slope and the step size as separate scalar inputs [MP:510–597].
+  -- By master_initial_ae, rates aₙ → a give the same limit as the constant input a.
+  -- A diagonal choice of widths (convergence in probability suffices) gives continuity at zero.
+  -- At zero both rows are initial features. Gaussian forward conditioning gives their covariance.
+  sorry
+
+/-- The fixed first-layer input contributes its ordinary normalized squared length. -/
+private theorem probe_input_overlap (N : Network k d) (hφ : Smooth N.act)
+    (hp : N.param.Pseudostable) (ξ : Input d) (l : Layer k) (j t : ℕ) (hj : j ≤ t) (ht : t ≤ 2) :
+    ∃ G : ℝ → ℝ, (∀ a, AtLimit (fun _ z => actionInputGram (state N (probe ξ a) j z)
+      (state N (probe ξ a) t z) N.act ξ ξ l) (G a)) ∧
+      ContinuousAt G 0 ∧ G 0 = featureCov N.act l.val ξ ξ := by
+  cases l using Fin.cases with
+  | zero =>
+    refine ⟨fun _ => (1 / Real.sqrt d) ^ 2 * ∑ i, ξ i * ξ i, fun _ =>
+      Filter.Eventually.of_forall (fun _ => tendsto_const_nhds), continuousAt_const, ?_⟩
+    change (1 / Real.sqrt d) ^ 2 * _ = _ / (d : ℝ)
+    rw [div_pow, one_pow, Real.sq_sqrt (Nat.cast_nonneg d), one_div, div_eq_inv_mul]
+  | succ l =>
+    exact probe_feature_overlap N hφ hp ξ l.castSucc j t hj ht
+
+/-- The probe adjoint is measured in units of the larger of the two readout scales. -/
+private def probeBack (N : Network k d) (ξ : Input d) (a : ℝ) (j : ℕ) (l : Layer k) : Rows k d :=
+  fun n z i => (state N (probe ξ a) j z).back N.act ξ l i /
+    widthScale n (min (N.param.initCost (Fin.last _)) (N.param.stepCost (Fin.last _)))
+
+/-- Conditional Gaussian projection leaves an independent variance term at each transposed matrix. -/
+private theorem probe_backward_grams (N : Network k d) (hφ : Smooth N.act)
+    (hp : N.param.Pseudostable) (ξ : Input d) (hQ : ∀ j, 0 < featureCov N.act j ξ ξ) :
+    let immediate := N.param.initCost (Fin.last _) ≤ N.param.stepCost (Fin.last _)
+    let seed := if immediate then deriv N.act else fun x => N.act x * deriv N.act x
+    ∃ V : Layer k → ℝ, V (Fin.last k) = gaussianPair (featureCov N.act k) seed ξ ξ ∧
+      (∀ j : Fin k, gaussianPair (featureCov N.act j.val) (deriv N.act) ξ ξ * V j.succ ≤ V j.castSucc) ∧
+      ∀ l a,
+        let G (j : ℕ) : Statistic k d := fun n z =>
+          let v := probeBack N ξ a j l n z
+          Training.gram v v
+        AtLimit (G 0) (if immediate then V l else 0) ∧
+          (¬ immediate → AtLimit (G 1) (a ^ 2 * V l)) := by
+  -- The fixed-slope program gives deterministic almost-sure Gram limits by master_initial_ae.
+  -- Freezing the width powers kills the initial seed on the lag chart.
+  -- The next normalized seed is -a times the frozen feature. Condition each initial matrix on
+  -- its forward product, then expose its independent residual in reverse order (res-lagres §2).
+  -- Its transpose contributes slope energy times the next variance, plus a squared conditional
+  -- mean. The removed one-dimensional projection has vanishing empirical RMS since Qⱼ > 0.
+  sorry
+
+/-- A nonzero continuous derivative is nonzero somewhere off the zero set of its primitive. -/
+private theorem overlap_seed_ne_zero {φ : ℝ → ℝ} (hd : Continuous (deriv φ))
+    (hne : ∃ x, deriv φ x ≠ 0) : ∃ x, φ x * deriv φ x ≠ 0 := by
+  obtain ⟨x, hx⟩ := hne
+  by_contra h
+  have hz (y : ℝ) : φ y * deriv φ y = 0 := by
+    by_contra hy
+    exact h ⟨y, hy⟩
+  have heq : φ =ᶠ[𝓝 x] (fun _ => (0 : ℝ)) :=
+    (hd.continuousAt.eventually_ne hx).mono fun y hy => (mul_eq_zero.mp (hz y)).resolve_right hy
+  exact hx (heq.deriv_eq.trans (by simp))
+
+/-- Both backward seeds have strictly positive energy all the way down to the selected block. -/
+private theorem probe_adjoint_rms (p : AbcParam (k + 1)) (d : ℕ) (hp : p.Pseudostable)
+    (ξ : Input d) (hx : ξ ≠ 0) (l : Layer k) :
+    ∀ᶠ φ in paperActivations, ∃ B : ℝ, 0 < B ∧ ∀ a : ℝ,
+      let N := model p d φ
+      let R (j : ℕ) : Statistic k d := fun n z => Soundness.rms (probeBack N ξ a j l n z)
+      AtLimit (R 0) (if p.initCost (Fin.last _) ≤ p.stepCost (Fin.last _) then B else 0) ∧
+        (p.stepCost (Fin.last _) < p.initCost (Fin.last _) → AtLimit (R 1) (|a| * B)) := by
+  filter_upwards [smooth_paper, activation_witnesses] with φ hφ hne
+  let N := model p d φ
+  have hQ := featureCov_diag_pos hφ hne.1 ξ hx
+  obtain ⟨_, _, hact⟩ := hφ.2 φ (by simp)
+  obtain ⟨_, _, hder⟩ := hφ.2 (deriv φ) (by simp)
+  have hD (j : ℕ) : 0 < gaussianPair (featureCov φ j) (deriv φ) ξ ξ :=
+    gaussianPair_diag_pos hder (hQ j) hne.2
+  obtain ⟨V, hlast, hstep, hgram⟩ := probe_backward_grams N hφ hp ξ hQ
+  have hV (i : Layer k) : 0 < V i := by
+    induction i using Fin.reverseInduction with
+    | last =>
+      rw [hlast]
+      split
+      · exact hD k
+      · have hd : Continuous (deriv φ) :=
+          hder.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)
+        exact gaussianPair_diag_pos (g := fun x => φ x * deriv φ x)
+          (Programs.PseudoLipschitz.mul' hact hder) (hQ k) (overlap_seed_ne_zero hd hne.2)
+    | cast j ih => exact (mul_pos (hD j.val) ih).trans_le (hstep j)
+  refine ⟨Real.sqrt (V l), Real.sqrt_pos.mpr (hV l), ?_⟩
+  intro a
+  have rmsLimit (j : ℕ) {c : ℝ}
+      (h : AtLimit (fun n z => let v := probeBack N ξ a j l n z; Training.gram v v) c) :
+      AtLimit (fun n z => Soundness.rms (probeBack N ξ a j l n z)) (Real.sqrt c) := by
+    filter_upwards [h] with z hz
+    exact (Real.continuous_sqrt.continuousAt.tendsto.comp hz).congr fun n => (rms_eq_sqrt_gram _).symm
+  obtain ⟨h₀, h₁⟩ := hgram l a
+  constructor
+  · have h := rmsLimit 0 h₀
+    by_cases hi : p.initCost (Fin.last _) ≤ p.stepCost (Fin.last _)
+    · simpa only [N, model, if_pos hi] using h
+    · simpa only [N, model, if_neg hi, Real.sqrt_zero] using h
+  · intro hlag
+    have h := rmsLimit 1 (h₁ (not_le_of_gt hlag))
+    simpa only [Real.sqrt_mul (sq_nonneg a), Real.sqrt_sq_eq_abs] using h
+
+/-- A probe summand has an RMS limit determined by its scalar overlap and its own adjoint. -/
+private theorem probe_term_rms (N : Network k d) (ξ : Input d) (a : ℝ) (l : Layer k)
+    (j t : ℕ) {G B : ℝ}
+    (hG : AtLimit (fun _ z => actionInputGram (state N (probe ξ a) j z)
+      (state N (probe ξ a) t z) N.act ξ ξ l) G)
+    (hB : AtLimit (fun n z => Soundness.rms (probeBack N ξ a j l n z)) B) :
+    AtLimit (fun n z => Soundness.rms (hiddenActionTerm N (probe ξ a) t ξ l j n z)) (|-a * G| * B) := by
+  filter_upwards [hG, hB] with z hzG hzB
+  have h := (continuous_abs.continuousAt.tendsto.comp (hzG.const_mul (-a))).mul hzB
+  simpa only [hiddenActionTerm, probeBack, probe, deriv_id, mul_one, Soundness.rms_smul,
+    Function.comp_apply] using h
+
+/-- A vanishing first update cannot cancel a nonzero second update in RMS. -/
+private theorem rms_add_limit_zero_left (v w : Rows k d) {B : ℝ}
+    (hv : AtLimit (fun n z => Soundness.rms (v n z)) 0)
+    (hw : AtLimit (fun n z => Soundness.rms (w n z)) B) :
+    AtLimit (fun n z => Soundness.rms (fun i => v n z i + w n z i)) B := by
+  filter_upwards [hv, hw] with z hzv hzw
+  apply tendsto_of_tendsto_of_tendsto_of_le_of_le
+    (by simpa only [sub_zero] using hzw.sub hzv) (by simpa only [zero_add] using hzv.add hzw)
+  · intro n
+    let x := v n (z n)
+    let y := w n (z n)
+    have h := Soundness.rms_add_le (fun i => (-1 : ℝ) * x i) (fun i => x i + y i)
+    have he : (fun i => (-1 : ℝ) * x i + (x i + y i)) = y := funext fun i => by ring
+    rw [he, Soundness.rms_smul, abs_neg, abs_one, one_mul] at h
+    exact sub_le_iff_le_add.mpr (by simpa only [add_comm] using h)
+  · intro n
+    exact Soundness.rms_add_le _ _
+
+/-- A positive continuous diagonal stays positive at some strictly positive probe rate. -/
+private theorem positive_probe_rate {G : ℝ → ℝ} (hG : ContinuousAt G 0) (h₀ : 0 < G 0) :
+    ∃ a : ℝ, 0 < a ∧ 0 < G a := by
+  have hright : ∀ᶠ a in 𝓝[>] (0 : ℝ), 0 < a := self_mem_nhdsWithin
+  exact (hright.and ((hG.tendsto.mono_left nhdsWithin_le_nhds).eventually (Ioi_mem_nhds h₀))).exists
+
+/-- At zero layer rate the finite sum of normalized past updates is the executed row. -/
+private theorem hidden_lower_of_probe_sum (N : Network k d) (ξ : Input d) (a : ℝ) (t : ℕ)
+    (l : Layer k) (hl : N.param.layerR l = 0) {c : ℝ} (hc : c ≠ 0)
+    (h : AtLimit (fun n z => Soundness.rms (fun i =>
+      ∑ j ∈ Finset.range t, hiddenActionTerm N (probe ξ a) t ξ l j n z i)) c) :
+    Lower (Action.stat N (probe ξ a) t ξ (.hidden l)) := by
+  apply lower_of_limit hc
+  filter_upwards [h] with z hz
+  refine hz.congr' ?_
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  have H := funext (hidden_action_sum N (probe ξ a) t ξ l hn (z n))
+  simp only [hl, widthScale, neg_zero, Real.rpow_zero, one_mul] at H
+  exact congrArg Soundness.rms H.symm
+
+/-- The delayed witness retains the second outer product after its vanishing first summand. -/
+private theorem hidden_probe_witness (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
+    (hp : p.Pseudostable) (l : Layer k) (hl : p.layerR l = 0) :
+    ∀ᶠ φ in paperActivations, ∃ u : Routine d, ∃ t ξ, 0 < t ∧
+      Lower (Action.stat (model p d φ) u t ξ (.hidden l)) := by
+  let ξ : Input d := 1
+  have hx : ξ ≠ 0 := one_ne_zero
+  filter_upwards [smooth_paper, activation_witnesses, probe_adjoint_rms p d hp ξ hx l]
+    with φ hφ hnonzero hback
+  let N := model p d φ
+  have hQ := featureCov_diag_pos hφ hnonzero.1 ξ hx l.val
+  obtain ⟨B, hB, hback⟩ := hback
+  by_cases hi : p.initCost (Fin.last _) ≤ p.stepCost (Fin.last _)
+  · obtain ⟨G, hG, hcont, hzero⟩ := probe_input_overlap N hφ hp ξ l 0 1 (by omega) (by omega)
+    obtain ⟨a, ha, hpos⟩ := positive_probe_rate hcont (by rw [hzero]; exact hQ)
+    have hb := (hback a).1
+    rw [if_pos hi] at hb
+    have h := probe_term_rms N ξ a l 0 1 (hG a) hb
+    refine ⟨probe ξ a, 1, ξ, by omega, hidden_lower_of_probe_sum N ξ a 1 l hl
+      (mul_ne_zero (abs_ne_zero.mpr (mul_ne_zero (neg_ne_zero.mpr ha.ne') hpos.ne')) hB.ne') ?_⟩
+    simpa only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add] using h
+  · obtain ⟨G, hG, hcont, hzero⟩ := probe_input_overlap N hφ hp ξ l 1 2 (by omega) (by omega)
+    obtain ⟨a, ha, hpos⟩ := positive_probe_rate hcont (by rw [hzero]; exact hQ)
+    obtain ⟨F, hF, _, _⟩ := probe_input_overlap N hφ hp ξ l 0 2 (by omega) (by omega)
+    obtain ⟨hb₀, hb₁⟩ := hback a
+    rw [if_neg hi] at hb₀
+    let v := hiddenActionTerm N (probe ξ a) 2 ξ l 0
+    let w := hiddenActionTerm N (probe ξ a) 2 ξ l 1
+    have hv : AtLimit (fun n z => Soundness.rms (v n z)) 0 := by
+      simpa only [mul_zero] using probe_term_rms N ξ a l 0 2 (hF a) hb₀
+    have hw := probe_term_rms N ξ a l 1 2 (hG a) (hb₁ (lt_of_not_ge hi))
+    refine ⟨probe ξ a, 2, ξ, by omega, hidden_lower_of_probe_sum N ξ a 2 l hl
+      (mul_ne_zero (abs_ne_zero.mpr (mul_ne_zero (neg_ne_zero.mpr ha.ne') hpos.ne'))
+        (mul_ne_zero (abs_ne_zero.mpr ha.ne') hB.ne')) ?_⟩
+    simpa only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add] using
+      rms_add_limit_zero_left v w hv hw
+
+/-- The learned readout pairs its old feature with the feature after the very same update. -/
+private theorem readout_probe_witness (N : Network k d) [NeZero d] (hφ : Smooth N.act)
+    (hne : ∃ x, N.act x ≠ 0) (hp : N.param.Pseudostable) (hq : N.param.ReadoutMaxUpdate) :
+    ∃ u : Routine d, ∃ t ξ, 0 < t ∧ Lower (Action.stat N u t ξ .readout) := by
+  let ξ : Input d := 1
+  obtain ⟨G, hG, hcont, hzero⟩ := probe_feature_overlap N hφ hp ξ (Fin.last k) 0 1 (by omega) (by omega)
+  have hQ := featureCov_diag_pos hφ hne ξ (one_ne_zero : ξ ≠ 0) (k + 1)
+  obtain ⟨a, ha, hpos⟩ := positive_probe_rate hcont (by rw [hzero]; exact hQ)
+  refine ⟨probe ξ a, 1, ξ, by omega, lower_of_limit (mul_ne_zero (neg_ne_zero.mpr ha.ne') hpos.ne') ?_⟩
+  filter_upwards [hG a] with z hz
+  refine (hz.const_mul (-a)).congr fun n => ?_
+  have he := (probe_readout_updates N hq ξ a (z n)).1
+  rw [Action.stat, he]
+  simp only [Training.gram, mul_comm]
+
+open private lag_first_features probe_displacement_limit from TensorEngine.Proofs.TP4Class.Analytic.Witnesses
+open private atLimit_unscale from TensorEngine.Proofs.TP4Class.Analytic.Program
+
+/-- Compensating the initial readout in the body rates preserves the probe's first hidden trajectory. -/
+private theorem slow_readout_chart (p : AbcParam (k + 1)) (hp : p.Pseudostable)
+    (hi : p.initCost (Fin.last _) ≤ p.stepCost (Fin.last _)) (S : ℝ)
+    (hS : p.initCost (Fin.last _) ≤ S) (h₂ : S ≤ 2) :
+    ∃ q : AbcParam (k + 1), q.Pseudostable ∧ q.initCost (Fin.last _) = S ∧
+      q.stepCost (Fin.last _) = 2 ∧ q.r = p.r ∧
+      ∀ (φ : ℝ → ℝ) (ξ : Input d) (a : ℝ) {n : ℕ} (_ : 0 < n) (z : Draw k d n),
+        let A := fun v act => Action.stat (model v d φ) (probe ξ a) 1 ξ act n z
+        A q .initialReadout = widthScale n (S - p.initCost (Fin.last _)) * A p .initialReadout ∧
+          (p.stepCost (Fin.last _) = 2 → A q .readout = A p .readout) := by
+  let δ := p.initCost (Fin.last _) - S
+  let A := (2 - (p.c + δ)) / 2
+  let q : AbcParam (k + 1) :=
+    ⟨Fin.lastCases (motive := fun _ => ℝ) A (fun l => p.a l.castSucc), Fin.lastCases (motive := fun _ => ℝ) (S - A) (fun l => p.b l.castSucc),
+      p.c + δ⟩
+  have hInit (l : Layer k) : q.initCost l.castSucc = p.initCost l.castSucc := by
+    simp only [q, AbcParam.initCost, Fin.lastCases_castSucc]
+  have hStep (l : Layer k) : q.stepCost l.castSucc = p.stepCost l.castSucc + δ := by
+    simp only [q, AbcParam.stepCost, Fin.lastCases_castSucc]
+    ring
+  have hs : q.initCost (Fin.last _) = S := by
+    simp only [q, AbcParam.initCost, Fin.lastCases_last]
+    ring
+  have hq : q.stepCost (Fin.last _) = 2 := by
+    simp only [q, AbcParam.stepCost, Fin.lastCases_last, A]
+    ring
+  have hLayer : q.layerR = p.layerR := by
+    funext l
+    simp only [AbcParam.layerR, hs, hq, min_eq_left h₂, min_eq_left hi, AbcParam.bodyCost, hStep, δ]
+    ring
+  have hr : q.r = p.r := by simp only [AbcParam.r, hLayer]
+  have hstable : q.Pseudostable := by
+    refine ⟨⟨fun l => (hInit l).trans (hp.1.1 l), ?_⟩, ?_, ?_, ?_⟩
+    · rw [hs]
+      exact hp.1.2.trans hS
+    · change 0 ≤ q.r
+      rw [hr]
+      exact hp.2.1
+    · rw [hq]
+      norm_num
+    · rw [hs, hr]
+      exact hp.2.2.2.trans (add_le_add_right hS _)
+  refine ⟨q, hstable, hs, hq, hr, ?_⟩
+  intro φ ξ a n hn z
+  let w (v : AbcParam (k + 1)) := trajectory v φ (probe ξ a) z
+  let l := Fin.last k
+  have hScale : q.initCost (Fin.last _) = p.initCost (Fin.last _) + (S - p.initCost (Fin.last _)) := by
+    rw [hs]
+    ring
+  obtain ⟨h₀, h₁⟩ := lag_first_features q p φ (S - p.initCost (Fin.last _)) hInit hScale
+    (fun l => by rw [hStep]; dsimp [δ]; ring) hn z ξ a l
+  change (w q 0).x φ ξ l = (w p 0).x φ ξ l at h₀
+  change (w q 1).x φ ξ l = (w p 1).x φ ξ l at h₁
+  constructor
+  · change (∑ i, (widthScale n (q.initCost (Fin.last _)) * Training.ve z.1 i) *
+        ((w q 1).x φ ξ l i - (w q 0).x φ ξ l i)) =
+      widthScale n (S - p.initCost (Fin.last _)) * ∑ i,
+        (widthScale n (p.initCost (Fin.last _)) * Training.ve z.1 i) *
+          ((w p 1).x φ ξ l i - (w p 0).x φ ξ l i)
+    rw [h₀, h₁, hScale, widthScale_add hn, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  · intro h₂p
+    have hinc (v : AbcParam (k + 1)) (i : Fin n) :
+        (w v 1).readout i - (w v 0).readout i =
+          -(a * widthScale n (v.stepCost (Fin.last _)) * (w v 0).x φ ξ l i) := by
+      simp only [w, trajectory, Weights.step, probe, deriv_id, mul_one, l]
+      ring
+    change (∑ i, ((w q 1).readout i - (w q 0).readout i) * (w q 1).x φ ξ l i) =
+      ∑ i, ((w p 1).readout i - (w p 0).readout i) * (w p 1).x φ ξ l i
+    simp only [hinc, hq, h₂p, h₀, h₁]
+
+/-- Lifting the readout cost to two gives separate pathwise limits even on the GP boundary. -/
+private theorem slow_probe_limits (p : AbcParam (k + 1)) (hp : p.Pseudostable)
+    (hf : p.ReadoutMaxInit) (hq : p.stepCost (Fin.last _) = 2) (φ : ℝ → ℝ) (hφ : Smooth φ)
+    (ξ : Input d) (a : ℝ) :
+    ∃ c, AtLimit (Action.stat (model p d φ) (probe ξ a) 1 ξ .initialReadout) c ∧
+      AtLimit (Action.stat (model p d φ) (probe ξ a) 1 ξ .readout) 0 := by
+  change p.initCost (Fin.last _) + p.r = 1 at hf
+  have hr : 0 ≤ p.r := hp.2.1
+  have hle : p.initCost (Fin.last _) ≤ 2 := by linarith
+  obtain ⟨q, hp', hs', hq', hr', hpath⟩ := slow_readout_chart (d := d) p hp (by rw [hq]; exact hle) 2 hle le_rfl
+  let M := model q d φ
+  let A := Action.stat M (probe ξ a) 1 ξ
+  have hstrict : 1/2 < q.initCost (Fin.last _) := by rw [hs']; norm_num
+  obtain ⟨hout, hold⟩ := encode_readout_terms M hφ hp' (probe ξ a) 1 ξ
+  obtain ⟨c, hc⟩ := represented_limit M hφ hp'.1 hstrict _ hold
+  obtain ⟨b, hb⟩ := represented_limit M hφ hp'.1 hstrict _ hout
+  change AtLimit (normalized (A .initialReadout) (q.initCost (Fin.last _) + q.r - 1)) c at hc
+  change AtLimit (normalized (A .readout) (q.stepCost (Fin.last _) - 1)) b at hb
+  have he : q.initCost (Fin.last _) + q.r - 1 = 2 - p.initCost (Fin.last _) := by
+    rw [hs', hr']
+    linarith
+  rw [he] at hc
+  have he' : q.stepCost (Fin.last _) - 1 = 1 := by rw [hq']; norm_num
+  rw [he'] at hb
+  have hzero : AtLimit (A .readout) 0 := by
+    simpa only [if_neg one_ne_zero] using atLimit_unscale (zero_le_one : (0 : ℝ) ≤ 1) hb
+  refine ⟨c, ?_, ?_⟩
+  · filter_upwards [hc] with z hz
+    refine hz.congr' ?_
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    dsimp only [normalized, A, M]
+    rw [(hpath φ ξ a hn (z n)).1]
+    exact mul_div_cancel_left₀ _ (positive_widthScale hn _).ne'
+  · filter_upwards [hzero] with z hz
+    refine hz.congr' ?_
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    exact (hpath φ ξ a hn (z n)).2 hq
+
+/-- A minimizing hidden block contributes a strictly positive tangent diagonal on the initial-readout face. -/
+private theorem init_face_tangent_pos (N : Network k d) (hφ : Smooth N.act)
+    (hne : (∃ x, N.act x ≠ 0) ∧ ∃ x, deriv N.act x ≠ 0)
+    (hf : N.param.ReadoutMaxInit) (ξ : Input d) (hx : ξ ≠ 0) :
+    0 < tangentKernel N ξ ξ := by
+  classical
+  have hQ := featureCov_diag_pos hφ hne.1 ξ hx
+  obtain ⟨_, _, hder⟩ := hφ.2 (deriv N.act) (by simp)
+  have hblock (l : Layer k) : 0 < bodyKernel N l ξ ξ := by
+    unfold bodyKernel
+    refine mul_pos (hQ l.val) (Finset.prod_pos fun j _ => ?_)
+    split
+    · exact gaussianPair_diag_pos hder (hQ j.val) hne.2
+    · exact zero_lt_one
+  obtain ⟨l, hl, hm⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty N.param.layerR
+  change N.param.r = N.param.layerR l at hm
+  have he : N.param.initCost (Fin.last _) + N.param.layerR l = 1 := by
+    rw [← hm]
+    exact hf
+  let V := fun j : Layer k => if N.param.initCost (Fin.last _) + N.param.layerR j = 1
+    then bodyKernel N j ξ ξ else 0
+  have hV (j : Layer k) : 0 ≤ V j := by
+    dsimp only [V]
+    split
+    · exact (hblock j).le
+    · exact le_rfl
+  have hsum := Finset.single_le_sum (fun j _ => hV j) hl
+  have hVl : 0 < V l := by simpa only [V, if_pos he] using hblock l
+  unfold tangentKernel
+  refine add_pos_of_nonneg_of_pos ?_ (hVl.trans_le hsum)
+  split
+  · exact (hQ (k + 1)).le
+  · exact le_rfl
+
+/-- Suppressing the learned readout isolates the old-readout contraction also when both faces are tight. -/
+private theorem initial_readout_probe_witness (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
+    (hp : p.Pseudostable) (hf : p.ReadoutMaxInit) :
+    ∀ᶠ φ in paperActivations, ∃ u : Routine d, ∃ t ξ, 0 < t ∧
+      Lower (Action.stat (model p d φ) u t ξ .initialReadout) := by
+  have hr₀ : 0 ≤ p.r := hp.2.1
+  change p.initCost (Fin.last _) + p.r = 1 at hf
+  have hs₁ : p.initCost (Fin.last _) ≤ 1 := by linarith
+  obtain ⟨q, hq, hS, hstep, hr, hpath⟩ := slow_readout_chart (d := d) p hp
+    (hs₁.trans hp.2.2.1) (p.initCost (Fin.last _)) le_rfl (by linarith)
+  have hface : q.ReadoutMaxInit := by
+    change q.initCost (Fin.last _) + q.r = 1
+    rw [hS, hr, hf]
+  have hw : ∀ᶠ φ in paperActivations, ∃ (ξ : Input d) (a c : ℝ), c ≠ 0 ∧
+      AtLimit (Action.stat (model q d φ) (probe ξ a) 1 ξ .initialReadout) c := by
+    by_cases hflat : q.r = 0
+    · have hs : q.initCost (Fin.last _) = 1 := by
+        change q.initCost (Fin.last _) + q.r = 1 at hface
+        simpa only [hflat, add_zero] using hface
+      have hi : q.initCost (Fin.last _) ≤ q.stepCost (Fin.last _) := by rw [hs, hstep]; norm_num
+      filter_upwards [smooth_paper, first_logit_cubic q d hq hflat (Or.inl hface) hi] with φ hφ h₃
+      let M := model q d φ
+      obtain ⟨ξ, _, hC, h₃⟩ := h₃
+      obtain ⟨a, _, ha⟩ : ∃ a, 0 < a ∧ firstLogit M ξ a ≠ 0 := by
+        by_contra! h
+        have heq : Set.EqOn (firstLogit M ξ) (fun _ => 0) (Set.Ici 0) := by
+          intro b hb
+          rcases eq_or_lt_of_le (Set.mem_Ici.mp hb) with he | hpos
+          · subst b
+            exact zero_mul _
+          · exact h b hpos
+        apply h₃
+        have hmem : (0 : ℝ) ∈ Set.Ici 0 := Set.mem_Ici.mpr le_rfl
+        rw [← iteratedDerivWithin_eq_iteratedDeriv (uniqueDiffOn_Ici 0) hC hmem,
+          iteratedDerivWithin_congr (n := 3) heq hmem, iteratedDerivWithin_const] <;> norm_num
+      obtain ⟨_, _, hU⟩ := slow_probe_limits q hq hface hstep φ hφ ξ a
+      have hF := first_logit_limit M hφ hq hflat hi ξ a
+      have h₀ := initial_zero M hφ hq.1 (by change 1/2 < q.initCost (Fin.last _); rw [hs]; norm_num) ξ
+      refine ⟨ξ, a, _, ha, ?_⟩
+      filter_upwards [hF, h₀, hU] with z hzF hz₀ hzU
+      have h := (hzF.sub hz₀).sub hzU
+      simp only [sub_zero] at h
+      refine h.congr fun n => ?_
+      have e := logit_change (initWeights q (z n)) (state M (probe ξ a) 1 (z n)) φ ξ
+      change logits M (probe ξ a) 1 ξ n (z n) - initialLogit M ξ n (z n) = _ at e
+      change (logits M (probe ξ a) 1 ξ n (z n) - initialLogit M ξ n (z n)) -
+        readoutUpdate _ _ φ ξ = readoutOnFeatureChange _ _ φ ξ
+      rw [e]
+      ring
+    · have hpos : 0 < q.r := lt_of_le_of_ne hq.2.1 (Ne.symm hflat)
+      filter_upwards [smooth_paper, activation_witnesses] with φ hφ hne
+      let M := model q d φ
+      let ξ : Input d := 1
+      obtain ⟨c, hc, hU⟩ := slow_probe_limits q hq hface hstep φ hφ ξ 1
+      have hD : AtLimit (fun n z => logits M (probe ξ 1) 1 ξ n z - initialLogit M ξ n z) c := by
+        filter_upwards [hU, hc] with z hzU hzc
+        have h := hzU.add hzc
+        rw [zero_add] at h
+        exact h.congr fun n => (logit_change (initWeights q (z n)) (state M (probe ξ 1) 1 (z n)) φ ξ).symm
+      have he := probe_displacement_limit (positive_r_kernel M hφ hq hpos).2 ξ 1 1 hD
+      have hdiag := init_face_tangent_pos M hφ hne hface ξ (one_ne_zero : ξ ≠ 0)
+      refine ⟨ξ, 1, c, ?_, hc⟩
+      rw [he]
+      simpa only [Nat.cast_one, one_mul] using neg_ne_zero.mpr hdiag.ne'
+  filter_upwards [hw] with φ hwφ
+  obtain ⟨ξ, a, c, hc, h⟩ := hwφ
+  refine ⟨probe ξ a, 1, ξ, by omega, lower_of_limit hc ?_⟩
+  filter_upwards [h] with z hz
+  refine hz.congr' ?_
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  simpa only [sub_self, widthScale, neg_zero, Real.rpow_zero, one_mul] using (hpath φ ξ a hn (z n)).1
+
 /-- A critical local action has a nonzero training witness [TP4:983–1007, MP:1173–1174]. -/
 theorem critical_action_lower (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
     (a : Action k) (ha : Action.rate p a = 0) :
     ∀ᶠ φ in paperActivations, ∃ u : Routine d, ∃ t ξ, 0 < t ∧ Lower (Action.stat (model p d φ) u t ξ a) := by
-  sorry
+  cases a with
+  | hidden l => exact hidden_probe_witness p d hp l ha
+  | readout =>
+    filter_upwards [smooth_paper, activation_witnesses] with φ hφ hne
+    exact readout_probe_witness (model p d φ) hφ hne.1 hp (sub_eq_zero.mp ha)
+  | initialReadout => exact initial_readout_probe_witness p d hp (sub_eq_zero.mp ha)
 
 /-- A decaying upper bound rules out an order-one lower bound on independent widths. -/
 private theorem not_lower_of_positive_rate {s : Statistic k d} {e : ℝ} (he : 0 < e)
