@@ -357,7 +357,8 @@ class Derivation(DesiderataReport):
     # `_buffer_issues` and gradient rules' checks
     violations: tuple[Violation, ...] = ()
     # (quantity, name) -> the crossovers its forward or change exponent rests on (`_crossovers`: a closure that
-    # over-includes; `crossover_reach` keeps the rows each one moves, with its direction)
+    # over-includes; `crossover_reach` keeps the rows each one moves, with its direction); a "param" row's: its
+    # gradient rule's own (`_param_crossovers`), and those of the other gradient scale's its eps is sized at
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
     # the finite-size factors the rules read at their asymptote (`crossover.Rise`), from the ops stating them
     rises: tuple[Rise, ...] = ()
@@ -3123,6 +3124,9 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     for name, size in sizes.items():
         if size is not None:
             d.params[name].eps_gradient = size
+            if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
+                d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
+                d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
     found = [name for name, size in sizes.items() if size is None]
     if not found:
         return found
@@ -5864,6 +5868,7 @@ class _EvalContext(_Channels):
         self.violations: list[Violation] = []      # failed requirements attributed to a row (`Derivation.violations`)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
+        self.param_reads: dict[str, list] = {}      # use -> its parameter gradient rule's last readings (`_param_uses`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
         self.attained_own: dict[str, Mono | None] = {}        # `_propagate`: its own channels' part
@@ -6736,6 +6741,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         ctx.issues.extend(f"use {use} of a parameter is zero at the copies' symmetric point: read with the copies "
                           "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
+    crossovers.update(_param_crossovers(graph, ctx))
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry,
                               {n for n, p in graph.params.items() if p.zero_init}, seen)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
@@ -6833,7 +6839,9 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
         g = grad[op.output]
         if g is not None:
             xs = [seen.get((id(op), i), acts[t]) for i, t in enumerate(op.inputs)]
-            activation = rules.param_activation(op, xs, ctx.assumptions, ctx.factor(op) if op.has_factor else ONE)
+            with claim_reads() as reads:
+                activation = rules.param_activation(op, xs, ctx.assumptions, ctx.factor(op) if op.has_factor else ONE)
+            ctx.param_reads[op.output.name] = reads
             share = shares[op.output.name]
             uses.setdefault(op.param.name, {})[op.output.name] = (g + activation + tied.get(op.param.name, ONE)
                                                                   + (ONE if share is None else share))
@@ -7350,10 +7358,11 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
 
 
 def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
-    """By (quantity, name), forward and change rows only, the crossovers (`crossover.crossovers` of each rule's claim
+    """By (quantity, name), forward and change rows, the crossovers (`crossover.crossovers` of each rule's claim
     readings, with its primitive's `base_counts`, and `_eps_crossovers`) its exponent rests on: `rests_on`'s closure,
     which over-includes (a rule's crossovers reach every row reading it, whether or not they move it there: `_reach` is
-    precise). A copy deviation run (`copies`) counts as its op's change rule. Gradient rules' readings are not recorded.
+    precise). A copy deviation run (`copies`) counts as its op's change rule. Tensor gradient rules' readings are not recorded;
+    a parameter gradient rule's are its row's alone (`_param_crossovers`).
     Every rule must have run (`_propagate` reads given init scales without running their rules)."""
     missing = [op.output.name for op in graph.ops for q in ("forward", "delta")
                if (q, op.output.name) not in ctx.claim_reads]
@@ -7366,6 +7375,18 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
             row = "delta" if quantity.startswith(copies.DEVIATION_ROW) else quantity
             own[row, name] = _union(own.get((row, name), ()), found)
     return {key: found for key, found in rests_on(graph, own, assumptions).items() if key[0] in ("forward", "delta")}
+
+
+def _param_crossovers(graph: Graph, ctx: _EvalContext) -> dict:
+    """By ("param", parameter), the crossovers of its uses' gradient rules' own claim readings (`_param_uses`): not
+    closed over the gradients and scales the rule reads, as `_crossovers` closes the forward and change rows."""
+    out: dict[tuple[str, str], tuple] = {}
+    for op in graph.ops:
+        reads = ctx.param_reads.get(op.output.name)
+        if reads and (found := tuple(crossover.crossovers(op.output.name, "param", reads,
+                                                          primitives.of(op).base_counts(op, graph)))):
+            out["param", op.param.name] = _union(out.get(("param", op.param.name), ()), found)
+    return out
 
 
 # the probed claim readings, ({(tensor, quantity): {(claim, leading, dropped)}}, shift as a share of each gap)
@@ -7390,7 +7411,8 @@ def _reach(d: Derivation, axis: str) -> dict:
     probe's sweep fails or does not settle, the crossover reaches the rows of its `rests_on` closure, mixed; so do
     all, where the derivation or its unprobed re-run does not settle (`Reach.why` says which). The sweep re-run
     unprobed must give the derivation's rows on the ray."""
-    found = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if c.axis == axis and c.holds == "above"))
+    found = list(dict.fromkeys(c for (quantity, _), cs in d.crossovers.items() if quantity != "param" for c in cs
+                               if c.axis == axis and c.holds == "above"))
     if not found:
         return {}
     d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
@@ -8293,35 +8315,42 @@ def _history_reads(graph: Graph):
                     yield op, i, start
 
 
-def state_reads(graph: Graph, d) -> dict[tuple[int, int], tuple[Op, Mono | None]]:
-    """(id(op), input index) -> (op, the scale its own parameter's gradient sees the history stream it reads at), for
-    every trained read whose output is the stream's state's direction (`Primitive.state_direction`) and whose scale the
-    loss ignores (not `profiled_reads`): that gradient is orthogonal to the state (Euler), so the entry carrying the
-    state alone (the start) drops out and what is left is the updates' writes summed over the depth, as their own
-    `Primitive.depth_share` sums them at ``d``'s scales (a derivation's, or `DepthScales`): the init sum, at the
-    training scale the changes' too. None where an update's sum is not derived: the state is kept, a bound."""
+def state_reads(graph: Graph, d) -> dict[tuple[int, int], tuple[Op, Mono | None, Stated]]:
+    """(id(op), input index) -> (op, the scale its own parameter's gradient sees that input at, the premise), for the
+    inputs a trained read of a history stream declares its projection off the state removes
+    (`Primitive.state_projection`) where the loss ignores the read's scale (not `profiled_reads`): what is left of
+    them is the updates' writes summed over the depth, as their own `Primitive.depth_share` sums them at ``d``'s
+    scales (a derivation's, or `DepthScales`): the init sum, at the training scale the changes' too. None where an
+    update's sum is not derived: the state is kept, not a derived reading. A stream no block writes to is refused:
+    the projection removes its one entry."""
     from .roles import blocks
     profiled, found = profiled_reads(graph), blocks(graph)
     training = d.assumptions.gradient_scale == GradientScale.TRAINING
     writes: dict[Op, Mono | None] = {}
     out = {}
     for op, i, start in _history_reads(graph):
-        block = found.get(start.output.name)
-        if (primitives.of(op).state_direction is None or op.output.name in profiled or op.param is None
-                or not op.param.trainable or block is None):
+        declared = primitives.of(op).state_projection(op, i)
+        if declared is None or op.output.name in profiled or op.param is None or not op.param.trainable:
             continue
+        block = found.get(start.output.name)
+        if block is None:
+            raise DerivationError(
+                f"{op.output.name}: no block writes to the stream {start.output.name} it reads, whose one entry is "
+                f"the read's direction, so the gradient of its parameter {op.param.name}, orthogonal to it, sees no "
+                "source: freeze the parameter or write to the stream")
         if start not in writes:
             shares = [primitives.of(update).depth_share(update, d) for update in block.updates]
             sums = [None if s.init is None else mono_max([s.init] + ([s.change] if training and s.change is not None
                                                                      else [])) for s in shares]
             writes[start] = None if None in sums else mono_max(sums)
-        out[(id(op), i)] = (op, writes[start])
+        removed, premise = declared
+        out.update({(id(op), j): (op, writes[start], premise) for j in removed})
     return out
 
 
 def read_states(graph: Graph, d) -> dict[tuple[int, int], Mono]:
-    """`state_reads`' scales where derived: what `_param_uses` passes a read's parameter in place of the state."""
-    return {key: seen for key, (_, seen) in state_reads(graph, d).items() if seen is not None}
+    """`state_reads`' scales where derived: what `_param_uses` passes a read's parameter in place of its inputs'."""
+    return {key: seen for key, (_, seen, _) in state_reads(graph, d).items() if seen is not None}
 
 
 def _changes(change: dict) -> dict[str, Mono | None]:
@@ -8339,10 +8368,10 @@ def _mean_scales(graph: Graph, fwd: dict, scales: dict[str, ParamScales], ctx) -
 
 
 def _state_read_premises(d: Derivation) -> None:
-    """State on each read's parameter what `state_reads` did with it: the primitive's `Primitive.state_direction`
-    where it reads the writes' sum, `UNDERIVED_DEPTH_SUM` where the state was kept."""
-    for op, seen in state_reads(d.graph, d).values():
-        premise = UNDERIVED_DEPTH_SUM if seen is None else primitives.of(op).state_direction
+    """State on each read's parameter what `state_reads` did with it: its premise where it reads the writes' sum,
+    `UNDERIVED_DEPTH_SUM` where the state was kept."""
+    for op, seen, premise in state_reads(d.graph, d).values():
+        premise = UNDERIVED_DEPTH_SUM if seen is None else premise
         d.stated = tuple(dict.fromkeys(d.stated + (premise,)))
         d.param_stated[op.param.name] = tuple(dict.fromkeys(d.param_stated.get(op.param.name, ()) + (premise,)))
 

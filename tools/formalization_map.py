@@ -760,7 +760,7 @@ ASSUMPTION_DISPOSITIONS = {
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
     "depth read direction": "conditional modelling assumption — exact at init for uncorrelated entries and a gradient isotropic in the read's complement; a bound in training, over-stated at the early blocks",
     "near-orthogonal depth keys": "conditional modelling assumption — past a width's worth of sources the keys' mean term makes the query's gradient under-stated",
-    "underived depth sum": "conservative fallback — a read of a renormalised history stream is read at its state: an upper bound",
+    "underived depth sum": "not derived — a read of a renormalised history stream is read at its state, a bound only where its entries do not cancel",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
     "trained memory alignment": ("conditional modelling assumption — the Cauchy-Schwarz bound on a growing trained "
                                  "memory sum always holds; its attainment (the sum read aligned) is certified only "

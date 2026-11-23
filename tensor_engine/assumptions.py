@@ -760,7 +760,7 @@ UNDERIVED_DEPTH_SUM = Stated(
     "underived depth sum",
     "a history stream's update keeps no depth sum of its writes (a renormalised stream, `Primitive.depth_share`), so a "
     "read of it whose scale the loss ignores has its own parameter's gradient read at the stream's state, where it "
-    "sees only the writes: an upper bound.",
+    "sees only the writes: not derived; a bound only where the entries do not cancel (sum_s |v_s|^2 <= |S|^2).",
 )
 
 UNCORRELATED_COPY_GRADIENTS = Stated(

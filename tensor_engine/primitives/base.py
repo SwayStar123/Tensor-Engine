@@ -525,6 +525,13 @@ class Primitive:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op)."""
         return {}
 
+    def state_projection(self, op: Op, i: int) -> tuple[tuple[int, ...], Stated] | None:
+        """Where its output is the direction of the state of the history stream at input ``i`` (a re-weighting of its
+        entries) and the loss ignores that output's scale, its own parameter's gradient is orthogonal to the state: the
+        inputs whose sources that projection removes, read at the stream's writes' depth sum (`solve.state_reads`),
+        and what this rests on. None: its output is not the state's direction."""
+        return None
+
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
         where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
@@ -694,10 +701,6 @@ class Primitive:
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
-    # What its output being the direction of the state of the history stream it reads (a re-weighting of its entries)
-    # rests on; None: it is not. Where the loss ignores that output's scale its own parameter's gradient is orthogonal
-    # to the state, and the solver reads the stream at its writes' depth sum (`solve.read_states`).
-    state_direction: Stated | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
     # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
     # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule

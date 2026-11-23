@@ -27,7 +27,8 @@ large source cannot dominate the weights), values the raw sources. With n = the 
 * the query's gradient: sum_s alpha_s (g . (v_s - h)) u_s, the adjoint of the weights' change (`logit_read`) with its
   gains: weight 1/n times g times the sources' sum (no count over the sources: it is their own depth sum, at the
   scale the solver reads the stack at, `STATE_DIRECTION`) times the features' gain on g . v_s (coherent in training,
-  independent at init over near-orthogonal keys, `ORTHOGONAL_KEYS`).
+  independent at init) times, at init, the keys acting on their own transpose's product (`KEYS`: the CLT part or the
+  keys' mean term, crossing at a width's worth of sources, `ORTHOGONAL_KEYS`).
 """
 from __future__ import annotations
 
@@ -38,14 +39,16 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING, Coherence,
                            Stated)
 from ..capture import join_scaled, leading_indices
+from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
-                        Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
-                        Under, Var, claim, param_part, pick, present, present_)
+                        INIT_COHERENT, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains,
+                        TRAINING, Term, UpdateGains, Under, Var, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
+from .linear import _base_size
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
                    product_sum, weight_gradient, same_axes)
 from .depth_push import UNCORRELATED
@@ -79,20 +82,27 @@ STATE_DIRECTION = Stated(
     "where the loss ignores a read's scale (a normaliser after it: not `solve.profiled_reads`) its gradient g is "
     "orthogonal to the read h = sum_s alpha_s v_s (Euler): at uniform weights the stack's state over n, at spread "
     "weights within their constant of it. The query's gradient sum_s alpha_s (g . v_s) u_s then sees the start, which "
-    "carries the state alone, only through alpha_0 g . v_0 = -g . sum_{s>0} alpha_s v_s: the sources are read at the "
-    "writes' depth sum (`solve.state_reads`), beside the partial sum, not at the state. At init an equality for "
-    "uncorrelated entries (`depth_push.UNCORRELATED`; tied ones: one vector) and g isotropic in the read's "
-    "complement, approached from above in the depth (`STATE_SHARE`); in training a bound (the writes' changes summed "
-    "by channel), attained once they have grown to the start. A read at block l sees the l writes so far: read at "
-    "the representative block's L, the early queries' gradients are over-stated by up to (L / l)^1/2 at init (their "
-    "mean square over the blocks is the representative's up to a constant), L / l in coherent training")
+    "carries the state alone, only through alpha_0 g . v_0 = -g . sum_{s>0} alpha_s v_s: the sources the read declares "
+    "(`Primitive.state_projection`: the stack, and a partial sum that is its start) are read at the writes' depth sum "
+    "(`solve.state_reads`), not at the state. At init an equality for uncorrelated entries "
+    "(`depth_push.UNCORRELATED`; tied ones: one vector) and g isotropic in the read's complement, approached from "
+    "above in the depth (`STATE_SHARE`). In training an upper reading (the writes' changes summed by channel), "
+    "attained only once they have grown to the start's scale and keep a part orthogonal to the read that does not "
+    "cancel over the sources (values all along h: the gradient vanishes). A read at block l sees the l writes so "
+    "far: read at the representative block's L, the early queries' gradients are over-stated by up to (L / l)^1/2 at "
+    "init (their mean square over the blocks is the representative's up to a constant), L / l in coherent training")
 
 ORTHOGONAL_KEYS = Stated(
     "near-orthogonal depth keys",
-    "the independent (CLT) sum of a query's gradient over its sources, sum_s alpha_s (g . v_s) u_s, reads the unit "
-    "keys u_s near-orthogonal and at most a width's worth: each term also carries E[(g . v_s) u_s] = r_s g (r_s the "
-    "source's RMS), coherent over the sources, (n / N)^1/2 of the CLT part for n sources of N features (isotropic "
-    "keys: (N + n + 1)^1/2 in place of N^1/2). Past n ~ width the gradient is under-stated")
+    "a query's init gradient sum_s alpha_s (g . v_s) u_s is the unit keys' matrix U (N features x n sources) acting "
+    "on its own transpose's product, U U^T g weighted by the sources' RMS r_s: in mean square a CLT part "
+    "N sum_s r_s^2 and the keys' mean term E[(g . v_s) u_s] = r_s g, coherent over the sources, (sum_s r_s)^2 "
+    "(claims.PROPAGATION_SPLIT's two terms; N + n + 1 at equal RMS). Exact for independent isotropic keys and g "
+    "independent of them; the mean term is read at the sources' CLT sum times n^1/2, their l1 sum for comparable "
+    "sources and a bound where one dominates (a read at the state: its start). The terms cross at n ~ N "
+    "(`Derivation.crossovers`, constants read at 1): along depth at a fixed width the exponent is the mean term's, "
+    "the CLT one holding below the crossover. Behind a scale-invariant consumer the start's key doubles the CLT "
+    "part (-(g . B) u_0, `STATE_DIRECTION`): n ~ 2 N")
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
@@ -140,16 +150,21 @@ DELTA = Let(
 FEATURES = Var("output_size")
 
 
-def source_read(how: str, stated: tuple[Stated, ...] = ()) -> Expr:
+def source_read(features: Expr, entries: Expr | None = None) -> Expr:
     """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s (alpha_s's gradient) sums over the features as
-    ``how``, under ``stated``; weighted 1/n, the sources sum to the scale the solver reads the stack at
-    (`STATE_DIRECTION`) or the partial sum."""
-    features = Term(SumGains(FEATURES, how), 0, 1)
-    return Sum(MaxOf(Each(Item("input"))), Under(stated, features, FEATURES) if stated else features, WEIGHT)
+    ``features``; weighted 1/n, the entries sum to the scale the solver reads the stack at (`STATE_DIRECTION`) times
+    ``entries``, the partial sum is one more source."""
+    return Sum(MaxOf(Cat(X if entries is None else Sum(X, entries), PARTIAL)), features, WEIGHT)
 
 
-# coherent in training, independent at init, there over uncorrelated sources (their sum)
-GRADIENT = Cat(source_read("aligned"), source_read("independent", (COEFFICIENT_GRADIENT_INDEPENDENCE,)))
+# The keys' matrix U (features x sources) acting on its own transpose's product, sum_s (g . u_s) u_s = U U^T g, over
+# its CLT sum over the sources: 1, or (sources / features)^1/2 where the keys' mean term leads (`ORTHOGONAL_KEYS`)
+KEYS = Sub(PropagationGain(SOURCES, FEATURES, ONE_), Term(SumGains(SOURCES, "independent"), 0, 1))
+# coherent in training (or at a coherent init); independent at init, over uncorrelated sources (their sum)
+GRADIENT = If(Or(INIT_COHERENT, TRAINING), source_read(Term(SumGains(FEATURES, "aligned"), 0, 1)),
+              Under((UNCORRELATED, ORTHOGONAL_KEYS), source_read(
+                  Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), Term(SumGains(FEATURES, "independent"), 0, 1), FEATURES),
+                  KEYS), SOURCES))
 
 
 def _partial(op) -> bool:
@@ -163,7 +178,6 @@ class DepthRead(Primitive):
         "depth_stack), with a zero-initialised pseudo-query")
     assumes = (QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
-    state_direction = STATE_DIRECTION   # a convex mixture of the stack's entries
 
     def axis_links(self, op):
         links = same_axes(op, list(range(len(op.inputs))))     # the stack (and the partial sum): the stack's dims
@@ -171,7 +185,7 @@ class DepthRead(Primitive):
 
     rule_set = rulelang.RuleSet(
         "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, WEIGHT)),     # each source: its weight times g
-        param_activation=pick(GRADIENT, stated=(UNCORRELATED, ORTHOGONAL_KEYS), over=SOURCES))
+        param_activation=GRADIENT)
     claims = rule_set.claims()
 
     builders = ("depth_read",)
@@ -206,6 +220,19 @@ class DepthRead(Primitive):
             sums += (backward_sum("query gradient", n, d),
                      weight_gradient(op, d, self.gradient_positions(op, d.graph)))
         return sums
+
+    def state_projection(self, op, i):
+        """The stack, whose start entry carries the state alone; the partial sum too where it is the start's value
+        (one key twice: Euler removes both)."""
+        start = stack_start(op.inputs[0]).inputs[0]
+        return tuple(j for j, t in enumerate(op.inputs) if j == i or t is start), STATE_DIRECTION
+
+    def base_counts(self, op, graph):
+        blocks = graph.base_depths.get(stack_start(op.inputs[0]).output.name)
+        return (BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op),
+                          None if blocks is None else blocks + 1),
+                BaseCount("fan_out", "the keys' features", semantics.quantity(FEATURES, op),
+                          _base_size(op.output.dims)))
 
     def gradient_positions(self, op, graph):
         return op.attrs["positions"]

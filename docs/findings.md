@@ -438,7 +438,9 @@ before they are relied on.
     only to reads whose scale the loss sees (stated, `EARLY_READS`). Random queries are stated (`RANDOM_QUERY`).
     A query's gradient is its read's adjoint (weight × g × the sources' sum, no count over the sources): the state
     where the loss sees the read's scale, the writes' depth sum behind a norm, which projects out the start
-    (`STATE_DIRECTION`), over near-orthogonal keys (`ORTHOGONAL_KEYS`). Findings log 2026-11-19, 2026-11-23.
+    (`STATE_DIRECTION`); at init the keys act on their own transpose's product, CLT below a width's worth of
+    sources and the keys' mean term past it (`ORTHOGONAL_KEYS`, a "param" crossover). Findings log 2026-11-19,
+    2026-11-23.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a

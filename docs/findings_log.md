@@ -13,11 +13,17 @@ depth sum, never a second count gain.
 - Behind a scale-invariant consumer (a norm after the read) g ⟂ h, the state's direction, and v_0 = S - B gives
   P v_0 = -P B: the start enters only through the writes. A trained query of such a read then sees the writes' depth
   sum B, not the state (`STATE_DIRECTION`, `solve.state_reads`: the push's own `depth_share`, its init sum, in
-  training its change's too). Only an op declaring its output the state's direction (`Primitive.state_direction`);
-  where the loss sees the read's scale, the state.
-- AttnRes (`tests/golden/derivation/attnres.txt`): the queries' init gradients are L^-1/2 n^-1/2 (`read_out`) and
-  L^-3/2 n^-1/2 (in-block), in training 1 and L^-1 (the writes grow to the start). SGD lr follows the training
-  gradient; Adam / Muon eps is sized at the smallest reading (`eps_readings`), the init one.
+  training its change's too). Only the inputs a read declares the projection removes (`Primitive.state_projection`:
+  the stack, and a partial sum that is its start); where the loss sees the read's scale, the state. A stack no
+  block writes to is refused (one entry: no gradient).
+- The init gradient is the keys' matrix on its own transpose's product, U U^T g (claims.PROPAGATION_SPLIT,
+  `ORTHOGONAL_KEYS`): the CLT part N sum r_s^2 and the keys' mean term (sum r_s)^2. Over L writes of RMS rho / L
+  behind a dominant start: rho^2 (2 N / L + 1), crossing at L ~ 2 N (the record's constant is read at 1).
+- AttnRes (`tests/golden/derivation/attnres.txt`): the queries' init gradients are max(L^-1/2 n^-1/2, n^-1)
+  (`read_out`) and max(L^-3/2 n^-1/2, L^-1 n^-1) (in-block): along depth at a fixed width 0 and -1, with the
+  crossover below which -1/2 and -3/2 hold (`Derivation.crossovers`, "param" rows); in training at most 1 and L^-1
+  (attained once the writes grow to the start with a non-cancelling part orthogonal to the read). SGD lr follows the
+  training gradient; Adam / Muon eps is sized at the smallest reading (`eps_readings`), the init one.
 - The init exponent is approached from above: the sources' share orthogonal to the state, 1 - Σ r_s^4 / (Σ r_s^2)^2,
   and the keys' mean term (`ORTHOGONAL_KEYS`) are derived per block from the predicted RMS (`depth_read.state_share`)
   and offset the conformance case's query rows; per block the executed gradient is that reading's, not the state's
@@ -32,8 +38,10 @@ Executed (`validate.measure` on `attnres_graph`, Adam, gradients at init, 24 see
 gradients, `read_out` then the in-block range):
 - 2-8 blocks, d_model 32 (the conformance case): +0.15 ± 0.04; -0.32 to -0.80.
 - 2-64 blocks, three held-out seed sets: -0.10; -0.86 to -1.06. #350's +1/2 and -1/2 fail all five rows there.
-- d_model 128, local slope 64 -> 128 blocks: -0.42 ± 0.04; -1.32 to -1.38, still steepening toward -1/2 and -3/2.
-- d_model 32, local slope 64 -> 128 blocks: -0.04 ± 0.06; -1.13 to -1.20 (n past the width: `ORTHOGONAL_KEYS` fails).
+- d_model 128, local slope 64 -> 128 blocks: -0.42 ± 0.04; -1.32 to -1.38. The two terms (2 N / L + 1, nothing
+  fitted) give -0.37; -1.37.
+- d_model 32, local slope 64 -> 128 blocks: -0.04 ± 0.06; -1.13 to -1.20. The two terms give -0.21; -1.21: the
+  in-block rows agree, `read_out` sits 0.17 above (not explained).
 - Conformance rows after the derived offsets: residuals +0.11 to +0.50; `read_attn0`, `read_attn1` and `read_mlp1`
   pass only within their seed margin. Not derived (todo O7b), so the case's depth `Miss` stays for them and for the
   block rows, and the fuzz band stays calibrated without its two runs.
