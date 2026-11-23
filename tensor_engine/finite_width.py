@@ -1,20 +1,14 @@
-"""The finite-width law of a sign or first-step Adam update's action on its own input (P300 (1), (8), (10)), and the
-reading of a derivation by a transform's first-step law (`Transform.action_law`): per read, the fan-in at which the
-step's coherent term meets its own (diagonal) term, and per requested width the side it sits on and the drift of the
-delivered step there.
+"""The finite-width law of a sign or first-step Adam update's action on its own input (P300 (8), (10)), and per read
+of a derivation (`Transform.action_law`): where its two terms meet, and per width the side, lr drift and step.
 
-For U = G / (|G| + eps) on a matrix of fan-in n whose columns are conditionally Gaussian
-(`claims.SIGN_UPDATE_COHERENCE`'s model), with P_eff the declared effective positions (`effective_positions`) and
-u = eps / sqrt(Var G):
+For U = G / (|G| + eps), fan-in n, conditionally Gaussian columns, P_eff declared (`effective_positions`),
+u = eps / sqrt(Var G) and r the share of moving rows:
 
     A^2 = E ||U x||^2 / m = r <s> (C n^2 + V n),   C = m1^2 / P_eff,   V = m2 + (m3 - m2 - m1^2) / P_eff,
 
-r the share of moving rows (`EffectivePositions.moving`), m1 = E[Z F], m2 = E[F^2], m3 = E[Z^2 F^2], F = Z / (|Z| + u), Z ~ N(0, 1); at u = 0 (sign): C = (2/pi) / P_eff,
-V = 1 - (2/pi) / P_eff, so the terms have equal energy at n = h = pi P_eff / 2 - 1 (the action's slope 3/4 there). The
-derived exponent is the n^2 term's: it holds within a tolerance from its onset (P300 (14)); below h the action grows
-like n^(1/2), so a step under the derived lr falls like n^(-1/2). A P_eff known to a bracket gives intervals. No
-constant is fitted. It moves no exponent or coefficient: it says where the derived ones are measurable, as a
-conditional prediction of step one."""
+m1 = E[Z F], m2 = E[F^2], m3 = E[Z^2 F^2], F = Z / (|Z| + u), Z ~ N(0, 1). At u = 0 the terms have equal energy at
+h = pi P_eff / 2 - 1 (slope 3/4); the derived exponent holds within a tolerance from its onset (P300 (14)). A
+conditional step-one prediction: it moves no exponent or coefficient."""
 from __future__ import annotations
 
 import math
@@ -36,13 +30,10 @@ from .errors import DerivationError
 
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
-    "A conditional prediction of step one: a sign or first-step Adam update's action on its own in-batch input is "
-    "read by its conditionally Gaussian law at init, A^2 = <s> (C n^2 + V n) over the moving rows with C = m1^2 / "
-    "P_eff (`finite_width.SignAction`), at the declared input law's P_eff (or its certified bracket), fixed along the "
-    "axis, and the declared damping u = eps / sqrt(Var G), one value for every row. Past init P_eff is not derived "
-    "(P300 T1): a change through later steps keeps the hard use count's crossover, step one's advisory for it (later "
-    "updates may dominate or cancel step one's). For inputs that are not Gaussian coordinates (an activation's "
-    "output, a product) it has no error bound.")
+    "A conditional prediction of step one: a sign or first-step Adam update's action on its own input is its "
+    "conditionally Gaussian law at init (`finite_width.SignAction`) at the declared input law's P_eff (or bracket), "
+    "fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. Advisory past "
+    "step one (P_eff not derived past init, P300 T1); no error bound for non-Gaussian inputs.")
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 
@@ -186,7 +177,7 @@ class Read:
     param: str
     tensor: str
     axis: str
-    base_fan_in: float
+    base_fan_in: float | None
     law: SignAction | None = None
     crossover: tuple[float, float] | None = None
     tolerance: float | None = None
@@ -201,6 +192,8 @@ class Read:
         at = ", ".join(f"{w.ratio:g}x {w.side} (lr drift {_shown(w.lr_drift, '+.3f')}, step {_shown(w.step, '.3g')} "
                        "of the base's)" for w in self.widths)
         premises = ", ".join(s.name for s in self.law.positions.stated)
+        if self.law.positions.error is None:
+            premises += " (an estimate of unestimated error: P_eff not bounded, no side decided)"
         return (f"{self.param} lr ({self.tensor}), a step-one prediction conditional on {premises} and the declared "
                 f"damping u = {self.law.damping:g}: {self.law.what} {_shown((low.count, high.count), '.4g')}, coherent "
                 f"from fan-in {_shown((low.meeting, high.meeting), '.4g')} ({_shown(self.crossover, '.4g')}x the base "
@@ -225,15 +218,14 @@ def _fan_in(op, graph) -> BaseCount | None:
 
 
 def _laws(d, optimizer, declared, options) -> list:
-    """(op, law, fan-in count, why its crossover is undetermined at ``d``'s init or None) of each use whose transform
-    has a first-step law (`Transform.action_law`) at its declared input (``declared``: one for every read, or by the
-    use's output name): undetermined where the law's premise misses the read (`SignAction.misses`) or its parameter has
-    several uses (tied, shared), whose gradients its step sums. Refused: a name that is no such read, a declaration no
-    use has a law at, and, on a read the law covers, a P_eff above the read's use count where its input law
-    establishes that bound (`SignAction.bounded`)."""
+    """(op, law or None, fan-in or None, why its step-one crossover is undetermined or None) per use with a first-step
+    law at its declared input (``declared``: for every read, or by output name) or carrying the hard crossover such a
+    law reads (`_readable`). Undetermined: no law or fan-in there, the law's premise misses it, or its parameter has
+    several uses. Refused: a name or declaration no use has a law at; a P_eff above a bound its law establishes."""
     named = isinstance(declared, Mapping)
     init = provenance.zero_set(d)
     uses = Counter(op.param.name for op in d.graph.ops if op.param is not None)
+    signed = {c.tensor for cs in d.crossovers.values() for c in cs if _readable(c, SignAction)}
     out = []
     with provenance.memoized(init):             # the init provenance once for every read
         for op in d.graph.ops:
@@ -241,10 +233,15 @@ def _laws(d, optimizer, declared, options) -> list:
                 continue
             given = declared.get(op.output.name) if named else declared
             result = d.params[op.param.name]
-            law = None if given is None else optimizer.transform_for(result.param, result.geometry).action_law(
-                result.geometry, given, **options)
+            transform = optimizer.transform_for(result.param, result.geometry)
+            law = None if given is None else transform.action_law(result.geometry, given, **options)
             count = _fan_in(op, d.graph)
             if law is None or count is None:
+                if op.output.name in signed:
+                    why = ("no input law is declared for it" if given is None else
+                           f"its transform {transform.name} has no first-step law at the declared input "
+                           "(`Transform.action_law`)" if law is None else "its fan-in at the base build is unknown")
+                    out.append((op, None, count, f"crossover undetermined: {why}"))
                 continue
             why = None
             if (missed := law.misses(d.graph, op, init)) is not None:
@@ -258,21 +255,23 @@ def _laws(d, optimizer, declared, options) -> list:
                 raise DerivationError(f"{op.output.name}: the {law.what} {most:g} exceeds {hard.what} = {hard.base}, "
                                       "which its input law bounds it by")
             out.append((op, law, count, why))
-    if named and (unknown := sorted(set(declared) - {op.output.name for op, *_ in out})):
+    lawful = {op.output.name for op, law, *_ in out if law is not None}
+    if named and (unknown := sorted(set(declared) - lawful)):
         raise DerivationError(f"declared inputs for {unknown[:3]}: no use there has a first-step law at its input "
                               "(`Transform.action_law`) and a fan-in")
-    if not out:
+    if not lawful:
         raise DerivationError(f"declared {type(declared).__name__}: no use has a first-step law at it "
                               "(`Transform.action_law`) and a fan-in")
     return out
 
 
-def _readable(c: Crossover, law, fan_in: BaseCount) -> bool:
+def _readable(c: Crossover, law, fan_in: BaseCount | None = None) -> bool:
     """Whether ``c`` is the hard count's crossover ``law`` reads: its claim's, above, every step, no unit, the count it
-    replaces fixed along the axis and the fan-in growing along it."""
+    replaces fixed along the axis and the fan-in (where known) growing along it."""
     ray = {c.axis: Fraction(1)}
     return (c.claim == law.claim and c.holds == "above" and c.regime == "any" and not c.unit
-            and any(b.input == law.reads and b.size.at(ray) == 0 for b in c.base) and fan_in.size.at(ray) != 0)
+            and any(b.input == law.reads and b.size.at(ray) == 0 for b in c.base)
+            and (fan_in is None or fan_in.size.at(ray) != 0))
 
 
 def _check(d, op, law, fan_in: BaseCount, axis: str) -> None:
@@ -347,7 +346,7 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
                 _check(d, op, law, fan_in, axis)
             laws[op.output.name] = (law, fan_in)
         else:
-            missed[op.output.name] = (law, fan_in, why)
+            missed[op.output.name] = (law or SignAction, fan_in, why)
     record = Stated("undetermined finite-width reads", "the declared input's law does not cover these reads, whose "
                     "step-one crossover is undetermined: " + "; ".join(f"{name}: {why}"
                                                                        for name, (*_, why) in missed.items()))
@@ -370,8 +369,14 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
     the coefficient is its parameter's lr, whose derived exponent keeps the step only after the meeting (init, eps and
     betas do not read the action). Refused as `declare` refuses."""
     out = []
+    ray = {axis: Fraction(1)}
     for op, law, fan_in, why in _laws(d, optimizer, declared, options):
-        rate = float(fan_in.size.at({axis: Fraction(1)}))
+        if fan_in is None:      # no law: reported where its hard crossover is along the axis
+            if any(c.tensor == op.output.name and c.axis == axis and _readable(c, SignAction)
+                   for cs in d.crossovers.values() for c in cs):
+                out.append(Read(op.param.name, op.output.name, axis, None, undetermined=why))
+            continue
+        rate = float(fan_in.size.at(ray))
         if rate == 0:
             continue
         if why is not None:

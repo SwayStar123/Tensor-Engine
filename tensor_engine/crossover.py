@@ -61,10 +61,9 @@ class Crossover:
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
-    upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a step-one identity
-    placed by a finite law at a declared input (`finite_width.declare`): the interval its crossover lies in ((0, inf):
-    the law undetermined for the read, ``crossover`` None), ``crossover`` its upper end, so ratios before that are
-    crossed (`crossed_by`), not a bias under an upper bound; `exact` where the interval is a point."""
+    upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
+    interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
+    before which are crossed (`crossed_by`)."""
     tensor: str
     quantity: str
     axis: str

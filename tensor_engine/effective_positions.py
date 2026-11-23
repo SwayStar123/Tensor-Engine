@@ -82,8 +82,11 @@ class EffectivePositions:
 
     @property
     def span(self) -> tuple[float, float]:
-        """The interval 1/P_eff is known to lie in: the bracket where ``inverse`` is its midpoint, else the value."""
-        return self.bracket if self.approximate else (self.inverse, self.inverse)
+        """The interval 1/P_eff is known to lie in: the bracket where ``inverse`` is its midpoint, all of [0, 1] for an
+        estimate whose error is not estimated (``error`` None: it decides no side), else the value."""
+        if self.approximate:
+            return self.bracket
+        return (0.0, 1.0) if self.error is None else (self.inverse, self.inverse)
 
     @property
     def value(self) -> float:
@@ -165,7 +168,9 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
     if not isinstance(law, str) or not law.strip():
         raise ValueError("declared P_eff needs the law it was derived under")
     return EffectivePositions(0.0 if p_eff == math.inf else 1 / p_eff,
-                              (Stated("declared positions law", f"P_eff = {p_eff} as declared: {law}"), SIGN_LAW),
+                              (Stated("declared positions law", f"P_eff = {p_eff} as declared: {law}; every output "
+                                      "row moving; P_eff <= the read's uses per step "
+                                      + ("established by the law, checked" if bounded else "not checked")), SIGN_LAW),
                               bounded=bounded)
 
 
@@ -252,7 +257,7 @@ def gaussian(gram, cotangent_covariance=None) -> EffectivePositions:
     cotangents = "isotropic" if cotangent_covariance is None else "declared"
     law = Stated("Gaussian uses", f"inputs N(0, S) across T = {t_uses} uses with {cotangents} Gaussian cotangents; "
                  f"1/P_eff by P300 (9)'s Laplace quadrature, estimated error {error / trace:.2g} (tail bounds plus a "
-                 "trapezoid estimate)")
+                 "trapezoid estimate, read as exact); every output row moving (d'Sd > 0 almost surely, L != 0)")
     return EffectivePositions(float(integral / trace), (law, SIGN_LAW), float(error / trace))
 
 

@@ -11,7 +11,7 @@ from scipy import integrate
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import finite_width as fw
-from tensor_engine.calculus import Elementwise, SecondMoment
+from tensor_engine.calculus import ADAM_MINI, Assignment, Elementwise, SecondMoment
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, collisions, declared, from_kernels, gaussian
 from tensor_engine.errors import DerivationError
@@ -264,7 +264,9 @@ def test_report_gives_each_read_its_side_and_drift_and_none_far_after():
         assert name in text and "before" in text and "after" in text
         assert ("a step-one prediction conditional on declared positions law, Gaussian sign response and the "
                 "declared damping u = 0" in text)
-    assert fw.report(d, ADAM, {"head": p}, "width", ratios, tolerance=0.05, **SIGN) == (reads["head"],)
+    assert fw.report(d, ADAM, {"head": p}, "width", ratios, tolerance=0.05, **SIGN) == (
+        fw.Read("W1", "W1", "width", 32, undetermined="crossover undetermined: no input law is declared for it"),
+        reads["head"])
     with pytest.raises(ValueError, match="declare damping=u"):       # Adam's eps: no default damping
         fw.report(d, ADAM, p, "width", ratios)
     for optimizer, given in ((SGD, p), (ADAM, 50.0)):     # no law at the declaration: refused, not empty
@@ -272,6 +274,48 @@ def test_report_gives_each_read_its_side_and_drift_and_none_far_after():
             fw.report(derive_for(head(), optimizer), optimizer, given, "width", ratios, **SIGN)
         with pytest.raises(DerivationError, match="no use has a first-step law"):
             fw.declare(derive_for(head(), optimizer), optimizer, given, **SIGN)
+
+
+def test_a_sign_read_without_an_applicable_law_is_undetermined_not_the_hard_count():
+    """A sign read with no law (not named in the declaration, or its transform has none at the input) keeps no
+    hard-count crossover at step one: both `declare` (an undetermined crossover, recorded) and `report` say why; a read
+    with no sign crossover (Muon's) is not one."""
+    p = declared(40.0, "a test's declared P_eff")
+    mixed = Assignment([(lambda param, _: param.name == "W1", ADAM_MINI, None), (lambda *_: True, ADAM, None)], "mixed")
+    muon = Assignment([(lambda param, _: param.name == "W1", MUON, None), (lambda *_: True, ADAM, None)], "muon")
+    cases = ((ADAM, {"head": p}, "no input law is declared for it"),
+             (mixed, p, "its transform adam_mini_rows has no first-step law at the declared input"))
+    for optimizer, given, why in cases:
+        d = derive_for(head(), optimizer)
+        (w1,) = (x for x in fw.report(d, optimizer, given, "width", (1, 2), **SIGN) if x.tensor == "W1")
+        assert w1.undetermined == f"crossover undetermined: {why}" + ("" if why.endswith("it") else
+                                                                       " (`Transform.action_law`)")
+        read = fw.declare(d, optimizer, given, **SIGN)
+        first = {c for found in read.crossovers.values() for c in found if c.tensor == "W1" and c.applies(1)
+                 and c.claim == SIGN_UPDATE_COHERENCE.name}
+        assert first and all(c.span == (0, math.inf) for c in first)
+        (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
+        assert f"W1: {w1.undetermined}" in record.statement
+    d = derive_for(head(), muon)
+    assert not any(c.tensor == "W1" and c.claim == SIGN_UPDATE_COHERENCE.name
+                   for found in d.crossovers.values() for c in found)
+    assert [x.tensor for x in fw.report(d, muon, p, "width", (1, 2), **SIGN)] == ["head"]
+
+
+def test_an_estimate_of_unestimated_error_decides_no_side():
+    """A one-draw kernel estimate (`from_kernels(coordinates=n)`, error None) is not bounded: its span is all of
+    [0, 1], so its crossover is not exact, its sides are undetermined and its output says so."""
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=(200, 64))
+    q = from_kernels(x @ x.T / 64, rng.normal(size=(200, 8)), coordinates=64)
+    assert q.error is None and q.span == (0.0, 1.0)
+    d = derive_for(head(), ADAM)
+    (r,) = (x for x in fw.report(d, ADAM, q, "width", (1, 4, 16), **SIGN) if x.tensor == "W1")
+    assert {w.side for w in r.widths} == {fw.UNDETERMINED_SIDE} and r.crossover[1] == math.inf
+    assert "an estimate of unestimated error" in str(r)
+    first = {c for found in fw.declare(d, ADAM, q, **SIGN).crossovers.values() for c in found
+             if c.span is not None and c.tensor == "W1"}
+    assert first and not any(c.exact for c in first) and all(c.crossed_by(10 ** 6, 10 ** 7, 0.1) for c in first)
 
 
 def test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them():
@@ -436,7 +480,9 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
     assert r.derivation.crossed_along("width", (1, 4, 16), step=1, tolerance=0.25) == {}
     deep = next(x.tensor for x in mixed)
     by_read = fw.declare(r.derivation, ADAM, {deep: declared(60.0, "a test's per-read P_eff")}, **SIGN)
-    assert {c.tensor for found in by_read.crossovers.values() for c in found if c.span is not None} == {deep}
+    by_span = {c for found in by_read.crossovers.values() for c in found if c.span is not None}
+    assert {c.tensor for c in by_span if c.exact} == {deep}
+    assert {c.tensor for c in by_span if not c.exact} == {c.tensor for c in laws} - {deep}     # not named: undetermined
 
 
 SCOPES = ("norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense", "linear", "zero table",
@@ -558,7 +604,7 @@ def test_a_parameter_with_several_reads_is_undetermined_by_both():
     assert reads["W_in"].undetermined is None and reads["W_in"].widths
     laws = {c for found in fw.declare(d, ADAM, p, **SIGN).crossovers.values() for c in found if c.span is not None}
     assert {c.tensor for c in laws if c.exact} == {"W_in", "head"}
-    assert {c.tensor for c in laws if c.crossover is None} == {"A", "B"} & {c.tensor for c in laws}
+    assert {c.tensor for c in laws if c.crossover is None} == {"A", "B"}
 
 
 def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():

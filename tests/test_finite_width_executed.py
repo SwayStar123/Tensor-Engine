@@ -10,12 +10,14 @@ from functools import cache
 
 import numpy as np
 import pytest
+import torch
 
 from tensor_engine import ADAM
 from tensor_engine.effective_positions import collisions, declared
 from tensor_engine.finite_width import AFTER, SignAction, report
 from tensor_engine.torch_optim import DEFAULT_EPS
-from tests.finite_width_measure import first_steps, law_change, lookup_matrices, normed_input_matrices, paired_slopes
+from tests.finite_width_measure import (_row_damping, first_steps, law_change, lookup_matrices, normed_input_matrices,
+                                        paired_slopes)
 
 pytestmark = [pytest.mark.slow, pytest.mark.torch_threads(2)]
 
@@ -93,6 +95,22 @@ def test_executed_slope_follows_the_law_across_the_meeting(crossing):
     assert _sign_limit(steps, names)
     assert all(n0 < h0 and h1 < n1 for (n0, h0), (n1, h1) in (_meetings(steps, name) for name in names))
     assert not _off(steps, names)
+
+
+def test_the_damping_is_the_weakest_rows_not_the_median_entrys():
+    """`_row_damping` on a synthetic gradient (stored transposed, times 3): one weak row among strong ones has
+    u = eps / RMS above SIGN_LIMIT where the median entry's is below it; a gradient that is no multiple of the rows is
+    refused."""
+    rng = np.random.default_rng(0)
+    rows = rng.normal(size=(10, 64))
+    rows[3] *= 1e-4
+    eps = 1e-8
+    grad = torch.from_numpy(3 * rows.T.copy())
+    assert eps / float(grad.abs().median()) < SIGN_LIMIT
+    u = _row_damping(eps, grad, rows)
+    assert u == pytest.approx(eps / (3 * np.sqrt((rows[3] ** 2).mean())), rel=1e-12) and u > SIGN_LIMIT
+    with pytest.raises(AssertionError, match="not a multiple"):
+        _row_damping(eps, grad + 1.0, rows)
 
 
 def test_the_sign_limit_check_fails_on_damped_rows():

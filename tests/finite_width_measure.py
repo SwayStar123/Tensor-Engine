@@ -105,7 +105,7 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
 def _row_damping(eps: float, grad: torch.Tensor, rows: np.ndarray) -> float:
     """The largest u = eps / RMS over the moving output rows of the executed gradient ``grad``, which is c ``rows``
     (cotangents' x inputs, one row per output unit) up to layout: checked entrywise, c from the Frobenius norms."""
-    g = np.sort(np.abs(grad.detach().numpy()))
+    g = np.sort(np.abs(grad.detach().numpy().ravel()))
     scale = math.sqrt(float((g ** 2).sum()) / float((rows ** 2).sum()))
     if not np.allclose(g, scale * np.sort(np.abs(rows.flatten())), rtol=1e-9, atol=1e-12 * g.max()):
         raise AssertionError("the executed gradient is not a multiple of the cotangents' outer product with the inputs")
