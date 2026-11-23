@@ -31,8 +31,9 @@ theorem nexort_in_probability_identity_holds : nexort_in_probability_identity :=
 theorem nexort_complete_identity_holds : nexort_complete_identity :=
   @Programs.OuterAS.nexort_complete
 
-theorem nexort_ae_identity_holds : nexort_ae_identity :=
-  @Programs.OuterAS.nexort_ae
+theorem nexort_ae_identity_holds : nexort_ae_identity := by
+  intro M V d r H P K S _ μ X θ c₀ hX hθ
+  exact Programs.OuterNG.nexort_feedback_ae H P K hX hθ
 
 theorem nexort_ae_every_coupling_identity_holds : nexort_ae_every_coupling_identity :=
   @Programs.OuterAS.nexort_ae_every_coupling
@@ -61,23 +62,18 @@ theorem nexort_scalar_rate_witness_identity_holds : nexort_scalar_rate_witness_i
 theorem nexort_shifted_avg_rate_witness_identity_holds : nexort_shifted_avg_rate_witness_identity :=
   Programs.OuterRate.nexort_shifted_avg_rate_witness
 
-theorem nongaussian_master_identity_holds : nongaussian_master_identity :=
-  @Programs.OuterNG.nongaussian_master
+theorem nongaussian_master_identity_holds : nongaussian_master_identity := by
+  intro M V d r K H P E f c₀ S _ μ _ X θ hs hP hf hX hm hM hθ
+  exact Programs.OuterNG.nongaussian_feedback_master H P E hs hP hf hX hm hM hθ
+
+theorem rademacher_feedback_witness_identity_holds : rademacher_feedback_witness_identity :=
+  Programs.OuterNG.rademacher_feedback_witness
 
 theorem nongaussian_scalar_in_probability_identity_holds : nongaussian_scalar_in_probability_identity :=
   @Programs.OuterNG.nongaussian_scalar_in_probability
 
 theorem nongaussian_scalar_complete_identity_holds : nongaussian_scalar_complete_identity :=
   @Programs.OuterNG.nongaussian_scalar_complete
-
-theorem nongaussian_scalar_ae_identity_holds : nongaussian_scalar_ae_identity :=
-  @Programs.OuterNG.nongaussian_scalar_ae
-
-theorem nongaussian_scalar_lp_identity_holds : nongaussian_scalar_lp_identity :=
-  @Programs.OuterNG.nongaussian_scalar_lp
-
-theorem nongaussian_scalar_rate_as_identity_holds : nongaussian_scalar_rate_as_identity :=
-  @Programs.OuterNG.nongaussian_scalar_rate_as
 
 theorem nongaussian_scalar_rate_identity_holds : nongaussian_scalar_rate_identity :=
   @Programs.OuterNG.nongaussian_scalar_rate
@@ -111,8 +107,5 @@ theorem wasserstein_sampling_comparison_identity_holds : wasserstein_sampling_co
 
 theorem gaussian_quantization_floor_identity_holds : gaussian_quantization_floor_identity :=
   @Programs.OuterNG.gaussian_quantization_floor
-
-theorem gaussian_input_sampling_floor_identity_holds : gaussian_input_sampling_floor_identity :=
-  @Programs.OuterNG.gaussian_input_sampling_floor
 
 end TensorEngine

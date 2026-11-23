@@ -454,7 +454,7 @@ private lemma gaussian_interval_mass_le (a r : ℝ) :
         ← ENNReal.ofReal_mul (by norm_num : (0 : ℝ) ≤ 1 / 2)]
       exact congrArg ENNReal.ofReal (by ring)
 
-/-- The iid Gaussian ket has an n⁻¹ᐟᵈ sampling floor for all q ≥ 1, P74 (V), [TP4b:1241-1246]. -/
+/-- Even the iid comparison rows have the d = 3 population W₂ floor ¼n⁻¹ᐟ³ [TP4b:1241-1246]. -/
 theorem gaussian_quantization_floor {d n : ℕ} (hd : 0 < d) (hn : 0 < n)
     (A : Fin n → Fin d → ℝ) {q : ℝ} (hq : 1 ≤ q) :
     ENNReal.ofReal ((1 / 4 : ℝ) * (n : ℝ) ^ (-(1 / (d : ℝ)))) ≤
@@ -576,17 +576,5 @@ theorem gaussian_quantization_floor {d n : ℕ} (hd : 0 < d) (hn : 0 < n)
     ENNReal.ofReal (r / 2) = (ENNReal.ofReal (r / 2) ^ q) ^ (1 / q) := by
       rw [← ENNReal.rpow_mul, hroot, ENNReal.rpow_one]
     _ ≤ _ := ENNReal.rpow_le_rpow hcost (by positivity)
-
--- P74 (V) couples to iid ket rows. Three initial vectors already have the joint input ket N(0,I₃) [TP4b:1101-1105].
-/-- Pair the three actual Gaussian inputs with themselves at the same row index. -/
-theorem gaussian_input_sampling_floor (M : ℕ) {n : ℕ} (hn : 0 < n) :
-    MeasurePreserving (Prod.fst : PrimitiveDraw M 3 n → _) (primitiveLaw M 3 n)
-      (Measure.pi fun _ : Fin n => stdPi 3) ∧
-    ∀ x : PrimitiveDraw M 3 n, traceDistance x.1 x.1 = 0 ∧
-      ENNReal.ofReal ((1 / 4 : ℝ) * (n : ℝ) ^ (-(1 / 3 : ℝ))) ≤ wasserstein 2 (empiricalLaw x.1) (stdPi 3) := by
-  refine ⟨measurePreserving_fst, fun x => ?_⟩
-  constructor
-  · simp [traceDistance, Stab.ms]
-  · exact gaussian_quantization_floor (by decide : 0 < 3) hn x.1 (by norm_num)
 
 end TensorEngine.Programs.OuterNG

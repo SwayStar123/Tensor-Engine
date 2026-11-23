@@ -130,7 +130,7 @@ def flatKernel {d : ℕ} (P : ScalarKernels d) (k : ℕ)
   P.kernel (fun i => v (.inl i)) k (fun j => v (.inr (none, j)))
     (fun t j => v (.inr (some t, j)))
 
-/-- Check only the executed lines, using the constant companion on primitive input lines. -/
+/-- The primitive syntax also requires a PL proof for these polynomially smooth encoded lines. -/
 def SmoothPrefix {M d : ℕ} (P : ScalarProgram M d) (K : ℕ) : Prop :=
   ∀ k < K, Univ.PolySmooth (flatKernel P.toScalarKernels k)
 
