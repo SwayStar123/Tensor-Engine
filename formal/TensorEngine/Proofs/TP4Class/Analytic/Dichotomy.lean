@@ -32,9 +32,10 @@ theorem gramChange_vanishes (N : Network k d) (hφ : Smooth N.act) (hp : N.param
     refine Tight.mono (Eventually.of_forall fun n z => ?_) ((tight_const (μ := drawLaw k d) 1).add hg)
     let v := X x n z
     have hs : Soundness.rms v ^ 2 = Training.gram v v := by
-      simp only [Soundness.rms_sq, Training.gram, pow_two]
+      rw [Soundness.rms, Real.sq_sqrt (by positivity)]
+      simp only [Training.gram, pow_two]
     change |Soundness.rms v| ≤ 1 + |Training.gram v v|
-    rw [← hs, abs_of_nonneg (sq_nonneg _), abs_of_nonneg (Soundness.rms_nonneg _)]
+    rw [← hs, abs_of_nonneg (sq_nonneg (Soundness.rms v)), abs_of_nonneg (Soundness.rms_nonneg _)]
     nlinarith [sq_nonneg (Soundness.rms v - 1)]
   have gram_small {v w : Rows k d} (hv : CvP (drawLaw k d) (rms v) 0)
       (hw : Tight (drawLaw k d) (fun n z => |rms w n z|)) :
