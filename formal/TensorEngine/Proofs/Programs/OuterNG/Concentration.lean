@@ -1,19 +1,15 @@
 import Mathlib.Analysis.Calculus.FDeriv.Symmetric
-import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Analysis.Convex.Integral
-import Mathlib.Analysis.Convex.Mul
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
 import Mathlib.Analysis.SpecialFunctions.JapaneseBracket
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
+import Mathlib.Analysis.Calculus.ContDiff.FiniteDimension
+import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import TensorEngine.Proofs.Programs.OuterNG.Partials
-import TensorEngine.Proofs.Programs.OuterRate.Primitive
+import TensorEngine.Proofs.Programs.OuterRate.Master
 import TensorEngine.Proofs.Programs.Univ.Backprop.Bound
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Entry
 import TensorEngine.Proofs.Programs.Univ.PolySmooth
-import Mathlib.Analysis.Calculus.ContDiff.FiniteDimension
-import Mathlib.Analysis.Calculus.ParametricIntegral
-import Mathlib.Data.List.OfFn
-import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal ContDiff

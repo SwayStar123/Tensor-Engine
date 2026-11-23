@@ -10,10 +10,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Outer"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterAS.Counterexample",
-                                 "TensorEngine.Proofs.Programs.OuterNG.RateReplacements",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.OuterNG.RateReplacements",
                                  "TensorEngine.Proofs.Programs.OuterNG.Setup",
-                                 "TensorEngine.Proofs.Programs.OuterNG.Transport",
                                  "TensorEngine.Proofs.Programs.OuterRate.ShiftedAvg",
                                  "TensorEngine.Proofs.Programs.OuterRate.Witness")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")

@@ -1,7 +1,6 @@
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.MeasureTheory.Function.LpSeminorm.CompareExp
 import Mathlib.Analysis.SpecialFunctions.SmoothTransition
-import Mathlib.MeasureTheory.Integral.MeanInequalities
 import Mathlib.MeasureTheory.Measure.WithDensity
 import TensorEngine.Proofs.Programs.OuterAS.Master
 import TensorEngine.Proofs.Programs.Univ.PolyComp
