@@ -1,35 +1,7 @@
-import Batteries.Tactic.OpenPrivate
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
-import Mathlib.Tactic.LinearCombination
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.AdamSdeLimit.Rates
-import TensorEngine.Proofs.TP4bLimits.NT.Limit
-import TensorEngine.Proofs.TP4bLimits.Clip.Maximal
-import TensorEngine.Proofs.Programs.OuterRate.Primitive
-import TensorEngine.Proofs.Programs.OddGauss
-import TensorEngine.Proofs.Programs.Tight
-import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.ProgramsAS.Stable
-import TensorEngine.Proofs.Programs.Univ.Layered.Block
-import TensorEngine.Proofs.Programs.Univ.Layered.Split
-import TensorEngine.Proofs.Programs.Univ.Cavity.Theta
-import TensorEngine.Proofs.Programs.Rate.Rows
-import TensorEngine.Proofs.Programs.OuterRate.Projection
-import TensorEngine.Soundness.DeepInitBasic
-import TensorEngine.Soundness.GaussLayer
-import TensorEngine.Soundness.GaussLayer2
-import TensorEngine.Soundness.RatesBasic
-import TensorEngine.Soundness.RatesProd
-import Mathlib.MeasureTheory.Measure.OpenPos
-import Mathlib.Basic.Sign.Basic
-import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import Mathlib.Analysis.PSeries
-import Mathlib.MeasureTheory.Constructions.Polish.Basic
-import Mathlib.MeasureTheory.MeasurableSpace.Instances
 import Mathlib.Probability.ProductMeasure
-import Mathlib.Analysis.InnerProductSpace.GramMatrix
-import Mathlib.Algebra.Order.Interval.Finset.SuccPred
-import TensorEngine.Proofs.TP4bLimits.Dichotomy.Outcomes
+import TensorEngine.Proofs.TP4bLimits.Dichotomy.Regimes
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped BigOperators ENNReal
@@ -45,20 +17,11 @@ namespace Experiment
 
 variable (E : Experiment H d B) (p : AbcdParam (H+1))
 
-open private MuSample RowField RowExpr RowExpr.congr RowExpr.sum RowExpr.mul RowExpr.input
-  RowExpr.scalar RowExpr.mat RowExpr.map RowExpr.activation RowExpr.swap RowExpr.column
-  RowExpr.mean RowExpr.sub RowExpr.probe MuSample.mk MuSample.n MuSample.pos MuSample.c MuSample.z
-  matrixEdge compile_row_exprs MuEdge MuEdge.layer MuEdge.atRow MuEdge.input MuEdge.middle
-  MuEdge.output
-  from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
+open private RowExpr.congr RowExpr.sum RowExpr.mul RowExpr.input RowExpr.scalar RowExpr.map
+  RowExpr.activation RowExpr.sub RowExpr.probe MuSample.mk MuSample.n MuSample.c MuSample.z
+  MuEdge.layer MuEdge.input MuEdge.middle MuEdge.output from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 
-open private FieldIndex fieldSlot fieldCov fieldGaussian fieldGaussian_pair bp_field_law
-  pass_marginals from TensorEngine.Proofs.TP4bLimits.NT.Limit
-
-open private MuState MuState.input MuState.action MuPast mu_initial_state mu_history_state
-  from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
-
-open private normal_of_rows from TensorEngine.Proofs.TP4bLimits.NT.Limit
+open private MuState.input from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 
 def activeOperator (t : ℕ) (χ : Fin (t+1) → Rows B) : Rows B :=
   fun a => ∑ l : Layer H,
@@ -1257,8 +1220,8 @@ theorem layerIncrement_eq_slope (T : Schedule B) (s : ℕ) (a : Fin B) (l : Laye
   simpa only [secantPath, layerIncrement, sub_zero, sub_self, zero_mul, one_mul,
     add_zero, zero_add, div_one] using he.symm
 
-open private updatePrefix layerLogit layerLogit_deriv segmentWeights baseSamples edgeAverage
-  edgeAverage_mono from TensorEngine.Proofs.TP4bLimits.NT.Limit
+open private updatePrefix layerLogit layerLogit_deriv segmentWeights edgeAverage edgeAverage_mono
+  from TensorEngine.Proofs.TP4bLimits.NT.Limit
 open private layerSum_eq_on from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 
 /-- The head is the mixed Jacobian in optimizer units and the tail is the executed input history. -/

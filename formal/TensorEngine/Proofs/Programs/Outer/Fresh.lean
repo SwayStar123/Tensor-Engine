@@ -6,7 +6,6 @@
    with pseudo-Lipschitz coordinates carries the law along (`LawConv.comp`), and rows at vanishing even-moment
    distance share their limits (`LawConv.transfer`). -/
 import TensorEngine.Proofs.Blocks.PLx
-import TensorEngine.Proofs.Limits.Netsor
 import TensorEngine.Proofs.Programs.Outer.Vstat
 import TensorEngine.Proofs.Programs.Stability.Tail
 

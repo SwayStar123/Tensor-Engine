@@ -1,34 +1,7 @@
-import Batteries.Tactic.OpenPrivate
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
-import Mathlib.Tactic.LinearCombination
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.AdamSdeLimit.Rates
-import TensorEngine.Proofs.TP4bLimits.NT.Limit
-import TensorEngine.Proofs.TP4bLimits.Clip.Maximal
-import TensorEngine.Proofs.Programs.OuterRate.Primitive
-import TensorEngine.Proofs.Programs.OddGauss
-import TensorEngine.Proofs.Programs.Tight
-import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.ProgramsAS.Stable
-import TensorEngine.Proofs.Programs.Univ.Layered.Block
-import TensorEngine.Proofs.Programs.Univ.Layered.Split
-import TensorEngine.Proofs.Programs.Univ.Cavity.Theta
-import TensorEngine.Proofs.Programs.Rate.Rows
-import TensorEngine.Proofs.Programs.OuterRate.Projection
-import TensorEngine.Soundness.DeepInitBasic
-import TensorEngine.Soundness.GaussLayer
-import TensorEngine.Soundness.GaussLayer2
-import TensorEngine.Soundness.RatesBasic
-import TensorEngine.Soundness.RatesProd
-import Mathlib.MeasureTheory.Measure.OpenPos
-import Mathlib.Basic.Sign.Basic
-import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import Mathlib.Analysis.PSeries
-import Mathlib.MeasureTheory.Constructions.Polish.Basic
-import Mathlib.MeasureTheory.MeasurableSpace.Instances
 import Mathlib.Probability.ProductMeasure
-import Mathlib.Analysis.InnerProductSpace.GramMatrix
-import Mathlib.Algebra.Order.Interval.Finset.SuccPred
+import TensorEngine.Proofs.TP4bLimits.Dichotomy.Outcomes
 import TensorEngine.Proofs.TP4bLimits.Dichotomy.Transition
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -48,8 +21,7 @@ variable (E : Experiment H d B) (p : AbcdParam (H+1))
 open private fieldCov from TensorEngine.Proofs.TP4bLimits.NT.Limit
 
 open private ProbeDrive ProbeDrive.active ProbeDrive.inactive probePostMap probe_post_path
-  probeInputRow probe_input_row_pl probeInversePath
-  from TensorEngine.Proofs.TP4bLimits.Dichotomy.ProbeRows
+  probe_input_row_pl probeInversePath from TensorEngine.Proofs.TP4bLimits.Dichotomy.ProbeRows
 
 open private initial_pair_ae probe_pre_marginal
   from TensorEngine.Proofs.TP4bLimits.Dichotomy.Regimes

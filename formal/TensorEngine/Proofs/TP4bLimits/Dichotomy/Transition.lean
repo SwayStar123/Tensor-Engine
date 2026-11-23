@@ -557,7 +557,7 @@ private theorem init_pair_law (hi : p.InitStable) (a : Fin B) (k : Fin H) (f : R
   simpa only [Fin.val_succ, hr] using hz
 
 open private probe_replay_forward probe_replay_reverse probeQueryMatrix ProbeRest probeJoin
-  probe_join_law probe_operands_measurable probeSquareRow probeDirection probeReverseResponse
+  probe_join_law probe_operands_measurable probeDirection
   from TensorEngine.Proofs.TP4bLimits.Dichotomy.ProbeSim
 
 section Replay
