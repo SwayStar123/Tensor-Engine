@@ -43,7 +43,43 @@ theorem bad_output_unstable (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hi : p.
 
 theorem strict_readout_of_stable (N : Network k d) [NeZero d] (hφ : Smooth N.act)
     (hs : Stable N) : 1/2 < N.param.initCost (Fin.last _) := by
-  sorry
+  classical
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  let ξ : Input d := fun _ => 1
+  have hξ : ξ ≠ 0 := by
+    intro he
+    let i : Fin d := ⟨0, Nat.pos_of_ne_zero (NeZero.ne d)⟩
+    have hi : (1 : ℝ) = 0 := congrFun he i
+    exact one_ne_zero hi
+  have hne : ∃ x, N.act x ≠ 0 := by
+    by_contra hne
+    have hzero (x : ℝ) : N.act x = 0 := by
+      by_contra hx
+      exact hne ⟨x, hx⟩
+    obtain ⟨A, hA, h⟩ := ((hs.1 ξ hξ).1 .post (Fin.last k)).2
+    obtain ⟨z, hz⟩ := h.exists
+    obtain ⟨n, hn⟩ := hz.exists
+    have hA' : A ≤ 0 := by
+      simpa [widthScale, vector, Weights.x, hzero, Soundness.rms] using hn
+    exact (not_le_of_gt hA) hA'
+  have hi := (initial_iff N hφ hne).1 hs.1
+  by_contra h
+  have hb : N.param.initCost (Fin.last _) = 1 / 2 := le_antisymm (le_of_not_gt h) hi.2
+  let u : Routine d :=
+    { η := 0
+      sample := fun _ => ξ
+      loss := fun _ => id
+      diff := fun _ => differentiable_id
+      continuousGrad := fun _ => by simpa using continuous_const }
+  obtain ⟨bound, hbound⟩ := (hs.2 u 0 ξ).2
+  obtain ⟨z, hz, hbounded⟩ := ((boundary_unbounded N hφ hi hne hb ξ hξ).and hbound).exists
+  obtain ⟨B, hB⟩ := exists_nat_gt (bound (initialHistory N z))
+  apply hz B
+  filter_upwards [hbounded] with n hn
+  change |initialLogit N ξ n (z n)| ≤ bound (initialHistory N z) at hn
+  exact not_lt_of_ge (hn.trans hB.le)
 
 /-- TP4 Thm 3.3 with literal product-space almost-sure stability [MP:56–75, 606–611, 1121–1134]. -/
 theorem stability_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
