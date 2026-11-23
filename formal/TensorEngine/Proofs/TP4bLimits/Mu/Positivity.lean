@@ -1,9 +1,5 @@
 import TensorEngine.Ops.Elementwise
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Data.Fin.VecNotation
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.NormNum
 
 open MeasureTheory
 

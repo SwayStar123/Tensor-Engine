@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.TP4bLimits.Mu.EpsilonZero
-import TensorEngine.Proofs.Programs.General.X.LawG
 import TensorEngine.Proofs.Programs.Measurable.GSRegress
+import TensorEngine.Proofs.TP4bLimits.Mu.EpsilonZero
 
 open MeasureTheory Filter Topology
 

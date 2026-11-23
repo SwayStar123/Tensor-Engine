@@ -1129,7 +1129,10 @@ covers pseudo-Lipschitz empirical tests of any degree on finite-horizon selectio
 given space under the corresponding initial-scalar convergence. `mlp_test_predictions` covers finite held-out input/time selections and `prediction_trajectory_ae`
 puts all fixed times on one event. `shipped_adam_mu_limit` uses positive outside-root damping.
 The conditional ε = 0 extensions cover matrix-free histories with a.e. continuity and matrix traces with regular
-Gaussian replay. `sign_degenerate_readout` rules out a blanket deterministic sign-update readout limit.
+Gaussian replay. `adam_eps0_shallow_predictions` gives one-hidden-layer ε = 0 Adam predictions when the first
+population gradients are a.s. nonzero. `sign_degenerate_readout` rules out a blanket deterministic sign-update readout
+limit, and `adam_eps0_two_step_counterexample` (one softplus neuron, quartic loss) one for ε = 0 Adam: a deterministic
+first trained logit, a two-point second one.
 See [TP4b §9a](papers/tp4b.md#9a-errorstyposinconsistencies-in-the-paper) for the scalar error contraction and positivity corrections.
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)

@@ -1,4 +1,5 @@
 import TensorEngine.Generated.TP4bMu
+import TensorEngine.Proofs.TP4bLimits.Mu.Positivity
 
 namespace TensorEngine
 
@@ -53,6 +54,13 @@ theorem history_mu_limit_complete_identity_holds : history_mu_limit_complete_ide
 theorem nondegenerate_history_mu_limit_identity_holds : nondegenerate_history_mu_limit_identity := by
   intro M V B D T u o ho q C δ keep hr hm f L p hf
   exact Programs.Mu.nondegenerate_history_mu_limit u o ho q C δ keep hr hm f L p hf
+
+theorem adam_eps0_shallow_predictions_identity_holds : adam_eps0_shallow_predictions_identity.{w} := by
+  intro B d D T c he h₂ h₂' φ hφ ξ error herr t test u o q h₀ Ω _ ν X hX
+  exact Programs.Mu.adam_eps0_shallow_predictions c he h₂ h₂' φ hφ ξ error herr t test h₀ X hX
+
+theorem adam_eps0_two_step_counterexample_identity_holds : adam_eps0_two_step_counterexample_identity :=
+  Programs.Mu.EpsZeroFrontier.adam_eps0_two_step_counterexample
 
 theorem sign_degenerate_readout_identity_holds : sign_degenerate_readout_identity :=
   Programs.Mu.sign_degenerate_readout

@@ -1,5 +1,5 @@
+import TensorEngine.Proofs.Programs.Adam.Exec
 import TensorEngine.Proofs.TP4bLimits.Mu.MLP
-import TensorEngine.Proofs.NetLaw.Adam
 
 noncomputable section
 

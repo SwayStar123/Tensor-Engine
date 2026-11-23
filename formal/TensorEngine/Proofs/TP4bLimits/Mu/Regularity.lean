@@ -1,10 +1,9 @@
-import TensorEngine.Proofs.TP4bLimits.Mu.Training
+import Mathlib.Analysis.Calculus.MeanValue
+import Mathlib.Analysis.Normed.Lp.PiLp
+import TensorEngine.Proofs.Blocks.PLx
 import TensorEngine.Proofs.Programs.Adam.Defs
 import TensorEngine.Proofs.Programs.NonSmooth.Reg
-import Mathlib.Analysis.Calculus.MeanValue
-import TensorEngine.Proofs.Blocks.PLx
-import TensorEngine.Proofs.Programs.Master
-import Mathlib.Analysis.Normed.Lp.PiLp
+import TensorEngine.Proofs.TP4bLimits.Mu.Training
 
 noncomputable section
 

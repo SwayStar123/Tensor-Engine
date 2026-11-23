@@ -1,22 +1,13 @@
-import TensorEngine.Proofs.TP4bLimits.Mu.MLP
-import TensorEngine.Proofs.TP4bLimits.Mu.Adam
-import TensorEngine.Proofs.Programs.Adam.AdamMap
-import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Events
-import TensorEngine.Proofs.Programs.Adam.Eps0SignDefs
-import TensorEngine.Proofs.Programs.Adam.Eps0Limit
-import TensorEngine.Proofs.Programs.NonSmooth.PB
-import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
-import TensorEngine.Proofs.VardimPL.Master
 import Mathlib.Analysis.Convex.Integral
-import Mathlib.Analysis.Convex.Mul
-import Mathlib.Logic.Equiv.Fin.Basic
 import Mathlib.MeasureTheory.Measure.Portmanteau
 import Mathlib.MeasureTheory.Measure.Sub
-import TensorEngine.Proofs.Programs.Rate.Rows
-import TensorEngine.Proofs.ProgramsAS.Coupling
 import Mathlib.MeasureTheory.Measure.RegularityCompacts
-import Mathlib.Topology.GDelta.MetrizableSpace
 import Mathlib.MeasureTheory.Integral.Pi
+import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Events
+import TensorEngine.Proofs.Programs.Adam.Eps0Limit
+import TensorEngine.Proofs.Programs.Adam.Eps0SignDefs
+import TensorEngine.Proofs.TP4bLimits.Mu.Adam
+import TensorEngine.Proofs.VardimPL.Master
 
 open MeasureTheory Filter Topology
 open scoped ENNReal

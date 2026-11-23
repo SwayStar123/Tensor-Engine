@@ -4,9 +4,8 @@ from .core import Claim, claim_exports
 
 AREA = "TP4bMu"
 LEAN_IMPORTS = (
-    "TensorEngine.Proofs.TP4bLimits.Mu.Adam",
+    "TensorEngine.Proofs.TP4bLimits.Mu.EpsZeroFrontier",
     "TensorEngine.Proofs.TP4bLimits.Mu.Innovation",
-    "TensorEngine.Proofs.TP4bLimits.Mu.Positivity",
     "TensorEngine.Proofs.TP4bLimits.Mu.Representation",
 )
 LEAN_OPENS = (
@@ -281,6 +280,59 @@ NONDEGENERATE_HISTORY_MU_LIMIT = Claim(
 """,
 )
 
+ADAM_EPS0_SHALLOW_PREDICTIONS = Claim(
+    name="adam_eps0_shallow_predictions",
+    used_by=_NO_RULE,
+    statement=("For one hidden layer with all input columns and the readout trainable, assume a differentiable "
+               "activation with pseudo-Lipschitz derivative, pseudo-Lipschitz errors and the bias-corrected Adam "
+               "direction with ε = 0 and 0 < β₂ < 1, which is not pseudo-Lipschitz. If every coordinate of the "
+               "population first backward pass is a.s. nonzero, the vector of held-out predictions at any finite "
+               "family of input and time pairs converges a.s. on the given space, under the Gaussian law at each "
+               "width, to its population limit. Conditional ε = 0 extension [TP4b:1419-1425]."),
+    terms=(),
+    lean_identity="""
+∀ {B d D T : ℕ} (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1)
+  (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : Fin B → Fin d → ℝ)
+  (error : ℕ → (Fin B → ℝ) → Fin B → ℝ) (herr : ∀ t b, ∃ L p, PseudoLipschitz (fun z => error t z b) L p)
+  (t : Fin D → Fin (T+1)) (test : Fin D → Fin d → ℝ),
+  let u : Routine 0 (d+1) 0 B := sharedRoutine c.η error (fun _ g => AdamMlp.adS c g)
+  let o : Outputs 0 (d+1) 0 B := fun b => mlpOutput 0 φ (ξ b)
+  let q : Selection 0 (d+1) 0 T D := fun j => (t j, mlpOutput 0 φ (test j))
+  (∀ v, ∀ᵐ x ∂stdPi (d+1), population (stdPi (d+1)) ((reverseBatch u o 0 .init).vector v) x ≠ 0) →
+  ∀ {Ω : Type w} [MeasurableSpace Ω] {ν : Measure Ω} (X : ∀ n, Ω → PrimitiveDraw 0 (d+1) n),
+    (∀ n, MeasurePreserving (X n) ν (primitiveLaw 0 (d+1) n)) →
+    ∀ᵐ ω ∂ν, Tendsto (fun n j => (mlpOutput 0 φ (test j)).mean
+      (run u o (initial Fin.elim0 (X n ω)) (t j).val).1) atTop
+      (𝓝 (fun j => particleLimit u o q (fun z => z j)))
+""",
+)
+
+ADAM_EPS0_TWO_STEP_COUNTEREXAMPLE = Claim(
+    name="adam_eps0_two_step_counterexample",
+    used_by=_NO_RULE,
+    statement=("Counterexample to the unconditional ε = 0 extension of TP4b's μ-limit. TP4b's printed theorems "
+               "assume Assumption 2.3.2 [TP4b:678-691]: “φ′, ε_t and Q^l_t (all l,t) are pseudo-Lipschitz”, "
+               "satisfied by “SGD and Adam with ε>0” (`docs/papers/tp4b.md`). Take one Gaussian μP softplus "
+               "neuron with unit input, both columns trained by bias-corrected Adam with ε = 0, β₁ = β₂ = 1/2 "
+               "and η = 1 on the smooth fixed quartic loss w⁴/4 − m w³/3, m the first-branch mean. On one "
+               "nested iid Gaussian sample for all widths the first trained logit converges a.s. to m. The "
+               "second converges in distribution to a two-point law with distinct atoms, selected by the sign "
+               "of a nondegenerate centered Gaussian, and converges in probability to no random variable."),
+    terms=(),
+    lean_identity="""
+(∀ᵐ ω ∂EpsZeroFrontier.nestedLaw, Tendsto
+  (fun n => EpsZeroFrontier.prediction EpsZeroFrontier.exampleCfg 1 n ω) atTop
+  (𝓝 (EpsZeroFrontier.center 0 1))) ∧
+  EpsZeroFrontier.twoPoint EpsZeroFrontier.exampleCfg 1 <
+    EpsZeroFrontier.twoPoint EpsZeroFrontier.exampleCfg (-1) ∧
+  TendstoInDistribution (EpsZeroFrontier.prediction EpsZeroFrontier.exampleCfg 2) atTop
+    (EpsZeroFrontier.twoPoint EpsZeroFrontier.exampleCfg) (fun _ => EpsZeroFrontier.nestedLaw)
+    (EpsZeroFrontier.fluctuationLaw 1) ∧
+  ∀ L : (ℕ → Seed 2) → ℝ, ¬ TendstoInMeasure EpsZeroFrontier.nestedLaw
+    (EpsZeroFrontier.prediction EpsZeroFrontier.exampleCfg 2) atTop L
+""",
+)
+
 SIGN_DEGENERATE_READOUT = Claim(
     name="sign_degenerate_readout",
     used_by=_NO_RULE,
@@ -332,6 +384,7 @@ CLAIMS = (
     ARCHITECTURE_MU_LIMIT, PRIMITIVE_ARCHITECTURE_MU_LIMIT,
     RANDOM_SCALAR_MU_LIMIT, RANDOM_SCALAR_MU_LIMIT_IN_PROBABILITY, SHIPPED_ADAM_MU_LIMIT,
     HISTORY_MU_LIMIT, HISTORY_MU_LIMIT_COMPLETE, NONDEGENERATE_HISTORY_MU_LIMIT,
+    ADAM_EPS0_SHALLOW_PREDICTIONS, ADAM_EPS0_TWO_STEP_COUNTEREXAMPLE,
     SIGN_DEGENERATE_READOUT, RELU_POSITIVE_PRODUCT_COUNTEREXAMPLE, SCALAR_READOUT_GRADIENT,
 )
 

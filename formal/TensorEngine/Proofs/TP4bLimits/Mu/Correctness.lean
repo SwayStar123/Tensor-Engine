@@ -1,9 +1,7 @@
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.Programs.Outer.Embed
-import TensorEngine.Proofs.TP4bLimits.Mu.Training
 import Mathlib.Analysis.Calculus.Deriv.Comp
 import Mathlib.Analysis.Calculus.Deriv.Prod
 import TensorEngine.Proofs.Programs.Outer.Embed
+import TensorEngine.Proofs.TP4bLimits.Mu.Training
 
 noncomputable section
 

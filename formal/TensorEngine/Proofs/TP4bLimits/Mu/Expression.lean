@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.Programs.OuterAS.Master
-import TensorEngine.Proofs.Programs.OuterAS.Copy
 import Mathlib.Analysis.Calculus.FDeriv.Basic
+import TensorEngine.Proofs.Programs.OuterAS.Copy
 
 open MeasureTheory Filter Topology
 

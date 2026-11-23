@@ -1,10 +1,8 @@
-import TensorEngine.Proofs.TP4bLimits.Mu.EpsilonZero
-import TensorEngine.Proofs.TP4bLimits.Mu.Adam
-import TensorEngine.Proofs.Routing
-import TensorEngine.Proofs.Coefficients.ActSups
-import TensorEngine.Proofs.CLT.Iid
-import TensorEngine.Proofs.CLT.VectorDelta
 import Mathlib.Probability.StrongLaw
+import TensorEngine.Proofs.CLT.VectorDelta
+import TensorEngine.Proofs.Coefficients.ActSups
+import TensorEngine.Proofs.Routing
+import TensorEngine.Proofs.TP4bLimits.Mu.EpsilonZero
 
 open MeasureTheory Filter Topology Set
 
@@ -68,16 +66,21 @@ private theorem adam_two_ray {ι : Type*} {l : Filter ι} (c : AdamMlp.Cfg) (he 
   have hn : Tendsto (fun i => lastGain c * (c.β₁ * (r i*x) + y)) l (𝓝 (lastGain c * y)) := by
     simpa using (((hx.const_mul c.β₁).add_const y).const_mul (lastGain c))
   have hd : Tendsto (fun i => Real.sqrt (c.β₂ * (r i*x)^2 + y^2)) l (𝓝 |y|) := by
-    simpa using (Real.continuous_sqrt.tendsto _).comp (((hx.pow 2).const_mul c.β₂).add_const (y^2))
+    have h := (Real.continuous_sqrt.tendsto _).comp (((hx.pow 2).const_mul c.β₂).add_const (y^2))
+    simpa [Function.comp_def, Real.sqrt_sq_eq_abs] using h
   simp_rw [adam_two c he h₁ h₁' h₂ h₂']
   have hsign : y / |y| = Real.sign y := by simpa only [add_zero] using AdamMlp.div_abs_eq_sign y
-  simpa only [mul_div_assoc, hsign] using hn.div hd (abs_ne_zero.mpr hy)
+  have h := hn.div hd (abs_ne_zero.mpr hy)
+  rw [mul_div_assoc, hsign] at h
+  exact h
 
 /-- A fixed quartic loss has a double zero of its error at zero and a simple zero at nonzero m. -/
 private theorem loss_derivative (m z : ℝ) :
     HasDerivAt (fun w : ℝ => w^4 / 4 - m * w^3 / 3) (z^2 * (z-m)) z := by
-  convert (((hasDerivAt_id z).pow 4).div_const 4).sub
-    ((((hasDerivAt_id z).pow 3).const_mul m).div_const 3) using 1 <;> simp <;> ring
+  convert ((hasDerivAt_pow 4 z).div_const 4).sub (((hasDerivAt_pow 3 z).const_mul m).div_const 3)
+    using 1
+  norm_num
+  ring
 
 /-- The input and readout after a positive first error with positive activation and derivative. -/
 def firstRow (η u v : ℝ) : ℝ × ℝ := (u - η * Real.sign v, v - η)
@@ -220,6 +223,8 @@ local instance : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gau
 /-- Ideal smooth softplus as used in the Gaussian μP example. -/
 def softplus (u : ℝ) : ℝ := Real.log (1 + Real.exp u)
 
+private theorem softplus_pos (x : ℝ) : 0 < softplus x := RoutingProofs.softplus_pos x
+
 private theorem softplus_diff : Differentiable ℝ softplus :=
   fun u => (RoutingProofs.hasDerivAt_softplus u).differentiableAt
 
@@ -302,15 +307,15 @@ private theorem softplus_centers {η a : ℝ} (hη : 0 < η) (ha : 0 < a) :
       have h := RoutingProofs.softplus_mono (show u ≤ u+η by linarith)
       change softplus u ≤ softplus (u+η) at h
       nlinarith [mul_nonneg (neg_nonneg.mpr hv.le) (sub_nonneg.mpr h),
-        mul_pos hη (show 0 < softplus (u+η) from RoutingProofs.softplus_pos _)]
+        mul_pos hη (show 0 < softplus (u+η) from softplus_pos _)]
     · rw [hv, Real.sign_zero, mul_zero, sub_zero, zero_sub, zero_mul]
-      exact mul_neg_of_neg_of_pos (neg_lt_zero.mpr hη) (RoutingProofs.softplus_pos u)
+      exact mul_neg_of_neg_of_pos (neg_lt_zero.mpr hη) (softplus_pos u)
     · rw [Real.sign_of_pos hv, mul_one]
       have h := RoutingProofs.softplus_mono (show u-η ≤ u by linarith)
       change softplus (u-η) ≤ softplus u at h
-      nlinarith [mul_nonneg hv.le (sub_nonneg.mpr h), mul_pos hη (show 0 < softplus (u-η) from RoutingProofs.softplus_pos _)]
+      nlinarith [mul_nonneg hv.le (sub_nonneg.mpr h), mul_pos hη (show 0 < softplus (u-η) from softplus_pos _)]
   · exact mean_lt fun z => branchRow_lt (fun _ _ h => RoutingProofs.softplus_mono h)
-      RoutingProofs.softplus_pos ha (firstRow η (z 0) (z 1))
+      softplus_pos ha (firstRow η (z 0) (z 1))
 
 /-- Conditional on the input, each half of the Gaussian readout enters with a nonzero slope. -/
 private theorem initial_branch_diffuse (a t : ℝ) :
@@ -324,7 +329,7 @@ private theorem initial_branch_diffuse (a t : ℝ) :
     exact (measurable_snd.sub_const a).mul (softplus_diff.continuous.measurable.comp
       (measurable_fst.sub ((hs.comp measurable_snd).const_mul a)))
   have ht : ∀ᵐ p ∂γ.prod γ, f p ≠ t := by
-    apply (ae_prod_iff_ae_ae (measurableSet_eq_fun hm measurable_const).compl).2
+    apply (Measure.ae_prod_iff_ae_ae (measurableSet_eq_fun hm measurable_const).compl).2
     refine ae_of_all _ fun u => ?_
     have hn (s : ℝ) : ∀ᵐ v ∂γ, v ≠ a + t / softplus (u-a*s) := by
       rw [ae_iff]
@@ -334,7 +339,7 @@ private theorem initial_branch_diffuse (a t : ℝ) :
     change (v-a) * softplus (u-a*Real.sign v) = t at hv
     have hval (s : ℝ) (hs : Real.sign v = s) : v = a + t / softplus (u-a*s) := by
       rw [hs] at hv
-      have heq := (eq_div_iff (RoutingProofs.softplus_pos (u-a*s)).ne').2 hv
+      have heq := (eq_div_iff (softplus_pos (u-a*s)).ne').2 hv
       linarith
     rcases Real.sign_apply_eq v with h | h | h
     · exact hneg (hval _ h)
@@ -356,8 +361,11 @@ private theorem first_branch_clt (η : ℝ) :
     have heq := ae_eq_integral_of_variance_eq_zero h₂ hzero.symm
     exact (heq.and (initial_branch_diffuse η (center 0 η))).exists.elim
       (fun _ h => h.2 h.1)
-  · simpa only [CLT.fluctuation_eq_sqrt_mean, center] using
-      CLT.iid_clt (stdPi 2) (contribution_pb 0 η).1 h₂
+  · have h := CLT.iid_clt (stdPi 2) (contribution_pb 0 η).1 h₂
+    have hf : CLT.fluctuation (stdPi 2) (contribution 0 η) = fun n (x : Fin n → Seed 2) =>
+        Real.sqrt n * ((∑ i, contribution 0 η (x i)) / n - center 0 η) :=
+      funext fun n => funext fun x => CLT.fluctuation_eq_sqrt_mean _ _ n x
+    rwa [hf] at h
 
 private theorem two_scale (c : AdamMlp.Cfg) (he : c.ε = 0)
     (h₁ : 0 ≤ c.β₁) (h₁' : c.β₁ < 1) (h₂ : 0 ≤ c.β₂) (h₂' : c.β₂ < 1)
@@ -385,11 +393,11 @@ private theorem secondRow_ray {ι : Type*} {l : Filter ι} (c : AdamMlp.Cfg) (he
     apply (adam_two_ray c he h₁ h₁' h₂ h₂' hr x (s*y) (mul_ne_zero hs' hy)).congr'
     filter_upwards [ht] with i hi
     simpa only [mul_assoc] using (two_scale c he h₁ h₁' h₂ h₂' hi (r i*x) (s*y)).symm
-  have hv := update (softplus z.1) (softplus p.1) (RoutingProofs.softplus_pos _).ne'
+  have hv := update (softplus z.1) (softplus p.1) (softplus_pos _).ne'
   have hu := update (z.2 * deriv softplus z.1) (p.2 * deriv softplus p.1)
     (mul_ne_zero hp (softplus_deriv_pos _).ne')
   have hvs : Real.sign (s * softplus p.1) = s := by
-    rcases hs with rfl | rfl <;> simp [Real.sign_of_pos (RoutingProofs.softplus_pos p.1), Real.sign_neg]
+    rcases hs with rfl | rfl <;> simp [Real.sign_of_pos (softplus_pos p.1), Real.sign_neg]
   have hus : Real.sign (s * (p.2 * deriv softplus p.1)) = s * Real.sign p.2 := by
     rw [mul_comm p.2, mul_left_comm s, AdamMlp.sign_pos_mul (softplus_deriv_pos _)]
     rcases hs with rfl | rfl <;> simp [Real.sign_neg]
@@ -398,7 +406,7 @@ private theorem secondRow_ray {ι : Type*} {l : Filter ι} (c : AdamMlp.Cfg) (he
   have h := (tendsto_const_nhds (x := p.2) |>.sub (hv.const_mul c.η)).mul
     (softplus_diff.continuous.continuousAt.tendsto.comp
       (tendsto_const_nhds (x := p.1) |>.sub (hu.const_mul c.η)))
-  simpa only [secondRow, branchRow, p, mul_assoc] using h
+  simpa only [secondRow, branchRow, p, mul_assoc, Function.comp_apply] using h
 
 /-- One infinite Gaussian sample supplies all finite widths. -/
 abbrev nestedLaw := Measure.infinitePi (fun _ : ℕ => stdPi 2)
@@ -414,7 +422,7 @@ private theorem avg_ae (f : Seed 2 → ℝ) (hm : Measurable f) (hi : Integrable
       ⟨(measurable_pi_apply i).aemeasurable, aemeasurable_id, by simp [nestedLaw, Measure.infinitePi_map_eval]⟩
     exact h.comp hm
   have h := strong_law_ae_real X ((law 0).integrable_iff.2 hi)
-    (iIndepFun_infinitePi (P := fun _ : ℕ => stdPi 2) (fun _ => hm)).indepFun
+    (fun i j hij => (iIndepFun_infinitePi (P := fun _ : ℕ => stdPi 2) (fun _ => hm)).indepFun hij)
     (fun j => (law j).trans (law 0).symm)
   filter_upwards [h] with ω hω
   simpa only [avg, Fin.sum_univ_eq_sum_range (fun j => f (ω j)), X, (law 0).integral_eq] using hω
@@ -432,12 +440,12 @@ private theorem avg_diffuse (a t : ℝ) (n : ℕ) :
   have hf : Measurable f := (contribution_pb 0 a).1
   have h : ∀ᵐ p : (Fin n → Seed 2) × Seed 2 ∂R.prod (stdPi 2),
       f p.2 + S p.1 ≠ t * (n+1 : ℕ) := by
-    apply (ae_prod_iff_ae_ae (measurableSet_eq_fun ((hf.comp measurable_snd).add
+    apply (Measure.ae_prod_iff_ae_ae (measurableSet_eq_fun ((hf.comp measurable_snd).add
       (hm.comp measurable_fst)) measurable_const).compl).2
     refine ae_of_all _ fun r => ?_
     filter_upwards [initial_branch_diffuse a (t * (n+1 : ℕ) - S r)] with z hz
     exact fun eq => hz (eq_sub_of_add_eq eq)
-  have h' := (measurePreserving_swap (μ := stdPi 2) (ν := R)).quasiMeasurePreserving.ae h
+  have h' := (Measure.measurePreserving_swap (μ := stdPi 2) (ν := R)).quasiMeasurePreserving.ae h
   have h'' := he.quasiMeasurePreserving.ae h'
   have hp : MeasurePreserving (fun ω : ℕ → Seed 2 => fun i : Fin (n+1) => ω i)
       nestedLaw (Measure.pi fun _ : Fin (n+1) => stdPi 2) :=
@@ -448,7 +456,7 @@ private theorem avg_diffuse (a t : ℝ) (n : ℕ) :
   change (∑ i : Fin (n+1), f (ω i)) / (n+1 : ℕ) = t at hmean
   have heq := (div_eq_iff hn).mp hmean
   apply hω
-  simpa [S, f, E, MeasurableEquiv.piFinSuccAbove_apply, Fin.sum_univ_succ] using heq
+  simpa [S, f, E, MeasurableEquiv.piFinSuccAbove_apply, Fin.sum_univ_succ, Fin.tail_def] using heq
 
 /-- Truncating the nested particles realizes exactly the primitive initialization of the shallow MLP. -/
 theorem nested_primitive_law (n : ℕ) :
@@ -512,9 +520,9 @@ theorem first_trained_ae (c : AdamMlp.Cfg) (he : c.ε = 0) (hη : 0 < c.η)
       rw [prediction_zero]
       exact mul_pos (sq_pos_of_ne_zero (hnz k)) (sub_pos.mpr hn)
     have h := first_logit c he h₁ h₂ (errorAt c.η) softplus softplus_diff
-      RoutingProofs.softplus_pos softplus_deriv_pos (atWidth (k+1) ω) her
+      softplus_pos softplus_deriv_pos (atWidth (k+1) ω) her
     simpa only [prediction, avg, atWidth, initial, contribution, firstRow, zero_mul, sub_zero] using h
-  exact ⟨heq, h1.congr' heq.symm⟩
+  exact ⟨heq, h1.congr' (heq.mono fun _ hn => hn.symm)⟩
 
 /-- Every finite first gradient of both parameter columns is nonzero on the nested Gaussian space. -/
 theorem initial_gradients_ae (η : ℝ) :
@@ -537,7 +545,7 @@ theorem initial_gradients_ae (η : ℝ) :
   apply mul_ne_zero (mul_ne_zero (pow_ne_zero 2 (h0 n)) (sub_ne_zero.mpr (hm n)))
   split
   · exact mul_ne_zero (hV i.val) (softplus_deriv_pos _).ne'
-  · exact (RoutingProofs.softplus_pos _).ne'
+  · exact (softplus_pos _).ne'
 
 private theorem measurable_prediction (c : AdamMlp.Cfg) (n t : ℕ) : Measurable (prediction c t n) := by
   let u := routine c (errorAt c.η)
@@ -572,8 +580,10 @@ private theorem measurable_prediction (c : AdamMlp.Cfg) (n t : ℕ) : Measurable
         have hcot := (hx.pow_const 2).mul (hx.sub_const (center 0 c.η))
         apply hcot.mul
         by_cases hv : v = 0
-        · simpa only [if_pos hv] using (ih.1 1 i).mul (hdp.comp (ih.1 0 i))
-        · simpa only [if_neg hv] using hsp.comp (ih.1 0 i)
+        · simp only [if_pos hv]
+          exact (ih.1 1 i).mul (hdp.comp (ih.1 0 i))
+        · simp only [if_neg hv]
+          exact hsp.comp (ih.1 0 i)
       have hh (j : Fin (k+1)) (v : Fin 2) (i : Fin n) :
           Measurable fun ω => (hist ω j).vector v i := by
         refine Fin.lastCases ?_ (fun l => ?_) j
@@ -588,7 +598,7 @@ private theorem measurable_prediction (c : AdamMlp.Cfg) (n t : ℕ) : Measurable
   exact hread t (hstate t).1
 
 private theorem nested_branch_clt (a : ℝ) :
-    TendstoInDistribution (fun n ω => Real.sqrt n * (avg (contribution 0 a) n ω - center 0 a))
+    TendstoInDistribution (fun (n : ℕ) ω => Real.sqrt n * (avg (contribution 0 a) n ω - center 0 a))
       atTop id (fun _ => nestedLaw) (gaussianReal 0 (Var[contribution 0 a; stdPi 2]).toNNReal) := by
   let f := contribution 0 a
   let A (n : ℕ) (ω : ℕ → Seed 2) := Real.sqrt n * (avg f n ω - center 0 a)
@@ -605,7 +615,7 @@ private theorem nested_branch_clt (a : ℝ) :
 /-- The CLT holds for the first physical prediction of the fixed-loss Adam run. -/
 theorem first_trained_clt (c : AdamMlp.Cfg) (he : c.ε = 0) (hη : 0 < c.η)
     (h₁ : c.β₁ ≠ 1) (h₂ : c.β₂ ≠ 1) :
-    TendstoInDistribution (fun n ω => Real.sqrt n * (prediction c 1 n ω - center 0 c.η))
+    TendstoInDistribution (fun (n : ℕ) ω => Real.sqrt n * (prediction c 1 n ω - center 0 c.η))
       atTop id (fun _ => nestedLaw) (gaussianReal 0 (Var[contribution 0 c.η; stdPi 2]).toNNReal) := by
   let f := contribution 0 c.η
   let A (n : ℕ) (ω : ℕ → Seed 2) := Real.sqrt n * (avg f n ω - center 0 c.η)
@@ -660,15 +670,15 @@ theorem example_smooth (η : ℝ) :
         linarith
       exact h.trans (by nlinarith [sq_nonneg (t-1)])
     have hcoeff : |a^2+a*b+b^2-m*(a+b)| ≤ (3+|m|)*t^2 := calc
-      _ ≤ |a|^2+|a|*|b|+|b|^2+|m|*(|a|+|b|) := by
+      _ ≤ |a|^2 + |a| * |b| + |b|^2 + |m| * (|a| + |b|) := by
         calc
-          _ ≤ |a^2+a*b+b^2|+|m*(a+b)| := abs_sub _ _
-          _ ≤ (|a^2|+|a*b|+|b^2|)+|m|*(|a|+|b|) := by
+          _ ≤ |a^2+a*b+b^2| + |m*(a+b)| := abs_sub _ _
+          _ ≤ (|a^2| + |a*b| + |b^2|) + |m| * (|a| + |b|) := by
             rw [abs_mul m]
             exact add_le_add ((abs_add_le _ _).trans
               (add_le_add (abs_add_le _ _) le_rfl)) (mul_le_mul_of_nonneg_left (abs_add_le _ _) (abs_nonneg _))
           _ = _ := by rw [abs_mul, abs_pow, abs_pow]
-      _ ≤ t^2 + t*t + t^2 + |m|*t^2 := by gcongr
+      _ ≤ t^2 + t*t + t^2 + |m| * t^2 := by gcongr
       _ = _ := by ring
     have hdist : |a-b| ≤ ‖x-y‖ := by
       simpa only [a, b, Pi.sub_apply, Real.norm_eq_abs] using norm_le_pi_norm (x-y) 0
@@ -685,8 +695,7 @@ theorem eps0_not_regularQ (c : AdamMlp.Cfg) (he : c.ε = 0) (h₁ : c.β₁ ≠ 
   have hf : Continuous f := hpl.continuous.comp (continuous_pi fun _ => continuous_id)
   have h0 : f 0 = 0 := by simp [f, AdamMlp.adS_one_eps0 he h₁ h₂]
   have hlim : Tendsto f (𝓝[>] (0 : ℝ)) (𝓝 0) := by
-    rw [← h0]
-    exact (hf.tendsto 0).mono_left nhdsWithin_le_nhds
+    simpa only [h0] using (hf.tendsto 0).mono_left (nhdsWithin_le_nhds (s := Set.Ioi 0))
   have hone : Tendsto f (𝓝[>] (0 : ℝ)) (𝓝 1) := by
     apply tendsto_const_nhds.congr'
     filter_upwards [self_mem_nhdsWithin] with x hx
@@ -721,10 +730,11 @@ private theorem ratio_vanishes {Ω Λ : Type*} [MeasurableSpace Ω] [MeasurableS
   simp only [S, Measure.map_apply_of_aemeasurable (h.forall_aemeasurable _)
     measurableSet_Ici] at ht
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds ht
-    (fun _ => zero_le _) (fun n => measure_mono ?_)
+    (fun _ => zero_le) (fun n => measure_mono ?_)
   intro ω hω
   change 0 ≤ |X n ω| - ε * |Y n ω|
-  have hp : ε ≤ |X n ω / Y n ω| := by simpa only [sub_zero, Real.norm_eq_abs] using hω
+  have hω' : ε ≤ ‖X n ω / Y n ω - 0‖ := hω
+  have hp : ε ≤ |X n ω / Y n ω| := by simpa only [sub_zero, Real.norm_eq_abs] using hω'
   by_cases hy : Y n ω = 0
   · simp [hy]
   · rw [abs_div, le_div_iff₀ (abs_pos.mpr hy)] at hp
@@ -748,7 +758,7 @@ theorem relative_first_error (c : AdamMlp.Cfg) (he : c.ε = 0) (hη : 0 < c.η)
     change ∀ᵐ ω ∂nestedLaw, Tendsto _ atTop (𝓝 (center 0 0)) at h
     simpa only [F, prediction_zero, center_zero] using h
   have hG := first_trained_ae c he hη h₁ h₂
-  have hFclt : TendstoInDistribution (fun n ω => Real.sqrt n * F n ω) atTop id
+  have hFclt : TendstoInDistribution (fun (n : ℕ) ω => Real.sqrt n * F n ω) atTop id
       (fun _ => nestedLaw) (ν 0) := by
     simpa only [F, prediction_zero, center_zero, sub_zero, ν] using nested_branch_clt 0
   have hR : TendstoInMeasure nestedLaw (fun n ω => F n ω * (F n ω - m)) atTop (fun _ => 0) := by
@@ -811,10 +821,10 @@ private theorem parametric_avg (f : ℝ × Seed 2 → ℝ) (hf : Measurable f)
     simp only [Set.ofPred_exists]
     refine MeasurableSet.iUnion fun q => ?_
     by_cases hq : |(q : ℝ)| < u m
-    · simpa only [hq, true_and] using measurableSet_lt measurable_const
-        (((hf.comp (measurable_const.prodMk measurable_id)).sub
-          (hf.comp (measurable_const.prodMk measurable_id))).abs :
-          Measurable (fun z : Seed 2 => |f (q,z) - f (0,z)|))
+    · simp only [hq, true_and]
+      exact measurableSet_lt measurable_const
+        ((hf.comp (measurable_const.prodMk measurable_id)).sub
+          (hf.comp (measurable_const.prodMk measurable_id))).abs
     · simp [hq]
   let tail (j m : ℕ) := (B j m).indicator (fun z => 2 * H z)
   have ht (j m : ℕ) : Integrable (tail j m) (stdPi 2) := (hI.const_mul 2).indicator (hB j m)
@@ -825,7 +835,8 @@ private theorem parametric_avg (f : ℝ × Seed 2 → ℝ) (hf : Measurable f)
     have hbound (m : ℕ) : ∀ᵐ z ∂stdPi 2, ‖tail j m z‖ ≤ 2 * H z := by
       refine ae_of_all _ fun z => ?_
       by_cases hz : z ∈ B j m
-      · simp [tail, hz, Real.norm_eq_abs, abs_of_nonneg (mul_nonneg (by norm_num) (hnon z))]
+      · simp only [tail, Set.indicator_of_mem hz, Real.norm_eq_abs]
+        rw [abs_of_nonneg (mul_nonneg (by norm_num) (hnon z))]
       · simp only [tail, Set.indicator_of_notMem hz, norm_zero]
         exact mul_nonneg (by norm_num) (hnon z)
     have ha : ∀ᵐ z ∂stdPi 2, Tendsto (fun m => tail j m z) atTop (𝓝 0) := by
@@ -835,7 +846,9 @@ private theorem parametric_avg (f : ℝ × Seed 2 → ℝ) (hf : Measurable f)
       filter_upwards [hu.eventually_lt_const hδ] with m hm
       have hz : z ∉ B j m := by
         rintro ⟨q,hq,hbad⟩
-        have hq' : dist (q : ℝ) 0 < δ := by simpa [Real.dist_eq] using hq.trans hm
+        have hq' : dist (q : ℝ) 0 < δ := by
+          rw [Real.dist_eq, sub_zero]
+          exact hq.trans hm
         exact (not_lt_of_ge (le_of_lt (hcδ hq'))) (by simpa [Real.dist_eq] using hbad)
       simp [tail, hz]
     simpa using tendsto_integral_of_dominated_convergence (fun z => 2*H z)
@@ -844,7 +857,9 @@ private theorem parametric_avg (f : ℝ × Seed 2 → ℝ) (hf : Measurable f)
   have hfi : Integrable (fun z : Seed 2 => f (0,z)) (stdPi 2) :=
     hI.mono' hfm.aestronglyMeasurable (ae_of_all _ fun z => by simpa only [Real.norm_eq_abs] using hb 0 z)
   have hcoord : ∀ᵐ ω ∂nestedLaw, ∀ k : ℕ, Continuous (fun t => f (t,ω k)) :=
-    ae_all_iff.2 fun k => (measurePreserving_eval_infinitePi _ k).quasiMeasurePreserving.ae hc
+    ae_all_iff.2 fun k => by
+      have h := (measurePreserving_eval_infinitePi (fun _ : ℕ => stdPi 2) k).quasiMeasurePreserving.ae hc
+      exact h
   have hLL := ae_all_iff.2 fun j => ae_all_iff.2 fun m => avg_ae _ (htm j m) (ht j m)
   apply (exists_seq_tendstoInMeasure_atTop_iff (fun n => (hme n).aestronglyMeasurable)).2
   intro ns hns
@@ -861,7 +876,8 @@ private theorem parametric_avg (f : ℝ × Seed 2 → ℝ) (hf : Measurable f)
   obtain ⟨m,hm⟩ := ((hlim j).eventually_lt_const hε4).exists
   have hu' : 0 < u m := by dsimp [u]; positivity
   have hr' : ∀ᶠ i in atTop, |r (N i) ω| < u m := by
-    simpa using hw.abs.eventually_lt_const hu'
+    have hw' : Tendsto (fun i => |r (N i) ω|) atTop (𝓝 0) := by simpa using hw.abs
+    exact hw'.eventually_lt_const hu'
   have ha' := ((hll j m).comp hN).eventually_lt_const (lt_trans hm (by linarith : ε/4 < ε/2))
   have hf' := Metric.tendsto_nhds.mp (hav.comp hN) (ε/4) hε4
   apply Filter.eventually_atTop.1
@@ -892,7 +908,8 @@ private theorem parametric_avg (f : ℝ × Seed 2 → ℝ) (hf : Measurable f)
           nsmul_eq_mul]
         field_simp [hnr.ne'] <;> ring
   rw [Real.dist_eq] at hf0 ⊢
-  exact (abs_sub_le _ (avg (fun z => f (0,z)) (N i) ω) _).trans_lt (by linarith)
+  simp only [Function.comp_apply] at ha hf0
+  exact (abs_sub_le (F ω (N i)) (avg (fun z => f (0,z)) (N i) ω) _).trans_lt (by linarith)
 
 private theorem two_bound (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1) :
     ∃ K : ℝ, 0 ≤ K ∧ ∀ g : Fin 2 → ℝ, |AdamMlp.adS c g| ≤ K := by
@@ -901,12 +918,15 @@ private theorem two_bound (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂)
   refine ⟨|1 / (1-c.β₁^2)| * C, mul_nonneg (abs_nonneg _) hC, fun g => ?_⟩
   rw [AdamMlp.adS_eq_ratio, abs_mul]
   apply mul_le_mul_of_nonneg_left _ (abs_nonneg _)
-  let d := Real.sqrt (∑ j, AdamMlp.wd c 2 j * g j ^ 2)
+  set d := Real.sqrt (∑ j, AdamMlp.wd c 2 j * g j ^ 2) with hdd
   change |(∑ j, AdamMlp.wa c 2 j * g j) / (d + c.ε)| ≤ C
   rw [he, add_zero]
-  rcases (Real.sqrt_nonneg _ : 0 ≤ d).eq_or_lt with hd | hd
-  · simpa [← hd] using hC
-  · rw [abs_div, abs_of_pos hd, div_le_iff₀ hd]
+  have hd0 : 0 ≤ d := Real.sqrt_nonneg _
+  clear_value d
+  rcases hd0.eq_or_lt with hd | hd
+  · rw [← hd, div_zero, abs_zero]
+    exact hC
+  · rw [abs_div, abs_of_pos hd, div_le_iff₀ hd, hdd]
     exact AdamMlp.ratio_num_le (a := AdamMlp.wa c 2) (AdamMlp.wd_pos h₂ h₂') g
 
 private def template (c : AdamMlp.Cfg) (s : ℝ) (p : ℝ × Seed 2) : ℝ :=
@@ -923,7 +943,8 @@ private theorem template_avg (c : AdamMlp.Cfg) (he : c.ε = 0)
     funext fun z => (RoutingProofs.hasDerivAt_softplus z).deriv
   have hsmeas := measurable_sign
   have hf : Measurable (template c s) := by
-    simp only [template, secondRow, firstRow, adam_two c he h₁ h₁' h₂.le h₂', hd]
+    unfold template secondRow firstRow
+    simp only [adam_two c he h₁ h₁' h₂.le h₂', hd]
     fun_prop
   obtain ⟨K,hK,hB⟩ := two_bound c he h₂ h₂'
   let A := c.η + c.η*K
@@ -982,9 +1003,11 @@ private theorem template_avg (c : AdamMlp.Cfg) (he : c.ε = 0)
       exact (Real.sqrt_pos.mpr (add_pos_of_nonneg_of_pos
         (mul_nonneg h₂.le (sq_nonneg _)) (sq_pos_of_ne_zero hb))).ne'
     let p := firstRow c.η (z 0) (z 1)
-    have hv := cont (softplus (z 0)) _ (mul_ne_zero hs' (RoutingProofs.softplus_pos p.1).ne')
+    have hv := cont (softplus (z 0)) _ (mul_ne_zero hs' (softplus_pos p.1).ne')
     have hu := cont (z 1 * deriv softplus (z 0)) _ (mul_ne_zero hs' (mul_ne_zero
       (show p.2 ≠ 0 from sub_ne_zero.mpr hne) (softplus_deriv_pos p.1).ne'))
+    unfold template secondRow
+    dsimp only
     exact (continuous_const.sub (continuous_const.mul hv)).mul
       (softplus_diff.continuous.comp (continuous_const.sub (continuous_const.mul hu)))
   have hmean : (∫ z, template c s (0,z) ∂stdPi 2) = center c.η (c.η * lastGain c * s) := by
@@ -1011,7 +1034,7 @@ theorem second_tracks_branch (c : AdamMlp.Cfg) (he : c.ε = 0) (hη : 0 < c.η)
   let χ := errorAt c.η
   let r (n : ℕ) (ω : ℕ → Seed 2) := χ (prediction c 0 n ω) / χ (prediction c 1 n ω)
   have herr : Measurable χ := by
-    dsimp [χ,errorAt]
+    show Measurable fun z : ℝ => z^2 * (z - center 0 c.η)
     fun_prop
   have hm (n : ℕ) : Measurable (r n) := (herr.comp (measurable_prediction c n 0)).div
     (herr.comp (measurable_prediction c n 1))
@@ -1046,10 +1069,13 @@ theorem second_tracks_branch (c : AdamMlp.Cfg) (he : c.ε = 0) (hη : 0 < c.η)
     have hx : 0 < χ x := by
       rw [show x = avg (contribution 0 0) n ω from prediction_zero c n ω]
       exact mul_pos (sq_pos_of_ne_zero (h0 j)) (sub_pos.mpr hf0)
-    have hy : y ≠ m := by simpa only [y, heq] using hmn j
+    have hy : y ≠ m := by
+      change prediction c 1 (j+1) ω ≠ m
+      rw [heq]
+      exact hmn j
     have hy₀ : y ≠ 0 := hg0.ne
     have hfold := second_logit c he h₁'.ne h₂'.ne χ softplus softplus_diff
-      RoutingProofs.softplus_pos softplus_deriv_pos (atWidth n ω) hx
+      softplus_pos softplus_deriv_pos (atWidth n ω) hx
     change prediction c 2 n ω = (∑ i : Fin n,
       secondRow c softplus (χ x) (χ y) ((ω i) 0,(ω i) 1)) / n at hfold
     rw [hfold, ← heq]
@@ -1082,7 +1108,7 @@ theorem second_tracks_branch (c : AdamMlp.Cfg) (he : c.ε = 0) (hη : 0 < c.η)
   filter_upwards [Metric.tendsto_nhds.mp (hpω.comp hjs.tendsto_atTop) ε hε,
     Metric.tendsto_nhds.mp hnω ε hε, ((hns.comp hks).comp hjs).tendsto_atTop.eventually hw]
     with i hi hj hiw
-  simp only [Function.comp_apply] at *
+  simp only [Function.comp_apply, Pi.sub_apply] at *
   rw [hiw]
   unfold branchPrediction
   split
@@ -1145,12 +1171,15 @@ private theorem branch_law (c : AdamMlp.Cfg) :
   let b := g (center c.η (-(c.η * lastGain c)))
   have hi (n : ℕ) : (∫ ω, g (branchPrediction c n ω) ∂nestedLaw) =
       nestedLaw.real (A n) * a + (1 - nestedLaw.real (A n)) * b := by
-    simpa only [branchPrediction, apply_ite, A, a, b, m, f] using integral_choice nestedLaw (A n) (hA n) a b
+    simpa only [branchPrediction, apply_ite, A, a, b, m, f, Set.mem_ofPred_eq] using
+      integral_choice nestedLaw (A n) (hA n) a b
   have hi' : (∫ z, g (twoPoint c z) ∂ν) =
       ν.real (Set.Ioi 0) * a + (1 - ν.real (Set.Ioi 0)) * b := by
-    simpa only [twoPoint, apply_ite, Set.mem_Ioi, a, b] using integral_choice ν (Set.Ioi 0) measurableSet_Ioi a b
-  simp only [hi, hi']
-  exact (hpR.mul_const a).add ((tendsto_const_nhds.sub hpR).mul_const b)
+    simpa only [twoPoint, apply_ite, Set.mem_Ioi, a, b] using
+      integral_choice ν (Set.Ioi 0) measurableSet_Ioi a b
+  have hlim := (hpR.mul_const a).add (((tendsto_const_nhds (x := (1 : ℝ))).sub hpR).mul_const b)
+  rw [← hi'] at hlim
+  exact hlim.congr fun n => (hi n).symm
 
 /-- The second trained logit has a genuine two-point weak limit at positive memory. -/
 theorem second_trained_law (c : AdamMlp.Cfg) (he : c.ε = 0) (hη : 0 < c.η)
@@ -1159,7 +1188,8 @@ theorem second_trained_law (c : AdamMlp.Cfg) (he : c.ε = 0) (hη : 0 < c.η)
     TendstoInDistribution (prediction c 2) atTop (twoPoint c) (fun _ => nestedLaw) (fluctuationLaw c.η) := by
   have ha : 0 < c.η * lastGain c := mul_pos hη (div_pos (Real.sqrt_pos.mpr (by linarith)) (by linarith))
   refine ⟨?_, ?_⟩
-  · simpa [twoPoint] using (softplus_centers hη ha).2
+  · simp only [twoPoint, if_pos (zero_lt_one' ℝ), if_neg (show ¬ (0:ℝ) < -1 by norm_num)]
+    exact (softplus_centers hη ha).2
   · exact tendstoInDistribution_of_tendstoInMeasure_sub (prediction c 2) (twoPoint c) (branch_law c)
       (second_tracks_branch c he hη h₁ h₁' h₂ h₂') (fun n => (measurable_prediction c n 2).aemeasurable)
 
@@ -1172,7 +1202,7 @@ private theorem difference_in_measure {Ω : Type*} [MeasurableSpace Ω] {μ : Me
   have hp := (hx (ε/2) (half_pos hε)).add (hy (ε/2) (half_pos hε))
   rw [add_zero] at hp
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hp
-    (fun _ => zero_le _) (fun n => le_trans (measure_mono ?_) (measure_union_le _ _))
+    (fun _ => zero_le) (fun n => le_trans (measure_mono ?_) (measure_union_le _ _))
   intro ω hw
   change ε ≤ ‖X n ω - Y n ω - 0‖ at hw
   by_cases h : ε/2 ≤ ‖X n ω-Z ω‖
@@ -1231,8 +1261,7 @@ theorem second_trained_not_in_probability (c : AdamMlp.Cfg) (he : c.ε = 0) (hη
   let S (n : ℕ) (l b : ℝ) := T n ⁻¹' Set.Ioo l b
   have hTm (n : ℕ) : Measurable (T n) := by
     have hf : Measurable f := (contribution_pb 0 c.η).1
-    dsimp only [T, CLT.fluctuation]
-    fun_prop
+    exact ((Finset.measurable_sum _ fun i _ => hf.comp (measurable_pi_apply i)).sub_const _).const_mul _
   have hv := (Real.toNNReal_pos.mpr (first_branch_clt c.η).1).ne'
   letI : NullSingletonClass ν := nullSingletonClass_gaussianReal hv
   letI : ν.IsOpenPosMeasure := (gaussianReal_absolutelyContinuous' 0 hv).isOpenPosMeasure
@@ -1242,7 +1271,7 @@ theorem second_trained_not_in_probability (c : AdamMlp.Cfg) (he : c.ε = 0) (hη
     apply interval_mass hclt measurableSet_Ioo
     rw [frontier_Ioo hlb]
     change ν {l,b} = 0
-    simp
+    exact (Set.toFinite _).measure_zero ν
   have hprod := ((ENNReal.tendsto_toReal (measure_ne_top ν _)).comp (hmass 1 2 (by norm_num))).mul
     ((ENNReal.tendsto_toReal (measure_ne_top ν _)).comp (hmass (-4) (-3) (by norm_num)))
   have hpos (l b : ℝ) (h : l < b) : 0 < (ν (Set.Ioo l b)).toReal :=
@@ -1286,7 +1315,7 @@ theorem second_trained_not_in_probability (c : AdamMlp.Cfg) (he : c.ε = 0) (hη
       have h : b*((x-n*m)+(y-n*m)) < 0 := by
         rw [mul_add]
         linarith
-      have h' := (mul_neg_iff_of_pos_left hb).mp h
+      have h' := neg_of_mul_neg_right h hb.le
       push_cast
       linarith
     have hsum : (∑ i : Fin (n+n), f (ω i.val)) = x+y := by
@@ -1297,13 +1326,15 @@ theorem second_trained_not_in_probability (c : AdamMlp.Cfg) (he : c.ε = 0) (hη
     have ha : m < avg f n ω := (lt_div_iff₀ (Nat.cast_pos.mpr hn)).2 (by linarith)
     have ha' : ¬ m < avg f (n+n) ω := by
       change ¬ m < (∑ i : Fin (n+n), f (ω i.val)) / (n+n : ℕ)
-      rw [hsum, lt_div_iff₀ (Nat.cast_pos.mpr (Nat.add_pos hn hn))]
+      rw [hsum, lt_div_iff₀ (Nat.cast_pos.mpr (by omega : 0 < n + n))]
       linarith
     change δ ≤ ‖branchPrediction c n ω - branchPrediction c (n+n) ω - 0‖
     have hleft : branchPrediction c n ω = twoPoint c 1 := by
-      simp only [branchPrediction, if_pos ha, twoPoint, zero_lt_one, if_true]
+      have ha₂ : center 0 c.η < avg (contribution 0 c.η) n ω := ha
+      simp only [branchPrediction, twoPoint, if_pos ha₂, if_pos (zero_lt_one' ℝ)]
     have hright : branchPrediction c (n+n) ω = twoPoint c (-1) := by
-      simp only [branchPrediction, if_neg ha', twoPoint, show ¬ (0:ℝ) < -1 by norm_num, if_false]
+      have ha₂ : ¬ center 0 c.η < avg (contribution 0 c.η) (n+n) ω := ha'
+      simp only [branchPrediction, twoPoint, if_neg ha₂, if_neg (show ¬ (0:ℝ) < -1 by norm_num)]
     rw [hleft, hright, sub_zero, Real.norm_eq_abs, abs_sub_comm,
       abs_of_pos (show 0 < twoPoint c (-1)-twoPoint c 1 from hδ)]
   have hgapR := (ENNReal.tendsto_toReal ENNReal.zero_ne_top).comp hgap
