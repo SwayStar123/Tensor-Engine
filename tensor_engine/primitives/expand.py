@@ -70,7 +70,14 @@ class Expand(Gather, Primitive):
         """Repeat x's features into more copies (e.g. key/value heads shared by several query heads
         in grouped-query attention). The gradient then sums over the copies. ``new``: the output axes that are new axes
         of copies, the others repeating x's in order."""
-        return graph._op(Expand.kind, (x,), dims, name, sources=tuple(placed_sources(len(x.dims), len(dims), new)))
+        sources = tuple(placed_sources(len(x.dims), len(dims), new))
+        if any(graph.dims.get(d.name) != d for d in dims):
+            raise ValueError(f"{name}: expand requires output dimensions registered in the graph")
+        for target, index in zip(dims, sources):
+            if index is not None and not graph.is_dim_multiple(target, source := x.dims[index]):
+                raise ValueError(f"{name}: expand requires {target} to be a positive integer multiple of {source} "
+                                 "at every shape")
+        return graph._op(Expand.kind, (x,), dims, name, sources=sources)
 
     def capture_law(self, op, laws, scales):
         return laws[0]

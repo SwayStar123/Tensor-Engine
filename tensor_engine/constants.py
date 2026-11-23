@@ -12,8 +12,7 @@ import numpy as np
 from scipy.integrate import quad
 
 from . import claims
-from .activations import ACTIVATIONS as REGISTRY
-from .activations import function, numpy_functions
+from .activations import ACTIVATIONS
 from .errors import DerivationError
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
@@ -26,21 +25,18 @@ _GL_NODES, _GL_WEIGHTS = np.polynomial.legendre.leggauss(GL_ORDER)
 _INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 
 
-ACTIVATIONS = numpy_functions()      # name -> numpy function (`activations.ACTIVATIONS`)
-
-
 def _gaussian(fn: str):
     """The registry activation ``fn`` (a family member's key: `activations.key`) whose constants are read at a Gaussian
     input; a floored one (sqrt) has none: its input is floored, not Gaussian."""
-    if REGISTRY[fn].floored:
+    activation = ACTIVATIONS[fn]
+    if activation.floored:
         raise DerivationError(f"{fn}: no Gaussian-input constant: its input is floored at a positive constant "
                               "(`Activation.floored`), not Gaussian")
-    return REGISTRY[fn]
+    return activation
 
 
 def _numpy(fn: str):
-    """The numpy function of ``fn`` (`activations.function`)."""
-    return function(ACTIVATIONS, fn, lambda activation: activation.numpy)
+    return ACTIVATIONS[fn].numpy
 
 
 def _panel_edges(feature: float, breaks) -> np.ndarray:
@@ -118,6 +114,8 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     accurate at every input scale (`gaussian_mean`)."""
     claim = _gaussian(fn).second_moment_claim
     if claim is not None:
+        if not math.isfinite(input_rms) or input_rms < 0:
+            raise ValueError(f"{fn}: input RMS must be finite and nonnegative, got {input_rms}")
         return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))
     return math.sqrt(act_moment(fn, 2, input_rms))
 
@@ -149,8 +147,8 @@ _CORRELATIONS: dict = {}
 def _remembered(reading: str, fn: str, input_rms: float, rho: float, compute):
     kept = (_numpy(fn), _GL_NODES, _GL_WEIGHTS, quad)
     declared = _gaussian(fn)
-    key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, GL_ORDER, PANEL, TAIL,
-           _INV_SQRT_2PI, *map(id, kept))
+    key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, declared.second_moment_claim,
+           GL_ORDER, PANEL, TAIL, _INV_SQRT_2PI, *map(id, kept))
     if key not in _CORRELATIONS:
         _CORRELATIONS[key] = compute(), kept
     return _CORRELATIONS[key][0]

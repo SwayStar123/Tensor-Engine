@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import InitVar, dataclass, field, replace
+from numbers import Integral, Real
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
@@ -932,7 +933,23 @@ def ns_divided_difference(steps: int, s: float, t: float) -> float:
     """The claim's composed divided difference for Muon's executed quintic."""
     from .newton_schulz import NEWTON_SCHULZ
 
-    return QUINTIC_DIVIDED_DIFFERENCE.formula(*NEWTON_SCHULZ, steps, s, t)
+    if isinstance(steps, bool) or not isinstance(steps, Integral) or steps < 0:
+        raise ValueError("ns_divided_difference requires a nonnegative integer step count")
+    try:
+        finite = all(isinstance(x, Real) and math.isfinite(x) for x in (s, t))
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ValueError("ns_divided_difference requires finite real inputs")
+    # Use Python integers so fixed-width scalar powers cannot wrap.
+    s, t = (int(x) if isinstance(x, Integral) else x for x in (s, t))
+    try:
+        result = QUINTIC_DIVIDED_DIFFERENCE.formula(*NEWTON_SCHULZ, steps, s, t)
+    except OverflowError as exc:
+        raise ValueError("ns_divided_difference requires a finite result") from exc
+    if not math.isfinite(result):
+        raise ValueError("ns_divided_difference requires a finite result")
+    return result
 
 
 def _spectrum(stat: Stat | None, n: int) -> np.ndarray:

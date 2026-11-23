@@ -618,12 +618,12 @@ def claim_enclosure(e: Expr, point: dict[str, tuple]) -> tuple:
 def _moment_value(kind: str, v: float) -> float:
     """A Gaussian activation moment at variance v by Gauss-Hermite quadrature (the report's float values only)."""
     from ..gaussian_quadrature import normal_nodes
-    from ..torch_ops import ACTIVATIONS
+    from ..torch_ops import act
     import torch
     nodes, weights = normal_nodes(120)
     fn, what = kind.rsplit("_", 1)
     z = torch.tensor(nodes * math.sqrt(max(v, 0.0)), dtype=torch.float64, requires_grad=True)
-    y = ACTIVATIONS[fn](z)
+    y = act(z, fn)
     if what == "d":
         (y,) = torch.autograd.grad(y.sum(), z)
     return float((weights * y.detach().numpy() ** 2).sum())

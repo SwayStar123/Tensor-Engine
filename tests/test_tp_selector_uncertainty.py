@@ -40,7 +40,7 @@ def test_a_zero_sampled_product_cannot_erase_its_inputs_uncertainty():
 def test_dropout_cancellation_and_squaring_report_unproved_selection_noise(monkeypatch):
     """Exactly 31 kept particles give q=0 while the limiting q=1/32 beats the constant after squaring."""
     graph = Graph()
-    scalar, d = graph.dim("scalar"), graph.dim("d", width=1)
+    scalar, d = graph.dim("scalar", base_size=1), graph.dim("d", width=1)
     x = graph.input("x", scalar, encoding="dense")
     ones = graph.expand(x, (d,), "ones", new=())
     dropped = graph.dropout(ones, 0.5, "dropped")
@@ -74,6 +74,7 @@ def test_repetitions_within_one_growing_axis_require_a_covariance_certificate():
     """The shipped expand repeats u_d 16 times into e: mean_e copies^2 remains mean_d u^2."""
     graph = Graph()
     scalar, d, e = graph.dim("scalar"), graph.dim("d", width=1), graph.dim("e", width=1)
+    graph.require_dim_multiple(e, d)
     u = graph.linear(graph.input("x", scalar, encoding="dense"), d, "W")
     copies = graph.expand(u, (e,), "copies", new=())
     total = graph.contract(copies, copies, over=e, name="total", scale=Mono.of(width=-1))
@@ -97,7 +98,7 @@ def test_repetitions_within_one_growing_axis_require_a_covariance_certificate():
 def test_asymmetric_dropout_means_have_no_certified_selector_error(monkeypatch, offset):
     """With p=.999, the all-dropped event has probability .999^64: sampled mean=-.9, true mean=.1."""
     graph = Graph()
-    scalar, d = graph.dim("scalar"), graph.dim("d", width=1)
+    scalar, d = graph.dim("scalar", base_size=1), graph.dim("d", width=1)
     ones = graph.expand(graph.input("x", scalar, encoding="dense"), (d,), "ones", new=())
     dropped = graph.dropout(ones, 0.999, "drop")
     h = graph.offset(dropped, "h", value=offset) if offset else dropped

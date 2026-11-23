@@ -224,6 +224,7 @@ def grouped_query_graph(sink: bool = False):
     g = Graph()
     h, d = dense(g)
     heads, kv, hd = g.dim("heads", width=1), g.dim("kv", width=1), g.dim("head_dim")
+    g.require_dim_multiple(heads, kv)
     unit = dict(over=(hd,), kind="l2", gain=False)
     q = g.rope(g.norm(g.linear(h, (heads, hd), "W_q"), "q_unit", **unit), "q_rot", hd)
     k = g.expand(g.rope(g.norm(g.linear(h, (kv, hd), "W_k"), "k_unit", **unit), "k_rot", hd), (heads, hd), "k_all",

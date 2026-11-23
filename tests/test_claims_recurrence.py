@@ -224,8 +224,18 @@ def test_shortconv_and_decay_gate_read_their_claims(monkeypatch):
         SHORTCONV_WINDOW.terms[0], (("sigma", F(1)), ("taps", F(1, 4)), ("x", F(1))))))
     assert rules.forward(conv.producer, [Mono()], p, _Ctx()) == [W("-1/3") + W("1/4")]
     assert rules.forward(gate.producer, [W(1)], None, _Ctx()) == [Mono()]      # O(1) whatever its input
-    patch_claim(monkeypatch, rules, "BOUNDED_DECAY_FORWARD", _with_terms(BOUNDED_DECAY_FORWARD, ((("x", F(1)),),)))
+    shifted = _with_terms(BOUNDED_DECAY_FORWARD, ((("x", F(1)),),))
+    patch_claim(monkeypatch, rules, "BOUNDED_DECAY_FORWARD", shifted)
     assert rules.forward(gate.producer, [W(1)], None, _Ctx()) == [W(1)]
+    assert "(N ^ ((0 : ℝ) * u)) ^ 2 = 1" in BOUNDED_DECAY_FORWARD.lean()
+    assert "(N ^ ((1 : ℝ) * u)) ^ 2 = 1" in shifted.lean()
+
+
+def test_bounded_decay_refuses_a_custom_log_floor():
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1))
+    with pytest.raises(ValueError, match=r"bounded_decay: options .*g_min.* are not its parameter"):
+        g.act(x, "bounded_decay", g_min=1.0)
 
 
 # ---------------------------------------------------------------- (c) the identities numerically

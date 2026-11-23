@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..activations import ACTIVATIONS as _ACTIVATIONS
 from . import (act_lower, adam_limit, attention, calculus, coefficients, composition, elementwise, gaussian, limits,
                linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
                stability, steps, sums, updates)
@@ -244,6 +245,7 @@ for _m in AREAS.values():
     positivity.ATTAINS.update(getattr(_m, "ATTAINS_ENTRIES", {}))
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
+_ACTIVATIONS._validate_shipped()
 
 FORMAL = Path(__file__).resolve().parents[2] / "formal"
 LEAN_DIR = FORMAL / "TensorEngine"

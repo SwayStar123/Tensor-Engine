@@ -488,20 +488,100 @@ def test_key_null_derived_and_executed(rope):
 
 
 def test_key_position_null_reads_each_proved_fact(monkeypatch):
-    """W_k's position null is the contraction's key-shift fact and its mask's softmax shift fact: dropping either
-    removes it, dropping the other mask's or the end-to-end chain (read by no rule) leaves it."""
+    """Only the applicable row fact and the contraction fact can establish the key-position null."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import KEYS
+
     reads = {"causal": {"causal_softmax_shift_invariant", "contract_key_shift"},
              "none": {"softmax_shift_invariant", "contract_key_shift"}}
     blocks = {mask: _block("gelu", False, rope=False, mean=True, mask=mask) for mask in reads}
     assert all(derive_for(graph, RANK_ONE).capture["W_k"].position_null for graph in blocks.values())
+
+    g = Graph()
+    d = g.dim("d")
+    q = g.input("q", d, encoding="dense")
+    k = g.input("k", d, encoding="dense")
+    rect = g.contract(q, k, over=d, name="rect", key_count=3)
+    short = g.contract(q, k, over=d, name="short", key_count=2)
+    square = g.contract(q, q, over=d, name="square")
+    window = g.keymask(square, "window", mode="window", count=2)
+    blocks_only = g.keymask(short, "blocks_only", mode="blocks", block=g.dim("block"))
+    rect_window = g.keymask(short, "rect_window", mode="window", count=2)
+    visible = [g.softmax(rect, "rect_probs", mask="causal"), g.softmax(window, "window_probs", mask="none")]
+    unproved = [g.softmax(blocks_only, "block_probs", mask="none"),
+                g.softmax(rect_window, "rect_window_probs", mask="none")]
+
+    def tags(p):
+        op = p.producer
+        return of(op).invariance(op, frozenset(), [frozenset()])[0]
+
+    visible_fact = "visible_softmax_shift_invariant"
     end_to_end = "key_gradient_annihilates_position_constants"
-    assert set(KEY_POSITION_NULL.facts) == set().union(*reads.values()) | {end_to_end}
+    assert set(KEY_POSITION_NULL.facts) == set().union(*reads.values()) | {end_to_end, visible_fact}
+    assert all(KEYS in tags(p) for p in visible)
+    assert all(KEYS not in tags(p) for p in unproved)
     for fact in KEY_POSITION_NULL.facts:
         with monkeypatch.context() as patch:
             patch_claim(patch, capture_claims, "KEY_POSITION_NULL", without_facts(KEY_POSITION_NULL, fact))
             for mask, graph in blocks.items():
                 position_null = derive_for(graph, RANK_ONE).capture["W_k"].position_null
                 assert position_null is (fact not in reads[mask]), (fact, mask)
+            assert all((KEYS in tags(p)) is (fact != visible_fact) for p in visible)
+            assert all(KEYS not in tags(p) for p in unproved)
+
+
+def test_softmax_refuses_fully_masked_rows():
+    from tensor_engine.primitives.keymask import keymask
+    from tensor_engine.primitives.softmax import softmax
+
+    scores = torch.zeros(1, 4, 2)
+    for masked in (keymask(scores, "blocks", block=2), keymask(scores, "window", count=2)):
+        with pytest.raises(ValueError, match="visible finite key"):
+            softmax(masked, mask="none")
+
+    # Other heads and queries have keys, including the same query in the other head.
+    scores = torch.zeros(1, 2, 4, 2)
+    selector = scores.clone()
+    selector[0, 0, 1] = float("-inf")
+    masked = keymask(scores, "topk", count=1, selector=selector).movedim(1, -1)
+    with pytest.raises(ValueError, match="visible finite key"):
+        softmax(masked, mask="none")
+
+
+def test_softmax_refuses_nonreal_visible_scores_under_vmap():
+    from tensor_engine.primitives.softmax import softmax
+
+    scores = torch.zeros(2, 1, 1, 2)
+    mapped = torch.func.vmap(lambda x: softmax(x, mask="none"))
+    torch.testing.assert_close(mapped(scores), torch.full_like(scores, 0.5))
+    scores[1, 0, 0, 0] = float("inf")
+    with pytest.raises(ValueError, match="finite visible scores"):
+        mapped(scores)
+
+
+def test_dense_softmax_refuses_masked_logits_without_a_key_restriction():
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d")
+    q = g.input("q", d, encoding="dense")
+    scores = g.contract(q, q, over=d, name="scores")
+    op = g.softmax(scores, "probs", mask="none").producer
+    masked = torch.tensor([[[0.0, float("-inf")], [0.0, 0.0]]])
+    with pytest.raises(ValueError, match="finite visible scores"):
+        of(op).run(op, [masked], None, None)
+
+
+def test_causal_softmax_refuses_rectangular_scores_for_a_square_graph():
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d")
+    q = g.input("q", d, encoding="dense")
+    scores = g.contract(q, q, over=d, name="scores")
+    op = g.softmax(scores, "probs", mask="causal").producer
+    with pytest.raises(ValueError, match="causal softmax requires square scores"):
+        of(op).run(op, [torch.zeros(1, 2, 3)], None, None)
 
 
 def test_momentum_ledger_constant_comes_from_the_claim(monkeypatch):

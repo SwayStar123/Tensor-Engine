@@ -7072,16 +7072,33 @@ class _Builder:
         return self.materialize_layout(n, joined, n, force=True) if physical else joined
 
     def repeat(self, n, x: Value) -> Value:
-        """repeat_interleave: repeated features keep their axis (a larger feature dim, e.g. grouped-query attention's
-        key / value heads); a size-1 axis repeated is a new axis of copies (`copy_axis`)."""
-        repeats = n.kwargs.get("repeats", n.args[1] if len(n.args) > 1 else None)
-        counts = self.records[0][repeats.name] if isinstance(repeats, fx.Node) else repeats
-        if isinstance(counts, torch.Tensor) and counts.numel() != 1:
-            raise FrontendError(f"{n.name}: repeat_interleave with a tensor of repeats (each entry its own count) is "
-                                "not supported")
-        axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat"
-                else self.copy_axis(n, x, k, repeats) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
-                for k, a in enumerate(x.axes)]
+        """Lower uniform repeat_interleave to feature copies."""
+        for node, record in zip(self.groups[n.name], self.records):
+            repeats = node_argument(node, "repeats", 1)
+            count = record[repeats.name] if isinstance(repeats, fx.Node) else repeats
+            if isinstance(count, torch.Tensor):
+                if count.numel() != 1 or (isinstance(repeats, fx.Node) and repeats.op != "get_attr"):
+                    raise FrontendError(f"{n.name}: repeat_interleave requires a scalar repeat count in every build")
+                count = count.item()
+            if type(count) is not int or count <= 0:
+                raise FrontendError(f"{n.name}: repeat_interleave requires a positive repeat count in every build")
+        if any(len(shape) != len(x.axes) for shape in self.shapes(n)):
+            raise FrontendError(f"{n.name}: repeat_interleave must retain the input axes")
+        repeats = node_argument(n, "repeats", 1)
+        axes = list(x.axes)
+        for k, a in enumerate(x.axes):
+            sizes = self.sizes(n, k)
+            if self.sizes(n.args[0], k) == sizes:
+                continue
+            if a.role == "feat":
+                target = self.dim(*sizes)
+                try:
+                    self.g.require_dim_multiple(target, a.dim)
+                except ValueError as exc:
+                    raise FrontendError(f"{n.name}: {exc}") from exc
+                axes[k] = Axis("feat", target)
+            else:
+                axes[k] = self.copy_axis(n, x, k, repeats)
         return self.expand_copies(n, x, axes, n.args[0], n.name)
 
     def copies(self, n, x: Value) -> Value:

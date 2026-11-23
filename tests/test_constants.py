@@ -83,9 +83,9 @@ def test_hardsigmoid_zero_and_piecewise_activation_moments():
     assert act_rms("hardsigmoid", 0.0) == 0.5
     from scipy.integrate import quad
     for fn, r in (("hardswish", 1.3), ("relu6", 3.7)):
-        f = constants.ACTIVATIONS[fn]
+        f = ACTIVATIONS[fn].numpy
         moment = quad(lambda z: float(f(r * z)) ** 2 * math.exp(-z * z / 2) / math.sqrt(2 * math.pi),
-                      -12, 12, points=[x / r for x in constants.REGISTRY[fn].breakpoints],
+                      -12, 12, points=[x / r for x in ACTIVATIONS[fn].breakpoints],
                       epsabs=1e-14, epsrel=1e-14)[0]
         assert act_rms(fn, r) == pytest.approx(math.sqrt(moment), abs=2e-14)
 
@@ -110,9 +110,8 @@ ACTIVATIONS_BY_QUADRATURE = ("tanh", "sigmoid", "silu", "gelu", "sin")
 
 def _legacy_act_rms(fn, input_rms):
     """The 120-node Gauss-Hermite act_rms that composite Gauss-Legendre replaced (kept to compare)."""
-    from tensor_engine.constants import ACTIVATIONS
     nodes, weights = normal_nodes(120)
-    return math.sqrt(float(np.dot(weights, ACTIVATIONS[fn](input_rms * nodes) ** 2)))
+    return math.sqrt(float(np.dot(weights, ACTIVATIONS[fn].numpy(input_rms * nodes) ** 2)))
 
 
 @cache
@@ -142,7 +141,7 @@ def test_act_rms_matches_a_high_precision_reference_at_every_scale(fn, r):
 def test_act_moment_matches_a_high_precision_reference(fn, p, r):
     """`act_moment` (the second and fourth moments `min_width` encloses) against mpmath at 30 digits."""
     assert constants.act_moment(fn, p, r) == pytest.approx(_mpmath_act_moment(fn, p, r), rel=1e-13)
-    assert constants.act_moment(fn, p, 0.0) == float(constants.ACTIVATIONS[fn](np.array(0.0))) ** p
+    assert constants.act_moment(fn, p, 0.0) == float(ACTIVATIONS[fn].numpy(np.array(0.0))) ** p
 
 
 @pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
@@ -150,7 +149,7 @@ def test_act_moment_matches_a_high_precision_reference(fn, p, r):
 def test_act_rms_matches_adaptive_quadrature_at_large_scale(fn, r):
     """r = 100 and 1000: scipy's adaptive QUADPACK with a breakpoint every 1/r (the same integral, different algorithm)."""
     from scipy.integrate import quad
-    f = constants.ACTIVATIONS[fn]
+    f = ACTIVATIONS[fn].numpy
     n = int(24 * r)
     points = [-12 + 24 * k / n for k in range(1, n)]
     with np.errstate(over="ignore"):
@@ -271,8 +270,8 @@ def test_tanh_value_correlation_matches_independent_scaled_reference(
 @pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
 @pytest.mark.parametrize("r", [0.3, 10.0, 100.0])
 def test_act_corr_at_zero_correlation_is_the_one_dimensional_rule(fn, r):
-    f = constants.ACTIVATIONS[fn]
-    breaks = tuple(x / r for x in constants.REGISTRY[fn].breakpoints)
+    f = ACTIVATIONS[fn].numpy
+    breaks = tuple(x / r for x in ACTIVATIONS[fn].breakpoints)
     mean = constants.gaussian_mean(lambda z: f(r * z), feature=1 / r, breaks=breaks)
     expected = mean ** 2 / constants.act_rms(fn, r) ** 2
     assert constants.act_corr(fn, r, 0.0) == pytest.approx(expected, abs=2e-15)
@@ -310,7 +309,7 @@ def test_kinks_are_resolved_by_declared_breaks():
 
 
 def test_error_estimate_is_tiny_for_smooth_integrands():
-    f = constants.ACTIVATIONS["tanh"]
+    f = ACTIVATIONS["tanh"].numpy
     for r in (0.1, 1.0, 30.0):
         value, estimate = constants.gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, error=True)
         assert estimate < 1e-13 * max(1.0, value)
@@ -382,7 +381,9 @@ def test_unit_scaling_constants_make_every_tensor_unit(init_law):
 
 def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatch):
     """Large input scale uses adaptive scalar evaluations, not an RMS-sized Cartesian array."""
-    original = constants.ACTIVATIONS["tanh"]
+    from dataclasses import replace
+
+    original = ACTIVATIONS["tanh"]
     calls = 0
     largest = 0
 
@@ -391,9 +392,9 @@ def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatc
         values = np.asarray(x)
         calls += values.size
         largest = max(largest, values.size)
-        return original(x)
+        return original.numpy(x)
 
-    monkeypatch.setitem(constants.ACTIVATIONS, "tanh", observed)
+    monkeypatch.setitem(ACTIVATIONS, "tanh", replace(original, numpy=observed))
     rho = 0.37
     actual = constants.act_corr("tanh", 1000.0, rho)
     limiting_value = 2 / math.pi * math.asin(rho)
@@ -431,7 +432,6 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     quadrature constant) integrates again."""
     from dataclasses import replace
 
-    from tensor_engine.activations import ACTIVATIONS as REGISTRY
     monkeypatch.setattr(constants, "_CORRELATIONS", {})
     computed = []
     correlation = constants._act_corr_value
@@ -455,15 +455,15 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
         return len(computed) == before + 2
 
     assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
-    gelu = constants.ACTIVATIONS["gelu"]
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", lambda x: 2 * gelu(x))
+    declared = ACTIVATIONS["gelu"]
+    monkeypatch.setitem(ACTIVATIONS, "gelu", replace(declared, numpy=lambda x: 2 * declared.numpy(x),
+                                                   readout_bracket=None))
     assert misses()
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", gelu)
+    monkeypatch.setitem(ACTIVATIONS, "gelu", declared)
     assert not misses()
-    declared = REGISTRY["gelu"]
-    monkeypatch.setitem(REGISTRY, "gelu", replace(declared, breakpoints=(0.5,)))
+    monkeypatch.setitem(ACTIVATIONS, "gelu", replace(declared, breakpoints=(0.5,)))
     assert misses()
-    monkeypatch.setitem(REGISTRY, "gelu", declared)
+    monkeypatch.setitem(ACTIVATIONS, "gelu", declared)
     for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
                         ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
                         ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):
@@ -471,3 +471,9 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
             patched.setattr(constants, name, value)
             assert misses(), name
     assert not misses()
+
+    exact = act_corr("abs", 1.3, 0.4)
+    before = len(computed)
+    monkeypatch.setitem(ACTIVATIONS, "abs", replace(ACTIVATIONS["abs"], second_moment_claim=None))
+    assert act_corr("abs", 1.3, 0.4) == pytest.approx(exact)
+    assert len(computed) == before + 1

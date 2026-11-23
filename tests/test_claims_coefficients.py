@@ -473,7 +473,7 @@ def _readout_change(name, ratios, seeds, base, vocab_in, positions, loss_at_last
     model after one engine-optimizer step, exact flag): ds the change of the source of the readout's input (the bias of
     a relu layer, the final norm's gain) under its own update, F the activations between."""
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
-    from tensor_engine.torch_ops import ACTIVATIONS
+    from tensor_engine.torch_ops import act
     from tensor_engine.torch_optim import EngineOptimizer
     _, d, tgts, cert = _certified(name)
     optimizer = optimizers()[name]
@@ -504,7 +504,7 @@ def _readout_change(name, ratios, seeds, base, vocab_in, positions, loss_at_last
         change = dparam * pre / (before[f"{p}__0"] * k) if src.kind == "norm" else dparam
         new = pre + change
         for fn in chain:
-            pre, new = ACTIVATIONS[fn](pre), ACTIVATIONS[fn](new)
+            pre, new = act(pre, fn), act(new, fn)
         dh = new - pre
         w = before[f"{readout.param.name}__0"] * model.multiplier(readout.param.name)
         out = w @ dh if w.shape[1] == dh.numel() else w.T @ dh

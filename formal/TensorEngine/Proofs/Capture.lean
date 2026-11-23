@@ -421,20 +421,98 @@ private theorem softmaxRow_eq {n : ℕ} (x : Fin n → ℝ) (j : Fin n) :
   simp only [Ops.softmaxRow, Ops.sumFin_eq_sum, Ops.exp_real, sub_eq_add_neg, Real.exp_add, ← Finset.sum_mul]
   exact mul_div_mul_right _ _ (Real.exp_pos _).ne'
 
+private theorem visibleSoftmaxFormula_shift {n : ℕ} (v : Fin n → Bool) (s : Fin n → ℝ) (c : ℝ) :
+    let w : Fin n → ℝ := fun j => if v j then Real.exp (s j) else 0
+    let w' : Fin n → ℝ := fun j => if v j then Real.exp (s j + c) else 0
+    (fun j => w' j / ∑ k, w' k) = fun j => w j / ∑ k, w k := by
+  dsimp only
+  have hscale (j : Fin n) :
+      (if v j then Real.exp (s j + c) else 0) =
+        (if v j then Real.exp (s j) else 0) * Real.exp c := by
+    by_cases h : v j = true <;> simp [h, Real.exp_add]
+  funext j
+  simp only [hscale, ← Finset.sum_mul]
+  exact mul_div_mul_right _ _ (Real.exp_pos _).ne'
+
+theorem softmaxOn_real_formula (n : ℕ) (v : Fin n → Bool) (s : Fin n → ℝ) :
+    let w : Fin n → ℝ := fun j => if v j then Real.exp (s j) else 0
+    Ops.softmaxOn v s =
+      (if (List.finRange n).any v then some (fun j => w j / ∑ k, w k)
+       else if n = 0 then some (fun _ => 0) else none) := by
+  dsimp only
+  cases hf : (List.finRange n).filter v with
+  | nil =>
+    have ha : ¬ (List.finRange n).any v = true := by
+      intro h
+      obtain ⟨j, hj, hv⟩ := List.any_eq_true.mp h
+      have hm : j ∈ (List.finRange n).filter v := List.mem_filter.mpr ⟨hj, hv⟩
+      rw [hf] at hm
+      simp at hm
+    simp only [Ops.softmaxOn, hf, if_neg ha]
+  | cons j js =>
+    have hm : j ∈ (List.finRange n).filter v := by
+      rw [hf]
+      simp
+    have ha : (List.finRange n).any v = true := List.any_eq_true.mpr ⟨j, List.mem_filter.mp hm⟩
+    simpa only [Ops.softmaxOn, hf, if_pos ha, Ops.sumFin_eq_sum, Ops.exp_real, sub_eq_add_neg] using
+      congrArg some (visibleSoftmaxFormula_shift v s (-(js.foldl (fun acc k => max acc (s k)) (s j))))
+
+theorem key_position_null_visible_softmax_shift_invariant_holds :
+    key_position_null_visible_softmax_shift_invariant := by
+  intro n v s c
+  dsimp only
+  refine ⟨softmaxOn_real_formula n v s, ?_, ?_⟩
+  · simp only [softmaxOn_real_formula]
+    split_ifs <;> first | rfl | exact congrArg some (visibleSoftmaxFormula_shift v s c)
+  · rw [softmaxOn_real_formula]
+    by_cases h : (List.finRange n).any v = true
+    · obtain ⟨j, _, hj⟩ := List.any_eq_true.mp h
+      have hpos : 0 < ∑ k, (if v k then Real.exp (s k) else 0) :=
+        lt_of_lt_of_le (by simpa only [if_pos hj] using Real.exp_pos (s j))
+          (Finset.single_le_sum (f := fun k => if v k then Real.exp (s k) else 0)
+            (fun k _ => by split_ifs <;> positivity) (Finset.mem_univ j))
+      simp only [if_pos h, Option.map_some, ← Finset.sum_div, div_self hpos.ne']
+    · by_cases hn : n = 0
+      · subst n
+        simp [h]
+      · simp [h, hn]
+
+theorem softmaxOn_dense {n : ℕ} (s : Fin n → ℝ) :
+    Ops.softmaxOn (fun _ => true) s = some (Ops.softmaxRow s) := by
+  rw [softmaxOn_real_formula]
+  cases n with
+  | zero =>
+    change some (fun _ : Fin 0 => 0) = some (Ops.softmaxRow s)
+    exact congrArg some (funext fun j => Fin.elim0 j)
+  | succ n =>
+    have h : (List.finRange (n + 1)).any (fun _ => true) = true :=
+      List.any_eq_true.mpr ⟨0, by simp, rfl⟩
+    rw [if_pos h]
+    apply congrArg some
+    funext j
+    simp [softmaxRow_eq]
+
+theorem softmaxOn_causal {n : ℕ} (q : Fin n) (s : Fin n → ℝ) :
+    Ops.softmaxOn (fun j => decide (j ≤ q)) s = some (Ops.causalSoftmaxRow q s) := by
+  have h : (List.finRange n).any (fun j => decide (j ≤ q)) = true :=
+    List.any_eq_true.mpr ⟨q, by simp, by simp⟩
+  rw [softmaxOn_real_formula, if_pos h]
+  apply congrArg some
+  funext j
+  simp only [decide_eq_true_eq, Ops.causalSoftmaxRow_eq]
+  split_ifs <;> simp
+
 theorem key_position_null_identity_holds : key_position_null_identity := by
-  refine ⟨fun T s c => ?_, fun n s c => ?_, fun Tq Tk d k a b b0 => ?_, fun T dk n p g q x v c hp hx => ?_⟩
-  · funext i j
-    simp only [Ops.causalSoftmax, Ops.causalSoftmaxRow_eq, Real.exp_add]
-    have hsum : ∑ j', (if j' ≤ i then Real.exp (s i j') * Real.exp (c i) else 0)
-        = (∑ j', if j' ≤ i then Real.exp (s i j') else 0) * Real.exp (c i) := by
-      rw [Finset.sum_mul]; exact Finset.sum_congr rfl fun j' _ => by split_ifs <;> simp
-    rw [hsum]
-    split_ifs
-    · rw [mul_div_mul_right _ _ (Real.exp_pos _).ne']
-    · rfl
-  · funext j
-    simp only [softmaxRow_eq, Real.exp_add, ← Finset.sum_mul]
-    exact mul_div_mul_right _ _ (Real.exp_pos _).ne'
+  refine ⟨fun T s c => ?_, fun n s c => ?_, fun Tq Tk d k a b b0 => ?_,
+    key_position_null_visible_softmax_shift_invariant_holds, fun T dk n p g q x v c hp hx => ?_⟩
+  · funext i
+    have h := (key_position_null_visible_softmax_shift_invariant_holds
+      T (fun j => decide (j ≤ i)) (s i) (c i)).2.1
+    simp only [softmaxOn_causal] at h
+    exact Option.some.inj h
+  · have h := (key_position_null_visible_softmax_shift_invariant_holds n (fun _ => true) s c).2.1
+    simp only [softmaxOn_dense] at h
+    exact Option.some.inj h
   · funext i j
     simp only [Ops.contract_apply, mul_add, Finset.sum_add_distrib, add_mul]
   have hrow : ∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0 := fun i => by
@@ -465,7 +543,7 @@ theorem key_position_null_contract_key_shift_holds : key_position_null_contract_
 
 theorem key_position_null_key_gradient_annihilates_position_constants_holds :
     key_position_null_key_gradient_annihilates_position_constants :=
-  fun T dk n p g q x v c hp hx => (key_position_null_identity_holds.2.2.2 T dk n p g q x v c hp hx).2.2
+  fun T dk n p g q x v c hp hx => (key_position_null_identity_holds.2.2.2.2 T dk n p g q x v c hp hx).2.2
 
 theorem depth_cone_identity_holds : depth_cone_identity := by
   intro r w lam a b ha hab hw hlam

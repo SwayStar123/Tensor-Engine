@@ -290,10 +290,10 @@ def shortconv_window_scaling : Prop :=
     (N ^ σ) ^ 2 * (N ^ t * (N ^ t * (N ^ ξ) ^ 2)) = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * t + (1 : ℝ) * ξ)) ^ 2 ∧
     (N ^ σ) ^ 2 * (N ^ t * (N ^ ξ) ^ 2) = (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * t + (1 : ℝ) * ξ)) ^ 2
 
-/-- The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 and float32 cap) lies in [exp(-5), 1]. For any g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4 (the executed backward's bound is `act_backward`'s; the cap's contraction gap is a Python certificate, `activations.Float32Contraction`).
-    Used by: rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings).
+/-- The executed gate (`Ops.boundedDecay`) lies in [exp(-5), 1], so its RMS has exponent zero. For g_min <= 0, the uncapped real core exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4.
+    Used by: rules.forward (act, bounded_decay: the capped decay gate in `activations`).
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): activations._Registry._validate, primitives.act.range_claims, primitives.act._rule_set. -/
 def bounded_decay_forward_identity : Prop :=
   (∀ x : ℝ, Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1) ∧
   ∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,
@@ -307,6 +307,6 @@ def bounded_decay_forward_identity : Prop :=
 
 /-- Exponent reading of `bounded_decay_forward_identity` (coefficients generated from the engine). -/
 def bounded_decay_forward_scaling : Prop :=
-  ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+  ∀ (N u : ℝ), 0 < N → (N ^ ((0 : ℝ) * u)) ^ 2 = 1
 
 end TensorEngine

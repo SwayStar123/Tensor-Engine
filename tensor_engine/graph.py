@@ -357,6 +357,7 @@ class Graph:
         self.positions = positions
         self.uses = uses
         self.dims: dict[str, Dim] = {}
+        self.dim_multiples: dict[Dim, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
         self.ops: list[Op] = []
@@ -386,6 +387,30 @@ class Graph:
         d = Dim(name, Mono.from_dict(axes), base_size)
         self.dims[name] = d
         return d
+
+    def is_dim_multiple(self, target: Dim, source: Dim) -> bool:
+        """Whether every shape gives a positive integer number of copies per source entry."""
+        if self.dims.get(source.name) != source or self.dims.get(target.name) != target:
+            return False
+        have, want = source.extent, target.extent
+        if target == source or have == 1 or (have and want and want % have == 0):
+            return True
+        parent = self.dim_multiples.get(target)
+        return parent is not None and self.is_dim_multiple(parent, source)
+
+    def require_dim_multiple(self, target: Dim, source: Dim) -> None:
+        """Size the target by multiplying the source's executed size by a rounded repeat count."""
+        if self.is_dim_multiple(target, source):
+            return
+        if self.dims.get(source.name) != source or self.dims.get(target.name) != target:
+            raise ValueError("dimension multiples require dimensions of the same graph")
+        if target in self.dim_multiples or self.is_dim_multiple(source, target):
+            raise ValueError(f"cannot size dimension {target} as a multiple of {source}: conflicting extents")
+        if not target.size.powers and source.size.powers:
+            raise ValueError(f"fixed dimension {target} cannot depend on growing dimension {source}")
+        if target.base_size is not None and source.base_size is not None and target.base_size % source.base_size:
+            raise ValueError(f"base size of {target} must be a positive integer multiple of {source}")
+        self.dim_multiples[target] = source
 
     def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data") -> Tensor:
         """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,

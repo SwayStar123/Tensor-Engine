@@ -55,8 +55,13 @@ theorem act_relu_forward_identity_holds : act_relu_forward_identity := by
   rw [mul_max_of_nonneg _ _ hc, mul_zero]
 
 theorem act_abs_forward_identity_holds : act_abs_forward_identity := by
-  refine ⟨fun c z hc => by rw [absAct_real, absAct_real, abs_mul, abs_of_nonneg hc], fun v => ?_⟩
-  simpa [absAct_real] using integral_sq_gaussianReal_zero v
+  refine ⟨?_, ?_, ?_⟩
+  · intro c z hc
+    rw [absAct_real, absAct_real, abs_mul, abs_of_nonneg hc]
+  · intro v
+    simpa [absAct_real] using integral_sq_gaussianReal_zero v
+  · intro n x
+    simp only [absAct_real, sq_abs]
 
 theorem act_leaky_relu_forward_identity_holds : act_leaky_relu_forward_identity := by
   refine ⟨fun s => ?_, fun s hs0 hs1 z => ?_⟩
@@ -112,8 +117,11 @@ theorem act_leaky_relu_forward_scaling_holds : act_leaky_relu_forward_scaling :=
   simp
 
 theorem act_abs_forward_scaling_holds : act_abs_forward_scaling := by
-  intro N ξ hN
-  simp
+  intro N ξ _
+  constructor
+  · rw [one_mul]
+  · intro n x
+    simp only [one_mul, absAct_real, sq_abs, mul_pow, Finset.mul_sum]
 
 theorem gain_forward_identity_holds : gain_forward_identity := by
   intro n lo hi w x

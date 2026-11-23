@@ -4,6 +4,7 @@ tensor_engine/claims/schedules.py.
 Each claim's reading equals what `sde.schedule` computes; patching a claim in the `tensor_engine.sde` namespace
 changes the rule's output."""
 from fractions import Fraction
+from unittest.mock import Mock
 
 import pytest
 
@@ -126,6 +127,21 @@ def _expected_fixed(claims, source):
 
 
 DISPLACEMENT = Mono.of(batch="1/4", tokens="-1/2")    # nonzero, so the claim's displacement coordinate is read
+
+
+@pytest.mark.parametrize("mean, duration, reason", [
+    (B - D, None, sde.NO_JOINT_DRIFT_DIFFUSION_SCALING),
+    (None, None, "fixed-memory stationary response and integrated covariance are underived"),
+    ((B - D) / 2, F(0), sde.UNREAD_DURATION_EXPONENT),
+])
+def test_refused_declared_schedule_skips_horizon_response(monkeypatch, mean, duration, reason):
+    claim = Mock(wraps=SDE_HORIZON_RESPONSE)
+    monkeypatch.setattr(sde, "SDE_HORIZON_RESPONSE", claim)
+    scale = TrainingScale(Mono.of(tokens=-1), Mono.of(tokens="-1/2"), displacement=DISPLACEMENT,
+                          axis_ranges=(("batch", 4, 4), ("tokens", 16, 16)), mean_noise_ratio=1,
+                          stationary_mean_response=mean, integrated_covariance=Mono(), duration_exponent=duration)
+    assert schedule(_fixed_data(), scale, zero_init=True).lr == sde.Undetermined(reason)
+    claim.exponent.assert_not_called()
 
 
 @pytest.mark.parametrize("name,claim,coordinate", FIXED_CLAIM_COORDINATES)

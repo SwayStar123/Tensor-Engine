@@ -190,10 +190,9 @@ class UnitRMS(Wrapper):
         the full-rank RMS at the matrix's shape (``by="shape"``) or the step's own RMS ||Q(G)||_F / sqrt(numel) (``"actual"``,
         which pins the step's RMS to gamma)."""
         from .step_constants import StepResponse
+        rho = self._shape_rms(law.rows, law.cols) if self.by == "shape" else None
         inner = self.inner.first_step(law, betas)
-        if self.by == "shape":
-            rho = self._shape_rms(law.rows, law.cols)
-        else:
+        if rho is None:
             rho = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
         factor = self.gamma / rho if rho > 0 else 0.0
         return StepResponse(factor * inner.gain, factor * inner.fro)

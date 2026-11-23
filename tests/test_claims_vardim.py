@@ -73,7 +73,7 @@ def test_nonconstant_rectangular_rademacher_transpose_witness():
 def _graph(expansion=None, *, heads=None, head_dim=None):
     graph = Graph()
     width = graph.dim("width", width=1)
-    scalar = graph.dim("scalar")
+    scalar = graph.dim("scalar", base_size=1)
     classes = graph.dim("classes")
     ones = graph.expand(graph.input("x", scalar, encoding="dense"), (width,), "ones", new=())
     base = {"width": 8, "scalar": 1, "classes": 2}

@@ -30,7 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .exponents import Mono
-from .graph import DENSE, Graph, Op, Tensor
+from .graph import DENSE, Dim, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
@@ -68,12 +68,27 @@ class Shape:
 
     def size(self, graph: Graph, dim_name: str) -> int:
         d = graph.dims[dim_name]
-        d.validate_extent(self.base[dim_name])
-        return max(1, round(self.base[dim_name] * d.size.value(self.ratios)))
+        base = self.base[dim_name]
+        d.validate_extent(base)
+        scale = d.size
+        copies_from = 1
+        if (source := graph.dim_multiples.get(d)) is not None:
+            base = self._base_repeats(d, source)
+            scale = d.size - source.size
+            copies_from = self.size(graph, source.name)
+        return copies_from * max(1, round(base * scale.value(self.ratios) if scale.powers else base))
+
+    def _base_repeats(self, target: Dim, source: Dim) -> int:
+        want, have = self.base[target.name], self.base[source.name]
+        if any(type(n) is not int or n <= 0 for n in (want, have)) or want % have:
+            raise ValueError(f"base size of {target} must be a positive integer multiple of {source}")
+        return want // have
 
     def validate(self, graph: Graph) -> None:
         for d in graph.dims.values():
             d.validate_extent(self.base[d.name])
+        for target, source in graph.dim_multiples.items():
+            self._base_repeats(target, source)
 
     def blocks(self, graph: Graph, stream: str) -> int:
         """Number of blocks of a stream: its base depth scaled by the stream's own depth (`Graph.stream`'s

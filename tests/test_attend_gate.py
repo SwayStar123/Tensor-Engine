@@ -76,7 +76,7 @@ def block(grow: str, scale: Mono | None, final_norm: bool, keys_grow: bool, bott
     a = g.norm(h, "ln")
     v = g.linear(a, (heads, head_dim), "W_v")
     if copied_qk:       # one shared q / k head copied onto every head: the weights are shared, not independent per head
-        kv = g.dim("kv")
+        kv = g.dim("kv", base_size=1)
         q, k = (g.expand(g.linear(a, (kv, head_dim), f"W_{c}"), (heads, head_dim), f"{c}_rep", new=()) for c in "qk")
     else:
         q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")

@@ -2103,6 +2103,7 @@ def test_expand_repeating_an_existing_axis_reads_it_as_a_repeat():
 
     g = Graph()
     small, large = g.dim("small", base_size=2), g.dim("large", base_size=6, width=1)
+    g.require_dim_multiple(large, small)
     x = g.input("x", small)
     y = g.expand(x, (large,), "repeat", new=())
     read = init_provenance(g)

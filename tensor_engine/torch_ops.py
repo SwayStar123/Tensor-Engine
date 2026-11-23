@@ -19,15 +19,13 @@ from typing import Callable, Mapping
 import torch
 import torch.nn.functional as F
 
-from .activations import function, resolve, torch_functions
+from .activations import ACTIVATIONS, resolve
 from .errors import UnsupportedMeasurementError
 from .primitives.rope import ROPE_BASE
 from .exponents import Mono
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, count_value
 from .init_law import InitLaw
 from .primitives.base import Moments
-
-ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
 
 
 def delta_rule(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, decay: torch.Tensor | None = None,
@@ -240,7 +238,7 @@ def hyper_residual(stream: torch.Tensor, mixing: torch.Tensor, write: torch.Tens
 
 def act(x: torch.Tensor, fn: str) -> torch.Tensor:
     """The registry activation ``fn`` (a family member's key: `activations.key`)."""
-    return function(ACTIVATIONS, fn, lambda activation: resolve(activation.torch))(x)
+    return resolve(ACTIVATIONS[fn].torch)(x)
 
 
 def per_group(x: torch.Tensor, dims: tuple[int, ...], split: tuple[int, int] | None, reduce) -> torch.Tensor:

@@ -178,20 +178,28 @@ ACT_HARDSIGMOID_FORWARD = Claim(
 
 ACT_ABS_FORWARD = Claim(
     name="act_abs_forward",
+    bounds=Bounds.EXACT,
+    activation="abs",
     used_by="rules.forward (act, abs: output scale = input scale), constants.act_rms (abs)",
-    statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c "
-               "z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor "
-               "whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2, so for a Gaussian "
-               "pre-activation z ~ N(0, v): E[|z|^2] = v exactly; the output's RMS is the input's, constant 1."),
+    statement=("Executed abs is positively homogeneous: |c z| = c |z| for c >= 0. It preserves the squared norm "
+               "of every finite input, so scaling that input by N^x scales its output RMS by N^x. For z ~ N(0, v), "
+               "E[|z|^2] = v, including at v = 0."),
     terms=((("x", F(1)),),),
     constants=(("second_moment", F(1)),),
     lean_identity="""
 (∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧
-  ∀ (v : NNReal), ∫ z, Ops.absAct z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}
+  (∀ (v : NNReal),
+    ∫ z, (Ops.absAct z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}) ∧
+  (∀ (n : ℕ) (x : Fin n → ℝ),
+    (∑ i, (Ops.absAct (x i)) ^ 2) = ∑ i, (x i) ^ 2)
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
-  (N ^ ξ) ^ 2 * {k_second_moment} = (N ^ ({c0_x} * ξ)) ^ 2 * {k_second_moment}
+  ((N ^ ξ) ^ 2 * {k_second_moment} =
+    (N ^ ({c0_x} * ξ)) ^ 2 * {k_second_moment}) ∧
+  (∀ (n : ℕ) (x : Fin n → ℝ),
+    (∑ i, (Ops.absAct (N ^ ξ * x i)) ^ 2) =
+      (N ^ ({c0_x} * ξ)) ^ 2 * (∑ i, (x i) ^ 2))
 """,
 )
 
@@ -1263,6 +1271,7 @@ EXPAND_FORWARD = Claim(
                "copies are perfectly correlated, which matters downstream (their gradients add coherently "
                "or independently: `broadcast_backward_sum`) but not for the scale."),
     terms=((("x", F(1)),),),
+    bounds=Bounds.EXACT,
     lean_identity="""
 ∀ (n K : ℕ) (x : Fin n → ℝ),
   ∑ j, ∑ c, (Ops.expandCopies K x j c) ^ 2 = (K : ℝ) * ∑ j, x j ^ 2 ∧

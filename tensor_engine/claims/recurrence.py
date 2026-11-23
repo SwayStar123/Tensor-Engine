@@ -36,8 +36,8 @@ gate). Every exact fact the delta-rule rules use is one claim:
 
 The short convolution y_t[c] = sum_{j<K} w[c, j] x_{t-j}[c] is one claim, `shortconv_window` (a random window sum
 is a CLT sum over the K taps; Cauchy-Schwarz bounds an aligned one), used forwards (past inputs) and backwards (the
-transposed convolution sums the next K output gradients). `bounded_decay_forward`: the decay gate
-x -> exp(g_min sigmoid(x)) lies in [e^{g_min}, 1] with a derivative bounded by |g_min| / 4.
+transposed convolution sums the next K output gradients). `bounded_decay_forward`: the executed gate lies in
+[exp(-5), 1]. The uncapped real core has derivative magnitude at most |g_min| / 4.
 
 What is NOT a claim (stated by the primitives, `primitives.delta_rule`): that the scores q_t . Phi k_s are pairwise
 uncorrelated across positions at init and the inputs independent across channels (CLT readings), that the effective
@@ -584,15 +584,12 @@ DELTA_RULE_STATE_CAP = Claim(
 
 BOUNDED_DECAY_FORWARD = Claim(
     name="bounded_decay_forward",
-    bounds=Bounds.UPPER,
-    used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
-             "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
-    statement=("The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 "
-               "and float32 cap) lies in [exp(-5), 1]. For any g_min <= 0, the uncapped core h(x) = "
-               "exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4 (the "
-               "executed backward's bound is `act_backward`'s; the cap's contraction gap is a Python certificate, "
-               "`activations.Float32Contraction`)."),
-    terms=((),),
+    bounds=Bounds.EXACT,
+    used_by="rules.forward (act, bounded_decay: the capped decay gate in `activations`)",
+    statement=("The executed gate (`Ops.boundedDecay`) lies in [exp(-5), 1], so its RMS has exponent zero. "
+               "For g_min <= 0, the uncapped real core exp(g_min sigmoid(x)) lies in [exp(g_min), 1] "
+               "and has derivative magnitude at most |g_min| / 4."),
+    terms=((("x", F(0)),),),
     lean_identity="""
 (∀ x : ℝ, Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1) ∧
 ∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,
@@ -605,8 +602,9 @@ BOUNDED_DECAY_FORWARD = Claim(
       * Real.exp (gmin * (1 / (1 + Real.exp (-x))))| ≤ |gmin| / 4
 """,
     lean_scaling="""
-∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+∀ (N u : ℝ), 0 < N → (N ^ ({c0_x} * u)) ^ 2 = 1
 """,
+    facts={},
 )
 
 CLAIMS = (DELTA_RULE_UNROLL, DELTA_RULE_CONTRACTION, DELTA_RULE_STATE_BOUND, DELTA_RULE_READOUT_MOMENT,

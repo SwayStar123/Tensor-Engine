@@ -470,7 +470,7 @@ theorem bounded_decay_forward_identity_holds : bounded_decay_forward_identity :=
     _ = |gmin| / 4 := by ring
 
 theorem bounded_decay_forward_scaling_holds : bounded_decay_forward_scaling := by
-  intro N _
-  simp
+  intro N u _
+  simp only [zero_mul, Real.rpow_zero, one_pow]
 
 end TensorEngine

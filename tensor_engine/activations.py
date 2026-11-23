@@ -62,8 +62,10 @@ from __future__ import annotations
 
 import importlib
 import math
+from collections.abc import MutableMapping
 from dataclasses import dataclass, field
 from functools import lru_cache
+from types import MappingProxyType
 from typing import Any, Callable
 
 import numpy as np
@@ -346,15 +348,70 @@ def _leaky_relu(slope: float) -> Activation:
                                           _leaky_relu))
 
 
-class _Registry(dict):
+class _Registry(MutableMapping[str, Activation]):
     """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
 
-    def __missing__(self, name: str) -> Activation:
+    def __init__(self, shipped: dict[str, Activation]):
+        self._shipped = MappingProxyType(shipped)
+        self._entries = dict(shipped)
+
+    def _validate(self, name: str, activation: Activation) -> None:
+        from . import claims
+
+        selected = (activation.forward_claim, activation.second_moment_claim, activation.homogeneity_claim,
+                    activation.lipschitz_claim or "ACT_LIPSCHITZ", activation.backward_claim or "ACT_BACKWARD",
+                    *(activation.subgaussian_claims or ()))
+        for label in selected:
+            if label is not None:
+                self._bind(name, activation, getattr(claims, label))
+
+        if activation.readout_bracket is not None:
+            claim = claims.CLAIMS.get(f"smooth_readout_bracket_{name}")
+            if claim is None or activation.readout_bracket != self._shipped[name].readout_bracket:
+                raise ValueError(f"activation {name!r} has no matching readout bracket claim")
+            self._bind(name, activation, claim)
+
+    def _bind(self, name: str, activation: Activation, claim) -> None:
+        if claim.activation is None:
+            return
+        expected = self._shipped[claim.activation]
+        torch, shipped_torch = activation.torch, expected.torch
+        same_torch = torch is shipped_torch or (type(torch) is type(shipped_torch) is str and torch == shipped_torch)
+        if not same_torch or activation.numpy is not expected.numpy or activation.parameter is not expected.parameter:
+            raise ValueError(f"activation {name!r} cannot select claim {claim.name!r}: it must execute {claim.activation!r}")
+
+    def _validate_shipped(self) -> None:
+        for name, activation in self._shipped.items():
+            self._validate(name, activation)
+
+    def __getitem__(self, name: str) -> Activation:
+        if name in self._entries:
+            return self._entries[name]
         family, _, value = name.partition("@")
-        parameter = self[family].parameter if value and dict.__contains__(self, family) else None
+        parameter = self._entries[family].parameter if value and family in self._entries else None
         if parameter is None or not parameter.low < float(value) < parameter.high:
             raise KeyError(name)
-        return parameter.member(float(value))
+        activation = parameter.member(float(value))
+        self._validate(name, activation)
+        return activation
+
+    def __setitem__(self, name: str, activation: Activation) -> None:
+        if "@" in name:
+            raise ValueError(f"activation {name!r}: '@' is reserved for parameterized members")
+        self._validate(name, activation)
+        self._entries[name] = activation
+
+    def __delitem__(self, name: str) -> None:
+        del self._entries[name]
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._entries
+
+    def __iter__(self):
+        return iter(self._entries)
+
+    def __len__(self) -> int:
+        return len(self._entries)
 
 
 def _parameter(fn: str, options: dict):
@@ -390,7 +447,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
     return fn, {parameter.option: value}
 
 
-ACTIVATIONS: dict[str, Activation] = _Registry({
+ACTIVATIONS = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
                            magnitude=(0.0, 1.0, None)),
@@ -545,9 +602,7 @@ def resolve(ref: Callable | str) -> Any:
 
 @lru_cache(maxsize=None)
 def at_zero(fn: str) -> tuple[bool, bool]:
-    """(phi(0) == 0, phi'(0) == 0) for an activation, evaluated (value and autograd at 0, float64) on the executed
-    function (`torch_functions`): the same functions `GraphModel` runs (e.g. torch's relu'(0) = 0). An activation
-    missing from the registry is an error, never a guess."""
+    """Check the executed activation's value and autograd at zero in float64."""
     if fn not in ACTIVATIONS:
         raise DerivationError(f"onset: activation {fn!r} is not in activations.ACTIVATIONS")
     import torch                                    # only when a graph has activations at an exact zero
@@ -557,20 +612,9 @@ def at_zero(fn: str) -> tuple[bool, bool]:
     return y.item() == 0.0, dy.item() == 0.0
 
 
-def torch_functions() -> dict[str, Callable]:
-    """Name -> executed torch function (needs torch)."""
-    return {name: resolve(a.torch) for name, a in ACTIVATIONS.items()}
-
-
 def numpy_functions() -> dict[str, Callable]:
     """Name -> numpy function (unit-scaling quadrature)."""
     return {name: a.numpy for name, a in ACTIVATIONS.items()}
-
-
-def function(table: dict[str, Callable], fn: str, read: Callable[[Activation], Callable]) -> Callable:
-    """``fn``'s function in ``table`` (`torch_functions`, `numpy_functions`), or ``read`` off a family member's entry
-    (`key`), which no table holds."""
-    return table[fn] if fn in table else read(ACTIVATIONS[fn])
 
 
 def traced_modules() -> dict[type, dict[tuple, str]]:

@@ -20,6 +20,7 @@ import mpmath as mp
 import torch
 
 from tensor_engine import step_constants as sc
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.claims import (SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_SIGN,
                                   STEP_GAIN_GAUSSIAN, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
@@ -198,7 +199,7 @@ def test_the_gamma_matched_root_mean():
     kurt = constants.act_kurtosis("gelu", r)
     g = torch.Generator().manual_seed(4)
     z = torch.randn(400_000, 8, generator=g, dtype=D)
-    x = torch.as_tensor(constants.ACTIVATIONS["gelu"](z.numpy()))
+    x = torch.as_tensor(ACTIVATIONS["gelu"].numpy(z.numpy()))
     assert float(x.pow(2).sum(1).sqrt().mean()) == pytest.approx(sc.gamma_root(8, math.sqrt(ms), kurt), rel=0.01)
     assert sc.gamma_root(8, 1.0, 3.0) == pytest.approx(sc.chi_mean(8), rel=1e-12)
     assert sc.gamma_root_var(7, 0.0) == pytest.approx(math.sqrt(7), rel=1e-12)
@@ -410,7 +411,7 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
     assert np.abs(v @ np.diag(c) @ v.T - numeric).max() < 1e-5
 
 
-@pytest.mark.parametrize("steps", [1, 3, 5])
+@pytest.mark.parametrize("steps", [0, 1, 3, 5])
 @pytest.mark.parametrize("a,b,c,s,t", [
     (3.4445, -4.7750, 2.0315, 0.2, 0.7),
     (1.25, 0.3, -0.08, 0.4, 1.1),
@@ -446,11 +447,35 @@ def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, 
     assert got == pytest.approx(float(expected), rel=1e-14, abs=1e-14)
 
 
-def test_quintic_divided_difference_rejects_opposite_inputs():
-    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
-
+@pytest.mark.parametrize("s", [0.4, Fraction(1, 10 ** 400)])
+def test_quintic_divided_difference_rejects_opposite_inputs(s):
     with pytest.raises(ValueError, match="opposite inputs"):
-        QUINTIC_DIVIDED_DIFFERENCE.formula(1.0, 0.5, 0.1, 2, 0.4, -0.4)
+        sc.ns_divided_difference(2, s, -s)
+
+
+def test_ns_divided_difference_uses_nonwrapping_integer_powers():
+    s = 2 ** 16
+    assert sc.ns_divided_difference(1, np.int64(s), 0) == sc.ns_divided_difference(1, s, 0)
+
+
+@pytest.mark.parametrize("steps", [-1, 1.0, True])
+def test_ns_divided_difference_rejects_non_natural_steps_before_reading_the_claim(monkeypatch, steps):
+    monkeypatch.setattr(sc, "QUINTIC_DIVIDED_DIFFERENCE", None)
+    with pytest.raises(ValueError, match="nonnegative integer step count"):
+        sc.ns_divided_difference(steps, 0.0, 0.0)
+
+
+@pytest.mark.parametrize("s,t", [(float("nan"), 0.0), (0.0, float("inf")), (-float("inf"), 0.0), (0.0, 1j)])
+def test_ns_divided_difference_rejects_nonfinite_or_nonreal_inputs_before_reading_the_claim(monkeypatch, s, t):
+    monkeypatch.setattr(sc, "QUINTIC_DIVIDED_DIFFERENCE", None)
+    with pytest.raises(ValueError, match="finite real inputs"):
+        sc.ns_divided_difference(0, s, t)
+
+
+@pytest.mark.parametrize("steps,s,t", [(600, 0.0, 0.0), (1, 1e100, 0.0)])
+def test_ns_divided_difference_rejects_overflowing_results(steps, s, t):
+    with pytest.raises(ValueError, match="finite result"):
+        sc.ns_divided_difference(steps, s, t)
 
 
 def test_divergence_has_the_repeated_singular_value_limit():

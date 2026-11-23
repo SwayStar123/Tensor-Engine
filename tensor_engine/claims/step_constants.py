@@ -49,7 +49,7 @@ from typing import Callable
 
 import numpy as np
 
-from .core import PROBABILITY, Claim, _computed, claim_exports
+from .core import PROBABILITY, Bounds, Claim, _computed, claim_exports
 
 AREA = "StepConstants"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Attention",
@@ -446,6 +446,7 @@ QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
                "coherence ratios`)."),
     terms=(),
     formula=quintic_divided_difference,
+    bounds=Bounds.EXACT,
     lean_identity=f"""
 (∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5) →
   ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = 1 ∧ C 0 s t = 0) →

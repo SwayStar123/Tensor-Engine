@@ -453,13 +453,14 @@ def _record_activations(monkeypatch, probe):
 def test_coupled_insertion_change_controls_scale_adam_and_restore_relu(monkeypatch):
     import experiments.normalized_stream_transport as probe
 
-    shipped = torch_ops.ACTIVATIONS["relu"]
+    shipped = torch_ops.act
+    sample = torch.tensor([-1.0, 1.0])
     seen = []
     activations = _record_activations(monkeypatch, probe)
 
     def recording(groups, **kwargs):
         seen.append(({group["name"]: (group["lr"], group["eps"]) for group in groups},
-                     torch_ops.ACTIVATIONS["relu"]))
+                     torch_ops.act))
         return EngineOptimizer(groups, **kwargs)
 
     monkeypatch.setattr(probe, "EngineOptimizer", recording)
@@ -472,13 +473,14 @@ def test_coupled_insertion_change_controls_scale_adam_and_restore_relu(monkeypat
         assert activations == ["gelu" if gelu else "relu"] * 3
         assert math.isnan(rotated[-1]) == math.isnan(plain[-1]) == gelu   # no ReLU flip sets without the kink
         for scaled, activation in seen:
-            assert activation is (torch.nn.functional.gelu if gelu else shipped)
+            expected = torch.nn.functional.gelu(sample) if gelu else shipped(sample, "relu")
+            assert torch.equal(activation(sample, "relu"), expected)
             for name, (lr, eps) in scaled.items():
                 group = next(group for group in groups if group["name"] == name)
                 factor = (probe.LINEAR_LR_FACTOR, probe.LINEAR_EPS_FACTOR) if linear_adam else (1.0, 1.0)
                 assert lr == pytest.approx(group["lr"] * factor[0], rel=1e-12)
                 assert eps == pytest.approx(group["eps"] * factor[1], rel=1e-12)
-        assert torch_ops.ACTIVATIONS["relu"] is shipped
+        assert torch_ops.act is shipped
 
 
 def test_second_order_case_matches_the_insertion_probe_on_the_shipped_path():
@@ -735,12 +737,13 @@ def test_flip_coupling_input_coupling_is_exactly_zero_without_training():
 def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
     import experiments.normalized_stream_transport as probe
 
-    shipped = torch_ops.ACTIVATIONS["relu"]
+    shipped = torch_ops.act
+    sample = torch.tensor([-1.0, 1.0])
     seen = []
 
     def recording(groups, **kwargs):
         seen.append({group["name"]: (group["lr"], group["eps"]) for group in groups})
-        assert torch_ops.ACTIVATIONS["relu"] is torch.nn.functional.gelu
+        assert torch.equal(torch_ops.act(sample, "relu"), torch.nn.functional.gelu(sample))
         return EngineOptimizer(groups, **kwargs)
 
     monkeypatch.setattr(probe, "EngineOptimizer", recording)
@@ -750,7 +753,7 @@ def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
 
     assert activations == ["gelu"] * 4      # two copies, two steps
     assert all(math.isnan(value) == (index in (2, 9)) for index, value in enumerate(values))   # no ReLU flips
-    assert torch_ops.ACTIVATIONS["relu"] is shipped
+    assert torch_ops.act is shipped
     assert len(seen) == 2
     for name, (lr, eps) in seen[0].items():
         group = next(group for group in groups if group["name"] == name)
@@ -758,7 +761,7 @@ def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
         assert eps == pytest.approx(group["eps"] * probe.LINEAR_EPS_FACTOR, rel=1e-12)
     with pytest.raises(AttributeError, match="W_b__7"):
         flip_coupling(6, 4, 0, 0.05, 7, control=True)
-    assert torch_ops.ACTIVATIONS["relu"] is shipped
+    assert torch_ops.act is shipped
 
 
 def test_flip_coupling_reports_flips_and_trained_coupling_at_an_interior_block():

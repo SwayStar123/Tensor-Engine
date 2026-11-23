@@ -255,8 +255,9 @@ def test_key_softmax_refuses_a_fully_masked_row():
     op = probabilities.producer
     of(op).limit(op, model, [node], 0, "p")                 # every row has visible keys
     mask[:, 1] = True
-    assert torch.isnan(of(op).run(op, [values.masked_fill(mask, float("-inf"))], None, model.ctx)).any()
-    with pytest.raises(LimitRefusal, match="fully masked softmax row.*NaNs"):
+    with pytest.raises(ValueError, match="visible finite key"):
+        of(op).run(op, [values.masked_fill(mask, float("-inf"))], None, model.ctx)
+    with pytest.raises(LimitRefusal, match="fully masked softmax row.*visible finite key"):
         of(op).limit(op, model, [node], 0, "p")
 
 
@@ -278,8 +279,9 @@ def test_causal_softmax_refuses_a_row_visible_only_on_future_keys():
     op = probabilities.producer
     of(op).limit(op, model, [node], 0, "p")                 # the causal mask leaves every row a visible key
     mask[:, 0, :1] = True                                   # query 0 keeps only future keys
-    assert torch.isnan(of(op).run(op, [values.masked_fill(mask, float("-inf"))], None, model.ctx)).any()
-    with pytest.raises(LimitRefusal, match="fully masked softmax row.*NaNs"):
+    with pytest.raises(ValueError, match="visible finite key"):
+        of(op).run(op, [values.masked_fill(mask, float("-inf"))], None, model.ctx)
+    with pytest.raises(LimitRefusal, match="fully masked softmax row.*visible finite key"):
         of(op).limit(op, model, [node], 0, "p")
 
 
@@ -3285,6 +3287,7 @@ def pairwise_view_graph(kind: str) -> Graph:
         scores = g.reshape(g.reshape(scores, (groups, pair), "split"), (heads,), "merged")
     else:
         kv = g.dim("kv_heads")
+        g.require_dim_multiple(heads, kv)
         q, k, v = (g.linear(h, (kv, head_dim), f"W_{c}") for c in "qkv")
         scores = g.contract(q, k, over=head_dim, name="scores", scale=None)
         scores = g.expand(scores, (heads,), "repeated", new=())

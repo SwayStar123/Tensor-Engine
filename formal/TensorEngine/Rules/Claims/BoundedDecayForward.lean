@@ -8,6 +8,6 @@ open TensorEngine.Rules
 
 /-- `bounded_decay_forward` -/
 def BOUNDED_DECAY_FORWARD : Claim :=
-  { name := "bounded_decay_forward", terms := [[]], constants := [] }
+  { name := "bounded_decay_forward", terms := [[("x", (0 : Rat))]], constants := [] }
 
 end TensorEngine.Rules.Claims

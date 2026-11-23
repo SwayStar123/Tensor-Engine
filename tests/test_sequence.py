@@ -653,7 +653,7 @@ def _residual_mixed_attention() -> Graph:
     vocab, d, hd = g.dim("vocab"), g.dim("d", width=1), g.dim("hd", width=1)
     tokens = g.input("tokens", vocab)
     stream = g.stream(g.linear(tokens, d, "embed"), "stream", depth=Mono())
-    scalar = g.expand(g.linear(tokens, g.dim("one"), "scalar_embed"), (d,), "expanded", new=())
+    scalar = g.expand(g.linear(tokens, g.dim("one", base_size=1), "scalar_embed"), (d,), "expanded", new=())
     h = g.residual(stream, scalar, "mixed", normalized="a")
     q, k, v = (g.linear(h, hd, f"W_{c}") for c in "qkv")
     o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "attn")

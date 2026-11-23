@@ -561,9 +561,13 @@ LINEAR_EPS_FACTOR, LINEAR_LR_FACTOR = 1e14, 250.0
 
 
 def smooth_activation():
-    """Run the stack's ReLU as GELU (smooth, so pattern flips are not Hölder-½); a process-global patch of
-    ``torch_ops.ACTIVATIONS``, restored on exit."""
-    return mock.patch.dict(torch_ops.ACTIVATIONS, relu=torch.nn.functional.gelu)
+    """Run the stack's ReLU as GELU for the smooth control."""
+    act = torch_ops.act
+
+    def smooth(x, fn):
+        return torch.nn.functional.gelu(x) if fn == "relu" else act(x, fn)
+
+    return mock.patch.object(torch_ops, "act", smooth)
 
 
 def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int, steps: int = 2,

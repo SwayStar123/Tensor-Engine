@@ -21,6 +21,7 @@ import torch
 from tensor_engine.gaussian_quadrature import normal_nodes
 
 from tensor_engine import Mono, constants, rules, torch_ops
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_LOWER, ACT_BOUNDED_FORWARD, ACT_GAUSSIAN_BRACKETS,
                                   ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
                                   ACT_KERNEL_POS, ACT_RELU6_LOWER, ACT_SILU_LOWER, ACT_SIN_LOWER, ACT_TANH_LOWER)
@@ -86,7 +87,7 @@ def _grid_moment(f, v):
 
 
 def _grid_forward(fn, v):
-    return _grid_moment(constants.ACTIVATIONS[fn], v)
+    return _grid_moment(ACTIVATIONS[fn].numpy, v)
 
 
 def _grid_derivative(fn, v):
@@ -206,7 +207,7 @@ def test_pair_lower_on_symmetric_laws(fn, claim, scale):
     lo, hi = float(claim.value("lower_coef")), float(claim.value("upper_coef"))
     for z, w in _symmetric_laws(scale):
         m = float(np.dot(w, z ** 2))
-        moment = float(np.dot(w, constants.ACTIVATIONS[fn](z) ** 2))
+        moment = float(np.dot(w, ACTIVATIONS[fn].numpy(z) ** 2))
         assert lo * m <= moment * (1 + 1e-9) and moment <= hi * m * (1 + 1e-9)
 
 
@@ -214,7 +215,8 @@ def test_pair_lower_on_symmetric_laws(fn, claim, scale):
 def test_pair_minorant(fn):
     """gelu_tanh / hardswish's derivation: z^2/2 <= phi(z)^2 + phi(-z)^2 <= z^2 on the executed numpy function."""
     z = np.linspace(-50.0, 50.0, 100001)
-    pair = constants.ACTIVATIONS[fn](z) ** 2 + constants.ACTIVATIONS[fn](-z) ** 2
+    f = ACTIVATIONS[fn].numpy
+    pair = f(z) ** 2 + f(-z) ** 2
     assert np.all(z ** 2 / 2 <= pair * (1 + 1e-12)) and np.all(pair <= z ** 2 * (1 + 1e-12))
 
 
@@ -380,7 +382,7 @@ def test_finding_gauss_hermite_was_inaccurate_at_large_input_scale_and_is_fixed(
     were not affected (they are evaluated at input_rms ~ 1, where the old rule was exact to ~1e-10)."""
     v = F(100)
     lo, hi = gaussian_bracket("tanh_sq", v)
-    f = constants.ACTIVATIONS["tanh"]
+    f = ACTIVATIONS["tanh"].numpy
     legacy = _legacy_gauss_hermite_mean(lambda z: f(10.0 * z) ** 2)
     assert legacy > float(hi)                                              # the old quadrature violated a theorem
     assert _forward_moment("tanh", 100.0) < float(hi)                      # the current one does not

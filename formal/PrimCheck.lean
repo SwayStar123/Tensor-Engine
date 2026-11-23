@@ -9,6 +9,7 @@
      rmsnorm  n eps hasGain(0|1) [g[n]] x[n]      -> y[n]
      contract Tq Tk d factor a[Tq*d] b[Tk*d]      -> S[Tq*Tk]
      softmax  T s[T*T]                            -> P[T*T]   (causal, one head)
+     softmaxOn n visible[n] s[n]                  -> 1 P[n] or 0 (mask entries 0 or 1)
      attend   Tq Tk d p[Tq*Tk] v[Tk*d]            -> o[Tq*d]
      rope     T h base x[T*(h+h)]                 -> y[T*(h+h)] (position t = row index)
 -/
@@ -45,6 +46,13 @@ def run : String → Parser (List Float)
   | "softmax" => do
     let t ← nat; let s ← matrix t t
     pure (flatten (causalSoftmax s))
+  | "softmaxOn" => do
+    let n ← nat
+    let v ← vector n
+    let s ← vector n
+    match softmaxOn (fun j => v j == 1) s with
+    | some p => pure (1 :: values p)
+    | none => pure [0]
   | "attend" => do
     let tq ← nat; let tk ← nat; let d ← nat
     let p ← matrix tq tk; let v ← matrix tk d
