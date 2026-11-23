@@ -1,12 +1,11 @@
 # P420 gemma: normaliser notes
 
 - Counts (90 cells = 11 params x {init_std, lr, eps, wd} x {width, depth} + knob `head_multiplier` x 2 axes):
-  AGREE 88, AGREE_IN_FAMILY 2, DIFF 0, NA_BOTH 0, ONE_SIDED 0. No referee run (CASE_RUNNER step 5 needs a DIFF /
-  ONE_SIDED cell).
-- AGREE_IN_FAMILY: `blocks.*.attn.q_proj.weight|eps|width` and `blocks.*.attn.k_proj.weight|eps|width`. Engine
-  -5/4; blind chose -3/4 but its `open` list gives "eps width exponent -3/4 (trained, picked) or -5/4 (first step
-  only); depth -1 either way". Read literally as an open family containing the engine's value. Without that entry
-  these two cells would be DIFF (same pattern as P420_qwen's q_norm/k_norm eps); the lead may want them refereed.
+  AGREE 88, DIFF 2, AGREE_IN_FAMILY 0, NA_BOTH 0, ONE_SIDED 0.
+- DIFF: `blocks.*.attn.q_proj.weight|eps|width` and `blocks.*.attn.k_proj.weight|eps|width`. Engine -5/4; blind
+  chose -3/4, its `open` list giving "eps width exponent -3/4 (trained, picked) or -5/4 (first step only); depth -1
+  either way". First marked AGREE_IN_FAMILY; re-marked DIFF under the updated rule (a blind open family is
+  compared by its chosen member). Refereed as one linked group.
   Related engine statement: `engine/stated.txt` "eps below the trained gradient" (engine sizes eps at the onset
   reading and states that it falls relative to the trained gradient along width).
 - Schema readings: blind `init_std: "zero"` for the three gains vs engine init exponent 0 (table `1`) on the zero
