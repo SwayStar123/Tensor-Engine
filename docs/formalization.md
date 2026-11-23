@@ -1125,8 +1125,8 @@ Gaussian word expansion and concentration give `gaussian_diagonal_free` for arbi
 diagonals in one algebra, and `gaussian_deterministic_free` for one uniformly operator-bounded deterministic family.
 Both freeness results concern square weights; `netsor_asymptotically_free` states the first for program diagonals as in
 TP3's thm:FreeIndependencePrinciple. `bodyGram_trace_moments`, `mlp_body_gate_spectra` and
-`mlp_body_derivative_esd` use executed gate moments and the noncrossing moment formula for squared gates. Its identification with the free
-multiplicative convolution is not formalised (checked only at instances: `freeWishart_unit_mp`, moments 3 and 12).
+`mlp_body_derivative_esd` use executed gate moments and the noncrossing moment formula for squared gates. The formula's
+identification with the free multiplicative convolution is not formalised (checked only at instances: `freeWishart_unit_mp`, moments 3 and 12).
 Each weak ESD limit holds on a single probability-one event for all compactly supported continuous tests.
 [TP3 §9a](papers/tp3.md#9a-errors-typos-inconsistencies-in-the-paper) records three errors in these applications. They are the row-trace normalisation typo (7), the missing gate square (9), and freeness of separate diagonal collections (17).
 Each counterexample claim is stated on independent widths (`RectDraw.canonical`, `MLPDraw.canonical`, the product
