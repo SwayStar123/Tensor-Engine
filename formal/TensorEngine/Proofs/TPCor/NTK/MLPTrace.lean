@@ -99,25 +99,29 @@ theorem gate_regular (t : ℕ) :
     have hn : ‖single z‖ ≤ |z| :=
       (pi_norm_le_iff_of_nonneg (abs_nonneg z)).2 fun _ => (Real.norm_eq_abs z).le
     exact (hp (single z)).trans
-      (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (add_le_add_left hn 1) p) hA)
+      (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (add_le_add le_rfl hn) p) hA)
   have hpre (j : ℕ) (a : Fin b) :
       Measurable (preRead L x (k := t) j a) ∧ PolyBounded (preRead L x (k := t) j a) := by
     by_cases hj : j = 0
-    · simp only [preRead, if_pos hj, Training.hinit]
+    · unfold preRead
+      simp only [if_pos hj, Training.hinit]
       have hm : Measurable (fun u : Fin (seeds L d + t) → ℝ => ∑ i : Fin d, eg u i * x a i) :=
         Finset.measurable_sum Finset.univ fun i _ => (measurable_eg _ i).mul measurable_const
       have hp : PolyBounded (fun u : Fin (seeds L d + t) → ℝ => ∑ i : Fin d, eg u i * x a i) :=
         PolyBounded.sum Finset.univ fun i _ => (polyBounded_eg i).mul (PolyBounded.const (x a i))
       exact ⟨(measurable_eg _ _).add (hm.mul measurable_const),
         (polyBounded_eg _).add (hp.mul (PolyBounded.const _))⟩
-    · simp only [preRead, if_neg hj]
+    · unfold preRead
+      simp only [if_neg hj]
       exact ⟨(measurable_eg _ _).add (measurable_eg _ _), (polyBounded_eg _).add (polyBounded_eg _)⟩
   have hup (j : ℕ) (a : Fin b) :
-      Measurable (upstreamRead L (k := t) j a) ∧ PolyBounded (upstreamRead L (k := t) j a) := by
+      Measurable (upstreamRead (d := d) L (k := t) j a) ∧ PolyBounded (upstreamRead (d := d) L (k := t) j a) := by
     by_cases hj : j = L
-    · simp only [upstreamRead, if_pos hj]
+    · unfold upstreamRead
+      simp only [if_pos hj]
       exact ⟨measurable_eg _ _, polyBounded_eg _⟩
-    · simp only [upstreamRead, if_neg hj]
+    · unfold upstreamRead
+      simp only [if_neg hj]
       exact ⟨measurable_eg _ _, polyBounded_eg _⟩
   have hact (j : ℕ) (a : Fin b) :
       Measurable (activationRead L x φ (k := t) j a) ∧ PolyBounded (activationRead L x φ (k := t) j a) :=
@@ -132,12 +136,22 @@ theorem gate_regular (t : ℕ) :
   refine ⟨?_, fun j _ a => ⟨hact j a, hadj j a⟩⟩
   by_cases ha : t % b < b
   · by_cases ht : t < L * b
-    · simpa only [gate, dif_pos ha, if_pos ht] using hact (layerIndex L b t) ⟨t % b, ha⟩
+    · have e : gate L x φ Dφ t = activationRead L x φ (layerIndex L b t) ⟨t % b, ha⟩ :=
+        funext fun u => by simp only [gate, dif_pos ha, if_pos ht]
+      rw [e]
+      exact hact _ _
     · by_cases hr : t < 2 * (L * b)
-      · simpa only [gate, dif_pos ha, if_neg ht, if_pos hr] using
-          hadj (layerIndex L b t + 1) ⟨t % b, ha⟩
-      · simpa only [gate, dif_pos ha, if_neg ht, if_neg hr] using hzero
-  · simpa only [gate, dif_neg ha] using hzero
+      · have e : gate L x φ Dφ t = adjointRead L x Dφ (layerIndex L b t + 1) ⟨t % b, ha⟩ :=
+          funext fun u => by simp only [gate, dif_pos ha, if_neg ht, if_pos hr]
+        rw [e]
+        exact hadj _ _
+      · have e : gate L x φ Dφ t = fun _ => 0 :=
+          funext fun u => by simp only [gate, dif_pos ha, if_neg ht, if_neg hr]
+        rw [e]
+        exact hzero
+  · have e : gate L x φ Dφ t = fun _ => 0 := funext fun u => by simp only [gate, dif_neg ha]
+    rw [e]
+    exact hzero
 
 def trace : RowProgram L (seeds L d) where
   mat t := ⟨layerIndex L b t % (L + 1), Nat.mod_lt _ (Nat.succ_pos _)⟩
@@ -182,7 +196,7 @@ theorem unpack_law (n : ℕ) : MeasurePreserving (unpack (d := d) L (n := n))
         have := s.isLt
         omega
       have hsub : d + (s : ℕ) - d = (s : ℕ) := by omega
-      simp [slot, recover, hlow, hhigh, hsub]
+      simp [slot, recover, hlow, hhigh, hsub, s.is_le]
     · have hlow : ¬ d + L + 1 < d := by omega
       simp [slot, recover, hlow]
   have hcomp : unpack (d := d) L (n := n) ∘ IV.splitE =
@@ -323,43 +337,40 @@ private theorem reverse_slot (r : ℕ) (hr : r < L) (a : Fin b) :
     let t := L * b + r * b + a.val
     L * b ≤ t ∧ t < k₀ ∧ (P).mat t = Fin.castSucc ⟨L - (r + 1), by omega⟩ ∧
       (P).tr t = true ∧ (P).φ t = adjointRead L x Dφ (L - r) a := by
-  let t := L * b + r * b + a.val
+  intro t
+  have htd : t = L * b + r * b + a.val := rfl
+  clear_value t
   have ht : L * b ≤ t := by
-    dsimp [t]
     omega
   have hrb := Nat.mul_le_mul_right b (show r + 1 ≤ L by omega)
   rw [Nat.succ_mul] at hrb
   have ht' : t < k₀ := by
-    dsimp [t]
     have := a.isLt
     omega
   have hsub : t - L * b = r * b + a.val := by
-    dsimp [t]
     omega
   have hdiv := (layer_slot r a).1
   have hidx : layerIndex L b t = L - (r + 1) := by
     rw [layerIndex, if_neg (not_lt.mpr ht), hsub, hdiv]
     omega
   have he : t % b = a.val := by
-    rw [show t = (L + r) * b + a.val by
-      dsimp [t]
-      rw [Nat.add_mul]]
+    rw [show t = (L + r) * b + a.val by rw [htd, Nat.add_mul]]
     exact (layer_slot (L + r) a).2
-  change L * b ≤ t ∧ t < k₀ ∧ _
   refine ⟨ht, ht', ?_, ?_, ?_⟩
   · apply Fin.ext
     simpa only [trace, hidx, Fin.val_castSucc] using
       Nat.mod_eq_of_lt (show L - (r + 1) < L + 1 by omega)
   · simp [trace, ht, ht']
   · funext u
-    simp only [trace, gate, he, a.isLt, dif_pos, hidx, not_lt.mpr ht, if_neg, ht', if_pos,
+    simp only [trace, gate, he, a.isLt, dif_pos, hidx, not_lt.mpr ht, ht', ↓reduceIte,
       show L - (r + 1) + 1 = L - r by omega, Fin.eta]
 
 /-- Seed reads are unchanged by matrix instructions. -/
 private theorem row_seed {n k : ℕ} (q : Draw L (seeds L d) n) (i : Fin n)
     (c : Fin (seeds L d)) : eg ((P).row k q i) c = q.1 i c := by
   change eg ((P).row k q i) (Fin.castAdd k c : Fin (seeds L d + k)) = _
-  rw [eg_of_lt, Fin.append_left]
+  rw [eg_of_lt]
+  exact Fin.append_left _ _ c
 
 /-- Appending an instruction preserves earlier coordinates. -/
 private theorem row_prefix {n : ℕ} (q : Draw L (seeds L d) n) (i : Fin n)
@@ -387,7 +398,8 @@ private theorem physical_slot_scale {t s : ℕ} (hs : s < L)
     have hv := congrArg Fin.val (hm.symm.trans e)
     change s = L at hv
     omega
-  simp only [RowProgram.scale, hne, if_neg, trace]
+  rw [RowProgram.scale, if_neg hne]
+  rfl
 
 /-- The new coordinate is the executed matrix action on the gate inputs. -/
 private theorem row_instruction {n K t : ℕ} (q : Draw L (seeds L d) n) (i : Fin n)
@@ -481,10 +493,12 @@ theorem trace_execution {n : ℕ} (q : Draw L (seeds L d) n) (s : ℕ) (hs : s �
         omega) i⟩
 
 local notation "N" => seeds L d + k₀
-local notation "χ" => cls (P).encMat (P).encTr
-local notation "chol" => limStage χ (P).encScale (P).encGate
-local notation "inputAt" => inp (P).encScale (P).encGate
-local notation "Z" => (P).gaussianRow k₀
+local notation "χ" => cls (RowProgram.encMat (trace L x h)) (RowProgram.encTr (trace L x h))
+local notation "chol" =>
+  limStage χ (RowProgram.encScale (trace L x h)) (RowProgram.encGate (trace L x h))
+local notation "inputAt" =>
+  inp (RowProgram.encScale (trace L x h)) (RowProgram.encGate (trace L x h))
+local notation "Z" => RowProgram.gaussianRow (trace L x h) k₀
 
 /-- Identity seed covariance makes decoding the encoded row transparent. -/
 private theorem decode_identity {k : ℕ} (u : Fin (seeds L d + k) → ℝ) :

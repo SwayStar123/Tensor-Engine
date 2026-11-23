@@ -98,7 +98,7 @@ private theorem decode_growth (k : ℕ) :
     ‖Fin.append (P.μ + A *ᵥ ξ) g‖ ≤ ‖P.μ + A *ᵥ ξ‖ + ‖g‖ := Programs.norm_append_le _ _
     _ ≤ (‖P.μ‖ + B * ‖u‖) + ‖u‖ :=
       add_le_add ((norm_add_le _ _).trans
-        (add_le_add_left (hlin.trans (mul_le_mul_of_nonneg_left hξ hB)) _)) hg
+        (add_le_add le_rfl (hlin.trans (mul_le_mul_of_nonneg_left hξ hB)))) hg
     _ ≤ (‖P.μ‖ + B + 1) * (1 + ‖u‖) := by
       nlinarith [norm_nonneg P.μ, norm_nonneg u, mul_nonneg (norm_nonneg P.μ) (norm_nonneg u)]
 
@@ -127,13 +127,16 @@ private theorem controlled_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → �
       apply (mul_le_mul_of_nonneg_left hp hB).trans_eq
       dsimp [D]
       ring
-    _ = A * Real.exp D * Real.exp (D * ‖u‖ ^ β) := by rw [Real.exp_add, mul_assoc]
+    _ = A * Real.exp D * Real.exp (D * ‖u‖ ^ β) := by
+      rw [Real.exp_add]
+      ring
 
 /-- Encoding the seed coordinates preserves Borel measurability at every stage. -/
 private theorem encGate_measurable (j : ℕ) : Measurable (P.encGate j) := by
   by_cases hd : j < d
-  · simpa only [encGate, IV.encPhiP, if_neg (not_le.mpr hd)] using
-      (measurable_const : Measurable (fun _ : Fin j → ℝ => (1 : ℝ)))
+  · have e : P.encGate j = fun _ => 1 := funext fun u => if_neg (not_le.mpr hd)
+    rw [e]
+    exact measurable_const
   · obtain ⟨a, rfl⟩ := Nat.exists_eq_add_of_le (not_lt.mp hd)
     have e := funext (IV.encPhiP_add P.φ P.μ (CFC.sqrt P.S) a)
     change Measurable (IV.encPhiP P.μ (CFC.sqrt P.S) P.φ (d + a))
@@ -144,8 +147,9 @@ private theorem encGate_measurable (j : ℕ) : Measurable (P.encGate j) := by
 private theorem encoded_controlled {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Controlled (P.φ j))
     (j : ℕ) (hj : j < d + k) : Programs.Measurable.Controlled (P.encGate j) := by
   by_cases hd : j < d
-  · simpa only [encGate, IV.encPhiP, if_neg (not_le.mpr hd)] using
-      (Programs.Measurable.controlled_const (k := j) 1)
+  · have e : P.encGate j = fun _ => 1 := funext fun u => if_neg (not_le.mpr hd)
+    rw [e]
+    exact Programs.Measurable.controlled_const (k := j) 1
   · obtain ⟨a, rfl⟩ := Nat.exists_eq_add_of_le (not_lt.mp hd)
     have e := funext (IV.encPhiP_add P.φ P.μ (CFC.sqrt P.S) a)
     change Programs.Measurable.Controlled (IV.encPhiP P.μ (CFC.sqrt P.S) P.φ (d + a))
@@ -176,9 +180,12 @@ private def prefixGate (K : ℕ) (φ : (j : ℕ) → (Fin j → ℝ) → ℝ) (j
 private theorem prefixGate_measurable {K : ℕ} {φ : (j : ℕ) → (Fin j → ℝ) → ℝ}
     (hm : ∀ j, Measurable (φ j)) (j : ℕ) : Measurable (prefixGate K φ j) := by
   by_cases hj : j < K
-  · simpa only [prefixGate, if_pos hj] using hm j
-  · simpa only [prefixGate, if_neg hj] using
-      (measurable_const : Measurable (fun _ : Fin j → ℝ => (0 : ℝ)))
+  · have e : prefixGate K φ j = φ j := funext fun u => if_pos hj
+    rw [e]
+    exact hm j
+  · have e : prefixGate K φ j = fun _ => 0 := funext fun u => if_neg hj
+    rw [e]
+    exact measurable_const
 
 /-- Padding the program leaves its population regression law at the horizon unchanged. -/
 private theorem limLaw_prefix {m K : ℕ} (mat : ℕ → Fin m) (σ : ℕ → ℝ) {tr tr' : ℕ → Bool}
@@ -192,8 +199,10 @@ private theorem limLaw_prefix {m K : ℕ} (mat : ℕ → Fin m) (σ : ℕ → �
     let ν := limLaw mat tr σ φ j
     have hinp (t : ℕ) : inp σ φ' j t = inp σ φ j t := by
       by_cases ht : t ≤ j
-      · simp only [inp, dif_pos ht, hφ t (Nat.lt_succ_of_le ht)]
-      · simp only [inp, dif_neg ht]
+      · funext u
+        simp only [inp, dif_pos ht, hφ t (Nat.lt_succ_of_le ht)]
+      · funext u
+        simp only [inp, dif_neg ht]
     have hgram : popGram σ φ' ν = popGram σ φ ν := by
       funext a b
       simp only [popGram, hinp]
@@ -273,6 +282,7 @@ private theorem testRate_of_encoded {k : ℕ} {f : (Fin (d + k) → ℝ) → ℝ
   change Rate.CvI Rate.InvSqRate (fun n => IV.ivLaw M n P.μ P.S) X c
   intro ε hε
   refine (congrArg Rate.InvSqRate (funext fun n => ?_)).mpr (hv ε hε)
+  beta_reduce
   have hdrop : Measurable
       (Prod.map id (IV.restr (d := 1)) : Draw (M + 1) d n → Draw M d n) :=
     measurable_id.prodMap (measurable_pi_iff.2 fun i => measurable_pi_apply (Fin.castAdd 1 i.1, i.2))
@@ -317,13 +327,17 @@ theorem controlled_test_rate {k : ℕ} (htr : ∀ j < k, P.tr j = false)
     · exact ((IV.encTr_ge P.tr (not_lt.mp hd)).trans (htr (j - d) (by omega))).symm
   have hφ' (j : ℕ) : Programs.Measurable.Controlled (prefixGate (d + k) P.encGate j) := by
     by_cases hj : j < d + k
-    · simpa only [prefixGate, if_pos hj] using P.encoded_controlled hφ j hj
-    · simpa only [prefixGate, if_neg hj] using (Programs.Measurable.controlled_const (k := j) 0)
+    · have e : prefixGate (d + k) P.encGate j = P.encGate j := funext fun u => if_pos hj
+      rw [e]
+      exact P.encoded_controlled hφ j hj
+    · have e : prefixGate (d + k) P.encGate j = fun _ => 0 := funext fun u => if_neg hj
+      rw [e]
+      exact Programs.Measurable.controlled_const (k := j) 0
   obtain ⟨C, hC, hrow⟩ := P.decode_growth k
   exact P.testRate_of_prefix (tr' := fun _ => false) hm htr' fun ε hε =>
     Programs.Measurable.netsor_controlled_master_rate (mat := P.encMat) (σ := P.encScale)
       (fun _ _ _ => rfl) (prefixGate_measurable P.encGate_measurable) hφ'
-      (hm.comp (P.decode_measurable k)) (controlled_comp_of_growth hf hC hrow) hε
+      (hm.comp (P.decode_measurable k)) (controlled_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε
 
 /-- TP2 [F:157-165] with joint-flip parity and a centred readout block independent of the other inputs. -/
 structure BackpropLike (ro : Fin d → Bool) (k : ℕ) : Prop where
@@ -365,7 +379,7 @@ theorem encoded_moments {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Controll
       MemLp (inp P.encScale P.encGate j t) 2 (choleskyLaw P.encMat P.encTr P.encScale P.encGate j) := by
   refine ⟨P.encGate_measurable, fun j hj t ht => ?_⟩
   let L := limStage (cls P.encMat P.encTr) P.encScale P.encGate j
-  have hm := Programs.Measurable.measurable_inp P.encGate_measurable j t
+  have hm := Programs.Measurable.measurable_inp (σ := P.encScale) P.encGate_measurable j t
   have hL := (continuous_mv L).measurable
   change MemLp (inp P.encScale P.encGate j t) 2 ((stdPi j).map (mv L))
   refine (memLp_map_measure_iff hm.aestronglyMeasurable hL.aemeasurable).2 ?_
@@ -373,9 +387,12 @@ theorem encoded_moments {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Controll
   have hnorm (u : Fin j → ℝ) : ‖fun i : Fin t => u (Fin.castLE ht i)‖ ≤ ‖u‖ :=
     (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun i => norm_le_pi_norm u _
   have hinp : Programs.Measurable.Controlled (inp P.encScale P.encGate j t) := by
-    simpa only [inp, dif_pos ht] using
-      (Programs.Measurable.controlled_const (k := j) (P.encScale t)).mul
-        ((P.encoded_controlled hφ t (ht.trans_lt hj)).comp _ hnorm)
+    have e : inp P.encScale P.encGate j t =
+        fun u => P.encScale t * P.encGate t fun i => u (Fin.castLE ht i) :=
+      funext fun u => dif_pos ht
+    rw [e]
+    exact (Programs.Measurable.controlled_const (k := j) (P.encScale t)).mul
+      ((P.encoded_controlled hφ t (ht.trans_lt hj)).comp _ hnorm)
   let C : ℝ := ∑ a : Fin j, ∑ b : Fin j, |L a b|
   have hC : 0 ≤ C := by
     dsimp [C]
@@ -384,7 +401,10 @@ theorem encoded_moments {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Controll
     (Programs.norm_mv_le L z).trans (by nlinarith)
   have hf := controlled_comp_of_growth hinp hC hrow
   exact controlled_integrable_stdPi ((hm.comp hL).pow_const 2)
-    (by simpa only [pow_two] using hf.mul hf)
+    (by
+      have h := hf.mul hf
+      simp only [pow_two]
+      exact h)
 
 theorem decoded_gaussian (k : ℕ) (hm : ∀ j, Measurable (P.encGate j))
     (h₂ : ∀ j < d + k, ∀ t ≤ j,
@@ -474,8 +494,9 @@ theorem encoded_polynomial {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyB
       _ ≤ A * (C * (1 + ‖u‖)) ^ p :=
         mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (add_nonneg zero_le_one (norm_nonneg _)) (hC u) p) hA
       _ = (A * C ^ p) * (1 + ‖u‖) ^ p := by rw [mul_pow, mul_assoc]
-  · simpa only [encGate, IV.encPhiP, if_neg hd] using
-      (Programs.Measurable.PolyBounded.const (k := j) (1 : ℝ))
+  · have e : P.encGate j = fun _ => 1 := funext fun u => if_neg hd
+    rw [e]
+    exact Programs.Measurable.PolyBounded.const (k := j) (1 : ℝ)
 
 /-- P76 Thm A with the input-vector encoding of TP2 [F:191-214]. -/
 theorem polynomial_test_rate {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j))
@@ -483,13 +504,17 @@ theorem polynomial_test_rate {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Pol
     P.TestRate f (P.regressionMean f) := by
   have hφ' (j : ℕ) : Programs.Measurable.PolyBounded (prefixGate (d + k) P.encGate j) := by
     by_cases hj : j < d + k
-    · simpa only [prefixGate, if_pos hj] using P.encoded_polynomial hφ j hj
-    · simpa only [prefixGate, if_neg hj] using (Programs.Measurable.PolyBounded.const (k := j) 0)
+    · have e : prefixGate (d + k) P.encGate j = P.encGate j := funext fun u => if_pos hj
+      rw [e]
+      exact P.encoded_polynomial hφ j hj
+    · have e : prefixGate (d + k) P.encGate j = fun _ => 0 := funext fun u => if_neg hj
+      rw [e]
+      exact Programs.Measurable.PolyBounded.const (k := j) 0
   obtain ⟨C, hC, hrow⟩ := P.decode_growth k
   exact P.testRate_of_prefix (tr' := P.encTr) hm (fun _ _ => rfl) fun ε hε =>
     Programs.Measurable.netsor_measurable_master_rate (mat := P.encMat) (tr := P.encTr) (σ := P.encScale)
       (prefixGate_measurable P.encGate_measurable) hφ'
-      (hm.comp (P.decode_measurable k)) (polynomial_comp_of_growth hf hC hrow) hε
+      (hm.comp (P.decode_measurable k)) (polynomial_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε
 
 /-- Joint sign symmetry kills the opposite-orientation regression in TP2's Gaussian recursion [F:179-189]. -/
 theorem backprop_row_law {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j))

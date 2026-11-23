@@ -74,7 +74,7 @@ private lemma rowParameter_eq (w : I n → ℝ) (i : Fin n) (j : RowKey d e v) :
 /-- Tying the blocks preserves the effective row kernel at each instruction. -/
 private lemma diagonal_input (k : ℕ) : E.diagonalProgram.input k = E.prog.input k := by
   unfold Program.input PairedMoment.diagonalProgram
-  cases E.prog.mat k <;> rfl
+  cases h : E.prog.mat k <;> simp [h]
 
 /-- The two matrix labels of a tied draw select the same physical block. -/
 private lemma diagonal_weight (w : I n → ℝ) (m : Fin (M + M)) (ij : Fin n × Fin n) :
@@ -85,7 +85,8 @@ private lemma diagonal_weight (w : I n → ℝ) (m : Fin (M + M)) (ij : Fin n ×
   · intro a
     simp [PairedMoment.draw, PairedMoment.diagonalDraw]
   · intro a
-    simp [PairedMoment.draw, PairedMoment.diagonalDraw]
+    simp only [PairedMoment.draw, PairedMoment.diagonalDraw, Fin.addCases_right]
+    rfl
 
 /-- The tied program agrees with the diagonal run at every prefix. -/
 private lemma diagonal_rows (w : I n → ℝ) (k : ℕ) :
@@ -107,7 +108,9 @@ private lemma diagonal_rows (w : I n → ℝ) (k : ℕ) :
   | succ k ih =>
     change IV.gvarsV _ _ _ _ _ n _ (k + 1) _ = IV.gvarsV _ _ _ _ _ n _ (k + 1) _
     simp only [IV.gvarsV]
+    simp only [Program.rows] at ih
     rw [ih, hi, hblock]
+    rfl
 
 /-- The initial rows are a rectangular Gaussian image independent of the physical matrices. -/
 private lemma diagonal_sampling :
@@ -145,7 +148,7 @@ private lemma diagonal_sampling :
     let entry : ((Fin n × Fin J) ⊕ Idx M n) → I n :=
       Sum.elim (fun p => rowSlot p.1 (key p.2)) (fun j => .inr (.inl j))
     have hinj : Function.Injective entry := by
-      have hinjRow : Function.Injective (fun p : Fin n × RowKey d e v => rowSlot p.1 p.2) := by
+      have hinjRow : Function.Injective (fun p : Fin n × RowKey d e v => (rowSlot p.1 p.2 : I n)) := by
         rintro ⟨i, ⟨a, j⟩ | a | ⟨⟩⟩ ⟨l, ⟨b, k⟩ | b | ⟨⟩⟩ h <;>
           simpa [rowSlot, and_comm, and_left_comm, and_assoc] using h
       rintro (⟨i, j⟩ | a) (⟨l, k⟩ | b) h
@@ -173,11 +176,12 @@ private lemma diagonal_sampling :
       change (∑ j, (E.loading a false j * rowParameter w i j +
           E.loading a true j * rowParameter w i j)) =
         ∑ j, B a j * w (rowSlot i (key j))
-      rw [← key.sum_comp (fun j => E.diagonalLoading a j * w (rowSlot i j))]
+      refine Eq.trans ?_ (key.sum_comp (fun j => E.diagonalLoading a j * w (rowSlot i j))).symm
       apply Finset.sum_congr rfl
       intro j _
       rw [rowParameter_eq]
       exact (add_mul _ _ _).symm
+    · rfl
     · rfl
   exact ⟨hS, fun n => (hdraw n).measurable, fun n => (hdraw n).map_eq⟩
 
@@ -269,7 +273,13 @@ theorem reference_event (δ : ℝ) (hδ : 0 < δ)
       (1 + ‖Fin.append m x‖) ^ (8 * D))
     have hdeg : 8 * D - 1 + 1 = 8 * D := by omega
     refine ⟨((8 * D - 1 : ℕ) : ℝ) + 1, 8 * D - 1, ?_⟩
-    simpa only [NoRank.stacked, Fin.append_castAdd_natAdd, hdeg] using
+    have hs : (NoRank.stacked fun (m : Fin (0 + (E.horizon + 1)) → ℝ)
+        (x : Fin (E.seeds + E.horizon) → ℝ) => (1 + ‖Fin.append m x‖) ^ (8 * D)) =
+        fun u => (1 + ‖u‖) ^ (8 * D) := by
+      funext u
+      simp only [NoRank.stacked, Fin.append_castAdd_natAdd]
+    rw [hs]
+    simpa only [hdeg] using
       (Limits.pseudoLipschitz_one_add_norm_pow
         (k := (0 + (E.horizon + 1)) + (E.seeds + E.horizon)) (8 * D - 1))
   let c := E.diagonalProgram.limit 0 (E.diagonalLoading * E.diagonalLoading.transpose) power 0
@@ -328,7 +338,7 @@ private lemma l2_finset_sum_le {ι : Type*} (s : Finset ι) (f : ι → Fin n �
   | empty => simp [l2]
   | insert j s hj ih =>
     simp only [Finset.sum_insert hj]
-    exact (l2_add_le _ _).trans (add_le_add_left ih _)
+    exact (l2_add_le _ _).trans (add_le_add_right ih _)
 
 /-- The fixed loading maps carry both raw perturbations to a width-independent seed budget. -/
 private lemma paired_seed_distance :
@@ -412,9 +422,21 @@ private lemma paired_matrix_distance (k : ℕ) (u p q : I n → ℝ) {R : ℝ}
           opB (E.prog.tr k) (blk (zeroExtend (E.draw u u).2) (E.prog.matIndex k)) x) ≤
         9 * l2 (x' - x) + R / Real.sqrt n * l2 x) ?_ ?_ m
     · intro a ha
-      simpa [Program.matIndex, ha, zeroExtend, blk, PairedMoment.draw, W] using hcopy p hp a
+      have hl (w v : I n → ℝ) : blk (zeroExtend (E.draw w v).2) (Fin.castAdd M a).castSucc =
+          blk (W w) a := by
+        funext i l
+        simp [zeroExtend, blk, PairedMoment.draw, W]
+      have hmi : E.prog.matIndex k = (Fin.castAdd M a).castSucc := by simp [Program.matIndex, ha]
+      rw [hmi, hl, hl]
+      exact hcopy p hp a
     · intro a ha
-      simpa [Program.matIndex, ha, zeroExtend, blk, PairedMoment.draw, W] using hcopy q hq a
+      have hr (w v : I n → ℝ) : blk (zeroExtend (E.draw w v).2) (Fin.natAdd M a).castSucc =
+          blk (W v) a := by
+        funext i l
+        simp only [zeroExtend, blk, PairedMoment.draw, W, Fin.snoc_castSucc, Fin.addCases_right]
+      have hmi : E.prog.matIndex k = (Fin.natAdd M a).castSucc := by simp [Program.matIndex, ha]
+      rw [hmi, hr, hr]
+      exact hcopy q hq a
 
 /-- Extending execution preserves each earlier row register. -/
 private lemma paired_rows_prefix (q : Draw (M + M) E.seeds n) {k K : ℕ} (hk : k ≤ K)
@@ -442,11 +464,13 @@ private lemma paired_moment_prefix (q : Draw (M + M) E.seeds n) {k K b : ℕ} (h
   induction b using Nat.strong_induction_on with
   | _ b ih =>
     intro hb
+    change IV.momV (fixed E.prog.ψ 0) q.1 (E.prog.rows K 0 q) b =
+      IV.momV (fixed E.prog.ψ 0) q.1 (E.prog.rows k 0 q) b
     rw [IV.momV_eq (ψ := fixed E.prog.ψ 0) q.1 (E.prog.rows K 0 q) b, dif_pos (hb.trans hk),
       IV.momV_eq (ψ := fixed E.prog.ψ 0) q.1 (E.prog.rows k 0 q) b, dif_pos hb]
     refine congrArg (fun x : ℝ => x / n) (Finset.sum_congr rfl fun i _ => ?_)
-    have hs : (fun t : Fin b => E.prog.momentAt K 0 q t) =
-        fun t : Fin b => E.prog.momentAt k 0 q t :=
+    have hs : (fun t : Fin b => IV.momV (fixed E.prog.ψ 0) q.1 (E.prog.rows K 0 q) t) =
+        fun t : Fin b => IV.momV (fixed E.prog.ψ 0) q.1 (E.prog.rows k 0 q) t :=
       funext fun t => ih t t.isLt (t.isLt.le.trans hb)
     have hr : (fun j : Fin b => E.prog.rows K 0 q i (Fin.castLE (hb.trans hk) j)) =
         fun j : Fin b => E.prog.rows k 0 q i (Fin.castLE hb j) :=
@@ -573,7 +597,8 @@ theorem paired_perturbation :
       have hr (i : Fin n) : E.prog.rows 0 0 (E.draw p q) i - E.prog.rows 0 0 (E.draw u u) i = 0 :=
         Subsingleton.elim _ _
       have hm : hist 0 (E.draw p q) - hist 0 (E.draw u u) = 0 := Subsingleton.elim _ _
-      simpa [err, hr, hm, l2] using hseed n u p q R (zero_le_one.trans h.1) h.2.2.2.1 h.2.2.2.2
+      have h0 (x : Fin 0 → ℝ) : ‖x‖ = 0 := by simp [Subsingleton.elim x 0]
+      simpa [err, hr, hm, l2, h0] using hseed n u p q R (zero_le_one.trans h.1) h.2.2.2.1 h.2.2.2.2
     | succ k ih =>
       have hk' : k ≤ E.horizon := (Nat.le_succ k).trans hk
       obtain ⟨C, D, hC, hD, hprefix⟩ := ih hk'
@@ -655,7 +680,7 @@ theorem paired_perturbation :
             mul_le_mul_of_nonneg_left (norm_snoc_sub_le _ _ _ _) hsqrt.le
           _ ≤ _ := by
             rw [mul_add]
-            exact add_le_add_left hm _
+            exact add_le_add_right hm _
       have hφL : Dφ + 1 ≤ L := by
         dsimp [L]
         omega
@@ -725,7 +750,7 @@ theorem paired_perturbation :
           mul_le_mul_of_nonneg_left (norm_snoc_sub_le _ _ _ _) (Real.sqrt_nonneg _)
         _ ≤ _ := by
           rw [mul_add]
-          exact add_le_add_left hm _
+          exact add_le_add_right hm _
     have hBd : B ≤ B ^ Dψ := le_self_pow₀ hB (by omega)
     have hfactor : (1 + Cψ) * B ^ Dψ = A₀ * R ^ D₀ := by
       dsimp only [B, A₀, D₀]
@@ -791,7 +816,7 @@ theorem paired_moment_stable {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω)
   have hgrow : Tendsto (fun n : ℕ => (n : ℝ) ^ δ) atTop atTop :=
     (tendsto_rpow_atTop hδ).comp tendsto_natCast_atTop_atTop
   have hdecay : Tendsto (fun n : ℕ => A * (n : ℝ) ^ (δ * (D : ℝ) - 1 / 2)) atTop (𝓝 0) := by
-    simpa only [neg_sub, mul_zero] using
+    simpa only [neg_sub, mul_zero, Function.comp_def] using
       ((tendsto_rpow_neg_atTop (sub_pos.mpr hδD)).comp tendsto_natCast_atTop_atTop).const_mul A
   filter_upwards [reference_event E δ hδ ν u hu] with ω href
   intro R ε hε
@@ -890,7 +915,7 @@ theorem gate_pullback {p q n : ℕ} (f g : (Fin p → ℝ) → (Fin q → ℝ) �
   have h := hsum.mul_const ((Real.sqrt n)⁻¹)
   simpa only [ContinuousLinearMap.sum_apply, ContinuousLinearMap.add_apply,
     ContinuousLinearMap.smul_apply, ContinuousLinearMap.comp_apply, smul_eq_mul, hpack,
-    div_eq_mul_inv, mul_comm] using congrArg (fun D : X →L[ℝ] ℝ => D (dm,dz)) h.fderiv
+    Pi.add_apply, div_eq_mul_inv, mul_comm] using congrArg (fun D : X →L[ℝ] ℝ => D (dm,dz)) h.fderiv
 
 /-- The matrix pullback swaps its two factors for a transposed use and includes the factored-weight multiplier [T:1360,1530-1561]. -/
 theorem matrix_pullback {n : ℕ} (tr : Bool) (σ : ℝ) (y x dx : Fin n → ℝ)
@@ -960,8 +985,14 @@ private theorem tapeProject_joint {a b c l : ℕ} (scalars : Fin a → Fin c) (r
   have hc : GenX.Plx (fun z => NoRank.stacked f (fun j => z (idx j))) :=
     LocPL.comp_pl hpl (Θ := ℝ) (θ₀ := 0) (F := fun j _ z => z (idx j))
       fun j => GenX.plx_coord (idx j)
-  simpa only [Joint, NoRank.stacked, tapeProject, idx, Function.comp_apply,
-    Fin.append_left, Fin.append_right] using hc.pl
+  have hfun : NoRank.stacked (tapeProject scalars rows f) =
+      fun z => NoRank.stacked f (fun j => z (idx j)) := by
+    funext z
+    simp only [NoRank.stacked, tapeProject, idx, Function.comp_def, Fin.append_left,
+      Fin.append_right]
+  show ∃ L p, Limits.PseudoLipschitz (NoRank.stacked (tapeProject scalars rows f)) L p
+  rw [hfun]
+  exact hc.pl
 
 /-- Shift Moment slots while preserving the empty external-parameter block. -/
 private def tapeMomentMap {k l : ℕ} (off : ℕ) (h : k + off ≤ l) : Fin (0 + k) → Fin (0 + l) :=

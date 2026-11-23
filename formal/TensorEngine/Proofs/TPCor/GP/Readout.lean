@@ -66,7 +66,7 @@ private theorem gram_entry (n : ℕ) (q : Draw M d n) (a b' : Fin b) :
   · rw [if_pos hr, Fintype.sum_prod_type, Finset.sum_eq_single (R.reader a)]
     · rw [Finset.sum_div, Finset.mul_sum]
       refine Finset.sum_congr rfl fun i _ => ?_
-      simp only [coefficients, hr.symm, if_pos rfl]
+      simp only [coefficients, hr.symm, if_true]
       rw [div_mul_div_comm, Real.mul_self_sqrt (Nat.cast_nonneg n)]
       ring
     · intro w _ hw
