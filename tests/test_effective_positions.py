@@ -216,7 +216,7 @@ def test_rejects(call):
 def test_only_the_collision_law_carries_a_scope():
     """A declared or kernel P_eff applies wherever it is given; a collision P_eff is scoped to its id count and T
     (`IdScope`; graph-level reads: `tests/test_finite_width.py`)."""
-    assert ep.declared(50.0, "a test's declared P_eff").misses(None, None) is None
-    assert ep.from_kernels(np.eye(4), np.ones((4, 2))).misses(None, None) is None
+    assert ep.declared(50.0, "a test's declared P_eff").misses(None, None, {}) is None
+    assert ep.from_kernels(np.eye(4), np.ones((4, 2))).misses(None, None, {}) is None
     assert ep.collisions(2, 4, vocab=8).scope == ep.IdScope(8, 8)
     assert ep.collisions(2, 4, [0.5, 0.5, 0.0]).scope == ep.IdScope(3, 8)

@@ -345,20 +345,24 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
 
 
 SCOPES = ("norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense", "linear", "zero table",
-          "pretrained table", "growing vocab", "unknown vocab")
+          "pretrained table", "gain table", "growing vocab", "unknown vocab", "unknown uses")
 
 
 def scoped(case: str):
     """ids (one-hot, 256) -> embed -> ``case`` -> W (width) -> head, 8 x 16 = 128 uses per step: the collision law's
     premise holds for W after a norm, not after an activation (odd: not Gaussian, `Primitive.law`; gelu: a mean),
     dropout (fresh masks), an added position embedding, a linear map (coordinates correlated across the fan), a lookup
-    of 4-id segments, on a dense input, from a zero-initialised or pretrained table, an id count growing or unknown,
-    nor for a head tied to the embedding."""
+    of 4-id segments, on a dense input, from a zero-initialised, pretrained or constant (a gain's) table, an id count
+    growing or unknown, unknown uses per step, nor for a head tied to the embedding."""
     g = Graph()
-    sizes = {"growing vocab": {"base_size": 256, "width": 1}, "unknown vocab": {}}
+    sizes = {"growing vocab": {"base_size": 256, "width": 1}, "gain table": {"base_size": 256, "width": 1},
+             "unknown vocab": {}}
     vocab, d = g.dim("vocab", **sizes.get(case, {"base_size": 256})), g.dim("d", width=1, base_size=32)
     ids = g.input("x", d, encoding="dense") if case == "dense" else g.input("ids", vocab)
-    e = ids if case == "dense" else g.linear(ids, d, "embed", base_uses=128, zero_init=case == "zero table")
+    if case == "gain table":
+        e = g.gain(ids, "embed", (vocab,))
+    else:
+        e = ids if case == "dense" else g.linear(ids, d, "embed", base_uses=128, zero_init=case == "zero table")
     if case == "pretrained table":
         g.freeze("embed", pretrained=True)
     if case == "linear":
@@ -372,7 +376,8 @@ def scoped(case: str):
                               base_uses=128), "sum")
     elif case == "segments":
         e = g.linear(g.input("segments", g.dim("segment", base_size=4)), d, "seg_embed", base_uses=128)
-    h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W", base_uses=128)
+    h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W",
+                 **({} if case == "unknown uses" else {"base_uses": 128}))
     if case == "tied":
         g.loss(g.linear(g.norm(e, "ln_f"), vocab, "head", shared="embed", parameter_transpose=True, base_uses=128))
     else:
@@ -391,13 +396,21 @@ def test_the_collision_law_reads_only_a_centred_function_of_one_lookup(case):
               "position": "sum is not an odd map", "segments": "reads 4 ids, not the 256",
               "tied": "built from its own parameter", "dense": "not a function of a one-hot lookup",
               "linear": "W_up starts a new coordinate space", "zero table": "not a fresh i.i.d. draw",
-              "pretrained table": "not a fresh i.i.d. draw", "growing vocab": "grows along an axis",
-              "unknown vocab": "ids at the base build are unknown"}[case]
+              "pretrained table": "not a fresh i.i.d. draw", "gain table": "not a fresh i.i.d. draw",
+              "growing vocab": "grows along an axis", "unknown vocab": "ids at the base build are unknown",
+              "unknown uses": "uses per step at the base build are unknown"}[case]
     tensor = "head" if case == "tied" else "W"
     if reason is None:
         assert reads[tensor].undetermined is None and reads[tensor].law is not None
     else:
         assert reason in reads[tensor].undetermined and reads[tensor].law is None
+
+
+def test_a_table_zeroed_by_the_derivations_init_is_undetermined():
+    """`derive`'s init override (`provenance.zero_set`) zeroes the table: the law is not read there."""
+    d = derive_for(scoped("norm"), ADAM, init={"embed": "zero"})
+    (read,) = (x for x in fw.report(d, ADAM, collisions(8, 16, vocab=256), "width", (1, 4)) if x.tensor == "W")
+    assert "not a fresh i.i.d. draw" in read.undetermined and read.law is None
 
 
 def test_the_collision_law_is_bound_to_its_trace_shape():
@@ -414,8 +427,8 @@ def test_the_collision_law_is_bound_to_its_trace_shape():
 
 
 def test_an_uncovered_read_does_not_refuse_the_declaration():
-    """A read the law does not cover (the head, past W's new space) is not checked for a crossover: traced at one use
-    per step it would refuse, here it is only recorded."""
+    """A read the law does not cover (the head, past W's new space) is neither bound- nor crossover-checked, only
+    recorded; declared for itself, its one use per step bounds the declared P_eff by 1 and the bound check refuses."""
     g = Graph()
     vocab, d = g.dim("vocab", base_size=256), g.dim("d", width=1, base_size=32)
     e = g.linear(g.input("ids", vocab), d, "embed", base_uses=128)
@@ -427,6 +440,8 @@ def test_an_uncovered_read_does_not_refuse_the_declaration():
     assert reads["W"].undetermined is None and "new coordinate space" in reads["head"].undetermined
     (record,) = (s for s in fw.declare(d_, ADAM, p).stated if s.name == "undetermined finite-width reads")
     assert "head" in record.statement
+    with pytest.raises(DerivationError, match="which the derivation states bounds it"):
+        fw.declare(d_, ADAM, {"head": declared(40.0, "a test's declared P_eff")})
 
 
 def test_a_parameter_with_several_reads_has_its_drift_undetermined():

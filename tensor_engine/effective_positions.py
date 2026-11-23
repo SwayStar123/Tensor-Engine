@@ -18,8 +18,8 @@ from scipy.special import erfcx, gammaln, xlog1py, xlogy
 
 from .assumptions import INDEPENDENT_TOKENS, Stated
 from .graph import ONE_HOT, Graph
-from .primitives import of
-from .provenance import init_provenance
+from .primitives import differs_at_init, of
+from .provenance import init_provenance, zero_params
 from .primitives.base import PARAM
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
@@ -73,12 +73,13 @@ class EffectivePositions:
     def value(self) -> float:
         return math.inf if self.inverse == 0 else 1 / self.inverse
 
-    def misses(self, graph, op) -> str | None:
-        """Why the law does not hold for the read ``op`` (`scope`), or None."""
+    def misses(self, graph, op, init: dict) -> str | None:
+        """Why the law does not hold for the read ``op`` (`scope`) at init ``init`` (`derive`'s, `provenance.zero_set`),
+        or None."""
         if self.scope is None:
             return None
-        lookup, why = _lookup(op)
-        law = None if why else init_provenance(graph).law.get(op.inputs[0].name)
+        lookup, why = _lookup(op, zero_params(graph, init))
+        law = None if why else init_provenance(graph, init).law.get(op.inputs[0].name)
         if why is None and law != "gaussian":
             why = f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
         elif why is None:
@@ -97,13 +98,14 @@ class EffectivePositions:
         return None if why is None else f"{why}; declare its P_eff (`effective_positions.declared`)"
 
 
-def _lookup(op) -> tuple:
+def _lookup(op, zero: frozenset) -> tuple:
     """(the one-hot lookup the read ``op``'s input is a coordinate-carrying odd map of, None), or (None, why not):
     every op upstream position-wise and deterministic (`PositionMap.rows` 1) and, from the input back, each odd in its
     one input (`Primitive.odd_slots`) and carrying its coordinates (`Primitive.carried`: a linear map starts a new
     space, whose coordinates are correlated across the fan given its weight), not a stream and not using the read's
-    parameter, to a lookup of a one-hot graph input odd in a fresh table at the default init (rows independent,
-    entries i.i.d. symmetric): distinct ids' inputs are centred and independent, and independent across the fan."""
+    parameter, to a lookup of a one-hot graph input odd in a table that is a fresh random draw (`differs_at_init`, not
+    in the zero set ``zero``, not pretrained, no traced non-normal init: rows independent, entries i.i.d. symmetric):
+    distinct ids' inputs are centred and independent, and independent across the fan."""
     if len(op.inputs) != 1:
         return None, f"it reads {len(op.inputs)} inputs"
     if mixing := [o.output.name for o in Graph.upstream_ops(op.inputs) if of(o).position_map(o).rows != 1]:
@@ -122,9 +124,10 @@ def _lookup(op) -> tuple:
             table = producer.param
             if table is None or PARAM not in primitive.odd_slots(producer):
                 return None, f"{name} reads ids {source.name} but is not odd in a table"
-            if table.zero_init or table.pretrained is not None or table.init_law not in (None, "normal"):
-                return None, (f"its table {table.name} is not a fresh i.i.d. draw (zero-initialised, pretrained or "
-                              "of a traced non-normal init)")
+            if (table.pretrained is not None or table.name in zero or table.init_law not in (None, "normal")
+                    or not differs_at_init(producer)):
+                return None, (f"its table {table.name} is not a fresh i.i.d. draw (zero or constant at init, "
+                              "pretrained or of a traced non-normal init)")
             return producer, None
         if source is None or 0 not in primitive.odd_slots(producer):
             return None, (f"{name} is not an odd map of one input (`Primitive.odd_slots`), so distinct ids' inputs "
@@ -280,12 +283,9 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     collision = float(counts @ probs ** 2)
     law += f" (collision probability {collision:.6g}), T = {batch} x {seq_len} = {total} uses"
     read = Stated("token-collision read",
-                  "applied only to a read whose input is, at each use, a coordinate-carrying odd map of that use's row "
-                  "of a fresh i.i.d. lookup table, every op upstream position-wise and deterministic, at the id count "
-                  "and T computed for (`effective_positions._lookup`, `IdScope`): distinct ids' inputs are then "
-                  "centred and independent, and independent across the fan; its coordinates Gaussian at init in "
-                  "the width limit (`Primitive.law`). Stated: cotangents independent equal-variance Gaussians "
-                  "across uses, so the uses' Gram is the id-indicator Gram")
+                  "applied only where its scope holds by structure (`effective_positions._lookup`, `IdScope`, "
+                  "Gaussian input by `Primitive.law`); stated: cotangents independent equal-variance Gaussians across "
+                  "uses")
     upper = (1 + (total - 1) * collision) / total
     lower = (1 + _jensen(total, probs, counts)) / total
     cost = 3 * CHUNK * (total + 1) ** 2 * sum(2 * int(m).bit_length() for m in counts)

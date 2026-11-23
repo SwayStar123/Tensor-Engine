@@ -25,7 +25,7 @@ from typing import ClassVar, NamedTuple
 
 from scipy import integrate
 
-from . import primitives
+from . import primitives, provenance
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
@@ -37,9 +37,9 @@ FIRST_STEP_SIGN_LAW = Stated(
     "A sign or first-step Adam update's action on its own in-batch input is read by its conditionally Gaussian law at "
     "init, A^2 = <s> (C n^2 + V n) with C = m1^2 / P_eff (`finite_width.SignAction`), at the declared P_eff, fixed "
     "along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. It is the first step's: "
-    "past init P_eff is not derived (P300 T1), so later steps keep the hard use count's crossover, and a change through "
-    "them, which contains step one's, may cross where step one's does. For inputs that are "
-    "not Gaussian coordinates (an activation's output, a product) it has no error bound.")
+    "past init P_eff is not derived (P300 T1), so later steps keep the hard use count's crossover, and a change "
+    "through them, which contains step one's, may cross where step one's does. For inputs that are not Gaussian "
+    "coordinates (an activation's output, a product) it has no error bound.")
 
 BEFORE, AFTER = "before", "after"
 
@@ -108,9 +108,9 @@ class SignAction:
     def stated(self) -> tuple[Stated, ...]:
         return self.positions.stated + (FIRST_STEP_SIGN_LAW,)
 
-    def misses(self, graph, op) -> str | None:
-        """Why the law is not derived for the read ``op`` (`EffectivePositions.misses`), or None."""
-        return self.positions.misses(graph, op)
+    def misses(self, graph, op, init: dict) -> str | None:
+        """Why the law is not derived for the read ``op`` at init ``init`` (`EffectivePositions.misses`), or None."""
+        return self.positions.misses(graph, op, init)
 
     @property
     def meeting(self) -> float:
@@ -188,28 +188,30 @@ def _fan_in(op, graph) -> BaseCount | None:
 
 
 def _laws(d, optimizer, declared, options) -> list:
-    """(op, law, fan-in count, why the law misses it) of each use whose transform has a first-step law
+    """(op, law, fan-in count, why the law misses it at ``d``'s init) of each use whose transform has a first-step law
     (`Transform.action_law`) at its declared input (``declared``: one for every read, or by the use's output name).
     Refused: a name that is no such read, a declaration no use has a law at, and, on a read the law covers, a declared
     count above its hard count where the derivation states that bound (`BaseCount.bound`)."""
     named = isinstance(declared, Mapping)
+    init = provenance.zero_set(d)
     out = []
-    for op in d.graph.ops:
-        if op.param is None or op.param.name not in d.params:
-            continue
-        given = declared.get(op.output.name) if named else declared
-        result = d.params[op.param.name]
-        law = None if given is None else optimizer.transform_for(result.param, result.geometry).action_law(
-            result.geometry, given, **options)
-        count = _fan_in(op, d.graph)
-        if law is None or count is None:
-            continue
-        missed = law.misses(d.graph, op)
-        hard = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
-        if missed is None and hard is not None and hard.bound and hard.base is not None and law.count > hard.base:
-            raise DerivationError(f"{op.output.name}: the {law.what} {law.count:g} exceeds {hard.what} = "
-                                  f"{hard.base}, which the derivation states bounds it (`BaseCount.bound`)")
-        out.append((op, law, count, missed))
+    with provenance.memoized(init):             # the init provenance once for every read
+        for op in d.graph.ops:
+            if op.param is None or op.param.name not in d.params:
+                continue
+            given = declared.get(op.output.name) if named else declared
+            result = d.params[op.param.name]
+            law = None if given is None else optimizer.transform_for(result.param, result.geometry).action_law(
+                result.geometry, given, **options)
+            count = _fan_in(op, d.graph)
+            if law is None or count is None:
+                continue
+            missed = law.misses(d.graph, op, init)
+            hard = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
+            if missed is None and hard is not None and hard.bound and hard.base is not None and law.count > hard.base:
+                raise DerivationError(f"{op.output.name}: the {law.what} {law.count:g} exceeds {hard.what} = "
+                                      f"{hard.base}, which the derivation states bounds it (`BaseCount.bound`)")
+            out.append((op, law, count, missed))
     if named and (unknown := sorted(set(declared) - {op.output.name for op, *_ in out})):
         raise DerivationError(f"declared inputs for {unknown[:3]}: no use there has a first-step law at its input "
                               "(`Transform.action_law`) and a fan-in")
@@ -304,7 +306,7 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
     """Each read's finite-width reading along ``axis`` at ``ratios`` (to the base build), onsets at ``tolerance``:
     the coefficient is its parameter's lr, whose derived exponent keeps the step only after the meeting (init, eps and
     betas do not read the action). Refused as `declare` refuses."""
-    uses = Counter(op.param.name for op in d.graph.ops if op.param is not None and _fan_in(op, d.graph) is not None)
+    uses = Counter(op.param.name for op in d.graph.ops if op.param is not None)
     out = []
     for op, law, fan_in, missed in _laws(d, optimizer, declared, options):
         rate = float(fan_in.size.at({axis: Fraction(1)}))

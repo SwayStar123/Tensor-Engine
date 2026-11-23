@@ -856,11 +856,9 @@ ASSUMPTION_DISPOSITIONS = {
                       "estimate, not a bound"),
     "token law": ("data input — the token ids' unigram law and the batch shape (`effective_positions.collisions`) "
                   "are not derivable from the graph"),
-    "token-collision read": ("conditional modelling assumption, scope derived from the graph — applied only to a "
-                             "read whose input is a coordinate-carrying odd map of a fresh i.i.d. lookup row, every op "
-                             "upstream position-wise, at the id count and T it was computed for "
-                             "(`effective_positions._lookup`, `IdScope`), Gaussian at init by `Primitive.law` (width "
-                             "limit); Gaussian cotangents stay stated; other reads are undetermined, not read"),
+    "token-collision read": ("conditional modelling assumption — applied only where its scope holds by structure "
+                             "(`effective_positions._lookup`, `IdScope`, Gaussian input by `Primitive.law`); the "
+                             "cotangents' independent equal-variance Gaussian law is stated; other reads undetermined"),
     "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law is not derived "
                                         "for (`finite_width.declare`), each with why; they keep the hard count's "
                                         "crossover"),
