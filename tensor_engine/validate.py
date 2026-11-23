@@ -347,10 +347,10 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
 
 def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allowance: float) -> list[Deviation]:
     """The deviations seen (`Check.seen`, at each run's `gate` level) in none of ``runs`` (checks with the deviations
-    attached, `expect`)."""
+    attached, `expect`). An offset within ``allowance`` only centres its gate: it cannot be seen and is never stale."""
     seen = {c.expected for checks in runs for c in checks
             if c.expected is not None and c.seen(allowance, ERROR_RATE / max(n_tests(checks), 1))}
-    return [dev for dev in deviations if dev not in seen]
+    return [dev for dev in deviations if dev not in seen and (dev.offset is None or abs(dev.offset) > allowance)]
 
 
 @dataclass(frozen=True)

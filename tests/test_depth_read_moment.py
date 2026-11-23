@@ -27,7 +27,8 @@ def test_the_gram_share_is_the_gradients_second_moment_over_an_isotropic_gradien
     keys = v / np.sqrt((v * v).mean(1, keepdims=True))
     norms = np.linalg.norm(v, axis=1)
     expected = features ** 2 * sum(x * x for x in rms) * gram_share(rms, v @ v.T / np.outer(norms, norms))
-    for project, same in ((np.eye(features) - np.outer(state, state) / (state @ state), True), (np.eye(features), False)):
+    off_state = np.eye(features) - np.outer(state, state) / (state @ state)
+    for project, same in ((off_state, True), (np.eye(features), False)):
         moment = sum(np.sum(((v @ project[:, i]) @ keys) ** 2) for i in range(features))
         assert (moment == pytest.approx(expected, rel=1e-9)) == same
 
