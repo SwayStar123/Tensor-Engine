@@ -1,6 +1,8 @@
+import Batteries.Tactic.OpenPrivate
 import TensorEngine.Proofs.TP4Class.Analytic.Observables
 import TensorEngine.Proofs.TP4Class.MlpSgd
 import TensorEngine.Soundness.Defs
+import TensorEngine.Soundness.GradBasic
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic
@@ -48,12 +50,109 @@ theorem engine_forward (φ : ℝ → ℝ) (u : Routine d) (t : ℕ) (w : Weights
     S.out (parameters w) (parameters w) 0 = w.f φ (u.sample t) := by
   sorry
 
+section
+
+open private hasDerivAt_out dout_eq_gradDir from TensorEngine.Soundness.GradBasic
+
+/-- The shipped backpropagation formula uses only differentiability at positive depth. -/
+private lemma grad_eq_of_differentiable (S : Soundness.Setup k d)
+    (hφ : Differentiable ℝ S.φ) (hℓ : Differentiable ℝ S.ℓ) (hk : 1 ≤ k)
+    (θ : Soundness.Par k d n → ℝ) (e : Soundness.Par k d n) :
+    S.grad θ e = deriv S.ℓ (S.out θ θ 0) * S.gradDir θ e := by
+  let f (s : ℝ) : ℝ :=
+    let θs := Function.update θ e (θ e + s)
+    S.out θs θs 0
+  have hf := hasDerivAt_out S hφ hk θ e
+  rw [dout_eq_gradDir S θ e] at hf
+  change HasDerivAt f (S.gradDir θ e) 0 at hf
+  have hzero : S.out θ θ 0 = f 0 := by
+    simp only [f, add_zero, Function.update_eq_self]
+  exact ((hℓ (S.out θ θ 0)).hasDerivAt.comp_of_eq 0 hf hzero).deriv
+
+end
+
+/-- The two backward recursions agree layer by layer. -/
+private lemma engine_back (φ : ℝ → ℝ) (u : Routine d) (t : ℕ) (w : Weights k d n)
+    (l : Layer k) :
+    (engineSetup φ u t).bp (parameters w) l.val = w.back φ (u.sample t) l := by
+  let S : Soundness.Setup (k + 1) d := engineSetup φ u t
+  let θ := parameters w
+  have hpre (j : Layer k) : S.pre θ θ j.val = w.h φ (u.sample t) j :=
+    (engine_forward φ u t w).1 j
+  change S.bp θ l.val = _
+  refine Fin.reverseInduction (motive := fun j => S.bp θ j.val = w.back φ (u.sample t) j) ?_ ?_ l
+  · funext i
+    have hz : k + 1 - 1 - (Fin.last k).val = 0 := by simp
+    rw [Soundness.Setup.bp, hz, Soundness.Setup.bpR]
+    change w.readout i * deriv φ (S.pre θ θ (Fin.last k).val i) = _
+    simp only [hpre (Fin.last k), Weights.back, Fin.reverseInduction_last]
+  · intro j ih
+    funext i
+    have hj : j.val < (k + 1) - 1 := by simpa using j.isLt
+    have hs := S.bp_succ θ hj i
+    change S.bp θ j.castSucc.val i = deriv φ (S.pre θ θ j.castSucc.val i) *
+      ∑ a, w.hidden j a i * S.bp θ j.succ.val a at hs
+    rw [hs, hpre j.castSucc, ih]
+    simp only [Weights.back, Fin.reverseInduction_castSucc, Ops.linearT_apply, mul_one, mul_comm]
+
 /-- Each abc step is the engine's shipStep on its actual entrywise loss derivatives [MP:355–361]. -/
 theorem engine_step (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)
     (u : Routine d) (t : ℕ) (w : Weights k d n) (hn : 0 < n) (g : Fin (k + 2) → ℝ) :
     parameters (w.step φ p u t) = parameters w +
       (engineSetup φ u t).shipStep g (engineExponents p g) (parameters w) := by
-  sorry
+  let S : Soundness.Setup (k + 1) d := engineSetup φ u t
+  let θ := parameters w
+  have hpre (l : Layer k) : S.pre θ θ l.val = w.h φ (u.sample t) l :=
+    (engine_forward φ u t w).1 l
+  have hout : S.out θ θ 0 = w.f φ (u.sample t) := (engine_forward φ u t w).2
+  have hb (l : Layer k) : S.bp θ l.val = w.back φ (u.sample t) l := engine_back φ u t w l
+  have hgrad (e : Soundness.Par (k + 1) d n) :
+      S.grad θ e = deriv (u.loss t) (w.f φ (u.sample t)) * S.gradDir θ e := by
+    rw [← hout]
+    exact grad_eq_of_differentiable S hφ (u.diff t) (by omega) θ e
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
+  have hrate (l : Fin (k + 2)) :
+      (n : ℝ) ^ (g l - p.stepCost l) / (n : ℝ) ^ g l = widthScale n (p.stepCost l) := by
+    rw [widthScale, ← Real.rpow_sub hn']
+    rw [show g l - p.stepCost l - g l = -p.stepCost l by ring]
+  have hstep (e : Soundness.Par (k + 1) d n) :
+      S.shipStep g (engineExponents p g) θ e =
+        -(u.η * widthScale n (p.stepCost (Soundness.layer e))) * S.grad θ e := by
+    let l := Soundness.layer e
+    change -(u.η * (n : ℝ) ^ (g l - p.stepCost l)) * (S.grad θ e / (n : ℝ) ^ g l) =
+      -(u.η * widthScale n (p.stepCost l)) * S.grad θ e
+    rw [← hrate l]
+    simp only [div_eq_mul_inv]
+    ring
+  funext e
+  change parameters (w.step φ p u t) e = θ e + S.shipStep g (engineExponents p g) θ e
+  rw [hstep e, hgrad e]
+  rcases e with ⟨i, j⟩ | ⟨l, i, j⟩ | i
+  · have hdir : S.gradDir θ (.inl (i, j)) =
+        w.back φ (u.sample t) 0 i * (u.sample t j * (1 / Real.sqrt d)) := by
+      have hi : S.bp θ 0 i = w.back φ (u.sample t) 0 i := by
+        simpa only [Fin.val_zero] using congrFun (hb 0) i
+      change S.bp θ 0 i * (u.sample t j * (1 / Real.sqrt d)) = _
+      rw [hi]
+    rw [hdir]
+    simp only [θ, parameters, Weights.step, Soundness.layer, Fin.castSucc_zero]
+    ring
+  · have hdir : S.gradDir θ (.inr (.inl (l, i, j))) =
+        w.back φ (u.sample t) l.succ i * w.x φ (u.sample t) l.castSucc j := by
+      change S.bp θ l.succ.val i * φ (S.pre θ θ l.castSucc.val j) =
+        w.back φ (u.sample t) l.succ i * φ (w.h φ (u.sample t) l.castSucc j)
+      rw [hb l.succ, hpre l.castSucc]
+    have hl : Soundness.layer (.inr (.inl (l, i, j)) : Soundness.Par (k + 1) d n) =
+        l.succ.castSucc := rfl
+    rw [hdir, hl]
+    simp only [θ, parameters, Weights.step]
+    ring
+  · have hdir : S.gradDir θ (.inr (.inr i)) = w.x φ (u.sample t) (Fin.last k) i := by
+      change φ (S.pre θ θ (Fin.last k).val i) = φ (w.h φ (u.sample t) (Fin.last k) i)
+      rw [hpre (Fin.last k)]
+    rw [hdir]
+    simp only [θ, parameters, Weights.step, Soundness.layer]
+    ring
 
 /-- Decode the certificate's three matrix columns and execute its bias-free TP4 specialization. -/
 theorem certified_matrix_trajectory (c : ℝ) (φ : ℝ → ℝ) (u : Routine d) (z : Draw 1 d n) (t : ℕ) :
