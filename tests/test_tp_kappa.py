@@ -260,6 +260,28 @@ def test_the_limit_runs_the_models_base_stds_and_the_optimizers_base_eps(base_st
     assert abs(default.kappa - found.kappa) - Z * default.se > found.error, (default, found)
 
 
+def test_a_traced_constant_start_runs_at_its_base_value_and_is_refused_without_one():
+    """A bias whose traced module init is a constant (`Param.init_law`): the model and the limit start it at the base
+    value given (``base_std``) times its rule's scale; without one the model draws it, which is not the module's
+    start, so every kappa is refused saying so."""
+    g = Graph()
+    g.init_laws["b"] = "const"
+    h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in"), "tanh")
+    g.loss(readout(g, g.act(g.bias(h, "b", zero_init=False), "tanh"), g.dim("out"), "W_out"))
+    drawn = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"W_in"})["W_in"]
+    assert drawn == Undetermined("the limit does not run this model: b starts at its traced module's init, not the "
+                                 "model's draw"), drawn
+    model = _model(g, ADAM, MLP_BASE, base_std={"b": -0.5})
+    start = -0.5 * model.rules["b"].init_std.value(model.shape.ratios)
+    assert torch.equal(model.params["b__0"], torch.full_like(model.params["b__0"], start))
+    rules = {name: rule if name == "W_in" else replace(rule, lr=None) for name, rule in model.rules.items()}
+    gen = torch.Generator().manual_seed(0)
+    batches = [kappa.probe(g, MLP_BASE, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)]
+    line = kappa._stepped(model, "W_in", rules, ADAM, DEFAULT_BETAS, DEFAULT_EPS, 4, 0, PROBE["data"], *batches)
+    value = line.limit.params["b__0"].value
+    assert torch.equal(value.coef(value.lead), torch.full_like(value.coef(value.lead), -0.5))
+
+
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 def test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step(optimizer):
     """sigmoid -> LayerNorm (eps 0.3) -> readout, whose closed-form first step over-states the readout's 2.7x (Adam) /
@@ -516,8 +538,8 @@ def test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them(virt
 def test_the_value_path_over_sub_eps_particles_matches_the_executed_step():
     """At eps `SUB_EPS` (order 0: the limit keeps it) W_v's limit kappa is determined under `FIXED_EPS_PARTICLES`, passes
     the doubling screen and bounds the executed one at width ratios 1 and 4. W_q is no longer refused by the tail guard,
-    but its kappa stays undetermined: its step takes sub-eps heads past their singularity (reach 1.04 at 16 replicas),
-    or its particle bias bound reaches kappa (2 replicas)."""
+    nor for its stencil's reach (halved under `kappa.REACH`), but its kappa stays undetermined by its own bound (error
+    153 against kappa 13 at 16 replicas, executed 8.1 +- 2.9 at width ratio 16)."""
     found = limit(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, "W_v", 16)
     assert FIXED_EPS_PARTICLES in found.stated and found.doubling <= 1, found
     for width in (1.0, 4.0):

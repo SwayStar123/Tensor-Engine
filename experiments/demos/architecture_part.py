@@ -26,6 +26,7 @@ from experiments.release import arms
 from tensor_engine import ADAM, architecture_part
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.parameterization import Status
+from tensor_engine.primitives import of
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -43,12 +44,17 @@ def data_law(model) -> DataLaw:
 
 def graph_model(cfg):
     """The engine arm's trace of ``cfg`` (`arms.derived`, issues included) as a `GraphModel` at its target scale and
-    the arm's init (`Traced.init_`: Gaussian redraws at the module's base stds); each traced stack at the trace's base
-    depth (an untraced depth is unrolled in the trace)."""
+    the arm's init (`Traced.init_`: Gaussian redraws at the module's base stds, its constants kept; a gain starts at
+    1, so another constant on one is refused); each traced stack at the trace's base depth (an untraced depth is
+    unrolled in the trace)."""
     traced, derivation, rules = arms.derived(cfg)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     shape = Shape(base, traced.ratios(arms.target_scale(cfg)), dict(traced.graph.base_depths))
-    base_std = {name: value for name, (kind, value) in traced.base_init.items() if kind == "normal"}
+    gains = {op.param.name for op in traced.graph.ops if op.param is not None and of(op).constant_param}
+    if off := {name: value for name, (kind, value) in traced.base_init.items() if name in gains and value != 1}:
+        raise ValueError(f"gains the module does not start at 1: {off}: the GraphModel starts them at 1")
+    base_std = {name: value for name, (kind, value) in traced.base_init.items()
+                if kind == "normal" or (kind == "const" and value and name not in gains)}
     return GraphModel(traced.graph, derivation, rules, shape, base_std)
 
 

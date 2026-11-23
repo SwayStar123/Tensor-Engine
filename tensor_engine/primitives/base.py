@@ -1174,7 +1174,11 @@ class Primitive:
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
         """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
-        scaling, else the op's base gain) x scale."""
+        scaling, else the op's base gain) x scale; a traced constant (`Param.init_law`) given its base value
+        (``ctx.base_std``) starts at it x scale."""
+        if op.param.init_law == "const" and op.param.name in ctx.base_std:
+            import torch
+            return torch.full(tuple(shape), ctx.base_std[op.param.name] * scale)
         return draw(op, shape, base_std(op, ctx) * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:

@@ -971,14 +971,20 @@ def test_registered_predictions_are_current_and_no_variant_is_refused():
 
 def test_graph_model_draws_the_engine_arms_init():
     """Arm (d)'s `GraphModel` stores each redrawn parameter at the std the engine arm's init plan draws it at (the
-    module's base std times the rule's): what `tp.kappa` runs is the trained model's init, not the graph's base gains."""
+    module's base std times the rule's) and each constant at the plan's value (the delta mixers' decay bias among
+    them): what `tp.kappa` runs is the trained model's init, not the graph's base gains and draws."""
     cfg = tiny("gdn")
     module, _, info = arms.build(cfg)
-    drawn = {name: std for name, kind, std in info["traced"].init_plan(module, info["rules"], arms.target_scale(cfg))
-             if kind == "normal"}
+    plan_ = info["traced"].init_plan(module, info["rules"], arms.target_scale(cfg))
+    drawn = {name: std for name, kind, std in plan_ if kind == "normal"}
+    constant = {name: value for name, kind, value in plan_ if kind == "const"}
     model = architecture_part.graph_model(cfg)
     ops = {op.param.name: op for op in model.graph.ops if op.param is not None}
     assert drawn and {name: stored_std(ops[name], model.ctx) for name in drawn} == pytest.approx(drawn)
+    stored = {key.rsplit("__", 1)[0]: p for key, p in model.params.items()}
+    assert any(value < 0 for value in constant.values()), constant
+    for name, value in constant.items():
+        assert torch.equal(stored[name], torch.full_like(stored[name], value)), name
 
 
 def test_graph_model_holds_every_block_of_an_untraced_depth():

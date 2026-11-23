@@ -866,6 +866,20 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     return Ratio(value, _se(psi), (value - error, value + error))
 
 
+def _unstarted(model) -> list[str]:
+    """The parameters whose traced module init (`Param.init_law`) is not the model's start: a module tensor kept and
+    rescaled, or a constant on a primitive that draws its parameter, without its base value (``model.base_std``) or on
+    a matrix the limit runs as Gaussian."""
+    found = []
+    for p in model.graph.params.values():
+        ops = [op for op in model.graph.ops if op.param is p]
+        drawn = p.init_law == "const" and not p.zero_init and not any(of(op).constant_param for op in ops)
+        if p.init_law == "rescaled" or drawn and (p.name not in model.base_std
+                                                    or any(of(op).applies_matrix for op in ops)):
+            found.append(p.name)
+    return found
+
+
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
                 eps: float = DEFAULT_EPS, replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
                 groups=None) -> dict[str, FirstStep | Undetermined]:
@@ -873,7 +887,7 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept). ``eps``:
     the optimizer's base eps the trained model runs, times the rule's (in the limit: vanishing, held at that value or
     dominating by its width exponent against the gradient's); the model's base init stds (``model.base_std``) are the
-    limit's. ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with
+    limit's, a traced constant's base value among them (`_unstarted` refuses one without). ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with
     class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same
     at V and 2V), shared by the model's groups."""
     if replicas < 2:
@@ -886,6 +900,7 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     unrun = ["the model carries no derivation"] if model.derivation is None else []
     unrun += [f"the model's {name} is not what the limit runs" for name, differs in (
         ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN)) if differs]
+    unrun += [f"{name} starts at its traced module's init, not the model's draw" for name in _unstarted(model)]
     if unrun:
         return {h: Undetermined(f"the limit does not run this model: {'; '.join(unrun)}") for h in groups}
     found = {}
