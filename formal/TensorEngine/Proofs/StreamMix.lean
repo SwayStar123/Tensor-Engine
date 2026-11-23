@@ -10,12 +10,12 @@
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Analysis.Calculus.Deriv.Comp
-import Mathlib.Algebra.BigOperators.Intervals
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Inv
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Intervals
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.StreamMix
 import TensorEngine.OpsReal.HyperResidual

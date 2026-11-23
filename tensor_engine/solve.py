@@ -6828,8 +6828,8 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
     updates = copies.stream_updates(graph)
     writes = {(start, flow.axis): tuple((t.producer, [fwd[x] for x in t.producer.inputs],
                                          ctx.factor(t.producer) if t.producer.has_factor else None)
-                                        for later in after for t in updates[later])
-              for flow in flows for start, after in copies.scale_free(graph, flow).items()}
+                                        for later in written.after for t in updates[later])
+              for flow in flows for start, written in copies.scale_free(graph, flow).items()}
     return copies.Symmetry(flows, deviations, relative, invariances(graph).kinds, writes)
 
 

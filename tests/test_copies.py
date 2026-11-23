@@ -75,7 +75,7 @@ def _rope_rule():
     value = graph.input("copies", (copies_dim, features), encoding="dense")
     op = graph.rope(value, "rotated", over=features).producer
     sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": None},), frozenset({"n"}), {"n": None}, ONE,
-                            {"n": Mono.of(width=PERTURBATION)}, {}, frozenset())
+                            {"n": Mono.of(width=PERTURBATION)}, {}, frozenset(), {})
     (whole,), (centered,) = PRIMITIVES["rope"].copy_backward(op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
     return whole, centered["n"]
 
@@ -120,7 +120,7 @@ def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
     rotary = graph.dim("n", width=1)
     op = graph.rope(graph.input("copies", rotary, encoding="dense"), "rotated", over=rotary).producer
     sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": None},), frozenset({"n"}), {"n": None}, ONE,
-                            {"n": None}, {}, frozenset())
+                            {"n": None}, {}, frozenset(), {})
     _, predicted = PRIMITIVES["rope"].copy_backward(
         op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
     assert predicted[0]["n"] == ONE
@@ -135,7 +135,7 @@ def _lerp_rule(centered_cotangent):
     b = graph.input("b", copies_dim, encoding="dense")
     op = graph.lerp(a, b, "mixed", "w", dims=(copies_dim,)).producer
     sym = copies.OpSymmetry((frozenset({"n"}),) * 2, ({"n": ONE},) * 2, frozenset({"n"}),
-                            {"n": ONE}, ONE, {"n": centered_cotangent}, {"n": ONE}, frozenset())
+                            {"n": ONE}, ONE, {"n": centered_cotangent}, {"n": ONE}, frozenset(), {})
     grads, centered = Lerp().copy_backward(
         op, [ONE, ONE], ONE, ParamScales(Mono.of(width=PERTURBATION), None), None, solve.Assumptions(), {}, sym)
     return grads, [part["n"] for part in centered]
@@ -237,7 +237,7 @@ def test_new_affine_primitives_center_constant_and_varying_cotangents(
 
     for part, expected in ((None, expected_constant), (Mono.of(width=-1), expected_varying)):
         sym = copies.OpSymmetry(axes, devs, frozenset({"n"}), {"n": ONE}, ONE, {"n": part}, relative,
-                                frozenset())
+                                frozenset(), {})
         grads, centered = PRIMITIVES[kind].copy_backward(
             op, [ONE] * inputs, ONE, scales, ONE, solve.Assumptions(), {}, sym)
         actual = [by_axis.get("n") for by_axis in centered]
@@ -315,7 +315,7 @@ def test_sinkhorn_copy_backward_centers_only_the_source_axis(distinct_axes):
     axes = frozenset({rows.name, cols.name})
     sym = copies.OpSymmetry((axes,), ({axis: None for axis in axes},), axes,
                             {axis: None for axis in axes}, ONE,
-                            {axis: None for axis in axes}, {}, frozenset())
+                            {axis: None for axis in axes}, {}, frozenset(), {})
 
     grads, centered = Sinkhorn().copy_backward(
         op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
@@ -340,7 +340,7 @@ def test_positive_epsilon_sinkhorn_copy_backward_scales_source_constant_cotangen
     axes = frozenset({streams.name})
     sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
                             {streams.name: None}, ONE,
-                            {streams.name: None}, {}, frozenset())
+                            {streams.name: None}, {}, frozenset(), {})
 
     grads, centered = Sinkhorn().copy_backward(
         op, [ONE], ONE, None, None, solve.Assumptions(),
@@ -359,7 +359,7 @@ def test_width_constant_positive_epsilon_sinkhorn_keeps_source_constant_cotangen
     axes = frozenset({streams.name})
     sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
                             {streams.name: None}, ONE,
-                            {streams.name: None}, {}, frozenset())
+                            {streams.name: None}, {}, frozenset(), {})
 
     grads, centered = Sinkhorn().copy_backward(
         op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
@@ -376,7 +376,7 @@ def test_positive_epsilon_sinkhorn_growing_size_uses_whole_gradient_bound():
     op = projected.producer
     axes = frozenset({streams.name})
     sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
-                            {streams.name: None}, ONE, {streams.name: None}, {}, frozenset())
+                            {streams.name: None}, ONE, {streams.name: None}, {}, frozenset(), {})
 
     grads, centered = Sinkhorn().copy_backward(
         op, [ONE], ONE, None, None, solve.Assumptions(),
@@ -561,7 +561,7 @@ def test_nonlinear_centered_backward_matches_torch_first_order(kind):
     op = value.producer
     deviation = Mono.of(width=-1)
     sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": deviation},), frozenset({"n"}),
-                            {"n": deviation}, ONE, {"n": deviation}, {}, frozenset())
+                            {"n": deviation}, ONE, {"n": deviation}, {}, frozenset(), {})
     from tensor_engine.primitives import of
     _, centered = of(op).copy_backward(op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
     predicted = -float(centered[0]["n"].get("width"))
@@ -727,27 +727,60 @@ def _stream_chain(normalized_readout=True, auxiliary=None):
 
 
 def _scale_free(graph):
+    """`copies.scale_free` along the streams' axis, as {start: (the starts written after it, per copy)}."""
     (flow,) = (flow for flow in copies.flows(graph) if flow.axis == "n")
-    return copies.scale_free(graph, flow)
+    return {start: (found.after, found.per_copy) for start, found in copies.scale_free(graph, flow).items()}
+
+
+def _with_loss_on(name):
+    graph = conformance_graph()
+    graph.loss(graph.tensors[name])
+    return graph
 
 
 def test_a_stream_is_scale_free_where_no_read_outside_its_blocks_sees_its_scale():
-    """`copies.scale_free` on the multi-stream conformance graph: its reads are a joint norm and a mix inside the
-    block, and a gate and a mix behind the readout's norm; without that norm the head sees the collapsed scale."""
-    assert _scale_free(conformance_graph()) == {"stream": ("stream",)}
+    """`copies.scale_free` on the multi-stream conformance graph: its reads are a joint norm (the streams' joint scale
+    alone: not per copy) and a mix inside the block, and a gate and a mix behind the readout's norm; without that norm
+    the head sees the collapsed scale."""
+    assert _scale_free(conformance_graph()) == {"stream": (("stream",), False)}
     assert _scale_free(conformance_graph(normalized_readout=False)) == {}
+
+
+@pytest.mark.parametrize("name", ["stream", "res"])
+def test_a_loss_on_a_stream_tensor_reads_its_scale(name):
+    """A loss whose input is the stream (its start, or an update's output) is a read of its scale: the stream is not
+    scale-free, and the mixing's init gradient keeps its rule's reading, an upper bound."""
+    graph = _with_loss_on(name)
+    assert _scale_free(graph) == {}
+    (op,) = (op for op in graph.ops if op.kind == "hyper_residual")
+    d = derive_for(graph, ADAM, replace(solve.Assumptions(), gradient_scale=INIT))
+    plain = solve.rules.backward(op, [d.forward[t.name] for t in op.inputs], d.grad[op.output.name], None,
+                                 d.evaluated_factors[op.output.name], d.assumptions)[1]
+    assert d.grad["B"] == plain and "B" in d.unattained_grads[1]
 
 
 def test_a_continued_stream_is_written_by_the_stream_continuing_it():
     """A stream start reading another stream's output continues it: the first stream's later writes are both streams',
     and a read of the second's scale is a read of the first's."""
-    assert _scale_free(_stream_chain()) == {"first": ("first", "second"), "second": ("second",)}
+    both = {"first": (("first", "second"), False), "second": (("second",), False)}
+    assert _scale_free(_stream_chain()) == both
     assert _scale_free(_stream_chain(normalized_readout=False)) == {}
 
 
-@pytest.mark.parametrize("auxiliary, expected", [("cut", {"first": ("first", "second"), "second": ("second",)}),
-                                                 ("read", {"second": ("second",)})])
+@pytest.mark.parametrize("auxiliary, expected", [
+    ("cut", {"first": (("first", "second"), False), "second": (("second",), False)}),
+    ("read", {"second": (("second",), False)})])
 def test_a_loss_inside_a_block_reads_past_the_updates_unless_a_stop_gradient_cuts_it(auxiliary, expected):
     """A gate of the jointly normalised stream ignores the stream's scale, not each copy's: it must reach the loss
     through the updates alone. A loss on it is outside them unless it reads the stream detached."""
     assert _scale_free(_stream_chain(auxiliary=auxiliary)) == expected
+
+
+def test_the_radial_reading_states_its_premises_only_where_it_is_taken():
+    """`WRITE_PAIRING_ORTHOGONALITY`, and `BLOCK_RESPONSE` for the joint norm's read, are stated on a scale-free
+    stream's derivation (at either gradient scale: the eps reads the init gradient), not where the head reads the
+    streams' scale."""
+    from tensor_engine.primitives.hyper_residual import BLOCK_RESPONSE, WRITE_PAIRING_ORTHOGONALITY
+    for graph, stated in ((conformance_graph(), True), (conformance_graph(normalized_readout=False), False)):
+        for d in _derive(graph):
+            assert (WRITE_PAIRING_ORTHOGONALITY in d.stated) is stated and (BLOCK_RESPONSE in d.stated) is stated

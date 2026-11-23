@@ -1602,7 +1602,9 @@ def _mixing_gradients(graph):
 
 
 def _later_writes(op, d):
-    """The L writes of ``op`` summed at init as its forward rule reads them (claims.HYPER_DEPTH_BOUND on the stream)."""
+    """The L writes of ``op`` summed at init as its forward rule reads them (claims.HYPER_DEPTH_BOUND on the stream):
+    the copy rule's own operand, so the equality below checks which claims it reads, not the exponent; the
+    independent check is the executed two-sided slope (`test_primitive_case`, hyper_residual)."""
     from tensor_engine.claims import HYPER_DEPTH_BOUND
     stream, _, write, branch = (d.forward[t.name] for t in op.inputs)
     (gap,) = HYPER_DEPTH_BOUND.exponent(factor=d.evaluated_factors[op.output.name], depth=op.attrs["depth"],
@@ -1621,7 +1623,7 @@ def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_derived_at_init_and
     op, derived = _mixing_gradients(conformance_graph())
     for axis in ("width", "depth"):
         for scale, d in derived.items():
-            found = bounds(derived["training"], d, axis, None)
+            found = bounds(derived["training"], d, axis, None)      # (the changes' derivation, the gradients')
             assert (found[("grad", "B")].side == UPPER) if scale == "training" else ("grad", "B") not in found
             assert ("grad", "C") not in found and ("grad", "A") not in found
     d = derived["init"]

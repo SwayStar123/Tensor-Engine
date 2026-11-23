@@ -2067,5 +2067,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).
 - **mHC mixing gradient at init (2026-11-23).** On streams that are copies whose scale no read outside the blocks sees
   (`copies.scale_free`), the Sinkhorn output's init gradient is the later writes' pairings with their gradients
-  (`STREAM_RADIAL_PAIRING`, Lean-proved; `HyperResidual.copy_backward`), two-sided; elsewhere and in training it keeps
-  `COEFFICIENT_GRADIENT`'s reading, an upper bound on every derived copy flow (the decoder's included).
+  (`HyperResidual.copy_backward`): the target sum is `STREAM_RADIAL_PAIRING` (Lean), its CLT reading and the entries'
+  spread are stated (`WRITE_PAIRING_ORTHOGONALITY`, `BLOCK_RESPONSE`), gated two-sided. Elsewhere and in training it
+  keeps `COEFFICIENT_GRADIENT`'s reading, an upper bound on every derived copy flow (the decoder's included).

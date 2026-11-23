@@ -3,16 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-23 — The Sinkhorn output's init gradient is the later writes' sum; V4.1's alpha_res / base_res eps move
+## 2026-11-23 — The Sinkhorn output's init gradient is the later writes' sum; V4.1's alpha_res / base_res eps envelope moves
 
-`results/pro_answers/verify/v41_rows/sinkhorn.md`: grad B on copies is L^-1/2 below the engine's init reading. Derived
-(Euler's identity through the transports, `STREAM_RADIAL_PAIRING`): conformance graph, depth 2 to 16, 45 seeds: engine
--0.50, measured -0.50 ± 0.02 (two-sided; width -0.50 against -0.51 ± 0.02); with an un-normalised readout the engine
+`results/pro_answers/verify/v41_rows/sinkhorn.md`: grad B on copies is L^-1/2 below the engine's init reading. Now
+derived where no read outside the blocks sees the stream's scale (`copies.scale_free`): its source-constant part summed
+over the targets is minus the later writes' pairings (`STREAM_RADIAL_PAIRING`, Lean), read as a CLT sum
+(`WRITE_PAIRING_ORTHOGONALITY`, stated); the entries' spread over the targets is proved no larger only where every read
+ignores each copy's scale, and is `BLOCK_RESPONSE` (stated; if it fails the reading is a lower bound) where a joint
+norm feeds the gates, as in the conformance graph and V4.1. Conformance graph, depth 2 to 16, 45 seeds: engine -0.50,
+measured -0.50 ± 0.02, gated two-sided (width -0.50 against -0.51 ± 0.02); with an un-normalised readout the engine
 keeps 0 and measures -0.01 ± 0.03. The report's "no coefficient moves" does not hold: the logits' L^-1 n^-1/2 init
-reading was the eps defect times that gradient, not their centred term (L^-1 n^-1), so in V4.1 the Adam eps of the
-four `hc.base_res` reads max(L^-3/2 n^-1/2, L^-1 n^-1) (was L^-1 n^-1/2) and of `hc.alpha_res`
-max(L^-3/2 n^-1, L^-1 n^-3/2) (was L^-1 n^-1), each times B^-1/2; nothing else moves. Both stay upper bounds (W2).
-Not derived: a read that ignores the stream's scale but not each copy's and reaches a loss outside the updates.
+reading was the eps defect times that gradient, not their centred term (L^-1 n^-1). V4.1's Adam eps of the four
+`hc.base_res` is max(L^-3/2 n^-1/2, L^-1 n^-1) (was L^-1 n^-1/2) and of `hc.alpha_res` max(L^-3/2 n^-1,
+L^-1 n^-3/2) (was L^-1 n^-1), each times B^-1/2. Per axis the asymptotic exponents are as before (depth -1; width
+-1/2, alpha_res -1): the joint envelope changes, the defect term governing while n > L. Nothing else moves. The
+logits' gradients stay upper bounds (the Sinkhorn's own claims; W2), though the Sinkhorn output's init reading is not.
+Not derived: a read ignoring the streams' joint scale but not each copy's that reaches a loss outside the updates; the
+identity for a stream with other update kinds (todo).
+
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

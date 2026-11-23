@@ -635,6 +635,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     projection's gap-0 slices miss the base rule by ~0.1 along depth; `validate` cannot measure an embedding under
     Balanced. SOAP (eigenbasis rotation) and HyperP (tangent projection) couple rows: no share. V4.1's own step on
     the projection is `UnitRMS`, which declares none: forward the inner's `row_blocks` for `scalar_multiple` wrappers.
+    The mixing gradient's radial reading (findings 2026-11-23): derive `BLOCK_RESPONSE` (a per-copy radial pairing
+    carried by the backward sweep), and ask each update primitive for its depth-summed write so a stream mixing update
+    kinds (a plain residual is M = I) reads it too (`HyperResidual._radial` requires its own kind).
   - stream least fixed points (task 98; gradients too since 2026-11-19, `fixpoint` rule and Bekić in Lean): a jump
     (DeepSeek-V4.1's mHC gain (n/L)^(1/2) under a cap) has no scale and no least scale bound; its exact form is a
     value per relatively open cell of the ray cone, which every downstream rule and LP would have to carry (findings

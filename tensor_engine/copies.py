@@ -1,7 +1,7 @@
 """Propagate deviations from copy symmetry and their centered gradients."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from . import rules
 from .assumptions import EXACT_COPIES, Stated
@@ -111,13 +111,19 @@ def stream_updates(graph: Graph) -> dict[str, list[Tensor]]:
     return residuals
 
 
-def scale_free(graph: Graph, flow: Flow) -> dict[str, tuple[str, ...]]:
-    """By stream start derived on ``flow`` whose scale no read outside the blocks sees along the flow's axis: the
-    starts whose updates write into it afterwards (itself, then the streams continuing it). Every read of its tensors
-    but its updates' own (input 0) continues the stream (a stream start keeping its input's value, of such a stream),
-    ignores a rescaling of each copy (`_ignores_copy_scales`), or ignores the stream's scale (`SCALE`) and sends the
-    loss a gradient through those updates' other inputs alone (a read inside a block). To first order in the copies'
-    deviation."""
+@dataclass(frozen=True)
+class Written:
+    """`scale_free`'s entry of a stream."""
+    after: tuple[str, ...]      # the starts whose updates write into it afterwards: itself, then those continuing it
+    per_copy: bool              # every read of them ignores each copy's scale (none only the streams' joint scale)
+
+
+def scale_free(graph: Graph, flow: Flow) -> dict[str, Written]:
+    """By stream start derived on ``flow`` whose scale no read outside the blocks sees along the flow's axis, its
+    `Written`. No loss reads its tensors, and every op reading them but its updates' own (input 0) continues the stream
+    (a stream start keeping its input's value, of such a stream), ignores a rescaling of each copy
+    (`_ignores_copy_scales`), or ignores the stream's scale (`SCALE`) and sends the loss a gradient through those
+    updates' other inputs alone (a read inside a block). To first order in the copies' deviation."""
     from . import rule_memo
     from .onset import eps_dominated, invariances       # cycle: onset imports this module
     from .primitives.base import SCALE
@@ -140,18 +146,35 @@ def scale_free(graph: Graph, flow: Flow) -> dict[str, tuple[str, ...]]:
 
         def chain(start):
             return (start, *(later for name in after[start] for later in chain(name)))
-        free = {start for start in streams if all(later in streams for later in chain(start))}
+        seen = {of_stream[t.name] for t in graph.loss_inputs if t.name in of_stream}      # a loss on the stream itself
+        free = {start for start in streams if start not in seen and all(later in streams for later in chain(start))}
+        joint = set()               # the streams with a read admitted by their joint scale alone
         for op, i, start in reads:
             if start not in free or (id(op), i) in continues:
                 continue
             copied = [along.get(t.name, frozenset()) for t in op.inputs]
             read = of(op).operand_invariances(op, kinds[op.output.name], copied)
+            if _ignores_copy_scales(op, i, copied, read, dominated):
+                continue
             gates = {id(t.producer) for later in chain(start) for t in updates[later]}
-            inside = SCALE in read[i] and _reaches_loss_through(graph, op, gates)
-            if not (inside or _ignores_copy_scales(op, i, copied, read, dominated)):
+            if SCALE in read[i] and _reaches_loss_through(graph, op, gates):
+                joint.add(start)
+            else:
                 free.discard(start)
-        return {start: chain(start) for start in free if all(later in free for later in chain(start))}
+        return {start: Written(chain(start), not joint & set(chain(start)))
+                for start in free if all(later in free for later in chain(start))}
     return rule_memo.once(("scale free streams", graph, flow.axis), graph, compute)
+
+
+def written_after(graph: Graph, op: Op, axis: str) -> tuple[Written, tuple[Op, ...]] | None:
+    """For a stream update ``op`` of a stream `scale_free` along ``axis``: its `Written` and the updates writing into
+    the stream afterwards (None: not such a stream). What `Symmetry.writes` holds, at the sweep's scales."""
+    flow = next((flow for flow in flows(graph) if flow.axis == axis), None)
+    found = None if flow is None else scale_free(graph, flow).get(Graph.stream_of(op.output).name)
+    if found is None:
+        return None
+    updates = stream_updates(graph)
+    return found, tuple(t.producer for later in found.after for t in updates[later])
 
 
 def _ignores_copy_scales(op: Op, index: int, copied: list[frozenset[int]], read: list[frozenset],
@@ -318,8 +341,7 @@ class OpSymmetry:
     centered: dict
     param_relative: dict
     invariance: frozenset
-    writes: dict = field(default_factory=dict)  # a stream update's: by axis its stream is `scale_free` along, the
-                                                # later updates as (op, its inputs' scales, its factor)
+    writes: dict        # a stream update's: by axis its stream is `scale_free` along, `Symmetry.writes`' entry
 
 
 @dataclass(frozen=True)
@@ -329,8 +351,8 @@ class Symmetry:
     deviations: dict
     relative: dict
     invariance: dict[str, frozenset]
-    writes: dict[tuple[str, str], tuple]    # (`scale_free` stream start, axis) -> the updates of the streams it
-                                            # names, as (op, its inputs' scales, its factor)
+    writes: dict[tuple[str, str], tuple]    # (`scale_free` stream start, axis) -> the updates writing into it
+                                            # afterwards (`Written.after`), as (op, its inputs' scales, its factor)
 
     def axes(self, t: Tensor) -> frozenset[str]:
         return frozenset(f.axis for f in self.flows if t.name in f.tensors)

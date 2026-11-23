@@ -24,10 +24,23 @@ FIXED_MIXING = Stated(
     "the stream's depth upper bound for writes not read as one vector takes the mixings as fixed and the blocks' "
     "writes orthogonal across blocks (writes read as one vector take claims.HYPER_DEPTH_SUM_COHERENT); the mixing "
     "depends on the stream through its coefficient projection, which correlates it with earlier writes at any gate "
-    "scale (mHC's alpha ~ 0.01 included): this assumes it away. The mixing's init gradient on copies reads the later "
-    "writes' pairings with their gradients the same way (claims.STREAM_RADIAL_PAIRING), each write independent of the "
-    "gradient reaching it, and a block's write and mixing as moving by at most their own scale when the copies it "
-    "reads are rescaled",
+    "scale (mHC's alpha ~ 0.01 included): this assumes it away")
+
+WRITE_PAIRING_ORTHOGONALITY = Stated(
+    "write pairings orthogonal across blocks",
+    "the mixing's init gradient on copies (claims.STREAM_RADIAL_PAIRING) reads the later blocks' pairings <w_l, g_l> "
+    "of write and stream gradient as the forward rule reads the writes: each write independent of the gradient "
+    "reaching it, the pairings orthogonal across blocks under mixings read as fixed (coherent for writes read as one "
+    "vector, `Assumptions.depth_tied`)",
+    consequence=("stream_radial_pairing",))
+
+BLOCK_RESPONSE = Stated(
+    "block response to a rescaled copy",
+    "claims.STREAM_RADIAL_PAIRING fixes the mixing gradient's source-constant part summed over the targets; where a "
+    "read inside the blocks ignores the streams' joint scale but not each copy's (a joint norm feeding the gates), "
+    "its spread over the targets is forced by each later block's response to a rescaled copy, read as no larger than "
+    "that block's write pairing (the write and mixing move by at most their own scale) and as orthogonal across "
+    "blocks. If it fails the reading is a lower bound",
     consequence=("stream_radial_pairing",))
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
@@ -223,21 +236,28 @@ class HyperResidual(Primitive):
         if claim.name != COEFFICIENT_GRADIENT.name:
             return super().unattained_inputs(op, claim, graph, assumptions)
         start, axis = op.attrs["stream"], op.attrs[AXIS].name
-        flows = [flow for flow in copies.flows(graph) if flow.axis == axis and start in flow.derived]
-        if not flows and 0 not in copies.exact_axes(graph).get(start, frozenset()):
+        derived = any(flow.axis == axis and start in flow.derived for flow in copies.flows(graph))
+        if not derived and 0 not in copies.exact_axes(graph).get(start, frozenset()):
             return frozenset()
-        updates = copies.stream_updates(graph)
-        later = [[t.producer for after in copies.scale_free(graph, flow).get(start, ()) for t in updates[after]]
-                 for flow in flows]
-        return frozenset() if any(self._radial(found, assumptions) for found in later) else frozenset({1})
+        written = copies.written_after(graph, op, axis)
+        return frozenset() if written is not None and self._radial(written[1], assumptions) else frozenset({1})
 
     def _radial(self, later, a) -> bool:
         """Whether the mixing gradient's source-constant part is the later writes' pairings with their gradients
-        (claims.STREAM_RADIAL_PAIRING): at init, on a stream whose scale no read sees (`copies.scale_free`: ``later``,
-        the updates writing into it, not empty), written by these updates alone. In training the pairings add
-        coherently, which the Cauchy-Schwarz reading bounds."""
+        (claims.STREAM_RADIAL_PAIRING): at init, on a stream whose scale no read sees (``later``: the updates writing
+        into it afterwards, `copies.written_after` / `Symmetry.writes`), written by these updates alone. In training
+        the pairings add coherently, which the Cauchy-Schwarz reading bounds."""
         return (a.gradient_scale == GradientScale.INIT and bool(later)
                 and all(update.kind == self.kind for update in later))
+
+    def upstream_stated(self, op, d, optimizer):
+        """What the init reading of the mixing's gradient rests on where it is the later writes' (`_radial`; a training
+        derivation sizes its eps on that reading)."""
+        from .. import copies
+        written = copies.written_after(d.graph, op, op.attrs[AXIS].name)
+        if written is None or not all(update.kind == self.kind for update in written[1]):
+            return ()
+        return (WRITE_PAIRING_ORTHOGONALITY,) + (() if written[0].per_copy else (BLOCK_RESPONSE,))
 
     def copy_flow(self, op, copies, shared):
         """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing
@@ -461,8 +481,8 @@ class HyperResidual(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
-        # the mixing's gradients (its own, claims.COEFFICIENT_GRADIENT: Cauchy-Schwarz plus a measured L^-1/2; its
-        # logits', the Sinkhorn bound) and the copies' first-step changes rest on unattained claims: upper bounds
+        # the mixing's own gradient is derived at this init scale (claims.STREAM_RADIAL_PAIRING: two-sided); its
+        # logits' (the Sinkhorn bound) and the copies' first-step changes rest on unattained claims: upper bounds
         # `bounds` reads off them, not listed
         read = "first order in copy deviation, which the bound keeps: measured above it along depth"
         deviations = tuple(Deviation(q, name, "lower", read, axis="depth")

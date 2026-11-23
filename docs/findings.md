@@ -205,7 +205,8 @@ growth is declared
 
 mHC's depth rules agree with gpt-6-pro p21. Parameters whose every path to the loss enters the Sinkhorn mixing act on
 the output only through its sums' defects (measured ~L^-0.93): their gradient is an upper bound, so their SGD lr and ε
-are bounds, stated on their rules. The Sinkhorn leak is ~ε per block near double stochasticity (loss ≤ 4e^(8H)·L·ε)
+are bounds, stated on their rules. The mixing's own init gradient on scale-free copy streams is derived: the later writes'
+pairings, L^-1/2 below the stream's (2026-11-23). The Sinkhorn leak is ~ε per block near double stochasticity (loss ≤ 4e^(8H)·L·ε)
 ([findings_log](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
@@ -677,6 +678,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The Sinkhorn output's init gradient is the later writes' sum; V4.1's alpha_res / base_res eps envelope moves](findings_log.md#2026-11-23--the-sinkhorn-outputs-init-gradient-is-the-later-writes-sum-v41s-alpha_res--base_res-eps-envelope-moves)
 - [At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law](findings_log.md#2026-11-20--at-a-fixed-eps-a-normalisers-sub-eps-heads-are-draws-of-the-eps-regularised-law)
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)
 - [A bias before training-mode BatchNorm got coefficients (blind test P157, cnn)](findings_log.md#2026-11-21--a-bias-before-training-mode-batchnorm-got-coefficients-blind-test-p157-cnn)

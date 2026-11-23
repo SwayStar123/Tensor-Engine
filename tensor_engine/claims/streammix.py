@@ -413,25 +413,30 @@ HYPER_DEPTH_SUM_COHERENT = Claim(
 
 STREAM_RADIAL_PAIRING = Claim(
     name="stream_radial_pairing",
-    used_by=("the multi-stream residual's mixing gradient at init on streams that are copies along the stream axis "
-             "and whose every read but the transports ignores each copy's scale (`HyperResidual.copy_backward`): "
-             "its source-constant part is the later blocks' writes paired with their gradients"),
+    used_by=("the multi-stream residual's mixing gradient at init (`HyperResidual.copy_backward`) on streams that are "
+             "copies along the stream axis and whose scale no read outside the blocks sees (`copies.scale_free`: no "
+             "loss on the stream, each read ignoring each copy's scale, continuing the stream, or ignoring the "
+             "streams' joint scale inside a block): its source-constant part is the later blocks' writes paired with "
+             "their gradients"),
     statement=("The executed update Y_k = sum_j M_jk X_j + w_k (`Ops.hyperUpdate`, w_k = s c_k b) with mixing "
-               "gradient G_jk = <X_j, g_k> for an output gradient g: (1) sum_j M_jk G_jk = <Y_k, g_k> - <w_k, g_k> "
-               "for every target k, so for equal sources and a unit column sum every entry G_jk is "
+               "gradient G_jk = <X_j, g_k> for an output gradient g. Proved: (1) sum_j M_jk G_jk = <Y_k, g_k> - "
+               "<w_k, g_k> for every target k, so for equal sources and a unit column sum every entry G_jk is "
                "<Y_k, g_k> - <w_k, g_k>. (2) A stack of L such blocks whose stream gradient at each level is the "
                "next level's transported, sum_k M_jk g_k, plus a part rho with sum_j <X_j, rho_j> = 0, and whose "
-               "last level has sum_j <X_j, g_j> = 0: sum_jk M_jk G_jk at level l equals minus the sum over the "
-               "blocks l <= i < L of sum_k <w_k, g_k> (the radial pairing telescopes to the later writes'). (3) "
-               "Euler: a map f with f(x + (t - 1) v) = f(x) for every t > 0 has derivative zero along v at x (v = x: "
-               "a read ignoring the stream's scale; v = one copy of x: a read ignoring that copy's), which is "
-               "(2)'s premise on rho. Deterministic. Exponent reading of the source-constant part with the "
-               "pairings <w, g> sums over N^count coordinates of a write independent of g = N^grad, and the "
-               "writes' sum over the later blocks N^writes as the forward rule reads it (`hyper_depth_bound`, "
-               "orthogonal across blocks: its second moment is `weighted_sum_orthogonal`'s; `hyper_depth_sum_"
-               "coherent` for writes read as one vector): grad + count/2 + writes. The sum over the targets is "
-               "exact; the entries' spread over the targets is transported by the later mixings "
-               "(`column_substochastic_transport`, backward) and no larger."),
+               "last level has sum_j <X_j, g_j> = 0: sum_jk M_jk G_jk at level l, the sum over the targets, equals "
+               "minus the sum over the blocks l <= i < L of sum_k <w_k, g_k>. (3) Euler: a map f with "
+               "f(x + (t - 1) v) = f(x) for every t > 0 has derivative zero along v at x (v = x: a read ignoring the "
+               "streams' joint scale, (2)'s premise on rho; v = one copy of x: a read ignoring that copy's, whose "
+               "rho_j pairs to zero copy by copy). Deterministic. Lean proves the target sum only. The entries: "
+               "where every read ignores each copy's scale, (1) and (3) make the entries' vector over the targets "
+               "the next level's transported by the mixing (`column_substochastic_transport`, backward) minus the "
+               "write's, so it is the later writes' transported; where a read ignores only the joint scale, each "
+               "block adds a spread over the targets that is the rule's premise (`BLOCK_RESPONSE`), with no proof. "
+               "Exponent reading of the source-constant part with the pairings <w, g> sums over N^count "
+               "coordinates of a write independent of g = N^grad, and the writes' sum over the later blocks "
+               "N^writes as the forward rule reads it (`hyper_depth_bound`, orthogonal across blocks: its second "
+               "moment is `weighted_sum_orthogonal`'s; `hyper_depth_sum_coherent` for writes read as one vector): "
+               "grad + count/2 + writes."),
     terms=((("grad", F(1)), ("count", F(1, 2)), ("writes", F(1))),),
     lean_identity="""
 (∀ (n d : ℕ) (s : ℝ) (X g : Fin n → Fin d → ℝ) (M : Fin n → Fin n → ℝ) (c : Fin n → ℝ) (b : Fin d → ℝ) (k : Fin n),
