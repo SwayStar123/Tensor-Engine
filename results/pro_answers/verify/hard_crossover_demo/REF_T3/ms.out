@@ -1,0 +1,48 @@
+V 16 n 32 T 1: log2 eta0* +3.089 (edge=False) seeds [np.float64(2.92), np.float64(3.14), np.float64(3.18)] min loss 2.70045 L0 2.78930
+V 16 n 32 T 10: log2 eta0* +2.862 (edge=False) seeds [np.float64(2.92), np.float64(2.82), np.float64(3.4)] min loss 2.30677 L0 2.78930
+V 16 n 32 T 100: log2 eta0* +1.790 (edge=False) seeds [np.float64(1.63), np.float64(2.02), np.float64(1.84)] min loss 1.93737 L0 2.78930
+time 1s
+V 16 n 64 T 1: log2 eta0* +3.963 (edge=False) seeds [np.float64(3.77), np.float64(3.86), np.float64(4.2)] min loss 2.65949 L0 2.78088
+V 16 n 64 T 10: log2 eta0* +3.251 (edge=False) seeds [np.float64(3.26), np.float64(3.29), np.float64(3.22)] min loss 2.13597 L0 2.78088
+V 16 n 64 T 100: log2 eta0* +2.191 (edge=False) seeds [np.float64(2.43), np.float64(2.1), np.float64(2.15)] min loss 1.78042 L0 2.78088
+time 1s
+V 16 n 128 T 1: log2 eta0* +4.638 (edge=False) seeds [np.float64(4.74), np.float64(4.58), np.float64(4.54)] min loss 2.56916 L0 2.76468
+V 16 n 128 T 10: log2 eta0* +3.525 (edge=False) seeds [np.float64(3.26), np.float64(3.78), np.float64(3.5)] min loss 2.02484 L0 2.76468
+V 16 n 128 T 100: log2 eta0* +2.000 (edge=False) seeds [np.float64(2.19), np.float64(1.79), np.float64(2.16)] min loss 1.71518 L0 2.76468
+time 3s
+V 16 n 256 T 1: log2 eta0* +4.914 (edge=False) seeds [np.float64(4.89), np.float64(4.87), np.float64(4.99)] min loss 2.53533 L0 2.77154
+V 16 n 256 T 10: log2 eta0* +3.565 (edge=False) seeds [np.float64(3.61), np.float64(3.57), np.float64(3.53)] min loss 1.95991 L0 2.77154
+V 16 n 256 T 100: log2 eta0* +2.078 (edge=False) seeds [np.float64(2.2), np.float64(1.94), np.float64(2.12)] min loss 1.68278 L0 2.77154
+time 8s
+V 16 n 512 T 1: log2 eta0* +5.028 (edge=False) seeds [np.float64(5.14), np.float64(4.83), np.float64(5.06)] min loss 2.52936 L0 2.77627
+V 16 n 512 T 10: log2 eta0* +3.607 (edge=False) seeds [np.float64(3.55), np.float64(3.68), np.float64(3.58)] min loss 1.95608 L0 2.77627
+V 16 n 512 T 100: log2 eta0* +2.088 (edge=False) seeds [np.float64(2.16), np.float64(2.03), np.float64(1.96)] min loss 1.67610 L0 2.77627
+time 24s
+V 16 n 1024 T 1: log2 eta0* +5.044 (edge=False) seeds [np.float64(5.06), np.float64(5.01), np.float64(5.06)] min loss 2.51173 L0 2.77314
+V 16 n 1024 T 10: log2 eta0* +3.652 (edge=False) seeds [np.float64(3.63), np.float64(3.66), np.float64(3.66)] min loss 1.94004 L0 2.77314
+V 16 n 1024 T 100: log2 eta0* +2.042 (edge=False) seeds [np.float64(2.11), np.float64(2.03), np.float64(1.99)] min loss 1.67122 L0 2.77314
+time 92s
+V 4096 n 32 T 1: log2 eta0* +1.720 (edge=False) seeds [np.float64(1.57), np.float64(1.47), np.float64(2.18)] min loss 8.32782 L0 8.34540
+V 4096 n 32 T 10: log2 eta0* +1.225 (edge=False) seeds [np.float64(1.43), np.float64(1.16), np.float64(1.21)] min loss 8.27314 L0 8.34540
+V 4096 n 32 T 100: log2 eta0* +1.001 (edge=False) seeds [np.float64(1.08), np.float64(0.78), np.float64(1.07)] min loss 8.14160 L0 8.34540
+time 23s
+V 4096 n 64 T 1: log2 eta0* +2.520 (edge=False) seeds [np.float64(2.39), np.float64(1.99), np.float64(3.06)] min loss 8.31658 L0 8.32566
+V 4096 n 64 T 10: log2 eta0* +2.850 (edge=False) seeds [np.float64(2.77), np.float64(2.85), np.float64(3.0)] min loss 8.18867 L0 8.32566
+V 4096 n 64 T 100: log2 eta0* +2.125 (edge=False) seeds [np.float64(2.19), np.float64(2.18), np.float64(1.65)] min loss 7.89360 L0 8.32566
+time 33s
+V 4096 n 128 T 1: log2 eta0* +3.748 (edge=False) seeds [np.float64(3.8), np.float64(3.71), np.float64(3.72)] min loss 8.30231 L0 8.32429
+V 4096 n 128 T 10: log2 eta0* +4.050 (edge=False) seeds [np.float64(4.16), np.float64(4.08), np.float64(3.86)] min loss 8.03648 L0 8.32429
+V 4096 n 128 T 100: log2 eta0* +2.937 (edge=False) seeds [np.float64(2.82), np.float64(2.59), np.float64(3.12)] min loss 7.56016 L0 8.32429
+time 40s
+V 4096 n 256 T 1: log2 eta0* +5.370 (edge=False) seeds [np.float64(5.4), np.float64(5.22), np.float64(5.41)] min loss 8.25543 L0 8.31761
+V 4096 n 256 T 10: log2 eta0* +4.800 (edge=False) seeds [np.float64(4.86), np.float64(4.83), np.float64(4.72)] min loss 7.79137 L0 8.31761
+V 4096 n 256 T 100: log2 eta0* +3.208 (edge=False) seeds [np.float64(3.18), np.float64(3.29), np.float64(3.18)] min loss 7.17813 L0 8.31761
+time 67s
+V 4096 n 512 T 1: log2 eta0* +6.123 (edge=False) seeds [np.float64(6.21), np.float64(5.84), np.float64(6.18)] min loss 8.19936 L0 8.31711
+V 4096 n 512 T 10: log2 eta0* +5.178 (edge=False) seeds [np.float64(5.29), np.float64(5.13), np.float64(5.12)] min loss 7.61994 L0 8.31711
+V 4096 n 512 T 100: log2 eta0* +3.786 (edge=False) seeds [np.float64(3.8), np.float64(3.8), np.float64(3.75)] min loss 6.87550 L0 8.31711
+time 136s
+V 4096 n 1024 T 1: log2 eta0* +6.289 (edge=False) seeds [np.float64(6.35), np.float64(6.3), np.float64(6.23)] min loss 8.16527 L0 8.31957
+V 4096 n 1024 T 10: log2 eta0* +5.420 (edge=False) seeds [np.float64(5.49), np.float64(5.38), np.float64(5.42)] min loss 7.52335 L0 8.31957
+V 4096 n 1024 T 100: log2 eta0* +4.179 (edge=False) seeds [np.float64(4.23), np.float64(4.14), np.float64(4.09)] min loss 6.67705 L0 8.31957
+time 342s

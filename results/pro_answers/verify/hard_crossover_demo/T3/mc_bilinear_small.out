@@ -1,0 +1,6 @@
+isotropic m=8 n=8: MC 1.3601 ± 0.0036  4-term law 1.3603
+isotropic m=4 n=4: MC 1.1480 ± 0.0040  4-term law 1.1476
+isotropic m=16 n=16: MC 1.8432 ± 0.0037  4-term law 1.8400
+shared .3 m=8 n=8: MC 1.6295 ± 0.0082  4-term law 1.6363
+shared .3 m=4 n=4: MC 1.2507 ± 0.0074  4-term law 1.2597
+shared .3 m=16 n=16: MC 2.4918 ± 0.0109  4-term law 2.4932

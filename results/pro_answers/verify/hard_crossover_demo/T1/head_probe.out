@@ -1,0 +1,6 @@
+B=1 seed=0: d=1: 1'S1/P=2.782 1'S1S2 1/P=7.859 P_eff(d=1)=362 | softmax rows: d'Sd/(P m^2)=4.541 d'S1S2d/(P m^2)=11.223 P_eff_est=417 P_eff_direct=412 | theory denominators: 1'S1/P + (1/3)(1 + P/n)=4.448
+B=1 seed=1: d=1: 1'S1/P=2.882 1'S1S2 1/P=9.745 P_eff(d=1)=303 | softmax rows: d'Sd/(P m^2)=4.624 d'S1S2d/(P m^2)=13.012 P_eff_est=367 P_eff_direct=358 | theory denominators: 1'S1/P + (1/3)(1 + P/n)=4.549
+B=1 seed=2: d=1: 1'S1/P=2.272 1'S1S2 1/P=5.766 P_eff(d=1)=404 | softmax rows: d'Sd/(P m^2)=4.006 d'S1S2d/(P m^2)=8.980 P_eff_est=460 P_eff_direct=474 | theory denominators: 1'S1/P + (1/3)(1 + P/n)=3.939
+B=4 seed=0: d=1: 1'S1/P=4.021 1'S1S2 1/P=22.097 P_eff(d=1)=745 | softmax rows: d'Sd/(P m^2)=9.825 d'S1S2d/(P m^2)=35.247 P_eff_est=1150 P_eff_direct=1298 | theory denominators: 1'S1/P + (1/3)(1 + P/n)=9.688
+B=4 seed=1: d=1: 1'S1/P=2.783 1'S1S2 1/P=6.653 P_eff(d=1)=1713 | softmax rows: d'Sd/(P m^2)=8.536 d'S1S2d/(P m^2)=19.224 P_eff_est=1831 P_eff_direct=1908 | theory denominators: 1'S1/P + (1/3)(1 + P/n)=8.450
+B=4 seed=2: d=1: 1'S1/P=2.679 1'S1S2 1/P=8.044 P_eff(d=1)=1364 | softmax rows: d'Sd/(P m^2)=8.450 d'S1S2d/(P m^2)=20.914 P_eff_est=1672 P_eff_direct=1856 | theory denominators: 1'S1/P + (1/3)(1 + P/n)=8.346

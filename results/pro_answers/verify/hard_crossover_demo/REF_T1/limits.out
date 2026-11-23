@@ -1,0 +1,2 @@
+<stdin>:11: RuntimeWarning: invalid value encountered in sqrt
+sigma2=0 limits at P=262144: global coherent Sigma c^3/Sigma c^2 -> 32.76877964356595 | per-token equal energy (exact) 34.570250900000026 | per-token declared bigram energies (exact) nan | roe b2/b3 35.76309624955012

@@ -1,0 +1,88 @@
+== zipf 1.2  B=1 S=128
+  collision, independent cotangents (exact)                                              P_eff       18.5  h       28.1  secant -0.022  2048/256 0.956
+  collision, independent cotangents (roe: 1/(1/P + pi2))                                 P_eff       16.0  h       24.2  secant -0.019  2048/256 0.961
+  collision, declared targets, Gaussian rows [w2] (exact)                                P_eff       13.5  h       20.2  secant -0.016  2048/256 0.968
+  collision, declared targets, Gaussian rows (roe)                                       P_eff       10.7  h       15.8  secant -0.013  2048/256 0.974
+  collision, declared targets, w1-modulated rows [w1, w3; Q, K declared] (exact)         P_eff       17.9  h       27.1  secant -0.021  2048/256 0.957
+  collision, fully shared cotangent (limit)                                              P_eff        6.3  h        8.8  secant -0.007  2048/256 0.985
+  wv block 0, uniform targets (roe)                                                      P_eff        9.3  h       13.6  secant -0.011  2048/256 0.978
+  wv block 0, declared targets (roe)                                                     P_eff        7.6  h       11.0  secant -0.009  2048/256 0.982
+  wv block 3, uniform targets (roe)                                                      P_eff        9.9  h       14.5  secant -0.012  2048/256 0.976
+  wv block 3, declared targets (roe)                                                     P_eff        8.3  h       12.0  secant -0.010  2048/256 0.980
+  wo, uniform targets (exact)                                                            P_eff        4.4  h        5.8  secant -0.005  2048/256 0.990
+  wo, declared targets (exact)                                                           P_eff        2.6  h        3.0  secant -0.002  2048/256 0.995
+  head, collision Gram, uniform softmax: uniform rows                                    P_eff        6.3  h        8.8  secant -0.007  2048/256 0.985
+  head, collision Gram, uniform softmax: target-weighted rows                            P_eff       12.0  h       17.8  secant -0.014  2048/256 0.971
+  head, collision Gram, uniform softmax: absent rows                                     P_eff        6.3  h        8.8  secant -0.007  2048/256 0.985
+  head, as constructed (final stream, logit variance 1/3, fan 256): uniform rows         P_eff        8.0  h       11.5  secant -0.009  2048/256 0.981
+  head, as constructed: target-weighted rows                                             P_eff       12.0  h       17.8  secant -0.014  2048/256 0.971
+  head, as constructed: absent rows                                                      P_eff        7.9  h       11.5  secant -0.009  2048/256 0.981
+  head: fraction of rows absent: 0.9986556891517098
+  embedding (no crossover): {'rows_moved': 0.001345204401968014, 'coverage': 0.5759441817996163, 'multiplicity': 7.977249443713531, 'alignment': np.float64(0.6449265784188096)}
+  constants: {'pi2': 0.05493897199774434, 'pi3': 0.008832549441020974, 'pi4': 0.001645308893324455, 'P': 128, 'shares': {'mu2': 0.05491909286288429, 'tau2': 0.0, 'sig2': 0.9450610280022557}, 'final_stream': {'alpha': 0.9406963092851887, 'rho': 0.025387679243597507, 'chi': 0.03391601147121378}}
+== zipf 1.2  B=1 S=1024
+  collision, independent cotangents (exact)                                              P_eff       21.0  h       32.0  secant -0.025  2048/256 0.950
+  collision, independent cotangents (roe: 1/(1/P + pi2))                                 P_eff       17.9  h       27.1  secant -0.021  2048/256 0.957
+  collision, declared targets, Gaussian rows [w2] (exact)                                P_eff        9.5  h       13.9  secant -0.011  2048/256 0.977
+  collision, declared targets, Gaussian rows (roe)                                       P_eff        7.3  h       10.5  secant -0.008  2048/256 0.983
+  collision, declared targets, w1-modulated rows [w1, w3; Q, K declared] (exact)         P_eff       13.1  h       19.6  secant -0.015  2048/256 0.968
+  collision, fully shared cotangent (limit)                                              P_eff        6.2  h        8.8  secant -0.007  2048/256 0.985
+  wv block 0, uniform targets (roe)                                                      P_eff        7.2  h       10.3  secant -0.008  2048/256 0.983
+  wv block 0, declared targets (roe)                                                     P_eff        6.4  h        9.1  secant -0.007  2048/256 0.985
+  wv block 3, uniform targets (roe)                                                      P_eff        7.8  h       11.2  secant -0.009  2048/256 0.981
+  wv block 3, declared targets (roe)                                                     P_eff        7.0  h        9.9  secant -0.008  2048/256 0.984
+  wo, uniform targets (exact)                                                            P_eff        2.1  h        2.2  secant -0.002  2048/256 0.996
+  wo, declared targets (exact)                                                           P_eff        1.3  h        1.0  secant -0.001  2048/256 0.998
+  head, collision Gram, uniform softmax: uniform rows                                    P_eff        6.3  h        8.8  secant -0.007  2048/256 0.985
+  head, collision Gram, uniform softmax: target-weighted rows                            P_eff       10.0  h       14.8  secant -0.012  2048/256 0.976
+  head, collision Gram, uniform softmax: absent rows                                     P_eff        6.2  h        8.8  secant -0.007  2048/256 0.985
+  head, as constructed (final stream, logit variance 1/3, fan 256): uniform rows         P_eff        7.7  h       11.1  secant -0.009  2048/256 0.982
+  head, as constructed: target-weighted rows                                             P_eff       10.0  h       14.8  secant -0.012  2048/256 0.976
+  head, as constructed: absent rows                                                      P_eff        7.6  h       11.0  secant -0.009  2048/256 0.982
+  head: fraction of rows absent: 0.993030673649906
+  embedding (no crossover): {'rows_moved': 0.006969957489847275, 'coverage': 0.7333714423029862, 'multiplicity': 57.20256835369246, 'alignment': np.float64(0.44929589762681166)}
+  constants: {'pi2': 0.05493897199774434, 'pi3': 0.008832549441020974, 'pi4': 0.001645308893324455, 'P': 1024, 'shares': {'mu2': 0.05491909286288429, 'tau2': 0.0, 'sig2': 0.9450610280022557}, 'final_stream': {'alpha': 0.9668405783029539, 'rho': 0.02636936315035486, 'chi': 0.006790058546691185}}
+== zipf 1.2  B=4 S=1024
+  collision, independent cotangents (exact)                                              P_eff       21.3  h       32.5  secant -0.025  2048/256 0.949
+  collision, independent cotangents (roe: 1/(1/P + pi2))                                 P_eff       18.1  h       27.5  secant -0.021  2048/256 0.957
+  collision, declared targets, Gaussian rows [w2] (exact)                                P_eff        8.2  h       11.9  secant -0.010  2048/256 0.980
+  collision, declared targets, Gaussian rows (roe)                                       P_eff        6.5  h        9.3  secant -0.007  2048/256 0.985
+  collision, declared targets, w1-modulated rows [w1, w3; Q, K declared] (exact)         P_eff       10.9  h       16.1  secant -0.013  2048/256 0.974
+  collision, fully shared cotangent (limit)                                              P_eff        6.2  h        8.8  secant -0.007  2048/256 0.985
+  wv block 0, uniform targets (roe)                                                      P_eff        7.2  h       10.4  secant -0.008  2048/256 0.983
+  wv block 0, declared targets (roe)                                                     P_eff        6.3  h        8.9  secant -0.007  2048/256 0.985
+  wv block 3, uniform targets (roe)                                                      P_eff        7.9  h       11.4  secant -0.009  2048/256 0.981
+  wv block 3, declared targets (roe)                                                     P_eff        6.8  h        9.7  secant -0.008  2048/256 0.984
+  wo, uniform targets (exact)                                                            P_eff        2.2  h        2.5  secant -0.002  2048/256 0.996
+  wo, declared targets (exact)                                                           P_eff        1.3  h        1.0  secant -0.001  2048/256 0.998
+  head, collision Gram, uniform softmax: uniform rows                                    P_eff        6.3  h        8.9  secant -0.007  2048/256 0.985
+  head, collision Gram, uniform softmax: target-weighted rows                            P_eff        8.8  h       12.8  secant -0.010  2048/256 0.979
+  head, collision Gram, uniform softmax: absent rows                                     P_eff        6.2  h        8.8  secant -0.007  2048/256 0.985
+  head, as constructed (final stream, logit variance 1/3, fan 256): uniform rows         P_eff        7.7  h       11.1  secant -0.009  2048/256 0.982
+  head, as constructed: target-weighted rows                                             P_eff        8.8  h       12.8  secant -0.010  2048/256 0.979
+  head, as constructed: absent rows                                                      P_eff        7.6  h       11.0  secant -0.009  2048/256 0.982
+  head: fraction of rows absent: 0.9797715059739375
+  embedding (no crossover): {'rows_moved': 0.020228994666567128, 'coverage': 0.8119151455060498, 'multiplicity': 225.97509033076307, 'alignment': np.float64(0.34098174119789026)}
+  constants: {'pi2': 0.05493897199774434, 'pi3': 0.008832549441020974, 'pi4': 0.001645308893324455, 'P': 4096, 'shares': {'mu2': 0.05491909286288429, 'tau2': 0.0, 'sig2': 0.9450610280022557}, 'final_stream': {'alpha': 0.9668405783029539, 'rho': 0.02636936315035486, 'chi': 0.006790058546691185}}
+== zipf 1.2  B=256 S=1024
+  collision, independent cotangents (exact)                                              P_eff       21.4  h       32.6  secant -0.025  2048/256 0.949
+  collision, independent cotangents (roe: 1/(1/P + pi2))                                 P_eff       18.2  h       27.6  secant -0.021  2048/256 0.956
+  collision, declared targets, Gaussian rows [w2] (exact)                                P_eff        7.6  h       11.0  secant -0.009  2048/256 0.982
+  collision, declared targets, Gaussian rows (roe)                                       P_eff        6.2  h        8.8  secant -0.007  2048/256 0.985
+  collision, declared targets, w1-modulated rows [w1, w3; Q, K declared] (exact)         P_eff        9.6  h       14.1  secant -0.011  2048/256 0.977
+  collision, fully shared cotangent (limit)                                              P_eff        6.2  h        8.8  secant -0.007  2048/256 0.985
+  wv block 0, uniform targets (roe)                                                      P_eff        7.3  h       10.4  secant -0.008  2048/256 0.983
+  wv block 0, declared targets (roe)                                                     P_eff        6.2  h        8.8  secant -0.007  2048/256 0.985
+  wv block 3, uniform targets (roe)                                                      P_eff        8.0  h       11.5  secant -0.009  2048/256 0.981
+  wv block 3, declared targets (roe)                                                     P_eff        6.7  h        9.6  secant -0.008  2048/256 0.984
+  wo, uniform targets (exact)                                                            P_eff        2.3  h        2.5  secant -0.002  2048/256 0.996
+  wo, declared targets (exact)                                                           P_eff        1.3  h        1.0  secant -0.001  2048/256 0.998
+  head, collision Gram, uniform softmax: uniform rows                                    P_eff        7.0  h       10.0  secant -0.008  2048/256 0.983
+  head, collision Gram, uniform softmax: target-weighted rows                            P_eff        6.8  h        9.7  secant -0.008  2048/256 0.984
+  head, collision Gram, uniform softmax: absent rows                                     P_eff        6.2  h        8.8  secant -0.007  2048/256 0.985
+  head, as constructed (final stream, logit variance 1/3, fan 256): uniform rows         P_eff        8.1  h       11.7  secant -0.009  2048/256 0.981
+  head, as constructed: target-weighted rows                                             P_eff        6.8  h        9.7  secant -0.008  2048/256 0.984
+  head, as constructed: absent rows                                                      P_eff        7.6  h       10.9  secant -0.009  2048/256 0.982
+  head: fraction of rows absent: 0.6453289661556363
+  embedding (no crossover): {'rows_moved': 0.35467126615748423, 'coverage': 0.9612443663824078, 'multiplicity': 14402.866936404695, 'alignment': np.float64(0.1189856252718337)}
+  constants: {'pi2': 0.05493897199774434, 'pi3': 0.008832549441020974, 'pi4': 0.001645308893324455, 'P': 262144, 'shares': {'mu2': 0.05491909286288429, 'tau2': 0.0, 'sig2': 0.9450610280022557}, 'final_stream': {'alpha': 0.9668405783029539, 'rho': 0.02636936315035486, 'chi': 0.006790058546691185}}

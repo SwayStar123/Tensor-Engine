@@ -1,0 +1,4 @@
+uniform, trace = ratio (equal c)   P_eff    42205.2  h    66294.8  slope onset     333071  transfer 2048/256 0.358  secant -0.494/doubling
+Zipf(1), trace form                P_eff       79.0  h      123.1  slope onset        619  transfer 2048/256 0.846  secant -0.080/doubling
+  Zipf(1) E-ratio part 0.01151 +- 0.00043 vs sum p^2 0.01265
+Zipf(1), expectation of the ratio  P_eff       86.9  h      135.5  slope onset        681  transfer 2048/256 0.835  secant -0.087/doubling

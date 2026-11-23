@@ -1,0 +1,34 @@
+## llama dense, 128 tokens, widths [32, 64, 128, 256, 512, 1024]
+normed input: 20 matrices, P_eff 16 to 35, h 24 to 54
+  log(measured / law): -0.067 to +0.108 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.180 to -0.090, law -0.180 to -0.088, largest |measured - law| 0.010 (paired se up to 0.005, 8 seeds)
+  widths [512, 1024]: measured -0.044 to +0.125, law -0.043 to +0.123, largest |measured - law| 0.008 (paired se up to 0.008, 3 seeds)
+wo (delta-rule or attention output): 4 matrices, P_eff 8 to 12, h 11 to 18
+  log(measured / law): -0.082 to +0.137 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.137 to -0.052, law -0.123 to -0.027, largest |measured - law| 0.029 (paired se up to 0.007, 8 seeds)
+  widths [512, 1024]: measured -0.022 to +0.051, law -0.026 to +0.063, largest |measured - law| 0.013 (paired se up to 0.022, 3 seeds)
+w2 (SwiGLU product): 4 matrices, P_eff 26 to 40, h 39 to 63
+  log(measured / law): -0.308 to -0.074 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.149 to -0.114, law -0.153 to -0.102, largest |measured - law| 0.012 (paired se up to 0.010, 8 seeds)
+  widths [512, 1024]: measured +0.026 to +0.093, law +0.051 to +0.138, largest |measured - law| 0.045 (paired se up to 0.092, 3 seeds)
+head: 1 matrices, P_eff 10 to 10, h 15 to 15
+  log(measured / law): -0.027 to +0.064 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.038 to -0.038, law -0.031 to -0.031, largest |measured - law| 0.006 (paired se up to 0.002, 8 seeds)
+  widths [512, 1024]: measured +0.065 to +0.065, law +0.059 to +0.059, largest |measured - law| 0.005 (paired se up to 0.010, 3 seeds)
+## llama dense, 128 tokens, widths [32, 64, 128, 256, 512, 1024]
+normed input: 20 matrices, P_eff 41 to 93, h 63 to 145
+  log(measured / law): -0.042 to +0.054 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.285 to -0.195, law -0.284 to -0.192, largest |measured - law| 0.005 (paired se up to 0.003, 8 seeds)
+  widths [512, 1024]: measured -0.086 to -0.045, law -0.085 to -0.043, largest |measured - law| 0.004 (paired se up to 0.003, 3 seeds)
+wo (delta-rule or attention output): 4 matrices, P_eff 13 to 24, h 20 to 37
+  log(measured / law): -0.039 to +0.108 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.190 to -0.150, law -0.175 to -0.131, largest |measured - law| 0.022 (paired se up to 0.006, 8 seeds)
+  widths [512, 1024]: measured -0.072 to +0.014, law -0.066 to +0.021, largest |measured - law| 0.010 (paired se up to 0.008, 3 seeds)
+w2 (SwiGLU product): 4 matrices, P_eff 96 to 104, h 149 to 162
+  log(measured / law): -0.165 to -0.031 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.206 to -0.195, law -0.234 to -0.208, largest |measured - law| 0.030 (paired se up to 0.004, 8 seeds)
+  widths [512, 1024]: measured -0.039 to -0.015, law -0.040 to -0.011, largest |measured - law| 0.009 (paired se up to 0.010, 3 seeds)
+head: 1 matrices, P_eff 28 to 28, h 44 to 44
+  log(measured / law): -0.019 to +0.036 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.157 to -0.157, law -0.156 to -0.156, largest |measured - law| 0.001 (paired se up to 0.002, 8 seeds)
+  widths [512, 1024]: measured +0.030 to +0.030, law +0.024 to +0.024, largest |measured - law| 0.006 (paired se up to 0.019, 3 seeds)

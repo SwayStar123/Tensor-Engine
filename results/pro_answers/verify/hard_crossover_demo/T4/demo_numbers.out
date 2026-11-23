@@ -1,0 +1,36 @@
+== step 1, own action, real law, B=256 x S=1024 (P300 law; counts from T1 + referee) ==
+gaussian-row reference (exact, real windows)   P_eff   40.2 h   62.1  F-drift +0.045 (2F +0.090) doublings 0.074 0.040 0.021  step(2048)/step(256) 0.911  within tau; 2F OUTSIDE
+w1/w3 low                                      P_eff   46.5 h   72.0  F-drift +0.051 (2F +0.103) doublings 0.084 0.046 0.024  step(2048)/step(256) 0.899  within tau; 2F OUTSIDE
+w1/w3 high                                     P_eff   47.9 h   74.2  F-drift +0.053 (2F +0.105) doublings 0.086 0.047 0.025  step(2048)/step(256) 0.896  within tau; 2F OUTSIDE
+w2 low (direct sign MC)                        P_eff   54.0 h   83.8  F-drift +0.058 (2F +0.117) doublings 0.095 0.053 0.028  step(2048)/step(256) 0.886  within tau; 2F OUTSIDE
+w2 high                                        P_eff   57.7 h   89.6  F-drift +0.062 (2F +0.124) doublings 0.100 0.056 0.030  step(2048)/step(256) 0.879  within tau; 2F OUTSIDE
+head uniform rows (real windows)               P_eff   46.6 h   72.2  F-drift +0.051 (2F +0.103) doublings 0.084 0.046 0.024  step(2048)/step(256) 0.899  within tau; 2F OUTSIDE
+head target-weighted rows                      P_eff   74.3 h  115.7  F-drift +0.076 (2F +0.153) doublings 0.122 0.070 0.038  step(2048)/step(256) 0.853  within tau; 2F OUTSIDE
+wv low (roe)                                   P_eff   33.0 h   50.8  F-drift +0.038 (2F +0.075) doublings 0.062 0.033 0.017  step(2048)/step(256) 0.925  within tau; 2F within
+wv high (exact est.)                           P_eff   41.0 h   63.4  F-drift +0.046 (2F +0.092) doublings 0.075 0.041 0.021  step(2048)/step(256) 0.909  within tau; 2F OUTSIDE
+wo upper                                       P_eff   15.6 h   23.5  F-drift +0.018 (2F +0.037) doublings 0.031 0.016 0.008  step(2048)/step(256) 0.963  within tau; 2F within
+collision only, independent cotangents         P_eff  134.9 h  210.9  F-drift +0.121 (2F +0.242) doublings 0.185 0.114 0.064  step(2048)/step(256) 0.778  OUTSIDE tau; 2F OUTSIDE
+uniform ids (diagnosis law)                    P_eff 42206.0 h 66296.0  F-drift +0.494 (2F +0.987) doublings 0.497 0.494 0.489  step(2048)/step(256) 0.358  OUTSIDE tau; 2F OUTSIDE
+h at which the 256->2048 secant equals tau under F: 128.2 (P_eff 82.2);  under Q (=2F): 56.6 (P_eff 36.7)
+
+== past step 1: accumulated fresh action (T2 L4), token-level kernel numbers of the real corpus ==
+P_x = 1/pi_2 = 129.3; P_G = b2/b3 = 35.76 (centred 35.16; replica 35.72); c2/c^2 = 1.00867
+  replica rho^2 at P=262144: T_mix = 0.0068 steps; step-1 roe fan h(1) = 56.2
+  multinomial rho^2: T_mix = 0.0042 steps; step-1 roe fan h(1) = 55.8
+  noise-only limit h = 129.5; signal limits h_inf in [34.8, 55.2] (centred [34.2, 54.2])
+  accumulated fan h=34.8                       P_eff        h   34.8  F-drift +0.027 (2F +0.053) doublings 0.044 0.023 0.012  step(2048)/step(256) 0.946  within tau; 2F within
+  accumulated fan h=55.2                       P_eff        h   55.2  F-drift +0.041 (2F +0.081) doublings 0.067 0.036 0.019  step(2048)/step(256) 0.919  within tau; 2F within
+  accumulated fan h=129.5                      P_eff        h  129.5  F-drift +0.084 (2F +0.167) doublings 0.133 0.077 0.042  step(2048)/step(256) 0.840  OUTSIDE tau; 2F OUTSIDE
+
+== logits read, one stream writer (m = n), T3 count law; Frobenius (uniform softmax) vs curvature metric ==
+V_eff^H at pi = unigram: (1-pi2)/(pi2-pi3) = 132.4
+  P^J   40.2 Frobenius V=50304      slopes/doubling -0.571 -0.533 -0.507 mean -0.537 2048/256 0.328  n1 63 n2 50344
+  P^J   40.2 curvature V^H=132      slopes/doubling -0.196 -0.108 -0.057 mean -0.120 2048/256 0.778  n1 48 n2 173
+  P^J   47.0 Frobenius V=50304      slopes/doubling -0.581 -0.539 -0.510 mean -0.543 2048/256 0.323  n1 74 n2 50351
+  P^J   47.0 curvature V^H=132      slopes/doubling -0.206 -0.113 -0.059 mean -0.126 2048/256 0.769  n1 54 n2 179
+  P^J   56.0 Frobenius V=50304      slopes/doubling -0.594 -0.547 -0.515 mean -0.552 2048/256 0.317  n1 88 n2 50360
+  P^J   56.0 curvature V^H=132      slopes/doubling -0.217 -0.119 -0.063 mean -0.133 2048/256 0.758  n1 62 n2 188
+  P^J   74.3 Frobenius V=50304      slopes/doubling -0.618 -0.563 -0.523 mean -0.568 2048/256 0.307  n1 117 n2 50378
+  P^J   74.3 curvature V^H=132      slopes/doubling -0.240 -0.132 -0.069 mean -0.147 2048/256 0.737  n1 75 n2 207
+  P^J  134.9 Frobenius V=50304      slopes/doubling -0.681 -0.607 -0.550 mean -0.613 2048/256 0.280  n1 211 n2 50439
+  P^J  134.9 curvature V^H=132      slopes/doubling -0.300 -0.169 -0.089 mean -0.186 2048/256 0.680  n1 105 n2 267

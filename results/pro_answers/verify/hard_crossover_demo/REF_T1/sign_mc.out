@@ -1,0 +1,8 @@
+SUMMARY zipf1_white n=256 P=4096: direct P_eff 80.26 [77.09,83.70] (1SE)  estimand 82.70
+SUMMARY zipf1_white n=1024 P=4096: direct P_eff 81.97 [80.45,83.56] (1SE)  estimand 82.11
+SUMMARY zipf1_glob n=256 P=4096: direct P_eff 25.48 [23.94,27.24] (1SE)  estimand 26.96
+SUMMARY zipf1_glob n=1024 P=4096: direct P_eff 25.83 [25.26,26.43] (1SE)  estimand 26.32
+SUMMARY real_shares n=256 P=4096: direct P_eff 45.32 [44.19,46.51] (1SE)  estimand 46.27
+SUMMARY real_shares n=1024 P=4096: direct P_eff 46.99 [46.33,47.68] (1SE)  estimand 46.57
+SUMMARY real_proj n=256 P=4096: direct P_eff 63.72 [61.06,66.62] (1SE)  estimand 63.22
+SUMMARY real_proj n=1024 P=4096: direct P_eff 66.68 [62.93,70.89] (1SE)  estimand 66.68

@@ -1,0 +1,24 @@
+V=16 zipf=True
+n    32: batch gain 0.09952 = eta|G|1 0.09952 | pop gain 0.02704 | RMS 0.0482 coh RMS 0.0445 | curv(init pi) 2.2082e-03 coh 1.8833e-03 | curv(unigram) 2.6071e-03 coh 2.3105e-03
+n    64: batch gain 0.09692 = eta|G|1 0.09692 | pop gain 0.02368 | RMS 0.0351 coh RMS 0.0335 | curv(init pi) 1.1961e-03 coh 1.0944e-03 | curv(unigram) 1.4199e-03 coh 1.3071e-03
+n   128: batch gain 0.09897 = eta|G|1 0.09897 | pop gain 0.02452 | RMS 0.0292 coh RMS 0.0288 | curv(init pi) 8.3724e-04 coh 8.1638e-04 | curv(unigram) 1.0908e-03 coh 1.0784e-03
+n   256: batch gain 0.09861 = eta|G|1 0.09861 | pop gain 0.02494 | RMS 0.0265 coh RMS 0.0263 | curv(init pi) 6.9724e-04 coh 6.9124e-04 | curv(unigram) 9.9577e-04 coh 9.8412e-04
+n   512: batch gain 0.09841 = eta|G|1 0.09841 | pop gain 0.02394 | RMS 0.0251 coh RMS 0.0251 | curv(init pi) 6.2784e-04 coh 6.2419e-04 | curv(unigram) 9.0120e-04 coh 8.9893e-04
+n  1024: batch gain 0.09882 = eta|G|1 0.09882 | pop gain 0.02421 | RMS 0.0246 coh RMS 0.0246 | curv(init pi) 6.0751e-04 coh 6.0577e-04 | curv(unigram) 8.6362e-04 coh 8.6133e-04
+slope per doubling batch gain        : -0.038 +0.030 -0.005 -0.003 +0.006
+slope per doubling eta|G|1           : -0.038 +0.030 -0.005 -0.003 +0.006
+slope per doubling pop gain          : -0.191 +0.050 +0.025 -0.059 +0.016
+slope per doubling RMS               : -0.458 -0.264 -0.143 -0.073 -0.029
+slope per doubling coh RMS           : -0.411 -0.217 -0.131 -0.071 -0.026
+slope per doubling curv init         : -0.885 -0.515 -0.264 -0.151 -0.047
+slope per doubling coh curv init     : -0.783 -0.423 -0.240 -0.147 -0.043
+slope per doubling curv unigram      : -0.877 -0.380 -0.132 -0.144 -0.061
+slope per doubling coh curv unigram  : -0.822 -0.277 -0.132 -0.131 -0.062
+1-step greedy opt eta0* = popgain/curv(init): eta0* 12.2 19.8 29.3 35.8 38.1 39.9 | drift oct/doubling +0.69 +0.56 +0.29 +0.09 +0.06
+coherent-only opt (gain/coh curv init): eta0* 14.4 21.6 30 36.1 38.4 40 | drift oct/doubling +0.59 +0.47 +0.26 +0.09 +0.06
+opt under unigram H: eta0* 10.4 16.7 22.5 25 26.6 28 | drift oct/doubling +0.69 +0.43 +0.16 +0.09 +0.08
+coherent-only, unigram H: eta0* 11.7 18.1 22.7 25.3 26.6 28.1 | drift oct/doubling +0.63 +0.33 +0.16 +0.07 +0.08
+
+real	0m0.503s
+user	0m0.352s
+sys	0m0.057s

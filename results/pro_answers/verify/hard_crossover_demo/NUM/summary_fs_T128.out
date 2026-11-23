@@ -1,0 +1,60 @@
+
+## llama dense, 128 tokens, widths [32, 64, 128, 256, 512]
+normed input: 20 matrices, P_eff 16 to 37, h 23 to 56
+  log(measured / law): -0.067 to +0.108 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.180 to -0.090, law -0.180 to -0.088, largest |measured - law| 0.010 (paired se up to 0.005, 8 seeds)
+  widths [32, 64]: measured -0.267 to -0.091, law -0.282 to -0.089, largest |measured - law| 0.032 (paired se up to 0.030, 8 seeds)
+  widths [64, 128]: measured -0.316 to -0.158, law -0.310 to -0.160, largest |measured - law| 0.024 (paired se up to 0.022, 8 seeds)
+  widths [128, 256]: measured -0.080 to +0.085, law -0.072 to +0.091, largest |measured - law| 0.017 (paired se up to 0.011, 8 seeds)
+  widths [256, 512]: measured -0.143 to -0.001, law -0.143 to +0.002, largest |measured - law| 0.012 (paired se up to 0.009, 8 seeds)
+wo (delta-rule or attention output): 4 matrices, P_eff 7 to 11, h 10 to 17
+  log(measured / law): -0.082 to +0.137 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.137 to -0.052, law -0.123 to -0.027, largest |measured - law| 0.029 (paired se up to 0.007, 8 seeds)
+  widths [32, 64]: measured -0.201 to +0.142, law -0.215 to +0.205, largest |measured - law| 0.080 (paired se up to 0.040, 8 seeds)
+  widths [64, 128]: measured -0.260 to -0.220, law -0.261 to -0.187, largest |measured - law| 0.038 (paired se up to 0.038, 8 seeds)
+  widths [128, 256]: measured -0.097 to +0.020, law -0.076 to +0.025, largest |measured - law| 0.041 (paired se up to 0.019, 8 seeds)
+  widths [256, 512]: measured -0.128 to -0.031, law -0.104 to -0.014, largest |measured - law| 0.032 (paired se up to 0.014, 8 seeds)
+w2 (SwiGLU product): 4 matrices, P_eff 27 to 40, h 41 to 62
+  log(measured / law): -0.308 to -0.074 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.149 to -0.114, law -0.153 to -0.102, largest |measured - law| 0.012 (paired se up to 0.010, 8 seeds)
+  widths [32, 64]: measured -0.253 to -0.167, law -0.243 to -0.128, largest |measured - law| 0.050 (paired se up to 0.059, 8 seeds)
+  widths [64, 128]: measured -0.291 to -0.202, law -0.378 to -0.208, largest |measured - law| 0.098 (paired se up to 0.037, 8 seeds)
+  widths [128, 256]: measured -0.044 to +0.016, law -0.050 to +0.075, largest |measured - law| 0.064 (paired se up to 0.040, 8 seeds)
+  widths [256, 512]: measured -0.102 to -0.028, law -0.130 to -0.027, largest |measured - law| 0.028 (paired se up to 0.028, 8 seeds)
+head: 1 matrices, P_eff 10 to 10, h 14 to 14
+  log(measured / law): -0.027 to +0.064 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.038 to -0.038, law -0.031 to -0.031, largest |measured - law| 0.006 (paired se up to 0.002, 8 seeds)
+  widths [32, 64]: measured +0.080 to +0.080, law +0.089 to +0.089, largest |measured - law| 0.009 (paired se up to 0.020, 8 seeds)
+  widths [64, 128]: measured -0.226 to -0.226, law -0.220 to -0.220, largest |measured - law| 0.005 (paired se up to 0.015, 8 seeds)
+  widths [128, 256]: measured +0.065 to +0.065, law +0.070 to +0.070, largest |measured - law| 0.005 (paired se up to 0.012, 8 seeds)
+  widths [256, 512]: measured -0.070 to -0.070, law -0.064 to -0.064, largest |measured - law| 0.006 (paired se up to 0.009, 8 seeds)
+
+## llama dense, 128 tokens, widths [32, 64, 128, 256, 512]
+normed input: 20 matrices, P_eff 41 to 95, h 63 to 149
+  log(measured / law): -0.042 to +0.054 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.285 to -0.195, law -0.284 to -0.192, largest |measured - law| 0.005 (paired se up to 0.003, 8 seeds)
+  widths [32, 64]: measured -0.416 to -0.271, law -0.407 to -0.266, largest |measured - law| 0.020 (paired se up to 0.016, 8 seeds)
+  widths [64, 128]: measured -0.348 to -0.235, law -0.334 to -0.225, largest |measured - law| 0.023 (paired se up to 0.008, 8 seeds)
+  widths [128, 256]: measured -0.236 to -0.152, law -0.241 to -0.149, largest |measured - law| 0.009 (paired se up to 0.006, 8 seeds)
+  widths [256, 512]: measured -0.180 to -0.123, law -0.179 to -0.129, largest |measured - law| 0.006 (paired se up to 0.004, 8 seeds)
+wo (delta-rule or attention output): 4 matrices, P_eff 13 to 25, h 20 to 38
+  log(measured / law): -0.039 to +0.108 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.190 to -0.150, law -0.175 to -0.131, largest |measured - law| 0.022 (paired se up to 0.006, 8 seeds)
+  widths [32, 64]: measured -0.252 to -0.044, law -0.205 to -0.011, largest |measured - law| 0.047 (paired se up to 0.025, 8 seeds)
+  widths [64, 128]: measured -0.321 to -0.191, law -0.294 to -0.185, largest |measured - law| 0.027 (paired se up to 0.021, 8 seeds)
+  widths [128, 256]: measured -0.161 to -0.135, law -0.148 to -0.119, largest |measured - law| 0.024 (paired se up to 0.012, 8 seeds)
+  widths [256, 512]: measured -0.160 to -0.092, law -0.155 to -0.083, largest |measured - law| 0.020 (paired se up to 0.007, 8 seeds)
+w2 (SwiGLU product): 4 matrices, P_eff 100 to 107, h 157 to 167
+  log(measured / law): -0.165 to -0.031 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.206 to -0.195, law -0.234 to -0.208, largest |measured - law| 0.030 (paired se up to 0.004, 8 seeds)
+  widths [32, 64]: measured -0.349 to -0.332, law -0.408 to -0.352, largest |measured - law| 0.059 (paired se up to 0.022, 8 seeds)
+  widths [64, 128]: measured -0.254 to -0.196, law -0.291 to -0.205, largest |measured - law| 0.036 (paired se up to 0.018, 8 seeds)
+  widths [128, 256]: measured -0.155 to -0.131, law -0.176 to -0.150, largest |measured - law| 0.023 (paired se up to 0.008, 8 seeds)
+  widths [256, 512]: measured -0.099 to -0.083, law -0.113 to -0.090, largest |measured - law| 0.020 (paired se up to 0.005, 8 seeds)
+head: 1 matrices, P_eff 30 to 30, h 46 to 46
+  log(measured / law): -0.019 to +0.036 over every matrix, width and seed
+  widths [32, 128, 512]: measured -0.157 to -0.157, law -0.156 to -0.156, largest |measured - law| 0.001 (paired se up to 0.002, 8 seeds)
+  widths [32, 64]: measured -0.157 to -0.157, law -0.161 to -0.161, largest |measured - law| 0.004 (paired se up to 0.009, 8 seeds)
+  widths [64, 128]: measured -0.227 to -0.227, law -0.223 to -0.223, largest |measured - law| 0.004 (paired se up to 0.009, 8 seeds)
+  widths [128, 256]: measured -0.105 to -0.105, law -0.086 to -0.086, largest |measured - law| 0.019 (paired se up to 0.007, 8 seeds)
+  widths [256, 512]: measured -0.138 to -0.138, law -0.154 to -0.154, largest |measured - law| 0.015 (paired se up to 0.009, 8 seeds)

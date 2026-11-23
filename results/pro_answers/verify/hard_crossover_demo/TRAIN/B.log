@@ -1,0 +1,84 @@
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+<scratch>/work/TRAIN/common.py:95: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  losses.append(float(loss))
+{'width': 256, 'log2_lr': -9.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.492628991603851, 'final_train_loss_mean_last8': 7.382977783679962, 'wall_s': 163.8591592311859}
+{'width': 256, 'log2_lr': -9.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.438780188560486, 'final_train_loss_mean_last8': 7.33634078502655, 'wall_s': 165.0899293422699}
+{'width': 256, 'log2_lr': -8.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.3856765031814575, 'final_train_loss_mean_last8': 7.306114852428436, 'wall_s': 162.66200351715088}
+{'width': 256, 'log2_lr': -8.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.361319541931152, 'final_train_loss_mean_last8': 7.284835457801819, 'wall_s': 165.68734169006348}
+{'width': 256, 'log2_lr': -7.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.380391001701355, 'final_train_loss_mean_last8': 7.3030266761779785, 'wall_s': 161.23864483833313}
+{'width': 256, 'log2_lr': -7.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.483207583427429, 'final_train_loss_mean_last8': 7.362259566783905, 'wall_s': 157.79304218292236}
+{'width': 256, 'log2_lr': -6.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.5436055064201355, 'final_train_loss_mean_last8': 7.389491617679596, 'wall_s': 166.16361713409424}
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+<scratch>/work/TRAIN/common.py:95: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  losses.append(float(loss))
+{'width': 64, 'log2_lr': -9.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.637450695037842, 'final_train_loss_mean_last8': 7.550258696079254, 'wall_s': 96.3173975944519}
+{'width': 64, 'log2_lr': -9.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.575914800167084, 'final_train_loss_mean_last8': 7.471908867359161, 'wall_s': 90.26813197135925}
+{'width': 64, 'log2_lr': -8.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.520604312419891, 'final_train_loss_mean_last8': 7.432857811450958, 'wall_s': 85.81680178642273}
+{'width': 64, 'log2_lr': -8.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.464982390403748, 'final_train_loss_mean_last8': 7.387089312076569, 'wall_s': 92.65405631065369}
+{'width': 64, 'log2_lr': -7.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.484319746494293, 'final_train_loss_mean_last8': 7.398727476596832, 'wall_s': 92.95469784736633}
+{'width': 64, 'log2_lr': -7.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.510485410690308, 'final_train_loss_mean_last8': 7.416808784008026, 'wall_s': 97.31292510032654}
+{'width': 64, 'log2_lr': -6.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.561370074748993, 'final_train_loss_mean_last8': 7.420580089092255, 'wall_s': 96.01622796058655}
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+<scratch>/work/TRAIN/common.py:95: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  losses.append(float(loss))
+{'width': 128, 'log2_lr': -9.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.531444668769836, 'final_train_loss_mean_last8': 7.432629346847534, 'wall_s': 144.0249478816986}
+{'width': 128, 'log2_lr': -9.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.490136206150055, 'final_train_loss_mean_last8': 7.395612180233002, 'wall_s': 131.0746819972992}
+{'width': 128, 'log2_lr': -8.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.430783748626709, 'final_train_loss_mean_last8': 7.344776690006256, 'wall_s': 125.61406970024109}
+{'width': 128, 'log2_lr': -8.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.4141669273376465, 'final_train_loss_mean_last8': 7.33593362569809, 'wall_s': 134.4629237651825}
+{'width': 128, 'log2_lr': -7.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.420201539993286, 'final_train_loss_mean_last8': 7.333023905754089, 'wall_s': 132.13430285453796}
+{'width': 128, 'log2_lr': -7.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.446385145187378, 'final_train_loss_mean_last8': 7.325473487377167, 'wall_s': 127.48802518844604}
+{'width': 128, 'log2_lr': -6.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.669306755065918, 'final_train_loss_mean_last8': 7.497843444347382, 'wall_s': 128.11023569107056}
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+<scratch>/work/TRAIN/common.py:95: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  losses.append(float(loss))
+{'width': 256, 'log2_lr': -9.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.458486557006836, 'final_train_loss_mean_last8': 7.251560032367706, 'wall_s': 210.61204051971436}
+{'width': 256, 'log2_lr': -9.0, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.415797531604767, 'final_train_loss_mean_last8': 7.214143395423889, 'wall_s': 197.01236534118652}
+{'width': 256, 'log2_lr': -8.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.367324590682983, 'final_train_loss_mean_last8': 7.1868332624435425, 'wall_s': 194.50419521331787}
+{'width': 256, 'log2_lr': -8.0, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.3669939041137695, 'final_train_loss_mean_last8': 7.193664610385895, 'wall_s': 182.80691599845886}
+{'width': 256, 'log2_lr': -7.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.446649074554443, 'final_train_loss_mean_last8': 7.232161164283752, 'wall_s': 185.39715838432312}
+{'width': 256, 'log2_lr': -7.0, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.574992477893829, 'final_train_loss_mean_last8': 7.331057071685791, 'wall_s': 180.73109579086304}
+{'width': 256, 'log2_lr': -6.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.461269021034241, 'final_train_loss_mean_last8': 7.215806484222412, 'wall_s': 174.94988417625427}
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+<scratch>/work/TRAIN/common.py:95: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  losses.append(float(loss))
+{'width': 64, 'log2_lr': -9.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.602129757404327, 'final_train_loss_mean_last8': 7.422408163547516, 'wall_s': 91.81803345680237}
+{'width': 64, 'log2_lr': -9.0, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.5426331758499146, 'final_train_loss_mean_last8': 7.348134458065033, 'wall_s': 86.05026507377625}
+{'width': 64, 'log2_lr': -8.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.468552947044373, 'final_train_loss_mean_last8': 7.2829126715660095, 'wall_s': 94.28375363349915}
+{'width': 64, 'log2_lr': -8.0, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.425180673599243, 'final_train_loss_mean_last8': 7.244533538818359, 'wall_s': 92.84990048408508}
+{'width': 64, 'log2_lr': -7.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.45434695482254, 'final_train_loss_mean_last8': 7.279465317726135, 'wall_s': 91.64650177955627}
+{'width': 64, 'log2_lr': -7.0, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.454577624797821, 'final_train_loss_mean_last8': 7.279847502708435, 'wall_s': 94.01443886756897}
+{'width': 64, 'log2_lr': -6.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.526103079319, 'final_train_loss_mean_last8': 7.284846186637878, 'wall_s': 91.52932739257812}
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+<scratch>/work/TRAIN/common.py:95: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  losses.append(float(loss))
+{'width': 128, 'log2_lr': -9.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.505854845046997, 'final_train_loss_mean_last8': 7.310138285160065, 'wall_s': 138.7889063358307}
+{'width': 128, 'log2_lr': -9.0, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.447665214538574, 'final_train_loss_mean_last8': 7.271334290504456, 'wall_s': 129.48725271224976}
+{'width': 128, 'log2_lr': -8.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.434735298156738, 'final_train_loss_mean_last8': 7.267413258552551, 'wall_s': 117.68382835388184}
+{'width': 128, 'log2_lr': -8.0, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.398737728595734, 'final_train_loss_mean_last8': 7.225704610347748, 'wall_s': 127.05268430709839}
+{'width': 128, 'log2_lr': -7.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.4388386607170105, 'final_train_loss_mean_last8': 7.273920893669128, 'wall_s': 125.83003187179565}
+{'width': 128, 'log2_lr': -7.0, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.404636383056641, 'final_train_loss_mean_last8': 7.202287256717682, 'wall_s': 120.3633222579956}
+{'width': 128, 'log2_lr': -6.5, 'seed': 2, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.60342401266098, 'final_train_loss_mean_last8': 7.365446925163269, 'wall_s': 123.55338048934937}
+QUEUE_DONE
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+<scratch>/work/TRAIN/common.py:95: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  losses.append(float(loss))
+{'width': 512, 'log2_lr': -8.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.369231760501862, 'final_train_loss_mean_last8': 7.299498081207275, 'wall_s': 372.29633712768555}
+{'width': 512, 'log2_lr': -8.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.4550318121910095, 'final_train_loss_mean_last8': 7.366155743598938, 'wall_s': 377.409960269928}
+{'width': 512, 'log2_lr': -7.5, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.3818318247795105, 'final_train_loss_mean_last8': 7.302222728729248, 'wall_s': 371.1629149913788}
+{'width': 512, 'log2_lr': -9.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.417341351509094, 'final_train_loss_mean_last8': 7.315940499305725, 'wall_s': 292.04999709129333}
+{'width': 512, 'log2_lr': -7.0, 'seed': 1, 'steps': 128, 'head_dim': 16, 'batch': 8, 'seq': 128, 'val_windows': 128, 'ema_val_loss': 7.473877668380737, 'final_train_loss_mean_last8': 7.33575052022934, 'wall_s': 273.51982402801514}
+QUEUE2_DONE

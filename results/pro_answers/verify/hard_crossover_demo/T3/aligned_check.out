@@ -1,0 +1,7 @@
+out: lr sqrt(N |G|_F^2) 45.78 45.34 45.22 45.18 45.24 slope -0.004 | RMS change slope -0.242
+w2_1: lr sqrt(N |G|_F^2) 9.126 9.108 8.924 8.896 8.857 slope -0.012 | RMS change slope -0.539
+w2_0: lr sqrt(N |G|_F^2) 10.15 10.13 9.887 9.797 9.538 slope -0.023 | RMS change slope -0.553
+w1_1: lr sqrt(N |G|_F^2) 6.774 6.839 6.554 6.547 6.452 slope -0.020 | RMS change slope -0.530
+w3_0: lr sqrt(N |G|_F^2) 7.403 7.094 7.042 6.903 6.795 slope -0.029 | RMS change slope -0.546
+fd_0: lr sqrt(N |G|_F^2) 0.9338 0.7603 0.5822 0.4184 0.2925 slope -0.421 | RMS change slope -0.703
+emb: lr sqrt(N |G|_F^2) 5.88 5.622 5.604 5.438 5.419 slope -0.028 | RMS change slope -0.427

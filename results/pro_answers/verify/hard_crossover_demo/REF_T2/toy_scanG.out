@@ -1,0 +1,43 @@
+[gauss V=1024 zipf P=256 tau=1.0 T=128] n=64: opt log2 eta0 -0.715 (per-seed -0.723 se 0.036) min loss 0.002022
+[gauss V=1024 zipf P=256 tau=1.0 T=128] n=128: opt log2 eta0 0.160 (per-seed 0.159 se 0.021) min loss 0.003936
+[gauss V=1024 zipf P=256 tau=1.0 T=128] n=256: opt log2 eta0 1.175 (per-seed 1.174 se 0.014) min loss 0.008256
+[gauss V=1024 zipf P=256 tau=1.0 T=128] n=512: opt log2 eta0 1.897 (per-seed 1.899 se 0.028) min loss 0.01648
+[gauss V=1024 zipf P=256 tau=1.0 T=128] n=1024: opt log2 eta0 2.212 (per-seed 2.215 se 0.035) min loss 0.02475
+drift 64->128: +0.876 oct/doubling (paired se 0.048)
+drift 128->256: +1.015 oct/doubling (paired se 0.009)
+drift 256->512: +0.721 oct/doubling (paired se 0.014)
+drift 512->1024: +0.315 oct/doubling (paired se 0.017)
+<scratch>/work/REF_T2/toy.py:63: RuntimeWarning: overflow encountered in multiply
+  v2 = B2 * v2 + (1 - B2) * G * G
+<scratch>/work/REF_T2/toy.py:63: RuntimeWarning: overflow encountered in add
+  v2 = B2 * v2 + (1 - B2) * G * G
+<scratch>/work/REF_T2/toy.py:67: RuntimeWarning: overflow encountered in multiply
+  return 0.5 * np.einsum("lmv,v->l", R * R, p) / M
+<scratch>/work/REF_T2/toy.py:65: RuntimeWarning: overflow encountered in multiply
+  W -= eta * lrs[t - 1] * u
+<scratch>/work/REF_T2/toy.py:48: RuntimeWarning: overflow encountered in matmul
+  resid = lambda W: (W - Ws[None]) @ E.T
+<scratch>/work/REF_T2/toy.py:48: RuntimeWarning: invalid value encountered in matmul
+  resid = lambda W: (W - Ws[None]) @ E.T
+<scratch>/work/REF_T2/toy.py:60: RuntimeWarning: overflow encountered in multiply
+  Bm = cnt * R - np.sqrt(cnt) * tau * zeta[None]
+<scratch>/work/REF_T2/toy.py:60: RuntimeWarning: invalid value encountered in multiply
+  Bm = cnt * R - np.sqrt(cnt) * tau * zeta[None]
+<scratch>/work/REF_T2/toy.py:61: RuntimeWarning: overflow encountered in matmul
+  G = Bm @ E
+<scratch>/work/REF_T2/toy.py:61: RuntimeWarning: invalid value encountered in matmul
+  G = Bm @ E
+SGD [gauss V=1024 zipf P=256 tau=1.0 T=128] n=64: opt log2 eta0 2.562 (per-seed 2.564 se 0.047) min loss 0.001718
+SGD [gauss V=1024 zipf P=256 tau=1.0 T=128] n=128: opt log2 eta0 3.716 (per-seed 3.715 se 0.021) min loss 0.003533
+SGD [gauss V=1024 zipf P=256 tau=1.0 T=128] n=256: opt log2 eta0 4.799 (per-seed 4.798 se 0.015) min loss 0.007597
+SGD [gauss V=1024 zipf P=256 tau=1.0 T=128] n=512: opt log2 eta0 9.181 (per-seed 8.317 se 1.353) EDGE min loss 4.779e+113
+SGD [gauss V=1024 zipf P=256 tau=1.0 T=128] n=1024: opt log2 eta0 nan (per-seed nan se nan) EDGE min loss nan
+SGD drift 64->128: +1.154 oct/doubling (paired se 0.039)
+SGD drift 128->256: +1.083 oct/doubling (paired se 0.008)
+SGD drift 256->512: +4.382 oct/doubling (paired se 1.359)
+SGD drift 512->1024: +nan oct/doubling (paired se nan)
+SGD [gauss V=1024 zipf P=256 tau=1.0 T=128] n=256: opt log2 eta0 4.799 (per-seed 4.798 se 0.015) min loss 0.007597
+SGD [gauss V=1024 zipf P=256 tau=1.0 T=128] n=512: opt log2 eta0 9.181 (per-seed 8.317 se 1.353) EDGE min loss 4.779e+113
+SGD [gauss V=1024 zipf P=256 tau=1.0 T=128] n=1024: opt log2 eta0 42.234 (per-seed 42.234 se 0.000) EDGE min loss nan
+SGD drift 256->512: +4.382 oct/doubling (paired se 1.359)
+SGD drift 512->1024: +33.053 oct/doubling (paired se 1.353)

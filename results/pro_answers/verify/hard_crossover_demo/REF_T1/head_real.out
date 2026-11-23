@@ -1,0 +1,9 @@
+head B=256: uniform rows     P_eff    46.61 [46.22,47.00] (2SE)
+head B=256: target-weighted  P_eff    74.28 [73.64,74.94] (2SE)
+head B=256: absent fraction 0.523
+head B=4: uniform rows     P_eff    33.33 [32.30,34.43] (2SE)
+head B=4: target-weighted  P_eff    95.97 [93.33,98.75] (2SE)
+head B=4: absent fraction 0.969
+head B=1: uniform rows     P_eff    31.50 [29.84,33.36] (2SE)
+head B=1: target-weighted  P_eff    82.37 [78.91,86.14] (2SE)
+head B=1: absent fraction 0.991

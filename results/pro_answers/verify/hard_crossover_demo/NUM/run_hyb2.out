@@ -1,0 +1,28 @@
+gdn real-next 1 1 loss 10.964 0.mixer.wq:84 0.mixer.wk:79 0.mixer.wv:70 0.mixer.b_proj:78 0.mixer.a_proj:105 0.mixer.g_proj:79 0.mixer.wo:27 0.mlp.w1:80 0.mlp.w3:76 0.mlp.w2:67 out:30
+gdn real-next 1 2 loss 11.004 0.mixer.wq:107 0.mixer.wk:101 0.mixer.wv:85 0.mixer.b_proj:111 0.mixer.a_proj:187 0.mixer.g_proj:94 0.mixer.wo:24 0.mlp.w1:91 0.mlp.w3:88 0.mlp.w2:83 out:36
+gdn real-next 1 4 loss 10.985 0.mixer.wq:113 0.mixer.wk:107 0.mixer.wv:87 0.mixer.b_proj:111 0.mixer.a_proj:125 0.mixer.g_proj:93 0.mixer.wo:21 0.mlp.w1:90 0.mlp.w3:89 0.mlp.w2:74 out:38
+gdn real-next 2 1 loss 11.037 0.mixer.wq:93 0.mixer.wk:87 0.mixer.wv:79 0.mixer.b_proj:76 0.mixer.a_proj:105 0.mixer.g_proj:92 0.mixer.wo:28 0.mlp.w1:83 0.mlp.w3:84 0.mlp.w2:77 out:30
+gdn real-next 2 2 loss 10.969 0.mixer.wq:101 0.mixer.wk:110 0.mixer.wv:84 0.mixer.b_proj:85 0.mixer.a_proj:74 0.mixer.g_proj:94 0.mixer.wo:22 0.mlp.w1:90 0.mlp.w3:92 0.mlp.w2:80 out:28
+gdn real-next 2 4 loss 10.979 0.mixer.wq:87 0.mixer.wk:79 0.mixer.wv:58 0.mixer.b_proj:65 0.mixer.a_proj:114 0.mixer.g_proj:74 0.mixer.wo:17 0.mlp.w1:66 0.mlp.w3:67 0.mlp.w2:58 out:25
+exit 0 peak 5630508 kB
+gdn uniform 1 1 loss 11.004 0.mixer.wq:1014 0.mixer.wk:1030 0.mixer.wv:1009 0.mixer.b_proj:1086 0.mixer.a_proj:942 0.mixer.g_proj:1018 0.mixer.wo:89 0.mlp.w1:884 0.mlp.w3:907 0.mlp.w2:958 out:61
+gdn uniform 1 2 loss 10.996 0.mixer.wq:2168 0.mixer.wk:1916 0.mixer.wv:1977 0.mixer.b_proj:2225 0.mixer.a_proj:1786 0.mixer.g_proj:2046 0.mixer.wo:94 0.mlp.w1:1662 0.mlp.w3:1696 0.mlp.w2:1801 out:59
+gdn uniform 1 4 loss 10.989 0.mixer.wq:3939 0.mixer.wk:4014 0.mixer.wv:4115 0.mixer.b_proj:3341 0.mixer.a_proj:3423 0.mixer.g_proj:3890 0.mixer.wo:121 0.mlp.w1:2745 0.mlp.w3:2820 0.mlp.w2:3238 out:64
+gdn uniform 2 1 loss 11.030 0.mixer.wq:993 0.mixer.wk:974 0.mixer.wv:1021 0.mixer.b_proj:1107 0.mixer.a_proj:1028 0.mixer.g_proj:1018 0.mixer.wo:86 0.mlp.w1:892 0.mlp.w3:893 0.mlp.w2:936 out:50
+gdn uniform 2 2 loss 11.006 0.mixer.wq:2059 0.mixer.wk:1943 0.mixer.wv:2059 0.mixer.b_proj:2007 0.mixer.a_proj:1977 0.mixer.g_proj:1872 0.mixer.wo:74 0.mlp.w1:1657 0.mlp.w3:1583 0.mlp.w2:1762 out:51
+gdn uniform 2 4 loss 11.015 0.mixer.wq:3901 0.mixer.wk:3917 0.mixer.wv:3718 0.mixer.b_proj:4040 0.mixer.a_proj:3913 0.mixer.g_proj:3667 0.mixer.wo:120 0.mlp.w1:2770 0.mlp.w3:2751 0.mlp.w2:3156 out:58
+exit 0 peak 5527072 kB
+kda real-next 1 1 loss 10.993 0.mixer.wq:83 0.mixer.wk:78 0.mixer.wv:69 0.mixer.b_proj:82 0.mixer.f_down:68 0.mixer.f_up:62 0.mixer.g_proj:74 0.mixer.wo:25 0.mlp.w1:81 0.mlp.w3:78 0.mlp.w2:73 out:24
+kda real-next 1 2 loss 11.022 0.mixer.wq:101 0.mixer.wk:97 0.mixer.wv:86 0.mixer.b_proj:117 0.mixer.f_down:91 0.mixer.f_up:72 0.mixer.g_proj:99 0.mixer.wo:24 0.mlp.w1:91 0.mlp.w3:87 0.mlp.w2:90 out:33
+kda real-next 1 4 loss 10.998 0.mixer.wq:118 0.mixer.wk:106 0.mixer.wv:84 0.mixer.b_proj:107 0.mixer.f_down:110 0.mixer.f_up:75 0.mixer.g_proj:103 0.mixer.wo:20 0.mlp.w1:91 0.mlp.w3:92 0.mlp.w2:82 out:31
+kda real-next 2 1 loss 10.979 0.mixer.wq:95 0.mixer.wk:88 0.mixer.wv:80 0.mixer.b_proj:81 0.mixer.f_down:91 0.mixer.f_up:78 0.mixer.g_proj:89 0.mixer.wo:27 0.mlp.w1:89 0.mlp.w3:88 0.mlp.w2:79 out:30
+kda real-next 2 2 loss 10.979 0.mixer.wq:106 0.mixer.wk:99 0.mixer.wv:79 0.mixer.b_proj:82 0.mixer.f_down:85 0.mixer.f_up:79 0.mixer.g_proj:104 0.mixer.wo:22 0.mlp.w1:92 0.mlp.w3:94 0.mlp.w2:81 out:29
+kda real-next 2 4 loss 10.998 0.mixer.wq:77 0.mixer.wk:70 0.mixer.wv:59 0.mixer.b_proj:87 0.mixer.f_down:72 0.mixer.f_up:68 0.mixer.g_proj:74 0.mixer.wo:18 0.mlp.w1:66 0.mlp.w3:66 0.mlp.w2:56 out:25
+exit 0 peak 5531884 kB
+kda uniform 1 1 loss 10.997 0.mixer.wq:1020 0.mixer.wk:981 0.mixer.wv:1035 0.mixer.b_proj:885 0.mixer.f_down:1014 0.mixer.f_up:207 0.mixer.g_proj:1012 0.mixer.wo:80 0.mlp.w1:908 0.mlp.w3:900 0.mlp.w2:956 out:41
+kda uniform 1 2 loss 10.997 0.mixer.wq:2047 0.mixer.wk:2025 0.mixer.wv:2014 0.mixer.b_proj:2357 0.mixer.f_down:2050 0.mixer.f_up:237 0.mixer.g_proj:1979 0.mixer.wo:100 0.mlp.w1:1617 0.mlp.w3:1638 0.mlp.w2:1789 out:46
+kda uniform 1 4 loss 11.001 0.mixer.wq:3982 0.mixer.wk:3663 0.mixer.wv:3579 0.mixer.b_proj:3645 0.mixer.f_down:4133 0.mixer.f_up:250 0.mixer.g_proj:3849 0.mixer.wo:109 0.mlp.w1:2660 0.mlp.w3:2600 0.mlp.w2:3178 out:48
+kda uniform 2 1 loss 10.988 0.mixer.wq:995 0.mixer.wk:998 0.mixer.wv:1014 0.mixer.b_proj:1274 0.mixer.f_down:1045 0.mixer.f_up:203 0.mixer.g_proj:1007 0.mixer.wo:73 0.mlp.w1:895 0.mlp.w3:892 0.mlp.w2:946 out:47
+kda uniform 2 2 loss 11.001 0.mixer.wq:2042 0.mixer.wk:1987 0.mixer.wv:1936 0.mixer.b_proj:2265 0.mixer.f_down:2002 0.mixer.f_up:215 0.mixer.g_proj:2016 0.mixer.wo:91 0.mlp.w1:1601 0.mlp.w3:1560 0.mlp.w2:1803 out:50
+kda uniform 2 4 loss 10.974 0.mixer.wq:3504 0.mixer.wk:3862 0.mixer.wv:3939 0.mixer.b_proj:5987 0.mixer.f_down:3968 0.mixer.f_up:232 0.mixer.g_proj:3865 0.mixer.wo:84 0.mlp.w1:2655 0.mlp.w3:2578 0.mlp.w2:3185 out:50
+exit 0 peak 5753996 kB

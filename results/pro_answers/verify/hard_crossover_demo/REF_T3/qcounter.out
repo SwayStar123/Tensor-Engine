@@ -1,0 +1,3 @@
+same target everywhere: P^J 48.01 V_eff 64.02 Q_eff 4838; P^J V_eff 3074; P V / c 4825
+m=n=64: MC 2.929 ± 0.037 | 4-term law 2.984 | with Q = P^J V_eff 3.284
+m=n=256: MC 15.240 ± 0.120 | 4-term law 15.474 | with Q = P^J V_eff 20.386

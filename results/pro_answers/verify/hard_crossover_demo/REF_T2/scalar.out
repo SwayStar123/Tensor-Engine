@@ -1,0 +1,26 @@
+## quadrature: history factor (2/pi) E u_s^2 / kappa_s^2, kappa_s = g_0 at step s
+s=1: Eu2=1.000000 kappa=0.797885 factor=1.00000
+s=2: Eu2=0.500875 kappa=0.463502 factor=1.48425
+s=3: Eu2=0.335068 kappa=0.336567 factor=1.88309
+s=5: Eu2=0.203482 kappa=0.229056 factor=2.46902
+s=10: Eu2=0.107855 kappa=0.146964 factor=3.17907
+s=15: Eu2=0.078710 kappa=0.121311 factor=3.40495
+s=20: Eu2=0.065930 kappa=0.110000 factor=3.46879
+s=30: Eu2=0.055939 kappa=0.101189 factor=3.47805
+s=50: Eu2=0.051723 kappa=0.097581 factor=3.45803
+s=100: Eu2=0.051111 kappa=0.097154 factor=3.44727
+s=None: Eu2=0.051102 kappa=0.097157 factor=3.44644
+stationary: Eu2=0.051102 kappa=0.097157 c=sum g=0.985347 (partial 400: 0.985347) sum g^2=0.050468 Eu2/sum g^2=1.01256
+frozen-v (2/pi)/(1-b1^2) = 3.35063
+
+## MC (own chain), 4 x 100k replicas, T=320
+s=1: Eu2=1.00000(0.00000) kappa=0.79740(0.00059) factor=1.0012(0.0015)
+s=2: Eu2=0.50047(0.00051) kappa=0.46279(0.00117) factor=1.4877(0.0062)
+s=3: Eu2=0.33523(0.00036) kappa=0.33624(0.00052) factor=1.8878(0.0061)
+s=5: Eu2=0.20350(0.00046) kappa=0.22892(0.00043) factor=2.4722(0.0075)
+s=10: Eu2=0.10799(0.00034) kappa=0.14683(0.00035) factor=3.1888(0.0111)
+s=20: Eu2=0.06615(0.00009) kappa=0.11059(0.00056) factor=3.4439(0.0338)
+s=50: Eu2=0.05157(0.00012) kappa=0.09761(0.00021) factor=3.4458(0.0179)
+s=320: Eu2=0.05100(0.00007) kappa=0.09724(0.00027) factor=3.4346(0.0173)
+stationary MC: c~sum_{l<120} g_l=0.9812(0.0040) sum g^2=0.05033
+c2 (window 200 after burn-in 120): 0.9314(0.0018); window 100: 0.8840(0.0019); note finite window biases down by edge terms

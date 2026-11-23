@@ -1,0 +1,14 @@
+n  1024: batch gain 0.09809 = eta|G|1 0.09809 | pop gain 0.00044 | RMS 0.0048 coh RMS 0.0047 | curv(init pi) 2.2748e-05 coh 2.2405e-05 | curv(unigram) 2.2755e-05 coh 2.2411e-05
+slope per doubling batch gain        : -0.005 +0.043 -0.026 +0.001 +0.011
+slope per doubling eta|G|1           : -0.005 +0.043 -0.026 +0.001 +0.011
+slope per doubling pop gain          : -0.243 +0.039 -0.234 +0.150 -0.034
+slope per doubling RMS               : -0.764 -0.662 -0.606 -0.542 -0.480
+slope per doubling coh RMS           : -0.715 -0.614 -0.567 -0.524 -0.467
+slope per doubling curv init         : -1.528 -1.324 -1.212 -1.084 -0.960
+slope per doubling coh curv init     : -1.430 -1.228 -1.133 -1.048 -0.935
+slope per doubling curv unigram      : -1.529 -1.324 -1.213 -1.084 -0.959
+slope per doubling coh curv unigram  : -1.430 -1.228 -1.133 -1.047 -0.934
+1-step greedy opt eta0* = popgain/curv(init): eta0* 0.35 0.854 2.2 4.33 10.2 19.3 | drift oct/doubling +1.29 +1.36 +0.98 +1.23 +0.93
+coherent-only opt (gain/coh curv init): eta0* 0.449 1.02 2.46 4.59 10.5 19.6 | drift oct/doubling +1.19 +1.27 +0.90 +1.20 +0.90
+opt under unigram H: eta0* 0.35 0.853 2.2 4.33 10.2 19.3 | drift oct/doubling +1.29 +1.36 +0.98 +1.23 +0.93
+coherent-only, unigram H: eta0* 0.449 1.02 2.46 4.59 10.5 19.6 | drift oct/doubling +1.19 +1.27 +0.90 +1.20 +0.90

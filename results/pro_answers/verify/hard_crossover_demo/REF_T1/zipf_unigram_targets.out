@@ -1,0 +1,4 @@
+Zipf1 unigram targets P=1024 law=glob: P_eff 55.34 [53.76,57.02] 2SE
+Zipf1 unigram targets P=1024 law=tok: P_eff 55.68 [53.91,57.56] 2SE
+Zipf1 unigram targets P=262144 law=glob: P_eff 18.33 [18.12,18.53] 2SE
+Zipf1 unigram targets P=262144 law=tok: P_eff 19.60 [19.31,19.90] 2SE

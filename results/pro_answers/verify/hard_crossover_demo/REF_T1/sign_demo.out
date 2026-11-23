@@ -1,0 +1,6 @@
+SUMMARY gauss proj n=1024: direct 39.35 [38.85,39.87] 1SE; estimand 40.14; direct/estimand 0.980
+SUMMARY gauss proj n=256: direct 39.40 [38.73,40.09] 1SE; estimand 39.78; direct/estimand 0.990
+SUMMARY swiglu proj n=1024: direct 57.67 [56.69,58.68] 1SE; estimand 40.16; direct/estimand 1.436
+SUMMARY swiglu proj n=256: direct 53.91 [51.82,56.18] 1SE; estimand 39.98; direct/estimand 1.348
+SUMMARY gauss w1 n=1024: direct 46.53 [45.65,47.44] 1SE; estimand 46.55; direct/estimand 0.999
+SUMMARY gauss w1 n=256: direct 47.24 [45.80,48.78] 1SE; estimand 47.94; direct/estimand 0.985

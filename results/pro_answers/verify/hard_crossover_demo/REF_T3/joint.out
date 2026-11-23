@@ -1,0 +1,24 @@
+V=16 head normalised by col RMS; columns: measured, law, log ratio, then error parts / measured: diag mismatch, cross 2sqrt(c)<t,N>, off-diagonal noise
+n   32: meas 1.89e+05 law 1.821e+05 log +0.0457±0.0334 | parts: diag +0.0093 cross -0.1600 offdiag +0.1926 | W own log +0.0408 U own log +0.0513 | 2<dZW,dZU>/meas +0.080
+n   64: meas 6.854e+05 law 6.483e+05 log +0.0495±0.0375 | parts: diag +0.0032 cross -0.1476 offdiag +0.1893 | W own log +0.0114 U own log +0.0533 | 2<dZW,dZU>/meas +0.076
+n  128: meas 2.696e+06 law 2.461e+06 log +0.0852±0.0445 | parts: diag +0.0019 cross -0.1323 offdiag +0.2074 | W own log -0.0017 U own log +0.0990 | 2<dZW,dZU>/meas +0.078
+n  256: meas 1.034e+07 law 9.549e+06 log +0.0745±0.0485 | parts: diag +0.0009 cross -0.1488 offdiag +0.2139 | W own log +0.0038 U own log +0.0848 | 2<dZW,dZU>/meas +0.075
+n  512: meas 4.013e+07 law 3.654e+07 log +0.0933±0.0446 | parts: diag +0.0005 cross -0.1318 offdiag +0.2157 | W own log +0.0029 U own log +0.1051 | 2<dZW,dZU>/meas +0.075
+V=16 head normalised by row RMS; columns: measured, law, log ratio, then error parts / measured: diag mismatch, cross 2sqrt(c)<t,N>, off-diagonal noise
+n   32: meas 1.89e+05 law 1.527e+05 log +0.2112±0.0190 | parts: diag +0.0079 cross +0.1595 offdiag +0.0222 | W own log +0.0408 U own log +0.2295 | 2<dZW,dZU>/meas +0.080
+n   64: meas 6.854e+05 law 5.428e+05 log +0.2330±0.0288 | parts: diag +0.0060 cross +0.1745 offdiag +0.0257 | W own log +0.0114 U own log +0.2557 | 2<dZW,dZU>/meas +0.076
+n  128: meas 2.696e+06 law 2.047e+06 log +0.2728±0.0172 | parts: diag +0.0024 cross +0.2013 offdiag +0.0345 | W own log -0.0017 U own log +0.2995 | 2<dZW,dZU>/meas +0.078
+n  256: meas 1.034e+07 law 7.961e+06 log +0.2579±0.0145 | parts: diag +0.0008 cross +0.1936 offdiag +0.0325 | W own log +0.0038 U own log +0.2819 | 2<dZW,dZU>/meas +0.075
+n  512: meas 4.013e+07 law 3.008e+07 log +0.2863±0.0133 | parts: diag +0.0004 cross +0.2119 offdiag +0.0363 | W own log +0.0029 U own log +0.3126 | 2<dZW,dZU>/meas +0.075
+V=4096 head normalised by col RMS; columns: measured, law, log ratio, then error parts / measured: diag mismatch, cross 2sqrt(c)<t,N>, off-diagonal noise
+n   32: meas 9.082e+07 law 3.529e+07 log +0.9534±0.0321 | parts: diag +0.0988 cross -0.5520 offdiag +1.0668 | W own log +0.0407 U own log +0.9694 | 2<dZW,dZU>/meas +0.000
+n   64: meas 3.517e+08 law 1.222e+08 log +1.0567±0.0311 | parts: diag +0.0504 cross -0.5195 offdiag +1.1207 | W own log +0.0149 U own log +1.0679 | 2<dZW,dZU>/meas +0.000
+n  128: meas 1.389e+09 law 4.491e+08 log +1.1305±0.0294 | parts: diag +0.0260 cross -0.4919 offdiag +1.1423 | W own log +0.0103 U own log +1.1393 | 2<dZW,dZU>/meas +0.000
+n  256: meas 5.542e+09 law 1.742e+09 log +1.1611±0.0316 | parts: diag +0.0130 cross -0.4840 offdiag +1.1570 | W own log +0.0057 U own log +1.1683 | 2<dZW,dZU>/meas +0.000
+n  512: meas 2.148e+10 law 6.585e+09 log +1.1852±0.0296 | parts: diag +0.0066 cross -0.4751 offdiag +1.1622 | W own log +0.0042 U own log +1.1922 | 2<dZW,dZU>/meas +0.000
+V=4096 head normalised by row RMS; columns: measured, law, log ratio, then error parts / measured: diag mismatch, cross 2sqrt(c)<t,N>, off-diagonal noise
+n   32: meas 9.082e+07 law 6.438e+07 log +0.3445±0.0066 | parts: diag -0.0150 cross +0.2755 offdiag +0.0308 | W own log +0.0407 U own log +0.3472 | 2<dZW,dZU>/meas +0.000
+n   64: meas 3.517e+08 law 2.47e+08 log +0.3536±0.0098 | parts: diag -0.0061 cross +0.2719 offdiag +0.0319 | W own log +0.0149 U own log +0.3548 | 2<dZW,dZU>/meas +0.000
+n  128: meas 1.389e+09 law 9.594e+08 log +0.3698±0.0032 | parts: diag -0.0039 cross +0.2802 offdiag +0.0328 | W own log +0.0103 U own log +0.3705 | 2<dZW,dZU>/meas +0.000
+n  256: meas 5.542e+09 law 3.806e+09 log +0.3758±0.0020 | parts: diag -0.0020 cross +0.2819 offdiag +0.0333 | W own log +0.0057 U own log +0.3762 | 2<dZW,dZU>/meas +0.000
+n  512: meas 2.148e+10 law 1.469e+10 log +0.3799±0.0030 | parts: diag -0.0011 cross +0.2834 offdiag +0.0338 | W own log +0.0042 U own log +0.3803 | 2<dZW,dZU>/meas +0.000

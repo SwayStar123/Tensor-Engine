@@ -1,0 +1,11 @@
+k_p * p at p = 10, 100, 1000: 2.0101467059386335 2.4420912334121856 2.6620321223414325 (e = 2.718)
+tr K = 15.462306891920312  tr K^2 = 14.446561985154217  2 ln S = 13.862943611198906  diag part of tr K^2 = 2.716126602658276
+(a) expected kernel: c(S) exact 18.83, roe (trK)^2/trK^2 16.55, (e^2/2) ln S 25.61
+(b/c) H=1 shared_keys=False: c(S) realised 16.49 +- 0.58; off-diag mass / 1/max model 1.001
+(b/c) H=1 shared_keys=True: c(S) realised 15.94 +- 0.35; off-diag mass / 1/max model 1.001
+(b/c) H=4 shared_keys=False: c(S) realised 18.42 +- 0.25; off-diag mass / 1/max model 1.001
+(b/c) H=4 shared_keys=True: c(S) realised 18.24 +- 0.42; off-diag mass / 1/max model 0.999
+
+real	0m8.340s
+user	0m7.565s
+sys	0m0.372s

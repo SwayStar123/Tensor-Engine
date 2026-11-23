@@ -1,0 +1,14 @@
+uniform  K=256 n=   64 P_eff=  51.36 h=  79.68  MC     113.42 +-   0.65  law     113.98 (z=-0.86)  P_eff=K control      74.03 (z=+60.5)
+uniform  K=256 n=  256 P_eff=  51.36 h=  79.68  MC    1058.25 +-   5.64  law    1065.15 (z=-1.23)  P_eff=K control     418.34 (z=+113.6)
+uniform  K=256 n= 1024 P_eff=  51.36 h=  79.68  MC   14011.57 +-  82.17  law   14008.54 (z=+0.04)  P_eff=K control    3629.05 (z=+126.4)
+zipf1.1  K=256 n=   64 P_eff=  10.34 h=  15.24  MC     277.68 +-   7.52  law     312.27 (z=-4.60)  P_eff=K control      74.03 (z=+27.1)
+zipf1.1  K=256 n=  256 P_eff=  10.34 h=  15.24  MC    3693.69 +-  90.22  law    4275.56 (z=-6.45)  P_eff=K control     418.34 (z=+36.3)
+zipf1.1  K=256 n= 1024 P_eff=  10.34 h=  15.24  MC   57557.97 +- 1184.46  law   65526.08 (z=-6.73)  P_eff=K control    3629.05 (z=+45.5)
+uniform: 1/P_eff expectation-of-ratio 0.01934 +- 0.00001 (P_eff 51.71); trace 0.01947 (P_eff 51.36)
+   n=   64 MC     113.42 +-    0.65  law(E ratio)     113.64 (z=-0.35)  h=80.22
+   n=  256 MC    1058.25 +-    5.64  law(E ratio)    1059.75 (z=-0.27)  h=80.22
+   n= 1024 MC   14011.57 +-   82.17  law(E ratio)   13921.85 (z=+1.09)  h=80.22
+zipf1.1: 1/P_eff expectation-of-ratio 0.08360 +- 0.00017 (P_eff 11.96); trace 0.09672 (P_eff 10.34)
+   n=   64 MC     277.68 +-    7.52  law(E ratio)     278.59 (z=-0.12)  h=17.79
+   n=  256 MC    3693.69 +-   90.22  law(E ratio)    3730.36 (z=-0.41)  h=17.79
+   n= 1024 MC   57557.97 +- 1184.46  law(E ratio)   56777.23 (z=+0.66)  h=17.79

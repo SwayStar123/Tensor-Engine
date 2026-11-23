@@ -1,0 +1,3 @@
+B=1: multinomial coverage 0.4716 | real windows: held-out positions 0.4224, p-weighted 0.4238, distinct 473
+B=4: multinomial coverage 0.6065 | real windows: held-out positions 0.5655, p-weighted 0.5654, distinct 1542
+B=256: multinomial coverage 0.9596 | real windows: held-out positions 0.9454, p-weighted 0.9451, distinct 24023

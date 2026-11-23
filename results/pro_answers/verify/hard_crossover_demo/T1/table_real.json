@@ -1,0 +1,534 @@
+{
+ "1x128": {
+  "collision, independent cotangents (exact)": {
+   "p_eff": 66.26567645989132,
+   "h": 103.08988117577633,
+   "secant": -0.06955818287463023,
+   "transfer": 0.8653318750687689
+  },
+  "collision, independent cotangents (roe: 1/(1/P + pi2))": {
+   "p_eff": 64.58355715901972,
+   "h": 100.44761435673641,
+   "secant": -0.06807789501884454,
+   "transfer": 0.8679996192514345
+  },
+  "collision, declared targets, Gaussian rows [w2] (exact)": {
+   "p_eff": 63.25460136697669,
+   "h": 98.36009548012242,
+   "secant": -0.06689931972688912,
+   "transfer": 0.8701295028590089
+  },
+  "collision, declared targets, Gaussian rows (roe)": {
+   "p_eff": 61.17016071254982,
+   "h": 95.08586375672677,
+   "secant": -0.06503435998151508,
+   "transfer": 0.8735104817361143
+  },
+  "collision, declared targets, w1-modulated rows [w1, w3; Q, K declared] (exact)": {
+   "p_eff": 68.06037123600684,
+   "h": 105.9089811378166,
+   "secant": -0.07112358812613917,
+   "transfer": 0.862519653436818
+  },
+  "collision, fully shared cotangent (limit)": {
+   "p_eff": 32.83447933202115,
+   "h": 50.57627952696177,
+   "secant": -0.03748451306549094,
+   "transfer": 0.9250135863440895
+  },
+  "wv block 0, uniform targets (roe)": {
+   "p_eff": 55.158104843402526,
+   "h": 85.64214848098447,
+   "secant": -0.05953994118103734,
+   "transfer": 0.883547851780712
+  },
+  "wv block 0, declared targets (roe)": {
+   "p_eff": 51.67032051759411,
+   "h": 80.16354967335181,
+   "secant": -0.056271029973186115,
+   "transfer": 0.8895742359259763
+  },
+  "wv block 3, uniform targets (roe)": {
+   "p_eff": 47.9856852368433,
+   "h": 74.37573810876955,
+   "secant": -0.0527499265903808,
+   "transfer": 0.8961115386336798
+  },
+  "wv block 3, declared targets (roe)": {
+   "p_eff": 44.33581198656575,
+   "h": 68.64253061396663,
+   "secant": -0.049191046843940045,
+   "transfer": 0.9027677956695853
+  },
+  "wo, uniform targets (exact)": {
+   "p_eff": 9.681596019257446,
+   "h": 14.207815464561687,
+   "secant": -0.011325263932357776,
+   "transfer": 0.9767249181200013
+  },
+  "wo, declared targets (exact)": {
+   "p_eff": 7.87583486296213,
+   "h": 11.3713324731841,
+   "secant": -0.009118783731523972,
+   "transfer": 0.9812166696472153
+  },
+  "head, collision Gram, uniform softmax: uniform rows": {
+   "p_eff": 32.865172695548516,
+   "h": 50.62449254964753,
+   "secant": -0.037516799732110306,
+   "transfer": 0.9249514846485238
+  },
+  "head, collision Gram, uniform softmax: target-weighted rows": {
+   "p_eff": 62.7005359829849,
+   "h": 97.48977161014392,
+   "secant": -0.06640555874886667,
+   "transfer": 0.8710233645998798
+  },
+  "head, collision Gram, uniform softmax: absent rows": {
+   "p_eff": 32.83447933202115,
+   "h": 50.57627952696177,
+   "secant": -0.03748451306549094,
+   "transfer": 0.9250135863440895
+  },
+  "head, as constructed (final stream, logit variance 1/3, fan 256): uniform rows": {
+   "p_eff": 32.127367101847874,
+   "h": 49.465550233173836,
+   "secant": -0.036739079140546194,
+   "transfer": 0.9264485490746343
+  },
+  "head, as constructed: target-weighted rows": {
+   "p_eff": 62.7005359829849,
+   "h": 97.48977161014392,
+   "secant": -0.06640555874886667,
+   "transfer": 0.8710233645998798
+  },
+  "head, as constructed: absent rows": {
+   "p_eff": 32.09658310701804,
+   "h": 49.41719484717106,
+   "secant": -0.03670655630100339,
+   "transfer": 0.9265112063005958
+  },
+  "head: fraction of rows absent": 0.9979861995834586,
+  "embedding (no crossover)": {
+   "rows_moved": 0.00201464666299653,
+   "coverage": 0.298125446746629,
+   "multiplicity": 1.981928615124656,
+   "alignment": 0.8679528285870367
+  },
+  "constants": {
+   "pi2": 0.007731721378934299,
+   "pi3": 0.00023624846366112668,
+   "pi4": 8.397244453941033e-06,
+   "P": 128,
+   "shares": {
+    "mu2": 0.007711842244074249,
+    "tau2": 0.055234013685943564,
+    "sig2": 0.9370342649351221
+   },
+   "final_stream": {
+    "alpha": 0.95957920515701,
+    "rho": 0.003806777258645815,
+    "chi": 0.03661401758434423
+   }
+  }
+ },
+ "1x1024": {
+  "collision, independent cotangents (exact)": {
+   "p_eff": 119.47560383634368,
+   "h": 186.67183964773088,
+   "secant": -0.11070775285892176,
+   "transfer": 0.7943665294319423
+  },
+  "collision, independent cotangents (roe: 1/(1/P + pi2))": {
+   "p_eff": 114.93284042858092,
+   "h": 179.53608357331888,
+   "secant": -0.10756922537406532,
+   "transfer": 0.7995678251485434
+  },
+  "collision, declared targets, Gaussian rows [w2] (exact)": {
+   "p_eff": 82.85685671437068,
+   "h": 129.15124617670452,
+   "secant": -0.0835092272770368,
+   "transfer": 0.840588904235331
+  },
+  "collision, declared targets, Gaussian rows (roe)": {
+   "p_eff": 76.55413229789052,
+   "h": 119.25094981449696,
+   "secant": -0.07834356888716287,
+   "transfer": 0.8496669144352031
+  },
+  "collision, declared targets, w1-modulated rows [w1, w3; Q, K declared] (exact)": {
+   "p_eff": 97.98165710863749,
+   "h": 152.90922707952484,
+   "secant": -0.09529214634371674,
+   "transfer": 0.8202431586825228
+  },
+  "collision, fully shared cotangent (limit)": {
+   "p_eff": 33.57543423645512,
+   "h": 51.740168769167326,
+   "secant": -0.038262310008548406,
+   "transfer": 0.9235186940737126
+  },
+  "wv block 0, uniform targets (roe)": {
+   "p_eff": 59.78156056802596,
+   "h": 92.90465575032181,
+   "secant": -0.06378070109909839,
+   "transfer": 0.8757906160213479
+  },
+  "wv block 0, declared targets (roe)": {
+   "p_eff": 44.24461660679707,
+   "h": 68.4992812464053,
+   "secant": -0.049101198183686634,
+   "transfer": 0.9029364800813147
+  },
+  "wv block 3, uniform targets (roe)": {
+   "p_eff": 65.17555304705249,
+   "h": 101.37751932313599,
+   "secant": -0.06860031474719919,
+   "transfer": 0.8670571874233727
+  },
+  "wv block 3, declared targets (roe)": {
+   "p_eff": 49.834541772817644,
+   "h": 77.27991516424879,
+   "secant": -0.054525569157031994,
+   "transfer": 0.8928088867667108
+  },
+  "wo, uniform targets (exact)": {
+   "p_eff": 6.701516221483261,
+   "h": 9.526717064662321,
+   "secant": -0.007669628655244898,
+   "transfer": 0.9841779601854429
+  },
+  "wo, declared targets (exact)": {
+   "p_eff": 3.515119862931723,
+   "h": 4.521537368936931,
+   "secant": -0.0036795316628317476,
+   "transfer": 0.9923778262316982
+  },
+  "head, collision Gram, uniform softmax: uniform rows": {
+   "p_eff": 33.85442353218882,
+   "h": 52.178404130120896,
+   "secant": -0.03855429774920216,
+   "transfer": 0.922958130097042
+  },
+  "head, collision Gram, uniform softmax: target-weighted rows": {
+   "p_eff": 100.91994728528732,
+   "h": 157.52468249606392,
+   "secant": -0.09748724045909762,
+   "transfer": 0.8165076334755977
+  },
+  "head, collision Gram, uniform softmax: absent rows": {
+   "p_eff": 33.57543423645512,
+   "h": 51.740168769167326,
+   "secant": -0.038262310008548406,
+   "transfer": 0.9235186940737126
+  },
+  "head, as constructed (final stream, logit variance 1/3, fan 256): uniform rows": {
+   "p_eff": 40.735993288715086,
+   "h": 62.987948626255225,
+   "secant": -0.04560924708915737,
+   "transfer": 0.9095168422242139
+  },
+  "head, as constructed: target-weighted rows": {
+   "p_eff": 100.91994728528732,
+   "h": 157.52468249606392,
+   "secant": -0.09748724045909762,
+   "transfer": 0.8165076334755977
+  },
+  "head, as constructed: absent rows": {
+   "p_eff": 40.43573005795559,
+   "h": 62.51629624630663,
+   "secant": -0.045307187173181274,
+   "transfer": 0.9100883037013521
+  },
+  "head: fraction of rows absent": 0.9875017332718903,
+  "embedding (no crossover)": {
+   "rows_moved": 0.012499153722966986,
+   "coverage": 0.4715739819016636,
+   "multiplicity": 8.90955097064979,
+   "alignment": 0.7264641991665342
+  },
+  "constants": {
+   "pi2": 0.007731721378934299,
+   "pi3": 0.00023624846366112668,
+   "pi4": 8.397244453941033e-06,
+   "P": 1024,
+   "shares": {
+    "mu2": 0.007711842244074249,
+    "tau2": 0.055234013685943564,
+    "sig2": 0.9370342649351221
+   },
+   "final_stream": {
+    "alpha": 0.9886808085712914,
+    "rho": 0.003965482769019029,
+    "chi": 0.007353708659689578
+   }
+  }
+ },
+ "4x1024": {
+  "collision, independent cotangents (exact)": {
+   "p_eff": 130.7184875915274,
+   "h": 204.3321201529555,
+   "secant": -0.11822123990324562,
+   "transfer": 0.7820519117221381
+  },
+  "collision, independent cotangents (roe: 1/(1/P + pi2))": {
+   "p_eff": 125.40797759884501,
+   "h": 195.9903905630424,
+   "secant": -0.11471625134776631,
+   "transfer": 0.7877726558475413
+  },
+  "collision, declared targets, Gaussian rows [w2] (exact)": {
+   "p_eff": 60.960603685971606,
+   "h": 94.75669234912363,
+   "secant": -0.06484574876472127,
+   "transfer": 0.8738531449805119
+  },
+  "collision, declared targets, Gaussian rows (roe)": {
+   "p_eff": 54.33853537342193,
+   "h": 84.35477176798572,
+   "secant": -0.058777292375022494,
+   "transfer": 0.8849501674974147
+  },
+  "collision, declared targets, w1-modulated rows [w1, w3; Q, K declared] (exact)": {
+   "p_eff": 75.36671858341232,
+   "h": 117.38576471340876,
+   "secant": -0.07735246105957061,
+   "transfer": 0.8514198418609927
+  },
+  "collision, fully shared cotangent (limit)": {
+   "p_eff": 32.978030383251635,
+   "h": 50.801768990942165,
+   "secant": -0.03763546589080613,
+   "transfer": 0.9247232723885664
+  },
+  "wv block 0, uniform targets (roe)": {
+   "p_eff": 63.42574940256249,
+   "h": 98.62893418575875,
+   "secant": -0.06705155448160405,
+   "transfer": 0.8698540954098554
+  },
+  "wv block 0, declared targets (roe)": {
+   "p_eff": 39.00292506843076,
+   "h": 60.26565143174764,
+   "secant": -0.04385868638515422,
+   "transfer": 0.9128336884197937
+  },
+  "wv block 3, uniform targets (roe)": {
+   "p_eff": 74.27439483288406,
+   "h": 115.66994657840812,
+   "secant": -0.07643558308839837,
+   "transfer": 0.8530447024263947
+  },
+  "wv block 3, declared targets (roe)": {
+   "p_eff": 44.80847507583864,
+   "h": 69.38498805840801,
+   "secant": -0.049655998345527586,
+   "transfer": 0.9018953859429907
+  },
+  "wo, uniform targets (exact)": {
+   "p_eff": 9.80634572021,
+   "h": 14.403771836586724,
+   "secant": -0.01147672893257301,
+   "transfer": 0.9764173347282401
+  },
+  "wo, declared targets (exact)": {
+   "p_eff": 3.542504192885756,
+   "h": 4.564552573840465,
+   "secant": -0.003714190304094256,
+   "transfer": 0.9923063075252856
+  },
+  "head, collision Gram, uniform softmax: uniform rows": {
+   "p_eff": 33.89912747951329,
+   "h": 52.24862492637141,
+   "secant": -0.03860104024733235,
+   "transfer": 0.9228684245025499
+  },
+  "head, collision Gram, uniform softmax: target-weighted rows": {
+   "p_eff": 99.8145982822174,
+   "h": 155.78840434221527,
+   "secant": -0.09666489992021376,
+   "transfer": 0.8179050634094807
+  },
+  "head, collision Gram, uniform softmax: absent rows": {
+   "p_eff": 32.978030383251635,
+   "h": 50.801768990942165,
+   "secant": -0.03763546589080613,
+   "transfer": 0.9247232723885664
+  },
+  "head, as constructed (final stream, logit variance 1/3, fan 256): uniform rows": {
+   "p_eff": 41.26707964402042,
+   "h": 63.82217712237973,
+   "secant": -0.04614225450318177,
+   "transfer": 0.9085093306202169
+  },
+  "head, as constructed: target-weighted rows": {
+   "p_eff": 99.8145982822174,
+   "h": 155.78840434221527,
+   "secant": -0.09666489992021376,
+   "transfer": 0.8179050634094807
+  },
+  "head, as constructed: absent rows": {
+   "p_eff": 40.26130136692035,
+   "h": 62.24230429914083,
+   "secant": -0.045131478264344604,
+   "transfer": 0.9104208892490899
+  },
+  "head: fraction of rows absent": 0.960153335172479,
+  "embedding (no crossover)": {
+   "rows_moved": 0.039847718589328764,
+   "coverage": 0.6065446610305207,
+   "multiplicity": 32.66139904673595,
+   "alignment": 0.628045604000149
+  },
+  "constants": {
+   "pi2": 0.007731721378934299,
+   "pi3": 0.00023624846366112668,
+   "pi4": 8.397244453941033e-06,
+   "P": 4096,
+   "shares": {
+    "mu2": 0.007711842244074249,
+    "tau2": 0.055234013685943564,
+    "sig2": 0.9370342649351221
+   },
+   "final_stream": {
+    "alpha": 0.9886808085712914,
+    "rho": 0.003965482769019029,
+    "chi": 0.007353708659689578
+   }
+  }
+ },
+ "256x1024": {
+  "collision, independent cotangents (exact)": {
+   "p_eff": 134.88075403068655,
+   "h": 210.87019298672837,
+   "secant": -0.120915336793196,
+   "transfer": 0.7776829366149248
+  },
+  "collision, independent cotangents (roe: 1/(1/P + pi2))": {
+   "p_eff": 129.27401578636,
+   "h": 202.06314914723973,
+   "secant": -0.11727548614741967,
+   "transfer": 0.7835914393704325
+  },
+  "collision, declared targets, Gaussian rows [w2] (exact)": {
+   "p_eff": 40.22427281591713,
+   "h": 62.18413998723844,
+   "secant": -0.04509415554071472,
+   "transfer": 0.9104915501404452
+  },
+  "collision, declared targets, Gaussian rows (roe)": {
+   "p_eff": 36.14071249115945,
+   "h": 55.7696984288637,
+   "secant": -0.040929306861312686,
+   "transfer": 0.9184111608845634
+  },
+  "collision, declared targets, w1-modulated rows [w1, w3; Q, K declared] (exact)": {
+   "p_eff": 46.46540169947584,
+   "h": 71.98768231258599,
+   "secant": -0.05127627628383158,
+   "transfer": 0.8988617673560351
+  },
+  "collision, fully shared cotangent (limit)": {
+   "p_eff": 32.73121166601595,
+   "h": 50.414067056524125,
+   "secant": -0.03737584199880917,
+   "transfer": 0.9252226400294966
+  },
+  "wv block 0, uniform targets (roe)": {
+   "p_eff": 64.72028308315953,
+   "h": 100.66238293615288,
+   "secant": -0.06819869282570379,
+   "transfer": 0.8677816120923796
+  },
+  "wv block 0, declared targets (roe)": {
+   "p_eff": 32.94882670612229,
+   "h": 50.755895962178485,
+   "secant": -0.03760476672005175,
+   "transfer": 0.9247823059534559
+  },
+  "wv block 3, uniform targets (roe)": {
+   "p_eff": 77.84008850375545,
+   "h": 121.27092509908871,
+   "secant": -0.07941043009999327,
+   "transfer": 0.8477840385102985
+  },
+  "wv block 3, declared targets (roe)": {
+   "p_eff": 37.29078805774615,
+   "h": 57.576232904394644,
+   "secant": -0.042112168661218696,
+   "transfer": 0.916154928287889
+  },
+  "wo, uniform targets (exact)": {
+   "p_eff": 11.815598258735896,
+   "h": 17.55989834370652,
+   "secant": -0.013899294423378117,
+   "transfer": 0.9715109196636911
+  },
+  "wo, declared targets (exact)": {
+   "p_eff": 2.9409055244724858,
+   "h": 3.6195635952922,
+   "secant": -0.0029512955080835956,
+   "transfer": 0.9938817467238965
+  },
+  "head, collision Gram, uniform softmax: uniform rows": {
+   "p_eff": 48.134325547249354,
+   "h": 74.60922176236903,
+   "secant": -0.05289334670118162,
+   "transfer": 0.8958443277889859
+  },
+  "head, collision Gram, uniform softmax: target-weighted rows": {
+   "p_eff": 70.39140947650435,
+   "h": 109.5705674436085,
+   "secant": -0.07313568011567717,
+   "transfer": 0.8589183864959524
+  },
+  "head, collision Gram, uniform softmax: absent rows": {
+   "p_eff": 32.73121166601595,
+   "h": 50.414067056524125,
+   "secant": -0.03737584199880917,
+   "transfer": 0.9252226400294966
+  },
+  "head, as constructed (final stream, logit variance 1/3, fan 256): uniform rows": {
+   "p_eff": 54.95952249553009,
+   "h": 85.33021605838015,
+   "secant": -0.05935545710812451,
+   "transfer": 0.8838868668278179
+  },
+  "head, as constructed: target-weighted rows": {
+   "p_eff": 70.39140947650435,
+   "h": 109.5705674436085,
+   "secant": -0.07313568011567717,
+   "transfer": 0.8589183864959524
+  },
+  "head, as constructed: absent rows": {
+   "p_eff": 40.0507503271978,
+   "h": 61.911571499341804,
+   "secant": -0.04491914984119627,
+   "transfer": 0.9108229511702474
+  },
+  "head: fraction of rows absent": 0.4620685144870772,
+  "embedding (no crossover)": {
+   "rows_moved": 0.5379318764915536,
+   "coverage": 0.9596459198741829,
+   "multiplicity": 2027.8166374379741,
+   "alignment": 0.331475487253839
+  },
+  "constants": {
+   "pi2": 0.007731721378934299,
+   "pi3": 0.00023624846366112668,
+   "pi4": 8.397244453941033e-06,
+   "P": 262144,
+   "shares": {
+    "mu2": 0.007711842244074249,
+    "tau2": 0.055234013685943564,
+    "sig2": 0.9370342649351221
+   },
+   "final_stream": {
+    "alpha": 0.9886808085712914,
+    "rho": 0.003965482769019029,
+    "chi": 0.007353708659689578
+   }
+  }
+ }
+}

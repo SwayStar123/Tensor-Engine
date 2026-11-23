@@ -1,0 +1,6 @@
+uniform  K=256 n=   64 P_eff=  51.36 h=  79.68  MC     113.42 +-   0.65  law     113.98 (z=-0.86)  P_eff=K control      74.03 (z=+60.5)
+uniform  K=256 n=  256 P_eff=  51.36 h=  79.68  MC    1058.25 +-   5.64  law    1065.15 (z=-1.23)  P_eff=K control     418.34 (z=+113.6)
+uniform  K=256 n= 1024 P_eff=  51.36 h=  79.68  MC   14011.57 +-  82.17  law   14008.54 (z=+0.04)  P_eff=K control    3629.05 (z=+126.4)
+zipf1.1  K=256 n=   64 P_eff=  10.34 h=  15.24  MC     277.68 +-   7.52  law     312.27 (z=-4.60)  P_eff=K control      74.03 (z=+27.1)
+zipf1.1  K=256 n=  256 P_eff=  10.34 h=  15.24  MC    3693.69 +-  90.22  law    4275.56 (z=-6.45)  P_eff=K control     418.34 (z=+36.3)
+zipf1.1  K=256 n= 1024 P_eff=  10.34 h=  15.24  MC   57557.97 +- 1184.46  law   65526.08 (z=-6.73)  P_eff=K control    3629.05 (z=+45.5)

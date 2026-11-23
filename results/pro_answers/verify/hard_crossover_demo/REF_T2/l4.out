@@ -1,0 +1,29 @@
+F(0.1)=0.09808 F(1)=0.70503 F(3)=0.94887 F'(0)~0.985347 (c=0.985347)
+h_inf/(P_G) + 1/P_G as function of rho2 (should go 1 -> pi/2):
+  rho2=0.0001: (h_inf+1)/P_G = 1.00000
+  rho2=0.01: (h_inf+1)/P_G = 1.00012
+  rho2=0.1: (h_inf+1)/P_G = 1.00627
+  rho2=0.3: (h_inf+1)/P_G = 1.02553
+  rho2=1: (h_inf+1)/P_G = 1.07741
+  rho2=3: (h_inf+1)/P_G = 1.15451
+  rho2=10: (h_inf+1)/P_G = 1.25605
+  rho2=100: (h_inf+1)/P_G = 1.44363
+  rho2=1000: (h_inf+1)/P_G = 1.54508
+noise side c2/c^2 = 1.0086694964220213
+P_x=100 P_G=30 rho2=0.01: h(1)=153 h(20)=73 h(100)=46 h(372.1)=34 h(inf)=29 T_mix=30.00 drift F secant=0.026
+P_x=300 P_G=100 rho2=1.0: h(1)=235 h(20)=115 h(100)=108 h(372.1)=107 h(inf)=107 T_mix=0.33 drift F secant=0.072
+P_x=3000 P_G=1000 rho2=0.01: h(1)=4620 h(20)=2301 h(100)=1520 h(372.1)=1170 h(inf)=999 T_mix=33.33 drift F secant=0.304
+P_x=1000 P_G=100 rho2=0.01: h(1)=1441 h(20)=408 h(100)=183 h(372.1)=123 h(inf)=99 T_mix=10.00 drift F secant=0.080
+P_x=100 P_G=1000 rho2=0.01: h(1)=157 h(20)=119 h(100)=183 h(372.1)=345 h(inf)=999 T_mix=1000.00 drift F secant=0.168
+horizon P_x=1000 P_G=100 rho2=0.01: linear formula ['47.88', '12.00', '0.00', '0.00']; with exact moments ['49.10', '12.46', '0.03', '0.00']
+horizon P_x=3000 P_G=100 rho2=0.01: linear formula ['58.79', '20.28', '7.21', '1.67']; with exact moments ['60.01', '20.75', '7.42', '1.77']
+secant h for 0.083: 128.1617524425861
+  h=5: F secant 0.0041  Q secant 0.0081
+  h=30: F secant 0.0231  Q secant 0.0463
+  h=51: F secant 0.0378  Q secant 0.0755
+  h=100: F secant 0.0678  Q secant 0.1357
+  h=128: F secant 0.0829  Q secant 0.1658
+  h=300: F secant 0.1536  Q secant 0.3072
+  h=1000: F secant 0.2868  Q secant 0.5737
+  h=3000: F secant 0.3946  Q secant 0.7891
+local gate h <= n*2*0.083/(1-2*0.083): [51.0, 101.9, 203.8, 407.6]

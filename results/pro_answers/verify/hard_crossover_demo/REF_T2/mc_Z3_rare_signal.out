@@ -1,0 +1,62 @@
+# Z3_rare_signal: V=1024 P=1024 sum p^2=0.00929 P*sum p^2=9.51
+# kernel: {'rho2': 0.03, 'omega': 2.9297e-05, 'inv_px': 0.0085121, 'inv_pin': 0.0095389, 'k_tx_minus_omega': 2.9268e-05, 'P_x': 117.48, 'P_in': 104.83, 'P_G': 1024.0}
+# chain: E_r F^2=0.02686 E_r F'=0.94280 E[1/(1+r^2)]=0.97243
+T=  1 n=  64 step-in    MC 1.3796(0.0078) L2chain 1.3729 ratio 1.005(0.006)
+T=  1 n=  64 step-fresh MC 1.3337(0.0047) L2chain 1.3329 ratio 1.001(0.004)
+T=  1 n= 256 step-in    MC 2.5319(0.032) L2chain 2.5094 ratio 1.009(0.013)
+T=  1 n= 256 step-fresh MC 2.3456(0.019) L2chain 2.3474 ratio 0.999(0.008)
+T=  1 n=1024 step-in    MC 7.1373(0.13) L2chain 7.0553 ratio 1.012(0.018)
+T=  1 n=1024 step-fresh MC 6.3893(0.074) L2chain 6.4055 ratio 0.997(0.012)
+T=  1 n=  64 acc-in     MC 1.3796(0.0078) L2chain 1.3729 ratio 1.005(0.006)
+T=  1 n=  64 acc-fresh  MC 1.3337(0.0047) L2chain 1.3329 ratio 1.001(0.004)
+T=  1 n= 256 acc-in     MC 2.5319(0.032) L2chain 2.5094 ratio 1.009(0.013)
+T=  1 n= 256 acc-fresh  MC 2.3456(0.019) L2chain 2.3474 ratio 0.999(0.008)
+T=  1 n=1024 acc-in     MC 7.1373(0.13) L2chain 7.0553 ratio 1.012(0.018)
+T=  1 n=1024 acc-fresh  MC 6.3893(0.074) L2chain 6.4055 ratio 0.997(0.012)
+T= 10 n=  64 step-in    MC 0.18136(0.0011) L2chain 0.1839 ratio 0.986(0.006)
+T= 10 n=  64 step-fresh MC 0.17925(0.00086) L2chain 0.18216 ratio 0.984(0.005)
+T= 10 n= 256 step-in    MC 0.34279(0.0039) L2chain 0.35133 ratio 0.976(0.011)
+T= 10 n= 256 step-fresh MC 0.33453(0.0028) L2chain 0.34429 ratio 0.972(0.008)
+T= 10 n=1024 step-in    MC 0.9887(0.015) L2chain 1.021 ratio 0.968(0.015)
+T= 10 n=1024 step-fresh MC 0.95581(0.011) L2chain 0.9928 ratio 0.963(0.011)
+T= 10 n=  64 acc-in     MC 22.646(0.15) L2chain 22.763 ratio 0.995(0.006)
+T= 10 n=  64 acc-fresh  MC 22.611(0.13) L2chain 22.757 ratio 0.994(0.006)
+T= 10 n= 256 acc-in     MC 42.466(0.48) L2chain 42.833 ratio 0.991(0.011)
+T= 10 n= 256 acc-fresh  MC 42.347(0.38) L2chain 42.808 ratio 0.989(0.009)
+T= 10 n=1024 acc-in     MC 121.75(1.8) L2chain 123.12 ratio 0.989(0.015)
+T= 10 n=1024 acc-fresh  MC 121.28(1.4) L2chain 123.01 ratio 0.986(0.011)
+T= 30 n=  64 step-in    MC 0.11001(0.00048) L2chain 0.11023 ratio 0.998(0.004)
+T= 30 n=  64 step-fresh MC 0.10894(0.00046) L2chain 0.10929 ratio 0.997(0.004)
+T= 30 n= 256 step-in    MC 0.2009(0.0017) L2chain 0.20243 ratio 0.992(0.008)
+T= 30 n= 256 step-fresh MC 0.19667(0.0014) L2chain 0.19865 ratio 0.990(0.007)
+T= 30 n=1024 step-in    MC 0.56536(0.0065) L2chain 0.57127 ratio 0.990(0.011)
+T= 30 n=1024 step-fresh MC 0.54828(0.0054) L2chain 0.55609 ratio 0.986(0.010)
+T= 30 n=  64 acc-in     MC 80.126(0.45) L2chain 80.79 ratio 0.992(0.006)
+T= 30 n=  64 acc-fresh  MC 80.113(0.46) L2chain 80.779 ratio 0.992(0.006)
+T= 30 n= 256 acc-in     MC 139.35(1.3) L2chain 141.76 ratio 0.983(0.009)
+T= 30 n= 256 acc-fresh  MC 139.29(1.3) L2chain 141.71 ratio 0.983(0.009)
+T= 30 n=1024 acc-in     MC 376.36(4.8) L2chain 385.65 ratio 0.976(0.012)
+T= 30 n=1024 acc-fresh  MC 376.05(4.9) L2chain 385.46 ratio 0.976(0.013)
+T=100 n=  64 step-in    MC 0.10318(0.00062) L2chain 0.10289 ratio 1.003(0.006)
+T=100 n=  64 step-fresh MC 0.10234(0.00058) L2chain 0.10202 ratio 1.003(0.006)
+T=100 n= 256 step-in    MC 0.187(0.002) L2chain 0.18743 ratio 0.998(0.011)
+T=100 n= 256 step-fresh MC 0.18364(0.0018) L2chain 0.18392 ratio 0.998(0.010)
+T=100 n=1024 step-in    MC 0.5224(0.0077) L2chain 0.52559 ratio 0.994(0.015)
+T=100 n=1024 step-fresh MC 0.50908(0.0066) L2chain 0.51151 ratio 0.995(0.013)
+T=100 n=  64 acc-in     MC 435.79(1) L2chain 439.71 ratio 0.991(0.002)
+T=100 n=  64 acc-fresh  MC 435.99(1.1) L2chain 439.68 ratio 0.992(0.002)
+T=100 n= 256 acc-in     MC 639.3(2.8) L2chain 651.65 ratio 0.981(0.004)
+T=100 n= 256 acc-fresh  MC 639.96(2.7) L2chain 651.54 ratio 0.982(0.004)
+T=100 n=1024 acc-in     MC 1453.5(11) L2chain 1499.4 ratio 0.969(0.007)
+T=100 n=1024 acc-fresh  MC 1457(9.5) L2chain 1498.9 ratio 0.972(0.006)
+
+## report closed formulas
+L5 stationary step in-batch: C=4.3562e-04 h=Eu2/C-1=171.5; collision limit 1.0126 P_x-1=118.0; indep-history 3.446*pi*P_in/2-1=566.5
+L4 closed acc fresh T=100: D=363.8 C=1.017 h=356.7
+n=64: step-in MC 0.10318(0.00062) L5 0.10259 ratio 1.006(0.006) | acc-fresh MC 435.99(1.1) L4 427.88 ratio 1.019(0.002)
+n=256: step-in MC 0.187(0.002) L5 0.18623 ratio 1.004(0.011) | acc-fresh MC 639.96(2.7) L4 623.15 ratio 1.027(0.004)
+n=1024: step-in MC 0.5224(0.0077) L5 0.52078 ratio 1.003(0.015) | acc-fresh MC 1457(9.5) L4 1404.2 ratio 1.038(0.007)
+MC fan h (two-width secant 64/1024) step-in: T=1: 166.0, T=10: 151.7, T=30: 167.9, T=100: 172.3
+MC fan h (two-width secant 64/1024) step-fresh: T=1: 189.3, T=10: 157.6, T=30: 174.0, T=100: 177.5
+MC fan h (two-width secant 64/1024) acc-in: T=1: 166.0, T=10: 155.4, T=30: 195.7, T=100: 347.1
+MC fan h (two-width secant 64/1024) acc-fresh: T=1: 189.3, T=10: 156.0, T=30: 195.9, T=100: 345.9

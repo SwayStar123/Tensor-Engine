@@ -1,0 +1,7 @@
+uniform ids, context 5%, white: roe   925.07 | n=64:   941.61 (+-4.4%) n=256:   911.96 (+-0.6%) n=1024:   927.87 (+-0.3%) | dense Laplace on the realised Gram:   925.74
+uniform ids, context 5%, wv cotangent (Gamma): roe   225.42 | n=64:   257.19 (+-4.6%) n=256:   246.87 (+-3.0%) n=1024:   252.80 (+-0.8%) | dense Laplace on the realised Gram:   249.28
+uniform ids, shared 0.2% + context 5%, global mean 0.02 (fixed rows): roe   548.88 | n=64:   481.93 (+-7.4%) n=256:   552.29 (+-2.0%) n=1024:   571.13 (+-2.4%) | dense Laplace on the realised Gram:   553.70
+zipf 1, context 5%, white: roe    79.64 | n=64:    87.18 (+-13.0%) n=256:    88.85 (+-5.8%) n=1024:    86.82 (+-6.1%) | dense Laplace on the realised Gram:    85.08
+zipf 1, shared 1% + context 5%, global mean 0.0126 with wv profile and Gamma: roe    26.31 | n=64:    27.23 (+-14.5%) n=256:    28.98 (+-2.5%) n=1024:    26.84 (+-9.0%) | dense Laplace on the realised Gram:    28.20
+zipf 1, wo-like (rho = pi2, chi = kbar), white: roe     6.44 | n=64:     9.30 (+-9.2%) n=256:     8.45 (+-6.5%) n=1024:     8.28 (+-2.2%) | dense Laplace on the realised Gram:     8.55
+zipf 1, wo-like, global mean 0.0126 (row-dependent): roe     3.49 | n=64:     4.17 (+-8.8%) n=256:     3.81 (+-3.6%) n=1024:     3.72 (+-1.1%)

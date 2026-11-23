@@ -1,0 +1,16 @@
+zipf1 P=4096 mu2=0.05 tau2=0.0 law=glob   MC P_eff    27.63 [  27.11,  28.18] (2SE)   roe    19.94   exact/roe 1.386
+zipf1 P=4096 mu2=0.05 tau2=0.0 law=fixed  MC P_eff    20.66 [  20.46,  20.85] (2SE)   roe    19.94   exact/roe 1.036
+zipf1 P=4096 mu2=0.05 tau2=0.0 law=tok    MC P_eff    25.24 [  24.79,  25.70] (2SE)   roe    19.94   exact/roe 1.266
+real P=4096 mu2=0.0077116 tau2=0.055235 law=glob   MC P_eff    46.89 [  46.38,  47.41] (2SE)   roe    42.87   exact/roe 1.094
+real P=4096 mu2=0.0077116 tau2=0.055235 law=fixed  MC P_eff    46.17 [  45.64,  46.70] (2SE)   roe    42.87   exact/roe 1.077
+real P=4096 mu2=0.0077116 tau2=0.055235 law=tok    MC P_eff    46.16 [  45.62,  46.71] (2SE)   roe    42.87   exact/roe 1.077
+real P=262144 mu2=0.0077116 tau2=0.055235 law=glob   MC P_eff    34.95 [  34.71,  35.20] (2SE)   roe    32.91   exact/roe 1.062
+real P=262144 mu2=0.0077116 tau2=0.055235 law=fixed  MC P_eff    35.00 [  34.76,  35.25] (2SE)   roe    32.91   exact/roe 1.064
+real P=262144 mu2=0.0077116 tau2=0.055235 law=tok    MC P_eff    35.09 [  34.84,  35.35] (2SE)   roe    32.91   exact/roe 1.066
+zipf1 P=262144 mu2=0.0 tau2=0.0 law=tok    MC P_eff    87.78 [  85.55,  90.13] (2SE)   roe    79.03   exact/roe 1.111
+zipf1.2 P=262144 mu2=0.0 tau2=0.0 law=tok    MC P_eff    21.71 [  21.14,  22.30] (2SE)   roe    18.20   exact/roe 1.193
+real P=262144 mu2=0.0 tau2=0.0 law=tok    MC P_eff   133.47 [ 131.40, 135.62] (2SE)   roe   129.27   exact/roe 1.032
+
+real	0m31.778s
+user	0m29.514s
+sys	0m1.318s

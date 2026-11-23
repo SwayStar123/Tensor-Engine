@@ -1,0 +1,34 @@
+
+## block 0: gate logit, widths 32 / 128 / 512
+f_down's own step: measured 6.890 3.917 3.189 | closed 6.736 3.935 3.167 | slope -0.278 vs -0.272
+f_up's own step: measured 3.087 1.460 0.712 | closed 2.977 1.462 0.714 | slope -0.529 vs -0.515
+upstream groups, quadrature: measured 1.470 0.709 0.359 | slope -0.509 | closed 1.414 0.707 0.354 slope -0.500
+all groups: measured 7.961 4.358 3.339 | slope -0.313 | closed 7.499 4.256 3.265 slope -0.300
+P_d 82 (h_d 128), P_u 106
+at 512: (all^2 - D^2) / D_flat^2 = 0.122; if the rest keeps falling like n^-1 it meets D's flat part at width 62.7; gate crossover n_gate = h_d + that = 191
+closed: rho_U = (m_d/n0)(1 + c(m_d-1)/P_u) = 0.261, rho_R = 2/n0 = 0.062, n_gate = (pi P_d/2)(1 + rho_U + rho_R) = 171
+   closed slope 32-512: -0.281
+   closed slope 128-1024: -0.167
+   closed slope 128-512: -0.202
+   closed slope 512-1024: -0.097
+
+## block 1: gate logit, widths 32 / 128 / 512
+f_down's own step: measured 6.836 3.923 2.983 | closed 6.809 3.905 2.972 | slope -0.299 vs -0.299
+f_up's own step: measured 3.354 1.465 0.703 | closed 3.099 1.482 0.709 | slope -0.563 vs -0.532
+upstream groups, quadrature: measured 119.125 46.622 26.197 | slope -0.546
+all groups: measured 204.499 82.109 47.974 | slope -0.523
+P_d 97 (h_d 151), P_u 112
+at 512: (all^2 - D^2) / D_flat^2 = 336; if the rest keeps falling like n^-1 it meets D's flat part at width 1.72e+05; gate crossover n_gate = h_d + that = 1.72e+05
+
+## block 2: gate logit, widths 32 / 128 / 512
+f_down's own step: measured 6.597 3.874 2.857 | closed 6.774 3.919 2.856 | slope -0.302 vs -0.311
+f_up's own step: measured 3.101 1.511 0.730 | closed 3.028 1.477 0.725 | slope -0.522 vs -0.515
+upstream groups, quadrature: measured 881.101 233.901 162.823 | slope -0.609
+all groups: measured 1944.983 647.620 458.479 | slope -0.521
+P_d 107 (h_d 168), P_u 113
+at 512: (all^2 - D^2) / D_flat^2 = 3.42e+04; if the rest keeps falling like n^-1 it meets D's flat part at width 1.75e+07; gate crossover n_gate = h_d + that = 1.75e+07
+
+## inversion of a measured window slope into a crossover width, slope = -1/(2 (1 + n/n_gate)) at the window's geometric mean (valid when the n^-1/2 parts fall exactly like n^-1/2)
+block 0, module path 128-1024: slope -0.15 -> n_gate = 155
+block 1: slope -0.33 -> n_gate = 703
+block 2: slope -0.44 -> n_gate = 2655

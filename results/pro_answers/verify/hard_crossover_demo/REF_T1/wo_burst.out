@@ -1,0 +1,4 @@
+E[1/max] = 0.00195, multinomial same-window level 0.00966, measured 0.012306, eps = 0.00264
+B=1: white cotangent wo P_eff  multinomial    7.03 (roe    4.95)   with burstiness    5.48 (roe    3.95)  ratio 0.780
+B=4: white cotangent wo P_eff  multinomial    9.42 (roe    7.23)   with burstiness    9.42 (roe    7.48)  ratio 1.000
+B=256: white cotangent wo P_eff  multinomial   11.33 (roe    8.52)   with burstiness   15.60 (roe   10.59)  ratio 1.377

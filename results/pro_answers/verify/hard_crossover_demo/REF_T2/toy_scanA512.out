@@ -1,0 +1,14 @@
+[gaussA V=128 unif P=64 tau=1.0 T=512] n=256: opt log2 eta0 -0.023 (per-seed -0.022 se 0.031) min loss 0.005176
+[gaussA V=128 unif P=64 tau=1.0 T=512] n=512: opt log2 eta0 -0.934 (per-seed -0.934 se 0.022) min loss 0.003554
+[gaussA V=128 unif P=64 tau=1.0 T=512] n=1024: opt log2 eta0 -1.385 (per-seed -1.385 se 0.018) min loss 0.003093
+[gaussA V=128 unif P=64 tau=1.0 T=512] n=2048: opt log2 eta0 -1.674 (per-seed -1.675 se 0.019) min loss 0.002881
+drift 256->512: -0.911 oct/doubling (paired se 0.027)
+drift 512->1024: -0.451 oct/doubling (paired se 0.014)
+drift 1024->2048: -0.289 oct/doubling (paired se 0.017)
+SGD [gaussA V=128 unif P=64 tau=1.0 T=512] n=256: opt log2 eta0 2.850 (per-seed 2.848 se 0.028) min loss 0.004972
+SGD [gaussA V=128 unif P=64 tau=1.0 T=512] n=512: opt log2 eta0 1.899 (per-seed 1.900 se 0.018) min loss 0.003418
+SGD [gaussA V=128 unif P=64 tau=1.0 T=512] n=1024: opt log2 eta0 1.435 (per-seed 1.435 se 0.010) min loss 0.002965
+SGD [gaussA V=128 unif P=64 tau=1.0 T=512] n=2048: opt log2 eta0 1.139 (per-seed 1.140 se 0.009) min loss 0.002751
+SGD drift 256->512: -0.951 oct/doubling (paired se 0.026)
+SGD drift 512->1024: -0.464 oct/doubling (paired se 0.016)
+SGD drift 1024->2048: -0.296 oct/doubling (paired se 0.012)

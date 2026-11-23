@@ -1,0 +1,587 @@
+HARD_crossover_demo: does width transfer hold at the release demo's shape?
+
+Labels: [proved] has a proof or an explicit reduction to a refereed result (named); [heuristic] is a derivation with
+a stated gap; [numerical] is a seeded computation (quadrature over the declared law, Monte Carlo, or the shipped code
+path on CPU). Numerics check derivations and are never their input. Corpus statistics are declared inputs (a counted
+unigram table and target-collision table), not fits. Backing scripts and logs: `verify/hard_crossover_demo/` (§10).
+Each theory part was refereed by a separate agent; the referee corrections are applied and named where they changed a
+claim.
+Convention: drift = octaves of optimum base lr per width doubling, positive = rises with width; it is minus the
+step-size secant (the "secant" of §2.4 and §4, negative). tau = 0.083 is the gate's tolerance (`plan.TAU`,
+PROTOCOL.md). Below, S is the sequence length except in Gram formulas, where S is the positions' input Gram.
+
+
+0. Verdict
+==========
+
+V1 [numerical] Real text moves every derived sign read of the dense demo from far before its crossover to past it
+   at step 1. At B = 256, S = 1024 on the FineWeb-Edu unigram law the step-1 meeting fans are h = 72-74 (`w1`/`w3`),
+   84-90 (`w2`, direct sign Monte Carlo; the law's form is not exact there), 72 (head, uniform rows), 116 (head,
+   target-weighted), 51-63 (`wv`, heuristic), <= 24 (`wo`, heuristic), against h = 66,295 for a token-input read
+   under uniform ids. `wk` is not derived. All derived fans are below the proxy width 256.
+V2 [proved arithmetic; fans numerical] Past the crossover is not on the plateau. With lr ∝ n^-1 the own-output
+   change is ∝ sqrt(1 + h/n). Its 256 -> 2048 secant is within tau for h <= 128 under the equal-action premise F and
+   h <= 57 under the curvature premise Q (§3.5); the first doubling alone (256 -> 512) for h <= 71 under F; the
+   local slope at 256 for h <= 51 under F. The step-1 MLP and head fans pass only the F secant.
+V3 [numerical, CPU shape] In training the fans fall. On the shipped Engine arm (real text, width 256 and 512,
+   B·S = 1024) blocks 1-3 and the head have P_x and P_Ḡ of 1-8 from step 8 on, so every fan there is <= 12: the stream grows a
+   shared direction (top eigen-share of the input covariance 0.05 -> 0.3-0.97). Block-0 `w2`/`wo` have P_x 7-83 and
+   fans 3-20. Block 0's token-input readers keep unweighted P_x = 115-145 and their signal count is noise-limited.
+V4 The registration. "none" is not derivable. Under F or Q the drift is >= 0 (the optimum base lr rises with
+   width) and bounded by the fan; with feedback neither sign nor size is fixed (toys, §3.7). Register
+   `undetermined`, with the predicted interval of §5: +0.00 to +0.08 under F, up to +0.17 under Q (noise side;
+   +0.15 for the step-1 head). The trained fans of V3 give <= +0.010 (F) and <= +0.019 (Q) on the secant for blocks
+   1-3 and the head, <= +0.016 and <= +0.032 with block-0 `w2`/`wo`: inside tau. Best single reading [heuristic]:
+   a small drift inside tau; the CPU-shape lr optimum agrees (§5.3). A measured drift outside [0, 0.17] refutes
+   F and Q at these fans, not an engine exponent.
+V5 The minimal deciding premise is one of: (a) the lr optimum tracks equal own-output change per step (F) at fans
+   h <= 128 (secant test; h <= 51 for the rule's local test of §6.6); or (b) the trained-Gram collapse of V3 holds at the demo shape for every read that carries weight in
+   the optimum (then both F and Q give "inside tau"). Neither is proved. (b) is checkable on one demo-shape run by
+   the kernel probe of §8.3.
+V6 The engine rule (§6) emits the crossover per sign read from the declared table, batch and sequence, moves no
+   coefficient, and makes `predictions.py` say "none" only when every stepped read is on its plateau at tolerance
+   tau; otherwise "undetermined" with the step-1 interval.
+
+Not predicted: the Llama joint logits row and the GDN/KDA hybrids' rows at the demo batch (§4.4, §9).
+
+
+1. Declared inputs
+==================
+
+Demo: dense Llama, widths 256/512/1024/2048, depth 4, S = 1024, B = 256 (P = 262,144 positions), V = 50,304, AdamW
+(0.9, 0.95), eps 1e-8, 512 steps, 2% warmup then cosine to 10%, EMA half-life 32; Engine hidden-matrix lr ∝ n^-1.
+
+Token law [numerical; counted, one shard of FineWeb-Edu sample-100BT, GPT-2 BPE, 134.2M tokens]:
+
+  unigram power sums    pi_2 = sum p^2 = 0.0077317 ± 3.7e-5,  pi_3 = 2.3625e-4,  pi_4 = 8.397e-6;  entropy 7.661 nats
+  target collisions     beta_v = sum_y q(y|v)^2;  b_1 = sum p_v beta_v = 0.062966,  b_2 = 2.5398e-4,  b_3 = 7.1023e-6,
+                        b_4 = 2.4295e-7;  centred: b_1c = 0.055231, b_2c = 2.4079e-4, b_3c = 6.8486e-6
+  ratios                1/pi_2 = 129.3,  pi_3/pi_2 = 0.03056,  b_2/b_3 = 35.76 (centred 35.16)
+  cotangent energy      common mean 0.77%, token-conditional 5.52%, residual 93.71%
+  two-token context     beta^(2) ≈ 0.127-0.134
+  in-batch sum c^2/P^2  B = 1: 0.011016 (1.27 x multinomial);  B = 256: 0.007744 (≈ multinomial)
+  same-window prefix collision 0.012312 against cross-window 0.007734
+  head rows with no target in a demo batch: 26,356 of 50,304 (0.524, counted)
+
+The single shard is the statistics' only source; the standard errors above are within-shard.
+
+The declared target-dependence law used throughout: the next token depends on the current token through q(.|v)
+(`target_collision`), and on nothing else. What the context beyond the current token adds is measured (replica check,
+§3.2) but not modelled.
+
+
+2. Target 1: P_eff from the declared law at step 1
+==================================================
+
+Notation: G = sum_p d_p x_p^T over P positions, S_pq = x_p·x_q/n, <s> its mean diagonal, row i's cotangents
+d_i ∈ R^P. The refereed law (P300 (8)): A^2 = n<s>(1 + (2/π)(n-1)/P_eff), h = πP_eff/2 - 1.
+
+2.1 General form
+T1.1 [proved] 1/P_eff = mean_i R_i/tr S with R_i = d_i^T S^2 d_i / d_i^T S d_i, a Rayleigh quotient of S in the
+     S-weighted cotangent. Hence tr S/λ_max(S) <= P_eff <= tr S/λ_min^+(S). Proof: substitute u_i = S^{1/2} d_i.
+T1.2 [proved] Token-determined inputs (one unit vector per token, distinct tokens orthogonal in the population Gram):
+     S is block-constant, its eigenvalues are the token counts c_v, and
+        R_i = sum_v c_v D_iv^2 / sum_v D_iv^2,   D_iv = sum_{p: token v} d_ip.
+     P_eff is then a count-weighted mean of collision counts, weighted by each row's per-token cotangent energy.
+T1.3 [proved] Independent zero-mean cotangents with equal variance: E D_iv^2 ∝ c_v, and the ratio of expectations
+     gives 1/P_eff^roe = sum_v c_v^2/P^2 (c_v the token counts in the batch), whose expectation over multinomial counts is 1/P + (1 - 1/P) pi_2. This is
+     the diagnosis' collision count 1/(1/P + sum p^2). It is exact only for uniform ids.
+T1.4 [proved, roe only] Token-conditional shared signal. If d_ip = a_i(v_p) + noise with signal share r per position
+     and kappa = M_2/P the mean count seen by a position, then
+        1/P_eff^roe = (1 - w)(1/P + (1 - 1/P) pi_2) + w M_3/(P M_2),   w = r kappa/(1 + r kappa),
+     M_k the k-th count moments. The shared part reads the size-biased collision count M_3/(P M_2) -> pi_3/pi_2
+     (independent of B·S), and its weight w -> 1 as P grows: more data lowers P_eff toward 1/(pi_3/pi_2) = 32.7 for a
+     pure token-mean signal, toward b_2/b_3 = 35.8 for the declared target law.
+T1.5 [numerical] roe is not the estimand. The exact value (expectation of the ratio) is above roe by 1.03 (real law,
+     white cotangents), 1.11 (Zipf 1), 1.19 (Zipf 1.2). On Zipf 1.1, V = 64, K = 256 the trace form fails its Monte
+     Carlo over K uses (z = -4.6 to -6.7) and the ratio form passes (|z| <= 0.7). The declared-law shared limit is 35.8 roe and
+     39.6 exact.
+
+2.2 Per matrix kind at the demo shape [numerical unless marked; torch-default init kernels, see C5]
+
+  kind                                   P_eff        h        note
+  embedding (token-indexed, no fan sum)  none         none     [proved] no crossover; held-out action = coverage:
+                                                               0.42 / 0.57 / 0.945 of rows touched at B = 1 / 4 / 256
+  Gaussian-row reference, real windows   40.2         62       exact estimand; direct sign MC 39.4; roe 36.1;
+                                                               a reference law, not a demo matrix
+  w1 / w3 (block 0)                      46.5-47.9    72-74
+  w2 (block 0)                           54-58        84-90    SwiGLU product input; the law's form is not exact
+  wq                                     as w1 at init         [heuristic] cotangents pass the attention Jacobian
+  wk                                     not derived
+  wv                                     33-37 roe             [heuristic] likely 36-41 exact
+  wo                                     ≲ 15.6       ≲ 24     [heuristic] context-mixed input, Gram 1/max(p,q)
+  head, uniform row mean                 46.6         72
+  head, target-weighted rows             74.3         116      rows weighted by target mass (0.52 of rows are empty)
+  collision only, independent cotangents 134.9        211      roe 129.3
+  uniform ids, token-input read          42,206       66,295
+
+T1.6 [proved] Causal mean attention with independent logits gives the position Gram S_pq = 1/max(p,q) within a
+     sequence; `wo`'s low count is this shared-prefix direction plus collisions.
+T1.7 [numerical] Real-window exact P_eff falls with batch at S = 1024: 67.9, 61.2, 56.5, 40.2 at B = 1, 4, 8, 256.
+     So more sequences lower the crossover on real text. Not monotone in general (C3).
+
+2.3 The crossover fan
+h = πP_eff/2 - 1 per kind is the table's third column. The own-output change with lr ∝ n^-1 is ∝ sqrt(1 + h/n)
+[proved, P300 (8)]: flat for n >> h, falling like n^-1/2 for n << h. Width 2048's step over width 256's:
+0.911 (h 62), 0.90 (72-74), 0.88-0.89 (84-90), 0.853 (116), 0.358 (uniform ids).
+
+2.4 Shipped-path check at init [numerical; `experiments/models/llama.py` as constructed, width 256, S = 1024,
+V = 50,304, B = 1..16, real text and true next token]
+QKV 58-60 -> 53-57, w1/w3 78-80 -> 60, w2 69 -> 50, wo 3.6 -> 4.2, head 35 -> 43 (uniform rows; target-weighted 87)
+as B goes 1 -> 16; h = 78-94, secant -0.055 to -0.064 octaves per doubling over the demo widths. Controls: uniform
+ids -0.47; real ids with uniform targets P_eff 97-156; shuffled targets 64-78. The collision effect and the
+shared-target effect are both visible and separately removable. The diagnosis' own rows reproduce within 0.005.
+
+
+3. Target 2: past step 1 under Adam
+===================================
+
+3.1 Three observables, three fans [proved as definitions; the tempting single "effective count" does not exist]
+  h_in   in-batch action of one step on the batch it was computed from (P300's estimand);
+  h_1    fresh action of one step on an independent batch;
+  h_acc  fresh action of the accumulated update over T steps.
+Memory moves each of them, in different directions (C6).
+
+3.2 Kernel numbers [definitions; real-corpus token-level values numerical]
+  rho^2  per-entry squared signal-to-noise of the batch gradient. Replica check at P = 262,144: 40.84 ± 0.24
+         (the multinomial model would give 66.5).
+  P_x    fresh collision count of the input: 1/pi_2 = 129.3 at token level.
+  P_Ḡ    count of the population gradient, 1/chi_Ḡ: b_2/b_3 = 35.76 (replica 35.72, replica centred 35.12).
+  rho^2 ∝ B·S (multinomial model: P(b_2 - pi_2/V)); P_x and P_Ḡ do not depend on B or S. This is how T2.2 depends
+  on batch and sequence.
+
+3.3 Scalar Adam constants [numerical quadrature for any (beta_1, beta_2); values at (0.9, 0.95), referee-recomputed]
+  stationary E u^2 = 0.051102, mean response c = 0.985347, c_2 = 0.979326, c_2/c^2 = 1.00867, sum g^2 = 0.050468,
+  E u^2/sum g^2 = 1.0126; independent-history factor on P_eff at s = 1, 2, 3, 5, 10, 20: 1, 1.484, 1.883, 2.469,
+  3.179, 3.469; maximum 3.478 at s ≈ 30; stationary 3.4464. Frozen-v limit (2/π)/(1 - beta_1^2) = 3.351.
+
+3.4 Laws
+T2.1 [proved] A^2 = nD + n(n-1)C for any coordinate-exchangeable update, with the Stein form of C. Added premise
+     (found by the referee): the cotangents are independent of the atoms' column values.
+T2.2 [proved for the ratio of expectations under M1-M3 (§3.6) and T2.1's added premise, with stationary constants
+     (T_eff ≳ 20; below that the scalar chain replaces c_2/c^2: D_T/sum g^2 = 1.57, 1.21, 1.08 at T = 1, 5, 20)]
+     Accumulated fresh action over T steps with slow weights:
+        h_acc + 1 = (c_2/c^2 + T_eff rho^2) / (T_eff rho^2/P_Ḡ + 1/P_x).
+     T_eff is the schedule's effective step count: 383.6 for the demo schedule, 370.3 with the EMA; warmup carries
+     1.8-1.9% of the noise weight. Decoupled weight decay does not enter the update direction.
+     Limits: noise side h -> 1.0087 P_x - 1; signal side h_∞ ∈ [P_Ḡ - 1, (π/2)P_Ḡ - 1]. Mixing time
+     T_mix = P_Ḡ/(rho^2 P_x). Step-1 roe form h(1) = (π/2)(1 + rho^2)/(rho^2/P_Ḡ + 1/P_x) - 1.
+T2.3 [proved, same premises] Horizon. T*_eff(n) = [c_2/c^2 - (n+1)/P_x] / [rho^2((n+1)/P_Ḡ - 1)]. Width n is past the
+     accumulated crossover for all later times iff n > h_∞. If P_Ḡ > n + 1 > c_2 P_x/c^2 it is an exit time: the
+     width starts past the crossover and falls back before it.
+T2.4 [proved under M1-M3] Stationary single step. Independent histories multiply P_eff by 3.4464. A
+     collision-dominated read gives h -> 1.0126 P_x - 1, that is P_eff x 0.645: the memory's dilution cancels because
+     the collisions recur in every batch (MC: 0.68).
+T2.5 [heuristic, referee] Past about 20 steps the crossover is 98.8% a linear effect of the sample Gram
+     (E u^2/sum g^2 = 1.0126): SGD with the same accumulated direction shows it, and it vanishes for orthogonal
+     features. The sign nonlinearity matters at step 1 only.
+
+3.5 Demo-shape values [numerical evaluation of T2.2-T2.3 on the corpus numbers]
+  step-1 roe fan h(1) = 56.2 (replica rho^2), 55.8 (multinomial rho^2)
+  T_mix = 0.004-0.007 steps: at the demo batch the signal side is reached within the first step
+  h_∞ ∈ [34.8, 55.2] (centred [34.2, 54.2]); noise-only limit 129.5
+  horizon: every demo width (n >= 256 > 55.2) is past the accumulated crossover from the first step on, at these
+  token-level numbers. No finite horizon is needed.
+Plateau thresholds [proved arithmetic on sqrt(1 + h/n)]: the 256 -> 2048 secant equals tau at h = 128.2
+(P_eff 82.2) under F, and at h = 56.6 (P_eff 36.7) under Q = 2F.
+
+3.6 Premises of the trained regime, each checkable
+  M1 linear response: per-entry signal below noise per step (rho^2 per step of order 1 or less after averaging).
+  M2 slow weights: the population gradient is correlated over the memory window.
+  M3 ratio of expectations for the accumulated estimand (bias up to 9-13% on h with heavy heads; referee).
+  W  rho^2, P_x, P_Ḡ are width-independent.
+  S1 the input covariance has no growing shared direction (else P_x falls and T1.1's lower bound takes over).
+Trained check (§8.3): M2 fails as stated (correlation time 1-4 steps, T_eff is a few steps, not 370); S1 fails for
+every position-mixed read from step 8; W holds at init within 10-25% and within about 2x later where measurable.
+M2's failure is harmless while T_eff >> T_mix (true at the demo batch); otherwise it raises the fan toward
+1.0087 P_x - 1. S1's failure lowers the fan through P_x.
+
+3.7 What the lr optimum reads
+  F [premise] equal own-output change per step: optimum base lr ∝ sqrt(1 + h/n)^-1 x n^-1 scaling, local drift
+    h/(2(n + h)) octaves per doubling, positive (the optimum rises with width).
+  Q [proved in the no-feedback one-window quadratic model] the optimum of a quadratic loss in the step size drifts
+    by 2F.
+  R [premise] a read that carries no weight in the loss: 0.
+[numerical, referee] Toy models with feedback follow none of F, Q, R: the drift's sign can flip, and it is the same
+under SGD. The fans are the strong part of this section; the map from a fan to an lr-optimum drift is the weak one.
+
+
+4. Target 3: the logits' joint first-step change, and the KDA gate
+==================================================================
+
+4.1 Aligned gain
+T3.0 [proved] -<e, δZ> = η‖G‖_1 for a sign step: the loss-aligned first-order gain has no crossover. It is
+     width-flat when fan-out ∝ width; a fixed fan-out read (`f_down`) falls like n^-1/2 (measured slope -0.421).
+     The crossover is in the non-aligned part of δZ, which costs through curvature.
+
+4.2 Count law for one stream writer feeding the head (m x n writer, readout to V logits)
+T3.1 [proved] Four-class decomposition of E‖δZ‖^2 by (same/different writer row) x (same/different column), with
+     Gaussian closed forms T_a..T_d (verify: `T3/mc_bilinear*.py`).
+T3.2 [proved, Gaussian premises]
+        R = 1 + c(n-1)/P^J + c(m-1)/V_eff + c(m-1)(n-1)/Q_eff,  c = 2/π,   RMS(δZ) = η sqrt(tr K · R/(P V)).
+     First crossover n_1 = (π/2)/(1/P^J + k/V_eff) for m = k n; second n_2 = Q_eff/V_eff + Q_eff/(k P^J).
+     n_2 = P^J + V_eff/k only if Q_eff = P^J V_eff, which is [heuristic].
+     P^J is the writer's P_eff seen through the downstream Jacobian; V_eff the readout's effective output count.
+T3.3 [proved for isotropic readout, uniform softmax, Frobenius norm, step 1] V_eff = V.
+T3.4 [numerical, referee] In the curvature metric H(π) with π ≈ unigram, V_eff^H = (1 - pi_2)/(pi_2 - pi_3) = 132.4.
+     On a real run 1/sum π̄^2 is 73 (step 8), 366 (32), 147-156 (128-256) (§8.3). So the logits' crossover is
+     P^J-controlled, not V-controlled, once the softmax is near the unigram.
+
+Demo-shape values of T3.2 for one writer with m = n [numerical]:
+
+  P^J     Frobenius, V = 50,304: slope/doubling, 2048/256     curvature, V^H = 132: slope/doubling, 2048/256, n_2
+  40.2    -0.54   0.33                                         -0.12   0.78   173
+  47.0    -0.54   0.32                                         -0.13   0.77   179
+  56.0    -0.55   0.32                                         -0.13   0.76   188
+  74.3    -0.57   0.31                                         -0.15   0.74   207
+  134.9   -0.61   0.28                                         -0.19   0.68   267
+
+The Frobenius row is consistent in mean with the diagnosis' logits rows (per-group contributions -0.46 to -0.72
+under Zipf ids, joint -0.445, at CPU sizes), but no better than a constant guess: rms slope error 0.049 against
+0.045 (referee). It is not the row an lr optimum reads: the referee's toy gives a 100-step optimum
+drift of 0.15x (V << n) to 0.57x (V >> n) of the one-step RMS-greedy prediction. Withdrawn: "the RMS row decides the
+lr optimum whatever P_eff" (overstated in the first draft).
+
+4.3 Joint change across groups
+T3.5 [heuristic] sign(G) ≈ sqrt(c) G/r + noise per entry (r the entry's rms); the coherent parts of the groups' logit changes add as
+     vectors and the incoherent parts in quadrature. Premise: zero-mean, roughly Gaussian G entries. It fails by
+     1.4-3.3x for a non-centred head input. The observed -4.5% bias is not a constant.
+The Llama joint logits row is therefore not predicted in closed form. What is missing is listed in
+`verify/hard_crossover_demo/T3/KERNELS_NEEDED.md`: per-group JVP Grams of the logits (torch).
+
+4.4 KDA gate
+T3.6 [proved decomposition; D's φ factor heuristic] Gate pre-activation change a^2 = D^2 + U^2 + R^2: direct (the
+     gate matrix's own step, P_d its P_eff), upstream (`f_up`: the stream moved by earlier writers), residual. Crossover
+        n_gate = (π P_d/2)(1 + ρ_U + ρ_R),   ρ_U = U^2/D^2, ρ_R = R^2/D^2.
+     Block 0 on CPU [numerical]: ρ_U = 0.261, ρ_R = 0.062, n_gate = 171 under the measured P_d.
+     Demo shape [heuristic]: Zipf ids give P_d ≲ 80-215 and n_gate ≈ 170-450; the counted table caps a token-input
+     P_d at 1/pi_2 = 129.3, n_gate ≲ 270 with the CPU ρ_U, ρ_R. The proxy 256 is not guaranteed past it. The diagnosis' "gate not passed" was conditional on uniform ids.
+     Deeper blocks need rms(δz_l) of the stream at block l, which is the joint row of 4.3 and is not predicted.
+Hybrids at init on the shipped path [numerical, B <= 4]: real-text P_eff 80-120, h 125-185, secant -0.08 to -0.11:
+at or over tau at step 1 under F. Their demo-batch values were not computed (memory).
+
+
+5. Target 4: what the demo should register
+==========================================
+
+5.1 Own-output drift per read, octaves per doubling of the optimum base lr, positive = rises with width.
+Secant over 256 -> 2048 under F; Q doubles each entry. [numerical evaluation of proved laws; fans from §2-§3]
+
+  read / regime                              h          F secant   doublings 256->512->1024->2048   step 2048/256
+  Gaussian-row reference                     62         +0.045     0.074  0.040  0.021              0.911
+  w1 / w3                                    72-74      +0.051-0.053  0.084-0.086  0.046  0.024     0.90
+  w2                                         84-90      +0.058-0.062  0.095-0.100  0.053-0.056  0.03  0.88-0.89
+  head, uniform rows                         72         +0.051     0.084  0.046  0.024              0.899
+  head, target-weighted                      116        +0.076     0.122  0.070  0.038              0.853
+  wv                                         51-63      +0.038-0.046
+  wo                                         <= 24      <= +0.018                                   >= 0.963
+  accumulated, signal side (T2.2)            35-55      +0.027-0.041                                0.92-0.95
+  accumulated, noise side                    129.5      +0.084     0.133  0.077  0.042              0.840
+  trained position-mixed reads (§8.3)        <= 12      <= +0.010 (first doubling <= 0.016)         >= 0.98
+  collision only, independent cotangents     211        +0.121
+  uniform ids                                66,295     +0.494                                      0.358
+
+5.2 The registered prediction
+  direction   `undetermined` as a preregistered test. Under F or Q the sign is "rises"; with feedback it is open.
+  interval    [0.00, +0.084] octaves per doubling (256 -> 2048 secant) under F: lower end the trained fans, upper
+              end the noise-side limit of a token-input read. Under Q: [0.00, +0.167]. tau = 0.083.
+  inside tau  under F for every step-1 and signal-side read on the secant; the noise-side limit (h 129.5, +0.084)
+              sits just over tau. Under Q only for fans <= 57: `wo`, the accumulated signal side, the trained
+              position-mixed reads.
+  first doubling  256 -> 512 alone reads up to +0.10 (hidden, step-1 fans) and +0.12-0.13 (head target-weighted,
+              noise side) under F: a per-pair test at tau can fail where the secant passes.
+  error bar   the interval is the error bar. Its width is the open premise (F against Q against feedback) and which
+              regime's fan the optimum weights, not a sampling error. Corpus sampling error on h is under 1%.
+Statement for PROTOCOL.md: "Engine width drift: undetermined. The demo widths are past the step-1 meeting fans but
+not on their plateau within tau under every premise. Predicted magnitude 0.00-0.08 octaves per doubling (rising) if
+the optimum tracks equal own-output change, up to 0.17 if it tracks the one-window quadratic optimum. A drift in
+[0, tau] is consistent with both; one in (tau, 0.17] with the second; one outside [0, 0.17] beyond noise refutes
+both premises at these fans, and no engine exponent."
+
+5.3 Why not "none", and why not "rises"
+- "none" (the rule's test, §6.6: local slope at the proxy within tau) needs n_0 >= h(1/(2 tau) - 1) = 5.02 h under
+  F, so h <= 51. It is stricter than the secant test (h <= 128) because the gate also reads single doublings. Only `wo`, the accumulated signal side's lower half and the trained position-mixed reads
+  qualify; the step-1 hidden fans and the head do not.
+- "rises" as a test would need a lower bound above the gate's resolution. The lower end is 0.
+- [numerical] CPU-shape check of the Engine arm's lr optimum (real text, widths 64-512, 128 steps, 2 seeds; §8.3):
+  slope -0.011 ± 0.056 octaves per doubling. At that shape (64 -> 512) F with the init fans (h ≈ 100-160) predicts
+  +0.18 to +0.24 and Q twice that; F with the trained fans (h <= 12) predicts +0.036. The measurement excludes the
+  step-1-fan readings by more than 2σ and is consistent with the trained fans (0.8σ) on the 64 -> 512 secant, whose
+  512 point is one seed; over 64 -> 256 alone (-0.097 ± 0.059) it sits 2.4σ below them. It does not resolve tau.
+
+5.4 Minimal deciding premises (each sufficient; none proved)
+  D1 The optimum tracks F and every weighted read has h <= 128 at the demo shape. Then |drift| <= tau on the secant
+     (h <= 71: on every doubling; h <= 51: the rule's "none").
+  D2 The trained-Gram collapse (P_x, P_Ḡ of order 1-10 for position-mixed reads after the first few steps) holds at
+     the demo shape, and block 0's token-input readers carry negligible weight in the optimum or have h <= 57. Then
+     drift <= tau under F and Q.
+  D3 For the hybrids: the gate's P_d at the demo batch, and the stream's joint change at deeper blocks (§4.4).
+
+
+6. Target 5: the engine rule
+============================
+
+Design only; nothing in the repo was changed. File:line references are to HEAD 3e44c25.
+
+6.1 What the code does today
+- `crossover._pair` (crossover.py:502-522) emits a sign crossover at (π/2)·P_hard/n_base from the `positions`
+  BaseCount (linear.py:529-531), P_hard the trace's hard uses (8 x 32 at the demo: about 1.6x the proxy width),
+  `conservative=True`, `stated == ()`. P_hard is an upper bound on P_eff: a factor 4-6 loose at the trace shape,
+  1-3 orders at the run's shape.
+- `crossed_by` (crossover.py:142-144) returns False for every "above" identity, so no row is ever marked crossed.
+- The rule's P_eff is only the graph's `positions` exponent (graph.py:342); its value is never read.
+- `Coherence.sign_action` (use_kernels.py:183) is not the meeting's estimand: it is a ratio of traces, carries the
+  Jacobian mixing M, and adds the sample Gram's 1/n. [numerical] With the 1/n the law misses its Monte Carlo by
+  z = -61 at n = 64; with the population Gram it agrees within |z| <= 1.3.
+
+6.2 Where the rule lives
+Hook `Transform.action_meeting(law, betas, eps, step=1) -> Meeting | None` beside `action_ratio`
+(calculus.py:749); the base class returns None; `Wrapper` delegates. Every meeting is one law, A^2 ∝ n(1 + n/h);
+each transform supplies only its h.
+
+  Elementwise per-entry sign-like first step (Adam, sign descent, Lion, sign-of-EMA)   h = 1/chi - 1,
+                                                 chi = (2/π)/(P_eff F_s), F_s the filter factor at step s
+  Elementwise on a whole vector                                     Identity's meeting
+  factored / block moments on several uses (Adafactor, Adam-mini)   None
+  Identity (SGD)                                                    h = 1 + 1/chi_lin (P300 item 1); None until it lands
+  Muon, Shampoo, SOAP, any spectral step                            None (a leverage, not a count)
+  composites that do not override                                   None
+
+Record `crossover.Meeting` (frozen): `h`, `chi`, `count`, `estimand`, `kind` ∈ {exact, lower, approximate}, `step`,
+`filter_factor`, `batch`, `seq`, `flags`; methods `amplitude_onset(δ) = h/((1+δ)^2 - 1)`,
+`lr_onset(δ) = h/((1-δ)^-2 - 1)`, `slope_onset(τ) = h(1/(2τ) - 1)`,
+`lr_transfer(n0, n1) = sqrt((1 + h/n0)/(1 + h/n1))`, `drift(n0, n1) = log2(lr_transfer)/log2(n1/n0)`.
+
+`Derivation.met(constants: StepConstants) -> Derivation` (solve.py, the `_use_crossovers` idiom): per trained use
+with a meeting, one `Crossover` at ("delta", use) per axis the fan-in grows along, claim `positions_sign_action`,
+kind "identity", holds "above", power 2, crossover (h_max/n_base)^(1/a), constant chi/(1 - chi), regime "step one";
+it removes `_pair`'s hard-uses crossover for that tensor, adds the Stated texts, and changes no scale, factor or
+Rule. `Crossover` gains `meeting: Meeting | None = None`. `crossed_by` gains: with a meeting, crossed iff
+lowest < crossover (or `min_ratio(tolerance)`). A "lower" meeting is reported and emits no crossover. Refusals go to
+`Derivation.meetings_refused` with their reason.
+
+6.3 Inputs
+- Declared: the full unigram table (`DataLaw.tokens`; add `DataLaw.uniform(V)` so uniform must be declared), the
+  per-token `target_collision` and `cross_target_collision` (counted like the table; default independent targets),
+  batch B, sequence S (required; the defaults 1/1 are refused), betas, base eps.
+- Power sums are not sufficient: the estimand integrates over the multinomial counts (T1.5).
+- Derived from structure: collisions at token inputs, context and shared-direction parts (each primitive's
+  `first_step`), the read's extent and uses, the cotangent covariance (`loss_kernel` transport), fan-in and its
+  axes, filter taps, zero-gradient rows.
+- Plug-in `use_kernels.inverse_positions(gram, gamma) -> (value, kind)`, always on the population Gram:
+  collision-only reads exact (multinomial-count expectation of the ratio); block-only reads exact (P161 item 1's
+  quadrature); both parts with Gamma = I the trace value, kind "lower" (P300 #8: h >= h_trace); both parts with
+  Gamma ≠ I refused.
+- Batch knee [proved for the trace form]: B_sat = 1/(S sum p^2): 49 sequences for uniform ids at the demo, 0.13 for
+  the real table (already saturated at one sequence). Emitted as a batch-axis crossover, not put into the rule
+  language (it would move `sde`'s batch exponents).
+
+6.4 Stated texts (verbatim)
+
+`declared_positions`, narrowed, same name:
+"A sign-like update reads P_eff = {positions} effective positions in its weight gradient per step as an exponent only: declared or derived from the declared positions (the graph's or the use's `positions`), not from the data, and fixed along every axis it does not name. No rule reads its value; where a data law, batch and sequence are declared, `law P_eff` gives the value and the crossover it sets (`Derivation.met`), else the crossover is bounded by the hard uses only. For jointly Gaussian positions mu^-2 is pi/2 times the covariance count; for activated coordinates the gain reads mu^-2 for the actual sign response mu = E[x sign G], E x^2 = 1."
+
+`law_positions(data, batch, seq)`, name "law P_eff":
+"A sign read's P_eff is derived per use at batch {B} x sequence {S} from the declared data law (unigram table, collision probability {Σp²}; {targets}): 1/P_eff = E_d[d^T S^2 d / (K <s> d^T S d)], d ~ N(0, Gamma), the expectation of the ratio (`use_kernels.inverse_positions`), S the use's population input Gram and Gamma its cotangents' covariance over its K uses as the init composition gives them (`step_constants`). It sets the meeting fan h = pi P_eff / 2 - 1 only; the exponent is the graph's `positions` (`declared P_eff`), so no coefficient reads it."
+
+`MEETING_CONSTANT`, "meeting constant":
+"A meeting's crossover reads its terms' constants from the law, not at 1: the in-batch action is n D + n (n - 1) C (claim `positions_sign_action`; SGD: n D + n (n + 1) C), chi = C / D from the use's Gram and cotangent covariance (sign: (2/pi) / P_eff; linear: tr(S Gamma S) / (K tr(Gamma S))), so h = (1 - chi) / chi (linear: (1 + chi) / chi) is two-sided at its premises (`law P_eff`, `meeting coordinates`, `meeting scope`). `unit crossover constant` stays for every crossover without a meeting."
+
+`MEETING_SCOPE`, "meeting scope":
+"step 1, declared input law: a meeting is the first optimizer step from init on one batch drawn from the declared data law at the declared batch and sequence, its gradient Gaussian given the forward values (`step_gain_gaussian`), its Grams the init composition's (`step_constants`), the read's own in-batch output (no Jacobian mixing). It locates where the use's derived change exponent is measurable at that step; it says nothing of a trained Gram, other data, a later step (but `meeting past step one`) or the loss optimum, and it moves no exponent or coefficient."
+
+`MEETING_COORDINATES`, "meeting coordinates":
+"A meeting reads its gradient entries G_ij = sum_u d_ui x_uj as jointly Gaussian given the use's input Gram, the input coordinates independent across the fan-in (P300 (8); `conditionally Gaussian update coherence`): exact for Gaussian inputs, a CLT reading over the uses otherwise. A use is flagged approximate where its input law has an atom (ties: sign(0) = 0 lowers the n term), a kurtosis further than KURTOSIS_BAND from 3, or a Gram drawn per init (`Stat.random_gram`, `Stat.gated`); refused below MIN_TERMS effective terms per entry (`GradientLaw.effective_uses`). Flagged levels are not bounded: products and mixer outputs read -0.18 to +0.17 in log level against the law at CPU sizes, slopes within 0.03 (release_misses diagnosis section 2)."
+
+`MEETING_PAST_STEP_ONE`, "meeting past step one":
+"Past step one, a sign of a linear filter (sign descent, Lion) reads P_eff times sum_l h_l^2 / h_0^2 of its executed taps from zero state (`Filter.truncated_cross`; stationary: the past-step-one crossover), for lag batches drawn independently from the declared law with the init Gram and no weight change between them. An Adam step's history factor, SGD's later steps, and every trained Gram (shared feature directions picked up in training, which lower P_eff) are not derived: their past-step-one meeting is undetermined."
+
+`TWO_TERM_BATCH`, "two-term batch reading":
+"Along batch (and a traced sequence), 1/P_eff is read as a + 1/(B S): a its many-batch limit, the rest the independent uses. Exact for the trace form; for the expectation of the ratio its deviation at the declared B is computed and printed, and the crossover is emitted only where it is within SMALL_SIZES. Above the crossover `per-token positions` holds; below it P_eff and h grow like B."
+
+`INDEPENDENT_TOKENS`, narrowed:
+"token inputs i.i.d. over positions; targets independent of the inputs or, where `DataLaw.target_collision` is declared, dependent on the current token only (its same-token and cross-token target collisions): the first-step constants' model of the data. Dependence on the context beyond the current token is not modelled, so the law misses the shared target signal a context carries (it lowers P_eff)."
+
+Amendment from §3 to `MEETING_PAST_STEP_ONE`: Adam's independent-history factor is now a quadrature
+(`Elementwise.history_factor(betas, s)`: 1, 1.484, 1.883, 2.469 at s = 1, 2, 3, 5 for (0.9, 0.95); stationary
+3.4464), valid only for lag batches independent in their inputs. For a collision-dominated read it does not apply
+(T2.4: x0.645, derived under M1-M3 but not shipped, since M2 and M3 are not engine-checkable). So the Adam
+past-step-one meeting stays `undetermined` unless the read's Gram is block-only; the text keeps "not derived" for
+trained Grams.
+
+6.5 Refusals (`action_meeting` returns None, reason recorded)
+  R1  No declared law (no `DataLaw.tokens`, or B or S missing): no meetings; `declared P_eff` and the hard-uses bound
+      stay.
+  R2  No fan-in sum: `law.x is None` (a lookup, constant or bias input).
+  R3  Transform without a rule: spectral steps, factored or block moments on several uses, composites that do not
+      delegate, Identity before P300 items 1-2.
+  R4  eps not negligible: δ_eps = 1 - E[|G|/(|G| + eps)], G ~ N(0, σ_G^2), σ_G^2 = `expected_f2`/`numel`, must be
+      <= `EPS_NEGLIGIBLE` = 1e-2 (1-D quadrature). The finite-eps moments (P300 (10)) are not shipped.
+  R5  Gram not derivable: `FirstStepRefused` / `UnsupportedFirstStepError` (no loss kernel, several position axes,
+      pairwise loss, depth-tied parameters, a gated statistic). Internal Grams are never declarable.
+  R6  Gaussian premise: refuse if `effective_uses < MIN_TERMS` (2) or P(G_ij = 0) >= 1e-2; flag approximate, still
+      emitted, if |kurt - 3| > `KURTOSIS_BAND` (0.5), any atom, `random_gram` or `gated`. Declared precisions, not
+      fits.
+  R7  Routed member: emitted only if the route composes the member's selected uses (then `BALANCED_EXPOSURE` and
+      `ROUTED_SIGN_COHERENCE` are added to `under`); else refused.
+  R8  Zero-gradient rows are excluded from the row mean; if none is non-zero, refuse.
+  R9  SwiGLU product and mixer output (`w2`, `wo`): approximate, flagged by R6, emitted (slope tracks; level off by
+      -0.18 to +0.17). They count in the demo interval and block "none" only through the same slope-onset test.
+  R10 Fan-in not on a scaling axis: reported as a constant level, no crossover.
+  R11 Trained regime: a past-step-one record only for sign-of-filter transforms. No trained Gram is ever read.
+  R12 `step_constants` defaults batch = seq_len = 1: refused.
+  R13 A parameter shared across ops (tied, depth-shared): refused.
+  R14 Manifold steps (sphere, tangent projection): refused.
+  R15 Mixed Gram with Gamma ≠ I: refused; with Gamma = I: "lower", reported, no crossover.
+  R16 Until P300 item 1 lands there is no own-output, population, expectation-of-ratio field: the hook refuses
+      rather than read `sign_action`.
+  Not discharged by a meeting: `SIGN_UPDATE_OPERATOR`, `grown_operator` (P161 #19).
+At the demo, R16 refuses every read until P300 item 1 lands. After it, R15 still refuses every hidden matrix whose
+cotangents carry the target signal (Gamma ≠ I) until the exact mixed estimand exists, and R9 flags `w2` and `wo`.
+Either way the rule's output at the demo is "undetermined".
+
+6.6 `predictions.py`
+- `plan` declares `DATA = DataLaw(tokens=<the counted GPT-2 BPE table, committed, sha256 registered>, targets=<the
+  next-token marginal>, target_collision=<counted per token>)`, B 256, S 1024, betas, eps.
+- Per variant: `d.met(step_constants(..., batch=256, seq_len=1024, data=DATA, eps=1e-8))` at the proxy width;
+  independent of `TRACE_SEQ` (a test pins it).
+- JSON gains `"law"` and `"meetings"` (per group: use, layers, P_eff, h, kind, flags, `slope_onset`, `crossed` and
+  `change_ratio` per width, `drift`, refusals).
+- `meeting_drift(meetings, widths, τ)`: "none" only if every stepped group has an exact step-one meeting and
+  n_0 >= slope_onset(τ) with h_max; else "undetermined" with `step1_interval`. Not "rises": the step-1 meeting does
+  not transfer to the 512-step optimum. `plan.drift_test` already gives no test for an unknown direction
+  (plan.py:252-254).
+- Zero rendered coefficient moves: `derive_for` never calls `met`; goldens print stated names and norm-eps
+  crossovers only.
+Tests (specified, not run) and the list of every file:line that encodes P_eff = 1 are in
+`verify/hard_crossover_demo/T5/HANDBACK.md` §5-§6.
+
+Conflict to resolve when implementing: graph.py:342-351 says P_eff/B is fixed under batch scaling while
+`PER_TOKEN_POSITIONS` (assumptions.py:1629-1633) says P_eff does not grow with B. Each holds on one side of B_sat.
+
+
+7. Counterexamples and strongest true replacements
+==================================================
+
+C1 False: "P_eff is the collision count 1/(1/P + sum p^2)". Real demo batch: 129 against 40-58 measured-law values;
+   shuffling the targets alone moves the shipped-path value from 53-60 to 64-78.
+   True: T1.2, with the row's own per-token cotangent energy as the weight; the collision count is its
+   independent-cotangent special case and an upper reference on real text.
+C2 False: "ratio of expectations is good enough" / "the global form equals the per-token mean". Zipf 1.1, V = 64,
+   K = 256 uses:
+   10.34 against 11.96, z = -4.6 to -6.7.
+   True: roe is a lower bound on P_eff at Gamma = I (P300 #8); the gap is 3% on the real law with white cotangents
+   and 11-19% on Zipf 1-1.2.
+C3 False: "more sequences raise P_eff" (true for uniform ids up to B_sat = 49). Real windows: 67.9 -> 40.2 from
+   B = 1 to 256. Also false: "more sequences always lower it" (uniform ids: P_eff grows like B below B_sat).
+   True: T1.4: P_eff moves monotonically from the noise count toward the signal count as w = r kappa/(1 + r kappa)
+   grows with P; which way depends on which count is larger.
+C4 False: "the embedding has the largest crossover" (it has the most collisions). It has no fan-in sum and no
+   crossover; its held-out action is coverage.
+C5 False: "deeper blocks read the same P_eff as block 0". At torch-default init they do only because the branches
+   are 0.2% / 1.1% of the stream; at the Engine arm's init they also do at CPU shape (§8.3, t = 0). Trained streams
+   differ (1-8). Every number in §2.2 and §2.4 is for the model as constructed, not the Engine arm's init.
+C6 False as universals: "Adam memory multiplies the effective count by 3.45" and "memory lowers it". Single step:
+   independent histories x3.4464, collision-dominated x0.645; the factor lies between. Signal-dominated accumulated action: P_Ḡ replaces P_x (lower if P_Ḡ < P_x, as on
+   this corpus; higher otherwise).
+   True: T2.2 with its three kernel numbers; no single factor.
+C7 False: "the crossover is a sign effect". Past about 20 steps it is 98.8% the linear sample-Gram effect and SGD
+   shows it (T2.5).
+C8 False: "the logits' RMS first-step slope predicts the lr-optimum drift". Toy: 0.15-0.57 of it; and the aligned
+   gain has no crossover at all (T3.0).
+   True: the drift is bounded by the fan through F or Q only under their premises (§3.7).
+C9 False: "V_eff = V". Only for an isotropic readout in the Frobenius norm at the uniform softmax. In the loss
+   curvature at the unigram, V_eff^H = 132.
+C10 False: "w2 reads 40.2" (an early table's mislabel); "P_eff ≈ e ln S" (not derived, removed); multinomial columns
+   labelled "real" at B = 1, 4 (replaced by real-window values, T1.7).
+C11 False: "Q is a premise independent of the model". It is a theorem in the no-feedback one-window quadratic model
+   and fails with feedback.
+
+
+8. Numerical checks
+===================
+
+8.1 Formulas against Monte Carlo (seeded numpy; logs beside each script)
+- Sign law on collision Grams: uniform V = 64 gives P_eff 51.7, h 80.2, |z| <= 1.1; Zipf 1.1 as in C2; negative
+  controls fail as they should (P_eff = K: z = +27 to +126; +1/n: z = -61).
+- T1.4 and the exact/roe factors; Gaussian-row reference on real windows 40.17 (direct sign 39.4).
+- Scalar Adam constants by two independent quadratures; T2.2 and T2.4 by matrix Monte Carlo (collision-dominated
+  dilution cancels).
+- T3.1-T3.2 closed forms by bilinear Monte Carlo; the Q_eff factorisation fails its counterexample (`qcounter.py`).
+
+8.2 Shipped path at init: §2.4. First step executed at CPU sizes under Zipf ids: the law tracks within 0.010 in
+slope.
+
+8.3 Trained check on the shipped Engine arm [numerical; `plan.config("dense","engine")`, `arms.build`, AdamW on the
+engine's groups, release schedule and EMA; real text; S = 128, B = 8; depth 4; V = 50,304]
+Deviations: the trace's graph-equals-model check was off at V = 50,304 (memory; it passes on the same skeleton at
+V = 1024 and 4096); EMA half-life 32 in every run; Part B uses head dim 16 so widths 64-512 lie on the traced power
+law; Part B width 512 has one seed and five lr points.
+
+Part A, width 256, 256 steps, probes with batches independent of training. Cells are rho^2 / P_x / P_Ḡ:
+
+  kind       t=0            t=2            t=8            t=32           t=128          t=256
+  b0.wq      .038/141/40    .060/162/50    .069/122/60    .027/144/∞     .016/1950/105  .005/1600/∞
+  b0.w1      .19/143/42     .30/143/49     .012/321/9.7   .028/114/27    .045/810/82    .007/1170/∞
+  b0.w2      .23/144/41     .34/92/33      .046/14/4.2    .39/7.4/4.0    .45/11/8.4     .003/15/2.4
+  b0.wo      .31/88/17.5    .68/54/8.5     .029/83/∞      .023/7.3/4.4   .24/36/6.7     .010/27/10
+  b1-3.wq    .037/145/35    .064/160/44    .11/2.8/1.0    1.3/2.6/1.5    .25/3.5/3.0    .078/5.0/3.5
+  b1-3.w1    .23/142/39     .21/138/49     .43/1.4/1.1    4.7/1.8/1.3    .66/2.8/2.9    .40/4.2/2.6
+  b1-3.w2    .21/144/40     .21/100/36     .72/1.1/1.1    3.2/1.2/1.1    .65/2.6/2.5    .43/6.0/3.9
+  b1-3.wo    .47/55/11      .89/20/4.6     .71/1.1/1.0    2.3/1.3/1.2    .89/1.9/1.3    .31/2.6/1.8
+  head       .23/159/37     .34/152/30     1.2/1.06/1.04  1.1/1.4/1.2    .28/3.0/2.8    .12/4.5/2.5
+
+- In-batch P_eff (P300 estimator): blocks 1-3 Q/K/V/MLP 67-101 (t=0), 1.2-4.7 (t=8), 4.3-7.7 (t=256); head 38,
+  1.02, 3.0; block-0 wq 104, 82, 414; block-0 w2 78, 7.0, 12.7.
+- Top eigen-share of the held-out input covariance: blocks 1-3 and head 0.05 (t <= 2), 0.64-0.97 (t=8), 0.31-0.59
+  (t=256); block-0 token-input readers 0.045-0.05 throughout, unweighted P_x 115-145 throughout.
+- t = 0 agrees with §3.2's token-level numbers (P_x 141-159 against 129-135, P_Ḡ 35-42 against 35.8).
+- Population-gradient correlation: 0.6-1.0 at lag 1, about 0 or negative at lag 4-16. Correlation time 1-4 steps.
+- Fans by T2.2 on the measured inputs: t <= 2: h_acc 33-60 (readers, head), 4-17 (`wo`); t >= 8, blocks 1-3 and
+  head: every fan <= 12; block-0 `w2`/`wo` 3-20; block-0 token readers 12-140 at width 256 (860 and 344 for wq/wk
+  at width 512, t = 128, from rho^2 = 0.004-0.006 at the estimator's noise floor: undetermined).
+- Width 512 against 256: t = 0 within 10-25%; t = 8 and 128 within about 2x for blocks 1-3 and head.
+- Softmax: 1/sum π̄^2 = 50,070 (t=0), 73 (8), 366 (32), 147 (128), 156 (256).
+Limits: rho^2 swings 10-100x between adjacent steps and is noise-limited after step 2 at these batch sizes; B·S is
+1024, not 262,144. P_x and the eigen-share are population quantities of the stream and should not depend on the
+batch [heuristic]; rho^2 and the noise-limited P_Ḡ do.
+
+Part B, lr optimum of the Engine arm, 128 steps, half-octave grid, parabola fit:
+  log2 lr* per seed: width 64: -7.879, -7.951; 128: -7.883, -8.013; 256: -7.970, -8.248; 512: -7.814 (one seed).
+  slope over 64-512: -0.011 ± 0.056 octaves per doubling; over 64-256: -0.097 ± 0.059. Per-seed sd of an optimum
+  0.13 octaves. A drift at tau cannot be confirmed or excluded.
+
+
+9. Open
+=======
+
+O1 A functional for the lr optimum with feedback (F, Q and R are all refuted as general statements by toys).
+O2 The exact estimand for structured cotangents on a mixed Gram (Gamma ≠ I): R15 refuses it. Until then the
+   hidden-matrix values of §2.2 beyond the Gaussian-row reference are quadrature on real windows, not a closed form.
+O3 `w2`'s law (non-Gaussian product input); `wk`; exact `wv`, `wo`.
+O4 Engine-init (rendered) kernels at the demo shape; the §2 numbers are for the torch model as constructed, and
+   §8.3's t = 0 covers the Engine init at CPU shape only.
+O5 Past step 1: the cotangent-column dependence that T2.1's added premise excludes; the expectation of the ratio
+   for the accumulated estimand; a law for the trained Gram's shared direction (S1's failure is measured, not
+   derived).
+O6 Block 0's token-input readers in training: fan between the signal side and 129.5; not resolved at CPU batch.
+O7 The Llama joint logits row; the hybrids' rows; the KDA gate at deeper blocks (`KERNELS_NEEDED.md`).
+O8 Corpus statistics from one shard; the demo's own shard list should be counted and its table's sha256 registered.
+O9 Demo-shape confirmation of §8.3 (one Engine run at width 256 with the kernel probe at steps 0, 8, 32, 128, 512).
+
+
+10. Files
+=========
+
+`results/pro_answers/verify/hard_crossover_demo/`:
+  T1/  token-law theory: hand-back, `peff.py`, `table.py`, `tables.md`, Monte Carlo scripts and logs
+  T2/  Adam: hand-back, `adamlaw.py`, `quad.py`, `mc.py`, `horizon.py` and logs
+  T3/  logits and gate: hand-back, `KERNELS_NEEDED.md`, Monte Carlo and CPU-network scripts and logs
+  T4/  `demo_numbers.py`, `demo_numbers.out`: every table in §3.5, §4.2 and §5.1
+  T5/  engine-rule spec (full), Monte Carlo scripts and logs
+  DATA/, DATA2/  corpus statistics: reports, `stats.json`, `stats2.json`, counting scripts (no token dumps)
+  NUM/  shipped-path init numerics: report, `summary_rows.json`, scripts
+  TRAIN/  trained check: scripts, tables, logs
+  REF_T1/, REF_T2/, REF_T3/  referee reports and their scripts
+Read against: `verify/release_misses_diagnosis.md` (branch `cl-diagnose-misses`), `verify/P300.md`, `verify/P161.md`
+(branch `pro-answers`).

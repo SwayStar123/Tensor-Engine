@@ -1,0 +1,11 @@
+n matrices 28; measured slope mean -0.591 sd 0.045 range -0.681..-0.516
+law (author's counts): rms err 0.049 mean +0.002
+law with V_eff=V for readers too (no structural 1/width term): rms 0.075 mean -0.035
+law with P_eff = infinity (no fan-in coherence): rms 0.306
+constant = measured mean (oracle constant, 1 fitted number): rms 0.045
+constant -1/2: rms 0.102;  constant -0.6: rms 0.046
+own action - 1/2: rms 0.190
+corr(measured, law) across matrices: +0.759; corr(meas, own) +0.581
+rms of (measured - law) after removing its mean: 0.049; corr of residual-free part: law sd 0.073
+writers wo,w2 (8): law rms 0.067 mean -0.054 | oracle-constant rms 0.031 | V_eff=V law rms 0.067
+readers q,k,v,w1,w3 (20): law rms 0.039 mean +0.024 | oracle-constant rms 0.046 | V_eff=V law rms 0.077

@@ -1,0 +1,25 @@
+Running HiGHS 1.16.0 (git hash: f3f113d): Copyright (c) 2026 under MIT licence terms
+Includes third-party software components, see THIRD_PARTY_NOTICES.md for full details
+probe t=0 47.0s (elapsed 56s)
+<scratch>/work/TRAIN/common.py:95: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  losses.append(float(loss))
+probe t=1 8.5s (elapsed 67s)
+probe t=4 9.4s (elapsed 82s)
+probe t=8 50.7s (elapsed 143s)
+probe t=9 10.0s (elapsed 154s)
+probe t=12 9.4s (elapsed 170s)
+step 16 loss 8.5256
+probe t=16 8.9s (elapsed 188s)
+probe t=24 9.4s (elapsed 212s)
+step 32 loss 8.3114
+step 48 loss 7.2487
+step 64 loss 7.6836
+probe t=64 10.2s (elapsed 309s)
+probe t=72 9.8s (elapsed 338s)
+step 80 loss 7.9230
+step 96 loss 7.8267
+step 112 loss 7.5896
+step 128 loss 7.2463
+probe t=128 51.9s (elapsed 522s)
+done None 522.0599846839905

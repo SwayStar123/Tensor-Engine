@@ -1,0 +1,10 @@
+B=1 P=1024 proj     P_eff     67.90  [   65.67,    70.28]  (nb=64, rows=16)
+B=1 P=1024 w1       P_eff     76.37  [   73.92,    78.98]  (nb=64, rows=16)
+B=1 P=1024 w3       P_eff     79.42  [   76.62,    82.42]  (nb=64, rows=16)
+B=1 P=1024 shuf     P_eff     86.57  [   84.28,    89.00]  (nb=64, rows=16)
+B=1 P=1024 white    P_eff    100.17  [   98.06,   102.37]  (nb=64, rows=16)
+B=1 P=1024 centred  P_eff     67.80  [   65.54,    70.21]  (nb=64, rows=16)
+
+real	0m4.223s
+user	0m3.782s
+sys	0m0.173s

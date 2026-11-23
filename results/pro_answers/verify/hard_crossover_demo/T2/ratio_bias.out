@@ -1,0 +1,2 @@
+B_zipf_noise: fresh 1/P_x  expectation of ratio 0.007169 (se 0.000017)  ratio of expectations 0.007397  kernel() 0.007420  -> coherent term x0.969
+E_shared_dir (noise part only): fresh 1/P_x  expectation of ratio 0.015579 (se 0.000077)  ratio of expectations 0.017239  kernel() 0.017346  -> coherent term x0.904

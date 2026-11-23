@@ -1,0 +1,31 @@
+k_s1_unigram_seed*.json: seeds [0, 1, 2]; harmonic means over seeds of P_eff (mean of 1/P_eff), est = split-half, dir = direct sign step
+ batch 1
+  wq  | blk0 est     67.3 dir     66.8 (+-  5%) cot 5.1e-03 | blk1 est     66.1 dir     65.4 (+- 12%) cot 6.2e-03 | blk2 est     67.2 dir     67.9 (+-  4%) cot 3.7e-03 | blk3 est     73.3 dir     74.0 (+- 11%) cot 3.1e-03
+  wk  | blk0 est     51.7 dir     52.0 (+-  3%) cot 5.3e-04 | blk1 est     47.8 dir     48.2 (+- 10%) cot 7.4e-04 | blk2 est     59.1 dir     58.4 (+-  9%) cot 5.6e-04 | blk3 est     53.2 dir     53.5 (+- 15%) cot 6.4e-04
+  wv  | blk0 est     25.4 dir     26.2 (+-  7%) cot 2.0e-01 | blk1 est     24.8 dir     26.1 (+-  2%) cot 2.2e-01 | blk2 est     23.7 dir     24.5 (+-  7%) cot 2.4e-01 | blk3 est     24.4 dir     24.9 (+-  5%) cot 2.5e-01
+  w1  | blk0 est     69.9 dir     70.3 (+-  3%) cot 1.2e-03 | blk1 est     72.9 dir     73.3 (+-  6%) cot 1.2e-03 | blk2 est     76.8 dir     74.5 (+-  3%) cot 1.1e-03 | blk3 est     77.4 dir     76.2 (+-  4%) cot 1.1e-03
+  w3  | blk0 est     72.4 dir     70.2 (+-  4%) cot 2.0e-03 | blk1 est     70.5 dir     72.4 (+-  4%) cot 1.9e-03 | blk2 est     75.7 dir     75.4 (+-  2%) cot 1.8e-03 | blk3 est     82.6 dir     79.7 (+-  4%) cot 1.7e-03
+  w2  | blk0 est     60.2 dir     76.0 (+-  3%) cot 1.7e-02 | blk1 est     53.0 dir     79.1 (+-  4%) cot 1.6e-02 | blk2 est     56.4 dir     76.7 (+-  4%) cot 1.5e-02 | blk3 est     59.6 dir     80.9 (+-  4%) cot 1.3e-02
+  wo  | blk0 est      3.3 dir      3.2 (+-  4%) cot 1.7e-02 | blk1 est      2.9 dir      2.9 (+- 22%) cot 1.5e-02 | blk2 est      2.6 dir      2.5 (+- 10%) cot 1.4e-02 | blk3 est      2.5 dir      2.4 (+- 11%) cot 1.3e-02
+  out est 23.1 dir 23.5 absent est 23.4 dir 23.5 present est 21.9 dir 22.7 present_frac 0.016 1S1/P 20.49 within 1.91e-02 cross nan
+  wo input: s 0.01203 within 5.65e-03 cross nan
+ batch 2
+  wq  | blk0 est     67.0 dir     67.1 (+-  4%) cot 3.5e-03 | blk1 est     74.8 dir     73.7 (+-  1%) cot 3.2e-03 | blk2 est     76.3 dir     75.9 (+-  9%) cot 2.7e-03 | blk3 est     66.2 dir     65.5 (+- 13%) cot 3.2e-03
+  wk  | blk0 est     48.8 dir     48.2 (+- 12%) cot 3.2e-04 | blk1 est     55.7 dir     55.0 (+-  5%) cot 3.7e-04 | blk2 est     54.1 dir     53.3 (+-  9%) cot 3.3e-04 | blk3 est     46.6 dir     45.1 (+- 12%) cot 3.7e-04
+  wv  | blk0 est     24.0 dir     25.2 (+-  5%) cot 1.9e-01 | blk1 est     25.8 dir     26.8 (+- 10%) cot 1.8e-01 | blk2 est     25.5 dir     25.8 (+-  3%) cot 2.1e-01 | blk3 est     25.3 dir     25.1 (+-  7%) cot 2.4e-01
+  w1  | blk0 est     67.7 dir     65.4 (+-  3%) cot 6.4e-04 | blk1 est     67.5 dir     68.1 (+-  3%) cot 6.6e-04 | blk2 est     68.5 dir     69.6 (+-  4%) cot 6.5e-04 | blk3 est     69.8 dir     68.3 (+-  5%) cot 6.7e-04
+  w3  | blk0 est     66.0 dir     67.7 (+-  5%) cot 1.3e-03 | blk1 est     65.9 dir     66.5 (+-  5%) cot 1.3e-03 | blk2 est     67.5 dir     68.8 (+-  3%) cot 1.3e-03 | blk3 est     68.9 dir     68.1 (+-  4%) cot 1.2e-03
+  w2  | blk0 est     55.7 dir     72.5 (+-  3%) cot 1.4e-02 | blk1 est     55.3 dir     74.2 (+-  5%) cot 1.3e-02 | blk2 est     46.1 dir     66.6 (+-  4%) cot 1.2e-02 | blk3 est     51.9 dir     72.4 (+-  8%) cot 1.2e-02
+  wo  | blk0 est      3.4 dir      3.4 (+- 14%) cot 1.4e-02 | blk1 est      3.4 dir      3.3 (+- 11%) cot 1.3e-02 | blk2 est      3.2 dir      3.0 (+- 10%) cot 1.2e-02 | blk3 est      3.1 dir      3.2 (+- 14%) cot 1.1e-02
+  out est 23.3 dir 23.5 absent est 22.9 dir 23.4 present est 26.3 dir 27.5 present_frac 0.023 1S1/P 40.25 within 2.00e-02 cross 1.84e-02
+  wo input: s 0.01154 within 5.07e-03 cross 3.99e-03
+ batch 4
+  wq  | blk0 est     58.1 dir     57.2 (+-  2%) cot 3.0e-03 | blk1 est     60.2 dir     59.3 (+-  6%) cot 2.6e-03 | blk2 est     60.8 dir     59.8 (+-  6%) cot 2.5e-03 | blk3 est     62.6 dir     63.1 (+-  4%) cot 2.6e-03
+  wk  | blk0 est     48.8 dir     47.6 (+- 12%) cot 1.6e-04 | blk1 est     47.9 dir     47.4 (+- 11%) cot 1.8e-04 | blk2 est     44.1 dir     41.9 (+- 14%) cot 1.9e-04 | blk3 est     52.2 dir     51.5 (+-  2%) cot 1.8e-04
+  wv  | blk0 est     18.9 dir     18.1 (+-  3%) cot 1.8e-01 | blk1 est     20.1 dir     19.8 (+-  2%) cot 1.8e-01 | blk2 est     21.4 dir     21.1 (+-  5%) cot 2.0e-01 | blk3 est     22.1 dir     22.0 (+-  6%) cot 2.3e-01
+  w1  | blk0 est     52.9 dir     51.9 (+-  3%) cot 4.3e-04 | blk1 est     55.6 dir     52.7 (+-  7%) cot 4.2e-04 | blk2 est     53.6 dir     53.5 (+-  3%) cot 4.5e-04 | blk3 est     55.9 dir     56.1 (+-  7%) cot 4.3e-04
+  w3  | blk0 est     55.4 dir     51.9 (+-  2%) cot 1.1e-03 | blk1 est     52.9 dir     51.9 (+-  3%) cot 1.2e-03 | blk2 est     60.8 dir     56.9 (+-  7%) cot 1.1e-03 | blk3 est     59.7 dir     57.7 (+-  6%) cot 9.4e-04
+  w2  | blk0 est     40.4 dir     58.1 (+-  8%) cot 1.4e-02 | blk1 est     41.5 dir     58.0 (+-  7%) cot 1.4e-02 | blk2 est     47.5 dir     65.3 (+-  7%) cot 1.3e-02 | blk3 est     33.3 dir     55.8 (+-  6%) cot 1.2e-02
+  wo  | blk0 est      3.3 dir      3.1 (+-  9%) cot 1.4e-02 | blk1 est      2.9 dir      2.9 (+- 11%) cot 1.3e-02 | blk2 est      2.8 dir      2.7 (+-  5%) cot 1.3e-02 | blk3 est      2.7 dir      2.5 (+-  8%) cot 1.2e-02
+  out est 21.2 dir 21.5 absent est 21.6 dir 21.4 present est 22.3 dir 22.6 present_frac 0.033 1S1/P 83.13 within 2.12e-02 cross 1.97e-02
+  wo input: s 0.01203 within 5.68e-03 cross 4.52e-03

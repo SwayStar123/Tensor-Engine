@@ -1,0 +1,12 @@
+conv a: T_eff schedule 383.65; with EMA(32) 370.31; EMA debiased 370.31; const lr + EMA 490.62; drift factor S1(EMA)/S1 const 0.9108, noise var S2 ratio 0.8657
+   decay peak lr*wd=0.0001: T_eff 385.63; W0 retention 0.9723; with EMA 372.10
+   decay peak lr*wd=0.001: T_eff 402.57; W0 retention 0.7548; with EMA 387.31
+   warmup share of noise weight sum_{t<=10} w^2/sum w^2 = 0.0187
+conv b: T_eff schedule 384.26; with EMA(32) 370.89; EMA debiased 370.89; const lr + EMA 490.62; drift factor S1(EMA)/S1 const 0.9108, noise var S2 ratio 0.8657
+   decay peak lr*wd=0.0001: T_eff 386.25; W0 retention 0.9722; with EMA 372.68
+   decay peak lr*wd=0.001: T_eff 403.21; W0 retention 0.7542; with EMA 387.91
+   warmup share of noise weight sum_{t<=10} w^2/sum w^2 = 0.0186
+conv c: T_eff schedule 383.65; with EMA(32) 370.32; EMA debiased 370.32; const lr + EMA 490.62; drift factor S1(EMA)/S1 const 0.9108, noise var S2 ratio 0.8657
+   decay peak lr*wd=0.0001: T_eff 385.63; W0 retention 0.9723; with EMA 372.11
+   decay peak lr*wd=0.001: T_eff 402.56; W0 retention 0.7549; with EMA 387.30
+   warmup share of noise weight sum_{t<=10} w^2/sum w^2 = 0.0178
