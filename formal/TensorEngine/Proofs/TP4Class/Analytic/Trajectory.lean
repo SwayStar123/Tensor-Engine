@@ -121,7 +121,8 @@ theorem trajectory_mup (φ : ℝ → ℝ) (u : Routine d) (ξ : Input d) (loss :
     norm_num [ha₀]
   have hinit₁ : (muP 1).initCost (Fin.last 1) = 1 := by
     change (muP 1).a (Fin.last 1) + (1 / 2 - 0) = 1
-    norm_num [ha₁]
+    rw [ha₁]
+    norm_num
   have hstep₀ : widthScale n ((muP 1).stepCost 0) = (n : ℝ) := by
     have hcost : (muP 1).stepCost 0 = -1 := by
       change 2 * (muP 1).a 0 + 0 = -1
@@ -131,11 +132,13 @@ theorem trajectory_mup (φ : ℝ → ℝ) (u : Routine d) (ξ : Input d) (loss :
     rw [widthScale, Real.rpow_neg_one, one_div]
   have hstep₁ : (muP 1).stepCost (Fin.last 1) = 1 := by
     change 2 * (muP 1).a (Fin.last 1) + 0 = 1
-    norm_num [ha₁]
+    rw [ha₁]
+    norm_num
   have hlast : Fin.last 0 = (0 : Layer 0) := rfl
   have hid_eq (w : Weights 0 d n) (ζ : Input d) :
       w.h φ ζ (Fin.last 0) = Training.hid w.input ζ := by
-    rw [hlast, Weights.h, Fin.induction_zero]
+    rw [hlast]
+    rfl
   have out_eq (w : Weights 0 d n) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
       (hU : w.input = U) (hv : w.readout = fun i => (1 / n : ℝ) * v i) (ζ : Input d) :
       w.f φ ζ = Training.out φ (1 / n) U v ζ := by
