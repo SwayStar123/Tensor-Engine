@@ -28,8 +28,8 @@ class Block(nn.Module):
 
     def __init__(self, width, post):
         super().__init__()
-        self.f1, self.f2, self.n1, self.n2, self.post = _branch(width), _branch(width), nn.LayerNorm(width), \
-            nn.LayerNorm(width), post
+        self.f1, self.f2, self.post = _branch(width), _branch(width), post
+        self.n1, self.n2 = nn.LayerNorm(width, bias=False), nn.LayerNorm(width, bias=False)
 
     def forward(self, x):
         if self.post:
@@ -43,7 +43,7 @@ class Stack(nn.Module):
         super().__init__()
         self.inp = nn.Linear(8, width, bias=False)
         self.blocks = nn.ModuleList(Block(width, post) for _ in range(depth))
-        self.norm, self.head = nn.LayerNorm(width), nn.Linear(width, 4, bias=False)
+        self.norm, self.head = nn.LayerNorm(width, bias=False), nn.Linear(width, 4, bias=False)
 
     def forward(self, x):
         x = self.inp(x)
