@@ -1173,7 +1173,8 @@ private theorem prescribed_pass_program (hi : p.InitStable) (hg : p.InitFaithful
         have step : W (v+1) w e = W v w e - η*(w.n : ℝ)^(-(p.a a+p.c a))*g := by
           change history p E.φ E.data (E.routine T) 0 (plain H d) w.z (v+1) (Fin.last (v+1)) e = _
           simp only [history,Fin.snoc_last,sub_zero,one_mul,plain,div_one,rawUpdate,he,
-            E.history_entry p T w.z v] <;> rfl
+            E.history_entry p T w.z v]
+          rfl
         have hcancel : (w.n : ℝ)^(p.a a+p.c a) * (w.n : ℝ)^(-(p.a a+p.c a)) = 1 := by
           rw [← Real.rpow_add (Nat.cast_pos.mpr w.pos),add_neg_cancel,Real.rpow_zero]
         change (w.n : ℝ)^(p.a a+p.c a)*(W v w e-initial p w.z e) - η*g =
@@ -1225,7 +1226,7 @@ private theorem prescribed_pass_program (hi : p.InitStable) (hg : p.InitFaithful
     intro i j
     have hr := (hP (w.sample slots) i).1 (u,j)
     rw [hrepr w trivial i i (u,j)] at hr
-    change P.rows K MuSample.c (w.sample slots) z i (idx (u,j)) =
+    change P.rows K (MuSample.c (w.sample slots)) z i (idx (u,j)) =
       E.passValue p L q (E.prescribedPasses p (prescribed η (signal w)) s l z t u) (initial p z) i j at hr
     rw [hw] at hr
     rw [← hr]
@@ -1390,6 +1391,8 @@ private theorem prescribed_jacobian_box_energy (hi : p.InitStable) (hg : p.InitF
         (E.probe_hidden_jacobian p hi hg hP.1 hP.2.1 hn z b e).symm
     funext j
     refine Fin.cases (hbase 0 0 a) (fun u => ?_) j
+    change (∑ b, χ u.val b * NT.baseTangent (T := 0) E.φ E.data 1 z e (NT.timeIndex 0 u.val, b)) =
+      ∑ b, χ u.val b * y e u.succ b
     exact Finset.sum_congr rfl fun b _ =>
       congrArg (χ u.val b * ·) (hbase (NT.timeIndex 0 u.val) u.succ b)
   let w (e : Edge H d n) := (n : ℝ)^(freezeLoss p e.layer)
@@ -1465,6 +1468,7 @@ private theorem prescribed_jacobian_box_energy (hi : p.InitStable) (hg : p.InitF
       apply layerSum_eq_on l
       intro e he
       simp only [w, he]
+      rfl
     _ ≤ edgeAverage l (A • g) := edgeAverage_mono l hpoint
     _ = A * edgeAverage l g := map_smul (edgeAverage l) A g
     _ ≤ A * (((d : ℝ)+2) * M^2) := mul_le_mul_of_nonneg_left
