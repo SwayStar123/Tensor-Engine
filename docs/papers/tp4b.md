@@ -402,6 +402,7 @@ None in the source (no repository named; a "[yang5] already contained an intuiti
 16. **VERIFIED (typo) — Remark 2.9.15 (tex:1957-1960):** $d^{x|y}\mathbf x_\alpha:=y_\alpha\boldsymbol\psi_0(\cdot)$ should be $d^xy_\alpha\,\boldsymbol\psi_0(\cdot)$ (cf. Defn 2.9.14).
 17. **SUSPECTED — layer range:** Defn 2.8.8 (faithful) quantifies over $l\in[L]$, but eq. `faithful_init` (tex:1525) and Thm 2.8.12 include layer $L+1$ ($d_{L+1}=a_{L+1}$, $r_{L+1}\ge0$).
 18. Judgement moved from Section 2.8: the undefined $l$ in the OuterNonlin domain (tex:1034) is presumably $|\mathbf c|$ (same as item 7).
+19. **VERIFIED for total derivatives — Lemma 4.9.3 (`lemma:dc_bound`, [TP4b:5484-5495]).** The TeX says “and any scalar $c$ of the program,” and gives “$\EV \left|\partial^\PP c \right|^p = O(n^{-p})$”. `Programs.OuterNG.copied_entry_partial` averages a linear broadcast of one normalized independent Rademacher entry. The initial scalar is ±1/√n, so it converges on every sign path and has uniformly bounded moments of every order. The independent matrix entries have the required variance and moment bounds, and the program uses no initial vectors. The scaled total derivative has first absolute moment one at every positive width. `Programs.OuterNG.readout_partials` gives the 1/n gain with the external scalar arguments held fixed.
 
 ### 9b. Discrepancies between this paper and our files
 

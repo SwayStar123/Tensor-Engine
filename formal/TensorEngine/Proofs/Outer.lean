@@ -1,7 +1,11 @@
 /- Proofs of the generated claim statements of area Outer (`TensorEngine/Generated/Outer.lean`, generated from
-   `tensor_engine/claims/outer.py`). Lemmas under `Proofs/Programs/{Outer,OuterAS,OuterRate}/`. -/
+   `tensor_engine/claims/outer.py`). Lemmas under `Proofs/Programs/{Outer,OuterAS,OuterRate,OuterNG}/`. -/
 import TensorEngine.Generated.Outer
 import TensorEngine.Proofs.Programs.OuterAS.Master
+import TensorEngine.Proofs.Programs.OuterNG.Empirical
+import TensorEngine.Proofs.Programs.OuterNG.Master
+import TensorEngine.Proofs.Programs.OuterNG.RateReplacements
+import TensorEngine.Proofs.Programs.OuterNG.Transport
 
 namespace TensorEngine
 
@@ -60,5 +64,59 @@ theorem nexort_scalar_rate_witness_identity_holds : nexort_scalar_rate_witness_i
 
 theorem nexort_shifted_avg_rate_witness_identity_holds : nexort_shifted_avg_rate_witness_identity :=
   Programs.OuterRate.nexort_shifted_avg_rate_witness
+
+theorem nongaussian_master_identity_holds : nongaussian_master_identity :=
+  @Programs.OuterNG.nongaussian_master
+
+theorem nongaussian_scalar_in_probability_identity_holds : nongaussian_scalar_in_probability_identity :=
+  @Programs.OuterNG.nongaussian_scalar_in_probability
+
+theorem nongaussian_scalar_complete_identity_holds : nongaussian_scalar_complete_identity :=
+  @Programs.OuterNG.nongaussian_scalar_complete
+
+theorem nongaussian_scalar_ae_identity_holds : nongaussian_scalar_ae_identity :=
+  @Programs.OuterNG.nongaussian_scalar_ae
+
+theorem nongaussian_scalar_lp_identity_holds : nongaussian_scalar_lp_identity :=
+  @Programs.OuterNG.nongaussian_scalar_lp
+
+theorem nongaussian_scalar_rate_as_identity_holds : nongaussian_scalar_rate_as_identity :=
+  @Programs.OuterNG.nongaussian_scalar_rate_as
+
+theorem nongaussian_scalar_rate_identity_holds : nongaussian_scalar_rate_identity :=
+  @Programs.OuterNG.nongaussian_scalar_rate
+
+theorem gaussian_empirical_probability_identity_holds : gaussian_empirical_probability_identity :=
+  @Programs.OuterNG.gaussian_empirical_probability
+
+theorem gaussian_empirical_complete_identity_holds : gaussian_empirical_complete_identity :=
+  @Programs.OuterNG.gaussian_empirical_complete
+
+theorem gaussian_empirical_ae_identity_holds : gaussian_empirical_ae_identity :=
+  @Programs.OuterNG.gaussian_empirical_ae
+
+theorem nongaussian_empirical_probability_identity_holds : nongaussian_empirical_probability_identity :=
+  @Programs.OuterNG.nongaussian_empirical_probability
+
+theorem nongaussian_empirical_complete_identity_holds : nongaussian_empirical_complete_identity :=
+  @Programs.OuterNG.nongaussian_empirical_complete
+
+theorem nongaussian_empirical_ae_identity_holds : nongaussian_empirical_ae_identity :=
+  @Programs.OuterNG.nongaussian_empirical_ae
+
+theorem complete_order_iff_subpower_envelope_identity_holds : complete_order_iff_subpower_envelope_identity :=
+  @Programs.OuterNG.completeOrder_iff_subpower_envelope
+
+theorem log_copy_scaled_moments_identity_holds : log_copy_scaled_moments_identity :=
+  @Programs.OuterNG.logCopy_scaled_moments
+
+theorem wasserstein_sampling_comparison_identity_holds : wasserstein_sampling_comparison_identity :=
+  @Programs.OuterNG.wasserstein_sampling_comparison
+
+theorem gaussian_quantization_floor_identity_holds : gaussian_quantization_floor_identity :=
+  @Programs.OuterNG.gaussian_quantization_floor
+
+theorem gaussian_input_sampling_floor_identity_holds : gaussian_input_sampling_floor_identity :=
+  @Programs.OuterNG.gaussian_input_sampling_floor
 
 end TensorEngine
