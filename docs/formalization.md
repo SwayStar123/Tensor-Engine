@@ -1128,8 +1128,8 @@ A starred constant is a nondecreasing function of the width-n initial logits on 
 [MP:20–22, 32–46, 384–409]. Thm 3.3 holds as printed (`stable_iff`): stable iff pseudostable, including the
 Gaussian initialization face, where `lifted p` couples a linear-loss step to the strict face and the tight
 initial panel rules out the resulting divergence. Sufficiency holds for every smooth nonzero activation.
-On the full pseudostable region Lean characterizes the kernel regime, width-uniform movement and maximal
-matrix actions. At positive rate, finite logit panels converge in distribution to tangent-kernel
+On the full pseudostable region Lean characterizes the kernel regime, starred last-layer feature learning
+(Thm 3.6, Cor 3.9), width-uniform movement per layer and maximal matrix actions. At positive rate, finite logit panels converge in distribution to tangent-kernel
 descent and the one-step residuals vanish in probability. NTP has a nonzero kernel. For SP the kernel is
 nonzero at c = 1 and zero at c > 1. Almost-sure fixing and the almost-sure triviality converse on the
 Gaussian face remain open. Activation-specific witnesses use tanh or sufficiently small-σ GELU, with the
