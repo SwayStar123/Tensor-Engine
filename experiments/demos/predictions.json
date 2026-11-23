@@ -717,29 +717,46 @@
    "axes": [
     "width"
    ],
+   "crossover": {
+    "width": {
+     "fan_in": [
+      256.0,
+      5632.0
+     ],
+     "lr_drift": 0.4997,
+     "meeting": [
+      411800.0,
+      411800.0
+     ],
+     "onset": [
+      2059000.0,
+      2059000.0
+     ],
+     "past": false,
+     "uses": [
+      262144,
+      262144
+     ],
+     "why": "29 of 29 determined sign reads before their onset: at 262,144 uses per step the hard-uses crossover fan is h = 411,800, its slope onset at \u03c4 2,059,000, against fan-ins 256\u20135,632"
+    }
+   },
    "drift": {
     "engine": {
      "width": {
-      "direction": "none",
+      "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
-      "update": {}
+      "update": {},
+      "why": "29 of 29 determined sign reads before their onset: at 262,144 uses per step the hard-uses crossover fan is h = 411,800, its slope onset at \u03c4 2,059,000, against fan-ins 256\u20135,632"
      }
     },
     "mup": {
      "width": {
-      "direction": "none",
+      "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
-      "update": {}
+      "update": {},
+      "why": "29 of 29 determined sign reads before their onset: at 262,144 uses per step the hard-uses crossover fan is h = 411,800, its slope onset at \u03c4 2,059,000, against fan-ins 256\u20135,632"
      }
     },
     "sp": {
@@ -1169,6 +1186,10 @@
      "weight_decay": "B^(1/2) D^(-1/2)"
     }
    },
+   "shape": {
+    "batch": 256,
+    "seq": 1024
+   },
    "stated": [
     "attained step magnitude",
     "backward alignment",
@@ -1214,29 +1235,46 @@
    "axes": [
     "width"
    ],
+   "crossover": {
+    "width": {
+     "fan_in": [
+      256.0,
+      5632.0
+     ],
+     "lr_drift": 0.4997,
+     "meeting": [
+      411800.0,
+      411800.0
+     ],
+     "onset": [
+      2059000.0,
+      2059000.0
+     ],
+     "past": false,
+     "uses": [
+      262144,
+      262144
+     ],
+     "why": "38 of 38 determined sign reads before their onset: at 262,144 uses per step the hard-uses crossover fan is h = 411,800, its slope onset at \u03c4 2,059,000, against fan-ins 256\u20135,632"
+    }
+   },
    "drift": {
     "engine": {
      "width": {
-      "direction": "none",
+      "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
-      "update": {}
+      "update": {},
+      "why": "38 of 38 determined sign reads before their onset: at 262,144 uses per step the hard-uses crossover fan is h = 411,800, its slope onset at \u03c4 2,059,000, against fan-ins 256\u20135,632"
      }
     },
     "mup": {
      "width": {
-      "direction": "none",
+      "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
-      "update": {}
+      "update": {},
+      "why": "38 of 38 determined sign reads before their onset: at 262,144 uses per step the hard-uses crossover fan is h = 411,800, its slope onset at \u03c4 2,059,000, against fan-ins 256\u20135,632"
      }
     },
     "sp": {
@@ -1873,6 +1911,10 @@
      "weight_decay": "B^(1/2) D^(-1/2)"
     }
    },
+   "shape": {
+    "batch": 256,
+    "seq": 1024
+   },
    "stated": [
     "attained divisors",
     "attained step magnitude",
@@ -1921,29 +1963,46 @@
    "axes": [
     "width"
    ],
+   "crossover": {
+    "width": {
+     "fan_in": [
+      256.0,
+      5632.0
+     ],
+     "lr_drift": 0.4997,
+     "meeting": [
+      411800.0,
+      411800.0
+     ],
+     "onset": [
+      2059000.0,
+      2059000.0
+     ],
+     "past": false,
+     "uses": [
+      262144,
+      262144
+     ],
+     "why": "38 of 38 determined sign reads before their onset: at 262,144 uses per step the hard-uses crossover fan is h = 411,800, its slope onset at \u03c4 2,059,000, against fan-ins 256\u20135,632"
+    }
+   },
    "drift": {
     "engine": {
      "width": {
-      "direction": "none",
+      "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
-      "update": {}
+      "update": {},
+      "why": "38 of 38 determined sign reads before their onset: at 262,144 uses per step the hard-uses crossover fan is h = 411,800, its slope onset at \u03c4 2,059,000, against fan-ins 256\u20135,632"
      }
     },
     "mup": {
      "width": {
-      "direction": "none",
+      "direction": "undetermined",
       "factors": {},
       "init": {},
-      "interval": [
-       "0",
-       "0"
-      ],
-      "update": {}
+      "update": {},
+      "why": "38 of 38 determined sign reads before their onset: at 262,144 uses per step the hard-uses crossover fan is h = 411,800, its slope onset at \u03c4 2,059,000, against fan-ins 256\u20135,632"
      }
     },
     "sp": {
@@ -2606,6 +2665,10 @@
      "one_minus_beta2": "B D^-1",
      "weight_decay": "B^(1/2) D^(-1/2)"
     }
+   },
+   "shape": {
+    "batch": 256,
+    "seq": 1024
    },
    "stated": [
     "attained divisors",
