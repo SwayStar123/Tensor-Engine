@@ -95,6 +95,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
+- **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /
+  `report` done (findings 2026-11-23). Open:
+  - Validate / release checks compare change rows with the finite law through `finite_width.declare`.
+  - Per-read P_eff for deeper blocks (shared directions): the collision count is exact only for a first-block read;
+    the theory init kernels read deeper blocks 1.1-1.7x, `wo` 1.3-1.5x, the head 2.3x too high (findings 2026-11-23).
+    Causes: `attend`, `mul` and `rope` drop `Uses.spread_within/across`, so the shared-direction share decays with
+    depth; key / value cotangent kernels through attention are not derived; `Coherence.sign_action` carries the logit
+    Jacobian mixing and the finite-n term, so it is not the own-output 1/P_eff.
+  - `step_constants` refuses the dense release model: `Expand.first_step` gates GQA's fixed-ratio kv-head repeat
+    conservatively (`GatedStatistic` at blocks.0.mlp_norm) although the head count grows.
+  - Measured P_eff drifts with width at small token counts and for `wo` (GQA) and `w2`: one population P_eff per read
+    cannot carry it.
+  - The damping u derived from the rule's eps, not declared.
+  - The Identity / SGD meeting, after P300 items 1-2.
+  - The demo registers its drift.
+  - A tighter collision bracket for heavily skewed laws at large T.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared

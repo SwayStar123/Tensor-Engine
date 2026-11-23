@@ -123,7 +123,7 @@ def test_collisions_zipf_lowers_p_eff():
     skewed = ep.collisions(4, 16, list(zipf / zipf.sum()))
     uniform = ep.collisions(4, 16, vocab=64)
     assert skewed.value < uniform.value
-    assert "collision probability" in skewed.stated[0].statement
+    assert "collision probability" in skewed.stated[1].statement
 
 
 def test_collisions_demo_shape_bracket():

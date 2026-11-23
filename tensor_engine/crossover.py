@@ -169,8 +169,12 @@ class Crossover:
             at = f"~1e{round(math.log10(self.crossover))}x the base {self.axis}"    # a unit reading: its magnitude
         constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
-        kind = (f"; its terms are {self.kind}" if self.kind != "identity"
-                else "".join(f"; identity under {a.name}" for a in self.under))
+        if self.declared:
+            kind = f"; the finite law at the declared count, under {len(self.under)} stated assumptions"
+        elif self.kind != "identity":
+            kind = f"; its terms are {self.kind}"
+        else:
+            kind = "".join(f"; identity under {a.name}" for a in self.under)
         steps = "" if self.regime == "any" else f", {self.regime}"
         if self.holds == "below":
             return (f"{self.tensor} {self.quantity}: {self.claim}'s exponent {self.leading} along {self.axis} holds "

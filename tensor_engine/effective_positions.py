@@ -35,7 +35,7 @@ SIGN_LAW = Stated(
 
 @dataclass(frozen=True)
 class EffectivePositions:
-    """1/P_eff (``inverse``, 0: no overlap) under the law ``stated``; ``error``: its evaluation error estimate against
+    """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first); ``error``: its evaluation error estimate against
     that law's exact value (quadrature tails and step, or a bracket's half-width); ``bracket``: certified bounds on the
     exact value (up to floating-point rounding) where computed."""
     inverse: float
@@ -214,7 +214,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
         inverse, error = (lower + upper) / 2, (upper - lower) / 2
         method = (f"approximation: the bracket's midpoint, |error| <= {error:.2g} on 1/P_eff "
                   f"(exact evaluation exceeds its budget at T = {total})")
-    stated = (Stated("token law", law), INDEPENDENT_TOKENS, read, SIGN_LAW,
+    stated = (read, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW,
               Stated("collision P_eff method", f"{method}; certified bracket [{lower:.8g}, {upper:.8g}] on 1/P_eff: "
                      "upper the isotropic trace ratio, lower Jensen over the other ids' energy"))
     return EffectivePositions(float(inverse), stated, float(error), (lower, upper))

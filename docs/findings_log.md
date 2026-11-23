@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — The sign crossover reads the token-collision P_eff, not the hard use count
+
+The engine placed a sign or first-step Adam read's width crossover at its hard use count T (fan ≈ πT/2, 201 at 128
+tokens). Under P300 (8) it is h = πP_eff/2 − 1 with P_eff below T through token collisions: 85.97 at 8 × 16 tokens,
+vocab 256 (`effective_positions.collisions`, exact; 85.3 is the trace-ratio bound), so the meeting is at fan ≈ 134.
+`finite_width.declare` reads step one's crossover at a declared P_eff (later steps keep the hard count's);
+`finite_width.report` gives each read's side and lr drift. No rule changes. The collision count is exact only for a
+first-block read; deeper reads rest on it as a stated premise or a declared per-read value. Measured on the dense CPU
+release model (feasibility scripts outside the repo), the engine's theory init kernels (`step_constants`' coherence
+in its own-output population form, or P300 (9)) reproduce the per-matrix P_eff only for block 0's Q / K / V (every
+token count) and w1 / w3 (128 tokens); deeper blocks read 1.1-1.7x too high, `wo` 1.3-1.5x, the head 2.3x, so they
+are not wired as a per-read source. A plug-in kernel estimate on a sample Gram of n coordinates has mean (1 − 1/n)/P_eff + 1/n, so the
+correction is (plug − 1/n)/(1 − 1/n); (plug − 1/n)/(1 + 1/n) misses by over 20 standard errors at n = 4
+(`tests/test_effective_positions.py`).
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

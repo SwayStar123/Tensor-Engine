@@ -843,6 +843,26 @@ ASSUMPTION_DISPOSITIONS = {
                                    "action at its declared P_eff and damping is the conditionally Gaussian law's at "
                                    "init (P300 (8), (10)), step one only; it locates where the derived lr exponent "
                                    "is measurable, not the exponent"),
+    "Gaussian sign response": ("conditional modelling assumption, not proved here — a sign or first-step Adam step's "
+                               "P_eff is P300 (8)'s count: conditionally Gaussian input coordinates independent "
+                               "across coordinates, cotangents independent of the inputs, a uniform tested use"),
+    "declared positions law": ("user declaration — a P_eff given with the law it was derived under "
+                               "(`effective_positions.declared`), not checked"),
+    "init kernels": ("declared modelling input — P_eff read from declared init kernels "
+                     "(`effective_positions.from_kernels`); a sample Gram's 1/n self term is removed in expectation, "
+                     "the sample trace's bias is not"),
+    "Gaussian uses": ("input law of a computed P_eff — Gaussian inputs of a declared covariance across uses and Gaussian "
+                      "cotangents, by P300 (9)'s quadrature (`effective_positions.gaussian`) with an error estimate, "
+                      "not a bound"),
+    "token law": ("data input — the token ids' unigram law and the batch shape (`effective_positions.collisions`) are "
+                  "not derivable from the graph"),
+    "token-collision read": ("conditional modelling assumption, not derived from the graph — the read's input is a "
+                             "function of the token id alone with i.i.d. Gaussian coordinates across ids, so its Gram "
+                             "is the id-indicator Gram: a first block's read at init; a deeper read is an "
+                             "approximation without a bound"),
+    "collision P_eff method": ("numerical method, stated — the collision P_eff's Laplace quadrature with an error "
+                               "estimate, or past `effective_positions.EXACT_BUDGET` the midpoint of a bracket proved "
+                               "in the docstring (trace-ratio upper, Jensen lower), not in Lean"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "

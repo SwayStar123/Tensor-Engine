@@ -173,7 +173,7 @@ def _declared(c: Crossover, law: SignAction, fan_in: BaseCount) -> tuple[Crossov
     if c.claim != SIGN_UPDATE_COHERENCE.name or c.holds != "above" or c.regime != "any" or c.unit:
         return (c,)
     p = law.positions
-    count = BaseCount("positions", f"{c.tensor}'s declared P_eff",
+    count = BaseCount("positions", f"{c.tensor}'s declared P_eff ({p.stated[0].name})",
                       next(b.size for b in c.base if b.input == "positions"), p.value)
     at = (law.meeting / fan_in.base) ** (1 / float(c.power * (c.leading - c.dropped)))
     first = replace(c, base=(count,), crossover=at, constant=law.coherent / law.own, conservative=False,

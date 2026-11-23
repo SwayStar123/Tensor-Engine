@@ -418,6 +418,13 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 | tanh chain, layers 0 to 3 | 15, 78, 7.1e3, 1.5e4 |
 | residual MLP, largest over matrices (relu / tanh) | 624 / 157 |
 
+### Finite-width sign crossover
+
+A sign or first-step Adam step's lr exponent holds from the fan-in h (πP_eff/2 − 1 in the sign limit), P_eff the
+effective position count it reads (`effective_positions`: token collisions, a declared value, init kernels). `finite_width.report(d,
+optimizer, positions, axis, ratios)` gives each such read's side of h, lr drift and delivered step at each ratio;
+`finite_width.declare` reads the derivation's step-one crossovers at that P_eff. Neither changes a rule.
+
 ## Ablation-transfer demos (pending)
 
 Zero-shot lr transfer along width on one Llama skeleton, under three ablations in which only an engine-decided factor
