@@ -150,9 +150,10 @@ def test_from_kernels_population_matches_quadrature():
 
 
 def test_from_kernels_sample_gram_correction():
-    """n = 4 Gaussian coordinates: the corrected estimate's seeded mean over 4000 Grams (`from_kernels` refuses the
-    draws below the 1/n floor) matches the population value within 4 standard errors (the sample trace's unremoved bias is below one here); the ratio-of-expectations
-    correction (plug - 1/n)/(1 + 1/n) misses by over 20."""
+    """n = 4 Gaussian coordinates: the corrected formula (plug - 1/n)/(1 - 1/n), averaged over all 4000 seeded Grams
+    (those below the 1/n floor included, which `from_kernels` refuses), matches the population value within 4 standard
+    errors (the ratio's unremoved sample-trace bias is below one here); `from_kernels` returns it on the others; the
+    ratio-of-expectations correction (plug - 1/n)/(1 + 1/n) misses by over 20."""
     rng = np.random.default_rng(1)
     t, n, draws = 64, 4, 4000
     sigma = np.kron(np.eye(8), 0.7 * np.eye(8) + 0.3)
@@ -212,9 +213,10 @@ def test_rejects(call):
         call()
 
 
-def test_only_the_collision_law_asks_a_read_for_its_own_id():
-    """A declared or kernel P_eff applies wherever it is given; the collision law misses a read whose input mixes
-    positions (`EffectivePositions.misses`; graph-level reads: `tests/test_finite_width.py`)."""
+def test_only_the_collision_law_carries_a_scope():
+    """A declared or kernel P_eff applies wherever it is given; a collision P_eff is scoped to its id count and T
+    (`IdScope`; graph-level reads: `tests/test_finite_width.py`)."""
     assert ep.declared(50.0, "a test's declared P_eff").misses(None, None) is None
     assert ep.from_kernels(np.eye(4), np.ones((4, 2))).misses(None, None) is None
-    assert "token-mixing" in ep.collisions(2, 4, vocab=8).misses(None, None)
+    assert ep.collisions(2, 4, vocab=8).scope == ep.IdScope(8, 8)
+    assert ep.collisions(2, 4, [0.5, 0.5, 0.0]).scope == ep.IdScope(3, 8)

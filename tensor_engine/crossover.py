@@ -63,7 +63,8 @@ class Crossover:
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``exact``: an identity whose
     counts, constant and power are exact, none a bound or read at 1 (a finite law's at a declared input,
-    `finite_width.declare`), so ratios before it are crossed (`crossed_by`), not a bias under an upper bound."""
+    `finite_width.declare`), so ``crossover`` is the value itself, not a bound (not ``conservative``), and ratios
+    before it are crossed (`crossed_by`), not a bias under an upper bound."""
     tensor: str
     quantity: str
     axis: str
@@ -90,19 +91,21 @@ class Crossover:
         if self.holds == "below" and self.kind not in ("alternatives", "identity", "coverage"):
             raise ValueError(f"a below crossover's terms are alternatives, an identity or a coverage, not {self.kind!r}")
         if self.exact and (self.kind != "identity" or self.holds != "above" or self.constant is None or self.unit
-                           or any(c.bound for c in self.base)):
+                           or any(c.bound for c in self.base) or self.conservative):
             raise ValueError(f"{self.tensor} {self.quantity}: an exact crossover is an above identity with a derived "
-                             "constant, no unit argument and no bounded count")
+                             "constant, no unit argument, no bounded count and no bound on its value")
 
     def applies(self, step: int) -> bool:
-        """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
-        one" crossover step 1's only, a "past step one" one later ones. A change through k >= 2 steps reads the past
-        step one one alone: the rank reading's (its L the stationary one, which bounds steps 2 to k where the partial
-        L_t lies between L(1) and it) is the more conservative of step one's crossing; a finite law declared for step
-        one (`finite_width.declare`) is not derived past it (P300 T1), so its crossing is not read there."""
+        """Whether it bounds a measurement of the change through optimizer step ``step``: a "past step one" one steps 2
+        on (the rank reading's: its L the stationary one, which bounds steps 2 to k where the partial L_t lies between
+        L(1) and it, so it is the more conservative of step one's crossing), a "step one" one step 1 and, when
+        ``exact`` (a law declared for step one, `finite_width.declare`, which no later crossover dominates), every
+        change through k >= 2, which contains step one's update: crossed there, it may cross the change."""
         if step < 1:
             raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")
-        return self.regime == "any" or (self.regime == "step one") == (step == 1)
+        if self.regime == "step one":
+            return step == 1 or self.exact
+        return self.regime == "any" or step > 1
 
     def _scaled(self, base: float, exponent: float) -> float | None:
         """``crossover * base ** exponent``; None where a saturated (inf) crossover meets a factor below 1 (an
@@ -152,7 +155,8 @@ class Crossover:
         if self.holds == "below":
             return (high := self.max_ratio(tolerance)) is None or widest > high
         if self.exact:
-            return lowest < (self.crossover if tolerance is None else self.min_ratio(tolerance))
+            low = self.crossover if tolerance is None else self.min_ratio(tolerance)
+            return low is None or lowest < low
         return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
 
     @property

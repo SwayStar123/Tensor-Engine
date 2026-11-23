@@ -851,15 +851,19 @@ ASSUMPTION_DISPOSITIONS = {
     "init kernels": ("declared modelling input — P_eff read from declared init kernels "
                      "(`effective_positions.from_kernels`); a sample Gram's 1/n self term is removed in expectation, "
                      "the ratio's bias from the sample trace is not, and one draw's error is not estimated"),
-    "Gaussian uses": ("input law of a computed P_eff — Gaussian inputs of a declared covariance across uses and Gaussian "
-                      "cotangents, by P300 (9)'s quadrature (`effective_positions.gaussian`) with an error estimate, "
-                      "not a bound"),
-    "token law": ("data input — the token ids' unigram law and the batch shape (`effective_positions.collisions`) are "
-                  "not derivable from the graph"),
-    "token-collision read": ("conditional modelling assumption, scope derived from the graph — applied only to a read "
-                             "whose input is a function of its own use's one-hot id alone (`input_set.factors`, "
-                             "`EffectivePositions.misses`); i.i.d. Gaussian coordinates across ids and Gaussian "
-                             "cotangents stay stated; reads past a token-mixing op are undetermined, not read"),
+    "Gaussian uses": ("input law of a computed P_eff — Gaussian inputs of a declared covariance across uses and "
+                      "Gaussian cotangents, by P300 (9)'s quadrature (`effective_positions.gaussian`) with an error "
+                      "estimate, not a bound"),
+    "token law": ("data input — the token ids' unigram law and the batch shape (`effective_positions.collisions`) "
+                  "are not derivable from the graph"),
+    "token-collision read": ("conditional modelling assumption, scope derived from the graph — applied only to a "
+                             "read whose input is an odd position-wise map of one one-hot lookup, at the id count and "
+                             "T it was computed for (`effective_positions.IdScope`, `EffectivePositions.misses`); "
+                             "i.i.d. Gaussian coordinates across ids and Gaussian cotangents stay stated; other reads "
+                             "are undetermined, not read"),
+    "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law is not derived "
+                                        "for (`finite_width.declare`), each with why; they keep the hard count's "
+                                        "crossover"),
     "collision P_eff method": ("numerical method, stated — the collision P_eff's Laplace quadrature with an error "
                                "estimate, or past `effective_positions.EXACT_BUDGET` the midpoint of a bracket proved "
                                "in the docstring (trace-ratio upper, Jensen lower), not in Lean"),

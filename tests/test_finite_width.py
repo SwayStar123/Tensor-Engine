@@ -191,10 +191,10 @@ def test_a_batch_scaled_use_count_reads_only_its_fixed_axis():
     assert fw.report(d, ADAM, declared(40.0, "a test's declared P_eff"), "batch", (1, 2)) == ()
 
 
-def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():
-    """`Derivation.crossed_along`: ratios below a declared read's slope onset cross it at step one; ratios past it and
-    the undeclared derivation (a bias under an upper bound) do not; a change through k >= 2 steps reads the hard count's
-    crossover alone, the law being step one's (P300 T1)."""
+def test_rows_measured_before_the_meeting_are_crossed_and_a_later_change_through_them_may_cross():
+    """`Derivation.crossed_along`: ratios below a declared read's slope onset cross it at step one, and a change through
+    k >= 2 steps contains step one's update, so it may cross too; ratios past it and the undeclared derivation (a bias
+    under an upper bound) do not."""
     d = derive_for(head(), ADAM)
     read = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"))
     onset = max(fw.SignAction(declared(40.0, "x")).onsets(0.25).slope / fan_in for fan_in in (32, 64))
@@ -202,8 +202,19 @@ def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():
     before = read.crossed_along("width", (1, 2 * onset), step=1, tolerance=0.25)
     assert set(before) == {key for key, found in read.crossovers.items() if any(c.exact for c in found)}
     assert read.crossed_along("width", (onset * 1.001, 8 * onset), step=1, tolerance=0.25) == {}
-    assert read.crossed_along("width", (1, 2 * onset), step=2, tolerance=0.25) == {}
+    assert read.crossed_along("width", (1, 2 * onset), step=2, tolerance=0.25) == before
+    assert read.crossed_along("width", (onset * 1.001, 8 * onset), step=2, tolerance=0.25) == {}
     assert d.crossed_along("width", (1, 2 * onset), step=1, tolerance=0.25) == {}
+
+
+def test_an_exact_crossover_of_unknown_slope_onset_may_be_crossed():
+    """A saturated exact crossover whose slope onset loses its magnitude (`Crossover.min_ratio` None) is crossed:
+    unknown, it may be."""
+    read = fw.declare(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's declared P_eff"))
+    first = next(c for found in read.crossovers.values() for c in found if c.exact)
+    saturated = replace(first, crossover=math.inf, base=tuple(replace(b, base=math.inf) for b in first.base))
+    assert saturated.min_ratio(0.4) is None
+    assert saturated.crossed_by(1, 2, 0.4) and saturated.crossed_by(1, 2)
 
 
 def test_report_gives_each_read_its_side_and_drift_and_none_far_after():
@@ -231,7 +242,11 @@ def test_report_gives_each_read_its_side_and_drift_and_none_far_after():
         assert further.step / far.step == pytest.approx(1, abs=1e-5)
         assert name in str(r) and "before" in str(r) and "after" in str(r)
     assert fw.report(d, ADAM, {"head": p}, "width", ratios, tolerance=0.05) == (reads["head"],)
-    assert fw.report(derive_for(head(), SGD), SGD, p, "width", ratios) == ()
+    for optimizer, given in ((SGD, p), (ADAM, 50.0)):     # no law at the declaration: refused, not empty
+        with pytest.raises(DerivationError, match="no use has a first-step law"):
+            fw.report(derive_for(head(), optimizer), optimizer, given, "width", ratios)
+        with pytest.raises(DerivationError, match="no use has a first-step law"):
+            fw.declare(derive_for(head(), optimizer), optimizer, given)
 
 
 def test_a_read_traced_at_one_use_per_step_is_refused_by_both():
@@ -239,8 +254,10 @@ def test_a_read_traced_at_one_use_per_step_is_refused_by_both():
     p = declared(40.0, "a test's declared P_eff")
     assert not any(c.claim == SIGN_UPDATE_COHERENCE.name for found in d.crossovers.values() for c in found)
     with pytest.raises(DerivationError, match="one use per step"):
-        fw.declare(d, ADAM, p)
+        fw.declare(d, ADAM, declared(1, "a test's declared P_eff"))
     with pytest.raises(DerivationError, match="one use per step"):
+        fw.report(d, ADAM, declared(1, "a test's declared P_eff"), "width", (1, 2))
+    with pytest.raises(DerivationError, match=r"uses per step \(batch x positions\) = 1, which the derivation"):
         fw.report(d, ADAM, p, "width", (1, 2))
 
 
@@ -256,14 +273,28 @@ def test_a_mapping_naming_no_sign_read_is_refused_by_both():
         fw.declare(derive_for(head(), SGD), SGD, {"W1": p})
 
 
+def test_a_declared_p_eff_above_the_stated_use_bound_is_refused_by_both():
+    """The derivation states P_eff <= the read's uses per step (`BaseCount.bound`): 200 is admitted, more refused."""
+    d = derive_for(head(), ADAM)
+    assert fw.declare(d, ADAM, declared(200, "a test's declared P_eff")).crossovers != d.crossovers
+    for p_eff in (201.0, math.inf):
+        with pytest.raises(DerivationError, match="states bounds it"):
+            fw.declare(d, ADAM, declared(p_eff, "a test's declared P_eff"))
+        with pytest.raises(DerivationError, match="states bounds it"):
+            fw.report(d, ADAM, declared(p_eff, "a test's declared P_eff"), "width", (1, 2))
+
+
 def test_a_declared_crossover_round_trips_the_rules_json():
-    """Also at P_eff = inf (no overlap): the count and the crossover export as "inf" through strict JSON."""
-    for p_eff in (40.0, math.inf):
-        d = fw.declare(derive_for(head(), ADAM), ADAM, declared(p_eff, "a test's declared P_eff"))
-        assert {c.base[0].base for found in d.crossovers.values() for c in found if c.exact} == {p_eff}
-        data = json.loads(json.dumps(export_rules(d, parameterize(d, ADAM), optimizer=ADAM,
+    """An exact crossover's declared count and ratio export through strict JSON; an infinite one (a count whose use
+    bound is unknown) as "inf"."""
+    d = fw.declare(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's declared P_eff"))
+    infinite = {key: tuple(replace(c, crossover=math.inf, base=tuple(replace(b, base=math.inf) for b in c.base))
+                           if c.exact else c for c in found) for key, found in d.crossovers.items()}
+    for crossovers in (d.crossovers, infinite):
+        e = replace(d, crossovers=crossovers)
+        data = json.loads(json.dumps(export_rules(e, parameterize(e, ADAM), optimizer=ADAM,
                                                   base_sizes={"width": 32}), allow_nan=False))
-        assert load_rules(data).crossovers == d.crossovers
+        assert load_rules(data).crossovers == crossovers
 
 
 @cache
@@ -276,7 +307,8 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
     """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens): the token-collision P_eff (exact, inside its certified
     bracket, below the hard count 128) is read only by the matrices whose normed input is a lookup of the ids (block
     0's Q / K / V, by structure); every other sign read follows a token-mixing op and is undetermined. Only the
-    declared reads' rows before their meeting are crossed, at step one only; no rule moves."""
+    declared reads' rows before their meeting are crossed (at step one, and a change through later steps may cross);
+    the others are recorded with why; no rule moves."""
     from tests.finite_width_measure import lookup_matrices
     r = dense()
     graph = r.traced.graph
@@ -303,8 +335,78 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
     crossed = read.crossed_along("width", (1, 4, 16), step=1, tolerance=0.25)
     assert crossed and set(crossed) == {key for key, found in read.crossovers.items() if any(c.exact for c in found)}
     assert all(c.exact for found in crossed.values() for c in found)
-    assert read.crossed_along("width", (1, 4, 16), step=2, tolerance=0.25) == {}
+    assert read.crossed_along("width", (1, 4, 16), step=2, tolerance=0.25) == crossed
+    (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
+    assert all(x.tensor in record.statement for x in mixed)
     assert r.derivation.crossed_along("width", (1, 4, 16), step=1, tolerance=0.25) == {}
     deep = next(x.tensor for x in mixed)
     by_read = fw.declare(r.derivation, ADAM, {deep: declared(60.0, "a test's per-read P_eff")})
     assert {c.tensor for found in by_read.crossovers.values() for c in found if c.exact} == {deep}
+
+
+SCOPES = ("norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense")
+
+
+def scoped(case: str):
+    """ids (one-hot, 256) -> embed -> ``case`` -> W (width) -> head, 8 x 16 = 128 uses per step: the collision law's
+    premise holds for W after a norm or an odd activation, not after gelu (a mean), dropout (fresh masks), an added
+    position embedding, a lookup of 4-id segments, on a dense input, nor for a head tied to the embedding."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=256), g.dim("d", width=1, base_size=32)
+    ids = g.input("x", d, encoding="dense") if case == "dense" else g.input("ids", vocab)
+    e = ids if case == "dense" else g.linear(ids, d, "embed", base_uses=128)
+    if case in ("tanh", "gelu"):
+        e = g.act(e, case, "act")
+    elif case == "dropout":
+        e = g.dropout(e, name="drop")
+    elif case == "position":
+        e = g.add(e, g.linear(g.input("pos", g.dim("seq", base_size=16), encoding="position_index"), d, "pos_embed",
+                              base_uses=128), "sum")
+    elif case == "segments":
+        e = g.linear(g.input("segments", g.dim("segment", base_size=4)), d, "seg_embed", base_uses=128)
+    h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W", base_uses=128)
+    if case == "tied":
+        g.loss(g.linear(g.norm(e, "ln_f"), vocab, "head", shared="embed", parameter_transpose=True, base_uses=128))
+    else:
+        g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
+    return g
+
+
+@pytest.mark.parametrize("case", SCOPES)
+def test_the_collision_law_reads_only_a_centred_function_of_one_lookup(case):
+    """`EffectivePositions.misses` on synthetic graphs: each case's read is determined or undetermined with the reason
+    its structure gives."""
+    reads = {x.tensor: x for x in fw.report(derive_for(scoped(case), ADAM), ADAM, collisions(8, 16, vocab=256), "width",
+                                            (1, 4))}
+    reason = {"norm": None, "tanh": None, "gelu": "act is not an odd map", "dropout": "drop reads another position",
+              "position": "sum is not an odd map", "segments": "reads 4 ids, not the 256",
+              "tied": "built from its own parameter", "dense": "not a function of a one-hot lookup"}[case]
+    tensor = "head" if case == "tied" else "W"
+    if reason is None:
+        assert reads[tensor].undetermined is None and reads[tensor].law is not None
+    else:
+        assert reason in reads[tensor].undetermined and reads[tensor].law is None
+
+
+def test_the_collision_law_is_bound_to_its_trace_shape():
+    """A collision P_eff computed for another T or id count is refused for the read, with the shape to trace at."""
+    d = derive_for(scoped("norm"), ADAM)
+    (read,) = (x for x in fw.report(d, ADAM, collisions(4, 16, vocab=256), "width", (1,)) if x.tensor == "W")
+    assert "traced at 128 uses per step, not the T = 64" in read.undetermined
+    (read,) = (x for x in fw.report(d, ADAM, collisions(8, 16, vocab=255), "width", (1,)) if x.tensor == "W")
+    assert "reads 256 ids, not the 255" in read.undetermined
+
+
+def test_a_parameter_with_several_reads_has_its_drift_undetermined():
+    """A matrix used twice (shared): each use keeps its meeting, but which sets the lr is not derived, so no drift."""
+    g = Graph()
+    features, d = g.dim("features", width=1, base_size=32), g.dim("d", width=1, base_size=64)
+    h = g.linear(g.input("x", features, encoding="dense"), d, "W_in", base_uses=200)
+    h = g.linear(g.act(g.linear(h, d, "A", base_uses=200), "tanh", "t"), d, "B", shared="A", base_uses=200)
+    g.loss(g.linear(h, g.dim("vocab", base_size=50), "head", base_uses=200))
+    reads = {x.tensor: x for x in fw.report(derive_for(g, ADAM), ADAM, declared(40.0, "a test's declared P_eff"),
+                                            "width", (1, 2))}
+    for tensor in ("A", "B"):
+        assert "2 first-step reads" in reads[tensor].undetermined and not reads[tensor].widths
+        assert reads[tensor].law == law(40.0)
+    assert reads["W_in"].undetermined is None and reads["W_in"].widths

@@ -99,7 +99,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `report` done (findings 2026-11-23). Open:
   - Validate / release checks compare change rows with the finite law through `finite_width.declare`.
   - Per-read P_eff past a token-mixing op (undetermined now; the collision count applies only where the read's input
-    is a function of its own token id): the theory init kernels read deeper blocks 1.1-1.7x, `wo` 1.3-1.5x, the head
+    is an odd position-wise map of one token lookup): the theory init kernels read deeper blocks 1.1-1.7x, `wo` 1.3-1.5x, the head
     2.3x too high (findings 2026-11-23).
     Causes: `attend`, `mul` and `rope` drop `Uses.spread_within/across`, so the shared-direction share decays with
     depth; key / value cotangent kernels through attention are not derived; `Coherence.sign_action` carries the logit

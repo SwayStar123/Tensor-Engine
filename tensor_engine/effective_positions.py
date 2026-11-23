@@ -17,7 +17,9 @@ from numpy.lib.stride_tricks import sliding_window_view
 from scipy.special import erfcx, gammaln, xlog1py, xlogy
 
 from .assumptions import INDEPENDENT_TOKENS, Stated
-from .graph import ONE_HOT
+from .graph import ONE_HOT, Graph
+from .primitives import of
+from .primitives.base import PARAM
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
@@ -35,17 +37,24 @@ SIGN_LAW = Stated(
 
 
 @dataclass(frozen=True)
+class IdScope:
+    """What a token-collision P_eff was computed for: a read whose input at each use is a centred function of that use's
+    id alone, distinct ids' inputs independent (`_lookup`), over ``ids`` distinct ids at ``uses`` uses per step."""
+    ids: int
+    uses: int
+
+
+@dataclass(frozen=True)
 class EffectivePositions:
     """1/P_eff (``inverse``, 0: no overlap) under the law ``stated`` (its source first); ``error``: its evaluation error
     estimate against that law's exact value (quadrature tails and step, or a bracket's half-width; None: not estimated,
     a single sample's estimate); ``bracket``: certified bounds on the exact value (up to floating-point rounding) where
-    computed; ``own_id``: the law holds only for a read whose input at each use is a function of that use's one-hot id
-    alone (`misses`)."""
+    computed; ``scope``: what the law asks of a read (None: nothing, the declarer's premise; `IdScope`)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
     bracket: tuple[float, float] | None = None
-    own_id: bool = False
+    scope: IdScope | None = None
 
     def __post_init__(self):
         # 1/P_eff <= 1: d'S^2 d / d'S d <= lambda_max(S) <= tr S; the slack absorbs rounding of that ratio
@@ -62,18 +71,50 @@ class EffectivePositions:
     def value(self) -> float:
         return math.inf if self.inverse == 0 else 1 / self.inverse
 
-    def misses(self, graph, factors) -> str | None:
-        """Why the law does not hold for a read whose input is a position-wise function of ``factors``
-        (`input_set.factors`; None: it reads other positions), or None."""
-        if not self.own_id:
+    def misses(self, graph, op) -> str | None:
+        """Why the law does not hold for the read ``op`` (`scope`), or None."""
+        if self.scope is None:
             return None
-        if factors is None:
-            return ("its input mixes positions (an op upstream reads another position, `PositionMap.rows`): P_eff is "
-                    "not derived past a token-mixing op; declare it for this read (`effective_positions.declared`)")
-        if len(factors) != 1 or graph.tensors[next(iter(factors))].encoding != ONE_HOT:
-            return (f"its input is a function of {sorted(factors)}, not of its own use's one-hot id alone: P_eff is "
-                    "not derived there; declare it for this read (`effective_positions.declared`)")
-        return None
+        lookup, why = _lookup(op)
+        if why is None:
+            ids = math.prod(d.base_size or 0 for d in lookup.inputs[0].dims) or None
+            uses = next((c.base for c in of(op).base_counts(op, graph) if c.input == "positions"), None)
+            if ids is not None and ids != self.scope.ids:
+                why = f"its lookup reads {ids} ids, not the {self.scope.ids} the collision P_eff was computed for"
+            elif uses is not None and uses != self.scope.uses:
+                why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} the collision P_eff was "
+                       "computed for: trace at, or compute it for, the run's shape")
+        return None if why is None else f"{why}; declare its P_eff (`effective_positions.declared`)"
+
+
+def _lookup(op) -> tuple:
+    """(the one-hot lookup the read ``op``'s input is a centred function of, distinct ids' inputs independent, None),
+    or (None, why not): every op upstream position-wise and deterministic (`PositionMap.rows` 1) and, from the input
+    back, each odd in its one input (`Primitive.odd_slots`), not a stream and not using the read's parameter, to a
+    lookup of a one-hot graph input odd in its table (its rows independent and symmetric at init)."""
+    if len(op.inputs) != 1:
+        return None, f"it reads {len(op.inputs)} inputs"
+    if mixing := [o.output.name for o in Graph.upstream_ops(op.inputs) if of(o).position_map(o).rows != 1]:
+        return None, (f"{mixing[0]} reads another position, a table or fresh randomness (`PositionMap.rows`): P_eff "
+                      "is not derived past a token-mixing op")
+    t = op.inputs[0]
+    while (producer := t.producer) is not None:
+        primitive = of(producer)
+        name = producer.output.name
+        if producer.param is not None and op.param is not None and producer.param.name == op.param.name:
+            return None, f"its input is built from its own parameter (at {name})"
+        if primitive.stream_role is not None:
+            return None, f"{name} is a residual stream's, which carries every block's writes"
+        source = producer.inputs[0] if len(producer.inputs) == 1 else None
+        if source is not None and source.producer is None and source.encoding == ONE_HOT:
+            if PARAM in primitive.odd_slots(producer):
+                return producer, None
+            return None, f"{name} reads ids {source.name} but is not odd in its table"
+        if source is None or 0 not in primitive.odd_slots(producer):
+            return None, (f"{name} is not an odd map of one input (`Primitive.odd_slots`), so distinct ids' inputs "
+                          "need not stay centred and independent")
+        t = source
+    return None, f"its input is not a function of a one-hot lookup (it reads graph input {t.name}, {t.encoding})"
 
 
 def declared(p_eff: float, law: str) -> EffectivePositions:
@@ -94,7 +135,8 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     Gram of n Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
     (1 - 1/n)/P_eff + 1/n, which is inverted. That is one draw's estimate: its error is not estimated, the ratio's bias
     from dividing by the sample trace is not removed, and a plug-in at or below the 1/n floor is refused (noise there
-    does not determine P_eff)."""
+    does not determine P_eff), so the estimates it returns are selected above the floor: their mean over draws is
+    biased up (towards smaller P_eff) where the floor is within the noise."""
     s = np.asarray(gram, dtype=float)
     d = np.asarray(cotangents, dtype=float)
     d = d[:, None] if d.ndim == 1 else d
@@ -190,7 +232,8 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     """P_eff of a read whose input is a function of its own use's token id alone (i.i.d. standard Gaussian coordinates
     across ids, e.g. a first block reading a normalised embedding), with independent equal-variance Gaussian cotangents
     across the T = batch x seq_len uses and i.i.d. ids of unigram law ``tokens`` (None: uniform over ``vocab``). It
-    applies only to reads for which that holds by graph structure (``own_id``, `EffectivePositions.misses`).
+    applies only to reads for which that holds by graph structure, at this id count and T (`IdScope`,
+    `EffectivePositions.misses`).
 
     Given occupancy counts c_v, S is the id-indicator Gram, D_v ~ N(0, c_v) the summed cotangents of id v, and
     1/P_eff = (1/T) E[sum c_v D_v^2 / sum D_v^2] = (1/T)(1 + E sum_v c_v (c_v - 1) Z_v^2 / Q), Q = sum c_v Z_v^2.
@@ -240,7 +283,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     stated = (read, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW,
               Stated("collision P_eff method", f"{method}; certified bracket [{lower:.8g}, {upper:.8g}] on 1/P_eff: "
                      "upper the isotropic trace ratio, lower Jensen over the other ids' energy"))
-    return EffectivePositions(float(inverse), stated, float(error), (lower, upper), own_id=True)
+    return EffectivePositions(float(inverse), stated, float(error), (lower, upper), IdScope(vocab or p.size, total))
 
 
 def _psi(beta: np.ndarray) -> np.ndarray:

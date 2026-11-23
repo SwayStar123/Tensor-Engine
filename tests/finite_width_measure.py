@@ -21,14 +21,16 @@ ETA = 1e-6      # the measured step's base lr: the change is linear in it
 @dataclass(frozen=True)
 class Step:
     """One matrix's executed first step at one width and seed: fan-in ``n``, per-unit-base lr ``lr``, input mean square
-    ``s``, P_eff read from its init kernels (``kernels``: sample-corrected; ``plug_in``: not) and ``change``, the RMS
-    change of the matrix's own output per unit base lr."""
+    ``s``, P_eff read from its init kernels (``kernels``: sample-corrected; ``plug_in``: not), ``change``, the RMS
+    change of the matrix's own output per unit base lr, and ``damping``, Adam's eps over the median |gradient| entry
+    (the first step's u = eps / |g| there; 0 is the sign limit)."""
     n: int
     lr: float
     s: float
     kernels: EffectivePositions
     plug_in: EffectivePositions
     change: float
+    damping: float
 
 
 def law_change(step: Step, positions: EffectivePositions | None = None) -> float:
@@ -83,6 +85,7 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
                   if g["name"].rsplit("__", 1)[0] == name]
         stepped = [p for g in groups for p in g["params"]]
         saved = [p.detach().clone() for p in stepped]
+        damping = DEFAULT_EPS / float(torch.cat([p.grad.abs().flatten() for p in stepped]).median())
         EngineOptimizer(groups).step()
         V._set_rng_states(masks)
         with torch.no_grad():
@@ -92,7 +95,7 @@ def first_steps(release, ratio: int, seed: int, names: list[str], *, batch: int,
         out[name] = Step(n=n, lr=float(rules[name].lr.value(ratios)), s=float(gram.diagonal().mean()),
                          kernels=from_kernels(gram, cotangents, coordinates=n), plug_in=from_kernels(gram, cotangents),
                          change=V._rms([V._change(a, b) for a, b in zip(after[op.output.name], rec[op.output.name])])
-                         / ETA)
+                         / ETA, damping=damping)
     return out
 
 

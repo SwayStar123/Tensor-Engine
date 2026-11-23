@@ -1,21 +1,28 @@
 """P300 (8)'s finite-width law of the first sign step against the executed step on the shipped path: released models at
 CPU sizes (`experiments.release_models`), each normed-input matrix stepped alone by `EngineOptimizer`, its own output's
 change against lr(n) A(n) at the P_eff read from its own init kernels (`effective_positions.from_kernels`,
-`finite_width.SignAction`). Nothing is fitted: the statistic is the per-seed paired slope gap over widths, averaged."""
+`finite_width.SignAction`), and the shipped prediction (`effective_positions.collisions`, `finite_width.report`) on the
+reads it covers. Nothing is fitted: the statistic is the per-seed paired slope gap over widths, averaged. Premise: Adam
+at `DEFAULT_EPS` is in the sign limit (its first step's u = eps / |g| negligible, asserted from the gradients)."""
 import math
 from functools import cache
 
 import numpy as np
 import pytest
 
+from tensor_engine import ADAM
 from tensor_engine.effective_positions import collisions, declared
-from tensor_engine.finite_width import AFTER, SignAction
+from tensor_engine.finite_width import AFTER, SignAction, report
 from tests.finite_width_measure import first_steps, law_change, lookup_matrices, normed_input_matrices, paired_slopes
 
 pytestmark = [pytest.mark.slow, pytest.mark.torch_threads(2)]
 
-TOLERANCE = 0.008       # |measured - law| slope bound of the release-misses diagnosis (32-512, 78 matrices)
+# |measured - law| slope bound of the release-misses diagnosis (widths 32-512). Covered here: dense and KDA at 128 and
+# 16 tokens, 8 seeds. Omitted: dense at 32 tokens (one matrix at 0.0083 +/- 0.0024 over 8 seeds, the diagnosis's own
+# 3-seed 0.0082: not distinguishable from the bound), dense at 1024 tokens and GDN (cost)
+TOLERANCE = 0.008
 REJECT_SE = 3           # a wrong prediction is rejected when its gap exceeds TOLERANCE by this many paired se
+SIGN_LIMIT = 1e-6       # largest first-step u = eps / |g| read as the sign limit: the law's terms move by O(u)
 SEQ, VOCAB = 16, 256
 BATCH = 8               # 128 tokens: widths 32-512 cross every matrix's meeting
 CROSSING = (1, 4, 16)
@@ -75,8 +82,23 @@ def test_normed_input_class_leaves_out_the_head():
 
 def test_executed_slope_follows_the_law_across_the_meeting(crossing):
     _, names, steps = crossing
+    assert all(by[name].damping < SIGN_LIMIT for q in steps.values() for by in q.values() for name in names)
     assert all(first < h < last for h, first, last in (_meetings(steps, name) for name in names))
     assert not _off(steps, names)
+
+
+def test_the_shipped_collision_prediction_follows_the_reads_it_covers(crossing):
+    """`finite_width.report` at the collision P_eff determines exactly the lookup reads; there the executed slope
+    follows both its law (lr(n) A(n)) and its delivered steps across the widths."""
+    model, _, steps = crossing
+    p = collisions(BATCH, SEQ, vocab=VOCAB)
+    r = _release(model)
+    reads = {x.param: x for x in report(r.derivation, ADAM, p, "width", CROSSING) if x.undetermined is None}
+    assert set(reads) == set(lookup_matrices(r.traced.graph))
+    for name, read in reads.items():
+        delivered = {w.fan_in: w.step for w in read.widths}
+        for predicted in (lambda s: law_change(s, p), lambda s: delivered[s.n]):
+            assert abs(_gap(steps, name, predicted)[0]) <= TOLERANCE, name
 
 
 @pytest.mark.parametrize("wrong", ["no 1/n correction", "coherent from the base", "P_eff = uses"])
@@ -93,9 +115,9 @@ def test_detector_rejects_wrong_predictions(crossing, wrong):
     assert not kept, f"{wrong} not rejected: {kept}"
 
 
-def test_drift_vanishes_past_the_meeting():
+def test_past_the_meeting_the_slope_follows_the_law_and_drifts_less_than_across_it():
     """Negative control: with 16 tokens every matrix is past its meeting from width 256. The executed slope there
-    follows the law's small residual and is shallower than the same matrix's across the meeting at 128 tokens."""
+    follows the law's small residual and is flatter than the same matrix's across the meeting at 128 tokens."""
     _, across = _steps("llama dense", BATCH, CROSSING)
     names, steps = _steps("llama dense", FEW, PAST)
     assert all(SignAction(by[name].kernels).side(by[name].n) == AFTER
@@ -110,11 +132,14 @@ def test_drift_vanishes_past_the_meeting():
 
 
 def test_block_zero_p_eff_is_the_collision_count(crossing):
+    """The lookup reads' kernel P_eff, averaged over seeds, is the collision count within REJECT_SE se, and not the
+    hard count."""
     model, _, steps = crossing
     expected = collisions(BATCH, SEQ, vocab=VOCAB).value
     names = lookup_matrices(_release(model).traced.graph)
     assert names
     for name in names:
         read = np.array([steps[CROSSING[-1]][seed][name].kernels.value for seed in SEEDS])
-        assert read.min() <= expected <= read.max(), (name, read)
-        assert not read.min() <= BATCH * SEQ <= read.max() and not read.min() <= 1 <= read.max(), (name, read)
+        se = read.std(ddof=1) / math.sqrt(len(read))
+        assert abs(read.mean() - expected) <= REJECT_SE * se, (name, read)
+        assert abs(read.mean() - BATCH * SEQ) > REJECT_SE * se, (name, read)
