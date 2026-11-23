@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.TP4bLimits.Dichotomy.Execution
-import Mathlib.Tactic.NormNum
+import Mathlib.Analysis.InnerProductSpace.Basic
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
 
 open MeasureTheory
 open scoped BigOperators

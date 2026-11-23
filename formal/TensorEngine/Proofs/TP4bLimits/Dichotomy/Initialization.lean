@@ -1,11 +1,7 @@
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.CLT.HomogeneousRelu
-import TensorEngine.Proofs.CLT.Iid
-import TensorEngine.Proofs.Programs.Rate.Rows
-import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.TP4bLimits.Dichotomy.Regimes
 import Mathlib.Analysis.Calculus.Deriv.Slope
 import Mathlib.MeasureTheory.Measure.Portmanteau
+import TensorEngine.Proofs.CLT.HomogeneousRelu
+import TensorEngine.Proofs.TP4bLimits.Dichotomy.Regimes
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped BigOperators

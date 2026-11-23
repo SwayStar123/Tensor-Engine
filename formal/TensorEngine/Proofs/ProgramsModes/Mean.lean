@@ -1,6 +1,5 @@
 /- Mean estimates and TP3's PL modes for the executed rows of square moment-free NETSOR⊤. -/
 import TensorEngine.Proofs.ProgramsAS.Cor
-import TensorEngine.Proofs.ProgramsModes.Bridge
 import TensorEngine.Proofs.ProgramsModes.ClassRows
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset

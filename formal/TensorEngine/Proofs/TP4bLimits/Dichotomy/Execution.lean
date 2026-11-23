@@ -1,8 +1,7 @@
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.TP4bLimits.Dichotomy.Exponents
+import TensorEngine.Proofs.Blocks.PLx
 import TensorEngine.Proofs.Programs.OuterAS.Primitive
 import TensorEngine.Proofs.Programs.Training.Defs
-import TensorEngine.Proofs.Blocks.PLx
+import TensorEngine.Proofs.TP4bLimits.Dichotomy.Exponents
 
 open MeasureTheory
 open scoped BigOperators

@@ -1,9 +1,6 @@
-import TensorEngine.Proofs.TP4bLimits.Dichotomy.Regimes
-import TensorEngine.Proofs.Programs.General.X.MlpTanh
-import TensorEngine.Proofs.Programs.Rate.Rows
-import TensorEngine.Proofs.ProgramsAS.Coupling
 import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
+import TensorEngine.Proofs.TP4bLimits.Dichotomy.Regimes
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped BigOperators

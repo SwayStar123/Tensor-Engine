@@ -1130,7 +1130,11 @@ TP4b MLP applications (`claims/tp4b_dich.py`):
   a.s. convergence on a common space with a.s. initial logit convergence.
 - **Dichotomy (§2.8, §5.4):** the abcd shift, exponent tests and corrected μP/NTP uniqueness modulo shifts are registered.
   The zero-signal, initial tightness, error-history and resonant slope corrections are in TP4b §9a. The executed
-  classification is pending the two Regimes proof leaves. The exclusivity proof isolates a remaining resonant implication.
+  stability/faithfulness characterization (`init_scales`, `init_gradient_scales`, `stable_faithful`) and
+  `fixes_before_active` are proved, not yet registered. Deferred to a follow-up and still open: the executed
+  classification and dichotomy (`nontrivial_iff`, `feature_iff_zero`, `learns_after_active`, `feature_output_limit`,
+  `positive_operator`, `regime_alternatives`, `nonresonant_dichotomy`, `dynamical_dichotomy_iff`), which rest on two
+  open Regimes leaves.
 - **Decay and norms (§2.10):** `clipped_mu_limit` gives a.s. logit limits and `clipped_nt_limit` gives a joint weak
   limit, with `clipped_nt_transport` giving the coupled a.s. form. These use common retention and positive limiting
   divisors for the fixed horizon. The NT recursion includes the decay-only baseline. `engine_clip_limit` covers

@@ -1,12 +1,6 @@
-import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.Limits.MLP
-import TensorEngine.Proofs.Programs.Plumbing
-import TensorEngine.Proofs.Programs.Rate.Ideal
-import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.TP4bLimits.Clip.Rules
 import Mathlib.Probability.ProductMeasure
 import Mathlib.Analysis.Matrix.Normed
-import Mathlib.Tactic.DeriveFintype
+import TensorEngine.Proofs.TP4bLimits.Clip.Rules
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped BigOperators

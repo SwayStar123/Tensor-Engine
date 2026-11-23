@@ -1,22 +1,15 @@
-import TensorEngine.Proofs.TP4bLimits.NT.Kets
-import TensorEngine.Proofs.Blocks.TrainExec
-import TensorEngine.Proofs.Limits.PLn
-import TensorEngine.Proofs.Programs.OuterAS.Master
-import TensorEngine.Proofs.Programs.Outer.Vstat
-import TensorEngine.Proofs.Programs.Univ.Layered.Append
 import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
-import TensorEngine.Proofs.CLT.GaussianMatrix
-import TensorEngine.Proofs.Blocks.GaussRows
-import TensorEngine.Proofs.Programs.Plumbing
-import TensorEngine.Proofs.ProgramsAS.Initial
-import TensorEngine.Proofs.Programs.K4
 import Mathlib.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Rpow.Measurable
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
-import Mathlib.Probability.Kernel.Disintegration.StandardBorel
 import Mathlib.Probability.ProductMeasure
-import TensorEngine.OpsReal
 import Mathlib.MeasureTheory.Integral.Prod
+import TensorEngine.Proofs.Blocks.GaussRows
+import TensorEngine.Proofs.Blocks.TrainExec
+import TensorEngine.Proofs.CLT.GaussianMatrix
+import TensorEngine.Proofs.Programs.OuterAS.Master
+import TensorEngine.Proofs.ProgramsAS.Initial
+import TensorEngine.Proofs.TP4bLimits.NT.Kets
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
 open scoped BigOperators MeasureTheory ProbabilityTheory MatrixOrder
@@ -1450,8 +1443,6 @@ private theorem bp_field_law {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d 
     Programs.Outer.LawConv (primitiveLaw H (d+1)) row
       (fun z c => fieldGaussian φ ξ ρ (idx c).1 z (idx c).2) := by
   exact bp_field_rate (T := T) φ ξ R hs ρ Rate.rateIdeal_probRate
-
-#print axioms bp_field_law
 
 /-- The BP-like Gaussian row before marginal identification [TP4b:755–780, eqn:hatketcovar]. -/
 private theorem frozen_bp_row {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -3633,8 +3624,6 @@ private theorem segment_sample_moments (φ : ℝ → ℝ) (ξ : Fin B → Fin d 
     filter_upwards [hC,hM] with n hn hb
     simpa only [err,pow_zero,D] using hn (signal ω n) hb
   | succ p => exact ⟨1,((hpos p).eventually_lt_const zero_lt_one).mono fun _ h => h.le⟩
-
-#print axioms segment_sample_moments
 
 /-- A bounded second moment can multiply a vanishing RMS error in the normalized layer sum. -/
 private theorem layerSum_weighted_limit (l : Layer H) (w v : (n : ℕ) → Weights H d n)

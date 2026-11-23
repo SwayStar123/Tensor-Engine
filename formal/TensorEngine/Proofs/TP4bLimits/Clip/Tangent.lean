@@ -1,14 +1,8 @@
-import TensorEngine.Proofs.TP4bLimits.Clip.Rules
-import TensorEngine.Proofs.DepthRay.OpNorm
-import TensorEngine.Proofs.GrownMap.Core
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.Programs.Rate.Fourth
-import TensorEngine.Proofs.Programs.Rate.Ideal
-import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.ProgramsAS.ExecL2
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.MeasureTheory.Integral.Prod
-import Batteries.Tactic.OpenPrivate
+import TensorEngine.Proofs.DepthRay.OpNorm
+import TensorEngine.Proofs.GrownMap.Core
+import TensorEngine.Proofs.TP4bLimits.Clip.Rules
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped BigOperators
@@ -1107,8 +1101,6 @@ private lemma nt_single_pass_l2 (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ
   intro ε hε
   filter_upwards [hL, WidthBound.small L ε hε] with n hn hsmall
   exact ⟨fun i => (RowError.right hn i).trans hsmall, (RowError.gap hn).trans hsmall⟩
-
-#print axioms nt_single_pass_l2
 
 end
 

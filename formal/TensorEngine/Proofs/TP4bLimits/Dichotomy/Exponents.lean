@@ -1,7 +1,4 @@
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Data.Finset.Lattice.Fold
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Linarith
 
 noncomputable section
 
