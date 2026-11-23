@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 import mpmath as mp
 import torch
+from sympy import Float, Rational
 
 from tensor_engine import step_constants as sc
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -458,13 +459,17 @@ def quintic_read(request):
     (2, 1, -1, "opposite inputs"),
     (2, 2, -2, "opposite inputs"),
     (2, Fraction(1, 10 ** 400), -Fraction(1, 10 ** 400), "opposite inputs"),
+    (1, Rational(1, 2), -0.5, "opposite inputs"),
     (-1, 1, 2, "nonnegative integer step count"),
     (1.0, 0.0, 0.0, "nonnegative integer step count"),
     (True, 0.0, 0.0, "nonnegative integer step count"),
+    (np.timedelta64(1, "ns"), 0.0, 0.0, "nonnegative integer step count"),
     (0, float("nan"), 0.0, "finite real inputs"),
     (0, 0.0, float("inf"), "finite real inputs"),
     (0, -float("inf"), 0.0, "finite real inputs"),
     (0, 0.0, 1j, "finite real inputs"),
+    (0, Float("0.5"), 0.0, "exact ratios for s and t"),
+    (0, np.timedelta64(1, "ns"), 0.0, "finite real inputs"),
     (600, 0.0, 0.0, "finite result"),
     (1, 1e100, 0.0, "finite result"),
 ])
@@ -487,7 +492,7 @@ def test_quintic_refuses_invalid_coefficients_without_recording_them(name, value
 
 def test_quintic_records_its_successful_zero_spectrum_read(quintic_read):
     with claims_computed() as computed:
-        assert quintic_read(1, 0.0, 0.0) == NEWTON_SCHULZ[0]
+        assert quintic_read(np.int64(1), 0.0, 0.0) == NEWTON_SCHULZ[0]
     assert computed == {"quintic_divided_difference"}
 
 
@@ -543,6 +548,17 @@ def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
                             "evaluator": shifted})
     patch_claim(monkeypatch, sc, "QUINTIC_DIVIDED_DIFFERENCE", changed)
     assert error() > 1e-3
+
+
+def test_muon_spectrum_response_reads_the_quintic_in_stein_divergence():
+    from tensor_engine.use_kernels import Uses, coherence
+
+    uses = Uses(np.eye(2), 0.0)
+    x = sc.Stat(1.0)
+    law = sc.GradientLaw(2, sc.dense_columns(2, 2, x), 1.0, x, 2, x=x, coherence=coherence(uses, uses, batch=1))
+    with claims_computed() as computed:
+        sc.muon_spectrum_response(law)
+    assert QUINTIC_DIVIDED_DIFFERENCE.name in computed
 
 
 def test_coherence_ratios_are_stated_only_when_a_factor_reads_them():

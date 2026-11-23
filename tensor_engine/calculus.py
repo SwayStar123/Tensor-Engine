@@ -30,11 +30,11 @@ import math
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
-from numbers import Real
 from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
+from ._scalar import integer_count
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
                           Stated, Structure)
@@ -2365,12 +2365,15 @@ class Orthogonal(Transform):
     def full_rank_rms(self, rows, cols):
         if self.branch == "linear":     # executed polar below min(rows, cols) ~ a^(2K): no shape-fixed RMS
             return None
-        if not all(isinstance(dim, Real) and not isinstance(dim, bool) and math.isfinite(dim)
-                   and dim > 0 and dim == int(dim) for dim in (rows, cols)):
-            raise ValueError("full-rank RMS requires positive integer-valued rows and cols")
+        try:
+            rows = integer_count(rows, minimum=1)
+            cols = integer_count(cols, minimum=1)
+            width = float(max(rows, cols))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("full-rank RMS requires positive integer rows and cols within float range") from exc
         # The first min(rows, cols) identity columns witness the nominal full-rank RMS.
         per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))
-        return math.sqrt(per_rank / max(rows, cols))
+        return math.sqrt(per_rank / width)
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:

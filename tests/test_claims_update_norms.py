@@ -10,13 +10,15 @@ import dataclasses
 import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Mono, calculus
+from tensor_engine import Mono
 from tensor_engine.exponents import mono_min
 from tensor_engine.calculus import Orthogonal
 from tensor_engine.claims import update_norms as area
+from tensor_engine.claims.core import claims_computed
 from tensor_engine.claims.update_norms import (BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, ORTHOGONAL_FULL_RANK_RMS,
                                                QK_CLIP, UNIT_RMS_RESCALE)
 from tensor_engine.step_constants import Column, GradientLaw, Stat
@@ -56,23 +58,25 @@ def test_unit_rms_entry_reads_its_claim(monkeypatch):
 
 
 def test_full_rank_rms_reads_its_constant(monkeypatch):
-    assert Orthogonal().full_rank_rms(4, 16) == pytest.approx(0.25)
+    assert Orthogonal().full_rank_rms(np.int64(4), 16) == pytest.approx(0.25)
     patched = dataclasses.replace(ORTHOGONAL_FULL_RANK_RMS, constants=(("frobenius_per_rank", F(4)),))
     patch_claim(monkeypatch, area, "ORTHOGONAL_FULL_RANK_RMS", patched)
     assert Orthogonal().full_rank_rms(4, 16) == pytest.approx(0.5)
 
 
-@pytest.mark.parametrize("rows,cols", [(4.5, 8.0), (4, 8.5), (0, 8.0), (4, -1.0),
-                                      (math.inf, 8.0), (4, math.nan), (True, 8.0)])
-def test_full_rank_rms_refuses_invalid_dimensions_before_reading_the_claim(monkeypatch, rows, cols):
+@pytest.mark.parametrize("rows,cols", [(4.5, 8), (4, 8.5), (0, 8), (4, -1), (4.0, 8),
+                                      (math.inf, 8), (4, math.nan), (True, 8), (10 ** 400, 8),
+                                      (np.timedelta64(1, "ns"), 4)])
+def test_full_rank_rms_refuses_invalid_dimensions_before_reading_the_claim(rows, cols):
     orthogonal = Orthogonal()
     transform = UnitRMS(orthogonal, by="shape")
     law = GradientLaw(rows, (Column(cols, 1.0, 1.0),), 1.0, Stat(rms=1.0), 1.0)
-    monkeypatch.setattr(calculus, "ORTHOGONAL_FULL_RANK_RMS", None)
-    with pytest.raises(ValueError, match="positive integer-valued rows and cols"):
-        orthogonal.full_rank_rms(rows, cols)
-    with pytest.raises(ValueError, match="positive integer-valued rows and cols"):
-        transform.first_step(law, (0.9, 0.95))
+    with claims_computed() as computed:
+        with pytest.raises(ValueError, match="positive integer rows and cols"):
+            orthogonal.full_rank_rms(rows, cols)
+        with pytest.raises(ValueError, match="positive integer rows and cols"):
+            transform.first_step(law, (0.9, 0.95))
+    assert computed == set()
 
 
 def test_balanced_entry_reads_its_claim(monkeypatch):

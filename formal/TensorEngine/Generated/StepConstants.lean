@@ -161,8 +161,8 @@ def readout_coherence_identity : Prop :=
 def quintic_divided_difference_identity : Prop :=
   (∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5) →
     ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = 1 ∧ C 0 s t = 0) →
-    (∀ k s t, D (k + 1) s t = (a + b * (p^[k] s ^ 2 + p^[k] t ^ 2) + c * (p^[k] s ^ 4 + p^[k] s ^ 2 * p^[k] t ^ 2 + p^[k] t ^ 4)) * D k s t + (p^[k] s * p^[k] t * (b + c * (p^[k] s ^ 2 + p^[k] t ^ 2))) * C k s t ∧
-      C (k + 1) s t = (a + b * (p^[k] s ^ 2 + p^[k] t ^ 2) + c * (p^[k] s ^ 4 + p^[k] s ^ 2 * p^[k] t ^ 2 + p^[k] t ^ 4)) * C k s t + (p^[k] s * p^[k] t * (b + c * (p^[k] s ^ 2 + p^[k] t ^ 2))) * D k s t) →
+    (∀ k s t, D (k + 1) s t = (a + b * (p^[k] s ^ 2 + p^[k] t ^ 2) + c * (p^[k] s ^ 4 + p^[k] s ^ 2 * p^[k] t ^ 2 + p^[k] t ^ 4)) * D k s t + p^[k] s * p^[k] t * (b + c * (p^[k] s ^ 2 + p^[k] t ^ 2)) * C k s t ∧
+      C (k + 1) s t = (a + b * (p^[k] s ^ 2 + p^[k] t ^ 2) + c * (p^[k] s ^ 4 + p^[k] s ^ 2 * p^[k] t ^ 2 + p^[k] t ^ 4)) * C k s t + p^[k] s * p^[k] t * (b + c * (p^[k] s ^ 2 + p^[k] t ^ 2)) * D k s t) →
     ∀ k, (∀ s t, s ≠ t → s ≠ -t →
         D k s t = (t * p^[k] t - s * p^[k] s) / (t ^ 2 - s ^ 2) ∧
         C k s t = (s * p^[k] t - t * p^[k] s) / (t ^ 2 - s ^ 2)) ∧

@@ -100,47 +100,6 @@ theorem sde_fixed_matching_scaling_holds : sde_fixed_matching_scaling := by
   congr 1
   ring
 
-theorem horizon_sqrt_factor (b V g₂ : ℝ) :
-    Real.sqrt (b ^ 2 * V / g₂) =
-      b * (if b < 0 then -Real.sqrt (V / g₂) else Real.sqrt (V / g₂)) := by
-  rw [mul_div_assoc, Real.sqrt_mul (sq_nonneg b), Real.sqrt_sq_eq_abs]
-  by_cases hb : b < 0
-  · rw [if_pos hb, abs_of_neg hb, neg_mul, mul_neg]
-  · rw [if_neg hb, abs_of_nonneg (le_of_not_gt hb)]
-
-theorem horizon_cancel_scale (a b x z y : ℝ) (ha : a ≠ 0) (hb : b ≠ 0) :
-    (b / a) * ((a * x) / (b * z) + (a / b) * y) = x / z + y := by
-  have hscale : (b / a) * (a / b) = 1 := by
-    rw [div_mul_div_comm, mul_comm b a, div_self (mul_ne_zero ha hb)]
-  have hquot : (a / b) * (x / z) = (a * x) / (b * z) := by rw [div_mul_div_comm]
-  rw [← hquot, ← mul_add, ← mul_assoc, hscale, one_mul]
-
-theorem horizon_adamw_total_division (a b c h e l rho M V gamma1 gamma2 theta : ℝ) :
-    -(c * h * b / a) * rho *
-        (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) +
-          (l * a / b) * theta) =
-      (if a = 0 ∨ b = 0 then 0 else
-        -c * h * rho *
-          (((M / gamma1) /
-            ((if b < 0 then -Real.sqrt (V / gamma2)
-              else Real.sqrt (V / gamma2)) + e)) + l * theta)) := by
-  by_cases ha : a = 0
-  · simp [ha]
-  by_cases hb : b = 0
-  · simp [hb]
-  rw [if_neg (not_or.mpr ⟨ha, hb⟩), horizon_sqrt_factor]
-  let z := (if b < 0 then -Real.sqrt (V / gamma2) else Real.sqrt (V / gamma2)) + e
-  have hden :
-      b * (if b < 0 then -Real.sqrt (V / gamma2) else Real.sqrt (V / gamma2)) + e * b = b * z := by
-    dsimp [z]
-    ring
-  rw [hden]
-  calc
-    _ = (-c * h * rho) * ((b / a) * ((a * (M / gamma1)) / (b * z) + (a / b) * (l * theta))) := by
-      simp only [div_eq_mul_inv]
-      ring
-    _ = _ := by rw [horizon_cancel_scale a b (M / gamma1) z (l * theta) ha hb]
-
 theorem sde_horizon_response_identity_holds : sde_horizon_response_identity := by
   constructor
   · intro lr K m dl

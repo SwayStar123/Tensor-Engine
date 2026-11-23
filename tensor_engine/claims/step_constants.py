@@ -45,11 +45,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from fractions import Fraction
-from numbers import Integral, Real
 from typing import Callable
 
 import numpy as np
 
+from .._scalar import exact_ratio, finite_real, integer_count
 from .core import PROBABILITY, Bounds, Claim, _computed, claim_exports
 
 AREA = "StepConstants"
@@ -402,34 +402,44 @@ def wishart_inv_width(w: float, fan_in: float) -> float:
     return w * (1.0 + 1.0 / fan_in) + 1.0 / fan_in
 
 
+def _quintic(a, b, c, x):
+    return a * x + b * x ** 3 + c * x ** 5
+
+
+def _quintic_recurrence(a, b, c, u, v, divided, companion):
+    """Yield the paired updates, leaving the final companion unevaluated."""
+    local = a + b * (u ** 2 + v ** 2) + c * (u ** 4 + u ** 2 * v ** 2 + v ** 4)
+    cross = u * v * (b + c * (u ** 2 + v ** 2))
+    yield local * divided + cross * companion
+    yield local * companion + cross * divided
+
+
+_DIVIDED_START, _COMPANION_START = 1, 0
+
+
 def quintic_divided_difference(_constants, *, a: float, b: float, c: float, steps: int, s: float, t: float) -> float:
     """Evaluate the claim's recurrence, including the repeated-input limits."""
-    if isinstance(steps, bool) or not isinstance(steps, Integral) or steps < 0:
-        raise ValueError("quintic_divided_difference requires a nonnegative integer step count")
-    steps = int(steps)
-    inputs = a, b, c, s, t
     try:
-        finite = all(isinstance(x, Real) and math.isfinite(x) for x in inputs)
-    except OverflowError:
-        finite = False
-    if not finite:
-        raise ValueError("quintic_divided_difference requires finite real inputs")
-    # Use Python integers so fixed-width scalar powers cannot wrap.
-    a, b, c, s, t = (int(x) if isinstance(x, Integral) else x for x in inputs)
-    if s == -t and s != 0:
+        steps = integer_count(steps, minimum=0)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("quintic_divided_difference requires a nonnegative integer step count") from exc
+    try:
+        a, b, c, s, t = map(finite_real, (a, b, c, s, t))
+        exact_s, exact_t = exact_ratio(s), exact_ratio(t)
+    except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("quintic_divided_difference requires finite real inputs and exact ratios for s and t") from exc
+    if exact_s and exact_s == -exact_t:
         raise ValueError("quintic_divided_difference is undefined for opposite inputs")
-    divided, companion = 1.0, 0.0
+    divided, companion = float(_DIVIDED_START), float(_COMPANION_START)
     try:
         for step in range(steps):
-            local = a + b * (s ** 2 + t ** 2) + c * (s ** 4 + s ** 2 * t ** 2 + t ** 4)
-            local_companion = s * t * (b + c * (s ** 2 + t ** 2))
-            previous_divided = divided
-            divided = local * divided + local_companion * companion
+            recurrence = _quintic_recurrence(a, b, c, s, t, divided, companion)
+            divided = next(recurrence)
             if step == steps - 1:
                 break
-            companion = local * companion + local_companion * previous_divided
-            s = a * s + b * s ** 3 + c * s ** 5
-            t = a * t + b * t ** 3 + c * t ** 5
+            companion = next(recurrence)
+            s = _quintic(a, b, c, s)
+            t = _quintic(a, b, c, t)
         finite = math.isfinite(divided)
     except (OverflowError, FloatingPointError) as exc:
         raise ValueError("quintic_divided_difference requires a finite result") from exc
@@ -438,12 +448,33 @@ def quintic_divided_difference(_constants, *, a: float, b: float, c: float, step
     return divided
 
 
-def _quintic_local(u: str, v: str) -> tuple[str, str]:
-    return (f"(a + b * ({u} ^ 2 + {v} ^ 2) + c * ({u} ^ 4 + {u} ^ 2 * {v} ^ 2 + {v} ^ 4))",
-            f"({u} * {v} * (b + c * ({u} ^ 2 + {v} ^ 2)))")
+@dataclass(frozen=True)
+class _LeanTerm:
+    """Render the recurrence's arithmetic with Lean's operator precedence."""
+
+    text: str
+    precedence: int = 4
+
+    def _at(self, precedence: int) -> str:
+        return self.text if self.precedence >= precedence else f"({self.text})"
+
+    def __add__(self, other: _LeanTerm) -> _LeanTerm:
+        return _LeanTerm(f"{self._at(1)} + {other._at(2)}", 1)
+
+    def __mul__(self, other: _LeanTerm) -> _LeanTerm:
+        return _LeanTerm(f"{self._at(2)} * {other._at(3)}", 2)
+
+    def __pow__(self, exponent: int) -> _LeanTerm:
+        return _LeanTerm(f"{self._at(4)} ^ {exponent}", 3)
 
 
-_LOCAL, _LOCAL_COMPANION = _quintic_local("p^[k] s", "p^[k] t")
+def _quintic_lean() -> tuple[str, str, str]:
+    a, b, c, x, u, v, d, e = map(_LeanTerm, ("a", "b", "c", "x", "p^[k] s", "p^[k] t", "D k s t", "C k s t"))
+    divided, companion = _quintic_recurrence(a, b, c, u, v, d, e)
+    return _quintic(a, b, c, x).text, divided.text, companion.text
+
+
+_POLYNOMIAL, _DIVIDED_NEXT, _COMPANION_NEXT = _quintic_lean()
 
 QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
     name="quintic_divided_difference",
@@ -469,10 +500,10 @@ QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
     evaluator=quintic_divided_difference,
     bounds=Bounds.EXACT,
     lean_identity=f"""
-(∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5) →
-  ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = 1 ∧ C 0 s t = 0) →
-  (∀ k s t, D (k + 1) s t = {_LOCAL} * D k s t + {_LOCAL_COMPANION} * C k s t ∧
-    C (k + 1) s t = {_LOCAL} * C k s t + {_LOCAL_COMPANION} * D k s t) →
+(∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = {_POLYNOMIAL}) →
+  ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = {_DIVIDED_START} ∧ C 0 s t = {_COMPANION_START}) →
+  (∀ k s t, D (k + 1) s t = {_DIVIDED_NEXT} ∧
+    C (k + 1) s t = {_COMPANION_NEXT}) →
   ∀ k, (∀ s t, s ≠ t → s ≠ -t →
       D k s t = (t * p^[k] t - s * p^[k] s) / (t ^ 2 - s ^ 2) ∧
       C k s t = (s * p^[k] t - t * p^[k] s) / (t ^ 2 - s ^ 2)) ∧
