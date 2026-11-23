@@ -527,6 +527,10 @@
  "tests/test_delta_rule_value.py": {
   "fast": 51.9
  },
+ "tests/test_demos_dryrun.py": {
+  "fast": 27.3,
+  "slow": 7001.1
+ },
  "tests/test_demos_power.py": {
   "fast": 61.9
  },

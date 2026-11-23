@@ -160,7 +160,7 @@
  "tests/test_delta_rule_gate_laws.py": 1.6,
  "tests/test_delta_rule_memory_laws.py": 2.4,
  "tests/test_delta_rule_value.py": 1.7,
- "tests/test_demos_dryrun.py": 7.1,
+ "tests/test_demos_dryrun.py": 8.7,
  "tests/test_demos_power.py": 1.2,
  "tests/test_demos_seeds.py": 2.1,
  "tests/test_depth.py": 0.8,
