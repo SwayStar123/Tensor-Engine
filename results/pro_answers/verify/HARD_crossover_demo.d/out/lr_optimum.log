@@ -1,0 +1,18 @@
+curve optima: (width, seed) -> min+-1 parabola, all-point quadratic, best grid point; roughness sd
+(64, 1) -7.879 -7.735 -8.000 rough 0.0132 points 7
+(64, 2) -7.951 -7.732 -8.000 rough 0.0169 points 7
+(128, 1) -7.883 -8.132 -8.000 rough 0.0242 points 7
+(128, 2) -8.013 -8.119 -8.000 rough 0.0405 points 7
+(256, 1) -7.970 -8.123 -8.000 rough 0.0219 points 7
+(256, 2) -8.248 -8.442 -8.000 rough 0.0561 points 7
+(512, 1) -7.814 -8.067 -8.000 rough 0.0288 points 5
+pooled roughness of a loss: 0.0319 nats
+64-512   min+-1    slope -0.011  OLS se 0.056 dof 5  t95 [-0.157, +0.134]  bootstrap sd 0.110 95% [-0.314, +0.112]
+64-512   quadratic slope -0.152  OLS se 0.073 dof 5  t95 [-0.340, +0.035]  bootstrap sd 6.756 95% [-0.539, -0.027]
+64-512   grid      slope -0.000  OLS se 0.000 dof 5  t95 [-0.000, +0.000]  bootstrap sd 0.147 95% [-0.423, +0.163]
+64-256   min+-1    slope -0.097  OLS se 0.059 dof 4  t95 [-0.260, +0.066]  bootstrap sd 0.150 95% [-0.491, +0.086]
+64-256   quadratic slope -0.275  OLS se 0.066 dof 4  t95 [-0.457, -0.092]  bootstrap sd 1.318 95% [-0.767, -0.142]
+64-256   grid      slope +0.000  OLS se 0.000 dof 4  t95 [-0.000, +0.000]  bootstrap sd 0.186 95% [-0.500, +0.125]
+128-512  min+-1    slope +0.035  OLS se 0.113 dof 3  t95 [-0.323, +0.393]  bootstrap sd 0.230 95% [-0.540, +0.342]
+128-512  quadratic slope +0.002  OLS se 0.104 dof 3  t95 [-0.328, +0.333]  bootstrap sd 0.654 95% [-0.557, +0.237]
+128-512  grid      slope +0.000  OLS se 0.000 dof 3  t95 [-0.000, +0.000]  bootstrap sd 0.278 95% [-0.679, +0.393]

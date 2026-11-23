@@ -1,0 +1,16 @@
+full {"tokens": 67109888, "pi2": 0.0076041, "pi3": 0.0002272, "pi4": 7.9e-06, "entropy": 7.653343, "b1": 0.0642606, "b2": 0.0002616, "b3": 7.1e-06, "1/pi2": 131.5081335, "pi2/pi3": 33.4746637, "b2/b3": 36.7740921, "roe P_eff at 262144": 37.1296708, "roe P_eff at 1024": 82.286952}
+first half {"tokens": 33554943, "pi2": 0.007629, "pi3": 0.0002286, "pi4": 8e-06, "entropy": 7.6491296, "b1": 0.0646557, "b2": 0.0002622, "b3": 7.1e-06, "1/pi2": 131.0791461, "pi2/pi3": 33.378735, "b2/b3": 36.8563941, "roe P_eff at 262144": 37.2109748, "roe P_eff at 1024": 82.165566}
+second half {"tokens": 33554944, "pi2": 0.0075798, "pi3": 0.0002258, "pi4": 7.8e-06, "entropy": 7.6538693, "b1": 0.0650935, "b2": 0.0002611, "b3": 7.1e-06, "1/pi2": 131.9295589, "pi2/pi3": 33.5689645, "b2/b3": 36.6957077, "roe P_eff at 262144": 37.0515329, "roe P_eff at 1024": 82.319328}
+real      B   1 S 1024: gaussian 66.1 +- 3.1 (h 103)  modulated 79.0 +- 4.2 (h 123)  collision roe 97.2 +- 6.5 (h 152)
+shuffled  B   1 S 1024: gaussian 87.6 +- 6.7 (h 137)  modulated 99.4 +- 7.1 (h 155)  collision roe 97.2 +- 6.5 (h 152)
+real      B   4 S 1024: gaussian 68.3 +- 2.6 (h 106)  modulated 83.5 +- 3.2 (h 130)  collision roe 125.3 +- 3.9 (h 196)
+shuffled  B   4 S 1024: gaussian 92.4 +- 3.8 (h 144)  modulated 106.9 +- 4.4 (h 167)  collision roe 125.3 +- 3.9 (h 196)
+real      B   8 S 1024: gaussian 58.3 +- 1.1 (h 91)  modulated 73.1 +- 1.2 (h 114)  collision roe 128.0 +- 3.1 (h 200)
+shuffled  B   8 S 1024: gaussian 78.4 +- 2.8 (h 122)  modulated 92.4 +- 3.2 (h 144)  collision roe 128.0 +- 3.1 (h 200)
+real      B  16 S 1024: gaussian 52.4 +- 0.9 (h 81)  modulated 64.6 +- 1.2 (h 101)  collision roe 130.3 +- 2.0 (h 204)
+shuffled  B  16 S 1024: gaussian 67.4 +- 1.7 (h 105)  modulated 78.9 +- 2.2 (h 123)  collision roe 130.3 +- 2.0 (h 204)
+real      B 256 S 1024: gaussian 41.6 +- 1.1 (h 64)  modulated 48.5 +- 0.9 (h 75)  collision roe 130.6 +- 1.3 (h 204)
+shuffled  B 256 S 1024: gaussian 41.3 +- 0.8 (h 64)  modulated 47.6 +- 0.8 (h 74)  collision roe 130.6 +- 1.3 (h 204)
+uniform   B 256 S 1024: gaussian 42167.5 +- 3.5 (h 66236)  modulated 42159.2 +- 2.0 (h 66222)  collision roe 42170.2 +- 9.4 (h 66240)
+real      B   8 S 128: gaussian 85.4 +- 4.0 (h 133)  modulated 99.2 +- 3.6 (h 155)  collision roe 114.7 +- 3.7 (h 179)
+shuffled  B   8 S 128: gaussian 104.4 +- 4.2 (h 163)  modulated 118.9 +- 4.5 (h 186)  collision roe 114.7 +- 3.7 (h 179)

@@ -1,0 +1,4 @@
+B 256 S 1024: P_eff 134.9 (approximate True), bracket on P_eff [131.4, 138.6], h 211
+  stated: token-collision read; token law; independent tokens and targets; Gaussian sign response; collision P_eff method
+B 8 S 128: P_eff 119.5 (approximate True), bracket on P_eff [116.6, 122.5], h 187
+  stated: token-collision read; token law; independent tokens and targets; Gaussian sign response; collision P_eff method

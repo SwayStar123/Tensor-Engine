@@ -1,0 +1,5 @@
+n 16 m 16 P 32 V 64: measured 1.500 +- 0.018 | law 1.518 (z -1.0) | control without the joint term 1.448 (z +2.9)
+n 64 m 64 P 32 V 64: measured 4.093 +- 0.028 | law 4.114 (z -0.7) | control without the joint term 2.880 (z +44.0)
+n 128 m 128 P 32 V 64: measured 9.683 +- 0.045 | law 9.804 (z -2.7) | control without the joint term 4.790 (z +107.8)
+n 64 m 64 P 64 V 256: measured 1.943 +- 0.008 | law 1.938 (z +0.7) | control without the joint term 1.783 (z +21.1)
+n 128 m 32 P 48 V 96: measured 3.400 +- 0.018 | law 3.434 (z -1.9) | control without the joint term 2.890 (z +28.1)

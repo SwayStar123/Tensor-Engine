@@ -1,0 +1,9 @@
+s   1: E u^2 1.000000  factor 1.0007 +- 0.0011  claimed 1.0
+s   2: E u^2 0.500963  factor 1.4862 +- 0.0025  claimed 1.484
+s   3: E u^2 0.334877  factor 1.8851 +- 0.0039  claimed 1.883
+s   5: E u^2 0.203326  factor 2.4780 +- 0.0063  claimed 2.469
+s  10: E u^2 0.107827  factor 3.1773 +- 0.0098  claimed 3.179
+s  20: E u^2 0.065932  factor 3.4730 +- 0.0116  claimed 3.469
+s  30: E u^2 0.055878  factor 3.4722 +- 0.0117  claimed 3.478
+s 400: E u^2 0.051157  factor 3.4511 +- 0.0118  claimed 3.4464  (stationary: E u^2 claimed 0.051102)
+frozen-v control (2/pi)/(1-b1^2) = 3.3506303808820084 (claimed 3.351; must differ from 3.4464)

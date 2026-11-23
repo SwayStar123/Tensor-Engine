@@ -1,0 +1,7 @@
+theta 0.0 n 64: law 19.0 detector 20.2 log ratio +0.043 +- 0.093 (z +0.5) | controls, log(control/detector): P +6.01  collision +0.88  roe -0.327 +- 0.095
+theta 0.0 n 256: law 19.0 detector 22.0 log ratio +0.140 +- 0.058 (z +2.4) | controls, log(control/detector): P +5.92  collision +0.79  roe -0.425 +- 0.058
+theta 0.5 n 64: law 14.9 detector 15.2 log ratio +0.003 +- 0.067 (z +0.0) | controls, log(control/detector): P +6.29  collision +1.16  roe -0.209 +- 0.068
+theta 0.5 n 256: law 14.9 detector 16.7 log ratio +0.105 +- 0.045 (z +2.4) | controls, log(control/detector): P +6.20  collision +1.06  roe -0.312 +- 0.045
+n 64: mean 1/P_eff detector over law 1.046; mean log(detector/law) -0.033 +- 0.026; per-seed sd 0.146
+n 256: mean 1/P_eff detector over law 1.007; mean log(detector/law) -0.005 +- 0.014; per-seed sd 0.081
+n 1024: mean 1/P_eff detector over law 1.011; mean log(detector/law) -0.010 +- 0.006; per-seed sd 0.035
