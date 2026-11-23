@@ -39,24 +39,47 @@ def test_unbracketed_optima_fail_the_shift_control():
     assert len(E.unbracketed(*out)) == 2
 
 
-def test_run_trains_with_the_schedule_and_the_paper_eps_override():
-    """The groups `run` builds, at a non-base cell: lr, eps and both betas from the schedule; the paper rule changes
-    only eps, by PAPER_EPS."""
+def test_run_hands_the_optimizer_the_schedule_and_the_paper_eps_override(monkeypatch):
+    """What `run` hands `EngineOptimizer` at a non-base cell, per rule: lr, eps and both betas from the schedule, the
+    schedule's step count executed, and the paper rule differing only in eps, by PAPER_EPS."""
     for key in ("lr", "one_minus_beta1", "one_minus_beta2", "steps"):
         assert getattr(E.SCHEDULE, key) == ref.COMPLETE_D_P_SCHEDULE[key], key
-    model, ratios = E._model(4, 16, 0)
-    (engine,) = E._groups(model, ratios, E.LR0, E.EPS0, "engine")
-    (paper,) = E._groups(model, ratios, E.LR0, E.EPS0, "paper")
+    calls = []
+
+    class Recording(E.EngineOptimizer):
+        def __init__(self, groups, *args, **kwargs):
+            groups = list(groups)
+            self.record = {"steps": 0, "groups": [{k: v for k, v in g.items() if k != "params"}
+                                                  | {"shapes": [tuple(p.shape) for p in g["params"]]} for g in groups]}
+            calls.append(self.record)
+            super().__init__(groups, *args, **kwargs)
+
+        def step(self):
+            self.record["steps"] += 1
+            return super().step()
+
+    monkeypatch.setattr(E, "EngineOptimizer", Recording)
+    rb, rd = 4, 8
+    for rule in ("engine", "paper"):
+        E.run(rb, rd, 0, rule=rule)
+    engine, paper = calls
+    spec, ratios = E.TASKS["linear"], {"batch": rb, "tokens": rd, "width": 1}
     betas = tuple(1 - (1 - b) * getattr(E.SCHEDULE, f"one_minus_beta{i}").value(ratios) for i, b in ((1, E.BETAS[0]),
                                                                                                     (2, E.BETAS[1])))
-    for group in (engine, paper):
-        assert math.isclose(group["lr"], E.LR0 * E.SCHEDULE.lr.value(ratios), rel_tol=1e-12)
-        assert all(math.isclose(a, b, rel_tol=1e-12) for a, b in zip(group["betas"], betas))
-        assert group["betas"] != E.BETAS
-    assert math.isclose(engine["eps"], E.EPS0 * E.SCHEDULE.eps.value(ratios), rel_tol=1e-12)
-    assert math.isclose(paper["eps"], engine["eps"] * E.PAPER_EPS.value(ratios), rel_tol=1e-12)
-    assert math.isclose(paper["eps"], E.EPS0 * E.PAPER["eps"].value(ratios), rel_tol=1e-12)
-    assert E.PAPER_EPS.value(ratios) != 1.0
+    factor = E.PAPER_EPS.value(ratios)
+    assert factor != 1.0 and betas != E.BETAS
+    for record in (engine, paper):
+        assert record["steps"] == round(E.BASE_STEPS * E.SCHEDULE.steps.value(ratios))
+        assert record["groups"]
+        for group in record["groups"]:
+            assert math.isclose(group["lr"], spec.lr0 * E.SCHEDULE.lr.value(ratios), rel_tol=1e-12)
+            assert all(math.isclose(a, b, rel_tol=1e-12) for a, b in zip(group["betas"], betas))
+    assert len(engine["groups"]) == len(paper["groups"])
+    for e, p in zip(engine["groups"], paper["groups"]):
+        assert math.isclose(e["eps"], spec.eps0 * E.SCHEDULE.eps.value(ratios), rel_tol=1e-12)
+        assert math.isclose(p["eps"], e["eps"] * factor, rel_tol=1e-12)
+        assert math.isclose(p["eps"], spec.eps0 * E.PAPER["eps"].value(ratios), rel_tol=1e-12)
+        assert {k: v for k, v in e.items() if k != "eps"} == {k: v for k, v in p.items() if k != "eps"}
 
 
 def _measured_gradients(rd: int) -> tuple[float, float]:
@@ -73,8 +96,10 @@ def _measured_gradients(rd: int) -> tuple[float, float]:
     return float(mean.norm()), float((full - mean).norm()) * math.sqrt(len(x))
 
 
-def test_family_realises_weak():
-    """The realised mean gradient and one-sample noise move along D as WEAK's mean_gradient and token_noise."""
+def test_family_moves_the_label_noise_gradient_and_the_mean_gradient_as_weak():
+    """The mean gradient and the label-noise component of the one-sample gradient move along D as WEAK's mean_gradient
+    and token_noise. The iterate-dependent random-design noise ((W - W*) x x^T, scaling like the mean gradient) is not
+    measured: the family approximates WEAK."""
     (g1, n1), (g16, n16) = _measured_gradients(1), _measured_gradients(16)
     at = lambda rd: {"batch": 1, "tokens": rd, "width": 1}
     assert math.isclose(g16 / g1, E.WEAK.mean_gradient.value(at(16)) / E.WEAK.mean_gradient.value(at(1)), rel_tol=1e-9)
@@ -113,6 +138,34 @@ def test_detector_fires_both_ways():
             assert abs(row["slope"] - k) < 1e-9
             loser = "paper" if winner == "engine" else "engine"
             assert abs(row["excess"][winner][0]) < 1e-12 < row["excess"][loser][0]
+
+
+def test_c2a_passes_on_the_engine_family_fails_on_the_papers_and_is_invalid_when_seeds_disagree():
+    """C2a through `weak_verdicts` and `finite_gates`: every seed on the engine's family passes, every seed on the
+    paper's fails, one seed of each leaves the contrast within K SE of 0 (INVALID)."""
+    durations, b = (1, 4, 16, 64), float(E.SCHEDULE.eps.get("batch"))
+    engine, paper = float(E.SCHEDULE.eps.get("tokens")), float(E.PAPER["eps"].get("tokens"))
+    for ks, status in (((engine, engine), "PASS"), ((paper, paper), "FAIL"), ((engine, paper), "INVALID")):
+        cur = {}
+        for s, k in enumerate(ks):
+            cur |= _synthetic(k, b, (1,), durations, (s,))
+        short, long = (E.weak_verdicts(cur, (1,), d, (0, 1), GRID) for d in ((1, 4, 16), (4, 16, 64)))
+        assert E.finite_gates(short, long, (1,))["C2a B1"]["status"] == status
+
+
+def test_c2a_null_counts_the_stream_seed_shared_across_durations():
+    """Stream noise common to both durations (a stream's data seed is the same at each) cancels in the cross-duration
+    comparison: C2a's null is 0 and each seed's contrast the noiseless one, though the streams differ within a cell."""
+    f, g = np.exp(GRID ** 2), np.exp((GRID - 1.0) ** 2)
+    shift, window = 2, len(GRID) - 2
+    noise = {0: 0.3, 1: 0.7, 2: 0.1}
+    lo = {s: np.stack([f * math.exp(n), f * math.exp(-n)]) for s, n in noise.items()}
+    hi = {s: np.stack([g * math.exp(n), g * math.exp(-n)]) for s, n in noise.items()}
+    out = E.collapse_contrast(lo, hi, tuple(noise), shift, window)
+    expected = E.collapse(f, g, 0, window) - E.collapse(f, g, shift, window) / 10
+    assert expected != 0.0
+    assert all(math.isclose(c, expected, rel_tol=1e-9) for c in out["per_seed"])
+    assert out["null_se"] < 1e-12
 
 
 def test_c1_is_invalid_when_an_optimum_sits_on_the_grid_edge():

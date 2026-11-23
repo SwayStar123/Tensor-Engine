@@ -1,10 +1,13 @@
-"""Adam eps along batch B and duration D on the shipped path: the engine's eps ~ B^-1/2 D^0 (`sde.schedule`; it keeps
-rho = eps / sqrt(v_hat)) against Complete(d)P's sqrt(D / B), Malladi's batch rule with kappa = m_B / m_D (a differing
-assumption, `tests.references`). Both share lr, betas and steps. Protocol: experiments/eps_duration_preregistration.md;
-criteria: `REGISTERED`, `AMENDED`, `AMENDED_2`, `REGISTERED_R4`.
-- weak (C): the engine's run family `WEAK` (mean gradient ~ D^-1/2 at fixed one-sample noise), on which Adam's law is
-  invariant under the engine's eps. This verifies that invariance at finite size; it does not decide between the rules
-  (the loss times sqrt(D) is the family on which the paper's eps is invariant: the planted control G2).
+"""Adam eps along batch B and duration D on the shipped path: the engine's eps ~ B^-1/2 D^0 (`sde.schedule`; under its
+noise-dominated premise rho = eps / sqrt(v_hat) is D-free) against Complete(d)P's sqrt(D / B), Malladi's batch rule
+with kappa = m_B / m_D (a differing assumption, `tests.references`). Both share lr, betas and steps. Protocol:
+experiments/eps_duration_preregistration.md; criteria: `REGISTERED`, `AMENDED`, `AMENDED_2`, `REGISTERED_R4`,
+`AMENDED_3`.
+- weak (C): an approximation of the engine's iso-horizon run family `WEAK` (mean gradient ~ D^-1/2 at fixed one-sample
+  noise), on which Adam's law is invariant under the engine's eps. Input scaling holds only the label-noise part of the
+  per-sample gradient noise fixed; its random-design part ((W - W*) x x^T) scales like the mean gradient. C checks the
+  invariance at finite size on this approximation; it does not decide between the rules (the loss times sqrt(D) is the
+  family on which the paper's eps is invariant: the planted control G2).
 - fixed (F): one loss at every D. F1 is a bias check of the EMA and clocks on this toy's state-independent (label-noise)
   second moment, not a test of a drifting one; F3 is descriptive.
 - round 4: J (the jointly loss-optimal (lr, eps) along D), N (MLP tasks: several groups, a second moment that can
@@ -112,6 +115,14 @@ AMENDED_2 = {  # after the second review (preregistration, "Amendment 2")
               "eps* slope (bracketed, else INVALID)",
     "F3": "the retuned lr is a 0.5-octave grid argmin: lr-discretisation error up to 1/4 octave per rule (J supersedes)",
 }
+AMENDED_3 = {  # after the PR #423 review (preregistration, "Amendment 3"); C2 stays as registered, C2a beside it
+    "C2a": "weak family, D x4 against x64, per B: per seed the contrast engine excess - paper excess / 10; a rule's "
+           "excess is the collapse of the stream-mean curves at its shift (both on C2's window) minus that "
+           "comparison's own stream-split null, the window mean of ((log a_hi - log b_hi)(c + shift) - "
+           "(log a_lo - log b_lo)(c))^2 / 4 (streams a, b share their data seed across D); SE = max(seed se, sd over "
+           "seeds of half the per-stream contrast's stream difference / sqrt(n)). PASS: contrast + K SE < 0; FAIL: "
+           "contrast >= K SE; INVALID otherwise",
+}
 REGISTERED_R4 = {
     "J1": "linear fixed problem, B x1 and x4, D x{1,4,16}, grids `J_GRIDS`: per seed, the D-slope of "
           "log2 eps* (2-D quadratic in log loss on the 3x3 cells around the grid minimum of the stream-mean surface) "
@@ -141,7 +152,7 @@ REGISTERED_R4 = {
 
 @dataclass(frozen=True)
 class Task:
-    """What a task provides. ``weak``: scaling its inputs realises `WEAK` (`_family`)."""
+    """What a task provides. ``weak``: scaling its inputs approximates `WEAK` (`_family`)."""
     graph: Callable[[], Graph]
     dims: dict
     teacher: Callable           # (student model, seed) -> teacher, the same at every cell
@@ -236,8 +247,8 @@ def _scales() -> torch.Tensor:
 
 
 def _family(ratios: dict, fixed: bool, spec: Task) -> tuple[float, float]:
-    """(input scale c, label noise): WEAK at these ratios (c^2 = mean_gradient / displacement, c * noise ~
-    token_noise), or the base problem at every D if ``fixed``."""
+    """(input scale c, label noise) approximating WEAK at these ratios (c^2 = mean_gradient / displacement, c * noise ~
+    token_noise: the label-noise part only), or the base problem at every D if ``fixed``."""
     if fixed:
         return 1.0, spec.sigma
     if not spec.weak:
@@ -428,6 +439,23 @@ def collapse(base: np.ndarray, target: np.ndarray, shift: int, window: int) -> f
     return float(np.mean((np.log(target[shift:shift + window]) - np.log(base[:window])) ** 2))
 
 
+def collapse_contrast(lo: dict, hi: dict, seeds, paper_shift: int, window: int) -> dict:
+    """C2a (`AMENDED_3`): per seed, engine minus 1/10 paper collapse excess of ``lo`` (seed -> (streams, grid) losses)
+    against ``hi``, each net of the stream split of its own cross-duration comparison (same shift and window, so a
+    stream seed shared by both durations counts); SE = max(seed se, stream-split se of the per-stream contrast)."""
+    weights = ((0, 1.0), (paper_shift, -0.1))
+    per_seed, per_stream = [], []
+    for s in seeds:
+        a, b = lo[s], hi[s]
+        per_seed.append(sum(w * (collapse(a.mean(0), b.mean(0), shift, window)
+                                 - collapse(a[0] / a[1], b[0] / b[1], shift, window) / 4) for shift, w in weights))
+        per_stream.append(np.array([sum(w * collapse(a[i], b[i], shift, window) for shift, w in weights)
+                                    for i in range(2)]))
+    emp, null = _se(per_seed), _split_sd(per_stream) / math.sqrt(len(seeds))
+    return {"contrast": float(np.mean(per_seed)), "se": max(emp, null), "seed_se": emp, "null_se": null,
+            "per_seed": per_seed}
+
+
 def weak_verdicts(cur: dict, batches, durations, seeds, grid=EPS_GRID) -> dict:
     """eps* D-slopes per B (engine predicts SCHEDULE's eps tokens exponent, the planted family PAPER's), the engine
     loss residual, and the collapse under each rule's shift, with stream-split nulls."""
@@ -454,6 +482,9 @@ def weak_verdicts(cur: dict, batches, durations, seeds, grid=EPS_GRID) -> dict:
         out["per_B"][rb] = {"slope": float(np.mean(slopes)), "slope_se": max(_se(slopes), null_slope),
                             "slopes": slopes, "resid": float(np.mean(resid)), "resid_se": max(_se(resid), null_resid),
                             "excess": {n: (float(np.mean(v)), _se(v)) for n, v in excess.items()},
+                            "contrast": collapse_contrast({s: cur[rb, lo, s]["loss"] for s in seeds},
+                                                          {s: cur[rb, hi, s]["loss"] for s in seeds}, seeds,
+                                                          paper_shift, window),
                             "rho_slope": float(np.mean(rho)), "rho_se": max(_se(rho), null_rho),
                             "unbracketed": unbracketed({(rb, d, s): cur[rb, d, s] for d in durations for s in seeds},
                                                        grid=grid)}
@@ -518,8 +549,9 @@ def planted_control(cur: dict, workers: int, seeds, verdicts: dict, durations=(1
 
 
 def finite_gates(short: dict, long: dict, batches) -> dict:
-    """C1-C3 from `weak_verdicts` over the short and long duration ranges. The alternative is the paper's premise
-    (sqrt(v) ~ D^PAPER_EPS): eps* slope engine + its tokens exponent, rho slope minus it under the engine's eps."""
+    """C1-C3 (C2a beside C2) from `weak_verdicts` over the short and long duration ranges. The alternative is the
+    paper's premise (sqrt(v) ~ D^PAPER_EPS): eps* slope engine + its tokens exponent, rho slope minus it under the
+    engine's eps."""
     engine = float(SCHEDULE.eps.get("tokens"))
     paper = engine + PAPER_SHIFT
     verdicts = {}
@@ -540,6 +572,11 @@ def finite_gates(short: dict, long: dict, batches) -> dict:
               s["unbracketed"] + l["unbracketed"])
         (me, se_e), (mp, _) = l["excess"]["engine"], l["excess"]["paper"]
         _gate(f"C2 B{rb}", me + K * se_e < mp / 10, f"engine excess {me:+.5f} +- {se_e:.5f}, paper {mp:+.5f}", verdicts)
+        c = l["contrast"]
+        label = "pass" if c["contrast"] + K * c["se"] < 0 else "fail" if c["contrast"] >= K * c["se"] else "unresolved"
+        _gate(f"C2a B{rb}", label == "pass", f"engine - paper / 10 excess contrast {c['contrast']:+.5f}, SE "
+              f"{c['se']:.5f} (seed {c['seed_se']:.5f}, null {c['null_se']:.5f}), per seed "
+              f"{np.round(c['per_seed'], 5).tolist()}", verdicts, _unresolved(label))
         _gate(f"C3 B{rb}", abs(l["rho_slope"]) < K * l["rho_se"] <= abs(l["rho_slope"] + PAPER_SHIFT),
               f"rho D-slope {l['rho_slope']:+.4f} +- {l['rho_se']:.4f}", verdicts)
     return verdicts
@@ -913,7 +950,8 @@ def main(argv=None):
         result = {s: globals()[f"stage_{s}"](args.workers, **({"task": args.task} if s == "joint" else {}))
                   for s in stages}
     result["wall_s"] = time.time() - t0
-    result |= {"registered": REGISTERED, "amended": AMENDED, "amended_2": AMENDED_2, "registered_r4": REGISTERED_R4}
+    result |= {"registered": REGISTERED, "amended": AMENDED, "amended_2": AMENDED_2, "registered_r4": REGISTERED_R4,
+               "amended_3": AMENDED_3}
     name = "quick" if args.quick else f"joint_{args.task}" if args.stage == "joint" else args.stage
     path = OUT / f"{name}.json"
     path.write_text(json.dumps(result, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
