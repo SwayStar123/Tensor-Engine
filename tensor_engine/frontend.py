@@ -1212,33 +1212,20 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         redraw = call(base)
     _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
     examples = [example(m) for m in models]
-    gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
-    for gm, model in zip(gms, models):
-        _refold_convolutions(gm, model)
-        canonical_addmm(gm)
-        parameter_matmuls_as_linear(gm)
-        canonical_activations(gm)
-    for gm in gms:
-        for node in gm.graph.nodes:
-            if node.op == "call_function" and _is_pad_target(node.target):
-                pad = node.args[1]
-                amounts = pad if isinstance(pad, (tuple, list)) else (pad,)
-                if any(type(amount) is bool for amount in amounts):
-                    raise FrontendError(f"{node.name}: F.pad requires integer padding")
-    records, exact_records = [], []
-    for gm, inputs in zip(gms, examples):
-        record = _record(gm, inputs)
-        if out_of_place_augmented(gm, record):
-            record = _record(gm, inputs)
-        if canonical_routes(gm, record):
-            record = _record(gm, inputs)
-        if _canonical_rms_norms(gm, record):
-            record = _record(gm, inputs)
+    gms, records, exact_records = [], [], []
+    for model, inputs in zip(models, examples):
+        gm, record = _canonical_trace(model, inputs, use_export)
+        gms.append(gm)
         records.append(record)
         exact_records.append(_exact_record(gm, inputs))
-    builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
-                       _rotary_candidates(gms, models, exact_records),
-                       dict(redraw.named_parameters(remove_duplicate=False)), pretrained)
+    carried = {}
+    for a in dict.fromkeys(found.values()):
+        with _fixed_rng(3):
+            deeper, _ = _canonical_trace(built[a], example(built[a]), use_export)
+        carried |= stream_positions(deeper.graph.nodes, lambda n: node_block(n, outside))
+    builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks,
+                       outside, _rotary_candidates(gms, models, exact_records),
+                       dict(redraw.named_parameters(remove_duplicate=False)), carried, pretrained)
     builder.result.build_axes = tuple(base)
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
@@ -1920,6 +1907,26 @@ def _global_generators() -> list[tuple[Callable, Callable]]:
 def _fingerprint(states: list) -> bytes:
     """Bytes equal for equal generator states (a tensor's pickle depends on its storage)."""
     return pickle.dumps([state.tolist() if isinstance(state, torch.Tensor) else state for state in states])
+
+
+def _canonical_trace(model: nn.Module, inputs: tuple, use_export: bool) -> tuple[fx.GraphModule, dict]:
+    """``model``'s FX graph in the frontend's canonical forms, and its recorded values (`_record`)."""
+    gm = _symbolic_trace(model, inputs, use_export=use_export)
+    _refold_convolutions(gm, model)
+    canonical_addmm(gm)
+    parameter_matmuls_as_linear(gm)
+    canonical_activations(gm)
+    for node in gm.graph.nodes:
+        if node.op == "call_function" and _is_pad_target(node.target):
+            pad = node.args[1]
+            amounts = pad if isinstance(pad, (tuple, list)) else (pad,)
+            if any(type(amount) is bool for amount in amounts):
+                raise FrontendError(f"{node.name}: F.pad requires integer padding")
+    record = _record(gm, inputs)
+    for canonical in (out_of_place_augmented, canonical_routes, _canonical_rms_norms):
+        if canonical(gm, record):
+            record = _record(gm, inputs)
+    return gm, record
 
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
@@ -2660,37 +2667,107 @@ def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str,
                  if (block := stack_block(prefix, names, path)) is not None), None)
 
 
-def stream_inputs(nodes, block_of: Callable) -> dict:
-    """Per stack block (``block_of``: a node's block key, None outside every stack), the node whose value enters it as
-    the residual stream: the operand of the block's first stream update computed outside the block (a call of a traced
-    function whose primitive updates a stream, its stream being its first argument, or a residual add). An add whose
-    in-block operand is computed from the outside one wins over one whose is not (a stack-level bias added to the
-    scores, or an input's embedding added to the stream)."""
-    leaves, found, unread = _leaf_functions(), {}, {}
+def module_paths(node) -> list[str]:
+    """The module paths of FX ``node``'s module stack, in fx's and in Dynamo's (``L['self']...``) spelling."""
+    module_stack = node.meta.get("nn_module_stack") or {}
+    paths = list(module_stack)
+    paths.extend(value[0] for value in module_stack.values()
+                 if isinstance(value, tuple) and value and isinstance(value[0], str))
+    paths.extend(re.sub(r"\[['\"]?([^'\"\]]+)['\"]?\]", r".\1", path.removeprefix("L['self']."))
+                 for path in tuple(paths) if path.startswith("L['self']"))
+    return paths
+
+
+def node_block(node, outside: Mapping[str, frozenset[str]]) -> tuple[str, str] | None:
+    """(stack, block) of the repeated block FX ``node`` lies in, None outside every block (`stack_member`)."""
+    return next((member for path in module_paths(node) if (member := stack_member(outside, path)) is not None), None)
+
+
+def _blocks(nodes, block_of: Callable) -> dict:
+    """Each block's nodes in order, by its ``block_of`` key (stack, block; None outside every block)."""
+    found = {}
     for n in nodes:
-        key = block_of(n)
-        if key is None or key in found:
-            continue
+        if (key := block_of(n)) is not None:
+            found.setdefault(key, []).append(n)
+    return found
+
+
+def _signature(block: list) -> tuple:
+    """A block's structure: each node's op, its node operands as indices in the block or "outside"."""
+    index = {n: i for i, n in enumerate(block)}
+    return tuple((op_key(n) or n.op, tuple(index.get(a, "outside") for a in n.args if isinstance(a, fx.Node)))
+                 for n in block)
+
+
+def _candidates(block: list, key, block_of: Callable) -> dict:
+    """A block's stream updates' operands from outside it, by position (index in the block, argument index): a residual
+    add's one such operand, or the first argument of a traced function whose primitive updates a stream."""
+    leaves, found = _leaf_functions(), {}
+
+    def outside(a):
+        return isinstance(a, fx.Node) and block_of(a) != key
+
+    for i, n in enumerate(block):
         if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
-            outside = [a for a in n.args if isinstance(a, fx.Node) and block_of(a) != key]
-            inside = [a for a in n.args if isinstance(a, fx.Node) and block_of(a) == key]
-            if len(outside) == 1 and any(_reads(a, outside[0]) for a in inside):
-                found[key] = outside[0]
-            elif len(outside) == 1:
-                unread.setdefault(key, outside[0])
-        elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
-            stream = n.args[0] if n.args else None
-            if isinstance(stream, fx.Node) and block_of(stream) != key:
-                found[key] = stream
-    return unread | found
+            operands = [j for j, a in enumerate(n.args) if outside(a)]
+            if len(operands) == 1:
+                found[i, operands[0]] = n.args[operands[0]]
+        elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update" \
+                and n.args and outside(n.args[0]):
+            found[i, 0] = n.args[0]
+    return found
 
 
-def _reads(node: fx.Node, source: fx.Node) -> bool:
-    """Whether ``node`` is computed from ``source``."""
+def stream_positions(nodes, block_of: Callable) -> dict[str, tuple[tuple, frozenset]]:
+    """Per stack with two blocks in ``nodes``: their one `_signature`, and the positions (`_candidates`) where a block
+    reads a value its predecessors computed: where the blocks carry the stream."""
+    blocks, found = _blocks(nodes, block_of), {}
+    for prefix in dict.fromkeys(key[0] for key in blocks):
+        keys = [key for key in blocks if key[0] == prefix]
+        signatures = {_signature(blocks[key]) for key in keys}
+        if len(signatures) > 1:
+            raise FrontendError(f"stack {prefix!r}: its blocks execute different node structures")
+        earlier, positions = set(), set()
+        for key in keys:
+            positions.update(at for at, a in _candidates(blocks[key], key, block_of).items() if _reads(a, earlier))
+            earlier.update(blocks[key])
+        if positions:
+            found[prefix] = (signatures.pop(), frozenset(positions))
+    return found
+
+
+def stream_inputs(nodes, block_of: Callable, carried: Mapping[str, tuple[tuple, frozenset]]) -> dict:
+    """Per block (``block_of``: a node's (stack, block), None outside every block), the node entering it as the residual
+    stream: its update operand at the positions its stack's blocks carry the stream at (`stream_positions` of
+    ``nodes``, else ``carried``, read from a deeper build), else its one candidate."""
+    carried = {**carried, **stream_positions(nodes, block_of)}
+    found = {}
+    for key, block in _blocks(nodes, block_of).items():
+        if not (candidates := _candidates(block, key, block_of)):
+            continue
+        if key[0] in carried:
+            signature, at = carried[key[0]]
+            if _signature(block) != signature:
+                raise FrontendError(f"stack {key[0]!r}: block {key[1]!r} differs in structure from the deeper build's "
+                                    "blocks, so where they carry the stream does not apply to it")
+            streams = list(dict.fromkeys(candidates[p] for p in at))
+            reason = f"the deeper build's blocks carry it at {sorted(at)}"
+        else:
+            streams = list(dict.fromkeys(candidates.values()))
+            reason = "no deeper build shows which one the blocks carry"
+        if len(streams) != 1:
+            raise FrontendError(f"stack {key[0]!r}: no unique residual stream in block {key[1]!r}: updates add "
+                                f"{sorted(a.name for a in candidates.values())}; {reason}")
+        found[key] = streams[0]
+    return found
+
+
+def _reads(node: fx.Node, sources: set) -> bool:
+    """Whether ``node`` is computed from a node of ``sources``."""
     seen, todo = set(), [node]
     while todo:
         n = todo.pop()
-        if n is source:
+        if n in sources:
             return True
         if n not in seen:
             seen.add(n)
@@ -2953,8 +3030,9 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
 
 class _Builder:
     def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, redraw,
-                 pretrained=None):
+                 carried, pretrained=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
+        self.carried = carried               # stack -> its stream's positions in a block (`stream_positions`)
         self.rotary = rotary                 # add -> its rope reading (`_rotary_candidates`)
         # node -> the candidates reading it, for the nodes only candidates read (a rotation two of them share too)
         inner = _read_only_by(gms[0], {name for add, match in self.rotary.items() for name in match["read"] - {add}},
@@ -3261,22 +3339,14 @@ class _Builder:
         return self.values[arg.name]
 
     # ----- residual stacks ----------------------------------------------------------------------
-    def module_paths(self, node) -> list[str]:
-        module_stack = node.meta.get("nn_module_stack") or {}
-        paths = list(module_stack)
-        paths.extend(value[0] for value in module_stack.values()
-                     if isinstance(value, tuple) and value and isinstance(value[0], str))
-        paths.extend(re.sub(r"\[['\"]?([^'\"\]]+)['\"]?\]", r".\1", path.removeprefix("L['self']."))
-                     for path in tuple(paths) if path.startswith("L['self']"))
-        return paths
-
     def stack_of(self, node) -> str | None:
-        return next((member[0] for path in self.module_paths(node)
-                     if (member := stack_member(self.traced.stack_outside, path)) is not None), None)
+        block = node_block(node, self.traced.stack_outside)
+        return None if block is None else block[0]
 
     def find_stream_inputs(self, nodes) -> None:
         """For each stack, the name of the node whose value enters it as the residual stream (`stream_inputs`)."""
-        self.stream_input = {prefix: n.name for prefix, n in stream_inputs(nodes, self.stack_of).items()}
+        found = stream_inputs(nodes, lambda n: node_block(n, self.traced.stack_outside), self.carried)
+        self.stream_input = {key[0]: n.name for key, n in found.items()}
         missing = set(self.stacks) - set(self.stream_input)
         if missing:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
@@ -5112,7 +5182,7 @@ class _Builder:
             if not x.axes or x.axes[-1].role != "feat":
                 raise FrontendError(f"{n1.name}: F.linear requires a trailing feature axis")
             out = self.dim(*self.sizes(n1, -1))
-            use_module = next((path for path in self.module_paths(n1) if path in self.free), None)
+            use_module = next((path for path in module_paths(n1) if path in self.free), None)
             y = self.param_linear(x.tensor, out, weight.param, self.params[0][weight.param], n1.name,
                                   use_module=use_module, over=(x.axes[-1].dim,),
                                   feature_axes=tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat"),

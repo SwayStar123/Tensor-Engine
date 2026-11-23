@@ -1,4 +1,5 @@
-"""T5, Mamba and NeoX, each with equivalent forms of a construct the frontend once crashed on."""
+"""T5, Mamba and NeoX, each with equivalent forms of a construct the frontend once crashed on, and a stack whose blocks
+add two outside values."""
 import math
 
 import torch
@@ -145,8 +146,8 @@ def states(v):
 
 
 class Mixer(nn.Module):
-    """``conv``: "unfold" windows (the case) or a depthwise "conv1d" on (batch, channels, tokens); ``drive``: the
-    case's "expanded" delta * x, or both factors "broadcast" in the product."""
+    """``conv``: "unfold" windows (the case) or a depthwise "conv1d" on (batch, channels, tokens); ``drive``: both
+    factors of the product "expanded" to its shape, or both "broadcast" in it."""
 
     def __init__(self, width, conv, drive):
         super().__init__()
@@ -177,7 +178,9 @@ class Mixer(nn.Module):
         s = self.dt_proj(self.dt_in(x))
         decay = states(torch.sigmoid(-s))
         scaled = F.softplus(s) * x
-        drive = (states(scaled) if self.drive == "expanded" else scaled.unsqueeze(-1)) * self.B_proj(x).unsqueeze(2)
+        B = self.B_proj(x).unsqueeze(2)
+        drive = (states(scaled) * B.expand(-1, -1, scaled.shape[-1], -1) if self.drive == "expanded"
+                 else scaled.unsqueeze(-1) * B)
         h = drive[:, 0]
         hs = [h.unsqueeze(1)]
         for t in range(1, SEQ):
@@ -295,3 +298,44 @@ class NeoX(nn.Module):
 
 def neox_example(_model):
     return (torch.randint(0, NEOX_VOCAB, (2, NEOX_LEN)),)
+
+
+# ----- a block adding a second outside value to itself ----------------------------------------------------------------
+
+CARRIED_VOCAB, CARRIED_LEN = 16, 8
+
+
+class CarriedBlock(nn.Module):
+    """Both ``x`` and ``memory`` enter an add with one operand from outside the block (``memory``'s first if
+    ``memory_first``); only ``x`` is carried on."""
+
+    def __init__(self, width, memory_first):
+        super().__init__()
+        self.memory_first = memory_first
+        self.f, self.g = nn.Linear(width, width), nn.Linear(width, width)
+
+    def forward(self, x, memory):
+        if self.memory_first:
+            z = memory + self.g(memory)
+            return x + self.f(memory) + z
+        y = x + self.f(memory)
+        z = memory + self.g(memory)
+        return y + z
+
+
+class Carried(nn.Module):
+    def __init__(self, width=64, depth=2, memory_first=False):
+        super().__init__()
+        self.embed, self.memory = nn.Embedding(CARRIED_VOCAB, width), nn.Embedding(CARRIED_VOCAB, width)
+        self.blocks = nn.ModuleList(CarriedBlock(width, memory_first) for _ in range(depth))
+        self.out = nn.Linear(width, CARRIED_VOCAB)
+
+    def forward(self, idx):
+        x, memory = self.embed(idx), self.memory(idx)
+        for block in self.blocks:
+            x = block(x, memory)
+        return self.out(x)
+
+
+def carried_example(_model):
+    return (torch.randint(0, CARRIED_VOCAB, (2, CARRIED_LEN)),)
