@@ -1,8 +1,10 @@
 import TensorEngine.OpsReal
+import TensorEngine.Proofs.AdamSdeLimit.Rates
 import TensorEngine.Proofs.TP4bLimits.NT.Limit
 import TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 import TensorEngine.Proofs.Programs.Tight
 import TensorEngine.Proofs.ProgramsAS.Coupling
+import TensorEngine.Proofs.Programs.Univ.Layered.Block
 import TensorEngine.Proofs.Programs.Univ.Layered.Split
 import TensorEngine.Proofs.Programs.Rate.Rows
 import TensorEngine.Soundness.DeepInitBasic
@@ -1113,11 +1115,143 @@ private theorem trainingReadout_ae (A : TrainingReadout H d B) {c : ℕ → Rows
   exact (nexort_ae A.P A.K hZ (θ := fun n _ => c n) (ae_of_all _ fun _ => hc)).mono
     fun _ hz => hz _ L k h
 
+/-- Borel–Cantelli and a high empirical moment control every neuron on the width product. -/
+private theorem normalized_row_envelope (hi : p.InitStable) (hg : p.InitFaithful)
+    (hb : p.TrainBounds) (S : Schedule B) (t : ℕ) (l : Fin (H+1)) (post : Bool)
+    {s ε : ℝ} (hs : 0 ≤ s) (hl : ∀ j ≤ l, s ≤ p.radius j.castSucc) (hε : 0 < ε) :
+    ∀ᵐ z ∂widthLaw H d, ∀ᶠ n : ℕ in atTop, ∀ i : Fin n,
+      let W := E.weights p S t (z n)
+      let W₀ := initial p (z n)
+      (∀ a, |E.feature post l W i a| ≤ (n : ℝ) ^ ε ∧
+        |E.feature post l W₀ i a| ≤ (n : ℝ) ^ ε ∧
+        |E.feature post l W i a - E.feature post l W₀ i a| ≤ (n : ℝ) ^ (ε-s)) ∧
+      |W₀ (.output i)| ≤ (n : ℝ) ^ (ε-p.outInit) ∧
+      |W (.output i) - W₀ (.output i)| ≤
+        (n : ℝ) ^ (ε-1-p.radius (Fin.last (H+1))) := by
+  obtain ⟨k, hk⟩ := exists_nat_gt (2/ε)
+  have hpow : 2 ≤ ε * ((k+1 : ℕ) : ℝ) := by
+    have hk' := (div_lt_iff₀ hε).mp hk
+    push_cast
+    nlinarith
+  let R := fun a n (z : Draw H d n) i => E.normalized_row_size p S t l post s a z i
+  have hm (a : Fin B) : ∀ᵐ z ∂widthLaw H d, ∀ᶠ n : ℕ in atTop,
+      (∑ i, (R a n (z n) i)^(k+1)) ≤ (n : ℝ)^2 := by
+    let A := fun n => {z : Draw H d n | (n : ℝ)^2 < ∑ i, (R a n z i)^(k+1)}
+    have ht := E.normalized_row_moment_tail p hi hg hb S t l post hs hl a (k+1)
+    have hav := ProgramsAS.ae_eventually_of_summable (A := A) ht (widthLaw H d)
+      (fun n z => z n) (fun n => measurable_pi_apply n)
+      (fun n => Measure.infinitePi_map_eval (fun m => primitiveLaw H (d+1) m) n)
+    exact hav.mono fun z hz => hz.mono fun n hn => le_of_not_gt hn
+  obtain ⟨a₀, _, _⟩ := E.nonzero
+  filter_upwards [ae_all_iff.2 hm] with z hz
+  filter_upwards [eventually_all.2 hz, eventually_ge_atTop (1 : ℕ)] with n hn hwidth i
+  have h1 : (1 : ℝ) ≤ n := by exact_mod_cast hwidth
+  have hpos : 0 < (n : ℝ) := zero_lt_one.trans_le h1
+  have hR (a : Fin B) : R a n (z n) i ≤ (n : ℝ)^ε := by
+    have hnn (j : Fin n) : 0 ≤ R a n (z n) j := by
+      dsimp [R, normalized_row_size]
+      positivity
+    have hsum := Finset.single_le_sum (s := Finset.univ) (f := fun j => (R a n (z n) j)^(k+1))
+      (fun j _ => pow_nonneg (hnn j) _) (Finset.mem_univ i)
+    have hle : (n : ℝ)^(2 : ℕ) ≤ ((n : ℝ)^ε)^(k+1) := calc
+      _ = (n : ℝ)^(2 : ℝ) := (Real.rpow_two _).symm
+      _ ≤ (n : ℝ)^(ε * ((k+1 : ℕ) : ℝ)) := Real.rpow_le_rpow_of_exponent_le h1 hpow
+      _ = _ := Real.rpow_mul_natCast hpos.le _ _
+    exact (pow_le_pow_iff_left₀ (hnn i) (Real.rpow_nonneg hpos.le _) (Nat.succ_ne_zero k)).mp
+      (hsum.trans ((hn a).trans hle))
+  let W := E.weights p S t (z n)
+  let V := initial p (z n)
+  let x := E.feature post l W i
+  let y := E.feature post l V i
+  let o := 1 + p.radius (Fin.last (H+1))
+  have h (a : Fin B) : |x a| + |y a| + (n : ℝ)^s * |x a - y a| +
+      (n : ℝ)^p.outInit * |V (.output i)| +
+      (n : ℝ)^o * |W (.output i) - V (.output i)| ≤ (n : ℝ)^ε := hR a
+  have scaled (u v : ℝ) (hv : (n : ℝ)^u * |v| ≤ (n : ℝ)^ε) : |v| ≤ (n : ℝ)^(ε-u) := by
+    rw [Real.rpow_sub hpos]
+    exact (le_div_iff₀ (Real.rpow_pos_of_pos hpos u)).2 (by simpa only [mul_comm] using hv)
+  have hW : 0 ≤ (n : ℝ)^o * |W (.output i) - V (.output i)| := by positivity
+  have hV : 0 ≤ (n : ℝ)^p.outInit * |V (.output i)| := by positivity
+  have hxy (a : Fin B) : 0 ≤ (n : ℝ)^s * |x a-y a| := by positivity
+  refine ⟨fun a => ⟨?_, ?_, scaled s _ ?_⟩, scaled p.outInit _ ?_, ?_⟩
+  · linarith only [h a, abs_nonneg (y a), hxy a, hV, hW]
+  · linarith only [h a, abs_nonneg (x a), hxy a, hV, hW]
+  · linarith only [h a, abs_nonneg (x a), abs_nonneg (y a), hV, hW]
+  · linarith only [h a₀, abs_nonneg (x a₀), abs_nonneg (y a₀), hxy a₀, hW]
+  · rw [sub_sub]
+    apply scaled o
+    linarith only [h a₀, abs_nonneg (x a₀), abs_nonneg (y a₀), hxy a₀, hV]
+
+/-- Replacing the two factors in a Gram entry costs one small displacement per summand. -/
+private theorem gram_entry_bound {n : ℕ} (x y : Fin n → Fin B → ℝ) {M D : ℝ}
+    (hM : 0 ≤ M) (hD : 0 ≤ D)
+    (h : ∀ i a, |x i a| ≤ M ∧ |y i a| ≤ M ∧ |x i a - y i a| ≤ D) (a b : Fin B) :
+    |(∑ i, (x i a * x i b - y i a * y i b)) / n| ≤ 2 * M * D := by
+  apply Programs.Univ.abs_avg_le (by positivity)
+  intro i
+  calc
+    _ = |(x i a - y i a) * x i b + y i a * (x i b - y i b)| := by congr 1 <;> ring
+    _ ≤ _ := abs_add_le _ _
+    _ ≤ D * M + M * D := by
+      simp only [abs_mul]
+      exact add_le_add (mul_le_mul (h i a).2.2 (h i b).1 (abs_nonneg _) hD)
+        (mul_le_mul (h i a).2.1 (h i b).2.2 (abs_nonneg _) hM)
+    _ = _ := by ring
+
 /-- Vanishing prefix scales freeze features and their data-by-data Gram matrices [eq:Zzt]. -/
 theorem fixes_before_active (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (l : Fin (H+1)) (hr : ∀ j : Fin (H+1), j ≤ l → 0 < p.radius j.castSucc) :
     ∀ post kernel, E.Fixes p post kernel l := by
-  sorry
+  classical
+  let I := Finset.Iic l
+  have hI : I.Nonempty := ⟨l, Finset.mem_Iic.mpr le_rfl⟩
+  let s := I.inf' hI (fun j => p.radius j.castSucc)
+  have hs : 0 < s := (Finset.lt_inf'_iff (f := fun j : Fin (H+1) => p.radius j.castSucc) hI).2
+    fun j hj => hr j (Finset.mem_Iic.mp hj)
+  have hl (j : Fin (H+1)) (hj : j ≤ l) : s ≤ p.radius j.castSucc :=
+    Finset.inf'_le _ (Finset.mem_Iic.mpr hj)
+  let ε := s / 4
+  have hε : 0 < ε := div_pos hs (by norm_num)
+  intro post kernel S t
+  filter_upwards [E.normalized_row_envelope p hi hg hb S t l post hs.le hl hε] with z hz
+  let x (n : ℕ) := E.feature post l (E.weights p S t (z n))
+  let y (n : ℕ) := E.feature post l (initial p (z n))
+  cases kernel with
+  | false =>
+    have hexp : ε-s < 0 := by
+      dsimp [ε]
+      linarith
+    have hd := (AdamSdeLimit.tendsto_nat_rpow_zero hexp).pow 2
+    apply squeeze_zero' (Eventually.of_forall fun n => by
+      change 0 ≤ (∑ i, ∑ a, (x n i a - y n i a)^2) / ((n : ℝ) * B)
+      positivity) _ (by simpa using hd)
+    filter_upwards [hz, eventually_gt_atTop (0 : ℕ)] with n hn hnpos
+    obtain ⟨a, _, _⟩ := E.nonzero
+    have hB : 0 < B := (Nat.zero_le a.val).trans_lt a.isLt
+    change (∑ i, ∑ b, (x n i b - y n i b)^2) / ((n : ℝ) * B) ≤ ((n : ℝ)^(ε-s))^2
+    apply (div_le_iff₀ (by positivity)).2
+    calc
+      _ ≤ ∑ _ : Fin n, ∑ _ : Fin B, ((n : ℝ)^(ε-s))^2 := by
+        exact Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun b _ =>
+          (sq_abs _).symm.le.trans (pow_le_pow_left₀ (abs_nonneg _) ((hn i).1 b).2.2 2)
+      _ = _ := by simp [mul_comm, mul_left_comm, mul_assoc]
+  | true =>
+    have hexp : ε+(ε-s) < 0 := by
+      dsimp [ε]
+      linarith
+    have hd := (tendsto_const_nhds (x := (2 : ℝ))).mul (AdamSdeLimit.tendsto_nat_rpow_zero hexp)
+    have entry (a b : Fin B) :
+        Tendsto (fun n => (∑ i, (x n i a * x n i b - y n i a * y n i b)) / n) atTop (𝓝 0) := by
+      apply squeeze_zero_norm' _ (by simpa only [mul_zero] using hd)
+      filter_upwards [hz, eventually_gt_atTop (0 : ℕ)] with n hn hnpos
+      have hpos : 0 < (n : ℝ) := by exact_mod_cast hnpos
+      rw [Real.norm_eq_abs, Real.rpow_add hpos, ← mul_assoc]
+      exact gram_entry_bound (x n) (y n) (Real.rpow_nonneg hpos.le _)
+        (Real.rpow_nonneg hpos.le _) (fun i => (hn i).1) a b
+    change Tendsto (fun n => ∑ a, ∑ b, ((∑ i, (x n i a * x n i b -
+      y n i a * y n i b)) / n)^2) atTop (𝓝 0)
+    simpa using tendsto_finsetSum Finset.univ (fun a _ =>
+      tendsto_finsetSum Finset.univ (fun b _ => (entry a b).pow 2))
 
 /-- Normalized forward increments give bounded features and logits [eq:Zdelh, eq:delflimit]. -/
 theorem bounded_forward_training (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) :
@@ -2127,9 +2261,34 @@ theorem stable_faithful :
   · rintro ⟨hi, hg, hb⟩
     exact ⟨(E.init_scales p).mpr hi, E.bounded_training p hi hg hb⟩
 
-/-- The readout and transported feature terms are the two possible active terms [thm:nontrivial]. -/
-theorem nontrivial_iff (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) :
-    E.Nontrivial p ↔ p.ActiveOutput := by
+/-- The nonnegative row test contains the two readout factors and the normalized prefix increment. -/
+private def normalized_row_size (S : Schedule B) (t : ℕ) (l : Fin (H+1)) (post : Bool)
+    (s : ℝ) (a : Fin B) {n : ℕ} (z : Draw H d n) (i : Fin n) : ℝ :=
+  let W := E.weights p S t z
+  let V := initial p z
+  let x := E.feature post l W i a
+  let y := E.feature post l V i a
+  |x| + |y| + (n : ℝ)^s * |x-y| + (n : ℝ)^p.outInit * |V (.output i)| +
+    (n : ℝ)^(1+p.radius (Fin.last (H+1))) * |W (.output i)-V (.output i)|
+
+/-- The exceptional one-width laws for an empirical moment of the normalized registers are summable. -/
+private theorem normalized_row_moment_tail (hi : p.InitStable) (hg : p.InitFaithful)
+    (hb : p.TrainBounds) (S : Schedule B) (t : ℕ) (l : Fin (H+1)) (post : Bool)
+    {s : ℝ} (hs : 0 ≤ s) (hl : ∀ j ≤ l, s ≤ p.radius j.castSucc) (a : Fin B) (k : ℕ) :
+    Rate.SummableRate (fun n => primitiveLaw H (d+1) n
+      {z | (n : ℝ)^2 < ∑ i, (E.normalized_row_size p S t l post s a z i)^k}) := by
+  -- Unroll physical weights into the initial draw and accumulated Q updates.
+  -- Carry n^s Δh through the prefix: the old matrix acts on n^s Δx, while the
+  -- bar at layer j has gain n^(s-r_j). The activation secant integrates φ'.
+  -- The two readout registers are the original Gaussian and a finite sum of Q's.
+  -- In the reverse pass the latter has gain n^(b_out-c_out) ≤ 1 in initial readout units.
+  -- Start with the conditional Gaussian f₀ tail. Induct on time using the two
+  -- readout contractions at the global minimum radius to control the next signal.
+  -- Freeze the full signal history on a cube of radius n^α before substituting
+  -- the observed signals. Extend P73 (26) to this cube: its polynomial moment
+  -- envelopes cost n^(Cα). Bound the grid size using α ≤ 1, choose the even
+  -- moment order to beat that size, then shrink α to absorb the polynomial losses.
+  -- PL interpolation gives the empirical kth moment below n outside summable events.
   sorry
 
 /-- Take the width limit at fixed rate before extracting a large-rate coefficient. -/
@@ -3079,6 +3238,256 @@ private theorem mu_initial_ket_zero (S : Schedule B) (hs : Smooth E.φ (E.routin
     rw [hμ, E.initial_logits_rescale m hm hq hn]
     rfl
   exact tendsto_nhds_unique hket hzero
+
+/-- Strict slack in both readout powers absorbs the two row factors in each summand. -/
+private theorem inactive_logit_decay (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (ho : ¬ p.ActiveOutput) (S : Schedule B) (t : ℕ) :
+    Vanishes (fun _ z => ‖E.f p S t z - E.f p S 0 z‖) := by
+  let o := p.radius (Fin.last (H+1))
+  have hor : 0 < o := lt_of_le_of_ne (hb.1 _) (fun h => ho (Or.inl h.symm))
+  have htr : 1 < p.outInit + p.r :=
+    lt_of_le_of_ne hb.2.1 (fun h => ho (Or.inr h.symm))
+  let ε := min o (p.outInit + p.r - 1) / 4
+  have hε : 0 < ε := div_pos (lt_min hor (sub_pos.mpr htr)) (by norm_num)
+  have h₁ : 2*ε-o < 0 := by
+    dsimp [ε]
+    linarith [min_le_left o (p.outInit+p.r-1)]
+  have h₂ : 1+2*ε-p.outInit-p.r < 0 := by
+    dsimp [ε]
+    linarith [min_le_right o (p.outInit+p.r-1)]
+  have hr : 0 ≤ p.r := (Finset.le_inf'_iff _ _).2 fun j _ => hb.1 j.castSucc
+  have hl (j : Fin (H+1)) : p.r ≤ p.radius j.castSucc :=
+    Finset.inf'_le _ (Finset.mem_univ j)
+  filter_upwards [E.normalized_row_envelope p hi hg hb S t (Fin.last H) true hr
+    (fun j _ => hl j) hε] with z hz
+  apply squeeze_zero' (Eventually.of_forall fun _ => norm_nonneg _) _
+    (by simpa only [zero_add] using
+      (AdamSdeLimit.tendsto_nat_rpow_zero h₁).add (AdamSdeLimit.tendsto_nat_rpow_zero h₂))
+  filter_upwards [hz, eventually_gt_atTop (0 : ℕ)] with n hn hnpos
+  have hn' : 0 < (n : ℝ) := by exact_mod_cast hnpos
+  apply (pi_norm_le_iff_of_nonneg (by positivity)).2
+  intro a
+  let W := E.weights p S t (z n)
+  let V := initial p (z n)
+  let x := fun i => E.feature true (Fin.last H) W i a
+  let y := fun i => E.feature true (Fin.last H) V i a
+  have hterm (i : Fin n) :
+      |W (.output i) * x i - V (.output i) * y i| ≤
+        (n : ℝ)^(ε-1-o) * (n : ℝ)^ε + (n : ℝ)^(ε-p.outInit) * (n : ℝ)^(ε-p.r) := by
+    rw [show W (.output i) * x i - V (.output i) * y i =
+      (W (.output i)-V (.output i)) * x i + V (.output i) * (x i-y i) by ring]
+    refine (abs_add_le _ _).trans ?_
+    simp only [abs_mul]
+    exact add_le_add
+      (mul_le_mul (hn i).2.2 ((hn i).1 a).1 (abs_nonneg _) (Real.rpow_nonneg hn'.le _))
+      (mul_le_mul (hn i).2.1 ((hn i).1 a).2.2 (abs_nonneg _) (Real.rpow_nonneg hn'.le _))
+  rw [Real.norm_eq_abs]
+  change |logits E.φ E.data W a - logits E.φ E.data V a| ≤ _
+  simp only [logits, Ops.linear_apply, mul_one, ← Finset.sum_sub_distrib]
+  refine (Finset.abs_sum_le_sum_abs _ _).trans ((Finset.sum_le_sum (fun i _ => hterm i)).trans ?_)
+  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  apply le_of_eq
+  calc
+    _ = (n : ℝ)^(1 : ℝ) * ((n : ℝ)^(ε-1-o) * (n : ℝ)^ε +
+        (n : ℝ)^(ε-p.outInit) * (n : ℝ)^(ε-p.r)) := by rw [Real.rpow_one]
+    _ = _ := by
+      rw [mul_add, ← Real.rpow_add hn', ← Real.rpow_add hn',
+        ← Real.rpow_add hn', ← Real.rpow_add hn']
+      congr 1 <;> congr 1 <;> ring
+
+/-- At a nonzero example a test dominating the Jacobian square has positive tangent integral. -/
+private theorem tangent_test_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (l : Layer H)
+    (F : NT.SiteValues 0 B → ℝ) (hF : NT.SitePL F) (hdom : ∀ v, v (0,a)^2 ≤ F v) :
+    0 < ∫ v, F v ∂NT.tangent H 0 E.φ E.data 1 l := by
+  classical
+  let q := AbcdParam.ntp (H+1)
+  obtain ⟨hi, hg, hh, ho, _⟩ := uniform_self (H := H) (1/2) (by norm_num) (by norm_num)
+  change q.InitStable at hi
+  change q.InitFaithful at hg
+  change ∀ j : Fin (H+1), q.radius j.castSucc = 1/2 at hh
+  change q.radius (Fin.last (H+1)) = 0 at ho
+  have hr : 1/2 ≤ q.r := (Finset.le_inf'_iff _ _).2 fun j _ => (hh j).ge
+  have hb : q.TrainBounds := by
+    refine ⟨?_, by linarith [hi.2], ?_⟩
+    · intro j
+      rcases Fin.eq_castSucc_or_eq_last j with ⟨k, rfl⟩ | rfl
+      · rw [hh k]
+        norm_num
+      · exact ho.ge
+    · norm_num [q, AbcdParam.ntp, AbcdParam.uniform, Fin.last]
+  obtain ⟨ε, hε, hlow⟩ := E.attainable_optimizer_inputs q hi hg hb 0 a ha
+  let S := singleProbe a (ε/2)
+  obtain ⟨c, hc, hL⟩ := hlow _ (half_pos hε) (half_lt_self hε) 0 le_rfl l
+  have hs : Smooth E.φ (E.routine S) :=
+    ⟨E.activation.diff, E.activation.derivative, S.regular, E.optimizer.regular⟩
+  obtain ⟨A,hA⟩ := NT.jacobian_readout E.φ E.data (E.routine S) hs 1 l F hF
+  rw [← NT.jacobian_ket E.φ E.data (E.routine S) hs 1 l F hF A hA]
+  have hZ (n : ℕ) : MeasurePreserving (fun z : (m : ℕ) → Draw H d m => z n)
+      (widthLaw H d) (primitiveLaw H (d+1) n) :=
+    measurePreserving_eval_infinitePi (fun m => primitiveLaw H (d+1) m) n
+  obtain ⟨z, hz, hlim⟩ := (hL.and (A.ae _ hZ)).exists
+  apply hc.trans_le (ge_of_tendsto hlim ?_)
+  filter_upwards [hz, eventually_gt_atTop (0 : ℕ)] with n hn hnpos
+  let J := NT.baseTangent (T := 0) E.φ E.data 1 (z n)
+  have hgrad (e : Edge H d n) :
+      optimizerInput q E.φ E.data (E.routine S) 0 (initial q (z n)) e = -J e (0,a) := by
+    simp [J, S, singleProbe, routine, optimizerInput, NT.baseTangent, q, ite_mul]
+  change c ≤ layerMeanSq (optimizerInput q E.φ E.data (E.routine S) 0 (initial q (z n))) l at hn
+  simp only [layerMeanSq, hgrad, neg_sq] at hn
+  let N := layerSum (d := d) (n := n) (fun _ => 1) l
+  let D := (n : ℝ) ^ (2 * NT.countExponent l)
+  have hD : 0 < D := Real.rpow_pos_of_pos (Nat.cast_pos.mpr hnpos) _
+  have hcount : D ≤ N := by
+    obtain ⟨j, _⟩ := ha
+    have hdNat : 1 ≤ d := (Nat.zero_le j.val).trans_lt j.isLt
+    have hd : (1 : ℝ) ≤ d := by exact_mod_cast hdNat
+    have hhf : 2 * (1/2 : ℝ) = 1 := by norm_num
+    by_cases h0 : l.val = 0
+    · simpa [D, N, NT.countExponent, layerSum, h0, hhf, nsmul_eq_mul] using
+        (le_mul_of_one_le_right (Nat.cast_nonneg n : (0 : ℝ) ≤ n) hd)
+    · by_cases hmid : l.val ≤ H
+      · have hne : l ≠ Fin.last (H+1) := by
+          intro he
+          rw [he] at hmid
+          exact (Nat.not_succ_le_self H) hmid
+        simp [D, N, NT.countExponent, layerSum, h0, hmid, hne, nsmul_eq_mul, Real.rpow_two, pow_two]
+      · have he : l = Fin.last (H+1) := Fin.ext (by
+          have := l.isLt
+          change l.val = H+1
+          omega)
+        have hout : l.val = 0 ∨ l = Fin.last (H+1) := Or.inr he
+        have hboundary : NT.countExponent l = 1/2 := if_pos hout
+        simp [D, N, hboundary, layerSum, h0, hmid, hhf, nsmul_eq_mul]
+  have hmono : layerSum (fun e => (J e (0,a))^2) l ≤ layerSum (fun e => F (J e)) l := by
+    unfold layerSum
+    split
+    · exact Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => hdom _
+    · split
+      · exact Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => hdom _
+      · exact Finset.sum_le_sum fun j _ => hdom _
+  rw [hA n hnpos]
+  apply (le_div_iff₀ hD).2
+  exact (mul_le_mul_of_nonneg_left hcount hc.le).trans
+    (((le_div_iff₀ (hD.trans_le hcount)).1 hn).trans hmono)
+
+/-- A nonzero limiting logit coordinate witnesses nontriviality on the product law. -/
+private theorem nontrivial_of_coordinate (S : Schedule B) (a : Fin B) {v : ℝ} (hv : v ≠ 0)
+    (h : Vanishes (fun _ z => E.f p S 1 z a - E.f p S 0 z a - v)) : E.Nontrivial p := by
+  refine ⟨S, 1, ?_⟩
+  intro hzero
+  obtain ⟨z, hz, hd⟩ := ((tends_of_vanishes_sub h).and hzero).exists
+  have hvec : Tendsto (fun n => E.f p S 1 (z n) - E.f p S 0 (z n)) atTop (𝓝 0) :=
+    tendsto_zero_iff_norm_tendsto_zero.mpr hd
+  exact hv (tendsto_nhds_unique hz (((continuous_apply a).tendsto (0 : Rows B)).comp hvec))
+
+/-- A scalar optimizer applied to one masked column gives a PL diagonal test on the tangent field. -/
+private theorem diagonal_site_pl (l : Layer H) (a : Fin B) (g : ℝ → ℝ)
+    (hg : Blocks.PLx (fun w : Rows 1 => g (w 0))) :
+    NT.SitePL (fun v : NT.SiteValues 0 B => v (0,a) * g (v (0,a))) := by
+  classical
+  let R : Routine H B := ⟨1, fun _ _ w => g (w 0), fun _ _ _ => 0⟩
+  let χ : Fin 1 → Rows B := fun _ b => if b = a then 1 else 0
+  have hf := (NT.response_tests (T := 0) R l 0 hg χ).1 (0,a)
+  simpa [NT.response, NT.timeIndex, R, χ, ite_mul] using hf
+
+/-- Sign preservation gives a strictly positive diagonal contraction in each layer. -/
+private theorem masked_operator_pos (l : Layer H) (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) :
+    0 < NT.operator (NT.tangent H 0 E.φ E.data 1) E.Q 0
+      (fun _ b => if b = a then 1 else 0) (0,a) l := by
+  classical
+  let μ := NT.tangent H 0 E.φ E.data 1 l
+  let g := fun x : ℝ => E.Q l 0 (fun _ => x)
+  have hg : Blocks.PLx (fun w : Rows 1 => g (w 0)) :=
+    Blocks.PLx.comp_pl (E.optimizer.regular l 0) (fun _ => Blocks.PLx.coord (0 : Fin 1))
+  have hpos (x : ℝ) (hx : x ≠ 0) : 0 < x * g x := by
+    have hsg : SignType.sign (g x) = SignType.sign x := E.optimizer.first l x
+    rcases lt_or_gt_of_ne hx with h | h
+    · exact mul_pos_of_neg_of_neg h (sign_eq_neg_one_iff.mp (hsg.trans (sign_neg h)))
+    · exact mul_pos h (sign_eq_one_iff.mp (hsg.trans (sign_pos h)))
+  have hnon (x : ℝ) : 0 ≤ x * g x := by
+    by_cases h : x = 0
+    · simp [h]
+    · exact (hpos x h).le
+  let J := fun v : NT.SiteValues 0 B => v (0,a)
+  have h₁ : 0 < ∫ v, J v * J v ∂μ :=
+    E.tangent_test_pos a ha l _ (diagonal_site_pl l a id (Blocks.PLx.coord 0))
+      (fun v => by simp [J, pow_two])
+  have h₂ : 0 < ∫ v, J v * (J v + g (J v)) ∂μ :=
+    E.tangent_test_pos a ha l _ (diagonal_site_pl l a (fun x => x + g x)
+      ((Blocks.PLx.coord (0 : Fin 1)).add hg)) (fun v => by
+        change J v ^ 2 ≤ J v * (J v + g (J v))
+        nlinarith only [hnon (J v)])
+  have hi₁ : Integrable (fun v => J v * J v) μ := Integrable.of_integral_ne_zero h₁.ne'
+  have hi₂ : Integrable (fun v => J v * (J v + g (J v))) μ := Integrable.of_integral_ne_zero h₂.ne'
+  have hi : Integrable (fun v => J v * g (J v)) μ := (hi₂.sub hi₁).congr (ae_of_all _ fun v => by
+    change J v * (J v + g (J v)) - J v * J v = J v * g (J v)
+    ring)
+  have hmass := (integral_pos_iff_support_of_nonneg (fun v => mul_self_nonneg (J v)) hi₁).1 h₁
+  have hresponse : 0 < ∫ v, J v * g (J v) ∂μ := by
+    apply (integral_pos_iff_support_of_nonneg (fun v => hnon (J v)) hi).2
+    apply hmass.trans_le (measure_mono ?_)
+    intro v hv
+    change J v * J v ≠ 0 at hv
+    exact (hpos _ (left_ne_zero_of_mul hv)).ne'
+  simpa [J, g, μ, NT.operator, NT.response, NT.timeIndex, ite_mul] using hresponse
+
+/-- At positive radius an active layer makes the masked tangent sum strictly positive. -/
+private theorem active_probe_nontrivial (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (hr : 0 < p.r) (ha : p.ActiveOutput) : E.Nontrivial p := by
+  classical
+  obtain ⟨a, j, hj⟩ := E.nonzero
+  let S : Schedule B := ⟨1, fun _ _ b => if b = a then 1 else 0, fun _ _ => Blocks.PLx.const _⟩
+  let χ : Fin 1 → Rows B := fun _ b => if b = a then 1 else 0
+  let active (l : Layer H) := (l = Fin.last (H+1) ∧ p.radius l = 0) ∨
+    (l ≠ Fin.last (H+1) ∧ p.outInit + p.radius l = 1)
+  let term (l : Layer H) := if active l then
+    NT.operator (NT.tangent H 0 E.φ E.data 1) E.Q 0 χ (0,a) l else 0
+  have hpos (l : Layer H) := E.masked_operator_pos l a ⟨j, hj⟩
+  have hnon (l : Layer H) : 0 ≤ term l := by
+    by_cases h : active l
+    · simpa only [term, if_pos h] using (hpos l).le
+    · simp only [term, if_neg h, le_refl]
+  obtain ⟨l, hl⟩ : ∃ l, active l := by
+    rcases ha with h | h
+    · exact ⟨_, Or.inl ⟨rfl,h⟩⟩
+    · obtain ⟨i, _, he⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty
+        (fun i : Fin (H+1) => p.radius i.castSucc)
+      change p.r = p.radius i.castSucc at he
+      exact ⟨i.castSucc, Or.inr ⟨Fin.castSucc_ne_last i, he ▸ h⟩⟩
+  have hK : 0 < E.activeOperator p 0 χ a := by
+    change 0 < ∑ k, term k
+    have ht : 0 < term l := by simpa only [term, if_pos hl] using hpos l
+    exact ht.trans_le (Finset.single_le_sum (fun k _ => hnon k) (Finset.mem_univ l))
+  apply E.nontrivial_of_coordinate p S a (neg_ne_zero.mpr hK.ne')
+  have hlim := E.active_operator_update p hi hg hb hr S 0
+  filter_upwards [hlim] with z hz
+  have hv : Tendsto (fun n => E.f p S 1 (z n) - E.f p S 0 (z n) + E.activeOperator p 0 χ)
+      atTop (𝓝 0) := by
+    apply tendsto_zero_iff_norm_tendsto_zero.mpr
+    simpa only [S, Nat.zero_add, one_smul, χ] using hz
+  simpa only [sub_neg_eq_add] using (((continuous_apply a).tendsto (0 : Rows B)).comp hv :
+    Tendsto (fun n => E.f p S 1 (z n) a - E.f p S 0 (z n) a + E.activeOperator p 0 χ a)
+      atTop (𝓝 0))
+
+/-- The readout and transported feature terms are the two possible active terms [thm:nontrivial]. -/
+theorem nontrivial_iff (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) :
+    E.Nontrivial p ↔ p.ActiveOutput := by
+  constructor
+  · rintro ⟨S, t, h⟩
+    by_contra ho
+    exact h (E.inactive_logit_decay p hi hg hb ho S t)
+  · intro ha
+    rcases p.exponent_dichotomy hb with hr | hr
+    · obtain ⟨δ, hδ⟩ := E.activation.asymptote
+      obtain ⟨a, j, hj⟩ := E.nonzero
+      obtain ⟨F, c, hc, hF, hlim⟩ := E.one_step_output_power p hi hg hb ha hr δ hδ a ⟨j, hj⟩
+      obtain ⟨η, hη, hratio⟩ := ((eventually_gt_atTop (0 : ℝ)).and
+        (hlim.eventually (Ioi_mem_nhds hc))).exists
+      have hne : F η ≠ 0 := by
+        intro h
+        simp [h] at hratio
+      exact E.nontrivial_of_coordinate p (singleProbe a η) a hne (hF η hη)
+    · exact E.active_probe_nontrivial p hi hg hb hr ha
 
 /-- The feature-learning branch has deterministic logits on every fixed horizon [item:FLDeterministic]. -/
 theorem feature_output_limit (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
