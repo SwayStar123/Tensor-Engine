@@ -1185,8 +1185,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'forward', 'l2_norm_output', 0, 'sigma'): 'lower: l2_norm_output_lower',
     # the floor-bound branch (`norm.through_floor`): rms_norm_output_lower's min(1, ms / eps) row by row; the l2
     # claim stops at eps
-    **{('norm', 'forward', 'l2_norm_output', 0, role): 'upper_only: l2_norm_output_lower covers S >= eps only'
-       for role in ('x0', 'sigma+x0')},
+    **{('norm', direction, 'l2_norm_output', 0, role): 'upper_only: l2_norm_output_lower covers S >= eps only'
+       for direction, role in (('forward', 'x0'), ('forward', 'sigma+x0'), ('param_activation', 'x0'))},
     ('norm', 'forward', 'passthrough', 0, 'grown'): "upper_only: a pretrained norm gain's accumulated update: " + _GROWN,
     **{('norm', 'forward', 'rms_norm_output', 0, role): 'lower: rms_norm_output_lower'
        for role in ('1', 'sigma', 'x0', 'sigma+x0')},
@@ -1206,7 +1206,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'delta', 'l2_norm_output', 0, 'sigma'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
-    ('norm', 'delta', 'passthrough', 0, 'mu'): "upper_only: the gain's own update: " + _OWN,
+    **{('norm', 'delta', 'passthrough', 0, role): "upper_only: the gain's own update: " + _OWN
+       for role in ('mu', 'mu+x0')},
+    # the floor-bound update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2 entry's D^-1/2
+    ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
+        'upper_only: over-estimates by size / 2 (the vector length times the nominal mu, not the unit-L2 entries)',
     ('norm', 'delta', 'rms_norm_output', 0, '1'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
@@ -1227,10 +1231,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
     # an l2 norm's floor-bound branch reads the vector length size / 2 (`norm.ROOT`)
     **{('norm', 'backward', 'l2_norm_output', 0, role): 'exact' for role in ('in0: g+sigma', 'in0: g')},
-    ('norm', 'param_activation', 'gain_param_gradient', 0, '1'):
-        ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
-         'estimates)'),
-    ('norm', 'param_activation', 'gain_param_gradient', 1, '1'): 'exact',
+    # x: the normalised entries, x / sqrt(eps) on the floor-bound branch (role x0)
+    **{('norm', 'param_activation', 'gain_param_gradient', 0, role):
+       ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
+        'estimates)') for role in ('1', 'x0')},
+    **{('norm', 'param_activation', 'gain_param_gradient', 1, role): 'exact' for role in ('1', 'x0')},
     ('norm', 'param_activation', 'l2_norm_output', 0, '1'): 'exact',
     # ----- offset -----
     ('offset', 'forward', 'add_forward', 0, 'x0'): 'lower: offset_lower',
