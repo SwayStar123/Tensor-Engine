@@ -898,7 +898,10 @@ def test_each_eps_premise_states_the_power_its_schedules_read(transform, scale):
     assert co_scaled.eps == scale.moments()[1] * degree and dominant.eps == Mono()
     assert dominant.lr == co_scaled.lr + co_scaled.eps * power
     assert dominant.weight_decay_decoupled == co_scaled.weight_decay_decoupled
-    assert f"eps -> {Mono.of(c=degree)} eps" in _premise(co_scaled.assumes, CO_SCALED_EPS)
+    statement = _premise(co_scaled.assumes, CO_SCALED_EPS)
+    assert f"eps -> {Mono.of(c=degree)} eps" in statement
+    # Along duration the kept eps ratio is stated as resting on an assumption about path averages, never as derived.
+    assert "Assumed, not derived" in statement and "path averages carry no D power" in statement
     assert f"fixes only lr * {Mono.of(eps=power)} (" in _premise(dominant.assumes, DOMINANT_EPS)
 
 

@@ -169,10 +169,12 @@ def eps_premise(data: TransformRuleData, dominant: bool) -> Stated:
         CO_SCALED_EPS,
         f"{identity}. A batch or duration change is not an exact gradient rescaling (a mean gradient A gives an RMS "
         "sqrt(A^2 + sigma^2 / B)): eps at this scale, with this schedule's lr and steps, rests on the response "
-        "premises stated with it. On a noise-dominated scale and a fixed problem that stays noise-dominated, it keeps "
-        "eps relative to the damped quantities along duration where the visited states' noise scale does not move "
-        "with D (at a given state they carry no D power beyond their filter clocks'); it is not proved a final-loss "
-        "optimum.")
+        "premises stated with it. The damped quantities are filter averages of the gradient statistics over the "
+        "path the run visits, not the current state's values. Assumed, not derived: on a noise-dominated scale and "
+        "a fixed problem those path averages carry no D power beyond their filter clocks' (the run stays "
+        "noise-dominated and its noise scale does not move with D; false where the noise falls with the loss). "
+        "Under that assumption this eps keeps its size relative to them along duration; it is not proved a "
+        "final-loss optimum.")
 
 
 _MATCHED_HORIZON_IS = "the matched horizon is gamma_D = "

@@ -373,9 +373,9 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
     "is Malladi's batch rule at kappa = m_B/m_D ('B and D grown together need no change' [cdp:151-154] with the batch "
     "rule [cdp:173-174]); it claims no kept eps / sqrt(v) along D. Both agree along B. Along D the engine's D^0 is "
     "the weak limit's eps on its iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise) and keeps "
-    "eps / sqrt(v) on a fixed noise-dominated loss whose noise scale does not move with D; the paper's D^1/2 is the "
-    "limit's eps when one-sample noise grows as D^1/2, and on a fixed loss raises eps / sqrt(v) by sqrt(m_D). Neither "
-    "is a proved final-loss optimum on a fixed loss. Measured: findings 2026-11-23."
+    "eps / sqrt(v) on a fixed noise-dominated loss whose path-averaged v carries no D power (assumed); the paper's "
+    "D^1/2 is the limit's eps when one-sample noise grows as D^1/2, and on a fixed loss raises eps / sqrt(v) by "
+    "sqrt(m_D). Neither is a proved final-loss optimum on a fixed loss. Measured: findings 2026-11-23."
 
 )
 
