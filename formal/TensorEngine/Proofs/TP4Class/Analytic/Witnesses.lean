@@ -1336,6 +1336,531 @@ private def lagIncoming (N : Network k d) (ξ : Input d) (t : LagTest k) (l : La
   (l = t.layer → a = 1) ∧ ∀ u : Fin k, l = u.castSucc → l < t.layer →
     lagRadialLimit N ξ t u.succ (featureCov N.act u.succ.val ξ ξ * a)
 
+open private FirstOp firstOp firstOp_forward firstOp_reverse firstOp_reuse firstOldRead
+  first_reads_pl first_eg_pl first_col_at first_matrix_action first_old_prefix
+  first_prefix_eg firstForwardSlot first_slots_cover firstHatCoef
+  firstPopInput first_hat_seed first_hat_gram first_fresh_hat first_reused_hat firstSeedCoef
+  first_seed_gram jet_diag_pair from TensorEngine.Proofs.TP4Class.Analytic.FirstStep
+open private weights_h_zero from TensorEngine.Proofs.TP4Class.Analytic.Program
+
+section FrozenProjection
+
+open NoRank.Initial GenX
+open scoped MatrixOrder
+
+/-- The two downward passes use separate columns of the same transpose. -/
+private def lagEnd (k : ℕ) (lane : Bool) : ℕ := if lane then 3*k else 2*k
+
+/-- Index a hidden matrix in the downward pass for its lane. -/
+private def lagRevSlot (lane : Bool) (j : Fin k) : Fin (3*k) :=
+  ⟨lagEnd k lane - 1 - j.val, by have := j.isLt; cases lane <;> simp [lagEnd] <;> omega⟩
+
+/-- The first lane tracks the frozen overlap and the second stops at the requested test. -/
+private def lagLane (t : LagTest k) (lane : Bool) : LagTest k := if lane then t else .overlap
+
+/-- A stopped adjoint starts at the derivative of its half-energy or frozen overlap. -/
+private def lagSeedValue (φ : ℝ → ℝ) (t : LagTest k) (h : ℝ) : ℝ :=
+  match t with
+  | .diagonal _ .pre => h
+  | _ => φ h * deriv φ h
+
+/-- Read a stopped seed directly, and gate the transpose column below its stop. -/
+private def lagBackRead {b : ℕ} (N : Network k d) (ξ : Input d) (t : LagTest k)
+    (lane : Bool) (l : Layer k) (x : Fin (d+1+b) → ℝ) : ℝ :=
+  let h := firstOldRead ξ l x
+  if l = (lagLane t lane).layer then lagSeedValue N.act (lagLane t lane) h
+  else if l = Fin.last k then 0
+  else eg x (d+1+(lagEnd k lane-1-l.val)) * deriv N.act h
+
+/-- One forward sweep followed by the overlap and the test sweep, each in reverse layer order. -/
+private def lagTape (N : Network k d) (ξ : Input d) (t : LagTest k) : Program k (d+1) 0 where
+  mat s := match firstOp k s with
+    | .forward j | .reverse j => some j
+    | .reuse j => some j.rev
+    | .stop => none
+  tr s := match firstOp k s with
+    | .reverse _ | .reuse _ => true
+    | _ => false
+  σ _ := 1
+  φ s _ x := match firstOp k s with
+    | .forward j => N.act (firstOldRead ξ j.castSucc x)
+    | .reverse j => lagBackRead N ξ t false j.succ x
+    | .reuse j => lagBackRead N ξ t true j.rev.succ x
+    | .stop => 0
+  ψ _ _ _ := 0
+
+variable (N : Network k d) (ξ : Input d) (t : LagTest k)
+set_option quotPrecheck false in
+local notation "Pₗ" => lagTape N ξ t
+set_option quotPrecheck false in
+local notation "Kₗ" => (3*k)
+set_option quotPrecheck false in
+local notation "Dₗ" => (d+1)
+set_option quotPrecheck false in
+local notation "Zₗ" => (Pₗ).limitRow 0 1 Kₗ Fin.elim0
+set_option quotPrecheck false in
+local notation "Cₗ" => firstHatCoef Pₗ Kₗ Fin.elim0
+set_option quotPrecheck false in
+local notation "Iₗ" => firstPopInput Pₗ Kₗ Fin.elim0
+set_option quotPrecheck false in
+local notation "Hₗ" => (fun (l : Layer k) (z : Fin (Dₗ+Kₗ) → ℝ) => firstOldRead ξ l (Zₗ z))
+set_option quotPrecheck false in
+local notation "Bₗ" => (fun lane (l : Layer k) (z : Fin (Dₗ+Kₗ) → ℝ) => lagBackRead N ξ t lane l (Zₗ z))
+
+/-- The slot labels and their inputs are independent of the scalar registers. -/
+private lemma lag_reverse_slot (lane : Bool) (j : Fin k) :
+    (Pₗ).mat (lagRevSlot lane j) = some j ∧ (Pₗ).tr (lagRevSlot lane j) = true ∧
+    ∀ c x, (Pₗ).input (lagRevSlot lane j) c x = lagBackRead N ξ t lane j.succ x := by
+  cases lane with
+  | false => simp [lagRevSlot, lagEnd, lagTape, firstOp_reverse, Program.input]
+  | true =>
+    have hj := j.isLt
+    have he : (lagRevSlot true j).val = 2*k+j.rev.val := by
+      change 3*k-1-j.val = 2*k+j.rev.val
+      rw [Fin.val_rev]
+      omega
+    have hop : firstOp k (lagRevSlot true j).val = .reuse j.rev := by
+      rw [he]
+      exact firstOp_reuse j.rev
+    simp [lagTape, Program.input, hop]
+
+/-- Reading a stopped adjoint preserves pseudo-Lipschitz regularity. -/
+private lemma lag_read_pl {b : ℕ} (hφ : Smooth N.act) (lane : Bool) (l : Layer k) :
+    Plx (firstOldRead (b := b) ξ l) ∧ Plx (lagBackRead (b := b) N ξ t lane l) := by
+  have ho : Plx (firstOldRead (b := b) ξ l) :=
+    (first_reads_pl (a := 0) (b := b) N hφ ξ 0 l (fun _ _ => 0) id
+      (fun _ => plx_const 0) (fun _ => plx_coord _)).1
+  have hx := first_comp_pl (g := N.act) hφ (by simp) ho
+  have hd := first_comp_pl (g := deriv N.act) hφ (by simp) ho
+  refine ⟨ho, ?_⟩
+  unfold lagBackRead
+  dsimp only
+  split
+  · cases lagLane t lane with
+    | overlap => exact hx.mul hd
+    | diagonal j kind => cases kind with
+      | pre => exact ho
+      | post => exact hx.mul hd
+  · split
+    · exact plx_const 0
+    · exact (first_eg_pl (m := d+1+b) (a := d+1+b) id (fun _ => plx_coord _) _).mul hd
+
+/-- Lift a scalar-free pseudo-Lipschitz row test to the initial-vector master. -/
+private lemma lag_joint {s r : ℕ} {f : (Fin r → ℝ) → ℝ} (hf : Plx f) :
+    Joint (fun (_ : Fin s → ℝ) x => f x) := by
+  obtain ⟨L, p, h⟩ := hf.pl
+  exact (LocPL.comp_pl h (Θ := ℝ) (θ₀ := 0)
+    (F := fun i _ (x : Fin (s+r) → ℝ) => x (Fin.natAdd s i)) (fun _ => plx_coord _)).pl_at
+
+/-- Every matrix instruction reads a jointly pseudo-Lipschitz input. -/
+private lemma lag_tape_regular (hφ : Smooth N.act) (s : ℕ) : Joint ((Pₗ).input s) := by
+  cases he : firstOp k s with
+  | forward j =>
+    simpa only [lagTape, Program.input, he] using lag_joint (s := 0+s)
+      (first_comp_pl (g := N.act) hφ (by simp) (lag_read_pl (b := s) N ξ t hφ false j.castSucc).1)
+  | reverse j => simpa only [lagTape, Program.input, he] using
+      lag_joint (s := 0+s) (lag_read_pl (b := s) N ξ t hφ false j.succ).2
+  | reuse j => simpa only [lagTape, Program.input, he] using
+      lag_joint (s := 0+s) (lag_read_pl (b := s) N ξ t hφ true j.rev.succ).2
+  | stop => simpa only [lagTape, Program.input, he] using
+      (lag_joint (s := 0+s) (plx_const (m := Dₗ+s) (0 : ℝ)))
+
+/-- Both reverse passes find their own matrix exactly once in the preceding forward sweep. -/
+private lemma lag_opposites (lane : Bool) (j : Fin k) :
+    (∀ i : Fin j.val, cls (Pₗ).matIndex (Pₗ).tr i ≠ oppClass (Pₗ).matIndex (Pₗ).tr (firstForwardSlot j)) ∧
+    (∀ i : Fin (lagRevSlot lane j).val,
+      cls (Pₗ).matIndex (Pₗ).tr i = oppClass (Pₗ).matIndex (Pₗ).tr (lagRevSlot lane j) ↔ i.val = j.val) := by
+  have fwd (v : Fin k) : (Pₗ).matIndex v.val = v.castSucc ∧ (Pₗ).tr v.val = false := by
+    simp [lagTape, Program.matIndex, firstOp_forward]
+  have hj := j.isLt
+  have meta := lag_reverse_slot N ξ t lane j
+  have hm : (Pₗ).matIndex (lagRevSlot lane j) = j.castSucc := by simp [Program.matIndex, meta.1]
+  constructor
+  · intro i h
+    exact ((cls_eq_opp_iff _ _).1 h).2
+      ((fwd ⟨i, i.isLt.trans hj⟩).2.trans (fwd j).2.symm)
+  · intro i
+    rw [cls_eq_opp_iff, hm, meta.2.1]
+    constructor
+    · rintro ⟨hi, ht⟩
+      have hu : i.val < 3*k := i.isLt.trans (lagRevSlot lane j).isLt
+      rcases first_slots_cover (⟨i, hu⟩ : Fin (3*k)) with ⟨u, he⟩ | ⟨u, he⟩ | ⟨u, he⟩
+      · have hv : i.val = u.val := congrArg Fin.val he
+        rw [hv, (fwd u).1] at hi
+        exact hv.trans (congrArg Fin.val (Fin.castSucc_inj.mp hi))
+      · have hv : i.val = 2*k-1-u.val := congrArg Fin.val he
+        exact (ht (by simp [hv, lagTape, firstOp_reverse])).elim
+      · have hv : i.val = 2*k+u.val := congrArg Fin.val he
+        exact (ht (by simp [hv, lagTape, firstOp_reuse])).elim
+    · intro he
+      exact ⟨by rw [he, (fwd j).1], by simp [he, (fwd j).2]⟩
+
+/-- The stopped row agrees with its defining seed at the stopping layer. -/
+private lemma lag_seed_at {n : ℕ} (w : Weights k d n) (φ : ℝ → ℝ) (y : LagTest k)
+    (i : Fin n) : lagFrozenSeed w φ ξ y i = lagSeedValue φ y (w.h φ ξ y.layer i) := by
+  cases y with
+  | overlap => rfl
+  | diagonal j kind => cases kind <;> rfl
+
+/-- Replay the three passes on the given draw, stopping each adjoint at its own seed. -/
+private lemma lag_replay (hi : N.param.InitStable) {n : ℕ} (z : Draw k d n) :
+    let row := fun (s : ℕ) (i : Fin n) => Fin.append (z.1 i) ((Pₗ).rows s Fin.elim0 z i)
+    (∀ (l : Layer k) i, firstOldRead ξ l (row Kₗ i) = (initWeights N.param z).h N.act ξ l i) ∧
+    ∀ lane l i, lagBackRead N ξ t lane l (row Kₗ i) = lagTestBack N ξ (lagLane t lane) l n z i := by
+  let w := initWeights N.param z
+  let row (s : ℕ) (i : Fin n) := Fin.append (z.1 i) ((Pₗ).rows s Fin.elim0 z i)
+  let arg (s : ℕ) (i : Fin n) := (Pₗ).input s (Fin.append Fin.elim0 fun j : Fin s =>
+    (Pₗ).momentAt s Fin.elim0 z j) (row s i)
+  have col {s T : ℕ} (hs : s < T) (j : Fin k) (hm : (Pₗ).mat s = some j) (i : Fin n) :
+      eg (row T i) (Dₗ+s) = (if (Pₗ).tr s then Ops.linearT (1 / Real.sqrt n) (blk z.2 j) (arg s)
+        else Ops.linear (1 / Real.sqrt n) (blk z.2 j) (arg s)) i := by
+    rw [first_col_at Pₗ Fin.elim0 z hs i]
+    have hm' : (Pₗ).matIndex s = j.castSucc := by simp [Program.matIndex, hm]
+    have hw : blk (zeroExtend z.2) ((Pₗ).matIndex s) = blk z.2 j := by
+      rw [hm']
+      funext a b
+      simp only [blk, zeroExtend, Fin.snoc_castSucc]
+    have hx : IV.inpV (Pₗ).σ (fixed (Pₗ).input Fin.elim0) (fixed (Pₗ).ψ Fin.elim0) z.1
+        ((Pₗ).rows s Fin.elim0 z) = arg s := by
+      funext a
+      exact one_mul _
+    simp only [Program.rows, IV.gvarsV, Fin.snoc_last, hw, hx]
+  have old (l : Layer k) : ∀ T, l.val ≤ T → ∀ i, firstOldRead ξ l (row T i) = w.h N.act ξ l i := by
+    induction l using Fin.induction with
+    | zero =>
+      intro T _ i
+      have h₀ : N.param.initCost 0 = 0 := by simpa [AbcParam.firstIndicator] using hi.1 (0 : Layer k)
+      simp only [firstOldRead, Fin.val_zero, if_true, row, Fin.append_left, weights_h_zero, w,
+        initWeights, h₀, widthScale, neg_zero, Real.rpow_zero, one_mul]
+      exact (Training.hid_Ue z.1 ξ i).symm
+    | succ j ih =>
+      intro T hT i
+      have hm : (Pₗ).mat j.val = some j := by simp [lagTape, firstOp_forward]
+      have ht : (Pₗ).tr j.val = false := by simp [lagTape, firstOp_forward]
+      have hx : arg j.val = w.x N.act ξ j.castSucc := by
+        funext a
+        simp only [arg, lagTape, Program.input, firstOp_forward, Weights.x]
+        exact congrArg N.act (ih j.val le_rfl a)
+      simp only [firstOldRead, Fin.val_succ, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel]
+      rw [col (Nat.lt_of_succ_le hT) j hm i, ht, hx, weights_h_succ]
+      exact (first_matrix_action N hi z j _ i).1
+  have back (lane : Bool) (l : Layer k) : ∀ T, k ≤ T → lagEnd k lane - l.val ≤ T → ∀ i,
+      lagBackRead N ξ t lane l (row T i) = lagTestBack N ξ (lagLane t lane) l n z i := by
+    induction l using Fin.reverseInduction with
+    | last =>
+      intro T hT _ i
+      by_cases e : Fin.last k = (lagLane t lane).layer
+      · simp only [lagBackRead, if_pos e, lagTestBack, lagFrozenBack, Fin.reverseInduction_last,
+          if_pos e.symm, lag_seed_at]
+        exact congrArg (lagSeedValue N.act (lagLane t lane)) ((old (Fin.last k) T hT i).trans
+          (congrArg (fun l => w.h N.act ξ l i) e))
+      · simp only [lagBackRead, if_neg e, if_pos rfl, lagTestBack, lagFrozenBack,
+          Fin.reverseInduction_last, if_neg (Ne.symm e), Pi.zero_apply]
+    | cast j ih =>
+      intro T hT hr i
+      have hj := j.isLt
+      have hOld := old j.castSucc T (j.isLt.le.trans hT) i
+      by_cases e : j.castSucc = (lagLane t lane).layer
+      · simp only [lagBackRead, if_pos e, lagTestBack, lagFrozenBack, Fin.reverseInduction_castSucc,
+          if_pos e.symm, lag_seed_at]
+        exact congrArg (lagSeedValue N.act (lagLane t lane)) (hOld.trans
+          (congrArg (fun l => w.h N.act ξ l i) e))
+      · let s := lagRevSlot lane j
+        have step : k ≤ s.val ∧ lagEnd k lane-j.succ.val ≤ s.val ∧ s.val < T := by
+          cases lane <;> simp only [s, lagRevSlot, lagEnd, Fin.val_succ, Fin.val_castSucc,
+            Bool.false_eq_true, if_false, if_true] at hr ⊢ <;> omega
+        have meta := lag_reverse_slot N ξ t lane j
+        have hx : arg s.val = lagTestBack N ξ (lagLane t lane) j.succ n z := funext fun a =>
+          (meta.2.2 _ _).trans (ih s.val step.1 step.2.1 a)
+        have ne : j.castSucc ≠ Fin.last k := (show j.castSucc < Fin.last k from hj).ne
+        simp only [lagBackRead, if_neg e, if_neg ne, lagTestBack, lagFrozenBack,
+          Fin.reverseInduction_castSucc, if_neg (Ne.symm e), hOld]
+        rw [show eg (row T i) (Dₗ+(lagEnd k lane-1-j.castSucc.val)) = _ from
+          col step.2.2 j meta.1 i, meta.2.1, if_true, hx, (first_matrix_action N hi z j _ i).2]
+        all_goals rfl
+  refine ⟨fun l => old l Kₗ (by have := l.isLt; omega), fun lane l => back lane l Kₗ (by omega) ?_⟩
+  cases lane <;> simp [lagEnd] <;> omega
+
+/-- A test of the full tape has the master-theorem limit on the original width coupling. -/
+private lemma lag_population_limit (hφ : Smooth N.act) (f : (Fin (Dₗ+Kₗ) → ℝ) → ℝ) (hf : Plx f) :
+    AtLimit (fun n z => (∑ i, f (Fin.append (z.1 i) ((Pₗ).rows Kₗ Fin.elim0 z i))) / n)
+      (∫ z, f (Zₗ z) ∂stdPi (Dₗ+Kₗ)) := by
+  letI : IsProbabilityMeasure (widthLaw k d) := by unfold widthLaw; infer_instance
+  let o : Readout 0 Dₗ Kₗ := .test (fun _ x => f x)
+  have ho : o.Regular := lag_joint hf
+  exact master_initial_ae Pₗ 0 1 (fun s _ => lag_tape_regular N ξ t hφ s)
+    (fun _ _ => Or.inl (plx_const 0).pl) (widthLaw k d) (fun n z => z n)
+    (widthLaw_gaussianDraws k d) (fun _ _ => Fin.elim0) Fin.elim0
+    (ae_of_all _ fun _ => tendsto_const_nhds) o ho
+
+/-- Products of the decoded rows can be read at every layer of one common population tape. -/
+private lemma lag_population_grams (hφ : Smooth N.act) (hi : N.param.InitStable) (l : Layer k) :
+    (∀ lane, lagRadialLimit N ξ (lagLane t lane) l (∫ z, Hₗ l z * Bₗ lane l z ∂stdPi (Dₗ+Kₗ))) ∧
+    AtLimit (fun n z => Training.gram (lagTestBack N ξ .overlap l n z) (lagTestBack N ξ t l n z))
+      (∫ z, Bₗ false l z * Bₗ true l z ∂stdPi (Dₗ+Kₗ)) := by
+  have hr := lag_read_pl (b := Kₗ) N ξ t hφ
+  constructor
+  · intro lane
+    have h := lag_population_limit N ξ t hφ _ ((hr lane l).1.mul (hr lane l).2)
+    filter_upwards [h] with z hz
+    exact hz.congr fun n => congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ =>
+      congrArg₂ (· * ·) ((lag_replay N ξ t hi (z n)).1 l i) ((lag_replay N ξ t hi (z n)).2 lane l i))
+  · have h := lag_population_limit N ξ t hφ _ ((hr false l).2.mul (hr true l).2)
+    filter_upwards [h] with z hz
+    exact hz.congr fun n => congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ =>
+      congrArg₂ (· * ·) ((lag_replay N ξ t hi (z n)).2 false l i) ((lag_replay N ξ t hi (z n)).2 true l i))
+
+/-- One width statistic has at most one deterministic almost-sure limit. -/
+private lemma lag_unique {s : Statistic k d} {x y : ℝ} (hx : AtLimit s x) (hy : AtLimit s y) : x = y := by
+  letI : IsProbabilityMeasure (widthLaw k d) := by unfold widthLaw; infer_instance
+  obtain ⟨z, hx, hy⟩ := (hx.and hy).exists
+  exact tendsto_nhds_unique hx hy
+
+/-- Restricting the terminal row to an instruction preserves its matrix input. -/
+private lemma lag_inputs (lane : Bool) (j : Fin k) (z : Fin (Dₗ+Kₗ) → ℝ) :
+    Iₗ (firstForwardSlot j) z = N.act (Hₗ j.castSucc z) ∧ Iₗ (lagRevSlot lane j) z = Bₗ lane j.succ z := by
+  have hj := j.isLt
+  constructor
+  · change 1 * (Pₗ).input j.val _ (IV.rowPrefix (firstForwardSlot j).isLt.le (Zₗ z)) = _
+    simp only [lagTape, Program.input, firstOp_forward, one_mul]
+    exact congrArg N.act (first_old_prefix (firstForwardSlot j).isLt.le ξ j.castSucc le_rfl _)
+  · let s := lagRevSlot lane j
+    have hs : j.succ.val ≤ s.val := by
+      cases lane <;> dsimp [s, lagRevSlot, lagEnd] <;> omega
+    change 1 * (Pₗ).input s.val _ (IV.rowPrefix s.isLt.le (Zₗ z)) = _
+    rw [one_mul, (lag_reverse_slot N ξ t lane j).2.2]
+    simp only [lagBackRead, first_old_prefix s.isLt.le ξ j.succ hs]
+    by_cases hstop : j.succ = (lagLane t lane).layer
+    · simp only [if_pos hstop]
+    · by_cases hlast : j.succ = Fin.last k
+      · simp only [if_neg hstop, if_pos hlast]
+      · have hv : j.val+1 ≠ k := fun he => hlast (Fin.ext he)
+        have he : Dₗ+(lagEnd k lane-1-j.succ.val) < Dₗ+s.val := by
+          cases lane <;> dsimp [s, lagRevSlot, lagEnd] <;> omega
+        simp only [if_neg hstop, if_neg hlast, first_prefix_eg s.isLt.le he]
+
+/-- The first preactivation uses the input columns and later preactivations use forward hats. -/
+private def lagHCoef (l : Layer k) : Fin (Dₗ+Kₗ) → ℝ :=
+  Fin.cases (motive := fun _ => Fin (Dₗ+Kₗ) → ℝ) (firstSeedCoef (k := k) ξ 0)
+    (fun j => Cₗ (firstForwardSlot j)) l
+
+/-- Fresh forward uses and the Gaussian input columns give linear preactivation rows. -/
+private lemma lag_forward_hat (hφ : Smooth N.act) (l : Layer k) (z : Fin (Dₗ+Kₗ) → ℝ) :
+    Hₗ l z = dot (lagHCoef N ξ t l) z := by
+  cases l using Fin.cases with
+  | zero =>
+    let x (i : Fin Dₗ) := z (Fin.castAdd Kₗ i)
+    have he (i : Fin Dₗ) : Zₗ z (Fin.castAdd Kₗ i) = x i := by
+      have h := IV.zV_init (Pₗ).matIndex (Pₗ).tr (Pₗ).σ (fixed (Pₗ).input Fin.elim0) (fixed (Pₗ).ψ Fin.elim0)
+        (0 : Fin Dₗ → ℝ) (CFC.sqrt (1 : Matrix (Fin Dₗ) (Fin Dₗ) ℝ)) Kₗ z i
+      simpa [x, Program.limitRow, CFC.sqrt_one, Matrix.one_apply, ite_mul] using h
+    have hd : dot (firstSeedCoef (k := k) ξ 0) z = Training.rowZ ξ ξ x 0 := by
+      simp only [dot, firstSeedCoef, Fin.sum_univ_add, Fin.append_left, Fin.append_right, Pi.zero_apply,
+        zero_mul, Finset.sum_const_zero, add_zero, Training.rowZ_sum, x]
+    simp only [lagHCoef, Fin.cases_zero, firstOldRead, Fin.val_zero, if_true, he, hd,
+      (Training.rowZ_apply ξ ξ x).1]
+  | succ j =>
+    have hj := j.isLt
+    have h := first_fresh_hat Pₗ Kₗ Fin.elim0 (lag_tape_regular N ξ t hφ) (firstForwardSlot j)
+      (lag_opposites N ξ t false j).1 z
+    simp only [firstOldRead, Fin.val_succ, Nat.succ_ne_zero, if_false, Nat.add_sub_cancel,
+      eg, dif_pos (by omega : Dₗ+j.val < Dₗ+Kₗ), lagHCoef, Fin.cases_succ]
+    exact h
+
+/-- A linear form of the innovation vector has its one-dimensional Gaussian variance. -/
+private lemma lag_gauss_avg {s : ℕ} (h : Fin s → ℝ) (g : ℝ → ℝ) (hg : Measurable g) :
+    (∫ z, g (dot h z) ∂stdPi s) = Limits.gaussAvg g (dot h h).toNNReal := by
+  have hm : Measurable (fun z => dot h z) := by unfold dot; fun_prop
+  have he : (stdPi s).map (fun z => dot h z) = gaussianReal 0 (dot h h).toNNReal := by
+    simpa only [dot, mul_one, one_pow, one_mul, pow_two, mul_comm] using (Limits.map_row_gaussian 1 h)
+  change _ = ∫ x, g x ∂gaussianReal 0 (dot h h).toNNReal
+  rw [← he, integral_map hm.aemeasurable hg.aestronglyMeasurable]
+
+/-- Each fresh forward hat has the variance of its input features. -/
+private lemma lag_forward_variance (hφ : Smooth N.act) (l : Layer k) :
+    dot (lagHCoef N ξ t l) (lagHCoef N ξ t l) = featureCov N.act l.val ξ ξ := by
+  induction l using Fin.induction with
+  | zero => exact first_seed_gram (k := k) ξ 0 0
+  | succ j ih =>
+    let f := firstForwardSlot j
+    let h := lagHCoef N ξ t j.castSucc
+    have he := first_hat_gram Pₗ Kₗ Fin.elim0 (lag_tape_regular N ξ t hφ) f f
+    simp only [and_self, ite_true] at he
+    have hx (z) : Iₗ f z = N.act (dot h z) :=
+      (lag_inputs N ξ t false j z).1.trans (congrArg N.act (lag_forward_hat N ξ t hφ j.castSucc z))
+    change dot (Cₗ f) (Cₗ f) = gaussianPair (featureCov N.act j.val) N.act ξ ξ
+    rw [he, jet_diag_pair _ _ hφ.1.continuous]
+    simp only [hx, ← pow_two]
+    have hm := lag_gauss_avg h (fun x => N.act x ^ 2) (hφ.1.continuous.measurable.pow_const 2)
+    simpa only [show dot h h = featureCov N.act j.val ξ ξ from ih] using hm
+
+/-- The forward hat is perpendicular to both centered transpose hats. -/
+private lemma lag_forward_perp (hφ : Smooth N.act) (l : Layer k) (j : Fin k) (lane : Bool) :
+    dot (lagHCoef N ξ t l) (Cₗ (lagRevSlot lane j)) = 0 := by
+  cases l using Fin.cases with
+  | zero =>
+    simp only [lagHCoef, Fin.cases_zero, firstSeedCoef, dot, Fin.sum_univ_add, Fin.append_left,
+      Fin.append_right, first_hat_seed, Pi.zero_apply, mul_zero, zero_mul, Finset.sum_const_zero, zero_add]
+  | succ u =>
+    change dot (Cₗ (firstForwardSlot u)) _ = 0
+    rw [first_hat_gram Pₗ Kₗ Fin.elim0 (lag_tape_regular N ξ t hφ)]
+    have hf : (Pₗ).tr (firstForwardSlot u) = false := by simp [lagTape, firstForwardSlot, firstOp_forward]
+    simp only [hf, (lag_reverse_slot N ξ t lane j).2.1, Bool.false_eq_true, and_false, if_false]
+
+/-- The uncentered transpose has a multiple of the forward feature determined by its radial Gram. -/
+private lemma lag_back_continues (hφ : Smooth N.act) (hi : N.param.InitStable)
+    (hV : ∀ i : Layer k, 0 < featureCov N.act i.val ξ ξ) (lane : Bool) (j : Fin k)
+    (hl : j.castSucc < (lagLane t lane).layer) (v : ℝ)
+    (hv : lagIncoming N ξ (lagLane t lane) j.castSucc v) (z : Fin (Dₗ+Kₗ) → ℝ) :
+    Bₗ lane j.castSucc z =
+      (dot (Cₗ (lagRevSlot lane j)) z + v * N.act (Hₗ j.castSucc z)) * deriv N.act (Hₗ j.castSucc z) := by
+  let f := firstForwardSlot j
+  let s := lagRevSlot lane j
+  have hj := j.isLt
+  have hfs : f < s := by cases lane <;> dsimp [f, s, lagRevSlot, lagEnd, firstForwardSlot] <;> omega
+  have h := first_reused_hat Pₗ Kₗ Fin.elim0 (lag_tape_regular N ξ t hφ) s f hfs
+    (lag_opposites N ξ t lane j).2 z
+  have hf (y : Fin (Dₗ+Kₗ) → ℝ) : dot (Cₗ f) y = Hₗ j.succ y :=
+    (lag_forward_hat N ξ t hφ j.succ y).symm
+  have num := lag_unique ((lag_population_grams N ξ t hφ hi j.succ).1 lane) (hv.2 j rfl hl)
+  have den := first_hat_gram Pₗ Kₗ Fin.elim0 (lag_tape_regular N ξ t hφ) f f
+  simp only [and_self, ite_true] at den
+  have hg : (∫ y, Iₗ f y * Iₗ f y ∂stdPi (Dₗ+Kₗ)) = featureCov N.act j.succ.val ξ ξ :=
+    den.symm.trans (lag_forward_variance N ξ t hφ j.succ)
+  have hb (y : Fin (Dₗ+Kₗ) → ℝ) : Iₗ s y = Bₗ lane j.succ y := (lag_inputs N ξ t lane j y).2
+  rw [hg] at h
+  have cancel : featureCov N.act j.succ.val ξ ξ * v / featureCov N.act j.succ.val ξ ξ = v := by
+    exact mul_div_cancel_left₀ _ (hV j.succ).ne'
+  simp only [hf, hb, num, cancel] at h
+  rw [show Iₗ f z = N.act (Hₗ j.castSucc z) from (lag_inputs N ξ t lane j z).1] at h
+  have hj' : j.castSucc ≠ Fin.last k := (show j.castSucc < Fin.last k from j.isLt).ne
+  have slot : eg (Zₗ z) (Dₗ+s.val) = Zₗ z (Fin.natAdd Dₗ s) := by
+    rw [eg, dif_pos (Nat.add_lt_add_left s.isLt Dₗ)] <;> rfl
+  simp only [lagBackRead, if_neg hl.ne, if_neg hj']
+  exact congrArg (· * deriv N.act (Hₗ j.castSucc z)) (slot.trans h)
+
+/-- The transpose hats for the two lanes share the empirical cross moment of their matrix inputs. -/
+private lemma lag_hat_cross (hφ : Smooth N.act) (hi : N.param.InitStable) (j : Fin k) {m : ℝ}
+    (hm : AtLimit (fun n z => Training.gram (lagTestBack N ξ .overlap j.succ n z)
+      (lagTestBack N ξ t j.succ n z)) m) :
+    dot (Cₗ (lagRevSlot false j)) (Cₗ (lagRevSlot true j)) = m := by
+  have meta (s : Bool) := lag_reverse_slot N ξ t s j
+  have he (s : Bool) : (Pₗ).matIndex (lagRevSlot s j) = j.castSucc := by
+    simp [Program.matIndex, (meta s).1]
+  rw [first_hat_gram Pₗ Kₗ Fin.elim0 (lag_tape_regular N ξ t hφ),
+    if_pos ⟨(he false).trans (he true).symm, (meta false).2.1.trans (meta true).2.1.symm⟩]
+  simp only [(lag_inputs N ξ t false j _).2, (lag_inputs N ξ t true j _).2]
+  exact lag_unique (lag_population_grams N ξ t hφ hi j.succ).2 hm
+
+/-- At a seed the reverse innovation is zero, and below it the hat belongs to the transposed matrix. -/
+private def lagNoise (lane : Bool) (l : Layer k) : Fin (Dₗ+Kₗ) → ℝ :=
+  if l = (lagLane t lane).layer then 0 else
+    Fin.lastCases (motive := fun _ => Fin (Dₗ+Kₗ) → ℝ) 0 (fun j => Cₗ (lagRevSlot lane j)) l
+
+/-- Stopping an adjoint preserves orthogonality of its innovation to the preactivation. -/
+private lemma lag_noise_perp (hφ : Smooth N.act) (lane : Bool) (l : Layer k) :
+    dot (lagHCoef N ξ t l) (lagNoise N ξ t lane l) = 0 := by
+  unfold lagNoise
+  split
+  · simp [dot]
+  · cases l using Fin.lastCases with
+    | last => simp [dot]
+    | cast j => exact lag_forward_perp N ξ t hφ j.castSucc j lane
+
+/-- Except for a stopped preactivation seed, the incoming feature and its hat pass through the same gate. -/
+private lemma lag_fitted_back (hφ : Smooth N.act) (hi : N.param.InitStable)
+    (hV : ∀ i : Layer k, 0 < featureCov N.act i.val ξ ξ) (lane : Bool) (l : Layer k)
+    (hl : l ≤ (lagLane t lane).layer) (v : ℝ) (hv : lagIncoming N ξ (lagLane t lane) l v)
+    (hs : l = (lagLane t lane).layer → ∀ x, lagSeedValue N.act (lagLane t lane) x =
+      N.act x * deriv N.act x) (z : Fin (Dₗ+Kₗ) → ℝ) :
+    Bₗ lane l z = (dot (lagNoise N ξ t lane l) z + v * N.act (Hₗ l z)) * deriv N.act (Hₗ l z) := by
+  rcases hl.eq_or_lt with e | h
+  · simp only [lagBackRead, lagNoise, if_pos e, hs e, hv.1 e, dot, Pi.zero_apply, zero_mul,
+      Finset.sum_const_zero, zero_add, one_mul]
+  · cases l using Fin.lastCases with
+    | last => exact ((not_lt_of_ge (Fin.le_last _)) h).elim
+    | cast j =>
+      simpa only [lagNoise, if_neg h.ne, Fin.lastCases_castSucc] using
+        lag_back_continues N ξ t hφ hi hV lane j h v hv z
+
+open private orthogonal_pair_integral bp_linear_pl from TensorEngine.Proofs.TP4Class.Analytic.Kernel
+
+/-- Centering kills the linear terms, and the two centered factors retain their input Gram. -/
+private lemma lag_normal_integrals {s : ℕ} {φ : ℝ → ℝ} (hφ : Smooth φ)
+    (h u v : Fin s → ℝ) (hu : dot h u = 0) (hv : dot h v = 0) (a b : ℝ) :
+    let q := dot h h
+    let F (c : ℝ) (w : Fin s → ℝ) (z : Fin s → ℝ) :=
+      (dot w z + c * φ (dot h z)) * deriv φ (dot h z)
+    (∫ z, dot h z * F a u z ∂stdPi s) = a * lagRadial φ q ∧
+    (∫ z, F a u z * F b v z ∂stdPi s) =
+      Limits.gaussAvg (fun x => deriv φ x ^ 2) q.toNNReal * dot u v +
+      a*b * Limits.gaussAvg (fun x => (φ x * deriv φ x)^2) q.toNNReal := by
+  dsimp only
+  let L := dot h
+  let X := fun z => φ (L z)
+  let G := fun z => deriv φ (L z)
+  obtain ⟨_, _, hd⟩ := hφ.2 (deriv φ) (by simp)
+  have hd' : Continuous (deriv φ) := hd.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)
+  have hL : Plx L := bp_linear_pl h
+  have hX : Plx X := first_comp_pl hφ (by simp) hL
+  have hG : Plx G := first_comp_pl hφ (by simp) hL
+  have mean (w : Fin s → ℝ) (hw : dot h w = 0) (g : ℝ → ℝ) (hg : Measurable g) :
+      (∫ z, g (L z) * dot w z ∂stdPi s) = 0 :=
+    Blocks.integral_mul_perp (K := s) (t := 1) id Function.injective_id (fun _ => h) w (fun _ => hw)
+      (fun x => g (x 0)) (hg.comp (measurable_pi_apply 0))
+  have rad : (∫ z, L z * (X z * G z) ∂stdPi s) = lagRadial φ (dot h h) := by
+    rw [lag_radial_mean hφ]
+    exact lag_gauss_avg h _ (measurable_id.mul (hφ.1.continuous.measurable.mul hd'.measurable))
+  have mH : (∫ z, (L z * G z) * dot u z ∂stdPi s) = 0 :=
+    mean u hu _ (measurable_id.mul hd'.measurable)
+  constructor
+  · change (∫ z, L z * ((dot u z + a * X z) * G z) ∂stdPi s) = _
+    have he (z) : L z * ((dot u z + a * X z) * G z) =
+        (L z * G z) * dot u z + a * (L z * (X z * G z)) := by ring
+    simp only [he, integral_add (integrable_mul_plx (hL.mul hG) (bp_linear_pl u))
+      ((integrable_mul_plx hL (hX.mul hG)).const_mul a), integral_const_mul, mH, zero_add, rad]
+  · let U : Matrix (Fin 2) (Fin s) ℝ := fun _ => h
+    let V : Matrix (Fin 2) (Fin s) ℝ := ![u,v]
+    have hperp : U * V.transpose = 0 := by
+      ext i j
+      fin_cases j
+      · exact hu
+      · exact hv
+    have huv : (∫ z, dot u z * dot v z ∂stdPi s) = dot u v := by
+      have hi (i j : Fin s) : Integrable (fun z : Fin s → ℝ => z i * z j) (stdPi s) :=
+        integrable_mul_plx (plx_coord i) (plx_coord j)
+      have hsum := IV.integral_sum_mul_sum u v (fun i z => z i) (fun j z => z j) hi
+      simpa only [dot, integral_coord_mul, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq,
+        Finset.mem_univ, if_true] using hsum
+    have hh := orthogonal_pair_integral U V hperp
+      (F := fun y => deriv φ (y 0) ^ 2) (G := fun y => y 0 * y 1)
+      ((hd'.measurable.comp (measurable_pi_apply 0)).pow_const 2)
+      ((measurable_pi_apply 0).mul (measurable_pi_apply 1))
+    change (∫ z, G z ^ 2 * (dot u z * dot v z) ∂stdPi s) =
+      (∫ z, G z ^ 2 ∂stdPi s) * ∫ z, dot u z * dot v z ∂stdPi s at hh
+    rw [huv, lag_gauss_avg h (fun x => deriv φ x ^ 2) (hd'.measurable.pow_const 2)] at hh
+    have mixed (w : Fin s → ℝ) (hw : dot h w = 0) :
+        (∫ z, (X z * (G z * G z)) * dot w z ∂stdPi s) = 0 :=
+      mean w hw _ (hφ.1.continuous.measurable.mul (hd'.measurable.mul hd'.measurable))
+    have hS : (∫ z, (X z * G z)^2 ∂stdPi s) =
+        Limits.gaussAvg (fun x => (φ x * deriv φ x)^2) (dot h h).toNNReal :=
+      lag_gauss_avg h _ ((hφ.1.continuous.measurable.mul hd'.measurable).pow_const 2)
+    have i₀ : Integrable (fun z => G z ^ 2 * (dot u z * dot v z)) (stdPi s) := by
+      simpa only [pow_two] using integrable_mul_plx (hG.mul hG) ((bp_linear_pl u).mul (bp_linear_pl v))
+    have i₁ (w : Fin s → ℝ) := integrable_mul_plx (hX.mul (hG.mul hG)) (bp_linear_pl w)
+    have i₂ : Integrable (fun z => (X z * G z)^2) (stdPi s) := by
+      simpa only [pow_two] using integrable_mul_plx (hX.mul hG) (hX.mul hG)
+    have expand (z) : ((dot u z + a * X z) * G z) * ((dot v z + b * X z) * G z) =
+        G z ^ 2 * (dot u z * dot v z) + b * ((X z * (G z * G z)) * dot u z) +
+          a * ((X z * (G z * G z)) * dot v z) + (a*b) * (X z * G z)^2 := by ring
+    change (∫ z, ((dot u z + a * X z) * G z) * ((dot v z + b * X z) * G z) ∂stdPi s) = _
+    simp only [expand, integral_add ((i₀.add ((i₁ u).const_mul b)).add ((i₁ v).const_mul a))
+      (i₂.const_mul (a*b)), integral_add (i₀.add ((i₁ u).const_mul b)) ((i₁ v).const_mul a),
+      integral_add i₀ ((i₁ u).const_mul b), integral_const_mul, mixed u hu, mixed v hv,
+      mul_zero, add_zero, hh, hS]
+
+end FrozenProjection
+
 /-- Conditional Gaussian regression for one layer of the two stopped initialization adjoints. -/
 private theorem lag_frozen_projection (N : Network k d) (hφ : Smooth N.act) (hi : N.param.InitStable)
     (ξ : Input d) (hV : ∀ i : Layer k, 0 < featureCov N.act i.val ξ ξ) (t : LagTest k)
@@ -1352,16 +1877,99 @@ private theorem lag_frozen_projection (N : Network k d) (hφ : Smooth N.act) (hi
       ∀ a m : ℝ, lagIncoming N ξ .overlap l a →
         (∀ u : Fin k, l = u.castSucc → l < t.layer → AtLimit (gram u.succ) m) →
         AtLimit (gram l) (if l = t.layer then a * terminal else A * m + a * b * S l) := by
-  -- Condition on the forward vectors and expose the upper reverse steps first. For this
-  -- matrix W, WᵀB is X ⟨H',B⟩ₙ/⟨X,X⟩ₙ plus the orthogonal projection of a fresh Gaussian
-  -- row. The two fresh rows have covariance ⟨B',C'⟩ₙ. The removed rank-one piece has
-  -- coefficient variance ⟨B',B'⟩ₙ/(n⟨X,X⟩ₙ), hence vanishes in probability by hV.
-  -- Conditional second moments of the weighted averages give concentration, using the
-  -- finite PL moment bounds for the forward rows and frozen adjoints. The radial test
-  -- keeps only the mean. The paired test keeps the product of means and the residual
-  -- covariance; at a stopped seed only the mean contributes. Deterministic a.s. limits
-  -- of these encoded Grams are identified by uniqueness of their limits in probability.
-  sorry
+  classical
+  intro V R A S radial terminal gram
+  let h := lagHCoef N ξ t l
+  let u := lagNoise N ξ t
+  let Z := (lagTape N ξ t).limitRow 0 1 (3*k) Fin.elim0
+  let Y (lane : Bool) (z : Fin (d+1+3*k) → ℝ) := lagBackRead N ξ t lane l (Z z)
+  let μ := stdPi (d+1+3*k)
+  let F (lane : Bool) (v : ℝ) (z : Fin (d+1+3*k) → ℝ) :=
+    (dot (u lane l) z + v * N.act (dot h z)) * deriv N.act (dot h z)
+  have hvar : dot h h = V l := lag_forward_variance N ξ t hφ l
+  have hH (z) : firstOldRead ξ l (Z z) = dot h z := lag_forward_hat N ξ t hφ l z
+  have hB := lag_population_grams N ξ t hφ hi l
+  have radlim (lane : Bool) : lagRadialLimit N ξ (lagLane t lane) l (∫ z, dot h z * Y lane z ∂μ) := by
+    have hr := hB.1 lane
+    change lagRadialLimit N ξ (lagLane t lane) l (∫ z, firstOldRead ξ l (Z z) * Y lane z ∂μ) at hr
+    simpa only [hH] using hr
+  have pairlim : AtLimit (gram l) (∫ z, Y false z * Y true z ∂μ) := hB.2
+  have fit (lane : Bool) (v : ℝ) (hlane : l ≤ (lagLane t lane).layer)
+      (hin : lagIncoming N ξ (lagLane t lane) l v)
+      (seed : l = (lagLane t lane).layer → ∀ x, lagSeedValue N.act (lagLane t lane) x =
+        N.act x * deriv N.act x) : ∀ z, Y lane z = F lane v z := by
+    intro z
+    have he := lag_fitted_back N ξ t hφ hi hV lane l hlane v hin seed z
+    change Y lane z = (dot (u lane l) z + v * N.act (firstOldRead ξ l (Z z))) *
+      deriv N.act (firstOldRead ξ l (Z z)) at he
+    simpa only [hH] using he
+  have overlapFit (a : ℝ) (ha : lagIncoming N ξ .overlap l a) : ∀ z, Y false z = F false a z :=
+    fit false a (Fin.le_last _) ha (fun _ _ => rfl)
+  have moments (lane : Bool) (v : ℝ) :
+      (∫ z, dot h z * F lane v z ∂μ) = v * R l := by
+    have ho := lag_noise_perp N ξ t hφ lane l
+    simpa only [hvar] using (lag_normal_integrals hφ h (u lane l) (u lane l) ho ho v v).1
+  have general (seed : l = t.layer → ∀ x, lagSeedValue N.act t x = N.act x * deriv N.act x) :
+      lagRadialLimit N ξ t l (b * R l) ∧
+      ∀ a m : ℝ, lagIncoming N ξ .overlap l a →
+        (∀ j : Fin k, l = j.castSucc → l < t.layer → AtLimit (gram j.succ) m) →
+        AtLimit (gram l) (A * (if l = t.layer then 0 else m) + a*b*S l) := by
+    have ht := fit true b hl hb seed
+    constructor
+    · simpa only [ht, moments true b] using radlim true
+    · intro a m ha hm
+      have hdot : dot (u false l) (u true l) = (if l = t.layer then 0 else m) := by
+        rcases hl.eq_or_lt with e | hlt
+        · simp [u, lagNoise, lagLane, e, dot]
+        · rw [if_neg hlt.ne]
+          cases l using Fin.lastCases with
+          | last => exact ((not_lt_of_ge (Fin.le_last _)) hlt).elim
+          | cast j =>
+            have hj : j.castSucc ≠ Fin.last k := (show j.castSucc < Fin.last k from j.isLt).ne
+            simpa only [u, lagNoise, lagLane, Bool.false_eq_true, if_false, if_true, LagTest.layer,
+              if_neg hj, if_neg hlt.ne, Fin.lastCases_castSucc] using
+              (lag_hat_cross N ξ t hφ hi j (hm j rfl hlt))
+      have he := (lag_normal_integrals hφ h (u false l) (u true l)
+        (lag_noise_perp N ξ t hφ false l) (lag_noise_perp N ξ t hφ true l) a b).2
+      change (∫ z, F false a z * F true b z ∂μ) = _ at he
+      rw [hvar, hdot] at he
+      simpa only [overlapFit a ha, ht, he] using pairlim
+  by_cases e : l = t.layer
+  · have hbone := hb.1 e
+    simp only [if_pos e]
+    have post (hr : radial = R l) (hs : terminal = S l)
+        (seed : ∀ x, lagSeedValue N.act t x = N.act x * deriv N.act x) :
+        lagRadialLimit N ξ t l radial ∧ ∀ a m : ℝ, lagIncoming N ξ .overlap l a →
+          (∀ j : Fin k, l = j.castSucc → l < t.layer → AtLimit (gram j.succ) m) →
+          AtLimit (gram l) (a * terminal) := by
+      obtain ⟨h₁, h₂⟩ := general (fun _ => seed)
+      refine ⟨by simpa only [hr, hbone, one_mul] using h₁, fun a m ha hm => ?_⟩
+      simpa only [hs, if_pos e, hbone, mul_zero, zero_add, mul_one] using h₂ a m ha hm
+    cases t with
+    | overlap => exact post (congrArg R e.symm) (congrArg S e.symm) (fun _ => rfl)
+    | diagonal j kind =>
+      cases kind with
+      | post => exact post (congrArg R e.symm) (congrArg S e.symm) (fun _ => rfl)
+      | pre =>
+        have hy (z) : Y true z = dot h z := by
+          simpa only [Y, lagBackRead, lagLane, if_true, if_pos e, lagSeedValue] using hH z
+        have hh : (∫ z, dot h z * dot h z ∂μ) = V l := by
+          have he := lag_gauss_avg h (fun x => x^2) (measurable_id.pow_const 2)
+          rw [hvar] at he
+          change (∫ z, dot h z ^ 2 ∂μ) = ∫ x, x ^ 2 ∂gaussianReal 0 (V l).toNNReal at he
+          rw [integral_sq_gaussianReal_zero, Real.coe_toNNReal _ (hV l).le] at he
+          simpa only [pow_two] using he
+        have hr : radial = V l := congrArg V e.symm
+        have hterminal : terminal = R l := congrArg R e.symm
+        constructor
+        · rw [hr]
+          simpa only [hy, hh] using radlim true
+        · intro a m ha _
+          rw [hterminal]
+          have he (z) : Y false z * Y true z = dot h z * F false a z := by rw [hy, overlapFit a ha, mul_comm]
+          simpa only [he, moments false a] using pairlim
+  · obtain ⟨hr, hm⟩ := general (fun he => (e he).elim)
+    simpa only [if_neg e] using And.intro hr hm
 
 /-- Iterating the one-layer regression recovers the two distinct products of radial slopes. -/
 private theorem lag_frozen_regression (N : Network k d) (hφ : Smooth N.act) (hi : N.param.InitStable)
