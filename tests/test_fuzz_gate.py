@@ -279,7 +279,7 @@ def test_power_counts_only_observable_mutants_and_reports_the_detection_limit():
 
 @pytest.mark.slow
 def test_the_band_is_the_one_calibration_selects():
-    runs = gate.case_runs(gate.split()[0])
+    runs = gate.calibration_runs()
     recalibrated = gate.calibrate({run.name: run.trusted_slopes() for run in runs}, looks=CALIBRATED.looks)
     assert recalibrated.tolerance == CALIBRATED.tolerance, recalibrated
     assert (recalibrated.axes, recalibrated.optimizers) == (CALIBRATED.axes, CALIBRATED.optimizers)

@@ -354,19 +354,29 @@ def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allo
 
 
 @dataclass(frozen=True)
+class Miss:
+    """A known engine miss along ``axis``: measured exponents there disagree with the derivation's beyond what any
+    `Deviation` records (``why``: the mismatches measured and their stated cause). Its runs do not calibrate the fuzz
+    gate's band (`experiments.fuzz.gate.calibration_runs`); the conformance gate is unchanged."""
+    axis: str
+    why: str
+
+
+@dataclass(frozen=True)
 class ConformanceCase:
     """How to measure one primitive (`Primitive.conformance_case`): a small graph using it, measured by `conformance`
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
     holds no torch objects), gated by `gate` at a stated finite-size ``allowance``, with the known deviations the
     derivation does not mark (``deviations``, each seen in some run: `stale`; built on use, as a derived offset needs a
-    derivation, which `functools.cache` keeps). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds,
-    gradient_scale, ...)."""
+    derivation, which `functools.cache` keeps) and its known engine misses (``misses``). ``kwargs`` go to
+    `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
     graph: object                                   # () -> Graph
     allowance: float
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
     deviations: Callable[[], tuple[Deviation, ...]] = tuple     # built on use (no deviations: `tuple`)
+    misses: tuple[Miss, ...] = ()
 
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""
