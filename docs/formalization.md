@@ -1118,6 +1118,24 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   Open in Lean are P73’s empirical W_q convergence for finite q ≥ 1 and TP4b’s non-Gaussian setup, including L^p.
 
 ### Applications (not in the contract)
+
+- **GP (TP1 [L:518–545,3763–3786,3873]).** The `tp_cor` claims give joint Gaussian output laws with
+  the full, possibly singular covariance for forward NETSOR programs. Square widths allow Borel
+  controlled gates and features, with a.s. conditional covariance on any coupling. Rectangular PL
+  programs give the joint law for any diverging minimum width, including positive real-ratio schedules.
+  Their a.s. covariance result requires a summable inverse power of the minimum width (tp1 §9a#13).
+- **NTK at initialization (TP2 [M:247–272,651–660], [F:520–541]).** `network_ntk_at_init` uses a
+  BP-like square program and an a.s. Fréchet coordinate certificate. `mlp_ntk_at_init` proves the
+  concrete biased MLP limit a.s. with the corrected preactivation covariance (tp2 §9a#23).
+  `ntk_at_real_ratios` uses class-seeded jointly PL feedback and a coordinate certificate to give
+  entrywise convergence in probability for positive real ratios.
+- **TP2b `thm:main` [T:593–602].** The corrected dynamics use differentiable jointly PL gates with
+  jointly PL first partials and C¹ losses. On a fixed finite input set, `ntk_training_dynamics` uses
+  an explicit width coupling carrying the initial GP, and `ntk_trajectory_in_distribution` gives
+  the joint finite-horizon law. `training_on_coupling` assumes joint a.s. initial output convergence
+  on the given coupling. These claims await `executed_reverse_tape` in `PENDING_TAPE`.
+  `independent_widths_no_output_limit` and `no_deterministic_ntk` give the counterexamples in tp2b §9a.
+
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training
 input, test inputs at t = 1 only, φ, φ′ Lipschitz. TP4 Cor 6.2 / Thm D.1, Thm 6.3: instances of the general theorems,
