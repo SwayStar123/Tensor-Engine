@@ -107,10 +107,10 @@ private theorem output_differentiable {n : ℕ} (hN : N.Regular) (y : Input s d)
           let F := fun w => IV.inpV N.body.σ (fixed N.body.input c) (fixed N.body.ψ c) (q w).1 (G w)
           have hF (j : Fin n) : Differentiable ℝ fun w => F w j := by
             simp only [F, IV.inpV, fixed]
-            exact (regular_gate_comp (hN.inputGate k (Nat.lt_of_succ_le hk))
-              (differentiable_append (fun _ => differentiable_const _)
+            exact Differentiable.const_mul (regular_gate_comp (hN.inputGate k (Nat.lt_of_succ_le hk))
+              (differentiable_append (f := fun _ => c) (fun _ => differentiable_const _)
                 (fun a => hmoment hk' G (ih hk') a))
-              (differentiable_append (hseed j) (ih hk' j))).const_mul _
+              (differentiable_append (hseed j) (ih hk' j))) _
           have hmat (w : I n → ℝ) : blk (zeroExtend (q w).2) (N.body.matIndex k) =
               fun i j => w (.inr (.inl (m, i, j))) := by
             funext i j
@@ -144,7 +144,7 @@ private theorem sgd_segment_output {n : ℕ} (hN : N.Regular) (w : I n → ℝ) 
   let f' := fun r => -χ * mixedNTK N (sgdSegment N w y χ r) w a y
   have hpath (r : ℝ) : HasDerivAt (sgdSegment N w y χ) δ r := by
     refine hasDerivAt_pi.2 fun j => ?_
-    have h := (hasDerivAt_const r (w j)).sub
+    have h := (hasDerivAt_const r (w j)).fun_sub
       (((hasDerivAt_id' r).mul_const χ).mul_const (direction N w y j))
     simpa only [sgdSegment, δ, one_mul, zero_sub, neg_mul] using h
   have hsum : ∑ j, δ j • (Pi.single j (1 : ℝ) : I n → ℝ) = δ := by
@@ -176,7 +176,10 @@ private theorem sgd_segment_output {n : ℕ} (hN : N.Regular) (w : I n → ℝ) 
   have hf : Continuous f := continuous_iff_continuousAt.2 fun r => (hd r).continuousAt
   obtain ⟨r, hr, he⟩ := exists_hasDerivAt_eq_slope f f' (by norm_num : (0 : ℝ) < 1)
     hf.continuousOn (fun r _ => hd r)
-  exact ⟨r, hr, by simpa only [f, f', sgdSegment, sub_zero, div_one, zero_mul] using he.symm⟩
+  have h0 : sgdSegment N w y χ 0 = w := by
+    funext j
+    simp [sgdSegment]
+  exact ⟨r, hr, by simpa only [f, f', h0, sub_zero, div_one] using he.symm⟩
 
 /-- Squared displacement is controlled by the two legs through an intermediate point. -/
 private theorem sqDist_triangle_bound {ι : Type*} [Fintype ι] (f g h : ι → ℝ) :
@@ -213,6 +216,10 @@ theorem sgd_path_limit (hN : N.Regular) (u : ∀ n, I n → ℝ)
   have hB : 0 < B := by
     dsimp [B, C]
     positivity
+  have hCB : C ≤ B := by
+    dsimp [B, C]
+    have : 0 ≤ ∑ a : Fin b, |Θ a a| := Finset.sum_nonneg fun _ _ => abs_nonneg _
+    linarith
   have hdiag : ∀ᶠ n in atTop, ∀ a, sqDist (direction N (u n) (x a)) 0 ≤ C := by
     apply Filter.eventually_all.2
     intro a
@@ -315,7 +322,7 @@ theorem sgd_path_limit (hN : N.Regular) (u : ∀ n, I n → ℝ)
         have hw : sqDist (w n) (u n) ≤ S := hn.trans (le_max_left _ _)
         simpa only [sqDist, Pi.zero_apply, sub_zero] using (hclose _ hw (sample t)).le
       have hleft := abs_pair_le (fun j => f j - f₀ j) g hB hδ.le hf (hbn _ hn (sample t))
-      have hright := abs_pair_le (fun j => g j - g₀ j) f₀ hB hδ.le hg (hd a)
+      have hright := abs_pair_le (fun j => g j - g₀ j) f₀ hB hδ.le hg ((hd a).trans hCB)
       have hsplit : kernel n - init n =
           (∑ j, (f j - f₀ j) * g j) + (∑ j, (g j - g₀ j) * f₀ j) := by
         change (∑ j, f j * g j) - (∑ j, f₀ j * g₀ j) = _
@@ -326,7 +333,9 @@ theorem sgd_path_limit (hN : N.Regular) (u : ∀ n, I n → ℝ)
       dsimp [δ] at hleft hright
       linarith only [hleft, hright, hε]
     have hkernel : Tendsto kernel atTop (𝓝 (Θ a (sample t))) := by
-      simpa only [sub_add_cancel, zero_add] using herr.add (hΘ a (sample t))
+      have h := herr.add (hΘ a (sample t))
+      rw [zero_add] at h
+      exact h.congr fun n => sub_add_cancel _ _
     change Tendsto _ atTop (𝓝 (kernelIterate Θ sample slope G₀ t a - Θ a (sample t) * χ₀))
     refine ((hwout a).sub (hkernel.mul hχ)).congr' (Eventually.of_forall fun n => ?_)
     change output N (w n) (x a) - kernel n * χ n =

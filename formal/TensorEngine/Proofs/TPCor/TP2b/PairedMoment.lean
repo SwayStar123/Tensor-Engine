@@ -1007,6 +1007,14 @@ private def tapeRowMap {S T k l : ℕ} (seed : Fin S → Fin T) (off : ℕ) (h :
     have := j.isLt
     omega⟩
 
+/-- Relabeling a shifted kernel index along an equality of instruction indices is harmless. -/
+private theorem tapeProject_index_cast {S T : ℕ} (seed : Fin S → Fin T) (off : ℕ) {j k : ℕ}
+    (hj : j = k) (h1 : j + off ≤ k + off) (f : (n : ℕ) → Kernel 0 S n) :
+    tapeProject (tapeMomentMap off h1) (tapeRowMap seed off h1) (f j) =
+      tapeProject (tapeMomentMap off le_rfl) (tapeRowMap seed off le_rfl) (f k) := by
+  subst hj
+  rfl
+
 /-- Later instructions leave prior matrix outputs unchanged. -/
 private theorem tape_rows_prefix {X S n a b : ℕ} (P : Program X S 0) (p : Draw X S n)
     (h : a ≤ b) (i : Fin n) (j : Fin a) :
@@ -1098,11 +1106,14 @@ private theorem tape_copy {X Y S T n : ℕ} (P : Program X S 0) (Q : Program Y T
       · rw [tape_moment_avg Q q (le_rfl : k + off ≤ k + off), tape_moment_avg P p (le_rfl : k ≤ k)]
         apply congrArg (fun a : ℝ => a / n)
         refine Finset.sum_congr rfl fun i _ => ?_
-        rw [hψ k hk, tapeProject, hm, hr i]
+        rw [hψ k hk, tapeProject, hm]
+        exact congrArg (P.ψ k (Fin.append 0 fun t : Fin k => P.momentAt k 0 p t)) (hr i)
       · intro hk' i
         cases hp : P.mat k with
         | none =>
-          have hq : Q.mat (k + off) = none := by rw [hmat k hk', hp]
+          have hq : Q.mat (k + off) = none := by
+            rw [hmat k hk', hp]
+            rfl
           rw [Q.rows_none hq, P.rows_none hp]
         | some m =>
           have hx : IV.inpV Q.σ (fixed Q.input 0) (fixed Q.ψ 0) q.1 (Q.rows (k + off) 0 q) =
@@ -1110,7 +1121,9 @@ private theorem tape_copy {X Y S T n : ℕ} (P : Program X S 0) (Q : Program Y T
             funext l
             change Q.σ (k + off) * Q.input (k + off) _ _ = P.σ k * P.input k _ _
             rw [hσ k hk', hφ k hk', tapeProject, hm, hr l]
-          have hq : Q.mat (k + off) = some (owner m) := by rw [hmat k hk', hp]
+          have hq : Q.mat (k + off) = some (owner m) := by
+            rw [hmat k hk', hp]
+            rfl
           have hb : blk (zeroExtend q.2) (Q.matIndex (k + off)) = blk (zeroExtend p.2) (P.matIndex k) := by
             funext a b
             simpa only [blk, Program.matIndex, hq, hp, zeroExtend, Fin.snoc_castSucc] using hw m a b
@@ -1337,16 +1350,23 @@ theorem pair_gradient_tapes (A B : GradientTape d e v M) :
   have haφ (k : ℕ) (hk : k < A.horizon) :
       Q.input k = tapeProject (tapeMomentMap 0 le_rfl) (tapeRowMap sa 0 le_rfl) (A.prog.input k) := by
     have ho : k < off := Nat.lt_succ_of_lt hk
-    cases hm : A.prog.mat k <;>
-      simp only [Q, Program.input, if_pos ho, if_pos hk, dif_pos ho, hm,
-        Option.map_none, Option.map_some, tapeProject]
+    cases hm : A.prog.mat k
+    · simp only [Q, Program.input, if_pos ho, if_pos hk, dif_pos ho, hm,
+        Option.map_none, tapeProject]
+      rfl
+    · simp only [Q, Program.input, if_pos ho, if_pos hk, dif_pos ho, hm,
+        Option.map_some, tapeProject]
   have hbφ (k : ℕ) (hk : k < B.horizon) :
       Q.input (k + off) = tapeProject (tapeMomentMap off le_rfl) (tapeRowMap sb off le_rfl) (B.prog.input k) := by
     have ho : ¬k + off < off := by omega
     have hsub : k + off - off = k := by omega
-    cases hm : B.prog.mat k <;>
-      simp only [Q, Program.input, if_neg ho, hsub, if_pos hk, dif_neg ho, hm,
-        Option.map_none, Option.map_some, tapeProject]
+    cases hm : B.prog.mat k
+    · simp only [Q, Program.input, if_neg ho, hsub, if_pos hk, dif_neg ho, hm,
+        Option.map_none, tapeProject]
+      rfl
+    · simp only [Q, Program.input, if_neg ho, hsub, if_pos hk, dif_neg ho, hm,
+        Option.map_some, tapeProject]
+      exact tapeProject_index_cast sb off hsub _ B.prog.φ
   have inputs (k : ℕ) (_ : k < H) : Joint (Q.input k) := by
     by_cases ho : k < off
     · by_cases hk : k < A.horizon
@@ -1421,22 +1441,31 @@ theorem pair_gradient_tapes (A B : GradientTape d e v M) :
   have hma (m : Fin M) (i j : Fin n) : q.2 (ma m,i,j) = (draw A u).2 (m,i,j) := by
     simp [q, E, PairedMoment.draw, ma, draw]
   have hmb (m : Fin M) (i j : Fin n) : q.2 (mb m,i,j) = (draw B w).2 (m,i,j) := by
-    simp [q, E, PairedMoment.draw, mb, draw]
+    simp only [q, E, PairedMoment.draw, mb, draw, Fin.addCases_right]
   have hA := tape_copy A.prog Q (draw A u) q sa ma 0 A.horizon hsa hma
-    (fun k hk => by simp only [Q, if_pos (Nat.lt_succ_of_lt hk : k < off), if_pos hk])
-    (fun k hk => by simp only [Q, if_pos (Nat.lt_succ_of_lt hk : k < off)])
-    (fun k hk => by simp only [Q, if_pos (Nat.lt_succ_of_lt hk : k < off)])
-    haφ (fun k hk => by simp only [Q, dif_pos (Nat.lt_succ_of_le hk : k < off)])
+    (fun k hk => by
+      simp only [Q, if_pos (show k + 0 < off by omega), if_pos (show k + 0 < A.horizon by omega)]
+      rfl)
+    (fun k hk => by
+      simp only [Q, if_pos (show k + 0 < off by omega)]
+      rfl)
+    (fun k hk => by
+      simp only [Q, if_pos (show k + 0 < off by omega)]
+      rfl)
+    haφ (fun k hk => by
+      simp only [Q, dif_pos (show k + 0 < off by omega)]
+      rfl)
   have hB := tape_copy B.prog Q (draw B w) q sb mb off B.horizon hsb hmb
     (fun k hk => by simp only [Q, if_neg (by omega : ¬k + off < off),
       show k + off - off = k by omega, if_pos hk])
     (fun k _ => by simp only [Q, if_neg (by omega : ¬k + off < off), show k + off - off = k by omega])
     (fun k _ => by simp only [Q, if_neg (by omega : ¬k + off < off), show k + off - off = k by omega])
-    hbφ (fun k hk => by simp only [Q, dif_neg (by omega : ¬k + off < off),
-      dif_pos (show k + off < base from by
-        dsimp [base]
-        omega),
-      show k + off - off = k by omega])
+    hbφ (fun k hk => by
+      simp only [Q, dif_neg (by omega : ¬k + off < off),
+        dif_pos (show k + off < base from by
+          dsimp [base]
+          omega)]
+      exact tapeProject_index_cast sb off (by omega) _ B.prog.ψ)
   have hp (j : Key) : Q.momentAt H 0 q (slot j) =
       tapeAvg (A.signal (sources j).1 u) (B.signal (sources j).2 w) := by
     have hb : base ≤ slot j := by

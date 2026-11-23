@@ -56,8 +56,8 @@ private def featureTape (hN : N.Regular) (y : Input s d) : GradientTape d e v M 
   column := fun
     | .inr (.inr _) => N.last
     | _ => fun _ _ => 0
-  leftPL := Fin.elim0
-  rightPL := Fin.elim0
+  leftPL := fun j => j.elim0
+  rightPL := fun j => j.elim0
   columnPL := by
     intro p
     rcases p with p | (p | p)
@@ -81,7 +81,7 @@ private theorem featureTape_entry (hN : N.Regular) (y : Input s d) {n : ℕ}
       simp only [Fintype.sum_sum_type, Fintype.sum_prod_type, featureLoading, Fin.addCases_left,
         rowParameter, zero_mul, Finset.sum_const_zero, add_zero, bodyDraw, Fin.append_left]
       rw [Finset.sum_eq_single (N.embed a)]
-      · simp only [if_pos rfl, Training.hid, Ops.linear_apply]
+      · simp only [eq_self, ↓reduceIte, Training.hid, Ops.linear_apply]
         rw [Finset.sum_mul]
         exact Finset.sum_congr rfl fun _ _ => by ring
       · intro l _ hl
@@ -103,7 +103,8 @@ private theorem featureTape_entry (hN : N.Regular) (y : Input s d) {n : ℕ}
     simp [GradientTape.entry, GradientTape.signal, featureTape]
   · rcases j with j | j
     · rcases j with ⟨m, i, l⟩
-      simp [GradientTape.entry, featureTape]
+      simp only [GradientTape.entry, featureTape, div_eq_zero_iff]
+      exact Or.inl (Finset.sum_eq_zero fun t _ => t.elim0)
     · rcases j with j | i
       · rcases j with ⟨a, i⟩
         simp [GradientTape.entry, GradientTape.signal, featureTape]
@@ -202,13 +203,13 @@ private theorem feature_continuous (hN : N.Regular) (y : Input s d) {n : ℕ} (i
   have hV (j : Fin n) : Continuous (fun w : I n → ℝ => (q w).1 j) := by
     refine continuous_pi fun a => Fin.addCases (fun l => ?_) (fun l => ?_) a
     · simp only [q, bodyDraw, Fin.append_left, Training.hid, Ops.linear_apply]
-      exact (continuous_finsetSum _ fun k _ => (continuous_apply (.inl (N.embed l, j, k))).mul_const _).mul_const _
+      exact (continuous_finsetSum _ fun k _ => (continuous_apply ((.inl (N.embed l, j, k) : I n))).mul_const _).mul_const _
     · simpa only [q, bodyDraw, Fin.append_right] using
-        (continuous_apply (.inr (.inr (.inl (l, j)))) :
+        (continuous_apply ((.inr (.inr (.inl (l, j))) : I n)) :
           Continuous (fun w : I n → ℝ => w (.inr (.inr (.inl (l, j))))))
   have hW (u : Idx (M + 1) n) : Continuous (fun w : I n → ℝ => zeroExtend (q w).2 u) := by
     have hw : Continuous (fun w : I n → ℝ => fun m : Fin M => (q w).2 (m, u.2)) :=
-      continuous_pi fun m => continuous_apply (.inr (.inl (m, u.2)))
+      continuous_pi fun m => continuous_apply ((.inr (.inl (m, u.2)) : I n))
     exact (continuous_apply u.1).comp (Continuous.finSnoc (A := fun _ => ℝ) hw continuous_const)
   have moments (k : ℕ) (hk : k ≤ K)
       (hG : ∀ j : Fin n, Continuous (fun w : I n → ℝ => N.body.rows k c (q w) j)) :
@@ -228,7 +229,7 @@ private theorem feature_continuous (hN : N.Regular) (y : Input s d) {n : ℕ} (i
       have hg : Continuous (fun w : I n → ℝ => fun a : Fin l => N.body.rows k c (q w) j (Fin.castLE hl a)) :=
         continuous_pi fun a => (continuous_apply (Fin.castLE hl a)).comp (hG j)
       exact (gate_continuous (hN.momentGate l (hl.trans hk))).comp₂
-        ((Fin.continuous_append 0 l).comp₂ continuous_const hm)
+        ((Fin.continuous_append 0 l).comp₂ (continuous_const (y := c)) hm)
         ((Fin.continuous_append (s + v) l).comp₂ (hV j) hg)
   have rows : ∀ k ≤ K, ∀ j : Fin n, Continuous (fun w : I n → ℝ => N.body.rows k c (q w) j) := by
     intro k
@@ -243,7 +244,7 @@ private theorem feature_continuous (hN : N.Regular) (y : Input s d) {n : ℕ} (i
       have hx (j : Fin n) : Continuous (fun w : I n → ℝ =>
           IV.inpV N.body.σ (fixed N.body.input c) (fixed N.body.ψ c) (q w).1 (N.body.rows k c (q w)) j) :=
         continuous_const.mul ((gate_continuous (hN.inputGate k hk')).comp₂
-          ((Fin.continuous_append 0 k).comp₂ continuous_const hm)
+          ((Fin.continuous_append 0 k).comp₂ (continuous_const (y := c)) hm)
           ((Fin.continuous_append (s + v) k).comp₂ (hV j) (hG j)))
       simp only [Program.rows, IV.gvarsV]
       refine Continuous.finSnoc (A := fun _ => ℝ) (hG i) ?_
@@ -256,7 +257,7 @@ private theorem feature_continuous (hN : N.Regular) (y : Input s d) {n : ℕ} (i
   have hm : Continuous (fun w : I n → ℝ => fun a : Fin (K + 1) => N.body.momentAt K c (q w) a) :=
     continuous_pi fun a => moments K le_rfl hG a (Nat.lt_succ_iff.mp a.isLt)
   exact (gate_continuous hN.outputGate).comp₂
-    ((Fin.continuous_append 0 (K + 1)).comp₂ continuous_const hm)
+    ((Fin.continuous_append 0 (K + 1)).comp₂ (continuous_const (y := c)) hm)
     ((Fin.continuous_append (s + v) K).comp₂ (hV i) (hG i))
 
 open scoped Matrix.Norms.L2Operator in
@@ -327,7 +328,9 @@ private theorem readout_projection {n : ℕ} (A : Matrix (Fin b) (Fin n) ℝ) :
     rw [← Matrix.conjTranspose_eq_transpose_of_trivial]
     exact (IsSelfAdjoint.cfc (f := (·⁻¹ : ℝ → ℝ)) (a := R)).star_eq
   have hR2 : R * R = A * Aᵀ := by
-    simpa only [hRt] using CLT.sqrt_mul_transpose (Blocks.posSemidef_mul_transpose A)
+    have h := CLT.sqrt_mul_transpose (Blocks.posSemidef_mul_transpose A)
+    change R * Rᵀ = A * Aᵀ at h
+    rwa [hRt] at h
   have hRU : R * U = U * R := (hR.commute_cfc (Commute.refl R) (·⁻¹ : ℝ → ℝ)).eq.symm
   have hRUR : R * U * R = R := VardimReal.mul_cfc_inv_mul R hR
   have hURU : U * R * U = U := calc
@@ -346,8 +349,9 @@ private theorem readout_projection {n : ℕ} (A : Matrix (Fin b) (Fin n) ℝ) :
     _ = ((1 - R * U) * R) * R := by rw [← hR2, Matrix.mul_assoc]
     _ = 0 := by rw [sub_mul, one_mul, hRUR, sub_self, zero_mul]
   have hDD : D * Dᵀ = 0 := calc
-    D * Dᵀ = (D * Aᵀ) * (1 - R * U)ᵀ := by rw [show Dᵀ = Aᵀ * (1 - R * U)ᵀ from
-      Matrix.transpose_mul _ _, Matrix.mul_assoc]
+    D * Dᵀ = (D * Aᵀ) * (1 - R * U)ᵀ := by
+      rw [show Dᵀ = Aᵀ * (1 - R * U)ᵀ from Matrix.transpose_mul _ _]
+      exact (Matrix.mul_assoc _ _ _).symm
     _ = 0 := by rw [hDA, zero_mul]
   have hD : D = 0 := Matrix.trace_mul_conjTranspose_self_eq_zero_iff.mp (by
     simp only [Matrix.conjTranspose_eq_transpose_of_trivial, hDD, Matrix.trace_zero])
@@ -375,6 +379,24 @@ private theorem readout_projection {n : ℕ} (A : Matrix (Fin b) (Fin n) ℝ) :
   · calc
       P * P = B * ((Bᵀ * B) * Bᵀ) := by simp only [P, Matrix.mul_assoc]
       _ = P := by rw [hBtB, hQB]
+
+/-- Entrywise measurability of a matrix product. -/
+private theorem measurable_matrix_mul {α : Type*} [MeasurableSpace α] {p q r : ℕ}
+    {f : α → Matrix (Fin p) (Fin q) ℝ} {g : α → Matrix (Fin q) (Fin r) ℝ}
+    (hf : Measurable f) (hg : Measurable g) : Measurable fun a => f a * g a :=
+  measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => by
+    simp only [Matrix.mul_apply]
+    exact Finset.measurable_sum _ fun k _ =>
+      ((measurable_pi_apply k).comp ((measurable_pi_apply i).comp hf)).mul
+        ((measurable_pi_apply j).comp ((measurable_pi_apply k).comp hg))
+
+/-- Entrywise measurability of the complement of a matrix. -/
+private theorem measurable_one_sub {α : Type*} [MeasurableSpace α] {p : ℕ}
+    {f : α → Matrix (Fin p) (Fin p) ℝ} (hf : Measurable f) :
+    Measurable fun a => (1 : Matrix (Fin p) (Fin p) ℝ) - f a :=
+  measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j =>
+    (measurable_const (a := (1 : Matrix (Fin p) (Fin p) ℝ) i j)).sub
+      ((measurable_pi_apply j).comp ((measurable_pi_apply i).comp hf))
 
 /-- Lift a shared batch innovation to full raw Gaussian weights, even at a singular feature Gram. -/
 theorem coupled_initial_readout (hN : N.Regular) (n : ℕ) :
@@ -433,18 +455,18 @@ theorem coupled_initial_readout (hN : N.Regular) (n : ℕ) :
     exact hs.comp ((continuous_id.matrix_mul htr).measurable.comp hAm)
   have hU : Measurable U := measurable_readout_inverse hR (fun u =>
     Matrix.nonneg_iff_posSemidef.mp (CFC.sqrt_nonneg (A u * (A u)ᵀ)))
-  have hB : Measurable B :=
-    (continuous_fst.matrix_mul continuous_snd).measurable.comp ((htr.measurable.comp hAm).prodMk hU)
+  have hB : Measurable B := measurable_matrix_mul (htr.measurable.comp hAm) hU
   have hP : Measurable P := (continuous_id.matrix_mul htr).measurable.comp hB
   -- Project the independent reader in the complementary space [T:1170-1174, §9a#6].
   let F := fun (u : J → ℝ) (p : (Fin n → ℝ) × (Fin b → ℝ)) => (1 - P u) *ᵥ p.1 + B u *ᵥ p.2
   have hF : Measurable (fun p : (J → ℝ) × ((Fin n → ℝ) × (Fin b → ℝ)) => F p.1 p.2) :=
     ((continuous_fst.matrix_mulVec continuous_snd).measurable.comp
-      ((measurable_const.sub (hP.comp measurable_fst)).prodMk (measurable_fst.comp measurable_snd))).add
+      (((measurable_one_sub hP).comp measurable_fst).prodMk (measurable_fst.comp measurable_snd))).add
     ((continuous_fst.matrix_mulVec continuous_snd).measurable.comp
       ((hB.comp measurable_fst).prodMk (measurable_snd.comp measurable_snd)))
   have hparts (u : J → ℝ) :
       A u * B u = R u ∧ A u * (1 - P u) = 0 ∧ (P u)ᵀ = P u ∧ P u * P u = P u := readout_projection (A u)
+  have hFu (u : J → ℝ) : Measurable (F u) := Measurable.of_uncurry_left (f := F) (x := u) hF
   have hfiber (u : J → ℝ) : ((stdPi n).prod (stdPi b)).map (F u) = stdPi n := by
     obtain ⟨_, _, hsym, hidem⟩ := hparts u
     let H := Matrix.fromCols (1 - P u) (B u)
@@ -452,20 +474,23 @@ theorem coupled_initial_readout (hN : N.Regular) (n : ℕ) :
       H * Hᵀ = (1 - P u) * (1 - P u) + P u := by
         simp only [H, Matrix.transpose_fromCols, Matrix.fromCols_mul_fromRows,
           Matrix.transpose_sub, Matrix.transpose_one, hsym]
+        rfl
       _ = 1 := by rw [sub_mul, one_mul, mul_sub, mul_one, hidem, sub_self, sub_zero, sub_add_cancel]
     have hs : MeasurePreserving (MeasurableEquiv.sumPiEquivProdPi (fun _ : Fin n ⊕ Fin b => ℝ))
         (stdG (Fin n ⊕ Fin b)) ((stdPi n).prod (stdPi b)) :=
       measurePreserving_sumPiEquivProdPi (fun _ : Fin n ⊕ Fin b => gaussianReal 0 1)
     calc
       ((stdPi n).prod (stdPi b)).map (F u) = (stdG (Fin n ⊕ Fin b)).map (fun z => H *ᵥ z) := by
-        rw [← hs.map_eq, Measure.map_map (hF.comp measurable_prodMk_left) hs.measurable]
+        rw [← hs.map_eq, Measure.map_map (hFu u) hs.measurable]
         congr 1
         funext z
         exact (Matrix.fromCols_mulVec (1 - P u) (B u) z).symm
       _ = stdPi n := by
-        simpa only [Matrix.one_mulVec, Measure.map_id'] using
-          Blocks.map_rows_eq H (1 : Matrix (Fin n) (Fin n) ℝ) (by
-            simpa only [Matrix.transpose_one, Matrix.mul_one] using hcov)
+        have h : (stdG (Fin n ⊕ Fin b)).map (fun z => H *ᵥ z) = stdG (Fin n) := by
+          simpa only [Matrix.one_mulVec, Measure.map_id'] using
+            Blocks.map_rows_eq H (1 : Matrix (Fin n) (Fin n) ℝ) (by
+              simpa only [Matrix.transpose_one, Matrix.mul_one] using hcov)
+        exact h
   let T := fun p : (J → ℝ) × ((Fin n → ℝ) × (Fin b → ℝ)) => (p.1, F p.1 p.2)
   have hT : MeasurePreserving T ((stdG J).prod ((stdPi n).prod (stdPi b))) ((stdG J).prod (stdPi n)) := by
     refine ⟨measurable_fst.prodMk hF, ?_⟩
@@ -475,7 +500,7 @@ theorem coupled_initial_readout (hN : N.Regular) (n : ℕ) :
         let g := fun r : Fin n → ℝ => (u, r)
         have hg : Measurable g := measurable_const.prodMk measurable_id
         change ((stdPi n).prod (stdPi b)).map (g ∘ F u) = (stdPi n).map g
-        rw [← Measure.map_map hg (hF.comp measurable_prodMk_left), hfiber u]
+        rw [← Measure.map_map hg (hFu u), hfiber u]
       _ = _ := by rw [Measure.map_id]
   let lift := fun p : (I n → ℝ) × (Fin b → ℝ) =>
     split.symm ((split p.1).1, F (split p.1).1 ((split p.1).2, p.2))
