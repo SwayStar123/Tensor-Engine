@@ -1,3 +1,6 @@
+import Batteries.Tactic.OpenPrivate
+import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
+import Mathlib.Tactic.LinearCombination
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.AdamSdeLimit.Rates
 import TensorEngine.Proofs.TP4bLimits.NT.Limit
@@ -1063,6 +1066,578 @@ private abbrev CompiledTest (S : Schedule B) (t : ℕ) (X : ℝ → Observable H
     (∀ u ≤ t, ∀ y, S.error u (b + y) = S.error u (E.externalBaseline p z + y)) →
     A.P.avg (fun row => row A.coord) (A.inputs η n b) z = X η n z
 
+open private MuSample RowField RowExpr RowExpr.congr RowExpr.sum RowExpr.mul RowExpr.input
+  RowExpr.scalar RowExpr.mat RowExpr.map RowExpr.activation matrixEdge compile_row_exprs
+  MuEdge MuEdge.layer MuEdge.atRow
+  from TensorEngine.Proofs.TP4bLimits.Clip.Maximal
+
+private structure TrainingDraw (H d B : ℕ) where
+  n : ℕ
+  pos : 0 < n
+  z : Draw H d n
+  η : ℝ
+  b : Rows B
+
+private abbrev TrainingField (H d B : ℕ) :=
+  (w : TrainingDraw H d B) → Fin w.n → Fin w.n → ℝ
+
+private def TrainingDraw.sample (w : TrainingDraw H d B) (s : Finset (TrainingScalar B)) :
+    MuSample H d (Fintype.card s) :=
+  ⟨w.n, w.pos, fun j => ((Fintype.equivFin s).symm j).val.value w.η w.n w.b, w.z⟩
+
+/-- Each row expression uses finitely many scalar inputs, even when the exponents are real. -/
+private def Register (ok : TrainingDraw H d B → Prop) (v : TrainingField H d B) : Prop :=
+  ∃ s : Finset (TrainingScalar B), ∀ u : Finset (TrainingScalar B), s ⊆ u →
+    ∃ f : RowField H d (Fintype.card u), RowExpr f ∧
+      ∀ w, ok w → ∀ i j, f (w.sample u) i j = v w i j
+
+namespace Register
+
+variable {ok : TrainingDraw H d B → Prop}
+
+/-- Finitely many expressions can be lowered using one common scalar layout. -/
+private theorem family {ι : Type} [Fintype ι] {v : ι → TrainingField H d B}
+    (hv : ∀ a, Register ok (v a)) :
+    ∃ s : Finset (TrainingScalar B), ∀ u : Finset (TrainingScalar B), s ⊆ u →
+      ∃ f : ι → RowField H d (Fintype.card u), (∀ a, RowExpr (f a)) ∧
+        ∀ w, ok w → ∀ i j a, f a (w.sample u) i j = v a w i j := by
+  classical
+  choose s hs using hv
+  refine ⟨Finset.univ.biUnion s, fun u hu => ?_⟩
+  have hsub (a : ι) : s a ⊆ u := fun x hx =>
+    hu (Finset.mem_biUnion.mpr ⟨a, Finset.mem_univ _, hx⟩)
+  choose f hf he using fun a => hs a u (hsub a)
+  exact ⟨f, hf, fun w hw i j a => he a w hw i j⟩
+
+/-- A scalar slot has the prescribed value whenever its layout contains the slot. -/
+private theorem scalar (c : TrainingScalar B) :
+    Register ok (fun w _ _ => c.value w.η w.n w.b) := by
+  classical
+  refine ⟨{c}, fun u hu => ?_⟩
+  let j := Fintype.equivFin u ⟨c, hu (Finset.mem_singleton_self c)⟩
+  exact ⟨_, .scalar (Blocks.PLx.coord j), fun w _ _ _ => by simp [TrainingDraw.sample, j]⟩
+
+private theorem const (c : ℝ) : Register ok (fun _ _ _ => c) :=
+  ⟨∅, fun _ _ => ⟨_, .scalar (Blocks.PLx.const c), fun _ _ _ _ => rfl⟩⟩
+
+private theorem input (j : Fin (d+1)) : Register ok (fun w i _ => w.z.1 i j) :=
+  ⟨∅, fun _ _ => ⟨_, .input j, fun _ _ _ _ => rfl⟩⟩
+
+private theorem congr {f g : TrainingField H d B} (hf : Register ok f)
+    (he : ∀ w, ok w → ∀ i j, f w i j = g w i j) : Register ok g := by
+  obtain ⟨s, hs⟩ := hf
+  refine ⟨s, fun u hu => ?_⟩
+  obtain ⟨v, hv, h⟩ := hs u hu
+  exact ⟨v, hv, fun w hw i j => (h w hw i j).trans (he w hw i j)⟩
+
+private theorem map {r : ℕ} (F : Rows r → ℝ) (hF : Blocks.PLx F)
+    {v : Fin r → TrainingField H d B} (hv : ∀ a, Register ok (v a)) :
+    Register ok (fun w i j => F (fun a => v a w i j)) := by
+  obtain ⟨s, hs⟩ := family hv
+  refine ⟨s, fun u hu => ?_⟩
+  obtain ⟨f, hf, he⟩ := hs u hu
+  exact ⟨_, .map hF hf, fun w hw i j => congrArg F (funext (he w hw i j))⟩
+
+private theorem unary {f : ℝ → ℝ} (hf : Blocks.PLx (fun x : Rows 1 => f (x 0)))
+    {v : TrainingField H d B} (hv : Register ok v) :
+    Register ok (fun w i j => f (v w i j)) :=
+  map _ hf (v := fun _ => v) (fun _ => hv)
+
+private theorem binary {f : Rows 2 → ℝ} (hf : Blocks.PLx f) {x y : TrainingField H d B}
+    (hx : Register ok x) (hy : Register ok y) : Register ok (fun w i j => f ![x w i j, y w i j]) := by
+  let v : Fin 2 → TrainingField H d B := ![x,y]
+  have hv (a : Fin 2) : Register ok (v a) := by fin_cases a <;> first | exact hx | exact hy
+  apply (map f hf hv).congr
+  intro w _ i j
+  apply congrArg f
+  funext a
+  fin_cases a <;> rfl
+
+private theorem mul {x y : TrainingField H d B} (hx : Register ok x) (hy : Register ok y) :
+    Register ok (fun w i j => x w i j * y w i j) :=
+  binary ((Blocks.PLx.coord (0 : Fin 2)).mul (Blocks.PLx.coord 1)) hx hy
+
+private theorem add {x y : TrainingField H d B} (hx : Register ok x) (hy : Register ok y) :
+    Register ok (fun w i j => x w i j + y w i j) :=
+  binary ((Blocks.PLx.coord (0 : Fin 2)).add (Blocks.PLx.coord 1)) hx hy
+
+private theorem sub {x y : TrainingField H d B} (hx : Register ok x) (hy : Register ok y) :
+    Register ok (fun w i j => x w i j - y w i j) :=
+  binary ((Blocks.PLx.coord (0 : Fin 2)).sub (Blocks.PLx.coord 1)) hx hy
+
+private theorem sum {r : ℕ} {v : Fin r → TrainingField H d B} (hv : ∀ a, Register ok (v a)) :
+    Register ok (fun w i j => ∑ a, v a w i j) :=
+  map _ (Blocks.PLx.sum Finset.univ fun a _ => Blocks.PLx.coord a) hv
+
+private theorem swap {x : TrainingField H d B} (hx : Register ok x) :
+    Register ok (fun w i j => x w j i) := by
+  obtain ⟨s, hs⟩ := hx
+  refine ⟨s, fun u hu => ?_⟩
+  obtain ⟨f, hf, he⟩ := hs u hu
+  exact ⟨_, .swap hf, fun w hw i j => he w hw j i⟩
+
+private theorem column {x : TrainingField H d B} (hx : Register ok x) :
+    Register ok (fun w _ j => x w j j) := by
+  obtain ⟨s, hs⟩ := hx
+  refine ⟨s, fun u hu => ?_⟩
+  obtain ⟨f, hf, he⟩ := hs u hu
+  exact ⟨_, .column hf, fun w hw _ j => he w hw j j⟩
+
+private theorem mean {x : TrainingField H d B} (hx : Register ok x) :
+    Register ok (fun w i _ => (∑ j, x w i j) / w.n) := by
+  obtain ⟨s, hs⟩ := hx
+  refine ⟨s, fun u hu => ?_⟩
+  obtain ⟨f, hf, he⟩ := hs u hu
+  exact ⟨_, .mean hf, fun w hw i _ => congrArg (fun m : ℝ => m / w.n)
+    (Finset.sum_congr rfl fun j _ => he w hw i j)⟩
+
+private theorem mat (k : Fin H) (tr : Bool) {x : TrainingField H d B} (hx : Register ok x) :
+    Register ok (fun w i _ => ∑ j, ((w.n : ℝ) ^ (-(1/2) : ℝ) *
+      (matrixEdge k tr i j : Edge H d w.n).noise w.z) * x w j j) := by
+  obtain ⟨s, hs⟩ := hx
+  refine ⟨s, fun u hu => ?_⟩
+  obtain ⟨f, hf, he⟩ := hs u hu
+  exact ⟨_, .mat k tr hf, fun w hw i _ => Finset.sum_congr rfl fun j _ =>
+    congrArg (fun y => ((w.n : ℝ) ^ (-(1/2) : ℝ) *
+      (matrixEdge k tr i j : Edge H d w.n).noise w.z) * y) (he w hw j j)⟩
+
+private theorem power {q : ℝ} (hq : q ≤ 0) : Register ok (fun w _ _ => (w.n : ℝ) ^ q) := by
+  simpa only [TrainingScalar.value, neg_neg] using
+    (scalar (ok := ok) (.power (-q) (neg_nonneg.mpr hq)))
+
+end Register
+
+/-- The average derivative along the segment also gives the diagonal secant. -/
+private def segmentSlope (φ : ℝ → ℝ) (v : Rows 2) : ℝ :=
+  ∫ t in (0 : ℝ)..1, deriv φ ((1-t) * v 0 + t * v 1)
+
+private theorem continuous_slope : Continuous (deriv E.φ) := by
+  obtain ⟨_, _, h⟩ := E.activation.derivative
+  exact h.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)
+
+/-- The segment average has a common PL bound over the entire unit interval. -/
+private theorem segmentSlope_pl : Blocks.PLx (segmentSlope E.φ) := by
+  obtain ⟨C,m,h⟩ := E.activation.derivative
+  let A (t : ℝ) (v : Rows 2) := (1-t) * v 0 + t * v 1
+  have hA (t : ℝ) (ht : t ∈ Set.Icc (0 : ℝ) 1) (v : Rows 2) : |A t v| ≤ ‖v‖ := by
+    calc
+      _ ≤ |(1-t) * v 0| + |t * v 1| := abs_add_le _ _
+      _ ≤ (1-t) * ‖v‖ + t * ‖v‖ := by
+        rw [abs_mul, abs_mul, abs_of_nonneg (sub_nonneg.mpr ht.2), abs_of_nonneg ht.1]
+        exact add_le_add (mul_le_mul_of_nonneg_left (norm_le_pi_norm v 0) (sub_nonneg.mpr ht.2))
+          (mul_le_mul_of_nonneg_left (norm_le_pi_norm v 1) ht.1)
+      _ = _ := by ring
+  have hcont (v : Rows 2) : Continuous (fun t => deriv E.φ (A t v)) :=
+    E.continuous_slope.comp (by
+      dsimp [A]
+      fun_prop)
+  refine ⟨|C|, m, fun v w => ?_⟩
+  change |(∫ t in (0 : ℝ)..1, deriv E.φ (A t v)) - (∫ t in (0 : ℝ)..1, deriv E.φ (A t w))| ≤ _
+  rw [← intervalIntegral.integral_sub ((hcont v).intervalIntegrable 0 1)
+    ((hcont w).intervalIntegrable 0 1)]
+  apply le_trans (intervalIntegral.norm_integral_le_of_norm_le_const (C :=
+    |C| * (1 + ‖v‖ + ‖w‖)^m * ‖v-w‖) ?_) (by simp)
+  intro t ht
+  rw [Set.uIoc_of_le zero_le_one] at ht
+  have ht' : t ∈ Set.Icc (0 : ℝ) 1 := ⟨ht.1.le, ht.2⟩
+  have hd : |A t v - A t w| ≤ ‖v-w‖ := by
+    convert hA t ht' (v-w) using 1
+    congr 1
+    simp only [A, Pi.sub_apply]
+    ring
+  have habs : Limits.PLn (fun z : Rows 1 => deriv E.φ (z 0)) |C| m :=
+    (show Limits.PLn _ C m from h).abs
+  have hb := habs (fun _ => A t v) (fun _ => A t w)
+  have hn (x : ℝ) : ‖(fun _ : Fin 1 => x)‖ = |x| := by simp [Pi.norm_def]
+  change |deriv E.φ (A t v) - deriv E.φ (A t w)| ≤
+    |C| * (1 + ‖(fun _ : Fin 1 => A t v)‖ + ‖(fun _ : Fin 1 => A t w)‖)^m *
+    ‖(fun _ : Fin 1 => A t v - A t w)‖ at hb
+  simp only [hn] at hb
+  exact hb.trans (mul_le_mul
+    (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
+      (add_le_add (add_le_add_left (hA t ht' v) 1) (hA t ht' w)) _) (abs_nonneg _))
+    hd (abs_nonneg _) (by positivity))
+
+/-- Multiplying by the segment length gives the activation difference, including at length zero. -/
+private theorem segmentSlope_step (x y : ℝ) :
+    segmentSlope E.φ ![x,y] * (y-x) = E.φ y - E.φ x := by
+  let A (t : ℝ) := (1-t)*x + t*y
+  have hA (t : ℝ) : HasDerivAt A (y-x) t := by
+    convert (((hasDerivAt_const t (1 : ℝ)).sub (hasDerivAt_id t)).mul_const x).add
+      ((hasDerivAt_id t).mul_const y) using 1 <;> simp [A] <;> ring
+  have hd (t : ℝ) := (E.activation.diff (A t)).hasDerivAt.comp t (hA t)
+  have hc : Continuous (fun t => deriv E.φ (A t) * (y-x)) :=
+    (E.continuous_slope.comp (by
+      dsimp [A]
+      fun_prop)).mul continuous_const
+  have he := intervalIntegral.integral_eq_sub_of_hasDerivAt
+    (a := (0 : ℝ)) (b := 1) (fun t _ => hd t) (hc.intervalIntegrable 0 1)
+  simpa [segmentSlope, A, intervalIntegral.integral_mul_const, Function.comp_def] using he
+
+private abbrev DrawWeights (H d B : ℕ) := (w : TrainingDraw H d B) → Weights H d w.n
+
+private def changeField (p : AbcdParam (H+1)) (W : DrawWeights H d B)
+    (u : MuEdge H d) : TrainingField H d B := fun w i j =>
+  (w.n : ℝ) ^ (p.a (MuEdge.layer u) + p.c (MuEdge.layer u)) *
+    (W w (MuEdge.atRow u i j) - initial p w.z (MuEdge.atRow u i j))
+
+private abbrev StoredChanges (p : AbcdParam (H+1)) (ok : TrainingDraw H d B → Prop)
+    (W : DrawWeights H d B) := ∀ u, Register ok (changeField p W u)
+
+private theorem initial_input_eq (hi : p.InitStable) {n : ℕ} (z : Draw H d n) (i : Fin n) (b : Fin d) :
+    initial p z (.input i b) = z.1 i b.castSucc := by
+  have h : p.a 0 + p.b 0 = 0 := by simpa using hi.1 (0 : Fin (H+1))
+  simp [initial, Edge.layer, Edge.noise, h]
+
+private theorem initial_matrix_eq (hi : p.InitStable) {n : ℕ} (z : Draw H d n)
+    (k : Fin H) (tr : Bool) (i j : Fin n) :
+    initial p z (matrixEdge k tr i j) =
+      (n : ℝ)^(-(1/2) : ℝ) * (matrixEdge k tr i j : Edge H d n).noise z := by
+  have h : p.a k.succ.castSucc + p.b k.succ.castSucc = 1/2 := by simpa using hi.1 k.succ
+  cases tr <;> simp [matrixEdge, initial, Edge.layer, h]
+
+/-- The factor of width in a square update is supplied by its copied-row average. -/
+private theorem change_action {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B}
+    (hW : StoredChanges p ok W) (k : Fin H) (tr : Bool) {x : TrainingField H d B}
+    (hx : Register ok x) (q : ℝ) (hq : q ≤ p.radius k.succ.castSucc) :
+    Register ok (fun w i _ => ∑ j, (w.n : ℝ)^q *
+      (W w (matrixEdge k tr i j) - initial p w.z (matrixEdge k tr i j)) * x w j j) := by
+  let l := k.succ.castSucc
+  have hU : Register ok (fun w i j => (w.n : ℝ)^(p.a l + p.c l) *
+      (W w (matrixEdge k tr i j) - initial p w.z (matrixEdge k tr i j))) := by
+    cases tr with
+    | false => exact hW (.middle k)
+    | true => exact (hW (.middle k)).swap
+  apply ((Register.power (sub_nonpos.mpr hq)).mul ((hU.mul hx.column).mean)).congr
+  intro w _ i _
+  have hn : (0 : ℝ) < w.n := Nat.cast_pos.mpr w.pos
+  have hr : p.radius l = p.c l + p.a l - 1 := by simp [AbcdParam.radius, l]
+  have hscale : (w.n : ℝ)^(q-p.radius l) * (w.n : ℝ)^(p.a l+p.c l) =
+      (w.n : ℝ)^q * w.n := by
+    rw [← Real.rpow_add hn, hr, show q - (p.c l + p.a l - 1) + (p.a l + p.c l) = q+1 by ring,
+      Real.rpow_add hn, Real.rpow_one]
+  simp only [Finset.sum_div, Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro j _
+  field_simp [hn.ne']
+  linear_combination (W w (matrixEdge k tr i j) - initial p w.z (matrixEdge k tr i j)) *
+    x w j j * hscale
+
+/-- Input coordinates have fixed fan-in, so their updates carry no row average. -/
+private theorem input_change {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B}
+    (hW : StoredChanges p ok W) (b : Fin d) (q : ℝ) (hq : q ≤ p.radius 0) :
+    Register ok (fun w i _ => (w.n : ℝ)^q * (W w (.input i b) - initial p w.z (.input i b))) := by
+  apply ((Register.power (sub_nonpos.mpr hq)).mul (hW (.input b))).congr
+  intro w _ i _
+  change (w.n : ℝ)^(q-p.radius 0) * ((w.n : ℝ)^(p.a 0 + p.c 0) * _) = _
+  rw [← mul_assoc, ← Real.rpow_add (Nat.cast_pos.mpr w.pos)]
+  have he : q - p.radius 0 + (p.a 0+p.c 0) = q := by
+    simp only [AbcdParam.radius, Fin.val_zero, if_pos rfl, sub_zero]
+    ring
+  rw [he]
+
+/-- Canonical forward weights and normalized weight changes produce both ordinary feature rows. -/
+private theorem forward_registers (hi : p.InitStable) (hb : p.TrainBounds)
+    {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B} (hW : StoredChanges p ok W)
+    (a : Fin B) (k : ℕ) (hk : k ≤ H) :
+    Register ok (fun w i _ => preact E.φ E.data (initial p w.z) k a i) ∧
+    Register ok (fun w i _ => preact E.φ E.data (W w) k a i) := by
+  induction k with
+  | zero =>
+    have h0 (b : Fin d) : Register ok (fun w i _ => initial p w.z (.input i b)) :=
+      (Register.input b.castSucc).congr (fun w _ i _ => (initial_input_eq p hi w.z i b).symm)
+    have h (b : Fin d) : Register ok (fun w i _ => W w (.input i b)) := by
+      apply ((h0 b).add (input_change p hW b 0 (hb.1 0))).congr
+      intro w _ i _
+      simp only [Real.rpow_zero, one_mul]
+      ring
+    simpa only [preact, Ops.linear_apply, mul_one] using
+      And.intro (Register.sum fun b => (h0 b).mul (Register.const (E.data a b)))
+        (Register.sum fun b => (h b).mul (Register.const (E.data a b)))
+  | succ k ih =>
+    let l : Fin H := ⟨k,hk⟩
+    obtain ⟨h0, h⟩ := ih (Nat.le_of_succ_le hk)
+    have base {x : TrainingField H d B} (hx : Register ok x) :
+        Register ok (fun w i _ => ∑ j, initial p w.z (.middle l i j) * x w j j) := by
+      apply (Register.mat l false hx).congr
+      intro w _ i _
+      exact Finset.sum_congr rfl fun j _ =>
+        congrArg (· * x w j j) (initial_matrix_eq p hi w.z l false i j).symm
+    have hx := Register.unary E.activation.pl h
+    constructor
+    · simpa only [preact, dif_pos (show k < H from hk), Ops.linear_apply, mul_one] using
+        base (Register.unary E.activation.pl h0)
+    · apply ((base hx).add (change_action p hW l false hx 0 (hb.1 _))).congr
+      intro w _ i _
+      simp only [preact, dif_pos (show k < H from hk), Ops.linear_apply, mul_one, Real.rpow_zero,
+        one_mul, ← Finset.sum_add_distrib]
+      exact Finset.sum_congr rfl fun j _ => by
+        dsimp [matrixEdge, l]
+        ring
+
+/-- Carry a single target exponent down its prefix before taking the activation secants. -/
+private theorem increment_register (hi : p.InitStable) (hb : p.TrainBounds)
+    {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B} (hW : StoredChanges p ok W)
+    (a : Fin B) (q : ℝ) (k : ℕ) (hk : k ≤ H)
+    (hq : ∀ j : Fin (H+1), j.val ≤ k → q ≤ p.radius j.castSucc) :
+    ∀ post : Bool, Register ok (fun w i _ => (w.n : ℝ)^q *
+      (E.feature post ⟨k, Nat.lt_succ_of_le hk⟩ (W w) i a -
+       E.feature post ⟨k, Nat.lt_succ_of_le hk⟩ (initial p w.z) i a)) := by
+  have lift (m : ℕ) (hm : m ≤ H)
+      (pre : Register ok (fun w i _ => (w.n : ℝ)^q *
+        (preact E.φ E.data (W w) m a i - preact E.φ E.data (initial p w.z) m a i))) :
+      ∀ post : Bool, Register ok (fun w i _ => (w.n : ℝ)^q *
+        (E.feature post ⟨m, Nat.lt_succ_of_le hm⟩ (W w) i a -
+         E.feature post ⟨m, Nat.lt_succ_of_le hm⟩ (initial p w.z) i a)) := by
+    intro post
+    cases post with
+    | false => exact pre
+    | true =>
+      obtain ⟨hx, hy⟩ := E.forward_registers p hi hb hW a m hm
+      apply ((Register.binary E.segmentSlope_pl hx hy).mul pre).congr
+      intro w _ i _
+      change segmentSlope E.φ ![_,_] * ((w.n : ℝ)^q * (_-_)) = _
+      rw [mul_left_comm, E.segmentSlope_step]
+      rfl
+  induction k with
+  | zero =>
+    apply lift 0 hk
+    apply (Register.sum fun b => (input_change p hW b q (hq 0 le_rfl)).mul
+      (Register.const (E.data a b))).congr
+    intro w _ i _
+    simp only [preact, Ops.linear_apply, mul_one, ← Finset.sum_sub_distrib, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  | succ k ih =>
+    apply lift (k+1) hk
+    let l : Fin H := ⟨k,hk⟩
+    have prev := ih (Nat.le_of_succ_le hk) (fun j hj => hq j (Nat.le_succ_of_le hj)) true
+    have hx := Register.unary E.activation.pl
+      (E.forward_registers p hi hb hW a k (Nat.le_of_succ_le hk)).2
+    apply ((Register.mat l false prev).add
+      (change_action p hW l false hx q (hq l.succ le_rfl))).congr
+    intro w _ i _
+    simp only [feature, if_true, preact, dif_pos (show k < H from hk), Ops.linear_apply,
+      mul_one, ← Finset.sum_add_distrib, ← Finset.sum_sub_distrib, Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro j _
+    rw [← initial_matrix_eq p hi w.z l false i j]
+    change _ + (w.n : ℝ)^q * (W w (.middle l i j) - initial p w.z (.middle l i j)) * _ = _
+    ring
+
+/-- Backpropagation uses the same matrix draw, with the copied indices transposed in its update. -/
+private theorem upstream_register (hi : p.InitStable) (hb : p.TrainBounds)
+    {ok : TrainingDraw H d B → Prop} {W : DrawWeights H d B} (hW : StoredChanges p ok W)
+    (a : Fin B) (k : ℕ) (hk : k ≤ H) :
+    Register ok (fun w i _ => (w.n : ℝ)^p.outInit * upstream E.φ E.data (W w) k a i) := by
+  let o := Fin.last (H+1)
+  induction k with
+  | zero =>
+    have he : p.b o - p.c o ≤ 0 := sub_nonpos.mpr hb.2.2
+    apply ((Register.input (Fin.last d)).add ((Register.power he).mul (hW .output))).congr
+    intro w _ i _
+    have hn : (0 : ℝ) < w.n := Nat.cast_pos.mpr w.pos
+    have h1 : (w.n : ℝ)^(p.b o-p.c o) * (w.n : ℝ)^(p.a o+p.c o) = (w.n : ℝ)^p.outInit := by
+      rw [← Real.rpow_add hn]
+      congr 1
+      dsimp [AbcdParam.outInit, o]
+      ring
+    have h2 : (w.n : ℝ)^p.outInit * (w.n : ℝ)^(-p.outInit) = 1 := by
+      rw [← Real.rpow_add hn, add_neg_cancel, Real.rpow_zero]
+    change _ + (w.n : ℝ)^(p.b o-p.c o) * ((w.n : ℝ)^(p.a o+p.c o) *
+      (W w (.output i) - (w.n : ℝ)^(-p.outInit)*w.z.1 i (Fin.last d))) = _
+    rw [← mul_assoc, h1, mul_sub, ← mul_assoc, h2, one_mul]
+    change _ = (w.n : ℝ)^p.outInit * W w (.output i)
+    ring
+  | succ k ih =>
+    let l : Fin H := ⟨H-1-k, by omega⟩
+    have hd := Register.unary E.activation.derivative
+      (E.forward_registers p hi hb hW a (H-k) (Nat.sub_le _ _)).2
+    have hx := (ih (Nat.le_of_succ_le hk)).mul hd
+    apply ((Register.mat l true hx).add (change_action p hW l true hx 0 (hb.1 _))).congr
+    intro w _ i _
+    simp only [upstream, dif_pos (show k < H from hk), Ops.linearT_apply, mul_one,
+      Real.rpow_zero, one_mul, ← Finset.sum_add_distrib, Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro j _
+    rw [← initial_matrix_eq p hi w.z l true i j]
+    simp only [matrixEdge, if_true, l]
+    ring
+
+private def compatible (S : Schedule B) (t : ℕ) (w : TrainingDraw H d B) : Prop :=
+  ∀ u ≤ t, ∀ y, S.error u (w.b + y) = S.error u (E.externalBaseline p w.z + y)
+
+private abbrev currentWeights (S : Schedule B) (s : ℕ) : DrawWeights H d B :=
+  fun w => E.weights p { S with η := w.η } s w.z
+
+/-- Normalize the two output pairings before feeding the logit back to the schedule. -/
+private theorem signal_register (hi : p.InitStable) (hb : p.TrainBounds)
+    (S : Schedule B) (s t : ℕ) (hst : s ≤ t)
+    (hW : StoredChanges p (E.compatible p S t) (E.currentWeights p S s)) (a : Fin B) :
+    Register (E.compatible p S t) (fun w _ _ => S.error s
+      (logits E.φ E.data (E.currentWeights p S s w)) a) := by
+  let W := E.currentWeights p S s
+  let o := Fin.last (H+1)
+  let ok := E.compatible p S t
+  have coord (b : Fin B) : Register ok (fun w _ _ => w.b b +
+      (if p.outInit < 1 then 0 else logits E.φ E.data (initial p w.z) b) +
+      (logits E.φ E.data (W w) b - logits E.φ E.data (initial p w.z) b)) := by
+    obtain ⟨hpre0,hpre⟩ := E.forward_registers p hi hb hW b H le_rfl
+    have hnoise := Register.input (ok := ok) (Fin.last d)
+    have hbase : Register ok (fun w _ _ => if p.outInit < 1 then (0 : ℝ)
+        else logits E.φ E.data (initial p w.z) b) := by
+      by_cases ho : p.outInit < 1
+      · simpa only [if_pos ho] using (Register.const (ok := ok) 0)
+      have hpow := Register.power (ok := ok) (sub_nonpos.mpr (le_of_not_gt ho))
+      apply (hpow.mul ((hnoise.mul (Register.unary E.activation.pl hpre0)).column.mean)).congr
+      intro w _ i j
+      have hn : (0 : ℝ) < w.n := Nat.cast_pos.mpr w.pos
+      have hsc : (w.n : ℝ)^(1-p.outInit) = w.n * (w.n : ℝ)^(-p.outInit) := by
+        rw [sub_eq_add_neg, Real.rpow_add hn, Real.rpow_one]
+      rw [if_neg ho, hsc]
+      let x := fun j => E.φ (preact E.φ E.data (initial p w.z) H b j)
+      change ((w.n : ℝ) * (w.n : ℝ)^(-p.outInit)) *
+        ((∑ j, w.z.1 j (Fin.last d) * x j) / w.n) = _
+      calc
+        _ = (w.n : ℝ)^(-p.outInit) * (∑ j, w.z.1 j (Fin.last d) * x j) := by field_simp [hn.ne']
+        _ = _ := by
+          simp only [logits, Ops.linear_apply, mul_one, Finset.mul_sum]
+          exact Finset.sum_congr rfl fun j _ => (mul_assoc _ _ _).symm
+    have hstep := ((hW .output).mul (Register.unary E.activation.pl hpre)).column.mean
+    have hdx := E.increment_register p hi hb hW b p.r H le_rfl
+      (fun j _ => Finset.inf'_le _ (Finset.mem_univ j)) true
+    have htrans := (hnoise.mul hdx).column.mean
+    have h₁ := Register.power (ok := ok) (neg_nonpos.mpr (hb.1 o))
+    have h₂ := Register.power (ok := ok)
+      (show 1-p.outInit-p.r ≤ 0 by linarith [hb.2.1])
+    apply (((Register.scalar (.baseline b)).add hbase).add
+      ((h₁.mul hstep).add (h₂.mul htrans))).congr
+    intro w _ i j
+    exact congrArg (_ + ·) (E.logit_change_eq p { S with η := w.η } s w.pos w.z b).symm
+  apply (Register.map _ (S.regular s a) coord).congr
+  intro w hw i j
+  let f := logits E.φ E.data (W w)
+  let f₀ := logits E.φ E.data (initial p w.z)
+  let y := fun b => (if p.outInit < 1 then 0 else f₀ b) + (f b - f₀ b)
+  have h := congrFun (hw s hst y) a
+  have hsum : E.externalBaseline p w.z + y = f := by
+    funext b
+    by_cases ho : p.outInit < 1 <;> simp [externalBaseline, y, f₀, ho, Pi.add_apply] <;> ring
+  rw [hsum] at h
+  have harg : (fun b => w.b b + (if p.outInit < 1 then 0 else f₀ b) + (f b - f₀ b)) =
+      w.b + y := by
+    funext b
+    exact add_assoc _ _ _
+  exact (congrArg (fun v => S.error s v a) harg).trans h
+
+/-- Hidden Jacobian factors use the normalized adjoint; the readout uses its incoming feature. -/
+private theorem gradient_register (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (S : Schedule B) (s t : ℕ) (hst : s ≤ t)
+    (hW : StoredChanges p (E.compatible p S t) (E.currentWeights p S s)) (u : MuEdge H d) :
+    Register (E.compatible p S t) (fun w i j => optimizerInput p E.φ E.data
+      (E.routine { S with η := w.η }) s (E.currentWeights p S s w) (MuEdge.atRow u i j)) := by
+  let W := E.currentWeights p S s
+  let ok := E.compatible p S t
+  have sens (k : Fin (H+1)) (a : Fin B) : Register ok (fun w i _ =>
+      (w.n : ℝ)^p.outInit * sensitivity E.φ E.data (W w) k.val a i) := by
+    have hu := E.upstream_register p hi hb hW a (H-k.val) (Nat.sub_le _ _)
+    have hd := Register.unary E.activation.derivative
+      (E.forward_registers p hi hb hW a k.val (Nat.le_of_lt_succ k.isLt)).2
+    simpa only [sensitivity, mul_assoc] using hu.mul hd
+  have err := E.signal_register p hi hb S s t hst hW
+  have x (k : Fin (H+1)) (a : Fin B) := Register.unary E.activation.pl
+    (E.forward_registers p hi hb hW a k.val (Nat.le_of_lt_succ k.isLt)).2
+  have he (k : Fin (H+1)) : p.d k.castSucc - p.a k.castSucc = p.outInit := by
+    rw [hg.1]
+    ring
+  cases u with
+  | input b =>
+    apply (Register.sum fun a => (err a).mul ((sens 0 a).mul (Register.const (E.data a b)))).congr
+    intro w _ i j
+    simp only [optimizerInput, MuEdge.atRow, Edge.layer, jacobian, Finset.mul_sum,
+      show p.d 0 - p.a 0 = p.outInit from he 0, routine, W]
+    exact Finset.sum_congr rfl fun a _ => by ring
+  | middle k =>
+    apply (Register.sum fun a => (err a).mul ((sens k.succ a).mul (x k.castSucc a).column)).congr
+    intro w _ i j
+    simp only [optimizerInput, MuEdge.atRow, Edge.layer, jacobian, he, Finset.mul_sum, routine, W]
+    exact Finset.sum_congr rfl fun a _ => by ring
+  | output =>
+    apply (Register.sum fun a => (err a).mul (x (Fin.last H) a)).congr
+    intro w _ i j
+    simp only [optimizerInput, MuEdge.atRow, Edge.layer, jacobian, hg.2, sub_self, neg_zero,
+      Real.rpow_zero, one_mul, routine, W, Fin.val_last]
+
+/-- Looking back in a weight history recovers the state at the indicated time. -/
+private theorem history_entry (S : Schedule B) {n : ℕ} (z : Draw H d n) (t : ℕ)
+    (u : Fin (t+1)) :
+    history p E.φ E.data (E.routine S) 0 (plain H d) z t u = E.weights p S u.val z := by
+  induction t with
+  | zero =>
+    obtain rfl := Fin.eq_zero u
+    rfl
+  | succ t ih =>
+    refine Fin.lastCases ?_ (fun v => ?_) u
+    · rfl
+    · simpa only [history, Fin.snoc_castSucc, Fin.coe_castSucc] using ih v
+
+/-- The normalized cumulative weight change subtracts the unscaled optimizer output at each step. -/
+private theorem stored_history (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (S : Schedule B) (t : ℕ) :
+    ∀ s ≤ t, StoredChanges p (E.compatible p S t) (E.currentWeights p S s) := by
+  intro s
+  induction s using Nat.strong_induction_on with
+  | h s ih =>
+    intro hs u
+    cases s with
+    | zero =>
+      apply (Register.const 0).congr
+      intro w _ i j
+      simp [changeField, currentWeights, weights, trained, history]
+    | succ s =>
+      have hst := Nat.le_trans (Nat.le_succ s) hs
+      have past (b : Fin (s+1)) := ih b.val b.isLt (Nat.le_trans (Nat.le_of_lt_succ b.isLt) hst)
+      have hu := Register.map _ (E.optimizer.regular (MuEdge.layer u) s)
+        (fun b : Fin (s+1) => E.gradient_register p hi hg hb S b.val t
+          (Nat.le_trans (Nat.le_of_lt_succ b.isLt) hst) (past b) u)
+      apply ((ih s (Nat.lt_succ_self s) hst u).sub ((Register.scalar .rate).mul hu)).congr
+      intro w _ i j
+      let l := MuEdge.layer u
+      let e := MuEdge.atRow u i j
+      let S' := { S with η := w.η }
+      let V := E.weights p S' s w.z
+      let U := E.Q l s (fun b => optimizerInput p E.φ E.data (E.routine S') b.val
+        (E.weights p S' b.val w.z) e)
+      have hl : e.layer = l := by cases u <;> rfl
+      have hstep : E.weights p S' (s+1) w.z e =
+          V e - w.η * (w.n : ℝ)^(-(p.a l + p.c l)) * U := by
+        change history p E.φ E.data (E.routine S') 0 (plain H d) w.z (s+1) (Fin.last (s+1)) e = _
+        simp only [history, Fin.snoc_last, sub_zero, one_mul, plain, div_one, rawUpdate, hl,
+          E.history_entry p S' w.z s] <;> rfl
+      have hn : (0 : ℝ) < w.n := Nat.cast_pos.mpr w.pos
+      have hcancel : (w.n : ℝ)^(p.a l+p.c l) * (w.n : ℝ)^(-(p.a l+p.c l)) = 1 := by
+        rw [← Real.rpow_add hn, add_neg_cancel, Real.rpow_zero]
+      change (w.n : ℝ)^(p.a l+p.c l) * (V e - initial p w.z e) - w.η * U =
+        (w.n : ℝ)^(p.a l+p.c l) * (E.weights p S' (s+1) w.z e - initial p w.z e)
+      rw [hstep]
+      linear_combination w.η * U * hcancel
+
+/-- Materialize the anchor and copied fields in the same primitive prefix. -/
+private theorem compile_training_fields {ι : Type} [Fintype ι]
+    {ok : TrainingDraw H d B → Prop} (v : ι → TrainingField H d B)
+    (hv : ∀ a, Register ok (v a)) (F : (ι → ℝ) → (ι → ℝ) → ℝ) (hF : Clip.MuKernelPL F) :
+    ∃ A : TrainingReadout H d B, ∀ w, ok w →
+      A.P.avg (fun row => row A.coord) (A.inputs w.η w.n w.b) w.z =
+        (∑ i, (∑ j, F (fun a => v a w i i) (fun a => v a w j j)) / w.n) / w.n := by
+  classical
+  obtain ⟨s, hs⟩ := Register.family hv
+  obtain ⟨f, hf, he⟩ := hs s (fun _ h => h)
+  obtain ⟨P,K,_,b,hP⟩ := compile_row_exprs f hf F hF
+  refine ⟨⟨_, K, P, fun j => ((Fintype.equivFin s).symm j).val, b⟩, fun w hw => ?_⟩
+  apply congrArg (fun x : ℝ => x / w.n)
+  apply Finset.sum_congr rfl
+  intro i _
+  simpa only [he w hw] using (hP (w.sample s) i).2
+
 /-- A copied row contracts the low-rank updates in either orientation on the original matrix draw. -/
 private theorem normalized_history_registers (hi : p.InitStable) (hg : p.InitFaithful)
     (hb : p.TrainBounds) (S : Schedule B) (t : ℕ) (e : Fin (H+1) → ℝ)
@@ -1071,14 +1646,42 @@ private theorem normalized_history_registers (hi : p.InitStable) (hg : p.InitFai
     E.CompiledTest p S t (fun η n z =>
       let x := E.trainingRow p { S with η := η } t e z
       (∑ i, (∑ j, F (x i) (x j)) / n) / n) := by
-  -- Unroll history with normalized sensitivities and stored optimizer bars. For each requested
-  -- exponent carry that same exponent through its entire prefix. The initial matrix acts on
-  -- the scaled difference, and the bar acts on the current row with gain n^(e-radius).
-  -- Use v ∫₀¹ φ'(h+u t v) dt for the activation increment, u=n^(-e). In the transpose sweep
-  -- the square bars have gain n^(-radius), and the readout bar has gain n^(b_out-c_out).
-  -- Broadcast logit_change_eq using the global r registers. Add the internal baseline average
-  -- when outInit ≥ 1 and the external baseline slot otherwise. Append the order-one F line.
-  sorry
+  let ok := E.compatible p S t
+  have hW := E.stored_history p hi hg hb S t t le_rfl
+  let v (s : TrainingSite H d B) : TrainingField H d B := fun w i _ =>
+    E.trainingRow p { S with η := w.η } t e w.z i s
+  have hv (s : TrainingSite H d B) : Register ok (v s) := by
+    cases s with
+    | feature post l a =>
+      have h := (E.forward_registers p hi hb hW a l.val (Nat.le_of_lt_succ l.isLt)).2
+      cases post
+      · exact h
+      · exact Register.unary E.activation.pl h
+    | initialFeature post l a =>
+      have h := (E.forward_registers p hi hb hW a l.val (Nat.le_of_lt_succ l.isLt)).1
+      cases post
+      · exact h
+      · exact Register.unary E.activation.pl h
+    | increment post l a =>
+      exact E.increment_register p hi hb hW a (e l) l.val (Nat.le_of_lt_succ l.isLt) (hle l) post
+    | noise => exact Register.input (Fin.last d)
+    | outputStep => exact hW .output
+    | inputGradient j => exact E.gradient_register p hi hg hb S t t le_rfl hW (.input j)
+    | outputGradient => exact E.gradient_register p hi hg hb S t t le_rfl hW .output
+    | middleFactor k a =>
+      have hu := E.upstream_register p hi hb hW a (H-(k.val+1)) (Nat.sub_le _ _)
+      have hd := Register.unary E.activation.derivative
+        (E.forward_registers p hi hb hW a (k.val+1) k.isLt).2
+      have herr := E.signal_register p hi hb S t t le_rfl hW a
+      apply (herr.mul (hu.mul hd)).congr
+      intro w _ i j
+      have h : p.d k.succ.castSucc - p.a k.succ.castSucc = p.outInit := by
+        rw [hg.1]
+        ring
+      simp only [v, trainingRow, sensitivity, h, currentWeights]
+      ring
+  obtain ⟨A,hA⟩ := compile_training_fields v hv F hF
+  exact ⟨A, fun η n z b hn h => hA ⟨n,hn,z,η,b⟩ h⟩
 
 /-- Ignoring the copied row cancels its width normalization at every positive width. -/
 private theorem normalized_single_readout (hi : p.InitStable) (hg : p.InitFaithful)
@@ -1738,6 +2341,304 @@ private theorem terminal_gate_energy (hi : p.InitStable) (a : Fin B) :
   filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
   exact hA n hn (z n)
 
+open private FieldIndex fieldSlot fieldCov fieldGaussian fieldGaussian_pair bp_field_law
+  pass_marginals from TensorEngine.Proofs.TP4bLimits.NT.Limit
+
+private abbrev BPIndex (H B : ℕ) := FieldIndex H 0 B
+
+private def initialField (j : BPIndex H B) {n : ℕ} (z : Draw H d n) (i : Fin n) : ℝ :=
+  j.1.elim (fun k => preact E.φ E.data (initial p z) k.val j.2.2 i)
+    (fun r => (n : ℝ)^p.outInit * upstream E.φ E.data (initial p z) r.val j.2.2 i)
+
+private def initialGaussian (j : BPIndex H B) (z : Rows (Fintype.card (BPIndex H B))) : ℝ :=
+  fieldGaussian E.φ E.data 1 j.1 z j.2
+
+/-- Stable initializations give the same normalized forward and reverse rows on each draw. -/
+private theorem initialField_eq (hi : p.InitStable) {q : AbcdParam (H+1)} (hq : q.InitStable)
+    (j : BPIndex H B) {n : ℕ} (hn : 0 < n) (z : Draw H d n) (i : Fin n) :
+    E.initialField p j z i = E.initialField q j z i := by
+  let a := j.2.2
+  have hmid (l : Fin H) (i b : Fin n) : initial p z (.middle l i b) = initial q z (.middle l i b) :=
+    (initial_matrix_eq p hi z l false i b).trans (initial_matrix_eq q hq z l false i b).symm
+  have hpre (k : ℕ) := E.preact_congr_prefix (U := initial p z) (V := initial q z) k a
+    (fun i b => (initial_input_eq p hi z i b).trans (initial_input_eq q hq z i b).symm)
+    (fun l _ => hmid l)
+  have hup (r : ℕ) (hr : r ≤ H) (i : Fin n) :
+      (n : ℝ)^p.outInit * upstream E.φ E.data (initial p z) r a i =
+      (n : ℝ)^q.outInit * upstream E.φ E.data (initial q z) r a i := by
+    induction r generalizing i with
+    | zero =>
+      have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+      change (n : ℝ)^p.outInit * ((n : ℝ)^(-p.outInit) * _) =
+        (n : ℝ)^q.outInit * ((n : ℝ)^(-q.outInit) * _)
+      simp only [← mul_assoc, ← Real.rpow_add hn', add_neg_cancel, Real.rpow_zero]
+    | succ r ih =>
+      simp only [upstream, dif_pos (show r < H from hr), Ops.linearT_apply, mul_one,
+        Finset.mul_sum, hmid, hpre]
+      apply Finset.sum_congr rfl
+      intro b _
+      linear_combination (initial q z (.middle ⟨H-1-r, by omega⟩ b i) *
+        deriv E.φ (preact E.φ E.data (initial q z) (H-r) a b)) * ih (by omega) b
+  rcases h : j.1 with k | r
+  · simpa only [initialField, h, Sum.elim_inl] using congrFun (hpre k.val) i
+  · simpa only [initialField, h, Sum.elim_inr] using hup r.val (Nat.le_of_lt_succ r.isLt) i
+
+/-- Compile the ungated rows before testing them, so the probability limit also identifies their a.s. ket. -/
+private theorem initial_field_program (hi : p.InitStable) :
+    ∃ (P : PrimitiveProgram H (d+1) 0) (K : ℕ) (loc : BPIndex H B → Fin (K+K)),
+      ∀ n, 0 < n → ∀ z (i : Fin n) j, P.rows K 0 z i (loc j) = E.initialField p j z i := by
+  let v (j : BPIndex H B) : RowField H d 0 := fun w i _ => E.initialField p j w.z i
+  have pre (k : ℕ) (hk : k ≤ H) (a : Fin B) :
+      RowExpr (fun (w : MuSample H d 0) i _ => preact E.φ E.data (initial p w.z) k a i) := by
+    induction k with
+    | zero =>
+      apply RowExpr.congr (RowExpr.sum fun b : Fin d =>
+        RowExpr.mul (RowExpr.input b.castSucc) (RowExpr.scalar (Blocks.PLx.const (E.data a b))))
+      intro w i _
+      simp only [preact, Ops.linear_apply, mul_one, initial_input_eq p hi]
+    | succ k ih =>
+      let l : Fin H := ⟨k,hk⟩
+      have hx := RowExpr.activation E.activation.diff E.activation.derivative (ih (by omega))
+      apply RowExpr.congr (RowExpr.mat l false hx)
+      intro w i _
+      simp only [preact, dif_pos (show k < H from hk), Ops.linear_apply, mul_one]
+      exact Finset.sum_congr rfl fun j _ =>
+        congrArg (· * _) (initial_matrix_eq p hi w.z l false i j).symm
+  have up (r : ℕ) (hr : r ≤ H) (a : Fin B) :
+      RowExpr (fun (w : MuSample H d 0) i _ => (w.n : ℝ)^p.outInit *
+        upstream E.φ E.data (initial p w.z) r a i) := by
+    induction r with
+    | zero =>
+      apply RowExpr.congr (RowExpr.input (Fin.last d))
+      intro w i _
+      change _ = (w.n : ℝ)^p.outInit * ((w.n : ℝ)^(-p.outInit) * w.z.1 i (Fin.last d))
+      rw [← mul_assoc, ← Real.rpow_add (Nat.cast_pos.mpr w.pos), add_neg_cancel, Real.rpow_zero, one_mul]
+    | succ r ih =>
+      let l : Fin H := ⟨H-1-r, by omega⟩
+      have hd := RowExpr.map E.activation.derivative (v := fun _ =>
+        fun (w : MuSample H d 0) i _ => preact E.φ E.data (initial p w.z) (H-r) a i)
+        (fun _ => pre (H-r) (Nat.sub_le _ _) a)
+      apply RowExpr.congr (RowExpr.mat l true (RowExpr.mul (ih (by omega)) hd))
+      intro w i _
+      simp only [upstream, dif_pos (show r < H from hr), Ops.linearT_apply, mul_one, Finset.mul_sum]
+      apply Finset.sum_congr rfl
+      intro j _
+      rw [← initial_matrix_eq p hi w.z l true i j]
+      simp only [l, matrixEdge, if_true]
+      ring
+  have hv (j : BPIndex H B) : RowExpr (v j) := by
+    rcases j with ⟨k | r, b⟩
+    · exact pre k.val (Nat.le_of_lt_succ k.isLt) b.2
+    · exact up r.val (Nat.le_of_lt_succ r.isLt) b.2
+  obtain ⟨P,K,loc,_,h⟩ := compile_row_exprs v hv (fun _ _ => 0) (fun _ _ _ _ => Blocks.PLx.const 0)
+  exact ⟨P,K,loc,fun n hn z i => (h ⟨n,hn,0,z⟩ i).1⟩
+
+/-- The same test has a given-space readout limit and the BP Gaussian probability limit. -/
+private theorem initial_field_ae (hi : p.InitStable) (S : Schedule B)
+    (F : Rows (Fintype.card (BPIndex H B)) → ℝ) (hF : Blocks.PLx F) :
+    let idx := (Fintype.equivFin (BPIndex H B)).symm
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n =>
+      (∑ i, F (fun c => E.initialField p (idx c) (z n) i)) / n) atTop
+      (𝓝 (∫ y, F (fun c => E.initialGaussian (idx c) y) ∂Programs.stdPi _)) := by
+  classical
+  let idx := (Fintype.equivFin (BPIndex H B)).symm
+  let q := AbcdParam.ntp (H+1)
+  have hq : q.InitStable :=
+    ((AbcdParam.uniform_unique q (s := 1/2) (by norm_num) (by norm_num)).mpr
+      ⟨0, by simp [q, AbcdParam.ntp, AbcdParam.shift]⟩).1
+  have hs : Smooth E.φ (E.routine S) :=
+    ⟨E.activation.diff,E.activation.derivative,S.regular,E.optimizer.regular⟩
+  obtain ⟨P,K,loc,hP⟩ := E.initial_field_program p hi
+  let A : Readout H d := ⟨P,K,fun row => F (fun c => row (loc (idx c))),
+    Blocks.PLx.comp_pl hF (fun c => Blocks.PLx.coord (loc (idx c)))⟩
+  let lim := ∫ y, F (fun c => E.initialGaussian (idx c) y) ∂Programs.stdPi _
+  have he (n : ℕ) (hn : 0 < n) (z : Draw H d n) : A.eval z =
+      (∑ i, F (fun c => E.initialField p (idx c) z i)) / n := by
+    change (∑ i, F (fun c => P.rows K 0 z i (loc (idx c)))) / n = _
+    simp_rw [hP n hn z]
+  obtain ⟨C,m,hf⟩ := hF
+  have hp := bp_field_law (T := 0) E.φ E.data (E.routine S) hs 1 F C m hf
+  obtain ⟨L,r,hA⟩ := A.regular
+  have hc : Programs.CvP (primitiveLaw H (d+1)) (fun _ z => A.eval z) A.ket :=
+    nexort_in_probability A.program hA (X := fun _ z => z) (θ := fun _ _ => 0) (c₀ := 0)
+      (fun n => MeasurePreserving.id _) (fun i => i.elim0)
+  have hket : A.ket = lim := by
+    apply Programs.CvP.unique hc
+    apply hp.congr_ae
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    refine ae_of_all _ fun z => ?_
+    rw [he n hn]
+    apply congrArg (fun x : ℝ => x / n)
+    apply Finset.sum_congr rfl
+    intro i _
+    apply congrArg F
+    funext c
+    rw [E.initialField_eq p hi hq (idx c) hn z i]
+    have ho : q.outInit = 1/2 := by norm_num [q, AbcdParam.outInit, AbcdParam.ntp, AbcdParam.uniform]
+    change (let (j,b) := idx c
+            let W := fun e => (1 : ℝ)^b.1.val * initial q z e
+            j.elim (fun k => preact E.φ E.data W k.val b.2 i)
+              (fun r => Real.sqrt n * upstream E.φ E.data W r.val b.2 i)) =
+          E.initialField q (idx c) z i
+    generalize idx c = j
+    rcases j with ⟨k | r,b⟩ <;> simp [initialField, ho, Real.sqrt_eq_rpow]
+  filter_upwards [A.ae (fun n (z : (j : ℕ) → Draw H d j) => z n)
+    (fun n => measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n)] with z hz
+  change Tendsto _ atTop (𝓝 lim)
+  rw [← hket]
+  exact hz.congr' ((eventually_gt_atTop (0 : ℕ)).mono fun n hn => he n hn (z n))
+
+/-- Project one forward register and one ungated reverse register onto their product Gaussian law. -/
+private theorem initial_pair_ae (hi : p.InitStable) (a : Fin B) (k r : Fin (H+1))
+    (F : Rows 2 → ℝ) (hF : Blocks.PLx F) :
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n =>
+      (∑ i, F ![preact E.φ E.data (initial p (z n)) k.val a i,
+        (n : ℝ)^p.outInit * upstream E.φ E.data (initial p (z n)) r.val a i]) / n) atTop
+      (𝓝 (∫ xy, F ![xy.1 (0,a), xy.2 (0,a)] ∂(NT.preLaw 0 E.φ E.data 1 k.val).prod
+        (NT.normal (fieldCov (T := 0) E.φ E.data 1 (.inr r))))) := by
+  classical
+  let b : NT.Site 0 B := (0,a)
+  let l := fieldSlot (.inl k) b
+  let u := fieldSlot (.inr r) b
+  let test (w : Rows (Fintype.card (BPIndex H B))) := F ![w l,w u]
+  have htest : Blocks.PLx test := by
+    apply Blocks.PLx.comp_pl hF (s := fun j w => (![w l,w u] : Rows 2) j)
+    intro j
+    fin_cases j <;> exact Blocks.PLx.coord _
+  let f (xy : NT.SiteValues 0 B × NT.SiteValues 0 B) := F ![xy.1 b,xy.2 b]
+  have hf : Measurable f := by
+    obtain ⟨_,_,h⟩ := hF
+    apply h.continuous.measurable.comp
+    apply measurable_pi_iff.2
+    intro j
+    fin_cases j
+    · exact (measurable_pi_apply b).comp measurable_fst
+    · exact (measurable_pi_apply b).comp measurable_snd
+  have hp := fieldGaussian_pair (T := 0) E.φ E.data 1 k r
+  have hcov : NT.normal (fieldCov (T := 0) E.φ E.data 1 (.inl k)) =
+      NT.preLaw 0 E.φ E.data 1 k.val := by
+    obtain ⟨k,hk⟩ := k
+    cases k <;> rfl
+  have hI := integral_map (μ := Programs.stdPi _) hp.measurable.aemeasurable hf.aestronglyMeasurable
+  rw [hp.map_eq,hcov] at hI
+  have ha := E.initial_field_ae p hi (singleProbe a 0) test htest
+  change ∀ᵐ z ∂widthLaw H d, Tendsto _ atTop (𝓝 (∫ xy, f xy ∂
+    (NT.preLaw 0 E.φ E.data 1 k.val).prod (NT.normal (fieldCov (T := 0) E.φ E.data 1 (.inr r)))))
+  rw [hI]
+  simpa [test, l, u, fieldSlot, initialField, initialGaussian, f, b] using ha
+
+/-- The uncentered moment matrix is the Gram matrix of the coordinate functions in L². -/
+private theorem probe_second_psd (μ : Measure (NT.SiteValues 0 B))
+    (h : ∀ i : NT.Site 0 B, MemLp (fun v => v i) 2 μ) : (NT.second μ).PosSemidef := by
+  let U := fun i : NT.Site 0 B => (h i).toLp (fun v => v i)
+  have hgram : NT.second μ = Matrix.gram ℝ U := by
+    ext i j
+    change (∫ v, v i * v j ∂μ) = Matrix.gram ℝ U i j
+    rw [Matrix.gram_apply, L2.inner_def]
+    apply integral_congr_ae
+    filter_upwards [(h i).coeFn_toLp, (h j).coeFn_toLp] with v hi hj
+    simp only [U, Real.inner_apply, hi, hj, mul_comm]
+  rw [hgram]
+  exact Matrix.posSemidef_gram ℝ U
+
+/-- A coordinate of the joint Gaussian is a scaled standard normal, including at zero variance. -/
+private theorem probe_normal_coord {K : Matrix (NT.Site 0 B) (NT.Site 0 B) ℝ} (hK : K.PosSemidef)
+    (i : NT.Site 0 B) :
+    (NT.normal K).map (fun v => v i) =
+      (gaussianReal 0 1).map (fun y => Real.sqrt (K i i) * y) := by
+  have hv : (multivariateGaussian (0 : EuclideanSpace ℝ (NT.Site 0 B)) K).map (fun x => x i) =
+      gaussianReal 0 (K i i).toNNReal :=
+    (measurePreserving_eval_multivariateGaussian (μ := 0) hK (i := i)).map_eq
+  have hp : 0 ≤ K i i := hK.diag_nonneg
+  have hvar : (K i i).toNNReal = NNReal.mk (Real.sqrt (K i i) ^ 2) (sq_nonneg _) * 1 := by
+    ext
+    simp [Real.sq_sqrt hp, max_eq_left hp]
+  have hm : Measurable (WithLp.ofLp : EuclideanSpace ℝ (NT.Site 0 B) → NT.SiteValues 0 B) := by fun_prop
+  unfold NT.normal
+  rw [Measure.map_map (measurable_pi_apply i) hm]
+  change (multivariateGaussian 0 K).map (fun x => x i) = _
+  rw [hv, gaussianReal_map_const_mul, mul_zero, hvar]
+
+/-- Transfer a squared scalar test and its integrability along a coordinate marginal. -/
+private theorem probe_coord_square {μ : Measure (NT.SiteValues 0 B)} {i : NT.Site 0 B} {s : ℝ}
+    (hm : μ.map (fun v => v i) = (gaussianReal 0 1).map (fun y => s*y))
+    {F : ℝ → ℝ} (hF : Soundness.PL1 F) :
+    Integrable (fun v => F (v i)^2) μ ∧
+    (∫ v, F (v i)^2 ∂μ) = ∫ y, F (s*y)^2 ∂gaussianReal 0 1 := by
+  let f := fun t => F t ^ 2
+  have hf : Measurable f := hF.continuous.measurable.pow_const 2
+  have hm₁ : AEMeasurable (fun v : NT.SiteValues 0 B => v i) μ := (measurable_pi_apply i).aemeasurable
+  have hm₂ : AEMeasurable (fun y : ℝ => s*y) (gaussianReal 0 1) :=
+    (measurable_const_mul s).aemeasurable
+  constructor
+  · apply (integrable_map_measure hf.aestronglyMeasurable hm₁).1
+    rw [hm]
+    exact (integrable_map_measure hf.aestronglyMeasurable hm₂).2
+      (hF.memLp_scale s 1).integrable_sq
+  · change (∫ v, f (v i) ∂μ) = ∫ y, f (s*y) ∂gaussianReal 0 1
+    rw [← integral_map hm₁ hf.aestronglyMeasurable, hm, integral_map hm₂ hf.aestronglyMeasurable]
+
+/-- Testing the preceding gate gives exactly the diagonal used by the next Gaussian matrix. -/
+private theorem initial_gate_ae (hi : p.InitStable) (a : Fin B) (l : Fin (H+1)) :
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => E.frozenBackEnergy p a l.val n (z n)) atTop
+      (𝓝 (NT.second (NT.backLaw H 0 E.φ E.data 1 (H-l.val)) (0,a) (0,a))) := by
+  let r : Fin (H+1) := ⟨H-l.val, Nat.lt_succ_of_le (Nat.sub_le _ _)⟩
+  let b : NT.Site 0 B := (0,a)
+  let g (v : Rows 2) := (deriv E.φ (v 0) * v 1)^2
+  have hd : Blocks.PLx (fun v : Rows 2 => deriv E.φ (v 0)) :=
+    Blocks.PLx.comp_pl E.activation.derivative (fun _ => Blocks.PLx.coord 0)
+  have hprod := hd.mul (Blocks.PLx.coord (1 : Fin 2))
+  have hg : Blocks.PLx g := by simpa only [g,pow_two] using hprod.mul hprod
+  let μ := (NT.preLaw 0 E.φ E.data 1 l.val).prod
+    (NT.normal (fieldCov (T := 0) E.φ E.data 1 (.inr r)))
+  let gate (xy : NT.SiteValues 0 B × NT.SiteValues 0 B) (j : NT.Site 0 B) :=
+    deriv E.φ (xy.1 j) * xy.2 j
+  have hm : Measurable gate := measurable_pi_iff.2 fun j =>
+    (E.continuous_slope.measurable.comp ((measurable_pi_apply j).comp measurable_fst)).mul
+      ((measurable_pi_apply j).comp measurable_snd)
+  have hl : H-r.val = l.val := Nat.sub_sub_self (Nat.le_of_lt_succ l.isLt)
+  have hmap : μ.map gate = NT.backLaw H 0 E.φ E.data 1 r.val := by
+    cases hr : r.val with
+    | zero =>
+      have h : l.val = H := by omega
+      simp only [μ,fieldCov,hr,h,NT.backLaw,gate]
+    | succ j =>
+      have h : l.val = H-(j+1) := by omega
+      simp only [μ,fieldCov,hr,h,NT.backLaw,gate]
+  have he : (∫ xy, g ![xy.1 b,xy.2 b] ∂μ) =
+      NT.second (NT.backLaw H 0 E.φ E.data 1 r.val) b b := by
+    change _ = ∫ v, v b * v b ∂NT.backLaw H 0 E.φ E.data 1 r.val
+    rw [← hmap, integral_map hm.aemeasurable ((measurable_pi_apply b).mul
+      (measurable_pi_apply b)).aestronglyMeasurable]
+    exact integral_congr_ae (ae_of_all _ fun xy => pow_two (gate xy b))
+  have hp := E.initial_pair_ae p hi a l r g hg
+  change ∀ᵐ z ∂widthLaw H d, Tendsto _ atTop (𝓝 (NT.second (NT.backLaw H 0 E.φ E.data 1 r.val) b b))
+  rw [← he]
+  filter_upwards [hp] with z hz
+  apply hz.congr'
+  exact Eventually.of_forall fun n => congrArg (fun v : ℝ => v / n)
+    (Finset.sum_congr rfl fun i _ => by
+      change (deriv E.φ _ * ((n : ℝ)^p.outInit * upstream E.φ E.data _ r.val a i))^2 =
+        ((n : ℝ)^p.outInit * (upstream E.φ E.data _ (H-l.val) a i * deriv E.φ _))^2
+      dsimp only [r]
+      ring)
+
+/-- The BP gate law has finite coordinate second moments, also for a singular covariance. -/
+private theorem initial_back_psd (a : Fin B) (r : ℕ) (hr : r ≤ H) :
+    (NT.second (NT.backLaw H 0 E.φ E.data 1 r)).PosSemidef := by
+  let S := singleProbe a 0
+  have hs : Smooth E.φ (E.routine S) :=
+    ⟨E.activation.diff,E.activation.derivative,S.regular,E.optimizer.regular⟩
+  obtain ⟨q,Φ,hΦ,_,hpush,_⟩ := pass_marginals (T := 0) E.φ E.data (E.routine S) hs 1
+    (r := r) hr (k := 0) (Nat.zero_le _)
+  apply probe_second_psd
+  intro i
+  rw [← hpush.map_eq]
+  apply (memLp_map_measure_iff (g := fun v : NT.SiteValues 0 B => v i)
+    (measurable_pi_apply i).aestronglyMeasurable hpush.measurable.aemeasurable).2
+  obtain ⟨_,_,h⟩ := hΦ (Fin.castAdd ((0+1)*B) (finProdFinEquiv i))
+  exact (Rate.memLp_four_of_pl h).mono_exponent (by norm_num)
+
 /-- The centered squared upstream field has zero limiting pairing with a forward row test. -/
 private theorem initial_upstream_centered (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k < H)
     (G : ℝ → ℝ) (hG : Blocks.PLx (fun u : Rows 1 => G (u 0))) :
@@ -1745,11 +2646,74 @@ private theorem initial_upstream_centered (hi : p.InitStable) (a : Fin B) (k : �
       (∑ i, G (preact E.φ E.data (initial p z) k a i) *
         (((n : ℝ) ^ p.outInit * upstream E.φ E.data (initial p z) (H-k) a i) ^ 2 -
           E.frozenBackEnergy p a (k+1) n z)) / n) := by
-  -- The transpose reuses the forward matrix: reflect the centered readout, fixing every forward operand.
-  -- The reverse operand is odd, so the BP-like opposite-orientation correction is zero.
-  -- Its Gaussian ket is independent of the forward preactivation, with variance equal to
-  -- the next gate's ket energy. Apply the two empirical PL tests on the same width draws.
-  sorry
+  let l : Fin (H+1) := ⟨k,Nat.lt_succ_of_lt hk⟩
+  let next : Fin (H+1) := ⟨k+1,Nat.lt_succ_of_le hk⟩
+  let r := H-(k+1)
+  let rev : Fin (H+1) := ⟨r+1,by
+    dsimp [r]
+    omega⟩
+  let b : NT.Site 0 B := (0,a)
+  let K := NT.second (NT.backLaw H 0 E.φ E.data 1 r)
+  let μ := NT.preLaw 0 E.φ E.data 1 k
+  let ν := NT.normal K
+  let m := ∫ x, G (x b) ∂μ
+  have hr : rev.val = H-k := by
+    dsimp [rev,r]
+    omega
+  have hcov : fieldCov (T := 0) E.φ E.data 1 (.inr rev) = K := by
+    ext i j
+    simp [fieldCov,rev,NT.decayCov,K]
+  have hK := E.initial_back_psd a r (Nat.sub_le _ _)
+  have hid : Soundness.PL1 id := ⟨1,0,fun x y => by simp⟩
+  have hv : (∫ y, y b ^ 2 ∂ν) = K b b := by
+    obtain ⟨_, h⟩ := probe_coord_square (probe_normal_coord hK b) hid
+    simpa only [id_eq, mul_pow, integral_const_mul, integral_sq_gaussianReal_zero, NNReal.coe_one,
+      mul_one, Real.sq_sqrt hK.diag_nonneg] using h
+  haveI : IsFiniteMeasure μ := by
+    cases k <;> exact Measure.isFiniteMeasure_map _ _
+  haveI : IsProbabilityMeasure ν := by
+    dsimp only [ν, NT.normal]
+    infer_instance
+  have hG' : Blocks.PLx (fun v : Rows 2 => G (v 0)) :=
+    Blocks.PLx.comp_pl hG (fun _ => Blocks.PLx.coord (0 : Fin 2))
+  have hGsq : Blocks.PLx (fun v : Rows 2 => G (v 0) * v 1^2) := by
+    simpa only [pow_two] using hG'.mul ((Blocks.PLx.coord (1 : Fin 2)).mul (Blocks.PLx.coord 1))
+  let h (n : ℕ) (z : Draw H d n) (i : Fin n) := G (preact E.φ E.data (initial p z) k a i)
+  let u (n : ℕ) (z : Draw H d n) (i : Fin n) := (n : ℝ)^p.outInit *
+    upstream E.φ E.data (initial p z) (H-k) a i
+  have hmean : ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => (∑ i, h n (z n) i) / n) atTop (𝓝 m) := by
+    have hp := E.initial_pair_ae p hi a l rev _ hG'
+    rw [hcov] at hp
+    have he := integral_prod_mul (μ := μ) (ν := ν)
+      (fun x : NT.SiteValues 0 B => G (x b)) (fun _ => (1 : ℝ))
+    have he' : (∫ z, G (z.1 b) ∂μ.prod ν) = m := by simpa [m] using he
+    change ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => (∑ i, h n (z n) i) / n) atTop
+      (𝓝 (∫ z, G (z.1 b) ∂μ.prod ν)) at hp
+    rwa [he'] at hp
+  have hpair : ∀ᵐ z ∂widthLaw H d, Tendsto (fun n =>
+      (∑ i, h n (z n) i * (u n (z n) i)^2) / n) atTop (𝓝 (m * K b b)) := by
+    have hp := E.initial_pair_ae p hi a l rev _ hGsq
+    rw [hcov] at hp
+    have he := integral_prod_mul (μ := μ) (ν := ν)
+      (fun x : NT.SiteValues 0 B => G (x b)) (fun y => y b ^ 2)
+    rw [hv] at he
+    change (∫ z, G (z.1 b) * z.2 b ^ 2 ∂μ.prod ν) = m * K b b at he
+    change ∀ᵐ z ∂widthLaw H d, Tendsto (fun n => (∑ i, h n (z n) i *
+      ((n : ℝ)^p.outInit * upstream E.φ E.data (initial p (z n)) rev.val a i)^2) / n) atTop
+      (𝓝 (∫ z, G (z.1 b) * z.2 b ^ 2 ∂μ.prod ν)) at hp
+    rwa [he,hr] at hp
+  filter_upwards [hpair,hmean,E.initial_gate_ae p hi a next] with z hp hm hg
+  have hzero := hp.sub (hm.mul hg)
+  change Tendsto _ atTop (𝓝 (m * K b b - m * K b b)) at hzero
+  rw [sub_self] at hzero
+  apply hzero.congr'
+  apply Eventually.of_forall
+  intro n
+  change (∑ i, h n (z n) i * u n (z n) i ^ 2) / n -
+      ((∑ i, h n (z n) i) / n) * E.frozenBackEnergy p a (k+1) n (z n) =
+      (∑ i, h n (z n) i * (u n (z n) i ^ 2 - E.frozenBackEnergy p a (k+1) n (z n))) / n
+  simp only [mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul, sub_div]
+  ring
 
 /-- The frozen reverse pass has one independent squared slope factor per remaining hidden layer. -/
 private theorem initial_sensitivity_moment (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k ≤ H) :
@@ -2580,57 +3544,6 @@ private theorem probe_measurable (a : Fin B) (q : Layer H) (η : ℝ) (n : ℕ) 
   · simp only [if_neg hq]
     exact (Finset.measurable_sum _ fun i _ => ((hs q.val i).const_mul _).mul
       ((hv q.val i).sub (hp q.val i))).div_const _
-
-/-- The uncentered moment matrix is the Gram matrix of the coordinate functions in L². -/
-private theorem probe_second_psd (μ : Measure (NT.SiteValues 0 B))
-    (h : ∀ i : NT.Site 0 B, MemLp (fun v => v i) 2 μ) : (NT.second μ).PosSemidef := by
-  let U := fun i : NT.Site 0 B => (h i).toLp (fun v => v i)
-  have hgram : NT.second μ = Matrix.gram ℝ U := by
-    ext i j
-    change (∫ v, v i * v j ∂μ) = Matrix.gram ℝ U i j
-    rw [Matrix.gram_apply, L2.inner_def]
-    apply integral_congr_ae
-    filter_upwards [(h i).coeFn_toLp, (h j).coeFn_toLp] with v hi hj
-    simp only [U, Real.inner_apply, hi, hj, mul_comm]
-  rw [hgram]
-  exact Matrix.posSemidef_gram ℝ U
-
-/-- A coordinate of the joint Gaussian is a scaled standard normal, including at zero variance. -/
-private theorem probe_normal_coord {K : Matrix (NT.Site 0 B) (NT.Site 0 B) ℝ} (hK : K.PosSemidef)
-    (i : NT.Site 0 B) :
-    (NT.normal K).map (fun v => v i) =
-      (gaussianReal 0 1).map (fun y => Real.sqrt (K i i) * y) := by
-  have hv : (multivariateGaussian (0 : EuclideanSpace ℝ (NT.Site 0 B)) K).map (fun x => x i) =
-      gaussianReal 0 (K i i).toNNReal :=
-    (measurePreserving_eval_multivariateGaussian (μ := 0) hK (i := i)).map_eq
-  have hp : 0 ≤ K i i := hK.diag_nonneg
-  have hvar : (K i i).toNNReal = NNReal.mk (Real.sqrt (K i i) ^ 2) (sq_nonneg _) * 1 := by
-    ext
-    simp [Real.sq_sqrt hp, max_eq_left hp]
-  have hm : Measurable (WithLp.ofLp : EuclideanSpace ℝ (NT.Site 0 B) → NT.SiteValues 0 B) := by fun_prop
-  unfold NT.normal
-  rw [Measure.map_map (measurable_pi_apply i) hm]
-  change (multivariateGaussian 0 K).map (fun x => x i) = _
-  rw [hv, gaussianReal_map_const_mul, mul_zero, hvar]
-
-/-- Transfer a squared scalar test and its integrability along a coordinate marginal. -/
-private theorem probe_coord_square {μ : Measure (NT.SiteValues 0 B)} {i : NT.Site 0 B} {s : ℝ}
-    (hm : μ.map (fun v => v i) = (gaussianReal 0 1).map (fun y => s*y))
-    {F : ℝ → ℝ} (hF : Soundness.PL1 F) :
-    Integrable (fun v => F (v i)^2) μ ∧
-    (∫ v, F (v i)^2 ∂μ) = ∫ y, F (s*y)^2 ∂gaussianReal 0 1 := by
-  let f := fun t => F t ^ 2
-  have hf : Measurable f := hF.continuous.measurable.pow_const 2
-  have hm₁ : AEMeasurable (fun v : NT.SiteValues 0 B => v i) μ := (measurable_pi_apply i).aemeasurable
-  have hm₂ : AEMeasurable (fun y : ℝ => s*y) (gaussianReal 0 1) :=
-    (measurable_const_mul s).aemeasurable
-  constructor
-  · apply (integrable_map_measure hf.aestronglyMeasurable hm₁).1
-    rw [hm]
-    exact (integrable_map_measure hf.aestronglyMeasurable hm₂).2
-      (hF.memLp_scale s 1).integrable_sq
-  · change (∫ v, f (v i) ∂μ) = ∫ y, f (s*y) ∂gaussianReal 0 1
-    rw [← integral_map hm₁ hf.aestronglyMeasurable, hm, integral_map hm₂ hf.aestronglyMeasurable]
 
 /-- Forward covariance recursion gives the same marginal scale as the executed initial column. -/
 private theorem probe_pre_marginal (k : ℕ) (i : NT.Site 0 B) :
@@ -4116,19 +5029,6 @@ private theorem frozen_contraction_cube (S : Schedule B) (t : ℕ) :
 
 private def prescribed (η : ℝ) (χ : ℕ → Rows B) : Schedule B :=
   ⟨η, fun t _ => χ t, fun _ _ => Blocks.PLx.const _⟩
-
-/-- Looking back in a weight history recovers the state at the indicated time. -/
-private theorem history_entry (S : Schedule B) {n : ℕ} (z : Draw H d n) (t : ℕ)
-    (u : Fin (t+1)) :
-    history p E.φ E.data (E.routine S) 0 (plain H d) z t u = E.weights p S u.val z := by
-  induction t with
-  | zero =>
-    obtain rfl := Fin.eq_zero u
-    rfl
-  | succ t ih =>
-    refine Fin.lastCases ?_ (fun v => ?_) u
-    · rfl
-    · simpa only [history, Fin.snoc_castSucc, Fin.coe_castSucc] using ih v
 
 /-- Replaying the realized error sequence reproduces every finite logit on the same draw. -/
 private theorem f_prescribed (S : Schedule B) {n : ℕ} (z : Draw H d n) (t : ℕ) :
