@@ -7,10 +7,6 @@ import torch.fx as fx
 from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_leaves
 
-from .activations import traced_functions, traced_methods
-
-ACTIVATION_FUNCTIONS = traced_functions()
-ACTIVATION_METHODS = traced_methods()
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 SUBTRACTIONS = {"sub", "subtract", "rsub"}
 ARITHMETIC = {"add", "mul", "truediv", "div", *SUBTRACTIONS}

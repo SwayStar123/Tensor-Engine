@@ -478,6 +478,15 @@ def test_ns_divided_difference_rejects_overflowing_results(steps, s, t):
         sc.ns_divided_difference(steps, s, t)
 
 
+def test_ns_divided_difference_skips_overflowing_unused_iterate():
+    from tensor_engine.newton_schulz import NEWTON_SCHULZ
+
+    a, b, c = NEWTON_SCHULZ
+    s = 1e65
+    expected = a + b * s ** 2 + c * s ** 4
+    assert sc.ns_divided_difference(1, s, 0.0) == pytest.approx(expected)
+
+
 def test_divergence_has_the_repeated_singular_value_limit():
     """A generic cubic spectral map uses the continuous weight at a nondegenerate repeated spectrum."""
     g = np.diag([2.0, 2.0, 1.0])

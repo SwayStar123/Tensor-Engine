@@ -15,7 +15,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono, mono_max
-from ..graph import Graph, Tensor
+from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
@@ -23,7 +23,7 @@ from ..rulelang import semantics
 from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    PositionMap, Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys,
                    gradient_formed, passes, visible_counts, visible_keys, same_axes)
-from .keymask import Keymask, Visibility
+from .keymask import Keymask, Visibility, require_valid_scores
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
 MASKS = get_args(Mask)
@@ -211,7 +211,7 @@ class Softmax(Primitive):
             if x.shape[keys] and bool(hidden.all(keys).any()):
                 raise LimitRefusal(f"{name}: a fully masked softmax row has no visible finite key")
             masked = x.mask
-            fn = lambda s: softmax(s.masked_fill(masked, float("-inf")), _mask(op))
+            fn = lambda s: softmax(s.masked_fill(masked, float("-inf")), _mask(op), restricted=True)
         return model.smooth(fn, op, x, x.axes, name)
 
 
@@ -293,18 +293,19 @@ def _nonempty_masked_rows(scores: Tensor) -> bool:
     if isinstance(primitive, Keymask):
         count = op.attrs["count"]
         source = op.inputs[0]
-        if not isinstance(count, int) or count <= 0 or not plain_rows(source):
+        minimum = (count.extent or 1) if isinstance(count, Dim) else count
+        if not isinstance(minimum, int) or minimum <= 0 or not plain_rows(source):
             return False
         if op.attrs["mode"] == "window":
             if (extents := _pair_extents(source)) is not None:
                 queries, keys = extents
-                return keys > 0 and queries <= keys + count - 1
+                return keys > 0 and queries <= keys + minimum - 1
             return _square_scores(source)
         if op.attrs["mode"] == "topk":
             return _nonempty_masked_rows(op.inputs[1])
         return False
     if op.kind == "concat":
-        combine = any if op.attrs["along"] == "positions" else all
+        combine = any if op.attrs["along"] == "positions" and op.attrs.get("physical_axis", 2) == 2 else all
         return combine(_nonempty_masked_rows(x) for x in op.inputs)
     held = [x for x in op.inputs if not plain_rows(x)]
     return (len(held) == 1 and primitive.hidden_after(op, MASKED) == KEPT
@@ -381,7 +382,7 @@ def causal_softmax(scores):
     return softmax(scores, "causal")
 
 
-def softmax(scores, mask: str = "causal", *, restricted: bool = True):
+def softmax(scores, mask: str = "causal", *, restricted: bool = False):
     """Softmax over keys (dim 2), causally masked or unmasked."""
     import torch
     allowed = None
@@ -399,13 +400,7 @@ def softmax(scores, mask: str = "causal", *, restricted: bool = True):
             valid = valid | torch.isneginf(scores)
         elif allowed is not None:
             valid = valid | ~allowed
-        rows = valid.all(dim=2) & finite.any(dim=2)
-        # Inspect every lane when GraphModel runs under torch.func transforms.
-        functorch = torch._C._functorch
-        while functorch.is_functorch_wrapped_tensor(rows):
-            rows = functorch.get_unwrapped(rows)
-        if not bool(rows.all()):
-            raise ValueError("softmax requires a visible finite key and finite visible scores in every nonempty row")
+        require_valid_scores(valid.all(dim=2) & finite.any(dim=2))
     return torch.softmax(scores, dim=2)
 
 

@@ -85,17 +85,29 @@ def test_dependent_extent_refuses_incompatible_reference_sizes():
         g.require_dim_multiple(target, source)
 
 
-def test_dependent_extent_refuses_a_fixed_target_for_a_growing_source():
+@pytest.mark.parametrize("growth", [0, 0.5, 2])
+def test_dependent_extent_refuses_incompatible_growth(growth):
     g = Graph()
-    source, target = g.dim("have", width=1), g.dim("want", base_size=4)
-    with pytest.raises(ValueError, match="fixed dimension want cannot depend on growing dimension have"):
+    source = g.dim("have", base_size=2, width=1)
+    target = g.dim("want", base_size=8, width=growth)
+    with pytest.raises(ValueError, match="match its growth law"):
         g.require_dim_multiple(target, source)
+    with pytest.raises(ValueError, match="expand requires want to be a positive integer multiple of have"):
+        g.expand(g.input("x", source, encoding="dense"), (target,), "copied", new=())
 
 
 def test_dependent_extent_refuses_a_foreign_dimension():
     g = Graph()
     with pytest.raises(ValueError, match="dimensions of the same graph"):
         g.require_dim_multiple(g.dim("want"), Graph().dim("have"))
+
+
+def test_dependent_extent_refuses_a_shrinking_repeat_count():
+    g = Graph()
+    source = g.dim("have", base_size=2, width=1)
+    target = g.dim("want", base_size=8, width=0.5)
+    with pytest.raises(ValueError, match="no shrinking repeat axis"):
+        g.require_dim_multiple(target, source, copies=target.size - source.size)
 
 
 class _Repeat(nn.Module):
@@ -145,3 +157,34 @@ def test_frontend_refuses_unproved_runtime_tensor_repeats():
 def test_frontend_refuses_flattening_repeat():
     with pytest.raises(FrontendError, match="repeat_interleave must retain the input axes"):
         _trace_repeat(lambda _: _Repeat([2], dim=None))
+
+
+def test_frontend_refuses_runtime_size_as_a_feature_repeat():
+    class RepeatByLength(nn.Module):
+        def forward(self, x):
+            return x.repeat_interleave(x.size(1), dim=-1)
+
+    with pytest.raises(FrontendError, match="repeat_interleave count depends on a runtime value"):
+        _trace_repeat(lambda _: RepeatByLength())
+
+
+def test_frontend_matches_the_executed_repeated_parameter_extent():
+    class RepeatedReadout(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.project = nn.Linear(2, width, bias=False)
+            self.readout = nn.Linear(3 * width, 1, bias=False)
+
+        def forward(self, x):
+            return self.readout(self.project(x).repeat_interleave(3, dim=-1))
+
+    traced = _trace_repeat(RepeatedReadout)
+    sizes, ratios = traced._check_built_at(RepeatedReadout(3), {"width": 2.6}, frozenset())
+    target = next(op.output.dims[-1] for op in traced.graph.ops if op.kind == "expand")
+    shape = Shape(traced.base_sizes, ratios, {})
+    assert sizes["readout.weight"][target.name] == shape.size(traced.graph, target.name) == 9
+
+    incompatible = RepeatedReadout(3)
+    incompatible.readout = nn.Linear(8, 1, bias=False)
+    with pytest.raises(ValueError, match="is not its shape at scale"):
+        traced._check_built_at(incompatible, {"width": 2.6}, frozenset())

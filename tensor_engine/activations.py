@@ -355,15 +355,26 @@ class _Registry(MutableMapping[str, Activation]):
         self._shipped = MappingProxyType(shipped)
         self._entries = dict(shipped)
 
-    def _validate(self, name: str, activation: Activation) -> None:
+    def _validate(self, name: str, activation: Activation, value: float | None = None) -> None:
         from . import claims
 
-        selected = (activation.forward_claim, activation.second_moment_claim, activation.homogeneity_claim,
-                    activation.lipschitz_claim or "ACT_LIPSCHITZ", activation.backward_claim or "ACT_BACKWARD",
-                    *(activation.subgaussian_claims or ()))
-        for label in selected:
+        selected = [(activation.forward_claim, "forward", "x"),
+                    (activation.second_moment_claim, "second moment", "x"),
+                    (activation.homogeneity_claim, "homogeneity", "x"),
+                    (activation.lipschitz_claim or "ACT_LIPSCHITZ", "change", "dx"),
+                    (activation.backward_claim or "ACT_BACKWARD", "backward", "g")]
+        if activation.subgaussian_claims is not None:
+            selected.extend(zip(activation.subgaussian_claims, ("sub-Gaussian forward", "sub-Gaussian change",
+                                                                "sub-Gaussian backward"), ("x", "dx", "g"), strict=True))
+        for label, slot, argument in selected:
             if label is not None:
-                self._bind(name, activation, getattr(claims, label))
+                claim = getattr(claims, label)
+                self._bind(name, activation, claim, value)
+                arguments = {variable for term in claim.terms for variable, _ in term}
+                constant_forward = not arguments and slot in ("forward", "sub-Gaussian forward")
+                if arguments != {argument} and not constant_forward:
+                    raise ValueError(f"activation {name!r} cannot select claim {claim.name!r} for {slot}: "
+                                     f"its terms must read only {argument!r}")
 
         if activation.readout_bracket is not None:
             claim = claims.CLAIMS.get(f"smooth_readout_bracket_{name}")
@@ -371,14 +382,21 @@ class _Registry(MutableMapping[str, Activation]):
                 raise ValueError(f"activation {name!r} has no matching readout bracket claim")
             self._bind(name, activation, claim)
 
-    def _bind(self, name: str, activation: Activation, claim) -> None:
+    def _bind(self, name: str, activation: Activation, claim, value: float | None = None) -> None:
         if claim.activation is None:
             return
         expected = self._shipped[claim.activation]
+        if value is not None and expected.parameter is not None:
+            expected = expected.parameter.member(value)
         torch, shipped_torch = activation.torch, expected.torch
         same_torch = torch is shipped_torch or (type(torch) is type(shipped_torch) is str and torch == shipped_torch)
         if not same_torch or activation.numpy is not expected.numpy or activation.parameter is not expected.parameter:
             raise ValueError(f"activation {name!r} cannot select claim {claim.name!r}: it must execute {claim.activation!r}")
+        for field in ("modules", "functions", "methods", "formulas"):
+            if set(getattr(activation, field)) - set(getattr(expected, field)):
+                raise ValueError(f"activation {name!r} cannot trace {field} outside {claim.activation!r}'s bindings")
+        if activation.options != expected.options:
+            raise ValueError(f"activation {name!r} cannot change {claim.activation!r}'s traced options")
 
     def _validate_shipped(self) -> None:
         for name, activation in self._shipped.items():
@@ -392,7 +410,7 @@ class _Registry(MutableMapping[str, Activation]):
         if parameter is None or not parameter.low < float(value) < parameter.high:
             raise KeyError(name)
         activation = parameter.member(float(value))
-        self._validate(name, activation)
+        self._validate(name, activation, float(value))
         return activation
 
     def __setitem__(self, name: str, activation: Activation) -> None:
@@ -536,7 +554,7 @@ ACTIVATIONS = _Registry({
     # (claims.ACT_SIN_LOWER).
     "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True,
                       lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
-    # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
+    # The real core is at least exp(-5); its rounded floor is still positive (claims.BOUNDED_DECAY_FORWARD).
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
                                 strictly_monotone=True, one_signed=True, nonnegative=True,
@@ -617,22 +635,23 @@ def numpy_functions() -> dict[str, Callable]:
     return {name: a.numpy for name, a in ACTIVATIONS.items()}
 
 
+@lru_cache(maxsize=2)
+def _traced_options(entries: tuple, field: str) -> dict:
+    out: dict = {}
+    for name, activation in entries:
+        for ref in getattr(activation, field):
+            out.setdefault(resolve(ref), {}).setdefault(activation.options, name)
+    return out
+
+
 def traced_modules() -> dict[type, dict[tuple, str]]:
     """torch module class -> its non-default options -> activation name (needs torch)."""
-    out: dict[type, dict[tuple, str]] = {}
-    for name, a in ACTIVATIONS.items():
-        for m in a.modules:
-            out.setdefault(resolve(m), {})[a.options] = name
-    return out
+    return _traced_options(tuple(ACTIVATIONS.items()), "modules")
 
 
 def traced_functions() -> dict[Callable, dict[tuple, str]]:
     """torch function -> its non-default options -> activation name (needs torch)."""
-    out: dict[Callable, dict[tuple, str]] = {}
-    for name, a in ACTIVATIONS.items():
-        for f in a.functions:
-            out.setdefault(resolve(f), {})[a.options] = name
-    return out
+    return _traced_options(tuple(ACTIVATIONS.items()), "functions")
 
 
 def traced_formulas() -> dict[Callable, str]:

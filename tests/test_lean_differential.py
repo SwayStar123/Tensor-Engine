@@ -107,6 +107,8 @@ def test_contract_softmax_attend(lean):
 
 
 def test_softmax_on(lean):
+    from tensor_engine.primitives.keymask import visible
+
     cases, refs = [], []
     s = torch.tensor([[[800.0, 2.0, 3.0], [1.0, 2.0, 800.0]]], dtype=torch.float64)
     causal = torch.ones_like(s, dtype=torch.bool).tril()
@@ -115,15 +117,16 @@ def test_softmax_on(lean):
         refs.append(torch.cat((p.new_ones(1), p)))
 
     s = _randn(torch.Generator().manual_seed(7), 1, 4, 2)
-    for masked in (keymask(s, "window", count=3), keymask(s, "blocks", block=2)):
-        for row, z in zip(s[0], masked[0]):
-            v, p = z.isfinite(), z.softmax(dim=0)
+    for mode, options in (("window", {"count": 3}), ("blocks", {"block": 2})):
+        visibility = visible(mode, *s.shape[-2:], **options)
+        masked = keymask(s, mode, **options)
+        for row, z, v in zip(s[0], masked[0], visibility):
             cases.append(["softmaxOn", str(len(row)), *floats(v.double()), *floats(row)])
             if v.any():
+                p = softmax(z.view(1, 1, -1), mask="none", restricted=True)[0, 0]
                 refs.append(torch.cat((p.new_ones(1), p)))
             else:
-                assert p.isnan().all()
-                refs.append(p.new_zeros(1))
+                refs.append(s.new_zeros(1))
 
     cases.append(["softmaxOn", "0"])
     empty = softmax(s[:, :, :0], mask='none')[0, 0]

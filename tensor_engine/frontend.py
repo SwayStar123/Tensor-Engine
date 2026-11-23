@@ -71,13 +71,14 @@ class ProbedEffectivePositions:
     cross_use_gradient_energy: tuple[float, ...]
 
 from . import torch_ops as ops
-from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
+from .activations import ACTIVATIONS, member, traced_functions as activation_functions
+from .activations import traced_methods, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .buffers import BufferFamily
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
-from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
+from .fx_ops import (ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
                           out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
@@ -281,7 +282,6 @@ class ParameterMap:
 
 
 # what traces to each activation (`activations.ACTIVATIONS`)
-ACTIVATION_MODULES = traced_modules()
 SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x + pi/2)
 SHAPE_ONLY = {"expand", "view", "reshape", "repeat", "zeros", "ones"}     # scalar arguments set only the shape
 FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the given shape
@@ -552,12 +552,12 @@ def _capped_node(node, modules: dict) -> bool:
     with a cap (`Activation.magnitude`; a shifted one's), or a view, cast, sign flip or join of such values."""
     def leaf(m):
         if m.op == "call_module":
-            names = ACTIVATION_MODULES.get(type(modules[m.target]), {}).values()
+            names = traced_modules().get(type(modules[m.target]), {}).values()
         elif m.op == "call_function":
             shifted = SHIFTED_FUNCTIONS.get(m.target)
-            names = [shifted.activation] if shifted else ACTIVATION_FUNCTIONS.get(m.target, {}).values()
+            names = [shifted.activation] if shifted else activation_functions().get(m.target, {}).values()
         elif m.op == "call_method":
-            name = getattr(SHIFTED_METHODS.get(m.target), "activation", ACTIVATION_METHODS.get(m.target))
+            name = getattr(SHIFTED_METHODS.get(m.target), "activation", traced_methods().get(m.target))
             names = [name] if name else []
         else:
             return False
@@ -729,20 +729,25 @@ class Traced:
         """Entries of ``dims``, each of the size the model was built with (`_built_sizes`)."""
         return math.prod(sizes[dim.name] for dim in dims)
 
-    def _extent_size(self, extent, ratios: Mapping[str, float]) -> float:
-        """The exact ``base * ratio`` of a dim (clean of float noise), a fixed integer extent as is."""
-        if isinstance(extent, Dim):
-            return round(self.base_sizes[extent.name] * extent.size.value(ratios), 9)
-        return extent
-
     def _built_sizes(self, param: Param, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
         """Each dim's size in ``param`` stored as ``shape`` where ``extents`` at ``ratios`` are expected; None if
-        ``shape`` is not that. A builder may floor or ceil ``base * ratio`` (``int(8 * width / 3)``). The stored dims
+        ``shape`` is not that. Independent dims can floor or ceil, and linked dims use the graph extent. Stored dims
         are matched to the extents in blocks of equal entries in the base build (`_storage_blocks`: a convolution's
         kernel dims are one extent, a grouped convolution's merged channels several), each block compared dim by dim."""
-        exact = [self._extent_size(extent, ratios) for extent in extents]
-        options = [{max(1, math.floor(size)), max(1, math.ceil(size))} for size in exact]
-        sizes = {dim.name: max(1, round(self._extent_size(dim, ratios)))
+        def size(dim, rounding=round):
+            return self.graph.dim_extent(dim, self.base_sizes, ratios, rounding=rounding)
+
+        linked = self.graph.dim_multiples.keys() | {source for source, _ in self.graph.dim_multiples.values()}
+
+        def allowed(extent):
+            if not isinstance(extent, Dim):
+                return {extent}
+            if extent in linked:
+                return {size(extent)}
+            return {size(extent, lambda n: math.floor(round(n, 9))), size(extent, lambda n: math.ceil(round(n, 9)))}
+
+        options = [allowed(extent) for extent in extents]
+        sizes = {dim.name: size(dim)
                  for dim in (*param.shape, *(extent for extent in extents if isinstance(extent, Dim)))}
         base_stored = self.stored_shapes[param.name]
         base = [self.base_sizes[extent.name] if isinstance(extent, Dim) else extent for extent in extents]
@@ -1877,7 +1882,7 @@ def _leaf_functions() -> dict:
     import types
     from .primitives import traced_functions
     leaves = dict(traced_functions())
-    for fn in ACTIVATION_FUNCTIONS:
+    for fn in activation_functions():
         if isinstance(fn, types.FunctionType):
             leaves.setdefault(fn, None)
     return leaves
@@ -3612,11 +3617,11 @@ class _Builder:
         tensors = [value for value in operands if isinstance(value, Value) and value.kind == "float"]
         physical = [value for value in tensors if value.physical_axes is not None]
         target = getattr(n1.target, "__name__", str(n1.target))
-        entrywise = (n1.target in ACTIVATION_FUNCTIONS or n1.target in ACTIVATION_METHODS
+        entrywise = (n1.target in activation_functions() or n1.target in traced_methods()
                      or n1.target in (operator.neg, torch.neg)
                      or target in {"neg", "clone"} or n1.op == "call_method" and target in IDENTITY_METHODS)
         if n1.op == "call_module":
-            entrywise = type(self.modules[0][n1.target]) in ACTIVATION_MODULES or all(
+            entrywise = type(self.modules[0][n1.target]) in traced_modules() or all(
                 isinstance(modules[n1.target], nn.Dropout) and (modules[n1.target].p == 0
                                                                 or not modules[n1.target].training)
                 for modules in self.modules)          # an identity dropout
@@ -4427,7 +4432,7 @@ class _Builder:
         default = vars(type(mod)())
         options = tuple(sorted((key, value) for key, value in vars(mod).items() if not key.startswith("_")
                                and key not in ("training", "inplace") and value != default[key]))
-        fn, params = _activation(n, ACTIVATION_MODULES[type(mod)], options)
+        fn, params = _activation(n, traced_modules()[type(mod)], options)
         return replace(x, tensor=self.g.act(x.tensor, fn, n.name, **params))
 
     def dropout_module(self, n, x: Value, mod, path: str) -> Value:
@@ -4942,17 +4947,17 @@ class _Builder:
         primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)
-        if t in ACTIVATION_FUNCTIONS:
+        if (variants := activation_functions().get(t)) is not None:
             signature = inspect.signature(_testing_overrides().get(t, t))   # operator.abs: its own
             bound = signature.bind(*n1.args, **n1.kwargs).arguments
             first = next(iter(signature.parameters))
             options = tuple(sorted((key, value) for key, value in bound.items() if key not in (first, "inplace", "out")
                                    and value != signature.parameters[key].default))
             x = self.val(bound[first])
-            fn, params = _activation(n1, ACTIVATION_FUNCTIONS[t], options)
+            fn, params = _activation(n1, variants, options)
             return replace(x, tensor=self.g.act(x.tensor, fn, n1.name, **params))
-        if n1.op == "call_method" and t in ACTIVATION_METHODS:
-            return replace(args[0], tensor=self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name))
+        if n1.op == "call_method" and (fn := traced_methods().get(t)) is not None:
+            return replace(args[0], tensor=self.g.act(args[0].tensor, fn, n1.name))
         if n1.op == "call_method" and t in IDENTITY_METHODS:
             dtype = self.records[0][n1.name].dtype
             if args[0].kind == "float" and not dtype.is_floating_point:
@@ -7073,18 +7078,22 @@ class _Builder:
 
     def repeat(self, n, x: Value) -> Value:
         """Lower uniform repeat_interleave to feature copies."""
+        repeats = node_argument(n, "repeats", 1)
+        counts = []
         for node, record in zip(self.groups[n.name], self.records):
-            repeats = node_argument(node, "repeats", 1)
-            count = record[repeats.name] if isinstance(repeats, fx.Node) else repeats
+            argument = node_argument(node, "repeats", 1)
+            count = record[argument.name] if isinstance(argument, fx.Node) else argument
             if isinstance(count, torch.Tensor):
-                if count.numel() != 1 or (isinstance(repeats, fx.Node) and repeats.op != "get_attr"):
+                if count.numel() != 1 or (isinstance(argument, fx.Node) and argument.op != "get_attr"):
                     raise FrontendError(f"{n.name}: repeat_interleave requires a scalar repeat count in every build")
                 count = count.item()
             if type(count) is not int or count <= 0:
                 raise FrontendError(f"{n.name}: repeat_interleave requires a positive repeat count in every build")
+            if isinstance(argument, fx.Node) and argument.op != "get_attr":
+                raise FrontendError(f"{n.name}: repeat_interleave count depends on a runtime value")
+            counts.append(count)
         if any(len(shape) != len(x.axes) for shape in self.shapes(n)):
             raise FrontendError(f"{n.name}: repeat_interleave must retain the input axes")
-        repeats = node_argument(n, "repeats", 1)
         axes = list(x.axes)
         for k, a in enumerate(x.axes):
             sizes = self.sizes(n, k)
@@ -7093,7 +7102,7 @@ class _Builder:
             if a.role == "feat":
                 target = self.dim(*sizes)
                 try:
-                    self.g.require_dim_multiple(target, a.dim)
+                    self.g.require_dim_multiple(target, a.dim, copies=self.factor(*counts))
                 except ValueError as exc:
                     raise FrontendError(f"{n.name}: {exc}") from exc
                 axes[k] = Axis("feat", target)
@@ -7653,6 +7662,6 @@ _MODULE_RULES = (
 def _module_rule(module: nn.Module) -> Callable | None:
     """The `_Builder` rule tracing ``module`` as one op (None: the trace goes through its forward). An activation
     matches its exact class: a subclass (nn.ReLU6 of nn.Hardtanh) is its own function."""
-    if type(module) in ACTIVATION_MODULES:
+    if type(module) in traced_modules():
         return _Builder.activation_module
     return next((rule for kinds, rule in _MODULE_RULES if isinstance(module, kinds)), None)

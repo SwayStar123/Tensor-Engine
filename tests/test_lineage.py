@@ -1898,7 +1898,7 @@ def test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt():
     g = Graph()
     vocab, d, h = g.dim("vocab"), g.dim("d"), g.dim("h")
     k, n = g.dim("k", width=Fraction(1, 2)), g.dim("n", width=1)
-    g.require_dim_multiple(n, k)
+    g.require_dim_multiple(n, k, copies=n.size - k.size)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     a, b = (g.expand(g.linear(x, (h, k), f"W_{name}"), (h, n), name, new=()) for name in "ab")
     g.loss(g.linear(g.contract(a, b, over=(n,), name="summed"), vocab, "head"))

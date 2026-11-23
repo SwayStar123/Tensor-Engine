@@ -117,7 +117,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     q = lin(a, (heads, head_dim), "W_q")
     if kv_groups:
         kv_heads = g.dim("kv_heads")
-        g.require_dim_multiple(heads, kv_heads)
+        g.require_dim_multiple(heads, kv_heads, copies=heads.size - kv_heads.size)
         k = g.expand(lin(a, (kv_heads, head_dim), "W_k"), (heads, head_dim), "k_rep", new=())
         v = g.expand(lin(a, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep", new=())
     else:
@@ -309,7 +309,7 @@ def parallel_block() -> Graph:
     g = Graph()
     vocab, d, d_ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("d_ff", width=1)
     heads, kv_heads, head_dim = g.dim("heads", width=1), g.dim("kv_heads"), g.dim("head_dim")
-    g.require_dim_multiple(heads, kv_heads)
+    g.require_dim_multiple(heads, kv_heads, copies=heads.size - kv_heads.size)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     q = g.rope(g.linear(h, (heads, head_dim), "W_q"), "q_rope", over=head_dim)
     k = g.expand(g.rope(g.linear(h, (kv_heads, head_dim), "W_k"), "k_rope", over=head_dim), (heads, head_dim), "k_rep",

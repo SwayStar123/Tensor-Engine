@@ -53,23 +53,83 @@ def test_cannot_override_a_parameterized_member():
 def test_parameter_factory_cannot_return_an_unbound_claim(monkeypatch):
     family = ACTIVATIONS["leaky_relu"]
     probe = replace(ACTIVATIONS["relu"], second_moment_claim="ACT_ABS_FORWARD")
-    monkeypatch.setitem(ACTIVATIONS, "probe", replace(family, parameter=replace(family.parameter, member=lambda _: probe)))
+    monkeypatch.setitem(ACTIVATIONS, "probe", replace(
+        family, forward_claim=None, parameter=replace(family.parameter, member=lambda _: probe)))
     with pytest.raises(ValueError, match="'probe@0.5'.*'act_abs_forward'.*execute 'abs'"):
         ACTIVATIONS["probe@0.5"]
 
 
-@pytest.mark.parametrize("name", ["probe", "relu"])
-def test_bound_claim_uses_the_registered_operation(monkeypatch, name):
+def test_bound_claim_uses_the_registered_operation(monkeypatch):
     import torch
 
     from tensor_engine import constants, torch_ops
 
+    name = "probe"
     monkeypatch.setitem(ACTIVATIONS, name, ACTIVATIONS["abs"])
     x = torch.tensor([-2.0, 1.0])
     assert torch.equal(torch_ops.act(x, name), x.abs())
     assert constants.act_rms(name, 3.0) == 3.0
     assert constants.act_rms(name, 0.0) == 0.0
     assert constants.act_moment(name, 1) == constants.act_moment("abs", 1)
+
+
+def test_graph_refuses_an_identity_claiming_bounded_decay(monkeypatch):
+    from tensor_engine.graph import Graph
+
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    probe = replace(ACTIVATIONS["identity"], forward_claim="BOUNDED_DECAY_FORWARD")
+    with pytest.raises(ValueError, match="'probe'.*'bounded_decay_forward'.*execute 'bounded_decay'"):
+        monkeypatch.setitem(ACTIVATIONS, "probe", probe)
+        g.act(x, "probe", "gate")
+    assert "gate" not in g.tensors
+
+
+@pytest.mark.parametrize("name", ["abs", "sigmoid"])
+def test_graph_refuses_a_forward_claim_for_backward(monkeypatch, name):
+    from tensor_engine.graph import Graph
+
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding="dense")
+    activation = ACTIVATIONS[name]
+    probe = replace(activation, backward_claim=activation.forward_claim)
+    with pytest.raises(ValueError, match="for backward.*'g'"):
+        monkeypatch.setitem(ACTIVATIONS, "probe", probe)
+        g.act(x, "probe", "result")
+    assert "result" not in g.tensors
+
+
+@pytest.mark.parametrize("updates", [{"modules": ("torch.nn.ReLU",)}, {"options": (("inplace", True),)}])
+def test_claim_bound_activation_refuses_foreign_trace_bindings(updates):
+    with pytest.raises(ValueError, match="'probe'.*'abs'"):
+        ACTIVATIONS["probe"] = replace(ACTIVATIONS["abs"], **updates)
+
+
+@pytest.mark.parametrize("spelling", ["module", "function", "method"])
+def test_frontend_refuses_a_relu_whose_registry_entry_now_executes_abs(monkeypatch, spelling):
+    import torch
+    from torch import nn
+
+    from tensor_engine.frontend import FrontendError, trace
+
+    class Model(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.activation = nn.ReLU()
+
+        def forward(self, x):
+            if spelling == "module":
+                return self.activation(x)
+            if spelling == "function":
+                return torch.relu(x)
+            return x.relu()
+
+    x = torch.tensor([[-1.0], [1.0]])
+    traced = trace(lambda _: Model(), lambda _: (x,), (2, 4), {"x": "BF"}, check=True)
+    assert any(op.kind == "act" and op.attrs["fn"] == "relu" for op in traced.graph.ops)
+    monkeypatch.setitem(ACTIVATIONS, "relu", ACTIVATIONS["abs"])
+    with pytest.raises(FrontendError, match="(?i)relu"):
+        trace(lambda _: Model(), lambda _: (x.abs(),), (2, 4), {"x": "BF"}, check=False)
 
 
 @pytest.mark.parametrize("input_rms", [-1.0, float("inf"), float("nan")])

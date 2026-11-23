@@ -290,7 +290,7 @@ def shortconv_window_scaling : Prop :=
     (N ^ σ) ^ 2 * (N ^ t * (N ^ t * (N ^ ξ) ^ 2)) = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * t + (1 : ℝ) * ξ)) ^ 2 ∧
     (N ^ σ) ^ 2 * (N ^ t * (N ^ ξ) ^ 2) = (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * t + (1 : ℝ) * ξ)) ^ 2
 
-/-- The executed gate (`Ops.boundedDecay`) lies in [exp(-5), 1], so its RMS has exponent zero. For g_min <= 0, the uncapped real core exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4.
+/-- The real gate (`Ops.boundedDecay`) lies in [exp(-5), 1]. The floating-point gate has a positive rounded floor, so its RMS also has exponent zero. For g_min <= 0, the uncapped real core exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4.
     Used by: rules.forward (act, bounded_decay: the capped decay gate in `activations`).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): activations._Registry._validate, primitives.act.range_claims, primitives.act._rule_set. -/

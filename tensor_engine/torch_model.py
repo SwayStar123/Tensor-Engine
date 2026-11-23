@@ -38,7 +38,8 @@ from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
-from .primitives.base import Moments, weight_std
+from .primitives.base import KEPT, MASKED, Moments, visible_keys, weight_std
+from .primitives.keymask import require_valid_scores
 from .provenance import coherent_at_init, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales
@@ -87,7 +88,7 @@ class Shape:
     def validate(self, graph: Graph) -> None:
         for d in graph.dims.values():
             d.validate_extent(self.base[d.name])
-        for target, source in graph.dim_multiples.items():
+        for target, (source, _) in graph.dim_multiples.items():
             self._base_repeats(target, source)
 
     def blocks(self, graph: Graph, stream: str) -> int:
@@ -594,8 +595,17 @@ class GraphModel(torch.nn.Module):
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""
         w = None if op.param is None else self.used_parameter(op, layer)
-        out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
-        return out * self.op_scale[(op, layer)] if (op, layer) in self.op_scale else out
+        primitive = of(op)
+        out = primitive.run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
+        if (op, layer) in self.op_scale:
+            out = out * self.op_scale[(op, layer)]
+        if primitive.elementwise and primitive.hidden_after(op, MASKED) == KEPT:
+            for source, scores in zip(op.inputs, xs):
+                restriction = visible_keys(source)
+                if restriction is not None and restriction.hidden == MASKED:
+                    # A restriction introduces -inf only at hidden keys and arithmetic must preserve that encoding.
+                    require_valid_scores(torch.where(scores.isneginf(), out.isneginf(), out.isfinite()))
+        return out
 
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]

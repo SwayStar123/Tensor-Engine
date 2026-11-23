@@ -23,6 +23,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 # ----- activations ---------------------------------------------------------------------------------------
 
 ACT_RELU_FORWARD = Claim(
+    activation="relu",
     name="act_relu_forward",
     used_by="rules.forward (act, relu: output scale = input scale), constants.act_rms (relu)",
     statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively "
@@ -125,6 +126,7 @@ ACT_BOUNDED_FORWARD = Claim(
 )
 
 ACT_SIGMOID_FORWARD = Claim(
+    activation="sigmoid",
     name="act_sigmoid_forward",
     bounds=Bounds.EXACT,
     used_by="primitives.act.Act.rule_set (the forward rule of sigmoid, `Activation.forward_claim`)",
@@ -152,6 +154,7 @@ ACT_SIGMOID_FORWARD = Claim(
 )
 
 ACT_HARDSIGMOID_FORWARD = Claim(
+    activation="hardsigmoid",
     name="act_hardsigmoid_forward",
     bounds=Bounds.EXACT,
     used_by=("rules.forward (act, hardsigmoid: a nonzero bounded output has exponent zero); the symmetric-law lower "
@@ -204,6 +207,7 @@ ACT_ABS_FORWARD = Claim(
 )
 
 ACT_LEAKY_RELU_FORWARD = Claim(
+    activation="leaky_relu",
     name="act_leaky_relu_forward",
     bounds=Bounds.EXACT,
     used_by=("rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs "
@@ -227,6 +231,7 @@ ACT_LEAKY_RELU_FORWARD = Claim(
 )
 
 ACT_EXP_FORWARD = Claim(
+    activation="exp",
     name="act_exp_forward",
     bounds=Bounds.EXACT,
     used_by="rules.forward (act, exp: a nonzero output on a bounded input range has exponent zero)",
@@ -248,6 +253,7 @@ Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
 )
 
 ACT_EXP_LIPSCHITZ = Claim(
+    activation="exp",
     name="act_exp_lipschitz",
     bounds=Bounds.EXACT,
     used_by="rules.delta (act, exp: the output's change is bounded by the input's on a bounded range)",
@@ -270,6 +276,7 @@ ACT_EXP_LIPSCHITZ = Claim(
 )
 
 ACT_EXP_BACKWARD = Claim(
+    activation="exp",
     name="act_exp_backward",
     bounds=Bounds.EXACT,
     used_by="rules.backward (act, exp: the input's gradient is the output's times exp of the input)",
@@ -294,6 +301,7 @@ ACT_EXP_BACKWARD = Claim(
 _SUBGAUSSIAN_LAW = "∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]"
 
 ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
+    activation="exp",
     name="act_exp_subgaussian_forward",
     bounds=Bounds.EXACT,
     used_by="rules.forward (act, exp on a sub-Gaussian input: exponent zero)",
@@ -317,6 +325,7 @@ ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
 )
 
 ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
+    activation="exp",
     name="act_exp_subgaussian_change",
     bounds=Bounds.EXACT,
     used_by="rules.delta (act, exp on a sub-Gaussian input: the output's change has the input change's exponent)",
@@ -348,6 +357,7 @@ ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
 )
 
 ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
+    activation="exp",
     name="act_exp_subgaussian_backward",
     used_by="rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale)",
     statement=("exp's executed backward `Ops.expVjp` (dy exp x) on a square-integrable output gradient g "
@@ -373,6 +383,7 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
 )
 
 ACT_SQRT_FORWARD = Claim(
+    activation="sqrt",
     name="act_sqrt_forward",
     bounds=Bounds.UPPER,
     used_by="rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero)",
@@ -394,6 +405,7 @@ ACT_SQRT_FORWARD = Claim(
 )
 
 ACT_SQRT_LIPSCHITZ = Claim(
+    activation="sqrt",
     name="act_sqrt_lipschitz",
     bounds=Bounds.UPPER,
     used_by="rules.delta (act, sqrt: the output's change is bounded by the input's on an input floored at m > 0)",
@@ -413,6 +425,7 @@ ACT_SQRT_LIPSCHITZ = Claim(
 )
 
 ACT_SQRT_BACKWARD = Claim(
+    activation="sqrt",
     name="act_sqrt_backward",
     bounds=Bounds.UPPER,
     used_by="rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m)",

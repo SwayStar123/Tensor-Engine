@@ -5609,13 +5609,17 @@ def test_a_sigmoid_floors_only_an_input_capped_at_every_step():
 def test_a_one_signed_activation_floors_only_as_declared_nonnegative(monkeypatch, negated):
     """relu is declared nonnegative, so relu(h) + c is floored at c; -relu is one-signed but nonpositive, so
     -relu(h) + c has no floor (it reaches below 0)."""
-    flipped = replace(ACTIVATIONS["relu"], torch=lambda x: -torch.relu(x), numpy=lambda x: -np.maximum(x, 0.0),
-                      nonnegative=False)
-    monkeypatch.setitem(ACTIVATIONS, "relu", flipped if negated else ACTIVATIONS["relu"])
+    name = "relu"
+    if negated:
+        name = "negative_relu"
+        flipped = replace(ACTIVATIONS["relu"], torch=lambda x: -torch.relu(x), numpy=lambda x: -np.maximum(x, 0.0),
+                          nonnegative=False, monotone=False, forward_claim=None, second_moment_claim=None,
+                          homogeneity_claim=None, modules=(), functions=(), methods=())
+        monkeypatch.setitem(ACTIVATIONS, name, flipped)
     g = Graph()
     h = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W")
-    shifted = g.offset(g.act(h, "relu", name="r"), "shifted", value=1.0)
-    assert ACTIVATIONS["relu"].one_signed
+    shifted = g.offset(g.act(h, name, name="r"), "shifted", value=1.0)
+    assert ACTIVATIONS[name].one_signed
     assert entry_floor(shifted) == (None if negated else POSITIVE)
 
 

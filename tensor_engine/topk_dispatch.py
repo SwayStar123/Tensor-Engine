@@ -20,7 +20,8 @@ import torch.fx as fx
 import torch.nn.functional as F
 
 from .errors import FrontendError
-from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
+from .activations import traced_functions, traced_methods
+from .fx_ops import (ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
                      identity_root, node_argument, op_key, size_read)
 from .primitives.grouped import grouped_linear
 from .primitives.route import route
@@ -502,7 +503,7 @@ class _Region:
         operands = []
         fx.map_arg((node.args, node.kwargs), operands.append)
         alone = [arg for arg in operands if arg in self.values] == [tensor_input(node)]
-        if node.target in ACTIVATION_FUNCTIONS or node.op == "call_method" and key in ACTIVATION_METHODS \
+        if node.target in traced_functions() or node.op == "call_method" and key in traced_methods() \
                 or node.target is F.linear or key == "neg":
             return alone
         if node.target in (F.rms_norm, F.layer_norm):

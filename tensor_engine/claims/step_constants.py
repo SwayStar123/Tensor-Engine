@@ -407,11 +407,14 @@ def quintic_divided_difference(a: float, b: float, c: float, steps: int, s: floa
     if s == -t and s != 0:
         raise ValueError("quintic_divided_difference is undefined for opposite inputs")
     divided, companion = 1.0, 0.0
-    for _ in range(steps):
+    for step in range(steps):
         local = a + b * (s ** 2 + t ** 2) + c * (s ** 4 + s ** 2 * t ** 2 + t ** 4)
         local_companion = s * t * (b + c * (s ** 2 + t ** 2))
-        divided, companion = (local * divided + local_companion * companion,
-                              local * companion + local_companion * divided)
+        next_divided = local * divided + local_companion * companion
+        if step == steps - 1:
+            return next_divided
+        companion = local * companion + local_companion * divided
+        divided = next_divided
         s = a * s + b * s ** 3 + c * s ** 5
         t = a * t + b * t ** 3 + c * t ** 5
     return divided
