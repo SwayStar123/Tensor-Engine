@@ -10,6 +10,7 @@ from torch import nn
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.coverage import coverage
 from tensor_engine.frontend import trace
+from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
 from tensor_engine.validate import fired, module_conformance
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests.known_misses import listed
@@ -130,7 +131,7 @@ def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(
     _, traced, derivation, rules = _case(post)
     cells = coverage(derivation, rules, measured, traced.build_axes)
     assert {name: set(by_coef) for name, by_coef in cells.items()} == {
-        name: {c for c in ("init_std", "multiplier", "lr", "eps", "weight_decay") if getattr(rule, c) is not None}
+        name: {c for c in PRODUCT_COEFFICIENTS if getattr(rule, c) is not None}
         for name, rule in rules.items()}
     out = conformed(rules, cells)
     failed = {(name, c) for name, by_coef in cells.items() for c, by_axis in by_coef.items()

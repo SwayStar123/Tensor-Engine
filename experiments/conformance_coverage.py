@@ -21,6 +21,7 @@ import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, trace, validate
 from tensor_engine.coverage import counts, coverage
+from tensor_engine.errors import REFUSALS
 from tensor_engine.model_zoo import torch_models as zoo
 
 DEPTH_RATIOS = (2, 4, 8)
@@ -98,7 +99,7 @@ def run(case: Case, seeds: int) -> dict:
         result = validate.module_conformance(case.build, case.example, traced, derivation, rules, optimizer,
                                              ratios=ratios, seeds=seeds, allow_unobservable=True,
                                              seq_len=case.seq_len())
-    except Exception as error:      # a refusal is a coverage outcome, recorded with its reason
+    except (*REFUSALS, ValueError) as error:       # a refusal is a coverage outcome, recorded with its reason
         refused = f"{type(error).__name__}: {error}"
         traceback.print_exc()
     cells = coverage(derivation, rules, result, axes, refused)
@@ -117,6 +118,8 @@ def main(argv=None):
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--out", type=Path, default=Path("runs/coverage"))
     args = parser.parse_args(argv)
+    if args.seeds < 2:
+        parser.error("--seeds: a check's margin needs at least 2 seeds")
     torch.set_num_threads(2)
     cases = zoo_cases() + (blind_cases(args.cases) if args.cases else [])
     if args.case:

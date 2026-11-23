@@ -17,6 +17,7 @@ from tensor_engine.frontend import (Traced, _Builder, _MULTIPLIERS, _symbolic_tr
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            UNBIASED, VALUE_SHARED, linear, matmul, reverse_subtract, sdpa, subtract,
                                            usable_roles)
+from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change,
@@ -421,6 +422,32 @@ def test_use_counts_read_an_embeddings_ids_and_a_floored_dim_at_their_built_size
         module_conformance(FlooredLM, example, traced, derivation, rules, SOAP, seeds=1)
 
 
+class TrainingDropout(nn.Module):
+    """``F.dropout(h, p, self.training)``: symbolic tracing bakes the mode in."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.down(F.dropout(torch.relu(self.up(x)), 0.5, self.training))
+
+
+def test_the_steps_execute_the_forward_traced_in_training_mode(monkeypatch):
+    """The probes run the eval-mode graph, the steps the training-mode one (its dropout active)."""
+    from tensor_engine import validate
+    modes = []
+    recorder = validate._ModuleRecorder
+
+    def spy(graph, *args, **kwargs):
+        dropout = next(n for n in graph.graph.nodes if n.target is F.dropout)
+        modes.append(node_argument(dropout, "training", 2))
+        return recorder(graph, *args, **kwargs)
+    monkeypatch.setattr(validate, "_ModuleRecorder", spy)
+    _conformance(TrainingDropout, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
+    assert True in modes and False in modes
+
+
 class BiasedMLP(nn.Module):
     """Biased nn.Linear, nn.LayerNorm and F.linear: each lowers to its op then a bias, in one FX node."""
 
@@ -726,7 +753,7 @@ def _projection_values(cls, name):
 
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    values, _, _, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    values, *_ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
     passes = {}     # per measured instance (one per width; the base build's records have no gradient): its passes
@@ -769,7 +796,7 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     assert traced.layout_nodes == {shifted: "up"}
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
     derivation = derive(traced.graph)
-    values, _, _, _ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    values, *_ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
@@ -876,11 +903,16 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
         return used
 
     monkeypatch.setattr(HeldSelection, "mask", spy)
-    module_conformance(TopKAttention, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
-    passes = len(draws) // 3        # per ratio: probe, step, each class's own step and decay (`_class_changes`), after
-    assert len(draws) == 3 * passes and passes == 3 + 2 * 6         # six stepped classes, each with a decay
+    rules = parameterize(derivation, ADAM)
+    module_conformance(TopKAttention, example, traced, derivation, rules, ADAM, seeds=1)
+    stepped = [rule for rule in rules.values() if rule.lr is not None]
+    # per ratio: probe, step, each class's own step and decay (`_class_changes`), after; the first ratio also runs the
+    # gradient signal's float32 and float64 passes (`_gradient_signal`)
+    passes = 3 + len(stepped) + sum(rule.weight_decay is not None and rule.init_std is not None for rule in stepped)
+    assert len(draws) == 3 * passes + 2
     moved = False
-    for probe, *held in (draws[i:i + passes] for i in range(0, len(draws), passes)):
+    for probe, *held in (draws[start:end] for start, end in ((0, passes + 2), (passes + 2, 2 * passes + 2),
+                                                             (2 * passes + 2, 3 * passes + 2))):
         assert all((later[0] == probe[0]).all() for later in held)
         moved |= any(bool((later[1] != probe[0]).any()) for later in held)
     assert moved, "no selection moved: the test would not tell holding from redrawing"

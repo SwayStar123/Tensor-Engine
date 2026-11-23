@@ -7,9 +7,9 @@ buffers added by name (`module_call`).
 """
 from __future__ import annotations
 
+import itertools
 import math
 import operator
-import itertools
 from dataclasses import dataclass, field
 from typing import Callable
 

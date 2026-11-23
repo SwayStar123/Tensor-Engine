@@ -746,9 +746,7 @@ class Traced:
         extent, a grouped convolution's merged channels several), each block compared dim by dim."""
         exact = [self._extent_size(extent, ratios) for extent in extents]
         rounded = [{max(1, math.floor(size)), max(1, math.ceil(size))} for size in exact]
-        widened = [options if not isinstance(extent, Dim) or (base := self.base_sizes[extent.name]) == size else
-                   set(range(max(1, math.floor(self.base_bounds[extent.name][0] * size / base)),
-                             math.ceil(self.base_bounds[extent.name][1] * size / base) + 1))
+        widened = [self._rounded_base_sizes(extent, size) or options
                    for extent, size, options in zip(extents, exact, rounded)]
         sizes = {dim.name: max(1, round(self._extent_size(dim, ratios)))
                  for dim in (*param.shape, *(extent for extent in extents if isinstance(extent, Dim)))}
@@ -774,6 +772,14 @@ class Traced:
             raise FrontendError(f"{param.name}: {'; '.join(sorted(unclear)) or 'its stored dims'} at {tuple(shape)}: "
                              "the dims' sizes cannot be told apart")
         return sizes | dict(found.pop()) if found else None
+
+    def _rounded_base_sizes(self, extent, size: float) -> set[int] | None:
+        """The sizes a scaled dim may have been built at where its builder rounded the base too (`base_bounds`); None
+        for a fixed or unscaled extent."""
+        if not isinstance(extent, Dim) or self.base_sizes[extent.name] == size:
+            return None
+        lo, hi = (bound * size / self.base_sizes[extent.name] for bound in self.base_bounds[extent.name])
+        return set(range(max(1, math.floor(lo)), math.ceil(hi) + 1))
 
     @staticmethod
     def _block_sizes(param: Param, blocks, base_stored, extents, options, shape) -> dict[str, int] | str | None:
@@ -802,7 +808,7 @@ class Traced:
         return built
 
     def built_sizes(self, model: nn.Module, scale: Mapping[str, float]) -> dict[str, int]:
-        """Each parameter dim's size in ``model`` built at ``scale``, its builder's rounding included (`_built_sizes`)."""
+        """Each parameter dim's size in ``model`` built at ``scale``, its builder's rounding included."""
         built, _ = self._check_built_at(model, scale, frozenset())
         return {dim: size for sizes in built.values() for dim, size in sizes.items()}
 

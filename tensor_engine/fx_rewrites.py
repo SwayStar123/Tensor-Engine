@@ -53,8 +53,7 @@ def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
         with gm.graph.inserting_before(node):
             parts = [gm.graph.call_method("unsqueeze", (tensor, dim)) for tensor in tensors]
             joined = gm.graph.call_function(torch.cat, (parts, dim))
-        for created in (*parts, joined):
-            created.meta = dict(node.meta)
+        inherit_meta(node, (*parts, joined))
         node.replace_all_uses_with(joined)
         name = node.name
         gm.graph.erase_node(node)
@@ -182,8 +181,8 @@ def _fake_shapes(gm: fx.GraphModule, inputs: tuple) -> None:
 
 
 def inherit_meta(node: fx.Node, created) -> None:
-    """Give nodes a rewrite inserts for ``node`` its meta but its value's, so they keep its module path (structural
-    positions agree across builds)."""
+    """Give nodes a rewrite inserts for ``node`` its meta except its value (``val``, ``example_value``), so they keep
+    its module path (structural positions agree across builds)."""
     for new in created:
         new.meta = {key: value for key, value in node.meta.items() if key not in ("val", "example_value")}
 
@@ -209,6 +208,7 @@ def canonical_addmm(gm: fx.GraphModule) -> None:
         with gm.graph.inserting_before(node):
             transposed = gm.graph.call_method("t", (weight,))
             linear = gm.graph.call_function(F.linear, (x, transposed, bias))
+        inherit_meta(node, (transposed, linear))
         node.replace_all_uses_with(linear)
         gm.graph.erase_node(node)
         rewritten = True
@@ -247,6 +247,7 @@ def parameter_matmuls_as_linear(gm: fx.GraphModule) -> None:
         elif parameter(weight):
             with gm.graph.inserting_before(node):
                 weight = gm.graph.call_method("t", (weight,))
+            inherit_meta(node, (weight,))
         else:
             continue
         with gm.graph.inserting_before(node):

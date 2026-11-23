@@ -43,8 +43,8 @@ def _outcome(check: Check, level: float) -> Outcome:
 
 
 def _cell(keys, by_key: Mapping, level: float, why: Mapping) -> Cell:
-    """The worst outcome of the checks reading it (passed if any passing one is two-sided, else bounded); the keys no
-    check measures are named with why."""
+    """The worst outcome of the checks reading it (bounded if any passing one is one-sided); the keys no check
+    measures are named with why."""
     found = [by_key[k] for k in keys if k in by_key]
     missing = [k for k in keys if k not in by_key]
     unmeasured = "; ".join(dict.fromkeys(why.get(k, f"no check measures {k[0]}") for k in missing))
@@ -52,8 +52,6 @@ def _cell(keys, by_key: Mapping, level: float, why: Mapping) -> Cell:
         return Cell(Outcome.UNCHECKED, unmeasured)
     outcomes = {_outcome(c, level) for c in found}
     worst = min(outcomes, key=list(Outcome).index)
-    if worst is Outcome.BOUNDED and Outcome.PASSED in outcomes:    # its checks read distinct quantities (`READS`):
-        worst = Outcome.PASSED                                      # a two-sided one closes the open side
     reasons = [c.undetermined for c in found if c.undetermined] if worst is Outcome.UNDETERMINED else []
     reasons += [f"unmeasured {', '.join(f'{q} {n}' for q, n in missing)}: {unmeasured}"] if missing else []
     return Cell(worst, "; ".join(reasons), tuple(map(str, found)))

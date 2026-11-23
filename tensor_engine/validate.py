@@ -116,7 +116,8 @@ class HeldSelection:
 class ModuleConformance(dict):
     """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed, the quantities it
     measured no check of, with why (``unchecked``: {axis: {(quantity, name): reason}}), each stepped class's gradient
-    over its float rounding (``signal``: {axis: {name: ratio}}, `_gradient_signal`), and the parameters it checked
+    over its float rounding at the first size (``signal``: {axis: {name: ratio}}, `_gradient_signal`; its largest
+    over the seeds, so residue at every seed), and the parameters it checked
     unchanged (``unstepped``)."""
 
     def __init__(self):
@@ -1360,6 +1361,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                              init_law, seq_len)
                 traced.hold_modes(model.eval())
                 graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]    # its record runs: unheld
+                traced.hold_modes(model.train())    # a forward reading ``self.training`` traces per mode
+                train_graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]
+                traced.hold_modes(model.eval())
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
                     recorder = _ModuleRecorder(graph, traced.stack_outside, reference_positions)
@@ -1386,13 +1390,13 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         opt.zero_grad()
                         held.rewind()
                         traced.hold_modes(model.train())
-                        stepper = _ModuleRecorder(graph, traced.stack_outside, reference_positions)
+                        stepper = _ModuleRecorder(train_graph, traced.stack_outside, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if counted:
                             ratios_now, built = traced.ratios(scale), traced.built_sizes(model, scale)
 
-                            def size(dim):
+                            def size(dim):      # a dim no parameter holds has no built size: its scaled one
                                 return built.get(dim.name, round(dim.base_size * dim.size.value(ratios_now)))
 
                             def input_values(t):
@@ -1414,7 +1418,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                         p.grad.pow(2).mean().item())
                             for name, ms in layers.items():
                                 acc.setdefault(("param", name), []).append(float(np.mean(ms)))
-                            if ratio == ratios[0]:      # the largest ratio over the seeds: residue at every seed
+                            if ratio == ratios[0]:      # at the first size, its largest over the seeds
                                 stepped = {traced.engine_name(n) for n, p in model.named_parameters()
                                            if p.grad is not None and not zero("param", traced.engine_name(n))}
                                 for name, found in _gradient_signal(graph, inputs, traced, roles_at, held,
@@ -1433,7 +1437,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 return [probe.values[node] for node in probe.returned + probe.objectives]
 
                             loss_before = [recorder.values[node] for node in recorder.returned + recorder.objectives]
-                            changes, skipped = _class_changes(model, traced, d, rules, groups, decayed, loss_values,
+                            changes, skipped = _class_changes(model, traced, rules, groups, decayed, loss_values,
                                                               loss_before)
                             unchecked.update(skipped)
                             for key, change in changes.items():
@@ -1490,7 +1494,7 @@ def _gradient_signal(graph, inputs, traced, roles_at, held, classes) -> dict[str
             for cls, (signal, rounding) in out.items()}
 
 
-def _class_changes(model, traced, d: Derivation, rules, groups, decayed, loss_values: Callable, before) \
+def _class_changes(model, traced, rules, groups, decayed, loss_values: Callable, before) \
         -> tuple[dict, dict]:
     """Per stepped parameter class (engine name), the loss inputs' RMS change from its first step alone ("step"), and
     the part its weight decay makes ("decay": the step with ``decayed``'s decay less the one without), the gradients
@@ -1548,6 +1552,12 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, grad
         engine = engine_slope(rule.eps, axis, ratios)
         bound = (Bound(LOWER, f"eps sized at {r.eps_gradient}, below the first step's gradient {r.grad}")
                  if r.eps_gradient not in (None, r.grad) and engine < tracking - SLOPE_ROUNDING else None)
+        if c.side is not None:      # a one-sided gradient leaves its eps open on the side ``rate`` maps it to
+            side = c.side if rate > 0 else {LOWER: UPPER, UPPER: LOWER}[c.side]
+            if bound is not None and bound.side != side:
+                skipped["eps", c.name] = f"open on both sides: {bound.why}; its gradient's check is {c.side}-sided"
+                continue
+            bound = bound or Bound(side, f"its gradient's check is one-sided ({c.side})")
         out.append(Check("eps", c.name, engine, tracking + rate * c.error, abs(rate) * c.se, c.seeds, bound,
                          stated=c.stated))
     return out, skipped
@@ -1683,7 +1693,8 @@ def _structural_zeros(graph):
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
              "delta": lambda n: o.change[n] != 1, "param": lambda n: o.update[n] != 1}
     first["step"] = first["param"]      # a class's own step moves nothing where its update is zero
-    return lambda quantity, name: quantity in first and first[quantity](name)
+    first["decay"] = lambda n: False    # a nonzero weight decays (a zero one is not measured, `_class_changes`)
+    return lambda quantity, name: first[quantity](name)
 
 
 def measure_noise_layers(model: GraphModel, inputs: dict, names=None,
