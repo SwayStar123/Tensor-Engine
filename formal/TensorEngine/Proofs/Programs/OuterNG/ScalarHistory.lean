@@ -83,12 +83,17 @@ theorem replayPrefix_smooth (P : PrimitiveProgram M V r) (h : SmoothPrefix P.enc
   let A : (Fin (Fintype.card J) → ℝ) →L[ℝ] (Fin (Fintype.card I) → ℝ) :=
     ContinuousLinearMap.pi fun j => ContinuousLinearMap.proj
       (Fintype.equivFin J (includeSlot ((Fintype.equivFin I).symm j)))
+  have hA (u : Fin (Fintype.card J) → ℝ) (a : I) :
+      A u (Fintype.equivFin I a) = u (Fintype.equivFin J (includeSlot a)) := by
+    simp only [A, ContinuousLinearMap.pi_apply, ContinuousLinearMap.proj_apply, Equiv.symm_apply_apply]
   have heq : flatKernel (replayPrefix P).encoded.toScalarKernels k =
       fun u => flatKernel P.encoded.toScalarKernels k (A u) := by
     funext u
     cases hs : P.step k <;>
-      simp [flatKernel, PrimitiveProgram.encoded, PrimitiveProgram.lineKernel, replayPrefix, hs,
-        A, I, J, includeSlot, Fin.tail]
+      simp only [flatKernel, PrimitiveProgram.encoded, PrimitiveProgram.lineKernel, replayPrefix, hs] <;>
+      exact congr (congr (congrArg (fun a => P.kernel a k) (funext fun i => (hA u (.inl i)).symm))
+        (funext fun j => (hA u (.inr (none, j))).symm))
+        (funext fun t => funext fun j => (hA u (.inr (some t, j))).symm)
   rw [heq]
   exact Blocks.polySmooth_comp_linear (h k hk) A
 

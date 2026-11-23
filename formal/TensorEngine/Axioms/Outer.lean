@@ -26,10 +26,8 @@ namespace TensorEngine
 #print axioms nongaussian_master_identity_holds
 #print axioms nongaussian_scalar_in_probability_identity_holds
 #print axioms nongaussian_scalar_complete_identity_holds
-#print axioms nongaussian_scalar_ae_identity_holds
-#print axioms nongaussian_scalar_lp_identity_holds
-#print axioms nongaussian_scalar_rate_as_identity_holds
 #print axioms nongaussian_scalar_rate_identity_holds
+#print axioms rademacher_feedback_witness_identity_holds
 #print axioms gaussian_empirical_probability_identity_holds
 #print axioms gaussian_empirical_complete_identity_holds
 #print axioms gaussian_empirical_ae_identity_holds
@@ -40,10 +38,11 @@ namespace TensorEngine
 #print axioms log_copy_scaled_moments_identity_holds
 #print axioms wasserstein_sampling_comparison_identity_holds
 #print axioms gaussian_quantization_floor_identity_holds
-#print axioms gaussian_input_sampling_floor_identity_holds
 #print axioms Programs.OuterAS.copy_values
 #print axioms Programs.OuterAS.complete_inputs_of_all_programs
 #print axioms Programs.OuterAS.nexort_as_init_not_complete
 #print axioms Programs.OuterAS.nexort_copy_product_diverges
+#print axioms Programs.OuterNG.replayPrefix_agrees
+#print axioms Programs.OuterNG.replayPrefix_smooth
 
 end TensorEngine

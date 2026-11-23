@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.OuterNG.Feedback
 
 open MeasureTheory Filter Topology
@@ -39,7 +38,7 @@ theorem signMatMul_ket {r : ℕ} (i : Fin r) (s : ℝ) (ξ : Fin 1 → ℝ) :
   have hg : GenX.gramG P.mat P.tr P.scale φ 0
       (GenX.thetaStarG P.mat P.tr P.scale φ Outer.psi0 1 0) 0 0 = s ^ 2 := by
     unfold GenX.gramG GenX.inpM
-    simp only [dif_pos le_rfl, φ, Outer.phiH, hH, mul_one]
+    simp only [dite_eq_left le_rfl, φ, Outer.phiH, hH, mul_one]
     change (∫ _ : Fin 0 → ℝ, s * s ∂stdPi 0) = s ^ 2
     simp [pow_two]
   let θ := GenX.thetaStarG P.mat P.tr P.scale φ Outer.psi0 1 1
@@ -50,7 +49,7 @@ theorem signMatMul_ket {r : ℕ} (i : Fin r) (s : ℝ) (ξ : Fin 1 → ℝ) :
   unfold signColumn ScalarProgram.ketRow Outer.ket Outer.rowF
   rw [Fin.append_left]
   exact (GenX.zG_first_use P.mat P.tr P.scale φ (k := 0)
-    (fun j hj => absurd hj (Nat.not_lt_zero j)) 1 le_rfl θ ξ).trans (by rw [hp])
+    (fun j hj => absurd hj (Nat.not_lt_zero j)) 1 le_rfl θ ξ).trans (by rw [hp]; rfl)
 
 /-- Feed Avg(W1/√n) back into a second use of exactly the same sign matrix. -/
 def signHistory : ScalarHistory 1 0 1 2 :=

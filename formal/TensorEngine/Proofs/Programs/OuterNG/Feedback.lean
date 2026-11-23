@@ -41,8 +41,6 @@ private lemma norm_cons_le (y : ℝ) (v : Fin r → ℝ) :
   · simpa only [Fin.cons_zero, Real.norm_eq_abs] using le_max_left |y| ‖v‖
   · simpa only [Fin.cons_succ] using (norm_le_pi_norm v j).trans (le_max_right |y| ‖v‖)
 
-variable [IsProbabilityMeasure μ]
-
 private lemma scalarMoments_cons {v : ℕ → S → Fin r → ℝ} {y : ℕ → S → ℝ}
     (hm : ∀ n, AEMeasurable (fun ω => Fin.cons (α := fun _ => ℝ) (y n ω) (v n ω)) μ)
     (hv : ScalarMoments (fun _ => μ) v)
@@ -94,6 +92,8 @@ private lemma asRootRate_cons {v : ℕ → S → Fin r → ℝ} {b : Fin r → �
   exact mul_le_mul_of_nonneg_left ((norm_cons_le _ _).trans (max_le
     (le_add_of_nonneg_right (norm_nonneg _)) (le_add_of_nonneg_left (abs_nonneg _)))) (hw n)
 
+variable [IsProbabilityMeasure μ]
+
 /-- The induction invariant re-establishes uniform moments after every dependent Avg. -/
 private theorem nongaussian_history (H : ScalarHistory M V d r) (E : EntryLaws M)
     (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n))
@@ -121,7 +121,7 @@ private theorem nongaussian_history (H : ScalarHistory M V d r) (E : EntryLaws M
         ((hX n).measurable.aemeasurable.prodMk (hmv n))
     have hjoin (n : ℕ) : AEMeasurable (fun ω => Fin.cons (α := fun _ => ℝ) (y n ω) (v n ω)) μ := by
       have hc : Continuous (fun z : ℝ × (Fin r → ℝ) => Fin.cons (α := fun _ => ℝ) z.1 z.2) :=
-        continuous_fst.finCons continuous_snd
+        Continuous.finCons (A := fun _ => ℝ) continuous_fst continuous_snd
       exact hc.measurable.comp_aemeasurable ((hmy n).prodMk (hmv n))
     refine ⟨hjoin, scalarMoments_cons hjoin hMv (readout_moment_bound P E hs.2 hf hX hmv hMv), ?_,
       fun hr => asRootRate_cons (hrv hr) (hry (hrv hr))⟩
