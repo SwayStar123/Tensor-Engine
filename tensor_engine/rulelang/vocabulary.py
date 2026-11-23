@@ -58,10 +58,11 @@ def _support_over_size(env):
 
 
 def _router_source_count(name: str):
-    """The count ``name`` a flat routed use reads of its route's declared sources (`linear.router_source_counts`)."""
+    """The count ``name`` a flat routed use reads of its route's declared sources (`linear.source_reading`)."""
     def read(env):
-        from ..primitives.linear import router_source_counts
-        return next((count.size for count in router_source_counts(env.op, env.a) if count.input == name), None)
+        from ..primitives.linear import source_reading
+        reading = source_reading(env.op, env.a)
+        return next((count.size for count in (reading.counts if reading else ()) if count.input == name), None)
     return read
 
 

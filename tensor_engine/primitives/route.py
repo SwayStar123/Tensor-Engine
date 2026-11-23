@@ -255,14 +255,14 @@ def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
 def _unread_sources(op: Op, assumptions) -> tuple[str, ...]:
     """Why the sources declared for the route (`Assumptions.router_sources`) leave a reading at the selected-rows
     bound: no flat update's rows reach its scores carrying its selection, or one does not read them
-    (`linear.unread_sources`)."""
-    from .linear import router_source_counts, unread_sources
-    if op.output.name not in dict(assumptions.router_sources):
+    (`linear.source_reading`)."""
+    from .linear import source_reading
+    if op.output.name not in dict(assumptions.router_sources or ()):
         return ()
-    uses = [use for use, _ in _trained_uses(op, 0, assumptions, False)
-            if use.attrs.get("score_route") == op.output.name]
-    unread = [why for use in uses if (why := unread_sources(use, assumptions)) is not None]
-    if not unread and any(router_source_counts(use, assumptions) for use in uses):
+    readings = [reading for use, _ in _trained_uses(op, 0, assumptions, False)
+                if (reading := source_reading(use, assumptions)) is not None]
+    unread = [reading.unread for reading in readings if reading.unread is not None]
+    if readings and not unread:
         return ()
     why = "; ".join(unread) or "no flat update's rows reach its scores carrying its selection"
     return (f"route {op.output.name}: its declared router sources are not read ({why}); the selected-rows bound "
@@ -516,7 +516,7 @@ class Route(Primitive):
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
                 + (() if assumptions is None else _update_stated(op, assumptions, split)))
 
-    def base_counts(self, op, graph, assumptions=None):
+    def base_counts(self, op, graph, assumptions):
         over, values = op.inputs[0].dims[0], op.output.dims
         sizes = [d.base_size for d in values]
         top = top_base(op)

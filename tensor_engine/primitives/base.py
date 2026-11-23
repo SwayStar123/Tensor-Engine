@@ -512,10 +512,14 @@ class Primitive:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op)."""
         return {}
 
-    def base_counts(self, op: Op, graph, assumptions=None) -> tuple:
-        """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
-        where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
-        count none of them is has an unknown base value. ``assumptions``: where given, the counts they declare."""
+    def base_counts(self, op: Op, graph, assumptions) -> tuple:
+        """The counts its rules pass to claims (`crossover.BaseCount`), the ones ``assumptions`` declare among them,
+        with their values at the trace's base build where it knows them: what locates a crossover the derivation's
+        exponents drop (`crossover.crossovers`). A claim count none of them is has an unknown base value."""
+        return ()
+
+    def declared_crossovers(self, op: Op, assumptions) -> tuple:
+        """The crossovers at this use's change row of the counts ``assumptions`` declare for it (`Crossover`)."""
         return ()
 
     def eps_moment(self, op: Op, ins: list[Mono]) -> tuple[Mono, float | None] | None:

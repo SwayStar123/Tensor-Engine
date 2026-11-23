@@ -73,7 +73,6 @@ from . import (absorption, backward_scale, coordinates, copies, crossover, fixpo
 from .crossover import Crossover, Rise
 from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
-from .primitives.linear import router_source_crossovers
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
@@ -3632,7 +3631,7 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
 def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
     """Record in ``d`` the crossovers at each trained parameter use's change row, closed like the rules'
     (`rests_on`): its rank reading's (`Optimizer.rank_reading`), its rank floors' (`_rank_floor_crossovers`), a
-    routed member's selection's (`selection_crossovers`) and its declared sources' (`router_source_crossovers`);
+    routed member's selection's (`selection_crossovers`) and its declared counts' (`Primitive.declared_crossovers`);
     what each parameter's reading rests on (`derive_uncertified` states it)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
@@ -3642,7 +3641,7 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
             reading = readings.get(op.param.name)
             rank = () if reading is None else reading.crossovers_at(op.output.name)
             floors = _rank_floor_crossovers(d, optimizer, geometry, op)
-            sourced = router_source_crossovers(op, d.assumptions)
+            sourced = primitives.of(op).declared_crossovers(op, d.assumptions)
             if found := rank + floors + selection_crossovers(op, d.graph) + sourced:
                 own["delta", op.output.name] = _union(own.get(("delta", op.output.name), ()), found)
     for key, found in rests_on(d.graph, own, d.assumptions).items():
@@ -4686,9 +4685,9 @@ def _check_assumed_names(graph: Graph, assumptions: Assumptions) -> None:
     if unknown_means:
         raise DerivationError(f"broadcast_means names no broadcast parameter use: {unknown_means}")
     routes = {op.output.name for op in graph.ops if op.kind == "route"}
-    if unrouted := sorted({name for name, _ in assumptions.router_sources} - routes):
+    if unrouted := sorted({name for name, _ in assumptions.router_sources or ()} - routes):
         raise DerivationError(f"router_sources names no route of this graph: {unrouted}")
-    for name, declared in assumptions.router_sources:
+    for name, declared in assumptions.router_sources or ():
         if declared.coherent and declared.sources.axes - graph.scaling_axes:
             raise DerivationError(f"router_sources at {name}: {declared.sources} names "
                                   f"{sorted(declared.sources.axes - graph.scaling_axes)}, not a scaling axis of the "
@@ -4838,7 +4837,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
                    across_overlaps=None if assumptions.across_overlaps is None else tuple(
                        (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
-                   router_sources=tuple(
+                   router_sources=None if assumptions.router_sources is None else tuple(
                        (name, replace(declared, sources=along_scale(declared.sources, rates)) if declared.coherent
                         else declared) for name, declared in assumptions.router_sources),
                    broadcast_means=None if assumptions.broadcast_means is None else tuple(

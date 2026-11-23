@@ -1740,7 +1740,7 @@ _SETTLED = 2.0 ** 40        # the R past which a lag lift is taken settled at it
 _ONE_TERM = BaseCount("one", "one outer-product term per step", ONE, 1)     # where a shrinking R's reading ends
 
 
-def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
+def meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
     """The ratio along ``axis`` where ``a`` meets ``b`` (their exponents differ)."""
     return (b.base / a.base) ** (1 / float(a.size.get(axis) - b.size.get(axis)))
 
@@ -1771,7 +1771,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     for i, a in enumerate(others):
         for b in others[i + 1:]:
             if a.size.get(axis) != b.size.get(axis):
-                ratio = _meeting(a, b, axis)
+                ratio = meeting(a, b, axis)
                 meetings[math.log(ratio)] = ratio
     step = math.log(2) / 8
     for other in others:
@@ -2001,11 +2001,11 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
 
 def _crossings(axis: str, first: BaseCount, terms: list[BaseCount]) -> list[RankCrossing]:
     """Along ``axis`` r = min of ``terms`` is ``first`` (the smallest at the base) until the first term of smaller
-    exponent meets it (`_meeting`), or a shrinking ``first`` (R, a routed share) falls below one term per step
+    exponent meets it (`meeting`), or a shrinking ``first`` (R, a routed share) falls below one term per step
     (`_ONE_TERM`): a "below" crossing there; none where neither happens."""
-    meets = [(_meeting(first, c, axis), c.size.get(axis), c) for c in terms if c.size.get(axis) < first.size.get(axis)]
+    meets = [(meeting(first, c, axis), c.size.get(axis), c) for c in terms if c.size.get(axis) < first.size.get(axis)]
     if first.size.get(axis) < 0:
-        meets.append((_meeting(first, _ONE_TERM, axis), Fraction(0), _ONE_TERM))
+        meets.append((meeting(first, _ONE_TERM, axis), Fraction(0), _ONE_TERM))
     if not meets:
         return []
     ratio, other, nxt = min(meets, key=lambda m: m[:2])

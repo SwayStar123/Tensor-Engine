@@ -53,7 +53,7 @@ class Crossover:
     of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
     (``holds`` "above"); "below": a min's exponent ``leading`` holds only below it (the rank reading's,
     `calculus.RankReading.bounds`), a sum's whose leading term falls to the dropped one (a norm's eps,
-    `solve._eps_crossovers`), or a coverage's (``kind`` "coverage": 1 - (1 - q)^P, P draws each covering with
+    `solve._eps_crossovers`; ``dropped`` None: nothing is derived past it), or a coverage's (``kind`` "coverage": 1 - (1 - q)^P, P draws each covering with
     chance q, terms 1 and P q, ``base`` the counts (P q, P), `coverage_max_ratio`: its law is exact, so ``power`` is
     not read and ``constant`` is 1). ``crossover``: the ratio to the base build where they are equal (None: unknown; inf:
     saturated, past the largest float);
@@ -67,7 +67,7 @@ class Crossover:
     claim: str
     kind: str
     leading: Fraction
-    dropped: Fraction
+    dropped: Fraction | None
     base: tuple[BaseCount, ...]
     crossover: float | None
     power: int
@@ -85,6 +85,8 @@ class Crossover:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
         if self.holds == "below" and self.kind not in ("alternatives", "identity", "coverage"):
             raise ValueError(f"a below crossover's terms are alternatives, an identity or a coverage, not {self.kind!r}")
+        if self.dropped is None and (self.holds, self.kind) != ("below", "alternatives"):
+            raise ValueError("only a below crossover of alternatives can leave what holds past it underived")
 
     def applies(self, step: int) -> bool:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
@@ -106,8 +108,10 @@ class Crossover:
         (None: the crossover is unknown): 0 for a "below" one (it bounds the ratio from above, `max_ratio`) or a gap
         within ``tolerance``; the crossover itself for alternatives (a max or min: past it the leading term is all of
         it)."""
+        if self.holds == "below":
+            return 0.0
         gap = float(self.leading - self.dropped)
-        if self.holds == "below" or abs(gap) <= tolerance:
+        if abs(gap) <= tolerance:
             return 0.0
         if self.kind == "alternatives" or self.crossover is None:
             return self.crossover
@@ -164,8 +168,9 @@ class Crossover:
                 else "".join(f"; identity under {a.name}" for a in self.under))
         steps = "" if self.regime == "any" else f", {self.regime}"
         if self.holds == "below":
+            past = "not derived" if self.dropped is None else self.dropped
             return (f"{self.tensor} {self.quantity}: {self.claim}'s exponent {self.leading} along {self.axis} holds "
-                    f"below {at}, {self.dropped} past it (set by {counts}; constant {constant}{unit}{steps})")
+                    f"below {at}, {past} past it (set by {counts}; constant {constant}{unit}{steps})")
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
                 f"{'' if self.conservative else '; not an upper bound'}{steps})")

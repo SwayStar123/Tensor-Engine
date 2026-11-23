@@ -129,7 +129,7 @@ class ShortConv(Primitive):
                                 param_activation=X)         # dw[c, j] = g_t[c] x_{t-j}[c] per position
     claims = rule_set.claims()
 
-    def base_counts(self, op, graph, assumptions=None):
+    def base_counts(self, op, graph, assumptions):
         kernel = op.attrs["kernel"]
         return (BaseCount("taps", f"taps {kernel.name}", kernel.size, kernel.base_size),)
 

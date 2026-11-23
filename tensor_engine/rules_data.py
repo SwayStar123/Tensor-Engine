@@ -247,7 +247,7 @@ def _ablations(derivation: Derivation):
                 yield f"assumption:{name}:remove", replace(assumptions, **{name: Mono()})
             continue
         if name == "router_sources":
-            for route, _ in value:
+            for route, _ in value or ():
                 yield f"assumption:router_sources:{route}:remove", replace(
                     assumptions, router_sources=tuple(entry for entry in value if entry[0] != route))
             continue
@@ -329,7 +329,7 @@ def _load_unsound(data) -> dict[tuple[str, str], tuple[Violation, ...]]:
 
 def _crossover(c: Crossover) -> dict:
     return {"tensor": c.tensor, "quantity": c.quantity, "axis": c.axis, "claim": c.claim, "kind": c.kind,
-            "leading": str(c.leading), "dropped": str(c.dropped),
+            "leading": str(c.leading), "dropped": None if c.dropped is None else str(c.dropped),
             "base": [{"input": b.input, "what": b.what, "size": _expression(b.size), "base": b.base, "bound": b.bound}
                      for b in c.base],
             "crossover": "inf" if c.crossover == math.inf else c.crossover,    # JSON has no infinity
@@ -346,7 +346,7 @@ def _crossovers(derivation: Derivation) -> list[dict]:
 def _load_crossover(c) -> Crossover:
     return Crossover(
         c["tensor"], c["quantity"], c["axis"], c["claim"], c["kind"], _rational(c["leading"], "crossovers.leading"),
-        _rational(c["dropped"], "crossovers.dropped"),
+        None if c["dropped"] is None else _rational(c["dropped"], "crossovers.dropped"),
         tuple(BaseCount(b["input"], b["what"], _decode_expression(b["size"], "crossovers.base.size"),
                         b["base"], b["bound"]) for b in c["base"]),
         _crossover_ratio(c["crossover"]), c["power"], c["constant"], tuple(c["unit"]),

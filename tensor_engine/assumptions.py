@@ -1577,7 +1577,8 @@ DECLARED_ROUTER_SOURCES = Stated(
     "(`RouterSources`: their fresh-token leverage count, the number of types at uniform frequencies, and its growth "
     "per axis), which the momentum window covers; diffuse inputs (not ``coherent``) share none. The selected scores' "
     "gradients have mean zero (else the floor's constant lies in [1, E[z^2 | selected]], no exponent). The occupied "
-    "rank min(sources, rows, rank cap) is at most the fan-in at the base build",
+    "rank J = min(sources, rows (1 - 1 / k)) is read as its smaller term at the base build and is at most the fan-in "
+    "there: checked where the fan-in's base size is known, assumed where it is not",
     consequence=("router_source_action",))
 
 SELECTED_BUILT_ROWS = Stated(
@@ -2152,8 +2153,9 @@ class Assumptions:
         Exact-output reads retain the stated remainder and Gaussian head-bound hypotheses; the Gram is not their proof.
     router_sources: per route (its output's name), what its router's input is a function of (`RouterSources`): a flat
         update of a parameter whose rows carry the route's selection then reads its selected-row change from
-        claims.ROUTER_SOURCE_ACTION in place of the selected-rows bound. Declared, never derived: the graph does not
-        show the data's sources. Default: none, the bound (the smallest such learning rate).
+        claims.ROUTER_SOURCE_ACTION in place of the selected-rows bound, on its input itself (on a change of that
+        input the bound stays, so the lr moves only where the router's input is held). Declared, never derived: the
+        graph does not show the data's sources. None (default): none, the bound (the smallest such learning rate).
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
@@ -2185,7 +2187,8 @@ class Assumptions:
     fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
     init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = field(default=None, metadata={"names": "random"})
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
-    router_sources: tuple[tuple[str, RouterSources], ...] = field(default=(), metadata={"names": "tensor"})
+    router_sources: tuple[tuple[str, RouterSources], ...] | None = field(default=None,
+                                                                         metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
@@ -2231,8 +2234,7 @@ class Assumptions:
             duplicates = sorted(output for output in set(names) if names.count(output) > 1)
             if duplicates:
                 raise ValueError(f"duplicate {name} outputs {duplicates}")
-        put("router_sources", self.router_sources or ())      # None (a caller dropping every tensor-named field): none
-        if any(not isinstance(sources, RouterSources) for _, sources in self.router_sources):
+        if any(not isinstance(sources, RouterSources) for _, sources in self.router_sources or ()):
             raise ValueError("router_sources values must be RouterSources instances")
         if self.broadcast_means is not None:
             if any(not isinstance(mean, BroadcastMean) for _, mean in self.broadcast_means):
