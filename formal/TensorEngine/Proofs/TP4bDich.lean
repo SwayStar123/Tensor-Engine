@@ -21,6 +21,18 @@ theorem tp4b_adaptive_epsilon_rescale_identity_holds : tp4b_adaptive_epsilon_res
 theorem tp4b_exponent_dichotomy_identity_holds : tp4b_exponent_dichotomy_identity :=
   @AbcdParam.exponent_dichotomy
 
+theorem tp4b_init_scales_identity_holds : tp4b_init_scales_identity :=
+  @Experiment.init_scales
+
+theorem tp4b_init_gradient_scales_identity_holds : tp4b_init_gradient_scales_identity :=
+  @Experiment.init_gradient_scales
+
+theorem tp4b_stable_faithful_identity_holds : tp4b_stable_faithful_identity :=
+  @Experiment.stable_faithful
+
+theorem tp4b_fixes_before_active_identity_holds : tp4b_fixes_before_active_identity :=
+  @Experiment.fixes_before_active
+
 theorem tp4b_endpoint_readout_radius_identity_holds : tp4b_endpoint_readout_radius_identity :=
   AbcdParam.endpoint_readout_radius
 

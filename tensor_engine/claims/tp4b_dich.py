@@ -28,6 +28,9 @@ _SMOOTH = ("The activation is differentiable with pseudo-Lipschitz derivative, a
            "and layer/time optimizer map is pseudo-Lipschitz.")
 _FROBENIUS = ("The modes are unscaled, update Frobenius norm, or current-weight Frobenius norm, "
               "with optional min(norm, threshold) in the two norm modes as printed in TP4b.")
+_EXPERIMENT = ("The plain Gaussian MLP has fixed data with a nonzero input, a ReLU-like activation and a "
+               "pseudo-Lipschitz optimizer that preserves sign on first-step inputs "
+               "[TP4b:1400–1411, Assumption 2.8.2]. Almost-sure statements use independent draws across widths.")
 
 TP4B_EQUIVALENT_IFF_SCALES = Claim(
     name="tp4b_equivalent_iff_scales",
@@ -95,6 +98,76 @@ TP4B_EXPONENT_DICHOTOMY = Claim(
     terms=(),
     lean_identity="""
 ∀ {L : ℕ} [NeZero L] (p : AbcdParam L) (h : p.TrainBounds), p.r = 0 ∨ 0 < p.r
+""",
+)
+
+TP4B_INIT_SCALES = Claim(
+    name="tp4b_init_scales",
+    used_by=_NO_RULE,
+    statement=("Initial preactivation and activation mean squares in every hidden layer are eventually "
+               "bounded above and away from zero a.s., and the initial logits are tight, iff a+b is "
+               "zero at input, 1/2 at interior layers and at least 1/2 at readout. Tightness corrects "
+               "the a.s. logit bound used by Lemma 2.8.10 [TP4b:417–428, 1482–1496, 1509–1516]. "
+               + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1)),
+  E.StableInit p ↔ p.InitStable
+""",
+)
+
+TP4B_INIT_GRADIENT_SCALES = Claim(
+    name="tp4b_init_gradient_scales",
+    used_by=_NO_RULE,
+    statement=("Under the stable initialization exponents, initial mean-square optimizer inputs are tight "
+               "for every admissible schedule and eventually bounded away from zero a.s. in every layer "
+               "for one positive-rate schedule, iff d_l = a_l+a_out+b_out in hidden layers and "
+               "d_out = a_out. This corrects per-routine faithfulness by requiring an attainable lower "
+               "bound and includes the readout as in Lemma 2.8.11 [TP4b:655–660, 1498–1502, 1521–1527]. "
+               + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1)) (hi : p.InitStable),
+  E.FaithfulAt p 0 ↔ p.InitFaithful
+""",
+)
+
+TP4B_STABLE_FAITHFUL = Claim(
+    name="tp4b_stable_faithful",
+    used_by=_NO_RULE,
+    statement=("Stability at initialization and throughout training, together with faithfulness at every "
+               "time, is equivalent to the initialization stability and faithfulness exponent conditions "
+               "and the training bounds r_l ≥ 0 in every layer, a_out+b_out+r ≥ 1 and b_out ≤ c_out, "
+               "where r is the minimum of the hidden radii. This corrects Thm 2.8.12 by using tightness "
+               "for initial logits and for changes from initialization at each fixed time under every "
+               "admissible schedule. Initial preactivation and activation mean squares are eventually "
+               "bounded above and away from zero a.s., and their mean-square changes are eventually "
+               "bounded above a.s. Mean-square optimizer inputs are tight for every admissible schedule. "
+               "Each finite prefix has one positive-rate schedule with a.s. eventual lower bounds in "
+               "every layer, including the readout [TP4b:1431–1439, 1482–1549]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1)),
+  (E.StableInit p ∧ E.StableTraining p ∧ ∀ t, E.FaithfulAt p t) ↔
+    p.InitStable ∧ p.InitFaithful ∧ p.TrainBounds
+""",
+)
+
+TP4B_FIXES_BEFORE_ACTIVE = Claim(
+    name="tp4b_fixes_before_active",
+    used_by=_NO_RULE,
+    statement=("Under the initialization stability and faithfulness exponents and the training bounds, "
+               "if all hidden radii through a given layer are strictly positive, then at that layer "
+               "the mean-square changes of preactivations and activations from initialization vanish "
+               "a.s. at each fixed time for every admissible schedule. The changes in both width-normalized "
+               "data-by-data Gram matrices also vanish a.s. [TP4b:1609–1645, 3035–3126, eq:Zzt]. "
+               + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (l : Fin (H+1)) (hr : ∀ j : Fin (H+1), j ≤ l → 0 < p.radius j.castSucc),
+  ∀ post kernel, E.Fixes p post kernel l
 """,
 )
 
@@ -489,7 +562,8 @@ TP4B_JACOBIAN_KET = Claim(
 
 CLAIMS = (
     TP4B_EQUIVALENT_IFF_SCALES, TP4B_HISTORY_SHIFT, TP4B_SGD_HISTORY, TP4B_ADAPTIVE_EPSILON_RESCALE,
-    TP4B_EXPONENT_DICHOTOMY, TP4B_ENDPOINT_READOUT_RADIUS, TP4B_UNIFORM_UNIQUE, TP4B_MUP_UNIQUE,
+    TP4B_EXPONENT_DICHOTOMY, TP4B_INIT_SCALES, TP4B_INIT_GRADIENT_SCALES, TP4B_STABLE_FAITHFUL,
+    TP4B_FIXES_BEFORE_ACTIVE, TP4B_ENDPOINT_READOUT_RADIUS, TP4B_UNIFORM_UNIQUE, TP4B_MUP_UNIQUE,
     TP4B_NTP_UNIQUE, TP4B_ZERO_SIGNAL_GRADIENT, TP4B_NTP_INITIAL_LOGITS_UNBOUNDED,
     TP4B_DISJOINT_POSITIVE_PHASES, TP4B_INTEGRAL_MUL_POS_OF_OVERLAP, TP4B_RESONANT_SLOPES_CAN_AGREE,
     TP4B_JACOBIAN_KET, TP4B_BASELINE_GP, TP4B_NT_MEMORYFUL, TP4B_NT_MEMORYLESS, TP4B_NT_TRANSPORT,
