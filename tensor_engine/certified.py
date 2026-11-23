@@ -9,11 +9,14 @@ CAP digits the value is refused as undecided, never guessed.
 The domain (`depth_law`'s queries): depths at most 2^DEPTH_BITS; rho_0 and the drift g rationals of at most
 OPERAND_BITS bits (numerator and denominator); |g log2(L / L0)| <= SPAN_BITS; depth exponents e with |e| <= EXPONENT
 and denominator at most EXPONENT. In it every query is decided: an exact tie (rho_T = 1, a value on a float midpoint)
-by exact rational arithmetic within ROOT_BUDGET, anything else by intervals, which resolve a value whose relative
-distance to the boundary exceeds about 2^-17000 at CAP digits. That a value off a boundary is never nearer is an
-assumption, not a proof (operands of the domain's sizes are not known to come nearer than about 2^-8300; the
-differential test samples it). SPAN_BITS keeps the logs far inside Decimal's range; EXPONENT bounds the exact powers
-of a tie. Outside the domain a query may be refused as undecided."""
+by exact rational arithmetic within ROOT_BUDGET, anything else by intervals. Their last pass carries about 17000
+bits, of which interval amplification can take about 76 (a near-unit depth ratio under a steep drift), so a value is
+resolved once its relative distance to the boundary (rho_T = 1, or any float rounding midpoint) exceeds about
+2^-16930. That no value off a boundary comes nearer is an assumption, not a proof: an in-domain value is known within
+2^-12270 of a midpoint (L0 = 2^53, L = L0 + 1, rho_0 = 2^-4095, exponents (1, 2), a 4095-bit drift near
+-ln(1 - 2^-53) / ln(1 + 2^-53)), and published separation bounds are far weaker than the cap. SPAN_BITS keeps the
+logs far inside Decimal's range; EXPONENT bounds the exact powers of a tie. Outside the domain a query may be refused
+as undecided."""
 import math
 from collections.abc import Callable
 from decimal import MAX_EMAX, MIN_EMIN, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN, Context, Decimal

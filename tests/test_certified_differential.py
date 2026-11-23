@@ -6,8 +6,10 @@ reference allows it anywhere in v (1 +- DELTA). Draws outside it (depths up to 2
 refused as undecided. Never another exception. The law runs on fabricated exponents (`_solution` replays a real
 derivation with them), so its arithmetic is drawn widely; the exponents' extraction from the ends is
 `tests/test_depth_law.py`'s."""
+import dataclasses
 import math
 import random
+import sys
 from fractions import Fraction
 
 import mpmath
@@ -70,18 +72,25 @@ def outcome(call):
 
 
 def in_domain(rho, drift, depth, base, pairs=()) -> bool:
+    """Membership in `certified`'s domain; the span |g log2(L / L0)| from the exact ratio at REF_DIGITS, asserted
+    not within 10^-100 of SPAN_BITS."""
     def bits(x):
         return max(abs(x.numerator).bit_length(), x.denominator.bit_length())
-    return (max(depth, base) <= 2 ** DEPTH_BITS and max(bits(rho), bits(drift)) <= OPERAND_BITS
-            and abs(drift) * abs(math.log2(Fraction(depth, base))) <= SPAN_BITS
+    with mpmath.workdps(REF_DIGITS):
+        span = abs(mp(drift)) * abs(mpmath.log(mp(Fraction(depth, base)), 2))
+        assert abs(span - SPAN_BITS) > mpmath.mpf(10) ** -100
+    return (max(depth, base) <= 2 ** DEPTH_BITS and max(bits(rho), bits(drift)) <= OPERAND_BITS and span < SPAN_BITS
             and all(abs(e) <= EXPONENT and e.denominator <= EXPONENT for pair in pairs for e in pair))
 
 
 def judged(got, allowed_values, refuse, domain, exact=None) -> bool:
-    """Whether an outcome is allowed: a float in the band (equal to ``exact``'s float at a tie), REFUSED where rho_T
-    may exceed 1, OVER where admitted and the band overflows, UNDECIDED outside the domain only."""
+    """Whether an outcome is allowed: at a constructed tie, exactly ``exact``'s half-even float; else a float in the
+    band, REFUSED where rho_T may exceed 1, OVER where admitted and the band overflows, UNDECIDED outside the domain
+    only."""
+    if exact is not None:
+        return got == float(exact)
     if isinstance(got, float):
-        return None in refuse and got in allowed_values and (exact is None or got == float(exact))
+        return None in refuse and got in allowed_values
     return (got == REFUSED and REFUSED in refuse or got == OVER and None in refuse and OVER in allowed_values
             or got == UNDECIDED and not domain)
 
@@ -117,7 +126,7 @@ def law(derivation, monkeypatch, pairs, base, target, coherence):
 
 def check_law(derivation, monkeypatch, pairs, base, target, rho, drift, exact=None) -> str | None:
     """None if every bound and ratio of the law is allowed by the reference, else the discrepancy; ``exact``: the first
-    pair's ratio at a constructed tie."""
+    pair's (lower bound, upper bound, ratio) at a constructed tie, None where not one."""
     with mpmath.workdps(REF_DIGITS):
         r = mp(Fraction(target, base))
         rho_t = reference_rho(rho, drift, target, base)
@@ -136,10 +145,11 @@ def check_law(derivation, monkeypatch, pairs, base, target, rho, drift, exact=No
     if not isinstance(got, dict):
         every = set().union(*(s for sets in want.values() for s in sets))
         return None if judged(got, every, refuse, domain) else f"{case}: {got!r}, allowed {every | refuse}"
-    if {name for name, _ in got} != set(want):
+    if set(got) != {(name, "lr") for name in want}:
         return f"{case}: coefficients {sorted(got)}"
+    ties = {"w0": exact or (None,) * 3}
     bad = [(name, f.bounds, f.ratio) for (name, _), f in got.items()
-           if not all(judged(v, s, refuse, domain, exact if (name, k) == ("w0", 2) else None)
+           if not all(judged(v, s, refuse, domain, ties.get(name, (None,) * 3)[k])
                       for k, (v, s) in enumerate(zip((*f.bounds, f.ratio), want[name])))]
     return f"{case}: {bad}, allowed {want}, rho_T admitted: {None in refuse}" if bad else None
 
@@ -192,18 +202,19 @@ def law_draws(seed):
         if 0 < rho_t <= 1:
             for move in (0, Fraction(1, 10 ** 40), -Fraction(1, 10 ** 40)):
                 yield ([(Fraction(-1, 2), Fraction(-1))], 1, depth, rho_t * Fraction(depth) ** g * (1 + move),
-                       Fraction(g), m if move == 0 else None)
+                       Fraction(g), (None, None, m) if move == 0 else None)
         m, g = midpoint(rng, 1), rng.choice((Fraction(1, 3), -Fraction(1, 3), -Fraction(2, 3)))
         s_l = (2 / m) ** 12             # 8^(1/3) S_L^(-1/12) = m at L0 = 1, L = 8: a fractional drift, 8^-g rational
         if 1 < s_l <= 8 and (rho := (s_l - 1) / 7 * Fraction(2) ** int(3 * g)) <= 1:
             for move in (0, Fraction(1, 10 ** 40), -Fraction(1, 10 ** 40)):
-                yield ([(Fraction(1, 3), Fraction(1, 4))], 1, 8, rho * (1 + move), g, m if move == 0 else None)
+                yield ([(Fraction(1, 3), Fraction(1, 4))], 1, 8, rho * (1 + move), g,
+                       (None, None, m) if move == 0 else None)
         m = midpoint(rng, 0)            # 1 / (1 + rho_0) = m at L0 = 2, L = 1: S_L = 1 whatever the drift
-        yield [(Fraction(0), Fraction(1))], 2, 1, 1 / m - 1, -Fraction(1, 2), m
+        yield [(Fraction(0), Fraction(1))], 2, 1, 1 / m - 1, -Fraction(1, 2), (None, None, m)
         m, scale = midpoint(rng, 0), rng.randint(1, 2 ** 9)     # a bound r^-1 = m: L0, L its numerator, denominator
         for side in (0, 1, -1):
             yield ([(Fraction(-1), Fraction(-1))], m.numerator * scale + side, m.denominator * scale, Fraction(1, 2),
-                   Fraction(0), m if side == 0 else None)
+                   Fraction(0), (m,) * 3 if side == 0 else None)
 
 
 def at_draws(seed):
@@ -256,3 +267,59 @@ def test_law_draws_are_correctly_rounded_or_refused(derivation, monkeypatch, see
 def test_rho_t_draws_are_correctly_rounded_or_refused(seed):
     failures = [f for draw in at_draws(seed) if (f := check_at(*draw))]
     assert not failures, f"{len(failures)} draws: {failures[:3]}"
+
+
+def planted(monkeypatch, at=None, factors=None):
+    """Replace the answers `check_at` and `check_law` read: ``at`` raises or returns in place of `RunCoherence.at`,
+    ``factors`` rewrites the law's factor map."""
+    if at is not None:
+        monkeypatch.setattr(sys.modules[__name__], "RunCoherence", type("Planted", (RunCoherence,), {"at": at}))
+    if factors is not None:
+        real = law
+        monkeypatch.setattr(sys.modules[__name__], "law", lambda *args: dataclasses.replace(
+            real(*args), factors=factors(real(*args).factors)))
+
+
+def refuse_at(self, depth, base):
+    raise ValueError("rho_T > 1 (planted)")
+
+
+def undecided_at(self, depth, base):
+    raise ValueError("undecided at precision 5120 digits (planted)")
+
+
+def other_neighbour(factors):
+    """Both bounds replaced by TIE's other neighbouring float (inside the reference band, not half-even's choice);
+    the ratio kept."""
+    chosen = float(TIE)
+    other = math.nextafter(chosen, -math.inf if chosen > TIE else math.inf)
+    return {key: dataclasses.replace(f, bounds=(other, other)) for key, f in factors.items()}
+
+
+TIE = midpoint(random.Random(7), 0)
+BOUND_TIE = ([(Fraction(-1), Fraction(-1))], TIE.numerator, TIE.denominator, Fraction(1, 2), Fraction(0), (TIE,) * 3)
+SPAN_CASE = (Fraction(1), Fraction(2 ** 64), 2 ** 63 + 1025, 2 ** 63)     # span 2957.5, binary64 log2 gave 5909
+
+
+@pytest.mark.parametrize("plant", ("renamed keys", "a bound tie's other float", "a refusal at rho_T = 1",
+                                   "an undecided in the domain"))
+def test_the_oracle_rejects_a_planted_wrong_answer(derivation, monkeypatch, plant):
+    """Each tightened check fires: keys other than the requested (wN, "lr"); the float beside a bound tie's half-even
+    one; a refusal at an exact rho_T = 1; an undecided at an in-domain span that binary64 log2 put outside. The
+    unplanted answers pass."""
+    assert check_law(derivation, monkeypatch, *BOUND_TIE) is None and check_at(*SPAN_CASE) is None
+    assert check_at(Fraction(1, 4), Fraction(-2), 4, 2, 1) is None
+    if plant == "renamed keys":
+        renamed = {(name, "eps"): f for (name, _), f in law(derivation, monkeypatch, *BOUND_TIE[:3],
+                                                              RunCoherence(*BOUND_TIE[3:5])).factors.items()}
+        planted(monkeypatch, factors=lambda _: renamed)
+    elif plant == "a bound tie's other float":
+        planted(monkeypatch, factors=other_neighbour)
+    else:
+        planted(monkeypatch, at=refuse_at if plant == "a refusal at rho_T = 1" else undecided_at)
+    if plant == "a refusal at rho_T = 1":
+        assert check_at(Fraction(1, 4), Fraction(-2), 4, 2, 1)
+    elif plant == "an undecided in the domain":
+        assert check_at(*SPAN_CASE)
+    else:
+        assert check_law(derivation, monkeypatch, *BOUND_TIE)
