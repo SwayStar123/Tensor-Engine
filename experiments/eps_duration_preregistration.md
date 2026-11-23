@@ -160,10 +160,10 @@ derivation cited above is `docs/research/adam_eps_duration.md`; its T3 is the "(
 reported as registered. Eight did not pass: P1, N1 (one of 12), N2 (three groups), J1 (B x1, B x4) and J2 (INVALID).
 - **P1 FAIL, P2 PASS, P3 PASS** (linear, eps x 16, measured log2 rho_b +4.64). Tail-loss D-slope over D x{4,16,64}:
   paper -0.062 (SE 0.002), resolved from the registered 0; engine -0.913 (SE 0.011). log2 (paper loss / ODE*'s) at D
-  x1, 4, 16, 64: +0.631, +0.323, +0.156, +0.076 (halving per D x4, the O(1/rho) approach). The paper rule's loss is
-  converging to the D-independent ODE* value from above; its remaining slope is that approach, so the registered
-  "within 3 SE of 0" was too strict at this rho and fails. Stream-split sd of the paper rule's log2 loss: 0.012, 0.009,
-  0.007, 0.003: about D^-1/3, slower than the registered ~D^-1 and than the derivation's K^-1/2 sd (unexplained).
+  x1, 4, 16, 64: +0.631, +0.323, +0.156, +0.076 (halving per D x4). P1 and P3 are separate results: the paper
+  rule's loss still falls with D at these sizes (P1 FAIL as registered; no plateau is shown), and its distance from
+  the ODE* value shrinks (P3). Stream-split sd of the paper rule's log2 loss: 0.012, 0.009,
+  0.007, 0.003: about D^-1/3, slower than the registered ~D^-1 (unexplained).
 - **N1** (label-noise MLP; sqrt(v_hat) D-slope, B x1 / B x4). Engine rule: W1 -0.010 / -0.010 (SE 0.004), b1 -0.020 /
   -0.040 (SE 0.007 / 0.009), W2 +0.001 / -0.024 (SE 0.003 / 0.004). Paper rule: W1 -0.020 / -0.020, b1 -0.029 / -0.053,
   W2 +0.035 / -0.000 (SE 0.003 to 0.007). 11 of 12 PASS; W2 under the paper rule at B x1 FAILS the "<= 3 SE above 0"
@@ -186,10 +186,10 @@ reported as registered. Eight did not pass: P1, N1 (one of 12), N2 (three groups
   (lr, eps) over the grid minimum, log loss at D x4 / x16: engine 0.142 / 0.495, paper 0.068 / 0.177 (B x1; B x4 alike).
   J2's planted shift returned +0.500000000000 but on unbracketed fits.
 
-What round 4 says. On a fixed loss sqrt(v_hat) never grows as the paper's factor needs; with label noise it is flat
-to within 0.05 per doubling, so the engine's eps keeps rho and the paper's raises it by sqrt(m_D). Where the loss
-interpolates, sqrt(v_hat) falls with D and neither rule keeps rho; the paper's is further off. With eps binding hard
-the paper's rule approaches a D-independent loss while the engine's keeps improving. At rho ~ 1 and the pinned D^-1/2
-lr the paper's transferred point has the lower loss on the grid (lower regret). The loss-optimal (lr*, eps*) is not
-resolved (J INVALID); its unbracketed numbers have lr* falling faster than D^-1/2, which a growing eps would partly
-supply, and eps* falling.
+What round 4 measured, over D x1..16 (P: x1..64) on these tasks. sqrt(v_hat) on a fixed loss did not grow as the
+paper's factor needs in any cell. With label noise rho moved -0.001 to +0.040 per doubling under the engine's eps
+(several cells resolved from 0) and +0.465 to +0.553 under the paper's. Where the loss interpolates rho grew under
+both, +0.29 to +0.38 and +0.70 to +0.87. With eps binding hard the paper rule's loss kept falling slowly (-0.062 per
+doubling) while its distance from the ODE* value shrank; the engine rule's fell at -0.913. At rho ~ 1 and the pinned
+D^-1/2 lr the paper's transferred grid point had the lower loss. J is INVALID: the loss-optimal (lr*, eps*) is not
+resolved, and the unbracketed estimates above are not results.
