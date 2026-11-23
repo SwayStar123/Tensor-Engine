@@ -5145,6 +5145,268 @@
   },
   {
    "quantity": "delta",
+   "name": "softplus",
+   "crossovers": [
+    {
+     "tensor": "blocks.0.mixer.in_proj.weight",
+     "quantity": "delta",
+     "axis": "width",
+     "claim": "sign_update_coherence",
+     "kind": "identity",
+     "leading": "1",
+     "dropped": "1/2",
+     "base": [
+      {
+       "input": "positions",
+       "what": "blocks.0.mixer.in_proj.weight's uses per step (batch x positions)",
+       "size": {
+        "kind": "mono",
+        "exponents": {}
+       },
+       "base": 12,
+       "bound": true
+      }
+     ],
+     "crossover": 0.5890486225480861,
+     "power": 2,
+     "constant": 0.6366197723675814,
+     "unit": [],
+     "conservative": true,
+     "under": [],
+     "holds": "above",
+     "regime": "any"
+    },
+    {
+     "tensor": "blocks.0.mixer.dt_in.weight",
+     "quantity": "delta",
+     "axis": "width",
+     "claim": "sign_update_coherence",
+     "kind": "identity",
+     "leading": "1",
+     "dropped": "1/2",
+     "base": [
+      {
+       "input": "positions",
+       "what": "blocks.0.mixer.dt_in.weight's uses per step (batch x positions)",
+       "size": {
+        "kind": "mono",
+        "exponents": {}
+       },
+       "base": 12,
+       "bound": true
+      }
+     ],
+     "crossover": 0.29452431127404316,
+     "power": 2,
+     "constant": 0.6366197723675814,
+     "unit": [],
+     "conservative": true,
+     "under": [],
+     "holds": "above",
+     "regime": "any"
+    },
+    {
+     "tensor": "blocks.0.mixer.dt_proj.weight",
+     "quantity": "delta",
+     "axis": "width",
+     "claim": "sign_update_coherence",
+     "kind": "identity",
+     "leading": "1",
+     "dropped": "1/2",
+     "base": [
+      {
+       "input": "positions",
+       "what": "blocks.0.mixer.dt_proj.weight's uses per step (batch x positions)",
+       "size": {
+        "kind": "mono",
+        "exponents": {}
+       },
+       "base": 12,
+       "bound": true
+      }
+     ],
+     "crossover": 9.42477796076938,
+     "power": 2,
+     "constant": 0.6366197723675814,
+     "unit": [],
+     "conservative": true,
+     "under": [],
+     "holds": "above",
+     "regime": "any"
+    },
+    {
+     "tensor": "blocks.0.mixer.B_proj.weight",
+     "quantity": "delta",
+     "axis": "width",
+     "claim": "sign_update_coherence",
+     "kind": "identity",
+     "leading": "1",
+     "dropped": "1/2",
+     "base": [
+      {
+       "input": "positions",
+       "what": "blocks.0.mixer.B_proj.weight's uses per step (batch x positions)",
+       "size": {
+        "kind": "mono",
+        "exponents": {}
+       },
+       "base": 12,
+       "bound": true
+      }
+     ],
+     "crossover": 0.29452431127404316,
+     "power": 2,
+     "constant": 0.6366197723675814,
+     "unit": [],
+     "conservative": true,
+     "under": [],
+     "holds": "above",
+     "regime": "any"
+    },
+    {
+     "tensor": "blocks.0.mixer.B_proj.weight",
+     "quantity": "delta",
+     "axis": "width",
+     "claim": "propagation_split",
+     "kind": "identity",
+     "leading": "1",
+     "dropped": "1/2",
+     "base": [
+      {
+       "input": "fan_out",
+       "what": "fan-out f4",
+       "size": {
+        "kind": "mono",
+        "exponents": {}
+       },
+       "base": 4,
+       "bound": false
+      }
+     ],
+     "crossover": 0.06250000000000003,
+     "power": 2,
+     "constant": 1.0,
+     "unit": [
+      "share"
+     ],
+     "conservative": false,
+     "under": [
+      {
+       "name": "canonical built part",
+       "statement": "The part of a change built through W^T is b = k W^T v and the rest is independent of W and mean zero, so the propagation split's two terms add exactly (`transpose_reuse_mixed`); for any other built part the split is only an upper bound.",
+       "consequence": [],
+       "special_cases": [],
+       "references": [],
+       "check": "",
+       "irreducible": null
+      }
+     ],
+     "holds": "above",
+     "regime": "any"
+    },
+    {
+     "tensor": "blocks.0.mixer.C_proj.weight",
+     "quantity": "delta",
+     "axis": "width",
+     "claim": "sign_update_coherence",
+     "kind": "identity",
+     "leading": "1",
+     "dropped": "1/2",
+     "base": [
+      {
+       "input": "positions",
+       "what": "blocks.0.mixer.C_proj.weight's uses per step (batch x positions)",
+       "size": {
+        "kind": "mono",
+        "exponents": {}
+       },
+       "base": 12,
+       "bound": true
+      }
+     ],
+     "crossover": 0.29452431127404316,
+     "power": 2,
+     "constant": 0.6366197723675814,
+     "unit": [],
+     "conservative": true,
+     "under": [],
+     "holds": "above",
+     "regime": "any"
+    },
+    {
+     "tensor": "blocks.0.mixer.C_proj.weight",
+     "quantity": "delta",
+     "axis": "width",
+     "claim": "propagation_split",
+     "kind": "identity",
+     "leading": "1",
+     "dropped": "1/2",
+     "base": [
+      {
+       "input": "fan_out",
+       "what": "fan-out f4",
+       "size": {
+        "kind": "mono",
+        "exponents": {}
+       },
+       "base": 4,
+       "bound": false
+      }
+     ],
+     "crossover": 0.06250000000000003,
+     "power": 2,
+     "constant": 1.0,
+     "unit": [
+      "share"
+     ],
+     "conservative": false,
+     "under": [
+      {
+       "name": "canonical built part",
+       "statement": "The part of a change built through W^T is b = k W^T v and the rest is independent of W and mean zero, so the propagation split's two terms add exactly (`transpose_reuse_mixed`); for any other built part the split is only an upper bound.",
+       "consequence": [],
+       "special_cases": [],
+       "references": [],
+       "check": "",
+       "irreducible": null
+      }
+     ],
+     "holds": "above",
+     "regime": "any"
+    },
+    {
+     "tensor": "blocks.0.mixer.out_proj.weight",
+     "quantity": "delta",
+     "axis": "width",
+     "claim": "sign_update_coherence",
+     "kind": "identity",
+     "leading": "1",
+     "dropped": "1/2",
+     "base": [
+      {
+       "input": "positions",
+       "what": "blocks.0.mixer.out_proj.weight's uses per step (batch x positions)",
+       "size": {
+        "kind": "mono",
+        "exponents": {}
+       },
+       "base": 12,
+       "bound": true
+      }
+     ],
+     "crossover": 0.29452431127404316,
+     "power": 2,
+     "constant": 0.6366197723675814,
+     "unit": [],
+     "conservative": true,
+     "under": [],
+     "holds": "above",
+     "regime": "any"
+    }
+   ]
+  },
+  {
+   "quantity": "delta",
    "name": "neg",
    "crossovers": [
     {
@@ -5932,268 +6194,6 @@
   {
    "quantity": "delta",
    "name": "expand",
-   "crossovers": [
-    {
-     "tensor": "blocks.0.mixer.in_proj.weight",
-     "quantity": "delta",
-     "axis": "width",
-     "claim": "sign_update_coherence",
-     "kind": "identity",
-     "leading": "1",
-     "dropped": "1/2",
-     "base": [
-      {
-       "input": "positions",
-       "what": "blocks.0.mixer.in_proj.weight's uses per step (batch x positions)",
-       "size": {
-        "kind": "mono",
-        "exponents": {}
-       },
-       "base": 12,
-       "bound": true
-      }
-     ],
-     "crossover": 0.5890486225480861,
-     "power": 2,
-     "constant": 0.6366197723675814,
-     "unit": [],
-     "conservative": true,
-     "under": [],
-     "holds": "above",
-     "regime": "any"
-    },
-    {
-     "tensor": "blocks.0.mixer.dt_in.weight",
-     "quantity": "delta",
-     "axis": "width",
-     "claim": "sign_update_coherence",
-     "kind": "identity",
-     "leading": "1",
-     "dropped": "1/2",
-     "base": [
-      {
-       "input": "positions",
-       "what": "blocks.0.mixer.dt_in.weight's uses per step (batch x positions)",
-       "size": {
-        "kind": "mono",
-        "exponents": {}
-       },
-       "base": 12,
-       "bound": true
-      }
-     ],
-     "crossover": 0.29452431127404316,
-     "power": 2,
-     "constant": 0.6366197723675814,
-     "unit": [],
-     "conservative": true,
-     "under": [],
-     "holds": "above",
-     "regime": "any"
-    },
-    {
-     "tensor": "blocks.0.mixer.dt_proj.weight",
-     "quantity": "delta",
-     "axis": "width",
-     "claim": "sign_update_coherence",
-     "kind": "identity",
-     "leading": "1",
-     "dropped": "1/2",
-     "base": [
-      {
-       "input": "positions",
-       "what": "blocks.0.mixer.dt_proj.weight's uses per step (batch x positions)",
-       "size": {
-        "kind": "mono",
-        "exponents": {}
-       },
-       "base": 12,
-       "bound": true
-      }
-     ],
-     "crossover": 9.42477796076938,
-     "power": 2,
-     "constant": 0.6366197723675814,
-     "unit": [],
-     "conservative": true,
-     "under": [],
-     "holds": "above",
-     "regime": "any"
-    },
-    {
-     "tensor": "blocks.0.mixer.B_proj.weight",
-     "quantity": "delta",
-     "axis": "width",
-     "claim": "sign_update_coherence",
-     "kind": "identity",
-     "leading": "1",
-     "dropped": "1/2",
-     "base": [
-      {
-       "input": "positions",
-       "what": "blocks.0.mixer.B_proj.weight's uses per step (batch x positions)",
-       "size": {
-        "kind": "mono",
-        "exponents": {}
-       },
-       "base": 12,
-       "bound": true
-      }
-     ],
-     "crossover": 0.29452431127404316,
-     "power": 2,
-     "constant": 0.6366197723675814,
-     "unit": [],
-     "conservative": true,
-     "under": [],
-     "holds": "above",
-     "regime": "any"
-    },
-    {
-     "tensor": "blocks.0.mixer.B_proj.weight",
-     "quantity": "delta",
-     "axis": "width",
-     "claim": "propagation_split",
-     "kind": "identity",
-     "leading": "1",
-     "dropped": "1/2",
-     "base": [
-      {
-       "input": "fan_out",
-       "what": "fan-out f4",
-       "size": {
-        "kind": "mono",
-        "exponents": {}
-       },
-       "base": 4,
-       "bound": false
-      }
-     ],
-     "crossover": 0.06250000000000003,
-     "power": 2,
-     "constant": 1.0,
-     "unit": [
-      "share"
-     ],
-     "conservative": false,
-     "under": [
-      {
-       "name": "canonical built part",
-       "statement": "The part of a change built through W^T is b = k W^T v and the rest is independent of W and mean zero, so the propagation split's two terms add exactly (`transpose_reuse_mixed`); for any other built part the split is only an upper bound.",
-       "consequence": [],
-       "special_cases": [],
-       "references": [],
-       "check": "",
-       "irreducible": null
-      }
-     ],
-     "holds": "above",
-     "regime": "any"
-    },
-    {
-     "tensor": "blocks.0.mixer.C_proj.weight",
-     "quantity": "delta",
-     "axis": "width",
-     "claim": "sign_update_coherence",
-     "kind": "identity",
-     "leading": "1",
-     "dropped": "1/2",
-     "base": [
-      {
-       "input": "positions",
-       "what": "blocks.0.mixer.C_proj.weight's uses per step (batch x positions)",
-       "size": {
-        "kind": "mono",
-        "exponents": {}
-       },
-       "base": 12,
-       "bound": true
-      }
-     ],
-     "crossover": 0.29452431127404316,
-     "power": 2,
-     "constant": 0.6366197723675814,
-     "unit": [],
-     "conservative": true,
-     "under": [],
-     "holds": "above",
-     "regime": "any"
-    },
-    {
-     "tensor": "blocks.0.mixer.C_proj.weight",
-     "quantity": "delta",
-     "axis": "width",
-     "claim": "propagation_split",
-     "kind": "identity",
-     "leading": "1",
-     "dropped": "1/2",
-     "base": [
-      {
-       "input": "fan_out",
-       "what": "fan-out f4",
-       "size": {
-        "kind": "mono",
-        "exponents": {}
-       },
-       "base": 4,
-       "bound": false
-      }
-     ],
-     "crossover": 0.06250000000000003,
-     "power": 2,
-     "constant": 1.0,
-     "unit": [
-      "share"
-     ],
-     "conservative": false,
-     "under": [
-      {
-       "name": "canonical built part",
-       "statement": "The part of a change built through W^T is b = k W^T v and the rest is independent of W and mean zero, so the propagation split's two terms add exactly (`transpose_reuse_mixed`); for any other built part the split is only an upper bound.",
-       "consequence": [],
-       "special_cases": [],
-       "references": [],
-       "check": "",
-       "irreducible": null
-      }
-     ],
-     "holds": "above",
-     "regime": "any"
-    },
-    {
-     "tensor": "blocks.0.mixer.out_proj.weight",
-     "quantity": "delta",
-     "axis": "width",
-     "claim": "sign_update_coherence",
-     "kind": "identity",
-     "leading": "1",
-     "dropped": "1/2",
-     "base": [
-      {
-       "input": "positions",
-       "what": "blocks.0.mixer.out_proj.weight's uses per step (batch x positions)",
-       "size": {
-        "kind": "mono",
-        "exponents": {}
-       },
-       "base": 12,
-       "bound": true
-      }
-     ],
-     "crossover": 0.29452431127404316,
-     "power": 2,
-     "constant": 0.6366197723675814,
-     "unit": [],
-     "conservative": true,
-     "under": [],
-     "holds": "above",
-     "regime": "any"
-    }
-   ]
-  },
-  {
-   "quantity": "delta",
-   "name": "softplus",
    "crossovers": [
     {
      "tensor": "blocks.0.mixer.in_proj.weight",

@@ -1,9 +1,9 @@
 {
  "embedding.weight": "embedding.weight",
  "blocks.0.norm.weight": "blocks.0.norm.weight",
- "blocks.0.mixer.D": "blocks.0.mixer.D",
  "blocks.0.mixer.conv_weight": "blocks.0.mixer.conv_weight",
  "blocks.0.mixer.conv_bias": "blocks.0.mixer.conv_bias",
+ "blocks.0.mixer.D": "blocks.0.mixer.D",
  "blocks.0.mixer.in_proj.weight": "blocks.0.mixer.in_proj.weight",
  "blocks.0.mixer.dt_in.weight": "blocks.0.mixer.dt_in.weight",
  "blocks.0.mixer.B_proj.weight": "blocks.0.mixer.B_proj.weight",
