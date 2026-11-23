@@ -1387,14 +1387,15 @@ def _same_series(a: Series, b: Series) -> None:
         _same_term(a.terms[e], b.terms[e])
 
 
+@pytest.mark.parametrize("gathered", [True, False], ids=["gathered", "one-hot"])
 @pytest.mark.parametrize("trace", [_tied_transformer_trace, _moe_trace], ids=["tied transformer", "moe"])
-def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, monkeypatch):
-    """A tied transformer and a MoE trained in the limit, their token inputs dense one-hots (so the lookups are products,
-    not gathers): with `Tape._split` and `Tape._sliced` disabled (every product evaluated per slice) every value,
-    gradient, update, fluctuation, issue and refusal equals the shared-weight run's exactly, which certified and skipped
-    some product."""
+def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, gathered, monkeypatch):
+    """A tied transformer and a MoE trained in the limit, their lookups gathers or (one-hot) products: with `Tape._split`
+    and `Tape._sliced` disabled (every product evaluated per slice) every value, gradient, update, fluctuation, issue and
+    refusal equals the shared-weight run's exactly, which certified (and, for one-hot lookups, skipped) some product."""
     from tensor_engine.tp.program import LimitModel
-    monkeypatch.setattr(LimitModel, "_gathered", lambda self, t: False)
+    if not gathered:
+        monkeypatch.setattr(LimitModel, "_gathered", lambda self, t: False)
     certified, skipped, split, unread = [], [], Tape._split, Tape._unread
 
     def spy(*args):
@@ -1410,7 +1411,7 @@ def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, monkey
         patch.setattr(Tape, "_split", spy)
         patch.setattr(Tape, "_unread", spy_unread)
         shared = trace()
-    assert any(certified) and any(skipped)
+    assert any(certified) and any(skipped) != gathered
     monkeypatch.setattr(Tape, "_split", lambda *args: None)
     monkeypatch.setattr(Tape, "_sliced", lambda *args: None)
     per_slice = trace()

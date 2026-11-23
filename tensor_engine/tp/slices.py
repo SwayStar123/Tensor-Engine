@@ -15,7 +15,8 @@ class Slices:
 
     def __init__(self, value: torch.Tensor, index: torch.Tensor, count: int, dims: tuple):
         self.value, self.index, self.count, self.dims = value, index, count, dims
-        self.derived: dict = {}     # its pointwise maps (`_pointwise`): one weight each, bounded by the program's maps
+        self.derived: dict = {}     # its pointwise maps and permutations: one weight each, bounded by the program's maps
+        self.gathered: tuple | None = None      # (indices, its gather): the last gather only (a batch's, `_gathered`)
 
     def per_slice(self, x: torch.Tensor, reduce: str) -> torch.Tensor:
         """``x`` (``value``'s shape) reduced per slice ("amax" or an integer "sum"), first along the dims ``index`` broadcasts."""
@@ -135,18 +136,17 @@ def _permuted(func, view: SliceView, dims: tuple) -> SliceView:
 
 def _gathered(view: SliceView, indices: list) -> SliceView:
     """A gather (``x[indices]``, a lookup's) of a view: the view of its slices' value and index gathered alike (each
-    entry read keeps its slice), one per indices and slices (`Slices.derived`)."""
+    entry read keeps its slice), shared by the views gathered at the same index tensors (`Slices.gathered`)."""
     slices = view.slices
-    key = ("index",) + tuple(None if i is None else _leaf_key(i) for i in indices)
-    if key not in slices.derived:
+    held = slices.gathered
+    if held is None or len(held[0]) != len(indices) or any(a is not b for a, b in zip(held[0], indices)):
         index = slices.index
         if index.ndim and any(i is not None and index.shape[k] != slices.value.shape[k] for k, i in enumerate(indices)):
             index = index.expand(slices.value.shape)        # a broadcast dim the gather reads
         gather = torch.ops.aten.index.Tensor
         index = gather(index, indices) if index.ndim else index
-        gathered = Slices(gather(slices.value, indices), index, slices.count, slices.dims)
-        slices.derived[key] = (gathered, [slices])
-    return SliceView(slices.derived[key][0], view.ids)
+        slices.gathered = (tuple(indices), Slices(gather(slices.value, indices), index, slices.count, slices.dims))
+    return SliceView(slices.gathered[1], view.ids)
 
 
 def _pointwise(func, args, kwargs) -> SliceView | None:

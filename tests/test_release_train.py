@@ -38,10 +38,10 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NotMaximal
+from tensor_engine.assumptions import NotMaximal
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
-from tensor_engine.onset import block_null, invariant_layers
+from tensor_engine.onset import invariant_layers
 from tests.known_misses import listed
 
 
@@ -1450,10 +1450,8 @@ def test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants(tmp_path, mon
     gain and op constants, with lr / α, ε α and wd α. So plain AdamW trains the μP gauge's trajectory at the unit
     gauge's base constants (its effective init, lr α, ε / α, wd / α; `docs/research/cross_arch_constants.md`
     Proposition 4), which differ from μP's. Exact in real arithmetic; here within fp64 rounding, which Adam amplifies
-    where ε dominates. A parameter the loss ignores at every step (`onset.invariant_layers`: DeepSeek's) only decays, up
-    to its norm's eps term, which torch's default eps (finfo(dtype).eps) puts at the rounding scale ρ covers (an
-    approximation): each gauge moves it off that by at most the Adam steps of a gradient of size ρ. A gauge whose op
-    constants have no init moment is listed (`tests/known_misses.py`, 'unit gauge refusals')."""
+    where ε dominates. A gauge whose op constants have no init moment is listed (`tests/known_misses.py`, 'unit gauge
+    refusals'; DeepSeek's: its loss-ignored layers' decay bounds, c788d6842, return with it)."""
     cfg, traced, derivation, rules, unit_rules = _unit_gauge(tmp_path, arch,
                                                              **({"experts": 8} if arch == "deepseek" else {}))
     refusal = listed("unit gauge refusals").get(arch)
@@ -1490,25 +1488,14 @@ def test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants(tmp_path, mon
         for name, (_, read) in _effective(unit_model).items():
             mup[name][0].copy_(read)
     starts = {name: read.detach().clone() for name, (_, read) in _effective(mup_model).items()}
-    graph = traced.graph
-    for prefix, members in traced.stack_members.items():    # `Traced.layer`'s order: the blocks' registration order
-        children = mup_model.get_submodule(prefix).named_children()
-        assert members == tuple(n for n, _ in children if n not in traced.stack_outside[prefix]), prefix
-    layers = invariant_layers(graph)
-    dead = {name for name in starts if (ignored := layers.get(traced.engine_name(name)))
-            and ignored.layers[min(traced.layer(name), len(ignored.layers) - 1)]}
-    assert {traced.engine_name(name) for name in dead} == block_null(graph) and bool(dead) == (arch == "deepseek")
-    assert all(set(layers[traced.engine_name(name)].reliance) <= {NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE}
-               for name in dead)
+    assert not any(any(v.layers) for v in invariant_layers(traced.graph).values())   # none only decays
     data = torch.randint(0, cfg.vocab, (5, 2, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
     gauges = {"mup": (mup_model, mup_groups, {}), "unit": (unit_model, unit_groups, alphas)}
     runs = {label: _train(model, groups, data) for label, (model, groups, _) in gauges.items()}
     assert runs["unit"][0] == pytest.approx(runs["mup"][0], rel=1e-12)
     choices = [runs[label][1] for label in gauges]
     assert len(choices[0]) == len(choices[1]) and all(map(torch.equal, *choices))
-    assert bool(choices[0]) == (arch == "deepseek")
-    u, drift, weak, checked = torch.finfo(torch.float64).eps, {}, {}, []
-    largest = {label: [max(level.values()) for level in runs[label][3]] for label in gauges}
+    drift, weak = {}, {}
     for label, (model, groups, alpha_of) in gauges.items():
         _, _, grads, levels = runs[label]
         for group in groups:
@@ -1516,26 +1503,12 @@ def test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants(tmp_path, mon
             if name not in grads[0]:
                 continue        # never stepped: compared with no slack
             steps, rho = [g[name] for g in grads], [level[name] for level in levels]
-            moments = _adam_moments(steps, *group["betas"])
-            if name in dead:
-                # its own float32 residue is one rounding draw, not its terms: ρ is the step's largest (the terms'
-                # scale), which bounds the residue (given); |m̂_k| <= the largest ρ so far, |step| <= its saturation
-                residue = alpha * group["lr"] * sum(min(max(largest[label][:k + 1]) / group["eps"], step.cap)
-                                                    for k, step in enumerate(moments))
-                assert residue < alpha * group["lr"], name     # below one Adam step: the bound can fire
-                decayed = (1 - group["lr"] * group["weight_decay"]) ** len(data) * starts[name]
-                moved = (_effective(model)[name][1] - decayed).abs().max()
-                assert moved <= residue + (len(data) + 1) * u * starts[name].abs().max(), (label, name)
-                checked.append(name)
-            else:
-                drift[name] = drift.get(name, 0) + alpha * _adam_drift(steps, rho, group)
-                dominated = torch.stack([(step.root <= group["eps"]) & (step.root > 0) for step in moments]).any(0)
-                weak[name] = weak.get(name, dominated) | dominated
-    assert sorted(checked) == sorted([*dead, *dead])
+            drift[name] = drift.get(name, 0) + alpha * _adam_drift(steps, rho, group)
+            dominated = torch.stack([(step.root <= group["eps"]) & (step.root > 0)
+                                     for step in _adam_moments(steps, *group["betas"])]).any(0)
+            weak[name] = weak.get(name, dominated) | dominated
     blind = {}
     for name, (_, read) in _effective(unit_model).items():
-        if name in dead:
-            continue
         reference = _effective(mup_model)[name][1]
         moved = (reference - starts[name]).abs()
         slack = drift.get(name, torch.zeros_like(moved))      # none: a parameter AdamW never steps

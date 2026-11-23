@@ -189,8 +189,6 @@ def _peak(c) -> float:
     return float(c.detach().abs().max())
 
 
-
-
 def _sum(coefs: list):
     """``coefs`` summed in order. A run of views of disjoint slices of one init adds as the view of their union: each
     entry is one slice's, the rest add exact zeros (equal to the sequential sum up to the sign of a zero)."""

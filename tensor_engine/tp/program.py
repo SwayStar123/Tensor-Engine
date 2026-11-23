@@ -63,7 +63,6 @@ from ..parameterization import rule_for
 from ..physical_layout import expanded
 from ..primitives import of
 from ..primitives.base import sign_symmetric_draw, weight_std
-from ..primitives.linear import executes_plain_linear
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
@@ -345,22 +344,24 @@ def _kept(method):
 
 
 class LookupInput(Node):
-    """A one-hot graph input held as its ``ids`` (batch, positions) over ``size`` classes: a plain linear lookup gathers
-    its rows (`LimitModel.lookup`); its value, the one-hot array, is built on each read."""
-    __slots__ = ("ids", "size", "dtype")
+    """A graph input built from token ``ids`` (batch, positions) by ``build`` (its encoding's) over ``size`` classes,
+    held as the ids: a row lookup gathers its rows (`LimitModel.lookup`); its value, the built array, is built on each
+    read."""
+    __slots__ = ("ids", "size", "dtype", "build")
 
-    def __init__(self, ids: torch.Tensor, size: int, dtype, axes: tuple, name: str):
-        self.ids, self.size, self.dtype = ids, size, dtype
+    def __init__(self, ids: torch.Tensor, size: int, dtype, build, axes: tuple, name: str):
         super().__init__(Series(), axes, (*ids.shape, size), name)
+        self.ids, self.size, self.dtype, self.build = ids.clone(), size, dtype, build
         self.set_noise(exact)
 
     @property
     def value(self) -> Series:
-        return Series.of(F.one_hot(self.ids, self.size).to(self.dtype))
+        return Series.of(self.build(self.ids, self.size).to(self.dtype))
 
     @value.setter
-    def value(self, _) -> None:
-        """Its value is its ids' (`Node.__init__` sets one)."""
+    def value(self, value: Series) -> None:
+        if hasattr(self, "build"):          # set only by `Node.__init__`, before its ids
+            raise AttributeError(f"{self.name}: a lookup input's value is its ids'")
 
 
 class LimitModel:
@@ -603,7 +604,8 @@ class LimitModel:
                 x = given[t.name]
             elif self._gathered(t):
                 axes, size = self.act_axes(t), self.layout.base[t.dims[0].name]
-                values[(t.name, 0)] = LookupInput(tokens, size, self.dtype, axes, t.name)
+                values[(t.name, 0)] = LookupInput(tokens, size, self.dtype, ops.ENCODINGS[t.encoding].build, axes,
+                                                  t.name)
                 self._runtime_shapes[t.name] = (*tokens.shape, size)
                 continue
             else:
@@ -760,10 +762,10 @@ class LimitModel:
         return f"{op.param.name}__{layer}"
 
     def _gathered(self, t: Tensor) -> bool:
-        """Whether input ``t`` is held as its ids (`LookupInput`): built from token ids, and read only by plain linear
-        lookups, which gather its rows (`lookup`)."""
+        """Whether input ``t`` is held as its ids (`LookupInput`): built from token ids, and read only by ops that read
+        it by row lookup (`Primitive.reads_rows`, which gather its rows: `lookup`)."""
         return ops.ENCODINGS[t.encoding].from_ids and all(
-            executes_plain_linear(op) for op in self.graph.ops if t in op.inputs)
+            of(op).reads_rows(op) for op in self.graph.ops if t in op.inputs)
 
     def lookup(self, op: Op, w: Node, x: "LookupInput", transpose: bool, axes: tuple, name: str) -> Node:
         """W x of a one-hot input held as its ids: a fixed linear map of W, its rows gathered (`torch_ops.lookup`)."""
