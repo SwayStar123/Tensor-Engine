@@ -112,6 +112,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - The Identity / SGD meeting, after P300 items 1-2.
   - The demo registers its drift.
   - A tighter collision bracket for heavily skewed laws at large T.
+  - Dense at 32 tokens: one matrix's executed slope gap is 0.0083 +/- 0.0024 (8 seeds) against the 0.008 bound; not
+    asserted (`tests/test_finite_width_executed.py`).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared

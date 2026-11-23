@@ -857,10 +857,11 @@ ASSUMPTION_DISPOSITIONS = {
     "token law": ("data input — the token ids' unigram law and the batch shape (`effective_positions.collisions`) "
                   "are not derivable from the graph"),
     "token-collision read": ("conditional modelling assumption, scope derived from the graph — applied only to a "
-                             "read whose input is an odd position-wise map of one one-hot lookup, at the id count and "
-                             "T it was computed for (`effective_positions.IdScope`, `EffectivePositions.misses`); "
-                             "i.i.d. Gaussian coordinates across ids and Gaussian cotangents stay stated; other reads "
-                             "are undetermined, not read"),
+                             "read whose input is a coordinate-carrying odd map of a fresh i.i.d. lookup row, every op "
+                             "upstream position-wise, at the id count and T it was computed for "
+                             "(`effective_positions._lookup`, `IdScope`): distinct ids' inputs centred and independent, "
+                             "independent across the fan; Gaussian coordinates and Gaussian cotangents stay stated; "
+                             "other reads are undetermined, not read"),
     "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law is not derived "
                                         "for (`finite_width.declare`), each with why; they keep the hard count's "
                                         "crossover"),

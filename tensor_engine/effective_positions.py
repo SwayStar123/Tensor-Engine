@@ -38,8 +38,9 @@ SIGN_LAW = Stated(
 
 @dataclass(frozen=True)
 class IdScope:
-    """What a token-collision P_eff was computed for: a read whose input at each use is a centred function of that use's
-    id alone, distinct ids' inputs independent (`_lookup`), over ``ids`` distinct ids at ``uses`` uses per step."""
+    """What a token-collision P_eff was computed for: a read whose input at each use is a coordinate-carrying odd map of that
+    use's row of a fresh Gaussian table (`_lookup`), over ``ids`` distinct ids, a count fixed along every axis, at
+    ``uses`` uses per step."""
     ids: int
     uses: int
 
@@ -77,21 +78,28 @@ class EffectivePositions:
             return None
         lookup, why = _lookup(op)
         if why is None:
-            ids = math.prod(d.base_size or 0 for d in lookup.inputs[0].dims) or None
+            dims = lookup.inputs[0].dims
+            ids = None if any(d.base_size is None for d in dims) else math.prod(d.base_size for d in dims)
             uses = next((c.base for c in of(op).base_counts(op, graph) if c.input == "positions"), None)
-            if ids is not None and ids != self.scope.ids:
+            if grows := [d.name for d in dims if d.size.axes]:
+                why = f"its ids' count ({', '.join(grows)}) grows along an axis, so P_eff is not fixed along it"
+            elif ids is None or uses is None:
+                why = f"its {'ids' if ids is None else 'uses per step'} at the base build are unknown"
+            elif ids != self.scope.ids:
                 why = f"its lookup reads {ids} ids, not the {self.scope.ids} the collision P_eff was computed for"
-            elif uses is not None and uses != self.scope.uses:
+            elif uses != self.scope.uses:
                 why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} the collision P_eff was "
                        "computed for: trace at, or compute it for, the run's shape")
         return None if why is None else f"{why}; declare its P_eff (`effective_positions.declared`)"
 
 
 def _lookup(op) -> tuple:
-    """(the one-hot lookup the read ``op``'s input is a centred function of, distinct ids' inputs independent, None),
-    or (None, why not): every op upstream position-wise and deterministic (`PositionMap.rows` 1) and, from the input
-    back, each odd in its one input (`Primitive.odd_slots`), not a stream and not using the read's parameter, to a
-    lookup of a one-hot graph input odd in its table (its rows independent and symmetric at init)."""
+    """(the one-hot lookup the read ``op``'s input is a coordinate-carrying odd map of, None), or (None, why not): every op
+    upstream position-wise and deterministic (`PositionMap.rows` 1) and, from the input back, each odd in its one input
+    (`Primitive.odd_slots`) and carrying its coordinates (`Primitive.carried`: a linear map starts a new space, whose
+    coordinates are correlated across the fan given its weight), not a stream and not using the read's parameter, to a
+    lookup of a one-hot graph input odd in a fresh table at the default init (rows independent, entries i.i.d.
+    symmetric): distinct ids' inputs are centred and independent, and independent across the fan."""
     if len(op.inputs) != 1:
         return None, f"it reads {len(op.inputs)} inputs"
     if mixing := [o.output.name for o in Graph.upstream_ops(op.inputs) if of(o).position_map(o).rows != 1]:
@@ -107,12 +115,19 @@ def _lookup(op) -> tuple:
             return None, f"{name} is a residual stream's, which carries every block's writes"
         source = producer.inputs[0] if len(producer.inputs) == 1 else None
         if source is not None and source.producer is None and source.encoding == ONE_HOT:
-            if PARAM in primitive.odd_slots(producer):
-                return producer, None
-            return None, f"{name} reads ids {source.name} but is not odd in its table"
+            table = producer.param
+            if table is None or PARAM not in primitive.odd_slots(producer):
+                return None, f"{name} reads ids {source.name} but is not odd in a table"
+            if table.zero_init or table.pretrained is not None or table.init_law not in (None, "normal"):
+                return None, (f"its table {table.name} is not a fresh i.i.d. draw (zero-initialised, pretrained or "
+                              "of a traced non-normal init)")
+            return producer, None
         if source is None or 0 not in primitive.odd_slots(producer):
             return None, (f"{name} is not an odd map of one input (`Primitive.odd_slots`), so distinct ids' inputs "
                           "need not stay centred and independent")
+        if not any(x is source for x in primitive.carried(producer)):
+            return None, (f"{name} starts a new coordinate space (`Primitive.carried`): its coordinates are "
+                          "correlated across the fan given its weight")
         t = source
     return None, f"its input is not a function of a one-hot lookup (it reads graph input {t.name}, {t.encoding})"
 
@@ -261,10 +276,12 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
     collision = float(counts @ probs ** 2)
     law += f" (collision probability {collision:.6g}), T = {batch} x {seq_len} = {total} uses"
     read = Stated("token-collision read",
-                  "applied only to a read whose input at each use is a function of that use's one-hot id alone, "
-                  "read off the graph (`input_set.factors`: no op upstream reads another position); stated: i.i.d. "
-                  "Gaussian coordinates across ids (a normalised embedding row at init) and cotangents independent "
-                  "equal-variance Gaussians across uses, so the uses' Gram is the id-indicator Gram")
+                  "applied only to a read whose input is, at each use, a coordinate-carrying odd map of that use's row of a "
+                  "fresh i.i.d. lookup table, every op upstream position-wise and deterministic, at the id count and T "
+                  "computed for (`effective_positions._lookup`, `IdScope`): distinct ids' inputs are then centred and "
+                  "independent, and independent across the fan. Stated, not given by the structure: Gaussian "
+                  "coordinates (an odd activation's output is not Gaussian) and cotangents independent equal-variance "
+                  "Gaussians across uses, so the uses' Gram is the id-indicator Gram")
     upper = (1 + (total - 1) * collision) / total
     lower = (1 + _jensen(total, probs, counts)) / total
     cost = 3 * CHUNK * (total + 1) ** 2 * sum(2 * int(m).bit_length() for m in counts)

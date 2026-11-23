@@ -1008,5 +1008,5 @@ def test_an_infinite_crossover_survives_strict_json():
 def test_a_malformed_crossover_ratio_is_rejected():
     data = deepcopy(_head_crossover_export())
     data["crossovers"][0]["crossovers"][0]["crossover"] = "foo"
-    with pytest.raises(ValueError, match="malformed ratio"):
+    with pytest.raises(ValueError, match="malformed value"):
         load_rules(data)

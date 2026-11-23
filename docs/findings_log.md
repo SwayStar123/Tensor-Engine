@@ -21,6 +21,7 @@ token count) and w1 / w3 (128 tokens); deeper blocks read 1.1-1.7x too high, `wo
 are not wired as a per-read source. A plug-in kernel estimate on a sample Gram of n coordinates has mean (1 − 1/n)/P_eff + 1/n, so the
 correction is (plug − 1/n)/(1 − 1/n); (plug − 1/n)/(1 + 1/n) misses by over 20 standard errors at n = 4
 (`tests/test_effective_positions.py`).
+
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

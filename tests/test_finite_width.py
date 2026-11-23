@@ -344,18 +344,26 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
     assert {c.tensor for found in by_read.crossovers.values() for c in found if c.exact} == {deep}
 
 
-SCOPES = ("norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense")
+SCOPES = ("norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "dense", "linear", "zero table",
+          "pretrained table", "growing vocab", "unknown vocab")
 
 
 def scoped(case: str):
     """ids (one-hot, 256) -> embed -> ``case`` -> W (width) -> head, 8 x 16 = 128 uses per step: the collision law's
     premise holds for W after a norm or an odd activation, not after gelu (a mean), dropout (fresh masks), an added
-    position embedding, a lookup of 4-id segments, on a dense input, nor for a head tied to the embedding."""
+    position embedding, a linear map (coordinates correlated across the fan), a lookup of 4-id segments, on a dense
+    input, from a zero-initialised or pretrained table, an id count growing or unknown, nor for a head tied to the
+    embedding."""
     g = Graph()
-    vocab, d = g.dim("vocab", base_size=256), g.dim("d", width=1, base_size=32)
+    sizes = {"growing vocab": {"base_size": 256, "width": 1}, "unknown vocab": {}}
+    vocab, d = g.dim("vocab", **sizes.get(case, {"base_size": 256})), g.dim("d", width=1, base_size=32)
     ids = g.input("x", d, encoding="dense") if case == "dense" else g.input("ids", vocab)
-    e = ids if case == "dense" else g.linear(ids, d, "embed", base_uses=128)
-    if case in ("tanh", "gelu"):
+    e = ids if case == "dense" else g.linear(ids, d, "embed", base_uses=128, zero_init=case == "zero table")
+    if case == "pretrained table":
+        g.freeze("embed", pretrained=True)
+    if case == "linear":
+        e = g.linear(e, g.dim("up", width=1, base_size=32), "W_up", base_uses=128)
+    elif case in ("tanh", "gelu"):
         e = g.act(e, case, "act")
     elif case == "dropout":
         e = g.dropout(e, name="drop")
@@ -380,7 +388,10 @@ def test_the_collision_law_reads_only_a_centred_function_of_one_lookup(case):
                                             (1, 4))}
     reason = {"norm": None, "tanh": None, "gelu": "act is not an odd map", "dropout": "drop reads another position",
               "position": "sum is not an odd map", "segments": "reads 4 ids, not the 256",
-              "tied": "built from its own parameter", "dense": "not a function of a one-hot lookup"}[case]
+              "tied": "built from its own parameter", "dense": "not a function of a one-hot lookup",
+              "linear": "W_up starts a new coordinate space", "zero table": "not a fresh i.i.d. draw",
+              "pretrained table": "not a fresh i.i.d. draw", "growing vocab": "grows along an axis",
+              "unknown vocab": "ids at the base build are unknown"}[case]
     tensor = "head" if case == "tied" else "W"
     if reason is None:
         assert reads[tensor].undetermined is None and reads[tensor].law is not None
@@ -395,6 +406,26 @@ def test_the_collision_law_is_bound_to_its_trace_shape():
     assert "traced at 128 uses per step, not the T = 64" in read.undetermined
     (read,) = (x for x in fw.report(d, ADAM, collisions(8, 16, vocab=255), "width", (1,)) if x.tensor == "W")
     assert "reads 256 ids, not the 255" in read.undetermined
+    above = collisions(16, 16, vocab=256)            # T = 256 above the trace's 128: the shape, not the use bound
+    (read,) = (x for x in fw.report(d, ADAM, above, "width", (1,)) if x.tensor == "W")
+    assert "traced at 128 uses per step, not the T = 256" in read.undetermined
+    assert fw.declare(d, ADAM, above).crossovers == d.crossovers
+
+
+def test_an_uncovered_read_does_not_refuse_the_declaration():
+    """A read the law does not cover (the head, past W's new space) is not checked for a crossover: traced at one use
+    per step it would refuse, here it is only recorded."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=256), g.dim("d", width=1, base_size=32)
+    e = g.linear(g.input("ids", vocab), d, "embed", base_uses=128)
+    h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W", base_uses=128)
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=1))
+    d_ = derive_for(g, ADAM)
+    p = collisions(8, 16, vocab=256)
+    reads = {x.tensor: x for x in fw.report(d_, ADAM, p, "width", (1, 4))}
+    assert reads["W"].undetermined is None and "new coordinate space" in reads["head"].undetermined
+    (record,) = (s for s in fw.declare(d_, ADAM, p).stated if s.name == "undetermined finite-width reads")
+    assert "head" in record.statement
 
 
 def test_a_parameter_with_several_reads_has_its_drift_undetermined():
@@ -407,6 +438,19 @@ def test_a_parameter_with_several_reads_has_its_drift_undetermined():
     reads = {x.tensor: x for x in fw.report(derive_for(g, ADAM), ADAM, declared(40.0, "a test's declared P_eff"),
                                             "width", (1, 2))}
     for tensor in ("A", "B"):
-        assert "2 first-step reads" in reads[tensor].undetermined and not reads[tensor].widths
+        assert "2 uses" in reads[tensor].undetermined and not reads[tensor].widths
         assert reads[tensor].law == law(40.0)
     assert reads["W_in"].undetermined is None and reads["W_in"].widths
+
+
+def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
+    """W's first use is covered, its second (past gelu) is not: W still has two uses setting its lr, so no drift."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=256), g.dim("d", width=1, base_size=32)
+    e = g.norm(g.linear(g.input("ids", vocab), d, "embed", base_uses=128), "ln")
+    h1 = g.linear(e, d, "W", base_uses=128)
+    h2 = g.linear(g.act(h1, "gelu", "act"), d, "W2", shared="W", base_uses=128)
+    g.loss(g.linear(h2, g.dim("out", base_size=10), "head", base_uses=128))
+    reads = {x.tensor: x for x in fw.report(derive_for(g, ADAM), ADAM, collisions(8, 16, vocab=256), "width", (1, 4))}
+    assert reads["W"].law is not None and "2 uses" in reads["W"].undetermined and not reads["W"].widths
+    assert reads["W2"].law is None

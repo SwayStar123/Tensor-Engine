@@ -158,7 +158,8 @@ class Read:
     ``crossover`` ratio where its fan-in is the meeting, its ``onsets`` (fan-ins) at ``tolerance`` and each requested
     width; ``undetermined``: why its reading is not derived (no widths; no law where the law's premise misses it).
     ``lr_drift`` and ``step`` read this read's action as setting ``param``'s lr (its derived lr holds this read's
-    coherent term): a parameter with several determined reads (tied, shared) has them undetermined."""
+    coherent term): every covered read of a parameter with several uses (tied, shared), whether or not the law covers
+    the others, is undetermined."""
     param: str
     tensor: str
     axis: str
@@ -189,8 +190,8 @@ def _fan_in(op, graph) -> BaseCount | None:
 def _laws(d, optimizer, declared, options) -> list:
     """(op, law, fan-in count, why the law misses it) of each use whose transform has a first-step law
     (`Transform.action_law`) at its declared input (``declared``: one for every read, or by the use's output name).
-    Refused: a name that is no such read, a declaration no use has a law at, and a declared count above the read's
-    hard count where the derivation states that bound (`BaseCount.bound`)."""
+    Refused: a name that is no such read, a declaration no use has a law at, and, on a read the law covers, a declared
+    count above its hard count where the derivation states that bound (`BaseCount.bound`)."""
     named = isinstance(declared, Mapping)
     out = []
     for op in d.graph.ops:
@@ -203,11 +204,12 @@ def _laws(d, optimizer, declared, options) -> list:
         count = _fan_in(op, d.graph)
         if law is None or count is None:
             continue
+        missed = law.misses(d.graph, op)
         hard = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
-        if hard is not None and hard.bound and hard.base is not None and law.count > hard.base:
+        if missed is None and hard is not None and hard.bound and hard.base is not None and law.count > hard.base:
             raise DerivationError(f"{op.output.name}: the {law.what} {law.count:g} exceeds {hard.what} = "
                                   f"{hard.base}, which the derivation states bounds it (`BaseCount.bound`)")
-        out.append((op, law, count, law.misses(d.graph, op)))
+        out.append((op, law, count, missed))
     if named and (unknown := sorted(set(declared) - {op.output.name for op, *_ in out})):
         raise DerivationError(f"declared inputs for {unknown[:3]}: no use there has a first-step law at its input "
                               "(`Transform.action_law`) and a fan-in")
@@ -276,12 +278,13 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     (`_declared`; ``options``: the law's other declared inputs, e.g. ``damping``): `Derivation.crossed_along` then
     gives the change rows measured before a meeting as crossed. A read the law's premise misses keeps its hard count's
     crossover, each with why in the stated "undetermined finite-width reads". No scale, exponent or rule changes.
-    Refused: as `_laws`, and a read whose fan-in grows along an axis with no crossover to read there (`_check`)."""
+    Refused: as `_laws`, and a covered read whose fan-in grows along an axis with no crossover to read there
+    (`_check`)."""
     laws, missed_reads = {}, []
     for op, law, fan_in, missed in _laws(d, optimizer, declared, options):
-        for axis in fan_in.size.axes:
-            _check(d, op, law, fan_in, axis)
         if missed is None:
+            for axis in fan_in.size.axes:
+                _check(d, op, law, fan_in, axis)
             laws[op.output.name] = (law, fan_in)
         else:
             missed_reads.append(f"{op.output.name}: {missed}")
@@ -301,22 +304,21 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
     """Each read's finite-width reading along ``axis`` at ``ratios`` (to the base build), onsets at ``tolerance``:
     the coefficient is its parameter's lr, whose derived exponent keeps the step only after the meeting (init, eps and
     betas do not read the action). Refused as `declare` refuses."""
-    laws = _laws(d, optimizer, declared, options)
-    per_param = Counter(op.param.name for op, *_, missed in laws if missed is None)
+    uses = Counter(op.param.name for op in d.graph.ops if op.param is not None and _fan_in(op, d.graph) is not None)
     out = []
-    for op, law, fan_in, missed in laws:
+    for op, law, fan_in, missed in _laws(d, optimizer, declared, options):
         rate = float(fan_in.size.at({axis: Fraction(1)}))
         if rate == 0:
             continue
-        _check(d, op, law, fan_in, axis)
         if missed is not None:
             out.append(Read(op.param.name, op.output.name, axis, fan_in.base, undetermined=missed))
             continue
+        _check(d, op, law, fan_in, axis)
         read = Read(op.param.name, op.output.name, axis, fan_in.base, law, _crossing(law, fan_in, axis), tolerance,
                     law.onsets(tolerance))
-        if (shared := per_param[op.param.name]) > 1:
-            out.append(replace(read, undetermined=f"{op.param.name} has {shared} first-step reads (tied or shared): "
-                                                  "which sets its lr, and so its drift, is not derived"))
+        if (shared := uses[op.param.name]) > 1:
+            out.append(replace(read, undetermined=f"{op.param.name} has {shared} uses (tied or shared): which sets its "
+                                                  "lr, and so its drift, is not derived"))
             continue
         fans = [fan_in.base * ratio ** rate for ratio in ratios]
         out.append(replace(read, widths=tuple(Width(ratio, n, law.side(n), rate * law.deficit(n),

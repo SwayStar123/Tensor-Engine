@@ -133,7 +133,7 @@ def _load_infinite(value, field: str) -> float | None:
     if value == "inf":
         return math.inf
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{field}: malformed ratio {value!r}")
+        raise ValueError(f"{field}: malformed value {value!r} (a number or \"inf\")")
     return value
 
 

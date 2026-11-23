@@ -132,14 +132,14 @@ def test_past_the_meeting_the_slope_follows_the_law_and_drifts_less_than_across_
 
 
 def test_block_zero_p_eff_is_the_collision_count(crossing):
-    """The lookup reads' kernel P_eff, averaged over seeds, is the collision count within REJECT_SE se, and not the
-    hard count."""
+    """The lookup reads' kernel 1/P_eff (the law is an expectation of the inverse), averaged over seeds, is the
+    collision count's within REJECT_SE se, and not the hard count's."""
     model, _, steps = crossing
-    expected = collisions(BATCH, SEQ, vocab=VOCAB).value
+    expected = collisions(BATCH, SEQ, vocab=VOCAB).inverse
     names = lookup_matrices(_release(model).traced.graph)
     assert names
     for name in names:
-        read = np.array([steps[CROSSING[-1]][seed][name].kernels.value for seed in SEEDS])
+        read = np.array([steps[CROSSING[-1]][seed][name].kernels.inverse for seed in SEEDS])
         se = read.std(ddof=1) / math.sqrt(len(read))
         assert abs(read.mean() - expected) <= REJECT_SE * se, (name, read)
-        assert abs(read.mean() - BATCH * SEQ) > REJECT_SE * se, (name, read)
+        assert abs(read.mean() - 1 / (BATCH * SEQ)) > REJECT_SE * se, (name, read)
