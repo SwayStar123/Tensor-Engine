@@ -11,7 +11,7 @@ from tensor_engine import ADAM, derive, derive_for, parameterize, roles, torch_o
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Rung
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
-from tensor_engine.frontend import trace
+from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
@@ -389,7 +389,7 @@ def test_the_recorded_stream_is_each_blocks_input(depth):
     build, example, traced, _ = _pre_norm_stack("rms_small_multiplier")
     model = build(32, depth)
     inputs = example(model)
-    recorder = _ModuleRecorder(model, inputs, traced)
+    recorder = _ModuleRecorder(canonical_graph(model, inputs)[0], traced.stack_outside)
     recorder.run(*inputs)
     entering = []
     for block in model.blocks:

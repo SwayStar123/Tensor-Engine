@@ -11,7 +11,8 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
-from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, stack_stream, trace
+from tensor_engine.frontend import (Traced, _Builder, _MULTIPLIERS, _symbolic_trace, canonical_graph, multiplier,
+                                    stack_stream, trace)
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            VALUE_SHARED, matmul, reverse_subtract, sdpa, subtract, usable_roles)
 from tensor_engine.graph import Graph
@@ -497,7 +498,7 @@ def _recorded_sdpa(cls):
     model = cls(16)
     inputs = SDPA_EXAMPLE(model)
     positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
-    recorder = _ModuleRecorder(model, inputs, traced,
+    recorder = _ModuleRecorder(canonical_graph(model, inputs)[0], traced.stack_outside,
                                frozenset(positions[node] for node, _ in traced.internal_nodes.values()))
     recorder.run(*inputs)
     node = next(n for n in recorder.module.graph.nodes if n.target is F.scaled_dot_product_attention)
@@ -598,8 +599,9 @@ def _projection_values(cls, name):
     values, _, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
-    per = len(captured) // len(values)      # per width: probe, step, the class probes (`_class_changes`), after
-    return traced, values, [(captured[i], captured[i + 1], captured[i + per - 1]) for i in range(0, len(captured), per)]
+    per = len(captured) // len(values)      # per width: record, probe, step, the class probes (`_class_changes`), after
+    return traced, values, [(captured[i + 1], captured[i + 2], captured[i + per - 1])
+                            for i in range(0, len(captured), per)]
 
 
 def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():
@@ -742,8 +744,9 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
 
     monkeypatch.setattr(HeldSelection, "mask", spy)
     module_conformance(TopKAttention, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
-    passes = len(draws) // 3      # per ratio: probe, step, each class's own step and decay passes (`_class_changes`), after
-    assert len(draws) == 3 * passes and passes == 3 + 2 * 6         # six stepped classes, each with a decay
+    # per ratio: the canonical graph's record, probe, step, each class's own step and decay (`_class_changes`), after
+    passes = len(draws) // 3
+    assert len(draws) == 3 * passes and passes == 4 + 2 * 6         # six stepped classes, each with a decay
     moved = False
     for probe, *held in (draws[i:i + passes] for i in range(0, len(draws), passes)):
         assert all((later[0] == probe[0]).all() for later in held)
@@ -755,7 +758,7 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
-    recorder = _ModuleRecorder(model, inputs, traced)
+    recorder = _ModuleRecorder(canonical_graph(model, inputs)[0], traced.stack_outside)
     out = recorder.run(*inputs)
     roles_at = {recorder.positions[node]: roles for node, roles in traced.loss_roles.items()}
     (index,) = recorder.objectives
@@ -781,7 +784,7 @@ def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
     traced = trace(FlatScores, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     assert traced.loss_roles == {}
     inputs = SDPA_EXAMPLE(None)
-    recorder = _ModuleRecorder(FlatScores(16), inputs, traced)
+    recorder = _ModuleRecorder(canonical_graph(FlatScores(16), inputs)[0], traced.stack_outside)
     recorder.run(*inputs)
     with pytest.raises(UnsupportedMeasurementError, match="no traced axis roles"):
         recorder.rows({})

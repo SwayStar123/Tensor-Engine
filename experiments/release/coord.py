@@ -25,7 +25,7 @@ from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.errors import ScaleTooComplex, UnsupportedMeasurementError
-from tensor_engine.frontend import _symbolic_trace
+from tensor_engine.frontend import canonical_graph
 from tensor_engine.solve import Unsettled
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
@@ -191,7 +191,7 @@ def gated_positions(cfg, traced):
     with torch.random.fork_rng():
         model = builder(**base) if traced.build_with_keywords else builder(base["width"])
         inputs = example(model)
-    at = _node_positions(_symbolic_trace(model, inputs), traced.stacks)
+    at = _node_positions(canonical_graph(model, inputs, use_export=traced.use_export)[0], traced.stacks)
     for prefix in traced.stacks:
         if f"{prefix}.stream" not in traced.graph.tensors:
             raise UnsupportedMeasurementError(f"stack {prefix!r} has no stream tensor in the graph")
@@ -217,7 +217,7 @@ def _record(model, inputs, stacks, positions):
     """(the values at ``positions`` of one eval-mode pass, the number of `objective` values it executed)."""
     model.eval()
     with torch.no_grad(), _without_indexer_kl(model):
-        recorder = _ModuleRecorder(model, (inputs,), stacks,
+        recorder = _ModuleRecorder(canonical_graph(model, (inputs,))[0], stacks,
                                    frozenset(at for at, role in positions.values() if role is not None))
         recorder.run(inputs)
     values = {name: [x.detach().clone() for x in _recorded_values(recorder, name, *position)]

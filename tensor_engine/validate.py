@@ -1080,20 +1080,18 @@ def engine_slope(m, axis, ratios) -> float:
 
 
 class _ModuleRecorder(torch.fx.Interpreter):
-    """Execute the user's FX graph, retaining every node's floating value (``values``) and other tensor (``ids``). Nodes
-    at ``reference_positions`` execute their reference path (forward and backward; `fused_reference`), checked equal
+    """Execute the user's canonical FX graph (`frontend.canonical_graph`), retaining every node's floating value
+    (``values``) and other tensor (``ids``). Nodes at ``reference_positions`` execute their reference path (forward and backward; `fused_reference`), checked equal
     to the fused op in float64 at each pass, and their intermediates are retained under ``(node, role)``.
     ``keep_values``: every node's value stays in ``env`` (`rerun`)."""
 
-    def __init__(self, model, inputs, traced, reference_positions=frozenset(), keep_values=False):
-        super().__init__(canonical_graph(model, inputs, use_export=traced.use_export)[0],
-                         garbage_collect_values=not keep_values)
+    def __init__(self, graph, stacks, reference_positions=frozenset(), keep_values=False):
+        super().__init__(graph, garbage_collect_values=not keep_values)
         self.reference_positions = reference_positions
         self.values = {}
         self.ids = {}
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.returned = []          # the nodes the module returns
-        stacks = traced.stack_outside
         self.positions = _node_positions(self.module, stacks)
         self.blocks = {prefix: [] for prefix in stacks}             # per stack, its blocks in execution order
         for node in self.module.graph.nodes:
@@ -1350,7 +1348,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
                                                  device, init_law, seq_len)
                     traced.hold_modes(model.eval())
-                    recorder = _ModuleRecorder(model, inputs, traced, reference_positions)
+                    # its canonical graph, recorded once (an eval-mode pass, the first of the held selections)
+                    graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]
+                    held.rewind()
+                    recorder = _ModuleRecorder(graph, traced.stack_outside, reference_positions)
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
                     batch, T = recorder.rows(roles_at)
@@ -1374,7 +1375,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         opt.zero_grad()
                         held.rewind()
                         traced.hold_modes(model.train())
-                        stepper = _ModuleRecorder(model, inputs, traced, reference_positions)
+                        stepper = _ModuleRecorder(graph, traced.stack_outside, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if counted:
@@ -1402,7 +1403,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                 held.rewind()
                                 traced.hold_modes(model.eval())
                                 with torch.no_grad():
-                                    probe = _ModuleRecorder(model, inputs, traced)
+                                    probe = _ModuleRecorder(graph, traced.stack_outside)
                                     probe.run(*inputs)
                                 traced.hold_modes(model.train())
                                 return [probe.values[node] for node in probe.returned + probe.objectives]
@@ -1422,7 +1423,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     held.rewind()
                     traced.hold_modes(model.eval())
                     with torch.no_grad():
-                        after = _ModuleRecorder(model, inputs, traced, reference_positions)
+                        after = _ModuleRecorder(graph, traced.stack_outside, reference_positions)
                         after.run(*inputs)
                     for name, (position, role) in positions.items():
                         xs = _recorded_values(after, name, position, role)
@@ -1952,7 +1953,8 @@ class UserModule:
                                for x in inputs)
             multipliers = dict(_MULTIPLIERS)
             self.traced.hold_modes(model.eval())
-            recorder = _ModuleRecorder(model, inputs, self.traced, keep_values=backward)
+            graph = canonical_graph(model, inputs, use_export=self.traced.use_export)[0]
+            recorder = _ModuleRecorder(graph, self.traced.stack_outside, keep_values=backward)
             with torch.set_grad_enabled(backward):
                 recorder.run(*inputs)
             if backward:
