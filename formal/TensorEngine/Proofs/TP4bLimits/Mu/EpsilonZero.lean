@@ -4,7 +4,6 @@ import Mathlib.MeasureTheory.Measure.Sub
 import Mathlib.MeasureTheory.Measure.RegularityCompacts
 import Mathlib.MeasureTheory.Integral.Pi
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Events
-import TensorEngine.Proofs.Programs.Adam.Eps0Limit
 import TensorEngine.Proofs.Programs.Adam.Eps0SignDefs
 import TensorEngine.Proofs.TP4bLimits.Mu.Adam
 import TensorEngine.Proofs.VardimPL.Master
