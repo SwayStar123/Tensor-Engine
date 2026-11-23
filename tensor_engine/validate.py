@@ -1470,8 +1470,13 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         got, expected = measured(result[axis]), expected_quantities(derivation.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)
-        if missing - hidden or (hidden and not allow_unobservable):
-            raise UnsupportedMeasurementError(f"{axis}: module measurement missing {sorted(missing)}")
+        if missing - hidden:
+            raise UnsupportedMeasurementError(f"{axis}: module measurement missing {sorted(missing - hidden)}")
+        if hidden and not allow_unobservable:
+            reasons = sorted({traced.unobservable[key] for key in hidden})
+            raise UnsupportedMeasurementError(
+                f"{axis}: module measurement missing {sorted(hidden)}: no FX node observes them ({'; '.join(reasons)}); "
+                "allow_unobservable=True measures the rest and lists these (`ModuleConformance.unobservable`)")
         result.unobservable += [
             Unobservable(axis, quantity, name, derivation.graph.tensors[name].producer.kind,
                          traced.unobservable[quantity, name])

@@ -473,6 +473,7 @@ primitive or transform with its own proved claim area:
 | Linear attention: KDA, DeltaNet, GLA (Recurrence) | `delta_rule`, `shortconv` |
 | Compressed / sparse attention, sinks (Compression) | `pool`, `keymask`, `sink_softmax`, `stop_gradient` |
 | Block attention residuals, cross-layer reuse (DepthMix) | `depth_stack`, `depth_push`, `depth_read` |
+| Post-norm, post-activation blocks: `x = T(x + f(x))` | `stream_map` (the stream continued at a per-block map of it) |
 | Muon variants (UpdateNorms) | `UnitRMS` (update-RMS matching), `Balanced`, `ScoreClip` (QK-Clip) |
 
 Experts are a scaling axis. Each expert's data exposure k/N enters through the route's sparse gradient, so its

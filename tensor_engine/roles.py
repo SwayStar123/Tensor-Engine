@@ -457,6 +457,37 @@ def depends_on(t: Tensor, source: Tensor) -> bool:
     return False
 
 
+def maps_stream(value: Tensor, stream: Tensor) -> bool:
+    """Whether ``value`` is ``stream`` mapped in its own coordinates (`Primitive.carried`: norms, gains, biases,
+    activations; a linear map starts a new space, not a stream's) by ops drawing no noise of their own (a mask per
+    block would add over depth, which a stream_map's rule does not sum)."""
+    if value is stream:
+        return True
+    op = value.producer
+    if op is None or of(op).noise_channel(op) is not None:
+        return False
+    reads = [t for t in op.inputs if depends_on(t, stream)]
+    return bool(reads) and all(any(t is c for c in of(op).carried(op)) and maps_stream(t, stream) for t in reads)
+
+
+def stream_maps(graph: Graph) -> set[int]:
+    """ids of the ops of the streams' maps: on a path from a stream to the value its update continues it at (an update
+    whose output is another input's value, `Primitive.value_preserving_inputs`). Each is its stream seen inside the
+    block, so like a stream op (`solve._in_stream`) its blocks' own change is L^-1 of it, not lazy."""
+    out: set[int] = set()
+    for op in graph.ops:
+        if of(op).stream_role != "update":
+            continue
+        stream = op.inputs[0]
+        todo = [op.inputs[i] for i in of(op).value_preserving_inputs(op) if i]
+        while todo:
+            t = todo.pop()
+            if t is not stream and t.producer is not None and id(t.producer) not in out and depends_on(t, stream):
+                out.add(id(t.producer))
+                todo.extend(t.producer.inputs)
+    return out
+
+
 def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:
     """``(skip, branch)`` when ``op`` writes a branch into a stream: a declared update, or an op summing operands one
     of which is used to compute the other (the skip); else ``None``."""

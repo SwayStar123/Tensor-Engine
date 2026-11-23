@@ -543,9 +543,7 @@ class Derivation(DesiderataReport):
         by parameter updates (the layer is then asymptotically linear in its parameters,
         CompleteP's "lazy" regime). Entries: the offending change."""
         result = {}
-        for t in self.graph.tensors.values():
-            if t.producer is None or _in_stream(t.producer):
-                continue
+        for t in self._learning():
             natural = self.forward[t.name].min(ONE)
             total, own = self.delta[t.name], self.own[t.name]
             if total is None:
@@ -555,6 +553,12 @@ class Derivation(DesiderataReport):
             elif own is not None and not natural.le(own):
                 result[t.name] = own
         return result
+
+    def _learning(self) -> list[Tensor]:
+        """The tensors the non-lazy desideratum reads (`_learns`)."""
+        from .roles import stream_maps
+        maps = stream_maps(self.graph)
+        return [t for t in self.graph.tensors.values() if t.producer is not None and _learns(t.producer, maps)]
 
     def unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy only through a change
@@ -566,9 +570,9 @@ class Derivation(DesiderataReport):
     def exempt_non_lazy(self) -> list[str]:
         """The `exempt` tensors `lazy` does not find lazy: their change reads an unattained claim, so no desideratum is
         enforced on them and their non-laziness rests on that bound alone."""
-        lazy = self.lazy()
+        lazy, learning = self.lazy(), {t.name for t in self._learning()}
         return [name for name in self.exempt if name not in lazy and self.delta[name] is not None
-                and not _in_stream(self.graph.tensors[name].producer)]
+                and name in learning]
 
     def uncancelled_non_lazy(self) -> list[str]:
         """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale: non-lazy
@@ -582,9 +586,8 @@ class Derivation(DesiderataReport):
         an unattained part."""
         self._structure()
         lazy = self.lazy()
-        return [t.name for t in self.graph.tensors.values()
-                if t.producer is not None and not _in_stream(t.producer) and self.delta[t.name] is not None
-                and t.name not in lazy and t.name not in self.exempt and self.unattained_delta.get(t.name) is not None]
+        return [t.name for t in self._learning()
+                if self.delta[t.name] is not None and t.name not in lazy and t.name not in self.exempt and self.unattained_delta.get(t.name) is not None]
 
     def _attained_non_lazy(self, name: str) -> bool:
         """Whether ``name``'s attained change, and its own channels' part where `lazy` reads one, reach its natural
@@ -1441,6 +1444,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # (bounded and split at its terms as a change variable is: `_term_splits`), None where nothing is attained
     partial: dict[Tensor, dict] = {}
     weak_params, unattained = unattained_gradients(graph, a, zero)
+    from .roles import stream_maps
+    maps = stream_maps(graph)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
     live, mapped = {}, graph.fixed_inits
     for name, p in graph.params.items():
@@ -1617,7 +1622,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
-        if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
+        if with_desiderata and "non_lazy" in a.desiderata and _learns(op, maps) and attained:
             own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP]
             init = [exact[out]] if exact[out] is not None else forward_terms
             for f in init if own else ():
@@ -7922,6 +7927,12 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
         fractions[target.output.name] = OwnFraction(o - x, remainder - coherent + o - x, coherent, remainder,
                                                     own.inexact)
     return fractions, issues
+
+
+def _learns(op: Op, maps: set[int]) -> bool:
+    """Whether the non-lazy desideratum reads ``op``'s output: not a stream's (`_in_stream`) nor its map's (``maps``,
+    `roles.stream_maps`), whose blocks each change it by L^-1 of it."""
+    return not _in_stream(op) and id(op) not in maps
 
 
 def _in_stream(op: Op) -> bool:

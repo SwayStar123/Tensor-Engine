@@ -2158,7 +2158,7 @@ is stated below the threshold; an expectation only: a lower bound does not imply
   output's lineage is its weight and its input's norm), so it cannot generate the sources; it bounds them from
   below.
 - Obligations (`KindSound`, `StepKindSound`): 50 stated in Lean (generated from `claims/obligations.py`, notation
-  its `CONVENTIONS`), all proved, 46 local (`act_range`, exp under an a.s. input range, is not); 62 open in prose
+  its `CONVENTIONS`), all proved, 46 local (`act_range`, exp under an a.s. input range, is not); 64 open in prose
   (`tools/absint_queue.py`), none local; every one names the fact no certificate carries (`FACTS`); `FACT_PHRASES`
   checks only that the labels agree with the hypotheses' wording, not that a conclusion follows. Task 72 proved the 35
   local queue entries (or corrected them): bias (random / zero init), orthogonal add, offset, lerp (random or
@@ -2336,7 +2336,7 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
   a pretrained derivation on the adapter stack and a case where an override changes a rule (see "Round 6 (T5), pinned
   multipliers / per-parameter structures").
 - **Composition theorem** (tasks 70-72, "Composition theorem: an abstract interpreter", whose "Open (todo P0.2)" list
-  holds the short form of the items below): 62 open obligations in prose (`python tools/absint_queue.py <file>`), none
+  holds the short form of the items below): 64 open obligations in prose (`python tools/absint_queue.py <file>`), none
   local; each needs a fact no certificate carries (`FACTS`). Next: `contract_gaussian_moment` (scores of distinct q, k:
   a joint law); then keymask → softmax, which does not compose yet: the shipped window / blocks masks give ragged
   visible rows (blocks: empty rows, NaN in torch) while `softmaxFixed` needs K per row, and keymask's visible-only exec
