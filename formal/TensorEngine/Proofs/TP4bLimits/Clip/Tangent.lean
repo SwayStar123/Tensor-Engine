@@ -624,11 +624,13 @@ private lemma nt_noise_norm {S : Type*} [MeasurableSpace S] {μ : Measure S}
       simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one] at h
       apply h.congr fun n => ?_
       rw [← Finset.sum_div, Finset.sum_comm]
+      rfl
     rw [if_pos h₀]
     apply (Real.continuous_sqrt.continuousAt.tendsto.comp he).congr fun n => ?_
     have hc : countExponent l = 1/2 := if_pos (Or.inl h₀)
     simp only [Function.comp_apply, ntNorm, layerSum, dif_pos h₀, hc, Edge.noise,
-      Real.sqrt_div' _ (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
+      Real.sqrt_eq_rpow]
+    rw [Real.div_rpow (by positivity) (Nat.cast_nonneg n)]
   by_cases hm : l.val ≤ H
   · let k : Fin H := ⟨l.val-1, by omega⟩
     have hl : l ≠ Fin.last (H+1) := fun he => by simpa [he] using hm
@@ -650,7 +652,8 @@ private lemma nt_noise_norm {S : Type*} [MeasurableSpace S] {μ : Measure S}
     apply h.congr fun n => ?_
     have hc : countExponent l = 1/2 := if_pos (Or.inr hl)
     simp only [Function.comp_apply, id_eq, ntNorm, layerSum, dif_neg h₀, dif_neg hm, hc,
-      Edge.noise, Real.sqrt_div' _ (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
+      Edge.noise, Real.sqrt_eq_rpow]
+    rw [Real.div_rpow (by positivity) (Nat.cast_nonneg n)]
 
 /-- The reverse triangle inequality bounds the current-norm error by a vanishing trainable step. -/
 private lemma nt_near_current (ρ : ℝ) (t : ℕ) (z : (n : ℕ) → Draw H d n)
@@ -659,14 +662,14 @@ private lemma nt_near_current (ρ : ℝ) (t : ℕ) (z : (n : ℕ) → Draw H d n
     (l : Layer H) {v : ℝ}
     (hv : Tendsto (fun n => ntNorm (fun e => e.noise (z n)) l (countExponent l)) atTop (𝓝 v)) :
     let p := AbcdParam.ntp (H+1)
-    Tendsto (fun n => ntNorm (fun e => (n : ℝ) ^ p.a e.layer * W n e)
+    Tendsto (fun n : ℕ => ntNorm (fun e => (n : ℝ) ^ p.a e.layer * W n e)
       l (countExponent l - p.b l)) atTop (𝓝 (|ρ| ^ t * v)) := by
   let p := AbcdParam.ntp (H+1)
   have hbc : p.b l = 0 ∧ 0 < p.c l := by
     by_cases hl : l = Fin.last (H+1)
     · subst l
       norm_num [p, AbcdParam.ntp, AbcdParam.uniform]
-    · by_cases h₀ : l.val = 0 <;> norm_num [p, AbcdParam.ntp, AbcdParam.uniform, hl, h₀]
+    · by_cases h₀ : l = 0 <;> norm_num [p, AbcdParam.ntp, AbcdParam.uniform, hl, h₀]
   obtain ⟨U, hU, heq⟩ := hW
   obtain ⟨C, hC⟩ := hU l
   let b := countExponent l
@@ -690,7 +693,8 @@ private lemma nt_near_current (ρ : ℝ) (t : ℕ) (z : (n : ℕ) → Draw H d n
       change (n : ℝ) ^ p.a (e i).layer * W n (e i) =
         ρ ^ t * g (e i) + k * U n (e i)
       rw [heq]
-      simp only [initial, hl, hbc.1, add_zero, g, k, mul_add]
+      have hb0 : (AbcdParam.ntp (H+1)).b l = 0 := hbc.1
+      simp only [initial, hl, hb0, add_zero, g, k, mul_add]
       have h1 : (n : ℝ) ^ p.a l * (n : ℝ) ^ (-p.a l) = 1 := by
         rw [← Real.rpow_add hp, add_neg_cancel, Real.rpow_zero]
       have h2 : (n : ℝ) ^ p.a l * (n : ℝ) ^ (-(p.a l + p.c l)) = k := by
@@ -906,9 +910,12 @@ private lemma nt_packed_tests (R : Routine H B) (l : Layer H) (s : ℕ) (hq : Bl
     simp only [probe, ntPack, k, Equiv.symm_apply_apply, Sum.elim_inl, Sum.elim_inr, response]
   cases i with
   | none =>
-    exact ⟨fun w => probe w * probe w, h.mul h, fun x v => by rw [he, pow_two]⟩
+    exact ⟨fun w => probe w * probe w, h.mul h, fun x v => by
+      dsimp only
+      rw [he, pow_two]⟩
   | some a =>
     refine ⟨fun w => w (k (.inr a)) * probe w, (Blocks.PLx.coord _).mul h, fun x v => ?_⟩
+    dsimp only
     rw [he]
     simp only [ntPack, k, Equiv.symm_apply_apply, Sum.elim_inr]
 
@@ -934,10 +941,11 @@ private lemma nt_test_gap {s : ℕ} (l : Layer H)
     apply (pi_norm_le_iff_of_nonneg (by positivity)).2
     intro j
     unfold ntPack
-    cases (Fintype.equivFin ((Fin (s+1) × Fin B) ⊕ Site T B)).symm j with
-    | inl i => exact ((norm_le_pi_norm (a i.1) i.2).trans (norm_le_pi_norm a i.1)).trans
+    generalize (Fintype.equivFin ((Fin (s+1) × Fin B) ⊕ Site T B)).symm j = c
+    rcases c with i | i
+    · exact ((norm_le_pi_norm (a i.1) i.2).trans (norm_le_pi_norm a i.1)).trans
         (le_add_of_nonneg_right (norm_nonneg _))
-    | inr i => exact (norm_le_pi_norm b i).trans (le_add_of_nonneg_left (norm_nonneg _))
+    · exact (norm_le_pi_norm b i).trans (le_add_of_nonneg_left (norm_nonneg _))
   have hsub (a c : Fin (s+1) → Rows B) (b d' : SiteValues T B) :
       ntPack a b - ntPack c d' = ntPack (a-c) (b-d') := by
     funext j
@@ -1097,9 +1105,7 @@ private lemma nt_perturbed_readouts (φ : ℝ → ℝ) (ξ : Fin B → Fin d →
     rw [nt_field_response φ ξ R l _ (hl b) (χn n) (S n) _ (hsrc n)]
   refine ⟨energy, fun l => nt_near_current ρ s.val z (fun n => W n s.val s.val)
     (near ⟨s.val, Nat.lt_succ_of_lt s.isLt⟩ s.val le_rfl) l (hnoise l), ?_⟩
-  intro i hi c c₀ hc θ hθ l
-  let D (n : ℕ) (e : Edge H d n) := -(R.η * (n : ℝ) ^ (-(p.a e.layer + p.c e.layer)) *
-    c n e.layer * V n e)
+  intro i hi c c₀ hc D θ hθ l
   let target (n : ℕ) (e : Edge H d n) := W n i.1.val s.val e + θ n * D n e
   have hV : ntBounded V := by
     intro b

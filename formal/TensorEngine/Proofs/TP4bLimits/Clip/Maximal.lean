@@ -272,12 +272,16 @@ private lemma primitive_rows_succ {p : ℕ} (P : PrimitiveProgram H (d+1) p) (k 
   let G := P.gvars w.c w.z k
   let h := Programs.Outer.reg P.order (P.lineKernel w.c) G k
   let g := vectorValue (P.step k) w h
-  have hg : P.gvars w.c w.z (k+1) = fun i => Fin.snoc (α := fun _ => ℝ) (G i) (g i) := rfl
+  have hg : P.gvars w.c w.z (k+1) = fun i => Fin.snoc (α := fun _ => ℝ) (G i) (g i) := by
+    funext i
+    simp only [g, h, G]
+    rw [PrimitiveProgram.gvars]
+    cases P.step k <;> rfl
   have hh : (RowLine.ofProgram P k).regValue w (P.rows k w.c w.z) = h := by
     funext i
     rw [show h i = _ from Programs.Outer.reg_of_le P.order (P.lineKernel w.c) G le_rfl i] <;>
       cases hs : P.step k <;>
-      simp only [RowLine.regValue, RowLine.ofProgram, PrimitiveProgram.lineKernel, hs]
+      simp only [RowLine.regValue, RowLine.ofProgram, PrimitiveProgram.lineKernel, hs] <;> rfl
   funext i a
   simp only [RowLine.next, hh]
   change Programs.Outer.row P.order (P.lineKernel w.c) (P.gvars w.c w.z (k+1)) _ le_rfl i a =
@@ -362,7 +366,8 @@ private abbrev regAddr (k : ℕ) := Fin.natAdd (k+1) (Fin.last k)
 /-- Growing the two halves separately preserves both kinds of old coordinates. -/
 private lemma snocRow_old {k : ℕ} (x : Rows (k+k)) (g h : ℝ) (a : Fin (k+k)) :
     snocRow x g h (oldAddr a) = x a := by
-  exact Fin.addCases (fun j => by simp [oldAddr, snocRow]) (fun j => by simp [oldAddr, snocRow]) a
+  exact Fin.addCases (fun j => by simp [oldAddr, snocRow])
+    (fun j => by simp only [oldAddr, snocRow, Fin.addCases_right, Fin.append_right, Fin.snoc_castSucc]) a
 
 /-- Emitting a line preserves every previously stored value. -/
 private lemma keeps_emit {p : ℕ} (S : RowPrefix H d p) (l : RowLine H d p S.length) :
@@ -437,7 +442,8 @@ private lemma snocRow_project {s k : ℕ} (a : Fin (s+s) → Fin (k+k))
     · simp only [nextAddr, Fin.addCases_left, Fin.lastCases_castSucc, snocRow_old, ha] <;>
         simp only [snocRow, Fin.append_left, Fin.snoc_castSucc]
   · refine Fin.lastCases ?_ (fun u => ?_) j
-    · simp [nextAddr, regAddr, snocRow]
+    · simp only [nextAddr, regAddr, snocRow, Fin.addCases_right, Fin.lastCases_last, Fin.append_right,
+        Fin.snoc_last]
     · simp only [nextAddr, Fin.addCases_right, Fin.lastCases_castSucc, snocRow_old, ha] <;>
         simp only [snocRow, Fin.append_right, Fin.snoc_castSucc]
 
@@ -459,11 +465,11 @@ private lemma replay_probe {p : ℕ} (Q : PrimitiveProgram H (d+1) 0) (s : ℕ) 
     have hx (j : Fin w.n) : (fun u => T.row w j (a u)) = x j := funext (ha w j)
     have hh : m.regValue w (T.row w) = l.regValue w₀ x := by
       funext j
-      cases hs : l.step <;> simp only [m, RowLine.regValue, RowLine.replay, hs, hx, w₀]
+      cases hs : l.step <;> simp only [m, RowLine.regValue, RowLine.replay, hs, ha w, w₀] <;> rfl
     have hg : vectorValue m.step w (m.regValue w (T.row w)) =
         vectorValue l.step w₀ (l.regValue w₀ x) := by
       change vectorValue l.step w _ = _
-      cases l.step <;> simp only [vectorValue, hh]
+      cases l.step <;> simp only [vectorValue, hh] <;> rfl
     rw [primitive_rows_succ Q s w₀]
     change snocRow (T.row w i) (vectorValue m.step w (m.regValue w (T.row w)) i)
         (m.regValue w (T.row w) i) (nextAddr a b) =
@@ -516,10 +522,11 @@ private def pairLine {p k : ℕ} (op : Option (Fin H × Bool))
       { toFun := fun x => Fin.append x.2.1 (x.2.2 0)
         map_zero' := by
           funext a
-          exact Fin.addCases (fun j => by simp) (fun j => by simp) a
+          exact Fin.addCases (fun j => by simp) (fun j => (Fin.append_right _ _ j).trans rfl) a
         map_add' := fun _ _ => by
           funext a
-          exact Fin.addCases (fun j => by simp) (fun j => by simp) a }
+          exact Fin.addCases (fun j => by simp)
+            (fun j => by simp only [Pi.add_apply, Fin.append_right, Prod.snd_add]) a }
     have hA (x : Rows p × Slots k 1) : ‖A x‖ ≤ ‖x‖ := by
       apply (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2
       intro b
@@ -538,7 +545,7 @@ private def pairLine {p k : ℕ} (op : Option (Fin H × Bool))
     have he (x : Rows p × Slots k 1) : f (A x) = D x.2.1 (x.2.2 0) := by
       change D (fun j => Fin.append x.2.1 (x.2.2 0) (Fin.castAdd m j))
           (fun j => Fin.append x.2.1 (x.2.2 0) (Fin.natAdd m j)) = _
-      simp only [Fin.append_left, Fin.append_right]
+      simp only [m, Fin.append_left, Fin.append_right]
     exact ⟨|L|, q, by simpa only [he] using hpl.comp_hom A hA⟩
 
 /-- Evaluation at the unique copy coordinate reindexes the whole sum, collisions included. -/
@@ -549,10 +556,13 @@ private lemma pairLine_reg {p k : ℕ} (op : Option (Fin H × Bool))
   have hs : (∑ b : Fin 1 → Fin w.n, D (x i) (x (b 0))) = ∑ j, D (x i) (x j) :=
     Fintype.sum_equiv (Equiv.funUnique (Fin 1) (Fin w.n)) _ _ fun _ => rfl
   cases op with
-  | none => simp only [RowLine.regValue, pairLine, pow_one, hs]
+  | none =>
+    simp only [RowLine.regValue, pairLine, pow_one]
+    exact congrArg (· / (w.n : ℝ)) hs
   | some op =>
     obtain ⟨a, tr⟩ := op
-    simp only [RowLine.regValue, pairLine, pow_one, hs]
+    simp only [RowLine.regValue, pairLine, pow_one]
+    exact congrArg (· / (w.n : ℝ)) hs
 
 /-- The newest outer register is the last coordinate in the second half. -/
 private lemma emit_reg {p : ℕ} (S : RowPrefix H d p) (l : RowLine H d p S.length) :
@@ -647,7 +657,7 @@ private lemma lower_binary {p : ℕ} {f g : RowField H d p} (hf : Lowerable f) (
   obtain ⟨U, hTU, E, hE, he⟩ := hg T
   obtain ⟨D, hD, hd⟩ := preserves_decode hTU hT
   exact ⟨U, keeps_trans hST hTU, fun x y => op (D x y) (E x y),
-    fun x y hx hy => hop (hD x y hx hy) (hE x y hx hy), fun w i j => by rw [hd, he]⟩
+    fun x y hx hy => hop (hD x y hx hy) (hE x y hx hy), fun w i j => by simp only [hd, he]⟩
 
 /-- Induct on the two-row syntax, retaining both operands until a mean or MatMul consumes one. -/
 private lemma lower_row_expr {p : ℕ} {v : RowField H d p} (hv : RowExpr v) : Lowerable v := by
@@ -663,10 +673,12 @@ private lemma lower_row_expr {p : ℕ} {v : RowField H d p} (hv : RowExpr v) : L
     obtain ⟨b, hb⟩ := emit_reg S l
     refine ⟨S.emit l, keeps_emit S l, decode_store (v := fun w _ => f w.c) ⟨b, ?_⟩⟩
     intro w i
-    simpa [l, RowLine.register, RowLine.regValue] using hb w i
+    rw [hb w i]
+    simp only [l, RowLine.register, RowLine.regValue, pow_zero, div_one]
+    exact Fintype.sum_unique (fun _ : Fin 0 → Fin w.n => f w.c)
   | input b =>
     intro S
-    let l : RowLine H d p S.length := { RowLine.zero with step := .input b }
+    let l : RowLine H d p S.length := { (RowLine.zero : RowLine H d p S.length) with step := .input b }
     exact ⟨S.emit l, keeps_emit S l, decode_store (emit_vec S l)⟩
   | probe A =>
     intro S
