@@ -643,6 +643,8 @@ class Traced:
     stack_blocks: dict[str, str] = field(default_factory=dict)   # stack container -> the traced block's name
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
+    # dim name -> the open interval its unrounded base size lies in, read from its rounded size at every build
+    base_bounds: dict[str, tuple[float, float]] = field(default_factory=dict)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
     layout_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor holding a node's entries -> that node
     unobservable: dict[tuple[str, str], str] = field(default_factory=dict)   # (quantity, engine tensor) no FX node has
@@ -739,13 +741,14 @@ class Traced:
     def _built_sizes(self, param: Param, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
         """Each dim's size in ``param`` stored as ``shape`` where ``extents`` at ``ratios`` are expected; None if
         ``shape`` is not that. A builder may floor or ceil ``base * ratio``, or, failing that, have rounded the base too
-        (``int(8 * width / 3)``: base ``b`` from an exact size in (b - 1, b + 1)). The stored dims are matched to the
+        (``int(8 * width / 3)``: the unrounded base within `Traced.base_bounds`). The stored dims are matched to the
         extents in blocks of equal entries in the base build (`_storage_blocks`: a convolution's kernel dims are one
         extent, a grouped convolution's merged channels several), each block compared dim by dim."""
         exact = [self._extent_size(extent, ratios) for extent in extents]
         rounded = [{max(1, math.floor(size)), max(1, math.ceil(size))} for size in exact]
-        widened = [set(range(max(1, math.floor(size - size / base)), math.ceil(size + size / base) + 1))
-                   if isinstance(extent, Dim) and (base := self.base_sizes[extent.name]) != size else options
+        widened = [options if not isinstance(extent, Dim) or (base := self.base_sizes[extent.name]) == size else
+                   set(range(max(1, math.floor(self.base_bounds[extent.name][0] * size / base)),
+                             math.ceil(self.base_bounds[extent.name][1] * size / base) + 1))
                    for extent, size, options in zip(extents, exact, rounded)]
         sizes = {dim.name: max(1, round(self._extent_size(dim, ratios)))
                  for dim in (*param.shape, *(extent for extent in extents if isinstance(extent, Dim)))}
@@ -1222,13 +1225,6 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     examples = [example(m) for m in models]
     canonical = [canonical_graph(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     gms = [gm for gm, _ in canonical]
-    for gm in gms:
-        for node in gm.graph.nodes:
-            if node.op == "call_function" and _is_pad_target(node.target):
-                pad = node.args[1]
-                amounts = pad if isinstance(pad, (tuple, list)) else (pad,)
-                if any(type(amount) is bool for amount in amounts):
-                    raise FrontendError(f"{node.name}: F.pad requires integer padding")
     records = [record for _, record in canonical]
     exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
@@ -1321,6 +1317,11 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
     canonical_addmm(gm)
     parameter_matmuls_as_linear(gm)
     canonical_activations(gm)
+    for node in gm.graph.nodes:
+        if node.op == "call_function" and _is_pad_target(node.target):
+            pad = node.args[1]
+            if any(type(amount) is bool for amount in (pad if isinstance(pad, (tuple, list)) else (pad,))):
+                raise FrontendError(f"{node.name}: F.pad requires integer padding")
     record = _record(gm, inputs)
     if out_of_place_augmented(gm, record):
         record = _record(gm, inputs)
@@ -3060,6 +3061,12 @@ class _Builder:
         d = self.g.dim(name, base_size=sizes[0], **exps)
         self.dims[sizes] = d
         self.traced.base_sizes[name] = sizes[0]
+        bounds = [(sizes[0] - 1, sizes[0] + 1)]
+        for k, (axis, values_along) in enumerate(self.axes.items()):
+            for i, at in ((1, 1 + k), (2, self.third_builds[axis])):
+                ratio = (values_along[i] / values_along[0]) ** float(exps.get(axis, 0))
+                bounds.append(((sizes[at] - 1) / ratio, (sizes[at] + 1) / ratio))
+        self.traced.base_bounds[name] = (max(lo for lo, _ in bounds), min(hi for _, hi in bounds))
         return d
 
     def factor(self, *values: float) -> Mono:

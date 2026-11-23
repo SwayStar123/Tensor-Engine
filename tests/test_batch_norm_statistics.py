@@ -22,6 +22,7 @@ from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
 from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.validate import CLASS_QUANTITIES
 from tests.cached import cache
 from tests.slope_null import Mean, predicted, shifted, slopes
 
@@ -233,11 +234,15 @@ def test_width_slopes_match_the_engine_under_batch_statistics(case, base):
     must be the derived finite-width term: its weight's W_0 dh part, n^r below the derived change (the MLP readout:
     init n^-1, r = -1/2). Both parts move the output down the loss, so they add: the slope sits below the engine's
     exponent, and the measurements at n and n/4 extrapolated at that rate (offset(n/4) = 4^-r offset(n)) land in the
-    band of the engine's exponent, a test with at least POWER against the exponent the W_0 dh term alone would give."""
+    band of the engine's exponent, a test with at least POWER against the exponent the W_0 dh term alone would give.
+    A class's own step and decay (one-sided: bounded by the whole step's change) do not exceed their bound."""
     traced, d, measured = _slopes(case, base)
     inputs = {t.name for t in traced.graph.tensors.values() if t.producer is None}
     means = {key: (float(engine), Mean.of(values)) for key, (engine, values) in measured.items()
-             if key[1] not in inputs}
+             if key[1] not in inputs and key[0] in ("forward", "grad", "param", "delta")}
+    above = {key: mean for key, (engine, values) in measured.items() if key[0] in CLASS_QUANTITIES
+             and (mean := Mean.of(values)).value > engine and not mean.within(engine)}
+    assert not above, above
     assert {("delta", "bn.bias"), ("grad", "bn2.bias"), ("param", "mid.weight"), ("delta", "mid.weight")} <= set(means)
     misses = {key for key, (engine, mean) in means.items() if not mean.within(engine)}
     if misses:

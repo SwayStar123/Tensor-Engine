@@ -3985,13 +3985,15 @@ def test_setup_accepts_a_hidden_width_the_builder_floors(setup):
 
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_accepts_a_hidden_width_floored_at_the_base_too(setup):
-    """Traced at width 32, int(8 * width / 3) is 85 (exact 85.33): at width 128 it is 341, not 4 * 85 = 340. The exact
-    base lies in (84, 86), so 4x of it in (336, 344); 346 (built at 130) is not the model."""
+    """int(8 * width / 3) is 85, 170, 341 at the traced widths 32, 64, 128: no multiple of 85 at 4x. Those sizes put the
+    unrounded base in (85, 85.5), so 4x of it in (340, 342) and 8x in (680, 684); 344 (built at 129) is not the model."""
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
+    assert t.base_bounds[next(n for n, size in t.base_sizes.items() if size == 85)] == (85, 85.5)
     rules = parameterize(derive(t.graph), ADAM)
-    SETUPS[setup](t, FloorHidden(128), rules, {"width": 128})
+    for width in (128, 256):
+        SETUPS[setup](t, FloorHidden(width), rules, {"width": width})
     with pytest.raises(ValueError, match="is not its shape at scale"):
-        SETUPS[setup](t, FloorHidden(130), rules, {"width": 128})
+        SETUPS[setup](t, FloorHidden(129), rules, {"width": 128})
 
 
 class ConvHidden(nn.Module):
