@@ -1,0 +1,9 @@
+## fresh output projections: rho at uniform tables, and maximised over the tables (3 seeds)
+n=   64: uniform [0.0456, -0.0382, 0.0257]  maximised [0.1129, 0.0896, 0.0826]  mean max x sqrt(n) = 0.76
+n=  256: uniform [-0.0371, 0.015, 0.0119]  maximised [0.0158, 0.0533, 0.0521]  mean max x sqrt(n) = 0.65
+n= 1024: uniform [0.0065, -0.0037, 0.004]  maximised [0.0248, 0.0164, 0.0203]  mean max x sqrt(n) = 0.66
+
+## NEGATIVE CONTROL: value and output projections shared by all units
+n=   64: uniform [0.2808, 0.3146, 0.4869]  maximised [0.4543, 0.5262, 0.5893]  mean max x sqrt(n) = 4.19
+n=  256: uniform [0.3348, 0.4113, 0.446]  maximised [0.4953, 0.5314, 0.5494]  mean max x sqrt(n) = 8.41
+n= 1024: uniform [0.405, 0.4493, 0.4098]  maximised [0.5248, 0.568, 0.5119]  mean max x sqrt(n) = 17.12

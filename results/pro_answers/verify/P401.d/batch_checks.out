@@ -1,0 +1,29 @@
+## 1. floors against V_1 (pooled probes = the batch); 'ratio' = floor / V_1 must be <= 1
+B=  1 eps_hat=1e-06: V_1=0.22637  astra(7)/V_1=1.012  sol(5)/V_1=0.195
+B=  1 eps_hat=0.5: V_1=0.04360  astra(7)/V_1=0.322  sol(5)/V_1=0.378
+B=  2 eps_hat=1e-06: V_1=0.22946  astra(7)/V_1=0.926  sol(5)/V_1=0.195
+B=  2 eps_hat=0.5: V_1=0.08160  astra(7)/V_1=0.398  sol(5)/V_1=0.335
+B=  8 eps_hat=1e-06: V_1=0.22922  astra(7)/V_1=0.278  sol(5)/V_1=0.026
+B=  8 eps_hat=0.5: V_1=0.02663  astra(7)/V_1=0.287  sol(5)/V_1=0.090
+B= 64 eps_hat=1e-06: V_1=0.22872  astra(7)/V_1=0.374  sol(5)/V_1=0.079
+B= 64 eps_hat=0.5: V_1=0.02440  astra(7)/V_1=0.245  sol(5)/V_1=0.119
+B=256 eps_hat=1e-06: V_1=0.22866  astra(7)/V_1=0.358  sol(5)/V_1=0.143
+B=256 eps_hat=0.5: V_1=0.02611  astra(7)/V_1=0.313  sol(5)/V_1=0.219
+B = 1 by quadrature (the Monte Carlo error above is about 0.6% of V_1; (7) is tight in the sign limit):
+  eps_hat=1e-06: V_1=0.2291815  astra(7)/V_1=0.999993
+  eps_hat=0.5: V_1=0.0677717  astra(7)/V_1=0.409512
+
+## 2. NEGATIVE CONTROL for the (chi_bar / M)^2 factor of astra (7): antipodal pair, slopes (1, 0.02), by quadrature (the two features have disjoint support, so each probe sees its own example at slope chi_b / 2)
+eps_hat=1e-06: V_1=0.229126; (7) = 0.059609 (holds: True); without the factor 0.229179 (violated: True)
+eps_hat=0.05: V_1=0.087074; (7) = 0.032042 (holds: True); without the factor 0.123191 (violated: True)
+eps_hat=0.5: V_1=0.026361; (7) = 0.004968 (holds: True); without the factor 0.019101 (violated: False)
+
+## 3. held-out antipodal probe (astra): V_1 on that probe is 0
+V_1 = 0.0 ; control, probe at cosine 0: 0.01373
+
+## 4. sol's cluster: the probe in the batch, B - 1 others at cosine c to it, equal slopes; V_1 on the probe
+cosine -1.0 eps_hat=0.5 | B=1: 0.08489  B=4: 0.02754  B=32: 0.00142  B=256: 0.00003
+cosine -1.0 eps_hat=1e-06 | B=1: 0.23154  B=4: 0.23040  B=32: 0.22696  B=256: 0.22831
+cosine -0.99 eps_hat=0.5 | B=1: 0.08509  B=4: 0.02749  B=32: 0.00149  B=256: 0.00003
+cosine -0.99 eps_hat=1e-06 | B=1: 0.23174  B=4: 0.23024  B=32: 0.23043  B=256: 0.22764
+eta^2 mu^2 = 0.22918 (the sign-step value at B = 1)

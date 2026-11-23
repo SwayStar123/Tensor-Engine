@@ -1,0 +1,11 @@
+reference e2^2 / (pi s2^2 + e2^2) = 0.084493
+L= 4 a=0.0001   e1=0.000: recursion rho_1 = 0.084492
+L= 4 a=0.01     e1=0.000: recursion rho_1 = 0.084350
+L= 4 a=1        e1=0.000: recursion rho_1 = 0.076123
+L= 4 a=0.0001   e1=0.417: recursion rho_1 = 0.150756
+L= 4 a=2        e1=0.417: recursion rho_1 = 0.137864
+L=64 a=0.0001   e1=0.000: recursion rho_1 = 0.084493
+L=64 a=0.01     e1=0.000: recursion rho_1 = 0.084462
+L=64 a=1        e1=0.000: recursion rho_1 = 0.081168
+L=64 a=0.0001   e1=0.417: recursion rho_1 = 0.150757
+L=64 a=8        e1=0.417: recursion rho_1 = 0.092677

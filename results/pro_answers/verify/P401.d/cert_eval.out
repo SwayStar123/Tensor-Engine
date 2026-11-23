@@ -1,0 +1,15 @@
+## largest branch strength a = c L at which each certificate gives rho_t >= rho_1 for t <= H (W_a frozen)
+L   H    eta  eps_hat   a_max astra   a_max sol
+4   6    0.5   0.5       1.848e-05     8.125e-06
+4   6    0.5   0.001     8.446e-08     3.634e-08
+4   6    0.5   1e-11     8.480e-16     3.648e-16
+4   20   0.5   0.5       1.832e-05     3.107e-06
+64  6    0.5   0.5       5.866e-05     1.066e-05
+4   100  0.05  0.5       1.779e-06     1.055e-06
+4   20   0.4   1e-11     7.187e-16     9.510e-17
+
+## W_a trained: first-map budget b_1 = sum eta_1 C_1 (astra a_x >= b_1); certificates at a -> 0, eps_hat = 0.5
+eta_1 = 0.0001: b_1 = 0.0006; kappa = 1 certified (astra, sol) at a = 1e-30: (True, True)
+eta_1 = 0.001: b_1 = 0.0060; kappa = 1 certified (astra, sol) at a = 1e-30: (False, False)
+eta_1 = 0.01: b_1 = 0.0603; kappa = 1 certified (astra, sol) at a = 1e-30: (False, False)
+eta_1 = 0.5: b_1 = 3.0159; kappa = 1 certified (astra, sol) at a = 1e-30: (False, False)
