@@ -1,11 +1,13 @@
-"""Calibrate the probe's estimators (stats.py) against laws with known answers, at P = 2^15 positions, n = 256.
+"""Calibrate the probe's estimators (stats.py) against laws with known answers, at P = 2^15 positions.
+
+usage: calibrate.py [WIDTH]   (default 256)
 
 1. Gram form = the answer's position-space estimator (TRAIN/kernels.py inbatch_inv_p) on the same data.
 2. Null: i.i.d. Gaussian inputs, cotangents independent of inputs and zero-mean: P_eff = P_x = P (above any width),
    rho^2 = 0, P_Gbar undefined (chi = 0 within its SE).
 3. Planted K-type law: x_p = e_{k(p)} (K fixed Gaussian vectors, types uniform), d_p = mu_{k(p)} + noise:
    P_x = 1/sum pi_k^2 = K and P_Gbar = K (population gradient spread evenly over K types), P_eff_in -> K for P >> K.
-   K = 32 (fan below width 256) and K = 4096 (fan above it): the side test must fire both ways.
+   K = 32 (fan below every probed width) and K = 4096 (above it): the side test must fire both ways.
 """
 import math, sys
 from pathlib import Path
@@ -15,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from stats import matrix_stats, inbatch, corr, inv
 
 torch.manual_seed(0)
-P, n, m, Ph = 2 ** 15, 256, 64, 2 ** 14
+P, m, Ph = 2 ** 15, 64, 2 ** 14
+n = int(sys.argv[1]) if len(sys.argv) > 1 else 256
 
 
 def law(kind, K=None, sig=1.0):
