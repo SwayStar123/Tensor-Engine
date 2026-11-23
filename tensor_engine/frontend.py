@@ -2662,10 +2662,11 @@ def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str,
 
 def stream_inputs(nodes, block_of: Callable) -> dict:
     """Per stack block (``block_of``: a node's block key, None outside every stack), the node whose value enters it as
-    the residual stream: the operand of the block's first stream update computed outside the block (a residual add
-    whose other operand the block computes from it, so not a stack-level score bias, or a call of a traced function
-    whose primitive updates a stream, its stream being its first argument)."""
-    leaves, found = _leaf_functions(), {}
+    the residual stream: the operand of the block's first stream update computed outside the block (a call of a traced
+    function whose primitive updates a stream, its stream being its first argument, or a residual add). An add whose
+    in-block operand is computed from the outside one wins over one whose is not (a stack-level bias added to the
+    scores, or an input's embedding added to the stream)."""
+    leaves, found, unread = _leaf_functions(), {}, {}
     for n in nodes:
         key = block_of(n)
         if key is None or key in found:
@@ -2675,11 +2676,13 @@ def stream_inputs(nodes, block_of: Callable) -> dict:
             inside = [a for a in n.args if isinstance(a, fx.Node) and block_of(a) == key]
             if len(outside) == 1 and any(_reads(a, outside[0]) for a in inside):
                 found[key] = outside[0]
+            elif len(outside) == 1:
+                unread.setdefault(key, outside[0])
         elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
             stream = n.args[0] if n.args else None
             if isinstance(stream, fx.Node) and block_of(stream) != key:
                 found[key] = stream
-    return found
+    return unread | found
 
 
 def _reads(node: fx.Node, source: fx.Node) -> bool:
