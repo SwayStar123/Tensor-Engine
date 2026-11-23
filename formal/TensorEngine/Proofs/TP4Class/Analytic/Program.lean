@@ -345,8 +345,7 @@ theorem encode_row_gram (v w : Rows k d) (hv : EncodedRows N v) (hw : EncodedRow
   refine ⟨m, K, a, P, .test f, hP, hψ, hf, ?_⟩
   intro n hn z
   unfold Training.gram Program.eval
-  congr 1
-  exact Finset.sum_congr rfl (fun i _ => he n hn z i)
+  exact congrArg (fun S : ℝ => S / n) (Finset.sum_congr rfl (fun i _ => he n hn z i))
 
 structure ForwardEncoding (N : Network k d) (u : Routine d) (t : ℕ) : Prop where
   feature : ∀ (l : Layer k) (ξ : Input d), EncodedRows N (fun _ z i => (state N u t z).x N.act ξ l i)
@@ -411,7 +410,24 @@ private theorem segmentKernel_id {r D b : ℕ} (f : Kernel r D b) :
     | right j =>
       simp only [scalarIndex, Fin.append_right, id_eq]
       exact congrArg (Fin.natAdd a) (Fin.ext (Nat.zero_add j.val))
-  simp only [segmentKernel, rowIndex, index, Function.comp_id]
+  funext c u
+  unfold segmentKernel rowIndex
+  rw [index, index]
+  rfl
+
+/-- A zero shift into a segment of the same length acts as the identity. -/
+private theorem segmentKernel_id_of_eq {r D b A : ℕ} (hA : A = b) (h1 : 0 + b ≤ A)
+    (h2 : 0 + b ≤ A) (f : Kernel r D b) (f' : Kernel r D A) (hf : HEq f f') :
+    segmentKernel id 0 h1 h2 f = f' := by
+  subst hA
+  cases hf
+  exact segmentKernel_id _
+
+/-- Earlier instructions of an appended tape are unchanged. -/
+private theorem appendStep_input_le {M D r K j : ℕ} (P : Program M D r) (w : Option (Fin M))
+    (f g : Kernel r D (K + 1)) (hj : j ≤ K) :
+    (appendStep P K w f g).input j = P.input j := by
+  simp only [Program.input, appendStep, if_pos hj]
 
 /-- The instruction appended to a regular tape preserves regularity. -/
 private theorem appendStep_regular {M D r : ℕ} (P : Program M D r) {K : ℕ} (w : Option (Fin M))
@@ -427,17 +443,32 @@ private theorem appendStep_regular {M D r : ℕ} (P : Program M D r) {K : ℕ} (
     · by_cases he : j = K + 1
       · subst j
         cases w with
-        | none => simpa [Program.input, appendStep, hj] using (GenX.plx_const 0).pl
-        | some w => simpa [Program.input, appendStep, hj] using hf
-      · simpa [Program.input, appendStep, hj, he] using (GenX.plx_const 0).pl
+        | none =>
+          have h0 : (appendStep P K none f g).input (K + 1) = fun _ _ => 0 := by
+            simp [Program.input, appendStep]
+          rw [h0]
+          exact (GenX.plx_const 0).pl
+        | some w =>
+          have h0 : (appendStep P K (some w) f g).input (K + 1) = f := by
+            simp [Program.input, appendStep]
+          rw [h0]
+          exact hf
+      · have h0 : (appendStep P K w f g).input j = fun _ _ => 0 := by
+          cases hw : w <;> simp [Program.input, appendStep, hj, he]
+        rw [h0]
+        exact (GenX.plx_const 0).pl
   · intro j
     by_cases hj : j ≤ K
     · simpa only [appendStep, if_pos hj] using hψ j
     · by_cases he : j = K + 1
       · subst j
-        simpa only [appendStep, if_neg hj, dif_pos rfl] using hg
-      · rw [show (appendStep P K w f g).ψ j = fun _ _ => 0 by
-          simp only [appendStep, if_neg hj, dif_neg he]]
+        have h0 : (appendStep P K w f g).ψ (K + 1) = g := by
+          simp [appendStep]
+        rw [h0]
+        exact hg
+      · have h0 : (appendStep P K w f g).ψ j = fun _ _ => 0 := by
+          simp only [appendStep, if_neg hj, dif_neg he]
+        rw [h0]
         exact Or.inl (GenX.plx_const 0).pl
 
 /-- Appending an instruction leaves the decoded terminal test available at its input. -/
@@ -454,10 +485,17 @@ private theorem appendStep_args {M D r K n : ℕ} (P : Program M D r) (w : Optio
   change _ = _
   have hψ (j : ℕ) (hj : j ≤ K) : Q.ψ (0 + j) =
       segmentKernel id 0 (le_refl _) (le_refl _) (P.ψ j) := by
-    simpa only [Q, Nat.zero_add, appendStep, if_pos hj, segmentKernel_id]
+    have hj' : 0 + j ≤ K := by omega
+    simp only [Q, appendStep, if_pos hj']
+    exact (segmentKernel_id_of_eq (Nat.zero_add j) _ _ _ _ (by rw [Nat.zero_add])).symm
   have hh := segment_rows P Q id 0 c z hψ (fun j hj => by
-    simp only [Q, Nat.zero_add, appendStep, Program.matIndex, Program.input,
-      if_pos (Nat.le_of_lt hj), segmentKernel_id, eq_self, true_and])
+    have hj' : 0 + j ≤ K := by omega
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · simp only [Q, Program.matIndex, appendStep, if_pos (Nat.le_of_lt hj), Nat.zero_add]
+    · simp only [Q, appendStep, if_pos (Nat.le_of_lt hj), Nat.zero_add]
+    · simp only [Q, appendStep, if_pos (Nat.le_of_lt hj), Nat.zero_add]
+    · rw [appendStep_input_le P w f g hj']
+      exact (segmentKernel_id_of_eq (Nat.zero_add j) _ _ _ _ (by rw [Nat.zero_add])).symm)
   have hm (j : Fin (K + 1)) : Q.momentAt (K + 1) c z (0 + j.val) = P.momentAt K c z j.val :=
     (moments_prefix Q c z (b := 0 + K) (by omega) (j := 0 + j.val)
       (by have := j.isLt; omega)).trans
@@ -488,12 +526,19 @@ private theorem encoded_matrix {v : Rows k d} (hv : EncodedRows N v) (w : Fin k)
   · exact (GenX.plx_coord _).pl
   · intro n hn z i
     let c := fun j => (a j).value N n z
-    change Ops.linear (1 / Real.sqrt n) (blk z.2 w) (v n z) i =
-      Q.rows (K + 2) c z i (Fin.last (K + 1))
+    show Ops.linear (1 / Real.sqrt n) (blk z.2 w) (v n z) i =
+      g (Fin.append c fun j => Q.momentAt (K + 2) c z ↑j) (Fin.append (z.1 i) (Q.rows (K + 2) c z i))
+    have hg : g (Fin.append c fun j => Q.momentAt (K + 2) c z ↑j)
+        (Fin.append (z.1 i) (Q.rows (K + 2) c z i)) = Q.rows (K + 2) c z i (Fin.last (K + 1)) := by
+      simp only [g, Fin.append_right]
+    rw [hg]
     have hlt : ¬ K + 1 ≤ K := by omega
+    have hmi : Q.matIndex (K + 1) = w.castSucc := by
+      simp [Q, Program.matIndex, appendStep]
     have hmat : blk (zeroExtend z.2) (Q.matIndex (K + 1)) = blk z.2 w := by
+      rw [hmi]
       funext i j
-      simp only [Q, Program.matIndex, appendStep, if_neg hlt, if_pos rfl, blk, zeroExtend, Fin.snoc_castSucc]
+      simp only [blk, zeroExtend, Fin.snoc_castSucc]
     have hx : IV.inpV Q.σ (fixed Q.input c) (fixed Q.ψ c) z.1
         (Q.rows (K + 1) c z) = v n z := by
       funext i
@@ -505,7 +550,8 @@ private theorem encoded_matrix {v : Rows k d} (hv : EncodedRows N v) (w : Fin k)
     rw [show Q.rows (K + 2) c z i (Fin.last (K + 1)) =
       Ops.linear (1 / Real.sqrt n) (blk (zeroExtend z.2) (Q.matIndex (K + 1)))
         (IV.inpV Q.σ (fixed Q.input c) (fixed Q.ψ c) z.1 (Q.rows (K + 1) c z)) i by
-      simp [IV.gvarsV, ht], hmat, hx]
+      simp only [Program.rows, IV.gvarsV, Fin.snoc_last, ht, Bool.false_eq_true, ↓reduceIte],
+      hmat, hx]
 
 /-- The first preactivation uses the fixed input fan-in. -/
 private theorem weights_h_zero {n : ℕ} (w : Weights k d n) (φ : ℝ → ℝ) (ξ : Input d) :
@@ -516,7 +562,8 @@ private theorem weights_h_zero {n : ℕ} (w : Weights k d n) (φ : ℝ → ℝ) 
 private theorem weights_h_succ {n : ℕ} (w : Weights k d n) (φ : ℝ → ℝ)
     (ξ : Input d) (l : Fin k) :
     w.h φ ξ l.succ = Ops.linear 1 (w.hidden l) (w.x φ ξ l.castSucc) := by
-  simp only [Weights.h, Fin.induction_succ, Weights.x]
+  simp only [Weights.h, Fin.induction_succ]
+  rfl
 
 /-- Compile the untrained preactivations from the input columns and fresh matrices. -/
 private theorem encoded_initial_pre (hφ : Smooth N.act) (hp : N.param.InitStable)
@@ -529,7 +576,8 @@ private theorem encoded_initial_pre (hφ : Smooth N.act) (hp : N.param.InitStabl
     simpa [AbcParam.firstIndicator] using hp.1 j.succ
   have hpowers (n : ℕ) (j : Fin k) : widthScale n (N.param.initCost j.succ.castSucc) =
       1 / Real.sqrt n := by
-    rw [hhidden j, widthScale, Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow, one_div]
+    rw [hhidden j, widthScale, Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
+    exact (one_div _).symm
   induction l using Fin.induction with
   | zero =>
     let f : (Fin 0 → ℝ) → (Fin (d + 1) → ℝ) → ℝ :=
@@ -581,8 +629,8 @@ private theorem encoded_feedback {v : Rows k d} (hv : EncodedRows N v) (F : ℝ 
     segmentKernel id 0 (Nat.zero_add (K + 1)).le (by omega) f
   let Q := appendStep P K none (fun _ _ => 0) f'
   have hf' : Joint f' := joint_reindex hf _ _
-  have hQ := appendStep_regular P none hP hψ (GenX.plx_const 0).pl
-    (Or.inl hf')
+  have hQ := appendStep_regular P (f := fun _ _ => 0) (g := f') none hP hψ
+    (GenX.plx_const 0).pl (Or.inl hf')
   let h : Test r (d + 1) (K + 1) := fun c _ => c (Fin.natAdd r (Fin.last (K + 1)))
   let g : Kernel r (d + 1) (K + 2) := fun c u =>
     F (segmentKernel id 0 (Nat.zero_add (K + 2)).le (by omega) h c u)
@@ -592,29 +640,37 @@ private theorem encoded_feedback {v : Rows k d} (hv : EncodedRows N v) (F : ℝ 
       (Fin.natAdd r (Fin.last (K + 1))))), hF.comp (continuous_apply _), ?_⟩
     intro c u
     rfl
-  have hR := appendStep_regular Q none hQ.1 hQ.2 (GenX.plx_const 0).pl (Or.inr hg)
+  have hR := appendStep_regular Q (f := fun _ _ => 0) (g := g) none hQ.1 hQ.2
+    (GenX.plx_const 0).pl (Or.inr hg)
   let o : Test r (d + 1) (K + 2) := fun c _ => c (Fin.natAdd r (Fin.last (K + 2)))
   refine ⟨r, K + 2, a, R, o, hR.1, hR.2, (GenX.plx_coord _).pl, ?_⟩
   intro n hn z i
   let c := fun j => (a j).value N n z
   have hnR : (n : ℝ) ≠ 0 := ne_of_gt (Nat.cast_pos.mpr hn)
   have hq : Q.momentAt (K + 1) c z (K + 1) = (∑ i, v n z i) / n := by
+    show IV.momV (fixed Q.ψ c) z.1 (Q.rows (K + 1) c z) (K + 1) = _
     rw [IV.momV_eq (ψ := fixed Q.ψ c) z.1 (Q.rows (K + 1) c z) (K + 1), dif_pos le_rfl]
     have hj : ¬ K + 1 ≤ K := by omega
     apply congrArg (fun S : ℝ => S / n)
     apply Finset.sum_congr rfl
     intro v _
-    have hψQ : Q.ψ (K + 1) = f' := by simp only [Q, appendStep, if_neg hj, dif_pos rfl]
+    have hψQ : Q.ψ (K + 1) = f' := by simp [Q, appendStep]
     change Q.ψ (K + 1) _ _ = _
     rw [hψQ]
     exact (appendStep_args P none (fun _ _ => 0) f' f c z v).trans (he n hn z v).symm
-  change _ = R.momentAt (K + 2) c z (K + 2)
+  show F ((∑ i, v n z i) / n) = o (Fin.append c fun j => R.momentAt (K + 2) c z ↑j)
+    (Fin.append (z.1 i) (R.rows (K + 2) c z i))
+  have ho : o (Fin.append c fun j => R.momentAt (K + 2) c z ↑j)
+      (Fin.append (z.1 i) (R.rows (K + 2) c z i)) = R.momentAt (K + 2) c z (K + 2) := by
+    simp only [o, Fin.append_right, Fin.val_last]
+  rw [ho]
+  show _ = IV.momV (fixed R.ψ c) z.1 (R.rows (K + 2) c z) (K + 2)
   rw [IV.momV_eq (ψ := fixed R.ψ c) z.1 (R.rows (K + 2) c z) (K + 2), dif_pos le_rfl]
   have hj : ¬ K + 2 ≤ K + 1 := by omega
   have hs (v : Fin n) : fixed R.ψ c (K + 2)
       (fun j : Fin (K + 2) => R.momentAt (K + 2) c z j.val)
       (Fin.append (z.1 v) (R.rows (K + 2) c z v)) = F (Q.momentAt (K + 1) c z (K + 1)) := by
-    have hψR : R.ψ (K + 2) = g := by simp only [R, appendStep, if_neg hj, dif_pos rfl]
+    have hψR : R.ψ (K + 2) = g := by simp [R, appendStep]
     simp only [fixed, hψR, g]
     rw [appendStep_args Q none (fun _ _ => 0) g h c z v]
     simp only [h, Fin.append_right, Fin.val_last]
@@ -687,14 +743,19 @@ private theorem derivativeMean_change {φ : ℝ → ℝ} (hφ : Smooth φ) (a b 
     φ b - φ a = (b - a) * derivativeMean φ a b := by
   let y := fun t : ℝ => (1 - t) * a + t * b
   have hy (t : ℝ) : HasDerivAt y (b - a) t := by
-    have ht := hasDerivAt_id t
-    convert (((hasDerivAt_const t (1 : ℝ)).sub ht).mul_const a).add (ht.mul_const b) using 1 <;>
-      simp [y, id] <;> ring
+    have h := ((hasDerivAt_id t).mul_const (b - a)).const_add a
+    have e : y = fun t => a + id t * (b - a) := by
+      funext t
+      simp only [y, id]
+      ring
+    rw [e]
+    convert h using 1
+    ring
   have hd (t : ℝ) : HasDerivAt (fun t => φ (y t)) (deriv φ (y t) * (b - a)) t :=
     (hφ.1 (y t)).hasDerivAt.comp t (hy t)
   obtain ⟨C, p, hp⟩ := hφ.2 (deriv φ) (by simp)
   have hc : Continuous (deriv φ) := by
-    simpa using hp.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)
+    exact hp.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)
   have hyc : Continuous y :=
     ((continuous_const.sub continuous_id).mul continuous_const).add (continuous_id.mul continuous_const)
   have H := intervalIntegral.integral_deriv_eq_sub' (a := (0 : ℝ)) (b := 1) (fun t => φ (y t))
@@ -712,7 +773,7 @@ private theorem derivativeMean_pl {φ : ℝ → ℝ} (hφ : Smooth φ) :
     GenX.Plx (fun x : Fin 2 → ℝ => derivativeMean φ (x 0) (x 1)) := by
   obtain ⟨C, p, hC⟩ := hφ.2 (deriv φ) (by simp)
   have hc : Continuous (deriv φ) := by
-    simpa using hC.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)
+    exact hC.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)
   have hC' := hC.abs_const
   refine LocPL.of_pl (L := |C|) (p := p) ?_
   intro x y
@@ -753,7 +814,7 @@ private theorem derivativeMean_pl {φ : ℝ → ℝ} (hφ : Smooth φ) :
           rw [hsub]
           have hpw : (1 + ‖J t x‖ + ‖J t y‖) ^ p ≤ (1 + ‖x‖ + ‖y‖) ^ p :=
             pow_le_pow_left₀ (by positivity)
-              (add_le_add (add_le_add_left (hnorm t ht0 ht.2 x) 1) (hnorm t ht0 ht.2 y)) _
+              (by linarith [hnorm t ht0 ht.2 x, hnorm t ht0 ht.2 y]) _
           exact mul_le_mul (mul_le_mul_of_nonneg_left hpw (abs_nonneg C))
             (hnorm t ht0 ht.2 (x - y)) (norm_nonneg _) (by positivity))
   simpa [J] using hb
@@ -770,8 +831,10 @@ private theorem encoded_derivativeMean {v w : Rows k d} (hφ : Smooth N.act)
     by_cases hj : j = 0
     · simpa only [if_pos hj] using hf
     · simpa only [if_neg hj] using hg
-  simpa only [if_pos rfl, if_neg (show (1 : Fin 2) ≠ 0 by norm_num)] using
-    (LocPL.comp_pl h (Θ := ℝ) (θ₀ := 0) (F := fun j _ x => if j = 0 then f x else g x) hcoord)
+  have key := LocPL.comp_pl h (Θ := ℝ) (θ₀ := 0) (F := fun j _ x => if j = 0 then f x else g x)
+    hcoord
+  unfold GenX.Plx
+  simpa using key
 
 /-- Multiply width powers at positive width. -/
 private theorem widthScale_add {n : ℕ} (hn : 0 < n) (a b : ℝ) :
@@ -831,19 +894,20 @@ theorem encode_next_forward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u 
     fun _ z _ => deriv (u.loss j) ((w z j).f N.act (u.sample j))
   let v₀ : Rows k d := fun _ z i => Training.ve z.1 i
   have hr (l : Layer k) (a : Layer k) (ha : a ≤ l) : ρ l ≤ e a :=
-    Finset.inf'_le _ (Finset.mem_filter.mpr ⟨Finset.mem_univ _, ha⟩)
+    Finset.inf'_le p.layerR (s := Finset.univ.filter (· ≤ l))
+      (Finset.mem_filter.mpr ⟨Finset.mem_univ a, ha⟩)
   have hglobal (a : Layer k) : p.r ≤ e a := Finset.inf'_le _ (Finset.mem_univ _)
   have hρ (l : Layer k) : p.r ≤ ρ l :=
-    (Finset.le_inf'_iff _).2 (fun a _ => hglobal a)
+    (Finset.le_inf'_iff _ _).2 (fun a _ => hglobal a)
   have hρ₀ (l : Layer k) : 0 ≤ ρ l := le_trans hp.2.1 (hρ l)
   have hlast : ρ (Fin.last k) = p.r := by
     apply le_antisymm _ (hρ _)
-    exact (Finset.le_inf'_iff _).2 (fun a _ => hr (Fin.last k) a (Fin.le_last a))
+    exact (Finset.le_inf'_iff _ _).2 (fun a _ => hr (Fin.last k) a (Fin.le_last a))
   have hρstep (l : Fin k) : ρ l.succ ≤ ρ l.castSucc :=
-    (Finset.le_inf'_iff _).2 (fun a ha => hr l.succ a ((Finset.mem_filter.mp ha).2.trans
+    (Finset.le_inf'_iff _ _).2 (fun a ha => hr l.succ a ((Finset.mem_filter.mp ha).2.trans
       (show l.castSucc ≤ l.succ from Nat.le_succ _)))
   have hefirst : e 0 = p.stepCost 0 + m := by
-    simp only [e, AbcParam.layerR, AbcParam.bodyCost, AbcParam.firstIndicator, Fin.val_zero, if_pos rfl]
+    simp only [e, AbcParam.layerR, AbcParam.bodyCost, AbcParam.firstIndicator, Fin.val_zero, eq_self, ↓reduceIte, Fin.castSucc_zero]
     dsimp only [m, s, q]
     ring
   have heinner (l : Fin k) : e l.succ = p.stepCost l.succ.castSucc + m - 1 := by
@@ -1015,7 +1079,8 @@ theorem encode_next_forward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u 
       have hinit : widthScale n (p.initCost l.succ.castSucc) = 1 / Real.sqrt n := by
         have h := hp.1.1 l.succ
         simp only [AbcParam.firstIndicator, Fin.val_succ, Nat.add_one_ne_zero, if_false, sub_zero] at h
-        rw [h, widthScale, Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow, one_div]
+        rw [h, widthScale, Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
+        exact (one_div _).symm
       have ha : (f 0 - H l.succ ξ n z i) / widthScale n (ρ l.succ) = A n z i := by
         suffices f 0 - H l.succ ξ n z i =
             widthScale n (ρ l.castSucc) *
@@ -1030,7 +1095,9 @@ theorem encode_next_forward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u 
         rw [Finset.sum_mul, Finset.mul_sum]
         apply Finset.sum_congr rfl
         intro v _
-        rw [hx v]
+        have hx' := hx v
+        simp only [initWeights] at hx'
+        rw [hx']
         ring
       change _ = ((w z T).h N.act ξ l.succ i - H l.succ ξ n z i) / widthScale n (ρ l.succ)
       rw [weights_h_succ]
@@ -1114,8 +1181,9 @@ private theorem initProgram_pre (hi : N.param.InitStable) (ξ : Input d) {n : �
   | zero =>
       have h := hi.1 (0 : Layer k)
       change N.param.initCost 0 = (1 - AbcParam.firstIndicator (0 : Layer k)) / 2 at h
-      rw [show (1 - AbcParam.firstIndicator (0 : Layer k)) / 2 = 0 by
-        norm_num [AbcParam.firstIndicator]] at h
+      have h0 : (1 - AbcParam.firstIndicator (0 : Layer k)) / 2 = 0 := by
+        norm_num [AbcParam.firstIndicator]
+      rw [h0] at h
       have hcols (u : Fin (d + 1) → ℝ) (v : Fin 0 → ℝ) : Fin.append u v = u := by
         funext j
         exact Fin.append_left u v j
@@ -1124,8 +1192,9 @@ private theorem initProgram_pre (hi : N.param.InitStable) (ξ : Input d) {n : �
         one_mul, Training.Ue]
   | succ j ih =>
       have h := hi.1 j.succ
-      rw [show (1 - AbcParam.firstIndicator j.succ) / 2 = (1 / 2 : ℝ) by
-        simp [AbcParam.firstIndicator, Fin.val_succ]] at h
+      have h1 : (1 - AbcParam.firstIndicator j.succ) / 2 = (1 / 2 : ℝ) := by
+        simp [AbcParam.firstIndicator, Fin.val_succ]
+      rw [h1] at h
       have hr : widthScale n (1 / 2) = 1 / Real.sqrt n := by
         rw [widthScale, Real.rpow_neg (by positivity), Real.sqrt_eq_rpow]
         exact (one_div _).symm
@@ -1374,13 +1443,14 @@ theorem initial_zero (hφ : Smooth N.act) (hi : N.param.InitStable)
     (fun n (z : Samples k d) => z n) (fun n => measurable_pi_apply n)
     (fun n => Measure.infinitePi_map_eval (drawLaw k d) n)
   obtain ⟨a, ha⟩ := initFeatureEnergy N hφ hi ξ
-  change ∀ᵐ z ∂widthLaw k d, Tendsto (fun n => Q n (z n)) atTop (𝓝 a) at ha
-  change ∀ᵐ z ∂widthLaw k d, Tendsto (fun n => initialLogit N ξ n (z n)) atTop (𝓝 0)
-  filter_upwards [ht, ha] with z hz hq
+  have ha' : AtLimit Q a := ha
+  unfold AtLimit at ha' ⊢
+  filter_upwards [ht, ha'] with z hz hq
   have hscale : Tendsto (fun n => widthScale n e) atTop (𝓝 0) :=
     (tendsto_rpow_neg_atTop he).comp tendsto_natCast_atTop_atTop
   have hbound : Tendsto (fun n => widthScale n e * Real.sqrt (Q n (z n))) atTop (𝓝 0) := by
-    simpa only [zero_mul] using hscale.mul (Real.continuous_sqrt.continuousAt.tendsto.comp hq)
+    simpa only [zero_mul, Function.comp_def] using
+      hscale.mul (Real.continuous_sqrt.continuousAt.tendsto.comp hq)
   apply tendsto_iff_norm_sub_tendsto_zero.2
   simp only [sub_zero, Real.norm_eq_abs]
   refine squeeze_zero' (Eventually.of_forall fun _ => abs_nonneg _) ?_ hbound
@@ -1430,7 +1500,9 @@ private theorem atLimit_unscale {s : Statistic k d} {e a : ℝ} (he : 0 ≤ e)
     (h : AtLimit (normalized s e) a) : AtLimit s (if e = 0 then a else 0) := by
   by_cases he0 : e = 0
   · subst e
-    simpa only [eq_self, if_true, normalized, widthScale, neg_zero, Real.rpow_zero, div_one] using h
+    unfold AtLimit at h ⊢
+    simpa only [eq_self, ↓reduceIte, normalized, widthScale, neg_zero, Real.rpow_zero,
+      div_one] using h
   · rw [if_neg he0]
     have hscale : Tendsto (fun n : ℕ => widthScale n e) atTop (𝓝 0) :=
       (tendsto_rpow_neg_atTop (lt_of_le_of_ne he (Ne.symm he0))).comp
@@ -1489,14 +1561,14 @@ theorem executed_bounds (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hs : 1
     have hbody : 0 ≤ N.param.r := hp.2.1
     rw [AbcParam.r, Finset.le_inf'_iff] at hbody
     have hprefix : 0 ≤ prefixRate N.param l := by
-      rw [prefixRate, Finset.le_inf'_iff]
-      exact fun j _ => hbody j (Finset.mem_univ j)
+      exact (Finset.le_inf'_iff _ _).2 fun j _ => hbody j (Finset.mem_univ j)
     obtain ⟨a, ha⟩ := represented_limit N hφ hp.1 hs _ (encode_hidden_change N hφ hp u t kind l ξ)
     exact starUpper_of_atLimit N (atLimit_rms (atLimit_unscale
       (mul_nonneg (by norm_num : (0 : ℝ) ≤ 2) hprefix) ha))
   · obtain ⟨a, b, hchange⟩ := atLimit_logit_change N hφ hp hs u t ξ
     have hinit := initial_zero N hφ hp.1 hs ξ
-    refine starUpper_of_atLimit N ?_
+    refine starUpper_of_atLimit N (a := (if N.param.stepCost (Fin.last _) - 1 = 0 then a else 0) +
+      (if N.param.initCost (Fin.last _) + N.param.r - 1 = 0 then b else 0)) ?_
     unfold AtLimit at hchange hinit ⊢
     filter_upwards [hchange, hinit] with z hzc hzi
     simpa only [sub_add_cancel, add_zero] using hzc.add hzi
@@ -1536,7 +1608,7 @@ private theorem initialPreRow_joint (ξ : Input d) (a j : ℕ) {g : ℝ → ℝ}
   have hA (v : Fin (a + (d + 1 + j)) → ℝ) (i : Fin 1) :
       A v i = initialPreRow ξ j (fun b => v (Fin.natAdd a b)) := by
     cases j with
-    | zero => simp [A, C, initialPreRow, sum_apply, smul_apply, smul_eq_mul, mul_comm]
+    | zero => simp [A, C, initialPreRow, ContinuousLinearMap.sum_apply, ContinuousLinearMap.smul_apply, smul_eq_mul, mul_comm]
     | succ j => simp only [A, C, ContinuousLinearMap.pi_apply, ContinuousLinearMap.proj_apply,
         initialPreRow]
   obtain ⟨L, p, hg⟩ := hg
@@ -1548,6 +1620,11 @@ private theorem initialPreRow_joint (ξ : Input d) (a j : ℕ) {g : ℝ → ℝ}
   change ∃ L' p', Limits.PseudoLipschitz
     (fun v => g (initialPreRow ξ j (fun b => v (Fin.natAdd a b)))) L' p'
   exact ⟨_, _, by simpa only [hA] using hpl⟩
+
+/-- The last coordinate of an appended row is the last coordinate of its second part. -/
+private theorem append_last {a m : ℕ} (u : Fin a → ℝ) (g : Fin (m + 1) → ℝ) :
+    Fin.append u g (Fin.last (a + m)) = g (Fin.last m) := by
+  rw [← Fin.natAdd_last, Fin.append_right]
 
 /-- The initialization-only program reads either kind of feature on the original draw. -/
 private theorem encode_initial_vector (hφ : Smooth N.act) (hi : N.param.InitStable)
@@ -1607,7 +1684,7 @@ private theorem encode_initial_vector (hφ : Smooth N.act) (hi : N.param.InitSta
             Ops.linear (1 / Real.sqrt n) (blk z.2 j)
               (fun v => N.act (initialPreRow ξ j.val (Fin.append (z.1 v) (P.rows j.val c z v)))) i := by
           simp [initialPreRow, Program.rows, IV.gvarsV, P, Program.matIndex, hj, IV.inpV, fixed,
-            Program.input, blk, zeroExtend]
+            Program.input, blk, zeroExtend, append_last]
         have hinput :
             (fun v => N.act (initialPreRow ξ j.val (Fin.append (z.1 v) (P.rows j.val c z v)))) =
             (initWeights N.param z).x N.act ξ j.castSucc :=
@@ -1633,7 +1710,8 @@ private theorem initial_rms_limit (hφ : Smooth N.act) (hi : N.param.InitStable)
   have hvec := encode_initial_vector N hφ hi kind l ξ
   obtain ⟨a, ha⟩ := represented_limit N hφ hi hs _ (encode_row_gram N _ _ hvec hvec)
   refine ⟨Real.sqrt a, atLimit_rms ?_⟩
-  simpa only [Soundness.rms_sq, Training.gram, pow_two] using ha
+  unfold AtLimit at ha ⊢
+  simpa only [Soundness.rms_sq, Training.gram, ← pow_two] using ha
 
 /-- Empirical Cauchy–Schwarz in RMS units. -/
 private theorem abs_gram_le_rms {n : ℕ} (v w : Fin n → ℝ) :
