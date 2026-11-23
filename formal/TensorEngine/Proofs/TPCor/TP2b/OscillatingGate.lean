@@ -31,7 +31,7 @@ def gate (z : ℝ × ℝ) : ℝ :=
 private lemma positive_square_deriv (t : ℝ) :
     HasDerivAt (fun x : ℝ => max x 0 ^ 2) (2 * max t 0) t := by
   have hp (x : ℝ) : HasDerivAt (fun y : ℝ => y ^ 2) (2 * x) x := by
-    convert (hasDerivAt_id x).pow 2 using 1 <;> ring
+    simpa using hasDerivAt_pow 2 x
   rcases lt_trichotomy t 0 with ht | rfl | ht
   · rw [max_eq_right ht.le, mul_zero]
     apply (hasDerivAt_const t (0 : ℝ)).congr_of_eventuallyEq
@@ -78,7 +78,7 @@ private lemma step_deriv (t : ℝ) :
   have hb : HasDerivAt (fun x : ℝ => 1 + 2 * x) 2 t := by
     simpa using ((hasDerivAt_id t).const_mul (2 : ℝ)).const_add 1
   have hc : HasDerivAt (fun x : ℝ => (max (x - 1) 0) ^ 2) (2 * max (t - 1) 0) t := by
-    simpa using (positive_square_deriv (t - 1)).comp t ((hasDerivAt_id t).sub_const 1)
+    simpa [Function.comp_def] using (positive_square_deriv (t - 1)).comp t ((hasDerivAt_id t).sub_const 1)
   rw [he]
   convert ((positive_square_deriv t).mul ha).add (hc.mul hb) using 1
   by_cases h0 : 0 < t
@@ -133,7 +133,7 @@ private lemma cutoff_deriv (t : ℝ) :
   have hs (x : ℝ) : HasDerivAt step (deriv step x) x := by
     rw [(step_deriv x).deriv]
     exact step_deriv x
-  convert ((hs _).comp t ha).mul ((hs _).comp t hb) using 1 <;> ring
+  exact ((hs _).comp t ha).mul ((hs _).comp t hb)
 
 /-- The cutoff has a fixed derivative bound at every scale. -/
 private lemma cutoff_slope_bound (t : ℝ) : ‖deriv cutoff t‖ ≤ 72 := by
@@ -243,7 +243,7 @@ private lemma gate_bound (z : ℝ × ℝ) : ‖gate z‖ ≤ ‖z.2‖ ^ 2 := by
 
 /-- The derivative at the accumulation line is zero. -/
 private lemma gate_deriv_zero {z : ℝ × ℝ} (hz : z.2 = 0) :
-    HasFDerivAt gate 0 z := by
+    HasFDerivAt gate (0 : ℝ × ℝ →L[ℝ] ℝ) z := by
   rw [hasFDerivAt_iff_isLittleO, Asymptotics.isLittleO_iff]
   intro c hc
   have he : ∀ᶠ y : ℝ × ℝ in 𝓝 z, ‖y - z‖ < c :=
@@ -251,7 +251,7 @@ private lemma gate_deriv_zero {z : ℝ × ℝ} (hz : z.2 = 0) :
       (by simpa using hc)
   filter_upwards [he] with y hy
   have hm : ‖y.2‖ ≤ ‖y - z‖ := by
-    simpa [hz] using (Prod.norm_snd_le (y - z))
+    simpa [hz] using (norm_snd_le (y - z))
   simp only [gate_of_nonpos (z := z) (show z.2 ≤ 0 by rw [hz]),
     ContinuousLinearMap.zero_apply, sub_zero]
   calc
@@ -276,10 +276,11 @@ private lemma block_deriv (k : ℕ) (z : ℝ × ℝ) :
     ((hasDerivAt_id z.1).div_const (radius k ^ 2))
   have hh := (h₁.comp_hasFDerivAt z (ContinuousLinearMap.snd ℝ ℝ ℝ).hasFDerivAt).mul
     (h₂.comp_hasFDerivAt z (ContinuousLinearMap.fst ℝ ℝ ℝ).hasFDerivAt)
-  convert hh using 1
-  ext v
+  refine (hh.congr_of_eventuallyEq (Filter.Eventually.of_forall fun v => rfl)).congr_fderiv ?_
+  refine ContinuousLinearMap.ext fun v => ?_
   simp only [ContinuousLinearMap.add_apply, ContinuousLinearMap.smul_apply,
-    ContinuousLinearMap.fst_apply, ContinuousLinearMap.snd_apply, smul_eq_mul, id_eq, one_div]
+    ContinuousLinearMap.coe_fst', ContinuousLinearMap.coe_snd', smul_eq_mul, id_eq, one_div,
+    Function.comp_apply]
   field_simp [ne_of_gt (radius_pos k)]
   <;> ring
 
@@ -289,13 +290,13 @@ private lemma block_deriv_bound (k : ℕ) (z : ℝ × ℝ) : ‖fderiv ℝ (bloc
   apply ContinuousLinearMap.opNorm_le_bound _ (by norm_num)
   intro v
   simp only [ContinuousLinearMap.add_apply, ContinuousLinearMap.smul_apply,
-    ContinuousLinearMap.fst_apply, ContinuousLinearMap.snd_apply, smul_eq_mul]
+    ContinuousLinearMap.coe_fst', ContinuousLinearMap.coe_snd', smul_eq_mul]
   have hc := cutoff_bounds (z.2 / radius k)
   have hr : ‖radius k‖ ≤ 1 := by
     rw [Real.norm_eq_abs, abs_of_pos (radius_pos k)]
     simpa [radius] using (radius_le (Nat.zero_le k))
-  have hf : ‖v.1‖ ≤ ‖v‖ := Prod.norm_fst_le v
-  have hs : ‖v.2‖ ≤ ‖v‖ := Prod.norm_snd_le v
+  have hf : ‖v.1‖ ≤ ‖v‖ := norm_fst_le v
+  have hs : ‖v.2‖ ≤ ‖v‖ := norm_snd_le v
   refine (norm_add_le _ _).trans ?_
   simp only [norm_mul]
   calc
@@ -392,7 +393,9 @@ private lemma unit_output {n : ℕ} (w : Index n → ℝ) :
   have hf (i : Fin n) : feature network w (fun _ _ => 1) i = gate (w (zIndex i), gateMean w) := by
     change gate (Fin.append (q.1 i) (network.body.rows 0 c q i) (Fin.castAdd 0 (0 : Fin 2)),
       Fin.append c (fun b : Fin 1 => network.body.momentAt 0 c q b) (Fin.natAdd 0 (0 : Fin 1))) = _
-    rw [Fin.append_left, Fin.append_right, hm, hrow i 0] <;> rfl
+    have h0 : q.1 i 0 = w (zIndex i) := hrow i 0
+    rw [Fin.append_left, Fin.append_right, h0]
+    exact congrArg (fun m => gate (w (zIndex i), m)) hm
   unfold output CLT.readout
   congr 1
   exact Finset.sum_congr rfl fun i _ => congrArg (w (vIndex i) * ·) (hf i)
@@ -411,7 +414,11 @@ private lemma normalizedMean_law {n : ℕ} (hn : 0 < n) :
     simp [c, inv_pow, hs, hnR, nsmul_eq_mul]
   have h := Stab.map_sum_gaussian (fun _ : Fin n => c)
   rw [hc] at h
-  simpa only [stdG, normalizedMean, div_eq_mul_inv, Finset.sum_mul, Real.toNNReal_one, c] using h
+  have e : normalizedMean = fun u : Fin n → ℝ => ∑ x, u x * (Real.sqrt n)⁻¹ := by
+    funext u
+    simp [normalizedMean, div_eq_mul_inv, Finset.sum_mul]
+  rw [e]
+  simpa only [stdG, Real.toNNReal_one, c] using h
 
 /-- The strict negative half of the centred Gaussian carries half its mass. -/
 private lemma gaussian_negative_half : gaussianReal 0 1 (Set.Iio 0) = 1 / 2 := by
@@ -428,7 +435,7 @@ private lemma gaussian_negative_half : gaussianReal 0 1 (Set.Iio 0) = 1 / 2 := b
   have hzero : μ ({0} : Set ℝ) = 0 := by
     exact (gaussianReal_absolutelyContinuous 0 (by norm_num : (1 : NNReal) ≠ 0)) (by simp)
   have hdisj : Disjoint (Set.Iio (0 : ℝ)) (Set.Ioi 0) :=
-    Set.disjoint_left.2 fun _ hx hy => (not_lt_of_ge hx.le) hy
+    Set.disjoint_left.2 fun _ (hx : _ < (0 : ℝ)) (hy : (0 : ℝ) < _) => lt_asymm hx hy
   have hcover : Set.Iio (0 : ℝ) ∪ Set.Ioi 0 = ({0} : Set ℝ)ᶜ := by
     ext x
     simp only [Set.mem_union, Set.mem_Iio, Set.mem_Ioi, Set.mem_compl_iff, Set.mem_singleton_iff]
@@ -463,8 +470,9 @@ theorem negative_half_zero (n : ℕ) (hn : 0 < n) :
   intro w hw
   have hs : 0 < Real.sqrt (n : ℝ) := Real.sqrt_pos.2 (Nat.cast_pos.mpr hn)
   have hw' : F w < 0 := hw
-  have ht : (∑ i : Fin n, w (hIndex i)) < 0 :=
-    (div_neg_iff_of_pos_right hs).mp hw'
+  have ht : (∑ i : Fin n, w (hIndex i)) < 0 := by
+    by_contra h
+    exact absurd hw' (not_lt.2 (div_nonneg (not_lt.1 h) hs.le))
   have hmean : gateMean w < 0 := div_neg_of_neg_of_pos ht (Nat.cast_pos.mpr hn)
   have hcm : Continuous (gateMean (n := n)) := by
     unfold gateMean
@@ -488,9 +496,9 @@ private lemma gate_on_plateau (k : ℕ) (z : ℝ × ℝ)
   have hr := radius_pos k
   have hl : (9 / 8 : ℝ) < z.2 / radius k := hz.1
   have hu : z.2 / radius k < (3 / 2 : ℝ) := hz.2
+  have h1 : 1 ≤ z.2 / radius k := by linarith
   have hs : z.2 ∈ strip k :=
-    ⟨by simpa only [one_mul] using (le_div_iff₀ hr).mp
-        (show 1 ≤ z.2 / radius k by linarith), (div_le_iff₀ hr).mp (by linarith)⟩
+    ⟨by simpa only [one_mul] using (le_div_iff₀ hr).mp h1, (div_le_iff₀ hr).mp (by linarith)⟩
   have h₁ : 1 ≤ 8 * (z.2 / radius k - 1) := by linarith
   have h₂ : 1 ≤ 4 * (7 / 4 - z.2 / radius k) := by linarith
   have hcut : cutoff (z.2 / radius k) = 1 := by
@@ -523,16 +531,20 @@ private lemma plateau_direction {n : ℕ} (k : ℕ) (w : Index n → ℝ)
   have hd (j : Fin n) :
       HasFDerivAt (fun u : Index n → ℝ => u (vIndex j) * (r * Real.sin (u (zIndex j) / r))) (D j) w := by
     have h := (V j).hasFDerivAt.mul ((hs (Z j w)).comp_hasFDerivAt w (Z j).hasFDerivAt)
-    convert h using 1
-    ext u
-    simp [D, smul_smul, mul_comm, mul_assoc, mul_left_comm, add_comm]
+    refine h.congr_fderiv ?_
+    refine ContinuousLinearMap.ext fun u => ?_
+    simp only [D, V, Z, ContinuousLinearMap.add_apply, ContinuousLinearMap.smul_apply,
+      ContinuousLinearMap.proj_apply, smul_eq_mul, Function.comp_apply]
+    ring
   have hsum : HasFDerivAt
       (fun u => ∑ j : Fin n, u (vIndex j) * (r * Real.sin (u (zIndex j) / r))) (∑ j, D j) w := by
     exact HasFDerivAt.fun_sum (u := Finset.univ) (fun j _ => hd j)
   have hscaled : HasFDerivAt
       (fun u => (∑ j : Fin n, u (vIndex j) * (r * Real.sin (u (zIndex j) / r))) / Real.sqrt n)
       ((Real.sqrt n)⁻¹ • ∑ j, D j) w := by
-    simpa only [smul_eq_mul, div_eq_mul_inv, mul_comm] using hsum.const_smul (Real.sqrt n)⁻¹
+    refine (hsum.const_smul (Real.sqrt n)⁻¹).congr_of_eventuallyEq
+      (Filter.Eventually.of_forall fun u => ?_)
+    simp only [Pi.smul_apply, smul_eq_mul, div_eq_inv_mul]
   have hcm : Continuous (fun u : Index n → ℝ => gateMean u / radius k) := by
     unfold gateMean
     fun_prop
@@ -578,6 +590,7 @@ private lemma plateauScore_le_kernel {n : ℕ} (k : ℕ) (w : Index n → ℝ)
     refine Finset.sum_congr rfl fun i _ => ?_
     rw [show d (zIndex i) = _ from plateau_direction k w hw i, div_pow, mul_pow,
       Real.sq_sqrt (Nat.cast_nonneg n)]
+    rfl
   rw [← hd]
   simp_rw [pow_two]
   let e : Fin n ↪ Index n := ⟨zIndex, zIndex_injective n⟩
@@ -586,6 +599,11 @@ private lemma plateauScore_le_kernel {n : ℕ} (k : ℕ) (w : Index n → ℝ)
         ∑ j ∈ Finset.univ.map e, d j * d j := by rw [Finset.sum_map] <;> rfl
     _ ≤ _ := Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _)
       (fun j _ _ => mul_self_nonneg (d j))
+
+/-- Integrating a function of one coordinate only sees the standard Gaussian. -/
+private lemma integral_coord {A : Type*} [Fintype A] (a : A) {g : ℝ → ℝ} (hg : Measurable g) :
+    ∫ u, g (u a) ∂stdG A = ∫ x, g x ∂gaussianReal 0 1 := by
+  rw [← map_coord a, integral_map (measurable_pi_apply a).aemeasurable hg.aestronglyMeasurable]
 
 /-- A standard Gaussian retains at least half its squared cosine at any frequency. -/
 private lemma gaussian_cos_sq_lower (t : ℝ) :
@@ -627,39 +645,45 @@ private lemma plateauScore_mass {n : ℕ} (hn : 0 < n) (r : ℝ) :
       (measurePreserving_eval (fun _ : Fin n ⊕ Fin n => gaussianReal 0 1) (.inr i))
     exact Rate.integrable_pow_of_memLp_four hi hj
   have hiX (i : Fin n) : Integrable (X i) μ := hpow i 2 (by norm_num)
+  have hCm (i : Fin n) : Measurable (C i) :=
+    (Real.measurable_cos.comp ((measurable_pi_apply (Sum.inl i)).div_const _)).pow_const 2
   have hiC (i : Fin n) : Integrable (C i) μ :=
-    (integrable_const (1 : ℝ)).mono' (by
-      unfold C
-      fun_prop) (ae_of_all _ fun u => by
+    (integrable_const (1 : ℝ)).mono' (hCm i).aestronglyMeasurable (ae_of_all _ fun u => by
         dsimp [C]
-        rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+        rw [abs_of_nonneg (sq_nonneg _)]
         exact hC i u)
   have hiTerm (i : Fin n) : Integrable (fun u => X i u * C i u) μ := by
-    apply (hiX i).mono' (by
-      unfold X C
-      fun_prop)
+    apply (hiX i).mono' (((measurable_pi_apply (Sum.inr i)).pow_const 2).mul (hCm i)).aestronglyMeasurable
     exact ae_of_all _ fun u => by
       dsimp [X, C]
-      rw [Real.norm_eq_abs, abs_of_nonneg (mul_nonneg (sq_nonneg _) (sq_nonneg _))]
+      rw [abs_of_nonneg (mul_nonneg (sq_nonneg _) (sq_nonneg _))]
       exact mul_le_of_le_one_right (sq_nonneg _) (hC i u)
   have hI : iIndepFun (fun j (u : (Fin n ⊕ Fin n) → ℝ) => u j) μ :=
     iIndepFun_pi (X := fun _ (x : ℝ) => x) (fun _ => aemeasurable_id)
   have hterm (i : Fin n) : (1 / 2 : ℝ) ≤ ∫ u, X i u * C i u ∂μ := by
-    have hind : IndepFun (X i) (C i) μ :=
-      change IndepFun ((fun x : ℝ => x ^ 2) ∘ (fun u => u (.inr i)))
-        ((fun x : ℝ => Real.cos (x / r ^ 2) ^ 2) ∘ (fun u => u (.inl i))) μ
+    have hind : IndepFun (X i) (C i) μ := by
+      change IndepFun ((fun x : ℝ => x ^ 2) ∘ (fun u : Fin n ⊕ Fin n → ℝ => u (Sum.inr i)))
+        ((fun x : ℝ => Real.cos (x / r ^ 2) ^ 2) ∘ (fun u : Fin n ⊕ Fin n → ℝ => u (Sum.inl i))) μ
       exact (hI.indepFun (show (Sum.inr i : Fin n ⊕ Fin n) ≠ Sum.inl i by simp)).comp
-        (by fun_prop) (by fun_prop)
+        (measurable_id.pow_const 2)
+        ((Real.measurable_cos.comp (measurable_id.div_const _)).pow_const 2)
     have hx : (∫ u, X i u ∂μ) = 1 := by
-      unfold X
-      rw [← integral_map (measurable_pi_apply (.inr i)).aemeasurable (by fun_prop),
-        map_coord, integral_sq_gaussianReal_zero] <;> norm_num
+      have h := integral_coord (A := Fin n ⊕ Fin n) (Sum.inr i) (g := fun x : ℝ => x ^ 2)
+        (by fun_prop)
+      rw [integral_sq_gaussianReal_zero] at h
+      exact h.trans NNReal.coe_one
     have hc : (1 / 2 : ℝ) ≤ ∫ u, C i u ∂μ := by
-      unfold C
-      rw [← integral_map (measurable_pi_apply (.inl i)).aemeasurable (by fun_prop), map_coord]
-      simpa only [div_eq_mul_inv, mul_comm] using gaussian_cos_sq_lower (r ^ 2)⁻¹
-    rw [hind.integral_mul_eq_mul_integral (hiX i).aestronglyMeasurable (hiC i).aestronglyMeasurable, hx, one_mul]
-    exact hc
+      refine (gaussian_cos_sq_lower (r ^ 2)⁻¹).trans_eq (Eq.trans ?_ (integral_coord
+        (A := Fin n ⊕ Fin n) (Sum.inl i) (g := fun x : ℝ => Real.cos (x / r ^ 2) ^ 2)
+        ((Real.measurable_cos.comp (measurable_id.div_const _)).pow_const 2)).symm)
+      simp only [div_eq_inv_mul]
+    calc
+      (1 / 2 : ℝ) ≤ (∫ u, X i u ∂μ) * ∫ u, C i u ∂μ := by
+        rw [hx, one_mul]
+        exact hc
+      _ = ∫ u, X i u * C i u ∂μ :=
+        (hind.integral_mul_eq_mul_integral (hiX i).aestronglyMeasurable
+          (hiC i).aestronglyMeasurable).symm
   have hYInt : Integrable (plateauScore (n := n) r) μ :=
     (integrable_finsetSum _ (fun i _ => hiTerm i)).div_const _
   have hYMean : (1 / 2 : ℝ) ≤ ∫ u, plateauScore r u ∂μ := by
@@ -674,8 +698,10 @@ private lemma plateauScore_mass {n : ℕ} (hn : 0 < n) (r : ℝ) :
     unfold Q
     rw [integral_div, integral_finsetSum _ (fun i _ => hpow i 4 le_rfl)]
     have h4 (i : Fin n) : (∫ u, u (Sum.inr i) ^ 4 ∂μ) = 3 := by
-      rw [← integral_map (measurable_pi_apply (.inr i)).aemeasurable (by fun_prop),
-        map_coord, Limits.integral_pow_four_gaussianReal] <;> norm_num
+      have h := integral_coord (A := Fin n ⊕ Fin n) (Sum.inr i) (g := fun x : ℝ => x ^ 4)
+        (by fun_prop)
+      rw [Limits.integral_pow_four_gaussianReal] at h
+      exact h.trans (by norm_num)
     simp_rw [h4]
     rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     field_simp [hnR.ne'] <;> ring
@@ -711,9 +737,11 @@ private lemma plateauScore_mass {n : ℕ} (hn : 0 < n) (r : ℝ) :
   have hbase : Integrable (fun u => (1 / 4 : ℝ) + Q u / 24) μ :=
     (integrable_const _).add (hQInt.div_const 24)
   have hind : Integrable (A.indicator (fun _ => (1 : ℝ))) μ := (integrable_const _).indicator hA
-  have hbound := integral_mono hYInt (hbase.add (hind.const_mul 6)) hpoint
+  have hbound : ∫ u, plateauScore r u ∂μ ≤
+      ∫ u, (1 / 4 + Q u / 24 + 6 * A.indicator (fun _ => (1 : ℝ)) u) ∂μ :=
+    integral_mono hYInt (hbase.add (hind.const_mul 6)) hpoint
   rw [integral_add hbase (hind.const_mul 6), integral_add (integrable_const _) (hQInt.div_const 24),
-    integral_div, hQMean, integral_const_mul, integral_indicator_const 1 hA] at hbound
+    integral_div 24 Q, hQMean, integral_const_mul, integral_indicator_const 1 hA] at hbound
   simp only [integral_const, measureReal_def, measure_univ, ENNReal.toReal_one, smul_eq_mul,
     one_mul, mul_one] at hbound
   change (1 / 48 : ENNReal) ≤ μ A
@@ -790,7 +818,7 @@ theorem positive_plateau_mass :
     plateauMass = gaussianReal 0 1 P * (1 / 48) := hmass
     _ ≤ stdG (Fin n) A * stdG (Fin n ⊕ Fin n) B := by
       rw [hA']
-      exact mul_le_mul_left' hB' _
+      exact mul_le_mul' le_rfl hB'
     _ = stdG (Index n) (split ⁻¹' (A ×ˢ B)) := by
       rw [← Measure.map_apply hs (hA.prod hB), show (stdG (Index n)).map split = _ from split_law n,
         Measure.prod_prod]
