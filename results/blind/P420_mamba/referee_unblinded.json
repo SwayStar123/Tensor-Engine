@@ -1,0 +1,59 @@
+{
+ "cells": [
+  {
+   "id": "blocks.*.mixer.dt_in.weight|eps|width",
+   "verdict": "CONVENTION",
+   "correct": "family -1-c, c in [0,1]: -2 at init (A), -1 trained (B); pick -2",
+   "confidence": "medium",
+   "measured": "step 0: -1.95 +- 0.08; step 10: -1.13 +- 0.11",
+   "why": "The gradient scale is n^-2 at init because B_t and C_t are both n^-1/2 there, and n^-1 once one Adam step makes them Theta(1); A matches the first, B the second. No static eps keeps a fixed ratio at both times; A's member is the one that cannot stall the first steps.",
+   "engine": "-2",
+   "blind": "-1",
+   "winner": "convention"
+  },
+  {
+   "id": "blocks.*.mixer.dt_proj.weight|eps|width",
+   "verdict": "CONVENTION",
+   "correct": "family -1-c, c in [0,1]: -2 at init (A), -1 trained (B); pick -2",
+   "confidence": "medium",
+   "measured": "step 0: -1.94 +- 0.08; step 10: -1.13 +- 0.11",
+   "why": "Its gradient is dL/ds_c times a Theta(1) feature, so it scales as C*B/n: n^-2 at init and n^-1 trained. A is the init reading and B the trained reading of rule 4, both inside B's declared family.",
+   "engine": "-2",
+   "blind": "-1",
+   "winner": "convention"
+  },
+  {
+   "id": "blocks.*.mixer.dt_proj.bias|eps|width",
+   "verdict": "CONVENTION",
+   "correct": "family -1-c, c in [0,1]: -2 at init (A), -1 trained (B); pick -2",
+   "confidence": "medium",
+   "measured": "step 0: -2.00 +- 0.08; step 10: -1.22 +- 0.10",
+   "why": "The bias gradient is dL/ds_c itself, n^-2 at init and n^-1 after B_t and C_t train to Theta(1). The step-10 slope is closer to B's value but slightly pre-asymptotic; the two claims differ only in which time they match.",
+   "engine": "-2",
+   "blind": "-1",
+   "winner": "convention"
+  },
+  {
+   "id": "blocks.*.mixer.B_proj.weight|eps|width",
+   "verdict": "CONVENTION",
+   "correct": "family -c, c in [0,1]: -1 at init (A), 0 trained (B); pick -1",
+   "confidence": "medium",
+   "measured": "step 0: -0.99 +- 0.07; step 10: -0.00 +- 0.14",
+   "why": "The gradient is proportional to C_t times an alignment factor: n^-1 at the init saddle and n^0 after training. With a deliberately large eps, B's exponent left B_t shrinking with width at step 10 (slope -0.38) while A's did not (-0.11), so A's member is safer although B's matches the steady state.",
+   "engine": "-1",
+   "blind": "0",
+   "winner": "convention"
+  },
+  {
+   "id": "blocks.*.mixer.C_proj.weight|eps|width",
+   "verdict": "CONVENTION",
+   "correct": "family -c, c in [0,1]: -1 at init (A), 0 trained (B); pick -1",
+   "confidence": "medium",
+   "measured": "step 0: -0.97 +- 0.06; step 10: -0.03 +- 0.14",
+   "why": "This mirrors B_proj: the gradient is proportional to B_t, giving n^-1 at init and n^0 trained. A fixes the eps/gradient ratio at init and B fixes it in the trained regime, and rule 4 does not say which time counts.",
+   "engine": "-1",
+   "blind": "0",
+   "winner": "convention"
+  }
+ ]
+}
