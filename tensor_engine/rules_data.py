@@ -25,7 +25,7 @@ from .primitives import of
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -331,7 +331,7 @@ def _crossover(c: Crossover) -> dict:
             "crossover": "inf" if c.crossover == math.inf else c.crossover,    # JSON has no infinity
             "power": c.power, "constant": c.constant, "unit": list(c.unit),
             "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
-            "regime": c.regime}
+            "regime": c.regime, "declared": c.declared}
 
 
 def _crossovers(derivation: Derivation) -> list[dict]:
@@ -347,7 +347,7 @@ def _load_crossover(c) -> Crossover:
                         b["base"], b["bound"]) for b in c["base"]),
         _crossover_ratio(c["crossover"]), c["power"], c["constant"], tuple(c["unit"]),
         c["conservative"],
-        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"])
+        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"], c["declared"])
 
 
 def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:

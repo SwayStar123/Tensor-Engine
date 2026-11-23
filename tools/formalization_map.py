@@ -839,6 +839,10 @@ ASSUMPTION_DISPOSITIONS = {
     "declared P_eff": ("declared modelling input — a sign-like update's effective position count (`rules.update_gains`) "
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
+    "first-step sign action law": ("conditional modelling assumption, not proved here — a sign read's finite-width "
+                                   "action at its declared P_eff and damping is the conditionally Gaussian law's at "
+                                   "init (P300 (8), (10)), step one only; it locates where the derived lr exponent "
+                                   "is measurable, not the exponent"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "

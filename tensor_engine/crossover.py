@@ -34,12 +34,13 @@ REGIMES = ("any", "step one", "past step one")
 @dataclass(frozen=True)
 class BaseCount:
     """A count a primitive's rules pass to a claim as its argument ``input`` (`Primitive.base_counts`): ``what`` it is
-    in graph terms, its scale ``size`` and its value at the trace's base build (None: unknown). ``bound``: the claim
-    reads a quantity at most this count (a P_eff bounded by the hard use count)."""
+    in graph terms, its scale ``size`` and its value at the trace's base build (None: unknown; a float: a declared
+    P_eff, `finite_width.declare`). ``bound``: the claim reads a quantity at most this count (a P_eff bounded by the
+    hard use count)."""
     input: str
     what: str
     size: Mono
-    base: int | None
+    base: float | None
     bound: bool = False
 
     def reads(self, name: str, value) -> bool:
@@ -60,7 +61,9 @@ class Crossover:
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
-    upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`)."""
+    upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``declared``: its count and
+    constant are a finite law's at a declared input (`finite_width.declare`), so ratios before it are crossed
+    (`crossed_by`), not a bias under an upper bound."""
     tensor: str
     quantity: str
     axis: str
@@ -77,6 +80,7 @@ class Crossover:
     under: tuple[Stated, ...] = ()
     holds: str = "above"
     regime: str = "any"
+    declared: bool = False
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
@@ -137,10 +141,13 @@ class Crossover:
     def crossed_by(self, lowest: float, widest: float, tolerance: float | None = None) -> bool:
         """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
         may): past a "below" one (`max_ratio` at ``tolerance``), or before an "above" one of alternatives (a max or
-        min: below it the other term is all of it, `min_ratio`). An "above" identity's dropped term only fades: a
-        finite-size bias."""
+        min: below it the other term is all of it, `min_ratio`) or a ``declared`` one (below `min_ratio` at
+        ``tolerance`` its slope departs by more; no tolerance: below the crossover). Any other "above" identity's
+        dropped term only fades: a finite-size bias under an upper bound."""
         if self.holds == "below":
             return (high := self.max_ratio(tolerance)) is None or widest > high
+        if self.declared:
+            return lowest < (self.crossover if tolerance is None else self.min_ratio(tolerance))
         return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
 
     @property
@@ -148,7 +155,9 @@ class Crossover:
         return self.under + ((UNIT_CROSSOVER_CONSTANT,) if self.constant is None or self.unit else ())
 
     def __str__(self) -> str:
-        counts = ", ".join(f"{c.what} = {'unknown' if c.base is None else c.base}"
+        def base(c):
+            return "unknown" if c.base is None else c.base if isinstance(c.base, int) else format(c.base, ".6g")
+        counts = ", ".join(f"{c.what} = {base(c)}"
                            + (" (an upper bound)" if c.bound else "") for c in self.base) or "no count"
         if self.crossover is None:
             at = "unknown"

@@ -753,6 +753,12 @@ class Transform:
         step as isotropic."""
         return 1.0
 
+    def action_meeting(self, positions, geometry: ParamGeometry, damping: float = 0.0) -> float | None:
+        """The fan-in at which its step's coherent action on its own input meets its own term, at the declared P_eff
+        ``positions`` (`effective_positions`) and ``damping`` eps / sqrt(Var G); None: no finite law derived (its
+        crossover keeps the hard count and `crossover.UNIT_CROSSOVER_CONSTANT`)."""
+        return None
+
     # whether the step is a function of the gradient's singular values on its own singular vectors, U f(S) V^T (Muon, Shampoo,
     # two-sided SOAP): its Gram T^T T then acts on the span of the inputs as a scalar, which fixes how the step's changes at
     # different uses add (`step_constants.ParamStep.coupling`)
@@ -892,6 +898,7 @@ class Wrapper(Transform):
     stored_rows = _inner_hook("stored_rows")
     second_moment_statistics = _inner_hook("second_moment_statistics")
     action_ratio = _inner_hook("action_ratio")
+    action_meeting = _inner_hook("action_meeting")
     momentum_filter = _inner_hook("momentum_filter")
     step_scale_filter = _inner_hook("step_scale_filter")
     zero_state_term = _inner_hook("zero_state_term")
@@ -1542,6 +1549,14 @@ class Elementwise(Transform):
         if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
             return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
         return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)
+
+    def action_meeting(self, positions, geometry, damping=0.0):
+        """The entrywise sign or first-step Adam step's (`finite_width.SignAction`: P300 (8), (10)); the row, column,
+        block and factored estimators have no derived finite law."""
+        from .finite_width import SignAction
+        if self.moment.resolved(geometry) is not SecondMoment.ENTRY:
+            return None
+        return SignAction(positions, damping).meeting
 
     def momentum_filter(self, betas):
         if self.damped:
