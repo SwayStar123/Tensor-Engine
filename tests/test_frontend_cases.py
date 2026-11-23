@@ -1,5 +1,5 @@
-"""Blind wave 6's frontend crashes (`tests/frontend_cases.py`): each construct traces to the rules of an equivalent form
-the frontend already traced, or is refused with its reason."""
+"""Constructs the frontend once crashed on (`tests/frontend_cases.py`) trace to the rules of an equivalent form it already
+traced, or are refused with their reason."""
 import pytest
 
 from tensor_engine import ADAM, derive_for, solve, trace

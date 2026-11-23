@@ -1,4 +1,4 @@
-"""Blind wave 6's T5, Mamba and NeoX cases, each with the forms of a construct that crashed the frontend."""
+"""T5, Mamba and NeoX, each with equivalent forms of a construct the frontend once crashed on."""
 import math
 
 import torch

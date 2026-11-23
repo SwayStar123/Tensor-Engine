@@ -2662,9 +2662,9 @@ def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str,
 
 def stream_inputs(nodes, block_of: Callable) -> dict:
     """Per stack block (``block_of``: a node's block key, None outside every stack), the node whose value enters it as
-    the residual stream: the operand of the block's first stream update computed outside the block (a residual add,
-    whose other operand the block computes from it: not a stack-level score bias; or a call of a traced function whose
-    primitive updates a stream, its stream being its first argument)."""
+    the residual stream: the operand of the block's first stream update computed outside the block (a residual add
+    whose other operand the block computes from it, so not a stack-level score bias, or a call of a traced function
+    whose primitive updates a stream, its stream being its first argument)."""
     leaves, found = _leaf_functions(), {}
     for n in nodes:
         key = block_of(n)
@@ -4286,9 +4286,10 @@ class _Builder:
     def convolution_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.ConvNd`, grouped or not."""
         rank, kind = len(mod.kernel_size), type(mod).__name__
-        if [axis.role for axis in x.axes] != ["batch", "feat"] + ["pos"] * rank:
+        roles = ("batch", "feat") + ("pos",) * rank
+        if tuple(axis.role for axis in x.axes) != roles:
             raise FrontendError(f"{n.name}: {kind} requires batch, channel, and {rank} spatial axes")
-        if x.physical_axes is None:     # e.g. a token tensor transposed to channels-first: run on that layout
+        if x.physical_axes is None and x.storage_axes != roles:     # e.g. tokens transposed to channels-first
             x = self.materialize_layout(n, x, n.args[0], force=True)
         if any((modules[path].groups == 1) != (mod.groups == 1) for modules in self.modules):
             raise FrontendError(f"{path}: {kind} changes between grouped and ungrouped builds")
