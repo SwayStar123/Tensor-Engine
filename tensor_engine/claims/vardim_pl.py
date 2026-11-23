@@ -1,7 +1,6 @@
 """The real-ratio VarDim master theorem for pseudo-Lipschitz moment-free programs and tests (p7c rounds C and D), and
-width-uniform all-order moments with jointly pseudo-Lipschitz moment feedback (P71 Prop 9: the Lipschitz stage, the
-clipping defect from predecessor moments, the layer-cake closure and the induction), then truncation, law stability
-and the headline. No rule computes from these claims; the
+width-uniform all-order moments with jointly pseudo-Lipschitz moment feedback from the shared ClipMom proof of
+P71 Prop 9. Truncation and law stability give the moment-free limit. No rule computes from these claims; the
 headline's evaluator is checked against the TP calculator's VarDim limit.
 """
 from .core import Claim, claim_exports
@@ -16,9 +15,8 @@ _USED = ("Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limi
 
 UNIFORM_MOMENTS_FEEDBACK = Claim(
     name="uniform_moments_feedback",
-    used_by=("Generalises uniform_moments_pl to moment feedback; the one-class case gives NoRank.MomBdd for JointPL "
-             "programs (gap G7), the step of netsor_moment_master_joint_pl that removes rank stability from the limit "
-             "the TP calculator's Gaussian-matrix rules read. No engine rule consumes it directly."),
+    used_by=("Bounds the executed and frozen feedback programs in executed_frozen_gap and gives uniform_moments_pl "
+             "for moment-free programs. No engine rule consumes it directly"),
     statement=(
         "P71 Proposition 9 on the shipped evaluator, for programs with no initial arrays: if every input sigma_k "
         "phi_k(mu, u) and every moment map psi_b(mu, u) is jointly pseudo-Lipschitz of degree p with constant L in "
@@ -27,13 +25,11 @@ UNIFORM_MOMENTS_FEEDBACK = Claim(
         "moment (1/n) sum_i |h_i^k|^q and every scalar moment's |mu_b|^q is integrable with mean <= M, for every "
         "natural order q, and every coordinate's |h_i^k|^q is integrable with mean <= M for every real q >= 0 "
         "(a class's coordinates are exchangeable, so each one's moment is the expected class average, and "
-        "|x|^q <= 1 + |x|^ceil(q)). M does not depend on the widths and no rank hypothesis is made. Proof: clip every "
-        "argument, "
-        "moment reads included, at K; a moment is an average, so its sensitivity to the raw Gaussian entries carries "
-        "nu^(-1/2), which cancels the sqrt(nu) of its broadcast, and the clipped program is Lipschitz in the entries "
-        "on the operator-norm event (Gaussian Poincare plus the complement tail); the clipping defect is bounded by "
-        "earlier vectors' and scalars' moments only; K = t^(1/2a) and the layer cake close; a scalar's moments follow "
-        "from earlier ones by Jensen. NOT covered: initial arrays, normalisation without epsilon (only locally "
+        "|x|^q <= 1 + |x|^ceil(q)). M does not depend on the widths and no rank hypothesis is made. "
+        "`Programs.ClipMom.FeedbackCase.moment_tables` applies `Programs.ClipMom.profile_moment_tables` to the "
+        "balanced feedback family for the vector bounds and uses Jensen for the scalar bounds. The same vector "
+        "estimate gives square tightness through `Programs.ClipMom.momBdd_of_clippable`. "
+        "NOT covered: initial arrays, normalisation without epsilon (only locally "
         "pseudo-Lipschitz)."),
     terms=(),
     lean_identity="""
@@ -154,7 +150,8 @@ LIPSCHITZ_PROGRAM_MOMENTS = Claim(
 
 CLIPPING_DEFECT = Claim(
     name="clipping_defect_from_predecessor_moments",
-    used_by=_USED,
+    used_by=("Explicit-coefficient P71 Lemma 8 (bias-free, predecessor tables as hypotheses); "
+             "no theorem or engine rule consumes it"),
     statement=(
         "P71 Lemma 8 / p7c (5.7): for a program with jointly pseudo-Lipschitz inputs and moment maps, the normalised "
         "l2 gap e_k between the execution and the K-clipped execution (every argument clipped, moment reads "
@@ -317,7 +314,8 @@ TRUNCATION_L1 = Claim(
         "and pseudo-Lipschitz test psi, there is Ctr such that at every width profile with class sizes in [nu, R nu] "
         "and every K >= 1 the class average of psi on the execution and the class average of psi o clip_K on the "
         "K-clipped execution (same seed) differ by an integrable quantity with L1 norm <= Ctr / K, Ctr independent "
-        "of the widths and K. From uniform_moments_pl and the clipping defect bound of the normalised program."),
+        "of the widths and K. uniform_moments_pl bounds the test tail and `Programs.ClipMom.FeedbackCase.mean_gap` "
+        "bounds the change in the execution after dropping the unread moments."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L Lψ R : ℝ} {p pψ : ℕ},
