@@ -148,6 +148,9 @@ private lemma muBar_pl {t m : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
   | middle l => exact (hx (.adjoint s l.succ a)).mul (hy (.feature s l.castSucc a))
   | output => exact hx (.feature s (Fin.last H) a)
 
+private lemma layer_zero_ne_last : (0 : Layer H) ≠ Fin.last (H+1) := fun h => by
+  simpa using congrArg Fin.val h
+
 /-- In μ units the physical Jacobian acquires one width factor on each hidden tensor. -/
 private lemma muBar_value {n t m : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (R : Routine H B) (past : Fin (t+1) → Weights H d n) (probes : Fin m → Readout H d)
@@ -158,11 +161,15 @@ private lemma muBar_value {n t m : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d
   | input b =>
     apply congrArg (R.Q 0 t)
     funext s
-    simp only [muSlotValue, muJac, optimizerInput, MuEdge.atRow, Edge.layer, jacobian]
+    unfold muJac
+    dsimp only [muSlotValue, optimizerInput, MuEdge.atRow, Edge.layer, jacobian]
     have he : (AbcdParam.mup (H+1)).d 0 - (AbcdParam.mup (H+1)).a 0 = 1 := by
-      norm_num [AbcdParam.mup, AbcdParam.uniform, Fin.ext_iff]
+      simp only [AbcdParam.mup, AbcdParam.uniform, if_neg layer_zero_ne_last, Fin.val_zero, if_true]
+      norm_num
     rw [he, Real.rpow_one, Finset.mul_sum]
-    exact Finset.sum_congr rfl fun a _ => by ring
+    exact Finset.sum_congr rfl fun a _ => by
+      simp only [Fin.val_zero]
+      ring
   | middle k =>
     apply congrArg (R.Q k.succ.castSucc t)
     funext s
@@ -250,7 +257,7 @@ private lemma mu_initial_state {p : ℕ} :
   · intro b
     apply (RowExpr.input b.castSucc).congr
     intro w i j
-    norm_num [initial, Edge.layer, Edge.noise, AbcdParam.mup, AbcdParam.uniform, Fin.ext_iff]
+    norm_num [initial, Edge.layer, Edge.noise, AbcdParam.mup, AbcdParam.uniform, layer_zero_ne_last]
   · apply (RowExpr.input (Fin.last d)).congr
     intro w i j
     have hn : (w.n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr w.pos.ne'
@@ -367,7 +374,7 @@ private lemma mu_history_state {p : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin 
         apply ((hc.mul (hw.input b)).sub ((hα 0).mul (hu (.input b)))).congr
         intro w i j
         rw [step]
-        norm_num [MuEdge.atRow, Edge.layer, AbcdParam.mup, AbcdParam.uniform, Fin.ext_iff]
+        norm_num [MuEdge.atRow, Edge.layer, AbcdParam.mup, AbcdParam.uniform, layer_zero_ne_last]
       · apply ((hc.mul hw.output).sub ((hα (Fin.last (H+1))).mul (hu .output))).congr
         intro w i j
         rw [step]
@@ -498,6 +505,7 @@ private lemma statKernel_pl {t : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d �
     intro k x y hx hy
     simpa only [statKernel, pow_two] using (hx .outputWeight).mul (hx .outputWeight)
   | updateEnergy l =>
+    change MuKernelPL (layerKernel l fun u x y => muBar ξ R u x y ^ 2)
     apply layerKernel_pl
     intro u k x y hx hy
     have hb := muBar_pl φ ξ R hs u x y hx hy
@@ -514,12 +522,19 @@ private lemma statKernel_value {n : ℕ} (hn : 0 < n) (φ : ℝ → ℝ) (ξ : F
     simp only [statKernel, pairMean_left hn, muSlotValue, frozenStatistic, logits,
       Ops.linear_apply, mul_one, Fin.val_last, mul_assoc, ← Finset.mul_sum]
     exact mul_div_cancel_left₀ _ h
-  | inputEnergy => rw [statKernel, pairMean_left hn]
-  | outputEnergy => rw [statKernel, pairMean_left hn]
+  | inputEnergy =>
+    rw [statKernel, pairMean_left hn]
+    rfl
+  | outputEnergy =>
+    rw [statKernel, pairMean_left hn]
+    rfl
   | updateEnergy l =>
-    apply layerKernel_value hn
-    intro u i j
-    exact congrArg (fun a : ℝ => a ^ 2) (muBar_value φ ξ R _ Fin.elim0 z u i j)
+    let past := MuPast φ ξ R ρ γ z t
+    have h := layerKernel_value hn l (muSlotValue φ ξ R past (m := 0) Fin.elim0 z)
+      (fun u x y => muBar ξ R u x y ^ 2)
+      (fun e => rawUpdate (AbcdParam.mup (H+1)) φ ξ R t past e ^ 2)
+      (fun u i j => congrArg (fun a : ℝ => a ^ 2) (muBar_value φ ξ R past Fin.elim0 z u i j))
+    exact h
 
 /-- The same finite code works for every value of its scalar inputs. -/
 private lemma statistic_program {p : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -710,20 +725,28 @@ private lemma weightKernel_value {t n : ℕ} (hn : 0 < n) (φ : ℝ → ℝ) (ξ
       intro e
       rw [e] at h₀
       exact Nat.succ_ne_zero H h₀
+    have hl₀ : l = 0 := Fin.ext h₀
     have he : p.a l + p.c l - 2 * NT.countExponent l = -1 := by
-      norm_num [p, AbcdParam.mup, AbcdParam.uniform, NT.countExponent, h₀, hl]
+      norm_num [p, AbcdParam.mup, AbcdParam.uniform, NT.countExponent, h₀, hl, hl₀]
     simp only [weightKernel, dif_pos h₀, pairMean_left hn, muSlotValue, weightPair, he,
-      Real.rpow_neg_one, layerSum, productProbe, hp₀, div_eq_inv_mul]
+      Real.rpow_neg_one, layerSum, productProbe, div_eq_inv_mul]
+    rfl
   · by_cases hm : l.val ≤ H
     · have hl : l ≠ Fin.last (H+1) := by
         intro e
         rw [e] at hm
         exact (Nat.not_succ_le_self H) hm
+      have hl₀ : l ≠ 0 := fun e => h₀ (by simp [e])
       have he : p.a l + p.c l - 2 * NT.countExponent l = -1 := by
-        norm_num [p, AbcdParam.mup, AbcdParam.uniform, NT.countExponent, h₀, hl]
+        norm_num [p, AbcdParam.mup, AbcdParam.uniform, NT.countExponent, h₀, hl, hl₀]
       simp only [weightKernel, dif_neg h₀, dif_pos hm, pairMean_left hn, muSlotValue,
-        weightPair, he, Real.rpow_neg_one, layerSum, productProbe, hp₀, hp₁, div_eq_inv_mul,
-        Finset.mul_sum, mul_comm, mul_left_comm, mul_assoc]
+        weightPair, he, Real.rpow_neg_one, layerSum, productProbe, div_eq_inv_mul]
+      congr 1
+      refine Finset.sum_congr rfl fun i _ => ?_
+      rw [Finset.mul_sum]
+      refine Finset.sum_congr rfl fun j _ => ?_
+      rw [mul_left_comm]
+      rfl
     · have hl : l = Fin.last (H+1) := by
         apply Fin.ext
         have := l.isLt

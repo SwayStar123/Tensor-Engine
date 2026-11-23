@@ -936,8 +936,8 @@ private theorem trainingScalar_tendsto {η : ℕ → ℝ} {η₀ : ℝ} (hη : T
     · subst e
       simpa [TrainingScalar.value, TrainingScalar.limit] using
         (tendsto_const_nhds : Tendsto (fun _ : ℕ => (1 : ℝ)) atTop (𝓝 1))
-    · simpa only [TrainingScalar.value, TrainingScalar.limit, if_neg hz] using
-        (tendsto_rpow_neg_atTop (lt_of_le_of_ne he (Ne.symm hz))).comp tendsto_natCast_atTop_atTop
+    · simp only [TrainingScalar.value, TrainingScalar.limit, if_neg hz]
+      exact (tendsto_rpow_neg_atTop (lt_of_le_of_ne he (Ne.symm hz))).comp tendsto_natCast_atTop_atTop
 
 /-- At readout exponent at least one the baseline itself is a bounded power times a row average. -/
 private def externalBaseline {n : ℕ} (z : Draw H d n) : Rows B :=
@@ -988,13 +988,15 @@ private theorem logit_change_eq (S : Schedule B) (t : ℕ) {n : ℕ} (hn : 0 < n
         rw [← Real.rpow_add hn', show 1 - p.outInit - p.r + p.r = 1 + -p.outInit by ring]
       _ = _ := by rw [Real.rpow_add hn', Real.rpow_one]
   change logits E.φ E.data W a - logits E.φ E.data W₀ a = _
-  simp only [logits, Ops.linear_apply, mul_one]
+  unfold logits
+  rw [Ops.linear_apply, Ops.linear_apply]
+  erw [mul_one, mul_one]
   change _ = (n : ℝ) ^ (-p.radius o) *
       ((∑ i, ((n : ℝ) ^ (p.a o + p.c o) * (W (.output i) - W₀ (.output i))) * x i) / n) +
     (n : ℝ) ^ (1 - p.outInit - p.r) *
       ((∑ i, Edge.noise z (.output i) * ((n : ℝ) ^ p.r * (x i - x₀ i))) / n)
   rw [← Finset.sum_sub_distrib]
-  simp only [← Finset.sum_div, Finset.mul_sum, ← Finset.sum_add_distrib]
+  simp only [Finset.sum_div, Finset.mul_sum, ← Finset.sum_add_distrib]
   apply Finset.sum_congr rfl
   intro i _
   have hinit : W₀ (.output i) = (n : ℝ) ^ (-p.outInit) * Edge.noise z (.output i) := rfl
@@ -1059,10 +1061,12 @@ private theorem trainingReadout_tight (A : TrainingReadout H d B)
   have ha : Programs.Tight ν (fun n z => |A.P.avg (fun row => row A.coord) (θ n z.1) z.1|) := by
     apply Programs.Tight.mono _ hm
     filter_upwards with n z
-    rw [← avg_of_completion A.P (hmatch n z) (fun row => row A.coord) (θ n z.1)]
+    rw [show A.P.avg (fun row => row A.coord) (θ n z.1) z.1 =
+      A.P.avg (fun row => row A.coord) (θ n z.1) (id z.1) from rfl,
+      ← avg_of_completion A.P (hmatch n z) (fun row => row A.coord) (θ n z.1)]
     let R := A.P.encoded.rows A.K (θ n z.1) n (W n z)
     change |(∑ i, R i A.coord) / (n : ℝ)| ≤ _
-    rw [abs_div, abs_of_nonneg (Nat.cast_nonneg n)]
+    rw [abs_div, abs_of_nonneg (Nat.cast_nonneg (α := ℝ) n)]
     apply div_le_div_of_nonneg_right _ (Nat.cast_nonneg n)
     calc
       |∑ i, R i A.coord| ≤ ∑ i, |R i A.coord| := Finset.abs_sum_le_sum_abs _ _
@@ -1114,6 +1118,36 @@ private theorem trainingReadout_ae (A : TrainingReadout H d B) {c : ℕ → Rows
   have hZ := fun n => measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n
   exact (nexort_ae A.P A.K hZ (θ := fun n _ => c n) (ae_of_all _ fun _ => hc)).mono
     fun _ hz => hz _ L k h
+
+/-- The nonnegative row test contains the two readout factors and the normalized prefix increment. -/
+private def normalized_row_size (S : Schedule B) (t : ℕ) (l : Fin (H+1)) (post : Bool)
+    (s : ℝ) (a : Fin B) {n : ℕ} (z : Draw H d n) (i : Fin n) : ℝ :=
+  let W := E.weights p S t z
+  let V := initial p z
+  let x := E.feature post l W i a
+  let y := E.feature post l V i a
+  |x| + |y| + (n : ℝ)^s * |x-y| + (n : ℝ)^p.outInit * |V (.output i)| +
+    (n : ℝ)^(1+p.radius (Fin.last (H+1))) * |W (.output i)-V (.output i)|
+
+/-- The exceptional one-width laws for an empirical moment of the normalized registers are summable. -/
+private theorem normalized_row_moment_tail (hi : p.InitStable) (hg : p.InitFaithful)
+    (hb : p.TrainBounds) (S : Schedule B) (t : ℕ) (l : Fin (H+1)) (post : Bool)
+    {s : ℝ} (hs : 0 ≤ s) (hl : ∀ j ≤ l, s ≤ p.radius j.castSucc) (a : Fin B) (k : ℕ) :
+    Rate.SummableRate (fun n => primitiveLaw H (d+1) n
+      {z | (n : ℝ)^2 < ∑ i, (E.normalized_row_size p S t l post s a z i)^k}) := by
+  -- Unroll physical weights into the initial draw and accumulated Q updates.
+  -- Carry n^s Δh through the prefix: the old matrix acts on n^s Δx, while the
+  -- bar at layer j has gain n^(s-r_j). The activation secant integrates φ'.
+  -- The two readout registers are the original Gaussian and a finite sum of Q's.
+  -- In the reverse pass the latter has gain n^(b_out-c_out) ≤ 1 in initial readout units.
+  -- Start with the conditional Gaussian f₀ tail. Induct on time using the two
+  -- readout contractions at the global minimum radius to control the next signal.
+  -- Freeze the full signal history on a cube of radius n^α before substituting
+  -- the observed signals. Extend P73 (26) to this cube: its polynomial moment
+  -- envelopes cost n^(Cα). Bound the grid size using α ≤ 1, choose the even
+  -- moment order to beat that size, then shrink α to absorb the polynomial losses.
+  -- PL interpolation gives the empirical kth moment below n outside summable events.
+  sorry
 
 /-- Borel–Cantelli and a high empirical moment control every neuron on the width product. -/
 private theorem normalized_row_envelope (hi : p.InitStable) (hg : p.InitFaithful)
@@ -1368,11 +1402,13 @@ private theorem slopeEnergy_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (k : 
     ((hpl.sq.memLp_scale _ 1).integrable one_le_two)
   have harg : E.initDeviation a k * (x / E.initDeviation a k) = x := by
     field_simp [hs.ne'] <;> ring
-  simpa only [harg] using hx
+  change deriv E.φ (E.initDeviation a k * (x / E.initDeviation a k)) ≠ 0
+  rw [harg]
+  exact hx
 
 /-- The frozen reverse pass has one independent squared slope factor per remaining hidden layer. -/
 private theorem initial_sensitivity_moment (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k ≤ H) :
-    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n =>
+    ∀ᵐ z ∂widthLaw H d, Tendsto (fun n : ℕ =>
       (∑ i, ((n : ℝ) ^ p.outInit * sensitivity E.φ E.data (initial p (z n)) k a i) ^ 2) / n)
       atTop (𝓝 (∏ j ∈ Finset.Icc k H, E.slopeEnergy a j)) := by
   -- Start the normalized reverse pass at the independent standard Gaussian readout. At init the
@@ -1439,6 +1475,7 @@ private theorem zero_probe_energy (hi : p.InitStable) (hg : p.InitFaithful)
     refine ⟨back 0 * v, mul_pos (hback 0) hv, ?_⟩
     filter_upwards [E.initial_sensitivity_moment p hi a 0 (Nat.zero_le H)] with z hz
     refine (hz.mul_const v).congr' (Eventually.of_forall fun n => ?_)
+    beta_reduce
     rw [hsize]
     have hi₀ : p.d 0 - p.a 0 = p.outInit := hhidden 0
     have he (i : Fin n) (j : Fin d) : (G (z n) (.input i j)) ^ 2 =
@@ -1453,15 +1490,19 @@ private theorem zero_probe_energy (hi : p.InitStable) (hg : p.InitFaithful)
       filter_upwards [E.initial_sensitivity_moment p hi a (k.val+1) (Nat.succ_le_of_lt k.isLt),
         hX k.val (Nat.le_of_lt k.isLt)] with z hu hx
       refine (hu.mul hx).congr' (Eventually.of_forall fun n => ?_)
+      beta_reduce
       rw [hsize]
       have he (i j : Fin n) : (G (z n) (.middle k i j)) ^ 2 =
           (U (k.val+1) n (z n) i * X k.val n (z n) j) ^ 2 := by
         simp only [hG, Edge.layer, hhidden k.succ, jacobian, neg_sq, U, X, mul_assoc]
-      simp only [layerMeanSq, layerSum, dif_neg h₀, dif_pos hmid, he, Finset.sum_const,
+      have he' (i j : Fin n) : (G (z n) (.middle ⟨l.val-1, by omega⟩ i j)) ^ 2 =
+          (U (k.val+1) n (z n) i * X k.val n (z n) j) ^ 2 := he i j
+      simp only [layerMeanSq, layerSum, dif_neg h₀, dif_pos hmid, he', Finset.sum_const,
         Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one, meanSq_outer, U]
     · refine ⟨E.initDeviation a (H+1) ^ 2, sq_pos_of_pos (E.initDeviation_pos a ha _), ?_⟩
       filter_upwards [hX H le_rfl] with z hx
       refine hx.congr' (Eventually.of_forall fun n => ?_)
+      beta_reduce
       rw [hsize]
       have he (i : Fin n) : (G (z n) (.output i)) ^ 2 = X H n (z n) i ^ 2 := by
         simp only [hG, Edge.layer, hg.2, sub_self, Real.rpow_zero, one_mul, neg_sq, jacobian, X]
@@ -1896,7 +1937,8 @@ private theorem probePair_pos (a : Fin B) (ha : ∃ j, E.data a j ≠ 0) (l : La
     E.probe_test_pos a ha l _ (hsq.add hPL) fun x => le_add_of_nonneg_right (hP x)
   have hI₂ := Integrable.of_integral_ne_zero hsecond.ne'
   have hI : Integrable (fun v => P (J v)) μ := by
-    simpa only [Pi.sub_apply, add_sub_cancel_left] using (Integrable.of_integral_ne_zero hsum.ne').sub hI₂
+    refine ((Integrable.of_integral_ne_zero hsum.ne').sub hI₂).congr (ae_of_all _ fun v => ?_)
+    simp only [Pi.sub_apply, add_sub_cancel_left]
   have hsupp := (integral_pos_iff_support_of_nonneg (fun v => sq_nonneg (J v))
     hI₂).1 hsecond
   apply (integral_pos_iff_support_of_nonneg (fun v => hP (J v)) hI).2
@@ -2156,7 +2198,9 @@ private theorem gradSize_one_readout (hg : p.InitFaithful) (a : Fin B) {η : ℝ
   have hn' : 0 < (n : ℝ) := by exact_mod_cast hn
   have hW (i : Fin n) : W (.output i) =
       (n : ℝ) ^ (-p.outInit) * V i - η * (n : ℝ) ^ (-(p.a o + p.c o)) * Q₀ i := by
-    simp [W, weights, trained, history, plain, initial, rawUpdate, optimizerInput, routine, S,
+    have hs1 (f : Fin 1 → Weights H d n) (x : Weights H d n) :
+        Fin.snoc (α := fun _ => Weights H d n) f x 1 = x := Fin.snoc_last (α := fun _ => Weights H d n) x f
+    simp [hs1, W, weights, trained, history, plain, initial, rawUpdate, optimizerInput, routine, S,
       singleProbe, jacobian, Edge.layer, hg.2, ite_mul, Q₀, V, h₀, o, AbcdParam.outInit]
   have hβ : ((n : ℝ)^g * η) * β = 1 := by
     calc
@@ -2261,36 +2305,6 @@ theorem stable_faithful :
   · rintro ⟨hi, hg, hb⟩
     exact ⟨(E.init_scales p).mpr hi, E.bounded_training p hi hg hb⟩
 
-/-- The nonnegative row test contains the two readout factors and the normalized prefix increment. -/
-private def normalized_row_size (S : Schedule B) (t : ℕ) (l : Fin (H+1)) (post : Bool)
-    (s : ℝ) (a : Fin B) {n : ℕ} (z : Draw H d n) (i : Fin n) : ℝ :=
-  let W := E.weights p S t z
-  let V := initial p z
-  let x := E.feature post l W i a
-  let y := E.feature post l V i a
-  |x| + |y| + (n : ℝ)^s * |x-y| + (n : ℝ)^p.outInit * |V (.output i)| +
-    (n : ℝ)^(1+p.radius (Fin.last (H+1))) * |W (.output i)-V (.output i)|
-
-/-- The exceptional one-width laws for an empirical moment of the normalized registers are summable. -/
-private theorem normalized_row_moment_tail (hi : p.InitStable) (hg : p.InitFaithful)
-    (hb : p.TrainBounds) (S : Schedule B) (t : ℕ) (l : Fin (H+1)) (post : Bool)
-    {s : ℝ} (hs : 0 ≤ s) (hl : ∀ j ≤ l, s ≤ p.radius j.castSucc) (a : Fin B) (k : ℕ) :
-    Rate.SummableRate (fun n => primitiveLaw H (d+1) n
-      {z | (n : ℝ)^2 < ∑ i, (E.normalized_row_size p S t l post s a z i)^k}) := by
-  -- Unroll physical weights into the initial draw and accumulated Q updates.
-  -- Carry n^s Δh through the prefix: the old matrix acts on n^s Δx, while the
-  -- bar at layer j has gain n^(s-r_j). The activation secant integrates φ'.
-  -- The two readout registers are the original Gaussian and a finite sum of Q's.
-  -- In the reverse pass the latter has gain n^(b_out-c_out) ≤ 1 in initial readout units.
-  -- Start with the conditional Gaussian f₀ tail. Induct on time using the two
-  -- readout contractions at the global minimum radius to control the next signal.
-  -- Freeze the full signal history on a cube of radius n^α before substituting
-  -- the observed signals. Extend P73 (26) to this cube: its polynomial moment
-  -- envelopes cost n^(Cα). Bound the grid size using α ≤ 1, choose the even
-  -- moment order to beat that size, then shrink α to absorb the polynomial losses.
-  -- PL interpolation gives the empirical kth moment below n outside summable events.
-  sorry
-
 /-- Take the width limit at fixed rate before extracting a large-rate coefficient. -/
 private def ProbeMoment (X : ℝ → Observable H d) (s c : ℝ) : Prop :=
   ∃ m : ℝ → ℝ, (∀ η, 0 < η → Vanishes (fun n z => X η n z - m η)) ∧
@@ -2301,7 +2315,7 @@ private def probePower (δ : ℝ) (l : Fin (H+1)) : ℝ :=
   ∑ j : Fin (H+1), if j ≤ l ∧ p.radius j.castSucc = 0 then δ ^ (l.val + 1 - j.val) else 0
 
 /-- The masked column is tested against its initial activation or its initial upstream derivative. -/
-private def probePair (a : Fin B) (l : Fin (H+1)) (back : Bool) (g : ℝ → ℝ) (η : ℝ) :
+private def probeLayerPair (a : Fin B) (l : Fin (H+1)) (back : Bool) (g : ℝ → ℝ) (η : ℝ) :
     Observable H d := fun n z =>
   let W := initial p z
   let y := E.feature true l (E.weights p (singleProbe a η) 1 z)
@@ -2312,7 +2326,7 @@ private def probePair (a : Fin B) (l : Fin (H+1)) (back : Bool) (g : ℝ → ℝ
 
 /-- The two induction coefficients needed by the next square matrix. -/
 private def ProbeOverlap (δ : ℝ) (a : Fin B) (l : Fin (H+1)) : Prop :=
-  ∀ back : Bool, ∃ c, 0 < c ∧ ProbeMoment (E.probePair p a l back id) (probePower p δ l) c
+  ∀ back : Bool, ∃ c, 0 < c ∧ ProbeMoment (E.probeLayerPair p a l back id) (probePower p δ l) c
 
 /-- The incoming pair law is empirical counting measure at the input and a ket law at square layers. -/
 private structure ProbeBar where
@@ -2348,6 +2362,7 @@ private theorem ProbeBar.eval_sign (A : ProbeBar) (s : ℝ) :
   · intro hs
     apply integral_nonpos_of_ae
     filter_upwards [A.aligned] with xy hxy
+    change A.q (s * xy.1) * xy.2 ≤ 0
     rw [← sign_nonpos_iff, hsign, sign_nonpos_iff]
     exact mul_nonpos_of_nonpos_of_nonneg hs hxy
 
@@ -2430,8 +2445,9 @@ private theorem probe_row_separates (R : ProbeRow) (δ : ℝ) (hδ : ReluAsympto
     | inactive b c k hk =>
       apply max_le_max_right
       simp only [ProbeRow.pre, hA, ProbeDrive.eval, neg_one_mul, one_mul]
-      exact add_le_add_left (mul_le_mul_of_nonneg_left
-        (mul_le_mul_of_nonneg_left (neg_le_self (abs_nonneg _)) hg) hk.le) _
+      have hle := mul_le_mul_of_nonneg_left
+        (mul_le_mul_of_nonneg_left (neg_le_self (abs_nonneg (w 2))) hg) hk.le
+      linarith
   · cases hA : R.drive with
     | active bar =>
       let w : Rows 3 := ![h / R.σ, 0, 1]
@@ -2471,10 +2487,12 @@ private theorem probe_value_continuous (R : ProbeRow) {δ : ℝ} (hδ : 0 < δ) 
   have hpre : Continuous (R.pre E.φ v) := by
     cases hA : R.drive with
     | active bar =>
-      simp only [ProbeRow.pre, hA, ProbeDrive.eval]
+      change Continuous fun w : Rows 3 => R.drive.eval (R.σ * w 0) (w 1) (deriv E.φ (R.σ * w 0) * (v * |w 2|))
+      simp only [hA, ProbeDrive.eval]
       exact bar.continuous.comp (by fun_prop)
     | inactive b c k hk =>
-      simp only [ProbeRow.pre, hA, ProbeDrive.eval]
+      change Continuous fun w : Rows 3 => R.drive.eval (R.σ * w 0) (w 1) (deriv E.φ (R.σ * w 0) * (v * |w 2|))
+      simp only [hA, ProbeDrive.eval]
       fun_prop
   cases post
   · exact hpre
@@ -2505,7 +2523,7 @@ private theorem probe_row_transition (hi : p.InitStable) (hg : p.InitFaithful) (
       (∀ (back : Bool) (g : ℝ → ℝ), Blocks.PLx (fun u : Rows 1 => g (u 0)) →
         let G := R.pairTest E.φ δ back g
         Integrable G (Programs.stdPi 3) ∧
-          ProbeMoment (E.probePair p a l back g) (probePower p δ l) (∫ w, G w ∂Programs.stdPi 3)) ∧
+          ProbeMoment (E.probeLayerPair p a l back g) (probePower p δ l) (∫ w, G w ∂Programs.stdPi 3)) ∧
       (∀ post : Bool, ∃ other : ℝ, 0 ≤ other ∧
         let G := R.squareTest E.φ δ post
         Integrable G (Programs.stdPi 3) ∧
@@ -2717,7 +2735,7 @@ private theorem history_entry (S : Schedule B) {n : ℕ} (z : Draw H d n) (t : �
     history p E.φ E.data (E.routine S) 0 (plain H d) z t u = E.weights p S u.val z := by
   induction t with
   | zero =>
-    obtain rfl := Subsingleton.elim u (0 : Fin 1)
+    obtain rfl := Fin.eq_zero u
     rfl
   | succ t ih =>
     refine Fin.lastCases ?_ (fun v => ?_) u
@@ -2741,11 +2759,12 @@ private theorem f_prescribed (S : Schedule B) {n : ℕ} (z : Draw H d n) (t : �
     induction s with
     | zero => rfl
     | succ s ih =>
-      change Fin.snoc _ _ = Fin.snoc (past s) _
+      change Fin.snoc (α := fun _ => Weights H d n) _ _ = Fin.snoc (α := fun _ => Weights H d n) (past s) _
       rw [ih]
       congr 1
-      funext e
-      rw [hraw s e]
+      rw [show rawUpdate p E.φ E.data (E.routine T) s (past s) =
+        rawUpdate p E.φ E.data (E.routine S) s (past s) from funext (hraw s)]
+      rfl
   change logits E.φ E.data (history p E.φ E.data (E.routine T) 0 (plain H d) z t (Fin.last t)) =
     logits E.φ E.data (past t (Fin.last t))
   rw [hh]
@@ -2880,9 +2899,9 @@ private def readoutResponse (x : ℝ) : ℝ := -E.Q (Fin.last (H+1)) 0 (fun _ =>
 private theorem probe_output_split (hg : p.InitFaithful) (ho : p.outInit = 1) (a : Fin B)
     (η : ℝ) {n : ℕ} (hn : 0 < n) (z : Draw H d n) :
     E.f p (singleProbe a η) 1 z a - E.f p (singleProbe a η) 0 z a =
-      E.probePair p a (Fin.last H) true id η n z +
+      E.probeLayerPair p a (Fin.last H) true id η n z +
         (η * (n : ℝ) ^ (-p.radius (Fin.last (H+1)))) *
-          E.probePair p a (Fin.last H) false E.readoutResponse η n z := by
+          E.probeLayerPair p a (Fin.last H) false E.readoutResponse η n z := by
   let o := Fin.last (H+1)
   let S := singleProbe a η
   let W := initial p z
@@ -2920,7 +2939,7 @@ private theorem probe_output_split (hg : p.InitFaithful) (ho : p.outInit = 1) (a
     simp only [f, logits, Ops.linear_apply, mul_one, x, feature, if_true, W,
       weights, trained, history] <;> rfl
   rw [hf₁, hf₀]
-  simp only [probePair, if_pos rfl, Bool.false_eq_true, if_false, if_true]
+  simp only [probeLayerPair, if_pos rfl, Bool.false_eq_true, if_false, if_true]
   change (∑ i, W' (.output i) * y i) - (∑ i, W (.output i) * x i) =
     (∑ i, D i * (y i - x i)) / n + A * ((∑ i, E.readoutResponse (x i) * y i) / n)
   rw [← Finset.sum_sub_distrib, Finset.sum_div, Finset.sum_div, Finset.mul_sum,
@@ -2998,8 +3017,10 @@ theorem one_step_output_power (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.
       · simp only [hz, if_true, neg_zero, Real.rpow_zero, mul_one]
         exact tendsto_const_nhds
       · have hpos := lt_of_le_of_ne (hb.1 o) (Ne.symm hz)
-        simpa only [if_neg hz, mul_zero] using
-          ((tendsto_rpow_neg_atTop hpos).comp tendsto_natCast_atTop_atTop).const_mul η
+        have h := ((tendsto_rpow_neg_atTop hpos).comp tendsto_natCast_atTop_atTop).const_mul η
+        rw [mul_zero] at h
+        rw [if_neg hz]
+        exact h
     filter_upwards [tends_of_vanishes_sub (hUw η hη), tends_of_vanishes_sub (hVw η hη)]
       with z hu hv
     have hsum := hu.add (hgN.mul hv)
@@ -3465,9 +3486,9 @@ private theorem active_probe_nontrivial (hi : p.InitStable) (hg : p.InitFaithful
       atTop (𝓝 0) := by
     apply tendsto_zero_iff_norm_tendsto_zero.mpr
     simpa only [S, Nat.zero_add, one_smul, χ] using hz
-  simpa only [sub_neg_eq_add] using (((continuous_apply a).tendsto (0 : Rows B)).comp hv :
-    Tendsto (fun n => E.f p S 1 (z n) a - E.f p S 0 (z n) a + E.activeOperator p 0 χ a)
-      atTop (𝓝 0))
+  have hva : Tendsto (fun n => E.f p S 1 (z n) a - E.f p S 0 (z n) a + E.activeOperator p 0 χ a)
+      atTop (𝓝 0) := ((continuous_apply a).tendsto (0 : Rows B)).comp hv
+  simpa only [sub_neg_eq_add] using hva
 
 /-- The readout and transported feature terms are the two possible active terms [thm:nontrivial]. -/
 theorem nontrivial_iff (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) :

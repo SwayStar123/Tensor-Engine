@@ -102,7 +102,7 @@ private lemma history_lookup (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin 
     history p φ ξ R decay ν z t s = trained p φ ξ R decay ν s.val z := by
   induction t with
   | zero =>
-    have he : s = Fin.last 0 := Subsingleton.elim _ _
+    have he : s = Fin.last 0 := Fin.ext (by have := s.isLt; simp only [Fin.val_last]; omega)
     subst s
     rfl
   | succ t ih =>
@@ -141,18 +141,35 @@ private lemma rawUpdate_eq_response (φ : ℝ → ℝ) (ξ : Fin B → Fin d →
       intro h
       have he : 0 = H+1 := congrArg Fin.val h
       omega
-    simp [Edge.layer, AbcdParam.mup, AbcdParam.uniform, hn, jacobian, edgeField,
-      trainedRow, mul_assoc, mul_left_comm, mul_comm]
+    have hd : (AbcdParam.mup (H+1)).d (Edge.input (H := H) i j).layer -
+        (AbcdParam.mup (H+1)).a (Edge.input (H := H) i j).layer = 1 := by
+      simp only [Edge.layer, AbcdParam.mup, AbcdParam.uniform, if_neg hn]
+      norm_num
+    rw [hd, Real.rpow_one]
+    simp only [jacobian, edgeField, trainedRow, Fin.val_zero, ite_true]
+    ring
   | middle k i j =>
     have hn : (k.succ.castSucc : Layer H) ≠ Fin.last (H+1) := by
       intro h
       have he : k.val + 1 = H + 1 := congrArg Fin.val h
       have hk := k.isLt
       omega
-    simp [Edge.layer, AbcdParam.mup, AbcdParam.uniform, hn, jacobian, edgeField,
-      trainedRow, mul_assoc, mul_left_comm, mul_comm]
+    have hd : (AbcdParam.mup (H+1)).d (Edge.middle (d := d) k i j).layer -
+        (AbcdParam.mup (H+1)).a (Edge.middle (d := d) k i j).layer = 1 := by
+      simp only [Edge.layer, AbcdParam.mup, AbcdParam.uniform, if_neg hn]
+      norm_num
+    rw [hd, Real.rpow_one]
+    simp only [jacobian, edgeField, trainedRow, Fin.val_succ, Fin.val_castSucc, ite_true,
+      Bool.false_eq_true, ite_false]
+    ring
   | output j =>
-    simp [Edge.layer, AbcdParam.mup, AbcdParam.uniform, jacobian, edgeField, trainedRow]
+    have hd : (AbcdParam.mup (H+1)).d (Edge.output (H := H) (d := d) j).layer -
+        (AbcdParam.mup (H+1)).a (Edge.output (H := H) (d := d) j).layer = 0 := by
+      simp only [Edge.layer, AbcdParam.mup, AbcdParam.uniform, ite_true]
+      norm_num
+    rw [hd, Real.rpow_zero]
+    simp only [jacobian, edgeField, trainedRow, Fin.val_last, Bool.false_eq_true, ite_false]
+    ring
 
 /-- Convergence of a readout also identifies its ket on the one-width Gaussian laws. -/
 private lemma readout_cvp (A : Readout H d) :
@@ -170,7 +187,8 @@ private lemma rowKet_unique {rows : (n : ℕ) → Draw H d n → Fin n → SiteV
     apply tendsto_iff_forall_lipschitz_integral_tendsto.2
     rintro f _ ⟨L, hL⟩
     have hf : SitePL f := ⟨L, 0, fun x y => by
-      simpa only [pow_zero, mul_one, Real.dist_eq, dist_eq_norm] using hL.dist_le_mul x y⟩
+      simpa only [pow_zero, mul_one, Real.dist_eq, dist_eq_norm, Real.norm_eq_abs] using
+        hL.dist_le_mul x y⟩
     obtain ⟨A, he, hk⟩ := h.2 f hf
     obtain ⟨A', he', hk'⟩ := h'.2 f hf
     have ha : CvP (primitiveLaw H (d+1)) (fun _ z => A'.eval z) A.ket :=
@@ -180,7 +198,7 @@ private lemma rowKet_unique {rows : (n : ℕ) → Draw H d n → Fin n → SiteV
     change Tendsto (fun _ : ℕ => ∫ x, f x ∂m) atTop (𝓝 (∫ x, f x ∂m'))
     rw [heq]
     exact tendsto_const_nhds
-  exact congrArg (fun q : ProbabilityMeasure (SiteValues T B) => (q : Measure _))
+  exact congrArg (fun q : ProbabilityMeasure (SiteValues T B) => q.toMeasure)
     (tendsto_nhds_unique tendsto_const_nhds ht)
 
 /-- Evaluate the uniform outer law at converging parameters on the same Gaussian draws. -/
@@ -305,7 +323,7 @@ private lemma barTest_average {n : ℕ} (hn : 0 < n)
       change l.val - 1 + 1 = l.val
       omega
     simp only [layerSum, barTest, dif_neg h₀, dif_pos h, edgeField, hk, countExponent,
-      if_neg (not_or_intro h₀ hlast), mul_one, Real.rpow_two, ← Finset.sum_div, div_div, pow_two]
+      if_neg (not_or_intro h₀ hlast), Fin.castSucc_mk, mul_one, Real.rpow_two, ← Finset.sum_div, div_div, pow_two]
   · have hv : l.val = H+1 := by
       have hlt := l.isLt
       omega
@@ -364,7 +382,7 @@ private lemma barTest_integral {S : Type*} [MeasurableSpace S] (μ : Measure S)
       refine hsum.mono' ((hf.measurable.comp ((hm j).comp (hx 0 true))).aestronglyMeasurable) ?_
       refine ae_of_all _ fun u => ?_
       rw [Real.norm_eq_abs, abs_of_nonneg (hf₀ _)]
-      exact Finset.single_le_sum (fun i _ => hf₀ _) (Finset.mem_univ j)
+      exact Finset.single_le_sum (f := fun j => term j u) (fun i _ => hf₀ _) (Finset.mem_univ j)
     have hind (j : Fin d) : Integrable F ((μ.map (x 0 true)).map (input j)) := by
       rw [Measure.map_map (hm j) (hx 0 true)]
       exact (integrable_map_measure hf.aestronglyMeasurable ((hm j).comp (hx 0 true)).aemeasurable).2
@@ -444,7 +462,9 @@ theorem mu_bar_energy (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Rou
       funext s
       apply congrArg (R.error s.val)
       funext a
-      simpa only [c, Equiv.symm_apply_apply] using hA γ s.val (.logit a) n hn z
+      have h := hA γ s.val (.logit a) n hn z
+      simp only [c, Equiv.symm_apply_apply]
+      exact h
     rw [hA γ t (.updateEnergy l) n hn z]
     change Outer.vstat (r := 2) (fun w => q (c n z, w)) (P.rows K 0 z) = _
     rw [Outer.vstat_succ]

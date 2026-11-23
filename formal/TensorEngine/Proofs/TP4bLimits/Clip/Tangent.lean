@@ -74,12 +74,12 @@ private def ntSlice (ρ η : ℝ) {n : ℕ} (z : Draw H d n) (U : ℕ → Weight
 
 /-- Repeated snocs retain the physical weights from the indicated step. -/
 private lemma nt_history_entry (p : AbcdParam (H+1)) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
-    (R : Routine H B) (λw : ℝ) (ν : Divisor H d) {n : ℕ} (z : Draw H d n)
+    (R : Routine H B) (lamw : ℝ) (ν : Divisor H d) {n : ℕ} (z : Draw H d n)
     (t : ℕ) (u : Fin (t+1)) :
-    history p φ ξ R λw ν z t u = trained p φ ξ R λw ν u.val z := by
+    history p φ ξ R lamw ν z t u = trained p φ ξ R lamw ν u.val z := by
   induction t with
   | zero =>
-    have hu : u = 0 := Subsingleton.elim _ _
+    have hu : u = 0 := Fin.eq_zero u
     subst u
     rfl
   | succ t ih =>
@@ -168,7 +168,7 @@ private lemma ntHistory_entry (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B →
       ntHistory mode φ ξ ρ R g u.val (by omega) (Fin.last u.val) := by
   induction t with
   | zero =>
-    have hu : u = 0 := Subsingleton.elim _ _
+    have hu : u = 0 := Fin.eq_zero u
     subst u
     rfl
   | succ t ih =>
@@ -213,15 +213,15 @@ private def ntPreSlope {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → �
     (A D : Weights H d n) (a : Fin B) : ℕ → Rows n
   | 0 => fun i => ∑ j, D (.input i j) * ξ a j
   | k+1 => if hk : k < H then fun i => ∑ j,
-      D (.middle ⟨k, hk⟩ i j) * φ (preact φ ξ A k a j) +
-      A (.middle ⟨k, hk⟩ i j) * (deriv φ (preact φ ξ A k a j) * ntPreSlope φ ξ A D a k j)
+      (D (.middle ⟨k, hk⟩ i j) * φ (preact φ ξ A k a j) +
+      A (.middle ⟨k, hk⟩ i j) * (deriv φ (preact φ ξ A k a j) * ntPreSlope φ ξ A D a k j))
     else 0
 
 /-- The physical readout pairs both its weight and its activation with their variations. -/
 private def ntSlope {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
     (A D : Weights H d n) (a : Fin B) : ℝ :=
-  ∑ j, D (.output j) * φ (preact φ ξ A H a j) +
-    A (.output j) * (deriv φ (preact φ ξ A H a j) * ntPreSlope φ ξ A D a H j)
+  ∑ j, (D (.output j) * φ (preact φ ξ A H a j) +
+    A (.output j) * (deriv φ (preact φ ξ A H a j) * ntPreSlope φ ξ A D a H j))
 
 /-- Differentiate the executed network along a line through all of its physical weights. -/
 private lemma ntSlope_deriv {n : ℕ} (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)
@@ -320,6 +320,7 @@ private lemma ntSlope_eq_pairing {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fi
       omega
     have hk : k.succ.castSucc.val ≤ H := k.isLt
     simp only [layerSum, dif_neg h0, dif_pos hk, mid]
+    rfl
   have hlast : layerSum entry (Fin.last (H+1)) = ∑ j, entry (.output j) := by
     have h0 : (Fin.last (H+1)).val ≠ 0 := by
       change H+1 ≠ 0
@@ -339,6 +340,7 @@ private lemma ntSlope_eq_pairing {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fi
       rw [hprefix H le_rfl, hfirst, Fin.sum_univ_castSucc (fun l : Layer H => layerSum entry l),
         Fin.sum_univ_succ (fun l : Fin (H+1) => layerSum entry l.castSucc)]
       simp only [hlast, hmiddle]
+      rfl
 
 /-- A common event controlling every intermediate Jacobian controls the finite logit increment. -/
 private lemma nt_increment_limit (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)
@@ -398,8 +400,9 @@ private lemma nt_pair_scale {n : ℕ} (hn : 0 < n) (l : Layer H) (η : ℝ) (c :
     by_cases hl : l = Fin.last (H+1)
     · subst l
       norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent]
-    · by_cases h₀ : l.val = 0 <;>
-        norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, hl, h₀]
+    · by_cases h₀ : l = 0
+      · norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, hl, h₀]
+      · norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, hl, h₀]
   have hpow : (n : ℝ) ^ (-(p.a l + p.c l)) =
       (n : ℝ) ^ (p.d l - p.a l) / (n : ℝ) ^ (2 * countExponent l) := by
     rw [← Real.rpow_sub (Nat.cast_pos.mpr hn)]
@@ -457,15 +460,15 @@ private lemma nt_perturbed_readouts (φ : ℝ → ℝ) (ξ : Fin B → Fin d →
       let V := fun n => ntProbe φ ξ R s.val (χn n) (fun u => W n u.val u.val)
       (∀ l, Tendsto (fun n => ntNorm (V n) l (countExponent l)) atTop
         (𝓝 (Real.sqrt (∫ v, response R.Q l s.val χ v ^ 2 ∂tangent H T φ ξ ρ l)))) ∧
-      (∀ l, Tendsto (fun n => ntNorm (fun e => (n : ℝ) ^ p.a e.layer * W n s.val s.val e)
+      (∀ l, Tendsto (fun n : ℕ => ntNorm (fun e => (n : ℝ) ^ p.a e.layer * W n s.val s.val e)
         l (countExponent l - p.b l)) atTop
         (𝓝 (|ρ| ^ s.val * (if l.val = 0 then Real.sqrt d else 1)))) ∧
       ∀ (i : Site T B), s.val < i.1.val → ∀ (c : ℕ → Layer H → ℝ) (c₀ : Layer H → ℝ),
         Tendsto c atTop (𝓝 c₀) →
-        let D := fun n (e : Edge H d n) =>
+        let D := fun (n : ℕ) (e : Edge H d n) =>
           -(R.η * (n : ℝ) ^ (-(p.a e.layer + p.c e.layer)) * c n e.layer * V n e)
         ∀ θ : ℕ → ℝ, (∀ n, θ n ∈ Set.Ioo 0 1) → ∀ l,
-        Tendsto (fun n => layerSum (fun e => (n : ℝ) ^ (p.d e.layer - p.a e.layer) *
+        Tendsto (fun n : ℕ => layerSum (fun e => (n : ℝ) ^ (p.d e.layer - p.a e.layer) *
           jacobian φ ξ (fun b => W n i.1.val s.val b + θ n * D n b) i.2 e * V n e) l /
             (n : ℝ) ^ (2 * countExponent l)) atTop
           (𝓝 (operator (tangent H T φ ξ ρ) R.Q s.val χ i l)) := by
@@ -514,7 +517,13 @@ theorem clipped_nt_transport (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → 
   have hF (t : ℕ) (ht : t ≤ T) (u : Fin (t+1)) :
       ntHistory mode φ ξ ρ R (g ω) t ht u = F u.val := by
     have hu : u.val ≤ T := Nat.le_trans (Nat.lt_succ_iff.mp u.isLt) ht
-    simpa only [F, min_eq_left hu] using ntHistory_entry mode φ ξ ρ R (g ω) t ht u
+    have key : ∀ m (hm : m = u.val) (h1 : m ≤ T),
+        ntHistory mode φ ξ ρ R (g ω) u.val hu (Fin.last u.val) =
+          ntHistory mode φ ξ ρ R (g ω) m h1 (Fin.last m) := by
+      intro m hm h1
+      subst hm
+      rfl
+    exact (ntHistory_entry mode φ ξ ρ R (g ω) t ht u).trans (key _ (min_eq_left hu) _)
   let χ (s : ℕ) (u : Fin (s+1)) := R.error u.val (F u.val)
   let ν (s : ℕ) (l : Layer H) := ntDivisor mode φ ξ ρ R s (χ s) l T
   let term (i : Site T B) (s : ℕ) := ρ ^ (i.1.val-1-s) *
@@ -523,11 +532,13 @@ theorem clipped_nt_transport (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → 
       F i.1.val i.2 = g ω i - R.η * ∑ u : Fin i.1.val, term i u.val := by
     obtain ⟨⟨t, ht⟩, a⟩ := i
     have hle : t ≤ T := Nat.lt_succ_iff.mp ht
+    change F t a = g ω (⟨t, ht⟩, a) - R.η * ∑ u : Fin t, term (⟨t, ht⟩, a) u.val
+    rw [show F t = ntHistory mode φ ξ ρ R (g ω) t hle (Fin.last t) from
+      (hF t hle (Fin.last t)).symm]
     cases t with
-    | zero => simp [F, ntHistory]
+    | zero => simp [ntHistory]
     | succ t =>
-      change ntHistory mode φ ξ ρ R (g ω) (min (t+1) T) _ _ a = _
-      simp only [min_eq_left hle, ntHistory, Fin.snoc_last, term, ν, χ, hF,
+      simp only [ntHistory, Fin.snoc_last, term, ν, χ, hF,
         Fin.val_mk, Nat.add_sub_cancel]
   let Increment (s : ℕ) := ∀ i : Site T B, s < i.1.val →
     Tendsto (fun n => Y n i (s+1) - Y n i s) atTop (𝓝 (-R.η * term i s))
@@ -540,8 +551,12 @@ theorem clipped_nt_transport (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → 
         Tendsto (fun n => Y n i m) atTop (𝓝 (g ω i - R.η * ∑ u : Fin m, term i u.val)) := by
       induction m with
       | zero =>
-        have h := tendsto_pi_nhds.mp hbase i
-        simpa [Y, slice, ntSlice, z] using h
+        simp only [Finset.univ_eq_empty, Finset.sum_empty, mul_zero, sub_zero]
+        refine (tendsto_pi_nhds.mp hbase i).congr fun n => ?_
+        change logits φ ξ _ i.2 = logits φ ξ (ntSlice ρ R.η (Z n ω) (U n) (γ n) i.1.val 0) i.2
+        congr 1
+        funext e
+        simp [ntSlice]
       | succ m ih =>
         have hlt : m < t := hm
         have h := (hinc m hlt i hlt).add (ih hlt.le)
@@ -590,6 +605,7 @@ theorem clipped_nt_transport (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → 
           optimizerInput (mode.param p) φ ξ R u.val
             (history (mode.param p) φ ξ R (1-ρ) (mode.finite p) (z n) s u) e
         simp only [hp, hdiag n hn u.val, optimizerInput]
+        rfl
       let r (l : Layer H) := Real.sqrt (∫ v, response R.Q l s (χ s) v ^ 2 ∂tangent H T φ ξ ρ l)
       let w (n : ℕ) (e : Edge H d n) := (n : ℝ) ^ p.a e.layer * W n s e
       have hu (l : Layer H) : Tendsto (fun n => ntNorm (U n s) l (countExponent l))
@@ -639,6 +655,7 @@ theorem clipped_nt_transport (mode : Rule H) (φ : ℝ → ℝ) (ξ : Fin B → 
           -(R.η * (n : ℝ) ^ (-(p.a e.layer + p.c e.layer)) * c n e.layer * V n e)) i.2 -
           Y n i s = logits φ ξ (ntSlice ρ R.η (z n) (U n) (γ n) i.1.val (s+1)) i.2 - Y n i s
       simp only [hV n hn, ntSlice_succ, sub_eq_add_neg]
+      rfl
   refine tendsto_pi_nhds.2 fun u => ?_
   rw [hF T le_rfl u]
   exact hlog u.val (Nat.lt_succ_iff.mp u.isLt)

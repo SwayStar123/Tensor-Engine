@@ -631,14 +631,13 @@ private theorem pass_marginals {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin 
     induction j with
     | zero =>
       intro _
-      rw [hmap]
-      simp only [hJ 0 (Nat.zero_le H), if_pos rfl, Nat.sub_zero,
-        hpre H le_rfl, backLaw, gate]
+      rw [hmap, hJ 0 (Nat.zero_le H), if_pos rfl, Nat.sub_zero, hpre H le_rfl]
+      rfl
     | succ j ih =>
       intro hj
-      rw [hmap]
-      simp only [hJ (j+1) hj, if_neg (Nat.succ_ne_zero j),
-        Nat.add_sub_cancel, ih (by omega : j ≤ H), hpre _ (Nat.sub_le _ _), backLaw, gate]
+      rw [hmap, hJ (j+1) hj, if_neg (Nat.succ_ne_zero j), Nat.add_sub_cancel, ih (by omega : j ≤ H),
+        hpre _ (Nat.sub_le _ _)]
+      rfl
   let Φ := fun z => packPass (g r z) (x k z)
   obtain ⟨hΦ,hR⟩ := hrows r hr k hk
   refine ⟨q, Φ, hΦ, hR, ?_, ?_⟩
@@ -653,11 +652,13 @@ private def appendPair (k : ℕ) : Rows k × Rows k →+ Rows (k+k) :=
   { toFun := fun z => Fin.append z.1 z.2
     map_zero' := by
       funext i
-      refine Fin.addCases (fun j => ?_) (fun j => ?_) i <;> simp
+      refine Fin.addCases (fun j => ?_) (fun j => ?_) i <;>
+        simp only [Fin.append_left, Fin.append_right, Prod.fst_zero, Prod.snd_zero, Pi.zero_apply]
     map_add' := by
       intro x y
       funext i
-      refine Fin.addCases (fun j => ?_) (fun j => ?_) i <;> simp }
+      refine Fin.addCases (fun j => ?_) (fun j => ?_) i <;>
+        simp only [Fin.append_left, Fin.append_right, Prod.fst_add, Prod.snd_add, Pi.add_apply] }
 
 /-- Peeling the two indices of the full square average gives two independent ket rows. -/
 private theorem pair_average {k q : ℕ} {X : (n : ℕ) → Draw H d n → Fin n → Rows k}
@@ -684,7 +685,7 @@ private theorem pair_average {k q : ℕ} {X : (n : ℕ) → Draw H d n → Fin n
       (Programs.Outer.vlim Φ 2 (fun w => K (0,w))) := by
     intro ε hε
     exact (Programs.Outer.unif_vstat hΦ hX 2 (hp'.comp_hom pack hnorm) 0 ε hε).mono
-      (fun n z hz => ⟨(0 : ℝ), (norm_zero _).le, hz⟩)
+      (fun n z hz => ⟨(0 : ℝ), norm_zero.le, hz⟩)
   apply hc.congr
   intro n z
   simp only [Programs.Outer.vstat_succ, Programs.Outer.vstat_zero]
@@ -853,7 +854,9 @@ theorem jacobian_ket {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
         have hn2 : (n : ℝ) ^ (2 : ℝ) = (n : ℝ)^2 := by
           simpa only [Nat.cast_ofNat] using Real.rpow_natCast (n : ℝ) 2
         rw [hA n hn, layerSum, dif_neg hi, dif_pos hm, hcount, hn2]
-        simp only [htest', he, X]
+        simp only [htest', X]
+        congr 1
+        exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => congrArg F (he z i j)
       let m := backLaw H T φ ξ ρ r
       let ν := pushActivation φ (preLaw T φ ξ ρ k.val)
       have hmul : Measurable mulRow := measurable_pi_iff.2 fun a =>
@@ -861,8 +864,9 @@ theorem jacobian_ket {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
       have hprod := hg.prod hx
       rw [hket, integral_pair_test hΦ htest, tangent, if_neg hi, if_neg ho]
       change _ = ∫ v, F v ∂(m.prod ν).map mulRow
-      rw [integral_map hmul.aemeasurable hFm.aestronglyMeasurable, ← hprod.map_eq,
-        integral_map hprod.measurable.aemeasurable (hFm.comp hmul).aestronglyMeasurable]
+      rw [integral_map hmul.aemeasurable hFm.aestronglyMeasurable, ← hprod.map_eq]
+      change _ = ∫ x, (F ∘ mulRow) x ∂_
+      rw [integral_map hprod.measurable.aemeasurable (hFm.comp hmul).aestronglyMeasurable]
       exact integral_congr_ae (ae_of_all _ fun z => htest' _ _)
 
 /-- The readout and squared norm use PL tests of the same Jacobian history [eqn:KQ, TP4b:2513–2520]. -/
@@ -1390,7 +1394,7 @@ private theorem response_lipschitz (R : Routine H B) (l : Layer H) (s : ℕ) {L 
         (1 + ‖fun b : Fin B => v (0,b)‖) ^ (p+2) := by
   let w : Rows B := fun b => v (0,b)
   let G (u : Fin (s+1) → Rows B) : Rows (s+1) := fun t => ∑ b, u t b * w b
-  have htime (t : ℕ) : timeIndex 0 t = 0 := Subsingleton.elim _ _
+  have htime (t : ℕ) : timeIndex 0 t = 0 := Fin.ext (Nat.min_zero t)
   have hr (u : Fin (s+1) → Rows B) : response R.Q l s u v = R.Q l s (G u) := by
     simp only [response, htime, G, w]
   have hG (u : Fin (s+1) → Rows B) : ‖G u‖ ≤ (B : ℝ) * ‖u‖ * ‖w‖ := by
@@ -1423,8 +1427,7 @@ private theorem response_lipschitz (R : Routine H B) (l : Layer H) (s : ℕ) {L 
         ((B : ℝ) * ‖x-y‖ * (1 + ‖w‖))) := by
       rw [hsub]
       gcongr
-      · exact hscale
-      · exact (hG _).trans (by gcongr <;> linarith)
+      exact (hG _).trans (by gcongr; linarith)
     _ = _ := by
       simp only [mul_pow, pow_succ, w]
       ring
@@ -1433,7 +1436,7 @@ private theorem response_lipschitz (R : Routine H B) (l : Layer H) (s : ℕ) {L 
 private theorem layerSum_error {n : ℕ} (l : Layer H) (u v w : Weights H d n) (c : ℝ)
     (h : ∀ e, |u e - v e| ≤ c * w e) :
     |layerSum u l - layerSum v l| ≤ c * layerSum w l := by
-  have sum_le {ι : Type*} [Fintype ι] (f g b : ι → ℝ) (hb : ∀ i, |f i - g i| ≤ b i) :
+  have sum_le {ι : Type} [Fintype ι] (f g b : ι → ℝ) (hb : ∀ i, |f i - g i| ≤ b i) :
       |(∑ i, f i) - ∑ i, g i| ≤ ∑ i, b i := by
     rw [← Finset.sum_sub_distrib]
     exact (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun i _ => hb i)
@@ -1454,7 +1457,7 @@ private theorem contraction_lipschitz_ae (φ : ℝ → ℝ) (ξ : Fin B → Fin 
     ∀ᵐ ω ∂μ, ∀ m : ℕ, ∃ C : ℝ, 0 ≤ C ∧ ∀ᶠ n in atTop,
       ∀ x y : Fin (s+1) → Rows B, ‖x‖ ≤ m → ‖y‖ ≤ m →
         dist (contraction φ ξ R 1 s x ((0 : Fin 1),a) l (Z n ω))
-          (contraction φ ξ R 1 s y (0,a) l (Z n ω)) ≤ C * dist x y := by
+          (contraction φ ξ R 1 s y ((0 : Fin 1),a) l (Z n ω)) ≤ C * dist x y := by
   obtain ⟨L,p,hq⟩ := hs.optimizer l s
   let proj : SiteValues 0 B →+ Rows B :=
     { toFun := fun v b => v (0,b)
@@ -1565,7 +1568,7 @@ private theorem differentiable_layerLogit {n : ℕ} (φ : ℝ → ℝ) (hφ : Di
     | zero =>
       intro i
       simp only [preact, Ops.linear_apply, mul_one]
-      exact Differentiable.fun_sum fun j _ => (hW (.input i j)).mul differentiable_const
+      exact Differentiable.fun_sum fun j _ => (hW (.input i j)).mul (differentiable_const _)
     | succ k ih =>
       intro i
       by_cases hk : k < H
@@ -1573,7 +1576,7 @@ private theorem differentiable_layerLogit {n : ℕ} (φ : ℝ → ℝ) (hφ : Di
         exact Differentiable.fun_sum fun j _ =>
           (hW (.middle ⟨k,hk⟩ i j)).mul (hφ.comp (ih j))
       · simpa only [preact, dif_neg hk, Pi.zero_apply] using
-          (differentiable_const : Differentiable ℝ (fun _ : ℝ => (0 : ℝ)))
+          (differentiable_const 0 : Differentiable ℝ (fun _ : ℝ => (0 : ℝ)))
   change Differentiable ℝ (fun t => logits φ ξ (W t) a)
   simp only [logits, Ops.linear_apply, mul_one]
   exact Differentiable.fun_sum fun i _ => (hW (.output i)).mul (hφ.comp (hpre H i))
@@ -1627,10 +1630,7 @@ private theorem frozen_step_remainder (φ : ℝ → ℝ) (ξ : Fin B → Fin d �
         (hd n).continuous.continuousOn (hd n).differentiableOn
       have h₀ : g n 0 = f n l.val := by simp only [g, layerLogit, f, P, zero_mul, add_zero]
       have h₁ : g n 1 = f n (l.val+1) := by
-        apply congrArg (fun w : Weights H d n => logits φ ξ w a)
-        funext e
-        change P n l.val e + 1 * (P n (l.val+1) e - P n l.val e) = _
-        ring
+        simp only [g, f, P, layerLogit, one_mul, add_sub_cancel]
       exact ⟨t,ht, by simpa only [h₀, h₁, sub_zero, div_one] using he⟩
     choose τ hτ hder using he
     apply (hω l hb τ hτ).congr
@@ -1641,7 +1641,8 @@ private theorem frozen_step_remainder (φ : ℝ → ℝ) (ξ : Fin B → Fin d �
   have htel (n k : ℕ) : (∑ l : Fin k, (f n (l.val+1) - f n l.val)) = f n k - f n 0 := by
     rw [Fin.sum_univ_eq_sum_range (fun j => f n (j+1) - f n j), Finset.sum_range_sub]
   have h₀ (n : ℕ) : f n 0 = output φ ξ R s (Z n ω) a := by
-    simp only [f, P, updatePrefix, Nat.not_lt_zero, if_false, W, output]
+    have he : P n 0 = W n s := funext fun e => if_neg (Nat.not_lt_zero _)
+    simp only [f, he, W, output]
   have h₁ (n : ℕ) : f n ((H+1)+1) = output φ ξ R (s+1) (Z n ω) a := by
     have he : P n ((H+1)+1) = W n (s+1) := by
       funext e
