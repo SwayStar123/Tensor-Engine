@@ -86,14 +86,12 @@ def test_every_stepped_class_gets_a_step_an_eps_and_a_decay_check(stack, measure
 def test_class_steps_fire_on_post_norm_blocks_and_not_on_pre_norm_ones(stack, measured):
     """The null: on the pre-norm stack no class's own step outgrows the whole step's change. On the post-norm stack the
     gain of the norm after each block's last add steps at L^0 and moves the output like L (measured +1.1; P420 B1's
-    post-add norm gains)."""
+    post-add norm gains); the first branch's gradient falls below its derived one, so its eps, sized at the derived
+    one, fires (B1's fc1 eps)."""
     post, *_ = stack
-    found = _fired(measured, "step")
-    if post:
-        assert found == {"blocks.0.n2.weight"}
-    else:
-        assert found == set()
-    assert _fired(measured, "eps") == _fired(measured, "decay") == set()
+    found = {q: _fired(measured, q) for q in ("step", "eps", "decay")}
+    assert found == ({"step": {"blocks.0.n2.weight"}, "eps": {"blocks.0.f1.0.weight", "blocks.0.f1.2.weight"},
+                      "decay": set()} if post else {"step": set(), "eps": set(), "decay": set()})
 
 
 @pytest.mark.parametrize("coefficient, quantity", [("lr", "step"), ("eps", "eps"), ("weight_decay", "decay")])
