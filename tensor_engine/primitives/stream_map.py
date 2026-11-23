@@ -104,6 +104,9 @@ class StreamMap(Primitive):
     def held_coordinates(self, op, held):
         return held
 
+    def entry_tail(self, op, tails):
+        return tails[1]
+
     def dependence(self, op):
         return Dependence()
 
