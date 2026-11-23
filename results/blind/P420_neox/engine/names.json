@@ -1,0 +1,22 @@
+{
+ "embed_in.weight": "embed_in.weight",
+ "layers.0.input_layernorm.weight": "layers.0.input_layernorm.weight",
+ "layers.0.input_layernorm.bias": "layers.0.input_layernorm.bias",
+ "layers.0.post_attention_layernorm.weight": "layers.0.post_attention_layernorm.weight",
+ "layers.0.post_attention_layernorm.bias": "layers.0.post_attention_layernorm.bias",
+ "layers.0.attention.query.weight": "layers.0.attention.query.weight",
+ "layers.0.attention.query.bias": "layers.0.attention.query.bias",
+ "layers.0.attention.key.weight": "layers.0.attention.key.weight",
+ "layers.0.attention.key.bias": "layers.0.attention.key.bias",
+ "layers.0.attention.value.weight": "layers.0.attention.value.weight",
+ "layers.0.attention.value.bias": "layers.0.attention.value.bias",
+ "layers.0.attention.dense.weight": "layers.0.attention.dense.weight",
+ "layers.0.attention.dense.bias": "layers.0.attention.dense.bias",
+ "layers.0.mlp.dense_h_to_4h.weight": "layers.0.mlp.dense_h_to_4h.weight",
+ "layers.0.mlp.dense_h_to_4h.bias": "layers.0.mlp.dense_h_to_4h.bias",
+ "layers.0.mlp.dense_4h_to_h.weight": "layers.0.mlp.dense_4h_to_h.weight",
+ "layers.0.mlp.dense_4h_to_h.bias": "layers.0.mlp.dense_4h_to_h.bias",
+ "final_layer_norm.weight": "final_layer_norm.weight",
+ "final_layer_norm.bias": "final_layer_norm.bias",
+ "embed_out.weight": "embed_out.weight"
+}

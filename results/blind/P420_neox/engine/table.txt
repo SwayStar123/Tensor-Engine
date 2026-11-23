@@ -1,0 +1,22 @@
+param                                     shape       multiplier  init std       lr         eps            wd       1-beta1  1-beta2
+----------------------------------------  ----------  ----------  -------------  ---------  -------------  -------  -------  -------
+embed_in.weight                           n32 x f64   1           1              1          n^-1           1        1        1
+layers.0.input_layernorm.weight           n32         1           1              1          L^-1 n^-1      1        1        1
+layers.0.input_layernorm.bias             n32         1           0              1          L^-1 n^-1      1        1        1
+layers.0.attention.query.weight           n32 x n32   1           n^(-3/4)       n^(-5/4)   L^-1 n^(-5/4)  n^(5/4)  1        1
+layers.0.attention.query.bias             n32         1           0              n^(-1/4)   L^-1 n^(-5/4)  n^(1/4)  1        1
+layers.0.attention.key.weight             n32 x n32   1           n^(-3/4)       n^(-5/4)   L^-1 n^(-5/4)  n^(5/4)  1        1
+layers.0.attention.key.bias               n32         1           0              n^(-1/4)   L^-1 n^(-5/4)  n^(1/4)  1        1
+layers.0.attention.value.weight           n32 x n32   1           n^(-1/2)       n^-1       L^-1 n^-1      n        1        1
+layers.0.attention.value.bias             n32         1           0              1          L^-1 n^-1      1        1        1
+layers.0.attention.dense.weight           n32 x n32   1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1           L n      1        1
+layers.0.attention.dense.bias             n32         1           0              L^-1       n^-1           L        1        1
+layers.0.post_attention_layernorm.weight  n32         1           1              1          L^-1 n^-1      1        1        1
+layers.0.post_attention_layernorm.bias    n32         1           0              1          L^-1 n^-1      1        1        1
+layers.0.mlp.dense_h_to_4h.weight         n128 x n32  1           n^(-1/2)       n^-1       L^-1 n^-1      n        1        1
+layers.0.mlp.dense_h_to_4h.bias           n128        1           0              1          L^-1 n^-1      1        1        1
+layers.0.mlp.dense_4h_to_h.weight         n32 x n128  1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1           L n      1        1
+layers.0.mlp.dense_4h_to_h.bias           n32         1           0              L^-1       n^-1           L        1        1
+final_layer_norm.weight                   n32         1           1              1          n^-1           1        1        1
+final_layer_norm.bias                     n32         1           0              1          n^-1           1        1        1
+embed_out.weight                          f64 x n32   1           n^-1           n^-1       1              n        1        1

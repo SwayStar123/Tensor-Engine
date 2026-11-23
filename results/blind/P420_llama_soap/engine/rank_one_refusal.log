@@ -1,0 +1,38 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/calculus.py", line 3158, in _for
+    return self._unresolved(param, geometry).resolved(geometry)
+           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/calculus.py", line 3169, in _unresolved
+    check_rank_one(transform, geometry, self.first_step)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/calculus.py", line 1956, in check_rank_one
+    raise ValueError(f"rank 'one' ({RANK_ONE_GRADIENT.name}): the declared counts read a gradient of rank {base} "
+                     f"at the base{where}; give rank='auto' (read off the graph) or the rank")
+ValueError: rank 'one' (rank_one_gradient): the declared counts read a gradient of rank 32 at the base and, in the limit, its uses per step (batch x positions, summed over its uses) (base 64, exponents 1); give rank='auto' (read off the graph) or the rank
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/P420_pipeline/freeze.py", line 23, in <module>
+    frozen = module.freeze()
+  File "/home/user/Tensor-Engine/results/blind/P420_llama_soap/engine_case.py", line 17, in freeze
+    derivation = derive_for(traced.graph, OPT)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 2975, in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3275, in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+                                        ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3796, in _for
+    structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3796, in <genexpr>
+    structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
+                              ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/calculus.py", line 3207, in structure_for
+    return self._for(param, geometry).structure
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/calculus.py", line 3160, in _for
+    reraise_prefixed(error, f"parameter {param.name}: ")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/errors.py", line 52, in reraise_prefixed
+    raise type(error)(f"{prefix}{error}") from error
+ValueError: parameter tok_emb.weight: rank 'one' (rank_one_gradient): the declared counts read a gradient of rank 32 at the base and, in the limit, its uses per step (batch x positions, summed over its uses) (base 64, exponents 1); give rank='auto' (read off the graph) or the rank

@@ -1,0 +1,13 @@
+{
+ "embed.weight": "embed.weight",
+ "blocks.0.input_layernorm.weight": "blocks.0.input_layernorm.weight",
+ "blocks.0.attn.q_proj.weight": "blocks.0.attn.q_proj.weight",
+ "blocks.0.attn.k_proj.weight": "blocks.0.attn.k_proj.weight",
+ "blocks.0.attn.v_proj.weight": "blocks.0.attn.v_proj.weight",
+ "blocks.0.attn.o_proj.weight": "blocks.0.attn.o_proj.weight",
+ "blocks.0.pre_feedforward_layernorm.weight": "blocks.0.pre_feedforward_layernorm.weight",
+ "blocks.0.mlp.gate_proj.weight": "blocks.0.mlp.gate_proj.weight",
+ "blocks.0.mlp.up_proj.weight": "blocks.0.mlp.up_proj.weight",
+ "blocks.0.mlp.down_proj.weight": "blocks.0.mlp.down_proj.weight",
+ "norm.weight": "norm.weight"
+}

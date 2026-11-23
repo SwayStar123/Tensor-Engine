@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/P420_pipeline/freeze.py", line 47, in <module>
+    value = value() if callable(value) else value
+            ~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/desiderata.py", line 106, in undetermined
+    return self.uniqueness().undetermined()
+           ~~~~~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/desiderata.py", line 100, in uniqueness
+    self.uniqueness_report = uniqueness.report(self)
+                             ~~~~~~~~~~~~~~~~~^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/uniqueness.py", line 582, in report
+    calls = sc.capture(lambda: solve.derive(derivation.graph, derivation.assumptions, *derivation.derived_with))
+  File "/home/user/Tensor-Engine/tensor_engine/claims/solver_certificates.py", line 73, in capture
+    raise ValueError(f"cannot capture final desiderata: variables absent from solver call: {names}")
+ValueError: cannot capture final desiderata: variables absent from solver call: Dlocal[layers.0.attention.key.bias], Dlocal[layers.0.attention.key.weight], Dlocal[layers.0.attention.query.bias], Dlocal[layers.0.attention.query.weight], Dlocal[view], Dlocal[view_1], Dshared[layers.0.attention.key.bias], Dshared[layers.0.attention.key.weight], Dshared[layers.0.attention.query.bias], Dshared[layers.0.attention.query.weight], Dshared[view], Dshared[view_1], F[layers.0.attention.key.bias], F[layers.0.attention.key.weight], F[layers.0.attention.query.bias], F[layers.0.attention.query.weight], F[view], F[view_1], mu[layers.0.attention.key.bias], mu[layers.0.attention.key.weight], mu[layers.0.attention.query.bias], mu[layers.0.attention.query.weight], sigma[layers.0.attention.key.weight], sigma[layers.0.attention.query.weight]

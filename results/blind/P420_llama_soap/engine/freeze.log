@@ -1,0 +1,44 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/calculus.py", line 3158, in _for
+    return self._unresolved(param, geometry).resolved(geometry)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/calculus.py", line 2705, in resolved
+    return dataclasses.replace(self, rank=rank)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/dataclasses.py", line 1645, in replace
+    return _replace(obj, **changes)
+  File "/usr/local/lib/python3.13/dataclasses.py", line 1679, in _replace
+    return self.__class__(**changes)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "<string>", line 11, in __init__
+  File "/home/user/Tensor-Engine/tensor_engine/calculus.py", line 2659, in __post_init__
+    raise DerivationError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank "
+                          "'one'")
+tensor_engine.errors.DerivationError: Rotated rank ExactRank(r=1, read=True): two-sided SOAP reads a spread or decay only at rank 'one'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/results/blind/P420_pipeline/freeze.py", line 23, in <module>
+    frozen = module.freeze()
+  File "/home/user/Tensor-Engine/results/blind/P420_llama_soap/engine_case.py", line 17, in freeze
+    derivation = derive_for(traced.graph, OPT)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 2975, in derive_for
+    d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3275, in derive_uncertified
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+                                        ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3796, in _for
+    structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
+  File "/home/user/Tensor-Engine/tensor_engine/solve.py", line 3796, in <genexpr>
+    structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
+                              ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/calculus.py", line 3207, in structure_for
+    return self._for(param, geometry).structure
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/calculus.py", line 3160, in _for
+    reraise_prefixed(error, f"parameter {param.name}: ")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/errors.py", line 52, in reraise_prefixed
+    raise type(error)(f"{prefix}{error}") from error
+tensor_engine.errors.DerivationError: parameter tok_emb.weight: Rotated rank ExactRank(r=1, read=True): two-sided SOAP reads a spread or decay only at rank 'one'

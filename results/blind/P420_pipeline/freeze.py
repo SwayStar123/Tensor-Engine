@@ -44,7 +44,11 @@ except Exception as error:
     (out / "lint.txt").write_text(f"lint failed: {error!r}\n")
 for key in ("factors", "issues", "undetermined"):
     value = getattr(derivation, key, None)
-    value = value() if callable(value) else value
+    try:
+        value = value() if callable(value) else value
+    except Exception as error:  # an engine crash in a report is recorded, the table stays the frozen answer
+        (out / f"{key}.error.txt").write_text(f"{error!r}\n")
+        continue
     if value:
         (out / f"{key}.txt").write_text(f"{value}\n")
 print("FROZEN", case.name)

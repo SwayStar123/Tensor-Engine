@@ -1,0 +1,14 @@
+{
+ "tok_emb.weight": "tok_emb.weight",
+ "blocks.0.attn_norm.weight": "blocks.0.attn_norm.weight",
+ "blocks.0.attn.q.weight": "blocks.0.attn.q.weight",
+ "blocks.0.attn.k.weight": "blocks.0.attn.k.weight",
+ "blocks.0.attn.v.weight": "blocks.0.attn.v.weight",
+ "blocks.0.attn.o.weight": "blocks.0.attn.o.weight",
+ "blocks.0.mlp_norm.weight": "blocks.0.mlp_norm.weight",
+ "blocks.0.mlp.gate.weight": "blocks.0.mlp.gate.weight",
+ "blocks.0.mlp.up.weight": "blocks.0.mlp.up.weight",
+ "blocks.0.mlp.down.weight": "blocks.0.mlp.down.weight",
+ "final_norm.weight": "final_norm.weight",
+ "lm_head.weight": "lm_head.weight"
+}
