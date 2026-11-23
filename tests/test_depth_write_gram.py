@@ -389,14 +389,13 @@ def test_a_zero_init_last_map_writes_the_damped_sign_step(depth):
 # rescaled to c / sqrt(n), c = a / L; W_b's groups at lr c STEP / n and eps eps_hat / n, W_a's at lr train_first / n),
 # a linear loss of slope chi_t, the read normalized to RMS 1, against `horizon_rho` from the run's own constants.
 WEAK, STEP, HORIZON, HORIZON_DEPTH = 1e-3, 0.5, 6, 4
-RETURN = 0.1            # back at init: rho_t - rho_0 within this fraction of the mean first-step rise (a chosen
-                        # margin, power-checked: it rejects the shared schedule at t = 2, the all-horizon run at 2, 3)
 HORIZON_WIDTHS, CONTROL_WIDTH, DAMPINGS = (512, 2048), 1024, (0.5, 1e-8)
 
 
-def horizon(width, seed, chis, a=WEAK, eps_hat=0.5, etas=None, train_first=0.0, boost=None):
+def horizon(width, seed, chis, a=WEAK, eps_hat=0.5, etas=None, train_first=0.0, boost=None, random_signs=False):
     """(executed rho_t, reference rho_t) for t = 0..len(chis); ``etas``: per-step lr multipliers; ``boost``: (step,
-    factor) on the last block's W_b lr at that step (an unequal schedule, which the reference does not model)."""
+    factor) on the last block's W_b lr at that step (an unequal schedule, which the reference does not model);
+    ``random_signs``: each gradient entry's sign redrawn (the null; the reference does not model it)."""
     depth, etas = HORIZON_DEPTH, [1.0] * len(chis) if etas is None else etas
     model, opt, x = build(Coherence.ALIGNED, width, depth, seed)
     c = a / depth
@@ -423,6 +422,11 @@ def horizon(width, seed, chis, a=WEAK, eps_hat=0.5, etas=None, train_first=0.0, 
         opt.zero_grad()
         (y,), _ = model(None, inputs={"x": x})
         (chi * y).sum().backward()
+        if random_signs:
+            draw = torch.Generator().manual_seed(stream_seed(seed, "signs", t))
+            for q in model.parameters():
+                if q.grad is not None:
+                    q.grad.mul_(2 * torch.randint(0, 2, q.shape, generator=draw, dtype=q.dtype) - 1)
         opt.step()
         got.append(gram(*writes(model, x))[0])
         drift = horizon_drift(r, np.array(chis[:t + 1], float), [STEP * e for e in etas[:t + 1]], BETAS, s1, s,
@@ -433,10 +437,11 @@ def horizon(width, seed, chis, a=WEAK, eps_hat=0.5, etas=None, train_first=0.0, 
 
 @functools.cache
 def horizon_runs(width, eps_hat=0.5, chis=(1.0,) * HORIZON, etas=None, train_first=0.0, a=WEAK, boost=None,
-                 seeds=SEEDS):
-    """seed -> (executed, reference) at the horizon depth."""
-    return [horizon(width, seed, list(chis), a, eps_hat, list(etas) if etas else None, train_first, boost)
-            for seed in range(seeds)]
+                 seeds=SEEDS, random_signs=False):
+    """seed -> (executed, reference) at the horizon depth; the random-sign null on its own seeds from NULL_REFERENCE."""
+    first = NULL_REFERENCE if random_signs else 0
+    return [horizon(width, seed, list(chis), a, eps_hat, list(etas) if etas else None, train_first, boost, random_signs)
+            for seed in range(first, first + seeds)]
 
 
 @pytest.mark.parametrize("eps_hat", DAMPINGS)
@@ -458,33 +463,38 @@ def contrasts(runs, t, s=0):
     return out
 
 
-def back_at_init(runs, t) -> tuple[bool, bool]:
-    """(the band of rho_t - rho_0 lies within +-RETURN of the mean first-step rise, it lies above that margin); the rise
-    itself must be detected (band above 0)."""
-    rise = contrasts(runs, 1)
-    assert lower(rise) > 0
-    margin, moved = RETURN * rise.mean(), contrasts(runs, t)
+def back_at_init(t, **schedule) -> tuple[bool, bool]:
+    """At CONTROL_WIDTH under ``schedule``: (the band of rho_t - rho_0 lies within +-Z standard deviations of the same
+    contrast in the random-sign null, it lies above that margin)."""
+    margin = Z * contrasts(horizon_runs(CONTROL_WIDTH, random_signs=True, **schedule), t).std(ddof=1)
+    moved = contrasts(horizon_runs(CONTROL_WIDTH, **schedule), t)
     return -margin < lower(moved) and upper(moved) < margin, lower(moved) > margin
 
 
 def test_an_adam_cancelling_pair_returns_rho_to_init():
     """Negative control for the floor rho_t >= rho_1: slopes +1, -1 with lr_2 = lr_1 (1 + beta1) / (1 - beta1) cancel
     Adam's two steps, so rho_2 falls below rho_1 (paired, the band strictly below 0) and is back at rho_0 (equivalence
-    within RETURN of the rise); the shared lr leaves rho_2 above that margin."""
-    b1 = BETAS[0]
-    cancel = horizon_runs(CONTROL_WIDTH, chis=(1.0, -1.0), etas=(1.0, (1 + b1) / (1 - b1)))
-    assert upper(contrasts(cancel, 2, 1)) < 0
-    assert back_at_init(cancel, 2) == (True, False)
-    assert back_at_init(horizon_runs(CONTROL_WIDTH, chis=(1.0, -1.0)), 2) == (False, True)
+    within the null's margin); the shared lr leaves rho_2 above its margin."""
+    cancel = {"chis": (1.0, -1.0), "etas": (1.0, (1 + BETAS[0]) / (1 - BETAS[0]))}
+    assert upper(contrasts(horizon_runs(CONTROL_WIDTH, **cancel), 2, 1)) < 0
+    assert back_at_init(2, **cancel) == (True, False)
+    assert back_at_init(2, chis=(1.0, -1.0)) == (False, True)
+
+
+def test_a_planted_non_return_is_not_called_back_at_init():
+    """The equivalence can fail: the pair with lr_2 at half its cancelling value leaves part of the first step's drift
+    (the reference's rho_2 - rho_0 is above 0), and rho_2 - rho_0 is not within the null's margin."""
+    half = {"chis": (1.0, -1.0), "etas": (1.0, (1 + BETAS[0]) / (1 - BETAS[0]) / 2)}
+    assert min(want[2] - want[0] for _, want in horizon_runs(CONTROL_WIDTH, **half)) > 0
+    assert not back_at_init(2, **half)[0]
 
 
 def test_the_all_horizon_cancellation_returns_rho_to_init_only_at_its_horizon():
     """Negative control: slopes +1 then -k* (k* the sign-limit root at H = 4, constant lr, sign-like damping): rho_4
-    falls below rho_1 (paired, strictly) and is back at rho_0 (within RETURN of the rise); at H = 2, 3 it is above."""
-    k = cancelling_slope(BETAS, 4)
-    runs = horizon_runs(CONTROL_WIDTH, eps_hat=DAMPINGS[1], chis=(1.0, -k, -k, -k))
-    assert upper(contrasts(runs, 4, 1)) < 0
-    assert [back_at_init(runs, t) for t in (2, 3, 4)] == [(False, True), (False, True), (True, False)]
+    falls below rho_1 (paired, strictly) and is back at rho_0 (within the null's margin); at H = 2, 3 it is above."""
+    schedule = {"eps_hat": DAMPINGS[1], "chis": (1.0,) + (-cancelling_slope(BETAS, 4),) * 3}
+    assert upper(contrasts(horizon_runs(CONTROL_WIDTH, **schedule), 4, 1)) < 0
+    assert [back_at_init(t, **schedule) for t in (2, 3, 4)] == [(False, True), (False, True), (True, False)]
 
 
 def test_an_unequal_schedule_breaks_monotone_rho():
