@@ -57,10 +57,6 @@ _SIGN_STEP = ("undiagnosed: every hidden matrix's first step moves its own outpu
 _KDA_GATE = ("KDA's low-rank decay gate (f_down to a fixed rank, f_up back): the gate's changes fall -0.3 to -0.5 "
              "below the engine; f_down's own step is the sign-step crossover, f_up's and the upstream part fall like "
              "width^-1/2 at step 1 (results/pro_answers/verify/release_misses_diagnosis.md section 4), not emitted")
-_V41_SINKHORN = ("the engine's init reading of the Sinkhorn output's gradient is flat along depth; at init it is "
-                 "L^-1/2 (the later blocks' writes add as independent terms: "
-                 "results/pro_answers/verify/v41_rows/sinkhorn.md); the decoder's rows are gated two-sided, the "
-                 "encoder's pass as upper bounds")
 _V41_CHANGES = ("undiagnosed: width offsets of DeepSeek-V4.1's change rows, -0.3 to -0.5, through its mHC gates, "
                 "compressed attention, routers and head; most likely the Llamas' sign-step crossover and parts "
                 "vanishing at init (results/pro_answers/verify/release_misses_diagnosis.md section 7), not measured")
@@ -187,10 +183,6 @@ _RELEASE = (
             "slope -0.29 se 0.005 against +0.00",
         ("width", "delta", "blocks.3.mlp.w1.weight -> blocks.3.mlp.w1.weight"): "slope -0.30 se 0.002 against +0.00",
         ("width", "delta", "blocks.3.mlp.w3.weight -> blocks.3.mlp.w3.weight"): "slope -0.29 se 0.002 against +0.00",
-    }),
-    ("deepseek_v41", "release conformance", _V41_SINKHORN, _RELEASE_TODO, {
-        ("depth", "grad", "sinkhorn_2"): "slope -0.46 se 0.023 against +0.00",
-        ("depth", "grad", "sinkhorn_3"): "slope -0.43 se 0.022 against +0.00",
     }),
     ("deepseek_v41", "release conformance", _V41_CHANGES, _RELEASE_TODO, {
         ("width", "delta", "enc.0.attn.hc.fn.weight"): "slope -0.33 se 0.003 against +0.00",

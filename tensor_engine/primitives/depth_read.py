@@ -415,7 +415,7 @@ ATTNRES_SIZES = 0.3
 # the case's settings (`validate.conformance`'s keywords); inits may depend on depth: without a branch multiplier the
 # branch outputs' init carries the stack's depth factor
 ATTNRES_KWARGS = (("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16),
-                  ("seeds", 24), ("gradient_scale", "init"), ("init_independent_of", ()))
+                  ("seeds", 24), ("init_independent_of", ()))
 
 
 def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[str, ...] = ("adam", "muon")):

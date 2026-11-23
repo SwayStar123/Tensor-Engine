@@ -37,7 +37,8 @@ Three checker defects behind DeepSeek-V4.1's and KDA's release misses (`results/
   universal: on exp of a v = 9 sub-Gaussian input (one realisation per seed, 100 seeds) it reads -0.20 se 0.44 where
   per-seed logs read +0.57 se 0.05, the typical scale the check is about.
 - V4.1 `enc.0.attn.hc.alpha_pre` along depth: -1.05 se 0.109 -> -1.62 se 0.075 (underpowered at 48 seeds, ~89 needed).
-  The decoder's Sinkhorn rows stay at -0.46, -0.43 against the init reading's 0 until that reading is fixed.
+  The decoder's Sinkhorn rows (-0.46, -0.43) meet the derived init reading's -1/2 (the entry on the Sinkhorn output's
+  init gradient).
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

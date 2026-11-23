@@ -172,8 +172,7 @@ class Grouped(Linear):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
         from ..calculus import ADAM
         from .depth_read import HEAD_CHANGE, final_gain_mean
-        kwargs = (("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 10),
-                  ("gradient_scale", "init"))
+        kwargs = (("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 10))
         # HyperP's normalised sphere step reads the rank the vocabulary caps in the limit, from 2-4x along width here
         # (`calculus.read_rank`): tests/test_rank_reading.py runs it along groups and past the crossovers
         return ConformanceCase(

@@ -411,13 +411,16 @@ class Pool(Primitive):
                   "the batch x P_eff = T / r blocks is noise, P_eff^-1/2 above the coherent reading "
                   "(`rules.param_activation`); the logits' maps approach it from below (measured +0.3 to +0.4, the "
                   "bias +0.6 to +0.7)")
+        readout = ("the init reading sums the readout's gradient over the P_eff = T / r pooled positions as independent "
+                   "terms (-1/2 along compression): measured at the coherent reading's 0")
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("ratios", (1, 4, 16)), ("seq", 32), ("batch", 8),
                                        ("seeds", 14)),
-                               deviations=lambda: tuple(
-                                   Deviation("param", name, "lower", pooled, axis="compression", offset=offset,
-                                             derived=True)
-                                   for name, offset in offsets.items()))
+                               deviations=lambda: (
+                                   *(Deviation("param", name, "lower", pooled, axis="compression", offset=offset,
+                                               derived=True)
+                                     for name, offset in offsets.items()),
+                                   Deviation("param", "W_out", "lower", readout, axis="compression")))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
