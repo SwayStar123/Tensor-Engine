@@ -689,6 +689,7 @@ private theorem shallow_row_read (φ : ℝ → ℝ) (hφ : Smooth φ) (η : ℝ)
   refine ⟨fun a => V a * φ (pre U y a), hV.mul (first_comp_pl (g := φ) hφ (by simp) (hpre hU y)), ?_⟩
   intro n z i v
   obtain ⟨hu, hv⟩ := he n z i v
+  simp only [N] at hu hv
   simp only [pre, hu, hv, Weights.x, hh]
 
 /-- Jensen bounds a power of the empirical Gaussian row moment by one higher row moment. -/

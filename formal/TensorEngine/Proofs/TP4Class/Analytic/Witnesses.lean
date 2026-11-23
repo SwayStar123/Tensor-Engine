@@ -1062,7 +1062,8 @@ private theorem lag_overlap_back (N : Network k d) (ξ : Input d) (l : Layer k) 
   | last =>
     funext i
     simp only [Weights.back, Fin.reverseInduction_last, lagFrozenBack, if_pos rfl, v,
-      replace_readout_h, lagFrozenSeed, LagTest.layer]
+      replace_readout_h, ↓reduceIte]
+    rfl
   | cast j ih =>
     have hj : Fin.last k ≠ j.castSucc := (show j.castSucc < Fin.last k from j.isLt).ne'
     funext i
@@ -1098,8 +1099,11 @@ private theorem lag_step_two_rows (N : Network k d) (hφ : Smooth N.act)
     encoded_seeded_back hφ hp.1 ξ (encode_initial_vector N hφ hp.1 .post (Fin.last k) ξ) l
   have hA (l : Layer k) := lag_action_limit hφ hL hp.1 hs ξ hn h₁ l (fun j _ => h₂ j)
   have hu (l : Layer k) : NearRows (fun x => hiddenUpdate (w x) (v x) N.act ξ l) 0 := by
-    have hsize := (encoded_size hφ hp.1 hs (hF l)).choose_spec.const_mul |Q l|
-    have hbound := near_size (hA l) (by simpa only [Q, rowSize, Soundness.rms_smul] using hsize)
+    have hsize : Tendsto (rowSize fun x i => Q l * liftRows (frozenBack N ξ l) x i) (probeFilter k d)
+        (𝓝 (|Q l| * (encoded_size hφ hp.1 hs (hF l)).choose)) :=
+      ((encoded_size hφ hp.1 hs (hF l)).choose_spec.const_mul |Q l|).congr fun x =>
+        (Soundness.rms_smul _ _).symm
+    have hbound := near_size (hA l) hsize
     have hc := ((probe_rate (k := k) (d := d)).pow 2).mul (probe_power (k := k) (d := d) (h₂ l))
     simp only [zero_pow (by norm_num : 2 ≠ 0), zero_mul] at hc
     apply (near_zero_mul hc hbound).congr'
@@ -1110,17 +1114,17 @@ private theorem lag_step_two_rows (N : Network k d) (hφ : Smooth N.act)
     | zero =>
       apply (hu 0).congr
       intro x
-      rw [← lag_input_change]
-      simp
+      change Soundness.rms (hiddenUpdate (w x) (v x) N.act ξ 0 - 0) =
+        Soundness.rms ((v x).h N.act ξ 0 - (w x).h N.act ξ 0)
+      rw [← lag_input_change (w x) (v x), sub_zero]
     | succ j ih =>
       have h := near_add (near_matrix N hp.1 j (near_lip hL.1 ih)) (hu j.succ)
-      simp only [add_zero] at h
       apply h.congr
       intro x
       congr 1
       funext i
       simp only [hiddenUpdate, Fin.cases_succ, weights_h_succ, w, Weights.x, Ops.linear_apply,
-        Pi.sub_apply, Pi.add_apply, sub_mul, Finset.sum_sub_distrib, mul_one]
+        Pi.sub_apply, Pi.add_apply, Pi.zero_apply, add_zero, sub_mul, Finset.sum_sub_distrib, mul_one]
       ring
   intro l
   refine ⟨hpre l, fun hl => ?_⟩
@@ -1163,7 +1167,7 @@ private theorem lag_near_pull {N : Network k d} (hφ : Smooth N.act)
     apply squeeze_zero (fun x => Soundness.rms_nonneg _) _ hY
     intro x
     simpa only [one_mul] using Soundness.rms_le_mul_rms (zero_le_one : (0 : ℝ) ≤ 1)
-      (u := U x - H x) (v := Y x - H x) (fun i => by simpa only [one_mul] using hu (H x i) (Y x i))
+      (u := U x - H x) (v := Y x - H x) (fun i => by simpa only [one_mul, Pi.sub_apply, U] using hu (H x i) (Y x i))
   obtain ⟨L, hL₀, hLip⟩ := hL.1
   have hcap (y : ℝ) : |deriv N.act y| ≤ L :=
     norm_deriv_le_of_lip' (𝕜 := ℝ) (f := N.act) (x₀ := y) hL₀ (Eventually.of_forall fun x => hLip x y)
@@ -1266,8 +1270,9 @@ private theorem lag_live_block_variation (N : Network k d) (hφ : Smooth N.act)
     have eU : EncodedRows N U := encoded_initial_mat hp.1 l true eY
     have eZ : EncodedRows N Z := encoded_mul N eU (encoded_map N
       (encode_initial_vector N hφ hp.1 .pre l.castSucc ξ) (deriv N.act) (hφ.2 _ (by simp)))
-    have hb' : NearRows b' (liftRows Z) := lag_near_pull hφ hL hp.1 hs
-      (hrows l.castSucc).1 (near_transpose N hp.1 l hb) eU
+    have hb'' := lag_near_pull (B := U) hφ hL hp.1 hs (hrows l.castSucc).1
+      (near_transpose N hp.1 l hb) eU
+    have hb' : NearRows b' (liftRows Z) := hb''
     have hZ (n : ℕ) (z : Draw k d n) (t : Fin n) : Z n z t = c * lagTestBack N ξ test l.castSucc n z t := by
       have hne := (l.castSucc_lt_succ.trans_le hl).ne'
       have hy : Y n z = fun u => c * lagTestBack N ξ test l.succ n z u := funext (hY n z)
@@ -1287,13 +1292,13 @@ private theorem lag_live_block_variation (N : Network k d) (hφ : Smooth N.act)
       rcases hil.eq_or_lt with he | hlt
       · exact he ▸ atSource
       · exact pull l hl hlt.ne (ih (show i ≤ l.castSucc from Nat.le_of_lt_succ hlt)
-          (l.castSucc_lt_succ.trans_le hl))
+          (l.castSucc_lt_succ.trans_le hl).le)
   have self {n : ℕ} (z : Draw k d n) :
       lagTestBack N ξ test test.layer n z = lagFrozenSeed (initWeights N.param z) N.act ξ test := by
     let W := initWeights N.param z
     have stop (l : Layer k) (y : Fin n → ℝ) : lagFrozenBack W N.act ξ l y l = y := by
       cases l using Fin.lastCases <;> simp only [lagFrozenBack, Fin.reverseInduction_last,
-        Fin.reverseInduction_castSucc, if_pos rfl]
+        Fin.reverseInduction_castSucc, ↓reduceIte]
     exact stop _ _
   apply lag_outer_limit _ B hB
   let Y : Rows k d := fun _ z t => c * lagFrozenSeed (initWeights N.param z) N.act ξ test t
@@ -1302,18 +1307,26 @@ private theorem lag_live_block_variation (N : Network k d) (hφ : Smooth N.act)
   refine transport test.layer hi le_rfl (fun x => lagSeed (w x) (v x) N.act ξ test) Y ?_ ?_ hY
   · apply encoded_mul N (encoded_const N c)
     cases test with
-    | overlap => exact encoded_mul N (encode_initial_vector N hφ hp.1 .post _ ξ)
+    | overlap =>
+      exact encoded_mul N (encode_initial_vector N hφ hp.1 .post _ ξ)
         (encoded_map N (encode_initial_vector N hφ hp.1 .pre _ ξ) (deriv N.act) (hφ.2 _ (by simp)))
     | diagonal l kind =>
       cases kind with
       | pre => exact encode_initial_vector N hφ hp.1 .pre l ξ
-      | post => exact encoded_mul N (encode_initial_vector N hφ hp.1 .post l ξ)
+      | post =>
+        exact encoded_mul N (encode_initial_vector N hφ hp.1 .post l ξ)
           (encoded_map N (encode_initial_vector N hφ hp.1 .pre l ξ) (deriv N.act) (hφ.2 _ (by simp)))
   · cases test with
     | overlap =>
-      simpa only [Y, c, lagSeed, lagFrozenSeed, LagTest.layer, lagPull, liftRows, one_mul] using
-        (lag_near_pull hφ hL hp.1 hs (hrows (Fin.last k)).1 (near_refl _)
-          (encode_initial_vector N hφ hp.1 .post (Fin.last k) ξ))
+      have h := lag_near_pull (B := initRow N ξ (Fin.last k)) hφ hL hp.1 hs (hrows (Fin.last k)).1
+        (near_refl _) (encode_initial_vector N hφ hp.1 .post (Fin.last k) ξ)
+      have hY1 : liftRows Y = fun x i => liftRows (initRow N ξ (Fin.last k)) x i *
+          deriv N.act ((w x).h N.act ξ (Fin.last k) i) := by
+        funext x i
+        change 1 * ((w x).x N.act ξ (Fin.last k) i * deriv N.act ((w x).h N.act ξ (Fin.last k) i)) = _
+        exact one_mul _
+      rw [hY1]
+      exact h
     | diagonal l kind =>
       cases kind with
       | pre =>
@@ -1323,9 +1336,16 @@ private theorem lag_live_block_variation (N : Network k d) (hφ : Smooth N.act)
         let X := initRow N ξ l
         have eX : EncodedRows N X := encode_initial_vector N hφ hp.1 .post l ξ
         have h := near_add (near_lip hL.1 (hrows l).1) (near_refl (liftRows X))
-        have h' := lag_near_pull hφ hL hp.1 hs (hrows l).1 h (encoded_add N eX eX)
-        simpa only [Y, c, lagSeed, lagFrozenSeed, LagTest.layer, lagPull, liftRows, X, initRow,
-          w, Weights.x, Pi.add_def, two_mul, add_mul] using h'
+        have h' := lag_near_pull (B := fun n z i => X n z i + X n z i) hφ hL hp.1 hs (hrows l).1 h
+          (encoded_add N eX eX)
+        have hY2 : liftRows Y = fun x i => liftRows (fun n z i => X n z i + X n z i) x i *
+            deriv N.act ((w x).h N.act ξ l i) := by
+          funext x i
+          change 2 * ((w x).x N.act ξ l i * deriv N.act ((w x).h N.act ξ l i)) =
+            ((w x).x N.act ξ l i + (w x).x N.act ξ l i) * deriv N.act ((w x).h N.act ξ l i)
+          ring
+        rw [hY2]
+        exact h'
 
 /-- Pair the stopped adjoint with the preactivation that generated its incoming Gaussian row. -/
 private abbrev lagRadialLimit (N : Network k d) (ξ : Input d) (t : LagTest k) (l : Layer k) (r : ℝ) :=
@@ -1384,6 +1404,7 @@ private theorem lag_frozen_regression (N : Network k d) (hφ : Smooth N.act) (hi
   intro V R A S j radial terminal
   let ρ (t : LagTest k) := match t with | .diagonal _ .pre => V t.layer | _ => R t.layer
   let r (l : Layer k) := R l / V l
+  have hV' (i : Layer k) : V i ≠ 0 := (hV i).ne'
   let out (t : LagTest k) (l : Layer k) := ρ t / V t.layer * ∏ u ∈ Finset.Ico l t.layer, r u
   have radialLimits (t : LagTest k) (l : Layer k) (hl : l ≤ t.layer) :
       lagRadialLimit N ξ t l (V l * out t l) := by
@@ -1392,9 +1413,10 @@ private theorem lag_frozen_regression (N : Network k d) (hφ : Smooth N.act) (hi
       have h := (lag_frozen_projection N hφ hi ξ hV t t.layer le_rfl 1 hb).1
       have he : V t.layer * out t t.layer = ρ t := by
         simp only [out, Finset.Ico_self, Finset.prod_empty, mul_one]
-        field_simp [(hV t.layer).ne'] <;> ring
+        field_simp [hV' t.layer]
       rw [he]
-      simpa only [if_pos rfl] using h
+      simp only [↓reduceIte] at h
+      cases t <;> (try cases ‹Feature›) <;> exact h
     induction l using Fin.reverseInduction with
     | last =>
       have he := le_antisymm hl (Fin.le_last _)
@@ -1408,7 +1430,7 @@ private theorem lag_frozen_regression (N : Network k d) (hφ : Smooth N.act) (hi
       have hb : lagIncoming N ξ t u.castSucc (out t u.succ) := by
         refine ⟨fun e => (hlt.ne e).elim, ?_⟩
         intro v hv _
-        have hv' : u = v := Fin.ext (congrArg Fin.val hv)
+        have hv' : u = v := Fin.castSucc_injective _ hv
         subst v
         exact ih hnext
       have h := (lag_frozen_projection N hφ hi ξ hV t u.castSucc hlt.le _ hb).1
@@ -1423,7 +1445,7 @@ private theorem lag_frozen_regression (N : Network k d) (hφ : Smooth N.act) (hi
         fun e => (Nat.not_succ_le_self u.val) (Finset.mem_Ico.mp e).1
       have he : V u.castSucc * out t u.castSucc = out t u.succ * R u.castSucc := by
         simp only [out, hset, Finset.prod_insert hout, r]
-        field_simp [(hV u.castSucc).ne', (hV t.layer).ne'] <;> ring
+        field_simp [hV' u.castSucc, hV' t.layer]
       rw [he]
       simpa only [if_neg hlt.ne] using h
   let frozen (l : Layer k) := ∏ u ∈ Finset.Ioi l, r u
@@ -1459,19 +1481,20 @@ private theorem lag_frozen_regression (N : Network k d) (hφ : Smooth N.act) (hi
   · have hb : lagIncoming N ξ test j 1 := ⟨fun _ => rfl, fun _ _ h => (lt_irrefl _ h).elim⟩
     have h := (lag_frozen_projection N hφ hi ξ hV test j le_rfl 1 hb).2 (frozen j) 0 (hF j)
       (fun _ _ h => (lt_irrefl _ h).elim)
-    exact unique (hM j) (by simpa only [if_pos rfl] using h)
+    rw [if_pos (show j = test.layer from rfl)] at h
+    exact unique (hM j) (by cases test <;> (try cases ‹Feature›) <;> exact h)
   · intro l hl
     have hnext : l.succ ≤ test.layer := Nat.succ_le_of_lt hl
     have hb : lagIncoming N ξ test l.castSucc (out test l.succ) := by
       refine ⟨fun e => (hl.ne e).elim, ?_⟩
       intro u he _
-      have hu : l = u := Fin.ext (congrArg Fin.val he)
+      have hu : l = u := Fin.castSucc_injective _ he
       subst u
       exact radialLimits test l.succ hnext
     have hm (u : Fin k) (he : l.castSucc = u.castSucc) (_ : l.castSucc < test.layer) :
         AtLimit (fun n z => Training.gram (lagTestBack N ξ .overlap u.succ n z)
           (lagTestBack N ξ test u.succ n z)) (M l.succ) := by
-      have hu : l = u := Fin.ext (congrArg Fin.val he)
+      have hu : l = u := Fin.castSucc_injective _ he
       subst u
       exact hM l.succ
     have h := (lag_frozen_projection N hφ hi ξ hV test l.castSucc hl.le _ hb).2
@@ -1479,7 +1502,9 @@ private theorem lag_frozen_regression (N : Network k d) (hφ : Smooth N.act) (hi
     have hset : Finset.Ico l.succ j = Finset.Ioo l.castSucc j := by
       ext x
       simp only [Finset.mem_Ico, Finset.mem_Ioo] <;> rfl
-    exact unique (hM _) (by simpa only [if_neg hl.ne, out, hset, j, ρ, frozen, r] using h)
+    rw [if_neg (show l.castSucc ≠ test.layer from hl.ne)] at h
+    rw [← hset]
+    exact unique (hM _) (by cases test <;> (try cases ‹Feature›) <;> exact h)
 
 /-- First variation of the executed step-two width limit in the squared probe rate. -/
 private theorem lag_frozen_first_variation (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
@@ -1548,9 +1573,12 @@ private theorem lag_frozen_first_variation (p : AbcParam (k + 1)) (d : ℕ) [NeZ
   obtain ⟨M, hM⟩ := lag_frozen_pair_limits N hφ hp hs ξ test
   have hV (l : Layer k) : 0 < V l := featureCov_diag_pos hφ hw.1 ξ hξ l.val
   obtain ⟨hend, hstep⟩ := lag_frozen_regression N hφ hp.1 ξ hV test M hM
-  rw [← lag_crossGram_of_regression V R A S M j radial terminal hend hstep i hij]
-  exact lag_live_block_variation N hφ hL hp hn ξ test i hij hr (B i)
+  rw [← lag_crossGram_of_regression V R A S M j radial terminal
+    (by cases test <;> (try cases ‹Feature›) <;> exact hend)
+    (by cases test <;> (try cases ‹Feature›) <;> exact hstep) i hij]
+  have h := lag_live_block_variation N hφ hL hp hn ξ test i hij hr (B i)
     (fun a => by simpa only [G, hr, if_true] using hG i a) (M i) (hM i)
+  cases test <;> (try cases ‹Feature›) <;> exact h
 
 /-- Positive two-step energy and frozen-overlap variations beyond A6 [MP:292–296]. -/
 theorem lag_variation (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
