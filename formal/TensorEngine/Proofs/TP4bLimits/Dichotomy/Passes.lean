@@ -117,8 +117,8 @@ private theorem edgeRowMax_energy {n : ℕ} (hn : 0 < n) (l : Layer H) (D : Rows
     have he : 2 * NT.countExponent l = 1 := by norm_num [NT.countExponent, ho]
     rw [he, Real.rpow_one, div_le_iff₀ hn']
     simp only [layerSum, dif_neg h₀, dif_neg hm, edgeRowMax]
-    exact hD.trans (by nlinarith only [mul_nonneg (Nat.cast_nonneg d) (mul_nonneg hv hn'.le),
-      mul_nonneg hv hn'.le])
+    have hnv := mul_nonneg hv hn'.le
+    exact hD.trans (by nlinarith only [mul_nonneg (Nat.cast_nonneg d) hnv, hnv])
 
 /-- The reverse factor carries the optimizer's width units on each physical edge. -/
 private def jacobianFactor {n : ℕ} (W : Weights H d n) (b : Fin B) (back : Bool)
@@ -174,7 +174,7 @@ private theorem primitive_coarse_rows {J : ℕ} (P : PrimitiveProgram H (d+1) J)
     have hbias := (le_max_left _ _).trans hs
     let w := MuSample.mk n hn c z
     let X := P.rows k c z
-    let h := (RowLine.ofProgram P k).regValue w X
+    let h := RowLine.regValue (RowLine.ofProgram P k) w X
     have hX (j : Fin n) : ‖X j‖ ≤ x^(q+1) :=
       (ih n hn z c x hxC hnx hzx hsc j).trans (pow_le_pow_right₀ hx (Nat.le_succ q))
     have hxq : x ≤ x^(q+1) := by
@@ -201,7 +201,7 @@ private theorem primitive_coarse_rows {J : ℕ} (P : PrimitiveProgram H (d+1) J)
         cases hstep : P.step k <;> simp only [f, hstep, abs_one] <;>
           first | exact he | exact one_le_pow₀ hx
       change |(∑ β, f β)/(n : ℝ)^(P.order k)| ≤ x^a
-      rw [abs_div, abs_of_pos (pow_pos (Nat.cast_pos.mpr hn) _), div_le_iff₀ (pow_pos (Nat.cast_pos.mpr hn) _)]
+      rw [abs_div, abs_pow, Nat.abs_cast, div_le_iff₀ (pow_pos (Nat.cast_pos.mpr hn) _)]
       exact (Finset.abs_sum_le_sum_abs _ _).trans ((Finset.sum_le_sum fun β _ => hpt β).trans_eq (by
         simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fun, Fintype.card_fin, nsmul_eq_mul,
           Nat.cast_pow, mul_comm]))
@@ -245,7 +245,7 @@ private theorem primitive_coarse_rows {J : ℕ} (P : PrimitiveProgram H (d+1) J)
           change |(v*h u) * z.2 (m,u,j)| ≤ _
           rw [mul_comm (v*h u)]
           exact hprod u j u
-    change ‖P.rows (k+1) w.c w.z i‖ ≤ _
+    change ‖P.rows (k+1) (MuSample.c w) (MuSample.z w) i‖ ≤ _
     rw [primitive_rows_succ P k w]
     apply (pi_norm_le_iff_of_nonneg (pow_nonneg hx₀ _)).2
     have hold (j : Fin (k+k)) : |X i j| ≤ x^(a+3) :=
@@ -255,13 +255,15 @@ private theorem primitive_coarse_rows {J : ℕ} (P : PrimitiveProgram H (d+1) J)
     intro j
     refine Fin.addCases (fun v => ?_) (fun v => ?_) j
     · refine Fin.lastCases ?_ (fun u => ?_) v
-      · simpa only [RowLine.next, snocRow, Fin.append_left, Fin.snoc_last, Real.norm_eq_abs,
-          RowLine.ofProgram] using hG i
-      · simpa only [RowLine.next, snocRow, Fin.append_left, Fin.snoc_castSucc] using hold (u.castAdd k)
+      · simp only [RowLine.next, snocRow, Fin.append_left, Fin.snoc_last]
+        exact hG i
+      · simp only [RowLine.next, snocRow, Fin.append_left, Fin.snoc_castSucc]
+        exact hold (u.castAdd k)
     · refine Fin.lastCases ?_ (fun u => ?_) v
-      · simpa only [RowLine.next, snocRow, Fin.append_right, Fin.snoc_last] using
-          (hh i).trans (pow_le_pow_right₀ hx (by omega : a ≤ a+3))
-      · simpa only [RowLine.next, snocRow, Fin.append_right, Fin.snoc_castSucc] using hold (Fin.natAdd k u)
+      · simp only [RowLine.next, snocRow, Fin.append_right, Fin.snoc_last]
+        exact (hh i).trans (pow_le_pow_right₀ hx (by omega : a ≤ a+3))
+      · simp only [RowLine.next, snocRow, Fin.append_right, Fin.snoc_castSucc]
+        exact hold (Fin.natAdd k u)
 
 /-- The exponential Gaussian operator tail pays any fixed power of width. -/
 private theorem pass_op_tail (m r : ℕ) :
@@ -313,7 +315,7 @@ private theorem primitive_cube_power_tail {J : ℕ} (P : PrimitiveProgram H (d+1
       _ = (μ.prod (Programs.matsLaw ((d+1)+1) n)) (Prod.fst ⁻¹' bad) := by
         rw [← Set.prod_univ, Measure.prod_prod, measure_univ, mul_one]
       _ ≤ _ := (measure_mono hsub).trans (hlift.measure_preimage_le A)
-  exact hprob.trans ((hcube n hn).trans ((add_le_add_right (hop n hn) _).trans_eq (by
+  exact hprob.trans ((hcube n hn).trans ((add_le_add (hop n hn) le_rfl).trans_eq (by
     rw [← ENNReal.ofReal_add (div_nonneg hD (pow_nonneg (Nat.cast_nonneg n) _))
       (div_nonneg hC (pow_nonneg (Nat.cast_nonneg n) _)), add_div])))
 
@@ -333,9 +335,11 @@ private theorem primitive_noise_power (k : ℕ) :
   let μ := primitiveLaw H (d+1) n
   have hcoord (v : I) : MeasurePreserving (coord v) μ γ := by
     cases v with
-    | inl j => exact (measurePreserving_eval (fun _ : Fin (d+1) => γ) j.2).comp
+    | inl j =>
+      exact (measurePreserving_eval (fun _ : Fin (d+1) => γ) j.2).comp
         ((measurePreserving_eval (fun _ : Fin n => Programs.stdPi (d+1)) j.1).comp measurePreserving_fst)
-    | inr j => exact (measurePreserving_eval (fun _ : Programs.Idx H n => γ) j).comp measurePreserving_snd
+    | inr j =>
+      exact (measurePreserving_eval (fun _ : Programs.Idx H n => γ) j).comp measurePreserving_snd
   have hiγ : Integrable (fun x : ℝ => |x| ^ k) γ := by
     simpa only [Real.norm_eq_abs, id_eq] using
       (memLp_id_gaussianReal' (μ := 0) (v := 1) (k : ℝ≥0∞) (ENNReal.natCast_ne_top k)).integrable_norm_pow'
@@ -360,7 +364,8 @@ private theorem primitive_noise_power (k : ℕ) :
       exact (pow_le_pow_left₀ (norm_nonneg _) hnorm k).trans
         ((Finset.single_le_sum (fun u _ => pow_nonneg (abs_nonneg (coord u z)) k) (Finset.mem_univ v)).trans
           (le_add_of_nonneg_left zero_le_one))
-  have hint := (integrable_const (μ := μ) (1 : ℝ)).add (integrable_finsetSum Finset.univ fun v _ => hi v)
+  have hint : Integrable (fun z => 1 + ∑ v : I, |coord v z|^k) μ :=
+    (integrable_const (1 : ℝ)).add (integrable_finsetSum Finset.univ fun v _ => hi v)
   have hpow : Integrable (fun z : Draw H d n => (max 1 ‖z‖)^k) μ := by
     apply hint.mono' ((measurable_const.max measurable_norm).pow_const k).aestronglyMeasurable
     exact ae_of_all _ fun z => by
@@ -432,8 +437,10 @@ private theorem unit_cube_power {J : ℕ} (P : PrimitiveProgram H (d+1) J) (K k 
   refine ⟨U, (measurable_const.add ((hX.pow_const _).div_const _)).add (measurable_const.mul hI),
     ((integrable_const _).add (hiX.div_const _)).add (hiI.const_mul _), ?_, ?_⟩
   · change (∫ z, A*n + X z^(2*m)/s + s * I z ∂μ) ≤ _
-    rw [integral_add ((integrable_const _).add (hiX.div_const _)) (hiI.const_mul _),
-      integral_add (integrable_const _) (hiX.div_const _), integral_div, integral_const_mul,
+    rw [integral_add (f := fun z => A*n + X z^(2*m)/s) (g := fun z => s * I z)
+        ((integrable_const _).add (hiX.div_const _)) (hiI.const_mul _),
+      integral_add (f := fun _ => A*n) (g := fun z => X z^(2*m)/s)
+        (integrable_const _) (hiX.div_const _), integral_div, integral_const_mul s,
       integral_const, probReal_univ, one_smul, show (∫ z, I z ∂μ) = μ.real T by
         simpa only [I, smul_eq_mul, mul_one] using integral_indicator_const (μ := μ) (1 : ℝ) hT]
     have h₁ : (∫ z, X z^(2*m) ∂μ)/s ≤ B₁ := (div_le_iff₀ hnr).2 hEX
@@ -456,7 +463,7 @@ private theorem unit_cube_power {J : ℕ} (P : PrimitiveProgram H (d+1) J) (K k 
       have hval : ‖P.rows K c z i‖^k ≤ X z^m := by
         simpa only [m,pow_mul] using pow_le_pow_left₀ (norm_nonneg _) he k
       have ham : X z^m ≤ X z^(2*m)/s + s := by
-        rw [Nat.mul_comm 2 m,pow_mul]
+        rw [show X z^(2*m) = (X z^m)^2 by rw [← pow_mul, Nat.mul_comm]]
         have h' : X z^m*s ≤ (X z^m)^2 + s*s := by
           nlinarith only [sq_nonneg (X z^m-s),sq_nonneg (X z^m),sq_nonneg s]
         calc
@@ -467,6 +474,8 @@ private theorem unit_cube_power {J : ℕ} (P : PrimitiveProgram H (d+1) J) (K k 
       linarith only [hval,ham,mul_nonneg (zero_le_one.trans hA) hn₀.le]
     · exact (le_of_not_gt fun he => hz ((subset_toMeasurable μ S) ⟨c,hc,i,he⟩)).trans (hU₀ z)
 
+open private CutoffProgram.w from TensorEngine.Proofs.TP4bLimits.Dichotomy.Regimes
+
 /-- Reciprocal cutoff slots make the constant polynomial in the radius of the signal cube. -/
 private theorem primitive_box_power {J : ℕ} (P : PrimitiveProgram H (d+1) J) (K k : ℕ) :
     ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ n : ℕ, 0 < n → ∀ R : ℝ, 1 ≤ R →
@@ -475,7 +484,7 @@ private theorem primitive_box_power {J : ℕ} (P : PrimitiveProgram H (d+1) J) (
           ∀ c : Rows J, ‖c‖ ≤ R → ∀ i, ‖P.rows K c z i‖^k ≤ V z := by
   classical
   let Q := Classical.choice (cutoffProgram_exists P)
-  let e := (∑ b : Fin K, Q.w b.val)+1
+  let e := (∑ b : Fin K, CutoffProgram.w Q b.val)+1
   let t := e*(k+1)
   have ht : 0 < t := Nat.mul_pos (Nat.succ_pos _) (Nat.succ_pos _)
   choose A hA ha using fun b : Fin (K+1) => unit_cube_power Q.program b.val t
@@ -547,10 +556,10 @@ private theorem primitive_box_power {J : ℕ} (P : PrimitiveProgram H (d+1) J) (
       rw [hrow]
       apply (pi_norm_le_iff_of_nonneg (pow_nonneg hap.le _)).2
       let w := Q.program.rows K v z i
-      have term (b : Fin K) (u : Fin (K+K)) : |a^(Q.w b.val)*w u| ≤ a^e := by
+      have term (b : Fin K) (u : Fin (K+K)) : |a^(CutoffProgram.w Q b.val)*w u| ≤ a^e := by
         rw [abs_mul,abs_of_nonneg (pow_nonneg hap.le _)]
         exact (mul_le_mul (pow_le_pow_right₀ ha₁ (Finset.single_le_sum
-          (f := fun b : Fin K => Q.w b.val) (fun _ _ => Nat.zero_le _) (Finset.mem_univ b)))
+          (f := fun b : Fin K => CutoffProgram.w Q b.val) (fun _ _ => Nat.zero_le _) (Finset.mem_univ b)))
           ((norm_le_pi_norm w u).trans (hbnd K le_rfl i)) (abs_nonneg _) (pow_nonneg hap.le _)).trans_eq
             (pow_succ _ _).symm
       intro u
@@ -608,10 +617,10 @@ private theorem pass_program_envelope {J : ℕ} (P : PrimitiveProgram H (d+1) J)
   have hθm : Measurable θ := (Programs.Univ.measurable_theta _).comp measurable_snd
   have hθi : Integrable (fun z => θ z^t) μ := (hA n).1.comp_snd _
   have hθE : (∫ z, θ z^t ∂μ) ≤ A := by
-    change (∫ z : Draw H d n, (fun W => Programs.Univ.Theta 8 n W^t) z.2 ∂
-      (Measure.pi (fun _ : Fin n => Programs.stdPi (d+1))).prod _) ≤ A
-    rw [integral_fun_snd,probReal_univ,one_smul]
-    exact (hA n).2
+    have hs := integral_fun_snd (μ := Measure.pi fun _ : Fin n => Programs.stdPi (d+1))
+      (ν := Programs.matsLaw H n) (fun W => Programs.Univ.Theta 8 n W^t)
+    rw [probReal_univ, one_smul] at hs
+    exact hs.trans_le (hA n).2
   have hYi : Integrable Y μ := ((integrable_const _).add hθi).add hVi
   have hYm : Measurable Y := (measurable_const.add (hθm.pow_const _)).add hVm
   have hMi : Integrable (fun z => M z^k) μ := hYi.mono'
@@ -619,7 +628,8 @@ private theorem pass_program_envelope {J : ℕ} (P : PrimitiveProgram H (d+1) J)
       simpa only [Real.norm_eq_abs,abs_of_nonneg (pow_nonneg (zero_le_one.trans (hm z)) k)] using hle z)
   refine ⟨M,hMi,(integral_mono hMi hYi hle).trans ?_,?_⟩
   · change (∫ z, base^t+θ z^t+V z ∂μ) ≤ _
-    rw [integral_add ((integrable_const _).add hθi) hVi, integral_add (integrable_const _) hθi,
+    rw [integral_add (f := fun z => base^t+θ z^t) (g := V) ((integrable_const _).add hθi) hVi,
+      integral_add (f := fun _ => base^t) (g := fun z => θ z^t) (integrable_const _) hθi,
       integral_const,probReal_univ,one_smul]
     have hn₁ : 1 ≤ (n : ℝ) := by exact_mod_cast hn
     have hbase := hbR.trans (le_mul_of_one_le_left (mul_nonneg hD (zero_le_one.trans hF)) hn₁)
@@ -745,7 +755,7 @@ private theorem pass_sensitivity_l2 {n : ℕ} {W W₀ : Weights H d n} {M : ℝ}
         intro w _
         dsimp only [m, U]
         ring
-      have hs := (gateStep j hj'.le).trans ((add_le_add_right
+      have hs := (gateStep j hj'.le).trans ((add_le_add_left
         (mul_le_mul_of_nonneg_left (ih hj'.le) h₀) _).trans
           (pass_budget_step hM hsqrt (4*j+1)))
       have hA := ProgramsAS.l2_mulVec_le h₀ (h.matrix m) (ds j)
@@ -764,10 +774,11 @@ private theorem pass_sensitivity_l2 {n : ℕ} {W W₀ : Weights H d n} {M : ℝ}
   have he : (fun i => σ * (τ * (sensitivity E.φ E.data W v.val b i -
       sensitivity E.φ E.data W₀ v.val b i))) = ds j := by
     simp only [ds, U, passGate, hv, sensitivity]
+    rfl
   change ProgramsAS.l2 (fun i => σ * (τ * (sensitivity E.φ E.data W v.val b i -
     sensitivity E.φ E.data W₀ v.val b i))) ≤ _
   rw [he]
-  exact (gateStep j hj).trans ((add_le_add_right (mul_le_mul_of_nonneg_left (ub j hj) h₀) _).trans
+  exact (gateStep j hj).trans ((add_le_add_left (mul_le_mul_of_nonneg_left (ub j hj) h₀) _).trans
     ((pass_budget_step hM hsqrt (4*j+1)).trans (mul_le_mul_of_nonneg_left
       (pow_le_pow_right₀ h₁ (show 4*j+1+2 ≤ 4*H+3 by omega)) hsqrt)))
 
@@ -798,8 +809,9 @@ private theorem pass_error_rows {n J : ℕ} (U : Fin J → Weights H d n) (W₀ 
   have henergy (v : I) : (∑ i, f v i^2) ≤ (n : ℝ)*K^2 := by
     have hb := E.pass_sensitivity_l2 p hM (h v.1) v.2.1 v.2.2
     have hs := pow_le_pow_left₀ (ProgramsAS.l2_nonneg (f v)) hb 2
-    simpa only [ProgramsAS.l2, Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _),
-      mul_pow, Real.sq_sqrt (Nat.cast_nonneg n), f, K] using hs
+    rw [ProgramsAS.l2, Real.sq_sqrt (Finset.sum_nonneg fun _ _ => sq_nonneg _), mul_pow,
+      Real.sq_sqrt (Nat.cast_nonneg n)] at hs
+    exact hs
   refine ⟨D, fun i => hm.trans (hD i), ?_, ?_⟩
   · have hsq (i : Fin n) : D i^2 = M^2 + ∑ v : I, f v i^2 :=
       Real.sq_sqrt (add_nonneg (sq_nonneg M) (hsum i))
@@ -863,7 +875,7 @@ private def passValue (L : ℝ) (q : ℕ) {n : ℕ} (W W₀ : Weights H d n) (i 
   | .gateChange v b =>
       let x := preact E.φ E.data W v.val b i
       let y := preact E.φ E.data W₀ v.val b i
-      |L|*(1+|x|+|y|)^q * ((n : ℝ)^(hiddenFreeze p)*(x-y)) *
+      |L| * (1+|x|+|y|)^q * ((n : ℝ)^(hiddenFreeze p)*(x-y)) *
         ((n : ℝ)^p.outInit * upstream E.φ E.data W₀ (H-v.val) b i)
   | .transposeUpdate v b => ∑ j, (n : ℝ)^(hiddenFreeze p) *
       (W (.middle v j i)-W₀ (.middle v j i)) * ((n : ℝ)^p.outInit * sensitivity E.φ E.data W v.succ.val b j)
@@ -883,18 +895,19 @@ private theorem pass_sources_of_values {n : ℕ} (hn : 0 < n) (hg : p.InitFaithf
     | input i j =>
       first
       | exact ⟨h i (.data b j), h i (.data b j)⟩
-      | simpa only [jacobianFactor, if_true, Edge.layer, show p.d 0 - p.a 0 = p.outInit from he 0] using
-          And.intro (h i (.adjoint false 0 b)) (h i (.adjoint true 0 b))
+      | simp only [jacobianFactor, if_true, Edge.layer, show p.d 0 - p.a 0 = p.outInit from he 0]
+        exact ⟨h i (.adjoint false 0 b), h i (.adjoint true 0 b)⟩
     | middle v i j =>
       first
       | exact ⟨h j (.feature false v.castSucc b), h j (.feature true v.castSucc b)⟩
-      | simpa only [jacobianFactor, if_true, Edge.layer, he] using
-          And.intro (h i (.adjoint false v.succ b)) (h i (.adjoint true v.succ b))
+      | simp only [jacobianFactor, if_true, Edge.layer, he]
+        exact ⟨h i (.adjoint false v.succ b), h i (.adjoint true v.succ b)⟩
     | output i =>
       first
       | exact ⟨h i (.feature false (Fin.last H) b), h i (.feature true (Fin.last H) b)⟩
       | simp only [jacobianFactor, if_true, Edge.layer, hread, Real.rpow_zero, one_mul, abs_one,
-          and_self]; linarith
+          and_self]
+        linarith
   · intro b e
     have hd (v : Fin (H+1)) (i : Fin n) (g : ℝ) (hg' : g ≤ p.r) :
         (n : ℝ)^g * |E.feature true v W i b - E.feature true v W₀ i b| ≤ M := by
@@ -904,7 +917,8 @@ private theorem pass_sources_of_values {n : ℕ} (hn : 0 < n) (hg : p.InitFaithf
     cases e with
     | input i j => simpa [jacobianFactor] using hM₀
     | middle v i j => exact hd v.castSucc j _ (by
-        rw [freezeLoss,if_neg (Fin.castSucc_ne_last v.succ)]; exact min_le_left _ _)
+        rw [freezeLoss, if_neg (show (Edge.middle v i j).layer ≠ _ from Fin.castSucc_ne_last v.succ)]
+        exact min_le_left _ _)
     | output i => exact hd (Fin.last H) i _ (by simp [Edge.layer,freezeLoss])
   · intro i
     exact h i .readout
@@ -914,7 +928,7 @@ private theorem pass_sources_of_values {n : ℕ} (hn : 0 < n) (hg : p.InitFaithf
     let v : Fin (H+1) := ⟨H-j,Nat.lt_succ_of_le (Nat.sub_le H j)⟩
     let x := preact E.φ E.data W v.val b i
     let y := preact E.φ E.data W₀ v.val b i
-    let g := |L|*(1+|x|+|y|)^q
+    let g := |L| * (1+|x|+|y|)^q
     have hv : H-v.val = j := by dsimp only [v]; omega
     have hg₀ : 0 ≤ g := mul_nonneg (abs_nonneg _) (pow_nonneg (by positivity) _)
     have hgate : |deriv E.φ x - deriv E.φ y| ≤ g*|x-y| := by
@@ -924,7 +938,9 @@ private theorem pass_sources_of_values {n : ℕ} (hn : 0 < n) (hg : p.InitFaithf
     let u := (n : ℝ)^p.outInit * upstream E.φ E.data W₀ j b i
     change |a*u*(deriv E.φ x-deriv E.φ y)| ≤ M
     calc
-      _ ≤ |a*u|*(g*|x-y|) := by rw [abs_mul]; exact mul_le_mul_of_nonneg_left hgate (abs_nonneg _)
+      _ ≤ |a*u| * (g*|x-y|) := by
+        rw [abs_mul]
+        exact mul_le_mul_of_nonneg_left hgate (abs_nonneg _)
       _ = |g*(a*(x-y))*u| := by simp only [abs_mul, abs_of_nonneg hg₀]; ring
       _ ≤ M := by simpa only [passValue,hv,g,a,u,x,y] using h i (.gateChange v b)
   · exact hop
@@ -988,6 +1004,7 @@ private theorem register_pass_value (hi : p.InitStable) (hb : p.TrainBounds)
     change (w.n : ℝ)^(hiddenFreeze p + p.b o - p.c o) * ((w.n : ℝ)^(p.a o+p.c o)*_) =
       (w.n : ℝ)^(hiddenFreeze p) * ((w.n : ℝ)^p.outInit*_)
     rw [← mul_assoc,hscale,mul_assoc]
+    rfl
   | gateChange v b =>
     have ab {f : TrainingField H d B} (hf : Register ok f) : Register ok (fun w i j => |f w i j|) := by
       apply Register.unary (f := fun x : ℝ => |x|) _ hf
@@ -1042,8 +1059,12 @@ private theorem prescribed_passes_congr (η : ℝ) {χ ψ : ℕ → Rows B} {s :
     | succ v ih =>
       have he := ih (Nat.le_of_succ_le hv)
       have hu (j : Fin (v+1)) : χ j.val = ψ j.val := hχ _ (by have := j.isLt; omega)
-      simp only [history,he]
-      simp only [rawUpdate,optimizerInput,prescribed,routine,hu]
+      have hraw : rawUpdate (n := n) p E.φ E.data (E.routine (prescribed η χ)) v =
+          rawUpdate p E.φ E.data (E.routine (prescribed η ψ)) v := by
+        funext past e
+        simp only [rawUpdate,optimizerInput,prescribed,routine,hu]
+      simp only [history,he,hraw]
+      rfl
   simp only [prescribedPasses,weights,trained,hh s (Nat.le_succ s),hh (s+1) le_rfl]
 
 /-- Linear interpolation between successive stored updates also has stored changes. -/
@@ -1135,7 +1156,8 @@ private theorem prescribed_pass_program (hi : p.InitStable) (hg : p.InitFaithful
     | h v ih =>
       intro hv m
       cases v with
-      | zero => exact (Register.const 0).congr fun w _ i j => by
+      | zero =>
+        exact (Register.const 0).congr fun w _ i j => by
           simp only [changeField,W,weights,trained,history,sub_self,mul_zero]
       | succ v =>
         have hvs : v ≤ s := by omega
@@ -1179,7 +1201,7 @@ private theorem prescribed_pass_program (hi : p.InitStable) (hg : p.InitFaithful
   obtain ⟨slots,hslots⟩ := Register.family hf
   obtain ⟨f,hf',hrepr⟩ := hslots slots (fun _ h => h)
   obtain ⟨P,K,idx,_,hP⟩ := compile_row_exprs f hf' (fun _ _ => 0)
-    (fun _ _ _ _ _ => Blocks.PLx.const _)
+    (fun _ _ _ _ => Blocks.PLx.const _)
   refine ⟨_,K,P,?_⟩
   intro n hn z R hR χ hχ t ht
   let w : TrainingDraw H d J := ⟨n,hn,z,t,fun b => χ (addr.symm b).1.val (addr.symm b).2⟩
@@ -1187,7 +1209,7 @@ private theorem prescribed_pass_program (hi : p.InitStable) (hg : p.InitFaithful
     funext b
     simp only [signal,dif_pos hj,w,Equiv.symm_apply_apply]
   have hw := E.prescribed_passes_congr p η herr l z t
-  refine ⟨(w.sample slots).c,?_,?_⟩
+  refine ⟨MuSample.c (w.sample slots),?_,?_⟩
   · apply (pi_norm_le_iff_of_nonneg (zero_le_one.trans hR)).2
     intro a
     change |((Fintype.equivFin slots).symm a).val.value t n w.b| ≤ R
@@ -1203,7 +1225,7 @@ private theorem prescribed_pass_program (hi : p.InitStable) (hg : p.InitFaithful
     intro i j
     have hr := (hP (w.sample slots) i).1 (u,j)
     rw [hrepr w trivial i i (u,j)] at hr
-    change P.rows K (w.sample slots).c z i (idx (u,j)) =
+    change P.rows K MuSample.c (w.sample slots) z i (idx (u,j)) =
       E.passValue p L q (E.prescribedPasses p (prescribed η (signal w)) s l z t u) (initial p z) i j at hr
     rw [hw] at hr
     rw [← hr]
@@ -1259,8 +1281,6 @@ private theorem prescribed_pass_row_moment (hi : p.InitStable) (hg : p.InitFaith
     have h := (hs u).ordinary b back e
     exact ⟨h.1.trans hMV, h.2.trans hMV, hgap u b back e⟩
 
-#print axioms prescribed_pass_row_moment
-
 /-- A common scalar envelope survives the finite signal contraction and the head projection. -/
 private def packJacobians {s : ℕ} (a : Fin B) (χ : Fin (s+1) → Rows B) :
     (Fin ((s+1)+1) → Rows B) →ₗ[ℝ] Rows ((s+1)+1) where
@@ -1296,7 +1316,6 @@ private theorem packJacobians_bound {s : ℕ} (a : Fin B) (χ : Fin (s+1) → Ro
       _ = (B : ℝ) * (M * A) := by simp [nsmul_eq_mul]
       _ ≤ M * (M * A) := mul_le_mul_of_nonneg_right hB (mul_nonneg (zero_le_one.trans hM) hA)
       _ = _ := by ring
-
 
 /-- A common moment envelope for the Jacobian histories and their scaled mean-square difference. -/
 private theorem prescribed_jacobian_box_energy (hi : p.InitStable) (hg : p.InitFaithful)
