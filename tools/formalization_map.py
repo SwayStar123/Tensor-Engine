@@ -379,7 +379,7 @@ ASSUMPTION_DISPOSITIONS = {
                       "exactly where the transform is covariant (the step's grade records; Adam: claim "
                       "adam_sde_scale_invariance); along batch and duration it rests on the schedule's stated "
                       "response premises; noise-dominated on a fixed problem it keeps eps relative to them along "
-                      "duration, not proved a final-loss optimum"),
+                      "duration where the visited noise scale does not move with D, not proved a final-loss optimum"),
     "dominant eps": ("conditional transfer regime — declared by the user, not checked: eps dominates its damped "
                      "quantities over the whole range (binding where they are largest); a derived lr fixes only lr "
                      "times eps to the power it enters the step at (read off the records)"),

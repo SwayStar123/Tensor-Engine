@@ -370,16 +370,12 @@ for _name in ("alpha", "s_qk", "s_z"):
 COMPLETE_D_P_EPS_OVER_ENGINE = Mono.of(tokens="1/2")   # paper eps / engine eps on the noise-dominated family
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
     "Differing assumption, not a paper error (docs/research/adam_eps_duration.md). The paper's sqrt(m_D/m_B) [tab:47] "
-    "is Malladi's batch rule at kappa = m_B/m_D: 'B and D grown together need no change' [cdp:151-154] composed with "
-    "the batch rule [cdp:173-174]; its text derives no eps factor [cdp:99-104], argues eps-matches-gradient for width "
-    "[app:169,179,185] and says its token rule changes the SNR [cdp:151-154]. Both rules agree along B at fixed D "
-    "(docs/papers/adaptive_sde.md [sqrt_scaling:8-10]). Along D the trajectory law reads eps only as eps * sqrt(B) "
-    "(Adam's gauge, claim adam_sde_scale_invariance): the engine's D^0 is the exact invariance on its iso-horizon "
-    "family (mean gradient ~ D^-1/2 at fixed one-sample noise); the paper's D^1/2 is exact on the same family in "
-    "another gauge (one-sample noise ~ D^1/2), which a fixed loss does not give. On a fixed noise-dominated loss "
-    "sqrt(v) carries no D power at a state, so the engine keeps eps / sqrt(v) and the paper raises it by sqrt(m_D), "
-    "tending to a gradient flow of D-independent time and loss. The steps differ by at most (eps / sqrt(v)) * "
-    "(sqrt(m_D) - 1) relative. Neither is a proved final-loss optimum on a fixed loss. Measured: findings 2026-11-23."
+    "is Malladi's batch rule at kappa = m_B/m_D ('B and D grown together need no change' [cdp:151-154] with the batch "
+    "rule [cdp:173-174]); it claims no kept eps / sqrt(v) along D. Both agree along B. Along D the engine's D^0 is "
+    "the weak limit's eps on its iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise) and keeps "
+    "eps / sqrt(v) on a fixed noise-dominated loss whose noise scale does not move with D; the paper's D^1/2 is the "
+    "limit's eps when one-sample noise grows as D^1/2, and on a fixed loss raises eps / sqrt(v) by sqrt(m_D). Neither "
+    "is a proved final-loss optimum on a fixed loss. Measured: findings 2026-11-23."
 
 )
 

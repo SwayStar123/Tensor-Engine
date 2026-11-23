@@ -567,7 +567,7 @@ before they are relied on.
 - **Disagreements with papers.**
   - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
   - Complete(d)P's batch/token ε √(D/B) is Malladi's batch rule at κ = m_B/m_D: a differing assumption, equal to the
-    engine's along B. Along D the engine's B^-½ D^0 is the exact invariance on its iso-horizon family and keeps ε/√v
+    engine's along B. Along D the engine's B^-½ D^0 is the weak limit's ε on its iso-horizon family and keeps ε/√v
     on a fixed noise-dominated loss (√v̂ flat within 0.05 per doubling); the paper's raises ε/√v by √m_D and tends to
     a D-independent loss once ε binds. They differ by at most (ε/√v)(√m_D − 1) per step. Neither is a proved loss
     optimum on a fixed loss; where the loss interpolates √v̂ falls with D and neither keeps ε/√v (2026-11-23).

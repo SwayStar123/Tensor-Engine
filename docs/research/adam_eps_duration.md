@@ -34,16 +34,20 @@ at step sizes h, h′. They agree to that chain's weak error as h → 0, which n
 ends (Malladi's rule, `docs/papers/adaptive_sde.md` [sqrt_scaling:8-10, 14-38, 48-55]; P47 item 1). "Right" =
 approximate law invariance. Both rules are right.
 
-**T2 (duration, iso-horizon family A = a D^-½, σ fixed) [P; the limit C].** √B·A = √h·a, so the trajectory law depends
-on (B, D) through h alone iff ε√B is constant. The engine's eps is the exactly invariant one, at finite size, for every
-memory class and every ρ. Under the paper's eps E = e_b√D → ∞ and the trajectory freezes at θ₀. On the gauge-equivalent
-family (A fixed, σ ∝ √D) the roles swap: the paper's eps is exact and the engine's e₀ drops out. The two families are
-one family in two gauges, so no experiment on either separates the rules; a fixed loss pins the gauge. "Right" = exact
-law invariance.
+**T2 (duration, iso-horizon family A = a D^-½, σ fixed) [P; the limit C].** √B·A = √h·a, so the trajectory law is a
+function of (h, E). Along B ∝ D (fixed h) it is exactly invariant, at finite size, in every memory class and at every
+ρ, iff ε√B is constant on that line. Along D at fixed B, h → 0 and the chain tends to its weak limit, which reads eps
+as E alone [C: P47 item 1, Malladi]: a non-degenerate limit that keeps eps needs E → a positive constant, so the D
+power of eps is 0, with a finite-size error that vanishes as h → 0. Under the paper's eps E = e_b√D → ∞ and the
+trajectory freezes at θ₀. On the gauge-equivalent family (A fixed, σ ∝ √D) the roles swap: the paper's eps keeps the
+limit and the engine's e₀ drops out. The two are one family in two gauges, so an experiment on one of them cannot
+say which rule suits a fixed loss; a fixed loss pins the gauge. "Right" = law invariance (exact along B ∝ D, in the
+limit along D).
 
-**T3 (duration, one fixed loss) .**
+**T3 (duration, one fixed loss).**
 - (a) [S] √v̂ concentrates on E g² = σ²/B + A² at the visited state (slow class; in the fixed class E v̂ is the same). If
-  the compared states' σ does not move with D [A for a general run], √v̂ ∝ B^-½ D^0 under either rule: the engine keeps
+  the run is noise-dominated (A√B/σ ≪ 1) and the compared states' σ does not move with D [A for a general run; false
+  where the loss interpolates and σ shrinks with it], √v̂ ∝ B^-½ D^0 under either rule: the engine keeps
   ρ, the paper has ρ ∝ √m_D. "Right" = keeping the operating point ρ. The engine's rule is right.
 - (b) [S] No rule has a non-degenerate (diffusive) limit along D: that needs A√D/σ = Θ(1), which a fixed loss violates.
   At η ∝ D^-½ and fixed ρ the drift speed is Θ(√D), so the engine's rule has no limit law either; the run converges
@@ -53,7 +57,7 @@ law invariance.
 
       dθ/dt = −(η₀/e_b) ν̂,   dν/dt = c₁(A(θ) − ν),   ν̂ = ν/(1 − e^{−c₁t})        (ODE*)
 
-  a bias-corrected heavy-ball gradient flow of total time η₀/e_b, independent of D, B and σ. Its terminal loss is a
+  a bias-corrected heavy-ball gradient flow of total time η₀/e_b, independent of D, B and σ (run-to-run sd ~ K^-½). Its terminal loss is a
   constant: once ρ ≫ 1 (m_D ≳ ρ_b^-2) more data stops improving the loss. This is the engine's `FIXED_DOMINANT` at
   γ_D = −1 (`tests/test_rule_findings.py`). The engine's rule at ρ ≫ 1 is SGD-momentum of gradient-flow time ∝ √D.
 - (d) [P for the toy; its large-K asymptotics S] Loss optimum on a frozen-v diagonal quadratic, constant lr, no

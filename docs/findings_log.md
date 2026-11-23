@@ -8,10 +8,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 - **Theory** (`docs/research/adam_eps_duration.md`; no engine exponent changes). Adam's trajectory law reads eps
   only as eps sqrt(B) (the step's gauge, claim adam_sde_scale_invariance).
   - Along B at fixed D both rules are Malladi's (B^-1/2), a weak-limit match.
-  - Along D on the iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise) the engine's D^0 is the
-    exact invariance at finite size; the paper's sqrt(D) freezes the run. With one-sample noise ~ D^1/2 instead
-    (the same family in another gauge) the roles swap, so only a fixed loss separates the rules.
-  - On a fixed noise-dominated loss sqrt(v) has no D power at a state: the engine keeps rho = eps / sqrt(v), the
+  - On the iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise) the law is a function of B / D
+    and eps sqrt(B): the engine's eps is exact along B ~ D and the weak limit's along D; the paper's sqrt(D) freezes
+    the run. With one-sample noise ~ D^1/2 instead (the same family in another gauge) the roles swap, so only a
+    fixed loss says which suits a fixed loss.
+  - On a fixed noise-dominated loss whose visited noise scale does not move with D, sqrt(v) has no D power: the engine keeps rho = eps / sqrt(v), the
     paper raises it by sqrt(m_D) and tends to a heavy-ball gradient flow of D-independent time and loss
     (`FIXED_DOMINANT` at gamma_D = -1). No rule is a diffusive invariance there, and neither is a proved loss
     optimum; a quadratic toy has eps* ~ D^0 and lr* ~ D^-1 log D, off both rules' D^-1/2 lr.
@@ -20,7 +21,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 - **Engine.** An emitted eps states its response, generated from the step's grade records: `co-scaled eps` or
   `dominant eps` (unchecked range; only lr * eps^p determined, p read off the records).
 - **Experiment** (`experiments/eps_duration.py`, shipped `param_groups` + `EngineOptimizer`, 5 seeds per round, null
-  = stream split, registered in `experiments/eps_duration_preregistration.md`; failed gates listed there).
+  = stream split, registered in `experiments/eps_duration_preregistration.md`). Gates that did not pass: round 3's
+  C1 (B x4) and C3 (B x1); round 4's P1, N1 (one of 12), N2 (all groups), J1 and J2 (INVALID).
   - sqrt(v_hat) along D on a fixed loss, per doubling (the paper's factor keeps rho only at +1/2): linear toy
     -0.001 +- 0.002 and +0.003 +- 0.001; label-noise MLP, three groups, -0.05 to +0.04 (SE <= 0.009), each >= 60 SE
     from +1/2. Under the paper's eps rho moves +0.46 to +0.55. Planted sqrt(D) controls return +1/2 exactly.
@@ -32,11 +34,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
     -0.06; the engine rule's loss falls at -0.91 per doubling. The registered "slope within 3 SE of 0" failed
     (-0.062 +- 0.002).
   - rho ~ 1, pinned D^-1/2 lr: the paper's transferred point has the lower loss (regret 0.18 against 0.50 log units
-    at D x16): the loss-optimal lr falls as D^-0.79 +- 0.01 and the growing eps supplies part of that cut. The joint
-    optimum's eps* is not resolved (fits not bracketed, gate INVALID); descriptively it moves -0.2 to -0.4 per
-    doubling, 8 to 10 SE from +1/2.
+    at D x16). The joint optimum is not resolved (fits not bracketed, gate INVALID). Its unbracketed numbers,
+    descriptive only: lr* falls as D^-0.79 +- 0.01, faster than the shared D^-1/2; eps* moves -0.21 +- 0.09 (B x1)
+    and -0.38 +- 0.09 (B x4) per doubling, 8 to 10 SE from the paper's +1/2 and, at B x4, 4.4 SE below the engine's 0.
   - Iso-horizon family (verifies the invariance at finite size, cannot separate the rules): loss-optimal eps moves
-    +0.005 +- 0.008 (B x1) and +0.032 +- 0.008 (B x4, resolved; gate failed) per doubling over D x4..64, 62 SE from
+    +0.005 +- 0.008 (B x1) and +0.032 +- 0.008 (B x4, resolved from the engine's 0; gate failed) per doubling over D x4..64, 62 SE from
     the paper's. The gauge control's trajectory is bitwise exact.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step

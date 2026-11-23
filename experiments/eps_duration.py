@@ -1,6 +1,6 @@
 """Adam eps along batch B and duration D on the shipped path: the engine's eps ~ B^-1/2 D^0 (`sde.schedule`; it keeps
 rho = eps / sqrt(v_hat)) against Complete(d)P's sqrt(D / B), Malladi's batch rule with kappa = m_B / m_D (a differing
-convention, `tests.references`). Both share lr, betas and steps. Protocol: experiments/eps_duration_preregistration.md;
+assumption, `tests.references`). Both share lr, betas and steps. Protocol: experiments/eps_duration_preregistration.md;
 criteria: `REGISTERED`, `AMENDED`, `AMENDED_2`, `REGISTERED_R4`.
 - weak (C): the engine's run family `WEAK` (mean gradient ~ D^-1/2 at fixed one-sample noise), on which Adam's law is
   invariant under the engine's eps. This verifies that invariance at finite size; it does not decide between the rules
@@ -443,8 +443,8 @@ def weak_verdicts(cur: dict, batches, durations, seeds, grid=EPS_GRID) -> dict:
         slopes = [slope(durations, [2.0 ** star[rb, rd, s] for rd in durations]) for s in seeds]
         null_slope = _null_slope([np.array([split[rb, d, s] for d in durations]).T for s in seeds], x)
         resid = [math.log(cur[rb, hi, s]["loss"][:, i0].mean() / cur[rb, lo, s]["loss"][:, i0].mean()) for s in seeds]
-        null_resid = math.sqrt(sum(_split_sd([np.log(cur[rb, d, s]["loss"][:, i0]) for s in seeds]) ** 2
-                                   for d in (lo, hi)) / len(seeds))
+        null_resid = _split_sd([np.log(cur[rb, hi, s]["loss"][:, i0] / cur[rb, lo, s]["loss"][:, i0])
+                                for s in seeds]) / math.sqrt(len(seeds))
         null_level = np.mean([collapse(cur[rb, d, s]["loss"][0], cur[rb, d, s]["loss"][1], 0, window) / 2
                               for d in (lo, hi) for s in seeds])
         excess = {name: [collapse(cur[rb, lo, s]["loss"].mean(0), cur[rb, hi, s]["loss"].mean(0), shift, window)

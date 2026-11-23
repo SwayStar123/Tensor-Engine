@@ -104,7 +104,7 @@ numbers reproduced bit for bit.
   tokens exponent to every seed's eps* slope. Result: PASS, added +0.5 on each seed (planted slope +0.549, SE 0.019).
 - F3's retuned lr is the argmin on a 0.5-octave grid. It can be off by up to 1/4 octave per rule, so "more than an lr
   cut" is not resolved at this resolution. Round 4's J fits the vertex.
-- Framing: the paper's eps is Malladi's batch rule with kappa = m_B/m_D, a differing convention. It is not "eps tracks
+- Framing: the paper's eps is Malladi's batch rule with kappa = m_B/m_D, a differing assumption. It is not "eps tracks
   sqrt(v)". F1 is a bias check of the EMA and clocks on a state-independent second moment; round 4's N tests a drifting
   one. Steps are read from `SCHEDULE.steps` (no number changes). From here on the criteria live only in the script's
   dicts; this file states the rationale and the outcomes.
@@ -153,23 +153,24 @@ the referee derivation's (ii), T4 and its prediction table.
 ## Round 4 results (preregistration and constants committed at 0760435 before the runs)
 
 `--stage eps_dominant`, `nonlinear`, `joint`: 164 s, 136 s, 1070 s. Seeds 400..404, 4 dof, SE = max(seed, null). The
-derivation cited above is `docs/research/adam_eps_duration.md`; its T3 is the "T4" of this section. Every gate is
-reported as registered. Three registered gates did not pass (P1, N2, J1/J2 INVALID).
+derivation cited above is `docs/research/adam_eps_duration.md`; its T3 is the "(ii)" and "T4" of this section. Every gate is
+reported as registered. Eight did not pass: P1, N1 (one of 12), N2 (three groups), J1 (B x1, B x4) and J2 (INVALID).
 - **P1 FAIL, P2 PASS, P3 PASS** (linear, eps x 16, measured log2 rho_b +4.64). Tail-loss D-slope over D x{4,16,64}:
   paper -0.062 (SE 0.002), resolved from the registered 0; engine -0.913 (SE 0.011). log2 (paper loss / ODE*'s) at D
   x1, 4, 16, 64: +0.631, +0.323, +0.156, +0.076 (halving per D x4, the O(1/rho) approach). The paper rule's loss is
   converging to the D-independent ODE* value from above; its remaining slope is that approach, so the registered
   "within 3 SE of 0" was too strict at this rho and fails. Stream-split sd of the paper rule's log2 loss: 0.012, 0.009,
-  0.007, 0.003.
+  0.007, 0.003: about D^-1/3, slower than the registered ~D^-1 and than the derivation's K^-1/2 sd (unexplained).
 - **N1** (label-noise MLP; sqrt(v_hat) D-slope, B x1 / B x4). Engine rule: W1 -0.010 / -0.010 (SE 0.004), b1 -0.020 /
   -0.040 (SE 0.007 / 0.009), W2 +0.001 / -0.024 (SE 0.003 / 0.004). Paper rule: W1 -0.020 / -0.020, b1 -0.029 / -0.053,
   W2 +0.035 / -0.000 (SE 0.003 to 0.007). 11 of 12 PASS; W2 under the paper rule at B x1 FAILS the "<= 3 SE above 0"
   clause (+0.035, SE 0.005). Every slope is >= 60 SE from the +1/2 the paper's factor needs. Several are resolved
   below 0 (to -0.05): the longer run sits at a slightly lower-noise state.
 - **N2 FAIL** (all three groups): B-slope -0.492 (SE 0.002), -0.458 (SE 0.005), -0.453 (SE 0.003), resolved from the
-  registered -1/2 by 0.01 to 0.05. The MLP's gradient is not purely noise-dominated at these cells, so the gate's
-  premise does not hold there; the slope is resolved from 0 by > 90 SE, and N3 (exact planted +1/2, all groups, both
-  tasks) PASSES, so the statistic resolves a slope.
+  registered -1/2 by 0.01 to 0.05 (unexplained; a mean-gradient share of the second moment would give this sign,
+  not tested). The slope is resolved from 0 by > 90 SE. N3 PASSES (planted +1/2 returned exactly, all groups, both
+  tasks): it shows the statistic carries a sqrt(D) scaling of the gradient through, not its sensitivity at the noise
+  level; the SEs above (<= 0.009) show that.
 - **N4** (descriptive). Label noise: rho D-slope under the engine +0.010 to +0.040 at W1, b1, -0.001 / +0.024 at W2;
   under the paper +0.465 to +0.553. Label-free (interpolating) MLP: sqrt(v_hat) FALLS with D, slope -0.29 to -0.38
   under the engine and -0.20 to -0.37 under the paper (SE <= 0.02), so rho grows by +0.29 to +0.38 per D doubling
@@ -177,7 +178,8 @@ reported as registered. Three registered gates did not pass (P1, N2, J1/J2 INVAL
 - **J1 INVALID, J2 INVALID, J3 descriptive** (linear). The 3x3 fits are not bowls at most cells (the lr-eps ridge), so
   the registered optimum is not bracketed and J decides nothing. The numbers, as descriptive only: eps* D-slope
   -0.21 (SE 0.09, B x1) and -0.38 (SE 0.09, B x4), 8 and 10 SE from the paper's +1/2 and 2.4 and 4.4 SE below the
-  engine's 0; lr* D-slope -0.787 (SE 0.014) and -0.822 (SE 0.012) against the shared -1/2. Regret of the transferred
+  engine's 0 (were the B x4 fit valid, the registered map would count it against the engine's D^0, and not for the
+  paper); lr* D-slope -0.787 (SE 0.014) and -0.822 (SE 0.012) against the shared -1/2. Regret of the transferred
   (lr, eps) over the grid minimum, log loss at D x4 / x16: engine 0.142 / 0.495, paper 0.068 / 0.177 (B x1; B x4 alike).
   J2's planted shift returned +0.500000000000 but on unbracketed fits.
 
@@ -185,6 +187,6 @@ What round 4 says. On a fixed loss sqrt(v_hat) never grows as the paper's factor
 to within 0.05 per doubling, so the engine's eps keeps rho and the paper's raises it by sqrt(m_D). Where the loss
 interpolates, sqrt(v_hat) falls with D and neither rule keeps rho; the paper's is further off. With eps binding hard
 the paper's rule approaches a D-independent loss while the engine's keeps improving. At rho ~ 1 and the pinned D^-1/2
-lr the paper's transferred point is nearer the loss optimum (lower regret), because the loss-optimal lr falls faster
-than D^-1/2 and a growing eps supplies part of that cut. The loss-optimal eps* is not resolved (J INVALID); it does
-not grow.
+lr the paper's transferred point has the lower loss on the grid (lower regret). The loss-optimal (lr*, eps*) is not
+resolved (J INVALID); its unbracketed numbers have lr* falling faster than D^-1/2, which a growing eps would partly
+supply, and eps* falling.
