@@ -554,6 +554,7 @@ private theorem encoded_matrix_action {v : Rows k d} (hv : EncodedRows N v) (w :
         have ht : Q.tr b = Q₀.tr b := if_neg (by omega)
         unfold Program.rows at hr ⊢
         simp only [IV.gvarsV, ht, hr]
+        rfl
     have hx : IV.inpV Q.σ (fixed Q.input c) (fixed Q.ψ c) z.1
         (Q.rows (K + 1) c z) = v n z := by
       rw [hrows _ le_rfl]
@@ -1265,6 +1266,7 @@ theorem encode_backward (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Ro
         Ops.linearT 1 (w.hidden l) b i * deriv N.act (w.h N.act ξ l.castSucc i) := by
       unfold Weights.back
       rw [Fin.reverseInduction_castSucc]
+      rfl
     have hb : (fun a => b a / c) = fun a => c⁻¹ * b a :=
       funext fun a => by rw [div_eq_mul_inv, mul_comm]
     change Ops.linearT 1 (w.hidden l) (fun a => b a / c) i * deriv N.act (w.h N.act ξ l.castSucc i) =
@@ -1685,7 +1687,7 @@ private theorem init_pre_factor (p q : AbcParam (k + 1)) (φ : ℝ → ℝ) (ξ 
     exact init_sum_factor hn _ _ _ _ _
   | succ j ih =>
     intro hp i
-    have hj : j.castSucc < j.succ := Fin.castSucc_lt_succ j
+    have hj : j.castSucc < j.succ := Fin.castSucc_lt_succ
     have hprev (v : Fin n) : (initWeights p z).x φ ξ j.castSucc v =
         (initWeights q z).x φ ξ j.castSucc v := by
       have hh := ih (fun a ha => hp a (ha.trans hj)) v
@@ -1812,7 +1814,9 @@ private theorem hiddenPrefix_mp (k n j : ℕ) (hj : j ≤ k) :
   cases k with
   | zero =>
     obtain rfl : j = 0 := Nat.eq_zero_of_le_zero hj
-    exact ⟨measurable_const, by simp [hiddenPrefix, Limits.progLaw]⟩
+    exact ⟨measurable_const, by
+      simp only [hiddenPrefix, Limits.progLaw]
+      exact (Measure.map_const (matsLaw 0 n) ()).trans (by rw [measure_univ, one_smul]; rfl)⟩
   | succ k =>
     let m (r : ℕ) : Fin (k + 1) := if h : r < k + 1 then ⟨r, h⟩ else 0
     have hinj (s t : ℕ) (hst : s < t) (ht : t < j) : m s ≠ m t := by
@@ -1826,6 +1830,7 @@ private theorem hiddenPrefix_mp (k n j : ℕ) (hj : j ≤ k) :
       | succ i ih =>
         have hit : i < k + 1 := lt_of_lt_of_le (Nat.lt_of_succ_le hi) hj
         simp only [hiddenPrefix, toPS, m, dif_pos hit, ih (Nat.le_of_succ_le hi)]
+        rfl
     rw [show (fun W : Idx (k + 1) n → ℝ => hiddenPrefix W j) = toPS m n j from
       funext fun W => he W j le_rfl]
     exact ⟨measurable_toPS m n j, matsLaw_map_toPS m n j hinj j le_rfl⟩
@@ -1864,7 +1869,9 @@ private theorem initPrefix_pre (hi : N.param.InitStable) (ξ : Input d) {n : ℕ
     change Ops.linear (1 / Real.sqrt n) (if h : j.val < k then blk z.2 ⟨j.val,h⟩ else 0)
       (fun i => N.act (Limits.pre d n 1 N.act ξ j.val (initPrefix j.val z) i)) =
       Ops.linear 1 ((initWeights N.param z).hidden j) ((initWeights N.param z).x N.act ξ j.castSucc)
-    rw [dif_pos j.isLt, ih]
+    have ih' : Limits.pre d n 1 N.act ξ j.val (initPrefix j.val z) =
+        (initWeights N.param z).h N.act ξ j.castSucc := ih
+    rw [dif_pos j.isLt, ih']
     funext i
     simp only [Ops.linear_apply, initWeights, hc, hw, Weights.x, mul_one, Finset.sum_mul]
     exact Finset.sum_congr rfl fun _ _ => by ring
@@ -2003,7 +2010,7 @@ private theorem standard_energy_L1 {φ : ℝ → ℝ} (hφ : Smooth φ) (ξ : In
     have hmeas := ((hm n).sub_const b).aestronglyMeasurable (μ := drawLaw k d n)
     change eLpNorm ((fun u => Q n u - b) ∘ (fun z : Samples k d => z n)) 1 ν = _
     rw [eLpNorm_comp_measurePreserving hmeas he, eLpNorm_one_eq_lintegral_enorm hmeas]
-    simpa only [Real.norm_eq_abs] using
+    simpa only [Real.norm_eq_abs, Pi.sub_apply] using
       (ofReal_integral_norm_eq_lintegral_enorm ((hI n).sub (integrable_const b))).symm
   have hb' : Tendsto (fun n => eLpNorm (F n - fun _ => b) 1 ν) atTop (𝓝 0) := by
     simpa only [hnorm, ENNReal.ofReal_zero] using
@@ -2014,7 +2021,10 @@ private theorem standard_energy_L1 {φ : ℝ → ℝ} (hφ : Smooth φ) (ξ : In
   obtain ⟨_, heq⟩ := (tendstoInMeasure_ae_unique
     (tendstoInMeasure_of_tendsto_eLpNorm (p := 1) one_ne_zero hb') hq').exists
   have hbq : b = q := heq
-  exact ⟨Eventually.of_forall hI, hbq ▸ hb'⟩
+  exact ⟨Eventually.of_forall hI, by
+    change Tendsto (fun n => eLpNorm (F n - fun _ => q) 1 ν) atTop (𝓝 0)
+    rw [← hbq]
+    exact hb'⟩
 
 /-- The positive Gaussian RMS limit also identifies the limiting second moment. -/
 private theorem standard_init_rms {φ : ℝ → ℝ} (hφ : Smooth φ) (hne : ∃ x, φ x ≠ 0)
@@ -2149,7 +2159,7 @@ private theorem initReadout_square (hφ : Smooth N.act) (ξ : Input d) {n : ℕ}
   have hiF : Integrable (fun p => F p ^ 2) (μ.prod γ) := by
     apply (integrable_prod_iff hFm.aestronglyMeasurable).2
     refine ⟨ae_of_all _ fun p => (hslice p).1, ?_⟩
-    simp only [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _), hmean]
+    simp only [Real.norm_eq_abs, abs_sq, hmean]
     exact hAi.const_mul _
   refine ⟨(hjoin.integrable_comp hlogm.aestronglyMeasurable).1 (by
     simpa only [Function.comp_def, hF] using hiF), ?_⟩
@@ -2218,7 +2228,7 @@ theorem initial_iff [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0)
           (fun n hn z => by
             change Soundness.rms ((initWeights N.param z).h N.act ξ l) = _ * Soundness.rms ((initWeights q z).h N.act ξ l)
             rw [funext (init_pre_factor N.param q N.act ξ hn z l ih), Soundness.rms_smul,
-              abs_of_pos (Real.rpow_pos_of_pos (Nat.cast_pos.mpr hn) _)])
+              abs_of_pos (show 0 < widthScale n _ from Real.rpow_pos_of_pos (Nat.cast_pos.mpr hn) _)])
         exact sub_eq_zero.mp he
     exact ⟨fun l => (hc l).trans (hq.1 l), (initReadout_bound_iff N hφ hne ξ hx hc).1 hread⟩
   · intro hi ξ hx

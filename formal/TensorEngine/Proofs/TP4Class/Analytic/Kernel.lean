@@ -560,7 +560,10 @@ private lemma initial_bp_grams (hφ : Smooth N.act) (hi : N.param.InitStable) (�
     calc
       P i.castSucc = ∏ j : Layer k, (if j = i.castSucc then D j else 1) *
           (if i.succ ≤ j then D j else 1) := Finset.prod_congr rfl (fun j _ => hs j)
-      _ = D i.castSucc * P i.succ := by simp [Finset.prod_mul_distrib, P]
+      _ = D i.castSucc * P i.succ := by
+        rw [Finset.prod_mul_distrib]
+        congr 1
+        simp [Finset.prod_ite_eq']
   filter_upwards [initial_bp_contractions N hφ hi ξ ζ] with z hz
   intro l
   refine ⟨(hz l).1, ?_⟩
@@ -583,7 +586,7 @@ private lemma reweight_gram {a b c : ℝ} {x : ℕ → ℝ} (hab : b ≤ a)
     Tendsto (fun n => widthScale n a * x n) atTop (𝓝 (if a = b then c else 0)) := by
   by_cases he : a = b
   · subst a
-    simpa only [if_pos rfl] using hx
+    simpa using hx
   rw [if_neg he]
   have hd : Tendsto (fun n => widthScale n (a - b)) atTop (𝓝 0) :=
     (tendsto_rpow_neg_atTop (sub_pos.mpr (lt_of_le_of_ne hab (Ne.symm he)))).comp
@@ -616,12 +619,10 @@ theorem finite_tangent_limit (hφ : Smooth N.act) (hp : N.param.Pseudostable) (h
       (𝓝 (featureCov N.act l.val ξ ζ)) := by
     cases l using Fin.cases with
     | zero =>
-        simpa only [I, Fin.cases_zero, fan, AbcParam.firstIndicator, Fin.val_zero,
-          if_pos rfl, sub_self, widthScale, neg_zero, Real.rpow_zero, one_mul, featureCov] using
+        simpa [I, fan, AbcParam.firstIndicator, widthScale, featureCov] using
           (tendsto_const_nhds : Tendsto (fun _ : ℕ => Training.gram ξ ζ) atTop _)
     | succ j =>
-        simpa only [I, Fin.cases_succ, fan, AbcParam.firstIndicator, Fin.val_succ,
-          Nat.succ_ne_zero, if_false, sub_zero] using (hz j.castSucc).1
+        simpa [I, fan, AbcParam.firstIndicator, X, w] using (hz j.castSucc).1
   have hbody (l : Layer k) : Tendsto
       (fun n => widthScale n (N.param.stepCost l.castSucc) * B l n * I l n) atTop
       (𝓝 (if s + N.param.layerR l = 1 then bodyKernel N l ξ ζ else 0)) := by
@@ -829,6 +830,8 @@ private lemma initial_feature_gram (hφ : Smooth N.act) (hi : N.param.InitStable
   refine h.congr' ((eventually_gt_atTop (1 : ℕ)).mono fun n hn => ?_)
   have hn' : (1 : ℝ) < n := by exact_mod_cast hn
   simp only [finiteTangent, hw, hbody, hout]
+  have hact (q : ℝ) : (M q).act = N.act := rfl
+  simp only [Pi.div_apply, hact]
   rw [add_sub_add_right_eq_sub]
   have hden : 1 - (n : ℝ)⁻¹ ≠ 0 := sub_ne_zero.mpr (ne_of_gt (inv_lt_one_of_one_lt₀ hn'))
   apply (div_eq_iff hden).2
@@ -866,6 +869,7 @@ private lemma refreshed_initial_logit {n : ℕ} (ξ : Input d) (z : Draw k d n) 
     | succ j ih =>
       simp only [Weights.h, Fin.induction_succ] at ih ⊢
       rw [ih]
+      rfl
   change (initWeights N.param z').f N.act ξ = _
   simp only [Weights.f, Ops.linear_apply, mul_one, Weights.x, h]
   apply Finset.sum_congr rfl
@@ -897,8 +901,9 @@ private lemma initial_panel_limit (hφ : Smooth N.act) (hi : N.param.InitStable)
     · have hpos : 0 < 2 * s - 1 := by
         have hlt : 1 / 2 < s := lt_of_le_of_ne hi.2 (Ne.symm he)
         linarith
-      simpa only [b, if_neg he, neg_sub] using
-        (tendsto_rpow_neg_atTop hpos).comp tendsto_natCast_atTop_atTop
+      have hc := (tendsto_rpow_neg_atTop hpos).comp tendsto_natCast_atTop_atTop
+      simp only [b, if_neg he]
+      exact hc.congr fun n => by simp only [Function.comp, neg_sub]
   let A (n : ℕ) (z : Draw k d n) : Matrix (Fin m) (Fin n) ℝ := Matrix.of fun i j =>
     widthScale n s * (initWeights N.param z).x N.act (xs i) (Fin.last k) j
   have ha (n : ℕ) (i : Fin m) (j : Fin n) : Measurable (fun z => A n z i j) :=
@@ -927,6 +932,7 @@ private lemma initial_panel_limit (hφ : Smooth N.act) (hi : N.param.InitStable)
         ((n : ℝ) ^ (1 - 2 * s) / n) * x from fun x => by ring, hscale, Finset.mul_sum]
       exact Finset.sum_congr rfl fun a _ => by ring
     · intro n
+      show Measurable fun z => ∑ a, A n z i a * A n z j a
       exact Finset.measurable_sum _ fun a _ => (ha n i a).mul (ha n j a)
   refine ⟨CLT.gram_limit_posSemidef A hgram, ?_⟩
   have h := CLT.gaussian_matrix_clt (drawLaw k d) A hA (initialCovMatrix N xs) hgram
@@ -963,8 +969,9 @@ private lemma realize_initial_panels
   let P : ProbabilityMeasure C := (U.map laws).lim
   have hp : TendstoInDistribution pack (U : Filter ℕ) id (drawLaw k d) P := by
     refine ⟨fun n => (hpack n).measurable.aemeasurable, aemeasurable_id, ?_⟩
-    simpa only [Measure.map_id] using
-      (show Tendsto laws (U : Filter ℕ) (𝓝 P) from (U.map laws).le_nhds_lim)
+    have h0 : Tendsto laws (U : Filter ℕ) (𝓝 P) := (U.map laws).le_nhds_lim
+    simp only [Measure.map_id]
+    exact h0
   let decode (x : C) : Input d → ℝ := fun ξ => (x ξ).toReal
   have hd : Measurable decode := measurable_pi_iff.2 fun ξ =>
     measurable_ereal_toReal.comp (continuous_apply ξ : Continuous (fun x : C => x ξ)).measurable
@@ -988,7 +995,8 @@ private lemma realize_initial_panels
   change ((P : Measure C).map decode).map (fun g i => g (xs i)) = _
   calc
     _ = (P : Measure C).map (unpack ∘ project) :=
-      Measure.map_map (measurable_pi_iff.2 fun i => measurable_pi_apply (xs i)) hd
+      Measure.map_map (g := fun (g : Input d → ℝ) i => g (xs i)) (f := decode)
+        (measurable_pi_iff.2 fun i => measurable_pi_apply (xs i)) hd
     _ = ((P : Measure C).map project).map unpack := (Measure.map_map hu hj.measurable).symm
     _ = _ := by rw [heq, Measure.map_map hu he.measurable, hi, Measure.map_id]
 
@@ -1029,7 +1037,9 @@ theorem initial_law (hφ : Smooth N.act) (hi : N.param.InitStable) :
   have hν {m : ℕ} (xs : Fin m → Input d) : TendstoInDistribution
       (fun n (z : Draw k d n) i => initialLogit N (xs i) n z) atTop id (drawLaw k d) (ν xs) := by
     have ht := (panel xs).2
-    exact ⟨ht.forall_aemeasurable, aemeasurable_id, by simpa only [Measure.map_id] using ht.tendsto⟩
+    refine ⟨ht.forall_aemeasurable, aemeasurable_id, ?_⟩
+    simp only [Measure.map_id]
+    exact ht.tendsto
   obtain ⟨law, hlaw⟩ := realize_initial_panels N hf
   have hm {m : ℕ} (xs : Fin m → Input d) : Measurable (fun (g : Input d → ℝ) i => g (xs i)) :=
     measurable_pi_iff.2 fun i => measurable_pi_apply (xs i)
@@ -1042,7 +1052,9 @@ theorem initial_law (hφ : Smooth N.act) (hi : N.param.InitStable) :
     have he : (⟨(law : Measure (Input d → ℝ)).map (fun g i => g (xs i)), inferInstance⟩ :
         ProbabilityMeasure (Fin m → ℝ)) = ν xs := Subtype.ext (hmap xs)
     rw [he]
-    simpa only [Measure.map_id] using (hν xs).tendsto
+    have h := (hν xs).tendsto
+    simp only [Measure.map_id] at h
+    exact h
   · intro m xs v
     let f (y : Fin m → ℝ) := ∑ i, v i * y i
     have hfm : Measurable f := Finset.measurable_sum _ fun i _ => measurable_const.mul (measurable_pi_apply i)
@@ -1053,7 +1065,7 @@ theorem initial_law (hφ : Smooth N.act) (hi : N.param.InitStable) :
     change (multivariateGaussian 0 (initialCovMatrix N xs)).map
       (fun y : EuclideanSpace ℝ (Fin m) => ∑ i, v i * y i) = _
     rw [gaussian_panel_projection (panel xs).1 v]
-    by_cases h : N.param.initCost (Fin.last _) = 1 / 2 <;> simp [initialCovMatrix, h]
+    by_cases h : N.param.initCost (Fin.last _) = 1 / 2 <;> simp [initialCovMatrix, one_div] at h ⊢ <;> simp [h]
 
 /-- Scalar marginals of the initial process have tight absolute values. -/
 private theorem tight_initial_logit {law : ProbabilityMeasure (Input d → ℝ)}
@@ -1106,7 +1118,7 @@ private def frozenRoutine (u : Routine d) (a : ℕ → ℝ) : Routine d where
   η := u.η
   sample := u.sample
   loss j x := a j * x
-  diff _ := differentiable_const.mul differentiable_id
+  diff j := (differentiable_const (a j)).mul differentiable_id
   continuousGrad j := by
     rw [deriv_const_mul_id']
     exact continuous_const
@@ -1170,9 +1182,12 @@ private lemma slopeResponse_hasDerivAt {n : ℕ} (hφ : Differentiable ℝ N.act
   have hx (i : Fin n) : HasDerivAt (fun a => x a i) (dx i) v :=
     ((hφ.comp (hh (Fin.last k) i)) v).hasDerivAt
   have hv (i : Fin n) : HasDerivAt (fun a => (W a).readout i) (-(u.η * q) * y i) v := by
-    simpa only [W, slopeWeights, Weights.step, frozenRoutine, deriv_const_mul_id', q, y,
-      zero_sub, neg_mul] using (hasDerivAt_const v (w.readout i)).sub
-        ((hasDerivAt_const_mul (x := v) (u.η * q)).mul_const (y i))
+    have h := (((hasDerivAt_id v).const_mul (u.η * q)).mul_const (y i)).const_sub (w.readout i)
+    simp only [W, slopeWeights, Weights.step, frozenRoutine, deriv_const_mul_id', q, y,
+      zero_sub, neg_mul]
+    convert h using 1
+    · rfl
+    · ring
   have hsum := HasDerivAt.fun_sum (u := Finset.univ)
     (fun (i : Fin n) _ => (hv i).fun_mul (hx i))
   have hcoef : (∑ i, ((-(u.η * q) * y i) * x v i + (W v).readout i * dx i)) =
@@ -1342,7 +1357,7 @@ theorem tangent_linearization (hφ : Smooth N.act) (hp : N.param.Pseudostable) (
         calc
           |logits N u (j+1) x n z| = |(logits N u j x n z + -(P n z)) + R n z| := congrArg abs heq
           _ ≤ (|logits N u j x n z| + |-(P n z)|) + |R n z| :=
-            (abs_add_le _ _).trans (add_le_add_right (abs_add_le _ _) _)
+            (abs_add_le _ _).trans (add_le_add (abs_add_le _ _) le_rfl)
           _ = _ := by simp only [P, abs_neg, abs_mul, mul_assoc]
   have h := linearization_of_tight_slopes N hφ hp hr u t ξ
     (fun j _ => tight_continuous_abs (u.continuousGrad j) (htight j (u.sample j)))
