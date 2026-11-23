@@ -1351,8 +1351,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('stream_map', 'delta', 'passthrough', 0, 'dx1'): 'exact',
     ('stream_map', 'delta', 'equicorrelated_sum', 0, 'dx1+gain'):
         "upper_only: coherent depth sum of the maps' own changes (the stated depth-coherence policy)",
-    ('stream_map', 'delta', 'equicorrelated_sum', 1, 'dx1+gain'):
-        "upper_only: the CLT part of the depth sum is not proved attained for the maps' own changes",
     ('stream_map', 'backward', 'passthrough', 0, 'in1: g'): 'exact',
     # ----- zero -----
     ('zero', 'forward', 'passthrough', 0, 'x0'):
