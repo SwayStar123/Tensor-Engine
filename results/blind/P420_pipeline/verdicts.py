@@ -13,7 +13,8 @@ CLASSES = {
     "B1": "post-norm block: depth factor missing on the second branch and on the post-add norms",
     "B2": "eps sized at the first step's gradient where training raises the gradient's scale",
     "B3": "eps of a score-bias table shared by L blocks misses the sum over the blocks",
-    "G1": "exact gauge: the engine's member rescales a constant-initialised gain",
+    "G1": "exact width gauge (tied table / stream scale against the norm gain before the head); the engine's "
+          "member rescales a constant-initialised gain",
     "EQ": "exact symmetry or zero-gradient parameter: same function",
     "W": "engine right, blind solver wrong",
 }
@@ -25,6 +26,7 @@ RULES = [
     ("ngpt", r"alpha|ALPHA", "equivalent", "EQ"),
     ("bert|t5", r".*", "equivalent", "G1"),
     ("t5", r"cross_attn\.[qk]\.weight.(init_std|lr|wd)", "unrefereed", "EQ"),
+    ("t5", r"relative_attention_bias.*eps.*width", "unrefereed", "unjudged"),
     (".*", r"eps", "blind|convention|unrefereed", "B2"),
     (".*", r".*", "engine", "W"),
 ]

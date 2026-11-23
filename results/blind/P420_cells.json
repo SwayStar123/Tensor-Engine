@@ -1167,7 +1167,7 @@
   "winner": "unrefereed",
   "confidence": null,
   "measured": null,
-  "class": "B2"
+  "class": "unjudged"
  },
  {
   "case": "t5",
@@ -1197,7 +1197,7 @@
   "winner": "unrefereed",
   "confidence": null,
   "measured": null,
-  "class": "B2"
+  "class": "unjudged"
  },
  {
   "case": "t5",

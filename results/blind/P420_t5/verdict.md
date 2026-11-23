@@ -52,10 +52,10 @@ Not refereed (classed by reference, see the note above):
 
 - `encoder.blocks.*.attn.q.weight:eps:width`: engine -1, blind -1/2 (B2)
 - `encoder.blocks.*.attn.k.weight:eps:width`: engine -1, blind -1/2 (B2)
-- `encoder.relative_attention_bias.weight:eps:width`: engine -1/2, blind 0 (B2)
+- `encoder.relative_attention_bias.weight:eps:width`: engine -1/2, blind 0 (unjudged)
 - `decoder.blocks.*.self_attn.q.weight:eps:width`: engine -1, blind -1/2 (B2)
 - `decoder.blocks.*.self_attn.k.weight:eps:width`: engine -1, blind -1/2 (B2)
-- `decoder.relative_attention_bias.weight:eps:width`: engine -1/2, blind 0 (B2)
+- `decoder.relative_attention_bias.weight:eps:width`: engine -1/2, blind 0 (unjudged)
 - `decoder.blocks.*.cross_attn.q.weight:init_std:width`: engine -1/2, blind -1 (EQ)
 - `decoder.blocks.*.cross_attn.q.weight:lr:width`: engine -1, blind -3/2 (EQ)
 - `decoder.blocks.*.cross_attn.q.weight:wd:width`: engine 1, blind 3/2 (EQ)
@@ -63,4 +63,4 @@ Not refereed (classed by reference, see the note above):
 - `decoder.blocks.*.cross_attn.k.weight:lr:width`: engine -2, blind -3/2 (EQ)
 - `decoder.blocks.*.cross_attn.k.weight:wd:width`: engine 2, blind 3/2 (EQ)
 
-Classes: B1 = post-norm block: depth factor missing on the second branch and on the post-add norms; B2 = eps sized at the first step's gradient where training raises the gradient's scale; B3 = eps of a score-bias table shared by L blocks misses the sum over the blocks; G1 = exact gauge: the engine's member rescales a constant-initialised gain; EQ = exact symmetry or zero-gradient parameter: same function; W = engine right, blind solver wrong.
+Classes: B1 = post-norm block: depth factor missing on the second branch and on the post-add norms; B2 = eps sized at the first step's gradient where training raises the gradient's scale; B3 = eps of a score-bias table shared by L blocks misses the sum over the blocks; G1 = exact width gauge (tied table / stream scale against the norm gain before the head); the engine's member rescales a constant-initialised gain; EQ = exact symmetry or zero-gradient parameter: same function; W = engine right, blind solver wrong.

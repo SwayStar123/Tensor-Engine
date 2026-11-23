@@ -1,0 +1,7 @@
+L=  2 attn branch/stream 0.0032  ffn branch/stream 0.0127
+L=  4 attn branch/stream 0.0016  ffn branch/stream 0.0128
+L=  8 attn branch/stream 0.0008  ffn branch/stream 0.0128
+L= 16 attn branch/stream 0.0004  ffn branch/stream 0.0128
+L= 32 attn branch/stream 0.0002  ffn branch/stream 0.0128
+attn slope in depth: -0.996
+ffn slope in depth: 0.001
