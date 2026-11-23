@@ -49,7 +49,7 @@ depth (1, 2), example batch 2 x 6 tokens. No knobs: `derivation.factors` is empt
   forgetting (selection) is exact. Traceable alternative not frozen: per-channel trainable A with Δ = sigmoid(s).
 - Conv as unfold windows; `conv_weight` (2n x 4) is Conv1d's (2n x 1 x 4) weight squeezed (refusal 8).
 - Mamba's `x_proj` (inner -> dt_rank + 2N) is three Linears `dt_in`, `B_proj`, `C_proj`: its row blocks, the same
-  function, separate parameter groups (a split of a growing dt_rank + fixed 2N output is not a power law).
+  function, separate parameter groups (chosen up front, untested: a split of an n/16 + 8 output dim is no single power law).
 - dt_rank = n/16 grows with width (Mamba's ceil(d_model/16)).
 - Explicit loop over 6 positions with `torch.cat` (refusal 7 shaped the readout).
 - Init: normal std fan_in^-1/2 (Mamba: kaiming-uniform defaults), embedding std 1, no 1/sqrt(L) out_proj rescale,
