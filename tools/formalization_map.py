@@ -318,6 +318,13 @@ ASSUMPTION_DISPOSITIONS = {
     "kappa step expansion": "estimator premise, stated — `tp.kappa._step_bound` widens the removed h^2 term by a "
                             "remainder bounded only if kappa's step expansion decays at the nearest recorded "
                             "singularity's rate",
+    "kappa limit readout": "transfer reading, approximation, stated — `tp.kappa` reads the readout in its width limit "
+                           "(untied Gaussian, vanishing init logits); the finite-K readout term is added only where "
+                           "the radial rule gives it, the logits' own curvature vanishes by assumption",
+    "kappa sampling normal": "estimator premise, stated — `tp.kappa` reads the replica means of a and b as normal "
+                             "within a Student-t quantile; not a finite-sample guarantee",
+    "unit base ratios": "transfer policy, stated — a unit-scaling rendering fixes the k - 1 per-group base ratios as "
+                        "O(1) constants, not derived",
     "kappa particle bias": "estimator premise, stated — `tp.kappa` reads the particle bias at 2V as |kappa_V - "
                            "kappa_2V|, exact only for an O(1/V) bias",
     "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
@@ -731,7 +738,7 @@ ASSUMPTION_DISPOSITIONS = {
                                   "bound over k"),
     "summed router update": ("conditional modelling approximation — a sign, aligned or flat router update keeps the "
                              "descent exponents, with the along part bounded and the rest summed uncorrelated"),
-    "polar router rows": ("upper-bound reading — `selected_rms` proves the selected-row gain is at most the flat "
+    "polar router rows": ("upper-bound reading — `claims.SELECTED_RMS` proves the selected-row gain is at most the flat "
                           "gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
     "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
                                     "The upper side is decided separately"),
