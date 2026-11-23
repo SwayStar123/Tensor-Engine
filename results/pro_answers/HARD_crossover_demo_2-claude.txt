@@ -26,7 +26,7 @@ V2 [heuristic; numerical on linear reads] What the optimum reads is the width de
    doubling for a degenerate cluster near n, ~-0.05 for a spread spectrum; loaded modes beyond the resolved count:
    positive, +0.4 to +1.
 V3 [numerical] The positive regime needs frozen token features. With the embedding trained at the Engine's rule
-   (std 1, lr = base) the drift is <= 0 in every cell tested (12 cells: quadratic and cross-entropy, read fan-out 8
+   (std 1, lr = base) the drift is <= 0 in every toy cell tested (12 cells: quadratic and cross-entropy, read fan-out 8
    to n/2, with a trained hidden layer, T = 128 and 512, the counted unigram table): secants -0.02 to -1.0. A
    trained hidden matrix alone does not do this (+0.76 with the embedding frozen). At fixed V the effect decays
    like V/n once n > V: a finite-size effect, not an exponent error (§1.5). The demo sits at n < V at every width,
@@ -47,10 +47,12 @@ V6 The joint logits row is a conditional theorem (§4): coherent group means add
    kernel list suffices for the Llama is given. The groups' rows do not add in quadrature: cross-group terms carry 72-89% of the row at CPU shape.
    Theory-only demo slopes, first order, init kernels [heuristic]: Frobenius -0.37, curvature at the unigram -0.035
    per doubling. The hybrids' first-order rows are not their executed rows at any usable lr.
-V7 The registration (§5): `undetermined`. No interval is derived. Expected sign under premise P-res only
-   [heuristic]: <= 0; magnitude undetermined (toys -0.02 to -1.0, not decaying while n is below the loaded token
-   count). Excluded by measurement at CPU shape, not by theory (§6.2): drifts of +0.2 or more (the frozen-feature
-   regime) and round 1's step-1 F/Q readings. The demo's grid (n <= 2048, below the loaded token count) cannot
+V7 The registration (§5): `undetermined`. No interval is derived. Under premise P-res the sign is <= 0
+   [heuristic], magnitude undetermined (toys -0.02 to -1.0, not decaying while n is below the loaded token count).
+   Measured at CPU shape, not derived (§6.2): the Engine arm's drift is within about ±0.1 with its sign
+   unresolved; +0.2 or more (the frozen-feature regime) and round 1's step-1 F/Q readings are excluded; freezing
+   the embedding changes the loss curve by less than its noise, so the toys' token-resolution mechanism does not
+   set the network's optimum there. The demo's grid (n <= 2048, below the loaded token count) cannot
    separate an exponent error from the finite-size effects of §1: the drift test is not a test of the engine's
    exponents.
 
@@ -161,7 +163,8 @@ D2 [numerical, toy class] Reads whose loaded modes are few and resolved (the col
 D3 Not covered by any toy: depth, attention, the mean collapse of §2 interacting with the optimum, weight decay,
    the weight EMA. Which read dominates the network's optimum is not derived.
 Deciding measurements: (a) freeze the embedding (lr 0) at widths 256 and 512 and re-find the optimum: a positive
-shift of the drift confirms §1.5's mechanism in the network; (b) per read, the spectrum of the held-out input Gram
+shift of the drift confirms §1.5's mechanism in the network (done at CPU shape, §6.2: no resolvable shift; the
+demo shape and horizon remain); (b) per read, the spectrum of the held-out input Gram
 weighted by the late residual: loaded modes <= ~16 and separated from the tail put the read in D2.
 
 
@@ -432,8 +435,10 @@ undetermined, so the hybrids' rows stay unpredicted. Minimal premise: the law of
     P-froz  A token-level read with effectively frozen rare-token features dominates. Then +0.4 to +1.
     P-inv   Every dominant read's sample Gram is width-invariant at these widths. Then ~0 (Adam: 0 to about -0.12
             at N/n = ½-1, shrinking like N/n; the positive floor exists for sign descent only).
-  Expected [heuristic]: P-res; sign <= 0; magnitude undetermined. Under Adam no premise here predicts a positive
-  drift except P-froz.
+  Expected [heuristic]: P-res or P-inv; sign <= 0 or none; magnitude undetermined. Under Adam no premise here
+  predicts a positive drift except P-froz. The CPU-shape measurement (§6.2: within ±0.1, frozen-embedding control
+  indistinguishable) favours collapsed position-mixed reads or width-invariant Grams over any token-resolution
+  read, at that shape only.
   Refutation conditions:
     drift > +0.2 beyond noise    refutes P-res and P-inv; consistent with P-froz or a mechanism of D3. Excluded at
                                  CPU shape (§6.2).
@@ -447,9 +452,9 @@ undetermined, so the hybrids' rows stay unpredicted. Minimal premise: the law of
   can fail a |drift| <= tau test without any rule being wrong. The preregistration should say so, and carry the
   two deciding measurements of §1.7.
 Statement for PROTOCOL.md: "Engine width drift: undetermined. The step-one statistics the engine emits (P_eff, the
-meeting fans) do not fix the drift of the lr optimum (counterexample pair, round 2 §1.4). Expected sign: not
-positive, from token resolution through the trained embedding and collapsed position-mixed reads; magnitude not
-derived. A drift above +0.2 octaves per doubling would contradict the expected mechanism. At widths below the
+meeting fans) do not fix the drift of the lr optimum (counterexample pair, round 2 §1.4). Expected: not
+positive, magnitude not derived; at CPU shape the measured drift is within ±0.1 octaves per doubling with its
+sign unresolved. A drift above +0.2 would contradict the expected mechanisms. At widths below the
 vocabulary's loaded token count this test does not test the engine's exponents."
 
 5.2 Engine rule: changes to round 1's §6.3-§6.5
@@ -509,7 +514,27 @@ t = 8 (B = 32). Full tables for lr 2^-9, 2^-7, widths 128 and 512, the two warmu
 `verify/hard_crossover_demo_2/NUM2/A/tables.md`.
 
 6.2 lr-optimum drift at CPU shape
-@@NUM2C@@
+[numerical; Engine arm, real text, T = 128, B = 8 x S = 128, head dim 16, EMA half-life 8, 256 validation windows,
+quarter-octave grid of 7 points, common random numbers within a seed; widths 64 and 256, seeds 1 and 2. A container
+restart ended the queue: width 128 and seeds 3-4 are missing.]
+Trained embedding (the arm as shipped), drift 64 -> 256 per doubling, paired over seeds:
+     release parabola on the minimum ± 1:   +0.020 ± 0.029 (EMA weights),  +0.035 ± 0.024 (raw weights)
+     quadratic through all 7 points:        -0.098 ± 0.030 (EMA),          -0.093 ± 0.030 (raw)
+The two fits disagree by 0.12: the curves are flat near the optimum (point noise 0.02-0.04 nats on a 0.05-nat
+bowl). Together with round 1's -0.011 ± 0.056 (64 -> 512) the drift at CPU shape is within about ±0.1 and its sign
+is not resolved. Drifts of +0.2 or more, and of -0.3 or less, are excluded.
+Frozen-embedding control (token embedding's lr and decay set to 0; the tensor is bit-identical after training in
+all 28 runs; same seeds, inits, data order and lr grid as the trained rows):
+     loss at equal lr: frozen minus trained is +0.003 to +0.022 nats at width 64 (one point -0.016) and within
+     ±0.04 at width 256; minimum loss 7.404 against 7.395 (width 64), 7.305 against 7.305 (width 256).
+     frozen-arm drift 64 -> 256: -0.01 ± 0.18 (parabola), +0.13 ± 0.25 (quadratic); frozen minus trained
+     -0.03 ± 0.21 and +0.23 ± 0.22.
+Reading. At this shape and horizon the embedding's training changes the loss curve by less than its noise, so the
+shipped arm is already close to the frozen-token-feature condition, and it does not show the +0.4 to +1 of §1.2's
+unresolved regime. So the toys' token-resolution mechanism, in either direction (§1.2 frozen, §1.5 trained), is
+not what sets the network's optimum at CPU shape: a read that sees tokens through a rank-n Gram does not dominate
+there. The control cannot resolve a frozen-minus-trained shift below about 0.4. Scripts and rows:
+`verify/hard_crossover_demo_2/NUM2/C/`, `NUM3/`.
 
 
 7. Counterexamples and strongest true replacements (beyond §2.6)
@@ -522,7 +547,7 @@ X1 False (round 1): "the drift lies in [0, +0.17], set by the fans through F or 
 X2 False: "equal (rho^2, P_x, P_Ḡ, h(1)), equal drift". Counter: §1.4.
    True: the drift is a functional of the joint spectral measure (lambda_k(n), e_k) and of which features train.
 X3 False: "V = 50,304 >> n makes token reads drift upward by about one octave per doubling". Counter: §1.5, trained
-   embedding: -0.21 on the counted table.
+   embedding: -0.21 on the counted table; and the network with its embedding frozen does not show it (§6.2).
    True: only with frozen token features.
 X4 False: "a trained network resolves tokens". Counter: trained hidden layer, frozen embedding: +0.76.
    True: only the per-token table has a δ_uv kernel.
@@ -562,5 +587,5 @@ N8 Demo-shape confirmation: k* (one run with the per-step probe of §6.1), and t
   R2/, REF_R2/   trained Gram: report, probes, recursion, fan-with-spike checks; referee
   R3/, REF_R3/   exact estimands: integral, tables, `w2`, attention kernels; referee
   R4/, REF_R4/   joint rows: kernel formula, shipped-arm checks, closed form, hybrids; referee
-  NUM2/          shipped-path spike tables and the lr-optimum grid
+  NUM2/          shipped-path spike tables and the lr-optimum grid;  NUM3/  frozen-embedding control
 Each directory's `HANDBACK.md` is that part's report; referee reports override author reports where they differ.
