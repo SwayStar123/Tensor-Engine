@@ -1807,7 +1807,7 @@
    "axis": "experts",
    "engine": "-1/2",
    "blind": "-1",
-   "status": "AGREE_IN_FAMILY"
+   "status": "DIFF"
   },
   {
    "id": "blocks.*.moe.router.weight|wd|width",
@@ -1915,7 +1915,7 @@
    "axis": "experts",
    "engine": "-1/2",
    "blind": "-1",
-   "status": "AGREE_IN_FAMILY"
+   "status": "DIFF"
   },
   {
    "id": "blocks.*.moe.up|wd|width",
@@ -2023,7 +2023,7 @@
    "axis": "experts",
    "engine": "-1/2",
    "blind": "-1",
-   "status": "AGREE_IN_FAMILY"
+   "status": "DIFF"
   },
   {
    "id": "blocks.*.moe.down|wd|width",

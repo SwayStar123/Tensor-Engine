@@ -1,7 +1,8 @@
 # vitmoe normaliser notes
 
-Counts (276 cells = 23 params x 4 coefficients x 3 axes; no knobs on either side): AGREE 260, AGREE_IN_FAMILY 3,
-DIFF 4, ONE_SIDED 9, NA_BOTH 0.
+Counts (276 cells = 23 params x 4 coefficients x 3 axes; no knobs on either side): AGREE 260, DIFF 7, ONE_SIDED 9,
+NA_BOTH 0. (Round 1 had AGREE_IN_FAMILY 3 / DIFF 4; under the updated chosen-member rule the experts-axis eps of
+router / up / down became DIFF and went to a second referee, `referee_cells_2.md` / `referee_prompt_2.md`, same key.)
 
 Coin: `secrets.randbelow(2)` = 1, read as "A is the engine" (`ab_key.json`).
 
@@ -12,7 +13,7 @@ Reading choices:
 - Engine `-` (blocks.*.attn.k.bias lr / eps / wd, a dead parameter) recorded as "n/a (no step)". The blind side
   also says its gradient is exactly zero but still lists numbers (declared "any"); per the brief this is ONE_SIDED
   (9 cells), not reinterpreted.
-- AGREE_IN_FAMILY: experts-axis eps of `moe.router.weight`, `moe.up`, `moe.down`: engine -1/2, blind picks -1 but
+- Round 1 AGREE_IN_FAMILY, now DIFF: experts-axis eps of `moe.router.weight`, `moe.up`, `moe.down`: engine -1/2, blind picks -1 but
   declares the family "between -1 and 0 (-1/2 for the steady-state sqrt(v))".
 - Blind open families that contain the engine's value and agree literally anyway: q/k split (a = 1/4), head /
   router init (<= -1), v/proj depth split (b = 0).
