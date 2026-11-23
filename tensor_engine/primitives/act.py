@@ -15,16 +15,16 @@ from ..assumptions import (Stated, bounded_data, bounded_input_range, positive_c
                            subgaussian_input)
 from ..capture import Law
 from ..errors import DerivationError
-from ..exponents import ONE, mono_max
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
-from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, EntryFloor, Primitive, Sums,
-                   Tail, bounded, data_premises, entry_floor, entry_tail, fixed_floor, own_first, passes, rescaled,
-                   subgaussian, same_axes)
+from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, EntryBounds, EntryFloor,
+                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, fixed_floor, own_first,
+                   passes, rescaled, subgaussian, same_axes)
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -67,15 +67,6 @@ def subgaussian_read(op) -> bool:
     return ACTIVATIONS[op.attrs["fn"]].on_range is not None and subgaussian(entry_tail(op.inputs[0]))
 
 
-def entry_cap(x: Tensor) -> float | None:
-    """An activation's absolute cap at every size and step."""
-    op = x.producer
-    if op is None or op.kind != Act.kind or op.has_factor:
-        return None
-    cap = _cap(executed(op))
-    return cap if cap is not None and 0 <= cap < math.inf else None
-
-
 def _cap(fn: str) -> float | None:
     magnitude = ACTIVATIONS[fn].magnitude
     return None if magnitude is None else magnitude[2]
@@ -84,8 +75,8 @@ def _cap(fn: str) -> float | None:
 def _require_floor(name: str, fn: str, x: Tensor) -> EntryFloor:
     floor = entry_floor(x)
     if floor is None or floor.lower <= 0:
-        raise DerivationError(f"{name}: {fn} is Lipschitz only on inputs at least a positive constant representable "
-                              f"in execution, and the graph derives no positive floor for its input {x.name}")
+        raise DerivationError(f"{name}: {fn} is Lipschitz only on inputs at least a positive constant, "
+                              f"and the graph derives no positive floor for its input {x.name}")
     return floor
 
 
@@ -249,7 +240,6 @@ class Act(Primitive):
         own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
         a = ACTIVATIONS[fn]
         if a.floored:
-            _require_floor(op.output.name, fn, op.inputs[0])
             return own + (positive_change_endpoints(op.output.name, fn, change.name),)
         if a.on_range is None:
             return own
@@ -259,30 +249,47 @@ class Act(Primitive):
         return own + premises
 
     def decided(self, op, assumptions=None):
-        fn = op.attrs["fn"]
-        if not ACTIVATIONS[fn].floored:
+        required = self.required_entry_bounds(op)
+        if required is None:
             return ()
-        floor = _require_floor(op.output.name, fn, op.inputs[0])
-        return (positive_input_floor(op.output.name, floor.lower, floor.reason),)
+        floor = required[1].floor
+        reason = floor.reason
+        if floor.premises:
+            reason += f". Native transfer assumes {', '.join(floor.premises)}"
+        return (positive_input_floor(op.output.name, floor.lower, reason),)
 
-    def _rules(self, op):
-        fn = op.attrs["fn"]
-        if ACTIVATIONS[fn].floored:
-            _require_floor(op.output.name, fn, op.inputs[0])
+    def _rules(self, op, *, forward_inputs=None):
+        required = self.required_entry_bounds(op)
+        if required is not None and forward_inputs is not None:
+            scale, = forward_inputs
+            if isinstance(scale, Mono) and not scale.le(ONE):
+                raise DerivationError(f"{op.output.name}: {op.attrs['fn']} requires O(1) input, got scale {scale}")
         return super()._rules(op)
 
-    def entry_floor(self, op, floors):
+    def required_entry_bounds(self, op):
+        fn = op.attrs["fn"]
+        if ACTIVATIONS[fn].floored:
+            x, = op.inputs
+            return x, EntryBounds(_require_floor(op.output.name, fn, x))
+        return None
+
+    def entry_bounds(self, op, bounds):
         if op.has_factor:
-            return None
+            return EntryBounds()
         fn = executed(op)
         a = ACTIVATIONS[fn]
-        name = op.output.name
-        if a.floored is not None and floors[0] is not None:
-            floor = floors[0].lower
+        cap = _cap(fn)
+        floor = self._output_floor(op.output.name, fn, a, bounds[0])
+        return EntryBounds(floor, cap if cap is not None and 0 <= cap < math.inf else None)
+
+    @staticmethod
+    def _output_floor(name, fn, a, bounds):
+        if a.floored is not None and bounds.floor is not None:
+            floor = bounds.floor.lower
             return fixed_floor(a.floored(floor), f"{name} applies {fn} above the input floor {floor:g}")
         lower = a.positive_floor
         if callable(lower):
-            if (cap := entry_cap(op.inputs[0])) is not None:
+            if (cap := bounds.cap) is not None:
                 return fixed_floor(lower(cap) / 2, f"{name} applies {fn} to an input capped at {cap:g}")
         elif lower is not None:
             return fixed_floor(lower / 2, f"{name} has a global floor from {fn}")
@@ -438,12 +445,8 @@ class Act(Primitive):
         from .. import torch_ops
 
         fn, (x,) = executed(op), xs
-        if ACTIVATIONS[fn].floored:
-            floor = _require_floor(op.output.name, fn, op.inputs[0])
-            if (not x.is_floating_point() or not x.numel()
-                    or not bool((x.isfinite() & (x > 0) & (x >= floor.lower)).all())):
-                raise DerivationError(f"{op.output.name}: {fn} requires nonempty finite input with every entry "
-                                      f"at least {floor.lower} in {x.dtype}")
+        if ACTIVATIONS[fn].floored and not x.numel():
+            raise DerivationError(f"{op.output.name}: {fn} requires nonempty input")
         return torch_ops.act(x, fn)
 
     def predict(self, op, xs, ctx):

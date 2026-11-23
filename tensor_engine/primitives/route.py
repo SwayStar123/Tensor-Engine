@@ -59,7 +59,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import (ALL, LOCAL, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums,
-                   backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
+                   backward_sum, derived_factor, entry_bounds, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -81,13 +81,16 @@ def spreads(op: Op) -> tuple[Stated, ...]:
 
 def spread_decided(op: Op) -> bool:
     """Whether route ``op``'s members are fixed in number and its scores, selected without a bias, lie in a bracket
-    [a, b] of fixed ratio (claims.ROUTE_NORMALIZER's hypothesis): a floor at a positive constant (`base.entry_floor`)
-    and a cap (`act.entry_cap`). Each is necessary (tests/test_measurable_breakit.py): an uncapped growing part, and a
-    sigmoid of a growing signed sum (no positive floor), spread the selected weights with width."""
-    from .act import entry_cap
+    [a, b] of fixed ratio (claims.ROUTE_NORMALIZER's hypothesis)."""
+    return _spread_bounds(op) is not None
+
+
+def _spread_bounds(op: Op):
     scores = op.inputs[0]
-    return (not provenance.count_grows(scores.dims[0].size) and not op.attrs["selection_bias"]
-            and (floor := entry_floor(scores)) is not None and floor.lower > 0 and entry_cap(scores) is not None)
+    if provenance.count_grows(scores.dims[0].size) or op.attrs["selection_bias"]:
+        return None
+    bounds = entry_bounds(scores)
+    return bounds if bounds.floor is not None and bounds.floor.lower > 0 and bounds.cap is not None else None
 
 
 def _centering(op: Op, size, uses: int, degrees) -> float:
@@ -387,6 +390,11 @@ class Route(Primitive):
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
     assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
+
+    def required_entry_bounds(self, op):
+        if (bounds := _spread_bounds(op)) is not None:
+            return op.inputs[0], bounds
+        return None
 
     def axis_links(self, op):
         # scores (over,), values (over, *d), output (*d)

@@ -7,12 +7,29 @@ import pytest
 import torch
 
 from tensor_engine import Graph, derive_for
+from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import ONE
 from tensor_engine.primitives.base import entry_floor
-from tensor_engine.primitives.route import SPREAD_ROUTING
+from tensor_engine.primitives.route import SPREAD_ROUTING, spread_decided
+from tensor_engine.torch_model import GraphModel, Shape
 from tests.derivation_grid import OPTIMIZERS
 from tests.test_measurable import build
 
 EXPERTS, TOP = 4, 2
+
+
+def test_unit_scaling_refuses_to_invalidate_routing_score_bounds():
+    g = Graph()
+    e, d = g.dim("experts", base_size=4), g.dim("features", base_size=1)
+    x = g.input("logits", e, encoding="dense")
+    v = g.input("values", (e, d), encoding="dense")
+    small = g.scale(x, ONE, "small", base_factor=1 / 128)
+    scores = g.act(g.act(small, "tanh"), "sigmoid")
+    routed = g.route(scores, v, e, ONE, "route", top_base_size=2)
+    g.loss(routed)
+    assert spread_decided(routed.producer)
+    with pytest.raises(DerivationError, match="route: execution multipliers invalidate the entry bounds"):
+        GraphModel(g, None, {}, Shape({"experts": 4, "features": 1}, {}), unit=True, seq_len=1)
 
 
 def _positive_floor_plus_growing_relu():

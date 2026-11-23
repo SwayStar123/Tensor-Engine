@@ -93,17 +93,22 @@ class EntryFloor(NamedTuple):
     """A size-independent lower bound on every entry, with its producer's justification."""
     lower: float
     reason: str
+    premises: tuple[str, ...] = ()
 
 
 NONNEGATIVE = EntryFloor(0.0, "nonnegative entries")
 
 
 def fixed_floor(lower: float, reason: str) -> EntryFloor:
-    """Keep a dyadic witness representable in the standard execution dtypes."""
-    if not math.isfinite(lower) or lower < 2.0 ** -24:  # float16's least positive value
-        return NONNEGATIVE
-    _, exponent = math.frexp(lower)
-    return EntryFloor(2.0 ** min(exponent - 1, 15), reason)
+    return EntryFloor(lower, reason) if math.isfinite(lower) and lower > 0 else NONNEGATIVE
+
+
+class EntryBounds(NamedTuple):
+    floor: EntryFloor | None = None
+    cap: float | None = None
+
+
+NO_ENTRY_BOUNDS = EntryBounds()
 
 
 class Tail(NamedTuple):
@@ -660,7 +665,7 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        return semantics.forward(self._rules(op), op, xs, p, ctx)
+        return semantics.forward(self._rules(op, forward_inputs=xs), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
@@ -677,7 +682,7 @@ class Primitive:
         ops with a parameter define it."""
         return semantics.param_activation(self._rules(op), op, xs, a, factor)
 
-    def _rules(self, op):
+    def _rules(self, op, *, forward_inputs=None):
         if self.rule_set is None:
             raise NotImplementedError(self.kind)
         return self.rule_set
@@ -852,8 +857,15 @@ class Primitive:
         none."""
         return scaled_tail(op, heavier(op, *tails)) if self.keeps_entries(op) else None
 
+    def entry_bounds(self, op: Op, bounds: list[EntryBounds]) -> EntryBounds:
+        return EntryBounds(self.entry_floor(op, [x.floor for x in bounds]))
+
     def entry_floor(self, op: Op, floors: list[EntryFloor | None]) -> EntryFloor | None:
         """A lower bound on every output entry at every size and step, or None when unknown."""
+        return None
+
+    def required_entry_bounds(self, op: Op) -> tuple[Tensor, EntryBounds] | None:
+        """The input bracket a rule uses to make a structural decision."""
         return None
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
@@ -1777,12 +1789,48 @@ def entry_tail(t, unassumed=None) -> Tail | None:
 
 
 def entry_floor(t) -> EntryFloor | None:
-    """Propagate lower-bound evidence through the graph, inputs first."""
+    return entry_bounds(t).floor
+
+
+def entry_bounds(t, multipliers=None) -> EntryBounds:
+    """Propagate bounds through producers and their post-op multipliers."""
     from . import of
-    out = _scoped("entry floors")
+
+    out = _scoped("entry bounds") if multipliers is None else {}
     for op in _upstream(t, out):
-        out[op] = of(op).entry_floor(op, [None if x.producer is None else out[x.producer] for x in op.inputs])
-    return None if t.producer is None else out[t.producer]
+        inputs = [out.get(x.producer, NO_ENTRY_BOUNDS) for x in op.inputs]
+        bounds = (NO_ENTRY_BOUNDS if op.attrs.get("unbound_scalar") else
+                  of(op).entry_bounds(op, inputs))
+        if multipliers is not None and op in multipliers:
+            low, high = multipliers[op]
+            floor, cap = bounds
+            bounds = EntryBounds(
+                None if floor is None else fixed_floor(floor.lower * low, floor.reason),
+                None if cap is None or not math.isfinite(cap * high) else cap * high,
+            ) if 0 < low <= high < math.inf else NO_ENTRY_BOUNDS
+        if bounds.floor is not None:
+            premises = set(op.attrs.get("entry_premises", ()))
+            premises.update(p for source in inputs if source.floor is not None for p in source.floor.premises)
+            bounds = bounds._replace(floor=bounds.floor._replace(premises=tuple(sorted(premises))))
+        out[op] = bounds
+    return out.get(t.producer, NO_ENTRY_BOUNDS)
+
+
+def check_post_scale_entry_bounds(graph, multipliers) -> None:
+    """Refuse execution multipliers that invalidate a rule's input bracket."""
+    from . import of
+    from ..errors import DerivationError
+
+    for op in graph.ops:
+        required = of(op).required_entry_bounds(op)
+        if required is None:
+            continue
+        tensor, (floor, cap) = required
+        actual = entry_bounds(tensor, multipliers)
+        if ((floor is not None and (actual.floor is None or actual.floor.lower < floor.lower))
+                or (cap is not None and (actual.cap is None or actual.cap > cap))):
+            raise DerivationError(f"{op.output.name}: execution multipliers invalidate the entry bounds "
+                                  f"required for {tensor.name}")
 
 
 def _assumed_data(x) -> bool:

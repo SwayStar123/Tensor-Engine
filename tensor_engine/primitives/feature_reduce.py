@@ -174,16 +174,17 @@ class FeatureReduce(Primitive):
         return grads, centered
 
     def entry_floor(self, op, floors):
+        over = op.attrs["over"]
         base = op.attrs.get("base_factor", 1.0)
         floor = floors[0]
         if op.factor is None or floor is None or not math.isfinite(base) or base <= 0:
             return None
-        if not (-total_size(op.attrs["over"])).le(op.factor):
+        if not (-total_size(over)).le(op.factor):
             return NONNEGATIVE
-        # Leave room for rounding in the sum and its multipliers.
-        return fixed_floor(base * floor.lower / 2,
-                           f"{op.output.name}'s fixed reduction of entries floored at {floor.lower:g} "
-                           "scales by at least the inverse count")
+        # Scaled sums can lose up to half the nominal extent per rounded dimension.
+        count_bound = 2.0 ** -len(over) if op.attrs["operation"] == "sum" and not ONE.le(op.factor) else 1.0
+        return fixed_floor(base * floor.lower * count_bound,
+                           f"{op.output.name} reduces entries floored at {floor.lower:g} with a fixed multiplier")
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean

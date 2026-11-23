@@ -145,6 +145,7 @@ class GraphModel(torch.nn.Module):
         self.base_std = dict(base_std or {})
         for op in graph.ops:
             of(op).validate_shape(op, self.ctx)
+            of(op).required_entry_bounds(op)
         self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
@@ -381,6 +382,9 @@ class GraphModel(torch.nn.Module):
         (`own_rows`), whose base gain reads a CLT sum, is divided by its predicted RMS with the axes its derived
         multiplier carries held at the base: its constant does not repeat what that multiplier already scales (the
         width; not a depth the multiplier does not carry, which the constant then absorbs)."""
+        from .primitives.base import check_post_scale_entry_bounds
+
+        previous = self.op_scale
         self.op_scale = {}
         derived = [row.target for row in self.own_rows.values() if row.missing is None]
         if derived:
@@ -390,6 +394,15 @@ class GraphModel(torch.nn.Module):
             self.op_scale = {key: value for key, value in self.op_scale.items()
                              if key[0].output.name in self.own_rows}
         self.predicted_rms(seq_len, make_unit=True)
+        multipliers = {}
+        for op in {op for op, _ in self.op_scale}:
+            values = [self.op_scale.get((op, layer), 1.0) for layer in range(self.copies(op))]
+            multipliers[op] = min(values), max(values)
+        try:
+            check_post_scale_entry_bounds(self.graph, multipliers)
+        except DerivationError:
+            self.op_scale = previous
+            raise
         return self.op_scale
 
     def _multiplier_scale(self, op: Op) -> Mono:

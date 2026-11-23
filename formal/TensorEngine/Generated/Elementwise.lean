@@ -218,7 +218,7 @@ def act_exp_subgaussian_backward_identity : Prop :=
 def act_exp_subgaussian_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = mean(x)^2 <= ms(x). On an O(1) input floored at a positive constant (`assumptions.positive_input_floor`, the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0. Deterministic.
+/-- Real sqrt (`Ops.sqrtAct`) squares back to its nonnegative input, giving ms(sqrt x) = mean(x). On a nonempty vector with entries at least m > 0, m <= ms(sqrt x) and ms(sqrt x)^2 = mean(x)^2 <= ms(x). A uniform positive entry floor on an O(1) input gives output exponent zero.
     Used by: rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/

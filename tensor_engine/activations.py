@@ -41,8 +41,8 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   range M must stay below (`primitives.act.Act.lipschitz`). ``subgaussian_claims``: its forward, change and backward
   claims on a sub-Gaussian input (`assumptions.subgaussian_input`), which its rules cite there; without them such an
   input is refused.
-* ``floored``: the lower-bound map for an activation Lipschitz only on inputs at least a positive m (sqrt), in place of
-  ``lipschitz`` / ``magnitude``; the derivation certifies `assumptions.positive_input_floor` or refuses.
+* ``floored``: the lower-bound map for an activation Lipschitz only above a positive real floor (sqrt), in place of
+  ``lipschitz`` / ``magnitude``.
 * ``positive_floor``: a global positive bound or a lower-bound map on symmetric caps (`primitives.act.entry_cap`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one

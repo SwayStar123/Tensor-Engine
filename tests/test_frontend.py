@@ -5559,7 +5559,7 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
 
 
 @pytest.mark.parametrize(("fn", "reason"), (
-    (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant .* no positive floor for its input"),
+    (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant, .*no positive floor for its input"),
     (lambda x: (x * x).sqrt(), "no positive floor"), (lambda x: torch.sqrt(torch.sigmoid(x)), "no positive floor"),
     (lambda x: x.rsqrt(), "rsqrt"),
     (lambda x: x ** 0.5, "only literal integer powers.*write x \\*\\* 0.5 as torch.sqrt"),
@@ -5592,21 +5592,13 @@ def test_sqrt_of_a_floored_input_traces(fn):
     assert all(s.name != name for s in d.stated)
 
 
-@pytest.mark.parametrize("product", [False, True], ids=["offset-in-float32", "product-in-float16"])
-def test_sqrt_refuses_floors_that_underflow(product):
+def test_sqrt_accepts_a_real_floor_below_float16_range():
     g = Graph()
     x = g.act(g.input("x", g.dim("d")), "relu")
-    value, dtype = (2.0 ** -13, torch.float16) if product else (1e-50, torch.float32)
+    value = 1e-8
     shifted = g.offset(x, "shifted", value=value)
-    executed = torch.zeros(1, dtype=dtype) + value
-    if product:
-        assert executed.item() > 0
-        assert entry_floor(shifted).lower == value
-        shifted = g.mul(shifted, shifted)
-        executed = executed * executed
-    assert executed.item() == 0
-    with pytest.raises(DerivationError, match="no positive floor for its input"):
-        g.act(shifted, "sqrt")
+    assert entry_floor(shifted).lower == value
+    assert g.act(shifted, "sqrt").producer.inputs == (shifted,)
 
 
 def test_sqrt_rechecks_its_floor_after_a_rewrite():
@@ -5615,35 +5607,111 @@ def test_sqrt_rechecks_its_floor_after_a_rewrite():
     shifted = g.offset(x, "shifted", value=1.0)
     op = g.act(shifted, "sqrt").producer
     act = of(op)
-    shifted.producer.attrs["value"] = 1e-50
-    with pytest.raises(DerivationError, match="no positive floor for its input shifted"):
-        act.own_stated(op)
+    shifted.producer.attrs["value"] = 0.0
     with pytest.raises(DerivationError, match="no positive floor for its input shifted"):
         act.decided(op)
     with pytest.raises(DerivationError, match="no positive floor for its input shifted"):
         act.forward(op, [ONE], None, None)
 
 
-def test_sqrt_refuses_a_cap_that_allows_underflow_in_a_floored_producer(monkeypatch):
-    cap = 20.0
-    tanh = ACTIVATIONS["tanh"]
-    monkeypatch.setitem(ACTIVATIONS, "tanh", replace(tanh, magnitude=(0.0, 1.0, cap)))
-    assert sqrt_softplus(torch.tensor([-cap], dtype=torch.float16)).item() == 0
+def test_graph_model_refuses_an_empty_batch_at_sqrt():
+    from tensor_engine.torch_model import GraphModel, Shape
+
     g = Graph()
-    capped = g.act(g.input("x", g.dim("d")), "tanh")
-    score = g.act(capped, "sqrt_softplus")
-    with pytest.raises(DerivationError, match="no positive floor for its input"):
-        g.act(score, "sqrt")
+    x = g.act(g.input("x", g.dim("d", base_size=32), encoding="dense"), "relu")
+    g.loss(g.act(g.offset(x, "shifted", value=1.0), "sqrt"))
+    model = GraphModel(g, None, {}, Shape({"d": 32}, {}))
+    with pytest.raises(DerivationError, match="sqrt requires nonempty input"):
+        model(None, inputs={"x": torch.empty(0, 1, 32)})
 
 
-@pytest.mark.parametrize("entries", [[], [0.0], [0.5], [float("nan")], [float("inf")]],
-                         ids=["empty", "zero", "below-floor", "nan", "infinite"])
-def test_sqrt_refuses_an_executed_input_outside_the_floor_certificate(entries):
+def test_applied_module_refuses_an_empty_batch_at_sqrt():
+    def build(w):
+        return Elementwise(w, lambda h: torch.sqrt(h.relu() + 1))
+
+    model = build(32)
+    empty = torch.empty(0, 32)
+    assert model(empty).numel() == 0
+    traced = trace(build, lambda _: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    traced.apply_multipliers(model, rules, {"width": 32})
+    with pytest.raises(FrontendError, match="requires nonempty input tensors"):
+        model(empty)
+
+
+def test_sqrt_trace_refuses_a_batch_dependent_literal():
+    def build(w):
+        return Elementwise(w, lambda h: torch.sqrt(h.relu() + (5 - h.size(0))))
+
+    with pytest.raises(FrontendError, match="runtime batch extent"):
+        trace(build, lambda _: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+def test_sqrt_trace_refuses_a_batch_literal_specialized_by_export():
+    def apply(h):
+        return torch.sqrt(h.relu() + (1 if h.size(0) < 5 else 0))
+
+    with pytest.raises(FrontendError, match="no positive floor"):
+        trace(lambda w: Elementwise(w, apply), lambda _: (torch.randn(4, 32),), (32, 64), {"x": "BF"},
+              use_export=True)
+
+
+def test_sqrt_floor_carries_the_traced_power_law():
+    from tensor_engine.assumptions import traced_power_law
+
+    def build(w):
+        eps = min(1.0, 128.0 / w)
+        return Elementwise(w, lambda h: torch.sqrt(h.relu() + eps))
+
+    def example(_):
+        return (torch.randn(4, 32),)
+
+    traced = trace(build, example, (32, 64), {"x": "BF"})
+    (root,) = [op for op in traced.graph.ops if op.kind == "act" and op.attrs["fn"] == "sqrt"]
+    premise = traced_power_law("width", (32, 64, 128))
+    floor = entry_floor(root.inputs[0])
+    assert premise in traced.graph.stated
+    assert floor.premises == (premise.name,)
+    assert premise.name in of(root).decided(root)[0].reason
+    native = build(256).fn(torch.full((4, 256), -1.0))
+    assert native.square().max().item() < floor.lower
+    with pytest.raises(FrontendError, match="constant that differs between builds"):
+        trace(build, example, (64, 128), {"x": "BF"})
+
+
+def test_sqrt_trace_refuses_a_floor_from_a_fused_buffer():
+    class Buffered(Elementwise):
+        def __init__(self, w):
+            super().__init__(w, None)
+            self.register_buffer("gain", torch.tensor(1.0))
+
+        def forward(self, x):
+            h = self.fc(x)
+            a = (h.relu() + 1).mean(-1, keepdim=True)
+            return self.head(h * torch.sqrt(a * self.gain))
+
+    sample = torch.randn(4, 32)
+    model = Buffered(32)
+    assert model(sample).isfinite().all()
+    model.load_state_dict(model.state_dict() | {"gain": torch.tensor(-1.0)})
+    assert model(sample).isnan().all()
+    with pytest.raises(FrontendError, match="no positive floor"):
+        trace(Buffered, lambda _: (sample,), (32, 64), {"x": "BF"})
+
+
+def test_audit_refuses_to_read_sqrt_forward_on_growing_input():
+    from tensor_engine.claims.core import claims_computed
+    from tensor_engine.solve import evaluate
+
     g = Graph()
-    x = g.act(g.input("x", g.dim("d")), "relu")
-    op = g.act(g.offset(x, "shifted", value=1.0), "sqrt").producer
-    with pytest.raises(DerivationError, match=r"sqrt requires nonempty finite input with every entry at least 1\.0"):
-        of(op).run(op, [torch.tensor(entries, dtype=torch.float16)], None, None)
+    n = g.dim("n", width=1)
+    x = g.input("x", n, encoding="dense")
+    u = g.scale(x, n.size, "growing")
+    g.loss(g.act(g.offset(g.act(u, "relu"), "positive", value=1), "sqrt"))
+    with claims_computed() as computed:
+        with pytest.raises(DerivationError, match=r"sqrt.*O\(1\)"):
+            evaluate(g, {})
+    assert "act_sqrt_forward" not in computed
 
 
 class BiasedGate(nn.Module):
@@ -5690,7 +5758,7 @@ def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
         for operation in ("mean", "sum"):
             reduced = g.feature_reduce(x, (n,), (), f"{operation}_{floor}", operation, (-1,), False)
             op = reduced.producer
-            assert entry_floor(reduced).lower == (0.5 if floor == "positive" else 0.0)
+            assert entry_floor(reduced).lower == (1.0 if floor == "positive" else 0.0)
             op.attrs["factor"] = total_size((n,)) * -2
             assert entry_floor(reduced) == NONNEGATIVE
             with pytest.raises(DerivationError, match="no positive floor for its input"):

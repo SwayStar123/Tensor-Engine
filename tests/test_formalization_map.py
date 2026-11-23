@@ -424,12 +424,13 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
 
 def test_only_sqrt_forward_earns_rule_credit():
     from tensor_engine.claims import ACT_SQRT_BACKWARD, ACT_SQRT_FORWARD, ACT_SQRT_LIPSCHITZ
+    from tensor_engine.claims import credit
 
-    assert fm.conditions(ACT_SQRT_FORWARD) == ()
+    generated = fm.credit_text(credit.TOTAL).splitlines()
+    assert f"    {ACT_SQRT_FORWARD.name!r}: 'rule'," in generated
+    assert f"    {ACT_SQRT_BACKWARD.name!r}: {fm.ONE_SIDED!r}," in generated
+    assert f"    {ACT_SQRT_LIPSCHITZ.name!r}: {fm.CONDITIONAL!r}," in generated
     assert fm.conditions(ACT_SQRT_LIPSCHITZ) == ("positive change endpoints at " + fm.PREFIX_MARK,)
-    assert fm._demoted(ACT_SQRT_FORWARD, "rule", frozenset()) == "rule"
-    assert fm._demoted(ACT_SQRT_BACKWARD, "rule", frozenset()) == fm.ONE_SIDED
-    assert fm._demoted(ACT_SQRT_LIPSCHITZ, "rule", frozenset()) == fm.CONDITIONAL
 
 
 def test_feature_reduction_init_mean_has_an_audited_generated_flag():

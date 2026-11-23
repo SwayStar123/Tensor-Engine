@@ -1055,8 +1055,7 @@ class Traced:
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
         It may be called before or after :meth:`init_` and :meth:`param_groups`, but only once. Parametrization
         changes state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``; save and load
-        checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
-        module factors (parameterizations live with ``model``).
+        checkpoints in the same parametrization state. The returned handles control the module hooks.
         """
         factors = dict(factors or {})
         required = self._axes(rules, ("multiplier",))
@@ -1086,9 +1085,12 @@ class Traced:
         # Validation above is deliberately atomic: no bad late parameter or factor may leave a half-modified model.
         for module, attribute, value in registrations:
             parametrize.register_parametrization(module, attribute, _Scale(value))
-        return [modules[name].register_forward_hook(
+        handles = [modules[name].register_forward_hook(
             lambda module, args, output, value=factors[name].value(ratios): output * value)
                 for name in free_names]
+        if _has_floored_activations(self.graph):
+            handles.append(model.register_forward_pre_hook(_require_nonempty_floored_inputs, with_kwargs=True))
+        return handles
 
     def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float]) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale."""
@@ -1106,6 +1108,15 @@ def _manual_seed(seed: int) -> None:
     """Seed torch's default CPU generator and, where CUDA is present, its generators (`torch.manual_seed`, which on a
     machine without CUDA also formats and queues a stack per absent device on every call). No other library's RNG."""
     (torch.manual_seed if torch.cuda.device_count() else torch.default_generator.manual_seed)(seed)
+
+
+def _has_floored_activations(graph: Graph) -> bool:
+    return any(op.kind == "act" and ACTIVATIONS[op.attrs["fn"]].floored for op in graph.ops)
+
+
+def _require_nonempty_floored_inputs(_module, args, kwargs) -> None:
+    if any(isinstance(x, torch.Tensor) and not x.numel() for x in torch.utils._pytree.tree_leaves((args, kwargs))):
+        raise FrontendError("a model with floored activations requires nonempty input tensors")
 
 
 @contextlib.contextmanager
@@ -1242,10 +1253,16 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.build_axes = tuple(base)
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
+    trace_laws = tuple(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
+    depth_laws = tuple(structural_depth(a) for a in sorted(set(stacks.values())))
+    builder.traced_scalar_premises = tuple(law.name for law in (*trace_laws, *depth_laws))
     builder.run()
+    if _has_floored_activations(builder.g):
+        for model, inputs in zip(models, examples):
+            _require_nonempty_floored_inputs(model, inputs, {})
     _check_families_consumed(models, builder.attached)
-    builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
-    builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
+    builder.g.stated.extend(trace_laws)
+    builder.g.stated.extend(depth_laws)
     if probe_loss is not None:
         _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
@@ -2029,7 +2046,9 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                 else:
                     setattr(m, target, value)
                 node.target = target
-        return stacks_as_cat(fx.GraphModule(m, exported.graph))
+        gm = stacks_as_cat(fx.GraphModule(m, exported.graph))
+        gm._tensor_engine_exported = True
+        return gm
     except Exception as reconstruction_error:
         raise FrontendError(f"torch.export graph reconstruction failed: {reconstruction_error}") \
             from reconstruction_error
@@ -3210,9 +3229,12 @@ class _Builder:
                                     "in every build, so it has no count expression to replay")
         return expression
 
-    def reject_runtime_literal(self, value, what: str) -> None:
-        if self.depends_on_runtime_extent(value):
+    def reject_runtime_literal(self, value, what: str, *, batch: bool = False) -> None:
+        sources = _ancestors((value,), inputs=_value_inputs) if batch and isinstance(value, fx.Node) else (value,)
+        if any(self.depends_on_runtime_extent(source) for source in sources):
             raise FrontendError(f"{what}: resolving a runtime position extent to its traced value is not supported")
+        if batch and any(self.depends_on_runtime_extent(source, batch=True) for source in sources):
+            raise FrontendError(f"{what}: resolving a runtime batch extent to its traced value is not supported")
 
     def literal(self, n, index: int | None, key: str | None = None, default=None) -> tuple:
         """A python argument of node ``n`` (positional ``index`` or keyword ``key``) as each build traced it,
@@ -5511,7 +5533,7 @@ class _Builder:
                 return a                    # shifted ids stay ids (`add_constant`)
             raise FrontendError(f"{n.name}: an integer {op_key(n)} other than ids shifted by a number is not supported")
         if not isinstance(b, Value):
-            return self.add_constant(n, a, tuple(coefficient * c for c in self.literal(n, k)))
+            return self.add_constant(n, a, k, coefficient)
         self.refuse_ids_as_data(n, a, b)
         operands = list(args)
         if b.kind in ("const", "param", "gathered"):
@@ -5531,7 +5553,7 @@ class _Builder:
             if isinstance(x, Value) and isinstance(c, Value) and c.kind == "gathered":
                 return self.add_score_bias(n, x, n.args[1 - k], c)
             if isinstance(x, Value) and not isinstance(c, Value):
-                return self.add_constant(n, x, self.literal(n, k))
+                return self.add_constant(n, x, k)
             if isinstance(x, Value) and x.kind != "const" and isinstance(c, Value) and c.kind == "const":
                 return self.add_table(n, x, n.args[1 - k], n.args[k])
             if isinstance(x, Value) and x.kind == "float" and isinstance(c, Value) and c.kind == "param":
@@ -5799,18 +5821,30 @@ class _Builder:
                                 "attention's mask")
         return replace(x, tensor=bias(x.tensor, n.name))
 
-    def add_constant(self, n, x: Value, constants: tuple) -> Value:
+    def mark_scalar_origin(self, op: Op, scalar) -> None:
+        reads_state = isinstance(scalar, fx.Node) and any(
+            node.op == "get_attr" for node in _ancestors((scalar,), inputs=_value_inputs))
+        if reads_state or any(getattr(gm, "_tensor_engine_exported", False) for gm in self.gms):
+            op.attrs["unbound_scalar"] = True
+        if self.traced_scalar_premises:
+            op.attrs["entry_premises"] = self.traced_scalar_premises
+
+    def add_constant(self, n, x: Value, k: int, coefficient: float = 1) -> Value:
         """x + c for a python number c (as each build traced it). Zero is an exact no-op; any other fixed
         value is an offset (`Graph.offset`: O(1) at the exponent level whatever its magnitude, e.g. AdaNorm's
         1 or an eps). Shifted ids stay ids."""
-        cs = tuple(float(c) for c in constants)
+        scalar = n.args[k]
+        self.reject_runtime_literal(scalar, n.name, batch=True)
+        cs = tuple(float(coefficient * c) for c in self.literal(n, k))
         if x.kind == "ids":
             return x
         if all(c == 0 for c in cs):
             return x
         if len(set(cs)) > 1:
             raise FrontendError(f"{n.name}: adding a constant that differs between builds {cs} is not supported")
-        return replace(x, tensor=self.g.offset(x.tensor, n.name, value=cs[0]))
+        output = self.g.offset(x.tensor, n.name, value=cs[0])
+        self.mark_scalar_origin(output.producer, scalar)
+        return replace(x, tensor=output)
 
     @staticmethod
     def added_table(t: Tensor) -> str | None:
@@ -6184,7 +6218,8 @@ class _Builder:
         x, c = (a, b) if k == 1 else (b, a)
         if divide and k == 0:
             raise FrontendError(f"{n.name}: dividing a constant by a tensor (a reciprocal) is not supported")
-        self.reject_runtime_literal(n.args[k], n.name)
+        scalar = n.args[k]
+        self.reject_runtime_literal(scalar, n.name, batch=True)
         cs = c if isinstance(c, tuple) else self.literal(n, k)    # as each build traced it
         if divide:
             cs = tuple(1 / v for v in cs)
@@ -6208,6 +6243,7 @@ class _Builder:
                 and producer.factor is not None and single_use:
             producer.attrs["factor"] = producer.factor + factor
             producer.attrs["base_factor"] = producer.attrs.get("base_factor", 1.0) * float(cs[0])
+            self.mark_scalar_origin(producer, scalar)
             return x
         output = self.g.scale(x.tensor, factor, name=n.name, base_factor=float(cs[0]))
         return replace(x, tensor=output)

@@ -368,11 +368,10 @@ ACT_SQRT_FORWARD = Claim(
     name="act_sqrt_forward",
     bounds=Bounds.EXACT,
     used_by="rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero)",
-    statement=("sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = "
-               "mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = "
-               "mean(x)^2 <= ms(x). On an O(1) input floored at a positive constant "
-               "(`assumptions.positive_input_floor`, "
-               "the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0. Deterministic."),
+    statement=("Real sqrt (`Ops.sqrtAct`) squares back to its nonnegative input, giving ms(sqrt x) = mean(x). "
+               "On a nonempty vector with entries at least m > 0, m <= ms(sqrt x) and "
+               "ms(sqrt x)^2 = mean(x)^2 <= ms(x). A uniform positive entry floor on an O(1) input gives output "
+               "exponent zero."),
     terms=((),),
     lean_identity="""
 (∀ z : ℝ, 0 ≤ z → Ops.sqrtAct z ^ 2 = z) ∧
