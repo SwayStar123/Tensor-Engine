@@ -26,6 +26,8 @@ from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
 from tensor_engine.errors import DerivationError, ScaleTooComplex
+from tensor_engine.frontend import Traced
+from tensor_engine.graph import Graph
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check, n_tests
 from tests.cached import cache as module_cache
@@ -2730,16 +2732,16 @@ def test_coord_needs_exactly_one_of_gate_selector_or_seeds(tmp_path):
 def test_coord_trains_every_objective_the_graph_takes_as_a_loss_input():
     """The DeepSeek indexer's objective is a loss input: coord steps on train.py's loss (cross entropy plus every
     indexer KL), so the indexer is trained; a model whose loss leaves an objective out is refused."""
-    stacks = {"enc": "depth", "dec": "depth"}    # DeepSeekV41's block stacks, as traced
+    traced = Traced(Graph(), {}, stack_outside={"enc": frozenset(), "dec": frozenset()})    # DeepSeekV41's stacks
     cfg = coord._config(_coord_args(arch="deepseek", log2_lr=-10), "deepseek", "sp", 128, 1, [128, 256])
     tokens = torch.randint(0, cfg.vocab, (2, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
     model, groups, _ = arms.build(cfg, fast=False, indexer_loss=True)
     indexer = {name: p.detach().clone() for name, p in model.named_parameters() if ".indexer." in name}
-    coord.measure(model, groups, tokens, 1, stacks, {})
+    coord.measure(model, groups, tokens, 1, traced, {})
     assert indexer and all(not torch.equal(p, dict(model.named_parameters())[name]) for name, p in indexer.items())
     model, groups, _ = arms.build(cfg, fast=False)
     with pytest.raises(ValueError, match="0 indexer terms for the forward's [1-9][0-9]* objectives"):
-        coord.measure(model, groups, tokens, 1, stacks, {})
+        coord.measure(model, groups, tokens, 1, traced, {})
 
 
 def test_coord_criteria_fail_a_slope_off_the_derived_exponent():

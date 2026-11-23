@@ -212,7 +212,7 @@ def coord_rows(case_, widths, seeds, monkeypatch):
             groups = traced.param_groups(model, rules, {"width": width}, 1e-3, BASE_EPS / SEQ,
                                          base_betas=(0.9, 0.95))
             tokens = torch.randint(0, VOCAB, (2, SEQ + 1))
-            samples.append(measure(model, groups, tokens, STEPS, traced.stacks, positions))
+            samples.append(measure(model, groups, tokens, STEPS, traced, positions))
         rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
     rows = criteria("engine", held_reading(derivation), widths, rms, STEPS)
     return judge_at(rows, coord.test_level(n_row_tests(rows), 0), coord.pass_level(0))
