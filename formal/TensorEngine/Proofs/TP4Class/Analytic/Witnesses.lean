@@ -159,7 +159,9 @@ private theorem lag_first_zero (N : Network k d) (hφ : Smooth N.act) (hp : N.pa
     filter_upwards [h] with z hz
     refine hz.congr fun n => ?_
     change gramChange M kind u 1 l ξ ξ n (z n) = gramChange N kind u 1 l ξ ξ n (z n)
-    simp only [gramChange, same, initial]
+    simp only [gramChange, same]
+    rw [show vector M kind (initWeights M.param (z n)) l ξ = vector N kind (initWeights N.param (z n)) l ξ from
+      initial (z n) l kind]
   cases test with
   | diagonal l kind => exact diag l kind
   | overlap =>
@@ -170,6 +172,7 @@ private theorem lag_first_zero (N : Network k d) (hφ : Smooth N.act) (hp : N.pa
       change Soundness.rms (vector M .post (state M u 1 (z n)) (Fin.last k) ξ -
         vector M .post (initWeights v (z n)) (Fin.last k) ξ) ^ 2 = _
       rw [same, initial]
+      rfl
     simpa only [sub_self, zero_div] using lag_overlap_of_limits N ξ a 1 (diag (Fin.last k) .post) hd
 
 open private encode_initial_vector encoded_add encoded_congr from TensorEngine.Proofs.TP4Class.Analytic.Program
@@ -258,14 +261,15 @@ private theorem lag_radial_pos {φ : ℝ → ℝ} (hφ : Smooth φ)
     Limits.integrable_of_growth hJc.measurable hg _
   have hJn : Integrable (fun x => J (-x)) (gaussianReal 0 v.toNNReal) :=
     Limits.integrable_of_growth (hJc.comp continuous_neg).measurable
-      (fun x => by simpa only [abs_neg] using hg (-x)) _
+      (fun x => by simpa only [Function.comp_apply, abs_neg] using hg (-x)) _
   have hEc : Continuous E := (hJc.add (hJc.comp continuous_neg)).div_const 2
   have hEi : Integrable E (gaussianReal 0 v.toNNReal) := (hJ.add hJn).div_const 2
   have hpos (x : ℝ) (hx : 0 < x) : 0 < E x := by
     have h := mul_pos hx (sub_pos.mpr (href x hx))
     dsimp only [E, J]
     linarith only [show 0 < x * (φ x * deriv φ x) + (-x) * (φ (-x) * deriv φ (-x)) by
-      simpa only [mul_sub, neg_mul, sub_eq_add_neg] using h]
+      linarith only [h, show x * (φ x * deriv φ x - φ (-x) * deriv φ (-x)) =
+        x * (φ x * deriv φ x) + (-x) * (φ (-x) * deriv φ (-x)) by ring]]
   have hnn (x : ℝ) : 0 ≤ E x := by
     rcases lt_trichotomy x 0 with hx | rfl | hx
     · have he : E (-x) = E x := by simp only [E, neg_neg, add_comm]
