@@ -1,3 +1,4 @@
+import Batteries.Tactic.OpenPrivate
 import TensorEngine.Proofs.TP4Class.Analytic.FirstStep
 import TensorEngine.Soundness.Vec
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
@@ -73,6 +74,290 @@ def lagChange (N : Network k d) (ξ : Input d) (a : ℝ) :
   | .overlap, t => fun _ z => Programs.Training.gram
       ((initWeights N.param z).x N.act ξ (Fin.last k)) (change N .post (probe ξ a) t (Fin.last k) ξ z)
 
+/-- Polarizing a diagonal separates the frozen overlap from the squared displacement. -/
+private theorem lag_overlap_of_limits (N : Network k d) (ξ : Input d) (a : ℝ) (t : ℕ)
+    {D S : ℝ} (hD : AtLimit (gramChange N .post (probe ξ a) t (Fin.last k) ξ ξ) D)
+    (hS : AtLimit (fun _ z => Soundness.rms (change N .post (probe ξ a) t (Fin.last k) ξ z) ^ 2) S) :
+    AtLimit (lagChange N ξ a .overlap t) ((D - S) / 2) := by
+  filter_upwards [hD, hS] with z hDz hSz
+  refine ((hDz.sub hSz).div_const 2).congr fun n => ?_
+  let x := (state N (probe ξ a) t (z n)).x N.act ξ (Fin.last k)
+  let y := (initWeights N.param (z n)).x N.act ξ (Fin.last k)
+  change ((Training.gram x x - Training.gram y y) - Soundness.rms (x - y) ^ 2) / 2 =
+    Training.gram y (x - y)
+  have hs (i : Fin n) : (x i - y i) ^ 2 = x i * x i - y i * y i - 2 * (y i * (x i - y i)) := by ring
+  rw [Soundness.rms_sq]
+  simp only [Training.gram, Pi.sub_apply, hs, Finset.sum_sub_distrib, ← Finset.mul_sum]
+  ring
+
+/-- Raising only the readout step cost freezes the same first-step body on every prefix. -/
+private theorem lag_first_zero (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hn : N.param.stepCost (Fin.last _) < N.param.initCost (Fin.last _))
+    (ξ : Input d) (a : ℝ) (test : LagTest k) : AtLimit (lagChange N ξ a test 1) 0 := by
+  let p := N.param
+  let s := p.initCost (Fin.last _)
+  let q := p.stepCost (Fin.last _)
+  let v : AbcParam (k + 1) :=
+    ⟨Fin.lastCases (motive := fun _ => ℝ) (p.a (Fin.last _) + (s - q) / 2) (fun l => p.a l.castSucc),
+     Fin.lastCases (motive := fun _ => ℝ) (p.b (Fin.last _) - (s - q) / 2) (fun l => p.b l.castSucc), p.c⟩
+  have hi (j) : v.initCost j = p.initCost j := by
+    refine Fin.lastCases (motive := fun t => v.initCost t = p.initCost t) ?_ (fun l => ?_) j
+    · simp only [v, AbcParam.initCost, Fin.lastCases_last]
+      ring
+    · simp only [v, AbcParam.initCost, Fin.lastCases_castSucc]
+  have hb (l : Layer k) : v.stepCost l.castSucc = p.stepCost l.castSucc := by
+    simp only [v, AbcParam.stepCost, Fin.lastCases_castSucc]
+  have hvq : v.stepCost (Fin.last _) = s := by
+    simp only [v, q, AbcParam.stepCost, Fin.lastCases_last]
+    ring
+  have hq : 1 ≤ q := hp.2.2.1
+  have hgap : q < s := hn
+  have hs : 1 / 2 < v.initCost (Fin.last _) := by
+    rw [hi]
+    change 1 / 2 < s
+    linarith only [hq, hgap]
+  have hrate (l : Layer k) : s - q ≤ v.layerR l := by
+    have h : 0 ≤ p.layerR l := le_trans hp.2.1 (Finset.inf'_le _ (Finset.mem_univ l))
+    change 0 ≤ min s q + p.bodyCost l at h
+    rw [min_eq_right hgap.le] at h
+    have hc : v.bodyCost l = p.bodyCost l := by simp only [AbcParam.bodyCost, hb]
+    change s - q ≤ min (v.initCost (Fin.last _)) (v.stepCost (Fin.last _)) + v.bodyCost l
+    rw [hi, hvq, hc]
+    change s - q ≤ min s s + p.bodyCost l
+    rw [min_self]
+    linarith only [h]
+  have hr : 0 < v.r := (sub_pos.mpr hgap).trans_le
+    ((Finset.le_inf'_iff Finset.univ_nonempty v.layerR).2 fun i _ => hrate i)
+  have hv : v.Pseudostable := by
+    refine ⟨⟨fun l => (hi l.castSucc).trans (hp.1.1 l), hs.le⟩, hr.le, ?_, ?_⟩
+    · rw [hvq]
+      exact hq.trans hgap.le
+    · change 1 ≤ v.initCost (Fin.last _) + v.r
+      rw [hi]
+      change 1 ≤ s + v.r
+      linarith
+  let M := model v d N.act
+  let u := probe ξ a
+  have hprefix (l : Layer k) : 0 < prefixRate v l := by
+    have hne : (Finset.univ.filter (· ≤ l)).Nonempty := ⟨l, by simp⟩
+    exact (sub_pos.mpr hgap).trans_le ((Finset.le_inf'_iff hne v.layerR).2 fun i _ => hrate i)
+  have fixes (l : Layer k) := fixes_of_prefix_pos M hφ hv hs l (hprefix l)
+  have init {n : ℕ} (z : Draw k d n) : initWeights v z = initWeights p z := by
+    simp only [initWeights, hi]
+  have same {n : ℕ} (z : Draw k d n) (l : Layer k) (kind : Feature) :
+      vector M kind (state M u 1 z) l ξ = vector N kind (state N u 1 z) l ξ := by
+    have hbody : (state M u 1 z).h N.act ξ l = (state N u 1 z).h N.act ξ l := by
+      simp only [M, model, state, trajectory, Weights.h, Weights.step, init, hb, p]
+    cases kind with
+    | pre => exact hbody
+    | post => exact funext fun i => congrArg N.act (congrFun hbody i)
+  have initial {n : ℕ} (z : Draw k d n) (l : Layer k) (kind : Feature) :
+      vector M kind (initWeights v z) l ξ = vector N kind (initWeights p z) l ξ := by
+    cases kind <;> rw [init z] <;> rfl
+  have diag (l : Layer k) (kind : Feature) : AtLimit (gramChange N kind u 1 l ξ ξ) 0 := by
+    have h := fixes l kind .kernel u 1 ξ ξ
+    filter_upwards [h] with z hz
+    refine hz.congr fun n => ?_
+    change gramChange M kind u 1 l ξ ξ n (z n) = gramChange N kind u 1 l ξ ξ n (z n)
+    simp only [gramChange, same, initial]
+  cases test with
+  | diagonal l kind => exact diag l kind
+  | overlap =>
+    have h := fixes (Fin.last k) .post .displacement u 1 ξ
+    have hd : AtLimit (fun _ z => Soundness.rms (change N .post u 1 (Fin.last k) ξ z) ^ 2) 0 := by
+      filter_upwards [h] with z hz
+      refine hz.congr fun n => ?_
+      change Soundness.rms (vector M .post (state M u 1 (z n)) (Fin.last k) ξ -
+        vector M .post (initWeights v (z n)) (Fin.last k) ξ) ^ 2 = _
+      rw [same, initial]
+    simpa only [sub_self, zero_div] using lag_overlap_of_limits N ξ a 1 (diag (Fin.last k) .post) hd
+
+open private encode_initial_vector encoded_add encoded_congr from TensorEngine.Proofs.TP4Class.Analytic.Program
+
+/-- The master theorem supplies the fixed-rate limit before its small-rate expansion is used. -/
+private theorem lag_test_limit (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) (ξ : Input d) (a : ℝ) (t : ℕ)
+    (test : LagTest k) (hl : prefixRate N.param test.layer = 0) :
+    ∃ c, AtLimit (lagChange N ξ a test t) c := by
+  let u := probe ξ a
+  let y (kind : Feature) (l : Layer k) : Rows k d := fun _ z =>
+    vector N kind (initWeights N.param z) l ξ
+  let δ (kind : Feature) (l : Layer k) : Rows k d := fun _ z => change N kind u t l ξ z
+  have ey (kind : Feature) (l : Layer k) : EncodedRows N (y kind l) :=
+    encode_initial_vector N hφ hp.1 kind l ξ
+  have eδ (kind : Feature) (l : Layer k) (h : prefixRate N.param l = 0) : EncodedRows N (δ kind l) := by
+    simpa only [h, widthScale, neg_zero, Real.rpow_zero, div_one, δ] using
+      (encode_stage N hφ hp u t).1.changeRow kind l ξ
+  have gramLimit (v w : Rows k d) (hv : EncodedRows N v) (hw : EncodedRows N w) :=
+    represented_limit N hφ hp.1 hs _ (encode_row_gram N v w hv hw)
+  cases test with
+  | overlap => exact gramLimit _ _ (ey .post (Fin.last k)) (eδ .post (Fin.last k) hl)
+  | diagonal l kind =>
+    let x : Rows k d := fun _ z => vector N kind (state N u t z) l ξ
+    have ex : EncodedRows N x := by
+      apply encoded_congr N (encoded_add N (ey kind l) (eδ kind l hl))
+      intro n hn z i
+      dsimp only [x, y, δ, change, Pi.sub_apply]
+      ring
+    obtain ⟨b, hb⟩ := gramLimit _ _ ex ex
+    obtain ⟨c, hc⟩ := gramLimit _ _ (ey kind l) (ey kind l)
+    refine ⟨b - c, ?_⟩
+    filter_upwards [hb, hc] with z h₁ h₀
+    exact h₁.sub h₀
+
+open private hasDerivAt_sigmaGelu geluSlope from TensorEngine.Proofs.TP4Class.Analytic.Activation
+
+/-- Reflection makes the radial pairing positive even for the nonodd smoothed ReLU. -/
+private theorem lag_reflected_slope : ∀ᶠ φ in paperActivations, ∀ x : ℝ, 0 < x →
+    φ (-x) * deriv φ (-x) < φ x * deriv φ x := by
+  rw [paperActivations, Filter.eventually_sup, Filter.eventually_pure]
+  constructor
+  · intro x hx
+    have ht : 0 < Real.tanh x := by
+      rw [Real.tanh_eq_sinh_div_cosh]
+      exact div_pos (Real.sinh_pos_iff.mpr hx) (Real.cosh_pos _)
+    have hd : 0 < 1 - Real.tanh x ^ 2 := sub_pos.mpr (Real.tanh_sq_lt_one x)
+    rw [(GenX.hasDerivAt_tanh x).deriv, (GenX.hasDerivAt_tanh (-x)).deriv, Real.tanh_neg, neg_sq]
+    exact (mul_neg_of_neg_of_pos (neg_lt_zero.mpr ht) hd).trans (mul_pos ht hd)
+  · change ∀ᶠ σ in 𝓝[>] (0 : ℝ), ∀ x : ℝ, 0 < x → _
+    filter_upwards [eventually_mem_nhdsWithin (a := (0 : ℝ)) (s := Set.Ioi 0)] with σ hσ
+    have hσ' : 0 < σ := hσ
+    intro x hx
+    let t := Real.sqrt 2 * x / σ
+    let A := σ * Real.exp (-(x / σ) ^ 2) / (2 * Real.sqrt Real.pi)
+    have ht : 0 < t := div_pos (mul_pos (by positivity) hx) hσ'
+    have hA : 0 < A := div_pos (mul_pos hσ' (Real.exp_pos _))
+      (mul_pos (by norm_num) (Real.sqrt_pos.mpr Real.pi_pos))
+    have hF : Ops.normCdf (-t) < Ops.normCdf t :=
+      Gelu.strictMono_normCdf ((neg_lt_zero.mpr ht).trans ht)
+    rw [(hasDerivAt_sigmaGelu hσ' x).deriv, (hasDerivAt_sigmaGelu hσ' (-x)).deriv]
+    simp only [sigmaGelu, geluSlope, mul_neg, neg_div, neg_sq]
+    change ((-x) * Ops.normCdf (-t) + A) * Ops.normCdf (-t) <
+      (x * Ops.normCdf t + A) * Ops.normCdf t
+    nlinarith only [mul_pos hA (sub_pos.mpr hF), mul_nonneg hx.le (sq_nonneg (Ops.normCdf (-t))),
+      mul_pos hx (sq_pos_of_ne_zero (Gelu.normCdf_pos t).ne')]
+
+/-- The Gaussian radial cross moment, averaged over the two signs of the preactivation. -/
+private def lagRadial (φ : ℝ → ℝ) (v : ℝ) : ℝ :=
+  let J := fun x : ℝ => x * (φ x * deriv φ x)
+  Limits.gaussAvg (fun x => (J x + J (-x)) / 2) v.toNNReal
+
+/-- A positive reflected pairing on the positive half-line has positive Gaussian mean. -/
+private theorem lag_radial_pos {φ : ℝ → ℝ} (hφ : Smooth φ)
+    (href : ∀ x : ℝ, 0 < x → φ (-x) * deriv φ (-x) < φ x * deriv φ x)
+    {v : ℝ} (hv : 0 < v) : 0 < lagRadial φ v := by
+  let J := fun x : ℝ => x * (φ x * deriv φ x)
+  let E := fun x : ℝ => (J x + J (-x)) / 2
+  obtain ⟨_, _, hf⟩ := hφ.2 φ (by simp)
+  obtain ⟨_, _, hd⟩ := hφ.2 (deriv φ) (by simp)
+  have hJc : Continuous J := continuous_id.mul (hφ.1.continuous.mul
+    (hd.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)))
+  have hg := CLT.pseudoLipschitz_scalar_growth (ψ := J)
+    (Programs.PseudoLipschitz.mul' (Programs.pseudoLipschitz_coord (0 : Fin 1)) (Programs.PseudoLipschitz.mul' hf hd))
+  have hJ : Integrable J (gaussianReal 0 v.toNNReal) :=
+    Limits.integrable_of_growth hJc.measurable hg _
+  have hJn : Integrable (fun x => J (-x)) (gaussianReal 0 v.toNNReal) :=
+    Limits.integrable_of_growth (hJc.comp continuous_neg).measurable
+      (fun x => by simpa only [abs_neg] using hg (-x)) _
+  have hEc : Continuous E := (hJc.add (hJc.comp continuous_neg)).div_const 2
+  have hEi : Integrable E (gaussianReal 0 v.toNNReal) := (hJ.add hJn).div_const 2
+  have hpos (x : ℝ) (hx : 0 < x) : 0 < E x := by
+    have h := mul_pos hx (sub_pos.mpr (href x hx))
+    dsimp only [E, J]
+    linarith only [show 0 < x * (φ x * deriv φ x) + (-x) * (φ (-x) * deriv φ (-x)) by
+      simpa only [mul_sub, neg_mul, sub_eq_add_neg] using h]
+  have hnn (x : ℝ) : 0 ≤ E x := by
+    rcases lt_trichotomy x 0 with hx | rfl | hx
+    · have he : E (-x) = E x := by simp only [E, neg_neg, add_comm]
+      simpa only [he] using (hpos (-x) (neg_pos.mpr hx)).le
+    · simp [E, J]
+    · exact (hpos x hx).le
+  have hopen : IsOpen (Function.support E) := isOpen_ne_fun hEc continuous_const
+  have hvol : 0 < volume (Function.support E) := hopen.measure_pos volume ⟨1, (hpos 1 zero_lt_one).ne'⟩
+  change 0 < ∫ x, E x ∂gaussianReal 0 v.toNNReal
+  exact (integral_pos_iff_support_of_nonneg hnn hEi).2 (pos_iff_ne_zero.2 fun h =>
+    hvol.ne' (gaussianReal_absolutelyContinuous' 0 (Real.toNNReal_pos.mpr hv).ne' h))
+
+/-- Propagate both terminal adjoints through the reused transposes down to block i. -/
+private def lagCrossGram (V R A S : Layer k → ℝ) (i j : Layer k) (radial terminal : ℝ) : ℝ :=
+  let frozen (u : Layer k) := ∏ t ∈ Finset.Ioi u, R t / V t
+  let observed (u : Layer k) := radial / V j * ∏ t ∈ Finset.Ioo u j, R t / V t
+  let gates (u w : Layer k) := ∏ t ∈ Finset.Ico u w, A t
+  gates i j * frozen j * terminal +
+    ∑ u ∈ Finset.Ico i j, gates i u * frozen u * observed u * S u
+
+/-- The terminal pairing stays positive under the two-adjoint regression recursion. -/
+private theorem lag_crossGram_pos {V R A S : Layer k → ℝ} {radial terminal : ℝ}
+    (hV : ∀ i, 0 < V i) (hR : ∀ i, 0 < R i) (hA : ∀ i, 0 < A i) (hS : ∀ i, 0 < S i)
+    (hr : 0 < radial) (ht : 0 < terminal) (i j : Layer k) :
+    0 < lagCrossGram V R A S i j radial terminal := by
+  have ratios (s : Finset (Layer k)) : 0 < ∏ l ∈ s, R l / V l :=
+    Finset.prod_pos fun l _ => div_pos (hR l) (hV l)
+  have gates (s : Finset (Layer k)) : 0 < ∏ l ∈ s, A l := Finset.prod_pos fun l _ => hA l
+  unfold lagCrossGram
+  exact add_pos_of_pos_of_nonneg (mul_pos (mul_pos (gates _) (ratios _)) ht)
+    (Finset.sum_nonneg fun u _ => (mul_pos (mul_pos (mul_pos (gates _) (ratios _))
+      (mul_pos (div_pos hr (hV j)) (ratios _))) (hS u)).le)
+
+/-- Each live block contributes its input energy times the mixed adjoint Gram. -/
+private def lagCoefficient (p : AbcParam (k + 1)) (test : LagTest k) (V R A S : Layer k → ℝ) : ℝ :=
+  let j := test.layer
+  let radial := match test with
+    | .diagonal _ .pre => V j
+    | _ => R j
+  let terminal := match test with
+    | .diagonal _ .pre => R j
+    | _ => S j
+  let factor : ℝ := match test with
+    | .overlap => 1
+    | .diagonal _ _ => 2
+  factor * ∑ i ∈ Finset.univ.filter (fun i => i ≤ j ∧ p.layerR i = 0),
+    V i * lagCrossGram V R A S i j radial terminal
+
+/-- A zero prefix minimum is attained by a block contributing strictly positive mass. -/
+private theorem lag_coefficient_pos (p : AbcParam (k + 1)) (test : LagTest k)
+    (hl : prefixRate p test.layer = 0) {V R A S : Layer k → ℝ}
+    (hV : ∀ i, 0 < V i) (hR : ∀ i, 0 < R i) (hA : ∀ i, 0 < A i) (hS : ∀ i, 0 < S i) :
+    0 < lagCoefficient p test V R A S := by
+  have hne : (Finset.univ.filter (· ≤ test.layer)).Nonempty := ⟨test.layer, by simp⟩
+  obtain ⟨i, hi, hmin⟩ := Finset.exists_mem_eq_inf' hne p.layerR
+  have hi₀ : p.layerR i = 0 := hmin.symm.trans hl
+  have hi' : i ∈ Finset.univ.filter (fun i => i ≤ test.layer ∧ p.layerR i = 0) :=
+    Finset.mem_filter.mpr ⟨Finset.mem_univ _, (Finset.mem_filter.mp hi).2, hi₀⟩
+  have hsum (r e : ℝ) (hr : 0 < r) (he : 0 < e) :
+      0 < ∑ l ∈ Finset.univ.filter (fun l => l ≤ test.layer ∧ p.layerR l = 0),
+        V l * lagCrossGram V R A S l test.layer r e := by
+    have hterm (l : Layer k) := mul_pos (hV l) (lag_crossGram_pos hV hR hA hS hr he l test.layer)
+    exact Finset.sum_pos' (fun l _ => (hterm l).le) ⟨i, hi', hterm i⟩
+  cases test with
+  | overlap => exact mul_pos zero_lt_one (hsum _ _ (hR _) (hS _))
+  | diagonal l kind =>
+    cases kind with
+    | pre => exact mul_pos zero_lt_two (hsum _ _ (hV _) (hR _))
+    | post => exact mul_pos zero_lt_two (hsum _ _ (hR _) (hS _))
+
+/-- First variation of the executed step-two width limit in the squared probe rate. -/
+private theorem lag_frozen_first_variation (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
+    (hp : p.Pseudostable) (hn : p.stepCost (Fin.last _) < p.initCost (Fin.last _)) :
+    ∀ᶠ φ in paperActivations, ∀ (ξ : Input d), ξ ≠ 0 → ∀ (test : LagTest k) (F : ℝ → ℝ),
+      (∀ a, AtLimit (lagChange (model p d φ) ξ a test 2) (F a)) →
+      let V := fun i : Layer k => featureCov φ i.val ξ ξ
+      let R := fun i => lagRadial φ (V i)
+      let A := fun i => Limits.gaussAvg (fun x => deriv φ x ^ 2) (V i).toNNReal
+      let S := fun i => Limits.gaussAvg (fun x => (φ x * deriv φ x) ^ 2) (V i).toNNReal
+      Tendsto (fun a => F a / a ^ 2) (𝓝[>] 0) (𝓝 (lagCoefficient p test V R A S)) := by
+  -- MP:295–296 omits this estimate. In the common two-step program replace the vanishing
+  -- normalized readout seed by zero and the block powers by their limits. At b = a² the
+  -- live internal perturbation is b gᵢ xᵢ₋₁ᵀ/n. At the input the preactivation shifts by b V₀ g₀.
+  -- Condition on the forward rows. A reused transpose has a radial term and an independent
+  -- Gaussian residual. Its two-adjoint Gram obeys Mᵢ = Aᵢ Mᵢ₊₁ + Sᵢ αᵢ βᵢ, with regression
+  -- multipliers Rᵢ/Vᵢ (Gaussian symmetry gives lagRadial). At the test the seeds are h or φφ′.
+  -- Unrolling gives lagCrossGram. Bounded initial matrix norms and convergent tangent fourth
+  -- moments bound the forward Taylor remainder in RMS by O(b²) at fixed activation and depth.
+  sorry
+
+open private featureCov_diag_pos from TensorEngine.Proofs.TP4Class.Analytic.Stability
+
 /-- Positive two-step energy and frozen-overlap variations beyond A6 [MP:292–296]. -/
 theorem lag_variation (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
     (hn : p.stepCost (Fin.last _) < p.initCost (Fin.last _)) :
@@ -80,7 +365,41 @@ theorem lag_variation (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudo
       ξ ≠ 0 ∧ 0 < a ∧ 0 < c ∧ 0 < featureCov φ (k + 1) ξ ξ ∧
         AtLimit (lagChange (model p d φ) ξ a test 1) 0 ∧
         AtLimit (lagChange (model p d φ) ξ a test 2) c := by
-  sorry
+  classical
+  let ξ : Input d := fun _ => 1
+  have hx : ξ ≠ 0 := fun e => one_ne_zero (congrFun e (0 : Fin d))
+  have hs : 1 / 2 < p.initCost (Fin.last _) := by linarith only [hp.2.2.1, hn]
+  filter_upwards [smooth_paper, activation_witnesses, lag_reflected_slope,
+    lag_frozen_first_variation p d hp hn] with φ hφ hw href hvar
+  intro test hl
+  let V := fun i : Layer k => featureCov φ i.val ξ ξ
+  let R := fun i => lagRadial φ (V i)
+  let A := fun i => Limits.gaussAvg (fun x => deriv φ x ^ 2) (V i).toNNReal
+  let S := fun i => Limits.gaussAvg (fun x => (φ x * deriv φ x) ^ 2) (V i).toNNReal
+  have hQ := featureCov_diag_pos hφ hw.1 ξ hx
+  have hV (i : Layer k) : 0 < V i := hQ i.val
+  have hR (i : Layer k) : 0 < R i := lag_radial_pos hφ href (hV i)
+  obtain ⟨_, _, hf⟩ := hφ.2 φ (by simp)
+  obtain ⟨_, _, hd⟩ := hφ.2 (deriv φ) (by simp)
+  have hdc : Continuous (deriv φ) := hd.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)
+  have hA (i : Layer k) : 0 < A i := Limits.gaussAvg_sq_pos hdc
+    (CLT.pseudoLipschitz_scalar_growth hd) hw.2 (Real.toNNReal_pos.mpr (hV i)).ne'
+  have hseed : ∃ x, φ x * deriv φ x ≠ 0 := by
+    by_contra! hall
+    exact (ne_of_lt (href 1 zero_lt_one)) ((hall (-1)).trans (hall 1).symm)
+  have hS (i : Layer k) : 0 < S i := Limits.gaussAvg_sq_pos (hφ.1.continuous.mul hdc)
+    (CLT.pseudoLipschitz_scalar_growth (ψ := fun x => φ x * deriv φ x) (Programs.PseudoLipschitz.mul' hf hd))
+    hseed (Real.toNNReal_pos.mpr (hV i)).ne'
+  have hlim (a : ℝ) := lag_test_limit (model p d φ) hφ hp hs ξ a 2 test hl
+  choose F hF using hlim
+  have hD : 0 < lagCoefficient p test V R A S := lag_coefficient_pos p test hl hV hR hA hS
+  have hquot : Tendsto (fun a => F a / a ^ 2) (𝓝[>] 0) (𝓝 (lagCoefficient p test V R A S)) :=
+    hvar ξ hx test F hF
+  have hright : ∀ᶠ a : ℝ in 𝓝[>] 0, 0 < a := eventually_mem_nhdsWithin
+  obtain ⟨a, ha, hFa⟩ := (hright.and (hquot.eventually (eventually_gt_nhds hD))).exists
+  have hc : 0 < F a := by
+    simpa only [zero_mul] using (lt_div_iff₀ (sq_pos_of_ne_zero ha.ne')).mp hFa
+  exact ⟨ξ, a, F a, hx, ha, hc, hQ (k + 1), lag_first_zero (model p d φ) hφ hp hn ξ a test, hF a⟩
 
 theorem delayed_diagonal (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
     (hn : p.stepCost (Fin.last _) < p.initCost (Fin.last _)) (l : Layer k) (hl : prefixRate p l = 0) :
