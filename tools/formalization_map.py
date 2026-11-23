@@ -194,11 +194,11 @@ def _range_claims() -> tuple[str, ...]:
     return tuple(dict.fromkeys(c for fn, a in ACTIVATIONS.items() if a.on_range is not None for c in range_claims(fn)))
 
 
-def _floor_claims() -> tuple[str, ...]:
-    """The claims of every floored activation, which its input premise cites (`primitives.act.range_claims`)."""
+def _endpoint_claims() -> tuple[str, ...]:
+    """The change claims cited by floored activations' endpoint premises."""
     from tensor_engine.activations import ACTIVATIONS
-    from tensor_engine.primitives.act import range_claims
-    return tuple(dict.fromkeys(c for fn, a in ACTIVATIONS.items() if a.floored for c in range_claims(fn)))
+    from tensor_engine.primitives.act import _lipschitz_claim
+    return tuple(dict.fromkeys(_lipschitz_claim(fn).name for fn, a in ACTIVATIONS.items() if a.floored))
 
 
 def _subgaussian_claims() -> tuple[str, ...]:
@@ -211,7 +211,8 @@ def _subgaussian_claims() -> tuple[str, ...]:
 
 
 # `Stated(...)` sites whose linked claims the call computes: site -> the claims it can link, read from the registry
-COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions.positive_input_floor": _floor_claims,
+COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims,
+                  "assumptions.positive_change_endpoints": _endpoint_claims,
                   "assumptions.subgaussian_input": _subgaussian_claims}
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
@@ -242,9 +243,8 @@ ASSUMPTION_DISPOSITIONS = {
                                               "by the derivation (the Lipschitz certificate reports it, "
                                               "`lipschitz.certify`; its claims and AbsInt's act_range are proved "
                                               "under it)"),
-    "positive input floor at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.entry_floor`): a "
-                                               "floored activation's input is a.s. at least a positive constant m, m "
-                                               "not derived (its claims are proved on [m, inf))"),
+    "positive change endpoints at " + PREFIX_MARK: ("conditional: the graph floors executed inputs, and each change "
+                                                    "channel needs both of its endpoints above a uniform positive floor"),
     "sub-Gaussian input at " + PREFIX_MARK: ("conditional modelling assumption, its consequences proved given it: "
                                              "per-entry MGF bounds at fixed lambda, change kurtosis and gradient "
                                              "independence; the sub-Gaussian law is derived in Python, not Lean; "

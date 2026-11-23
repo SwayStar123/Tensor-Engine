@@ -38,8 +38,8 @@ from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
-from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
-                                       subgaussian_input)
+from tensor_engine.assumptions import (UNIFORM_IDS, Decision, GradientScale, bounded_input_range,
+                                       positive_change_endpoints, subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -649,11 +649,15 @@ def _floored_sqrt() -> Graph:
 
 @pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
 def test_mlp_width_sqrt_on_a_floored_input(opt):
-    """sqrt of an input the graph floors at a positive constant (stated at each sqrt, derived from the graph) is
+    """sqrt of an input with a derived positive floor at each use is
     measured as derived (forward 0, change dx, gradient g); unfloored, it is refused."""
-    claims = range_claims("sqrt")
-    assert {s for s in derive(_floored_sqrt()).stated if s.name.startswith("positive input floor")} == {
-        positive_input_floor(f"s{i}", "sqrt", claims) for i in range(2)}
+    d = derive(_floored_sqrt())
+    prefix = "positive input floor at "
+    assert not any(s.name.startswith(prefix) for s in d.stated)
+    assert {item.name: item.outcome for item in d.decided if item.name.startswith(prefix)} == {
+        f"{prefix}s{i}": Decision.DERIVED for i in range(2)}
+    assert {s for s in d.stated if s.name.startswith("positive change endpoints")} == {
+        positive_change_endpoints(f"s{i}", "sqrt", "act_sqrt_lipschitz") for i in range(2)}
     checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_floored_sqrt())
     assert off(checks, MLP_SIZES) == []
@@ -2264,11 +2268,9 @@ def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():
 
 
 def test_declared_entry_floors_hold_on_every_executed_op():
-    """`Primitive.entry_floor`: where the graph derives a floor (`base.entry_floor`), every executed entry meets it (a
-    positive floor: no entry at or below zero), on every conformance case and executed grid graph; the softmax kinds,
-    whose floor the fixed-member spread routing reads (`route.spreads`), among them."""
+    """Every executed entry meets its derived floor on the conformance and grid cases."""
     from tests.test_measurable import case_tapes
-    from tensor_engine.primitives.base import NONNEGATIVE, entry_floor
+    from tensor_engine.primitives.base import entry_floor
     floored = set()
     for _, _, tape in case_tapes():
         for op, _, _, out in tape:
@@ -2276,7 +2278,7 @@ def test_declared_entry_floors_hold_on_every_executed_op():
             if floor is None:
                 continue
             floored.add(op.kind)
-            assert bool((out >= 0).all() if floor == NONNEGATIVE else (out > 0).all()), (op.kind, op.output.name)
+            assert bool((out >= floor.lower).all()), (op.kind, op.output.name, floor)
     assert {"softmax", "feature_softmax", "sink_softmax"} <= floored, floored
 def test_seeds_needed_scans_in_bounded_blocks(monkeypatch):
     """A small allowance needs ~2e6 seeds: the scan returns the first count whose margin is within it, the same with

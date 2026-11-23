@@ -11,7 +11,8 @@ import numpy as np
 from .. import claims, provenance, rulelang, rules
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
-from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
+from ..assumptions import (Stated, bounded_data, bounded_input_range, positive_change_endpoints, positive_input_floor,
+                           subgaussian_input)
 from ..capture import Law
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
@@ -21,9 +22,9 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
-from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums,
-                   Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
-                   same_axes)
+from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, EntryFloor, Primitive, Sums,
+                   Tail, bounded, data_premises, entry_floor, entry_tail, fixed_floor, own_first, passes, rescaled,
+                   subgaussian, same_axes)
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -38,9 +39,7 @@ def executed(op) -> str:
 
 
 def range_claims(fn: str) -> tuple[str, ...]:
-    """The names of ``fn``'s forward, Lipschitz and backward claims, which an on-range or floored activation's input
-    premises name (`assumptions.bounded_input_range`, `positive_input_floor`; `subgaussian_input` names
-    `subgaussian_claims` beside them)."""
+    """The forward, Lipschitz and backward claims named by an on-range activation's input premises."""
     a = ACTIVATIONS[fn]
     return tuple(getattr(claims, c).name for c in (a.forward_claim, a.lipschitz_claim or "ACT_LIPSCHITZ",
                                                    a.backward_claim or "ACT_BACKWARD"))
@@ -54,11 +53,7 @@ def subgaussian_claims(fn: str) -> tuple[str, ...]:
 
 def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     """The premises an on-range activation's rules read its input under (`Activation.on_range`): a bounded range, or a
-    sub-Gaussian law at init (`entry_tail`), with the data assumptions that rests on (`data_premises`); a floored one's
-    (`Activation.floored`): a positive floor (`entry_floor`). None for any other input, which no rule reads
-    (`_unranged`)."""
-    if ACTIVATIONS[fn].floored:
-        return (positive_input_floor(name, fn, range_claims(fn)),) if entry_floor(x) == POSITIVE else None
+    sub-Gaussian law at init (`entry_tail`), with the data assumptions that rests on (`data_premises`)."""
     tail = entry_tail(x)
     if tail is None or subgaussian(tail) and ACTIVATIONS[fn].subgaussian_claims is None:
         return None
@@ -72,11 +67,13 @@ def subgaussian_read(op) -> bool:
     return ACTIVATIONS[op.attrs["fn"]].on_range is not None and subgaussian(entry_tail(op.inputs[0]))
 
 
-def capped(x: Tensor) -> bool:
-    """Whether an activation with a cap (`Activation.magnitude`) produces ``x``: its entries are bounded at every size
-    and step, whatever its input's training does (a bounded range at init, `entry_tail`, may drift)."""
+def entry_cap(x: Tensor) -> float | None:
+    """An activation's absolute cap at every size and step."""
     op = x.producer
-    return op is not None and op.kind == Act.kind and _cap(op.attrs["fn"]) is not None
+    if op is None or op.kind != Act.kind or op.has_factor:
+        return None
+    cap = _cap(executed(op))
+    return cap if cap is not None and 0 <= cap < math.inf else None
 
 
 def _cap(fn: str) -> float | None:
@@ -84,12 +81,15 @@ def _cap(fn: str) -> float | None:
     return None if magnitude is None else magnitude[2]
 
 
+def _require_floor(name: str, fn: str, x: Tensor) -> EntryFloor:
+    floor = entry_floor(x)
+    if floor is None or floor.lower <= 0:
+        raise DerivationError(f"{name}: {fn} is Lipschitz only on inputs at least a positive constant representable "
+                              f"in execution, and the graph derives no positive floor for its input {x.name}")
+    return floor
+
+
 def _unranged(name: str, fn: str, x: Tensor) -> str:
-    if ACTIVATIONS[fn].floored:
-        return (f"{name}: {fn} is Lipschitz only on inputs at least a positive constant (its derivative blows up at "
-                f"0), and the graph derives no positive floor for its input {x.name}: floor it, e.g. var + eps (a "
-                "nonnegative value plus a positive constant) or a strictly positive activation of a capped "
-                "activation's output, e.g. sigmoid(tanh(x)) (`primitives.base.entry_floor`)")
     return (f"{name}: {fn} is Lipschitz and bounded only on a bounded input range, and the graph derives neither a "
             f"bounded range nor a sub-Gaussian law at init for its input {x.name} (e.g. exp of an exp, of a random "
             "linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are "
@@ -98,11 +98,6 @@ def _unranged(name: str, fn: str, x: Tensor) -> str:
             "along it: bounded data, a random parameter broadcast over the summed dims, or a sum or product of "
             "operands that share a random source), so no rule reads it; bound "
             "the input first (e.g. through a tanh or a sigmoid)")
-
-
-def _ranged(fn: str) -> bool:
-    """Whether ``fn``'s rules hold only on a derived input range (`Activation.on_range`, `Activation.floored`)."""
-    return ACTIVATIONS[fn].on_range is not None or ACTIVATIONS[fn].floored
 
 
 def _by_fn(table: tuple, read, body, which: int) -> Case:
@@ -221,7 +216,10 @@ class Act(Primitive):
             raise ValueError(f"unsupported activation {fn!r}")
         fn, params = member(fn, params)     # an endpoint is the activation it equals, outside the range is refused
         name = name or f"{fn}({x.name})"
-        if _ranged(fn) and _range_premises(name, fn, x) is None:
+        a = ACTIVATIONS[fn]
+        if a.floored:
+            _require_floor(name, fn, x)
+        elif a.on_range is not None and _range_premises(name, fn, x) is None:
             raise DerivationError(_unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
@@ -246,23 +244,48 @@ class Act(Primitive):
 
     def own_stated(self, op, assumptions=None):
         fn = op.attrs["fn"]
-        regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
+        change = _lipschitz_claim(fn)
+        regime = change.regime
         own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
-        if not _ranged(fn):
+        a = ACTIVATIONS[fn]
+        if a.floored:
+            _require_floor(op.output.name, fn, op.inputs[0])
+            return own + (positive_change_endpoints(op.output.name, fn, change.name),)
+        if a.on_range is None:
             return own
         premises = _range_premises(op.output.name, fn, op.inputs[0])
         if premises is None:     # a graph rewritten after its build (a freed multiplier)
             raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
         return own + premises
 
+    def decided(self, op, assumptions=None):
+        fn = op.attrs["fn"]
+        if not ACTIVATIONS[fn].floored:
+            return ()
+        floor = _require_floor(op.output.name, fn, op.inputs[0])
+        return (positive_input_floor(op.output.name, floor.lower, floor.reason),)
+
+    def _rules(self, op):
+        fn = op.attrs["fn"]
+        if ACTIVATIONS[fn].floored:
+            _require_floor(op.output.name, fn, op.inputs[0])
+        return super()._rules(op)
+
     def entry_floor(self, op, floors):
-        # at least a positive constant as its `Activation.positive_floor` says (sigmoid(-M), e^-M on an input a capped
-        # activation bounds by M at every step, `capped`), else nonnegative as declared; sqrt keeps its input's floor
-        a = ACTIVATIONS[op.attrs["fn"]]
-        if a.floored:
-            return floors[0]
-        if a.positive_floor == "always" or a.positive_floor == "bounded_input" and capped(op.inputs[0]):
-            return POSITIVE
+        if op.has_factor:
+            return None
+        fn = executed(op)
+        a = ACTIVATIONS[fn]
+        name = op.output.name
+        if a.floored is not None and floors[0] is not None:
+            floor = floors[0].lower
+            return fixed_floor(a.floored(floor), f"{name} applies {fn} above the input floor {floor:g}")
+        lower = a.positive_floor
+        if callable(lower):
+            if (cap := entry_cap(op.inputs[0])) is not None:
+                return fixed_floor(lower(cap) / 2, f"{name} applies {fn} to an input capped at {cap:g}")
+        elif lower is not None:
+            return fixed_floor(lower / 2, f"{name} has a global floor from {fn}")
         return NONNEGATIVE if a.nonnegative else None
 
     def entry_tail(self, op, tails):
@@ -300,7 +323,8 @@ class Act(Primitive):
 
     def noncancelling(self, op):
         # positive entries: a strictly positive phi, or a floored one on its positive floor (sqrt(0) = 0)
-        return ACTIVATIONS[op.attrs["fn"]].strictly_positive or entry_floor(op.output) == POSITIVE
+        return (ACTIVATIONS[op.attrs["fn"]].strictly_positive
+                or (floor := entry_floor(op.output)) is not None and floor.lower > 0)
 
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is
@@ -405,12 +429,22 @@ class Act(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):
+        from .. import torch_ops
+
         c = step.constants[0]
-        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
+        return torch_ops.act(c.nan_to_num(0.0), executed(op)).where(c.isfinite(), float("nan"))
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        return torch_ops.act(xs[0], executed(op))
+
+        fn, (x,) = executed(op), xs
+        if ACTIVATIONS[fn].floored:
+            floor = _require_floor(op.output.name, fn, op.inputs[0])
+            if (not x.is_floating_point() or not x.numel()
+                    or not bool((x.isfinite() & (x > 0) & (x >= floor.lower)).all())):
+                raise DerivationError(f"{op.output.name}: {fn} requires nonempty finite input with every entry "
+                                      f"at least {floor.lower} in {x.dtype}")
+        return torch_ops.act(x, fn)
 
     def predict(self, op, xs, ctx):
         from ..constants import act_corr, act_rms

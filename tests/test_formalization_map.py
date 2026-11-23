@@ -422,6 +422,16 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
         assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}" in published
 
 
+def test_only_sqrt_forward_earns_rule_credit():
+    from tensor_engine.claims import ACT_SQRT_BACKWARD, ACT_SQRT_FORWARD, ACT_SQRT_LIPSCHITZ
+
+    assert fm.conditions(ACT_SQRT_FORWARD) == ()
+    assert fm.conditions(ACT_SQRT_LIPSCHITZ) == ("positive change endpoints at " + fm.PREFIX_MARK,)
+    assert fm._demoted(ACT_SQRT_FORWARD, "rule", frozenset()) == "rule"
+    assert fm._demoted(ACT_SQRT_BACKWARD, "rule", frozenset()) == fm.ONE_SIDED
+    assert fm._demoted(ACT_SQRT_LIPSCHITZ, "rule", frozenset()) == fm.CONDITIONAL
+
+
 def test_feature_reduction_init_mean_has_an_audited_generated_flag():
     """The coherent init reading's assumption is published in group (a): its audited disposition, the rule claim proving
     its consequence (with its bridge: undeclared, no declared bounds) and the constant that states it."""

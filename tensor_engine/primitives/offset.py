@@ -12,8 +12,8 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import (CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums,
-                   every_entry, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
+from .base import (CARRIES, KEPT, MASKED, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums,
+                   every_entry, fixed_floor, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
 
 
 class Offset(Primitive):
@@ -67,10 +67,11 @@ class Offset(Primitive):
     entry_tail = loaded_table_tail
 
     def entry_floor(self, op, floors):
-        # x + c >= c > 0 for a nonnegative x and a recorded positive constant c (var + eps)
         value = op.attrs.get("value")
-        positive = isinstance(value, (int, float)) and value > 0 and not op.has_factor
-        return POSITIVE if positive and floors[0] is not None else None
+        if (floors[0] is None or op.has_factor or not isinstance(value, (int, float))
+                or not math.isfinite(value) or value <= 0):
+            return None
+        return fixed_floor(value, f"{op.output.name} adds the fixed offset {value:g} to nonnegative entries")
 
     def equivariant_at(self, op):
         return "table" not in op.attrs      # a table may differ between slices

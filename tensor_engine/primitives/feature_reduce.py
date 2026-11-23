@@ -14,9 +14,9 @@ from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
-from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
-                   attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
-                   feature_axis, grown_attr_axes)
+from .base import (NONNEGATIVE, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
+                   attr_axes, bounded, derived_factor, fixed_floor, independent_along, passes, rescaled, restricted,
+                   scaled_tail, feature_axis, grown_attr_axes)
 
 
 ALIGNED_CHANGES = Stated(
@@ -174,13 +174,16 @@ class FeatureReduce(Primitive):
         return grads, centered
 
     def entry_floor(self, op, floors):
-        # c n^f sum_j x_j over n >= 1 entries each >= m > 0 is >= c n^(1+f) m, at least a constant while f >= -1 (a
-        # mean, a sum); a fixed multiplier keeps nonnegativity; a free one (derived, possibly shrinking) or a fused
-        # nonpositive constant keeps no floor
-        if op.factor is None or floors[0] is None or op.attrs.get("base_factor", 1.0) <= 0:
+        base = op.attrs.get("base_factor", 1.0)
+        floor = floors[0]
+        if op.factor is None or floor is None or not math.isfinite(base) or base <= 0:
             return None
-        keeps = floors[0] == POSITIVE and (-total_size(op.attrs["over"])).le(op.factor)
-        return POSITIVE if keeps else NONNEGATIVE
+        if not (-total_size(op.attrs["over"])).le(op.factor):
+            return NONNEGATIVE
+        # Leave room for rounding in the sum and its multipliers.
+        return fixed_floor(base * floor.lower / 2,
+                           f"{op.output.name}'s fixed reduction of entries floored at {floor.lower:g} "
+                           "scales by at least the inverse count")
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean

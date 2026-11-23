@@ -21,8 +21,8 @@ from tensor_engine import rule_memo
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
-from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, ExactRank, GradientScale, bounded_data,
-                                       bounded_input_range, positive_input_floor, subgaussian_input)
+from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, Decision, ExactRank, GradientScale, bounded_data,
+                                       bounded_input_range, subgaussian_input)
 from tensor_engine.parameterization import Status
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
@@ -40,7 +40,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.graph import Count, Graph, total_size
-from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, POSITIVE, SUBGAUSSIAN, Tail,
+from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, SUBGAUSSIAN, Tail,
                                           data_premises, entry_floor, entry_tail)
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -5580,12 +5580,70 @@ def test_powers_without_a_scale_rule_are_refused(fn, reason):
     lambda x: x * torch.sqrt(torch.sigmoid(torch.tanh(x)).mean(-1, keepdim=True))])
 def test_sqrt_of_a_floored_input_traces(fn):
     """sqrt of h * h + c (a nonnegative value plus a positive constant), of a sigmoid of a bounded input, or of a mean
-    or sum over features of either (a hand-written RMS statistic, not a norm): an act whose derivation states its
-    input's positive floor (`assumptions.positive_input_floor`)."""
+    or sum over features of either: an act with a derived positive input floor."""
     traced = trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     (op,) = [o for o in traced.graph.ops if o.kind == "act" and o.attrs["fn"] == "sqrt"]
-    assert positive_input_floor(op.output.name, "sqrt", range_claims("sqrt")) in derive(
-        traced.graph).stated
+    floor = entry_floor(op.inputs[0])
+    assert floor.lower > 0 and op.inputs[0].name in floor.reason
+    d = derive(traced.graph)
+    name = f"positive input floor at {op.output.name}"
+    (decision,) = [item for item in d.decided if item.name == name]
+    assert decision.outcome is Decision.DERIVED and floor.reason in decision.reason
+    assert all(s.name != name for s in d.stated)
+
+
+@pytest.mark.parametrize("product", [False, True], ids=["offset-in-float32", "product-in-float16"])
+def test_sqrt_refuses_floors_that_underflow(product):
+    g = Graph()
+    x = g.act(g.input("x", g.dim("d")), "relu")
+    value, dtype = (2.0 ** -13, torch.float16) if product else (1e-50, torch.float32)
+    shifted = g.offset(x, "shifted", value=value)
+    executed = torch.zeros(1, dtype=dtype) + value
+    if product:
+        assert executed.item() > 0
+        assert entry_floor(shifted).lower == value
+        shifted = g.mul(shifted, shifted)
+        executed = executed * executed
+    assert executed.item() == 0
+    with pytest.raises(DerivationError, match="no positive floor for its input"):
+        g.act(shifted, "sqrt")
+
+
+def test_sqrt_rechecks_its_floor_after_a_rewrite():
+    g = Graph()
+    x = g.act(g.input("x", g.dim("d")), "relu")
+    shifted = g.offset(x, "shifted", value=1.0)
+    op = g.act(shifted, "sqrt").producer
+    act = of(op)
+    shifted.producer.attrs["value"] = 1e-50
+    with pytest.raises(DerivationError, match="no positive floor for its input shifted"):
+        act.own_stated(op)
+    with pytest.raises(DerivationError, match="no positive floor for its input shifted"):
+        act.decided(op)
+    with pytest.raises(DerivationError, match="no positive floor for its input shifted"):
+        act.forward(op, [ONE], None, None)
+
+
+def test_sqrt_refuses_a_cap_that_allows_underflow_in_a_floored_producer(monkeypatch):
+    cap = 20.0
+    tanh = ACTIVATIONS["tanh"]
+    monkeypatch.setitem(ACTIVATIONS, "tanh", replace(tanh, magnitude=(0.0, 1.0, cap)))
+    assert sqrt_softplus(torch.tensor([-cap], dtype=torch.float16)).item() == 0
+    g = Graph()
+    capped = g.act(g.input("x", g.dim("d")), "tanh")
+    score = g.act(capped, "sqrt_softplus")
+    with pytest.raises(DerivationError, match="no positive floor for its input"):
+        g.act(score, "sqrt")
+
+
+@pytest.mark.parametrize("entries", [[], [0.0], [0.5], [float("nan")], [float("inf")]],
+                         ids=["empty", "zero", "below-floor", "nan", "infinite"])
+def test_sqrt_refuses_an_executed_input_outside_the_floor_certificate(entries):
+    g = Graph()
+    x = g.act(g.input("x", g.dim("d")), "relu")
+    op = g.act(g.offset(x, "shifted", value=1.0), "sqrt").producer
+    with pytest.raises(DerivationError, match=r"sqrt requires nonempty finite input with every entry at least 1\.0"):
+        of(op).run(op, [torch.tensor(entries, dtype=torch.float16)], None, None)
 
 
 class BiasedGate(nn.Module):
@@ -5616,7 +5674,8 @@ def test_a_one_signed_activation_floors_only_as_declared_nonnegative(monkeypatch
     h = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W")
     shifted = g.offset(g.act(h, "relu", name="r"), "shifted", value=1.0)
     assert ACTIVATIONS["relu"].one_signed
-    assert entry_floor(shifted) == (None if negated else POSITIVE)
+    floor = entry_floor(shifted)
+    assert (None if floor is None else floor.lower) == (None if negated else 1.0)
 
 
 def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
@@ -5626,16 +5685,20 @@ def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
     g = Graph()
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
     h = g.linear(g.input("x", d_in), n, "W")
-    floored = {POSITIVE: g.offset(g.mul(h, h, "sq"), "pos", value=1.0), NONNEGATIVE: g.mul(h, h, "sq2")}
+    floored = {"positive": g.offset(g.mul(h, h, "sq"), "pos", value=1.0), "nonnegative": g.mul(h, h, "sq2")}
     for floor, x in floored.items():
         for operation in ("mean", "sum"):
             reduced = g.feature_reduce(x, (n,), (), f"{operation}_{floor}", operation, (-1,), False)
             op = reduced.producer
-            assert entry_floor(reduced) == floor
+            assert entry_floor(reduced).lower == (0.5 if floor == "positive" else 0.0)
             op.attrs["factor"] = total_size((n,)) * -2
             assert entry_floor(reduced) == NONNEGATIVE
+            with pytest.raises(DerivationError, match="no positive floor for its input"):
+                g.act(reduced, "sqrt")
             op.attrs["factor"] = None
             assert entry_floor(reduced) is None
+            with pytest.raises(DerivationError, match="no positive floor for its input"):
+                g.act(reduced, "sqrt")
 
 
 @pytest.mark.parametrize(("fn", "kind", "slope"), [

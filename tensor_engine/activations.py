@@ -41,11 +41,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   range M must stay below (`primitives.act.Act.lipschitz`). ``subgaussian_claims``: its forward, change and backward
   claims on a sub-Gaussian input (`assumptions.subgaussian_input`), which its rules cite there; without them such an
   input is refused.
-* ``floored``: for an activation Lipschitz and bounded below only on inputs at least a positive m (sqrt), in place of
-  ``lipschitz`` / ``magnitude``; the derivation states `assumptions.positive_input_floor` or refuses.
-* ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
-  only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step
-  (`primitives.act.capped`).
+* ``floored``: the lower-bound map for an activation Lipschitz only on inputs at least a positive m (sqrt), in place of
+  ``lipschitz`` / ``magnitude``; the derivation certifies `assumptions.positive_input_floor` or refuses.
+* ``positive_floor``: a global positive bound or a lower-bound map on symmetric caps (`primitives.act.entry_cap`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
   constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).
@@ -193,6 +191,11 @@ def _softplus(x):
     return np.logaddexp(0.0, x)
 
 
+def _exp_tail_floor(cap: float) -> float:
+    # This also bounds the softplus intermediate of sqrt_softplus.
+    return math.exp(-cap) / 2
+
+
 def _relu6(x):
     return np.minimum(np.maximum(x, 0.0), 6.0)
 
@@ -272,17 +275,17 @@ class Activation:
     lipschitz: float | None = None           # sup |phi'|, rounded up (required unless on_range)
     magnitude: tuple | None = None           # (a, b, cap): |phi(x)| <= min(a + b |x|, cap) (required unless on_range)
     on_range: Callable | None = None         # M -> sup over |x| <= M of |phi| and |phi'| (exp: e^M)
-    floored: bool = False                    # Lipschitz only on inputs bounded below by a positive constant (sqrt)
+    floored: Callable[[float], float] | None = None
     reaches: Callable | None = None          # on_range: magnitude -> the input where |phi| reaches it (exp: log)
     subgaussian_claims: tuple[str, str, str] | None = None   # on_range: forward, change, backward on a sub-Gaussian
-    positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
+    positive_floor: float | Callable[[float], float] | None = None
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
         if self.scale not in SCALE_CLASSES:
             raise ValueError(f"activation scale {self.scale!r} is not one of {SCALE_CLASSES}")
         # everywhere, on a range, floored
-        bounds = (self.lipschitz is not None, self.on_range is not None, self.floored)
+        bounds = (self.lipschitz is not None, self.on_range is not None, self.floored is not None)
         paired = ((self.lipschitz is None) == (self.magnitude is None)
                   and (self.on_range is None) == (self.reaches is None))
         if sum(bounds) != 1 or not paired or self.subgaussian_claims is not None and self.on_range is None:
@@ -451,7 +454,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), monotone=True, strictly_monotone=True, one_signed=True,
                           nonnegative=True, forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
-                          derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True,
+                          derivative_at_zero=0.25, positive_floor=_exp_tail_floor, strictly_positive=True,
                           gaussian_mean_nonzero=True,
                           lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
     # |c z| = c |z| (claims.ACT_ABS_FORWARD): positively homogeneous like relu, E|z|^2 = 1 exactly; even, one-signed and
@@ -469,7 +472,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       strictly_monotone=True, one_signed=True, nonnegative=True, forward_claim="ACT_EXP_FORWARD",
                       zero_at_zero=False,
                       lipschitz_claim="ACT_EXP_LIPSCHITZ", backward_claim="ACT_EXP_BACKWARD",
-                      positive_floor="bounded_input", strictly_positive=True,
+                      positive_floor=_exp_tail_floor, strictly_positive=True,
                       gaussian_mean_nonzero=True, on_range=lambda m: m.exp(),
                       reaches=math.log, subgaussian_claims=("ACT_EXP_SUBGAUSSIAN_FORWARD", "ACT_EXP_SUBGAUSSIAN_CHANGE",
                                                             "ACT_EXP_SUBGAUSSIAN_BACKWARD")),
@@ -485,7 +488,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 strictly_monotone=True, one_signed=True, nonnegative=True,
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
-                                positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
+                                positive_floor=math.exp(DECAY_LOG_FLOOR), gaussian_mean_nonzero=True, lipschitz=0.30197,
                                 magnitude=(1.0, 0.0, 1.0)),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2 up to the executed
     # threshold's jump; for a large input softplus is linear and for a very negative one exponentially small, hence the
@@ -495,7 +498,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                            functions=("torch.nn.functional.softplus",), monotone=True, strictly_monotone=True,
                            one_signed=True, nonnegative=True, forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
-                           backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input",
+                           backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor=_exp_tail_floor,
                            gaussian_mean_nonzero=True,
                            lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
@@ -504,7 +507,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)),
                                 lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD",
-                                positive_floor="bounded_input", gaussian_mean_nonzero=True, lipschitz=0.31909,
+                                positive_floor=_exp_tail_floor, gaussian_mean_nonzero=True, lipschitz=0.31909,
                                 magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None)),
     "leaky_relu": _leaky_relu(0.01),
     # sqrt' = 1 / (2 sqrt x) blows up at 0: Lipschitz (1 / (2 sqrt m)) and bounded below (sqrt m) only on an input
@@ -514,7 +517,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        monotone=True, strictly_monotone=True, one_signed=True, nonnegative=True,
                        forward_claim="ACT_SQRT_FORWARD",
                        lipschitz_claim="ACT_SQRT_LIPSCHITZ", backward_claim="ACT_SQRT_BACKWARD",
-                       gaussian_mean_nonzero=True, floored=True),
+                       gaussian_mean_nonzero=True, floored=math.sqrt),
 })
 
 

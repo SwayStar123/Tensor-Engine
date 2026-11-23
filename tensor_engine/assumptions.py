@@ -1212,15 +1212,18 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         consequence=claims)
 
 
-def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
-    """A floored activation's input (`Activation.floored`) whose entries the graph bounds below by a positive constant
-    (`primitives.base.entry_floor`); ``claims``: its forward, Lipschitz and backward claims."""
+def positive_input_floor(op: str, lower: float, reason: str) -> Decided:
+    """A floored activation's graph-certified lower bound."""
+    return Decided(f"positive input floor at {op}", Decision.DERIVED, f"every entry is at least {lower} ({reason})")
+
+
+def positive_change_endpoints(op: str, fn: str, claim: str) -> Stated:
+    """The additional domain premise for a floored activation's channel-specific change."""
     return Stated(
-        f"positive input floor at {op}",
-        f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on inputs at least a positive m. The graph floors its "
-        "input's entries at every size and step (`primitives.base.entry_floor`, e.g. var + eps), with m fixed by the "
-        "graph but not derived.",
-        consequence=claims)
+        f"positive change endpoints at {op}",
+        f"{fn} at {op} reads each channel's change on two endpoints with a common uniform positive entry floor. "
+        "The graph's floor on executed inputs does not certify an endpoint formed from a single channel.",
+        consequence=(claim,))
 
 
 def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:

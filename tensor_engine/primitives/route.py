@@ -58,7 +58,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, PARAM, POSITION_WISE, POSITIVE, SCALE, Accumulation, Dependence, Primitive, Sums,
+from .base import (ALL, LOCAL, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
@@ -82,12 +82,12 @@ def spreads(op: Op) -> tuple[Stated, ...]:
 def spread_decided(op: Op) -> bool:
     """Whether route ``op``'s members are fixed in number and its scores, selected without a bias, lie in a bracket
     [a, b] of fixed ratio (claims.ROUTE_NORMALIZER's hypothesis): a floor at a positive constant (`base.entry_floor`)
-    and a cap (`act.capped`). Each is necessary (tests/test_measurable_breakit.py): an uncapped growing part, and a
+    and a cap (`act.entry_cap`). Each is necessary (tests/test_measurable_breakit.py): an uncapped growing part, and a
     sigmoid of a growing signed sum (no positive floor), spread the selected weights with width."""
-    from .act import capped
+    from .act import entry_cap
     scores = op.inputs[0]
     return (not provenance.count_grows(scores.dims[0].size) and not op.attrs["selection_bias"]
-            and entry_floor(scores) == POSITIVE and capped(scores))
+            and (floor := entry_floor(scores)) is not None and floor.lower > 0 and entry_cap(scores) is not None)
 
 
 def _centering(op: Op, size, uses: int, degrees) -> float:

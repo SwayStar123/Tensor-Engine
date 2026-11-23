@@ -366,7 +366,7 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
 
 ACT_SQRT_FORWARD = Claim(
     name="act_sqrt_forward",
-    bounds=Bounds.UPPER,
+    bounds=Bounds.EXACT,
     used_by="rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero)",
     statement=("sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = "
                "mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = "

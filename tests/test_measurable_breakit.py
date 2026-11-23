@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, derive_for
-from tensor_engine.primitives.base import POSITIVE, entry_floor
+from tensor_engine.primitives.base import entry_floor
 from tensor_engine.primitives.route import SPREAD_ROUTING
 from tests.derivation_grid import OPTIMIZERS
 from tests.test_measurable import build
@@ -17,7 +17,7 @@ EXPERTS, TOP = 4, 2
 
 def _positive_floor_plus_growing_relu():
     """Scores sigmoid(tanh(W_r1 x)) + relu(u) over a FIXED expert count, u_e the sum over ff of a gain-less norm of a
-    grouped map (sum_f z_f / rms(z): Theta(sqrt(ff)), no parameter can rescale it). Floor sigmoid(-1) > 0 (`POSITIVE`),
+    grouped map (sum_f z_f / rms(z): Theta(sqrt(ff)), no parameter can rescale it). Floor sigmoid(-1) > 0,
     so `route.spreads` drops SPREAD_ROUTING; but when fewer than k of the N relu parts are positive (5/16 of tokens at
     N=4, k=2) the selected scores are ~0.5 and ~sqrt(ff), and when none is (1/16) S ~ 1 while the scores' RMS is
     ~sqrt(ff): the ratio b/a and scores' RMS / S grow like sqrt(width)."""
@@ -48,9 +48,9 @@ def _route_statistics(graph, width: int) -> tuple[float, float]:
 
 
 def test_a_positive_floor_plus_a_growing_relu_keeps_spread_routing_stated():
-    """Was a counterexample to the positive-floor guard; `route.spreads` now also needs a cap (`act.capped`)."""
+    """A floor alone cannot decide spread routing without a cap."""
     g = _positive_floor_plus_growing_relu()
-    assert entry_floor(g.tensors["scores"]) == POSITIVE
+    assert entry_floor(g.tensors["scores"]).lower > 0
     stated = {name: SPREAD_ROUTING in derive_for(g, opt).stated for name, opt in OPTIMIZERS.items()}
     (small_lo, gap_lo), (small_hi, gap_hi) = _route_statistics(g, 16), _route_statistics(g, 256)
     print(f"stated {stated}; P(w_min < 1/4k): width 16 {small_lo:.3f}, 256 {small_hi:.3f}; "
@@ -78,7 +78,7 @@ def test_a_sigmoid_of_unbounded_logits_keeps_spread_routing_stated():
     """A strictly positive, capped score with no positive floor (a counterexample to accepting nonnegative
     noncancelling scores) keeps spread routing stated."""
     g = _sigmoid_of_a_growing_signed_sum()
-    assert entry_floor(g.tensors["scores"]) != POSITIVE
+    assert entry_floor(g.tensors["scores"]).lower == 0
     stated = {name: SPREAD_ROUTING in derive_for(g, opt).stated for name, opt in OPTIMIZERS.items()}
     (small_lo, gap_lo), (small_hi, gap_hi) = _route_statistics(g, 16), _route_statistics(g, 256)
     holds = small_hi <= small_lo + 0.02 and gap_hi >= gap_lo / 2

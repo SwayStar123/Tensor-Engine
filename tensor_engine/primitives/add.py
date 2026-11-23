@@ -7,9 +7,9 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (CARRIES, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO,
-                   Dependence, Primitive, Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
-                   union_restrictions, visible_keys, same_axes)
+from .base import (CARRIES, FEATURES, KEPT, MASKED, POSITION_WISE, RELEASED, SHIFTS, ZERO, Dependence,
+                   EntryFloor, Primitive, Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled,
+                   scaled_tail, union_restrictions, visible_keys, same_axes)
 
 
 class Add(Primitive):
@@ -49,7 +49,8 @@ class Add(Primitive):
         # a + b >= m + 0 when one is floored at m > 0 and the other nonnegative
         if op.has_factor or None in floors:
             return None
-        return POSITIVE if POSITIVE in floors else NONNEGATIVE
+        lower = max(floor.lower for floor in floors)
+        return EntryFloor(lower, f"{op.output.name} adds nonnegative summands, one with floor {lower:g}")
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from math import prod
 
 from .. import provenance, rulelang, rules
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, JointLaw
@@ -10,8 +11,8 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
-                   rescaled, scaled_tail, subgaussian, weaker, same_axes)
+from .base import (CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums,
+                   fixed_floor, heavier, rescaled, scaled_tail, subgaussian, same_axes)
 
 
 class Mul(Primitive):
@@ -50,12 +51,12 @@ class Mul(Primitive):
         return scaled_tail(op, heavier(op, *tails)) if sum(map(subgaussian, tails)) <= 1 else None
 
     def entry_floor(self, op, floors):
-        # a product of even powers of shared factors is nonnegative (h * h); of floored factors, at least their floors'
         if op.has_factor:
             return None
-        if all(k % 2 == 0 for k in _powers(op.output).values()):
-            return weaker(*floors) if None not in floors else NONNEGATIVE
-        return weaker(*floors)
+        if None in floors:
+            return NONNEGATIVE if all(k % 2 == 0 for k in _powers(op.output).values()) else None
+        lower = prod(floor.lower for floor in floors)
+        return fixed_floor(lower, f"{op.output.name} multiplies inputs with floors whose product is {lower:g}")
 
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:
