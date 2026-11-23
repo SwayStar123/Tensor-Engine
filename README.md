@@ -430,8 +430,9 @@ side's onset (P300 (14), `SignAction.onsets`). The predictions are conditional, 
 - **Covered**: lookup reads (the collision count, where the read's input is an odd position-wise map of one token
   lookup, at the id count and T it was computed for; exact where the input copies the table, O(1/fan-in) off past a
   norm, stated per read) and reads given a caller-supplied input law.
-- **Undetermined**, with the reason: no law declared or derived, mixed inputs, a routed member, a parameter with
-  several uses, tied across depth or kept on a manifold, an axis along which P_eff is not fixed.
+- **Undetermined**, with the reason: no law declared or derived, mixed inputs, a routed member under the collision law
+  (a caller-supplied law reads it), a parameter with several uses or kept on a manifold, a depth-tied use that may meet
+  a different input at each layer or is tied in several streams, an axis along which P_eff is not fixed.
 - `finite_width.report(d, optimizer, positions, axis, ratios, damping=u)` (both per read or for every read; u taken
   fixed along the axis, stated) gives each read's side of h, lr drift (either sign), delivered step and onsets;
   `finite_width.declare` reads step one's crossovers at that P_eff.

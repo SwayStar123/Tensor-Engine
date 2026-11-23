@@ -366,6 +366,17 @@ def test_an_estimate_of_unestimated_error_decides_no_side():
     assert first and not any(c.exact for c in first) and all(c.crossed_by(10 ** 6, 10 ** 7, 0.1) for c in first)
 
 
+def test_an_estimate_of_unestimated_error_is_read_at_its_bracket():
+    """`EffectivePositions.estimated` on a bracketed law reads the certified bracket: its sides are decided outside the
+    meeting's interval and its output says it is read there, not that P_eff is unbounded."""
+    p = gaussian(np.eye(200))
+    q = p.estimated(1.5 / 200, Stated("one draw", "a test's estimate"))
+    (r,) = (x for x in fw.report(derive_for(head(), ADAM), ADAM, q, "width", (1e-3, 1, 1e3), **SIGN)
+            if x.tensor == "W1")
+    assert [w.side for w in r.widths] == [fw.BEFORE, fw.UNDETERMINED_SIDE, fw.AFTER]
+    assert "read at its certified bracket" in str(r) and "not bounded" not in str(r)
+
+
 def test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them():
     """P_eff known only to a bracket (`EffectivePositions.approximate`): the meeting, crossover, onsets, drift and step
     are intervals over its ends; a fan inside the meeting's interval has no side; `declare` installs the crossover's
@@ -464,8 +475,8 @@ def test_a_mapping_naming_no_sign_read_is_refused_by_both():
 
 
 def test_a_declared_crossover_round_trips_the_rules_json():
-    """A law's crossover (exact, bracketed or undetermined) exports its declared count, ratio and span through strict
-    JSON; an infinite one (no overlap) as "inf"."""
+    """A law's crossover (exact, bracketed, estimated or undetermined) exports its declared count, ratio, span and
+    whether it is a bound through strict JSON; an infinite one (no overlap) as "inf"."""
     d = fw.declare(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
     bracketed = fw.declare(derive_for(head(), ADAM), ADAM,
                            EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), approximate=True), **SIGN)
@@ -474,7 +485,12 @@ def test_a_declared_crossover_round_trips_the_rules_json():
                            if c.exact else c for c in found) for key, found in d.crossovers.items()}
     undetermined = fw.declare(derive_for(scoped("tanh"), ADAM), ADAM, collisions(8, 16, vocab=256), **SIGN)
     assert any(c.span == (0, math.inf) for found in undetermined.crossovers.values() for c in found)
-    for e in (d, bracketed, replace(d, crossovers=infinite), undetermined):
+    estimated = fw.declare(derive_for(scoped("norm"), ADAM), ADAM, collisions(8, 16, vocab=256), **SIGN)
+    tiny = fw.declare(derive_for(head(), ADAM), ADAM, EffectivePositions(1 / 40, (SIGN_LAW,), 1e-20), **SIGN)
+    for e in (estimated, tiny):     # an estimate's interval, and one at a point: neither exact nor conservative
+        assert any(c.span is not None and c.crossover is not None and not c.exact and not c.conservative
+                   for found in e.crossovers.values() for c in found)
+    for e in (d, bracketed, replace(d, crossovers=infinite), undetermined, estimated, tiny):
         data = json.loads(json.dumps(export_rules(e, parameterize(e, ADAM), optimizer=ADAM,
                                                   base_sizes={"width": 32}), allow_nan=False))
         assert load_rules(data).crossovers == e.crossovers
@@ -895,7 +911,8 @@ def routed_members():
 def test_a_routed_member_is_not_read_at_the_uses_it_does_not_see():
     """A routed member's cotangent is zero at the uses not selecting it: the collision law (equal-variance cotangents
     over all T uses) leaves it undetermined, in `report` and `declare`, while the router's matrix, which every use
-    reaches, is read; a bounded law's bound is the member's own terms per step (64 of the 128 uses)."""
+    reaches, is read. A bounded law's bound is the uses per step (128), not the member's expected share of them (64):
+    each use selects it at most once, and its per-step count varies about the share."""
     d = derive_for(routed_members(), ADAM)
     terms = {b.input: b.base for b in primitives.of(d.graph.tensors["W_gate"].producer).base_counts(
         d.graph.tensors["W_gate"].producer, d.graph)}
@@ -912,11 +929,11 @@ def test_a_routed_member_is_not_read_at_the_uses_it_does_not_see():
     assert first["W_router"].crossover is not None
     def gate(given):
         return next(x for x in fw.report(d, ADAM, {"W_gate": given}, "width", (1,), **SIGN) if x.tensor == "W_gate")
-    assert gate(declared(64, "a test's", bounded=True)).law.count == 64
-    for p_eff in (65, 120):
-        with pytest.raises(DerivationError, match="exceeds W_gate's outer-product terms per step = 64"):
-            gate(declared(p_eff, "a test's", bounded=True))
-    assert gate(declared(120, "a test's")).undetermined is None     # no bound declared: the user's premise
+    for p_eff in (64, 65, 120, 128):
+        assert gate(declared(p_eff, "a test's", bounded=True)).law.count == p_eff
+    with pytest.raises(DerivationError, match=r"exceeds W_gate's uses per step \(batch x positions\) = 128"):
+        gate(declared(129, "a test's", bounded=True))
+    assert gate(declared(200, "a test's")).undetermined is None     # no bound declared: the user's premise
 
 
 @pytest.mark.parametrize("uses", (2, 4, 16, 49))
@@ -929,6 +946,11 @@ def test_an_identity_gram_reads_p_eff_equal_to_its_uses(uses):
     (r, _) = fw.report(derive_for(head(uses), ADAM), ADAM, p, "width", (1, 4), **SIGN)
     assert r.undetermined is None and r.law.ends[1].count == pytest.approx(uses, rel=1e-12)
     assert r.law.ends[1].positions.inverse >= 1 / uses
+    assert "(P_eff's interval an estimate, its upper end a bound)" in str(r)
+    (first,) = {c for found in fw.declare(derive_for(head(uses), ADAM), ADAM, p, **SIGN).crossovers.values()
+                for c in found if c.span is not None and c.tensor == "W1"}
+    assert first.conservative and not first.exact and first.crossover == first.span[1]     # its end from 1/T: a bound
+    assert "(its upper end a bound)" in str(first) and "not an upper bound" not in str(first)
     with pytest.raises(DerivationError, match="which its input law bounds it by"):
         fw.report(derive_for(head(uses - 1), ADAM), ADAM, p, "width", (1, 4), **SIGN)
 
@@ -952,6 +974,33 @@ def test_an_estimated_interval_is_not_presented_as_a_bound():
     assert "(P_eff's interval an estimate, not a bound)" in str(read)
     (exact, _) = fw.report(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's"), "width", (1,), **SIGN)
     assert "an estimate" not in str(exact)
+
+
+def test_an_estimate_below_one_ulp_is_still_an_estimate():
+    """An estimate whose error rounds away (its span a point) is neither certified nor exact: its crossover says
+    "estimated at", as `report` says its interval is an estimate; a point bracket is exact."""
+    d = derive_for(head(), ADAM)
+    tiny = EffectivePositions(1 / 40, (SIGN_LAW,), 1e-20)
+    assert tiny.span[0] == tiny.span[1] and not tiny.certified
+    (first,) = {c for found in fw.declare(d, ADAM, tiny, **SIGN).crossovers.values() for c in found
+                if c.span is not None and c.tensor == "W1"}
+    assert first.span[0] == first.span[1] and not first.exact and not first.conservative
+    assert "; estimated at " in str(first) and "exact" not in str(first) and "not an upper bound" in str(first)
+    (read,) = (x for x in fw.report(d, ADAM, tiny, "width", (1,), **SIGN) if x.tensor == "W1")
+    assert "(P_eff's interval an estimate, not a bound)" in str(read)
+    point = EffectivePositions(1 / 40, (SIGN_LAW,), 1e-20, (1 / 40, 1 / 40))
+    (first,) = {c for found in fw.declare(d, ADAM, point, **SIGN).crossovers.values() for c in found
+                if c.span is not None and c.tensor == "W1"}
+    assert point.certified and first.exact and first.conservative and "; exact under " in str(first)
+
+
+def test_an_undetermined_crossover_is_conservative():
+    """An undetermined span (0, inf) is crossed at every ratio: it is refused unless marked conservative."""
+    d = fw.declare(derive_for(scoped("tanh"), ADAM), ADAM, collisions(8, 16, vocab=256), **SIGN)
+    undetermined = next(c for found in d.crossovers.values() for c in found if c.span == (0, math.inf))
+    assert undetermined.conservative and undetermined.crossover is None
+    with pytest.raises(ValueError, match="undetermined, conservative"):
+        replace(undetermined, conservative=False)
 
 
 @pytest.mark.parametrize("tolerance", (0, 0.5, 0.6, -0.1, math.nan))

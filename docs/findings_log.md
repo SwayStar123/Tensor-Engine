@@ -16,8 +16,9 @@ fan ≈ 134.
   delivered step, at a damping declared per read. No rule changes.
 - Covered: lookup reads (the collision count, by graph structure: block 0's Q / K / V here; exact where the input
   copies the table, O(1/fan-in) off behind a norm) and caller-supplied input laws, for an entrywise sign or Adam step
-  and wrappers scaling it by a scalar that factors out (AdEMAMix). Undetermined: token-mixed inputs, routed members,
-  parameters with several uses, tied across depth or kept on a manifold.
+  and wrappers scaling it by a scalar that factors out (AdEMAMix). Undetermined: token-mixed inputs, routed members
+  under the collision law, parameters with several uses or kept on a manifold, depth-tied uses that may meet a
+  different input at each layer or are tied in several streams.
 - Executed (`tests/test_finite_width_executed.py`, CPU release models, widths 32-512; acceptance: the seeds' mean
   slope gap within 0.008): each normed-input matrix against the law at its own init-kernel P_eff, dense / GDN / KDA at
   128 tokens and dense at 1024 (8 seeds), dense at 32 (16 seeds), and a flat one-token control (128 seeds, retraced at

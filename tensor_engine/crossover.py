@@ -62,8 +62,9 @@ class Crossover:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
-    interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end; an
-    estimate's where neither ``conservative`` nor a point), ratios before which are crossed (`crossed_by`)."""
+    interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, conservative; else its upper
+    end, an estimate's unless ``conservative``, `exact` where also a point), ratios before which are crossed
+    (`crossed_by`)."""
     tensor: str
     quantity: str
     axis: str
@@ -94,15 +95,16 @@ class Crossover:
             if (self.kind != "identity" or self.holds != "above" or self.regime != "step one" or self.unit
                     or any(c.bound for c in self.base) or not 0 <= low <= high
                     or self.crossover != (None if high == math.inf and low == 0 else high)
-                    or (self.constant is None) != (self.crossover is None) or (self.conservative and self.exact)):
+                    or (self.constant is None) != (self.crossover is None)
+                    or (self.crossover is None and not self.conservative)):
                 raise ValueError(f"{self.tensor} {self.quantity}: a law's crossover is a step-one above identity with "
                                  "no unit argument or bounded count, its crossover its span's upper end (None: "
-                                 "undetermined), with a constant where determined, not conservative where exact")
+                                 "undetermined, conservative), with a constant where determined")
 
     @property
     def exact(self) -> bool:
-        """Whether a finite law places it at one value (`span` a point)."""
-        return self.span is not None and self.span[0] == self.span[1]
+        """Whether a finite law places it at one value (`span` a point of bounds, not an estimate's)."""
+        return self.span is not None and self.conservative and self.span[0] == self.span[1]
 
     def applies(self, step: int) -> bool:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
@@ -190,7 +192,7 @@ class Crossover:
             under = ", ".join(a.name for a in self.under)
             low, high = (f"{x:.4g}x" for x in self.span)
             within = f"at {low}" if low == high else f"between {low} and {high}"
-            within = within if self.conservative else f"estimated {within}"
+            within = f"{within} (its upper end a bound)" if self.conservative else f"estimated {within}"
             kind = (f"; exact under {under}" if self.exact else f"; undetermined under {under}"
                     if self.crossover is None else f"; {within} under {under}")
         elif self.kind != "identity":

@@ -203,9 +203,9 @@ def test_one_token_gives_no_drift():
     """Negative control: one token, the model retraced at sequence length 1 with the released rules, the crossing's
     widths. Every matrix is past its meeting at width 32 and the law's own slope is within TOLERANCE of flat; the
     executed slope is flat and follows the law within TOLERANCE, where the same flat prediction is rejected at 128
-    tokens. Matrices reaching
-    the loss only through a softmax (Q, K: the causal softmax over one key is constant) have exactly zero gradient and
-    are left out by that structure. The base eps is ONE_EPS so the sign-limit premise holds."""
+    tokens. Matrices reaching the loss only through a softmax (Q, K: the causal softmax over one key is constant) have
+    exactly zero gradient and are left out by that structure. The base eps is ONE_EPS so the sign-limit premise
+    holds."""
     r = _release("llama dense", ONE)
     assert r.rules == _release("llama dense").rules
     still = still_matrices(r, normed_input_matrices(r.traced.graph), batch=ONE, seq=ONE)

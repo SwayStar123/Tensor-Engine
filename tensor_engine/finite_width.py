@@ -61,15 +61,14 @@ class Onsets(NamedTuple):
 @dataclass(frozen=True)
 class SignAction:
     """The law at ``positions`` (P_eff) and ``damping`` u = eps / sqrt(Var G) (0: the sign limit). As a first-step
-    law (`Transform.action_law`) it reads ``claim``'s crossover, replacing its count ``reads`` by P_eff. Its point
-    methods (meeting, side, ...) are at ``positions.inverse``: an estimate's where its error is None, deciding no
-    certified side; a bracketed one refuses them. `report` and `declare` read the law at its `ends`. A bounded input
-    law bounds P_eff by the read's count ``within``."""
+    law (`Transform.action_law`) it reads ``claim``'s crossover, replacing its count ``reads`` by P_eff; a bounded
+    input law bounds P_eff by that count (a use selects a routed member at most once). Its point methods (meeting,
+    side, ...) are at ``positions.inverse``, which an approximate one (a bracket's midpoint) refuses; `report` and
+    `declare` read the law at its `ends`, bounds where `bounds` says."""
     positions: EffectivePositions
     damping: float = 0.0
     claim: ClassVar[str] = SIGN_UPDATE_COHERENCE.name
     reads: ClassVar[str] = "positions"
-    within: ClassVar[str] = "cap"
     terms: ClassVar[tuple[Fraction, Fraction]] = (COHERENT, OWN)
 
     def __post_init__(self):
@@ -113,8 +112,13 @@ class SignAction:
 
     @property
     def bounded(self) -> bool:
-        """Whether its input law establishes P_eff <= the read's ``within`` count (`EffectivePositions.bounded`)."""
+        """Whether its input law establishes P_eff <= the read's ``reads`` count (`EffectivePositions.bounded`)."""
         return self.positions.bounded
+
+    @property
+    def bounds(self) -> tuple[bool, bool]:
+        """Which of its `ends` bound P_eff (`EffectivePositions.bounds`), in their order."""
+        return self.positions.bounds[::-1]
 
     @property
     def certified(self) -> bool:
@@ -217,9 +221,12 @@ class Read:
                        "of the base's)" for w in self.widths)
         premises = ", ".join(s.name for s in self.law.positions.stated)
         if self.law.positions.error is None:
-            premises += " (an estimate of unestimated error: P_eff not bounded, no side decided)"
+            premises += (" (an estimate of unestimated error: P_eff read at its certified bracket)"
+                         if self.law.positions.bracket else " (an estimate of unestimated error: P_eff not bounded, no "
+                         "side decided)")
         elif not self.law.certified:
-            premises += " (P_eff's interval an estimate, not a bound)"
+            bound = [f"its {end} end a bound" for end, b in zip(("lower", "upper"), self.law.bounds) if b]
+            premises += f" (P_eff's interval an estimate, {bound[0] if bound else 'not a bound'})"
         term, where = ("coherent", "from") if self.held == COHERENT else ("own", "up to")
         return (f"{self.param} lr ({self.tensor}), a step-one prediction conditional on {premises} and the declared "
                 f"damping u = {self.law.damping:g}: {self.law.what} {_shown((low.count, high.count), '.4g')}, the "
@@ -257,8 +264,8 @@ def _laws(d, optimizer, declared, options) -> tuple[list, dict[str, str]]:
     no law or fan-in there, the law's premise misses it, its parameter is kept on a manifold, or its step sums other
     gradient terms than this use's (several uses; a depth-tied use repeated over layers, `tied_streams`). A covered
     use's law carries its premises there (`SignAction.at`). Refused: a derivation already declared, a name or
-    declaration no use has a law at; a P_eff wholly above the bound its law establishes, the use's own terms per step
-    (an interval reaching past it is kept: its part within the bound may hold the value)."""
+    declaration no use has a law at; a P_eff wholly above the bound its law establishes, the law's count ``reads`` (an
+    interval reaching past it is kept: its part within the bound may hold the value)."""
     if any(c.span is not None for cs in d.crossovers.values() for c in cs):
         raise DerivationError("the derivation already carries a first-step law's crossovers (`finite_width.declare`): "
                               "declare and report on the undeclared derivation")
@@ -308,7 +315,7 @@ def _laws(d, optimizer, declared, options) -> tuple[list, dict[str, str]]:
                        f"({layers} at the base build, `ParamGeometry.uses`): needs a declared joint update law across "
                        "them")
             why = None if why is None else f"crossover undetermined: {why}"
-            bound = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.within), None)
+            bound = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
             least = law.ends[0].positions       # compared as 1/P_eff: 1 / (1 / T) need not round back to T
             if (why is None and law.bounded and bound is not None and bound.base is not None
                     and least.inverse < 1 / bound.base):
@@ -397,12 +404,14 @@ def _crossing(law, fan_in: BaseCount, axis: str) -> float:
 def _declared(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
     """``c`` (the hard count's) read at step one by ``law``: where the fan-in is its meeting, over P_eff's interval
     (`SignAction.ends`), its upper end with that end's constant (its leading term's over the dropped one's), a bound
-    only where the interval is (`SignAction.certified`); past step one it stays."""
-    (low, _), (high, upper) = sorted(((_crossing(end, fan_in, c.axis), end) for end in law.ends), key=lambda p: p[0])
+    where that end is (`SignAction.bounds`), exact where both are and meet; past step one it stays."""
+    (low, *_), (high, upper, bound) = sorted(((_crossing(end, fan_in, c.axis), end, b)
+                                              for end, b in zip(law.ends, law.bounds)), key=lambda p: p[0])
     base = tuple(BaseCount(law.reads, f"{c.tensor}'s {law.what}", b.size, upper.count) if b.input == law.reads else b
                  for b in c.base)
     constant = upper.constant(_held((c,), law, fan_in, c.axis))
-    first = replace(c, base=base, crossover=high, constant=constant, conservative=law.certified and low != high,
+    bound = bound and (low != high or law.certified)       # a point is exact only where both ends are bounds
+    first = replace(c, base=base, crossover=high, constant=constant, conservative=bound,
                     under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one", span=(low, high))
     return first, replace(c, regime="past step one")
 

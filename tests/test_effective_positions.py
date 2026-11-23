@@ -134,6 +134,27 @@ def test_estimated_error_widens_the_span():
     assert ep.EffectivePositions(0.999, (ep.SIGN_LAW,), 0.01).span == (0.989, 1.0)
 
 
+def test_only_a_span_end_at_a_bound_is_certified():
+    """`bounds`: an end is a bound where an exact value or the bracket (else [0, 1]) puts it, never an estimate's end,
+    even one whose error is below one ulp (its span a point)."""
+    assert ep.gaussian(np.eye(40)).bounds == (True, False)
+    assert ep.EffectivePositions(0.999, (ep.SIGN_LAW,), 0.01).bounds == (False, True)
+    tiny = ep.collisions(1, 3, vocab=256)
+    assert 0 < tiny.error and tiny.span[0] == tiny.span[1] and tiny.bounds == (False, False) and not tiny.certified
+    point = ep.collisions(1, 2, vocab=256)       # T = 2: the bracket is a point
+    assert point.error > 0 and point.span == point.bracket and point.certified
+
+
+def test_an_estimate_is_read_at_its_bracket_and_refused_outside_it():
+    """`estimated` (error unknown) keeps the bracket as its certified span; an estimate outside it is refused."""
+    r = ep.gaussian(np.eye(40))
+    q = r.estimated(1.5 / 40, ep.SIGN_LAW)
+    assert q.span == r.bracket and q.certified and q.inverse == 1.5 / 40
+    for outside in (0.5 / 40, 1.5):
+        with pytest.raises(ValueError, match="outside the certified bracket"):
+            r.estimated(outside, ep.SIGN_LAW)
+
+
 @pytest.mark.parametrize("rho", [0.0, 0.3, 0.9])
 def test_gaussian_general_covariance_two_modes(rho):
     """Declared Gamma: in L = Gamma^1/2 S Gamma^1/2's eigenbasis E[Z'JZ/Z'LZ] = sum_i J_ii / (l_i + sqrt(l1 l2))."""

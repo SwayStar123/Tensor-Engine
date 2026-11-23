@@ -72,7 +72,7 @@ class EffectivePositions:
     """1/P_eff (``inverse``; 0: no overlap) under the law ``stated`` (its source first). ``error``: the evaluation
     error's estimate against the law's value, not a bound (None: not estimated, `estimated`); ``bracket``: certified
     bounds (up to rounding); ``approximate``: ``inverse`` is the bracket's midpoint; ``scope``: what the law asks of a
-    read (None: nothing); ``bounded``: the law establishes P_eff <= the read's own terms per step; ``moving``: the
+    read (None: nothing); ``bounded``: the law establishes P_eff <= the read's uses per step; ``moving``: the
     share of output rows with d'Sd > 0 (the others' step is zero); ``law``: its name (its source's)."""
     inverse: float
     stated: tuple[Stated, ...]
@@ -112,12 +112,24 @@ class EffectivePositions:
         return tuple(min(max(x, low), high) for x in (self.inverse - self.error, self.inverse + self.error))
 
     @property
+    def bounds(self) -> tuple[bool, bool]:
+        """Which ends of `span` are bounds: both of an exact value's, else those at the bracket's (else [0, 1]'s) ends;
+        an estimate's end is not, however small its error (below one ulp included)."""
+        if not self.error:
+            return True, True
+        return tuple(x == y for x, y in zip(self.span, self.bracket or (0.0, 1.0)))
+
+    @property
     def certified(self) -> bool:
         """Whether `span` is a bound (an exact value, the bracket, all of [0, 1]), not an estimate's interval."""
-        return self.approximate or not self.error
+        return all(self.bounds)
 
     def estimated(self, inverse: float, how: Stated) -> EffectivePositions:
-        """This count re-estimated as ``inverse`` by ``how``, its error unknown: it decides no side."""
+        """This count re-estimated as ``inverse`` by ``how``, its error unknown: read at its bracket (without one, all
+        of [0, 1]: it decides no side). Refused outside the bracket."""
+        low, high = self.bracket or (0.0, 1.0)
+        if not low <= inverse <= high:
+            raise ValueError(f"estimated 1/P_eff = {inverse:g} is outside the certified bracket [{low:g}, {high:g}]")
         return replace(self, inverse=inverse, error=None, approximate=False, stated=(*self.stated, how))
 
     @property
@@ -213,8 +225,8 @@ def _lookup(op, zero: frozenset) -> tuple:
 
 def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePositions:
     """A P_eff the user declares (e.g. a real-text count from a separate derivation), every output row moving;
-    math.inf declares no overlap. ``bounded``: ``law`` establishes P_eff <= each read's own terms per step (a routed
-    member's: its share of the uses)."""
+    math.inf declares no overlap. ``bounded``: ``law`` establishes P_eff <= each read's uses per step (a routed
+    member's too: each use selects it at most once)."""
     if isinstance(p_eff, bool) or not isinstance(p_eff, numbers.Real) or math.isnan(p_eff) or p_eff < 1:
         raise ValueError(f"P_eff = {p_eff!r}: a declared count is a number >= 1 (or math.inf)")
     if not isinstance(law, str) or not law.strip():
@@ -222,7 +234,7 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
     p_eff = float(p_eff)
     return EffectivePositions(0.0 if p_eff == math.inf else 1 / p_eff,
                               (Stated("declared positions law", f"P_eff = {p_eff} as declared: {law}; every output "
-                                      "row moving; P_eff <= the read's terms per step "
+                                      "row moving; P_eff <= the read's uses per step "
                                       + ("established by the law, checked" if bounded else "not checked")), SIGN_LAW),
                               bounded=bounded)
 
