@@ -981,6 +981,9 @@
  "tests/test_rank_regime_measured.py": {
   "fast": 68.6
  },
+ "tests/test_rational_power.py": {
+  "fast": 0.8
+ },
  "tests/test_readout_coherence.py": {
   "fast": 12.1
  },
