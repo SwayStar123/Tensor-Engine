@@ -204,7 +204,8 @@ theorem param_activation_gain_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
 /-- A norm's gain broadcast over n copies: its gradient Σ_c dy_c x̂_c (claims.GAIN_PARAM_GRADIENT), x̂ the normalised
     input (the model's l2 shift: unit for RMS, D^-1/2 for unit-L2; `hl2`); n² of one copy's where the copies are
     identical (`initCoherent`). -/
-theorem param_activation_norm_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm") (a : Assumptions) (xact : Exp) (hl2 : l2Shift op = pure xact) (xs : List Exp)
+theorem param_activation_norm_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm")
+    (hfb : op.floorBound = false) (a : Assumptions) (xact : Exp) (hl2 : l2Shift op = pure xact) (xs : List Exp)
     (g f : Exp) (s : Effects) (m : Exp) (s' : Effects) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)
     (h : (paramActivation op xs a f).run s = .ok (m, s'))
     (q qg qx n qm : ℝ → ℝ) (hg : Upper A r qg g) (hqx : Upper A r qx xact)
@@ -219,14 +220,14 @@ theorem param_activation_norm_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
   have nb : Nonneg (fun N => n N ^ 2 * qx N * qm N + n N * qx N) :=
     fun N hN => add_nonneg (mul_nonneg (nu0 N hN) (h0.2.2 N hN)) (nu1 N hN)
   by_cases hi : initCoherent op a = true
-  · simp [paramActivation, hk, hm, hl2, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
+  · simp [paramActivation, hk, hfb, hm, hl2, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
       Gen.paramActivationRules, maxList] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     exact upper_identical_copies hg (upper_of_val_eq (upper_mul (upper_count hn) hqx nn2 h0.2.1) (by simp)) h0.1 nu0
       K (fun N hN => by simpa [hi] using hid N hN)
   replace hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((n N ^ 2 * qm N + n N) * qx N)) := fun N hN => by
     simpa [hi] using hid N hN
-  simp [paramActivation, hk, hm, hl2, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
+  simp [paramActivation, hk, hfb, hm, hl2, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
     Gen.paramActivationRules, maxList] at h
   cases mean with
   | none =>

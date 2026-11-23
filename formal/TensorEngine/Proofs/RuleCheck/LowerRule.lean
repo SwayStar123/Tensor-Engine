@@ -32,11 +32,13 @@ inductive LowHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option Pa
       (hk : op.kind = "act") (hf : op.fn = "relu") (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qy N) :
       LowHyp A r op p ctx (qx :: rest) qy
   | normRms {op : OpInfo} {σ : Exp} {μ g : Option Exp} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
-      {qy qg : ℝ → ℝ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hg : Lower A r qg σ) (c : ℝ) (hc : 0 < c)
+      {qy qg : ℝ → ℝ} (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind ≠ "l2")
+      (hg : Lower A r qg σ) (c : ℝ) (hc : 0 < c)
       (hid : ∀ N : ℝ, 1 ≤ N → c * qg N ≤ qy N) :
       LowHyp A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
   | norm {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {g : Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
-      {qy qg : ℝ → ℝ} (hk : op.kind = "norm") (hno : normOutput op p = pure g) (hg : Lower A r qg g) (c : ℝ)
+      {qy qg : ℝ → ℝ} (hk : op.kind = "norm") (hfb : op.floorBound = false) (hno : normOutput op p = pure g)
+      (hg : Lower A r qg g) (c : ℝ)
       (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qg N ≤ qy N) : LowHyp A r op p ctx (qx :: rest) qy
   | stream {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
       (hk : op.kind = "stream") (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) : LowHyp A r op p ctx (qx :: rest) qy

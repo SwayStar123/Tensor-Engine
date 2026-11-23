@@ -73,12 +73,13 @@ theorem forward_act_relu_lower (op : OpInfo) (hk : op.kind = "act") (hf : op.fn 
   subst hm
   exact lower_of_le (lower_of_val_eq hx (by simp)) hc hid
 
-theorem forward_norm_rms_lower (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (x σ : Exp)
+theorem forward_norm_rms_lower (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBound = false)
+    (hl : op.normKind ≠ "l2") (x σ : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy qg : ℝ → ℝ) (hg : Lower A r qg σ) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qg N ≤ qy N) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
-  simp [forwardPrim, hk, hl, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT] at h
+  simp [forwardPrim, hk, hfb, hl, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro m hm
   simp [maxList] at hm
@@ -87,12 +88,13 @@ theorem forward_norm_rms_lower (op : OpInfo) (hk : op.kind = "norm") (hl : op.no
 
 /-- `forward` of any norm (rms or l2, with or without a gain): its output scale g (`normOutput`) is attained
     (claims.rms_norm_output_lower / l2_norm_output_lower, `hid`). -/
-theorem forward_norm_lower (op : OpInfo) (hk : op.kind = "norm") (p : Option ParamScales) (g : Exp)
+theorem forward_norm_lower (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBound = false)
+    (p : Option ParamScales) (g : Exp)
     (hno : normOutput op p = pure g) (x : Exp) (rest : List Exp) (ctx : Ctx) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qg : ℝ → ℝ) (hg : Lower A r qg g) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qg N ≤ qy N) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
-  simp [forwardPrim, hk, hno, nth, need] at h
+  simp [forwardPrim, hk, hfb, hno, nth, need] at h
   cases hl : (l2Shift op).run s with
   | error e => simp [hl] at h
   | ok v =>
@@ -206,12 +208,12 @@ theorem lowHyp_sound {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : L
   | actRelu hk hf c hc hid =>
     cases hlen with | cons _ _ =>
     exact forward_act_relu_lower _ hk hf _ _ _ _ _ ts eff h _ _ (hx1 _ _ rfl rfl) c hc hid
-  | normRms hk hl hg c hc hid =>
+  | normRms hk hfb hl hg c hc hid =>
     cases hlen with | cons _ _ =>
-    exact forward_norm_rms_lower _ hk hl _ _ _ _ _ _ _ ts eff h _ _ hg c hc hid
-  | norm hk hno hg c hc hid =>
+    exact forward_norm_rms_lower _ hk hfb hl _ _ _ _ _ _ _ ts eff h _ _ hg c hc hid
+  | norm hk hfb hno hg c hc hid =>
     cases hlen with | cons _ _ =>
-    exact forward_norm_lower _ hk _ _ hno _ _ _ _ ts eff h _ _ hg c hc hid
+    exact forward_norm_lower _ hk hfb _ _ hno _ _ _ _ ts eff h _ _ hg c hc hid
   | stream hk hid =>
     cases hlen with | cons _ _ =>
     exact forward_stream_lower _ hk _ _ _ _ _ ts eff h _ _ (hx1 _ _ rfl rfl) hid

@@ -84,6 +84,7 @@ structure OpInfo where
   privateInput : Bool := false       -- linear / grouped: routed, its input member-private (`route.member_private`)
   -- act: reads its input under assumptions.subgaussian_input (`act.subgaussian_read`)
   subgaussianInput : Bool := false
+  floorBound : Bool := false         -- Primitive.floor_bound: its floored divisor at or below eps at the base build
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
   inFeatures : List (Option Exp) := []   -- [t.dims[-1].size for t in op.inputs] (none: an input without dims)

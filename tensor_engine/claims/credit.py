@@ -113,7 +113,7 @@ BRIDGES = {
     'mul_forward': 'undeclared',
     'muon_rank_cap': 'undeclared',
     'newton_schulz_band': 'conditional',
-    'normalized_residual_backward': 'conditional',
+    'normalized_residual_backward': 'one-sided',
     'normalized_residual_forward': 'undeclared',
     'normalized_update_operator': 'rule',
     'orthogonal_damping': 'undeclared',

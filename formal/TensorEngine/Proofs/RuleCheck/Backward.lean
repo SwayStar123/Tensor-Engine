@@ -115,7 +115,8 @@ theorem backward_norm_ratio_sound (hr : ∀ a, 0 ≤ r a) (C : Claim)
   exact ⟨m, by rw [hm], hU⟩
 
 /-- `backward` of an RMS norm: claims.RMS_NORM_BACKWARD (`backward_norm_ratio_sound`). -/
-theorem backward_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind ≠ "l2")
+theorem backward_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm")
+    (hfb : op.floorBound = false) (hl : op.normKind ≠ "l2")
     (hll : op.normKind ≠ "layer") (x : Exp) (xr : List Exp) (g σ : Exp) (μ gr : Option Exp) (factor : Option Exp)
     (a : Assumptions) (s : Effects) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op (x :: xr) g (some ⟨some σ, μ, gr⟩) factor a).run s = .ok (out, s'))
@@ -124,13 +125,14 @@ theorem backward_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N * qx N ≤ K * (qg N * qw N)) : ∃ m, out = [some m] ∧ Upper A r qgx m := by
   have heq : (backward op (x :: xr) g (some ⟨some σ, μ, gr⟩) factor a).run s
       = ((fun ts => [maxList ts]) <$> RMS_NORM_BACKWARD.exponent [("g", g), ("gain", σ), ("x", x)]).run s := by
-    simp [backward, hk, hl, hll, nth, need]
+    simp [backward, hk, hfb, hl, hll, nth, need]
   rw [heq] at h
   exact backward_norm_ratio_sound hr _ (by simp [RMS_NORM_BACKWARD]) x g σ s out s' h qgx qg qw qx hg hw hx h0 K hid
 
 /-- `backward` of a centred norm (LayerNorm): claims.LAYER_NORM_BACKWARD (`backward_norm_ratio_sound`, x the centred
     input's scale). -/
 theorem backward_norm_layer_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm")
+    (hfb : op.floorBound = false)
     (hl : op.normKind = "layer") (x : Exp) (xr : List Exp) (g σ : Exp) (μ gr : Option Exp) (factor : Option Exp)
     (a : Assumptions) (s : Effects) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op (x :: xr) g (some ⟨some σ, μ, gr⟩) factor a).run s = .ok (out, s'))
@@ -139,7 +141,7 @@ theorem backward_norm_layer_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N * qx N ≤ K * (qg N * qw N)) : ∃ m, out = [some m] ∧ Upper A r qgx m := by
   have heq : (backward op (x :: xr) g (some ⟨some σ, μ, gr⟩) factor a).run s
       = ((fun ts => [maxList ts]) <$> LAYER_NORM_BACKWARD.exponent [("g", g), ("gain", σ), ("x", x)]).run s := by
-    simp [backward, hk, hl, nth, need]
+    simp [backward, hk, hfb, hl, nth, need]
   rw [heq] at h
   exact backward_norm_ratio_sound hr _ (by simp [LAYER_NORM_BACKWARD]) x g σ s out s' h qgx qg qw qx hg hw hx h0 K hid
 

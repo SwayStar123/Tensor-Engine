@@ -148,22 +148,24 @@ theorem fwdHyp_act_sigmoid_of_claim [∀ N, IsProbabilityMeasure (volume : Measu
 
 /-- An RMS norm with a uniform gain g (any input), from claims.RMS_NORM_OUTPUT: ms ≤ g². -/
 theorem fwdHyp_normRms_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") {σ : Exp} {μ g : Option Exp} {ctx : Ctx} {qx : ℝ → ℝ}
+    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind ≠ "l2") {σ : Exp} {μ g : Option Exp}
+    {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (hg : Upper A r (fun N => gv N ^ 2) σ) :
     FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest)
       (EQ Ω n fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) :=
-  FwdHypPrim.normRms hk hl hg (fun N _ => sq_nonneg _) 1 (fun N _ => by
+  FwdHypPrim.normRms hk hfb hl hg (fun N _ => sq_nonneg _) 1 (fun N _ => by
     rw [one_mul]
     exact EQ_le_const _ _ N (fun ω => (rms_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω)
       (heps N)).2))
 
 /-- An RMS norm without a gain, from claims.RMS_NORM_OUTPUT with g = 1: ms ≤ 1. -/
 theorem fwdHyp_normRmsNoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ)
+    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind ≠ "l2") {ctx : Ctx} {qx : ℝ → ℝ}
+    {rest : List (ℝ → ℝ)} (n : ℝ → ℕ)
     (eps : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N) :
     FwdHypPrim A r op none ctx (qx :: rest) (EQ Ω n fun N ω => Ops.rmsnorm (eps N) (X N ω)) :=
-  FwdHypPrim.normRmsNoGain hk hl 1 (fun N _ => EQ_le_const _ 1 N (fun ω => by
+  FwdHypPrim.normRmsNoGain hk hfb hl 1 (fun N _ => EQ_le_const _ 1 N (fun ω => by
     have h := (rms_norm_output_identity_holds (n N) (eps N) 1 (X N ω) (heps N)).2
     have he : Ops.rmsnormGain (eps N) (fun _ => (1 : ℝ)) (X N ω) = Ops.rmsnorm (eps N) (X N ω) := by
       funext i; simp [Ops.rmsnormGain]
@@ -173,15 +175,16 @@ theorem fwdHyp_normRmsNoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Mea
 /-- A unit-L2 norm with a uniform gain g over D entries, D of order N^o (`SizeTheta`), from claims.L2_NORM_OUTPUT:
     ms · D ≤ g². -/
 theorem fwdHyp_normL2_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "norm") (hl : op.normKind = "l2") {o σ : Exp} (ho : op.over = some o) {μ g : Option Exp}
+    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2") {o σ : Exp}
+    (ho : op.over = some o) {μ g : Option Exp}
     {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (heps : ∀ N, 0 ≤ eps N) (hn : SizeTheta A r n o)
     (hg : Upper A r (fun N => gv N ^ 2) σ) :
     FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest)
       (EQ Ω n fun N ω => Ops.l2normGain (eps N) (fun _ => gv N) (X N ω)) := by
   obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn
-  refine FwdHypPrim.normL2 hk hl ho hg (n := fun N => N ^ val A r o) (fun N _ => rfl) (fun N _ => sq_nonneg _) (1 / c1)
-    (fun N hN => ?_)
+  refine FwdHypPrim.normL2 hk hfb hl ho hg (n := fun N => N ^ val A r o) (fun N _ => rfl) (fun N _ => sq_nonneg _)
+    (1 / c1) (fun N hN => ?_)
   have hpos : (0 : ℝ) < n N := (lt_of_lt_of_le (by have := Real.rpow_pos_of_pos (by linarith : (0:ℝ) < N) (val A r o); positivity)
     (hb N hN).1)
   have hP : (0 : ℝ) < N ^ val A r o := Real.rpow_pos_of_pos (by linarith) _
@@ -199,12 +202,13 @@ theorem fwdHyp_normL2_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (�
 
 /-- A unit-L2 norm without a gain, from claims.L2_NORM_OUTPUT with g = 1. -/
 theorem fwdHyp_normL2NoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "norm") (hl : op.normKind = "l2") {o : Exp} (ho : op.over = some o) {ctx : Ctx} {qx : ℝ → ℝ}
+    (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind = "l2") {o : Exp} (ho : op.over = some o)
+    {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (hn : SizeTheta A r n o) :
     FwdHypPrim A r op none ctx (qx :: rest) (EQ Ω n fun N ω => Ops.l2norm (eps N) (X N ω)) := by
   obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn
-  refine FwdHypPrim.normL2NoGain hk hl ho (n := fun N => N ^ val A r o) (fun N _ => rfl) (1 / c1) (fun N hN => ?_)
+  refine FwdHypPrim.normL2NoGain hk hfb hl ho (n := fun N => N ^ val A r o) (fun N _ => rfl) (1 / c1) (fun N hN => ?_)
   have hP : (0 : ℝ) < N ^ val A r o := Real.rpow_pos_of_pos (by linarith) _
   have hpos : (0 : ℝ) < n N := lt_of_lt_of_le (by positivity) (hb N hN).1
   have h1 : EQ Ω n (fun N ω => Ops.l2norm (eps N) (X N ω)) N ≤ 1 / n N := EQ_le_const _ _ N (fun ω => by
@@ -250,12 +254,13 @@ theorem fwdHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option P
 
 /-- A normalised residual (nGPT), from claims.NORMALIZED_RESIDUAL_FORWARD: the output's mean square is ≤ 1. -/
 theorem fwdHyp_residualNormalized_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "residual") (hn : op.normalized = true) {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ}
+    (hk : op.kind = "residual") (hfb : op.floorBound = false) (hn : op.normalized = true) {p : Option ParamScales}
+    {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps kf : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (step X B : ∀ N, Ω N → Fin (n N) → ℝ) :
     FwdHypPrim A r op p ctx (qx :: rest)
       (EQ Ω n fun N ω => Ops.normResidual (eps N) (kf N) (step N ω) (X N ω) (B N ω)) :=
-  FwdHypPrim.residualNormalized hk hn 1 (fun N _ => by
+  FwdHypPrim.residualNormalized hk hfb hn 1 (fun N _ => by
     exact EQ_le_const _ 1 N (fun ω =>
       (normalized_residual_forward_identity_holds (n N) (eps N) (kf N) (step N ω) (X N ω) (B N ω) (heps N)).2.2))
 

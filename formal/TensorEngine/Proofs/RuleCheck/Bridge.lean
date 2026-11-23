@@ -103,17 +103,17 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_act_range_sound hr op hk hf _ _ _ ctx {} ts eff hrun hreq _ _ hx h0 K hid
     exact fin m hm hU
-  | normRms hk hl hg h0 K hid =>
+  | normRms hk hfb hl hg h0 K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_norm_rms_sound op hk hl _ _ _ _ _ ctx {} ts eff hrun _ _ hg h0 K hid
+    obtain ⟨m, hm, hU⟩ := forward_norm_rms_sound op hk hfb hl _ _ _ _ _ ctx {} ts eff hrun _ _ hg h0 K hid
     exact fin m hm hU
-  | normRmsNoGain hk hl K hid =>
+  | normRmsNoGain hk hfb hl K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_norm_rms_nogain_sound op hk hl _ _ ctx {} ts eff hrun _ K hid
+    obtain ⟨m, hm, hU⟩ := forward_norm_rms_nogain_sound op hk hfb hl _ _ ctx {} ts eff hrun _ K hid
     exact fin m hm hU
-  | normL2 hk hl ho hg hn h0 K hid =>
+  | normL2 hk hfb hl ho hg hn h0 K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_norm_l2_sound op hk hl _ ho _ _ _ _ _ ctx {} ts eff hrun _ _ _ hg hn h0 K hid
+    obtain ⟨m, hm, hU⟩ := forward_norm_l2_sound op hk hfb hl _ ho _ _ _ _ _ ctx {} ts eff hrun _ _ _ hg hn h0 K hid
     exact fin m hm hU
   | reshape hk h0 K hid =>
     cases hes with | cons hx _ =>
@@ -141,9 +141,9 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     obtain ⟨m, hm, hU⟩ := forward_residual_tied_sound hr op hk hn _ _ _ _ _ _ ctx ht hf hd _ hgs ts eff hrun hreq _ _ _ _ _
       hx hy hkk hL h0 K hid
     exact fin m hm hU
-  | residualNormalized hk hn K hid =>
+  | residualNormalized hk hfb hn K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_residual_normalized_sound op hk hn _ (by simp) _ ctx {} ts eff hrun _ K hid
+    obtain ⟨m, hm, hU⟩ := forward_residual_normalized_sound op hk hfb hn _ (by simp) _ ctx {} ts eff hrun _ K hid
     exact fin m hm hU
   | contractInit hk hsame ho hf hcoh hkk hn h0 hid =>
     cases hes with | cons hx hes => cases hes with | cons hy _ =>
@@ -179,9 +179,9 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_act_pass_sound op hk hf _ _ _ ctx {} ts eff hrun _ _ hx h0 K hid
     exact fin m hm hU
-  | normL2NoGain hk hl ho hn K hid =>
+  | normL2NoGain hk hfb hl ho hn K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_norm_l2_nogain_sound op hk hl _ ho _ _ ctx {} ts eff hrun _ _ hn K hid
+    obtain ⟨m, hm, hU⟩ := forward_norm_l2_nogain_sound op hk hfb hl _ ho _ _ ctx {} ts eff hrun _ _ hn K hid
     exact fin m hm hU
   | linearZero hk hst hrank hgs hug hf hG hkk hGq h0 K hid =>
     cases hes with | cons hx _ =>
