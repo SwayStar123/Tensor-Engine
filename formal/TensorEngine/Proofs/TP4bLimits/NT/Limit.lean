@@ -600,8 +600,10 @@ private theorem sample_normal {T : ℕ} (K : Matrix (Site T B) (Site T B) ℝ) :
     congr 1
     ext z
     simp
-  rw [normal, hg, Measure.map_map (by fun_prop)
-    ((WithLp.measurable_toLp 2 _).comp (Blocks.measurable_mulVec _))] <;> rfl
+  rw [normal, hg, Measure.map_map (g := WithLp.ofLp)
+    (f := fun z => WithLp.toLp 2 (CFC.sqrt K *ᵥ z)) (by fun_prop)
+    ((WithLp.measurable_toLp 2 _).comp (Blocks.measurable_mulVec _))]
+  rfl
 
 /-- Opposite orientations use disjoint blocks of the standard row. -/
 private theorem fieldGaussian_pair {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
@@ -697,7 +699,7 @@ private theorem frozen_bp_row {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d
     rw [show γ.map (g r) = (γ.map (fun z => (h (H-r) z, u r z))).map (gate φ) from
       (Measure.map_map hmGate ((h _).continuous.measurable.prodMk (u _).continuous.measurable)).symm,
       hj r]
-    cases r <;> simp [backLaw, gate, fieldCov, depth, min_eq_left hr]
+    cases r <;> simp [backLaw, fieldCov, depth, min_eq_left hr] <;> rfl
   refine ⟨q, h, u, hmap 0 (Nat.zero_le _), ?_, ?_, ?_⟩
   · intro k hk
     change γ.map (h (k+1)) = normal (decayCov ρ (second (γ.map (x k))))
@@ -733,7 +735,8 @@ private theorem frozen_bp_row {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d
         CFC.sqrt (fieldCov φ ξ ρ (idx c).1) (idx c).2 b * z (fieldSlot (idx c).1 b))
       exact Blocks.PLx.sum Finset.univ fun b _ => Blocks.PLx.const_mul _ (Blocks.PLx.coord _)
     have hket (z : Rows q) : project (G z) = packPass (g r z) (x k z) := by
-      simp [project, G, idx, fieldSlot, g, x, gate, h, u]
+      simp [project, G, idx, fieldSlot, g, x, h, u]
+      rfl
     change Programs.Outer.CoordPL (fun z => packPass (g r z) (x k z)) ∧ _
     refine ⟨?_, ?_⟩
     · simpa only [hket] using hproj.comp hG
@@ -748,9 +751,12 @@ private theorem frozen_bp_row {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d
             j.elim (fun b => preact φ ξ W b.val a.2 i)
               (fun b => Real.sqrt n * upstream φ ξ W b.val a.2 i)) =
             passRows (T := T) φ ξ ρ r k z i := by
-        simp [project, idx, fieldSlot, depth, passRows, sensitivity, min_eq_left hr,
-          min_eq_left hk, min_eq_left (Nat.sub_le H r), show H-(H-r) = r by omega, mul_left_comm, mul_comm,
-          mul_assoc]
+        simp only [project, passRows]
+        congr 1 <;> funext a
+        · simp only [idx, fieldSlot, Equiv.symm_apply_apply, Sum.elim_inl, Sum.elim_inr, depth,
+            sensitivity, min_eq_left hr, min_eq_left (Nat.sub_le H r), show H-(H-r) = r by omega]
+          ring
+        · simp only [idx, fieldSlot, Equiv.symm_apply_apply, Sum.elim_inl, depth, min_eq_left hk]
       change Programs.CvP _ _ (∫ z, f (packPass (g r z) (x k z)) ∂γ)
       simp only [← hket]
       apply hc.congr
@@ -1769,13 +1775,16 @@ private theorem layerLogit_deriv {n : ℕ} (φ : ℝ → ℝ) (hφ : Differentia
   let total := layerSum (fun e => J e * (V e - U e)) l
   have hD (e : Edge H d n) : D e = if e.layer.val = l.val then V e - U e else 0 := by
     rcases lt_trichotomy e.layer.val l.val with h | h | h
-    · simp [D, updatePrefix, h, h.ne, show e.layer.val < l.val+1 by omega]
-    · simp [D, updatePrefix, h]
-    · simp [D, updatePrefix, h.ne', show ¬ e.layer.val < l.val by omega,
-        show ¬ e.layer.val < l.val+1 by omega]
+    · simp only [D, updatePrefix, if_pos h, if_pos (show e.layer.val < l.val+1 by omega), sub_self,
+        if_neg h.ne]
+    · simp only [D, updatePrefix, if_neg (show ¬ e.layer.val < l.val by omega),
+        if_pos (show e.layer.val < l.val+1 by omega), if_pos h]
+    · simp only [D, updatePrefix, if_neg (show ¬ e.layer.val < l.val by omega),
+        if_neg (show ¬ e.layer.val < l.val+1 by omega), sub_self, if_neg h.ne']
   have hw (e : Edge H d n) : HasDerivAt (fun x => W x e) (D e) t := by
-    simpa only [id_eq, one_mul] using
-      (((hasDerivAt_id t).mul_const (D e)).const_add (updatePrefix U V l.val e))
+    have h := ((hasDerivAt_id t).mul_const (D e)).const_add (updatePrefix U V l.val e)
+    simp only [id_eq, one_mul] at h
+    exact h
   have hv (k : ℕ) (i : Fin n) : HasDerivAt (fun x => preact φ ξ (W x) k a i) (v k i) t := by
     apply DifferentiableAt.hasDerivAt
     induction k generalizing i with
@@ -1795,9 +1804,10 @@ private theorem layerLogit_deriv {n : ℕ} (φ : ℝ → ℝ) (hφ : Differentia
   have vnext (k : Fin H) (i : Fin n) : v (k.val+1) i = ∑ j,
       (D (.middle k i j) * φ (preact φ ξ A k.val a j) +
         A (.middle k i j) * (deriv φ (preact φ ξ A k.val a j) * v k.val j)) := by
-    simpa only [v, preact, dif_pos k.isLt, Ops.linear_apply, mul_one, Function.comp_def] using
-      (HasDerivAt.fun_sum (u := Finset.univ) (fun j _ => (hw (.middle k i j)).mul
+    have hd := (HasDerivAt.fun_sum (u := Finset.univ) (fun j _ => (hw (.middle k i j)).mul
         ((hφ _).hasDerivAt.comp t (hv k.val j)))).deriv
+    simp only [v, preact, dif_pos k.isLt, Ops.linear_apply, mul_one, Function.comp_def]
+    exact hd
   have hrev (k : Fin H) (j : Fin n) : sensitivity φ ξ A k.val a j =
       (∑ i, sensitivity φ ξ A (k.val+1) a i * A (.middle k i j)) * deriv φ (preact φ ξ A k.val a j) := by
     have hk := k.isLt
@@ -1852,14 +1862,18 @@ private theorem layerLogit_deriv {n : ℕ} (φ : ℝ → ℝ) (hφ : Differentia
         have hm : l.val ≤ H := by omega
         simp [M, total, hD, Edge.layer, b, h0, hm, he, hk, layerSum]
       · have hm : M = 0 := by simp [M, hD, Edge.layer, b, Ne.symm he]
-        rw [hm, zero_add, show (l.val ≤ k) = (l.val ≤ k+1) from propext (by omega)]
+        rw [hm, zero_add]
+        split_ifs <;> first | rfl | (exfalso; omega)
   have hd := (HasDerivAt.fun_sum (u := Finset.univ) (fun j _ => (hw (.output j)).mul
     ((hφ _).hasDerivAt.comp t (hv H j)))).deriv
   have hout : deriv (layerLogit φ ξ U V l a) t =
       (∑ j, J (.output j) * D (.output j)) + P H := by
-    simp only [layerLogit, logits, Ops.linear_apply, mul_one]
-    change deriv (fun x => ∑ j, W x (.output j) * φ (preact φ ξ (W x) H a j)) t = _
-    rw [hd, ← Finset.sum_add_distrib]
+    have hfun : layerLogit φ ξ U V l a =
+        fun x => ∑ j, W x (.output j) * φ (preact φ ξ (W x) H a j) := by
+      funext x
+      simp only [layerLogit, logits, Ops.linear_apply, mul_one]
+      rfl
+    rw [hfun, show deriv (fun x => ∑ j, W x (.output j) * φ (preact φ ξ (W x) H a j)) t = _ from hd, ← Finset.sum_add_distrib]
     refine Finset.sum_congr rfl fun j _ => ?_
     simp only [J, jacobian, sensitivity, Nat.sub_self, upstream, A, Function.comp_apply]
     ring
@@ -1940,8 +1954,9 @@ private theorem layerSum_weighted_limit (l : Layer H) (w v : (n : ℕ) → Weigh
     unfold layerSum
     split_ifs <;> positivity
   have hlim : Tendsto (fun n => Real.sqrt (K * E n)) atTop (𝓝 0) := by
-    simpa only [mul_zero, Real.sqrt_zero] using
-      (Real.continuous_sqrt.tendsto (K * 0)).comp (hv.const_mul K)
+    have h := (Real.continuous_sqrt.tendsto (K * 0)).comp (hv.const_mul K)
+    simp only [mul_zero, Real.sqrt_zero] at h
+    exact h
   apply squeeze_zero_norm' _ hlim
   filter_upwards [hK] with n hn
   rw [Real.norm_eq_abs]
@@ -1974,7 +1989,11 @@ private theorem slopeSamples_deriv {n : ℕ} (hn : 0 < n) (φ : ℝ → ℝ) (h�
     by_cases ho : l = Fin.last (H+1)
     · subst l
       norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent]
-    · by_cases hi : l.val = 0 <;> norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, ho, hi]
+    · by_cases hi : l.val = 0
+      · have hl : l = 0 := Fin.ext hi
+        norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, ho, hi, hl]
+      · have hl : l ≠ 0 := fun h => hi (by simp [h])
+        norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, ho, hi, hl]
   have hscale : (n : ℝ) ^ (-(p.a l + p.c l)) =
       (n : ℝ) ^ (p.d l - p.a l) / (n : ℝ) ^ (2 * countExponent l) := by
     rw [← Real.rpow_sub (Nat.cast_pos.mpr hn)]
@@ -2054,11 +2073,11 @@ private theorem frozen_layer_slope (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
     simpa only [mul_zero] using hweighted.const_mul |C|
   have herr : Tendsto (fun n => layerSum (fun e => F (X n e)) l / D n -
       layerSum (fun e => F (Y n e)) l / D n) atTop (𝓝 0) := by
-    apply tendsto_zero_iff_abs_tendsto_zero.mpr
+    apply (tendsto_zero_iff_abs_tendsto_zero _).mpr
     refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hbound
       (fun _ => abs_nonneg _) (fun n => ?_)
     have hD : 0 ≤ D n := Real.rpow_nonneg (Nat.cast_nonneg _) _
-    rw [← sub_div, abs_div, abs_of_nonneg hD, ← mul_div_assoc]
+    rw [Function.comp_apply, ← sub_div, abs_div, abs_of_nonneg hD, ← mul_div_assoc]
     apply div_le_div_of_nonneg_right _ hD
     exact layerSum_error l _ _ (b n) |C| fun e => by
       simpa only [b, ← mul_assoc] using hpl.abs (X n e) (Y n e)
