@@ -96,8 +96,11 @@ def judged(got, allowed_values, refuse, domain, exact=None) -> bool:
 
 
 def unit(rho, drift, depth, base) -> bool:
-    """rho_T = 1 exactly by its form (rho_0 = 1 under no drift or at the base depth)."""
-    return rho == 1 and (drift == 0 or depth == base)
+    """rho_T = 1 exactly, by exact rational arithmetic where the drift is an integer and the power is small (constructed
+    endpoints with a fractional drift carry it as ``exact``)."""
+    ratio = Fraction(depth, base)
+    small = drift.denominator == 1 and abs(drift) * max(ratio.numerator.bit_length(), ratio.denominator.bit_length())
+    return rho == 1 and (drift == 0 or ratio == 1) or bool(small) and small <= 2 ** 20 and rho * ratio ** -drift == 1
 
 
 def check_at(rho, drift, depth, base, exact=None) -> str | None:
@@ -292,6 +295,10 @@ def refuse_at(self, depth, base):
     raise ValueError("rho_T > 1 (planted)")
 
 
+def refuse_law(factors):
+    raise ValueError("rho_T > 1 (planted)")
+
+
 def undecided_at(self, depth, base):
     raise ValueError("undecided at precision 5120 digits (planted)")
 
@@ -314,20 +321,24 @@ def other_neighbour(factors):
 
 TIE = midpoint(random.Random(7), 0)
 BOUND_TIE = ([(Fraction(-1), Fraction(-1))], TIE.numerator, TIE.denominator, Fraction(1, 2), Fraction(0), (TIE,) * 3)
-TRANSFER_M = Fraction(1, 2) - Fraction(1, 2 ** 55)      # review 7: (-1/2, -1) at L0 = 1, L = 4, g = 0 is exactly m
+TRANSFER_M = Fraction(1, 2) - Fraction(1, 2 ** 55)      # (-1/2, -1) at L0 = 1, L = 4, g = 0 is exactly m
 TRANSFER_TIE = ([(Fraction(-1, 2), Fraction(-1))], 1, 4, (1 / (4 * TRANSFER_M ** 2) - 1) / 3, Fraction(0),
                 (None, None, TRANSFER_M))
+UNIT_LAW = ([(Fraction(-1, 2), Fraction(-1))], 2, 8, Fraction(1, 4), Fraction(-1))      # rho_T = 1/4 * 4 = 1
 SPAN_CASE = (Fraction(1), Fraction(2 ** 64), 2 ** 63 + 1025, 2 ** 63)     # span 2957.5, binary64 log2 gave 5909
 
 
 @pytest.mark.parametrize("plant", ("renamed keys", "a bound tie's other float", "a transfer tie's other float",
-                                   "a refusal at rho_T = 1", "an undecided in the domain"))
+                                   "a refusal at rho_T = 1", "a refusal at a drawn rho_T = 1",
+                                   "a law refused at rho_T = 1", "an undecided in the domain"))
 def test_the_oracle_rejects_a_planted_wrong_answer(derivation, monkeypatch, plant):
     """Each tightened check fires: keys other than the requested (wN, "lr"); the float beside a bound tie's or a
     transfer tie's half-even one; a refusal at an exact rho_T = 1; an undecided at an in-domain span that binary64 log2
     put outside. The unplanted answers pass."""
     assert check_law(derivation, monkeypatch, *BOUND_TIE) is None and check_at(*SPAN_CASE) is None
-    assert check_law(derivation, monkeypatch, *TRANSFER_TIE) is None
+    assert check_law(derivation, monkeypatch, *TRANSFER_TIE) is None and check_law(derivation, monkeypatch,
+                                                                                    *UNIT_LAW) is None
+    assert check_at(Fraction(1, 2), Fraction(1), 1, 2) is None
     assert check_at(Fraction(1, 4), Fraction(-2), 4, 2, 1) is None
     if plant == "renamed keys":
         renamed = {(name, "eps"): f for (name, _), f in law(derivation, monkeypatch, *BOUND_TIE[:3],
@@ -337,10 +348,16 @@ def test_the_oracle_rejects_a_planted_wrong_answer(derivation, monkeypatch, plan
         planted(monkeypatch, factors=other_neighbour)
     elif plant == "a transfer tie's other float":
         planted(monkeypatch, factors=other_ratio)
+    elif plant == "a law refused at rho_T = 1":
+        planted(monkeypatch, factors=refuse_law)
     else:
-        planted(monkeypatch, at=refuse_at if plant == "a refusal at rho_T = 1" else undecided_at)
+        planted(monkeypatch, at=undecided_at if plant == "an undecided in the domain" else refuse_at)
     if plant == "a refusal at rho_T = 1":
         assert check_at(Fraction(1, 4), Fraction(-2), 4, 2, 1)
+    elif plant == "a refusal at a drawn rho_T = 1":      # no ``exact``: `unit` finds rho_T = 1/2 * 2 = 1
+        assert check_at(Fraction(1, 2), Fraction(1), 1, 2)
+    elif plant == "a law refused at rho_T = 1":
+        assert check_law(derivation, monkeypatch, *UNIT_LAW)
     elif plant == "an undecided in the domain":
         assert check_at(*SPAN_CASE)
     elif plant == "a transfer tie's other float":
