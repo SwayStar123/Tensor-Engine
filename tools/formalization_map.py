@@ -117,7 +117,8 @@ CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, test
      ("tests/test_coefficient_certificates.py::test_mlp_coefficients_match_the_executed_first_step",
       "tests/test_coefficient_certificates.py::test_transformer_coefficients_lower_bound_the_executed_model")))
 MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module, run by `rulecheck`
-MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward")    # rules.py + solve.evaluate's sweep
+MODEL_EVALUATOR = ("TensorEngine.Rules.Sweep", "TensorEngine.Rules.Backward",    # rules.py + solve.evaluate's sweep
+                   "TensorEngine.Rules.ParamActivation")
 MODEL_ALGEBRA = "TensorEngine.Rules.Exp"         # the exponent algebra: its functions are not the evaluation
 MODEL_BRIDGE = "rule model"
 CONDITIONAL, ONE_SIDED, UNDECLARED, SERVES_DEMOTED = "conditional", "one-sided", "undeclared", "serves demoted"
