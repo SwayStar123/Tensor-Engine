@@ -39,7 +39,9 @@ def in_unit_interval(value, what):
 
 def halfplane(t, om):
     """E[1{x>0} (y+t)_+], E[1{x>0} (y+t)_+^2], E[x_+ (y+t)_+] at each t, (x, y) standard normal with correlation om in
-    [0, 1]. Within 1e-7 of om = 1 the conditional law of y is taken as a point mass (an approximation of that order)."""
+    [0, 1] (`in_unit_interval`: past it by at most ROUNDOFF, clipped). Where y's conditional standard deviation
+    sqrt(1 - om^2) is below 1e-7 (om within about 5e-15 of 1) its law is taken as a point mass, an approximation of that
+    order."""
     t = np.atleast_1d(np.asarray(t, float))
     om = float(in_unit_interval(om, "the cosine om"))
     sd = sqrt(max(1 - om * om, 0.0))

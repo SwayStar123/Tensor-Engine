@@ -1,14 +1,17 @@
-"""x y^g for positive rationals x, y and a rational g, compared with 1 rigorously: equality exactly (`equals_one`), else
-by ball arithmetic in private Decimal contexts at doubling precision (`at_most_one`). Centres are correctly rounded
-(Decimal's add, multiply, divide, ln, exp) and charged 10 half-ulps; radii are rounded up. The log of a rational within
-1/4 of 1 is a series in (x - 1) / (x + 1), so a near-unit ratio keeps its digits."""
+"""x y^g for positive rationals x, y and a rational g: compared with 1 and rounded to a float rigorously
+(`at_most_one`), and its log as a float (`log_float`). Equality with 1, or with a float midpoint, is decided exactly
+where the integer root it takes is cheap (`equals_one`); everything else by ball arithmetic in private Decimal contexts
+at doubling precision, a float returned only once both ends of the ball round to it. Centres are correctly rounded
+(Decimal's add, multiply, divide, ln, exp) and charged 10 half-ulps; radii and ends are rounded outward. The log of a
+rational within 1/4 of 1 is a series in (x - 1) / (x + 1), so a near-unit ratio keeps its digits."""
+import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import MAX_EMAX, MIN_EMIN, ROUND_CEILING, ROUND_FLOOR, Context, Decimal
 from fractions import Fraction
 
 START, CAP = 40, 3000           # digits: the first precision, doubled while at most CAP (the last tried: 2560)
-EXACT_BITS = 4096               # equality is decided exactly only for operands (numerators, denominators) this small
-WIDTH = Decimal("5e-16")        # the log's radius at which the value is returned: relative width below 1e-15
+ROOT_BUDGET = 1 << 22           # the largest root order times root operand bits `equals_one` takes a root at
 FLOAT_FLOOR = Decimal(-746)     # a log below it is a value that underflows float: 0.0
 UP = Context(prec=30, rounding=ROUND_CEILING, Emax=MAX_EMAX, Emin=MIN_EMIN, traps=[])    # radii, rounded up
 DOWN = Context(prec=30, rounding=ROUND_FLOOR, Emax=MAX_EMAX, Emin=MIN_EMIN, traps=[])     # lower ends, rounded down
@@ -26,11 +29,14 @@ def _root(n: int, k: int) -> int | None:
     return r if r ** k == n else None
 
 
-def equals_one(x: Fraction, y: Fraction, g: Fraction) -> bool:
-    """x y^g == 1 exactly (x, y > 0). With g = p / q in lowest terms x^q y^p = 1 forces q | v_l(y) at every prime l,
-    so y = b^q and x = b^-p; the root and a bit-length bound keep the cost within the inputs' sizes, which
-    `at_most_one` caps at EXACT_BITS."""
+def equals_one(x: Fraction, y: Fraction, g: Fraction) -> bool | None:
+    """x y^g == 1 exactly (x, y > 0); None where the q-th root it needs costs more than ROOT_BUDGET. With g = p / q in
+    lowest terms x^q y^p = 1 forces q | v_l(y) at every prime l, so y = b^q and x = b^-p; a bit-length bound rejects
+    a power b^-p larger than x before computing it, so the power costs at most x's size."""
     p, q = g.numerator, g.denominator
+    bits = max(y.numerator.bit_length(), y.denominator.bit_length())
+    if 1 < q < bits and q * bits > ROOT_BUDGET:
+        return None
     num, den = _root(y.numerator, q), _root(y.denominator, q)
     if num is None or den is None:
         return False
@@ -53,6 +59,8 @@ class _Arithmetic:
 
     def __init__(self, digits: int):
         self.ctx = Context(prec=digits, Emax=MAX_EMAX, Emin=MIN_EMIN, traps=[])
+        self.floor = Context(prec=digits, rounding=ROUND_FLOOR, Emax=MAX_EMAX, Emin=MIN_EMIN, traps=[])
+        self.ceiling = Context(prec=digits, rounding=ROUND_CEILING, Emax=MAX_EMAX, Emin=MIN_EMIN, traps=[])
         self.ulps = Decimal(f"5e{1 - digits}")
         self.truncation = Decimal(f"1e{1 - 9 * digits // 10}")     # >= 2^(2 - 3 digits): a top-bits integer's error
         self.ln2 = self._rounded(self.ctx.ln(Decimal(2)), Decimal(0))
@@ -123,23 +131,53 @@ class _Arithmetic:
         return _Ball(whole.c, UP.add(whole.r, self.truncation))
 
 
-def at_most_one(x: Fraction, y: Fraction, g: Fraction) -> float | None:
-    """x y^g as a float if it is at most 1, None if above (x, y > 0): 1.0 where equality is decided exactly (operands
-    within EXACT_BITS), else once the log's ball excludes 0 and is narrower than WIDTH (or below FLOAT_FLOOR), at
-    doubling precision; ValueError past CAP digits (an exact 1 with larger operands is refused so, never guessed)."""
-    operands = (x.numerator, x.denominator, y.numerator, y.denominator, g.numerator, g.denominator)
-    if max(abs(n).bit_length() for n in operands) <= EXACT_BITS and equals_one(x, y, g):
-        return 1.0
+def _logs(x: Fraction, y: Fraction, g: Fraction):
+    """(arithmetic, ball of ln(x y^g)) at each precision; ValueError once past CAP."""
     digits = START
     while digits <= CAP:
         a = _Arithmetic(digits)
-        log = a.add(a.ln(x), a.mul(a.rational(g), a.ln(y)))
+        yield a, a.add(a.ln(x), a.mul(a.rational(g), a.ln(y)))
+        digits *= 2
+    raise ValueError(f"x y^g is undecided at precision {digits // 2} digits")
+
+
+def _certified(a: _Arithmetic, ball: _Ball, is_exactly: Callable[[Fraction], bool | None]) -> float | None:
+    """The float the exact value in ``ball`` rounds to, if certain: both ends round to it, or the ends round to adjacent
+    floats and ``is_exactly`` decides the value is their midpoint (rounded half-even); None otherwise."""
+    low, high = a.floor.subtract(ball.c, ball.r), a.ceiling.add(ball.c, ball.r)
+    below, above = float(low), float(high)
+    if below == above:
+        return below
+    middle = (Fraction(below) + Fraction(above)) / 2 if math.isfinite(above) else None
+    if (middle is not None and middle > 0 and math.nextafter(below, math.inf) == above and low <= middle <= high
+            and is_exactly(middle)):
+        return float(middle)
+    return None
+
+
+def at_most_one(x: Fraction, y: Fraction, g: Fraction) -> float | None:
+    """x y^g as the float it rounds to if it is at most 1, None if above (x, y > 0): 1.0 where equality is decided
+    exactly, else once the log's ball excludes 0 and the value's ball certifies its float (or its log is below
+    FLOAT_FLOOR), at doubling precision; ValueError past CAP digits (an exact 1 or float midpoint whose root is past
+    ROOT_BUDGET is refused so, never guessed)."""
+    if equals_one(x, y, g):
+        return 1.0
+    for a, log in _logs(x, y, g):
         if DOWN.subtract(log.c, log.r) > 0:
             return None
         high = UP.add(log.c, log.r)
         if high < FLOAT_FLOOR:
             return 0.0
-        if high < 0 and log.r <= WIDTH:
-            return float(a.ctx.exp(log.c))
-        digits *= 2
-    raise ValueError(f"x y^g against 1 is undecided at precision {digits // 2} digits")
+        if high < 0 and (value := _certified(a, a.exp(log), lambda m: equals_one(x / m, y, g))) is not None:
+            return value
+
+
+def log_float(x: Fraction, y: Fraction, g: Fraction) -> float:
+    """ln(x y^g) as the float it rounds to (x, y > 0): 0.0 where x y^g = 1 exactly, else once the log's ball certifies
+    its float (the log of an algebraic number other than 1 is transcendental, so never a midpoint); ValueError past
+    CAP digits."""
+    if equals_one(x, y, g):
+        return 0.0
+    for a, log in _logs(x, y, g):
+        if (value := _certified(a, log, lambda m: False)) is not None:
+            return value

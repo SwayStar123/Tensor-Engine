@@ -22,10 +22,11 @@ from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, Stated
 from .errors import DerivationError
 from .exponents import Envelope, Mono
 from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, parameterize
-from .rational_power import at_most_one
+from .rational_power import at_most_one, log_float
 
 OP_FACTOR = "op multiplier"             # the field of a derived op multiplier (`Derivation.factors`), keyed by its op
 INTERIOR = (Beta("1/4"), Beta("1/2"), Beta("3/4"))      # the betas the affinity is checked at
+ONE, ZERO = Fraction(1), Fraction(0)
 
 RUN_DEPTH_COHERENCE = Stated(
     "run depth coherence",
@@ -141,6 +142,24 @@ def _depth_units(graph) -> None:
                                   "depth units L^1")
 
 
+def _log_sums(coherence: RunCoherence, base_depth: int, target_depth: int) -> tuple[float, float]:
+    """ln(1 + (L - 1) rho) at the base and the target depth, each (L - 1) rho one product (ln(L - 1) + ln rho, rho_T's
+    log certified from rho_0 (L / L0)^-g, `rational_power`), never a float of either depth: no overflow at huge depths,
+    no underflow of rho_T. ValueError where rho_T > 1 (`RunCoherence.at`)."""
+    coherence.at(target_depth, base_depth)
+    if coherence.rho == 0:
+        return 0.0, 0.0
+    ratio = Fraction(target_depth, base_depth)
+    logs = (log_float(coherence.rho, ONE, ZERO), log_float(coherence.rho, ratio, -coherence.drift))
+
+    def log_sum(depth: int, log_rho: float) -> float:       # ln(1 + e^t), t = ln((L - 1) rho)
+        if depth == 1:
+            return 0.0
+        t = log_float(Fraction(depth - 1), ONE, ZERO) + log_rho
+        return t + math.log1p(math.exp(-t)) if t > 0 else math.log1p(math.exp(t))
+    return log_sum(base_depth, logs[0]), log_sum(target_depth, logs[1])
+
+
 def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coherence: RunCoherence | None = None,
                   gauge: Gauge = MultiplierFree()) -> DepthLaw:
     """The depth factors of ``derivation``'s coefficients (under ``gauge``) from ``base_depth`` to ``target_depth``
@@ -150,7 +169,9 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     if min(base_depth, target_depth) < 1:
         raise ValueError(f"depths must be at least 1, not {base_depth}, {target_depth}")
     _depth_units(derivation.graph)
-    target_rho = None if coherence is None else coherence.at(target_depth, base_depth)
+    ratio = Fraction(target_depth, base_depth)
+    log_ratio = log_float(ratio, ONE, ZERO)
+    log_sums = None if coherence is None else _log_sums(coherence, base_depth, target_depth)
     ends = {how: _solution(derivation, optimizer, gauge, how)
             for how in (Coherence.ALIGNED, Coherence.INDEPENDENT) + INTERIOR}
     exponents = {how: found for how, (_, found) in ends.items()}
@@ -168,10 +189,11 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     out = {}
     for key in sorted(keys - set(undetermined)):
         e_ind, e_coh = independent[key], coherent[key]
-        limits = tuple(float(Fraction(target_depth, base_depth)) ** float(e) for e in (e_ind, e_coh))
+        limits = tuple(math.exp(float(e) * log_ratio) for e in (e_ind, e_coh))
         factor = DepthFactor(e_ind, e_coh, None, (min(limits), max(limits)))
-        if coherence is not None:
-            factor = replace(factor, ratio=factor.at(target_depth, target_rho) / factor.at(base_depth, coherence.rho))
+        if log_sums is not None:
+            factor = replace(factor, ratio=math.exp(float(e_ind) * log_ratio
+                                                    + float(e_coh - e_ind) * (log_sums[1] - log_sums[0])))
         out[key] = factor
     own = set(map(str, derivation.issues))
     extra = tuple(dict.fromkeys(s for d, _ in ends.values() for s in d.stated

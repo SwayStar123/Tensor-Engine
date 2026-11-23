@@ -210,9 +210,10 @@ def null(first_seed):
 
 
 def executed(how, depth):
-    """Per (parameter, coefficient) and (op, `OP_FACTOR`) the values the run consumes at (WIDTH, depth): each
-    physical copy's drawn init RMS with its sample count, the forward multiplier, and the optimizer group's lr, eps and
-    weight decay (groups rendered with a base weight decay for the latter)."""
+    """Per (parameter, coefficient) and (op, `OP_FACTOR`) the values at (WIDTH, depth): each physical copy's drawn init
+    RMS with its sample count, the forward multiplier, and the optimizer group's lr and eps the run consumes; and the
+    weight decay of groups rebuilt with base weight decay 0.1 (a separate group-rendering check: the sweep runs without
+    decay)."""
     model, _, _ = build(how, WIDTH, depth, 0)
     out = {}
     for op in model.graph.ops:
@@ -232,8 +233,9 @@ def executed(how, depth):
 def test_the_run_executes_the_laws_rho_zero_ratios(depth):
     """Every coefficient the run consumes moves from L0 to depth by `depth_factors`' rho = 0 ratio of the default
     derivation, on every physical copy (target-only layers included) against the base copies' pooled value: each
-    trained matrix's init, multiplier, lr, eps and decay, each frozen one's init and multiplier (an init's ratio within
-    Z sampling errors of the RMS); the branch output's init exponent is -1/2 there, -1 coherent."""
+    trained matrix's init, multiplier, lr and eps, each frozen one's init and multiplier (an init's ratio within Z
+    sampling errors of the RMS), and the decay of groups rendered with a base weight decay (the run uses none); the
+    branch output's init exponent is -1/2 there, -1 coherent."""
     law = depth_factors(end(Coherence.ALIGNED)[0], ADAM, L0, depth, RunCoherence(Fraction(0), Fraction(0)))
     base, target = executed(Coherence.INDEPENDENT, L0), executed(Coherence.INDEPENDENT, depth)
     trained = {"init_std", "multiplier", "lr", "eps", "weight_decay"}

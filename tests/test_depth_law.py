@@ -202,8 +202,7 @@ NEAR = 10 ** 59
     ((Fraction(4.000844421851525) / 4) ** -2, Fraction(-2), 4.000844421851525, 4),     # a float depth's ratio near 1
     (Fraction(1, 4), Fraction(1, 2), 1, 16)])                                          # a fractional g below L0
 def test_rho_t_equal_to_one_is_decided_exactly(rho, drift, depth, base):
-    """rho_T = 1 exactly (operands within EXACT_BITS) is admitted; a drift steeper by 1e-55 is refused, one shallower
-    admitted."""
+    """rho_T = 1 exactly is admitted; a drift steeper by 1e-55 is refused, one shallower admitted."""
     assert RunCoherence(rho, drift).at(depth, base) == 1
     delta = Fraction(1, 10 ** 55) if drift > 0 else -Fraction(1, 10 ** 55)
     with pytest.raises(ValueError, match="> 1"):
@@ -220,21 +219,38 @@ def test_values_near_one_keep_their_digits():
     assert RunCoherence(Fraction(99, 100 << HUGE), Fraction(-HUGE)).at(8, 4) == pytest.approx(0.99, rel=1e-14, abs=0)
 
 
-def test_past_the_exact_cap_an_endpoint_is_refused_and_its_neighbours_decided():
-    """rho_0 = 2^-4e6, g = -4e6, L / L0 = 2 is rho_T = 1 with operands past EXACT_BITS: refused as undecided, never
-    guessed, within seconds; a drift 1e-55 away either side is decided."""
+def test_a_huge_exact_endpoint_is_admitted_and_its_neighbours_decided():
+    """rho_0 = 2^-4e6, g = -4e6, L / L0 = 2 is rho_T = 1 with a root of order 1: decided exactly, within seconds; a
+    drift 1e-55 away either side is decided."""
     start = time.perf_counter()
-    with pytest.raises(ValueError, match="undecided at precision"):
-        RunCoherence(Fraction(1, 1 << HUGE), Fraction(-HUGE)).at(8, 4)
-    assert time.perf_counter() - start < 30
+    assert RunCoherence(Fraction(1, 1 << HUGE), Fraction(-HUGE)).at(8, 4) == 1
+    assert time.perf_counter() - start < 10
     with pytest.raises(ValueError, match="> 1"):
         RunCoherence(Fraction(1, 1 << HUGE), -HUGE - Fraction(1, 10 ** 55)).at(8, 4)
     assert RunCoherence(Fraction(1, 1 << HUGE), -HUGE + Fraction(1, 10 ** 55)).at(8, 4) == 1.0
 
 
+def test_an_exact_endpoint_behind_a_costly_root_is_refused_not_guessed():
+    """rho_0 = 1/3, g = -1/2001, L / L0 = 3^2001: rho_T = 1 exactly, but its 2001st root of a 3172-bit integer is past
+    ROOT_BUDGET, so the interval decides, cannot exclude 1 and refuses at the precision cap."""
+    with pytest.raises(ValueError, match="undecided at precision"):
+        RunCoherence(Fraction(1, 3), Fraction(-1, 2001)).at(3 ** 2001, 1)
+
+
+def test_the_transfer_keeps_huge_depths_relative():
+    """Review 5: L0 = 2^1100, L = 2 L0, rho_0 = 1/L0, g = -1: rho_T = 2 / L0 underflows a float but (L - 1) rho_T is
+    about 4; a coefficient with exponents (-1/2, -1) transfers by 2^-1/2 ((1 + 4) / (1 + 1))^-1/2 = 5^-1/2."""
+    derivation = derive_for(deep_transformer(), ADAM)
+    base = 2 ** 1100
+    law = depth_factors(derivation, ADAM, base, 2 * base, RunCoherence(Fraction(1, base), Fraction(-1)))
+    exact = ((1 + (2 * base - 1) * Fraction(2, base)) / (1 + (base - 1) * Fraction(1, base)))
+    branch = [f for f in law.factors.values() if (f.independent, f.coherent) == (Fraction(-1, 2), -1)]
+    assert branch and all(f.ratio == pytest.approx(float(2 * exact) ** -0.5, rel=1e-14, abs=0) for f in branch)
+
+
 def test_a_large_ratio_under_a_moderate_root_order_is_fast():
-    """The review-4 hang: L / L0 = (2^3003000 + 1) / 3 under g = -1/1001 (a 1001st root of a 3e6-bit integer) is
-    past EXACT_BITS, so the logs decide it: rho_T > 1, within seconds."""
+    """The review-4 hang: L / L0 = (2^3003000 + 1) / 3 under g = -1/1001 (a 1001st root of a 3e6-bit integer) is past
+    ROOT_BUDGET, so the logs decide it: rho_T > 1, within seconds."""
     start = time.perf_counter()
     with pytest.raises(ValueError, match="> 1"):
         RunCoherence(Fraction(1, 3), Fraction(-1, 1001)).at(2 ** 3003000 + 1, 3)
