@@ -1,4 +1,5 @@
-/- The a.s. corollaries of the free MLP claims, with no nondegeneracy hypothesis: one SGD step
+/- NETSOR⊤+ with Lipschitz-stable nonlinearities, no rank hypothesis, a.s. at rate n⁻² (`netsor_moment_master_stable_as`,
+   from `netsorGenM_master_stable_I`), and its corollaries for the free MLP claims, with no nondegeneracy hypothesis: one SGD step
    (`netsor_mlp_sgd_step_free_as`), T steps (`netsor_mlp_t_steps_free_as`), the executed network from iid weights
    (`netsor_mlp_t_steps_executed_free_as`), the executed one-step network (`netsor_mlp_step_executed_free_as`) and its
    tanh / logistic-loss instance (`netsor_mlp_tanh_logistic_as`). The inputs and moments of the MLP programs are
@@ -17,6 +18,16 @@ namespace TensorEngine.ProgramsAS
 
 open Programs.GenX (mlpMat mlpTr mlpPhi mlpPsi tMat tTr tPhi tPsi tK outIdx bsz idx_lt_tK dlogistic lip_tanh lip_dtanh
   lip_dlogistic tanh_sq_le_one)
+
+open Rate in
+open Programs (matsLaw) in
+/-- **NETSOR⊤+ with Lipschitz-stable nonlinearities, no rank hypothesis, almost surely at rate n⁻².** -/
+theorem netsor_moment_master_stable_as : TensorEngine.netsor_moment_master_stable_as_identity := by
+  intro M mat tr σ φ ψ K hφ hψ
+  obtain ⟨h1, h2⟩ := netsorGenM_master_stable_I mat tr σ rateIdeal_invSqRate hφ hψ
+  exact ⟨⟨fun f L hf ε hε => h1 f L hf ε hε, fun b hb ε hε => h2 b hb ε hε⟩, fun P W hW hlaw =>
+    ⟨fun f L hf => ae_tendsto_of_invSq (μ := fun n => matsLaw M n) (h1 f L hf) P W hW hlaw,
+      ae_all_tendsto_of_invSq (K := K) (μ := fun n => matsLaw M n) h2 P W hW hlaw⟩⟩
 
 /-- **One μP SGD step of an MLP with no nondegeneracy hypothesis, rate n⁻² and almost surely (degree-1 tests).** -/
 theorem netsor_mlp_sgd_step_free_as : TensorEngine.netsor_mlp_sgd_step_free_as_identity := by
