@@ -1124,17 +1124,22 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   controlled gates and features, with a.s. conditional covariance on any coupling. Rectangular PL
   programs give the joint law for any diverging minimum width, including positive real-ratio schedules.
   Their a.s. covariance result requires a summable inverse power of the minimum width (tp1 §9a#13).
-- **NTK at initialization (TP2 [M:247–272,651–660], [F:520–541]).** `network_ntk_at_init` uses a
-  BP-like square program and an a.s. Fréchet coordinate certificate. `mlp_ntk_at_init` proves the
-  concrete biased MLP limit a.s. with the corrected preactivation covariance (tp2 §9a#23).
-  `ntk_at_real_ratios` uses class-seeded jointly PL feedback and a coordinate certificate to give
-  entrywise convergence in probability for positive real ratios.
-- **TP2b `thm:main` [T:593–602].** The corrected dynamics use differentiable jointly PL gates with
-  jointly PL first partials and C¹ losses. On a fixed finite input set, `ntk_training_dynamics` uses
-  an explicit width coupling carrying the initial GP, and `ntk_trajectory_in_distribution` gives
-  the joint finite-horizon law. `training_on_coupling` assumes joint a.s. initial output convergence
-  on the given coupling.
-  `independent_widths_no_output_limit` and `no_deterministic_ntk` give the counterexamples in tp2b §9a.
+- **NTK at initialization (TP2 [M:247–272,345–365,651–660], [F:520–541]).** On a fixed finite input
+  set, `mlp_trace_ntk_at_init` discharges the coordinate certificate of `network_ntk_at_init` for
+  the executed biased MLP, including the trained embedding and readout. `mlp_ntk_at_init` gives the
+  explicit recursion. The second-layer bias witness distinguishes 16 from the printed 196 (tp2 §9a#23).
+  At positive real ratios, `rectangular_quadratic_ntk` discharges the certificate of `ntk_at_real_ratios`
+  for a trained rectangular matrix with a centered quadratic gate and fixed readout. Its NTK tends to
+  one in probability. Other architectures need their own finite-width derivative certificate. The square
+  contraction allows Borel polynomially bounded signals, the rectangular contraction jointly PL signals.
+- **TP2b training [T:593–602].** The sufficient-regularity form assumes `Network.Regular` (everywhere
+  differentiable gates with jointly PL values and first partials) and C¹ losses. ReLU and weak-derivative
+  gates remain open. The §9a#13 obstruction uses a Moment. Fix a finite set containing every training and
+  test input. For this set, `ntk_training_dynamics` constructs a coupling carrying the initial GP,
+  `training_on_coupling` applies to a given coupling with jointly convergent initial outputs, and
+  `ntk_trajectory_in_distribution` gives the joint finite-horizon law. On TP1's independent-width
+  product [L:4104], positive limiting GP variance rules out almost-sure output convergence at initialization
+  (tp2b §9a#7).
 
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training

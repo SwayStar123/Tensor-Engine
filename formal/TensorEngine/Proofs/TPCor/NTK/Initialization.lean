@@ -218,23 +218,27 @@ theorem bplike_ntk_at_init :
   contraction_ae P B ν q (signal_pair_ae P hb hφ ν q hq)
 
 /-- The interpretation of a backward program as a derivative is a finite-width chain-rule identity [M:345-365]. -/
-theorem tangentKernel_eq_empirical {n : ℕ} {u : Parameter B.matrices B.vectors n → ℝ}
-    {f : (Parameter B.matrices B.vectors n → ℝ) → Fin b → ℝ} {z : Draw M d n}
-    (h : ∀ a j, gradient f u a j = coordinate P B z a j) (a a' : Fin b) :
+theorem tangentKernel_eq_empirical {n : ℕ} {ι : Type} [Fintype ι] [DecidableEq ι]
+    (e : ι ≃ Parameter B.matrices B.vectors n) {u : ι → ℝ}
+    {f : (ι → ℝ) → Fin b → ℝ} {z : Draw M d n}
+    (h : ∀ a j, gradient f u a j = coordinate P B z a (e j)) (a a' : Fin b) :
     tangentKernel f u a a' = empirical P B z a a' := by
-  simp only [tangentKernel, h, empirical]
+  simpa only [tangentKernel, h, empirical] using
+    e.sum_comp (fun j => coordinate P B z a j * coordinate P B z a' j)
 
 include hb hφ hq in
-/-- TP2 `cor:NTKConvergence` [M:651-660] for a network represented by its forward and reverse program. -/
+/-- A BP-like signal Gram gives the Jacobian limit when its coordinates certify the finite derivative. -/
 theorem network_ntk_at_init
-    (f : ∀ n, (Parameter B.matrices B.vectors n → ℝ) → Fin b → ℝ)
-    (u : ∀ n, Ω → Parameter B.matrices B.vectors n → ℝ)
-    (hgrad : ∀ n, ∀ᵐ ω ∂ν, ∀ a, HasCoordinates (fun w => f n w a) (u n ω) (coordinate P B (q n ω) a)) :
+    {ι : ℕ → Type} [∀ n, Fintype (ι n)] [∀ n, DecidableEq (ι n)]
+    (e : ∀ n, ι n ≃ Parameter B.matrices B.vectors n)
+    (f : ∀ n, (ι n → ℝ) → Fin b → ℝ) (u : ∀ n, Ω → ι n → ℝ)
+    (hgrad : ∀ n, ∀ᵐ ω ∂ν, ∀ a, HasCoordinates (fun w => f n w a) (u n ω)
+      (fun j => coordinate P B (q n ω) a (e n j))) :
     ∀ᵐ ω ∂ν, ∀ a a', Tendsto (fun n => tangentKernel (f n) (u n ω) a a') atTop
       (𝓝 (contraction B (limitPair P) a a')) := by
   filter_upwards [ae_all_iff.2 hgrad, bplike_ntk_at_init P B hb hφ ν q hq] with ω hg hK
   intro a a'
   exact (hK a a').congr' (Filter.Eventually.of_forall fun n =>
-    (tangentKernel_eq_empirical P B (fun i j => (hg n i).gradient_eq j) a a').symm)
+    (tangentKernel_eq_empirical P B (e n) (fun i j => (hg n i).gradient_eq j) a a').symm)
 
 end TensorEngine.TPCor.NTK

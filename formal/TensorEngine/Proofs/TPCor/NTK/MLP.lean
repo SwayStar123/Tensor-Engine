@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.TPCor.NTK.Gradient
 import TensorEngine.Proofs.TPCor.NTK.MLPTrace
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -256,7 +257,7 @@ private theorem reverse_fderiv (u z : Raw) (ξ : Fin d → ℝ)
       ring
 
 /-- Raw-parameter coefficients of the reverse pass. -/
-private def gradientSlot (φ Dφ : ℝ → ℝ) (u : Raw) (ξ : Fin d → ℝ) : Param L d n → ℝ
+def gradientSlot (φ Dφ : ℝ → ℝ) (u : Raw) (ξ : Fin d → ℝ) : Param L d n → ℝ
   | .inl (a, j) => (delta φ Dφ u ξ L a / Real.sqrt n) * (ξ j / Real.sqrt d)
   | .inr (.inl (s, a, j)) => (delta φ Dφ u ξ (L - (s + 1)) a / Real.sqrt n) *
       (φ (pre φ u ξ s j) / Real.sqrt n)
@@ -368,16 +369,27 @@ private theorem outer_pair_sum {m : ℕ} (a a' : Fin n → ℝ) (c c' : Fin m �
 end FiniteDerivative
 
 include h in
-theorem gradient_gram_identity (n : ℕ) :
-    ∀ᵐ u ∂stdG (Param L d n), (∀ i, DifferentiableAt ℝ (fun w => output φ w (x i)) u) ∧
-      ∀ i j, tangentKernel (output φ) u (x i) (x j) =
-      activationGram φ u x (L + 1) i j + ∑ s : Fin (L + 1),
-        (activationGram φ u x s i j + 1) * deltaGram φ Dφ u x (L - s) i j := by
+/-- Fresh Gaussian biases make the executed chain rule valid simultaneously on a finite input set. -/
+theorem gradient_coordinates_ae (n : ℕ) :
+    ∀ᵐ u ∂stdG (Param L d n), ∀ i,
+      HasCoordinates (fun v => output φ v (x i)) u (gradientSlot φ Dφ u (x i)) := by
   have hpre := ae_all_iff.2 fun i : Fin b => ae_all_iff.2 fun s : Fin (L + 1) =>
     ae_all_iff.2 fun a : Fin n => pre_derivative_ae h (x i) s a
   filter_upwards [hpre] with u hu
   have hg (i : Fin b) := output_coordinates u (x i)
     (fun s hs a => hu i ⟨s, by omega⟩ a)
+  exact fun i => ⟨_, (hg i).1.hasFDerivAt, (hg i).2⟩
+
+include h in
+theorem gradient_gram_identity (n : ℕ) :
+    ∀ᵐ u ∂stdG (Param L d n), (∀ i, DifferentiableAt ℝ (fun w => output φ w (x i)) u) ∧
+      ∀ i j, tangentKernel (output φ) u (x i) (x j) =
+      activationGram φ u x (L + 1) i j + ∑ s : Fin (L + 1),
+        (activationGram φ u x s i j + 1) * deltaGram φ Dφ u x (L - s) i j := by
+  filter_upwards [gradient_coordinates_ae (L := L) h x n] with u hu
+  have hg (i : Fin b) : DifferentiableAt ℝ (fun v => output φ v (x i)) u ∧
+      ∀ p, gradient (output φ) u (x i) p = gradientSlot φ Dφ u (x i) p :=
+    ⟨(hu i).choose_spec.1.differentiableAt, fun p => (hu i).gradient_eq p⟩
   refine ⟨fun i => (hg i).1, fun i j => ?_⟩
   let g (i : Fin b) := gradientSlot φ Dφ u (x i)
   let A (s : ℕ) := activationGram φ u x s i j
@@ -408,22 +420,21 @@ theorem gradient_gram_identity (n : ℕ) :
   rw [hlayers]
   abel
 
-include h hm hlaw in
-/-- Transport the complete deviation bound through the physical parameter map. -/
-private theorem trace_test_ae {f : (Fin (seeds L d + 2 * (L * b)) → ℝ) → ℝ} {c : ℝ}
+include h in
+/-- Transport the trace deviation rate to the MLP's physical Gaussian parameters. -/
+private theorem trace_test_rate {f : (Fin (seeds L d + 2 * (L * b)) → ℝ) → ℝ} {c : ℝ}
     {X : ∀ n, (Param L d n → ℝ) → ℝ}
     (hf : Measurable f) (hf' : Programs.Measurable.PolyBounded f)
     (hc : (trace L x h).meanTest f = c) (hX : ∀ n, Measurable (X n))
     (he : ∀ (n : ℕ) (q : Programs.NoRank.Initial.Draw L (seeds L d) n),
       (∑ a, f ((trace L x h).row (2 * (L * b)) q a)) / (n : ℝ) = X n (unpack L q)) :
-    ∀ᵐ ω ∂ν, Tendsto (fun n => X n (w n ω)) atTop (𝓝 c) := by
+    Rate.CvI Rate.InvSqRate (fun n => stdG (Param L d n)) X c := by
   let P := trace L x h
   let k := 2 * (L * b)
   have hg (t : ℕ) (_ : t < k) : Programs.Measurable.PolyBounded (P.φ t) :=
     (gate_regular L x h t).1.2
   have hrate := P.polynomial_test_rate hg hf hf'
   rw [P.regressionMean_eq hf (P.backprop_row_law hg (trace_backprop L x h)), hc] at hrate
-  refine ProgramsAS.ae_tendsto_of_summable (X := X) ?_ ν w hm hlaw
   intro ε hε
   have hbad (n : ℕ) :
       stdG (Param L d n) {u | ε ≤ |X n u - c|} =
@@ -436,7 +447,14 @@ private theorem trace_test_ae {f : (Fin (seeds L d + 2 * (L * b)) → ℝ) → �
       change (ε ≤ |X n (unpack L q) - c|) ↔ ε ≤ |(∑ a, f (P.row k q a)) / (n : ℝ) - c|
       rw [he n q]))
   simp only [hbad]
-  exact Rate.invSq_summable (fun _ => prob_le_one) (hrate ε hε)
+  exact hrate ε hε
+
+include hm hlaw in
+private theorem rate_ae {X : ∀ n, (Param L d n → ℝ) → ℝ} {c : ℝ}
+    (H : Rate.CvI Rate.InvSqRate (fun n => stdG (Param L d n)) X c) :
+    ∀ᵐ ω ∂ν, Tendsto (fun n => X n (w n ω)) atTop (𝓝 c) :=
+  ProgramsAS.ae_tendsto_of_summable
+    (fun ε hε => Rate.invSq_summable (fun _ => prob_le_one) (H ε hε)) ν w hm hlaw
 
 include h hm hlaw in
 theorem activation_gram_ae (s : ℕ) (hs : s ≤ L + 1) (i j : Fin b) :
@@ -450,7 +468,8 @@ theorem activation_gram_ae (s : ℕ) (hs : s ≤ L + 1) (i j : Fin b) :
       activationRead L x φ s i u * activationRead L x φ s j u
     have hi := ((gate_regular L x h k).2 s hs' i).1
     have hj := ((gate_regular L x h k).2 s hs' j).1
-    refine trace_test_ae h x ν w hm hlaw (f := f) (X := fun n u => activationGram φ u x (s + 1) i j)
+    apply rate_ae ν w hm hlaw
+    refine trace_test_rate h x (f := f) (X := fun n u => activationGram φ u x (s + 1) i j)
       (hi.1.mul hj.1) (hi.2.mul hj.2) (forward_pair_mean L x h s hs' i j) ?_ ?_
     · intro n
       change Measurable (fun u : Param L d n → ℝ =>
@@ -479,10 +498,10 @@ private theorem delta_measurable {n : ℕ} (ξ : Fin d → ℝ) (r : ℕ) (a : F
     exact (h.borel.comp (pre_measurable h ξ (L - (r + 1)) a)).mul
       ((Finset.measurable_sum _ fun i _ => (ih i).mul (weight_measurable (L - (r + 1)) i a)).mul_const _)
 
-include h hm hlaw in
-theorem adjoint_gram_ae (r : ℕ) (hr : r ≤ L) (i j : Fin b) :
-    ∀ᵐ ω ∂ν, Tendsto (fun n => deltaGram φ Dφ (w n ω) x r i j) atTop
-      (𝓝 (backwardCov φ Dφ x L r i j)) := by
+include h in
+theorem adjoint_gram_rate (r : ℕ) (hr : r ≤ L) (i j : Fin b) :
+    Rate.CvI Rate.InvSqRate (fun n => stdG (Param L d n))
+      (fun _ u => deltaGram φ Dφ u x r i j) (backwardCov φ Dφ x L r i j) := by
   let s := L - r
   have hs : s ≤ L := Nat.sub_le _ _
   have hrs : L - s = r := by
@@ -496,7 +515,7 @@ theorem adjoint_gram_ae (r : ℕ) (hr : r ≤ L) (i j : Fin b) :
   have hc : (trace L x h).meanTest f = backwardCov φ Dφ x L r i j := by
     rw [← hrs]
     exact backward_pair_mean L x h s hs i j
-  refine trace_test_ae h x ν w hm hlaw (f := f) (X := fun n u => deltaGram φ Dφ u x r i j)
+  refine trace_test_rate h x (f := f) (X := fun n u => deltaGram φ Dφ u x r i j)
     (hi.1.mul hj.1) (hi.2.mul hj.2) hc ?_ ?_
   · intro n
     change Measurable (fun u : Param L d n → ℝ =>
@@ -510,6 +529,12 @@ theorem adjoint_gram_ae (r : ℕ) (hr : r ≤ L) (i j : Fin b) :
     refine Finset.sum_congr rfl fun a _ => ?_
     dsimp only [f]
     rw [(trace_execution L x h q s hs i a).2, (trace_execution L x h q s hs j a).2, hrs]
+
+include h hm hlaw in
+theorem adjoint_gram_ae (r : ℕ) (hr : r ≤ L) (i j : Fin b) :
+    ∀ᵐ ω ∂ν, Tendsto (fun n => deltaGram φ Dφ (w n ω) x r i j) atTop
+      (𝓝 (backwardCov φ Dφ x L r i j)) :=
+  rate_ae ν w hm hlaw (adjoint_gram_rate h x r hr i j)
 
 include h hm hlaw in
 /-- TP2 `eq:MLPNTKDecompLimit` [M:247-272], including the trained embedding, readout and every bias. -/

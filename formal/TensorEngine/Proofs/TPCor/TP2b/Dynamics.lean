@@ -557,7 +557,7 @@ theorem training_on_coupling (hN : N.Regular) {Θ : Matrix (Fin b) (Fin b) ℝ}
   intro sample slope hc
   exact sgd_path_limit N x hN (fun n => u n ω) (z ω) Θ hω hK hs sample slope hc
 
-/-- Corrected TP2b `thm:main`, `eq:ntkdynamics` [T:593-602], on a coupling carrying the initial GP. -/
+/-- Sufficient-regularity TP2b dynamics on a coupling for one finite set containing every training input. -/
 theorem ntk_training_dynamics (hN : N.Regular) :
     ∃ G Θ : Matrix (Fin b) (Fin b) ℝ, InitialLimits N x G Θ ∧
       ∃ u : ∀ n, Ξ → I n → ℝ, (∀ n, MeasurePreserving (u n) ν₀ (stdG (I n))) ∧
@@ -574,14 +574,16 @@ theorem ntk_training_dynamics (hN : N.Regular) :
   intro sample loss hc
   exact hω sample (fun t => deriv (loss t)) (fun t => (hc t).continuous_deriv_one)
 
+theorem output_measurable (hN : N.Regular) (y : Input s d) (n : ℕ) :
+    Measurable (fun w : I n → ℝ => output N w y) := by
+  unfold output CLT.readout
+  exact ((continuous_finsetSum _ fun i _ => (continuous_apply (.inr (.inr (.inr i)))).mul
+    (feature_continuous N hN y i)).div_const _).measurable
+
 theorem trajectory_measurable (hN : N.Regular) (sample : ℕ → Fin b) (slope : ℕ → ℝ → ℝ)
     (n T : ℕ) (hm : ∀ t < T, Measurable (slope t)) :
     Measurable (fun w : I n → ℝ => fun t : Fin (T + 1) => fun a : Fin b =>
       output N (iterate N w (x ∘ sample) slope t) (x a)) := by
-  have hout (y : Input s d) : Measurable (fun w : I n → ℝ => output N w y) := by
-    unfold output CLT.readout
-    exact ((continuous_finsetSum _ fun i _ => (continuous_apply (.inr (.inr (.inr i)))).mul
-      (feature_continuous N hN y i)).div_const _).measurable
   have hdir (y : Input s d) (j : I n) : Measurable (fun w : I n → ℝ => direction N w y j) := by
     by_cases hj : trainable N j = true
     · simpa only [direction, hj, if_true, NTK.gradient] using
@@ -596,13 +598,13 @@ theorem trajectory_measurable (hN : N.Regular) (sample : ℕ → Fin b) (slope :
       intro ht
       have ht' : t < T := Nat.lt_of_succ_le ht
       have hprev := ih ht'.le
-      have hstep := (hm t ht').comp ((hout (x (sample t))).comp hprev)
+      have hstep := (hm t ht').comp ((output_measurable N hN (x (sample t)) n).comp hprev)
       exact measurable_pi_iff.2 fun j => ((measurable_pi_apply j).comp hprev).sub
         (hstep.mul ((hdir (x (sample t)) j).comp hprev))
   exact measurable_pi_iff.2 fun t => measurable_pi_iff.2 fun a =>
-    (hout (x a)).comp (hiter t (Nat.lt_succ_iff.mp t.isLt))
+    (output_measurable N hN (x a) n).comp (hiter t (Nat.lt_succ_iff.mp t.isLt))
 
-/-- Coupling-free finite trajectory law for TP2b `thm:main` [T:593-602]. -/
+/-- Sufficient-regularity finite trajectory law for TP2b `thm:main` [T:593-602]. -/
 theorem ntk_trajectory_in_distribution (hN : N.Regular) :
     ∃ G Θ : Matrix (Fin b) (Fin b) ℝ, InitialLimits N x G Θ ∧
       ∀ (sample : ℕ → Fin b) (loss : ℕ → ℝ → ℝ),

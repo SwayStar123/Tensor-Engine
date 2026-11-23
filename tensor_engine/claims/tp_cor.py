@@ -6,7 +6,8 @@ AREA = "TPCor"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.TPCor.GP.Readout",
     "TensorEngine.Proofs.TPCor.GP.VariableWidth",
-    "TensorEngine.Proofs.TPCor.NTK.MLPModel",
+    "TensorEngine.Proofs.TPCor.NTK.MLPCertificate",
+    "TensorEngine.Proofs.TPCor.NTK.Rectangular",
     "TensorEngine.Proofs.TPCor.NTK.VariableWidth",
     "TensorEngine.Proofs.TPCor.TP2b.Dynamics",
     "TensorEngine.Proofs.TPCor.TP2b.OscillatingGate",
@@ -35,8 +36,7 @@ NETSOR_GP_MARGINAL = Claim(
         "features, fresh independent Gaussian readers scaled by inverse square-root width give joint convergence "
         "in distribution on any fixed finite set of outputs to a centered Gaussian with PSD covariance. "
         "Outputs sharing a reader have covariance equal to its variance times the population feature product. "
-        "Different readers give zero covariance. This extends the GP scope of MLP_GAUSSIAN_PROCESS_LIMIT "
-        "from one input's hidden variances to a full output kernel for encoded programs "
+        "Different readers give zero covariance "
         "(cor:GPConv, cor:GPConvergence [L:518–545], prop:gaussianDistConvFromMomentConv [L:3873])."
     ),
     terms=(),
@@ -143,7 +143,7 @@ NETWORK_NTK_AT_INIT = Claim(
         "has the specified factored-parameter coordinates almost surely at each width. Then every entry "
         "of the finite-input NTK converges almost surely on any coupling of the native draws to the "
         "deterministic contraction of population signal pairs. All ordered uses of a shared matrix enter "
-        "the contraction (cor:NTKConvergence [M:345–365,651–660], [F:157–214])."
+        "the contraction. The MLP trace supplies this certificate below [M:345–365], [F:157–214]."
     ),
     terms=(),
     lean_identity="""
@@ -152,10 +152,11 @@ NETWORK_NTK_AT_INIT = Claim(
     (hφ : ∀ t < k, Programs.Measurable.PolyBounded (P.φ t))
     {Ω : Type u} [MeasurableSpace Ω] (ν : Measure Ω) (q : ∀ n, Ω → Draw M d n)
     (hq : GaussianDraws (fun _ => ν) P.μ P.S q)
-    (f : ∀ n, (NTK.Parameter B.matrices B.vectors n → ℝ) → Fin b → ℝ)
-    (u : ∀ n, Ω → NTK.Parameter B.matrices B.vectors n → ℝ)
+    {ι : ℕ → Type} [∀ n, Fintype (ι n)] [∀ n, DecidableEq (ι n)]
+    (e : ∀ n, ι n ≃ NTK.Parameter B.matrices B.vectors n)
+    (f : ∀ n, (ι n → ℝ) → Fin b → ℝ) (u : ∀ n, Ω → ι n → ℝ)
     (hgrad : ∀ n, ∀ᵐ ω ∂ν, ∀ a, HasCoordinates
-      (fun w => f n w a) (u n ω) (NTK.coordinate P B (q n ω) a)),
+      (fun w => f n w a) (u n ω) (fun j => NTK.coordinate P B (q n ω) a (e n j))),
   ∀ᵐ ω ∂ν, ∀ a a', Tendsto (fun n => tangentKernel (f n) (u n ω) a a') atTop
     (𝓝 (NTK.contraction B (limitPair P) a a'))
 """,
@@ -185,6 +186,25 @@ MLP_NTK_AT_INIT = Claim(
 """,
 )
 
+MLP_TRACE_NTK_AT_INIT = Claim(
+    name="mlp_trace_ntk_at_init",
+    used_by=_NO_RULE,
+    statement=(
+        "For the biased MLP of [M:165–199], the BP-like signal contraction is the almost-sure limit "
+        "of its physical parameter Jacobian Gram on a fixed finite input set. The executed reverse "
+        "pass supplies every matrix, embedding, bias and readout coordinate [M:345–365], [F:167–174]."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {L d b : ℕ} {φ Dφ : ℝ → ℝ} (h : NTK.MLP.Activation φ Dφ) (x : Fin b → Fin d → ℝ)
+    {Ω : Type u} [MeasurableSpace Ω] (ν : Measure Ω)
+    (q : ∀ n, Ω → Draw L (NTK.MLP.seeds L d) n) (hq : GaussianDraws (fun _ => ν) 0 1 q),
+  ∀ᵐ ω ∂ν, ∀ a a', Tendsto
+    (fun n => tangentKernel (NTK.MLP.output φ) (NTK.MLP.unpack L (q n ω)) (x a) (x a')) atTop
+    (𝓝 (NTK.contraction (NTK.MLP.backwardPass (L := L) h x) (limitPair (NTK.MLP.trace L x h)) a a'))
+""",
+)
+
 NTK_AT_REAL_RATIOS = Claim(
     name="ntk_at_real_ratios",
     used_by=_NO_RULE,
@@ -194,7 +214,7 @@ NTK_AT_REAL_RATIOS = Claim(
         "class ratios. Given a per-width almost-sure Fréchet coordinate certificate for the factored "
         "parameters, each finite-input NTK entry converges in probability under the native laws to the "
         "classwise contraction. The mode and regularity here are those of the PL feedback result "
-        "(cor:NTKConvergence [M:359–365,651–660], VarDim [F:520–541])."
+        "[M:359–365], [F:520–541]. The rectangular quadratic layer discharges the certificate."
     ),
     terms=(),
     lean_identity="""
@@ -216,6 +236,24 @@ NTK_AT_REAL_RATIOS = Claim(
 """,
 )
 
+RECTANGULAR_QUADRATIC_NTK = Claim(
+    name="rectangular_quadratic_ntk",
+    used_by=_NO_RULE,
+    statement=(
+        "For a trained rectangular Gaussian matrix on the all-ones input, sum the centered quadratic "
+        "features (h²−1)/2 with a fixed inverse-square-root-width readout. At any positive limiting "
+        "aspect ratio the raw matrix Jacobian Gram converges in probability to one [M:359–365], [F:520–541]."
+    ),
+    terms=(),
+    lean_identity="""
+∀ (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) (N : ℕ → Bool → ℕ)
+    (w : ℕ → ℕ) (hw : Tendsto w atTop atTop)
+    (hN : ∀ c, Tendsto (fun m => (N m c : ℝ) / w m) atTop (𝓝 (ρ c))),
+  CvP (fun m => NTK.Rectangular.seeds.sampleLaw (N m))
+    (fun m q => tangentKernel (NTK.Rectangular.output (N m)) (NTK.Rectangular.parameters (N m) q) 0 0) 1
+""",
+)
+
 QUADRATIC_GATE_COVARIANCE_INDEX = Claim(
     name="quadratic_gate_covariance_index",
     used_by=_NO_RULE,
@@ -225,20 +263,20 @@ QUADRATIC_GATE_COVARIANCE_INDEX = Claim(
         r"C^{l}(\xi,\xi) & C^{l}(\xi,\bar{\xi})\\ "
         r"C^{l}(\bar{\xi},\xi) & C^{l}(\bar{\xi},\bar{\xi}) "
         r"\end{array}\right)+1\right)”. "
-        "With one hidden layer, scalar input zero, unit-variance iid Gaussian factored parameters, and "
-        "the smooth polynomial gate φ(z)=z², the executed squared bias-gradient norm has inverse-square "
-        "deviation bounds around 4. The corrected recursion uses C^(l−1)+1 and gives 4. The printed "
-        "covariance uses C^l+1 and gives 16. The fresh independent readout enters linearly in backpropagation."
+        "At l=2 of two hidden layers, use scalar input zero, iid standard Gaussian factored parameters and "
+        "the smooth gate φ(z)=z². The executed second bias-gradient squared norm has inverse-square "
+        "deviation bounds around 16. The corrected recursion uses C¹+1=4. The printed "
+        "covariance C²+1=49 gives 196. The fresh independent readout enters linearly in backpropagation."
     ),
     terms=(),
     lean_identity="""
 let x : Fin 1 → Fin 1 → ℝ := 0
-let C₁ := NTK.MLP.cov (fun z => z ^ 2) x 1
-Rate.CvI Rate.InvSqRate (fun n => stdG (NTK.MLP.Param 0 1 n))
+let C₂ := NTK.MLP.cov (fun z => z ^ 2) x 2
+Rate.CvI Rate.InvSqRate (fun n => stdG (NTK.MLP.Param 1 1 n))
   (fun n w => ∑ i : Fin n,
-    gradient (NTK.MLP.output (fun z => z ^ 2)) w (x 0) (.inr (.inr (.inl (0,i)))) ^ 2) 4 ∧
-  NTK.MLP.backwardCov (fun z => z ^ 2) (fun z => 2 * z) x 0 0 0 0 = 4 ∧
-  CLT.gaussMean (fun u : Fin 1 → ℝ => (2 * u 0) ^ 2) (fun a a' => C₁ a a' + 1) = 16
+    gradient (NTK.MLP.output (fun z => z ^ 2)) w (x 0) (.inr (.inr (.inl (1,i)))) ^ 2) 16 ∧
+  NTK.MLP.backwardCov (fun z => z ^ 2) (fun z => 2 * z) x 1 0 0 0 = 16 ∧
+  CLT.gaussMean (fun u : Fin 1 → ℝ => (2 * u 0) ^ 2) (fun a a' => C₂ a a' + 1) = 196
 """,
 )
 
@@ -255,11 +293,14 @@ NO_DETERMINISTIC_NTK = Claim(
         "and readout have iid standard Gaussian raw weights, with the stated NTK scaling and unit inputs. "
         "The initial NTK fails to converge in probability to any deterministic value. It is zero with probability "
         "at least 1/2 at positive widths and at least 1/4 with a fixed positive probability at widths 4^k. "
-        "This refutes the footnote and the first-derivative reading of the setup."
+        "This refutes TP2b's extension of the cited TP2 result to programs with Moments under either reading."
     ),
     terms=(),
     lean_identity="""
-∀ c : ℝ, ¬ CvP (fun n => stdG (OscillatingGate.Index n)) OscillatingGate.kernel c
+(Differentiable ℝ OscillatingGate.gate ∧
+  (∃ C : ℝ, ∀ z, ‖fderiv ℝ OscillatingGate.gate z‖ ≤ C) ∧
+  ∃ K, LipschitzWith K OscillatingGate.gate) ∧
+  ∀ c : ℝ, ¬ CvP (fun n => stdG (OscillatingGate.Index n)) OscillatingGate.kernel c
 """,
 )
 
@@ -271,29 +312,19 @@ INDEPENDENT_WIDTHS_NO_OUTPUT_LIMIT = Claim(
         r"a random variable $\mathring f_t(\xi)$ as width $\to \infty$, such that”. At t=0 and scalar input 1, "
         "a smooth constant-one hidden gate with trainable embedding and readout and iid standard Gaussian "
         "raw parameters gives exactly N(0,1) at each width n+1. This instance admits unit-step, batch-one SGD "
-        "with smooth zero loss. Under independent sampling across widths, almost surely the outputs have no "
-        "real limit. The almost-sure conclusion requires a coupling condition."
+        "with smooth zero loss. On the independent-width product space of TP1 [L:4104], the outputs have no "
+        "real limit almost surely. The same holds for every regular network at an input of positive limiting GP variance."
     ),
     terms=(),
     lean_identity="""
-∀ᵐ ω ∂Measure.infinitePi oneLayerLaw, ¬ ∃ z : ℝ,
-  Tendsto (fun n => constantFeatureOutput n (ω n)) atTop (𝓝 z)
-""",
-)
-
-MIXED_NTK_ENCODING = Claim(
-    name="mixed_ntk_encoding",
-    used_by=_NO_RULE,
-    statement=(
-        "For a regular square-width NETSOR⊤⁺ network and two inputs, a paired Moment program evaluates "
-        "the mixed Gram of the trainable Jacobian coordinates at any pair of parameter draws and any "
-        "width. It includes transpose and Moment adjoints [T:1360,1517–1585]."
-    ),
-    terms=(),
-    lean_identity="""
-∀ {d e v M s K : ℕ} (N : Network d s e v M K) (hN : N.Regular) (x y : Input s d),
-  ∃ E : PairedMoment d e v M, ∀ n (u w : Parameters d e v M n → ℝ),
-    E.eval u w = mixedNTK N u w x y
+(∀ᵐ ω ∂Measure.infinitePi oneLayerLaw, ¬ ∃ z : ℝ,
+  Tendsto (fun n => constantFeatureOutput n (ω n)) atTop (𝓝 z)) ∧
+∀ {d s e v M K b : ℕ} (N : Network d s e v M K) (x : Fin b → Input s d) (hN : N.Regular)
+    {G : Matrix (Fin b) (Fin b) ℝ} (hG : G.PosSemidef)
+    (hg : ∀ a a', CompleteLimit (fun n (w : Parameters d e v M n → ℝ) =>
+      featureGram N x w a a') (G a a')) (a : Fin b) (ha : 0 < G a a),
+  ∀ᵐ ω ∂Measure.infinitePi (fun n => stdG (Parameters d e v M n)), ¬ ∃ z : ℝ,
+    Tendsto (fun n => output N (ω n) (x a)) atTop (𝓝 z)
 """,
 )
 
@@ -312,22 +343,6 @@ GRADIENT_BALL_LIMIT = Claim(
     (u : ∀ n, Ω → Parameters d e v M n → ℝ)
     (hu : ∀ n, MeasurePreserving (u n) ν (stdG (Parameters d e v M n))),
   ∀ᵐ ω ∂ν, StableGradients N x (fun n => u n ω)
-""",
-)
-
-TANGENT_ENCODING = Claim(
-    name="tangent_encoding",
-    used_by=_NO_RULE,
-    statement=(
-        "Every finite-input initialization NTK entry of a regular square-width network admits an exact "
-        "single-draw Moment encoding at every width [T:577–579,1360,1517–1529]."
-    ),
-    terms=(),
-    lean_identity="""
-∀ {d s e v M K b : ℕ} (N : Network d s e v M K) (x : Fin b → Input s d)
-    (hN : N.Regular) (a a' : Fin b),
-  Nonempty (MomentEncoding (fun n (u : Parameters d e v M n → ℝ) =>
-    initNTK N u (x a) (x a')))
 """,
 )
 
@@ -356,7 +371,8 @@ TRAINING_ON_COUPLING = Claim(
         "NTK to Θ and joint almost-sure initial output convergence on the given coupling of the iid "
         "Gaussian per-width raw laws. On one almost-sure event the unit-step, batch-one SGD outputs "
         "converge to frozen-kernel iterates for all schedules on the fixed input set, continuous slope "
-        "sequences, and finite times. This is the given-coupling correction to thm:main "
+        "sequences, and finite times. This sufficient-regularity form of thm:main assumes Network.Regular (everywhere "
+        "differentiable gates with jointly PL partials). ReLU and weak-derivative gates remain open "
         "[T:593–602,1076–1082,1159–1185]."
     ),
     terms=(),
@@ -384,8 +400,9 @@ NTK_TRAINING_DYNAMICS = Claim(
         "NTK converge completely entrywise to PSD matrices G and Θ. There is a coupling preserving "
         "the iid Gaussian raw law at every width, on which unit-step, batch-one SGD converges almost "
         "surely to the frozen-Θ recursion starting from a centered Gaussian with covariance G. One "
-        "event works for every input schedule, C¹ loss sequence and finite time. This corrects thm:main "
-        "with a specified coupling and continuous loss derivatives [T:593–602,1076–1082,1159–1185]."
+        "event works for every schedule within this set, C¹ loss sequence and finite time. This sufficient-regularity "
+        "form assumes Network.Regular (everywhere differentiable gates with jointly PL partials). ReLU and weak-derivative gates "
+        "remain open [T:593–602,1076–1082,1159–1185]."
     ),
     terms=(),
     lean_identity="""
@@ -409,8 +426,9 @@ NTK_TRAJECTORY_IN_DISTRIBUTION = Claim(
         "feature Gram and NTK have complete entrywise limits G and Θ, both PSD. For every input "
         "schedule on the fixed finite set, C¹ loss sequence and fixed finite horizon, the joint output "
         "trajectory of unit-step, batch-one SGD converges in distribution to frozen-Θ kernel descent "
-        "started from a centered Gaussian with covariance G. This is the coupling-free correction "
-        "to TP2b thm:main [T:593–602,1076–1082]."
+        "started from a centered Gaussian with covariance G. This sufficient-regularity form "
+        "of TP2b thm:main assumes Network.Regular (everywhere differentiable gates with jointly PL partials). ReLU and "
+        "weak-derivative gates remain open [T:593–602,1076–1082]."
     ),
     terms=(),
     lean_identity="""
@@ -433,13 +451,13 @@ CLAIMS = (
     VARDIM_GP_KERNEL_AE,
     NETWORK_NTK_AT_INIT,
     MLP_NTK_AT_INIT,
+    MLP_TRACE_NTK_AT_INIT,
     NTK_AT_REAL_RATIOS,
+    RECTANGULAR_QUADRATIC_NTK,
     QUADRATIC_GATE_COVARIANCE_INDEX,
     NO_DETERMINISTIC_NTK,
     INDEPENDENT_WIDTHS_NO_OUTPUT_LIMIT,
-    MIXED_NTK_ENCODING,
     GRADIENT_BALL_LIMIT,
-    TANGENT_ENCODING,
     INITIAL_TANGENT_LIMIT,
     TRAINING_ON_COUPLING,
     NTK_TRAINING_DYNAMICS,

@@ -1,7 +1,8 @@
 import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.TPCor.TP2b.Network
+import TensorEngine.Proofs.TPCor.TP2b.Dynamics
 
-open MeasureTheory ProbabilityTheory Filter Topology
+open MeasureTheory ProbabilityTheory Filter Topology Matrix
+open scoped MatrixOrder
 
 noncomputable section
 
@@ -72,19 +73,66 @@ theorem constant_feature_oscillates :
   exact (hrecurs (Set.Iio (-1)) measurableSet_Iio (by simp)).and
     (hrecurs (Set.Ioi 1) measurableSet_Ioi (by simp))
 
-/- TP2b, thm:main [T:597]: "Then, for any $\xi$ and $t$, $f_t(\xi)$ converges almost surely to a random variable
-   $\mathring f_t(\xi)$ as width $\to \infty$, such that". Take t = 0, ξ = 1, one hidden layer with the smooth
-   constant gate 1, independent standard Gaussian u,v, NTK factors 1 and 1/√n, unit-step SGD and zero loss. -/
-/-- TP2b `thm:main` [T:597] fails on independent widths already at initialization. -/
-theorem independent_widths_no_output_limit :
-    ∀ᵐ ω ∂Measure.infinitePi oneLayerLaw, ¬ ∃ z : ℝ,
-      Tendsto (fun n => constantFeatureOutput n (ω n)) atTop (𝓝 z) := by
-  filter_upwards [constant_feature_oscillates] with ω h
+private theorem no_limit_of_two_tails {y : ℕ → ℝ}
+    (h : (∃ᶠ n in atTop, y n < -1) ∧ (∃ᶠ n in atTop, 1 < y n)) :
+    ¬ ∃ z : ℝ, Tendsto y atTop (𝓝 z) := by
   rintro ⟨z, hz⟩
   by_cases h₀ : 0 ≤ z
   · exact h.1 ((hz.eventually (lt_mem_nhds (show (-1 : ℝ) < z by linarith))).mono
       fun _ hn => not_lt_of_ge hn.le)
   · exact h.2 ((hz.eventually (gt_mem_nhds (show z < (1 : ℝ) by linarith))).mono
       fun _ hn => not_lt_of_ge hn.le)
+
+/- TP2b, thm:main [T:597]: "Then, for any $\xi$ and $t$, $f_t(\xi)$ converges almost surely to a random variable
+   $\mathring f_t(\xi)$ as width $\to \infty$, such that". Take t = 0, ξ = 1, one hidden layer with the smooth
+   constant gate 1, independent standard Gaussian u,v, NTK factors 1 and 1/√n, unit-step SGD and zero loss.
+   TP2b specifies no cross-width space. TP1 [L:4104]: "Let $\basespace$ be the product space obtained
+   from multiplying together the corresponding probability space for each $n$." -/
+/-- TP2b `thm:main` [T:597] fails on independent widths already at initialization. -/
+theorem independent_widths_no_output_limit :
+    ∀ᵐ ω ∂Measure.infinitePi oneLayerLaw, ¬ ∃ z : ℝ,
+      Tendsto (fun n => constantFeatureOutput n (ω n)) atTop (𝓝 z) := by
+  filter_upwards [constant_feature_oscillates] with ω h
+  exact no_limit_of_two_tails h
+
+/-- A positive GP variance forces oscillation of the executed output on the independent-width space. -/
+theorem independent_widths_no_limit_of_pos_variance {d s e v M K b : ℕ}
+    (N : Network d s e v M K) (x : Fin b → Input s d) (hN : N.Regular)
+    {G : Matrix (Fin b) (Fin b) ℝ} (hG : G.PosSemidef)
+    (hg : ∀ a a', CompleteLimit (fun n (w : Parameters d e v M n → ℝ) =>
+      featureGram N x w a a') (G a a')) (a : Fin b) (ha : 0 < G a a) :
+    ∀ᵐ ω ∂Measure.infinitePi (fun n => stdG (Parameters d e v M n)), ¬ ∃ z : ℝ,
+      Tendsto (fun n => output N (ω n) (x a)) atTop (𝓝 z) := by
+  let μ := fun n => stdG (Parameters d e v M n)
+  let ν := noiseLaw d e v M b
+  let Z := fun p : Noise d e v M b => (CFC.sqrt G *ᵥ p.2) a
+  obtain ⟨u, hu, hlim⟩ := initial_readout_ae N x hN hG hg
+  have hvar : ∑ j, (CFC.sqrt G a j) ^ 2 = G a a := by
+    simpa only [Matrix.mul_apply, Matrix.transpose_apply, sq] using
+      congrArg (fun A : Matrix (Fin b) (Fin b) ℝ => A a a) (CLT.sqrt_mul_transpose hG)
+  have hrow : MeasurePreserving (fun z : Fin b → ℝ => (CFC.sqrt G *ᵥ z) a)
+      (stdPi b) (gaussianReal 0 (G a a).toNNReal) := by
+    refine ⟨by fun_prop, ?_⟩
+    simpa only [Matrix.mulVec, dotProduct, mul_comm, hvar, stdPi] using
+      Stab.map_sum_gaussian (fun j => CFC.sqrt G a j)
+  have hZ : MeasurePreserving Z ν (gaussianReal 0 (G a a).toNNReal) :=
+    hrow.comp measurePreserving_snd
+  have hits (U : Set ℝ) (hU : IsOpen U) (hpos : volume U ≠ 0) :
+      ∀ᵐ ω ∂Measure.infinitePi μ, ∃ᶠ n in atTop, output N (ω n) (x a) ∈ U := by
+    let A := fun n => (fun w : Parameters d e v M n → ℝ => output N w (x a)) ⁻¹' U
+    apply ProgramsAS.ae_frequently_product (A := A)
+      (fun n => output_measurable N hN (x a) n hU.measurableSet)
+    by_contra hsum
+    have hav := ProgramsAS.ae_eventually_of_summable (μ := μ) (A := A) hsum ν u
+      (fun n => (hu n).measurable) (fun n => (hu n).map_eq)
+    have hm : ν (Z ⁻¹' U) ≠ 0 := by
+      rw [hZ.measure_preimage hU.measurableSet.nullMeasurableSet]
+      exact fun hzero => hpos (gaussianReal_absolutelyContinuous' 0
+        (Real.toNNReal_pos.mpr ha).ne' hzero)
+    obtain ⟨ω, hω, hconv, havoid⟩ := exists_mem_of_measure_ne_zero_of_ae hm (ae_restrict_of_ae (hlim.and hav))
+    exact ((hconv a).eventually (hU.mem_nhds hω)).frequently havoid
+  filter_upwards [hits (Set.Iio (-1)) isOpen_Iio (by simp),
+    hits (Set.Ioi 1) isOpen_Ioi (by simp)] with ω hlo hhi
+  exact no_limit_of_two_tails ⟨hlo, hhi⟩
 
 end TensorEngine.TPCor.TP2b
