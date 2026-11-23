@@ -150,14 +150,14 @@ def test_the_tables_name_rewrites_and_cases():
 
 
 def test_the_lists_only_shrink():
-    """Along the file's history, oldest first, and into the working tree, a listed pair may disappear or lose
-    mismatches, never appear or otherwise change; so may a gauged pair (a waiver), once listed."""
+    """Along the file's history, oldest first, and into the working tree, a known pair may disappear or lose
+    mismatches, never appear or otherwise change; a gauged pair (a waiver), once listed, may only disappear."""
     path = KNOWN_FILE.relative_to(KNOWN_FILE.parents[1]).as_posix()
     git = lambda *args: subprocess.run(["git", *args], capture_output=True, text=True, check=True,  # noqa: E731
                                        cwd=KNOWN_FILE.parents[1]).stdout
-    versions = [_lists(git("show", f"{sha}:{path}")) for sha in reversed(git("log", "--format=%H", "--", path).split())]
-    versions.append((KNOWN, GAUGED))
-    assert len(versions) > 1
+    commits = git("log", "--format=%H", "--", path).split()
+    assert commits, "no history of the lists (a shallow clone?)"
+    versions = [*(_lists(git("show", f"{sha}:{path}")) for sha in reversed(commits)), (KNOWN, GAUGED)]
     for (old_known, old_gauged), (known, gauged) in zip(versions, versions[1:]):
         for key, entry in known.items():
             assert key in old_known, f"{key} newly listed"
@@ -314,6 +314,9 @@ def test_the_unit_gauge_executes_as_the_multiplier_free_rules(references):
         return (1e-3 * factor(rule.lr - plain.lr), scale[name] * factor(rule.eps - plain.eps),
                 0.1 * factor(rule.weight_decay - plain.weight_decay))
 
+    multipliers = [factor(rules["unit"][traced.engine_name(name)].multiplier) for name in stored]
+    moves = [x for name in stored for x in settings(name, "unit")[:1]]
+    assert any(m != 1 for m in multipliers) and any(lr != 1e-3 for lr in moves if lr)     # the gauges differ here
     _adamw_step(model, loss, {p: settings(name, "mup") for name, p in model.named_parameters()})
     _adamw_step(unit, loss, {stored[name]: settings(name, "unit") for name in stored})
     for name, p in model.named_parameters():

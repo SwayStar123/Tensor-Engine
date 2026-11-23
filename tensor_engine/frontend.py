@@ -2402,7 +2402,7 @@ def _rope_law(model: nn.Module, cos, sin, record) -> dict | str:
     angles = _view_source(cos.args[0])
     if _view_source(sin.args[0]) is not angles:
         return "its cos and sin read different angle tables"
-    parts = angles.args[0] if op_key(angles) == "cat" else ()
+    parts = node_argument(angles, "tensors", 0) if op_key(angles) == "cat" else ()
     dim = node_argument(angles, "dim", 1, 0)
     half = _view_source(parts[0]) if len(parts) == 2 else None
     rank = record[angles.name].ndim
@@ -3444,7 +3444,6 @@ class _Builder:
             index = {n: i for i, n in enumerate(build)}
             for m, writer in overwritten(build, record).items():
                 writes.setdefault(nodes[0][index[m]], nodes[0][index[writer]])
-        self.writes = writes
         self.by_name = [{m.name: m for m in build} for build in nodes]
         creator = {}            # engine tensor -> the node whose lowering made it
         for group in zip(*nodes):
@@ -7640,9 +7639,9 @@ class _Builder:
 
     def concat_pieces(self, n, dim: int) -> dict[str, fx.Node] | None:
         """{reader: operand} when every reader of the feature concat ``n`` is a piece of it that is exactly one operand
-        in every build (`_piece_range`; a feature extent is fixed by the build, not by the input), of the concat's
-        dtype, with no operand, piece or the concat written in place; a 1-D empty operand, which torch skips, adds
-        nothing. None: lower the concat."""
+        in every build (`_piece_range`; a feature extent is fixed by the build, not by the input); a 1-D empty
+        operand, which torch skips, adds nothing. None: lower the concat. In-place writes (`run`), casts and table
+        operands (`concat`) are refused before, so a piece is its operand's storage and dtype."""
         readers, splits = [], []
         for user in n.users:
             if op_key(user) in ("split", "chunk", "tensor_split") and all(op_key(g) == "getitem" for g in user.users):
@@ -7653,8 +7652,6 @@ class _Builder:
             else:
                 return None
         operands, found = node_argument(n, "tensors", 0), {}
-        if any(m in self.writes for m in (n, *splits, *readers, *operands)):
-            return None
         for reader in readers:
             picks = set()
             for build, record in zip(self.by_name, self.records):
@@ -7669,8 +7666,7 @@ class _Builder:
                     value = record[x.name] if isinstance(x, fx.Node) else None
                     if isinstance(value, torch.Tensor) and value.shape == (0,):
                         continue                # torch.cat skips a 1-D empty operand
-                    if not isinstance(value, torch.Tensor) or value.ndim != record[cat.name].ndim \
-                            or value.dtype != record[cat.name].dtype:      # torch.cat would promote it
+                    if not isinstance(value, torch.Tensor) or value.ndim != record[cat.name].ndim:
                         return None
                     if (offset, offset + value.shape[dim]) == (start, stop):
                         pick = j
