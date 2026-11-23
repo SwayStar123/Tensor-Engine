@@ -121,7 +121,9 @@ def _key(key: str) -> tuple:
 def _mean_squares(r, rules, uses: dict, ratio, seed, measured) -> dict:
     """{parameter: the law's mean square (`sign_law.mean_square`)} of the ``uses`` on the init kernels of the pass
     ``measured`` (`measure_first_step` at ``seed`` with ``rules``) records: tied to it by bit-equal gradient norms
-    (float64, one thread order), each executed step checked to be lr sign(G) in Frobenius norm (the law's step)."""
+    (float64, one thread order). The law's U is the executed step's: an output row moves where its gradient exceeds
+    the group's eps (a row moved in part raises), and the executed step must be lr sign(G) on those rows in Frobenius
+    norm."""
     graph = r.traced.graph
     batch, seq = r.example(None)[0].shape
     model, _, _, rec, _ = backward_pass(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
@@ -129,15 +131,23 @@ def _mean_squares(r, rules, uses: dict, ratio, seed, measured) -> dict:
                                         init_independent_of=("depth",), rules=rules)
     norms = {_key(k): float(p.grad.pow(2).sum()) for k, p in model.params.items() if p.grad is not None}
     assert norms == measured.grad_f2, f"the kernels' pass is not the measured step's at width ratio {ratio}, seed {seed}"
-    lrs = {g["name"]: g["lr"] for g in param_groups(model, 1.0, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)}
+    groups = {g["name"]: g for g in param_groups(model, 1.0, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)}
     out = {}
     for name, op in uses.items():
         (key,) = [k for k in model.params if _key(k)[0] == name]
-        sign = lrs[key] * math.sqrt(int((model.params[key].grad != 0).sum()))
+        (x,), (y,) = rec[op.inputs[0].name], rec[op.output.name]
+        n, grad = x.shape[-1], model.params[key].grad
+        assert grad.shape[-1] == n, f"{name}: stored {tuple(grad.shape)}, not (outputs..., fan-in {n})"
+        moves = grad.reshape(-1, n).abs() > groups[key]["eps"]
+        moved = moves.any(1)
+        assert bool((moves == moved[:, None]).all()), f"{name}: its step moves part of an output's gradient row"
+        sign = groups[key]["lr"] * math.sqrt(int(moves.sum()))
         executed = measured.step_fro[_key(key)] / sign
         assert abs(executed - 1) < SIGN_STEP, f"{name}: its executed first step is {executed} lr sign(G) in norm"
-        (x,), (y,) = rec[op.inputs[0].name], rec[op.output.name]
-        out[name] = mean_square(x.detach(), y.grad.detach())
+        outputs = len(moved)
+        trailing = [math.prod(y.shape[k:]) for k in range(y.dim())]
+        assert outputs in trailing, f"{name}: its output's trailing dims {tuple(y.shape)} are not its {outputs} outputs"
+        out[name] = mean_square(x.detach().reshape(-1, n), y.grad.detach().reshape(-1, outputs), moved)
     return out
 
 
@@ -329,7 +339,7 @@ def test_the_finite_law_statistic_passes_its_own_model_and_rejects_the_limit(law
                 inputs = _inputs(law, tokens, n, gen)
                 cotangents = torch.randn(tokens, NULL_OUTPUTS, generator=gen, dtype=torch.float64)
                 change = float((torch.sign(cotangents.T @ inputs) @ inputs.T).pow(2).mean().sqrt())
-                drawn.append((change, mean_square(inputs, cotangents)))
+                drawn.append((change, mean_square(inputs, cotangents, torch.ones(NULL_OUTPUTS, dtype=torch.bool))))
             measured.append([c for c, _ in drawn])
             predicted.append([p for _, p in drawn])
             limit.append([float(n) ** 2] * STEP_SEEDS)

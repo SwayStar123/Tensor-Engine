@@ -2,7 +2,7 @@
 branch). For U = sign(G), G = DᵀX, fan-in n, the input columns x_j iid N(0, Σ) over the T in-batch rows and the
 cotangents D independent of them, output i's mean-square move over the rows has expectation
 
-    A_i² = (n tr Σ + (2/π) n (n − 1) ‖Σ d_i‖² / d_iᵀΣ d_i) / T,     0 where Xᵀd_i = 0 (its row of U is 0).
+    A_i² = (n tr Σ + (2/π) n (n − 1) ‖Σ d_i‖² / d_iᵀΣ d_i) / T      on the rows U moves, 0 on the rest.
 
 `mean_square` estimates mean_i A_i² from one draw, unbiased under these premises, with no free constant (fan-in at
 least MIN_FAN, else it raises); `law_check` compares it with the measured mean square."""
@@ -17,22 +17,21 @@ MIN_FAN = 7         # the leave-two-out inverse chi-square below has a finite va
 CHUNK = 8           # outputs per block of the n x n pair sums
 
 
-def mean_square(x: torch.Tensor, grad: torch.Tensor) -> float:
-    """An unbiased estimate of mean_i A_i² from inputs ``x`` (..., n) and output cotangents ``grad`` (..., m):
+def mean_square(X: torch.Tensor, D: torch.Tensor, moved: torch.Tensor) -> float:
+    """An unbiased estimate of mean_i A_i² from inputs ``X`` (T x n), output cotangents ``D`` (T x m) and the outputs
+    the executed step moves (``moved``, m; the rest's gradient rows are below its damping, e.g. roundoff of a zero):
     tr Σ by the columns' squared norms; ‖Σd‖² / dΣd by the pairs j ≠ k, a_j a_k x_jᵀx_k (a = Xᵀd) over the other
     n − 2 columns' mean of a², times (n − 4)/(n − 2). The pair and the rest are independent and the rest's mean is
     dΣd χ²_(n−2)/(n − 2), whose inverse has mean (n − 2)/((n − 4) dΣd), so each term is unbiased."""
-    X, D = x.reshape(-1, x.shape[-1]), grad.reshape(-1, grad.shape[-1])
     rows, n = X.shape
     if n < MIN_FAN:
         raise ValueError(f"fan-in {n} < {MIN_FAN}: the law's estimate has no finite variance")
     C = X.T @ X
     C.fill_diagonal_(0)
-    A = D.T @ X                                     # row i: a = Xᵀd_i
+    A = (D.T @ X)[moved]                            # row i: a = Xᵀd_i
     Q = (A ** 2).sum(1)
-    read = Q > 0
     ratio = 0.0
-    for a, q in zip(A[read].split(CHUNK), Q[read].split(CHUNK)):
+    for a, q in zip(A.split(CHUNK), Q.split(CHUNK)):
         a2 = a ** 2
         rest = q[:, None, None] - a2[:, :, None] - a2[:, None, :]
         rest.diagonal(dim1=1, dim2=2).fill_(1)       # j = k carries no pair (C's diagonal is 0)
@@ -41,7 +40,7 @@ def mean_square(x: torch.Tensor, grad: torch.Tensor) -> float:
         ratio += float((a[:, :, None] * a[:, None, :] * C / rest).sum()) * (n - 2) / (n * (n - 1))
     ratio *= (n - 4) / (n - 2)
     coherent = 2 / math.pi * n * (n - 1) * ratio
-    return (int(read.sum()) * float((X ** 2).sum()) + coherent) / (rows * A.shape[0])
+    return (A.shape[0] * float((X ** 2).sum()) + coherent) / (rows * D.shape[1])
 
 
 def law_check(name: str, x, measured, law) -> Check:
