@@ -108,10 +108,12 @@ def test_rewrite_keeps_rules_slow(case, name, references):
 
 
 def test_another_model_mismatches():
-    """The comparison can fire: an untied GPT's renamed rules against the tied GPT's."""
-    tied = rules_of(CASES["gpt_tied"], CASES["gpt_tied"].build)
-    result = compare(CASES["gpt"], "rename_opaque", tied)
-    assert "wte.weight" in {m.source for m in result.mismatches}
+    """The comparison can fire: GPT's renamed rules against those of GPT with two heads growing with the width (its
+    fused q, k, v take q and k's rule)."""
+    two_heads = Case(lambda width, depth: GPT(width, n_layer=depth, head_dim=width // 2), TOKENS, {"idx": "BT"},
+                     WIDTH_DEPTH, ADAM)
+    result = compare(CASES["gpt"], "rename_opaque", rules_of(two_heads, two_heads.build))
+    assert "h.0.c_attn.weight" in {m.source for m in result.mismatches}
 
 
 def test_the_tables_name_rewrites_and_cases():
