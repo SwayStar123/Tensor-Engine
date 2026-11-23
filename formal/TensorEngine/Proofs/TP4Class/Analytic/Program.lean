@@ -1,3 +1,7 @@
+import Batteries.Tactic.OpenPrivate
+import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.ProgramsModes.Initial
+import TensorEngine.Proofs.CLT.LayeredPL
 import TensorEngine.Proofs.Blocks.PL
 import TensorEngine.Proofs.NoRank.Initial.Master
 import TensorEngine.Proofs.TP4Class.Analytic.Observables
@@ -1139,11 +1143,6 @@ theorem encode_stage (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routi
       | succ t => exact encode_next_forward N hφ hp u t (fun j hj => past j (Nat.lt_succ_of_le hj))
     exact ⟨now, encode_backward N hφ hp u t now past⟩
 
-/-- thm:initstable [MP:251–282], retaining the expectation in eq:initstable. -/
-theorem initial_iff [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0) :
-    InitialStable N ↔ N.param.InitStable := by
-  sorry
-
 /-- The first preactivation reads the input columns and later ones read the last matrix result. -/
 private def initPreRow (ξ : Input d) : (j : ℕ) → (Fin (d + 1 + j) → ℝ) → ℝ
   | 0 => Training.hrow ξ
@@ -1214,59 +1213,65 @@ private theorem initProgram_pre (hi : N.param.InitStable) (ξ : Input d) {n : �
       rw [hv]
       ring
 
+/-- Each coordinate of the width product has the independent standard row and matrix laws. -/
+private theorem widthLaw_gaussianDraws (k d : ℕ) :
+    GaussianDraws (fun _ => widthLaw k d) (0 : Fin (d + 1) → ℝ) 1 (fun n z => z n) := by
+  refine ⟨Matrix.PosSemidef.one, fun n => measurable_pi_apply n, fun n => ?_⟩
+  rw [show widthLaw k d = Measure.infinitePi (drawLaw k d) from rfl, Measure.infinitePi_map_eval]
+  have hrow : IV.ivRow (0 : Fin (d + 1) → ℝ) 1 = stdPi (d + 1) := by
+    rw [IV.ivRow_eq]
+    have hid : (fun u : Fin (d + 1) → ℝ =>
+        (0 : Fin (d + 1) → ℝ) + CFC.sqrt (1 : Matrix (Fin (d + 1)) (Fin (d + 1)) ℝ) *ᵥ u) = id := by
+      funext u
+      simp [CFC.sqrt_one]
+    rw [hid, Measure.map_id]
+  simp only [drawLaw, Limits.weightLaw, IV.ivLaw, hrow, stdPi]
+
+/-- A PL test of a preactivation stays PL after selecting its input coordinates. -/
+private theorem initTest_pl (ξ : Input d) (a j : ℕ) (g : ℝ → ℝ)
+    (hg : GenX.Plx (fun u : Fin 1 → ℝ => g (u 0))) :
+    GenX.Plx (fun u : Fin (a + (d + 1 + j)) → ℝ => g (initPreRow ξ j (fun i => u (Fin.natAdd a i)))) := by
+  obtain ⟨C, p, h⟩ := hg.pl
+  exact LocPL.comp_pl h (F := fun _ (_ : ℝ) u => initPreRow ξ j (fun i => u (Fin.natAdd a i)))
+    (fun _ => initPreRow_pl ξ a j)
+
+/-- Every hidden preactivation test has an almost-sure empirical second moment. -/
+private theorem initTestEnergy (hφ : Smooth N.act) (hi : N.param.InitStable) (ξ : Input d)
+    (l : Layer k) (g : ℝ → ℝ) (hg : GenX.Plx (fun u : Fin 1 → ℝ => g (u 0))) :
+    ∃ a, AtLimit (fun n z => (∑ i, g ((initWeights N.param z).h N.act ξ l i) ^ 2) / n) a := by
+  obtain ⟨C, m, hact⟩ := hφ.2 N.act (by simp)
+  let P := initProgram N ξ
+  let c : Fin 0 → ℝ := Fin.elim0
+  have hP (j : ℕ) (hj : j < l.val) : Joint (P.input j) := by
+    have hjk : j < k := lt_of_lt_of_le hj (Nat.le_of_lt_succ l.isLt)
+    simpa only [P, initProgram, Program.input, dif_pos hjk, Joint, stacked] using
+      (initTest_pl ξ (0 + j) j N.act (LocPL.of_pl hact)).pl
+  have hψ (j : ℕ) : Joint (P.ψ j) ∨ ParameterOnly (P.ψ j) :=
+    Or.inr ⟨fun _ => 0, continuous_const, fun _ _ => rfl⟩
+  let o : Readout 0 (d + 1) l.val := .test (fun _ u => g (initPreRow ξ l.val u) ^ 2)
+  have ho : o.Regular := (GenX.plx_sq (initTest_pl ξ (0 + (l.val + 1)) l.val g hg)).pl
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  refine ⟨P.limit 0 1 o c, ?_⟩
+  filter_upwards [master_initial_ae P 0 1 hP (fun j _ => hψ j) (widthLaw k d)
+    (fun n z => z n) (widthLaw_gaussianDraws k d) (fun _ _ => c) c
+    (ae_of_all _ fun _ => tendsto_const_nhds) o ho] with z hz
+  apply hz.congr
+  intro n
+  change (∑ i, g (initPreRow ξ l.val (Fin.append ((z n).1 i) (P.rows l.val c (z n) i))) ^ 2) / n = _
+  congr 1
+  exact Finset.sum_congr rfl fun i _ =>
+    congrArg (fun x => g x ^ 2) (initProgram_pre N hi ξ (z n) l i)
+
 /-- The untrained body's final empirical feature energy has a finite almost-sure limit. -/
 private theorem initFeatureEnergy (hφ : Smooth N.act) (hi : N.param.InitStable) (ξ : Input d) :
     ∃ a, AtLimit (fun _ z => Training.gram
       ((initWeights N.param z).x N.act ξ (Fin.last k))
       ((initWeights N.param z).x N.act ξ (Fin.last k))) a := by
   obtain ⟨C, m, hact⟩ := hφ.2 N.act (by simp)
-  let P := initProgram N ξ
-  let c : Fin 0 → ℝ := Fin.elim0
-  let μ : Fin (d + 1) → ℝ := 0
-  let S : Matrix (Fin (d + 1)) (Fin (d + 1)) ℝ := 1
-  have hpl (a j : ℕ) : GenX.Plx (fun u : Fin (a + (d + 1 + j)) → ℝ =>
-      N.act (initPreRow ξ j (fun i => u (Fin.natAdd a i)))) := by
-    exact LocPL.comp_pl hact (F := fun _ (_ : ℝ) u =>
-      initPreRow ξ j (fun i => u (Fin.natAdd a i))) (fun _ => initPreRow_pl ξ a j)
-  have hP (j : ℕ) (hj : j < k) : Joint (P.input j) := by
-    simpa only [P, initProgram, Program.input, dif_pos hj, Joint, stacked] using
-      (hpl (0 + j) j).pl
-  have hψ (j : ℕ) : Joint (P.ψ j) ∨ ParameterOnly (P.ψ j) :=
-    Or.inr ⟨fun _ => 0, continuous_const, fun _ _ => rfl⟩
-  let o : Readout 0 (d + 1) k :=
-    .test (fun _ u => N.act (initPreRow ξ k u) ^ 2)
-  have ho : o.Regular := by
-    change Joint (fun (_ : Fin (0 + (k + 1)) → ℝ) (u : Fin (d + 1 + k) → ℝ) =>
-      N.act (initPreRow ξ k u) ^ 2)
-    exact (GenX.plx_sq (hpl (0 + (k + 1)) k)).pl
-  have hQ : GaussianDraws (fun _ => widthLaw k d) μ S (fun n z => z n) := by
-    refine ⟨Matrix.PosSemidef.one, fun n => measurable_pi_apply n, fun n => ?_⟩
-    rw [show widthLaw k d = Measure.infinitePi (drawLaw k d) from rfl,
-      Measure.infinitePi_map_eval]
-    have hrow : IV.ivRow μ S = stdPi (d + 1) := by
-      rw [IV.ivRow_eq]
-      have hid : (fun u : Fin (d + 1) → ℝ => μ + CFC.sqrt S *ᵥ u) = id := by
-        funext u
-        simp [μ, S, CFC.sqrt_one]
-      rw [hid, Measure.map_id]
-    simp only [drawLaw, Limits.weightLaw, IV.ivLaw, hrow, stdPi]
-  letI : IsProbabilityMeasure (widthLaw k d) := by
-    unfold widthLaw
-    infer_instance
-  refine ⟨P.limit μ S o c, ?_⟩
-  filter_upwards [master_initial_ae P μ S hP (fun j _ => hψ j) (widthLaw k d)
-    (fun n z => z n) hQ (fun _ _ => c) c (ae_of_all _ fun _ => tendsto_const_nhds) o ho] with z hz
-  refine hz.congr' (Eventually.of_forall fun n => ?_)
-  change (∑ i, N.act (initPreRow ξ k (Fin.append ((z n).1 i) (P.rows k c (z n) i))) ^ 2) / n =
-    Training.gram ((initWeights N.param (z n)).x N.act ξ (Fin.last k))
-      ((initWeights N.param (z n)).x N.act ξ (Fin.last k))
-  unfold Training.gram
-  congr 1
-  refine Finset.sum_congr rfl fun i _ => ?_
-  rw [show initPreRow ξ k (Fin.append ((z n).1 i) (P.rows k c (z n) i)) =
-      (initWeights N.param (z n)).h N.act ξ (Fin.last k) i from
-    initProgram_pre N hi ξ (z n) (Fin.last k) i]
-  exact pow_two _
+  have hg : GenX.Plx (fun u : Fin 1 → ℝ => N.act (u 0)) := LocPL.of_pl hact
+  simpa only [Training.gram, Weights.x, pow_two] using initTestEnergy N hφ hi ξ (Fin.last k) N.act hg
 
 /-- A fixed positive width power eventually dominates a standard Gaussian on each path. -/
 private theorem gaussianPowerTail {e : ℝ} (he : 0 < e) :
@@ -1320,26 +1325,44 @@ private theorem initFeature_snoc {n : ℕ} (ξ : Input d) (E : Fin n → Fin d �
   funext l i
   exact congrArg (fun a : Fin n → ℝ => N.act (a i)) (hEq l)
 
+/-- Fixed-width preactivations are continuous functions of the weight draw. -/
+private theorem continuous_initPre (hφ : Smooth N.act) (ξ : Input d) (n : ℕ) (l : Layer k) :
+    ∀ i : Fin n, Continuous (fun z : Draw k d n => (initWeights N.param z).h N.act ξ l i) := by
+  induction l using Fin.induction with
+  | zero =>
+      intro i
+      simp only [Weights.h, Fin.induction_zero, Training.hid, Ops.linear_apply, initWeights, Training.Ue]
+      fun_prop
+  | succ j ih =>
+      intro i
+      simp only [Weights.h, Fin.induction_succ, Ops.linear_apply, initWeights]
+      refine (continuous_finset_sum _ fun v _ => ?_).mul continuous_const
+      have hW : Continuous (fun z : Draw k d n =>
+          widthScale n (N.param.initCost j.succ.castSucc) * blk z.2 j i v) := by
+        unfold blk
+        fun_prop
+      exact hW.mul (hφ.1.continuous.comp (ih v))
+
 /-- Fixed-width features are continuous in the Gaussian arrays. -/
 private theorem continuous_initFeature (hφ : Smooth N.act) (ξ : Input d) (n : ℕ) (l : Layer k) (i : Fin n) :
     Continuous (fun z : Draw k d n => (initWeights N.param z).x N.act ξ l i) := by
-  have h (l : Layer k) : ∀ i : Fin n,
-      Continuous (fun z : Draw k d n => (initWeights N.param z).h N.act ξ l i) := by
-    induction l using Fin.induction with
-    | zero =>
-        intro i
-        simp only [Weights.h, Fin.induction_zero, Training.hid, Ops.linear_apply, initWeights, Training.Ue]
-        fun_prop
-    | succ j ih =>
-        intro i
-        simp only [Weights.h, Fin.induction_succ, Ops.linear_apply, initWeights]
-        refine (continuous_finset_sum _ fun v _ => ?_).mul continuous_const
-        have hW : Continuous (fun z : Draw k d n =>
-            widthScale n (N.param.initCost j.succ.castSucc) * blk z.2 j i v) := by
-          unfold blk
-          fun_prop
-        exact hW.mul (hφ.1.continuous.comp (ih v))
-  exact hφ.1.continuous.comp (h l i)
+  exact hφ.1.continuous.comp (continuous_initPre N hφ ξ n l i)
+
+/-- Pack the independent readout column beside the Gaussian input matrix. -/
+private def initReadoutJoin {k d n : ℕ}
+    (p : ((Fin n → Fin d → ℝ) × (Idx k n → ℝ)) × (Fin n → ℝ)) : Draw k d n :=
+  (snocCol (p.1.1, p.2), p.1.2)
+
+/-- Packing the independent body and readout gives the original initialization law. -/
+private theorem initReadoutJoin_mp (k d n : ℕ) : MeasurePreserving initReadoutJoin
+    (((Limits.weightLaw n d).prod (matsLaw k n)).prod (stdPi n)) (drawLaw k d n) := by
+  let μ := Limits.weightLaw n d
+  let ν := matsLaw k n
+  let γ := stdPi n
+  have ha := measurePreserving_prodAssoc μ ν γ
+  have hb := (MeasurePreserving.id μ).prod (Measure.measurePreserving_swap (μ := ν) (ν := γ))
+  have hc := (measurePreserving_prodAssoc μ γ ν).symm MeasurableEquiv.prodAssoc
+  exact ((measurePreserving_snocCol n d).prod (MeasurePreserving.id ν)).comp (hc.comp (hb.comp ha))
 
 /-- The readout tail conditional on the initialized body is a one-dimensional normal tail. -/
 private theorem initReadout_tail (hφ : Smooth N.act) (ξ : Input d) {n : ℕ} (hn : 0 < n)
@@ -1356,13 +1379,8 @@ private theorem initReadout_tail (hφ : Smooth N.act) (ξ : Input d) {n : ℕ} (
   let v (z : Draw k d n) := (initWeights N.param z).x N.act ξ (Fin.last k)
   let B : Set (Draw k d n) :=
     {z | widthScale n (s - e) * Real.sqrt (∑ i, (v z i) ^ 2) < |initialLogit N ξ n z|}
-  let join (p : ((Fin n → Fin d → ℝ) × (Idx k n → ℝ)) × (Fin n → ℝ)) : Draw k d n :=
-    (snocCol (p.1.1, p.2), p.1.2)
-  have hjoin : MeasurePreserving join ((μ.prod ν).prod γ) (drawLaw k d n) := by
-    have ha := measurePreserving_prodAssoc μ ν γ
-    have hb := (MeasurePreserving.id μ).prod (Measure.measurePreserving_swap (μ := ν) (ν := γ))
-    have hc := (measurePreserving_prodAssoc μ γ ν).symm MeasurableEquiv.prodAssoc
-    exact ((measurePreserving_snocCol n d).prod (MeasurePreserving.id ν)).comp (hc.comp (hb.comp ha))
+  let join := @initReadoutJoin k d n
+  have hjoin : MeasurePreserving join ((μ.prod ν).prod γ) (drawLaw k d n) := initReadoutJoin_mp k d n
   have hV (i : Fin n) : Measurable (fun z => v z i) :=
     (continuous_initFeature N hφ ξ n (Fin.last k) i).measurable
   have hlog : ∀ z, initialLogit N ξ n z = (∑ i, Training.ve z.1 i * v z i) * widthScale n s := by
@@ -1394,7 +1412,7 @@ private theorem initReadout_tail (hφ : Smooth N.act) (ξ : Input d) {n : ℕ} (
     change (widthScale n (s - e) * Real.sqrt (∑ i, (v (join (p, u)) i) ^ 2) <
       |initialLogit N ξ n (join (p, u))|) ↔ widthScale n (s - e) * A < |F u|
     rw [hlog, hv]
-    simp only [join, Training.ve, snocCol, Fin.snoc_last, A, F]
+    simp only [join, initReadoutJoin, Training.ve, snocCol, Fin.snoc_last, A, F]
   have hT : MeasurableSet T := measurableSet_lt measurable_const continuous_abs.measurable
   have hF : Measurable F := by unfold F; fun_prop
   rw [hslice, ← Measure.map_apply hF hT]
@@ -1476,7 +1494,608 @@ theorem initial_zero (hφ : Smooth N.act) (hi : N.param.InitStable)
 theorem represented_limit (hφ : Smooth N.act) (hi : N.param.InitStable)
     (hs : 1 / 2 < N.param.initCost (Fin.last _)) (s : Statistic k d) (he : Represented N s) :
     ∃ a, AtLimit s a := by
-  sorry
+  classical
+  obtain ⟨m, K, a, P, o, hP, hψ, ho, hread⟩ := he
+  let c : Fin m → ℝ := fun j => match a j with
+    | .scale e _ => if e = 0 then 1 else 0
+    | .initial _ => 0
+  let θ (n : ℕ) (z : Samples k d) (j : Fin m) := (a j).value N n (z n)
+  have hj (j : Fin m) : ∀ᵐ z ∂widthLaw k d, Tendsto (fun n => θ n z j) atTop (𝓝 (c j)) := by
+    cases ha : a j with
+    | scale e he =>
+      by_cases hz : e = 0
+      · subst e
+        simpa [θ, c, ha, Register.value, widthScale] using
+          (ae_of_all (widthLaw k d) fun _ => (tendsto_const_nhds :
+            Tendsto (fun _ : ℕ => (1 : ℝ)) atTop (𝓝 1)))
+      · have ht : Tendsto (fun n : ℕ => widthScale n e) atTop (𝓝 0) :=
+          (tendsto_rpow_neg_atTop (lt_of_le_of_ne he (Ne.symm hz))).comp tendsto_natCast_atTop_atTop
+        simpa only [θ, c, ha, Register.value, if_neg hz] using (ae_of_all (widthLaw k d) fun _ => ht)
+    | initial ξ => simpa only [θ, c, ha, Register.value, AtLimit] using initial_zero N hφ hi hs ξ
+  have hθ : ∀ᵐ z ∂widthLaw k d, Tendsto (fun n => θ n z) atTop (𝓝 c) :=
+    (ae_all_iff.2 hj).mono fun _ h => tendsto_pi_nhds.2 h
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  refine ⟨P.limit 0 1 o c, ?_⟩
+  filter_upwards [master_initial_ae P 0 1 (fun j _ => hP j) (fun j _ => hψ j)
+    (widthLaw k d) (fun n z => z n) (widthLaw_gaussianDraws k d) θ c hθ o ho] with z hz
+  exact hz.congr' ((eventually_gt_atTop (0 : ℕ)).mono fun n hn => (hread n hn (z n)).symm)
+
+/-- Changing the exponent of one fresh weight matrix rescales its weighted sum. -/
+private theorem init_sum_factor {n m : ℕ} (hn : 0 < n) (a b gain : ℝ) (w x : Fin m → ℝ) :
+    (∑ i, (widthScale n a * w i) * x i) * gain =
+      widthScale n (a - b) * ((∑ i, (widthScale n b * w i) * x i) * gain) := by
+  rw [widthScale_factor hn a b]
+  rw [← mul_assoc (widthScale n (a - b)) _ gain, Finset.mul_sum]
+  congr 1
+  exact Finset.sum_congr rfl fun _ _ => by ring
+
+/-- Matching earlier costs leaves just the current layer's relative width power. -/
+private theorem init_pre_factor (p q : AbcParam (k + 1)) (φ : ℝ → ℝ) (ξ : Input d)
+    {n : ℕ} (hn : 0 < n) (z : Draw k d n) (l : Layer k)
+    (hp : ∀ j < l, p.initCost j.castSucc = q.initCost j.castSucc) (i : Fin n) :
+    (initWeights p z).h φ ξ l i = widthScale n (p.initCost l.castSucc - q.initCost l.castSucc) *
+      (initWeights q z).h φ ξ l i := by
+  revert hp i
+  induction l using Fin.induction with
+  | zero =>
+    intro _ i
+    rw [weights_h_zero, weights_h_zero]
+    simp only [Training.hid, Ops.linear_apply, initWeights]
+    exact init_sum_factor hn _ _ _ _ _
+  | succ j ih =>
+    intro hp i
+    have hj : j.castSucc < j.succ := Fin.castSucc_lt_succ j
+    have hprev (v : Fin n) : (initWeights p z).x φ ξ j.castSucc v =
+        (initWeights q z).x φ ξ j.castSucc v := by
+      have hh := ih (fun a ha => hp a (ha.trans hj)) v
+      rw [hp j.castSucc hj, sub_self] at hh
+      simpa only [Weights.x, widthScale, neg_zero, Real.rpow_zero, one_mul] using congrArg φ hh
+    rw [weights_h_succ, weights_h_succ, funext hprev]
+    simp only [Ops.linear_apply, initWeights]
+    exact init_sum_factor hn _ _ _ _ _
+
+/-- A matching body prefix gives the same feature for every draw. -/
+private theorem init_vector_eq (p q : AbcParam (k + 1)) (φ : ℝ → ℝ) (ξ : Input d)
+    {n : ℕ} (hn : 0 < n) (z : Draw k d n) (l : Layer k)
+    (hp : ∀ j : Layer k, p.initCost j.castSucc = q.initCost j.castSucc) (kind : Feature) :
+    vector ⟨p, φ⟩ kind (initWeights p z) l ξ = vector ⟨q, φ⟩ kind (initWeights q z) l ξ := by
+  have hh (i : Fin n) := init_pre_factor p q φ ξ hn z l (fun j _ => hp j) i
+  simp only [hp l, sub_self, widthScale, neg_zero, Real.rpow_zero, one_mul] at hh
+  cases kind with
+  | pre => exact funext hh
+  | post => exact funext fun i => congrArg φ (hh i)
+
+/-- A positive limiting coefficient detects a growing width power even in a one-sided bound. -/
+private theorem bounded_widthScale_iff {u : ℕ → ℝ} {a e : ℝ} (ha : 0 < a)
+    (hu : Tendsto u atTop (𝓝 a)) :
+    (∃ B : ℝ, ∀ᶠ n in atTop, widthScale n e * u n ≤ B) ↔ 0 ≤ e := by
+  constructor
+  · rintro ⟨B, hB⟩
+    by_contra! he
+    have hinf : Tendsto (fun n : ℕ => widthScale n e) atTop atTop :=
+      (tendsto_rpow_atTop (neg_pos.mpr he)).comp tendsto_natCast_atTop_atTop
+    have hhalf : 0 < a / 2 := half_pos ha
+    obtain ⟨n, hn, hb, hlow, hbig⟩ := ((eventually_gt_atTop (0 : ℕ)).and
+      (hB.and ((hu.eventually (eventually_gt_nhds (half_lt_self ha))).and
+        (hinf.eventually (eventually_gt_atTop (B / (a / 2))))))).exists
+    have hscale : 0 < widthScale n e := Real.rpow_pos_of_pos (Nat.cast_pos.mpr hn) _
+    exact ((div_lt_iff₀ hhalf).mp hbig).not_ge
+      ((mul_le_mul_of_nonneg_left hlow.le hscale.le).trans hb)
+  · intro he
+    refine ⟨a + 1, ?_⟩
+    filter_upwards [eventually_ge_atTop (1 : ℕ), hu.eventually_lt_const (lt_add_one a)] with n hn hu'
+    have hs : widthScale n e ≤ 1 :=
+      Real.rpow_le_one_of_one_le_of_nonpos (by exact_mod_cast hn) (neg_nonpos.mpr he)
+    have hpos : 0 ≤ widthScale n e := Real.rpow_nonneg (Nat.cast_nonneg _) _
+    calc
+      widthScale n e * u n ≤ widthScale n e * (a + 1) := mul_le_mul_of_nonneg_left hu'.le hpos
+      _ ≤ 1 * (a + 1) := mul_le_mul_of_nonneg_right hs (by linarith)
+      _ = a + 1 := one_mul _
+
+/-- A positive RMS limit gives deterministic constants for both eventual bounds. -/
+private theorem exactOrder_of_pos_limit {s : Statistic k d} {a : ℝ} (ha : 0 < a)
+    (h : AtLimit s a) : ExactOrder s := by
+  unfold AtLimit at h
+  have habs : ∀ᵐ z ∂widthLaw k d, Tendsto (fun n => |s n (z n)|) atTop (𝓝 a) :=
+    h.mono fun _ hz => by simpa only [abs_of_pos ha] using hz.abs
+  constructor
+  · refine ⟨a + 1, by linarith, habs.mono fun z hz => ?_⟩
+    simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using
+      hz.eventually_le_const (lt_add_one a)
+  · refine ⟨a / 2, half_pos ha, habs.mono fun z hz => ?_⟩
+    simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using
+      (hz.eventually (eventually_gt_nhds (half_lt_self ha))).mono fun _ hn => hn.le
+
+/-- A preactivation of order one can carry no extra power relative to a positive RMS limit. -/
+private theorem width_excess_zero {s t : Statistic k d} {a e : ℝ} (ha : 0 < a)
+    (ht : AtLimit t a) (hs : ExactOrder s)
+    (heq : ∀ n, 0 < n → ∀ z, s n z = widthScale n e * t n z) : e = 0 := by
+  letI : IsProbabilityMeasure (widthLaw k d) := by
+    unfold widthLaw
+    infer_instance
+  obtain ⟨⟨B, _, hB⟩, A, hA, hAev⟩ := hs
+  unfold AtLimit at ht
+  obtain ⟨z, hz, hu, hl⟩ := (ht.and (hB.and hAev)).exists
+  simp only [widthScale, neg_zero, Real.rpow_zero, mul_one] at hu hl
+  have hEq : (fun n => widthScale n e * t n (z n)) =ᶠ[atTop] (fun n => s n (z n)) :=
+    (eventually_gt_atTop 0).mono fun n hn => (heq n hn (z n)).symm
+  have he : 0 ≤ e := (bounded_widthScale_iff ha hz).1 ⟨B, by
+    filter_upwards [hEq, hu] with n hn hB'
+    rw [hn]
+    exact (le_abs_self _).trans hB'⟩
+  refine le_antisymm ?_ he
+  by_contra! hpos
+  have hscale : Tendsto (fun n : ℕ => widthScale n e) atTop (𝓝 0) :=
+    (tendsto_rpow_neg_atTop hpos).comp tendsto_natCast_atTop_atTop
+  have hzero : Tendsto (fun n => s n (z n)) atTop (𝓝 0) := by
+    simpa only [zero_mul] using (hscale.mul hz).congr' hEq
+  have habs : Tendsto (fun n => |s n (z n)|) atTop (𝓝 0) := by simpa only [abs_zero] using hzero.abs
+  exact (not_lt_of_ge (le_of_tendsto_of_tendsto tendsto_const_nhds habs hl)) hA
+
+/-- The kernel index for a postactivation energy is one beyond its preactivation. -/
+private def initEnergyDepth (kind : Feature) (l : Layer k) : ℕ :=
+  match kind with
+  | .pre => l.val
+  | .post => l.val + 1
+
+/-- Insert the fixed-fan-in input matrix at the root of the nested square-matrix sample. -/
+private def inputPrefix (d n : ℕ) : (j : ℕ) →
+    (Fin n → Fin d → ℝ) × Limits.PSpace n j → Limits.Space d n (j + 1)
+  | 0, p => ((), p.1)
+  | j + 1, p => (inputPrefix d n j (p.1, p.2.1), p.2.2)
+
+/-- The root insertion carries the product law to the MLP's recursive weight law. -/
+private theorem inputPrefix_mp (d n : ℕ) (j : ℕ) : MeasurePreserving (inputPrefix d n j)
+    ((Limits.weightLaw n d).prod (Limits.progLaw n j)) (Limits.law d n (j + 1)) := by
+  induction j with
+  | zero =>
+    have he : inputPrefix d n 0 = Prod.swap := by
+      funext ⟨E, u⟩
+      cases u
+      rfl
+    rw [he]
+    exact Measure.measurePreserving_swap
+  | succ j ih =>
+    have ha := (measurePreserving_prodAssoc (Limits.weightLaw n d) (Limits.progLaw n j)
+      (Limits.weightLaw n n)).symm MeasurableEquiv.prodAssoc
+    exact (ih.prod (MeasurePreserving.id (Limits.weightLaw n n))).comp ha
+
+/-- Unpack the hidden matrices in execution order. -/
+private def hiddenPrefix {k n : ℕ} (W : Idx k n → ℝ) : (j : ℕ) → Limits.PSpace n j
+  | 0 => ()
+  | j + 1 => (hiddenPrefix W j, if h : j < k then blk W ⟨j, h⟩ else 0)
+
+/-- A prefix without repeated matrix indices has independent Gaussian matrix weights. -/
+private theorem hiddenPrefix_mp (k n j : ℕ) (hj : j ≤ k) :
+    MeasurePreserving (fun W : Idx k n → ℝ => hiddenPrefix W j) (matsLaw k n) (Limits.progLaw n j) := by
+  cases k with
+  | zero =>
+    obtain rfl : j = 0 := Nat.eq_zero_of_le_zero hj
+    exact ⟨measurable_const, by simp [hiddenPrefix, Limits.progLaw]⟩
+  | succ k =>
+    let m (r : ℕ) : Fin (k + 1) := if h : r < k + 1 then ⟨r, h⟩ else 0
+    have hinj (s t : ℕ) (hst : s < t) (ht : t < j) : m s ≠ m t := by
+      intro he
+      have h := congrArg Fin.val he
+      simp only [m, dif_pos (hst.trans (ht.trans_le hj)), dif_pos (ht.trans_le hj)] at h
+      exact hst.ne h
+    have he (W : Idx (k + 1) n → ℝ) (i : ℕ) (hi : i ≤ j) : hiddenPrefix W i = toPS m n i W := by
+      induction i with
+      | zero => rfl
+      | succ i ih =>
+        have hit : i < k + 1 := lt_of_lt_of_le (Nat.lt_of_succ_le hi) hj
+        simp only [hiddenPrefix, toPS, m, dif_pos hit, ih (Nat.le_of_succ_le hi)]
+    rw [show (fun W : Idx (k + 1) n → ℝ => hiddenPrefix W j) = toPS m n j from
+      funext fun W => he W j le_rfl]
+    exact ⟨measurable_toPS m n j, matsLaw_map_toPS m n j hinj j le_rfl⟩
+
+/-- The nested MLP samples the exact finite network prefix inside the packed draw. -/
+private def initPrefix {k d n : ℕ} (j : ℕ) (z : Draw k d n) : Limits.Space d n (j + 1) :=
+  inputPrefix d n j (initCol z.1, hiddenPrefix z.2 j)
+
+/-- Discarding the readout column and the unused suffix leaves the Gaussian prefix law. -/
+private theorem initPrefix_mp (k d n j : ℕ) (hj : j ≤ k) :
+    MeasurePreserving (initPrefix (k := k) (d := d) (n := n) j) (drawLaw k d n)
+      (Limits.law d n (j + 1)) := by
+  have he : MeasurePreserving (initCol (n := n) (k := d))
+      (Limits.weightLaw n (d + 1)) (Limits.weightLaw n d) :=
+    ⟨measurable_initCol n d, weightLaw_map_initCol n d⟩
+  exact (inputPrefix_mp d n j).comp (he.prod (hiddenPrefix_mp k n j hj))
+
+/-- The executed preactivation agrees with the Gaussian MLP at every balanced layer. -/
+private theorem initPrefix_pre (hi : N.param.InitStable) (ξ : Input d) {n : ℕ} (z : Draw k d n)
+    (l : Layer k) : Limits.pre d n 1 N.act ξ l.val (initPrefix l.val z) =
+      (initWeights N.param z).h N.act ξ l := by
+  induction l using Fin.induction with
+  | zero =>
+    have hc : N.param.initCost 0 = 0 := by
+      simpa [AbcParam.firstIndicator] using hi.1 (0 : Layer k)
+    funext i
+    simp only [Limits.pre, Limits.post, Limits.fanIn, initPrefix, inputPrefix, Fin.val_zero,
+      weights_h_zero, Training.hid, initWeights, hc, widthScale, neg_zero, Real.rpow_zero, one_mul] <;> rfl
+  | succ j ih =>
+    have hc : N.param.initCost j.succ.castSucc = 1 / 2 := by
+      simpa [AbcParam.firstIndicator] using hi.1 j.succ
+    have hw : widthScale n (1 / 2) = 1 / Real.sqrt n := by
+      rw [widthScale, Real.rpow_neg (Nat.cast_nonneg n), Real.sqrt_eq_rpow]
+      exact (one_div _).symm
+    rw [weights_h_succ]
+    change Ops.linear (1 / Real.sqrt n) (if h : j.val < k then blk z.2 ⟨j.val,h⟩ else 0)
+      (fun i => N.act (Limits.pre d n 1 N.act ξ j.val (initPrefix j.val z) i)) =
+      Ops.linear 1 ((initWeights N.param z).hidden j) ((initWeights N.param z).x N.act ξ j.castSucc)
+    rw [dif_pos j.isLt, ih]
+    funext i
+    simp only [Ops.linear_apply, initWeights, hc, hw, Weights.x, mul_one, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun _ _ => by ring
+
+/-- The weak limit identifies the balanced energy with the scalar Gaussian kernel recursion. -/
+private theorem standard_energy_cvp {φ : ℝ → ℝ} (hφ : Smooth φ) (ξ : Input d)
+    (kind : Feature) (l : Layer k) :
+    let M : Network k d := ⟨standard (k + 1) 1, φ⟩
+    CvP (drawLaw k d) (fun _ z => Soundness.rms (vector M kind (initWeights M.param z) l ξ) ^ 2)
+      (Limits.kernel 1 φ (Ops.meanSquare d ξ) (initEnergyDepth kind l)) := by
+  let M : Network k d := ⟨standard (k + 1) 1, φ⟩
+  have hi : M.param.InitStable := ((standard_stable_iff (L := k + 1) 1).2 le_rfl).1
+  obtain ⟨C, p, hact⟩ := hφ.2 φ (by simp)
+  have hmp (n : ℕ) := initPrefix_mp k d n l.val (Nat.le_of_lt_succ l.isLt)
+  cases kind with
+  | pre =>
+    have hpre : CvP (fun n => Limits.law d n (l.val + 1))
+        (fun n z => Ops.meanSquare n (Limits.pre d n 1 φ ξ l.val z))
+        (Limits.kernel 1 φ (Ops.meanSquare d ξ) l.val) := fun ε hε =>
+      Limits.mlp_second_moment d ξ 1 hφ.1.continuous (CLT.pseudoLipschitz_scalar_growth hact) l.val hε
+    have hc := CvP.transport (fun n => (hmp n).measurable) (fun n => (hmp n).map_eq) hpre
+    apply CvP.congr (h := hc)
+    intro n z
+    change Ops.meanSquare n (Limits.pre d n 1 φ ξ l.val (initPrefix l.val z)) = _
+    rw [initPrefix_pre M hi ξ z l, Ops.meanSquare_eq, Soundness.rms_sq] <;> rfl
+  | post =>
+    have hc := CvP.transport (fun n => (hmp n).measurable) (fun n => (hmp n).map_eq)
+      (Limits.post_meanSquare_tendsto d ξ 1 hφ.1.continuous
+        (CLT.pseudoLipschitz_scalar_growth hact) (l.val + 1))
+    have hq := Limits.kernel_eq_postKernel 1 φ (Ops.meanSquare d ξ) (l.val + 1)
+    simp only [one_pow, one_mul] at hq
+    rw [show initEnergyDepth .post l = l.val + 1 from rfl, hq]
+    apply CvP.congr (h := hc)
+    intro n z
+    change Ops.meanSquare n (fun i => φ (Limits.pre d n 1 φ ξ l.val (initPrefix l.val z) i)) = _
+    rw [initPrefix_pre M hi ξ z l, Ops.meanSquare_eq, Soundness.rms_sq] <;> rfl
+
+section
+open private rows_restrict from TensorEngine.Proofs.NoRank.Initial.Encoding
+
+/-- The initial-row moment theorem controls the mean absolute error of each untrained PL energy. -/
+private theorem initTestMean (hφ : Smooth N.act) (hi : N.param.InitStable) (ξ : Input d)
+    (l : Layer k) (g : ℝ → ℝ) (hg : GenX.Plx (fun u : Fin 1 → ℝ => g (u 0))) :
+    let Q : Statistic k d := fun n z => (∑ i, g ((initWeights N.param z).h N.act ξ l i) ^ 2) / n
+    ∃ b, (∀ n, Measurable (Q n)) ∧ (∀ n, Integrable (Q n) (drawLaw k d n)) ∧
+      Tendsto (fun n => ∫ z, |Q n z - b| ∂drawLaw k d n) atTop (𝓝 0) := by
+  let P := initProgram N ξ
+  let c : Fin 0 → ℝ := Fin.elim0
+  let Φ := fixed P.input c
+  let Ψ := fixed P.ψ c
+  have hΦ : IV.JointPLV Φ := by
+    intro j
+    by_cases hj : j < k
+    · obtain ⟨C, p, hact⟩ := hφ.2 N.act (by simp)
+      simpa only [Φ, fixed, P, Program.input, initProgram, dif_pos hj] using
+        (initTest_pl ξ j j N.act (LocPL.of_pl hact)).pl
+    · simpa only [Φ, fixed, P, Program.input, initProgram, dif_neg hj] using
+        (show GenX.Plx (fun _ : Fin (j + (d + 1 + j)) → ℝ => 0) from GenX.plx_const 0).pl
+  have hΨ : IV.JointPLV Ψ := fun j => (show GenX.Plx (fun _ : Fin (j + (d + 1 + j)) → ℝ => 0) from GenX.plx_const 0).pl
+  let D := ProgramsModes.initialRowModel P.matIndex P.tr P.σ Φ Ψ 0 1 l.val
+  let f (u : Fin (l.val + (d + 1 + l.val)) → ℝ) :=
+    g (initPreRow ξ l.val (fun i => u (Fin.natAdd l.val i))) ^ 2
+  obtain ⟨Cg, pg, hg'⟩ := hg.pl
+  have hf : GenX.Plx f := GenX.plx_sq (initTest_pl ξ l.val l.val g hg)
+  obtain ⟨Cf, pf, htest⟩ := hf.pl
+  let Q : Statistic k d := fun n z => (∑ i, g ((initWeights N.param z).h N.act ξ l i) ^ 2) / n
+  let drop (n : ℕ) := Prod.map (id : (Fin n → Fin (d + 1) → ℝ) → _) (IV.restr (M := k) (d := 1) (n := n))
+  have hmp (n : ℕ) : MeasurePreserving (drop n) (D.law n) (drawLaw k d n) := by
+    have hr : Measurable (IV.restr (M := k) (d := 1) (n := n)) :=
+      measurable_pi_iff.2 fun i => measurable_pi_apply (Fin.castAdd 1 i.1, i.2)
+    refine ⟨measurable_id.prodMap hr, (ivLaw_dropMatrix (M := k) (0 : Fin (d + 1) → ℝ) 1 n).trans ?_⟩
+    have h := (widthLaw_gaussianDraws k d).law n
+    rw [show widthLaw k d = Measure.infinitePi (drawLaw k d) from rfl, Measure.infinitePi_map_eval] at h
+    exact h.symm
+  have he (n : ℕ) (z : Programs.NoRank.Initial.Draw (k + 1) (d + 1) n) :
+      D.average f n z = Q n (drop n z) := by
+    change (∑ i, f (D.row n z i)) / n = (∑ i, g ((initWeights N.param (drop n z)).h N.act ξ l i) ^ 2) / n
+    congr 1
+    refine Finset.sum_congr rfl fun i _ => ?_
+    simp only [D, ProgramsModes.initialRowModel, f, Fin.append_right, Φ, Ψ]
+    rw [rows_restrict P c z.1 z.2 l.val]
+    exact congrArg (fun x => g x ^ 2) (initProgram_pre N hi ξ (drop n z) l i)
+  have hm (n : ℕ) : Measurable (Q n) := by
+    have hc := CLT.pseudoLipschitz_scalar_continuous hg'
+    exact (Finset.measurable_sum _ fun i _ => ((hc.comp (continuous_initPre N hφ ξ n l i)).pow 2).measurable).div_const _
+  have hint (n : ℕ) : Integrable (Q n) (drawLaw k d n) := by
+    apply ((hmp n).integrable_comp (hm n).aestronglyMeasurable).1
+    have hv (i : Fin n) : Integrable (fun z => f (D.row n z i)) (D.law n) :=
+      ProgramsModes.initialRows_integrable P.matIndex P.tr P.σ 0 1 l.val hΦ hΨ f Cf pf htest n i
+    have hav : Integrable (D.average f n) (D.law n) := (integrable_finsetSum _ fun i _ => hv i).div_const _
+    rw [show Q n ∘ drop n = D.average f n from funext fun z => (he n z).symm]
+    exact hav
+  refine ⟨D.expectation f, hm, hint, ?_⟩
+  have hpow : ProgramsModes.MeanPower D.law (D.average f) (D.expectation f) 1 :=
+    ProgramsModes.initialAverage_powerMeans P.matIndex P.tr P.σ 0 1 l.val hΦ hΨ f Cf pf htest 1 le_rfl
+  apply hpow.2.congr
+  intro n
+  simp only [pow_one, he]
+  rw [← (hmp n).map_eq]
+  exact (integral_map (hmp n).measurable.aemeasurable
+    ((hm n).sub_const (D.expectation f)).abs.aestronglyMeasurable).symm
+end
+
+/-- Mean convergence of a balanced Gaussian hidden energy on the initialization product. -/
+private theorem standard_energy_L1 {φ : ℝ → ℝ} (hφ : Smooth φ) (ξ : Input d)
+    (kind : Feature) (l : Layer k) :
+    let M : Network k d := ⟨standard (k + 1) 1, φ⟩
+    let Q : Statistic k d := fun _ z => Soundness.rms (vector M kind (initWeights M.param z) l ξ) ^ 2
+    let q := Limits.kernel 1 φ (Ops.meanSquare d ξ) (initEnergyDepth kind l)
+    (∀ᶠ n in atTop, Integrable (Q n) (drawLaw k d n)) ∧
+      Tendsto (fun n => eLpNorm ((fun z : Samples k d => Q n (z n)) - fun _ => q) 1
+        (widthLaw k d)) atTop (𝓝 0) := by
+  let M : Network k d := ⟨standard (k + 1) 1, φ⟩
+  let Q : Statistic k d := fun _ z => Soundness.rms (vector M kind (initWeights M.param z) l ξ) ^ 2
+  let q := Limits.kernel 1 φ (Ops.meanSquare d ξ) (initEnergyDepth kind l)
+  have hi : M.param.InitStable := ((standard_stable_iff (L := k + 1) 1).2 le_rfl).1
+  obtain ⟨b, hm, hI, hb⟩ : ∃ b : ℝ, (∀ n, Measurable (Q n)) ∧ (∀ n, Integrable (Q n) (drawLaw k d n)) ∧
+      Tendsto (fun n => ∫ z, |Q n z - b| ∂drawLaw k d n) atTop (𝓝 0) := by
+    cases kind with
+    | pre =>
+      simpa only [Q, vector, Soundness.rms_sq, id_eq] using
+        initTestMean M hφ hi ξ l id (GenX.plx_coord (0 : Fin 1))
+    | post =>
+      obtain ⟨_, _, hact⟩ := hφ.2 φ (by simp)
+      simpa only [Q, vector, Soundness.rms_sq, Weights.x] using
+        initTestMean M hφ hi ξ l φ (LocPL.of_pl hact)
+  let ν := widthLaw k d
+  letI : IsProbabilityMeasure ν := by
+    unfold ν widthLaw
+    infer_instance
+  let F (n : ℕ) (z : Samples k d) := Q n (z n)
+  have hnorm (n : ℕ) :
+      eLpNorm (F n - fun _ => b) 1 ν = ENNReal.ofReal (∫ z, |Q n z - b| ∂drawLaw k d n) := by
+    have he : MeasurePreserving (fun z : Samples k d => z n) ν (drawLaw k d n) :=
+      measurePreserving_eval_infinitePi (drawLaw k d) n
+    have hmeas := ((hm n).sub_const b).aestronglyMeasurable (μ := drawLaw k d n)
+    change eLpNorm ((fun u => Q n u - b) ∘ (fun z : Samples k d => z n)) 1 ν = _
+    rw [eLpNorm_comp_measurePreserving hmeas he, eLpNorm_one_eq_lintegral_enorm hmeas]
+    simpa only [Real.norm_eq_abs] using
+      (ofReal_integral_norm_eq_lintegral_enorm ((hI n).sub (integrable_const b))).symm
+  have hb' : Tendsto (fun n => eLpNorm (F n - fun _ => b) 1 ν) atTop (𝓝 0) := by
+    simpa only [hnorm, ENNReal.ofReal_zero] using
+      (show Tendsto (fun n => ENNReal.ofReal (∫ z, |Q n z - b| ∂drawLaw k d n)) atTop
+        (𝓝 (ENNReal.ofReal 0)) from ENNReal.tendsto_ofReal hb)
+  have hq' : TendstoInMeasure ν F atTop (fun _ => q) :=
+    CLT.infinitePi_lift_cvp (μ := drawLaw k d) (hXm := hm) (hX := standard_energy_cvp hφ ξ kind l)
+  obtain ⟨_, heq⟩ := (tendstoInMeasure_ae_unique
+    (tendstoInMeasure_of_tendsto_eLpNorm (p := 1) one_ne_zero hb') hq').exists
+  have hbq : b = q := heq
+  exact ⟨Eventually.of_forall hI, hbq ▸ hb'⟩
+
+/-- The positive Gaussian RMS limit also identifies the limiting second moment. -/
+private theorem standard_init_rms {φ : ℝ → ℝ} (hφ : Smooth φ) (hne : ∃ x, φ x ≠ 0)
+    (ξ : Input d) (hx : ξ ≠ 0) (kind : Feature) (l : Layer k) :
+    let M : Network k d := ⟨standard (k + 1) 1, φ⟩
+    let R : Statistic k d := fun _ z => Soundness.rms (vector M kind (initWeights M.param z) l ξ)
+    ∃ a : ℝ, 0 < a ∧ AtLimit R a ∧
+      (∀ᶠ n in atTop, Integrable (fun z => R n z ^ 2) (drawLaw k d n)) ∧
+      Tendsto (fun n => ∫ z, R n z ^ 2 ∂drawLaw k d n) atTop (𝓝 (a ^ 2)) := by
+  let M : Network k d := ⟨standard (k + 1) 1, φ⟩
+  let R : Statistic k d := fun _ z => Soundness.rms (vector M kind (initWeights M.param z) l ξ)
+  let Q (n : ℕ) (z : Samples k d) := R n (z n) ^ 2
+  let q := Limits.kernel 1 φ (Ops.meanSquare d ξ) (initEnergyDepth kind l)
+  let ν := widthLaw k d
+  letI : IsProbabilityMeasure ν := by
+    unfold ν widthLaw
+    infer_instance
+  have heval (n : ℕ) : MeasurePreserving (fun z : Samples k d => z n) ν (drawLaw k d n) :=
+    measurePreserving_eval_infinitePi (drawLaw k d) n
+  obtain ⟨C, p, hact⟩ := hφ.2 φ (by simp)
+  have hi : M.param.InitStable := ((standard_stable_iff (L := k + 1) 1).2 le_rfl).1
+  have hpos : 0 < Ops.meanSquare d ξ := by
+    obtain ⟨i, hi'⟩ : ∃ i : Fin d, ξ i ≠ 0 := by
+      by_contra! hall
+      exact hx (funext hall)
+    rw [Ops.meanSquare_eq]
+    exact div_pos (Finset.sum_pos' (fun j _ => sq_nonneg (ξ j))
+      ⟨i, Finset.mem_univ i, sq_pos_of_ne_zero hi'⟩) (Nat.cast_pos.mpr (Nat.zero_lt_of_lt i.isLt))
+  have hq : 0 < q := Limits.kernel_pos hφ.1.continuous (CLT.pseudoLipschitz_scalar_growth hact)
+    hne one_ne_zero hpos _
+  have hpath : ∃ b, ∀ᵐ z ∂ν, Tendsto (fun n => Q n z) atTop (𝓝 b) := by
+    cases kind with
+    | pre =>
+      simpa only [Q, R, ν, vector, Soundness.rms_sq, AtLimit, id_eq] using
+        initTestEnergy M hφ hi ξ l id (GenX.plx_coord (0 : Fin 1))
+    | post =>
+      simpa only [Q, R, ν, vector, Weights.x, Soundness.rms_sq, AtLimit] using
+        initTestEnergy M hφ hi ξ l φ (LocPL.of_pl hact)
+  obtain ⟨b, hb⟩ := hpath
+  obtain ⟨hint, hL⟩ := standard_energy_L1 (k := k) hφ ξ kind l
+  have hL' : Tendsto (fun n => eLpNorm (Q n - fun _ => q) 1 ν) atTop (𝓝 0) := hL
+  have hprob : TendstoInMeasure ν Q atTop (fun _ => q) :=
+    tendstoInMeasure_of_tendsto_eLpNorm one_ne_zero hL'
+  obtain ⟨ns, hns, hsub⟩ := hprob.exists_seq_tendsto_ae'
+  obtain ⟨z, hz, hz'⟩ := (hb.and hsub).exists
+  have hbq : b = q := tendsto_nhds_unique (hz.comp hns) hz'
+  have hp : ∀ᶠ n in atTop, Integrable (Q n) ν :=
+    hint.mono fun n hn => ((heval n).integrable_comp hn.aestronglyMeasurable).2 hn
+  have hm : Tendsto (fun n => ∫ z, Q n z ∂ν) atTop (𝓝 q) := by
+    simpa using tendsto_integral_of_L1' (fun _ : Samples k d => q) hp hL'
+  refine ⟨Real.sqrt q, Real.sqrt_pos.mpr hq, ?_, hint, ?_⟩
+  · filter_upwards [hb] with z hz
+    rw [hbq] at hz
+    apply (Real.continuous_sqrt.continuousAt.tendsto.comp hz).congr
+    intro n
+    exact Real.sqrt_sq (Soundness.rms_nonneg _)
+  · rw [Real.sq_sqrt hq.le]
+    refine hm.congr' (hint.mono fun n hn => ?_)
+    change (∫ z : Samples k d, R n (z n) ^ 2 ∂ν) = ∫ z, R n z ^ 2 ∂drawLaw k d n
+    rw [← (heval n).map_eq] at hn ⊢
+    exact (integral_map (heval n).measurable.aemeasurable hn.aestronglyMeasurable).symm
+
+/-- Integrating out the independent readout leaves exactly its width power times the body energy. -/
+private theorem initReadout_square (hφ : Smooth N.act) (ξ : Input d) {n : ℕ} (hn : 0 < n)
+    (hQ : Integrable (fun z : Draw k d n =>
+      Soundness.rms ((initWeights N.param z).x N.act ξ (Fin.last k)) ^ 2) (drawLaw k d n)) :
+    Integrable (fun z => (initialLogit N ξ n z) ^ 2) (drawLaw k d n) ∧
+    (∫ z, (initialLogit N ξ n z) ^ 2 ∂drawLaw k d n) =
+      widthScale n (2 * N.param.initCost (Fin.last _) - 1) *
+        ∫ z, Soundness.rms ((initWeights N.param z).x N.act ξ (Fin.last k)) ^ 2 ∂drawLaw k d n := by
+  let μ := (Limits.weightLaw n d).prod (matsLaw k n)
+  let γ := stdPi n
+  let s := N.param.initCost (Fin.last (k + 1))
+  let v (z : Draw k d n) := (initWeights N.param z).x N.act ξ (Fin.last k)
+  let Q (z : Draw k d n) := Soundness.rms (v z) ^ 2
+  let a (p : (Fin n → Fin d → ℝ) × (Idx k n → ℝ)) := v (snocCol (p.1, fun _ => 0), p.2)
+  let A (p : (Fin n → Fin d → ℝ) × (Idx k n → ℝ)) := Soundness.rms (a p) ^ 2
+  let F (p : ((Fin n → Fin d → ℝ) × (Idx k n → ℝ)) × (Fin n → ℝ)) :=
+    (∑ i, p.2 i * a p.1 i) * widthScale n s
+  have hjoin := initReadoutJoin_mp k d n
+  have hv (p) (u : Fin n → ℝ) : v (initReadoutJoin (p, u)) = a p :=
+    congrFun (initFeature_snoc N ξ p.1 u p.2) (Fin.last k)
+  have hQm : Measurable Q := by
+    simp only [Q, Soundness.rms_sq]
+    exact (Finset.measurable_sum _ fun i _ =>
+      (continuous_initFeature N hφ ξ n (Fin.last k) i).measurable.pow_const 2).div_const _
+  have hAm : Measurable A :=
+    hQm.comp ((measurable_snocCol n d |>.comp (measurable_fst.prodMk measurable_const)).prodMk measurable_snd)
+  have hlog (z : Draw k d n) : initialLogit N ξ n z =
+      (∑ i, Training.ve z.1 i * v z i) * widthScale n s := by
+    simp only [initialLogit, Weights.f, Ops.linear_apply, mul_one]
+    change (∑ i, (widthScale n s * Training.ve z.1 i) * v z i) = _
+    rw [Finset.sum_mul]
+    exact Finset.sum_congr rfl fun _ _ => by ring
+  have hlogm : Measurable (fun z => (initialLogit N ξ n z) ^ 2) := by
+    simp_rw [hlog]
+    apply Measurable.pow_const
+    refine (Finset.measurable_sum _ fun i _ => Measurable.mul ?_
+      (continuous_initFeature N hφ ξ n (Fin.last k) i).measurable).mul_const _
+    unfold Training.ve
+    fun_prop
+  have hF (p) : initialLogit N ξ n (initReadoutJoin p) = F p := by
+    rw [hlog, hv p.1 p.2]
+    simp only [initReadoutJoin, Training.ve, snocCol, Fin.snoc_last, F]
+  have hQE (p) : Q (initReadoutJoin p) = A p.1 := congrArg (fun x => Soundness.rms x ^ 2) (hv p.1 p.2)
+  have hfst : MeasurePreserving Prod.fst (μ.prod γ) μ := measurePreserving_fst
+  have hAi : Integrable A μ := by
+    apply (hfst.integrable_comp hAm.aestronglyMeasurable).1
+    simpa only [Function.comp_def, hQE] using (hjoin.integrable_comp hQm.aestronglyMeasurable).2 hQ
+  have hslice (p) : Integrable (fun u => F (p, u) ^ 2) γ ∧
+      (∫ u, F (p, u) ^ 2 ∂γ) = widthScale n (2 * s - 1) * A p := by
+    let b := widthScale n s ^ 2 * ∑ i, a p i ^ 2
+    have hmap : MeasurePreserving (fun u => F (p, u)) γ (ProbabilityTheory.gaussianReal 0 b.toNNReal) :=
+      ⟨by
+        dsimp [F]
+        fun_prop, Limits.map_row_gaussian (widthScale n s) (a p)⟩
+    have hm : Measurable (fun x : ℝ => x ^ 2) := measurable_id.pow_const 2
+    refine ⟨(hmap.integrable_comp hm.aestronglyMeasurable).2
+      (ProbabilityTheory.memLp_id_gaussianReal (μ := 0) (v := b.toNNReal) 2).integrable_sq, ?_⟩
+    calc
+      _ = Limits.gaussAvg (fun x => x ^ 2) b.toNNReal := by
+        rw [Limits.gaussAvg, ← hmap.map_eq, integral_map hmap.measurable.aemeasurable hm.aestronglyMeasurable]
+      _ = b := (Limits.gaussAvg_sq _).trans (Real.coe_toNNReal _ (by
+        dsimp [b]
+        positivity))
+      _ = _ := by
+        simp only [A, Soundness.rms_sq, widthScale_mean hn]
+        simp only [b, two_mul, widthScale_add hn, pow_two]
+  have hmean (p) : (∫ u, F (p, u) ^ 2 ∂γ) = widthScale n (2 * s - 1) * A p := (hslice p).2
+  have hFm : Measurable (fun p => F p ^ 2) := by
+    simpa only [Function.comp_def, hF] using hlogm.comp hjoin.measurable
+  have hiF : Integrable (fun p => F p ^ 2) (μ.prod γ) := by
+    apply (integrable_prod_iff hFm.aestronglyMeasurable).2
+    refine ⟨ae_of_all _ fun p => (hslice p).1, ?_⟩
+    simp only [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _), hmean]
+    exact hAi.const_mul _
+  refine ⟨(hjoin.integrable_comp hlogm.aestronglyMeasurable).1 (by
+    simpa only [Function.comp_def, hF] using hiF), ?_⟩
+  change (∫ z, (initialLogit N ξ n z) ^ 2 ∂drawLaw k d n) = _ * ∫ z, Q z ∂drawLaw k d n
+  rw [← hjoin.map_eq, integral_map hjoin.measurable.aemeasurable hlogm.aestronglyMeasurable,
+    integral_map hjoin.measurable.aemeasurable hQm.aestronglyMeasurable]
+  simp only [hF, hQE]
+  rw [integral_prod _ hiF]
+  simp only [hmean, integral_const_mul]
+  congr 1
+  rw [← integral_map hfst.measurable.aemeasurable hAm.aestronglyMeasurable, hfst.map_eq]
+
+/-- Once the body powers match, only the readout power affects its second-moment bound. -/
+private theorem initReadout_bound_iff (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0)
+    (ξ : Input d) (hx : ξ ≠ 0)
+    (hc : ∀ j : Layer k, N.param.initCost j.castSucc = (standard (k + 1) 1).initCost j.castSucc) :
+    (∃ B : ℝ, ∀ᶠ n in atTop,
+      Integrable (fun z => (initialLogit N ξ n z) ^ 2) (drawLaw k d n) ∧
+      (∫ z, (initialLogit N ξ n z) ^ 2 ∂drawLaw k d n) ≤ B) ↔
+      1 / 2 ≤ N.param.initCost (Fin.last _) := by
+  let q := standard (k + 1) 1
+  let R (n : ℕ) (z : Draw k d n) := Soundness.rms ((initWeights q z).x N.act ξ (Fin.last k))
+  obtain ⟨a, ha, _, hint, hmean⟩ := standard_init_rms (k := k) hφ hne ξ hx .post (Fin.last k)
+  let s := N.param.initCost (Fin.last (k + 1))
+  have hid : ∀ᶠ n in atTop,
+      Integrable (fun z => (initialLogit N ξ n z) ^ 2) (drawLaw k d n) ∧
+      (∫ z, (initialLogit N ξ n z) ^ 2 ∂drawLaw k d n) =
+        widthScale n (2 * s - 1) * ∫ z, R n z ^ 2 ∂drawLaw k d n := by
+    filter_upwards [hint, eventually_gt_atTop (0 : ℕ)] with n hi hn
+    have he (z : Draw k d n) :
+        (initWeights N.param z).x N.act ξ (Fin.last k) = (initWeights q z).x N.act ξ (Fin.last k) :=
+      init_vector_eq N.param q N.act ξ hn z (Fin.last k) hc .post
+    have hi' : Integrable (fun z : Draw k d n =>
+        Soundness.rms ((initWeights N.param z).x N.act ξ (Fin.last k)) ^ 2) (drawLaw k d n) := by
+      simp only [he]
+      exact hi
+    simpa only [he, R, s] using initReadout_square N hφ ξ hn hi'
+  have hpow := bounded_widthScale_iff (e := 2 * s - 1) (sq_pos_of_pos ha) hmean
+  constructor
+  · rintro ⟨B, hB⟩
+    have h := hpow.1 ⟨B, by
+      filter_upwards [hB, hid] with n hb h
+      exact h.2.ge.trans hb.2⟩
+    change 1 / 2 ≤ s
+    linarith
+  · intro hs
+    change 1 / 2 ≤ s at hs
+    obtain ⟨B, hB⟩ := hpow.2 (by linarith)
+    exact ⟨B, (hid.and hB).mono fun n h => ⟨h.1.1, h.1.2.le.trans h.2⟩⟩
+
+/-- thm:initstable [MP:251–282], retaining the expectation in eq:initstable. -/
+theorem initial_iff [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0) :
+    InitialStable N ↔ N.param.InitStable := by
+  let q := standard (k + 1) 1
+  have hq : q.InitStable := ((standard_stable_iff (L := k + 1) 1).2 le_rfl).1
+  constructor
+  · intro hs
+    let ξ : Input d := fun _ => 1
+    have hx : ξ ≠ 0 := fun h => one_ne_zero (congrFun h (0 : Fin d))
+    obtain ⟨ho, hread⟩ := hs ξ hx
+    have hc (l : Layer k) : N.param.initCost l.castSucc = q.initCost l.castSucc := by
+      induction l using WellFoundedLT.induction with
+      | _ l ih =>
+        obtain ⟨a, ha, hlim, _, _⟩ := standard_init_rms (k := k) hφ hne ξ hx .pre l
+        have he := width_excess_zero ha hlim (ho .pre l) (e := N.param.initCost l.castSucc - q.initCost l.castSucc)
+          (fun n hn z => by
+            change Soundness.rms ((initWeights N.param z).h N.act ξ l) = _ * Soundness.rms ((initWeights q z).h N.act ξ l)
+            rw [funext (init_pre_factor N.param q N.act ξ hn z l ih), Soundness.rms_smul,
+              abs_of_pos (Real.rpow_pos_of_pos (Nat.cast_pos.mpr hn) _)])
+        exact sub_eq_zero.mp he
+    exact ⟨fun l => (hc l).trans (hq.1 l), (initReadout_bound_iff N hφ hne ξ hx hc).1 hread⟩
+  · intro hi ξ hx
+    have hc (l : Layer k) : N.param.initCost l.castSucc = q.initCost l.castSucc :=
+      (hi.1 l).trans (hq.1 l).symm
+    refine ⟨?_, (initReadout_bound_iff N hφ hne ξ hx hc).2 hi.2⟩
+    intro kind l
+    obtain ⟨a, ha, hlim, _, _⟩ := standard_init_rms (k := k) hφ hne ξ hx kind l
+    apply exactOrder_of_pos_limit ha
+    filter_upwards [hlim] with z hz
+    apply hz.congr'
+    filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+    exact congrArg Soundness.rms (init_vector_eq N.param q N.act ξ hn (z n) l hc kind).symm
+
+#print axioms initial_iff
+#print axioms represented_limit
 
 /-- Squared normalized lifetime (pre)feature displacement, eq:Zzt [MP:415–509, 612–618]. -/
 theorem encode_hidden_change (hφ : Smooth N.act) (hp : N.param.Pseudostable) (u : Routine d)
