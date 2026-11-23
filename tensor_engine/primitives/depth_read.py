@@ -51,7 +51,6 @@ from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
                    product_sum, weight_gradient, same_axes)
-from .depth_push import UNCORRELATED
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(
@@ -103,7 +102,8 @@ ORTHOGONAL_KEYS = Stated(
     "(`Derivation.crossovers`, constants read at 1): along depth at a fixed width the exponent is the mean term's, "
     "the CLT one holding below the crossover. Behind a scale-invariant consumer the start's key doubles the CLT "
     "part (-(g . B) u_0, `STATE_DIRECTION`): n ~ 2 N. An eps sized at this reading (`solve.eps_readings`) is "
-    "sized at a bound where the mean term is one")
+    "sized at a bound where the mean term is one. Depth-tied writes are one vector with one key: there the reading "
+    "bounds the gradient from above (no sum over the sources' keys)")
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
@@ -161,9 +161,10 @@ def source_read(features: Expr, entries: Expr | None = None) -> Expr:
 # The keys' matrix U (features x sources) acting on its own transpose's product, sum_s (g . u_s) u_s = U U^T g, over
 # its CLT sum over the sources: 1, or (sources / features)^1/2 where the keys' mean term leads (`ORTHOGONAL_KEYS`)
 KEYS = Sub(PropagationGain(SOURCES, FEATURES, ONE_), Term(SumGains(SOURCES, "independent"), 0, 1))
-# coherent in training (or at a coherent init); independent at init, over uncorrelated sources (their sum)
+# coherent in training (or at a coherent init); independent at init over the sources' keys (the sources' own sum:
+# the solver's reading of the stack, `STATE_DIRECTION`)
 GRADIENT = If(Or(INIT_COHERENT, TRAINING), source_read(Term(SumGains(FEATURES, "aligned"), 0, 1)),
-              Under((UNCORRELATED, ORTHOGONAL_KEYS), source_read(
+              Under((ORTHOGONAL_KEYS,), source_read(
                   Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), Term(SumGains(FEATURES, "independent"), 0, 1), FEATURES),
                   KEYS), SOURCES))
 

@@ -138,7 +138,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the forward gain, up to 3x low at block 0; `read_out` at width 32, 64 -> 128 blocks, sits 0.17 above); executed and open (findings 2026-11-23): a query of a
     read the loss sees is measured at the earliest block (flat) but derived at the representative's n; under Muon
     block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
-    measure L^-1/2 for L^-1 across the graph.
+    measure L^-1/2 for L^-1 across the graph; depth-tied writes share one key, so the keys' gain bounds their
+    queries' gradients (exact needs the tying at the read: the rule sees the op and the assumptions, not the
+    stream's updates); a parameter row's rule crossovers are now recorded for every primitive, and a token table's
+    (`linear_lookup_rows`: share against the one-use floor) has no base count, so its executed gradient row is
+    undetermined (needs the share's base value and the uses per example at the base).
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
