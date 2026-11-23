@@ -296,7 +296,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - in-stream maps (`stream_map`, findings 2026-11-23): a post-norm graph in the derivation grid and the execution
     golden; a map's own noise (refused) and copy deviations (not summed over depth); a block mapping its stream
-    before its first add (`x = LN(x); x = x + f(x)`) is refused (`stream_inputs`); its two AbsInt obligations are open
+    before its first add (`x = LN(x); x = x + f(x)`) is refused (`stream_inputs`); a declared stack (`stacks=`) or a
+    `check=False` trace is not checked to be its block repeated: refuse a stack output that is not its stream; the
+    map's idempotence at init is stated, not read off the traced init; its two AbsInt obligations are open
     (`tools/absint_queue.py`);
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
   - MoE as libraries write it (grouped_mm, per-expert biases, capacity, stacked expert weights);

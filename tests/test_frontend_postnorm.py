@@ -7,9 +7,7 @@ from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.roles import blocks
-from tensor_engine.validate import module_conformance, off
-
-from tensor_engine.validate import powered_seeds
+from tensor_engine.validate import module_conformance, off, powered_seeds
 from tests.test_module_conformance import MODULE_SIZES
 
 DEPTH_SEEDS = powered_seeds(14)     # the power rule's need at these sizes (`Check.seeds_needed`, measured at 8 seeds)

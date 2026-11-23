@@ -124,6 +124,12 @@ def test_the_maps_own_changes_summed_over_depth_are_the_streams_change():
         share = of(op).depth_share(op, d)
         assert share.init is None
         assert share.change == share.each_change + op.attrs["depth"]        # one block's, summed aligned
-        assert share.change == d.delta[op.output.name]
+        assert share.change.le(d.delta[op.output.name])                     # within the stream's change
     assert not [f for f in lint(graph, ADAM) if f.kind in ("fading", "unchecked")]
+
+
+def test_a_map_without_parameters_has_no_share_to_lint():
+    g, h, mapped = _stack(lambda g, h, d: g.act(h, "relu", name="mapped"))
+    g.loss(g.linear(g.stream_map(h, mapped, "map"), g.dim("out"), "W_out"))
+    assert not [f for f in lint(g, ADAM) if "'map'" in str(f) and f.kind in ("fading", "unchecked")]
 

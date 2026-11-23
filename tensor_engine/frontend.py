@@ -1170,7 +1170,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     operations use the same fixed RNG seed on both executions (the module's train/eval state is preserved).  Pass
     ``check=False`` only when deliberately tracing an op or input which :class:`GraphModel` cannot execute.
     A stack found from a depth axis is checked at its deeper build too; one declared with ``stacks`` has no deeper
-    build to check.
+    build, so neither it nor a ``check=False`` trace is checked to be its block repeated.
     Returns:
         A :class:`Traced` bridge containing the structural graph, base sizes, and
         methods that apply rendered rules. The trace assumes the builds differ
@@ -3453,9 +3453,9 @@ class _Builder:
             self.current_node = n1.name
             self.groups[n1.name] = group
             first_op = len(self.g.ops)
+            self.continue_streams(n1)       # first: a stack may start at another's mapped stream
             if self.current_stack is not None:
                 self.start_stream(self.current_stack, n1)
-            self.continue_streams(n1)
             value = self.visit(n1)
             self.values[n1.name] = value
             for op in self.g.ops[first_op:]:

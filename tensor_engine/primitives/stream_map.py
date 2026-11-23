@@ -9,7 +9,7 @@ Read as the residual ``x + (T(x) - x)``, whose branch the exponents cannot form 
   stream's change);
 * the changes its own parameters' updates build are one write per block, summed over depth as a residual's
   (`rules.depth_coherence`). That sum being O(1) keeps each block's grown map within L^-1 of the identity.
-Only those changes are summed: a map draws no noise (`roles.maps_stream`); its parameters' copy deviations pass unsummed.
+Its parameters' copy deviations pass unsummed.
 """
 from __future__ import annotations
 
@@ -29,9 +29,9 @@ OWN = StrIn(Str("channel"), ("shared", "local"))        # built by the map's own
 
 NEAR_IDENTITY = Stated(
     "stream map near identity",
-    "at init a stream's map leaves a stream it has already mapped unchanged up to 1 + O(1/L) (a norm at unit gain and "
-    "zero bias, an idempotent activation), so its L applications do not compound; the exponents see only that it keeps "
-    "the stream's scale: a fixed factor c != 1 per block would act as c^L")
+    "at init a stream's map T is idempotent up to 1 + O(1/L): T(T(x) + f) = T(x) + f to that order for a branch f of "
+    "the block's size (a norm at unit gain and zero bias, relu), so its L applications do not compound. Not checked: "
+    "the exponents see only that it keeps the stream's scale, and a fixed factor c != 1 per block would act as c^L")
 
 
 class StreamMap(Primitive):
@@ -76,10 +76,11 @@ class StreamMap(Primitive):
     def depth_share(self, op, derivation):
         """The changes the L maps' own parameters build, summed as the rule sums them; none at init."""
         stream, value = op.inputs
-        dxs = [None, derivation.own[value.name]]
+        own = derivation.own[value.name]
+        dxs = [None, own]
         _, changes = self.depth_rules(op, derivation, dxs)
         _, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
-        return DepthShare(stream, (value,), derivation.forward[value.name],
+        return DepthShare(stream, () if own is None else (value,), derivation.forward[value.name],
                           mono_max(one_changes) if one_changes else None, None,
                           mono_max(changes) if changes else None,
                           "not derived: the map's write x -> T(x) - x is a difference of equal scales", SUMMED_BOUND)
