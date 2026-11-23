@@ -26,13 +26,12 @@ and everything after the first fell outside the repeated block: the graph was L 
   at L. The zero-initialised bias is not scale-invariant and keeps the update's radius (wd L).
 - A map's op may be lazy by its stream's depth, no more and on no other axis (`solve._own_budget`); without that
   the solver shrank the stream to L^-1 to keep the gains' change at their init scale.
-- `trace` refuses a stack whose block hands on something other than its stream, and checks a found stack against
-  the deeper build (`structural depth` says which stacks had one).
+- `trace` refuses a block handing on anything but its stream, and checks a found stack against the deeper build.
 - Measured (`tests/test_stream_map.py`, `tests/test_frontend_postnorm.py`): `GraphModel` over 2-16 blocks and the
   module over 2-8 conform. Stepping only the in-stream gains (biases), nothing upstream, the change downstream is
   flat in depth at lr L^-1 and leaves it by L^+-1 at an lr a depth factor off.
-- Open: the blind solver held the gain's wd at 1 (its one-step criterion; the engine's is the equilibrium's); a
-  map's copy deviations and noise are refused, not summed; attainment of the maps' writes is not derived.
+- Open: the blind solver held the gain's wd at 1 (its one-step criterion; the engine's is the equilibrium's);
+  attainment of the maps' writes is not derived.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

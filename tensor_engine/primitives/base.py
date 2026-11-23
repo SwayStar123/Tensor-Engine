@@ -617,9 +617,9 @@ class Primitive:
         return ()
 
     def retraction(self, op: Op) -> bool:
-        """Whether the op maps its one input idempotently and 1-Lipschitz at init (T(T(x)) = T(x): the identity, a
-        rectifier, a bias at zero): applied in every block of a stream it neither compounds nor expands
-        (`roles.maps_stream`)."""
+        """Whether the op maps its one input idempotently and 1-Lipschitz at init (T(T(x)) = T(x)), so that applied in
+        every block of a stream it neither compounds nor expands (`roles.maps_stream`); each primitive that does says
+        so."""
         return False
 
     def channel_law(self, op: Op, inner):
@@ -1282,6 +1282,14 @@ def coupled_examples(op: Op) -> tuple[Stated, ...]:
     from ..graph import Reduction           # graph imports the primitives
     coupled = any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values())
     return (BATCH_COUPLED_STATISTICS,) if coupled else ()
+
+
+def couples_slots(op: Op) -> bool:
+    """Whether an attribute of ``op`` reduces over batch or position entries (BatchNorm's, GroupNorm's statistic), so
+    slots read each other."""
+    from ..graph import Count, Reduction    # graph imports the primitives
+    return any(isinstance(v, Reduction) and any(isinstance(extent, Count) for extent in v.extents)
+               for v in op.attrs.values())
 
 
 def gets_gradient(op: Op, param_zero: bool | None) -> bool:

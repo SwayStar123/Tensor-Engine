@@ -24,6 +24,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains,
+                   couples_slots,
                    PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError,
                    backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
                    rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
@@ -73,9 +74,6 @@ def _per_statistic(op, t, reduce):
                      lambda grouped, axes: reduce(grouped, axes).expand(grouped.shape))
 
 
-def couples_slots(op) -> bool:
-    """Whether the statistic sums over batch or position entries (BatchNorm, GroupNorm), so slots read each other."""
-    return any(isinstance(extent, Count) for extent in op.attrs["over"].extents)
 
 
 def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:

@@ -10,7 +10,7 @@ import torch
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.calculus import DecayRadius
-from tensor_engine.graph import DENSE, Graph
+from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.linting import lint
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.stream_map import RANGE, TRANSPORT, conformance_graph
@@ -52,9 +52,10 @@ def test_executed_depth_slopes_hold_under_decay(decayed_depth_checks):
 
 @pytest.mark.parametrize("name, quantity", [("W_b1", "weight_decay"), ("W_b2", "lr")])
 def test_a_branchs_step_or_decay_a_depth_factor_too_large_fires(name, quantity):
+    """At the branch's own output, whose checks hold in the unedited run (`decayed_depth_checks`)."""
     checks = conformance(TRAINED(), ADAM, "depth", **DEPTH, base_weight_decay=100.0,
                          edit_rules=_shifted({(name, quantity): Fraction(1)}, "depth"))
-    assert [f for f in fired(checks, SMALL_SIZES) if f.startswith("delta ")]
+    assert [f for f in fired(checks, SMALL_SIZES) if f.startswith(f"delta   {name} ")]
 
 
 def test_a_branch_written_without_its_depth_factor_fires():
@@ -103,6 +104,7 @@ REFUSED = {
     "a bias not at zero": lambda g, h, d: g.bias(h, "shift", zero_init=False),
     "a factor falling with depth": lambda g, h, d: g.scale(h, Mono.of(depth=Fraction(-1, 2)), "shrunk"),
     "a cut gradient": lambda g, h, d: g.stop_gradient(g.norm(h, "ln"), "cut"),
+    "a zero gain": lambda g, h, d: g.norm(h, "ln", gain=False, constant_gain=0.0),
 }
 
 
@@ -119,7 +121,18 @@ ADMITTED = {
     "a norm at a fixed gain of 2": (lambda g, h, d: g.norm(h, "ln", gain=False, constant_gain=2.0), DERIVED),
     "a rectifier after a norm": (lambda g, h, d: g.act(g.norm(h, "ln"), "relu", name="rectified"), DERIVED),
     "a rectifier alone": (lambda g, h, d: g.act(h, "relu", name="rectified"), STATED),
+    "the identity after a norm": (lambda g, h, d: g.act(g.norm(h, "ln"), "identity", name="same"), DERIVED),
 }
+
+
+def test_a_statistic_pooled_over_the_batch_pins_no_stream_vectors_scale():
+    g, h, pooled = _stack(lambda g, h, d: g.norm(h, "bn", gain=False, over=Reduction((Count(Mono()), d), (0, 2))))
+    assert maps_stream(g, pooled, h) == STATED
+
+
+def test_the_stream_itself_is_the_empty_map():
+    g, h, same = _stack(lambda g, h, d: h)
+    assert maps_stream(g, same, h) == STATED
 
 
 @pytest.mark.parametrize("what", sorted(ADMITTED))

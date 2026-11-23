@@ -829,7 +829,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 for name, xs in rec.items():
                     acc.setdefault(("forward", name), []).append(_rms(xs))
                     tracked = xs[1:] if name in unfed and xs[0].grad is None else xs
-                    if tracked and all(x.grad is not None for x in tracked):
+                    lost = any(x.grad is None for x in tracked)
+                    if lost and any(x.grad is not None for x in xs):
+                        raise UnsupportedMeasurementError(f"grad {name}: formed at some layers and not at others")
+                    if tracked and not lost:
                         rms = (_first_nonzero([_rms([x.grad], [x]) for x in tracked]) if name in earliest
                                else _rms([x.grad for x in tracked], tracked))
                         acc.setdefault(("grad", name), []).append(count * rms)
