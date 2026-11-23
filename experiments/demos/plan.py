@@ -290,8 +290,10 @@ def width_gate(rows, variant, arm, seeds, levels, expected=None):
     (`BeyondGrid`) decides without the test, "beyond grid, consistent" where the prediction drifts that way, else FAIL
     (no verdict for an untested prediction; undetermined at the proxy: no optimum to transfer); every seed-1 run of a
     grid diverged: undetermined; a seed-1 block under 3 points: FAIL (no interpolant, whatever the seeds; no verdict
-    for an untested prediction). ``tested``: whether the verdict came from the test (more seeds can move it)."""
+    for an untested prediction). An untested prediction's bounds are at the whole level (`verdicts.DRIFT_LEVELS`): no
+    stopping rule spends it. ``tested``: whether the verdict came from the test (more seeds can move it)."""
     expected = expected or expected_drift(variant, arm)
+    levels = levels if expected in TESTS else verdicts.DRIFT_LEVELS
     try:
         curves = [gate_curve(rows, variant, arm, width, seeds) for width in WIDTHS]
     except Diverged as undetermined:
@@ -310,9 +312,9 @@ def width_gate(rows, variant, arm, seeds, levels, expected=None):
 
 
 def stops(rows, variant, arm, n, expected=None):
-    """Whether a gated cell stops at look ``n``: its gate (`width_gate`, against ``expected``) passes at the look's share
-    (`look_levels`), or its verdict is not the test's (more seeds cannot move it); `verdicts.Pending` while a run of the
-    look is absent."""
+    """Whether a gated cell stops at look ``n``: its gate (`width_gate`, against ``expected``) passes at the look's
+    share (`look_levels`), or its verdict is not the test's (more seeds cannot move it); `verdicts.Pending` while a run
+    of the look is absent."""
     verdict, _, _, tested = width_gate(rows, variant, arm, COMPARED[:n], look_levels(n), expected)
     return verdict == "PASS" or not tested
 
@@ -541,22 +543,23 @@ def write_jobs(root, phase):
 
 def planned(seeds=COMPARED_SEEDS):
     """(phase, config, runs) of every phase before divergences (CONTINGENCY covers them) at ``seeds`` compared seeds on
-    the gated arms (MUP_SEEDS on μP), each run once (μP at the proxy is SP's, `run_arm`), Px / Wx at their cap (every
-    seed-1 curve extended EXTENSION_ROUNDS times: an upper bound), X off the hybrid's compared block (an upper bound):
-    its lr only labels the config. The Engine's zero-shot point is its width grid's centre, so W2 counts it."""
+    a gated arm's tested cell (an untested one, `TESTS`, stops at the first look: LOOKS[0]; μP MUP_SEEDS), each run
+    once (μP at the proxy is SP's, `run_arm`), Px / Wx at their cap (every seed-1 curve extended EXTENSION_ROUNDS
+    times: an upper bound), X off the hybrid's compared block (an upper bound): its lr only labels the config. The
+    Engine's zero-shot point is its width grid's centre, so W2 counts it."""
     lr = 0.0
     skipped = refused()
-    count = {arm: MUP_SEEDS if arm == "mup" else seeds for arm in ARMS}
     out = [("smoke", smoke(variant), 1) for variant in VARIANTS if variant not in skipped]
     for variant, arm in cells():
+        n = MUP_SEEDS if arm == "mup" else seeds if expected_drift(variant, arm) in TESTS else LOOKS[0]
         if run_arm(arm, PROXY) == arm:
             proxy = config(variant, arm, PROXY, lr, 1)
             out += [("P", proxy, POINTS["proxy"] * len(PROXY_SEEDS)), ("Px", proxy, 2 * EXTENSION_ROUNDS),
-                    ("W2", proxy, POINTS["proxy"] * len(set(COMPARED[:count[arm]]) - set(PROXY_SEEDS)))]
+                    ("W2", proxy, POINTS["proxy"] * len(set(COMPARED[:n]) - set(PROXY_SEEDS)))]
         for width in WIDTHS[1:]:
             wide = config(variant, arm, width, lr, 1)
             out += [("W1", wide, POINTS["width"]), ("Wx", wide, 2 * EXTENSION_ROUNDS),
-                    ("W2", wide, POINTS["width"] * count[arm])]
+                    ("W2", wide, POINTS["width"] * n)]
         if arm == "engine" and variant != SOURCE and SOURCE not in skipped:
             out += [("X", config(variant, arm, width, lr, 1), len(fixed_seeds(arm))) for width in WIDTHS]
     return out
@@ -573,7 +576,7 @@ def cost_table(seeds=COMPARED_SEEDS):
     for cost in arm_d_costs.values():
         for variant, runs in cost["runs"].items() if cost["fires"] else ():
             hours[variant, "D"] += sweep.config_gpu_hours(config(variant, "engine", PROXY, 0.0, 1)) * runs
-    lines = [f"{seeds} compared seeds (Engine, SP), {MUP_SEEDS} (μP):", "",
+    lines = [f"{seeds} compared seeds (a gated arm's tested cell), {LOOKS[0]} (an untested one), {MUP_SEEDS} (μP):", "",
              "| variant | " + " | ".join(phases) + " | total |", "|---" * (len(phases) + 2) + "|"]
     for variant in VARIANTS:
         row = [hours[variant, phase] for phase in phases]

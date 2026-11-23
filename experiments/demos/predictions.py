@@ -19,9 +19,9 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import replace
-from fractions import Fraction
 import hashlib
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -33,6 +33,7 @@ from experiments.release.config import RunConfig
 from tensor_engine import ADAM, finite_width, primitives
 from tensor_engine.effective_positions import declared
 from tensor_engine.graph import Graph
+from tensor_engine.input_set import further_uses
 from tensor_engine.roles import role_writes
 from tensor_engine.rules_data import COEFFICIENTS
 
@@ -47,8 +48,9 @@ ARM_D_INPUTS = HERE / "arm_d_inputs.json"    # arm (d)'s frozen export (`archite
 GIT = ["git", "-C", str(HERE.parents[1])]
 TRACE_SEQ = 32    # the committed predictions' trace sequence (the training one's trace needs more than 15 GB)
 REGISTERED = {"width": plan.WIDTHS}    # the values each traced axis runs at
-HARD_USES = ("the read's uses per step at the run's shape (batch x sequence): P_eff's hard upper bound, so the "
-             "largest meeting the step's action law allows (the hard-uses crossover)")
+HARD_USES = ("set equal to the read's uses per step at the run's shape (batch x sequence), so at most them by "
+             "construction: the hard-uses crossover, P_eff's hard upper bound; not declared bounded, as the engine "
+             "checks that bound against the trace's count, not the run's")
 
 
 def proxy_config(variant, arm="engine", seq=None):
@@ -88,18 +90,27 @@ def drift(engine, arm, axis, crossover, factors=()):
             "factors": {name: str(exponent) for name, exponent in sorted(dict(factors).items()) if exponent}}
 
 
-def run_uses(d, scale):
-    """{stepped use: its uses per step at the run's shape}: the trace's (`Graph.base_uses`) times ``scale``, the run's
-    step positions over the trace's; None where its base is unknown, an op upstream may change the position count
-    (`PositionMap.changes`, so it need not scale with the positions) or the product is not a whole count."""
+def run_uses(d, trace, run):
+    """{stepped use: its uses per step at the run's ``run`` step positions (batch x sequence)}, where its count is
+    structurally the positions times its broadcast dims: a single-input matrix use with no op upstream changing the
+    position count (`PositionMap.changes`) whose trace count (`Graph.base_uses`) is exactly the trace's ``trace``
+    positions times the base sizes of its `input_set.further_uses`; then ``run`` times them. Else None (not derived:
+    e.g. a count growing like the sequence squared would be under-counted)."""
     uses = {}
     for op in d.graph.ops:
         if op.param is None or op.param.name not in d.params:
             continue
+        uses[op.output.name] = None
         base = d.graph.base_uses.get(op.output.name)
-        changed = any(primitives.of(o).position_map(o).changes for o in Graph.upstream_ops(op.inputs))
-        count = None if base is None or changed else base * scale
-        uses[op.output.name] = None if count is None or count.denominator != 1 else int(count)
+        if (base is None or not primitives.of(op).applies_matrix or len(op.inputs) != 1
+                or any(primitives.of(o).position_map(o).changes for o in Graph.upstream_ops(op.inputs))):
+            continue
+        further = further_uses(op)
+        if further is None or any(dim.base_size is None for dim in further):
+            continue
+        broadcast = math.prod(dim.base_size for dim in further)
+        if base == trace * broadcast:
+            uses[op.output.name] = run * broadcast
     return uses
 
 
@@ -109,11 +120,12 @@ def _span(values):
 
 def crossover_reading(d, uses, axis, ratios, tolerance):
     """Whether every stepped sign read of ``d`` is past its hard-uses crossover at the run's shape along ``axis``: its
-    sign-limit action law (`finite_width.report`, P300 (8); u = eps / sqrt(Var G) is not derived, and at P_eff >> 1 a
-    positive u lowers the meeting) at P_eff = its ``uses`` (`run_uses`), the count's hard upper bound and so the
-    largest meeting, keeps the lr holding its step within ``tolerance`` per
-    doubling of its derived exponent at every ``ratios`` (to the base build): the slope onset of the step itself, as
-    the map from it to the loss's lr optimum is not derived. A read the engine leaves undetermined, or whose count is
+    action law (`finite_width.report`, P300 (8)) at P_eff = its ``uses`` (`run_uses`), the count's hard upper bound
+    and so the largest meeting in P_eff, keeps the lr holding its step within ``tolerance`` per doubling of its derived
+    exponent at every ``ratios`` (to the base build): the slope onset of the step itself, as the map from it to the
+    loss's lr optimum is not derived. Read at the sign limit u = 0 only (u = eps / sqrt(Var G) is not derived): at
+    large P_eff a positive u lowers the meeting, at small P_eff it raises it (P_eff = 1: h = 0.571 at u = 0, 1.10 at
+    u = 1), so "past" is established at the sign limit only. A read the engine leaves undetermined, or whose count is
     not derived, is not past. {"past", "why", and over the determined reads "uses", "meeting" (h), "onset" (fan-in from
     which the step's slope is within ``tolerance``), "fan_in" (at ``ratios``), "lr_drift" (largest |drift|)}."""
     passes = {count: finite_width.report(d, ADAM, declared(count, HARD_USES), axis, ratios, tolerance=tolerance,
@@ -136,8 +148,8 @@ def crossover_reading(d, uses, axis, ratios, tolerance):
         counts = (f"at {_shown(found['uses'])} uses per step the hard-uses crossover fan is h = "
                   f"{_shown(found['meeting'])}, its slope onset at τ {_shown(found['onset'])}, against fan-ins "
                   f"{_shown(found['fan_in'])}")
-        why.insert(0, f"{len(late)} of {len(read)} sign reads before their onset: {counts}" if late
-                   else f"every sign read past its onset: {counts}")
+        why.insert(0, f"{len(late)} of {len(read)} determined sign reads before their onset: {counts}" if late
+                   else f"all {len(read)} determined sign reads past their onset: {counts}")
     found["why"] = "; ".join(why) or "no stepped sign read"
     return found
 
@@ -158,7 +170,7 @@ def _variant(run, seq=None):
     axes = list(cfg.trace_axes)
     engine = _entries(derivation.params, axes)
     baselines = {arm: _entries(arms.ordinary_scales(replace(cfg, arm=arm), traced, ADAM), axes) for arm in BASELINES}
-    uses = run_uses(derivation, Fraction(run.batch_seqs * run.seq, arms.trace_sequences(cfg) * cfg.seq))
+    uses = run_uses(derivation, arms.trace_sequences(cfg) * cfg.seq, run.batch_seqs * run.seq)
     ratios = {axis: [traced.ratios({axis: value}, {axis})[axis] for value in REGISTERED[axis]] for axis in axes}
     crossovers = {axis: crossover_reading(derivation, uses, axis, ratios[axis], plan.TAU) for axis in axes}
     dump = {
@@ -268,8 +280,8 @@ def render(data):
                 lines.append(f"| {variant} | {stated} | {ARM_NAMES[arm]} | {axis} | {_direction(found)} | "
                              f"{_interval(found)} | {', '.join(f'`{p}` {d}' for p, d in found['update'].items())} | "
                              f"{', '.join(f'`{t}` {e}' for t, e in found['factors'].items())} |")
-    lines += ["", "Stepped sign reads at the run's own batch and sequence (`crossover_reading`: the sign law at P_eff = "
-              "the hard use count, a step-only onset at τ; the trace's shape is not read):", ""]
+    lines += ["", "Stepped sign reads at the run's own batch and sequence (`crossover_reading`: the sign law at "
+              "P_eff = the hard use count, u = 0, a step-only onset at τ; the trace's shape is not read):", ""]
     lines += [f"- {variant}, {axis} ({dump['shape']['batch']} × {dump['shape']['seq']} per step): "
               f"{'past' if found['past'] else 'not past'}; {found['why']}"
               for variant, dump in data["variants"].items() if "refused" not in dump

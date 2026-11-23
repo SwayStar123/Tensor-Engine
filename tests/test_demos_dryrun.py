@@ -284,17 +284,29 @@ def test_drift_prediction_reads_the_sign_of_every_update_mismatch():
     assert (found["direction"], found["why"]) == ("undetermined", "not past") and "interval" not in found
 
 
-def _mlp(base_uses):
+def _mlp(base_uses, shared=False, mixed=False):
     """features (width, base 32) -> W1 -> hidden (width, base 64) -> head -> vocab (fixed 50), traced at ``base_uses``
-    uses per step, derived under Adam."""
+    uses per step, derived under Adam; ``shared``: a second hidden matrix B reusing A's weight between them;
+    ``mixed``: the hidden stream concatenated with itself along positions before the head (a position-changing op)."""
     g = Graph()
     features, hidden = g.dim("features", width=1, base_size=32), g.dim("hidden", width=1, base_size=64)
     h = g.linear(g.input("x", features, encoding="dense"), hidden, "W1", base_uses=base_uses)
-    g.loss(g.linear(h, g.dim("vocab", base_size=50), "head", base_uses=base_uses))
+    if shared:
+        h = g.linear(g.act(g.linear(h, hidden, "A", base_uses=base_uses), "tanh", "t"), hidden, "B", shared="A",
+                     base_uses=base_uses)
+    if mixed:
+        h = g.concat([h, h], (hidden,), "cat", along="positions")
+    g.loss(g.linear(h, g.dim("vocab", base_size=50), "head", base_uses=2 * base_uses if mixed else base_uses))
     return derive_for(g, ADAM)
 
 
 RATIOS = [width / plan.PROXY for width in plan.WIDTHS]
+
+
+def _reading(d, trace, run):
+    """`crossover_reading` along width at the demo's widths and τ, the trace at ``trace`` positions, the run at
+    ``run``."""
+    return predictions.crossover_reading(d, predictions.run_uses(d, trace, run), "width", RATIOS, plan.TAU)
 
 
 def test_one_use_per_step_is_past_the_hard_uses_crossover_and_many_are_not():
@@ -303,29 +315,58 @@ def test_one_use_per_step_is_past_the_hard_uses_crossover_and_many_are_not():
     and the onset ≈ 8000 lies past every fan-in: "undetermined"."""
     d = _mlp(base_uses=4)
     onset = lambda h: h * (1 - 2 * plan.TAU) / (2 * plan.TAU)
-    one = predictions.crossover_reading(d, predictions.run_uses(d, Fraction(1, 4)), "width", RATIOS, plan.TAU)
+    one = _reading(d, 4, 1)
     assert one["past"] and one["uses"] == [1, 1] and one["fan_in"] == [32, 512]
     assert one["meeting"] == [pytest.approx(math.pi / 2 - 1, rel=1e-3)] * 2
     assert one["onset"] == [pytest.approx(onset(math.pi / 2 - 1), rel=1e-3)] * 2 and one["lr_drift"] <= plan.TAU
-    assert one["why"].startswith("every sign read past its onset")
-    many = predictions.crossover_reading(d, predictions.run_uses(d, Fraction(256)), "width", RATIOS, plan.TAU)
+    assert one["why"].startswith("all 2 determined sign reads past their onset")
+    many = _reading(d, 4, 1024)
     h = math.pi / 2 * 1024 - 1
     assert not many["past"] and many["uses"] == [1024, 1024] and many["meeting"][1] == pytest.approx(h, rel=1e-3)
     assert many["onset"][0] == pytest.approx(onset(h), rel=1e-3) and many["onset"][0] > many["fan_in"][1]
-    assert many["why"].startswith("2 of 2 sign reads before their onset")
+    assert many["why"].startswith("2 of 2 determined sign reads before their onset")
 
 
 def test_the_run_shape_not_the_trace_shape_decides():
     """Control: one trace at 4 uses per step read at two run shapes gives two verdicts, and the trace's own count gives
     neither's; traced at 1024 uses and run at one, the verdict is the one-use run's."""
     few, many = _mlp(base_uses=4), _mlp(base_uses=1024)
-    reading = lambda d, scale: predictions.crossover_reading(d, predictions.run_uses(d, scale), "width", RATIOS,
-                                                             plan.TAU)
-    assert reading(few, Fraction(1, 4))["past"] and not reading(few, Fraction(256))["past"]
-    assert reading(few, Fraction(1))["uses"] == [4, 4]
-    assert reading(many, Fraction(1, 1024)) == reading(few, Fraction(1, 4))
-    assert reading(few, Fraction(256)) == reading(many, Fraction(1))
-    assert predictions.run_uses(few, Fraction(1, 3)) == {"W1": None, "head": None}    # not a whole count
+    assert _reading(few, 4, 1)["past"] and not _reading(few, 4, 1024)["past"]
+    assert _reading(few, 4, 4)["uses"] == [4, 4]
+    assert _reading(many, 1024, 1) == _reading(few, 4, 1)
+    assert _reading(few, 4, 1024) == _reading(many, 1024, 1024)
+
+
+def test_a_count_not_the_trace_positions_times_broadcast_dims_is_not_derived():
+    """A trace count other than the trace's positions times the use's broadcast dims (here 4 uses against 3 or 2 trace
+    positions: e.g. one growing like the sequence squared) is not scaled: no count, so nothing is past."""
+    d = _mlp(base_uses=4)
+    assert predictions.run_uses(d, 4, 1) == {"W1": 1, "head": 1}
+    for trace in (3, 2):
+        assert predictions.run_uses(d, trace, 1) == {"W1": None, "head": None}
+        assert _reading(d, trace, 1) == {"past": False,
+                                         "why": "no stepped read's uses per step at the run's shape are derived"}
+
+
+def test_a_read_after_a_position_changing_op_has_no_count_and_is_not_past():
+    """The head reads the hidden stream concatenated along positions (`PositionMap.changes`): its count is not
+    derived, so the reading is not past though W1, at one use, is past its onset."""
+    d = _mlp(base_uses=4, mixed=True)
+    assert predictions.run_uses(d, 4, 1) == {"W1": 1, "head": None}
+    found = _reading(d, 4, 1)
+    assert not found["past"] and found["uses"] == [1, 1]
+    assert found["why"] == ("all 1 determined sign reads past their onset: at 1 uses per step the hard-uses "
+                            "crossover fan is h = 0.5708, its slope onset at τ 2.854, against fan-ins 32–256; head: "
+                            "its uses per step at the run's shape are not derived")
+
+
+def test_an_undetermined_read_is_not_past_and_says_why():
+    """A weight shared by two uses (its step sums both gradients, whose joint law is not declared: `finite_width`
+    leaves it undetermined) at one use per step: every determined read is past, the reading is not, naming the shared
+    reads' reason."""
+    found = _reading(_mlp(base_uses=4, shared=True), 4, 1)
+    assert not found["past"] and found["why"].startswith("all 2 determined sign reads past their onset")
+    assert "A: crossover undetermined: A has 2 uses" in found["why"] and "B: crossover undetermined" in found["why"]
 
 
 @pytest.mark.parametrize("variant", list(plan.VARIANTS))
@@ -546,17 +587,33 @@ def test_an_untested_prediction_reports_the_slope_and_bounds_without_a_verdict(e
     assert (verdict, slope) == (None, None) and "no interior minimum" in why
 
 
+def test_planned_runs_an_untested_cell_to_the_first_look_only(monkeypatch):
+    """`plan.planned`: a gated arm's cell whose registered prediction has a test runs ``seeds`` compared seeds at each
+    width, an untested one ("undetermined") the first look's, μP its MUP_SEEDS."""
+    registered = {"engine": "undetermined", "sp": "falls", "mup": "undetermined"}
+    monkeypatch.setattr(plan, "expected_drift", lambda variant, arm: registered[arm])
+    runs = {}
+    for phase, c, n in plan.planned(40):
+        if phase == "W2" and c["width"] == plan.WIDTHS[-1]:
+            runs[plan.variant_of(c), c["arm"]] = n
+    seeds = {"engine": plan.LOOKS[0], "sp": 40, "mup": plan.MUP_SEEDS}
+    assert runs == {(variant, arm): plan.POINTS["width"] * n for variant in plan.VARIANTS for arm, n in seeds.items()}
+
+
 def test_an_undetermined_cell_stops_at_the_first_look_and_reports_its_slope(one_variant, monkeypatch):
     """The Engine registered "undetermined": its cell is untested whatever the data (a fixed optimum, one drifting 3τ
     per doubling, one beyond the d2048 grid), stops at the first look and reports the slope and bounds "none"'s test
-    reads at that look; the width verdicts print it as "no test"."""
+    reads on those seeds at the whole level (not at the look's share, which no stopping rule of it spends); the width
+    verdicts print it as "no test"."""
     monkeypatch.setattr(plan, "expected_drift", lambda variant, arm: "undetermined")
     monkeypatch.setattr(plan, "ARMS", ("engine",))
     for optimum in (_fixed(-9.0), _drifting(3 * plan.TAU)):
         rows = _curves("dense", "engine", optimum)
         found = plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]))
-        reference = plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]), "none")
+        reference = plan.width_gate(rows, "dense", "engine", FIRST, verdicts.DRIFT_LEVELS, "none")
+        share = plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]), "none")
         assert reference[0] in ("PASS", "FAIL") and found == (None, *reference[1:3], False)
+        assert share[2][0] < found[2][0] and found[2][1] < share[2][1]    # the share's bounds are wider
         assert plan.look(rows, "dense", "engine") == plan.LOOKS[0] and _new("W2", rows, "engine") == set()
         assert analyze.width_verdicts(rows)["dense", "engine"] == ("undetermined", None, *reference[1:3])
         assert "| dense | engine | 8 | undetermined | no test |" in analyze._width_lines(rows)[0]
