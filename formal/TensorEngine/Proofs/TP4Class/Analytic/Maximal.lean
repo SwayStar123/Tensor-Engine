@@ -1208,11 +1208,10 @@ private theorem probe_enc_row {D t : ℕ} (u : Fin (D+t) → ℝ) :
   by_cases hi : i.val < D
   · simp only [IV.encRow, hi, Matrix.one_apply, ite_mul, eg, i.isLt, dite_true, one_mul, zero_mul,
       Pi.zero_apply, zero_add]
-    rw [Finset.sum_eq_single (β := ℝ) i]
+    rw [Fintype.sum_eq_single (⟨i.val, hi⟩ : Fin D)]
     · simp [Fin.ext_iff]
-    · intro l _ hl
-      simp_all [Fin.ext_iff]
-    · exact fun h => absurd (Finset.mem_univ i) h
+    · intro l hl
+      simp [Ne.symm hl]
   · simp [IV.encRow, hi, eg, i.isLt]
 
 open Programs.NoRank.Initial in
@@ -1312,7 +1311,8 @@ private theorem frozen_reverse_gram_le (N : Network k d) (hφ : Smooth N.act) (h
     obtain ⟨z, hz, hy⟩ := (h.and hY).exists
     have heq : P.limit 0 1 o c = L :=
       tendsto_nhds_unique_of_eventuallyEq hz hy (Eventually.of_forall fun n => hfin n (z n))
-    simpa only [Program.limit, Program.limitRow, IV.zV, o, CFC.sqrt_one, probe_enc_row] using heq
+    simp only [Program.limit, Program.limitRow, IV.zV, o, CFC.sqrt_one, probe_enc_row] at heq
+    exact heq
   let G (u : Fin (m+1) → ℝ) := g (Fin.init u)
   let X (u : Fin (m+1) → ℝ) := x (Fin.init u)
   let Y (u : Fin (m+1) → ℝ) := G u * u (Fin.last m)
@@ -1330,13 +1330,18 @@ private theorem frozen_reverse_gram_le (N : Network k d) (hφ : Smooth N.act) (h
     intro i _
     rw [pow_two]
     change g (Fin.init (row z i)) * g (Fin.init (row z i)) = _
-    simp only [row, probe_row_init, g, frozen_tape_pre N hp ξ z j.castSucc (t := b) (by change j.val ≤ b; omega)])
+    have hpre0 : frozenPre ξ j.val (Fin.append (z.1 i) (P.rows b c z i)) =
+        (initWeights N.param z).h N.act ξ j.castSucc i :=
+      frozen_tape_pre N hp ξ z j.castSucc (t := b) (by change j.val ≤ b; omega) i
+    simp only [row, probe_row_init, g, hpre0])
   have ex := identify (fun u => X u ^ 2) (sqPL hx') _ _ (hV j.succ) (by
     intro n z
     apply congrArg (fun a : ℝ => a / n)
     apply Finset.sum_congr rfl
     intro i _
-    simp only [X, x, row, probe_row_init, pow_two, frozen_tape_back N hp ξ z j.succ b hadj.le])
+    have hx := frozen_tape_back N hp ξ z j.succ b hadj.le i
+    simp only [X, x, row, probe_row_init, pow_two]
+    exact congrArg₂ (· * ·) hx hx)
   have ey := identify (fun u => Y u ^ 2) (sqPL hy') _ _ (hV j.castSucc) (by
     intro n z
     apply congrArg (fun a : ℝ => a / n)
@@ -1344,9 +1349,17 @@ private theorem frozen_reverse_gram_le (N : Network k d) (hφ : Smooth N.act) (h
     intro i _
     have ht : 2*k-j.castSucc.val ≤ b+1 := by dsimp [b]; omega
     have gateEq : g (Fin.init (row z i)) = deriv N.act (frozenPre ξ j.val (row z i)) := by
-      simp only [g, row, probe_row_init, frozen_tape_pre N hp ξ z j.castSucc (t := b) (by change j.val ≤ b; omega),
-        frozen_tape_pre N hp ξ z j.castSucc (t := b+1) (by change j.val ≤ b+1; omega)]
-    have hlast : eg (row z i) (D+b) = row z i (Fin.last m) := by simp [eg, m]
+      have hpre0 : frozenPre ξ j.val (Fin.append (z.1 i) (P.rows b c z i)) =
+          (initWeights N.param z).h N.act ξ j.castSucc i :=
+        frozen_tape_pre N hp ξ z j.castSucc (t := b) (by change j.val ≤ b; omega) i
+      have hpre1 : frozenPre ξ j.val (Fin.append (z.1 i) (P.rows (b+1) c z i)) =
+          (initWeights N.param z).h N.act ξ j.castSucc i :=
+        frozen_tape_pre N hp ξ z j.castSucc (t := b+1) (by change j.val ≤ b+1; omega) i
+      simp only [g, row, probe_row_init, hpre0, hpre1]
+    have hlast : eg (row z i) (D+b) = row z i (Fin.last m) := by
+      simp only [eg]
+      rw [dif_pos (by simp only [D]; omega)]
+      rfl
     have hback := frozen_tape_back N hp ξ z j.castSucc (b+1) ht i
     change (if j.val = k then _ else eg (row z i) (D+b)) * deriv N.act (frozenPre ξ j.val (row z i)) = _ at hback
     rw [if_neg hj.ne, hlast, ← gateEq, mul_comm] at hback
