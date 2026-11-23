@@ -3,6 +3,7 @@ import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Proofs.Programs.Rate.Ideal
 import TensorEngine.Proofs.ProgramsAS.Coupling
+import TensorEngine.Proofs.ProgramsAS.ExecL2
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.MeasureTheory.Integral.Prod
 
@@ -773,6 +774,304 @@ private def ntField {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
 private def ntAvg {n : ℕ} (l : Layer H) (w : Weights H d n) : ℝ :=
   layerSum w l / (n : ℝ) ^ (2 * countExponent l)
 
+/-- One neuron contributes its feature or its sensitivity in optimizer units. -/
+private def ntPassValue {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (W : Weights H d n) (back : Bool) (k : Fin (H+1)) (a : Fin B) (j : Fin n) : ℝ :=
+  if back then (n : ℝ) ^ (1/2 : ℝ) * sensitivity φ ξ W k.val a j
+  else φ (preact φ ξ W k.val a j)
+
+/-- Keep every time and data coordinate of the same neuron together. -/
+private abbrev ntPassRow {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (W : Fin (T+1) → Weights H d n) (back : Bool) (k : Fin (H+1))
+    (j : Fin n) (i : Site T B) := ntPassValue φ ξ (W i.1) back k i.2 j
+
+/-- The supremum controls PL multipliers and the row sum counts each perturbation once. -/
+private structure ntRowBound {n : ℕ} (x y : Fin n → SiteValues T B) (K : ℝ) : Prop where
+  left : ∀ j, ‖x j‖ ≤ K
+  right : ∀ j, ‖y j‖ ≤ K
+  gap : (∑ j, ‖x j - y j‖) ≤ Real.sqrt n * K
+
+/-- In physical coordinates only the input tensor can move by an order-one Frobenius norm. -/
+private lemma nt_near_frobenius {W A : (n : ℕ) → Weights H d n} (h : ntNear W A)
+    (l : Layer H) : ∃ C : ℝ, ∀ᶠ n in atTop,
+      Real.sqrt (layerSum (fun e => (A n e - W n e)^2) l) ≤
+        (n : ℝ) ^ (if l.val = 0 then (0 : ℝ) else -(1/2)) * C := by
+  let p := AbcdParam.ntp (H+1)
+  obtain ⟨U, hU, hstep⟩ := h
+  obtain ⟨C, hC⟩ := hU l
+  refine ⟨C, ?_⟩
+  filter_upwards [hC, eventually_gt_atTop (0 : ℕ)] with n hu hn
+  have hn' : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
+  let s := (n : ℝ) ^ (-(p.a l + p.c l))
+  have hs : 0 ≤ s := Real.rpow_nonneg hn'.le _
+  obtain ⟨I, inst, e, hl, he⟩ := nt_layer_entries (d := d) (n := n) l
+  have hentry (j : I) : A n (e j) - W n (e j) = s * U n (e j) := by
+    rw [hstep, hl, add_sub_cancel_left]
+  have hexp : -(p.a l + p.c l) + countExponent l =
+      (if l.val = 0 then (0 : ℝ) else -(1/2)) := by
+    by_cases hlast : l = Fin.last (H+1)
+    · subst l
+      norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, Fin.val_last]
+    · by_cases h0 : l.val = 0 <;>
+        norm_num [p, AbcdParam.ntp, AbcdParam.uniform, countExponent, h0, hlast]
+  change Real.sqrt (layerSum (fun a => U n a ^ 2) l) / (n : ℝ) ^ countExponent l ≤ C at hu
+  rw [he] at hu
+  rw [he]
+  simp only [hentry, mul_pow, ← Finset.mul_sum, Real.sqrt_mul (sq_nonneg s), Real.sqrt_sq hs]
+  calc
+    _ ≤ s * (C * (n : ℝ) ^ countExponent l) :=
+      mul_le_mul_of_nonneg_left ((div_le_iff₀ (Real.rpow_pos_of_pos hn' _)).mp hu) hs
+    _ = (s * (n : ℝ) ^ countExponent l) * C := by ring
+    _ = _ := by
+      dsimp only [s]
+      rw [← Real.rpow_add hn', hexp]
+
+/-- Single-site Euclidean stability for a fixed-depth forward or reverse pass. -/
+private lemma nt_single_pass_l2 (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (hd : Differentiable ℝ φ) (hd' : Blocks.PLx (fun x : Rows 1 => deriv φ (x 0)))
+    (c : ℝ) (a : Fin B) (back : Bool) (k : Fin (H+1)) {S : Type*}
+    [MeasurableSpace S] {μ : Measure S} (Z : (n : ℕ) → S → Draw H d n)
+    (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) :
+    ∀ᵐ ω ∂μ,
+      let W := fun n e => c * initial (AbcdParam.ntp (H+1)) (Z n ω) e
+      ∀ A : (n : ℕ) → Weights H d n, (∀ l : Layer H, ∃ C : ℝ, ∀ᶠ n in atTop,
+        Real.sqrt (layerSum (fun e => (A n e - W n e)^2) l) ≤
+          (n : ℝ) ^ (if l.val = 0 then (0 : ℝ) else -(1/2)) * C) →
+        ∀ ε : ℝ, 0 < ε → ∀ᶠ n in atTop,
+          let x := ntPassValue φ ξ (A n) back k a
+          let y := ntPassValue φ ξ (W n) back k a
+          (∀ j, |y j| ≤ (n : ℝ)^ε) ∧ ProgramsAS.l2 (x-y) ≤ (n : ℝ)^ε := by
+  -- Intersect the frozen prefix's empirical moment bounds at all integer orders and the
+  -- Gaussian operator norm event [prop:S0_matmul]. The first bounds every frozen maximum by n^o(1).
+  -- Start the forward Euclidean error at the input Frobenius error times ‖ξₐ‖₂. In both passes use
+  -- W₀(x-y) + (A-W₀)x. The first term costs O(1) times the error and the second costs
+  -- O(n⁻¹ᐟ²) times √n max|x|. The reverse pass starts at √n times the output weight error.
+  -- For each PL gate, max|x| ≤ max|y| + l2(x-y) keeps its multiplier subpolynomial (P74 R2).
+  sorry
+
+/-- A finite number of single-site Euclidean errors controls the empirical sum of site sup norms. -/
+private lemma nt_pack_row_bound {n : ℕ} (X Y : Fin n → SiteValues T B) {K L : ℝ}
+    (hK : 0 ≤ K) (hL : ((Fintype.card (Site T B) : ℝ)+2)*K ≤ L)
+    (hs : ∀ i : Site T B, (∀ j, |Y j i| ≤ K) ∧
+      ProgramsAS.l2 (fun j => X j i - Y j i) ≤ K) : ntRowBound X Y L := by
+  have hc : 0 ≤ (Fintype.card (Site T B) : ℝ) := Nat.cast_nonneg _
+  have h₂ : K+K ≤ L := by nlinarith [mul_nonneg hc hK]
+  have hY (j) : ‖Y j‖ ≤ K := (pi_norm_le_iff_of_nonneg hK).2 fun i => (hs i).1 j
+  have hdiff (j) : ‖X j-Y j‖ ≤ K := (pi_norm_le_iff_of_nonneg hK).2 fun i =>
+    (ProgramsAS.abs_le_l2 (fun r => X r i - Y r i) j).trans (hs i).2
+  refine ⟨fun j => by linarith [norm_sub_norm_le (X j) (Y j), hY j, hdiff j],
+    fun j => (hY j).trans (by linarith), ?_⟩
+  let v (i : Site T B) (j : Fin n) := X j i - Y j i
+  have hsum (i) : (∑ j, |v i j|) ≤ Real.sqrt n * K := by
+    have hcs := Real.sum_mul_le_sqrt_mul_sqrt Finset.univ (fun _ : Fin n => (1 : ℝ))
+      (fun j => |v i j|)
+    simp only [one_mul, one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+      nsmul_eq_mul, mul_one, sq_abs] at hcs
+    exact hcs.trans (mul_le_mul_of_nonneg_left (hs i).2 (Real.sqrt_nonneg _))
+  calc
+    _ ≤ ∑ j, ∑ i, |v i j| := by
+      refine Finset.sum_le_sum fun j _ => (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => ?_
+      exact Finset.single_le_sum (f := fun i => |v i j|) (fun r _ => abs_nonneg _) (Finset.mem_univ i)
+    _ = ∑ i, ∑ j, |v i j| := Finset.sum_comm
+    _ ≤ ∑ _i : Site T B, Real.sqrt n * K := Finset.sum_le_sum fun i _ => hsum i
+    _ = Real.sqrt n * ((Fintype.card (Site T B) : ℝ)*K) := by
+      simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+      ring
+    _ ≤ _ := mul_le_mul_of_nonneg_left (by nlinarith only [hK, hL]) (Real.sqrt_nonneg _)
+
+/-- Forward features and scaled reverse sensitivities share a subpolynomial row bound. -/
+private lemma nt_pass_row_bound (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (T : ℕ) {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n)
+    (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n)) :
+    ∀ᵐ ω ∂μ,
+      let W := fun n (t : Fin (T+1)) e =>
+        ρ ^ t.val * initial (AbcdParam.ntp (H+1)) (Z n ω) e
+      ∀ A : (n : ℕ) → Fin (T+1) → Weights H d n,
+        (∀ t, ntNear (fun n => W n t) (fun n => A n t)) → ∀ ε : ℝ, 0 < ε →
+        ∀ᶠ n in atTop, ∀ back k, ntRowBound
+          (ntPassRow φ ξ (A n) back k) (ntPassRow φ ξ (W n) back k) ((n : ℝ)^ε) := by
+  have hall := ae_all_iff.2 fun i : Site T B => ae_all_iff.2 fun b : Bool =>
+    ae_all_iff.2 fun k : Fin (H+1) =>
+      nt_single_pass_l2 φ ξ hs.diff hs.derivative (ρ^i.1.val) i.2 b k Z hZ
+  filter_upwards [hall] with ω hω
+  dsimp only
+  intro A hA ε hε
+  let δ := ε/2
+  have hδ : 0 < δ := half_pos hε
+  have hsamp := Filter.eventually_all.2 fun i : Site T B =>
+    Filter.eventually_all.2 fun b : Bool => Filter.eventually_all.2 fun k : Fin (H+1) =>
+      hω i b k (fun n => A n i.1) (nt_near_frobenius (hA i.1)) δ hδ
+  have ht := ((tendsto_rpow_atTop hδ).comp tendsto_natCast_atTop_atTop).eventually_ge_atTop
+    ((Fintype.card (Site T B) : ℝ)+2)
+  filter_upwards [hsamp, ht, eventually_gt_atTop (0 : ℕ)] with n hh hcard hn
+  intro b k
+  have hn' : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
+  refine nt_pack_row_bound (ntPassRow φ ξ (A n) b k) _ (Real.rpow_nonneg hn'.le δ) ?_
+    (fun i => hh i b k)
+  calc
+    _ ≤ (n : ℝ)^δ * (n : ℝ)^δ := mul_le_mul_of_nonneg_right hcard (Real.rpow_nonneg hn'.le δ)
+    _ = _ := by rw [← Real.rpow_add hn', show δ+δ = ε from add_halves ε]
+
+/-- In each tensor the two factors use the actual row and column of the edge. -/
+private lemma ntField_factors {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (W : Fin (T+1) → Weights H d n) (e : Edge H d n) :
+    ntField φ ξ W e = match e with
+      | .input i j => ntPassRow φ ξ W true 0 i * (fun a : Site T B => ξ a.2 j)
+      | .middle k i j => ntPassRow φ ξ W true k.succ i * ntPassRow φ ξ W false k.castSucc j
+      | .output j => ntPassRow φ ξ W false (Fin.last H) j := by
+  let p := AbcdParam.ntp (H+1)
+  have hidden (l : Layer H) (hl : l ≠ Fin.last (H+1)) : p.d l - p.a l = 1/2 := by
+    by_cases h0 : l.val = 0 <;> norm_num [p, AbcdParam.ntp, AbcdParam.uniform, hl, h0]
+  cases e with
+  | input i j =>
+    have h : (0 : Layer H) ≠ Fin.last (H+1) := by
+      intro he
+      have hval := congrArg Fin.val he
+      change 0 = H+1 at hval
+      omega
+    funext a
+    change (n : ℝ)^(p.d 0-p.a 0) * (_ * _) = ((n : ℝ)^(1/2 : ℝ) * _) * _
+    rw [hidden 0 h]
+    exact (mul_assoc _ _ _).symm
+  | middle k i j =>
+    have h : k.succ.castSucc ≠ Fin.last (H+1) := Fin.castSucc_ne_last _
+    funext a
+    let l := k.succ.castSucc
+    change (n : ℝ)^(p.d l-p.a l) * (_ * _) = ((n : ℝ)^(1/2 : ℝ) * _) * _
+    rw [hidden l h]
+    exact (mul_assoc _ _ _).symm
+  | output j =>
+    funext a
+    simp [ntField, Edge.layer, AbcdParam.ntp, AbcdParam.uniform, jacobian, ntPassRow, ntPassValue]
+
+/-- A perturbation of a row product is the sum of one error in each factor. -/
+private lemma nt_product_gap (x y u v : SiteValues T B) {K : ℝ}
+    (hy : ‖y‖ ≤ K) (hu : ‖u‖ ≤ K) :
+    ‖x*u - y*v‖ ≤ K * (‖x-y‖ + ‖u-v‖) := by
+  have he : x*u - y*v = (x-y)*u + y*(u-v) := by ring
+  calc
+    ‖x*u - y*v‖ ≤ ‖(x-y)*u‖ + ‖y*(u-v)‖ := by
+      rw [he]
+      exact norm_add_le _ _
+    _ ≤ ‖x-y‖ * K + K * ‖u-v‖ := add_le_add
+      ((norm_mul_le _ _).trans (mul_le_mul_of_nonneg_left hu (norm_nonneg _)))
+      ((norm_mul_le _ _).trans (mul_le_mul_of_nonneg_right hy (norm_nonneg _)))
+    _ = _ := by ring
+
+/-- The input sum, square outer product and readout each cost at most one inverse square root. -/
+private lemma nt_field_average_bound {n : ℕ} (hn : 0 < n) (φ : ℝ → ℝ)
+    (ξ : Fin B → Fin d → ℝ) (A W : Fin (T+1) → Weights H d n)
+    (l : Layer H) (q : ℕ) {K : ℝ} (hK : 1 ≤ K) (hξ : ‖ξ‖ ≤ K)
+    (hrow : ∀ b k, ntRowBound (ntPassRow φ ξ A b k) (ntPassRow φ ξ W b k) K) :
+    ntAvg l (fun e => (1 + ‖ntField φ ξ A e‖ + ‖ntField φ ξ W e‖)^q *
+        ‖ntField φ ξ A e - ntField φ ξ W e‖) ≤
+      ((d : ℝ)+2) * 3^q * K^(2*q+2) / Real.sqrt n := by
+  let X := ntPassRow φ ξ A
+  let Y := ntPassRow φ ξ W
+  let gap (b : Bool) (k : Fin (H+1)) (j : Fin n) := ‖X b k j - Y b k j‖
+  let cost : Edge H d n → ℝ
+    | .input i _ => gap true 0 i
+    | .middle k i j => gap true k.succ i + gap false k.castSucc j
+    | .output j => gap false (Fin.last H) j
+  let C := (3*K^2)^q * K
+  have hK₀ : 0 ≤ K := zero_le_one.trans hK
+  have hC : 0 ≤ C := mul_nonneg (pow_nonneg (by positivity) _) hK₀
+  have hK₂ : K ≤ K^2 := by simpa only [sq] using le_mul_of_one_le_right hK₀ hK
+  have hdata (j : Fin d) : ‖fun a : Site T B => ξ a.2 j‖ ≤ K :=
+    (pi_norm_le_iff_of_nonneg hK₀).2 fun a =>
+      (norm_le_pi_norm (ξ a.2) j).trans ((norm_le_pi_norm ξ a.2).trans hξ)
+  have hp {x y u v : SiteValues T B} (hx : ‖x‖ ≤ K) (hy : ‖y‖ ≤ K)
+      (hu : ‖u‖ ≤ K) (hv : ‖v‖ ≤ K) :
+      (1+‖x*u‖+‖y*v‖)^q * ‖x*u-y*v‖ ≤ C * (‖x-y‖+‖u-v‖) := by
+    have hxu := (norm_mul_le x u).trans (mul_le_mul hx hu (norm_nonneg u) hK₀)
+    have hyv := (norm_mul_le y v).trans (mul_le_mul hy hv (norm_nonneg v) hK₀)
+    have hw : 1+‖x*u‖+‖y*v‖ ≤ 3*K^2 := by nlinarith [hK₂]
+    simpa only [C, mul_assoc] using mul_le_mul
+      (pow_le_pow_left₀ (by positivity) hw q) (nt_product_gap x y u v hy hu)
+      (norm_nonneg _) (pow_nonneg (by positivity) _)
+  have hentry (e : Edge H d n) :
+      (1+‖ntField φ ξ A e‖+‖ntField φ ξ W e‖)^q * ‖ntField φ ξ A e-ntField φ ξ W e‖ ≤
+        C * cost e := by
+    simp only [ntField_factors]
+    cases e with
+    | input i j =>
+      simpa only [cost, gap, X, Y, sub_self, norm_zero, add_zero] using
+        hp ((hrow true 0).left i) ((hrow true 0).right i) (hdata j) (hdata j)
+    | middle k i j =>
+      exact hp ((hrow true k.succ).left i) ((hrow true k.succ).right i)
+        ((hrow false k.castSucc).left j) ((hrow false k.castSucc).right j)
+    | output j =>
+      let k := Fin.last H
+      have hw : 1+‖X false k j‖+‖Y false k j‖ ≤ 3*K^2 := by
+        linarith [(hrow false k).left j, (hrow false k).right j]
+      have hc : (3*K^2)^q ≤ C := le_mul_of_one_le_right (by positivity) hK
+      exact mul_le_mul_of_nonneg_right ((pow_le_pow_left₀ (by positivity) hw q).trans hc)
+        (norm_nonneg _)
+  have hsum (b k) : (∑ j, gap b k j) ≤ Real.sqrt n * K := (hrow b k).gap
+  have hnr : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
+  have hsqrt := Real.sq_sqrt hnr.le
+  have hspos := Real.sqrt_pos.2 hnr
+  have hcost : ntAvg l cost ≤ ((d : ℝ)+2) * K / Real.sqrt n := by
+    by_cases h0 : l.val = 0
+    · have hc : countExponent l = 1/2 := if_pos (Or.inl h0)
+      simp only [ntAvg, layerSum, dif_pos h0, hc, cost,
+        Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← Finset.mul_sum]
+      rw [show 2 * (1/2 : ℝ) = 1 by norm_num, Real.rpow_one]
+      apply (div_le_div_iff₀ hnr hspos).2
+      calc
+        _ ≤ ((d : ℝ) * (Real.sqrt n * K)) * Real.sqrt n :=
+          mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (hsum true 0) (by positivity)) hspos.le
+        _ = (d : ℝ) * K * n := by linear_combination (d : ℝ)*K*hsqrt
+        _ ≤ _ := by nlinarith [mul_nonneg hK₀ hnr.le]
+    · by_cases hm : l.val ≤ H
+      · let k : Fin H := ⟨l.val-1, by omega⟩
+        have hl : l ≠ Fin.last (H+1) := by
+          intro he
+          rw [he] at hm
+          change H+1 ≤ H at hm
+          omega
+        have hc : countExponent l = 1 := if_neg (not_or_intro h0 hl)
+        simp only [ntAvg, layerSum, dif_neg h0, dif_pos hm, hc, mul_one, Real.rpow_two,
+          cost, Finset.sum_add_distrib,
+          Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, ← Finset.mul_sum]
+        apply (div_le_div_iff₀ (sq_pos_of_pos hnr) hspos).2
+        change ((n : ℝ) * (∑ i, gap true k.succ i) + n * (∑ j, gap false k.castSucc j)) *
+          Real.sqrt n ≤ _
+        calc
+          _ ≤ ((n : ℝ)*(Real.sqrt n*K) + n*(Real.sqrt n*K))*Real.sqrt n :=
+            mul_le_mul_of_nonneg_right (add_le_add
+              (mul_le_mul_of_nonneg_left (hsum true k.succ) hnr.le)
+              (mul_le_mul_of_nonneg_left (hsum false k.castSucc) hnr.le)) hspos.le
+          _ = 2*K*(n : ℝ)^2 := by linear_combination 2*(n : ℝ)*K*hsqrt
+          _ ≤ _ := by nlinarith [mul_nonneg (mul_nonneg (Nat.cast_nonneg d) hK₀) (sq_nonneg (n : ℝ))]
+      · have hl : l = Fin.last (H+1) := by
+          apply Fin.ext
+          have := l.isLt
+          change l.val = H+1
+          omega
+        have hc : countExponent l = 1/2 := if_pos (Or.inr hl)
+        simp only [ntAvg, layerSum, dif_neg h0, dif_neg hm, hc, cost]
+        rw [show 2 * (1/2 : ℝ) = 1 by norm_num, Real.rpow_one]
+        apply (div_le_div_iff₀ hnr hspos).2
+        calc
+          _ ≤ (Real.sqrt n * K) * Real.sqrt n :=
+            mul_le_mul_of_nonneg_right (hsum false (Fin.last H)) hspos.le
+          _ = K * n := by linear_combination K*hsqrt
+          _ ≤ _ := by nlinarith [mul_nonneg (mul_nonneg (Nat.cast_nonneg d) hK₀) hnr.le,
+            mul_nonneg hK₀ hnr.le]
+  obtain ⟨I, inst, e, _, he⟩ := nt_layer_entries (d := d) (n := n) l
+  calc
+    _ ≤ ntAvg l (fun a => C * cost a) := by
+      simp only [ntAvg, he]
+      exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => hentry (e j))
+        (Real.rpow_nonneg hnr.le _)
+    _ = C * ntAvg l cost := by simp only [ntAvg, he, ← Finset.mul_sum, mul_div_assoc]
+    _ ≤ C * (((d : ℝ)+2)*K/Real.sqrt n) := mul_le_mul_of_nonneg_left hcost hC
+    _ = _ := by
+      simp only [C, pow_add K (2*q) 2, pow_mul K 2 q, mul_pow]
+      ring
+
 /-- Polynomially weighted Jacobian errors vanish in the NTP neighborhood, on the given draws. -/
 private lemma nt_jacobian_moment_gap (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
     (R : Routine H B) (hs : Smooth φ R) (T : ℕ) {S : Type*} [MeasurableSpace S] {μ : Measure S}
@@ -785,15 +1084,39 @@ private lemma nt_jacobian_moment_gap (φ : ℝ → ℝ) (ξ : Fin B → Fin d �
         let x := ntField φ ξ (A n) e
         let y := baseTangent (T := T) φ ξ ρ (Z n ω) e
         (1 + ‖x‖ + ‖y‖) ^ (q : ℕ) * ‖x-y‖) atTop (𝓝 0) := by
-  -- Intersect frozen row moment events at all integer orders and the Gaussian matrix norm event.
-  -- The three physical perturbations have Frobenius sizes O(1), O(n⁻¹ᐟ²), O(n⁻¹ᐟ²).
-  -- Forward induction, then reverse induction in √n upstream units, gives unnormalized ℓ²
-  -- differences n^o(1): the frozen matrix has bounded operator norm, the matrix displacement
-  -- acts on a vector of size n^(1/2+o(1)), and PL multipliers cost n^o(1) (P74 R2).
-  -- Factor the square-layer Jacobian into row and column factors. Cauchy–Schwarz then gives
-  -- normalized ℓ² error n^(-1/2+o(1)) at every site. Multiplying by any fixed power of
-  -- the two field maxima still gives a vanishing normalized ℓ¹ error.
-  sorry
+  filter_upwards [nt_pass_row_bound φ ξ ρ R hs T Z hZ] with ω hω
+  intro A hA l q
+  let W (n : ℕ) (t : Fin (T+1)) (e : Edge H d n) :=
+    ρ ^ t.val * initial (AbcdParam.ntp (H+1)) (Z n ω) e
+  let m := 2*q+2
+  have hm : 0 < (m : ℝ) := by
+    dsimp [m]
+    positivity
+  let ε := (1/4 : ℝ) / m
+  have hε : 0 < ε := div_pos (by norm_num) hm
+  have htop := (tendsto_rpow_atTop hε).comp tendsto_natCast_atTop_atTop
+  let C := ((d : ℝ)+2) * 3^q
+  have hz : Tendsto (fun n : ℕ => C * (n : ℝ)^(-(1/4 : ℝ))) atTop (𝓝 0) := by
+    simpa only [mul_zero, Function.comp_apply] using
+      (((tendsto_rpow_neg_atTop (show 0 < (1/4 : ℝ) by norm_num)).comp
+        tendsto_natCast_atTop_atTop).const_mul C)
+  apply squeeze_zero' _ _ hz
+  · exact Eventually.of_forall fun n => by
+      obtain ⟨I, inst, e, _, he⟩ := nt_layer_entries (d := d) (n := n) l
+      simp only [ntAvg, he]
+      positivity
+  · filter_upwards [hω A hA ε hε, eventually_gt_atTop (0 : ℕ),
+        htop.eventually_ge_atTop (max 1 ‖ξ‖)] with n hr hn hK
+    have hn' : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
+    have hb := nt_field_average_bound hn φ ξ (A n) (W n) l q
+      ((le_max_left _ _).trans hK) ((le_max_right _ _).trans hK) hr
+    have hpow : ((n : ℝ)^ε)^m = (n : ℝ)^(1/4 : ℝ) := by
+      rw [← Real.rpow_natCast, ← Real.rpow_mul hn'.le,
+        show ε*(m : ℝ) = 1/4 from div_mul_cancel₀ (1/4 : ℝ) hm.ne']
+    refine hb.trans_eq ?_
+    change C * ((n : ℝ)^ε)^m / Real.sqrt n = _
+    rw [hpow, Real.sqrt_eq_rpow, mul_div_assoc, ← Real.rpow_sub hn']
+    norm_num
 
 /-- Each polynomial envelope of the frozen Jacobian has an eventual bound on the original draws. -/
 private lemma nt_frozen_moments (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ)
