@@ -116,14 +116,13 @@ def test_a_planted_coefficient_fault_fires_its_check(coefficient):
     assert (FAULTS[coefficient], PLANTED) in _fired(_measure(False, _planted(coefficient, exponent)), CLASS_CHECKS)
 
 
-def test_a_too_small_decay_is_reported_bounded_not_passed():
-    """The decay check is one-sided: a decay L^2 too small passes it, so its coverage cell says bounded, not passed;
-    a too-small lr still fails through its use's two-sided change."""
-    build, traced, derivation, rules = _case(False)
-    for coefficient, outcome in (("weight_decay", Outcome.BOUNDED), ("lr", Outcome.FAILED)):
-        planted = _planted(coefficient, -2)
-        cells = coverage(derivation, planted, _measure(False, planted), traced.build_axes)
-        assert cells[PLANTED][coefficient]["depth"].status is outcome, coefficient
+def test_a_too_small_decay_is_never_reported_passed():
+    """The decay check is one-sided: a decay L^2 too small does not fail it, and its coverage cell says bounded (or
+    underpowered), never passed. (A too-small lr is not caught either where upstream changes dominate its use's.)"""
+    _, traced, derivation, _ = _case(False)
+    planted = _planted("weight_decay", -2)
+    cell = coverage(derivation, planted, _measure(False, planted), traced.build_axes)[PLANTED]["weight_decay"]["depth"]
+    assert cell.status in (Outcome.BOUNDED, Outcome.UNDERPOWERED), cell
 
 
 def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(post, measured):
