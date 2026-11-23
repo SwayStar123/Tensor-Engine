@@ -1,5 +1,9 @@
 /- TP4 classification claims, their analytic layer and the MLP+SGD certificate bridge. -/
 import TensorEngine.Generated.TP4Class
+import TensorEngine.Proofs.TP4Class.Analytic.Dichotomy
+import TensorEngine.Proofs.TP4Class.Analytic.MaximalClassification
+import TensorEngine.Proofs.TP4Class.Analytic.StarredBounds
+import TensorEngine.Proofs.TP4Class.Analytic.StarredProgram
 
 namespace TensorEngine
 

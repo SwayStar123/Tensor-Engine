@@ -3,14 +3,12 @@
 from .core import Claim, claim_exports
 
 AREA = "TP4Class"
-LEAN_MODULES = (
-    "TensorEngine.Proofs.TP4Class.Analytic.Dichotomy",
-    "TensorEngine.Proofs.TP4Class.Analytic.MaximalClassification",
-    "TensorEngine.Proofs.TP4Class.Analytic.StarredProgram",
-    "TensorEngine.Proofs.TP4Class.Analytic.StarredBounds",
+LEAN_IMPORTS = (
+    "TensorEngine.Proofs.TP4Class.Analytic.Classification",
+    "TensorEngine.Proofs.TP4Class.Analytic.Maximal",
+    "TensorEngine.Proofs.TP4Class.Analytic.Standard",
     "TensorEngine.Proofs.TP4Class.Analytic.ShippedSGD",
 )
-LEAN_IMPORTS = LEAN_MODULES
 LEAN_OPENS = (
     "TensorEngine.TP4Class",
     "TensorEngine.TP4Class.AbcParam",
