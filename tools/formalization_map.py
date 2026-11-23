@@ -857,8 +857,9 @@ ASSUMPTION_DISPOSITIONS = {
     "token law": ("data input — the token ids' unigram law and the batch shape (`effective_positions.collisions`) "
                   "are not derivable from the graph"),
     "token-collision read": ("conditional modelling assumption — applied only where its scope holds by structure "
-                             "(`effective_positions._lookup`, `IdScope`, Gaussian input by `Primitive.law`); the "
-                             "cotangents' independent equal-variance Gaussian law is stated; other reads undetermined"),
+                             "(`effective_positions._lookup`, `effective_positions.IdScope`, Gaussian input by "
+                             "`Primitive.law`); the cotangents' independent equal-variance Gaussian law is stated; "
+                             "other reads undetermined"),
     "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law is not derived "
                                         "for (`finite_width.declare`), each with why; they keep the hard count's "
                                         "crossover"),
