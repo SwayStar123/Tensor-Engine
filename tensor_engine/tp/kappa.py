@@ -8,8 +8,8 @@ independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0) 
 The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish,
 so the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot (the network-curvature
 term vanishes), plus the finite-K term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0
-behind an eps-free norm of uniform fixed gain, read along the line where the readout's input is affine in c, refused
-otherwise). The class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the
+behind an eps-free norm of uniform fixed gain, else read from the stencil's second difference of the readout input's
+squared norm, extrapolated and bounded with b). The class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the
 held-out targets are integrated over the data law. A run carries no K-sized array: its readout writes a reduced class
 space (`_classes`) on which every hidden backward is exact. Under a step linear in the gradient (SGD) the step's
 targets are integrated too (two reduced rows); otherwise they are sampled (one row per class of the step's targets and
@@ -26,10 +26,11 @@ step; the replicas are adjusted by control variates of known mean 0 (`_controls`
 `_adjusted`); E[a] and E[b] are Richardson-extrapolated in the step and each bounded (`_bounded`: t-quantile se under
 `KAPPA_SAMPLING_NORMAL`, particle bias, removed h^2 term widened by its remainder under `KAPPA_STEP_EXPANSION`), and
 kappa = E[b] / E[a] by P115 (92): |kappa-bar - kappa| <= (e_b + |kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`)
-unless E[a] > e_a and the bound is below kappa. A stencil reaching a rule's nearest singularity in c
-(`LimitModel.smooth_reach`, rho = |c| / R at 1) or moving the statistic of one degenerate at init
-(`LimitModel.degenerate_at_init`) refuses. Under `FIXED_EPS_PARTICLES`, `_doubling` screens the paired replicas for
-particle variance halving per doubling of V. Two models' kappas run on the same seeds draw every source they share
+unless E[a] > e_a and the bound is below kappa. A stencil reaching past `REACH` of the way to a rule's nearest
+singularity in c (`LimitModel.smooth_reach`, rho = |c| / R) runs at a smaller h (`_replica`); one on a singularity at
+init (rho infinite at any h) or moving the statistic of a rule degenerate at init (`LimitModel.degenerate_at_init`)
+refuses. Under `FIXED_EPS_PARTICLES` (a group whose stencil moves such a normaliser's input), `_doubling` screens the
+paired replicas for particle variance halving per doubling of V. Two models' kappas run on the same seeds draw every source they share
 alike (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas and refuses a fired side.
 """
 from __future__ import annotations
@@ -55,7 +56,6 @@ from ..torch_ops import ENCODINGS
 from ..torch_optim import DEFAULT_EPS
 from ..param_geometry import param_geometry
 from ..primitives import of
-from ..primitives.base import PARAM
 from ..primitives.linear import executes_plain_linear
 from ..solve import upstream_params
 from ..validate import expected_loss, mean_loss
@@ -70,6 +70,8 @@ VIRTUAL = LimitModel.VIRTUAL    # V (even); the estimate is read at 2V, its part
 SAMPLE = LimitModel.SAMPLE // LimitModel.VIRTUAL    # Adam's coordinate sample per unit of V: its O(1/sample) bias
 TAIL = 0.00135      # each Student-t term bounds |deviation| at two-sided 0.27% (3 sigma's); the ratio's is approximate
 MOVE = 1e-2         # the step h moves the logits by this RMS (to first order, from a pilot); h / 2 beside it
+REACH = math.sqrt(3 / 11)   # a stencil's largest rho: up to it the extrapolation's remainder is at most the h^2 term it
+                            # removed (q <= 3/8 in `_step_bound`); a stencil reaching further runs at a smaller h
 _NO_MOVE = "its first step does not move the logits at leading order (a -> 0 in the limit)"
 REFUSES = "read what the limit refuses: "      # `_logits`' refusal, before the refusals the logits read
 REDUCED = "~classes"   # marks the reduced class dim (`_reclassed`) and its readout's evaluations
@@ -233,26 +235,17 @@ def _reclassed(graph, readout: Op, classes: int) -> tuple:
 
 def _radial(model, group: str, op: Op) -> bool:
     """Whether ``group``'s b_perp (`_perp`) reads d^2/dc^2 ||z||^2 of the readout's input z along the line: False where
-    it is 0 (z does not depend on ``group``, or z's producer has a fixed radius, `Primitive.fixed_radius`, and a
-    uniform parameter that is not ``group``), True where z is affine in c (``group``'s parameter enters only z's
-    producer, linearly, its inputs fixed: d^2 ||z||^2 = 2 ||zdot||^2, exact from three points); refused otherwise."""
-    graph, z = model.graph, op.inputs[0]
+    it is exactly 0 (z does not depend on ``group``, or z's producer has a fixed radius, `Primitive.fixed_radius`, and
+    a uniform parameter that is not ``group``); else the stencil's second difference (`_replica`), exact where z is
+    affine in c (a norm's gain), with an h^2 term otherwise that b's extrapolation removes and bounds."""
+    z = op.inputs[0]
     if group not in upstream_params([z]):
         return False
     p = z.producer
-    if of(p).fixed_radius(p):
-        gains = [] if p.param is None else [v for k, v in model.params.items() if k.rsplit("__", 1)[0] == p.param.name]
-        if (p.param is None or p.param.name != group) and all(bool((v == v.reshape(-1)[0]).all()) for v in gains):
-            return False
-    if p.param is not None and p.param.name == group and p.attrs.get("parameter_map") is None:
-        stream = model.in_block.get(p)
-        once = sum(o.param is p.param for o in graph.ops) == 1 and (
-            stream is None or model.shape.blocks(graph, stream) == 1)
-        linear = PARAM in of(p).linear_inputs(p) or bool(of(p).parameter_multiplied_inputs(p))
-        if once and linear and group not in upstream_params(list(p.inputs)):
-            return True
-    raise LimitRefusal(f"its readout's input {z.name} is neither on a fixed sphere along its step nor affine in it: "
-                       "d^2/dc^2 ||z||^2, so the finite-vocabulary term b_perp (`KAPPA_LIMIT_READOUT`), is not derived")
+    if not of(p).fixed_radius(p) or (p.param is not None and p.param.name == group):
+        return True
+    gains = [] if p.param is None else [v for k, v in model.params.items() if k.rsplit("__", 1)[0] == p.param.name]
+    return not all(bool((v == v.reshape(-1)[0]).all()) for v in gains)
 
 
 def _perp(model, group: str, op: Op, classes: _Classes) -> float:
@@ -462,13 +455,14 @@ class _Line:
         return torch.stack(out)
 
 
-def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
-             held_out) -> _Line:
+def _stepped(model, group: str, rules: dict, optimizer, betas, eps: float, virtual: int, seed: int, data: DataLaw,
+             step_batch, held_out) -> _Line:
     """A run stepped once at c = 1 on ``step_batch`` in its reduced class space (`_classes`): its `_Line` on
     ``held_out``. Refused where ``group``'s gradient flows back through a tensor whose backward the limit could not
-    determine (`LimitModel.refuse_backward`), where the init logits do not vanish (the limit readout's r0 = 1/K - e_y)
-    and under uniform targets (`_NO_GRADIENT`). The two batches run as one (the step seeds the held-out rows 0): a
-    held-out forward after the step would draw its new directions' fresh parts with a kink in c."""
+    determine (`Tape.refuse_gradient`, read through `_logits`), where the init logits do not vanish (the limit
+    readout's r0 = 1/K - e_y) and under uniform targets (`_NO_GRADIENT`). The two batches run as one (the step seeds
+    the held-out rows 0): a held-out forward after the step would draw its new directions' fresh parts with a kink in
+    c."""
     (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     if _uniform_targets(data):
@@ -481,8 +475,8 @@ def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, see
     classes = _classes(law, step_batch[1], rows, integrated, keyed(seed, "kappa signs"))
     graph, dim = _reclassed(model.graph, op, len(classes.scales))
     limit = LimitModel(graph, model.derivation, rules, optimizer, {**model.shape.base, dim: len(classes.scales)},
-                       dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
-                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed)
+                       dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=eps,
+                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed, base_std=model.base_std)
     op = limit.graph.tensors[op.output.name].producer
     layer = limit._final_layer(op.output)
     key = limit._param_key(op, layer)
@@ -521,22 +515,26 @@ def _pilot(change) -> float:
     return step * MOVE / _rms(change(step))
 
 
-def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, float]:
-    """The forward at c and its largest rho, refused where its change leaves a rule's smooth region
-    (`LimitModel.smooth_reach` at 1: its nearest singularity in c, `cross_arch_conversion.md` §2 R3):
-    outside it no step is admissible."""
+def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, dict[str, float]]:
+    """The forward at c and each rule's rho there (`LimitModel.smooth_reach`, by its op's output, the largest over its
+    layers: the distance ratio to its nearest singularity in c, `cross_arch_conversion.md` §2 R3); refused at an
+    infinite rho (an entry on a kink at init, an undetermined gap): no step is inside its smooth region."""
     logits = line.forward(c)
-    left = [f"{name} (reach {r:.3g})" for name, r in line.limit.smooth_reach.items() if not r < 1]
+    left = [f"{name} (reach {r:.3g})" for name, r in line.limit.smooth_reach.items() if not r < math.inf]
     if left:
         raise LimitRefusal(f"no admissible step: at c = {c:.3g} its change leaves the smooth region of {', '.join(left)}, "
-                       "where the loss along it is not analytic in c")
-    return logits, max(line.limit.smooth_reach.values(), default=0.0)
+                       "where the loss along it is not analytic in c at any step")
+    reach: dict[str, float] = {}
+    for name, r in line.limit.smooth_reach.items():
+        output = name.rsplit("@", 1)[0]
+        reach[output] = max(r, reach.get(output, 0.0))
+    return logits, reach
 
 
 @dataclass
 class _Replica:
-    """One run: a and b at h and h / 2 (`_row`), the step h, the stencil's largest rho and what the limit stated;
-    ``radial`` the second differences of ||z||^2 / n at h and h / 2 (`_Line.squared`, `_perp`)."""
+    """One run: a and b at h and h / 2 (`_row`), the step h it ran, the stencil's largest rho and what the limit
+    stated; ``radial`` the second differences of ||z||^2 / n at h and h / 2 (`_Line.squared`, `_perp`)."""
     row: list
     stated: tuple[Stated, ...]
     step: float
@@ -547,29 +545,42 @@ class _Replica:
 def _replica(line: _Line, step: float) -> _Replica:
     """The run's a and b at h and h / 2: fdot by central differences of the reduced logits per half, a of the halves'
     mean, b of their product (`_Classes`), after checking that the forward at c = 0 gives the init (vanishing) logits;
-    refused where the limit could not determine something."""
+    refused where the limit could not determine something. h is ``step`` halved until the stencil's rho is at most
+    `REACH` (rho is linear in c to first order; each replica's extrapolation is in its own h, so the replica mean's
+    expansion is in the shared ``step``, as `KAPPA_STEP_EXPANSION` reads it). `FIXED_EPS_PARTICLES` is stated only of
+    a normaliser whose input the stencil moves: a and b read no derivative of another."""
     limit, classes = line.limit, line.readout.classes
     if _rms(line.forward(0.0)) > 0:
         raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
                        "afresh): the loss is not a smooth function of c")
     q0, beta = line.squared(), line.update_part()
-    row, radial, reach = [], [], 0.0
-    for c in (step, step / 2):
-        (plus, r_plus, q_plus), (minus, r_minus, q_minus) = [(*_admissible(line, s), line.squared()) for s in (c, -c)]
-        f = (plus - minus) / (2 * c)
-        row += [classes.gain(f.mean(0), beta.mean(0)).item(), classes.curvature(f[0], f[1], beta[0], beta[1]).item()]
-        radial.append((q_plus - 2 * q0 + q_minus) / c ** 2)
-        reach = max(reach, r_plus, r_minus)
+    while True:
+        row, radial, reached = [], [], {}
+        for c in (step, step / 2):
+            (plus, r_plus, q_plus), (minus, r_minus, q_minus) = [(*_admissible(line, s), line.squared())
+                                                                 for s in (c, -c)]
+            f = (plus - minus) / (2 * c)
+            row += [classes.gain(f.mean(0), beta.mean(0)).item(),
+                    classes.curvature(f[0], f[1], beta[0], beta[1]).item()]
+            radial.append((q_plus - 2 * q0 + q_minus) / c ** 2)
+            for name, r in (*r_plus.items(), *r_minus.items()):
+                reached[name] = max(r, reached.get(name, 0.0))
+        reach = max(reached.values(), default=0.0)
+        if reach <= REACH:
+            break
+        step /= 2 ** math.ceil(math.log2(reach / REACH))
     unreached = take_unreached()
     if unreached:
         raise LimitRefusal("; ".join(f"a damping regime starts only beyond width ratio {x:g}" for x in unreached))
-    return _Replica(row, tuple(dict.fromkeys(s for _, s in limit.stated)), step, reach, tuple(radial))
+    stated = tuple(dict.fromkeys(s for where, s in limit.stated
+                                 if s is not FIXED_EPS_PARTICLES or reached.get(where, 0.0) > 0))
+    return _Replica(row, stated, step, reach, tuple(radial))
 
 
-def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
+def _run(model, group: str, rules: dict, optimizer, betas, eps: float, virtual: int, seed: int, data: DataLaw, batches,
          step: float | None) -> _Replica:
     """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
-    line = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches)
+    line = _stepped(model, group, rules, optimizer, betas, eps, virtual, seed, data, *batches)
     forward, readout = line.forward, line.readout
     replica = _replica(line, _pilot(lambda c: forward(c).mean(0)) if step is None else step)
     del line
@@ -651,12 +662,9 @@ def _step_bound(term: float, reach: float) -> float:
     """``term`` (a bound on the h^2 term T the extrapolation removed) plus the remainder beyond it. With kappa_h =
     kappa + sum_j k_j h^(2j), |k_j h^(2j)| <= rho^(2j-2) K, K = |k_1 h^2| (module docstring), q = rho^2 / (1 - rho^2):
     T = sum_j k_j h^(2j) (4^-j - 1) / 3 gives |T| >= K / 4 - K q / 3, and Richardson leaves
-    sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most K q / 3; so T and it total at most 3 |T| / (3 - 4 q). Refused at
-    rho^2 >= 3/7, where T no longer bounds K."""
+    sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most K q / 3; so T and it total at most 3 |T| / (3 - 4 q): at most
+    2 |T| at rho <= `REACH`, which every stencil keeps (`_replica`)."""
     q = reach ** 2 / (1 - reach ** 2)
-    if 4 * q >= 3:
-        raise LimitRefusal(f"its stencil reaches rho {reach:.3g} of the way to a singularity: at rho^2 >= 3/7 the removed "
-                       "h^2 term no longer bounds the step's remainder")
     return 3 * term / (3 - 4 * q)
 
 
@@ -739,7 +747,8 @@ def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[floa
     return value, _se(psi), z * _se(psi) + particle + _step_bound(abs(step) + z * _se(psi_step), reach)
 
 
-def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Unbounded:
+def _group(model, h: str, optimizer, betas, eps, batch, seq_len, data, replicas, virtual,
+           seed) -> FirstStep | Unbounded:
     if _averaged(model, h, optimizer):
         raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries are "
                        "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series in 1/V "
@@ -752,7 +761,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
         for r in seeds:
             gen = torch.Generator().manual_seed(r)
             batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
-            runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step))
+            runs.append(_run(model, h, rules, optimizer, betas, eps, v, r, data, batches, step))
             step = runs[0].step
             if v == virtual:
                 controls.append(_controls(model.graph, model.shape.base, data, batches))
@@ -837,20 +846,17 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
         return (source_at[3] / source_at[2] / (target_at[3] / target_at[2])
                 - source_at[1] / source_at[0] / (target_at[1] / target_at[0])) / 3
     z, reach, last = _quantile(len(y)), max(source.reach, target.reach), width // 4 - 1
-    try:
-        for (side, at_side), i in product((("source", 0), ("target", width)), range(width // 4)):    # no pole
-            columns = slice(at_side + 4 * i, at_side + 4 * i + 4)
-            kappa, psi, second = _delta(lambda m: _richardson(m[columns]), y)
-            step_error, psi_step, _ = _delta(lambda m: _step(m[columns]), y)
-            if z * _se(psi) + abs(second) + _step_bound(abs(step_error) + z * _se(psi_step), reach) >= kappa:
-                return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at width {i} is not bounded away from 0 "
-                                    "by its Monte Carlo and step terms alone")
-        value, psi, second = _delta(lambda m: at(m, last), y)
-        bias, particle = _particle(y, at, z)
-        step_error, psi_step, _ = _delta(step, y)
-        steps = _step_bound(abs(step_error) + z * _se(psi_step), reach)
-    except LimitRefusal as e:
-        return Undetermined(f"paired: {e}")
+    for (side, at_side), i in product((("source", 0), ("target", width)), range(width // 4)):    # no pole
+        columns = slice(at_side + 4 * i, at_side + 4 * i + 4)
+        kappa, psi, second = _delta(lambda m: _richardson(m[columns]), y)
+        step_error, psi_step, _ = _delta(lambda m: _step(m[columns]), y)
+        if z * _se(psi) + abs(second) + _step_bound(abs(step_error) + z * _se(psi_step), reach) >= kappa:
+            return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at width {i} is not bounded away from 0 "
+                                "by its Monte Carlo and step terms alone")
+    value, psi, second = _delta(lambda m: at(m, last), y)
+    bias, particle = _particle(y, at, z)
+    step_error, psi_step, _ = _delta(step, y)
+    steps = _step_bound(abs(step_error) + z * _se(psi_step), reach)
     error = z * _se(psi) + particle + abs(second) + steps
     if error >= value:
         return Undetermined(f"paired: the ratio {value:.4g} is within its error bound {error:.3g} of 0 (se "
@@ -860,12 +866,13 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
 
 
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
-                replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
+                eps: float = DEFAULT_EPS, replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
                 groups=None) -> dict[str, FirstStep | Undetermined]:
     """Every stepped group's (of ``groups``, default all) `FirstStep` (module docstring) of a `torch_model.GraphModel`
-    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept). Adam's eps
-    is what `EngineOptimizer` runs, `DEFAULT_EPS` times the rule's (in the limit: vanishing, held or dominating by its
-    width exponent against the gradient's). ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica;
+    rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept). ``eps``:
+    the optimizer's base eps the trained model runs, times the rule's (in the limit: vanishing, held at that value or
+    dominating by its width exponent against the gradient's); the model's base init stds (``model.base_std``) are the
+    limit's. ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica;
     uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards
     (``replicas``, the same at V and 2V), shared by the model's groups."""
     if replicas < 2:
@@ -877,14 +884,13 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
     unrun = ["the model carries no derivation"] if model.derivation is None else []
     unrun += [f"the model's {name} is not what the limit runs" for name, differs in (
-        ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN),
-        ("base std", bool(model.base_std))) if differs]
+        ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN)) if differs]
     if unrun:
         return {h: Undetermined(f"the limit does not run this model: {'; '.join(unrun)}") for h in groups}
     found = {}
     for h in groups:
         try:
-            found[h] = _group(model, h, optimizer, betas, batch, seq_len, data, replicas, virtual, seed)
+            found[h] = _group(model, h, optimizer, betas, eps, batch, seq_len, data, replicas, virtual, seed)
         except LimitRefusal as e:
             found[h] = Undetermined(str(e))
         except LogitsGrow as e:
@@ -905,11 +911,12 @@ class Executed:
 
 
 def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
-             data: DataLaw) -> Executed:
+             data: DataLaw, eps: float = DEFAULT_EPS) -> Executed:
     """`first_steps`' estimator on the executed model at ``model``'s shape (a `torch_model.GraphModel` rebuilt per
-    seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
-    batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
-    first seed and shared, `_pilot`) and h / 2, the held-out loss's target integrated as there (`expected_loss`),
+    seed in float64 with its base stds, stepped by `torch_optim.EngineOptimizer` at base eps ``eps``): per seed a fresh
+    init, a step batch and a held-out batch, ``group`` alone stepped at base constant 1, a and b by central differences
+    at h (`MOVE`, piloted on the first seed and shared, `_pilot`) and h / 2, the held-out loss's target integrated as
+    there (`expected_loss`),
     kappa Richardson-extrapolated and adjusted by the same controls (`_controls`); refused
     (`UnsupportedMeasurementError`: the finite network, not the limit) without a quadratic optimum, a step moving the
     logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
@@ -919,14 +926,14 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     law = _laws(model.graph, model.shape.base, data)[1]
     for seed in seeds:
         torch.manual_seed(seed)
-        net = GraphModel(model.graph, model.derivation, model.rules, model.shape).double()
+        net = GraphModel(model.graph, model.derivation, model.rules, model.shape, model.base_std).double()
         gen = torch.Generator().manual_seed(seed)
         batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
         (tokens, targets, inputs), held_out = batches
         controls.append(_controls(model.graph, model.shape.base, data, batches))
         mean_loss(model.graph, net(tokens, inputs=inputs or None)[0], targets, batch).backward()
         before = {k: p.detach().clone() for k, p in net.params.items()}
-        EngineOptimizer([g for g in param_groups(net, 1.0, DEFAULT_EPS, optimizer=optimizer, base_betas=betas)
+        EngineOptimizer([g for g in param_groups(net, 1.0, eps, optimizer=optimizer, base_betas=betas)
                          if g["name"].rsplit("__", 1)[0] == group]).step()
         step = {k: net.params[k].detach() - before[k] for k in before}
 

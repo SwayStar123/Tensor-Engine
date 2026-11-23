@@ -42,12 +42,14 @@ def data_law(model) -> DataLaw:
 
 
 def graph_model(cfg):
-    """The engine arm's trace of ``cfg`` (`arms.derived`, issues included) as a `GraphModel` at its target scale; each
-    traced stack at the trace's base depth (an untraced depth is unrolled in the trace)."""
+    """The engine arm's trace of ``cfg`` (`arms.derived`, issues included) as a `GraphModel` at its target scale and
+    the arm's init (`Traced.init_`: Gaussian redraws at the module's base stds); each traced stack at the trace's base
+    depth (an untraced depth is unrolled in the trace)."""
     traced, derivation, rules = arms.derived(cfg)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     shape = Shape(base, traced.ratios(arms.target_scale(cfg)), dict(traced.graph.base_depths))
-    return GraphModel(traced.graph, derivation, rules, shape)
+    base_std = {name: value for name, (kind, value) in traced.base_init.items() if kind == "normal"}
+    return GraphModel(traced.graph, derivation, rules, shape, base_std)
 
 
 def proxy(variant):
@@ -57,10 +59,10 @@ def proxy(variant):
 
 def _parts(name, configure, **limit):
     a, b = configs = [configure(variant) for variant in plan.PAIRS[name]]
-    if (a.betas, a.batch_seqs, a.seq) != (b.betas, b.batch_seqs, b.seq):
-        raise ValueError(f"{name}: A and B differ in betas, batch or sequence")
+    if (a.betas, a.eps, a.batch_seqs, a.seq) != (b.betas, b.eps, b.batch_seqs, b.seq):
+        raise ValueError(f"{name}: A and B differ in betas, eps, batch or sequence")
     models = [graph_model(cfg) for cfg in configs]
-    part = architecture_part(*models, ADAM, betas=tuple(b.betas), batch=b.batch_seqs, seq_len=b.seq,
+    part = architecture_part(*models, ADAM, betas=tuple(b.betas), eps=b.eps, batch=b.batch_seqs, seq_len=b.seq,
                               **{"data": data_law(models[1]), **limit})
     return configs, models, part
 

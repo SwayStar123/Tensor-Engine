@@ -19,7 +19,7 @@ import torch
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 from tensor_engine.tp import kappa
 from tensor_engine.validate import _ratios_of
 
@@ -61,7 +61,7 @@ def engine(m: GraphModel, group: str, k: int) -> list[tuple[float, float, int]]:
     for seed in range(REPLICAS):
         gen = torch.Generator().manual_seed(seed)
         batches = [kappa.probe(m.graph, m.shape.base, BATCH, SEQ, data, gen) for _ in range(2)]
-        replica = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, VIRTUAL, seed, data, batches, step)
+        replica = kappa._run(m, group, rules, ADAM, DEFAULT_BETAS, DEFAULT_EPS, VIRTUAL, seed, data, batches, step)
         step = replica.step
         classes = kappa._classes(torch.tensor(data.targets), batches[0][1], BATCH * SEQ, False, torch.Generator())
         perp = kappa._perp(m, group, m.graph.tensors[m.graph.loss_inputs[0].name].producer, classes)

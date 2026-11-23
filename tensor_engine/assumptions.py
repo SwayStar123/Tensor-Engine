@@ -677,7 +677,9 @@ KAPPA_STEP_EXPANSION = Stated(
     "kappa step expansion",
     "`tp.kappa`'s step bound: kappa at step h is kappa + sum_j k_j h^(2j) with |k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, "
     "rho the stencil's largest distance ratio to a recorded singularity in c (a normaliser row's complex zero, a kink "
-    "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Likewise for a paired ratio of two models' "
+    "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. A replica whose stencil would reach past "
+    "rho^2 = 3/11 (where the remainder equals the removed h^2 term) runs it at a smaller step, h the replicas' shared "
+    "one. Likewise for a paired ratio of two models' "
     "kappa_h (`tp.kappa.ratio`), rho the larger of the two, the denominator's kappa_h having no zero nearer (checked "
     "only as each side's kappa bounded away from 0 by its Monte Carlo and step terms). Not derived.",
 )
@@ -709,10 +711,12 @@ KAPPA_LIMIT_READOUT = Stated(
     "law draws targets i.i.d., independently of the inputs. At the model's own width n and vocabulary K the readout's "
     "components outside that span add b_perp = (K - 1 - D) v / (2K) d^2/dc^2 ||z||^2 (z the readout's input, v its "
     "entry variance, D the step's distinct targets: the executed Gauss-Newton and network-curvature K / n pieces, to "
-    "first order in the init logits; refereed kappaexact §2). The limit is accurate at K >> n only because these cancel "
-    "where z leaves a fixed-radius producer of uniform fixed gain (an eps-free norm; machine eps counts as free: "
-    "b_perp = 0); a z affine in the step (a norm's gain under sign: (K - 1 - D) v n eta^2 / K) reads it, any other "
-    "refuses. Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's b_perp, "
+    "first order in the init logits' variance v ||z||^2 at the model's own init; refereed kappaexact §2). The limit is "
+    "accurate at K >> n only because these cancel where z leaves a fixed-radius producer of uniform fixed gain (an "
+    "eps-free norm; machine eps counts as free: b_perp = 0, to every order); any other z reads the second difference "
+    "of ||z||^2 along the step's stencil, exact where z is affine in the step (a norm's gain under sign: "
+    "(K - 1 - D) v n eta^2 / K), else with an h^2 term removed and bounded with b's (`KAPPA_STEP_EXPANSION`). "
+    "Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's b_perp, "
     "findings 2026-11-19), and the readout step's finite-n excess, which closes with width.")
 
 KAPPA_SAMPLING_NORMAL = Stated(
@@ -1774,7 +1778,8 @@ FIXED_EPS_PARTICLES = Stated(
     "they are bounded only by eps^-p E A^p / (E Z)^p (Z the particle statistic, A its producer tangents' envelope). Its "
     "particle error is read as the replicas' t-interval plus the `kappa particle bias` bound, uncertified at the run's "
     "N, screened (not certified) by `kappa._doubling`: the paired replicas' particle variance must halve per doubling "
-    "of V. Not derived.")
+    "of V. Stated of a group whose step moves the normaliser's input (a and b of any other read no derivative of it). "
+    "Not derived.")
 
 # `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
 DELTA_RULE_ROWS = Stated(

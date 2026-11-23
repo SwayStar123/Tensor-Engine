@@ -359,7 +359,8 @@ class LimitModel:
     wider one to decide its later steps. ``self.graph`` is ``graph`` with one dim per index space
     (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's).
     ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily` laws;
-    fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates."""
+    fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates.
+    ``base_std``: per-parameter base init stds (`GraphModel`'s)."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
@@ -367,7 +368,8 @@ class LimitModel:
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
-                 test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW):
+                 test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW,
+                 base_std: dict | None = None):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
@@ -412,7 +414,7 @@ class LimitModel:
         # are 1 there because the limit applies them as series scalars (their exponents in r)
         self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
                                factor=lambda op: 1.0, init_scale=self._init_coef, multiplier=lambda op: 1.0,
-                               base_residuals=self._base_residuals, base_std={}, training=training,
+                               base_residuals=self._base_residuals, base_std=dict(base_std or {}), training=training,
                                runtime_size=self._runtime_size, ratios=self.shape.ratios, buffer=self.buffer)
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}

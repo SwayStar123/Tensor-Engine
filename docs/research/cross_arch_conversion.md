@@ -130,9 +130,12 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   statistic squares is zeroed within $10^{-12}$ of its row's largest $|o_0|$ (`tp.MOVED_TOL`, float64 rounding
   with margin; a smaller genuine change is read as rounding; a kink's change within it of the largest
   gap likewise)
-  (`LimitModel.degenerate_at_init`, recorded by the normaliser's own limit rule); R3, a row outside its smooth region
-  on the stencil (`LimitModel.smooth_reach`) at the piloted $h$ (no smaller $h$ is searched); a fixed-axis normaliser whose input vanishes with
-  order $k\le4$ refuses the gradient through it (below); R4, $\kappa$ within its error bound of 0, or $\bar a,\bar b\le0$
+  (`LimitModel.degenerate_at_init`, recorded by the normaliser's own limit rule); R3, a row on a singularity at init
+  ($\rho=\infty$ at every $h$: an entry on a kink the limit does not average, `LimitModel.smooth_reach`); a finite
+  $\rho>\sqrt{3/11}$ at the piloted $h$ is not refused: $\rho$ is linear in $c$, so that replica halves its $h$ until
+  under it (each replica's extrapolation is in its own $h$; the mean's expansion is in the shared one); a fixed-axis
+  normaliser whose $\epsilon$ vanishes in the limit and whose input vanishes with order $k\le4$ refuses the gradient
+  through it (below); R4, $\kappa$ within its error bound of 0, or $\bar a,\bar b\le0$
   at $h$ or $h/2$;
   R5, a step not moving the logits at leading order. The transverse case with a nonzero, non-degenerate input is not
   detected beyond R3.
@@ -152,12 +155,15 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   $3/(3-4q)$, $q=\rho^2/(1-\rho^2)$ with $\rho$ the stencil's largest: if $|k_jh^{2j}|\le\rho^{2j-2}|k_1h^2|$ in
   $\kappa_h=\kappa+\sum_jk_jh^{2j}$ (no singularity nearer than the recorded ones: `KAPPA_STEP_EXPANSION`),
   $|T|\ge|k_1h^2|(\tfrac14-\tfrac q3)$
-  and Richardson leaves at most $|k_1h^2|\,q/3$; refused at $\rho^2\ge3/7$. No Chebyshev step: coverage is per term,
+  and Richardson leaves at most $|k_1h^2|\,q/3$; every stencil keeps $\rho^2\le3/11$ (the remainder at most $|T|$, the
+  factor at most 2). No Chebyshev step: coverage is per term,
   not joint. Not bounded: what no replica sampled. The limit's $r^{-1/2}$ gap to finite width is not an MC error.
   The readout's rows outside the step residuals' span add $b_\perp=\frac{K-1-D}{2K}v\,\partial_c^2\|z\|^2$ ($z$ the
-  readout's input, $v$ its entry variance, $D$ the step's distinct targets) at the model's own $n$, $K$: exactly 0
-  behind an ε-free norm of uniform fixed gain, $(K-1-D)vn\eta^2/K$ for that norm's gain under sign, where it
-  dominates κ at $K\gtrsim n$ (`KAPPA_LIMIT_READOUT`, `_perp`).
+  readout's input, $v$ its entry variance, $D$ the step's distinct targets) at the model's own $n$, $K$ and init ($v$ from the model's base stds), to first order in the init logits'
+  variance $v\|z\|^2$: exactly 0, to every order, behind an ε-free norm of uniform fixed gain; otherwise read from the
+  stencil's second difference of $\|z\|^2$, extrapolated and bounded with $b$ (exact for $z$ affine in $c$:
+  $(K-1-D)vn\eta^2/K$ for that norm's gain under sign, where it dominates κ at $K\gtrsim n$) (`KAPPA_LIMIT_READOUT`,
+  `_perp`).
 - *Theorem S's premise.* $\kappa_g/\kappa_h$ at init gives $c^*_{B,h}/c^*_{A,g}$ (with $e_h,\rho_h$) only under (Q)'s
   additive block risk (Proposition 1), a matched pair whose risks differ by a rate rescale alone (same $\mu,\nu$
   shapes, $\alpha$, $b$, $T$), and that rescale persisting: each group keeps its init alignment and preconditioner
@@ -177,16 +183,19 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   bound and refusals are the two bullets above. A fixed-axis normaliser reads its input's vanishing order $k$, derived
   along the producers over the queried entries (`Primitive.vanishing_order`, `norm.Orders`: a Gaussian matrix's image
   $\min(n,k_{\rm fan\,in})$, the delta rule's output $k_t\ge\min(t+1,d_k,d_v)$ at position $t$,
-  `DELTA_RULE_ROWS`); at $k\le4$ ($\le8$ under a step linear in the gradient, whose $b$ reads that gradient twice)
-  or underived, the gradient pulled back through it is refused (`Tape.refuse_gradient`: its gradient reads
+  `DELTA_RULE_ROWS`); at width order 0 the limit keeps the executed $\epsilon$, every moment is finite, and an order
+  $k\le4$ is read under `FIXED_EPS_PARTICLES` (P151 option B: stated of a group whose step moves the normaliser's
+  input, its particle error screened by `kappa._doubling`). Where $\epsilon$ vanishes in the limit (a width order above
+  0), at $k\le4$ ($\le8$ under a step linear in the gradient, whose $b$ reads that gradient twice) or underived, the
+  gradient pulled back through it is refused (`Tape.refuse_gradient`: its gradient reads
   $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled) except along its producer's inputs radial on the
   degenerate positions (`Primitive.radial_inputs`: a change moving $o$ by $O(|o|)$, so $J(o)$ times it is bounded;
   the gradient through the others is refused), and so is every group whose step reads a refused gradient:
   refusals are tracked per dependency (`Node.refused`), and a group is refused where its stepped logits read one. For the delta rule
   $o_t=V_tw$, $w_s=\beta_sq_t\cdot P(t,s)k_s$: on positions $t+1\le4<\min(d_k,d_v)$ $V_t$ is injective, so $v$ and
   a per-head decay are radial; an erasing $\beta$ and a per-channel decay only at position 0; $q$, $k$ never.
-  Upstream of $q$, $k$, and every group of the block when it repeats, stays refused: the stream's gradient through
-  $W_q^\top$ reads $\mathbb E\|J^\top g\|^2\sim\epsilon^{-1/2}$ at $k=1$. A sampled row below $\epsilon$ whose
+  Upstream of $q$, $k$, and every group of the block when it repeats, is refused there: the stream's gradient
+  through $W_q^\top$ reads $\mathbb E\|J^\top g\|^2\sim\epsilon^{-1/2}$ at $k=1$. A sampled row below $\epsilon$ whose
   law (median over the particles) is not is a tail draw, not refused. Validated on token embedding → delta rule →
   norm → readout: $W_v$'s limit κ 13.1 ± 5.9 against executed 11.8 ± 0.9 / 12.1 ± 0.6 (width 1 / 4), unmoved by the
   norm's $\epsilon$ from $10^{-12}$ to $10^{-3}$; $W_q$'s executed κ 1250 ± 1180 at $10^{-12}$, 13 ± 52 at

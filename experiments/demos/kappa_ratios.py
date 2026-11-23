@@ -73,7 +73,7 @@ def _steps(name: str, replicas: int, virtual: int, vocab: int | None, only=()) -
 def _one(name: str, group: str, replicas: int, virtual: int, vocab: int | None) -> None:
     cfg = _config(name, vocab)
     model = architecture_part.graph_model(cfg)
-    (found,) = first_steps(model, ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs, seq_len=cfg.seq,
+    (found,) = first_steps(model, ADAM, betas=tuple(cfg.betas), eps=cfg.eps, batch=cfg.batch_seqs, seq_len=cfg.seq,
                            data=architecture_part.data_law(model), replicas=replicas, virtual=virtual,
                            groups={group}).values()
     path = _path(name, replicas, virtual, vocab, group)

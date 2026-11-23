@@ -22,7 +22,7 @@ from tensor_engine.primitives.norm import _degenerate, _reach
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.tp.program import LimitModel
@@ -363,9 +363,9 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
 
 
 def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
-    """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
-    it is admissible, and the step term in E[a]'s and E[b]'s bounds (`_bounded`, in that order) is each one's removed
-    h^2 term times 3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
+    """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity
+    (within `kappa.REACH`), and the step term in E[a]'s and E[b]'s bounds (`_bounded`, in that order) is each one's
+    removed h^2 term times 3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
     seen = []
 
     def spy(term, reach):
@@ -379,17 +379,27 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     assert len(seen) == 2, seen
     for term, reach, bound in seen:
         q = reach ** 2 / (1 - reach ** 2)
-        assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
+        assert reach == found.reach and 0.3 < reach <= kappa.REACH, found
         assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
     assert found.a_error >= seen[0][2] and found.b_error >= seen[1][2]
 
 
-def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
-    """The control with h scaled by 6e-4: rho ~ 0.7 is inside the smooth region but past rho^2 = 3/7."""
-    found = first_steps(_model(_constant_layer_norm(6e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
-                        groups={"Z"})["Z"]
-    assert isinstance(found, Undetermined), found
-    assert "at rho^2 >= 3/7 the removed h^2 term no longer bounds the step's remainder" in found.reason, found
+STENCIL = 1e-2      # `executed`'s stencil scale beside a singularity the piloted one reaches (rho ~ 0.7 and ~ 5 below)
+
+
+@pytest.mark.parametrize("control", [6e-4, 1e-4])
+def test_a_stencil_reaching_past_its_bound_runs_at_a_smaller_step_and_bounds_the_executed_kappa(control, monkeypatch):
+    """The control with h scaled by 6e-4 and 1e-4: the piloted stencil reaches rho ~ 0.7 (past rho^2 = 3/7, where the
+    removed h^2 term stops bounding the remainder) and past the singularity sqrt((s + eps) / m) itself; rho is linear
+    in c, so each replica halves its step under `kappa.REACH`, and the limit's kappa bounds the executed one at width
+    ratio 16, its own stencil scaled by `STENCIL` to stay inside the finite model's smooth region."""
+    found = first_steps(_model(_constant_layer_norm(control), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE,
+                        replicas=REPLICAS, groups={"Z"})["Z"]
+    assert isinstance(found, FirstStep) and kappa.REACH / 2 < found.reach <= kappa.REACH, found
+    monkeypatch.setattr(kappa, "MOVE", kappa.MOVE * STENCIL)
+    run = executed(_model(_constant_layer_norm(control), ADAM, CONSTANT_BASE, 16.0), ADAM, "Z", **CONSTANT_PROBE,
+                   seeds=range(64))
+    assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
 
 
 def refused(found) -> str:
@@ -398,11 +408,10 @@ def refused(found) -> str:
 
 
 def _not_crossing(found) -> bool:
-    """Determined, or refused only by the estimate (too few replicas here, a sign-like step on particle averages, or
-    an underived b_perp: read after every crossing), not for a crossed backward."""
+    """Determined, or refused only by the estimate (too few replicas here, or a sign-like step on particle
+    averages), not for a crossed backward."""
     return isinstance(found, FirstStep) or found.reason.startswith(("kappa ", "no quadratic optimum",
-                                                                     "a step not linear in the gradient",
-                                                                     "its readout's input"))
+                                                                     "a step not linear in the gradient"))
 
 
 def _delta_readout(eps: float = 1e-12) -> Graph:
@@ -585,15 +594,6 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
     assert _not_crossing(found["W_out"]), found["W_out"]
 
 
-def test_a_step_leaving_a_normalisers_smooth_region_is_refused():
-    """The control with h scaled by 1e-4: the statistic is 1e-8, above eps, but Z's stencil moves the input past
-    sqrt((s + eps) / m), where its normalisation stops being analytic in c: no admissible step."""
-    found = first_steps(_model(_constant_layer_norm(1e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2,
-                        groups={"Z"})
-    assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
-    assert "the smooth region of ln@0 (reach " in found["Z"].reason, found["Z"]
-
-
 def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer_is_not():
     """hardswish(3 + Z h), Z zero-initialised: every width coordinate sits on the kink at 3 (an atom of their law, which
     averaging does not smooth: b ~ 1 / h), so Z's step is refused; a relu MLP's hidden kinks are averaged."""
@@ -732,9 +732,10 @@ def _growing(*names: str) -> SimpleNamespace:
     return model
 
 
-def test_a_kink_on_fixed_dims_the_step_crosses_is_refused_naming_the_op():
-    """The stencil gate reads the activation's reach on a fixed-size row. A step across abs's kink is refused and a
-    step leaving the row fixed (as a readout step does) is admissible."""
+def test_a_kink_on_fixed_dims_reads_its_reach_under_the_ops_output():
+    """The stencil gate reads the activation's reach on a fixed-size row, linear in c: past abs's kink at c = 2 (which
+    `_replica` halves under `kappa.REACH`), a quarter of the way at 0.25, and 0 for a step leaving the row fixed (as a
+    readout step does)."""
     g = Graph()
     d = g.dim("d")
     op = g.act(g.input("x", d, encoding="dense"), "abs", name="k").producer
@@ -754,11 +755,11 @@ def test_a_kink_on_fixed_dims_the_step_crosses_is_refused_naming_the_op():
         x = SimpleNamespace(axes=(d,), shape=(2,), value=value)
         return of(op).limit(op, model, [x], 0, "k@0")
 
-    with pytest.raises(LimitRefusal, match=r"^no admissible step: at c = .*smooth region of k@0 \(reach "):
-        kappa._admissible(SimpleNamespace(limit=model, forward=forward), 2.0)
+    line = SimpleNamespace(limit=model, forward=forward)
+    assert kappa._admissible(line, 2.0)[1] == {"k": 2.0} and kappa._admissible(line, 0.25)[1] == {"k": 0.25}
     unchanged = SimpleNamespace(limit=model, forward=lambda _: forward(0))
     logits, reach = kappa._admissible(unchanged, 2.0)
-    assert torch.equal(logits, init.coef(0).abs()) and reach == 0.0
+    assert torch.equal(logits, init.coef(0).abs()) and reach == {"k": 0.0}
 
 
 def test_a_crossing_entry_is_averaged_only_where_its_deciding_order_varies_along_a_growing_dim():
@@ -866,7 +867,7 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     seen, screened = [], []
     stated = () if doubling_score is None else (FIXED_EPS_PARTICLES,)
 
-    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
+    def run(model, group, rules, optimizer, betas, eps, virtual, seed, data, batches, step):
         seen.append((virtual, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
@@ -880,7 +881,8 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     monkeypatch.setattr(kappa, "_run", run)
     monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
     monkeypatch.setattr(kappa, "_doubling", screen)
-    found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
+    found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, DEFAULT_EPS, BATCH, SEQ,
+                         PROBE["data"], 6, 8, 3)
     assert seen == [(v, s) for v in (4, 8, 16) for s in range(3, 9)]
     if doubling_score == 2.0:
         assert isinstance(found, kappa.Unbounded) and "does not halve per doubling" in found.reason, found
@@ -915,7 +917,7 @@ def test_the_limit_readout_reduces_classes_across_the_old_particle_cutoff():
         gen = torch.Generator().manual_seed(0)
         batches = [kappa.probe(model.graph, model.shape.base, 2, 2, data, gen) for _ in range(2)]
         rules = {n: r if n == "W_out" else replace(r, lr=None) for n, r in model.rules.items()}
-        line = kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, 2, 0, data, *batches)
+        line = kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, DEFAULT_EPS, 2, 0, data, *batches)
         assert line.readout.classes.classes == classes
         assert line.forward(0.0).shape == (2, 4, 2)
     with pytest.raises(LimitRefusal, match="not a plain linear readout's output"):
@@ -935,7 +937,7 @@ def test_a_run_at_a_full_vocabulary_holds_no_class_sized_array(optimizer):
     gen = torch.Generator().manual_seed(0)
     batches = [kappa.probe(model.graph, model.shape.base, BATCH, SEQ, data, gen) for _ in range(2)]
     rules = {n: r if n == "W_h" else replace(r, lr=None) for n, r in model.rules.items()}
-    line = kappa._stepped(model, "W_h", rules, optimizer, DEFAULT_BETAS, 4, 0, data, *batches)
+    line = kappa._stepped(model, "W_h", rules, optimizer, DEFAULT_BETAS, DEFAULT_EPS, 4, 0, data, *batches)
     classes = 2 if optimizer is SGD else len(torch.unique(batches[0][1])) + 1
     shapes = [n.shape for n in line.limit.params.values() if hasattr(n, "shape")]
     shapes += [n.shape for n in line.limit.values.values()]
@@ -967,7 +969,8 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
                                scales=torch.ones(rows, dtype=torch.float64)) if unit else c
             kappa._classes = reduced
             try:
-                lines.append(kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, 64, seed, PROBE["data"], *batches))
+                lines.append(kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, DEFAULT_EPS, 64, seed,
+                                            PROBE["data"], *batches))
             finally:
                 kappa._classes = classes
         f_unit, f = ((line.forward(1e-3) - line.forward(-1e-3)) / 2e-3 for line in lines)
