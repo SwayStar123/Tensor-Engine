@@ -223,12 +223,14 @@ theorem action_upper (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudo
         have hCoefficient := (hη.mul hSlope).mul hzG
         have hSq : Tendsto (fun n => rmsTerm j n (z n) ^ 2) atTop
             (𝓝 ((-u.η * deriv (u.loss j) f * G) ^ 2 * M)) := by
-          simpa only [rmsTerm, hiddenActionTerm, rms_scaled_sq, Function.comp_apply] using
-            (hCoefficient.pow 2).mul hzM
-        simpa only [rmsTerm, Function.comp_apply, Real.sqrt_sq
-          (Soundness.rms_nonneg _)] using Real.continuous_sqrt.continuousAt.tendsto.comp hSq
-      exact upper_of_normalized_limit (by
-        simpa only [normalized, widthScale, neg_zero, Real.rpow_zero, div_one] using hLimit)
+          refine ((hCoefficient.pow 2).mul hzM).congr fun n => ?_
+          exact (rms_scaled_sq _ _).symm
+        refine (Real.continuous_sqrt.continuousAt.tendsto.comp hSq).congr fun n => ?_
+        exact Real.sqrt_sq (Soundness.rms_nonneg _)
+      have h0 : normalized (rmsTerm j) 0 = rmsTerm j := by
+        funext n z
+        simp only [normalized, widthScale, neg_zero, Real.rpow_zero, div_one]
+      exact upper_of_normalized_limit (e := 0) (by rw [h0]; exact hLimit)
     choose B hB hBound using hTerm
     have hAll : ∀ᵐ z ∂widthLaw k d, ∀ j ∈ Finset.range t,
         ∀ᶠ n in atTop, |rmsTerm j n (z n)| ≤ B j := by
@@ -269,7 +271,7 @@ private theorem not_lower_of_positive_rate {s : Statistic k d} {e : ℝ} (he : 0
   rintro ⟨A, hA, hLower⟩
   obtain ⟨B, _, hUpper⟩ := hu
   have hScale : Tendsto (fun n : ℕ => widthScale n e) atTop (𝓝 0) :=
-    (Real.tendsto_rpow_neg_atTop he).comp tendsto_natCast_atTop_atTop
+    (tendsto_rpow_neg_atTop he).comp tendsto_natCast_atTop_atTop
   have hScaled : Tendsto (fun n : ℕ => B * widthScale n e) atTop (𝓝 (B * 0)) :=
     tendsto_const_nhds.mul hScale
   have hSmall : ∀ᶠ n : ℕ in atTop, B * widthScale n e < A :=
