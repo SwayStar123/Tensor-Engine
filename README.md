@@ -455,7 +455,8 @@ stays the user's. Not landed yet.
 
 Defaults preserve slow-memory Adam and fixed-memory post-filter normalisers. Adam may instead be declared hybrid
 (fixed beta1, slow beta2); under `TrainingScale.noise_dominated(duration_exponent=γ_D)` its lr scales as `B^1/2 D^γ_D`,
-decay as its per-step `B/D` over lr and epsilon as `B^-1/2`; γ_D = −½ is the matched horizon (D / B_simple fixed).
+decay as its per-step `B/D` over lr and epsilon as `B^-1/2` (co-scaled with √v, a stated default; Complete(d)P's
+`√(D/B)` is a recorded disagreement); γ_D = −½ is the matched horizon (D / B_simple fixed).
 
 Adding a primitive or an optimizer means writing one small rule. Nothing in the engine is specific to an
 architecture, a layer role or an optimizer. Roles such as "embedding" or "readout" are derived from the

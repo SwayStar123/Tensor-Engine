@@ -285,7 +285,9 @@ def in_claim_gauge(rule, claims, name, quantity):
 # Goyal et al. 2017; Jastrzebski et al. 2017; no reference files, not checked). It holds at a fixed momentum beta1;
 # the engine's default SGD memory is slow (1 - beta1 ~ B/D), whose executed heavy-ball gain 1/(1 - beta1) ~ D/B the lr
 # absorbs, so its weak-force lr is B^2 D^-3/2: a differing assumption (memory class), not a mismatch. Malladi et al.
-# give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md`, §4, [sqrt_scaling:9]);
+# give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md`, §4, [sqrt_scaling:9]); the table's lr,
+# eps, beta and step cells are that rule with kappa = m_B/m_D [tab:40,47,58,59,61], its eps cell not derived
+# [cdp:99-104].
 # Complete(d)P gives AdamLH weight decay m_lambda = m_eta^2 (`docs/papers/complete_d_p.md`, §4.3, [cdp:109]).
 COMPLETE_D_P_SCHEDULE = {
     "lr": Mono.of(batch="1/2", tokens="-1/2"),
@@ -367,11 +369,17 @@ for _name in ("alpha", "s_qk", "s_z"):
     KNOWN_DISAGREEMENTS[("NGPT_SCALARS", _name, "lr_over_matrix_lr")] = _NGPT_EQUAL_RATE
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
-    "Paper error (inconsistent with their own principle). Engine: eps tracks sqrt(v) = sigma B^-1/2, no D factor "
-    "(docs/papers/adaptive_sde.md [sqrt_scaling:8-10]). Complete(d)P's "
-    "sqrt(m_D/m_B) [tab:47], not derived in their text [cdp:99-104], is their lr factor inverted: it keeps Malladi's "
-    "eps*eta fixed while sigma*eta moves along D, so eps/sigma grows as sqrt(D), against their own eps-matches-gradient "
-    "principle [app:169,179,185]. Both agree at fixed D; measured in tests/test_rule_findings.py."
+    "Inconsistent (not derived; breaks its own principle). Engine: eps keeps e = eps / sqrt(v), so "
+    "noise-dominated eps ~ sigma B^-1/2 with no D factor (Adam's exact scale invariance, claim "
+    "adam_sde_scale_invariance; Malladi's eps / sqrt(kappa), docs/papers/adaptive_sde.md [sqrt_scaling:8-10]). "
+    "Complete(d)P's sqrt(m_D/m_B) [tab:47], not derived in its text [cdp:99-104], is Malladi's batch rule with "
+    "kappa = m_B/m_D in its lr, eps, beta and step cells (so no change when B and D grow together [cdp:151-154]): "
+    "exact only if the one-sample gradient noise grows as sqrt(D); it does not for a fixed loss (sqrt(v) ~ D^0, "
+    "measured), so the factor breaks its own eps-matches-gradient principle [app:169,179,185]. On the family where its "
+    "lr rule is a match (mean gradient ~ D^-1/2 at fixed one-sample noise) Malladi's theorem gives D^0. Both agree "
+    "at fixed D and are indistinguishable while eps / sqrt(v) * sqrt(m_D) << 1. Neither is a proved final-loss optimum "
+    "along D on a fixed problem (the paper's growing eps acts as an lr cut). sqrt(v) measured in "
+    "tests/test_rule_findings.py."
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (

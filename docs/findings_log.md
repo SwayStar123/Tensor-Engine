@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — Adam eps along duration: Complete(d)P's sqrt(D) is Malladi's batch rule, exact only under sqrt(D) noise
+
+- **Theory.** No engine exponent changes. Adam's step is exactly invariant under (g, eps) -> (c g, c eps) (claim
+  adam_sde_scale_invariance), so keeping e = eps / sqrt(v) gives noise-dominated eps ~ sigma B^-1/2: exact along batch,
+  and along D on the iso-horizon family (mean gradient ~ D^-1/2 at fixed one-sample noise), where Malladi's theorem
+  under this gauge gives D^0. Complete(d)P's table [tab:40,47,58,59,61] is Malladi's batch rule with kappa = m_B/m_D
+  in its lr, eps, beta and step cells (its "no HP change when B and D grow together" [cdp:151-154]): exact only if the
+  one-sample noise grows as sqrt(D); it does not for a fixed loss (sqrt(v) ~ D^0, measured), so the factor breaks its
+  own eps-matches-gradient principle. Along D on a fixed problem neither rule is an invariance: keeping e is a
+  matching choice, not a final-loss optimum; at the D^-1/2 lr the paper's growing eps acts as an lr cut (per-entry lr
+  exponent along D: -1/2 - 1/2 rho/(1+rho), rho = eps / sqrt(v)). The rules are indistinguishable while
+  (eps / sqrt(v)) sqrt(m_D) << 1; where eps dominates, the paper's rule is the engine's `FIXED_DOMINANT` at
+  gamma_D = -1 (tests/test_rule_findings.py section 6).
+- **Engine.** An emitted eps now states its response (`co-scaled eps`; `dominant eps`: unchecked range, only lr / eps
+  determined). Signal-dominated with gamma_D asserted stays refused, eps included (a mean-dominated eps ~ A takes the
+  family's D power, which the assertion sets aside).
+- **Experiment.** TBD
+
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

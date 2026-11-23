@@ -30,7 +30,7 @@ from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.gain import Gain
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
-from tensor_engine.sde import schedule
+from tensor_engine.sde import matched_horizon, schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.validate import SMALL_SIZES, conformance, fired, off
 from tests import references as ref
@@ -974,14 +974,28 @@ def test_sgd_lr_holds_for_the_use_mean_step():
 
 def test_engine_eps_is_root_v_in_both_regimes():
     """eps follows the root second moment b: sigma B^-1/2 noise-dominated, |A| signal-dominated (on the iso-horizon
-    family A ~ D^-1/2 at A / sigma = 100); Complete(d)P's sqrt(D / B) differs by exactly D^1/2."""
+    family A ~ D^-1/2 at A / sigma = 100). The paper's difference: tests/test_batch_duration.py."""
     ranges = (("batch", 16, 64), ("tokens", 4096, 16384))
     noisy = schedule(Elementwise(), WEAK)
     signal_scale = TrainingScale(WEAK.mean_gradient, axis_ranges=ranges, mean_noise_ratio=100)
     signal = schedule(Elementwise(), signal_scale)
     assert noisy.eps == Mono.of(batch="-1/2")
     assert signal.eps == signal_scale.mean_gradient
-    assert ref.COMPLETE_D_P_SCHEDULE["eps"] - noisy.eps == Mono.of(tokens="1/2")
+
+
+def test_complete_d_p_eps_dominant_limit_is_the_engines_dominant_rule_at_gamma_minus_one():
+    """Complete(d)P's eps over the co-scaled eps (e = eps / sqrt(v)) grows along D only; where it dominates, the
+    paper's step is lr / eps, the engine's `FIXED_DOMINANT` rule at gamma_D = matched - e's D power = -1, not the
+    paper's own -1/2 (findings 2026-11-23)."""
+    paper = ref.COMPLETE_D_P_SCHEDULE
+    family = replace(WEAK, duration_exponent=None)
+    e = paper["eps"] - ref.at_matched_horizon(Elementwise(), family).eps
+    assert e.axes == {"tokens"} and e.get("tokens") > 0
+    dominant = replace(family, epsilon_response="fixed_dominant")
+    gamma = matched_horizon(schedule(Elementwise(), dominant).lr) - e.get("tokens")
+    limit = schedule(Elementwise(), replace(dominant, duration_exponent=gamma))
+    assert limit.eps == Mono() and limit.lr == paper["lr"] - paper["eps"]
+    assert gamma == -1
 
 
 def _root_v_over_one_use(batch: int, tokens: int, seed: int, base_batch: int = 8,

@@ -124,7 +124,8 @@ ISO_HORIZON = Stated(
 )
 UNREAD_DURATION_EXPONENT = (
     "an asserted duration exponent sets a joint drift-diffusion match's tokens power; a declared response or a "
-    "mean-dominated drift-only rule takes its D power from its own statement instead (the whole schedule refused)"
+    "mean-dominated drift-only rule takes its D power from its own statement instead (the whole schedule refused, eps "
+    "included: a mean-dominated eps ~ A takes the family's D power, which the assertion sets aside)"
 )
 
 
@@ -138,6 +139,19 @@ def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
         "and step diffusion move with gamma_D, decay and coupled L2 against it; eps, betas and per-step decay do not. "
         f"The matched horizon (D / B_simple fixed) is gamma_D = {matched}.",
     )
+
+
+CO_SCALED_EPS = Stated(
+    "co-scaled eps",
+    "eps scales as the damped quantity it is added to, keeping the step degree-0 homogeneous in (gradient, eps): its "
+    "eps half is exact along batch (for Adam, claim adam_sde_scale_invariance) and along duration on the iso-horizon "
+    "family, the lr and steps resting on the memory-class limit; along duration on a fixed problem a matching choice, "
+    "not a final-loss optimum.")
+DOMINANT_EPS = Stated(
+    "dominant eps",
+    "eps dominates every damped quantity it is added to over the whole transfer range and run (binding wherever that "
+    "quantity is largest over the range; not checked), so the step is read without them and only lr / eps is "
+    "determined (a constant eps is a gauge).")
 
 
 _MATCHED_HORIZON_IS = "the matched horizon is gamma_D = "
@@ -198,9 +212,9 @@ SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
     "The filter clocks scale with the horizon (1 - beta_i = c_i B/D) and the bias-corrected state converges jointly "
     "with the parameters from its zero init, entrance included (equations: findings 2026-11-10); proved on paper for "
-    "Adam (e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments "
-    "(P47 1), for sign with Sigma_ii >= lambda > 0 (external derivation P47 item 1, refereed); assumed for other "
-    "readouts.",
+    "Adam with eps co-scaled (fixed e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 "
+    "and uniform fourth moments (P47 1), for sign with Sigma_ii >= lambda > 0 (external derivation P47 item 1, "
+    "refereed); assumed for other readouts (a dominant eps's linear one included).",
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",
@@ -1323,6 +1337,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             coupled_l2 = unknown if coupled_l2 is not None else None
         else:
             assumptions.append(cap)
+    if damping is not None and not isinstance(eps, Undetermined):
+        assumptions.append(DOMINANT_EPS if eps_response is EpsilonResponse.FIXED_DOMINANT else CO_SCALED_EPS)
     if shared and not isinstance(eps, Undetermined):
         assumptions.append(SHARED_DAMPING)
     if joint_match and scale.duration_exponent is not None and is_mono(lr):

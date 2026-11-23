@@ -22,14 +22,15 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MON
 from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, is_mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
-from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
-                               DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
+from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
+                               FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
+                               HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
@@ -129,22 +130,15 @@ def test_adam_regime_rows_off_the_family_are_refused(scale):
     assert schedule(Elementwise(), scale).lr == Undetermined(NO_ISO_HORIZON_FAMILY)
 
 
-def test_complete_d_p_schedule_keeps_paper_claim_separate_from_engine_result():
-    result = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2")))
-    engine = {
-        "lr": result.lr,
-        "weight_decay": result.weight_decay,
-        "one_minus_beta1": result.one_minus_beta1,
-        "one_minus_beta2": result.one_minus_beta2,
-        "eps": result.eps,
-        "steps": result.steps,
-    }
-    for quantity, paper_claim in ref.COMPLETE_D_P_SCHEDULE.items():
-        key = ("COMPLETE_D_P_SCHEDULE", quantity)
-        if key in ref.KNOWN_DISAGREEMENTS:
-            assert engine[quantity] != paper_claim
-        else:
-            assert engine[quantity] == paper_claim
+def test_complete_d_p_schedule_differs_from_the_engine_in_eps_alone_by_d_half():
+    """Every Complete(d)P Table 1 field is the engine's matched-horizon schedule on the noise-dominated family but eps,
+    the one recorded disagreement: theirs is the engine's times D^1/2."""
+    result = ref.at_matched_horizon(Elementwise(), TrainingScale.noise_dominated(duration_exponent=None))
+    assert [key for key in ref.KNOWN_DISAGREEMENTS if key[0] == "COMPLETE_D_P_SCHEDULE"] == [
+        ("COMPLETE_D_P_SCHEDULE", "eps")]
+    for quantity, paper in ref.COMPLETE_D_P_SCHEDULE.items():
+        engine = getattr(result, quantity)
+        assert (paper - engine == Mono.of(tokens="1/2")) if quantity == "eps" else (paper == engine), quantity
 
 
 @pytest.mark.parametrize("transform", [Elementwise(), Elementwise(memory_class="hybrid"),
@@ -867,10 +861,46 @@ def test_innovations_exclude_a_skewed_stationary_response():
         TrainingScale(innovations="heavy_tailed")
 
 
-def test_epsilon_constant_offset_is_derived():
-    result = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2"), epsilon_response="fixed_dominant"))
-    assert result.eps == Mono()
-    assert result.lr == Mono.of(batch=1, tokens="-1/2")
+def test_a_dominant_eps_is_the_co_scaled_rule_in_the_constant_eps_gauge():
+    """`FIXED_DOMINANT` keeps the co-scaled rule's lr / eps and per-step decay, with eps held constant."""
+    co_scaled = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2")))
+    dominant = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2"), epsilon_response="fixed_dominant"))
+    assert dominant.eps == Mono()
+    assert dominant.lr - dominant.eps == co_scaled.lr - co_scaled.eps
+    assert dominant.weight_decay_decoupled == co_scaled.weight_decay_decoupled
+
+
+EPS_PREMISES = (CO_SCALED_EPS.name, DOMINANT_EPS.name)
+
+
+def _eps_premises(transform, **kwargs):
+    return [a for a in schedule(transform, ranged(Mono.of(tokens="-1/2"), **kwargs)).assumes if a.name in EPS_PREMISES]
+
+
+@pytest.mark.parametrize("memory", ["slow", "hybrid", "fixed"])
+def test_an_emitted_eps_states_its_response(memory):
+    """A damped eps factor carries its response's premise, the same whether the user declares it or not."""
+    adam = Elementwise(memory_class=memory)
+    assert _eps_premises(adam) == _eps_premises(adam, epsilon_response="co_scaled") == [CO_SCALED_EPS]
+    assert _eps_premises(adam, epsilon_response="fixed_dominant") == [DOMINANT_EPS]
+
+
+@pytest.mark.parametrize("transform,scale", [
+    (LION.transform, ranged(Mono.of(tokens="-1/2"))), (Identity(), ranged(Mono.of(tokens="-1/2"))),
+    (Elementwise(), ranged(Mono.of(tokens="-1/2"), epsilon_response="undetermined")),
+    (Elementwise(), ranged(Mono())),        # off the family: eps refused
+])
+def test_no_eps_premise_without_an_emitted_eps(transform, scale):
+    result = schedule(transform, scale)
+    assert not is_mono(result.eps)
+    assert not [a for a in result.assumes if a.name in EPS_PREMISES]
+
+
+def test_the_shipped_rules_carry_the_eps_premise():
+    for optimizer, count in ((ADAM, 1), (LION, 0)):
+        derivation = derive_for(mlp(), optimizer)
+        for rule in parameterize(derivation, optimizer, training=WEAK).values():
+            assert sum(a.name in EPS_PREMISES for a in rule.assumes) == count, optimizer
 
 
 @pytest.mark.parametrize("field", ["rho3", "eps_bias"])
