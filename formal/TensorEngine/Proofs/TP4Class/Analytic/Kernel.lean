@@ -1,10 +1,17 @@
 import TensorEngine.Proofs.TP4Class.Analytic.Observables
 import TensorEngine.Proofs.Blocks.GaussRows
+import TensorEngine.Proofs.CLT.GramPositive
+import TensorEngine.Proofs.CLT.JointGaussian
 import TensorEngine.Proofs.Programs.Master
+import TensorEngine.Proofs.Programs.Plumbing
 import Mathlib.Analysis.Matrix.Order
+import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import TensorEngine.Proofs.Limits.PseudoLipschitz
 import TensorEngine.Soundness.RatesBasic
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
+import Mathlib.MeasureTheory.Measure.Prokhorov
+import Mathlib.MeasureTheory.Constructions.BorelSpace.Real
+import Mathlib.Topology.Metrizable.Urysohn
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 
@@ -91,11 +98,6 @@ def GaussianInitialization (N : Network k d) (law : ProbabilityMeasure (Input d 
         (∑ i, ∑ j, v i * featureCov N.act (k + 1) (xs i) (xs j) * v j).toNNReal else 0)
 
 variable (N : Network k d)
-
-/-- Conditional Gaussian readout of the initialization Gram [MP:384–399]. -/
-theorem initial_law (hφ : Smooth N.act) (hi : N.param.InitStable) :
-    ∃ law, InitialLaw N law ∧ GaussianInitialization N law := by
-  sorry
 
 /-- Positivity can be tested on the covariance matrix of each panel. -/
 private lemma positiveKernel_iff_matrix (K : Kernel d) :
@@ -624,6 +626,290 @@ private theorem cvp_of_width_limit {s : Statistic k d} {a : ℝ} (hs : AtLimit s
     measurableSet_le measurable_const ((hm n).sub_const a).abs
   rw [← Measure.infinitePi_map_eval (drawLaw k d) n]
   exact (Measure.map_apply (measurable_pi_apply n) hset).symm
+
+/-- Two readout step sizes isolate the untrained feature Gram on the very same draw. -/
+private lemma initial_feature_gram (hφ : Smooth N.act) (hi : N.param.InitStable) (ξ ζ : Input d) :
+    AtLimit (fun n z => Training.gram ((initWeights N.param z).x N.act ξ (Fin.last k))
+      ((initWeights N.param z).x N.act ζ (Fin.last k))) (featureCov N.act (k + 1) ξ ζ) := by
+  classical
+  let cost (q : ℝ) (j : Fin (k + 2)) := if j = Fin.last (k + 1) then q else 4
+  let M (q : ℝ) : Network k d :=
+    ⟨⟨fun j => cost q j / 2, fun j => N.param.initCost j - cost q j / 2, 0⟩, N.act⟩
+  have hc (q : ℝ) (j : Fin (k + 2)) : (M q).param.initCost j = N.param.initCost j := by
+    change cost q j / 2 + (N.param.initCost j - cost q j / 2) = _
+    ring
+  have hstep (q : ℝ) (j : Fin (k + 2)) : (M q).param.stepCost j = cost q j := by
+    change 2 * (cost q j / 2) + 0 = _
+    ring
+  have hbody (q : ℝ) (j : Layer k) : (M q).param.stepCost j.castSucc = 4 := by
+    simp [hstep, cost, Fin.castSucc_ne_last]
+  have hout (q : ℝ) : (M q).param.stepCost (Fin.last _) = q := by simp [hstep, cost]
+  have hLayer (q : ℝ) (hq : 1 ≤ q) (j : Layer k) : 3 ≤ (M q).param.layerR j := by
+    have hb : 0 ≤ AbcParam.firstIndicator j := by
+      unfold AbcParam.firstIndicator
+      split <;> norm_num
+    have hm : 0 ≤ min (N.param.initCost (Fin.last _)) q :=
+      le_min (by linarith [hi.2]) (by linarith)
+    rw [AbcParam.layerR, AbcParam.bodyCost, hc, hout, hbody]
+    linarith
+  have hlim (q : ℝ) (hq : 1 ≤ q) : AtLimit (finiteTangent (M q) ξ ζ)
+      (if q = 1 then featureCov N.act (k + 1) ξ ζ else 0) := by
+    have hr : 3 ≤ (M q).param.r :=
+      (Finset.le_inf'_iff Finset.univ_nonempty (M q).param.layerR).2 fun j _ => hLayer q hq j
+    have hinit : (M q).param.InitStable := by simpa only [AbcParam.InitStable, hc] using hi
+    have hp : (M q).param.Pseudostable := by
+      refine ⟨hinit, ?_, ?_, ?_⟩
+      · exact (by norm_num : (0 : ℝ) ≤ 3).trans hr
+      · exact hq.trans_eq (hout q).symm
+      · rw [hc]
+        linarith [hi.2]
+    have hoff (j : Layer k) : (M q).param.initCost (Fin.last _) + (M q).param.layerR j ≠ 1 := by
+      rw [hc]
+      intro he
+      linarith [hLayer q hq j, hi.2]
+    simpa [tangentKernel, hout, hoff] using
+      finite_tangent_limit (M q) hφ hp (by linarith) ξ ζ
+  have hw (q : ℝ) {n : ℕ} (z : Draw k d n) : initWeights (M q).param z = initWeights N.param z := by
+    simp only [initWeights, hc]
+  have h1 := hlim 1 le_rfl
+  have h2 := hlim 2 (by norm_num)
+  simp only [if_pos rfl] at h1
+  rw [if_neg (by norm_num : (2 : ℝ) ≠ 1)] at h2
+  have hinv : Tendsto (fun n : ℕ => (n : ℝ)⁻¹) atTop (𝓝 0) :=
+    tendsto_inv_atTop_zero.comp tendsto_natCast_atTop_atTop
+  have hd : Tendsto (fun n : ℕ => 1 - (n : ℝ)⁻¹) atTop (𝓝 1) := by
+    simpa only [sub_zero] using (tendsto_const_nhds (x := (1 : ℝ))).sub hinv
+  filter_upwards [h1, h2] with z hz₁ hz₂
+  have h := ((hz₁.sub hz₂).div hd one_ne_zero)
+  simp only [sub_zero, div_one] at h
+  refine h.congr' ((eventually_gt_atTop (1 : ℕ)).mono fun n hn => ?_)
+  have hn' : (1 : ℝ) < n := by exact_mod_cast hn
+  simp only [finiteTangent, hw, hbody, hout]
+  rw [add_sub_add_right_eq_sub]
+  have hden : 1 - (n : ℝ)⁻¹ ≠ 0 := sub_ne_zero.mpr (ne_of_gt (inv_lt_one_of_one_lt₀ hn'))
+  apply (div_eq_iff hden).2
+  simp only [Training.gram, widthScale, Real.rpow_neg_one, Real.rpow_one,
+    Real.rpow_neg (Nat.cast_nonneg n), Real.rpow_two]
+  field_simp [ne_of_gt (zero_lt_one.trans hn')] <;> ring
+
+/-- Replacing the last Gaussian column by an independent copy preserves the draw law. -/
+private lemma refresh_readout_mp (n : ℕ) :
+    MeasurePreserving (fun p : Draw k d n × (Fin n → ℝ) =>
+      (snocCol (initCol p.1.1, p.2), p.1.2))
+      ((drawLaw k d n).prod (stdPi n)) (drawLaw k d n) := by
+  let μ := Limits.weightLaw n d
+  let ν := matsLaw k n
+  let γ := stdPi n
+  have hdrop : MeasurePreserving initCol (Limits.weightLaw n (d + 1)) μ :=
+    ⟨measurable_initCol n d, weightLaw_map_initCol n d⟩
+  have ha := measurePreserving_prodAssoc μ ν γ
+  have hb := (MeasurePreserving.id μ).prod (Measure.measurePreserving_swap (μ := ν) (ν := γ))
+  have hc := (measurePreserving_prodAssoc μ γ ν).symm MeasurableEquiv.prodAssoc
+  exact ((measurePreserving_snocCol n d).prod (MeasurePreserving.id ν)).comp
+    (hc.comp (hb.comp (ha.comp ((hdrop.prod (MeasurePreserving.id ν)).prod (MeasurePreserving.id γ)))))
+
+/-- The independent readout acts linearly on the original draw's hidden features. -/
+private lemma refreshed_initial_logit {n : ℕ} (ξ : Input d) (z : Draw k d n) (v : Fin n → ℝ) :
+    initialLogit N ξ n (snocCol (initCol z.1, v), z.2) =
+      ∑ j, (widthScale n (N.param.initCost (Fin.last _)) *
+        (initWeights N.param z).x N.act ξ (Fin.last k) j) * v j := by
+  let z' : Draw k d n := (snocCol (initCol z.1, v), z.2)
+  have h (l : Layer k) : (initWeights N.param z').h N.act ξ l = (initWeights N.param z).h N.act ξ l := by
+    induction l using Fin.induction with
+    | zero =>
+      simp only [Weights.h, Fin.induction_zero, initWeights, Training.Ue, z', snocCol,
+        Fin.snoc_castSucc, initCol, Fin.init]
+    | succ j ih =>
+      simp only [Weights.h, Fin.induction_succ] at ih ⊢
+      rw [ih]
+  change (initWeights N.param z').f N.act ξ = _
+  simp only [Weights.f, Ops.linear_apply, mul_one, Weights.x, h]
+  apply Finset.sum_congr rfl
+  intro j _
+  simp only [initWeights, Training.ve, z', snocCol, Fin.snoc_last]
+  ring
+
+/-- Only the critical readout scale retains the last-layer covariance [MP:382–399]. -/
+private def initialCovMatrix {m : ℕ} (xs : Fin m → Input d) : Matrix (Fin m) (Fin m) ℝ :=
+  Matrix.of fun i j => if N.param.initCost (Fin.last _) = 1 / 2 then
+    featureCov N.act (k + 1) (xs i) (xs j) else 0
+
+/-- Integrating out the fresh readout gives the joint limit, including singular panels. -/
+private lemma initial_panel_limit (hφ : Smooth N.act) (hi : N.param.InitStable)
+    {m : ℕ} (xs : Fin m → Input d)
+    (hx : ∀ n ξ j, Continuous (fun z : Draw k d n => (initWeights N.param z).x N.act ξ (Fin.last k) j))
+    (hf : ∀ ξ n, Continuous (initialLogit N ξ n)) :
+    (initialCovMatrix N xs).PosSemidef ∧
+    TendstoInDistribution (fun n (z : Draw k d n) i => initialLogit N (xs i) n z)
+      atTop WithLp.ofLp (drawLaw k d) (multivariateGaussian 0 (initialCovMatrix N xs)) := by
+  classical
+  let s := N.param.initCost (Fin.last (k + 1))
+  let b : ℝ := if s = 1 / 2 then 1 else 0
+  have hs : Tendsto (fun n : ℕ => (n : ℝ) ^ (1 - 2 * s)) atTop (𝓝 b) := by
+    by_cases he : s = 1 / 2
+    · have hz : 1 - 2 * s = 0 := by linarith
+      simp only [hz, Real.rpow_zero, b, if_pos he]
+      exact tendsto_const_nhds
+    · have hpos : 0 < 2 * s - 1 := by
+        have hlt : 1 / 2 < s := lt_of_le_of_ne hi.2 (Ne.symm he)
+        linarith
+      simpa only [b, if_neg he, neg_sub] using
+        (tendsto_rpow_neg_atTop hpos).comp tendsto_natCast_atTop_atTop
+  let A (n : ℕ) (z : Draw k d n) : Matrix (Fin m) (Fin n) ℝ := Matrix.of fun i j =>
+    widthScale n s * (initWeights N.param z).x N.act (xs i) (Fin.last k) j
+  have ha (n : ℕ) (i : Fin m) (j : Fin n) : Measurable (fun z => A n z i j) :=
+    measurable_const.mul (hx n (xs i) j).measurable
+  have hA (n : ℕ) : Measurable (A n) :=
+    measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => ha n i j
+  have hgram (i j : Fin m) : CvP (drawLaw k d) (fun n z => (A n z * (A n z).transpose) i j)
+      (initialCovMatrix N xs i j) := by
+    apply cvp_of_width_limit
+    · have hK : initialCovMatrix N xs i j = b * featureCov N.act (k + 1) (xs i) (xs j) := by
+        change (if s = 1 / 2 then _ else 0) = _
+        by_cases h : s = 1 / 2 <;> simp [b, h]
+      rw [hK]
+      filter_upwards [initial_feature_gram N hφ hi (xs i) (xs j)] with z hz
+      refine (hs.mul hz).congr' ((eventually_gt_atTop (0 : ℕ)).mono fun n hn => ?_)
+      have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+      have hscale : (n : ℝ) ^ (1 - 2 * s) / n = widthScale n s * widthScale n s := by
+        calc
+          _ = (n : ℝ) ^ (1 - 2 * s) / (n : ℝ) ^ (1 : ℝ) := by rw [Real.rpow_one]
+          _ = _ := by
+            rw [← Real.rpow_sub hn', widthScale, ← Real.rpow_add hn']
+            congr 1
+            ring
+      simp only [Training.gram, Matrix.mul_apply, Matrix.transpose_apply, A, Matrix.of_apply]
+      rw [show ∀ x : ℝ, (n : ℝ) ^ (1 - 2 * s) * (x / n) =
+        ((n : ℝ) ^ (1 - 2 * s) / n) * x from fun x => by ring, hscale, Finset.mul_sum]
+      exact Finset.sum_congr rfl fun a _ => by ring
+    · intro n
+      exact Finset.measurable_sum _ fun a _ => (ha n i a).mul (ha n j a)
+  refine ⟨CLT.gram_limit_posSemidef A hgram, ?_⟩
+  have h := CLT.gaussian_matrix_clt (drawLaw k d) A hA (initialCovMatrix N xs) hgram
+  let X (n : ℕ) (z : Draw k d n) (i : Fin m) := initialLogit N (xs i) n z
+  have hm (n : ℕ) : Measurable (X n) := measurable_pi_iff.2 fun i => (hf (xs i) n).measurable
+  refine ⟨fun n => (hm n).aemeasurable, h.aemeasurable_limit, h.tendsto.congr fun n => ?_⟩
+  apply Subtype.ext
+  let f (p : Draw k d n × (Fin n → ℝ)) : Draw k d n := (snocCol (initCol p.1.1, p.2), p.1.2)
+  have he : (fun p : Draw k d n × (Fin n → ℝ) => A n p.1 *ᵥ p.2) = X n ∘ f := by
+    funext p i
+    exact (refreshed_initial_logit N (xs i) p.1 p.2).symm
+  have hmp := refresh_readout_mp (k := k) (d := d) n
+  change (((drawLaw k d n).prod (stdPi n)).map _) = (drawLaw k d n).map (X n)
+  rw [he, ← Measure.map_map (hm n) hmp.measurable, hmp.map_eq]
+
+/-- A compactified path-law limit realizes all convergent real panel laws simultaneously. -/
+private lemma realize_initial_panels
+    (hc : ∀ ξ n, Continuous (initialLogit N ξ n)) :
+    ∃ law : ProbabilityMeasure (Input d → ℝ), ∀ (m : ℕ) (xs : Fin m → Input d)
+      (ν : ProbabilityMeasure (Fin m → ℝ)),
+      TendstoInDistribution (fun n (z : Draw k d n) i => initialLogit N (xs i) n z) atTop
+        id (drawLaw k d) ν →
+      (law : Measure (Input d → ℝ)).map (fun g i => g (xs i)) = ν := by
+  classical
+  let C := Input d → EReal
+  -- Compactness of probability measures uses the full Borel σ-algebra on this product.
+  letI : MeasurableSpace C := borel C
+  letI : BorelSpace C := ⟨rfl⟩
+  let pack (n : ℕ) (z : Draw k d n) : C := fun ξ => (initialLogit N ξ n z : EReal)
+  have hpack (n : ℕ) : Continuous (pack n) :=
+    continuous_pi fun ξ => continuous_coe_real_ereal.comp (hc ξ n)
+  let laws (n : ℕ) : ProbabilityMeasure C := ⟨(drawLaw k d n).map (pack n), inferInstance⟩
+  let U := Ultrafilter.of (atTop : Filter ℕ)
+  let P : ProbabilityMeasure C := (U.map laws).lim
+  have hp : TendstoInDistribution pack (U : Filter ℕ) id (drawLaw k d) P := by
+    refine ⟨fun n => (hpack n).measurable.aemeasurable, aemeasurable_id, ?_⟩
+    simpa only [Measure.map_id] using
+      (show Tendsto laws (U : Filter ℕ) (𝓝 P) from (U.map laws).le_nhds_lim)
+  let decode (x : C) : Input d → ℝ := fun ξ => (x ξ).toReal
+  have hd : Measurable decode := measurable_pi_iff.2 fun ξ =>
+    measurable_ereal_toReal.comp (continuous_apply ξ : Continuous (fun x : C => x ξ)).measurable
+  refine ⟨P.map decode, ?_⟩
+  intro m xs ν hν
+  let project (x : C) (i : Fin m) := x (xs i)
+  let embed (v : Fin m → ℝ) (i : Fin m) := (v i : EReal)
+  let unpack (v : Fin m → EReal) (i : Fin m) := (v i).toReal
+  have he : Continuous embed := continuous_pi fun i => continuous_coe_real_ereal.comp (continuous_apply i)
+  have hj : Continuous project := continuous_pi fun i => continuous_apply (xs i)
+  have hu : Measurable unpack := measurable_pi_iff.2 fun i => measurable_ereal_toReal.comp (measurable_pi_apply i)
+  have hν' := hν.continuous_comp he
+  have hνU : TendstoInDistribution (fun n => project ∘ pack n) (U : Filter ℕ)
+      embed (drawLaw k d) ν :=
+    ⟨hν'.forall_aemeasurable, hν'.aemeasurable_limit, hν'.tendsto.mono_left (Ultrafilter.of_le _)⟩
+  have heq : (P : Measure C).map project = (ν : Measure (Fin m → ℝ)).map embed :=
+    tendstoInDistribution_unique _ (hp.continuous_comp hj) hνU
+  have hi : unpack ∘ embed = id := by
+    funext v i
+    exact EReal.toReal_coe _
+  change ((P : Measure C).map decode).map (fun g i => g (xs i)) = _
+  calc
+    _ = (P : Measure C).map (unpack ∘ project) :=
+      Measure.map_map (measurable_pi_iff.2 fun i => measurable_pi_apply (xs i)) hd
+    _ = ((P : Measure C).map project).map unpack := (Measure.map_map hu hj.measurable).symm
+    _ = _ := by rw [heq, Measure.map_map hu he.measurable, hi, Measure.map_id]
+
+/-- A linear readout of a centered panel Gaussian has its quadratic-form variance. -/
+private lemma gaussian_panel_projection {m : ℕ} {K : Matrix (Fin m) (Fin m) ℝ}
+    (hK : K.PosSemidef) (v : Fin m → ℝ) :
+    (multivariateGaussian 0 K).map (fun y : EuclideanSpace ℝ (Fin m) => ∑ i, v i * y i) =
+      gaussianReal 0 (∑ i, ∑ j, v i * K i j * v j).toNNReal := by
+  let t : EuclideanSpace ℝ (Fin m) := WithLp.toLp 2 v
+  let L := innerSL ℝ t
+  have he : (fun y : EuclideanSpace ℝ (Fin m) => ∑ i, v i * y i) = ⇑L := by
+    funext y
+    change _ = inner ℝ t y
+    simp only [EuclideanSpace.inner_eq_star_dotProduct, star_trivial, dotProduct]
+    exact Finset.sum_congr rfl fun i _ => mul_comm _ _
+  have hv : Var[L; multivariateGaussian 0 K] = ∑ i, ∑ j, v i * K i j * v j := by
+    change Var[fun y => inner ℝ t y; multivariateGaussian 0 K] = _
+    rw [← covarianceBilin_self (μ := multivariateGaussian 0 K) IsGaussian.memLp_two_id t,
+      covarianceBilin_multivariateGaussian hK]
+    simp only [t, WithLp.ofLp_toLp, Matrix.mulVec, dotProduct, Finset.mul_sum, mul_assoc]
+  rw [he, IsGaussian.map_eq_gaussianReal, ContinuousLinearMap.integral_comp_id_comm IsGaussian.integrable_id L,
+    integral_id_multivariateGaussian, map_zero, hv]
+
+/-- Conditional Gaussian readout of the initialization Gram [MP:384–399]. -/
+theorem initial_law (hφ : Smooth N.act) (hi : N.param.InitStable) :
+    ∃ law, InitialLaw N law ∧ GaussianInitialization N law := by
+  obtain ⟨_, _, hd⟩ := hφ.2 (deriv N.act) (by simp)
+  have hder : Continuous (deriv N.act) :=
+    hd.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)
+  have htrace (ξ : Input d) (n : ℕ) :=
+    continuous_weight_trace N (initWeights (n := n) N.param) ξ hφ.1.continuous hder
+      (continuous_init_weights N n).1 (continuous_init_weights N n).2.1 (continuous_init_weights N n).2.2
+  have hf (ξ : Input d) (n : ℕ) : Continuous (initialLogit N ξ n) := (htrace ξ n).2.2
+  have panel {m : ℕ} (xs : Fin m → Input d) := initial_panel_limit N hφ hi xs
+    (fun n ξ j => (htrace ξ n).1 (Fin.last k) j) hf
+  let ν {m : ℕ} (xs : Fin m → Input d) : ProbabilityMeasure (Fin m → ℝ) :=
+    ⟨(multivariateGaussian 0 (initialCovMatrix N xs)).map WithLp.ofLp, inferInstance⟩
+  have hν {m : ℕ} (xs : Fin m → Input d) : TendstoInDistribution
+      (fun n (z : Draw k d n) i => initialLogit N (xs i) n z) atTop id (drawLaw k d) (ν xs) := by
+    have ht := (panel xs).2
+    exact ⟨ht.forall_aemeasurable, aemeasurable_id, by simpa only [Measure.map_id] using ht.tendsto⟩
+  obtain ⟨law, hlaw⟩ := realize_initial_panels N hf
+  have hm {m : ℕ} (xs : Fin m → Input d) : Measurable (fun (g : Input d → ℝ) i => g (xs i)) :=
+    measurable_pi_iff.2 fun i => measurable_pi_apply (xs i)
+  have hmap {m : ℕ} (xs : Fin m → Input d) :
+      (law : Measure (Input d → ℝ)).map (fun g i => g (xs i)) = ν xs :=
+    hlaw m xs (ν xs) (hν xs)
+  refine ⟨law, ?_, ?_⟩
+  · intro m xs
+    refine ⟨(hν xs).forall_aemeasurable, (hm xs).aemeasurable, ?_⟩
+    have he : (⟨(law : Measure (Input d → ℝ)).map (fun g i => g (xs i)), inferInstance⟩ :
+        ProbabilityMeasure (Fin m → ℝ)) = ν xs := Subtype.ext (hmap xs)
+    rw [he]
+    simpa only [Measure.map_id] using (hν xs).tendsto
+  · intro m xs v
+    let f (y : Fin m → ℝ) := ∑ i, v i * y i
+    have hfm : Measurable f := Finset.measurable_sum _ fun i _ => measurable_const.mul (measurable_pi_apply i)
+    change (law : Measure (Input d → ℝ)).map (f ∘ (fun g i => g (xs i))) = _
+    rw [← Measure.map_map hfm (hm xs), hmap xs]
+    change ((multivariateGaussian 0 (initialCovMatrix N xs)).map WithLp.ofLp).map f = _
+    rw [Measure.map_map hfm (by fun_prop)]
+    change (multivariateGaussian 0 (initialCovMatrix N xs)).map
+      (fun y : EuclideanSpace ℝ (Fin m) => ∑ i, v i * y i) = _
+    rw [gaussian_panel_projection (panel xs).1 v]
+    by_cases h : N.param.initCost (Fin.last _) = 1 / 2 <;> simp [initialCovMatrix, h]
 
 /-- Scalar marginals of the initial process have tight absolute values. -/
 private theorem tight_initial_logit {law : ProbabilityMeasure (Input d → ℝ)}
