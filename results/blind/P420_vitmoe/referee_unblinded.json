@@ -1,0 +1,147 @@
+{
+ "cells": [
+  {
+   "id": "blocks.*.attn.q.weight|eps|width",
+   "verdict": "CONVENTION",
+   "correct": "-3/4 (trained/aligned gradient); -5/4 only for the init-time gradient",
+   "confidence": "medium",
+   "measured": "init -1.235 +- 0.036 (A); steps 1-8 -0.97 to -1.12 +- 0.06, relative to v.weight +0.00 to +0.14 +- 0.05 (between A and B, pre-asymptotic)",
+   "why": "A scales eps with the gradient at init, where the attention-logit gradient is n^-1/2; B scales it with the aligned gradient, where it is Theta(1). The text's worst-case-alignment and after-any-fixed-number-of-steps wording favours B, but the trained slope only moved halfway to B's value at these widths.",
+   "engine": "-5/4",
+   "blind": "-3/4",
+   "winner": "convention"
+  },
+  {
+   "id": "blocks.*.attn.q.bias|eps|width",
+   "verdict": "CONVENTION",
+   "correct": "-3/4 (trained/aligned gradient); -5/4 only for the init-time gradient",
+   "confidence": "medium",
+   "measured": "init -1.235 +- 0.036; steps 1-8 -0.97 to -1.13 +- 0.06 (identical to q.weight)",
+   "why": "The q.bias gradient is dL/dq, the same scale as q.weight's entries because the inputs are Theta(1). Same init-versus-trained split as q.weight, with the text favouring B.",
+   "engine": "-5/4",
+   "blind": "-3/4",
+   "winner": "convention"
+  },
+  {
+   "id": "blocks.*.attn.k.weight|eps|width",
+   "verdict": "CONVENTION",
+   "correct": "-3/4 (trained/aligned gradient); -5/4 only for the init-time gradient",
+   "confidence": "medium",
+   "measured": "init -1.240 +- 0.037; steps 1-8 -1.02 to -1.16 +- 0.06, relative to v.weight -0.03 to +0.09 +- 0.05",
+   "why": "At a = 1/4 k.weight is symmetric to q.weight, so the gradient is n^-5/4 at init and n^-3/4 once aligned. Init-time versus trained reading; the text favours the trained one (B).",
+   "engine": "-5/4",
+   "blind": "-3/4",
+   "winner": "convention"
+  },
+  {
+   "id": "blocks.*.attn.k.bias|lr|width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (any)",
+   "confidence": "high",
+   "measured": "max RMS grad 1.8e-8 (float noise) vs 1e-3 to 1e-2 for q.bias",
+   "why": "A per-head shift of all keys cancels in the softmax, so the gradient is exactly zero and the function does not depend on k.bias. 'Not applicable' and 'any exponent, member listed' describe the same behaviour.",
+   "engine": "n/a (no step: dead parameter)",
+   "blind": "-1/4",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.attn.k.bias|lr|depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (any)",
+   "confidence": "high",
+   "measured": "none (width run: grad is float noise)",
+   "why": "Same key-shift symmetry gives zero gradient regardless of depth. Both labels describe the same function.",
+   "engine": "n/a (no step: dead parameter)",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.attn.k.bias|lr|experts",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (any)",
+   "confidence": "high",
+   "measured": "none (width run: grad is float noise)",
+   "why": "Same key-shift symmetry gives zero gradient regardless of expert count. Both labels describe the same function.",
+   "engine": "n/a (no step: dead parameter)",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.attn.k.bias|eps|width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (any)",
+   "confidence": "high",
+   "measured": "max RMS grad 1.8e-8 (float noise)",
+   "why": "eps is added to a second moment that is analytically zero, so no ratio exists to preserve. Any value leaves the function unchanged because of the key-shift symmetry.",
+   "engine": "n/a (no step: dead parameter)",
+   "blind": "-3/4",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.attn.k.bias|eps|depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (any)",
+   "confidence": "high",
+   "measured": "none (width run: grad is float noise)",
+   "why": "Zero gradient by the key-shift symmetry, so eps has nothing to be compared with. Both labels describe the same function.",
+   "engine": "n/a (no step: dead parameter)",
+   "blind": "-1",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.attn.k.bias|eps|experts",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (any)",
+   "confidence": "high",
+   "measured": "none (width run: grad is float noise)",
+   "why": "Zero gradient by the key-shift symmetry, so eps has nothing to be compared with. Both labels describe the same function.",
+   "engine": "n/a (no step: dead parameter)",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.attn.k.bias|wd|width",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (any)",
+   "confidence": "high",
+   "measured": "none (width run: grad is float noise)",
+   "why": "The parameter is zero-initialised and gets no gradient, so decay acts on zero. Even if rounding noise moves it, the function is invariant to it.",
+   "engine": "n/a (no step: dead parameter)",
+   "blind": "1/4",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.attn.k.bias|wd|depth",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (any)",
+   "confidence": "high",
+   "measured": "none (width run: grad is float noise)",
+   "why": "Decay acts on a zero-initialised, zero-gradient tensor. The key-shift symmetry makes any exponent function-equivalent.",
+   "engine": "n/a (no step: dead parameter)",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.attn.k.bias|wd|experts",
+   "verdict": "EQUIVALENT",
+   "correct": "n/a (any)",
+   "confidence": "high",
+   "measured": "none (width run: grad is float noise)",
+   "why": "Decay acts on a zero-initialised, zero-gradient tensor. The key-shift symmetry makes any exponent function-equivalent.",
+   "engine": "n/a (no step: dead parameter)",
+   "blind": "0",
+   "winner": "equivalent"
+  },
+  {
+   "id": "blocks.*.moe.router.weight|eps|width",
+   "verdict": "CONVENTION",
+   "correct": "0 (trained/aligned gradient); -1/2 only for the init-time gradient",
+   "confidence": "medium",
+   "measured": "init -0.412 +- 0.077 (A); steps 1-8 -0.10 to -0.40 +- 0.12-0.16, relative to v.weight +0.78 to +1.02 +- 0.10-0.13 (B predicts +1)",
+   "why": "The router-logit gradient is an inner product of the 1/n backward signal with Theta(1) expert outputs: n^-1/2 at init (A), Theta(1) once the head is aligned (B). The text's trained/worst-case-alignment wording favours B, and the post-training slopes are consistent with B at most steps.",
+   "engine": "-1/2",
+   "blind": "0",
+   "winner": "convention"
+  }
+ ]
+}
