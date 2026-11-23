@@ -1947,7 +1947,8 @@ private lemma jet_hess_growth {ι : Type*} [Fintype ι] [DecidableEq ι]
     (fun u => fderiv ℝ (fderiv ℝ f) u (Pi.single a (1 : ℝ) : ι → ℝ) (Pi.single b (1 : ℝ) : ι → ℝ)).HasTemperateGrowth := by
   let A := ContinuousLinearMap.apply ℝ ((ι → ℝ) →L[ℝ] ℝ) (Pi.single a (1 : ℝ) : ι → ℝ)
   let B := ContinuousLinearMap.apply ℝ ℝ (Pi.single b (1 : ℝ) : ι → ℝ)
-  exact B.hasTemperateGrowth.comp (A.hasTemperateGrowth.comp (jet_fderiv_growth (jet_fderiv_growth hf)))
+  have h := B.hasTemperateGrowth.comp (A.hasTemperateGrowth.comp (jet_fderiv_growth (jet_fderiv_growth hf)))
+  exact h
 
 /-- A common growth bound for derivatives of orders zero through two supplies Price's hypotheses. -/
 private lemma jet_smooth_growth {ι : Type*} [Fintype ι]
@@ -2020,14 +2021,17 @@ private lemma jet_deriv_growth {f : ℝ → ℝ} (hf : f.HasTemperateGrowth) :
 private lemma jet_gelu_density (σ : ℝ) : (geluDensity σ).HasTemperateGrowth := by
   let u := fun x : ℝ => -(x / σ)^2
   have hu : u.HasTemperateGrowth := by
-    simpa only [u, div_eq_mul_inv] using
-      (((Function.HasTemperateGrowth.id' (E := ℝ)).mul (.const (σ⁻¹))).pow 2).neg
+    have h := (((Function.HasTemperateGrowth.id' (E := ℝ)).mul (.const (σ⁻¹))).pow 2).neg
+    convert h using 1
+    funext x
+    simp only [u, div_eq_mul_inv, Pi.neg_apply, Pi.pow_apply, Pi.mul_apply]
   have hiter (i : ℕ) : iteratedDeriv i Real.exp = Real.exp := by
     induction i with
     | zero => simp only [iteratedDeriv_zero]
     | succ n ih => rw [iteratedDeriv_succ, ih, Real.deriv_exp]
   have hRange : Set.range u ⊆ Set.Iic 0 := by
     rintro _ ⟨x, rfl⟩
+    change -(x / σ) ^ 2 ≤ 0
     exact neg_nonpos.mpr (sq_nonneg _)
   have he : (Real.exp ∘ u).HasTemperateGrowth := by
     apply Function.HasTemperateGrowth.comp' hRange (uniqueDiffOn_Iic 0) Real.contDiff_exp.contDiffOn _ hu
@@ -2037,8 +2041,10 @@ private lemma jet_gelu_density (σ : ℝ) : (geluDensity σ).HasTemperateGrowth 
     rw [norm_iteratedFDerivWithin_eq_norm_iteratedDerivWithin,
       iteratedDerivWithin_eq_iteratedDeriv (uniqueDiffOn_Iic 0) hd hx, hiter]
     simpa [Real.norm_eq_abs, abs_of_pos (Real.exp_pos x), Real.exp_zero] using Real.exp_le_exp.mpr hx
-  simpa only [geluDensity, Function.comp_def, u, div_eq_mul_inv] using
-    he.mul (.const (σ * Real.sqrt Real.pi)⁻¹)
+  have h := he.mul (Function.HasTemperateGrowth.const (σ * Real.sqrt Real.pi)⁻¹)
+  convert h using 1
+  funext x
+  simp only [geluDensity, Pi.mul_apply, Function.comp_apply, u, div_eq_mul_inv]
 
 /-- Both paper activations and their derivatives are temperate at each fixed smoothing scale. -/
 private lemma jet_activation_growth {φ : ℝ → ℝ} (hφ : PaperMap φ) : φ.HasTemperateGrowth := by
@@ -2054,8 +2060,10 @@ private lemma jet_activation_growth {φ : ℝ → ℝ} (hφ : PaperMap φ) : φ.
         by simpa only [hder] using hD.1⟩, fun n => ?_⟩
       cases n with
       | zero =>
-        exact ⟨0, 1, fun x => by simp only [norm_iteratedFDeriv_zero, Real.norm_eq_abs, pow_zero,
-          one_mul, abs_of_nonneg (Gelu.normCdf_nonneg _)]; exact Gelu.normCdf_le_one _⟩
+        refine ⟨0, 1, fun x => ?_⟩
+        simp only [norm_iteratedFDeriv_zero, Real.norm_eq_abs, pow_zero, one_mul]
+        exact (abs_of_nonneg (Gelu.normCdf_nonneg _ : 0 ≤ geluSlope σ x)).trans_le
+          (Gelu.normCdf_le_one _)
       | succ n =>
         obtain ⟨m, C, hC⟩ := hD.2 n
         exact ⟨m, C, fun x => by
@@ -2091,9 +2099,9 @@ private lemma jetFactor_gram {q c e : ℝ} (hq : 0 < q) (hcs : c^2 ≤ q * e) (t
   dsimp only [a, b] at ha hab hba he
   dsimp only
   ext i j
+  simp only [Matrix.mul_apply, Fin.sum_univ_three, Matrix.transpose_apply]
   fin_cases i <;> fin_cases j <;>
-    simp [jetFactor, firstFactor, Matrix.mul_apply, Fin.sum_univ_three, Matrix.transpose_apply,
-      ha, hab, hba, he] <;> ring
+    simp [jetFactor, firstFactor, Function.update_apply, ha, hab, hba, he] <;> ring
 
 open scoped InnerProductSpace in
 /-- A stationary covariance curve pairs its acceleration with the Price gradient at the base point. -/
@@ -2115,7 +2123,7 @@ private lemma jet_gauss_curve {ι : Type*} [Fintype ι] [DecidableEq ι]
       ContDiffAt ℝ 3 (fun y => CLT.gaussMean ψ (S y)) 0 := by
     have H := (jet_gauss_regular 3 hψ (z 0) (hm 0)).comp (s := Set.univ) 0
       hC.contDiffWithinAt (fun y _ => hm y)
-    simpa only [contDiffWithinAt_univ, Function.comp_apply, Function.comp_def, hz] using H
+    simpa only [contDiffWithinAt_univ, Function.comp_apply, Function.comp_def, hz, Nat.cast_ofNat] using H
   have hg : ContDiffAt ℝ 3 g 0 := by
     apply (contDiffAt_piLp 2).2
     intro ij
@@ -2188,8 +2196,10 @@ private lemma jet_row_price {q : ℝ} {c e t : ℝ → ℝ} (hq : 0 < q)
     change deriv (fun η => (A η * (A η).transpose) i j) 0 = 0
     simp_rw [hGram]
     have ht₁ : deriv (fun η => t η ^ 2) 0 = 0 := by
-      simpa only [ht₀, pow_one, mul_zero, zero_mul] using
-        (((ht.differentiableAt (by norm_num)).hasDerivAt).pow 2).deriv
+      have h := (((ht.differentiableAt (by norm_num)).hasDerivAt).pow 2).deriv
+      simp only [ht₀] at h
+      rw [show (fun η => t η ^ 2) = t ^ 2 from rfl, h]
+      simp
     fin_cases i <;> fin_cases j <;> first | exact hc₁ | exact he₁ | exact ht₁ | exact deriv_const _ _
   have heq (f : (Fin 3 → ℝ) → ℝ) (hf : Measurable f) (η : ℝ) :
       CLT.gaussMean f (S η) = ∫ x, f (A η *ᵥ x) ∂stdPi 3 :=
