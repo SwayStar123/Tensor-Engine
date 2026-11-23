@@ -6712,6 +6712,8 @@ class _Builder:
         if spatial or physical_change:
             x = self.position_layout(n, x, n.args[0])
             self.fixed_count(n, [k for k, axis in enumerate(axes) if axis.role == "pos"], n.name)
+            if x.tensor.physical_layout is None and x.physical_axes is not None:
+                x.tensor.layout = tuple(self.physical_shape(n.args[0], x.axes))   # the layout this regroup reads
             output = self.g.reshape(x.tensor, new, n.name)
             output.producer.attrs["source_batch_axis"] = (x.physical_axes.index("batch")
                 if x.physical_axes is not None else 0)
