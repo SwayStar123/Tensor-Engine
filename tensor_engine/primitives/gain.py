@@ -7,8 +7,8 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
-                   Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along,
-                   passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
+                   Sums, Tail, bounded, constant_base, constant_start, derived_scale_tail, init_value, mapped_parameter,
+                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
                    weight_gradient)
 
 
@@ -152,7 +152,7 @@ class Gain(Primitive):
         return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
-        return constant_start(op, shape, scale, ctx)
+        return constant_start(op, shape, constant_base(op, ctx) * scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

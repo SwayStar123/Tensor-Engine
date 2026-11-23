@@ -9,7 +9,7 @@ import torch
 from experiments.demos.architecture_part import data_law
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.calculus import Chain, Sphere
-from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT
+from tensor_engine.assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, KAPPA_LIMIT_READOUT
 from tensor_engine.graph import POSITION_INDEX
 from tensor_engine.parameterization import Status
 from tensor_engine.model_zoo.models import (gated_residual, gpt, multi_stream, prenorm_attention_block,
@@ -645,6 +645,8 @@ def test_a_zero_initialised_group_read_through_tanh_reports_every_group():
     flat = Undetermined("its first step does not move the logits at leading order (a -> 0 in the limit)")
     assert part.groups["W_out"].first_step == flat
     assert part.groups["W_in"].first_step == flat
-    assert isinstance(part.groups["Z"].first_step, (FirstStep, Unbounded)), part.groups["Z"].first_step
+    step = part.groups["Z"].first_step
+    step = step.estimate if isinstance(step, Unbounded) else step
+    assert isinstance(step, FirstStep) and step.b > 0 and KAPPA_LIMIT_READOUT in step.stated, step
     assert {name: [m.name for m in group.matches] for name, group in part.groups.items()} == {
         name: [name] for name in ("W_in", "Z", "W_out")}

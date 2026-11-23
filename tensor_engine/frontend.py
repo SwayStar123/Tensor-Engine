@@ -875,9 +875,14 @@ class Traced:
         base = {name: size for name, size in self.base_sizes.items() if name in self.graph.dims}
         blocks = {stream: 1 for stream in roles.blocks(self.graph)}
         unit = unit_rules(rules)
-        base_std = {} if unit else {name: value for name, (kind, value) in self.base_init.items() if kind == "normal"}
-        return GraphModel(self.graph, derivation, rules, Shape(base, ratios, blocks), base_std, unit=unit,
-                          seq_len=seq_len, init_law=init_law)
+        return GraphModel(self.graph, derivation, rules, Shape(base, ratios, blocks), {} if unit else self.base_std(),
+                          unit=unit, seq_len=seq_len, init_law=init_law)
+
+    def base_std(self) -> dict[str, float]:
+        """`GraphModel`'s base init of every parameter the module draws ("normal": its std) or starts at a nonzero
+        constant (its value), as `init_plan` scales them."""
+        return {name: value for name, (kind, value) in self.base_init.items()
+                if kind == "normal" or (kind == "const" and value)}
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],

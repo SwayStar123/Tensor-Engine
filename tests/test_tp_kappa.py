@@ -74,6 +74,46 @@ def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=
     return found
 
 
+def test_the_step_term_reads_each_replicas_removed_term_so_opposite_ones_do_not_cancel():
+    """Replicas at their own steps: removed h^2 terms of opposite signs (mean 0) still bound the step error by their
+    mean size with its t-quantile se, widened by the remainder at the reach."""
+    y = torch.zeros(4, 12, dtype=torch.float64)
+    y[:, 8] = torch.tensor([3.0, -3.0, 6.0, -6.0])     # x(h) - x(h/2) = 3 T_r, x(h/2) = 0
+    removed = kappa._removed(lambda m: (4 * m[10] - m[8]) / 3, y)
+    assert removed.tolist() == pytest.approx([-1.0, 1.0, -2.0, 2.0]) and removed.mean().item() == pytest.approx(0)
+    size = torch.tensor([1.0, 1.0, 2.0, 2.0], dtype=torch.float64)
+    expected = kappa._step_bound(size.mean().item() + 3.0 * kappa._se(size), 0.4)
+    assert kappa._step_term(removed, 3.0, 0.4) == pytest.approx(expected) and expected > 1.5
+    assert kappa._bounded(y, 0, 3.0, 0.4)[2] >= expected
+
+
+@pytest.mark.parametrize("reach, why", [(lambda c, h: 0.9, "a smaller step does not bring its reach"),
+                                        (lambda c, h: 1e3 * abs(c) / h, "float64 rounding")],
+                         ids=["not-a-distance", "below-the-floor"])
+def test_a_reach_halving_cannot_bring_under_its_bound_refuses(reach, why, monkeypatch):
+    """Still forced: a reach that does not shrink with the step (no distance in c), and one needing a step below
+    `kappa.FLOOR` of the piloted one, where second differences are rounding."""
+    admissible, piloted = kappa._admissible, []
+
+    def pilot(change):
+        piloted.append(kappa_pilot(change))
+        return piloted[-1]
+    kappa_pilot = kappa._pilot
+    monkeypatch.setattr(kappa, "_pilot", pilot)
+    monkeypatch.setattr(kappa, "_admissible", lambda line, c: (admissible(line, c)[0], {"k": reach(c, piloted[0])}))
+    found = first_steps(_model(mlp(), ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, virtual=4, groups={"W_h"})["W_h"]
+    assert isinstance(found, Undetermined) and found.reason.startswith("no admissible step") and why in found.reason
+
+
+def test_a_decayed_group_under_a_nonzero_weight_decay_is_refused_saying_so():
+    """The limit runs no weight decay: lr x decay is a first-order part of the step, so a nonzero base decay refuses
+    every group whose rule decays, before any run."""
+    model = _model(mlp(), ADAM, MLP_BASE)
+    found = first_steps(model, ADAM, **PROBE, weight_decay=0.1, replicas=2, virtual=4)
+    decayed = {name for name, rule in model.rules.items() if rule.weight_decay is not None}
+    assert decayed and all(found[name] == Undetermined(kappa._DECAYED) for name in decayed), found
+
+
 def _zero_branch(factor: float | None) -> Graph:
     """A hidden layer read by a map W and a zero-initialised map Z, Z's output times a fixed ``factor``, summed into
     the readout R's input."""
@@ -125,7 +165,8 @@ def _estimate(replicas: torch.Tensor) -> FirstStep:
 
 def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
     """Each side's b at V/2, V, 2V is 5/2, 3/2, 1 times a common value (a 1/V particle bias, b = b_inf (1 + 16 / V))
-    on draws shared across the sides (a common factor per replica, sd 0.3) plus each side's own noise (sd 0.02): the
+    on draws shared across the sides (a common factor per replica, sd 0.3) plus each side's own noise (sd 0.02, the
+    same at h and h / 2: one sample path, no step term): the
     paired ratio of a target scaled by 2 is 1/2, its interval under 0.15 wide. Negative controls: the target without the
     shared particle bias (the ratio's own is then 3/2 to 1 of R: its interval over 5 times as wide), and a target whose
     kappa the Monte Carlo alone does not bound away from 0 (a's mean 0.6 against its sd 1): undetermined."""
@@ -135,9 +176,9 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
     def side(scale_b: float, widths=(2.5, 1.5, 1.0), noise_a: float = 0.02, mean_a: float = 1.0) -> torch.Tensor:
         blocks = []
         for factor in widths:
-            a = mean_a + noise_a * torch.randn(32, 2, generator=gen, dtype=torch.float64)
-            b = shared * scale_b * factor * (1 + 0.02 * torch.randn(32, 2, generator=gen, dtype=torch.float64))
-            blocks.append(torch.stack((a[:, 0], b[:, 0], a[:, 1], b[:, 1]), 1) * shared)
+            noise = [torch.randn(32, 2, generator=gen, dtype=torch.float64)[:, 0] for _ in range(2)]
+            a, b = mean_a + noise_a * noise[0], shared[:, 0] * scale_b * factor * (1 + 0.02 * noise[1])
+            blocks.append(torch.stack((a, b, a, b), 1) * shared)
         return torch.cat(blocks, 1)
     source = kappa.Unbounded("own bound", _estimate(side(1.0)))
     paired = kappa.ratio(source, kappa.Unbounded("own bound", _estimate(side(2.0))))
@@ -921,7 +962,7 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
         return kappa._Replica([a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h], stated, h, 0.0,
-                              (0.0, 0.0))
+                              (0.0, 0.0), h)
 
     def screen(x):
         screened.append(x)
