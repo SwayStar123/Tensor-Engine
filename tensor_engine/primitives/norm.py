@@ -277,7 +277,8 @@ class Norm(Primitive):
             centred = {POSITION}
         else:
             centred = set()
-        scale = {SCALE} if position_wise else set()
+        # exactly degree 0 only without an eps: z dF/dz = rho F, rho = eta / (m + eta) (P402 item 1)
+        scale = {SCALE} if position_wise and not self.floored(op) else set()
         # centring one entry leaves 0 whatever it is
         single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
