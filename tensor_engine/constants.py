@@ -154,15 +154,15 @@ def act_corr(fn: str, input_rms: float, rho: float) -> float:
     return _remembered("act_corr", fn, activation, input_rms, rho, compute, ms)
 
 
-# (reading, activation binding, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids
-# of the objects it reads) -> (value, those objects, kept alive so no other object takes their ids): a registry
-# activation's repeated `act_corr` / `act_corr_map` reading is integrated once
+# Keep the objects used in each key alive so no other object takes their ids.
 _CORRELATIONS: dict = {}
 
 
 def _remembered(reading: str, fn: str, declared, input_rms: float, rho: float, compute, mean_square=None):
+    if ACTIVATIONS.premise(fn) is not None:
+        return compute()
     kept = (declared.numpy, _GL_NODES, _GL_WEIGHTS, quad)
-    key = (reading, fn, ACTIVATIONS.binding(fn), input_rms, rho, declared.breakpoints, declared.derivative_at_zero, mean_square,
+    key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, mean_square,
            GL_ORDER, PANEL, TAIL, _INV_SQRT_2PI, *map(id, kept))
     if key not in _CORRELATIONS:
         _CORRELATIONS[key] = compute(), kept

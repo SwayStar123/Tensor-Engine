@@ -395,6 +395,7 @@ def _validate_slots(name: str, activation: Activation, operation: str) -> None:
 class _Extension:
     activation: Activation
     binding: int
+    endpoints: dict[float, tuple[str, int | None]]
     members: dict[float, Activation] = field(default_factory=dict)
 
 
@@ -427,9 +428,25 @@ class _Registry(MutableMapping[str, Activation]):
     def require_binding(self, name: str, binding: int | None) -> None:
         if binding is None or self.binding(name) != binding:
             raise DerivationError(f"activation binding {name!r} changed after graph construction")
+        self._require_endpoint_binding(name)
         from .claims.core import read_under
 
         read_under(USER_ACTIVATION_BINDING)
+
+    def _require_endpoint_binding(self, name: str) -> None:
+        family, sep, value = name.partition("@")
+        if not sep or (entry := self._extensions.get(family)) is None or not entry.endpoints:
+            return
+        try:
+            dependency = entry.endpoints.get(float(value))
+        except ValueError:
+            return
+        if dependency is None:
+            return
+        endpoint, pinned = dependency
+        if self.binding(endpoint) != pinned:
+            raise DerivationError(f"activation {name!r}: endpoint binding {endpoint!r} changed after family registration")
+        self._require_endpoint_binding(endpoint)
 
     def validate_shipped(self) -> None:
         for name, activation in self.shipped.items():
@@ -481,8 +498,12 @@ class _Registry(MutableMapping[str, Activation]):
                     resolved = parameter.member(value)
                     _validate_slots(name, resolved, family)
                     return resolved
+                if endpoint is not None:
+                    resolved = self[endpoint]
+                    self._validate_user(name, resolved)
+                    return resolved
                 if value not in entry.members:
-                    resolved = self[endpoint] if endpoint is not None else parameter.member(value)
+                    resolved = parameter.member(value)
                     self._validate_user(name, resolved)
                     entry.members.setdefault(value, resolved)
                 activation = entry.members[value]
@@ -496,7 +517,11 @@ class _Registry(MutableMapping[str, Activation]):
         if "@" in name:
             raise ValueError(f"activation {name!r}: '@' is reserved for parameterized members")
         self._validate_user(name, activation)
-        self._extensions[name] = _Extension(activation, next(self._binding_ids))
+        parameter = activation.parameter
+        endpoints = {} if parameter is None else {
+            value: (target, self.binding(target)) for value, target in parameter.ends if value != parameter.default
+        }
+        self._extensions[name] = _Extension(activation, next(self._binding_ids), endpoints)
 
     def __delitem__(self, name: str) -> None:
         if name in self.shipped:

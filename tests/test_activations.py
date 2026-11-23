@@ -166,6 +166,28 @@ def test_user_parameter_member_refuses_a_claim_the_slot_cannot_read(monkeypatch)
         ACTIVATIONS["probe@0.5"]
 
 
+def test_user_family_refuses_rebound_endpoints_even_before_their_first_read(monkeypatch):
+    import torch
+
+    from tensor_engine.errors import DerivationError
+
+    family = ACTIVATIONS["leaky_relu"]
+    ends = ((0.0, "endpoint_probe"), (1.0, "endpoint_probe"))
+    monkeypatch.setitem(ACTIVATIONS, "endpoint_probe", ACTIVATIONS["abs"])
+    monkeypatch.setitem(ACTIVATIONS, "family_probe", replace(family, parameter=replace(family.parameter, ends=ends)))
+    x = torch.tensor([-1.0])
+    assert resolve(ACTIVATIONS["family_probe@0"].torch)(x).item() == 1.0
+
+    del ACTIVATIONS["endpoint_probe"]
+    with pytest.raises(DerivationError, match="endpoint binding 'endpoint_probe' changed after family registration"):
+        ACTIVATIONS["family_probe@0"]
+    ACTIVATIONS["endpoint_probe"] = ACTIVATIONS["identity"]
+    assert resolve(ACTIVATIONS["endpoint_probe"].torch)(x).item() == -1.0
+    for endpoint in ("family_probe@0", "family_probe@1"):
+        with pytest.raises(DerivationError, match="endpoint binding 'endpoint_probe' changed after family registration"):
+            ACTIVATIONS[endpoint]
+
+
 def _graph_with_activation(name):
     from tensor_engine.graph import Graph
 
@@ -382,6 +404,106 @@ def test_frontend_traces_a_new_registry_entry(monkeypatch):
         of(activation).run(activation, [x], None, None)
 
 
+def test_trace_refuses_a_wider_build_selecting_a_user_activation(monkeypatch):
+    import numpy as np
+    import torch
+    from torch import nn
+    from torch.nn import functional as F
+
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.frontend import trace
+
+    entry = Activation("bounded_input", lambda x: F.softplus(x, beta=2),
+                       lambda x: np.where(2 * x > 20, x, np.logaddexp(0, 2 * x) / 2),
+                       functions=("torch.nn.functional.softplus",), options=(("beta", 2),), zero_at_zero=False,
+                       lipschitz=1.0, magnitude=(1.0, 1.0, None))
+    monkeypatch.setitem(ACTIVATIONS, "softplus_beta_two", entry)
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.hidden = nn.Linear(2, width, bias=False)
+            self.head = nn.Linear(width, 2, bias=False)
+            self.beta = 1 if width == 2 else 2
+
+        def forward(self, x):
+            return self.head(F.softplus(self.hidden(x), beta=self.beta))
+
+    with pytest.raises(FrontendError, match="activation resolution differs between builds.*softplus_beta_two"):
+        trace(Model, lambda _: (torch.zeros(2, 2),), (2, 4), {"x": "BF"}, check=True)
+
+
+@pytest.mark.parametrize("spelling", ["function", "module"])
+def test_trace_refuses_different_members_of_one_activation_family(spelling):
+    import torch
+    from torch import nn
+
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.frontend import trace
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.hidden = nn.Linear(2, width)
+            self.head = nn.Linear(width, 2)
+            self.slope = 0.25 if width == 2 else 0.5
+            self.activation = nn.LeakyReLU(self.slope)
+
+        def forward(self, x):
+            h = self.hidden(x)
+            y = self.activation(h) if spelling == "module" else nn.functional.leaky_relu(h, self.slope)
+            return self.head(y)
+
+    with pytest.raises(FrontendError, match=r"activation resolution differs between builds.*@0\.25.*@0\.5"):
+        trace(Model, lambda _: (torch.ones(2, 2),), (2, 4), {"x": "BF"})
+
+
+@pytest.mark.parametrize("base_activation", [False, True])
+def test_trace_refuses_switching_between_activation_and_other_module(base_activation):
+    import torch
+    from torch import nn
+
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.frontend import trace
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.hidden = nn.Linear(2, width)
+            self.head = nn.Linear(width, 2)
+            self.layer = nn.ReLU() if (width == 2) == base_activation else nn.Dropout(0.0)
+
+        def forward(self, x):
+            return self.head(self.layer(self.hidden(x)))
+
+    with pytest.raises(FrontendError, match="activation operation differs between builds"):
+        trace(Model, lambda _: (torch.ones(2, 2),), (2, 4), {"x": "BF"})
+
+
+def test_trace_refuses_an_activation_method_with_a_different_input_between_builds():
+    import torch
+    from torch import nn
+
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.frontend import trace
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.left = nn.Linear(2, width)
+            self.right = nn.Linear(2, width)
+            self.head = nn.Linear(width, 2)
+            self.use_left = width == 2
+
+        def forward(self, x):
+            left, right = self.left(x), self.right(x)
+            y = (left if self.use_left else right).relu()
+            return self.head(y + left + right)
+
+    with pytest.raises(FrontendError, match="activation resolution differs between builds.*left.*right"):
+        trace(Model, lambda _: (torch.ones(2, 2),), (2, 4), {"x": "BF"})
+
+
 @pytest.mark.parametrize("input_rms", [-1.0, float("inf"), float("nan")])
 def test_exact_activation_moment_refuses_invalid_input_rms(input_rms):
     from tensor_engine.constants import act_rms
@@ -403,6 +525,77 @@ def test_fx_refuses_formula_that_would_lower_to_a_different_binding(monkeypatch)
     assert traced(torch.tensor([-1.0])).item() == 0.0
     with pytest.raises(FrontendError, match="formula for 'probe_formula' has no unambiguous registry call"):
         canonical_activations(traced)
+
+
+def test_fx_activation_formula_requires_matching_keywords_and_operand_order(monkeypatch):
+    import torch
+
+    from tensor_engine.fx_rewrites import canonical_activations
+
+    def identity(x):
+        return x
+
+    def formula(x):
+        return torch.add(x, x.neg(), alpha=0)
+
+    monkeypatch.setitem(ACTIVATIONS, "formula_probe", replace(ACTIVATIONS["identity"],
+                                                            functions=(identity,), formulas=(formula,)))
+    x = torch.tensor([2.0])
+    for source in (lambda x: torch.add(x, x.neg()),
+                   lambda x: torch.add(x, x.neg(), alpha=1),
+                   lambda x: torch.add(x.neg(), x, alpha=0), formula):
+        traced = torch.fx.symbolic_trace(source)
+        expected = traced(x)
+        canonical_activations(traced)
+        assert any(n.target is identity for n in traced.graph.nodes) is (source is formula)
+        torch.testing.assert_close(traced(x), expected)
+
+
+def test_fx_refuses_a_placeholder_only_activation_formula(monkeypatch):
+    import torch
+
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.fx_rewrites import canonical_activations
+
+    def identity(x):
+        return x
+
+    monkeypatch.setitem(ACTIVATIONS, "bare_formula", replace(ACTIVATIONS["identity"],
+                                                           functions=(identity,), formulas=(identity,)))
+    traced = torch.fx.symbolic_trace(lambda x: x + 1)
+    with pytest.raises(FrontendError, match="activation formula for 'bare_formula' is only a placeholder"):
+        canonical_activations(traced)
+    traced.graph.lint()
+
+
+def test_trace_refuses_mixing_a_primitive_call_and_a_rewritten_activation(monkeypatch):
+    import torch
+    from torch import nn
+    from torch.nn import functional as F
+
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.frontend import trace
+
+    def formula(x):
+        return torch.add(x, x, alpha=0)
+
+    entry = replace(ACTIVATIONS["identity"], functions=("torch.nn.functional.dropout",),
+                    options=(("p", 0.0),), formulas=(formula,))
+    monkeypatch.setitem(ACTIVATIONS, "formula_probe", entry)
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.hidden = nn.Linear(2, width)
+            self.head = nn.Linear(width, 2)
+            self.direct = width == 2
+
+        def forward(self, x):
+            h = self.hidden(x)
+            return self.head(F.dropout(h, p=0.0) if self.direct else formula(h))
+
+    with pytest.raises(FrontendError, match="activation operation differs between builds"):
+        trace(Model, lambda _: (torch.ones(2, 2),), (2, 4), {"x": "BF"})
 
 
 def test_fx_refuses_unbound_positional_activation_options(monkeypatch):

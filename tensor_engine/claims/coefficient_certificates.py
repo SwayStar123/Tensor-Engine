@@ -138,7 +138,6 @@ from ..graph import ONE_HOT, POSITION_INDEX
 from ..activations import ACTIVATIONS, executed
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
-from .core import read_under
 from .updates import NEWTON_SCHULZ_BAND
 
 if TYPE_CHECKING:
@@ -857,9 +856,7 @@ class Unavailable:
 
 
 def _user_activation_reason(fn: str) -> str | None:
-    premise = ACTIVATIONS.premise(fn)
-    if premise is not None:
-        read_under(premise)
+    if ACTIVATIONS.premise(fn) is not None:
         return f"no coefficient certificate for user activation {fn!r}"
     return None
 

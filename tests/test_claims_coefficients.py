@@ -387,15 +387,19 @@ def test_user_alias_has_no_name_indexed_coefficient_certificate(monkeypatch):
     unit = cc.C(1)
     gaussian = cc._reading(unit, unit, "gaussian", exact=True)
     reason = "no coefficient certificate for user activation 'alias'"
-    with regimes_read(None) as regimes:
+    with regimes_read(None) as forward_regimes:
         forward = cc._forward(activation.producer, [gaussian], None)
+    with regimes_read(None) as backward_regimes:
         backward = cc._backward(activation.producer, 0, gaussian, {x.name: gaussian}, None)
+    with regimes_read(None) as readout_regimes:
         target = cc.Target("sigma[W_out]", None, [])
         cc._readout_coefficient(readout.producer, [], None, {}, {}, None, None, target)
     assert isinstance(forward, cc.Unavailable) and reason in forward.reason
     assert isinstance(backward, cc.Unavailable) and reason in backward.reason
     assert target.reason == f"readout W_out: {reason}"
-    assert regimes == [(None, USER_ACTIVATION_BINDING)] * 3
+    assert forward_regimes == [(None, USER_ACTIVATION_BINDING)]
+    assert backward_regimes == [(None, USER_ACTIVATION_BINDING)]
+    assert readout_regimes == [(None, USER_ACTIVATION_BINDING)]
 
 
 def test_smooth_readout_bracket_uses_lower_nonexact_gaussian_moment(monkeypatch):

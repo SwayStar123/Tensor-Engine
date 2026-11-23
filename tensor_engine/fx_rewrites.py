@@ -260,6 +260,8 @@ def canonical_activations(gm: fx.GraphModule) -> None:
         activation = ACTIVATIONS[name]
         registration = ACTIVATIONS.binding(name)
         root = _formula_root(formula, registration)
+        if isinstance(root, fx.Node) and root.op == "placeholder":
+            raise FrontendError(f"activation formula for {name!r} is only a placeholder")
         erased = set()
         for node in list(gm.graph.nodes):
             binding = {}
@@ -291,21 +293,22 @@ def canonical_activations(gm: fx.GraphModule) -> None:
 
 
 def _computes(template, node, binding: dict) -> bool:
-    """Whether ``node`` computes the template expression, up to the order of add / mul operands; ``binding`` maps the
-    template's placeholder to the one node it reads."""
+    """Match the template expression and bind its input, allowing binary add / mul to commute without keywords."""
     if not isinstance(template, fx.Node):
         return not isinstance(node, fx.Node) and node == template
     if template.op == "placeholder":
-        return binding.setdefault(template, node) is node
-    if not isinstance(node, fx.Node) or op_key(node) != op_key(template) or node.kwargs \
-            or len(node.args) != len(template.args):
+        return isinstance(node, fx.Node) and binding.setdefault(template, node) is node
+    operation = op_key(template)
+    if (operation is None or not isinstance(node, fx.Node) or op_key(node) != operation
+            or len(node.args) != len(template.args) or node.kwargs.keys() != template.kwargs.keys()):
         return False
     orders = [node.args]
-    if op_key(node) in ("add", "mul") and len(node.args) == 2:
+    if not node.kwargs and operation in ("add", "mul") and len(node.args) == 2:
         orders.append(node.args[::-1])
     for args in orders:
         trial = dict(binding)
-        if all(_computes(t, a, trial) for t, a in zip(template.args, args)):
+        if (all(_computes(t, a, trial) for t, a in zip(template.args, args))
+                and all(_computes(t, node.kwargs[k], trial) for k, t in template.kwargs.items())):
             binding.update(trial)
             return True
     return False

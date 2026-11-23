@@ -4259,6 +4259,10 @@ class _Builder:
         rule = _module_rule(mod)
         if rule is None:
             raise FrontendError(f"{path}: unsupported module {type(mod).__name__}")
+        if rule is not _Builder.activation_module and any(
+                type(modules[path]) is not type(mod) and type(modules[path]) in traced_modules()
+                for modules in self.modules[1:]):
+            raise FrontendError(f"{n.name}: activation operation differs between builds")
         x = self.val(n.args[0])
         if isinstance(x, Value) and x.kind == "gathered":
             raise FrontendError(f"{path}: {GATHERED_USE}")
@@ -4479,9 +4483,28 @@ class _Builder:
         return replace(x, tensor=y)
 
     def activation_module(self, n, x: Value, mod, path: str) -> Value:
-        """An activation module at its non-default options."""
-        fn, params = _module_activation(n, mod, traced_modules()[type(mod)])
+        variants = traced_modules()
+        calls = []
+        for node, modules in zip(self.groups[n.name], self.modules, strict=True):
+            module = modules[path]
+            if type(module) not in variants:
+                raise FrontendError(f"{n.name}: activation operation differs between builds")
+            calls.append((node.args[0], *_module_activation(node, module, variants[type(module)])))
+        _, fn, params = self.activation_call(n, calls)
         return replace(x, tensor=self.g.act(x.tensor, fn, n.name, **params))
+
+    def activation_call(self, n, calls):
+        """Resolve the single activation call represented by this graph node."""
+        resolved = []
+        for source, fn, params in calls:
+            selected = activation_key(fn, params)
+            signature = (source.name if isinstance(source, fx.Node) else source,
+                         fn, selected, ACTIVATIONS.binding(selected))
+            resolved.append((signature, (source, fn, params)))
+        resolutions = [signature for signature, _ in resolved]
+        if any(resolution != resolutions[0] for resolution in resolutions[1:]):
+            raise FrontendError(f"{n.name}: activation resolution differs between builds: {resolutions}")
+        return resolved[0][1]
 
     def dropout_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Dropout` at each build's rate and mode."""
@@ -4993,14 +5016,19 @@ class _Builder:
             free_axes = (*self.axes, *dict.fromkeys(self.stacks.values()))
             return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=free_axes))
         primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
-        if primitive is not None and "activation_binding" not in n1.meta:
-            return primitive.trace(self, n1, args)
-        if (variants := activation_functions().get(t)) is not None:
-            source, fn, params = _function_activation(n1, variants)
+        group = self.groups[n1.name]
+        if primitive is not None:
+            rewritten = {"activation_binding" in node.meta for node in group}
+            if len(rewritten) != 1:
+                raise FrontendError(f"{n1.name}: activation operation differs between builds")
+            if rewritten == {False}:
+                return primitive.trace(self, n1, args)
+        if n1.op == "call_function" and (variants := activation_functions().get(t)) is not None:
+            source, fn, params = self.activation_call(n1, (_function_activation(node, variants) for node in group))
             x = self.val(source)
             return replace(x, tensor=self.g.act(x.tensor, fn, n1.name, **params))
         if n1.op == "call_method" and (fn := traced_methods().get(t)) is not None:
-            fn, params = _method_activation(n1, fn)
+            _, fn, params = self.activation_call(n1, ((node.args[0], *_method_activation(node, fn)) for node in group))
             return replace(args[0], tensor=self.g.act(args[0].tensor, fn, n1.name, **params))
         if n1.op == "call_method" and t in IDENTITY_METHODS:
             dtype = self.records[0][n1.name].dtype
