@@ -446,8 +446,8 @@ NEXORT_FEEDBACK_RATE_AS = Claim(
         "and their error to a fixed vector is a.s. Õ(n^-1/2) on the given space (TP4b Def 1.2.5 [TP4b:433]), "
         "every PL readout of a fixed terminal prefix has an a.s. Õ(n^-1/2) error to its ket expectation at "
         "the recursively computed scalar limits. This is the Gaussian rate clause of TP4b Thm 2.6.10 "
-        "[TP4b:1231-1236]. Each Avg reuses `nexort_scalar_rate_as` after translating the kernels' scalar "
-        "slots by the limit."
+        "[TP4b:1228-1233]. Each Avg reuses `nexort_scalar_rate_as` after translating the kernels' scalar "
+        "slots by the limit. `gaussian_feedback_rate_witness` instantiates it with a nonzero fed-back limit."
     ),
     terms=(),
     lean_identity=f"""
@@ -458,6 +458,21 @@ NEXORT_FEEDBACK_RATE_AS = Claim(
     ∀ {{f : (Fin (K + K) → ℝ) → ℝ}} {{L : ℝ}} {{p : ℕ}}, Limits.PseudoLipschitz f L p →
       Programs.OuterRate.ASRootRate μ (fun n ω => P.avg f (H.eval (X n ω) (θ n ω)) (X n ω) -
         P.encoded.ketAvg f (H.limit c₀))
+""",
+)
+
+GAUSSIAN_FEEDBACK_RATE_WITNESS = Claim(
+    name="gaussian_feedback_rate_witness",
+    used_by="No rule consumes this claim",
+    statement=("The program of `rademacher_feedback_witness` on Gaussian primitives (independent N(0,1) "
+               "matrix entries at each width, product over widths) with constant zero initial scalar: the "
+               "fed-back average c = Avg(1 + g²) has limit 2, and Avg(h²) for h = s B((1+c)1)/√n is within "
+               "Õ(n^-1/2) of 9s² a.s. (`nexort_feedback_rate_as`)."),
+    terms=(),
+    lean_identity="""
+∀ s : ℝ, Programs.OuterNG.signHistory.limit 0 0 = 2 ∧
+    Programs.OuterRate.ASRootRate Programs.OuterNG.gaussLaw
+      (fun n ω => Programs.OuterNG.signEnergy s n (ω n) - 9 * s ^ 2)
 """,
 )
 
@@ -748,6 +763,7 @@ CLAIMS: tuple[Claim, ...] = (
     NEXORT_AE, NEXORT_AE_EVERY_COUPLING, NEXORT_AS_INIT_NOT_COMPLETE, NEXORT_COPY_PRODUCT_DIVERGES,
     NEXORT_SCALAR_RATE, NEXORT_VECTOR_RATE, NEXORT_SCALAR_RATE_AS, NEXORT_VECTOR_RATE_AS,
     NEXORT_SCALAR_RATE_WITNESS, NEXORT_SHIFTED_AVG_RATE_WITNESS, NEXORT_FEEDBACK_RATE_AS,
+    GAUSSIAN_FEEDBACK_RATE_WITNESS,
     NONGAUSSIAN_MASTER, NONGAUSSIAN_SCALAR_IN_PROBABILITY, NONGAUSSIAN_SCALAR_COMPLETE,
     NONGAUSSIAN_SCALAR_RATE, RADEMACHER_FEEDBACK_WITNESS,
     GAUSSIAN_EMPIRICAL_PROBABILITY, GAUSSIAN_EMPIRICAL_COMPLETE, GAUSSIAN_EMPIRICAL_AE,

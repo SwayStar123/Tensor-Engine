@@ -1110,7 +1110,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   `replayPrefix_smooth` check one replay step). Both setups give a.s. convergence and the conditional a.s. root
   rate on the supplied space; the Gaussian rate recentres `nexort_scalar_rate_as` at each Avg's limit. Setup
   2.6.4 adds every finite real L^p for p ≥ 1 under uniform initial moments. The Rademacher witness feeds
-  back Avg(1 + g²) → 2 into a reuse of its matrix and changes the limit from s² to 9s².
+  back Avg(1 + g²) → 2 into a reuse of its matrix and changes the limit from s² to 9s². `gaussian_feedback_rate_witness` runs the same program on
+  Gaussian matrices and gets the a.s. root rate around 9s².
   A scalar copy with an a.s. input root rate can fail complete convergence (`nexort_as_init_not_complete`) and
   diverge after independent recoupling (`nexort_copy_product_diverges`). `nexort_scalar_rate_witness` rules out
   faster complete orders. With external scalars, the empirical law converges to the population ket in W_q in

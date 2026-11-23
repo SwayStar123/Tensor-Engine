@@ -14,7 +14,7 @@ namespace TensorEngine.Programs.OuterNG
 open Rate OuterAS OuterRate
 
 /-- P74 §8, [TP4b:433]: outside summable exceptions the exact allowance is a deterministic subpower factor. -/
-theorem completeOrder_iff_subpower_envelope {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+theorem complete_order_iff_subpower_envelope {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] (a : ℝ) (X : ∀ n, Ω n → ℝ) :
     CompleteOrder μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
       (∀ n, 0 < u n) ∧ (∀ ε : ℝ, 0 < ε →

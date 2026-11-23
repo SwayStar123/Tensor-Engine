@@ -64,6 +64,9 @@ theorem nexort_shifted_avg_rate_witness_identity_holds : nexort_shifted_avg_rate
 theorem nexort_feedback_rate_as_identity_holds : nexort_feedback_rate_as_identity :=
   @Programs.OuterNG.nexort_feedback_rate_as
 
+theorem gaussian_feedback_rate_witness_identity_holds : gaussian_feedback_rate_witness_identity :=
+  Programs.OuterNG.gaussian_feedback_rate_witness
+
 theorem nongaussian_master_identity_holds : nongaussian_master_identity :=
   @Programs.OuterNG.nongaussian_master
 
@@ -98,7 +101,7 @@ theorem nongaussian_empirical_ae_identity_holds : nongaussian_empirical_ae_ident
   @Programs.OuterNG.nongaussian_empirical_ae
 
 theorem complete_order_iff_subpower_envelope_identity_holds : complete_order_iff_subpower_envelope_identity :=
-  @Programs.OuterNG.completeOrder_iff_subpower_envelope
+  @Programs.OuterNG.complete_order_iff_subpower_envelope
 
 theorem gaussian_quantization_floor_identity_holds : gaussian_quantization_floor_identity :=
   @Programs.OuterNG.gaussian_quantization_floor

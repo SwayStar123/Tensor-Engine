@@ -213,7 +213,7 @@ def nexort_shifted_avg_rate_witness_identity : Prop :=
         (Programs.OuterRate.shiftInput n ω).2 (Programs.OuterRate.shiftInput n ω).1 -
       Programs.OuterRate.shiftedAvgProgram.encoded.ketAvg Programs.OuterRate.shiftTest 0)
 
-/-- For a fixed Gaussian NE⊗OR⊤ program in Setup 2.6.3 [TP4b:1058-1071], Avg registers join the scalar tuple read by later jointly PL kernels on the same draw. If the initial scalars are a.e. measurable and their error to a fixed vector is a.s. Õ(n^-1/2) on the given space (TP4b Def 1.2.5 [TP4b:433]), every PL readout of a fixed terminal prefix has an a.s. Õ(n^-1/2) error to its ket expectation at the recursively computed scalar limits. This is the Gaussian rate clause of TP4b Thm 2.6.10 [TP4b:1231-1236]. Each Avg reuses `nexort_scalar_rate_as` after translating the kernels' scalar slots by the limit.
+/-- For a fixed Gaussian NE⊗OR⊤ program in Setup 2.6.3 [TP4b:1058-1071], Avg registers join the scalar tuple read by later jointly PL kernels on the same draw. If the initial scalars are a.e. measurable and their error to a fixed vector is a.s. Õ(n^-1/2) on the given space (TP4b Def 1.2.5 [TP4b:433]), every PL readout of a fixed terminal prefix has an a.s. Õ(n^-1/2) error to its ket expectation at the recursively computed scalar limits. This is the Gaussian rate clause of TP4b Thm 2.6.10 [TP4b:1228-1233]. Each Avg reuses `nexort_scalar_rate_as` after translating the kernels' scalar slots by the limit. `gaussian_feedback_rate_witness` instantiates it with a nonzero fed-back limit.
     Used by: No rule consumes this claim. -/
 def nexort_feedback_rate_as_identity : Prop :=
   ∀ {M V d r : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
@@ -224,6 +224,13 @@ def nexort_feedback_rate_as_identity : Prop :=
       ∀ {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}, Limits.PseudoLipschitz f L p →
         Programs.OuterRate.ASRootRate μ (fun n ω => P.avg f (H.eval (X n ω) (θ n ω)) (X n ω) -
           P.encoded.ketAvg f (H.limit c₀))
+
+/-- The program of `rademacher_feedback_witness` on Gaussian primitives (independent N(0,1) matrix entries at each width, product over widths) with constant zero initial scalar: the fed-back average c = Avg(1 + g²) has limit 2, and Avg(h²) for h = s B((1+c)1)/√n is within Õ(n^-1/2) of 9s² a.s. (`nexort_feedback_rate_as`).
+    Used by: No rule consumes this claim. -/
+def gaussian_feedback_rate_witness_identity : Prop :=
+  ∀ s : ℝ, Programs.OuterNG.signHistory.limit 0 0 = 2 ∧
+      Programs.OuterRate.ASRootRate Programs.OuterNG.gaussLaw
+        (fun n ω => Programs.OuterNG.signEnergy s n (ω n) - 9 * s ^ 2)
 
 /-- Fix an NE⊗OR⊤ program prefix whose kernels are jointly polynomially smooth in their scalar and row arguments. Its initial vectors have independent standard Gaussian entries, independent of the matrix entries. The matrix entries are independent, centred, of variance 1/n after normalization, and have one width- and entry-uniform bound at each absolute moment order after √n rescaling. Entry laws may vary with the entry and width. The primitive program also bundles a PL certificate for each kernel. Initial scalars may depend on the draw. Setup 2.6.4 [TP4b:1073-1090]. For the L^p clause only, the initial scalar tuple is a.e. measurable at each width and has uniform moments of every order over positive widths. Each Avg appends its executed value to the scalar inputs available to later kernels on the same draw. The limiting register file appends the corresponding ket expectation. A.s. convergence of the initial tuple gives a.s. convergence of each smooth readout on that space. An a.s. Õ(n^-1/2) initial error gives the same rate for the readout. With the moment hypotheses the readout is in L^p at every width and converges in L^p for every finite real p ≥ 1. Thm 2.6.10 [TP4b:1219-1239].
     Used by: No rule consumes this claim. -/

@@ -24,6 +24,7 @@ namespace TensorEngine
 #print axioms nexort_scalar_rate_witness_identity_holds
 #print axioms nexort_shifted_avg_rate_witness_identity_holds
 #print axioms nexort_feedback_rate_as_identity_holds
+#print axioms gaussian_feedback_rate_witness_identity_holds
 #print axioms nongaussian_master_identity_holds
 #print axioms nongaussian_scalar_in_probability_identity_holds
 #print axioms nongaussian_scalar_complete_identity_holds
