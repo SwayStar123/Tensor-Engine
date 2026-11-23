@@ -2,7 +2,10 @@ import TensorEngine.Proofs.TP4bLimits.NT.Kets
 import TensorEngine.Proofs.Blocks.TrainExec
 import TensorEngine.Proofs.Limits.PLn
 import TensorEngine.Proofs.Programs.OuterAS.Master
+import TensorEngine.Proofs.Programs.Outer.Vstat
+import TensorEngine.Proofs.Programs.Univ.Layered.Append
 import Mathlib.Analysis.Calculus.MeanValue
+import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.Programs.Plumbing
@@ -531,13 +534,336 @@ theorem jacobian_readout {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → 
         simpa only [Nat.cast_ofNat] using Real.rpow_natCast (n : ℝ) 2
       rw [← Finset.sum_div, div_div, ← pow_two, hn2]
 
+private abbrev PassRow (T B : ℕ) := Rows (((T+1)*B) + ((T+1)*B))
+
+/-- Store the reverse and forward fields of one neuron in a single row. -/
+private def packPass {T : ℕ} (g x : SiteValues T B) : PassRow T B :=
+  Fin.append (g ∘ finProdFinEquiv.symm) (x ∘ finProdFinEquiv.symm)
+
+private def passLeft {T : ℕ} (w : PassRow T B) (a : Site T B) : ℝ :=
+  w (Fin.castAdd ((T+1)*B) (finProdFinEquiv a))
+
+private def passRight {T : ℕ} (w : PassRow T B) (a : Site T B) : ℝ :=
+  w (Fin.natAdd ((T+1)*B) (finProdFinEquiv a))
+
+/-- Both fields retain the same time and data indices after packing. -/
+private theorem unpackPass {T : ℕ} (g x : SiteValues T B) :
+    passLeft (packPass g x) = g ∧ passRight (packPass g x) = x := by
+  constructor <;> funext a <;>
+    simp only [passLeft, passRight, packPass, Fin.append_left, Fin.append_right,
+      Function.comp_apply, Equiv.symm_apply_apply]
+
+/-- Reverse depth r counts from the readout, while forward depth k counts from the input. -/
+private def passRows {T n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (ρ : ℝ) (r k : ℕ)
+    (z : Draw H d n) (i : Fin n) : PassRow T B :=
+  let W := fun (a : Site T B) e => ρ ^ a.1.val * initial (AbcdParam.ntp (H+1)) z e
+  packPass (fun a => Real.sqrt n * sensitivity φ ξ (W a) (H-r) a.2 i)
+    (fun a => φ (preact φ ξ (W a) k a.2 i))
+
+private def gate {T : ℕ} (φ : ℝ → ℝ) (z : SiteValues T B × SiteValues T B) : SiteValues T B :=
+  fun a => deriv φ (z.1 a) * z.2 a
+
+/-- The BP-like Gaussian row before marginal identification [TP4b:755–780, eqn:hatketcovar]. -/
+private theorem frozen_bp_row {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) :
+    ∃ (q : ℕ) (h u : ℕ → C(Rows q, SiteValues T B)),
+      let γ := Programs.stdPi q
+      let x := fun k z a => φ (h k z a)
+      let g := fun r z => gate φ (h (H-r) z, u r z)
+      γ.map (h 0) = preLaw T φ ξ ρ 0 ∧
+      (∀ k < H, γ.map (h (k+1)) = normal (decayCov ρ (second (γ.map (x k))))) ∧
+      (∀ r ≤ H, γ.map (fun z => (h (H-r) z, u r z)) = (γ.map (h (H-r))).prod
+        (if r = 0 then normal (decayCov ρ (fun _ _ => 1))
+         else normal (decayCov ρ (second (γ.map (g (r-1))))))) ∧
+      ∀ r ≤ H, ∀ k ≤ H,
+        let Φ := fun z => packPass (g r z) (x k z)
+        Programs.Outer.CoordPL Φ ∧ Programs.Outer.LawConv (primitiveLaw H (d+1))
+          (fun _ => passRows (T := T) φ ξ ρ r k) Φ := by
+  -- Store the same sites and matrix labels as jacobian_readout, stopping before its outer register.
+  -- Reflect the independent readout and every transpose output. Forward inputs are even and
+  -- transpose inputs odd, so opposite-orientation regressions vanish, including at zero pivots.
+  -- In netsor_bplike_inputs the same-label, same-orientation covariance is the input Gram
+  -- times the two site scales, with the readout as the only odd primitive input.
+  -- Project the resulting BP-like Gaussian program row through φ and the derivative gate.
+  sorry
+
+/-- Push the Gaussian row recursions through the activation and the reverse derivative gate. -/
+private theorem pass_marginals {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ)
+    (R : Routine H B) (hs : Smooth φ R) (ρ : ℝ) {r k : ℕ} (hr : r ≤ H) (hk : k ≤ H) :
+    ∃ (q : ℕ) (Φ : Rows q → PassRow T B), Programs.Outer.CoordPL Φ ∧
+      Programs.Outer.LawConv (primitiveLaw H (d+1)) (fun _ => passRows φ ξ ρ r k) Φ ∧
+      MeasurePreserving (fun z => passLeft (Φ z)) (Programs.stdPi q) (backLaw H T φ ξ ρ r) ∧
+      MeasurePreserving (fun z => passRight (Φ z)) (Programs.stdPi q)
+        (pushActivation φ (preLaw T φ ξ ρ k)) := by
+  obtain ⟨q,h,u,h₀,hstep,hjoint,hrows⟩ := frozen_bp_row (T := T) φ ξ R hs ρ
+  let γ := Programs.stdPi q
+  let act := fun v : SiteValues T B => fun a => φ (v a)
+  let x := fun j z => act (h j z)
+  let pair := fun j (z : Rows q) => (h (H-j) z, u j z)
+  let g := fun j z => gate φ (pair j z)
+  have hmact : Measurable act := measurable_pi_iff.2 fun a =>
+    hs.diff.continuous.measurable.comp (measurable_pi_apply a)
+  obtain ⟨L,p,hd⟩ := hs.derivative
+  have hd' : Continuous (deriv φ) := hd.continuous.comp
+    (continuous_pi_iff.2 (fun _ : Fin 1 => (continuous_id : Continuous (fun z : ℝ => z))))
+  have hgate : Measurable (gate (T := T) (B := B) φ) := measurable_pi_iff.2 fun a =>
+    (hd'.measurable.comp ((measurable_pi_apply a).comp measurable_fst)).mul
+      ((measurable_pi_apply a).comp measurable_snd)
+  have hmPair (j : ℕ) : Measurable (pair j) := (h _).continuous.measurable.prodMk (u j).continuous.measurable
+  have hxmap (j : ℕ) : γ.map (x j) = pushActivation φ (γ.map (h j)) :=
+    (Measure.map_map hmact (h j).continuous.measurable).symm
+  have hstep' (j : ℕ) (hj : j < H) : γ.map (h (j+1)) =
+      normal (decayCov ρ (second (γ.map (x j)))) := hstep j hj
+  have hpre : ∀ j ≤ H, γ.map (h j) = preLaw T φ ξ ρ j := by
+    intro j
+    induction j with
+    | zero => exact fun _ => h₀
+    | succ j ih =>
+      intro hj
+      rw [hstep' j hj, hxmap, ih (by omega), preLaw]
+  have hJ (j : ℕ) (hj : j ≤ H) : γ.map (pair j) = (γ.map (h (H-j))).prod
+      (if j = 0 then normal (decayCov ρ (fun _ _ => 1))
+       else normal (decayCov ρ (second (γ.map (g (j-1)))))) := hjoint j hj
+  have hmap (j : ℕ) : γ.map (g j) = (γ.map (pair j)).map (gate φ) :=
+    (Measure.map_map hgate (hmPair j)).symm
+  have hback : ∀ j ≤ H, γ.map (g j) = backLaw H T φ ξ ρ j := by
+    intro j
+    induction j with
+    | zero =>
+      intro _
+      rw [hmap]
+      simp only [hJ 0 (Nat.zero_le H), if_pos rfl, Nat.sub_zero,
+        hpre H le_rfl, backLaw, gate]
+    | succ j ih =>
+      intro hj
+      rw [hmap]
+      simp only [hJ (j+1) hj, if_neg (Nat.succ_ne_zero j),
+        Nat.add_sub_cancel, ih (by omega : j ≤ H), hpre _ (Nat.sub_le _ _), backLaw, gate]
+  let Φ := fun z => packPass (g r z) (x k z)
+  obtain ⟨hΦ,hR⟩ := hrows r hr k hk
+  refine ⟨q, Φ, hΦ, hR, ?_, ?_⟩
+  · have he : (fun z => passLeft (Φ z)) = g r := funext fun z => (unpackPass _ _).1
+    rw [he]
+    exact ⟨hgate.comp (hmPair r), hback r hr⟩
+  · have he : (fun z => passRight (Φ z)) = x k := funext fun z => (unpackPass _ _).2
+    rw [he]
+    exact ⟨hmact.comp (h k).continuous.measurable, (hxmap k).trans (by rw [hpre k hk])⟩
+
+private def appendPair (k : ℕ) : Rows k × Rows k →+ Rows (k+k) :=
+  { toFun := fun z => Fin.append z.1 z.2
+    map_zero' := by
+      funext i
+      refine Fin.addCases (fun j => ?_) (fun j => ?_) i <;> simp
+    map_add' := by
+      intro x y
+      funext i
+      refine Fin.addCases (fun j => ?_) (fun j => ?_) i <;> simp }
+
+/-- Peeling the two indices of the full square average gives two independent ket rows. -/
+private theorem pair_average {k q : ℕ} {X : (n : ℕ) → Draw H d n → Fin n → Rows k}
+    {Φ : Rows q → Rows k} (hΦ : Programs.Outer.CoordPL Φ)
+    (hX : Programs.Outer.LawConv (primitiveLaw H (d+1)) X Φ)
+    {f : Rows (k+k) → ℝ} (hf : Blocks.PLx f) :
+    Programs.CvP (primitiveLaw H (d+1))
+      (fun n z => (∑ i, ∑ j, f (Fin.append (X n z i) (X n z j))) / (n : ℝ)^2)
+      (∫ x, ∫ y, f (Fin.append (Φ x) (Φ y)) ∂Programs.stdPi q ∂Programs.stdPi q) := by
+  let pair : ℝ × (Fin 2 → Rows k) →+ Rows k × Rows k :=
+    { toFun := fun z => (z.2 0, z.2 1)
+      map_zero' := rfl
+      map_add' := fun _ _ => rfl }
+  have hpair (z) : ‖pair z‖ ≤ ‖z‖ := max_le
+    ((norm_le_pi_norm z.2 0).trans (norm_snd_le z)) ((norm_le_pi_norm z.2 1).trans (norm_snd_le z))
+  let pack := (appendPair k).comp pair
+  have hnorm (z) : ‖pack z‖ ≤ ‖z‖ :=
+    (Programs.Univ.norm_append_le (pair z).1 (pair z).2).trans (hpair z)
+  obtain ⟨L,p,hp⟩ := hf
+  have hp' : Limits.PLn f L p := hp
+  let K := fun z : ℝ × (Fin 2 → Rows k) => f (pack z)
+  have hc : Programs.CvP (primitiveLaw H (d+1))
+      (fun n z => Programs.Outer.vstat (fun w => K (0,w)) (X n z))
+      (Programs.Outer.vlim Φ 2 (fun w => K (0,w))) := by
+    intro ε hε
+    exact (Programs.Outer.unif_vstat hΦ hX 2 (hp'.comp_hom pack hnorm) 0 ε hε).mono
+      (fun n z hz => ⟨(0 : ℝ), (norm_zero _).le, hz⟩)
+  apply hc.congr
+  intro n z
+  simp only [Programs.Outer.vstat_succ, Programs.Outer.vstat_zero]
+  change (∑ i, (∑ j, f (Fin.append (X n z i) (X n z j))) / (n : ℝ)) / n = _
+  rw [← Finset.sum_div, div_div, pow_two]
+
+/-- The product moment envelope justifies Fubini for an unbounded PL test. -/
+private theorem integral_pair_test {k q : ℕ} {Φ : Rows q → Rows k} (hΦ : Programs.Outer.CoordPL Φ)
+    {f : Rows (k+k) → ℝ} (hf : Blocks.PLx f) :
+    (∫ x, ∫ y, f (Fin.append (Φ x) (Φ y)) ∂Programs.stdPi q ∂Programs.stdPi q) =
+      ∫ z, f (Fin.append (Φ z.1) (Φ z.2)) ∂(Programs.stdPi q).prod (Programs.stdPi q) := by
+  obtain ⟨L,p,h⟩ := hf
+  have hp : Limits.PLn f L p := h
+  have hpair := hp.comp_hom (appendPair k) (fun z => Programs.Univ.norm_append_le z.1 z.2)
+  let C := |f (appendPair k 0)| + abs (abs L)
+  have hC : 0 ≤ C := by
+    dsimp [C]
+    positivity
+  symm
+  apply integral_prod
+  refine (((hΦ.integrable_pow (p+1)).mul_prod (hΦ.integrable_pow (p+1))).const_mul C).mono' ?_ ?_
+  · exact (hpair.continuous.comp ((hΦ.continuous.comp continuous_fst).prodMk
+      (hΦ.continuous.comp continuous_snd))).aestronglyMeasurable
+  · apply ae_of_all
+    intro z
+    rw [Real.norm_eq_abs]
+    refine (hpair.growth (Φ z.1, Φ z.2)).trans ?_
+    change C * (1 + ‖(Φ z.1, Φ z.2)‖) ^ (p+1) ≤
+      C * ((1 + ‖Φ z.1‖) ^ (p+1) * (1 + ‖Φ z.2‖) ^ (p+1))
+    rw [← mul_pow]
+    exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
+      (Programs.Outer.one_add_norm_prod_le _ _) _) hC
+
+/-- Identify a readout from any positive-width presentation with a known probability limit. -/
+private theorem ket_of_cvp (A : Readout H d) {Y : (n : ℕ) → Draw H d n → ℝ} {c : ℝ}
+    (hY : ∀ n, 0 < n → ∀ z, A.eval z = Y n z) (hc : Programs.CvP (primitiveLaw H (d+1)) Y c) :
+    A.ket = c := by
+  obtain ⟨L,p,hp⟩ := A.regular
+  have h : Programs.CvP (primitiveLaw H (d+1)) (fun _ z => A.eval z) A.ket :=
+    nexort_in_probability A.program hp (X := fun _ z => z) (θ := fun _ _ => 0) (c₀ := 0)
+      (fun n => MeasurePreserving.id _) (fun i => i.elim0)
+  apply Programs.CvP.unique h
+  apply hc.congr_ae
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  exact ae_of_all _ fun z => (hY n hn z).symm
+
 /-- Identify the ket of the same readout by the forward and backward Gaussian recursions [TP4b:755–797]. -/
 theorem jacobian_ket {T : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
     (hs : Smooth φ R) (ρ : ℝ) (l : Layer H) (F : SiteValues T B → ℝ) (hF : SitePL F)
     (A : Readout H d) (hA : ∀ n, 0 < n → ∀ z : Draw H d n, A.eval z =
       layerSum (fun e => F (baseTangent φ ξ ρ z e)) l / (n : ℝ) ^ (2 * countExponent l)) :
     A.ket = ∫ v, F v ∂tangent H T φ ξ ρ l := by
-  sorry
+  classical
+  obtain ⟨L,p,hp⟩ := hF
+  have hFm := hp.continuous.measurable
+  have hsite : SitePL F := ⟨L,p,hp⟩
+  have hscale {n : ℕ} (e : Edge H d n) (he : e.layer ≠ Fin.last (H+1)) :
+      (n : ℝ) ^ ((AbcdParam.ntp (H+1)).d e.layer - (AbcdParam.ntp (H+1)).a e.layer) =
+        Real.sqrt n := by
+    rw [Real.sqrt_eq_rpow]
+    congr 1
+    simp only [AbcdParam.ntp, AbcdParam.uniform, if_neg he]
+    ring
+  by_cases hi : l.val = 0
+  · let X := fun (n : ℕ) (z : Draw H d n) => passRows (T := T) φ ξ ρ H 0 z
+    obtain ⟨q,Φ,hΦ,hX,hg,_⟩ := pass_marginals (T := T) φ ξ R hs ρ (r := H) le_rfl (k := 0) (Nat.zero_le _)
+    let m := backLaw H T φ ξ ρ H
+    let col := fun (j : Fin d) (v : SiteValues T B) a => v a * ξ a.2 j
+    let test := fun j (w : PassRow T B) => F (col j (passLeft w))
+    have htest (j : Fin d) : Blocks.PLx (test j) := site_test_pl hsite fun a =>
+      (Blocks.PLx.coord _).mul_const (ξ a.2 j)
+    obtain ⟨C,b,hsum⟩ := Blocks.PLx.sum Finset.univ (fun j _ => htest j)
+    have hcv := hX _ C b hsum
+    have he {n : ℕ} (z : Draw H d n) (i : Fin n) (j : Fin d) :
+        baseTangent (T := T) φ ξ ρ z (.input i j) = col j (passLeft (X n z i)) := by
+      have hn : (Edge.input i j : Edge H d n).layer ≠ Fin.last (H+1) := by
+        intro h
+        have heq := congrArg Fin.val h
+        change 0 = H+1 at heq
+        omega
+      funext a
+      simp only [baseTangent, hscale _ hn, jacobian, col, X, passRows, unpackPass, Nat.sub_self]
+      ring
+    have hcount : 2 * countExponent l = 1 := by norm_num [countExponent, hi]
+    have hket : A.ket = ∫ z, ∑ j, test j (Φ z) ∂Programs.stdPi q := by
+      apply ket_of_cvp A (Y := fun n z => (∑ i, ∑ j, test j (X n z i)) / (n : ℝ)) _ hcv
+      intro n hn z
+      rw [hA n hn, layerSum, dif_pos hi, hcount, Real.rpow_one]
+      simp only [he, test]
+    have hcol (j : Fin d) : Measurable (col j) := measurable_pi_iff.2 fun a =>
+      (measurable_pi_apply a).mul_const _
+    have hpush (j : Fin d) : MeasurePreserving (fun z => col j (passLeft (Φ z)))
+        (Programs.stdPi q) (m.map (col j)) :=
+      (show MeasurePreserving (col j) m (m.map (col j)) from ⟨hcol j,rfl⟩).comp hg
+    have hint (j : Fin d) : Integrable (fun z => test j (Φ z)) (Programs.stdPi q) := by
+      obtain ⟨C,b,hreg⟩ := htest j
+      exact Programs.StableDeg.integrable_comp_Z hΦ hreg
+    have hint' (j : Fin d) : Integrable F (m.map (col j)) := by
+      rw [← (hpush j).map_eq]
+      exact (integrable_map_measure hFm.aestronglyMeasurable (hpush j).measurable.aemeasurable).2 (hint j)
+    rw [hket, tangent, if_pos hi, integral_finsetSum Finset.univ (fun j _ => hint j),
+      integral_finsetSum_measure (fun j _ => hint' j)]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    change _ = ∫ v, F v ∂m.map (col j)
+    rw [← (hpush j).map_eq]
+    exact (integral_map (hpush j).measurable.aemeasurable hFm.aestronglyMeasurable).symm
+  · by_cases ho : l = Fin.last (H+1)
+    · let X := fun (n : ℕ) (z : Draw H d n) => passRows (T := T) φ ξ ρ 0 H z
+      obtain ⟨q,Φ,hΦ,hX,_,hx⟩ := pass_marginals (T := T) φ ξ R hs ρ (r := 0) (Nat.zero_le _) (k := H) le_rfl
+      have htest : Blocks.PLx (fun w : PassRow T B => F (passRight w)) :=
+        site_test_pl hsite fun _ => Blocks.PLx.coord _
+      obtain ⟨C,b,hreg⟩ := htest
+      have hout : ¬ l.val ≤ H := by simp [ho]
+      have hcount : 2 * countExponent l = 1 := by norm_num [countExponent, ho]
+      have he {n : ℕ} (z : Draw H d n) (i : Fin n) :
+          baseTangent (T := T) φ ξ ρ z (.output i) = passRight (X n z i) := by
+        funext a
+        simp only [baseTangent, Edge.layer, AbcdParam.ntp, AbcdParam.uniform, ↓reduceIte,
+          sub_self, Real.rpow_zero, one_mul, jacobian, X, passRows, unpackPass]
+      rw [tangent, if_neg hi, if_pos ho, ← hx.map_eq,
+        integral_map hx.measurable.aemeasurable hFm.aestronglyMeasurable]
+      apply ket_of_cvp A _ (hX _ C b hreg)
+      intro n hn z
+      simp only [hA n hn, layerSum, dif_neg hi, dif_neg hout, he, hcount, Real.rpow_one, X]
+    · have hm : l.val ≤ H := by
+        by_contra h
+        apply ho
+        apply Fin.ext
+        have := l.isLt
+        rw [Fin.val_last]
+        omega
+      let k : Fin H := ⟨l.val-1, by omega⟩
+      have hk : k.val+1 = l.val := by
+        dsimp [k]
+        omega
+      let r := H-l.val
+      let X := fun (n : ℕ) (z : Draw H d n) => passRows (T := T) φ ξ ρ r k.val z
+      obtain ⟨q,Φ,hΦ,hX,hg,hx⟩ := pass_marginals (T := T) φ ξ R hs ρ (r := r) (Nat.sub_le _ _) k.isLt.le
+      let K := ((T+1)*B) + ((T+1)*B)
+      let test (w : Rows (K+K)) := F (fun a =>
+        w (Fin.castAdd K (Fin.castAdd ((T+1)*B) (finProdFinEquiv a))) *
+        w (Fin.natAdd K (Fin.natAdd ((T+1)*B) (finProdFinEquiv a))))
+      have htest : Blocks.PLx test :=
+        site_test_pl hsite fun a => (Blocks.PLx.coord _).mul (Blocks.PLx.coord _)
+      let mulRow := fun z : SiteValues T B × SiteValues T B => fun a => z.1 a * z.2 a
+      have htest' (u v : PassRow T B) :
+          test (Fin.append u v) = F (mulRow (passLeft u, passRight v)) := by
+        simp only [test, Fin.append_left, Fin.append_right, passLeft, passRight, mulRow]
+      have he {n : ℕ} (z : Draw H d n) (i j : Fin n) :
+          baseTangent (T := T) φ ξ ρ z (.middle k i j) = mulRow (passLeft (X n z i), passRight (X n z j)) := by
+        have hn : (Edge.middle k i j : Edge H d n).layer ≠ Fin.last (H+1) := by
+          intro h
+          have heq := congrArg Fin.val h
+          change k.val+1 = H+1 at heq
+          omega
+        have hd : H-r = k.val+1 := by
+          dsimp [r]
+          omega
+        funext a
+        simp only [baseTangent, hscale _ hn, jacobian, X, passRows, unpackPass, mulRow, hd]
+        ring
+      have hcount : 2 * countExponent l = (2 : ℝ) := by norm_num [countExponent, hi, ho]
+      have hket : A.ket = ∫ u, ∫ v, test (Fin.append (Φ u) (Φ v)) ∂Programs.stdPi q ∂Programs.stdPi q := by
+        apply ket_of_cvp A _ (pair_average hΦ hX htest)
+        intro n hn z
+        have hn2 : (n : ℝ) ^ (2 : ℝ) = (n : ℝ)^2 := by
+          simpa only [Nat.cast_ofNat] using Real.rpow_natCast (n : ℝ) 2
+        rw [hA n hn, layerSum, dif_neg hi, dif_pos hm, hcount, hn2]
+        simp only [htest', he, X]
+      let m := backLaw H T φ ξ ρ r
+      let ν := pushActivation φ (preLaw T φ ξ ρ k.val)
+      have hmul : Measurable mulRow := measurable_pi_iff.2 fun a =>
+        ((measurable_pi_apply a).comp measurable_fst).mul ((measurable_pi_apply a).comp measurable_snd)
+      have hprod := hg.prod hx
+      rw [hket, integral_pair_test hΦ htest, tangent, if_neg hi, if_neg ho]
+      change _ = ∫ v, F v ∂(m.prod ν).map mulRow
+      rw [integral_map hmul.aemeasurable hFm.aestronglyMeasurable, ← hprod.map_eq,
+        integral_map hprod.measurable.aemeasurable (hFm.comp hmul).aestronglyMeasurable]
+      exact integral_congr_ae (ae_of_all _ fun z => htest' _ _)
 
 /-- The readout and squared norm use PL tests of the same Jacobian history [eqn:KQ, TP4b:2513–2520]. -/
 theorem response_tests {T : ℕ} (R : Routine H B) (l : Layer H) (s : ℕ)
@@ -1055,6 +1381,280 @@ theorem baseline_gp (H T : ℕ) (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ
   exact law_of_coupled_paths _ μ _ _ hZ hg _ _
     (measurable_baseline T φ ξ hs.diff.continuous.measurable ρ) (by fun_prop) ha
 
+/-- The history contraction is Lipschitz on a ball with a polynomial envelope in the frozen row. -/
+private theorem response_lipschitz (R : Routine H B) (l : Layer H) (s : ℕ) {L : ℝ} {p : ℕ}
+    (hq : Limits.PLn (R.Q l s) L p) (m : ℕ) (a : Fin B) (v : SiteValues 0 B)
+    (x y : Fin (s+1) → Rows B) (hx : ‖x‖ ≤ m) (hy : ‖y‖ ≤ m) :
+    |v (0,a) * response R.Q l s x v - v (0,a) * response R.Q l s y v| ≤
+      (|L| * (1 + 2 * (B : ℝ) * m) ^ p * B * ‖x-y‖) *
+        (1 + ‖fun b : Fin B => v (0,b)‖) ^ (p+2) := by
+  let w : Rows B := fun b => v (0,b)
+  let G (u : Fin (s+1) → Rows B) : Rows (s+1) := fun t => ∑ b, u t b * w b
+  have htime (t : ℕ) : timeIndex 0 t = 0 := Subsingleton.elim _ _
+  have hr (u : Fin (s+1) → Rows B) : response R.Q l s u v = R.Q l s (G u) := by
+    simp only [response, htime, G, w]
+  have hG (u : Fin (s+1) → Rows B) : ‖G u‖ ≤ (B : ℝ) * ‖u‖ * ‖w‖ := by
+    apply (pi_norm_le_iff_of_nonneg (by positivity)).2
+    intro t
+    calc
+      ‖∑ b, u t b * w b‖ ≤ ∑ b, ‖u t b * w b‖ := norm_sum_le _ _
+      _ ≤ ∑ _ : Fin B, ‖u‖ * ‖w‖ := Finset.sum_le_sum fun b _ => by
+        rw [norm_mul]
+        exact mul_le_mul ((norm_le_pi_norm (u t) b).trans (norm_le_pi_norm u t))
+          (norm_le_pi_norm w b) (norm_nonneg _) (norm_nonneg _)
+      _ = _ := by
+        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+        ring
+  have hsub : G x - G y = G (x-y) := by
+    funext t
+    simp only [G, Pi.sub_apply, sub_mul, Finset.sum_sub_distrib]
+  have hbox (u : Fin (s+1) → Rows B) (hu : ‖u‖ ≤ m) :
+      ‖G u‖ ≤ (B : ℝ) * m * ‖w‖ := (hG u).trans (by gcongr)
+  have hscale : 1 + ‖G x‖ + ‖G y‖ ≤ (1 + 2 * (B : ℝ) * m) * (1 + ‖w‖) := by
+    nlinarith only [hbox x hx, hbox y hy, norm_nonneg w, (by positivity : 0 ≤ (B : ℝ) * m)]
+  have ha : |v (0,a)| ≤ 1 + ‖w‖ := by
+    have h : ‖w a‖ ≤ ‖w‖ := norm_le_pi_norm w a
+    simpa only [Real.norm_eq_abs] using h.trans (le_add_of_nonneg_left zero_le_one)
+  simp only [hr, ← mul_sub, abs_mul]
+  calc
+    _ ≤ (1 + ‖w‖) * (|L| * (1 + ‖G x‖ + ‖G y‖) ^ p * ‖G x - G y‖) :=
+      mul_le_mul ha (hq.abs _ _) (abs_nonneg _) (by positivity)
+    _ ≤ (1 + ‖w‖) * (|L| * ((1 + 2 * (B : ℝ) * m) * (1 + ‖w‖)) ^ p *
+        ((B : ℝ) * ‖x-y‖ * (1 + ‖w‖))) := by
+      rw [hsub]
+      gcongr
+      · exact hscale
+      · exact (hG _).trans (by gcongr <;> linarith)
+    _ = _ := by
+      simp only [mul_pow, pow_succ, w]
+      ring
+
+/-- Sum the same pointwise error budget over the entries of any physical layer. -/
+private theorem layerSum_error {n : ℕ} (l : Layer H) (u v w : Weights H d n) (c : ℝ)
+    (h : ∀ e, |u e - v e| ≤ c * w e) :
+    |layerSum u l - layerSum v l| ≤ c * layerSum w l := by
+  have sum_le {ι : Type*} [Fintype ι] (f g b : ι → ℝ) (hb : ∀ i, |f i - g i| ≤ b i) :
+      |(∑ i, f i) - ∑ i, g i| ≤ ∑ i, b i := by
+    rw [← Finset.sum_sub_distrib]
+    exact (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun i _ => hb i)
+  by_cases hi : l.val = 0
+  · simp only [layerSum, dif_pos hi, Finset.mul_sum]
+    exact sum_le _ _ _ fun i => sum_le _ _ _ fun j => h (.input i j)
+  · by_cases hm : l.val ≤ H
+    · simp only [layerSum, dif_neg hi, dif_pos hm, Finset.mul_sum]
+      exact sum_le _ _ _ fun i => sum_le _ _ _ fun j => h (.middle _ i j)
+    · simp only [layerSum, dif_neg hi, dif_neg hm, Finset.mul_sum]
+      exact sum_le _ _ _ fun j => h (.output j)
+
+/-- Frozen row moments give an eventual Lipschitz bound for the empirical operator on each ball. -/
+private theorem contraction_lipschitz_ae (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n) (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))
+    (s : ℕ) (a : Fin B) (l : Layer H) :
+    ∀ᵐ ω ∂μ, ∀ m : ℕ, ∃ C : ℝ, 0 ≤ C ∧ ∀ᶠ n in atTop,
+      ∀ x y : Fin (s+1) → Rows B, ‖x‖ ≤ m → ‖y‖ ≤ m →
+        dist (contraction φ ξ R 1 s x ((0 : Fin 1),a) l (Z n ω))
+          (contraction φ ξ R 1 s y (0,a) l (Z n ω)) ≤ C * dist x y := by
+  obtain ⟨L,p,hq⟩ := hs.optimizer l s
+  let proj : SiteValues 0 B →+ Rows B :=
+    { toFun := fun v b => v (0,b)
+      map_zero' := rfl
+      map_add' := fun _ _ => rfl }
+  let F (v : SiteValues 0 B) := (1 + ‖proj v‖) ^ (p+2)
+  have hw : Limits.PLn (fun w : Rows B => (1 + ‖w‖) ^ (p+2)) _ (p+1) :=
+    Limits.pseudoLipschitz_one_add_norm_pow (p+1)
+  have hF : SitePL F := ⟨_, _, hw.comp_hom proj fun v =>
+    (pi_norm_le_iff_of_nonneg (norm_nonneg v)).2 fun b => norm_le_pi_norm v (0,b)⟩
+  obtain ⟨A,hA⟩ := jacobian_readout φ ξ R hs 1 l F hF
+  filter_upwards [A.ae Z hZ] with ω hω
+  intro m
+  let D := |L| * (1 + 2 * (B : ℝ) * m) ^ p * B
+  have hD : 0 ≤ D := by
+    dsimp [D]
+    positivity
+  refine ⟨D * (|A.ket| + 1), by positivity, ?_⟩
+  have hB := hω.eventually (gt_mem_nhds (show A.ket < |A.ket| + 1 by linarith [le_abs_self A.ket]))
+  filter_upwards [eventually_gt_atTop (0 : ℕ), hB] with n hn hb
+  rw [hA n hn] at hb
+  intro x y hx hy
+  let v := baseTangent (T := 0) φ ξ 1 (Z n ω)
+  have he := layerSum_error l (fun e => v e (0,a) * response R.Q l s x (v e))
+    (fun e => v e (0,a) * response R.Q l s y (v e)) (fun e => F (v e)) (D * ‖x-y‖)
+    (fun e => response_lipschitz R l s hq m a (v e) x y hx hy)
+  rw [Real.dist_eq, dist_eq_norm x y]
+  simp only [contraction, ← sub_div, abs_div, abs_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg n) _)]
+  calc
+    _ ≤ (D * ‖x-y‖) * (layerSum (fun e => F (v e)) l / (n : ℝ) ^ (2 * countExponent l)) := by
+      rw [← mul_div_assoc]
+      exact div_le_div_of_nonneg_right he (Real.rpow_nonneg (Nat.cast_nonneg n) _)
+    _ ≤ (D * ‖x-y‖) * (|A.ket| + 1) := mul_le_mul_of_nonneg_left hb.le (by positivity)
+    _ = _ := by ring
+
+/-- A dense sequence in the graph makes pointwise limits usable at sample-dependent arguments. -/
+private theorem ae_moving_argument {E S : Type*} [NormedAddCommGroup E] [SecondCountableTopology E]
+    [MeasurableSpace S] {μ : Measure S} (f : ℕ → S → E → ℝ) (g : E → ℝ)
+    (hp : ∀ x, ∀ᵐ ω ∂μ, Tendsto (fun n => f n ω x) atTop (𝓝 (g x)))
+    (hL : ∀ᵐ ω ∂μ, ∀ m : ℕ, ∃ C : ℝ, 0 ≤ C ∧ ∀ᶠ n in atTop,
+      ∀ x y : E, ‖x‖ ≤ m → ‖y‖ ≤ m → dist (f n ω x) (f n ω y) ≤ C * dist x y) :
+    ∀ᵐ ω ∂μ, ∀ (u : ℕ → E) (x : E), Tendsto u atTop (𝓝 x) →
+      Tendsto (fun n => f n ω (u n)) atTop (𝓝 (g x)) := by
+  let G := Set.range (fun x : E => (x, g x))
+  letI : Nonempty G := ⟨⟨(0, g 0), ⟨0, rfl⟩⟩⟩
+  obtain ⟨q, hq⟩ := TopologicalSpace.exists_dense_seq G
+  have hgraph (k : ℕ) : g (q k).val.1 = (q k).val.2 := by
+    obtain ⟨x, hx⟩ := (q k).property
+    exact (congrArg g (congrArg Prod.fst hx)).symm.trans (congrArg Prod.snd hx)
+  filter_upwards [hL, ae_all_iff.2 (fun k => hp (q k).val.1)] with ω hLip hconv
+  intro u x hu
+  obtain ⟨m, hm⟩ := exists_nat_ge (‖x‖ + 1)
+  obtain ⟨C, hC, hbound⟩ := hLip m
+  apply Metric.tendsto_nhds.2
+  intro ε hε
+  let δ := min 1 (ε / (4 * (C + 1)))
+  have hden : 0 < 4 * (C + 1) := by linarith
+  have hδ : 0 < δ := lt_min zero_lt_one (div_pos hε hden)
+  have hbudget : 4 * (C + 1) * δ ≤ ε := by
+    rw [mul_comm]
+    exact (le_div_iff₀ hden).1 (min_le_right _ _)
+  let p : G := ⟨(x, g x), ⟨x, rfl⟩⟩
+  obtain ⟨k, hk⟩ := hq.mem_nhds (Metric.ball_mem_nhds p hδ)
+  have hnear : max (dist (q k).val.1 x) (dist (q k).val.2 (g x)) < δ := hk
+  obtain ⟨hqx, hqg⟩ := max_lt_iff.mp hnear
+  have hm' (y : E) (hy : dist y x < δ) : ‖y‖ ≤ (m : ℝ) := by
+    have hd : dist y x < 1 := lt_of_lt_of_le hy (min_le_left _ _)
+    have h := dist_triangle y x 0
+    rw [dist_zero_right, dist_zero_right] at h
+    linarith
+  have hlim := hconv k
+  rw [hgraph] at hlim
+  filter_upwards [hbound, Metric.tendsto_nhds.1 hu δ hδ,
+    Metric.tendsto_nhds.1 hlim (ε / 2) (half_pos hε)] with n hn hun hkn
+  have hdist : dist (u n) (q k).val.1 ≤ 2 * δ := by
+    have ht := dist_triangle (u n) x (q k).val.1
+    rw [dist_comm x] at ht
+    linarith
+  have he := (hn (u n) (q k).val.1 (hm' _ hun) (hm' _ hqx)).trans
+    (mul_le_mul_of_nonneg_left hdist hC)
+  have htri := dist_triangle (f n ω (u n)) (f n ω (q k).val.1) (g x)
+  have htri' := dist_triangle (f n ω (q k).val.1) (q k).val.2 (g x)
+  linarith only [he, htri, htri', hkn, hqg, hbudget, hδ.le]
+
+/-- Prefix k uses the new physical tensors strictly below k and the old ones from k on. -/
+private def updatePrefix {n : ℕ} (U V : Weights H d n) (k : ℕ) : Weights H d n :=
+  fun e => if e.layer.val < k then V e else U e
+
+/-- Interpolate a single tensor while the other physical tensors stay fixed. -/
+private def layerLogit {n : ℕ} (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (U V : Weights H d n)
+    (l : Layer H) (a : Fin B) (t : ℝ) : ℝ :=
+  let W := updatePrefix U V l.val
+  let W' := updatePrefix U V (l.val+1)
+  logits φ ξ (fun e => W e + t * (W' e - W e)) a
+
+/-- The executed forward pass is differentiable along each affine tensor segment. -/
+private theorem differentiable_layerLogit {n : ℕ} (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)
+    (ξ : Fin B → Fin d → ℝ) (U V : Weights H d n) (l : Layer H) (a : Fin B) :
+    Differentiable ℝ (layerLogit φ ξ U V l a) := by
+  let W (t : ℝ) (e : Edge H d n) := updatePrefix U V l.val e +
+    t * (updatePrefix U V (l.val+1) e - updatePrefix U V l.val e)
+  have hW (e : Edge H d n) : Differentiable ℝ (fun t => W t e) := by
+    dsimp [W]
+    fun_prop
+  have hpre : ∀ k i, Differentiable ℝ (fun t => preact φ ξ (W t) k a i) := by
+    intro k
+    induction k with
+    | zero =>
+      intro i
+      simp only [preact, Ops.linear_apply, mul_one]
+      exact Differentiable.fun_sum fun j _ => (hW (.input i j)).mul differentiable_const
+    | succ k ih =>
+      intro i
+      by_cases hk : k < H
+      · simp only [preact, dif_pos hk, Ops.linear_apply, mul_one]
+        exact Differentiable.fun_sum fun j _ =>
+          (hW (.middle ⟨k,hk⟩ i j)).mul (hφ.comp (ih j))
+      · simpa only [preact, dif_neg hk, Pi.zero_apply] using
+          (differentiable_const : Differentiable ℝ (fun _ : ℝ => (0 : ℝ)))
+  change Differentiable ℝ (fun t => logits φ ξ (W t) a)
+  simp only [logits, Ops.linear_apply, mul_one]
+  exact Differentiable.fun_sum fun i _ => (hW (.output i)).mul (hφ.comp (hpre H i))
+
+/-- Freeze the directional derivative for one updated tensor, uniformly along its segment. -/
+private theorem frozen_layer_slope (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n) (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))
+    (s : ℕ) (a : Fin B) (l : Layer H) :
+    ∀ᵐ ω ∂μ,
+      let W := fun n t => trained (AbcdParam.ntp (H+1)) φ ξ R 0 (plain H d) t (Z n ω)
+      let χ := fun n (u : Fin (s+1)) => R.error u.val (output φ ξ R u.val (Z n ω))
+      (∃ M : ℝ, ∀ᶠ n in atTop, ‖χ n‖ ≤ M) → ∀ τ : ℕ → ℝ, (∀ n, τ n ∈ Set.Ioo 0 1) →
+        Tendsto (fun n => deriv (layerLogit φ ξ (W n s) (W n (s+1)) l a) (τ n) +
+          R.η * contraction φ ξ R 1 s (χ n) ((0 : Fin 1),a) l (Z n ω)) atTop (𝓝 0) := by
+  -- On each fixed signal ball, base row suprema are n^o(1) by high moments; base square matrices
+  -- have bounded operator norm. Forward induction bounds feature changes in ℓ² by n^o(1).
+  -- Reverse induction gives the same bound for √n times the upstream changes using the PL gate.
+  -- These bounds hold throughout the segment: its update has at most the full Frobenius norm.
+  -- In the chain rule replace the scaled Jacobian and each argument of Q by their base values.
+  -- Each normalized pairing error is n^(−1/2+o(1)) by Cauchy–Schwarz and the PL envelopes.
+  sorry
+
+/-- Successive tensor replacements telescope with the preceding layer index corrected in TP4b §9a.12. -/
+private theorem frozen_step_remainder (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B)
+    (hs : Smooth φ R) {S : Type*} [MeasurableSpace S] {μ : Measure S}
+    (Z : (n : ℕ) → S → Draw H d n) (hZ : ∀ n, MeasurePreserving (Z n) μ (primitiveLaw H (d+1) n))
+    (s : ℕ) (a : Fin B) :
+    ∀ᵐ ω ∂μ,
+      let χ := fun n (u : Fin (s+1)) => R.error u.val (output φ ξ R u.val (Z n ω))
+      (∃ M : ℝ, ∀ᶠ n in atTop, ‖χ n‖ ≤ M) →
+        Tendsto (fun n => output φ ξ R (s+1) (Z n ω) a -
+          (output φ ξ R s (Z n ω) a - R.η * ∑ l, contraction φ ξ R 1 s (χ n) ((0 : Fin 1),a) l (Z n ω)))
+          atTop (𝓝 0) := by
+  classical
+  have hslopes := ae_all_iff.2 (frozen_layer_slope φ ξ R hs Z hZ s a)
+  filter_upwards [hslopes] with ω hω
+  dsimp only
+  intro hb
+  let W (n t : ℕ) := trained (AbcdParam.ntp (H+1)) φ ξ R 0 (plain H d) t (Z n ω)
+  let P (n k : ℕ) := updatePrefix (W n s) (W n (s+1)) k
+  let f (n k : ℕ) := logits φ ξ (P n k) a
+  let χ (n : ℕ) (u : Fin (s+1)) := R.error u.val (output φ ξ R u.val (Z n ω))
+  let c (n : ℕ) (l : Layer H) := contraction φ ξ R 1 s (χ n) ((0 : Fin 1),a) l (Z n ω)
+  have hinc (l : Layer H) : Tendsto (fun n => f n (l.val+1) - f n l.val + R.η * c n l)
+      atTop (𝓝 0) := by
+    let g (n : ℕ) := layerLogit φ ξ (W n s) (W n (s+1)) l a
+    have hd (n : ℕ) : Differentiable ℝ (g n) := differentiable_layerLogit φ hs.diff ξ _ _ l a
+    have he (n : ℕ) : ∃ t ∈ Set.Ioo (0 : ℝ) 1, deriv (g n) t = f n (l.val+1) - f n l.val := by
+      obtain ⟨t,ht,he⟩ := exists_deriv_eq_slope (g n) zero_lt_one
+        (hd n).continuous.continuousOn (hd n).differentiableOn
+      have h₀ : g n 0 = f n l.val := by simp only [g, layerLogit, f, P, zero_mul, add_zero]
+      have h₁ : g n 1 = f n (l.val+1) := by
+        apply congrArg (fun w : Weights H d n => logits φ ξ w a)
+        funext e
+        change P n l.val e + 1 * (P n (l.val+1) e - P n l.val e) = _
+        ring
+      exact ⟨t,ht, by simpa only [h₀, h₁, sub_zero, div_one] using he⟩
+    choose τ hτ hder using he
+    apply (hω l hb τ hτ).congr
+    intro n
+    change deriv (g n) (τ n) + R.η * c n l = _
+    rw [hder]
+  have hsum := tendsto_finsetSum Finset.univ (fun l _ => hinc l)
+  have htel (n k : ℕ) : (∑ l : Fin k, (f n (l.val+1) - f n l.val)) = f n k - f n 0 := by
+    rw [Fin.sum_univ_eq_sum_range (fun j => f n (j+1) - f n j), Finset.sum_range_sub]
+  have h₀ (n : ℕ) : f n 0 = output φ ξ R s (Z n ω) a := by
+    simp only [f, P, updatePrefix, Nat.not_lt_zero, if_false, W, output]
+  have h₁ (n : ℕ) : f n ((H+1)+1) = output φ ξ R (s+1) (Z n ω) a := by
+    have he : P n ((H+1)+1) = W n (s+1) := by
+      funext e
+      exact if_pos e.layer.isLt
+    simp only [f, he, W, output]
+  have hend : Tendsto (fun n => (output φ ξ R (s+1) (Z n ω) a - output φ ξ R s (Z n ω) a) +
+      R.η * ∑ l, c n l) atTop (𝓝 0) := by
+    simpa only [Finset.sum_add_distrib, ← Finset.mul_sum, htel, h₀, h₁, Finset.sum_const_zero] using hsum
+  apply hend.congr
+  intro n
+  change _ = output φ ξ R (s+1) (Z n ω) a - (output φ ξ R s (Z n ω) a - R.η * ∑ l, c n l)
+  ring
+
 /-- Taylor transport of the frozen contractions through the finite error history [eq:Zzt, lemma:dh|delh]. -/
 theorem transport_of_contractions (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B) (hs : Smooth φ R)
     {S : Type*} [MeasurableSpace S] {μ : Measure S} (Z : (n : ℕ) → S → Draw H d n)
@@ -1066,7 +1666,54 @@ theorem transport_of_contractions (φ : ℝ → ℝ) (ξ : Fin B → Fin d → �
         (𝓝 (operator (tangent H 0 φ ξ 1) R.Q s χ (0,a) l))) →
     ∀ᵐ ω ∂μ, Tendsto (fun n (s : Fin (T+1)) => output φ ξ R s.val (Z n ω))
       atTop (𝓝 (trajectory (tangent H 0 φ ξ 1) R (f₀ ω) T)) := by
-  sorry
+  intro hcon
+  let m := tangent H 0 φ ξ 1
+  have step (s : ℕ) (hsT : s < T) (a : Fin B) (l : Layer H) := ae_moving_argument
+    (fun n ω χ => contraction φ ξ R 1 s χ ((0 : Fin 1),a) l (Z n ω))
+    (fun χ => operator m R.Q s χ (0,a) l) (fun χ => hcon s hsT χ a l)
+    (contraction_lipschitz_ae φ ξ R hs Z hZ s a l)
+  have history_limit : ∀ t, t ≤ T → ∀ᵐ ω ∂μ,
+      Tendsto (fun n (u : Fin (t+1)) => output φ ξ R u.val (Z n ω)) atTop
+        (𝓝 (trajectory m R (f₀ ω) t)) := by
+    intro t
+    induction t with
+    | zero =>
+      intro _
+      filter_upwards [hf] with ω hω
+      apply tendsto_pi_nhds.2
+      intro u
+      have hu : u.val = 0 := by
+        have := u.isLt
+        omega
+      simpa only [hu, trajectory] using hω
+    | succ s ih =>
+      intro hsT
+      have hmove := ae_all_iff.2 fun a => ae_all_iff.2 (step s (by omega) a)
+      have hrem := ae_all_iff.2 (frozen_step_remainder φ ξ R hs Z hZ s)
+      filter_upwards [ih (by omega), hmove, hrem] with ω hp hm hr
+      let past := trajectory m R (f₀ ω) s
+      let χ (n : ℕ) (u : Fin (s+1)) := R.error u.val (output φ ξ R u.val (Z n ω))
+      let χlim (u : Fin (s+1)) := R.error u.val (past u)
+      have hχ : Tendsto χ atTop (𝓝 χlim) := by
+        refine tendsto_pi_nhds.2 fun u => tendsto_pi_nhds.2 fun b => ?_
+        obtain ⟨L,p,hpl⟩ := hs.signals u.val b
+        exact hpl.continuous.continuousAt.tendsto.comp (tendsto_pi_nhds.1 hp u)
+      have hb : ∀ᶠ n in atTop, ‖χ n‖ ≤ ‖χlim‖ + 1 :=
+        (hχ.norm.eventually (gt_mem_nhds (show ‖χlim‖ < ‖χlim‖ + 1 by linarith))).mono
+          fun _ hn => hn.le
+      apply tendsto_pi_nhds.2
+      intro u
+      refine Fin.lastCases ?_ (fun v => ?_) u
+      · rw [trajectory, Fin.snoc_last]
+        apply tendsto_pi_nhds.2
+        intro a
+        have hsum := tendsto_finsetSum Finset.univ (fun l _ => hm a l χ χlim hχ)
+        have hprev := tendsto_pi_nhds.1 (tendsto_pi_nhds.1 hp (Fin.last s)) a
+        have hnew := ((hr a ⟨_, hb⟩).add (hprev.sub (hsum.const_mul R.η)))
+        simpa only [χ, χlim, past, Fin.val_last, sub_add_cancel, zero_add] using hnew
+      · simpa only [trajectory, Fin.snoc_castSucc, Fin.val_castSucc] using
+          tendsto_pi_nhds.1 hp v
+  exact history_limit T le_rfl
 
 /-- Given-space NT trajectories after coupling the initial Gaussian logits [thm:memorylessNTK, TP4b:867–891]. -/
 theorem nt_transport (φ : ℝ → ℝ) (ξ : Fin B → Fin d → ℝ) (R : Routine H B) (hs : Smooth φ R)
