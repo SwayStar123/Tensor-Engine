@@ -108,12 +108,15 @@ def test_a_persistent_half_offset_fires_through_the_calibrated_band():
 
 
 def test_a_finite_size_bias_leaves_the_slope_of_its_profile():
-    """A log-RMS bias of 0.5 at the base decaying like 1/size (or 1/sqrt(size)) shifts X by the least-squares slope
-    of its profile over the ratios (-0.16, or -0.13), inside the calibrated band: it agrees."""
+    """A log-RMS bias decaying like 1/size (or 1/sqrt(size)), sized to shift X by 0.8 of the calibrated band, shifts it
+    by the least-squares slope of its profile over the ratios: inside the band, it agrees."""
     rng = np.random.default_rng(3)
+    log_ratios = np.log(np.array(RATIOS, dtype=float))
     for power in (1, 0.5):
-        bias = 0.5 * np.array(RATIOS, dtype=float) ** -power
-        expected = float(np.polyfit(np.log(np.array(RATIOS, dtype=float)), bias, 1)[0])
+        profile = np.exp(-power * log_ratios)
+        # 0.8: the shift plus its half-width over the seeds (about 0.005 at sd 0.02) stays inside the band
+        bias = 0.8 * CALIBRATED.tolerance / abs(np.polyfit(log_ratios, profile, 1)[0]) * profile
+        expected = float(np.polyfit(log_ratios, bias, 1)[0])
         (v,) = CALIBRATED.judge([synthetic(rng, bias, 0.02)])
         assert abs(v.deviation - expected) <= v.half_width and v.verdict == "agree", (v, expected)
 
