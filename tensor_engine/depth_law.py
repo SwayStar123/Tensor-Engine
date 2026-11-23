@@ -20,10 +20,10 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, Stated
+from .certified import Arithmetic, Interval, at_most_one, power, rounded
 from .errors import DerivationError
 from .exponents import Envelope, Mono
 from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, parameterize
-from .certified import Arithmetic, Interval, at_most_one, power, rounded
 
 OP_FACTOR = "op multiplier"             # the field of a derived op multiplier (`Derivation.factors`), keyed by its op
 INTERIOR = (Beta("1/4"), Beta("1/2"), Beta("3/4"))      # the betas the affinity is checked at
@@ -187,7 +187,10 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     if not_affine := sorted(k for k in keys if k not in undetermined and not all(affine(k, b) for b in INTERIOR)):
         raise DerivationError(f"depth exponents not affine in the blocks' change sum, so no finite-depth law: "
                               f"{not_affine}")
-    out, bound = {}, functools.cache(lambda e: power(ratio, e))
+    @functools.cache
+    def bound(e: Fraction) -> float:
+        return power(ratio, e)
+    out = {}
     for key in sorted(keys - set(undetermined)):
         e_ind, e_coh = independent[key], coherent[key]
         limits = tuple(bound(e) for e in (e_ind, e_coh))

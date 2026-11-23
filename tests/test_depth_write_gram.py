@@ -389,7 +389,8 @@ def test_a_zero_init_last_map_writes_the_damped_sign_step(depth):
 # rescaled to c / sqrt(n), c = a / L; W_b's groups at lr c STEP / n and eps eps_hat / n, W_a's at lr train_first / n),
 # a linear loss of slope chi_t, the read normalized to RMS 1, against `horizon_rho` from the run's own constants.
 WEAK, STEP, HORIZON, HORIZON_DEPTH = 1e-3, 0.5, 6, 4
-RETURN = 0.1            # back at init: rho_t - rho_0 within this fraction of the mean first-step rise (prespecified)
+RETURN = 0.1            # back at init: rho_t - rho_0 within this fraction of the mean first-step rise (prespecified;
+                        # the controls show it rejects the non-cancelling run at the same operating point)
 HORIZON_WIDTHS, CONTROL_WIDTH, DAMPINGS = (512, 2048), 1024, (0.5, 1e-8)
 
 
@@ -458,8 +459,11 @@ def contrasts(runs, t, s=0):
 
 
 def back_at_init(runs, t) -> tuple[bool, bool]:
-    """(the band of rho_t - rho_0 lies within +-RETURN of the mean first-step rise, it lies above that margin)."""
-    margin, moved = RETURN * contrasts(runs, 1).mean(), contrasts(runs, t)
+    """(the band of rho_t - rho_0 lies within +-RETURN of the mean first-step rise, it lies above that margin); the rise
+    itself must be detected (band above 0)."""
+    rise = contrasts(runs, 1)
+    assert lower(rise) > 0
+    margin, moved = RETURN * rise.mean(), contrasts(runs, t)
     return -margin < lower(moved) and upper(moved) < margin, lower(moved) > margin
 
 

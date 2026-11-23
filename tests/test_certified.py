@@ -4,6 +4,8 @@ it is cheap. `tests/test_certified_differential.py` checks the rounding against 
 import random
 from fractions import Fraction
 
+import pytest
+
 from tensor_engine.certified import ROOT_BUDGET, at_most_one, equals_one, power
 
 
@@ -65,10 +67,14 @@ def test_a_root_is_taken_on_the_cheaper_side():
 
 
 def test_a_power_is_the_correctly_rounded_float():
-    """x^g at integer g against exact rational evaluation; an exact midpoint (2^53 + 1) rounds half-even."""
+    """x^g at integer g against exact rational evaluation; exact midpoints (2^53 + 1, the overflow threshold) round
+    half-even."""
     rng = random.Random(3)
     for _ in range(200):
         x, g = Fraction(rng.randint(1, 10 ** 6), rng.randint(1, 10 ** 6)), Fraction(rng.randint(-40, 40))
         assert power(x, g) == float(x ** g)
     assert power(Fraction(2 ** 53 + 1), Fraction(1)) == float(2 ** 53)
     assert power(Fraction(1, 4), Fraction(-1, 2)) == 2.0
+    with pytest.raises(ValueError, match="float range"):       # the overflow threshold rounds half-even to inf
+        power(Fraction(2 ** 1024 - 2 ** 970), Fraction(1))
+    assert power(Fraction(2 ** 1024 - 2 ** 970 - 1), Fraction(1)) == 1.7976931348623157e308

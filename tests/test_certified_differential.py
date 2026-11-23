@@ -4,7 +4,7 @@ rho_0 near 0 and 1, rho_T straddling 1, results past the float range, subnormal,
 outcome must be one the reference allows anywhere in v (1 +- DELTA): the correctly rounded float, the refusal of
 rho_T > 1, the float-range error; the undecided error only where that band holds more than one. Never another
 exception. The law runs on fabricated exponents (`_solution` replays a real derivation with them), so its arithmetic
-is drawn widely."""
+is drawn widely; the exponents' extraction from the ends is `tests/test_depth_law.py`'s."""
 import random
 from fractions import Fraction
 
@@ -117,6 +117,9 @@ def check_law(derivation, monkeypatch, pairs, base, target, rho, drift) -> str |
         bad = [(name, f.bounds, f.ratio) for (name, _), f in got.items()
                if not (f.bounds[0] in want[name][0] and f.bounds[1] in want[name][1] and f.ratio in want[name][2])]
         return None if None in refuse and not bad else f"{case}: {bad or 'admitted'}, allowed {every}"
+    if got == UNDECIDED and len(pairs) > 1:         # attributed: some pair alone must be undecided and ambiguous
+        alone = [check_law(derivation, monkeypatch, [pair], base, target, rho, drift) for pair in pairs]
+        return next((f for f in alone if f), None)
     ambiguous = any(len(s) > 1 for sets in want.values() for s in sets) or len(refuse) > 1
     ok = got == REFUSED and REFUSED in refuse or got == OVER and OVER in every or got == UNDECIDED and ambiguous
     return None if ok else f"{case}: {got!r}, allowed {every}"
@@ -137,7 +140,7 @@ def law_draws(seed):
                           1 - Fraction(1, 2 ** rng.randint(1, 200)), Fraction(rng.randint(1, 999), 1000),
                           Fraction(1, base)))
         drift = rng.choice((Fraction(0), Fraction(rng.randint(1, 40), rng.randint(1, 7)), Fraction(150),
-                            Fraction(1, 10 ** 30))) * (1 if target >= base else -1)
+                            Fraction(1, 10 ** 30))) * rng.choice((-1, 1))
         pairs = [(Fraction(-1, 2), Fraction(-1))] + [tuple(rng.choice(EXPONENTS) for _ in range(2)) for _ in range(2)]
         yield pairs, base, target, rho, drift
     for _ in range(DRAWS // 3):

@@ -40,8 +40,9 @@ def _is_power(z: Fraction, b: Fraction, k: int) -> bool:
 
 def equals_one(x: Fraction, y: Fraction, g: Fraction) -> bool | None:
     """x y^g == 1 exactly (x, y > 0). With g = p / q in lowest terms x^q y^p = 1 forces y = b^q and x = b^-p for a
-    rational b (q | v_l(y) at every prime l); b is the root of the cheaper side (root order times operand bits: y's q-th
-    or x^-sign(p)'s |p|-th), the other side checked as its power; None where that root costs more than ROOT_BUDGET."""
+    rational b (q | v_l(y) at every prime l); b is the root of the cheaper side (root order times operand bits: y's
+    q-th, or the |p|-th of 1/x for p > 0, of x for p < 0), the other side checked as its power; None where that root
+    costs more than ROOT_BUDGET."""
     p, q = g.numerator, g.denominator
     if p == 0:
         return x == 1
@@ -124,9 +125,9 @@ def _same(below: float, above: float) -> bool:
 
 def rounded(log: Callable[[Arithmetic], Interval],
             is_exactly: Callable[[Fraction], bool | None] | None = None) -> float:
-    """The float e^log rounds to: once both ends of its interval round to one float, or to adjacent finite floats whose
-    midpoint ``is_exactly`` decides is the value (then half-even); ValueError where it rounds past the float range or
-    stays undecided at CAP digits."""
+    """The float e^log rounds to: once both ends of its interval round to one float, or to adjacent floats (inf above
+    the largest) whose midpoint ``is_exactly`` decides is the value (then half-even); ValueError where it rounds past
+    the float range or stays undecided at CAP digits."""
     for a in _precisions():
         low, high = a.exp(log(a))
         below, above = float(low), float(high)
@@ -134,9 +135,11 @@ def rounded(log: Callable[[Arithmetic], Interval],
             raise ValueError("the value exceeds the float range")
         if _same(below, above):
             return below
-        if is_exactly is not None and math.isfinite(above) and math.nextafter(below, math.inf) == above:
-            middle = (Fraction(below) + Fraction(above)) / 2
+        if is_exactly is not None and math.nextafter(below, math.inf) == above:
+            middle = (Fraction(below) + (Fraction(above) if above < math.inf else Fraction(2) ** 1024)) / 2
             if low <= middle <= high and is_exactly(middle):
+                if above == math.inf:       # the overflow threshold rounds half-even to inf
+                    raise ValueError("the value exceeds the float range")
                 return float(middle)
 
 
