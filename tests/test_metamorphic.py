@@ -1,15 +1,26 @@
 """The same function written another way gets the same rules (`tests.metamorphic`): each rewrite that applies to a zoo
-model agrees with the model's own rules or reproduces a listed finding (`KNOWN`, which only shrinks: a listed pair
-that agrees fails until it is removed)."""
+or release model agrees with the model's own rules or reproduces a listed finding (`KNOWN`, from
+`metamorphic_known.json`: a listed pair that agrees fails until it is removed, and the list only shrinks)."""
+import copy
+import json
+import re
+import subprocess
+from dataclasses import replace
+from fractions import Fraction
+from pathlib import Path
+
 import pytest
 import torch
+import torch.nn.functional as F
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama as ReleaseLlama
-from tensor_engine import ADAM
+from tensor_engine import ADAM, Mono
 from tensor_engine.errors import FrontendError
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP, Llama
-from tests.metamorphic import REWRITES, Case, compare, rules_of
+from tensor_engine.parameterization import Status
+from tensor_engine.rescaling import moved_rule
+from tests.metamorphic import REWRITES, Case, _in_every_build, _rewritten_build, compare, rules_of
 
 
 class NormMLP(torch.nn.Module):
@@ -68,37 +79,23 @@ APPLIES = {
 }
 
 
-def _fields(sources, fields):
-    return "mismatch", frozenset((source, field) for source in sources for field in fields)
+KNOWN_FILE = Path(__file__).with_name("metamorphic_known.json")
 
 
-# (case, rewrite) -> its outcome while a finding is open (findings_log.md 2026-11-23 "Metamorphic rewrites"): the
-# refusal's message, or the (source parameter, field) pairs whose rules differ
-KNOWN = {
-    ("cnn", "identity_transpose2"): _fields(("conv1.bias", "conv2.bias"), (     # (d) stepped once transposed
-        "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2", "status", "plain_step")),
-    ("cnn", "identity_reshape"): ("refused", "reshape changes the features of a tensor whose positions come from a "
-                                             "conv"),                                    # (e)
-    **{(case, "manual_norms"): _fields(("h.0.c_proj.bias", "h.0.c_out.bias"), (          # (c) residual biases' init
-        "init_std", "multiplier", "lr", "eps", "weight_decay")) for case in ("gpt", "gpt_tied")},
-    **{(case, "split_interleaved2"): ("refused", "graph check output differs")           # (b) interleaved stack
-       for case in ("gpt", "gpt_tied", "llama")},
-    **{(case, name): ("refused", "no residual add found") for case in ("gpt", "gpt_tied", "llama")
-       for name in IDENTITIES},                                                         # (a) an op on the stream
-    **{(case, "identity_between_modules"): ("refused", "repeated block connections are not sequential")
-       for case in ("gpt", "gpt_tied", "llama")},                                       # (a) an op between blocks
-    ("llama", "fused_blocked"): ("refused", "is not a power law along width"),          # (f) width + fixed rows
-    **{("release_llama", name): ("refused", "no residual add found") for name in IDENTITIES},             # (a)
-    ("release_llama", "identity_between_modules"): ("refused", "repeated block connections are not sequential"),
-    ("release_llama", "split_interleaved2"): ("refused", "graph check output differs"),                    # (b)
-    ("release_deepseek", "split_blocked3"): _fields(                    # (g) a slice of row blocks' concat
-        [f"{side}.0.{sub}.hc.fn.weight" for side in ("enc", "dec") for sub in ("attn", "moe")], ("eps",)),
-}
+def _known(text: str) -> dict:
+    """(case, rewrite) -> its outcome while a finding is open (findings_log.md 2026-11-23 "Metamorphic rewrites"): the
+    refusal's message ("{number}" any number), or each mismatch as [param, source, gauge, field, original, rewritten]."""
+    return {tuple(key.split("|")): entry for key, entry in json.loads(text).items()}
+
+
+KNOWN = _known(KNOWN_FILE.read_text())
 
 # (case, rewrite) -> the coarse parameters whose fine images' rules differ, and the fine parameters an exact
-# rescaling moves (`Comparison.tied`, `.moved`); none elsewhere
-GAUGED = {("gpt_heads", "split_blocked3"): (("h.0.c_attn.bias", "h.0.c_attn.weight"), (
-              "h.0.c_attn.parts.2.bias", "h.0.c_attn.parts.2.weight", "h.0.c_proj.weight")),     # v against c_proj
+# rescaling moves with their shifts (`Comparison.tied`, `.moved`); none elsewhere
+QUARTER = Mono.of(width=Fraction(1, 4))
+GAUGED = {("gpt_heads", "split_blocked3"): (("h.0.c_attn.bias", "h.0.c_attn.weight"), (     # v against c_proj
+              ("h.0.c_attn.parts.2.bias", QUARTER), ("h.0.c_attn.parts.2.weight", QUARTER),
+              ("h.0.c_proj.weight", -QUARTER))),
           # k's bias slice: no gradient reaches it
           **{(case, "split_blocked3"): (("h.0.c_attn.bias",), ()) for case in ("gpt", "gpt_tied")}}
 
@@ -111,19 +108,24 @@ def references():
     return {}
 
 
+def _refusal(pattern: str) -> re.Pattern:
+    return re.compile(re.escape(pattern).replace(re.escape("{number}"), r"[0-9.e+-]+"))
+
+
 def _check(case: str, name: str, references: dict) -> None:
     if case not in references:
         references[case] = rules_of(CASES[case], CASES[case].build)
-    expected = KNOWN.get((case, name), ("agrees", frozenset()))
+    expected = KNOWN.get((case, name), {})
     try:
         result = compare(CASES[case], name, references[case])
     except FrontendError as error:
-        assert expected[0] == "refused" and expected[1] in str(error), error
+        assert "refused" in expected and _refusal(expected["refused"]).fullmatch(str(error)), error
         return
     assert result is not None, f"{name} no longer changes {case}"
+    assert "refused" not in expected, f"{case}, {name} no longer refused"
     assert (result.tied, result.moved) == GAUGED.get((case, name), ((), ()))
-    found = frozenset((m.source, m.field) for m in result.mismatches)
-    assert (("mismatch" if found else "agrees"), found) == expected, result.mismatches
+    found = sorted([m.param, m.source, m.gauge, m.field, m.original, m.rewritten] for m in result.mismatches)
+    assert found == expected.get("mismatches", []), found
 
 
 @pytest.mark.parametrize("case, name", FAST)
@@ -148,3 +150,101 @@ def test_the_tables_name_rewrites_and_cases():
     assert set(APPLIES) == set(CASES)
     assert {name for names in APPLIES.values() for name in names} == set(REWRITES)
     assert set(KNOWN) | set(GAUGED) <= {(case, name) for case, names in APPLIES.items() for name in names}
+
+
+def test_known_only_shrinks():
+    """Against the merge base with origin/master, a listed pair may disappear or lose mismatches, never appear or
+    change (the base has no list before the suite lands)."""
+    base = subprocess.run(["git", "merge-base", "HEAD", "origin/master"], capture_output=True, text=True, check=True,
+                          cwd=KNOWN_FILE.parent).stdout.strip()
+    path = KNOWN_FILE.relative_to(KNOWN_FILE.parents[1]).as_posix()
+    shown = subprocess.run(["git", "show", f"{base}:{path}"], capture_output=True, text=True, cwd=KNOWN_FILE.parent)
+    old = _known(shown.stdout) if shown.returncode == 0 else None
+    if old is None:
+        assert "does not exist" in shown.stderr or "exists on disk, but not in" in shown.stderr, shown.stderr
+        return
+    for key, entry in KNOWN.items():
+        assert key in old, f"{key} is not listed at {base}"
+        assert entry.get("refused") == old[key].get("refused"), key
+        assert all(m in old[key].get("mismatches", []) for m in entry.get("mismatches", [])), key
+
+
+HALF = Mono.of(width=Fraction(1, 2))
+
+
+def _perturbed(side: int, param: str, gauge: str, change):
+    """A `compare` hook: ``param``'s rule under ``gauge`` on ``side`` (0 the original, 1 the rewrite) changed."""
+    def perturb(*tables):
+        tables = list(tables)
+        table = {g: dict(rules) for g, rules in tables[side].items()}
+        table[gauge][param] = replace(table[gauge][param], **change(table[gauge][param]))
+        tables[side] = table
+        return tables
+    return perturb
+
+
+@pytest.mark.parametrize("side, param, gauge, change, found", [
+    # an accepted move's rule, under the unit gauge
+    (1, "h.0.c_proj.weight", "unit", lambda r: {"lr": r.lr + HALF}, ("h.0.c_proj.weight", "unit", "lr")),
+    # the fused eps, against the smallest trained slice's
+    (0, "h.0.c_attn.weight", "mup", lambda r: {"eps": r.eps + HALF}, ("h.0.c_attn.parts.0.weight", "mup", "fused eps")),
+    # the query bias reported unstepped, though an executed gradient reaches it
+    (1, "h.0.c_attn.parts.0.bias", "mup", lambda r: {"lr": None, "status": Status.UNSTEPPED},
+     ("h.0.c_attn.parts.0.bias", "mup", "status")),
+])
+def test_a_perturbed_rule_mismatches(side, param, gauge, change, found, references):
+    """Negative controls on an accepted rewrite (`GAUGED`): no rule under test waives its own check."""
+    case = "gpt_heads"
+    if case not in references:
+        references[case] = rules_of(CASES[case], CASES[case].build)
+    result = compare(CASES[case], "split_blocked3", references[case], _perturbed(side, param, gauge, change))
+    assert found in {(m.param, m.gauge, m.field) for m in result.mismatches}, result.mismatches
+
+
+def test_an_accepted_move_is_an_executed_symmetry(references):
+    """`GAUGED`'s move of gpt_heads, executed: rescaling each moved parameter by its shift (at width ratio 2) keeps
+    the loss, and one AdamW step at the rule's lr, eps and weight decay moved by `rescaling.moved_rule` (the contract
+    `compare` reads) keeps the rescaled parameters the rescaled ones and the loss the same."""
+    case = CASES["gpt_heads"]
+    rewrite = copy.copy(REWRITES["split_blocked3"])
+    rewrite.only = _in_every_build(case, rewrite)
+    built = _rewritten_build(case, rewrite)
+    traced, derivation, rules = rules_of(case, built)
+    moved = dict(GAUGED[("gpt_heads", "split_blocked3")][1])
+    factor = lambda m: m.value({axis: 2.0 for axis in m.axes})  # noqa: E731
+    torch.manual_seed(0)
+    model = built(width=32, depth=1).double()
+    tokens = case.example(model)[0]
+    targets = torch.randint(0, 64, tokens.shape)
+    scaled = copy.deepcopy(model)
+    torch_names = {traced.engine_name(name): name for name, _ in model.named_parameters()}
+    with torch.no_grad():
+        for name, shift in moved.items():
+            scaled.get_parameter(torch_names[name]).mul_(factor(shift))
+
+    def loss(m):
+        return F.cross_entropy(m(tokens).flatten(0, 1), targets.flatten())
+
+    torch.testing.assert_close(loss(scaled), loss(model), rtol=1e-12, atol=0)
+
+    def step(m, move: bool):
+        groups = []
+        for name, p in m.named_parameters():
+            engine = traced.engine_name(name)
+            lr, eps, decay = 1e-3, 1e-8, 0.1
+            if move and engine in moved:
+                rule = rules["mup"][engine]
+                law = moved_rule(rule, moved[engine], ADAM, derivation.params[engine])
+                lr, eps = lr * factor(law["lr"] - rule.lr), eps * factor(law["eps"] - rule.eps)
+                decay *= factor(law["weight_decay"] - rule.weight_decay)
+            groups.append({"params": [p], "lr": lr, "eps": eps, "weight_decay": decay})
+        optimizer = torch.optim.AdamW(groups)
+        loss(m).backward()
+        optimizer.step()
+
+    step(model, False)
+    step(scaled, True)
+    for name, p in model.named_parameters():
+        f = factor(moved.get(traced.engine_name(name), Mono.of()))
+        torch.testing.assert_close(scaled.get_parameter(name), f * p, rtol=1e-9, atol=0)
+    torch.testing.assert_close(loss(scaled), loss(model), rtol=1e-9, atol=0)

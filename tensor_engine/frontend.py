@@ -80,7 +80,8 @@ from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul, narrows_as_slices,
-                          out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
+                          out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat,
+                          summed_stacks_promote_nothing)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -1233,11 +1234,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         record = _record(gm, inputs)
         if out_of_place_augmented(gm, record):
             record = _record(gm, inputs)
+        summed_stacks_promote_nothing(gm, record)
         if canonical_routes(gm, record):
             record = _record(gm, inputs)
         if _canonical_rms_norms(gm, record):
-            record = _record(gm, inputs)
-        if _concat_pieces(gm, record):
             record = _record(gm, inputs)
         records.append(record)
         exact_records.append(_exact_record(gm, inputs))
@@ -2222,6 +2222,9 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     return rewritten
 
 
+PIECES = "concat pieces"     # a concat read only as its operands (`_Builder.concat_pieces`)
+
+
 def _piece_range(piece, record) -> tuple[fx.Node, int, int] | None:
     """(the concat, start, stop) when ``piece`` selects a contiguous range of a ``torch.cat``'s concatenated axis and
     the whole of its other axes: a slice of it, or one output of its split / chunk / tensor_split."""
@@ -2255,34 +2258,6 @@ def _piece_range(piece, record) -> tuple[fx.Node, int, int] | None:
         return None
     start, stop, _ = items[dim].indices(record[container.name].shape[dim])
     return container, start, stop
-
-
-def _concat_pieces(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
-    """Rewrite a piece of ``torch.cat(xs, dim)`` that is exactly one ``x`` (`_piece_range`) to that ``x``, e.g. q, k, v
-    split back out of their projections' concat. Returns whether it rewrote."""
-    rewritten = False
-    for piece in list(gm.graph.nodes):
-        found = _piece_range(piece, record)
-        if found is None:
-            continue
-        cat, start, stop = found
-        dim = node_argument(cat, "dim", 1, 0) % record[cat.name].ndim
-        offset = 0
-        for x in node_argument(cat, "tensors", 0):
-            extent = record[x.name].shape[dim] if isinstance(x, fx.Node) else None
-            if extent is None:
-                break
-            if (offset, offset + extent) == (start, stop):
-                piece.replace_all_uses_with(x)
-                for dead in dict.fromkeys((piece, piece.args[0], cat)):
-                    if not dead.users:
-                        gm.graph.erase_node(dead)
-                rewritten = True
-                break
-            offset += extent
-    if rewritten:
-        gm.recompile()
-    return rewritten
 
 
 # ops that move entries or scale them by a literal without reading their values, and the shape arithmetic their
@@ -3469,6 +3444,8 @@ class _Builder:
             index = {n: i for i, n in enumerate(build)}
             for m, writer in overwritten(build, record).items():
                 writes.setdefault(nodes[0][index[m]], nodes[0][index[writer]])
+        self.writes = writes
+        self.by_name = [{m.name: m for m in build} for build in nodes]
         creator = {}            # engine tensor -> the node whose lowering made it
         for group in zip(*nodes):
             n1 = group[0]
@@ -7161,6 +7138,9 @@ class _Builder:
                                    physical_axis=execution_axis, source_extent=lineage)
             physical_axes = list(x.physical_axes) if x.physical_axes is not None else None
             return Value(tensor, axes, physical_axes=physical_axes)
+        pieces = self.concat_pieces(n, dim)
+        if pieces is not None:
+            return (PIECES, pieces)
         parts = [v for _, v in pairs]
         if any(v.kind != "float" for v in parts):
             raise FrontendError(f"{n.name}: concatenating a parameter or table along features is not supported")
@@ -7658,8 +7638,49 @@ class _Builder:
             raise FrontendError(f"{n.name}: tuple output from {target} is not supported")
         return (target, n)
 
+    def concat_pieces(self, n, dim: int) -> dict[str, fx.Node] | None:
+        """{reader: operand} when every reader of the feature concat ``n`` is a piece of it that is exactly one operand
+        in every build (`_piece_range`; a feature extent is fixed by the build, not by the input), none written in
+        place; a 1-D empty operand, which torch skips, adds nothing. None: lower the concat."""
+        readers, splits = [], []
+        for user in n.users:
+            if op_key(user) in ("split", "chunk", "tensor_split") and all(op_key(g) == "getitem" for g in user.users):
+                splits.append(user)
+                readers += list(user.users)
+            elif op_key(user) == "getitem":
+                readers.append(user)
+            else:
+                return None
+        if any(m in self.writes for m in (n, *splits, *readers)):
+            return None
+        operands, found = node_argument(n, "tensors", 0), {}
+        for reader in readers:
+            picks = set()
+            for build, record in zip(self.by_name, self.records):
+                piece = _piece_range(build[reader.name], record)
+                if piece is None:
+                    return None
+                cat, start, stop = piece
+                offset, pick = 0, None
+                for j, x in enumerate(node_argument(cat, "tensors", 0)):
+                    value = record[x.name] if isinstance(x, fx.Node) else None
+                    if isinstance(value, torch.Tensor) and value.shape == (0,):
+                        continue                # torch.cat skips a 1-D empty operand
+                    if not isinstance(value, torch.Tensor) or value.ndim != record[cat.name].ndim:
+                        return None
+                    if (offset, offset + value.shape[dim]) == (start, stop):
+                        pick = j
+                    offset += value.shape[dim]
+                picks.add(pick)
+            if len(picks) != 1 or None in picks:
+                return None
+            found[reader.name] = operands[picks.pop()]
+        return found
+
     def getitem(self, n, args):
         container, index = args
+        if isinstance(container, tuple) and container[:1] == (PIECES,):
+            return self.val(container[1][n.name])
         if isinstance(container, Value) and container.kind == "param":
             if not isinstance(index, Value) or index.kind != "ids":
                 return self.index(n, container, index)
@@ -7671,6 +7692,8 @@ class _Builder:
             if source is None:
                 raise FrontendError(f"{split_node.name}: {container[0]} requires an input tensor")
             src = self.val(source)
+            if isinstance(src, tuple) and src[:1] == (PIECES,):
+                return self.val(src[1][n.name])
             if src.kind == "param":
                 raise FrontendError(f"{n.name}: {container[0]} of parameter {src.param!r} is not supported: a "
                                     "parameter view is selected by indexing")

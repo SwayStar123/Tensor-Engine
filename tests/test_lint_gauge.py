@@ -15,7 +15,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, lint, linting, trace
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, lint, linting, parameterize, trace
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE
 from tensor_engine.exponents import ONE
 from tensor_engine.calculus import Sphere
@@ -372,9 +372,15 @@ class _Attention(torch.nn.Module):
 
 def test_an_ignored_bias_does_not_pin_what_it_is_tied_to():
     """The key bias is untrained (the loss ignores it), yet q -> c q, k -> k / c stays an exact rescaling: the bias's
-    pin does not reach the key weight it is added to."""
+    pin does not reach the key weight it is added to. `gauges` reports it, and the solver, seeing q and k exchange,
+    gives them one rule."""
     traced = trace(_Attention, lambda m: (torch.randn(2, 5, 8),), (4, 8), {"x": "BTF"})
-    graph = derive_for(traced.graph, ADAM).graph
+    derivation = derive_for(traced.graph, ADAM)
+    graph = derivation.graph
     assert not graph.params["k.bias"].trainable
     up, down = Mono.of(width=1), Mono.of(width=-1)
     assert Rescalings.of(graph).exact({"q.weight": up, "q.bias": up, "k.weight": down})
+    assert {"q.weight": 1, "q.bias": 1, "k.weight": -1} in [v for g in directions(graph, ADAM) for v in g.basis]
+    rules = parameterize(derivation, ADAM)
+    assert [(rules[p].init_std, rules[p].lr) for p in ("q.weight", "k.weight")] == [
+        (rules["q.weight"].init_std, rules["q.weight"].lr)] * 2

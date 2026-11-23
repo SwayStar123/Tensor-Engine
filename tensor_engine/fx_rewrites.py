@@ -42,27 +42,46 @@ def out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> boo
     return bool(augmented)
 
 
+SUMMED_STACK = "summed_stack"     # node meta: an addition `stacks_as_cat` wrote for a stack's sum
+
+
 def _summed_stack(gm: fx.GraphModule, stack: fx.Node, total: fx.Node) -> bool:
-    """Rewrite ``torch.stack(xs, dim).sum(dim)`` to ``xs[0] + xs[1] + ...`` (a list-accumulated residual sum); returns
-    whether it did."""
+    """Rewrite ``torch.stack(xs, dim).sum(dim)`` to ``xs[0] + xs[1] + ...`` (a list-accumulated residual sum), each
+    addition tagged `SUMMED_STACK` (`summed_stacks_promote_nothing` checks the dtypes); returns whether it did."""
     tensors, dim = node_argument(stack, "tensors", 0), node_argument(stack, "dim", 1, 0)
     if stack.kwargs.keys() - {"tensors", "dim"} or not isinstance(tensors, (tuple, list)) or len(tensors) < 2 \
             or op_key(total) != "sum" or total.args[:1] != (stack,) or total.kwargs.keys() - {"dim"} \
             or node_argument(total, "dim", 1) != dim or len(total.args) > 2:
         return False
+    added = tensors[0]
     with gm.graph.inserting_before(total):
-        added = functools.reduce(lambda a, b: gm.graph.call_function(operator.add, (a, b)), tensors)
-    added.meta = dict(total.meta)
+        for tensor in tensors[1:]:
+            added = gm.graph.call_function(operator.add, (added, tensor))
+            added.meta[SUMMED_STACK] = stack.name
+    added.meta |= total.meta
     total.replace_all_uses_with(added)
     gm.graph.erase_node(total)
     gm.graph.erase_node(stack)
     return True
 
 
+def summed_stacks_promote_nothing(gm: fx.GraphModule, record: Mapping[str, Any]) -> None:
+    """Refuse a stack's sum written as additions (`_summed_stack`) unless its parts are floating of one dtype: the
+    sum promotes integers to int64, an addition does not."""
+    for node in gm.graph.nodes:
+        if SUMMED_STACK in node.meta:
+            values = [record.get(a.name) if isinstance(a, fx.Node) else a for a in node.args]
+            if not all(isinstance(v, torch.Tensor) and v.dtype.is_floating_point for v in values) \
+                    or len({v.dtype for v in values}) != 1:
+                raise FrontendError(f"{node.meta[SUMMED_STACK]}: the sum of a stack of "
+                                    f"{sorted({str(getattr(v, 'dtype', type(v).__name__)) for v in values})} parts "
+                                    "promotes them, which their addition would not")
+
+
 def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
-    """Rewrite ``torch.stack(xs, dim).sum(dim)`` to the sum of ``xs`` and any other ``torch.stack(xs, dim)`` to its
-    definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping the stack's name and module path (every
-    trace of a module rewrites it alike, so structural positions agree)."""
+    """Rewrite ``torch.stack(xs, dim).sum(dim)`` to the sum of ``xs`` (`_summed_stack`) and any other
+    ``torch.stack(xs, dim)`` to its definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping the stack's
+    name and module path (every trace of a module rewrites it alike, so structural positions agree)."""
     summed = [node for node in list(gm.graph.nodes) if node.op == "call_function" and node.target is torch.stack
               and len(node.users) == 1 and _summed_stack(gm, node, next(iter(node.users)))]
     stacks = [node for node in gm.graph.nodes if node.op == "call_function" and node.target is torch.stack]
@@ -115,8 +134,8 @@ def narrows_as_slices(gm: fx.GraphModule) -> fx.GraphModule:
             if isinstance(start, int) and isinstance(length, int):
                 stop = None if start < 0 and start + length == 0 else start + length    # x[-k:0] would be empty
             elif not isinstance(start, int) or start < 0:     # a negative start would need a None stop
-                raise FrontendError(f"{node.name}: torch.narrow with a traced length needs a literal start of 0 or "
-                                    "more")
+                raise FrontendError(f"{node.name}: torch.narrow with a traced start or length needs a literal start "
+                                    "of 0 or more")
             else:
                 stop = gm.graph.call_function(operator.add, (start, length))
             index = (*[slice(None)] * dim, slice(start, stop)) if dim >= 0 else \

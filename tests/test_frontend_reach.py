@@ -6,6 +6,7 @@ import operator
 import random
 import re
 from fractions import Fraction
+from types import SimpleNamespace
 
 import numpy
 import pytest
@@ -17,9 +18,11 @@ from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
-from tensor_engine.fx_rewrites import explicit_equation
+from tensor_engine.fx_rewrites import (explicit_equation, narrows_as_slices, stacks_as_cat,
+                                       summed_stacks_promote_nothing)
 from tensor_engine.graph import Count, Dim
 from tensor_engine.primitives.act import range_claims
+from tensor_engine.primitives.concat import Concat
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
 from tests.cached import cache
@@ -2072,16 +2075,97 @@ class _Pieces(nn.Module):
             u, v = torch.cat([u, v], -1).split(self.width, -1)
         elif self.form == "slice":
             u, v = torch.cat([u, v], -1)[..., :self.width], torch.cat([u, v], dim=2)[:, :, self.width:]
+        elif self.form == "empty":
+            u, v = torch.cat([u, torch.zeros(0), v], -1).split(self.width, -1)
         elif self.form == "straddling":
             u = torch.cat([u, v], -1)[..., self.width // 2:self.width // 2 + self.width]
+        elif self.form == "base_width_cut":       # the first operand at the base width only
+            u = u * torch.cat([u, v], -1)[..., :8].mean(-1, keepdim=True)
+        elif self.form == "positions":            # the first operand at the example's 4 positions only
+            u = torch.cat([u, v], 1)[:, :4]
+        elif self.form == "in_place":             # writes the concat's storage, not u's
+            p = torch.cat([u, v], -1)[..., :self.width]
+            p.mul_(2)
+            u = u + p
         return self.c(u * v.mean(-1, keepdim=True))    # v's gradient averaged over its features
 
 
-@pytest.mark.parametrize("form", ["split", "slice"])
+def _concats(form):
+    return any(op.kind == "concat" for op in trace(lambda w: _Pieces(w, form), TOKENS, (8, 16), {"x": "BTF"}).graph.ops)
+
+
+@pytest.mark.parametrize("form", ["split", "slice", "empty"])
 def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
-    graphs = [trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph for f in (form, "straddling")]
-    assert [any(op.kind == "concat" for op in g.ops) for g in graphs] == [False, True]   # a straddling piece stays
+    assert not _concats(form)
     rules = [parameterize(derive_for(trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"}).graph, ADAM),
                           ADAM) for f in (form, "direct")]
     fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] for k, rule in r.items()}  # noqa: E731
     assert fields(rules[0]) == fields(rules[1])
+
+
+@pytest.mark.parametrize("form, refusal", [("straddling", None), ("positions", None),
+                                           ("base_width_cut", "the slice keeps a different part of its axis"),
+                                           ("in_place", "writes in place while another node reads it")])
+def test_a_concat_piece_is_kept_unless_it_is_one_operand_in_every_build(form, refusal):
+    """A piece straddling the operands and a cut of positions (fixed by the example, not the build) keep their concat;
+    a piece matching an operand at the base width only, and one written in place, are refused, not rewritten."""
+    if refusal is None:
+        assert _concats(form)
+    else:
+        with pytest.raises(FrontendError, match=refusal):
+            _concats(form)
+
+
+def _recorded(gm, *inputs):
+    """Each node's value on ``inputs``."""
+    values = {}
+
+    class Recorder(torch.fx.Interpreter):
+        def run_node(self, n):
+            values[n.name] = super().run_node(n)
+            return values[n.name]
+
+    Recorder(gm).run(*inputs)
+    return values
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.uint8])
+def test_a_stack_sum_is_an_addition_only_where_it_promotes_nothing(dtype):
+    """uint8 200 + 100 wraps to 44, while the stack's sum promotes to int64 (300): the additions a stack's sum is
+    written as are refused unless its parts are floating of one dtype."""
+    sum_of_stack = torch.fx.symbolic_trace(lambda a, b: torch.stack([a, b]).sum(0))
+    a, b = torch.tensor([200], dtype=dtype), torch.tensor([100], dtype=dtype)
+    gm = stacks_as_cat(torch.fx.symbolic_trace(lambda a, b: torch.stack([a, b]).sum(0)))
+    if dtype.is_floating_point:
+        summed_stacks_promote_nothing(gm, _recorded(gm, a, b))
+        assert torch.equal(gm(a, b), sum_of_stack(a, b))
+    else:
+        with pytest.raises(FrontendError, match=r"the sum of a stack of \['torch.uint8'\] parts promotes them"):
+            summed_stacks_promote_nothing(gm, _recorded(gm, a, b))
+
+
+@pytest.mark.parametrize("start, length, refused", [(1, "traced", False), (-2, "traced", True), ("traced", 2, True)])
+def test_a_narrow_with_a_traced_bound_is_a_slice_from_a_literal_start(start, length, refused):
+    """A traced length from a literal start of 0 or more is the slice x[start:start + length]; a traced start, or a
+    negative one (whose slice end would be the axis end, not start + length), is refused."""
+    def bound(value, n):
+        return n if value == "traced" else value
+
+    gm = torch.fx.symbolic_trace(lambda x, n: torch.narrow(x, -1, bound(start, n), bound(length, n)))
+    if refused:
+        with pytest.raises(FrontendError, match="traced start or length needs a literal start of 0 or more"):
+            narrows_as_slices(gm)
+        return
+    x = torch.arange(6.0)
+    torch.testing.assert_close(narrows_as_slices(gm)(x, 3), x[1:4])
+
+
+@pytest.mark.parametrize("axis, layout", [(1, ("batch", ("add", 4, 3), "f")), (-2, ("batch", ("add", 4, 3), "f")),
+                                          (2, None), (3, None)])
+def test_a_position_concat_layout_reads_its_physical_axis(axis, layout):
+    """The parts' extents add along the executed axis, negative as torch.cat takes it; the feature axis or one beyond
+    the layout has none."""
+    part = lambda extent: SimpleNamespace(physical_layout=("batch", extent, "f"))  # noqa: E731
+    op = SimpleNamespace(attrs={"along": "positions", "physical_axis": axis}, inputs=[part(4), part(3)],
+                         output=SimpleNamespace(dims=("f",)))
+    assert Concat().output_layout(op) == layout

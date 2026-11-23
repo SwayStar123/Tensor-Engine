@@ -220,6 +220,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lipschitz.py::test_primitive_bounds_hold[gpt]",
     "test_lipschitz.py::test_primitive_bounds_hold[multi_stream]",
     "test_lipschitz.py::test_primitive_bounds_hold[transformer]",
+    "test_metamorphic.py::test_a_perturbed_rule_mismatches",
     "test_metamorphic.py::test_another_model_mismatches",
     "test_metamorphic.py::test_rewrite_keeps_rules_slow",
     "test_normalized_stream_depth.py::test_finite_width_offsets_match_the_tangent_rms_replacements",

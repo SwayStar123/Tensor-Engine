@@ -12,6 +12,7 @@ import inspect
 import operator
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 
 import torch
 import torch.fx as fx
@@ -23,9 +24,9 @@ from torch.fx.passes.shape_prop import ShapeProp
 from tensor_engine import MultiplierFree, UnitInit, derive_for, parameterize, trace
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import FX_TRACE_ERRORS, _leaf_functions
-from tensor_engine.parameterization import Status
 from tensor_engine.rescaling import Rescalings, moved_rule
 
+GAUGES = {gauge.name: gauge for gauge in (MultiplierFree(), UnitInit())}
 SOURCES = "_metamorphic_sources"     # attribute of a created parameter: the original parameters it holds rows of
 COMPARED = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2", "status",
             "plain_step", "memory_class")
@@ -330,22 +331,23 @@ def reordered(gm, m):
 
 
 def narrowed(gm, m):
-    """Tensor slices and equal-size splits written as ``torch.narrow``."""
+    """Tensor slices with literal bounds 0 <= start <= stop, and all but the last of an equal-size split's pieces,
+    written as ``torch.narrow`` (none reads the example's extent: a longer input keeps them)."""
     changed = False
     for n in list(gm.graph.nodes):
         if n.op == "call_method" and n.target == "split" and len(n.args) > 1 and _tensor(n.args[0]) \
                 and isinstance(n.args[1], int):
             dim = n.kwargs.get("dim", n.args[2] if len(n.args) > 2 else 0)
             size, x = n.args[1], n.args[0]
-            if not all(u.op == "call_function" and u.target is operator.getitem for u in n.users):
-                continue
-            for u in list(n.users):
+            last = -(-x.meta["tensor_meta"].shape[dim] // size) - 1
+            pieces = [u for u in n.users if u.op == "call_function" and u.target is operator.getitem
+                      and isinstance(u.args[1], int) and 0 <= u.args[1] < last]
+            for u in pieces:
                 with gm.graph.inserting_before(u):
                     piece = gm.graph.call_function(torch.narrow, (x, dim, u.args[1] * size, size))
                 u.replace_all_uses_with(piece)
                 gm.graph.erase_node(u)
-            gm.graph.erase_node(n)
-            changed = True
+            changed |= bool(pieces)
         elif n.op == "call_function" and n.target is operator.getitem and _tensor(n.args[0]):
             index = n.args[1] if isinstance(n.args[1], tuple) else (n.args[1],)
             rank = len(n.args[0].meta["tensor_meta"].shape)
@@ -353,16 +355,14 @@ def narrowed(gm, m):
                 continue
             dims = range(rank - 1, rank) if index[0] is Ellipsis else range(len(index))
             items = index[1:] if index[0] is Ellipsis else index
-            if not all(isinstance(i, slice) and i.step in (None, 1) and all(isinstance(e, (int, type(None)))
-                                                                            for e in (i.start, i.stop)) for i in items):
+            cuts = [(dim, i.start or 0, i.stop) for dim, i in zip(dims, items) if i != slice(None)]
+            if not cuts or not all(isinstance(i, slice) and i.step in (None, 1) for i in items) or not all(
+                    isinstance(start, int) and isinstance(stop, int) and 0 <= start <= stop for _, start, stop in cuts):
                 continue
             x = n.args[0]
             with gm.graph.inserting_before(n):
-                for dim, item in zip(dims, items):
-                    extent = n.args[0].meta["tensor_meta"].shape[dim]
-                    start, stop, _ = item.indices(extent)
-                    if (start, stop) != (0, extent):
-                        x = gm.graph.call_function(torch.narrow, (x, dim, start, stop - start))
+                for dim, start, stop in cuts:
+                    x = gm.graph.call_function(torch.narrow, (x, dim, start, stop - start))
             n.replace_all_uses_with(x)
             gm.graph.erase_node(n)
             changed = True
@@ -581,7 +581,7 @@ def rules_of(case: Case, build: Callable) -> tuple:
     """The trace of ``build`` and its rules under each gauge."""
     traced = trace(build, case.example, None, case.layouts, case.free, axes=case.axes)
     d = derive_for(traced.graph, case.optimizer)
-    return traced, d, {gauge.name: parameterize(d, case.optimizer, gauge) for gauge in (MultiplierFree(), UnitInit())}
+    return traced, d, {gauge.name: parameterize(d, case.optimizer, gauge) for gauge in GAUGES.values()}
 
 
 def sources(names: dict[nn.Parameter, str], rewritten: nn.Module) -> dict[str, tuple[str, ...]]:
@@ -632,30 +632,55 @@ def _in_every_build(case: Case, rewrite: Planned) -> set:
 
 
 SCALES = ("multiplier", "init_std", "lr", "eps", "weight_decay")     # what a gauge move changes (`moved_rule`)
+STEP = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2", "status", "plain_step", "memory_class")
+ROUNDING = 1e-10        # an executed float64 gradient this far below the largest is rounding of an exact zero
 
 
-def _shift(fine, coarse):
-    """The init std's move from ``coarse`` to ``fine`` (ONE where either has none to read it from)."""
-    if not all(isinstance(rule.init_std, Mono) for rule in (fine, coarse)):
-        return ONE
-    return fine.init_std - coarse.init_std
+def _canonical(rule, optimizer, r) -> dict:
+    """``rule``'s scales (and betas) with its multiplier carried by the stored parameter (`moved_rule` by it,
+    multiplier 1): one coordinate system whatever the gauge."""
+    if not isinstance(rule.multiplier, Mono):
+        return {k: getattr(rule, k) for k in (*SCALES, "one_minus_beta1", "one_minus_beta2")}
+    return moved_rule(rule, rule.multiplier, optimizer, r) | {"multiplier": ONE}
+
+
+def _split(gauge, rule) -> Mono | None:
+    """The multiplier ``gauge`` gives a parameter of ``rule``'s scale (its init std in multiplier-free coordinates)."""
+    if not isinstance(rule.multiplier, Mono):
+        return None
+    scale = rule.init_std + rule.multiplier if isinstance(rule.init_std, Mono) else None
+    return gauge.multiplier(SimpleNamespace(sigma=scale))
+
+
+def _gradient_free(model: nn.Module, inputs: tuple, traced) -> set[str]:
+    """The parameters (engine names) an executed float64 backward of ``model`` on ``inputs`` gives no gradient."""
+    model = copy.deepcopy(model).double()
+    out = model(*(x.double() if x.is_floating_point() else x for x in inputs))
+    outs = out if isinstance(out, (tuple, list)) else (out,)
+    sum(o.double().square().mean() for o in outs if torch.is_tensor(o) and o.is_floating_point()).backward()
+    grads = {name: p.grad for name, p in model.named_parameters() if p.requires_grad}
+    top = max(float(g.abs().max()) for g in grads.values() if g is not None)
+    return {traced.engine_name(name) for name, g in grads.items()
+            if g is None or float(g.abs().max()) <= ROUNDING * top}
 
 
 @dataclass(frozen=True)
 class Comparison:
-    """The rules' ``mismatches`` across a rewrite. ``tied``: coarse parameters whose fine images' rules differ (eps,
-    at the smallest slice's gradient by `parts.row_block_steps`, is not compared, nor a gradient-free slice's step).
-    ``moved``: fine parameters an exact rescaling of the loss moves (`rescaling.Rescalings.exact`)."""
+    """The rules' ``mismatches`` across a rewrite. ``tied``: coarse parameters whose fine images' rules differ (one
+    rule serves their slices: its eps is the smallest trained image's, `parts.row_block_steps`, and an image no
+    executed gradient reaches is compared at init only). ``moved``: (fine parameter, its shift) of an exact rescaling of
+    the loss (`rescaling.Rescalings.exact`)."""
     mismatches: tuple[Mismatch, ...]
     tied: tuple[str, ...] = ()
-    moved: tuple[str, ...] = ()
+    moved: tuple[tuple[str, Mono], ...] = ()
 
 
-def compare(case: Case, name: str, reference=None) -> Comparison | None:
-    """``case``'s rules against its ``name`` rewrite's, parameter by parameter through `sources` (None: the rewrite
-    does not apply), under the same gauges. The coarser side's rules map onto the finer side's parameters, moved by
-    their init std shifts where those are an exact rescaling (`rescaling.moved_rule`); under gauges other than
-    `MultiplierFree` a moved parameter's scales are not compared. Roles compare between one-to-one parameters."""
+def compare(case: Case, name: str, reference=None, perturb: Callable | None = None) -> Comparison | None:
+    """``case``'s rules against its ``name`` rewrite's (both ``perturb``ed: a negative control), parameter by parameter
+    through `sources` (None: the rewrite does not apply). In each gauge both sides are read in multiplier-free
+    coordinates (`_canonical`), the coarser side's mapped onto the finer side's parameters and moved by their init
+    shifts where those are an exact rescaling (`rescaling.moved_rule`); each rendered split must be the gauge's.
+    Roles compare between one-to-one parameters."""
     rewrite = copy.copy(REWRITES[name])
     if isinstance(rewrite, Planned):
         rewrite.only = _in_every_build(case, rewrite)
@@ -667,10 +692,13 @@ def compare(case: Case, name: str, reference=None) -> Comparison | None:
     if free is not None and not set(free) <= {path for path, _ in rewritten.named_modules()}:
         return None     # the rewrite removed a module the user declared free
     traced, derivation, rules = reference or rules_of(case, case.build)
+    built = _rewritten_build(case, rewrite)
     try:
-        new_traced, new_derivation, new_rules = rules_of(replace(case, free=free), _rewritten_build(case, rewrite))
+        new_traced, new_derivation, new_rules = rules_of(replace(case, free=free), built)
     except _NotApplicable:
         return None
+    if perturb is not None:
+        rules, new_rules = perturb(rules, new_rules)
     every = [(new_traced.engine_name(new), traced.engine_name(old))
              for new, origin in sources(names, rewritten).items() for old in origin]
     plain = MultiplierFree().name
@@ -688,31 +716,55 @@ def compare(case: Case, name: str, reference=None) -> Comparison | None:
     if not fine_is_new and len(dict(pairs)) < len(pairs):
         raise ValueError(f"{name}: parameters both split and fused across the rewrite")
     fine, coarse = (new_rules, rules) if fine_is_new else (rules, new_rules)
-    fine_derivation = new_derivation if fine_is_new else derivation
+    fine_d, coarse_d = (new_derivation, derivation) if fine_is_new else (derivation, new_derivation)
+    base = {a: v[0] for a, v in case.axes.items()}
+    torch.manual_seed(0)
+    model = built(**base) if fine_is_new else case.build(**base)
+    no_gradient = _gradient_free(model, case.example(model), new_traced if fine_is_new else traced)
     images = {c: {f for f, c2 in pairs if c2 == c} for _, c in pairs}
     tied = {c for c, found in images.items()
             if len({tuple(str(getattr(fine[plain][f], k)) for k in COMPARED if k != "eps") for f in found}) > 1}
-    shifts = {f: m for f, c in pairs if (m := _shift(fine[plain][f], coarse[plain][c])) != ONE}
-    rescalings = Rescalings.of(fine_derivation.graph)
+    canon = {gauge: ({f: _canonical(fine[gauge][f], case.optimizer, fine_d.params[f]) for f, _ in pairs},
+                     {c: _canonical(coarse[gauge][c], case.optimizer, coarse_d.params[c]) for _, c in pairs})
+             for gauge in new_rules}
+    ours_plain, theirs_plain = canon[plain]
+    shifts = {f: m for f, c in pairs if isinstance(ours_plain[f]["init_std"], Mono)
+              and isinstance(theirs_plain[c]["init_std"], Mono)
+              and (m := ours_plain[f]["init_std"] - theirs_plain[c]["init_std"]) != ONE}
+    rescalings = Rescalings.of(fine_d.graph)
     exact = bool(shifts) and rescalings.exact(shifts) and not rescalings.rests_on(shifts)
+    moves = shifts if exact else {}
+
+    def report(f, c, gauge, field, expected, found):
+        new, old = (f, c) if fine_is_new else (c, f)
+        a, b = (expected, found) if fine_is_new else (found, expected)
+        mismatches.append(Mismatch(new, old, gauge, field, str(a), str(b)))
+
     for gauge in new_rules:
+        ours, theirs = canon[gauge]
         for f, c in pairs:
-            ours, theirs = fine[gauge][f], coarse[gauge][c]
-            expected = {k: getattr(theirs, k) for k in COMPARED}
-            skipped = {"eps"} if c in tied else set()
-            if c in tied and ours.status is Status.UNSTEPPED:      # a slice no gradient reaches: no step moves it
-                skipped |= set(COMPARED) - {"multiplier", "init_std"}
-            if exact and f in shifts:
-                if gauge == plain:
-                    expected |= moved_rule(theirs, shifts[f], case.optimizer, fine_derivation.params[f])
-                else:
-                    skipped |= set(SCALES)
-            new, old = (f, c) if fine_is_new else (c, f)
+            rule = fine[gauge][f]
+            expected = (moved_rule(SimpleNamespace(**theirs[c]),
+                                   moves[f], case.optimizer, fine_d.params[f]) if f in moves else dict(theirs[c]))
+            gradient_free = c in tied and f in no_gradient      # no step moves it: its init alone is compared
+            for k in SCALES:
+                if not (k == "eps" and c in tied) and not (gradient_free and k in STEP) \
+                        and str(expected[k]) != str(ours[f][k]):
+                    report(f, c, gauge, k, expected[k], ours[f][k])
+            if str(rule.multiplier) != str(_split(GAUGES[gauge], rule)):
+                report(f, c, gauge, "split", _split(GAUGES[gauge], rule), rule.multiplier)
             for k in COMPARED:
-                if k not in skipped and str(expected[k]) != str(getattr(ours, k)):
-                    a, b = (expected[k], getattr(ours, k)) if fine_is_new else (getattr(ours, k), expected[k])
-                    mismatches.append(Mismatch(new, old, gauge, k, str(a), str(b)))
-            if len(images[c]) == 1 and theirs.role.role_key != ours.role.role_key:
-                mismatches.append(Mismatch(new, old, gauge, "role", str(rules[gauge][old].role.role_key),
-                                           str(new_rules[gauge][new].role.role_key)))
-    return Comparison(tuple(mismatches), tuple(sorted(tied)), tuple(sorted(shifts)) if exact else ())
+                if k not in SCALES and not (gradient_free and k in STEP) \
+                        and str(getattr(coarse[gauge][c], k)) != str(getattr(rule, k)):
+                    report(f, c, gauge, k, getattr(coarse[gauge][c], k), getattr(rule, k))
+            if len(images[c]) == 1 and coarse[gauge][c].role.role_key != rule.role.role_key:
+                report(f, c, gauge, "role", coarse[gauge][c].role.role_key, rule.role.role_key)
+        for c in tied:          # one eps serves the slices: the smallest trained image's, in the fused coordinates
+            trained = [moved_rule(SimpleNamespace(**ours[f]),
+                                  -moves.get(f, ONE), case.optimizer, fine_d.params[f])["eps"]
+                       for f in images[c] if f not in no_gradient]
+            trained = [e for e in trained if isinstance(e, Mono)]
+            smallest = next((e for e in trained if all(e.le(other) for other in trained)), None)
+            if str(smallest) != str(theirs[c]["eps"]):
+                report(next(iter(sorted(images[c]))), c, gauge, "fused eps", smallest, theirs[c]["eps"])
+    return Comparison(tuple(mismatches), tuple(sorted(tied)), tuple(sorted(moves.items(), key=lambda kv: kv[0])))
