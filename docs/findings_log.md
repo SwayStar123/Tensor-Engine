@@ -28,7 +28,15 @@ depth sum, never a second count gain.
 - `sum_rule` counted the sources inside the weight gradient's uses; the query gradient's sum over them is its own
   accumulation, read as the other backward sums (independent at init, aligned in training; no exponent moved).
 
-EXECUTED: <lead fills raw numbers>
+Executed (`validate.measure` on `attnres_graph`, Adam, gradients at init, 24 seeds; depth slopes of the queries'
+gradients, `read_out` then the in-block range):
+- 2-8 blocks, d_model 32 (the conformance case): +0.15 ± 0.04; -0.32 to -0.80.
+- 2-64 blocks, three held-out seed sets: -0.10; -0.86 to -1.06. #350's +1/2 and -1/2 fail all five rows there.
+- d_model 128, local slope 64 -> 128 blocks: -0.42 ± 0.04; -1.32 to -1.38, still steepening toward -1/2 and -3/2.
+- d_model 32, local slope 64 -> 128 blocks: -0.04 ± 0.06; -1.13 to -1.20 (n past the width: `ORTHOGONAL_KEYS` fails).
+- Conformance rows after the derived offsets: residuals +0.11 to +0.50; `read_attn0`, `read_attn1` and `read_mlp1`
+  pass only within their seed margin. Not derived (todo O7b), so the case's depth `Miss` stays for them and for the
+  block rows, and the fuzz band stays calibrated without its two runs.
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 

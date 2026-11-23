@@ -132,7 +132,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     queries are read at the representative's writes, up to (L / l)^1/2 over (findings 2026-11-23); the fuzz gate
     leaves every documented deviation out whole: judge one with a derived offset around engine + offset at the run's
     ratios (the cases' deviations built for given ratios), which needs the AttnRes queries' residual finite-depth
-    error (the norm outputs' gradients') derived first.
+    error (the norm outputs' gradients') derived first; executed and open (findings 2026-11-23): a query of a
+    read the loss sees is measured at the earliest block (flat) but derived at the representative's n; under Muon
+    block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
+    measure L^-1/2 for L^-1 across the graph.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:

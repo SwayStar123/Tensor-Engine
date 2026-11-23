@@ -461,9 +461,9 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
 _ENTRIES = ("the executor records a depth stack as its entries side by side, not as the state (their sum) the engine's "
             "scale stands for: over n uncorrelated entries (`depth_push.UNCORRELATED`) their RMS is the state's over "
             "n^1/2")
-_DEPTH_MISS = ("the queries' gradients' depth slopes sit 1/2 below the engine's exponents, the over-statement "
-               "`QUERY_UPDATE` declares (the queries' Adam eps follows them); block 1's attention gradients sit 0.24 "
-               "above (Adam), block 0's query changes 0.3 above (Muon)")
+_DEPTH_MISS = ("at 2-8 blocks the queries' gradients sit +0.11 to +0.50 above their exponents after the derived "
+               "finite-depth offsets (`state_direction_bends`; not derived), block 1's attention gradients 0.24 above "
+               "(Adam), block 0's read changes 0.3 above (Muon)")
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
 HEAD_CHANGE = ("the head's per-step change approaches its width-independent limit only from below at these small "
                "widths (as an MLP's readout does, flat by width ~1000)")
