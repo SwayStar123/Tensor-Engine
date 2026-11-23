@@ -201,11 +201,12 @@ RMS_NORM_OUTPUT_LOWER = Claim(
                "input with m = E ms(x), M = E ms(x)^2: lo m^2 <= (M + eps m) E ms(out) (the moment form, as "
                "`act_tanh_lower`'s: ms/(ms + eps) >= 2 l ms - l^2 ms (ms + eps) for every l, at l = m / (M + eps m)), "
                "so E ms(out) >= (lo / (2 kappa)) min(1, m / eps) with kappa = M / m^2. Deterministic (the first "
-               "two). Exponent: gain (`rms_norm_output`'s term), attained with constant 1/2 under eps <= ms (the "
-               "stated `norm eps dominance`); without it a moment of exponent 0 with m bounded below and kappa "
-               "width-uniform gives a width constant, which the engine does not yet read. The scaling statement "
-               "records the eps window for a fixed eps and an input of negative exponent x < 0: eps <= c N^(2x) "
-               "holds exactly for N <= (c/eps)^(1/(-2x)) (`solve._eps_crossovers` places it)."),
+               "two). Exponent: the eps-aware rule's gain + min(x, 0) (`primitives.norm.through_floor`), attained "
+               "row by row with constant 1/2; over the rows' law it is attained where E min(1, ms / eps) is of the "
+               "order min(1, m / eps) (kappa width-uniform; `assumptions.floor_attained`, stated per op). The "
+               "scaling statement records the eps window for a fixed eps and an input of negative exponent x < 0: "
+               "eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)), past which the rule's eps branch holds "
+               "(`solve._eps_crossovers` places it)."),
     terms=RMS_NORM_OUTPUT.terms,
     lean_identity="""
 (∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
@@ -261,14 +262,15 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
                "r = ms/(ms + eps), exactly, hence E[ms(dx)] >= (1 - 1/n) s^2 / (ms + eps) (r (2 - r) <= 1). "
                "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So, under these hypotheses, the "
                "rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant "
-               "1 - 1/n >= 1/2 (n >= 2), when ms + eps <= C ms (eps <= ms: the stated `norm eps dominance`, C = 2). "
+               "1 - 1/n >= 1/2 (n >= 2), when ms + eps <= C ms (eps <= ms, C = 2). "
                "Over a random input (u independent of it) Jensen gives E[1 / (ms + eps)] >= 1 / (E ms + eps), i.e. "
                "1 <= (E ms + eps) E[1 / (ms + eps)] (eps > 0): a moment of exponent 0 (E ms <= C) attains the "
-               "reading g + gain with constant (1 - 1/n) / (C + eps) without dominance. At init u need not be "
+               "reading g + gain with constant (1 - 1/n) / (C + eps) below eps too. At init u need not be "
                "uncorrelated (delta built from W applied to the normalised output, e.g. a loss on it): the share can "
                "be Theta(1), the constant then `radial_share_bound`'s. The engine has no per-graph test of "
-               "uncorrelatedness. The ATTAINS rows rest on the stated `bounded radial share` and `norm eps "
-               "dominance` (read by `rms_norm_backward`, constant 1 - c), not on this claim. The norm-backward "
+               "uncorrelatedness. The ATTAINS rows rest on the stated `bounded radial share` (read by "
+               "`rms_norm_backward`, constant 1 - c) and `assumptions.floor_attained`, not on this claim. The "
+               "norm-backward "
                "coefficient certificate's lower end does cite this claim, under `gradient_independence` "
                "(an independent, coordinate-uncorrelated gradient), with Theta(1) input second-moment bounds. "
                "In TRAINING the radial "
@@ -607,7 +609,7 @@ NORMALIZED_RESIDUAL_FORWARD_LOWER = Claim(
                "(`normalized_residual_forward_lower_flip`); the law-of-large-numbers step to the coordinate average is "
                "the reading, not proved; at width n the cross moment is O(n^-1/2) per layer, so at a fixed width a "
                "deep enough stack breaks the hypothesis. a = min(1 - 4 eps, g^2 / 2) for renormalised inputs with "
-               "constant gain g (`rms_norm_output_lower`, under norm eps dominance). Exponent 0 attained with "
+               "constant gain g (`rms_norm_output_lower`, for inputs with ms >= eps). Exponent 0 attained with "
                "constant a."),
     terms=NORMALIZED_RESIDUAL_FORWARD.terms,
     lean_identity="""
@@ -659,7 +661,7 @@ STRUCTURAL = {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
-       for role in ('in0: g+sigma-x0', 'in0: g-x0')},
+       for role in ('in0: g+sigma-x0', 'in0: g-x0', 'in0: g+sigma', 'in0: g')},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -1179,9 +1181,17 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- norm -----
     ('norm', 'forward', 'l2_norm_output', 0, '1'): 'lower: l2_norm_output_lower',
     ('norm', 'forward', 'l2_norm_output', 0, 'sigma'): 'lower: l2_norm_output_lower',
+    # the floor-bound branch (`norm.through_floor`): rms_norm_output_lower's min(1, ms / eps) row by row; the l2
+    # claim stops at eps
+    **{('norm', 'forward', 'l2_norm_output', 0, role): 'upper_only: l2_norm_output_lower covers S >= eps only'
+       for role in ('x0', 'sigma+x0')},
     ('norm', 'forward', 'passthrough', 0, 'grown'): "upper_only: a pretrained norm gain's accumulated update: " + _GROWN,
-    ('norm', 'forward', 'rms_norm_output', 0, '1'): 'lower: rms_norm_output_lower',
-    ('norm', 'forward', 'rms_norm_output', 0, 'sigma'): 'lower: rms_norm_output_lower',
+    **{('norm', 'forward', 'rms_norm_output', 0, role): 'lower: rms_norm_output_lower'
+       for role in ('1', 'sigma', 'x0', 'sigma+x0')},
+    **{('norm', 'delta', claim, 0, role):
+       ('upper_only: the change gain + dx at the floor (a divisor sqrt(eps)) is attained where the moment is below '
+        'eps; above it only by the tangential part of dx')
+       for claim in ('l2_norm_output', 'rms_norm_output') for role in ('dx0', 'dx0+sigma')},
     ('norm', 'delta', 'l2_norm_output', 0, '1'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
@@ -1212,7 +1222,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): f'conditional: {kind}_norm_backward given {shares}'
        for kind, shares in (('l2', 'bounded radial share'), ('rms', 'bounded radial share'),
                             ('layer', 'bounded centred share'))
-       for role in ('in0: g+sigma-x0', 'in0: g-x0')},
+       for role in ('in0: g+sigma-x0', 'in0: g-x0', 'in0: g+sigma', 'in0: g')},
+    # an l2 norm's floor-bound branch reads the vector length size / 2 (`norm.ROOT`)
+    **{('norm', 'backward', 'l2_norm_output', 0, role): 'exact' for role in ('in0: g+sigma', 'in0: g')},
     ('norm', 'param_activation', 'gain_param_gradient', 0, '1'):
         ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
          'estimates)'),
@@ -1275,6 +1287,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'weights, but a sharp softmax gives a vanishing logit gradient'),
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): 'lower: normalized_residual_forward_lower',
+    # the floor-bound branch (`residual.RENORMALISED`): the interpolated row's parts, which may cancel
+    **{('residual', 'forward', 'normalized_residual_forward', 0, role):
+       'upper_only: normalized_residual_forward_lower covers a stream above eps only'
+       for role in ('x0', 'factor+sigma+x0', 'factor+sigma+x1')},
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
     ('residual', 'forward', 'equicorrelated_sum', 0, 'factor+gain+grown+x0'):
         ("upper_only: a pretrained step's accumulated update times the stream, summed over depth "

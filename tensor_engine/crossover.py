@@ -26,6 +26,7 @@ UNIT_CROSSOVER_CONSTANT = Stated(
     "argument at 1. It locates where a derived exponent is measurable, not the exponent.")
 
 Key = tuple[str, str]      # (quantity, tensor): a derivation row
+FLOORED_DIVISOR = "floored divisor"     # `Crossover.claim` of a divisor's branch change (`solve._eps_crossovers`)
 # the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
 # R a momentum history lifts past step one, `calculus.LAG_LIFT`)
 REGIMES = ("any", "step one", "past step one")
@@ -53,7 +54,7 @@ class Crossover:
     of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
     (``holds`` "above", as where a min's smallest term in the limit takes over, `calculus.RankReading.bounds`);
     "below": ``leading`` holds only below it: a min's (a lifted or shrinking rank reading's), a sum's whose leading
-    term falls to the dropped one (a norm's eps, `solve._eps_crossovers`), or a coverage's (``kind`` "coverage":
+    term falls to the dropped one (a rank floor, `solve._rank_floor_crossovers`), or a coverage's (``kind`` "coverage":
     1 - (1 - q)^P, P draws each covering with chance q, terms 1 and P q, ``base`` the counts (P q, P),
     `coverage_max_ratio`: its law is exact, so ``power`` is not read and ``constant`` is 1). ``crossover``: the ratio
     to the base build where they are equal (None: unknown; inf: saturated, past the largest float);

@@ -66,7 +66,8 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, GradientScale, Stated, beside)
+                           TRAINED_GAIN_READING, Assumptions, Coherence, Decided, Decision, GradientScale, Stated,
+                           beside, floor_attained)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -518,9 +519,24 @@ class Primitive:
         count none of them is has an unknown base value."""
         return ()
 
-    def eps_moment(self, op: Op, ins: list[Mono]) -> tuple[Mono, float | None] | None:
-        """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales; that epsilon over the
-        quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""
+    def eps_moment(self, op: Op, ins: list[Mono], bases: list[float | None]) -> tuple[Mono, float | None, bool] | None:
+        """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
+        over the quantity's base value, from the inputs' declared base values ``bases`` (`declared_base`) with
+        every base constant the rules leave open at 1, None: unknown; whether that is the value, not an upper bound of
+        it: a statistic of undeclared size read at one entry), None: no epsilon."""
+        return None
+
+    def floor_bound(self, op: Op) -> bool:
+        """Whether the quantity this op adds a fixed epsilon to is at or below it at the base build (`eps_moment` at
+        the inputs' `declared_base`): its rules then read the divisor at the epsilon (the floor-bound branch), else at
+        the quantity (the eps-free branch, also where the base value is not derived: `solve._eps_crossovers` records
+        where either ends)."""
+        found = self.eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
+        return found is not None and found[2] and found[1] is not None and found[1] >= 1
+
+    def floor_certificate(self, op: Op, d, side: str) -> str | None:
+        """Why the eps-aware reading of ``side`` (`assumptions.FLOOR_SIDES`) of this op's floored divisor is attained
+        at init in derivation ``d``, from the declared init law (None: no certificate: `floor_premises` states it)."""
         return None
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
@@ -545,8 +561,8 @@ class Primitive:
         """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
         by (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). Every
         primitive with this property answers (the RMS norm, a residual that renormalises its sum);
-        `attainment.InitStructure` also requires m not identically zero; m >= eps beyond that is the stated
-        `norm eps dominance`."""
+        `attainment.InitStructure` also requires m not identically zero; below eps the output attains the eps-aware
+        rule's scale instead (`assumptions.floor_attained`)."""
         return False
 
     def overlap_carry(self, op: Op, i: int) -> Carry | None:
@@ -1374,6 +1390,68 @@ def product_sum(what: str, length: Mono, term: Scale, op: Op, d: Derivation,
     output changes in training, on `TRAINED_GAIN_READING`."""
     trained = (TRAINED_GAIN_READING,) if d.delta.get(op.output.name) is not None else ()
     return Accumulation(what, length, d.trained(op.output.name) - term, assumes + trained)
+
+
+def declared_base(t: Tensor) -> float | None:
+    """``t``'s value at the base build per unit of the base constants the rules leave open: the fixed multipliers'
+    base values (``base_factor``) carried through the ops' homogeneity degrees (`Primitive.rescaling`); None where a
+    value other than 1 meets a slot whose degree is pinned, tied to another value or stated."""
+    from . import of
+    found: dict[Tensor, float | None] = {}
+    pending = [t]
+    while pending:
+        out = pending[-1]
+        op = out.producer
+        if op is None:
+            found[pending.pop()] = 1.0
+        elif missing := [x for x in op.inputs if x not in found]:
+            pending += missing
+        else:
+            rescaling = of(op).rescaling(op)
+            values = dict(enumerate(found[x] for x in op.inputs)) | ({PARAM: 1.0} if op.param is not None else {})
+            moved = [slot for slot, value in values.items() if value != 1.0]
+            carried = not any(not values[slot] or rescaling.stated.get(slot) for slot in moved) and all(
+                math.isclose(sum(float(k) * math.log(values[slot]) for slot, k in tie.items()), 0.0, abs_tol=1e-12)
+                for tie in rescaling.ties)
+            found[pending.pop()] = abs(op.attrs.get("base_factor", 1.0)) * math.prod(
+                values[slot] ** float(rescaling.degrees.get(slot, 0)) for slot in moved) if carried else None
+    return found[t]
+
+
+def floor_premises(op: Op, d: Derivation, side: str) -> tuple[Stated | Decided, ...]:
+    """What reading ``side`` of ``op``'s floored divisor as attained rests on (`assumptions.floor_attained`): its init
+    part derived where a certificate gives it (`Primitive.floor_certificate`), stated otherwise; training's stated."""
+    from . import of
+    init = floor_attained(side, op.output.name)
+    why = of(op).floor_certificate(op, d, side)
+    return (init if why is None else Decided(init.name, Decision.DERIVED, f"{op.output.name}: {why}"), init.remainder)
+
+
+def reads_scale(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]]) -> bool:
+    """Whether a consumer reads the scale of ``op``'s output: the loss or the returned outputs, or an op through a slot
+    it is not exactly invariant to (`Primitive.invariance`'s `SCALE` on a slot its `Rescaling.stated` leaves bare)."""
+    from . import of
+    out = op.output
+    if out in d.graph.loss_inputs or out in d.graph.return_inputs:
+        return True
+    for reader in readers[out]:
+        kinds = of(reader).invariance(reader, frozenset(), [frozenset()] * len(reader.inputs))
+        stated = of(reader).rescaling(reader).stated
+        slots = enumerate(zip(reader.inputs, kinds))
+        if any(t is out and (SCALE not in kind or stated.get(i)) for i, (t, kind) in slots):
+            return True
+    return False
+
+
+def floor_read(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided, ...]:
+    """`floor_premises` of each side of ``op``'s floored divisor a consumer reads: its output's scale (`reads_scale`),
+    and its backward where the pass forms an input's gradient for a trainable parameter upstream."""
+    from ..solve import upstream_params     # cycle: solve imports the primitives
+    out = floor_premises(op, d, "output") if reads_scale(op, d, readers) else ()
+    formed = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
+    if formed and upstream_params(list(op.inputs)) & d.params.keys():
+        out += floor_premises(op, d, "gradient")
+    return out
 
 
 def gradient_formed(op: Op, d: Derivation, index: int) -> bool:

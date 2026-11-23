@@ -7,9 +7,10 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
+import math
+
 from .. import provenance, rulelang, rules
-from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCORRELATED_COPY_GRADIENTS, Coherence,
-                           Stated)
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
@@ -21,8 +22,8 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence,
                    DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
-                   equal, identical_share, mix, param_axes, passes, per_entry_support, rescaled, same_axes,
-                   stream_depth_sums, suffix_axes, undeclared, weight_gradient)
+                   equal, floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled,
+                   same_axes, stream_depth_sums, suffix_axes, undeclared, weight_gradient)
 
 
 def _floored_end(branch):
@@ -82,6 +83,13 @@ def summed_forward(summed: dict) -> Expr:
                   Ref("kept")))
 
 
+# A normalised residual's unit RMS (claims.NORMALIZED_RESIDUAL_FORWARD); on its floor-bound branch
+# (`Primitive.floor_bound`, as `norm.through_floor`) the divisor is sqrt(eps), so the interpolated row
+# (1 - c) x + c b passes: at most the stream, the write c b and c x
+RENORMALISED = Let("unit", claim("NORMALIZED_RESIDUAL_FORWARD"), If(
+    Flag("floor_bound"),
+    Cat(*(Sum(Ref("unit"), part) for part in (STREAM, Sum(BRANCH_FACTOR, BRANCH), Sum(BRANCH_FACTOR, STREAM)))),
+    Ref("unit")))
 GROWN_RESPONSE = grown_response(Sum(BRANCH_FACTOR, Change(1)), DEPTH)
 SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
 
@@ -135,7 +143,7 @@ class Residual(Primitive):
     rule_set = rulelang.RuleSet(
         "residual",
         # the branches summed over depth (`summed_forward`); a normalised residual is renormalised to unit RMS
-        forward=If(NORMALIZED, claim("NORMALIZED_RESIDUAL_FORWARD"), summed_forward(SUMMED)),
+        forward=If(NORMALIZED, RENORMALISED, summed_forward(SUMMED)),
         # Summed over the L blocks with each channel's depth coherence (`rules.depth_coherence`): the blocks' own
         # updates coherently, stream changes pushed through each block's independent init Jacobian as a random sum
         # (aligned, the worst case true for any trained stack, for tied blocks: claims.RESIDUAL_DEPTH_SUMS). A
@@ -259,9 +267,10 @@ class Residual(Primitive):
         return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        if not _normalized(op):
-            return ()
-        return NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT
+        return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
+
+    def post_solve_premises(self, op, d, readers):
+        return floor_read(op, d, readers) if _normalized(op) else ()
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):
@@ -304,9 +313,12 @@ class Residual(Primitive):
     def capture_write_inputs(self, op, laws, scales):
         return (0, 1) if _normalized(op) else (1,)
 
-    def eps_moment(self, op, ins):
+    def eps_moment(self, op, ins, bases):
+        """The stream's moment: the interpolated row's where the write does not outgrow the stream."""
         from ..torch_ops import NORMALIZED_EPS
-        return (ins[0] * 2, NORMALIZED_EPS) if _normalized(op) else None     # it divides by sqrt(ms + eps)
+        if not _normalized(op):
+            return None
+        return ins[0] * 2, None if bases[0] is None else NORMALIZED_EPS / bases[0] ** 2 if bases[0] else math.inf, True
 
     def eps_statistic(self, op, xs, w, ctx):
         """Reads the step ``w``: unmeasurable on a user's module, which records no used parameter."""

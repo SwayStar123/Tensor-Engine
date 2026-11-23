@@ -24,7 +24,8 @@ from fractions import Fraction
 
 import numpy
 
-from ..assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, Structure
+from ..assumptions import EXACT_CANCELLATION, Structure
+from ..crossover import FLOORED_DIVISOR
 from ..calculus import counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..errors import LimitRefusal
@@ -552,7 +553,7 @@ def _past_crossovers(rows: list[Row], derivation, held: set[str]) -> list[Row]:
     for r in rows:
         found = [c for c in derivation.crossovers.get((r.quantity.rstrip("*"), r.name), ())
                  if c.holds == "below" and c.axis == "width"
-                 and not (c.claim == NORM_EPS_DOMINANCE.name and c.tensor in held)]
+                 and not (c.claim == FLOORED_DIVISOR and c.tensor in held)]
         if r.kind == "real" and found:
             r.kind = "crossover"
             _add_note(r, "the limit reads past " + "; ".join(map(str, found)))

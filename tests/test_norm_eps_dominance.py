@@ -1,6 +1,7 @@
-"""`validate.norm_eps_dominance` checks `assumptions.NORM_EPS_DOMINANCE` at init: it confirms the default epsilons, it
-refutes exactly where an epsilon passes the smallest row moment the null runs measure (the claim's eps <= ms), on every
-kind of op stating it, and it leaves unmeasured what it cannot read."""
+"""`validate.norm_eps_dominance` diagnoses, at init, the branch of the eps-aware rule each floored divisor sits in at
+the base build: it confirms the default epsilons, it refutes exactly where an epsilon passes the smallest row moment
+the null runs measure (eps <= ms), on every kind of op with an eps moment, and it leaves unmeasured what it cannot
+read. It is no premise of a coefficient."""
 from dataclasses import dataclass
 
 import pytest
@@ -8,7 +9,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, derive, derive_for, parameterize, roles, torch_ops
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Rung
+from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, Rung, floor_attained
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import trace
@@ -17,6 +18,7 @@ from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
+from tensor_engine.primitives.base import declared_base
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ShippedModel, UserModule, CheckReading, _ModuleRecorder, norm_eps_dominance
 
@@ -25,10 +27,15 @@ TRANSFORMER = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 8
 NORM_MLP = {"in": 16, "hidden": 32, "out": 8}
 
 
-def test_the_init_part_is_checked_and_the_remainder_stated_beside_it():
-    assert NORM_EPS_DOMINANCE.rung is Rung.CHECKABLE and NORM_EPS_DOMINANCE_BEYOND_SAMPLE.rung is Rung.STATED
-    names = [s.name for s in derive(deep_transformer(modern=True)).stated]
-    assert NORM_EPS_DOMINANCE.name in names and NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name in names
+def test_the_diagnostic_checks_no_assumption_and_the_lower_side_is_stated_with_its_training_part_beside_it():
+    """The eps-aware rule needs no eps <= ms premise; what it leaves open (its lower side) is stated per op, the init
+    part first, and the diagnostic discharges neither."""
+    assert "norm_eps_dominance" not in CHECKS and not hasattr(norm_eps_dominance, "checks")
+    stated = derive(deep_transformer(modern=True)).stated
+    for side in FLOOR_SIDES:
+        init = floor_attained(side, "ln_f")
+        assert init.rung is Rung.STATED and init.remainder.rung is Rung.STATED
+        assert stated.index(init.remainder) == stated.index(init) + 1
 
 
 def test_every_primitive_with_an_eps_moment_executes_its_statistic():
@@ -44,7 +51,9 @@ def _shipped(graph, base, depth=None, **kwargs):
 
 
 def _stating(d, kind):
-    return {op.output.name for op in d.graph.ops if op.kind == kind and NORM_EPS_DOMINANCE in of(op).stated(op)}
+    """The ops of ``kind`` with a floored divisor (an eps moment): what the diagnostic reads."""
+    return {op.output.name for op in d.graph.ops if op.kind == kind and of(op).eps_moment(
+        op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs)) is not None}
 
 
 @pytest.mark.parametrize("graph, base, depth", [
@@ -52,7 +61,7 @@ def _stating(d, kind):
     (lambda: deep_transformer(stream="normalized"), TRANSFORMER, {"stream": 2}),   # and renormalised residuals
     (lambda: attnres_graph(branch_scale=None), dict(ATTNRES_BASE), {"stack": 2}),   # and a depth read's keys
 ], ids=["prenorm", "normalized", "attnres"])
-def test_default_epsilons_are_dominated_on_every_op_resting_on_it(graph, base, depth):
+def test_default_epsilons_are_dominated_on_every_op_with_a_floored_divisor(graph, base, depth):
     """On drawn inputs declared the data every op is read and confirms; undeclared, the ops after a position mix of
     the ids are unmeasured (their joint law decides them) and the ids-wise ones still read."""
     found = norm_eps_dominance(_shipped(graph(), base, depth, batch=2, seq=8, inputs_are_data=True), seeds=SEEDS)
@@ -106,16 +115,21 @@ def _scaled_norm(base_factor: float) -> Graph:
 
 @pytest.mark.parametrize("base_factor", [1.0, 1e-4], ids=["unit", "small"])
 def test_a_width_constant_moment_keeps_its_eps_regime_at_every_width(base_factor):
-    """A moment of exponent 0 on every axis has no eps crossover: the regime its base constant sets (the engine's
-    predicted moment against eps) is the check's verdict at the base build and at 4x its width alike."""
+    """A moment of exponent 0 on every axis has no eps crossover: the branch its base constant sets (eps over the
+    declared base moment, `Primitive.floor_bound`, as the engine's predicted moment against eps) is the diagnostic's
+    verdict at the base build and at 4x its width alike."""
     d = derive_for(_scaled_norm(base_factor), ADAM)
     op = next(op for op in d.graph.ops if op.output.name == "norm")
-    moment, eps = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs])
+    moment, ratio, exact = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
+                                             [declared_base(t) for t in op.inputs])
     assert not moment.axes and not {name for name, _ in d.eps_crossovers()} & {"norm"}
+    assert exact and ratio == pytest.approx(op.attrs["eps"] / base_factor ** 2)
+    assert of(op).floor_bound(op) is (ratio >= 1)
     for k in (1, 4):
         base = {**NORM_MLP, "hidden": NORM_MLP["hidden"] * k}
         model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-        dominated = model.predicted_rms(1)["scaled"][0] ** 2 < eps
+        dominated = model.predicted_rms(1)["scaled"][0] ** 2 < op.attrs["eps"]
+        assert dominated is (ratio > 1)
         found = norm_eps_dominance(_shipped(d.graph, base, batch=4, seq=4), seeds=SEEDS)
         assert set(found.refuted) == ({"norm"} if dominated else set()) and found.confirmed is not dominated
 

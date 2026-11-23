@@ -205,13 +205,17 @@ def depthReadWeight : Expr :=
 def depthReadPartial : Expr :=
   (.each 1 (.item .input none))
 
+/-- `primitives.depth_read.KEYS` -/
+def depthReadKeys : Expr :=
+  (.ite (.flag .floorBound) (.each 0 (.item .input none)) .unit)
+
 /-- `primitives.depth_read.MEAN` -/
 def depthReadMean : Expr :=
   (.cat (.sum (.input 0) depthReadWeight) (.each 1 (.sum (.item .input none) depthReadWeight)))
 
 /-- `primitives.depth_read.FORWARD` -/
 def depthReadForward : Expr :=
-  (.ite (.absent (.var .sigma)) depthReadMean (.seq (.require (.sum (.var .sigma) (.term (.claim Claims.SUM_OF_MEAN_PLUS_NOISE (.cons "size" (.var .outputSize) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 (some 2))) .unit) depthReadMean))
+  (.ite (.absent (.var .sigma)) depthReadMean (.seq (.require (.sum (.sum (.var .sigma) (.term (.claim Claims.SUM_OF_MEAN_PLUS_NOISE (.cons "size" (.var .outputSize) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 (some 2))) depthReadKeys) .unit) depthReadMean))
 
 /-- `primitives.linear.DENSE_POSITIONS` -/
 def linearDensePositions : Expr :=
@@ -219,7 +223,7 @@ def linearDensePositions : Expr :=
 
 /-- `primitives.depth_read.DELTA` -/
 def depthReadDelta : Expr :=
-  (.letE "gains" (.updateGains (.var .outputSize) .unit (.var .structure) linearDensePositions .none "whole") (.letE "key_gain" (.propagationGain (.var .outputSize) .unit (.var .share) "whole") (.cat (.cat (.sum (.change 0) depthReadWeight) (.each 1 (.sum (.item .change none) depthReadWeight))) (.acting (.cons (.letE "dl" (.sum (.ite (.flag .hasParam) (.var .mu) .none) (.ref "gains")) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .sigma) .none) (.ref "key_gain")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .grown) .none) (.ref "gains")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) .nil))) [1] [2] true))))
+  (.letE "gains" (.updateGains (.var .outputSize) .unit (.var .structure) linearDensePositions .none "whole") (.letE "key_gain" (.propagationGain (.var .outputSize) .unit (.var .share) "whole") (.cat (.cat (.sum (.change 0) depthReadWeight) (.each 1 (.sum (.item .change none) depthReadWeight))) (.acting (.cons (.letE "dl" (.sum (.sum (.ite (.flag .hasParam) (.var .mu) .none) (.ref "gains")) depthReadKeys) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .sigma) .none) (.ref "key_gain")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .grown) .none) (.ref "gains")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) .nil))) [1] [2] true))))
 
 /-- `primitives.depth_read.GRADIENT` -/
 def depthReadGradient : Expr :=
@@ -401,6 +405,10 @@ def normL2Length : Expr :=
 def normOutput : Expr :=
   (.sum (.term (.claim Claims.RMS_NORM_OUTPUT (.cons "gain" normGain .nil) false) 0 (some 1)) normL2Shift)
 
+/-- `primitives.norm.ROOT` -/
+def normRoot : Expr :=
+  (.sum (.input 0) normL2Length)
+
 /-- `primitives.pool.WEIGHT` -/
 def poolWeight : Expr :=
   (.term (.claim Claims.BLOCK_SOFTMAX_WEIGHTS (.cons "size" (.var .blockSize) .nil) false) 0 (some 1))
@@ -412,6 +420,10 @@ def positionReduceSize : Expr :=
 /-- `primitives.residual.BRANCH_FACTOR` -/
 def residualBranchFactor : Expr :=
   (.ite (.flag .normalized) (.sum (.var .factor) (.need (.var .sigma) "the step's sigma")) (.var .factor))
+
+/-- `primitives.residual.RENORMALISED` -/
+def residualRenormalised : Expr :=
+  (.letE "unit" (.claim Claims.NORMALIZED_RESIDUAL_FORWARD .nil false) (.ite (.flag .floorBound) (.cat (.cat (.sum (.ref "unit") (.input 0)) (.sum (.ref "unit") (.sum residualBranchFactor (.input 1)))) (.sum (.ref "unit") (.sum residualBranchFactor (.input 0)))) (.ref "unit")))
 
 /-- `primitives.residual.GROWN_RESPONSE` -/
 def residualGrownResponse : Expr :=
@@ -673,9 +685,9 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `norm` -/
 @[simp] def norm : RuleSet where
-  forward := (.seq (.regime (.input 0) normL2Length false) normOutput)
-  delta := (.ite (.flag .zeroGain) .none (.letE "gain" normOutput (.cat (.ite (.absent (.change 0)) .none (.saturate (.sub (.sum (.ref "gain") (.change 0)) (.input 0)) (.ref "gain"))) (.ite (.flag .hasParam) (.var .mu) .none))))
-  backward := .inputs [(.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.ite (.strIn (.var .normKind) ["layer"]) (.claim Claims.LAYER_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false)))]
+  forward := (.seq (.regime (.input 0) normL2Length false) (.ite (.flag .floorBound) (.sum normOutput normRoot) normOutput))
+  delta := (.ite (.flag .zeroGain) .none (.letE "gain" normOutput (.cat (.ite (.absent (.change 0)) .none (.letE "relative" (.sub (.sum (.ref "gain") (.change 0)) (.input 0)) (.ite (.flag .floorBound) (.sum (.ref "relative") normRoot) (.saturate (.ref "relative") (.ref "gain"))))) (.ite (.flag .hasParam) (.var .mu) .none))))
+  backward := .inputs [(.ite (.flag .floorBound) (.sum (.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.ite (.strIn (.var .normKind) ["layer"]) (.claim Claims.LAYER_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false))) normRoot) (.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.ite (.strIn (.var .normKind) ["layer"]) (.claim Claims.LAYER_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false))))]
   paramActivation := some (.ite (.flag .initCoherent) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none)))))
 
 /-- `offset` -/
@@ -708,7 +720,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `residual` -/
 @[simp] def residual : RuleSet where
-  forward := (.ite (.flag .normalized) (.claim Claims.NORMALIZED_RESIDUAL_FORWARD .nil false) (.letE "kept" (.term (.claim Claims.RESIDUAL_FORWARD (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false) 0 (some 2)) (.seq (.require (.ite (.flag .depthTied) (.sub (.sum (.sum (.var .factor) (.sumGains (.attr .depth) (.lit "aligned"))) (.input 1)) (.input 0)) (.claim Claims.RESIDUAL_DEPTH_BOUND (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false)) .unit) (.ref "kept"))))
+  forward := (.ite (.flag .normalized) residualRenormalised (.letE "kept" (.term (.claim Claims.RESIDUAL_FORWARD (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false) 0 (some 2)) (.seq (.require (.ite (.flag .depthTied) (.sub (.sum (.sum (.var .factor) (.sumGains (.attr .depth) (.lit "aligned"))) (.input 1)) (.input 0)) (.claim Claims.RESIDUAL_DEPTH_BOUND (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false)) .unit) (.ref "kept"))))
   delta := (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.cat (.cat (.change 0) (.ite (.and (.strIn (.var .channel) ["prop_grown"]) (.and (.strIn (.var .depthHow) ["aligned"]) (.and (.not (.absent (.change 0))) (.not (.absent (.change 1)))))) residualGrownResponse (.sum (.sum residualBranchFactor (.ref "over_depth")) (.change 1)))) (.sum (.sum (.sum (.var .factor) (.ite (.flag .hasParam) (.var .mu) .none)) (.ref "over_depth")) (.cat (.input 0) (.input 1)))))
   backward := .inputs [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false), (.ite (.flag .normalized) (.claim Claims.NORMALIZED_RESIDUAL_BACKWARD (.cons "g" (.var .grad) (.cons "factor" residualBranchFactor .nil)) false) (.claim Claims.RESIDUAL_BACKWARD (.cons "g" (.var .grad) (.cons "factor" residualBranchFactor .nil)) false))]
   paramActivation := some (.sum (.var .factor) (.ite (.flag .initCoherent) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))))))

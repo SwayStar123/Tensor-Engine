@@ -2368,7 +2368,7 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
 - **Init positivity.** The survey (`python tools/positivity_init_survey.py --no-frontier --models
   deep_normalized_alpha_half,deep_normalized_logit`) has 0 blocked rows (`normalized_residual_forward_lower`, stated
   `init stream/branch orthogonality`). Open:
-  - a finite-width cross-moment bound; norm eps dominance per op from the solved scales (stated today);
+  - a finite-width cross-moment bound; a floored divisor's lower side per op from the declared init law (`floor_attained`, stated today);
   - structural conditions for a nonzero attention common component and equal second moments of each concat-gradient
     slice (no surveyed init row needs them); concat backward slices in nondegeneracy reports;
   - the frontier survey (112 min; run before task 25 landed, rerun) failed only on MoE router reads (deepseek_v4,

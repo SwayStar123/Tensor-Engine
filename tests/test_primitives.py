@@ -1196,11 +1196,11 @@ def _stream_graph(normalized):
     return g
 
 
-def test_norm_eps_dominance_is_stated_by_everything_that_normalises():
-    """The norm rules (output at the gain's scale, backward g + gain - x) hold while the input's mean square is far
-    above the executed eps; the IR does not carry eps, so the derivation states it."""
+def test_a_floored_divisors_lower_side_is_stated_by_everything_that_normalises_with_an_eps():
+    """The eps-aware rules are upper bounds under every row law: where a consumer reads the output's scale, or the
+    gradient passes the divisor, the derivation states that side attained, per op; an eps-free norm states neither."""
     from tensor_engine import ADAM, Graph, derive_for
-    from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+    from tensor_engine.assumptions import FLOOR_SIDES, floor_attained
 
     def norm_graph(**kwargs):
         g = Graph()
@@ -1209,11 +1209,19 @@ def test_norm_eps_dominance_is_stated_by_everything_that_normalises():
         g.loss(g.linear(h, d_out, "W_out"))
         return g
 
+    def stated(graph, name):
+        found = derive_for(graph, ADAM).stated
+        return [side for side in FLOOR_SIDES
+                if {floor_attained(side, name), floor_attained(side, name).remainder} <= set(found)]
+
     for kwargs in ({}, {"gain": False}, {"kind": "l2"}, {"kind": "l2", "gain": False}):
-        assert NORM_EPS_DOMINANCE in derive_for(norm_graph(**kwargs), ADAM).stated, kwargs
-    assert NORM_EPS_DOMINANCE in derive_for(_stream_graph(normalized=True), ADAM).stated      # nGPT's renormalisation
+        assert stated(norm_graph(**kwargs), "ln") == list(FLOOR_SIDES), kwargs
+        assert stated(norm_graph(eps=0.0, **kwargs), "ln") == [], kwargs
+    normalized = _stream_graph(normalized=True)                 # nGPT's renormalisation
+    residuals = [op.output.name for op in normalized.ops if op.kind == "residual"]
+    assert residuals and all(stated(normalized, name) == list(FLOOR_SIDES) for name in residuals)
     for g in (M.mlp(2), _stream_graph(normalized=False)):
-        assert NORM_EPS_DOMINANCE not in derive_for(g, ADAM).stated
+        assert not [s for s in derive_for(g, ADAM).stated if s.name.startswith("floored divisor")]
 
 
 def test_graph_builders_are_the_primitives():

@@ -9,8 +9,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, derive_for, exchange, parameterize, rescaling
 from tensor_engine.assumptions import (BOUNDED_RADIAL_SHARE, DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT,
-                                       LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, NORM_EPS_NEGLIGIBLE, Assumptions,
-                                       Decision)
+                                       LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE, Assumptions, Decision)
 from tensor_engine.errors import LimitRefusal
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
@@ -42,13 +41,8 @@ def _norm_op(graph):
     return next(op for op in graph.ops if op.output.name == "norm")
 
 
-@pytest.fixture(params=[False, True], ids=["dominance stated", "dominance deleted"])
-def dominance(request, monkeypatch):
-    """With `NORM_EPS_DOMINANCE` as shipped, and gone from the norm's statements (nothing else may stand in for it)."""
-    if request.param:
-        monkeypatch.setattr(Norm, "assumes", (BOUNDED_RADIAL_SHARE,))
-        assert NORM_EPS_DOMINANCE not in Norm().stated(_norm_op(_normed(eps=1e-6)))
-    return not request.param
+def test_a_floored_norm_states_no_premise_that_could_stand_in_for_exactness():
+    assert Norm.assumes == (BOUNDED_RADIAL_SHARE,)
 
 
 def test_only_an_eps_free_divisor_is_exactly_scale_free():
@@ -64,9 +58,9 @@ def test_only_an_eps_free_divisor_is_exactly_scale_free():
 
 
 @pytest.mark.parametrize("floor", FLOORS)
-def test_no_exact_consumer_reads_a_floored_norm_as_a_symmetry(floor, dominance):
+def test_no_exact_consumer_reads_a_floored_norm_as_a_symmetry(floor):
     """The exact one-parameter gauge, the decay coherence it proves, the exchange's loss rescaling and the exact
-    kinds: all hold at eps 0 and none under a floor, with `NORM_EPS_DOMINANCE` stated or not."""
+    kinds: all hold at eps 0 and none under a floor."""
     for norm, exact in ((dict(eps=0.0), True), (FLOORS[floor], False)):
         graph = _normed(**norm)
         assert scale_invariant(graph, SGD) == ({"W_in"} if exact else set())
@@ -85,7 +79,7 @@ def test_no_exact_consumer_reads_a_floored_norm_as_a_symmetry(floor, dominance):
 
 
 @pytest.mark.parametrize("eps", [0.0, 1e-6])
-def test_the_exchange_refuses_a_rescaling_through_a_floored_norm(eps, dominance, monkeypatch):
+def test_the_exchange_refuses_a_rescaling_through_a_floored_norm(eps, monkeypatch):
     """`exchange._departure` on a move of W_in alone: refused as conditional under a floor; at eps 0 it passes that
     gate (and fails only the next: the point compared is the midpoint itself)."""
     d = derive_for(_normed(eps=eps), SGD)
@@ -97,7 +91,7 @@ def test_the_exchange_refuses_a_rescaling_through_a_floored_norm(eps, dominance,
 
 
 @pytest.mark.parametrize("floor", FLOORS)
-def test_a_gate_before_a_floored_norm_is_dead_by_a_statement_not_a_proof(floor, dominance):
+def test_a_gate_before_a_floored_norm_is_dead_by_a_statement_not_a_proof(floor):
     """The gate's gradient is the radial share of the norm input's: zero at eps 0 (proved dead), rho-sized under a
     floor: read as zero under `NORM_EPS_NEGLIGIBLE` only (unstepped stating it, never `Liveness.proved`), and
     not projected out of the gauge analysis as exactly ignored."""
@@ -146,7 +140,7 @@ def test_the_executed_radial_derivative_of_a_floored_norm_is_rho_times_its_outpu
     assert found.abs().max() <= 1e-14 * out.abs().max()
 
 
-def test_the_scale_cone_stops_only_at_an_exact_norm(dominance, monkeypatch):
+def test_the_scale_cone_stops_only_at_an_exact_norm(monkeypatch):
     """W_out's gradient reads the norm's output scale: computed from nothing before an eps-free norm, and from the
     norm's input under a floor, whose premises (a marker on W_in's op) it then rests on (`gradient_premises`' cone)."""
     marker = replace(NORM_EPS_NEGLIGIBLE, name="marker")

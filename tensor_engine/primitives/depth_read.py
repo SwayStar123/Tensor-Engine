@@ -33,19 +33,19 @@ import functools
 import math
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING,
-                           UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS,
+                           Coherence, Stated)
 from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
-                        Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
-                        Under, Var, broadcast_pick, claim, param_part, present, present_)
+                        Flag, Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term,
+                        UpdateGains, Under, Var, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
-from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, weight_gradient, same_axes)
+from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, floor_premises,
+                   gradient_formed, product_sum, weight_gradient, same_axes)
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(
@@ -79,14 +79,17 @@ RANDOM = Var("sigma")               # the query's random part (absent: zero init
 WEIGHT = claim("DEPTHMIX_UNIFORM_WEIGHTS", sources=SOURCES)    # each source's weight at a zero query
 PARTIAL = Each(Item("input"), first=1)        # the in-block partial sum, if any (the builder gives a read one or two inputs)
 CHANGED = present_(Each(Item("change")))
+# each source's key, its source RMS-normalised: unit, or the source itself on the floor-bound branch (`KEY_EPS`
+# at least its moment at the base build, `Primitive.floor_bound`, as `norm.through_floor` of a unit gain)
+KEYS = If(Flag("floor_bound"), Each(Item("input")), ONE_)
 # the stack's state over n, the partial at 1/n: exact at a zero query (claims.DEPTHMIX_UNIFORM_WEIGHTS); a random
 # query's logits sum over the features (CLT) and must be O(1), so every weight is within a constant of 1/n
 # (claims.DEPTHMIX_SPREAD_WEIGHTS (1)); over near-orthogonal entries, at most a width's worth, their spread re-weights
 # them within a constant of the state over n (`RANDOM_QUERY`)
 MEAN = Cat(Sum(X, WEIGHT), Each(Sum(Item("input"), WEIGHT), first=1))
 FORWARD = If(Absent(RANDOM), MEAN, Do(
-    Require(Sum(RANDOM, Term(claim("SUM_OF_MEAN_PLUS_NOISE", size=Var("output_size"), mean=ONE_, noise=ONE_), 1, 2)),
-            "{name}: the mixture's logits are O(1) at init"), MEAN))
+    Require(Sum(RANDOM, Term(claim("SUM_OF_MEAN_PLUS_NOISE", size=Var("output_size"), mean=ONE_, noise=ONE_), 1, 2),
+                KEYS), "{name}: the mixture's logits are O(1) at init"), MEAN))
 
 
 def logit_read(dls: Expr) -> Expr:
@@ -98,7 +101,7 @@ def logit_read(dls: Expr) -> Expr:
                                  Cat(X, DX, PARTIAL, Each(Item("change"), first=1)))))
 
 
-# The logit change of the query: its update on the unit keys as a readout's update on its input (a pseudo-query's scalar
+# The logit change of the query: its update on the keys as a readout's update on its input (a pseudo-query's scalar
 # output makes every flat update rank one regardless of its use count), its init and grown parts on a changed key. A key
 # is its source RMS-normalised, so a changed source moves it by at most the unit scale, whatever the source's own change.
 DELTA = Let(
@@ -107,7 +110,7 @@ DELTA = Let(
         # sum_s alpha_s dv_s over the entries (the state's change over n) and the partial sum, then the weights'
         # change; the query's init and grown parts act on the sources' changes
         Cat(Sum(DX, WEIGHT), Each(Sum(Item("change"), WEIGHT), first=1),
-            Acting(Cat(logit_read(Sum(UPDATE, Ref("gains"))),
+            Acting(Cat(logit_read(Sum(UPDATE, Ref("gains"), KEYS)),
                        logit_read(If(CHANGED, Sum(param_part("sigma"), Ref("key_gain")), NOTHING)),
                        logit_read(If(CHANGED, Sum(param_part("grown"), Ref("gains")), NOTHING))),
                    init=(1,), grown=(2,), decorrelates=True))))
@@ -137,7 +140,7 @@ class DepthRead(Primitive):
     first_step_excluded = (
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
-    assumes = (QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
+    assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
     def axis_links(self, op):
@@ -196,8 +199,14 @@ class DepthRead(Primitive):
         from ..solve import profiled_reads       # cycle: solve imports the primitives
         return (EARLY_READS,) if op.output.name in profiled_reads(d.graph) else ()
 
-    def eps_moment(self, op, ins):
-        return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)
+    def post_solve_premises(self, op, d, readers):
+        """The keys' attenuation, read by the query's logits (the keys' gradient path is left out)."""
+        return floor_premises(op, d, "output") if op.param.trainable or not op.param.zero_init else ()
+
+    def eps_moment(self, op, ins, bases):
+        least = None if None in bases else min(bases)       # each source's keys divide by sqrt(ms + eps)
+        eps = None if least is None else KEY_EPS / least ** 2 if least else math.inf
+        return functools.reduce(Mono.min, ins) * 2, eps, True
 
     def eps_statistic(self, op, xs, w, ctx):
         values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)

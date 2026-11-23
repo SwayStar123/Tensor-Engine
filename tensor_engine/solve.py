@@ -71,7 +71,7 @@ import numpy as np
 from . import (absorption, backward_scale, coordinates, copies, crossover, fixpoint, measurable, parts, primitives,
                rule_memo, rules)
 from .crossover import Crossover, Rise
-from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
+from .primitives.base import declared_base, loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
@@ -83,7 +83,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
-                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
+                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE,
                           PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, USE_POSITIONS,
                           USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision,
@@ -491,9 +491,9 @@ class Derivation(DesiderataReport):
         return {key: rests for key, rests in along.items() if rests}
 
     def eps_crossovers(self) -> set[tuple[str, str]]:
-        """(op, axis) of every op whose fixed eps outgrows its moment along the axis (`_eps_crossovers`)."""
+        """(op, axis) of every op whose floored divisor changes branch along the axis (`_eps_crossovers`)."""
         return {(c.tensor, c.axis) for found in self.crossovers.values() for c in found
-                if c.claim == NORM_EPS_DOMINANCE.name}
+                if c.claim == crossover.FLOORED_DIVISOR}
 
     def crossovers_along(self, axis: str, *, step: int) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """`crossovers` along ``axis`` that bound a measurement of optimizer step ``step`` (`Crossover.applies`)."""
@@ -7287,22 +7287,47 @@ def _grown_response_unchecked(updates: list[str]) -> Stated:
 
 
 def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
-    """At the forward row of each op whose fixed eps outgrows, along an axis, the init scale of the moment it is added to
-    (`Primitive.eps_moment`): the stated `norm eps dominance`, and the rules with it, hold only below the ratio where
-    the moment (its base value read at 1) falls to eps; past it eps sets the scale. Read at init, the smallest moment
-    when the input's change adds to it: for later steps the crossover is an early (conservative) one. A moment of
-    exponent 0 has none: its regime, set by base constants, holds at every width (both branches share the exponents)."""
+    """At the forward row of each op with a floored divisor (`Primitive.eps_moment`), along each axis its moment's init
+    scale moves on: the ratio where the moment, from its declared base value (`primitives.base.declared_base`), meets
+    eps and the branch the rules read (`Primitive.floor_bound`) ends. The eps-free branch (base moment above eps)
+    holds below it for a moment of negative order; the floor-bound one (at or below eps) for a positive order. Where
+    the base value is not derived the eps-free branch is read: its end is unknown for a negative order, and for a
+    positive one it holds only above an unknown onset. Read at init: an input's change adds to the moment. A moment of
+    exponent 0 has none: both branches share the exponents."""
     out = {}
     for op in graph.ops:
-        if (found := primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs])) is None:
+        primitive = primitives.of(op)
+        found = primitive.eps_moment(op, [fwd[t] for t in op.inputs], [declared_base(t) for t in op.inputs])
+        if found is None:
             continue
-        moment, eps = found
-        out["forward", op.output.name] = tuple(
-            Crossover(op.output.name, "forward", axis, NORM_EPS_DOMINANCE.name, "identity", moment.get(axis),
-                      Fraction(0), (), None if eps is None else eps ** (1 / float(moment.get(axis))), 1, None,
-                      ("the moment's base value",), False, holds="below")
-            for axis in sorted(moment.axes) if moment.get(axis) < 0)
-    return {key: found for key, found in out.items() if found}
+        moment, eps, exact = found
+        bound, known = primitive.floor_bound(op), exact and eps is not None
+
+        def record(axis, order, leading, dropped, holds):
+            kind = "identity" if holds == "below" else "alternatives"
+            return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
+                             _meets(eps, order) if known else None, 1, None, ("the moment's base constants",), False,
+                             holds=holds)
+        records = []
+        for axis in sorted(moment.axes):
+            order = moment.get(axis)
+            if bound and order > 0:
+                records.append(record(axis, order, Fraction(0), order, "below"))
+            elif not bound and order < 0:
+                records.append(record(axis, order, order, Fraction(0), "below"))
+            elif not bound and order > 0 and not known and (eps is None or eps > 1):
+                records.append(record(axis, order, order, Fraction(0), "above"))
+        if records:
+            out["forward", op.output.name] = tuple(records)
+    return out
+
+
+def _meets(eps: float, order: Fraction) -> float:
+    """The ratio r with r^order = eps (eps over the moment's base value), inf past the float range."""
+    try:
+        return eps ** (1 / float(order))
+    except (OverflowError, ZeroDivisionError):
+        return math.inf
 
 
 def _own_row_notes(graph: Graph, fractions: dict[str, OwnFraction]) -> list[str]:
@@ -7406,7 +7431,8 @@ PROBE_HOPS, MAX_PERIOD = 32, 4
 
 def _reach(d: Derivation, axis: str) -> dict:
     """By forward or change row, how each "above" crossover along ``axis`` reaches it (`crossover.reach`; a "below"
-    one, the rank reading's, is no claim reading to probe: past it the row is not derived, `Derivation.crossed_along`):
+    one, the rank reading's, and a floored divisor's branch change are no claim reading to probe: across one the row is
+    not derived, `Derivation.crossed_along`):
     the derivation's sweep re-run at its scales on the ray (`provenance.along_ray`: every scale an exponent of the
     one axis "t", so a probe leaves no two scales incomparable) with the crossover's claim readings probed (`crossover.probe`, `_PROBE`):
     lowered and raised by `crossover.PROBE` of the gap (raising catches a tie, a max of equal terms such as a stream's
@@ -7417,7 +7443,8 @@ def _reach(d: Derivation, axis: str) -> dict:
     probe's sweep fails or does not settle, the crossover reaches the rows of its `rests_on` closure, mixed; so do
     all, where the derivation or its unprobed re-run does not settle (`Reach.why` says which). The sweep re-run
     unprobed must give the derivation's rows on the ray."""
-    found = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if c.axis == axis and c.holds == "above"))
+    found = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if c.axis == axis and c.holds == "above"
+                               and c.claim != crossover.FLOORED_DIVISOR))
     if not found:
         return {}
     d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
@@ -7614,10 +7641,11 @@ def _union(*parts: tuple) -> tuple:
 
 
 def _scale_free(op: Op) -> set[int]:
-    """The inputs op's output is invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0, a norm's under
-    its stated eps dominance, which its own eps crossover covers), so its forward scale reads none of theirs."""
+    """The inputs op's output is invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0, a floored
+    norm's on its eps-free branch, `Primitive.floor_bound`), so its forward scale reads none of theirs."""
     r = primitives.of(op).rescaling(op)
-    return {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
+    free = {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
+    return {i for i in free if not r.stated.get(i)} if primitives.of(op).floor_bound(op) else free
 
 
 def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[str]:
@@ -7645,16 +7673,17 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
 
 
 def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
-    """The ops downstream of ``name`` adding a fixed eps (`Primitive.eps_moment`), whose eps crossovers read its
-    coherent scale: where the read falls below it, their eps dominance is not certified."""
+    """The ops downstream of ``name`` with a floored divisor (`Primitive.eps_moment`), whose eps crossovers read its
+    coherent scale: where the read falls below it, their eps-free branch ends earlier than recorded."""
     reached, eps = {name}, []
     for op in graph.ops:
         if any(t.name in reached for t in op.inputs):
             reached.add(op.output.name)
-            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs]) is not None:
+            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
                 eps.append(op.output.name)
-    return (f"; the eps dominance of {', '.join(eps)} downstream (`{NORM_EPS_DOMINANCE.name}`), its crossovers read "
-            "at that bound, is not certified where the read falls below it") if eps else ""
+    return (f"; the floored divisors of {', '.join(eps)} downstream read their eps crossovers "
+            f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
+            "ends earlier") if eps else ""
 
 
 def reads_own_row(op: Op, a: Assumptions) -> bool:

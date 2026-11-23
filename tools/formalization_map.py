@@ -633,8 +633,10 @@ ASSUMPTION_DISPOSITIONS = {
                                     "block is proved given the K_l Lambda_l average clause (the linked special case), "
                                     "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
                                     "depth-uniform envelopes are open"),
-    "norm eps dominance": "checked at init on the sampled rows of the base build (`validate.norm_eps_dominance`) — the input mean square need not dominate the executor epsilon",
-    "norm eps dominance beyond the sample": "conditional modelling assumption — rows the init check does not sample, and training, need not keep the input mean square above the executor epsilon (a change may cancel the init part)",
+    "floored divisor attenuation attained at init": "conditional modelling assumption — the eps-aware rule's output scale is an upper bound under every row law; attained only where a share of rows keeps its moment of its mean's order",
+    "floored divisor attenuation attained in training": "conditional modelling assumption — the same row-law premise on every training step's rows",
+    "floored divisor gradient at its mean moment at init": "conditional modelling assumption — the backward through a floored divisor is read at the mean moment; the rows' joint law of cotangent and moment is not derived",
+    "floored divisor gradient at its mean moment in training": "conditional modelling assumption — the same joint row-law premise on every training step's rows",
     "norm eps negligible": "conditional modelling assumption — a floored normaliser passes the radial share eps / (m + eps) of an input rescaling, never 0; reading it as a scale symmetry needs m far above the executor epsilon on every row",
     "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",

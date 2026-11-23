@@ -114,8 +114,10 @@ def test_a_norm_adds_eps_to_the_mean_or_the_sum_of_squares(kind, clamp, grows, m
     g = Graph()
     over = g.dim("d", width=int(grows), base_size=8)
     op = g.norm(g.input("x", over, encoding="dense"), "y", gain=False, kind=kind, eps=1e-3, clamp=clamp).producer
-    found, ratio = primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")])
-    assert str(found) == moment and ratio == pytest.approx(eps, rel=1e-12)
+    found, ratio, exact = primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [1.0])
+    assert str(found) == moment and ratio == pytest.approx(eps, rel=1e-12) and exact
+    assert primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [1e-2])[1] == pytest.approx(eps * 1e4, rel=1e-12)
+    assert primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")], [None])[1] is None
 
 
 def test_renormalising_ops_add_eps_to_their_sources_moments():
@@ -127,10 +129,10 @@ def test_renormalising_ops_add_eps_to_their_sources_moments():
     read = next(op for op in attnres_graph().ops if op.kind == "depth_read" and len(op.inputs) == 2)
     g = Graph()
     exact = g.norm(g.input("x", g.dim("d", width=1), encoding="dense"), "y", gain=False, eps=0).producer
-    assert str(primitives.of(normalized).eps_moment(normalized, [small, unit])[0]) == "n^-1"
-    assert str(primitives.of(read).eps_moment(read, [unit, small])[0]) == "n^-1"
-    assert primitives.of(plain).eps_moment(plain, [small, unit]) is None
-    assert primitives.of(exact).eps_moment(exact, [small]) is None
+    assert str(primitives.of(normalized).eps_moment(normalized, [small, unit], [1.0, 1.0])[0]) == "n^-1"
+    assert str(primitives.of(read).eps_moment(read, [unit, small], [1.0, 1.0])[0]) == "n^-1"
+    assert primitives.of(plain).eps_moment(plain, [small, unit], [1.0, 1.0]) is None
+    assert primitives.of(exact).eps_moment(exact, [small], [1.0]) is None
 
 
 def test_unknown_zero_parameter():
