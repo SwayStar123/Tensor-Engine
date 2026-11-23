@@ -77,9 +77,6 @@ def probeLayerPair (a : Fin B) (l : Fin (H+1)) (back : Bool) (g : ℝ → ℝ) (
     else fun i => (n : ℝ) ^ p.outInit * upstream E.φ E.data W (H-l.val) a i
   (∑ i, if back then D i * (y i a - x i a) else g (x i a) * y i a) / n
 
-/-- The two induction coefficients needed by the next square matrix. -/
-def ProbeOverlap (δ : ℝ) (a : Fin B) (l : Fin (H+1)) : Prop :=
-  ∀ back : Bool, ∃ c, 0 < c ∧ ProbeMoment (E.probeLayerPair p a l back id) (probePower p δ l) c
 
 /-- The incoming pair law is empirical counting measure at the input and a ket law at square layers. -/
 structure ProbeBar where
@@ -663,55 +660,6 @@ theorem probe_column_pre_readout (hi : p.InitStable) (hg : p.InitFaithful) (hb :
   intro i _
   exact (hR η n hn z i).trans rfl
 
-/-- Project the transported feature increment onto the reused matrix's reverse operand. -/
-def probeTransposeSlope (a : Fin B) (j : Fin H) (τ η : ℝ) : Observable H d := fun n z =>
-  let W := initial p z
-  let dx (b : Fin n) := E.feature true j.castSucc (E.weights p (singleProbe a η) 1 z) b a -
-    E.feature true j.castSucc W b a
-  let D (i : Fin n) := (n : ℝ)^p.outInit * sensitivity E.φ E.data W (j.val+1) a i
-  τ * ((∑ i, D i * ∑ b, W (.middle j i b) * dx b) / n) / E.frozenBackEnergy p a (j.val+1) n z
-
-/-- Matrix adjunction identifies the projected slope at finite width and in both successive limits. -/
-theorem probe_transpose_moment (hi : p.InitStable) (a : Fin B) (j : Fin H) (τ : ℝ)
-    {s c : ℝ} (hm : ProbeMoment (E.probeLayerPair p a j.castSucc true id) s c)
-    (henergy : 0 < ∏ m ∈ Finset.Icc (j.val+1) H, E.slopeEnergy a m) :
-    ProbeMoment (E.probeTransposeSlope p a j τ) s
-      (τ*c / ∏ m ∈ Finset.Icc (j.val+1) H, E.slopeEnergy a m) := by
-  let energy := ∏ m ∈ Finset.Icc (j.val+1) H, E.slopeEnergy a m
-  have he (η : ℝ) (n : ℕ) (z : Draw H d n) :
-      E.probeTransposeSlope p a j τ η n z =
-        τ * E.probeLayerPair p a j.castSucc true id η n z / E.frozenBackEnergy p a (j.val+1) n z := by
-    let W := initial p z
-    have hj := j.isLt
-    have hr : H-j.val = (H-(j.val+1))+1 := by omega
-    have hu : H-(j.val+1) < H := by omega
-    have hidx : (⟨H-1-(H-(j.val+1)), by omega⟩ : Fin H) = j := by
-      apply Fin.ext
-      change H-1-(H-(j.val+1)) = j.val
-      omega
-    have hback (b : Fin n) : upstream E.φ E.data W (H-j.val) a b =
-        ∑ i, sensitivity E.φ E.data W (j.val+1) a i * W (.middle j i b) := by
-      rw [hr, upstream, dif_pos hu, Ops.linearT_apply, mul_one]
-      simp only [hidx, show H-(H-(j.val+1)) = j.val+1 by omega, sensitivity]
-    have adj (v : Rows n) :
-        (∑ i, ((n : ℝ)^p.outInit * sensitivity E.φ E.data W (j.val+1) a i) *
-          ∑ b, W (.middle j i b) * v b) =
-        ∑ b, ((n : ℝ)^p.outInit * upstream E.φ E.data W (H-j.val) a b) * v b := by
-      simp only [hback, Finset.mul_sum, Finset.sum_mul]
-      rw [Finset.sum_comm]
-      exact Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun i _ => by ring
-    simp only [probeTransposeSlope, probeLayerPair, Fin.castSucc_ne_last, if_false, if_true,
-      Fin.val_castSucc]
-    rw [adj]
-  obtain ⟨m, hw, hc⟩ := hm
-  refine ⟨fun η => τ*m η / energy, fun η hη => ?_, ?_⟩
-  · filter_upwards [tends_of_vanishes_sub (hw η hη),
-      E.initial_sensitivity_moment p hi a (j.val+1) j.isLt] with z hz hD
-    change Tendsto (fun n => E.frozenBackEnergy p a (j.val+1) n (z n)) atTop (𝓝 energy) at hD
-    have ht := ((hz.const_mul τ).div hD henergy.ne').sub_const (τ*m η / energy)
-    simpa only [he, sub_self, Pi.div_apply] using ht
-  · apply ((hc.const_mul τ).div_const energy).congr'
-    exact Eventually.of_forall fun η => by ring
 
 /-- Choose a sign for the upstream coordinate while holding the forward coordinates fixed. -/
 def probeFold (v : Bool) (w : Rows 3) : Rows 3 :=

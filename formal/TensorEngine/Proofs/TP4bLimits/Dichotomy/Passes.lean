@@ -1234,7 +1234,7 @@ private theorem prescribed_pass_program (hi : p.InitStable) (hg : p.InitFaithful
 
 /-- The remaining Gaussian estimate concerns single-neuron forward and reverse factors. -/
 private theorem prescribed_pass_row_moment (hi : p.InitStable) (hg : p.InitFaithful)
-    (hb : p.TrainBounds) (hr : 0 < p.r) (η : ℝ) (s : ℕ) (l : Layer H) (k : ℕ) :
+    (hb : p.TrainBounds) (η : ℝ) (s : ℕ) (l : Layer H) (k : ℕ) :
     ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ n : ℕ, 0 < n → ∀ R : ℝ, 1 ≤ R →
       ∃ V : Draw H d n → ℝ, Integrable (fun z => V z ^ k) (primitiveLaw H (d+1) n) ∧
         (∫ z, V z ^ k ∂primitiveLaw H (d+1) n) ≤ (n : ℝ) * (C * (1+2*R)^q) ∧
@@ -1336,7 +1336,7 @@ private theorem prescribed_jacobian_box_energy (hi : p.InitStable) (hg : p.InitF
   have hc : 0 ≤ c := by
     dsimp [c]
     positivity
-  obtain ⟨C,q,hC,hbox⟩ := E.prescribed_pass_row_moment p hi hg hb hr S.η s l ((K+2)*r)
+  obtain ⟨C,q,hC,hbox⟩ := E.prescribed_pass_row_moment p hi hg hb S.η s l ((K+2)*r)
   refine ⟨c^r*C, q, mul_nonneg (pow_nonneg hc _) hC, ?_⟩
   intro n hn R hR
   obtain ⟨V,hint,hI,hV⟩ := hbox n hn R hR

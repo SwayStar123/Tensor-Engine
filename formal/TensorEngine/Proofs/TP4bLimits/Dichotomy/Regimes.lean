@@ -891,7 +891,7 @@ def TrainingScalar.value (η : ℝ) (n : ℕ) (b : Rows B) : TrainingScalar B �
   | .rate => η
   | .power e _ => (n : ℝ) ^ (-e)
 
-def TrainingScalar.limit (η : ℝ) : TrainingScalar B → ℝ
+private def TrainingScalar.limit (η : ℝ) : TrainingScalar B → ℝ
   | .baseline _ => 0
   | .rate => η
   | .power e _ => if e = 0 then 1 else 0
@@ -1086,7 +1086,7 @@ theorem scalar (c : TrainingScalar B) :
 theorem const (c : ℝ) : Register ok (fun _ _ _ => c) :=
   ⟨∅, fun _ _ => ⟨_, RowExpr.scalar (Blocks.PLx.const c), fun _ _ _ _ => rfl⟩⟩
 
-theorem input (j : Fin (d+1)) : Register ok (fun w i _ => w.z.1 i j) :=
+private theorem input (j : Fin (d+1)) : Register ok (fun w i _ => w.z.1 i j) :=
   ⟨∅, fun _ _ => ⟨_, RowExpr.input j, fun _ _ _ _ => rfl⟩⟩
 
 theorem congr {f g : TrainingField H d B} (hf : Register ok f)
@@ -1149,7 +1149,7 @@ theorem column {x : TrainingField H d B} (hx : Register ok x) :
   obtain ⟨f, hf, he⟩ := hs u hu
   exact ⟨_, RowExpr.column hf, fun w hw _ j => he w hw j j⟩
 
-theorem mean {x : TrainingField H d B} (hx : Register ok x) :
+private theorem mean {x : TrainingField H d B} (hx : Register ok x) :
     Register ok (fun w i _ => (∑ j, x w i j) / w.n) := by
   obtain ⟨s, hs⟩ := hx
   refine ⟨s, fun u hu => ?_⟩
@@ -2800,7 +2800,7 @@ theorem init_column_ae (hi : p.InitStable) (a : Fin B) (k : ℕ) (hk : k ≤ H)
     (fun n => (measurePreserving_eval_infinitePi (primitiveLaw H (d+1)) n).map_eq)
 
 /-- Empirical squared sensitivity in the units of the initialization readout. -/
-def frozenBackEnergy (a : Fin B) (k : ℕ) : Observable H d := fun n z =>
+private def frozenBackEnergy (a : Fin B) (k : ℕ) : Observable H d := fun n z =>
   (∑ i, ((n : ℝ) ^ p.outInit * sensitivity E.φ E.data (initial p z) k a i) ^ 2) / n
 
 /-- The terminal gate multiplies its slope by the original standard Gaussian coordinate. -/

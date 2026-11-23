@@ -6,6 +6,7 @@ AREA = "TP4bDich"
 LEAN_MODULES = (
     "TensorEngine.Proofs.TP4bLimits.Clip.BarEnergy",
     "TensorEngine.Proofs.TP4bLimits.Clip.DecayWitness",
+    "TensorEngine.Proofs.TP4bLimits.Dichotomy.Classification",
     "TensorEngine.Proofs.TP4bLimits.Dichotomy.Initialization",
     "TensorEngine.Proofs.TP4bLimits.Dichotomy.Resonance",
 )
@@ -142,6 +143,131 @@ TP4B_FIXES_BEFORE_ACTIVE = Claim(
     (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
     (l : Fin (H+1)) (hr : ∀ j : Fin (H+1), j ≤ l → 0 < p.radius j.castSucc),
   ∀ post kernel, E.Fixes p post kernel l
+""",
+)
+
+TP4B_LEARNS_AFTER_ACTIVE = Claim(
+    name="tp4b_learns_after_active",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests, a zero radius at or before a hidden layer gives, for each "
+               "of its preactivation, activation and Gram observables, a schedule and time with an a.s. "
+               "eventual positive lower bound on the displacement from initialization "
+               "[TP4b:1675–1705, 3141–3231]. The witness is a one-example first step at a large rate, "
+               "with the width limit taken first. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (l j : Fin (H+1)) (hj : j ≤ l) (hr : p.radius j.castSucc = 0),
+  ∀ post kernel, E.Learns p post kernel l
+""",
+)
+
+TP4B_POSITIVE_OPERATOR = Claim(
+    name="tp4b_positive_operator",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests and r > 0, one operator of the error history gives every "
+               "logit increment up to an a.s. vanishing error, for each schedule and time. It reads only "
+               "the current error for memoryless Q and is time independent for layer-independent "
+               "stationary Q [TP4b:1589–1605, 1675–1705]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) (hr : 0 < p.r),
+  E.OperatorRegime p
+""",
+)
+
+TP4B_NONTRIVIAL_IFF = Claim(
+    name="tp4b_nontrivial_iff",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests, some schedule and time have a logit displacement that "
+               "does not vanish a.s. iff the readout radius is zero or a_out+b_out+r = 1 "
+               "[TP4b:1572–1580, Thm 2.8.15]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds),
+  E.Nontrivial p ↔ p.ActiveOutput
+""",
+)
+
+TP4B_FEATURE_OUTPUT_LIMIT = Claim(
+    name="tp4b_feature_output_limit",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests and r = 0, every schedule has a deterministic logit "
+               "trajectory starting at zero to which the executed logits converge a.s. at all finite "
+               "times [TP4b:1675–1706, Thm 2.8.19(4)]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (hr : p.r = 0) (S : Schedule B), ∃ y : ℕ → Rows B, y 0 = 0 ∧
+      ∀ᵐ z ∂widthLaw H d, ∀ t, Tendsto (fun n => E.f p S t (z n)) atTop (𝓝 (y t))
+""",
+)
+
+TP4B_FEATURE_IFF_ZERO = Claim(
+    name="tp4b_feature_iff_zero",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests, learning at some hidden layer and learning at the last "
+               "are each equivalent to r = 0, and fixing all hidden layers and fixing the last are each "
+               "equivalent to r > 0, for preactivations, activations and both data-by-data Grams "
+               "[TP4b:1628–1645, 1675–1705, Thm 2.8.19]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds) (post kernel : Bool),
+  ((∃ l, E.Learns p post kernel l) ↔ p.r = 0) ∧
+  (E.Learns p post kernel (Fin.last H) ↔ p.r = 0) ∧
+  ((∀ l, E.Fixes p post kernel l) ↔ 0 < p.r) ∧
+  (E.Fixes p post kernel (Fin.last H) ↔ 0 < p.r)
+""",
+)
+
+TP4B_REGIME_ALTERNATIVES = Claim(
+    name="tp4b_regime_alternatives",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests, some hidden activation moves or the logit increments "
+               "admit an operator of the error history [TP4b:1675–1705]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds),
+  (∃ l, E.Learns p true false l) ∨ E.OperatorRegime p
+""",
+)
+
+TP4B_NONRESONANT_DICHOTOMY = Claim(
+    name="tp4b_nonresonant_dichotomy",
+    used_by=_NO_RULE,
+    statement=("Under the three exponent tests and active output, if the readout radius is zero or no "
+               "ReLU-asymptote power δ of the activation makes the feature power Σ δ^(H+1−l) over active hidden layers l "
+               "equal 1, exactly one of feature learning and the error-history operator regime holds. "
+               "This is Corollary 2.8.20 off resonance; the printed proof's exclusion step counts active "
+               "layers instead of this power and compares two slopes that can agree "
+               "[TP4b:1709–1711, 3195–3218, 3236–3264]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (hi : p.InitStable) (hg : p.InitFaithful) (hb : p.TrainBounds)
+    (hn : p.ActiveOutput) (h : ¬ E.Resonant p), E.ExclusiveRegimes p
+""",
+)
+
+TP4B_DYNAMICAL_DICHOTOMY_IFF = Claim(
+    name="tp4b_dynamical_dichotomy_iff",
+    used_by=_NO_RULE,
+    statement=("Under executed initialization and training stability, faithfulness at all times and "
+               "nontriviality, exclusivity of feature learning and the error-history operator regime "
+               "is equivalent to excluding the operator at r = 0 in the resonant case. That exclusion is "
+               "not proved here [TP4b:1709–1711, 3259–3264, cor:dichotomyMain]. " + _EXPERIMENT),
+    terms=(),
+    lean_identity="""
+∀ {H d B : ℕ} (E : Experiment H d B) (p : AbcdParam (H+1))
+    (h₀ : E.StableInit p) (ht : E.StableTraining p) (hQ : ∀ t, E.FaithfulAt p t)
+    (hnon : E.Nontrivial p),
+  E.ExclusiveRegimes p ↔ (p.r = 0 → E.Resonant p → ¬ E.OperatorRegime p)
 """,
 )
 
@@ -457,6 +583,14 @@ CLAIMS = (
     TP4B_INIT_GRADIENT_SCALES,
     TP4B_STABLE_FAITHFUL,
     TP4B_FIXES_BEFORE_ACTIVE,
+    TP4B_LEARNS_AFTER_ACTIVE,
+    TP4B_POSITIVE_OPERATOR,
+    TP4B_NONTRIVIAL_IFF,
+    TP4B_FEATURE_OUTPUT_LIMIT,
+    TP4B_FEATURE_IFF_ZERO,
+    TP4B_REGIME_ALTERNATIVES,
+    TP4B_NONRESONANT_DICHOTOMY,
+    TP4B_DYNAMICAL_DICHOTOMY_IFF,
     TP4B_ENDPOINT_READOUT_RADIUS,
     TP4B_UNIFORM_UNIQUE,
     TP4B_ZERO_SIGNAL_GRADIENT,

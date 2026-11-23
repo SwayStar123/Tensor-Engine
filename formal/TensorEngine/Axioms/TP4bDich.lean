@@ -13,6 +13,14 @@ namespace TensorEngine
 #print axioms tp4b_init_gradient_scales_identity_holds
 #print axioms tp4b_stable_faithful_identity_holds
 #print axioms tp4b_fixes_before_active_identity_holds
+#print axioms tp4b_learns_after_active_identity_holds
+#print axioms tp4b_positive_operator_identity_holds
+#print axioms tp4b_nontrivial_iff_identity_holds
+#print axioms tp4b_feature_output_limit_identity_holds
+#print axioms tp4b_feature_iff_zero_identity_holds
+#print axioms tp4b_regime_alternatives_identity_holds
+#print axioms tp4b_nonresonant_dichotomy_identity_holds
+#print axioms tp4b_dynamical_dichotomy_iff_identity_holds
 #print axioms tp4b_endpoint_readout_radius_identity_holds
 #print axioms tp4b_uniform_unique_identity_holds
 #print axioms tp4b_zero_signal_gradient_identity_holds
