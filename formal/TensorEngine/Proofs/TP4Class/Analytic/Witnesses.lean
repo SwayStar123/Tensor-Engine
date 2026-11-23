@@ -30,7 +30,7 @@ private theorem exists_pos_of_curvature {F : ℝ → ℝ} (hF : ContDiffAt ℝ 2
     · apply sub_eq_zero.mp
       by_contra hne
       exact h ⟨a, hpos, hne⟩
-  have hzero : (0 : ℝ) ∈ Set.Ici 0 := le_rfl
+  have hzero : (0 : ℝ) ∈ Set.Ici 0 := Set.mem_Ici.mpr le_rfl
   apply h₂
   calc
     iteratedDeriv 2 F 0 = iteratedDerivWithin 2 F (Set.Ici 0) 0 :=
@@ -95,7 +95,9 @@ private theorem abs_gram_self_sub_le {n : ℕ} (x y : Fin n → ℝ) :
     |Programs.Training.gram x x - Programs.Training.gram y y| ≤
       Soundness.rms (x - y) * (2 * Soundness.rms y + Soundness.rms (x - y)) := by
   have hgram (v : Fin n → ℝ) : Programs.Training.gram v v = Soundness.rms v ^ 2 := by
-    simp only [Programs.Training.gram, Soundness.rms_sq, pow_two]
+    simp only [Programs.Training.gram]
+    rw [Soundness.rms_sq]
+    simp only [pow_two]
   have hx : (fun i => y i + (x - y) i) = x := by
     funext i
     change y i + (x i - y i) = x i
@@ -130,8 +132,9 @@ theorem moves_of_diagonal (N : Network k d) (hs : Stable N) {l kind t} (ht : 0 <
   let s := gramChange N kind u t l ξ ξ
   have hcpos : 0 < |c| := abs_pos.mpr hc
   have hlow : ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop, |c| / 2 ≤ |s n (z n)| := by
-    change ∀ᵐ z ∂widthLaw k d, Tendsto (fun n => s n (z n)) atTop (𝓝 c) at hlim
+    unfold AtLimit at hlim
     filter_upwards [hlim] with z hz
+    have hz : Tendsto (fun n => s n (z n)) atTop (𝓝 c) := hz
     have hcont : Continuous (fun r : ℝ => |r|) := continuous_abs
     have habs : Tendsto (fun n => |s n (z n)|) atTop (𝓝 |c|) := (hcont.tendsto c).comp hz
     exact (habs.eventually (eventually_gt_nhds (half_lt_self_iff.mpr hcpos))).mono fun _ hn => hn.le
@@ -166,6 +169,9 @@ theorem moves_of_diagonal (N : Network k d) (hs : Stable N) {l kind t} (ht : 0 <
         mul_le_mul_of_nonneg_left (by
           dsimp only [bound]
           linarith only [hy, hxy, le_abs_self (C (initialHistory N z))]) (Soundness.rms_nonneg _)
+      _ ≤ |Soundness.rms (change N kind u t l ξ (z n))| * bound (initialHistory N z) :=
+        le_of_eq (congrArg (· * bound (initialHistory N z))
+          (abs_of_nonneg (Soundness.rms_nonneg (change N kind u t l ξ (z n)))).symm)
 
 def CubicResponse (N : Network k d) : Prop :=
   ∃ (ξ : Input d) (F : ℝ → ℝ), ξ ≠ 0 ∧ ContDiffAt ℝ 3 F 0 ∧ iteratedDeriv 3 F 0 ≠ 0 ∧
@@ -229,7 +235,7 @@ private theorem probe_displacement_limit {N : Network k d} {K : Kernel d}
   have hf : TendstoInDistribution D atTop (fun _ : Samples k d => c) (drawLaw k d) (widthLaw k d) := by
     refine ⟨hk.forall_aemeasurable, measurable_const.aemeasurable, hg.tendsto.congr' ?_⟩
     exact Eventually.of_forall fun n => Subtype.ext (hmap n)
-  simpa [Measure.map_const, Measure.dirac_eq_dirac_iff] using tendstoInDistribution_unique D hf hk
+  simpa [Measure.map_const, dirac_eq_dirac_iff] using tendstoInDistribution_unique D hf hk
 
 /-- Products of width scales add their exponents at positive widths. -/
 private theorem lag_widthScale_add {n : ℕ} (hn : 0 < n) (s t : ℝ) :
@@ -283,7 +289,8 @@ private theorem lag_first_features (p q : AbcParam (k + 1)) (φ : ℝ → ℝ) (
       lag_widthScale_add hn, Weights.x, hh]
     ring
   change w.x φ ξ l = v.x φ ξ l ∧ w₁.x φ ξ l = v₁.x φ ξ l
-  exact ⟨by simp only [Weights.x, hh], by simp only [Weights.x, Weights.h, hi₁, hh₁]⟩
+  have hh' : w₁.h φ ξ l = v₁.h φ ξ l := by simp only [Weights.h, hi₁, hh₁]
+  exact ⟨funext fun i => by simp only [Weights.x, hh], funext fun i => by simp only [Weights.x, hh']⟩
 
 /-- The old readout's contraction vanishes on the strict initialization facet. -/
 private theorem lag_old_readout_zero (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
@@ -332,11 +339,13 @@ private theorem lag_gram_zero (v w : Rows k d) {c : ℝ}
   have hv' : Tendsto (fun n => Soundness.rms (v n (z n))) atTop (𝓝 0) := by
     have hroot (n : ℕ) : Real.sqrt (Soundness.rms (v n (z n)) ^ 2) = Soundness.rms (v n (z n)) :=
       Real.sqrt_sq (Soundness.rms_nonneg _)
-    simpa only [Function.comp_apply, hroot, Real.sqrt_zero] using
-      (Real.continuous_sqrt.tendsto 0).comp hvz
+    have h := (Real.continuous_sqrt.tendsto 0).comp hvz
+    rw [Real.sqrt_zero] at h
+    exact h.congr hroot
   have hw' : Tendsto (fun n => Soundness.rms (w n (z n))) atTop (𝓝 (Real.sqrt c)) := by
-    simpa only [Function.comp_apply, Training.gram, Soundness.rms, pow_two] using
-      (Real.continuous_sqrt.tendsto c).comp hwz
+    have h := (Real.continuous_sqrt.tendsto c).comp hwz
+    refine h.congr fun n => ?_
+    simp only [Function.comp_apply, Training.gram, Soundness.rms, pow_two]
   have hprod := hw'.mul hv'
   rw [mul_zero] at hprod
   rw [Metric.tendsto_nhds] at hprod ⊢
@@ -362,19 +371,24 @@ private theorem probe_readout_updates (N : Network k d) (hq : N.param.ReadoutMax
   change readoutUpdate _ (v 1) N.act ξ = -a * Training.gram (x 1) (x 0) ∧
     readoutUpdate _ (v 2) N.act ξ = -a * (Training.gram (x 2) (x 0) + Training.gram (x 2) (x 1))
   constructor
-  · simp only [readoutUpdate, Training.gram, div_eq_mul_inv, ← mul_assoc, Finset.mul_sum, ← Finset.sum_mul]
-    apply Finset.sum_congr rfl
-    intro i _
-    change ((v (0 + 1)).readout i - (v 0).readout i) * x 1 i = _
-    rw [ht 0 i]
-    ring
-  · simp only [readoutUpdate, Training.gram, div_eq_mul_inv, mul_add, ← mul_assoc, Finset.mul_sum,
-      ← Finset.sum_mul, ← Finset.sum_add_distrib]
-    apply Finset.sum_congr rfl
-    intro i _
-    change ((v (1 + 1)).readout i - (v 0).readout i) * x 2 i = _
-    rw [ht 1 i, ht 0 i]
-    ring
+  · simp only [readoutUpdate, Training.gram]
+    calc _ = ∑ i, (-a * (x 1 i * x 0 i) / n) := Finset.sum_congr rfl fun i _ => by
+          change ((v (0 + 1)).readout i - (v 0).readout i) * x 1 i = _
+          rw [ht 0 i]
+          ring
+      _ = _ := by
+          simp only [← Finset.sum_div, ← Finset.mul_sum]
+          ring
+  · simp only [readoutUpdate, Training.gram]
+    calc _ = ∑ i, (-a * (x 2 i * x 0 i) / n + -a * (x 2 i * x 1 i) / n) :=
+          Finset.sum_congr rfl fun i _ => by
+            change ((v (1 + 1)).readout i - (v 0).readout i) * x 2 i = _
+            rw [ht 1 i, ht 0 i]
+            ring
+      _ = _ := by
+          rw [Finset.sum_add_distrib]
+          simp only [← Finset.sum_div, ← Finset.mul_sum]
+          ring
 
 /-- On the lag update facet the second logit reads the frozen-feature overlap, twice [MP:498–509]. -/
 theorem lag_readout_limits (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
@@ -481,7 +495,10 @@ theorem lag_readout_limits (N : Network k d) (hφ : Smooth N.act) (hp : N.param.
     refine h.congr' ?_
     filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
     have he := logit_change (initWeights p (z n)) (state M (probe ξ 1) 1 (z n)) M.act ξ
-    rw [(probe_readout_updates M hpQ ξ 1 (z n)).1] at he
+    have hru := probe_readout_updates M hpQ ξ 1 (z n)
+    dsimp only at hru
+    have hu : readoutUpdate (initWeights p (z n)) (state M (probe ξ 1) 1 (z n)) M.act ξ = _ := hru.1
+    rw [hu] at he
     change logits M (probe ξ 1) 1 ξ n (z n) - initialLogit M ξ n (z n) =
       -1 * Training.gram (Y 1 1 n (z n)) (Y 1 0 n (z n)) + _ at he
     change _ - (logits M (probe ξ 1) 1 ξ n (z n) - initialLogit M ξ n (z n)) = G 1 0 1 n (z n)
@@ -490,6 +507,7 @@ theorem lag_readout_limits (N : Network k d) (hφ : Smooth N.act) (hp : N.param.
     have hsym : Training.gram (X 1 1 n (z n)) (X 1 0 n (z n)) = G 1 0 1 n (z n) := by
       simp only [G, Training.gram, mul_comm]
     rw [hsym]
+    show _ - (_ + readoutOnFeatureChange (initWeights M.param (z n)) (state M (probe ξ 1) 1 (z n)) M.act ξ) = _
     ring
   have hQ (b : ℝ) : AtLimit (G b 0 0) Q := by
     filter_upwards [hG₁, hclose 1 0] with z h₁ hΔ
@@ -518,13 +536,17 @@ theorem lag_readout_limits (N : Network k d) (hφ : Smooth N.act) (hp : N.param.
     have h := (h₀.add (hG.const_mul (-a))).add hOld
     simp only [zero_add, add_zero] at h
     refine h.congr' (Eventually.of_forall fun n => ?_)
-    rw [hlog, (probe_readout_updates N hq ξ a (z n)).1]
+    beta_reduce
+    have hru := probe_readout_updates N hq ξ a (z n)
+    dsimp only at hru
+    rw [hlog, hru.1]
     rw [hsym a 0 1 n (z n)]
   · intro c hov
     filter_upwards [hQ a, hov, hclose a 2, initial_zero N hφ hp.1 hs ξ,
       lag_old_readout_zero N hφ hp hs hstrict (probe ξ a) 2 ξ] with z hz hovz hΔ h₀ hOld
     have hov' : Tendsto (fun n => G a 2 0 n (z n) - G a 0 0 n (z n)) atTop (𝓝 c) := by
       refine hovz.congr' (Eventually.of_forall fun n => ?_)
+      beta_reduce
       rw [hsym a 2 0 n (z n)]
       simp only [lagChange, change, vector, G, X, state, trajectory, Training.gram,
         Pi.sub_apply, mul_sub, Finset.sum_sub_distrib, sub_div]
@@ -540,7 +562,10 @@ theorem lag_readout_limits (N : Network k d) (hφ : Smooth N.act) (hp : N.param.
     have he : 0 + -a * ((Q + c) + (Q + c)) + 0 = -2 * a * (Q + c) := by ring
     rw [he] at h
     refine h.congr' (Eventually.of_forall fun n => ?_)
-    rw [hlog, (probe_readout_updates N hq ξ a (z n)).2]
+    beta_reduce
+    have hru := probe_readout_updates N hq ξ a (z n)
+    dsimp only at hru
+    rw [hlog, hru.2]
 
 /-- Constant slopes force equal increments for a fixed kernel [MP:139]. -/
 theorem delayed_response (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
@@ -642,8 +667,8 @@ private theorem gaussianPair_diag_pos {g : ℝ → ℝ} {C : ℝ} {m : ℕ} {K :
         rw [← hm₂.map_eq]
         exact (integral_map hm₂.measurable.aemeasurable hmeas).symm
       _ = Limits.gaussAvg (fun x => g x ^ 2) v := by
-        rw [Limits.gaussAvg_eq_std _ (hc.pow 2).measurable v, Real.coe_sqrt]
-        simp only [v, Real.toNNReal_of_nonneg hq.le]
+        rw [Limits.gaussAvg_eq_std (fun x => g x ^ 2) (hc.pow 2).measurable v, Real.coe_sqrt]
+        simp only [v, Real.coe_toNNReal q hq.le]
   rw [heq]
   exact hpos
 
