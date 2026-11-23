@@ -578,7 +578,7 @@ def sinkSoftmaxWeight : Expr :=
   forward := depthReadForward
   delta := depthReadDelta
   backward := .each (.sum (.var .grad) depthReadWeight)
-  paramActivation := some (.ite (.flag .initCoherent) (.term depthReadGradient 0 none) (.ite (.absent (.var .broadcastMean)) (.term depthReadGradient 1 none) (.maxOf (.cat (.sum (.term depthReadGradient 0 none) (.var .broadcastMean)) (.term depthReadGradient 1 none)))))
+  paramActivation := some (.ite (.or (.flag .initCoherent) (.strIn (.var .gradientScale) ["training"])) (.term depthReadGradient 0 none) (.term depthReadGradient 1 none))
 
 /-- `depth_stack` -/
 @[simp] def depth_stack : RuleSet where

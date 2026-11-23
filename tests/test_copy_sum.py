@@ -25,6 +25,7 @@ from experiments.copy_gradient import CASES, fraction_trajectories
 from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance
 from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_COPIES, UNCORRELATED_COPY_GRADIENTS
 from tensor_engine.errors import DerivationError
+from tensor_engine.primitives.depth_push import UNCORRELATED
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.bounds import bounds
@@ -422,10 +423,12 @@ def test_a_parameter_shared_by_identical_copies_sums_them_coherently(shared):
 @pytest.mark.parametrize("features, depth", [(True, True), (True, False), (False, True)])
 def test_a_depth_reads_query_gradient_states_each_growing_sum(features, depth):
     """sum_s alpha_s (g . (v_s - h)) u_s: alpha_s's gradient over the features (`coefficient-gradient independence`),
-    then over the sources, the query's copies (`uncorrelated copy gradients`), each stated where its count grows."""
+    the sources summed as the stack's state over uncorrelated entries (`depth_push.UNCORRELATED`), not as copies, each
+    stated where its count grows."""
     stated = derive_for(_depth_read(features, depth), SGD, Assumptions(gradient_scale="init")).param_stated["w"]
     assert (COEFFICIENT_GRADIENT_INDEPENDENCE in stated) is features
-    assert (UNCORRELATED_COPY_GRADIENTS in stated) is depth
+    assert (UNCORRELATED in stated) is depth
+    assert UNCORRELATED_COPY_GRADIENTS not in stated
 
 
 # a coherent sum over the copies against a CLT one, read from the engine's sum rule (`rules.sum_gains`)

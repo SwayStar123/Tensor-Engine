@@ -10,19 +10,23 @@
 * `roles.blocks`: per-layer ops inside a block that do not read the stream are repeated with the block.
 """
 import re
+from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules
+from tensor_engine import (ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules,
+                           rulelang)
+from tensor_engine.exponents import mono_max
 from tensor_engine.validate import off
 from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, ATTNRES_SIZES, attnres_graph, depth_read
-from tensor_engine.primitives.depth_stack import EARLY_READS, DepthStack, depth_stack
+from tensor_engine.primitives.depth_stack import EARLY_READS, DepthStack, depth_stack, stack_depth
 
 from .cached import copied
 from .patching import patch_depth_coherence
@@ -56,13 +60,13 @@ class _Ctx:
         pass
 
 
-def _small_stack(partial: bool = True):
+def _small_stack(partial: bool = True, zero_init: bool = True, depth: Mono = L(1)):
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
-    s = g.depth_stack(x, "stack", depth=L(1))
+    s = g.depth_stack(x, "stack", depth=depth)
     b = g.linear(x, d, "W")
-    h = g.depth_read(s, "read", partial=b if partial else None)
+    h = g.depth_read(s, "read", partial=b if partial else None, zero_init=zero_init)
     return g, s, b, h
 
 
@@ -244,6 +248,72 @@ def test_query_update_moves_the_weights_like_a_readout():
     assert any("logits change by O(1)" in why for _, why in ctx.required)
     ctx.assumptions = Assumptions(update_alignment="sign", activation_alignment="independent")
     assert rules.delta(op, [Mono()], [None], rules.ParamScales(None, mu, mu), ctx) == terms
+
+
+def _unit_logit_read(op, xs) -> Mono:
+    """The op's own change rule at a unit logit change (`depth_read.logit_read`): a sign update of the query, whose
+    gain over the features cancels its mu."""
+    ctx = _Ctx()
+    ctx.assumptions = Assumptions(update_alignment="sign")
+    mu = Mono() - op.output.size
+    return mono_max(rules.delta(op, xs, [None] * len(xs), rules.ParamScales(None, mu, mu), ctx))
+
+
+def _query_reads() -> list:
+    """Reads with and without a partial sum, at a zero and a random query, after which a norm follows (AttnRes) or
+    none (`_plain_stack`'s first read)."""
+    graphs = [_small_stack(partial, zero_init)[0] for partial in (False, True) for zero_init in (True, False)]
+    graphs += [attnres_graph(), _plain_stack(norm=False)]
+    return [op for g in graphs for op in g.ops if op.kind == "depth_read"]
+
+
+HOW = {"init": rules.Coherence.INDEPENDENT, "training": rules.Coherence.ALIGNED}       # the features' sum, per scale
+
+
+def _adjoint_gaps() -> list:
+    """Per read, input scales and gradient scale, the query's gradient (`rules.param_activation`) over the adjoint of
+    the op's own logit read: that read's gain at a unit logit change (the weight times the sources summed as the state)
+    times the features' gain on g . v_s (`HOW`)."""
+    gaps = []
+    for op in _query_reads():
+        for xs in ([n(Fraction(-1, 3)) + L(Fraction(1, 5)), L(Fraction(-1, 2))], [L(-1), n(Fraction(1, 4))]):
+            xs = xs[:len(op.inputs)]
+            for scale, how in HOW.items():
+                gradient = rules.param_activation(op, xs, Assumptions(gradient_scale=scale))
+                gaps.append((op, scale, gradient - _unit_logit_read(op, xs) - rules.aligned_gain(op.output.size, how)))
+    return gaps
+
+
+def test_the_query_gradient_is_the_adjoint_of_its_logit_read():
+    """sum_s alpha_s (g . (v_s - h)) u_s is J^T g for the J of the weights' change, sum_s dalpha_s v_s
+    (`depth_read.QUERY_UPDATE`): the same weight and the sources summed as the state, no count over them."""
+    assert [(op.output.name, scale, gap) for op, scale, gap in _adjoint_gaps() if gap != Mono()] == []
+
+
+@pytest.mark.parametrize("scale", ["init", "training"])
+@pytest.mark.parametrize("partial", [False, True])
+def test_the_query_gradient_moves_with_the_stack_depth_only_through_its_weight(scale, partial):
+    """At a fixed read gradient and fixed sources' scales, a stack of more entries moves the query's gradient by its
+    weight 1/n alone: the sum over the sources is the state's own depth sum, whose scale the inputs carry."""
+    xs = [n(Fraction(-1, 3)), L(Fraction(-1, 2))][:1 + partial]
+    a = Assumptions(gradient_scale=scale)
+    shifted = set()
+    for depth in (Mono(), L(1), L(2), L(1) + n(Fraction(1, 2))):
+        _, s, _, h = _small_stack(partial, depth=depth)
+        shifted.add(rules.param_activation(h.producer, xs, a) - _weight(s))
+    assert len(shifted) == 1, shifted
+
+
+def test_a_count_over_the_sources_in_the_query_gradient_is_caught(monkeypatch):
+    """The mutation the derivation corrected, the query's gradient summing the sources again as copies, moves every
+    read's gradient off its adjoint by exactly that count's gain."""
+    from tensor_engine.primitives import depth_read as module
+    counted = rulelang.Cat(*(rulelang.Sum(part, rulelang.aligned_gain(module.SOURCES, how))
+                             for part, how in zip(module.GRADIENT.parts, ("aligned", "independent"))))
+    monkeypatch.setattr(module.DepthRead, "rule_set",
+                        replace(module.DepthRead.rule_set, param_activation=rulelang.pick(counted)))
+    for op, scale, gap in _adjoint_gaps():
+        assert gap == rules.aligned_gain(stack_depth(op.inputs[0]), HOW[scale]) != Mono(), (op.output.name, scale)
 
 
 def test_sign_query_reports_tested_use_noncancellation():

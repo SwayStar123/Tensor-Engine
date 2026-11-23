@@ -24,8 +24,10 @@ large source cannot dominate the weights), values the raw sources. With n = the 
   through the logits carries the logits' scale (O(1) or smaller: w and its updates act on the unit keys with the
   logit-change bound), times alpha_s (g . (v_s - h)) of the value path's size, so it never exceeds the value path and
   is left out.
-* the query's gradient: sum_s alpha_s (g . (v_s - h)) u_s, the softmax mixture's derivative: a sum over the features
-  (g . v_s) and over the n sources of terms of weight 1/n (coherent in training, independent at init).
+* the query's gradient: sum_s alpha_s (g . (v_s - h)) u_s, the adjoint of the weights' change (`logit_read`) with its
+  gains: weight 1/n times g times the sources summed as the state (no count over the sources: it is the state's own
+  depth sum) times the features' gain on g . v_s (coherent in training, independent at init: there a bound where a
+  norm follows the read, `QUERY_UPDATE`).
 """
 from __future__ import annotations
 
@@ -33,19 +35,20 @@ import functools
 import math
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING,
-                           UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING, Coherence,
+                           Stated)
 from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
                         Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
-                        Under, Var, broadcast_pick, claim, param_part, present, present_)
+                        Under, Var, claim, param_part, pick, present, present_)
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
                    product_sum, weight_gradient, same_axes)
+from .depth_push import UNCORRELATED
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
 RANDOM_QUERY = Stated(
@@ -65,10 +68,12 @@ QUERY_UPDATE = Stated(
     "sum is read at the stack's state's trained scale: the softmax ignores the keys' common mode (a logit shift equal "
     "at every source moves no weight), so over their incoherent parts and at most a width's worth of sources the "
     "logit changes have O(1) l2 norm, and by Cauchy-Schwarz the init entries' re-weighting is within their "
-    "CLT sum (bounded within the start by `depth_push`), its changes summed by channel (`rules.depth_coherence`). A "
-    "read at block l is the state over l, read at the representative block's l = L: the earlier reads are up to L "
-    "larger and, under a norm after them, their own gradients and their queries' up to L smaller, so the early "
-    "queries' gradients are over-stated by up to L (under SGD their updates under-maximal by as much)")
+    "CLT sum (bounded within the start by `depth_push`), its changes summed by channel (`rules.depth_coherence`). The "
+    "query's gradient, this read's adjoint, carries its gains (the weight, g, the state, no count over the sources); "
+    "under a norm after the read, g is orthogonal to the read, so at init it sees only the entries besides the one "
+    "carrying the state (the start): the state is then a bound. A read at block l is the state over l, read at the "
+    "representative block's l = L: under a norm after it the 1/l cancels in its query's gradient; without one the "
+    "early queries' gradients are up to L / l larger (`EARLY_READS`)")
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
@@ -117,13 +122,13 @@ FEATURES = Var("output_size")
 
 
 def source_read(how: str, stated: tuple[Stated, ...] = ()) -> Expr:
-    """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s (alpha_s's gradient) sums over the features,
-    under ``stated``, then over the n sources (the query's copies) with weight 1/n, both as ``how``."""
+    """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s (alpha_s's gradient) sums over the features as
+    ``how``, under ``stated``; weighted 1/n, the sources sum as the state (`QUERY_UPDATE`)."""
     features = Term(SumGains(FEATURES, how), 0, 1)
     return Sum(MaxOf(Each(Item("input"))), Under(stated, features, FEATURES) if stated else features, WEIGHT)
 
 
-# coherent in training, independent at init
+# coherent in training, independent at init, there over uncorrelated sources (their sum: the state)
 GRADIENT = Cat(source_read("aligned"), source_read("independent", (COEFFICIENT_GRADIENT_INDEPENDENCE,)))
 
 
@@ -145,7 +150,7 @@ class DepthRead(Primitive):
 
     rule_set = rulelang.RuleSet(
         "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, WEIGHT)),     # each source: its weight times g
-        param_activation=broadcast_pick(GRADIENT, (UNCORRELATED_COPY_GRADIENTS,), SOURCES))
+        param_activation=pick(GRADIENT, stated=(UNCORRELATED,), over=SOURCES))
     claims = rule_set.claims()
 
     builders = ("depth_read",)
@@ -160,8 +165,9 @@ class DepthRead(Primitive):
         query read aligned, `QUERY_UPDATE`; else CLT); over the n sources the softmax's denominator (positive,
         aligned) and the mixture sum_s alpha_s v_s (`product_sum`: the state over n). Backward (`backward_sum`): the
         mixing weights' g . v_s over the features, sum_s alpha_s dalpha_s over the sources, each key's radial
-        projection over the features; the query's gradient over its uses times the sources (`weight_gradient`). The
-        stack's gradient over its later reads is `DepthPush`'s."""
+        projection over the features; the query's gradient over the sources (CLT over entry-scale terms at either
+        scale: its coefficients alpha_s g . (v_s - h) sum to zero, so no common mode aligns them), then over its uses
+        (`weight_gradient`). The stack's gradient over its later reads is `DepthPush`'s."""
         n, features = semantics.quantity(SOURCES, op), semantics.quantity(Var("output_size"), op)
         aligned = rules.aligned_gain(features, Coherence.ALIGNED)
         logits = (Accumulation("logits", features, aligned, (TRAINED_GAIN_READING,)) if op.param.trainable else
@@ -177,7 +183,8 @@ class DepthRead(Primitive):
         if inputs:
             sums += (backward_sum("key radial gradient", features, d),)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, self.gradient_positions(op, d.graph), within=n),)
+            sums += (Accumulation("query gradient", n, rules.init_gain(n)),
+                     weight_gradient(op, d, self.gradient_positions(op, d.graph)))
         return sums
 
     def gradient_positions(self, op, graph):
