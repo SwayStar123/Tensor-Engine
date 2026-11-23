@@ -13,8 +13,9 @@ that group alone stepped (`slope_null.alone`, allowance `validate.SMALL_SIZES`).
 (asserted), so they test no eps exponent. A check misses where it fails its allowance plus its seed margin, Bonferroni
 over the model's checks, or is underpowered there (unresolved, so not passed); a listed miss must keep its category. The
 margin's null is calibrated at the same sizes on a held-out seed block, the law statistic's on the law's own model;
-rendered coefficients perturbed fire both checks and the release gate. Executed: `GraphModel` and
-`Traced.param_groups`; the release arm's own groups (`arms.make_groups`) are tied to the latter.
+rendered coefficients perturbed fire both checks and the release gate. Executed: conformance runs the traced module
+with `Traced.param_groups`, which the release arm's groups (`arms.make_groups`) are tied to; the first steps run
+`GraphModel` with `torch_model.param_groups`, the same rules.
 Slow: minutes per Llama, more for DeepSeek-V4.1 (every check of a release model, seeds to power, widths to 16x)."""
 import math
 from dataclasses import replace
@@ -43,7 +44,7 @@ WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
 SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
 REPLICATIONS = 100              # the law null's independent runs per model
-NULL_ALARM = 1e-3               # the law null test's own false-alarm rate (measured: 19 and 20 of 400 at 5%)
+NULL_ALARM = 1e-3               # the law null test's own false-alarm rate (its binomial bound's tail)
 NULL_OUTPUTS = 16               # the law null's outputs (the law is per output: any count)
 STEP_SEEDS = 16                 # first-step checks: 8 under-read a few-output law row's spread (held-out calibration)
 PERTURBATION = Mono.of(width=Fraction(1, 2))    # the negative control's shift of an lr exponent
@@ -185,8 +186,8 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
             for t, f in slopes.items():
                 checks["width", "delta", f"{g} -> {t}"] = Check(
                     "delta", f"{g} -> {t}", math.nan, f.slope, f.se, STEP_SEEDS,
-                    undetermined=f"the derivation cannot evaluate this step alone: {param}, zero-init and frozen, "
-                                 "has no grown scale")
+                    undetermined=f"frozen zero: {param}, zero-init and frozen, has no grown scale, so the "
+                                 "derivation cannot evaluate this step alone")
             continue
         unsound = e.unsound_along({"width": Fraction(1)})
         crossed = e.crossed_along("width", WIDTH_RATIOS, step=1, tolerance=SMALL_SIZES)
@@ -199,18 +200,18 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
 
 
 def _missed(checks: dict, underpowered: bool = True) -> dict:
-    """{key: (category, why)} of the checks undetermined, failing their allowance plus their margin ("miss") or
-    (``underpowered``) underpowered there, Bonferroni over all of them. A LAW row's allowance is 0 (the law is exact
-    under its premises), so it has no seed count to reach: its power is the planted control's."""
+    """{key: (category, why)} of the checks undetermined (with why), failing their allowance plus their margin ("miss")
+    or (``underpowered``) not resolving SMALL_SIZES, Bonferroni over all of them. A LAW row's allowance is 0 (the law is
+    exact under its premises); it must still resolve what an exponent row resolves."""
     level = ERROR_RATE / n_tests(list(checks.values()))
     out = {}
     for key, c in checks.items():
         allowance = 0.0 if key[1] == LAW else SMALL_SIZES
         if c.undetermined is not None:
-            out[key] = "undetermined", str(c)
+            out[key] = f"undetermined ({c.undetermined.split(':')[0]})", str(c)
         elif (why := c.failure(allowance, level)) is not None:
             out[key] = "miss", why
-        elif underpowered and allowance > 0 and (n := c.seeds_needed(allowance, level)) is not None:
+        elif underpowered and (n := c.seeds_needed(SMALL_SIZES, level)) is not None:
             out[key] = "underpowered", f"{c}: underpowered, needs ~{n} seeds"
     return out
 
@@ -227,6 +228,19 @@ def _ratchet(listed_misses, checks):
     assert not moved, "listed in another category: re-diagnose\n" + "\n".join(map(repr, moved.items()))
     closed = sorted(known - set(missed))
     assert not closed, f"closed: remove them from tests/known_misses.py: {closed}"
+
+
+def test_the_ratchet_rejects_unlisted_moved_closed_and_absent_rows():
+    """`_ratchet` on hand-made checks: each way a list can go stale fails it, and an exact list passes."""
+    passing, missing = Check("delta", "a", 0.0, 0.0, 0.01, 8), Check("delta", "b", 0.0, 1.0, 0.01, 8)
+    checks = {("width", "delta", "a"): passing, ("width", "delta", "b"): missing}
+    b = ("width", "delta", "b")
+    _ratchet({b: "miss"}, checks)
+    for listed_misses, stale in (({}, "unlisted"), ({b: "underpowered"}, "another category"),
+                                 ({b: "miss", ("width", "delta", "a"): "miss"}, "closed"),
+                                 ({b: "miss", ("width", "delta", "c"): "miss"}, "not measured")):
+        with pytest.raises(AssertionError, match=stale):
+            _ratchet(listed_misses, checks)
 
 
 def test_the_release_models_are_the_known_miss_lists():
@@ -297,9 +311,10 @@ def test_the_finite_law_statistic_passes_its_own_model_and_rejects_the_limit(law
     """The law's own premises (Gaussian input columns, `_inputs`; Gaussian cotangents independent of them; one sign
     step) at the first-step checks' fans and seeds, read by `law_check` at the LAW rows' allowance (0) in REPLICATIONS
     independent runs: the law fails at most at the binomial bound of its level (this test's own false-alarm rate
-    NULL_ALARM); on collisions the engine's limit reading
-    (each step coherent from the base: the mean square grows like the fan squared) fails in every run (rank one makes
-    every step coherent: there the limit is the law but for its 1/n diagonal term)."""
+    NULL_ALARM); on collisions the engine's limit reading (each step coherent from the base: the mean square grows like
+    the fan squared) fails in every run (rank one makes every step coherent: there the limit differs from the law by
+    its 1/n diagonal term alone, an RMS slope of about 0.006). It calibrates the rate at ERROR_RATE; the gate's
+    Bonferroni tail rests on the t law, checked family-wise by the held-out block (`_disagreements`)."""
     gen = torch.Generator().manual_seed(tokens)
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
     rejected = {"law": 0, "limit": 0}

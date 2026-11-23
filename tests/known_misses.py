@@ -246,7 +246,7 @@ _RELEASE = (
             'slope -0.63 se 0.061 against -0.50: underpowered, needs ~62 seeds',
         ('width', 'param', 'collapse.alpha'): 'slope -1.48 se 0.078 against -1.50: underpowered, needs ~96 seeds',
     }),
-    ("deepseek_v41", "release first step", _FROZEN_ZERO, _RELEASE_TODO, "undetermined", {
+    ("deepseek_v41", "release first step", _FROZEN_ZERO, _RELEASE_TODO, "undetermined (frozen zero)", {
         ('width', 'delta', 'embed.weight -> embed.weight'): 'slope +0.00, no derived exponent',
         ('width', 'delta', 'enc.0.attn.hc.alpha_pre -> mul'): 'slope -0.06, no derived exponent',
         ('width', 'delta', 'enc.0.attn.hc.base_pre -> enc.0.attn.hc.base_pre'): 'slope +0.74, no derived exponent',

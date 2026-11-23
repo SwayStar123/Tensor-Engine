@@ -4,8 +4,8 @@ cotangents D independent of them, output i's mean-square move over the rows has 
 
     A_i² = (n tr Σ + (2/π) n (n − 1) ‖Σ d_i‖² / d_iᵀΣ d_i) / T,     0 where Xᵀd_i = 0 (its row of U is 0).
 
-`mean_square` estimates mean_i A_i² from one draw, unbiased under these premises, with no free constant;
-`law_check` compares it with the measured mean square."""
+`mean_square` estimates mean_i A_i² from one draw, unbiased under these premises, with no free constant (fan-in at
+least MIN_FAN, else it raises); `law_check` compares it with the measured mean square."""
 import math
 
 import numpy as np
