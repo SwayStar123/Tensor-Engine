@@ -1,0 +1,28 @@
+param                      shape       multiplier  init std       lr         eps            wd       1-beta1  1-beta2
+-------------------------  ----------  ----------  -------------  ---------  -------------  -------  -------  -------
+tok_emb.weight             n32 x f32   1           1              1          n^-1           1        1        1
+pos_emb.weight             n32 x f8    1           1              1          n^-1           1        1        1
+type_emb.weight            n32 x f2    1           1              1          n^-1           1        1        1
+emb_norm.weight            n32         1           1              1          n^-1           1        1        1
+emb_norm.bias              n32         1           0              1          n^-1           1        1        1
+blocks.0.attn.q.weight     n32 x n32   1           n^(-3/4)       n^(-5/4)   L^-1 n^(-5/4)  n^(5/4)  1        1
+blocks.0.attn.q.bias       n32         1           0              n^(-1/4)   L^-1 n^(-5/4)  n^(1/4)  1        1
+blocks.0.attn.k.weight     n32 x n32   1           n^(-3/4)       n^(-5/4)   L^-1 n^(-5/4)  n^(5/4)  1        1
+blocks.0.attn.k.bias       n32         1           0              -          -              -        -        -
+blocks.0.attn.v.weight     n32 x n32   1           n^(-1/2)       n^-1       L^-1 n^-1      n        1        1
+blocks.0.attn.v.bias       n32         1           0              1          L^-1 n^-1      1        1        1
+blocks.0.attn.o.weight     n32 x n32   1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1           L n      1        1
+blocks.0.attn.o.bias       n32         1           0              L^-1       n^-1           L        1        1
+blocks.0.attn_norm.weight  n32         1           1              1          n^-1           1        1        1
+blocks.0.attn_norm.bias    n32         1           0              1          n^-1           1        1        1
+blocks.0.ffn.fc1.weight    n128 x n32  1           n^(-1/2)       n^-1       n^-1           n        1        1
+blocks.0.ffn.fc1.bias      n128        1           0              1          n^-1           1        1        1
+blocks.0.ffn.fc2.weight    n32 x n128  1           n^(-1/2)       n^-1       n^-1           n        1        1
+blocks.0.ffn.fc2.bias      n32         1           0              1          n^-1           1        1        1
+blocks.0.ffn_norm.weight   n32         1           1              1          n^-1           1        1        1
+blocks.0.ffn_norm.bias     n32         1           0              1          n^-1           1        1        1
+head.dense.weight          n32 x n32   1           n^(-1/2)       n^-1       n^-1           n        1        1
+head.dense.bias            n32         1           0              1          n^-1           1        1        1
+head.norm.weight           n32         1           n^-1           n^-1       1              n        1        1
+head.norm.bias             n32         1           0              n^-1       1              n        1        1
+head.decoder.bias          f32         1           0              1          1              1        1        1

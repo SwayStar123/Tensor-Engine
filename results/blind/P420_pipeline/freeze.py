@@ -26,7 +26,9 @@ traced, derivation, rules, optimizer = (frozen[k] for k in ("traced", "derivatio
 from tensor_engine import export_rules, format_table, lint  # noqa: E402
 
 repo = Path(__file__).resolve().parents[3]
-(out / "commit.txt").write_text(subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True))
+frozen_at = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "origin/cl-train-v43"], text=True)
+subprocess.check_call(["git", "-C", str(repo), "diff", "--quiet", "origin/cl-train-v43", "--", "tensor_engine"])
+(out / "commit.txt").write_text(frozen_at)
 (out / "table.txt").write_text(format_table(rules) + "\n")
 (out / "stated.txt").write_text("".join(f"{a.name}: {a.statement}\n" for a in derivation.stated))
 names = {name: traced.engine_name(name) for name, _ in frozen["model"].named_parameters()}
@@ -42,6 +44,7 @@ except Exception as error:
     (out / "lint.txt").write_text(f"lint failed: {error!r}\n")
 for key in ("factors", "issues", "undetermined"):
     value = getattr(derivation, key, None)
+    value = value() if callable(value) else value
     if value:
         (out / f"{key}.txt").write_text(f"{value}\n")
 print("FROZEN", case.name)

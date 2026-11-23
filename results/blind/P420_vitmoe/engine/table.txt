@@ -1,0 +1,26 @@
+param                        shape           multiplier  init std       lr         eps                           wd       1-beta1  1-beta2
+---------------------------  --------------  ----------  -------------  ---------  ----------------------------  -------  -------  -------
+patch.weight                 n32 x f3 x f16  1           1              1          n^-1                          1        1        1
+patch.bias                   n32             1           0              1          n^-1                          1        1        1
+cls_token                    n32 x f1        1           1              1          n^-1                          1        1        1
+pos_embed                    n32 x f5        1           1              1          n^-1                          1        1        1
+blocks.0.ln1.weight          n32             1           1              1          L^-1 n^-1                     1        1        1
+blocks.0.ln1.bias            n32             1           0              1          L^-1 n^-1                     1        1        1
+blocks.0.attn.q.weight       n32 x n32       1           n^(-3/4)       n^(-5/4)   L^-1 n^(-5/4)                 n^(5/4)  1        1
+blocks.0.attn.q.bias         n32             1           0              n^(-1/4)   L^-1 n^(-5/4)                 n^(1/4)  1        1
+blocks.0.attn.k.weight       n32 x n32       1           n^(-3/4)       n^(-5/4)   L^-1 n^(-5/4)                 n^(5/4)  1        1
+blocks.0.attn.k.bias         n32             1           0              -          -                             -        -        -
+blocks.0.attn.v.weight       n32 x n32       1           n^(-1/2)       n^-1       L^-1 n^-1                     n        1        1
+blocks.0.attn.v.bias         n32             1           0              1          L^-1 n^-1                     1        1        1
+blocks.0.attn.proj.weight    n32 x n32       1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1                          L n      1        1
+blocks.0.attn.proj.bias      n32             1           0              L^-1       n^-1                          L        1        1
+blocks.0.ln2.weight          n32             1           1              1          L^-1 n^-1                     1        1        1
+blocks.0.ln2.bias            n32             1           0              1          L^-1 n^-1                     1        1        1
+blocks.0.moe.router.weight*  n4 x n32        1           n^-1           n^-1       L^-1 experts^(-1/2) n^(-1/2)  n        1        1
+blocks.0.moe.up              n4 x n64 x n32  1           n^(-1/2)       n^-1       L^-1 experts^(-1/2) n^-1      n        1        1
+blocks.0.moe.down            n4 x n32 x n64  1           L^-1 n^(-1/2)  L^-1 n^-1  experts^(-1/2) n^-1           L n      1        1
+ln_f.weight                  n32             1           1              1          n^-1                          1        1        1
+ln_f.bias                    n32             1           0              1          n^-1                          1        1        1
+head.weight                  f10 x n32       1           n^-1           n^-1       1                             n        1        1
+head.bias                    f10             1           0              1          1                             1        1        1
+* per-axis product kept or built share bounded: maximality is not checked (Rule.qualified_by)
