@@ -891,6 +891,16 @@ class TopKAttention(nn.Module):
         return self.out(F.softmax(scores, dim=-1) @ self.v(x))
 
 
+def held_passes(draws, rules, ratios=3) -> list:
+    """``draws`` (one per held pass of a one-seed `module_conformance`) split per ratio: probe, step, each stepped
+    class's own step and its decay (`_class_changes`), after; at the first ratio also the gradient signal's float32 and
+    float64 passes (`_gradient_signal`)."""
+    stepped = [rule for rule in rules.values() if rule.lr is not None]
+    passes = 3 + len(stepped) + sum(rule.weight_decay is not None and rule.init_std is not None for rule in stepped)
+    assert len(draws) == ratios * passes + 2
+    return [draws[:passes + 2], *(draws[passes * k + 2:passes * (k + 1) + 2] for k in range(1, ratios))]
+
+
 def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measured_step(monkeypatch):
     example = lambda model: (torch.randn(2, 6, 16),)  # noqa: E731
     traced = trace(TopKAttention, example, (16, 32), {"x": "BTF"})
@@ -906,14 +916,8 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
     monkeypatch.setattr(HeldSelection, "mask", spy)
     rules = parameterize(derivation, ADAM)
     module_conformance(TopKAttention, example, traced, derivation, rules, ADAM, seeds=1)
-    stepped = [rule for rule in rules.values() if rule.lr is not None]
-    # per ratio: probe, step, each class's own step and decay (`_class_changes`), after; the first ratio also runs the
-    # gradient signal's float32 and float64 passes (`_gradient_signal`)
-    passes = 3 + len(stepped) + sum(rule.weight_decay is not None and rule.init_std is not None for rule in stepped)
-    assert len(draws) == 3 * passes + 2
     moved = False
-    for probe, *held in (draws[start:end] for start, end in ((0, passes + 2), (passes + 2, 2 * passes + 2),
-                                                             (2 * passes + 2, 3 * passes + 2))):
+    for probe, *held in held_passes(draws, rules):
         assert all((later[0] == probe[0]).all() for later in held)
         moved |= any(bool((later[1] != probe[0]).any()) for later in held)
     assert moved, "no selection moved: the test would not tell holding from redrawing"
