@@ -1,6 +1,6 @@
 /- Executable Lean model of `tensor_engine/rules.py` (`Mono` evaluation only), checked against it by
    `tests/test_rulecheck_differential*.py`. Every kind runs its generated rule set (`Rules/Gen.lean`, semantics
-   `Rules/Lang.lean`). Split by rule: `Forward`, `Delta`, `Backward` and this file (`forward`, `paramActivation`);
+   `Rules/Lang.lean`). Split by rule: `Forward`, `Delta`, `Backward`, `ParamActivation` and this file (`forward`);
    records in `Op`; proof-only helpers in `Proofs/RuleCheck/ModelSpec.lean`. -/
 import TensorEngine.Rules.Delta
 import TensorEngine.Rules.Forward
@@ -19,11 +19,5 @@ def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) :
     let extra ← withEmits (delta op xs (xs.map fun _ => none) (some ⟨some σ, some g, none⟩) { ctx with channel := "shared" })
     pure (terms ++ extra)
   | _ => pure terms
-
-/-- `rules.param_activation`: gradient entries of the effective parameter are (output grad) + this. -/
-def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp := Exp.one) : RuleM Exp := do
-  if let some rs := Gen.paramActivationRules op.kind then return ← rs.runParamActivation op xs a factor
-  let _ ← need op.paramName "op.param"
-  throw s!"NotImplementedError {op.kind}"
 
 end TensorEngine.Rules

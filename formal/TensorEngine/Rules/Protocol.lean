@@ -95,6 +95,7 @@
 import TensorEngine.Rules.AttnHeadDim
 import TensorEngine.Rules.Backward
 import TensorEngine.Rules.ExamplesParallel
+import TensorEngine.Rules.ParamActivation
 import TensorEngine.Rules.PreNormStack
 import TensorEngine.Rules.Sweep
 

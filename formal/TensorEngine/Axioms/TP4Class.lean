@@ -22,9 +22,7 @@ namespace TensorEngine
 #print axioms tp4_uniform_exposed_edge_identity_holds
 #print axioms tp4_mup_ntp_vertices_identity_holds
 #print axioms tp4_certified_mup_identity_holds
-#print axioms tp4_certified_optimum_identity_holds
 #print axioms tp4_certified_gauges_vs_tp4_identity_holds
-#print axioms tp4_feasible_without_max_init_identity_holds
 #print axioms tp4_stable_of_conditions_identity_holds
 #print axioms tp4_same_width_stability_counterexample_identity_holds
 #print axioms tp4_uniform_stable_identity_holds

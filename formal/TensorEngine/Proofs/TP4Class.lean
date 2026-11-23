@@ -55,15 +55,8 @@ theorem tp4_mup_ntp_vertices_identity_holds : tp4_mup_ntp_vertices_identity :=
 theorem tp4_certified_mup_identity_holds : tp4_certified_mup_identity :=
   TP4Class.MlpSgd.certified_muP
 
-theorem tp4_certified_optimum_identity_holds : tp4_certified_optimum_identity :=
-  let h := TP4Class.MlpSgd.certified_optimum
-  ⟨h.1, h.2.1, h.2.2.1⟩
-
 theorem tp4_certified_gauges_vs_tp4_identity_holds : tp4_certified_gauges_vs_tp4_identity :=
   TP4Class.MlpSgd.certified_gauges_vs_tp4
-
-theorem tp4_feasible_without_max_init_identity_holds : tp4_feasible_without_max_init_identity :=
-  TP4Class.MlpSgd.feasible_without_max_init
 
 theorem tp4_stable_of_conditions_identity_holds : tp4_stable_of_conditions_identity :=
   @TP4Class.Analytic.stable_of_pseudostable

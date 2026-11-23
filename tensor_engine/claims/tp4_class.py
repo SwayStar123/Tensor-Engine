@@ -22,7 +22,7 @@ LEAN_OPENS = (
 EXTRA_THEOREMS = ()
 
 _NO_RULE = "No rule consumes this claim"
-_CERTIFICATE = "Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD))"
+CERTIFICATE = "Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD))"
 _PAPER = ("For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the "
           "executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every "
           "sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input "
@@ -261,7 +261,7 @@ TP4_MUP_NTP_VERTICES = Claim(
 
 TP4_CERTIFIED_MUP = Claim(
     name="tp4_certified_mup",
-    used_by=_CERTIFICATE,
+    used_by=CERTIFICATE,
     statement=("Decoding the certified width LP solution for the two-hidden-layer SGD MLP at shared "
                "c = 0 gives the TP4 μP tuple for its input, interior and readout matrices "
                "[TP4:334,1009–1013]."),
@@ -269,22 +269,9 @@ TP4_CERTIFIED_MUP = Claim(
     lean_identity="readAbc solution 0 = muP 2",
 )
 
-TP4_CERTIFIED_OPTIMUM = Claim(
-    name="tp4_certified_optimum",
-    used_by=_CERTIFICATE,
-    statement=("The two-hidden-layer SGD MLP solution lexicographically maximizes the certificate's objectives "
-               "over its feasible union with its pins. The algebraic gradient decoder agrees for all three "
-               "matrices with the generated backward and parameter rules at the solution. Its c = 0 "
-               "matrix exponents pass the TP4 pseudostability and maximality tests [TP4:1005–1013]."),
-    terms=(),
-    lean_identity="""
-LexMaxS u0 u0.lp.pins u0.lp.order solution ∧ GradientAgreement solution ∧ (readAbc solution 0).FullyMaximal
-""",
-)
-
 TP4_CERTIFIED_GAUGES_VS_TP4 = Claim(
     name="tp4_certified_gauges_vs_tp4",
-    used_by=_CERTIFICATE,
+    used_by=CERTIFICATE,
     statement=("All nonnegative combinations of the two certified gauge directions from the SGD MLP optimum "
                "remain feasible in the LP union. For any common learning-rate exponent c, the resulting matrix "
                "exponents pass TP4's initialization stability test exactly at s = t = 0 [MP:60–63]."),
@@ -293,21 +280,6 @@ TP4_CERTIFIED_GAUGES_VS_TP4 = Claim(
 ∀ (s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t),
   FeasibleS u0 (u0.orbit [s, t]) ∧
   ∀ c : ℝ, (readAbc (u0.orbit [s, t]) c).InitStable ↔ s = 0 ∧ t = 0
-""",
-)
-
-TP4_FEASIBLE_WITHOUT_MAX_INIT = Claim(
-    name="tp4_feasible_without_max_init",
-    used_by=_CERTIFICATE,
-    statement=("The certified two-hidden-layer SGD MLP admits a point feasible for the selected LP rows and "
-               "their feasible union where the matrix decoder agrees with the executed parameter-gradient rules. "
-               "The c = 0 exponents pass pseudostability and all three maximal update tests while the readout "
-               "initialization test is slack [TP4:1005–1007]. The witness lowers the readout initialization "
-               "and its forward bound by δ = 1."),
-    terms=(),
-    lean_identity="""
-∃ x, Feasible lp0.rows x ∧ FeasibleS u0 x ∧ GradientAgreement x ∧
-  (readAbc x 0).Pseudostable ∧ (∀ j, (readAbc x 0).MaxUpdated j) ∧ ¬ (readAbc x 0).ReadoutMaxInit
 """,
 )
 
@@ -661,7 +633,7 @@ TP4_ENGINE_STEP = Claim(
 
 TP4_CERTIFIED_MATRIX_TRAJECTORY = Claim(
     name="tp4_certified_matrix_trajectory",
-    used_by=_CERTIFICATE,
+    used_by=CERTIFICATE,
     statement=("For the bias-free matrices only, the shipped initializer and iterated SGD shipStep at the "
                "two-hidden-layer certificate's σ, μ and gradient exponents give the μP parameters at each "
                "step. The equality holds for every positive width, draw, routine and differentiable "
@@ -699,8 +671,8 @@ CLAIMS = (
     TP4_SINGLE_LAYER_SHIFT_COUNTEREXAMPLE,
     TP4_QUOTIENT_CHART, TP4_UPDATE_FACET_SPAN, TP4_INIT_FACET_SPAN, TP4_NONTRIVIAL_FACETS,
     TP4_TWO_LAYER_INIT_BOUNDARY_COUNTEREXAMPLE, TP4_UNIFORM_SLICE, TP4_UNIFORM_EXPOSED_EDGE,
-    TP4_MUP_NTP_VERTICES, TP4_CERTIFIED_MUP, TP4_CERTIFIED_OPTIMUM,
-    TP4_CERTIFIED_GAUGES_VS_TP4, TP4_FEASIBLE_WITHOUT_MAX_INIT,
+    TP4_MUP_NTP_VERTICES, TP4_CERTIFIED_MUP,
+    TP4_CERTIFIED_GAUGES_VS_TP4,
     TP4_STABLE_OF_CONDITIONS, TP4_SAME_WIDTH_STABILITY_COUNTEREXAMPLE, TP4_UNIFORM_STABLE, TP4_NTP_KERNEL,
     TP4_POSITIVE_R_KERNEL, TP4_TRIVIAL_OF_STRICT_FACETS, TP4_FIXES_OF_PREFIX_POS, TP4_ACTION_UPPER,
     TP4_DETERMINISTIC_OF_ZERO_R, TP4_NONTRIVIAL_OF_READOUT_TIGHT, TP4_MAXIMAL_OF_RATE_ZERO,

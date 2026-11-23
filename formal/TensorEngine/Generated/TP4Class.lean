@@ -131,23 +131,12 @@ def tp4_mup_ntp_vertices_identity : Prop :=
 def tp4_certified_mup_identity : Prop :=
   readAbc solution 0 = muP 2
 
-/-- The two-hidden-layer SGD MLP solution lexicographically maximizes the certificate's objectives over its feasible union with its pins. The algebraic gradient decoder agrees for all three matrices with the generated backward and parameter rules at the solution. Its c = 0 matrix exponents pass the TP4 pseudostability and maximality tests [TP4:1005–1013].
-    Used by: Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD)). -/
-def tp4_certified_optimum_identity : Prop :=
-  LexMaxS u0 u0.lp.pins u0.lp.order solution ∧ GradientAgreement solution ∧ (readAbc solution 0).FullyMaximal
-
 /-- All nonnegative combinations of the two certified gauge directions from the SGD MLP optimum remain feasible in the LP union. For any common learning-rate exponent c, the resulting matrix exponents pass TP4's initialization stability test exactly at s = t = 0 [MP:60–63].
     Used by: Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD)). -/
 def tp4_certified_gauges_vs_tp4_identity : Prop :=
   ∀ (s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t),
     FeasibleS u0 (u0.orbit [s, t]) ∧
     ∀ c : ℝ, (readAbc (u0.orbit [s, t]) c).InitStable ↔ s = 0 ∧ t = 0
-
-/-- The certified two-hidden-layer SGD MLP admits a point feasible for the selected LP rows and their feasible union where the matrix decoder agrees with the executed parameter-gradient rules. The c = 0 exponents pass pseudostability and all three maximal update tests while the readout initialization test is slack [TP4:1005–1007]. The witness lowers the readout initialization and its forward bound by δ = 1.
-    Used by: Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD)). -/
-def tp4_feasible_without_max_init_identity : Prop :=
-  ∃ x, Feasible lp0.rows x ∧ FeasibleS u0 x ∧ GradientAgreement x ∧
-    (readAbc x 0).Pseudostable ∧ (∀ j, (readAbc x 0).MaxUpdated j) ∧ ¬ (readAbc x 0).ReadoutMaxInit
 
 /-- For every differentiable nonzero activation whose value and derivative are pseudo-Lipschitz, the printed pseudostability inequalities suffice for stability with a same-width initial-logit envelope. This includes readout cost 1/2 [MP:32–46, 56–75, 384–409, 606–611].
     Used by: No rule consumes this claim. -/
