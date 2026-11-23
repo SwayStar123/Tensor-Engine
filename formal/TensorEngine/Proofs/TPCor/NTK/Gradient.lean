@@ -1,5 +1,4 @@
 import Mathlib.Analysis.Calculus.FDeriv.Basic
-import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 
 noncomputable section
 

@@ -1,4 +1,3 @@
-import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
 import Mathlib.Probability.Independence.Integration
 import TensorEngine.Proofs.CLT.TwoLayerWitness
