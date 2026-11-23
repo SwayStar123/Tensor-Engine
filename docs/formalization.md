@@ -1125,13 +1125,17 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   programs give the joint law for any diverging minimum width, including positive real-ratio schedules.
   Their a.s. covariance result requires a summable inverse power of the minimum width (tp1 §9a#13).
 - **NTK at initialization (TP2 [M:247–272,345–365,651–660], [F:520–541]).** On a fixed finite input
-  set, `mlp_trace_ntk_at_init` discharges the coordinate certificate of `network_ntk_at_init` for
-  the executed biased MLP, including the trained embedding and readout. `mlp_ntk_at_init` gives the
-  explicit recursion. The second-layer bias witness distinguishes 16 from the printed 196 (tp2 §9a#23).
-  At positive real ratios, `rectangular_quadratic_ntk` discharges the certificate of `ntk_at_real_ratios`
-  for a trained rectangular matrix with a centered quadratic gate and fixed readout. Its NTK tends to
-  one in probability. Other architectures need their own finite-width derivative certificate. The square
-  contraction allows Borel polynomially bounded signals, the rectangular contraction jointly PL signals.
+  set, the executed biased MLP discharges the coordinate certificate of `network_ntk_at_init`, including the
+  trained embedding and readout, and `mlp_trace_kernel` identifies its contraction with the explicit recursion
+  of `mlp_ntk_at_init`. The second-layer bias witness distinguishes 16 from the printed 196 (tp2 §9a#23).
+  At positive real ratios `ntk_at_real_ratios` gives the rectangular limit in probability for jointly PL
+  signals. TP2 prints almost-sure convergence for polynomially bounded nonlinearities [F:522,539]: the
+  a.s. form needs a summable rate (tp1 §9a#13) the class-seeded BP-like master lacks (open), and polynomially
+  bounded tests fail with Moments (tp2 §9a#22). A transposed use keeps its matrix's fan-in [F:514–515], so a
+  scaled adjoint read through a non-square transpose carries a width ratio. `rectangular_transpose_ntk`
+  discharges the certificate for a two-layer network through the transpose of a rectangular matrix with a
+  Gaussian readout; its NTK tends to 111 at every positive ratio. Other architectures need their own
+  finite-width derivative certificate.
 - **TP2b training [T:593–602].** The sufficient-regularity form assumes `Network.Regular` (everywhere
   differentiable gates with jointly PL values and first partials) and C¹ losses. ReLU and weak-derivative
   gates remain open. The §9a#13 obstruction uses a Moment. Fix a finite set containing every training and
@@ -1139,7 +1143,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   `training_on_coupling` applies to a given coupling with jointly convergent initial outputs, and
   `ntk_trajectory_in_distribution` gives the joint finite-horizon law. On TP1's independent-width
   product [L:4104], positive limiting GP variance rules out almost-sure output convergence at initialization
-  (tp2b §9a#7).
+  (tp2b §9a#7). `regular_matrix_network` instantiates all of this on an embedding, a trained matrix and the
+  feature 1 + z²: it is regular with 1 ≤ G ≤ Θ (values not computed).
 
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training

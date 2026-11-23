@@ -824,14 +824,10 @@ theorem positive_plateau_mass :
       rw [← plateau_scale k w] at ha
       exact hb.trans (plateauScore_le_kernel k w ha)
 
-/- [T:578]: “For a neural network as in \cref{setup:main} below, its Neural Tangent Kernel at initialization has a well-defined infinite-width limit $\mathring{\mathcal K}$.”
-   TP2 [M:654] specifies “over any finite set of inputs, to a deterministic kernel $\mathring{\NTK}$”.
-   setup:main [T:581-583]: “whose \refNonlin{} all have polynomially bounded derivatives.”
-   Its footnote reads “More generally, we can allow any pseudo-Lipschitz function here, but for simplicity
-   we go with the statement in the main text.” The gate is globally Lipschitz and has bounded classical
+/- [T:578,581-583], TP2 [M:654] (quoted in tp2b §9a#13). The gate is globally Lipschitz and has bounded classical
    first derivatives. The Moment is linear, all three factored vectors are iid standard normal, and there
    are no shared weights or transposes. Take unit inputs and the smooth loss L(y) = y. -/
-/-- Under a first-derivative-only reading, the deterministic initial NTK in TP2b [T:577-588,601] can fail. -/
+/-- Under the pseudo-Lipschitz footnote and first-derivative readings, the deterministic initial NTK in TP2b [T:577-588,601] can fail. -/
 theorem no_deterministic_ntk (c : ℝ) :
     ¬ CvP (fun n => stdG (Index n)) kernel c := by
   intro hc

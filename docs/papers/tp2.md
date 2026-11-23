@@ -327,7 +327,7 @@ In the paper's order:
     C^{l}(\bar{\xi},\xi) & C^{l}(\bar{\xi},\bar{\xi})
     \end{array}\right)+1\right)
     ```
-    The gate in [M:242] reads the layer-$l$ preactivations, whose covariance is $C^{l-1}+1$, including the bias in every entry. `quadratic_gate_covariance_index` uses two hidden layers and the second bias at $l=2$, inside the printed range [M:262–267]. With scalar input zero, independent standard Gaussian factored parameters [M:165–172], the smooth gate $\phi(z)=z^2$ and an independent linear readout [M:651–660], $C^1=3$ and $C^2=48$. The executed squared second-bias gradient has inverse-square deviation bounds about $4(C^1+1)=16$. The printed covariance predicts $4(C^2+1)=196$. `mlp_ntk_at_init` uses the corrected recursion.
+    The gate in [M:242] reads the layer-$l$ preactivations, whose covariance is $C^{l-1}+1$, including the bias in every entry. `quadratic_gate_covariance_index` uses two hidden layers and the second bias at $l=2$, inside the printed range [M:262–267]. With scalar input zero, independent standard Gaussian factored parameters [M:165–172], the smooth gate $\phi(z)=z^2$ and an independent linear readout [M:651–660], $C^1=3$ and $C^2=48$. The executed squared second-bias gradient has inverse-square deviation bounds about $4(C^1+1)=16$. The printed covariance predicts $4(C^2+1)=196$. `mlp_ntk_at_init` uses the corrected recursion. The slip is an index typo in the heuristic warm-up (§ “Warmup: Neural Tangent Kernel for a Multi-Layer Perceptron” [M:162]); `cor:NTKConvergence` [M:651–660] is unaffected. The terminal value $D^{L+1}=1$ is inferred from $dh^{L+1}=1$, not printed [M:249–272].
 
 ### 9b. Discrepancies with our files
 

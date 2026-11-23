@@ -104,4 +104,17 @@ theorem mlp_trace_ntk_at_init {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω
       gradientSlot φ Dφ (unpack L (q n ω)) (x a) := funext (coordinate_slot h x (q n ω) a)
   convert hω a using 1 <;> first | rfl | exact hc
 
+/-- The certified tape contraction is the corrected recursion of `eq:MLPNTKDecompLimit` [M:262-272]. -/
+theorem contraction_eq_kernel (a a' : Fin b) :
+    contraction (backwardPass (L := L) h x) (limitPair (trace L x h)) a a' = kernel φ Dφ x L a a' := by
+  let μ := fun n => IV.ivLaw L n (0 : Fin (seeds L d) → ℝ) 1
+  let q := fun n (ω : ∀ n, Draw L (seeds L d) n) => ω n
+  have hq : GaussianDraws (fun _ => Measure.infinitePi μ) 0 1 q :=
+    ⟨Matrix.PosSemidef.one, fun n => measurable_pi_apply n,
+      fun n => (measurePreserving_eval_infinitePi μ n).map_eq⟩
+  have hu (n : ℕ) := (unpack_law (d := d) L n).comp (measurePreserving_eval_infinitePi μ n)
+  obtain ⟨ω, h₁, h₂⟩ := ((mlp_trace_ntk_at_init h x _ q hq).and (mlp_ntk_at_init h x _
+    (fun n ω => unpack L (q n ω)) (fun n => (hu n).measurable) (fun n => (hu n).map_eq))).exists
+  exact tendsto_nhds_unique (h₁ a a') (h₂ a a')
+
 end TensorEngine.TPCor.NTK.MLP

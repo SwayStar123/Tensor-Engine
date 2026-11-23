@@ -66,7 +66,7 @@ private theorem regular_gate_comp {ι : Type*} [Fintype ι] {p q : ℕ}
   simpa only [Function.comp_def, NoRank.stacked, Fin.append_left, Fin.append_right] using hgate.1.comp ha
 
 /-- The finite execution differentiates through every row, Moment, and readout. -/
-private theorem output_differentiable {n : ℕ} (hN : N.Regular) (y : Input s d) :
+theorem output_differentiable {n : ℕ} (hN : N.Regular) (y : Input s d) :
     Differentiable ℝ (fun w : I n → ℝ => output N w y) := by
   let q := fun w : I n → ℝ => bodyDraw N w y
   let c : Fin 0 → ℝ := Fin.elim0

@@ -5,7 +5,7 @@ import TensorEngine.Proofs.TPCor.GP.VariableWidth
 import TensorEngine.Proofs.TPCor.NTK.MLPCertificate
 import TensorEngine.Proofs.TPCor.NTK.Rectangular
 import TensorEngine.Proofs.TPCor.TP2b.OscillatingGate
-import TensorEngine.Proofs.TPCor.TP2b.ProductWidths
+import TensorEngine.Proofs.TPCor.TP2b.MatrixNetwork
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
 open TensorEngine.Programs
 open TensorEngine.Programs.NoRank.Initial (Draw GaussianDraws)
@@ -81,7 +81,7 @@ def vardim_gp_kernel_ae_identity : Prop :=
     ∀ᵐ ω ∂ν, ∀ a a', Tendsto (fun m => (A (N m) (q m ω) * (A (N m) (q m ω)).transpose) a a')
       atTop (𝓝 (G a a'))
 
-/-- For a square-width Gaussian-initialized row program with the joint-flip BP-like condition and Borel polynomially bounded gates and read signals, assume the network's Fréchet derivative has the specified factored-parameter coordinates almost surely at each width. Then every entry of the finite-input NTK converges almost surely on any coupling of the native draws to the deterministic contraction of population signal pairs. All ordered uses of a shared matrix enter the contraction. The MLP trace supplies this certificate below [M:345–365], [F:157–214].
+/-- For a square-width Gaussian-initialized row program with the joint-flip BP-like condition and Borel polynomially bounded gates and read signals, assume the network's Fréchet derivative has the specified factored-parameter coordinates almost surely at each width. Then every entry of the finite-input NTK converges almost surely on any coupling of the native draws to the deterministic contraction of population signal pairs. All ordered uses of a shared matrix enter the contraction. `mlp_trace_kernel` discharges the certificate for the executed MLP [M:345–365], [F:157–214].
     Used by: No rule consumes this claim. -/
 def network_ntk_at_init_identity : Prop :=
   ∀ {M d k b : ℕ} (P : RowProgram M d) (B : BackwardPass (Signal (d + k)) b)
@@ -108,21 +108,18 @@ def mlp_ntk_at_init_identity : Prop :=
       (fun n => tangentKernel (NTK.MLP.output φ) (w n ω) (x i) (x j))
       atTop (𝓝 (NTK.MLP.kernel φ Dφ x L i j))
 
-/-- For the biased MLP of [M:165–199], the BP-like signal contraction is the almost-sure limit of its physical parameter Jacobian Gram on a fixed finite input set. The executed reverse pass supplies every matrix, embedding, bias and readout coordinate [M:345–365], [F:167–174].
+/-- For the biased MLP of [M:165–199] on a fixed finite input set, the executed reverse pass supplies every matrix, embedding, bias and readout coordinate of the `network_ntk_at_init` certificate, so the Jacobian Gram converges almost surely to its BP-like signal contraction. That contraction equals the corrected recursion of `mlp_ntk_at_init` [M:262–272], [F:167–174].
     Used by: No rule consumes this claim. -/
-def mlp_trace_ntk_at_init_identity : Prop :=
-  ∀ {L d b : ℕ} {φ Dφ : ℝ → ℝ} (h : NTK.MLP.Activation φ Dφ) (x : Fin b → Fin d → ℝ)
-      {Ω : Type u} [MeasurableSpace Ω] (ν : Measure Ω)
-      (q : ∀ n, Ω → Draw L (NTK.MLP.seeds L d) n) (hq : GaussianDraws (fun _ => ν) 0 1 q),
-    ∀ᵐ ω ∂ν, ∀ a a', Tendsto
-      (fun n => tangentKernel (NTK.MLP.output φ) (NTK.MLP.unpack L (q n ω)) (x a) (x a')) atTop
-      (𝓝 (NTK.contraction (NTK.MLP.backwardPass (L := L) h x) (limitPair (NTK.MLP.trace L x h)) a a'))
+def mlp_trace_kernel_identity : Prop :=
+  ∀ {L d b : ℕ} {φ Dφ : ℝ → ℝ} (h : NTK.MLP.Activation φ Dφ) (x : Fin b → Fin d → ℝ) (a a' : Fin b),
+    NTK.contraction (NTK.MLP.backwardPass (L := L) h x) (limitPair (NTK.MLP.trace L x h)) a a' =
+      NTK.MLP.kernel φ Dφ x L a a'
 
-/-- For a class-seeded BP-like rectangular program with jointly pseudo-Lipschitz feedback, moments and read signals, take widths divided by a diverging reference width tending to positive real class ratios. Given a per-width almost-sure Fréchet coordinate certificate for the factored parameters, each finite-input NTK entry converges in probability under the native laws to the classwise contraction. The mode and regularity here are those of the PL feedback result [M:359–365], [F:520–541]. The rectangular quadratic layer discharges the certificate.
+/-- For a class-seeded BP-like rectangular program with jointly pseudo-Lipschitz feedback, moments and read signals, take widths divided by a diverging reference width tending to positive real class ratios. A transposed use keeps its matrix's fan-in [F:514–517], so each read signal carries a continuous degree-zero width-ratio factor (one except on adjoints through non-square transposes). Given a per-width almost-sure Fréchet coordinate certificate for the factored parameters, each finite-input NTK entry converges in probability under the native laws to the classwise contraction with the factors at the limiting ratios [M:359–365], [F:520–541]. This is weaker than the print in two respects. TP2 prints almost-sure convergence [F:535–536]; on arbitrary width schedules and couplings an almost-sure form needs a summable rate (tp1 §9a#13), which the class-seeded BP-like master does not provide, so it is open. TP2 allows polynomially bounded nonlinearities [F:521]; with Moments that is false (tp2 §9a#22), so the signals are jointly pseudo-Lipschitz. `rectangular_transpose_ntk` discharges the certificate through a cross-class transpose.
     Used by: No rule consumes this claim. -/
 def ntk_at_real_ratios_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] {S : Spec C} {D T b : ℕ}
-      (E : ClassSeeds S D T) (B : BackwardPass (NTK.VariableWidth.Read T) b)
+      (E : ClassSeeds S D T) (B : BackwardPass (NTK.VariableWidth.Read C T) b)
       (A : Axes C B.matrices B.vectors) (ρ : C → ℝ) {L : ℝ} {p : ℕ}
       (P : FeedbackPLProgram E.body T L p) (hT : E.body.MomentPL T) (hρ : ∀ c, 0 < ρ c)
       (rd : Fin S.M → Bool) (hBP : E.BPLike rd)
@@ -137,16 +134,16 @@ def ntk_at_real_ratios_identity : Prop :=
     CvP (fun m => E.sampleLaw (N m)) (fun m q => tangentKernel (f m) (u m q) a a')
       (NTK.VariableWidth.kernel E B A ρ a a')
 
-/-- For a trained rectangular Gaussian matrix on the all-ones input, sum the centered quadratic features (h²−1)/2 with a fixed inverse-square-root-width readout. At any positive limiting aspect ratio the raw matrix Jacobian Gram converges in probability to one [M:359–365], [F:520–541].
+/-- Take three classes of widths N₀, N₁, N₂ whose ratios to a diverging reference width tend to positive limits ρ. With iid standard Gaussian raw W¹ (N₁×N₀), W² (N₂×N₁) and readout v (N₂), all trained, let h¹ = W¹1/√N₀, h² = W²(h¹)²/√N₁ and f = vᵀ(h²)²/√N₂. The backward pass reads the rectangular transpose W²ᵀ(2vh²) and is BP-like through the Gaussian readout. The raw-parameter NTK converges in probability to 111 = 27 + 36 + 48 (readout, W², W¹) at every positive ratio. The transposed use has variance (ρ₂/ρ₁)·12 [F:514–525], and the adjoint's width factor ρ₁/ρ₂ cancels it.
     Used by: No rule consumes this claim. -/
-def rectangular_quadratic_ntk_identity : Prop :=
-  ∀ (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) (N : ℕ → Bool → ℕ)
+def rectangular_transpose_ntk_identity : Prop :=
+  ∀ (ρ : Fin 3 → ℝ) (hρ : ∀ c, 0 < ρ c) (N : ℕ → Fin 3 → ℕ)
       (w : ℕ → ℕ) (hw : Tendsto w atTop atTop)
       (hN : ∀ c, Tendsto (fun m => (N m c : ℝ) / w m) atTop (𝓝 (ρ c))),
     CvP (fun m => NTK.Rectangular.seeds.sampleLaw (N m))
-      (fun m q => tangentKernel (NTK.Rectangular.output (N m)) (NTK.Rectangular.parameters (N m) q) 0 0) 1
+      (fun m q => tangentKernel (NTK.Rectangular.output (N m)) (NTK.Rectangular.parameters (N m) q) 0 0) 111
 
-/-- TP2 eq:MLPGradKernelRec [M:254–257] prints “(\zeta,\bar{\zeta})&\sim\Gaus\left(0,\left(\begin{array}{cc} C^{l}(\xi,\xi) & C^{l}(\xi,\bar{\xi})\\ C^{l}(\bar{\xi},\xi) & C^{l}(\bar{\xi},\bar{\xi}) \end{array}\right)+1\right)”. At l=2 of two hidden layers, use scalar input zero, iid standard Gaussian factored parameters and the smooth gate φ(z)=z². The executed second bias-gradient squared norm has inverse-square deviation bounds around 16. The corrected recursion uses C¹+1=4. The printed covariance C²+1=49 gives 196. The fresh independent readout enters linearly in backpropagation.
+/-- TP2 eq:MLPGradKernelRec [M:254–257] evaluates the derivative gate at covariance C^l+1 instead of C^(l−1)+1 (quoted in tp2 §9a#23). At l=2 of two hidden layers, use scalar input zero, iid standard Gaussian factored parameters and the smooth gate φ(z)=z². The executed second bias-gradient squared norm has inverse-square deviation bounds around 16. The corrected recursion uses C¹+1=4. The printed covariance C²+1=49 gives 196. The fresh independent readout enters linearly in backpropagation.
     Used by: No rule consumes this claim. -/
 def quadratic_gate_covariance_index_identity : Prop :=
   let x : Fin 1 → Fin 1 → ℝ := 0
@@ -157,7 +154,7 @@ def quadratic_gate_covariance_index_identity : Prop :=
     NTK.MLP.backwardCov (fun z => z ^ 2) (fun z => 2 * z) x 1 0 0 0 = 16 ∧
     CLT.gaussMean (fun u : Fin 1 → ℝ => (2 * u 0) ^ 2) (fun a a' => C₂ a a' + 1) = 196
 
-/-- [T:578] prints “For a neural network as in \cref{setup:main} below, its Neural Tangent Kernel at initialization has a well-defined infinite-width limit $\mathring{\mathcal K}$.” The setup [T:582–583] says “whose \refNonlin{} all have polynomially bounded derivatives.” The footnote says “More generally, we can allow any pseudo-Lipschitz function here, but for simplicity we go with the statement in the main text.” The differentiable, globally Lipschitz gate has bounded first derivative and reads a linear Moment of a second trainable embedding. The two embeddings and readout have iid standard Gaussian raw weights, with the stated NTK scaling and unit inputs. The initial NTK fails to converge in probability to any deterministic value. It is zero with probability at least 1/2 at positive widths and at least 1/4 with a fixed positive probability at widths 4^k. This refutes TP2b's extension of the cited TP2 result to programs with Moments under either reading.
+/-- TP2b [T:578] asserts a deterministic infinite-width NTK at initialization for networks of setup:main [T:581–583], whose nonlinearities have polynomially bounded derivatives; its footnote allows any pseudo-Lipschitz function (quoted in tp2b §9a#13). The differentiable, globally Lipschitz gate has bounded first derivative and reads a linear Moment of a second trainable embedding. The two embeddings and readout have iid standard Gaussian raw weights, with the stated NTK scaling and unit inputs. The initial NTK fails to converge in probability to any deterministic value. This refutes TP2b's extension of the cited TP2 result to programs with Moments under the footnote (pseudo-Lipschitz) reading and the first-derivative reading; the all-orders reading is open.
     Used by: No rule consumes this claim. -/
 def no_deterministic_ntk_identity : Prop :=
   (Differentiable ℝ OscillatingGate.gate ∧
@@ -165,34 +162,17 @@ def no_deterministic_ntk_identity : Prop :=
     ∃ K, LipschitzWith K OscillatingGate.gate) ∧
     ∀ c : ℝ, ¬ CvP (fun n => stdG (OscillatingGate.Index n)) OscillatingGate.kernel c
 
-/-- TP2b thm:main [T:597] prints “Then, for any $\xi$ and $t$, $f_t(\xi)$ converges almost surely to a random variable $\mathring f_t(\xi)$ as width $\to \infty$, such that”. At t=0 and scalar input 1, a smooth constant-one hidden gate with trainable embedding and readout and iid standard Gaussian raw parameters gives exactly N(0,1) at each width n+1. This instance admits unit-step, batch-one SGD with smooth zero loss. On the independent-width product space of TP1 [L:4104], the outputs have no real limit almost surely. The same holds for every regular network at an input of positive limiting GP variance.
+/-- TP2b thm:main [T:597] asserts almost-sure convergence of f_t(ξ) as width → ∞ (quoted in tp2b §9a#7). At t=0 and scalar input 1, a smooth constant-one hidden gate with trainable embedding and readout and iid standard Gaussian raw parameters gives exactly N(0,1) at each width n+1. This instance admits unit-step, batch-one SGD with smooth zero loss. On the independent-width product space of TP1 [L:4104], the outputs have no real limit almost surely. The same holds for every regular network at an input of positive limiting GP variance.
     Used by: No rule consumes this claim. -/
 def independent_widths_no_output_limit_identity : Prop :=
   (∀ᵐ ω ∂Measure.infinitePi oneLayerLaw, ¬ ∃ z : ℝ,
     Tendsto (fun n => constantFeatureOutput n (ω n)) atTop (𝓝 z)) ∧
   ∀ {d s e v M K b : ℕ} (N : Network d s e v M K) (x : Fin b → Input s d) (hN : N.Regular)
-      {G : Matrix (Fin b) (Fin b) ℝ} (hG : G.PosSemidef)
+      {G : Matrix (Fin b) (Fin b) ℝ}
       (hg : ∀ a a', CompleteLimit (fun n (w : Parameters d e v M n → ℝ) =>
         featureGram N x w a a') (G a a')) (a : Fin b) (ha : 0 < G a a),
     ∀ᵐ ω ∂Measure.infinitePi (fun n => stdG (Parameters d e v M n)), ¬ ∃ z : ℝ,
       Tendsto (fun n => output N (ω n) (x a)) atTop (𝓝 z)
-
-/-- On any coupling of iid standard Gaussian per-width parameters of a regular square-width network, almost surely the squared change of the trainable Jacobian on each fixed-radius raw-parameter ball tends to zero, uniformly on the fixed finite input set [T:1329,1355–1360,1498–1509].
-    Used by: No rule consumes this claim. -/
-def gradient_ball_limit_identity : Prop :=
-  ∀ {d s e v M K b : ℕ} (N : Network d s e v M K) (x : Fin b → Input s d)
-      (hN : N.Regular) {Ω : Type u} [MeasurableSpace Ω] (ν : Measure Ω)
-      (u : ∀ n, Ω → Parameters d e v M n → ℝ)
-      (hu : ∀ n, MeasurePreserving (u n) ν (stdG (Parameters d e v M n))),
-    ∀ᵐ ω ∂ν, StableGradients N x (fun n => u n ω)
-
-/-- For a regular square-width network on a fixed finite input set, each entry of its initial NTK under iid standard Gaussian raw parameters converges completely to the corresponding entry of a deterministic PSD matrix [T:577–588,1014–1027].
-    Used by: No rule consumes this claim. -/
-def initial_tangent_limit_identity : Prop :=
-  ∀ {d s e v M K b : ℕ} (N : Network d s e v M K) (x : Fin b → Input s d) (hN : N.Regular),
-    ∃ Θ : Matrix (Fin b) (Fin b) ℝ, Θ.PosSemidef ∧
-      ∀ a a', CompleteLimit (fun n (w : Parameters d e v M n → ℝ) =>
-        initNTK N w (x a) (x a')) (Θ a a')
 
 /-- For a regular square-width network, assume complete entrywise convergence of the initialization NTK to Θ and joint almost-sure initial output convergence on the given coupling of the iid Gaussian per-width raw laws. On one almost-sure event the unit-step, batch-one SGD outputs converge to frozen-kernel iterates for all schedules on the fixed input set, continuous slope sequences, and finite times. This sufficient-regularity form of thm:main assumes Network.Regular (everywhere differentiable gates with jointly PL partials). ReLU and weak-derivative gates remain open [T:593–602,1076–1082,1159–1185].
     Used by: No rule consumes this claim. -/
@@ -235,5 +215,20 @@ def ntk_trajectory_in_distribution_identity : Prop :=
           atTop (fun (ω : Noise d e v M b) (t : Fin (T + 1)) =>
             kernelIterate Θ sample (fun j => deriv (loss j)) (CFC.sqrt G *ᵥ ω.2) t)
           (fun n => stdG (Parameters d e v M n)) (noiseLaw d e v M b)
+
+/-- Take scalar input 1, a trained embedding U, one trained square matrix W, the feature 1 + (W U/√n)² and a trained readout, with iid standard Gaussian raw parameters [T:581–588]. The network is regular. Its initial feature Gram and NTK converge completely to G and Θ with 1 ≤ G ≤ Θ (the readout block of the NTK is the feature Gram; exact values are not computed). On the constructed coupling, unit-step batch-one SGD converges to the frozen-Θ recursion from the GP start, and on TP1's independent-width product [L:4104] the initial output has no limit almost surely (tp2b §9a#7).
+    Used by: No rule consumes this claim. -/
+def regular_matrix_network_identity : Prop :=
+  matrixNetwork.Regular ∧
+    (∃ G Θ : Matrix (Fin 1) (Fin 1) ℝ, InitialLimits matrixNetwork unitInput G Θ ∧ 1 ≤ G 0 0 ∧ G 0 0 ≤ Θ 0 0 ∧
+      ∃ u : ∀ n, Noise 1 1 0 1 1 → Parameters 1 1 0 1 n → ℝ,
+        (∀ n, MeasurePreserving (u n) (noiseLaw 1 1 0 1 1) (stdG (Parameters 1 1 0 1 n))) ∧
+        ∀ᵐ ω ∂(noiseLaw 1 1 0 1 1), ∀ (sample : ℕ → Fin 1) (loss : ℕ → ℝ → ℝ), (∀ t, ContDiff ℝ 1 (loss t)) →
+          ∀ t a, Tendsto
+            (fun n => output matrixNetwork (iterate matrixNetwork (u n ω) (unitInput ∘ sample)
+              (fun j => deriv (loss j)) t) (unitInput a))
+            atTop (𝓝 (kernelIterate Θ sample (fun j => deriv (loss j)) (CFC.sqrt G *ᵥ ω.2) t a))) ∧
+    ∀ᵐ ω ∂Measure.infinitePi (fun n => stdG (Parameters 1 1 0 1 n)), ¬ ∃ z : ℝ,
+      Tendsto (fun n => output matrixNetwork (ω n) (unitInput 0)) atTop (𝓝 z)
 
 end TensorEngine

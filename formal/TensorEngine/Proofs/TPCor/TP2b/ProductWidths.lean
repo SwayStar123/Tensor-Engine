@@ -82,11 +82,8 @@ private theorem no_limit_of_two_tails {y : ℕ → ℝ}
   · exact h.2 ((hz.eventually (gt_mem_nhds (show z < (1 : ℝ) by linarith))).mono
       fun _ hn => not_lt_of_ge hn.le)
 
-/- TP2b, thm:main [T:597]: "Then, for any $\xi$ and $t$, $f_t(\xi)$ converges almost surely to a random variable
-   $\mathring f_t(\xi)$ as width $\to \infty$, such that". Take t = 0, ξ = 1, one hidden layer with the smooth
-   constant gate 1, independent standard Gaussian u,v, NTK factors 1 and 1/√n, unit-step SGD and zero loss.
-   TP2b specifies no cross-width space. TP1 [L:4104]: "Let $\basespace$ be the product space obtained
-   from multiplying together the corresponding probability space for each $n$." -/
+/- TP2b thm:main [T:597] on TP1's product space [L:4104] (quoted in tp2b §9a#7): t = 0, ξ = 1, one hidden
+   layer with the smooth constant gate 1, independent standard Gaussian u, v, NTK factors 1 and 1/√n. -/
 /-- TP2b `thm:main` [T:597] fails on independent widths already at initialization. -/
 theorem independent_widths_no_output_limit :
     ∀ᵐ ω ∂Measure.infinitePi oneLayerLaw, ¬ ∃ z : ℝ,
@@ -97,11 +94,14 @@ theorem independent_widths_no_output_limit :
 /-- A positive GP variance forces oscillation of the executed output on the independent-width space. -/
 theorem independent_widths_no_limit_of_pos_variance {d s e v M K b : ℕ}
     (N : Network d s e v M K) (x : Fin b → Input s d) (hN : N.Regular)
-    {G : Matrix (Fin b) (Fin b) ℝ} (hG : G.PosSemidef)
+    {G : Matrix (Fin b) (Fin b) ℝ}
     (hg : ∀ a a', CompleteLimit (fun n (w : Parameters d e v M n → ℝ) =>
       featureGram N x w a a') (G a a')) (a : Fin b) (ha : 0 < G a a) :
     ∀ᵐ ω ∂Measure.infinitePi (fun n => stdG (Parameters d e v M n)), ¬ ∃ z : ℝ,
       Tendsto (fun n => output N (ω n) (x a)) atTop (𝓝 z) := by
+  have hG : G.PosSemidef := CLT.posSemidef_of_cvp
+    (fun n w => CLT.gram_posSemidef n (fun a => feature N w (x a)))
+    (fun a a' ε hε => Rate.rateIdeal_summableRate.null (hg a a' ε hε))
   let μ := fun n => stdG (Parameters d e v M n)
   let ν := noiseLaw d e v M b
   let Z := fun p : Noise d e v M b => (CFC.sqrt G *ᵥ p.2) a

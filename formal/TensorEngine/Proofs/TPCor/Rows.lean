@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.Blocks.RectZdot.Orth
 import TensorEngine.Proofs.NoRank.Initial.Encoding
+import TensorEngine.Proofs.Programs.Initial.BPLike
 import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.ProgramsAS.Initial
 import TensorEngine.Proofs.TPCor.GaussianInnovation
