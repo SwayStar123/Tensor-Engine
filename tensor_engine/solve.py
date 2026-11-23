@@ -3282,6 +3282,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _state_one_sided_gradients(d, optimizer, geometry)
     _concat_consumers(d, optimizer, geometry)
     _state_upstream_premises(d, optimizer)
+    _state_invariance_premises(d)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
@@ -3553,6 +3554,23 @@ def _state_upstream_premises(d: Derivation, optimizer) -> None:
             d.stated = tuple(dict.fromkeys(d.stated + (premise,)))
             for name in names:
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (premise,)))
+
+
+def _state_invariance_premises(d: Derivation) -> None:
+    """State what the invariances the derivation reads rest on (`onset.Invariances`: a floored norm read as a scale
+    symmetry), on the stepped parameters whose gradient they cut a part of: those upstream of a tensor the loss ignores
+    (`onset.loss_ignored`) or of a depth-stack read `profiled_reads` leaves out, and one with a use the loss ignores
+    (`Invariances.null_uses`)."""
+    from .onset import invariances, loss_ignored, loss_scale_invariant      # cycle: onset imports solve
+    found = invariances(d.graph)
+    read = loss_ignored(d.graph) | (stack_reads(d.graph) & loss_scale_invariant(d.graph))
+    for op in d.graph.ops:
+        cut = {name: found.relies[op.output.name] for name in upstream_params([op.output])} if op.output.name in read \
+            else {op.param.name: found.reliance[op.param.name]} if op.output.name in found.null_uses else {}
+        for name, premises in cut.items():
+            if name in d.params and premises:
+                d.stated = tuple(dict.fromkeys((*d.stated, *premises)))
+                d.param_stated[name] = tuple(dict.fromkeys((*d.param_stated.get(name, ()), *premises)))
 
 
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
@@ -8282,16 +8300,19 @@ def keeps_history(start: Op) -> bool:
     return primitives.of(start).earliest_gradient(start, ONE, []) is not None
 
 
-def profiled_reads(graph: Graph) -> frozenset[str]:
-    """The outputs of the ops reading a depth stack (`keeps_history`) whose scale the loss sees (no normaliser after
-    them: `onset.loss_scale_invariant`). A read at block l is the stack's state over l; only there does its 1/l reach
-    the loss, so that the early blocks' reads send the early entries more than the representative read
-    (`depth_stack.EARLY_READS`)."""
-    from .onset import loss_scale_invariant        # cycle: onset imports solve
-    invariant = loss_scale_invariant(graph)
-    return frozenset(op.output.name for op in graph.ops if not _in_stream(op) and op.output.name not in invariant
+def stack_reads(graph: Graph) -> frozenset[str]:
+    """The outputs of the ops reading a depth stack (`keeps_history`)."""
+    return frozenset(op.output.name for op in graph.ops if not _in_stream(op)
                      and any(t.producer is not None and _in_stream(t.producer)
                              and keeps_history(graph.stream_of(t).producer) for t in op.inputs))
+
+
+def profiled_reads(graph: Graph) -> frozenset[str]:
+    """The `stack_reads` whose scale the loss sees (no normaliser after them: `onset.loss_scale_invariant`). A read at
+    block l is the stack's state over l; only there does its 1/l reach the loss, so that the early blocks' reads send
+    the early entries more than the representative read (`depth_stack.EARLY_READS`)."""
+    from .onset import loss_scale_invariant        # cycle: onset imports solve
+    return stack_reads(graph) - loss_scale_invariant(graph)
 
 
 def _earliest(streams: dict, reads: dict) -> dict:

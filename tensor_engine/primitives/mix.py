@@ -362,6 +362,13 @@ class Mix(Primitive):
             cen[1][axis] = mono_max(terms) if terms else None
         return grads, cen
 
+    def upstream_stated(self, op, d, optimizer):
+        # what `copy_backward`'s read "seen only up to a rescaling" rests on (a floored norm's)
+        from ..onset import invariances
+        found = invariances(d.graph)
+        scaled = not op.attrs.get("targets") and SCALE in found.kinds[op.output.name]
+        return tuple(found.relies[op.output.name]) if scaled else ()
+
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear in the weights and the values, times a fixed factor
 

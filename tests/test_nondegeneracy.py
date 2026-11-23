@@ -10,8 +10,7 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
-from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
-                                       NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 
@@ -628,12 +627,11 @@ def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(rando
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))
 
 
-def test_a_gain_frozen_before_a_norm_states_the_norms_eps_dominance():
-    """The freeze is exact without an eps; with one it holds only while the norm's moment dominates it (a large eps makes
-    the gain's gradient nonzero): the frozen gain's rule then states the norm's own eps-dominance, derived from the
-    norm's `Rescaling.stated`."""
+def test_a_gain_frozen_before_a_norm_states_the_norms_eps_negligible():
+    """The freeze is exact without an eps; with one the gain's gradient is the share eps / (m + eps) of the norm's
+    input's (nonzero): the frozen gain's rule then states that share negligible, from the norm's `Rescaling.stated`."""
 
-    for eps, stated in ((0.0, ()), (100.0, (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE))):
+    for eps, stated in ((0.0, ()), (100.0, (NORM_EPS_NEGLIGIBLE,))):
         d = derive_for(_gain_before_norm(GAIN_PLACEMENTS["direct"], eps)(lambda dim: ()), ADAM)
         assert parameterize(d, ADAM)["s"].assumes == (LOSS_INVARIANT_PARAMETER,) + stated
 

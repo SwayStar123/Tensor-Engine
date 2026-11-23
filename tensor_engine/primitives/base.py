@@ -608,8 +608,9 @@ class Primitive:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
         return ()
 
-    def unit_l2_over(self, op: Op) -> tuple | None:
-        """The extents over which the output has unit L2 norm on every input (up to an epsilon), or None."""
+    def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
+        """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),
+        or None."""
         return None
 
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
@@ -1053,7 +1054,8 @@ class Primitive:
         (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
         output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
         operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
-        all), and the rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
+        all; exactly, or for a rescaling kind under the slot's `Rescaling.stated`, which the readers carry), and the
+        rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
         holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
         (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
         what ``out`` carries."""

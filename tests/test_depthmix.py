@@ -18,7 +18,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules
 from tensor_engine.validate import off
-from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION
+from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, TESTED_USE_NONCANCELLATION
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, ATTNRES_SIZES, attnres_graph, depth_read
@@ -366,13 +366,20 @@ def test_only_reads_whose_scale_the_loss_sees_reach_the_earliest_entry_reading(m
 
 def test_normed_reads_need_no_earliest_entry_reading(monkeypatch):
     """Block AttnRes reads its stack only through norms (`solve.profiled_reads` is empty): every gradient is the
-    representative's, `EARLY_READS` is not stated, and the conformance case measures its layers' average."""
+    representative's, `EARLY_READS` is not stated, and the conformance case measures its layers' average. Under the
+    norms' eps the reads' scale reaches the loss by its share: stated (`NORM_EPS_NEGLIGIBLE`), not at eps 0."""
     from tensor_engine.solve import profiled_reads
     from tensor_engine.validate import earliest_layer
     g = attnres_graph()
     assert profiled_reads(g) == frozenset() and earliest_layer(g) == frozenset()
     d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
-    assert EARLY_READS not in d.stated
+    assert EARLY_READS not in d.stated and NORM_EPS_NEGLIGIBLE in d.stated
+    exact = attnres_graph()
+    for op in exact.ops:
+        if op.kind == "norm":
+            op.attrs["eps"] = 0.0
+    assert profiled_reads(exact) == frozenset()
+    assert NORM_EPS_NEGLIGIBLE not in derive_for(exact, ADAM, Assumptions(gradient_scale="init")).stated
     _representative(monkeypatch)
     assert derive_for(g, ADAM, Assumptions(gradient_scale="init")).grad == d.grad
 

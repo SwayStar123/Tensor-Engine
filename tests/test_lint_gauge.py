@@ -16,7 +16,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, lint, linting
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE
+from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE
 from tensor_engine.exponents import ONE
 from tensor_engine.calculus import Sphere
 from tensor_engine.frontend import ParameterMap
@@ -30,7 +30,7 @@ from tests.test_liveness import GRAPHS, generic_model
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 NEGLIGIBLE_EPS = 1e-30          # far below every normalised moment of the liveness graphs
-EPS = f" (resting on: {NORM_EPS_DOMINANCE.name}, {NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name})"
+EPS = f" (resting on: {NORM_EPS_NEGLIGIBLE.name})"
 MOVES = linting.SCOPES[STREAM]       # the stream direction's note
 
 
@@ -331,9 +331,9 @@ def test_rules_hold_on_the_executed_ops(seed):
                 if not basis:
                     continue
                 if op.kind == "norm":
-                    assert rule.stated == ({0: (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)}
+                    assert rule.stated == ({0: (NORM_EPS_NEGLIGIBLE,)}
                                            if of(op).floored(op) else {}), name
-                if any(NORM_EPS_DOMINANCE in stated for stated in rule.stated.values()):
+                if any(NORM_EPS_NEGLIGIBLE in stated for stated in rule.stated.values()):
                     op = replace(op, attrs={**op.attrs, "eps": NEGLIGIBLE_EPS, "default_eps": False})
                 weights = torch.randn(len(basis), generator=gen, dtype=torch.float64).tolist()
                 logs = [sum(float(v[i]) * r for v, r in zip(basis, weights)) for i in range(len(present))]

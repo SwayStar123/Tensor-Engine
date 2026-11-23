@@ -635,6 +635,7 @@ ASSUMPTION_DISPOSITIONS = {
                                     "depth-uniform envelopes are open"),
     "norm eps dominance": "checked at init on the sampled rows of the base build (`validate.norm_eps_dominance`) — the input mean square need not dominate the executor epsilon",
     "norm eps dominance beyond the sample": "conditional modelling assumption — rows the init check does not sample, and training, need not keep the input mean square above the executor epsilon (a change may cancel the init part)",
+    "norm eps negligible": "conditional modelling assumption — a floored normaliser passes the radial share eps / (m + eps) of an input rescaling, never 0; reading it as a scale symmetry needs m far above the executor epsilon on every row",
     "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",

@@ -1756,6 +1756,15 @@ NORM_EPS_DOMINANCE = Stated(
     "structurally.",
     check="norm_eps_dominance",
     remainder=NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+# What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`); `norm eps
+# dominance` never gave it: m >= eps bounds the radial share by 1/2, not 0.
+NORM_EPS_NEGLIGIBLE = Stated(
+    "norm eps negligible",
+    "on every row this reading uses, at init and in training, the normaliser's floor is negligible beside its "
+    "normalising second moment m. An added epsilon passes the share rho = eps / (m + eps) of a rescaling of its input "
+    "(x . dF/dx = rho F(x), nonzero for every eps > 0); a clamp is degree 0 only on rows strictly above it. The "
+    "reading takes rho = 0: the output unchanged by the rescaling, the gradient along it zero. Strictly stronger "
+    "than `norm eps dominance` (rho <= 1/2).")
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",

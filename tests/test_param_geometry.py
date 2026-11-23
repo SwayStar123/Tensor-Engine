@@ -330,9 +330,9 @@ def test_preset_assignments_equal_the_sphere_constructor(preset, graph):
 @pytest.mark.parametrize("eps", [0.0, 1e-5])
 def test_an_invariance_resting_on_a_statement_proves_nothing(eps):
     """A scalar gain before a norm: the loss ignores its scale exactly without eps, and only while eps is negligible
-    with one (`NORM_EPS_DOMINANCE`: an eps-sized gradient remains). Liveness reads it invariant either way; only the
+    with one (`NORM_EPS_NEGLIGIBLE`: an eps-sized gradient remains). Liveness reads it invariant either way; only the
     exact invariance is a proof (`Liveness.proved`)."""
-    from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+    from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE
     from tensor_engine.liveness import executed, liveness
 
     g = Graph()
@@ -343,5 +343,5 @@ def test_an_invariance_resting_on_a_statement_proves_nothing(eps):
     model, inputs = executed(g, {name: dim.base_size for name, dim in g.dims.items()})
     live = liveness(model, inputs=inputs)
     assert not live.params["scalar__0"].any()
-    assert NORM_EPS_DOMINANCE in live.relies["scalar__0"] if eps else live.relies["scalar__0"] == ()
+    assert NORM_EPS_NEGLIGIBLE in live.relies["scalar__0"] if eps else live.relies["scalar__0"] == ()
     assert bool(live.proved("scalar__0").all()) is (not eps)

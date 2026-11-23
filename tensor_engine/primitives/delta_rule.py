@@ -597,13 +597,15 @@ class DeltaRule(Primitive):
                 and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
             return ()
         root, held, _ = k_held
-        unit = None if root.producer is None else of(root.producer).unit_l2_over(root.producer)
-        axes = range(len(root.dims) - len(unit or ()), len(root.dims))
+        unit, stated = (None if root.producer is None else of(root.producer).unit_l2_over(root.producer)) or ((), ())
+        axes = range(len(root.dims) - len(unit), len(root.dims))
         if not unit or not coordinates.covers(held[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
             return ()
+        rests = "".join(f" under `{s.name}`" for s in stated)
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
-                "theta = ||k||^2 = 1 (up to the norm's eps), so o_t = v_t and the read does not depend on the keys "
-                "(claims.DELTA_RULE_SELF_READ): their gradient is zero, and what only they read is degenerate",)
+                f"theta = ||k||^2 = 1{rests}, so o_t = v_t and the read does not depend on the keys "
+                f"(claims.DELTA_RULE_SELF_READ): their gradient is {'negligible' if stated else 'zero'}, and what only "
+                "they read is degenerate",)
 
     def _decay_issues(self, op):
         memory = op.attrs["memory"]

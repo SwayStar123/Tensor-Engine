@@ -9,7 +9,8 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
-                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL,
+                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORM_EPS_NEGLIGIBLE,
+                           NORMALISER_TAIL,
                            SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
@@ -257,8 +258,10 @@ class Norm(Primitive):
         return dim not in op.attrs["over"].extents
 
     def invariance(self, op, out, copies):
-        # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or
-        # positions (BatchNorm, GroupNorm) sees a different factor per position
+        # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where
+        # `exactly_scale_free`: under a floor `SCALE` is the reading `rescaling` states (`onset.invariances` and
+        # `liveness` carry it; the sweep's ``exact`` drops it); a statistic over batch or positions (BatchNorm,
+        # GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
         position_wise = not couples_slots(op)
@@ -275,18 +278,23 @@ class Norm(Primitive):
         single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
+    def exactly_scale_free(self, op):
+        """Whether the output is exactly degree 0 in the input: the divisor has no floor. An added eps passes the
+        share rho = eps / (m + eps) of a rescaling (x . dF/dx = rho F(x)), the dtype's machine eps included; a clamp is
+        degree 0 only on rows strictly above it, which no certificate here bounds (an init attainment certificate
+        would enter here)."""
+        return not self.floored(op)
+
     def fixed_radius(self, op):
-        # eps-free (0, or the dtype's machine eps: below its statistic's rounding; a clamp at it is then inert) with a
-        # per-position statistic
-        return not couples_slots(op) and (op.attrs["eps"] == 0 or bool(op.attrs.get("default_eps")))
+        return not couples_slots(op) and self.exactly_scale_free(op)        # a per-position statistic
 
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 
     def rescaling(self, op):
-        # degree 0 in x (exactly without eps, else while the normalising moment dominates it); its gain scales it
-        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE,)}
-                        if self.floored(op) else None)
+        # degree 0 in x (`exactly_scale_free`, else while its floor is negligible); its gain scales it
+        return rescaled(op, {0: 0, PARAM: 1},
+                        stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean
@@ -375,7 +383,7 @@ class Norm(Primitive):
         over = op.attrs["over"]
         unit = (op.attrs.get("norm_kind", "rms") == "l2" and op.param is None and over.groups == 1
                 and over.axes is None and op.attrs.get("constant_gain", 1.0) == 1.0)
-        return over.extents if unit else None
+        return (over.extents, self.rescaling(op).stated.get(0, ())) if unit else None
 
     def renormalises_output(self, op):
         constant = op.param is None or (not op.param.zero_init and unknown_value(op) is None)
@@ -395,7 +403,7 @@ class Norm(Primitive):
 
     def floored(self, op):
         """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`).
-        The builder refuses eps < 0, so not floored is exactly eps = 0, the exact scale invariance `rescaling` reads."""
+        The builder refuses eps < 0, so not floored is exactly eps = 0 (`exactly_scale_free`)."""
         return bool(op.attrs.get("default_eps") or op.attrs.get("eps", 1e-12) > 0)
 
     def eps_moment(self, op, ins):
