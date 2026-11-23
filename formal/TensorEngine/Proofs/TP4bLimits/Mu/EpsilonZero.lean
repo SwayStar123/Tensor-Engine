@@ -136,7 +136,9 @@ theorem empirical_population {n : ℕ} (x : PrimitiveDraw 0 V n) (e : Row 0 V 0)
           (es j).eval (initial Fin.elim0 x) l = population (seedMeasure x.1) (es j) (x.1 l) := by
         apply ih j
         exact he.2 j
-      rw [Row.eval, population, integral_seed_product (Nat.zero_lt_of_lt i.isLt)]
+      rw [Row.eval, population]
+      beta_reduce
+      rw [integral_seed_product (Nat.zero_lt_of_lt i.isLt)]
       congr 1
       apply Finset.sum_congr rfl
       intro b _
@@ -186,15 +188,15 @@ private theorem couple_equal_seed_mass (μ ν : Measure (Seed V)) [IsFiniteMeasu
 private theorem trim_seed_cell (μ : Measure (Seed V)) [IsFiniteMeasure μ] (A : Set (Seed V))
     {c : ℝ≥0∞} (hc : c ≤ μ A) : ∃ τ : Measure (Seed V), τ ≤ μ.restrict A ∧ τ Set.univ = c := by
   by_cases hzero : μ A = 0
-  · have hc₀ : c = 0 := le_antisymm (hc.trans_eq hzero) (zero_le _)
-    exact ⟨0, zero_le _, by simp [hc₀]⟩
+  · have hc₀ : c = 0 := le_antisymm (hc.trans_eq hzero) zero_le
+    exact ⟨0, Measure.zero_le _, by simp [hc₀]⟩
   have hscale : c / μ A ≤ 1 := by
     rw [div_eq_mul_inv, ← ENNReal.mul_inv_cancel hzero (measure_ne_top μ A)]
-    exact mul_le_mul_right' hc _
+    gcongr
   refine ⟨(c / μ A) • μ.restrict A, ?_, ?_⟩
   · intro s
     rw [Measure.smul_apply, smul_eq_mul]
-    exact mul_le_of_le_one_left (zero_le _) hscale
+    exact mul_le_of_le_one_left zero_le hscale
   · rw [Measure.smul_apply, smul_eq_mul, Measure.restrict_apply MeasurableSet.univ,
       Set.univ_inter, ENNReal.div_mul_cancel hzero (measure_ne_top μ A)]
 
@@ -216,12 +218,14 @@ private theorem couple_seed_cells (μ ν : Measure (Seed V)) [IsProbabilityMeasu
   have hU : U ≤ μ := calc
     U ≤ ∑ i ∈ s, μ.restrict (A i) := Finset.sum_le_sum fun i _ => hu i
     _ = μ.restrict (⋃ i ∈ s, A i) :=
-      (Measure.restrict_biUnion_finset (hdis.set_pairwise _) (fun i _ => hA i)).symm
+      by rw [Measure.restrict_biUnion_finset (hdis.set_pairwise _) hA, Measure.sum_fintype,
+        Finset.sum_coe_sort _ fun i => μ.restrict (A i)]
     _ ≤ μ := Measure.restrict_le_self
   have hW : W ≤ ν := calc
     W ≤ ∑ i ∈ s, ν.restrict (A i) := Finset.sum_le_sum fun i _ => hv i
     _ = ν.restrict (⋃ i ∈ s, A i) :=
-      (Measure.restrict_biUnion_finset (hdis.set_pairwise _) (fun i _ => hA i)).symm
+      by rw [Measure.restrict_biUnion_finset (hdis.set_pairwise _) hA, Measure.sum_fintype,
+        Finset.sum_coe_sort _ fun i => ν.restrict (A i)]
     _ ≤ ν := Measure.restrict_le_self
   haveI : IsFiniteMeasure U := isFiniteMeasure_of_le μ hU
   haveI : IsFiniteMeasure W := isFiniteMeasure_of_le ν hW
@@ -288,7 +292,7 @@ private theorem small_seed_cells {ε : ℝ} (hε : 0 < ε) {η : ℝ≥0∞} (h�
     have hs : ¬ Set.Ioo (ε / 8) (ε / 4) ⊆ {t | 0 < stdPi V (Metric.sphere (z i) t)} :=
       fun hsub => hinterval (hc.mono hsub)
     obtain ⟨t, ht, hnpos⟩ := Set.not_subset_iff_exists_mem_notMem.mp hs
-    exact ⟨t, ht, le_antisymm (le_of_not_gt hnpos) (zero_le _)⟩
+    exact ⟨t, ht, le_antisymm (le_of_not_gt hnpos) zero_le⟩
   choose r hr hnull using hex
   let U (i : ℕ) := Metric.ball (z i) (r i)
   have hU (i : ℕ) : stdPi V (frontier (U i)) = 0 :=
@@ -302,7 +306,8 @@ private theorem small_seed_cells {ε : ℝ} (hε : 0 < ε) {η : ℝ≥0∞} (h�
         rw [show partialSups U (i + 1) = partialSups U i ∪ U (i + 1) from
           partialSups_succ U i]
         exact ⟨ih.1.union Metric.isOpen_ball,
-          measure_mono_null (frontier_union_subset _ _) (measure_union_null ih.2 (hU (i + 1)))⟩
+          measure_mono_null (frontier_union_subset _ _) (measure_union_null (measure_mono_null Set.inter_subset_left ih.2)
+            (measure_mono_null Set.inter_subset_right (hU (i + 1))))⟩
   let A := disjointed U
   have hA (i : ℕ) : MeasurableSet (A i) ∧ stdPi V (frontier (A i)) = 0 := by
     dsimp only [A]
@@ -317,7 +322,8 @@ private theorem small_seed_cells {ε : ℝ} (hε : 0 < ε) {η : ℝ≥0∞} (h�
         change stdPi V (frontier (U (i + 1) ∩ (partialSups U i)ᶜ)) = 0
         apply measure_mono_null (frontier_inter_subset _ _)
         rw [frontier_compl]
-        exact measure_union_null (hU (i + 1)) (hprefix i).2
+        exact measure_union_null (measure_mono_null Set.inter_subset_left (hU (i + 1)))
+          (measure_mono_null Set.inter_subset_right (hprefix i).2)
   have hdis : Pairwise (fun i j => Disjoint (A i) (A j)) := disjoint_disjointed U
   have hdiam (i : ℕ) (a : Seed V) (ha : a ∈ A i) (b : Seed V) (hb : b ∈ A i) : ‖a - b‖ < ε := by
     have ha' := Metric.mem_ball.1 (disjointed_subset U i ha)
@@ -334,7 +340,7 @@ private theorem small_seed_cells {ε : ℝ} (hε : 0 < ε) {η : ℝ≥0∞} (h�
   have ht : Tendsto (fun i => stdPi V (partialSups U i)) atTop (𝓝 1) := by
     simpa only [Function.comp_def, hpcover, measure_univ] using
       (tendsto_measure_iUnion_atTop (μ := stdPi V) (partialSups_monotone U))
-  obtain ⟨N, hN⟩ := (ht.eventually (gt_mem_nhds hη)).exists
+  obtain ⟨N, hN⟩ := (ht.eventually (lt_mem_nhds hη)).exists
   refine ⟨Finset.range (N + 1), A, fun i => (hA i).1, hdis, fun i => (hA i).2, hdiam, ?_⟩
   rw [← measure_biUnion_finset (hdis.set_pairwise _) (fun i _ => (hA i).1)]
   change η < stdPi V (⋃ i ∈ Finset.range (N + 1), disjointed U i)
@@ -353,7 +359,7 @@ theorem seed_grid_coupling (x : (n : ℕ) → Fin n → Seed V)
   let μ (n : ℕ) : ProbabilityMeasure (Seed V) :=
     if hn : 0 < n then ⟨seedMeasure (x n), seedMeasure_probability hn (x n)⟩ else ν
   have hμ (n : ℕ) (hn : 0 < n) : (μ n : Measure (Seed V)) = seedMeasure (x n) := by
-    simp only [μ, dif_pos hn]
+    simp [μ, hn]
   have hweak : Tendsto μ atTop (𝓝 ν) := by
     apply tendsto_iff_forall_lipschitz_integral_tendsto.2
     intro f _ hLip
@@ -378,23 +384,13 @@ theorem seed_grid_coupling (x : (n : ℕ) → Fin n → Seed V)
     simpa only [min_self] using hi.min hc
   have hsum : Tendsto (fun n => ∑ i ∈ s, min ((μ n : Measure (Seed V)) (A i)) (stdPi V (A i)))
       atTop (𝓝 (∑ i ∈ s, stdPi V (A i))) := tendsto_finsetSum _ fun i _ => hcell i
-  filter_upwards [hsum.eventually (gt_mem_nhds hmass), eventually_gt_atTop 0] with n hm hn
+  filter_upwards [hsum.eventually (lt_mem_nhds hmass), eventually_gt_atTop 0] with n hm hn
   change 1 - ENNReal.ofReal ε < ∑ i ∈ s, min ((μ n : Measure (Seed V)) (A i)) (stdPi V (A i)) at hm
   rw [hμ n hn] at hm
   letI : IsProbabilityMeasure (seedMeasure (x n)) := seedMeasure_probability hn (x n)
   obtain ⟨γ, hf, hs, hγ⟩ := couple_seed_cells (seedMeasure (x n)) (stdPi V) s A hA hdis hdiam
   exact ⟨γ, ⟨⟨measurable_fst, hf⟩, ⟨measurable_snd, hs⟩⟩,
     hγ.trans (tsub_le_iff_tsub_le.2 hm.le)⟩
-
-/-- The empirical seed law has unit mass at each positive width. -/
-private theorem seedMeasure_probability {n : ℕ} (x : Fin n → Seed V) (hn : 0 < n) :
-    IsProbabilityMeasure (seedMeasure x) := by
-  have hn₀ : (n : ℝ≥0∞) ≠ 0 := by exact_mod_cast hn.ne'
-  constructor
-  rw [seedMeasure, Measure.smul_apply, Measure.finsetSum_apply]
-  simp only [smul_eq_mul, measure_univ, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-    nsmul_eq_mul, mul_one]
-  exact ENNReal.inv_mul_cancel hn₀ (ENNReal.natCast_ne_top n)
 
 /-- A diagonal choice of finite box couplings has vanishing displacement in probability. -/
 theorem seed_coupling (x : (n : ℕ) → Fin n → Seed V)
@@ -411,7 +407,7 @@ theorem seed_coupling (x : (n : ℕ) → Fin n → Seed V)
     intro i j hij
     dsimp [radius]
     exact div_le_div_of_nonneg_left zero_le_one (by positivity)
-      (add_le_add_right (by exact_mod_cast hij) 1)
+      (add_le_add (by exact_mod_cast hij) le_rfl)
   let P (n m : ℕ) := ∃ γ : Measure (SeedPair V), Marginals (x n) γ ∧
     γ {z | radius m ≤ ‖z.1 - z.2‖} ≤ ENNReal.ofReal (radius m)
   let level (n : ℕ) := Nat.findGreatest (P n) n
@@ -425,7 +421,7 @@ theorem seed_coupling (x : (n : ℕ) → Fin n → Seed V)
       exact ⟨γ, fun _ => hγ, fun _ => hbound⟩
     · refine ⟨(seedMeasure (x n)).prod (stdPi V), ?_, fun hp => (hP hp).elim⟩
       intro hn
-      letI := seedMeasure_probability (x n) hn
+      letI := seedMeasure_probability hn (x n)
       exact ⟨measurePreserving_fst, measurePreserving_snd⟩
   choose γ hγ using hex
   refine ⟨γ, fun n => (hγ n).1, ?_⟩
@@ -470,7 +466,7 @@ private theorem slotsPB_bound {a k : ℕ} {f : (Fin a → Fin k → ℝ) → ℝ
   have h := hb (pack z)
   simp only [pack, Equiv.symm_apply_apply] at h
   exact h.trans (mul_le_mul_of_nonneg_left
-    (pow_le_pow_left₀ (by positivity) (add_le_add_left hn 1) d) hC)
+    (pow_le_pow_left₀ (by positivity) (add_le_add le_rfl hn) d) hC)
 
 /-- A compact set of continuity points admits a common displacement tolerance. -/
 private theorem compact_displacement {E : Type*} [NormedAddCommGroup E]
@@ -478,7 +474,7 @@ private theorem compact_displacement {E : Type*} [NormedAddCommGroup E]
     {ε : ℝ} (hε : 0 < ε) :
     ∃ d > 0, ∀ z ∈ K, ∀ y, ‖y - z‖ < d → |f y - f z| < ε := by
   classical
-  have hlocal (z : K) : ∃ r > 0, ∀ y, dist y z < r → dist (f y) (f z) < ε / 2 := by
+  have hlocal (z : K) : ∃ r > 0, ∀ y : E, dist y (z : E) < r → dist (f y) (f z) < ε / 2 := by
     obtain ⟨r, hr, h⟩ := Metric.continuousAt_iff.1 (hc z z.property) _ (half_pos hε)
     exact ⟨r, hr, fun _ hy => h hy⟩
   choose r hr hlocal using hlocal
@@ -618,10 +614,13 @@ theorem tame_pair_transfer {a k : ℕ} {Ω : ℕ → Type*} [∀ n, MeasurableSp
         _ ≤ ((2*C) * R^d)^(2*p) := pow_le_pow_left₀ (abs_nonneg _) hdiff _
         _ = _ := by rw [mul_pow, ← pow_mul]
     have hG' := hG.const_mul ((2*C)^(2*p))
+    have hae (w : Ω n) : ‖|A n w - 0|^(2*p)‖ ≤ (2*C)^(2*p) * G w := by
+      rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+      exact hdom w
+    have hmeas : Measurable (fun w => |A n w - 0|^(2*p)) :=
+      ((hAm n hn).sub measurable_const).abs.pow_const _
     have hI : Integrable (fun w => |A n w - 0|^(2*p)) (μ n) :=
-      hG'.mono' (((hAm n hn).sub measurable_const).abs.pow_const _).aestronglyMeasurable
-        (ae_of_all _ fun w => by simpa only [Real.norm_eq_abs, abs_of_nonneg (by positivity : 0 ≤ |A n w - 0|^(2*p))]
-          using hdom w)
+      hG'.mono' hmeas.aestronglyMeasurable (ae_of_all _ hae)
     refine ⟨hI, (integral_mono hI hG' hdom).trans ?_⟩
     rw [integral_const_mul]
     exact mul_le_mul_of_nonneg_left (hM n hn).2 (by positivity)
@@ -645,7 +644,7 @@ private theorem BoundedMoments.comp {Ω Ξ : ℕ → Type*} [∀ n, MeasurableSp
   obtain ⟨C, hC⟩ := hF p
   refine ⟨C, fun n hn => ?_⟩
   obtain ⟨hi, hb⟩ := hC n hn
-  refine ⟨hi.comp_measurePreserving (hg n hn), ?_⟩
+  refine ⟨(hg n hn).integrable_comp_of_integrable hi, ?_⟩
   rw [← (hg n hn).map_eq] at hb hi
   rwa [integral_map (hg n hn).measurable.aemeasurable hi.aestronglyMeasurable] at hb
 
@@ -682,15 +681,24 @@ private theorem boundedMoments_pi {Ω : ℕ → Type*} [∀ n, MeasurableSpace (
   have hs : Integrable (fun w => ∑ i, ‖F i n w‖^p) (μ n) :=
     integrable_finsetSum _ fun i _ => hcoord i
   have hd : Integrable (fun w => 1 + ∑ i, ‖F i n w‖^p) (μ n) := (integrable_const 1).add hs
-  have hm : Measurable (fun w i => F i n w) := measurable_pi_iff.2 fun i => hF i n
+  have hsup : Measurable (Finset.univ.sup fun i w => ‖F i n w‖₊) :=
+    Finset.sup_induction (p := Measurable) measurable_const (fun _ h₁ _ h₂ => h₁.sup h₂)
+      fun i _ => (hF i n).nnnorm
+  have hnorm : Measurable (fun w => ‖fun i => F i n w‖) := by
+    have h : (fun w => ‖fun i => F i n w‖) = fun w =>
+        ((Finset.univ.sup (fun i w => ‖F i n w‖₊)) w : ℝ) := by
+      funext w
+      simp [Pi.norm_def, Finset.sup_apply]
+    rw [h]
+    exact measurable_coe_nnreal_real.comp hsup
   have hi : Integrable (fun w => ‖fun i => F i n w‖^p) (μ n) :=
-    hd.mono' (hm.norm.pow_const p).aestronglyMeasurable (ae_of_all _ fun w => by
+    hd.mono' (hnorm.pow_const p).aestronglyMeasurable (ae_of_all _ fun w => by
       rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
       exact pi_norm_pow_bound (fun i => F i n w) p)
   refine ⟨hi, (integral_mono hi hd fun w => pi_norm_pow_bound (fun i => F i n w) p).trans ?_⟩
   rw [integral_add (integrable_const 1) hs, integral_finsetSum _ (fun i _ => hcoord i)]
   simpa only [integral_const, probReal_univ, one_smul] using
-    add_le_add_left (Finset.sum_le_sum fun i _ => (hC i n hn).2) 1
+    add_le_add le_rfl (Finset.sum_le_sum fun i _ => (hC i n hn).2)
 
 /-- A polynomial envelope transfers all uniform moments to the dominated observable. -/
 private theorem boundedMoments_poly {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {E : Type*}
@@ -723,20 +731,20 @@ private theorem boundedMoments_poly {Ω : ℕ → Type*} [∀ n, MeasurableSpace
       rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
       exact hb w)
   refine ⟨hi, (integral_mono hi hd hb).trans ?_⟩
-  rw [integral_const_mul, integral_add (integrable_const 1) (hM n hn).1, integral_const,
+  rw [integral_const_mul, Pi.add_def, integral_add (integrable_const 1) (hM n hn).1, integral_const,
     probReal_univ, one_smul]
-  exact mul_le_mul_of_nonneg_left (add_le_add_left (hM n hn).2 1) hK
+  exact mul_le_mul_of_nonneg_left (add_le_add le_rfl (hM n hn).2) hK
 
 /-- Assemble the anchor and the inner coordinates as a measurable tuple. -/
 private theorem measurable_cases {α β : Type*} [MeasurableSpace α] [MeasurableSpace β] {r : ℕ}
     {z : α → β} {y : α → Fin r → β} (hz : Measurable z) (hy : Measurable y) :
-    Measurable (fun w i => Fin.cases (z w) (y w) i) := by
+    Measurable (fun w (i : Fin (r+1)) => Fin.cases (motive := fun _ => β) (z w) (y w) i) := by
   apply measurable_pi_iff.2
   intro i
-  refine Fin.cases (motive := fun i => Measurable (fun w => Fin.cases (z w) (y w) i)) ?_ ?_ i
+  refine Fin.cases (motive := fun i => Measurable (fun w => Fin.cases (motive := fun _ => β) (z w) (y w) i)) ?_ ?_ i
   · simpa only [Fin.cases_zero] using hz
   · intro j
-    simpa only [Fin.cases_succ] using (measurable_pi_apply j).comp hy
+    simpa only [Fin.cases_succ, Function.comp_def] using (measurable_pi_apply j).comp hy
 
 /-- Isolate the anchor in a product of independent slots. -/
 private theorem cases_preserving {α : Type*} [MeasurableSpace α] (μ : Measure α)
@@ -749,7 +757,8 @@ private theorem cases_preserving {α : Type*} [MeasurableSpace α] (μ : Measure
       (MeasurableEquiv.piFinSuccAbove (fun _ : Fin (r+1) => α) 0).symm w =
         (fun i => Fin.cases w.1 w.2 i) := by
     simp only [MeasurableEquiv.piFinSuccAbove_symm_apply, Fin.insertNthEquiv, Equiv.coe_fn_mk,
-      Fin.insertNth_zero', Fin.cons]
+      Fin.insertNth_zero']
+    rfl
   exact (funext hcases) ▸ h
 
 /-- Mapping each inner coordinate commutes with integration against its marginal. -/
@@ -785,9 +794,9 @@ private theorem inner_moment {α β : Type*} [MeasurableSpace α] [MeasurableSpa
     exact (convexOn_pow p).map_integral_le (continuous_id.pow p).continuousOn isClosed_Ici
       (ae_of_all _ fun y => abs_nonneg (F (z,y))) h₁.abs h₂
   have hi : Integrable (fun z => |g z|^p) μ :=
-    hp.integral_prod_right.mono' (hg.abs.pow_const p).aestronglyMeasurable (hle.mono fun z hz => by
+    hp.integral_prod_left.mono' (hg.abs.pow_const p).aestronglyMeasurable (hle.mono fun z hz => by
       rwa [Real.norm_eq_abs, abs_of_nonneg (by positivity)])
-  refine ⟨hi, (integral_mono_ae hi hp.integral_prod_right hle).trans_eq ?_⟩
+  refine ⟨hi, (integral_mono_ae hi hp.integral_prod_left hle).trans_eq ?_⟩
   exact (integral_prod _ hp).symm
 
 /-- The first slot of a product law can retain an averaged row with no growth in its moments. -/
@@ -799,8 +808,9 @@ private theorem slot_moment {α : Type*} [MeasurableSpace α] {μ : Measure α} 
     Integrable (fun z => |g z|^p) μ ∧
       (∫ z, |g z|^p ∂μ) ≤ ∫ w, |F w|^p ∂(Measure.pi fun _ : Fin (r+1) => μ) := by
   have hsplit := cases_preserving μ r
-  have hs := inner_moment (hF.comp_measurePreserving hsplit) hg heq p
-    (hp.comp_measurePreserving hsplit)
+  have hs := inner_moment (F := fun w => F (fun i => Fin.cases w.1 w.2 i))
+    (hsplit.integrable_comp_of_integrable hF) hg heq p
+    (hsplit.integrable_comp_of_integrable hp)
   have hmap : (∫ w, |F (fun i => Fin.cases w.1 w.2 i)|^p
           ∂(μ.prod (Measure.pi fun _ : Fin r => μ))) =
         ∫ w, |F w|^p ∂(Measure.pi fun _ : Fin (r+1) => μ) := by
@@ -836,8 +846,9 @@ private theorem boundedMoments_sub {Ω : ℕ → Type*} [∀ n, MeasurableSpace 
   refine boundedMoments_poly hμ (paired_moments hμ hU hZ hu hz)
     (fun n => (hU n).sub (hZ n)) (C := 1) (d := 1) zero_le_one (fun n w => ?_)
   have h := norm_sub_le (U n w) (Z n w)
-  rw [Real.norm_eq_abs] at h
-  rw [Real.norm_eq_abs, abs_of_nonneg (by positivity), one_mul, pow_one]
+  rw [Real.norm_eq_abs (U n w - Z n w)] at h
+  have hn : 0 ≤ 1 + ‖U n w‖ + ‖Z n w‖ := by positivity
+  rw [Real.norm_eq_abs (1 + ‖U n w‖ + ‖Z n w‖), abs_of_nonneg hn, one_mul, pow_one]
   linarith
 
 /-- Population rows are Borel functions of the anchor seed. -/
@@ -913,7 +924,7 @@ theorem population_coupling (x : (n : ℕ) → Fin n → Seed V) (γ : ℕ → M
       · have hzero : seedMeasure (x 0) = 0 := by simp [seedMeasure]
         rw [hzero]
         infer_instance
-      · letI := seedMeasure_probability (x n) (Nat.pos_of_ne_zero hn)
+      · letI := seedMeasure_probability (hn := Nat.pos_of_ne_zero hn) (x := x n)
         infer_instance
     exact (population_measurable _ e he).comp measurable_fst
   have hR (e : Row 0 V 0) (he : GoodAt (stdPi V) e) (n : ℕ) : Measurable (R e n) :=
@@ -943,9 +954,9 @@ theorem population_coupling (x : (n : ℕ) → Fin n → Seed V) (γ : ℕ → M
       rw [Real.norm_eq_abs] at h
       linarith
     have hvL : BoundedMoments γ (L (.vector v)) := boundedMoments_poly hγ hleft
-      (hL _ trivial) (C := 1) (d := 1) zero_le_one (fun _ z => by simpa only [L, population, one_mul, pow_one] using hv z.1)
+      (hL (.vector v) trivial) (C := 1) (d := 1) zero_le_one (fun _ z => by simpa only [L, population, one_mul, pow_one] using hv z.1)
     have hvR : BoundedMoments γ (R (.vector v)) := boundedMoments_poly hγ hright
-      (hR _ trivial) (C := 1) (d := 1) zero_le_one (fun _ z => by simpa only [R, population, one_mul, pow_one] using hv z.2)
+      (hR (.vector v) trivial) (C := 1) (d := 1) zero_le_one (fun _ z => by simpa only [R, population, one_mul, pow_one] using hv z.2)
     refine ⟨hvL, hvR, fun q hq => ?_⟩
     have hvD : CvP γ (fun n z => L (.vector v) n z - R (.vector v) n z) 0 := by
       apply CvP.of_le (fun ε n => γ n {z | ε ≤ |‖z.1 - z.2‖ - 0|}) hz
@@ -958,8 +969,8 @@ theorem population_coupling (x : (n : ℕ) → Fin n → Seed V) (γ : ℕ → M
         rw [sub_zero] at hz' ⊢
         rw [abs_of_nonneg (norm_nonneg _)]
         exact hz'.trans hcoord
-    obtain ⟨C, hC⟩ := boundedMoments_sub hγ (hL _ trivial) (hR _ trivial) hvL hvR (2*q)
-    exact integral_pow_of_cvp_pos hγ hvD (fun n _ => (hL _ trivial n).sub (hR _ trivial n)) hq
+    obtain ⟨C, hC⟩ := boundedMoments_sub hγ (hL (.vector v) trivial) (hR (.vector v) trivial) hvL hvR (2*q)
+    exact integral_pow_of_cvp_pos hγ hvD (fun n _ => (hL (.vector v) trivial n).sub (hR (.vector v) trivial n)) hq
       (fun n hn => by simpa only [Real.norm_eq_abs] using hC n hn)
   | scalar s => exact Fin.elim0 s
   | mul m _ _ _ => exact Fin.elim0 m
@@ -1010,7 +1021,8 @@ theorem population_coupling (x : (n : ℕ) → Fin n → Seed V) (γ : ℕ → M
       have hdiff := boundedMoments_sub hγ (hL _ (he'.1 j)) (hR _ (he'.1 j))
         (hchild j).1 (hchild j).2.1
       obtain ⟨_, hI⟩ := hdiff 1
-      exact cvp_eval_of_l1 hγ a (fun n => (hL _ (he'.1 j) n).sub (hR _ (he'.1 j) n))
+      exact cvp_eval_of_l1 (D := fun n z => L (es j) n z - R (es j) n z) hγ a
+        (fun n => (hL _ (he'.1 j) n).sub (hR _ (he'.1 j) n))
         (fun n hn => by simpa only [Real.norm_eq_abs, pow_one] using (hI n hn).1)
         (by simpa only [pow_one] using (hchild j).2.2 1 Nat.one_pos)
     have hsum₁ (a : Fin (r+1)) : CvP P (fun n w => ∑ j, |U n w a j - Z n w a j|) 0 := by
@@ -1049,7 +1061,7 @@ theorem population_coupling (x : (n : ℕ) → Fin n → Seed V) (γ : ℕ → M
         L (.outer f es) n z = ∫ y : Fin r → SeedPair V, F n (fun i => Fin.cases z y i)
           ∂(Measure.pi fun _ => γ n) := by
       letI := hγ n hn
-      letI := seedMeasure_probability (x n) hn
+      letI := seedMeasure_probability (hn := hn) (x := x n)
       exact (integral_cases_map (hmarg n hn).1
         (hf.comp (measurable_pi_iff.2 fun a => measurable_pi_iff.2 fun j =>
           (population_measurable _ _ (he'.1 j)).comp (measurable_pi_apply a))) z).symm
@@ -1091,11 +1103,15 @@ theorem population_coupling (x : (n : ℕ) → Fin n → Seed V) (γ : ℕ → M
     have hE : ∀ᵐ z ∂γ n, L (.outer f es) n z - R (.outer f es) n z =
         ∫ y : Fin r → SeedPair V, (F n (fun i => Fin.cases z y i) - G n (fun i => Fin.cases z y i))
           ∂(Measure.pi fun _ => γ n) := by
-      filter_upwards [(hIF.comp_measurePreserving hsplit).prod_right_ae,
-        (hIG.comp_measurePreserving hsplit).prod_right_ae] with z hzF hzG
-      rw [hLi n hn z, hRi n hn z, integral_sub hzF hzG]
+      filter_upwards [(hsplit.integrable_comp_of_integrable hIF).prod_right_ae,
+        (hsplit.integrable_comp_of_integrable hIG).prod_right_ae] with z hzF hzG
+      have hzF' : Integrable (fun y : Fin r → SeedPair V => F n (fun i => Fin.cases z y i))
+          (Measure.pi fun _ => γ n) := hzF
+      have hzG' : Integrable (fun y : Fin r → SeedPair V => G n (fun i => Fin.cases z y i))
+          (Measure.pi fun _ => γ n) := hzG
+      rw [hLi n hn z, hRi n hn z, integral_sub hzF' hzG']
     exact (slot_moment (hIF.sub hIG) ((hL _ he' n).sub (hR _ he' n)) hE q
-      (by simpa only [Real.norm_eq_abs] using (hDq n hn).1)).2
+      (by simpa only [Real.norm_eq_abs, Pi.sub_apply] using (hDq n hn).1)).2
 
 /-- Integrating the inner Gaussian slots preserves polynomial growth in the anchor. -/
 private theorem population_pb : (e : Row 0 V 0) → GoodAt (stdPi V) e →
@@ -1112,11 +1128,13 @@ private theorem population_pb : (e : Row 0 V 0) → GoodAt (stdPi V) e →
     have hC₀ : 0 ≤ C₀ := Finset.sum_nonneg fun j _ => hC j
     let K (w : Seed V × (Fin r → Seed V)) :=
       f (fun a j => population (stdPi V) (es j) (Fin.cases w.1 w.2 a))
+    have hcm (a : Fin (r + 1)) :
+        Measurable (fun w : Seed V × (Fin r → Seed V) => (Fin.cases w.1 w.2 a : Seed V)) := by
+      rcases Fin.eq_zero_or_eq_succ a with rfl | ⟨b, rfl⟩
+      · exact measurable_fst
+      · exact (measurable_pi_apply b).comp measurable_snd
     have hK : Measurable K := (GoodAt.borel (.outer f es) he).1.comp
-      (measurable_pi_iff.2 fun a => measurable_pi_iff.2 fun j => (hm j).comp (by
-        refine Fin.cases ?_ (fun b => ?_) a
-        · exact measurable_fst
-        · exact (measurable_pi_apply b).comp measurable_snd))
+      (measurable_pi_iff.2 fun a => measurable_pi_iff.2 fun j => (hm j).comp (hcm a))
     let P := A * (1 + C₀) ^ s
     let d := Q * s
     have hP : 0 ≤ P := by
@@ -1126,9 +1144,9 @@ private theorem population_pb : (e : Row 0 V 0) → GoodAt (stdPi V) e →
       let z (b : Fin ((r + 1) * k)) :=
         population (stdPi V) (es (finProdFinEquiv.symm b).2)
           (Fin.cases w.1 w.2 (finProdFinEquiv.symm b).1)
-      have hslot (a : Fin (r + 1)) : ‖Fin.cases w.1 w.2 a‖ ≤ ‖w‖ := by
+      have hslot (a : Fin (r + 1)) : ‖(Fin.cases w.1 w.2 a : Seed V)‖ ≤ ‖w‖ := by
         rw [Prod.norm_def]
-        refine Fin.cases ?_ (fun b => ?_) a
+        rcases Fin.eq_zero_or_eq_succ a with rfl | ⟨b, rfl⟩
         · exact le_max_left _ _
         · exact (norm_le_pi_norm w.2 b).trans (le_max_right _ _)
       have hz : ‖z‖ ≤ C₀ * (1 + ‖w‖) ^ Q := by
@@ -1138,9 +1156,9 @@ private theorem population_pb : (e : Row 0 V 0) → GoodAt (stdPi V) e →
         have hjC : C j ≤ C₀ := Finset.single_le_sum (f := C) (fun l _ => hC l) (Finset.mem_univ j)
         have hjq : q j ≤ Q := Finset.single_le_sum (f := q) (fun l _ => Nat.zero_le (q l)) (Finset.mem_univ j)
         rw [Real.norm_eq_abs]
-        calc |z b| ≤ C j * (1 + ‖Fin.cases w.1 w.2 a‖) ^ q j := hb j _
+        calc |z b| ≤ C j * (1 + ‖(Fin.cases w.1 w.2 a : Seed V)‖) ^ q j := hb j _
           _ ≤ C j * (1 + ‖w‖) ^ q j := mul_le_mul_of_nonneg_left
-            (pow_le_pow_left₀ (by positivity) (add_le_add_left (hslot a) 1) _) (hC j)
+            (pow_le_pow_left₀ (by positivity) (add_le_add le_rfl (hslot a)) _) (hC j)
           _ ≤ C₀ * (1 + ‖w‖) ^ Q := mul_le_mul hjC
             (pow_le_pow_right₀ (le_add_of_nonneg_right (norm_nonneg w)) hjq)
             (by positivity) hC₀
@@ -1235,17 +1253,21 @@ theorem good_quadrature (x : (n : ℕ) → Fin n → Seed V)
     let draw : PrimitiveDraw 0 V n := (x n, fun b => Fin.elim0 b.1)
     change population (seedMeasure draw.1) e (draw.1 i) = _
     rw [← empirical_population draw e (GoodAt.borel e he') i]
-    simp [e, Row.point, Row.eval, Fintype.sum_unique]
+    simp [e, Row.point, Row.eval]
+    rfl
   have hbound (n : ℕ) (hn : 0 < n) :
       |A n - (∫ z, Z z ∂stdPi V)| ≤ ∫ z, |U n z.1 - Z z.2| ^ (1 : ℕ) ∂γ n := by
     have hU := (integrate_seedMeasure hn (x n) (U n)).1
-    have hi := hU.comp_measurePreserving (hγ n hn).1
-    have hj := hZ.comp_measurePreserving (hγ n hn).2
+    have hi : Integrable (fun z : SeedPair V => U n z.1) (γ n) :=
+      (hγ n hn).1.integrable_comp_of_integrable hU
+    have hj : Integrable (fun z : SeedPair V => Z z.2) (γ n) :=
+      (hγ n hn).2.integrable_comp_of_integrable hZ
     have hleft : (∫ z, U n z.1 ∂γ n) = ∫ z, U n z ∂seedMeasure (x n) :=
       (hγ n hn).1.hasLaw.integral_comp hU.aestronglyMeasurable
     have hright : (∫ z, Z z.2 ∂γ n) = ∫ z, Z z ∂stdPi V :=
       (hγ n hn).2.hasLaw.integral_comp hZ.aestronglyMeasurable
-    rw [← hmean n hn, ← hleft, ← hright, ← integral_sub hi hj, pow_one]
+    rw [← hmean n hn, ← hleft, ← hright, ← integral_sub hi hj]
+    simp only [pow_one]
     exact abs_integral_le_integral_abs
   change Tendsto A atTop (𝓝 (∫ z, f (fun j => population (stdPi V) (es j) z) ∂stdPi V))
   simp_rw [← hpop]
@@ -1322,7 +1344,7 @@ private theorem slotsPB_of_pl {r k : ℕ} {f : (Fin (r+1) → Fin k → ℝ) →
     (pi_norm_le_iff_of_nonneg (norm_nonneg z)).2 fun a =>
       (pi_norm_le_iff_of_nonneg (norm_nonneg z)).2 fun j => norm_le_pi_norm z (finProdFinEquiv (a, j))
   exact (h.growth (expand z)).trans (mul_le_mul_of_nonneg_left
-    (pow_le_pow_left₀ (by positivity) (add_le_add_left hnorm 1) (p+1))
+    (pow_le_pow_left₀ (by positivity) (add_le_add le_rfl hnorm) (p+1))
     (add_nonneg (abs_nonneg _) (abs_nonneg _)))
 
 /-- An everywhere continuous outer kernel needs no check on the law of its slots. -/
@@ -1401,8 +1423,11 @@ private theorem outerAdjoint_good {r k : ℕ} {f : (Fin (r+1) → Fin k → ℝ)
     obtain ⟨L, p, h⟩ := hf.2 a j
     have hg : Continuous (gather a) := continuous_pi fun b => continuous_pi fun l =>
       (continuous_apply l.castSucc).comp (continuous_apply (perm a b))
-    exact ((continuous_apply (Fin.last k)).comp (continuous_apply (perm a 0))).mul
-      (h.continuous.comp hg)
+    have h1 : Continuous fun z : Fin (r+1) → Fin (k+1) → ℝ => z (perm a 0) (Fin.last k) :=
+      (continuous_apply (Fin.last k)).comp (continuous_apply (perm a 0))
+    have h2 : Continuous fun z : Fin (r+1) → Fin (k+1) → ℝ => slotPartial f a j (gather a z) :=
+      h.continuous.comp hg
+    exact h1.mul h2
   · intro l
     refine Fin.lastCases ?_ (fun i => ?_) l
     · simpa only [Fin.snoc_last] using hbar
@@ -1423,7 +1448,7 @@ private theorem pull_good (A : Fields 0 V 0) (hA : ∀ v, GoodAt (stdPi V) (A.ve
     change GoodAt (stdPi V) (if v = j then bar else Row.const 0)
     split
     · exact hb
-    · exact goodAt_point_cont (PB.const (m := 0) 0) continuous_const Fin.elim0
+    · exact goodAt_point_cont (PB.const (m := 0) 0) continuous_const fun i => Fin.elim0 i
   | .scalar s, _, _, _, _ => Fin.elim0 s
   | .mul m _ _, _, _, _, _ => Fin.elim0 m
   | .outer f es, bar, h, hb, v =>
@@ -1564,7 +1589,7 @@ private theorem adam_eps_zero_regular (c : AdamMlp.Cfg) (he : c.ε = 0)
     by_cases hz : denominator g = 0
     · rw [hz, div_zero, abs_zero]
       exact hb
-    have hpos : 0 < denominator g := lt_of_le_of_ne (Real.sqrt_nonneg _) hz.symm
+    have hpos : 0 < denominator g := lt_of_le_of_ne (Real.sqrt_nonneg _) (Ne.symm hz)
     rw [abs_div, abs_of_pos hpos, div_le_iff₀ hpos]
     exact AdamMlp.ratio_num_le (a := AdamMlp.wa c k) hd g
   · rintro g ⟨j, hj⟩
@@ -1620,12 +1645,18 @@ private theorem population_point_adjoint (μ : Measure (Seed V)) [IsProbabilityM
       population μ bar x * slotPartial f 0 j (fun _ l => population μ (es l) x) := by
   simp only [outerAdjoint, population_outer_zero, Fin.sum_univ_one, Equiv.swap_self,
     Equiv.refl_apply, Fin.snoc_last, Fin.snoc_castSucc]
+  exact Finset.sum_eq_single_of_mem (0 : Fin 1) (Finset.mem_univ _)
+    (fun b _ hb => absurd (Subsingleton.elim b 0) hb)
 
 /-- Reading an anchor coordinate composes the slot and coordinate projections. -/
 private theorem hasFDerivAt_point_coord (i : Fin D) (z : Fin 1 → Fin D → ℝ) :
     HasFDerivAt (𝕜 := ℝ) (fun w : Fin 1 → Fin D → ℝ => w 0 i)
-      ((ContinuousLinearMap.proj i).comp (ContinuousLinearMap.proj (0 : Fin 1))) z :=
-  (hasFDerivAt_apply (𝕜 := ℝ) i (z 0)).comp z (hasFDerivAt_apply (0 : Fin 1) z)
+      ((ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin D => ℝ) i).comp
+        (ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin 1 => Fin D → ℝ) (0 : Fin 1))) z :=
+  by
+  have h1 := hasFDerivAt_apply (𝕜 := ℝ) (0 : Fin 1) z
+  have h2 := hasFDerivAt_apply (𝕜 := ℝ) i (z 0)
+  exact h2.comp z h1
 
 /-- The projection kernel passes the cotangent to the selected coordinate. -/
 private theorem slotPartial_point_coord (i j : Fin D) (z : Fin 1 → Fin D → ℝ) :
