@@ -556,7 +556,7 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     """The known deviations along ``axes`` (`validate.Deviation`): along depth, the pushed stack's forward, recorded as
     its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2), and each query's gradient
-    (`STATE_SHARE`: offset by its derived bend, `state_direction_bends`); along width, the final gain's gradient
+    (`STATE_SHARE`: offset by its derived bend, on the side of its sign, `state_direction_bends`); along width, the final gain's gradient
     (`final_gain_mean`, at the case's settings ``kwargs``) and the head's change (also the plain transformer's)."""
     from ..calculus import ADAM
     from ..validate import Deviation
@@ -565,8 +565,9 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     entries = stack_depth(push.output).get("depth")
     depth = (Deviation("forward", push.output.name, "upper", _ENTRIES, axis="depth", offset=-float(entries) / 2),)
     if "depth" in axes:
-        depth += tuple(Deviation("param", query, "lower", STATE_SHARE, axis="depth", offset=bend)
-                       for query, bend in state_direction_bends(g, ADAM, kwargs).items())
+        depth += tuple(Deviation("param", query, "lower" if bend > 0 else "upper", STATE_SHARE, axis="depth",
+                                 offset=bend)
+                       for query, bend in state_direction_bends(g, ADAM, kwargs).items() if bend)
     if "width" not in axes:
         return depth if "depth" in axes else ()
     width = (final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
