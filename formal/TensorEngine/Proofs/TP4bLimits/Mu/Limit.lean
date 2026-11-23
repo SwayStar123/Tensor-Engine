@@ -312,11 +312,11 @@ theorem random_scalar_mu_limit_in_probability {T : ℕ} (u : Routine M V S B) (o
     exact (not_lt_of_ge hm) (Set.mem_iInter.1 hω m)
   have hmass : Tendsto (fun m => μ (R m)) atTop (𝓝 0) := by
     have hfinite : ∃ m, μ (R m) ≠ ∞ := ⟨0, measure_ne_top μ _⟩
-    simpa only [Function.comp_apply, hempty, measure_empty] using
+    simpa only [Function.comp_def, hempty, measure_empty] using
       tendsto_measure_iInter_atTop (fun m => (hR m).nullMeasurableSet) hanti hfinite
   intro ε hε
   simp only [sub_zero, empirical_eq u o ho q C, Encoding.limit]
-  refine tendsto_order.2 ⟨fun η hη => (not_lt_of_ge (zero_le η) hη).elim, ?_⟩
+  refine tendsto_order.2 ⟨fun η hη => absurd hη (not_lt_zero), ?_⟩
   intro η hη
   obtain ⟨m, hm⟩ := ((tendsto_order.1 hmass).2 η hη).exists
   let U := Metric.closedBall (0 : Fin S → ℝ) (m : ℝ)
@@ -347,8 +347,8 @@ theorem random_scalar_mu_limit_in_probability {T : ℕ} (u : Routine M V S B) (o
     exact Or.inr (Or.inr ⟨c ω, hmem, θ n ω, lt_of_not_ge hδω, hω⟩)
   have hbound : μ (R m ∪ (A n ∪ (X n) ⁻¹' E n)) ≤
       μ (R m) + (μ (A n) + primitiveLaw M V n (E n)) := by
-    refine (measure_union_le _ _).trans (add_le_add_left ?_ _)
-    exact (measure_union_le _ _).trans (add_le_add_left ((hX n).measure_preimage_le (E n)) _)
+    refine (measure_union_le _ _).trans (add_le_add le_rfl ?_)
+    exact (measure_union_le _ _).trans (add_le_add le_rfl ((hX n).measure_preimage_le (E n)))
   exact ((measure_mono hsub).trans hbound).trans_lt hn
 
 /-- Gaussian μ-limit for a representable architecture [thm:mulimit_anyarch, TP4b:2198-2252,2284-2327]. -/

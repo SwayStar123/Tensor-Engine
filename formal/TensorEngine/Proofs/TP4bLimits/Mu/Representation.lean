@@ -73,6 +73,7 @@ theorem prefix_eval (P : PrimitiveProgram M V (S+d)) (ξ : Fin d → ℝ) (k : �
       rw [Outer.reg_of_le P.order (P.lineKernel c) G le_rfl a]
       simp only [H, Row.eval, instructionKernel, hargs, Fin.append_left, Fin.append_right,
         Fin.cases_zero, Fin.cases_succ]
+      rfl
     let g : Row M V S := match P.step k with
       | .input v => .vector v
       | .register => .const 0
@@ -97,11 +98,11 @@ theorem prefix_eval (P : PrimitiveProgram M V (S+d)) (ξ : Fin d → ℝ) (k : �
         rw [Row.eval, hu]
         cases tr with
         | false =>
-          simp only [Bool.false_eq_true, if_false, Ops.linear_apply, one_mul, mul_one,
-            blk, x, Weights.toPrimitiveDraw, Finset.sum_mul, hcancel]
+          simp only [Bool.false_eq_true, ↓reduceIte, Ops.linear_apply, mul_one,
+            blk, x, G, Weights.toPrimitiveDraw, Finset.sum_mul, hcancel]
         | true =>
-          simp only [if_pos (rfl : true = true), Ops.linearT_apply, mul_one,
-            blk, x, Weights.toPrimitiveDraw, Finset.sum_mul]
+          simp only [↓reduceIte, Ops.linearT_apply, mul_one,
+            blk, x, G, Weights.toPrimitiveDraw, Finset.sum_mul]
           apply Finset.sum_congr rfl
           intro a _
           let q := s * Outer.reg P.order (P.lineKernel c) G k a
@@ -119,24 +120,31 @@ theorem prefix_eval (P : PrimitiveProgram M V (S+d)) (ξ : Fin d → ℝ) (k : �
         Outer.reg P.order (P.lineKernel c) (P.gvars c x (k+1)) b =
           Outer.reg P.order (P.lineKernel c) G b := by
       rw [hG]
-      exact Outer.reg_snoc P.order (P.lineKernel c) G z b hb
-    change (prefixRows P ξ (k+1) j).eval w i = P.rows (k+1) c x i j
-    simp only [prefixRows, PrimitiveProgram.rows, Outer.row]
+      exact Outer.reg_snoc (r := P.order) (ψ := P.lineKernel c) G z b hb
+    have row_g (K : ℕ) (a : Fin n) (l : Fin K) :
+        P.rows K c x a (Fin.castAdd K l) = P.gvars c x K a l := by
+      simp only [PrimitiveProgram.rows, Outer.row, Fin.append_left]
+      rfl
+    have row_r (K : ℕ) (a : Fin n) (l : Fin K) :
+        P.rows K c x a (Fin.natAdd K l) = Outer.reg P.order (P.lineKernel c) (P.gvars c x K) l a := by
+      simp only [PrimitiveProgram.rows, Outer.row, Fin.append_right]
+    have hpre : prefixRows P ξ (k+1) = Fin.append
+        (Fin.snoc (α := fun _ => Row M V S) (fun j : Fin k => prefixRows P ξ k (Fin.castAdd k j)) g)
+        (Fin.snoc (α := fun _ => Row M V S) (fun j : Fin k => prefixRows P ξ k (Fin.natAdd k j)) H) := rfl
+    rw [hpre]
     refine Fin.addCases (fun l => ?_) (fun l => ?_) j
-    · simp only [Fin.append_left]
-      rw [hG]
-      change (Fin.snoc (α := fun _ => Row M V S)
-        (fun l : Fin k => prefixRows P ξ k (Fin.castAdd k l)) g l).eval w i =
-          Fin.snoc (α := fun _ => ℝ) (G i) (z i) l
+    · rw [Fin.append_left, row_g, hG]
+      beta_reduce
       refine Fin.lastCases ?_ (fun l => ?_) l
-      · simpa only [Fin.snoc_last] using hg
-      · simpa only [PrimitiveProgram.rows, Outer.row, Fin.append_left, Fin.snoc_castSucc] using
-          ih i (Fin.castAdd k l)
-    · simp only [Fin.append_right]
+      · rw [Fin.snoc_last, Fin.snoc_last]
+        exact hg
+      · rw [Fin.snoc_castSucc, Fin.snoc_castSucc, ih i (Fin.castAdd k l), row_g]
+    · rw [Fin.append_right, row_r]
       refine Fin.lastCases ?_ (fun l => ?_) l
-      · simpa only [Fin.snoc_last, hreg k le_rfl] using hH i
-      · simpa only [PrimitiveProgram.rows, Outer.row, Fin.append_right, Fin.snoc_castSucc,
-          hreg l l.isLt.le] using ih i (Fin.natAdd k l)
+      · rw [Fin.snoc_last]
+        exact (hH i).trans (congrFun (hreg k le_rfl) i).symm
+      · rw [Fin.snoc_castSucc, ih i (Fin.natAdd k l), row_r]
+        exact (congrFun (hreg l l.isLt.le) i).symm
 
 /-- A broadcast constant has no input coordinates. -/
 private lemma kernels_const (a : ℝ) : (Row.const a : Row M V S).kernels SmoothKernel := by

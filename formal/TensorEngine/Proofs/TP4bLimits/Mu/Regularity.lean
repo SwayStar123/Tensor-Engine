@@ -72,7 +72,7 @@ theorem smooth_kernel_pl {r k : ℕ} {f : (Fin (r+1) → Fin k → ℝ) → ℝ}
     have hslot (a : Fin (r+1)) (j : Fin k) :
         |slotPartial f a j v| ≤ c a j * (1 + R) ^ D :=
       ((hpl a j).growth v).trans (mul_le_mul_of_nonneg_left
-        ((pow_le_pow_left₀ (by positivity) (add_le_add_left hvR 1) _).trans
+        ((pow_le_pow_left₀ (by positivity) (by linarith) _).trans
           (pow_le_pow_right₀ hR (hD a j))) (hc a j))
     refine (fderiv ℝ f v).opNorm_le_bound (mul_nonneg hC (by positivity)) fun u => ?_
     rw [Real.norm_eq_abs, fderiv_eq_sum_slots]
@@ -180,8 +180,8 @@ theorem matVec_regular {A : Fields M V S} (ha : A.Regular) (m : Fin M) (tr : Boo
         exact max_le (norm_le_pi_norm z 0) (norm_le_pi_norm z 1)
       have h := (pln_append (a := q) (b := q) hproduct).comp_hom slots hslots
       refine ⟨|K|, s, ?_⟩
-      by_cases htr : tr = true <;>
-        simpa [slots, row, col, htr, Fin.append_left, Fin.append_right] using h
+      cases tr <;>
+        simpa [slots, row, col, Fin.append_left, Fin.append_right, -Fin.natAdd_eq_addNat, -Fin.natAdd_last] using h
     · intro j
       refine Fin.lastCases ?_ (fun i => ?_) j
       · simpa only [Fin.snoc_last] using he
@@ -518,7 +518,8 @@ theorem damped_adam_regular {β₁ β₂ a b : ℝ} (h₂ : 0 ≤ β₂) (h₂' 
         a = Real.sqrt (a ^ 2) := (Real.sqrt_sq ha).symm
         _ ≤ _ := Real.sqrt_le_sqrt (le_add_of_nonneg_left
           (Finset.sum_nonneg fun j _ => mul_nonneg (hw j) (sq_nonneg _)))
-    exact add_le_add_right hs b
+    dsimp only [D]
+    linarith
   have hinv : PseudoLipschitz (fun g => (D g)⁻¹) (Real.sqrt (∑ j, w β₂ j) / (a + b) ^ 2) 0 := by
     intro x y
     have hx : 0 < D x := h.trans_le (hfloor x)

@@ -75,7 +75,9 @@ theorem adam_output_matches {n : ℕ} (c : AdamMlp.Cfg) (w : AdamMlp.Net n) (ξ 
   change (adamWeights w).vector (Fin.last 2) i *
     (Row.point (k := 1) (fun z => c.act (z 0)) (fun _ => preactivation c.act ξ 1 id)).eval
       (adamWeights w) i = _
-  simp only [evalPoint, h₂, adamWeights, Fin.snoc_last]
+  rw [evalPoint]
+  simp only [h₂]
+  simp only [adamWeights, Fin.snoc_last]
 
 /-- The engine gauge scales a raw matrix gradient by n√n before applying Q [stmt:SGDsymmetry]. -/
 theorem adam_gradients_match {n : ℕ} (hn : 0 < n) (c : AdamMlp.Cfg)
@@ -101,7 +103,7 @@ theorem adam_gradients_match {n : ℕ} (hn : 0 < n) (c : AdamMlp.Cfg)
       F (adamWeights u) = χ * GenX.netOut c.act u.W u.U u.v AdamMlp.x0 :=
     congrArg (fun y => χ * y) (adam_output_matches c u AdamMlp.x0)
   have hlinear (x : ℝ) : HasDerivAt (fun y : ℝ => χ * y) χ x := by
-    simpa only [mul_one] using (hasDerivAt_id x).const_mul χ
+    simpa only [mul_one, id_eq] using (hasDerivAt_id x).const_mul χ
   dsimp only
   simp_rw [gradient, loss]
   refine ⟨?_, ?_, ?_⟩
@@ -111,7 +113,8 @@ theorem adam_gradients_match {n : ℕ} (hn : 0 < n) (c : AdamMlp.Cfg)
     have hbump (a : ℝ) :
         {adamWeights w with matrix := fun m l k => (adamWeights w).matrix m l k +
           (if (m, l, k) = (0, i, j) then a else 0)} = adamWeights (bump a) := by
-      apply congrArg (fun W => {adamWeights w with matrix := W})
+      simp only [adamWeights, bump]
+      congr 1
       funext m l k
       have hm : m = (0 : Fin 1) := Subsingleton.elim _ _
       subst m
@@ -122,7 +125,7 @@ theorem adam_gradients_match {n : ℕ} (hn : 0 < n) (c : AdamMlp.Cfg)
       · rw [if_pos h, if_pos h, add_div, mul_comm (Real.sqrt n) a, mul_div_cancel_right₀ _ hroot.ne']
       · simp only [if_neg h, add_zero]
     have hscale : HasDerivAt (fun a : ℝ => Real.sqrt n * a) (Real.sqrt n) 0 := by
-      simpa only [mul_one] using (hasDerivAt_id (0 : ℝ)).const_mul (Real.sqrt n)
+      simpa only [mul_one, id_eq] using (hasDerivAt_id (0 : ℝ)).const_mul (Real.sqrt n)
     have hderiv : HasDerivAt (fun a => F (adamWeights (bump a)))
         (GenX.netGradW c.act c.dact c.dl w.W w.U w.v AdamMlp.x0 i j * Real.sqrt n) 0 := by
       simp_rw [eval]
@@ -136,7 +139,8 @@ theorem adam_gradients_match {n : ℕ} (hn : 0 < n) (c : AdamMlp.Cfg)
     have hbump (a : ℝ) :
         {adamWeights w with vector := fun v k => (adamWeights w).vector v k +
           (if (v, k) = (j.castSucc, i) then a else 0)} = adamWeights (bump a) := by
-      apply congrArg (fun V => {adamWeights w with vector := V})
+      simp only [adamWeights, bump]
+      congr 1
       funext v k
       refine Fin.lastCases ?_ (fun l => ?_) v
       · simp only [adamWeights, bump, Fin.snoc_last, Prod.mk.injEq,
@@ -153,7 +157,8 @@ theorem adam_gradients_match {n : ℕ} (hn : 0 < n) (c : AdamMlp.Cfg)
     have hbump (a : ℝ) :
         {adamWeights w with vector := fun v k => (adamWeights w).vector v k +
           (if (v, k) = (Fin.last 2, i) then a else 0)} = adamWeights (bump a) := by
-      apply congrArg (fun V => {adamWeights w with vector := V})
+      simp only [adamWeights, bump]
+      congr 1
       funext v k
       refine Fin.lastCases ?_ (fun l => ?_) v
       · simp only [adamWeights, bump, Fin.snoc_last, Prod.mk.injEq, eq_self, true_and]

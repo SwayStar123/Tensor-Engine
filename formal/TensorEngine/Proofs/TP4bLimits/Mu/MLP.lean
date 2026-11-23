@@ -58,8 +58,8 @@ private theorem mlp_activation_smooth {φ : ℝ → ℝ} (hφ : SmoothActivation
     (hφ.1 (A x)).hasDerivAt.comp_hasFDerivAt x A.hasFDerivAt
   refine ⟨fun x => (hderiv x).differentiableAt, ?_⟩
   intro a j
-  have ha : a = 0 := Subsingleton.elim _ _
-  have hj : j = 0 := Subsingleton.elim _ _
+  have ha : a = 0 := Fin.fin_one_eq_zero a
+  have hj : j = 0 := Fin.fin_one_eq_zero j
   subst a
   subst j
   have hp : slotPartial (fun z : Fin 1 → Fin 1 → ℝ => φ (z 0 0)) 0 0 =
@@ -86,7 +86,7 @@ private theorem mlp_readout_smooth :
     have h : ‖x 0 j - y 0 j‖ ≤ ‖x - y‖ := mlp_coordinate_norm_le j (x - y)
     simpa only [pow_zero, one_mul, Real.norm_eq_abs] using h
   intro a
-  have ha : a = 0 := Subsingleton.elim _ _
+  have ha : a = 0 := Fin.fin_one_eq_zero a
   subst a
   have h01 : (0 : Fin 2) ≠ 1 := by decide
   have h10 : (1 : Fin 2) ≠ 0 := Ne.symm h01
@@ -123,7 +123,7 @@ theorem mlp_output_smooth (φ : ℝ → ℝ) (hφ : SmoothActivation φ) (ξ : F
   rw [Fin.forall_fin_two]
   constructor
   · simpa only [Matrix.cons_val_zero, Row.kernels] using True.intro
-  · simpa only [Matrix.cons_val_one, Row.kernels] using
+  · simpa only [Matrix.cons_val_one, Matrix.cons_val_zero, Row.kernels] using
       (show SmoothKernel (fun z : Fin 1 → Fin 1 → ℝ => φ (z 0 0)) ∧
         ∀ _ : Fin 1, (preactivation φ ξ H id).kernels SmoothKernel from
         ⟨hact, fun _ => hpre H id⟩)

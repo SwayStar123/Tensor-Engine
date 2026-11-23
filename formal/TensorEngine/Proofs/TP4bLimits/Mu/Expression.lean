@@ -167,7 +167,7 @@ private lemma TraceLine.eval_gather {k l : ℕ} (L : TraceLine M V S k)
     (e : Fin (k + k) → Fin (l + l)) (c : Fin S → ℝ)
     (R : Fin n → Fin (l + l) → ℝ) (i : Fin n) :
     (L.gather e).eval c R i = L.eval c (fun a j => R a (e j)) i := by
-  cases h : L.step <;> simp only [TraceLine.eval, TraceLine.gather, h]
+  cases h : L.step <;> simp only [TraceLine.eval, TraceLine.gather, h] <;> rfl
 
 /-- The next companion needs only the executed prefix and its own instruction. -/
 private lemma reg_current (P : PrimitiveProgram M V S) (c : Fin S → ℝ)
@@ -175,7 +175,7 @@ private lemma reg_current (P : PrimitiveProgram M V S) (c : Fin S → ℝ)
     Outer.reg P.order (P.lineKernel c) (P.gvars c x k) k i =
       (traceLine P k).eval c (P.rows k c x) i := by
   rw [Outer.reg_of_le _ _ _ le_rfl i]
-  cases h : P.step k <;> simp only [TraceLine.eval, traceLine, PrimitiveProgram.lineKernel, h]
+  cases h : P.step k <;> simp only [TraceLine.eval, traceLine, PrimitiveProgram.lineKernel, h] <;> rfl
 
 private def stepValue (step : PrimitiveStep M V) (x : PrimitiveDraw M V n) (h : Fin n → ℝ) :
     Fin n → ℝ :=
@@ -386,8 +386,8 @@ private lemma outerCoords_norm {k r d : ℕ} (slot : Fin d → Fin (k + k))
     (z : (Fin S → ℝ) × Slots k r) : ‖outerCoords slot z‖ ≤ ‖z‖ := by
   refine (pi_norm_le_iff_of_nonneg (norm_nonneg z)).2 fun a =>
     (pi_norm_le_iff_of_nonneg (norm_nonneg z)).2 fun j => ?_
-  change ‖Fin.cases (fun j => z.2.1 (slot j)) (fun b j => z.2.2 b (slot j)) a j‖ ≤ ‖z‖
-  refine Fin.cases ?_ (fun b => ?_) a
+  change ‖Fin.cases (motive := fun _ => Fin d → ℝ) (fun j => z.2.1 (slot j)) (fun b j => z.2.2 b (slot j)) a j‖ ≤ ‖z‖
+  rcases Fin.eq_zero_or_eq_succ a with rfl | ⟨b, rfl⟩
   · simpa only [Fin.cases_zero] using
       (norm_le_pi_norm z.2.1 (slot j)).trans ((norm_fst_le z.2).trans (norm_snd_le z))
   · simpa only [Fin.cases_succ] using
@@ -439,7 +439,7 @@ theorem encode_row (e : Row M V S) (h : e.kernels KernelPL) :
       change x.2 (m, i, a) * y a * (1 / Real.sqrt n) = (x.2 (m, i, a) / Real.sqrt n) * y a
       simp only [div_eq_mul_inv, one_mul]
       ring
-    · simp only [stepValue, Row.eval, if_pos rfl, one_mul, Ops.linearT_apply, mul_one, Finset.sum_mul]
+    · simp only [stepValue, Row.eval, ↓reduceIte, one_mul, Ops.linearT_apply, mul_one, Finset.sum_mul]
       apply Finset.sum_congr rfl
       intro a _
       change y a * x.2 (m, a, i) * (1 / Real.sqrt n) = y a * (x.2 (m, a, i) / Real.sqrt n)

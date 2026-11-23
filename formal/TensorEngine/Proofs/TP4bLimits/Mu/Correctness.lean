@@ -46,8 +46,7 @@ private theorem eval_applyTo (p : PairKernel (Row M V S)) (tr : Bool) (e : Row M
     (w : Weights M V S n) (i : Fin n) :
     (p.applyTo tr e).eval w i =
       (∑ j, (if tr then p.entry w j i else p.entry w i j) * e.eval w j) / (n : ℝ) := by
-  have hinner (b : Fin 1 → Fin n) : Fin.cases i b (1 : Fin 2) = b 0 :=
-    Fin.cases_succ (zero := i) (succ := b) (0 : Fin 1)
+  have hinner (b : Fin 1 → Fin n) : Fin.cases i b (1 : Fin 2) = b 0 := rfl
   simp only [PairKernel.applyTo, Row.eval, Fin.cases_zero, hinner, Fin.snoc_castSucc,
     Fin.snoc_last, pow_one, PairKernel.entry]
   exact congrArg (fun x : ℝ => x / (n : ℝ)) (Outer.sum_fin_one rfl (fun j : Fin n =>
@@ -92,8 +91,7 @@ def PullCorrect (e : Row M V S) : Prop :=
 /-- A broadcast average ignores the anchor. -/
 private theorem eval_avg (e : Row M V S) (w : Weights M V S n) (i : Fin n) :
     e.avg.eval w i = (∑ j, e.eval w j) / (n : ℝ) := by
-  have hinner (b : Fin 1 → Fin n) : Fin.cases i b (1 : Fin 2) = b 0 :=
-    Fin.cases_succ (zero := i) (succ := b) (0 : Fin 1)
+  have hinner (b : Fin 1 → Fin n) : Fin.cases i b (1 : Fin 2) = b 0 := rfl
   simp only [Row.avg, Row.eval, hinner, pow_one]
   exact congrArg (fun x : ℝ => x / (n : ℝ)) (Outer.sum_fin_one rfl (e.eval w))
 
@@ -106,8 +104,8 @@ private theorem hasDerivAt_weighted_bump (bar x : Fin n → ℝ) (p : Fin n → 
       HasDerivAt (fun t : ℝ => bar l * (x l + (if p l then t else 0)))
         (if p l then bar l else 0) 0 := by
     by_cases hl : p l
-    · simpa only [if_pos hl, zero_add, mul_one] using
-        (((hasDerivAt_const (0 : ℝ) (x l)).add (hasDerivAt_id (0 : ℝ))).const_mul (bar l))
+    · simpa only [if_pos hl, mul_one, id_eq] using
+        (((hasDerivAt_id (0 : ℝ)).const_add (x l)).const_mul (bar l))
     · simpa only [if_neg hl] using (hasDerivAt_const (0 : ℝ) (bar l * (x l + 0)))
   exact (HasDerivAt.fun_sum (u := Finset.univ) fun l _ => hterm l).div_const (n : ℝ)
 
@@ -153,7 +151,7 @@ theorem pull_inputs : (∀ v, PullCorrect (.vector v : Row M V S)) ∧
       rw [hd.deriv]
       by_cases hs : j = s
       · subst j
-        simp only [if_pos rfl, eval_avg]
+        simp only [if_pos rfl, ↓reduceIte, eval_avg]
       · have hne : s ≠ j := Ne.symm hs
         simp only [hs, hne, if_false, Row.const, eval_point, Finset.sum_const_zero, zero_div]
 
@@ -245,20 +243,18 @@ private theorem eval_line_hasDerivAt (e : Row M V S) (he : e.kernels SmoothKerne
       (deriv (fun t => e.eval (weightLine w d t) i) 0) 0 :=
   ((eval_line_differentiable e he w d i).differentiableAt).hasDerivAt
 
-/-- A pointwise node has exactly one empty inner index tuple. -/
-private theorem eval_point {k : ℕ} (f : (Fin k → ℝ) → ℝ) (es : Fin k → Row M V S)
-    (w : Weights M V S n) (i : Fin n) : (Row.point f es).eval w i = f (fun j => (es j).eval w i) := by
-  simp only [Row.point, Row.eval, Fin.cases_zero, pow_zero, div_one]
-  rw [Finset.sum_eq_single (Fin.elim0 : Fin 0 → Fin n)]
-  · intro b _ hb
-    exact (hb (funext fun j => Fin.elim0 j)).elim
-  · simp
-
 /-- Evaluate a pointwise combination of matrix corrections. -/
 private theorem combine_matrix_entry {k : ℕ} (f : (Fin k → ℝ) → ℝ) (gs : Fin k → Fields M V S)
     (w : Weights M V S n) (m : Fin M) (i j : Fin n) :
     ((Fields.combine f gs).matrix m).entry w i j = f (fun a => ((gs a).matrix m).entry w i j) := by
-  simp only [Fields.combine, PairKernel.entry, PairKernel.point, Equiv.symm_apply_apply]
+  let ix := Fintype.equivFin ((a : Fin k) × Fin ((gs a).matrix m).arity)
+  have hF (p : (a : Fin k) × Fin ((gs a).matrix m).arity) (r : Fin n) :
+      Row.eval w (((gs (ix.symm (ix p)).1).matrix m).rows (ix.symm (ix p)).2) r =
+        Row.eval w (((gs p.1).matrix m).rows p.2) r := by
+    rw [Equiv.symm_apply_apply]
+  simp only [Fields.combine, PairKernel.entry, PairKernel.point]
+  simp only [ix] at hF
+  simp only [hF]
 
 /-- The entry seen from the output row of a matrix application. -/
 private def oriented (tr : Bool) (W : Fin n → Fin n → ℝ) (i j : Fin n) : ℝ :=
@@ -348,10 +344,10 @@ theorem pull_matMul (m : Fin M) (tr : Bool) (e : Row M V S) (he : e.kernels Smoo
       · simpa [oriented, weightLine] using h i j
       · simpa [oriented, weightLine] using h j i
     have hrow (i : Fin n) : HasDerivAt (fun t => (Row.mul m tr e).eval (weightLine w d t) i)
-        (∑ j, oriented tr (d.matrix m) i j * e.eval w j + oriented tr (w.matrix m) i j * v j) 0 := by
+        (∑ j, (oriented tr (d.matrix m) i j * e.eval w j + oriented tr (w.matrix m) i j * v j)) 0 := by
       have h := HasDerivAt.fun_sum (u := Finset.univ) fun j _ =>
         (hW i j).mul (eval_line_hasDerivAt e he w d j)
-      simpa only [eval_mul, weightLine_zero, v] using h
+      simpa only [eval_mul, weightLine_zero, v, Pi.mul_apply] using h
     have hF := HasDerivAt.fun_sum (u := Finset.univ) fun i _ => (hrow i).const_mul (c i)
     have hG := HasDerivAt.fun_sum (u := Finset.univ) fun j _ =>
       (eval_line_hasDerivAt e he w d j).const_mul (adj.eval w₀ j)
@@ -363,9 +359,14 @@ theorem pull_matMul (m : Fin M) (tr : Bool) (e : Row M V S) (he : e.kernels Smoo
   have local_entry (a : Fin M) (i j : Fin n) : (localTerm.matrix a).entry w₀ i j =
       if a = m then direct i j else 0 := by
     by_cases ham : a = m
-    · cases tr <;> simp [localTerm, ham, PairKernel.entry, PairKernel.tensor,
-        direct, c, x, subst_eval ha]
-    · simp [localTerm, ham, PairKernel.entry, PairKernel.zero]
+    · subst ham
+      cases tr <;>
+      · dsimp only [localTerm, PairKernel.entry]
+        rw [if_pos rfl]
+        simp [PairKernel.tensor, direct, c, x, subst_eval ha]
+    · dsimp only [localTerm, PairKernel.entry]
+      rw [if_neg ham, if_neg ham]
+      rfl
   have child := (gradientRep_iff_deriv hn (pull A e adj) w₀ w G).mp (ih hn w₀ w A ha adj)
   apply (gradientRep_iff_deriv hn _ w₀ w F).mpr
   refine ⟨?_, ?_, ?_⟩
@@ -436,7 +437,7 @@ theorem outer_adjoint_sum {k r : ℕ} (f : (Fin (r+1) → Fin k → ℝ) → ℝ
       _ = _ := by
         apply Finset.sum_congr rfl
         intro β _
-        simp only [term, swapped, reindex, perm, Equiv.swap_apply_right, mul_assoc]
+        simp only [term, swapped, reindex, perm, Equiv.coe_fn_mk, Equiv.swap_apply_right, mul_assoc]
   calc
     _ = (∑ i, ∑ b : Fin r → Fin n, ∑ a, ∑ j, term (Fin.cases i b) a j) / (n : ℝ)^r := by
       simp only [← mul_div_assoc, Finset.mul_sum, ← Finset.sum_div, term, Fin.cases_zero]
@@ -505,7 +506,7 @@ theorem pull_outer {k r : ℕ} (f : (Fin (r+1) → Fin k → ℝ) → ℝ) (hf :
           (fun a j => v j (Fin.cases i b a)) 0 :=
         hasDerivAt_pi.2 fun a => hasDerivAt_pi.2 fun j =>
           eval_line_hasDerivAt (es j) (hs j) w d (Fin.cases i b a)
-      have h := (hf.1 (args w i b)).hasFDerivAt.comp_hasDerivAt_of_eq hargs
+      have h := (hf.1 (args w i b)).hasFDerivAt.comp_hasDerivAt_of_eq (0 : ℝ) hargs
         (congrArg (fun z => args z i b) (weightLine_zero w d).symm)
       simpa only [Function.comp_def, fderiv_apply_slots] using h
     have hrow (i : Fin n) : HasDerivAt (fun t => (Row.outer f es).eval (weightLine w d t) i)
@@ -546,20 +547,13 @@ theorem pull_correct : (e : Row M V S) → e.kernels SmoothKernel → PullCorrec
   | .mul m tr e, he => pull_matMul m tr e he (pull_correct e he)
   | .outer f es, he => pull_outer f he.1 es he.2 (fun j => pull_correct (es j) (he.2 j))
 
-/-- An order-zero node evaluates on the anchor alone. -/
-private theorem eval_point {k : ℕ} (f : (Fin k → ℝ) → ℝ) (es : Fin k → Row M V S)
-    (w : Weights M V S n) (i : Fin n) :
-    (Row.point f es).eval w i = f (fun j => (es j).eval w i) := by
-  change (∑ _ : Fin 0 → Fin n, f (fun j => (es j).eval w i)) / (n : ℝ) ^ 0 = _
-  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fun, Fintype.card_fin,
-    pow_zero, one_nsmul, div_one]
-
 /-- The average register broadcasts the same mean to every row. -/
-private theorem eval_avg (e : Row M V S) (w : Weights M V S n) (i : Fin n) :
+private theorem eval_avg_mean (e : Row M V S) (w : Weights M V S n) (i : Fin n) :
     e.avg.eval w i = e.mean w := by
   change (∑ b : Fin 1 → Fin n, e.eval w (b 0)) / (n : ℝ) ^ 1 =
     (∑ j, e.eval w j) / (n : ℝ)
-  rw [pow_one, Outer.sum_fin_one rfl (e.eval w)]
+  rw [pow_one]
+  exact congrArg (fun x : ℝ => x / (n : ℝ)) (Outer.sum_fin_one rfl (e.eval w))
 
 /-- Gathering each kernel's slots recovers its value at the same pair of indices. -/
 private theorem entry_point {k : ℕ} (f : (Fin k → ℝ) → ℝ)
@@ -604,7 +598,8 @@ theorem reverseBatch_correct (u : Routine M V S B) (o : Outputs M V S B)
   have hp (b : Fin B) :
       GradientRep (pull A (o b) (bar b)) w₀ (coordinateGradient (F b) w) := by
     have hbar (i : Fin n) : (bar b).eval w₀ i = χ b := by
-      simp only [bar, eval_point, eval_avg, χ, logits, Row.mean, subst_eval ha]
+      simp only [bar, eval_point, eval_avg_mean, χ, Row.mean, subst_eval ha]
+      rfl
     have hF : (fun v : Weights M V S n =>
         (∑ i, (bar b).eval w₀ i * (o b).eval v i) / (n : ℝ)) = F b := by
       funext v
