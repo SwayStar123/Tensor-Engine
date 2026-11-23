@@ -32,6 +32,7 @@ class Case:
     build: Callable
     example: Callable
     freeze: Callable        # () -> (traced, derivation, rules, optimizer)
+    seq_len: Callable = lambda: None    # a unit gauge's (`validate.module_conformance`)
 
 
 def _zoo(name, build, example, layouts, axes):
@@ -79,7 +80,8 @@ def _blind(folder: Path) -> Case:
         frozen = case.freeze()
         return frozen["traced"], frozen["derivation"], frozen["rules"], frozen["optimizer"]
     return Case(folder.name, lambda *a, **kw: traced_with["build"](*a, **kw),
-                lambda model: traced_with["example"](model), freeze)
+                lambda model: traced_with["example"](model), freeze,
+                lambda: getattr(sys.modules["model"], "SEQ", None))
 
 
 def blind_cases(root: Path) -> list[Case]:
@@ -93,7 +95,8 @@ def run(case: Case, seeds: int) -> dict:
     result, refused = None, ""
     try:
         result = validate.module_conformance(case.build, case.example, traced, derivation, rules, optimizer,
-                                             ratios=ratios, seeds=seeds, allow_unobservable=True)
+                                             ratios=ratios, seeds=seeds, allow_unobservable=True,
+                                             seq_len=case.seq_len())
     except Exception as error:      # a refusal is a coverage outcome, recorded with its reason
         refused = f"{type(error).__name__}: {error}"
         traceback.print_exc()

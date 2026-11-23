@@ -1299,19 +1299,20 @@ def _structural_position(traced, base_positions, name):
 
 
 def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: Mapping[str, float], device,
-                 init_law: InitLaw | str):
-    """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set, and its example inputs."""
+                 init_law: InitLaw | str, seq_len: int | None = None):
+    """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set (a unit gauge's at
+    ``seq_len``, `Traced.apply_multipliers`), and its example inputs."""
     set_multiplier_values({name: d.factors[name].value(traced.ratios(scale))
                            for name in traced.multiplier_names if name in d.graph.tensors})
     traced.init_(model, rules, scale, init_law=init_law)
-    traced.apply_multipliers(model, rules, scale, d.factors)
+    traced.apply_multipliers(model, rules, scale, d.factors, derivation=d, seq_len=seq_len, init_law=init_law)
     return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
 
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
-                    init_law: InitLaw | str = InitLaw.GAUSSIAN):
+                    init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
     `measure`'s data and `Executed`."""
     base = {name: traced.bases[name] for name in traced.build_axes}
@@ -1344,7 +1345,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     torch.manual_seed(seed)
                     scale = {**fixed_scale, **values}
                     model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
-                                                 device, init_law)
+                                                 device, init_law, seq_len)
                     traced.hold_modes(model.eval())
                     recorder = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                     recorder.run(*inputs)
@@ -1503,7 +1504,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        seeds: int = 3, first_seed: int = 0, steps: int = 1, device="cpu",
                        gradient_scale: GradientScale | str = GradientScale.TRAINING,
                        allow_unobservable: bool = False,
-                       init_law: InitLaw | str = InitLaw.GAUSSIAN) -> ModuleConformance:
+                       init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: ratios of the trace's base size for every axis, or a mapping of the axes that differ (the rest use
@@ -1519,7 +1520,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     nor a reference observes (``Traced.unobservable``: SDPA with dropout, nn.MultiheadAttention's scores) fail
     explicitly, or with ``allow_unobservable`` are listed in the result's ``unobservable``; any other missing quantity
     always fails. ``init_law``: how `Traced.init_` draws the random parameters. ``base_betas``: the executed steps'
-    (`Traced.param_groups`). Seeds run from ``first_seed``.
+    (`Traced.param_groups`). Seeds run from ``first_seed``. ``seq_len``: a unit gauge's (`Traced.apply_multipliers`).
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -1558,7 +1559,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         data, executed, unchecked = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
                                          base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds,
                                          first_seed=first_seed, steps=steps, device=device, stack_sizes=stack_sizes,
-                                         init_law=init_law)
+                                         init_law=init_law, seq_len=seq_len)
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
