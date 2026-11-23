@@ -47,7 +47,7 @@ private lemma featureCov_diag_pos {φ : ℝ → ℝ} (hφ : Smooth φ) (hne : �
     exact Limits.gaussAvg_sq_pos hφ.1.continuous (CLT.pseudoLipschitz_scalar_growth hpl) hne
       (Real.toNNReal_pos.2 hq).ne'
 
-/-- The GP boundary violates even a realization-dependent logit bound [MP:20–22, 38–46, 384–409]. -/
+/-- On independent widths, a nondegenerate GP marginal exceeds every fixed cutoff infinitely often. -/
 theorem boundary_unbounded (N : Network k d) (hφ : Smooth N.act) (hi : N.param.InitStable)
     (hne : ∃ x, N.act x ≠ 0)
     (hb : N.param.initCost (Fin.last _) = 1/2) (ξ : Input d) (hx : ξ ≠ 0) :
@@ -96,48 +96,8 @@ theorem boundary_unbounded (N : Network k d) (hφ : Smooth N.act) (hi : N.param.
   rw [← hz n] at hn
   exact hn.trans_le (le_abs_self _)
 
--- [MP:57] “An abc-parametrization is stable iff all of the following are true (with intuitions in parentheses):”
--- [MP:62] “a_{L+1}+b_{L+1}\ge1/2.”  [MP:44] “f_{t}(\xi)=O_{*}(1)”.
--- SP, L=d=1, c=1, tanh, ξ=1: s=1/2, q=1, r=3/2. Conditional variance is mean(tanh²(Gᵢ)).
--- It tends to a positive number. Independent widths exceed each fixed Gaussian tail cutoff infinitely often.
-/-- The SP singleton satisfies every listed facet and violates the product-space logit bound [TP4:685–702, MP:20–22]. -/
-theorem standard_boundary_counterexample :
-    let N := model (standard 1 1) 1 Real.tanh
-    N.param.Pseudostable ∧ InitialStable N ∧ ¬ Stable N ∧
-      ∀ᵐ z ∂widthLaw 0 1, ∀ B : ℕ, ∃ᶠ n in atTop, B < |initialLogit N 1 n (z n)| := by
-  let N := model (standard 1 1) 1 Real.tanh
-  change N.param.Pseudostable ∧ InitialStable N ∧ ¬ Stable N ∧ _
-  have hp : N.param.Pseudostable := (standard_stable_iff (L := 1) 1).2 le_rfl
-  have hpure : pure Real.tanh ≤ paperActivations := le_sup_left
-  have hφ : Smooth N.act := eventually_pure.1 (smooth_paper.filter_mono hpure)
-  have hne : ∃ x, N.act x ≠ 0 :=
-    (eventually_pure.1 (activation_witnesses.filter_mono hpure)).1
-  have hb : N.param.initCost (Fin.last 1) = 1 / 2 := by
-    norm_num [N, model, AbcParam.initCost, standard]
-  have hx : (1 : Input 1) ≠ 0 := by
-    intro h
-    have h0 : (1 : ℝ) = 0 := congrFun h (0 : Fin 1)
-    exact one_ne_zero h0
-  have hfreq := boundary_unbounded N hφ hp.1 hne hb 1 hx
-  refine ⟨hp, (initial_iff N hφ hne).2 hp.1, ?_, hfreq⟩
-  intro hs
-  let u : Routine 1 :=
-    ⟨1, fun _ => 1, fun _ _ => 0, fun _ => differentiable_const _, by
-      intro t
-      simpa only [deriv_const'] using (continuous_const : Continuous (fun _ : ℝ => (0 : ℝ)))⟩
-  obtain ⟨bound, hbound⟩ := (hs.2 u 0 1).2
-  letI : IsProbabilityMeasure (widthLaw 0 1) := by
-    unfold widthLaw
-    infer_instance
-  obtain ⟨z, hz, hzfreq⟩ := (hbound.and hfreq).exists
-  obtain ⟨B, hB⟩ := exists_nat_gt (bound (initialHistory N z))
-  apply hzfreq B
-  filter_upwards [hz] with n hn
-  change |initialLogit N 1 n (z n)| ≤ bound (initialHistory N z) at hn
-  exact not_lt_of_ge (hn.trans hB.le)
-
-theorem strict_readout_of_stable (N : Network k d) [NeZero d] (hφ : Smooth N.act)
-    (hs : Stable N) : 1/2 < N.param.initCost (Fin.last _) := by
+theorem strict_readout_of_uniformStable (N : Network k d) [NeZero d] (hφ : Smooth N.act)
+    (hs : UniformStable N) : 1/2 < N.param.initCost (Fin.last _) := by
   classical
   letI : IsProbabilityMeasure (widthLaw k d) := by
     unfold widthLaw
@@ -207,9 +167,9 @@ private lemma initial_hidden_op (p : AbcParam (k + 1)) (hi : p.InitStable) (j : 
   exact not_not.mp hn
 
 /-- A stable displacement bounds the changed matrix on its current input, even for dependent inputs. -/
-private lemma stable_hidden_action (N : Network k d) (hi : N.param.InitStable) (hs : Stable N)
+private lemma stable_hidden_action (N : Network k d) (hi : N.param.InitStable) (hs : UniformStable N)
     (u : Routine d) (t : ℕ) (ξ : Input d) (l : Layer k) :
-    StarUpper N (fun _ z => Soundness.rms
+    UniformUpper N (fun _ z => Soundness.rms
       (hiddenUpdate (initWeights N.param z) (state N u t z) N.act ξ l)) := by
   refine Fin.cases ?_ (fun j => ?_) l
   · have h (n : ℕ) (z : Draw k d n) :
@@ -1688,20 +1648,20 @@ private lemma supercritical_action_lower (p : AbcParam (k + 1)) (d : ℕ) [NeZer
     exact mul_le_mul_of_nonneg_left hn (mul_nonneg (sq_nonneg a) hS.le)
 
 /-- A negative minimum forces a diverging preactivation at a first offending layer [MP:619–625, 292–296]. -/
-theorem negative_r_unstable (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hi : p.InitStable)
-    (hr : p.r < 0) : ∀ᶠ φ in paperActivations, ¬ Stable (model p d φ) := by
+theorem negative_r_not_uniformStable (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hi : p.InitStable)
+    (hr : p.r < 0) : ∀ᶠ φ in paperActivations, ¬ UniformStable (model p d φ) := by
   by_cases hstrict : 1 / 2 < p.initCost (Fin.last _)
   case neg =>
     filter_upwards [smooth_paper] with φ hφ
     intro hs
-    exact hstrict (strict_readout_of_stable (model p d φ) hφ hs)
+    exact hstrict (strict_readout_of_uniformStable (model p d φ) hφ hs)
   let s := p.initCost (Fin.last _)
   let q := p.stepCost (Fin.last _)
   have use_step (t : ℕ) (seed : ℝ)
       (hstep : (t = 1 ∧ seed = s) ∨
         (t = 2 ∧ seed = q ∧ seed < s ∧ ∀ i, 0 ≤ s + p.bodyCost i))
       (hbad : ∃ i, seed + p.bodyCost i < 0) :
-      ∀ᶠ φ in paperActivations, ¬ Stable (model p d φ) := by
+      ∀ᶠ φ in paperActivations, ¬ UniformStable (model p d φ) := by
     obtain ⟨l, hl, hprev⟩ := first_negative_layer (fun i => seed + p.bodyCost i) hbad
     filter_upwards [supercritical_action_lower p d hi hstrict t seed l hstep hprev hl] with φ hw
     obtain ⟨ξ, u, _, _, _, A, hA, hlow⟩ := hw
@@ -2005,14 +1965,14 @@ private lemma first_probe_overlaps (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (
     exact ((div_le_iff₀ hα).mp hdiv).trans_eq (by ring)
 
 /-- Diverging output scalings have a noncancelling logit witness [MP:773–779, 1105–1115]. -/
-theorem bad_output_unstable (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hi : p.InitStable)
+theorem bad_output_not_uniformStable (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hi : p.InitStable)
     (hr : 0 ≤ p.r) (hb : p.stepCost (Fin.last _) < 1 ∨ p.initCost (Fin.last _) + p.r < 1) :
-    ∀ᶠ φ in paperActivations, ¬ Stable (model p d φ) := by
+    ∀ᶠ φ in paperActivations, ¬ UniformStable (model p d φ) := by
   by_cases hstrict : 1 / 2 < p.initCost (Fin.last _)
   case neg =>
     filter_upwards [smooth_paper] with φ hφ
     intro hs
-    exact hstrict (strict_readout_of_stable (model p d φ) hφ hs)
+    exact hstrict (strict_readout_of_uniformStable (model p d φ) hφ hs)
   let s := p.initCost (Fin.last _)
   let q := p.stepCost (Fin.last _)
   let e := firstBodyRate p
@@ -2072,33 +2032,33 @@ theorem bad_output_unstable (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hi : p.
       mul_nonneg (mul_pos hη hA).le (Real.rpow_nonneg (Nat.cast_nonneg n) _)
     linarith only [hn, hlarge, hnonneg]
 
-/-- TP4 Thm 3.3 with literal product-space almost-sure stability [MP:56–75, 606–611, 1121–1134]. -/
-theorem stability_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
-    ∀ᶠ φ in paperActivations, Stable (model p d φ) ↔ p.Pseudostable ∧ 1/2 < p.initCost (Fin.last _) := by
+/-- Classification for one pathwise bound shared by all sufficiently large widths. -/
+theorem uniform_stability_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
+    ∀ᶠ φ in paperActivations, UniformStable (model p d φ) ↔ p.Pseudostable ∧ 1/2 < p.initCost (Fin.last _) := by
   by_cases hi : p.InitStable
   · by_cases hr : 0 ≤ p.r
     · by_cases hb : 1 ≤ p.stepCost (Fin.last _) ∧ 1 ≤ p.initCost (Fin.last _) + p.r
       · have hp : p.Pseudostable := ⟨hi, hr, hb⟩
         filter_upwards [smooth_paper, activation_witnesses] with φ hφ ha
-        exact ⟨fun hs => ⟨hp, strict_readout_of_stable _ hφ hs⟩,
-          fun h => stable_of_conditions _ hφ ha.1 hp h.2⟩
+        exact ⟨fun hs => ⟨hp, strict_readout_of_uniformStable _ hφ hs⟩,
+          fun h => uniformStable_of_conditions _ hφ ha.1 hp h.2⟩
       · have bad : p.stepCost (Fin.last _) < 1 ∨ p.initCost (Fin.last _) + p.r < 1 := by
           by_cases h : 1 ≤ p.stepCost (Fin.last _)
           · exact Or.inr (lt_of_not_ge (fun h' => hb ⟨h, h'⟩))
           · exact Or.inl (lt_of_not_ge h)
-        filter_upwards [bad_output_unstable p d hi hr bad] with φ hn
+        filter_upwards [bad_output_not_uniformStable p d hi hr bad] with φ hn
         exact ⟨fun hs => (hn hs).elim, fun h => (hb h.1.2.2).elim⟩
-    · filter_upwards [negative_r_unstable p d hi (lt_of_not_ge hr)] with φ hn
+    · filter_upwards [negative_r_not_uniformStable p d hi (lt_of_not_ge hr)] with φ hn
       exact ⟨fun hs => (hn hs).elim, fun h => (hr h.1.2.1).elim⟩
   · filter_upwards [smooth_paper, activation_witnesses] with φ hφ ha
     exact ⟨fun hs => (hi ((initial_iff _ hφ ha.1).1 hs.1)).elim, fun h => (hi h.1.1).elim⟩
 
-/-- In the quotient coordinates only the critical readout face is removed [MP:56–75]. -/
-theorem stability_poly (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
-    ∀ᶠ φ in paperActivations, Stable (model p d φ) ↔
+/-- The uniform-bound subset in quotient coordinates has a strict readout inequality. -/
+theorem uniform_stability_poly (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
+    ∀ᶠ φ in paperActivations, UniformStable (model p d φ) ↔
       ((∀ i : Layer k, p.initCost i.castSucc = (1 - AbcParam.firstIndicator i) / 2) ∧
         coords p ∈ poly (k + 1)) ∧ 1 / 2 < (coords p).1 := by
-  filter_upwards [stability_iff p d] with φ h
+  filter_upwards [uniform_stability_iff p d] with φ h
   simpa only [pseudostable_iff_poly, coords] using h
 
 end TensorEngine.TP4Class.Analytic

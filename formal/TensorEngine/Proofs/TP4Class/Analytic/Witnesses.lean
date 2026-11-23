@@ -2276,9 +2276,11 @@ private theorem abs_gram_self_sub_le {n : ℕ} (x y : Fin n → ℝ) :
     _ ≤ Soundness.rms (x - y) * (2 * Soundness.rms y + Soundness.rms (x - y)) :=
       mul_le_mul_of_nonneg_left (by linarith only [hxy]) (Soundness.rms_nonneg _)
 
-/-- A changed diagonal and bounded norms witness both definitions in that layer [MP:89–128]. -/
-theorem moves_of_diagonal (N : Network k d) (hs : Stable N) {l kind t} (ht : 0 < t)
-    (hw : DiagonalWitness N l kind t) : ∀ o, Moves N kind o l := by
+/-- Diagonal motion forces displacement of deterministic positive size [MP:89–128]. -/
+theorem lower_of_diagonal (N : Network k d) (hi : InitialStable N) {l kind t}
+    (hw : DiagonalWitness N l kind t) : ∃ (u : Routine d) (ξ : Input d),
+      Lower (gramChange N kind u t l ξ ξ) ∧
+      Lower (fun _ z => Soundness.rms (change N kind u t l ξ z)) := by
   obtain ⟨ξ, a, c, hx, _, hc, hlim⟩ := hw
   let u := probe ξ a
   let s := gramChange N kind u t l ξ ξ
@@ -2290,40 +2292,53 @@ theorem moves_of_diagonal (N : Network k d) (hs : Stable N) {l kind t} (ht : 0 <
     have hcont : Continuous (fun r : ℝ => |r|) := continuous_abs
     have habs : Tendsto (fun n => |s n (z n)|) atTop (𝓝 |c|) := (hcont.tendsto c).comp hz
     exact (habs.eventually (eventually_gt_nhds (half_lt_self_iff.mpr hcpos))).mono fun _ hn => hn.le
-  intro o
-  refine ⟨u, t, ht, ?_⟩
-  cases o with
-  | kernel =>
-    exact ⟨ξ, ξ, fun _ => |c| / 2, hlow.mono fun _ hz => ⟨half_pos hcpos, hz⟩⟩
-  | displacement =>
-    obtain ⟨B, hB, hinit⟩ := ((hs.1 ξ hx).1 kind l).1
-    obtain ⟨C, hdisp⟩ := (hs.2 u t ξ).1 kind l
-    let bound (f : ℕ → Input d → ℝ) : ℝ := 2 * B + |C f| + 1
-    refine ⟨ξ, fun f => (|c| / 2) / bound f, ?_⟩
-    filter_upwards [hlow, hinit, hdisp] with z hz hi hd
-    have hbpos : 0 < bound (initialHistory N z) := by
-      dsimp only [bound]
-      linarith only [hB, abs_nonneg (C (initialHistory N z))]
-    refine ⟨div_pos (half_pos hcpos) hbpos, ?_⟩
-    filter_upwards [hz, hi, hd] with n hn hb hdelta
-    apply (div_le_iff₀ hbpos).2
-    let x := vector N kind (state N u t (z n)) l ξ
-    let y := vector N kind (initWeights N.param (z n)) l ξ
+  have hw₀ (n : ℕ) : widthScale n 0 = 1 := by simp only [widthScale, neg_zero, Real.rpow_zero]
+  refine ⟨u, ξ, ⟨|c| / 2, half_pos hcpos, ?_⟩, ?_⟩
+  · simpa only [hw₀, mul_one] using hlow
+  obtain ⟨B, hB, hinit⟩ := ((hi ξ hx).1 kind l).1
+  let D := 2 * B + 1
+  have hD : 0 < D := by
+    dsimp only [D]
+    linarith
+  let A := min 1 ((|c| / 2) / D)
+  refine ⟨A, lt_min zero_lt_one (div_pos (half_pos hcpos) hD), ?_⟩
+  filter_upwards [hlow, hinit] with z hz hi
+  filter_upwards [hz, hi] with n hn hb
+  let x := vector N kind (state N u t (z n)) l ξ
+  let y := vector N kind (initWeights N.param (z n)) l ξ
+  change A * widthScale n 0 ≤ |Soundness.rms (x - y)|
+  rw [hw₀, mul_one, abs_of_nonneg (Soundness.rms_nonneg _)]
+  rcases le_or_gt 1 (Soundness.rms (x - y)) with hlarge | hsmall
+  · exact (min_le_left _ _).trans hlarge
+  · apply (min_le_right _ _).trans
+    apply (div_le_iff₀ hD).2
     have hy : Soundness.rms y ≤ B := (le_abs_self _).trans (by
-      simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using hb)
-    have hxy : Soundness.rms (x - y) ≤ C (initialHistory N z) :=
-      (le_abs_self _).trans hdelta
+      simpa only [hw₀, mul_one] using hb)
     calc
       |c| / 2 ≤ |s n (z n)| := hn
       _ ≤ Soundness.rms (x - y) * (2 * Soundness.rms y + Soundness.rms (x - y)) :=
         abs_gram_self_sub_le x y
-      _ ≤ Soundness.rms (x - y) * bound (initialHistory N z) :=
-        mul_le_mul_of_nonneg_left (by
-          dsimp only [bound]
-          linarith only [hy, hxy, le_abs_self (C (initialHistory N z))]) (Soundness.rms_nonneg _)
-      _ ≤ |Soundness.rms (change N kind u t l ξ (z n))| * bound (initialHistory N z) :=
-        le_of_eq (congrArg (· * bound (initialHistory N z))
-          (abs_of_nonneg (Soundness.rms_nonneg (change N kind u t l ξ (z n)))).symm)
+      _ ≤ Soundness.rms (x - y) * D :=
+        mul_le_mul_of_nonneg_left (by dsimp only [D]; linarith only [hy, hsmall]) (Soundness.rms_nonneg _)
+
+/-- The same constant witness controls both width-uniform and same-width observations. -/
+theorem moves_of_diagonal (N : Network k d) (hi : InitialStable N) {l kind t} (ht : 0 < t)
+    (hw : DiagonalWitness N l kind t) (o : Observable) :
+    UniformMoves N kind o l ∧ Moves N kind o l := by
+  obtain ⟨u, ξ, hg, hx⟩ := lower_of_diagonal N hi hw
+  have lower {s : Statistic k d} (h : Lower s) : UniformLower N s := by
+    obtain ⟨A, hA, h⟩ := h
+    refine ⟨fun _ => A, h.mono fun _ hz => ⟨hA, ?_⟩⟩
+    simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using hz
+  have star {s : Statistic k d} (h : Lower s) : StarLower N s := by
+    obtain ⟨A, hA, h⟩ := h
+    refine ⟨fun _ => A, ?_⟩
+    filter_upwards [h] with z hz
+    filter_upwards [hz] with n hn
+    exact ⟨hA, by simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using hn⟩
+  cases o with
+  | displacement => exact ⟨⟨u, t, ht, ξ, lower hx⟩, ⟨u, t, ht, ξ, star hx⟩⟩
+  | kernel => exact ⟨⟨u, t, ht, ξ, ξ, lower hg⟩, ⟨u, t, ht, ξ, ξ, star hg⟩⟩
 
 def CubicResponse (N : Network k d) : Prop :=
   ∃ (ξ : Input d) (F : ℝ → ℝ), ξ ≠ 0 ∧ ContDiffAt ℝ 3 F 0 ∧ iteratedDeriv 3 F 0 ≠ 0 ∧
@@ -2824,10 +2839,10 @@ private theorem gaussianPair_diag_pos {g : ℝ → ℝ} {C : ℝ} {m : ℕ} {K :
   rw [heq]
   exact hpos
 
-/-- A surviving positive diagonal on the tangent face changes the logit [MP:766–772]. -/
-theorem positive_r_nontrivial (N : Network k d) [NeZero d] (hφ : Smooth N.act)
-    (hne : ∃ x, deriv N.act x ≠ 0)
-    (hp : N.param.Pseudostable) (hr : 0 < N.param.r) (hf : N.param.ReadoutTight) : Nontrivial N := by
+/-- Every tight readout facet activates a positive tangent block at the unit input [MP:766–772]. -/
+theorem tangentKernel_unit_pos (N : Network k d) [NeZero d] (hφ : Smooth N.act)
+    (hne : ∃ x, deriv N.act x ≠ 0) (hf : N.param.ReadoutTight) :
+    0 < tangentKernel N (fun _ => 1) (fun _ => 1) := by
   classical
   let ξ : Input d := fun _ => 1
   have hd : 0 < (d : ℝ) := by exact_mod_cast Nat.pos_of_ne_zero (NeZero.ne d)
@@ -2855,23 +2870,29 @@ theorem positive_r_nontrivial (N : Network k d) [NeZero d] (hφ : Smooth N.act)
     split
     · exact (hbody l).le
     · exact le_rfl
-  have hdiag : 0 < tangentKernel N ξ ξ := by
-    unfold tangentKernel
-    rcases hf with hi | hq
-    · obtain ⟨l, _, hl⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty N.param.layerR
-      change N.param.r = N.param.layerR l at hl
-      have he : N.param.initCost (Fin.last _) + N.param.layerR l = 1 := by
-        rw [← hl]
-        exact hi
-      have hsum := Finset.single_le_sum (fun j _ => hblock j) (Finset.mem_univ l)
-      rw [if_pos he] at hsum
-      refine add_pos_of_nonneg_of_pos ?_ ((hbody l).trans_le hsum)
-      split
-      · exact (hcov (k + 1)).le
-      · exact le_rfl
-    · change N.param.stepCost (Fin.last _) = 1 at hq
-      rw [if_pos hq]
-      exact add_pos_of_pos_of_nonneg (hcov (k + 1)) (Finset.sum_nonneg fun j _ => hblock j)
+  unfold tangentKernel
+  rcases hf with hi | hq
+  · obtain ⟨l, _, hl⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty N.param.layerR
+    change N.param.r = N.param.layerR l at hl
+    have he : N.param.initCost (Fin.last _) + N.param.layerR l = 1 := by
+      rw [← hl]
+      exact hi
+    have hsum := Finset.single_le_sum (fun j _ => hblock j) (Finset.mem_univ l)
+    rw [if_pos he] at hsum
+    refine add_pos_of_nonneg_of_pos ?_ ((hbody l).trans_le hsum)
+    split
+    · exact (hcov (k + 1)).le
+    · exact le_rfl
+  · change N.param.stepCost (Fin.last _) = 1 at hq
+    rw [if_pos hq]
+    exact add_pos_of_pos_of_nonneg (hcov (k + 1)) (Finset.sum_nonneg fun j _ => hblock j)
+
+/-- A surviving positive diagonal on the tangent face changes the logit [MP:766–772]. -/
+theorem positive_r_nontrivial (N : Network k d) [NeZero d] (hφ : Smooth N.act)
+    (hne : ∃ x, deriv N.act x ≠ 0)
+    (hp : N.param.Pseudostable) (hr : 0 < N.param.r) (hf : N.param.ReadoutTight) : Nontrivial N := by
+  let ξ : Input d := fun _ => 1
+  have hdiag : 0 < tangentKernel N ξ ξ := tangentKernel_unit_pos N hφ hne hf
   intro ht
   have h := probe_displacement_limit (positive_r_kernel N hφ hp hr).2 ξ 1 1 (ht (probe ξ 1) 1 ξ)
   norm_num at h

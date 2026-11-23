@@ -164,7 +164,7 @@ private lemma engine_back (φ : ℝ → ℝ) (u : Routine d) (t : ℕ) (w : Weig
     simp only [Weights.back, Fin.reverseInduction_castSucc, Ops.linearT_apply, mul_one, one_mul,
       mul_comm]
 
-/-- Each abc step is the engine's shipStep on its actual entrywise loss derivatives [MP:355–361]. -/
+/-- The gradient normalization cancels the matching power in the SGD learning rate [MP:355–361]. -/
 theorem engine_step (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ)
     (u : Routine d) (t : ℕ) (w : Weights k d n) (hn : 0 < n) (g : Fin (k + 2) → ℝ) :
     parameters (w.step φ p u t) = parameters w +
@@ -223,17 +223,38 @@ theorem engine_step (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (hφ : Differentia
     simp only [θ, parameters, Weights.step, Soundness.layer]
     ring
 
-/-- Decode the certificate's three matrix columns and execute its bias-free TP4 specialization. -/
-theorem certified_matrix_trajectory (c : ℝ) (φ : ℝ → ℝ) (u : Routine d) (z : Draw 1 d n) (t : ℕ) :
-    let p := MlpSgd.readAbc MlpSgd.solution c
-    let e := engineExponents p (MlpSgd.grad MlpSgd.solution)
-    (∀ j, e (j, .sigma) = MlpSgd.sigma MlpSgd.solution j ∧
-      e (j, .mu) = MlpSgd.mu MlpSgd.solution j) ∧
-      trajectory p φ u z t = trajectory (muP 2) φ u z t := by
-  constructor
-  · intro j
-    constructor <;> dsimp [engineExponents, MlpSgd.readAbc, AbcParam.initCost, AbcParam.stepCost] <;> ring
-  · obtain ⟨θ, he⟩ := (muP_characterization _).mp (MlpSgd.certified_fullyMaximal c)
-    rw [he, trajectory_shift]
+/-- Read the initialization and learning-rate columns of the certified two-hidden-layer matrix solution. -/
+def certifiedMatrixExponents : Soundness.Coord 2 → ℝ
+  | (j, .sigma) => MlpSgd.sigma MlpSgd.solution j
+  | (j, .mu) => MlpSgd.mu MlpSgd.solution j
+
+/-- Run the routine through the shipped initializer and the current sample's SGD update. -/
+def engineTrajectory (φ : ℝ → ℝ) (u : Routine d) (g : Fin (k + 2) → ℝ)
+    (x : Soundness.Coord (k + 1) → ℝ) (z : Draw k d n) : ℕ → Soundness.Par (k + 1) d n → ℝ
+  | 0 => (engineSetup φ u 0).init x (engineDraw z)
+  | t + 1 =>
+    let θ := engineTrajectory φ u g x z t
+    θ + (engineSetup φ u t).shipStep g x θ
+
+/-- Using the certificate's exponents in the bias-free matrix network gives every finite-width μP iterate. -/
+theorem certified_matrix_trajectory (φ : ℝ → ℝ) (hφ : Differentiable ℝ φ) (u : Routine d)
+    (z : Draw 1 d n) (hn : 0 < n) (t : ℕ) :
+    engineTrajectory φ u (MlpSgd.grad MlpSgd.solution) certifiedMatrixExponents z t =
+      parameters (trajectory (muP 2) φ u z t) := by
+  have hx : engineExponents (muP 2) (MlpSgd.grad MlpSgd.solution) = certifiedMatrixExponents := by
+    rw [← MlpSgd.certified_muP]
+    funext e
+    obtain ⟨j, kind⟩ := e
+    cases kind <;>
+      dsimp [engineExponents, certifiedMatrixExponents, MlpSgd.readAbc, AbcParam.initCost, AbcParam.stepCost] <;>
+      ring
+  induction t with
+  | zero =>
+    simpa only [engineTrajectory, trajectory, hx] using
+      (engine_init (muP 2) φ u 0 (MlpSgd.grad MlpSgd.solution) z).symm
+  | succ t ih =>
+    simp only [engineTrajectory, trajectory, ih]
+    simpa only [hx] using
+      (engine_step (muP 2) φ hφ u t (trajectory (muP 2) φ u z t) hn (MlpSgd.grad MlpSgd.solution)).symm
 
 end TensorEngine.TP4Class.Analytic

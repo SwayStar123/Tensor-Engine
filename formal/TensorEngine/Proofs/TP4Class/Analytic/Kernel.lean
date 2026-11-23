@@ -1511,6 +1511,23 @@ theorem finite_tangent_limit (hφ : Smooth N.act) (hp : N.param.Pseudostable) (h
   have hout := reweight_gram (a := q) hp.2.2.1 (hz (Fin.last k)).1
   exact hout.add (tendsto_finsetSum Finset.univ fun l _ => hbody l)
 
+/-- The forward preactivations vary continuously with the effective matrices. -/
+theorem continuous_preactivation {Ω : Type*} [TopologicalSpace Ω] {n : ℕ}
+    (w : Ω → Weights k d n) (ξ : Input d) (hφ : Continuous N.act)
+    (hu : ∀ i j, Continuous (fun z => (w z).input i j))
+    (hw : ∀ l i j, Continuous (fun z => (w z).hidden l i j))
+    (l : Layer k) : ∀ i, Continuous (fun z => (w z).h N.act ξ l i) := by
+  induction l using Fin.induction
+  · intro i
+    simp only [Weights.h, Fin.induction_zero, Training.hid, Ops.linear_apply]
+    exact (continuous_finsetSum Finset.univ fun j _ => (hu i j).mul
+        (continuous_const : Continuous (fun _ : Ω => ξ j))).mul
+        (continuous_const : Continuous (fun _ : Ω => 1 / Real.sqrt d))
+  · rename_i l ih
+    intro i
+    simp only [Weights.h, Fin.induction_succ, Ops.linear_apply, mul_one]
+    exact continuous_finsetSum Finset.univ (fun j _ => (hw l i j).mul (hφ.comp (ih j)))
+
 /-- The forward and adjoint sweeps preserve continuity in the weights. -/
 private theorem continuous_weight_trace {Ω : Type*} [TopologicalSpace Ω] {n : ℕ}
     (w : Ω → Weights k d n) (ξ : Input d) (hφ : Continuous N.act) (hdφ : Continuous (deriv N.act))
@@ -1520,17 +1537,7 @@ private theorem continuous_weight_trace {Ω : Type*} [TopologicalSpace Ω] {n : 
     (∀ l i, Continuous (fun z => (w z).x N.act ξ l i)) ∧
     (∀ l i, Continuous (fun z => (w z).back N.act ξ l i)) ∧
     Continuous (fun z => (w z).f N.act ξ) := by
-  have hh (l : Layer k) : ∀ i, Continuous (fun z => (w z).h N.act ξ l i) := by
-    induction l using Fin.induction
-    · intro i
-      simp only [Weights.h, Fin.induction_zero, Training.hid, Ops.linear_apply]
-      exact (continuous_finsetSum Finset.univ fun j _ => (hu i j).mul
-          (continuous_const : Continuous (fun _ : Ω => ξ j))).mul
-          (continuous_const : Continuous (fun _ : Ω => 1 / Real.sqrt d))
-    · rename_i l ih
-      intro i
-      simp only [Weights.h, Fin.induction_succ, Ops.linear_apply, mul_one]
-      exact continuous_finsetSum Finset.univ (fun j _ => (hw l i j).mul (hφ.comp (ih j)))
+  have hh := continuous_preactivation N w ξ hφ hu hw
   have hx (l : Layer k) (i : Fin n) : Continuous (fun z => (w z).x N.act ξ l i) :=
     hφ.comp (hh l i)
   refine ⟨hx, ?_, ?_⟩
@@ -1562,30 +1569,33 @@ private theorem continuous_init_weights (n : ℕ) :
     exact continuous_const.mul
       ((continuous_apply (Fin.last d)).comp ((continuous_apply i).comp continuous_fst))
 
-/-- Each SGD step composes the finite trace with the continuous loss slope. -/
+/-- Each finite SGD iterate is continuous in the draw for a continuous loss slope. -/
+theorem continuous_state_weights (u : Routine d) (j n : ℕ)
+    (hφ : Continuous N.act) (hdφ : Continuous (deriv N.act)) :
+    (∀ i a, Continuous (fun z : Draw k d n => (state N u j z).input i a)) ∧
+    (∀ l i a, Continuous (fun z : Draw k d n => (state N u j z).hidden l i a)) ∧
+    (∀ i, Continuous (fun z : Draw k d n => (state N u j z).readout i)) := by
+  induction j with
+  | zero => exact continuous_init_weights N n
+  | succ j ih =>
+      obtain ⟨hu, hw, hv⟩ := ih
+      obtain ⟨hx, hb, hf⟩ :=
+        continuous_weight_trace N (state N u j) (u.sample j) hφ hdφ hu hw hv
+      have hg := (u.continuousGrad j).comp hf
+      refine ⟨?_, ?_, ?_⟩
+      · intro i a
+        exact (hu i a).sub
+          ((((continuous_const.mul hg).mul (hb 0 i)).mul continuous_const).mul continuous_const)
+      · intro l i a
+        exact (hw l i a).sub (((continuous_const.mul hg).mul (hb l.succ i)).mul (hx l.castSucc a))
+      · intro i
+        exact (hv i).sub ((continuous_const.mul hg).mul (hx (Fin.last k) i))
+
+/-- Composing the evolved weights with the final forward pass gives a continuous logit. -/
 private theorem continuous_logits (u : Routine d) (t : ℕ) (ξ : Input d) (n : ℕ)
     (hφ : Continuous N.act) (hdφ : Continuous (deriv N.act)) :
     Continuous (logits N u t ξ n) := by
-  have hstate (j : ℕ) :
-      (∀ i a, Continuous (fun z : Draw k d n => (state N u j z).input i a)) ∧
-      (∀ l i a, Continuous (fun z : Draw k d n => (state N u j z).hidden l i a)) ∧
-      (∀ i, Continuous (fun z : Draw k d n => (state N u j z).readout i)) := by
-    induction j with
-    | zero => exact continuous_init_weights N n
-    | succ j ih =>
-        obtain ⟨hu, hw, hv⟩ := ih
-        obtain ⟨hx, hb, hf⟩ :=
-          continuous_weight_trace N (state N u j) (u.sample j) hφ hdφ hu hw hv
-        have hg := (u.continuousGrad j).comp hf
-        refine ⟨?_, ?_, ?_⟩
-        · intro i a
-          exact (hu i a).sub
-            ((((continuous_const.mul hg).mul (hb 0 i)).mul continuous_const).mul continuous_const)
-        · intro l i a
-          exact (hw l i a).sub (((continuous_const.mul hg).mul (hb l.succ i)).mul (hx l.castSucc a))
-        · intro i
-          exact (hv i).sub ((continuous_const.mul hg).mul (hx (Fin.last k) i))
-  obtain ⟨hu, hw, hv⟩ := hstate t
+  obtain ⟨hu, hw, hv⟩ := continuous_state_weights N u t n hφ hdφ
   exact (continuous_weight_trace N (state N u t) ξ hφ hdφ hu hw hv).2.2
 
 /-- The finite tangent statistic is a sum of continuous Gram contractions. -/

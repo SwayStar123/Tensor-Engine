@@ -9,8 +9,8 @@ open scoped Topology
 variable {k d : ℕ}
 
 /-- A positive eventual lower bound survives squaring and passage to the limit. -/
-private theorem not_starLower_of_sq_limit_zero (N : Network k d) (s : Statistic k d)
-    (hzero : AtLimit (fun n z => (s n z) ^ 2) 0) : ¬ StarLower N s := by
+private theorem not_uniformLower_of_sq_limit_zero (N : Network k d) (s : Statistic k d)
+    (hzero : AtLimit (fun n z => (s n z) ^ 2) 0) : ¬ UniformLower N s := by
   rintro ⟨A, hA⟩
   letI : IsProbabilityMeasure (widthLaw k d) := by
     unfold widthLaw
@@ -28,12 +28,12 @@ private theorem not_starLower_of_sq_limit_zero (N : Network k d) (s : Statistic 
   exact h
 
 theorem incompatible_observations (N : Network k d) (kind o) (l : Layer k) :
-    Fixes N kind o l → ¬ Moves N kind o l := by
+    Fixes N kind o l → ¬ UniformMoves N kind o l := by
   intro hfix hmove
   cases o with
   | displacement =>
     obtain ⟨u, t, _, ξ, hlower⟩ := hmove
-    exact not_starLower_of_sq_limit_zero N _ (hfix u t ξ) hlower
+    exact not_uniformLower_of_sq_limit_zero N _ (hfix u t ξ) hlower
   | kernel =>
     obtain ⟨u, t, _, ξ, ζ, hlower⟩ := hmove
     have hlimit : AtLimit (gramChange N kind u t l ξ ζ) 0 := hfix u t ξ ζ
@@ -41,7 +41,7 @@ theorem incompatible_observations (N : Network k d) (kind o) (l : Layer k) :
       unfold AtLimit at hlimit ⊢
       filter_upwards [hlimit] with z hz
       simpa only [zero_pow (show (2 : ℕ) ≠ 0 from Nat.succ_ne_zero 1)] using hz.pow 2
-    exact not_starLower_of_sq_limit_zero N _ hsq hlower
+    exact not_uniformLower_of_sq_limit_zero N _ hsq hlower
 
 /-- The last hidden layer includes the entire body in its prefix. -/
 private theorem prefixRate_last (p : AbcParam (k + 1)) :
@@ -66,28 +66,38 @@ private theorem r_le_prefixRate (p : AbcParam (k + 1)) (l : Layer k) :
   rw [← prefixRate_last p]
   exact prefixRate_antitone p (Fin.le_last l)
 
-/-- Local form of thm:main (1)–(3), detecting the first maximally updated layer [MP:612–618, 1086–1104]. -/
+/-- A zero prefix rate gives a nonzero diagonal and a displacement witness in that layer [MP:1086–1104]. -/
+theorem moves_of_zero_prefix (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
+    (l : Layer k) (hz : prefixRate p l = 0) :
+    ∀ᶠ φ in paperActivations, ∀ kind o,
+      UniformMoves (model p d φ) kind o l ∧ Moves (model p d φ) kind o l := by
+  have hdiag : ∀ᶠ φ in paperActivations, ∀ kind, ∃ t : ℕ, 0 < t ∧
+      DiagonalWitness (model p d φ) l kind t := by
+    rcases le_or_gt (p.initCost (Fin.last _)) (p.stepCost (Fin.last _)) with h | h
+    · filter_upwards [immediate_diagonal p d hp h l hz] with φ hw
+      exact fun kind => ⟨1, by norm_num, hw kind⟩
+    · filter_upwards [delayed_diagonal p d hp h l hz] with φ hw
+      exact fun kind => ⟨2, by norm_num, hw kind⟩
+  filter_upwards [smooth_paper, activation_witnesses, hdiag] with φ hφ ha hw
+  intro kind o
+  obtain ⟨t, ht, h⟩ := hw kind
+  exact moves_of_diagonal _ ((initial_iff (model p d φ) hφ ha.1).mpr hp.1) ht h o
+
+/-- Local width-uniform classification on the strict readout face [MP:612–618, 1086–1104]. -/
 theorem layer_modes (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
     (hs : 1/2 < p.initCost (Fin.last _)) : ∀ᶠ φ in paperActivations, ∀ l kind o,
-    (Moves (model p d φ) kind o l ↔ prefixRate p l = 0) ∧
+    (UniformMoves (model p d φ) kind o l ↔ prefixRate p l = 0) ∧
     (Fixes (model p d φ) kind o l ↔ 0 < prefixRate p l) := by
-  have diagonal : ∀ l : Layer k, ∀ᶠ φ in paperActivations, prefixRate p l = 0 →
-      ∀ kind, ∃ t : ℕ, 0 < t ∧ DiagonalWitness (model p d φ) l kind t := by
-    intro l
-    by_cases hzero : prefixRate p l = 0
-    · rcases le_or_gt (p.initCost (Fin.last _)) (p.stepCost (Fin.last _)) with hn | hn
-      · filter_upwards [immediate_diagonal p d hp hn l hzero] with φ hw
-        exact fun _ kind => ⟨1, by norm_num, hw kind⟩
-      · filter_upwards [delayed_diagonal p d hp hn l hzero] with φ hw
-        exact fun _ kind => ⟨2, by norm_num, hw kind⟩
-    · exact Eventually.of_forall fun _ h => (hzero h).elim
-  filter_upwards [smooth_paper, activation_witnesses, Filter.eventually_all.2 diagonal] with φ hφ ha hd
-  have hstable : Stable (model p d φ) := stable_of_conditions (model p d φ) hφ ha.1 hp hs
+  have moving (l : Layer k) : ∀ᶠ φ in paperActivations, prefixRate p l = 0 →
+      ∀ kind o, UniformMoves (model p d φ) kind o l := by
+    by_cases hz : prefixRate p l = 0
+    · filter_upwards [moves_of_zero_prefix p d hp l hz] with φ hw
+      exact fun _ kind o => (hw kind o).1
+    · exact Eventually.of_forall fun _ h => (hz h).elim
+  filter_upwards [smooth_paper, Filter.eventually_all.2 moving] with φ hφ hw
   intro l kind o
   have hnonneg : 0 ≤ prefixRate p l := le_trans hp.2.1 (r_le_prefixRate p l)
-  have move_of_zero (hzero : prefixRate p l = 0) : Moves (model p d φ) kind o l := by
-    obtain ⟨t, ht, hw⟩ := hd l hzero kind
-    exact moves_of_diagonal (model p d φ) hstable ht hw o
+  have move_of_zero (hz : prefixRate p l = 0) := hw l hz kind o
   have fix_of_pos (hpos : 0 < prefixRate p l) : Fixes (model p d φ) kind o l :=
     fixes_of_prefix_pos (model p d φ) hφ hp hs l hpos kind o
   refine ⟨⟨?_, move_of_zero⟩, ⟨?_, fix_of_pos⟩⟩
@@ -100,50 +110,56 @@ theorem layer_modes (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudost
     intro hzero
     exact incompatible_observations (model p d φ) kind o l hf (move_of_zero hzero.symm)
 
-/-- TP4 Thm 3.4, thm:nontriviality [TP4:711–713, MP:84–87]. -/
+/-- A tight readout facet gives logit motion, including on the GP face [MP:84–87]. -/
+theorem nontrivial_of_readout_tight (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
+    (hp : p.Pseudostable) (ht : p.ReadoutTight) :
+    ∀ᶠ φ in paperActivations, Nontrivial (model p d φ) := by
+  by_cases hr : p.r = 0
+  · filter_upwards [zero_r_response p d hp hr ht] with φ h
+    exact h.1
+  · filter_upwards [smooth_paper, activation_witnesses] with φ hφ ha
+    exact positive_r_nontrivial _ hφ ha.2 hp (lt_of_le_of_ne hp.2.1 (Ne.symm hr)) ht
+
+/-- The strict-readout specialization of TP4 Thm 3.4 [TP4:711–713, MP:84–87]. -/
 theorem nontriviality_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
-    ∀ᶠ φ in paperActivations, Stable (model p d φ) →
+    ∀ᶠ φ in paperActivations, UniformStable (model p d φ) →
       (Nontrivial (model p d φ) ↔ p.ReadoutTight) := by
   by_cases hc : p.Pseudostable ∧ 1/2 < p.initCost (Fin.last _)
   · obtain ⟨hp, hs⟩ := hc
     by_cases hf : p.ReadoutTight
-    · by_cases hr : p.r = 0
-      · filter_upwards [zero_r_response p d hp hr hf] with φ h
-        exact fun _ => ⟨fun _ => hf, fun _ => h.1⟩
-      · filter_upwards [smooth_paper, activation_witnesses] with φ hφ ha
-        exact fun _ => ⟨fun _ => hf, fun _ =>
-          positive_r_nontrivial _ hφ ha.2 hp (lt_of_le_of_ne hp.2.1 (Ne.symm hr)) hf⟩
+    · filter_upwards [nontrivial_of_readout_tight p d hp hf] with φ h
+      exact fun _ => ⟨fun _ => hf, fun _ => h⟩
     · filter_upwards [smooth_paper] with φ hφ
       exact fun _ => ⟨fun h => (h (trivial_of_strict_facets _ hφ hp hs hf)).elim,
         fun h => (hf h).elim⟩
-  · filter_upwards [stability_iff p d] with φ h
+  · filter_upwards [uniform_stability_iff p d] with φ h
     exact fun s => (hc (h.1 s)).elim
 
-/-- TP4 Thm 3.8, thm:kernelregimeMain [TP4:745–747, MP:725–765, 1086–1104]. -/
-theorem kernel_regime_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
-    ∀ᶠ φ in paperActivations, Stable (model p d φ) → Nontrivial (model p d φ) →
+/-- The nontrivial kernel regime on the pseudostable region [TP4:745–747, MP:725–765, 1086–1104]. -/
+theorem kernel_regime_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable) :
+    ∀ᶠ φ in paperActivations, Nontrivial (model p d φ) →
       (KernelRegime (model p d φ) ↔ 0 < p.r) := by
-  by_cases hc : p.Pseudostable ∧ p.ReadoutTight
-  · by_cases hr : p.r = 0
-    · filter_upwards [zero_r_response p d hc.1 hr hc.2] with φ h
-      exact fun _ _ => ⟨fun a => (h.2 a).elim, fun b => ((ne_of_gt b) hr).elim⟩
-    · filter_upwards [smooth_paper] with φ hφ
-      have hpos := lt_of_le_of_ne hc.1.2.1 (Ne.symm hr)
-      exact fun _ _ => ⟨fun _ => hpos, fun _ =>
-        ⟨_, positive_r_kernel (model p d φ) hφ hc.1 hpos⟩⟩
-  · filter_upwards [stability_iff p d, nontriviality_iff p d] with φ h₁ h₂
-    exact fun s nt => (hc ⟨(h₁.1 s).1, (h₂ s).1 nt⟩).elim
+  by_cases hr : p.r = 0
+  · by_cases ht : p.ReadoutTight
+    · filter_upwards [zero_r_response p d hp hr ht] with φ h
+      exact fun _ => ⟨fun hK => (h.2 hK).elim, fun hpos => ((ne_of_gt hpos) hr).elim⟩
+    · have hs : 1 / 2 < p.initCost (Fin.last _) := by linarith [hp.2.2.2]
+      filter_upwards [smooth_paper] with φ hφ
+      exact fun nt => (nt (trivial_of_strict_facets _ hφ hp hs ht)).elim
+  · have hpos := lt_of_le_of_ne hp.2.1 (Ne.symm hr)
+    filter_upwards [smooth_paper] with φ hφ
+    exact fun _ => ⟨fun _ => hpos, fun _ => ⟨_, positive_r_kernel (model p d φ) hφ hp hpos⟩⟩
 
-structure LayerClassification (N : Network k d) : Prop where
-  moving : ∀ kind o, ((∃ l, Moves N kind o l) ↔ N.param.r = 0) ∧
-    (Moves N kind o (Fin.last k) ↔ N.param.r = 0)
+structure UniformLayerClassification (N : Network k d) : Prop where
+  moving : ∀ kind o, ((∃ l, UniformMoves N kind o l) ↔ N.param.r = 0) ∧
+    (UniformMoves N kind o (Fin.last k) ↔ N.param.r = 0)
   fixed : ∀ kind o, ((∀ l, Fixes N kind o l) ↔ 0 < N.param.r) ∧
     (Fixes N kind o (Fin.last k) ↔ 0 < N.param.r)
-  propagation : ∀ l j, l ≤ j → (∃ kind o, Moves N kind o l) → ∀ kind o, Moves N kind o j
+  propagation : ∀ l j, l ≤ j → (∃ kind o, UniformMoves N kind o l) → ∀ kind o, UniformMoves N kind o j
 
 theorem classify_prefixes (N : Network k d) (hp : N.param.Pseudostable)
-    (hl : ∀ l kind o, (Moves N kind o l ↔ prefixRate N.param l = 0) ∧
-      (Fixes N kind o l ↔ 0 < prefixRate N.param l)) : LayerClassification N := by
+    (hl : ∀ l kind o, (UniformMoves N kind o l ↔ prefixRate N.param l = 0) ∧
+      (Fixes N kind o l ↔ 0 < prefixRate N.param l)) : UniformLayerClassification N := by
   have hr_nonneg : 0 ≤ N.param.r := hp.2.1
   have zero_of_le (l j : Layer k) (hlj : l ≤ j) (hz : prefixRate N.param l = 0) :
       prefixRate N.param j = 0 := by
@@ -151,7 +167,7 @@ theorem classify_prefixes (N : Network k d) (hp : N.param.Pseudostable)
       (hr_nonneg.trans (r_le_prefixRate N.param j))
   refine ⟨?_, ?_, ?_⟩
   · intro kind o
-    have hlast : Moves N kind o (Fin.last k) ↔ N.param.r = 0 := by
+    have hlast : UniformMoves N kind o (Fin.last k) ↔ N.param.r = 0 := by
       simpa only [prefixRate_last] using (hl (Fin.last k) kind o).1
     refine ⟨⟨?_, fun hr => ⟨Fin.last k, hlast.mpr hr⟩⟩, hlast⟩
     rintro ⟨l, hm⟩
@@ -166,50 +182,28 @@ theorem classify_prefixes (N : Network k d) (hp : N.param.Pseudostable)
   · rintro l j hlj ⟨kind, o, hm⟩ kind' o'
     exact (hl j kind' o').1.mpr (zero_of_le l j hlj ((hl l kind o).1.mp hm))
 
-/-- TP4 thm:main (1)–(5) [MP:146–178], with the NNGP recursion on the readout-only face. -/
+/-- TP4 thm:main (1)–(5) [MP:146–178], on the strict readout face, with the last-layer kernel recursion on the readout-only face. -/
 theorem classification (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
     ∀ᶠ φ in paperActivations, let N := model p d φ
-      Stable N → Nontrivial N → LayerClassification N ∧ (KernelRegime N ↔ 0 < p.r) ∧
+      UniformStable N → Nontrivial N → UniformLayerClassification N ∧ (KernelRegime N ↔ 0 < p.r) ∧
       (p.r = 0 → (∀ ξ, AtLimit (initialLogit N ξ) 0) ∧ ∀ u t ξ, ∃ a, AtLimit (logits N u t ξ) a) ∧
       (0 < p.r → 1 < p.initCost (Fin.last _) + p.r → p.stepCost (Fin.last _) = 1 → KernelDynamics N (featureCov φ (k+1))) := by
   by_cases hc : p.Pseudostable ∧ 1/2 < p.initCost (Fin.last _)
-  · filter_upwards [smooth_paper, layer_modes p d hc.1 hc.2, kernel_regime_iff p d] with φ hφ hl hK
-    exact fun s nt => ⟨classify_prefixes _ hc.1 hl, hK s nt,
+  · filter_upwards [smooth_paper, layer_modes p d hc.1 hc.2, kernel_regime_iff p d hc.1] with φ hφ hl hK
+    exact fun _ nt => ⟨classify_prefixes _ hc.1 hl, hK nt,
       fun hr => deterministic_of_zero_r (model p d φ) hφ hc.1 hr,
       fun hr hh ho => readout_only_kernel (model p d φ) hφ hc.1 hr hh ho⟩
-  · filter_upwards [stability_iff p d] with φ h
+  · filter_upwards [uniform_stability_iff p d] with φ h
     exact fun s _ => (hc (h.1 s)).elim
 
 /-- TP4 Thm 3.6 on the last-layer feature and feature kernel [TP4:720–732, thm:featurelearningMain]. -/
 theorem feature_learning_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
     ∀ᶠ φ in paperActivations, let N := model p d φ
-      Stable N → Nontrivial N →
-      (Moves N .post .displacement (Fin.last k) ↔ p.r = 0) ∧
-      (Moves N .post .kernel (Fin.last k) ↔ p.r = 0) := by
+      UniformStable N → Nontrivial N →
+      (UniformMoves N .post .displacement (Fin.last k) ↔ p.r = 0) ∧
+      (UniformMoves N .post .kernel (Fin.last k) ↔ p.r = 0) := by
   filter_upwards [classification p d] with φ h
   exact fun s nt => ⟨((h s nt).1.moving _ _).2, ((h s nt).1.moving _ _).2⟩
-
-/-- TP4 Cor 3.9 gives exclusive alternatives for the executed logits and features [TP4:766–768, cor:dichotomyMain]. -/
-theorem dynamical_dichotomy (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
-    ∀ᶠ φ in paperActivations, let N := model p d φ
-      Stable N → Nontrivial N →
-      (Moves N .post .displacement (Fin.last k) ∨ KernelRegime N) ∧
-      ¬ (Moves N .post .displacement (Fin.last k) ∧ KernelRegime N) := by
-  filter_upwards [feature_learning_iff p d, kernel_regime_iff p d, stability_iff p d] with φ h₁ h₂ h₃
-  intro _ s nt
-  rw [(h₁ s nt).1, h₂ s nt]
-  have modes := exponent_dichotomy (h₃.1 s).1.2.1
-  exact ⟨modes.imp And.left And.left, fun h => (ne_of_gt h.2) h.1⟩
-
-/-- TP4 Cor 3.10 excludes a surviving initialization GP under feature learning [TP4:775–777, cor:FLnoGP]. -/
-theorem feature_learning_zero_init (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
-    ∀ᶠ φ in paperActivations, let N := model p d φ
-      Stable N → Nontrivial N → Moves N .post .displacement (Fin.last k) →
-      ∀ ξ, AtLimit (initialLogit N ξ) 0 := by
-  filter_upwards [classification p d] with φ h
-  intro _ s nt hmove
-  have H := h s nt
-  exact (H.2.2.1 ((H.1.moving _ _).2.1 hmove)).1
 
 /-- The width marginals identify a deterministic almost-sure limit when the tails vanish. -/
 private lemma atLimit_eq_zero_of_tail {s : Statistic k d} {a : ℝ}
@@ -377,5 +371,51 @@ theorem deterministic_positive_r_example :
     exact (neg_ne_zero.mpr hQ.ne') hz
   exact ⟨hrpos, hq, hh, stable_of_conditions N hφ hne hp hspos, hnt,
     readout_only_kernel N hφ hp hrpos hh hq, hzero, hdet, -Q, neg_ne_zero.mpr hQ.ne', ha⟩
+
+/-- Every fixed-time logit change vanishes under the marginal law at that width. -/
+def TrivialInProbability (N : Network k d) : Prop :=
+  ∀ (u : Routine d) t ξ, Programs.CvP (drawLaw k d)
+    (fun n z => logits N u t ξ n z - initialLogit N ξ n z) 0
+
+open private cvp_of_width_limit continuous_logits from TensorEngine.Proofs.TP4Class.Analytic.Kernel
+
+/-- A tight facet yields logit motion in probability, including on the GP face [MP:766–772, 1079–1085]. -/
+theorem not_trivialInProbability_of_readout_tight (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
+    (hp : p.Pseudostable) (ht : p.ReadoutTight) :
+    ∀ᶠ φ in paperActivations, ¬ TrivialInProbability (model p d φ) := by
+  by_cases hr : p.r = 0
+  · filter_upwards [smooth_paper, zero_r_response p d hp hr ht] with φ hφ hw
+    let N := model p d φ
+    obtain ⟨hinit, hlog⟩ := deterministic_of_zero_r N hφ hp hr
+    obtain ⟨_, _, hPL⟩ := hφ.2 (deriv φ) (by simp)
+    have hdφ : Continuous (deriv φ) :=
+      hPL.continuous.comp (continuous_pi fun _ : Fin 1 => continuous_id)
+    intro htriv
+    apply hw.1
+    intro u t ξ
+    obtain ⟨a, ha⟩ := hlog u t ξ
+    let X : Statistic k d := fun n z => logits N u t ξ n z - initialLogit N ξ n z
+    have hX : AtLimit X a := by
+      filter_upwards [ha, hinit ξ] with z hf h₀
+      simpa only [X, sub_zero] using hf.sub h₀
+    have hm (n : ℕ) : Measurable (X n) :=
+      (continuous_logits N u t ξ n hφ.1.continuous hdφ).measurable.sub
+        (continuous_logits N u 0 ξ n hφ.1.continuous hdφ).measurable
+    have heq : a = 0 := Programs.CvP.unique (cvp_of_width_limit hX hm) (htriv u t ξ)
+    simpa only [heq] using hX
+  · have hpos := lt_of_le_of_ne hp.2.1 (Ne.symm hr)
+    filter_upwards [smooth_paper, activation_witnesses] with φ hφ ha
+    let N := model p d φ
+    let ξ : Input d := fun _ => 1
+    let u := probe ξ 1
+    let X : Statistic k d := fun n z => logits N u 1 ξ n z - initialLogit N ξ n z
+    have hdiag : 0 < tangentKernel N ξ ξ := tangentKernel_unit_pos N hφ ha.2 ht
+    have hstep : Programs.CvP (drawLaw k d) X (-(tangentKernel N ξ ξ)) := by
+      intro ε hε
+      simpa only [X, u, probe, deriv_id, one_mul, mul_one, sub_neg_eq_add] using
+        (positive_r_residual N hφ hp hpos).error (probe ξ 1) 0 ξ ε hε
+    intro htriv
+    have heq : -(tangentKernel N ξ ξ) = 0 := Programs.CvP.unique hstep (htriv u 1 ξ)
+    exact hdiag.ne' (neg_eq_zero.mp heq)
 
 end TensorEngine.TP4Class.Analytic

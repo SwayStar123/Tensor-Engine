@@ -263,15 +263,14 @@ theorem action_upper (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudo
 open private featureCov_diag_pos from TensorEngine.Proofs.TP4Class.Analytic.Stability
 open private probe_readout_updates gaussianPair_diag_pos from TensorEngine.Proofs.TP4Class.Analytic.Witnesses
 
-/-- Half the absolute limiting value works simultaneously for almost every width history. -/
-private theorem lower_of_limit {s : Statistic k d} {c : ℝ} (hc : c ≠ 0) (h : AtLimit s c) :
-    Lower s := by
-  have hp := abs_pos.mpr hc
-  refine ⟨|c| / 2, half_pos hp, ?_⟩
-  filter_upwards [h] with z hz
-  have hAbs := continuous_abs.continuousAt.tendsto.comp hz
-  have h := hAbs.eventually_const_le (half_lt_self hp)
-  simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one, Function.comp_apply] using h
+open private exactOrder_of_pos_limit from TensorEngine.Proofs.TP4Class.Analytic.Program
+
+/-- A nonzero limiting action supplies both deterministic constants in the maximality witness. -/
+private theorem exactOrder_of_limit {s : Statistic k d} {c : ℝ} (hc : c ≠ 0) (h : AtLimit s c) :
+    ExactOrder s := by
+  have hAbs : AtLimit (fun n z => |s n z|) |c| := h.mono fun _ hz => hz.abs
+  simpa only [ExactOrder, Upper, Lower, abs_abs] using
+    exactOrder_of_pos_limit (abs_pos.mpr hc) hAbs
 
 open private encoded_base encoded_congr encoded_mul encoded_add encoded_const encoded_map
   encoded_matrix_action encoded_register encoded_readout_column encoded_gram_rows initPreRow_pl
@@ -1492,12 +1491,12 @@ private theorem positive_probe_rate {G : ℝ → ℝ} (hG : ContinuousAt G 0) (h
   exact (hright.and ((hG.tendsto.mono_left nhdsWithin_le_nhds).eventually (Ioi_mem_nhds h₀))).exists
 
 /-- At zero layer rate the finite sum of normalized past updates is the executed row. -/
-private theorem hidden_lower_of_probe_sum (N : Network k d) (ξ : Input d) (a : ℝ) (t : ℕ)
+private theorem hidden_order_of_probe_sum (N : Network k d) (ξ : Input d) (a : ℝ) (t : ℕ)
     (l : Layer k) (hl : N.param.layerR l = 0) {c : ℝ} (hc : c ≠ 0)
     (h : AtLimit (fun n z => Soundness.rms (fun i =>
       ∑ j ∈ Finset.range t, hiddenActionTerm N (probe ξ a) t ξ l j n z i)) c) :
-    Lower (Action.stat N (probe ξ a) t ξ (.hidden l)) := by
-  apply lower_of_limit hc
+    ExactOrder (Action.stat N (probe ξ a) t ξ (.hidden l)) := by
+  apply exactOrder_of_limit hc
   filter_upwards [h] with z hz
   refine hz.congr' ?_
   filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
@@ -1509,7 +1508,7 @@ private theorem hidden_lower_of_probe_sum (N : Network k d) (ξ : Input d) (a : 
 private theorem hidden_probe_witness (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
     (hp : p.Pseudostable) (l : Layer k) (hl : p.layerR l = 0) :
     ∀ᶠ φ in paperActivations, ∃ u : Routine d, ∃ t ξ, 0 < t ∧
-      Lower (Action.stat (model p d φ) u t ξ (.hidden l)) := by
+      ExactOrder (Action.stat (model p d φ) u t ξ (.hidden l)) := by
   let ξ : Input d := 1
   have hx : ξ ≠ 0 := one_ne_zero
   filter_upwards [smooth_paper, activation_witnesses, probe_adjoint_rms p d hp ξ hx l]
@@ -1523,7 +1522,7 @@ private theorem hidden_probe_witness (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
     have hb := (hback a).1
     rw [if_pos hi] at hb
     have h := probe_term_rms N ξ a l 0 1 (hG a) hb
-    refine ⟨probe ξ a, 1, ξ, by omega, hidden_lower_of_probe_sum N ξ a 1 l hl
+    refine ⟨probe ξ a, 1, ξ, by omega, hidden_order_of_probe_sum N ξ a 1 l hl
       (mul_ne_zero (abs_ne_zero.mpr (mul_ne_zero (neg_ne_zero.mpr ha.ne') hpos.ne')) hB.ne') ?_⟩
     simpa only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add] using h
   · obtain ⟨G, hG, hcont, hzero⟩ := probe_input_overlap N hφ hp ξ l 1 2 (by omega) (by omega)
@@ -1536,7 +1535,7 @@ private theorem hidden_probe_witness (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
     have hv : AtLimit (fun n z => Soundness.rms (v n z)) 0 := by
       simpa only [mul_zero] using probe_term_rms N ξ a l 0 2 (hF a) hb₀
     have hw := probe_term_rms N ξ a l 1 2 (hG a) (hb₁ (lt_of_not_ge hi))
-    refine ⟨probe ξ a, 2, ξ, by omega, hidden_lower_of_probe_sum N ξ a 2 l hl
+    refine ⟨probe ξ a, 2, ξ, by omega, hidden_order_of_probe_sum N ξ a 2 l hl
       (mul_ne_zero (abs_ne_zero.mpr (mul_ne_zero (neg_ne_zero.mpr ha.ne') hpos.ne'))
         (mul_ne_zero (abs_ne_zero.mpr ha.ne') hB.ne')) ?_⟩
     simpa only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add] using
@@ -1545,12 +1544,12 @@ private theorem hidden_probe_witness (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
 /-- The learned readout pairs its old feature with the feature after the very same update. -/
 private theorem readout_probe_witness (N : Network k d) [NeZero d] (hφ : Smooth N.act)
     (hne : ∃ x, N.act x ≠ 0) (hp : N.param.Pseudostable) (hq : N.param.ReadoutMaxUpdate) :
-    ∃ u : Routine d, ∃ t ξ, 0 < t ∧ Lower (Action.stat N u t ξ .readout) := by
+    ∃ u : Routine d, ∃ t ξ, 0 < t ∧ ExactOrder (Action.stat N u t ξ .readout) := by
   let ξ : Input d := 1
   obtain ⟨G, hG, hcont, hzero⟩ := probe_feature_overlap N hφ hp ξ (Fin.last k) 0 1 (by omega) (by omega)
   have hQ := featureCov_diag_pos hφ hne ξ (one_ne_zero : ξ ≠ 0) (k + 1)
   obtain ⟨a, ha, hpos⟩ := positive_probe_rate hcont (by rw [hzero]; exact hQ)
-  refine ⟨probe ξ a, 1, ξ, by omega, lower_of_limit (mul_ne_zero (neg_ne_zero.mpr ha.ne') hpos.ne') ?_⟩
+  refine ⟨probe ξ a, 1, ξ, by omega, exactOrder_of_limit (mul_ne_zero (neg_ne_zero.mpr ha.ne') hpos.ne') ?_⟩
   filter_upwards [hG a] with z hz
   refine (hz.const_mul (-a)).congr fun n => ?_
   have he := (probe_readout_updates N hq ξ a (z n)).1
@@ -1711,7 +1710,7 @@ private theorem init_face_tangent_pos (N : Network k d) (hφ : Smooth N.act)
 private theorem initial_readout_probe_witness (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
     (hp : p.Pseudostable) (hf : p.ReadoutMaxInit) :
     ∀ᶠ φ in paperActivations, ∃ u : Routine d, ∃ t ξ, 0 < t ∧
-      Lower (Action.stat (model p d φ) u t ξ .initialReadout) := by
+      ExactOrder (Action.stat (model p d φ) u t ξ .initialReadout) := by
   have hr₀ : 0 ≤ p.r := hp.2.1
   change p.initCost (Fin.last _) + p.r = 1 at hf
   have hs₁ : p.initCost (Fin.last _) ≤ 1 := by linarith
@@ -1774,106 +1773,21 @@ private theorem initial_readout_probe_witness (p : AbcParam (k + 1)) (d : ℕ) [
       simpa only [Nat.cast_one, one_mul] using neg_ne_zero.mpr hdiag.ne'
   filter_upwards [hw] with φ hwφ
   obtain ⟨ξ, a, c, hc, h⟩ := hwφ
-  refine ⟨probe ξ a, 1, ξ, by omega, lower_of_limit hc ?_⟩
+  refine ⟨probe ξ a, 1, ξ, by omega, exactOrder_of_limit hc ?_⟩
   filter_upwards [h] with z hz
   refine hz.congr' ?_
   filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
   simpa only [sub_self, widthScale, neg_zero, Real.rpow_zero, one_mul] using (hpath φ ξ a hn (z n)).1
 
 /-- A critical local action has a nonzero training witness [TP4:983–1007, MP:1173–1174]. -/
-theorem critical_action_lower (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
+theorem maximal_of_rate_zero (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable)
     (a : Action k) (ha : Action.rate p a = 0) :
-    ∀ᶠ φ in paperActivations, ∃ u : Routine d, ∃ t ξ, 0 < t ∧ Lower (Action.stat (model p d φ) u t ξ a) := by
+    ∀ᶠ φ in paperActivations, Maximal (model p d φ) a := by
   cases a with
   | hidden l => exact hidden_probe_witness p d hp l ha
   | readout =>
     filter_upwards [smooth_paper, activation_witnesses] with φ hφ hne
     exact readout_probe_witness (model p d φ) hφ hne.1 hp (sub_eq_zero.mp ha)
   | initialReadout => exact initial_readout_probe_witness p d hp (sub_eq_zero.mp ha)
-
-/-- A decaying upper bound rules out an order-one lower bound on independent widths. -/
-private theorem not_lower_of_positive_rate {s : Statistic k d} {e : ℝ} (he : 0 < e)
-    (hu : Upper s e) : ¬ Lower s := by
-  rintro ⟨A, hA, hLower⟩
-  obtain ⟨B, _, hUpper⟩ := hu
-  have hScale : Tendsto (fun n : ℕ => widthScale n e) atTop (𝓝 0) :=
-    (tendsto_rpow_neg_atTop he).comp tendsto_natCast_atTop_atTop
-  have hScaled : Tendsto (fun n : ℕ => B * widthScale n e) atTop (𝓝 (B * 0)) :=
-    tendsto_const_nhds.mul hScale
-  have hSmall : ∀ᶠ n : ℕ in atTop, B * widthScale n e < A :=
-    hScaled.eventually_lt_const (by simpa only [mul_zero] using hA)
-  letI : IsProbabilityMeasure (widthLaw k d) := by
-    unfold widthLaw
-    infer_instance
-  obtain ⟨z, hzU, hzL⟩ := (hUpper.and hLower).exists
-  obtain ⟨n, hnU, hnL, hnSmall⟩ := (hzU.and (hzL.and hSmall)).exists
-  have hOne : widthScale n 0 = 1 := by simp only [widthScale, neg_zero, Real.rpow_zero]
-  rw [hOne, mul_one] at hnL
-  exact (not_lt_of_ge (hnL.trans hnU)) hnSmall
-
-theorem maximal_iff_rate_zero (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (a : Action k) :
-    ∀ᶠ φ in paperActivations, Stable (model p d φ) → (Maximal (model p d φ) a ↔ Action.rate p a = 0) := by
-  by_cases hp : p.Pseudostable
-  · by_cases ha : Action.rate p a = 0
-    · filter_upwards [stability_iff p d, smooth_paper, critical_action_lower p d hp a ha]
-        with φ hStability hφ hLower
-      intro hStable
-      refine ⟨fun _ => ha, fun _ => ?_⟩
-      obtain ⟨u, t, ξ, ht, hl⟩ := hLower
-      have hu := action_upper (model p d φ) hφ hp (hStability.mp hStable).2 a u t ξ
-      change Upper (Action.stat (model p d φ) u t ξ a) (Action.rate p a) at hu
-      rw [ha] at hu
-      exact ⟨u, t, ξ, ht, hu, hl⟩
-    · have hRate : 0 ≤ Action.rate p a := by
-        cases a with
-        | hidden l => exact hp.2.1.trans (Finset.inf'_le p.layerR (Finset.mem_univ l))
-        | readout => exact sub_nonneg.mpr hp.2.2.1
-        | initialReadout => exact sub_nonneg.mpr hp.2.2.2
-      have hPositive := lt_of_le_of_ne hRate (Ne.symm ha)
-      filter_upwards [stability_iff p d, smooth_paper] with φ hStability hφ
-      intro hStable
-      constructor
-      · rintro ⟨u, t, ξ, _, _, hl⟩
-        exact (not_lower_of_positive_rate hPositive
-          (action_upper (model p d φ) hφ hp (hStability.mp hStable).2 a u t ξ) hl).elim
-      · exact fun h => (ha h).elim
-  · filter_upwards [stability_iff p d] with φ hStability
-    exact fun hStable => (hp (hStability.mp hStable).1).elim
-
-/-- TP4 Prop 5.3 tests ΔWˡ on the current input to the layer [TP4:983–991, prop:maximalupdate]. -/
-theorem maximal_hidden_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (l : Layer k) :
-    ∀ᶠ φ in paperActivations, Stable (model p d φ) → (Maximal (model p d φ) (.hidden l) ↔ p.layerR l = 0) :=
-  maximal_iff_rate_zero p d (.hidden l)
-
-/-- TP4 Prop 5.5 characterizes both readout faces independently [TP4:1001–1007, prop:lastlayermaximal]. -/
-theorem maximal_readout_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
-    ∀ᶠ φ in paperActivations, let N := model p d φ
-      Stable N → (Maximal N .readout ↔ p.stepCost (Fin.last _) = 1) ∧
-        (Maximal N .initialReadout ↔ p.initCost (Fin.last _) + p.r = 1) := by
-  filter_upwards [maximal_iff_rate_zero p d .readout, maximal_iff_rate_zero p d .initialReadout] with φ h₁ h₂
-  intro _ hs
-  exact ⟨(h₁ hs).trans sub_eq_zero, (h₂ hs).trans sub_eq_zero⟩
-
-/-- The observed maximal actions select the shared μP orbit [TP4:1010–1013]. -/
-theorem maximal_iff_muP_orbit (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
-    ∀ᶠ φ in paperActivations, let N := model p d φ
-      Stable N → (((∀ l, Maximal N (.hidden l)) ∧ Maximal N .readout ∧
-        Maximal N .initialReadout) ↔ AbcParam.SameOrbit (muP (k + 1)) p) := by
-  have hidden := Filter.eventually_all.mpr (maximal_hidden_iff p d)
-  filter_upwards [hidden, maximal_readout_iff p d, stability_iff p d] with φ hh ho hs
-  intro _ stable
-  obtain ⟨out, ini⟩ := ho stable
-  rw [← muP_characterization]
-  constructor
-  · rintro ⟨body, readout, init⟩
-    refine ⟨(hs.mp stable).1, ?_, ini.mp init⟩
-    intro j
-    refine Fin.lastCases ?_ (fun i => ?_) j
-    · simpa [AbcParam.MaxUpdated, AbcParam.ReadoutMaxUpdate] using out.mp readout
-    · simpa [AbcParam.MaxUpdated] using ((hh i) stable).mp (body i)
-  · rintro ⟨_, all, init⟩
-    refine ⟨fun i => ((hh i) stable).mpr ?_, out.mpr ?_, ini.mpr init⟩
-    · simpa [AbcParam.MaxUpdated] using all i.castSucc
-    · simpa [AbcParam.MaxUpdated, AbcParam.ReadoutMaxUpdate] using all (Fin.last (k + 1))
 
 end TensorEngine.TP4Class.Analytic

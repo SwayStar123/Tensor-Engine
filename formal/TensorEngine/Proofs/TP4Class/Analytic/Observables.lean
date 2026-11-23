@@ -54,14 +54,28 @@ def logits (u : Routine d) (t : ℕ) (ξ : Input d) : Statistic k d :=
 def initialLogit (ξ : Input d) : Statistic k d :=
   fun _ z => (initWeights N.param z).f N.act ξ
 
-/-- Initial function values at every width, the random data allowed in a starred bound [MP:45]. -/
+/-- Evaluating this history at width `n` gives the initial function for that draw. -/
 def initialHistory (z : Samples k d) (n : ℕ) (ξ : Input d) : ℝ := initialLogit N ξ n (z n)
 
+/-- The envelope at width `n` sees that network's initial logits [MP:38–46, 384–409]. -/
 def StarUpper (s : Statistic k d) : Prop :=
+  ∃ B : (Input d → ℝ) → ℝ, ∀ᵐ z ∂widthLaw k d,
+    ∀ᶠ n in atTop, |s n (z n)| ≤ B (initialHistory N z n)
+
+def StarLower (s : Statistic k d) : Prop :=
+  ∃ A : (Input d → ℝ) → ℝ, ∀ᵐ z ∂widthLaw k d,
+    ∀ᶠ n in atTop, 0 < A (initialHistory N z n) ∧ A (initialHistory N z n) ≤ |s n (z n)|
+
+/-- Evaluation at the query supplies the envelope even for a nonzero GP initialization. -/
+theorem starUpper_initialLogit (ξ : Input d) : StarUpper N (initialLogit N ξ) :=
+  ⟨fun f => |f ξ|, Eventually.of_forall fun _ => Eventually.of_forall fun _ => le_rfl⟩
+
+/-- A single pathwise bound serves every sufficiently large width of the draw. -/
+def UniformUpper (s : Statistic k d) : Prop :=
   ∃ B : (ℕ → Input d → ℝ) → ℝ, ∀ᵐ z ∂widthLaw k d,
     ∀ᶠ n in atTop, |s n (z n)| ≤ B (initialHistory N z)
 
-def StarLower (s : Statistic k d) : Prop :=
+def UniformLower (s : Statistic k d) : Prop :=
   ∃ A : (ℕ → Input d → ℝ) → ℝ, ∀ᵐ z ∂widthLaw k d,
     0 < A (initialHistory N z) ∧ ∀ᶠ n in atTop, A (initialHistory N z) ≤ |s n (z n)|
 
@@ -86,10 +100,14 @@ def InitialStable : Prop :=
       Integrable (fun z => (initialLogit N ξ n z) ^ 2) (drawLaw k d n) ∧
       (∫ z, (initialLogit N ξ n z) ^ 2 ∂drawLaw k d n) ≤ B)
 
-def Stable : Prop :=
+def StableWith (upper : Statistic k d → Prop) : Prop :=
   InitialStable N ∧ ∀ (u : Routine d) t ξ,
-    (∀ kind l, StarUpper N (fun _ z => Soundness.rms (change N kind u t l ξ z))) ∧
-    StarUpper N (logits N u t ξ)
+    (∀ kind l, upper (fun _ z => Soundness.rms (change N kind u t l ξ z))) ∧
+    upper (logits N u t ξ)
+
+def Stable : Prop := StableWith N (StarUpper N)
+
+def UniformStable : Prop := StableWith N (UniformUpper N)
 
 def Trivial : Prop := ∀ (u : Routine d) t ξ,
   AtLimit (fun n z => logits N u t ξ n z - initialLogit N ξ n z) 0
@@ -100,10 +118,14 @@ inductive Observable where
   | displacement
   | kernel
 
-def Moves (kind : Feature) (o : Observable) (l : Layer k) : Prop :=
+def MovesWith (lower : Statistic k d → Prop) (kind : Feature) (o : Observable) (l : Layer k) : Prop :=
   ∃ u : Routine d, ∃ t, 0 < t ∧ match o with
-    | .displacement => ∃ ξ, StarLower N (fun _ z => Soundness.rms (change N kind u t l ξ z))
-    | .kernel => ∃ ξ ζ, StarLower N (gramChange N kind u t l ξ ζ)
+    | .displacement => ∃ ξ, lower (fun _ z => Soundness.rms (change N kind u t l ξ z))
+    | .kernel => ∃ ξ ζ, lower (gramChange N kind u t l ξ ζ)
+
+def Moves := MovesWith N (StarLower N)
+
+def UniformMoves := MovesWith N (UniformLower N)
 
 def Fixes (kind : Feature) (o : Observable) (l : Layer k) : Prop :=
   ∀ (u : Routine d) t, match o with

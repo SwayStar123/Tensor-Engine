@@ -2317,15 +2317,15 @@ private theorem atLimit_rms {v : Rows k d} {a : ℝ}
   intro n
   exact Real.sqrt_sq (Soundness.rms_nonneg _)
 
-/-- A deterministic limit gives an eventual bound with a constant envelope. -/
-private theorem starUpper_of_atLimit {s : Statistic k d} {a : ℝ} (h : AtLimit s a) :
-    StarUpper N s := by
-  refine ⟨fun _ => |a| + 1, ?_⟩
+/-- The limit supplies a deterministic bound shared by all sufficiently large widths. -/
+private theorem upper_of_atLimit {s : Statistic k d} {a : ℝ} (h : AtLimit s a) : Upper s := by
+  refine ⟨|a| + 1, by positivity, ?_⟩
   unfold AtLimit at h
   filter_upwards [h] with z hz
   have habs : Tendsto (fun n => |s n (z n)|) atTop (𝓝 |a|) :=
     continuous_abs.continuousAt.tendsto.comp hz
-  exact (habs.eventually_lt_const (lt_add_of_pos_right _ zero_lt_one)).mono fun _ hn => hn.le
+  simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using
+    (habs.eventually_lt_const (lt_add_of_pos_right _ zero_lt_one)).mono fun _ hn => hn.le
 
 /-- The two lifetime readout terms retain their limits precisely on their respective facets. -/
 private theorem atLimit_logit_change (hφ : Smooth N.act) (hp : N.param.Pseudostable)
@@ -2345,8 +2345,8 @@ private theorem atLimit_logit_change (hφ : Smooth N.act) (hp : N.param.Pseudost
 
 theorem executed_bounds (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hs : 1/2 < N.param.initCost (Fin.last _))
     (u : Routine d) (t : ℕ) (ξ : Input d) :
-    (∀ kind l, StarUpper N (fun _ z => Soundness.rms (change N kind u t l ξ z))) ∧
-      StarUpper N (logits N u t ξ) := by
+    (∀ kind l, Upper (fun _ z => Soundness.rms (change N kind u t l ξ z))) ∧
+      Upper (logits N u t ξ) := by
   constructor
   · intro kind l
     have hbody : 0 ≤ N.param.r := hp.2.1
@@ -2354,20 +2354,34 @@ theorem executed_bounds (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hs : 1
     have hprefix : 0 ≤ prefixRate N.param l := by
       exact (Finset.le_inf'_iff _ _).2 fun j _ => hbody j (Finset.mem_univ j)
     obtain ⟨a, ha⟩ := represented_limit N hφ hp.1 hs _ (encode_hidden_change N hφ hp u t kind l ξ)
-    exact starUpper_of_atLimit N (atLimit_rms (atLimit_unscale
+    exact upper_of_atLimit (atLimit_rms (atLimit_unscale
       (mul_nonneg (by norm_num : (0 : ℝ) ≤ 2) hprefix) ha))
   · obtain ⟨a, b, hchange⟩ := atLimit_logit_change N hφ hp hs u t ξ
     have hinit := initial_zero N hφ hp.1 hs ξ
-    refine starUpper_of_atLimit N (a := (if N.param.stepCost (Fin.last _) - 1 = 0 then a else 0) +
+    refine upper_of_atLimit (a := (if N.param.stepCost (Fin.last _) - 1 = 0 then a else 0) +
       (if N.param.initCost (Fin.last _) + N.param.r - 1 = 0 then b else 0)) ?_
     unfold AtLimit at hchange hinit ⊢
     filter_upwards [hchange, hinit] with z hzc hzi
     simpa only [sub_add_cancel, add_zero] using hzc.add hzi
 
-/-- TP4 Thm 3.3 sufficiency on independent widths, prop:pseudostable=>stable [MP:606–611]. -/
+/-- Off the GP face the trajectory admits constant envelopes in the same-width definition [MP:606–611]. -/
 theorem stable_of_conditions [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0) (hp : N.param.Pseudostable)
-    (hs : 1 / 2 < N.param.initCost (Fin.last _)) : Stable N :=
-  ⟨(initial_iff N hφ hne).2 hp.1, executed_bounds N hφ hp hs⟩
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) : Stable N := by
+  have lift {s : Statistic k d} (h : Upper s) : StarUpper N s := by
+    obtain ⟨B, _, hB⟩ := h
+    exact ⟨fun _ => B, by simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using hB⟩
+  refine ⟨(initial_iff N hφ hne).2 hp.1, fun u t ξ => ?_⟩
+  obtain ⟨hx, hf⟩ := executed_bounds N hφ hp hs u t ξ
+  exact ⟨fun kind l => lift (hx kind l), lift hf⟩
+
+theorem uniformStable_of_conditions [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0)
+    (hp : N.param.Pseudostable) (hs : 1 / 2 < N.param.initCost (Fin.last _)) : UniformStable N := by
+  have lift {s : Statistic k d} (h : Upper s) : UniformUpper N s := by
+    obtain ⟨B, _, hB⟩ := h
+    exact ⟨fun _ => B, by simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using hB⟩
+  refine ⟨(initial_iff N hφ hne).2 hp.1, fun u t ξ => ?_⟩
+  obtain ⟨hx, hf⟩ := executed_bounds N hφ hp hs u t ξ
+  exact ⟨fun kind l => lift (hx kind l), lift hf⟩
 
 /-- The strict output facets kill both lifetime logit terms [MP:598–604]. -/
 theorem trivial_of_strict_facets (hφ : Smooth N.act) (hp : N.param.Pseudostable)

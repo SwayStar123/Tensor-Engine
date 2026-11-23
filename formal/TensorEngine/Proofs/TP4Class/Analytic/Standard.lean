@@ -202,10 +202,21 @@ private theorem tight_register (N : Network k d) (hφ : Smooth N.act) (hi : N.pa
     exact tight_of_logit_law ((h 1 (fun _ => ξ)).continuous_comp
       (g := fun v : Fin 1 → ℝ => v 0) (continuous_apply 0))
 
+/-- A represented statistic has tight marginals, including on the critical readout face. -/
+theorem represented_tight (N : Network k d) (hφ : Smooth N.act) (hi : N.param.InitStable)
+    {s : Statistic k d} (hs : Represented N s) : Tight (drawLaw k d) (fun n z => |s n z|) := by
+  obtain ⟨m, K, a, P, o, hφP, hψP, ho, heval⟩ := hs
+  refine Tight.mono ?_ (tight_program_readout (K + 1) P
+    ⟨fun j _ => hφP j, fun j hj => (hψP j).imp id (fun h => ⟨Nat.lt_succ_of_le hj, h⟩)⟩
+    (fun n z i => (a i).value N n z) (fun i => tight_register N hφ hi (a i)) o ho)
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  intro z
+  exact le_of_eq (congrArg abs (heval n hn z))
+
 /-- A vanishing marginal tail rules out an almost-sure eventual positive lower bound. -/
-private theorem not_starLower_of_tails (N : Network k d) (s : Statistic k d)
+private theorem not_uniformLower_of_tails (N : Network k d) (s : Statistic k d)
     (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => drawLaw k d n {z | ε ≤ |s n z|}) atTop (𝓝 0)) :
-    ¬ StarLower N s := by
+    ¬ UniformLower N s := by
   rintro ⟨A, hA⟩
   let E (j m : ℕ) : Set (Samples k d) :=
     {z | ∀ n ≥ m, 1 / ((j : ℝ) + 1) ≤ |s n (z n)|}
@@ -244,7 +255,7 @@ theorem positive_r_no_learning (N : Network k d) (hφ : Smooth N.act) (hp : N.pa
     (hr : 0 < N.param.r) :
     (∀ (kind : Feature) (u : Routine d) t l ξ (ε : ℝ), 0 < ε →
       Tendsto (fun n => drawLaw k d n {z | ε ≤ Soundness.rms (change N kind u t l ξ z)})
-        atTop (𝓝 0)) ∧ ∀ l, ¬ Moves N .post .displacement l := by
+        atTop (𝓝 0)) ∧ ∀ l, ¬ UniformMoves N .post .displacement l := by
   have htail (kind : Feature) (u : Routine d) (t : ℕ) (l : Layer k) (ξ : Input d)
       (ε : ℝ) (hε : 0 < ε) :
       Tendsto (fun n => drawLaw k d n {z | ε ≤ Soundness.rms (change N kind u t l ξ z)})
@@ -255,14 +266,8 @@ theorem positive_r_no_learning (N : Network k d) (hφ : Smooth N.act) (hp : N.pa
       exact Finset.inf'_le _ (Finset.mem_univ i)
     let e := 2 * prefixRate N.param l
     let s : Statistic k d := fun _ z => Soundness.rms (change N kind u t l ξ z) ^ 2
-    obtain ⟨m, K, a, P, o, hφP, hψP, ho, heval⟩ := encode_hidden_change N hφ hp u t kind l ξ
-    have ht : Tight (drawLaw k d) (fun n z => |normalized s e n z|) := by
-      refine Tight.mono ?_ (tight_program_readout (K + 1) P
-        ⟨fun j _ => hφP j, fun j hj => (hψP j).imp id (fun h => ⟨Nat.lt_succ_of_le hj, h⟩)⟩
-        (fun n z i => (a i).value N n z) (fun i => tight_register N hφ hp.1 (a i)) o ho)
-      filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
-      intro z
-      exact le_of_eq (congrArg abs (heval n hn z))
+    have ht : Tight (drawLaw k d) (fun n z => |normalized s e n z|) :=
+      represented_tight N hφ hp.1 (encode_hidden_change N hφ hp u t kind l ξ)
     apply tendsto_order.2
     refine ⟨fun δ hδ => (not_lt_zero' hδ).elim, ?_⟩
     intro δ hδ
@@ -289,7 +294,7 @@ theorem positive_r_no_learning (N : Network k d) (hφ : Smooth N.act) (hp : N.pa
     exact (lt_irrefl _) hcontra
   refine ⟨htail, fun l hm => ?_⟩
   obtain ⟨u, t, _, ξ, hlow⟩ := hm
-  refine not_starLower_of_tails N (fun _ z => Soundness.rms (change N .post u t l ξ z)) ?_ hlow
+  refine not_uniformLower_of_tails N (fun _ z => Soundness.rms (change N .post u t l ξ z)) ?_ hlow
   intro ε hε
   have hrms (n : ℕ) (z : Draw k d n) : |Soundness.rms (change N .post u t l ξ z)| =
       Soundness.rms (change N .post u t l ξ z) := abs_of_nonneg (Soundness.rms_nonneg _)
@@ -1860,28 +1865,24 @@ theorem standard_poly_moments (k d : ℕ) [NeZero d] (c : ℝ) (hc : 1 ≤ c) (�
 open private featureCov_diag_pos from TensorEngine.Proofs.TP4Class.Analytic.Stability
 open private gaussianPair_diag_pos from TensorEngine.Proofs.TP4Class.Analytic.Witnesses
 
-/-- At the critical SP rate the one-input GP has full support and the readout contributes a positive tangent. -/
-private theorem standard_critical_panel [NeZero d] (k : ℕ) (φ : ℝ → ℝ) (hφ : Smooth φ)
-    (hne : (∃ x, φ x ≠ 0) ∧ ∃ x, deriv φ x ≠ 0) :
-    let N := model (standard (k + 1) 1) d φ
+/-- On the GP face an active readout gives positive variance and a positive tangent at input one. -/
+private theorem critical_panel [NeZero d] (N : Network k d) (hφ : Smooth N.act)
+    (hne : (∃ x, N.act x ≠ 0) ∧ ∃ x, deriv N.act x ≠ 0) (hp : N.param.Pseudostable)
+    (hr : 0 < N.param.r) (hb : N.param.initCost (Fin.last _) = 1 / 2)
+    (hstep : N.param.stepCost (Fin.last _) = 1) :
     ∃ (law : ProbabilityMeasure (Input d → ℝ)) (q : NNReal), q ≠ 0 ∧
       (law : Measure (Input d → ℝ)).map (fun g => g 1) = gaussianReal 0 q ∧
-      0 < tangentKernel N 1 1 ∧ PanelDynamics N (tangentKernel N) law := by
-  let N := model (standard (k + 1) 1) d φ
-  have hp := (standard_stable_iff (L := k + 1) 1).2 le_rfl
-  have hr := (standard_positive_rate hp).2
+      0 < tangentKernel N 1 1 ∧ GaussianInitialization N law ∧
+      PanelDynamics N (tangentKernel N) law := by
   obtain ⟨law, hi, hgauss⟩ := initial_law N hφ hp.1
-  obtain ⟨_, _, hdpl⟩ := hφ.2 (deriv φ) (by simp)
+  obtain ⟨_, _, hdpl⟩ := hφ.2 (deriv N.act) (by simp)
   have hcov (j : ℕ) := featureCov_diag_pos hφ hne.1 (1 : Input d) one_ne_zero j
-  have hb : N.param.initCost (Fin.last _) = 1 / 2 := by
-    simp [N, model, AbcParam.initCost, standard]
-  refine ⟨law, _, (Real.toNNReal_pos.2 (hcov (k+1))).ne', ?_, ?_,
+  refine ⟨law, _, (Real.toNNReal_pos.2 (hcov (k+1))).ne', ?_, ?_, hgauss,
     dynamics_of_residual N hi (positive_r_residual N hφ hp hr)⟩
   · have h := hgauss 1 (fun _ => (1 : Input d)) (fun _ => 1)
     simp only [if_pos hb, Fin.sum_univ_one, one_mul, mul_one] at h
     exact h
-  · have hstep : N.param.stepCost (Fin.last _) = 1 := by simp [N, model, AbcParam.stepCost, standard]
-    rw [tangentKernel, if_pos hstep]
+  · rw [tangentKernel, if_pos hstep]
     refine add_pos_of_pos_of_nonneg (hcov (k+1)) (Finset.sum_nonneg fun l _ => ?_)
     split
     · refine mul_nonneg (hcov l.val).le (Finset.prod_nonneg fun j _ => ?_)
@@ -2028,7 +2029,9 @@ theorem standard_fast_witness (k d : ℕ) [NeZero d] (c : ℝ) (hc : c < 1) :
   classical
   filter_upwards [smooth_paper, activation_witnesses] with φ hφ hne
   let N := model (standard (k+1) 1) d φ
-  obtain ⟨law, q, hq, hG, hK, hdyn⟩ := standard_critical_panel (d := d) k φ hφ hne
+  have hp := (standard_stable_iff (L := k + 1) 1).2 le_rfl
+  obtain ⟨law, q, hq, hG, hK, _, hdyn⟩ := critical_panel N hφ hne hp (standard_positive_rate hp).2
+    (by simp [N, model, AbcParam.initCost, standard]) (by simp [N, model, AbcParam.stepCost, standard])
   choose a R ha hR hband using critical_probe_band (N := N) hq hG hK hdyn
   -- Fix each critical multiplier first, then select a width where its matching slope is small.
   have hwidth (j : ℕ) : ∃ n : ℕ, j < n ∧
@@ -2079,41 +2082,71 @@ theorem standard_fast_witness (k d : ℕ) [NeZero d] (c : ℝ) (hc : c < 1) :
   have hlarge := hbig.trans_le (integral_mono hY hi hle)
   exact (not_lt_of_ge ((le_max_right _ _).trans hj.le)) (hlarge.trans hsmall)
 
-/-- TP4 Thm 4.1, the necessary rate for all C¹ routines and its kernel and feature conclusions [TP4:895–898]. -/
+/-- Above the critical SP learning-rate exponent every tangent block vanishes. -/
+private theorem standard_slow_kernel (k d : ℕ) {c : ℝ} (hc : 1 < c) (φ : ℝ → ℝ) :
+    tangentKernel (model (standard (k + 1) c) d φ) = 0 := by
+  let N := model (standard (k + 1) c) d φ
+  have hb : N.param.initCost (Fin.last _) = 1 / 2 := by simp [N, model, AbcParam.initCost, standard]
+  have hs : N.param.stepCost (Fin.last _) = c := by simp [N, model, AbcParam.stepCost, standard]
+  have hr : 1 / 2 < N.param.r := by
+    change 1 / 2 < (standard (k + 1) c).r
+    rw [standard_rate, min_eq_left (show (1 / 2 : ℝ) ≤ c by linarith)]
+    split <;> linarith
+  have hbody (l : Layer k) : N.param.initCost (Fin.last _) + N.param.layerR l ≠ 1 := by
+    have hl : N.param.r ≤ N.param.layerR l := Finset.inf'_le _ (Finset.mem_univ l)
+    linarith
+  change tangentKernel N = 0
+  funext ξ ζ
+  simp [tangentKernel, hs, hc.ne', hbody]
+
+/-- SP at or below the critical learning rate follows its tangent kernel [TP4:895–898]. -/
 theorem standard_parametrization (k d : ℕ) [NeZero d] (c : ℝ) :
     ∀ᶠ φ in paperActivations, let N := model (standard (k + 1) c) d φ
       ((∀ u t ξ, FiniteSecondLimit (logits N u t ξ)) → 1 ≤ c) ∧
       ((∀ u, PolySlope u → ∀ t ξ, FiniteSecondLimit (logits N u t ξ)) ↔ 1 ≤ c) ∧
-      (1 ≤ c → KernelRegime N ∧ ∀ l, ¬ Moves N .post .displacement l) := by
+      (1 ≤ c → PositiveKernel (tangentKernel N) ∧ KernelDynamics N (tangentKernel N) ∧
+        (c = 1 → 0 < tangentKernel N 1 1) ∧ (1 < c → tangentKernel N = 0) ∧
+        ∀ (kind : Feature) (u : Routine d) t l ξ (ε : ℝ), 0 < ε →
+          Tendsto (fun n => drawLaw k d n {z | ε ≤ Soundness.rms (change N kind u t l ξ z)})
+            atTop (𝓝 0)) := by
   by_cases hc : 1 ≤ c
-  · filter_upwards [smooth_paper] with φ hφ
+  · filter_upwards [smooth_paper, activation_witnesses] with φ hφ hne
     have hp := (standard_stable_iff (L := k + 1) c).2 hc
     have hr := (standard_positive_rate hp).2
-    exact ⟨fun _ => hc, ⟨fun _ => hc, fun _ => standard_poly_moments k d c hc φ hφ⟩,
-      fun _ => ⟨⟨_, positive_r_kernel _ hφ hp hr⟩, (positive_r_no_learning _ hφ hp hr).2⟩⟩
+    obtain ⟨hK, hdyn⟩ := positive_r_kernel (model (standard (k + 1) c) d φ) hφ hp hr
+    refine ⟨fun _ => hc, ⟨fun _ => hc, fun _ => standard_poly_moments k d c hc φ hφ⟩,
+      fun _ => ⟨hK, hdyn, ?_, fun hs => standard_slow_kernel k d hs φ,
+        (positive_r_no_learning _ hφ hp hr).1⟩⟩
+    rintro rfl
+    obtain ⟨_, _, _, _, hpos, _⟩ := critical_panel (model (standard (k + 1) 1) d φ) hφ hne hp hr
+      (by simp [model, AbcParam.initCost, standard]) (by simp [model, AbcParam.stepCost, standard])
+    exact hpos
   · filter_upwards [standard_fast_witness k d c (lt_of_not_ge hc)] with φ h
     obtain ⟨u, ξ, _, _, hb, bad⟩ := h
     have hu : PolySlope u := fun t => ⟨1, 0, fun z => by simpa using hb t z⟩
     exact ⟨fun H => (bad (H u 1 ξ)).elim,
       ⟨fun H => (bad (H u hu 1 ξ)).elim, fun h' => (hc h').elim⟩, fun h' => (hc h').elim⟩
 
-/-- The uniform edge reaches the independent-width stability boundary at its NTP endpoint. -/
-theorem uniform_stability_iff (k d : ℕ) [NeZero d] {t : ℝ} (ht : t ∈ Set.Icc (0 : ℝ) (1 / 2)) :
-    ∀ᶠ φ in paperActivations, Stable (model (uniform (k + 1) t) d φ) ↔ t < 1 / 2 := by
-  obtain ⟨hu, hr⟩ := uniform_spec (L := k + 1) ht
-  have hs := (uniform_readout_costs hu).2.1
-  filter_upwards [stability_iff (uniform (k + 1) t) d] with φ h
-  rw [h, hs, hr]
-  exact ⟨fun h' => by linarith [h'.2], fun h' => ⟨hu.1, by linarith⟩⟩
-
-/-- NTP retains its Gaussian kernel dynamics on the excluded face [MP:384–409, 725–736]. -/
-theorem ntp_boundary_kernel (k d : ℕ) [NeZero d] :
+/-- NTP has a nonzero tangent kernel and a Gaussian initial law on all finite panels [MP:384–409, 725–736]. -/
+theorem ntp_kernel (k d : ℕ) [NeZero d] :
     ∀ᶠ φ in paperActivations, let N := model (ntp (k + 1)) d φ
-      ¬ Stable N ∧ KernelRegime N := by
+      PositiveKernel (tangentKernel N) ∧ 0 < tangentKernel N 1 1 ∧
+      ∃ (law : ProbabilityMeasure (Input d → ℝ)) (q : NNReal), q ≠ 0 ∧
+        (law : Measure (Input d → ℝ)).map (fun g => g 1) = gaussianReal 0 q ∧
+        GaussianInitialization N law ∧ PanelDynamics N (tangentKernel N) law := by
   have ht : (1 / 2 : ℝ) ∈ Set.Icc (0 : ℝ) (1 / 2) := ⟨by norm_num, le_rfl⟩
   obtain ⟨hu, hr⟩ := uniform_spec (L := k + 1) ht
-  filter_upwards [uniform_stability_iff k d ht, smooth_paper] with φ hb hφ
-  rw [← uniform_half (L := k + 1)]
-  exact ⟨fun hs => (lt_irrefl _) (hb.mp hs), _, positive_r_kernel _ hφ hu.1 (by show 0 < (uniform (k + 1) (1 / 2)).r; linarith [hr])⟩
+  rw [uniform_half] at hu hr
+  have hcost := uniform_readout_costs hu
+  filter_upwards [smooth_paper, activation_witnesses] with φ hφ hne
+  let N := model (ntp (k + 1)) d φ
+  have hp : 0 < N.param.r := by
+    change 0 < (ntp (k + 1)).r
+    linarith only [hr]
+  have hb : N.param.initCost (Fin.last _) = 1 / 2 := by
+    change (ntp (k + 1)).initCost (Fin.last _) = 1 / 2
+    linarith only [hcost.2.1, hr]
+  obtain ⟨law, q, hq, hG, hK, hi, hdyn⟩ := critical_panel N hφ hne hu.1 hp hb hcost.1
+  exact ⟨tangent_positive N hφ, hK, law, q, hq, hG, hi, hdyn⟩
 
 end TensorEngine.TP4Class.Analytic

@@ -1121,13 +1121,26 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training
 input, test inputs at t = 1 only, φ, φ′ Lipschitz. TP4 Cor 6.2 / Thm D.1, Thm 6.3: instances of the general theorems,
-no program stated. TP4 classification (Thms 3.3–3.8, Cor 3.9, thm:main, 4.1, Props 5.3/5.5, 5.6, App. G): analytic layer
-proved. The exponent layer and engine tie in `claims/tp4_class.py` cover the μP, NTP, UP and SP exponent tests and
-the quotient geometry. The analytic claims prove each theorem on the executed bias-free SGD MLP (any depth, d ≥ 1,
-independently drawn widths) for tanh and σ-gelu at small σ; `tp4_engine_step` ties each step to the engine's
-shipStep, and `tp4_certified_matrix_trajectory` runs the `Solver.MlpSgd` certificate as μP. For that certificate the
-matrix-gradient rules are checked at the optimum and at a feasible point with readout slack (δ = 1). Maximizing the
-readout initialization exponent is a solver objective. Corrections are in TP4 §9a (items 1 and 17–20). TP4b's NT limits, dichotomy (§2.8), WD / clipping limits remain OPEN.
+no program stated.
+
+TP4 classification on the executed bias-free SGD MLP is partial (any fixed positive depth and input dimension).
+The starred bounds evaluate an envelope at the initial logits of the same width [MP:32–46, 384–409].
+The printed inequalities give stability for every smooth nonzero activation, including on the Gaussian
+initialization face. Their necessity fails for the unrestricted Lean envelope, which can diverge near zero
+(TP4 §9b). On the full pseudostable region Lean characterizes the kernel regime, uniformly positive movement
+and maximal matrix actions. At positive rate, finite logit panels converge in distribution to tangent-kernel
+descent and the one-step residuals vanish in probability. NTP has a nonzero kernel. For SP the kernel is
+nonzero at c = 1 and zero at c > 1. Almost-sure fixing and the almost-sure triviality converse on the
+Gaussian face remain open. Activation-specific witnesses use tanh or sufficiently small-σ GELU, with the
+threshold allowed to depend on the fixed network parameters.
+
+The μP, NTP, UP and SP exponent tests and their quotient geometry include the critical face (TP4 §9a items
+1 and 17–19). For the two-hidden-layer SGD certificate, the matrix gradient decoder agrees with the
+generated rules at the optimum and at a feasible point with readout slack (δ = 1). The readout
+initialization exponent is a solver objective. Initializing and iterating `shipStep` at the certificate’s
+σ, μ and gradient exponents gives the μP trajectory for its three bias-free matrices.
+
+TP4b's NT limits, dichotomy (§2.8), WD / clipping limits remain OPEN.
 TP4b μ-limits (Thms 2.5.2, 2.7.1, 2.9.25): PARTIAL through the Adam instances (ε > 0, in probability, degree 1 for
 h2_t; ε = 0 only at T = 1, `adam_eps0_one_step_limit`; `adam_eps0_degenerate_no_limit` bounds Rem 2.8.4's Q = sgn
 conjecture). Paper errors there: tp4b 9a#1–3 (Lemma 3.1.5 false).
