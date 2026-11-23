@@ -1,0 +1,220 @@
+{
+ "cells": [
+  {
+   "id": "blocks.*.attn.q.weight:init_std:width",
+   "claimed": "-3/4",
+   "verdict": "HOLDS",
+   "supported": "-3/4",
+   "measured": "q coord scale -0.244 +- 0.006 (claim -1/4; init -1/2 gives 0); control with -1/2 init: trained attn logits +0.29 +- 0.02",
+   "confidence": "high",
+   "why": "With the fixed 1/sqrt(head_dim) scale, q and k coordinates must be n^-1/4, and the measured scale matches. The -1/2 control makes trained attention logits grow with width; only the q+k sum (-3/2) is pinned, the symmetric split is a choice."
+  },
+  {
+   "id": "blocks.*.attn.k.weight:init_std:width",
+   "claimed": "-3/4",
+   "verdict": "HOLDS",
+   "supported": "-3/4",
+   "measured": "k coord scale -0.251 +- 0.003; init attn logits -0.493 +- 0.008",
+   "confidence": "high",
+   "why": "Same argument as q, same measurement. Symmetric member of the q/k trade-off family."
+  },
+  {
+   "id": "blocks.*.attn.q.weight:lr:width",
+   "claimed": "-5/4",
+   "verdict": "HOLDS",
+   "supported": "-5/4",
+   "measured": "trained gain -0.18 +- 0.04 (tail -0.03 +- 0.03); one-step attn-logit change -0.08 +- 0.03 (tail -0.004 +- 0.034); lr -1 control +0.31 +- 0.03",
+   "confidence": "medium",
+   "why": "The one-step attention-logit change and loss gain flatten to width-independence in the trained regime, while lr -1 (with init -1/2) gives a clearly positive slope. Full-range slope is still pre-asymptotic at n<=128, hence medium."
+  },
+  {
+   "id": "blocks.*.attn.k.weight:lr:width",
+   "claimed": "-5/4",
+   "verdict": "HOLDS",
+   "supported": "-5/4",
+   "measured": "trained gain -0.13 +- 0.04 (tail -0.01 +- 0.03); one-step attn-logit change -0.065 +- 0.028",
+   "confidence": "medium",
+   "why": "Mirror of q. Tail slopes are zero within error and the +1/4 alternative is excluded by the control."
+  },
+  {
+   "id": "blocks.*.attn.q.weight:wd:width",
+   "claimed": "5/4",
+   "verdict": "HOLDS",
+   "supported": "5/4",
+   "measured": "decay/update ratio +0.045 +- 0.008 trained, +0.16 at init flattening (wd 1 would give -0.25)",
+   "confidence": "medium",
+   "why": "Decay effect on q stays in fixed ratio to the update effect in the trained state. The nearest alternative exponent 1 is five standard errors away."
+  },
+  {
+   "id": "blocks.*.attn.v.weight:lr:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "trained gain -0.05 +- 0.01 (tail -0.004 +- 0.013); relative output change -0.023 +- 0.003",
+   "confidence": "high",
+   "why": "One step changes v output by a width-independent relative amount and gives width-independent loss gain. Alternatives -1/2 or -3/2 would shift the slope by 0.5."
+  },
+  {
+   "id": "blocks.*.mlp.gate.weight:init_std:width",
+   "claimed": "-1/2",
+   "verdict": "HOLDS",
+   "supported": "-1/2",
+   "measured": "pre-activation scale +0.002 +- 0.002",
+   "confidence": "high",
+   "why": "Gate and up pre-activations are exactly width-independent at init. Any other exponent shows up one-for-one in this slope."
+  },
+  {
+   "id": "blocks.*.mlp.down.weight:lr:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "trained gain -0.005 +- 0.009 (all blocks), relative output change -0.021 +- 0.003",
+   "confidence": "high",
+   "why": "Fan-in 8n/3 times lr n^-1 gives a width-independent branch update, as measured. No sign of drift at n=1024."
+  },
+  {
+   "id": "lm_head.weight:init_std:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "init logits -0.496 +- 0.003; control with -1/2: hidden-parameter gains +0.50 +- 0.01 at init, +0.15..+0.28 trained",
+   "confidence": "high",
+   "why": "With init n^-1/2 the gradient into the stream is sqrt(n) too large and every hidden tensor's per-step effect grows with width. With n^-1 all gains are flat."
+  },
+  {
+   "id": "lm_head.weight:lr:width",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "gain -0.001 +- 0.001; trained relative logit change -0.005 +- 0.003",
+   "confidence": "high",
+   "why": "One head step changes logits by a width-independent amount at init and after training. Tightest measurement in the set."
+  },
+  {
+   "id": "lm_head.weight:wd:width",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay/update -0.007 +- 0.004 trained; -0.35 +- 0.01 at init",
+   "confidence": "medium",
+   "why": "Balance holds in the trained aligned regime, which is the reading the criterion specifies. Read at init instead, the balance would need 3/2, so this cell depends on that reading."
+  },
+  {
+   "id": "tok_emb.weight:lr:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "gain -0.025 +- 0.010 trained (-0.003 +- 0.002 init); relative change 0.000 +- 0.001",
+   "confidence": "high",
+   "why": "Sign updates move each embedding coordinate by lr against an O(1)-exponent init, so the relative change is width-independent. Measured flat."
+  },
+  {
+   "id": "tok_emb.weight:wd:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "decay/update -0.005 +- 0.002",
+   "confidence": "high",
+   "why": "Embedding scale and update scale are both width-independent. Ratio is flat."
+  },
+  {
+   "id": "final_norm.weight:lr:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "gain +0.010 +- 0.002 trained, +0.010 +- 0.009 init; raw init logit change -0.48 (sign-noise dominated, inconclusive)",
+   "confidence": "medium",
+   "why": "The coherent loss gain from one gain step is width-independent. The raw logit change at init decays like n^-1/2 because incoherent noise dominates at these widths, so only the gain metric supports the cell."
+  },
+  {
+   "id": "blocks.*.attn_norm.weight:lr:width",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "gain -0.06 +- 0.01 trained (tail +0.01 +- 0.02), +0.009 +- 0.016 init",
+   "confidence": "medium",
+   "why": "Gain is flat at the tail and at init. Absolute values are tiny, so this is the noisiest cell."
+  },
+  {
+   "id": "blocks.*.attn.o.weight:init_std:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "branch/stream -0.995 +- 0.007; control with -1/2: inner-parameter summed gains +0.49..+0.56",
+   "confidence": "high",
+   "why": "Each block contributes 1/L of the stream at init. With -1/2 the inner tensors' total per-step effect grows like sqrt(L), which the control shows."
+  },
+  {
+   "id": "blocks.*.attn.o.weight:lr:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "per-block gain -0.90 +- 0.015 (tail -0.98 +- 0.04); all-block gain -0.016 +- 0.016",
+   "confidence": "high",
+   "why": "Per-block effect is 1/L and the sum over blocks is depth-independent. lr depth 0 would give +1 on the summed gain."
+  },
+  {
+   "id": "blocks.*.mlp.down.weight:init_std:depth",
+   "claimed": "-1",
+   "verdict": "HOLDS",
+   "supported": "-1",
+   "measured": "branch/stream -0.996 +- 0.004",
+   "confidence": "high",
+   "why": "Same as attn.o. The -1/2 control covers both output projections."
+  },
+  {
+   "id": "blocks.*.mlp.down.weight:wd:depth",
+   "claimed": "1",
+   "verdict": "HOLDS",
+   "supported": "1",
+   "measured": "decay/update -0.033 +- 0.006 (tail -0.003 +- 0.017); exponent 0 would give -1",
+   "confidence": "high",
+   "why": "lr falls as 1/L and the output is 1/L, so wd must rise as L to keep decay matched to the update. Ratio is flat."
+  },
+  {
+   "id": "blocks.*.attn.v.weight:lr:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "per-block gain -1.00 +- 0.016, all-block -0.05 +- 0.02; relative v-output change -0.013 +- 0.009",
+   "confidence": "high",
+   "why": "v keeps a depth-independent relative feature update (not lazy) while its effect on the stream is 1/L through o. Summed effect is depth-independent."
+  },
+  {
+   "id": "blocks.*.mlp.gate.weight:lr:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "per-block gain -1.05 +- 0.007, all-block -0.004 +- 0.006; relative change +0.070 +- 0.004 (tail +0.021)",
+   "confidence": "high",
+   "why": "Same pattern as v. The small positive drift in relative change flattens at large L."
+  },
+  {
+   "id": "blocks.*.attn.q.weight:lr:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "per-block gain -0.97 +- 0.02, all-block -0.03 +- 0.014; last-block trained attn logits +0.13 +- 0.02 (tail +0.11 +- 0.07)",
+   "confidence": "medium",
+   "why": "Gains follow the claimed 1/L per block with a flat total. Last-block attention logits drift up mildly with depth (0.32 to 0.40 over 16x), which is inconclusive rather than a blow-up."
+  },
+  {
+   "id": "tok_emb.weight:lr:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "gain -0.054 +- 0.010 (tail -0.010 +- 0.014)",
+   "confidence": "high",
+   "why": "The embedding is a single tensor feeding the stream directly, so its effect does not depend on L. Measured flat beyond L=2."
+  },
+  {
+   "id": "lm_head.weight:lr:depth",
+   "claimed": "0",
+   "verdict": "HOLDS",
+   "supported": "0",
+   "measured": "gain +0.003 +- 0.001; decay/update 0.000 +- 0.002",
+   "confidence": "high",
+   "why": "Head input is the normalised stream, whose scale is depth-independent. Both update and decay effects are flat."
+  }
+ ]
+}
