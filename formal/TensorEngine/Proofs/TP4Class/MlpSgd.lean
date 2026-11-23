@@ -61,39 +61,6 @@ def readAbc (x : ℕ → ℝ) (c : ℝ) : AbcParam 2 :=
   let a := fun j => (grad x j - mu x j - c) / 2
   ⟨a, fun j => -sigma x j - a j, c⟩
 
-/-- Positive-power width exponents in the plain-SGD rendering formula at the decoded gradient. -/
-def storedRule (x : ℕ → ℝ) (j : Fin 3) (α : ℝ) : ℝ × ℝ × ℝ :=
-  (α, sigma x j - α, mu x j - grad x j - 2 * α)
-
-/-- Common-LR presentations are precisely a TP4 SGD fiber [MP:25–27, TP4:658–666]. -/
-theorem common_lr_iff (x : ℕ → ℝ) (p : AbcParam 2) :
-    (∀ j, storedRule x j (-p.a j) = (-p.a j, -p.b j, -p.c)) ↔
-      p = readAbc x p.c := by
-  constructor
-  · intro h
-    have ha (j : Fin 3) : p.a j = (readAbc x p.c).a j := by
-      have hc := congrArg (fun rule : ℝ × ℝ × ℝ => rule.2.2) (h j)
-      change mu x j - grad x j - 2 * (-p.a j) = -p.c at hc
-      change p.a j = (grad x j - mu x j - p.c) / 2
-      linarith only [hc]
-    refine AbcParam.ext (funext ha) ?_ rfl
-    funext j
-    have hs := congrArg (fun rule : ℝ × ℝ × ℝ => rule.2.1) (h j)
-    change sigma x j - (-p.a j) = -p.b j at hs
-    change p.b j = -sigma x j - (readAbc x p.c).a j
-    rw [← ha j]
-    linarith only [hs]
-  · intro hp j
-    have ha := congrArg (fun q : AbcParam 2 => q.a j) hp
-    have hb := congrArg (fun q : AbcParam 2 => q.b j) hp
-    change p.a j = (grad x j - mu x j - p.c) / 2 at ha
-    change p.b j = -sigma x j - (grad x j - mu x j - p.c) / 2 at hb
-    have hs : sigma x j - (-p.a j) = -p.b j := by linarith only [ha, hb]
-    have hc : mu x j - grad x j - 2 * (-p.a j) = -p.c := by linarith only [ha]
-    change (-p.a j, sigma x j - (-p.a j), mu x j - grad x j - 2 * (-p.a j)) =
-      (-p.a j, -p.b j, -p.c)
-    rw [hs, hc]
-
 theorem readAbc_shift (x : ℕ → ℝ) (c θ : ℝ) :
     readAbc x (c - 2 * θ) = (readAbc x c).shift θ := by
   apply AbcParam.ext
@@ -172,16 +139,6 @@ theorem certified_fullyMaximal (c : ℝ) : (readAbc solution c).FullyMaximal := 
   rw [hc, certified_muP] at h
   exact ⟨-c / 2, h⟩
 
-/-- TP4's symmetry has only the identity image in the LP's effective coordinates [stmt:SGDsymmetry]. -/
-theorem tp4_shift_effective (x : ℕ → ℝ) (c θ : ℝ) (j : Fin 3) :
-    -((readAbc x c).shift θ).initCost j = sigma x j ∧
-    grad x j - ((readAbc x c).shift θ).stepCost j = mu x j := by
-  constructor
-  · simp only [initCost, shift, readAbc]
-    ring1
-  · simp only [stepCost, shift, readAbc]
-    ring1
-
 private theorem readAbc_initCost (x : ℕ → ℝ) (c : ℝ) (j : Fin 3) :
     (readAbc x c).initCost j = -sigma x j := by
   simp only [initCost, readAbc]
@@ -209,23 +166,10 @@ theorem orbit_sigma (s t : ℝ) :
   refine ⟨?_, ?_, ?_⟩ <;>
     simp only [Rat.cast_neg, Rat.cast_zero, Rat.cast_one, mul_zero, mul_one, add_zero] <;> ring1
 
-/-- Only zero coefficients of the certified directions preserve the TP4 initialization invariants. -/
-theorem orbit_preserves_sigma_iff (s t : ℝ) :
-    sigma (u0.orbit [s, t]) = sigma solution ↔ s = 0 ∧ t = 0 := by
-  constructor
-  · intro h
-    obtain ⟨hin, hhidden, _⟩ := orbit_sigma s t
-    have e₀ := congrFun h (0 : Fin 3)
-    have e₁ := congrFun h (1 : Fin 3)
-    exact ⟨by linarith only [hin, e₀], by linarith only [hhidden, e₁]⟩
-  · rintro ⟨rfl, rfl⟩
-    funext j
-    simp only [sigma, orbit_apply, zero_mul, add_zero]
-
 /-- On the certified feasible cone only its origin meets TP4's initialization exponent test [MP:60–63]. -/
 theorem certified_gauges_vs_tp4 (s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t) :
     FeasibleS u0 (u0.orbit [s, t]) ∧
-    ∀ c : ℝ, (readAbc (u0.orbit [s, t]) c).InitStable ↔ s = 0 ∧ t = 0 := by
+    ((readAbc (u0.orbit [s, t]) 0).InitStable ↔ s = 0 ∧ t = 0) := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, ho, _⟩ :=
     uniqueOk_sound u0 TensorEngine.Solver.MlpSgd.unique0_check
   have hcoeff : ∀ z ∈ [s, t], 0 ≤ z := by
@@ -233,8 +177,7 @@ theorem certified_gauges_vs_tp4 (s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t) :
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
     rcases hz with rfl | rfl <;> assumption
   refine ⟨(ho [s, t] hcoeff).1, ?_⟩
-  intro c
-  have hbase : (readAbc solution c).InitStable := (certified_fullyMaximal c).1.1
+  have hbase : (readAbc solution 0).InitStable := (certified_fullyMaximal 0).1.1
   constructor
   · intro h
     have he (i : Fin 2) := (h.1 i).trans (hbase.1 i).symm

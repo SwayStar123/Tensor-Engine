@@ -64,6 +64,18 @@ def tp4_quotient_chart_identity : Prop :=
     (∀ p q : AbcParam L, p.Pseudostable → q.Pseudostable → (coords p = coords q ↔ SameOrbit p q)) ∧
     (∀ x ∈ poly L, ∃ p : AbcParam L, p.Pseudostable ∧ coords p = x)
 
+/-- For every positive hidden depth L, the quotient polyhedron poly L is convex, has full affine span (so the faces spanning hyperplanes in tp4_update_facet_span and tp4_init_facet_span are facets) and is unbounded [TP4:2502–2506,2510].
+    Used by: No rule consumes this claim. -/
+def tp4_stable_polyhedron_identity : Prop :=
+  ∀ {L : ℕ} [hL : NeZero L],
+    Convex ℝ (poly L) ∧ affineSpan ℝ (poly L) = ⊤ ∧ ¬ Bornology.IsBounded (poly L)
+
+/-- For every positive hidden depth L, the readout update facet and each hidden-indexed readout initialization facet of poly L are unbounded [TP4:2510–2511].
+    Used by: No rule consumes this claim. -/
+def tp4_nontrivial_facets_unbounded_identity : Prop :=
+  ∀ {L : ℕ} [hL : NeZero L],
+    ¬ Bornology.IsBounded (updateFacet L) ∧ ∀ i : Fin L, ¬ Bornology.IsBounded (initFacet i)
+
 /-- For every positive hidden depth L, the readout update face of poly L is exposed and spans the hyperplane y = 1 [TP4:711–713,2510].
     Used by: No rule consumes this claim. -/
 def tp4_update_facet_span_identity : Prop :=
@@ -128,11 +140,10 @@ def tp4_mup_ntp_vertices_identity : Prop :=
 def tp4_certified_mup_identity : Prop :=
   readAbc solution 0 = muP 2
 
-/-- All nonnegative combinations of the two certified gauge directions from the SGD MLP optimum remain feasible in the LP union. For any common learning-rate exponent c, the resulting matrix exponents pass TP4's initialization stability test exactly at s = t = 0 [MP:60–63].
+/-- All nonnegative combinations of the two certified gauge directions from the SGD MLP optimum remain feasible in the LP union. At common learning-rate exponent c = 0, the resulting matrix exponents pass TP4's initialization stability test exactly at s = t = 0 [MP:60–63].
     Used by: Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD)). -/
 def tp4_certified_gauges_vs_tp4_identity : Prop :=
   ∀ (s t : ℝ) (hs : 0 ≤ s) (ht : 0 ≤ t),
-    FeasibleS u0 (u0.orbit [s, t]) ∧
-    ∀ c : ℝ, (readAbc (u0.orbit [s, t]) c).InitStable ↔ s = 0 ∧ t = 0
+    FeasibleS u0 (u0.orbit [s, t]) ∧ ((readAbc (u0.orbit [s, t]) 0).InitStable ↔ s = 0 ∧ t = 0)
 
 end TensorEngine

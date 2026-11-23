@@ -121,6 +121,7 @@ theorem quotient_chart :
     refine ⟨p, (pseudostable_iff_poly p).mpr ⟨hinit, ?_⟩, hcoords⟩
     rwa [hcoords]
 
+/-- The stable abc-parametrizations form a polyhedron [TP4:2502]. -/
 theorem poly_convex : Convex ℝ (poly L) := by
   intro x hx y hy a b ha hb hab
   simp only [poly, Set.mem_setOf_eq] at hx hy
@@ -143,6 +144,7 @@ theorem poly_convex : Convex ℝ (poly L) := by
   exact ⟨by nlinarith only [mix_le hxsd hysd],
     by nlinarith only [mix_le hxyd hyyd], by nlinarith only [mix_le hxinit hyinit]⟩
 
+/-- The polyhedron is full-dimensional, so its codimension-one faces are facets [TP4:2510]. -/
 theorem poly_full_span : affineSpan ℝ (poly L) = ⊤ := by
   let c : Coord L := (2, 2, fun _ => 2)
   have hsub : Metric.ball c (1 / 4) ⊆ poly L := by
