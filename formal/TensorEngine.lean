@@ -112,3 +112,4 @@ import TensorEngine.Axioms.AttentionScale
 import TensorEngine.Axioms.SignLaws
 import TensorEngine.Axioms.RoutedCount
 import TensorEngine.Axioms.TP4Class
+import TensorEngine.Axioms.TP4ClassCert

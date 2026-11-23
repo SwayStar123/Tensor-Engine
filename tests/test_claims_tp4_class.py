@@ -4,7 +4,7 @@ import re
 
 from tensor_engine import SGD, Mono, derive_for
 from tensor_engine.assumptions import BroadcastMean
-from tensor_engine.claims import AREAS, AXIOMS_DIR, GENERATED_DIR, axioms_lean, generated_lean, tp4_class
+from tensor_engine.claims import AREAS, AXIOMS_DIR, GENERATED_DIR, axioms_lean, generated_lean, tp4_class, tp4_class_cert
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parameterization import MultiplierFree, UnitInit, parameterize
 from tensor_engine.provenance import broadcast_parameter_means
@@ -12,10 +12,10 @@ from tensor_engine.solve import resolve_assumptions
 
 
 def test_registered_claims_and_generated_statements_are_current():
-    area = "TP4Class"
-    assert AREAS[area] is tp4_class
-    assert (GENERATED_DIR / f"{area}.lean").read_text(encoding="utf-8") == generated_lean(area)
-    assert (AXIOMS_DIR / f"{area}.lean").read_text(encoding="utf-8") == axioms_lean(area)
+    for area, module in (("TP4Class", tp4_class), ("TP4ClassCert", tp4_class_cert)):
+        assert AREAS[area] is module
+        assert (GENERATED_DIR / f"{area}.lean").read_text(encoding="utf-8") == generated_lean(area)
+        assert (AXIOMS_DIR / f"{area}.lean").read_text(encoding="utf-8") == axioms_lean(area)
 
 
 def _lean_records(source, field, record_pattern):
@@ -33,7 +33,7 @@ def test_mlp_sgd_certificate_matches_engine():
     graph = mlp()
     derivation = derive_for(graph, SGD)
     resolved = resolve_assumptions(graph, derivation.assumptions)
-    lean_file = GENERATED_DIR.parent / "Proofs/TP4Class/MlpSgd.lean"
+    lean_file = GENERATED_DIR.parent / "Proofs/TP4Class/MlpSgdCertificate.lean"
     source = lean_file.read_text(encoding="utf-8")
     assumptions = source.split("let assumptions : Rules.Assumptions :=", 1)[1].split("let mut g", 1)[0]
     structures = _lean_records(assumptions, "structures", r'"([^"]+)",\s*"([^"]+)"')

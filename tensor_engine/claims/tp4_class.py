@@ -5,7 +5,7 @@ from .core import Claim, claim_exports
 AREA = "TP4Class"
 LEAN_MODULES = (
     "TensorEngine.Proofs.TP4Class.Geometry",
-    "TensorEngine.Proofs.TP4Class.MlpSgdCertificate",
+    "TensorEngine.Proofs.TP4Class.MlpSgd",
 )
 LEAN_IMPORTS = LEAN_MODULES
 LEAN_OPENS = (
@@ -20,7 +20,7 @@ LEAN_OPENS = (
 EXTRA_THEOREMS = ()
 
 _NO_RULE = "No rule consumes this claim"
-_CERTIFICATE = "Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD))"
+CERTIFICATE = "Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD))"
 
 TP4_MUP_CHARACTERIZATION = Claim(
     name="tp4_mup_characterization",
@@ -255,7 +255,7 @@ TP4_MUP_NTP_VERTICES = Claim(
 
 TP4_CERTIFIED_MUP = Claim(
     name="tp4_certified_mup",
-    used_by=_CERTIFICATE,
+    used_by=CERTIFICATE,
     statement=("Decoding the certified width LP solution for the two-hidden-layer SGD MLP at shared "
                "c = 0 gives the TP4 μP tuple for its input, interior and readout matrices "
                "[TP4:334,1009–1013]."),
@@ -263,22 +263,9 @@ TP4_CERTIFIED_MUP = Claim(
     lean_identity="readAbc solution 0 = muP 2",
 )
 
-TP4_CERTIFIED_OPTIMUM = Claim(
-    name="tp4_certified_optimum",
-    used_by=_CERTIFICATE,
-    statement=("The two-hidden-layer SGD MLP solution lexicographically maximizes the certificate's objectives "
-               "over its feasible union with its pins. The algebraic gradient decoder agrees for all three "
-               "matrices with the generated backward and parameter rules at the solution. Its c = 0 "
-               "matrix exponents pass the TP4 pseudostability and maximality tests [TP4:1005–1013]."),
-    terms=(),
-    lean_identity="""
-LexMaxS u0 u0.lp.pins u0.lp.order solution ∧ GradientAgreement solution ∧ (readAbc solution 0).FullyMaximal
-""",
-)
-
 TP4_CERTIFIED_GAUGES_VS_TP4 = Claim(
     name="tp4_certified_gauges_vs_tp4",
-    used_by=_CERTIFICATE,
+    used_by=CERTIFICATE,
     statement=("All nonnegative combinations of the two certified gauge directions from the SGD MLP optimum "
                "remain feasible in the LP union. For any common learning-rate exponent c, the resulting matrix "
                "exponents pass TP4's initialization stability test exactly at s = t = 0 [MP:60–63]."),
@@ -290,29 +277,13 @@ TP4_CERTIFIED_GAUGES_VS_TP4 = Claim(
 """,
 )
 
-TP4_FEASIBLE_WITHOUT_MAX_INIT = Claim(
-    name="tp4_feasible_without_max_init",
-    used_by=_CERTIFICATE,
-    statement=("The certified two-hidden-layer SGD MLP admits a point feasible for the selected LP rows and "
-               "their feasible union where the matrix decoder agrees with the executed parameter-gradient rules. "
-               "The c = 0 exponents pass pseudostability and all three maximal update tests while the readout "
-               "initialization test is slack [TP4:1005–1007]. The witness lowers the readout initialization "
-               "and its forward bound by δ = 1."),
-    terms=(),
-    lean_identity="""
-∃ x, Feasible lp0.rows x ∧ FeasibleS u0 x ∧ GradientAgreement x ∧
-  (readAbc x 0).Pseudostable ∧ (∀ j, (readAbc x 0).MaxUpdated j) ∧ ¬ (readAbc x 0).ReadoutMaxInit
-""",
-)
-
 CLAIMS = (
     TP4_MUP_CHARACTERIZATION, TP4_MUP_LITERAL_COUNTEREXAMPLE, TP4_NTP_CHARACTERIZATION,
     TP4_UNIFORM_CHARACTERIZATION, TP4_STANDARD_POSITIVE_RATE, TP4_STANDARD_ONE_LAYER_TABLE,
     TP4_SINGLE_LAYER_SHIFT_COUNTEREXAMPLE,
     TP4_QUOTIENT_CHART, TP4_UPDATE_FACET_SPAN, TP4_INIT_FACET_SPAN, TP4_NONTRIVIAL_FACETS,
     TP4_TWO_LAYER_INIT_BOUNDARY_COUNTEREXAMPLE, TP4_UNIFORM_SLICE, TP4_UNIFORM_EXPOSED_EDGE,
-    TP4_MUP_NTP_VERTICES, TP4_CERTIFIED_MUP, TP4_CERTIFIED_OPTIMUM,
-    TP4_CERTIFIED_GAUGES_VS_TP4, TP4_FEASIBLE_WITHOUT_MAX_INIT,
+    TP4_MUP_NTP_VERTICES, TP4_CERTIFIED_MUP, TP4_CERTIFIED_GAUGES_VS_TP4,
 )
 
 __all__ = claim_exports(globals())
