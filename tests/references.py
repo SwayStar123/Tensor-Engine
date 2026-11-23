@@ -374,12 +374,12 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
     "adam_sde_scale_invariance; Malladi's eps / sqrt(kappa), docs/papers/adaptive_sde.md [sqrt_scaling:8-10]). "
     "Complete(d)P's sqrt(m_D/m_B) [tab:47], not derived in its text [cdp:99-104], is Malladi's batch rule with "
     "kappa = m_B/m_D in its lr, eps, beta and step cells (so no change when B and D grow together [cdp:151-154]): "
-    "exact only if the one-sample gradient noise grows as sqrt(D); it does not for a fixed loss (sqrt(v) ~ D^0, "
-    "measured), so the factor breaks its own eps-matches-gradient principle [app:169,179,185]. On the family where its "
+    "exact only if the one-sample gradient noise grows as sqrt(D); a fixed noise-dominated loss gives none (a "
+    "priori), so the factor breaks its own eps-matches-gradient principle [app:169,179,185]. On the family where its "
     "lr rule is a match (mean gradient ~ D^-1/2 at fixed one-sample noise) Malladi's theorem gives D^0. Both agree "
     "at fixed D and are indistinguishable while eps / sqrt(v) * sqrt(m_D) << 1. Neither is a proved final-loss optimum "
-    "along D on a fixed problem (the paper's growing eps acts as an lr cut). sqrt(v) measured in "
-    "tests/test_rule_findings.py."
+    "along D on a fixed problem (the paper's growing eps acts as an lr cut). sqrt(v) checked in "
+    "tests/test_rule_findings.py and experiments/eps_duration.py."
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (

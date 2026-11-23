@@ -20,7 +20,8 @@ of the same observable equals the engine's eps batch exponent -1/2 within 3 SE.
 **F3 (descriptive).** B x1, D x{1,4,16}: paper - engine log loss at the pinned D^-1/2 lr (theory: paper ahead, an lr
 cut), and with lr retuned per rule and cell (grid log2 lr/LR0 in [-3, 1], tuned on design seeds 100..105, evaluated on
 new seeds; every optimum must be interior). The retuned-lr shift is compared with the lr-cut factor
-(1 + rho_b sqrt(m_D))/(1 + rho_b) (a per-entry step lr / (sqrt(v) + eps)). That factor assumes a homogeneous group, which this task is not.
+(1 + rho_b sqrt(m_D))/(1 + rho_b) (a per-entry step lr / (sqrt(v) + eps)). That factor assumes a homogeneous group,
+which this task is not.
 
 **C (weak family, finite size).** B x1 and x4, D x{1,4,16,64}, eps grid log2(eps/EPS0) in [-2, 3]. Round 2's departures
 (eps* slope +0.001/+0.035/+0.068 at B x1/x2/x4; loss residual -0.028) are attributed to discretisation. Weak error ~
@@ -44,7 +45,9 @@ each slope or residual. SE = max(seed se, null se).
 `python -m experiments.eps_duration --stage all --workers 4`: 769 s. Seeds 300..304; SE as registered, 4 dof.
 - G1 PASS: bitwise trajectory (max diff 0.0); eps* shift 2.000000000000 (x3); planted slope +0.500000000000 (x3).
 - F1 PASS (all four): sqrt(v_hat) D-slope on the fixed loss: B x1 -0.0011 (SE 0.0019) under both rules; B x4 +0.0033
-  (SE 0.0013, +2.5 SE) under both. The paper's 1/2 is excluded at 267-376 SE. A fixed loss gives sqrt(v) no D^1/2.
+  (SE 0.0013, +2.5 SE) under both. |slope| <= 0.004 against the 1/2 required (267-376 SE; 4 dof). The B x4 sign is
+  positive where <= 0 was registered (unexplained). Label noise dominates this toy's gradient, so the result confirms
+  the a-priori D^0; it is not evidence about a second moment that drifts in training.
 - F2 PASS: B-slope -0.5014 +- 0.0013 (predicted -1/2).
 - F3 (descriptive), paper - engine log loss: pinned lr: D x4 -0.067 +- 0.009, D x16 -0.310 +- 0.016 (paper ahead, as
   theory says); lr retuned: D x4 +0.063 +- 0.005, D x16 +0.156 +- 0.006 (engine ahead). All optima interior: engine

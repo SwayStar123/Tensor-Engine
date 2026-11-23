@@ -110,7 +110,7 @@ iterations ∝ m_D/m_B). From Malladi et al.: 1−β ∝ κ, and ε ∝ σ ∝ �
   √(m_D/m_B) on ε, m_B/m_D on 1−β, iterations ∝ m_D/m_B.
 - Net effect at fixed batch and ρ× tokens: η, λ ×ρ^{-1/2}; ε ×ρ^{1/2}; 1−β ×ρ^{-1}.
 - The η, ε, β and step factors are Malladi's batch rule with κ = m_B/m_D. Its ε factor is exact only if the
-  one-sample noise grows as √D, which it does not for a fixed loss (√v ~ D^0), breaking the paper's own
+  one-sample noise grows as √D, which a fixed noise-dominated loss does not give (√v ~ D^0), breaking the paper's own
   ε-matches-gradient principle; the engine keeps ε/√v (B^-½, D^0). Not derived, not shown to cost loss
   (`docs/papers/complete_d_p.md` 9a.5, findings 2026-11-23).
 

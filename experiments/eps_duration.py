@@ -13,7 +13,7 @@ Task: linear teacher-student regression; the teacher reads the large-scale input
 preconditioner and eps ~ sqrt(v) at the base optimum. Loss: exact population excess loss / c^2, averaged over run
 fractions 0.8 .. 1 (a law-invariant functional).
 
-    python -m experiments.eps_duration [--stage controls|design|weak|finite|fixed|all] [--quick] [--workers 4]
+    python -m experiments.eps_duration [--stage controls|design|finite|fixed|all] [--quick] [--workers 4]
 """
 from __future__ import annotations
 
@@ -254,8 +254,8 @@ def stage_controls(workers: int, seeds=SEEDS[:3]) -> dict:
     star = lambda c, k: eps_star(c[k]["loss"])[0]
     out = {"trajectory_max_abs_diff": float((a["path"] - b["path"]).abs().max()),
            "loss_x4_shift": [star(scaled, (1, 1, s)) - star(base, (1, 1, s)) for s in seeds],
-           "planted_slope_added": [(star(planted, (1, 4, s)) - star(plain, (1, 4, s))) / 2 for s in seeds]}
-    ok = (out["trajectory_max_abs_diff"] == 0.0 and all(abs(x - 2) < 1e-9 for x in out["loss_x4_shift"])
+           "planted_slope_added": [(star(planted, (1, 4, s)) - star(plain, (1, 4, s))) / math.log2(4) for s in seeds]}
+    ok = (out["trajectory_max_abs_diff"] == 0.0 and all(abs(x - math.log2(4)) < 1e-9 for x in out["loss_x4_shift"])
           and all(abs(x - float(PAPER_EPS.get("tokens"))) < 1e-9 for x in out["planted_slope_added"]))
     _gate("G1", ok, str(out), out)
     return out
@@ -271,14 +271,6 @@ def stage_design(workers: int, seeds=DESIGN_SEEDS) -> dict:
           + str(epss.tolist()))
     print(np.round(mean, 4))
     return {"lrs": lrs.tolist(), "epss": epss.tolist(), "mean_log_loss": mean.tolist()}
-
-
-def stage_weak(workers: int, batches=(1, 2, 4), durations=(1, 4, 16), seeds=SEEDS) -> dict:
-    """The weak family (round 2's configuration): verification of the invariance, not a discrimination."""
-    cur = curves([(rb, rd) for rb in batches for rd in durations], seeds, workers)
-    out = weak_verdicts(cur, batches, durations, seeds)
-    print(f"  weak family: {out}")
-    return out
 
 
 def stage_finite(workers: int, batches=(1, 4), seeds=SEEDS) -> dict:
@@ -324,10 +316,10 @@ def _tuned_lr(rd: int, rule: str, workers: int) -> tuple[float, bool]:
 def stage_fixed(workers: int, seeds=SEEDS) -> dict:
     """F1-F3 on the fixed problem."""
     verdicts, cells = {}, [(rb, rd) for rb in (1, 4) for rd in (1, 4, 16)]
-    runs = streamed([dict(rb=rb, rd=rd, seed=s, rule=rule, fixed=True)
-                     for rule in ("engine", "paper") for rb, rd in cells for s in seeds], workers)
-    root_v = {(rule, rb, rd, s): r["log2_root_v"] for (rule, (rb, rd), s), r in
-              zip(((rule, c, s) for rule in ("engine", "paper") for c in cells for s in seeds), runs)}
+    jobs = [dict(rb=rb, rd=rd, seed=s, rule=rule, fixed=True)
+            for rule in ("engine", "paper") for rb, rd in cells for s in seeds]
+    runs = {(j["rule"], j["rb"], j["rd"], j["seed"]): r for j, r in zip(jobs, streamed(jobs, workers))}
+    root_v = {key: r["log2_root_v"] for key, r in runs.items()}
     paper_exp = float(PAPER["eps"].get("tokens"))
     x = np.log2((1, 4, 16))
     for rule in ("engine", "paper"):
@@ -340,18 +332,18 @@ def stage_fixed(workers: int, seeds=SEEDS) -> dict:
                   f"sqrt(v_hat) D-slope {m:+.4f}, SE {se:.4f} (emp {_se(slopes):.4f}, null {null:.4f}): "
                   f"{_z(m, se):+.1f} SE from 0, {_z(m - paper_exp, se):+.1f} SE from {paper_exp}", verdicts)
     engine_b = float(SCHEDULE.eps.get("batch"))
-    b_slopes = [(root_v["engine", 4, rd, s].mean() - root_v["engine", 1, rd, s].mean()) / 2
+    b_slopes = [(root_v["engine", 4, rd, s].mean() - root_v["engine", 1, rd, s].mean()) / math.log2(4)
                 for rd in (1, 4, 16) for s in seeds]
     m, se = float(np.mean(b_slopes)), _se(b_slopes)
     _gate("F2", abs(m - engine_b) < K * se, f"sqrt(v_hat) B-slope {m:+.4f} +- {se:.4f} (predicted {engine_b})",
           verdicts)
-    outcome, rho_b = {}, float(np.mean([r["log2_rho"].mean() for r in runs[:len(seeds)]]))
+    outcome, rho_b = {}, float(np.mean([runs["engine", 1, 1, s]["log2_rho"].mean() for s in seeds]))
     for rd in (1, 4, 16):
         tuned = {rule: _tuned_lr(rd, rule, workers) for rule in ("engine", "paper")}
         jobs = [dict(rb=1, rd=rd, seed=s, rule=rule, lr=LR0 * 2.0 ** a, fixed=True)
                 for rule in ("engine", "paper") for a in (0.0, tuned[rule][0]) for s in seeds]
         loss = np.log([r["loss"].mean() for r in streamed(jobs, workers)]).reshape(2, 2, len(seeds))
-        lr_cut = math.log2((1 + 2 ** rho_b * math.sqrt(rd)) / (1 + 2 ** rho_b))
+        lr_cut = math.log2((1 + 2 ** rho_b * PAPER_EPS.value({"tokens": rd})) / (1 + 2 ** rho_b))
         outcome[rd] = {"tuned_log2_lr": tuned, "pinned": (float(np.mean(loss[1, 0] - loss[0, 0])),
                                                            _se(loss[1, 0] - loss[0, 0])),
                        "retuned": (float(np.mean(loss[1, 1] - loss[0, 1])), _se(loss[1, 1] - loss[0, 1])),
@@ -368,7 +360,7 @@ def stage_rho(workers: int, seed=SEEDS[0]) -> dict:
     cells = [(1, 1), (1, 4), (2, 1)]
     jobs = [dict(rb=rb, rd=rd, seed=seed, rule=rule) for rule in ("engine", "paper") for rb, rd in cells]
     rho = {(j["rule"], j["rb"], j["rd"]): r["log2_rho"] for j, r in zip(jobs, _map(jobs, workers))}
-    out = {rule: {"D": (rho[rule, 1, 4] - rho[rule, 1, 1]) / 2, "B": rho[rule, 2, 1] - rho[rule, 1, 1]}
+    out = {rule: {"D": (rho[rule, 1, 4] - rho[rule, 1, 1]) / math.log2(4), "B": rho[rule, 2, 1] - rho[rule, 1, 1]}
            for rule in ("engine", "paper")}
     print(f"rho slopes per doubling: {out}")
     return out
@@ -376,7 +368,7 @@ def stage_rho(workers: int, seed=SEEDS[0]) -> dict:
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stage", choices=("controls", "design", "weak", "finite", "fixed", "all"), default="all")
+    ap.add_argument("--stage", choices=("controls", "design", "finite", "fixed", "all"), default="all")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--quick", action="store_true", help="exact / near-deterministic checks only (< 60 s)")
     args = ap.parse_args(argv)
