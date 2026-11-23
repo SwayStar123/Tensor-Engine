@@ -58,8 +58,9 @@
      size), infeat (optList: each input's last dim's size, `_` without dims), same (bool: inputs[0] is inputs[1]);
      pname (the parameter's name, `_` none), pin / pout (its fan_in / fan_out, `1` without one), selects (bool:
      input 0 is a one-hot graph input, so a linear map of it is a column lookup), read_share (opt:
-     `linear.read_share`, a lookup row's share of the uses), mean_collision (opt: the certified shared lookup's
-     mean-square floor), transpose (bool), gradient_linear (required bool: no parameter or its step is gradient-linear);
+     `linear.read_share`, a lookup row's share of the uses), router_occupied, router_sources (opt:
+     `linear.router_source_counts`, a flat use's reading of its route's declared sources), mean_collision (opt: the
+     certified shared lookup's mean-square floor), transpose (bool), gradient_linear (required bool: no parameter or its step is gradient-linear);
      positions, uses, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
      (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
      kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
@@ -281,6 +282,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", readShare := ← opt f "read_share", meanCollision := ← opt f "mean_collision",
+           routerOccupied := ← opt f "router_occupied", routerSources := ← opt f "router_sources",
            slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
            memory := ← opt f "memory", erase := bool f "erase",
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),

@@ -20,7 +20,7 @@ inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
   | routedOutput | routedGroupSize | supportOverSize | group | activeMembers | rank | broadcastMean | dominantInputSize
   | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare | acrossOverlap | acrossEffectiveCount
-  | coherentSize
+  | coherentSize | routerOccupied | routerSources
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -193,6 +193,8 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .copyAxisSize => do return [← need env.op.copyAxisSize "attrs[copy_axis].size"]
   | .targetsSize => pure [env.op.targets.getD Exp.one]
   | .readShare => pure env.op.readShare.toList
+  | .routerOccupied => pure env.op.routerOccupied.toList
+  | .routerSources => pure env.op.routerSources.toList
   | .coherentSize => pure [coherentSizeOf env.op env.ctx.assumptions]
 
 /-- `Context.deviation(inputs[input], attrs[axis])` as the protocol carries it (`Rules/Protocol.lean`): the context's

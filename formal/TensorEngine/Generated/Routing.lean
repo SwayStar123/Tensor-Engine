@@ -121,6 +121,26 @@ def selected_rms_scaling : Prop :=
   ∀ (N ξ κ ν : ℝ), 0 < N →
     (N ^ ξ) ^ 2 * (N ^ ν / N ^ κ) = (N ^ ((1 : ℝ) * ξ + ((1 : ℝ) / 2) * ν + ((-1 : ℝ) / 2) * κ)) ^ 2
 
+/-- A rank-r flat update T = U V^T (U m x r, V n x r, orthonormal columns) read on a token's selected rows S. Deterministic: sum_{i in S} (T x)_i^2 <= |x|^2 (the bound `selected_rms` reads); where the selected rows carry exactly the directions C (U's columns in C vanish off S, the others on S), sum_{i in S} (T x)_i^2 = sum_{c in C} <v_c, x>^2, whose sum over an orthonormal basis of inputs is |C| and whose value at x = s v_c, c in C, is s^2. Under the declared sources (the block source law: k rows per block, J = min(V, N (1 - 1/k), the rank cap) occupied directions spread evenly, |C| = J k / N, inputs of squared norm n that are a function of one of V sources): the token's own direction carries n J / V in expectation and each other one 1, so the selected mean square is J / N + c (n / k) J / V, c in [(n - J + 1) / n, 1] for J <= n. Exponent reading in the flat gain's units (entries of RMS 1: T's energy times n N / r, the gain x = n / sqrt(r)): floor x - fan_in / 2 + occupied / 2, source x + members / 2 - top / 2 + occupied / 2 - sources / 2. At V <= N the source term is `selected_rms`' (occupied = sources) and the floor is below it. Diffuse inputs have no source term and occupied = r: the gain fan_in / 2.
+    Used by: linear flat maps' update gains on selected output rows under declared router sources (`Assumptions.router_sources`), in place of `selected_rms`' bound.
+    Read by (generated): primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta. -/
+def router_source_action_identity : Prop :=
+  ∀ (m n r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ) (S : Finset (Fin m)) (x : Fin n → ℝ),
+    (∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0) →
+    (∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0) →
+    ∑ i ∈ S, (∑ c, U i c * ∑ j, V j c * x j) ^ 2 ≤ ∑ j, x j ^ 2 ∧
+    ∀ C : Finset (Fin r), (∀ c ∈ C, ∀ i, i ∉ S → U i c = 0) → (∀ c, c ∉ C → ∀ i ∈ S, U i c = 0) →
+      ∑ i ∈ S, (∑ c, U i c * ∑ j, V j c * x j) ^ 2 = ∑ c ∈ C, (∑ j, V j c * x j) ^ 2 ∧
+      ∑ j, ∑ c ∈ C, V j c ^ 2 = C.card ∧
+      ∀ c₀ ∈ C, ∀ s : ℝ, ∑ c ∈ C, (∑ j, V j c * (s * V j c₀)) ^ 2 = s ^ 2
+
+/-- Exponent reading of `router_source_action_identity` (coefficients generated from the engine). -/
+def router_source_action_scaling : Prop :=
+  ∀ (N ξ f ν κ o σ : ℝ), 0 < N →
+    (N ^ ξ) ^ 2 * (N ^ o / N ^ f + N ^ ν / N ^ κ * (N ^ o / N ^ σ))
+      = (N ^ ((1 : ℝ) * ξ + ((-1 : ℝ) / 2) * f + ((1 : ℝ) / 2) * o)) ^ 2
+        + (N ^ ((1 : ℝ) * ξ + ((1 : ℝ) / 2) * ν + ((-1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * o + ((-1 : ℝ) / 2) * σ)) ^ 2
+
 /-- A vector u in R^n vanishing outside a set T of k coordinates: (sum_i u_i)^2 <= k sum_i u_i^2 = k n ms(u) (Cauchy-Schwarz over the support), with equality when the k entries on T are equal (aligned terms). Deterministic; applied coordinatewise to a sum of vectors. Exponent reading with k = N^active, n = N^total, rms(u) = N^x: active / 2 + total / 2 + x. A dense aligned sum (k = n) is the law-of-large-numbers n rms(u); terms supported on k of the n members gain only sqrt(k n) over their RMS taken over all n.
     Used by: the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the active ones carry a gradient, and the linear map's grown part on a routed output (its row blocks); the blocks' grown parts act along the shared input's directions, so their contributions are aligned.
     Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/

@@ -97,6 +97,7 @@ import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.RouteWeightsSplit
 import TensorEngine.Rules.Claims.RoutedEffectivePositions
 import TensorEngine.Rules.Claims.RoutedPositionMean
+import TensorEngine.Rules.Claims.RouterSourceAction
 import TensorEngine.Rules.Claims.SelectedRms
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
@@ -292,7 +293,7 @@ def linearAlignedRoutedShift : Expr :=
 
 /-- `primitives.linear.COHERENT_GAINS` -/
 def linearCoherentGains : Expr :=
-  (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput)))) (.claim Claims.SELECTED_RMS (.cons "x" (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "coherent") (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false) (.ite (.and (.strIn (.var .structure) ["aligned"]) (.and (.flag .gradientLinear) (.and (.and (.not (.absent (.var .supportOverSize))) (.not (.absent (.attr .support)))) (.not (.absent linearRoutedRows))))) (.sum (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "coherent") linearAlignedRoutedShift) (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "coherent")))
+  (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput)))) (.ite (.not (.absent (.var .routerOccupied))) (.claim Claims.ROUTER_SOURCE_ACTION (.cons "x" (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "coherent") (.cons "fan_in" linearFanIn (.cons "members" (.var .routedOutput) (.cons "top" (.attr .support) (.cons "occupied" (.var .routerOccupied) (.cons "sources" (.var .routerSources) .nil)))))) true) (.claim Claims.SELECTED_RMS (.cons "x" (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "coherent") (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false)) (.ite (.and (.strIn (.var .structure) ["aligned"]) (.and (.flag .gradientLinear) (.and (.and (.not (.absent (.var .supportOverSize))) (.not (.absent (.attr .support)))) (.not (.absent linearRoutedRows))))) (.sum (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "coherent") linearAlignedRoutedShift) (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "coherent")))
 
 /-- `primitives.linear.OWN_GAINS` -/
 def linearOwnGains : Expr :=
@@ -304,7 +305,7 @@ def groupedSplitDelta : Expr :=
 
 /-- `primitives.linear.GAINS` -/
 def linearGains : Expr :=
-  (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput)))) (.claim Claims.SELECTED_RMS (.cons "x" (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "whole") (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false) (.ite (.and (.strIn (.var .structure) ["aligned"]) (.and (.flag .gradientLinear) (.and (.and (.not (.absent (.var .supportOverSize))) (.not (.absent (.attr .support)))) (.not (.absent linearRoutedRows))))) (.sum (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "whole") linearAlignedRoutedShift) (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "whole")))
+  (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput)))) (.ite (.not (.absent (.var .routerOccupied))) (.claim Claims.ROUTER_SOURCE_ACTION (.cons "x" (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "whole") (.cons "fan_in" linearFanIn (.cons "members" (.var .routedOutput) (.cons "top" (.attr .support) (.cons "occupied" (.var .routerOccupied) (.cons "sources" (.var .routerSources) .nil)))))) true) (.claim Claims.SELECTED_RMS (.cons "x" (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "whole") (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false)) (.ite (.and (.strIn (.var .structure) ["aligned"]) (.and (.flag .gradientLinear) (.and (.and (.not (.absent (.var .supportOverSize))) (.not (.absent (.attr .support)))) (.not (.absent linearRoutedRows))))) (.sum (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "whole") linearAlignedRoutedShift) (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "whole")))
 
 /-- `primitives.grouped.DELTA` -/
 def groupedDelta : Expr :=

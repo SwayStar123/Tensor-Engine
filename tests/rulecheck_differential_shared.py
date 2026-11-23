@@ -682,6 +682,8 @@ def _op_fields(op, a: Assumptions) -> dict:
     f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op)))
     lookup = p is not None and is_lookup_input(op.inputs[0])
     f["read_share"] = _o(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
+    for name in ("router_occupied", "router_sources"):
+        f[name] = _o(vocabulary.VARS[name](SimpleNamespace(op=op, a=a)) if p is not None else None)
     from tensor_engine.overlap import mean_collision
     f["mean_collision"] = _o(mean_collision(op))
     f["targets"] = _m(total_size(at["targets"])) if at.get("targets") else "_"

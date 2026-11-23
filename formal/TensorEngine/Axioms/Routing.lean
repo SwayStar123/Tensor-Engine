@@ -20,6 +20,8 @@ namespace TensorEngine
 #print axioms sparse_rms_scaling_holds
 #print axioms selected_rms_identity_holds
 #print axioms selected_rms_scaling_holds
+#print axioms router_source_action_identity_holds
+#print axioms router_source_action_scaling_holds
 #print axioms sparse_aligned_sum_identity_holds
 #print axioms sparse_aligned_sum_scaling_holds
 #print axioms routed_effective_positions_identity_holds

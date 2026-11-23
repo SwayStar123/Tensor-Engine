@@ -96,6 +96,9 @@ structure OpInfo where
   per : String := "coordinate"       -- attrs["per"]
   selects : Bool := false            -- op.inputs[0] is a one-hot graph input (a linear map of it: a column lookup)
   readShare : Option Exp := none     -- a lookup row's share of the uses (`linear.read_share`)
+  -- a flat use reading its route's declared sources (`linear.router_source_counts`): the occupied rank, the count
+  routerOccupied : Option Exp := none
+  routerSources : Option Exp := none
   meanCollision : Option Exp := none -- certified shared lookup's mean-square floor (`overlap.mean_collision`)
   slots : List String := []          -- attrs["slots"], in input order
   memory : Option Exp := none        -- attrs.get("memory")
