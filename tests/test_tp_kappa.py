@@ -55,10 +55,10 @@ def mlp(sphere: bool = True) -> Graph:
     return g
 
 
-def _model(graph, optimizer, base, width=1.0, rules=None, ratios=None) -> GraphModel:
+def _model(graph, optimizer, base, width=1.0, rules=None, ratios=None, base_std=None) -> GraphModel:
     derivation = derive_for(graph, optimizer)
     return GraphModel(graph, derivation, rules or parameterize(derivation, optimizer),
-                      Shape(base, _ratios_of({"width": width, **(ratios or {})}), {}))
+                      Shape(base, _ratios_of({"width": width, **(ratios or {})}), {}), base_std)
 
 
 def finite_kappa(graph, optimizer, base, width: float, group: str, seeds, rules=None) -> tuple[float, float]:
@@ -242,6 +242,22 @@ def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
         found = limit(graph, optimizer, MLP_BASE, group, REPLICAS)
         kappa, se = finite_kappa(graph, optimizer, MLP_BASE, 16.0, group, range(64))
         assert abs(kappa - found.kappa) - Z * se <= found.error, (group, kappa, se, found)
+
+
+@pytest.mark.parametrize("base_std, eps", [({"W_out": 0.125}, DEFAULT_EPS), (None, 0.3)], ids=["base-std", "eps"])
+def test_the_limit_runs_the_models_base_stds_and_the_optimizers_base_eps(base_std, eps):
+    """W_h's kappa with the readout's base std halved (a ~ sigma, b ~ sigma^2: kappa halves) and at a base eps damping
+    Adam's first step: the limit bounds the executed kappa at width ratio 16 under the same, and not the executed
+    kappa of the default model (base gains, `DEFAULT_EPS`)."""
+    graph = mlp()
+    (found,) = first_steps(_model(graph, ADAM, MLP_BASE, base_std=base_std), ADAM, **PROBE, eps=eps,
+                           replicas=REPLICAS, groups={"W_h"}).values()
+    assert isinstance(found, FirstStep), found
+    run = executed(_model(graph, ADAM, MLP_BASE, 16.0, base_std=base_std), ADAM, "W_h", **PROBE, eps=eps,
+                   seeds=range(64))
+    default = executed(_model(graph, ADAM, MLP_BASE, 16.0), ADAM, "W_h", **PROBE, seeds=range(64))
+    assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (run, found)
+    assert abs(default.kappa - found.kappa) - Z * default.se > found.error, (default, found)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
@@ -510,6 +526,17 @@ def test_the_value_path_over_sub_eps_particles_matches_the_executed_step():
     query = first_steps(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16,
                         groups={"W_q"})["W_q"]
     assert not isinstance(query, FirstStep) and "E ||x||^-2" not in query.reason, query
+
+
+def test_the_fixed_eps_premise_is_stated_only_of_a_group_whose_step_moves_the_normalisers_input():
+    """The delta readout at eps `SUB_EPS`: W_v's step moves the output norm's input, so its kappa rests on
+    `FIXED_EPS_PARTICLES` and is screened; the readout's a and b read no derivative of that norm (its step leaves the
+    norm's input), so its kappa states no such premise and runs no screen."""
+    found = first_steps(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=8, virtual=16,
+                        groups={"W_v", "W_out"})
+    through, after = (getattr(found[name], "estimate", found[name]) for name in ("W_v", "W_out"))
+    assert FIXED_EPS_PARTICLES in through.stated and through.doubling is not None, through
+    assert FIXED_EPS_PARTICLES not in after.stated and after.doubling is None, after
 
 
 def _doubling_replicas(draw, trials: int, nested: bool, rng, bias: float = 0.0, spread: float = 0.0) -> torch.Tensor:

@@ -2,8 +2,9 @@
 model at n = 32: x -> W_in -> tanh -> W -> eps-free RMSNorm (gain) -> out, Adam, base hidden 1 at width ratio 32 (the
 readout's entries of variance 1/n^2: init logits of std n^-1/2).
 
-b_perp = (K - 1 - D) v / (2K) d^2/dc^2 ||z||^2 is exactly 0 for W (behind the norm) and out (z fixed), and the closed
-form (K - 1 - D) v n eta^2 / K for the norm's gain under Adam's first step (sign). The engine's E[b] (`kappa._run`, the
+b_perp = (K - 1 - D) v / (2K) d^2/dc^2 ||z||^2 is exactly 0 for W (behind the norm) and out (z fixed), the closed
+form (K - 1 - D) v n eta^2 / K for the norm's gain under Adam's first step (sign), and read from the stencil where the
+readout's input moves off any sphere (`off_sphere`). The engine's E[b] (`kappa._run`, the
 shipped replica path at one virtual width) brackets the executed E[b] (`kappa.executed`): from below within `Z`
 standard errors, from above by the D in-span directions' share D / (K - 1 - D) of b_perp, which the width limit drops
 at finite n (findings 2026-11-19). Few step rows keep that share small. A mutant without b_perp misses the gain's.
@@ -119,22 +120,38 @@ def test_a_group_behind_the_norm_or_the_readout_itself_has_no_b_perp(group, k):
         assert abs(found.b - b) <= Z * math.hypot(found.b_se, b_se), (found.b, found.b_se, b, b_se)
 
 
-def test_a_moving_readout_input_off_any_sphere_refuses_b_perp():
-    """Without the norm, W's readout input tanh(W h) moves nonlinearly off any sphere: no b_perp is derived, so W's
-    kappa is refused saying so (no default 0), and the readout itself (input fixed) reads none."""
+def off_sphere(k: int) -> GraphModel:
+    """`model` without the norm: the readout's input tanh(W h) moves nonlinearly, off any sphere, along W's step."""
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
     g.loss(g.linear(g.act(g.linear(h, n, "W"), "tanh"), g.dim("out"), "out"))
     derivation = derive_for(g, ADAM)
-    m = GraphModel(g, derivation, parameterize(derivation, ADAM),
-                   Shape({"in": 8, "hidden": 16, "out": 8}, _ratios_of({"width": 1.0}), {}))
+    return GraphModel(g, derivation, parameterize(derivation, ADAM),
+                      Shape({"in": 8, "hidden": 1, "out": k}, _ratios_of({"width": float(WIDTH)}), {}))
+
+
+@pytest.mark.parametrize("k", [64, 512])
+def test_a_readout_input_moving_off_any_sphere_reads_b_perp_from_the_stencil(k, monkeypatch):
+    """W's b_perp is read from the stencil's second difference of ||z||^2 and extrapolated with b: the executed E[b]
+    lies within the estimator's own bound (`FirstStep.b_error`) plus Z of its standard errors, from above also by the
+    in-span share, at most rows / (K - 1 - rows) of b. At K = 512 (b_perp most of b) the estimator without b_perp
+    misses the executed E[b] by its own bound. The readout itself (z fixed) reads none."""
+    m = off_sphere(k)
     op = m.graph.tensors[m.graph.loss_inputs[0].name].producer
-    with pytest.raises(kappa.LimitRefusal, match="neither on a fixed sphere"):
-        kappa._radial(m, "W", op)
-    assert kappa._radial(m, "out", op) is False
-    found = kappa.first_steps(m, ADAM, **probe(8), replicas=2, virtual=4, groups={"W"})["W"]
-    assert "neither on a fixed sphere" in found.reason, found
+    assert kappa._radial(m, "W", op) is True and kappa._radial(m, "out", op) is False
+    limit = {"replicas": 24, "virtual": VIRTUAL, "groups": {"W"}}
+    found = kappa.first_steps(m, ADAM, **probe(k), **limit)["W"]
+    found = getattr(found, "estimate", found)
+    run = kappa.executed(m, ADAM, "W", **probe(k), seeds=range(SEEDS))
+    share = BATCH * SEQ / (k - 1 - BATCH * SEQ)
+    assert found.b - found.b_error - Z * run.b_se <= run.b <= found.b * (1 + share) + found.b_error + Z * run.b_se, (
+        run, found)
+    if k == 512:
+        monkeypatch.setattr(kappa, "_perp", lambda *args: 0.0)
+        mutant = kappa.first_steps(m, ADAM, **probe(k), **limit)["W"]
+        mutant = getattr(mutant, "estimate", mutant)
+        assert run.b > mutant.b * (1 + share) + mutant.b_error + Z * run.b_se, (run, mutant)
 
 
 def test_the_gains_b_perp_under_integrated_targets_is_refused():

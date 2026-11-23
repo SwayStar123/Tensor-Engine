@@ -9,11 +9,11 @@ The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LI
 so the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2, and b = fdot^T H0 fdot (the network-curvature
 term vanishes), plus the finite-K term b_perp of the readout's rows outside the step residuals' span (`_perp`: 0
 behind an eps-free norm of uniform fixed gain, else read from the stencil's second difference of the readout input's
-squared norm, extrapolated and bounded with b). The class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the
-held-out targets are integrated over the data law. A run carries no K-sized array: its readout writes a reduced class
-space (`_classes`) on which every hidden backward is exact. Under a step linear in the gradient (SGD) the step's
-targets are integrated too (two reduced rows); otherwise they are sampled (one row per class of the step's targets and
-one for the rest). b reads fdot's square as the product of two independent particle halves of the readout's fan-in
+squared norm, extrapolated and bounded with b). The class contractions are exact (r_c^T r_d = [c = d] - 1/K,
+r_c^T H0 r_d = ([c = d] - 1/K) / K); the held-out targets are integrated over the data law. A run carries no K-sized
+array: its readout writes a reduced class space (`_classes`) on which every hidden backward is exact. Under a step
+linear in the gradient (SGD) the step's targets are integrated too (two reduced rows); otherwise they are sampled (one
+row per class of the step's targets and one for the rest). b reads fdot's square as the product of two independent particle halves of the readout's fan-in
 (`_Line._halves`): no readout Wishart self-term, so no K / V bias. What stays particle-biased is the hidden law's
 population statistics (normalisers, attention, conditioning): its 1/V series, with K-free coefficients, is read from
 virtual widths V/2, V and 2V (`_particle`, `KAPPA_PARTICLE_BIAS`, Stated). That series assumes a deterministic limit:
@@ -30,8 +30,9 @@ unless E[a] > e_a and the bound is below kappa. A stencil reaching past `REACH` 
 singularity in c (`LimitModel.smooth_reach`, rho = |c| / R) runs at a smaller h (`_replica`); one on a singularity at
 init (rho infinite at any h) or moving the statistic of a rule degenerate at init (`LimitModel.degenerate_at_init`)
 refuses. Under `FIXED_EPS_PARTICLES` (a group whose stencil moves such a normaliser's input), `_doubling` screens the
-paired replicas for particle variance halving per doubling of V. Two models' kappas run on the same seeds draw every source they share
-alike (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas and refuses a fired side.
+paired replicas for particle variance halving per doubling of V. Two models' kappas run on the same seeds draw every
+source they share alike (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas and refuses a
+fired side.
 """
 from __future__ import annotations
 
@@ -872,9 +873,9 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept). ``eps``:
     the optimizer's base eps the trained model runs, times the rule's (in the limit: vanishing, held at that value or
     dominating by its width exponent against the gradient's); the model's base init stds (``model.base_std``) are the
-    limit's. ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica;
-    uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards
-    (``replicas``, the same at V and 2V), shared by the model's groups."""
+    limit's. ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica; uniform targets with
+    class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards (``replicas``, the same
+    at V and 2V), shared by the model's groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
     if virtual < 2 or virtual % 2:
@@ -916,8 +917,7 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     seed in float64 with its base stds, stepped by `torch_optim.EngineOptimizer` at base eps ``eps``): per seed a fresh
     init, a step batch and a held-out batch, ``group`` alone stepped at base constant 1, a and b by central differences
     at h (`MOVE`, piloted on the first seed and shared, `_pilot`) and h / 2, the held-out loss's target integrated as
-    there (`expected_loss`),
-    kappa Richardson-extrapolated and adjusted by the same controls (`_controls`); refused
+    there (`expected_loss`), kappa Richardson-extrapolated and adjusted by the same controls (`_controls`); refused
     (`UnsupportedMeasurementError`: the finite network, not the limit) without a quadratic optimum, a step moving the
     logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
     from ..torch_model import GraphModel, param_groups

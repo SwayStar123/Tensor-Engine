@@ -634,8 +634,8 @@ def test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_eve
 
 def test_a_zero_initialised_group_read_through_tanh_reports_every_group():
     """Z zero-initialised, read through tanh: architecture_part reports every group, never raising. W_in and W_out (the
-    readout after tanh(0) = 0) have a zero first step; Z's moves the logits through tanh, off any sphere and not
-    affinely, so its kappa refuses the finite-K readout term (`kappa._radial`)."""
+    readout after tanh(0) = 0) have a zero first step; Z's moves the logits through tanh, off any sphere, its
+    finite-K readout term read from the stencil (`kappa._radial`): an estimate, not a refusal."""
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
@@ -645,7 +645,6 @@ def test_a_zero_initialised_group_read_through_tanh_reports_every_group():
     flat = Undetermined("its first step does not move the logits at leading order (a -> 0 in the limit)")
     assert part.groups["W_out"].first_step == flat
     assert part.groups["W_in"].first_step == flat
-    assert isinstance(part.groups["Z"].first_step, Undetermined)
-    assert "neither on a fixed sphere along its step nor affine in it" in part.groups["Z"].first_step.reason
+    assert isinstance(part.groups["Z"].first_step, (FirstStep, Unbounded)), part.groups["Z"].first_step
     assert {name: [m.name for m in group.matches] for name, group in part.groups.items()} == {
         name: [name] for name in ("W_in", "Z", "W_out")}

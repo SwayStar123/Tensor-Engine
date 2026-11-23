@@ -24,6 +24,7 @@ from experiments.models import llama
 from experiments.release import arms, sweep
 from experiments.release.config import RunConfig
 from tensor_engine.exponents import ONE
+from tensor_engine.primitives.base import stored_std
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
 from tensor_engine.tp.kappa import FirstStep
@@ -966,6 +967,18 @@ def test_registered_predictions_are_current_and_no_variant_is_refused():
     assert data["pairs"].keys() == plan.PAIRS.keys()
     for name, pair in data["pairs"].items():
         assert (pair["A"], pair["B"]) == plan.PAIRS[name], name
+
+
+def test_graph_model_draws_the_engine_arms_init():
+    """Arm (d)'s `GraphModel` stores each redrawn parameter at the std the engine arm's init plan draws it at (the
+    module's base std times the rule's): what `tp.kappa` runs is the trained model's init, not the graph's base gains."""
+    cfg = tiny("gdn")
+    module, _, info = arms.build(cfg)
+    drawn = {name: std for name, kind, std in info["traced"].init_plan(module, info["rules"], arms.target_scale(cfg))
+             if kind == "normal"}
+    model = architecture_part.graph_model(cfg)
+    ops = {op.param.name: op for op in model.graph.ops if op.param is not None}
+    assert drawn and {name: stored_std(ops[name], model.ctx) for name in drawn} == pytest.approx(drawn)
 
 
 def test_graph_model_holds_every_block_of_an_untraced_depth():
