@@ -2365,15 +2365,12 @@ theorem executed_bounds (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hs : 1
     filter_upwards [hchange, hinit] with z hzc hzi
     simpa only [sub_add_cancel, add_zero] using hzc.add hzi
 
-/-- Off the GP face the trajectory admits constant envelopes in the same-width definition [MP:606–611]. -/
+/-- Off the GP face the trajectory admits constant envelopes [MP:606–611]. -/
 theorem stable_of_conditions [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0) (hp : N.param.Pseudostable)
     (hs : 1 / 2 < N.param.initCost (Fin.last _)) : Stable N := by
-  have lift {s : Statistic k d} (h : Upper s) : StarUpper N s := by
-    obtain ⟨B, _, hB⟩ := h
-    exact ⟨fun _ => B, by simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using hB⟩
   refine ⟨(initial_iff N hφ hne).2 hp.1, fun u t ξ => ?_⟩
   obtain ⟨hx, hf⟩ := executed_bounds N hφ hp hs u t ξ
-  exact ⟨fun kind l => lift (hx kind l), lift hf⟩
+  exact ⟨fun kind l => starUpper_of_upper N (hx kind l), starUpper_of_upper N hf⟩
 
 theorem uniformStable_of_conditions [NeZero d] (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0)
     (hp : N.param.Pseudostable) (hs : 1 / 2 < N.param.initCost (Fin.last _)) : UniformStable N := by

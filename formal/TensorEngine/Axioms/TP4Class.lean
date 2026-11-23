@@ -24,10 +24,11 @@ namespace TensorEngine
 #print axioms tp4_certified_mup_identity_holds
 #print axioms tp4_certified_gauges_vs_tp4_identity_holds
 #print axioms tp4_stable_of_conditions_identity_holds
-#print axioms tp4_same_width_stability_counterexample_identity_holds
+#print axioms tp4_stability_iff_identity_holds
 #print axioms tp4_uniform_stable_identity_holds
 #print axioms tp4_ntp_kernel_identity_holds
 #print axioms tp4_positive_r_kernel_identity_holds
+#print axioms tp4_gram_change_vanishes_identity_holds
 #print axioms tp4_trivial_of_strict_facets_identity_holds
 #print axioms tp4_fixes_of_prefix_pos_identity_holds
 #print axioms tp4_action_upper_identity_holds

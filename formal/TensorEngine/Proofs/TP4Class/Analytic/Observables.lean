@@ -57,18 +57,31 @@ def initialLogit (ξ : Input d) : Statistic k d :=
 /-- Evaluating this history at width `n` gives the initial function for that draw. -/
 def initialHistory (z : Samples k d) (n : ℕ) (ξ : Input d) : ℝ := initialLogit N ξ n (z n)
 
-/-- The envelope at width `n` sees that network's initial logits [MP:38–46, 384–409]. -/
+/-- Absolute initial logits summed over a finite input panel. -/
+def panelSize (X : Finset (Input d)) : Statistic k d := fun n z => ∑ ξ ∈ X, |initialLogit N ξ n z|
+
+/-- The constant is a nondecreasing function of the same-width initial logits on a finite panel 𝒳, i.e. it
+depends locally boundedly on f₀(𝒳) [MP:20–22, 38–46, 384–409]. -/
 def StarUpper (s : Statistic k d) : Prop :=
-  ∃ B : (Input d → ℝ) → ℝ, ∀ᵐ z ∂widthLaw k d,
-    ∀ᶠ n in atTop, |s n (z n)| ≤ B (initialHistory N z n)
+  ∃ (X : Finset (Input d)) (B : ℝ → ℝ), Monotone B ∧ ∀ᵐ z ∂widthLaw k d,
+    ∀ᶠ n in atTop, |s n (z n)| ≤ B (panelSize N X n (z n))
 
+/-- The positive constant is bounded away from zero while f₀(𝒳) stays bounded [MP:20–22, 89–103]. -/
 def StarLower (s : Statistic k d) : Prop :=
-  ∃ A : (Input d → ℝ) → ℝ, ∀ᵐ z ∂widthLaw k d,
-    ∀ᶠ n in atTop, 0 < A (initialHistory N z n) ∧ A (initialHistory N z n) ≤ |s n (z n)|
+  ∃ (X : Finset (Input d)) (A : ℝ → ℝ), Antitone A ∧ (∀ r, 0 < A r) ∧ ∀ᵐ z ∂widthLaw k d,
+    ∀ᶠ n in atTop, A (panelSize N X n (z n)) ≤ |s n (z n)|
 
-/-- Evaluation at the query supplies the envelope even for a nonzero GP initialization. -/
 theorem starUpper_initialLogit (ξ : Input d) : StarUpper N (initialLogit N ξ) :=
-  ⟨fun f => |f ξ|, Eventually.of_forall fun _ => Eventually.of_forall fun _ => le_rfl⟩
+  ⟨{ξ}, id, monotone_id, ae_of_all _ fun _ => Eventually.of_forall fun _ => by simp [panelSize]⟩
+
+theorem starUpper_of_upper {s : Statistic k d} (h : Upper s) : StarUpper N s := by
+  obtain ⟨B, _, h⟩ := h
+  exact ⟨∅, fun _ => B, monotone_const, by simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using h⟩
+
+theorem starLower_of_lower {s : Statistic k d} (h : Lower s) : StarLower N s := by
+  obtain ⟨A, hA, h⟩ := h
+  exact ⟨∅, fun _ => A, antitone_const, fun _ => hA,
+    by simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using h⟩
 
 /-- A single pathwise bound serves every sufficiently large width of the draw. -/
 def UniformUpper (s : Statistic k d) : Prop :=

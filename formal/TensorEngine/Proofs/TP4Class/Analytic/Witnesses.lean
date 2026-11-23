@@ -2330,15 +2330,9 @@ theorem moves_of_diagonal (N : Network k d) (hi : InitialStable N) {l kind t} (h
     obtain ⟨A, hA, h⟩ := h
     refine ⟨fun _ => A, h.mono fun _ hz => ⟨hA, ?_⟩⟩
     simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using hz
-  have star {s : Statistic k d} (h : Lower s) : StarLower N s := by
-    obtain ⟨A, hA, h⟩ := h
-    refine ⟨fun _ => A, ?_⟩
-    filter_upwards [h] with z hz
-    filter_upwards [hz] with n hn
-    exact ⟨hA, by simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using hn⟩
   cases o with
-  | displacement => exact ⟨⟨u, t, ht, ξ, lower hx⟩, ⟨u, t, ht, ξ, star hx⟩⟩
-  | kernel => exact ⟨⟨u, t, ht, ξ, ξ, lower hg⟩, ⟨u, t, ht, ξ, ξ, star hg⟩⟩
+  | displacement => exact ⟨⟨u, t, ht, ξ, lower hx⟩, ⟨u, t, ht, ξ, starLower_of_lower N hx⟩⟩
+  | kernel => exact ⟨⟨u, t, ht, ξ, ξ, lower hg⟩, ⟨u, t, ht, ξ, ξ, starLower_of_lower N hg⟩⟩
 
 def CubicResponse (N : Network k d) : Prop :=
   ∃ (ξ : Input d) (F : ℝ → ℝ), ξ ≠ 0 ∧ ContDiffAt ℝ 3 F 0 ∧ iteratedDeriv 3 F 0 ≠ 0 ∧

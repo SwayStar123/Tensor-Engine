@@ -1,281 +1,435 @@
-import TensorEngine.Proofs.Programs.OuterRate.Pathwise
-import TensorEngine.Proofs.Programs.NonSmooth.Dir
-import TensorEngine.Proofs.TP4Class.Analytic.Stability
+import TensorEngine.Proofs.TP4Class.Analytic.Dichotomy
+import TensorEngine.Proofs.TP4Class.Analytic.StarredProgram
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic
 
-open Filter MeasureTheory Programs Programs.NoRank.Initial Programs.OuterRate
-open scoped BigOperators ENNReal Topology
+open Filter MeasureTheory Programs
+open scoped Topology
 
-open private exists_eventual_cutoffs from
-  TensorEngine.Proofs.Programs.OuterRate.Pathwise
-open private initFeature_snoc continuous_initFeature initReadoutJoin initReadoutJoin_mp from
-  TensorEngine.Proofs.TP4Class.Analytic.Program
-open private continuous_logits from TensorEngine.Proofs.TP4Class.Analytic.Kernel
-open private linearProbe from TensorEngine.Proofs.TP4Class.Analytic.Stability
+open private tight_register from TensorEngine.Proofs.TP4Class.Analytic.Standard
+open private prefixRate_last from TensorEngine.Proofs.TP4Class.Analytic.Classification
+open private firstBodyRate first_logit_split first_probe_overlaps supercritical_action_lower
+  first_negative_layer initial_hidden_op width_multiple_gt from TensorEngine.Proofs.TP4Class.Analytic.Stability
 
 variable {k d : ℕ}
 
-/-- A nonzero initial evaluation tending to zero can bound the width of any measurable statistic. -/
-private theorem starUpper_of_vanishing_evaluation (N : Network k d) (ξ : Input d)
-    (hm : ∀ n, Measurable (initialLogit N ξ n)) (hzero : AtLimit (initialLogit N ξ) 0)
-    (hnz : ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop, initialLogit N ξ n (z n) ≠ 0)
-    (s : Statistic k d) (hs : ∀ n, Measurable (s n)) : StarUpper N s := by
-  classical
-  let _ : IsProbabilityMeasure (widthLaw k d) := by
+/-- Events of marginal probability at most `δ < 1` cannot all hold eventually along almost every width history. -/
+private theorem not_ae_eventually (S : ∀ n, Set (Draw k d n)) {δ : ENNReal} (hδ : δ < 1)
+    (h : ∀ᶠ n in atTop, drawLaw k d n (S n) ≤ δ) : ¬ ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop, z n ∈ S n := by
+  intro hall
+  have : IsProbabilityMeasure (widthLaw k d) := by
     unfold widthLaw
     infer_instance
-  let X (n : ℕ) (z : Samples k d) := |initialLogit N ξ n (z n)|
-  let Y (n : ℕ) (z : Samples k d) := |s n (z n)|
-  let small (j n : ℕ) := {z : Samples k d | 1 ≤ X n z * (j : ℝ)}
-  let large (j m : ℕ) := {z : Samples k d | (m : ℝ) < Y j z}
-  have hsmall (j n : ℕ) : MeasurableSet (small j n) :=
-    measurableSet_le measurable_const (((hm n).comp (measurable_pi_apply n)).abs.mul_const _)
-  have hlarge (j m : ℕ) : MeasurableSet (large j m) :=
-    measurableSet_lt measurable_const (((hs j).comp (measurable_pi_apply j)).abs)
-  obtain ⟨N₀, hN₀⟩ := exists_eventual_cutoffs (ρ := widthLaw k d) small hsmall (by
-    intro j
-    filter_upwards [hzero] with z hz
-    have ht : Tendsto (fun n => X n z * (j : ℝ)) atTop (𝓝 0) := by
-      simpa only [X, abs_zero, zero_mul] using hz.abs.mul_const (j : ℝ)
-    exact (ht.eventually_lt_const zero_lt_one).mono fun _ h => not_le.mpr h)
-  obtain ⟨T, hT⟩ := exists_eventual_cutoffs (ρ := widthLaw k d) large hlarge (by
-    intro j
-    refine ae_of_all _ fun z => ?_
-    filter_upwards [eventually_ge_atTop ⌈Y j z⌉₊] with m hm'
-    exact not_lt.mpr ((Nat.le_ceil _).trans (Nat.cast_le.mpr hm')))
-  let D (j : ℕ) := max (N₀ j) (∑ i ∈ Finset.range (N₀ j), T i)
-  refine ⟨fun g => (D ⌈|g ξ|⁻¹⌉₊ : ℝ), ?_⟩
-  filter_upwards [hN₀, hT, hnz] with z hN hTz hz
-  obtain ⟨m, hm'⟩ := eventually_atTop.1 hTz
-  filter_upwards [hN, hz, eventually_ge_atTop m] with n hn hx hmn
-  let j := ⌈(X n z)⁻¹⌉₊
-  have hpos : 0 < X n z := abs_pos.mpr hx
-  have hnN : n < N₀ j := by
-    apply lt_of_not_ge
-    intro h
-    apply hn j h
-    change 1 ≤ X n z * (j : ℝ)
-    calc
-      1 = X n z * (X n z)⁻¹ := (mul_inv_cancel₀ hpos.ne').symm
-      _ ≤ X n z * (j : ℝ) := mul_le_mul_of_nonneg_left (Nat.le_ceil _) hpos.le
-  have hTn : T n ≤ D j := (Finset.single_le_sum (f := T)
-    (fun _ _ => Nat.zero_le _) (Finset.mem_range.mpr hnN)).trans (le_max_right _ _)
-  exact le_of_not_gt (hm' (D j) (hmn.trans (hnN.le.trans (le_max_left _ _))) n hTn)
+  let E (m : ℕ) : Set (Samples k d) := {z | ∀ n ≥ m, z n ∈ S n}
+  have hmono : Monotone E := fun i j hij z hz n hn => hz n (hij.trans hn)
+  have hnull : widthLaw k d (⋃ m, E m)ᶜ = 0 := by
+    refine measure_mono_null (fun z hz => ?_) (ae_iff.1 hall)
+    simp only [Set.mem_ofPred_eq]
+    intro hev
+    obtain ⟨m, hm⟩ := eventually_atTop.1 hev
+    exact hz (Set.mem_iUnion.2 ⟨m, hm⟩)
+  have hone : widthLaw k d (⋃ m, E m) = 1 := by
+    have h := measure_univ_le_add_compl (μ := widthLaw k d) (⋃ m, E m)
+    rw [hnull, add_zero, measure_univ] at h
+    exact le_antisymm prob_le_one h
+  have hlim := tendsto_measure_iUnion_atTop (μ := widthLaw k d) hmono
+  rw [hone] at hlim
+  obtain ⟨m, hm, hbig⟩ := (h.and (hlim.eventually (lt_mem_nhds hδ))).exists
+  let C := toMeasurable (drawLaw k d m) (S m)
+  have hle : widthLaw k d (E m) ≤ drawLaw k d m (S m) := calc
+    widthLaw k d (E m) ≤ widthLaw k d ((fun z : Samples k d => z m) ⁻¹' C) :=
+      measure_mono fun z hz => subset_toMeasurable _ _ (hz m le_rfl)
+    _ = drawLaw k d m C := (measurePreserving_eval_infinitePi (drawLaw k d) m).measure_preimage
+      (measurableSet_toMeasurable _ _).nullMeasurableSet
+    _ = _ := measure_toMeasurable _
+  exact (lt_irrefl _) ((hbig.trans_le hle).trans_le hm)
 
-/-- Given a nonzero last-layer feature vector, its independent Gaussian readout has no atom at zero. -/
-private theorem initial_eval_ne_zero (N : Network k d) (hφ : Smooth N.act)
-    (hinit : InitialStable N) (ξ : Input d) (hξ : ξ ≠ 0)
-    (hm : ∀ n, Measurable (initialLogit N ξ n)) :
-    ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop, initialLogit N ξ n (z n) ≠ 0 := by
-  classical
-  let X {n : ℕ} (z : Draw k d n) := (initWeights N.param z).x N.act ξ (Fin.last k)
-  have hbad (n : ℕ) (hn : 0 < n) :
-      drawLaw k d n {z | X z ≠ 0 ∧ initialLogit N ξ n z = 0} = 0 := by
-    let E := {z : Draw k d n | X z ≠ 0 ∧ initialLogit N ξ n z = 0}
-    have hX : Measurable (X (n := n)) := measurable_pi_iff.2 fun i =>
-      (continuous_initFeature N hφ ξ n (Fin.last k) i).measurable
-    have hE : MeasurableSet E := (measurableSet_eq_fun hX measurable_const).compl.inter
-      (measurableSet_eq_fun (hm n) measurable_const)
-    let join := @initReadoutJoin k d n
-    have hJ := initReadoutJoin_mp k d n
-    change drawLaw k d n E = 0
-    rw [← hJ.map_eq, Measure.map_apply hJ.measurable hE,
-      Measure.prod_apply (hJ.measurable hE)]
-    refine nonpos_iff_eq_zero.mp ?_
-    refine (lintegral_mono (g := fun _ => (0 : ℝ≥0∞)) fun p => ?_).trans_eq (by simp)
-    let a := X (snocCol (p.1, fun _ => 0), p.2)
-    have hfeat (v : Fin n → ℝ) : X (join (p, v)) = a :=
-      congrFun (initFeature_snoc N ξ p.1 v p.2) (Fin.last k)
-    by_cases h : a = 0
-    · have he : Prod.mk p ⁻¹' (initReadoutJoin ⁻¹' E) = ∅ := Set.eq_empty_iff_forall_notMem.mpr
-        fun v hv => hv.1 ((hfeat v).trans h)
-      simp [he]
-    · let c := widthScale n (N.param.initCost (Fin.last _))
-      have hc : 0 < c := Real.rpow_pos_of_pos (by exact_mod_cast hn : (0 : ℝ) < n) _
-      have ha : ∃ i, a i ≠ 0 := by
-        by_contra! h₀
-        exact h (funext h₀)
-      have hnull : stdPi n {v | ∑ i, (c * a i) * v i = 0} = 0 := by
-        apply GenX.NonSmooth.stdPi_lin_null
-        obtain ⟨i, hi⟩ := ha
-        exact ⟨i, mul_ne_zero hc.ne' hi⟩
-      refine (measure_mono ?_).trans_eq hnull
-      intro v hv
-      have hlog : initialLogit N ξ n (join (p,v)) = ∑ i, (c * a i) * v i := by
-        simp only [initialLogit, Weights.f, Ops.linear_apply, mul_one]
-        change (∑ i, (initWeights N.param (join (p,v))).readout i * X (join (p,v)) i) = _
-        rw [hfeat v]
-        simp only [initWeights, join, initReadoutJoin, Training.ve, snocCol, Fin.snoc_last]
-        exact Finset.sum_congr rfl fun _ _ => by
-          dsimp only [c]
-          ring
-      exact hlog.symm.trans hv.2
-  have hall : ∀ᵐ z ∂widthLaw k d, ∀ n, 0 < n →
-      X (z n) ≠ 0 → initialLogit N ξ n (z n) ≠ 0 := by
-    refine ae_all_iff.2 fun n => ?_
-    by_cases hn : 0 < n
-    · have hb := (measurePreserving_eval_infinitePi (drawLaw k d) n).quasiMeasurePreserving.ae
-        (measure_eq_zero_iff_ae_notMem.1 (hbad n hn))
-      exact hb.mono fun _ h _ hx hf => h ⟨hx, hf⟩
-    · exact ae_of_all _ fun _ h => (hn h).elim
-  obtain ⟨A, hA, hlo⟩ := ((hinit ξ hξ).1 .post (Fin.last k)).2
-  filter_upwards [hall, hlo] with z hz hl
-  filter_upwards [hl, eventually_gt_atTop (0 : ℕ)] with n hn hnpos
-  apply hz n hnpos
-  intro he
-  change A * widthScale n 0 ≤ |Soundness.rms (X (z n))| at hn
-  exact (not_le_of_gt hA) (by simpa [he, widthScale, Soundness.rms] using hn)
+/-- The initial-logit panel of an initialization-stable network is tight. -/
+private theorem tight_panel {N : Network k d} (hφ : Smooth N.act) (hi : N.param.InitStable)
+    (X : Finset (Input d)) : Tight (drawLaw k d) (panelSize N X) :=
+  Tight.sum X (Y := fun ξ n z => |initialLogit N ξ n z|) fun ξ _ => tight_register N hφ hi (.initial ξ)
 
-private theorem measurable_initial_eval (N : Network k d) (hφ : Smooth N.act) (ξ : Input d) (n : ℕ) :
-    Measurable (initialLogit N ξ n) := by
-  obtain ⟨_, _, hderiv⟩ := hφ.2 (deriv N.act) (by simp)
-  exact (continuous_logits N (linearProbe ξ 1) 0 ξ n hφ.1.continuous
-    (CLT.pseudoLipschitz_scalar_continuous hderiv)).measurable
+/-- The initial-logit panel is bounded with positive probability, so a starred bound rules out almost-sure
+divergence. -/
+theorem StarUpper.not_unbounded {N : Network k d} (hφ : Smooth N.act) (hi : N.param.InitStable)
+    {s : Statistic k d} (hs : StarUpper N s) :
+    ¬ ∀ C : ℝ, ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop, C < |s n (z n)| := by
+  obtain ⟨X, B, hB, h⟩ := hs
+  obtain ⟨M, hM⟩ := tight_panel hφ hi X 2⁻¹ (by simp)
+  intro hall
+  refine not_ae_eventually (fun n => {z | M < panelSize N X n z}) (ENNReal.inv_lt_one.2 ENNReal.one_lt_two) hM ?_
+  filter_upwards [hall (B M), h] with z hz hb
+  filter_upwards [hz, hb] with n hn hbn
+  show M < panelSize N X n (z n)
+  by_contra hle
+  exact (not_lt_of_ge (hbn.trans (hB (le_of_not_gt hle)))) hn
 
-/-- On the strict readout face a same-width envelope can majorize any measurable statistic. -/
-theorem starUpper_of_strict_initialization [NeZero d] (N : Network k d) (hφ : Smooth N.act)
-    (hne : ∃ x, N.act x ≠ 0) (hi : N.param.InitStable) (hs : 1 / 2 < N.param.initCost (Fin.last _))
-    (ξ : Input d) (hξ : ξ ≠ 0) (s : Statistic k d) (hm : ∀ n, Measurable (s n)) :
-    StarUpper N s := by
-  have hmeas := measurable_initial_eval N hφ ξ
-  exact starUpper_of_vanishing_evaluation N ξ hmeas (initial_zero N hφ hi hs ξ)
-    (initial_eval_ne_zero N hφ ((initial_iff N hφ hne).2 hi) ξ hξ hmeas) s hm
+/-- A statistic vanishing in probability has no starred positive lower bound. -/
+theorem StarLower.not_of_tails {N : Network k d} (hφ : Smooth N.act) (hi : N.param.InitStable)
+    {s : Statistic k d} (ht : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => drawLaw k d n {z | ε ≤ |s n z|}) atTop (𝓝 0)) :
+    ¬ StarLower N s := by
+  rintro ⟨X, A, hA, hpos, h⟩
+  have hδ : (0 : ENNReal) < 2⁻¹ / 2 := ENNReal.half_pos (by simp)
+  obtain ⟨M, hM⟩ := tight_panel hφ hi X _ hδ
+  refine not_ae_eventually (fun n => {z | M < panelSize N X n z} ∪ {z | A M ≤ |s n z|})
+    (δ := 2⁻¹ / 2 + 2⁻¹ / 2) (by rw [ENNReal.add_halves]; exact ENNReal.inv_lt_one.2 ENNReal.one_lt_two) ?_ ?_
+  · filter_upwards [hM, (ht (A M) (hpos M)).eventually (Iic_mem_nhds hδ)] with n h₁ h₂
+    exact (measure_union_le _ _).trans (add_le_add h₁ h₂)
+  · filter_upwards [h] with z hz
+    filter_upwards [hz] with n hn
+    show M < panelSize N X n (z n) ∨ A M ≤ |s n (z n)|
+    by_cases hle : M < panelSize N X n (z n)
+    · exact Or.inl hle
+    · exact Or.inr ((hA (le_of_not_gt hle)).trans hn)
 
-/-- On the strict face a measurable statistic has a starred lower bound precisely when it eventually avoids zero. -/
-theorem starLower_iff_eventually_ne_zero [NeZero d] (N : Network k d) (hφ : Smooth N.act)
-    (hne : ∃ x, N.act x ≠ 0) (hi : N.param.InitStable) (hs : 1 / 2 < N.param.initCost (Fin.last _))
-    (ξ : Input d) (hξ : ξ ≠ 0) (s : Statistic k d) (hm : ∀ n, Measurable (s n)) :
-    StarLower N s ↔ ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop, s n (z n) ≠ 0 := by
-  constructor
-  · rintro ⟨A, hA⟩
-    filter_upwards [hA] with z hz
-    exact hz.mono fun _ h => abs_pos.mp (lt_of_lt_of_le h.1 h.2)
-  · intro hnz
-    obtain ⟨B, hB⟩ := starUpper_of_strict_initialization N hφ hne hi hs ξ hξ
-      (fun n z => (s n z)⁻¹) (fun n => (hm n).inv)
-    refine ⟨fun g => (B g)⁻¹, ?_⟩
-    filter_upwards [hB, hnz] with z hz hne'
-    filter_upwards [hz, hne'] with n hn hx
-    have hpos := inv_pos.mpr (abs_pos.mpr hx)
-    rw [abs_inv] at hn
-    have hbound := lt_of_lt_of_le hpos hn
-    exact ⟨inv_pos.mpr hbound, by simpa only [inv_inv] using (inv_le_inv₀ hbound hpos).2 hn⟩
+/-- On the strict readout face the panel vanishes, so a starred bound is eventually constant. -/
+theorem upper_of_starUpper {N : Network k d} (hφ : Smooth N.act) (hi : N.param.InitStable)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) {s : Statistic k d} (h : StarUpper N s) : Upper s := by
+  obtain ⟨X, B, hB, h⟩ := h
+  have hzero : ∀ᵐ z ∂widthLaw k d, Tendsto (fun n => panelSize N X n (z n)) atTop (𝓝 0) := by
+    have hall : ∀ ξ ∈ X, ∀ᵐ z ∂widthLaw k d, Tendsto (fun n => initialLogit N ξ n (z n)) atTop (𝓝 0) :=
+      fun ξ _ => initial_zero N hφ hi hs ξ
+    filter_upwards [(eventually_all_finset X).2 hall] with z hz
+    have h := tendsto_finsetSum X fun ξ hξ => (hz ξ hξ).abs
+    simp only [abs_zero, Finset.sum_const_zero] at h
+    exact h
+  refine ⟨max (B 1) 1, lt_max_of_lt_right one_pos, ?_⟩
+  filter_upwards [h, hzero] with z hz hz0
+  filter_upwards [hz, hz0.eventually (gt_mem_nhds one_pos)] with n hn hsmall
+  simp only [widthScale, neg_zero, Real.rpow_zero, mul_one]
+  exact hn.trans ((hB hsmall.le).trans (le_max_left _ _))
 
-/-- Shrinking initial Gaussian logits have a positive starred lower bound. -/
-theorem starLower_initialLogit_of_strict [NeZero d] (N : Network k d) (hφ : Smooth N.act)
-    (hne : ∃ x, N.act x ≠ 0) (hi : N.param.InitStable) (hs : 1 / 2 < N.param.initCost (Fin.last _))
-    (ξ : Input d) (hξ : ξ ≠ 0) : StarLower N (initialLogit N ξ) ∧ AtLimit (initialLogit N ξ) 0 := by
-  have hm := measurable_initial_eval N hφ ξ
-  refine ⟨(starLower_iff_eventually_ne_zero N hφ hne hi hs ξ hξ _ hm).2 ?_,
-    initial_zero N hφ hi hs ξ⟩
-  exact initial_eval_ne_zero N hφ ((initial_iff N hφ hne).2 hi) ξ hξ hm
+/-- Stability on the strict readout face is width-uniform. -/
+theorem uniformStable_of_strict [NeZero d] (N : Network k d) (hφ : Smooth N.act) (hne : ∃ x, N.act x ≠ 0)
+    (hs : 1 / 2 < N.param.initCost (Fin.last _)) (h : Stable N) : UniformStable N := by
+  have hi := (initial_iff N hφ hne).1 h.1
+  have lift {s : Statistic k d} (hs' : StarUpper N s) : UniformUpper N s := by
+    obtain ⟨B, _, hB⟩ := upper_of_starUpper hφ hi hs hs'
+    exact ⟨fun _ => B, by simpa only [widthScale, neg_zero, Real.rpow_zero, mul_one] using hB⟩
+  exact ⟨h.1, fun u t ξ => ⟨fun kind l => lift ((h.2 u t ξ).1 kind l), lift (h.2 u t ξ).2⟩⟩
 
-private theorem measurable_change_rms (N : Network k d) (hφ : Smooth N.act) (kind : Feature)
-    (u : Routine d) (t : ℕ) (l : Layer k) (ξ : Input d) (n : ℕ) :
-    Measurable (fun z : Draw k d n => Soundness.rms (change N kind u t l ξ z)) := by
-  obtain ⟨_, _, hderiv⟩ := hφ.2 (deriv N.act) (by simp)
-  have hd := CLT.pseudoLipschitz_scalar_continuous hderiv
-  have hh (j : ℕ) (i : Fin n) :
-      Continuous (fun z : Draw k d n => (state N u j z).h N.act ξ l i) := by
-    obtain ⟨hu, hw, _⟩ := continuous_state_weights N u j n hφ.1.continuous hd
-    exact continuous_preactivation N (state N u j) ξ hφ.1.continuous hu hw l i
-  have hc (i : Fin n) : Continuous (fun z : Draw k d n => change N kind u t l ξ z i) := by
-    cases kind with
-    | pre => exact (hh t i).sub (hh 0 i)
-    | post => exact (hφ.1.continuous.comp (hh t i)).sub (hφ.1.continuous.comp (hh 0 i))
-  exact (Real.continuous_sqrt.comp ((continuous_finsetSum Finset.univ
-    fun i _ => (hc i).pow 2).div_const (n : ℝ))).measurable
+private theorem starUpper_const_mul (N : Network k d) {s : Statistic k d} (hs : StarUpper N s) (c : ℝ) :
+    StarUpper N (fun n z => c * s n z) := by
+  obtain ⟨X, B, hB, h⟩ := hs
+  refine ⟨X, fun r => |c| * B r, hB.const_mul (abs_nonneg c), ?_⟩
+  filter_upwards [h] with z hz
+  filter_upwards [hz] with n hn
+  rw [abs_mul]
+  exact mul_le_mul_of_nonneg_left hn (abs_nonneg c)
 
-/-- With unrestricted same-width envelopes, initialization suffices for every smooth strict-readout model. -/
-theorem stable_iff_initial_of_strict [NeZero d] (N : Network k d) (hφ : Smooth N.act)
-    (hne : ∃ x, N.act x ≠ 0) (hs : 1 / 2 < N.param.initCost (Fin.last _)) :
-    Stable N ↔ N.param.InitStable := by
-  refine ⟨fun h => (initial_iff N hφ hne).1 h.1, fun hi => ⟨(initial_iff N hφ hne).2 hi, ?_⟩⟩
-  let ξ₀ : Input d := fun _ => 1
-  have hξ₀ : ξ₀ ≠ 0 := by
-    intro he
-    exact one_ne_zero (congrFun he ⟨0, Nat.pos_of_ne_zero (NeZero.ne d)⟩)
-  have bound := starUpper_of_strict_initialization N hφ hne hi hs ξ₀ hξ₀
-  obtain ⟨_, _, hderiv⟩ := hφ.2 (deriv N.act) (by simp)
-  have hd := CLT.pseudoLipschitz_scalar_continuous hderiv
-  intro u t ξ
-  refine ⟨?_, bound _ (fun n => (continuous_logits N u t ξ n hφ.1.continuous hd).measurable)⟩
-  exact fun kind l => bound _ (measurable_change_rms N hφ kind u t l ξ)
+/-- A stable network bounds each hidden matrix change on its current input. -/
+private theorem starUpper_hidden_action (N : Network k d) (hi : N.param.InitStable) (hs : Stable N)
+    (u : Routine d) (t : ℕ) (ξ : Input d) (l : Layer k) :
+    StarUpper N (fun _ z => Soundness.rms (hiddenUpdate (initWeights N.param z) (state N u t z) N.act ξ l)) := by
+  refine Fin.cases ?_ (fun j => ?_) l
+  · have h (n : ℕ) (z : Draw k d n) :
+        hiddenUpdate (initWeights N.param z) (state N u t z) N.act ξ 0 = change N .pre u t 0 ξ z := by
+      funext i
+      simp only [hiddenUpdate, Fin.cases_zero, change, vector, Weights.h, Fin.induction_zero,
+        Training.hid, Ops.linear_apply, Pi.sub_apply, sub_mul, Finset.sum_sub_distrib]
+    simpa only [h] using (hs.2 u t ξ).1 .pre (0 : Layer k)
+  · refine starUpper_mono N (starUpper_add N ((hs.2 u t ξ).1 .pre j.succ)
+      (starUpper_const_mul N ((hs.2 u t ξ).1 .post j.castSucc) 8)) ?_
+    filter_upwards [initial_hidden_op N.param hi j (d := d)] with z hop
+    filter_upwards [hop] with n hW
+    let v := initWeights N.param (z n)
+    let w := state N u t (z n)
+    let dx := change N .post u t j.castSucc ξ (z n)
+    let dh := change N .pre u t j.succ ξ (z n)
+    let old := fun i => ∑ m, v.hidden j i m * dx m
+    have hsplit : hiddenUpdate v w N.act ξ j.succ = fun i => dh i + -old i := by
+      funext i
+      simp only [dh, old, dx, v, w, hiddenUpdate, Fin.cases_succ, change, vector, Weights.x,
+        Weights.h, Fin.induction_succ, Ops.linear_apply, mul_one, Pi.sub_apply, sub_mul, mul_sub,
+        Finset.sum_sub_distrib]
+      ring
+    have hgain : Soundness.rms old ≤ 8 * Soundness.rms dx :=
+      Soundness.rms_op_le (by norm_num : (0 : ℝ) ≤ 8) hW dx
+    have hneg : Soundness.rms (fun i => -old i) = Soundness.rms old := by
+      simp only [Soundness.rms, neg_sq]
+    change |Soundness.rms (hiddenUpdate v w N.act ξ j.succ)| ≤ |Soundness.rms dh + 8 * Soundness.rms dx|
+    rw [abs_of_nonneg (Soundness.rms_nonneg _), abs_of_nonneg (add_nonneg (Soundness.rms_nonneg _)
+      (mul_nonneg (by norm_num) (Soundness.rms_nonneg _))), hsplit]
+    exact (Soundness.rms_add_le _ _).trans (by rw [hneg]; linarith only [hgain])
 
-/-- A linear loss changes a tanh feature even when its RMS tends to zero [MP:89–103]. -/
-theorem shallow_tanh_starred_feature_learning (p : AbcParam 1) (hi : p.InitStable)
-    (hs : 1 / 2 < p.initCost (Fin.last 1)) :
-    Moves (model p 1 Real.tanh) .post .displacement (Fin.last 0) := by
-  let N := model p 1 Real.tanh
-  let u := linearProbe (1 : Input 1) 1
-  have hpure : pure Real.tanh ≤ paperActivations := le_sup_left
-  have hφ : Smooth N.act := eventually_pure.1 (smooth_paper.filter_mono hpure)
-  have hne : ∃ x, N.act x ≠ 0 := (eventually_pure.1 (activation_witnesses.filter_mono hpure)).1
-  have hx : (1 : Input 1) ≠ 0 := fun h => one_ne_zero (congrFun h (0 : Fin 1))
-  refine ⟨u, 1, by norm_num, (1 : Input 1), ?_⟩
-  apply (starLower_iff_eventually_ne_zero N hφ hne hi hs 1 hx _
-    (measurable_change_rms N hφ .post u 1 (Fin.last 0) 1)).2
-  filter_upwards [initial_eval_ne_zero N hφ ((initial_iff N hφ hne).2 hi) 1 hx
-    (measurable_initial_eval N hφ 1)] with z hz
-  filter_upwards [hz, eventually_gt_atTop (0 : ℕ)] with n hlog hn
-  let w := initWeights p (z n)
-  obtain ⟨i, hi⟩ : ∃ i, w.readout i ≠ 0 := by
-    by_contra! hall
-    apply hlog
-    change w.f Real.tanh 1 = 0
-    simp [Weights.f, Ops.linear_apply, hall]
-  have hid (v : Weights 0 1 n) : v.h Real.tanh 1 (Fin.last 0) i = v.input i 0 := by
-    change v.h Real.tanh 1 0 i = _
-    simp [Weights.h, Fin.induction_zero, Training.hid, Ops.linear_apply]
-  have hb : w.back Real.tanh 1 0 i = w.readout i * deriv Real.tanh (w.input i 0) := by
-    change w.back Real.tanh 1 (Fin.last 0) i = _
-    simp only [Weights.back, Fin.reverseInduction_last, hid]
-  have hg : deriv Real.tanh (w.input i 0) ≠ 0 := by
-    rw [(GenX.hasDerivAt_tanh _).deriv, ActLower.one_sub_tanh_sq]
-    exact (one_div_pos.mpr (pow_pos (Real.cosh_pos _) 2)).ne'
-  let v := w.step Real.tanh p u 0
-  let c := widthScale n (p.stepCost (0 : Layer 0).castSucc)
-  have hc : 0 < c := Real.rpow_pos_of_pos (by exact_mod_cast hn : (0 : ℝ) < n) _
-  have hstep : v.input i 0 = w.input i 0 - c * (w.readout i * deriv Real.tanh (w.input i 0)) := by
-    simp only [v, Weights.step, u, linearProbe, deriv_id, Pi.one_apply, mul_one, one_mul,
-      Nat.cast_one, Real.sqrt_one, div_one, hb, c]
-  apply Soundness.rms_ne_zero
-  intro he
-  have he' := congrFun he i
-  change Real.tanh (v.h Real.tanh 1 (Fin.last 0) i) -
-    Real.tanh (w.h Real.tanh 1 (Fin.last 0) i) = 0 at he'
-  simp only [hid] at he'
-  have heq := tanh_strictMono.injective (sub_eq_zero.mp he')
-  exact (mul_ne_zero hc.ne' (mul_ne_zero hi hg)) (by linarith only [hstep, heq])
+/-- Raise the readout initialization cost by one and lower every hidden step cost by one. -/
+private def lifted (p : AbcParam (k + 1)) : AbcParam (k + 1) :=
+  ⟨fun j => if j = Fin.last _ then p.a j else p.a j - 1 / 2,
+   fun j => if j = Fin.last _ then p.b j + 1 else p.b j + 1 / 2, p.c⟩
 
-/-- A Gaussian tanh MLP with readout step cost zero satisfies same-width stability. -/
-theorem same_width_stability_counterexample :
-    let p : AbcParam 1 := ⟨fun _ => 0, fun j => if j = Fin.last 1 then 3 else 0, 0⟩
-    Stable (model p 1 Real.tanh) ∧ ¬ p.Pseudostable := by
-  intro p
-  let N := model p 1 Real.tanh
-  have hs : p.initCost (Fin.last 1) = 3 := by simp [p, AbcParam.initCost]
-  have hi : p.InitStable := by
-    constructor
-    · intro i
-      have hbody : p.initCost i.castSucc = 0 := by
-        fin_cases i
-        simp [p, AbcParam.initCost]
-      rw [hbody, show i = 0 from Subsingleton.elim _ _]
-      norm_num [AbcParam.firstIndicator]
-    · rw [hs]
-      norm_num
-  have hstrict : 1 / 2 < p.initCost (Fin.last 1) := by
-    rw [hs]
-    norm_num
-  have hpure : pure Real.tanh ≤ paperActivations := le_sup_left
-  have hφ : Smooth N.act := eventually_pure.1 (smooth_paper.filter_mono hpure)
-  have hne : ∃ x, N.act x ≠ 0 := (eventually_pure.1 (activation_witnesses.filter_mono hpure)).1
-  refine ⟨(stable_iff_initial_of_strict N hφ hne hstrict).2 hi, ?_⟩
-  intro hp
-  have hq := hp.2.2.1
-  norm_num [p, AbcParam.stepCost] at hq
+private theorem lifted_init (p : AbcParam (k + 1)) (i : Layer k) :
+    (lifted p).initCost i.castSucc = p.initCost i.castSucc := by
+  simp only [AbcParam.initCost, lifted, (Fin.castSucc_lt_last i).ne, ↓reduceIte]
+  ring
+
+private theorem lifted_init_last (p : AbcParam (k + 1)) :
+    (lifted p).initCost (Fin.last _) = p.initCost (Fin.last _) + 1 := by
+  simp only [AbcParam.initCost, lifted, ↓reduceIte]
+  ring
+
+private theorem lifted_step (p : AbcParam (k + 1)) (i : Layer k) :
+    (lifted p).stepCost i.castSucc = p.stepCost i.castSucc - 1 := by
+  simp only [AbcParam.stepCost, lifted, (Fin.castSucc_lt_last i).ne, ↓reduceIte]
+  ring
+
+private theorem lifted_step_last (p : AbcParam (k + 1)) :
+    (lifted p).stepCost (Fin.last _) = p.stepCost (Fin.last _) := by
+  simp only [AbcParam.stepCost, lifted, ↓reduceIte]
+
+private theorem lifted_bodyCost (p : AbcParam (k + 1)) (i : Layer k) :
+    (lifted p).bodyCost i = p.bodyCost i - 1 := by
+  simp only [AbcParam.bodyCost, lifted_step]
+  ring
+
+private theorem r_eq (p : AbcParam (k + 1)) :
+    p.r = min (p.initCost (Fin.last _)) (p.stepCost (Fin.last _)) +
+      Finset.univ.inf' Finset.univ_nonempty p.bodyCost := by
+  obtain ⟨i, _, hi⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty p.bodyCost
+  unfold AbcParam.r
+  refine le_antisymm ((Finset.inf'_le _ (Finset.mem_univ i)).trans_eq ?_)
+    ((Finset.le_inf'_iff _ _).2 fun j _ => ?_)
+  · rw [hi]
+    rfl
+  change _ ≤ _ + p.bodyCost j
+  linarith only [Finset.inf'_le p.bodyCost (Finset.mem_univ j)]
+
+/-- The first hidden rate is the readout initialization cost plus the smallest body cost. -/
+private theorem firstBodyRate_eq (p : AbcParam (k + 1)) :
+    firstBodyRate p = p.initCost (Fin.last _) + Finset.univ.inf' Finset.univ_nonempty p.bodyCost := by
+  change p.r + (p.initCost (Fin.last _) - min (p.initCost (Fin.last _)) (p.stepCost (Fin.last _))) = _
+  rw [r_eq]
+  ring
+
+private theorem lifted_firstBodyRate (p : AbcParam (k + 1)) : firstBodyRate (lifted p) = firstBodyRate p := by
+  have hinf : Finset.univ.inf' Finset.univ_nonempty (lifted p).bodyCost =
+      Finset.univ.inf' Finset.univ_nonempty p.bodyCost - 1 := by
+    obtain ⟨i, _, hi⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty p.bodyCost
+    refine le_antisymm ((Finset.inf'_le _ (Finset.mem_univ i)).trans_eq (by rw [lifted_bodyCost, hi]))
+      ((Finset.le_inf'_iff _ _).2 fun j _ => ?_)
+    rw [lifted_bodyCost]
+    linarith only [Finset.inf'_le p.bodyCost (Finset.mem_univ j)]
+  rw [firstBodyRate_eq, firstBodyRate_eq, lifted_init_last, hinf]
+  ring
+
+/-- Weights with equal matrices have equal preactivations. -/
+private theorem h_congr {n : ℕ} {v v' : Weights k d n} (hi : v.input = v'.input) (hh : v.hidden = v'.hidden)
+    (φ : ℝ → ℝ) (ξ : Input d) (l : Layer k) : v.h φ ξ l = v'.h φ ξ l := by
+  obtain ⟨_, _, _⟩ := v
+  obtain ⟨_, _, _⟩ := v'
+  simp only at hi hh
+  subst hi hh
+  rfl
+
+private theorem hiddenUpdate_congr {n : ℕ} {v v' w w' : Weights k d n} (hv : v.input = v'.input)
+    (hv' : v.hidden = v'.hidden) (hw : w.input = w'.input) (hw' : w.hidden = w'.hidden) (φ : ℝ → ℝ)
+    (ξ : Input d) (l : Layer k) : hiddenUpdate v w φ ξ l = hiddenUpdate v' w' φ ξ l := by
+  obtain ⟨_, _, _⟩ := v
+  obtain ⟨_, _, _⟩ := v'
+  obtain ⟨_, _, _⟩ := w
+  obtain ⟨_, _, _⟩ := w'
+  simp only at hv hv' hw hw'
+  subst hv hv' hw hw'
+  rfl
+
+/-- One linear-loss step commutes with scaling the readout by `c` and each hidden step size by `c⁻¹`. -/
+private theorem step_scale (p p' : AbcParam (k + 1)) (φ : ℝ → ℝ) (u : Routine d) (hl : u.loss 0 = id)
+    {n : ℕ} {v v' : Weights k d n} (c : ℝ) (hvi : v.input = v'.input) (hvh : v.hidden = v'.hidden)
+    (hread : ∀ i, v.readout i = c * v'.readout i)
+    (hrate : ∀ l : Layer k, widthScale n (p.stepCost l.castSucc) * c = widthScale n (p'.stepCost l.castSucc))
+    (hlast : p.stepCost (Fin.last _) = p'.stepCost (Fin.last _)) :
+    (v.step φ p u 0).input = (v'.step φ p' u 0).input ∧ (v.step φ p u 0).hidden = (v'.step φ p' u 0).hidden ∧
+      ∀ i, (v.step φ p u 0).readout i - v.readout i = (v'.step φ p' u 0).readout i - v'.readout i := by
+  have hh (ξ : Input d) (l : Layer k) (i : Fin n) : v.h φ ξ l i = v'.h φ ξ l i :=
+    congrFun (h_congr hvi hvh φ ξ l) i
+  have hvi' (i : Fin n) (j : Fin d) : v.input i j = v'.input i j := by rw [hvi]
+  have hvh' (j : Fin k) (i a : Fin n) : v.hidden j i a = v'.hidden j i a := by rw [hvh]
+  have hb (ξ : Input d) (l : Layer k) (i : Fin n) : v.back φ ξ l i = c * v'.back φ ξ l i := by
+    induction l using Fin.reverseInduction generalizing i
+    · simp only [Weights.back, Fin.reverseInduction_last, hread, hh]
+      ring
+    · rename_i j ih
+      have e (w : Weights k d n) : w.back φ ξ j.castSucc i =
+          Ops.linearT 1 (w.hidden j) (w.back φ ξ j.succ) i * deriv φ (w.h φ ξ j.castSucc i) := by
+        rw [Weights.back, Fin.reverseInduction_castSucc]
+        rfl
+      rw [e, e, show v.back φ ξ j.succ = fun i => c * v'.back φ ξ j.succ i from funext ih,
+        Ops.linearT_smul, hvh, hh]
+      ring
+  refine ⟨?_, ?_, fun i => ?_⟩
+  · funext i j
+    simp only [Weights.step, hl, deriv_id, hb, hvi', ← hrate 0]
+    ring
+  · funext j i a
+    simp only [Weights.step, hl, deriv_id, hb, hvh', Weights.x, hh, ← hrate j.succ]
+    ring
+  · simp only [Weights.step, hl, deriv_id, Weights.x, hh, hlast]
+    ring
+
+/-- With a linear first loss, `p` and `lifted p` share every matrix after one step on the same draw. -/
+private theorem lifted_matrices (p : AbcParam (k + 1)) (φ : ℝ → ℝ) (u : Routine d) (hl : u.loss 0 = id)
+    {n : ℕ} (hn : 0 < n) (z : Draw k d n) :
+    (initWeights p z).input = (initWeights (lifted p) z).input ∧
+      (initWeights p z).hidden = (initWeights (lifted p) z).hidden ∧
+      (trajectory p φ u z 1).input = (trajectory (lifted p) φ u z 1).input ∧
+      (trajectory p φ u z 1).hidden = (trajectory (lifted p) φ u z 1).hidden := by
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  have hpow (e : ℝ) : widthScale n (e - 1) = widthScale n e * n := by
+    simp only [widthScale, show -(e - 1) = -e + 1 by ring, Real.rpow_add hn', Real.rpow_one]
+  have h0 : (lifted p).initCost 0 = p.initCost 0 := by simpa only [Fin.castSucc_zero] using lifted_init p 0
+  have hvi : (initWeights p z).input = (initWeights (lifted p) z).input := by
+    funext i j
+    simp only [initWeights, h0]
+  have hvh : (initWeights p z).hidden = (initWeights (lifted p) z).hidden := by
+    funext l i j
+    simp only [initWeights, lifted_init]
+  have hread (i : Fin n) : (initWeights p z).readout i = n * (initWeights (lifted p) z).readout i := by
+    have hs : widthScale n (p.initCost (Fin.last _)) =
+        widthScale n (p.initCost (Fin.last _) + 1) * n := by simpa using hpow (p.initCost (Fin.last _) + 1)
+    simp only [initWeights, lifted_init_last, hs]
+    ring
+  obtain ⟨hwi, hwh, _⟩ := step_scale p (lifted p) φ u hl (n : ℝ) hvi hvh hread
+    (fun l => by rw [lifted_step, hpow]) (lifted_step_last p).symm
+  exact ⟨hvi, hvh, hwi, hwh⟩
+
+/-- On the Gaussian readout face a parametrization violating the printed inequalities is unstable: the
+first linear-loss step of `lifted p` blows up almost surely, and the bounded initial panel forbids it. -/
+private theorem not_stable_of_boundary (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hi : p.InitStable)
+    (hb : p.initCost (Fin.last _) = 1 / 2) (hp : ¬ p.Pseudostable) :
+    ∀ᶠ φ in paperActivations, ¬ Stable (model p d φ) := by
+  have hi' : (lifted p).InitStable :=
+    ⟨fun i => (lifted_init p i).trans (hi.1 i), by rw [lifted_init_last]; linarith only [hi.2]⟩
+  have hs' : 1 / 2 < (lifted p).initCost (Fin.last _) := by
+    rw [lifted_init_last]
+    linarith only [hi.2]
+  have hbody (i : Layer k) : (lifted p).initCost (Fin.last _) + (lifted p).bodyCost i =
+      p.initCost (Fin.last _) + p.bodyCost i := by
+    rw [lifted_init_last, lifted_bodyCost]
+    ring
+  by_cases immediate : ∃ i, p.initCost (Fin.last _) + p.bodyCost i < 0
+  · obtain ⟨l, hl, hprev⟩ := first_negative_layer (fun i => p.initCost (Fin.last _) + p.bodyCost i) immediate
+    filter_upwards [smooth_paper, supercritical_action_lower (lifted p) d hi' hs' 1 _ l (Or.inl ⟨rfl, rfl⟩)
+      (fun j hj => by rw [hbody]; exact hprev j hj) (by rw [hbody]; exact hl)] with φ hφ hw
+    obtain ⟨ξ, u, _, hu, _, A, hA, hlow⟩ := hw
+    intro hst
+    apply StarUpper.not_unbounded hφ hi (starUpper_hidden_action (model p d φ) hi hst u 1 ξ l)
+    intro C
+    filter_upwards [hlow] with z hz
+    filter_upwards [hz, width_multiple_gt hA hl C, eventually_gt_atTop (0 : ℕ)] with n hn hC hn0
+    rw [hbody l] at hn
+    obtain ⟨hvi, hvh, hwi, hwh⟩ := lifted_matrices p φ u (hu 0).2 hn0 (z n)
+    exact hC.trans_le (hn.trans_eq (congrArg (fun v => |Soundness.rms v|)
+      (hiddenUpdate_congr hvi hvh hwi hwh φ ξ l).symm))
+  · have hfirst (i : Layer k) : 0 ≤ p.initCost (Fin.last _) + p.bodyCost i :=
+      le_of_not_gt fun h => immediate ⟨i, h⟩
+    have hE : 0 ≤ firstBodyRate p := by
+      rw [firstBodyRate_eq]
+      have h := (Finset.le_inf'_iff Finset.univ_nonempty p.bodyCost).2
+        (fun i _ => (by linarith only [hfirst i] : -p.initCost (Fin.last _) ≤ p.bodyCost i))
+      linarith only [h]
+    have hbad : p.stepCost (Fin.last _) - 1 < 0 ∨ p.initCost (Fin.last _) + firstBodyRate p - 1 < 0 := by
+      by_contra! h
+      have hq : p.initCost (Fin.last _) ≤ p.stepCost (Fin.last _) := by linarith only [hb, h.1]
+      have hr : p.r = firstBodyRate p := by rw [firstBodyRate_eq, r_eq, min_eq_left hq]
+      exact hp ⟨hi, show 0 ≤ p.r by rw [hr]; exact hE, by linarith only [h.1], by linarith only [h.2, hr]⟩
+    have he' : 0 ≤ firstBodyRate (lifted p) := by rw [lifted_firstBodyRate]; exact hE
+    filter_upwards [smooth_paper, first_probe_overlaps (lifted p) d hi' hs' he'] with φ hφ hw
+    obtain ⟨ξ, u, A, B, _, hx, hloss, hη, hA, hB, hrows⟩ := hw
+    let N := model p d φ
+    have growth (C : ℝ) : ∀ᶠ n in atTop, C < u.η * A * widthScale n (p.stepCost (Fin.last _) - 1) +
+        B * widthScale n (p.initCost (Fin.last _) + firstBodyRate p - 1) := by
+      rcases hbad with h | h
+      · filter_upwards [width_multiple_gt (mul_pos hη hA) h C] with n hn
+        have hQ : 0 ≤ widthScale n (p.initCost (Fin.last _) + firstBodyRate p - 1) :=
+          Real.rpow_nonneg (Nat.cast_nonneg n) _
+        linarith only [hn, mul_nonneg hB.le hQ]
+      · filter_upwards [width_multiple_gt hB h C] with n hn
+        have hP : 0 ≤ widthScale n (p.stepCost (Fin.last _) - 1) := Real.rpow_nonneg (Nat.cast_nonneg n) _
+        linarith only [hn, mul_nonneg (mul_pos hη hA).le hP]
+    intro hst
+    have hdiff : StarUpper N (fun n z => |logits N u 1 ξ n z| + |initialLogit N ξ n z|) := by
+      have habs {t : Statistic k d} (ht : StarUpper N t) : StarUpper N (fun n z => |t n z|) :=
+        starUpper_mono N ht (ae_of_all _ fun _ => Eventually.of_forall fun _ => (abs_abs _).le)
+      exact starUpper_add N (habs (hst.2 u 1 ξ).2) (habs (starUpper_initialLogit N ξ))
+    apply StarUpper.not_unbounded hφ hi (starUpper_mono N hdiff (s := fun n z =>
+      logits N u 1 ξ n z - initialLogit N ξ n z) (ae_of_all _ fun _ => Eventually.of_forall fun _ =>
+        (abs_sub _ _).trans (le_abs_self _)))
+    intro C
+    filter_upwards [hrows] with z hz
+    filter_upwards [hz, growth C, eventually_gt_atTop (0 : ℕ)] with n hn hC hn0
+    show C < |logits N u 1 ξ n (z n) - initialLogit N ξ n (z n)|
+    obtain ⟨hvi, hvh, hwi, hwh⟩ := lifted_matrices p φ u hloss hn0 (z n)
+    let x := (initWeights p (z n)).x φ ξ (Fin.last k)
+    let y := (state N u 1 (z n)).x φ ξ (Fin.last k)
+    have hxe : (initWeights (lifted p) (z n)).x φ ξ (Fin.last k) = x := by
+      funext i
+      exact congrArg φ (congrFun (h_congr hvi hvh φ ξ (Fin.last k)) i).symm
+    have hye : (state (model (lifted p) d φ) u 1 (z n)).x φ ξ (Fin.last k) = y := by
+      funext i
+      exact congrArg φ (congrFun (h_congr hwi hwh φ ξ (Fin.last k)) i).symm
+    obtain ⟨h₁, h₂⟩ := hn
+    rw [hxe, hye] at h₁
+    rw [hxe, hye, lifted_firstBodyRate] at h₂
+    have hlog := first_logit_split N u ξ hx hloss (firstBodyRate p) hn0 (z n)
+    change logits N u 1 ξ n (z n) - initialLogit N ξ n (z n) =
+      -(u.η * widthScale n (p.stepCost (Fin.last _) - 1)) * Training.gram x y +
+      widthScale n (p.initCost (Fin.last _) + firstBodyRate p - 1) *
+        Training.gram (Training.ve (z n).1) (fun i => (y i - x i) / widthScale n (firstBodyRate p)) at hlog
+    have hP : 0 ≤ widthScale n (p.stepCost (Fin.last _) - 1) := Real.rpow_nonneg (Nat.cast_nonneg n) _
+    have hQ : 0 ≤ widthScale n (p.initCost (Fin.last _) + firstBodyRate p - 1) :=
+      Real.rpow_nonneg (Nat.cast_nonneg n) _
+    have hu := mul_le_mul_of_nonneg_left h₁ (mul_nonneg hη.le hP)
+    have ho := mul_le_mul_of_nonneg_left h₂ hQ
+    linarith only [hC, hu, ho, hlog, neg_le_abs (logits N u 1 ξ n (z n) - initialLogit N ξ n (z n))]
+
+/-- TP4 Thm 3.3: stable iff the printed inequalities hold, including a_{L+1}+b_{L+1} = 1/2
+[TP4:685–702, MP:56–75, 384–409]. -/
+theorem stable_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
+    ∀ᶠ φ in paperActivations, Stable (model p d φ) ↔ p.Pseudostable := by
+  by_cases hp : p.Pseudostable
+  · filter_upwards [smooth_paper, activation_witnesses] with φ hφ ha
+    exact iff_of_true (stable_of_pseudostable _ hφ ha.1 hp) hp
+  by_cases hi : p.InitStable
+  · rcases lt_or_eq_of_le hi.2 with hs | hb
+    · filter_upwards [smooth_paper, activation_witnesses, uniform_stability_iff p d] with φ hφ ha hu
+      exact iff_of_false (fun h => hp (hu.1 (uniformStable_of_strict _ hφ ha.1 hs h)).1) hp
+    · filter_upwards [not_stable_of_boundary p d hi hb.symm hp] with φ h
+      exact iff_of_false h hp
+  · filter_upwards [smooth_paper, activation_witnesses] with φ hφ ha
+    exact iff_of_false (fun h => hi ((initial_iff _ hφ ha.1).1 h.1)) hp
+
+/-- TP4 Thm 3.6 on the last layer: starred feature learning and feature-kernel evolution occur iff r = 0
+[TP4:720–732, MP:89–128]. -/
+theorem feature_learning_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable) :
+    ∀ᶠ φ in paperActivations, ∀ o, Moves (model p d φ) .post o (Fin.last k) ↔ p.r = 0 := by
+  by_cases hr : p.r = 0
+  · filter_upwards [moves_of_zero_prefix p d hp (Fin.last k) (by rw [prefixRate_last]; exact hr)] with φ hw
+    exact fun o => iff_of_true (hw .post o).2 hr
+  have hpos := lt_of_le_of_ne hp.2.1 (Ne.symm hr)
+  filter_upwards [smooth_paper] with φ hφ
+  let N := model p d φ
+  intro o
+  refine iff_of_false ?_ hr
+  cases o with
+  | displacement =>
+    rintro ⟨u, t, _, ξ, h⟩
+    refine StarLower.not_of_tails hφ hp.1 (fun ε hε => ?_) h
+    simpa only [abs_of_nonneg (Soundness.rms_nonneg _)] using
+      (positive_r_no_learning N hφ hp hpos).1 .post u t (Fin.last k) ξ ε hε
+  | kernel =>
+    rintro ⟨u, t, _, ξ, ζ, h⟩
+    refine StarLower.not_of_tails hφ hp.1 (fun ε hε => ?_) h
+    simpa only [sub_zero] using gramChange_vanishes N hφ hp hpos .post (Fin.last k) u t ξ ζ ε hε
+
+/-- Kernel dynamics and starred last-layer feature learning are exclusive and exhaustive [MP:183–185]. -/
+theorem dynamical_dichotomy (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable) :
+    ∀ᶠ φ in paperActivations, let N := model p d φ
+      Nontrivial N → (Moves N .post .displacement (Fin.last k) ∨ KernelRegime N) ∧
+        ¬ (Moves N .post .displacement (Fin.last k) ∧ KernelRegime N) := by
+  filter_upwards [feature_learning_iff p d hp, kernel_regime_iff p d hp] with φ hm hk
+  change Nontrivial (model p d φ) → _
+  intro nt
+  rw [hm .displacement, hk nt]
+  exact ⟨(eq_or_lt_of_le hp.2.1).imp Eq.symm id, fun h => (ne_of_gt h.2) h.1⟩
 
 end TensorEngine.TP4Class.Analytic

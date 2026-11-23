@@ -82,42 +82,78 @@ private theorem cube_envelope {m : ℕ} (F : ∀ n, (Fin m → ℝ) → Draw k d
       (le_max_right _ _)
   · exact (hn ⟨j, lt_of_not_ge hj⟩ c hc).trans (le_max_left _ _)
 
+/-- A larger panel only raises a nondecreasing envelope. -/
+private theorem panel_le (N : Network k d) {X Y : Finset (Input d)} (h : X ⊆ Y) {B : ℝ → ℝ} (hB : Monotone B)
+    {n : ℕ} (z : Draw k d n) : B (panelSize N X n z) ≤ B (panelSize N Y n z) :=
+  hB (Finset.sum_le_sum_of_subset_of_nonneg h fun _ _ _ => abs_nonneg _)
+
+theorem starUpper_mono (N : Network k d) {s t : Statistic k d} (ht : StarUpper N t)
+    (he : ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop, |s n (z n)| ≤ |t n (z n)|) : StarUpper N s := by
+  obtain ⟨X, B, hB, h⟩ := ht
+  refine ⟨X, B, hB, ?_⟩
+  filter_upwards [h, he] with z hz hle
+  filter_upwards [hz, hle] with n hn hl
+  exact hl.trans hn
+
 private theorem starUpper_congr (N : Network k d) {s t : Statistic k d}
-    (he : ∀ᶠ n in atTop, ∀ z, s n z = t n z) (ht : StarUpper N t) : StarUpper N s := by
-  obtain ⟨B, hB⟩ := ht
-  refine ⟨B, ?_⟩
-  filter_upwards [hB] with z hz
-  filter_upwards [he, hz] with n hn h
-  simpa only [hn (z n)] using h
+    (he : ∀ᶠ n in atTop, ∀ z, s n z = t n z) (ht : StarUpper N t) : StarUpper N s :=
+  starUpper_mono N ht (ae_of_all _ fun z => he.mono fun n hn => (congrArg abs (hn (z n))).le)
+
+theorem starUpper_add (N : Network k d) {s t : Statistic k d} (hs : StarUpper N s) (ht : StarUpper N t) :
+    StarUpper N (fun n z => s n z + t n z) := by
+  classical
+  obtain ⟨X, B, hB, h⟩ := hs
+  obtain ⟨Y, C, hC, h'⟩ := ht
+  refine ⟨X ∪ Y, B + C, hB.add hC, ?_⟩
+  filter_upwards [h, h'] with z hz hz'
+  filter_upwards [hz, hz'] with n hn hn'
+  exact (abs_add_le _ _).trans (add_le_add (hn.trans (panel_le N Finset.subset_union_left hB _))
+    (hn'.trans (panel_le N Finset.subset_union_right hC _)))
 
 private theorem starUpper_norm {m : ℕ} (N : Network k d) (a : ∀ n, Draw k d n → Fin m → ℝ)
     (ha : ∀ i, StarUpper N (fun n z => a n z i)) :
     StarUpper N (fun n z => ‖a n z‖) := by
   classical
-  choose B hB using ha
-  refine ⟨fun f => ∑ i, |B i f|, ?_⟩
-  filter_upwards [ae_all_iff.2 hB] with z hz
+  choose X B hB h using ha
+  let Y := Finset.univ.biUnion X
+  refine ⟨Y, fun r => ∑ i, max (B i r) 0,
+    Monotone.finsetSum fun i _ => (hB i).max monotone_const, ?_⟩
+  filter_upwards [ae_all_iff.2 h] with z hz
   filter_upwards [Filter.eventually_all.2 hz] with n hn
   rw [abs_of_nonneg (norm_nonneg _)]
-  apply (pi_norm_le_iff_of_nonneg (Finset.sum_nonneg fun i _ => abs_nonneg (B i _))).2
+  apply (pi_norm_le_iff_of_nonneg (Finset.sum_nonneg fun i _ => le_max_right _ _)).2
   intro i
   rw [Real.norm_eq_abs]
-  exact ((hn i).trans (le_abs_self _)).trans
-    (Finset.single_le_sum (fun j _ => abs_nonneg (B j _)) (Finset.mem_univ i))
+  have hY : X i ⊆ Y := Finset.subset_biUnion_of_mem X (Finset.mem_univ i)
+  exact ((hn i).trans ((panel_le N hY (hB i) _).trans (le_max_left _ _))).trans
+    (Finset.single_le_sum (fun j _ => le_max_right (B j _) 0) (Finset.mem_univ i))
+
+/-- Bounds on fixed cubes compose with starred arguments through a nondecreasing majorant. -/
+private theorem starUpper_cube {m : ℕ} (N : Network k d) (a : ∀ n, Draw k d n → Fin m → ℝ)
+    (ha : ∀ i, StarUpper N (fun n z => a n z i)) (F : ∀ n, (Fin m → ℝ) → Draw k d n → ℝ) (B : ℕ → ℝ)
+    (hF : ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop, ∀ (j : ℕ) c, ‖c‖ ≤ (j : ℝ) → |F n c (z n)| ≤ B j) :
+    StarUpper N (fun n z => F n (a n z) z) := by
+  obtain ⟨X, R, hR, hRb⟩ := starUpper_norm N a ha
+  let C (j : ℕ) := ∑ i ∈ Finset.range (j + 1), |B i|
+  have hC : Monotone C := fun i j hij => Finset.sum_le_sum_of_subset_of_nonneg
+    (Finset.range_subset_range.2 (Nat.succ_le_succ hij)) fun _ _ _ => abs_nonneg _
+  have hBC (j : ℕ) : B j ≤ C j := (le_abs_self _).trans
+    (Finset.single_le_sum (fun i _ => abs_nonneg (B i)) (Finset.self_mem_range_succ j))
+  refine ⟨X, fun r => C ⌈R r⌉₊, hC.comp (Nat.ceil_mono.comp hR), ?_⟩
+  filter_upwards [hF, hRb] with z hz hr
+  filter_upwards [hz, hr] with n hn h
+  exact (hn _ (a n (z n)) (((le_abs_self _).trans h).trans (Nat.le_ceil _))).trans (hBC _)
 
 private theorem starUpper_continuous {m : ℕ} (N : Network k d) (a : ∀ n, Draw k d n → Fin m → ℝ)
     (ha : ∀ i, StarUpper N (fun n z => a n z i)) {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) :
     StarUpper N (fun n z => f (a n z)) := by
-  obtain ⟨R, hR⟩ := starUpper_norm N a ha
   have hcompact (r : ℕ) : ∃ B : ℝ, ∀ c : Fin m → ℝ, ‖c‖ ≤ (r : ℝ) → |f c| ≤ B := by
     obtain ⟨B, hB⟩ := ((isCompact_closedBall (0 : Fin m → ℝ) (r : ℝ)).image hf.abs).bddAbove
     refine ⟨B, fun c hc => hB (Set.mem_image_of_mem _ ?_)⟩
     simpa only [Metric.mem_closedBall, dist_zero_right] using hc
   choose B hB using hcompact
-  refine ⟨fun g => B ⌈R g⌉₊, ?_⟩
-  filter_upwards [hR] with z hz
-  filter_upwards [hz] with n hn
-  exact hB _ _ (((le_abs_self _).trans hn).trans (Nat.le_ceil _))
+  exact starUpper_cube N a ha (fun _ c _ => f c) B
+    (ae_of_all _ fun _ => Eventually.of_forall fun _ => hB)
 
 /-- Scalar-only continuous moments are read after bounding their preceding arguments on a cube. -/
 private theorem starUpper_program (N : Network k d) {K : ℕ} (j : ℕ) :
@@ -154,11 +190,7 @@ private theorem starUpper_program (N : Network k d) {K : ℕ} (j : ℕ) :
         _ ≤ _ := (abs_add_le _ _).trans (add_le_add hgap (hB (Set.mem_image_of_mem _ hcball)))
     obtain ⟨B, hB⟩ := cube_envelope (fun _ c z => P.eval o c z)
       (fun n => continuous_eval P hP.1 (fun b hb => Or.inl (hψ b hb)) o ho n) hlocal
-    obtain ⟨R, hR⟩ := starUpper_norm N a ha
-    refine ⟨fun f => B ⌈R f⌉₊, ?_⟩
-    filter_upwards [hB, hR] with z hz hr
-    filter_upwards [hz, hr] with n hn h
-    exact hn _ (a n (z n)) (((le_abs_self _).trans h).trans (Nat.le_ceil _))
+    exact starUpper_cube N a ha (fun _ c z => P.eval o c z) B hB
   | succ j ih =>
     intro m P hP a ha o ho
     by_cases hb : j ≤ K ∧ ParameterOnly (P.ψ j)
@@ -175,7 +207,7 @@ private theorem starUpper_program (N : Network k d) {K : ℕ} (j : ℕ) :
       have he (n : ℕ) (hn : 0 < n) (z : Draw k d n) :=
         freeMoment_eval P hb.1 ⟨F, hF, hread⟩ hn z (a n z)
       have hzero : StarUpper N (fun _ _ => 0) :=
-        ⟨fun _ => 0, ae_of_all _ fun _ => Eventually.of_forall fun _ => (abs_zero.le)⟩
+        ⟨∅, fun _ => 0, monotone_const, ae_of_all _ fun _ => Eventually.of_forall fun _ => abs_zero.le⟩
       have hprev (i : Fin j) : StarUpper N (fun n z => b n z i) := by
         let oi : Readout m (d + 1) K := .moment ⟨i, Nat.lt_succ_of_le (i.isLt.le.trans hb.1)⟩
         refine starUpper_congr N ?_ (ih (P.freeMoment j) hfree (fun n z => Fin.snoc (a n z) 0)
@@ -210,14 +242,14 @@ private theorem scale_le_one {n : ℕ} (hn : 0 < n) {e : ℝ} (he : 0 ≤ e) :
   have hn' : (1 : ℝ) ≤ (n : ℝ) := by exact_mod_cast hn
   exact Real.rpow_le_one_of_one_le_of_nonpos hn' (neg_nonpos.mpr he)
 
-/-- Every external scalar in the SGD program is controlled by the same-width initial function. -/
+/-- Every external scalar in the SGD program is controlled by the initial logits on a finite panel. -/
 theorem represented_starUpper (N : Network k d) {s : Statistic k d} (hs : Represented N s) :
     StarUpper N s := by
   obtain ⟨m, K, reg, P, o, hφ, hψ, ho, he⟩ := hs
   have hreg (i : Fin m) : StarUpper N ((reg i).value N) := by
     cases reg i with
     | scale e he =>
-      refine ⟨fun _ => 1, ae_of_all _ fun _ => ?_⟩
+      refine ⟨∅, fun _ => 1, monotone_const, ae_of_all _ fun _ => ?_⟩
       filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
       exact (abs_of_nonneg (Real.rpow_nonneg (Nat.cast_nonneg n) (-e))).le.trans (scale_le_one hn he)
     | initial ξ => exact starUpper_initialLogit N ξ
@@ -228,8 +260,8 @@ theorem represented_starUpper (N : Network k d) {s : Statistic k d} (hs : Repres
 
 private theorem starUpper_unscale (N : Network k d) {s : Statistic k d} {e : ℝ} (he : 0 ≤ e)
     (hs : StarUpper N (normalized s e)) : StarUpper N s := by
-  obtain ⟨B, hB⟩ := hs
-  refine ⟨B, ?_⟩
+  obtain ⟨X, B, hm, hB⟩ := hs
+  refine ⟨X, B, hm, ?_⟩
   filter_upwards [hB] with z hz
   filter_upwards [hz, eventually_gt_atTop (0 : ℕ)] with n h hn
   have hp : 0 < widthScale n e := Real.rpow_pos_of_pos (Nat.cast_pos.mpr hn) _
@@ -251,9 +283,9 @@ theorem stable_of_pseudostable [NeZero d] (N : Network k d) (hφ : Smooth N.act)
     rw [AbcParam.r, Finset.le_inf'_iff] at hbody
     have hprefix : 0 ≤ prefixRate N.param l :=
       (Finset.le_inf'_iff _ _).2 fun j _ => hbody j (Finset.mem_univ j)
-    obtain ⟨B, hB⟩ := starUpper_unscale N (mul_nonneg (by norm_num : (0 : ℝ) ≤ 2) hprefix)
+    obtain ⟨X, B, hm, hB⟩ := starUpper_unscale N (mul_nonneg (by norm_num : (0 : ℝ) ≤ 2) hprefix)
       (represented_starUpper N (encode_hidden_change N hφ hp u t kind l ξ))
-    refine ⟨fun f => 1 + B f, ?_⟩
+    refine ⟨X, fun r => 1 + B r, monotone_const.add hm, ?_⟩
     filter_upwards [hB] with z hz
     filter_upwards [hz] with n hn
     let r := Soundness.rms (change N kind u t l ξ (z n))
@@ -263,26 +295,13 @@ theorem stable_of_pseudostable [NeZero d] (N : Network k d) (hφ : Smooth N.act)
     rw [abs_of_nonneg (Soundness.rms_nonneg _)]
     nlinarith only [hn, sq_nonneg (r - 1 / 2)]
   · obtain ⟨hu, hi⟩ := encode_readout_terms N hφ hp u t ξ
-    obtain ⟨B, hB⟩ := starUpper_unscale N (sub_nonneg.mpr hp.2.2.1) (represented_starUpper N hu)
-    obtain ⟨C, hC⟩ := starUpper_unscale N (sub_nonneg.mpr hp.2.2.2) (represented_starUpper N hi)
-    refine ⟨fun f => |f ξ| + B f + C f, ?_⟩
-    filter_upwards [hB, hC] with z hzB hzC
-    filter_upwards [hzB, hzC] with n hnB hnC
-    have hlog : logits N u t ξ n (z n) =
-        readoutUpdate (initWeights N.param (z n)) (state N u t (z n)) N.act ξ +
-          readoutOnFeatureChange (initWeights N.param (z n)) (state N u t (z n)) N.act ξ +
-          initialLogit N ξ n (z n) :=
-      sub_eq_iff_eq_add.mp (logit_change (initWeights N.param (z n)) (state N u t (z n)) N.act ξ)
-    change |logits N u t ξ n (z n)| ≤ |initialLogit N ξ n (z n)| + B (initialHistory N z n) +
-      C (initialHistory N z n)
-    rw [hlog]
-    have h₁ := abs_add_le (readoutUpdate (initWeights N.param (z n)) (state N u t (z n)) N.act ξ +
-      readoutOnFeatureChange (initWeights N.param (z n)) (state N u t (z n)) N.act ξ) (initialLogit N ξ n (z n))
-    have h₂ := abs_add_le (readoutUpdate (initWeights N.param (z n)) (state N u t (z n)) N.act ξ)
-      (readoutOnFeatureChange (initWeights N.param (z n)) (state N u t (z n)) N.act ξ)
-    linarith
+    have hB := starUpper_unscale N (sub_nonneg.mpr hp.2.2.1) (represented_starUpper N hu)
+    have hC := starUpper_unscale N (sub_nonneg.mpr hp.2.2.2) (represented_starUpper N hi)
+    refine starUpper_congr N (Eventually.of_forall fun n z => ?_)
+      (starUpper_add N (starUpper_add N hB hC) (starUpper_initialLogit N ξ))
+    exact sub_eq_iff_eq_add.mp (logit_change (initWeights N.param z) (state N u t z) N.act ξ)
 
-/-- The whole uniform edge satisfies the same-width stability bounds [TP4:2532–2537]. -/
+/-- The whole uniform edge is stable [TP4:2532–2537]. -/
 theorem uniform_stable (k d : ℕ) [NeZero d] {t : ℝ} (ht : t ∈ Set.Icc (0 : ℝ) (1 / 2)) :
     ∀ᶠ φ in paperActivations, Stable (model (uniform (k + 1) t) d φ) := by
   have hp := (uniform_spec (L := k+1) ht).1.1

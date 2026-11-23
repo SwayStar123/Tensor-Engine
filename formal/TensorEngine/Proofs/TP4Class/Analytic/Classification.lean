@@ -182,29 +182,6 @@ theorem classify_prefixes (N : Network k d) (hp : N.param.Pseudostable)
   · rintro l j hlj ⟨kind, o, hm⟩ kind' o'
     exact (hl j kind' o').1.mpr (zero_of_le l j hlj ((hl l kind o).1.mp hm))
 
-/-- TP4 thm:main (1)–(5) [MP:146–178], on the strict readout face, with the last-layer kernel recursion on the readout-only face. -/
-theorem classification (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
-    ∀ᶠ φ in paperActivations, let N := model p d φ
-      UniformStable N → Nontrivial N → UniformLayerClassification N ∧ (KernelRegime N ↔ 0 < p.r) ∧
-      (p.r = 0 → (∀ ξ, AtLimit (initialLogit N ξ) 0) ∧ ∀ u t ξ, ∃ a, AtLimit (logits N u t ξ) a) ∧
-      (0 < p.r → 1 < p.initCost (Fin.last _) + p.r → p.stepCost (Fin.last _) = 1 → KernelDynamics N (featureCov φ (k+1))) := by
-  by_cases hc : p.Pseudostable ∧ 1/2 < p.initCost (Fin.last _)
-  · filter_upwards [smooth_paper, layer_modes p d hc.1 hc.2, kernel_regime_iff p d hc.1] with φ hφ hl hK
-    exact fun _ nt => ⟨classify_prefixes _ hc.1 hl, hK nt,
-      fun hr => deterministic_of_zero_r (model p d φ) hφ hc.1 hr,
-      fun hr hh ho => readout_only_kernel (model p d φ) hφ hc.1 hr hh ho⟩
-  · filter_upwards [uniform_stability_iff p d] with φ h
-    exact fun s _ => (hc (h.1 s)).elim
-
-/-- TP4 Thm 3.6 on the last-layer feature and feature kernel [TP4:720–732, thm:featurelearningMain]. -/
-theorem feature_learning_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
-    ∀ᶠ φ in paperActivations, let N := model p d φ
-      UniformStable N → Nontrivial N →
-      (UniformMoves N .post .displacement (Fin.last k) ↔ p.r = 0) ∧
-      (UniformMoves N .post .kernel (Fin.last k) ↔ p.r = 0) := by
-  filter_upwards [classification p d] with φ h
-  exact fun s nt => ⟨((h s nt).1.moving _ _).2, ((h s nt).1.moving _ _).2⟩
-
 /-- The width marginals identify a deterministic almost-sure limit when the tails vanish. -/
 private lemma atLimit_eq_zero_of_tail {s : Statistic k d} {a : ℝ}
     (hm : ∀ n, AEMeasurable (s n) (drawLaw k d n)) (ha : AtLimit s a)

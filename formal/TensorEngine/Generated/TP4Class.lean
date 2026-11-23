@@ -4,6 +4,7 @@ import TensorEngine.Proofs.TP4Class.Analytic.Classification
 import TensorEngine.Proofs.TP4Class.Analytic.Maximal
 import TensorEngine.Proofs.TP4Class.Analytic.Standard
 import TensorEngine.Proofs.TP4Class.Analytic.ShippedSGD
+import TensorEngine.Proofs.TP4Class.Geometry
 open TensorEngine.TP4Class
 open TensorEngine.TP4Class.AbcParam
 open TensorEngine.TP4Class.MlpSgd
@@ -138,19 +139,19 @@ def tp4_certified_gauges_vs_tp4_identity : Prop :=
     FeasibleS u0 (u0.orbit [s, t]) ∧
     ∀ c : ℝ, (readAbc (u0.orbit [s, t]) c).InitStable ↔ s = 0 ∧ t = 0
 
-/-- For every differentiable nonzero activation whose value and derivative are pseudo-Lipschitz, the printed pseudostability inequalities suffice for stability with a same-width initial-logit envelope. This includes readout cost 1/2 [MP:32–46, 56–75, 384–409, 606–611].
+/-- For every differentiable nonzero activation whose value and derivative are pseudo-Lipschitz, the printed pseudostability inequalities suffice for stability. Each starred constant is a nondecreasing function of the width-n initial logits on a finite input panel. This includes readout cost 1/2 [MP:32–46, 56–75, 384–409, 606–611].
     Used by: No rule consumes this claim. -/
 def tp4_stable_of_conditions_identity : Prop :=
   ∀ {k d : ℕ} [NeZero d] (N : Network k d), Smooth N.act → (∃ x, N.act x ≠ 0) →
     N.param.Pseudostable → Stable N
 
-/-- With an unrestricted same-width envelope, the one-hidden-layer, scalar-input tanh MLP with a = (0,0), b = (0,3) and c = 0 satisfies Stable despite violating the readout update inequality. The initial logit at input one tends to zero and is eventually nonzero almost surely, allowing the envelope to grow near zero (TP4 §9b).
+/-- For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input dimension and other parameters fixed before the activation), the network is stable iff it is pseudostable, including a_out+b_out = 1/2 (TP4 Thm 3.3). Each starred constant is a nondecreasing function of the width-n initial logits on a finite input panel [TP4:685–702, MP:20–22, 32–75, 384–409].
     Used by: No rule consumes this claim. -/
-def tp4_same_width_stability_counterexample_identity : Prop :=
-  let p : AbcParam 1 := ⟨fun _ => 0, fun j => if j = Fin.last 1 then 3 else 0, 0⟩
-  Stable (model p 1 Real.tanh) ∧ ¬ p.Pseudostable
+def tp4_stability_iff_identity : Prop :=
+  ∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d],
+    ∀ᶠ φ in paperActivations, Stable (model p d φ) ↔ p.Pseudostable
 
-/-- For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input dimension and other parameters fixed before the activation), all uniform parametrizations UP_t with 0 ≤ t ≤ 1/2 are stable with same-width initial-logit bounds, including the NTP endpoint [TP4:685–702, 2532–2537].
+/-- For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input dimension and other parameters fixed before the activation), all uniform parametrizations UP_t with 0 ≤ t ≤ 1/2 are stable, including the NTP endpoint with its Gaussian initial logits [TP4:685–702, 2532–2537].
     Used by: No rule consumes this claim. -/
 def tp4_uniform_stable_identity : Prop :=
   ∀ (k d : ℕ) [NeZero d] {t : ℝ}, t ∈ Set.Icc (0 : ℝ) (1 / 2) →
@@ -170,6 +171,12 @@ def tp4_ntp_kernel_identity : Prop :=
 def tp4_positive_r_kernel_identity : Prop :=
   ∀ {k d : ℕ} (N : Network k d), Smooth N.act → N.param.Pseudostable → 0 < N.param.r →
     PositiveKernel (tangentKernel N) ∧ KernelDynamics N (tangentKernel N) ∧ KernelResidual N (tangentKernel N)
+
+/-- For any smooth activation and pseudostable exponents with r > 0, every fixed-time change of a feature or pre-feature Gram entry tends to zero in probability, including at a_out+b_out = 1/2. This is the no-feature-kernel-evolution direction of TP4 Thm 3.6 [MP:114–128, 612–618].
+    Used by: No rule consumes this claim. -/
+def tp4_gram_change_vanishes_identity : Prop :=
+  ∀ {k d : ℕ} (N : Network k d), Smooth N.act → N.param.Pseudostable → 0 < N.param.r →
+    ∀ kind l u t ξ ζ, Programs.CvP (drawLaw k d) (gramChange N kind u t l ξ ζ) 0
 
 /-- For any smooth activation and pseudostable exponents with both readout inequalities slack, every fixed-time change in the logit tends to zero in probability. With strict readout initialization this convergence holds almost surely [MP:598–604].
     Used by: No rule consumes this claim. -/
@@ -226,28 +233,28 @@ def tp4_moves_of_zero_prefix_identity : Prop :=
     ∀ l : Layer k, prefixRate p l = 0 → ∀ᶠ φ in paperActivations, ∀ kind o,
       UniformMoves (model p d φ) kind o l ∧ Moves (model p d φ) kind o l
 
-/-- For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input dimension and other parameters fixed before the activation), on the full pseudostable region, last-layer feature displacement has a positive eventual lower bound along almost every width history iff r = 0. The same equivalence holds for the last-layer feature Gram change [TP4:720–732, MP:89–128].
+/-- For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input dimension and other parameters fixed before the activation), on the full pseudostable region, some last-layer feature displacement is Ω_*(1) iff r = 0: its positive lower bound stays away from zero while the width-n initial logits on a finite panel stay bounded. The same equivalence holds for the last-layer feature Gram change (TP4 Thm 3.6) [TP4:720–732, MP:89–128].
     Used by: No rule consumes this claim. -/
 def tp4_feature_learning_iff_identity : Prop :=
   ∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
     ∀ᶠ φ in paperActivations,
-      (UniformMoves (model p d φ) .post .displacement (Fin.last k) ↔ p.r = 0) ∧
-      (UniformMoves (model p d φ) .post .kernel (Fin.last k) ↔ p.r = 0)
+      (Moves (model p d φ) .post .displacement (Fin.last k) ↔ p.r = 0) ∧
+      (Moves (model p d φ) .post .kernel (Fin.last k) ↔ p.r = 0)
 
-/-- For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input dimension and other parameters fixed before the activation), a nontrivial pseudostable network is in the finite-panel kernel regime iff r > 0, including on the Gaussian face. The panels converge in distribution and the tangent-kernel residuals vanish in probability [TP4:745–747, MP:133–141, 725–765].
+/-- For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input dimension and other parameters fixed before the activation), a nontrivial pseudostable network is in the finite-panel kernel regime iff r > 0, including on the Gaussian face. The panels converge in distribution and the tangent-kernel residuals vanish in probability. KernelRegime alone admits the zero kernel, so the almost-sure nontriviality hypothesis carries the content. At a_out+b_out = 1/2 only in-probability triviality of slack readout facets is proved, so whether almost-sure nontriviality forces a tight facet there is open [TP4:745–747, MP:133–141, 725–765].
     Used by: No rule consumes this claim. -/
 def tp4_kernel_regime_iff_identity : Prop :=
   ∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
     ∀ᶠ φ in paperActivations, Analytic.Nontrivial (model p d φ) →
       (KernelRegime (model p d φ) ↔ 0 < p.r)
 
-/-- For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input dimension and other parameters fixed before the activation), on the full nontrivial pseudostable region, exactly one of two properties holds. Some last-layer feature displacement has a positive eventual lower bound uniform along almost every width history, or the logit panels follow a kernel recursion in distribution [TP4:766–768, MP:183–185].
+/-- For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input dimension and other parameters fixed before the activation), on the full nontrivial pseudostable region, exactly one of two properties holds. Some last-layer feature displacement is Ω_*(1), or the logit panels follow a kernel recursion in distribution [TP4:766–768, MP:183–185].
     Used by: No rule consumes this claim. -/
 def tp4_dynamical_dichotomy_identity : Prop :=
   ∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d], p.Pseudostable →
     ∀ᶠ φ in paperActivations, Analytic.Nontrivial (model p d φ) →
-      (UniformMoves (model p d φ) .post .displacement (Fin.last k) ∨ KernelRegime (model p d φ)) ∧
-      ¬ (UniformMoves (model p d φ) .post .displacement (Fin.last k) ∧ KernelRegime (model p d φ))
+      (Moves (model p d φ) .post .displacement (Fin.last k) ∨ KernelRegime (model p d φ)) ∧
+      ¬ (Moves (model p d φ) .post .displacement (Fin.last k) ∧ KernelRegime (model p d φ))
 
 /-- For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every sufficiently small σ > 0 (the threshold may depend on the parametrization, depth, input dimension and other parameters fixed before the activation), on the full nontrivial pseudostable region a layer has a uniformly positive movement witness exactly when its prefix rate is zero, for both pre- and post-activations and for displacement and Gram changes. On the strict readout face, positive prefix rate also gives almost-sure fixing. Kernel dynamics hold iff r > 0. At r = 0 the initial logits vanish and fixed-time logits have deterministic limits. If r > 0, a_out+b_out+r > 1 and 2a_out+c = 1, the recursion uses the last-layer feature covariance [MP:146–178].
     Used by: No rule consumes this claim. -/
@@ -285,14 +292,13 @@ def tp4_maximal_mup_orbit_identity : Prop :=
       (((∀ l, Maximal (model p d φ) (.hidden l)) ∧ Maximal (model p d φ) .readout ∧
         Maximal (model p d φ) .initialReadout) ↔ SameOrbit (muP (k + 1)) p)
 
-/-- The one-hidden-layer tanh MLP with input dimension one, a = b = (0, 1/2) and c = 0 has r > 0, zero limiting initial logits and deterministic limiting logits at every fixed input and time. A unit-rate one-step probe at input one has a nonzero limiting logit, witnessing the converse failure in thm:main (4) [MP:146–178]. Its last-layer displacement also satisfies the unrestricted same-width lower bound at positive rate (TP4 §9b).
+/-- The one-hidden-layer tanh MLP with input dimension one, a = b = (0, 1/2) and c = 0 has r > 0, zero limiting initial logits and deterministic limiting logits at every fixed input and time. A unit-rate one-step probe at input one has a nonzero limiting logit, witnessing the converse failure in thm:main (4) [MP:146–178].
     Used by: No rule consumes this claim. -/
 def tp4_deterministic_positive_r_example_identity : Prop :=
   let p : AbcParam 1 := ⟨Fin.lastCases (motive := fun _ => ℝ) (1/2) (fun _ => 0),
     Fin.lastCases (motive := fun _ => ℝ) (1/2) (fun _ => 0), 0⟩
   let N := model p 1 Real.tanh
-  Moves N .post .displacement (Fin.last 0) ∧
-    0 < p.r ∧ p.ReadoutMaxUpdate ∧ 1 < p.initCost (Fin.last 1) + p.r ∧
+  0 < p.r ∧ p.ReadoutMaxUpdate ∧ 1 < p.initCost (Fin.last 1) + p.r ∧
     Stable N ∧ Analytic.Nontrivial N ∧ KernelDynamics N (featureCov Real.tanh 1) ∧
     (∀ ξ, AtLimit (initialLogit N ξ) 0) ∧ (∀ u t ξ, ∃ a, AtLimit (logits N u t ξ) a) ∧
     ∃ a, a ≠ 0 ∧ AtLimit (logits N (probe (1 : Input 1) 1) 1 1) a
@@ -317,12 +323,13 @@ def tp4_engine_step_identity : Prop :=
       parameters (w.step φ p u t) = parameters w +
         (engineSetup φ u t).shipStep g (engineExponents p g) (parameters w)
 
-/-- For the bias-free matrices only, the shipped initializer and iterated SGD shipStep at the two-hidden-layer certificate's σ, μ and gradient exponents give the μP parameters at each step. The equality holds for every positive width, draw, routine and differentiable activation [TP4:275–286, 956–965]. The certificate also has trained bias coordinates.
+/-- For the bias-free matrices only, the shipped initializer and iterated SGD shipStep at the two-hidden-layer certificate's σ, μ and gradient exponents give the μP parameters at each step. The equality holds for every positive width, draw, routine and differentiable activation [TP4:275–286, 956–965]. The draw fed to the initializer has the engine's initialization law. The certificate also has trained bias coordinates.
     Used by: Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD)). -/
 def tp4_certified_matrix_trajectory_identity : Prop :=
-  ∀ {d n : ℕ} (φ : ℝ → ℝ), Differentiable ℝ φ → ∀ (u : Routine d) (z : Draw 1 d n), 0 < n →
-    ∀ t : ℕ, engineTrajectory φ u (grad solution) certifiedMatrixExponents z t =
-      parameters (trajectory (muP 2) φ u z t)
+  ∀ {d n : ℕ}, MeasurePreserving (engineDraw (k := 1) (d := d) (n := n)) (drawLaw 1 d n) (Soundness.law 2 d n) ∧
+    ∀ (φ : ℝ → ℝ), Differentiable ℝ φ → ∀ (u : Routine d) (z : Draw 1 d n), 0 < n →
+      ∀ t : ℕ, engineTrajectory φ u (grad solution) certifiedMatrixExponents z t =
+        parameters (trajectory (muP 2) φ u z t)
 
 /-- At one hidden layer and positive width n, for a routine with a fixed input and loss, the μP abc trajectory has the input matrix and n^{-1} times the readout of Training.traj with rate ηn, and the same logits on every input [TP4:1035–1043].
     Used by: No rule consumes this claim. -/

@@ -3,7 +3,6 @@ import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Coefficients.SmoothShift
 import TensorEngine.Proofs.TP4Class.Analytic.Activation
 import TensorEngine.Proofs.TP4Class.Analytic.Kernel
-import TensorEngine.Proofs.TP4Class.Geometry
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic
@@ -2052,13 +2051,5 @@ theorem uniform_stability_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
       exact ⟨fun hs => (hn hs).elim, fun h => (hr h.1.2.1).elim⟩
   · filter_upwards [smooth_paper, activation_witnesses] with φ hφ ha
     exact ⟨fun hs => (hi ((initial_iff _ hφ ha.1).1 hs.1)).elim, fun h => (hi h.1.1).elim⟩
-
-/-- The uniform-bound subset in quotient coordinates has a strict readout inequality. -/
-theorem uniform_stability_poly (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] :
-    ∀ᶠ φ in paperActivations, UniformStable (model p d φ) ↔
-      ((∀ i : Layer k, p.initCost i.castSucc = (1 - AbcParam.firstIndicator i) / 2) ∧
-        coords p ∈ poly (k + 1)) ∧ 1 / 2 < (coords p).1 := by
-  filter_upwards [uniform_stability_iff p d] with φ h
-  simpa only [pseudostable_iff_poly, coords] using h
 
 end TensorEngine.TP4Class.Analytic

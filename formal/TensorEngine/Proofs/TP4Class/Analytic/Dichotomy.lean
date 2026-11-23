@@ -12,7 +12,7 @@ variable {k d : ℕ}
 open private encode_initial_vector abs_gram_le_rms from TensorEngine.Proofs.TP4Class.Analytic.Program
 open private cvp_zero_mul_tight from TensorEngine.Proofs.TP4Class.Analytic.Kernel
 open private not_uniformLower_of_tails from TensorEngine.Proofs.TP4Class.Analytic.Standard
-open private prefixRate_last r_le_prefixRate from TensorEngine.Proofs.TP4Class.Analytic.Classification
+open private r_le_prefixRate from TensorEngine.Proofs.TP4Class.Analytic.Classification
 
 /-- The three terms in the change of an empirical Gram vanish in probability [MP:612–618]. -/
 theorem gramChange_vanishes (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
@@ -81,16 +81,6 @@ theorem uniform_moves_iff (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Ps
       intro ε hε
       simpa only [sub_zero] using gramChange_vanishes N hφ hp hr kind l u t ξ ζ ε hε
 
-/-- Last-layer feature displacement and Gram evolution have the same uniform-witness criterion [TP4:720–732]. -/
-theorem feature_learning_iff_of_pseudostable (p : AbcParam (k + 1)) (d : ℕ) [NeZero d]
-    (hp : p.Pseudostable) :
-    ∀ᶠ φ in paperActivations, let N := model p d φ
-      (UniformMoves N .post .displacement (Fin.last k) ↔ p.r = 0) ∧
-      (UniformMoves N .post .kernel (Fin.last k) ↔ p.r = 0) := by
-  filter_upwards [uniform_moves_iff p d hp] with φ hm
-  simpa only [prefixRate_last] using
-    And.intro (hm (Fin.last k) .post .displacement) (hm (Fin.last k) .post .kernel)
-
 /-- The critical face retains the movement and logit clauses of [MP:146–178]. -/
 theorem classification_of_pseudostable (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable) :
     ∀ᶠ φ in paperActivations, let N := model p d φ
@@ -111,24 +101,5 @@ theorem classification_of_pseudostable (p : AbcParam (k + 1)) (d : ℕ) [NeZero 
     with φ hm hs hk hφ
   exact fun nt => ⟨hm, hs, hk nt, deterministic_of_zero_r (model p d φ) hφ hp,
     readout_only_kernel (model p d φ) hφ hp⟩
-
-/-- Finite-panel kernel dynamics and uniformly positive last-layer displacement are exclusive [MP:183–185]. -/
-theorem dynamical_dichotomy (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (hp : p.Pseudostable) :
-    ∀ᶠ φ in paperActivations, let N := model p d φ
-      Nontrivial N → (UniformMoves N .post .displacement (Fin.last k) ∨ KernelRegime N) ∧
-        ¬ (UniformMoves N .post .displacement (Fin.last k) ∧ KernelRegime N) := by
-  filter_upwards [feature_learning_iff_of_pseudostable p d hp, kernel_regime_iff p d hp] with φ hm hk
-  change Nontrivial (model p d φ) → _
-  intro nt
-  rw [hm.1, hk nt]
-  exact ⟨(eq_or_lt_of_le hp.2.1).imp Eq.symm id, fun h => (ne_of_gt h.2) h.1⟩
-
-/-- A uniformly positive feature displacement forces a vanishing initial logit [TP4:775–777]. -/
-theorem feature_learning_zero_init (N : Network k d) (hφ : Smooth N.act) (hp : N.param.Pseudostable)
-    (l : Layer k) (hm : UniformMoves N .post .displacement l) :
-    ∀ ξ, AtLimit (initialLogit N ξ) 0 := by
-  have hr : N.param.r = 0 := le_antisymm (le_of_not_gt fun h =>
-    (positive_r_no_learning N hφ hp h).2 l hm) hp.2.1
-  exact (deterministic_of_zero_r N hφ hp hr).1
 
 end TensorEngine.TP4Class.Analytic
