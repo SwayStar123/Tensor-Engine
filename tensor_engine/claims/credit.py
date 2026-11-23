@@ -175,6 +175,7 @@ BRIDGES = {
     'step_gaussian_atoms': 'undeclared',
     'step_norm_mean': 'undeclared',
     'stochastic_rounding_variance': 'one-sided',
+    'stream_radial_pairing': 'undeclared',
     'sum_of_mean_plus_noise': 'undeclared',
     'unit_rms_rescale': 'undeclared',
     'used_once_init_rate': 'one-sided',

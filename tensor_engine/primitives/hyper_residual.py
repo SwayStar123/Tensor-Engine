@@ -40,7 +40,7 @@ BLOCK_RESPONSE = Stated(
     "read inside the blocks ignores the streams' joint scale but not each copy's (a joint norm feeding the gates), "
     "its spread over the targets is forced by each later block's response to a rescaled copy, read as no larger than "
     "that block's write pairing (the write and mixing move by at most their own scale) and as orthogonal across "
-    "blocks. If it fails the reading is a lower bound",
+    "blocks",
     consequence=("stream_radial_pairing",))
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
@@ -242,20 +242,22 @@ class HyperResidual(Primitive):
         written = copies.written_after(graph, op, axis)
         return frozenset() if written is not None and self._radial(written[1], assumptions) else frozenset({1})
 
+    def _writes_alone(self, later) -> bool:
+        """Whether the updates ``later`` writing into a stream (`copies.written_after`) are all of this kind."""
+        return bool(later) and all(update.kind == self.kind for update in later)
+
     def _radial(self, later, a) -> bool:
         """Whether the mixing gradient's source-constant part is the later writes' pairings with their gradients
-        (claims.STREAM_RADIAL_PAIRING): at init, on a stream whose scale no read sees (``later``: the updates writing
-        into it afterwards, `copies.written_after` / `Symmetry.writes`), written by these updates alone. In training
-        the pairings add coherently, which the Cauchy-Schwarz reading bounds."""
-        return (a.gradient_scale == GradientScale.INIT and bool(later)
-                and all(update.kind == self.kind for update in later))
+        (claims.STREAM_RADIAL_PAIRING): at init, on a stream whose scale no read sees, written by these updates alone
+        (`_writes_alone`). In training the pairings add coherently, which the Cauchy-Schwarz reading bounds."""
+        return a.gradient_scale == GradientScale.INIT and self._writes_alone(later)
 
     def upstream_stated(self, op, d, optimizer):
         """What the init reading of the mixing's gradient rests on where it is the later writes' (`_radial`; a training
         derivation sizes its eps on that reading)."""
         from .. import copies
         written = copies.written_after(d.graph, op, op.attrs[AXIS].name)
-        if written is None or not all(update.kind == self.kind for update in written[1]):
+        if written is None or not self._writes_alone(written[1]):
             return ()
         return (WRITE_PAIRING_ORTHOGONALITY,) + (() if written[0].per_copy else (BLOCK_RESPONSE,))
 

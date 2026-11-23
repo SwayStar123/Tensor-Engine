@@ -426,12 +426,16 @@ STREAM_RADIAL_PAIRING = Claim(
                "last level has sum_j <X_j, g_j> = 0: sum_jk M_jk G_jk at level l, the sum over the targets, equals "
                "minus the sum over the blocks l <= i < L of sum_k <w_k, g_k>. (3) Euler: a map f with "
                "f(x + (t - 1) v) = f(x) for every t > 0 has derivative zero along v at x (v = x: a read ignoring the "
-               "streams' joint scale, (2)'s premise on rho; v = one copy of x: a read ignoring that copy's, whose "
-               "rho_j pairs to zero copy by copy). Deterministic. Lean proves the target sum only. The entries: "
-               "where every read ignores each copy's scale, (1) and (3) make the entries' vector over the targets "
-               "the next level's transported by the mixing (`column_substochastic_transport`, backward) minus the "
-               "write's, so it is the later writes' transported; where a read ignores only the joint scale, each "
-               "block adds a spread over the targets that is the rule's premise (`BLOCK_RESPONSE`), with no proof. "
+               "streams' joint scale, (2)'s premise on rho; v = one copy of x: a read ignoring that copy's). (4) Per "
+               "copy: where the stream gradient at copy j is the transported sum_k M_jk g_k plus a part rho_j with "
+               "<X_j, rho_j> = 0, <X_j, gradient_j> = sum_k M_jk G_jk. (5) A read's gradient rho (its derivative as "
+               "a pairing) has <x_j, rho_j> = 0 where the read ignores copy j's scale, (4)'s premise. Deterministic. "
+               "(1), (4) and (5) give the entries where every read ignores each copy's scale: for equal sources and "
+               "unit column sums the entries' vector over the targets is the next level's transported by the mixing "
+               "(bounded by `column_substochastic_transport`, backward; the composed bound over the stack is not "
+               "formalised) minus the write's. Where a read ignores only the joint scale, Lean gives the target sum "
+               "(2) and each block adds a spread over the targets that is the rule's premise (`BLOCK_RESPONSE`), "
+               "with no proof. "
                "Exponent reading of the source-constant part with the pairings <w, g> sums over N^count "
                "coordinates of a write independent of g = N^grad, and the writes' sum over the later blocks "
                "N^writes as the forward rule reads it (`hyper_depth_bound`, orthogonal across blocks: its second "
@@ -453,8 +457,15 @@ STREAM_RADIAL_PAIRING = Claim(
     ∑ j, ∑ r, X L j r * g L j r = 0 →
     ∀ l, l ≤ L → ∑ j, ∑ k, M l j k * ∑ r, X l j r * g (l + 1) k r
       = -∑ i ∈ Finset.Ico l L, ∑ k, ∑ r, s * (c i k * b i r) * g (i + 1) k r) ∧
-  ∀ (n d : ℕ) (f : (Fin n → Fin d → ℝ) → ℝ) (f' : (Fin n → Fin d → ℝ) →L[ℝ] ℝ) (x v : Fin n → Fin d → ℝ),
-    HasFDerivAt f f' x → (∀ t : ℝ, 0 < t → f (x + (t - 1) • v) = f x) → f' v = 0
+  (∀ (n d : ℕ) (f : (Fin n → Fin d → ℝ) → ℝ) (f' : (Fin n → Fin d → ℝ) →L[ℝ] ℝ) (x v : Fin n → Fin d → ℝ),
+    HasFDerivAt f f' x → (∀ t : ℝ, 0 < t → f (x + (t - 1) • v) = f x) → f' v = 0) ∧
+  (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (X g ρ γ : Fin n → Fin d → ℝ) (j : Fin n),
+    (∀ r, γ j r = ∑ k, M j k * g k r + ρ j r) → ∑ r, X j r * ρ j r = 0 →
+    ∑ r, X j r * γ j r = ∑ k, M j k * ∑ r, X j r * g k r) ∧
+  ∀ (n d : ℕ) (f : (Fin n → Fin d → ℝ) → ℝ) (f' : (Fin n → Fin d → ℝ) →L[ℝ] ℝ) (x ρ : Fin n → Fin d → ℝ) (j : Fin n),
+    HasFDerivAt f f' x → (∀ u : Fin n → Fin d → ℝ, f' u = ∑ i, ∑ r, ρ i r * u i r) →
+    (∀ t : ℝ, 0 < t → f (x + (t - 1) • fun i r => if i = j then x i r else 0) = f x) →
+    ∑ r, x j r * ρ j r = 0
 """,
     lean_scaling="""
 ∀ (N t γ ω : ℝ), 0 < N →

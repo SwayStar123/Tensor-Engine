@@ -6825,11 +6825,13 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
             parts = [v for v in (s.sigma if random else None, updates.get(name)) if v is not None]
             size = [v for v in (s.sigma, None if init else s.grown) if v is not None]
             relative[(name, flow.axis)] = mono_max(parts) - mono_max(size) if parts and size else None
-    updates = copies.stream_updates(graph)
-    writes = {(start, flow.axis): tuple((t.producer, [fwd[x] for x in t.producer.inputs],
-                                         ctx.factor(t.producer) if t.producer.has_factor else None)
-                                        for later in written.after for t in updates[later])
-              for flow in flows for start, written in copies.scale_free(graph, flow).items()}
+    writes = {}
+    for flow in flows:
+        for start, outputs in copies.stream_updates(graph).items():
+            written = copies.written_after(graph, outputs[0].producer, flow.axis)
+            if written is not None:
+                writes[(start, flow.axis)] = tuple((op, [fwd[x] for x in op.inputs],
+                                                    ctx.factor(op) if op.has_factor else None) for op in written[1])
     return copies.Symmetry(flows, deviations, relative, invariances(graph).kinds, writes)
 
 

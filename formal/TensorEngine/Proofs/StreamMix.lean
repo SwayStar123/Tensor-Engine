@@ -2147,9 +2147,34 @@ lemma hyperUpdate_radial_telescope (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n �
   rw [← hrad l]
   exact htel (L - l) l (by omega)
 
+/-- One copy: where the part of its gradient beside the transported one has no radial pairing, the copy's radial
+    pairing is row `j` of the mixing gradient, weighted by the mixing. -/
+lemma hyperUpdate_row_pairing {n d : ℕ} (M : Fin n → Fin n → ℝ) (X g ρ γ : Fin n → Fin d → ℝ) (j : Fin n)
+    (hγ : ∀ r, γ j r = ∑ k, M j k * g k r + ρ j r) (hρ : ∑ r, X j r * ρ j r = 0) :
+    ∑ r, X j r * γ j r = ∑ k, M j k * ∑ r, X j r * g k r := by
+  simp only [hγ, mul_add, Finset.sum_add_distrib, hρ, add_zero, Finset.mul_sum]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun r _ => by ring
+
+/-- The gradient `ρ` of a read that ignores copy `j`'s scale has no radial pairing with that copy. -/
+lemma copy_scale_free_pairing {n d : ℕ} {f : (Fin n → Fin d → ℝ) → ℝ} {f' : (Fin n → Fin d → ℝ) →L[ℝ] ℝ}
+    {x ρ : Fin n → Fin d → ℝ} (j : Fin n) (hf : HasFDerivAt f f' x)
+    (hρ : ∀ u : Fin n → Fin d → ℝ, f' u = ∑ i, ∑ r, ρ i r * u i r)
+    (hinv : ∀ t : ℝ, 0 < t → f (x + (t - 1) • fun i r => if i = j then x i r else 0) = f x) :
+    ∑ r, x j r * ρ j r = 0 := by
+  have h := fderiv_scale_free hf hinv
+  rw [hρ, Finset.sum_eq_single j] at h
+  · simpa [mul_comm] using h
+  · intro i _ hij
+    simp [hij]
+  · intro hj
+    exact absurd (Finset.mem_univ j) hj
+
 theorem stream_radial_pairing_identity_holds : stream_radial_pairing_identity := by
   refine ⟨fun n d s X g M c b k => ⟨hyperUpdate_column_pairing s X g M c b k, fun m hm hsum j => ?_⟩,
-    hyperUpdate_radial_telescope, fun n d f f' x v hf hinv => fderiv_scale_free hf hinv⟩
+    hyperUpdate_radial_telescope, fun n d f f' x v hf hinv => fderiv_scale_free hf hinv,
+    fun n d M X g ρ γ j hγ hρ => hyperUpdate_row_pairing M X g ρ γ j hγ hρ,
+    fun n d f f' x ρ j hf hρ hinv => copy_scale_free_pairing j hf hρ hinv⟩
   rw [← hyperUpdate_column_pairing s X g M c b k]
   simp only [hm, ← Finset.sum_mul, hsum, one_mul]
 

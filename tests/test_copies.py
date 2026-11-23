@@ -698,9 +698,10 @@ def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
     assert flow.exact == {"copies", "W_shared"} and "W_shared" not in flow.per_copy and flow.per_copy["b"]
 
 
-def _stream_chain(normalized_readout=True, auxiliary=None):
+def _stream_chain(normalized_readout=True, auxiliary=None, per_copy=False):
     """Two multi-stream residual streams, the second continuing the first. ``auxiliary``: a loss on a gate of the
-    first's jointly normalised stream ("read"), or of that stream detached ("cut")."""
+    first's jointly normalised stream ("read"), or of that stream detached ("cut"). ``per_copy``: the gates read each
+    stream normalised on its own."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
@@ -709,7 +710,7 @@ def _stream_chain(normalized_readout=True, auxiliary=None):
         return g.bias(g.linear(x, dims, "W_" + name), "S_" + name)
 
     def block(X, tag):
-        xh = g.norm(X, "xh_" + tag, gain=False)
+        xh = g.norm(X, "xh_" + tag, gain=False, over=(d,) if per_copy else None)
         read = g.mix(g.act(gate(xh, (n,), "pre_" + tag), "sigmoid", name="A_" + tag), X, n, "read_" + tag)
         write = g.act(gate(xh, (n,), "post_" + tag), "sigmoid", name="C_" + tag)
         mixing = g.sinkhorn(gate(xh, (n, n), "res_" + tag), n, n, "B_" + tag)
@@ -720,7 +721,7 @@ def _stream_chain(normalized_readout=True, auxiliary=None):
 
     first = block(g.stream(X, "first", depth=Mono.of(depth=1)), "a")
     second = block(g.stream(first, "second", depth=Mono.of(depth=1)), "b")
-    xf = g.norm(second, "xf", gain=False)
+    xf = g.norm(second, "xf", gain=False, over=(d,) if per_copy else None)
     y = g.mix(g.act(gate(xf, (n,), "head_pre"), "sigmoid", name="pre"), second, n, "collapse")
     g.loss(g.linear(g.norm(y, "ln_f") if normalized_readout else y, vocab, "head"))
     return g
@@ -784,3 +785,13 @@ def test_the_radial_reading_states_its_premises_only_where_it_is_taken():
     for graph, stated in ((conformance_graph(), True), (conformance_graph(normalized_readout=False), False)):
         for d in _derive(graph):
             assert (WRITE_PAIRING_ORTHOGONALITY in d.stated) is stated and (BLOCK_RESPONSE in d.stated) is stated
+
+
+def test_reads_that_ignore_each_copy_s_scale_need_no_block_response():
+    """With the gates reading each stream normalised on its own, every read ignores each copy's scale: the streams are
+    scale-free per copy, and the derivation states the pairings' orthogonality without `BLOCK_RESPONSE`."""
+    from tensor_engine.primitives.hyper_residual import BLOCK_RESPONSE, WRITE_PAIRING_ORTHOGONALITY
+    graph = _stream_chain(per_copy=True)
+    assert _scale_free(graph) == {"first": (("first", "second"), True), "second": (("second",), True)}
+    for d in _derive(graph):
+        assert WRITE_PAIRING_ORTHOGONALITY in d.stated and BLOCK_RESPONSE not in d.stated
