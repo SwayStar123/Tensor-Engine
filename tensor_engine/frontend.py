@@ -2122,14 +2122,16 @@ def _activation(node, names: Mapping[tuple, str], options: tuple) -> tuple[str, 
     """(registry activation, parameter values) a call with these non-default options (``inplace`` aside) executes: a
     family's parameter (leaky_relu's ``negative_slope``) selects its member (`activations.member`); another option
     (softplus's beta) is a different function than any registry entry."""
-    parameters = {p.option for p in (ACTIVATIONS[name].parameter for name in names.values()) if p is not None}
-    rest = tuple(o for o in options if o[0] not in parameters)
-    if rest not in names:
-        raise FrontendError(f"{node.name}: activation options {dict(options)} select no registry activation")
-    try:
-        return member(names[rest], dict(o for o in options if o[0] in parameters))
-    except (ValueError, DerivationError) as e:
-        raise FrontendError(f"{node.name}: {e}") from None
+    for fixed, name in names.items():
+        parameter = ACTIVATIONS[name].parameter
+        option = parameter.option if parameter is not None else None
+        if tuple(o for o in options if o[0] != option) != fixed:
+            continue
+        try:
+            return member(name, dict(o for o in options if o[0] == option))
+        except (ValueError, DerivationError) as e:
+            raise FrontendError(f"{node.name}: {e}") from None
+    raise FrontendError(f"{node.name}: activation options {dict(options)} select no registry activation")
 
 
 def _rms_statistic(node, record):

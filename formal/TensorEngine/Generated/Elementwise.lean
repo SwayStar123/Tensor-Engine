@@ -27,8 +27,8 @@ def act_gelu_exact_identity : Prop :=
 
 /-- ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py): E[relu(z)^2] = v / 2, exactly (relu(z)^2 + relu(-z)^2 = z^2 and z is symmetric); so the output's RMS is the input's times sqrt(1/2), a pure constant. The 1/2 is exact; Gauss-Hermite quadrature on the kink is not.
     Used by: rules.forward (act, relu: output scale = input scale), constants.act_rms (relu).
-    Read by (generated): constants.act_rms, primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): activations.claim_slots, constants._remembered, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
+    Read by (generated): constants._act_rms, primitives.act.Act.rule_set.forward.
+    Mentioned, not read, by (generated): activations.claim_slots, constants.act_corr, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
 def act_relu_forward_identity : Prop :=
   (∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z) ∧
     ∀ (v : NNReal), ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 : ℝ) / 2)
@@ -97,8 +97,8 @@ def act_hardsigmoid_forward_scaling : Prop :=
 
 /-- Executed abs is positively homogeneous: |c z| = c |z| for c >= 0. It preserves the squared norm of every finite input, so scaling that input by N^x scales its output RMS by N^x. For z ~ N(0, v), E[|z|^2] = v, including at v = 0.
     Used by: rules.forward (act, abs: output scale = input scale), constants.act_rms (abs).
-    Read by (generated): constants.act_rms, primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): activations.claim_slots, constants._remembered, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
+    Read by (generated): constants._act_rms, primitives.act.Act.rule_set.forward.
+    Mentioned, not read, by (generated): activations.claim_slots, constants.act_corr, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
 def act_abs_forward_identity : Prop :=
   (∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧
     (∀ (v : NNReal),

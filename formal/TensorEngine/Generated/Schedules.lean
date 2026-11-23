@@ -87,19 +87,10 @@ def sde_fixed_matching_identity : Prop :=
 def sde_fixed_matching_scaling : Prop :=
   ∀ (N m g : ℝ), 0 < N → (N ^ m) ^ 2 / N ^ g = N ^ ((2 : ℝ) * m + (-1 : ℝ) * g)
 
-/-- For step-count exponent K = -h, drift matching gives baseline lr = h - m + Delta. The drift-only branch uses m = u. Joint matching also requires 2 m - Gamma = h, including for declared responses. The AdamW rescaling identity uses total real division and describes scalar algebra only.
+/-- For step-count exponent K = -h, drift matching gives baseline lr = h - m + Delta. The drift-only branch uses m = u. Joint matching also requires 2 m - Gamma = h, including for declared responses.
     Used by: sde.schedule baseline lr exponent (drift-only m = u, otherwise 2 m - Gamma = h). A derived joint match can replace the tokens power or return Undetermined.
     Read by (generated): sde.schedule. -/
 def sde_horizon_response_identity : Prop :=
-  (∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
-    -(c * h * b / a) * rho *
-        (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) +
-          (l * a / b) * theta) =
-      (if a = 0 ∨ b = 0 then 0 else
-        -c * h * rho *
-          (((M / gamma1) /
-            ((if b < 0 then -Real.sqrt (V / gamma2)
-              else Real.sqrt (V / gamma2)) + e)) + l * theta))) ∧
   (∀ (lr K m dl : ℝ),
     lr + K + m = dl ↔
       lr = (1 : ℝ) * (-K) + (-1 : ℝ) * m + (1 : ℝ) * dl) ∧

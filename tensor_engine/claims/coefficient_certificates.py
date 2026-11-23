@@ -137,8 +137,8 @@ from ..exponents import Mono
 from ..graph import ONE_HOT, POSITION_INDEX
 from ..activations import ACTIVATIONS
 from . import act_lower
-from .coefficients import ACTIVATION_DERIVATIVE_SUPS, SMOOTH_READOUT_BRACKET_LOWER
-from .core import assuming_claims, read_under
+from .coefficients import ACTIVATION_DERIVATIVE_SUPS
+from .core import read_under
 from .updates import NEWTON_SCHULZ_BAND
 
 if TYPE_CHECKING:
@@ -856,14 +856,12 @@ class Unavailable:
     reason: str
 
 
-def _activation_reading(fn: str, source: Reading, result: Reading) -> Reading:
+def _user_activation_reason(fn: str) -> str | None:
     premise = ACTIVATIONS.premise(fn)
-    if premise is None:
-        return result
-    read_under(premise)
-    return replace(result, cites=tuple(c for c in result.cites if c in source.cites),
-                   abs_cites=tuple(c for c in result.abs_cites if c in source.abs_cites),
-                   assumptions=_unique(result.assumptions + (premise.name,)))
+    if premise is not None:
+        read_under(premise)
+        return f"no coefficient certificate for user activation {fn!r}"
+    return None
 
 
 def _abs_of(ms: Q, law: str) -> Q | None:
@@ -992,13 +990,14 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         return Reading(x.ms, x.ms_hi, x.abs, x.law, x.cites + ("add_forward",), x.assumptions, x.nz, x.abs_cites)
     if k == "act":
         fn, x = op.attrs["fn"], xs[0]
+        if (reason := _user_activation_reason(fn)) is not None:
+            return Unavailable(f"{op.output.name}: {reason}")
         if fn == "identity":
-            return _activation_reading(fn, x, x)
+            return x
         if fn == "relu" and x.law == "gaussian":
             half = C(Fraction(1, 2))
-            result = _reading(half * x.ms, None if x.ms_hi is None else half * x.ms_hi, "half_gaussian",
-                              x.cites + ("act_relu_forward",), x.assumptions, exact=x.exact, nz=half)
-            return _activation_reading(fn, x, result)
+            return _reading(half * x.ms, None if x.ms_hi is None else half * x.ms_hi, "half_gaussian",
+                            x.cites + ("act_relu_forward",), x.assumptions, exact=x.exact, nz=half)
         kind = act_lower.MOMENTS.get(fn, (None, None))[0]
         # silu / gelu: E|phi(z)| = E|z| / 2 = sqrt(v / (2 pi)) (act_abs_mean), monotone in v, so a lower bound on the
         # variance gives one
@@ -1011,15 +1010,14 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
             abs_ = ms if fn in ("tanh", "sigmoid") else half_abs
             abs_cites = ({"tanh": ("act_bounded_forward",), "sigmoid": ("act_sigmoid_forward",)}.get(fn, ("act_abs_mean",))
                          if abs_ is not None else ())
-            result = Reading(ms, ms, abs_, "other", x.cites + ("act_gaussian_brackets",), x.assumptions,
-                             abs_cites=abs_cites)
-            return _activation_reading(fn, x, result)
+            return Reading(ms, ms, abs_, "other", x.cites + ("act_gaussian_brackets",), x.assumptions,
+                           abs_cites=abs_cites)
         if fn in LINEAR_FORWARD and x.law == "gaussian":
             # any variance, a lower (upper) bound on it: lo v <= E phi(z)^2 <= hi v
             claim, lo, hi = LINEAR_FORWARD[fn]
             result = Reading(x.ms.scale(lo), None if x.ms_hi is None else x.ms_hi.scale(hi), half_abs, "other",
                              x.cites + (claim,), x.assumptions, abs_cites=("act_abs_mean",))
-            return _activation_reading(fn, x, result)
+            return result
         return Unavailable(f"{op.output.name}: {fn} forward of a {x.law}{'' if x.exact else ' lower-bound'} input "
                            f"(scale {x.ms.x}): no closed-form moment (act_gaussian_brackets covers tanh / silu / "
                            "sigmoid / gelu of an exact Theta(1) Gaussian; act_silu_lower / act_gelu_lower silu and "
@@ -1234,6 +1232,8 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
         return result
     if k in ("bias", "reshape", "stream"):
         return g
+    if k == "act" and (reason := _user_activation_reason(op.attrs["fn"])) is not None:
+        return Unavailable(f"{op.output.name} backward: {reason}")
     if k == "act" and op.attrs["fn"] == "relu":
         x = fwd[op.inputs[0].name]
         if isinstance(x, Unavailable) or x.law != "gaussian" or g.law != "gaussian":
@@ -1243,7 +1243,7 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
             _reading(half * g.ms, None if g.ms_hi is None else half * g.ms_hi, "half_gaussian",
                      g.cites + ("mlp_init_backward",), g.assumptions, exact=g.exact, nz=half * g.nonzero), g,
             occurrences=forward_dependencies)
-        return _activation_reading(op.attrs["fn"], g, result)
+        return result
     if k == "act" and op.attrs["fn"] in SUP_DERIVATIVE:
         fn, x = op.attrs["fn"], fwd[op.inputs[0].name]
         sup_cite = (SUP_PROVED[fn],)                                       # the claim proving sup|phi'|
@@ -1259,7 +1259,7 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
                         g.cites + (lower_claim, "act_gaussian_brackets"),
                         g.assumptions + ("gradient_independence",), g.nz,
                         g.abs_cites + sup_cite if abs_ is not None else ()), g, occurrences=forward_dependencies)
-            return _activation_reading(fn, g, result)
+            return result
         if fn not in FLAT_DERIVATIVE:
             return Unavailable(f"{fn} backward at {op.output.name}: needs an exact Theta(1) Gaussian pre-activation")
         claim, lo, hi = FLAT_DERIVATIVE[fn]                  # lo <= E phi'(z)^2 <= hi at every variance
@@ -1269,7 +1269,7 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
                     g.cites + (claim, "act_gaussian_brackets"),
                     g.assumptions + ("gradient_independence",), g.nz,
                     g.abs_cites + sup_cite if abs_ is not None else ()), g, occurrences=forward_dependencies)
-        return _activation_reading(fn, g, result)
+        return result
     if k == "norm":
         result = _norm_backward(op, g, fwd, cfg)
         if isinstance(result, Reading):
@@ -1768,8 +1768,11 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
     from . import CLAIMS, shift_exp
 
     src, activations = _readout_source(op)
+    for fn in activations:
+        if (reason := _user_activation_reason(fn)) is not None:
+            t.reason = f"readout {op.output.name}: {reason}"
+            return
     chain = [fn for fn in activations if fn != "identity"]
-    premise = next((binding for fn in activations if (binding := ACTIVATIONS.premise(fn)) is not None), None)
     if src is None or src.kind not in ("bias", "norm") or src.param is None:
         t.reason = f"readout {op.output.name}: the shifted input has no elementwise parameter source"
         return
@@ -1831,7 +1834,6 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
     eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
     s2, n = cfg.init(op).sq(), cfg.size(op.inputs[0].dims)
     cites, assumptions = _merge(*[r for r in (u, delta, pre, x) if r is not None and isinstance(r, Reading)])
-    prior_cites = cites
     side = []
     ms_u = u.ms_hi
     if transform == "sgd":
@@ -1841,12 +1843,12 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             exact = u.exact and (x is None or x.exact)
         elif bracket:
             claim = CLAIMS.get(f"smooth_readout_bracket_{fn}")
-            with assuming_claims(premise):
-                lower = SMOOTH_READOUT_BRACKET_LOWER if claim is None else claim.value("lower")
-            mean = c * u.ms * Q(lit(lower))
+            if claim is None:
+                t.reason = f"readout {op.output.name} through {fn}: missing uniform readout bracket claim"
+                return
+            mean = c * u.ms * Q(lit(claim.value("lower")))
             exact = False
-            if claim is not None:
-                cites = cites + ("gaussian_stein", claim.name)
+            cites = cites + ("gaussian_stein", claim.name)
         elif taylor:
             # -E[u G] >= c E[F'(s)^2] (E u^2 - S2 sqrt(2/pi) c (E u^2)^(3/2)): the first-order term -u F'(s) d = c F'(s)^2 u^2
             # for d = -c F'(s) u, minus |u| S2 d^2 / 2 (Taylor), s independent of u, E|u|^3 = 2 sqrt(2/pi) (E u^2)^(3/2)
@@ -1974,10 +1976,6 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
     exact = exact and _dominated((n * s2).x, Mono())
     what = f"change of {op.output.name} = W (F(s + k ds) - F(s)) through the update of {src.output.name}"
     t.entries = [Entry(f"{t.target}: ms({what}) at step 1, {'exact' if exact else 'lower bound'}", coef.e)] + side
-    if premise is not None:
-        read_under(premise)
-        cites = prior_cites
-        assumptions += (premise.name,)
     t.exact, t.cites = exact, _unique(cites + READOUT_CITES)
     t.assumptions = _unique(assumptions + READOUT_ASSUMPTIONS)
     t.rows = t.rows + [f"(readout of {src.output.name}'s update through {'+'.join(chain) or 'the identity'})"]

@@ -943,8 +943,9 @@ def ns_divided_difference(steps: int, s: float, t: float) -> float:
         raise ValueError("ns_divided_difference requires finite real inputs")
     # Use Python integers so fixed-width scalar powers cannot wrap.
     s, t = (int(x) if isinstance(x, Integral) else x for x in (s, t))
+    a, b, c = NEWTON_SCHULZ
     try:
-        result = QUINTIC_DIVIDED_DIFFERENCE.formula(*NEWTON_SCHULZ, steps, s, t)
+        result = QUINTIC_DIVIDED_DIFFERENCE.evaluate(a=a, b=b, c=c, steps=steps, s=s, t=t)
     except OverflowError as exc:
         raise ValueError("ns_divided_difference requires a finite result") from exc
     if not math.isfinite(result):

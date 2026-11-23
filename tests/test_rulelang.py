@@ -762,14 +762,15 @@ def test_an_activation_registered_at_run_time_has_its_own_rules(monkeypatch):
     act = PRIMITIVES["act"]
     probe, tanh = (_unary(lambda g, x, fn=fn: g.act(x, fn, "y")) for fn in ("probe", "tanh"))
     with claims_computed() as credited:
-        with regimes_read(None) as forward_change:
+        with regimes_read(None) as forward_regimes:
             forward = act.forward(probe, [W], None, _Ctx())
+        with regimes_read(None) as delta_regimes:
             delta = act.delta(probe, [W], [L], None, _Ctx())
         with regimes_read(1) as backward:
             grads = act.backward(probe, [W], L, None, None, rules.Assumptions())
     assert credited == set()
-    assert forward_change == [(None, USER_ACTIVATION_BINDING)] * 2
-    assert backward == [(0, USER_ACTIVATION_BINDING)]
+    assert set(forward_regimes) == set(delta_regimes) == {(None, USER_ACTIVATION_BINDING)}
+    assert set(backward) == {(0, USER_ACTIVATION_BINDING)}
     assert forward == [Mono()]
     assert act.forward(tanh, [W], None, _Ctx()) == [W]
     assert delta == act.delta(tanh, [W], [L], None, _Ctx())

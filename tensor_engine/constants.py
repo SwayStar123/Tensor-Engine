@@ -113,31 +113,44 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     (`Activation.second_moment_claim`, e.g. relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1 / 2); the others by
     composite Gauss-Legendre quadrature at the activation's own length scale (O(1) in x, so 1 / input_rms in z):
     accurate at every input scale (`gaussian_mean`)."""
-    claim = _gaussian(fn).second_moment_claim
+    return _act_rms(fn, _gaussian(fn), input_rms)
+
+
+def _act_rms(fn, activation, input_rms: float) -> float:
+    claim = activation.second_moment_claim
     if claim is not None:
         if not math.isfinite(input_rms) or input_rms < 0:
             raise ValueError(f"{fn}: input RMS must be finite and nonnegative, got {input_rms}")
         with assuming_claims(ACTIVATIONS.premise(fn)):
             return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))
-    return math.sqrt(act_moment(fn, 2, input_rms))
+    return math.sqrt(_act_moment(activation, 2, input_rms))
 
 
 def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
     """E[fn(x)^p] for x ~ N(0, input_rms^2) by composite Gauss-Legendre quadrature at the activation's own length scale
     (`gaussian_mean`); exactly fn(0)^p at input RMS 0."""
+    return _act_moment(ACTIVATIONS[fn] if input_rms == 0 else _gaussian(fn), p, input_rms)
+
+
+def _act_moment(activation, p: int, input_rms: float) -> float:
     r = abs(input_rms)
-    f = _numpy(fn)
+    f = activation.numpy
     if r == 0:
         return float(f(np.array(0.0))) ** p
-    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
+    breaks = tuple(x / r for x in activation.breakpoints)
     return gaussian_mean(lambda z: f(r * z) ** p, feature=1.0 / r, breaks=breaks)
 
 
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
     (RMS input_rms) have correlation rho. Computed by feature-scale quadrature."""
-    return _remembered("act_corr", fn, input_rms, rho, lambda: scalar_moments(
-        fn, _numpy(fn), input_rms, rho, _gaussian(fn).breakpoints, act_rms(fn, input_rms) ** 2)[1])
+    activation = _gaussian(fn)
+    ms = None if activation.second_moment_claim is None else _act_rms(fn, activation, input_rms) ** 2
+    def compute():
+        mean_square = _act_rms(fn, activation, input_rms) ** 2 if ms is None else ms
+        return scalar_moments(fn, activation.numpy, input_rms, rho, activation.breakpoints, mean_square)[1]
+
+    return _remembered("act_corr", fn, activation, input_rms, rho, compute, ms)
 
 
 # (reading, activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids
@@ -146,10 +159,9 @@ def act_corr(fn: str, input_rms: float, rho: float) -> float:
 _CORRELATIONS: dict = {}
 
 
-def _remembered(reading: str, fn: str, input_rms: float, rho: float, compute):
-    kept = (_numpy(fn), _GL_NODES, _GL_WEIGHTS, quad)
-    declared = _gaussian(fn)
-    key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, declared.second_moment_claim,
+def _remembered(reading: str, fn: str, declared, input_rms: float, rho: float, compute, mean_square=None):
+    kept = (declared.numpy, _GL_NODES, _GL_WEIGHTS, quad)
+    key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, mean_square,
            GL_ORDER, PANEL, TAIL, _INV_SQRT_2PI, *map(id, kept))
     if key not in _CORRELATIONS:
         _CORRELATIONS[key] = compute(), kept
@@ -259,14 +271,15 @@ def _scaled_corr(operation: str, label: str, points, f, r: float, rho: float, co
 
 def _act_corr_derivative(fn: str, input_rms: float, rho: float) -> float:
     """Correlation of an activation's central-difference derivative."""
-    return _remembered("act_corr_map derivative", fn, input_rms, rho,
-                       lambda: _derivative_corr(fn, input_rms, rho))
+    activation = _gaussian(fn)
+    return _remembered("act_corr_map derivative", fn, activation, input_rms, rho,
+                       lambda: _derivative_corr(fn, activation, input_rms, rho))
 
 
-def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
+def _derivative_corr(fn: str, activation, input_rms: float, rho: float) -> float:
     if not -1.0 <= rho <= 1.0:
         raise ValueError(f"act_corr_map rho must be in [-1, 1], got {rho}")
-    f = _numpy(fn)
+    f = activation.numpy
     r = abs(input_rms)
     h = 1e-5
 
@@ -274,11 +287,11 @@ def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
         return (f(x + h) - f(x - h)) / (2 * h)
 
     if r == 0:
-        value = _gaussian(fn).derivative_at_zero
+        value = activation.derivative_at_zero
         if value == 0:
             raise DerivationError(f"act_corr_map is undefined for {fn} at zero input RMS")
         return 1.0
-    points = tuple(point + offset for point in _gaussian(fn).breakpoints for offset in (-h, 0.0, h))
+    points = tuple(point + offset for point in activation.breakpoints for offset in (-h, 0.0, h))
     norm = gaussian_mean(lambda z: g(r * z) ** 2, feature=1.0 / r, breaks=tuple(point / r for point in points))
     if norm == 0:
         raise DerivationError(f"act_corr_map is undefined for {fn}: activation second moment is zero")
@@ -289,18 +302,12 @@ def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
     """The vectorised map rho -> E[g(x) g(y)] / E[g(x)^2] of an activation's output correlation (``derivative``: of its backward
     factor fn'(x)) from its inputs', by feature-scaled quadrature (Mehler's formula; h(1) = 1)."""
     correlate = _act_corr_derivative if derivative else act_corr
-    cache = {}
-
-    def scalar(rho: float) -> float:
-        if rho not in cache:
-            cache[rho] = correlate(fn, input_rms, rho)
-        return cache[rho]
 
     def mapped(rho):
         values = np.asarray(rho, dtype=float)
         if values.ndim == 0:
-            return scalar(float(values))
-        return np.array([scalar(float(value)) for value in values.flat]).reshape(values.shape)
+            return correlate(fn, input_rms, float(values))
+        return np.array([correlate(fn, input_rms, float(value)) for value in values.flat]).reshape(values.shape)
 
     return mapped
 

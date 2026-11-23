@@ -394,9 +394,9 @@ def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatc
         largest = max(largest, values.size)
         return original.numpy(x)
 
-    monkeypatch.setitem(ACTIVATIONS, "tanh", replace(original, numpy=observed))
+    monkeypatch.setitem(ACTIVATIONS, "observed_tanh", replace(original, numpy=observed))
     rho = 0.37
-    actual = constants.act_corr("tanh", 1000.0, rho)
+    actual = constants.act_corr("observed_tanh", 1000.0, rho)
     limiting_value = 2 / math.pi * math.asin(rho)
     assert actual == pytest.approx(limiting_value, abs=3e-4)
     assert largest <= constants.GL_ORDER * 4096
@@ -437,7 +437,10 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     correlation = constants._act_corr_value
     monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
 
-    def reading(fn="gelu", r=1.3, rho=0.4, derivative=False):
+    declared = ACTIVATIONS["gelu"]
+    monkeypatch.setitem(ACTIVATIONS, "memo_gelu", declared)
+
+    def reading(fn="memo_gelu", r=1.3, rho=0.4, derivative=False):
         return constants.act_corr_map(fn, r, derivative)(rho)
 
     fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
@@ -455,14 +458,13 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
         return len(computed) == before + 2
 
     assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
-    declared = ACTIVATIONS["gelu"]
-    monkeypatch.setitem(ACTIVATIONS, "gelu", replace(declared, numpy=lambda x: 2 * declared.numpy(x)))
-    assert misses()
-    monkeypatch.setitem(ACTIVATIONS, "gelu", declared)
-    assert not misses()
-    monkeypatch.setitem(ACTIVATIONS, "gelu", replace(declared, breakpoints=(0.5,)))
-    assert misses()
-    monkeypatch.setitem(ACTIVATIONS, "gelu", declared)
+    for changed in (replace(declared, numpy=lambda x: 2 * declared.numpy(x)), replace(declared, breakpoints=(0.5,))):
+        with monkeypatch.context() as patched:
+            del ACTIVATIONS["memo_gelu"]
+            patched.setitem(ACTIVATIONS, "memo_gelu", changed)
+            assert misses()
+        ACTIVATIONS["memo_gelu"] = declared
+        assert not misses()
     for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
                         ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
                         ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):
@@ -471,8 +473,38 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
             assert misses(), name
     assert not misses()
 
-    exact = act_corr("abs", 1.3, 0.4)
+    declared = ACTIVATIONS["abs"]
+    with monkeypatch.context() as patched:
+        patched.setitem(ACTIVATIONS, "memo_abs", declared)
+        exact = act_corr("memo_abs", 1.3, 0.4)
     before = len(computed)
-    monkeypatch.setitem(ACTIVATIONS, "abs", replace(ACTIVATIONS["abs"], second_moment_claim=None))
-    assert act_corr("abs", 1.3, 0.4) == pytest.approx(exact)
+    monkeypatch.setitem(ACTIVATIONS, "memo_abs", replace(declared, second_moment_claim=None))
+    assert act_corr("memo_abs", 1.3, 0.4) == pytest.approx(exact)
     assert len(computed) == before + 1
+
+
+@pytest.mark.parametrize("reader", [
+    lambda name: lambda rho: act_corr(name, 1.0, rho),
+    lambda name: constants.act_corr_map(name, 1.0),
+    lambda name: constants.act_corr_map(name, 1.0, derivative=True),
+])
+def test_user_activation_correlation_logs_its_binding_on_cache_hits(monkeypatch, reader):
+    from tensor_engine.activations import USER_ACTIVATION_BINDING
+    from tensor_engine.claims.core import claims_computed, regimes_read
+
+    monkeypatch.setitem(ACTIVATIONS, "abs_alias", ACTIVATIONS["abs"])
+    monkeypatch.setattr(constants, "_CORRELATIONS", {})
+    correlate = reader("abs_alias")
+    with claims_computed() as credit, regimes_read(None) as cold:
+        value = correlate(0.0)
+    assert not credit
+    assert cold and set(cold) == {(None, USER_ACTIVATION_BINDING)}
+
+    def miss(*args):
+        pytest.fail("warm correlation cache recomputed the value")
+
+    monkeypatch.setattr(constants, "_act_corr_value", miss)
+    with claims_computed() as credit, regimes_read(None) as warm:
+        assert correlate(0.0) == value
+    assert not credit
+    assert warm == cold

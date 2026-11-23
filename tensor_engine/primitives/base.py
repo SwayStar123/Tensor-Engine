@@ -478,7 +478,7 @@ class Primitive:
         """Every operand read of this variant, declared or the rule set's (for introspection), with a re-selecting
         ranking's margin (`margin_reads`)."""
         return self.declared_regime_reads(op) + margin_reads(op) + (
-            () if self.rule_set is None else semantics.regime_reads(self._rules(), op))
+            () if self.rule_set is None else semantics.regime_reads(self._rules(op), op))
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
@@ -645,24 +645,24 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        return semantics.forward(self._rules(), op, xs, p, ctx)
+        return semantics.forward(self._rules(op), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
         scales and changes (``dxs[i]`` None: no change in this channel)."""
-        return semantics.delta(self._rules(), op, xs, dxs, p, ctx)
+        return semantics.delta(self._rules(op), op, xs, dxs, p, ctx)
 
     def backward(self, op: Op, xs: list, g, p, factor, a) -> list:
         """The gradient scale of each input, given the output's ``g``, the op's fused multiplier ``factor`` (None
         without one) and the `Assumptions` ``a``."""
-        return semantics.backward(self._rules(), op, xs, g, p, factor, a)
+        return semantics.backward(self._rules(op), op, xs, g, p, factor, a)
 
     def param_activation(self, op: Op, xs: list, a, factor=ONE):
         """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only
         ops with a parameter define it."""
-        return semantics.param_activation(self._rules(), op, xs, a, factor)
+        return semantics.param_activation(self._rules(op), op, xs, a, factor)
 
-    def _rules(self):
+    def _rules(self, op):
         if self.rule_set is None:
             raise NotImplementedError(self.kind)
         return self.rule_set

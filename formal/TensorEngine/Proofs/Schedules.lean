@@ -115,25 +115,34 @@ theorem horizon_cancel_scale (a b x z y : ℝ) (ha : a ≠ 0) (hb : b ≠ 0) :
   have hquot : (a / b) * (x / z) = (a * x) / (b * z) := by rw [div_mul_div_comm]
   rw [← hquot, ← mul_add, ← mul_assoc, hscale, one_mul]
 
-theorem sde_horizon_response_identity_holds : sde_horizon_response_identity := by
-  refine ⟨?_, ?_, ?_⟩
-  · intro a b c h e l rho M V gamma1 gamma2 theta
-    by_cases ha : a = 0
-    · simp [ha]
-    by_cases hb : b = 0
-    · simp [hb]
-    rw [if_neg (not_or.mpr ⟨ha, hb⟩), horizon_sqrt_factor]
-    let z := (if b < 0 then -Real.sqrt (V / gamma2) else Real.sqrt (V / gamma2)) + e
-    have hden :
-        b * (if b < 0 then -Real.sqrt (V / gamma2) else Real.sqrt (V / gamma2)) + e * b = b * z := by
-      dsimp [z]
+theorem horizon_adamw_total_division (a b c h e l rho M V gamma1 gamma2 theta : ℝ) :
+    -(c * h * b / a) * rho *
+        (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) +
+          (l * a / b) * theta) =
+      (if a = 0 ∨ b = 0 then 0 else
+        -c * h * rho *
+          (((M / gamma1) /
+            ((if b < 0 then -Real.sqrt (V / gamma2)
+              else Real.sqrt (V / gamma2)) + e)) + l * theta)) := by
+  by_cases ha : a = 0
+  · simp [ha]
+  by_cases hb : b = 0
+  · simp [hb]
+  rw [if_neg (not_or.mpr ⟨ha, hb⟩), horizon_sqrt_factor]
+  let z := (if b < 0 then -Real.sqrt (V / gamma2) else Real.sqrt (V / gamma2)) + e
+  have hden :
+      b * (if b < 0 then -Real.sqrt (V / gamma2) else Real.sqrt (V / gamma2)) + e * b = b * z := by
+    dsimp [z]
+    ring
+  rw [hden]
+  calc
+    _ = (-c * h * rho) * ((b / a) * ((a * (M / gamma1)) / (b * z) + (a / b) * (l * theta))) := by
+      simp only [div_eq_mul_inv]
       ring
-    rw [hden]
-    calc
-      _ = (-c * h * rho) * ((b / a) * ((a * (M / gamma1)) / (b * z) + (a / b) * (l * theta))) := by
-        simp only [div_eq_mul_inv]
-        ring
-      _ = _ := by rw [horizon_cancel_scale a b (M / gamma1) z (l * theta) ha hb]
+    _ = _ := by rw [horizon_cancel_scale a b (M / gamma1) z (l * theta) ha hb]
+
+theorem sde_horizon_response_identity_holds : sde_horizon_response_identity := by
+  constructor
   · intro lr K m dl
     constructor <;> intro h <;> linarith only [h]
   · intro lr K m Gamma dl

@@ -12,7 +12,7 @@ from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
-from ..claims.core import assuming_claims
+from ..claims.core import read_under
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -36,9 +36,14 @@ def binding_premise(op) -> Stated | None:
 def executed(op) -> str:
     """The registry key of the function ``op`` executes (a family member at its parameter, `activations.key`)."""
     fn = op.attrs["fn"]
+    if binding_premise(op) is not None:
+        binding = ACTIVATIONS.binding(fn)
+        if binding is None or op.attrs.get("binding") != binding:
+            raise DerivationError(f"activation binding {fn!r} changed after graph construction")
+        return fn
     parameter = ACTIVATIONS[fn].parameter
-    return key(fn, {} if parameter is None or parameter.option not in op.attrs
-               else {parameter.option: op.attrs[parameter.option]})
+    return (fn if parameter is None or parameter.option not in op.attrs
+            else key(fn, {parameter.option: op.attrs[parameter.option]}))
 
 
 def range_claims(fn: str) -> tuple[str, ...]:
@@ -73,14 +78,14 @@ def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
 def subgaussian_read(op) -> bool:
     """Whether an act op reads its input under `assumptions.subgaussian_input` (`_range_premises`): its rules then cite
     its sub-Gaussian claims in place of its range claims, whose statements hypothesise a bounded range (`_by_fn`)."""
-    return ACTIVATIONS[op.attrs["fn"]].on_range is not None and subgaussian(entry_tail(op.inputs[0]))
+    return ACTIVATIONS[executed(op)].on_range is not None and subgaussian(entry_tail(op.inputs[0]))
 
 
 def capped(x: Tensor) -> bool:
     """Whether an activation with a cap (`Activation.magnitude`) produces ``x``: its entries are bounded at every size
     and step, whatever its input's training does (a bounded range at init, `entry_tail`, may drift)."""
     op = x.producer
-    return op is not None and op.kind == Act.kind and _cap(op.attrs["fn"]) is not None
+    return op is not None and op.kind == Act.kind and _cap(executed(op)) is not None
 
 
 def _cap(fn: str) -> float | None:
@@ -147,25 +152,6 @@ def _rule_set(table: tuple) -> rulelang.RuleSet:
         claim_premise=binding_premise)
 
 
-class _Registry:
-    """The activation registry as last read and its rules (rebuilt only when the registry changed)."""
-    snapshot = dict(ACTIVATIONS.shipped)
-    shipped = _rule_set(tuple(sorted(snapshot.items())))
-    rules = shipped
-
-
-def _registered() -> rulelang.RuleSet:
-    """The rules for the registry as it is now (activations can be registered at run time; `claims` and the generated
-    Lean rule cover the registry at import and generation time)."""
-    snapshot = _Registry.snapshot
-    if len(snapshot) != len(ACTIVATIONS) or any(ACTIVATIONS.get(fn) is not a for fn, a in snapshot.items()):
-        snapshot = dict(ACTIVATIONS)
-        shipped = len(snapshot) == len(ACTIVATIONS.shipped) and all(ACTIVATIONS.premise(fn) is None for fn in snapshot)
-        _Registry.rules = _Registry.shipped if shipped else _rule_set(tuple(sorted(snapshot.items())))
-        _Registry.snapshot = snapshot
-    return _Registry.rules
-
-
 class Act(Primitive):
     kind = "act"
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
@@ -194,10 +180,13 @@ class Act(Primitive):
     def position_map(self, op):
         return POSITION_WISE  # elementwise
 
-    def _rules(self):
-        return _registered()
+    def _rules(self, op):
+        fn = executed(op)
+        if fn == op.attrs["fn"] and binding_premise(op) is None:
+            return self.rule_set
+        return _rule_set(((op.attrs["fn"], ACTIVATIONS[fn]),))
 
-    rule_set = _Registry.shipped
+    rule_set = _rule_set(tuple(sorted(ACTIVATIONS.shipped.items())))
     claims = rule_set.claims()
 
     builders = ("act",)
@@ -213,7 +202,7 @@ class Act(Primitive):
             if part is not None:
                 terms.extend(rules.backward(op, xs, part, p, factor, a))
             dev = sym.devs[0].get(axis)
-            activation = ACTIVATIONS[op.attrs["fn"]]
+            activation = ACTIVATIONS[executed(op)]
             if dev is not None and not activation.preserves_values:
                 # Smooth phi' varies linearly in dx/x.  At a kink, a fraction dx/x of entries cross it, so the
                 # RMS derivative difference is its square root (the input law has bounded density there).
@@ -228,12 +217,13 @@ class Act(Primitive):
         parameter (leaky_relu's ``negative_slope``), in its range (`activations.member`)."""
         if fn not in ACTIVATIONS:
             raise ValueError(f"unsupported activation {fn!r}")
-        fn, params = member(fn, params)     # an endpoint is the activation it equals, outside the range is refused
-        if params:
-            ACTIVATIONS[key(fn, params)]
+        fn, params = member(fn, params)
         name = name or f"{fn}({x.name})"
-        if _ranged(fn) and _range_premises(name, fn, x) is None:
-            raise DerivationError(_unranged(name, fn, x))
+        resolved = key(fn, params) if params else fn
+        if _ranged(resolved) and _range_premises(name, resolved, x) is None:
+            raise DerivationError(_unranged(name, resolved, x))
+        if (binding := ACTIVATIONS.binding(fn)) is not None:
+            return graph._op(Act.kind, (x,), x.dims, name, fn=resolved, binding=binding)
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
     def output_layout(self, op):
@@ -245,7 +235,7 @@ class Act(Primitive):
         1 / pi)."""
         if laws[0] is not Law.DIFFUSE:
             return laws[0]
-        a = ACTIVATIONS[op.attrs["fn"]]
+        a = ACTIVATIONS[executed(op)]
         if a.odd:
             return Law.DIFFUSE
         if a.scale != "homogeneous" and scales[op.inputs[0].name] != ONE:
@@ -256,7 +246,7 @@ class Act(Primitive):
         return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else "")     # its rules differ (`_by_fn`)
 
     def own_stated(self, op, assumptions=None):
-        fn = op.attrs["fn"]
+        fn = executed(op)
         regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
         own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
         if (premise := binding_premise(op)) is not None:
@@ -271,7 +261,7 @@ class Act(Primitive):
     def entry_floor(self, op, floors):
         # at least a positive constant as its `Activation.positive_floor` says (sigmoid(-M), e^-M on an input a capped
         # activation bounds by M at every step, `capped`), else nonnegative as declared; sqrt keeps its input's floor
-        a = ACTIVATIONS[op.attrs["fn"]]
+        a = ACTIVATIONS[executed(op)]
         if a.floored:
             return floors[0]
         if a.positive_floor == "always" or a.positive_floor == "bounded_input" and capped(op.inputs[0]):
@@ -282,52 +272,52 @@ class Act(Primitive):
         # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry); |phi(x)| <= a + b |x|
         # keeps the input's tail; an on-range phi keeps only a bounded range (exp of a sub-Gaussian entry is
         # lognormal-like)
-        a = ACTIVATIONS[op.attrs["fn"]]
-        if _cap(op.attrs["fn"]) is not None:
+        a = ACTIVATIONS[executed(op)]
+        if a.magnitude is not None and a.magnitude[2] is not None:
             return Tail(BOUNDED, frozenset() if tails[0] is None else tails[0].along)
         if a.on_range is not None:
             return tails[0] if bounded(tails[0]) else None
         return tails[0]
 
     def scalar_function(self, op):
-        return ACTIVATIONS[op.attrs["fn"]].breakpoints
+        return ACTIVATIONS[executed(op)].breakpoints
 
     def contraction_certificate(self, op):
-        return ACTIVATIONS[op.attrs["fn"]].float32_contraction
+        return ACTIVATIONS[executed(op)].float32_contraction
 
     def value_preserving_inputs(self, op):
-        return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
+        return (0,) if ACTIVATIONS[executed(op)].preserves_values else ()
 
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
 
     def channel_law(self, op, inner):
         law = inner()
-        return law if law is None or ACTIVATIONS[op.attrs["fn"]].preserves_values else law.mapped(op)
+        return law if law is None or ACTIVATIONS[executed(op)].preserves_values else law.mapped(op)
 
     def overlap_carry(self, op, i):
-        return Carry(Role.SAME) if ACTIVATIONS[op.attrs["fn"]].preserves_values else None
+        return Carry(Role.SAME) if ACTIVATIONS[executed(op)].preserves_values else None
 
     def order_preserving(self, op, dim):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
+        return ACTIVATIONS[executed(op)].strictly_monotone
 
     def noncancelling(self, op):
         # positive entries: a strictly positive phi, or a floored one on its positive floor (sqrt(0) = 0)
-        return ACTIVATIONS[op.attrs["fn"]].strictly_positive or entry_floor(op.output) == POSITIVE
+        return ACTIVATIONS[executed(op)].strictly_positive or entry_floor(op.output) == POSITIVE
 
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is
-        return [passes(out, ALL if ACTIVATIONS[op.attrs["fn"]].preserves_values else ())]
+        return [passes(out, ALL if ACTIVATIONS[executed(op)].preserves_values else ())]
 
     def rescaling(self, op):
         # a positively homogeneous activation (`activations.SCALE_CLASSES`): phi(c x) = c phi(x); the others pinned
-        return rescaled(op, {0: 1} if ACTIVATIONS[op.attrs["fn"]].scale == "homogeneous" else {})
+        return rescaled(op, {0: 1} if ACTIVATIONS[executed(op)].scale == "homogeneous" else {})
 
     def coherence_sign(self, op, own):
         """A monotone phi keeps each term's sign. A trained matrix reading its output has an own-update term that
         reads E[phi(h) phi(h')], >= 0 at every constant for a one-signed phi and for an odd one by pairing (proved at
         every depth for a strictly increasing C^1 phi, `claims.SOUNDNESS_STAGE1`; `assumptions.readout_coherence`)."""
-        fn = op.attrs["fn"]
+        fn = executed(op)
         a = ACTIVATIONS[fn]
         if not a.monotone:
             return f"{fn} is not monotone"
@@ -340,7 +330,7 @@ class Act(Primitive):
 
     def hidden_after(self, op, hidden):
         # phi(0) = 0; phi(-inf) is not -inf
-        return KEPT if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
+        return KEPT if hidden == ZERO and ACTIVATIONS[executed(op)].zero_at_zero else None
 
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
@@ -351,7 +341,7 @@ class Act(Primitive):
 
     # ----- structural zeros: phi(x), with phi(0) and phi'(0) of the executed function (declared, `activations`) -----
     def forward_zero(self, op, z, pz):
-        return z[0] and ACTIVATIONS[op.attrs["fn"]].zero_at_zero
+        return z[0] and ACTIVATIONS[executed(op)].zero_at_zero
 
     def forward_value(self, op, values, pz):
         # phi(c) on a flat piece (or at 0 with phi(0) == 0); elsewhere its exact value is not computed
@@ -374,17 +364,17 @@ class Act(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
+        return xs[0] if ACTIVATIONS[executed(op)].odd else provenance.par_generic(xs[0])
 
     def odd_slots(self, op):
-        return (0,) if ACTIVATIONS[op.attrs["fn"]].odd else ()
+        return (0,) if ACTIVATIONS[executed(op)].odd else ()
 
     # ----- Lipschitz certificate: entrywise |phi(x) - phi(x')| <= L |x - x'|, |phi(x)| <= min(a + b |x|, cap) ------
     def lipschitz_layouts(self, op):
         return True                    # entrywise
 
     def lipschitz(self, op, xs, weight, ctx):
-        act, (x,) = ACTIVATIONS[op.attrs["fn"]], xs
+        act, (x,) = ACTIVATIONS[executed(op)], xs
         if act.floored:
             return no_rule(op, f"{op.attrs['fn']}'s constant 1 / (2 sqrt m) needs its input floor m, which the "
                                "certificate does not track")
@@ -408,16 +398,16 @@ class Act(Primitive):
 
     def netsor(self, op, ctx):
         """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""
-        fn = op.attrs["fn"]
+        fn = executed(op)
+        if (premise := binding_premise(op)) is not None:
+            read_under(premise)
+            return Outside(f"act {op.output.name!r}: no proved Lipschitz constant for user activation {fn!r}")
         claim = _lipschitz_claim(fn)
         constant = f"lipschitz_{fn}"
         if constant not in dict(claim.constants):
             return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")
-        member = executed(op)
-        activation = ACTIVATIONS[member]
-        with assuming_claims(binding_premise(op)):
-            lipschitz = claim.value(constant)
-        return Nonlin(member, lipschitz, abs(float(activation.numpy(0.0))), activation.homogeneity_claim)
+        activation = ACTIVATIONS[fn]
+        return Nonlin(fn, claim.value(constant), abs(float(activation.numpy(0.0))), activation.homogeneity_claim)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):
@@ -450,7 +440,7 @@ class Act(Primitive):
                             along=_derivative_along(hd, correlation, g.along), **radial(g)),)
         # the output's correlation across uses is the activation's Mehler map of its input's, and so is that of its
         # entries along fixed axes, about the activation's mean
-        activation = ACTIVATIONS[op.attrs["fn"]]
+        activation = ACTIVATIONS[fn]
 
         def radial(g):
             # (g o f'(x)) . x = g . f(x) for a positively homogeneous f, whose f'^2 and x^2 are independent (f' reads
@@ -483,7 +473,7 @@ class Act(Primitive):
     def limit(self, op, model, xs, layer, name):
         """The map expanded in r; a kinked one records how far the step takes its input toward a kink
         (`LimitModel.crossing_reach`)."""
-        x, kinks = xs[0], ACTIVATIONS[op.attrs["fn"]].breakpoints
+        x, kinks = xs[0], ACTIVATIONS[executed(op)].breakpoints
         if kinks:
             init = model.init_input(name, x.value)
             if not model.at_init:

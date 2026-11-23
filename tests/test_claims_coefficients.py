@@ -356,13 +356,11 @@ def test_silu_sgd_readout_consumes_the_proved_uniform_bracket(monkeypatch):
     assert "smooth_readout_bracket_silu" in readout.cites
     assert "smooth_readout_bracket_gelu" not in readout.cites
     assert "smooth_shift_taylor" not in readout.assumptions
-    from dataclasses import replace
-    from tensor_engine.activations import ACTIVATIONS
-    monkeypatch.setitem(ACTIVATIONS, "silu", replace(ACTIVATIONS["silu"], readout_bracket=None))
+    monkeypatch.delitem(CLAIMS, "smooth_readout_bracket_silu")
     _, _, targets, certificate = certify(SHIPPED["MlpSiluSgd"])
     readout = next(t for t in targets if t.target == "sigma[W_out]")
     assert not readout.certified
-    assert readout.reason == "readout W_out through silu: activation 'silu' lacks proved uniform readout bracket facts"
+    assert readout.reason == "readout W_out through silu: missing uniform readout bracket claim"
     assert all("change of h1" not in label for label, _, _ in certificate.coefs)
 
 
@@ -376,18 +374,28 @@ def test_readout_bracket_claim_identity_comes_from_activation_record():
         assert activation.readout_bracket.derivative in claim.lean_identity
 
 
-def test_rebound_readout_bracket_is_stated(monkeypatch):
-    from dataclasses import replace
-
+def test_user_alias_has_no_name_indexed_coefficient_certificate(monkeypatch):
     from tensor_engine.activations import ACTIVATIONS, USER_ACTIVATION_BINDING
+    from tensor_engine.claims.core import regimes_read
+    from tensor_engine.graph import Graph
 
-    silu = ACTIVATIONS["silu"]
-    monkeypatch.setitem(ACTIVATIONS, "silu", replace(silu, readout_bracket=ACTIVATIONS["gelu"].readout_bracket))
-    _, _, targets, _ = certify(SHIPPED["MlpSiluSgd"])
-    readout = next(t for t in targets if t.target == "sigma[W_out]")
-    assert readout.certified
-    assert USER_ACTIVATION_BINDING.name in readout.assumptions
-    assert "smooth_readout_bracket_silu" not in readout.cites
+    monkeypatch.setitem(ACTIVATIONS, "alias", ACTIVATIONS["silu"])
+    graph = Graph()
+    x = graph.input("x", graph.dim("in"))
+    activation = graph.act(x, "alias", "activation")
+    readout = graph.linear(activation, graph.dim("out"), "W_out")
+    unit = cc.C(1)
+    gaussian = cc._reading(unit, unit, "gaussian", exact=True)
+    reason = "no coefficient certificate for user activation 'alias'"
+    with regimes_read(None) as regimes:
+        forward = cc._forward(activation.producer, [gaussian], None)
+        backward = cc._backward(activation.producer, 0, gaussian, {x.name: gaussian}, None)
+        target = cc.Target("sigma[W_out]", None, [])
+        cc._readout_coefficient(readout.producer, [], None, {}, {}, None, None, target)
+    assert isinstance(forward, cc.Unavailable) and reason in forward.reason
+    assert isinstance(backward, cc.Unavailable) and reason in backward.reason
+    assert target.reason == f"readout W_out: {reason}"
+    assert regimes == [(None, USER_ACTIVATION_BINDING)] * 3
 
 
 def test_smooth_readout_bracket_uses_lower_nonexact_gaussian_moment(monkeypatch):

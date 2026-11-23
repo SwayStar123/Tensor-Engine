@@ -65,6 +65,7 @@ import math
 from collections.abc import MutableMapping
 from dataclasses import dataclass, field
 from functools import lru_cache
+from itertools import count
 from types import MappingProxyType
 from typing import Any, Callable
 
@@ -221,7 +222,7 @@ def _with_option(ref: str, option: str, value: float) -> Callable:
     return call
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Parameter:
     """The torch option an activation family is parametrised by. The engine runs a member at a value in the open
     interval (low, high); its claims hold on [low, high] (Lean binder ``lean``); an endpoint value is the registry
@@ -235,7 +236,7 @@ class Parameter:
     member: Callable
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ReadoutBracketFacts:
     """Lean names proving the hypotheses of the generic smooth-readout bracket theorem."""
     derivative: str
@@ -245,7 +246,7 @@ class ReadoutBracketFacts:
     abs_bound: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Activation:
     scale: str
     torch: Callable | str
@@ -378,50 +379,91 @@ def _validate_slots(name: str, activation: Activation) -> None:
                             f"it reads {sorted(missing)}, but the slot supplies only {argument!r}")
         if slot == "second moment" and "second_moment" not in dict(claim.constants):
             raise TypeError(f"activation {name!r} claim {claim.name!r} supplies no second_moment constant")
+        if slot not in ("second moment", "homogeneity") and not claim.terms:
+            raise TypeError(f"activation {name!r} claim {claim.name!r} supplies no exponent reading for {slot}")
+
+
+@dataclass
+class _Extension:
+    activation: Activation
+    binding: int
+    members: dict[float, Activation] = field(default_factory=dict)
 
 
 class _Registry(MutableMapping[str, Activation]):
-    """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
+    """Shipped bindings and user extensions, with members resolved by ``<family>@<value>``."""
 
     def __init__(self, shipped: dict[str, Activation]):
-        self.shipped = MappingProxyType(shipped)
-        self._entries = dict(shipped)
+        self._shipped = MappingProxyType(shipped)
+        self._extensions: dict[str, _Extension] = {}
+        self._binding_ids = count(1)
+
+    @property
+    def shipped(self):
+        return self._shipped
 
     def premise(self, name: str) -> Stated | None:
-        family = name.partition("@")[0]
-        if family not in self.shipped or self._entries[family] is not self.shipped[family]:
-            return USER_ACTIVATION_BINDING
-        return None
+        return None if name.partition("@")[0] in self.shipped else USER_ACTIVATION_BINDING
+
+    def binding(self, name: str) -> int | None:
+        entry = self._extensions.get(name.partition("@")[0])
+        return None if entry is None else entry.binding
 
     def __getitem__(self, name: str) -> Activation:
-        if name in self._entries:
-            return self._entries[name]
-        family, _, value = name.partition("@")
-        parameter = self._entries[family].parameter if value and family in self._entries else None
-        if parameter is None or not parameter.low < float(value) < parameter.high:
-            raise KeyError(name)
-        activation = parameter.member(float(value))
-        if self.premise(name) is not None:
-            _validate_slots(name, activation)
+        family, sep, value = name.partition("@")
+        entry = self._extensions.get(family)
+        if entry is None:
+            activation = self.shipped[family]
+        else:
+            from .claims.core import read_under
+
+            read_under(USER_ACTIVATION_BINDING)
+            activation = entry.activation
+        if sep:
+            parameter = activation.parameter
+            try:
+                value = float(value)
+            except ValueError:
+                raise KeyError(name) from None
+            if parameter is None:
+                raise KeyError(name)
+            endpoint = dict(parameter.ends).get(value)
+            if endpoint is None and not parameter.low < value < parameter.high:
+                raise KeyError(name)
+            if value != parameter.default:
+                if entry is None:
+                    return self[endpoint] if endpoint is not None else parameter.member(value)
+                if value not in entry.members:
+                    resolved = self[endpoint] if endpoint is not None else parameter.member(value)
+                    _validate_slots(name, resolved)
+                    entry.members.setdefault(value, resolved)
+                activation = entry.members[value]
         return activation
 
     def __setitem__(self, name: str, activation: Activation) -> None:
+        if name in self.shipped:
+            raise TypeError(f"shipped activation {name!r} is immutable")
+        if name in self._extensions:
+            raise TypeError(f"activation {name!r} is already registered")
         if "@" in name:
             raise ValueError(f"activation {name!r}: '@' is reserved for parameterized members")
         _validate_slots(name, activation)
-        self._entries[name] = activation
+        self._extensions[name] = _Extension(activation, next(self._binding_ids))
 
     def __delitem__(self, name: str) -> None:
-        del self._entries[name]
+        if name in self.shipped:
+            raise TypeError(f"shipped activation {name!r} is immutable")
+        del self._extensions[name]
 
     def __contains__(self, name: object) -> bool:
-        return name in self._entries
+        return name in self.shipped or name in self._extensions
 
     def __iter__(self):
-        return iter(self._entries)
+        yield from self.shipped
+        yield from self._extensions
 
     def __len__(self) -> int:
-        return len(self._entries)
+        return len(self.shipped) + len(self._extensions)
 
 
 def _parameter(fn: str, options: dict):
@@ -441,19 +483,20 @@ def key(fn: str, params: dict) -> str:
 
 
 def member(fn: str, options: dict) -> tuple[str, dict]:
-    """(registry name, parameter values) of ``fn`` called with these option values: an endpoint of its family is the
-    activation it equals; a value outside the family's range is refused (no claim covers it)."""
+    """Resolve options, keeping the user family name even at an endpoint."""
     parameter = _parameter(fn, options)
     if parameter is None or parameter.option not in options:
         return fn, {}
     value = float(options[parameter.option])
     ends = dict(parameter.ends)
-    if value in ends:
-        return ends[value], {}
-    if not parameter.low < value < parameter.high:
+    if value not in ends and not parameter.low < value < parameter.high:
         raise DerivationError(f"{fn} with {parameter.option}={value}: its claims hold for {parameter.option} in "
                               f"[{parameter.low}, {parameter.high}] only (outside it is not monotone, or not "
                               "1-Lipschitz)")
+    if value == parameter.default:
+        return fn, {}
+    if fn in ACTIVATIONS.shipped and value in ends:
+        return ends[value], {}
     return fn, {parameter.option: value}
 
 
@@ -549,7 +592,7 @@ ACTIVATIONS = _Registry({
     # The real core is at least exp(-5); its rounded floor is still positive (claims.BOUNDED_DECAY_FORWARD).
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
-                                strictly_monotone=True, one_signed=True, nonnegative=True,
+                                one_signed=True, nonnegative=True,
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
                                 positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
@@ -612,11 +655,13 @@ def resolve(ref: Callable | str) -> Any:
 
 def at_zero(fn: str) -> tuple[bool, bool]:
     """Check the executed activation's value and autograd at zero in float64."""
-    if fn not in ACTIVATIONS:
-        raise DerivationError(f"onset: activation {fn!r} is not in activations.ACTIVATIONS")
+    try:
+        activation = ACTIVATIONS[fn]
+    except KeyError:
+        raise DerivationError(f"onset: activation {fn!r} is not in activations.ACTIVATIONS") from None
     import torch                                    # only when a graph has activations at an exact zero
     x = torch.zeros((), dtype=torch.float64, requires_grad=True)
-    y = resolve(ACTIVATIONS[fn].torch)(x)
+    y = resolve(activation.torch)(x)
     (dy,) = torch.autograd.grad(y, x)
     return y.item() == 0.0, dy.item() == 0.0
 
@@ -647,12 +692,12 @@ def traced_functions() -> dict[Callable, dict[tuple, str]]:
 
 def traced_formulas() -> dict[Callable, str]:
     """Hand-written formula (a torch function of one tensor) -> activation name."""
-    return {formula: name for name, a in ACTIVATIONS.items() for formula in a.formulas}
+    return {formula: name for name, a in reversed(tuple(ACTIVATIONS.items())) for formula in a.formulas}
 
 
 def traced_methods() -> dict[str, str]:
     """tensor-method name -> activation name."""
-    return {m: name for name, a in ACTIVATIONS.items() for m in a.methods}
+    return {m: name for name, a in reversed(tuple(ACTIVATIONS.items())) for m in a.methods}
 
 
 def traced_shifted() -> tuple[dict[Callable, Shifted], dict[str, Shifted]]:

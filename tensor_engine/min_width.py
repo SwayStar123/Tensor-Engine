@@ -146,9 +146,7 @@ def _at_layer(model, steps, op, layer, factor, delta, stated, predict) -> MinWid
     found = [w for w in widths if isinstance(w, MinWidth)]
     if found:
         width = min(found, key=lambda w: w.width)
-        premises = dict.fromkeys(premise.statement for step in steps if isinstance(step.instruction, Nonlin)
-                                 if (premise := ACTIVATIONS.premise(step.instruction.fn)) is not None)
-        return replace(width, layer=layer, approximations=width.approximations + tuple(premises))
+        return replace(width, layer=layer)
     residual = any(isinstance(step.instruction, Combine) for step in steps)
     problems = widths + [certificates[1 if residual else 0]]
     return next(p for p in problems if isinstance(p, Undetermined))

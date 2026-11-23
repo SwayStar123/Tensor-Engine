@@ -1,9 +1,10 @@
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
-from tensor_engine.activations import (ACTIVATIONS, SCALE_CLASSES, USER_ACTIVATION_BINDING, Activation,
+from tensor_engine.activations import (ACTIVATIONS, SCALE_CLASSES, USER_ACTIVATION_BINDING, Activation, Parameter,
                                        claim_slots, resolve)
+from tensor_engine.exponents import Mono
 
 
 def test_an_unknown_scale_class_is_rejected():
@@ -21,13 +22,20 @@ def test_shipped_claims_bind_to_the_executed_activation(name):
 
     activation = ACTIVATIONS.shipped[name]
     specific = activation.readout_bracket is not None
-    for slot, label, argument in claim_slots(activation):
+    slots = claim_slots(activation)
+    for slot, label, argument in slots:
         claim = getattr(claims, label)
         assert claim.activation is None or claim.activation == name, (slot, claim.name)
         specific |= claim.activation is not None
         assert {variable for term in claim.terms for variable, _ in term} <= {argument}, (slot, claim.name)
+        if slot == "forward" and activation.floored:
+            assert claim.activation == name, (slot, claim.name)
+        if slot == "backward" and activation.backward_claim is None:
+            assert f"backward_{name}" in dict(claim.constants), (slot, claim.name)
         if slot == "second moment":
             assert "second_moment" in dict(claim.constants)
+        if slot not in ("second moment", "homogeneity"):
+            assert claim.terms, (slot, claim.name)
     if activation.readout_bracket is not None:
         bracket = claims.CLAIMS[f"smooth_readout_bracket_{name}"]
         assert bracket.activation == name
@@ -52,6 +60,32 @@ def test_shipped_claims_bind_to_the_executed_activation(name):
     for method in activation.methods:
         torch.testing.assert_close(actual, getattr(x, method)(**options))
 
+    def rms(y):
+        return y.square().mean().sqrt().item()
+
+    def check_scaling(execute, label, argument, power):
+        axis = Mono.of(width=power)
+        reading = [axis] if label is None else getattr(claims, label).exponent(**{argument: axis})
+        assert reading
+        measured = rms(execute(256 ** power)) / rms(execute(65536 ** power))
+        assert measured == pytest.approx(256 ** -float(max(r.get("width") for r in reading)), rel=0.03)
+
+    forward = lambda scale: torch_ops.act(x * scale, name)
+    for power in ((0,) if activation.floored else (-1, 1) if activation.scale == "homogeneous" else (-1,)):
+        check_scaling(forward, activation.forward_claim, "x", power)
+    inputs = x.requires_grad_()
+    outputs = torch_ops.act(inputs, name)
+
+    def backward(scale):
+        return torch.autograd.grad(outputs, inputs, torch.full_like(outputs, scale), retain_graph=True)[0]
+
+    for power in (-1, 1):
+        check_scaling(backward, activation.backward_claim or "ACT_BACKWARD", "g", power)
+    if activation.subgaussian_claims is not None:
+        sg_forward, _, sg_backward = activation.subgaussian_claims
+        check_scaling(forward, sg_forward, "x", -1)
+        check_scaling(backward, sg_backward, "g", 1)
+
 
 @pytest.mark.parametrize(("field", "label", "message"), [
     ("forward_claim", "ACT_BACKWARD", "for forward.*supplies only 'x'"),
@@ -62,6 +96,7 @@ def test_shipped_claims_bind_to_the_executed_activation(name):
     ("subgaussian_claims", ("ACT_EXP_SUBGAUSSIAN_FORWARD", "ACT_ABS_FORWARD", "ACT_EXP_SUBGAUSSIAN_BACKWARD"),
      "for sub-Gaussian change.*supplies only 'dx'"),
     ("forward_claim", "UNKNOWN_CLAIM", "has no claim 'UNKNOWN_CLAIM'"),
+    ("backward_claim", "ORTHOGONAL_FULL_RANK_RMS", "supplies no exponent reading for backward"),
 ])
 def test_a_user_binding_refuses_a_claim_the_slot_cannot_read(field, label, message):
     activation = ACTIVATIONS["exp" if field == "subgaussian_claims" else "abs"]
@@ -73,6 +108,41 @@ def test_a_user_binding_refuses_a_claim_the_slot_cannot_read(field, label, messa
 def test_cannot_override_a_parameterized_member():
     with pytest.raises(ValueError, match="reserved for parameterized members"):
         ACTIVATIONS["leaky_relu@0.5"] = ACTIVATIONS["relu"]
+
+
+@pytest.mark.parametrize("name", ACTIVATIONS.shipped)
+def test_shipped_activations_cannot_be_replaced_or_removed(name):
+    entry = ACTIVATIONS[name]
+    with pytest.raises(TypeError, match="shipped activation.*immutable"):
+        ACTIVATIONS[name] = entry
+    with pytest.raises(TypeError, match="shipped activation.*immutable"):
+        ACTIVATIONS.update({name: ACTIVATIONS["abs"]})
+    with pytest.raises(TypeError, match="shipped activation.*immutable"):
+        del ACTIVATIONS[name]
+    with pytest.raises(TypeError, match="shipped activation.*immutable"):
+        ACTIVATIONS.pop(name)
+    assert ACTIVATIONS[name] is entry
+
+
+def test_shipped_family_endpoints_and_factory_cannot_be_changed():
+    family = ACTIVATIONS["leaky_relu"]
+    with pytest.raises(FrozenInstanceError):
+        family.parameter = None
+    with pytest.raises(FrozenInstanceError):
+        family.parameter.ends = ((0.0, "abs"),)
+    with pytest.raises(FrozenInstanceError):
+        family.parameter.member = lambda _: ACTIVATIONS["abs"]
+    with pytest.raises(AttributeError):
+        ACTIVATIONS.shipped = {}
+
+
+def test_capped_activation_does_not_claim_strict_monotonicity():
+    import torch
+
+    decay = ACTIVATIONS["bounded_decay"]
+    outputs = decay.torch(torch.tensor([-100.0, -200.0], dtype=torch.float64))
+    assert outputs[0] == outputs[1]
+    assert not decay.strictly_monotone
 
 
 def test_user_parameter_member_refuses_a_claim_the_slot_cannot_read(monkeypatch):
@@ -95,14 +165,96 @@ def _graph_with_activation(name):
     return graph, activation.producer
 
 
+def test_a_user_family_selects_the_resolved_members_rule_and_executor(monkeypatch):
+    import torch
+
+    from tensor_engine.claims.core import claims_computed, regimes_read
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    family = replace(ACTIVATIONS["sigmoid"], parameter=Parameter(
+        "value", 0.25, 0.0, 1.0, "s", (), lambda _: ACTIVATIONS["abs"]))
+    monkeypatch.setitem(ACTIVATIONS, "probe_family", family)
+    graph = Graph()
+    x = graph.input("x", graph.dim("in"))
+    act = graph.act(x, "probe_family", value=0.5).producer
+    primitive = of(act)
+    example = torch.tensor([-1.0, 1.0])
+    torch.testing.assert_close(primitive.run(act, [example], None, None), example.abs())
+    small = Mono.of(width=-1)
+    with claims_computed() as credited, regimes_read(None) as regimes:
+        assert primitive.forward(act, [small], None, None) == [small]
+    assert not credited
+    assert regimes and set(regimes) == {(None, USER_ACTIVATION_BINDING)}
+
+
+def test_a_user_family_member_requires_its_own_input_domain(monkeypatch):
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.graph import Graph
+
+    family = replace(ACTIVATIONS["sigmoid"], parameter=Parameter(
+        "value", 0.25, 0.0, 1.0, "s", (), lambda _: ACTIVATIONS["sqrt"]))
+    monkeypatch.setitem(ACTIVATIONS, "probe_family", family)
+    graph = Graph()
+    x = graph.input("x", graph.dim("in"))
+    with pytest.raises(DerivationError, match="no positive floor"):
+        graph.act(x, "probe_family", value=0.5)
+
+
+def test_a_user_family_option_does_not_hide_a_shipped_variant(monkeypatch):
+    from types import SimpleNamespace
+
+    from torch.nn.functional import gelu
+
+    from tensor_engine.activations import traced_functions
+    from tensor_engine.frontend import _activation
+
+    entry = replace(ACTIVATIONS["gelu"], options=(("other", True),), parameter=Parameter(
+        "approximate", 0.25, 0.0, 1.0, "s", (), lambda _: ACTIVATIONS["gelu"]))
+    monkeypatch.setitem(ACTIVATIONS, "probe_family", entry)
+    assert _activation(SimpleNamespace(name="gelu"), traced_functions()[gelu], (("approximate", "tanh"),)) == (
+        "gelu_tanh", {})
+
+
+def test_a_traced_user_family_endpoint_keeps_its_binding(monkeypatch):
+    import torch
+    from torch import nn
+
+    from tensor_engine import derive
+    from tensor_engine.frontend import trace
+
+    # ELU at alpha = 0 agrees with ReLU, including its derivative at zero.
+    family = replace(ACTIVATIONS["relu"], modules=("torch.nn.ELU",), functions=(), methods=(),
+                     parameter=Parameter("alpha", 1.0, 0.0, 2.0, "a", ((0.0, "relu"),),
+                                         lambda _: ACTIVATIONS["relu"]))
+    monkeypatch.setitem(ACTIVATIONS, "probe_family", family)
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.layers = nn.Sequential(nn.Linear(2, width), nn.ELU(alpha=0.0), nn.Linear(width, 2))
+
+        def forward(self, x):
+            return self.layers(x)
+
+    x = torch.tensor([[-1.0, 1.0], [1.0, -1.0]])
+    traced = trace(Model, lambda _: (x,), (2, 4), {"x": "BF"}, check=True)
+    (op,) = (op for op in traced.graph.ops if op.kind == "act")
+    assert op.attrs["fn"] == "probe_family@0.0"
+    derivation = derive(traced.graph)
+    assert USER_ACTIVATION_BINDING in derivation.stated
+    assert "act_relu_forward" not in derivation.claims_read
+
+
 @pytest.mark.parametrize(("name", "source", "slot", "label"), [
     ("probe", "identity", "forward_claim", "BOUNDED_DECAY_FORWARD"),
-    ("bounded_decay", "bounded_decay", "forward_claim", "EXPAND_FORWARD"),
-    ("relu", "relu", "homogeneity_claim", "BOUNDED_DECAY_FORWARD"),
+    ("probe_decay", "bounded_decay", "forward_claim", "EXPAND_FORWARD"),
+    ("probe_relu", "relu", "homogeneity_claim", "BOUNDED_DECAY_FORWARD"),
 ])
 def test_runtime_claim_bindings_are_stated_and_uncredited(monkeypatch, name, source, slot, label):
     from tensor_engine import claims, derive
     from tensor_engine.claims.core import claims_computed, regimes_read
+    from tensor_engine.netsor import Outside
     from tensor_engine.primitives import of
 
     activation = replace(ACTIVATIONS[source], **{slot: label})
@@ -116,7 +268,8 @@ def test_runtime_claim_bindings_are_stated_and_uncredited(monkeypatch, name, sou
     if slot == "homogeneity_claim":
         with claims_computed() as credited, regimes_read(None) as regimes:
             instruction = of(op).netsor(op, None)
-        assert instruction.homogeneity == label
+        assert isinstance(instruction, Outside)
+        assert "no proved Lipschitz constant for user activation" in instruction.reason
         assert credited == set()
         assert regimes == [(None, USER_ACTIVATION_BINDING)]
 
@@ -131,16 +284,16 @@ def test_runtime_alias_executes_and_reads_its_moment_as_stated(monkeypatch):
     monkeypatch.setitem(ACTIVATIONS, name, ACTIVATIONS["abs"])
     x = torch.tensor([-2.0, 1.0])
     torch.testing.assert_close(torch_ops.act(x, name), x.abs())
-    with claims_computed() as credited, regimes_read(None) as regimes:
-        assert constants.act_rms(name, 3.0) == 3.0
-        assert constants.act_rms(name, 0.0) == 0.0
-    assert credited == set()
-    assert regimes == [(None, USER_ACTIVATION_BINDING)] * 2
+    for r in (3.0, 0.0):
+        with claims_computed() as credited, regimes_read(None) as regimes:
+            assert constants.act_rms(name, r) == r
+        assert not credited
+        assert set(regimes) == {(None, USER_ACTIVATION_BINDING)}
     assert constants.act_moment(name, 1) == constants.act_moment("abs", 1)
 
 
 @pytest.mark.parametrize("spelling", ["module", "function", "method"])
-def test_a_traced_graph_reads_the_live_rebound_activation_as_stated(monkeypatch, spelling):
+def test_a_checked_shipped_trace_keeps_its_binding(monkeypatch, spelling):
     import torch
     from torch import nn
 
@@ -165,6 +318,8 @@ def test_a_traced_graph_reads_the_live_rebound_activation_as_stated(monkeypatch,
             return self.head(y)
 
     x = torch.tensor([[-1.0, 1.0], [1.0, -1.0]])
+    alias = replace(ACTIVATIONS["relu"], torch="torch.abs", numpy=ACTIVATIONS["abs"].numpy)
+    monkeypatch.setitem(ACTIVATIONS, "relu_alias", alias)
     traced = trace(Model, lambda _: (x,), (2, 4), {"x": "BF"}, check=True)
     (activation,) = (op for op in traced.graph.ops if op.kind == "act")
     assert activation.attrs["fn"] == "relu"
@@ -172,11 +327,9 @@ def test_a_traced_graph_reads_the_live_rebound_activation_as_stated(monkeypatch,
     assert "act_relu_forward" in shipped.claims_read
     assert USER_ACTIVATION_BINDING not in shipped.stated
 
-    monkeypatch.setitem(ACTIVATIONS, "relu", ACTIVATIONS["abs"])
-    torch.testing.assert_close(torch_ops.act(x, activation.attrs["fn"]), x.abs())
-    rebound = derive(traced.graph)
-    assert USER_ACTIVATION_BINDING in rebound.stated
-    assert rebound.claims_read.isdisjoint({"act_relu_forward", "act_abs_forward", "act_lipschitz", "act_backward"})
+    with pytest.raises(TypeError, match="shipped activation.*immutable"):
+        ACTIVATIONS["relu"] = ACTIVATIONS["abs"]
+    torch.testing.assert_close(torch_ops.act(x, activation.attrs["fn"]), x.relu())
 
 
 def test_frontend_traces_a_new_registry_entry(monkeypatch):
@@ -185,6 +338,8 @@ def test_frontend_traces_a_new_registry_entry(monkeypatch):
     from torch import nn
 
     from tensor_engine.frontend import trace
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.primitives import of
 
     probe = replace(ACTIVATIONS["relu"], torch=nn.functional.elu,
                     numpy=lambda x: np.where(x > 0, x, np.expm1(x)),
@@ -203,6 +358,12 @@ def test_frontend_traces_a_new_registry_entry(monkeypatch):
     traced = trace(Model, lambda _: (x,), (2, 4), {"x": "BF"}, check=True)
     (activation,) = (op for op in traced.graph.ops if op.kind == "act")
     assert activation.attrs["fn"] == "probe"
+    with pytest.raises(TypeError, match="already registered"):
+        ACTIVATIONS["probe"] = ACTIVATIONS["abs"]
+    del ACTIVATIONS["probe"]
+    ACTIVATIONS["probe"] = ACTIVATIONS["abs"]
+    with pytest.raises(DerivationError, match="binding 'probe' changed after graph construction"):
+        of(activation).run(activation, [x], None, None)
 
 
 @pytest.mark.parametrize("input_rms", [-1.0, float("inf"), float("nan")])

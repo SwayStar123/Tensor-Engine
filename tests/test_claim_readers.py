@@ -469,8 +469,8 @@ def test_a_claim_a_dataclass_field_receives_is_read_by_the_readers_of_that_field
     fields = claim_fields([ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()])
     assert fields["second_moment_claim"] == {"ACT_RELU_FORWARD", "ACT_ABS_FORWARD"}
     assert fields["lipschitz_claim"] == {"ACT_SOFTPLUS_LIPSCHITZ", "ACT_EXP_LIPSCHITZ", "ACT_SQRT_LIPSCHITZ"}
-    assert "constants.act_rms" in readers()[claims.ACT_RELU_FORWARD.name]
-    assert "constants.act_rms" not in readers()[claims.ACT_SOFTPLUS_LIPSCHITZ.name]
+    assert "constants._act_rms" in readers()[claims.ACT_RELU_FORWARD.name]
+    assert "constants._act_rms" not in readers()[claims.ACT_SOFTPLUS_LIPSCHITZ.name]
 
 
 def test_only_a_dataclass_field_and_only_its_own_readers_credit_a_claim():

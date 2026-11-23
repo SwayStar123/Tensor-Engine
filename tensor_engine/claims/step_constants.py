@@ -401,7 +401,7 @@ def wishart_inv_width(w: float, fan_in: float) -> float:
     return w * (1.0 + 1.0 / fan_in) + 1.0 / fan_in
 
 
-def quintic_divided_difference(a: float, b: float, c: float, steps: int, s: float, t: float) -> float:
+def quintic_divided_difference(_constants, *, a: float, b: float, c: float, steps: int, s: float, t: float) -> float:
     """D_steps(s, t) = (t p^steps(t) - s p^steps(s)) / (t^2 - s^2) of ``p(x) = a*x + b*x^3 + c*x^5``, by the recurrence
     of the claim."""
     if s == -t and s != 0:
@@ -448,7 +448,7 @@ QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
                "The matrix derivative (Daleckii--Krein) and Stein bridge remain open (stated as `first-step "
                "coherence ratios`)."),
     terms=(),
-    formula=quintic_divided_difference,
+    evaluator=quintic_divided_difference,
     bounds=Bounds.EXACT,
     lean_identity=f"""
 (∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5) →

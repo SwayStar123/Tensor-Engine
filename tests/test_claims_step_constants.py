@@ -443,7 +443,7 @@ def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, 
         expected = (power(fs) + fs * derivative(fs)) / (2 * fs)
     else:
         expected = (ft * power(ft) - fs * power(fs)) / (ft ** 2 - fs ** 2)
-    got = QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, steps, s, t)
+    got = QUINTIC_DIVIDED_DIFFERENCE.evaluate(a=a, b=b, c=c, steps=steps, s=s, t=t)
     assert got == pytest.approx(float(expected), rel=1e-14, abs=1e-14)
 
 
@@ -451,6 +451,14 @@ def test_quintic_divided_difference_matches_the_lean_identity_branches(a, b, c, 
 def test_quintic_divided_difference_rejects_opposite_inputs(s):
     with pytest.raises(ValueError, match="opposite inputs"):
         sc.ns_divided_difference(2, s, -s)
+
+
+def test_ns_divided_difference_records_its_claim():
+    from tensor_engine.claims.core import claims_computed
+
+    with claims_computed() as computed:
+        assert sc.ns_divided_difference(1, 0.0, 0.0) == NEWTON_SCHULZ[0]
+    assert computed == {"quintic_divided_difference"}
 
 
 def test_ns_divided_difference_uses_nonwrapping_integer_powers():
@@ -520,12 +528,13 @@ def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
         return np.abs(v @ np.diag(c) @ v.T - np.einsum("ijil->jl", jac)).max()
 
     assert error() < 1e-10
-    original = QUINTIC_DIVIDED_DIFFERENCE.formula
+    original = QUINTIC_DIVIDED_DIFFERENCE.evaluator
+
+    def shifted(constants, **inputs):
+        return original(constants, **inputs) + (0.25 if inputs["s"] == inputs["t"] else 0.0)
+
     changed = ConstClaim(**{**QUINTIC_DIVIDED_DIFFERENCE.__dict__,
-                            "formula": lambda a, b, c, steps, s, t: (
-                                original(a, b, c, steps, s, t) + 0.25
-                                if s == t else original(a, b, c, steps, s, t)
-                            )})
+                            "evaluator": shifted})
     patch_claim(monkeypatch, sc, "QUINTIC_DIVIDED_DIFFERENCE", changed)
     assert error() > 1e-3
 
