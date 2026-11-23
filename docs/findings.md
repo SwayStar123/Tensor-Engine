@@ -672,7 +672,6 @@ before they are relied on.
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
-
 **Adding a finding:**
 1. Put the dated entry at the top of `findings_log.md`.
 2. Add one line to the index here.
