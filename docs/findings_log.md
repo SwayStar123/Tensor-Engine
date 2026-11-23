@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — One-step conformance is blind to a misread residual; a class's own step sees it
+
+P420 B1 (post-norm BERT: only the first add read as a residual write) passes every forward / grad / delta check along
+depth once measurable: the derivation predicts its own asymmetric rules' one-step scales correctly (attn.o's change
+L^-1, fc2's L^0, both measured), and at L = 2 .. 8 the misread classes are a small share of the whole step (+0.19).
+Stepping one parameter class alone (`validate` "step", bounded by the derivation's whole-step change of the loss
+inputs) moves BERT's logits like L for attn_norm and ffn_norm gains (+0.93 ± 0.03, fails at 4 seeds; fc1, fc2, the
+norm biases +0.8 .. +0.9, underpowered); `tests/test_conformance_coverage.py`'s post-norm stack shows the same
+(post-add gain +1.10 ± 0.045; listed in `tests/known_misses.py`), its pre-norm twin fires nothing. Before this
+change no check read any eps or weight decay (`coverage`: 1044 such cells unchecked on the 16 models run), and
+biased Linear / norms, hand-written RMS norms (the trace's rewrites) and unit-gauge modules were refused or hidden.
+The class checks bound from above only: a sub-maximal class or a too-small decay is not detected (reported bounded).
+The NeoX fused-QKV table (F5: v takes q/k's init n^-3/4, attention.dense n^-1/4) keeps v · dense and both relative
+steps at their μP values, a v / dense rescaling conformance does not flag; untested (the variant is not kept).
+
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's
