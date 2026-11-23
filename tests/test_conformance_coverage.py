@@ -141,7 +141,8 @@ def test_coverage_names_every_coefficient_and_conformed_rules_list_the_unpassed(
     text = summary(out)
     for name, by_coef in cells.items():
         for c, by_axis in by_coef.items():
-            assert (f"{name} {c} (depth)" in text) == (by_axis["depth"].status is not Outcome.PASSED)
+            cell = by_axis["depth"]
+            assert (f"{name} {c} (depth)" in text) == (cell.status is not Outcome.PASSED or bool(cell.reason))
 
 
 def test_a_refused_module_refuses_every_coefficient_with_the_reason():

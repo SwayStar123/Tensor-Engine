@@ -50,8 +50,8 @@ def _cell(keys, by_key: Mapping, level: float, why: Mapping) -> Cell:
         return Cell(Outcome.UNCHECKED, unmeasured)
     outcomes = {_outcome(c, level) for c in found}
     worst = min(outcomes, key=list(Outcome).index)
-    if worst is Outcome.BOUNDED and Outcome.PASSED in outcomes:
-        worst = Outcome.PASSED
+    if worst is Outcome.BOUNDED and Outcome.PASSED in outcomes:    # its checks read distinct quantities (`READS`):
+        worst = Outcome.PASSED                                      # a two-sided one closes the open side
     reasons = [c.undetermined for c in found if c.undetermined] if worst is Outcome.UNDETERMINED else []
     reasons += [f"unmeasured {', '.join(f'{q} {n}' for q, n in missing)}: {unmeasured}"] if missing else []
     return Cell(worst, "; ".join(reasons), tuple(map(str, found)))

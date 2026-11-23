@@ -6,17 +6,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-23 — One-step conformance is blind to a misread residual; a class's own step sees it
 
 P420 B1 (post-norm BERT: only the first add read as a residual write) passes every forward / grad / delta check along
-depth once measurable: the derivation predicts its own asymmetric rules' one-step scales correctly (attn.o's change
-L^-1, fc2's L^0, both measured), and at L = 2 .. 8 the misread classes are a small share of the whole step (+0.19).
-Stepping one parameter class alone (`validate` "step", bounded by the derivation's whole-step change of the loss
-inputs) moves BERT's logits like L for attn_norm and ffn_norm gains (+0.93 ± 0.03, fails at 4 seeds; fc1, fc2, the
-norm biases +0.8 .. +0.9, underpowered); `tests/test_conformance_coverage.py`'s post-norm stack shows the same
-(post-add gain +1.10 ± 0.045; listed in `tests/known_misses.py`), its pre-norm twin fires nothing. Before this
-change no check read any eps or weight decay (`coverage`: 1044 such cells unchecked on the 16 models run), and
-biased Linear / norms, hand-written RMS norms (the trace's rewrites) and unit-gauge modules were refused or hidden.
-The class checks bound from above only: a sub-maximal class or a too-small decay is not detected (reported bounded).
-The NeoX fused-QKV table (F5: v takes q/k's init n^-3/4, attention.dense n^-1/4) keeps v · dense and both relative
-steps at their μP values, a v / dense rescaling conformance does not flag; untested (the variant is not kept).
+depth: the derivation predicts its own rules' one-step scales (attn.o's change L^-1, fc2's L^0, both measured), and
+at L = 2 .. 8 the misread classes are a small share of the whole step (+0.19). Stepping one class alone (`validate`
+"step", bounded by the whole step's change of the loss inputs) moves BERT's logits like L for the attn_norm and
+ffn_norm gains (+0.93 ± 0.03, 4 seeds). `tests/test_conformance_coverage.py`'s post-norm stack, 6 seeds: post-add gain
++1.10 ± 0.045, the first branch's gradient (so its eps) -2.21 ± 0.08 and -1.27 ± 0.10 against -1 and 0 (listed
+misses); its pre-norm twin fires nothing. The class checks bound from above only: a sub-maximal class or a too-small
+decay is not detected. Coverage before / after: `experiments/conformance_coverage.py` on cl-train-v43 and on this
+change (README section 2).
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

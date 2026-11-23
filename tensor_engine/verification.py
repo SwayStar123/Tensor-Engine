@@ -138,7 +138,7 @@ def counts(rules: Mapping) -> str:
 
 def summary(rules: Mapping) -> str:
     """`counts`, then the parameters at each level (with the coefficients there, where not all of theirs), then the
-    coefficients executed conformance did not pass on the model measured (`conformed`), by outcome."""
+    coefficients executed conformance did not pass, or passed only in part, on the model measured (`conformed`)."""
     at: dict[Level, list[str]] = {level: [] for level in Level}
     for name, rule in rules.items():
         for level in Level:
@@ -148,7 +148,7 @@ def summary(rules: Mapping) -> str:
     for name, rule in rules.items():
         for c, v in rule.verification.items():
             for axis, outcome, why in v.conformance:
-                if outcome is not Outcome.PASSED:
+                if outcome is not Outcome.PASSED or why:        # a passed cell's why: what no check measured
                     key = outcome.value + (f": {why}" if why else "")
                     unverified.setdefault(key, []).append(f"{name} {c} ({axis})")
     return "\n".join([counts(rules), *(f"{level.value}: {', '.join(at[level])}" for level in reversed(Level)
