@@ -350,10 +350,10 @@ SCOPES = ("norm", "tanh", "gelu", "dropout", "position", "segments", "tied", "de
 
 def scoped(case: str):
     """ids (one-hot, 256) -> embed -> ``case`` -> W (width) -> head, 8 x 16 = 128 uses per step: the collision law's
-    premise holds for W after a norm or an odd activation, not after gelu (a mean), dropout (fresh masks), an added
-    position embedding, a linear map (coordinates correlated across the fan), a lookup of 4-id segments, on a dense
-    input, from a zero-initialised or pretrained table, an id count growing or unknown, nor for a head tied to the
-    embedding."""
+    premise holds for W after a norm, not after an activation (odd: not Gaussian, `Primitive.law`; gelu: a mean),
+    dropout (fresh masks), an added position embedding, a linear map (coordinates correlated across the fan), a lookup
+    of 4-id segments, on a dense input, from a zero-initialised or pretrained table, an id count growing or unknown,
+    nor for a head tied to the embedding."""
     g = Graph()
     sizes = {"growing vocab": {"base_size": 256, "width": 1}, "unknown vocab": {}}
     vocab, d = g.dim("vocab", **sizes.get(case, {"base_size": 256})), g.dim("d", width=1, base_size=32)
@@ -386,7 +386,8 @@ def test_the_collision_law_reads_only_a_centred_function_of_one_lookup(case):
     its structure gives."""
     reads = {x.tensor: x for x in fw.report(derive_for(scoped(case), ADAM), ADAM, collisions(8, 16, vocab=256), "width",
                                             (1, 4))}
-    reason = {"norm": None, "tanh": None, "gelu": "act is not an odd map", "dropout": "drop reads another position",
+    reason = {"norm": None, "tanh": "not Gaussian at init (`Primitive.law` gives 'steady')",
+              "gelu": "act is not an odd map", "dropout": "drop reads another position",
               "position": "sum is not an odd map", "segments": "reads 4 ids, not the 256",
               "tied": "built from its own parameter", "dense": "not a function of a one-hot lookup",
               "linear": "W_up starts a new coordinate space", "zero table": "not a fresh i.i.d. draw",

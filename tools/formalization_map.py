@@ -859,9 +859,8 @@ ASSUMPTION_DISPOSITIONS = {
     "token-collision read": ("conditional modelling assumption, scope derived from the graph — applied only to a "
                              "read whose input is a coordinate-carrying odd map of a fresh i.i.d. lookup row, every op "
                              "upstream position-wise, at the id count and T it was computed for "
-                             "(`effective_positions._lookup`, `IdScope`): distinct ids' inputs centred and independent, "
-                             "independent across the fan; Gaussian coordinates and Gaussian cotangents stay stated; "
-                             "other reads are undetermined, not read"),
+                             "(`effective_positions._lookup`, `IdScope`), Gaussian at init by `Primitive.law` (width "
+                             "limit); Gaussian cotangents stay stated; other reads are undetermined, not read"),
     "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law is not derived "
                                         "for (`finite_width.declare`), each with why; they keep the hard count's "
                                         "crossover"),
