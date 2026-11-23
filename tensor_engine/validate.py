@@ -63,7 +63,7 @@ from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .frontend import (_MULTIPLIERS, canonical_graph, child_path, set_multiplier_values, stack_member, stack_stream,
                        stream_inputs)
-from .fused_reference import REFERENCES
+from .fused_reference import module_call, reference
 
 
 @dataclass(frozen=True)
@@ -1170,19 +1170,25 @@ class _ModuleRecorder(torch.fx.Interpreter):
             self.env = recorded
 
     def run_reference(self, node):
-        run = REFERENCES[node.op, node.target].run
+        run = reference(node).run
         args, kwargs = self.fetch_args_kwargs_from_env(node)
-        self.check_reference(node, run, args, kwargs)
-        value, internals = run(*args, **kwargs)
+        call, buffers = partial(getattr(self, node.op), node.target), {}
+        if node.op == "call_module":
+            module = self.fetch_attr(node.target)
+            run, call = partial(run, module), partial(module_call, module)
+            buffers = dict(module.named_buffers(recurse=False))
+            kwargs = {**kwargs, **dict(module.named_parameters(recurse=False))}
+        self.check_reference(node, call, run, args, kwargs, buffers)
+        value, internals = run(*args, **kwargs, **buffers)
         for role, x in internals.items():
             if x.requires_grad:
                 x.retain_grad()
             self.values[node.name, role] = x
         return value
 
-    def check_reference(self, node, run, args, kwargs):
-        """Check the reference equals the fused op in value and in one random-cotangent vector-Jacobian product, on
-        float64 copies."""
+    def check_reference(self, node, call, run, args, kwargs, buffers):
+        """Check the reference equals the fused op (``call(args, kwargs)``) in value and in one random-cotangent
+        vector-Jacobian product, on float64 copies; ``buffers`` (keyword arguments) are copied, not differentiated."""
         leaves = []
 
         def double(x):
@@ -1192,8 +1198,10 @@ class _ModuleRecorder(torch.fx.Interpreter):
             return x
 
         args, kwargs = torch.utils._pytree.tree_map(double, (args, kwargs))
+        kwargs = {**kwargs, **{name: x.to(torch.float64 if x.is_floating_point() else x.dtype, copy=True)
+                               for name, x in buffers.items()}}
         with torch.enable_grad():
-            fused = getattr(self, node.op)(node.target, args, kwargs)
+            fused = call(args, kwargs)
             value = run(*args, **kwargs)[0]
             cotangent = torch.randn(fused.shape, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
             fused_grads, grads = (torch.autograd.grad(out, leaves, cotangent.to(out.device), materialize_grads=True)
@@ -1518,13 +1526,14 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     Probes run in eval mode; steps run in training mode; a module whose mode selects its traced function (BatchNorm's
     statistics) runs in its traced mode throughout (`Traced.hold_modes`). With multiple steps, delta is cumulative and
     comparison uses a one-step prediction. Top-k selections (keys, routes) are held fixed through the measured passes
-    (`HeldSelection`). A fused op's internals (SDPA scores, a broadcast matmul operand) are measured on its
-    reference path (`fused_reference`): the measured passes execute it, forward and backward, checked equal to the fused
-    op in float64 at each pass (value and one random-cotangent vector-Jacobian product). Quantities neither an FX node
-    nor a reference observes (``Traced.unobservable``: SDPA with dropout, nn.MultiheadAttention's scores) fail
-    explicitly, or with ``allow_unobservable`` are listed in the result's ``unobservable``; any other missing quantity
-    always fails. ``init_law``: how `Traced.init_` draws the random parameters. ``base_betas``: the executed steps'
-    (`Traced.param_groups`). Seeds run from ``first_seed``. ``seq_len``: a unit gauge's (`Traced.apply_multipliers`).
+    (`HeldSelection`). A fused op's internals (SDPA scores, a broadcast matmul operand, the output before a fused
+    bias) are measured on its reference path (`fused_reference`): the measured passes execute it, forward and backward,
+    checked equal to the fused op in float64 at each pass (value and one random-cotangent vector-Jacobian product).
+    Quantities neither an FX node nor a reference observes (``Traced.unobservable``: SDPA with dropout,
+    nn.MultiheadAttention's scores) fail explicitly, or with ``allow_unobservable`` are listed in the result's
+    ``unobservable``; any other missing quantity always fails. ``init_law``: how `Traced.init_` draws the random
+    parameters. ``base_betas``: the executed steps' (`Traced.param_groups`). Seeds run from ``first_seed``. ``seq_len``:
+    a unit gauge's (`Traced.apply_multipliers`).
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")

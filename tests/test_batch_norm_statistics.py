@@ -23,7 +23,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tests.cached import cache
-from tests.slope_null import Mean, lowered, predicted, shifted, slopes
+from tests.slope_null import Mean, predicted, shifted, slopes
 
 
 class MLP(nn.Module):
@@ -205,8 +205,7 @@ def _slopes(case, base, *, wrong=None):
         rules = parameterize(d, ADAM)
         if wrong is not None:
             rules[wrong] = replace(rules[wrong], lr=rules[wrong].lr + WRONG)
-        found, hidden = slopes(build, example, traced, d, rules, ADAM, seeds=1, sets=6, allow_unobservable=True)
-        assert hidden == lowered("bn.weight", "bn2.weight")
+        found = slopes(build, example, traced, d, rules, ADAM, seeds=1, sets=6)
         return traced, d, found
     finally:
         torch.set_default_dtype(previous)

@@ -1,5 +1,6 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 import math
+from copy import deepcopy
 from dataclasses import replace
 from functools import partial
 from types import MethodType, SimpleNamespace
@@ -14,7 +15,8 @@ from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import (Traced, _Builder, _MULTIPLIERS, _symbolic_trace, canonical_graph, multiplier,
                                     stack_stream, trace)
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
-                                           VALUE_SHARED, matmul, reverse_subtract, sdpa, subtract, usable_roles)
+                                           UNBIASED, VALUE_SHARED, linear, matmul, reverse_subtract, sdpa, subtract,
+                                           usable_roles)
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change,
@@ -116,31 +118,6 @@ def test_user_module_conformance_small_frontend_model(mlp_case):
     assert checks["width"]
     assert expected_quantities(traced.graph) <= measured(checks["width"])
     assert off(checks["width"], MODULE_SIZES) == []
-
-
-class AffineMLP(nn.Module):
-    def __init__(self, width):
-        super().__init__()
-        self.up, self.norm, self.down = nn.Linear(16, width), nn.LayerNorm(width), nn.Linear(width, 8)
-
-    def forward(self, x):
-        return self.down(self.norm(self.up(x)))
-
-
-def test_module_lowering_internals_are_listed_unobservable():
-    """A module lowered to several ops (a biased Linear, an affine LayerNorm) is observed at its output only: the
-    intermediates fail explicitly, or are listed with ``allow_unobservable``, and everything else is measured."""
-    traced = trace(AffineMLP, EXAMPLE, (16, 32), {"x": "BF"})
-    derivation = derive(traced.graph)
-    rules = parameterize(derivation, ADAM)
-    with pytest.raises(UnsupportedMeasurementError, match="up.weight"):
-        module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
-    result = module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1, allow_unobservable=True)
-    hidden = {(u.quantity, u.name) for u in result.unobservable}
-    assert hidden == {(q, name) for q in ("forward", "grad", "delta") for name in ("up.weight", "norm.weight",
-                                                                                  "down.weight")}
-    assert {u.reason for u in result.unobservable if u.name == "up.weight"} == {"internal to the lowering of up"}
-    assert expected_quantities(traced.graph) - hidden <= measured(result["width"])
 
 
 @pytest.mark.slow
@@ -286,7 +263,11 @@ def test_the_reference_registry_declares_when_a_reference_cannot_reproduce_its_o
     roles, obstacle = usable_roles(sdpa_node, dropout_p=(0.0, 0.1))
     assert roles == frozenset() and "dropout mask" in obstacle
     assert usable_roles(SimpleNamespace(op="call_method", target="matmul")) == ({OPERAND_SHARED}, None)
-    assert usable_roles(SimpleNamespace(op="call_module", target="matmul")) == (frozenset(), None)
+    owner = nn.ModuleDict({"matmul": nn.MultiheadAttention(8, 2),
+                           "proj": nn.modules.linear.NonDynamicallyQuantizableLinear(8, 8)})
+    module = partial(SimpleNamespace, op="call_module", graph=SimpleNamespace(owning_module=owner))
+    assert usable_roles(module(target="matmul")) == (frozenset(), None)        # by class, not by name
+    assert usable_roles(module(target="proj")) == ({UNBIASED}, None)           # a subclass: its nearest base's
 
 
 def test_the_matmul_reference_equals_the_fused_op_and_broadcasts_its_second_operand():
@@ -388,6 +369,105 @@ def test_a_hand_written_rms_norm_is_measured_on_the_canonical_graph_the_trace_re
     norm = next(name for name, node in traced.tensor_nodes.items() if node == "rms_norm")
     assert {(q, norm) for q in ("forward", "grad", "delta")} <= measured(result["width"])
     assert off([c for c in result["width"] if c.name == norm], MODULE_SIZES) == []
+
+
+class BiasedMLP(nn.Module):
+    """Biased nn.Linear, nn.LayerNorm and F.linear: each lowers to its op then a bias, in one FX node."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width)
+        self.norm = nn.LayerNorm(width)
+        self.mid = nn.Parameter(torch.randn(width, width) / width ** 0.5)
+        self.mid_bias = nn.Parameter(torch.zeros(width))
+        self.down = nn.Linear(width, 8)
+
+    def forward(self, x):
+        h = self.norm(torch.relu(self.up(x)))
+        return self.down(torch.relu(F.linear(h, self.mid, self.mid_bias)))
+
+
+BIASED_INTERNALS = {"up.weight": ("up", UNBIASED), "norm.weight": ("norm", UNBIASED), "mid": ("linear", UNBIASED),
+                    "down.weight": ("down", UNBIASED)}
+
+
+def test_the_pre_bias_tensors_of_biased_ops_are_measured_by_a_reference_path_and_conform():
+    traced, result = _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=12)    # at 8 two param checks are underpowered
+    assert traced.internal_nodes == BIASED_INTERNALS
+    _assert_internals_measured_and_conform(traced, result, list(BIASED_INTERNALS))
+    assert expected_quantities(traced.graph) <= measured(result["width"])
+
+
+def test_the_recorded_pre_bias_tensor_of_a_biased_linear_is_its_matrix_product():
+    traced = trace(BiasedMLP, EXAMPLE, (16, 32), {"x": "BF"})
+    model = BiasedMLP(16)
+    inputs = EXAMPLE(model)
+    graph = canonical_graph(model, inputs)[0]
+    positions = _node_positions(graph, traced.stack_outside)
+    recorder = _ModuleRecorder(graph, traced.stack_outside,
+                               frozenset(positions[node] for node, _ in traced.internal_nodes.values()))
+    recorder.run(*inputs)
+    unbiased = inputs[0] @ model.up.weight.T
+    torch.testing.assert_close(recorder.values["up", UNBIASED], unbiased)
+    torch.testing.assert_close(recorder.values["up"], unbiased + model.up.bias)
+
+
+class NormalisedConvolution(nn.Module):
+    """Biased convolutions (one grouped), a GroupNorm and a BatchNorm, in training (batch statistics) or eval mode."""
+
+    def __init__(self, width, training=True):
+        super().__init__()
+        self.a = nn.Conv2d(3, width, 3, padding=1)
+        self.gn = nn.GroupNorm(4, width)
+        self.b = nn.Conv2d(width, width, 3, padding=1, groups=4)
+        self.bn = nn.BatchNorm2d(width)
+        self.head = nn.Conv2d(width, 4, 1)
+        self.bn.train(training)
+
+    def forward(self, x):
+        return self.head(torch.relu(self.bn(self.b(torch.relu(self.gn(self.a(x)))))))
+
+
+@pytest.mark.parametrize("training, bn_unbiased", [(True, "bn.weight"), (False, "bn_gain")], ids=["batch", "running"])
+def test_the_pre_bias_tensors_of_biased_convolutions_and_channel_norms_are_measured_by_a_reference_path(
+        training, bn_unbiased):
+    """A grouped convolution's grouped and merged tensors are both its convolution before the bias. Running statistics'
+    shift and scale before the gain have no reference path (allowed unobservable)."""
+    build = partial(NormalisedConvolution, training=training)
+    traced, result = _conformance(build, lambda model: (torch.randn(4, 3, 6, 6),), {"x": "BCHW"}, seeds=1,
+                                  allow_unobservable=True)
+    internal = {name: (name.split(".")[0].split("_")[0], UNBIASED)
+                for name in ("a.weight", "gn.weight", "b.weight", "b_merge_groups", bn_unbiased, "head.weight")}
+    assert traced.internal_nodes == internal
+    assert not {u.name for u in result.unobservable} & internal.keys()
+    assert {(q, name) for q in ("forward", "grad", "delta") for name in internal} <= measured(result["width"])
+
+
+def test_a_batch_norm_reference_path_updates_the_running_statistics_once():
+    """As the module's own call does; the float64 check runs on copies."""
+    traced = trace(NormalisedConvolution, lambda model: (torch.randn(4, 3, 6, 6),), (16, 32), {"x": "BCHW"})
+    model = NormalisedConvolution(16)
+    inputs = (torch.randn(4, 3, 6, 6),)
+    graph = canonical_graph(model, inputs)[0]       # its record pass updates them too, before the copy
+    expected = deepcopy(model.bn)
+    expected(model.b(torch.relu(model.gn(model.a(inputs[0])))))
+    positions = _node_positions(graph, traced.stack_outside)
+    _ModuleRecorder(graph, traced.stack_outside,
+                    frozenset(positions[node] for node, _ in traced.internal_nodes.values())).run(*inputs)
+    for name, buffer in expected.named_buffers():
+        torch.testing.assert_close(model.bn.get_buffer(name), buffer, msg=lambda m, name=name: f"{name}: {m}")
+
+
+def test_a_module_reference_path_that_differs_from_the_module_fails(monkeypatch):
+    key = ("call_module", nn.Linear)
+
+    def perturbed(module, input, weight, bias=None):
+        out, internals = linear(input, weight, bias)
+        return out * (1 + 1e-5), internals              # far below training noise, far above float64 rounding
+
+    monkeypatch.setitem(REFERENCES, key, replace(REFERENCES[key], run=perturbed))
+    with pytest.raises(AssertionError, match="up: the reference path's value differs from the fused op's"):
+        _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=1)
 
 
 class DroppedAttention(SharedHeadsAttention):
