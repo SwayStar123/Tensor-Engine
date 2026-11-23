@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — Init-measured gradients are compared with the init reading; null blocks and block pooling leave the row
+
+Three checker defects behind DeepSeek-V4.1's and KDA's release misses (`results/pro_answers/verify/`), none a coefficient.
+
+- **Reading.** `conformance` (first step) and `module_conformance` measure gradients at init and compared them with the
+  training reading by default. They now read the init scale always (no `gradient_scale` argument; a later step's read
+  the derivation's own). Closed: feature_reduce's two listed deviations (-1.44, -0.67 against the init reading's -1.5,
+  -0.5), KDA's 9 gate rows, 143 of V4.1's 242. Exposed: pool's readout along compression, -0.08 against the init
+  reading's -0.50 (the training reading's 0), listed.
+- **Null blocks.** A stacked parameter's gradient is averaged over the blocks `onset.null_blocks` reads live; a block
+  it reads null must be a rounding residue (its share of the live blocks' RMS in float64 below 2^-10 of float32's, first
+  seed of each size). The check fired on its first run: a tensor's invariance (`Invariances.kinds`) is over the values
+  its producer reaches, so the Sinkhorn output at copies is "ignored" yet its gradient is live (share 1.14 in both
+  formats). Tensor rows keep every block.
+- **Pooling.** A row whose seed value pools a block count that changes along the axis is fitted on the log of the
+  seeds' mean square (`fit_pooled`, delete-one jackknife). Null (exact L^-2, chi-square with 1, 3, 7 degrees of
+  freedom, 48 seeds, 4000 draws): -1.999, sd 0.080, se 0.080; per-seed logs sit at +0.405 (digamma: +0.404). Not made
+  universal: on exp of a v = 9 sub-Gaussian input (one realisation per seed, 100 seeds) it reads -0.20 se 0.44 where
+  per-seed logs read +0.57 se 0.05, the typical scale the check is about.
+- V4.1 `enc.0.attn.hc.alpha_pre` along depth: -1.05 se 0.109 -> -1.62 se 0.075 (underpowered at 48 seeds, ~89 needed).
+  The decoder's Sinkhorn rows stay at -0.46, -0.43 against the init reading's 0 until that reading is fixed.
+
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

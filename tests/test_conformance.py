@@ -40,6 +40,7 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
                                        subgaussian_input)
+from tensor_engine.provenance import scoped, zero_set
 from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -740,7 +741,7 @@ def _transformer_width(opt, init_law):
     """One width run of the transformer (the head's deviation attached), shared by the gate and the seen tests."""
     checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
                          base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
-                         gradient_scale="init", init_law=init_law)
+                         init_law=init_law)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     return tuple(expect(checks, HEAD, "width"))
 
@@ -765,7 +766,7 @@ def test_final_gain_gradient_mean_bends_its_width_slope(batch):
     from tensor_engine.primitives.depth_read import final_gain_bend
     graph, base, seq, ratios = deep_transformer(modern=True), {**TRANSFORMER, "vocab": 64}, 16, (1, 2, 4, 8)
     checks = conformance(graph, ADAM, "width", ratios=ratios, base=base, base_depth={"stream": 2}, batch=batch,
-                         seq=seq, seeds=8, gradient_scale="init")
+                         seq=seq, seeds=8)
     (check,) = (c for c in checks if (c.quantity, c.name) == ("param", "ln_f"))
     expected = float(check.engine) + final_gain_bend(graph, ADAM, "ln_f", base, {"stream": 2}, batch, seq, ratios)
     margin = check.margin(validate.ERROR_RATE / 2)
@@ -904,7 +905,7 @@ def _measured_module(build, example, traced, derivation, rules, seeds, ratios):
     """The traced module's width checks at init scale (gradients measured at init read as CLT sums) and every quantity
     the derivation predicts but no FX node observes."""
     checks = validate.module_conformance(build, example, traced, derivation, rules,
-                                         ADAM, ratios=ratios, seeds=seeds, device="cpu", gradient_scale="init",
+                                         ADAM, ratios=ratios, seeds=seeds, device="cpu",
                                          allow_unobservable=True)
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
         <= measured(checks["width"])
@@ -1115,17 +1116,37 @@ def test_attention_sequence_gradients():
     keys' terms independent: CLT) and its training-scale value (coherent): at init dS correlates with k
     only through the shared input, adding T_eff / d_model to dq's mean square (tests/test_rule_findings.py), so
     over T = 16..256 at d_model 64 the slope sits in between."""
-    kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=ATTENTION_SEEDS, positions=Mono.of(seq=1),
-                  base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
-    training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
-    init = {(c.quantity, c.name): c
-            for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
+    ratios = (1, 4, 16)
+    d, rules, data, executed = validate.measure(
+        attention_block(), ADAM, "seq", ratios, {"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32}, {}, seq=16,
+        batch=2, seeds=ATTENTION_SEEDS, positions=Mono.of(seq=1))
+    training, init = ({(c.quantity, c.name): c for c in validate._checks(d.graph, d, rules, "seq", ratios, data, scale,
+                                                                         executed, step=1)}
+                      for scale in (GradientScale.TRAINING, GradientScale.INIT))
     assert set(training) == set(init) == expected_quantities(attention_block())
     coherent, independent = Bound(UPPER, "the keys' terms read coherent"), Bound(LOWER, "the keys' terms read CLT")
     bracket = [replace(c[("grad", name)], bound=bound) for name in ("W_q", "W_k", "W_v")
                for c, bound in ((training, coherent), (init, independent))]
     assert off(bracket, BRACKET_SIZES) == []
     assert off([training[("forward", "scores")], training[("forward", "probs")]], ATTENTION_SIZES) == []
+
+
+@pytest.mark.parametrize("step", [1, 2])
+def test_gradients_are_compared_at_the_scale_they_are_measured_at(step):
+    """Before the first step the gradients are measured at init, so read at the init scale; before a later one at the
+    derivation's own (attention along the sequence: the two readings of the q, k, v gradients differ)."""
+    ratios, base = (1, 2, 4), {"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8}
+    d = derive_for(validate.at_measurement(attention_block(), base, {}, batch=1, seq=4), ADAM)
+    with scoped(zero_set(d)):
+        init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
+                                 d.evaluated_factors)
+    checks = {c.name: c for c in conformance(attention_block(), ADAM, "seq", ratios=ratios, base=base, batch=1, seq=4,
+                                             seeds=1, positions=Mono.of(seq=1), derivation=d, step=step)
+              if c.quantity == "grad"}
+    readings = {name: tuple(validate.engine_slope(reading.grad[name], "seq", ratios) for reading in (init, d))
+                for name in ("W_q", "W_k", "W_v")}
+    assert all(at_init != own for at_init, own in readings.values())
+    assert {name: checks[name].engine for name in readings} == {name: found[step > 1] for name, found in readings.items()}
 
 
 def learned_positions() -> Graph:
@@ -1185,7 +1206,7 @@ def test_a_position_rows_share_holds_at_both_gradient_scales(scale):
         assert orders(d, SGD).at("grad", "pos_embed", 1) == expected
     checks = {(c.quantity, c.name): c for c in conformance(
         g, SGD, "seq", ratios=(1, 4, 16), base={"d": 32, "out": 32, "ctx": 8}, seq=8, batch=4, seeds=3,
-        positions=Mono.of(seq=1), gradient_scale=scale)}
+        positions=Mono.of(seq=1), assumptions=Assumptions(gradient_scale=scale))}
     assert off([checks["param", "pos_embed"]], POSITION_TABLE_SIZES) == []
 
 
@@ -1235,7 +1256,7 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     assert reading.params["W_q"].grad != derive_for(graph, ADAM, init).params["W_q"].grad
     ratios = (1, 2, 4)
     checks = conformance(graph, ADAM, "width", ratios=ratios, base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},
-                         batch=1, seq=4, seeds=1, derivation=shipped, gradient_scale="init")
+                         batch=1, seq=4, seeds=1, derivation=shipped)
     from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
     assert RANDOM_BACKWARD_INDEPENDENCE not in shipped.stated
     assert all(RANDOM_BACKWARD_INDEPENDENCE in c.stated for c in checks if c.quantity in ("grad", "param"))
@@ -1496,6 +1517,25 @@ def test_the_slope_is_the_seeds_mean_log_slope():
     whole = (slopes.mean(), slopes.std(ddof=1) / math.sqrt(12))
     assert validate.fit(x, seeds, 1) == pytest.approx(whole)
     assert validate.fit(x, seeds, 2) == pytest.approx(tuple(v / 2 for v in whole))
+
+
+def test_a_pooled_slope_is_the_jackknifed_log_slope_of_the_seeds_root_mean_square():
+    """`fit_pooled`: the least-squares log-slope of the RMS of the seeds' mean square, each seed left out in turn (at
+    every ratio): the pseudo-values' mean and spread over sqrt(S); a parameter gradient's seeds are mean squares."""
+    x = np.log([1.0, 2.0, 4.0])
+    rng = np.random.default_rng(0)
+    count = 12
+    seeds = np.exp(np.outer(x, rng.normal(1.0, 0.1, count)) + rng.normal(0, 0.05, (3, count)))
+
+    def slope(kept):
+        return np.polyfit(x, np.log(np.sqrt((seeds[:, kept] ** 2).mean(axis=1))), 1)[0]
+    left_out = np.array([slope([j for j in range(count) if j != i]) for i in range(count)])
+    pseudo = count * slope(list(range(count))) - (count - 1) * left_out
+    whole = (pseudo.mean(), pseudo.std(ddof=1) / math.sqrt(count))
+    assert validate.fit_pooled(x, seeds, 1) == pytest.approx(whole)
+    assert validate.fit_pooled(x, seeds ** 2, 2) == pytest.approx(whole)
+    one = validate.fit_pooled(x, seeds[:, :1], 1)
+    assert one.slope == pytest.approx(slope([0])) and math.isnan(one.se)
 
 
 def _fires(runs, allowance, shift=0.0) -> float:

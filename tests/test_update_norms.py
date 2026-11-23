@@ -1353,7 +1353,7 @@ def _deepseek_checks(optimizer):
     from tensor_engine.validate import conformance, expected_quantities, measured
     base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
     checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=base,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=DEEPSEEK_SEEDS, gradient_scale="init")
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=DEEPSEEK_SEEDS)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     return checks
 

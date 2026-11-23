@@ -117,6 +117,51 @@ def test_user_module_conformance_small_frontend_model(mlp_case):
     assert off(checks["width"], MODULE_SIZES) == []
 
 
+class LowRankGate(nn.Module):
+    """A gate through a fixed rank: ``up`` (fixed fan-in, Theta(1) entries) carries ``down``'s gradient, an
+    independent sum at init and an aligned one once ``up`` has trained."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp = nn.Linear(16, width, bias=False)
+        self.down = nn.Linear(width, 4, bias=False)
+        self.up = nn.Linear(4, width, bias=False)
+        self.out = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x))
+        return self.out(h * torch.sigmoid(self.up(self.down(h))))
+
+
+def test_gradients_measured_at_init_are_compared_with_the_init_reading():
+    """The gate's gradients are measured before any step, so each row's exponent is the derivation's init reading
+    (the training-scale derivation's shipped scales re-read at init) and conforms; read at the training scale, where
+    the two differ, the same measurement fails."""
+    from tensor_engine.assumptions import GradientScale
+    from tensor_engine.provenance import scoped, zero_set
+    from tensor_engine.solve import evaluate_resolved
+    from tensor_engine.validate import SMALL_SIZES, engine_slope
+    ratios = (1, 4, 16)
+    torch.manual_seed(0)
+    traced = trace(LowRankGate, EXAMPLE, (16, 32), {"x": "BF"})
+    d = derive(traced.graph)
+    assert d.assumptions.gradient_scale == GradientScale.TRAINING
+    rules = parameterize(d, ADAM)
+    with scoped(zero_set(d)):
+        init = evaluate_resolved(traced.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
+                                 d.evaluated_factors)
+    checks = [c for c in module_conformance(LowRankGate, EXAMPLE, traced, d, rules, ADAM, ratios=ratios, seeds=24)["width"]
+              if c.quantity in ("grad", "param")]
+
+    def slope(reading, c):
+        m = reading.grad[c.name] if c.quantity == "grad" else rules[c.name].multiplier + reading.params[c.name].grad
+        return engine_slope(m, "width", ratios)
+    assert all(c.engine == slope(init, c) for c in checks) and off(checks, SMALL_SIZES) == []
+    differing = [replace(c, engine=slope(d, c)) for c in checks if slope(d, c) != slope(init, c)]
+    assert {(c.quantity, c.name) for c in differing} >= {("grad", "down.weight"), ("param", "down.weight")}
+    assert len(fired(differing, SMALL_SIZES)) == len(differing)
+
+
 class AffineMLP(nn.Module):
     def __init__(self, width):
         super().__init__()

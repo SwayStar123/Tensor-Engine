@@ -195,10 +195,10 @@ CONFIGS = (
      {**_MEASURE, "base": {"in": 32, "hidden": 64, "out": 32}, "batch": 4, "seq": 4}, frozenset()),
     ("transformer_glu", partial(transformer, glu=True), "width",
      ("norm", "softmax", "attend", "add", "mul", "contract"),
-     {**_MEASURE, "base": _TRANSFORMER, "batch": 2, "seq": 4, "gradient_scale": "init"},
+     {**_MEASURE, "base": _TRANSFORMER, "batch": 2, "seq": 4},
      frozenset({("delta", "unembed")})),
     ("deep_transformer", deep_transformer, "width", ("residual", "stream"),
-     {**_MEASURE, "base": _TRANSFORMER, "base_depth": {"stream": 2}, "batch": 2, "seq": 4, "gradient_scale": "init"},
+     {**_MEASURE, "base": _TRANSFORMER, "base_depth": {"stream": 2}, "batch": 2, "seq": 4},
      frozenset({("delta", "unembed")})),
 )
 PLANT_OPTIMIZERS = ("sgd", "adam", "muon")

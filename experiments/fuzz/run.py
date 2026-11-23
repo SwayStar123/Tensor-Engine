@@ -42,8 +42,6 @@ from .shrink import describe, shrink_recipe
 
 # The ratios of the gate's calibrated operating point (`gate.case_runs`' default ones, `gate.extended`)
 RATIOS = gate.extended((1, 2, 4))
-# Gradients are measured at init, where their sums are incoherent (CLT): compared with the engine's init-scale ones.
-GRADIENT_SCALE = "init"
 TP_SETTINGS = {"steps": 3, "robust": 2, "virtual": 32, "sample": 128}
 TP_SECONDS = 120        # parent-enforced wall-clock deadline of one limit run
 # predicate calls per shrink (a mismatch's is a gate run, a refusal's one derivation); one that runs out is "exhausted"
@@ -88,8 +86,7 @@ def failure_record(error: Exception) -> dict:
 def stats(recipe: Recipe, optimizer, axis: str, judge: gate.Gate = gate.CALIBRATED) -> list[gate.SlopeStat]:
     """The slopes of the recipe's executed graph at the operating point, seeds added while ``judge`` leaves a
     quantity pending."""
-    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=RATIOS, gate=judge,
-                       gradient_scale=GRADIENT_SCALE, **measure_kwargs(recipe))
+    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=RATIOS, gate=judge, **measure_kwargs(recipe))
 
 
 def encode_stat(s: gate.SlopeStat) -> dict:

@@ -530,8 +530,7 @@ def test_nothing_is_floored_where_no_quantity_is_an_exact_zero():
     assert rounded == stats
     mlp = mutants.config("mlp", "adam")
     stats = mlp.trusted_slopes()
-    kwargs = {k: v for k, v in mlp.kwargs.items() if k != "gradient_scale"}
-    assert gate.rounded(stats, mlp.graph, OPTIMIZERS["adam"], mlp.axis, **kwargs) == stats
+    assert gate.rounded(stats, mlp.graph, OPTIMIZERS["adam"], mlp.axis, **mlp.kwargs) == stats
 
 
 # ----- the standing gates: what the fuzzer confirms on master, and what a planted control adds ----------------
