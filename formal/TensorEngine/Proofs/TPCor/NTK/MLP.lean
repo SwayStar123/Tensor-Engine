@@ -43,8 +43,9 @@ private theorem pre_measurable {n : ℕ} (ξ : Fin d → ℝ) (s : ℕ) (a : Fin
   induction s generalizing a with
   | zero =>
     simp only [pre, Training.hid, Pi.add_apply, Ops.linear_apply]
-    exact (measurable_const.mul (Finset.measurable_sum _ fun j _ =>
-      measurable_const.mul (measurable_pi_apply (.inl (a, j) : Param L d n)))).add (hb 0 a)
+    have hs : Measurable (fun u : Param L d n → ℝ => ∑ j, u (.inl (a, j)) * ξ j) :=
+      by fun_prop
+    exact (hs.mul_const _).add (hb 0 a)
   | succ s ih =>
     simp only [pre, Pi.add_apply, Ops.linear_apply]
     exact ((Finset.measurable_sum _ fun j _ =>
@@ -132,7 +133,9 @@ private theorem pre_derivative_ae {n : ℕ} (ξ : Fin d → ℝ) (s : Fin (L + 1
       (measurePreserving_eval (μ := fun _ : {k // ¬p k} => gaussianReal 0 1) j₀).map_eq
     rw [← hmap] at hshift
     exact (ae_of_ae_map (measurable_pi_apply j₀).aemeasurable hshift).mono
-      fun q hq => by rwa [hc]
+      fun q hq => by
+        show pre φ (e.symm (v, q)) ξ s a ∉ B
+        rwa [hc]
   have hmap : (stdG (Param L d n)).map e =
       (stdG (Subtype p)).prod (stdG {k // ¬p k}) := hmp.map_eq
   rw [← hmap] at H
@@ -202,7 +205,7 @@ private theorem pre_fderiv (u : Raw) (ξ : Fin d → ℝ)
           (weight u s a j • (Dφ (pre φ u ξ s j) • fderiv ℝ (fun v : Raw => pre φ v ξ s j) u) +
           φ (pre φ u ξ s j) • proj (.inr (.inl (⟨s, hlt⟩, a, j))))) +
           proj (.inr (.inr (.inl (⟨s + 1, by omega⟩, a))))) u := by
-      simpa only [pre, Pi.add_apply, Ops.linear_apply, Function.comp_def, mul_comm] using
+      simpa only [Pi.add_def, pre, Pi.add_apply, Ops.linear_apply, Function.comp_def, mul_comm] using
         (hsum.const_mul (1 / Real.sqrt n)).add (hb (s + 1) (by omega) a)
     refine ⟨hf.differentiableAt, fun z => ?_⟩
     rw [hf.fderiv]
@@ -241,7 +244,9 @@ private theorem reverse_fderiv (u z : Raw) (ξ : Fin d → ℝ)
           Dφ (pre φ u ξ s j) * Ops.linearT (1 / Real.sqrt n) (weight u s)
             (delta φ Dφ u ξ (L - (s + 1))) j := by
       rw [hsub, delta, ← hsub, show L - (L - s) = s by omega]
-    rw [Fin.sum_univ_castSucc, ← ih (by omega)]
+    rw [Fin.sum_univ_castSucc]
+    simp only [Fin.val_castSucc]
+    rw [← ih (by omega)]
     have hd (a : Fin n) := (pre_fderiv u ξ hu (s + 1) hs a).2 z
     simp_rw [hd, mul_add, Finset.sum_add_distrib]
     rw [dot_linear_transpose]
@@ -288,7 +293,10 @@ private theorem forcing_slots (u z : Raw) (ξ : Fin d → ℝ) :
         (linear_slot_sum (delta φ Dφ u ξ L) ξ (fun i j => z (.inl (i, j))))
     · rw [Finset.sum_div]
       refine Finset.sum_congr rfl fun s _ => ?_
-      simpa only [Fin.val_succ, A, weight, dif_pos s.isLt, Fin.eta, gradientSlot] using
+      have hW : weight z s = fun i j => z (.inr (.inl (s, i, j))) := by
+        funext i j
+        simp only [weight, dif_pos s.isLt, Fin.eta]
+      simpa only [Fin.val_succ, A, hW, gradientSlot] using
         (linear_slot_sum (delta φ Dφ u ξ (L - (s.val + 1))) (fun j => φ (pre φ u ξ s j))
           (fun i j => z (.inr (.inl (s, i, j)))))
   · simp only [Finset.sum_div]
@@ -309,8 +317,8 @@ private theorem output_coordinates (u : Raw) (ξ : Fin d → ℝ)
   have hsum := HasFDerivAt.fun_sum (u := Finset.univ) fun (a : Fin n) _ => (hr a).fun_mul (ha a)
   have hf : HasFDerivAt (fun v : Raw => output φ v ξ)
       ((1 / Real.sqrt n) • (∑ a : Fin n,
-        reader u a • (Dφ (pre φ u ξ L a) • fderiv ℝ (fun v : Raw => pre φ v ξ L a) u) +
-          φ (pre φ u ξ L a) • proj a)) u := by
+        (reader u a • (Dφ (pre φ u ξ L a) • fderiv ℝ (fun v : Raw => pre φ v ξ L a) u) +
+          φ (pre φ u ξ L a) • proj a))) u := by
     simpa only [output, CLT.readout, div_eq_mul_inv, one_div, one_mul, mul_comm, Function.comp_def] using
       hsum.const_mul (1 / Real.sqrt n)
   have hdir (z : Raw) : fderiv ℝ (fun v : Raw => output φ v ξ) u z =
@@ -396,6 +404,7 @@ theorem gradient_gram_identity (n : ℕ) :
   simp only [tangentKernel, (hg i).2, (hg j).2, Fintype.sum_sum_type, Fintype.sum_prod_type]
   change _ = A (L + 1) + ∑ s : Fin (L + 1), (A s + 1) * D (L - s)
   rw [he, hr]
+  simp only [g] at hw hb
   simp_rw [hw, hb, add_mul, one_mul, Finset.sum_add_distrib]
   rw [hlayers]
   abel
