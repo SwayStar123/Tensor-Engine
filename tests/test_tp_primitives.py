@@ -975,25 +975,39 @@ def _hyper_residual_limit():
                                   base_depth={"stream": 2}, eps=1e-6, ratios=(32,), other={"depth": 1.0})
 
 
-def _refused(cmp, kind=""):
-    return {why.split()[0].split("@")[0].rsplit("__", 1)[0] for why in cmp.refusals if kind in why}
+def _refusals(cmp):
+    """The limit's refusals as (subject, phase) pairs, the subject keeping its layer (`name@layer`, `name__block`)."""
+    pattern = re.compile(r"(.*?)(?: \((gradient|update \d|change \d)\))?: no decided order.*")
+    return {(m[1], m[2] or "value") for m in map(pattern.fullmatch, cmp.refusals)}
 
 
 def test_hyper_residual_limit():
-    """The limit matches the finite mHC where it decides, and every gradient it refuses is a copy-symmetry zero
-    `onset.block_null` derives (copy exchangeability is no parity fact the limit can prove)."""
-    from tensor_engine.onset import block_null
+    """The limit matches the finite mHC where it decides. Its refusals are exactly the ones below, per layer and phase."""
+    from tensor_engine.onset import invariant_layers
     graph, cmp = _hyper_residual_limit()
     assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
                    refusals=(UNDETERMINED,))
-    gradients = _refused(cmp, "(gradient)")
-    assert gradients and gradients <= block_null(graph)
+    refused = _refusals(cmp)
+    # `onset.block_null` is "zero in some block"; `invariant_layers` says which: the mixing gates in block 0 only
+    gates = ("S_res", "W_res")
+    assert all(invariant_layers(graph)[g].layers == (True, False) for g in gates)
 
-
-@pytest.mark.xfail(strict=True, reason="no exact-zero certificate for copy exchangeability (docs/todo.md): since #283 "
-                                       "the zero's floor reaches Adam's step window, so B@0's first change is undetermined")
-def test_hyper_residual_limit_refuses_only_the_mixing_gates():
-    assert _refused(_hyper_residual_limit()[1]) == {"S_res", "W_res"}
+    def per(names, *suffixes):
+        return {(n + x) for n in names for x in suffixes}
+    # no exact-zero certificate for copy exchangeability (docs/todo.md): block 0's gate gradients are zeros the limit
+    # cannot certify, so the Adam steps they feed are undetermined, and so is block 1's (live, read downstream of it):
+    # the first change is undetermined at B@0 (and B@1), then every tensor reading the gates' steps
+    gradient = per(gates, "@0", "@1", "__0", "__1")
+    assert {n for n, ph in refused if ph == "gradient"} == gradient
+    assert {n for n, ph in refused if ph.startswith("update")} == per(gates, "__0", "__1")
+    assert {n for n, ph in refused if ph == "change 1"} == per(gates, "@0", "@1") | {"B@0", "B@1"}
+    after = {"A@1", "B@0", "B@1", "C@1", "act@1", "collapse@0", "head@0", "head_pre@0", "ln@1", "ln_f@0", "read@1",
+             "res@0", "res@1", "xf@0", "xh@1", "W_down@1", "W_up@1", "W_pre@1", "S_pre@1", "W_post@1", "S_post@1",
+             "W_head_pre@0", "S_head_pre@0"} | per(gates, "@0", "@1")
+    assert {n for n, ph in refused if ph == "change 2"} == after
+    assert {n for n, ph in refused if ph == "value"} == after | per(gates, "__0", "__1") | {
+        "an op on B@0, copies@0", "an op on B@1, res@0", "an op on C@1, W_down@1", "an op on unnamed values"}
+    assert {ph for _, ph in refused} == {"value", "gradient", "update 1", "update 2", "change 1", "change 2"}
 
 
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
@@ -1243,12 +1257,14 @@ def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_head
     from tensor_engine.model_zoo.models import deep_transformer
     tokens, targets, _ = data(vocab=16, positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "kv_heads": 1}
-    cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(64,), virtual=8,
+    cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(64, 128), virtual=8,
                           base_depth={"stream": 2}, limit_seeds=3, finite_seeds=4, gradients=True, lr=0.05)
-    errors = cmp.errors(64, {"grad W_k", "grad W_v"})
-    assert {key for key, _, _ in errors} == {(0, ("grad W_k", 0)), (0, ("grad W_k", 1)), (0, ("grad W_v", 1))}
+    errors = cmp.errors(64, {"grad W_k", "grad W_v"}) + cmp.errors(128, {"grad W_v"})
+    assert {(r, key) for r, rows in ((64, cmp.errors(64, {"grad W_k", "grad W_v"})), (128, cmp.errors(128, {"grad W_v"})))
+            for key, _, _ in rows} == {(64, (0, ("grad W_k", 0))), (64, (0, ("grad W_k", 1))), (64, (0, ("grad W_v", 1))),
+                                       (128, (0, ("grad W_v", 0))), (128, (0, ("grad W_v", 1)))}
     assert all(abs(err) <= tol + 0.15 for _, err, tol in errors), errors
-    assert not cmp.rows[(0, ("grad W_v", 0))]["ok"][64]      # compared, but the limit's seeds disagree
+    assert cmp.rows[(0, ("grad W_v", 0))]["lim"][128] > 1e-3     # block 0's value gradient: a converged nonzero limit
     assert not any(r.startswith("q_norm@") for r in cmp.refusals), cmp.refusals
 
 
