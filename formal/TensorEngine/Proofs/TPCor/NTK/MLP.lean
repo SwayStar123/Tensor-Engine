@@ -468,7 +468,7 @@ theorem activation_gram_ae (s : ℕ) (hs : s ≤ L + 1) (i j : Fin b) :
       activationRead L x φ s i u * activationRead L x φ s j u
     have hi := ((gate_regular L x h k).2 s hs' i).1
     have hj := ((gate_regular L x h k).2 s hs' j).1
-    apply rate_ae ν w hm hlaw
+    refine rate_ae ν w hm hlaw (X := fun n u => activationGram φ u x (s + 1) i j) ?_
     refine trace_test_rate h x (f := f) (X := fun n u => activationGram φ u x (s + 1) i j)
       (hi.1.mul hj.1) (hi.2.mul hj.2) (forward_pair_mean L x h s hs' i j) ?_ ?_
     · intro n

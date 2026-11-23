@@ -12,13 +12,13 @@ namespace TensorEngine
 #print axioms vardim_gp_kernel_ae_identity_holds
 #print axioms network_ntk_at_init_identity_holds
 #print axioms mlp_ntk_at_init_identity_holds
+#print axioms mlp_trace_ntk_at_init_identity_holds
 #print axioms ntk_at_real_ratios_identity_holds
+#print axioms rectangular_quadratic_ntk_identity_holds
 #print axioms quadratic_gate_covariance_index_identity_holds
 #print axioms no_deterministic_ntk_identity_holds
 #print axioms independent_widths_no_output_limit_identity_holds
-#print axioms mixed_ntk_encoding_identity_holds
 #print axioms gradient_ball_limit_identity_holds
-#print axioms tangent_encoding_identity_holds
 #print axioms initial_tangent_limit_identity_holds
 #print axioms training_on_coupling_identity_holds
 #print axioms ntk_training_dynamics_identity_holds

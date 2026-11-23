@@ -64,7 +64,7 @@ private theorem coordinate_slot {n : ℕ} (q : Draw L (seeds L d) n) (a : Fin b)
       (adjSignal h x s hs a).val (row i) = delta φ Dφ (unpack L q) (x a) (L - s) i :=
     (trace_execution L x h q s hs a i).2
   rcases p with ⟨i, j⟩ | (⟨s, i, j⟩ | (⟨s, i⟩ | i))
-  · change ((backwardPass (L := L) h x).vector a ⟨j.val, by unfold seeds; omega⟩).val (row i) / Real.sqrt n = _
+  · change ((backwardPass (L := L) h x).vector a ⟨j.val, by change _ < seeds L d; unfold seeds; omega⟩).val (row i) / Real.sqrt n = _
     simp only [backwardPass, dif_pos j.isLt]
     change (adjSignal h x 0 (Nat.zero_le L) a).val (row i) * (x a j / Real.sqrt d) / Real.sqrt n = _
     rw [hD]
@@ -77,7 +77,7 @@ private theorem coordinate_slot {n : ℕ} (q : Draw L (seeds L d) n) (a : Fin b)
     have hhi : d + s.val < d + L + 1 := by
       have := s.isLt
       omega
-    change ((backwardPass (L := L) h x).vector a ⟨d + s.val, by unfold seeds; omega⟩).val (row i) / Real.sqrt n = _
+    change ((backwardPass (L := L) h x).vector a ⟨d + s.val, by change _ < seeds L d; unfold seeds; omega⟩).val (row i) / Real.sqrt n = _
     simp only [backwardPass, dif_neg hlo, dif_pos hhi, Nat.add_sub_cancel_left, hD, gradientSlot]
   · have hlo : ¬ d + L + 1 < d := by omega
     change ((backwardPass (L := L) h x).vector a (Fin.last (d + L + 1))).val (row i) / Real.sqrt n = _
@@ -100,6 +100,8 @@ theorem mlp_trace_ntk_at_init {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω
   rw [← hm.map_eq] at H
   filter_upwards [ae_of_ae_map hm.measurable.aemeasurable H] with ω hω
   intro a
-  simpa only [coordinate_slot, Function.comp_apply] using hω a
+  have hc : (fun p => coordinate (trace L x h) (backwardPass (L := L) h x) (q n ω) a (blockIndex n p)) =
+      gradientSlot φ Dφ (unpack L (q n ω)) (x a) := funext (coordinate_slot h x (q n ω) a)
+  convert hω a using 1 <;> first | rfl | exact hc
 
 end TensorEngine.TPCor.NTK.MLP

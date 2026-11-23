@@ -8,8 +8,6 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.TPCor.GP.VariableWidth",
     "TensorEngine.Proofs.TPCor.NTK.MLPCertificate",
     "TensorEngine.Proofs.TPCor.NTK.Rectangular",
-    "TensorEngine.Proofs.TPCor.NTK.VariableWidth",
-    "TensorEngine.Proofs.TPCor.TP2b.Dynamics",
     "TensorEngine.Proofs.TPCor.TP2b.OscillatingGate",
     "TensorEngine.Proofs.TPCor.TP2b.ProductWidths",
 )

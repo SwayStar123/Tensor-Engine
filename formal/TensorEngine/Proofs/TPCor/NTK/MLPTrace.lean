@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
-import TensorEngine.Proofs.Programs.Training.Step
 import TensorEngine.Proofs.TPCor.NTK.MLPModel
 import TensorEngine.Proofs.TPCor.Rows
 
@@ -188,7 +187,7 @@ def drawIndex (L d n : ℕ) : Param L d n ≃ (Fin n × Fin (seeds L d)) ⊕ Idx
         have := s.isLt
         omega
       have hsub : d + (s : ℕ) - d = (s : ℕ) := by omega
-      simp [slot, recover, hlow, hhigh, hsub, s.is_le]
+      simp [slot, recover, hlow, hsub, s.is_le]
     · have hlow : ¬ d + L + 1 < d := by omega
       simp [slot, recover, hlow]
   refine ⟨slot, recover, hrecover, ?_⟩
@@ -199,12 +198,14 @@ def drawIndex (L d n : ℕ) : Param L d n ≃ (Fin n × Fin (seeds L d)) ⊕ Idx
     · simp [recover, slot, he]
     · by_cases hb : j.val < d + L + 1
       · have hv : d + (j.val - d) = j.val := by omega
-        simp [recover, slot, he, hb, hv]
+        have hb' : j.val ≤ d + L := by omega
+        simp [recover, slot, he, hb', hv]
       · have hv : Fin.last (d + L + 1) = j := by
           apply Fin.ext
           change d + L + 1 = j.val
           omega
-        simp [recover, slot, he, hb, hv]
+        have hb' : ¬ j.val ≤ d + L := by omega
+        simp [recover, slot, he, hb', hv]
   · rfl
 
 theorem unpack_law (n : ℕ) : MeasurePreserving (unpack (d := d) L (n := n))

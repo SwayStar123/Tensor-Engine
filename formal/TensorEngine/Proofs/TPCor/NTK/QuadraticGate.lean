@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.CLT.GramSingle
 import TensorEngine.Proofs.TPCor.NTK.MLP
-import TensorEngine.Proofs.Programs.Master
 
 open MeasureTheory ProbabilityTheory
 
@@ -11,10 +10,12 @@ namespace TensorEngine.TPCor.NTK.MLP
 open Programs
 
 private theorem quadratic_activation : Activation (fun z => z ^ 2) (fun z => 2 * z) where
-  regular := ⟨_, _, by simpa only [pow_two] using
-    Programs.PseudoLipschitz.mul' (pseudoLipschitz_coord (0 : Fin 1)) (pseudoLipschitz_coord (0 : Fin 1))⟩
+  regular := by
+    obtain ⟨C, p, H⟩ : ∃ C p, Limits.PseudoLipschitz (fun u : Fin 1 → ℝ => u 0 * u 0) C p :=
+      ⟨_, _, Programs.PseudoLipschitz.mul' (pseudoLipschitz_coord (0 : Fin 1)) (pseudoLipschitz_coord (0 : Fin 1))⟩
+    exact ⟨C, p, by simpa only [pow_two] using H⟩
   derivative := ae_of_all _ fun z => by
-    convert (hasDerivAt_id z).pow 2 using 1 <;> simp
+    simpa using hasDerivAt_pow 2 z
   borel := by fun_prop
   growth := ⟨2, 1, fun z => by
     rw [abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 2), pow_one]
@@ -56,22 +57,29 @@ theorem quadratic_gate_covariance_index :
     simp_rw [show ∀ z : ℝ, z ^ 2 * z ^ 2 = z ^ 4 from fun z => by ring]
     rw [hmean (fun z => z ^ 4) (by fun_prop) v]
     exact Limits.integral_pow_four_gaussianReal v
-  have hzero : cov φ x 0 = 0 := by
+  have hzero : cov φ (0 : Fin 1 → Fin 1 → ℝ) 0 = 0 := by
     funext i j
-    simp [cov, x, CLT.gram]
-  have hone : cov φ x 1 = fun _ _ => 3 := by
+    simp [cov, CLT.gram]
+  have hone : cov φ (0 : Fin 1 → Fin 1 → ℝ) 1 = fun _ _ => 3 := by
     funext i j
     rw [Subsingleton.elim i 0, Subsingleton.elim j 0, cov, hzero]
     simpa only [φ, Matrix.zero_apply, zero_add, NNReal.coe_one, one_pow, mul_one] using hfour 1
-  have htwo : cov φ x 2 = fun _ _ => 48 := by
+  have htwo : cov φ (0 : Fin 1 → Fin 1 → ℝ) 2 = fun _ _ => 48 := by
     funext i j
     rw [Subsingleton.elim i 0, Subsingleton.elim j 0, cov, hone]
     have hv := hfour 4
-    norm_num [φ] at hv ⊢ <;> exact hv
-  have hd : backwardCov φ Dφ x 1 0 0 0 = 16 := by
-    simp only [backwardCov, Fin.prod_univ_one, Fin.val_zero, Nat.sub_zero, hone, Dφ, ← sq]
+    norm_num [φ] at hv ⊢
+    exact hv
+  have hd : backwardCov φ Dφ (0 : Fin 1 → Fin 1 → ℝ) 1 0 0 0 = 16 := by
     have hv := hderiv 4
-    norm_num at hv ⊢ <;> exact hv
+    norm_num at hv
+    simp only [backwardCov, Dφ, ← sq]
+    rw [Fin.prod_univ_succ, Fin.prod_univ_zero, mul_one]
+    rw [← hv]
+    congr 1
+    funext a a'
+    simp only [Fin.val_zero, Nat.sub_zero, hone]
+    norm_num
   refine ⟨?_, hd, ?_⟩
   · have hr := adjoint_gram_rate (L := 1) quadratic_activation x 0 (by decide) 0 0
     change Rate.CvI _ _ _ (backwardCov φ Dφ x 1 0 0 0) at hr
@@ -89,13 +97,14 @@ theorem quadratic_gate_covariance_index :
           deltaGram φ Dφ w x 0 0 0 := by
         simp_rw [he, div_pow, Real.sq_sqrt (Nat.cast_nonneg n)]
         simp only [deltaGram, CLT.gram, Matrix.of_apply, Finset.sum_div, pow_two]
-      simp only [Set.mem_setOf_eq, X, hsum]
+      simp only [X, hsum]
     change Rate.InvSqRate (fun n => stdG (Param 1 1 n) {w | ε ≤ |X n w - 16|})
     simpa only [hbad] using (show Rate.InvSqRate
       (fun n => stdG (Param 1 1 n) {w | ε ≤ |deltaGram φ Dφ w x 0 0 0 - 16|}) from hr ε hε)
   · change CLT.gaussMean _ (fun a a' => cov φ x 2 a a' + 1) = 196
     rw [htwo]
     have hv := hderiv 49
-    norm_num at hv ⊢ <;> exact hv
+    norm_num at hv ⊢
+    exact hv
 
 end TensorEngine.TPCor.NTK.MLP

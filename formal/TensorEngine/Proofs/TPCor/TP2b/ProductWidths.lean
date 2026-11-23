@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.TPCor.TP2b.Dynamics
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
@@ -129,7 +128,7 @@ theorem independent_widths_no_limit_of_pos_variance {d s e v M K b : ℕ}
       rw [hZ.measure_preimage hU.measurableSet.nullMeasurableSet]
       exact fun hzero => hpos (gaussianReal_absolutelyContinuous' 0
         (Real.toNNReal_pos.mpr ha).ne' hzero)
-    obtain ⟨ω, hω, hconv, havoid⟩ := exists_mem_of_measure_ne_zero_of_ae hm (ae_restrict_of_ae (hlim.and hav))
+    obtain ⟨ω, hω, hconv, havoid⟩ := Measure.exists_mem_of_measure_ne_zero_of_ae hm (ae_restrict_of_ae (hlim.and hav))
     exact ((hconv a).eventually (hU.mem_nhds hω)).frequently havoid
   filter_upwards [hits (Set.Iio (-1)) isOpen_Iio (by simp),
     hits (Set.Ioi 1) isOpen_Ioi (by simp)] with ω hlo hhi
