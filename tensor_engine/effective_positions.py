@@ -15,9 +15,9 @@ from typing import Sequence
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
-from scipy.special import erfcx, gammaln, xlog1py, xlogy
+from scipy.special import bdtr, bdtrc, erfcx, gammaln, roots_genlaguerre, xlog1py, xlogy
 
-from .assumptions import INDEPENDENT_TOKENS, Stated
+from .assumptions import INDEPENDENT_TOKENS, DataLaw, Stated
 from .graph import ONE_HOT, Graph
 from .param_geometry import member_share
 from .primitives import differs_at_init, of
@@ -30,8 +30,15 @@ LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / 
 CHUNK = 192             # nodes evaluated per pass, until the tail bound falls below TAIL of the integral
 TAIL = 1e-14
 RIGHT = 690.0           # no node past it (t stays finite)
-EXACT_BUDGET = 2e9      # multiply-adds of the exact sum (one pass of CHUNK nodes) above which only the bracket is used
-WINDOW = 40.0           # binomial window (in sd, plus as many counts) of the lower bound; dropped terms only lower it
+EXACT_BUDGET = 1e10     # multiply-adds of the exact sum (one pass of CHUNK nodes per draw of the shared mean) above
+#                         which only the bracket is used
+WINDOW = 12.0           # binomial window (in sd, plus as many counts) of the lower bound; dropped terms only lower it
+ORDER = 6               # Gauss-Laguerre nodes of the lower bound (any order is a lower bound)
+SPAN = 6.0              # binomial window of the upper bound's counts; the probability outside it is added
+START = -16.0           # first node of the upper bound's quadrature
+LIGHT = 1e-3            # the share of the uses, and of E sum c^2, up to which the upper bound reads an id by two
+#                         moments
+FAR = 9.0               # largest shared-mean draw |g| of the trapezoid rule over it
 
 SIGN_LAW = Stated(
     "Gaussian sign response",
@@ -40,8 +47,8 @@ SIGN_LAW = Stated(
     "the batch's uses; A^2 = n<s>(1 + (2/pi)(n - 1)/P_eff)")
 _SCOPE = ("applied only where its scope holds by structure: the read's input a position-wise, coordinate-carrying "
           "odd map of its use's row of a fresh i.i.d. Gaussian table, at this id count and T (`IdScope`); stated: "
-          "cotangents independent equal-variance Gaussians across uses. The collision expectation is exact under the "
-          "id law")
+          "cotangents equal-variance Gaussians across uses, independent but for a mean every use shares where one is "
+          "stated. The collision expectation is exact under the id law")
 COLLISION_READ = Stated(
     "token-collision read",
     f"{_SCOPE}; its Gaussian-coordinate premise is exact where the read's input copies the table's entries (a raw "
@@ -56,6 +63,19 @@ LIMIT_READ = Stated(
     f"{_SCOPE}; an op that does not copy entries (e.g. a norm) sits between the lookup and this read, so its input "
     "is Gaussian only in the width limit (`Primitive.law`) and its Gaussian-coordinate premise is an approximation, "
     "off by O(1/fan-in)")
+MODULATED_READ = Stated(
+    "token-collision read (modulated cotangent)",
+    "an op between this read's output and the loss is not affine in it at a fixed parameter, or reads other positions "
+    "(`Primitive.affine`, `PositionMap.rows`: an activation, a gate or product, a norm, attention), so its cotangent "
+    "carries a factor that varies with the use and its rows are not the equal-variance Gaussians (with their shared "
+    "mean) the law reads: an approximation, its error not derived")
+TARGET_MEAN = Stated(
+    "target-law cotangent mean",
+    "rho = sum_k (q_k - 1/K)^2 / (1 - 1/K) for targets of law q over K classes: each row's cotangent a fresh Gaussian "
+    "combination (a Gaussian readout's column) of the cross-entropy logit gradient, prediction - onehot(target), the "
+    "init prediction uniform, targets i.i.d. from q independent of the ids (`DataLaw`). An approximation where "
+    "targets repeat: a row's noise variance is read at its mean (its relative spread is about sqrt(2 sum q^2)) and "
+    "an id's summed cotangent as Gaussian (a repeated target repeats its readout entry); its error is not derived")
 
 
 @dataclass(frozen=True)
@@ -71,9 +91,10 @@ class IdScope:
 class EffectivePositions:
     """1/P_eff (``inverse``; 0: no overlap) under the law ``stated`` (its source first). ``error``: the evaluation
     error's estimate against the law's value, not a bound (None: not estimated, `estimated`); ``bracket``: certified
-    bounds (up to rounding); ``approximate``: ``inverse`` is the bracket's midpoint; ``scope``: what the law asks of a
-    read (None: nothing); ``bounded``: the law establishes P_eff <= the read's uses per step; ``moving``: the
-    share of output rows with d'Sd > 0 (the others' step is zero); ``law``: its name (its source's)."""
+    bounds (up to rounding; a shared-mean collision law's upper one holds its quadrature's estimated error);
+    ``approximate``: ``inverse`` is the bracket's midpoint; ``scope``: what the law asks of a read (None: nothing);
+    ``bounded``: the law establishes P_eff <= the read's uses per step; ``moving``: the share of output rows with
+    d'Sd > 0 (the others' step is zero); ``law``: its name (its source's)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -165,14 +186,34 @@ class EffectivePositions:
 
     def at(self, graph, op, init: dict) -> EffectivePositions:
         """The law as it reads ``op``, a read it covers (`misses` None): its premises (``stated``) with a collision
-        read's Gaussian-coordinate premise for that read's case (`_copied`); other laws' are the same at every read."""
+        read's Gaussian-coordinate premise for that read's case (`_copied`) and, where its cotangent is modulated
+        (`_modulated`), that approximation; other laws' are the same at every read."""
         if self.scope is None:
             return self
         lookup, why = _lookup(op, zero_params(graph, init))
         if why is not None:
             raise ValueError(f"{op.output.name}: the collision P_eff does not cover it: {why}")
-        premise = COPIED_READ if _copied(op, lookup) else LIMIT_READ
-        return replace(self, stated=tuple(premise if s == COLLISION_READ else s for s in self.stated))
+        premise = (COPIED_READ if _copied(op, lookup) else LIMIT_READ,) + (MODULATED_READ,) * _modulated(graph, op)
+        return replace(self, stated=tuple(x for s in self.stated for x in (premise if s == COLLISION_READ else (s,))))
+
+
+def _modulated(graph, op) -> bool:
+    """Whether an op between the read ``op``'s output and the loss is not affine in its inputs at a fixed parameter
+    (`Primitive.affine`) or not position-wise: the read's cotangent at a use is then not a fixed linear image of that
+    use's loss gradient."""
+    readers: dict[int, list] = {}
+    for reader in graph.ops:
+        for t in reader.inputs:
+            readers.setdefault(id(t), []).append(reader)
+    pending, seen = [op.output], set()
+    while pending:
+        for reader in readers.get(id(pending.pop()), ()):
+            if not of(reader).affine or of(reader).position_map(reader).rows != 1:
+                return True
+            if id(reader) not in seen:
+                seen.add(id(reader))
+                pending.append(reader.output)
+    return False
 
 
 def _copied(op, lookup) -> bool:
@@ -261,21 +302,22 @@ def from_kernels(gram, cotangents) -> EffectivePositions:
                               (Stated("init kernels", text), SIGN_LAW), moving=float(keep.mean()))
 
 
-def _laplace(evaluate, head: float, scale: float) -> tuple[float, float]:
-    """I = int_0^inf a(t) dt for a completely monotone a, trapezoid in y = log(scale t), and an error estimate: the
-    dropped head (e^LEFT ``head`` / scale, ``head`` = a(0)), the tail bound ``evaluate`` returns at the last node and
-    |I_h - I_2h| (an estimate). ``evaluate(t)`` -> (a(t), bound on int_t^inf a), vectorized."""
-    values, start = [], LEFT
+def _laplace(evaluate, head: float, scale: float, left: float = LEFT, chunk: int = CHUNK) -> tuple[float, float]:
+    """I = int_0^inf a(t) dt for a completely monotone a, trapezoid in y = log(scale t) from ``left`` on, ``chunk``
+    nodes a pass, and an error estimate: the dropped head (at most e^left ``head`` / scale, ``head`` >= a), the tail
+    bound ``evaluate`` returns at the last node and |I_h - I_2h| (an estimate). ``evaluate(t)`` -> (a(t), bound on
+    int_t^inf a), vectorized."""
+    values, start = [], left
     while True:
-        t = np.exp(start + STEP * np.arange(CHUNK)) / scale
+        t = np.exp(start + STEP * np.arange(chunk)) / scale
         a, tail = evaluate(t)
         values.append(a * t)
-        start += STEP * CHUNK
+        start += STEP * chunk
         f = np.concatenate(values)
         total = STEP * f.sum()
-        if tail[-1] <= TAIL * total or start + STEP * (CHUNK - 1) > RIGHT:
+        if tail[-1] <= TAIL * total or start + STEP * (chunk - 1) > RIGHT:
             break
-    return total, abs(total - 2 * STEP * f[::2].sum()) + math.exp(LEFT) * head / scale + tail[-1]
+    return total, abs(total - 2 * STEP * f[::2].sum()) + math.exp(left) * head / scale + tail[-1]
 
 
 def gaussian(gram, cotangent_covariance=None) -> EffectivePositions:
@@ -346,17 +388,29 @@ def _count(x, name: str) -> int:
     return int(x)
 
 
-def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *,
-               vocab: int | None = None) -> EffectivePositions:
+def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, *, vocab: int | None = None,
+               targets: Sequence[float] | None = None, shared: float | None = None) -> EffectivePositions:
     """P_eff of a read whose input at each use is a function of that use's token id alone, for i.i.d. ids of unigram law
-    ``tokens`` (None: uniform over ``vocab``) at T = batch x seq_len uses with independent equal-variance Gaussian
-    cotangents; scoped to reads where that holds by structure (`IdScope`), it establishes P_eff <= T.
+    ``tokens`` (None: uniform over ``vocab``) at T = batch x seq_len uses. A row's cotangents are equal-variance
+    Gaussians, independent across uses but for a mean every use shares, of variance share rho: ``shared`` (declared),
+    or derived from the ``targets``' law (`TARGET_MEAN`); neither: 0, independent cotangents. Scoped to reads where
+    the input premise holds by structure (`IdScope`); it establishes P_eff <= T.
 
-    Given occupancy counts c_v, 1/P_eff = (1/T)(1 + E sum_v c_v (c_v - 1) Z_v^2 / Q), Q = sum c_v Z_v^2. Exact: the
-    Laplace integral of the multinomial expectation, T! [x^T] prod_v sum_k phi_t(k) (p_v x)^k / k!, by nonnegative
-    power-series products. Bracket: upper the trace ratio 1/T + (1 - 1/T) sum p^2 (P300 #8), lower Jensen over the other
-    ids' energy, E[Z_v^2/Q] >= E[Z^2 / (c_v Z^2 + T - c_v)]. Above EXACT_BUDGET, the bracket's midpoint
-    (``approximate``)."""
+    Distinct ids' inputs are orthogonal, so S's eigenvalues are the occupancy counts c_v and 1/P_eff =
+    (1/T) E sum_v c_v D_v^2 / Q, Q = sum_v D_v^2, D_v the cotangent summed over id v's uses: given the counts and the
+    mean's draw g ~ N(0, 1), D_v ~ N(sqrt(rho) g c_v, (1 - rho) c_v), independent across ids. So 1/P_eff =
+    (1/T)(1 + E N/Q), N = sum_v (c_v - 1) D_v^2: the collision count at rho = 0, the size-biased
+    E[sum c^3 / sum c^2] / T at rho = 1, 1 at T = 1. The mean's energy grows like c^2 against the noise's c, so as T
+    grows at rho > 0 P_eff leaves the collision count for the size-biased one, sum p^2 / sum p^3 (below 1 / sum p^2
+    unless the ids are uniform): it rises with the batch while collisions are few, then falls, neither proportional to
+    the batch nor fixed in it.
+
+    Exact: 1/Q = int_0^inf e^-tQ dt and E e^(-t D_v^2) = phi(c_v) = (1 + 2atc)^-1/2 exp(-b t c^2 / (1 + 2atc)), a =
+    1 - rho, b = rho g^2, so E N/Q = E_g int_0^inf T! [x^T] sum_v f_v prod_(w != v) phi_w dt, by nonnegative
+    power-series products over the counts (`_collision_terms`) and a trapezoid rule over g (`_mean_draws`). Bracket:
+    lower Jensen over the other ids' energy given g (`_jensen`); upper the trace ratio 1/T + (1 - 1/T) sum p^2 at rho =
+    0 (P300 #8), else negative association of the counts (`_associated`; with a shared mean the ratio of expectations
+    is not proved a bound). Above EXACT_BUDGET, the bracket's midpoint (``approximate``)."""
     batch, seq_len = _count(batch, "batch"), _count(seq_len, "seq_len")
     total = batch * seq_len
     if (tokens is None) == (vocab is None):
@@ -366,33 +420,99 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
         probs, counts = np.array([1 / vocab]), np.array([vocab])
         law = f"token ids uniform over {vocab}"
     else:
-        p = np.asarray(tokens, dtype=float)
-        if p.ndim != 1 or not p.size or not np.isfinite(p).all() or (p < 0).any() or abs(math.fsum(p) - 1) > 1e-9:
-            raise ValueError("tokens must be a probability vector (finite, nonnegative, summing to 1)")
+        p = _law(tokens, "tokens")
         probs, counts = np.unique(p[p > 0] / math.fsum(p), return_counts=True)
         law = f"token ids of a given unigram law over {p.size} ids"
+    rho, mean = _shared(targets, shared)
     collision = float(counts @ probs ** 2)
     law += f" (collision probability {collision:.6g}), T = {batch} x {seq_len} = {total} uses"
-    upper = (1 + (total - 1) * collision) / total
-    lower = (1 + _jensen(total, probs, counts)) / total
-    cost = 3 * CHUNK * (total + 1) ** 2 * sum(2 * int(m).bit_length() for m in counts)
+    pairs = total * (total - 1) * collision
+    triples = total * (total - 1) * (total - 2) * float(counts @ probs ** 3)
+    lower = (1 + _jensen(total, probs, counts, rho)) / total
+    draws, weights = _mean_draws(rho, math.sqrt(1 + rho * (total + pairs) / ((1 - rho) * total)) if rho < 1 else 1.0)
+    upper = (1 + ((total - 1) * collision if rho == 0 else
+                  min(_associated(total, probs, counts, rho, draws, weights), total - 1))) / total
+    cost = 3 * CHUNK * len(draws) * (total + 1) ** 2 * sum(2 * int(m).bit_length() for m in counts)
     if total == 1:
         inverse, error, method = 1.0, 0.0, "one use: 1/P_eff = 1 exactly"
     elif cost <= EXACT_BUDGET:
-        integral, error = _laplace(lambda t: _collision_terms(t, total, probs, counts),
-                                   total * (total - 1) * collision, total)
+        integral, error = _averaged(weights, [
+            _laplace(lambda t, b=b: _collision_terms(t, total, probs, counts, 1 - rho, b),
+                     (1 - rho) * pairs + b * (triples + 2 * pairs), (1 - rho) * total + b * (total + pairs))
+            for b in draws])
         inverse, error = (1 + integral) / total, error / total
         method = (f"exact: Laplace integral of the multinomial expectation, estimated error {error:.2g} on 1/P_eff "
-                  "(tail bounds plus a trapezoid estimate)")
+                  "(tail bounds plus trapezoid estimates)")
     else:
         inverse, error = (lower + upper) / 2, (upper - lower) / 2
         method = (f"approximation: the bracket's midpoint, |error| <= {error:.2g} on 1/P_eff "
                   f"(exact evaluation exceeds its budget at T = {total})")
-    stated = (COLLISION_READ, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW,
+    above = ("the isotropic trace ratio" if rho == 0 else
+             "negative association of the counts, with its quadrature's estimated error")
+    stated = (COLLISION_READ, Stated("token law", law), *mean, INDEPENDENT_TOKENS, SIGN_LAW,
               Stated("collision P_eff method", f"{method}; certified bracket [{lower:.8g}, {upper:.8g}] on 1/P_eff: "
-                     "upper the isotropic trace ratio, lower Jensen over the other ids' energy"))
+                     f"upper {above}, lower Jensen over the other ids' energy"))
     return EffectivePositions(float(inverse), stated, float(error), (lower, upper), total > 1 and cost > EXACT_BUDGET,
                               IdScope(vocab or p.size, total), bounded=True)
+
+
+def from_data(data: DataLaw, batch: int, seq_len: int, *, vocab: int | None = None) -> EffectivePositions:
+    """`collisions` at a declared `DataLaw`: its tokens' law (None: uniform over ``vocab``) and its targets' (None:
+    uniform, no shared mean), stating the data law beside the read."""
+    p = collisions(batch, seq_len, data.tokens, vocab=vocab, targets=data.targets)
+    return replace(p, stated=(p.stated[0], data.statements()[0], *p.stated[1:]))
+
+
+def _law(law, name: str) -> np.ndarray:
+    p = np.asarray(law, dtype=float)
+    if p.ndim != 1 or not p.size or not np.isfinite(p).all() or (p < 0).any() or abs(math.fsum(p) - 1) > 1e-9:
+        raise ValueError(f"{name} must be a probability vector (finite, nonnegative, summing to 1)")
+    return p
+
+
+def _shared(targets, shared) -> tuple[float, tuple[Stated, ...]]:
+    """(rho, what states it): the variance share of the cotangents' shared mean, declared (``shared``) or of the
+    ``targets``' law q over K classes. There a row's cotangent at a use is a_y = sum_k w_k (1/K - [k = y]), y its
+    target, w i.i.d. N(0, 1): variance 1 - 1/K at every use, and the mean over y ~ q, sum_k w_k (1/K - q_k), has
+    variance sum q^2 - 1/K (0 for uniform targets)."""
+    if targets is not None and shared is not None:
+        raise ValueError("give at most one of targets (their law) and shared (a declared mean share)")
+    if shared is not None:
+        if isinstance(shared, bool) or not isinstance(shared, numbers.Real) or not 0 <= shared <= 1:
+            raise ValueError(f"shared = {shared!r}: the shared mean's variance share is a number in [0, 1]")
+        rho, source = float(shared), ("as declared",)
+    elif targets is not None:
+        q = _law(targets, "targets")
+        if q.size < 2:
+            raise ValueError("targets over one class carry no cross-entropy gradient")
+        rho = min(float(((q - 1 / q.size) ** 2).sum()) / (1 - 1 / q.size), 1.0)     # exactly 0 for uniform targets
+        source = (f"of the targets' law over {q.size} classes (collision probability {float(q @ q):.6g})",
+                  TARGET_MEAN)
+    else:
+        return 0.0, ()
+    text = f"a row's cotangents share a mean of variance share rho = {rho:.6g} across its uses, {source[0]}"
+    return rho, (Stated("shared cotangent mean", text), *source[1:])
+
+
+def _mean_draws(rho: float, spread: float) -> tuple[np.ndarray, np.ndarray]:
+    """Nodes b = rho g^2 and weights of E_g h(rho g^2), g ~ N(0, 1): one where h does not read g (rho = 0; rho = 1,
+    where g scales every D_v), else the trapezoid rule in y at step STEP / 2, g = sinh(y) / spread (even in y: half a
+    weight at 0), ``spread`` the scale 1/g below which the mean's energy is under the noise's."""
+    if rho in (0, 1):
+        return np.array([rho]), np.ones(1)
+    g = np.sinh(STEP / 2 * np.arange(math.ceil(2 * math.asinh(FAR * spread) / STEP) + 1)) / spread
+    weights = STEP / 2 * np.sqrt(g * g + spread ** -2) * math.sqrt(2 / math.pi) * np.exp(-g * g / 2)
+    weights[0] /= 2
+    return rho * g * g, weights
+
+
+def _averaged(weights: np.ndarray, found: list) -> tuple[float, float]:
+    """The mean over `_mean_draws` of (value, error estimate) pairs and its error estimate: theirs plus the rule's,
+    |I_h - I_2h|."""
+    values, errors = np.array(found).T
+    total = float(weights @ values)
+    rule = abs(total - 2 * float(weights[::2] @ values[::2])) if len(weights) > 1 else 0.0
+    return total, float(weights @ errors) + rule
 
 
 def _psi(beta: np.ndarray) -> np.ndarray:
@@ -411,32 +531,145 @@ def _psi(beta: np.ndarray) -> np.ndarray:
     return out
 
 
-def _jensen(total: int, probs: np.ndarray, counts: np.ndarray) -> float:
-    """Lower bound on E sum_v c_v (c_v - 1) Z_v^2 / Q: sum_v sum_k Binom(k; T, p_v) k (k - 1) E[Z^2/(k Z^2 + T - k)],
-    over a window of k (dropped terms are positive)."""
+def _chi(beta: np.ndarray) -> np.ndarray:
+    """E[Z^2 / (Z^2 + beta)^2] = -psi'(beta) for beta > 0, as `_psi`: closed form, or from 200 on its cut series."""
+    small = beta < 200
+    out = np.empty_like(beta)
+    x = np.sqrt(beta[small] / 2)
+    out[small] = (math.sqrt(math.pi) * (1 + 2 * x * x) * erfcx(x) - 2 * x) / (4 * x)
+    b = beta[~small]
+    term, acc = b ** -2.0, np.zeros_like(b)
+    for j in range(16):
+        acc += term
+        term = -term * (j + 2) * (2 * j + 3) / ((j + 1) * b)
+    out[~small] = acc
+    return out
+
+
+def _windows(total: int, probs: np.ndarray, width: float, low: int):
+    """Per id of law ``probs`` the counts within ``width`` sd (plus as many counts) of its Binomial(total, p) mean,
+    from ``low`` up: (each count's id, the counts, their probabilities, each id's first index, lowest and highest
+    count)."""
     mean = total * probs
-    width = WINDOW * np.sqrt(mean) + WINDOW
-    low = np.maximum(2, np.floor(mean - width)).astype(np.int64)
-    sizes = np.maximum(np.minimum(total, np.ceil(mean + width)).astype(np.int64) - low + 1, 0)
+    reach = width * np.sqrt(mean * (1 - probs)) + width
+    first = np.maximum(low, np.floor(mean - reach)).astype(np.int64)
+    last = np.minimum(total, np.ceil(mean + reach)).astype(np.int64)
+    sizes = np.maximum(last - first + 1, 0)
+    starts = np.cumsum(sizes) - sizes
     group = np.repeat(np.arange(len(probs)), sizes)
-    k = (low[group] + np.arange(sizes.sum()) - np.repeat(np.cumsum(sizes) - sizes, sizes)).astype(float)
+    k = (first[group] + np.arange(sizes.sum()) - starts[group]).astype(float)
     p = probs[group]
     log_pmf = gammaln(total + 1) - gammaln(k + 1) - gammaln(total - k + 1) + xlogy(k, p) + xlog1py(total - k, -p)
-    return float((counts[group] * np.exp(log_pmf) * (k - 1) * _psi((total - k) / k)).sum())
+    return group, k, np.exp(log_pmf), starts, first, last
 
 
-def _collision_terms(t: np.ndarray, total: int, probs: np.ndarray, counts: np.ndarray):
-    """(a(t), (T - 1) B(t)) per node: a = E sum_v c_v (c_v - 1) (1 + 2t c_v)^-1 prod_w (1 + 2t c_w)^-1/2 and
-    B = E prod_w (1 + 2t c_w)^-1/2 over the multinomial counts, each the x^T coefficient of a product of per-id series
-    (Poisson(T p) weights, divided by Pois(T; T)), carried as dual numbers (B, a) so the marked id needs no
-    prefix/suffix products. (T - 1) B(t) bounds int_t^inf a: sum c(c-1)Z^2 <= (T - 1) Q."""
+def _jensen(total: int, probs: np.ndarray, counts: np.ndarray, rho: float) -> float:
+    """Lower bound on E N/Q. Given c_v = k, D_v and g, Jensen over the other ids' counts and noise replaces their
+    energy Y by its mean a (T - k) + b S, S = E[sum_(w != v) c_w^2 | c_v = k] (1/(x + y) is convex in y). The rest is
+    a ratio of quadratic forms of (Z_v, g): E D^2 / (D^2 + a (T - k) + rho g^2 S) = int_0^inf e^(-s a (T - k))
+    (c0 + c1 s) ((1 + 2 s l1)(1 + 2 s l2))^-3/2 ds, c0 = a k + rho k^2, c1 = 2 l1 l2, l1 + l2 = c0 + rho S,
+    l1 l2 = a rho k S. With (1 + 2 s l2)^-3/2 = E e^(-s l2 X), X ~ chi^2_3, it is E_X of closed forms in `_psi` and
+    `_chi`, completely monotone in X: its Gauss-Laguerre rule (one node where l2 = 0) is a lower bound, as is the sum
+    over a window of k (dropped terms are positive)."""
+    group, k, pmf, *_ = _windows(total, probs, WINDOW, 2)
+    p = probs[group]
+    rest = total - k
+    others = np.divide(float(counts @ probs ** 2) - p * p, (1 - p) ** 2, out=np.zeros_like(p), where=p < 1)
+    energy = rest + rest * (rest - 1) * others
+    c0 = (1 - rho) * k + rho * k * k
+    trace, det = c0 + rho * energy, (1 - rho) * rho * k * energy
+    l1 = (trace + np.sqrt(np.maximum(trace * trace - 4 * det, 0))) / 2
+    l2 = det / l1
+    nodes, weights = (np.zeros(1), np.ones(1)) if rho in (0, 1) else roots_genlaguerre(ORDER, 0.5)
+    ratio = np.zeros_like(k)
+    mixed = l2 > 0
+    for x, w in zip(2 * nodes, weights / weights.sum()):
+        beta = ((1 - rho) * rest + l2 * x) / l1
+        ratio += w * c0 * _psi(beta) / l1
+        ratio[mixed] += w * 2 * l2[mixed] * _chi(beta[mixed]) / l1[mixed]
+    return float((counts[group] * pmf * (k - 1) * ratio).sum())
+
+
+def _moments(n: float, p: np.ndarray) -> tuple[np.ndarray, ...]:
+    """E c, E c^2, E c^3, E c^4 of c ~ Binomial(n, p)."""
+    one, two, three, four = n * p, n * (n - 1) * p ** 2, n * (n - 1) * (n - 2) * p ** 3, \
+        n * (n - 1) * (n - 2) * (n - 3) * p ** 4
+    return one, one + two, one + 3 * two + three, one + 7 * two + 6 * three + four
+
+
+def _associated(total: int, probs: np.ndarray, counts: np.ndarray, rho: float, draws: np.ndarray,
+                weights: np.ndarray) -> float:
+    """Upper bound on E N/Q, with its quadrature's estimated error: E N/Q = E_g int_0^inf sum_v E[(c_v - 1) D_v^2
+    e^(-t D_v^2) prod_(w != v) phi(c_w)] dt.
+
+    Given c_v = k the other counts are multinomial, hence negatively associated, and phi decreases in c: the
+    expectation of the product is at most the product of the expectations (Joag-Dev and Proschan), each over
+    Binomial(T - k, p_w / (1 - p_v)), which for every k up to v's window top K_v dominates Binomial(n, q_w), n =
+    T - max K, (1 - q_w)^n = (1 - p_w)^M, M = min_v (T - K_v) / (1 - p_v) (Klenke and Mattner: Bin(n1, p1) <= Bin(n2,
+    p2) in the usual order iff n1 <= n2 and (1 - p1)^n1 >= (1 - p2)^n2). Ids holding over LIGHT of the uses or of
+    E sum c^2 are summed over a window of counts (the probability outside it added); a lighter one's energy Y = D^2
+    enters by its two moments, E e^-tY <= 1 - (m^2/q)(1 - e^(-t q/m)) (among Y >= 0 of mean m and second moment q the
+    law on {0, q/m} is extremal), and is marked by E[(c - 1) D^2], its own damping dropped. A marked count outside its
+    window is bounded by (c_v - 1) D_v^2 / Q <= c_v - 1, the integral past the last node by (T - 1) E e^-tQ."""
+    mean = total * probs
+    tops = np.minimum(total, np.ceil(mean + (SPAN * np.sqrt(mean * (1 - probs)) + SPAN)))     # `_windows`' last counts
+    n = total - int(tops.max())
+    if n < 1 or probs[-1] == 1:
+        return float(total - 1)
+    q = -np.expm1(((total - tops) / (1 - probs)).min() / n * np.log1p(-probs))
+    below = _moments(n, q)
+    light = (q <= LIGHT) & (below[1] <= LIGHT * float(counts @ below[1]))
+    c_light, c_heavy = counts[light], counts[~light]
+    one, two, three, four = (m[light] for m in below)
+    own = _moments(total, probs)
+    marked_one, marked_two, marked_three = (m[light] for m in own[:3])
+    outside = float(counts @ (mean * bdtrc(np.maximum(tops - 1, 0), total - 1, probs)))
+    group, k, pmf, starts, first, _ = _windows(total, probs[~light], SPAN, 2)
+    outside += float(c_heavy @ ((first - 2) * bdtr(first - 1, total, probs[~light])))
+    _, k0, pmf0, starts0, *_ = _windows(n, q[~light], SPAN, 0)
+    missed = np.maximum(1 - np.add.reduceat(pmf0, starts0), 0) + np.finfo(float).tiny if c_heavy.size else None
+    a = 1 - rho
+
+    def given(b: float) -> tuple[float, float]:
+        m = a * one + b * two
+        m2 = 3 * a * a * two + 6 * a * b * three + b * b * four
+        share, rate = m * m / m2, m2 / m
+        weight = c_light * (a * (marked_two - marked_one) + b * (marked_three - marked_two))
+
+        def evaluate(t):
+            t = t[:, None]
+            lost = share * -np.expm1(-t * rate)
+            log_all, value = -(lost @ c_light), 0.0
+            if c_heavy.size:
+                with np.errstate(over="ignore"):
+                    damp, damp0 = 1 + 2 * a * t * k, 1 + 2 * a * t * k0
+                    phi = damp ** -0.5 * np.exp(-b * t * k * k / damp)
+                    kept = np.log(np.add.reduceat(pmf0 * damp0 ** -0.5 * np.exp(-b * t * k0 * k0 / damp0), starts0, 1)
+                                  + missed)
+                    marked = np.add.reduceat(pmf * (k - 1) * (a * k / damp + b * (k / damp) ** 2) * phi, starts, 1)
+                log_all = log_all + kept @ c_heavy
+                value = (marked * np.exp(log_all[:, None] - kept)) @ c_heavy
+            return value + np.exp(log_all[:, None] + lost) @ weight, (total - 1) * np.exp(log_all)
+        head = a * float(counts @ (own[1] - own[0])) + b * float(counts @ (own[2] - own[1]))
+        return _laplace(evaluate, head, a * total + b * float(counts @ own[1]), START, CHUNK // 4)
+    value, error = _averaged(weights, [given(b) for b in draws])
+    return value + error + outside
+
+
+def _collision_terms(t: np.ndarray, total: int, probs: np.ndarray, counts: np.ndarray, a: float, b: float):
+    """(E N e^-tQ, (T - 1) E e^-tQ) per node at noise share ``a`` and mean energy ``b`` = rho g^2: with phi(k) =
+    (1 + 2atk)^-1/2 exp(-b t k^2 / (1 + 2atk)) and f(k) = (k - 1)(a k / (1 + 2atk) + b k^2 / (1 + 2atk)^2), E sum_v
+    f(c_v) prod_w phi(c_w) and E prod_w phi(c_w) over the multinomial counts, each the x^T coefficient of a product
+    of per-id series (Poisson(T p) weights, divided by Pois(T; T)), carried as dual numbers so the marked id needs no
+    prefix/suffix products. (T - 1) E e^-tQ bounds the integral of the first past t: N <= (T - 1) Q."""
     k = np.arange(total + 1, dtype=float)
-    g = (1 + 2 * t[:, None] * k) ** -0.5
-    f = k * (k - 1) / (1 + 2 * t[:, None] * k)
+    damp = 1 + 2 * a * t[:, None] * k
+    g = damp ** -0.5 * np.exp(-b * t[:, None] * k * k / damp)
+    f = (k - 1) * (a * k / damp + b * (k / damp) ** 2)
     prod = None
     for p, m in zip(probs, counts):
-        b = g * np.exp(xlogy(k, total * p) - total * p - gammaln(k + 1))
-        factor = _dual_power((b, f * b), int(m))
+        weighted = g * np.exp(xlogy(k, total * p) - total * p - gammaln(k + 1))
+        factor = _dual_power((weighted, f * weighted), int(m))
         prod = factor if prod is None else _dual_mul(prod, factor)
     norm = math.exp(total * math.log(total) - total - gammaln(total + 1))
     return prod[1][:, total] / norm, (total - 1) * prod[0][:, total] / norm

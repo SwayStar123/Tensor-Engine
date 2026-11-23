@@ -427,6 +427,10 @@ side's onset (P300 (14), `SignAction.onsets`). The predictions are conditional, 
 
 - **P_eff** (`effective_positions`): token collisions, a declared value, init kernels, a Gaussian law. A computed
   one's interval is an estimate unless it is its certified bracket.
+- **Targets**: a skewed target law gives every use the same mean cotangent, which lowers the collision count
+  (`collisions(..., targets=)`, `from_data(DataLaw, ...)`: 134.9 to 42.2 at 256 × 1024 tokens of real text) and makes
+  P_eff fall with the batch past a few sequences. Stated approximate for a read whose cotangent passes a
+  nonlinearity, gate, norm or attention.
 - **Covered**: lookup reads (the collision count, where the read's input is an odd position-wise map of one token
   lookup, at the id count and T it was computed for; exact where the input copies the table, O(1/fan-in) off past a
   norm, stated per read) and reads given a caller-supplied input law.

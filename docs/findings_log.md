@@ -3,6 +3,32 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-23 — A cotangent mean shared through the targets' law lowers the collision P_eff, and P_eff falls with the batch
+
+Referee of HARD_crossover_demo (`cl-ref-crossover-demo`): at 256 × 1024 tokens of FineWeb-Edu (V = 50304) the collision
+law gives P_eff 134.9 [131.4, 138.6] where real text reads 41.6 ± 1.1 (token-level estimand, Gaussian readout rows;
+41.3 ± 0.8 with the targets shuffled over the batch) and the executed hidden readers 46-69. Cause: the cross-entropy
+gradient prediction − onehot(target) has a mean over a skewed target law that every use of a row shares.
+
+- Law (`effective_positions.collisions(..., targets= | shared=)`, `from_data`): a row's cotangents equal-variance
+  Gaussians with a shared mean of variance share ρ; for targets of law q over K classes under a uniform init
+  prediction and Gaussian readout rows ρ = Σ(q − 1/K)² / (1 − 1/K), 0 for uniform targets. Per id D_v ~
+  N(√ρ g c_v, (1 − ρ) c_v); 1/P_eff = (1/T)(1 + E N/Q) by the same Laplace / power-series sum with a trapezoid rule
+  over g. ρ = 0 is the collision law (one code path), ρ = 1 the size-biased count E[Σc³/Σc²]/T.
+- Bracket past the exact budget: Jensen below (closed form, certified), negative association of the counts above
+  (with its quadrature's estimated error added). The ratio of expectations is not proved a bound under a shared mean.
+- On the referee's counted table (shard 007_00003, 67.1M tokens, π₂ 0.0076041, ρ 0.0075844; not committed): 42.17
+  [41.87, 42.47] at 256 × 1024 with the targets' law the tokens'; uniform targets 134.90 [131.44, 138.55]; the ratio
+  of expectations 35.09. At 16, 8, 4 × 1024 and 8 × 128: 68.2, 80.2, 92.7, 105.8 against the referee's shuffled-target
+  67.4 ± 1.7, 78.4 ± 2.8, 92.4 ± 3.8, 104.4 ± 4.2; real next tokens read lower below 16 sequences (52.4, 58.3, 68.3:
+  the bigram dependence, not in the law), and one real sequence is burstier than i.i.d. ids (87.6 ± 6.7 against 105.8).
+- P_eff is neither ∝ B nor fixed in B: it rises with the batch while collisions are few, then falls toward
+  Σp²/Σp³ (`graph.Graph`'s `positions` and `PER_TOKEN_POSITIONS` say so).
+- Approximations, stated: `TARGET_MEAN` (a row's noise variance at its mean, Gaussian per-id sums: within 4 se at 256
+  Zipf classes, 2% off at 8 classes of Zipf 1.2, `tests/test_effective_positions.py`); `MODULATED_READ` per read, by
+  structure, where an op after the read is not affine at a fixed parameter or reads other positions (the referee's
+  gated rows read 48.5 against 41.6; error not derived). No rule changes.
+
 ## 2026-11-23 — The sign crossover reads the token-collision P_eff, not the hard use count
 
 The engine placed a sign or first-step Adam read's width crossover at its hard use count T (fan ≈ πT/2, 201 at 128

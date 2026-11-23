@@ -349,9 +349,11 @@ class Graph:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
         ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).
         ``positions``: how P_eff, the effective number of independent positions a weight gradient
-        sums over per step, grows (default: fixed). It dilutes directions shared through the
+        sums over per step, grows along a declared axis (default: fixed). It dilutes directions shared through the
         gradient: how coherently sign-like updates (Adam) act; see `rules.update_gains`.
-        Under `sde` batch scaling, P_eff / B, fixed when B grows.
+        Under `sde` batch scaling it is held along the tokens per step B (`assumptions.PER_TOKEN_POSITIONS`): P_eff
+        is no power of B (`effective_positions.collisions`: it rises with B to the collision count and, once the
+        cotangents share a mean, falls toward the size-biased count); `finite_width` reads its value at a shape.
         ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
         self.seq = seq
         self.positions = positions

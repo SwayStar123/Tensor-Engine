@@ -1710,7 +1710,9 @@ CONTRACTED_CONCAT_AXIS = Stated(
 PER_TOKEN_POSITIONS = Stated(
     "per-token positions",
     "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
-    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)")
+    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds). P_eff itself is neither proportional to B nor fixed in "
+    "it (`effective_positions.collisions`: it rises with B to the collision count and, once the cotangents share a "
+    "mean, falls toward the size-biased count), so along B it is a finite-size reading (`finite_width`), no exponent")
 
 # stated by `update_norms.UnitRMS(by="shape")` over an inner with no shape-fixed RMS (`Transform.full_rank_rms` None)
 NOMINAL_SHAPE_RMS = Stated(

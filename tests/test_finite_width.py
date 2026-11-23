@@ -18,7 +18,8 @@ from tensor_engine import finite_width as fw
 from tensor_engine.calculus import ADAM_MINI, Assignment, Chain, Elementwise, SecondMoment, Wrapper
 from tensor_engine.assumptions import Stated
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
-from tensor_engine.effective_positions import (COLLISION_READ, COPIED_READ, LIMIT_READ, SIGN_LAW, EffectivePositions,
+from tensor_engine.effective_positions import (COLLISION_READ, COPIED_READ, LIMIT_READ, MODULATED_READ, SIGN_LAW,
+                                               EffectivePositions,
                                                collisions, declared, from_kernels, gaussian)
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -507,7 +508,8 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
     """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens): the token-collision P_eff (inside its certified
     bracket, its estimated error below 1e-8, below the hard count 128) is read only by the matrices whose normed input
     is a lookup of the ids (block 0's Q / K / V, by structure), each stating its premise for its case (a norm between:
-    the width-limit one) and its step-one crossover the meetings at its span's ends (`EffectivePositions.span`, P_eff
+    the width-limit one; attention after it: a modulated cotangent) and its step-one crossover the meetings at its
+    span's ends (`EffectivePositions.span`, P_eff
     +- its error: not exact, an estimate's and not a bound); every other sign read follows a token-mixing op and is
     undetermined. Only the declared reads' rows before their meeting are crossed at step one; the others' step-one
     crossover is undetermined (crossed at every ratio), each read recorded with why; past step one the derivation's
@@ -532,7 +534,7 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
         if x.undetermined is None:
             premise = COPIED_READ if copies_only(ops[x.tensor]) else LIMIT_READ
             assert premise is LIMIT_READ and x.law == fw.SignAction(replace(p, stated=tuple(
-                premise if s == COLLISION_READ else s for s in p.stated)))
+                y for s in p.stated for y in ((premise, MODULATED_READ) if s == COLLISION_READ else (s,)))))
             low, high = (end.meeting for end in x.law.ends)
             assert x.crossover == pytest.approx((low / x.base_fan_in, high / x.base_fan_in), rel=1e-13)
             assert low < x.law.meeting < high and high / low - 1 < 3 * p.error / p.inverse
@@ -697,6 +699,65 @@ def test_a_collision_read_states_its_own_gaussian_coordinate_premise(normed):
     assert all(premise.name in str(c) for c in first)
     q = declared(60.0, "a test's declared P_eff")
     assert q.at(graph, op, provenance.zero_set(d)) is q
+
+
+def after_the_read(case: str):
+    """ids (256) -> embed -> norm -> W -> ``case`` -> head, 8 x 16 = 128 uses per step: W's cotangent is the head's
+    fixed linear image of the loss gradient ("linear"), or passes a tanh, a norm or a gate by another map of the
+    same lookup."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab", base_size=256), g.dim("d", width=1, base_size=32), g.dim("ff", width=1, base_size=64)
+    e = g.norm(g.linear(g.input("ids", vocab), d, "embed", base_uses=128), "ln")
+    h = g.linear(e, ff, "W", base_uses=128)
+    if case == "tanh":
+        h = g.act(h, "tanh", "act")
+    elif case == "norm":
+        h = g.norm(h, "ln_f")
+    elif case == "gate":
+        h = g.mul(h, g.linear(e, ff, "W_gate", base_uses=128), "gated")
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
+    return g
+
+
+@cache
+def shared_mean():
+    return collisions(8, 16, vocab=256, shared=0.05)
+
+
+@pytest.mark.parametrize("case", ("linear", "tanh", "norm", "gate"))
+def test_a_collision_read_states_a_modulated_cotangent_by_structure(case):
+    """Per covered read (`EffectivePositions.at`): where an op between its output and the loss is not affine at a
+    fixed parameter (an activation, a norm, a gate) the read states the modulated-cotangent approximation beside its
+    coordinate premise, with or without a shared mean; behind the head alone it does not. `declare`'s step-one
+    crossovers state the same."""
+    d = derive_for(after_the_read(case), ADAM)
+    for p in (collisions(8, 16, vocab=256), shared_mean()):
+        assert MODULATED_READ not in p.stated
+        reads = {x.tensor: x for x in fw.report(d, ADAM, p, "width", (1, 4), **SIGN)}
+        covered = {"W", "W_gate"} if case == "gate" else {"W"}
+        assert {t for t, x in reads.items() if x.undetermined is None} == covered
+        first = [c for found in fw.declare(d, ADAM, p, **SIGN).crossovers.values() for c in found
+                 if c.span is not None and c.tensor in covered]
+        assert {c.tensor for c in first} == covered
+        for tensor in covered:
+            stated = reads[tensor].law.positions.stated
+            assert stated[0] == LIMIT_READ and (stated[1] == MODULATED_READ) == (case != "linear")
+            assert (MODULATED_READ in stated) == (MODULATED_READ.name in str(reads[tensor])) == (case != "linear")
+        assert all((MODULATED_READ in c.under) == (case != "linear") for c in first)
+
+
+def test_a_shared_mean_lowers_the_read_crossover_and_moves_no_rule():
+    """`declare` and `report` at the shared-mean collision law (rho = 0.05 at 8 x 16 uses of 256 ids): the read's
+    P_eff and meeting are below the independent-cotangent ones, its premises say so, and no rule moves."""
+    d = derive_for(scoped("norm"), ADAM)
+    plain, shared = collisions(8, 16, vocab=256), shared_mean()
+    assert shared.value < plain.value and shared.bounded and shared.scope == plain.scope
+    reads = [next(x for x in fw.report(d, ADAM, p, "width", (1, 4), **SIGN) if x.tensor == "W")
+             for p in (plain, shared)]
+    assert all(x.undetermined is None for x in reads)
+    assert reads[1].law.meeting < reads[0].law.meeting and reads[1].crossover[1] < reads[0].crossover[0]
+    assert "shared cotangent mean" in str(reads[1]) and "shared cotangent mean" not in str(reads[0])
+    assert parameterize(fw.declare(d, ADAM, shared, **SIGN), ADAM) == parameterize(d, ADAM)
 
 
 def test_the_collision_law_is_bound_to_its_trace_shape():

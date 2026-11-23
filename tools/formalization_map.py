@@ -861,9 +861,19 @@ ASSUMPTION_DISPOSITIONS = {
                   "are not derivable from the graph"),
     "token-collision read": ("conditional modelling assumption — applied only where its scope holds by structure "
                              "(`effective_positions._lookup`, `effective_positions.IdScope`, Gaussian input by "
-                             "`Primitive.law`, not a routed member); the cotangents' independent equal-variance "
-                             "Gaussian law is stated; other reads undetermined; each covered read states its own "
-                             "case"),
+                             "`Primitive.law`, not a routed member); the cotangents' equal-variance Gaussian law "
+                             "(independent, or sharing a stated mean) is stated; other reads undetermined; each "
+                             "covered read states its own case"),
+    "token-collision read (modulated cotangent)": (
+        "approximation, stated — a covered read whose output passes an op that is not affine at a fixed parameter or "
+        "reads other positions before the loss (`effective_positions._modulated`): its cotangent carries a factor "
+        "varying with the use, which the collision law does not read; error not derived"),
+    "shared cotangent mean": ("declared modelling input — the variance share of the mean every use's cotangent shares "
+                              "(`effective_positions.collisions`: declared, or derived from the targets' law)"),
+    "target-law cotangent mean": ("conditional modelling approximation — the shared mean's share from the targets' "
+                                  "law under a uniform init prediction and Gaussian readout rows, the per-row noise "
+                                  "variance at its mean and Gaussian per-id sums (`effective_positions._shared`); "
+                                  "executed against target draws in tests/test_effective_positions.py"),
     "token-collision read (exact coordinates)": ("conditional modelling assumption, exact coordinates — a covered read "
                                                  "whose input copies the table's entries (`dependence.Gather` only "
                                                  "from the lookup, `effective_positions._copied`); the cotangents' "
@@ -877,7 +887,8 @@ ASSUMPTION_DISPOSITIONS = {
                                         "undetermined"),
     "collision P_eff method": ("numerical method, stated — the collision P_eff's Laplace quadrature with an error "
                                "estimate, or past `effective_positions.EXACT_BUDGET` the midpoint of a bracket proved "
-                               "in the docstring (trace-ratio upper, Jensen lower), not in Lean"),
+                               "in the docstrings (Jensen lower; trace-ratio upper, or under a shared mean negative "
+                               "association with its quadrature's estimated error), not in Lean"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "

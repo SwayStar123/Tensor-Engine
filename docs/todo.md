@@ -109,6 +109,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - The damping u derived from the rule's eps (declared now; damped Adam has no default), and whether it is fixed
     along the axis: needs the init-scale row gradient beside `ParamResult.eps_gradient` and its finite-size law.
   - The Identity / SGD meeting, after P300 items 1-2.
+  - The shared-mean collision law (findings 2026-11-23) is approximate for modulated cotangents (gated, normed or
+    attended rows: 48.5 against 41.6 token-level, executed 46-69) and reads no bigram dependence (needed below about
+    16 sequences): a cotangent law past the read's own nonlinearity, and a token-conditional target law.
   - The demo registers its drift.
   - A tighter collision bracket for heavily skewed laws at large T.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**

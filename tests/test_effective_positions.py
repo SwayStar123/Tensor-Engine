@@ -1,5 +1,6 @@
 """effective_positions: P300 (8)'s P_eff from a declared law, checked against closed forms, an independent quadrature
-over exhaustively enumerated id assignments, its own certified bracket and a seeded Gaussian draw."""
+over exhaustively enumerated id assignments, its own certified bracket and seeded draws (Gaussian cotangents, and
+readout rows read at drawn targets for the shared-mean collision law)."""
 import itertools
 import math
 from collections import Counter
@@ -251,6 +252,262 @@ def test_collisions_demo_shape_bracket():
     assert INDEPENDENT_TOKENS in r.stated and ep.SIGN_LAW in r.stated
 
 
+def _zipf(size, power=1.0):
+    weights = np.arange(1, size + 1) ** -float(power)
+    return weights / weights.sum()
+
+
+def _share(q):
+    """rho of the targets' law q: the variance of the row's mean cotangent over its per-use variance."""
+    return float(((q - 1 / q.size) ** 2).sum() / (1 - 1 / q.size))
+
+
+def _shared_ratio(counts, rho):
+    """E[sum c D^2 / sum D^2], D ~ N(0, (1 - rho) diag(c) + rho c c'), by scipy's quadrature of P300 (9) in the
+    covariance's eigenbasis (independent of the module's series and of its rule over the mean)."""
+    c = np.array([x for x in counts if x > 0], dtype=float)
+    lam, u = np.linalg.eigh((1 - rho) * np.diag(c) + rho * np.outer(c, c))
+    keep = lam > 1e-12 * lam[-1]
+    lam, weight = lam[keep], np.einsum("vi,v,vi->i", u, c, u)[keep] * lam[keep]
+    if len(lam) == 1:
+        return weight[0] / lam[0]
+
+    def integrand(t):
+        q = 1 + 2 * t * lam
+        return float((weight / q).sum() * np.prod(q ** -0.5))
+    return sum(quad(integrand, a, b, epsabs=0, epsrel=1e-13, limit=400)[0]
+               for a, b in ((0, 1e-2), (1e-2, 1), (1, 1e2), (1e2, np.inf)))
+
+
+def _brute_shared(total, probs, rho):
+    """1/P_eff under a shared cotangent mean by enumerating all id assignments of ``total`` uses."""
+    acc = 0.0
+    for ids in itertools.product(range(len(probs)), repeat=total):
+        acc += math.prod(probs[i] for i in ids) * _shared_ratio(np.bincount(ids, minlength=len(probs)), rho)
+    return acc / total
+
+
+def _expectation_ratio(total, p, rho):
+    """The ratio of expectations E[sum c D^2] / (T E[sum D^2]) under the same law (T1.4's closed form at finite T):
+    ((1 - rho) E sum c^2 + rho E sum c^3) / (T ((1 - rho) T + rho E sum c^2))."""
+    pairs, triples = total * (total - 1) * (p ** 2).sum(), total * (total - 1) * (total - 2) * (p ** 3).sum()
+    return ((1 - rho) * (total + pairs) + rho * (total + 3 * pairs + triples)) / (
+        total * ((1 - rho) * total + rho * (total + pairs)))
+
+
+def _target_draws(total, p, q, draws, seed):
+    """The token-level estimand per draw (T1.2 with Gaussian readout rows): ids i.i.d. from p, targets i.i.d. from q
+    independent of them, a row's cotangent at a use its readout entry at the use's target, centred by the uniform
+    prediction; sum_v c_v D_v^2 / (T sum_v D_v^2) of the row's per-id sums D."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for n in [2000] * (draws // 2000):
+        ids, targets = rng.choice(p.size, size=(n, total), p=p), rng.choice(q.size, size=(n, total), p=q)
+        readout = rng.standard_normal((n, q.size))
+        cotangent = np.take_along_axis(readout - readout.mean(1, keepdims=True), targets, 1)
+        rows = np.repeat(np.arange(n), total)
+        c, d = np.zeros((2, n, p.size))
+        np.add.at(c, (rows, ids.ravel()), 1.0)
+        np.add.at(d, (rows, ids.ravel()), cotangent.ravel())
+        out.append((c * d * d).sum(1) / (d * d).sum(1) / total)
+    out = np.concatenate(out)
+    return out.mean(), out.std() / math.sqrt(out.size)
+
+
+def _gaussian_draws(total, p, rho, draws, seed):
+    """The law's own model per draw: D_v = sqrt(rho) g c_v + sqrt((1 - rho) c_v) Z_v over multinomial counts."""
+    rng = np.random.default_rng(seed)
+    c = rng.multinomial(total, p, size=draws).astype(float)
+    d = math.sqrt(rho) * rng.standard_normal((draws, 1)) * c + np.sqrt((1 - rho) * c) * rng.standard_normal(c.shape)
+    out = (c * d * d).sum(1) / (d * d).sum(1) / total
+    return out.mean(), out.std() / math.sqrt(draws)
+
+
+def test_shared_mean_limits_are_identities():
+    """rho = 0 (declared, or uniform targets) is `collisions` itself, value, error and bracket; rho = 1 the
+    size-biased count E[sum c^3 / sum c^2] / T (enumerated); one use or one id gives 1 at any rho."""
+    zipf = list(_zipf(16))
+    plain = ep.collisions(4, 8, zipf)
+    for same in (ep.collisions(4, 8, zipf, shared=0.0), ep.collisions(4, 8, zipf, targets=[1 / 7] * 7)):
+        assert (same.inverse, same.error, same.bracket, same.approximate, same.scope) == (
+            plain.inverse, plain.error, plain.bracket, plain.approximate, plain.scope)
+    probs = (0.5, 0.3, 0.2)
+    biased = sum(math.prod(probs[i] for i in ids) * (np.bincount(ids) ** 3).sum() / (np.bincount(ids) ** 2).sum()
+                 for ids in itertools.product(range(3), repeat=5)) / 5
+    assert ep.collisions(1, 5, list(probs), shared=1.0).inverse == pytest.approx(biased, rel=1e-12, abs=0)
+    assert ep.collisions(1, 5, list(probs), targets=[1.0, 0.0]).inverse == pytest.approx(biased, rel=1e-12, abs=0)
+    for rho in (0.3, 1.0):
+        assert ep.collisions(1, 1, vocab=5, shared=rho).inverse == 1
+        assert ep.collisions(2, 4, vocab=1, shared=rho).inverse == pytest.approx(1, rel=1e-9, abs=0)
+
+
+@pytest.mark.parametrize("total,probs,rho", [(4, (0.5, 0.5), 0.3), (5, (0.5, 0.3, 0.2), 0.05),
+                                             (4, (0.7, 0.2, 0.1), 0.9), (6, (0.6, 0.4), 0.5)])
+def test_shared_mean_exhaustive(total, probs, rho):
+    """Exhaustive enumeration over id assignments, each conditional ratio by an independent quadrature of the
+    equicorrelated Gaussian law: the value within its estimated error and 1e-8."""
+    r = ep.collisions(1, total, list(probs), shared=rho)
+    assert _method(r).startswith("exact") and 0 < r.error < 1e-7 * r.inverse
+    assert r.inverse == pytest.approx(_brute_shared(total, probs, rho), rel=1e-8, abs=0)
+
+
+def test_the_targets_share_is_derived_from_their_law():
+    """rho = sum (q - 1/K)^2 / (1 - 1/K): the row mean's variance over the per-use variance of Gaussian readout rows
+    read at the targets (seeded draw: 4 se), 0 for uniform targets and 1 for one target; stated with its premise, a
+    declared share without it."""
+    q = _zipf(12, 1.2)
+    rng = np.random.default_rng(0)
+    readout = rng.standard_normal((200_000, q.size))
+    row = readout - readout.mean(1, keepdims=True)
+    mean_sq, use_sq = (row @ q) ** 2, (row ** 2) @ q
+    ratio = mean_sq.mean() / use_sq.mean()
+    se = (mean_sq - ratio * use_sq).std() / use_sq.mean() / math.sqrt(len(row))
+    r = ep.collisions(2, 8, vocab=16, targets=list(q))
+    (stated,) = (s for s in r.stated if s.name == "shared cotangent mean")
+    assert f"rho = {_share(q):.6g}" in stated.statement and abs(_share(q) - ratio) < 4 * se
+    assert ep.TARGET_MEAN in r.stated and INDEPENDENT_TOKENS in r.stated
+    assert r.inverse == ep.collisions(2, 8, vocab=16, shared=_share(q)).inverse
+    declared = ep.collisions(2, 8, vocab=16, shared=0.25)
+    assert ep.TARGET_MEAN not in declared.stated and "rho = 0.25" in declared.stated[2].statement
+    assert not any(s.name == "shared cotangent mean" for s in ep.collisions(2, 8, vocab=16).stated)
+    assert "rho = 0 " in ep.collisions(2, 8, vocab=16, targets=[0.25] * 4).stated[2].statement
+    assert "rho = 1 " in ep.collisions(2, 8, vocab=16, targets=[0.0, 1.0]).stated[2].statement
+
+
+@pytest.mark.parametrize("batch,ids,classes", [(2, 16, 256), (4, 16, 256), (4, 32, 256)])
+def test_shared_mean_law_against_the_target_draw_estimand(batch, ids, classes):
+    """Executed oracle: Zipf ids, Zipf targets drawn independently of them, Gaussian readout rows, 200000 seeded draws
+    (se about 1e-3 of 1/P_eff). The exact law lies within 4 se; the ratio of expectations and `collisions` without
+    the shared mean (rho = 0) are each rejected by over 40 se, on opposite sides."""
+    p, q = _zipf(ids), _zipf(classes)
+    total = batch * 16
+    r = ep.collisions(batch, 16, list(p), targets=list(q))
+    assert _method(r).startswith("exact") and r.error < 1e-7 * r.inverse
+    mean, se = _target_draws(total, p, q, 200_000, seed=batch)
+    assert abs(r.inverse - mean) < 4 * se
+    assert _expectation_ratio(total, p, _share(q)) - mean > 40 * se
+    assert mean - ep.collisions(batch, 16, list(p)).inverse > 40 * se
+
+
+def test_the_target_law_approximation_is_visible_where_targets_repeat():
+    """8 classes of a Zipf(1.2) law (sum q^2 = 0.25, a row's noise variance spread by about 0.7 of its mean): the
+    target-draw estimand leaves the law by over 4 se (`TARGET_MEAN` states the approximation; 200000 seeded draws), by
+    under a tenth of what the shared mean moves, while the law's own Gaussian model is met within 4 se (400000)."""
+    p, q = _zipf(16), _zipf(8, 1.2)
+    r = ep.collisions(8, 16, list(p), targets=list(q))
+    assert _method(r).startswith("exact")
+    mean, se = _target_draws(128, p, q, 200_000, seed=0)
+    moved = abs(ep.collisions(8, 16, list(p)).inverse - mean)
+    assert 4 * se < abs(r.inverse - mean) < moved / 10
+    own, own_se = _gaussian_draws(128, p, _share(q), 400_000, seed=0)
+    assert abs(r.inverse - own) < 4 * own_se
+    assert "approximation where targets repeat" in ep.TARGET_MEAN.statement
+
+
+def test_shared_mean_bracket_contains_exact():
+    """Jensen below and negative association above hold the exact value at every shape and share tried, for narrow
+    and wide count windows (`SPAN`: the dominated binomials differ) and with every id read by its two moments
+    (`LIGHT` above every share)."""
+    rng = np.random.default_rng(1)
+    informative = 0
+    for span, light in itertools.product((1.0, 2.0, ep.SPAN), (ep.LIGHT, 5.0)):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ep, "SPAN", span)
+            patch.setattr(ep, "LIGHT", light)
+            for _ in range(12):
+                total = int(rng.integers(8, 64))
+                p = rng.dirichlet(np.full(int(rng.integers(2, 12)), rng.choice([0.5, 1.0, 5.0, 50.0])))
+                r = ep.collisions(1, total, list(p), shared=float(rng.choice([0.02, 0.2, 0.7, 1.0])))
+                assert _method(r).startswith("exact") and r.error < 1e-7 * r.inverse
+                lower, upper = r.bracket
+                assert lower <= r.inverse + r.error and r.inverse - r.error <= upper, (span, light, total, p)
+                informative += upper < 1
+    assert informative >= 24            # the upper bound is not the trivial 1 throughout
+
+
+def test_shared_mean_bracket_past_the_budget():
+    """Past the exact budget (512 uses of 64 Zipf ids, rho of Zipf targets): the midpoint of a bracket that holds the
+    law's own draws (40000 seeded, 4 se) and the target-draw estimand's, and excludes `collisions` without the shared
+    mean. With the ids of under a thousandth of the uses read by two moments (1400 of 1403) the bracket holds the
+    draws too (4000), its upper end above the all-windows one's (`LIGHT` = 0)."""
+    p, q = _zipf(64), _zipf(64)
+    r = ep.collisions(8, 64, list(p), targets=list(q))
+    lower, upper = r.bracket
+    assert _method(r).startswith("approximation: the bracket's midpoint") and r.approximate and r.span == r.bracket
+    assert "upper negative association of the counts" in _method(r) and upper < 1
+    for mean, se in (_gaussian_draws(512, p, _share(q), 40_000, seed=3), _target_draws(512, p, q, 40_000, seed=3)):
+        assert lower < mean - 4 * se and mean + 4 * se < upper
+    assert ep.collisions(8, 64, list(p)).bracket[1] < lower
+    mixed = np.array([0.1] * 3 + [0.0005] * 1400)
+    read = ep.collisions(4, 500, list(mixed), shared=0.2)
+    mean, se = _gaussian_draws(2000, mixed, 0.2, 4000, seed=5)
+    assert read.approximate and read.bracket[0] < mean - 4 * se and mean + 4 * se < read.bracket[1] < 1
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ep, "LIGHT", 0.0)
+        windows = ep.collisions(4, 500, list(mixed), shared=0.2)
+    assert windows.bracket[0] == read.bracket[0] and mean + 4 * se < windows.bracket[1] < read.bracket[1]
+
+
+def test_shared_mean_p_eff_rises_then_falls_with_the_batch():
+    """Zipf ids (16) at 8 tokens a sequence. Independent cotangents: P_eff rises with the batch (to its collision
+    plateau). Zipf targets: it rises while collisions are few (1 to 8 sequences), then falls (16 sequences, exact;
+    64 and 65536, each bracket below the one before) to the size-biased count sum p^2 / sum p^3, which the last
+    bracket holds within 4%: neither proportional to the batch nor fixed in it."""
+    p = _zipf(16)
+    exact = [ep.collisions(b, 8, list(p), targets=list(p)) for b in (1, 2, 4, 8, 16)]
+    assert all(_method(r).startswith("exact") for r in exact)
+    values = [r.value for r in exact]
+    assert values[0] < values[1] < values[2] < values[3] > values[4]
+    plain = [ep.collisions(b, 8, list(p)).value for b in (1, 2, 4, 8, 16)]
+    assert all(a < b for a, b in zip(plain, plain[1:])) and all(a < b for a, b in zip(values, plain))
+    far = [ep.collisions(b, 8, list(p), targets=list(p)) for b in (64, 65536)]
+    assert all(r.approximate for r in far)
+    assert 1 / far[0].bracket[0] < values[4] and 1 / far[1].bracket[0] < 1 / far[0].bracket[1]
+    limit = (p ** 2).sum() / (p ** 3).sum()
+    assert 1 / far[1].bracket[1] < limit < 1 / far[1].bracket[0] < values[4]
+    assert far[1].bracket[1] / far[1].bracket[0] < 1.04
+
+
+def test_shared_mean_demo_shape():
+    """262,144 uses over 50,304 uniform ids: uniform targets are `collisions`; a shared mean lowers P_eff, its
+    bracket's ends within 1e-3 of each other, the lower end below the trace ratio the upper end holds at rho = 0."""
+    plain = ep.collisions(256, 1024, vocab=50304)
+    uniform = ep.collisions(256, 1024, vocab=50304, targets=[1 / 50304] * 50304)
+    assert (uniform.inverse, uniform.bracket, uniform.approximate) == (plain.inverse, plain.bracket, True)
+    r = ep.collisions(256, 1024, vocab=50304, shared=0.01)
+    lower, upper = r.bracket
+    assert r.approximate and r.inverse == (lower + upper) / 2 and r.error == (upper - lower) / 2
+    assert plain.bracket[1] < lower and (upper - lower) / upper < 1e-3 and r.bounded
+
+
+def test_from_data_reads_the_declared_laws():
+    """`from_data`: a `DataLaw`'s tokens and targets select the law (uniform targets: `collisions`), the data law
+    stated beside the read, the targets filled in from the tokens' counts said so."""
+    from tensor_engine.assumptions import DataLaw
+    p, q = tuple(float(x) for x in _zipf(16)), tuple(float(x) for x in _zipf(8))
+    r = ep.from_data(DataLaw(tokens=p, targets=q), 4, 8)
+    direct = ep.collisions(4, 8, p, targets=q)
+    assert (r.inverse, r.bracket, r.scope) == (direct.inverse, direct.bracket, direct.scope)
+    assert r.stated[0] == ep.COLLISION_READ and r.stated[1].name == "data law" and r.stated[2:] == direct.stated[1:]
+    uniform = ep.from_data(DataLaw(), 4, 8, vocab=16)
+    assert uniform.inverse == ep.collisions(4, 8, vocab=16).inverse and ep.TARGET_MEAN not in uniform.stated
+    filled = ep.from_data(DataLaw.from_counts(range(1, 17)), 4, 8)
+    assert "targets the tokens' law (filled in)" in filled.stated[1].statement
+    tokens = [k / 136 for k in range(1, 17)]
+    assert filled.inverse == pytest.approx(ep.collisions(4, 8, tokens, targets=tokens).inverse, rel=1e-12)
+    assert filled.value < ep.from_data(DataLaw(tokens=DataLaw.from_counts(range(1, 17)).tokens), 4, 8).value
+
+
+def test_chi_against_mpmath_on_both_sides_of_its_switch():
+    """E[Z^2/(Z^2 + beta)^2]: the erfcx closed form below 200, the cut alternating series from 200 on."""
+    mp.mp.dps = 30
+    betas = [1e-2, 0.3, 5.0, 150.0, 199.999, 200.0, 200.001, 250.0, 1e4, 1e9]
+    got = ep._chi(np.array(betas))
+    for beta, value in zip(betas, got):
+        exact = mp.quad(lambda z: z * z / (z * z + beta) ** 2 * mp.npdf(z), [-mp.inf, -1, -0.1, 0, 0.1, 1, mp.inf])
+        assert value == pytest.approx(float(exact), rel=1e-10, abs=0), beta
+
+
 def test_from_kernels_population_matches_quadrature():
     """Population S with N(0, I) cotangent rows: the row mean estimates gaussian(S); seeded draw, 4 standard errors."""
     rng = np.random.default_rng(0)
@@ -289,6 +546,11 @@ def test_numpy_scalars_are_numbers():
     (lambda: ep.collisions(2, 4, [1.5, -0.5]), "must be a probability vector"),
     (lambda: ep.collisions(2, 4, vocab=0), "vocab = 0 must be a positive int"),
     (lambda: ep.collisions(2, 4, vocab=True), "vocab = True must be a positive int"),
+    (lambda: ep.collisions(2, 4, vocab=8, targets=[0.5, 0.5], shared=0.1), "give at most one of targets"),
+    (lambda: ep.collisions(2, 4, vocab=8, shared=1.5), r"shared = 1.5: the shared mean's variance share is a number"),
+    (lambda: ep.collisions(2, 4, vocab=8, shared=True), r"shared = True: the shared mean's variance share"),
+    (lambda: ep.collisions(2, 4, vocab=8, targets=[1.0]), "targets over one class carry no cross-entropy gradient"),
+    (lambda: ep.collisions(2, 4, vocab=8, targets=[0.7, 0.7]), "targets must be a probability vector"),
     (lambda: ep.from_kernels(np.eye(3), np.ones((4, 2))), r"cotangents \(4, 2\) must be finite and T x m, T = 3"),
     (lambda: ep.from_kernels(np.eye(3), np.zeros((3, 2))), "no row moves"),
     (lambda: ep.from_kernels([[1.0, 2.0], [0.0, 1.0]], np.ones((2, 1))), "gram is not symmetric"),
