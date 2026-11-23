@@ -358,7 +358,8 @@ class Claim:
     unattained: str = ""
     regime: Stated | None = None
     over: str | None = None
-    activation: str | None = None                    # executed activation instantiated by an activation-specific claim
+    activation: str | tuple[str, ...] | None = None   # executed operations, including families, covered by the claim
+    activation_slots: tuple[str, ...] = ()
     facts: Mapping[str, str] = field(default_factory=dict, hash=False)
     evaluator: Callable[..., Any] | None = None
     term_indices: tuple[int, ...] = ()

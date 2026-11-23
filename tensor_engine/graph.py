@@ -246,6 +246,7 @@ class Tensor:
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
     layout: tuple | None = None     # verified physical axes; None until established by the producer
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
+    activation_bindings: tuple[tuple[str, int], ...] = ()
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
 
     @property
@@ -387,7 +388,8 @@ class Graph:
         self.dims[name] = d
         return d
 
-    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data") -> Tensor:
+    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data",
+              *, activation_bindings: tuple[tuple[str, int], ...] = ()) -> Tensor:
         """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
         of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
@@ -397,9 +399,17 @@ class Graph:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
         if origin not in INPUT_ORIGINS:
             raise ValueError(f"unknown input origin {origin!r}; one of {INPUT_ORIGINS}")
+        if activation_bindings:
+            from .activations import ACTIVATIONS, USER_ACTIVATION_BINDING
+
+            for fn, binding in activation_bindings:
+                ACTIVATIONS.require_binding(fn, binding)
+            if USER_ACTIVATION_BINDING not in self.stated:
+                self.stated.append(USER_ACTIVATION_BINDING)
         t = self._tensor(name, as_dims(dims), None)
         t.encoding = encoding
         t.origin = origin
+        t.activation_bindings = activation_bindings
         t.layout = ("batch", self.seq, *t.dims)
         return t
 
@@ -768,7 +778,7 @@ class Graph:
             for c, i in consumers.get(id(op.output), ()):
                 p = of(c)
                 regime = p.rule_set is not None and any(r.input_index == i
-                                                        for r in semantics.regime_reads(p.rule_set, c))
+                                                        for r in semantics.regime_reads(p._rules(c), c))
                 rescaling = p.rescaling(c)
                 carries = (len(c.inputs) == 1 and not regime and rescaling.degrees.get(0, 0) > 0
                            and not any(tie.get(0) for tie in rescaling.ties))

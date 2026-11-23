@@ -71,7 +71,7 @@ class ProbedEffectivePositions:
     cross_use_gradient_energy: tuple[float, ...]
 
 from . import torch_ops as ops
-from .activations import ACTIVATIONS, member, traced_functions as activation_functions
+from .activations import ACTIVATIONS, key as activation_key, member, traced_functions as activation_functions
 from .activations import traced_methods, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .buffers import BufferFamily
@@ -547,22 +547,34 @@ def _view_of(node, leaf) -> bool:
     return all(_view_of(m, leaf) for m in first) if isinstance(first, (list, tuple)) else _view_of(first, leaf)
 
 
-def _capped_node(node, modules: dict) -> bool:
-    """Whether every entry of fx ``node``'s value lies in a fixed range at every size, from its last ops: an activation
-    with a cap (`Activation.magnitude`; a shifted one's), or a view, cast, sign flip or join of such values."""
+def _feature_activation(node, modules: dict) -> str | None:
+    """The executed activation member, where a feature-map node is an activation call."""
+    if node.op == "call_module":
+        module = modules[node.target]
+        if (variants := traced_modules().get(type(module))) is not None:
+            fn, params = _module_activation(node, module, variants)
+            return activation_key(fn, params)
+    if node.op == "call_function":
+        if (variants := activation_functions().get(node.target)) is not None:
+            _, fn, params = _function_activation(node, variants)
+            return activation_key(fn, params)
+        if (shifted := SHIFTED_FUNCTIONS.get(node.target)) is not None:
+            return shifted.activation
+    if node.op == "call_method":
+        if (name := traced_methods().get(node.target)) is not None:
+            fn, params = _method_activation(node, name)
+            return activation_key(fn, params)
+        if (shifted := SHIFTED_METHODS.get(node.target)) is not None:
+            return shifted.activation
+    return None
+
+
+def _capped_node(node, activations: dict) -> bool:
+    """Whether the feature map ends in capped activations or views of their outputs."""
     def leaf(m):
-        if m.op == "call_module":
-            names = traced_modules().get(type(modules[m.target]), {}).values()
-        elif m.op == "call_function":
-            shifted = SHIFTED_FUNCTIONS.get(m.target)
-            names = [shifted.activation] if shifted else activation_functions().get(m.target, {}).values()
-        elif m.op == "call_method":
-            name = getattr(SHIFTED_METHODS.get(m.target), "activation", traced_methods().get(m.target))
-            names = [name] if name else []
-        else:
-            return False
-        return bool(names) and all((c := ACTIVATIONS[name].magnitude) is not None and c[2] is not None
-                                   for name in names)
+        fn = activations.get(m)
+        magnitude = None if fn is None else ACTIVATIONS[fn].magnitude
+        return magnitude is not None and magnitude[2] is not None
     return _view_of(node, leaf)
 
 
@@ -2129,9 +2141,44 @@ def _activation(node, names: Mapping[tuple, str], options: tuple) -> tuple[str, 
             continue
         try:
             return member(name, dict(o for o in options if o[0] == option))
-        except (ValueError, DerivationError) as e:
+        except (TypeError, ValueError, DerivationError) as e:
             raise FrontendError(f"{node.name}: {e}") from None
     raise FrontendError(f"{node.name}: activation options {dict(options)} select no registry activation")
+
+
+def _function_activation(node, variants):
+    target = node.target
+    signature = inspect.signature(_testing_overrides().get(target, target))
+    bound = signature.bind(*node.args, **node.kwargs).arguments
+    first = next(iter(signature.parameters))
+    options = tuple(sorted((key, value) for key, value in bound.items() if key not in (first, "inplace", "out")
+                           and value != signature.parameters[key].default))
+    fn, params = _activation(node, variants, options)
+    if (rewritten := node.meta.get("activation_binding")) is not None:
+        name, binding = rewritten
+        ACTIVATIONS.require_binding(name, binding)
+        if fn != name:
+            raise FrontendError(f"{node.name}: activation formula for {name!r} would lower as {fn!r}")
+    return bound[first], fn, params
+
+
+def _module_activation(node, module, variants):
+    default = vars(type(module)())
+    options = tuple(sorted((key, value) for key, value in vars(module).items() if not key.startswith("_")
+                           and key not in ("training", "inplace") and value != default[key]))
+    return _activation(node, variants, options)
+
+
+def _method_activation(node, name):
+    activation = ACTIVATIONS[name]
+    options = dict(node.kwargs)
+    positional = node.args[1:]
+    if positional:
+        parameter = activation.parameter
+        if len(positional) != 1 or parameter is None or parameter.option in options:
+            raise FrontendError(f"{node.name}: unsupported positional activation options for {name!r}")
+        options[parameter.option] = positional[0]
+    return _activation(node, {activation.options: name}, tuple(sorted(options.items())))
 
 
 def _rms_statistic(node, record):
@@ -3993,9 +4040,16 @@ class _Builder:
             raise FrontendError(f"{node.name}: the input feature map's RMS changes with {axis} {rms} on one draw "
                                 "of its inputs; its entries are stated Θ(1)")
         features = self.dim(*self.sizes(node, 1))
-        origin = ("data" if _placeholder_view(node) else "capped_map" if _capped_node(node, self.modules[0])
-                  else "fixed_map")
-        return Value(self.g.input(node.name, (features,), encoding=DENSE, origin=origin),
+        bindings = set()
+        capped = True
+        for root, modules in zip(self.groups[node.name], self.modules, strict=True):
+            activations = {n: fn for n in _ancestors((root,)) if (fn := _feature_activation(n, modules)) is not None}
+            bindings.update((fn, binding) for fn in activations.values()
+                            if (binding := ACTIVATIONS.binding(fn)) is not None)
+            capped &= _capped_node(root, activations)
+        origin = "data" if _placeholder_view(node) else "capped_map" if capped else "fixed_map"
+        return Value(self.g.input(node.name, (features,), encoding=DENSE, origin=origin,
+                                  activation_bindings=tuple(sorted(bindings))),
                      [Axis("batch"), Axis("feat", features)])
 
     def rms_exponent_drift(self, rms: list[float]) -> str | None:
@@ -4426,10 +4480,7 @@ class _Builder:
 
     def activation_module(self, n, x: Value, mod, path: str) -> Value:
         """An activation module at its non-default options."""
-        default = vars(type(mod)())
-        options = tuple(sorted((key, value) for key, value in vars(mod).items() if not key.startswith("_")
-                               and key not in ("training", "inplace") and value != default[key]))
-        fn, params = _activation(n, traced_modules()[type(mod)], options)
+        fn, params = _module_activation(n, mod, traced_modules()[type(mod)])
         return replace(x, tensor=self.g.act(x.tensor, fn, n.name, **params))
 
     def dropout_module(self, n, x: Value, mod, path: str) -> Value:
@@ -4942,19 +4993,15 @@ class _Builder:
             free_axes = (*self.axes, *dict.fromkeys(self.stacks.values()))
             return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=free_axes))
         primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
-        if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
+        if primitive is not None and "activation_binding" not in n1.meta:
             return primitive.trace(self, n1, args)
         if (variants := activation_functions().get(t)) is not None:
-            signature = inspect.signature(_testing_overrides().get(t, t))   # operator.abs: its own
-            bound = signature.bind(*n1.args, **n1.kwargs).arguments
-            first = next(iter(signature.parameters))
-            options = tuple(sorted((key, value) for key, value in bound.items() if key not in (first, "inplace", "out")
-                                   and value != signature.parameters[key].default))
-            x = self.val(bound[first])
-            fn, params = _activation(n1, variants, options)
+            source, fn, params = _function_activation(n1, variants)
+            x = self.val(source)
             return replace(x, tensor=self.g.act(x.tensor, fn, n1.name, **params))
         if n1.op == "call_method" and (fn := traced_methods().get(t)) is not None:
-            return replace(args[0], tensor=self.g.act(args[0].tensor, fn, n1.name))
+            fn, params = _method_activation(n1, fn)
+            return replace(args[0], tensor=self.g.act(args[0].tensor, fn, n1.name, **params))
         if n1.op == "call_method" and t in IDENTITY_METHODS:
             dtype = self.records[0][n1.name].dtype
             if args[0].kind == "float" and not dtype.is_floating_point:

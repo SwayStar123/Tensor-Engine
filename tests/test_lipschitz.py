@@ -114,6 +114,24 @@ def test_conversions_hold_and_are_attained(source, target):
 
 # ----- activations' constants ------------------------------------------------------------------------------------
 
+def test_certify_refuses_a_user_declared_activation_bound(monkeypatch):
+    name = "abs_false_bound"
+    monkeypatch.setitem(ACTIVATIONS, name, dataclasses.replace(ACTIVATIONS["abs"], lipschitz=0.25))
+    graph = Graph()
+    width = graph.dim("width")
+    x = graph.input("x", width, encoding="dense")
+    y = graph.act(x, name, "y")
+    graph.loss(y)
+    model = GraphModel(graph, None, {}, Shape({"width": 1}, {}, {}))
+    points = [torch.tensor([[[point]]]) for point in (1.0, 2.0)]
+    values = [model.execute(y.producer, [point], 0) for point in points]
+    assert (values[1] - values[0]).item() == 1.0
+    certificate = L.certify(model, 1, {"x": 2.0})
+    bound = certificate.input_lipschitz("y")["x"]
+    assert not bound.bounded
+    assert any(f"no verified numerical bounds for user activation {name!r}" in reason for reason in bound.reasons)
+
+
 @pytest.mark.parametrize("name", list(ACTIVATIONS))
 def test_activation_constants_hold_on_a_grid(name):
     """sup |phi'| (by divided differences on a fine grid) is at most the declared constant and within 1e-4 of it; the

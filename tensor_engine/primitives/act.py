@@ -9,10 +9,9 @@ import numpy as np
 
 from .. import claims, provenance, rulelang, rules
 from ..along import INDEPENDENT, Along
-from ..activations import ACTIVATIONS, key, member
+from ..activations import ACTIVATIONS, binding_premise, executed, key, member
 from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
-from ..claims.core import read_under
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -29,30 +28,12 @@ FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
 
 
-def binding_premise(op) -> Stated | None:
-    return ACTIVATIONS.premise(op.attrs["fn"])
-
-
-def executed(op) -> str:
-    """The registry key of the function ``op`` executes (a family member at its parameter, `activations.key`)."""
-    fn = op.attrs["fn"]
-    if binding_premise(op) is not None:
-        binding = ACTIVATIONS.binding(fn)
-        if binding is None or op.attrs.get("binding") != binding:
-            raise DerivationError(f"activation binding {fn!r} changed after graph construction")
-        return fn
-    parameter = ACTIVATIONS[fn].parameter
-    return (fn if parameter is None or parameter.option not in op.attrs
-            else key(fn, {parameter.option: op.attrs[parameter.option]}))
-
-
 def range_claims(fn: str) -> tuple[str, ...]:
     """The names of ``fn``'s forward, Lipschitz and backward claims, which an on-range or floored activation's input
     premises name (`assumptions.bounded_input_range`, `positive_input_floor`; `subgaussian_input` names
     `subgaussian_claims` beside them)."""
     a = ACTIVATIONS[fn]
-    return tuple(getattr(claims, c).name for c in (a.forward_claim, a.lipschitz_claim or "ACT_LIPSCHITZ",
-                                                   a.backward_claim or "ACT_BACKWARD") if c is not None)
+    return tuple(getattr(claims, c).name for c in (a.forward_claim, a.lipschitz_claim, a.backward_claim) if c is not None)
 
 
 def subgaussian_claims(fn: str) -> tuple[str, ...]:
@@ -127,11 +108,6 @@ def _by_fn(table: tuple, read, body, which: int) -> Case:
                           for (name, sg), fns in groups.items()))
 
 
-def _lipschitz_claim(fn: str):
-    """The claim the delta rule reads for ``fn``."""
-    return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
-
-
 def _rule_set(table: tuple) -> rulelang.RuleSet:
     """The rules for the activations in ``table`` ((fn, `Activation`) pairs): an activation's own claims
     (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``) or the shared ones."""
@@ -145,11 +121,14 @@ def _rule_set(table: tuple) -> rulelang.RuleSet:
         # no forward claim: output ~ input (identity; sin at an O(1) input)
         forward=rulelang.Do(regime, _by_fn(table, lambda a: a.forward_claim,
                                           lambda c: Input(0) if c is None else claim(c, x=Input(0)), 0)),
-        delta=rulelang.Do(bounded, _by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ",
-                                        lambda c: present(c, dx=rulelang.DX), 1)),
-        backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad")),
-                         2),),
+        delta=rulelang.Do(bounded, _by_fn(table, lambda a: a.lipschitz_claim,
+                                        lambda c: rulelang.DX if c is None else present(c, dx=rulelang.DX), 1)),
+        backward=(_by_fn(table, lambda a: a.backward_claim,
+                         lambda c: Var("grad") if c is None else claim(c, g=Var("grad")), 2),),
         claim_premise=binding_premise)
+
+
+ACTIVATIONS.validate_shipped()
 
 
 class Act(Primitive):
@@ -223,7 +202,7 @@ class Act(Primitive):
         if _ranged(resolved) and _range_premises(name, resolved, x) is None:
             raise DerivationError(_unranged(name, resolved, x))
         if (binding := ACTIVATIONS.binding(fn)) is not None:
-            return graph._op(Act.kind, (x,), x.dims, name, fn=resolved, binding=binding)
+            return graph._op(Act.kind, (x,), x.dims, name, fn=resolved, activation_binding=(resolved, binding))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
     def output_layout(self, op):
@@ -247,7 +226,8 @@ class Act(Primitive):
 
     def own_stated(self, op, assumptions=None):
         fn = executed(op)
-        regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
+        label = ACTIVATIONS[fn].lipschitz_claim
+        regime = None if label is None else getattr(claims, label).regime
         own = super().own_stated(op, assumptions) + (() if regime is None else (regime,))
         if (premise := binding_premise(op)) is not None:
             own += (premise,)
@@ -374,7 +354,10 @@ class Act(Primitive):
         return True                    # entrywise
 
     def lipschitz(self, op, xs, weight, ctx):
-        act, (x,) = ACTIVATIONS[executed(op)], xs
+        fn = executed(op)
+        if binding_premise(op) is not None:
+            return no_rule(op, f"no verified numerical bounds for user activation {fn!r}")
+        act, (x,) = ACTIVATIONS[fn], xs
         if act.floored:
             return no_rule(op, f"{op.attrs['fn']}'s constant 1 / (2 sqrt m) needs its input floor m, which the "
                                "certificate does not track")
@@ -399,14 +382,13 @@ class Act(Primitive):
     def netsor(self, op, ctx):
         """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""
         fn = executed(op)
-        if (premise := binding_premise(op)) is not None:
-            read_under(premise)
+        if binding_premise(op) is not None:
             return Outside(f"act {op.output.name!r}: no proved Lipschitz constant for user activation {fn!r}")
-        claim = _lipschitz_claim(fn)
-        constant = f"lipschitz_{fn}"
+        activation = ACTIVATIONS[fn]
+        claim = getattr(claims, activation.lipschitz_claim)
+        constant = f"lipschitz_{fn.partition('@')[0]}"
         if constant not in dict(claim.constants):
             return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")
-        activation = ACTIVATIONS[fn]
         return Nonlin(fn, claim.value(constant), abs(float(activation.numpy(0.0))), activation.homogeneity_claim)
 
     # ----- execution -----------------------------------------------------------------------------------------------

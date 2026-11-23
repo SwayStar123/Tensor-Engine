@@ -38,7 +38,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Mapping
 
-from .activations import ACTIVATIONS
+from .activations import ACTIVATIONS, binding_premise, executed
 from .claims import LIPSCHITZ_COMPOSITION
 from .norm_ball import applies_ball
 from .exponents import Mono, is_mono
@@ -660,7 +660,7 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
     collapsed = entry()
     stacks, unfolded = _collapse(model, runner(collapsed), collapsed)
     ranges = {op.output.name: states[op.inputs[0]].size_in("max") for op in model.graph.ops
-              if op.kind == "act" and ACTIVATIONS[op.attrs["fn"]].on_range is not None}
+              if op.kind == "act" and binding_premise(op) is None and ACTIVATIONS[executed(op)].on_range is not None}
     return Certificate(_losses(model, states), {t.name: m for t, m in states.items()}, weights, *_axes(model.graph),
                        stacks, {} if unfolded else _losses(model, collapsed), unfolded, ranges)
 

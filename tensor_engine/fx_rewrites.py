@@ -12,7 +12,7 @@ import torch.fx as fx
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .activations import ACTIVATIONS, resolve, traced_formulas
+from .activations import ACTIVATIONS, resolve, traced_formulas, traced_functions
 from .errors import FrontendError
 from .fx_ops import IN_PLACE_OPERATORS, node_argument, op_key, overwritten
 
@@ -258,7 +258,8 @@ def canonical_activations(gm: fx.GraphModule) -> None:
     rewritten = False
     for formula, name in traced_formulas().items():
         activation = ACTIVATIONS[name]
-        root = _formula_root(formula)
+        registration = ACTIVATIONS.binding(name)
+        root = _formula_root(formula, registration)
         erased = set()
         for node in list(gm.graph.nodes):
             binding = {}
@@ -273,8 +274,13 @@ def canonical_activations(gm: fx.GraphModule) -> None:
                     pending += [arg for arg in current.all_input_nodes]
             if any(user not in inner for current in inner - {node} for user in current.users):
                 continue
+            target = resolve(activation.functions[0]) if activation.functions else None
+            if traced_functions().get(target, {}).get(activation.options) != name:
+                raise FrontendError(f"{node.name}: activation formula for {name!r} has no unambiguous registry call")
             with gm.graph.inserting_before(node):
-                call = gm.graph.call_function(resolve(activation.functions[0]), (source,), dict(activation.options))
+                call = gm.graph.call_function(target, (source,), dict(activation.options))
+                if registration is not None:
+                    call.meta["activation_binding"] = name, registration
             node.replace_all_uses_with(call)
             for dead in [current for current in reversed(gm.graph.nodes) if current in inner]:
                 gm.graph.erase_node(dead)
@@ -306,6 +312,6 @@ def _computes(template, node, binding: dict) -> bool:
 
 
 @functools.cache
-def _formula_root(formula: Callable) -> fx.Node:
-    """The node a formula's FX trace returns."""
+def _formula_root(formula: Callable, binding: int | None) -> fx.Node:
+    """Cache a formula's FX trace for one registration."""
     return next(node for node in fx.symbolic_trace(formula).graph.nodes if node.op == "output").args[0]

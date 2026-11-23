@@ -23,6 +23,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 # ----- activations ---------------------------------------------------------------------------------------
 
 ACT_RELU_FORWARD = Claim(
+    activation_slots=("forward", "second moment", "homogeneity"),
     activation="relu",
     name="act_relu_forward",
     used_by="rules.forward (act, relu: output scale = input scale), constants.act_rms (relu)",
@@ -77,6 +78,8 @@ ACT_GELU_EXACT = Claim(
 )
 
 ACT_BOUNDED_FORWARD = Claim(
+    activation=("tanh", "silu", "gelu", "relu6", "hardswish"),
+    activation_slots=("forward",),
     name="act_bounded_forward",
     bounds=Bounds.UPPER,
     used_by=("rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be "
@@ -126,6 +129,7 @@ ACT_BOUNDED_FORWARD = Claim(
 )
 
 ACT_SIGMOID_FORWARD = Claim(
+    activation_slots=("forward",),
     activation="sigmoid",
     name="act_sigmoid_forward",
     bounds=Bounds.EXACT,
@@ -154,6 +158,7 @@ ACT_SIGMOID_FORWARD = Claim(
 )
 
 ACT_HARDSIGMOID_FORWARD = Claim(
+    activation_slots=("forward",),
     activation="hardsigmoid",
     name="act_hardsigmoid_forward",
     bounds=Bounds.EXACT,
@@ -180,6 +185,7 @@ ACT_HARDSIGMOID_FORWARD = Claim(
 )
 
 ACT_ABS_FORWARD = Claim(
+    activation_slots=("forward", "second moment", "homogeneity"),
     name="act_abs_forward",
     bounds=Bounds.EXACT,
     activation="abs",
@@ -207,6 +213,7 @@ ACT_ABS_FORWARD = Claim(
 )
 
 ACT_LEAKY_RELU_FORWARD = Claim(
+    activation_slots=("forward",),
     activation="leaky_relu",
     name="act_leaky_relu_forward",
     bounds=Bounds.EXACT,
@@ -231,6 +238,7 @@ ACT_LEAKY_RELU_FORWARD = Claim(
 )
 
 ACT_EXP_FORWARD = Claim(
+    activation_slots=("forward",),
     activation="exp",
     name="act_exp_forward",
     bounds=Bounds.EXACT,
@@ -253,6 +261,7 @@ Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
 )
 
 ACT_EXP_LIPSCHITZ = Claim(
+    activation_slots=("change",),
     activation="exp",
     name="act_exp_lipschitz",
     bounds=Bounds.EXACT,
@@ -276,6 +285,7 @@ ACT_EXP_LIPSCHITZ = Claim(
 )
 
 ACT_EXP_BACKWARD = Claim(
+    activation_slots=("backward",),
     activation="exp",
     name="act_exp_backward",
     bounds=Bounds.EXACT,
@@ -301,6 +311,7 @@ ACT_EXP_BACKWARD = Claim(
 _SUBGAUSSIAN_LAW = "∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]"
 
 ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
+    activation_slots=("sub-Gaussian forward",),
     activation="exp",
     name="act_exp_subgaussian_forward",
     bounds=Bounds.EXACT,
@@ -325,6 +336,7 @@ ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
 )
 
 ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
+    activation_slots=("sub-Gaussian change",),
     activation="exp",
     name="act_exp_subgaussian_change",
     bounds=Bounds.EXACT,
@@ -357,6 +369,7 @@ ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
 )
 
 ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
+    activation_slots=("sub-Gaussian backward",),
     activation="exp",
     name="act_exp_subgaussian_backward",
     used_by="rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale)",
@@ -383,6 +396,7 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
 )
 
 ACT_SQRT_FORWARD = Claim(
+    activation_slots=("forward",),
     activation="sqrt",
     name="act_sqrt_forward",
     bounds=Bounds.UPPER,
@@ -405,6 +419,7 @@ ACT_SQRT_FORWARD = Claim(
 )
 
 ACT_SQRT_LIPSCHITZ = Claim(
+    activation_slots=("change",),
     activation="sqrt",
     name="act_sqrt_lipschitz",
     bounds=Bounds.UPPER,
@@ -425,6 +440,7 @@ ACT_SQRT_LIPSCHITZ = Claim(
 )
 
 ACT_SQRT_BACKWARD = Claim(
+    activation_slots=("backward",),
     activation="sqrt",
     name="act_sqrt_backward",
     bounds=Bounds.UPPER,
@@ -511,6 +527,8 @@ ACT_BACKWARD_CONSTANTS = (
     ("backward_leaky_relu", F(1)))
 
 ACT_BACKWARD = Claim(
+    activation=tuple(name.removeprefix("backward_") for name, _ in ACT_BACKWARD_CONSTANTS),
+    activation_slots=("backward",),
     name="act_backward",
     bounds=Bounds.UPPER,
     used_by="rules.backward (act: gradient scale = the output gradient's)",
@@ -588,6 +606,8 @@ ACT_LIPSCHITZ_CONSTANTS = (
     ("lipschitz_abs", F(1)), ("lipschitz_leaky_relu", F(1)))
 
 ACT_LIPSCHITZ = Claim(
+    activation=tuple(name.removeprefix("lipschitz_") for name, _ in ACT_LIPSCHITZ_CONSTANTS),
+    activation_slots=("change",),
     name="act_lipschitz",
     bounds=Bounds.UPPER,
     used_by=("rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the "

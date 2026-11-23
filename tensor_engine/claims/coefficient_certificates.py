@@ -135,7 +135,7 @@ from typing import TYPE_CHECKING
 
 from ..exponents import Mono
 from ..graph import ONE_HOT, POSITION_INDEX
-from ..activations import ACTIVATIONS
+from ..activations import ACTIVATIONS, executed
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
 from .core import read_under
@@ -989,7 +989,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         x = xs[0]
         return Reading(x.ms, x.ms_hi, x.abs, x.law, x.cites + ("add_forward",), x.assumptions, x.nz, x.abs_cites)
     if k == "act":
-        fn, x = op.attrs["fn"], xs[0]
+        fn, x = executed(op), xs[0]
         if (reason := _user_activation_reason(fn)) is not None:
             return Unavailable(f"{op.output.name}: {reason}")
         if fn == "identity":
@@ -1232,9 +1232,10 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
         return result
     if k in ("bias", "reshape", "stream"):
         return g
-    if k == "act" and (reason := _user_activation_reason(op.attrs["fn"])) is not None:
+    fn = executed(op) if k == "act" else None
+    if fn is not None and (reason := _user_activation_reason(fn)) is not None:
         return Unavailable(f"{op.output.name} backward: {reason}")
-    if k == "act" and op.attrs["fn"] == "relu":
+    if fn == "relu":
         x = fwd[op.inputs[0].name]
         if isinstance(x, Unavailable) or x.law != "gaussian" or g.law != "gaussian":
             return Unavailable(f"relu backward at {op.output.name}: needs a Gaussian pre-activation and gradient")
@@ -1244,8 +1245,8 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
                      g.cites + ("mlp_init_backward",), g.assumptions, exact=g.exact, nz=half * g.nonzero), g,
             occurrences=forward_dependencies)
         return result
-    if k == "act" and op.attrs["fn"] in SUP_DERIVATIVE:
-        fn, x = op.attrs["fn"], fwd[op.inputs[0].name]
+    if fn in SUP_DERIVATIVE:
+        x = fwd[op.inputs[0].name]
         sup_cite = (SUP_PROVED[fn],)                                       # the claim proving sup|phi'|
         if isinstance(x, Unavailable) or x.law != "gaussian":
             return Unavailable(f"{fn} backward at {op.output.name}: needs a centred Gaussian pre-activation")
@@ -1757,7 +1758,7 @@ def _readout_source(op: Op):
     tensor = op.inputs[0]
     while tensor.producer is not None and tensor.producer.kind in ("act", "reshape"):
         if tensor.producer.kind == "act":
-            chain.insert(0, tensor.producer.attrs["fn"])
+            chain.insert(0, executed(tensor.producer))
         tensor = tensor.producer.inputs[0]
     return tensor.producer, chain
 

@@ -290,7 +290,7 @@ def shortconv_window_scaling : Prop :=
     (N ^ σ) ^ 2 * (N ^ t * (N ^ t * (N ^ ξ) ^ 2)) = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * t + (1 : ℝ) * ξ)) ^ 2 ∧
     (N ^ σ) ^ 2 * (N ^ t * (N ^ ξ) ^ 2) = (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * t + (1 : ℝ) * ξ)) ^ 2
 
-/-- The real gate (`Ops.boundedDecay`) lies in [exp(-5), 1]. The floating-point gate has a positive rounded floor, so its RMS also has exponent zero. For g_min <= 0, the uncapped real core exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4.
+/-- The real gate (`Ops.boundedDecay`) lies in [exp(-5), 1], so its mean square on any nonempty vector lies in [exp(-5)^2, 1] at every input scale. The floating-point gate also has a positive rounded floor. For g_min <= 0, the uncapped real core exp(g_min sigmoid(x)) lies in [exp(g_min), 1] and has derivative magnitude at most |g_min| / 4.
     Used by: rules.forward (act, bounded_decay: the capped decay gate in `activations`).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): activations.claim_slots, primitives.act.range_claims, primitives.act._rule_set. -/
@@ -307,6 +307,10 @@ def bounded_decay_forward_identity : Prop :=
 
 /-- Exponent reading of `bounded_decay_forward_identity` (coefficients generated from the engine). -/
 def bounded_decay_forward_scaling : Prop :=
-  ∀ (N u : ℝ), 0 < N → (N ^ ((0 : ℝ) * u)) ^ 2 = 1
+  ∀ (N u : ℝ), 0 < N → (N ^ ((0 : ℝ) * u)) ^ 2 = 1 ∧
+    ∀ (n : ℕ) (x : Fin n → ℝ),
+      (n : ℝ) * Real.exp (-5) ^ 2 * (N ^ ((0 : ℝ) * u)) ^ 2 ≤
+        (∑ i, (Ops.boundedDecay (N ^ u * x i)) ^ 2) ∧
+      (∑ i, (Ops.boundedDecay (N ^ u * x i)) ^ 2) ≤ (n : ℝ) * (N ^ ((0 : ℝ) * u)) ^ 2
 
 end TensorEngine

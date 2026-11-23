@@ -85,7 +85,7 @@ from experiments.normalized_stream_transport import (
     transported_perturbations,
 )
 from tensor_engine import torch_ops
-from tensor_engine.activations import ACTIVATIONS, resolve
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tensor_engine.torch_optim import EngineOptimizer
 from tests.normalized_stream_shared import shared_derivation  # noqa: F401
@@ -451,7 +451,7 @@ def _record_activations(monkeypatch, probe):
     return activations
 
 
-def test_coupled_insertion_change_controls_scale_adam_and_restore_relu(monkeypatch):
+def test_coupled_insertion_change_controls_scale_adam_and_keep_shipped_relu(monkeypatch):
     import experiments.normalized_stream_transport as probe
 
     shipped = ACTIVATIONS["relu"]
@@ -460,8 +460,9 @@ def test_coupled_insertion_change_controls_scale_adam_and_restore_relu(monkeypat
     activations = _record_activations(monkeypatch, probe)
 
     def recording(groups, **kwargs):
-        seen.append(({group["name"]: (group["lr"], group["eps"]) for group in groups},
-                     resolve(ACTIVATIONS["relu"].torch)))
+        seen.append({group["name"]: (group["lr"], group["eps"]) for group in groups})
+        assert ACTIVATIONS["relu"] is shipped
+        assert torch.equal(torch_ops.act(sample, "relu"), sample.relu())
         return EngineOptimizer(groups, **kwargs)
 
     monkeypatch.setattr(probe, "EngineOptimizer", recording)
@@ -473,9 +474,7 @@ def test_coupled_insertion_change_controls_scale_adam_and_restore_relu(monkeypat
         assert len(seen) == 3  # uncoupled, rotated, plain
         assert activations == ["gelu" if gelu else "relu"] * 3
         assert math.isnan(rotated[-1]) == math.isnan(plain[-1]) == gelu   # no ReLU flip sets without the kink
-        for scaled, activation in seen:
-            expected = torch.nn.functional.gelu(sample) if gelu else resolve(shipped.torch)(sample)
-            assert torch.equal(activation(sample), expected)
+        for scaled in seen:
             for name, (lr, eps) in scaled.items():
                 group = next(group for group in groups if group["name"] == name)
                 factor = (probe.LINEAR_LR_FACTOR, probe.LINEAR_EPS_FACTOR) if linear_adam else (1.0, 1.0)
@@ -735,7 +734,7 @@ def test_flip_coupling_input_coupling_is_exactly_zero_without_training():
     assert math.isnan(difference) and math.isnan(insertion) and math.isnan(flip_set)
 
 
-def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
+def test_flip_coupling_control_scales_eps_and_lr_and_keeps_shipped_relu(monkeypatch):
     import experiments.normalized_stream_transport as probe
 
     shipped = ACTIVATIONS["relu"]
@@ -744,7 +743,8 @@ def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
 
     def recording(groups, **kwargs):
         seen.append({group["name"]: (group["lr"], group["eps"]) for group in groups})
-        assert torch.equal(torch_ops.act(sample, "relu"), torch.nn.functional.gelu(sample))
+        assert ACTIVATIONS["relu"] is shipped
+        assert torch.equal(torch_ops.act(sample, "relu"), sample.relu())
         return EngineOptimizer(groups, **kwargs)
 
     monkeypatch.setattr(probe, "EngineOptimizer", recording)

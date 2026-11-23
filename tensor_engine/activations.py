@@ -47,8 +47,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step
   (`primitives.act.capped`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
-  (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
-  constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).
+  (the act rule's delta and backward). Shipped entries can share a theorem with a conjunct for each operation.
   The ``lipschitz_claim``'s `Claim.regime` is stated by every act op computing it (`Act.stated`).
 * ``parameter``: for a family over one torch option (leaky_relu's ``negative_slope``), the `Parameter`; the registry
   entry is its member at the option's default, ``ACTIVATIONS[key(name, {option: value})]`` the member at ``value``.
@@ -63,7 +62,7 @@ from __future__ import annotations
 import importlib
 import math
 from collections.abc import MutableMapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from itertools import count
 from types import MappingProxyType
@@ -76,7 +75,8 @@ from .errors import DerivationError
 
 SCALE_CLASSES = ("homogeneous", "bounded_input")
 USER_ACTIVATION_BINDING = Stated(
-    "user_activation_binding", "The bound activation claims hold for the executed function.")
+    "user_activation_binding", "The registered activation's formulas, claims and declared properties hold for "
+    "the executed function at the selected member.")
 
 
 def _identity(x):
@@ -215,11 +215,14 @@ def _leaky_relu_numpy(x, slope):
     return np.where(x > 0, x, x * slope)
 
 
-def _with_option(ref: str, option: str, value: float) -> Callable:
-    """The torch function ``ref`` with ``option`` set to ``value`` (resolved on use)."""
-    def call(x):
-        return resolve(ref)(x, **{option: value})
-    return call
+@dataclass(frozen=True)
+class _WithOption:
+    ref: str
+    option: str
+    value: float
+
+    def __call__(self, x):
+        return resolve(self.ref)(x, **{self.option: self.value})
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,8 +269,8 @@ class Activation:
     derivative_at_zero: float = 1.0
     second_moment_claim: str | None = None
     homogeneity_claim: str | None = None    # the claim proving phi(c y) = c phi(y) for c >= 0 for the executed function
-    lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
-    backward_claim: str | None = None       # None: the shared ACT_BACKWARD
+    lipschitz_claim: str | None = None
+    backward_claim: str | None = None
     parameter: Parameter | None = None       # a family over one torch option
     readout_bracket: ReadoutBracketFacts | None = None
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
@@ -342,10 +345,11 @@ def _leaky_relu(slope: float) -> Activation:
     1-Lipschitz, |phi| <= |x|, E phi(Z)^2 = (1 + s^2) v / 2 (claims.ACT_LEAKY_RELU_FORWARD, every s in [0, 1]); torch's
     phi'(0) = s. No ``homogeneity_claim``: the Lean rule model's `Rules.actOp` has one function per name, not a
     family."""
-    return Activation("homogeneous", _with_option("torch.nn.functional.leaky_relu", "negative_slope", slope),
+    return Activation("homogeneous", _WithOption("torch.nn.functional.leaky_relu", "negative_slope", slope),
                       lambda x: _leaky_relu_numpy(x, slope), modules=("torch.nn.LeakyReLU",),
                       functions=("torch.nn.functional.leaky_relu",), monotone=True, strictly_monotone=True,
-                      forward_claim="ACT_LEAKY_RELU_FORWARD",
+                      forward_claim="ACT_LEAKY_RELU_FORWARD", lipschitz_claim="ACT_LIPSCHITZ",
+                      backward_claim="ACT_BACKWARD",
                       derivative_at_zero=slope, breakpoints=(0.0,), gaussian_mean_nonzero=True, lipschitz=1.0,
                       magnitude=(0.0, 1.0, None),
                       parameter=Parameter("negative_slope", 0.01, 0.0, 1.0, "s", ((0.0, "relu"), (1.0, "identity")),
@@ -357,8 +361,8 @@ def claim_slots(activation: Activation) -> tuple[tuple[str, str, str], ...]:
         ("forward", activation.forward_claim, "x"),
         ("second moment", activation.second_moment_claim, "x"),
         ("homogeneity", activation.homogeneity_claim, "x"),
-        ("change", activation.lipschitz_claim or "ACT_LIPSCHITZ", "dx"),
-        ("backward", activation.backward_claim or "ACT_BACKWARD", "g"),
+        ("change", activation.lipschitz_claim, "dx"),
+        ("backward", activation.backward_claim, "g"),
     )
     if activation.subgaussian_claims is not None:
         slots += tuple(zip(("sub-Gaussian forward", "sub-Gaussian change", "sub-Gaussian backward"),
@@ -366,7 +370,7 @@ def claim_slots(activation: Activation) -> tuple[tuple[str, str, str], ...]:
     return tuple((slot, label, argument) for slot, label, argument in slots if label is not None)
 
 
-def _validate_slots(name: str, activation: Activation) -> None:
+def _validate_slots(name: str, activation: Activation, operation: str) -> None:
     from . import claims
 
     for slot, label, argument in claim_slots(activation):
@@ -381,6 +385,10 @@ def _validate_slots(name: str, activation: Activation) -> None:
             raise TypeError(f"activation {name!r} claim {claim.name!r} supplies no second_moment constant")
         if slot not in ("second moment", "homogeneity") and not claim.terms:
             raise TypeError(f"activation {name!r} claim {claim.name!r} supplies no exponent reading for {slot}")
+        covered = claim.activation if isinstance(claim.activation, tuple) else (claim.activation,)
+        if operation not in covered or slot not in claim.activation_slots:
+            raise TypeError(f"activation {name!r} cannot use {claim.name!r} for {slot}: "
+                            f"it does not prove {slot} for {operation!r}")
 
 
 @dataclass
@@ -394,7 +402,14 @@ class _Registry(MutableMapping[str, Activation]):
     """Shipped bindings and user extensions, with members resolved by ``<family>@<value>``."""
 
     def __init__(self, shipped: dict[str, Activation]):
-        self._shipped = MappingProxyType(shipped)
+        self._shipped = MappingProxyType({
+            name: replace(activation,
+                          lipschitz_claim="ACT_LIPSCHITZ" if activation.lipschitz_claim is None
+                          else activation.lipschitz_claim,
+                          backward_claim="ACT_BACKWARD" if activation.backward_claim is None
+                          else activation.backward_claim)
+            for name, activation in shipped.items()
+        })
         self._extensions: dict[str, _Extension] = {}
         self._binding_ids = count(1)
 
@@ -409,15 +424,44 @@ class _Registry(MutableMapping[str, Activation]):
         entry = self._extensions.get(name.partition("@")[0])
         return None if entry is None else entry.binding
 
+    def require_binding(self, name: str, binding: int | None) -> None:
+        if binding is None or self.binding(name) != binding:
+            raise DerivationError(f"activation binding {name!r} changed after graph construction")
+        from .claims.core import read_under
+
+        read_under(USER_ACTIVATION_BINDING)
+
+    def validate_shipped(self) -> None:
+        for name, activation in self.shipped.items():
+            _validate_slots(name, activation, name)
+
+    def _validate_user(self, name: str, activation: Activation) -> None:
+        executor = activation.torch
+        operation = name.partition("@")[0]
+        for base, shipped in self.shipped.items():
+            reference = shipped.torch
+            if isinstance(executor, _WithOption) and shipped.parameter is not None:
+                parameter = shipped.parameter
+                if parameter.low < executor.value < parameter.high:
+                    reference = parameter.member(executor.value).torch
+            if (executor is reference or isinstance(executor, (str, _WithOption)) and executor == reference
+                    or isinstance(reference, str) and callable(executor)
+                    and f"{getattr(executor, '__module__', '')}.{getattr(executor, '__name__', '')}" == reference
+                    and resolve(reference) is executor):
+                operation = base
+                break
+        _validate_slots(name, activation, operation)
+        if activation.readout_bracket is not None and (
+                operation not in self.shipped or activation.readout_bracket != self.shipped[operation].readout_bracket):
+            raise TypeError(f"activation {name!r}: readout bracket does not cover the executed function")
+
     def __getitem__(self, name: str) -> Activation:
         family, sep, value = name.partition("@")
         entry = self._extensions.get(family)
         if entry is None:
             activation = self.shipped[family]
         else:
-            from .claims.core import read_under
-
-            read_under(USER_ACTIVATION_BINDING)
+            self.require_binding(name, entry.binding)
             activation = entry.activation
         if sep:
             parameter = activation.parameter
@@ -432,10 +476,14 @@ class _Registry(MutableMapping[str, Activation]):
                 raise KeyError(name)
             if value != parameter.default:
                 if entry is None:
-                    return self[endpoint] if endpoint is not None else parameter.member(value)
+                    if endpoint is not None:
+                        return self[endpoint]
+                    resolved = parameter.member(value)
+                    _validate_slots(name, resolved, family)
+                    return resolved
                 if value not in entry.members:
                     resolved = self[endpoint] if endpoint is not None else parameter.member(value)
-                    _validate_slots(name, resolved)
+                    self._validate_user(name, resolved)
                     entry.members.setdefault(value, resolved)
                 activation = entry.members[value]
         return activation
@@ -447,7 +495,7 @@ class _Registry(MutableMapping[str, Activation]):
             raise TypeError(f"activation {name!r} is already registered")
         if "@" in name:
             raise ValueError(f"activation {name!r}: '@' is reserved for parameterized members")
-        _validate_slots(name, activation)
+        self._validate_user(name, activation)
         self._extensions[name] = _Extension(activation, next(self._binding_ids))
 
     def __delitem__(self, name: str) -> None:
@@ -480,6 +528,22 @@ def key(fn: str, params: dict) -> str:
     parameter = _parameter(fn, params)
     value = params.get(parameter.option) if parameter else None
     return fn if value is None or value == parameter.default else f"{fn}@{value!r}"
+
+
+def binding_premise(op) -> Stated | None:
+    return ACTIVATIONS.premise(op.attrs["fn"])
+
+
+def executed(op) -> str:
+    """The registry key of the activation member the op executes."""
+    fn = op.attrs["fn"]
+    binding = op.attrs.get("activation_binding")
+    if binding is not None or binding_premise(op) is not None:
+        ACTIVATIONS.require_binding(fn, binding[1] if binding is not None and binding[0] == fn else None)
+        return fn
+    parameter = ACTIVATIONS[fn].parameter
+    return (fn if parameter is None or parameter.option not in op.attrs
+            else key(fn, {parameter.option: op.attrs[parameter.option]}))
 
 
 def member(fn: str, options: dict) -> tuple[str, dict]:
@@ -674,7 +738,7 @@ def numpy_functions() -> dict[str, Callable]:
 @lru_cache(maxsize=2)
 def _traced_options(entries: tuple) -> dict:
     out: dict = {}
-    for name, refs, options in entries:
+    for name, refs, options, _ in entries:
         for ref in refs:
             out.setdefault(resolve(ref), {}).setdefault(options, name)
     return out
@@ -682,12 +746,14 @@ def _traced_options(entries: tuple) -> dict:
 
 def traced_modules() -> dict[type, dict[tuple, str]]:
     """torch module class -> its non-default options -> activation name (needs torch)."""
-    return _traced_options(tuple((name, a.modules, a.options) for name, a in ACTIVATIONS.items()))
+    return _traced_options(tuple((name, a.modules, a.options, ACTIVATIONS.binding(name))
+                                 for name, a in ACTIVATIONS.items()))
 
 
 def traced_functions() -> dict[Callable, dict[tuple, str]]:
     """torch function -> its non-default options -> activation name (needs torch)."""
-    return _traced_options(tuple((name, a.functions, a.options) for name, a in ACTIVATIONS.items()))
+    return _traced_options(tuple((name, a.functions, a.options, ACTIVATIONS.binding(name))
+                                 for name, a in ACTIVATIONS.items()))
 
 
 def traced_formulas() -> dict[Callable, str]:

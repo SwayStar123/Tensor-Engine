@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import copy
 import functools
 import itertools
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 import sys
 from typing import NamedTuple
@@ -22,7 +21,6 @@ from experiments.normalized_stream_constants import branch_derivative_moments, p
 from experiments.normalized_stream_depth import build_case
 from experiments.prenorm_depth_alpha import mean_square
 from tensor_engine import torch_ops
-from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.torch_optim import EngineOptimizer
 
 
@@ -447,12 +445,12 @@ def _linear_response(groups) -> None:
 
 
 def _trained_paths(width: int, depth: int, seed: int, base_lr: float, steps: int, coupled: int | None = None,
-                   rotate: bool = True, linear_adam: bool = False):
+                   rotate: bool = True, linear_adam: bool = False, smooth: bool = False):
     """A ``TrainedStep`` per Adam step 1..steps of the shipped alpha = 1/2 path; ``coupled``: of its image under
     ``rotation_coupled`` at that block (``rotate=False``: the plain W_b flip); ``linear_adam``: with the
     linear-response Adam of the controls. Every yielded step holds the same model, trained further when the generator
     resumes: read a step's ``model`` before advancing (its states and maps are snapshots)."""
-    model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
+    model, x, groups = _transport_case(width, depth, seed, base_lr, smooth)
     if coupled is not None:
         rotation_coupled(model, x, coupled, rotate)
     if linear_adam:
@@ -561,15 +559,14 @@ def _patterns(model, states):
 LINEAR_EPS_FACTOR, LINEAR_LR_FACTOR = 1e14, 250.0
 
 
-@contextlib.contextmanager
-def smooth_activation():
-    """Run the stack's ReLU as GELU for the smooth control."""
-    relu = ACTIVATIONS["relu"]
-    ACTIVATIONS["relu"] = replace(relu, torch=ACTIVATIONS["gelu"].torch)
-    try:
-        yield
-    finally:
-        ACTIVATIONS["relu"] = relu
+def _transport_case(width, depth, seed, base_lr, smooth):
+    model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
+    if smooth:
+        # Keep the baseline coefficients and vary the executed activation alone.
+        for op in model.graph.ops:
+            if op.kind == "act":
+                op.attrs["fn"] = "gelu"
+    return model, x, groups
 
 
 def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int, steps: int = 2,
@@ -588,14 +585,9 @@ def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int,
     pattern differs between the initial and the trained path; +inf if only the minus copy has flips, NaN if neither
     has). With ``steps=0`` the three ratios are 0 / 0 = NaN. ``control``: GELU and linear-response Adam, smooth, so
     without the Hölder-½ loss of ReLU patterns and sign-like steps; GELU has no kink, so the two flip counts are NaN."""
-    with smooth_activation() if control else contextlib.nullcontext():
-        return _flip_coupling(width, depth, seed, base_lr, block, steps, control)
-
-
-def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
     copies = []
     for sign in (1.0, -1.0):
-        model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
+        model, x, groups = _transport_case(width, depth, seed, base_lr, control)
         with torch.no_grad():
             model.params[f"W_b__{block}"].mul_(sign)
         if control:
@@ -679,12 +671,11 @@ def coupled_insertion_change(width: int, depth: int, seed: int, base_lr: float, 
     the trained input change ||h'_j^- - h'_j^+|| / ||h'_j^+ - h_j|| at the block; the flip-set change
     sum_(k != j) |S_k^+ xor S_k^-| / sum_(k != j) |S_k^+|. Controls: ``linear_adam`` (Adam's step linear in the
     gradient) and ``gelu`` (smooth patterns; no kink, so the flip-set change is NaN)."""
-    with smooth_activation() if gelu else contextlib.nullcontext():
-        return [(_coupled_change(plus, rotated, block, True, gelu), _coupled_change(plus, plain, block, False, gelu))
-                for plus, rotated, plain in zip(
-                    _trained_paths(width, depth, seed, base_lr, steps, linear_adam=linear_adam),
-                    _trained_paths(width, depth, seed, base_lr, steps, block, True, linear_adam),
-                    _trained_paths(width, depth, seed, base_lr, steps, block, False, linear_adam), strict=True)]
+    return [(_coupled_change(plus, rotated, block, True, gelu), _coupled_change(plus, plain, block, False, gelu))
+            for plus, rotated, plain in zip(
+                _trained_paths(width, depth, seed, base_lr, steps, linear_adam=linear_adam, smooth=gelu),
+                _trained_paths(width, depth, seed, base_lr, steps, block, True, linear_adam, gelu),
+                _trained_paths(width, depth, seed, base_lr, steps, block, False, linear_adam, gelu), strict=True)]
 
 
 def _coupled_change(plus: TrainedStep, minus: TrainedStep, block: int, rotate: bool, smooth: bool):

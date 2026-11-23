@@ -339,11 +339,10 @@ def _atoms(law, moments, ctx):
     pass's `ctx.moments`), times the executed output's ratio to the pooled act (an op scale); one pooled atom without a
     law."""
     import numpy as np
-    from ..activations import ACTIVATIONS
+    from ..activations import ACTIVATIONS, executed
     from ..channel_law import sphere_moment
     from ..constants import act_moment, act_rms
     from ..init_law import InitLaw
-    from .act import executed
     rms, rho = moments
     if law is None or not (law.fan_ins or law.sphere):
         return np.ones(1), np.array([math.sqrt(rho) * rms]), np.array([rms ** 2])

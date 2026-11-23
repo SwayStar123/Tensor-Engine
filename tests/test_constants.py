@@ -464,6 +464,7 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
             patched.setitem(ACTIVATIONS, "memo_gelu", changed)
             assert misses()
         ACTIVATIONS["memo_gelu"] = declared
+        assert misses()
         assert not misses()
     for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
                         ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
@@ -508,3 +509,34 @@ def test_user_activation_correlation_logs_its_binding_on_cache_hits(monkeypatch,
         assert correlate(0.0) == value
     assert not credit
     assert warm == cold
+
+
+def test_activation_correlation_refuses_a_stale_map_and_recomputes_after_registration():
+    from dataclasses import replace
+
+    from tensor_engine.activations import Activation, USER_ACTIVATION_BINDING
+    from tensor_engine.claims.core import regimes_read
+    from tensor_engine.errors import DerivationError
+
+    b = 0.0
+
+    def shifted(x):
+        return x + b
+
+    name = "memo_shifted"
+    entry = Activation("bounded_input", shifted, shifted, lipschitz=1.0, magnitude=(0.0, 1.0, None))
+    ACTIVATIONS[name] = entry
+    try:
+        old_map = constants.act_corr_map(name, 1.0)
+        with regimes_read(None) as before:
+            assert act_corr(name, 1.0, 0.0) == pytest.approx(0.0)
+        del ACTIVATIONS[name]
+        b = 1.0
+        ACTIVATIONS[name] = replace(entry, zero_at_zero=False, magnitude=(1.0, 1.0, None))
+        with pytest.raises(DerivationError, match="changed after graph construction"):
+            old_map(0.0)
+        with regimes_read(None) as after:
+            assert act_corr(name, 1.0, 0.0) == pytest.approx(0.5)
+        assert before == after == [(None, USER_ACTIVATION_BINDING)]
+    finally:
+        del ACTIVATIONS[name]

@@ -583,12 +583,13 @@ DELTA_RULE_STATE_CAP = Claim(
 )
 
 BOUNDED_DECAY_FORWARD = Claim(
+    activation_slots=("forward",),
     name="bounded_decay_forward",
     bounds=Bounds.EXACT,
     activation="bounded_decay",
     used_by="rules.forward (act, bounded_decay: the capped decay gate in `activations`)",
-    statement=("The real gate (`Ops.boundedDecay`) lies in [exp(-5), 1]. The floating-point gate has a positive "
-               "rounded floor, so its RMS also has exponent zero. "
+    statement=("The real gate (`Ops.boundedDecay`) lies in [exp(-5), 1], so its mean square on any nonempty vector "
+               "lies in [exp(-5)^2, 1] at every input scale. The floating-point gate also has a positive rounded floor. "
                "For g_min <= 0, the uncapped real core exp(g_min sigmoid(x)) lies in [exp(g_min), 1] "
                "and has derivative magnitude at most |g_min| / 4."),
     terms=((("x", F(0)),),),
@@ -604,7 +605,11 @@ BOUNDED_DECAY_FORWARD = Claim(
       * Real.exp (gmin * (1 / (1 + Real.exp (-x))))| ≤ |gmin| / 4
 """,
     lean_scaling="""
-∀ (N u : ℝ), 0 < N → (N ^ ({c0_x} * u)) ^ 2 = 1
+∀ (N u : ℝ), 0 < N → (N ^ ({c0_x} * u)) ^ 2 = 1 ∧
+  ∀ (n : ℕ) (x : Fin n → ℝ),
+    (n : ℝ) * Real.exp (-5) ^ 2 * (N ^ ({c0_x} * u)) ^ 2 ≤
+      (∑ i, (Ops.boundedDecay (N ^ u * x i)) ^ 2) ∧
+    (∑ i, (Ops.boundedDecay (N ^ u * x i)) ^ 2) ≤ (n : ℝ) * (N ^ ({c0_x} * u)) ^ 2
 """,
     facts={},
 )

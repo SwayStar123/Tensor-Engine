@@ -471,6 +471,27 @@ theorem bounded_decay_forward_identity_holds : bounded_decay_forward_identity :=
 
 theorem bounded_decay_forward_scaling_holds : bounded_decay_forward_scaling := by
   intro N u _
-  simp only [zero_mul, Real.rpow_zero, one_pow]
+  have hscale : (N ^ ((0 : ℝ) * u)) ^ 2 = 1 := by
+    simp
+  refine ⟨hscale, fun n x => ?_⟩
+  simp only [hscale, mul_one]
+  let f := fun i : Fin n => Ops.boundedDecay (N ^ u * x i)
+  change (n : ℝ) * Real.exp (-5) ^ 2 ≤ (∑ i, f i ^ 2) ∧ (∑ i, f i ^ 2) ≤ (n : ℝ)
+  have bounds (i : Fin n) : Real.exp (-5) ^ 2 ≤ f i ^ 2 ∧ f i ^ 2 ≤ 1 := by
+    obtain ⟨hl, hu⟩ := boundedDecay_mem (N ^ u * x i)
+    change Real.exp (-5) ≤ f i at hl
+    change f i ≤ 1 at hu
+    have he : 0 ≤ Real.exp (-5) := (Real.exp_pos _).le
+    have hf : 0 ≤ f i := he.trans hl
+    exact ⟨by nlinarith [mul_nonneg (sub_nonneg.mpr hl) (add_nonneg hf he)],
+      by nlinarith [mul_nonneg (sub_nonneg.mpr hu) (add_nonneg zero_le_one hf)]⟩
+  constructor
+  · calc
+      (n : ℝ) * Real.exp (-5) ^ 2 = ∑ _i : Fin n, Real.exp (-5) ^ 2 := by
+        simp [nsmul_eq_mul]
+      _ ≤ ∑ i, f i ^ 2 := Finset.sum_le_sum fun i _ => (bounds i).1
+  · calc
+      (∑ i, f i ^ 2) ≤ ∑ _i : Fin n, (1 : ℝ) := Finset.sum_le_sum fun i _ => (bounds i).2
+      _ = n := by simp
 
 end TensorEngine

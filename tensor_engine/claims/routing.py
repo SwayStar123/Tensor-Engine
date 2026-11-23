@@ -286,6 +286,8 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
 # ----- router scores: softplus and sqrt(softplus) ------------------------------------------------------------------
 
 ACT_SOFTPLUS_FORWARD = Claim(
+    activation=("softplus", "sqrt_softplus"),
+    activation_slots=("forward",),
     name="act_softplus_forward",
     bounds=Bounds.EXACT,
     used_by="rules.forward (act: softplus, sqrt_softplus)",
@@ -325,6 +327,8 @@ ACT_SOFTPLUS_FORWARD = Claim(
 )
 
 ACT_SOFTPLUS_LIPSCHITZ = Claim(
+    activation=("softplus", "sqrt_softplus"),
+    activation_slots=("change",),
     name="act_softplus_lipschitz",
     used_by=("rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's while threshold "
              "straddles are rare, `assumptions.SOFTPLUS_RARE_STRADDLE`)"),
@@ -378,6 +382,8 @@ ACT_SOFTPLUS_LIPSCHITZ = Claim(
 )
 
 ACT_SOFTPLUS_BACKWARD = Claim(
+    activation=("softplus", "sqrt_softplus"),
+    activation_slots=("backward",),
     name="act_softplus_backward",
     bounds=Bounds.UPPER,
     used_by="rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative)",

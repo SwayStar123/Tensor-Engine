@@ -144,8 +144,8 @@ def act_exp_forward_scaling : Prop :=
 
 /-- exp is e^R-Lipschitz on [-R, R]: |exp a - exp b| <= e^R |a - b| for |a|, |b| <= R (the mean value theorem, exp' = exp <= e^R there), and |exp a - exp b| >= e^-R |a - b| (exp' >= e^-R). Hence for a change d keeping every entry in the range: e^(-2R) ms(d) <= ms(exp(x + d) - exp x) <= e^(2R) ms(d), attained within e^(4R). Deterministic. exp is not Lipschitz on the reals, so the delta rule's [dx] rests on the range (`assumptions.bounded_input_range`).
     Used by: rules.delta (act, exp: the output's change is bounded by the input's on a bounded range).
-    Read by (generated): primitives.act._lipschitz_claim, primitives.act.Act.rule_set.delta.
-    Mentioned, not read, by (generated): activations.claim_slots, primitives.act.range_claims, primitives.act._rule_set. -/
+    Read by (generated): primitives.act.Act.netsor, primitives.act.Act.rule_set.delta.
+    Mentioned, not read, by (generated): activations.claim_slots, activations._Registry.__init__, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.own_stated. -/
 def act_exp_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
     Real.exp (-R) ^ 2 * Ops.meanSquare n d
@@ -160,7 +160,7 @@ def act_exp_lipschitz_scaling : Prop :=
 /-- The derivative of exp is exp (HasDerivAt), so its executed backward `Ops.expVjp` (torch's dy * exp(x)) is dy * exp x, and exp x is at most e^R on |x| <= R. So for every entry of x in the range: e^(-2R) ms(dy) <= ms(expVjp(dy, x)) <= e^(2R) ms(dy), attained within e^(4R). Deterministic. The rule's [g] rests on the range (`assumptions.bounded_input_range`).
     Used by: rules.backward (act, exp: the input's gradient is the output's times exp of the input).
     Read by (generated): primitives.act.Act.rule_set.backward.
-    Mentioned, not read, by (generated): activations.claim_slots, primitives.act.range_claims, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): activations.claim_slots, activations._Registry.__init__, primitives.act.range_claims, primitives.act._rule_set. -/
 def act_exp_backward_identity : Prop :=
   (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧ (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
     ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
@@ -241,8 +241,8 @@ def act_sqrt_forward_scaling : Prop :=
 
 /-- sqrt is 1 / (2 sqrt m)-Lipschitz on [m, inf), m > 0: |sqrt a - sqrt b| = |a - b| / (sqrt a + sqrt b) <= |a - b| / (2 sqrt m). Hence for a change d keeping every entry at least m: ms(sqrt(x + d) - sqrt x) <= ms(d) / (4 m). Deterministic; an upper bound (sqrt' >= 1 / (2 sqrt M) only on a bounded range [m, M]). sqrt is not Lipschitz at 0, so the delta rule's [dx] rests on the floor (`assumptions.positive_input_floor`).
     Used by: rules.delta (act, sqrt: the output's change is bounded by the input's on an input floored at m > 0).
-    Read by (generated): primitives.act._lipschitz_claim, primitives.act.Act.rule_set.delta.
-    Mentioned, not read, by (generated): activations.claim_slots, primitives.act.range_claims, primitives.act._rule_set. -/
+    Read by (generated): primitives.act.Act.netsor, primitives.act.Act.rule_set.delta.
+    Mentioned, not read, by (generated): activations.claim_slots, activations._Registry.__init__, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.own_stated. -/
 def act_sqrt_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (m : ℝ) (x d : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i ∧ m ≤ x i + d i) →
     Ops.meanSquare n (fun i => Ops.sqrtAct (x i + d i) - Ops.sqrtAct (x i)) ≤ 1 / (4 * m) * Ops.meanSquare n d
@@ -254,7 +254,7 @@ def act_sqrt_lipschitz_scaling : Prop :=
 /-- The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward `Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, inf). So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the rule's [g] rests on the floor (`assumptions.positive_input_floor`).
     Used by: rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m).
     Read by (generated): primitives.act.Act.rule_set.backward.
-    Mentioned, not read, by (generated): activations.claim_slots, primitives.act.range_claims, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): activations.claim_slots, activations._Registry.__init__, primitives.act.range_claims, primitives.act._rule_set. -/
 def act_sqrt_backward_identity : Prop :=
   (∀ z : ℝ, 0 < z → HasDerivAt Real.sqrt (Ops.sqrtVjp 1 z) z) ∧
     ∀ (n : ℕ) (m : ℝ) (dy x : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i) →
@@ -278,7 +278,8 @@ def act_gaussian_moments_identity : Prop :=
 
 /-- The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants `lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` (ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.tanhAct`, `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, `Ops.absAct`, `Ops.leakyRelu s` at every slope s in [0, 1], and `Ops.boundedDecay`, the decay gate min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at the shipped g_min = -5 and its float32 cap: a min with a constant is 1-Lipschitz). silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries.
     Used by: rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the Lipschitz constant L that min_width gives mlp_init_rate).
-    Read by (generated): primitives.act.Act.rule_set.delta. -/
+    Read by (generated): primitives.act.Act.netsor, primitives.act.Act.rule_set.delta.
+    Mentioned, not read, by (generated): activations.claim_slots, activations._Registry.__init__, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.own_stated. -/
 def act_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (x d : Fin n → ℝ),
     Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
@@ -350,7 +351,8 @@ def act_backward_adjoint_identity : Prop :=
 
 /-- The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by tests/test_lean_differential_elementwise.py; identity's is `id`, the others `Ops.<act>Vjp`, with torch's choice at a kink: 0 at relu's, relu6's and hardsigmoid's, one side at hardswish's, half at bounded_decay's float32 cap, sgn 0 = 0 at abs's, s at leaky ReLU's) multiply dy entrywise by a factor with |factor| <= c, c = `backward_<activation>`: identity 1, relu 1, relu6 1, tanh 1, sin 1, abs 1, leaky ReLU 1 (`Ops.leakyReluVjp s` at every slope s in [0, 1]), sigmoid 1/4, hardsigmoid fl32(1/6) (ATen's float32 slope), hardswish 3/2, silu 3/2 (true sup ~1.1), gelu 5/4 (gelu' = Phi + x phi, `act_gelu_exact`), bounded_decay 5/4 (5 sigmoid' exp(-5 sigmoid)), gelu_tanh 7/4 (true sup ~1.13). Hence ms(vjp) <= c^2 ms(dy) for every dy and x. Deterministic. The rule's gradient exponent g is an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries (an O(1) input).
     Used by: rules.backward (act: gradient scale = the output gradient's).
-    Read by (generated): primitives.act.Act.rule_set.backward. -/
+    Read by (generated): primitives.act.Act.rule_set.backward.
+    Mentioned, not read, by (generated): activations.claim_slots, activations._Registry.__init__, primitives.act.range_claims, primitives.act._rule_set. -/
 def act_backward_identity : Prop :=
   ∀ (n : ℕ) (dy x : Fin n → ℝ),
     Ops.meanSquare n (fun i => Ops.reluVjp (dy i) (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n dy ∧

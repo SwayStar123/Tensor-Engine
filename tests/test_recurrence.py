@@ -308,7 +308,7 @@ def test_certified_decay_gap_rejects_growing_memory(monkeypatch, transforms):
     contraction = Float32Contraction(0.5)
     monkeypatch.setitem(ACTIVATIONS, "certified_decay", replace(
         base, torch=contraction.wrap(lambda x: torch.ones_like(x)), numpy=lambda x: 0.5 * base.numpy(x),
-        derivative_at_zero=0.0, forward_claim=None, functions=()))
+        derivative_at_zero=0.0, forward_claim=None, lipschitz_claim=None, backward_claim=None, functions=()))
     gate = ACTIVATIONS["certified_decay"].torch(torch.tensor([-100.0, 0.0, 100.0]))
     assert torch.all(gate <= 0.5)
     direct = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay"), ADAM).issues
@@ -321,7 +321,8 @@ def test_certified_decay_gap_rejects_growing_memory(monkeypatch, transforms):
 def test_contraction_certificate_is_enforced_and_only_value_preserving_ops_carry_it(monkeypatch):
     base = ACTIVATIONS["bounded_decay"]
     contraction = Float32Contraction(0.5)
-    certified = replace(base, torch=contraction.wrap(lambda x: torch.ones_like(x)), forward_claim=None, functions=())
+    certified = replace(base, torch=contraction.wrap(lambda x: torch.ones_like(x)), forward_claim=None,
+                        lipschitz_claim=None, backward_claim=None, functions=())
     monkeypatch.setitem(ACTIVATIONS, "certified_decay", certified)
     assert torch.equal(certified.torch(torch.tensor([-1.0, 1.0])), torch.tensor([0.5, 0.5]))
     direct = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay"), ADAM).issues

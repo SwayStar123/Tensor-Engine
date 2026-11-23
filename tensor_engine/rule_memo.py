@@ -352,12 +352,14 @@ def _call(key: tuple, held, ctx, compute, freeze, emitting: bool):
 def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     """``compute(op, xs, change, live, frozen, ctx)`` (`solve._delta_terms` on an evaluation context), replayed with
     its effects (issues, claim reads, rule branches taken, the context's channel and emitted terms) where recorded."""
+    from .primitives.base import _entry_bindings
+
     memo = _MEMO.get()
     if memo is None or _live():
         return compute(op, xs, change, live, frozen, ctx)
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
     held = token(ctx.assumptions)
-    key = (op, id(held), ctx.deviation_axis, exact_key(xs),
+    key = (op, _entry_bindings(op.output), id(held), ctx.deviation_axis, exact_key(xs),
            tuple(exact_key(change[t][c]) for t in operands(op) for c in CHANGE_CHANNELS),
            param_key(live), param_key(frozen))
     replayed, terms = _call(key, held, ctx, lambda view: compute(op, xs, change, live, frozen, view), _frozen, True)
@@ -367,11 +369,13 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
 def forward_terms(compute, op, xs: list, p, ctx) -> list:
     """``compute(op, xs, p, ctx)`` (`rules.forward` on an evaluation context), replayed with its effects where recorded
     (it reads the context's channel and leaves it as it found it)."""
+    from .primitives.base import _entry_bindings
+
     memo = _MEMO.get()
     if memo is None or _live():
         return compute(op, xs, p, ctx)
     held = token(ctx.assumptions)
-    key = ("forward", op, id(held), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))
+    key = ("forward", op, _entry_bindings(op.output), id(held), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))
     replayed, terms = _call(key, held, ctx, lambda view: compute(op, xs, p, view),
                             lambda found: _pooled(("forward", exact_key(found)), tuple(found)), False)
     return terms if replayed is None else list(replayed)

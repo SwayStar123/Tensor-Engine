@@ -1741,6 +1741,24 @@ def derived_scale_tail(tail: Tail | None) -> Tail | None:
     return None if tail is None else Tail(SUBGAUSSIAN, tail.along)
 
 
+def _entry_bindings(t: Tensor) -> tuple[tuple[str, int], ...]:
+    from ..activations import ACTIVATIONS
+
+    def of_input(x):
+        return x.activation_bindings if x.producer is None else known[x.producer]
+
+    known = _scoped("entry activation bindings")
+    for op in _upstream(t, known):
+        bindings = {pair for x in op.inputs for pair in of_input(x)}
+        if (binding := op.attrs.get("activation_binding")) is not None:
+            bindings.add(binding)
+        known[op] = tuple(sorted(bindings))
+    bindings = of_input(t)
+    for fn, binding in bindings:
+        ACTIVATIONS.require_binding(fn, binding)
+    return bindings
+
+
 def entry_tail(t, unassumed=None) -> Tail | None:
     """The tail of ``t``'s entries at init at every size, from the graph's structure (`Primitive.entry_tail`): each
     upstream producer's `Primitive.entry_tail`, evaluated once, inputs first. A one-hot or position-index graph
@@ -1756,7 +1774,7 @@ def entry_tail(t, unassumed=None) -> Tail | None:
             return Tail(BOUNDED)
         return Tail(BOUNDED) if _assumed_data(x) and x is not unassumed else None
 
-    out = _scoped("entry tails", unassumed)
+    out = _scoped("entry tails", unassumed, _entry_bindings(t))
     for op in _upstream(t, out):
         out[op] = of(op).entry_tail(op, [given(x) for x in op.inputs])
     return given(t)
@@ -1771,7 +1789,7 @@ def entry_floor(t) -> str | None:
     """The floor of ``t``'s entries at every size and step, from the graph's structure (POSITIVE, NONNEGATIVE or
     None): each upstream producer's `Primitive.entry_floor`, evaluated once, inputs first; a graph input has none."""
     from . import of
-    out = _scoped("entry floors")
+    out = _scoped("entry floors", _entry_bindings(t))
     for op in _upstream(t, out):
         out[op] = of(op).entry_floor(op, [None if x.producer is None else out[x.producer] for x in op.inputs])
     return None if t.producer is None else out[t.producer]

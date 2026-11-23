@@ -752,13 +752,11 @@ def test_the_shipped_forward_applies_the_reads_the_rule_set_lists(build):
 
 
 def test_an_activation_registered_at_run_time_has_its_own_rules(monkeypatch):
-    from dataclasses import replace
-
     from tensor_engine.activations import ACTIVATIONS, USER_ACTIVATION_BINDING
     from tensor_engine.claims.core import claims_computed, regimes_read
     from tensor_engine.primitives import PRIMITIVES
 
-    monkeypatch.setitem(ACTIVATIONS, "probe", replace(ACTIVATIONS["tanh"], forward_claim="ACT_SIGMOID_FORWARD"))
+    monkeypatch.setitem(ACTIVATIONS, "probe", ACTIVATIONS["sigmoid"])
     act = PRIMITIVES["act"]
     probe, tanh = (_unary(lambda g, x, fn=fn: g.act(x, fn, "y")) for fn in ("probe", "tanh"))
     with claims_computed() as credited:

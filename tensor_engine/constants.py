@@ -146,6 +146,7 @@ def act_corr(fn: str, input_rms: float, rho: float) -> float:
     (RMS input_rms) have correlation rho. Computed by feature-scale quadrature."""
     activation = _gaussian(fn)
     ms = None if activation.second_moment_claim is None else _act_rms(fn, activation, input_rms) ** 2
+
     def compute():
         mean_square = _act_rms(fn, activation, input_rms) ** 2 if ms is None else ms
         return scalar_moments(fn, activation.numpy, input_rms, rho, activation.breakpoints, mean_square)[1]
@@ -153,7 +154,7 @@ def act_corr(fn: str, input_rms: float, rho: float) -> float:
     return _remembered("act_corr", fn, activation, input_rms, rho, compute, ms)
 
 
-# (reading, activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids
+# (reading, activation binding, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids
 # of the objects it reads) -> (value, those objects, kept alive so no other object takes their ids): a registry
 # activation's repeated `act_corr` / `act_corr_map` reading is integrated once
 _CORRELATIONS: dict = {}
@@ -161,7 +162,7 @@ _CORRELATIONS: dict = {}
 
 def _remembered(reading: str, fn: str, declared, input_rms: float, rho: float, compute, mean_square=None):
     kept = (declared.numpy, _GL_NODES, _GL_WEIGHTS, quad)
-    key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, mean_square,
+    key = (reading, fn, ACTIVATIONS.binding(fn), input_rms, rho, declared.breakpoints, declared.derivative_at_zero, mean_square,
            GL_ORDER, PANEL, TAIL, _INV_SQRT_2PI, *map(id, kept))
     if key not in _CORRELATIONS:
         _CORRELATIONS[key] = compute(), kept
@@ -302,8 +303,11 @@ def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
     """The vectorised map rho -> E[g(x) g(y)] / E[g(x)^2] of an activation's output correlation (``derivative``: of its backward
     factor fn'(x)) from its inputs', by feature-scaled quadrature (Mehler's formula; h(1) = 1)."""
     correlate = _act_corr_derivative if derivative else act_corr
+    binding = ACTIVATIONS.binding(fn)
 
     def mapped(rho):
+        if binding is not None:
+            ACTIVATIONS.require_binding(fn, binding)
         values = np.asarray(rho, dtype=float)
         if values.ndim == 0:
             return correlate(fn, input_rms, float(values))

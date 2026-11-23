@@ -23,7 +23,8 @@ def witness(monkeypatch):
     import torch.nn.functional as F
     monkeypatch.setitem(ACTIVATIONS, WITNESS, replace(
         ACTIVATIONS["softplus"], torch=lambda x: 1 + F.logsigmoid(x), numpy=lambda x: 1 - np.logaddexp(0.0, -x),
-        functions=(), one_signed=False, nonnegative=False, positive_floor=None, magnitude=(1.0, 1.0, None)))
+        functions=(), forward_claim=None, lipschitz_claim=None, backward_claim=None, one_signed=False,
+        nonnegative=False, positive_floor=None, magnitude=(1.0, 1.0, None)))
     return WITNESS
 
 

@@ -5610,7 +5610,8 @@ def test_a_one_signed_activation_floors_only_as_declared_nonnegative(monkeypatch
     """relu is declared nonnegative, so relu(h) + c is floored at c; -relu is one-signed but nonpositive, so
     -relu(h) + c has no floor (it reaches below 0)."""
     flipped = replace(ACTIVATIONS["relu"], torch=lambda x: -torch.relu(x), numpy=lambda x: -np.maximum(x, 0.0),
-                      nonnegative=False)
+                      nonnegative=False, forward_claim=None, lipschitz_claim=None, backward_claim=None,
+                      second_moment_claim=None, homogeneity_claim=None)
     monkeypatch.setitem(ACTIVATIONS, "signed_relu", flipped if negated else ACTIVATIONS["relu"])
     g = Graph()
     h = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W")
