@@ -1057,14 +1057,23 @@ private lemma first_slots_cover (s : Fin (3*k)) : (∃ j, s = firstForwardSlot j
 section FirstSweeps
 open NoRank.Initial
 variable (N : Network k d) (ξ : Input d) (η : ℝ)
+set_option quotPrecheck false in
 local notation "P₁" => firstProgram N ξ η
+set_option quotPrecheck false in
 local notation "K₁" => (3*k)
+set_option quotPrecheck false in
 local notation "H₁" => (d+1+K₁)
+set_option quotPrecheck false in
 local notation "c₁" => (fun j : Layer k => if N.param.layerR j = 0 then (1 : ℝ) else 0)
-local notation "Z₁" => P₁.limitRow 0 1 K₁ c₁
-local notation "α₁" => P₁.starMoment 0 1 K₁ c₁
+set_option quotPrecheck false in
+local notation "Z₁" => (P₁).limitRow 0 1 K₁ c₁
+set_option quotPrecheck false in
+local notation "α₁" => (P₁).starMoment 0 1 K₁ c₁
+set_option quotPrecheck false in
 local notation "Y₁" => (fun l => firstPopRow N ξ η l K₁)
+set_option quotPrecheck false in
 local notation "X₁" => firstPopInput P₁ K₁ c₁
+set_option quotPrecheck false in
 local notation "C₁" => firstHatCoef P₁ K₁ c₁
 
 /-- Read the three matrix inputs at the common horizon. -/
@@ -1074,12 +1083,12 @@ private lemma first_use_inputs (j : Fin k) (z : Fin H₁ → ℝ) :
     X₁ (firstReuseSlot j) z = N.act (Y₁ j.castSucc z 1) := by
   have hj := j.isLt
   constructor
-  · change 1 * P₁.input j.val _ (IV.rowPrefix (firstForwardSlot j).isLt.le (Z₁ z)) = _
+  · change 1 * (P₁).input j.val _ (IV.rowPrefix (firstForwardSlot j).isLt.le (Z₁ z)) = _
     simp only [firstProgram, Program.input, firstOp_forward, fixed, one_mul]
     exact congrArg N.act (first_old_prefix (firstForwardSlot j).isLt.le ξ j.castSucc le_rfl _)
   constructor
   · let s := firstReverseSlot j
-    change 1 * P₁.input s.val _ (IV.rowPrefix s.isLt.le (Z₁ z)) = _
+    change 1 * (P₁).input s.val _ (IV.rowPrefix s.isLt.le (Z₁ z)) = _
     simp only [s, firstReverseSlot, firstProgram, Program.input, firstOp_reverse, fixed, one_mul]
     rw [first_adj_prefix (firstReverseSlot j).isLt.le j.succ (by
       change 2*k-(j.val+1) ≤ 2*k-1-j.val
@@ -1089,7 +1098,7 @@ private lemma first_use_inputs (j : Fin k) (z : Fin H₁ → ℝ) :
         omega)]
     all_goals rfl
   · let s := firstReuseSlot j
-    change 1 * P₁.input s.val _ (IV.rowPrefix s.isLt.le (Z₁ z)) = _
+    change 1 * (P₁).input s.val _ (IV.rowPrefix s.isLt.le (Z₁ z)) = _
     simp only [s, firstReuseSlot, firstProgram, Program.input, firstOp_reuse, fixed, one_mul]
     exact congrArg N.act (first_new_prefix (firstReuseSlot j).isLt.le N ξ η j.castSucc le_rfl c₁ α₁ _)
 
@@ -1099,8 +1108,8 @@ private lemma first_use_overlap (hφ : Smooth N.act) (j : Fin k) :
       ∫ z, N.act (Y₁ j.castSucc z 0) * N.act (Y₁ j.castSucc z 1) ∂stdPi H₁ := by
   let s := firstReuseSlot j
   obtain ⟨hi,hψ,_⟩ := first_program_regular N hφ ξ η j.castSucc K₁
-  have h := IV.momLimV_eq_row_expect P₁.matIndex P₁.tr P₁.σ (fixed P₁.input c₁)
-    (fixed P₁.ψ c₁) 0 1 K₁ (first_freeze_joint hi c₁) (first_freeze_joint hψ c₁) s.isLt.le
+  have h := IV.momLimV_eq_row_expect (P₁).matIndex (P₁).tr (P₁).σ (fixed (P₁).input c₁)
+    (fixed (P₁).ψ c₁) 0 1 K₁ (first_freeze_joint hi c₁) (first_freeze_joint hψ c₁) s.isLt.le
   refine h.trans (integral_congr_ae (ae_of_all _ fun z => ?_))
   simp only [s, firstReuseSlot, fixed, firstProgram, firstOp_reuse]
   rw [first_old_prefix (firstReuseSlot j).isLt.le ξ j.castSucc (by
@@ -1110,18 +1119,18 @@ private lemma first_use_overlap (hφ : Smooth N.act) (j : Fin k) :
 
 /-- Each sweep retains the hidden matrix label on the original draw. -/
 private lemma first_sweep_labels (j : Fin k) :
-    (P₁.matIndex (firstForwardSlot j) = j.castSucc ∧ P₁.tr (firstForwardSlot j) = false) ∧
-    (P₁.matIndex (firstReverseSlot j) = j.castSucc ∧ P₁.tr (firstReverseSlot j) = true) ∧
-    (P₁.matIndex (firstReuseSlot j) = j.castSucc ∧ P₁.tr (firstReuseSlot j) = false) := by
+    ((P₁).matIndex (firstForwardSlot j) = j.castSucc ∧ (P₁).tr (firstForwardSlot j) = false) ∧
+    ((P₁).matIndex (firstReverseSlot j) = j.castSucc ∧ (P₁).tr (firstReverseSlot j) = true) ∧
+    ((P₁).matIndex (firstReuseSlot j) = j.castSucc ∧ (P₁).tr (firstReuseSlot j) = false) := by
   simp [firstForwardSlot, firstReverseSlot, firstReuseSlot, firstProgram, Program.matIndex,
     firstOp_forward, firstOp_reverse, firstOp_reuse]
 
 /-- Each original label has exactly one opposite use in the two later sweeps. -/
 private lemma first_opposites (j : Fin k) :
-    (∀ i : Fin (firstForwardSlot j).val, cls P₁.matIndex P₁.tr i ≠ oppClass P₁.matIndex P₁.tr (firstForwardSlot j)) ∧
-    (∀ i : Fin (firstReverseSlot j).val, cls P₁.matIndex P₁.tr i = oppClass P₁.matIndex P₁.tr (firstReverseSlot j) ↔
+    (∀ i : Fin (firstForwardSlot j).val, cls (P₁).matIndex (P₁).tr i ≠ oppClass (P₁).matIndex (P₁).tr (firstForwardSlot j)) ∧
+    (∀ i : Fin (firstReverseSlot j).val, cls (P₁).matIndex (P₁).tr i = oppClass (P₁).matIndex (P₁).tr (firstReverseSlot j) ↔
       i.val = (firstForwardSlot j).val) ∧
-    (∀ i : Fin (firstReuseSlot j).val, cls P₁.matIndex P₁.tr i = oppClass P₁.matIndex P₁.tr (firstReuseSlot j) ↔
+    (∀ i : Fin (firstReuseSlot j).val, cls (P₁).matIndex (P₁).tr i = oppClass (P₁).matIndex (P₁).tr (firstReuseSlot j) ↔
       i.val = (firstReverseSlot j).val) := by
   have hf (a : Fin k) := (first_sweep_labels N ξ η a).1
   have hb (a : Fin k) := (first_sweep_labels N ξ η a).2.1
@@ -1129,12 +1138,12 @@ private lemma first_opposites (j : Fin k) :
   constructor
   · intro i he
     have hi : i.val < k := i.isLt.trans j.isLt
-    have ht : P₁.tr i = false := (hf ⟨i, hi⟩).2
+    have ht : (P₁).tr i = false := (hf ⟨i, hi⟩).2
     exact ((GenX.cls_eq_opp_iff _ _).1 he).2 (ht.trans (hf j).2.symm)
   constructor
   · intro i
     let a : Fin (3*k) := ⟨i, i.isLt.trans (firstReverseSlot j).isLt⟩
-    change cls P₁.matIndex P₁.tr a = oppClass P₁.matIndex P₁.tr (firstReverseSlot j) ↔ a.val = _
+    change cls (P₁).matIndex (P₁).tr a = oppClass (P₁).matIndex (P₁).tr (firstReverseSlot j) ↔ a.val = _
     have ha : a < firstReverseSlot j := i.isLt
     rcases first_slots_cover a with ⟨t, ht⟩ | ⟨t, ht⟩ | ⟨t, ht⟩ <;> rw [ht] at ha ⊢
     · simp [GenX.cls_eq_opp_iff, (hf t).1, (hf t).2, (hb j).1, (hb j).2, Fin.ext_iff,
@@ -1148,7 +1157,7 @@ private lemma first_opposites (j : Fin k) :
       omega
   · intro i
     let a : Fin (3*k) := ⟨i, i.isLt.trans (firstReuseSlot j).isLt⟩
-    change cls P₁.matIndex P₁.tr a = oppClass P₁.matIndex P₁.tr (firstReuseSlot j) ↔ a.val = _
+    change cls (P₁).matIndex (P₁).tr a = oppClass (P₁).matIndex (P₁).tr (firstReuseSlot j) ↔ a.val = _
     rcases first_slots_cover a with ⟨t, ht⟩ | ⟨t, ht⟩ | ⟨t, ht⟩ <;> rw [ht]
     · simp only [GenX.cls_eq_opp_iff, (hf t).2, (hu j).2, ne_self_iff_false, and_false, false_iff,
         firstForwardSlot, firstReverseSlot]
@@ -1207,7 +1216,7 @@ private lemma first_seed_values (z : Fin H₁ → ℝ) :
     Y₁ (Fin.last k) z 2 = dot (firstSeedCoef (k := k) ξ 2) z := by
   let x := fun i : Fin (d+1) => z (Fin.castAdd K₁ i)
   have he (i : Fin (d+1)) : Z₁ z (Fin.castAdd K₁ i) = x i := by
-    have h := IV.zV_init P₁.matIndex P₁.tr P₁.σ (fixed P₁.input c₁) (fixed P₁.ψ c₁)
+    have h := IV.zV_init (P₁).matIndex (P₁).tr (P₁).σ (fixed (P₁).input c₁) (fixed (P₁).ψ c₁)
       (0 : Fin (d+1) → ℝ) (CFC.sqrt (1 : Matrix (Fin (d+1)) (Fin (d+1)) ℝ)) K₁ z i
     simpa [x, Program.limitRow, CFC.sqrt_one, Matrix.one_apply, ite_mul] using h
   have hd (a : Fin 3) : dot (firstSeedCoef (k := k) ξ a) z = Training.rowZ ξ ξ x a := by
@@ -1231,7 +1240,7 @@ private lemma first_eq_old_hat (hφ : Smooth N.act) (l : Layer k) (z : Fin H₁ 
   exact h
 
 /-- Forward hats are orthogonal to both the readout seed and transpose hats. -/
-private lemma first_forward_up_perp (hφ : Smooth N.act) (j : Fin K₁) (ht : P₁.tr j = false) (l : Layer k) :
+private lemma first_forward_up_perp (hφ : Smooth N.act) (j : Fin K₁) (ht : (P₁).tr j = false) (l : Layer k) :
     dot (C₁ j) (firstUpCoef N ξ η l) = 0 := by
   refine Fin.lastCases ?_ (fun a => ?_) l
   · rw [firstUpCoef, Fin.lastCases_last]
