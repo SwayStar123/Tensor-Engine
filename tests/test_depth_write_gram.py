@@ -463,11 +463,20 @@ def contrasts(runs, t, s=0):
     return out
 
 
-def back_at_init(t, **schedule) -> tuple[bool, bool]:
-    """At CONTROL_WIDTH under ``schedule``: (the band of rho_t - rho_0 lies within +-Z standard deviations of the same
-    contrast in the random-sign null, it lies above that margin)."""
+def returned(t, **schedule) -> tuple[float, np.ndarray]:
+    """At CONTROL_WIDTH under ``schedule``: the margin, Z per-seed standard deviations of rho_t - rho_0 in the
+    random-sign null (a spread, its mean shift unused; its steps are smaller, Adam averaging the redrawn signs),
+    required below the mean first-step rise (the control has power); and the executed rho_t - rho_0 per seed. The
+    executed band is Z standard errors, so the margin is sqrt(SEEDS) times its half-width at equal spread."""
     margin = Z * contrasts(horizon_runs(CONTROL_WIDTH, random_signs=True, **schedule), t).std(ddof=1)
-    moved = contrasts(horizon_runs(CONTROL_WIDTH, **schedule), t)
+    runs = horizon_runs(CONTROL_WIDTH, **schedule)
+    assert margin < contrasts(runs, 1).mean()
+    return margin, contrasts(runs, t)
+
+
+def back_at_init(t, **schedule) -> tuple[bool, bool]:
+    """(the band of rho_t - rho_0 lies within +-margin of `returned`, it lies above the margin)."""
+    margin, moved = returned(t, **schedule)
     return -margin < lower(moved) and upper(moved) < margin, lower(moved) > margin
 
 
@@ -482,10 +491,11 @@ def test_an_adam_cancelling_pair_returns_rho_to_init():
 
 
 def test_a_planted_non_return_is_not_called_back_at_init():
-    """The equivalence can fail: the pair with lr_2 at half its cancelling value leaves part of the first step's drift
-    (the reference's rho_2 - rho_0 is above 0), and rho_2 - rho_0 is not within the null's margin."""
+    """The equivalence can fail: the pair with lr_2 at half its cancelling value leaves part of the first step's drift;
+    the mean rho_2 - rho_0 is past the null's margin, so the band is not within it."""
     half = {"chis": (1.0, -1.0), "etas": (1.0, (1 + BETAS[0]) / (1 - BETAS[0]) / 2)}
-    assert min(want[2] - want[0] for _, want in horizon_runs(CONTROL_WIDTH, **half)) > 0
+    margin, moved = returned(2, **half)
+    assert moved.mean() > margin
     assert not back_at_init(2, **half)[0]
 
 
