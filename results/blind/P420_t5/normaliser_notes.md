@@ -1,7 +1,26 @@
 # t5 normaliser notes
 
-Counts (208 cells = 26 params x 4 coefficients x 2 axes, no knobs): AGREE 155, AGREE_IN_FAMILY 21, DIFF 32,
-ONE_SIDED 0, NA_BOTH 0. Coin = 0, so A = blind, B = engine.
+Counts (208 cells = 26 params x 4 coefficients x 2 axes, no knobs), under the chosen-member rule: AGREE 155,
+DIFF 53, AGREE_IN_FAMILY 0, ONE_SIDED 0, NA_BOTH 0. Coin = 0, so A = blind, B = engine.
+
+## Round 2 re-marking
+
+Under the updated NORMALISER.md rule, a blind open family is compared by its chosen member. The 21 round-1
+AGREE_IN_FAMILY cells are now DIFF. Each keeps a `blind_family_contains_engine` note in normalised.json; round 1's
+file is not kept in the case directory.
+
+The round-1 counts below were miscounted. The correct split is 6 cross q/k cells (not 7) and 15 eps cells (not 14):
+- q/k eps width: 4 cells;
+- position-bias eps width: 2 cells;
+- `encoder.final_norm` eps depth: 1 cell;
+- encoder block eps depth: 8 cells.
+
+Round 2 refereed the 9 encoder eps-depth cells (`referee_cells_2.md`). These are not refereed:
+- the 4 q/k eps width cells, the same question round 1 judged as CONVENTION in group 2;
+- the 6 cross q/k init/lr/wd width cells, which round 1 showed as group-2 context and called the exact q/k exchange;
+- the 2 position-bias eps width cells.
+
+Round-1 text follows.
 
 ## Readings
 

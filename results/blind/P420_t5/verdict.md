@@ -1,6 +1,6 @@
 # P420 verdict: t5
 
-Encoder-decoder with cross-attention and learned relative-position bias. Frontend: one crash and two gaps (author_notes.md).
+Encoder-decoder with cross-attention and learned relative-position bias. Frontend: one crash and two gaps (author_notes.md). Round 2 (encoder eps:depth): the engine's extra L^-1/2 is the step-0 value (L decoder cross-attentions add incoherently into the encoder's gradient); only the L >= 16 fits (wi, wo, final_norm) reach the trained slope, the other six cells are pre-asymptotic. Not refereed: the q/k eps:width cells (round 1's question), the two position-bias eps:width cells (unjudged), and the cross q/k init/lr/wd cells (the exact q/k exchange: engine a = 0, blind a = 1/2; no recorded verdict).
 
 Engine frozen at `10bb50fd5` (origin/cl-train-v43). Cells: 208 (AGREE 155, DIFF 53).
 
@@ -38,29 +38,29 @@ Engine frozen at `10bb50fd5` (origin/cl-train-v43). Cells: 208 (AGREE 155, DIFF 
 | `decoder.blocks.*.cross_attn.q.weight:eps:width` | -3/2 | -1/2 | convention | medium | a=1/2: -0.89 +- 0.04 init -> -0.64 +- 0.15 at t=20; a=0: -1.39 +- 0.04 init -> -1.14 +- 0.15 at t=20 | B2 |
 | `encoder.relative_attention_bias.weight:eps:depth` | -3/2 | 0 | blind | low | init -0.99 +- 0.10 (L>=4), -0.74 +- 0.06 (all L); after training -0.63 to -0.83 (+- 0.05 to 0.37) | B3 |
 | `decoder.relative_attention_bias.weight:eps:depth` | -1 | 0 | blind | medium | init -0.36 +- 0.07; after training -0.11 +- 0.08 (t=3), -0.29 +- 0.18 (t=10), -0.06 +- 0.32 (t=20) | B3 |
+| `encoder.blocks.*.attn_norm.weight:eps:depth` | -3/2 | -1 | blind | medium | enc/dec grad slope -0.40+-0.03 at init; -0.16+-0.04 (step 3), -0.18+-0.08 (step 10), L<=32, pre-asymptotic | B2 |
+| `encoder.blocks.*.attn.q.weight:eps:depth` | -3/2 | -1 | blind | medium | enc/dec grad slope -0.48+-0.06 at init; -0.11+-0.08 (step 3), -0.28+-0.21 (step 10), L<=32 | B2 |
+| `encoder.blocks.*.attn.k.weight:eps:depth` | -3/2 | -1 | blind | medium | enc/dec grad slope -0.48+-0.05 at init; -0.11+-0.08 (step 3), -0.22+-0.20 (step 10), L<=32 | B2 |
+| `encoder.blocks.*.attn.v.weight:eps:depth` | -3/2 | -1 | blind | medium | enc/dec grad slope -0.46+-0.03 at init; -0.14+-0.04 (step 3), -0.21+-0.05 (step 10), L<=32, pre-asymptotic | B2 |
+| `encoder.blocks.*.attn.o.weight:eps:depth` | -1/2 | 0 | blind | medium | enc/dec grad slope -0.45+-0.03 at init; -0.14+-0.04 (step 3), -0.21+-0.06 (step 10), L<=32, pre-asymptotic | B2 |
+| `encoder.blocks.*.ff_norm.weight:eps:depth` | -3/2 | -1 | blind | medium | enc/dec grad slope -0.45+-0.03 at init; -0.19+-0.04 (step 3), -0.13+-0.06 (step 10), L<=32, pre-asymptotic | B2 |
+| `encoder.blocks.*.ff.wi.weight:eps:depth` | -3/2 | -1 | blind | high | enc/dec grad slope -0.48+-0.02 at init; L>=16: +0.02+-0.09 (step 5), -0.05+-0.07 (step 10), -0.05+-0.13 (step 20) | B2 |
+| `encoder.blocks.*.ff.wo.weight:eps:depth` | -1/2 | 0 | blind | high | enc/dec grad slope -0.48+-0.02 at init; L>=16: +0.03+-0.10 (step 5), -0.05+-0.06 (step 10), +0.04+-0.12 (step 20) | B2 |
+| `encoder.final_norm.weight:eps:depth` | -1/2 | 0 | blind | medium | enc/dec grad slope -0.59+-0.04 at init; L>=16: -0.14+-0.14 (step 5), +0.09+-0.15 (step 10), +0.14+-0.12 (step 20); memory-grad slope -0.02+-0.05 (step 5, L>=16) | B2 |
 
-Not refereed (blind's chosen member differs; classed by reference, see the note above):
+Not refereed (classed by reference, see the note above):
 
-- `encoder.blocks.*.attn_norm.weight:eps:depth`: engine -3/2, blind -1
-- `encoder.blocks.*.attn.q.weight:eps:width`: engine -1, blind -1/2
-- `encoder.blocks.*.attn.q.weight:eps:depth`: engine -3/2, blind -1
-- `encoder.blocks.*.attn.k.weight:eps:width`: engine -1, blind -1/2
-- `encoder.blocks.*.attn.k.weight:eps:depth`: engine -3/2, blind -1
-- `encoder.blocks.*.attn.v.weight:eps:depth`: engine -3/2, blind -1
-- `encoder.relative_attention_bias.weight:eps:width`: engine -1/2, blind 0
-- `encoder.blocks.*.attn.o.weight:eps:depth`: engine -1/2, blind 0
-- `encoder.blocks.*.ff_norm.weight:eps:depth`: engine -3/2, blind -1
-- `encoder.blocks.*.ff.wi.weight:eps:depth`: engine -3/2, blind -1
-- `encoder.blocks.*.ff.wo.weight:eps:depth`: engine -1/2, blind 0
-- `encoder.final_norm.weight:eps:depth`: engine -1/2, blind 0
-- `decoder.blocks.*.self_attn.q.weight:eps:width`: engine -1, blind -1/2
-- `decoder.blocks.*.self_attn.k.weight:eps:width`: engine -1, blind -1/2
-- `decoder.relative_attention_bias.weight:eps:width`: engine -1/2, blind 0
-- `decoder.blocks.*.cross_attn.q.weight:init_std:width`: engine -1/2, blind -1
-- `decoder.blocks.*.cross_attn.q.weight:lr:width`: engine -1, blind -3/2
-- `decoder.blocks.*.cross_attn.q.weight:wd:width`: engine 1, blind 3/2
-- `decoder.blocks.*.cross_attn.k.weight:init_std:width`: engine -3/2, blind -1
-- `decoder.blocks.*.cross_attn.k.weight:lr:width`: engine -2, blind -3/2
-- `decoder.blocks.*.cross_attn.k.weight:wd:width`: engine 2, blind 3/2
+- `encoder.blocks.*.attn.q.weight:eps:width`: engine -1, blind -1/2 (B2)
+- `encoder.blocks.*.attn.k.weight:eps:width`: engine -1, blind -1/2 (B2)
+- `encoder.relative_attention_bias.weight:eps:width`: engine -1/2, blind 0 (B2)
+- `decoder.blocks.*.self_attn.q.weight:eps:width`: engine -1, blind -1/2 (B2)
+- `decoder.blocks.*.self_attn.k.weight:eps:width`: engine -1, blind -1/2 (B2)
+- `decoder.relative_attention_bias.weight:eps:width`: engine -1/2, blind 0 (B2)
+- `decoder.blocks.*.cross_attn.q.weight:init_std:width`: engine -1/2, blind -1 (EQ)
+- `decoder.blocks.*.cross_attn.q.weight:lr:width`: engine -1, blind -3/2 (EQ)
+- `decoder.blocks.*.cross_attn.q.weight:wd:width`: engine 1, blind 3/2 (EQ)
+- `decoder.blocks.*.cross_attn.k.weight:init_std:width`: engine -3/2, blind -1 (EQ)
+- `decoder.blocks.*.cross_attn.k.weight:lr:width`: engine -2, blind -3/2 (EQ)
+- `decoder.blocks.*.cross_attn.k.weight:wd:width`: engine 2, blind 3/2 (EQ)
 
 Classes: B1 = post-norm block: depth factor missing on the second branch and on the post-add norms; B2 = eps sized at the first step's gradient where training raises the gradient's scale; B3 = eps of a score-bias table shared by L blocks misses the sum over the blocks; G1 = exact gauge: the engine's member rescales a constant-initialised gain; EQ = exact symmetry or zero-gradient parameter: same function; W = engine right, blind solver wrong.

@@ -24,7 +24,8 @@ RULES = [
     (".*", r"k\.bias", "equivalent", "EQ"),
     ("ngpt", r"alpha|ALPHA", "equivalent", "EQ"),
     ("bert|t5", r".*", "equivalent", "G1"),
-    (".*", r"eps", "blind|convention", "B2"),
+    ("t5", r"cross_attn\.[qk]\.weight.(init_std|lr|wd)", "unrefereed", "EQ"),
+    (".*", r"eps", "blind|convention|unrefereed", "B2"),
     (".*", r".*", "engine", "W"),
 ]
 NOTES = {
@@ -56,7 +57,11 @@ NOTES = {
     "mamba": "Reduced selective SSM (A fixed at -1; author_notes.md lists the refusals and two frontend crashes). "
              "Every step-0 slope matches the engine, every step-10 slope the blind side.",
     "t5": "Encoder-decoder with cross-attention and learned relative-position bias. Frontend: one crash and two "
-          "gaps (author_notes.md).",
+          "gaps (author_notes.md). Round 2 (encoder eps:depth): the engine's extra L^-1/2 is the step-0 value (L "
+          "decoder cross-attentions add incoherently into the encoder's gradient); only the L >= 16 fits (wi, wo, "
+          "final_norm) reach the trained slope, the other six cells are pre-asymptotic. Not refereed: the q/k "
+          "eps:width cells (round 1's question), the two position-bias eps:width cells (unjudged), and the cross "
+          "q/k init/lr/wd cells (the exact q/k exchange: engine a = 0, blind a = 1/2; no recorded verdict).",
 }
 
 
@@ -97,11 +102,13 @@ for directory in sorted(root.glob("P420_*")):
     unrefereed = [cell for cell in cells if cell["status"] in ("AGREE_IN_FAMILY", "DIFF", "ONE_SIDED")
                   and cell["id"] not in {r["id"] for r in refereed}]
     if unrefereed:
-        lines += ["Not refereed (blind's chosen member differs; classed by reference, see the note above):", ""]
+        lines += ["Not refereed (classed by reference, see the note above):", ""]
         for cell in unrefereed:
             lines.append(f"- `{cell['id']}`: engine {cell['engine']}, blind {cell['blind']}")
+            name = classify(case, {"id": cell["id"], "winner": "unrefereed"})
+            lines[-1] += f" ({name})"
             everything.append({"case": case, "id": cell["id"], "engine": cell["engine"], "blind": cell["blind"],
-                               "winner": "unrefereed", "confidence": None, "measured": None, "class": "B2"})
+                               "winner": "unrefereed", "confidence": None, "measured": None, "class": name})
         lines.append("")
     if (directory / "audit.json").exists():
         audit = collections.Counter(cell["verdict"] for cell in cells_of(directory / "audit.json"))

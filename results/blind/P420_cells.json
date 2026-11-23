@@ -1054,19 +1054,9 @@
   "id": "encoder.blocks.*.attn_norm.weight:eps:depth",
   "engine": "-3/2",
   "blind": "-1",
-  "winner": "unrefereed",
-  "confidence": null,
-  "measured": null,
-  "class": "B2"
- },
- {
-  "case": "t5",
-  "id": "encoder.blocks.*.attn.q.weight:eps:width",
-  "engine": "-1",
-  "blind": "-1/2",
-  "winner": "unrefereed",
-  "confidence": null,
-  "measured": null,
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "enc/dec grad slope -0.40+-0.03 at init; -0.16+-0.04 (step 3), -0.18+-0.08 (step 10), L<=32, pre-asymptotic",
   "class": "B2"
  },
  {
@@ -1074,6 +1064,86 @@
   "id": "encoder.blocks.*.attn.q.weight:eps:depth",
   "engine": "-3/2",
   "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "enc/dec grad slope -0.48+-0.06 at init; -0.11+-0.08 (step 3), -0.28+-0.21 (step 10), L<=32",
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.k.weight:eps:depth",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "enc/dec grad slope -0.48+-0.05 at init; -0.11+-0.08 (step 3), -0.22+-0.20 (step 10), L<=32",
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.v.weight:eps:depth",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "enc/dec grad slope -0.46+-0.03 at init; -0.14+-0.04 (step 3), -0.21+-0.05 (step 10), L<=32, pre-asymptotic",
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.o.weight:eps:depth",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "enc/dec grad slope -0.45+-0.03 at init; -0.14+-0.04 (step 3), -0.21+-0.06 (step 10), L<=32, pre-asymptotic",
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.ff_norm.weight:eps:depth",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "enc/dec grad slope -0.45+-0.03 at init; -0.19+-0.04 (step 3), -0.13+-0.06 (step 10), L<=32, pre-asymptotic",
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.ff.wi.weight:eps:depth",
+  "engine": "-3/2",
+  "blind": "-1",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "enc/dec grad slope -0.48+-0.02 at init; L>=16: +0.02+-0.09 (step 5), -0.05+-0.07 (step 10), -0.05+-0.13 (step 20)",
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.ff.wo.weight:eps:depth",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "high",
+  "measured": "enc/dec grad slope -0.48+-0.02 at init; L>=16: +0.03+-0.10 (step 5), -0.05+-0.06 (step 10), +0.04+-0.12 (step 20)",
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.final_norm.weight:eps:depth",
+  "engine": "-1/2",
+  "blind": "0",
+  "winner": "blind",
+  "confidence": "medium",
+  "measured": "enc/dec grad slope -0.59+-0.04 at init; L>=16: -0.14+-0.14 (step 5), +0.09+-0.15 (step 10), +0.14+-0.12 (step 20); memory-grad slope -0.02+-0.05 (step 5, L>=16)",
+  "class": "B2"
+ },
+ {
+  "case": "t5",
+  "id": "encoder.blocks.*.attn.q.weight:eps:width",
+  "engine": "-1",
+  "blind": "-1/2",
   "winner": "unrefereed",
   "confidence": null,
   "measured": null,
@@ -1091,77 +1161,7 @@
  },
  {
   "case": "t5",
-  "id": "encoder.blocks.*.attn.k.weight:eps:depth",
-  "engine": "-3/2",
-  "blind": "-1",
-  "winner": "unrefereed",
-  "confidence": null,
-  "measured": null,
-  "class": "B2"
- },
- {
-  "case": "t5",
-  "id": "encoder.blocks.*.attn.v.weight:eps:depth",
-  "engine": "-3/2",
-  "blind": "-1",
-  "winner": "unrefereed",
-  "confidence": null,
-  "measured": null,
-  "class": "B2"
- },
- {
-  "case": "t5",
   "id": "encoder.relative_attention_bias.weight:eps:width",
-  "engine": "-1/2",
-  "blind": "0",
-  "winner": "unrefereed",
-  "confidence": null,
-  "measured": null,
-  "class": "B2"
- },
- {
-  "case": "t5",
-  "id": "encoder.blocks.*.attn.o.weight:eps:depth",
-  "engine": "-1/2",
-  "blind": "0",
-  "winner": "unrefereed",
-  "confidence": null,
-  "measured": null,
-  "class": "B2"
- },
- {
-  "case": "t5",
-  "id": "encoder.blocks.*.ff_norm.weight:eps:depth",
-  "engine": "-3/2",
-  "blind": "-1",
-  "winner": "unrefereed",
-  "confidence": null,
-  "measured": null,
-  "class": "B2"
- },
- {
-  "case": "t5",
-  "id": "encoder.blocks.*.ff.wi.weight:eps:depth",
-  "engine": "-3/2",
-  "blind": "-1",
-  "winner": "unrefereed",
-  "confidence": null,
-  "measured": null,
-  "class": "B2"
- },
- {
-  "case": "t5",
-  "id": "encoder.blocks.*.ff.wo.weight:eps:depth",
-  "engine": "-1/2",
-  "blind": "0",
-  "winner": "unrefereed",
-  "confidence": null,
-  "measured": null,
-  "class": "B2"
- },
- {
-  "case": "t5",
-  "id": "encoder.final_norm.weight:eps:depth",
   "engine": "-1/2",
   "blind": "0",
   "winner": "unrefereed",
@@ -1207,7 +1207,7 @@
   "winner": "unrefereed",
   "confidence": null,
   "measured": null,
-  "class": "B2"
+  "class": "EQ"
  },
  {
   "case": "t5",
@@ -1217,7 +1217,7 @@
   "winner": "unrefereed",
   "confidence": null,
   "measured": null,
-  "class": "B2"
+  "class": "EQ"
  },
  {
   "case": "t5",
@@ -1227,7 +1227,7 @@
   "winner": "unrefereed",
   "confidence": null,
   "measured": null,
-  "class": "B2"
+  "class": "EQ"
  },
  {
   "case": "t5",
@@ -1237,7 +1237,7 @@
   "winner": "unrefereed",
   "confidence": null,
   "measured": null,
-  "class": "B2"
+  "class": "EQ"
  },
  {
   "case": "t5",
@@ -1247,7 +1247,7 @@
   "winner": "unrefereed",
   "confidence": null,
   "measured": null,
-  "class": "B2"
+  "class": "EQ"
  },
  {
   "case": "t5",
@@ -1257,7 +1257,7 @@
   "winner": "unrefereed",
   "confidence": null,
   "measured": null,
-  "class": "B2"
+  "class": "EQ"
  },
  {
   "case": "vitmoe",

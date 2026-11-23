@@ -9,7 +9,8 @@
    "why": "Stability only fixes w*g = n^-1/2, and stream scale cancels through every RMS norm, so the two members are the same function. A's is the one that respects the keep-constant-init rule.",
    "engine": "0",
    "blind": "-1/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "shared.weight:lr:width",
@@ -20,7 +21,8 @@
    "why": "Adam lr scales with the parameter's coordinate scale, so lr follows the init exponent in each gauge. Each side's lr is consistent with its own init.",
    "engine": "0",
    "blind": "-1/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "shared.weight:eps:width",
@@ -31,7 +33,8 @@
    "why": "The gradient is n^-1/2 times the final gain's scale, so it is n^-1/2 in A's gauge and n^-1 in B's. Each eps matches the measured gradient in its own gauge.",
    "engine": "-1",
    "blind": "-1/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "shared.weight:wd:width",
@@ -42,7 +45,8 @@
    "why": "Decay matches the update when wd ~ 1/coordinate scale, i.e. lr*wd is gauge-invariant. Both sides have lr*wd ~ n^0.",
    "engine": "0",
    "blind": "1/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.final_norm.weight:init_std:width",
@@ -53,7 +57,8 @@
    "why": "Scaling the gain by n^-1/2 is exactly compensated by scaling the embedding and o/wo up by n^1/2. The question says a constant init is kept, which selects A's member.",
    "engine": "-1/2",
    "blind": "const",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.final_norm.weight:lr:width",
@@ -64,7 +69,8 @@
    "why": "One step moves logits by n^1/2 * w * lr, so lr ~ n^-1/2 / w. That is n^0 for w = n^-1/2 and n^-1/2 for w = 1.",
    "engine": "-1/2",
    "blind": "0",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.final_norm.weight:eps:width",
@@ -75,7 +81,8 @@
    "why": "The gain's gradient is n^-1/2 times the embedding's coordinate scale. Each side's eps matches the measured gradient slope in its gauge.",
    "engine": "-1/2",
    "blind": "-1",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.final_norm.weight:wd:width",
@@ -86,7 +93,8 @@
    "why": "wd ~ 1/gain scale keeps decay equal to the aligned update. lr*wd is n^0 on both sides.",
    "engine": "1/2",
    "blind": "0",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "encoder.blocks.*.attn.o.weight:init_std:width",
@@ -97,7 +105,8 @@
    "why": "A residual writer's std is stream scale times n^-1/2. The stream scale is a gauge that cancels through the RMS norms.",
    "engine": "-1/2",
    "blind": "-1",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "encoder.blocks.*.attn.o.weight:lr:width",
@@ -108,7 +117,8 @@
    "why": "lr is stream scale times n^-1 so an aligned step changes the stream by a fixed fraction. Both sides keep lr/init ~ n^-1/2.",
    "engine": "-1",
    "blind": "-3/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "encoder.blocks.*.attn.o.weight:eps:width",
@@ -119,7 +129,8 @@
    "why": "The stream gradient is n^-1/2 times the final gain's scale. Each eps matches the measured slope in its gauge.",
    "engine": "-1",
    "blind": "-1/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "encoder.blocks.*.attn.o.weight:wd:width",
@@ -130,7 +141,8 @@
    "why": "wd ~ n / stream scale. lr*wd is invariant on both sides.",
    "engine": "1",
    "blind": "3/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "encoder.blocks.*.ff.wo.weight:init_std:width",
@@ -141,7 +153,8 @@
    "why": "Same residual-writer argument as attn.o. The two differ only by the stream-scale gauge.",
    "engine": "-1/2",
    "blind": "-1",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "encoder.blocks.*.ff.wo.weight:lr:width",
@@ -152,7 +165,8 @@
    "why": "lr follows the parameter scale under the gauge. Both sides keep lr/init ~ n^-1/2.",
    "engine": "-1",
    "blind": "-3/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "encoder.blocks.*.ff.wo.weight:eps:width",
@@ -163,7 +177,8 @@
    "why": "The gradient scales inversely with the stream gauge. Each eps matches the measured slope in its gauge.",
    "engine": "-1",
    "blind": "-1/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "encoder.blocks.*.ff.wo.weight:wd:width",
@@ -174,7 +189,8 @@
    "why": "lr*wd is gauge-invariant. Both sides satisfy it.",
    "engine": "1",
    "blind": "3/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.self_attn.o.weight:init_std:width",
@@ -185,7 +201,8 @@
    "why": "Residual writer: std is stream scale times n^-1/2. Stream scale is a gauge.",
    "engine": "-1/2",
    "blind": "-1",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.self_attn.o.weight:lr:width",
@@ -196,7 +213,8 @@
    "why": "lr follows the parameter scale under the gauge. Both sides are consistent with their inits.",
    "engine": "-1",
    "blind": "-3/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.self_attn.o.weight:eps:width",
@@ -207,7 +225,8 @@
    "why": "The gradient is n^-1/2 times the final gain's scale. Each eps matches the measured slope in its gauge.",
    "engine": "-1",
    "blind": "-1/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.self_attn.o.weight:wd:width",
@@ -218,7 +237,8 @@
    "why": "lr*wd is gauge-invariant. Both sides satisfy it.",
    "engine": "1",
    "blind": "3/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.cross_attn.o.weight:init_std:width",
@@ -229,7 +249,8 @@
    "why": "Residual writer: std is stream scale times n^-1/2. Stream scale is a gauge.",
    "engine": "-1/2",
    "blind": "-1",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.cross_attn.o.weight:lr:width",
@@ -240,7 +261,8 @@
    "why": "lr follows the parameter scale under the gauge. Both sides are consistent with their inits.",
    "engine": "-1",
    "blind": "-3/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.cross_attn.o.weight:eps:width",
@@ -251,7 +273,8 @@
    "why": "The gradient is n^-1/2 times the final gain's scale. Each eps matches the measured slope in its gauge.",
    "engine": "-1",
    "blind": "-1/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.cross_attn.o.weight:wd:width",
@@ -262,7 +285,8 @@
    "why": "lr*wd is gauge-invariant. Both sides satisfy it.",
    "engine": "1",
    "blind": "3/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.ff.wo.weight:init_std:width",
@@ -273,7 +297,8 @@
    "why": "Residual writer: std is stream scale times n^-1/2. Stream scale is a gauge.",
    "engine": "-1/2",
    "blind": "-1",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.ff.wo.weight:lr:width",
@@ -284,7 +309,8 @@
    "why": "lr follows the parameter scale under the gauge. Both sides are consistent with their inits.",
    "engine": "-1",
    "blind": "-3/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.ff.wo.weight:eps:width",
@@ -295,7 +321,8 @@
    "why": "The gradient is n^-1/2 times the final gain's scale. Each eps matches the measured slope in its gauge.",
    "engine": "-1",
    "blind": "-1/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.ff.wo.weight:wd:width",
@@ -306,7 +333,8 @@
    "why": "lr*wd is gauge-invariant. Both sides satisfy it.",
    "engine": "1",
    "blind": "3/2",
-   "winner": "equivalent"
+   "winner": "equivalent",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.cross_attn_norm.weight:eps:width",
@@ -317,7 +345,8 @@
    "why": "The gain's gradient is (score gradient)/n, and the score gradient is n^-1/2 at init but n^0 once o*v aligns with the stream gradient. B scales eps to the init gradient and A to the trained one; the measured slope starts at B's value and moves toward A's without fully reaching it.",
    "engine": "-3/2",
    "blind": "-1",
-   "winner": "convention"
+   "winner": "convention",
+   "round": 1
   },
   {
    "id": "decoder.blocks.*.cross_attn.q.weight:eps:width",
@@ -328,7 +357,8 @@
    "why": "Half of the gap is the exact q/k exchange symmetry (q coords n^-a, k coords n^-(1-a)), with which each side's init and lr cells are consistent. The other half is init-time versus trained gradient scale, where the regime's aligned-regime wording favours A's reading.",
    "engine": "-3/2",
    "blind": "-1/2",
-   "winner": "convention"
+   "winner": "convention",
+   "round": 1
   },
   {
    "id": "encoder.relative_attention_bias.weight:eps:depth",
@@ -339,7 +369,8 @@
    "why": "B's -3/2 is the per-block score gradient and omits the sum over the L blocks sharing the table; it is rejected at init and after training. A's 0 is the fully aligned limit the regime asks for, but the measured slope stays near -0.7, so it is supported only as an upper bound.",
    "engine": "-3/2",
    "blind": "0",
-   "winner": "blind"
+   "winner": "blind",
+   "round": 1
   },
   {
    "id": "decoder.relative_attention_bias.weight:eps:depth",
@@ -350,7 +381,142 @@
    "why": "The table sums L per-block gradients of size 1/L, giving L^-1/2 when incoherent and L^0 when aligned; B's -1 is the per-block value and is rejected at every time. Trained slopes are consistent with A's 0 but too noisy to exclude -1/2.",
    "engine": "-1",
    "blind": "0",
-   "winner": "blind"
+   "winner": "blind",
+   "round": 1
+  },
+  {
+   "id": "encoder.blocks.*.attn_norm.weight:eps:depth",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "enc/dec grad slope -0.40+-0.03 at init; -0.16+-0.04 (step 3), -0.18+-0.08 (step 10), L<=32, pre-asymptotic",
+   "why": "Encoder gradients arrive through L cross-attention branches that add incoherently at init (extra L^-1/2) but coherently after training (no extra factor). The regime asks for the trained, aligned scale, so the exponent equals the decoder's -1; the proxy memory-gradient slope is -0.02+-0.05 for L>=16 at step 5.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind",
+   "round": 2
+  },
+  {
+   "id": "encoder.blocks.*.attn.q.weight:eps:depth",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "enc/dec grad slope -0.48+-0.06 at init; -0.11+-0.08 (step 3), -0.28+-0.21 (step 10), L<=32",
+   "why": "Same mechanism: the memory gradient is a/L + b*c^2 in squared scale, and the coherent term dominates at large L after any training. B's -3/2 is the step-0 value only.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind",
+   "round": 2
+  },
+  {
+   "id": "encoder.blocks.*.attn.k.weight:eps:depth",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "enc/dec grad slope -0.48+-0.05 at init; -0.11+-0.08 (step 3), -0.22+-0.20 (step 10), L<=32",
+   "why": "Same mechanism as q: the extra L^-1/2 on encoder gradients is an init-only incoherence effect. After training the encoder gradient scales with depth like the decoder's.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind",
+   "round": 2
+  },
+  {
+   "id": "encoder.blocks.*.attn.v.weight:eps:depth",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "enc/dec grad slope -0.46+-0.03 at init; -0.14+-0.04 (step 3), -0.21+-0.05 (step 10), L<=32, pre-asymptotic",
+   "why": "Cross-attention contributions to the memory gradient become coherent after training (coherence ratio grows from 1 to about 7 at L=64). The encoder then matches the decoder's depth exponent.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind",
+   "round": 2
+  },
+  {
+   "id": "encoder.blocks.*.attn.o.weight:eps:depth",
+   "verdict": "A",
+   "correct": "0",
+   "confidence": "medium",
+   "measured": "enc/dec grad slope -0.45+-0.03 at init; -0.14+-0.04 (step 3), -0.21+-0.06 (step 10), L<=32, pre-asymptotic",
+   "why": "The o gradient is the stream gradient times an O(1) activation, and the encoder stream gradient is Theta(1) in L once the decoder's cross-attention is aligned. B's -1/2 holds only at init.",
+   "engine": "-1/2",
+   "blind": "0",
+   "winner": "blind",
+   "round": 2
+  },
+  {
+   "id": "encoder.blocks.*.ff_norm.weight:eps:depth",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "medium",
+   "measured": "enc/dec grad slope -0.45+-0.03 at init; -0.19+-0.04 (step 3), -0.13+-0.06 (step 10), L<=32, pre-asymptotic",
+   "why": "Same mechanism: 1/L from the branch scale, with no additional L^-1/2 after training. The init-only deficit vanishes with alignment.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind",
+   "round": 2
+  },
+  {
+   "id": "encoder.blocks.*.ff.wi.weight:eps:depth",
+   "verdict": "A",
+   "correct": "-1",
+   "confidence": "high",
+   "measured": "enc/dec grad slope -0.48+-0.02 at init; L>=16: +0.02+-0.09 (step 5), -0.05+-0.07 (step 10), -0.05+-0.13 (step 20)",
+   "why": "Measured directly up to L=64: the encoder/decoder gradient ratio has slope -1/2 at init and about 0 at large L after training. The trained regime gives the decoder's exponent, -1.",
+   "engine": "-3/2",
+   "blind": "-1",
+   "winner": "blind",
+   "round": 2
+  },
+  {
+   "id": "encoder.blocks.*.ff.wo.weight:eps:depth",
+   "verdict": "A",
+   "correct": "0",
+   "confidence": "high",
+   "measured": "enc/dec grad slope -0.48+-0.02 at init; L>=16: +0.03+-0.10 (step 5), -0.05+-0.06 (step 10), +0.04+-0.12 (step 20)",
+   "why": "Measured directly up to L=64: the ratio slope goes from -1/2 at init to about 0 after training. The exponent equals the decoder wo's, 0.",
+   "engine": "-1/2",
+   "blind": "0",
+   "winner": "blind",
+   "round": 2
+  },
+  {
+   "id": "encoder.final_norm.weight:eps:depth",
+   "verdict": "A",
+   "correct": "0",
+   "confidence": "medium",
+   "measured": "enc/dec grad slope -0.59+-0.04 at init; L>=16: -0.14+-0.14 (step 5), +0.09+-0.15 (step 10), +0.14+-0.12 (step 20); memory-grad slope -0.02+-0.05 (step 5, L>=16)",
+   "why": "The gain's gradient is the memory gradient itself, a sum over L cross-attention blocks that is L^-1/2 at init and Theta(1) once the blocks align. A's 0 is the trained value and B's -1/2 is the init value.",
+   "engine": "-1/2",
+   "blind": "0",
+   "winner": "blind",
+   "round": 2
   }
- ]
+ ],
+ "counts": {
+  "status": {
+   "DIFF": 53,
+   "AGREE": 155
+  },
+  "refereed": 41,
+  "diff_not_refereed": [
+   "decoder.blocks.*.cross_attn.k.weight:init_std:width",
+   "decoder.blocks.*.cross_attn.k.weight:lr:width",
+   "decoder.blocks.*.cross_attn.k.weight:wd:width",
+   "decoder.blocks.*.cross_attn.q.weight:init_std:width",
+   "decoder.blocks.*.cross_attn.q.weight:lr:width",
+   "decoder.blocks.*.cross_attn.q.weight:wd:width",
+   "decoder.blocks.*.self_attn.k.weight:eps:width",
+   "decoder.blocks.*.self_attn.q.weight:eps:width",
+   "decoder.relative_attention_bias.weight:eps:width",
+   "encoder.blocks.*.attn.k.weight:eps:width",
+   "encoder.blocks.*.attn.q.weight:eps:width",
+   "encoder.relative_attention_bias.weight:eps:width"
+  ],
+  "winner": {
+   "equivalent": 28,
+   "convention": 2,
+   "blind": 11
+  }
+ }
 }

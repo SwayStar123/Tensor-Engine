@@ -4,11 +4,11 @@ Parallel residual. Not refereed: its 4 q/k eps:width cells (engine -5/4, blind -
 
 Engine frozen at `10bb50fd5` (origin/cl-train-v43). Cells: 160 (AGREE 156, AGREE_IN_FAMILY 4).
 
-Not refereed (blind's chosen member differs; classed by reference, see the note above):
+Not refereed (classed by reference, see the note above):
 
-- `layers.*.attention.query.weight|eps|width`: engine -5/4, blind -3/4
-- `layers.*.attention.query.bias|eps|width`: engine -5/4, blind -3/4
-- `layers.*.attention.key.weight|eps|width`: engine -5/4, blind -3/4
-- `layers.*.attention.key.bias|eps|width`: engine -5/4, blind -3/4
+- `layers.*.attention.query.weight|eps|width`: engine -5/4, blind -3/4 (B2)
+- `layers.*.attention.query.bias|eps|width`: engine -5/4, blind -3/4 (B2)
+- `layers.*.attention.key.weight|eps|width`: engine -5/4, blind -3/4 (B2)
+- `layers.*.attention.key.bias|eps|width`: engine -5/4, blind -3/4 (B2)
 
 Classes: B1 = post-norm block: depth factor missing on the second branch and on the post-add norms; B2 = eps sized at the first step's gradient where training raises the gradient's scale; B3 = eps of a score-bias table shared by L blocks misses the sum over the blocks; G1 = exact gauge: the engine's member rescales a constant-initialised gain; EQ = exact symmetry or zero-gradient parameter: same function; W = engine right, blind solver wrong.
