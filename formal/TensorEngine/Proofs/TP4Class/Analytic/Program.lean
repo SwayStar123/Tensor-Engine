@@ -57,9 +57,11 @@ private theorem joint_reindex {a b A B : ℕ} {f : (Fin a → ℝ) → (Fin b �
     Fin.append (fun i => Fin.castAdd B (e i)) (fun i => Fin.natAdd A (g i))
   have h := LocPL.comp_pl hf (Θ := ℝ) (θ₀ := 0) (F := fun i _ x => x (idx i))
     (fun i => GenX.plx_coord (idx i))
-  have h2 := h.pl_at
-  trace_state
-  sorry
+  have heq : (stacked fun c u => f (c ∘ e) (u ∘ g)) = fun x => stacked f fun j => x (idx j) := by
+    funext x
+    simp only [stacked, idx, Function.comp_def, Fin.append_left, Fin.append_right]
+  obtain ⟨L, q, hL⟩ := h.pl_at
+  exact ⟨L, q, by rw [heq]; exact hL⟩
 
 /-- Select the earlier moments in a tape segment. -/
 private def segmentIndex (offset : ℕ) {a A : ℕ} (h : offset + a ≤ A) (i : Fin a) :
@@ -92,6 +94,15 @@ private def segmentKernel {r R D a b A B : ℕ} (e : Fin r → Fin R) (offset : 
     (Fin (R + A) → ℝ) → (Fin (D + B) → ℝ) → ℝ :=
   fun c u => f (c ∘ scalarIndex e offset ha) (u ∘ rowIndex D offset hb)
 
+/-- A segment kernel only depends on the stage through the kernel itself. -/
+private theorem segmentKernel_congr {r R D A B : ℕ} (e : Fin r → Fin R) (offset : ℕ) {m m' : ℕ}
+    (hm : m = m') (ha : offset + m ≤ A) (hb : offset + m ≤ B) (ha' : offset + m' ≤ A)
+    (hb' : offset + m' ≤ B) (f : Kernel r D m) (f' : Kernel r D m') (hf : HEq f f') :
+    segmentKernel e offset ha hb f = segmentKernel e offset ha' hb' f' := by
+  subst hm
+  cases hf
+  rfl
+
 /-- The segment's moments depend only on its own projected rows and registers. -/
 private theorem segment_moments {M D r R H n : ℕ} (P : Program M D r) (Q : Program M D R)
     (e : Fin r → Fin R) (offset : ℕ) (c : Fin R → ℝ) (z : Programs.NoRank.Initial.Draw M D n)
@@ -103,6 +114,8 @@ private theorem segment_moments {M D r R H n : ℕ} (P : Program M D r) (Q : Pro
   induction b using Nat.strong_induction_on with
   | _ b ih =>
     have hB : offset + b ≤ offset + H := Nat.add_le_add_left hb offset
+    show IV.momV (fixed Q.ψ c) z.1 (Q.rows (offset + H) c z) (offset + b) =
+      IV.momV (fixed P.ψ (c ∘ e)) z.1 (P.rows H (c ∘ e) z) b
     rw [IV.momV_eq (ψ := fixed Q.ψ c) z.1 (Q.rows (offset + H) c z) (offset + b),
       dif_pos hB, IV.momV_eq (ψ := fixed P.ψ (c ∘ e)) z.1 (P.rows H (c ∘ e) z) b,
       dif_pos hb]
@@ -156,10 +169,11 @@ private theorem segment_rows {M D r R H n : ℕ} (P : Program M D r) (Q : Progra
     refine Fin.lastCases ?_ (fun j => ?_) j
     · change Q.rows ((offset + b) + 1) c z i (Fin.last (offset + b)) =
         P.rows (b + 1) (c ∘ e) z i (Fin.last b)
-      simp only [IV.gvarsV, Fin.snoc_last, hm, ht, hx]
+      simp only [Program.rows] at hx
+      simp only [Program.rows, IV.gvarsV, Fin.snoc_last, hm, ht, hx]
     · change Q.rows ((offset + b) + 1) c z i (segmentIndex offset (le_refl _) j).castSucc =
         P.rows (b + 1) (c ∘ e) z i j.castSucc
-      simpa only [IV.gvarsV, Fin.snoc_castSucc] using ih hle i j
+      simpa only [Program.rows, IV.gvarsV, Fin.snoc_castSucc] using ih hle i j
 
 /-- Carry a row projection through a longer evaluation of the same tape. -/
 private theorem rows_prefix {M D r n : ℕ} (P : Program M D r) (c : Fin r → ℝ)
@@ -173,7 +187,7 @@ private theorem rows_prefix {M D r n : ℕ} (P : Program M D r) (c : Fin r → �
       rfl
     · have h' : b ≤ H := by omega
       change P.rows (H + 1) c z i (Fin.castLE h' j).castSucc = _
-      simpa only [IV.gvarsV, Fin.snoc_castSucc] using ih h'
+      simpa only [Program.rows, IV.gvarsV, Fin.snoc_castSucc] using ih h'
 
 /-- The enclosing horizon does not alter earlier moments. -/
 private theorem moments_prefix {M D r n : ℕ} (P : Program M D r) (c : Fin r → ℝ)
@@ -181,6 +195,7 @@ private theorem moments_prefix {M D r n : ℕ} (P : Program M D r) (c : Fin r �
     P.momentAt H c z j = P.momentAt b c z j := by
   induction j using Nat.strong_induction_on with
   | _ j ih =>
+    show IV.momV (fixed P.ψ c) z.1 (P.rows H c z) j = IV.momV (fixed P.ψ c) z.1 (P.rows b c z) j
     rw [IV.momV_eq (ψ := fixed P.ψ c) z.1 (P.rows H c z) j, dif_pos (hj.trans h),
       IV.momV_eq (ψ := fixed P.ψ c) z.1 (P.rows b c z) j, dif_pos hj]
     apply congrArg (fun S : ℝ => S / n)
@@ -214,8 +229,8 @@ private theorem joinTapes_input {M D r s : ℕ} (P : Program M D r) (Q : Program
       segmentKernel (Fin.castAdd s) 0 (by omega) (by omega) (P.input j)
       else segmentKernel (Fin.natAdd r) offset (by omega) (by omega) (Q.input (j - offset)) := by
   by_cases hj : j < offset
-  · cases hm : P.mat j <;> simp [Program.input, joinTapes, hj, hm, segmentKernel]
-  · cases hm : Q.mat (j - offset) <;> simp [Program.input, joinTapes, hj, hm, segmentKernel]
+  · cases hm : P.mat j <;> simp [Program.input, joinTapes, hj, hm] <;> rfl
+  · cases hm : Q.mat (j - offset) <;> simp [Program.input, joinTapes, hj, hm] <;> rfl
 
 /-- Moving a kernel preserves either allowed form of moment regularity. -/
 private theorem segment_regular {r R D b B : ℕ} (e : Fin r → Fin R) (offset : ℕ)
@@ -277,20 +292,33 @@ private theorem encoded_zip (v w : Rows k d) (hv : EncodedRows N v) (hw : Encode
     rw [hc]
     have hLP (j : ℕ) (hj : j ≤ K) : R.ψ (0 + j) =
         segmentKernel (Fin.castAdd s) 0 (le_refl _) (le_refl _) (P.ψ j) := by
-      have hj' : j < K + 1 := by omega
-      simpa only [Nat.zero_add, R, joinTapes, dif_pos hj']
+      have hj' : 0 + j < K + 1 := by omega
+      simp only [R, joinTapes, dif_pos hj']
+      exact segmentKernel_congr _ _ (Nat.zero_add j) _ _ _ _ _ _ (by rw [Nat.zero_add])
     have hL := segment_rows P R (Fin.castAdd s) 0 c z hLP (fun j hj => by
       have hj' : j < K + 1 := by omega
-      simp only [Nat.zero_add, R, joinTapes_input, Program.matIndex, joinTapes, if_pos hj',
-        dif_pos hj', eq_self, true_and])
+      have hi := joinTapes_input P Q (K + 1) (0 + j)
+      rw [dif_pos (by omega)] at hi
+      refine ⟨?_, ?_, ?_, hi.trans (segmentKernel_congr _ _ (Nat.zero_add j) _ _ _ _ _ _
+        (by rw [Nat.zero_add]))⟩
+      · simp only [R, joinTapes, Program.matIndex, Nat.zero_add, if_pos hj']
+      · simp only [R, joinTapes, Nat.zero_add, if_pos hj']
+      · simp only [R, joinTapes, Nat.zero_add, if_pos hj'])
     have hRQ (j : ℕ) (hj : j ≤ L) : R.ψ (K + 1 + j) =
         segmentKernel (Fin.natAdd r) (K + 1) (le_refl _) (le_refl _) (Q.ψ j) := by
       have hj' : ¬ K + 1 + j < K + 1 := by omega
-      simp only [R, joinTapes, dif_neg hj', Nat.add_sub_cancel_left]
+      simp only [R, joinTapes, dif_neg hj']
+      exact segmentKernel_congr _ _ (by omega) _ _ _ _ _ _
+        (by rw [Nat.add_sub_cancel_left])
     have hR := segment_rows Q R (Fin.natAdd r) (K + 1) c z hRQ (fun j _ => by
       have hj' : ¬ K + 1 + j < K + 1 := by omega
-      simp only [R, joinTapes_input, Program.matIndex, joinTapes, if_neg hj', dif_neg hj',
-        Nat.add_sub_cancel_left, eq_self, true_and])
+      have hi := joinTapes_input P Q (K + 1) (K + 1 + j)
+      rw [dif_neg hj'] at hi
+      refine ⟨?_, ?_, ?_, hi.trans (segmentKernel_congr _ _ (by omega) _ _ _ _ _ _
+        (by rw [Nat.add_sub_cancel_left]))⟩
+      · simp only [R, joinTapes, Program.matIndex, if_neg hj', Nat.add_sub_cancel_left]
+      · simp only [R, joinTapes, if_neg hj', Nat.add_sub_cancel_left]
+      · simp only [R, joinTapes, if_neg hj', Nat.add_sub_cancel_left])
     have eL (j : ℕ) (hj : j ≤ K) : R.momentAt H c z (0 + j) = P.momentAt K (c ∘ Fin.castAdd s) z j :=
       (moments_prefix R c z (b := 0 + K) (by dsimp [H]; omega) (j := 0 + j)
         (Nat.add_le_add_left hj 0)).trans (segment_moments P R _ 0 c z hLP hL hj)
@@ -303,10 +331,10 @@ private theorem encoded_zip (v w : Rows k d) (hv : EncodedRows N v) (hw : Encode
     simp only [f', g', segmentKernel, rowIndex, scalarIndex_append, Function.comp_id]
     congr 1
     · congr 1
-      · exact congrArg (Fin.append (c ∘ Fin.castAdd s)) (funext fun j => eL j (Nat.le_of_lt_succ j.isLt)).symm
+      · exact congrArg (Fin.append (c ∘ Fin.castAdd s)) (funext fun j : Fin (K + 1) => eL j.val (Nat.le_of_lt_succ j.isLt)).symm
       · exact congrArg (Fin.append (z.1 i)) (funext vL).symm
     · congr 1
-      · exact congrArg (Fin.append (c ∘ Fin.natAdd r)) (funext fun j => eR j (Nat.le_of_lt_succ j.isLt)).symm
+      · exact congrArg (Fin.append (c ∘ Fin.natAdd r)) (funext fun j : Fin (L + 1) => eR j.val (Nat.le_of_lt_succ j.isLt)).symm
       · exact congrArg (Fin.append (z.1 i)) (funext (hR i)).symm
 
 /-- Concatenate two finite programs with shared matrices and take a product Moment [TP4:1424–1440]. -/
