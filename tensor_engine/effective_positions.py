@@ -19,6 +19,7 @@ from scipy.special import erfcx, gammaln, xlog1py, xlogy
 
 from .assumptions import INDEPENDENT_TOKENS, Stated
 from .graph import ONE_HOT, Graph
+from .param_geometry import member_share
 from .primitives import differs_at_init, of
 from .provenance import init_provenance, zero_params
 from .primitives.base import PARAM
@@ -61,7 +62,7 @@ LIMIT_READ = Stated(
 class IdScope:
     """What a token-collision P_eff was computed for: a read whose input at each use is a coordinate-carrying odd map of
     that use's row of a fresh Gaussian table, Gaussian in the width limit (`Primitive.law`), over ``ids`` distinct ids
-    (fixed along every axis) at ``uses`` uses per step."""
+    (fixed along every axis) at ``uses`` uses per step, every one reaching its parameter (not a routed member)."""
     ids: int
     uses: int
 
@@ -69,10 +70,10 @@ class IdScope:
 @dataclass(frozen=True)
 class EffectivePositions:
     """1/P_eff (``inverse``; 0: no overlap) under the law ``stated`` (its source first). ``error``: the evaluation
-    error's estimate against the law's value (None: not estimated); ``bracket``: certified bounds (up to rounding);
-    ``approximate``: ``inverse`` is the bracket's midpoint; ``scope``: what the law asks of a read (None: nothing);
-    ``bounded``: the law establishes P_eff <= the read's uses per step; ``moving``: the share of output rows with
-    d'Sd > 0 (the others' step is zero)."""
+    error's estimate against the law's value, not a bound (None: not estimated, `estimated`); ``bracket``: certified
+    bounds (up to rounding); ``approximate``: ``inverse`` is the bracket's midpoint; ``scope``: what the law asks of a
+    read (None: nothing); ``bounded``: the law establishes P_eff <= the read's own terms per step; ``moving``: the
+    share of output rows with d'Sd > 0 (the others' step is zero); ``law``: its name (its source's)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -81,6 +82,7 @@ class EffectivePositions:
     scope: IdScope | None = None
     bounded: bool = False
     moving: float = 1.0
+    law: str = ""
 
     def __post_init__(self):
         # 1/P_eff <= 1: d'S^2 d / d'S d <= lambda_max(S) <= tr S; the slack absorbs rounding of that ratio
@@ -88,6 +90,8 @@ class EffectivePositions:
             raise ValueError(f"1/P_eff = {self.inverse} is not in [0, 1]")
         if not self.stated or not all(isinstance(s, Stated) for s in self.stated):
             raise ValueError("EffectivePositions needs the `Stated` law it was computed under")
+        if not self.law:
+            object.__setattr__(self, "law", self.stated[0].name)
         if self.error is not None and not (math.isfinite(self.error) and self.error >= 0):
             raise ValueError(f"error {self.error} is not a finite nonnegative number")
         if self.bracket is not None and not 0 <= self.bracket[0] <= self.bracket[1] <= 1:
@@ -99,13 +103,22 @@ class EffectivePositions:
 
     @property
     def span(self) -> tuple[float, float]:
-        """The interval 1/P_eff lies in: the bracket where ``inverse`` is its midpoint, all of [0, 1] where ``error``
-        is not estimated, else ``inverse`` +- ``error`` (a point only at zero error)."""
-        if self.approximate:
-            return self.bracket
-        if self.error is None:
-            return 0.0, 1.0
-        return max(0.0, self.inverse - self.error), min(1.0, self.inverse + self.error)
+        """1/P_eff's interval: ``inverse`` +- ``error``, an estimate unless `certified`, clipped into the bracket (the
+        bracket holds whatever the estimate's error, so the clip loses no value the law allows); the bracket (else all
+        of [0, 1]) where ``inverse`` is its midpoint or ``error`` is not estimated."""
+        low, high = self.bracket or (0.0, 1.0)
+        if self.approximate or self.error is None:
+            return low, high
+        return tuple(min(max(x, low), high) for x in (self.inverse - self.error, self.inverse + self.error))
+
+    @property
+    def certified(self) -> bool:
+        """Whether `span` is a bound (an exact value, the bracket, all of [0, 1]), not an estimate's interval."""
+        return self.approximate or not self.error
+
+    def estimated(self, inverse: float, how: Stated) -> EffectivePositions:
+        """This count re-estimated as ``inverse`` by ``how``, its error unknown: it decides no side."""
+        return replace(self, inverse=inverse, error=None, approximate=False, stated=(*self.stated, how))
 
     @property
     def value(self) -> float:
@@ -117,6 +130,9 @@ class EffectivePositions:
         if self.scope is None:
             return None
         lookup, why = _lookup(op, zero_params(graph, init))
+        if why is None and member_share(op) is not None:
+            why = ("it is a routed member, whose cotangent is zero at the uses not selecting it: equal-variance "
+                   "cotangents over all T uses do not hold for its routed share")
         law = None if why else init_provenance(graph, init).law.get(op.inputs[0].name)
         if why is None and law != "gaussian":
             why = f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
@@ -197,7 +213,8 @@ def _lookup(op, zero: frozenset) -> tuple:
 
 def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePositions:
     """A P_eff the user declares (e.g. a real-text count from a separate derivation), every output row moving;
-    math.inf declares no overlap. ``bounded``: ``law`` establishes P_eff <= each read's uses per step."""
+    math.inf declares no overlap. ``bounded``: ``law`` establishes P_eff <= each read's own terms per step (a routed
+    member's: its share of the uses)."""
     if isinstance(p_eff, bool) or not isinstance(p_eff, numbers.Real) or math.isnan(p_eff) or p_eff < 1:
         raise ValueError(f"P_eff = {p_eff!r}: a declared count is a number >= 1 (or math.inf)")
     if not isinstance(law, str) or not law.strip():
@@ -205,7 +222,7 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
     p_eff = float(p_eff)
     return EffectivePositions(0.0 if p_eff == math.inf else 1 / p_eff,
                               (Stated("declared positions law", f"P_eff = {p_eff} as declared: {law}; every output "
-                                      "row moving; P_eff <= the read's uses per step "
+                                      "row moving; P_eff <= the read's terms per step "
                                       + ("established by the law, checked" if bounded else "not checked")), SIGN_LAW),
                               bounded=bounded)
 
@@ -253,7 +270,8 @@ def gaussian(gram, cotangent_covariance=None) -> EffectivePositions:
     """P300 (9): 1/P_eff = (1/tr S) int_0^inf tr[J (I + 2tL)^-1] det(I + 2tL)^-1/2 dt, L = Gamma^1/2 S Gamma^1/2,
     J = Gamma^1/2 S^2 Gamma^1/2, for fixed Gaussian input covariance S across uses and cotangent covariance Gamma
     (None: identity). Both are scaled to unit largest entry (1/P_eff is scale-invariant) and their eigenvalues within
-    rounding read as zero. Gamma proportional to I bounds P_eff by T: d'S^2d/d'Sd >= d'Sd/d'd, whose mean is tr S/T."""
+    rounding read as zero. Gamma proportional to I bounds P_eff by T (the bracket [1/T, 1], which clips the estimate's
+    span): d'S^2d/d'Sd >= d'Sd/d'd, whose mean is tr S/T."""
     s, s_eig, _ = _psd(gram, "gram")
     t_uses = s.shape[0]
     if cotangent_covariance is None:
@@ -280,7 +298,8 @@ def gaussian(gram, cotangent_covariance=None) -> EffectivePositions:
                  f"1/P_eff by P300 (9)'s Laplace quadrature, eigenvalues within rounding read as zero, estimated error "
                  f"{error / trace:.2g} (tail bounds plus a trapezoid estimate); every output row moving (d'Sd > 0 "
                  "almost surely, L != 0)" + ("; P_eff <= T (Gamma proportional to I)" if isotropic else ""))
-    return EffectivePositions(float(integral / trace), (law, SIGN_LAW), float(error / trace), bounded=isotropic)
+    return EffectivePositions(float(integral / trace), (law, SIGN_LAW), float(error / trace),
+                              (1 / t_uses, 1.0) if isotropic else None, bounded=isotropic)
 
 
 def _rounding(eig: np.ndarray) -> float:

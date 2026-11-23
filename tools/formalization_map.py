@@ -843,14 +843,14 @@ ASSUMPTION_DISPOSITIONS = {
                                    "action at its declared input law's P_eff (or bracket) and declared damping, "
                                    "both taken fixed along the axis, is the conditionally Gaussian law's at init "
                                    "(P300 (8), (10)), a step-one prediction advisory past step one, without an error "
-                                   "bound for non-Gaussian inputs; it locates where the derived lr exponent is "
-                                   "measurable, not the exponent"),
+                                   "bound for non-Gaussian inputs and not derived for a manifold-kept parameter; "
+                                   "it locates where the derived lr exponent is measurable, not the exponent"),
     "Gaussian sign response": ("conditional modelling assumption, not proved here — a sign or first-step Adam step's "
                                "P_eff is P300 (8)'s count: conditionally Gaussian input coordinates independent "
                                "across coordinates, cotangents independent of the inputs, a uniform tested use"),
     "declared positions law": ("user declaration — a P_eff given with the law it was derived under "
                                "(`effective_positions.declared`); its value is not checked, its bound by the read's "
-                               "uses per step is where the law is declared to establish it (`bounded=True`, "
+                               "terms per step is where the law is declared to establish it (`bounded=True`, "
                                "`finite_width._laws`)"),
     "init kernels": ("declared modelling input — P_eff read from declared init kernels "
                      "(`effective_positions.from_kernels`)"),
@@ -861,8 +861,9 @@ ASSUMPTION_DISPOSITIONS = {
                   "are not derivable from the graph"),
     "token-collision read": ("conditional modelling assumption — applied only where its scope holds by structure "
                              "(`effective_positions._lookup`, `effective_positions.IdScope`, Gaussian input by "
-                             "`Primitive.law`); the cotangents' independent equal-variance Gaussian law is stated; "
-                             "other reads undetermined; each covered read states its own case"),
+                             "`Primitive.law`, not a routed member); the cotangents' independent equal-variance "
+                             "Gaussian law is stated; other reads undetermined; each covered read states its own "
+                             "case"),
     "token-collision read (exact coordinates)": ("conditional modelling assumption, exact coordinates — a covered read "
                                                  "whose input copies the table's entries (`dependence.Gather` only "
                                                  "from the lookup, `effective_positions._copied`); the cotangents' "

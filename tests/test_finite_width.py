@@ -11,10 +11,12 @@ import pytest
 from scipy import integrate
 
 import tensor_engine
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import (ADAM, MUON, SGD, Graph, Mono, Sphere, derive_for, export_rules, load_rules,
+                           parameterize)
 from tensor_engine import effective_positions, primitives, provenance, solve
 from tensor_engine import finite_width as fw
 from tensor_engine.calculus import ADAM_MINI, Assignment, Chain, Elementwise, SecondMoment, Wrapper
+from tensor_engine.assumptions import Stated
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import (COLLISION_READ, COPIED_READ, LIMIT_READ, SIGN_LAW, EffectivePositions,
                                                collisions, declared, from_kernels, gaussian)
@@ -52,7 +54,7 @@ def test_the_sign_law_is_p300_8_and_its_terms_meet_at_h():
         assert p * static[1] / static[0] == pytest.approx(h + 1, rel=1e-13)
         assert a.constant() == pytest.approx(C0 / (1 - C0 / p), rel=1e-13)
         assert a.constant(fw.OWN) == pytest.approx((1 - C0 / p) / C0, rel=1e-13)
-        assert (a.side(h * 0.999), a.side(h), a.deficit(h)) == (fw.BEFORE, fw.AFTER, pytest.approx(0.25))
+        assert (a.side(h * 0.999), a.side(h), 1 - a.slope(h)) == (fw.BEFORE, fw.AFTER, pytest.approx(0.25))
 
 
 def test_p300_work_item_3_numbers():
@@ -90,7 +92,7 @@ def test_onsets_invert_the_two_term_law():
     assert math.sqrt(a.action_sq(onsets.amplitude)) / coherent(onsets.amplitude) - 1 == pytest.approx(tol, rel=1e-12)
     assert 1 - coherent(onsets.lr) / math.sqrt(a.action_sq(onsets.lr)) == pytest.approx(tol, rel=1e-12)
     n = onsets.slope
-    assert a.deficit(n) == pytest.approx(tol, rel=1e-12)
+    assert 1 - a.slope(n) == pytest.approx(tol, rel=1e-12)
     step = 1e-6
     assert 1 - secant(a, n * (1 - step), n * (1 + step)) == pytest.approx(tol, rel=1e-6)
 
@@ -112,7 +114,7 @@ def test_a_damped_first_adam_step_reads_p300_10():
     assert a.meeting == pytest.approx((d - c) / c, rel=1e-10)
     assert law(p, 1e-9).meeting == pytest.approx(law(p).meeting, rel=1e-7)
     free = fw.SignAction(declared(math.inf, "no overlap"))
-    assert free.meeting == math.inf and free.deficit(10 ** 9) == 0.5 and secant(free, 4, 64) == pytest.approx(0.5)
+    assert free.meeting == math.inf and free.slope(10 ** 9) == 0.5 and secant(free, 4, 64) == pytest.approx(0.5)
     with pytest.raises(ValueError, match="damping"):
         law(p, -1.0)
 
@@ -348,12 +350,13 @@ def test_a_sign_read_of_unknown_fan_in_is_undetermined():
 
 
 def test_an_estimate_of_unestimated_error_decides_no_side():
-    """A one-draw kernel estimate (error None) is not bounded: its span is all of [0, 1], so its crossover is not
-    exact, its sides are undetermined and its output says so."""
+    """A one-draw kernel estimate (`EffectivePositions.estimated`: error None) is not bounded: its span is all of
+    [0, 1], so its crossover is not exact, its sides are undetermined and its output says so."""
     rng = np.random.default_rng(3)
     x = rng.normal(size=(200, 64))
-    q = replace(from_kernels(x @ x.T / 64, rng.normal(size=(200, 8))), error=None)
-    assert q.error is None and q.span == (0.0, 1.0)
+    plug = from_kernels(x @ x.T / 64, rng.normal(size=(200, 8)))
+    q = plug.estimated(plug.inverse, Stated("one draw", "a test's one-draw estimate"))
+    assert q.error is None and q.span == (0.0, 1.0) and q.certified and q.stated[:-1] == plug.stated
     d = derive_for(head(), ADAM)
     (r,) = (x for x in fw.report(d, ADAM, q, "width", (1, 4, 16), **SIGN) if x.tensor == "W1")
     assert {w.side for w in r.widths} == {fw.UNDETERMINED_SIDE} and r.crossover[1] == math.inf
@@ -378,7 +381,7 @@ def test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them():
     assert r.onsets[0].lr == pytest.approx(low.onsets(0.1).lr) and r.onsets[1].lr == pytest.approx(high.onsets(0.1).lr)
     assert [w.side for w in r.widths] == [fw.BEFORE, fw.BEFORE, fw.UNDETERMINED_SIDE, fw.AFTER]
     inside = r.widths[2]
-    assert inside.lr_drift == pytest.approx((low.deficit(128), high.deficit(128)), rel=1e-12)
+    assert inside.lr_drift == pytest.approx((1 - low.slope(128), 1 - high.slope(128)), rel=1e-12)
     assert inside.step == pytest.approx(tuple(sorted((low.delivered(128, 32), high.delivered(128, 32)))), rel=1e-12)
     assert "undetermined side" in str(r) and f"{low.meeting:.4g} to {high.meeting:.4g}" in str(r)
     read = fw.declare(d, ADAM, p, **SIGN)
@@ -489,9 +492,10 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
     bracket, its estimated error below 1e-8, below the hard count 128) is read only by the matrices whose normed input
     is a lookup of the ids (block 0's Q / K / V, by structure), each stating its premise for its case (a norm between:
     the width-limit one) and its step-one crossover the meetings at its span's ends (`EffectivePositions.span`, P_eff
-    +- its error: not exact); every other sign read follows a token-mixing op and is undetermined. Only the
-    declared reads' rows before their meeting are crossed at step one; the others' step-one crossover is undetermined
-    (crossed at every ratio), each read recorded with why; past step one the derivation's crossings; no rule moves."""
+    +- its error: not exact, an estimate's and not a bound); every other sign read follows a token-mixing op and is
+    undetermined. Only the declared reads' rows before their meeting are crossed at step one; the others' step-one
+    crossover is undetermined (crossed at every ratio), each read recorded with why; past step one the derivation's
+    crossings; no rule moves."""
     from tests.finite_width_measure import lookup_matrices
     r = dense()
     graph = r.traced.graph
@@ -527,7 +531,7 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
         ends = sorted(fw.SignAction(replace(p, inverse=x, error=0.0)).meeting / fans[c.tensor] for x in p.span)
         point = fw.SignAction(replace(p, error=0.0)).meeting / fans[c.tensor]
         assert c.span == pytest.approx(ends, rel=1e-13) and c.span[0] < point < c.span[1] and not c.exact
-        assert c.conservative and c.crossover == c.span[1]
+        assert not c.conservative and c.crossover == c.span[1] and "; estimated at " in str(c)   # no bound: an estimate
     undetermined = {c for c in laws if c.crossover is None}
     assert {c.tensor for c in undetermined} == {x.tensor for x in mixed}
     assert all(c.crossover is None and c.span == (0, math.inf) and "undetermined under" in str(c)
@@ -669,6 +673,7 @@ def test_a_collision_read_states_its_own_gaussian_coordinate_premise(normed):
     stated = read.law.positions.stated
     assert premise in stated and other not in stated and COLLISION_READ not in stated
     assert f"conditional on {premise.name}, token law" in str(read) and other.name not in str(read)
+    assert read.law.what == f"P_eff ({COLLISION_READ.name})"        # the count is labelled by the law, not the case
     first = [c for found in fw.declare(d, ADAM, p, **SIGN).crossovers.values() for c in found
              if c.span is not None and c.tensor == op.output.name]
     assert first and all(premise in c.under and other not in c.under and COLLISION_READ not in c.under
@@ -804,8 +809,8 @@ def test_the_derived_lr_holds_the_term_leading_along_the_axis(fan, axis, held):
 
 def test_a_depth_tied_read_is_undetermined_by_both():
     """A matrix tied across a stream's L = 4 layers (`Graph.tie_depth`) is one op whose step sums the layers'
-    gradients (`ParamGeometry.uses`: 4 x 64 terms): undetermined with that reason, as a shared matrix; its untied
-    neighbours are read."""
+    gradients (`ParamGeometry.uses`: 4 x 64 terms): undetermined with that reason, as a shared matrix, also at a base
+    depth of 1 (the layers grow along depth); its untied neighbours are read."""
     g = Graph()
     n = g.dim("n", width=1, base_size=32)
     h = g.stream(g.input("x", n, encoding="dense"), "stream", depth=Mono.of(depth=1))
@@ -818,7 +823,7 @@ def test_a_depth_tied_read_is_undetermined_by_both():
     assert (d.params["W"].geometry.base_uses, d.params["A"].geometry.base_uses) == (256, 64)
     p = declared(40.0, "a test's declared P_eff")
     reads = {x.tensor: x for x in fw.report(d, ADAM, p, "width", (1, 4), **SIGN)}
-    assert "W's step sums 256 gradient terms per step, not this use's 64" in reads["W"].undetermined
+    assert "at each layer of stream it is tied across (4 at the base build" in reads["W"].undetermined
     assert "joint update law" in reads["W"].undetermined and reads["W"].law is None and not reads["W"].widths
     assert all(reads[name].undetermined is None and reads[name].widths for name in ("A", "B", "head"))
     read = fw.declare(d, ADAM, p, **SIGN)
@@ -827,6 +832,150 @@ def test_a_depth_tied_read_is_undetermined_by_both():
     assert {c.tensor for c in laws if c.exact} == {"A", "B", "head"}
     (record,) = (s for s in read.stated if s.name == "undetermined finite-width reads")
     assert f"W: {reads['W'].undetermined}" in record.statement
+    g.base_depths["stream"] = 1
+    (one,) = (x for x in fw.report(derive_for(g, ADAM), ADAM, p, "width", (1, 4), **SIGN) if x.tensor == "W")
+    assert "at each layer of stream it is tied across (1 at the base build" in one.undetermined
+
+
+@pytest.mark.parametrize("base_uses", (None, 64))
+def test_a_read_tied_in_nested_streams_is_undetermined_whatever_its_counts(base_uses):
+    """A matrix tied in two streams' blocks: how often its step repeats the use is not derived (`_tied_layers` leaves
+    its base count unknown, as the use's own may be), so it is undetermined by structure, not by comparing counts."""
+    uses = {} if base_uses is None else {"base_uses": base_uses}
+    g = Graph()
+    n = g.dim("n", width=1, base_size=32)
+    outer = g.stream(g.input("x", n, encoding="dense"), "outer", depth=Mono.of(depth=1))
+    inner = g.stream(outer, "inner", depth=Mono.of(depth=1))
+    block = g.linear(g.act(g.linear(inner, n, "W", **uses), "tanh", "t"), n, "B", **uses)
+    g.loss(g.linear(g.residual(outer, g.residual(inner, block, "ires"), "ores"), g.dim("out", base_size=8), "head",
+                    **uses))
+    g.tie_depth("W")
+    g.base_depths.update(outer=3, inner=4)
+    d = derive_for(g, ADAM)
+    p = declared(40.0, "a test's declared P_eff")
+    (read,) = (x for x in fw.report(d, ADAM, p, "width", (1, 4), **SIGN) if x.tensor == "W")
+    assert "depth-tied in several streams' blocks (outer, inner)" in read.undetermined and read.law is None
+    assert "joint update law" in read.undetermined
+
+
+def test_a_tied_read_of_one_input_at_every_layer_is_read():
+    """Tied in one stream's block but reading an input computed before it: its gradient is (sum_l delta_l) x^T, one
+    layer's terms (`_tied_layers`), so the law reads it."""
+    g = Graph()
+    n = g.dim("n", width=1, base_size=32)
+    x = g.input("x", n, encoding="dense")
+    h = g.stream(g.linear(x, n, "E", base_uses=64), "stream", depth=Mono.of(depth=1))
+    block = g.linear(g.add(g.act(g.linear(x, n, "W", base_uses=64), "tanh", "t"), h, "sum"), n, "B", base_uses=64)
+    g.loss(g.linear(g.residual(h, block, "res"), g.dim("out", base_size=8), "head", base_uses=64))
+    g.tie_depth("W")
+    g.base_depths["stream"] = 4
+    d = derive_for(g, ADAM)
+    assert d.params["W"].geometry.base_uses == 64
+    reads = {r.tensor: r for r in fw.report(d, ADAM, declared(40.0, "a test's"), "width", (1, 4), **SIGN)}
+    assert reads["W"].undetermined is None and reads["W"].widths
+
+
+def routed_members():
+    """ids (256) -> embed -> norm -> W_gate, W_up (4 experts) -> W_down, top-2 routed by W_router, 128 uses per step:
+    each member's step sums its share 64 of them."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab", base_size=256), g.dim("d", width=1, base_size=32), g.dim("ff", width=1, base_size=64)
+    experts, top = g.dim("experts", base_size=4, experts=1), g.dim("topk", base_size=2)
+    h = g.linear(g.input("tokens", vocab), d, "embed", base_uses=128)
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "W_router", base_uses=128), "sigmoid", "scores")
+    gate = g.act(g.grouped(x, experts, ff, "W_gate", base_uses=128), "silu", "gate")
+    y = g.grouped(g.mul(gate, g.grouped(x, experts, ff, "W_up", base_uses=128), "glu"), experts, d, "W_down",
+                  base_uses=128)
+    h = g.add(h, g.route(scores, y, experts, top, "routed", normalize=True), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", base_uses=128))
+    return g
+
+
+def test_a_routed_member_is_not_read_at_the_uses_it_does_not_see():
+    """A routed member's cotangent is zero at the uses not selecting it: the collision law (equal-variance cotangents
+    over all T uses) leaves it undetermined, in `report` and `declare`, while the router's matrix, which every use
+    reaches, is read; a bounded law's bound is the member's own terms per step (64 of the 128 uses)."""
+    d = derive_for(routed_members(), ADAM)
+    terms = {b.input: b.base for b in primitives.of(d.graph.tensors["W_gate"].producer).base_counts(
+        d.graph.tensors["W_gate"].producer, d.graph)}
+    assert (terms["positions"], terms["cap"]) == (128, 64)
+    p = collisions(8, 16, vocab=256)
+    reads = {x.tensor: x for x in fw.report(d, ADAM, p, "width", (1, 4), **SIGN)}
+    for member in ("W_gate", "W_up"):
+        assert "routed member" in reads[member].undetermined and "routed share" in reads[member].undetermined
+        assert reads[member].law is None and not reads[member].widths
+    assert reads["W_router"].undetermined is None and reads["W_router"].widths
+    first = {c.tensor: c for found in fw.declare(d, ADAM, p, **SIGN).crossovers.values() for c in found
+             if c.span is not None and c.axis == "width"}
+    assert first["W_gate"].crossover is None and first["W_up"].crossover is None
+    assert first["W_router"].crossover is not None
+    def gate(given):
+        return next(x for x in fw.report(d, ADAM, {"W_gate": given}, "width", (1,), **SIGN) if x.tensor == "W_gate")
+    assert gate(declared(64, "a test's", bounded=True)).law.count == 64
+    for p_eff in (65, 120):
+        with pytest.raises(DerivationError, match="exceeds W_gate's outer-product terms per step = 64"):
+            gate(declared(p_eff, "a test's", bounded=True))
+    assert gate(declared(120, "a test's")).undetermined is None     # no bound declared: the user's premise
+
+
+@pytest.mark.parametrize("uses", (2, 4, 16, 49))
+def test_an_identity_gram_reads_p_eff_equal_to_its_uses(uses):
+    """S = I has P_eff = T exactly, at the bound its isotropic law proves: its quadrature's rounding does not refuse
+    it (the span is clipped at 1/T, the bound compared as 1/P_eff), while a P_eff wholly above the read's terms is."""
+    p = gaussian(np.eye(uses))
+    assert p.bounded and p.span[0] == 1 / uses == p.bracket[0] and p.span[1] - p.span[0] <= p.error
+    assert not p.certified
+    (r, _) = fw.report(derive_for(head(uses), ADAM), ADAM, p, "width", (1, 4), **SIGN)
+    assert r.undetermined is None and r.law.ends[1].count == pytest.approx(uses, rel=1e-12)
+    assert r.law.ends[1].positions.inverse >= 1 / uses
+    with pytest.raises(DerivationError, match="which its input law bounds it by"):
+        fw.report(derive_for(head(uses - 1), ADAM), ADAM, p, "width", (1, 4), **SIGN)
+
+
+def test_an_estimated_interval_is_not_presented_as_a_bound():
+    """A collision P_eff's quadrature error is an estimate: its step-one crossover is neither exact nor an upper bound
+    and says "estimated", with equal formatted ends shown once; `report` says so too. Its span stays in the certified
+    bracket. A bracket's ends are bounds (`test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them`)."""
+    p = collisions(8, 16, vocab=256)
+    assert p.error > 0 and not p.certified and p.bracket[0] <= p.span[0] < p.span[1] <= p.bracket[1]
+    d = derive_for(scoped("norm"), ADAM)
+    (first,) = {c for found in fw.declare(d, ADAM, p, **SIGN).crossovers.values() for c in found
+                if c.span is not None and c.tensor == "W"}
+    assert first.span[0] < first.span[1] and not first.exact and not first.conservative
+    low, high = (f"{x:.4g}x" for x in first.span)
+    assert low == high and f"; estimated at {low} under" in str(first) and "between" not in str(first)
+    assert "not an upper bound" in str(first)
+    wide = replace(first, span=(first.span[0] / 2, first.span[1]))
+    assert f"; estimated between {first.span[0] / 2:.4g}x and {high} under" in str(wide)
+    (read,) = (x for x in fw.report(d, ADAM, p, "width", (1,), **SIGN) if x.tensor == "W")
+    assert "(P_eff's interval an estimate, not a bound)" in str(read)
+    (exact, _) = fw.report(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's"), "width", (1,), **SIGN)
+    assert "an estimate" not in str(exact)
+
+
+@pytest.mark.parametrize("tolerance", (0, 0.5, 0.6, -0.1, math.nan))
+def test_report_refuses_a_tolerance_its_onsets_do_not_take(tolerance):
+    """P300 (14)'s onsets divide by 1 - 2 tolerance and are positive only for 0 < tolerance < 1/2."""
+    with pytest.raises(ValueError, match="0 < tolerance < 1/2"):
+        fw.report(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's"), "width", (1, 4), tolerance=tolerance,
+                  **SIGN)
+
+
+def test_a_parameter_kept_on_a_manifold_is_undetermined_by_both():
+    """`Sphere(ADAM)` steps by Adam's transform, then projects and retracts: the first-step law (the unconstrained
+    step's action) is not derived for it, so each such read is undetermined, not read at the unconstrained law."""
+    optimizer = Sphere(ADAM)
+    d = derive_for(head(), optimizer)
+    assert all(optimizer.manifold_for(r.param, r.geometry) is not None for r in d.params.values())
+    p = declared(40.0, "a test's declared P_eff")
+    reads = fw.report(d, optimizer, p, "width", (1, 4), **SIGN)
+    assert {r.tensor for r in reads} == {"W1", "head"}
+    assert all("kept on a manifold" in r.undetermined and r.law is None and not r.widths for r in reads)
+    first = {c.tensor: c for found in fw.declare(d, optimizer, p, **SIGN).crossovers.values() for c in found
+             if c.span is not None}
+    assert first.keys() == {"W1", "head"} and all(c.span == (0, math.inf) for c in first.values())
+    assert "manifold" in fw.FIRST_STEP_SIGN_LAW.statement
 
 
 def test_damping_is_declared_per_read_beside_a_mapping():

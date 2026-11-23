@@ -62,8 +62,8 @@ class Crossover:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
-    interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
-    before which are crossed (`crossed_by`)."""
+    interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end; an
+    estimate's where neither ``conservative`` nor a point), ratios before which are crossed (`crossed_by`)."""
     tensor: str
     quantity: str
     axis: str
@@ -94,10 +94,10 @@ class Crossover:
             if (self.kind != "identity" or self.holds != "above" or self.regime != "step one" or self.unit
                     or any(c.bound for c in self.base) or not 0 <= low <= high
                     or self.crossover != (None if high == math.inf and low == 0 else high)
-                    or (self.constant is None) != (self.crossover is None) or self.conservative == self.exact):
+                    or (self.constant is None) != (self.crossover is None) or (self.conservative and self.exact)):
                 raise ValueError(f"{self.tensor} {self.quantity}: a law's crossover is a step-one above identity with "
                                  "no unit argument or bounded count, its crossover its span's upper end (None: "
-                                 "undetermined), with a constant where determined, conservative unless exact")
+                                 "undetermined), with a constant where determined, not conservative where exact")
 
     @property
     def exact(self) -> bool:
@@ -188,9 +188,11 @@ class Crossover:
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
         if self.span is not None:
             under = ", ".join(a.name for a in self.under)
-            low, high = self.span
+            low, high = (f"{x:.4g}x" for x in self.span)
+            within = f"at {low}" if low == high else f"between {low} and {high}"
+            within = within if self.conservative else f"estimated {within}"
             kind = (f"; exact under {under}" if self.exact else f"; undetermined under {under}"
-                    if self.crossover is None else f"; between {low:.4g}x and {high:.4g}x under {under}")
+                    if self.crossover is None else f"; {within} under {under}")
         elif self.kind != "identity":
             kind = f"; its terms are {self.kind}"
         else:

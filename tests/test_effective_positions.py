@@ -123,9 +123,13 @@ def test_gaussian_isotropic_bounds_p_eff_by_the_uses():
 
 
 def test_estimated_error_widens_the_span():
-    """A positive error estimate is not exactness: the span is the value +- its error (clipped to [0, 1])."""
+    """A positive error estimate is not exactness: the span is the value +- its error (clipped to [0, 1]), an
+    estimate's interval (not `certified`), clipped into a certified bracket (an isotropic law's 1/P_eff >= 1/T)."""
+    r = ep.gaussian(np.eye(40), np.diag(np.arange(1.0, 41.0)))
+    assert r.error > 0 and r.bracket is None and r.span == (r.inverse - r.error, r.inverse + r.error)
+    assert not r.certified and ep.declared(50.0, "law").certified
     r = ep.gaussian(np.eye(40))
-    assert r.error > 0 and r.span == (r.inverse - r.error, r.inverse + r.error)
+    assert r.inverse - r.error < 1 / 40 and r.span == (1 / 40, r.inverse + r.error)
     assert ep.declared(50.0, "law").span == (1 / 50, 1 / 50)
     assert ep.EffectivePositions(0.999, (ep.SIGN_LAW,), 0.01).span == (0.989, 1.0)
 
@@ -171,8 +175,8 @@ def test_collisions_bracket_contains_exact():
     for batch, seq, vocab in itertools.product((1, 2, 4), (2, 3, 8, 32), (2, 16, 256, 10_000)):
         r = ep.collisions(batch, seq, vocab=vocab)
         assert _method(r).startswith("exact") and not r.approximate
-        assert r.span == (r.inverse - r.error, r.inverse + r.error)
         lower, upper = r.bracket
+        assert r.span == tuple(np.clip((r.inverse - r.error, r.inverse + r.error), lower, upper))
         assert r.error < 2e-9 * r.inverse
         assert lower - r.error <= r.inverse <= upper + r.error, (batch, seq, vocab)
     zipf = np.array([1 / (i + 1) for i in range(64)])

@@ -7,21 +7,27 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 The engine placed a sign or first-step Adam read's width crossover at its hard use count T (fan ≈ πT/2, 201 at 128
 tokens). Under P300 (8) it is h = πP_eff/2 − 1 with P_eff below T through token collisions: 85.97 at 8 × 16 tokens,
-vocab 256 (`effective_positions.collisions`, exact; the trace-ratio bound gives 85.56, 1/(1/T + Σp²) 85.33), so the
-meeting is at fan ≈ 134.
+vocab 256 (`effective_positions.collisions`: a quadrature of the exact expectation, estimated error 1.5e-11 on
+1/P_eff, inside its certified bracket; the trace-ratio bound gives 85.56, 1/(1/T + Σp²) 85.33), so the meeting is at
+fan ≈ 134.
 
 - `finite_width.declare` reads step one's crossover at a declared P_eff (advisory for later steps, where the law is
-  not derived); `finite_width.report` gives each read's conditional step-one side and lr drift. No rule changes.
-- Predictions cover lookup reads (the collision count, by graph structure: block 0's Q / K / V here) and
-  caller-supplied input laws; every other sign read's step-one crossover is undetermined.
-- Executed (`tests/test_finite_width_executed.py`, dense and KDA, 8 seeds): the lookup reads follow the shipped
-  collision prediction within the test's slope bound (0.008), and block 0's measured P_eff is the collision count,
-  not the hard count. No per-read P_eff past a token-mixing op is derived or wired (todo R6).
+  not derived); `finite_width.report` gives each read's conditional step-one side, lr drift (either sign) and
+  delivered step, at a damping declared per read. No rule changes.
+- Covered: lookup reads (the collision count, by graph structure: block 0's Q / K / V here; exact where the input
+  copies the table, O(1/fan-in) off behind a norm) and caller-supplied input laws, for an entrywise sign or Adam step
+  and wrappers scaling it by a scalar that factors out (AdEMAMix). Undetermined: token-mixed inputs, routed members,
+  parameters with several uses, tied across depth or kept on a manifold.
+- Executed (`tests/test_finite_width_executed.py`, CPU release models, widths 32-512; acceptance: the seeds' mean
+  slope gap within 0.008): each normed-input matrix against the law at its own init-kernel P_eff, dense / GDN / KDA at
+  128 tokens and dense at 1024 (8 seeds), dense at 32 (16 seeds), and a flat one-token control (128 seeds, retraced at
+  sequence 1, base eps DEFAULT_EPS · SIGN_LIMIT). At the traced 128 tokens the lookup reads are tested against the
+  shipped collision prediction and block 0's measured P_eff against the collision count (not the hard count); at 1024
+  the engine refuses the prediction. No per-read P_eff past a token-mixing op is derived or wired (todo R6).
 - A plug-in kernel estimate on a sample Gram of n coordinates has mean (1 − 1/n)/P_eff + 1/n, so the correction is
-  (plug − 1/n)/(1 − 1/n); (plug − 1/n)/(1 + 1/n) misses by over 20 standard errors at n = 4
-  (`tests/test_effective_positions.py`).
-- Correction: the sample-Gram correction is a test-side estimator (`tests/finite_width_measure.sample_corrected`,
-  tested in `tests/test_finite_width_measure.py`), not part of `effective_positions.from_kernels`.
+  (plug − 1/n)/(1 − 1/n); (plug − 1/n)/(1 + 1/n) misses by over 20 standard errors at n = 4. It is a test-side
+  estimator (`tests/finite_width_measure.sample_corrected`, `tests/test_finite_width_measure.py`), not part of
+  `effective_positions.from_kernels`.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

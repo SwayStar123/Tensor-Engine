@@ -3,7 +3,7 @@ released rules, `param_groups`, `EngineOptimizer`), with the init kernels P300's
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 import torch
@@ -104,8 +104,8 @@ def sample_corrected(gram, cotangents, n: int) -> EffectivePositions:
     corrected = (plug.inverse - 1 / n) / (1 - 1 / n)
     if corrected <= 0:
         raise ValueError(f"plug-in 1/P_eff {plug.inverse:.6g} at or below its 1/n floor {1 / n:.6g}")
-    return replace(plug, inverse=corrected, error=None, stated=(*plug.stated, Stated(
-        "sample Gram", f"S the sample Gram of n = {n} Gaussian coordinates, its 1/n self term removed in expectation")))
+    return plug.estimated(corrected, Stated(
+        "sample Gram", f"S the sample Gram of n = {n} Gaussian coordinates, its 1/n self term removed in expectation"))
 
 
 def still_matrices(release, names: list[str], *, batch: int, seq: int) -> list[str]:

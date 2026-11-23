@@ -5,7 +5,12 @@ change against lr(n) A(n) at the P_eff read from its own init kernels (`finite_w
 reads it covers. Nothing is fitted: the statistic is the per-seed paired slope gap over widths, averaged. Premise: Adam
 at `DEFAULT_EPS` is in the sign limit, asserted per matrix: every moving output row's first-step u = eps / RMS(g), eps
 its executed group's, is below SIGN_LIMIT (a negative control shows the check fails on damped rows). Negative control
-for drift: at one token the law and the executed step are flat, where the 128-token step is not."""
+for drift: at one token the law and the executed step are flat, where the 128-token step is not.
+
+Acceptance is a bound on the seeds' mean gap, |mean| <= TOLERANCE, with no standard-error allowance: it holds at each
+run's seed count (8 at 128 and 1024 tokens, 16 at 32, 128 at one token), not as a test against the paired se. The last
+two counts were raised from 8, whose means read 0.0083 +/- 0.0024 (one matrix, 32 tokens) and -0.0086 +/- 0.0043 (one
+token). Rejection asks a wrong prediction's |mean gap| to exceed TOLERANCE by REJECT_SE paired se."""
 import math
 from dataclasses import replace
 from functools import cache
@@ -23,9 +28,10 @@ from tests.finite_width_measure import (_row_damping, first_steps, law_change, l
 
 pytestmark = [pytest.mark.slow, pytest.mark.torch_threads(2)]
 
-# |measured - law| slope bound of the release-misses diagnosis (widths 32-512), on all five of its runs: dense, GDN and
-# KDA at 128 tokens and dense at 1024 (8 seeds), dense at 32 (16 seeds); and on one token (flat, 128 seeds). The
-# shipped collision prediction is read at the traced 128 tokens only: at 1024 the engine refuses it, as it must
+# the release-misses diagnosis' |measured - law| slope bound (widths 32-512; it ran 8 seeds at 128 tokens and 3 at 32
+# and at 1024), asserted here on its five runs' shapes at this file's seed counts: dense, GDN and KDA at 128 tokens and
+# dense at 1024 (8), dense at 32 (16); and on one token (flat, 128). The shipped collision prediction is read at the
+# traced 128 tokens only: at 1024 the engine refuses it, as it must
 TOLERANCE = 0.008
 REJECT_SE = 3           # a wrong prediction is rejected when its gap exceeds TOLERANCE by this many paired se
 SIGN_LIMIT = 1e-6       # largest first-step u = eps / RMS(g_i) read as the sign limit: the law's terms move by O(u)
@@ -160,6 +166,7 @@ def test_the_shipped_collision_prediction_follows_the_reads_it_covers(crossing):
     found = report(r.derivation, ADAM, p, "width", CROSSING, damping=0.0)
     if batch != BATCH:
         assert {x.param for x in found if f"not the T = {batch * SEQ}" in (x.undetermined or "")} == lookups
+        assert all(x.undetermined is not None for x in found)
         return
     reads = {x.param: x for x in found if x.undetermined is None}
     assert set(reads) == lookups and _sign_limit(steps, reads)
@@ -195,7 +202,8 @@ def test_at_32_tokens_the_slope_follows_the_law_into_the_meeting():
 def test_one_token_gives_no_drift():
     """Negative control: one token, the model retraced at sequence length 1 with the released rules, the crossing's
     widths. Every matrix is past its meeting at width 32 and the law's own slope is within TOLERANCE of flat; the
-    executed slope is flat within TOLERANCE, where the same flat prediction is rejected at 128 tokens. Matrices reaching
+    executed slope is flat and follows the law within TOLERANCE, where the same flat prediction is rejected at 128
+    tokens. Matrices reaching
     the loss only through a softmax (Q, K: the causal softmax over one key is constant) have exactly zero gradient and
     are left out by that structure. The base eps is ONE_EPS so the sign-limit premise holds."""
     r = _release("llama dense", ONE)
@@ -211,6 +219,7 @@ def test_one_token_gives_no_drift():
     assert not law, f"the law predicts drift: {law}"
     drift = {name: g for name in names if abs((g := _gap(steps, name, _flat))[0]) > TOLERANCE}
     assert not drift, f"drift past the meeting: {drift}"
+    assert not _off(steps, names)
     kept = {name: g for name in across_names
             if abs((g := _gap(across, name, _flat))[0]) - TOLERANCE <= REJECT_SE * g[1]}
     assert not kept, f"flat not rejected across the meeting: {kept}"

@@ -440,6 +440,14 @@ def _support(declared: list) -> str | None:
     return declared[0] if declared == ["columns"] else None
 
 
+def tied_streams(graph: Graph, op, held: dict) -> tuple[list[str], bool]:
+    """(the streams whose blocks hold the depth-tied use ``op`` (``held``: `roles.containing`; none: not tied, or in no
+    block), whether it may meet a different input at each layer of its one stream (`roles.layer_varying`))."""
+    from .roles import layer_varying
+    streams = held.get(id(op), []) if op.param.name in graph.depth_tied else []
+    return streams, len(streams) == 1 and id(op) in layer_varying(graph, streams[0])
+
+
 def _tied_layers(graph: Graph, streams: list[str], varies: bool, terms: tuple[Mono, int | None], bound):
     """A depth-tied use's outer-product terms and distinct inputs over the layers it runs in (``streams``: the blocks
     holding it, `roles.containing`). Possibly meeting a different input at each of the stream's L layers (``varies``,
@@ -464,7 +472,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
     from .input_set import distinct_inputs, drifting, use_bound
     from .primitives import of
-    from .roles import containing, layer_varying
+    from .roles import containing
     distinct, moving = distinct_inputs(graph), drifting(graph)
     held = containing(graph)
     # class logits: a loss input's lone feature dim, not a pairwise score (`validate._objective`)
@@ -510,8 +518,8 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
             )
         base = graph.base_uses.get(op.output.name)
         bound = use_bound(op, distinct) if matrix and len(op.inputs) == 1 else None
-        if name in graph.depth_tied and (streams := held.get(id(op), ())):
-            varies = len(streams) == 1 and id(op) in layer_varying(graph, streams[0])
+        streams, varies = tied_streams(graph, op, held)
+        if streams:
             count, base, bound = _tied_layers(graph, streams, varies, (count, base), bound)
         counts.setdefault(name, []).append((count, base))
         routed.setdefault(name, []).append(member_share(op))

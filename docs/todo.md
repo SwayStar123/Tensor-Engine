@@ -99,8 +99,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `report` done (findings 2026-11-23). Open:
   - Validate / release checks compare change rows with the finite law through `finite_width.declare`.
   - A joint input / cotangent law past a token-mixing op (`wo`, deeper blocks: crossover undetermined now; the
-    collision count applies only where the read's input is an odd position-wise map of one token lookup), and a joint
-    update law for tied / shared / depth-tied parameters (findings 2026-11-23).
+    collision count applies only where the read's input is an odd position-wise map of one token lookup), a routed
+    member's law over its share, a joint update law for tied / shared / depth-tied parameters and the action of a
+    manifold-kept parameter's projected step (findings 2026-11-23).
   - `step_constants` refuses the dense release model: `Expand.first_step` gates GQA's fixed-ratio kv-head repeat
     conservatively (`GatedStatistic` at blocks.0.mlp_norm) although the head count grows.
   - Measured P_eff drifts with width at small token counts and for `wo` (GQA) and `w2`: one population P_eff per read
