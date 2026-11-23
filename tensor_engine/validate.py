@@ -115,13 +115,15 @@ class HeldSelection:
 
 class ModuleConformance(dict):
     """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed, the quantities it
-    measured no check of, with why (``unchecked``: {axis: {(quantity, name): reason}}), and the parameters it checked
+    measured no check of, with why (``unchecked``: {axis: {(quantity, name): reason}}), each stepped class's gradient
+    over its float rounding (``signal``: {axis: {name: ratio}}, `_gradient_signal`), and the parameters it checked
     unchanged (``unstepped``)."""
 
     def __init__(self):
         super().__init__()
         self.unobservable: list[Unobservable] = []
         self.unchecked: dict[str, dict[tuple[str, str], str]] = {}
+        self.signal: dict[str, dict[str, float]] = {}
         self.unstepped: dict = {}       # the derivation's unstepped parameters (`Derivation.unstepped`): held fixed
 
 
@@ -1342,7 +1344,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
-    out, rows, unchecked = {}, set(), {}
+    out, rows, unchecked, signal = {}, set(), {}, {}
+    zero = _structural_zeros(d.graph)
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -1404,6 +1407,12 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                         p.grad.pow(2).mean().item())
                             for name, ms in layers.items():
                                 acc.setdefault(("param", name), []).append(float(np.mean(ms)))
+                            if ratio == ratios[0]:      # the largest ratio over the seeds: residue at every seed
+                                stepped = {traced.engine_name(n) for n, p in model.named_parameters()
+                                           if p.grad is not None and not zero("param", traced.engine_name(n))}
+                                for name, found in _gradient_signal(graph, inputs, traced, roles_at, held,
+                                                                    stepped & set(layers)).items():
+                                    signal[name] = max(signal.get(name, 0.0), found)
                             decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                           base_betas=base_betas, base_weight_decay=DECAY_PROBE)
 
@@ -1445,7 +1454,33 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
     first = optimizer if steps == 1 and len(rows) == 1 else None
-    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first), unchecked
+    return out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first), unchecked, signal
+
+
+def _gradient_signal(graph, inputs, traced, roles_at, held, classes) -> dict[str, float]:
+    """Per stepped parameter class (engine name), its float64 gradient's RMS over the float32 one's rounding error
+    (their difference; same parameters and inputs, eval mode, selections held). Below 1 the float32 gradient is
+    rounding residue: the loss does not depend on the class (an exact invariance the derivation missed)."""
+    grads = {}
+    for dtype in (torch.float32, torch.float64):
+        memo = {}
+        copy = deepcopy(graph, memo).to(dtype)
+        traced.hold_modes(copy.eval())
+        held.rewind()
+        recorder = _ModuleRecorder(copy, traced.stack_outside)
+        recorder.run(*(x.to(dtype) if torch.is_tensor(x) and x.is_floating_point() else x for x in inputs))
+        recorder.loss(roles_at).backward()
+        grads[dtype] = {name: memo[id(p)].grad for name, p in graph.named_parameters()}
+    out = {}
+    for name in grads[torch.float32]:
+        cls = traced.engine_name(name)
+        if cls not in classes or grads[torch.float32][name] is None:
+            continue
+        low, high = grads[torch.float32][name].double(), grads[torch.float64][name]
+        signal, rounding = out.get(cls, (0.0, 0.0))
+        out[cls] = (signal + high.pow(2).sum().item(), rounding + (low - high).pow(2).sum().item())
+    return {cls: math.sqrt(signal / rounding) if rounding else math.inf if signal else 0.0
+            for cls, (signal, rounding) in out.items()}
 
 
 def _class_changes(model, traced, d: Derivation, rules, groups, decayed, loss_values: Callable, before) \
@@ -1570,7 +1605,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     for axis in axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
-        data, executed, unchecked = _module_measure(
+        data, executed, unchecked, result.signal[axis] = _module_measure(
             build, example, traced, derivation, rules, optimizer, axis, executed_ratios, base_lr=base_lr,
             base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,
             stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len)

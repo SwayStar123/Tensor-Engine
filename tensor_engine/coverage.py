@@ -2,7 +2,8 @@
 
 A coefficient of parameter P is read by the checks of the quantities it sets (`READS`): on each use's output (the
 forward size its init and multiplier set, the change its lr sets) or on P itself (its gradient, its own step's and its
-decay's effect on the loss inputs, its eps against the measured gradient). A cell no check reads says why: a refused
+decay's effect on the loss inputs, its eps against the measured gradient); a step's coefficients fail where its
+gradient is float rounding residue (`ModuleConformance.signal`). A cell no check reads says why: a refused
 axis, a quantity no node observes, or the reason the measurement recorded (`ModuleConformance.unchecked`); a cell read
 only by one-sided checks is bounded, not passed (`verification.Outcome`).
 """
@@ -21,6 +22,7 @@ from .validate import ERROR_RATE, SMALL_SIZES, Check, ModuleConformance, _struct
 READS = {"init_std": ("forward",), "multiplier": ("forward", "param"), "lr": ("delta", "step"), "eps": ("eps",),
          "weight_decay": ("decay",)}
 ON_USES = frozenset({"forward", "delta"})
+STEP_COEFFICIENTS = ("lr", "eps", "weight_decay")     # void where the gradient is rounding residue (`signal`)
 
 
 @dataclass(frozen=True)
@@ -90,7 +92,12 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     level = ERROR_RATE / max(n_tests(checks), 1)
                     hidden = {(u.quantity, u.name): u.reason for u in result.unobservable if u.axis == axis}
                     why = {**structural, **hidden, **result.unchecked.get(axis, {})}
-                    cells[axis] = _cell(keys, {(c.quantity, c.name): c for c in checks}, level, why)
+                    cell = _cell(keys, {(c.quantity, c.name): c for c in checks}, level, why)
+                    ratio = result.signal.get(axis, {}).get(name)
+                    if coefficient in STEP_COEFFICIENTS and ratio is not None and ratio < 1:
+                        cell = Cell(Outcome.FAILED, f"its gradient is float rounding residue ({ratio:.2g} of the "
+                                    "rounding error): the loss does not depend on it", cell.checks)
+                    cells[axis] = cell
     return out
 
 

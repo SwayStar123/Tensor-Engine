@@ -151,3 +151,45 @@ def test_a_refused_module_refuses_every_coefficient_with_the_reason():
     found = {(cell.status, cell.reason) for by_coef in cells.values() for by_axis in by_coef.values()
              for cell in by_axis.values()}
     assert found == {(Outcome.REFUSED, "UnsupportedMeasurementError: why")}
+
+
+# Null and fault of the gradient-signal check (`validate._gradient_signal`): a real gradient's float64 RMS sits ~1e6
+# above the float32 rounding error, a loss-invariant class's ~1e-9 below; the threshold 1 sits deep in that gap.
+NULL_FLOOR, FAULT_CEILING = 1e3, 1e-3
+
+
+def test_every_stepped_class_has_its_gradient_far_above_float_rounding(post, measured):
+    signal = measured.signal["depth"]
+    assert set(signal) == {name for name, rule in _case(post)[3].items() if rule.lr is not None}
+    assert min(signal.values()) > NULL_FLOOR, signal
+
+
+class MergedBatchNorm(nn.Module):
+    """A conv bias, positions merged by ``flatten``, then BatchNorm: the norm centres the bias away exactly, but the
+    derivation stops the invariance at the merge (findings 2026-11-21) and keeps the bias's step coefficients."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv, self.bn, self.fc = nn.Conv2d(3, width, 3, padding=1), nn.BatchNorm1d(width), nn.Linear(width, 10)
+
+    def forward(self, x):
+        return self.fc(torch.relu(self.bn(self.conv(x).flatten(2))).mean(-1))
+
+
+def test_a_loss_invariant_class_fails_its_step_coefficients():
+    """P157's bug class (a bias before a centring norm given coefficients): its gradient is rounding residue, so its
+    lr, eps and decay cells fail; every other class sits above the null floor."""
+    example = lambda model: (torch.randn(4, 3, 6, 6),)  # noqa: E731
+    traced = trace(MergedBatchNorm, example, (16, 32), {"x": "BCHW"})
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    assert rules["conv.bias"].lr is not None
+    result = module_conformance(MergedBatchNorm, example, traced, derivation, rules, ADAM, seeds=3)
+    signal = dict(result.signal["width"])
+    assert signal.pop("conv.bias") < FAULT_CEILING and min(signal.values()) > NULL_FLOOR, result.signal
+    cells = coverage(derivation, rules, result, traced.build_axes)
+    assert {c for c, by_axis in cells["conv.bias"].items() if by_axis["width"].status is Outcome.FAILED} == \
+        {"lr", "eps", "weight_decay"}
+    assert not [(name, c) for name, by_coef in cells.items() if name != "conv.bias" for c, by_axis in by_coef.items()
+                if by_axis["width"].status is Outcome.FAILED]
+
