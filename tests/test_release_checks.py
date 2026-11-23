@@ -157,7 +157,7 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
     crossover or on violated requirements, one-sided where bounded)."""
     from tests.slope_null import alone, evaluated
     r = _release(model)
-    graph, d = r.traced.graph, r.derivation
+    graph, d = r.traced.graph, r.derivation    # release_derivation: todo O20 (#418's declared P_eff at this shape)
     batch, seq = r.example(None)[0].shape
     assert batch * seq in NULL_TOKENS, "the law statistic's null is not calibrated at this batch"
     groups = _stepped(r)

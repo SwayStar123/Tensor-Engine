@@ -194,6 +194,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
     γ_D branches, and a duration law for decay-to-zero schedules (outside D^[−1, 0]).
   - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
+  - **O20 Release first steps at the declared P_eff.** Once #418 lands, `test_release_checks._first_steps` reads
+    its rows through `finite_width.declare` at the run's shape (`effective_positions`), not positions = 1 (referee
+    `cl-ref-crossover-demo` item 5). Hook: the `release_derivation` comment there.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
