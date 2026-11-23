@@ -138,12 +138,11 @@ SOURCES = ("experiments/verdicts.py", "experiments/quantiles.py", "experiments/c
 
 
 def inputs():
-    """What the results depend on: the SHA-256 (line endings normalised) of each of SOURCES and of predictions.json
-    (the expected drifts), so a change to the gate, the plan, the laws or the simulation makes seed_designs.json
-    stale."""
+    """What the results depend on: the SHA-256 (line endings normalised) of each of SOURCES (the gate's prediction is
+    `power.GATE`, not predictions.json's), so a change to the gate, the plan, the laws or the simulation makes
+    seed_designs.json stale."""
     root = Path(__file__).resolve().parents[2]
-    return {path: hashlib.sha256((root / path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-            for path in (*SOURCES, "experiments/demos/predictions.json")}
+    return {path: hashlib.sha256((root / path).read_bytes().replace(b"\r\n", b"\n")).hexdigest() for path in SOURCES}
 
 
 def render(data):

@@ -104,7 +104,7 @@ def test_runs_leaves_no_block_where_seed_one_is_beyond_its_grid():
     passed, fixed_blocks, fixed_rows, tested = power.fixed(LAW, 2, "engine", loss)
     assert (passed, tested) == (False, False) and fixed_blocks == blocks and fixed_rows == rows    # decided untested
     passed, truth_blocks, look = power.decide(LAW, (2,), "engine", loss)
-    assert not passed and look == 0    # the Engine predicts no drift: an optimum beyond the grid is a FAIL
+    assert not passed and look == 0    # the gate's "none" (`power.GATE`): an optimum beyond the grid is a FAIL
     assert truth_blocks[beyond] == list(power.centre("engine") + LAW.offsets)
     assert [b for k, b in enumerate(truth_blocks) if k != beyond] == [b for k, b in enumerate(blocks) if k != beyond]
     assert power.sequential(LAW, "engine", loss)[2][beyond] is None
@@ -130,14 +130,14 @@ def test_command_prints_a_quiet_laws_known_counts(monkeypatch, capsys):
 
 def test_an_optimum_beyond_the_extended_grid_decides_as_the_analysis_does(monkeypatch):
     """Loss monotone in lr above the proxy: seed 1's best stays an edge through every extension round
-    (`plan.BeyondGrid`). Below the grid passes a predicted fall (`plan.CONSISTENT`) and nothing else does; the Engine's
-    "none" fails either way. Monotone at the proxy too: no optimum to transfer, so no arm passes. The truth is then read
-    on the law's whole offsets."""
-    falls = {"engine": "none", "sp": "falls"}
-    monkeypatch.setattr(plan, "expected_drift", lambda variant, arm: falls[arm])
-    cases = [(arm, sign, proxy, arm == "sp" and sign == 1 and not proxy) for arm in ("sp", "engine") for sign in (1, -1)
-             for proxy in (False, True)]
-    for arm, sign, proxy, expected in cases:
+    (`plan.BeyondGrid`). Below the grid passes a gate on a predicted fall (`plan.CONSISTENT`, SP's) and nothing else
+    does; "none" (the Engine's centre) fails either way. Monotone at the proxy too: no optimum to transfer, so no gate
+    passes. The truth is then read on the law's whole offsets. The gate is `power.GATE`, not the registered one."""
+    monkeypatch.setattr(plan, "expected_drift", lambda variant, arm: pytest.fail("read the registered prediction"))
+    cases = [(arm, gate, sign, proxy, gate == "falls" and sign == 1 and not proxy)
+             for arm, gate in (("sp", "falls"), ("engine", "none")) for sign in (1, -1) for proxy in (False, True)]
+    for arm, gate, sign, proxy, expected in cases:
+        monkeypatch.setattr(power, "GATE", gate)
         asked = []
 
         def loss(k, lr, seed):

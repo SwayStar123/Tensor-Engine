@@ -11,13 +11,15 @@ shape the runs train at.
 Per architecture, at its proxy config: the engine's `Rule`s (MultiplierFree gauge), and the effective init and update
 entry exponents of the Engine, SP and μP arms along width (`Derivation.params`, `arms.ordinary_scales`). An arm's
 update mismatch δ_p (its exponent minus the engine's, per trained parameter) predicts the drift of its base-lr optimum
-(`drift`; the Engine's against itself: "none"). Per pair (dense → a hybrid): the engine's rule diff A → B by
+(`drift`); with none, "none" only past every stepped sign read's hard-uses crossover at the run's own batch and sequence
+(`crossover_reading`), else "undetermined". Per pair (dense → a hybrid): the engine's rule diff A → B by
 structural role, and the rules of the roles one side lacks.
 """
 from __future__ import annotations
 
 import argparse
 from dataclasses import replace
+from fractions import Fraction
 import hashlib
 import json
 from pathlib import Path
@@ -28,7 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from experiments.demos import plan
 from experiments.release import arms
 from experiments.release.config import RunConfig
-from tensor_engine import ADAM
+from tensor_engine import ADAM, finite_width, primitives
+from tensor_engine.effective_positions import declared
+from tensor_engine.graph import Graph
 from tensor_engine.roles import role_writes
 from tensor_engine.rules_data import COEFFICIENTS
 
@@ -42,6 +46,9 @@ ARM_NAMES = {"engine": "Engine", "sp": "SP", "mup": "μP"}
 ARM_D_INPUTS = HERE / "arm_d_inputs.json"    # arm (d)'s frozen export (`architecture_part`), registered with these
 GIT = ["git", "-C", str(HERE.parents[1])]
 TRACE_SEQ = 32    # the committed predictions' trace sequence (the training one's trace needs more than 15 GB)
+REGISTERED = {"width": plan.WIDTHS}    # the values each traced axis runs at
+HARD_USES = ("the read's uses per step at the run's shape (batch x sequence): P_eff's hard upper bound, so the "
+             "largest meeting the step's action law allows (the hard-uses crossover)")
 
 
 def proxy_config(variant, arm="engine", seq=None):
@@ -56,12 +63,13 @@ def _entries(scales, axes):
                    for kind, value in (("init", s.sigma), ("update", s.mu))} for name, s in scales.items()}
 
 
-def drift(engine, arm, axis, factors=()):
+def drift(engine, arm, axis, crossover, factors=()):
     """An arm's predicted base-lr optimum drift along ``axis`` from its update mismatches δ_p = arm − engine (both
-    trained): "none" (every δ_p = 0), "falls" (every nonzero δ_p > 0: its updates outgrow the engine's), "rises" (every
-    nonzero δ_p < 0) or "mixed"; its slope in octaves per doubling read within [−max δ_p, −min δ_p] (PROTOCOL
-    "Prediction rule"). Init mismatches and the engine's derived ``factors`` ({tensor: exponent}, multipliers the arm
-    lacks) are listed, not read."""
+    trained): "none" (every δ_p = 0 and ``crossover``, `crossover_reading` along ``axis``, past), "undetermined" (every
+    δ_p = 0, not past: its "why" recorded), "falls" (every nonzero δ_p > 0: its updates outgrow the engine's), "rises"
+    (every nonzero δ_p < 0) or "mixed"; its slope in octaves per doubling read within [−max δ_p, −min δ_p] (PROTOCOL
+    "Prediction rule"; none registered where undetermined). Init mismatches and the engine's derived ``factors``
+    ({tensor: exponent}, multipliers the arm lacks) are listed, not read."""
     update = {name: arm[name]["update"][axis] - entry["update"][axis] for name, entry in engine.items()
               if entry["update"] is not None and arm[name]["update"] is not None}
     if not update:
@@ -70,16 +78,79 @@ def drift(engine, arm, axis, factors=()):
             else arm[name]["init"][axis] - entry["init"][axis]
             for name, entry in engine.items() if entry["init"] is not None or arm[name]["init"] is not None}
     signs = {delta > 0 for delta in update.values() if delta}
-    direction = "none" if not signs else "mixed" if len(signs) == 2 else "falls" if True in signs else "rises"
-    return {"direction": direction, "interval": [str(-max(update.values())), str(-min(update.values()))],
+    direction = ("none" if crossover["past"] else "undetermined") if not signs else (
+        "mixed" if len(signs) == 2 else "falls" if True in signs else "rises")
+    read = ({"why": crossover["why"]} if direction == "undetermined"
+            else {"interval": [str(-max(update.values())), str(-min(update.values()))]})
+    return {"direction": direction, **read,
             "update": {name: str(delta) for name, delta in sorted(update.items()) if delta},
             "init": {name: str(delta) for name, delta in sorted(init.items()) if delta},
             "factors": {name: str(exponent) for name, exponent in sorted(dict(factors).items()) if exponent}}
 
 
-def _variant(cfg):
-    """(the dump of ``cfg``'s variant, its stepped and frozen groups' {name: (structural role, rule)} or None where the
-    engine refuses it)."""
+def run_uses(d, scale):
+    """{stepped use: its uses per step at the run's shape}: the trace's (`Graph.base_uses`) times ``scale``, the run's
+    step positions over the trace's; None where its base is unknown, an op upstream may change the position count
+    (`PositionMap.changes`, so it need not scale with the positions) or the product is not a whole count."""
+    uses = {}
+    for op in d.graph.ops:
+        if op.param is None or op.param.name not in d.params:
+            continue
+        base = d.graph.base_uses.get(op.output.name)
+        changed = any(primitives.of(o).position_map(o).changes for o in Graph.upstream_ops(op.inputs))
+        count = None if base is None or changed else base * scale
+        uses[op.output.name] = None if count is None or count.denominator != 1 else int(count)
+    return uses
+
+
+def _span(values):
+    return [float(f"{min(values):.4g}"), float(f"{max(values):.4g}")]
+
+
+def crossover_reading(d, uses, axis, ratios, tolerance):
+    """Whether every stepped sign read of ``d`` is past its hard-uses crossover at the run's shape along ``axis``: its
+    sign-limit action law (`finite_width.report`, P300 (8); u = eps / sqrt(Var G) is not derived, and at P_eff >> 1 a
+    positive u lowers the meeting) at P_eff = its ``uses`` (`run_uses`), the count's hard upper bound and so the
+    largest meeting, keeps the lr holding its step within ``tolerance`` per
+    doubling of its derived exponent at every ``ratios`` (to the base build): the slope onset of the step itself, as
+    the map from it to the loss's lr optimum is not derived. A read the engine leaves undetermined, or whose count is
+    not derived, is not past. {"past", "why", and over the determined reads "uses", "meeting" (h), "onset" (fan-in from
+    which the step's slope is within ``tolerance``), "fan_in" (at ``ratios``), "lr_drift" (largest |drift|)}."""
+    passes = {count: finite_width.report(d, ADAM, declared(count, HARD_USES), axis, ratios, tolerance=tolerance,
+                                         damping=0.0) for count in sorted(set(uses.values()) - {None})}
+    if not passes:
+        return {"past": False, "why": "no stepped read's uses per step at the run's shape are derived"}
+    unknown = [r.tensor for r in next(iter(passes.values())) if uses[r.tensor] is None]
+    reads = [r for count, found in passes.items() for r in found if uses[r.tensor] == count]
+    read = [r for r in reads if not r.undetermined]
+    late = [r for r in read if any(abs(x) > tolerance for w in r.widths for x in w.lr_drift)]
+    why = [f"{r.tensor}: {r.undetermined}" for r in reads if r.undetermined]
+    why += [f"{name}: its uses per step at the run's shape are not derived" for name in unknown]
+    found = {"past": not (why or late)}
+    if read:
+        found.update(uses=[min(uses[r.tensor] for r in read), max(uses[r.tensor] for r in read)],
+                     meeting=_span([end.meeting for r in read for end in r.law.ends]),
+                     onset=_span([o.slope for r in read for o in r.onsets]),
+                     fan_in=_span([w.fan_in for r in read for w in r.widths]),
+                     lr_drift=_span([abs(x) for r in read for w in r.widths for x in w.lr_drift])[1])
+        counts = (f"at {_shown(found['uses'])} uses per step the hard-uses crossover fan is h = "
+                  f"{_shown(found['meeting'])}, its slope onset at τ {_shown(found['onset'])}, against fan-ins "
+                  f"{_shown(found['fan_in'])}")
+        why.insert(0, f"{len(late)} of {len(read)} sign reads before their onset: {counts}" if late
+                   else f"every sign read past its onset: {counts}")
+    found["why"] = "; ".join(why) or "no stepped sign read"
+    return found
+
+
+def _shown(span):
+    low, high = (f"{x:,.0f}" if x >= 1000 else f"{x:.4g}" for x in span)
+    return low if low == high else f"{low}–{high}"
+
+
+def _variant(run, seq=None):
+    """(the dump of the run config ``run``'s variant traced at ``seq`` positions (None: its own), its stepped and frozen
+    groups' {name: (structural role, rule)} or None where the engine refuses it)."""
+    cfg = run if seq is None else replace(run, seq=seq)
     try:
         traced, derivation, rules = arms.engine(cfg)
     except arms.EngineRefusal as refusal:
@@ -87,14 +158,19 @@ def _variant(cfg):
     axes = list(cfg.trace_axes)
     engine = _entries(derivation.params, axes)
     baselines = {arm: _entries(arms.ordinary_scales(replace(cfg, arm=arm), traced, ADAM), axes) for arm in BASELINES}
+    uses = run_uses(derivation, Fraction(run.batch_seqs * run.seq, arms.trace_sequences(cfg) * cfg.seq))
+    ratios = {axis: [traced.ratios({axis: value}, {axis})[axis] for value in REGISTERED[axis]] for axis in axes}
+    crossovers = {axis: crossover_reading(derivation, uses, axis, ratios[axis], plan.TAU) for axis in axes}
     dump = {
         "axes": axes,
         "stated": sorted({item.name for item in derivation.stated}),
         "rules": {name: {c: None if getattr(rule, c) is None else str(getattr(rule, c)) for c in COEFFICIENTS}
                   for name, rule in sorted(rules.items())},
         "factors": {name: str(factor) for name, factor in sorted(derivation.factors.items())},
-        "drift": {arm: {axis: drift(engine, scales, axis, {name: factor.get(axis)
-                                                            for name, factor in derivation.factors.items()})
+        "shape": {"batch": run.batch_seqs, "seq": run.seq},
+        "crossover": crossovers,
+        "drift": {arm: {axis: drift(engine, scales, axis, crossovers[axis],
+                                    {name: factor.get(axis) for name, factor in derivation.factors.items()})
                         for axis in axes} for arm, scales in {"engine": engine, **baselines}.items()},
     }
     roles = role_writes(traced.graph)[0]
@@ -136,13 +212,15 @@ def generate(seq=TRACE_SEQ):
     """The predictions, every variant traced at ``seq`` positions (None: the training sequence)."""
     dumps, groups = {}, {}
     for variant in plan.VARIANTS:
-        dumps[variant], groups[variant] = _variant(proxy_config(variant, seq=seq))
+        dumps[variant], groups[variant] = _variant(proxy_config(variant), seq)
         arms._cached_engine.cache_clear()    # a proxy trace holds gigabytes: one at a time
     pairs = {name: _pair(a, b, groups) for name, (a, b) in plan.PAIRS.items()}
     return {"tau": plan.TAU, "variants": dumps, "pairs": pairs}
 
 
 def _interval(found):
+    if "interval" not in found:
+        return "none registered"
     low, high = found["interval"]
     return f"[{low}, {high}]"
 
@@ -187,10 +265,22 @@ def render(data):
         for arm, axes in dump["drift"].items():
             for axis, found in axes.items():
                 stated = len(dump["stated"]) if arm == "engine" else ""
-                lines.append(f"| {variant} | {stated} | {ARM_NAMES[arm]} | {axis} | {found['direction']} | "
+                lines.append(f"| {variant} | {stated} | {ARM_NAMES[arm]} | {axis} | {_direction(found)} | "
                              f"{_interval(found)} | {', '.join(f'`{p}` {d}' for p, d in found['update'].items())} | "
                              f"{', '.join(f'`{t}` {e}' for t, e in found['factors'].items())} |")
+    lines += ["", "Stepped sign reads at the run's own batch and sequence (`crossover_reading`: the sign law at P_eff = "
+              "the hard use count, a step-only onset at τ; the trace's shape is not read):", ""]
+    lines += [f"- {variant}, {axis} ({dump['shape']['batch']} × {dump['shape']['seq']} per step): "
+              f"{'past' if found['past'] else 'not past'}; {found['why']}"
+              for variant, dump in data["variants"].items() if "refused" not in dump
+              for axis, found in dump["crossover"].items()]
     return "\n".join([*lines, "", END])
+
+
+def _direction(found):
+    if found["direction"] == "undetermined":
+        return "undetermined, untested (slope and bounds reported)"
+    return found["direction"]
 
 
 def spliced(text, block, begin=BEGIN, end=END):

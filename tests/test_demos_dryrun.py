@@ -23,6 +23,7 @@ from experiments.demos.vast import run
 from experiments.models import llama
 from experiments.release import arms, sweep
 from experiments.release.config import RunConfig
+from tensor_engine import ADAM, Graph, derive_for
 from tensor_engine.exponents import ONE
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.sde import Exposure, Undetermined
@@ -265,15 +266,87 @@ def test_headline_wraps_mups_verdict_as_descriptive_and_leaves_sps(monkeypatch):
 
 
 def test_drift_prediction_reads_the_sign_of_every_update_mismatch():
+    """With no mismatch "none" only past the crossover (else "undetermined", its why and no interval); a mismatch
+    reads its sign whatever the crossover."""
     def entries(**updates):
         return {name: {"init": {"width": 0}, "update": {"width": u}} for name, u in updates.items()}
 
     engine = entries(a=-1, b=-1, c=0)
-    assert predictions.drift(engine, entries(a=0, b=0, c=0), "width")["direction"] == "falls"
-    assert predictions.drift(engine, entries(a=0, b=-1, c=0), "width")["interval"] == ["-1", "0"]
-    assert predictions.drift(engine, entries(a=-1, b=-1, c=0), "width")["direction"] == "none"
-    assert predictions.drift(engine, entries(a=-2, b=-1, c=0), "width")["direction"] == "rises"
-    assert predictions.drift(engine, entries(a=-2, b=0, c=0), "width")["direction"] == "mixed"
+    for crossover in ({"past": True, "why": "past"}, {"past": False, "why": "not past"}):
+        drift = lambda arm: predictions.drift(engine, arm, "width", crossover)
+        assert drift(entries(a=0, b=0, c=0))["direction"] == "falls"
+        assert drift(entries(a=0, b=-1, c=0))["interval"] == ["-1", "0"]
+        assert drift(entries(a=-2, b=-1, c=0))["direction"] == "rises"
+        assert drift(entries(a=-2, b=0, c=0))["direction"] == "mixed"
+    past = predictions.drift(engine, entries(a=-1, b=-1, c=0), "width", {"past": True, "why": "past"})
+    assert (past["direction"], past["interval"]) == ("none", ["0", "0"]) and "why" not in past
+    found = predictions.drift(engine, entries(a=-1, b=-1, c=0), "width", {"past": False, "why": "not past"})
+    assert (found["direction"], found["why"]) == ("undetermined", "not past") and "interval" not in found
+
+
+def _mlp(base_uses):
+    """features (width, base 32) -> W1 -> hidden (width, base 64) -> head -> vocab (fixed 50), traced at ``base_uses``
+    uses per step, derived under Adam."""
+    g = Graph()
+    features, hidden = g.dim("features", width=1, base_size=32), g.dim("hidden", width=1, base_size=64)
+    h = g.linear(g.input("x", features, encoding="dense"), hidden, "W1", base_uses=base_uses)
+    g.loss(g.linear(h, g.dim("vocab", base_size=50), "head", base_uses=base_uses))
+    return derive_for(g, ADAM)
+
+
+RATIOS = [width / plan.PROXY for width in plan.WIDTHS]
+
+
+def test_one_use_per_step_is_past_the_hard_uses_crossover_and_many_are_not():
+    """At one use per step P_eff <= 1, so the meeting is h = π/2 − 1 and the step's slope is within τ from fan-in
+    (π/2 − 1)(1 − 2τ)/(2τ) ≈ 2.9: an MLP of fan-ins 32 and 64 is past it at every width ("none"). At 2¹⁰ uses h ≈ 1607
+    and the onset ≈ 8000 lies past every fan-in: "undetermined"."""
+    d = _mlp(base_uses=4)
+    onset = lambda h: h * (1 - 2 * plan.TAU) / (2 * plan.TAU)
+    one = predictions.crossover_reading(d, predictions.run_uses(d, Fraction(1, 4)), "width", RATIOS, plan.TAU)
+    assert one["past"] and one["uses"] == [1, 1] and one["fan_in"] == [32, 512]
+    assert one["meeting"] == [pytest.approx(math.pi / 2 - 1, rel=1e-3)] * 2
+    assert one["onset"] == [pytest.approx(onset(math.pi / 2 - 1), rel=1e-3)] * 2 and one["lr_drift"] <= plan.TAU
+    assert one["why"].startswith("every sign read past its onset")
+    many = predictions.crossover_reading(d, predictions.run_uses(d, Fraction(256)), "width", RATIOS, plan.TAU)
+    h = math.pi / 2 * 1024 - 1
+    assert not many["past"] and many["uses"] == [1024, 1024] and many["meeting"][1] == pytest.approx(h, rel=1e-3)
+    assert many["onset"][0] == pytest.approx(onset(h), rel=1e-3) and many["onset"][0] > many["fan_in"][1]
+    assert many["why"].startswith("2 of 2 sign reads before their onset")
+
+
+def test_the_run_shape_not_the_trace_shape_decides():
+    """Control: one trace at 4 uses per step read at two run shapes gives two verdicts, and the trace's own count gives
+    neither's; traced at 1024 uses and run at one, the verdict is the one-use run's."""
+    few, many = _mlp(base_uses=4), _mlp(base_uses=1024)
+    reading = lambda d, scale: predictions.crossover_reading(d, predictions.run_uses(d, scale), "width", RATIOS,
+                                                             plan.TAU)
+    assert reading(few, Fraction(1, 4))["past"] and not reading(few, Fraction(256))["past"]
+    assert reading(few, Fraction(1))["uses"] == [4, 4]
+    assert reading(many, Fraction(1, 1024)) == reading(few, Fraction(1, 4))
+    assert reading(few, Fraction(256)) == reading(many, Fraction(1))
+    assert predictions.run_uses(few, Fraction(1, 3)) == {"W1": None, "head": None}    # not a whole count
+
+
+@pytest.mark.parametrize("variant", list(plan.VARIANTS))
+def test_each_variant_at_the_demo_shape_is_undetermined_for_engine_and_mup_and_falls_for_sp(variant):
+    """Each variant traced at CPU sizes and read at the demo's run shape (`plan.config`'s batch and sequence, 256 ×
+    1024): every stepped sign read is far before its onset, so the Engine and μP (no update mismatch) are
+    "undetermined" and SP (its updates outgrow the Engine's) still "falls"; read at one sequence of one position,
+    the same trace gives "none"."""
+    shape = plan.config(variant, "engine", plan.PROXY, 0.0, 1)
+    cfg = tiny(variant)
+    dump, _ = predictions._variant(replace(cfg, batch_seqs=shape["batch_seqs"], seq=shape["seq"]), cfg.seq)
+    found = dump["crossover"]["width"]
+    assert dump["shape"] == {"batch": 256, "seq": 1024} and found["uses"] == [256 * 1024] * 2 and not found["past"]
+    assert found["meeting"][0] == pytest.approx(math.pi / 2 * 256 * 1024 - 1, rel=1e-3)
+    directions = {arm: axes["width"]["direction"] for arm, axes in dump["drift"].items()}
+    assert directions == {"engine": "undetermined", "sp": "falls", "mup": "undetermined"}
+    assert dump["drift"]["engine"]["width"]["why"] == found["why"]
+    dump, _ = predictions._variant(replace(cfg, batch_seqs=1, seq=1), cfg.seq)
+    assert dump["crossover"]["width"]["past"]
+    assert {arm: axes["width"]["direction"] for arm, axes in dump["drift"].items()} == {
+        "engine": "none", "sp": "falls", "mup": "none"}
 
 
 def _curves(variant, arm, optimum, noise=1e-4, shift=0.0, loss=None, seeds=FIRST):
@@ -461,13 +534,40 @@ def test_drift_test_fails_a_width_without_an_interior_minimum():
         assert (verdict, slope) == ("FAIL", None) and "no interior minimum" in why, expected
 
 
-def test_a_mixed_prediction_has_no_test(monkeypatch):
-    """"mixed": (None, None, None) before any test, even on curves whose gate would raise `verdicts.NoOptimum`."""
+@pytest.mark.parametrize("expected", ["mixed", "undetermined"])
+def test_an_untested_prediction_reports_the_slope_and_bounds_without_a_verdict(expected):
+    """"mixed" and "undetermined": no verdict, the slope and bounds "none" reads on the same curves (whose TOST
+    passes); on curves without an interior minimum no verdict either, the reason reported."""
     axis = [math.log2(width) for width in plan.WIDTHS]
-    assert plan.drift_test(_gate_input(broken=2), axis, plan.TAU, "none")[0] == "FAIL"
-    monkeypatch.setattr(verdicts, "optimum_drift", lambda *args, **kwargs: pytest.fail("tested a mixed prediction"))
-    for curves in (_gate_input(), _gate_input(broken=2)):
-        assert plan.drift_test(curves, axis, plan.TAU, "mixed") == (None, None, None)
+    tested = plan.drift_test(_gate_input(), axis, plan.TAU, "none")
+    assert tested[0] == "PASS"
+    assert plan.drift_test(_gate_input(), axis, plan.TAU, expected) == (None, *tested[1:])
+    verdict, slope, why = plan.drift_test(_gate_input(broken=2), axis, plan.TAU, expected)
+    assert (verdict, slope) == (None, None) and "no interior minimum" in why
+
+
+def test_an_undetermined_cell_stops_at_the_first_look_and_reports_its_slope(one_variant, monkeypatch):
+    """The Engine registered "undetermined": its cell is untested whatever the data (a fixed optimum, one drifting 3τ
+    per doubling, one beyond the d2048 grid), stops at the first look and reports the slope and bounds "none"'s test
+    reads at that look; the width verdicts print it as "no test"."""
+    monkeypatch.setattr(plan, "expected_drift", lambda variant, arm: "undetermined")
+    monkeypatch.setattr(plan, "ARMS", ("engine",))
+    for optimum in (_fixed(-9.0), _drifting(3 * plan.TAU)):
+        rows = _curves("dense", "engine", optimum)
+        found = plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]))
+        reference = plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]), "none")
+        assert reference[0] in ("PASS", "FAIL") and found == (None, *reference[1:3], False)
+        assert plan.look(rows, "dense", "engine") == plan.LOOKS[0] and _new("W2", rows, "engine") == set()
+        assert analyze.width_verdicts(rows)["dense", "engine"] == ("undetermined", None, *reference[1:3])
+        assert "| dense | engine | 8 | undetermined | no test |" in analyze._width_lines(rows)[0]
+    width = plan.WIDTHS[-1]
+    grid = sweep.half_grid(-9.0, plan.POINTS["width"])
+    rows = [row for row in _curves("dense", "engine", _fixed(-9.0)) if row["width"] != width]
+    rows += [{**plan.config("dense", "engine", width, lr, 1), plan.LOSS: 3 + lr}
+             for lr in [*grid, *(grid[0] - 0.5 * i for i in range(1, 2 * plan.EXTENSION_ROUNDS + 1))]]
+    verdict, slope, why, tested = plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]))
+    assert (verdict, slope, tested) == (None, None, False) and "below the extended grid" in why
+    assert plan.width_gate(rows, "dense", "engine", FIRST, plan.look_levels(plan.LOOKS[0]), "none")[0] == "FAIL"
 
 
 def test_only_no_optimum_is_a_fail_and_any_other_error_propagates(one_variant, predicting, monkeypatch):

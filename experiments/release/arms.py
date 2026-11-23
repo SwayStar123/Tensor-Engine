@@ -243,8 +243,13 @@ def _engine_key(cfg):
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
         cfg.mixers,
         None if "depth" in cfg.trace_axes else cfg.depth,
-        cfg.reference.get("trace_seqs", TRACE_BATCH),
+        trace_sequences(cfg),
     )
+
+
+def trace_sequences(cfg):
+    """The sequences of the example the engine arm traces (`_builders`), each ``cfg.seq`` positions."""
+    return cfg.reference.get("trace_seqs", TRACE_BATCH)
 
 
 def derived(cfg):

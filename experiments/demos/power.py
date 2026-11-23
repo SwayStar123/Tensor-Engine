@@ -17,6 +17,7 @@ from experiments.demos import plan
 
 LAWS = ("cubic", "edge", "quartic", "mnar", "diverge")
 VARIANT = plan.SOURCE    # the runs carry one variant's shape so `plan` reads them as one cell
+GATE = "none"    # the prediction whose test the design calibrates (the TOST), whatever predictions.json registers
 EXTENSION = 2 * plan.EXTENSION_ROUNDS    # the most points `plan.extension` adds past an edge
 
 
@@ -52,10 +53,10 @@ def runs(law, n, arm, loss):
 
 
 def fixed(law, n, arm, loss):
-    """(passed, blocks: None at a width without one, rows, tested) of the shipped gate at n compared seeds and the
-    whole level (`plan.width_gate`) on `runs`."""
+    """(passed, blocks: None at a width without one, rows, tested) of the shipped gate against GATE at n compared seeds
+    and the whole level (`plan.width_gate`) on `runs`."""
     rows, blocks = runs(law, n, arm, loss)
-    verdict, _, _, tested = plan.width_gate(rows, VARIANT, arm, plan.COMPARED[:n], verdicts.DRIFT_LEVELS)
+    verdict, _, _, tested = plan.width_gate(rows, VARIANT, arm, plan.COMPARED[:n], verdicts.DRIFT_LEVELS, GATE)
     return verdict in ("PASS", "beyond grid, consistent"), blocks, rows, tested
 
 
@@ -78,10 +79,10 @@ def decide(law, looks, arm, loss):
 
 def sequential(law, arm, loss):
     """(passed, the compared seeds spent, blocks: None at a width without one) of the shipped looks (`plan.look`, its
-    verdict at the stopping look's `plan.look_levels`) on `runs` at every look's seeds."""
+    verdict at the stopping look's `plan.look_levels`, against GATE) on `runs` at every look's seeds."""
     rows, blocks = runs(law, plan.LOOKS[-1], arm, loss)
-    n = plan.look(rows, VARIANT, arm)
-    verdict = plan.width_gate(rows, VARIANT, arm, plan.COMPARED[:n], plan.look_levels(n))[0]
+    n = plan.look(rows, VARIANT, arm, GATE)
+    verdict = plan.width_gate(rows, VARIANT, arm, plan.COMPARED[:n], plan.look_levels(n), GATE)[0]
     return verdict in ("PASS", "beyond grid, consistent"), n, blocks
 
 

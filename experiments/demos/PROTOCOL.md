@@ -16,8 +16,9 @@ Three architectures on one Llama skeleton: **dense** (every layer attention), th
 1. **Cross-architecture transfer (the headline).** The base lr is tuned once, on dense at the proxy width. Used zero-shot
    on each hybrid, with the hybrid's own engine-derived rules, at every width: is it as good as SP and μP tuned on that
    hybrid at that width?
-2. **Width transfer, per architecture.** Does the Engine's base-lr optimum stay fixed as width grows 256 → 2048, and does
-   each baseline's drift where its exponents differ from the engine's (gate 2.1)?
+2. **Width transfer, per architecture.** How does the Engine's base-lr optimum move as width grows 256 → 2048
+   (reported, not tested: "Engine and μP width drift"), and does each baseline's drift where its exponents differ from
+   the engine's (gate 2.1)?
 
 ## Model
 
@@ -119,12 +120,13 @@ from the finished ones.
 Gate 2.1's test and τ are unchanged; its level is spent over looks. The calibration laws assume a noise-to-curvature
 ratio r = σ/(κh²) (0.3 on the cubic family: sd 0.3, κh² = 1, before the per-seed tilt); at that noise the fixed 40 seeds
 reach 0.87–0.97 power (generated block; `python -m experiments.demos.power` prints the seeds each law needs). `python -m
-experiments.demos.seed_design run` simulates the Engine's TOST through the shipped path (`power.fixed`,
-`power.sequential`: `plan`'s runs and extensions, `plan.width_gate`, `plan.look`), each law's noise sd and tilt scaled
-by f (f = 1: the registered laws); the +τ and −τ draws are independent. The size is the pass rate among the ±τ draws
-whose estimand on the blocks the runs choose is in the null (|θ| ≥ τ); on the double well some ±τ draws' estimand lies
-inside ±τ, so its unconditional pass rate is higher. SP's one-sided null under the looks is not simulated.
-`seed_designs.json` holds the results and the hashes of the code and predictions they come from;
+experiments.demos.seed_design run` simulates gate 2.1's TOST ("none", `power.GATE`) on the Engine's grid through the
+shipped path (`power.fixed`, `power.sequential`: `plan`'s runs and extensions, `plan.width_gate`, `plan.look`), each
+law's noise sd and tilt scaled by f (f = 1: the registered laws); the +τ and −τ draws are independent. With the
+Engine's width drift undetermined the TOST is no registered cell's test: the simulation calibrates the gate. The size
+is the pass rate among the ±τ draws whose estimand on the blocks the runs choose is in the null (|θ| ≥ τ); on the
+double well some ±τ draws' estimand lies inside ±τ, so its unconditional pass rate is higher. SP's one-sided null
+under the looks is not simulated. `seed_designs.json` holds the results and the hashes of the code they come from;
 `test_seed_designs_block_is_current` checks both the block and the hashes, so a change to the gate, the plan or the laws
 makes them stale.
 
@@ -185,13 +187,14 @@ Ranges over the laws:
 - **Width drift** (per architecture and arm; `plan.width_gate`): gate 2.1's test, `verdicts.optimum_drift`: the OLS
   slope over log₂ width of the argmins of the local interpolants through each width's expected losses, with the
   compared seeds on seed 1's finite block, a diverged run a missing value (`plan.gate_curve`). τ = h/(2D) with D =
-  log₂(2048/256) = 3 doublings: τ = 1/12 octave per doubling. The predicted drift is the engine's (`predictions.drift`;
-  the Engine against itself: "none"). "none" passes when the slope is shown within ±τ (TOST); "falls" when its upper
-  bound is below 0; "rises" when its lower bound is above 0 (the same test on the negated lr axis); "mixed" is reported
-  without a test. Each test is one-sided at the cell's stopping look's share ("Seeds"). FAIL means not shown (the bounds
+  log₂(2048/256) = 3 doublings: τ = 1/12 octave per doubling. The predicted drift is the engine's (`predictions.drift`).
+  "none" passes when the slope is shown within ±τ (TOST); "falls" when its upper bound is below 0; "rises" when its
+  lower bound is above 0 (the same test on the negated lr axis); "mixed" and "undetermined" are reported without a test
+  (the slope and its bounds, no verdict; the cell stops at the first look). Each test is one-sided at the cell's stopping look's share ("Seeds"). FAIL means not shown (the bounds
   miss, or the data show no optimum, `verdicts.NoOptimum`), not shown to drift. Gated on the Engine and SP arms; μP's 3
   seeds make its slope and bounds descriptive. A width whose optimum lies beyond its extended grid decides without the
-  test: "beyond grid, consistent" where the prediction drifts that way (falls: below; rises: above), else FAIL.
+  test: "beyond grid, consistent" where the prediction drifts that way (falls: below; rises: above), else FAIL (no
+  verdict for an untested prediction).
 - **Cross-architecture headline** (`analyze.headline`; per architecture, baseline and width; dense above the proxy,
   each hybrid at every width): the Engine zero-shot from dense (the architecture's engine rules at dense's Engine proxy
   optimum) minus the baseline tuned on that architecture at that width (the best seed-mean point of its compared block,
@@ -200,7 +203,9 @@ Ranges over the laws:
   (`verdicts.non_inferior`): "superior" (shown below 0), "non-inferior" (shown below Δ) or "not shown"; Δ = κ_lcb h²/8,
   the release's rule (`analyze.margin`: the curvature's 0.95 lower bound from the architecture's Engine on those seeds at
   the proxy anchor; none without a positive bound). Δ's own bound holds at 0.05, so the level is ≤ 0.10. SP is gated;
-  μP descriptive.
+  μP descriptive. Its dependence on the width drift: if the Engine's optimum moves θ octaves per doubling, the
+  zero-shot point pays |θ|·3 octaves of mistuning at d2048, inside the grid's resolution only for |θ| ≤ τ. Stated, not
+  a test.
 - **Cross-architecture cost** (`analyze.cross_costs`; per hybrid and width): the hybrid's Engine at dense's proxy optimum
   minus at its own, paired over the same 8 seeds (`verdicts.interval`), with its diverged count, and the octaves from
   dense's optimum to the hybrid's own. Reported, not a gate.
@@ -210,8 +215,23 @@ Ranges over the laws:
   its update entry exponent minus the engine's along width, per trained parameter (`predictions.drift`). If the engine's
   coefficients keep the optimum fixed, a global base lr can follow only a compromise of the mismatched groups: its slope
   is read within [−max δ_p, −min δ_p]; "falls" if every nonzero δ_p is positive, "rises" if every one is negative,
-  "mixed" otherwise, "none" if all vanish. Init mismatches and the engine's derived multipliers (`Derivation.factors`,
-  which the baselines lack) are listed, not read.
+  "mixed" otherwise. If all vanish: "none" only if every stepped sign read is past its hard-uses crossover at the run's
+  own shape (batch 256 × sequence 1024, not the trace's; `predictions.crossover_reading`: the sign law at P_eff = the
+  hard use count keeps the lr holding the step within τ per doubling at every width), else "undetermined", with no
+  slope interval registered. That onset is on the step: the map from it to the loss's lr optimum is not derived. Init
+  mismatches and the engine's derived multipliers (`Derivation.factors`, which the baselines lack) are listed, not
+  read.
+- **Engine and μP width drift (dense, GDN, KDA): undetermined, not tested** ("Predictions"). The derived width
+  exponents hold only past each sign read's finite-width crossover (P300 (8)). The derivation bounds it only by the
+  hard use count, whose crossover fan at 256 × 1024 positions per step the generated block gives against the widths'
+  fan-ins, and derives nothing about where it sits in training. SP's "falls" is unchanged: a mismatch relative to the
+  Engine; the crossover adds the same nonnegative term to every Adam arm, so its one-sided test is conservative by at
+  most that term.
+- **Advisory, not a test and not a registered prediction** (the referee's measurement, `HARD_crossover_demo.md`,
+  4b33185, the Engine arm at this shape, step one): the meeting fans are 61–100 (dense hidden matrices), 6–7 (`wo`),
+  89 / 122 (head, uniform / target-weighted rows) and 69–151 (hybrids): every width is past its meeting and none on
+  its plateau. Past step five dense's blocks 1–3 and head read ≤ 13; block 0's token readers are not bounded (71–274
+  in the one trained probe at this batch).
 - `python -m experiments.demos.analyze --root ROOT` computes every verdict; a section still waiting for runs says which.
 
 ## Arm (d): theory-converted constants across a pair (d-init)
@@ -382,3 +402,7 @@ contingency, $1,283 at $2 and $962 at $1.5 per GPU-h; at 16 (the cubic law's exp
   (`verdicts.NoOptimum` in the gate).
 - 2026-11-18, before any run: predictions and arm (d)'s inputs regenerated on train 1123 (#283's ε sizing, #277's
   κ particle-bias refusal, #259's gates): KDA's `f_down` / `f_up` ε exponents and the stated sets move; no pair fires.
+- 2026-11-23, before any run (referee, `HARD_crossover_demo.md`, 4b33185): the Engine's and μP's width drift on every
+  architecture "none" → "undetermined", untested (their slope and bounds reported, the cells stop at the first look):
+  "none" now needs every stepped sign read past its hard-uses crossover at the run's shape, which none is; the seed
+  designs simulate the gate against "none" itself (`power.GATE`), not the registered prediction.

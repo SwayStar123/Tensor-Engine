@@ -144,7 +144,7 @@ def test_inputs_hash_sources_with_line_endings_normalised(tmp_path, monkeypatch)
     source.write_bytes(b"a = 1\nb = 2\n")
     lf = seed_design.inputs()
     assert lf[str(source)] == hashlib.sha256(b"a = 1\nb = 2\n").hexdigest()
-    assert lf.keys() == {str(source), "experiments/demos/predictions.json"}
+    assert lf.keys() == {str(source)}
     source.write_bytes(b"a = 1\r\nb = 2\r\n")
     assert seed_design.inputs() == lf
     source.write_bytes(b"a = 1\nb = 3\n")

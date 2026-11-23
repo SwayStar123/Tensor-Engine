@@ -247,28 +247,30 @@ def _mirrored(curves):
     return [([-x for x in reversed(grid)], [row[::-1] for row in table]) for grid, table in curves]
 
 
+TESTS = {"none": "fixed", "falls": "falls", "rises": "falls"}    # a tested prediction's `optimum_drift` verdict
+
+
 def drift_test(curves, axis, tolerance, expected, levels=verdicts.DRIFT_LEVELS):
     """(verdict, slope, bounds) of `verdicts.optimum_drift` at ``levels`` for the predicted ``expected`` drift: "none"
-    (TOST within ±tolerance), "falls" / "rises" (one-sided), "mixed" no test (verdict None). FAIL: not shown
-    (the data show no optimum, `verdicts.NoOptimum`, or the bounds miss)."""
-    key = {"none": "fixed", "falls": "falls", "rises": "falls"}.get(expected)
-    if key is None:
-        return None, None, None
+    (TOST within ±tolerance), "falls" / "rises" (one-sided); any other ("mixed", "undetermined") no test (verdict
+    None), its slope and bounds reported. FAIL: not shown (the data show no optimum, `verdicts.NoOptimum`, or the
+    bounds miss)."""
+    key = TESTS.get(expected)
     try:
         found = verdicts.optimum_drift(_mirrored(curves) if expected == "rises" else curves, axis, tolerance, levels)
     except verdicts.NoOptimum as failure:
-        return "FAIL", None, str(failure)
+        return None if key is None else "FAIL", None, str(failure)
     sign = -1 if expected == "rises" else 1
     slope = None if found["slope"] is None else sign * found["slope"]
     bounds = sorted(sign * bound for bound in found["bounds"])
-    return ("PASS" if found[key] else "FAIL"), slope, bounds
+    return None if key is None else "PASS" if found[key] else "FAIL", slope, bounds
 
 
 CONSISTENT = {"falls": "below", "rises": "above"}    # the side of the extended grid a predicted drift leaves it on
 
 
 def expected_drift(variant, arm):
-    """The cell's predicted width drift (`predictions.drift`, the Engine's against itself: "none")."""
+    """The cell's predicted width drift (`predictions.drift`)."""
     return registered_predictions()["variants"][variant]["drift"][arm]["width"]["direction"]
 
 
@@ -282,13 +284,14 @@ def look_levels(n):
     return share_levels(SPENDING[LOOKS.index(n)])
 
 
-def width_gate(rows, variant, arm, seeds, levels):
-    """(verdict, slope, bounds, tested) of the cell's width drift on ``seeds`` at ``levels``: `drift_test`'s; a width
-    whose optimum lies beyond its extended grid (`BeyondGrid`) decides without the test, "beyond grid, consistent"
-    where the prediction drifts that way, else FAIL (undetermined at the proxy: no optimum to transfer); every seed-1
-    run of a grid diverged: undetermined; a seed-1 block under 3 points: FAIL (no interpolant, whatever the seeds).
-    ``tested``: whether the verdict came from the test (more seeds can move it)."""
-    expected = expected_drift(variant, arm)
+def width_gate(rows, variant, arm, seeds, levels, expected=None):
+    """(verdict, slope, bounds, tested) of the cell's width drift on ``seeds`` at ``levels`` against ``expected`` (None:
+    its registered prediction, `expected_drift`): `drift_test`'s; a width whose optimum lies beyond its extended grid
+    (`BeyondGrid`) decides without the test, "beyond grid, consistent" where the prediction drifts that way, else FAIL
+    (no verdict for an untested prediction; undetermined at the proxy: no optimum to transfer); every seed-1 run of a
+    grid diverged: undetermined; a seed-1 block under 3 points: FAIL (no interpolant, whatever the seeds; no verdict
+    for an untested prediction). ``tested``: whether the verdict came from the test (more seeds can move it)."""
+    expected = expected or expected_drift(variant, arm)
     try:
         curves = [gate_curve(rows, variant, arm, width, seeds) for width in WIDTHS]
     except Diverged as undetermined:
@@ -296,26 +299,30 @@ def width_gate(rows, variant, arm, seeds, levels):
     except BeyondGrid as beyond:
         if beyond.width == PROXY:
             return "undetermined", None, str(beyond), False
+        if expected not in TESTS:
+            return None, None, str(beyond), False
         return ("beyond grid, consistent" if CONSISTENT.get(expected) == beyond.side else "FAIL"), None, str(beyond), False
     if short := [(width, len(lrs)) for width, (lrs, _) in zip(WIDTHS, curves) if len(lrs) < 3]:
-        verdict = "FAIL" if expected in ("none", "falls", "rises") else None
+        verdict = "FAIL" if expected in TESTS else None
         return verdict, None, f"seed 1's block at d{short[0][0]} has {short[0][1]} point(s): no interpolant", False
     verdict, slope, bounds = drift_test(curves, [math.log2(width) for width in WIDTHS], TAU, expected, levels)
     return verdict, slope, bounds, verdict is not None
 
 
-def stops(rows, variant, arm, n):
-    """Whether a gated cell stops at look ``n``: its gate passes at the look's share (`look_levels`), or its verdict
-    is not the test's (more seeds cannot move it); `verdicts.Pending` while a run of the look is absent."""
-    verdict, _, _, tested = width_gate(rows, variant, arm, COMPARED[:n], look_levels(n))
+def stops(rows, variant, arm, n, expected=None):
+    """Whether a gated cell stops at look ``n``: its gate (`width_gate`, against ``expected``) passes at the look's share
+    (`look_levels`), or its verdict is not the test's (more seeds cannot move it); `verdicts.Pending` while a run of the
+    look is absent."""
+    verdict, _, _, tested = width_gate(rows, variant, arm, COMPARED[:n], look_levels(n), expected)
     return verdict == "PASS" or not tested
 
 
-def look(rows, variant, arm):
-    """The cell's look (LOOKS): the first whose runs are not all in or at which it `stops`, else the last."""
+def look(rows, variant, arm, expected=None):
+    """The cell's look (LOOKS): the first whose runs are not all in or at which it `stops` (against ``expected``), else
+    the last."""
     for n in LOOKS[:-1]:
         try:
-            if stops(rows, variant, arm, n):
+            if stops(rows, variant, arm, n, expected):
                 return n
         except verdicts.Pending:
             return n
