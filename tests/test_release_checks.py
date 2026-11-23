@@ -86,8 +86,8 @@ def _stepped(r):
 
 
 def _law_uses(graph) -> dict:
-    """{parameter: its op} of the parameters the finite law reads: used by one op, a linear map of a computed tensor
-    (not a graph input such as token ids)."""
+    """{parameter: its op} of the parameters the finite law reads: used by one op, a linear map of a computed tensor.
+    The rest (shared or multi-use matrices, lookups of token ids) keep their derivation rows at SMALL_SIZES."""
     uses = {}
     for op in graph.ops:
         if op.param is not None:
@@ -153,6 +153,7 @@ def _first_steps(model, first_seed=0, perturbed=()) -> dict:
         actions[ratio] = []
         for seed, m in zip(seeds, runs[ratio]):
             a, norms = _actions(r, uses, ratio, seed)
+            # float64, one thread order: the same draws give bit-equal gradients
             assert norms == m.grad_f2, f"the kernels' pass is not the measured step's at width ratio {ratio}, seed {seed}"
             actions[ratio].append(a)
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
@@ -343,7 +344,7 @@ def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypa
     fired = {group: _missed(checks(model, perturbed=targets), underpowered=False) for group, checks in groups.items()}
     for group, checks in groups.items():
         planted_keys = set()
-        for target in (exponent, law) if checks is _first_steps else (exponent,):
+        for target in {"release conformance": (exponent,), "release first step": (exponent, law)}[group]:
             mine = {k for k in own(fired[group], target) if k[1] in ("delta", LAW) and raised(checks, k)}
             assert mine, (target, fired[group])
             planted_keys |= mine

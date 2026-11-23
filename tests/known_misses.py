@@ -51,21 +51,17 @@ _TIED_CAUSE = ("undiagnosed: not Adam's eps, the CLT reading or the graph's posi
                "each position's input like T^-1/2 down to an input-dim floor, a crossover the engine does not model")
 
 _RELEASE_TODO = "todo R4 'Release readiness': diagnose the release models' misses (tests/test_release_checks.py)"
-_JOINT_LOGITS = ("the logits' JOINT change under every group's first step, not a check of the head's own rule (the "
-                 "head's own step is a first-step 'finite law' row, and passes): the upstream matrices' steps, not yet "
-                 "coherent at these widths, read through the init readout; no closed prediction exists (it needs each "
-                 "layer's backward kernel)")
-_JOINT_TODO = ("results/pro_answers/verify/release_misses_diagnosis.md (cl-diagnose-misses) section 3, theory item 4: "
-               "the logits' joint first-step change")
-_KDA_GATE = ("KDA's decay gate's JOINT change under every group's first step (diagnosis section 4): f_down's own "
-             "step is the sign law's crossover and passes its 'finite law' row; f_up's own step (its input f_down's "
-             "output, n^-1/2 at init) and the upstream stream's change read through init f_down fall like n^-1/2 at "
-             "step 1, as the isolated-step derivation says; the joint change has no closed prediction")
-_WRONG_EXPONENT = ("unexplained by the init reading (it equals the training one here): a candidate wrong exponent, the "
-                   "only ones left among DeepSeek-V4.1's rows (diagnosis section 7)")
-_V41_CHANGES = ("undiagnosed: DeepSeek-V4.1's joint change rows offset about -1/2 (mHC and compressed-attention "
-                "projections and their products): most likely the sign step's crossover and init-vanishing parts, as "
-                "in KDA's gate; not measured (diagnosis section 7)")
+_JOINT_LOGITS = ("the logits' JOINT change under every group's first step, not the head's own rule (its own step is a "
+                 "passing 'finite law' row): upstream sign steps not yet coherent, read through the init readout")
+_JOINT_TODO = ("results/pro_answers/verify/release_misses_diagnosis.md (branch cl-diagnose-misses) sections 3 and 6.4: "
+               "the logits' joint first-step change, a theorem to ask for")
+_KDA_GATE = ("the decay gate's JOINT change: f_down's own step passes its 'finite law' row; f_up's own step and the "
+             "upstream change read through init f_down fall like n^-1/2 at step 1 (diagnosis section 4)")
+_WRONG_EXPONENT = ("no explanation or candidate cause (the init reading equals the training one here): a candidate "
+                   "wrong exponent (diagnosis section 7)")
+_V41_CHANGES = ("undiagnosed: joint change rows offset about -1/2 (mHC and compressed-attention projections, their "
+                "products, the logits: not the head's own step, a passing 'finite law' row); most likely the sign "
+                "step's crossover and init-vanishing parts, as in KDA's gate; not measured (diagnosis section 7)")
 _UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
 _LAW_UNDERPOWERED = ("unresolved: an mHC pre-mix matrix (its input a stream mix, not Gaussian coordinates) 0.04 below "
                       "the finite law, within FINITE_LAW but underpowered at STEP_SEEDS")
@@ -139,8 +135,6 @@ _RELEASE = (
         ('width', 'delta', 'sqrt_softplus_1'): 'slope -0.48 se 0.007 against +0.00',
         ('width', 'delta', 'collapse.fn.weight'): 'slope -0.47 se 0.009 against +0.00',
         ('width', 'delta', 'mul_27'): 'slope -0.49 se 0.009 against +0.00',
-    }),
-    ("deepseek_v41", "release conformance", _JOINT_LOGITS, _JOINT_TODO, {
         ('width', 'delta', 'head.weight'): 'slope -0.41 se 0.003 against +0.00',
     }),
     ("deepseek_v41", "release conformance", _UNDERPOWERED, _RELEASE_TODO, {
