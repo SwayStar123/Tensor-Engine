@@ -67,7 +67,7 @@ from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
                            TRAINED_GAIN_READING, Assumptions, Coherence, Decided, Decision, GradientScale, Stated,
-                           beside, floor_attained)
+                           beside, floor_attained, floor_branch)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
@@ -521,9 +521,8 @@ class Primitive:
 
     def eps_moment(self, op: Op, ins: list[Mono], bases: list[float | None]) -> tuple[Mono, float | None, bool] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
-        over the quantity's base value, from the inputs' declared base values ``bases`` (`declared_base`) with
-        every base constant the rules leave open at 1, None: unknown; whether that is the value, not an upper bound of
-        it: a statistic of undeclared size read at one entry), None: no epsilon."""
+        over the quantity's base value from the inputs' ``bases`` (`declared_base`), None: unknown; whether that is
+        the value, not only an upper bound of it), None: no epsilon."""
         return None
 
     def floor_bound(self, op: Op) -> bool:
@@ -1453,15 +1452,37 @@ def reads_scale(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]]) -> bo
     return False
 
 
-def floor_read(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided, ...]:
-    """`floor_premises` of each side of ``op``'s floored divisor a consumer reads: its output's scale (`reads_scale`),
-    and its backward where the pass forms an input's gradient for a trainable parameter upstream."""
+def floor_ratio(eps: float, base: float | None) -> float | None:
+    """``eps`` over a moment of base value ``base`` squared (None: unknown; inf for a zero base)."""
+    return None if base is None else eps / base ** 2 if base else math.inf
+
+
+def branch_stated(op: Op, d: Derivation) -> Stated | None:
+    """`assumptions.floor_branch` of ``op`` where its moment moves along some axis (the branches' exponents differ);
+    None at order 0 on every axis, where they agree."""
+    from . import of
+    bases = {t.name: declared_base(t) for t in op.inputs}
+    found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
+    if found is None or not found[0].axes:
+        return None
+    read = ", ".join(f"{name}: {'not derived' if base is None else f'{base:g}'}" for name, base in bases.items())
+    return floor_branch(op.output.name, of(op).floor_bound(op), f"its inputs' declared base values ({read})")
+
+
+def floor_read(op: Op, d: Derivation, readers: Mapping[Tensor, list[Op]],
+               output: bool | None = None) -> tuple[Stated | Decided, ...]:
+    """What reading ``op``'s floored divisor rests on, per side a consumer reads (`floor_premises`): its output's scale
+    (``output``; default `reads_scale`); its one factor 1 / D where the backward forms an input's gradient for a
+    trainable parameter upstream, or the output read passes on an input's change. With either, its branch
+    (`branch_stated`)."""
     from ..solve import upstream_params     # cycle: solve imports the primitives
-    out = floor_premises(op, d, "output") if reads_scale(op, d, readers) else ()
+    read = reads_scale(op, d, readers) if output is None else output
     formed = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
-    if formed and upstream_params(list(op.inputs)) & d.params.keys():
-        out += floor_premises(op, d, "gradient")
-    return out
+    passed = (formed and bool(upstream_params(list(op.inputs)) & d.params.keys())
+              or read and any(d.delta.get(t.name) is not None for t in op.inputs))
+    out = (floor_premises(op, d, "output") if read else ()) + (floor_premises(op, d, "gradient") if passed else ())
+    branch = branch_stated(op, d) if out else None
+    return out if branch is None else (branch, *out)
 
 
 def gradient_formed(op: Op, d: Derivation, index: int) -> bool:

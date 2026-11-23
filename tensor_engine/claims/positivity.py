@@ -656,12 +656,14 @@ def _backward_entries(op, init) -> bool:
     return backward_entries(op, init.graph)
 
 
+# a norm's backward roles on its floor-bound branch (`norm.through_floor`; a centred norm's base moment is not derived)
+_FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
-       for role in ('in0: g+sigma-x0', 'in0: g-x0', 'in0: g+sigma', 'in0: g')},
+       for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD * (kind != 'layer')},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -1222,7 +1224,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): f'conditional: {kind}_norm_backward given {shares}'
        for kind, shares in (('l2', 'bounded radial share'), ('rms', 'bounded radial share'),
                             ('layer', 'bounded centred share'))
-       for role in ('in0: g+sigma-x0', 'in0: g-x0', 'in0: g+sigma', 'in0: g')},
+       for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD * (kind != 'layer')},
     # an l2 norm's floor-bound branch reads the vector length size / 2 (`norm.ROOT`)
     **{('norm', 'backward', 'l2_norm_output', 0, role): 'exact' for role in ('in0: g+sigma', 'in0: g')},
     ('norm', 'param_activation', 'gain_param_gradient', 0, '1'):

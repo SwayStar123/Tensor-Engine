@@ -51,7 +51,7 @@ from .onset import gradient_tracked, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
-from .primitives.base import weights_logits
+from .primitives.base import branch_stated, weights_logits
 from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
@@ -2014,10 +2014,11 @@ def law_free(graph, op) -> str | None:
     return None
 
 
-def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
+def _smallest_ratio(op, executions, below: bool = False) -> tuple[float, int, int] | str:
     """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
-    an uncentred one), or why there is none (a non-finite epsilon). A non-finite moment raises."""
+    an uncentred one), or why there is none (a non-finite epsilon). ``below``: the smallest ratio of the epsilon to a
+    row's moment instead, every row read. A non-finite moment raises."""
     ratios, rows, zero = [], 0, 0
     for xs, w, ctx in executions:
         try:
@@ -2032,8 +2033,12 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
             return f"a non-finite epsilon {eps}"
         if not torch.isfinite(moment).all():
             raise FloatingPointError(f"{op.output.name}: a non-finite row moment at init")
-        read = moment > floor
         rows += moment.numel()
+        if below:
+            largest = moment.max().item()
+            ratios.append(eps / largest if largest else math.inf)
+            continue
+        read = moment > floor
         zero += int((~read).sum())
         if read.any():
             ratios.append(math.inf if eps == 0 else (moment[read].min() / eps).item())
@@ -2042,17 +2047,10 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
     return min(ratios), rows, zero
 
 
-def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """A diagnostic of the branch a floored divisor's rows sit in at the base build, at init (the rules read the
-    branch its declared base moment selects, `Primitive.floor_bound`): per op with an eps moment
-    (`Primitive.eps_moment`), each seed's smallest ratio of a sampled row's normalising moment to its epsilon
-    (`_smallest_ratio`; at least 1: every sampled row is on the eps-free branch, attenuated by at most 1/2); an op
-    whose sampled rows include zero ones (data-dependent) is partial; one whose inputs as executed are no evidence
-    about the user's data (`model.undeclared`) is unmeasured. It is no premise: it sets no coefficient and
-    discharges no assumption."""
-    d = model.derivation
-    stating = [op for op in d.graph.ops
-               if of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs)) is not None]
+def _row_margins(model, stating: dict, seeds: int, first_seed: int) -> CheckReading:
+    """Per op of ``stating`` (op -> whether its rows are read below their epsilon), each seed's `_smallest_ratio`; an
+    op whose sampled rows include zero ones (data-dependent) is partial, one whose inputs as executed are no evidence
+    about the user's data (`model.undeclared`) unmeasured."""
     unmeasured = {op.output.name: why for op in stating if (why := model.undeclared(op)) is not None}
     ops = [op for op in stating if op.output.name not in unmeasured]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
@@ -2066,7 +2064,7 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
             raise ValueError(f"{type(model).__name__}.executions returned nothing for {', '.join(unread)}")
         for op in ops:
             found = executed[op]
-            reading = found if isinstance(found, str) else _smallest_ratio(op, found)
+            reading = found if isinstance(found, str) else _smallest_ratio(op, found, stating[op])
             if isinstance(reading, str):
                 unmeasured.setdefault(op.output.name, reading)
             else:
@@ -2077,6 +2075,28 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
     partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
                for name, (zero, rows) in zero_rows.items() if zero}
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
+
+
+def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """A diagnostic at init, at the base build: per op with an eps moment (`Primitive.eps_moment`), each seed's
+    smallest ratio of a sampled row's normalising moment to its epsilon (at least 1: every sampled row is above its
+    floor, attenuated by at most 1/2). It is no premise and discharges nothing; the branch the rules read is
+    `floor_branch`'s."""
+    d = model.derivation
+    return _row_margins(model, {op: False for op in d.graph.ops if of(op).eps_moment(
+        op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs)) is not None}, seeds, first_seed)
+
+
+def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
+    """`assumptions.floor_branch` checked at init, at the base build: per op stating it, each seed's margin on the side
+    its rules read (`Primitive.floor_bound`): the smallest row moment over its epsilon on the eps-free branch, the
+    epsilon over the largest row moment on the floor-bound one. It validates; it sets no coefficient."""
+    d = model.derivation
+    stating = {op: of(op).floor_bound(op) for op in d.graph.ops if branch_stated(op, d) in d.stated}
+    return _row_margins(model, stating, seeds, first_seed)
+
+
+floor_branch.checks = CHECKS[floor_branch.__name__]
 
 
 def param_uses(graph, name: str) -> list:

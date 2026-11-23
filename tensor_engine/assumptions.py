@@ -168,7 +168,7 @@ class Rung(Choice):
 
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
-CHECKS = {"dense_gradient_support": ("dense gradient support",),
+CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids",),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",)}
 
@@ -1753,9 +1753,9 @@ _FLOOR_OUTPUT = (
     "E m does not give (m = N with probability 1/N: E m = 1, E A ~ 1/N). Read as attained: a share of rows bounded "
     "below along the scaling axes keeps m at least a constant times E m")
 _FLOOR_GRADIENT = (
-    "the backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain. The rule "
-    "reads the input gradient at E |u|^2 over E m, or over eps on the floor-bound branch (E m at most eps at the base "
-    "build). Under the rows' joint law of (u, m) that is neither a bound "
+    "the backward is (u_perp + rho u_par) / D, rho = eps / (m + eps), u the output gradient times the gain; an input "
+    "change passes the same way. The rule reads the one factor 1 / D at E m, or at eps on the floor-bound branch "
+    "(E m at most eps at the base build). Under the rows' joint law of (u, m) that is neither a bound "
     "(rows near zero: m = N^a Z^2 gives E 1/(m + eps) ~ N^(-a/2), not N^-a) nor given by a floor on most rows' output "
     "(the cotangent may weight the others; two floored factors need E[s_q^2 s_k^2], not their marginals). Read as the "
     "gradient's order: E[|u_perp|^2 / (m + eps)] is of the order E |u|^2 / (E m + eps)")
@@ -1776,6 +1776,17 @@ def floor_attained(side: str, name: str) -> Stated:
         return Stated("floored divisor gradient at its mean moment at init", f"{name}: {_FLOOR_GRADIENT}, {init}",
                       remainder=trained)
     raise ValueError(f"floored divisor side {side!r}: one of {FLOOR_SIDES}")
+
+
+def floor_branch(name: str, bound: bool, bases: str) -> Stated:
+    """Which side of its floor op ``name``'s base moment is read on (`primitives.base.Primitive.floor_bound`), stated
+    where the two branches' exponents differ (`primitives.base.floor_read`); ``bases``: what it is read from."""
+    side, branch = ("at most", "floor-bound") if bound else ("above", "eps-free")
+    return Stated("floored divisor base branch",
+                  f"{name}: at the base build every row's normalising second moment is {side} its epsilon, so the "
+                  f"rules read the {branch} branch, whose exponents differ from the other's along the axes the moment "
+                  f"moves on. Read from {bases}, with the data's scale, the init constants and every other base "
+                  "constant the rules leave open at 1.", check="floor_branch")
 
 
 # What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).

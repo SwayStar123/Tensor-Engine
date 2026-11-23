@@ -843,3 +843,67 @@ def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its
     null, below, above = _bracket(read, OUTPUT_NORM_EPS, [name])
     assert null.refuted == (name,) and all(r < 1 for r in null.margins[name]) and not null.unmeasured
     assert below.confirmed and above.refuted == (name,)
+
+
+# ----- the branch statement and its check (`assumptions.floor_branch`, `validate.floor_branch`) -----
+
+BRANCH = "floored divisor base branch"
+
+
+def _branch(d):
+    return [s for s in d.stated if s.name == BRANCH]
+
+
+def _at_scale(shipped: ShippedModel, factor: float) -> Replayed:
+    """``shipped`` with every recorded input of its ops scaled by ``factor``: the data, or a tuned base constant, off
+    the unit value the branch is read at."""
+    def executions(ops, seed):
+        return {op: [([x * factor for x in xs], w, ctx) for xs, w, ctx in found]
+                for op, found in shipped.executions(ops, seed).items()}
+    return Replayed(shipped.derivation, executions)
+
+
+@pytest.mark.parametrize("factor, base_factor, kind, clamp, bound, moved", [
+    (Mono.of(width=-1), 1e-4, "rms", False, True, 1e3),     # B: floor-bound as built, above its floor at data x1e3
+    (ONE, 1e-9, "l2", True, True, 1e6),                     # A'': likewise under a clamp
+    (ONE, 1.0, "l2", True, False, 1e-8),                    # a clamped l2 norm above its floor, below it at data x1e-8
+    (Mono.of(width=-1), 1.0, "rms", False, False, 1e-8),    # the eps-free branch of B's graph
+], ids=["B", "A''", "clamped_eps_free", "eps_free"])
+def test_the_branch_is_stated_where_it_sets_exponents_and_its_check_refutes_a_base_on_the_other_side(
+        factor, base_factor, kind, clamp, bound, moved):
+    """A moment moving along width: the side of the floor its base value is read on is stated (the unit base constants
+    it rests on named), confirmed by its check as built and refuted where the executed rows sit on the other side."""
+    from tensor_engine.validate import floor_branch
+    d = derive_for(_scaled_mlp(factor, base_factor, kind, clamp), ADAM)
+    (stated,) = _branch(d)
+    assert stated.rung is Rung.CHECKABLE and of(_norm(d, "norm")).floor_bound(_norm(d, "norm")) is bound
+    assert ("at most" in stated.statement) is bound and "scaled: " in stated.statement
+    shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4)
+    built = floor_branch(shipped, seeds=SEEDS)
+    assert built.confirmed and set(built.margins) == {"norm"}
+    off_side = floor_branch(_at_scale(shipped, moved), seeds=SEEDS)
+    assert off_side.refuted == ("norm",) and all(margin < 1 for margin in off_side.margins["norm"])
+
+
+@pytest.mark.parametrize("base_factor", [1.0, 1e-4], ids=["above", "below"])
+def test_no_branch_is_stated_where_both_share_their_exponents(base_factor):
+    """A moment of order 0 on every axis: either branch gives the same exponents, so nothing rests on the choice and
+    the check reads no op."""
+    from tensor_engine.validate import floor_branch
+    d = derive_for(_scaled_mlp(ONE, base_factor), ADAM)
+    assert not _branch(d)
+    found = floor_branch(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4), seeds=SEEDS)
+    assert not found.margins and not found.unmeasured
+
+
+def test_a_floor_bound_norms_gain_reads_the_attenuated_entries():
+    """B with its trainable gain: the gain multiplies normalised entries of scale m^1/2 / eps^1/2, so its gradient and
+    its update's change of the output carry that factor; the measured slopes are the derived ones."""
+    from tensor_engine.validate import SMALL_SIZES, conformance, off
+    graph = _scaled_mlp(Mono.of(width=-1), 1e-4)
+    d = derive_for(graph, ADAM)
+    assert d.params["norm"].grad == d.grad["norm"] + d.forward["scaled"]
+    base = {name: dim.base_size for name, dim in graph.dims.items()}
+    checks = [c for c in conformance(graph, ADAM, "width", WIDTHS, base=base, seeds=2 * SEEDS)
+              if (c.quantity, c.name) in {("param", "norm"), ("delta", "norm")}]
+    assert len(checks) == 2 and not off(checks, SMALL_SIZES)

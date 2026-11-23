@@ -134,7 +134,8 @@ def zero_gain_norm_graph() -> Graph:
 
 def floor_bound_graph() -> Graph:
     """Each norm kind and a normalised stream fed below their eps at the base build (a fixed multiplier of base value
-    1e-8): their rules read the floor-bound branch (`Primitive.floor_bound`)."""
+    1e-8): the rms and l2 norms' and the stream's rules read the floor-bound branch (`Primitive.floor_bound`), the
+    layer norm's (its centred moment not derived) the eps-free one."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1, base_size=32), g.dim("out")
     h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
@@ -1814,8 +1815,8 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
 
 @requires_lean
 def test_lean_takes_the_floor_bound_arms_python_takes():
-    """Lean reads `floor_bound` as Python does: true on `floor_bound_graph`'s norms and renormalised residual, false on
-    `layer_norm_graph`'s norm; the field sent as 0 fails."""
+    """Lean reads `floor_bound` as Python does, true and false (`floor_bound_graph`, `layer_norm_graph`); the field
+    sent as 0 fails."""
     graphs = ("frontier_floor_bound", "frontier_layer_norm")
     queries = _flag_queries(graphs)
     seen = {(rule, read["floor_bound"]) for rule, read in queries.values() if "floor_bound" in read}

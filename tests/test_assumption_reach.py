@@ -743,3 +743,48 @@ def test_decided_only_families_are_not_assumptions_in_the_family_table():
         assert f"| {n} | derived |" in decided
     assert "unexercised" not in "".join(l for l in families.splitlines() if any(n in l for n in names))
 
+
+
+# ----- the shipped checked statement of a floored divisor's branch (`assumptions.floor_branch`) -----
+
+def _moving_norm_mlp(built: bool = True) -> Graph:
+    """`_norm_mlp` with a width^-1 multiplier before the norm: its moment moves along width, so its branch is stated;
+    ``built``: with its base build declared."""
+    from tensor_engine import Mono
+    g = Graph()
+    d_in, n, d_out = (g.dim(name, base_size=size if built else None, **axes)
+                      for name, size, axes in (("in", 16, {}), ("hidden", 32, {"width": 1}), ("out", 8, {})))
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono.of(width=-1), "scaled")
+    g.loss(g.linear(g.norm(h, "norm", eps=1e-6), d_out, "W_out"))
+    return g
+
+
+class _OffScale:
+    """A shipped model whose recorded op inputs are scaled: its data off the unit scale the branch is read at."""
+    def __init__(self, shipped, factor: float):
+        self.shipped, self.factor = shipped, factor
+
+    def __getattr__(self, name):
+        return getattr(self.shipped, name)
+
+    def executions(self, ops, seed):
+        return {op: [([x * self.factor for x in xs], w, ctx) for xs, w, ctx in found]
+                for op, found in self.shipped.executions(ops, seed).items()}
+
+
+def test_the_branch_statement_counts_as_checked_only_where_its_check_confirms():
+    """The branch the rules read is stated with its check (`validate.floor_branch`): checked on the model as built,
+    refuted on data that puts every row below the floor (the derivation read it above), unmeasured without a base
+    build; only the first is off the unchecked count."""
+    name = "floored divisor base branch"
+    d = derive_for(_moving_norm_mlp(), ADAM)
+    rules_list = [parameterize(d, ADAM)]
+    shipped = validate.ShippedModel(d, ADAM)
+    confirmed = _assess(d, rules_list, shipped)
+    assert confirmed["stated"][name]["rung"] == Rung.CHECKABLE.value and confirmed["stated"][name]["status"] == "checked"
+    refuted = _assess(d, rules_list, _OffScale(shipped, 1e-8))
+    assert refuted["stated"][name]["status"] == "refuted" and refuted["stated"][name]["refuted"] == ["norm"]
+    assert reach.unchecked(refuted) == reach.unchecked(confirmed) + 1
+    unbuilt = derive_for(_moving_norm_mlp(built=False), ADAM)
+    found = _assess(unbuilt, [parameterize(unbuilt, ADAM)], validate.ShippedModel(unbuilt, ADAM))["stated"][name]
+    assert found["status"] == "unmeasured" and "no base build" in found["unmeasured"]["norm"]

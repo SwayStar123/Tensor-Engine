@@ -7,8 +7,6 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
-import math
-
 from .. import measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
@@ -22,7 +20,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence,
                    DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
-                   equal, floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled,
+                   equal, floor_ratio, floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled,
                    same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, weight_gradient)
 
 
@@ -154,6 +152,7 @@ class Residual(Primitive):
                   Cat(Change(0),
                       If(GROWN_RESPONSE_READ, GROWN_RESPONSE, Sum(BRANCH_FACTOR, Ref("over_depth"), Change(1))),
                       Sum(K, UPDATE, Ref("over_depth"), Cat(STREAM, BRANCH)))),
+        # (a normalised residual's divisor has exponent 0 on both branches: the unit stream's, or the fixed sqrt(eps))
         backward=(claim("ADD_BACKWARD", g=G),
                   If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR),
                      claim("RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR))),
@@ -338,7 +337,7 @@ class Residual(Primitive):
         from ..torch_ops import NORMALIZED_EPS
         if not _normalized(op):
             return None
-        return ins[0] * 2, None if bases[0] is None else NORMALIZED_EPS / bases[0] ** 2 if bases[0] else math.inf, True
+        return ins[0] * 2, floor_ratio(NORMALIZED_EPS, bases[0]), bases[0] is not None
 
     def eps_statistic(self, op, xs, w, ctx):
         """Reads the step ``w``: unmeasurable on a user's module, which records no used parameter."""

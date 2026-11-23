@@ -25,7 +25,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains,
                    PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError,
-                   backward_sum, constant_start, declared_base, floor_read, gradient_formed, mapped_parameter, passes,
+                   backward_sum, constant_start, declared_base, floor_ratio, floor_read, gradient_formed, mapped_parameter, passes,
                    refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
@@ -175,12 +175,12 @@ class Norm(Primitive):
         # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
         # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
         # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
-        # On the floor-bound branch (`through_floor`) the divisor is sqrt(eps): the map is linear, the change itself.
+        # On the floor-bound branch (`through_floor`) the divisor is sqrt(eps): the change itself, under the same cap;
+        # the gain's own update acts on the normalised entries, there at m^1/2.
         # a fixed zero gain makes the output the constant 0: it never changes
         delta=If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(
-            If(Absent(DX), NOTHING, Let("relative", Sub(Sum(Ref("gain"), DX), Input(0)), If(
-                FLOOR_BOUND, Sum(Ref("relative"), ROOT), Saturate(Ref("relative"), Ref("gain"))))),
-            UPDATE))),
+            If(Absent(DX), NOTHING, Saturate(through_floor(Sub(Sum(Ref("gain"), DX), Input(0))), Ref("gain"))),
+            through_floor(UPDATE)))),
         # the gradient times the gain over the divisor (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
         # LAYER_NORM_BACKWARD, the centred divisor); exact in exponent while the gradient's share in the directions
         # the backward removes (radial, to its eps scale; centred: also the constant, exactly) stays below c < 1 (stated)
@@ -189,7 +189,8 @@ class Norm(Primitive):
             If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
                claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))))),),
         # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=L2_SHIFT, mean=ONE_, noise=ONE_),
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=through_floor(L2_SHIFT),
+                                              mean=ONE_, noise=ONE_),
                                         (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)     # LayerNorm's centring (predict, first_step)
 
@@ -458,11 +459,11 @@ class Norm(Primitive):
         sizes = [e.base_size if isinstance(e, Dim) else None for e in over.extents] if l2 else []
         if l2:
             moment += over.size
-        if bases[0] is None:
-            return moment, None, False
         known = None not in sizes
-        base = bases[0] ** 2 * (math.prod(sizes) / over.groups if l2 and known else 1)
-        return moment, _against(op, _eps(op)) / base if base else math.inf, known
+        entries = math.prod(sizes) / over.groups if l2 and known else 1
+        # a centred statistic is at most the input's: its base value is not the input's
+        exact = known and bases[0] is not None and op.attrs.get("norm_kind", "rms") != "layer"
+        return moment, floor_ratio(_against(op, _eps(op)) / entries, bases[0]), exact
 
     def eps_statistic(self, op, xs, w, ctx):
         import torch

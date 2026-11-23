@@ -44,7 +44,7 @@ from ..rulelang import (DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do
                         Under, Var, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
-from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, floor_premises,
+from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, floor_ratio, floor_read,
                    gradient_formed, product_sum, weight_gradient, same_axes)
 from .depth_stack import EARLY_READS, DepthStack, _count_key, stack_depth, stack_start
 
@@ -197,14 +197,14 @@ class DepthRead(Primitive):
         return (EARLY_READS,) if op.output.name in profiled_reads(d.graph) else ()
 
     def post_solve_premises(self, op, d, readers):
-        """The keys' attenuation, read by the query's logits (the keys' gradient path is left out). The rule reads
-        the keys at unit: the stack's base value is never derived below `KEY_EPS` (`Primitive.floor_bound`)."""
-        return floor_premises(op, d, "output") if op.param.trainable or not op.param.zero_init else ()
+        """The keys' divisor: their attenuation where the query's logits read them, their backward to the sources."""
+        return floor_read(op, d, readers, output=op.param.trainable or not op.param.zero_init)
 
     def eps_moment(self, op, ins, bases):
-        least = None if None in bases else min(bases)       # each source's keys divide by sqrt(ms + eps)
-        eps = None if least is None else KEY_EPS / least ** 2 if least else math.inf
-        return functools.reduce(Mono.min, ins) * 2, eps, True
+        """Each source's keys divide by sqrt(ms + eps). Never exact: the rule reads the keys at unit (the eps-free
+        branch) whatever the sources' base values."""
+        least = None if None in bases else min(bases)
+        return functools.reduce(Mono.min, ins) * 2, floor_ratio(KEY_EPS, least), False
 
     def eps_statistic(self, op, xs, w, ctx):
         values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)

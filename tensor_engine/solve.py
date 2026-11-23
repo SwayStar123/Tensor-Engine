@@ -3571,8 +3571,11 @@ def _state_invariance_premises(d: Derivation) -> None:
     found = invariances(d.graph)
     read = loss_ignored(d.graph) | (stack_reads(d.graph) & loss_scale_invariant(d.graph))
     for op in d.graph.ops:
-        cut = {name: found.relies[op.output.name] for name in upstream_params([op.output])} if op.output.name in read \
-            else {op.param.name: found.reliance[op.param.name]} if op.output.name in found.null_uses else {}
+        cut = {}
+        if op.output.name in read:
+            cut = {name: found.relies[op.output.name] for name in upstream_params([op.output])}
+        elif op.output.name in found.null_uses:
+            cut = {op.param.name: found.reliance[op.param.name]}
         for name, premises in cut.items():
             if name in d.params and premises:
                 d.stated = tuple(dict.fromkeys((*d.stated, *premises)))
