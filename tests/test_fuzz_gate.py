@@ -114,6 +114,7 @@ def test_a_finite_size_bias_leaves_the_slope_of_its_profile():
     log_ratios = np.log(np.array(RATIOS, dtype=float))
     for power in (1, 0.5):
         profile = np.exp(-power * log_ratios)
+        # 0.8: the shift plus its half-width over the seeds (about 0.005 at sd 0.02) stays inside the band
         bias = 0.8 * CALIBRATED.tolerance / abs(np.polyfit(log_ratios, profile, 1)[0]) * profile
         expected = float(np.polyfit(log_ratios, bias, 1)[0])
         (v,) = CALIBRATED.judge([synthetic(rng, bias, 0.02)])
