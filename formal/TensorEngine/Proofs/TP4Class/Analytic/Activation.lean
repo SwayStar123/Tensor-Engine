@@ -2,7 +2,6 @@ import TensorEngine.Proofs.TP4Class.Analytic.Observables
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.Programs.General.X.MlpTanh
-import Mathlib.Analysis.Complex.Trigonometric
 import Mathlib.Analysis.Calculus.IteratedDeriv.Defs
 import Mathlib.MeasureTheory.Integral.DominatedConvergence
 

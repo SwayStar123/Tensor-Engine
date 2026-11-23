@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.TP4Class.Analytic.Trajectory
-import TensorEngine.Proofs.Limits.Defs
-import TensorEngine.Soundness.Defs
 import Mathlib.Probability.ProductMeasure
+import TensorEngine.Proofs.TP4Class.Analytic.Trajectory
+import TensorEngine.Soundness.Defs
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic

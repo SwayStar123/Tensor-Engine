@@ -25,5 +25,21 @@ namespace TensorEngine
 #print axioms tp4_certified_optimum_identity_holds
 #print axioms tp4_certified_gauges_vs_tp4_identity_holds
 #print axioms tp4_feasible_without_max_init_identity_holds
+#print axioms tp4_stability_iff_identity_holds
+#print axioms tp4_stable_of_conditions_identity_holds
+#print axioms tp4_uniform_stability_iff_identity_holds
+#print axioms tp4_ntp_boundary_kernel_identity_holds
+#print axioms tp4_nontriviality_iff_identity_holds
+#print axioms tp4_feature_learning_iff_identity_holds
+#print axioms tp4_kernel_regime_iff_identity_holds
+#print axioms tp4_dynamical_dichotomy_identity_holds
+#print axioms tp4_classification_identity_holds
+#print axioms tp4_maximal_hidden_iff_identity_holds
+#print axioms tp4_maximal_readout_iff_identity_holds
+#print axioms tp4_maximal_mup_orbit_identity_holds
+#print axioms tp4_standard_parametrization_identity_holds
+#print axioms tp4_engine_step_identity_holds
+#print axioms tp4_certified_matrix_trajectory_identity_holds
+#print axioms tp4_trajectory_mup_identity_holds
 
 end TensorEngine

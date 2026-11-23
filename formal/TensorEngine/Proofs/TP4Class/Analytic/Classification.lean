@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.TP4Class.Analytic.Witnesses
-import TensorEngine.Proofs.Limits.MLP
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic

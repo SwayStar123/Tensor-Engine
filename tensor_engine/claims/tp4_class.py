@@ -1,17 +1,20 @@
-"""TP4 exponent classification and the shipped MLP+SGD solver certificate."""
+"""TP4 exponent classification, its analytic layer on the executed SGD MLP, and the solver certificate."""
 
 from .core import Claim, claim_exports
 
 AREA = "TP4Class"
 LEAN_MODULES = (
-    "TensorEngine.Proofs.TP4Class.Geometry",
-    "TensorEngine.Proofs.TP4Class.MlpSgd",
+    "TensorEngine.Proofs.TP4Class.Analytic.Classification",
+    "TensorEngine.Proofs.TP4Class.Analytic.Maximal",
+    "TensorEngine.Proofs.TP4Class.Analytic.Standard",
+    "TensorEngine.Proofs.TP4Class.Analytic.ShippedSGD",
 )
 LEAN_IMPORTS = LEAN_MODULES
 LEAN_OPENS = (
     "TensorEngine.TP4Class",
     "TensorEngine.TP4Class.AbcParam",
     "TensorEngine.TP4Class.MlpSgd",
+    "TensorEngine.TP4Class.Analytic",
     "TensorEngine.Solver",
     "TensorEngine.Solver.MlpSgd (lp0 u0)",
     "Set",
@@ -21,6 +24,9 @@ EXTRA_THEOREMS = ()
 
 _NO_RULE = "No rule consumes this claim"
 _CERTIFICATE = "Solver.MlpSgd (width LP certificate for derive_for(mlp(), SGD))"
+_PAPER = ("For the bias-free MLP with L = k+1 hidden layers and input dimension d ≥ 1, trained by the "
+          "executed SGD step on independently drawn widths, for φ = tanh and for σ-gelu at every "
+          "sufficiently small σ > 0 (eventually in paperActivations)")
 
 TP4_MUP_CHARACTERIZATION = Claim(
     name="tp4_mup_characterization",
@@ -305,6 +311,243 @@ TP4_FEASIBLE_WITHOUT_MAX_INIT = Claim(
 """,
 )
 
+TP4_STABILITY_IFF = Claim(
+    name="tp4_stability_iff",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ": the network is stable (defn:stability with almost-sure starred bounds) iff its "
+               "abc-parametrization is pseudostable and a_{L+1}+b_{L+1} > 1/2. TP4 Thm 3.3 "
+               "[TP4:685–702, MP:56–75] also admits a_{L+1}+b_{L+1} = 1/2 (§9a-20)."),
+    terms=(),
+    lean_identity="""
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d],
+  ∀ᶠ φ in paperActivations, Stable (model p d φ) ↔ p.Pseudostable ∧ 1 / 2 < p.initCost (Fin.last _)
+""",
+)
+
+TP4_STABLE_OF_CONDITIONS = Claim(
+    name="tp4_stable_of_conditions",
+    used_by=_NO_RULE,
+    statement=("For every differentiable activation that is not identically zero and whose value and "
+               "derivative are pseudo-Lipschitz, a pseudostable network with a_{L+1}+b_{L+1} > 1/2 is "
+               "stable on independently drawn widths (prop:pseudostable=>stable [MP:606–611])."),
+    terms=(),
+    lean_identity="""
+∀ {k d : ℕ} [NeZero d] (N : Network k d), Smooth N.act → (∃ x, N.act x ≠ 0) →
+  N.param.Pseudostable → 1 / 2 < N.param.initCost (Fin.last _) → Stable N
+""",
+)
+
+TP4_UNIFORM_STABILITY_IFF = Claim(
+    name="tp4_uniform_stability_iff",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ": for 0 ≤ t ≤ 1/2 the uniform parametrization UP_t is stable iff t < 1/2, so "
+               "its NTP endpoint t = 1/2 is unstable (§9a-20)."),
+    terms=(),
+    lean_identity="""
+∀ (k d : ℕ) [NeZero d] {t : ℝ}, t ∈ Set.Icc (0 : ℝ) (1 / 2) →
+  ∀ᶠ φ in paperActivations, Stable (model (uniform (k + 1) t) d φ) ↔ t < 1 / 2
+""",
+)
+
+TP4_NTP_BOUNDARY_KERNEL = Claim(
+    name="tp4_ntp_boundary_kernel",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ": NTP is not stable, yet it is in the kernel regime with a positive kernel "
+               "[MP:384–409, 725–736] (§9a-20)."),
+    terms=(),
+    lean_identity="""
+∀ (k d : ℕ) [NeZero d], ∀ᶠ φ in paperActivations,
+  ¬ Stable (model (ntp (k + 1)) d φ) ∧ KernelRegime (model (ntp (k + 1)) d φ)
+""",
+)
+
+TP4_NONTRIVIALITY_IFF = Claim(
+    name="tp4_nontriviality_iff",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ": a stable network is nontrivial iff a_{L+1}+b_{L+1}+r = 1 or 2a_{L+1}+c = 1 "
+               "(TP4 Thm 3.4, thm:nontriviality [TP4:711–713, MP:84–87])."),
+    terms=(),
+    lean_identity="""
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d],
+  ∀ᶠ φ in paperActivations, Stable (model p d φ) →
+    (Analytic.Nontrivial (model p d φ) ↔ p.ReadoutTight)
+""",
+)
+
+TP4_FEATURE_LEARNING_IFF = Claim(
+    name="tp4_feature_learning_iff",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ": a stable nontrivial network moves its last-layer features, and separately its "
+               "last-layer feature kernel, iff r = 0 (TP4 Thm 3.6, thm:featurelearningMain [TP4:720–732])."),
+    terms=(),
+    lean_identity="""
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d],
+  ∀ᶠ φ in paperActivations, Stable (model p d φ) → Analytic.Nontrivial (model p d φ) →
+    (Moves (model p d φ) .post .displacement (Fin.last k) ↔ p.r = 0) ∧
+    (Moves (model p d φ) .post .kernel (Fin.last k) ↔ p.r = 0)
+""",
+)
+
+TP4_KERNEL_REGIME_IFF = Claim(
+    name="tp4_kernel_regime_iff",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ": a stable nontrivial network is in the kernel regime iff r > 0 "
+               "(TP4 Thm 3.8, thm:kernelregimeMain [TP4:745–747])."),
+    terms=(),
+    lean_identity="""
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d],
+  ∀ᶠ φ in paperActivations, Stable (model p d φ) → Analytic.Nontrivial (model p d φ) →
+    (KernelRegime (model p d φ) ↔ 0 < p.r)
+""",
+)
+
+TP4_DYNAMICAL_DICHOTOMY = Claim(
+    name="tp4_dynamical_dichotomy",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ": a stable nontrivial network either moves its last-layer features or is in the "
+               "kernel regime, and not both (TP4 Cor 3.9, cor:dichotomyMain [TP4:766–768, MP:183–185])."),
+    terms=(),
+    lean_identity="""
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d],
+  ∀ᶠ φ in paperActivations, Stable (model p d φ) → Analytic.Nontrivial (model p d φ) →
+    (Moves (model p d φ) .post .displacement (Fin.last k) ∨ KernelRegime (model p d φ)) ∧
+    ¬ (Moves (model p d φ) .post .displacement (Fin.last k) ∧ KernelRegime (model p d φ))
+""",
+)
+
+TP4_CLASSIFICATION = Claim(
+    name="tp4_classification",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ", every stable nontrivial network satisfies thm:main (1)–(5) [MP:146–178]. For each "
+               "of pre- and post-activations and each of displacement and kernel, some layer moves iff the "
+               "last layer moves iff r = 0, and every layer is fixed iff the last layer is fixed iff r > 0. "
+               "Movement in one layer implies movement of every kind in every later layer, and the network "
+               "is in the kernel regime iff r > 0. If r = 0 the initial logits tend to 0 and every logit has "
+               "an almost-sure limit. If r > 0, a_{L+1}+b_{L+1}+r > 1 and 2a_{L+1}+c = 1, the logits follow "
+               "kernel dynamics with the last-layer feature covariance (the NNGP limit)."),
+    terms=(),
+    lean_identity="""
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d],
+  ∀ᶠ φ in paperActivations, Stable (model p d φ) → Analytic.Nontrivial (model p d φ) →
+    LayerClassification (model p d φ) ∧ (KernelRegime (model p d φ) ↔ 0 < p.r) ∧
+    (p.r = 0 → (∀ ξ, AtLimit (initialLogit (model p d φ) ξ) 0) ∧
+      ∀ u t ξ, ∃ a, AtLimit (logits (model p d φ) u t ξ) a) ∧
+    (0 < p.r → 1 < p.initCost (Fin.last _) + p.r → p.stepCost (Fin.last _) = 1 →
+      KernelDynamics (model p d φ) (featureCov φ (k + 1)))
+""",
+)
+
+TP4_MAXIMAL_HIDDEN_IFF = Claim(
+    name="tp4_maximal_hidden_iff",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ": in a stable network, hidden matrix W^l is updated maximally (its update applied "
+               "to the current layer input is Θ(1) for some routine, step and input) iff r_l = 0 "
+               "(TP4 Prop 5.3, prop:maximalupdate [TP4:983–991])."),
+    terms=(),
+    lean_identity="""
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d] (l : Layer k),
+  ∀ᶠ φ in paperActivations, Stable (model p d φ) →
+    (Maximal (model p d φ) (.hidden l) ↔ p.layerR l = 0)
+""",
+)
+
+TP4_MAXIMAL_READOUT_IFF = Claim(
+    name="tp4_maximal_readout_iff",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ": in a stable network the readout is updated maximally iff 2a_{L+1}+c = 1 and "
+               "initialized maximally iff a_{L+1}+b_{L+1}+r = 1 (TP4 Prop 5.5, prop:lastlayermaximal "
+               "[TP4:1001–1007])."),
+    terms=(),
+    lean_identity="""
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d],
+  ∀ᶠ φ in paperActivations, Stable (model p d φ) →
+    (Maximal (model p d φ) .readout ↔ p.stepCost (Fin.last _) = 1) ∧
+    (Maximal (model p d φ) .initialReadout ↔ p.initCost (Fin.last _) + p.r = 1)
+""",
+)
+
+TP4_MAXIMAL_MUP_ORBIT = Claim(
+    name="tp4_maximal_mup_orbit",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ": a stable network updates every matrix maximally and initializes the readout "
+               "maximally iff its parametrization is a shared SGD shift of μP (TP4 Thm 5.6 on the executed "
+               "network, thm:MUPvertex [TP4:1010–1013], modulo §9a-17)."),
+    terms=(),
+    lean_identity="""
+∀ {k : ℕ} (p : AbcParam (k + 1)) (d : ℕ) [NeZero d],
+  ∀ᶠ φ in paperActivations, Stable (model p d φ) →
+    (((∀ l, Maximal (model p d φ) (.hidden l)) ∧ Maximal (model p d φ) .readout ∧
+      Maximal (model p d φ) .initialReadout) ↔ SameOrbit (muP (k + 1)) p)
+""",
+)
+
+TP4_STANDARD_PARAMETRIZATION = Claim(
+    name="tp4_standard_parametrization",
+    used_by=_NO_RULE,
+    statement=(_PAPER + ", standard parametrization with shared learning-rate exponent c: finite limiting "
+               "second moments of every logit for every routine force c ≥ 1; for routines whose loss "
+               "derivatives grow polynomially they hold iff c ≥ 1; and for c ≥ 1 the network is in the "
+               "kernel regime and moves no layer's features (TP4 Thm 4.1 [TP4:829–831, 895–898])."),
+    terms=(),
+    lean_identity="""
+∀ (k d : ℕ) [NeZero d] (c : ℝ), ∀ᶠ φ in paperActivations,
+  ((∀ u t ξ, FiniteSecondLimit (logits (model (standard (k + 1) c) d φ) u t ξ)) → 1 ≤ c) ∧
+  ((∀ u, PolySlope u → ∀ t ξ, FiniteSecondLimit (logits (model (standard (k + 1) c) d φ) u t ξ)) ↔
+    1 ≤ c) ∧
+  (1 ≤ c → KernelRegime (model (standard (k + 1) c) d φ) ∧
+    ∀ l, ¬ Moves (model (standard (k + 1) c) d φ) .post .displacement l)
+""",
+)
+
+TP4_ENGINE_STEP = Claim(
+    name="tp4_engine_step",
+    used_by=_NO_RULE,
+    statement=("At every positive width, each abc SGD step of the analytic trajectory equals the engine's "
+               "shipStep on the flattened parameters, with σ exponents −(a_j+b_j) and μ exponents "
+               "g_j − (2a_j+c), for any gradient exponents g [MP:355–361]."),
+    terms=(),
+    lean_identity="""
+∀ {k d n : ℕ} (p : AbcParam (k + 1)) (φ : ℝ → ℝ), Differentiable ℝ φ →
+  ∀ (u : Routine d) (t : ℕ) (w : Weights k d n), 0 < n → ∀ g : Fin (k + 2) → ℝ,
+    parameters (w.step φ p u t) = parameters w +
+      (engineSetup φ u t).shipStep g (engineExponents p g) (parameters w)
+""",
+)
+
+TP4_CERTIFIED_MATRIX_TRAJECTORY = Claim(
+    name="tp4_certified_matrix_trajectory",
+    used_by=_CERTIFICATE,
+    statement=("For any shared c, the certified two-hidden-layer SGD MLP solution decodes to engine "
+               "exponents equal to its σ and μ columns, and its abc trajectory equals μP's on every draw, "
+               "routine and step [TP4:1009–1013]."),
+    terms=(),
+    lean_identity="""
+∀ {d n : ℕ} (c : ℝ) (φ : ℝ → ℝ) (u : Routine d) (z : Draw 1 d n) (t : ℕ),
+  (∀ j, engineExponents (readAbc solution c) (grad solution) (j, .sigma) = sigma solution j ∧
+    engineExponents (readAbc solution c) (grad solution) (j, .mu) = mu solution j) ∧
+  trajectory (readAbc solution c) φ u z t = trajectory (muP 2) φ u z t
+""",
+)
+
+TP4_TRAJECTORY_MUP = Claim(
+    name="tp4_trajectory_mup",
+    used_by=_NO_RULE,
+    statement=("At one hidden layer and positive width n, for a routine with a fixed input and loss, the "
+               "μP abc trajectory has the input matrix and n^{-1} times the readout of Training.traj with "
+               "rate ηn, and the same logits on every input [TP4:1035–1043]."),
+    terms=(),
+    lean_identity="""
+∀ {d n : ℕ} (φ : ℝ → ℝ) (u : Routine d) (ξ : Input d) (loss : ℝ → ℝ),
+  (∀ t, u.sample t = ξ) → (∀ t, u.loss t = loss) → 0 < n → ∀ (z : Draw 0 d n) (t : ℕ),
+    (trajectory (muP 1) φ u z t).input = (Programs.Training.traj φ (deriv φ) (deriv loss) u.η ξ z.1 t).1 ∧
+    (trajectory (muP 1) φ u z t).readout =
+      (fun i => (1 / n : ℝ) * (Programs.Training.traj φ (deriv φ) (deriv loss) u.η ξ z.1 t).2 i) ∧
+    ∀ ζ, (trajectory (muP 1) φ u z t).f φ ζ =
+      Programs.Training.out φ (1 / n) (Programs.Training.traj φ (deriv φ) (deriv loss) u.η ξ z.1 t).1
+        (Programs.Training.traj φ (deriv φ) (deriv loss) u.η ξ z.1 t).2 ζ
+""",
+)
+
 CLAIMS = (
     TP4_MUP_CHARACTERIZATION, TP4_MUP_LITERAL_COUNTEREXAMPLE, TP4_NTP_CHARACTERIZATION,
     TP4_UNIFORM_CHARACTERIZATION, TP4_STANDARD_POSITIVE_RATE, TP4_STANDARD_ONE_LAYER_TABLE,
@@ -313,6 +556,10 @@ CLAIMS = (
     TP4_TWO_LAYER_INIT_BOUNDARY_COUNTEREXAMPLE, TP4_UNIFORM_SLICE, TP4_UNIFORM_EXPOSED_EDGE,
     TP4_MUP_NTP_VERTICES, TP4_CERTIFIED_MUP, TP4_CERTIFIED_OPTIMUM,
     TP4_CERTIFIED_GAUGES_VS_TP4, TP4_FEASIBLE_WITHOUT_MAX_INIT,
+    TP4_STABILITY_IFF, TP4_STABLE_OF_CONDITIONS, TP4_UNIFORM_STABILITY_IFF, TP4_NTP_BOUNDARY_KERNEL,
+    TP4_NONTRIVIALITY_IFF, TP4_FEATURE_LEARNING_IFF, TP4_KERNEL_REGIME_IFF, TP4_DYNAMICAL_DICHOTOMY,
+    TP4_CLASSIFICATION, TP4_MAXIMAL_HIDDEN_IFF, TP4_MAXIMAL_READOUT_IFF, TP4_MAXIMAL_MUP_ORBIT,
+    TP4_STANDARD_PARAMETRIZATION, TP4_ENGINE_STEP, TP4_CERTIFIED_MATRIX_TRAJECTORY, TP4_TRAJECTORY_MUP,
 )
 
 __all__ = claim_exports(globals())

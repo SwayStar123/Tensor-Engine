@@ -1,22 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import TensorEngine.Proofs.Coefficients.SmoothShift
+import Mathlib.MeasureTheory.Measure.Portmanteau
 import TensorEngine.Proofs.ActLower.Moments
-import TensorEngine.Proofs.ElementwiseBasic
-import TensorEngine.Proofs.TP4Class.Analytic.Program
+import TensorEngine.Proofs.Coefficients.SmoothShift
 import TensorEngine.Proofs.TP4Class.Analytic.Activation
 import TensorEngine.Proofs.TP4Class.Analytic.Kernel
 import TensorEngine.Proofs.TP4Class.Geometry
-import TensorEngine.Proofs.CLT.LayeredPL
-import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.Limits.MLP
-import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.Programs.Rate.Ideal
-import TensorEngine.Proofs.Programs.Rate.Stab
-import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Soundness.Vec
-import Mathlib.Data.Finset.Max
-import Mathlib.MeasureTheory.Measure.Portmanteau
-import Mathlib.Topology.Algebra.InfiniteSum.ENNReal
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic

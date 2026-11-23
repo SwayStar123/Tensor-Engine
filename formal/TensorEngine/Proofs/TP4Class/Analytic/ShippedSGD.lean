@@ -2,7 +2,6 @@ import Batteries.Tactic.OpenPrivate
 import TensorEngine.Proofs.TP4Class.Analytic.Observables
 import TensorEngine.Proofs.TP4Class.MlpSgd
 import TensorEngine.Soundness.Blocks
-import TensorEngine.Soundness.Defs
 import TensorEngine.Soundness.GradBasic
 
 open MeasureTheory ProbabilityTheory

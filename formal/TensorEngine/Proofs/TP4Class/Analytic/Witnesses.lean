@@ -1,14 +1,7 @@
-import Batteries.Tactic.OpenPrivate
-import TensorEngine.Proofs.TP4Class.Analytic.FirstStep
-import TensorEngine.Proofs.Linear
-import TensorEngine.Proofs.Programs.Training.Law
-import TensorEngine.Proofs.Programs.Initial.Limit
-import TensorEngine.Soundness.Vec
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
-import Mathlib.Analysis.Calculus.TangentCone.Real
-import TensorEngine.Proofs.Limits.Netsor
-import TensorEngine.Proofs.Limits.PseudoLipschitz
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
+import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.TP4Class.Analytic.FirstStep
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic

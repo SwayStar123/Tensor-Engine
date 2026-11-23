@@ -1,17 +1,9 @@
-import Batteries.Tactic.OpenPrivate
-import TensorEngine.Proofs.Programs.K4
-import TensorEngine.Proofs.ProgramsModes.Initial
-import TensorEngine.Proofs.CLT.LayeredPL
-import TensorEngine.Proofs.Blocks.PL
-import TensorEngine.Proofs.NoRank.Initial.Master
-import TensorEngine.Proofs.TP4Class.Analytic.Observables
-import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.Programs.Plumbing
-import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
-import TensorEngine.Soundness.Vec
-import TensorEngine.Proofs.Programs.General.X.MlpT
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
-import Mathlib.Tactic.Linarith
+import TensorEngine.Proofs.CLT.LayeredPL
+import TensorEngine.Proofs.NoRank.Initial.Master
+import TensorEngine.Proofs.ProgramsModes.Initial
+import TensorEngine.Proofs.TP4Class.Analytic.Observables
+import TensorEngine.Soundness.Vec
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic

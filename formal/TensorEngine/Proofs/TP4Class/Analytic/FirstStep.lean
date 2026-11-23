@@ -1,21 +1,10 @@
-import Batteries.Tactic.OpenPrivate
 import Mathlib.Analysis.Calculus.ContDiff.WithLp
 import Mathlib.Analysis.Distribution.TemperateGrowth
-import TensorEngine.AbsInt.Moments
-import TensorEngine.Proofs.CLT.GaussianCovSmooth
-import TensorEngine.Proofs.Programs.Univ.Tanh
-import TensorEngine.Proofs.Blocks.GaussRows
-import TensorEngine.Proofs.NoRank.Initial.Master
-import TensorEngine.Proofs.Programs.BPLikePlus.Square
-import TensorEngine.Proofs.Programs.Stein
-import TensorEngine.Proofs.Programs.Training.Law
-import TensorEngine.Proofs.TP4Class.Analytic.Kernel
-import TensorEngine.Proofs.TP4Class.Analytic.Program
-import TensorEngine.Proofs.TP4Class.Analytic.Stability
-import Mathlib.Analysis.Calculus.IteratedDeriv.Defs
-import TensorEngine.Proofs.TP4Class.Analytic.Activation
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
-import Mathlib.Tactic.LinearCombination
+import TensorEngine.AbsInt.Moments
+import TensorEngine.Proofs.Programs.BPLikePlus.Square
+import TensorEngine.Proofs.Programs.Univ.Tanh
+import TensorEngine.Proofs.TP4Class.Analytic.Stability
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic

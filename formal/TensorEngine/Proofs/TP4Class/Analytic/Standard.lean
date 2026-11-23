@@ -1,9 +1,7 @@
-import Batteries.Tactic.OpenPrivate
+import Mathlib.Analysis.Normed.Group.FunctionSeries
 import TensorEngine.Proofs.CLT.GaussianMixture
 import TensorEngine.Proofs.Programs.Univ.Cavity.Theta
-import TensorEngine.Proofs.StableDegree.Moments.Det
 import TensorEngine.Proofs.TP4Class.Analytic.Witnesses
-import Mathlib.Analysis.Normed.Group.FunctionSeries
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic

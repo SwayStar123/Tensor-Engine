@@ -1,9 +1,6 @@
-import TensorEngine.Proofs.Programs.Training.Defs
+import Mathlib.Analysis.Calculus.Deriv.Basic
 import TensorEngine.Proofs.NoRank.Initial.Program
 import TensorEngine.Proofs.TP4Class.Classification
-import TensorEngine.OpsReal
-import Mathlib.Analysis.Calculus.Deriv.Basic
-import Mathlib.Tactic.Ring
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic

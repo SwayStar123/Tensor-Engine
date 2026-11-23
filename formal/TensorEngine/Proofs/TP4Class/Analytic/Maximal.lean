@@ -1,13 +1,7 @@
-import Batteries.Tactic.OpenPrivate
-import TensorEngine.Proofs.TP4Class.Analytic.Stability
-import TensorEngine.Proofs.TP4Class.Analytic.Witnesses
-import TensorEngine.Proofs.Programs.Initial.Limit
-import TensorEngine.Proofs.Programs.Initial.PL
-import TensorEngine.Soundness.Vec
-import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import Mathlib.Topology.Compactification.OnePoint.Basic
 import Mathlib.Topology.TietzeExtension
 import Mathlib.MeasureTheory.Integral.DominatedConvergence
+import TensorEngine.Proofs.TP4Class.Analytic.Witnesses
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic
