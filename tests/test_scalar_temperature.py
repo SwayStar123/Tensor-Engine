@@ -112,7 +112,7 @@ def test_log_temperature_conforms_under_adam():
     d = derive_for(traced.graph, ADAM)
     logits = traced.graph.loss_inputs[0].name
     measured, hidden = slopes(build, clip_example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
-                              gradient_scale="init", allow_unobservable=True)
+                              allow_unobservable=True)
     assert hidden == lowered(*TOWERS)
     for key in (("forward", logits), ("delta", logits), ("param", "logit_scale")):
         engine, values = measured[key]

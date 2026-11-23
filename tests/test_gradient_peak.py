@@ -438,7 +438,7 @@ def offset_projection(offset: bool = True, kind: str = "layer", mixed: bool = Fa
 def _first_step(graph, assumptions, mixed=False, seeds=4, ratios=(1, 2, 4, 8)):
     """{(quantity, name): Check} of the first SGD step along width, gradients compared at the init scale."""
     base = {"vocab": 32, "d_model": 32, "k": 8} | ({"m": 16} if mixed else {})
-    checks = conformance(graph, SGD, "width", ratios=ratios, base=base, seeds=seeds, gradient_scale="init",
+    checks = conformance(graph, SGD, "width", ratios=ratios, base=base, seeds=seeds,
                          assumptions=assumptions)
     return {(c.quantity, c.name): c for c in checks}
 
@@ -513,8 +513,8 @@ def test_a_gradient_through_an_activation_rests_on_its_input_law(scale, obligati
     assert not any(o.name == obligation.name for o in d.decided)
     for shift in (-offset, offset):
         row = {(c.quantity, c.name): c for c in conformance(
-            build(shift), SGD, "width", ratios=(1, 2, 4, 8), base=base, seeds=6, gradient_scale=scale.value,
-            assumptions=assumptions)}[("delta", "b")]
+            build(shift), SGD, "width", ratios=(1, 2, 4, 8), base=base, seeds=6, assumptions=assumptions)}[
+            ("delta", "b")]
         assert (row.error < -3 * row.se) if shift < 0 else not fired([row], SMALL_SIZES), (shift, row)
 
 
@@ -538,7 +538,7 @@ def test_a_gradient_reading_a_nonlinear_output_keeps_its_statement(scale, obliga
     assert obligation in d.param_stated["gn"] and "gn" in nonlinear_gradients(d.graph, d.assumptions, d.scales)
     assert not any(o.name == obligation.name for o in d.decided)
     row = {(c.quantity, c.name): c for c in conformance(
-        gain_on_relu(-0.5), SGD, "width", ratios=(1, 2, 4, 8), base={"vocab": 32}, seeds=6, gradient_scale=scale.value,
+        gain_on_relu(-0.5), SGD, "width", ratios=(1, 2, 4, 8), base={"vocab": 32}, seeds=6,
         assumptions=assumptions)}[("delta", "gn")]
     assert row.error < -3 * row.se, row
 

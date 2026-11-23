@@ -503,7 +503,7 @@ HEADS_SEEDS = 10    # seeds giving every check k se within the allowance (`valid
 
 
 HEADS_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
-                    batch=1, seq=16, seeds=HEADS_SEEDS, gradient_scale="init")
+                    batch=1, seq=16, seeds=HEADS_SEEDS)
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
@@ -526,7 +526,7 @@ def test_the_heads_gate_fires_on_a_mutated_init():
 
 
 SEQUENCE_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
-                       batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
+                       batch=1, seq=8, seeds=3, positions=Mono.of(seq=1))
 
 
 def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq=1), width=False):
@@ -652,7 +652,7 @@ def _around(graph, name):
 # Along width with the sequence tied to it (T = 16 x ratio^e): the values and gates of inputs of their own and an input
 # dim above every T run, so the scores and values meet at init only as the CLT reading has them (over one 16-feature
 # input their coherent part, ~ T / in of the read's mean square, mixes in)
-WIDTH_MEMORY_KWARGS = dict(ratios=(1, 4, 16), seq=16, batch=1, gradient_scale="init",
+WIDTH_MEMORY_KWARGS = dict(ratios=(1, 4, 16), seq=16, batch=1,
                            base={"in": 256, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16})
 WIDTH_MEMORY_SEEDS = powered_seeds(9)       # the power rule needs 9 (W_x_decay's gradient)
 WIDTH_MEMORY_CASES = {"fixed": (False, True), "plain": (False, False), "erasing": (True, False)}     # (erase, decay)
@@ -754,7 +754,7 @@ def _memory_read_checks(graph):
     """The read's slope along T over the values' (forward o over W_v, per seed) against the engine's under its default
     CLT reading (a lower bound: coherence only adds) and under the aligned one (`Assumptions.init_coherent`'s averaged
     count, an upper bound: the triangle inequality)."""
-    kwargs = {k: v for k, v in SEQUENCE_KWARGS.items() if k not in ("ratios", "base", "gradient_scale", "seeds")}
+    kwargs = {k: v for k, v in SEQUENCE_KWARGS.items() if k not in ("ratios", "base", "seeds")}
     ratios = SEQUENCE_KWARGS["ratios"]
     d, _, data, _ = measure(graph, ADAM, "seq", ratios, SEQUENCE_KWARGS["base"], {}, seeds=SEQUENCE_SEEDS, **kwargs)
     derived = {t.name: (t, dims) for t, dims in resolve_assumptions(graph, Assumptions()).init_coherent}

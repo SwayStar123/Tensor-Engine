@@ -2070,3 +2070,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`HyperResidual.copy_backward`): the target sum is `STREAM_RADIAL_PAIRING` (Lean), its CLT reading and the entries'
   spread are stated (`WRITE_PAIRING_ORTHOGONALITY`, `BLOCK_RESPONSE`), compared on both sides. Elsewhere and in
   training it keeps `COEFFICIENT_GRADIENT`'s reading, an upper bound on every derived copy flow (the decoder's too).
+- **Release-check checker (2026-11-23).** Gradients measured at init read the init scale (`gradient_scale` argument
+  removed); a stacked parameter's gradient averages the blocks `onset.null_blocks` reads live, each null block checked a
+  rounding residue; rows pooling a changing block count are fitted pooled (`validate.fit_pooled`). Release conformance
+  misses: V4.1 242 -> 99, KDA 24 -> 15.

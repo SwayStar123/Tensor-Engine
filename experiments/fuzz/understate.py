@@ -159,9 +159,9 @@ def confirms(screened: Finding, found: Finding | None) -> bool:
 # ----- calibration ------------------------------------------------------------------------------------------------
 
 def window_runs(kinds: Sequence[str], span: float, seed_offset: int = 0) -> list[gate.Run]:
-    """The conformance runs of ``kinds`` with ratios `gate.extended` to ``span`` and the fuzz's gradient scale."""
-    return [replace(r, kwargs={**r.kwargs, "ratios": gate.extended(r.kwargs["ratios"], span),
-                               "gradient_scale": run.GRADIENT_SCALE}) for r in gate.case_runs(kinds, seed_offset)]
+    """The conformance runs of ``kinds`` with ratios `gate.extended` to ``span``."""
+    return [replace(r, kwargs={**r.kwargs, "ratios": gate.extended(r.kwargs["ratios"], span)})
+            for r in gate.case_runs(kinds, seed_offset)]
 
 
 def _window_task(args) -> dict[str, list[SlopeStat]]:
@@ -180,7 +180,7 @@ def window_stats(kinds: Sequence[str], span: float, seed_offset: int = 0, judge:
 
 def _provenance(span: float, left_out: dict[str, str]) -> str:
     return (f"calibrate(closed=growth, shrinkage) on the runs of split()[0] at seeds 0..{gate.LOOKS[-1] - 1}, "
-            f"ratios to {span}x, gradient scale {run.GRADIENT_SCALE}"
+            f"ratios to {span}x, gradient scale init"
             + "".join(f"; left out {name}: {why}" for name, why in left_out.items()))
 
 
@@ -262,7 +262,7 @@ def confirm_stats(recipe: Recipe, optimizer, axis: str, seed_offset: int,
     ratios = gate.extended(run.RATIOS, CONFIRM_SPAN)
     check_budget(recipe, axis, ratios[-1])
     stats = gate.slopes(lambda: build(recipe), optimizer, axis, ratios=ratios, looks=judge.looks,
-                        seed_offset=seed_offset, gradient_scale=run.GRADIENT_SCALE, **measure_kwargs(recipe))
+                        seed_offset=seed_offset, **measure_kwargs(recipe))
     return gate.rounded(stats, lambda: build(recipe), optimizer, axis, ratios=ratios, seed_offset=seed_offset,
                         **measure_kwargs(recipe))
 
@@ -488,8 +488,7 @@ def _pipeline_task(args) -> dict[str, list[dict]]:
             out[r.name] = []
             continue
         w = wide[r.name]
-        kwargs = {k: v for k, v in w.kwargs.items() if k != "gradient_scale"}
-        stats = gate.rounded(w.trusted_slopes(), w.graph, OPTIMIZERS[w.optimizer], w.axis, **kwargs)
+        stats = gate.rounded(w.trusted_slopes(), w.graph, OPTIMIZERS[w.optimizer], w.axis, **w.kwargs)
         out[r.name] = _entries(screened, stats)
     return out
 

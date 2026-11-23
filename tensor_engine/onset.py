@@ -219,6 +219,15 @@ def _blocks(graph: Graph, pzero: dict[str, bool], every_step: bool = False
     return blocks
 
 
+def _settled(graph: Graph, blocks: list) -> list:
+    """``blocks`` (`_blocks`), whose last entry is then every later block's; starts that cycle raise."""
+    last = [ops[-1].output.name for ops in _stream_ops(graph).values()]
+    if len(blocks) > 1 and any(blocks[-1][0][w] != blocks[-2][0][w] or blocks[-1][1][w] != blocks[-2][1][w]
+                               for w in last):
+        raise RuntimeError("the stream starts reach no fixed point")
+    return blocks
+
+
 def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool], dict[str, frozenset[int]]]:
     """Whether each tensor is identically zero at init at *some* depth, and the axes along which its slices are
     identical at some depth (`_blocks`). Any one depth's tie refuses."""
@@ -389,13 +398,33 @@ def block_null(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 
 def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     """Parameters whose gradient is zero by a cancellation, not a product with an exact zero: the loss's invariance,
-    at every block's copies included (`invariant_params`, `_blocks` with the parameters `zero_params` zero; a zero
-    tensor's own copies are left out, its consumers' kept: an invariance at a zero is a zero product)."""
+    at every block's copies included (`_init_invariances`)."""
+    return frozenset().union(*(frozenset(p for p, flag in found.null.items() if flag)
+                               for found in _init_invariances(graph, zero)[1]))
+
+
+def _init_invariances(graph: Graph, zero: Iterable[str] = ()) -> tuple[list, tuple[Invariances, ...]]:
+    """The streams' blocks at init (`_blocks` with the parameters `zero_params` zero) and each one's `invariances` at
+    its copies (a zero tensor's own copies are left out, its consumers' kept: an invariance at a zero is a zero
+    product)."""
     def compute():
-        pzero = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-        return frozenset().union(*(invariant_params(graph, {t: c for t, c in copies.items() if not zeros[t]}, zero)
-                                   for zeros, copies in _blocks(graph, pzero)))
-    return rule_memo.once(("cancelled", graph, frozenset(zero)), graph, compute)
+        blocks = _blocks(graph, dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True))
+        dominated = eps_dominated(graph, zero)
+        return blocks, tuple(invariances(graph, {t: c for t, c in copies.items() if not zeros[t]}, dominated)
+                             for zeros, copies in blocks)
+    return rule_memo.once(("init invariances", graph, frozenset(zero)), graph, compute)
+
+
+def null_blocks(graph: Graph, zero: Iterable[str] = ()) -> dict[str, tuple[bool, ...]]:
+    """Per parameter of the streams' blocks whose gradient is identically zero at init in some block and not in every
+    one, by that block's copies (`block_null`): whether it is in each block (the last flag: every later block's).
+    Outside a block there is one execution, which no block's copies describe: left out. (A tensor's invariance is over
+    the values its producer reaches, e.g. a Sinkhorn's fixed sums: it does not make the tensor's gradient zero.)"""
+    blocks, found = _init_invariances(graph, zero)
+    _settled(graph, blocks)
+    inside = sorted({op.param.name for op in graph.ops if op.param is not None and roles.containing(graph).get(id(op))})
+    flags = {p: tuple(f.null[p] for f in found) for p in inside}
+    return {p: per_block for p, per_block in flags.items() if len(set(per_block)) > 1}
 
 
 class Ignored(NamedTuple):
@@ -411,11 +440,7 @@ def invariant_layers(graph: Graph) -> dict[str, Ignored]:
     blocks there). Sound since `Primitive.invariance` only gains kinds as copies grow, so dropping copies elsewhere
     leaves the copy-free kinds (e.g. a residual's POSITION), which hold at every point."""
     def compute():
-        blocks = _blocks(graph, dict.fromkeys(graph.params, False), every_step=True)
-        last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
-        if len(blocks) > 1 and any(blocks[-1][0][w] != blocks[-2][0][w] or blocks[-1][1][w] != blocks[-2][1][w]
-                                   for w in last.values()):
-            raise RuntimeError("invariant_layers: the stream starts reach no fixed point")
+        blocks = _settled(graph, _blocks(graph, dict.fromkeys(graph.params, False), every_step=True))
 
         def entry(p, per_block):
             return Ignored(tuple(p in found for found in per_block),

@@ -138,12 +138,12 @@ class _Block:
     skipped: dict
 
 
-def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradient_scale, measure_kwargs) -> _Block:
+def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, measure_kwargs) -> _Block:
     _, rules, data, executed = validate.measure(graph, optimizer, axis, ratios, **{
         **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": step, "derivation": d})
     data, rejected = _clean(graph, data)
-    checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
-                                                                 executed, step=step)}
+    checks = {(c.quantity, c.name): c for c in validate._checks(
+        graph, d, rules, axis, ratios, data, validate.measured_scale(d, step), executed, step=step)}
     compared = {key for key, c in checks.items() if c.undetermined is None}
     values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
     skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
@@ -186,8 +186,7 @@ def judged(graph, optimizer, base: dict, base_depth: dict, **measure_kwargs):
 
 def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[float], looks: Sequence[int] = LOOKS,
            gate: Gate | None = None, steps: Sequence[int] = STEPS, base: dict | None = None,
-           base_depth: dict | None = None, gradient_scale="training", seed_offset: int = 0,
-           **measure_kwargs) -> list[SlopeStat]:
+           base_depth: dict | None = None, seed_offset: int = 0, **measure_kwargs) -> list[SlopeStat]:
     """Every quantity of every step of ``steps`` at seeds ``seed_offset`` onwards, measured in blocks up to each of
     ``looks``; with a ``gate``, stopped at the first look where it leaves no quantity pending (`Gate.pending`). The
     graph is derived and run at the measurement's counts, as `validate.measure` does without a derivation."""
@@ -201,7 +200,7 @@ def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[fl
     for lo, hi in pairwise((0, *looks)):
         for step in steps:
             measured[step].append(_measure_block(graph, d, optimizer, axis, ratios,
-                                                 range(seed_offset + lo, seed_offset + hi), step, gradient_scale,
+                                                 range(seed_offset + lo, seed_offset + hi), step,
                                                  measure_kwargs))
         stats = [s for step in steps for s in _stats(measured[step], step, ratios, axis, optimizer.name)]
         if gate is not None and not gate.pending(stats):

@@ -24,7 +24,8 @@ from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIEN
 from tensor_engine.calculus import Elementwise, Grafted, Identity, ManifoldStep, Orthogonal, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.onset import DegenerateInit, cancelled, block_null, invariant_layers, onset, orders, untrained
+from tensor_engine.onset import (DegenerateInit, cancelled, block_null, invariant_layers, null_blocks, onset, orders,
+                                 untrained)
 from tensor_engine.parameterization import Status, parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -447,6 +448,56 @@ def test_a_cancelled_gradient_is_a_rounding_residue_that_adam_makes_a_full_step(
     assert all(r > 0.5 for r in step32.values())
     assert first_block_step(torch.float32, seed, 1e-30, LION)[1] == pytest.approx({"W_pre": 1, "W_res": 1}, rel=1e-3)
     assert all(r < 1e-3 for r in first_block_step(torch.float32, seed, 1e-3, ADAM)[1].values())
+
+
+MHC_MEASURE = dict(ratios=(1, 2, 4), base={"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, base_depth={"stream": 2}, batch=2,
+                   seq=4, seeds=2, init_independent_of=())
+
+
+def test_a_block_null_gradient_is_null_in_the_first_block_only():
+    """mHC's gates: null where the streams start as copies (block 0), live in every later block."""
+    graph = conformance_graph(eps=0.0)
+    assert null_blocks(graph) == dict.fromkeys(block_null(graph), (True, False)) and block_null(graph)
+    assert null_blocks(mlp()) == {}
+
+
+def test_a_parameter_gradient_is_averaged_over_the_blocks_the_derivation_reads_live(monkeypatch):
+    """mHC along depth: each gate's measured mean square is its live blocks' mean, so the mean over all L blocks (the
+    null claim withheld) is (L - 1) / L of it per seed, up to the null block's residue; a live gate's is the same."""
+    from tensor_engine import validate
+    graph, depths = conformance_graph(eps=0.0), [2 * ratio for ratio in MHC_MEASURE["ratios"]]
+    _, _, live, _ = validate.measure(graph, ADAM, "depth", **MHC_MEASURE)
+    monkeypatch.setattr(validate, "null_blocks", lambda graph: {})
+    _, _, every, _ = validate.measure(graph, ADAM, "depth", **MHC_MEASURE)
+    for name in graph.params:
+        share = [np.array(every[r]["param", name]) / np.array(live[r]["param", name]) for r in MHC_MEASURE["ratios"]]
+        expected = [(depth - 1) / depth if name in block_null(graph) else 1 for depth in depths]
+        np.testing.assert_allclose(share, np.repeat(expected, MHC_MEASURE["seeds"]).reshape(len(depths), -1),
+                                   rtol=1e-5, err_msg=name)
+
+
+def test_a_wrong_null_claim_fails_the_measurement(monkeypatch):
+    """A block the derivation reads null must measure null (`validate._require_null`): the write gate claimed null in
+    the first block, where it is live, raises; so does a one-block stack, where a null gate has no live block."""
+    from tensor_engine import validate
+    graph = conformance_graph(eps=0.0)
+    assert "W_post" not in block_null(graph)
+    with pytest.raises(UnsupportedMeasurementError, match="param ._pre: .* identically zero at init in every executed"):
+        validate.measure(graph, ADAM, "width", **{**MHC_MEASURE, "base_depth": {"stream": 1}})
+    monkeypatch.setattr(validate, "null_blocks", lambda graph: {"W_post": (True, False)})
+    with pytest.raises(ValueError, match="param W_post: .* in block 0 .* no rounding residue"):
+        validate.measure(graph, ADAM, "depth", **MHC_MEASURE)
+
+
+def test_a_null_block_is_a_residue_that_shrinks_with_the_format():
+    """`validate._require_null` on shares of the live blocks' RMS: a residue at float32's roundoff that falls with
+    float64's passes, an exact zero passes, one that stays (a live gradient) raises."""
+    from tensor_engine.validate import NULL_SHRINK, _require_null
+    null, live = {"p": (True, False)}, [1.0, 1.0]
+    _require_null(null, {"p": [U[torch.float32] ** 2, *live]}, {"p": [U[torch.float64] ** 2, *live]})
+    _require_null(null, {"p": [0.0, *live]}, {"p": [0.0, *live]})
+    with pytest.raises(ValueError, match="no rounding residue"):
+        _require_null(null, {"p": [1e-6, *live]}, {"p": [1e-6 * NULL_SHRINK ** 2, *live]})
 
 
 @pytest.mark.parametrize("seed", SEEDS)

@@ -174,7 +174,7 @@ def _width_checks(graph, derivation=None, **options):
     """GraphModel's measured width slopes {(quantity, name): Check} (`validate.conformance`)."""
     from tensor_engine.validate import conformance
     return {(c.quantity, c.name): c for c in conformance(graph, ADAM, "width", derivation=derivation, seeds=4,
-                                                         gradient_scale="init", **options)}
+                                                         **options)}
 
 
 def test_a_failed_non_lazy_tensor_is_measured_lazy():
