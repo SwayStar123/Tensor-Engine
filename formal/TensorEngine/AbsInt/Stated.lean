@@ -26,8 +26,7 @@ def statedTable : List (String × List String) :=
    ("scan", ["prefix-product rows at the first factor's scale"]),
    ("sink_softmax", ["spread attention"]),
    ("sinkhorn", ["bounded sinkhorn logits"]),
-   ("softmax", ["spread attention"]),
-   ("stream_map", ["stream map near identity"])]
+   ("softmax", ["spread attention"])]
 
 /-- The stated assumptions kind `kind`'s rules rest on. -/
 def statedOf (kind : String) : List String := (statedTable.lookup kind).getD []

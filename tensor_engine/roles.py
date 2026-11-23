@@ -11,9 +11,9 @@ from dataclasses import dataclass
 
 from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
-from .exponents import ONE
+from .exponents import ONE, Mono
 from .primitives import differs_at_init, of
-from .primitives.base import MOVES_COORDINATES, Passes, sign_symmetric_draw
+from .primitives.base import MOVES_COORDINATES, Passes, sign_symmetric_draw, unknown_value
 from .rulelang import Flag, walk
 
 
@@ -457,27 +457,45 @@ def depends_on(t: Tensor, source: Tensor) -> bool:
     return False
 
 
-def maps_stream(value: Tensor, stream: Tensor) -> bool:
-    """Whether ``value`` is ``stream`` mapped in its own coordinates (`Primitive.carried`: norms, gains, biases,
-    activations; a linear map starts a new space, not a stream's) by ops drawing no noise of their own (a mask per
-    block would add over depth, which a stream_map's rule does not sum)."""
-    if value is stream:
-        return True
-    op = value.producer
-    if op is None or of(op).noise_channel(op) is not None:
-        return False
-    reads = [t for t in op.inputs if depends_on(t, stream)]
-    return bool(reads) and all(any(t is c for c in of(op).carried(op)) and maps_stream(t, stream) for t in reads)
+DERIVED, STATED = "derived", "stated"       # `maps_stream`: how a map's own part of its stream's transport is known
 
 
-def stream_maps(graph: Graph) -> set[int]:
-    """ids of the ops of the streams' maps: on a path from a stream to the value its update continues it at (an update
-    whose output is another input's value, `Primitive.value_preserving_inputs`). Each is its stream seen inside the
-    block, so like a stream op (`solve._in_stream`) its blocks' own change is L^-1 of it, not lazy."""
+def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
+    """Whether ``value`` is ``stream`` mapped in its own coordinates by a map whose L applications neither compound
+    nor expand (`stream_map.TRANSPORT`), and how that is known; None: not such a map.
+
+    A chain of ops each reading only the stream so far and its own parameter (a second input would be written or
+    multiplied in at every block, a noise draw or a deviation along a copy axis added over depth: none summed by the
+    rule), each a normaliser (`Primitive.floored`: its Jacobian has norm 1 / sigma and kills the mean and radial
+    parts, and it pins its output's scale) or a retraction (`Primitive.retraction`). `DERIVED`: a normaliser at a
+    uniform gain among them. `STATED`: no normaliser (a rectifier: non-expansive, the stream's scale from below
+    stated), or one whose gain is drawn per entry. Anything else (a fixed factor, an activation that is no
+    retraction, a linear map: a new coordinate space) is refused."""
+    copied = {op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op)}
+    if value is stream or any(d.name in copied for d in stream.dims):
+        return None
+    found, t = STATED, value
+    while t is not stream:
+        op = t.producer
+        if op is None or len(op.inputs) != 1 or of(op).noise_channel(op) is not None or not of(op).carried(op):
+            return None
+        if of(op).floored(op) is not None:
+            found = DERIVED if op.param is None or unknown_value(op) is None else found
+        elif not of(op).retraction(op):
+            return None
+        t = op.inputs[0]
+    return found
+
+
+def stream_maps(graph: Graph) -> dict[int, Mono]:
+    """The ops of the streams' maps, by id, with their stream's depth: on the path from a stream to the value its
+    update continues it at (an update whose output is another input's value, `Primitive.value_preserving_inputs`).
+    Each is its stream seen inside the block: the L blocks' own changes of it add over that depth
+    (`solve._own_budget`)."""
     from .provenance import cached      # cycle: provenance reads the roles
 
-    def compute() -> set[int]:
-        out: set[int] = set()
+    def compute() -> dict[int, Mono]:
+        out: dict[int, Mono] = {}
         for op in graph.ops:
             if of(op).stream_role != "update":
                 continue
@@ -486,7 +504,7 @@ def stream_maps(graph: Graph) -> set[int]:
             while todo:
                 t = todo.pop()
                 if t is not stream and t.producer is not None and id(t.producer) not in out and depends_on(t, stream):
-                    out.add(id(t.producer))
+                    out[id(t.producer)] = op.attrs["depth"]
                     todo.extend(t.producer.inputs)
         return out
     return cached(("stream maps",), graph, compute)

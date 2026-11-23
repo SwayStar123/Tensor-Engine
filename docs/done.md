@@ -2069,3 +2069,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (the frontend finds it; post-norm BERT's FFN and post-add norms get their depth factors), `trace` checks a found
   stack's graph against the deeper build, and `module_conformance`'s refusal of unobservable quantities names them,
   why, and `allow_unobservable`.
+- **Post-norm streams, review round (2026-11-23):** a map's transport premise is carried by the parameters that read
+  it and maps outside it are refused; in-stream gains decay at their init radius (wd L^-1); a map's op is non-lazy
+  within its stream's depth; `trace` refuses a block handing on anything but its stream, and finds a stream mapped
+  at the block's start.

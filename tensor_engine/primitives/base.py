@@ -616,6 +616,12 @@ class Primitive:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
 
+    def retraction(self, op: Op) -> bool:
+        """Whether the op maps its one input idempotently and 1-Lipschitz at init (T(T(x)) = T(x): the identity, a
+        rectifier, a bias at zero): applied in every block of a stream it neither compounds nor expands
+        (`roles.maps_stream`)."""
+        return self.value_preserving_inputs(op) == (0,)
+
     def channel_law(self, op: Op, inner):
         """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None (the default): not derived. A rule
         passing ``inner()`` claims the output is that input's entries at every instance of the op (a stream start is

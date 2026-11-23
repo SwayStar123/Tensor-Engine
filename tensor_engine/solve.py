@@ -550,15 +550,17 @@ class Derivation(DesiderataReport):
                 continue   # a function of the inputs only: no parameter can change it
             if not natural.le(total):
                 result[t.name] = total
-            elif own is not None and not natural.le(own):
+            elif own is not None and not natural.le(own + self._own_budget(t.name)):
                 result[t.name] = own
         return result
 
     def _learning(self) -> list[Tensor]:
-        """The tensors the non-lazy desideratum reads (`_learns`)."""
+        """The tensors the non-lazy desideratum reads: every computed one outside the streams (`_in_stream`)."""
+        return [t for t in self.graph.tensors.values() if t.producer is not None and not _in_stream(t.producer)]
+
+    def _own_budget(self, name: str) -> Mono:
         from .roles import stream_maps
-        maps = stream_maps(self.graph)
-        return [t for t in self.graph.tensors.values() if t.producer is not None and _learns(t.producer, maps)]
+        return _own_budget(self.graph.tensors[name].producer, stream_maps(self.graph))
 
     def unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy only through a change
@@ -596,7 +598,7 @@ class Derivation(DesiderataReport):
         natural = self.forward[name].min(ONE)
         attained, own = self.attained_delta.get(name), self.attained_own.get(name)
         return (attained is not None and natural.le(attained)
-                and (self.own[name] is None or own is not None and natural.le(own)))
+                and (self.own[name] is None or own is not None and natural.le(own + self._own_budget(name))))
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -1622,11 +1624,12 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
-        if with_desiderata and "non_lazy" in a.desiderata and _learns(op, maps) and attained:
+        if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP]
             init = [exact[out]] if exact[out] is not None else forward_terms
+            budget = _own_budget(op, maps)
             for f in init if own else ():
-                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o for o in own),
+                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o - budget for o in own),
                                               f"{out.name}'s own change is not below its init scale"))
 
         if _in_stream(op):
@@ -7929,10 +7932,11 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
     return fractions, issues
 
 
-def _learns(op: Op, maps: set[int]) -> bool:
-    """Whether the non-lazy desideratum reads ``op``'s output: not a stream's (`_in_stream`) nor its map's (``maps``,
-    `roles.stream_maps`), whose blocks each change it by L^-1 of it."""
-    return not _in_stream(op) and id(op) not in maps
+def _own_budget(op: Op, maps: dict[int, Mono]) -> Mono:
+    """How far below its natural scale one block's own change of ``op``'s output may be and not be lazy: for an op of
+    a stream's map (``maps``, `roles.stream_maps`) the stream's depth, over which the L blocks' own changes of the
+    stream add (one block's is L^-1 of it by the stream's budget); for any other op nothing."""
+    return maps.get(id(op), ONE)
 
 
 def _in_stream(op: Op) -> bool:

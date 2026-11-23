@@ -355,6 +355,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_the_branch_multiplier_is_a_choice_without_the_desiderata_and_determined_with_them",
     "test_uniqueness_anomalies.py::test_the_exact_relative_rule_keeps_the_depth_trade_off_for_nonunit_inputs",
     "test_verify_power_lines_decay.py::test_power_lines_recursion_checks_finite_duration_diagnostics",
+    "test_stream_map.py::test_the_derived_decay_holds_the_gains_radius_over_depth",
     "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-lora]",
     "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[hyperp-vit]",
     "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-lora]",

@@ -92,7 +92,7 @@ from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.stop_gradient import StopGradient
-from .roles import maps_stream
+from .roles import depends_on, maps_stream
 from .sde import B
 from .topk_dispatch import canonical_routes
 from .torch_bridge import param_groups
@@ -1169,8 +1169,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     Its output and the gradients of a deterministic scalar projection are checked against the module.  Random
     operations use the same fixed RNG seed on both executions (the module's train/eval state is preserved).  Pass
     ``check=False`` only when deliberately tracing an op or input which :class:`GraphModel` cannot execute.
-    A stack found from a depth axis is checked at its deeper build too; one declared with ``stacks`` has no deeper
-    build, so neither it nor a ``check=False`` trace is checked to be its block repeated.
+    A stack found from a depth axis is checked at its deeper build too (`assumptions.structural_depth` says which
+    were); a value leaving a stack with its stream's features that is not the stream is refused in every trace.
     Returns:
         A :class:`Traced` bridge containing the structural graph, base sizes, and
         methods that apply rendered rules. The trace assumes the builds differ
@@ -1251,7 +1251,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.run()
     _check_families_consumed(models, builder.attached)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
-    builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
+    builder.g.stated.extend(structural_depth(a, deeper[a][1] if check and a in deeper else None)
+                            for a in sorted(set(stacks.values())))
     if probe_loss is not None:
         _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
@@ -2678,21 +2679,35 @@ def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str,
 def stream_inputs(nodes, block_of: Callable) -> dict:
     """Per stack block (``block_of``: a node's block key, None outside every stack), the node whose value enters it as
     the residual stream: the operand of the block's first stream update computed outside the block (a residual add, or
-    a call of a traced function whose primitive updates a stream, its stream being its first argument)."""
+    a call of a traced function whose primitive updates a stream, its stream being its first argument); for an add of
+    a skip and a branch computed from it inside the block (the block maps its stream first, ``z = norm(x); z + f(z)``),
+    the one outside value the skip is computed from."""
     leaves, found = _leaf_functions(), {}
     for n in nodes:
         key = block_of(n)
         if key is None or key in found:
             continue
         if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
-            outside = [a for a in n.args if isinstance(a, fx.Node) and block_of(a) != key]
+            operands = [a for a in n.args[:2] if isinstance(a, fx.Node)]
+            outside = [a for a in operands if block_of(a) != key]
             if len(outside) == 1:
                 found[key] = outside[0]
+            elif not outside:
+                entering = [_entering(skip, key, block_of) for skip in operands
+                            if any(skip in _ancestors([branch]) for branch in operands if branch is not skip)]
+                if len(entering) == 1 and len(entering[0]) == 1:
+                    (found[key],) = entering[0]
         elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
             stream = n.args[0] if n.args else None
             if isinstance(stream, fx.Node) and block_of(stream) != key:
                 found[key] = stream
     return found
+
+
+def _entering(n, key, block_of: Callable) -> set:
+    """The nodes outside block ``key`` whose values ``n`` is computed from inside it."""
+    inside = _ancestors([n], lambda m: block_of(m) == key, _value_inputs)
+    return {m for i in inside for m in _value_inputs(i) if block_of(m) != key}
 
 
 def _own_tensors(module: nn.Module) -> frozenset[str]:
@@ -3311,16 +3326,26 @@ class _Builder:
                 self.traced.tensor_nodes[mapped.name] = m.name
                 self.record_layout(self.values[m.name])
 
+    def refuse_other_feedback(self, n) -> None:
+        """A value ``n`` reads from a stack it is outside of, computed from the stack's stream with its features, is
+        what the block hands the next one: the stream itself, or the stack is not the traced block applied to its own
+        output (the graph feeds back the stream's last update)."""
+        for m in _value_inputs(n):
+            prefix = self.stack_of(m)
+            x = self.values.get(m.name)
+            if prefix not in self.streams or prefix == self.current_stack or not isinstance(x, Value) \
+                    or x.tensor is None or x.kind != "float" or self.is_stream(x, prefix):
+                continue
+            head = self.stream_head(prefix)
+            if x.tensor.dims == head.dims and depends_on(x.tensor, head):
+                raise FrontendError(
+                    f"stack {prefix!r}: {n.name} reads {m.name}, computed from the stack's stream {head.name} with its "
+                    "features but not the stream (a map out of its coordinates, or one beside which the block reads "
+                    "the stream again): if the block returns it, the stack is not a residual stream")
+
     def ancestors(self, n) -> set:
-        """The FX nodes ``n`` is computed from."""
         if n not in self._ancestors:
-            found, todo = set(), list(n.all_input_nodes)
-            while todo:
-                m = todo.pop()
-                if m not in found:
-                    found.add(m)
-                    todo.extend(m.all_input_nodes)
-            self._ancestors[n] = found
+            self._ancestors[n] = _ancestors([n])
         return self._ancestors[n]
 
     def stream_head(self, prefix: str) -> Tensor:
@@ -3337,11 +3362,11 @@ class _Builder:
         if not isinstance(x, Value) or x.tensor is None or x.kind != "float" or self.is_stream(x, prefix):
             return None
         head = self.stream_head(prefix)
-        if x.tensor.dims != head.dims or not maps_stream(x.tensor, head):
+        if x.tensor.dims != head.dims or maps_stream(self.g, x.tensor, head) is None:
             return None
-        source = self.traced.tensor_nodes.get(head.name, self.stream_input[prefix])
-        reads = self.groups[source][0].users
-        return x if all(user is m or user in self.ancestors(m) for user in reads) else None
+        source = self.groups[self.traced.tensor_nodes.get(head.name, self.stream_input[prefix])][0]
+        reads = [user for user in source.users if source in _value_inputs(user)]      # (not its shape's)
+        return x if all(user in self.ancestors(m) for user in reads) else None
 
     def _updated(self, start: Tensor) -> bool:
         """Whether some stream op already updates the stream ``start`` starts."""
@@ -3454,6 +3479,7 @@ class _Builder:
             self.groups[n1.name] = group
             first_op = len(self.g.ops)
             self.continue_streams(n1)       # first: a stack may start at another's mapped stream
+            self.refuse_other_feedback(n1)
             if self.current_stack is not None:
                 self.start_stream(self.current_stack, n1)
             value = self.visit(n1)

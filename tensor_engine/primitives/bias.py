@@ -146,6 +146,9 @@ class Bias(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def retraction(self, op):
+        return op.param.zero_init           # the identity at init
+
     def stated(self, op, assumptions=None):
         return released_zeros_stated(self, op, assumptions)
 

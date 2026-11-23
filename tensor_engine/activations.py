@@ -267,6 +267,7 @@ class Activation:
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
     flat: tuple[tuple[float, float], ...] = ()   # open pieces between breakpoints (or +-inf) where phi is constant
     preserves_values: bool = False           # the executed activation returns its input unchanged
+    retraction: bool = False                 # idempotent and 1-Lipschitz: phi(phi(x)) = phi(x) (a rectifier, |x|)
     strictly_positive: bool = False          # every finite executed output is positive
     gaussian_mean_nonzero: bool | None = None # exact property under a nondegenerate centred Gaussian
     lipschitz: float | None = None           # sup |phi'|, rounded up (required unless on_range)
@@ -392,11 +393,11 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 
 ACTIVATIONS: dict[str, Activation] = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
-                           monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
-                           magnitude=(0.0, 1.0, None)),
+                           monotone=True, strictly_monotone=True, preserves_values=True, retraction=True,
+                           lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
-                       methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
+                       methods=("relu",), monotone=True, one_signed=True, nonnegative=True, retraction=True,
                        forward_claim="ACT_RELU_FORWARD", derivative_at_zero=0.0,
                        second_moment_claim="ACT_RELU_FORWARD",
                        homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), flat=((-math.inf, 0.0),),
@@ -404,7 +405,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
                         modules=("torch.nn.ReLU6",), functions=("torch.nn.functional.relu6",), monotone=True,
-                        one_signed=True, nonnegative=True, forward_claim="ACT_BOUNDED_FORWARD",
+                        one_signed=True, nonnegative=True, retraction=True, forward_claim="ACT_BOUNDED_FORWARD",
                         derivative_at_zero=0.0,
                         breakpoints=(0.0, 6.0), flat=((-math.inf, 0.0), (6.0, math.inf)), gaussian_mean_nonzero=True,
                         lipschitz=1.0, magnitude=(0.0, 1.0, 6.0)),
@@ -458,7 +459,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # not monotone; torch's abs'(0) = sgn(0) = 0
     "abs": Activation("homogeneous", "torch.abs", np.abs, functions=("torch.abs", "torch.absolute", "operator.abs"),
                       methods=("abs", "absolute"),
-                      one_signed=True, nonnegative=True, forward_claim="ACT_ABS_FORWARD",
+                      one_signed=True, nonnegative=True, retraction=True, forward_claim="ACT_ABS_FORWARD",
                       derivative_at_zero=0.0,
                       second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
                       gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),

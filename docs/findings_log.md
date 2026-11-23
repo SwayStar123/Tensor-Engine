@@ -8,21 +8,31 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Blind wave 6, class B1 (bert): in `x = LN(x + attn(x)); x = LN(x + ffn(x))` only `attn.o` got L^-1. Cause: the
 frontend read a residual add only where the skip was the stack's stream itself, so the second add was a plain `add`
 and everything after the first fell outside the repeated block: the graph was L attention blocks, then one FFN.
-- `stream_map` continues a stream at a map of it applied in every block, read as the residual `x + (T(x) - x)`: the
-  map keeps the stream's scale, a stream change passes once, its own parameters' updates are summed over depth. The
-  frontend finds it where the block reads its stream again only through the map (`roles.maps_stream`).
-- Derived (Adam, depth): branch outputs init L^-1, lr L^-1, wd L, the pre-norm block's rules (HyperP's
-  `thm:depth_scaling_fnorm` part 3 states the same exponent); in-stream gains and biases lr L^-1, wd L, which none
-  of the paper notes gives.
-- The map's ops are exempt from the non-lazy desideratum, as stream ops are; with it the solver shrank the stream
-  to L^-1 to keep the gains' change at their init scale.
-- `trace` checks a found stack's graph against the deeper build (a stack not its block repeated is refused).
+- `stream_map` continues a stream at a map of it applied in every block (the norm before or after the add, a
+  rectifier, nGPT's trailing retraction), read as the residual `x + (T(x) - x)`: the map keeps the stream's scale, a
+  stream change passes once, its own parameters' updates are summed over depth.
+- What that rests on (`stream_map.TRANSPORT`, carried by every parameter upstream of a map, not the head): the
+  products of the blocks' Jacobians along the stream stay bounded in depth. Derived for the map's own factor (a
+  normaliser at a uniform gain: norm 1 / sigma, mean and radial parts killed, scale pinned; a retraction: norm at
+  most 1); stated for the branches' Jacobians through training and for attainment (a later norm erases a write's
+  mean and radial parts). A map that is neither is refused (2 h, tanh, a second input, a noise draw).
+- Forced, given that and a coherent sum over the blocks: each block's branch-output update and each in-stream gain's
+  and bias's step at most L^-1 (lr L^-1). Policy, not forced by the norm (which pins the scale for any branch size):
+  the branch's init at L^-1, chosen as for pre-norm by the non-lazy desideratum inside the block. The branch rules are
+  the pre-norm block's (HyperP's `thm:depth_scaling_fnorm` part 3 bounds the same exponent, gains and biases left out).
+- Decay: an in-stream gain is held at its init radius, wd L^-1 (`parameterize`; the first version had L). Its radial
+  part has no restoring gradient, so at lr wd constant it falls to the step and every map turns the stream by
+  Theta(1) per step. Executed (AdamW, gains alone, 4-16 blocks): radius flat in depth at L^-1, falling as L^-1.1 at L.
+  The zero-initialised bias keeps wd L. None of the wave's 13 B1 cells reads the gain's wd.
+- A map's op may be lazy by its stream's depth, no more and on no other axis (`solve._own_budget`); without that
+  the solver shrank the stream to L^-1 to keep the gains' change at their init scale.
+- `trace` refuses a stack whose block hands on something other than its stream, and checks a found stack against
+  the deeper build (`structural depth` says which stacks had one).
 - Measured (`tests/test_stream_map.py`, `tests/test_frontend_postnorm.py`): `GraphModel` over 2-16 blocks and the
-  module over 2-8 conform. Stepping only the in-stream gains (biases), the change downstream is flat in depth at lr
-  L^-1 and rises as L^+0.8 at the old lr; beside the weights' updates theirs are too small for the joint run to see.
-- Open: the map's idempotence at init is stated (`stream_map.NEAR_IDENTITY`), not derived; trained transport through
-  the norm Jacobians is `GROWN_MAP_NEAR_IDENTITY`'s reading; the gain's wd L is the "update" decay radius's, where
-  the blind solver held 1; a map's copy deviations are not summed over depth.
+  module over 2-8 conform. Stepping only the in-stream gains (biases), nothing upstream, the change downstream is
+  flat in depth at lr L^-1 and leaves it by L^+-1 at an lr a depth factor off.
+- Open: the blind solver held the gain's wd at 1 (its one-step criterion; the engine's is the equilibrium's); a
+  map's copy deviations and noise are refused, not summed; attainment of the maps' writes is not derived.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

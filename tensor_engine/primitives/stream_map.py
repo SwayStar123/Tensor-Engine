@@ -1,15 +1,14 @@
 """stream_map: the stream that is its input 0 continues at its input 1, a map of it applied in every block.
 
-``x = T(x + f(x))``: post-norm (T a norm with a gain and a bias), a post-activation ResNet. The stream stays one
-stream: the adds that follow update it and the map's ops lie in its repeated block (`roles.blocks`).
+``x = T(x + f(x))``: post-norm (T a norm with a gain and a bias), a post-activation ResNet, a trailing retraction. The
+stream stays one stream: the adds that follow update it and the map's ops lie in its repeated block (`roles.blocks`).
 
 Read as the residual ``x + (T(x) - x)``, whose branch the exponents cannot form (a difference of equal scales):
-* the map keeps the stream's scale (required both ways), and at init leaves a mapped stream as it is (`NEAR_IDENTITY`);
-* a stream change passes through it once (the stream already holds it; one it amplified fails its row against the
-  stream's change);
-* the changes its own parameters' updates build are one write per block, summed over depth as a residual's
-  (`rules.depth_coherence`). That sum being O(1) keeps each block's grown map within L^-1 of the identity.
-Its parameters' copy deviations pass unsummed.
+* the map keeps the stream's scale (required both ways);
+* a stream change passes through it once, and the changes its own parameters' updates build, one write per block, add
+  over depth as a residual's (`rules.depth_coherence`): upper bounds given `TRANSPORT`, which every parameter upstream
+  of the map carries. `roles.maps_stream` admits only maps whose own factor of it is derived or stated (`RANGE`).
+Its parameters' copy deviations and a noise of its own are refused, not summed.
 """
 from __future__ import annotations
 
@@ -27,11 +26,19 @@ STREAM, VALUE, DEPTH = Input(0), Input(1), Attr("depth")
 KEEPS_SCALE = "the map {name} of a stream keeps its scale (the stream at a typical layer is at its start's)"
 OWN = StrIn(Str("channel"), ("shared", "local"))        # built by the map's own parameters' updates
 
-NEAR_IDENTITY = Stated(
-    "stream map near identity",
-    "at init a stream's map T is idempotent up to 1 + O(1/L): T(T(x) + f) = T(x) + f to that order for a branch f of "
-    "the block's size (a norm at unit gain and zero bias, relu), so its L applications do not compound. Not checked: "
-    "the exponents see only that it keeps the stream's scale, and a fixed factor c != 1 per block would act as c^L")
+TRANSPORT = Stated(
+    "stream map transport",
+    "along a mapped stream x_k+1 = T_k(x_k + c f_k(x_k)) the products of the blocks' Jacobians J_T (I + c J_f) are "
+    "bounded uniformly in the depth, at init and after the updates: what a stream map's change rule reads (a stream "
+    "change passes once; the maps' own writes add to an upper bound). The map's own factor is derived: a normaliser "
+    "at a uniform gain has Jacobian norm 1 / sigma, kills the mean and radial parts and pins its output's scale, the "
+    "gains' and biases' spread over the blocks being the rule's own depth sum; a retraction has norm at most 1. "
+    "Stated: the branches' Jacobians stay bounded on average over the blocks through training (c L avg ||J_f|| = "
+    "O(1)), and attainment (a later normaliser erases a write's mean and radial parts)")
+RANGE = Stated(
+    "stream map range",
+    "a map with no normaliser at a uniform gain (a rectifier; a gain drawn per entry) is non-expansive but pins no "
+    "scale: that the mapped stream stays on the map's range, so its scale is not lost over the blocks, is stated")
 
 
 class StreamMap(Primitive):
@@ -42,7 +49,6 @@ class StreamMap(Primitive):
     affine = True
     elementwise = True
     stream_role = "update"
-    assumes = (NEAR_IDENTITY,)
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])
@@ -61,11 +67,16 @@ class StreamMap(Primitive):
         from ..roles import maps_stream
         graph._same(stream, value)
         start = graph.stream_of(stream)
-        if not maps_stream(value, stream):
-            raise ValueError(f"{name}: {value.name} is not the stream {stream.name} mapped in its own coordinates "
-                             "(`roles.maps_stream`)")
-        return graph._op(StreamMap.kind, (stream, value), stream.dims, name, stream=start.name,
+        transport = maps_stream(graph, value, stream)
+        if transport is None:
+            raise ValueError(f"{name}: {value.name} is not the stream {stream.name} mapped in its own coordinates by "
+                             "normalisers and retractions (`roles.maps_stream`)")
+        return graph._op(StreamMap.kind, (stream, value), stream.dims, name, stream=start.name, transport=transport,
                          depth=of(start.producer).stream_depth(start.producer))
+
+    def upstream_stated(self, op, d, optimizer):
+        from ..roles import STATED
+        return (TRANSPORT,) + ((RANGE,) if op.attrs["transport"] == STATED else ())
 
     rule_set = rulelang.RuleSet(
         "stream_map",
@@ -163,19 +174,17 @@ class StreamMap(Primitive):
 def conformance_graph(weights: bool = False, gain: bool = True, bias: bool = True) -> Graph:
     """A post-norm stack: two ReLU MLP branches per block, each added to the stream and followed by a LayerNorm on the
     stream itself (with a ``gain``, a ``bias``); the branch multiplier is derived. The matrices are frozen unless
-    ``weights``: beside their updates the in-stream parameters' are too small to measure at these depths."""
+    ``weights``, so only the in-stream parameters step: beside the matrices' updates theirs are too small to measure
+    at these depths."""
     g = Graph()
     d_in, d, d_ff, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("d_ff", width=1), g.dim("out")
-
-    def norm(x, k):
-        y = g.norm(x, f"ln{k}", kind="layer", gain=gain)
-        return g.bias(y, f"b{k}") if bias else y
-
-    h = g.stream(norm(g.linear(g.input("x", d_in, encoding=DENSE), d, "W_e"), "_e"), "stream", depth=Mono.of(depth=1))
+    h = g.norm(g.linear(g.input("x", d_in, encoding=DENSE), d, "W_e"), "ln_e", kind="layer", gain=False)
+    h = g.stream(h, "stream", depth=Mono.of(depth=1))
     for k in (1, 2):
         branch = g.linear(g.act(g.linear(h, d_ff, f"W_a{k}"), "relu", name=f"act{k}"), d, f"W_b{k}")
         h = g.residual(h, branch, f"res{k}")
-        h = g.stream_map(h, norm(h, k), f"map{k}")
+        mapped = g.norm(h, f"ln{k}", kind="layer", gain=gain)
+        h = g.stream_map(h, g.bias(mapped, f"b{k}") if bias else mapped, f"map{k}")
     g.loss(g.linear(h, d_out, "W_out"))
     if not weights:
         g.freeze(*(name for name in g.params if name.startswith("W")))

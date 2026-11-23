@@ -1,11 +1,13 @@
 """A post-norm block (``x = LN(x + f(x))`` twice) traces as one residual stream whose norms map it."""
 import pytest
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
-from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
+from tensor_engine.model_zoo.models import prenorm_mlp_stack
+from tensor_engine.frontend import _Builder, _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.roles import blocks
 from tensor_engine.validate import module_conformance, off, powered_seeds
 from tests.test_module_conformance import MODULE_SIZES
@@ -57,6 +59,15 @@ class PostActivationBlock(PostNormBlock):
         return torch.relu(x + self.second(x))
 
 
+class MapFirstBlock(PostNormBlock):
+    """The norm on the carried state at the block's start (``z = LN(x); z + f(z)``); a shape read of the stream."""
+    def forward(self, x):
+        z = self.first_norm(x)
+        x = z + self.first(z)
+        z = self.second_norm(x).reshape(x.size(0), -1)
+        return z + self.second(z)
+
+
 class PostNorm(nn.Module):
     block = PostNormBlock
 
@@ -78,10 +89,13 @@ def example(model):
     return (torch.randn(32, 8),)
 
 
+def stack(block):
+    return type("Stack", (PostNorm,), {"block": block})
+
+
 def traced_with(block):
     """`PostNorm` with ``block``s, its graph checked against the module at depths 1 and 2 (`trace`)."""
-    return trace(type("Stack", (PostNorm,), {"block": block}), example, None, {"x": "BF"},
-                 axes={"width": (16, 32), "depth": (1, 2)})
+    return trace(stack(block), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
 
 
 @pytest.fixture(scope="module")
@@ -99,13 +113,53 @@ def test_other_ways_to_write_a_mapped_stream_trace_alike(block):
     assert updates(traced_with(block)) == ["residual", "stream_map", "residual", "stream_map"]
 
 
+def test_a_block_mapping_its_stream_first_traces_as_one_stream():
+    assert updates(traced_with(MapFirstBlock)) == ["stream_map", "residual", "stream_map", "residual"]
+
+
+class RetractedBlock(nn.Module):
+    """nGPT's update written out: an interpolation toward the normalised branch, then the retraction."""
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(width, 2 * width, bias=False), nn.Linear(2 * width, width, bias=False)
+        self.step = nn.Parameter(torch.full((width,), 0.05))
+
+    def forward(self, x):
+        h = F.normalize(self.down(torch.relu(self.up(x))), dim=-1)
+        return F.normalize(x + self.step * (h - x), dim=-1)
+
+
+class Retracted(nn.Module):
+    def __init__(self, width=16, depth=1):
+        super().__init__()
+        self.embed = nn.Linear(8, width, bias=False)
+        self.blocks = nn.ModuleList(RetractedBlock(width) for _ in range(depth))
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        x = F.normalize(self.embed(x), dim=-1)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x)
+
+
+def test_a_trailing_retraction_maps_the_stream_and_its_step_gets_the_normalised_residuals_depth_rules():
+    traced = trace(Retracted, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+    assert updates(traced) == ["residual", "stream_map"]
+    step = parameterize(derive_for(traced.graph, ADAM), ADAM)["blocks.0.step"]
+    zoo = prenorm_mlp_stack(stream="normalized")
+    reference = parameterize(derive_for(zoo, ADAM), ADAM)["step"]
+    assert [m.get("depth") for m in (step.init_std, step.lr)] == [m.get("depth") for m in (reference.init_std, reference.lr)]
+
+
 def test_a_pre_norm_block_has_no_map():
     assert updates(traced_with(PreNormBlock)) == ["residual", "residual"]
 
 
 def test_the_branches_get_their_pre_norm_rules(traced):
-    """A branch at L^-1 moves the post-add norm's statistic by O(L^-2) per block: its rules are the pre-norm block's
-    (HyperP's `thm:depth_scaling_fnorm` part 3, `docs/papers/hyperp.md`)."""
+    """A branch at c = L^-1 moves the post-add norm's divisor by a factor 1 + O(c) (O(c n^-1/2) at init, O(c) once
+    aligned with the stream), no exponent: its rules are the pre-norm block's (HyperP's `thm:depth_scaling_fnorm` part
+    3, `docs/papers/hyperp.md`, an upper bound with gains and biases left out)."""
     post = parameterize(derive_for(traced.graph, ADAM), ADAM)
     pre_graph = traced_with(PreNormBlock).graph
     pre = parameterize(derive_for(pre_graph, ADAM), ADAM)
@@ -150,6 +204,9 @@ def test_the_two_branches_and_the_two_maps_get_the_same_rules(traced):
         assert coefficients(f"blocks.0.first.{part}") == coefficients(f"blocks.0.second.{part}")
     for part in ("weight", "bias"):
         assert coefficients(f"blocks.0.first_norm.{part}") == coefficients(f"blocks.0.second_norm.{part}")
+    # a norm outside the stack writes once, one in it at every block: their lrs differ by the stream's depth
+    (depth,) = {op.attrs["depth"] for op in traced.graph.ops if op.kind == "stream_map"}
+    assert rules["blocks.0.first_norm.weight"].lr + depth == rules["embed_norm.weight"].lr
 
 
 def test_module_conformance_along_depth(traced):
@@ -176,12 +233,31 @@ class MixedStream(PostNormBlock):
         return self.mix(super().forward(x))
 
 
-def test_a_stack_the_graph_does_not_repeat_is_refused():
-    """The graph check at the deeper build: one traced block applied to its own output must be that build."""
-    class Mixed(PostNorm):
-        def __init__(self, width=16, depth=1):
-            super().__init__(width, depth)
-            self.blocks = nn.ModuleList(MixedStream(width) for _ in range(depth))
+@pytest.mark.parametrize("kwargs", [
+    dict(axes={"width": (16, 32), "depth": (1, 2)}),
+    dict(axes={"width": (16, 32), "depth": (1, 2)}, check=False),
+    dict(axes={"width": (16, 32)}, stacks={"blocks": "depth"}),         # declared: no deeper build
+])
+def test_a_block_handing_on_something_other_than_its_stream_is_refused(kwargs):
+    """Refused from the traced block alone, whatever is executed."""
+    with pytest.raises(FrontendError, match="computed from the stack's stream .* but not the stream"):
+        trace(stack(MixedStream), example, None, {"x": "BF"}, **kwargs)
 
+
+def test_the_deeper_build_is_executed_against_the_block_repeated(monkeypatch):
+    """The numerical backstop of the structural refusal above, alone: the block's last stream update fed back is not
+    the two-block build."""
+    monkeypatch.setattr(_Builder, "refuse_other_feedback", lambda self, n: None)
     with pytest.raises(FrontendError, match="at the depth=2 build: the graph's one block repeated does not"):
-        trace(Mixed, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+        trace(stack(MixedStream), example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
+def test_the_depth_premise_names_its_witness(traced):
+    declared = trace(PostNorm, example, None, {"x": "BF"}, axes={"width": (16, 32)}, stacks={"blocks": "depth"})
+
+    def premise(t):
+        (found,) = [s for s in t.graph.stated if s.name == "structural depth depth"]
+        return found.statement
+
+    assert "executes the depth=2 build" in premise(traced)
+    assert "No deeper build was executed" in premise(declared)
