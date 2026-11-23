@@ -1322,7 +1322,7 @@ def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[s
 def canonical_graph(model: nn.Module, inputs: tuple, *,
                     use_export: bool = False) -> tuple[fx.GraphModule, dict[str, Any]]:
     """The FX graph of ``model`` on ``inputs`` with every value-identical rewrite the trace applies, and its node
-    values. The trace and the module measurements execute this one graph."""
+    values; ``model``'s buffers as they were. The trace and the module measurements execute this one graph."""
     gm = _symbolic_trace(model, inputs, use_export=use_export)
     _refold_convolutions(gm, model)
     canonical_addmm(gm)
@@ -1333,14 +1333,26 @@ def canonical_graph(model: nn.Module, inputs: tuple, *,
             pad = node.args[1]
             if any(type(amount) is bool for amount in (pad if isinstance(pad, (tuple, list)) else (pad,))):
                 raise FrontendError(f"{node.name}: F.pad requires integer padding")
-    record = _record(gm, inputs)
-    if out_of_place_augmented(gm, record):
+    with _buffers_restored(model):      # its record passes leave running statistics and route state as they were
         record = _record(gm, inputs)
-    if canonical_routes(gm, record):
-        record = _record(gm, inputs)
-    if _canonical_rms_norms(gm, record):
-        record = _record(gm, inputs)
+        if out_of_place_augmented(gm, record):
+            record = _record(gm, inputs)
+        if canonical_routes(gm, record):
+            record = _record(gm, inputs)
+        if _canonical_rms_norms(gm, record):
+            record = _record(gm, inputs)
     return gm, record
+
+
+@contextlib.contextmanager
+def _buffers_restored(model: nn.Module):
+    saved = [(buffer, buffer.clone()) for buffer in model.buffers()]
+    try:
+        yield
+    finally:
+        with torch.no_grad():
+            for buffer, value in saved:
+                buffer.copy_(value)
 
 
 def _record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:

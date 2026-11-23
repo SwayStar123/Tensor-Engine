@@ -16,7 +16,8 @@ from torch import nn
 from tensor_engine import Mono, derive
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, canonical_graph, trace
+from tensor_engine.frontend import _canonical_rms_norms, _check_graph, _exact_record, _record, _symbolic_trace, trace
+from tensor_engine.fx_rewrites import canonical_activations
 from tensor_engine.graph import Count, Dim
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.grouped import grouped_linear
@@ -221,11 +222,13 @@ def test_rewritten_nodes_keep_their_block():
     so the returned value's structural position is the same at every depth (P420 gemma: conformance refused it)."""
     outside = []
     for depth in (1, 3):
-        model = _HandWrittenStack(depth)
-        gm = canonical_graph(model, (torch.randn(2, 4, 8),))[0]
+        x = (torch.randn(2, 4, 8),)
+        gm = _symbolic_trace(_HandWrittenStack(depth), x)
+        canonical_activations(gm)
+        _canonical_rms_norms(gm, _record(gm, x))
         rewritten = [n for n in gm.graph.nodes if n.target in (F.rms_norm, F.gelu)]
-        assert len(rewritten) == 2 * depth
         assert all(_block_of(n, {"blocks": frozenset()}) is not None for n in rewritten)
+        assert len(rewritten) == 2 * depth
         positions = _node_positions(gm, {"blocks": frozenset()})
         outside.append([n.op for n in gm.graph.nodes if positions[n.name][0] == "outside"])
     assert outside[0] == outside[1]

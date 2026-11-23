@@ -476,6 +476,44 @@ def test_a_unit_gauge_biased_linear_is_measured_through_its_parametrized_weight(
     assert off([c for c in result["width"] if c.quantity in ("forward", "delta")], MODULE_SIZES) == []
 
 
+class ModeSwapped(nn.Module):
+    """Two same-shaped projections summed in another order per mode: the sum is the same, the node order is not."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.p, self.r = nn.Linear(16, width), nn.Linear(width, width), nn.Linear(width, width)
+        self.out = nn.Linear(width, 8)
+
+    def forward(self, x):
+        h = self.inp(x)
+        return self.out(h + self.p(h) + self.r(h) if self.training else h + self.r(h) + self.p(h))
+
+
+def test_a_graph_whose_nodes_swap_between_modes_is_refused():
+    """Positions are ordinal: the eval graph reading r where the trace read p would put p's checks on r's tensor."""
+    with pytest.raises(UnsupportedMeasurementError, match="do not correspond to the traced build"):
+        _conformance(ModeSwapped, EXAMPLE, {"x": "BF"}, seeds=2)
+
+
+def test_the_canonical_graph_leaves_running_statistics_as_they_were():
+    model = nn.Sequential(nn.Linear(16, 8), nn.BatchNorm1d(8)).train()
+    before = [b.clone() for b in model.buffers()]
+    canonical_graph(model, (torch.randn(4, 16),))
+    assert all(torch.equal(b, saved) for b, saved in zip(model.buffers(), before))
+
+
+def test_a_class_probe_that_moves_nothing_reads_exactly_zero(monkeypatch):
+    """Every class probe reads both sides on one path (a fused SDPA through its float32 reference, which differs from
+    the kernel in the last bits): a step that moves nothing changes nothing, to the last bit."""
+    from tensor_engine import validate
+    found, probed = [], validate._class_changes
+    monkeypatch.setattr(EngineOptimizer, "step", lambda self: None)
+    monkeypatch.setattr(validate, "_class_changes", lambda *a: found.append(probed(*a)) or found[-1])
+    with pytest.raises(ValueError, match="unexpected zero RMS"):
+        _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    assert found and all(value == 0 for changes, _ in found for value in changes.values())
+
+
 class BiasedMLP(nn.Module):
     """Biased nn.Linear, nn.LayerNorm and F.linear: each lowers to its op then a bias, in one FX node."""
 

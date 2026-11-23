@@ -16,12 +16,13 @@ from tensor_engine import topk_dispatch
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import canonical_graph, trace
+from tensor_engine.frontend import _record, _symbolic_trace, trace
 from tensor_engine.graph import Graph
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import route
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.reshape import Reshape
+from tensor_engine.topk_dispatch import canonical_routes
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _block_of
 
@@ -156,9 +157,11 @@ class _Stacked(nn.Module):
 def test_the_route_rewrite_keeps_its_nodes_in_their_block():
     """The route and grouped members replacing a dispatch keep its module path (structural positions agree across
     depths; P420 vitmoe's conformance located a grouped member at another block's node)."""
-    gm = canonical_graph(_Stacked(), TOKENS(None))[0]
+    x = TOKENS(None)
+    gm = _symbolic_trace(_Stacked(), x)
+    canonical_routes(gm, _record(gm, x))
     rewritten = [n for n in gm.graph.nodes if n.target in (route, grouped_linear)]
-    assert rewritten and all(_block_of(n, {"blocks": frozenset()}) == ("blocks", "0") for n in rewritten)
+    assert all(_block_of(n, {"blocks": frozenset()}) == ("blocks", "0") for n in rewritten) and rewritten
 
 
 @pytest.mark.parametrize("dispatch", ["batched", "scattered"])

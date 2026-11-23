@@ -1317,10 +1317,17 @@ def _block_of(node, stacks):
 def _node_positions(gm, stacks):
     """Structural FX positions: outside-stack order, or order within each repeated block (``stacks``:
     `Traced.stack_outside`)."""
-    positions, outside, block_counts, block_ops = {}, 0, {}, {}
+    return _node_layout(gm, stacks)[0]
+
+
+def _node_layout(gm, stacks) -> tuple[dict, dict]:
+    """(`_node_positions`, each position's (op, target), a block's targets relative to its block and a constant the
+    tracer lifted read as one): what makes two graphs' positions correspond. Blocks of one stack must agree."""
+    positions, structure, outside, block_counts, block_ops = {}, {}, 0, {}, {}
     lifted = {name for name, _ in gm.named_buffers(recurse=False)}    # root tensors: the tracer's constants
     for node in gm.graph.nodes:
         found = _block_of(node, stacks)
+        target = "constant" if node.op == "get_attr" and str(node.target) in lifted else str(node.target)
         if found is None:
             positions[node.name] = ("outside", outside)
             outside += 1
@@ -1328,18 +1335,26 @@ def _node_positions(gm, stacks):
             index = block_counts.get(found, 0)
             positions[node.name] = ("stack", found[0], index)
             block_counts[found] = index + 1
-            target, head = str(node.target), child_path(*found) + "."
+            head = child_path(*found) + "."
             if target.startswith(head):
                 target = child_path(found[0], "*.") + target[len(head):]
-            elif node.op == "get_attr" and target in lifted:       # named per use
-                target = "constant"
             block_ops.setdefault(found, []).append((node.op, target))
+        structure[positions[node.name]] = (node.op, target)
     for prefix in stacks:
         blocks = [(block, ops) for (candidate, block), ops in block_ops.items() if candidate == prefix]
         if blocks and any(ops != blocks[0][1] for _, ops in blocks[1:]):
             summary = {block: [op for op, _ in ops] for block, ops in blocks}
             raise UnsupportedMeasurementError(f"stack {prefix!r}: blocks differ in node count or op sequence: {summary}")
-    return positions
+    return positions, structure
+
+
+def _corresponds(gm, stacks, base: Mapping, what: str) -> None:
+    """Raise unless ``gm``'s nodes are the base build's (`_node_layout`) position by position: a reordered or swapped
+    node would put one tensor's reading on another."""
+    found = _node_layout(gm, stacks)[1]
+    if differ := sorted((p for p in found.keys() | base.keys() if found.get(p) != base.get(p)), key=str):
+        raise UnsupportedMeasurementError(f"{what}: its nodes do not correspond to the traced build's at "
+                                          f"{[(p, base.get(p), found.get(p)) for p in differ[:3]]}")
 
 
 def _recorded_nodes(recorder, name, position) -> list[str]:
@@ -1406,8 +1421,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         return build(**values) if traced.build_with_keywords else build(values["width"])
 
     base_model = build_at(base)
-    base_positions = _node_positions(canonical_graph(base_model, example(base_model), use_export=traced.use_export)[0],
-                                    traced.stack_outside)
+    base_positions, base_structure = _node_layout(
+        canonical_graph(base_model, example(base_model), use_export=traced.use_export)[0], traced.stack_outside)
     streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
     positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
                  for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
@@ -1439,6 +1454,10 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 traced.hold_modes(model.train())    # a forward reading ``self.training`` traces per mode
                 train_graph = canonical_graph(model, inputs, use_export=traced.use_export)[0]
                 traced.hold_modes(model.eval())
+                if seed == first_seed:
+                    for built, mode in ((graph, "eval"), (train_graph, "training")):
+                        _corresponds(built, traced.stack_outside, base_structure,
+                                     f"{axis} at ratio {ratio}, {mode} mode")
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
                     recorder = _ModuleRecorder(graph, traced.stack_outside, reference_positions)
