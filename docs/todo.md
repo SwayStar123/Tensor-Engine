@@ -305,8 +305,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     bound is unattained at isotropic init for P > min(fan_in, N) (no `NotMaximal` raised: record it from the rank
     reading; `Assumptions.router_sources` reads the floor and overlap regimes, findings 2026-11-23); the grown
     backward (`per-block grown action`) keeps the spread reading.
-  - Declared router sources, open: the Lean proofs of `router_source_action` and the rule model's branch; partial
-    coherence; coherent sources of occupied rank above the fan-in.
+  - Declared router sources, open: the grown router's action on a drifting input (it keeps the bound, so a trained
+    router input keeps the undeclared lr); the Lean proofs of `router_source_action` and the rule model's branch;
+    partial coherence; coherent sources of occupied rank above the fan-in.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`

@@ -12,18 +12,27 @@ The selected-rows bound is one regime of three; a count the graph does not show 
   A² ≈ J/N for V ≳ nN/k (diffuse inputs: min(n, N)/N at any aspect); overlap nN/(kV) for N ≲ V ≲ nN/k; cap n/k for
   V ≲ N, the universal bound `SELECTED_RMS` reads.
 - **Engine.** `Assumptions.router_sources` (`RouterSources`: the count's growth and base, or diffuse) per route; a flat
-  use whose rows reach the route's scores carrying its selection reads `claims.ROUTER_SOURCE_ACTION` in its place.
-  Undeclared, nothing changes: V is not structural. RMS-matched steps follow from the lr chain; ε is not re-derived.
-- **Rows** (MoE block, router lr; Muon / RMS-matched Muon): undeclared or V fixed, G^½ n^-½ / min(E^-½ n^-½, G^½ n^-1);
-  V ∝ nEG or diffuse, max(1, (EG/n)^½) / n^-½; V ∝ n^½, max(E^-½ n^-¼, G^½ n^-½) / max(E^-½ n^-¾, min(E^-½ n^-½, G^½ n^-1)).
+  use whose rows reach the route's scores carrying its selection reads `claims.ROUTER_SOURCE_ACTION` in its place, on
+  its input itself. J is read as the smaller of V and N(1 − 1/k) at the base build, and only for J ≤ n there. Undeclared,
+  nothing changes: V is not structural. RMS-matched steps follow from the lr chain; ε is not re-derived.
+- **Rows** (MoE block with the router's input held, router lr; Muon / RMS-matched Muon): undeclared or V ≤ N(1 − 1/k),
+  G^½ n^-½ / min(E^-½ n^-½, G^½ n^-1); V fixed above it (overlap), E^-½ n^-½ / min(E^-1 G^-½ n^-½, E^-½ n^-1); V ∝ nE
+  (floor), 1 / min((EG)^-½, n^-½); diffuse, max(1, (EG/n)^½) / n^-½.
+- **A trained router input keeps the bound.** The grown router acts on its input's change, which is no draw of the
+  sources: along an occupied direction it attains the bound. That term keeps `SELECTED_RMS`, so on the full block no
+  declaration lifts the lr above the undeclared one (the floor's reads min(1, G^½ n^-½)). The law for a drifting input
+  is open.
 - **Crossovers** reported: floor | source at V = nN/k (a sum of squares; its constant is proved only as c's interval,
-  so it is read at 1); sources | rows at V = N(1 − 1/k); "below" where min(V, N) reaches n (coherent sources past it
-  are not derived; over it at the base build the declaration is not read and the bound stands).
-- **Executed** (`tests/test_routing.py`, shipped route and `EngineOptimizer`, 64 members, n = 64 … 512, 5 seeds): the
-  fresh selected step per unit lr has width slope 0.51 … 0.56 with 16 types and −0.05 … −0.03 with i.i.d. inputs
-  (rules: ½, 0); RMS-matched 1.01 … 1.06 and 0.45 … 0.47 (1, ½). Each declaration misses the other's fixture by 0.5.
-- **Open:** partial coherence (the E exponent moves with it), coherent sources of occupied rank above the fan-in, the
-  in-batch tag, Newton-Schulz out of its band, the router's ε; Lean: the claim's proofs and the rule model's branch.
+  so it is read at 1); "below" where the other of V and N(1 − 1/k) undercuts the occupied one (its law past it); "below"
+  where J reaches n (nothing derived past it; over it at the base build the declaration is not read). A coherent lr
+  outgrows the undeclared one only on rays where J stays within n, or on joint rays that such a crossover flags.
+- **Executed** (`tests/test_routing.py`, shipped route and `EngineOptimizer`, 5 seeds; the test runs 3): the fresh
+  selected step per unit lr has width slope 0.48 … 0.53 under the cap, −0.05 … −0.03 diffuse, −0.03 … −0.02 on the
+  coherent floor, 0.46 … 0.54 in the overlap, and experts slope 0.44 … 0.48 in the overlap (rules: ½, 0, 0, ½, ½;
+  the cap's rule along experts is 0, its fixture's slope −0.06 … 0.03); RMS-matched along width ½ higher, as its rules.
+- **Open:** the grown router on a drifting input, partial coherence (the E exponent moves with it), coherent sources
+  of occupied rank above the fan-in, the in-batch tag, Newton-Schulz out of its band, the router's ε; the RMS-matched
+  shape factor's min(n, N) is read at its asymptote along experts alone. Lean: the claim's proofs, the rule model.
 
 ## 2026-11-20 — A part of a change through routing flips: a route's selection held where its flips are dominated
 

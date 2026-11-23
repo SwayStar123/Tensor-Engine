@@ -657,8 +657,8 @@ before they are relied on.
 - **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
 - **Muon's routed weights' factor:** at fixed k, the router-only slope conforms to the selected-row reading. Flat
   router outputs with dense gradient consumers are refused. The high-position law is read under declared router
-  sources (2026-11-23); partial coherence, coherent sources above the fan-in and the grown router's backward reading
-  on reused rows remain open (2026-11-19).
+  sources where the router's input is held (2026-11-23); the grown router on a drifting input, partial coherence,
+  coherent sources above the fan-in and the grown router's backward reading on reused rows remain open (2026-11-19).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
 - **Duration exponent:** mup Adam (weak-force rule B^½ D^-½, a convention the engine asserts) gives γ ≈ 0.33 (cosine,
