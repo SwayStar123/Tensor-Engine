@@ -2263,15 +2263,15 @@ private lemma jet_mixed_hessian {f g s : ℝ → ℝ} (hf : f.HasTemperateGrowth
     exact (hg'.1.differentiable (by simp) a).hasDerivAt
   have h1 (z : Fin 3 → ℝ) : fderiv ℝ F z (Pi.single 1 1) = f (z 0) * deriv g (Y z) := by
     apply jet_on_line hF
-    have eqn (t : ℝ) : F (z + t • Pi.single 1 1) = f (z 0) * g (Y z + t) := by
-      simp [F, jetMixed, Y, Pi.single_apply, add_assoc, add_left_comm, add_comm]
+    have eqn (t : ℝ) : jetMixed f g s (z + t • Pi.single 1 1) = f (z 0) * g (Y z + t) := by
+      simp [jetMixed, Y, Pi.single_apply, add_assoc, add_left_comm, add_comm]
     simp_rw [eqn]
     have harg := (hasDerivAt_id' (0 : ℝ)).const_add (Y z)
     simpa [Function.comp_def] using ((hdg (Y z)).comp_of_eq 0 harg (by simp)).const_mul (f (z 0))
   have h2 (z : Fin 3 → ℝ) : fderiv ℝ F z (Pi.single 2 1) = f (z 0) * deriv g (Y z) * s (z 0) := by
     apply jet_on_line hF
-    have eqn (t : ℝ) : F (z + t • Pi.single 2 1) = f (z 0) * g (Y z + t * s (z 0)) := by
-      simp [F, jetMixed, Y, Pi.single_apply, add_mul, add_assoc]
+    have eqn (t : ℝ) : jetMixed f g s (z + t • Pi.single 2 1) = f (z 0) * g (Y z + t * s (z 0)) := by
+      simp [jetMixed, Y, Pi.single_apply, add_mul, add_assoc]
     simp_rw [eqn]
     have harg := ((hasDerivAt_id' (0 : ℝ)).mul_const (s (z 0))).const_add (Y z)
     simpa [Function.comp_def, mul_assoc] using
@@ -2290,24 +2290,47 @@ private lemma jet_mixed_hessian {f g s : ℝ → ℝ} (hf : f.HasTemperateGrowth
     rw [show J 0 1 = _ from hh 0 1]
     apply jet_on_line (hp 1)
     simp only [h1]
-    simpa [x, Y, Pi.single_apply, Function.comp_def] using
-      (((hf.1.differentiable (by simp) u).hasDerivAt.comp_of_eq 0
-        ((hasDerivAt_id' (0 : ℝ)).const_add u) (by simp)).mul_const (deriv g u))
+    have hfun : (fun t : ℝ => f ((x + t • Pi.single 0 (1 : ℝ) : Fin 3 → ℝ) 0) *
+        deriv g (Y (x + t • Pi.single 0 (1 : ℝ)))) = fun t => f (u + t) * deriv g u := by
+      funext t
+      simp only [Y, Pi.add_apply, Pi.smul_apply, Pi.single_apply, x]
+      simp
+    rw [hfun]
+    exact (((hf.1.differentiable (by simp) u).hasDerivAt.comp_of_eq 0
+        ((hasDerivAt_id' (0 : ℝ)).const_add u) (by simp)).mul_const (deriv g u)).congr_deriv (by ring)
   have h11 : J 1 1 = f u * iteratedDeriv 2 g u := by
     rw [show J 1 1 = _ from hh 1 1]
     apply jet_on_line (hp 1)
     simp only [h1]
-    simpa [x, Y, Pi.single_apply, Function.comp_def] using
-      (((hg₂ u).comp_of_eq 0 ((hasDerivAt_id' (0 : ℝ)).const_add u) (by simp)).const_mul (f u))
+    have hfun : (fun t : ℝ => f ((x + t • Pi.single 1 (1 : ℝ) : Fin 3 → ℝ) 0) *
+        deriv g (Y (x + t • Pi.single 1 (1 : ℝ)))) = fun t => f u * deriv g (u + t) := by
+      funext t
+      simp only [Y, Pi.add_apply, Pi.smul_apply, Pi.single_apply, x]
+      simp
+    rw [hfun]
+    exact (((hg₂ u).comp_of_eq 0 ((hasDerivAt_id' (0 : ℝ)).const_add u) (by simp)).const_mul
+      (f u)).congr_deriv (by ring)
   have h22 : J 2 2 = f u * iteratedDeriv 2 g u * s u ^ 2 := by
     rw [show J 2 2 = _ from hh 2 2]
     apply jet_on_line (hp 2)
     simp only [h2]
     have harg := ((hasDerivAt_id' (0 : ℝ)).mul_const (s u)).const_add u
-    simpa [x, Y, Pi.single_apply, Function.comp_def, pow_two, mul_assoc] using
-      ((((hg₂ u).comp_of_eq 0 harg (by simp)).const_mul (f u)).mul_const (s u))
+    have hfun : (fun t : ℝ => f ((x + t • Pi.single 2 (1 : ℝ) : Fin 3 → ℝ) 0) *
+        deriv g (Y (x + t • Pi.single 2 (1 : ℝ))) * s ((x + t • Pi.single 2 (1 : ℝ) : Fin 3 → ℝ) 0)) =
+        fun t => f u * deriv g (u + t * s u) * s u := by
+      funext t
+      simp only [Y, Pi.add_apply, Pi.smul_apply, Pi.single_apply, x]
+      simp
+    rw [hfun]
+    exact ((((hg₂ u).comp_of_eq 0 harg (by simp)).const_mul (f u)).mul_const (s u)).congr_deriv
+      (by ring)
   have symm : J 1 0 = J 0 1 := (hF.1.contDiffAt (x := x)).isSymmSndFDerivAt (by simp) (Pi.single 1 1) (Pi.single 0 1)
   exact ⟨h01, symm.trans h01, h11, h22⟩
+
+/-- A continuous test remains measurable after a linear rescaling of its argument. -/
+private lemma jet_scaled_measurable {g : ℝ → ℝ} (hg : Continuous g) (c : ℝ) :
+    Measurable (fun x : ℝ => g (c * x)) :=
+  hg.measurable.comp (measurable_id.const_mul c)
 
 /-- Freeze the old activation and test the perturbed preactivation in the same Gaussian row. -/
 private def jetPairMean (q : ℝ) (c e t : ℝ → ℝ) (f g s : ℝ → ℝ) (η : ℝ) : ℝ :=
@@ -2348,7 +2371,8 @@ private lemma jet_pair_price {q : ℝ} {c e t : ℝ → ℝ} (hq : 0 < q)
         apply integral_congr_ae (ae_of_all _ fun z => ?_)
         rw [hA, h]
       _ = _ := by
-        rw [integral_stdPi_coord (0 : Fin 3) (hG.comp (continuous_const.mul continuous_id)).measurable]
+        change ∫ z : Fin 3 → ℝ, G (Real.sqrt q * z 0) ∂stdPi 3 = _
+        rw [integral_stdPi_coord (0 : Fin 3) (jet_scaled_measurable hG _)]
         exact hstd.symm
   have ht₂ : (iteratedDeriv 2 g).HasTemperateGrowth := by
     change (iteratedDeriv (1+1) g).HasTemperateGrowth
@@ -2357,10 +2381,11 @@ private lemma jet_pair_price {q : ℝ} {c e t : ℝ → ℝ} (hq : 0 < q)
   have hG := (jet_deriv_growth hf).1.continuous.mul (jet_deriv_growth hg).1.continuous
   have hI := hf.1.continuous.mul ht₂.1.continuous
   have hj := jet_mixed_hessian hf hg hs
-  have h01 := diag 0 1 _ hG (fun x => (hj x).1)
-  have h10 := diag 1 0 _ hG (fun x => (hj x).2.1)
-  have h11 := diag 1 1 _ hI (fun x => (hj x).2.2.1)
-  have h22 := diag 2 2 _ (hI.mul (hs.1.continuous.pow 2)) (fun x => (hj x).2.2.2)
+  have h01 := diag 0 1 (fun x => deriv f x * deriv g x) hG (fun x => (hj x).1)
+  have h10 := diag 1 0 (fun x => deriv f x * deriv g x) hG (fun x => (hj x).2.1)
+  have h11 := diag 1 1 (fun x => f x * iteratedDeriv 2 g x) hI (fun x => (hj x).2.2.1)
+  have h22 := diag 2 2 (fun x => f x * iteratedDeriv 2 g x * s x ^ 2)
+    (hI.mul (hs.1.continuous.pow 2)) (fun x => (hj x).2.2.2)
   obtain ⟨hreg, hstat, hsec⟩ := jet_row_price hq hcs hc he ht hc₁ he₁ ht₀ (jet_mixed_growth hf hg hs)
   refine ⟨hreg, hstat, hsec.trans ?_⟩
   change (J 0 1 + J 1 0) / 2 * _ + J 1 1 / 2 * _ + J 2 2 / 2 * _ = _
@@ -2390,7 +2415,7 @@ private lemma jet_diag_pair (K : Kernel d) (ξ : Input d) {g : ℝ → ℝ} (hg 
       Real.sqrt (q - (q / Real.sqrt q)^2) * z 1) ∂stdPi 2) = _
     rw [hb, Real.sq_sqrt hq.le]
     simp only [sub_self, Real.sqrt_zero, zero_mul, add_zero, ← pow_two]
-    rw [integral_stdPi_coord (0 : Fin 2) (((hg.comp (continuous_const.mul continuous_id)).pow 2).measurable)]
+    rw [integral_stdPi_coord (0 : Fin 2) ((jet_scaled_measurable hg _).pow_const 2)]
     exact he.symm
   · have hn : K ξ ξ ≤ 0 := le_of_not_gt hq
     simp [gaussianPair, Real.sqrt_eq_zero_of_nonpos hn, Real.toNNReal_eq_zero.mpr hn,
@@ -2416,7 +2441,7 @@ private lemma jet_layer_origin (N : Network k d) (hφ : PaperMap N.act) (ξ : In
           Limits.gaussAvg (fun x => g x^2) q.toNNReal := by
     have he := Limits.gaussAvg_eq_std (fun x => g x ^ 2) (hg.pow 2).measurable q.toNNReal
     rw [Real.coe_sqrt, Real.coe_toNNReal _ hq.le] at he
-    rw [integral_stdPi_coord (0 : Fin 3) (((hg.comp (continuous_const.mul continuous_id)).pow 2).measurable)]
+    rw [integral_stdPi_coord (0 : Fin 3) ((jet_scaled_measurable hg _).pow_const 2)]
     exact he.symm
   have hnext : featureCov N.act (l.val+1) ξ ξ =
       Limits.gaussAvg (fun x => N.act x ^ 2) q.toNNReal :=
@@ -2491,8 +2516,7 @@ private lemma jet_layer_feasible (N : Network k d) (hφ : PaperMap N.act) (ξ : 
     have hstd := Limits.gaussAvg_eq_std (fun x => N.act x^2) (hact.1.continuous.pow 2).measurable q.toNNReal
     rw [Real.coe_sqrt, Real.coe_toNNReal _ hvar.le] at hstd
     change (∫ z : Fin 3 → ℝ, N.act (a * z 0)^2 ∂stdPi 3) = _
-    rw [integral_stdPi_coord (0 : Fin 3)
-      (((hact.1.continuous.comp (continuous_const.mul continuous_id)).pow 2).measurable)]
+    rw [integral_stdPi_coord (0 : Fin 3) ((jet_scaled_measurable hact.1.continuous _).pow_const 2)]
     exact hstd.symm
   rw [hq] at hsq
   exact hsq
@@ -2534,8 +2558,10 @@ private theorem gaussian_layer_jet (N : Network k d) (hφ : PaperMap N.act) (ξ 
     · have eqn : β = fun η => o η - c η := funext fun η => by simp [β, h] <;> ring
       rw [eqn, if_pos h]
       refine ⟨ho.sub hc, ?_, ?_⟩
-      · simpa only [ho₁, hc₁, sub_zero] using
-          ((ho.differentiableAt (by norm_num)).hasDerivAt.sub (hc.differentiableAt (by norm_num)).hasDerivAt).deriv
+      · have h := ((ho.differentiableAt (by norm_num)).hasDerivAt.sub
+          (hc.differentiableAt (by norm_num)).hasDerivAt).deriv
+        rw [ho₁, hc₁, sub_zero] at h
+        exact h
       · have hsub : iteratedDeriv 2 (fun η => o η - c η) 0 =
             iteratedDeriv 2 o 0 - iteratedDeriv 2 c 0 :=
           iteratedDeriv_sub (ho.of_le (by norm_num)) (hc.of_le (by norm_num))
@@ -2562,9 +2588,10 @@ private theorem gaussian_layer_jet (N : Network k d) (hφ : PaperMap N.act) (ξ 
   have ht : ContDiffAt ℝ 3 t 0 := (contDiffAt_id.mul hβ.1).mul contDiffAt_const
   have ht₀ : t 0 = 0 := by simp [t]
   have ht₁ : deriv t 0 = β 0 * Real.sqrt B := by
-    simpa only [one_mul, zero_mul, add_zero, id_eq] using
-      (((hasDerivAt_id' (0 : ℝ)).mul (hβ.1.differentiableAt (by norm_num)).hasDerivAt).mul_const
+    have h := (((hasDerivAt_id' (0 : ℝ)).mul (hβ.1.differentiableAt (by norm_num)).hasDerivAt).mul_const
         (Real.sqrt B)).deriv
+    refine h.trans ?_
+    simp
   -- The half in Price's identity contracts this 2D to D in the nonlinear terms [MP:918–957].
   have ht₂ : iteratedDeriv 2 (fun η => t η^2) 0 = 2 * D := by
     simp only [pow_two, jet_product_second ht ht, ht₀, ht₁, zero_mul, mul_zero, zero_add, add_zero]
@@ -2619,9 +2646,10 @@ private theorem gaussian_layer_jet (N : Network k d) (hφ : PaperMap N.act) (ξ 
   have holdReg : ContDiffAt ℝ 3 (fun η => oldReadout (u η)) 0 := hβ.1.mul hslope.1
   have hold₁ : deriv (fun η => oldReadout (u η)) 0 = 0 := by
     rw [holdEq]
-    simpa only [hβ.2.1, hslope.2.1, zero_mul, mul_zero, add_zero] using
-      ((hβ.1.differentiableAt (by norm_num)).hasDerivAt.mul
-        (hslope.1.differentiableAt (by norm_num)).hasDerivAt).deriv
+    have h := ((hβ.1.differentiableAt (by norm_num)).hasDerivAt.mul
+      (hslope.1.differentiableAt (by norm_num)).hasDerivAt).deriv
+    rw [hβ.2.1, hslope.2.1, zero_mul, mul_zero, add_zero] at h
+    exact h
   have hD : D = ((if N.param.layerR l = 0 then -(T l .variance) else 0) + a .oldValue)^2 *
       ∏ j : Layer k, if l < j then T j .slope else 1 := by
     rw [← hB, ← hβ₀]
@@ -3111,8 +3139,8 @@ private lemma gelu_boundary_moment (j : ℕ) :
   have hn : 0 ≤ n := Nat.cast_nonneg _
   have hd (y : ℝ) : HasDerivAt (fun x => geluSlope 1 x ^ (j + 1))
       (n * (geluSlope 1 y ^ j * geluDensity 1 y)) y := by
-    simpa only [n, Nat.add_sub_cancel, mul_assoc] using
-      (hasDerivAt_geluSlope zero_lt_one y).pow (j + 1)
+    exact ((hasDerivAt_geluSlope zero_lt_one y).pow (j + 1)).congr_deriv
+      (by simp only [n, Nat.add_sub_cancel, mul_assoc])
   have hD (y : ℝ) : |geluDensity 1 y| ≤ 1 / Real.sqrt Real.pi := by
     simpa only [one_mul] using geluDensity_le zero_lt_one y
   have hJ (m : ℕ) (y : ℝ) : |geluSlope 1 y ^ m| ≤ 1 := by
@@ -3159,7 +3187,7 @@ private lemma gelu_boundary_power (q : ℝ → ℝ) {v : ℝ} (hv : 0 < v)
   let e := fun σ y => Real.exp (-(σ * y) ^ 2 / (2 * q σ))
   have hσ : Tendsto (fun σ : ℝ => σ) (𝓝[>] 0) (𝓝 0) := tendsto_id.mono_left nhdsWithin_le_nhds
   have hpt (y : ℝ) : Tendsto (fun σ => e σ y) (𝓝[>] 0) (𝓝 1) := by
-    simpa [e] using (Real.continuous_exp.continuousAt.tendsto.comp
+    simpa [e, Function.comp_def, Pi.div_apply] using (Real.continuous_exp.continuousAt.tendsto.comp
       ((((hσ.mul_const y).pow 2).neg).div (hq.const_mul 2) (by positivity : 2 * v ≠ 0)))
   have hc : Continuous f := continuous_id.mul ((continuous_geluSlope 1).pow _)
   have hi := tendsto_integral_filter_of_dominated_convergence (μ := gaussianReal 0 (1/2))
