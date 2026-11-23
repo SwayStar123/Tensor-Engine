@@ -33,110 +33,6 @@ def center {n : ℕ} (A : Square n) : Square n := A - normalizedTrace A • (1 :
 def centeredTrace {n : ℕ} (factors : List (Square n)) : ℝ :=
   normalizedTrace ((factors.map center).reverse.prod)
 
-/-- Integrating independent matrix factors preserves the order of their product. -/
-private lemma probe_prod_entries {n t : ℕ} (F : Fin t → (Fin n → ℝ) → Square n)
-    (E : Fin t → Square n)
-    (hi : ∀ a i j, Integrable (fun x => F a x i j) (Programs.stdPi n))
-    (he : ∀ a i j, (∫ x, F a x i j ∂(Programs.stdPi n)) = E a i j) (i j : Fin n) :
-    let μ := Measure.pi fun _ : Fin t => Programs.stdPi n
-    let entry := fun u : Fin t → Fin n → ℝ => (List.ofFn fun a => F a (u a)).reverse.prod i j
-    Integrable entry μ ∧ (∫ u, entry u ∂μ) = (List.ofFn E).reverse.prod i j := by
-  classical
-  induction t generalizing i j with
-  | zero => simp [integrable_const]
-  | succ t ih =>
-    let ν := Programs.stdPi n
-    let μ := Measure.pi fun _ : Fin t => ν
-    let e := MeasurableEquiv.piFinSuccAbove (fun _ : Fin (t + 1) => Fin n → ℝ) 0
-    have hp : MeasurePreserving e (Measure.pi fun _ => ν) (ν.prod μ) :=
-      measurePreserving_piFinSuccAbove (fun _ => ν) 0
-    let head := fun k (x : Fin n → ℝ) => F 0 x k j
-    let tail := fun k (u : Fin t → Fin n → ℝ) =>
-      (List.ofFn fun a : Fin t => F a.succ (u a)).reverse.prod i k
-    have ht := fun k => ih (fun a x => F a.succ x) (fun a => E a.succ)
-      (fun a => hi a.succ) (fun a => he a.succ) i k
-    let term := fun k (z : (Fin n → ℝ) × (Fin t → Fin n → ℝ)) => head k z.1 * tail k z.2
-    have hterm (k : Fin n) : Integrable (fun u => term k (e u)) (Measure.pi fun _ => ν) :=
-      (hp.integrable_comp_emb e.measurableEmbedding).2 ((hi 0 k j).mul_prod (ht k).1)
-    have expand (u : Fin (t + 1) → Fin n → ℝ) :
-        (List.ofFn fun a => F a (u a)).reverse.prod i j = ∑ k, term k (e u) := by
-      have split_u : e u = (u 0, fun a : Fin t => u a.succ) := rfl
-      simp only [List.ofFn_succ, List.reverse_cons, List.prod_append, List.prod_singleton,
-        Matrix.mul_apply, term, head, tail, split_u]
-      exact Finset.sum_congr rfl fun k _ => mul_comm _ _
-    dsimp only
-    simp_rw [expand]
-    refine ⟨integrable_finsetSum _ fun k _ => hterm k, ?_⟩
-    rw [integral_finsetSum _ fun k _ => hterm k]
-    simp only [List.ofFn_succ (f := E), List.reverse_cons, List.prod_append, List.prod_singleton,
-      Matrix.mul_apply]
-    apply Finset.sum_congr rfl
-    intro k _
-    rw [hp.integral_comp' (term k)]
-    change (∫ z, head k z.1 * tail k z.2 ∂ν.prod μ) = _
-    rw [integral_prod_mul]
-    exact (congrArg₂ (· * ·) (he 0 k j) (ht k).2).trans (mul_comm _ _)
-
-/-- A fresh quadratic probe is integrable entrywise even for a nonsymmetric factor. -/
-private lemma probe_integrable {n : ℕ} (A : Square n) :
-    Integrable (fun x : Fin n → ℝ => (∑ i, x i * A.mulVec x i) / n) (Programs.stdPi n) := by
-  apply Integrable.div_const
-  apply integrable_finsetSum
-  intro i _
-  simp only [Matrix.mulVec, dotProduct, Finset.mul_sum]
-  apply integrable_finsetSum
-  intro j _
-  have h : Integrable (fun x : Fin n → ℝ => x i * x j) (Programs.stdPi n) :=
-    (Programs.memLp_coord i).integrable_mul (Programs.memLp_coord j)
-  simpa only [mul_left_comm] using h.const_mul (A i j)
-
-/-- Applying factors successively puts the last one on the left. -/
-private lemma fold_mulVec {n : ℕ} {ι : Type*} (F : ι → Square n) (l : List ι) (v : Fin n → ℝ) :
-    l.foldl (fun z a => (F a).mulVec z) v = (l.map F).reverse.prod.mulVec v := by
-  induction l generalizing v with
-  | nil => simp
-  | cons a l ih => simp [ih, Matrix.mulVec_mulVec]
-
-/-- Fresh independent probes implement the Moment centering at each program step [FP:210–225, eq:MixedMomentConverges]. -/
-theorem centered_trace_probes {n t : ℕ} (A : Fin t → Square n) :
-    centeredTrace (List.ofFn A) =
-      ∫ u : Fin t → Fin n → ℝ, ∫ v : Fin n → ℝ,
-        let out := (List.finRange t).foldl (fun z j =>
-          let a := (∑ i, u j i * ((A j).mulVec (u j)) i) / n
-          fun i => ((A j).mulVec z) i - a * z i) v
-        (∑ i, v i * out i) / n ∂(Programs.stdPi n) ∂(Measure.pi fun _ => Programs.stdPi n) := by
-  classical
-  let q := fun (a : Fin t) (x : Fin n → ℝ) => (∑ i, x i * (A a).mulVec x i) / n
-  let F := fun a x => A a - q a x • (1 : Square n)
-  have hi (a : Fin t) (i j : Fin n) : Integrable (fun x => F a x i j) (Programs.stdPi n) :=
-    (integrable_const (A a i j)).sub ((probe_integrable (A a)).mul_const ((1 : Square n) i j))
-  have he (a : Fin t) (i j : Fin n) : (∫ x, F a x i j ∂(Programs.stdPi n)) = center (A a) i j := by
-    change (∫ x, A a i j - q a x * (1 : Square n) i j ∂_) = _
-    rw [integral_sub (integrable_const _) ((probe_integrable (A a)).mul_const _),
-      integral_const, integral_mul_const]
-    simp [q, gaussian_probe_trace, center]
-  let Q := fun u : Fin t → Fin n → ℝ => (List.ofFn fun a => F a (u a)).reverse.prod
-  have out (u : Fin t → Fin n → ℝ) (v : Fin n → ℝ) :
-      (List.finRange t).foldl (fun z a i => (A a).mulVec z i - q a (u a) * z i) v =
-        (Q u).mulVec v := by
-    have step : (fun (z : Fin n → ℝ) (a : Fin t) i => (A a).mulVec z i - q a (u a) * z i) =
-        (fun z a => (F a (u a)).mulVec z) := by
-      funext z a i
-      simp [F, Matrix.sub_mulVec, Matrix.smul_mulVec, Matrix.one_mulVec]
-    rw [step]
-    simpa only [Q, ← List.ofFn_id, List.map_ofFn, Function.comp_def, id_eq] using
-      fold_mulVec (fun a => F a (u a)) (List.finRange t) v
-  change _ = ∫ u : Fin t → Fin n → ℝ, ∫ v : Fin n → ℝ, (∑ i, v i * ((List.finRange t).foldl
-    (fun z a b => (A a).mulVec z b - q a (u a) * z b) v) i) / n
-    ∂(Programs.stdPi n) ∂(Measure.pi fun _ => Programs.stdPi n)
-  simp_rw [out, gaussian_probe_trace]
-  change _ = ∫ u, normalizedTrace (Q u) ∂(Measure.pi fun _ => Programs.stdPi n)
-  have hentry := fun i => probe_prod_entries F (fun a => center (A a)) hi he i i
-  unfold centeredTrace normalizedTrace
-  simp only [Matrix.trace, Matrix.diag_apply, List.map_ofFn, Function.comp_def]
-  rw [integral_div, integral_finsetSum _ fun i _ => (hentry i).1]
-  exact congrArg (fun s : ℝ => s / n) (Finset.sum_congr rfl fun i _ => (hentry i).2.symm)
-
 variable {Ω : Type*} [MeasurableSpace Ω] {M D : ℕ} {P : Measure Ω} [IsProbabilityMeasure P]
 
 /-- The fixed-length alternating trace test of [F:20–25] for a family of coloured factors. -/
@@ -941,13 +837,7 @@ private theorem centered_sign_word_tendsto (a b : (n : ℕ) → Fin (n + 1) → 
     (∑ i, f (a n i) (b n i) n) / ((n + 1 : ℕ) : ℝ) - 1 < ε
   constructor <;> linarith
 
-/- [J:67–69, cor:NNFreeIndependence]
-Furthermore, for any mutually independent partition $\mathcal{X}_{1},\ldots,\mathcal{X}_{k}$ of $\{Z^{x}:x\in\pi\}$, the random diagonal matrix collections
-$\mathcal D(\{x: Z^{x}\in\mathcal{X}_{1}\}),\ldots,\mathcal D(\{x:Z^{x}\in\mathcal{X}_{k}\})$
-are asymptotically free.
-The program consists of the four first-layer vectors in [N:63], with singleton partition and no Nonlin.
-Their entire row array has the product law above. Sign is a bounded image [F:44]. The projection
-polynomials use colours 1,0,1,0 from right to left. Both the family and word have size four [F:11–25]. -/
+/-- Four singleton groups of independent sign diagonals fail the [F:11–25] test of [J:67–69]'s freeness. -/
 theorem independent_sign_diagonals_counterexample
     (G : (n : ℕ) → Ω → Fin (n + 1) → Fin 4 → ℝ)
     (hG : ∀ n, MeasurePreserving (G n) P (Limits.weightLaw (n + 1) 4)) :

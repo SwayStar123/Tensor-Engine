@@ -150,6 +150,11 @@ structure MLPDraw (P : Measure Ω) (d s : ℕ) where
   raw : (n : ℕ) → Ω → Limits.Space d (n + 1) (s + 1)
   law : ∀ n, MeasurePreserving (raw n) P (Limits.law d (n + 1) (s + 1))
 
+/-- Independent widths: the coordinates of the product of the width laws form a draw. -/
+def MLPDraw.canonical (d s : ℕ) :
+    MLPDraw (Measure.infinitePi fun n => Limits.law d (n + 1) (s + 1)) d s :=
+  ⟨fun n ω => ω n, measurePreserving_eval_infinitePi _⟩
+
 /-- Flattening the square layers preserves the Gaussian mass of every coordinate rectangle. -/
 private theorem bodyRaw_measurePreserving (d n s : ℕ) :
     MeasurePreserving (fun (p : Limits.Space d n (s + 1)) (a : Programs.Idx s n) =>
@@ -936,10 +941,7 @@ private theorem freeWishart_dilate_unit (c : ℝ) (k : ℕ) :
       simp [Multiset.prod_map_one]
     · rw [mul_zero]
 
-/- [J:79] \Spec{J^{\trsp}J}\asto\mu_{\phi'(Z^{h^{1}})}\boxtimes\cdots\boxtimes\mu_{\phi'(Z^{h^{L-1}})}\boxtimes\mump^{\boxtimes(L-1)}
-   [J:81] “$\mu_{\phi'(Z^{h^{l}})}$ is the distribution of the random variable $\phi'(Z^{h^{l}})$”.
-   L = 2, φ(z) = 2z, g = 2 everywhere: a smooth activation with bounded derivative,
-   independent weights [J:39]. J is twice the second-layer matrix. The printed law is MP(1) scaled by 2. -/
+/-- φ(z) = 2z at L = 2: the Gram ESD tends to MP(1) dilated by 4, not by 2 as [J:79–81] prints. -/
 theorem linear_gate_square_counterexample (X : MLPDraw P 1 1) :
     let φ := fun z : ℝ => 2 * z
     let g := fun _ : ℝ => (2 : ℝ)
@@ -1052,11 +1054,8 @@ private theorem identity_two_gate_moments :
   · rw [h, h₂] <;> norm_num
   · rw [h, h₃] <;> norm_num
 
-/- [J:85] “When $\phi$ is identity, \cref{thm:JacSVMLP} just recovers the Marchenko-Pastur Law.”
-   The remark holds at L = 2. At L = 3, [J:79] has two MP factors. With φ = id, g = 1
-   and independent [J:39] weights, matching moment two forces ρ = 2,
-   where the third MP moment is 11 and the executed limit is 12. -/
-theorem identity_two_weights_counterexample (X : MLPDraw P 1 2) :
+/-- φ = id at L = 3 has Gram moments 3 and 12, so no MP law is the limit, against [J:85] read at L ≥ 3. -/
+theorem identity_two_weights_not_mp (X : MLPDraw P 1 2) :
     let g := fun _ : ℝ => (1 : ℝ)
     let x := fun _ : Fin 1 => (1 : ℝ)
     let T := fun k : ℕ => fun n ω => normalizedTrace (bodyGram id g x 2 (X.raw n ω) ^ k)

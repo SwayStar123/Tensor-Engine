@@ -1123,10 +1123,14 @@ TP3 matrix laws (`claims/tp_rmt.py`, `Proofs/TPCor/RMT/`). `semicircle_trace_mom
 `marchenkoPastur_trace_moments` and `marchenkoPastur_esd` use Gaussian trace probes and programs.
 Gaussian word expansion and concentration give `gaussian_diagonal_free` for arbitrary uniformly bounded random
 diagonals in one algebra, and `gaussian_deterministic_free` for one uniformly operator-bounded deterministic family.
-Both freeness results concern square weights. `bodyGram_trace_moments`, `mlp_body_gate_spectra` and
-`mlp_body_derivative_esd` use executed gate moments and the noncrossing moment formula for squared gates.
+Both freeness results concern square weights; `netsor_asymptotically_free` states the first for program diagonals as in
+TP3's thm:FreeIndependencePrinciple. `bodyGram_trace_moments`, `mlp_body_gate_spectra` and
+`mlp_body_derivative_esd` use executed gate moments and the noncrossing moment formula for squared gates. Its identification with the free
+multiplicative convolution is not formalised (checked only at instances: `freeWishart_unit_mp`, moments 3 and 12).
 Each weak ESD limit holds on a single probability-one event for all compactly supported continuous tests.
 [TP3 §9a](papers/tp3.md#9a-errors-typos-inconsistencies-in-the-paper) records three errors in these applications. They are the row-trace normalisation typo (7), the missing gate square (9), and freeness of separate diagonal collections (17).
+Each counterexample claim is stated on independent widths (`RectDraw.canonical`, `MLPDraw.canonical`, the product
+of the width laws), so it exhibits a failing draw; the Lean theorems hold for every coupling.
 
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
 `netsor_mlp_t_steps_free(_as)`; relu through `netsor_relu_mlp_t_steps` and the piecewise route): one fixed training

@@ -54,13 +54,31 @@ TP3_MARCHENKO_PASTUR_TRACE_MOMENTS = Claim(
         "grows, tr((AAᵀ)^k)/m converges almost surely under any coupling across sizes, for each fixed k. "
         "The limit is 1 at k = 0 and the Narayana polynomial with coefficient "
         "binom(k,j) binom(k,j+1)/k at ρ^j for 0 ≤ j < k. The divisor m corrects the printed "
-        "column normalization (eq:MPMomentConverge [MP:14–39, MP:141–153])."
+        "column normalization (tp3_wishart_column_normalization; eq:MPMomentConverge [MP:14–39, MP:141–153])."
     ),
     terms=(),
     lean_identity="""
 ∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {m : ℕ → ℕ}
     (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ) (k : ℕ),
   ASLimit P (fun n ω => normalizedTrace (wishart (X.raw n ω) ^ k)) (narayanaMoment ρ k)
+""",
+)
+
+TP3_WISHART_COLUMN_NORMALIZATION = Claim(
+    name="tp3_wishart_column_normalization",
+    used_by=_NO_RULE,
+    statement=(
+        r"[MP:27] prints “\frac{1}{n}\tr\left(AA^{\trsp}\right)^{k}\to\EV_{\lambda\sim\mump}\lambda^{k}” "
+        "for A of size m by n with iid N(0,1/n) entries [MP:14]. At m = 2n, independent sizes, "
+        "tr(AAᵀ)/n converges almost surely to 2 and not to the first moment 1 of MP(2). "
+        "The Lean theorem holds for any coupling."
+    ),
+    terms=(),
+    lean_identity="""
+let X := RectDraw.canonical fun n => 2 * (n + 1)
+let P := Measure.infinitePi fun n => Limits.weightLaw (2 * (n + 1)) (n + 1)
+let T := fun n ω => (wishart (X.raw n ω)).trace / (n + 1 : ℕ)
+ASLimit P T 2 ∧ ¬ ASLimit P T (moment (marchenkoPastur 2) 1)
 """,
 )
 
@@ -90,8 +108,9 @@ TP3_GAUSSIAN_DIAGONAL_FREE = Claim(
         "their entries across widths and outcomes. Each weight and its transpose generate one algebra, "
         "and all diagonals generate one further algebra. For each fixed nonempty alternating word "
         "of polynomial blocks centered by their finite-width normalized traces, the normalized trace "
-        "of the product converges almost surely to zero under any coupling across widths. This includes "
-        "the bounded program diagonals of thm:FreeIndependencePrinciple [F:10–47, FP:204–207, J:64–66]."
+        "of the product converges almost surely to zero under any coupling across widths. Bounded program "
+        "diagonals are a special case, stated in TP3's form as netsor_asymptotically_free "
+        "(thm:FreeIndependencePrinciple [F:10–47, FP:204–207, J:64–66])."
     ),
     terms=(),
     lean_identity="""
@@ -134,17 +153,16 @@ TP3_INDEPENDENT_SIGN_DIAGONALS_COUNTEREXAMPLE = Claim(
         "standard Gaussian limit rows [N:60–63]. Four singleton collections match the length-four word "
         "because TP3's definition [F:11–20] ties word length to the number of collections. The sign gates "
         "are bounded images. The width-normalized trace of the alternating word [1,0,1,0] of individually "
-        "trace-centered sign diagonals tends almost surely to 1, refuting the vanishing centered-word condition."
+        "trace-centered sign diagonals tends almost surely to 1, refuting the vanishing centered-word condition. "
+        "Stated on independent widths (the product of the width laws); the Lean theorem holds for any coupling."
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
-    (G : (n : ℕ) → Ω → Fin (n + 1) → Fin 4 → ℝ)
-    (hG : ∀ n, MeasurePreserving (G n) P (Limits.weightLaw (n + 1) 4)),
-  let A := fun n ω (w : Fin 4) => Matrix.diagonal fun i => signGate (signInput (G n ω) w i)
-  let word : List (Fin 4) := [1, 0, 1, 0]
-  ASLimit P (fun n ω => centeredTrace (word.map (A n ω))) 1 ∧
-    ¬ CenteredWordsVanish P id A 4
+let P := Measure.infinitePi fun n => Limits.weightLaw (n + 1) 4
+let A := fun n (G : (n : ℕ) → Fin (n + 1) → Fin 4 → ℝ) (w : Fin 4) =>
+  Matrix.diagonal fun i => signGate (signInput (G n) w i)
+let word : List (Fin 4) := [1, 0, 1, 0]
+ASLimit P (fun n G => centeredTrace (word.map (A n G))) 1 ∧ ¬ CenteredWordsVanish P id A 4
 """,
 )
 
@@ -158,7 +176,7 @@ TP3_BODY_GRAM_TRACE_MOMENTS = Claim(
         "forming J from the successive weight matrices and gates on the executed preactivations. "
         "For every fixed k, tr((JᵀJ)^k)/N converges almost surely under any coupling across widths "
         "to the noncrossing moment formula for the laws of g(Z_j)² and one MP(1) per transition "
-        "(classically the moments of their ⊠ convolution). Each Z_j is centered Gaussian "
+        "(classically the moments of their ⊠ convolution; that identification is not formalised). Each Z_j is centered Gaussian "
         "with variance from the forward recursion starting at ‖x‖²/d [N:60, J:39, J:46–58]. "
         "The squared gate corrects [J:79–81]."
     ),
@@ -176,13 +194,10 @@ TP3_MLP_BODY_GATE_SPECTRA = Claim(
     name="tp3_mlp_body_gate_spectra",
     used_by=_NO_RULE,
     statement=(
-        "At fixed input x in positive dimension d, take a Gaussian MLP with first-layer variance 1/d "
-        "and s independent square transitions of variance 1/N at width N = n+1. For a measurable "
-        "polynomially bounded activation φ and bounded measurable gate g, the Gram ESD of the body gate "
-        "product and its singular-value ESD converge almost surely for all compactly supported continuous "
-        "tests simultaneously. The unique compactly supported Gram law on [0,∞) has the noncrossing "
-        "moment formula for the squared gates and one MP(1) per transition (classically their ⊠ convolution). "
-        "Its square-root pushforward is the singular-value limit [J:39, J:73–83, R:11–15]."
+        "Same model as tp3_body_gram_trace_moments. The Gram ESD of the body gate product and its "
+        "singular-value ESD converge almost surely for all compactly supported continuous tests simultaneously. "
+        "The Gram limit is the unique compactly supported law on [0,∞) whose moments are those limits; "
+        "the singular-value limit is its square-root pushforward [J:39, J:73–83, R:11–15]."
     ),
     terms=(),
     lean_identity="""
@@ -200,16 +215,11 @@ TP3_MLP_BODY_DERIVATIVE_ESD = Claim(
     name="tp3_mlp_body_derivative_esd",
     used_by=_NO_RULE,
     statement=(
-        "For the Gaussian MLP at fixed input x in positive dimension d, with first-layer variance 1/d "
-        "and s independent square transitions of variance 1/N at width N = n+1, take a measurable "
-        "polynomially bounded activation φ and bounded measurable g. Require g to equal the classical "
-        "derivative Lebesgue-almost everywhere and at zero if any gated layer has zero limiting preactivation "
-        "variance. Almost surely, at all sufficiently large widths the body map from the first to the last "
-        "preactivation is differentiable at the executed first preactivation. Its derivative's Gram and "
-        "singular-value ESDs converge almost surely for all compactly supported continuous tests simultaneously. "
-        "The unique compactly supported Gram law on [0,∞) has the noncrossing moment formula for the "
-        "squared gates and one MP(1) per transition (classically their ⊠ convolution). Its square-root "
-        "pushforward is the singular-value limit [J:39, J:73–83, R:11–15]."
+        "Same model as tp3_body_gram_trace_moments. Require g to equal the classical derivative of φ "
+        "Lebesgue-almost everywhere, and at zero if any gated layer has zero limiting preactivation variance. "
+        "Almost surely, at all large widths the body map from the first to the last preactivation is "
+        "differentiable at the executed first preactivation, and its derivative has the Gram and singular-value "
+        "limits of tp3_mlp_body_gate_spectra [J:39, J:73–83, R:11–15]."
     ),
     terms=(),
     lean_identity="""
@@ -237,23 +247,25 @@ TP3_LINEAR_GATE_SQUARE_COUNTEREXAMPLE = Claim(
         "Gaussian MLP [J:39] at scalar input 1 with φ(z) = 2z, the derivative is bounded and J is twice "
         "the second-layer weight. The width-normalized Gram trace converges almost surely to 4. "
         "On one probability-one event all compactly supported continuous tests of the Gram ESD converge "
-        "to their integrals against MP(1) dilated by 4. The printed dilation by 2 fails this criterion."
+        "to their integrals against MP(1) dilated by 4. The printed dilation by 2 fails this criterion. "
+        "Stated on independent widths; the Lean theorem holds for any MLPDraw."
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] (X : MLPDraw P 1 1),
-  let φ := fun z : ℝ => 2 * z
-  let g := fun _ : ℝ => (2 : ℝ)
-  let x := fun _ : Fin 1 => (1 : ℝ)
-  let μ := fun n ω => esd (bodyGram_hermitian φ g x 1 (X.raw n ω))
-  ASLimit P (fun n ω => normalizedTrace (bodyGram φ g x 1 (X.raw n ω))) 4 ∧
-    WeakAS P μ ((marchenkoPastur 1).map (fun z => 4 * z)) ∧
-    ¬ WeakAS P μ ((marchenkoPastur 1).map (fun z => 2 * z))
+let X := MLPDraw.canonical 1 1
+let P := Measure.infinitePi fun n => Limits.law 1 (n + 1) 2
+let φ := fun z : ℝ => 2 * z
+let g := fun _ : ℝ => (2 : ℝ)
+let x := fun _ : Fin 1 => (1 : ℝ)
+let μ := fun n ω => esd (bodyGram_hermitian φ g x 1 (X.raw n ω))
+ASLimit P (fun n ω => normalizedTrace (bodyGram φ g x 1 (X.raw n ω))) 4 ∧
+  WeakAS P μ ((marchenkoPastur 1).map (fun z => 4 * z)) ∧
+  ¬ WeakAS P μ ((marchenkoPastur 1).map (fun z => 2 * z))
 """,
 )
 
-TP3_IDENTITY_TWO_WEIGHTS_COUNTEREXAMPLE = Claim(
-    name="tp3_identity_two_weights_counterexample",
+TP3_IDENTITY_TWO_WEIGHTS_NOT_MP = Claim(
+    name="tp3_identity_two_weights_not_mp",
     used_by=_NO_RULE,
     statement=(
         r"[J:85] prints “When $\phi$ is identity, \cref{thm:JacSVMLP} just recovers the Marchenko-Pastur Law.” "
@@ -261,17 +273,19 @@ TP3_IDENTITY_TWO_WEIGHTS_COUNTEREXAMPLE = Claim(
         "At L = 3 the Gaussian MLP [J:39] at scalar input 1 with φ = id and derivative 1 has "
         "width-normalized second and third Gram trace moments converging almost surely to 3 and 12. "
         "Matching the second moment of a single MP(ρ) forces ρ = 2, which gives third moment 11. "
-        "The Gram ESD fails almost-sure weak convergence to MP(ρ) for every ρ > 0."
+        "The Gram ESD fails almost-sure weak convergence to MP(ρ) for every ρ > 0. "
+        "Stated on independent widths; the Lean theorem holds for any MLPDraw."
     ),
     terms=(),
     lean_identity="""
-∀ {Ω : Type u} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] (X : MLPDraw P 1 2),
-  let g := fun _ : ℝ => (1 : ℝ)
-  let x := fun _ : Fin 1 => (1 : ℝ)
-  let T := fun k : ℕ => fun n ω => normalizedTrace (bodyGram id g x 2 (X.raw n ω) ^ k)
-  ASLimit P (T 2) 3 ∧ ASLimit P (T 3) 12 ∧
-    ∀ ρ : ℝ, 0 < ρ → ¬ WeakAS P
-      (fun n ω => esd (bodyGram_hermitian id g x 2 (X.raw n ω))) (marchenkoPastur ρ)
+let X := MLPDraw.canonical 1 2
+let P := Measure.infinitePi fun n => Limits.law 1 (n + 1) 3
+let g := fun _ : ℝ => (1 : ℝ)
+let x := fun _ : Fin 1 => (1 : ℝ)
+let T := fun k : ℕ => fun n ω => normalizedTrace (bodyGram id g x 2 (X.raw n ω) ^ k)
+ASLimit P (T 2) 3 ∧ ASLimit P (T 3) 12 ∧
+  ∀ ρ : ℝ, 0 < ρ → ¬ WeakAS P
+    (fun n ω => esd (bodyGram_hermitian id g x 2 (X.raw n ω))) (marchenkoPastur ρ)
 """,
 )
 
@@ -279,6 +293,7 @@ CLAIMS = (
     TP3_SEMICIRCLE_TRACE_MOMENTS,
     TP3_SEMICIRCLE_ESD,
     TP3_MARCHENKO_PASTUR_TRACE_MOMENTS,
+    TP3_WISHART_COLUMN_NORMALIZATION,
     TP3_MARCHENKO_PASTUR_ESD,
     TP3_GAUSSIAN_DIAGONAL_FREE,
     TP3_GAUSSIAN_DETERMINISTIC_FREE,
@@ -287,7 +302,7 @@ CLAIMS = (
     TP3_MLP_BODY_GATE_SPECTRA,
     TP3_MLP_BODY_DERIVATIVE_ESD,
     TP3_LINEAR_GATE_SQUARE_COUNTEREXAMPLE,
-    TP3_IDENTITY_TWO_WEIGHTS_COUNTEREXAMPLE,
+    TP3_IDENTITY_TWO_WEIGHTS_NOT_MP,
 )
 
 __all__ = [claim.name.upper() for claim in CLAIMS]

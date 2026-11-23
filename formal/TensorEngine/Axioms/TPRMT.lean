@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms tp3_semicircle_trace_moments_identity_holds
 #print axioms tp3_semicircle_esd_identity_holds
 #print axioms tp3_marchenko_pastur_trace_moments_identity_holds
+#print axioms tp3_wishart_column_normalization_identity_holds
 #print axioms tp3_marchenko_pastur_esd_identity_holds
 #print axioms tp3_gaussian_diagonal_free_identity_holds
 #print axioms tp3_gaussian_deterministic_free_identity_holds
@@ -17,6 +18,6 @@ namespace TensorEngine
 #print axioms tp3_mlp_body_gate_spectra_identity_holds
 #print axioms tp3_mlp_body_derivative_esd_identity_holds
 #print axioms tp3_linear_gate_square_counterexample_identity_holds
-#print axioms tp3_identity_two_weights_counterexample_identity_holds
+#print axioms tp3_identity_two_weights_not_mp_identity_holds
 
 end TensorEngine

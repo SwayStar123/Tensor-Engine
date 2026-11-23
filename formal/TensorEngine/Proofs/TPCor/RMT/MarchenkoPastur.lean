@@ -129,6 +129,11 @@ structure RectDraw (P : Measure Ω) (m : ℕ → ℕ) where
   raw : (n : ℕ) → Ω → Fin (m n) → Fin (n + 1) → ℝ
   law : ∀ n, MeasurePreserving (raw n) P (Limits.weightLaw (m n) (n + 1))
 
+/-- Independent sizes: the coordinates of the product of the size laws form a draw. -/
+def RectDraw.canonical (m : ℕ → ℕ) :
+    RectDraw (Measure.infinitePi fun n => Limits.weightLaw (m n) (n + 1)) m :=
+  ⟨fun n ω => ω n, measurePreserving_eval_infinitePi _⟩
+
 def Aspect (m : ℕ → ℕ) (ρ : ℝ) : Prop :=
   (∀ n, 0 < m n) ∧ 0 < ρ ∧ Tendsto (fun n => (m n : ℝ) / (n + 1 : ℕ)) atTop (𝓝 ρ)
 
@@ -1274,8 +1279,7 @@ theorem marchenkoPastur_esd (X : RectDraw P m) {ρ : ℝ} (h : Aspect m ρ) :
   rw [hm k]
   exact marchenkoPastur_trace_moments X h k
 
-/- [MP:27] “\frac{1}{n}\tr\left(AA^{\trsp}\right)^{k}\to\EV_{\lambda\sim\mump}\lambda^{k}”.
-   Here m = 2n and the entries of A are iid N(0,1/n), exactly [MP:14]; M₁ = 1. -/
+/-- At m = 2n with [MP:14]'s entries the printed [MP:27] divisor n gives first moment 2, not M₁ = 1. -/
 theorem wishart_column_normalization (X : RectDraw P (fun n => 2 * (n + 1))) :
     let T := fun n ω => (wishart (X.raw n ω)).trace / (n + 1 : ℕ)
     ASLimit P T 2 ∧ ¬ ASLimit P T (moment (marchenkoPastur 2) 1) := by
