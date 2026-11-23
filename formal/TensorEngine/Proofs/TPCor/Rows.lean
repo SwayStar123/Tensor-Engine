@@ -120,11 +120,64 @@ theorem forward_row_law {k : ℕ} (htr : ∀ j < k, P.tr j = false)
 
 theorem polynomial_controlled {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hf : Programs.Measurable.PolyBounded f) :
     Programs.Measurable.Controlled f := by
-  sorry
+  obtain ⟨A, hA, p, hp⟩ := hf.exists_nonneg
+  refine ⟨A, (p : ℝ), 1, zero_lt_one, one_lt_two, fun u => ?_⟩
+  rw [Real.rpow_one]
+  have hexp : 1 + ‖u‖ ≤ Real.exp ‖u‖ := by linarith only [Real.add_one_le_exp ‖u‖]
+  calc
+    |f u| ≤ A * (1 + ‖u‖) ^ p := hp u
+    _ ≤ A * (Real.exp ‖u‖) ^ p :=
+      mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (add_nonneg zero_le_one (norm_nonneg u)) hexp p) hA
+    _ = A * Real.exp ((p : ℝ) * ‖u‖) := by rw [Real.exp_nat_mul]
+
+/-- The affine input decoding has a uniform linear growth bound. -/
+private lemma encRow_one_add_norm_bound (μ : Fin d → ℝ) (A : Matrix (Fin d) (Fin d) ℝ) (j : ℕ) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ u : Fin (d + j) → ℝ, 1 + ‖IV.encRow μ A u j‖ ≤ C * (1 + ‖u‖) := by
+  let B : ℝ := ∑ i : Fin d, ∑ l : Fin d, |A i l|
+  have hB : 0 ≤ B := Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun l _ => abs_nonneg (A i l)
+  refine ⟨2 + ‖μ‖ + B, by linarith only [norm_nonneg μ, hB], fun u => ?_⟩
+  have hr : 0 ≤ ‖u‖ := norm_nonneg u
+  have heg (s : ℕ) : ‖eg u s‖ ≤ ‖u‖ := by
+    unfold eg
+    split_ifs
+    · exact norm_le_pi_norm u _
+    · rw [norm_zero]
+      exact hr
+  let v : Fin d → ℝ := fun l => eg u l
+  have hv : ‖v‖ ≤ ‖u‖ := (pi_norm_le_iff_of_nonneg hr).2 fun l => heg l
+  have hmv : ‖mv A v‖ ≤ B * ‖u‖ := (norm_mv_le A v).trans (mul_le_mul_of_nonneg_left hv hB)
+  have hdecode : ‖IV.encRow μ A u j‖ ≤ ‖μ‖ + B * ‖u‖ + ‖u‖ := by
+    have hBr : 0 ≤ B * ‖u‖ := mul_nonneg hB hr
+    refine (pi_norm_le_iff_of_nonneg (add_nonneg (add_nonneg (norm_nonneg μ) hBr) hr)).2 fun i => ?_
+    by_cases hi : (i : ℕ) < d
+    · rw [IV.encRow, dif_pos hi]
+      change ‖μ ⟨i, hi⟩ + mv A v ⟨i, hi⟩‖ ≤ _
+      calc
+        ‖μ ⟨i, hi⟩ + mv A v ⟨i, hi⟩‖ ≤ ‖μ ⟨i, hi⟩‖ + ‖mv A v ⟨i, hi⟩‖ := norm_add_le _ _
+        _ ≤ ‖μ‖ + B * ‖u‖ :=
+          add_le_add (norm_le_pi_norm μ _) ((norm_le_pi_norm (mv A v) _).trans hmv)
+        _ ≤ ‖μ‖ + B * ‖u‖ + ‖u‖ := le_add_of_nonneg_right hr
+    · rw [IV.encRow, dif_neg hi]
+      exact (heg i).trans (le_add_of_nonneg_left (add_nonneg (norm_nonneg μ) hBr))
+  nlinarith only [hdecode, hB, hr, mul_nonneg (norm_nonneg μ) hr]
 
 theorem encoded_polynomial {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j)) :
     ∀ j < d + k, Programs.Measurable.PolyBounded (P.encGate j) := by
-  sorry
+  intro j hj
+  by_cases hd : d ≤ j
+  · obtain ⟨t, rfl⟩ := Nat.exists_eq_add_of_le hd
+    obtain ⟨A, hA, p, hp⟩ := (hφ t (by omega)).exists_nonneg
+    obtain ⟨C, _, hC⟩ := encRow_one_add_norm_bound P.μ (CFC.sqrt P.S) t
+    refine ⟨A * C ^ p, p, fun u => ?_⟩
+    change |IV.encPhiP P.μ (CFC.sqrt P.S) P.φ (d + t) u| ≤ _
+    rw [IV.encPhiP_add]
+    calc
+      |P.φ t (IV.encRow P.μ (CFC.sqrt P.S) u t)| ≤ A * (1 + ‖IV.encRow P.μ (CFC.sqrt P.S) u t‖) ^ p := hp _
+      _ ≤ A * (C * (1 + ‖u‖)) ^ p :=
+        mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (add_nonneg zero_le_one (norm_nonneg _)) (hC u) p) hA
+      _ = (A * C ^ p) * (1 + ‖u‖) ^ p := by rw [mul_pow, mul_assoc]
+  · simpa only [encGate, IV.encPhiP, if_neg hd] using
+      (Programs.Measurable.PolyBounded.const (k := j) (1 : ℝ))
 
 /-- Joint sign symmetry kills the opposite-orientation regression in TP2's Gaussian recursion [F:179-189]. -/
 theorem backprop_row_law {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (P.φ j))
