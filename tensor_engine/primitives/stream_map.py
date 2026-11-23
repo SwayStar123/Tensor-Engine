@@ -3,12 +3,10 @@
 ``x = T(x + f(x))``: post-norm (T a norm with a gain and a bias), a post-activation ResNet, a trailing retraction. The
 stream stays one stream: the adds that follow update it and the map's ops lie in its repeated block (`roles.blocks`).
 
-Read as the residual ``x + (T(x) - x)``, whose branch the exponents cannot form (a difference of equal scales):
-* the map keeps the stream's scale (required both ways);
-* a stream change passes through it once, and the changes its own parameters' updates build, one write per block, add
-  over depth as a residual's (`rules.depth_coherence`): upper bounds given `TRANSPORT`, which every parameter upstream
-  of the map carries. `roles.maps_stream` admits only maps whose own factor of it is derived or stated (`RANGE`).
-Its parameters' copy deviations and a noise of its own are refused, not summed.
+Read as the residual ``x + (T(x) - x)``, whose branch the exponents cannot form (a difference of equal scales): the
+map keeps the stream's scale (required both ways), a stream change passes through it once, and the changes its own
+parameters' updates build, one write per block, add over depth as a residual's (`rules.depth_coherence`). Both are
+upper bounds given `TRANSPORT`; `roles.maps_stream` says which maps are admitted.
 """
 from __future__ import annotations
 
@@ -30,15 +28,17 @@ TRANSPORT = Stated(
     "stream map transport",
     "along a mapped stream x_k+1 = T_k(x_k + c f_k(x_k)) the products of the blocks' Jacobians J_T (I + c J_f) are "
     "bounded uniformly in the depth, at init and after the updates: what a stream map's change rule reads (a stream "
-    "change passes once; the maps' own writes add to an upper bound). The map's own factor is derived: a normaliser "
-    "at a uniform gain has Jacobian norm 1 / sigma, kills the mean and radial parts and pins its output's scale, the "
-    "gains' and biases' spread over the blocks being the rule's own depth sum; a retraction has norm at most 1. "
+    "change passes once; the maps' own writes add to an upper bound). The map's own factor is derived at init: a "
+    "normaliser at a uniform gain has Jacobian norm 1 / sigma, kills the radial part (a centring one the mean too) "
+    "and pins its output's scale, the gains' and biases' spread over the blocks being the rule's own depth sum; a "
+    "retraction has norm at most 1. "
     "Stated: the branches' Jacobians stay bounded on average over the blocks through training (c L avg ||J_f|| = "
     "O(1)), and attainment (a later normaliser erases a write's mean and radial parts)")
 RANGE = Stated(
     "stream map range",
-    "a map with no normaliser at a uniform gain (a rectifier; a gain drawn per entry) is non-expansive but pins no "
-    "scale: that the mapped stream stays on the map's range, so its scale is not lost over the blocks, is stated")
+    "a map with no normaliser of each stream vector at a uniform gain (a rectifier; a gain drawn per entry; a "
+    "statistic pooled over batch or positions) is non-expansive but pins no scale: that the mapped stream stays on "
+    "the map's range, so its scale is not lost over the blocks, is stated")
 
 
 class StreamMap(Primitive):

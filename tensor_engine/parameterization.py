@@ -208,8 +208,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
     step scale, so ratio = 1 and weight decay times lr is the update scale; only "init"
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
-    A stream map's parameter (`roles.stream_maps`) is always held at its init radius: its step is the stream's budget,
-    L^-1 of it, and at the step's radius every map would turn the stream by Theta(1) per step.
+    A stream map's gain (`roles.stream_maps`) is always held at its init radius: its step is the stream's budget, L^-1
+    of it, and at the step's radius every map would turn the stream by Theta(1) per step. Its zero-initialised bias
+    has no init radius and, not being scale-invariant, needs none: it keeps the update's.
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
     dropped one has no multiplier and a zero init, or no init at all if no loss reaches it (`UNREACHED_PARAMETER`);
     `Rule.status` says which.

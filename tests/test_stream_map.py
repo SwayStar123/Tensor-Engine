@@ -40,6 +40,23 @@ def test_executed_depth_slopes_are_the_derived_ones(depth_checks):
     assert off(depth_checks, SMALL_SIZES) == []
 
 
+@pytest.fixture(scope="module")
+def decayed_depth_checks():
+    """`depth_checks` with every group decaying too, base lr * wd = 1/10: the decay is most of the step."""
+    return conformance(TRAINED(), ADAM, "depth", **DEPTH, base_weight_decay=100.0)
+
+
+def test_executed_depth_slopes_hold_under_decay(decayed_depth_checks):
+    assert off(decayed_depth_checks, SMALL_SIZES) == []
+
+
+@pytest.mark.parametrize("name, quantity", [("W_b1", "weight_decay"), ("W_b2", "lr")])
+def test_a_branchs_step_or_decay_a_depth_factor_too_large_fires(name, quantity):
+    checks = conformance(TRAINED(), ADAM, "depth", **DEPTH, base_weight_decay=100.0,
+                         edit_rules=_shifted({(name, quantity): Fraction(1)}, "depth"))
+    assert [f for f in fired(checks, SMALL_SIZES) if f.startswith("delta ")]
+
+
 def test_a_branch_written_without_its_depth_factor_fires():
     checks = conformance(TRAINED(), ADAM, "depth", **DEPTH,
                          edit_rules=_shifted({("W_b2", "init_std"): Fraction(1)}, "depth"))
@@ -85,7 +102,7 @@ REFUSED = {
     "an activation that is no retraction": lambda g, h, d: g.act(h, "tanh", name="squashed"),
     "a bias not at zero": lambda g, h, d: g.bias(h, "shift", zero_init=False),
     "a factor falling with depth": lambda g, h, d: g.scale(h, Mono.of(depth=Fraction(-1, 2)), "shrunk"),
-    "the stream itself": lambda g, h, d: h,
+    "a cut gradient": lambda g, h, d: g.stop_gradient(g.norm(h, "ln"), "cut"),
 }
 
 

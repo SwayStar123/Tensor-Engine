@@ -620,7 +620,7 @@ class Primitive:
         """Whether the op maps its one input idempotently and 1-Lipschitz at init (T(T(x)) = T(x): the identity, a
         rectifier, a bias at zero): applied in every block of a stream it neither compounds nor expands
         (`roles.maps_stream`)."""
-        return self.value_preserving_inputs(op) == (0,)
+        return False
 
     def channel_law(self, op: Op, inner):
         """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None (the default): not derived. A rule

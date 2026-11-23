@@ -12,18 +12,18 @@ and everything after the first fell outside the repeated block: the graph was L 
   rectifier, nGPT's trailing retraction), read as the residual `x + (T(x) - x)`: the map keeps the stream's scale, a
   stream change passes once, its own parameters' updates are summed over depth.
 - What that rests on (`stream_map.TRANSPORT`, carried by every parameter upstream of a map, not the head): the
-  products of the blocks' Jacobians along the stream stay bounded in depth. Derived for the map's own factor (a
-  normaliser at a uniform gain: norm 1 / sigma, mean and radial parts killed, scale pinned; a retraction: norm at
-  most 1); stated for the branches' Jacobians through training and for attainment (a later norm erases a write's
-  mean and radial parts). A map that is neither is refused (2 h, tanh, a second input, a noise draw).
+  products of the blocks' Jacobians along the stream stay bounded in depth. Derived at init for the map's own factor
+  (a normaliser at a uniform gain: norm 1 / sigma, radial part killed, scale pinned; a retraction: norm at most 1);
+  stated for the branches' Jacobians through training and for attainment (a later norm erases a write's radial
+  part). A map that is neither is refused (2 h, tanh, a second input, a noise draw).
 - Forced, given that and a coherent sum over the blocks: each block's branch-output update and each in-stream gain's
   and bias's step at most L^-1 (lr L^-1). Policy, not forced by the norm (which pins the scale for any branch size):
   the branch's init at L^-1, chosen as for pre-norm by the non-lazy desideratum inside the block. The branch rules are
   the pre-norm block's (HyperP's `thm:depth_scaling_fnorm` part 3 bounds the same exponent, gains and biases left out).
 - Decay: an in-stream gain is held at its init radius, wd L^-1 (`parameterize`; the first version had L). Its radial
   part has no restoring gradient, so at lr wd constant it falls to the step and every map turns the stream by
-  Theta(1) per step. Executed (AdamW, gains alone, 4-16 blocks): radius flat in depth at L^-1, falling as L^-1.1 at L.
-  The zero-initialised bias keeps wd L. None of the wave's 13 B1 cells reads the gain's wd.
+  Theta(1) per step. Executed (AdamW, gains alone, 4-16 blocks): radius flat in depth at L^-1, falling with the step
+  at L. The zero-initialised bias is not scale-invariant and keeps the update's radius (wd L).
 - A map's op may be lazy by its stream's depth, no more and on no other axis (`solve._own_budget`); without that
   the solver shrank the stream to L^-1 to keep the gains' change at their init scale.
 - `trace` refuses a stack whose block hands on something other than its stream, and checks a found stack against

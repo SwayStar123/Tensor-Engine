@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
-from .graph import Graph, Op, Tensor
+from .graph import Count, Graph, Op, Reduction, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE, Mono
 from .primitives import differs_at_init, of
@@ -466,13 +466,13 @@ def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
 
     A chain of ops each reading only the stream so far and its own parameter (a second input would be written or
     multiplied in at every block, a noise draw or a deviation along a copy axis added over depth: none summed by the
-    rule), each a normaliser (`Primitive.floored`: its Jacobian has norm 1 / sigma and kills the mean and radial
-    parts, and it pins its output's scale) or a retraction (`Primitive.retraction`). `DERIVED`: a normaliser at a
-    uniform gain among them. `STATED`: no normaliser (a rectifier: non-expansive, the stream's scale from below
-    stated), or one whose gain is drawn per entry. Anything else (a fixed factor, an activation that is no
-    retraction, a linear map: a new coordinate space) is refused."""
+    rule), each a normaliser (`Primitive.floored`: its Jacobian has norm 1 / sigma and kills the radial part, a
+    centring one the mean too, and it pins its output's scale) or a retraction (`Primitive.retraction`). `DERIVED`: a normaliser at a
+    uniform gain over each stream vector among them. `STATED`: no such normaliser (a rectifier: non-expansive, the
+    stream's scale from below stated; a gain drawn per entry; a statistic pooled over batch or positions). Anything
+    else (a fixed factor, an activation that is no retraction, a linear map: a new coordinate space) is refused."""
     copied = {op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op)}
-    if value is stream or any(d.name in copied for d in stream.dims):
+    if any(d.name in copied for d in stream.dims):
         return None
     found, t = STATED, value
     while t is not stream:
@@ -480,11 +480,21 @@ def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
         if op is None or len(op.inputs) != 1 or of(op).noise_channel(op) is not None or not of(op).carried(op):
             return None
         if of(op).floored(op) is not None:
-            found = DERIVED if op.param is None or unknown_value(op) is None else found
+            if (op.param is not None and op.param.zero_init) or op.attrs.get("constant_gain", 1.0) == 0:
+                return None             # a zero gain: no stream left
+            if (op.param is None or unknown_value(op) is None) and not _pools_slots(op):
+                found = DERIVED
         elif not of(op).retraction(op):
             return None
         t = op.inputs[0]
     return found
+
+
+def _pools_slots(op: Op) -> bool:
+    """Whether an attribute of ``op`` reduces over batch or position entries (BatchNorm, GroupNorm): its statistic is
+    not one stream vector's."""
+    return any(isinstance(v, Reduction) and any(isinstance(extent, Count) for extent in v.extents)
+               for v in op.attrs.values())
 
 
 def stream_maps(graph: Graph) -> dict[int, Mono]:

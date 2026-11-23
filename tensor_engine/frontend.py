@@ -2679,10 +2679,10 @@ def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str,
 def stream_inputs(nodes, block_of: Callable) -> dict:
     """Per stack block (``block_of``: a node's block key, None outside every stack), the node whose value enters it as
     the residual stream: the operand of the block's first stream update computed outside the block (a residual add, or
-    a call of a traced function whose primitive updates a stream, its stream being its first argument); for an add of
-    a skip and a branch computed from it inside the block (the block maps its stream first, ``z = norm(x); z + f(z)``),
-    the one outside value the skip is computed from."""
-    leaves, found = _leaf_functions(), {}
+    a call of a traced function whose primitive updates a stream, its stream being its first argument). A block with
+    none maps its stream first (``z = norm(x); z + f(z)``): the one outside value the skip of its first add of a skip
+    and a branch computed from it is computed from."""
+    leaves, found, mapped = _leaf_functions(), {}, {}
     for n in nodes:
         key = block_of(n)
         if key is None or key in found:
@@ -2692,16 +2692,16 @@ def stream_inputs(nodes, block_of: Callable) -> dict:
             outside = [a for a in operands if block_of(a) != key]
             if len(outside) == 1:
                 found[key] = outside[0]
-            elif not outside:
+            elif not outside and key not in mapped:
                 entering = [_entering(skip, key, block_of) for skip in operands
                             if any(skip in _ancestors([branch]) for branch in operands if branch is not skip)]
                 if len(entering) == 1 and len(entering[0]) == 1:
-                    (found[key],) = entering[0]
+                    (mapped[key],) = entering[0]
         elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
             stream = n.args[0] if n.args else None
             if isinstance(stream, fx.Node) and block_of(stream) != key:
                 found[key] = stream
-    return found
+    return {**mapped, **found}
 
 
 def _entering(n, key, block_of: Callable) -> set:
@@ -3341,7 +3341,8 @@ class _Builder:
                 raise FrontendError(
                     f"stack {prefix!r}: {n.name} reads {m.name}, computed from the stack's stream {head.name} with its "
                     "features but not the stream (a map out of its coordinates, or one beside which the block reads "
-                    "the stream again): if the block returns it, the stack is not a residual stream")
+                    "the stream again). If the block returns it, the stack is not a residual stream; a read beside "
+                    "the stream (an auxiliary head on a block's branch) cannot be told from it in one traced block")
 
     def ancestors(self, n) -> set:
         if n not in self._ancestors:

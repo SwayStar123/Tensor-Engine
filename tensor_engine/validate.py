@@ -786,6 +786,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {}, {}
     earliest = earliest_layer(graph)
+    unfed = unfed_first_layer(graph)
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -827,8 +828,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
                     acc.setdefault(("forward", name), []).append(_rms(xs))
-                    # a block's first layer has no gradient where nothing upstream of the stack trains
-                    if tracked := [x for x in xs if x.grad is not None]:
+                    tracked = xs[1:] if name in unfed and xs[0].grad is None else xs
+                    if tracked and all(x.grad is not None for x in tracked):
                         rms = (_first_nonzero([_rms([x.grad], [x]) for x in tracked]) if name in earliest
                                else _rms([x.grad for x in tracked], tracked))
                         acc.setdefault(("grad", name), []).append(count * rms)
@@ -867,6 +868,15 @@ def earliest_layer(graph) -> frozenset[str]:
         if any(op.output.name in profiled for op in block.ops):
             out |= {op.output.name for op in block.ops} | {op.param.name for op in block.ops if op.param is not None}
     return frozenset(out)
+
+
+def unfed_first_layer(graph) -> frozenset[str]:
+    """The tensors of a block whose stream no trainable parameter reaches from before the stack: at the first layer
+    they have no gradient unless a parameter of the block itself precedes them there, so theirs is measured over the
+    other layers (the typical layer the engine's sweeps stand for)."""
+    tracks, literal = gradient_tracked(graph), _literal_starts(graph)
+    return frozenset(op.output.name for stream, block in roles.blocks(graph).items() if not tracks[literal[stream]]
+                     for op in block.ops)
 
 
 def _first_nonzero(values: list[float]) -> float:

@@ -2177,15 +2177,17 @@ def test_unknown_structural_zero_name_raises(quantity):
 
 
 @pytest.mark.parametrize("tied", [False, True], ids=["untied", "tied"])
-def test_frozen_stream_input_pins_typical_layer_limitation(tied):
+def test_a_frozen_stream_input_is_read_literally_at_the_stream_start(tied):
+    """Onset's stream start is a typical layer, which the blocks change; the recorded one is its input, which nothing
+    does: no change is expected of it, and the run measures everything else."""
     g = deep_transformer(tied=tied)
     g.freeze("embed")
     from tensor_engine.onset import onset
     assert onset(g).change["stream"] == 1
-    assert ("delta", "stream") in expected_quantities(g)
-    with pytest.raises(ValueError, match="delta stream: unexpected zero RMS"):
-        conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER,
-                    base_depth={"stream": 2}, batch=1, seq=2, seeds=1)
+    assert ("delta", "stream") not in expected_quantities(g)
+    checks = conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=2,
+                         seeds=1)
+    assert measured(checks) == expected_quantities(g)
 
 
 def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):
