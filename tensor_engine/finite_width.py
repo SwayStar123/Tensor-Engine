@@ -130,6 +130,10 @@ class SignAction:
         """Why the law is not derived for the read ``op`` at init ``init`` (`EffectivePositions.misses`), or None."""
         return self.positions.misses(graph, op, init)
 
+    def at(self, graph, op, init: dict) -> SignAction:
+        """The law as it reads the covered read ``op``, its premises that read's (`EffectivePositions.at`)."""
+        return replace(self, positions=self.positions.at(graph, op, init))
+
     @property
     def meeting(self) -> float:
         """h = V / C: the fan-in at which the two terms are equal (inf: no coherent term)."""
@@ -217,8 +221,8 @@ class Read:
 
 
 def _shown(span: tuple[float, float], spec: str) -> str:
-    low, high = span
-    return format(low, spec) if low == high else f"{low:{spec}} to {high:{spec}}"
+    low, high = (format(x, spec) for x in span)
+    return low if low == high else f"{low} to {high}"
 
 
 def _span(values) -> tuple[float, float]:
@@ -242,8 +246,9 @@ def _laws(d, optimizer, declared, options) -> tuple[list, dict[str, str]]:
     law at its declared inputs (``declared`` and each of ``options``: for every read, or by output name) or carrying a
     hard crossover such a law reads (`_hard`), the claims the laws read with the count each replaces). Undetermined:
     no law or fan-in there, the law's premise misses it, or its parameter's step sums other gradient terms than this
-    use's (`ParamGeometry`: several uses, a use repeated over tied layers). Refused: a derivation already declared, a
-    name or declaration no use has a law at; a P_eff above a bound its law establishes."""
+    use's (`ParamGeometry`: several uses, a use repeated over tied layers). A covered use's law carries its premises
+    there (`SignAction.at`). Refused: a derivation already declared, a name or declaration no use has a law at; a P_eff
+    above a bound its law establishes."""
     if any(c.span is not None for cs in d.crossovers.values() for c in cs):
         raise DerivationError("the derivation already carries a first-step law's crossovers (`finite_width.declare`): "
                               "declare and report on the undeclared derivation")
@@ -272,8 +277,10 @@ def _laws(d, optimizer, declared, options) -> tuple[list, dict[str, str]]:
                 continue
             geometry = d.params[op.param.name].geometry
             own = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
+            missed = law.misses(d.graph, op, init)
+            law = law if missed is not None else law.at(d.graph, op, init)
             why = None
-            if (missed := law.misses(d.graph, op, init)) is not None:
+            if missed is not None:
                 why = f"crossover undetermined: needs a declared joint input/cotangent law ({missed})"
             elif (shared := len(geometry.routed)) > 1:
                 why = (f"crossover undetermined: {op.param.name} has {shared} uses (tied or shared), whose gradients "

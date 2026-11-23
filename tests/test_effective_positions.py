@@ -381,7 +381,7 @@ def test_collision_read_states_its_width_limit_premise():
     """The collision expectation is exact under the id law, but a read behind a norm has non-Gaussian (sphere)
     coordinates at finite fan-in. Seeded sign-step draws, T = 16 over 8 ids, n = 16: A^2 matches
     n(1 + (2/pi)(n - 1)/P_eff) within 4 se for a raw Gaussian table and misses by over 10 se for an RMS-normed one,
-    and the stated read says so."""
+    and the stated read says so, per case the premise a covered read states (`EffectivePositions.at`)."""
     r = ep.collisions(1, 16, vocab=8)
     t, vocab, n = 16, 8, 16
     law = n * (1 + 2 / math.pi * (n - 1) * r.inverse)
@@ -400,3 +400,5 @@ def test_collision_read_states_its_width_limit_premise():
     assert "exact where the read's input copies the table's entries" in read
     assert "width-limit approximation, off by O(1/fan-in), behind a norm" in read
     assert "_lookup" not in read
+    assert ep.COPIED_READ.statement.endswith("its Gaussian-coordinate premise is exact")
+    assert ep.LIMIT_READ.statement.endswith("its Gaussian-coordinate premise is an approximation, off by O(1/fan-in)")

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 import numbers
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Sequence
 
 import numpy as np
@@ -22,6 +22,7 @@ from .graph import ONE_HOT, Graph
 from .primitives import differs_at_init, of
 from .provenance import init_provenance, zero_params
 from .primitives.base import PARAM
+from .primitives.dependence import Gather
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
@@ -36,6 +37,24 @@ SIGN_LAW = Stated(
     "P_eff is the count of P300 (8) for a sign or eps -> 0 first-step Adam update: conditionally Gaussian input "
     "coordinates, independent across coordinates, cotangents independent of the inputs, the tested use uniform over "
     "the batch's uses; A^2 = n<s>(1 + (2/pi)(n - 1)/P_eff)")
+_SCOPE = ("applied only where its scope holds by structure: the read's input a position-wise, coordinate-carrying "
+          "odd map of its use's row of a fresh i.i.d. Gaussian table, at this id count and T (`IdScope`); stated: "
+          "cotangents independent equal-variance Gaussians across uses. The collision expectation is exact under the "
+          "id law")
+COLLISION_READ = Stated(
+    "token-collision read",
+    f"{_SCOPE}; its Gaussian-coordinate premise is exact where the read's input copies the table's entries (a raw "
+    "Gaussian table) and a width-limit approximation, off by O(1/fan-in), behind a norm; each covered read states its "
+    "own case")
+COPIED_READ = Stated(
+    "token-collision read (exact coordinates)",
+    f"{_SCOPE}; every op from the lookup to this read copies entries (`dependence.Gather`), so its input coordinates "
+    "are the table's, and its Gaussian-coordinate premise is exact")
+LIMIT_READ = Stated(
+    "token-collision read (width-limit approximation, O(1/fan-in))",
+    f"{_SCOPE}; an op that does not copy entries (e.g. a norm) sits between the lookup and this read, so its input "
+    "is Gaussian only in the width limit (`Primitive.law`) and its Gaussian-coordinate premise is an approximation, "
+    "off by O(1/fan-in)")
 
 
 @dataclass(frozen=True)
@@ -115,6 +134,28 @@ class EffectivePositions:
                 why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} the collision P_eff was "
                        "computed for: trace at, or compute it for, the run's shape")
         return why
+
+    def at(self, graph, op, init: dict) -> EffectivePositions:
+        """The law as it reads ``op``, a read it covers (`misses` None): its premises (``stated``) with a collision
+        read's Gaussian-coordinate premise for that read's case (`_copied`); other laws' are the same at every read."""
+        if self.scope is None:
+            return self
+        lookup, why = _lookup(op, zero_params(graph, init))
+        if why is not None:
+            raise ValueError(f"{op.output.name}: the collision P_eff does not cover it: {why}")
+        premise = COPIED_READ if _copied(op, lookup) else LIMIT_READ
+        return replace(self, stated=tuple(premise if s == COLLISION_READ else s for s in self.stated))
+
+
+def _copied(op, lookup) -> bool:
+    """Whether every op from ``lookup`` to the read ``op`` (`_lookup`'s chain) copies its input's entries
+    (`dependence.Gather`): the read's input coordinates are then the table's, exactly Gaussian."""
+    t = op.inputs[0]
+    while t.producer is not lookup:
+        if not isinstance(of(t.producer), Gather):
+            return False
+        t = t.producer.inputs[0]
+    return True
 
 
 def _lookup(op, zero: frozenset) -> tuple:
@@ -317,13 +358,6 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
         law = f"token ids of a given unigram law over {p.size} ids"
     collision = float(counts @ probs ** 2)
     law += f" (collision probability {collision:.6g}), T = {batch} x {seq_len} = {total} uses"
-    read = Stated("token-collision read",
-                  "applied only where its scope holds by structure: the read's input a position-wise, "
-                  "coordinate-carrying odd map of its use's row of a fresh i.i.d. Gaussian table, Gaussian in the "
-                  "width limit (`Primitive.law`), at this id count and T (`IdScope`); stated: cotangents independent "
-                  "equal-variance Gaussians across uses. The collision expectation is exact under the id law; its "
-                  "Gaussian-coordinate premise is exact where the read's input copies the table's entries (a raw "
-                  "Gaussian table) and a width-limit approximation, off by O(1/fan-in), behind a norm")
     upper = (1 + (total - 1) * collision) / total
     lower = (1 + _jensen(total, probs, counts)) / total
     cost = 3 * CHUNK * (total + 1) ** 2 * sum(2 * int(m).bit_length() for m in counts)
@@ -339,7 +373,7 @@ def collisions(batch: int, seq_len: int, tokens: Sequence[float] | None = None, 
         inverse, error = (lower + upper) / 2, (upper - lower) / 2
         method = (f"approximation: the bracket's midpoint, |error| <= {error:.2g} on 1/P_eff "
                   f"(exact evaluation exceeds its budget at T = {total})")
-    stated = (read, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW,
+    stated = (COLLISION_READ, Stated("token law", law), INDEPENDENT_TOKENS, SIGN_LAW,
               Stated("collision P_eff method", f"{method}; certified bracket [{lower:.8g}, {upper:.8g}] on 1/P_eff: "
                      "upper the isotropic trace ratio, lower Jensen over the other ids' energy"))
     return EffectivePositions(float(inverse), stated, float(error), (lower, upper), total > 1 and cost > EXACT_BUDGET,

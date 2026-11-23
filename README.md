@@ -425,7 +425,8 @@ sign limit, where the action's slope is 3/4), P_eff the effective position count
 token collisions, a declared value, init kernels, a Gaussian law). The derived lr holds the term leading along the
 axis (the coherent one where the fan-in grows, the own one where it shrinks), within a tolerance from that side's
 onset (P300 (14), `SignAction.onsets`). Predictions cover lookup reads (the collision count, only where
-the read's input is an odd position-wise map of one token lookup, at the id count and T it was computed for) and reads
+the read's input is an odd position-wise map of one token lookup, at the id count and T it was computed for; each read
+states its Gaussian-coordinate premise: exact where its input copies the table, O(1/fan-in) off past a norm) and reads
 given a caller-supplied input law; every other sign read (no law declared or derived for it, mixed inputs, a
 parameter with several uses or tied across depth) and every axis along which P_eff is not fixed has an undetermined
 step-one crossover. `finite_width.report(d, optimizer, positions, axis, ratios, damping=u)` (both per read or for

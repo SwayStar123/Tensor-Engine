@@ -863,7 +863,15 @@ ASSUMPTION_DISPOSITIONS = {
     "token-collision read": ("conditional modelling assumption — applied only where its scope holds by structure "
                              "(`effective_positions._lookup`, `effective_positions.IdScope`, Gaussian input by "
                              "`Primitive.law`); the cotangents' independent equal-variance Gaussian law is stated; "
-                             "other reads undetermined"),
+                             "other reads undetermined; each covered read states its own case"),
+    "token-collision read (exact coordinates)": ("conditional modelling assumption, exact coordinates — a covered read "
+                                                 "whose input copies the table's entries (`dependence.Gather` only "
+                                                 "from the lookup, `effective_positions._copied`); the cotangents' "
+                                                 "law is stated"),
+    "token-collision read (width-limit approximation, O(1/fan-in))": (
+        "approximation, stated — a covered read past an op that does not copy entries (a norm): Gaussian coordinates "
+        "only in the width limit (`Primitive.law`), off by O(1/fan-in) (`effective_positions._copied`); the "
+        "cotangents' law is stated"),
     "undetermined finite-width reads": ("record, not an assumption — the reads a declared input's law does not cover "
                                         "(`finite_width.declare`), each with why; their step-one crossover is "
                                         "undetermined"),

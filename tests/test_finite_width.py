@@ -12,13 +12,16 @@ from scipy import integrate
 
 import tensor_engine
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
-from tensor_engine import effective_positions, solve
+from tensor_engine import effective_positions, primitives, provenance, solve
 from tensor_engine import finite_width as fw
 from tensor_engine.calculus import ADAM_MINI, Assignment, Chain, Elementwise, SecondMoment, Wrapper
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
-from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, collisions, declared, from_kernels, gaussian
+from tensor_engine.effective_positions import (COLLISION_READ, COPIED_READ, LIMIT_READ, SIGN_LAW, EffectivePositions,
+                                               collisions, declared, from_kernels, gaussian)
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
+from tensor_engine.graph import ONE_HOT
+from tensor_engine.primitives.dependence import Gather
 from tensor_engine.update_norms import Clipped, UnitRMS
 from tests.cached import cache
 
@@ -482,9 +485,11 @@ def dense():
 
 @pytest.mark.slow
 def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premise_holds():
-    """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens): the token-collision P_eff (exact, inside its certified
-    bracket, below the hard count 128) is read only by the matrices whose normed input is a lookup of the ids (block
-    0's Q / K / V, by structure); every other sign read follows a token-mixing op and is undetermined. Only the
+    """The CPU dense Llama (width 32, vocab 256, 8 x 16 tokens): the token-collision P_eff (inside its certified
+    bracket, its estimated error below 1e-8, below the hard count 128) is read only by the matrices whose normed input
+    is a lookup of the ids (block 0's Q / K / V, by structure), each stating its premise for its case (a norm between:
+    the width-limit one) and its step-one crossover the meetings at its span's ends (`EffectivePositions.span`, P_eff
+    +- its error: not exact); every other sign read follows a token-mixing op and is undetermined. Only the
     declared reads' rows before their meeting are crossed at step one; the others' step-one crossover is undetermined
     (crossed at every ratio), each read recorded with why; past step one the derivation's crossings; no rule moves."""
     from tests.finite_width_measure import lookup_matrices
@@ -502,17 +507,28 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
     assert mixed and all(x.law is None and not x.widths and "token-mixing" in x.undetermined for x in mixed)
     assert all(str(x).endswith(x.undetermined) and x.undetermined.startswith(
         "crossover undetermined: needs a declared joint input/cotangent law") for x in mixed)
+    ops = {op.output.name: op for op in graph.ops}
     for x in reads:
         if x.undetermined is None:
-            assert x.law == fw.SignAction(p)
-            assert x.crossover == pytest.approx((x.law.meeting / x.base_fan_in,) * 2, rel=1e-12)
-            assert [w.side for w in x.widths] == [fw.BEFORE if w.fan_in < x.law.meeting else fw.AFTER
-                                                  for w in x.widths]
+            premise = COPIED_READ if copies_only(ops[x.tensor]) else LIMIT_READ
+            assert premise is LIMIT_READ and x.law == fw.SignAction(replace(p, stated=tuple(
+                premise if s == COLLISION_READ else s for s in p.stated)))
+            low, high = (end.meeting for end in x.law.ends)
+            assert x.crossover == pytest.approx((low / x.base_fan_in, high / x.base_fan_in), rel=1e-13)
+            assert low < x.law.meeting < high and high / low - 1 < 3 * p.error / p.inverse
+            assert [w.side for w in x.widths] == [fw.BEFORE if w.fan_in < low else fw.AFTER for w in x.widths]
     read = fw.declare(r.derivation, ADAM, p, **SIGN)
     assert parameterize(read, ADAM) == parameterize(r.derivation, ADAM)
     laws = [c for found in read.crossovers.values() for c in found if c.span is not None]
-    assert {params[c.tensor] for c in laws if c.exact} == lookups
-    undetermined = {c for c in laws if not c.exact}
+    determined = {c for c in laws if c.crossover is not None}
+    assert {params[c.tensor] for c in determined} == lookups
+    fans = {x.tensor: x.base_fan_in for x in reads}
+    for c in determined:        # the meetings at P_eff +- its error, no wider; the point value inside, not exact
+        ends = sorted(fw.SignAction(replace(p, inverse=x, error=0.0)).meeting / fans[c.tensor] for x in p.span)
+        point = fw.SignAction(replace(p, error=0.0)).meeting / fans[c.tensor]
+        assert c.span == pytest.approx(ends, rel=1e-13) and c.span[0] < point < c.span[1] and not c.exact
+        assert c.conservative and c.crossover == c.span[1]
+    undetermined = {c for c in laws if c.crossover is None}
     assert {c.tensor for c in undetermined} == {x.tensor for x in mixed}
     assert all(c.crossover is None and c.span == (0, math.inf) and "undetermined under" in str(c)
                for c in undetermined)
@@ -601,6 +617,65 @@ def test_a_table_zeroed_by_the_derivations_init_is_undetermined():
     d = derive_for(scoped("norm"), ADAM, init={"embed": "zero"})
     (read,) = (x for x in fw.report(d, ADAM, collisions(8, 16, vocab=256), "width", (1, 4), **SIGN) if x.tensor == "W")
     assert "not a fresh i.i.d. draw" in read.undetermined and read.law is None
+
+
+def copies_only(op) -> bool:
+    """Whether every op between the read ``op`` and the one-hot lookup its input chain starts at copies entries
+    (`dependence.Gather`)."""
+    t, between = op.inputs[0], []
+    while not (len(t.producer.inputs) == 1 and t.producer.inputs[0].encoding == ONE_HOT):
+        between.append(t.producer)
+        t = t.producer.inputs[0]
+    return all(isinstance(primitives.of(o), Gather) for o in between)
+
+
+@cache
+def traced_lookup(normed: bool):
+    """ids (256) -> nn.Embedding (width) -> ``normed``: an RMS norm -> W (width -> 2 width) -> head (10), traced at
+    8 x 16 tokens."""
+    import torch
+    import torch.nn.functional as F
+    from torch import nn
+
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(256, width)
+            self.W = nn.Linear(width, 2 * width, bias=False)
+            self.head = nn.Linear(2 * width, 10, bias=False)
+
+        def forward(self, ids):
+            e = self.embed(ids)
+            return self.head(self.W(F.rms_norm(e, (e.shape[-1],)) if normed else e))
+    return tensor_engine.trace(Lookup, lambda m: (torch.randint(0, 256, (8, 16)),), (32, 64), {"ids": "BT"}).graph
+
+
+@pytest.mark.parametrize("normed", (False, True))
+def test_a_collision_read_states_its_own_gaussian_coordinate_premise(normed):
+    """Per covered read (`EffectivePositions.at`): exact where every op from the lookup to the read copies entries (the
+    raw table), a width-limit approximation, O(1/fan-in), past any other op (a norm); `report` and `declare`'s step-one
+    crossovers state that case's premise only, the unbound law both cases' record, a declared law its own."""
+    graph = traced_lookup(normed)
+    (op,) = (o for o in graph.ops if o.param is not None and o.param.name == "W.weight")
+    copied = copies_only(op)
+    assert copied != normed             # both cases are exercised
+    premise, other = (COPIED_READ, LIMIT_READ) if copied else (LIMIT_READ, COPIED_READ)
+    assert ("exact" in premise.name) == copied and ("width-limit approximation, O(1/fan-in)" in premise.name) != copied
+    d = derive_for(graph, ADAM)
+    p = collisions(8, 16, vocab=256)
+    assert COLLISION_READ in p.stated
+    (read,) = (x for x in fw.report(d, ADAM, p, "width", (1, 4), **SIGN) if x.tensor == op.output.name)
+    assert read.undetermined is None
+    stated = read.law.positions.stated
+    assert premise in stated and other not in stated and COLLISION_READ not in stated
+    assert f"conditional on {premise.name}, token law" in str(read) and other.name not in str(read)
+    first = [c for found in fw.declare(d, ADAM, p, **SIGN).crossovers.values() for c in found
+             if c.span is not None and c.tensor == op.output.name]
+    assert first and all(premise in c.under and other not in c.under and COLLISION_READ not in c.under
+                         for c in first)
+    assert all(premise.name in str(c) for c in first)
+    q = declared(60.0, "a test's declared P_eff")
+    assert q.at(graph, op, provenance.zero_set(d)) is q
 
 
 def test_the_collision_law_is_bound_to_its_trace_shape():
