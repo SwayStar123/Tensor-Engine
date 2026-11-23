@@ -461,9 +461,10 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
 _ENTRIES = ("the executor records a depth stack as its entries side by side, not as the state (their sum) the engine's "
             "scale stands for: over n uncorrelated entries (`depth_push.UNCORRELATED`) their RMS is the state's over "
             "n^1/2")
-_DEPTH_MISS = ("at 2-8 blocks the queries' gradients sit +0.11 to +0.50 above their exponents after the derived "
-               "finite-depth offsets (`state_direction_bends`; not derived), block 1's attention gradients 0.24 above "
-               "(Adam), block 0's read changes 0.3 above (Muon)")
+_DEPTH_MISS = ("at 2-8 blocks the first attention read's query's gradient sits 0.3 above its exponent after the derived "
+               "finite-depth offset (`state_direction_bends`: an attention branch's backward gain and its positions' "
+               "dependent gradients are not derived), block 1's attention gradients 0.24 above (Adam), block 0's read "
+               "changes 0.3 above (Muon)")
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
 HEAD_CHANGE = ("the head's per-step change approaches its width-independent limit only from below at these small "
                "widths (as an MLP's readout does, flat by width ~1000)")
@@ -508,37 +509,93 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
 
 
 STATE_SHARE = ("at these depths a query's sources are not yet a dominant start beside its writes' sum "
-               "(`STATE_DIRECTION`): the share of their mean square orthogonal to the state, 1 - sum_s r_s^4 / "
-               "(sum_s r_s^2)^2 over uncorrelated sources of RMS r_s, falls to its depth exponent from above, block 1's "
-               "read of the start alone has no gradient, and the keys' mean term (`ORTHOGONAL_KEYS`) adds "
-               "(sum_{s>0} r_s)^2 / N to N times that share")
+               "(`STATE_DIRECTION`): per block the share of their mean square its gradient sees (`key_share`: the part "
+               "orthogonal to the state and the keys' cosines, `ORTHOGONAL_KEYS`) falls to its depth exponent from "
+               "above, block 1's read of the start alone has no gradient, and the blocks' copies pool by their "
+               "consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
 
 
-def state_share(model, read, seq: int, isotropic: bool = True) -> float | None:
-    """`STATE_SHARE`: 1/2 log of the mean, over the blocks' copies of ``read`` (a read after the blocks: its one), of
-    the share of its sources' mean square orthogonal to their sum, at their predicted RMS
-    (`GraphModel.predicted_rms`): the start, the entries written so far and the partial sum; with the keys' mean term
-    (``isotropic`` keys; else orthogonal ones). None where no copy has a gradient (one source)."""
+def key_share(rms, features: int, cosines: bool = True) -> float:
+    """E|sum_s (g . v_s) u_s|^2 / (N A E|g|^2), A = sum_s r_s^2: the share of the sources' mean square (RMS ``rms``,
+    N ``features``) a query's gradient sees, g isotropic off their sum and the keys independent and spherical. Given
+    the keys' cosines c it is N sum_st (V^T P V)_st c_st exactly; its mean to second order in them (E c^2 = 1 / N; the
+    remainder is third order, of relative size (n / N)^2 over comparable sources) is the orthogonal keys'
+    1 - sum r^4 / A^2 plus, with ``cosines``, the 1 / N term: two equal sources' is (1 + 1 / N) / 2."""
+    squares = [x * x for x in rms]
+    total, fourth = sum(squares), sum(x * x for x in squares)
+    share = total - fourth / total
+    if cosines:
+        pairs = 0.0
+        for s, x in enumerate(rms):
+            for t in range(s + 1, len(rms)):
+                beta = 2 * x * rms[t]
+                alpha = beta * (squares[s] + squares[t]) + 2 * squares[s] * squares[t]
+                pairs += alpha * (1 - beta / total) + fourth * (beta / total) ** 2
+        share += (sum(rms) ** 2 - total - pairs / total) / features
+    return share / total
+
+
+def query_moments(model, start, seq: int, cosines: bool = True) -> dict[str, list[tuple[float, float]]] | None:
+    """Per read of the stack ``start`` starts, by query: each block's copy's (consumer gradient's mean square,
+    `key_share` of its sources at their predicted RMS: the start, the entries written so far and the partial sum),
+    their product the query's gradient's mean square over N, in units of the gradient after the reads behind the
+    blocks' normalisers. The gradients follow the forward's stated model backward, at init: a read sends each source
+    its consumer's gradient over the sources' summed mean square, less the normaliser's 1 / N; a branch's backward
+    gain is its forward one, its write's mean square over its unit input (exact for a linear branch; a nonlinearity's
+    or an attention's own constant is not derived); gradients from distinct reads add in mean square. None where the
+    blocks are not branches each written after its own read onto a growing partial sum, or nothing reads the stack
+    after them."""
     from ..roles import blocks
-    start = stack_start(read.inputs[0])
     block = blocks(model.graph)[start.output.name]
     rms = model.predicted_rms(seq)
+    reads = [op for op in model.graph.ops if op.kind == DepthRead.kind and stack_start(op.inputs[0]) is start]
+    inside = [op for op in reads if op in block.ops]
     written = list(zip(*(rms[update.inputs[1].name] for update in block.updates)))
-    features = model.ctx.numel(read.output.dims)
-    shares = []
-    for layer in range(len(written)) if read in block.ops else [len(written)]:
-        rest = [x for entries in written[:layer] for x in entries] + [rms[t.name][layer] for t in read.inputs[1:]]
-        squares = [x * x for x in (rms[start.inputs[0].name][0], *rest)]
-        share = 1 - sum(x * x for x in squares) / sum(squares) ** 2
-        shares.append(share + (share + sum(rest) ** 2 / sum(squares)) / features if isotropic else share)
-    return 0.5 * math.log(sum(shares) / len(shares)) if any(shares) else None
+    features = model.ctx.numel(start.output.dims)
+    keep = 1 - 1 / features
+
+    def sources(read, layer):
+        entries = [x for layer_entries in written[:layer] for x in layer_entries]
+        return [rms[start.inputs[0].name][0], *entries, *(rms[t.name][layer] for t in read.inputs[1:])]
+
+    def sends(gradient, read, layer):
+        return keep * gradient / sum(x * x for x in sources(read, layer))
+
+    after = [op for op in reads if op not in block.ops]
+    moments = {op.param.name: [(1.0, key_share(sources(op, len(written)), features, cosines))] for op in after}
+    entry = sum(sends(1.0, op, len(written)) for op in after)       # what each entry of a block gets from later reads
+    if not entry:
+        return None
+    for op in inside:
+        moments[op.param.name] = []
+    for layer in reversed(range(len(written))):
+        partials = [sum(rms[t.name][layer] ** 2 for t in op.inputs[1:]) for op in inside]
+        partials.append(sum(x * x for x in written[layer]))
+        if any(later < earlier for earlier, later in zip(partials, partials[1:])):
+            return None
+        branch, sent = entry, 0.0       # the gradient at the branch's write: the pushed sum's and the later partials'
+        for k, op in reversed(list(enumerate(inside))):
+            gradient = (partials[k + 1] - partials[k]) * branch
+            moments[op.param.name].insert(0, (gradient, key_share(sources(op, layer), features, cosines)))
+            sent += sends(gradient, op, layer)
+            if len(op.inputs) > 1:
+                branch += sends(gradient, op, layer)
+        entry += sent
+    return moments
+
+
+def state_share(moments: list[tuple[float, float]]) -> float | None:
+    """`STATE_SHARE`: 1/2 log of the blocks' mean of a query's gradient's mean square (`query_moments`), as the
+    measurement pools its copies. None where no copy has a gradient (one source)."""
+    pooled = sum(gradient * share for gradient, share in moments) / len(moments)
+    return 0.5 * math.log(pooled) if pooled else None
 
 
 def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
     """`STATE_SHARE`'s bend of each query's gradient slope along depth at a conformance case's settings (``kwargs``),
-    by query: the least-squares slope of `state_share` over the ratios, less the exponent the derivation read the
-    sources at over the state (its init gradient over the read's and the rule's own gains). A query without a gradient
-    at some ratio has none."""
+    by query: the least-squares slope of `state_share` over the ratios, less the exponent the derivation gives the
+    query's init gradient over the gradient after the stack's last read's consumer (`query_moments`' unit). A query
+    without a gradient at some ratio, or of a stack `query_moments` does not model, has none."""
     import numpy as np
     from dataclasses import replace
     from ..assumptions import GradientScale
@@ -553,14 +610,17 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
     models = [GraphModel(graph, d, rules_, Shape(kwargs["base"], AxisRatios({"depth": float(ratio)}),
                                                  kwargs.get("base_depth", {}))) for ratio in ratios]
     bends = {}
-    for op in (op for op in graph.ops if op.kind == DepthRead.kind):
-        shares = [state_share(model, op, kwargs["seq"]) for model in models]
-        if None in shares:
+    for start in (op for op in graph.ops if op.kind == DepthStack.kind):
+        by_model = [query_moments(model, start, kwargs["seq"]) for model in models]
+        if None in by_model:
             continue
-        query, state = op.param.name, init.forward[stack_start(op.inputs[0]).output.name]
-        own = rules.param_activation(op, [Mono()] * len(op.inputs), init.assumptions)
-        sources = init.params[query].grad - init.grad[op.output.name] - own
-        bends[query] = float(np.polyfit(np.log(ratios), shares, 1)[0]) - float((sources - state).get("depth"))
+        last = [op for op in graph.ops if op.kind == DepthRead.kind and stack_start(op.inputs[0]) is start][-1]
+        (consumer,) = (op for op in graph.ops if last.output in op.inputs)
+        for query in by_model[0]:
+            shares = [state_share(moments[query]) for moments in by_model]
+            if None not in shares:
+                exponent = init.params[query].grad - init.grad[consumer.output.name]
+                bends[query] = float(np.polyfit(np.log(ratios), shares, 1)[0]) - float(exponent.get("depth"))
     return bends
 
 
