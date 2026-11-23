@@ -571,7 +571,7 @@ def test_arm_d_reads_a_finished_run_without_its_loss_as_an_error_and_a_diverged_
     pair = _export(scale=2.0)
     monkeypatch.setattr(arm_d, "inputs", lambda: {"gdn": pair})
     rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), plan.LOSS: (lr + 9) ** 2} for variant in ("dense", "gdn")
-            for lr in plan.registered([], variant, "engine", plan.PROXY)]
+            for lr in plan.registered([], variant, "engine", plan.PROXY)] + _anchor("gdn", -9.0)
     first = plan.arm_d_config("dense", -9.0, {pair["stepped"]["dense"][0]: plan.ARM_D_SCAN[0]}, 1)
     lost = rows + [{**first, "finished": True}]
     for call in (lambda: plan.arm_d_plan(lost, pair), lambda: analyze.arm_d_verdicts(lost)):
@@ -946,8 +946,9 @@ def test_architecture_part_renders_one_line_per_pair_naming_its_blockers():
     lines = architecture_part.render({"pairs": pairs}).split("\n")
     blind = arm_d.detectable(pairs["fires"], len(plan.ARM_D_SEEDS))
     assert lines == [architecture_part.BEGIN, "",
-                     f"- **dense → gdn**: fires; its verdict misses one converted group's error below {blind:.3g} "
-                     f"octaves (r = 0.05). Runs {sum(costs['fires']['runs'].values())}, "
+                     "- **dense → gdn**: fires (at τ's upper limit; phase D rechecks at B's curvature bounds); its "
+                     f"verdict misses one converted group's error of up to at least {blind:.3g} octaves (r = 0.05). "
+                     f"Runs {sum(costs['fires']['runs'].values())}, "
                      f"{costs['fires']['gpu_hours']:.1f} GPU-h before extensions.",
                      f"- **dense → gdn**: cannot fire: dense's engine arm refuses: engine derivation issues. Runs "
                      f"{sum(costs['refused']['runs'].values())}, {costs['refused']['gpu_hours']:.1f} GPU-h before "
@@ -1033,6 +1034,38 @@ def test_arm_d_conversion_applies_the_paired_ratio_not_the_per_side_kappas_quoti
     assert arm_d.conversion(pair, {"w1": -8.0, "a": -9.0})["w1"] == pytest.approx(-8.0 + math.log2(1.25))
 
 
+def _anchor(variant, centre, noise=0.02):
+    """``variant``'s Engine fixed seeds on the proxy's registered grid, LOSS (lr − centre)² plus per-run noise: the
+    curvature `plan.curvature_interval` reads."""
+    return [{**plan.config(variant, "engine", plan.PROXY, lr, seed),
+             plan.LOSS: (lr - centre) ** 2 + random.Random(f"{lr} {seed}").gauss(0, noise)}
+            for lr in plan.registered([], variant, "engine", plan.PROXY) for seed in plan.fixed_seeds("engine")]
+
+
+def test_arm_d_blockers_from_the_runs_shrink_tau_by_the_curvatures_bounds(monkeypatch):
+    """τ = (h/2)√(κ_lcb/κ_ucb) from B's fixed seeds (the t interval of their second differences, recomputed here); a
+    pair the export's upper limit passes is blocked at it; no positive κ_lcb blocks with no budget."""
+    pair = _export(scale=2.0, relative=arm_d.DELTA_MAX * 0.97)
+    rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), plan.LOSS: (lr + 9) ** 2}
+            for variant in ("dense", "gdn") for lr in plan.registered([], variant, "engine", plan.PROXY)]
+    rows += _anchor("gdn", -9.0)
+    found = plan.losses(rows, "gdn", "engine", plan.PROXY)
+    draws = [(found[-9.5, s] - 2 * found[-9.0, s] + found[-8.5, s]) / verdicts.STEP**2
+             for s in plan.fixed_seeds("engine")]
+    spread = stats.t.isf(verdicts.LEVEL, len(draws) - 1) * np.std(draws, ddof=1) / math.sqrt(len(draws))
+    lcb, ucb = np.mean(draws) - spread, np.mean(draws) + spread
+    assert plan.curvature_interval(rows, "gdn") == pytest.approx((lcb, ucb))
+    assert arm_d.blockers(pair, 3) == []
+    blocked, tau = plan.arm_d_blockers(rows, pair)
+    assert tau == pytest.approx(verdicts.STEP / 2 * math.sqrt(lcb / ucb)) and tau < arm_d.RADIUS
+    assert len(blocked) == 1 and blocked[0].startswith(f"κ ratio not certified at the loss budget: δ_max = "
+                                                       f"{1 - 2.0 ** -tau:.3g} (τ = {tau:.3g} octave, ")
+    assert plan.arm_d_blockers(rows, _export(scale=2.0)) == ([], tau)
+    flat = [{**row, plan.LOSS: 1.0} if row["seed"] != 1 else row for row in rows]
+    assert plan.arm_d_blockers(flat, pair) == (
+        ["no loss budget: gdn's Engine curvature has no positive lower bound at the proxy"], None)
+
+
 def _worst_regret(d, curvatures, budget):
     """The largest Σ k_h y_h²/2 − budget over the box Q̂/Q ∈ [1 − d, 1 + d] per ratio (y in log₂: a convex form, so a
     corner) and over the curvature allocations given (each summing to κ)."""
@@ -1061,34 +1094,49 @@ def test_arm_d_tolerance_is_the_largest_relative_box_inside_the_regret_budget():
 
 def test_arm_d_certificate_passes_inside_the_tolerance_and_blocks_a_pair_outside_it():
     """A converted ratio passes iff both log ends of its interval lie within τ of the applied point: just inside the
-    binding (lower) side passes, just outside blocks with the replicas `_replicas` names (least R it fits at); a wide
-    upper end alone blocks; a non-Monte-Carlo half-width beyond δ_max names no replica count."""
+    binding (lower) side passes, just outside blocks with the replicas `_replicas` names (each the least R its model
+    fits at); a wide upper end alone blocks; a smaller τ blocks what the export's upper limit passes; a held rest
+    beyond δ_max names only the lower count."""
     inside = _export(scale=2.0, relative=arm_d.DELTA_MAX * (1 - 1e-9))
     assert all(found["within"] for found in arm_d.certificate(inside)["groups"].values())
     assert arm_d.blockers(inside, 3) == []
+    tau = arm_d.RADIUS * 0.9
+    assert arm_d.blockers(inside, 3, tau=tau)[0].startswith(
+        f"κ ratio not certified at the loss budget: δ_max = {1 - 2.0 ** -tau:.3g} (τ = {tau:.3g} octave, ")
     outside = _export(scale=2.0, relative=arm_d.DELTA_MAX * (1 + 1e-6))
     found = arm_d.certificate(outside)["groups"]
     assert sorted(found) == ["f_down", "f_up", "w1"] and not any(g["within"] for g in found.values())
     (blocked,) = arm_d.blockers(outside, 3)
-    assert blocked.startswith(f"κ ratio not certified at the loss budget: δ_max = {arm_d.DELTA_MAX:.3g}")
+    assert blocked.startswith(f"κ ratio not certified at the loss budget: δ_max = {arm_d.DELTA_MAX:.3g} "
+                              f"(τ = {arm_d.RADIUS:.3g} octave (the export's upper limit), ")
     match = outside["groups"]["w1"]["matches"][0]
-    needed = found["w1"]["replicas"]
+    low, high = found["w1"]["replicas"]
     lo, hi = match["ratio_bounds"]
-    rest = (hi - lo) / 2 - arm_d._quantile(12) * match["ratio_se"]
+    z, allowed = arm_d._quantile(12), match["ratio"] * arm_d.DELTA_MAX
+    rest = (hi - lo) / 2 - z * match["ratio_se"]
 
-    def half(n):
+    def held(n):
         return arm_d._quantile(n) * match["ratio_se"] * math.sqrt(12 / n) + rest
-    assert half(needed) <= match["ratio"] * arm_d.DELTA_MAX < half(needed - 1)
-    assert f"w1 ±{found['w1']['relative']:.3g}, ~{needed} replicas would fit it (heuristic)" in blocked
+
+    def scaled(n):
+        return arm_d._quantile(n) / z * math.sqrt(12 / n) * (hi - lo) / 2
+    assert held(high) <= allowed < held(high - 1) and scaled(low) <= allowed < scaled(low - 1) and low <= high
+    assert f"w1 ±{found['w1']['relative']:.3g}, ~{low}–{high} replicas would fit it (heuristic)" in blocked
     upper = _export(scale=2.0)
     v = upper["groups"]["w1"]["matches"][0]["ratio"]
     upper["groups"]["w1"]["matches"][0]["ratio_bounds"] = [v * 0.99, v * 2.0 ** arm_d.RADIUS * 1.001]
     assert [h for h, g in arm_d.certificate(upper)["groups"].items() if not g["within"]] == ["w1"]
     floor = _export(scale=2.0, relative=0.3)
     floor["groups"]["w1"]["matches"][0]["ratio_se"] = 1e-6
+    low, high = arm_d.certificate(floor)["groups"]["w1"]["replicas"]
     relative = arm_d.certificate(floor)["groups"]["w1"]["relative"]
-    assert f"w1 ±{relative:.3g}, no replica count fits it" in arm_d.blockers(floor, 3)[0]
-    assert arm_d.certificate(floor)["groups"]["f_up"]["replicas"] is not None
+    assert high is None and f"w1 ±{relative:.3g}, ≥ ~{low} replicas would fit it" in arm_d.blockers(floor, 3)[0]
+
+
+def test_arm_d_blockers_keep_the_tolerances_reason_beside_a_refused_alpha():
+    routed = _export(exposure=0.25, scale=2.0, relative=0.3)
+    found = arm_d.blockers(routed, 3)
+    assert len(found) == 2 and found[0].startswith("κ ratio not certified") and "needs α̂" in found[1]
 
 
 def test_arm_d_coverage_is_the_union_bound_over_every_converted_ratios_t_terms():
@@ -1096,7 +1144,6 @@ def test_arm_d_coverage_is_the_union_bound_over_every_converted_ratios_t_terms()
     t-terms at `tp.kappa.TAIL`)."""
     pair = _export(scale=2.0)
     assert arm_d.coverage([pair, pair]) == pytest.approx(0.935, abs=5e-4)
-    assert arm_d.certificate(pair)["coverage"] == pytest.approx(1 - 3 * (1 - arm_d.coverage([pair, pair])) / 6)
 
 
 def test_arm_d_detectable_is_where_a_conversion_errors_regret_reaches_the_verdicts_band():
@@ -1124,12 +1171,13 @@ def test_arm_d_detectable_is_where_a_conversion_errors_regret_reaches_the_verdic
 
 
 def test_arm_d_power_is_the_paired_t_tests_rejection_rate():
-    """`arm_d.power` against the stated model drawn: per seed d0 − b ~ N(−κ Σ m²/2, 2σ²), σ = r κ h², the one-sided t
+    """`arm_d.power` against the stated model drawn: per seed d0 − b ~ N(−κ max m²/2, 2σ²) (Σ_C k_h ≤ κ, all on the
+    farthest moved group), σ = r κ h², the one-sided t
     test at `verdicts.LEVEL` with seeds − 1 df; within 4 Monte Carlo SEs."""
     pair, seeds, r, draws = _export(scale=2.0), 3, 5.0, 20000
     expected = arm_d.power(pair, seeds, r=r)
     assert 0.2 < expected < 0.8
-    gain = sum(m * m for m in arm_d.moves(pair).values()) / 2
+    gain = max(m * m for m in arm_d.moves(pair).values()) / 2
     sigma = r * verdicts.STEP**2
     d = np.random.default_rng(5).normal(-gain, math.sqrt(2) * sigma, size=(draws, seeds))
     t = d.mean(axis=1) / (d.std(axis=1, ddof=1) / math.sqrt(seeds))
@@ -1198,6 +1246,7 @@ def test_arm_d_phase_scans_each_group_in_turn_then_runs_b_and_reads_the_rule(mon
 
     rows = [{**plan.config(variant, "engine", plan.PROXY, lr, 1), plan.LOSS: (lr - centre) ** 2} for variant in truth
             for lr in plan.registered([], variant, "engine", plan.PROXY)]    # phase P's seed 1: the proxy optima
+    rows += _anchor("gdn", centre)    # B's curvature bounds: the tolerance's τ
     rounds = 0
     while configs := plan.phase_configs("D", rows)[0]:
         rows += [{**c, plan.LOSS: loss(c)} for c in configs]
@@ -1254,8 +1303,13 @@ def test_every_hybrid_pair_follows_its_export(name, monkeypatch):
     matches = [m for group in pair["groups"].values() for m in group["matches"]]
     assert all("ratio" in m for m in matches), "stale: python -m experiments.demos.architecture_part --write"
     skipped = arm_d.unconverted(pair)
-    reasons = {m["ratio_why"] for m in matches if m["ratio"] is None}
-    assert {detail for kind, detail in skipped.values() if kind == "κ ratio undetermined"} <= reasons
+    for h in pair["stepped"][pair["B"]]:
+        group = pair["groups"][h]
+        whys = [m["ratio_why"] for m in group["matches"] if m["ratio"] is None]
+        if group["unmatched"] is None and not group["gates"] and whys:
+            assert skipped[h] == ("κ ratio undetermined", whys[0]), h
+        else:
+            assert skipped.get(h, (None,))[0] != "κ ratio undetermined", h
     converted = arm_d.conversion(pair, dict.fromkeys(pair["stepped"][pair["A"]], -9.0), alpha=1.0)
     assert set(converted) == set(pair["stepped"][pair["B"]]) - set(skipped)
     monkeypatch.setattr(arm_d, "inputs", lambda: {name: pair})

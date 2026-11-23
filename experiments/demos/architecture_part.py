@@ -91,7 +91,7 @@ def _kappa(first_step):
 
 
 def _outward(x, rounding):
-    """``x`` at `DIGITS` significant digits, rounded away from the interval's inside (``rounding``: a `decimal` mode)."""
+    """``x`` at `DIGITS` digits, rounded away from the interval's inside (``rounding``: a `decimal` mode)."""
     exact = Decimal(x)
     return float(exact.quantize(Decimal(1).scaleb(exact.adjusted() - DIGITS + 1), rounding=rounding))
 
@@ -126,7 +126,8 @@ def export(name, configure=proxy, replicas=REPLICAS):
                               "differences": list(group.differences)}
     stepped = {variant: [n for n, rule in model.rules.items() if rule.status is Status.STEPPED]
                for variant, model in ((a, source), (b, target))}
-    return {"A": a, "B": b, "replicas": replicas, "seq": configs[1].seq, "batch": configs[1].batch_seqs, "betas": list(configs[1].betas),
+    return {"A": a, "B": b, "replicas": replicas, "seq": configs[1].seq, "batch": configs[1].batch_seqs,
+            "betas": list(configs[1].betas),
             "engine_arm": {variant: refusal(cfg) for variant, cfg in zip((a, b), configs)}, "stepped": stepped,
             "groups": groups, "unmatched_sources": dict(part.unmatched_sources), "differences": list(part.differences),
             "target_law": TARGET_LAW, "stated": [item.name for item in part.stated]}
@@ -153,8 +154,9 @@ def render(data):
         blocked = arm_d.blockers(pair, seeds)
         firing += [] if blocked else [pair]
         state = ("cannot fire: " + "; ".join(blocked) if blocked else
-                 f"fires; its verdict misses one converted group's error below {arm_d.detectable(pair, seeds):.3g} "
-                 f"octaves (r = {arm_d.FAVOURABLE_R})")
+                 "fires (at τ's upper limit; phase D rechecks at B's curvature bounds); its verdict misses one "
+                 f"converted group's error of up to at least {arm_d.detectable(pair, seeds):.3g} octaves "
+                 f"(r = {arm_d.FAVOURABLE_R})")
         cost = costs[name]
         lines.append(f"- **{pair['A']} → {pair['B']}**: {state}. Runs {sum(cost['runs'].values())}, "
                      f"{cost['gpu_hours']:.1f} GPU-h before extensions.")
