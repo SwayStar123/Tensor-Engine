@@ -1207,7 +1207,7 @@ private inductive RowCode : RowSignal d e v M → Prop where
 /-- A constant needs no input register. -/
 private theorem rowCode_const (c : ℝ) : RowCode (d := d) (e := e) (v := v) (M := M)
     (fun _ _ _ => c) :=
-  .gate (q := 0) (fun _ => c) (GenX.plx_const c) Fin.elim0 Fin.elim0
+  .gate (q := 0) (fun _ => c) (GenX.plx_const c) Fin.elim0 (fun a => a.elim0)
 
 /-- Pointwise products of signals are single joint gates. -/
 private theorem rowCode_mul {f g : RowSignal d e v M} (hf : RowCode f) (hg : RowCode g) :
@@ -1292,13 +1292,14 @@ private theorem reverse_raw (a : RowKey d e v) :
   let p {n : ℕ} (i : Fin n) := ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : I n => ℝ) (rowSlot i a)
   have h {n : ℕ} (i : Fin n) (u : I n → ℝ) :
       HasFDerivAt (fun w : I n → ℝ => rowParameter w i a) (p i) u := by
-    simpa only [rowParameter_eq] using (p i).hasFDerivAt (x := u)
+    simp only [rowParameter_eq]
+    exact (p i).hasFDerivAt
   refine ⟨.raw a, fun _ i u => (h i u).differentiableAt, ?_⟩
   intro y hy
   let B : RowPull d e v M := {
     count := 0, owner := Fin.elim0, left := Fin.elim0, right := Fin.elim0
     col := fun b => if a = b then y else fun _ _ _ => 0
-    leftCode := Fin.elim0, rightCode := Fin.elim0
+    leftCode := fun a => a.elim0, rightCode := fun a => a.elim0
     colCode := fun b => by split <;> first | exact hy | exact rowCode_const 0 }
   refine ⟨B, ?_⟩
   intro n w j
@@ -1413,7 +1414,7 @@ private theorem reverse_mat (m : Fin M) (tr : Bool) {z : RowSignal d e v M} (hz 
       fun u => (∑ l, proj i l u * z n u l) * (Real.sqrt n)⁻¹ := by
     cases tr <;> simp [matRow, proj, slot, div_eq_mul_inv]
   have h n (i : Fin n) (w : I n → ℝ) := (HasFDerivAt.fun_sum (u := Finset.univ) fun l _ =>
-    (proj i l).hasFDerivAt.mul ((hz.diff n l w).hasFDerivAt)).mul_const (Real.sqrt n)⁻¹
+    (proj i l).hasFDerivAt.fun_mul ((hz.diff n l w).hasFDerivAt)).mul_const (Real.sqrt n)⁻¹
   refine ⟨.mat m tr hz.code, ?_, ?_⟩
   · intro n i w
     rw [heq]
@@ -1541,10 +1542,10 @@ private theorem reverse_feature (hN : N.Regular) (x : Input s d) :
       exact tape_moment_avg N.body (draw n w) (le_rfl : k ≤ k)
     rw [eq]
     exact reverse_mean (hgate k k _ (hN.momentGate k hk) hm hr)
-  have prefix (k : ℕ) (hk : k ≤ K) :
+  have pre (k : ℕ) (hk : k ≤ K) :
       (∀ j : Fin k, ReverseRow (mom k j)) ∧ ∀ j : Fin k, ReverseRow (row k j) := by
     induction k with
-    | zero => exact ⟨Fin.elim0, Fin.elim0⟩
+    | zero => exact ⟨fun j => j.elim0, fun j => j.elim0⟩
     | succ k ih =>
       obtain ⟨hm,hr⟩ := ih (by omega)
       constructor
@@ -1572,7 +1573,7 @@ private theorem reverse_feature (hN : N.Regular) (x : Input s d) :
               exact N.body.rows_none hmat 0 (draw n w) i
             rw [eq]
             simpa only [Finset.univ_eq_empty, Finset.sum_empty] using
-              (reverse_linear (d := d) (e := e) (v := v) (M := M) (q := 0) Fin.elim0 Fin.elim0 Fin.elim0)
+              (reverse_linear (d := d) (e := e) (v := v) (M := M) (q := 0) Fin.elim0 Fin.elim0 (fun a => a.elim0))
           | some m =>
             let z := gate k k (N.body.input k)
             have hz := hgate k k _ (hN.inputGate k (by omega)) hm hr
@@ -1581,14 +1582,19 @@ private theorem reverse_feature (hN : N.Regular) (x : Input s d) :
                 (reverse_linear (q := 1) (fun _ => N.body.σ k) (fun _ => z) (fun _ => hz))
             have eq : row (k+1) (Fin.last k) = matRow m (N.body.tr k) (fun n w i => N.body.σ k * z n w i) := by
               funext n w i
-              cases ht : N.body.tr k <;>
-                simp only [row, Program.rows, IV.gvarsV, Fin.snoc_last, ht, Bool.false_eq_true,
-                  if_false, if_true, Ops.linear_apply, Ops.linearT_apply, blk, Program.matIndex,
-                  hmat, zeroExtend, Fin.snoc_castSucc, IV.inpV, fixed, matRow, z, gate, mom,
-                  draw, bodyDraw, MatSlot, one_div, div_eq_mul_inv, mul_comm]
+              have hb : blk (zeroExtend (draw n w).2) (N.body.matIndex k) =
+                  fun i l => w (MatSlot m i l) := by
+                funext b c
+                simp [blk, Program.matIndex, hmat, zeroExtend, draw, bodyDraw, MatSlot]
+              have hx : IV.inpV N.body.σ (fixed N.body.input 0) (fixed N.body.ψ 0) (draw n w).1
+                  (N.body.rows k 0 (draw n w)) = fun b => N.body.σ k * z n w b := rfl
+              simp only [row, Program.rows, IV.gvarsV, Fin.snoc_last]
+              rw [hb, hx]
+              cases ht : N.body.tr k <;> simp only [matRow, Ops.linear_apply, Ops.linearT_apply,
+                Bool.false_eq_true, if_true, if_false, one_div, div_eq_mul_inv, mul_comm, one_mul]
             rw [eq]
             exact reverse_mat m _ scale
-  obtain ⟨hm,hr⟩ := prefix K le_rfl
+  obtain ⟨hm,hr⟩ := pre K le_rfl
   have ht (j : Fin (K+1)) : ReverseRow (mom K j) := by
     induction j using Fin.lastCases with
     | last => exact nextM K le_rfl hm hr
@@ -1648,7 +1654,7 @@ private theorem readLater_extend {p q : RowPlan M (RawSeeds d e v)} {h k : ℕ}
 private theorem emit_family {q : ℕ} (z : Fin q → RowSignal d e v M) (hz : ∀ a, CanEmit (z a)) :
     ∀ p h, ∃ r k, h ≤ k ∧ Agrees r p h ∧ ∀ a, ReadLater r k (z a) := by
   induction q with
-  | zero => exact fun p h => ⟨p,h,le_rfl,fun _ _ => rfl,Fin.elim0⟩
+  | zero => exact fun p h => ⟨p,h,le_rfl,fun _ _ => rfl,fun a => a.elim0⟩
   | succ q ih =>
     intro p h
     obtain ⟨r,k,hk,he,hr⟩ := ih (fun a => z a.castSucc) (fun a => hz a.castSucc) p h
@@ -1708,7 +1714,7 @@ private theorem emit_register {z : RowSignal d e v M} (hz : CanEmit z) (m : Opti
     simp only [Program.rows, IV.gvarsV, Fin.snoc_last]
     rw [htr, hb, hx]
     cases tr <;> simp only [matRow, Ops.linear_apply, Ops.linearT_apply, Bool.false_eq_true,
-      if_true, if_false, one_div, div_eq_mul_inv, mul_comm]
+      if_true, if_false, one_div, div_eq_mul_inv, mul_comm, one_mul]
 
 /-- Pointwise gates compose terminal reads, and each nonlocal operation emits one instruction. -/
 private theorem compile_row {z : RowSignal d e v M} (hz : RowCode z) : CanEmit z := by
@@ -1822,7 +1828,7 @@ theorem executed_reverse_tape (hN : N.Regular) (x : Input s d) :
   refine ⟨A, ?_⟩
   intro n w j
   have h := (HasFDerivAt.fun_sum (u := Finset.univ) fun i _ =>
-    ((hr.diff n i w).hasFDerivAt.mul ((hz.diff n i w).hasFDerivAt))).mul_const (Real.sqrt n)⁻¹
+    ((hr.diff n i w).hasFDerivAt.fun_mul ((hz.diff n i w).hasFDerivAt))).mul_const (Real.sqrt n)⁻¹
   have gradient : NTK.gradient (output N) w x j = B.coord w j / Real.sqrt n := by
     rw [hB, Fin.sum_univ_two]
     change fderiv ℝ (fun u => (∑ i, r n u i * z n u i) / Real.sqrt n) w (Pi.single j 1) =
@@ -1831,6 +1837,7 @@ theorem executed_reverse_tape (hN : N.Regular) (x : Input s d) :
     rw [h.fderiv, hP, hQ]
     simp only [ContinuousLinearMap.smul_apply, ContinuousLinearMap.sum_apply,
       ContinuousLinearMap.add_apply, smul_eq_mul, Finset.sum_add_distrib, div_eq_mul_inv, mul_comm]
+    rfl
   simp only [hA, direction, gradient]
 
 /-- The normalized empirical pairing of two columns. -/
