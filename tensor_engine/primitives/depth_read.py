@@ -120,8 +120,7 @@ def source_read(how: str, stated: tuple[Stated, ...] = ()) -> Expr:
     """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s (alpha_s's gradient) sums over the features,
     under ``stated``, then over the n sources (the query's copies) with weight 1/n, both as ``how``."""
     features = Term(SumGains(FEATURES, how), 0, 1)
-    return Sum(MaxOf(Each(Item("input"))), Under(stated, features, FEATURES) if stated else features,
-               Term(SumGains(SOURCES, how), 0, 1), WEIGHT)
+    return Sum(MaxOf(Each(Item("input"))), Under(stated, features, FEATURES) if stated else features, WEIGHT)
 
 
 # coherent in training, independent at init
