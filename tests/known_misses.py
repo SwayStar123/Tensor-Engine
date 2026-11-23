@@ -63,8 +63,6 @@ _V41_CHANGES = ("undiagnosed: joint change rows offset about -1/2 (mHC and compr
                 "products, the logits: not the head's own step, a passing 'finite law' row); most likely the sign "
                 "step's crossover and init-vanishing parts, as in KDA's gate; not measured (diagnosis section 7)")
 _UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
-_LAW_UNDERPOWERED = ("unresolved: an mHC pre-mix matrix (its input a stream mix, not Gaussian coordinates) 0.04 below "
-                      "the finite law, within FINITE_LAW but underpowered at STEP_SEEDS")
 _FROZEN_ZERO = ("the derivation cannot evaluate a group's step alone: the other mHC bias parameters stay exactly "
                 "zero, which the bias rule's scale cannot express (`Need(grown)`)")
 # The release models' misses (tests/test_release_checks.py at its CPU sizes): (model, group, cause, todo, {check key:
@@ -304,10 +302,6 @@ _RELEASE = (
         ('width', 'delta', 'collapse.alpha -> mul_27'): 'slope -0.49, no derived exponent',
         ('width', 'delta', 'collapse.base -> collapse.base'): 'slope -0.00, no derived exponent',
         ('width', 'delta', 'norm.weight -> norm.weight'): 'slope -0.00, no derived exponent',
-    }),
-    ("deepseek_v41", "release first step", _LAW_UNDERPOWERED, _RELEASE_TODO, {
-        ('width', 'finite law', 'enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight'):
-            "slope -0.33 se 0.010 against the law's -0.28: underpowered, needs ~10 seeds",
     }),
 )
 
