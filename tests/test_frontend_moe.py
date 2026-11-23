@@ -16,11 +16,14 @@ from tensor_engine import topk_dispatch
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import trace
+from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.graph import Graph
+from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.primitives.route import route
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.validate import _block_of
 
 TOKENS = lambda m: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
 
@@ -139,6 +142,23 @@ def test_topk_dispatch_traces_as_a_route_over_grouped_members(dispatch, k, norma
     dead = normalize and k == 1
     assert (rules["router.weight"].lr is None) is dead and rules["router.weight"].init_std is not None
     assert (d.unstepped.get("router.weight", ())[:1] == (LOSS_INVARIANT_PARAMETER,)) is dead
+
+
+class _Stacked(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.blocks = nn.ModuleList([_MoE(8)])
+
+    def forward(self, tokens):
+        return self.blocks[0](tokens)
+
+
+def test_the_route_rewrite_keeps_its_nodes_in_their_block():
+    """The route and grouped members replacing a dispatch keep its module path (structural positions agree across
+    depths; P420 vitmoe's conformance located a grouped member at another block's node)."""
+    gm = canonical_graph(_Stacked(), TOKENS(None))[0]
+    rewritten = [n for n in gm.graph.nodes if n.target in (route, grouped_linear)]
+    assert rewritten and all(_block_of(n, {"blocks": frozenset()}) == ("blocks", "0") for n in rewritten)
 
 
 @pytest.mark.parametrize("dispatch", ["batched", "scattered"])

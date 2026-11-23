@@ -19,6 +19,8 @@ from typing import Callable
 
 import torch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
+
 from tensor_engine import ADAM, derive_for, parameterize, trace, validate
 from tensor_engine.coverage import counts, coverage
 from tensor_engine.errors import REFUSALS
