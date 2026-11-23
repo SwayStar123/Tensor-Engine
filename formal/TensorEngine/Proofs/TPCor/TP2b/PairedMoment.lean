@@ -940,11 +940,6 @@ theorem matrix_pullback {n : ℕ} (tr : Bool) (σ : ℝ) (y x dx : Fin n → ℝ
     ContinuousLinearMap.smul_apply, smul_eq_mul, hentry, hvalue, Finset.sum_add_distrib,
     add_mul, mul_add, div_eq_mul_inv, mul_comm, add_comm]
 
-/-- Chain rule at the physical parameter slots, prior to contracting the gradients [T:1360,1517-1585]. -/
-theorem executed_reverse_tape (hN : N.Regular) (x : Input s d) :
-    ∃ A : GradientTape d e v M, ∀ n (w : I n → ℝ) j, A.entry w j = direction N w x j := by
-  sorry
-
 /-- Restrict a stacked gate to selected scalar and row coordinates. -/
 private def tapeProject {a b c l : ℕ} (scalars : Fin a → Fin c) (rows : Fin b → Fin l)
     (f : (Fin a → ℝ) → (Fin b → ℝ) → ℝ) (m : Fin c → ℝ) (z : Fin l → ℝ) : ℝ :=
@@ -1140,6 +1135,659 @@ private theorem tape_joint_mul {a b : ℕ} {f g : (Fin a → ℝ) → (Fin b →
   obtain ⟨_, _, hp⟩ := hf
   obtain ⟨_, _, hq⟩ := hg
   exact (GenX.Plx.mul (LocPL.of_pl hp) (LocPL.of_pl hq)).pl
+
+/-- A row signal has one fixed description for all widths and physical draws. -/
+private abbrev RowSignal (d e v M : ℕ) :=
+  (n : ℕ) → (Parameters d e v M n → ℝ) → Fin n → ℝ
+
+private abbrev MatSlot (m : Fin M) (i j : Fin n) : I n := .inr (.inl (m,i,j))
+
+/-- The scale is attached to the input signal, as in IV.inpV. -/
+private def matRow (m : Fin M) (tr : Bool) (z : RowSignal d e v M) : RowSignal d e v M :=
+  fun n w i => (∑ j, (if tr then w (MatSlot m j i) else w (MatSlot m i j)) * z n w j) / Real.sqrt n
+
+/-- Moments are broadcast to all rows when used as arguments of a gate. -/
+private def meanRow (z : RowSignal d e v M) : RowSignal d e v M :=
+  fun n w _ => (∑ i, z n w i) / n
+
+/-- Row expressions needed by the primal and by its cotangents. -/
+private inductive RowCode : RowSignal d e v M → Prop where
+  | raw (a : RowKey d e v) : RowCode (fun _ w i => rowParameter w i a)
+  | gate {q : ℕ} (g : (Fin q → ℝ) → ℝ) (hg : GenX.Plx g)
+      (z : Fin q → RowSignal d e v M) (hz : ∀ a, RowCode (z a)) :
+      RowCode (fun n w i => g (fun a => z a n w i))
+  | mean {z : RowSignal d e v M} (hz : RowCode z) : RowCode (meanRow z)
+  | mat (m : Fin M) (tr : Bool) {z : RowSignal d e v M} (hz : RowCode z) :
+      RowCode (matRow m tr z)
+
+/-- A constant needs no input register. -/
+private theorem rowCode_const (c : ℝ) : RowCode (d := d) (e := e) (v := v) (M := M)
+    (fun _ _ _ => c) :=
+  .gate (q := 0) (fun _ => c) (GenX.plx_const c) Fin.elim0 Fin.elim0
+
+/-- Pointwise products of signals are single joint gates. -/
+private theorem rowCode_mul {f g : RowSignal d e v M} (hf : RowCode f) (hg : RowCode g) :
+    RowCode (fun n w i => f n w i * g n w i) := by
+  let z : Fin 2 → RowSignal d e v M := ![f, g]
+  exact RowCode.gate (fun t : Fin 2 → ℝ => t 0 * t 1)
+    ((GenX.plx_coord 0).mul (GenX.plx_coord 1)) z (by
+      intro a
+      fin_cases a
+      · exact hf
+      · exact hg)
+
+/-- Finite sums read their summands at the same row. -/
+private theorem rowCode_sum {q : ℕ} (z : Fin q → RowSignal d e v M) (hz : ∀ a, RowCode (z a)) :
+    RowCode (fun n w i => ∑ a, z a n w i) := by
+  exact RowCode.gate (fun u => ∑ a : Fin q, u a)
+    (LocPL.finset_sum (F := fun (a : Fin q) (_ : ℝ) (u : Fin q → ℝ) => u a)
+      Finset.univ (fun a _ => GenX.plx_coord a)) z hz
+
+/-- Before the final readout normalization, a matrix coordinate has one factor of 1/√n. -/
+private structure RowPull (d e v M : ℕ) where
+  count : ℕ
+  owner : Fin count → Fin M
+  left : Fin count → RowSignal d e v M
+  right : Fin count → RowSignal d e v M
+  col : RowKey d e v → RowSignal d e v M
+  leftCode : ∀ a, RowCode (left a)
+  rightCode : ∀ a, RowCode (right a)
+  colCode : ∀ a, RowCode (col a)
+
+/-- Accumulate all uses with the specified physical owner. -/
+private def RowPull.coord (B : RowPull d e v M) (w : I n → ℝ) : I n → ℝ
+  | .inl (a,i,j) => B.col (.inl (a,j)) n w i
+  | .inr (.inl (m,i,j)) => (∑ t, if B.owner t = m then B.left t n w i * B.right t n w j else 0) / Real.sqrt n
+  | .inr (.inr (.inl (a,i))) => B.col (.inr (.inl a)) n w i
+  | .inr (.inr (.inr i)) => B.col (.inr (.inr ())) n w i
+
+/-- Concatenating occurrences preserves multiplicities when several gates use a shared parameter. -/
+private theorem rowPull_sum {q : ℕ} (B : Fin q → RowPull d e v M) :
+    ∃ C : RowPull d e v M, ∀ n (w : I n → ℝ) j, C.coord w j = ∑ a, (B a).coord w j := by
+  classical
+  let T := (a : Fin q) × Fin (B a).count
+  let code : Fin (Fintype.card T) ≃ T := (Fintype.equivFin T).symm
+  let C : RowPull d e v M := {
+    count := Fintype.card T
+    owner := fun k => (B (code k).1).owner (code k).2
+    left := fun k => (B (code k).1).left (code k).2
+    right := fun k => (B (code k).1).right (code k).2
+    col := fun p n w i => ∑ a, (B a).col p n w i
+    leftCode := fun k => (B (code k).1).leftCode (code k).2
+    rightCode := fun k => (B (code k).1).rightCode (code k).2
+    colCode := fun p => rowCode_sum _ (fun a => (B a).colCode p) }
+  refine ⟨C, ?_⟩
+  intro n w j
+  rcases j with ⟨a,i,j⟩ | (⟨m,i,j⟩ | (⟨a,i⟩ | i))
+  · rfl
+  · let term (k : T) := if (B k.1).owner k.2 = m then
+        (B k.1).left k.2 n w i * (B k.1).right k.2 n w j else 0
+    change (∑ k, term (code k)) / Real.sqrt n = ∑ a, (∑ k, term ⟨a,k⟩) / Real.sqrt n
+    rw [code.sum_comp term, Fintype.sum_sigma, Finset.sum_div]
+  · rfl
+  · rfl
+
+/-- The invariant pairs a frozen output cotangent with the differential in a physical coordinate. -/
+private structure ReverseRow (z : RowSignal d e v M) : Prop where
+  code : RowCode z
+  diff : ∀ n i, Differentiable ℝ (fun w => z n w i)
+  pull : ∀ y : RowSignal d e v M, RowCode y → ∃ B : RowPull d e v M,
+    ∀ n (w : I n → ℝ) j, B.coord w j =
+      ∑ i, y n w i * fderiv ℝ (fun u => z n u i) w (Pi.single j 1)
+
+/-- Each raw column consists of distinct slots even when several embeddings later read it. -/
+private theorem rowSlot_eq_iff (a b : RowKey d e v) (i j : Fin n) :
+    (rowSlot i a : I n) = rowSlot j b ↔ i = j ∧ a = b := by
+  rcases a with ⟨a,k⟩ | (a | ⟨⟩) <;> rcases b with ⟨b,l⟩ | (b | ⟨⟩) <;>
+    simp [rowSlot, and_assoc, and_left_comm, and_comm]
+
+/-- Pulling a row selector back scatters its cotangent into exactly one physical column. -/
+private theorem reverse_raw (a : RowKey d e v) :
+    ReverseRow (M := M) (fun _ w i => rowParameter w i a) := by
+  classical
+  let p {n : ℕ} (i : Fin n) := ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : I n => ℝ) (rowSlot i a)
+  have h {n : ℕ} (i : Fin n) (u : I n → ℝ) :
+      HasFDerivAt (fun w : I n → ℝ => rowParameter w i a) (p i) u := by
+    simpa only [rowParameter_eq] using (p i).hasFDerivAt (x := u)
+  refine ⟨.raw a, fun _ i u => (h i u).differentiableAt, ?_⟩
+  intro y hy
+  let B : RowPull d e v M := {
+    count := 0, owner := Fin.elim0, left := Fin.elim0, right := Fin.elim0
+    col := fun b => if a = b then y else fun _ _ _ => 0
+    leftCode := Fin.elim0, rightCode := Fin.elim0
+    colCode := fun b => by split <;> first | exact hy | exact rowCode_const 0 }
+  refine ⟨B, ?_⟩
+  intro n w j
+  have col (b : RowKey d e v) (l : Fin n) :
+      B.col b n w l = ∑ i, y n w i * (Pi.single (rowSlot l b) 1 : I n → ℝ) (rowSlot i a) := by
+    by_cases hab : a = b
+    · subst b
+      simp [B, Pi.single_apply, rowSlot_eq_iff, mul_ite]
+    · simp [B, hab, Pi.single_apply, rowSlot_eq_iff, Ne.symm hab, mul_ite]
+  have hproj (i : Fin n) : fderiv ℝ (fun u : I n → ℝ => rowParameter u i a) w = p i := (h i w).fderiv
+  simp only [hproj, p, ContinuousLinearMap.proj_apply]
+  rcases j with ⟨b,i,k⟩ | (⟨m,i,k⟩ | (⟨b,i⟩ | i))
+  · exact col (.inl (b,k)) i
+  · rcases a with ⟨a,k'⟩ | (a | ⟨⟩) <;> simp [B, RowPull.coord, Pi.single_apply, rowSlot]
+  · exact col (.inr (.inl b)) i
+  · exact col (.inr (.inr ())) i
+
+/-- Expand a gate differential in the coordinate basis, including its scalar coordinates. -/
+private theorem gate_basis {q : ℕ} (D : (Fin q → ℝ) →L[ℝ] ℝ) (u : Fin q → ℝ) :
+    D u = ∑ a, D (Pi.single a 1) * u a := by
+  classical
+  have hs (a : Fin q) : (Pi.single a (u a) : Fin q → ℝ) = u a • Pi.single a (1 : ℝ) := by
+    funext b
+    by_cases hab : a = b
+    · subst b
+      simp
+    · simp [Pi.single_apply, hab, Ne.symm hab]
+  calc
+    D u = D (∑ a, Pi.single a (u a)) := congrArg D (Finset.univ_sum_single u).symm
+    _ = _ := by simp only [map_sum, hs, map_smul, smul_eq_mul, mul_comm]
+
+/-- A pointwise gate sends its output cotangent times each local partial to the corresponding input. -/
+private theorem reverse_gate {q : ℕ} (f : (Fin q → ℝ) → ℝ) (hf : GenX.Plx f)
+    (hd : Differentiable ℝ f) (hp : ∀ a : Fin q, GenX.Plx (fun z => fderiv ℝ f z (Pi.single a 1)))
+    (z : Fin q → RowSignal d e v M) (hz : ∀ a, ReverseRow (z a)) :
+    ReverseRow (fun n w i => f (fun a => z a n w i)) := by
+  classical
+  have hpack n (i : Fin n) (w : I n → ℝ) := hasFDerivAt_pi.mpr
+    (fun a : Fin q => ((hz a).diff n i w).hasFDerivAt)
+  have h n (i : Fin n) (w : I n → ℝ) := ((hd (fun a => z a n w i)).hasFDerivAt).comp w (hpack n i w)
+  refine ⟨.gate f hf z (fun a => (hz a).code), fun n i w => (h n i w).differentiableAt, ?_⟩
+  intro y hy
+  let r (a : Fin q) : RowSignal d e v M := fun n w i =>
+    y n w i * fderiv ℝ f (fun b => z b n w i) (Pi.single a 1)
+  have hr (a : Fin q) : RowCode (r a) :=
+    rowCode_mul hy (.gate _ (hp a) z (fun b => (hz b).code))
+  choose B hB using fun a => (hz a).pull (r a) (hr a)
+  obtain ⟨C,hC⟩ := rowPull_sum B
+  refine ⟨C, ?_⟩
+  intro n w j
+  rw [hC]
+  simp only [hB]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  change _ = y n w i * fderiv ℝ (f ∘ (fun u a => z a n u i)) w (Pi.single j 1)
+  rw [(h n i w).fderiv, ContinuousLinearMap.comp_apply,
+    gate_basis (fderiv ℝ f (fun a => z a n w i)), Finset.mul_sum]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  change (y n w i * _) * _ = y n w i * (_ * _)
+  exact mul_assoc _ _ _
+
+/-- Broadcasting an empirical mean replaces its cotangent by the mean of all incoming cotangents. -/
+private theorem reverse_mean {z : RowSignal d e v M} (hz : ReverseRow z) : ReverseRow (meanRow z) := by
+  have h n (w : I n → ℝ) := (HasFDerivAt.fun_sum (u := Finset.univ) fun i _ =>
+    ((hz.diff n i w).hasFDerivAt)).mul_const (n : ℝ)⁻¹
+  refine ⟨.mean hz.code, ?_, ?_⟩
+  · intro n i w
+    simpa only [meanRow, div_eq_mul_inv] using (h n w).differentiableAt
+  intro y hy
+  obtain ⟨B,hB⟩ := hz.pull (meanRow y) (.mean hy)
+  refine ⟨B, ?_⟩
+  intro n w j
+  rw [hB]
+  simp only [meanRow, div_eq_mul_inv, (h n w).fderiv, ContinuousLinearMap.smul_apply,
+    ContinuousLinearMap.sum_apply, smul_eq_mul]
+  rw [← Finset.mul_sum, ← Finset.sum_mul]
+  ring
+
+/-- Exchange the input and output summations in the matrix part of the pullback. -/
+private theorem matRow_adjoint (A : Fin n → Fin n → ℝ) (x y : Fin n → ℝ) :
+    (∑ l, ((∑ i, A i l * y i) / Real.sqrt n) * x l) =
+      ∑ i, y i * ((∑ l, A i l * x l) / Real.sqrt n) := by
+  simp only [div_eq_mul_inv, Finset.sum_mul, Finset.mul_sum]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
+
+/-- A perturbation of a single physical matrix entry selects one cell of its owner's outer product. -/
+private theorem matrix_probe (m m' : Fin M) (i l : Fin n) (F : Fin n → Fin n → ℝ) :
+    (∑ b, ∑ c, F b c * (Pi.single (MatSlot m' i l) 1 : I n → ℝ) (MatSlot m b c)) =
+      if m = m' then F i l else 0 := by
+  classical
+  by_cases hm : m = m'
+  · subst m'
+    rw [if_pos rfl, Finset.sum_eq_single i]
+    · rw [Finset.sum_eq_single l]
+      · simp
+      · intro b _ hne
+        simp [MatSlot, Pi.single_apply, hne, Ne.symm hne]
+      · simp
+    · intro b _ hne
+      simp [MatSlot, Pi.single_apply, hne, Ne.symm hne]
+    · simp
+  · simp [MatSlot, Pi.single_apply, hm, Ne.symm hm]
+
+/-- A matrix use contributes one outer product and passes the opposite orientation to its operand. -/
+private theorem reverse_mat (m : Fin M) (tr : Bool) {z : RowSignal d e v M} (hz : ReverseRow z) :
+    ReverseRow (matRow m tr z) := by
+  classical
+  let slot {n : ℕ} (i l : Fin n) : I n := if tr then MatSlot m l i else MatSlot m i l
+  let proj {n : ℕ} (i l : Fin n) : (I n → ℝ) →L[ℝ] ℝ := ContinuousLinearMap.proj (slot i l)
+  have heq n (i : Fin n) : (fun u => matRow m tr z n u i) =
+      fun u => (∑ l, proj i l u * z n u l) * (Real.sqrt n)⁻¹ := by
+    cases tr <;> simp [matRow, proj, slot, div_eq_mul_inv]
+  have h n (i : Fin n) (w : I n → ℝ) := (HasFDerivAt.fun_sum (u := Finset.univ) fun l _ =>
+    (proj i l).hasFDerivAt.mul ((hz.diff n l w).hasFDerivAt)).mul_const (Real.sqrt n)⁻¹
+  refine ⟨.mat m tr hz.code, ?_, ?_⟩
+  · intro n i w
+    rw [heq]
+    exact (h n i w).differentiableAt
+  intro y hy
+  obtain ⟨B,hB⟩ := hz.pull (matRow m (!tr) y) (.mat m (!tr) hy)
+  let D : RowPull d e v M := {
+    count := 1, owner := fun _ => m
+    left := fun _ => if tr then z else y
+    right := fun _ => if tr then y else z
+    col := fun _ _ _ _ => 0
+    leftCode := fun _ => by cases tr <;> first | exact hy | exact hz.code
+    rightCode := fun _ => by cases tr <;> first | exact hy | exact hz.code
+    colCode := fun _ => rowCode_const 0 }
+  obtain ⟨C,hC⟩ := rowPull_sum (![B,D] : Fin 2 → RowPull d e v M)
+  refine ⟨C, ?_⟩
+  intro n w j
+  let du : I n → ℝ := Pi.single j 1
+  let dz (l : Fin n) := fderiv ℝ (fun u => z n u l) w du
+  have indirect : B.coord w j = ∑ i, y n w i * ((∑ l, w (slot i l) * dz l) / Real.sqrt n) := by
+    rw [hB]
+    cases tr <;> exact matRow_adjoint _ _ _
+  have direct : D.coord w j =
+      (∑ i, ∑ l, y n w i * z n w l * du (slot i l)) / Real.sqrt n := by
+    rcases j with ⟨a,i,b⟩ | (⟨m',i,l⟩ | (⟨a,i⟩ | i))
+    · cases tr <;> simp [D, RowPull.coord, du, slot, Pi.single_apply, MatSlot]
+    · cases tr
+      · change (∑ _ : Fin 1, if m = m' then y n w i * z n w l else 0) / Real.sqrt n = _
+        rw [Fin.sum_univ_one]
+        exact congrArg (fun v : ℝ => v / Real.sqrt n)
+          (matrix_probe (d := d) (e := e) (v := v) m m' i l (fun b c => y n w b * z n w c)).symm
+      · change (∑ _ : Fin 1, if m = m' then z n w i * y n w l else 0) / Real.sqrt n = _
+        rw [Fin.sum_univ_one, Finset.sum_comm, mul_comm (z n w i) (y n w l)]
+        exact congrArg (fun a : ℝ => a / Real.sqrt n)
+          (matrix_probe (d := d) (e := e) (v := v) m m' i l (fun b c => y n w c * z n w b)).symm
+    · cases tr <;> simp [D, RowPull.coord, du, slot, Pi.single_apply, MatSlot]
+    · cases tr <;> simp [D, RowPull.coord, du, slot, Pi.single_apply, MatSlot]
+  rw [hC, Fin.sum_univ_two]
+  change B.coord w j + D.coord w j = _
+  rw [indirect, direct]
+  have deriv (i : Fin n) : fderiv ℝ (fun u => matRow m tr z n u i) w du =
+      (∑ l, (w (slot i l) * dz l + z n w l * du (slot i l))) / Real.sqrt n := by
+    rw [heq, (h n i w).fderiv]
+    simp only [ContinuousLinearMap.sum_apply, ContinuousLinearMap.smul_apply,
+      ContinuousLinearMap.add_apply, smul_eq_mul, proj, ContinuousLinearMap.proj_apply,
+      dz, div_eq_mul_inv, mul_comm]
+  change _ = ∑ i, y n w i * fderiv ℝ (fun u => matRow m tr z n u i) w du
+  simp only [deriv, Finset.sum_add_distrib, add_div, mul_add]
+  apply congrArg (fun t : ℝ => (∑ i, y n w i * ((∑ l, w (slot i l) * dz l) / Real.sqrt n)) + t)
+  simp only [div_eq_mul_inv, Finset.sum_mul, Finset.mul_sum]
+  exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
+
+/-- Linear combinations include both the embedding loading and the per-use matrix multiplier. -/
+private theorem reverse_linear {q : ℕ} (c : Fin q → ℝ) (z : Fin q → RowSignal d e v M)
+    (hz : ∀ a, ReverseRow (z a)) : ReverseRow (fun n w i => ∑ a, c a * z a n w i) := by
+  let L : (Fin q → ℝ) →L[ℝ] ℝ := ∑ a, c a • ContinuousLinearMap.proj a
+  have hL (x : Fin q → ℝ) : L x = ∑ a, c a * x a := by
+    simp only [L, ContinuousLinearMap.sum_apply, ContinuousLinearMap.smul_apply,
+      ContinuousLinearMap.proj_apply, smul_eq_mul]
+  have hp : GenX.Plx (fun x => L x) := by
+    simp only [hL]
+    exact LocPL.finset_sum (F := fun (a : Fin q) (_ : ℝ) (u : Fin q → ℝ) => c a * u a)
+      Finset.univ (fun a _ => (GenX.plx_const (c a)).mul (GenX.plx_coord a))
+  have hd (a : Fin q) : GenX.Plx (fun x => fderiv ℝ (fun t => L t) x (Pi.single a 1)) := by
+    simpa only [L.fderiv] using (GenX.plx_const (m := q) (L (Pi.single a 1)))
+  simpa only [hL] using reverse_gate (fun t => L t) hp L.differentiable hd z hz
+
+/-- A regular two-block kernel is a pointwise gate on its stacked row of arguments. -/
+private theorem reverse_kernel {p q : ℕ} {f : (Fin p → ℝ) → (Fin q → ℝ) → ℝ}
+    (hf : RegularGate f) (a : Fin p → RowSignal d e v M) (b : Fin q → RowSignal d e v M)
+    (ha : ∀ t, ReverseRow (a t)) (hb : ∀ t, ReverseRow (b t)) :
+    ReverseRow (fun n w i => f (fun t => a t n w i) (fun t => b t n w i)) := by
+  obtain ⟨hd, ⟨_,_,hpl⟩, hp⟩ := hf
+  have harg (j : Fin (p + q)) : ReverseRow (Fin.append a b j) := by
+    induction j using Fin.addCases with
+    | left t => simpa only [Fin.append_left] using ha t
+    | right t => simpa only [Fin.append_right] using hb t
+  simpa only [NoRank.stacked, Fin.append_left, Fin.append_right] using
+    reverse_gate (NoRank.stacked f) (LocPL.of_pl hpl) hd (fun t => by
+      obtain ⟨_,_,ht⟩ := hp t
+      exact LocPL.of_pl ht) (Fin.append a b) harg
+
+/-- Select either side of a register concatenation before differentiating it. -/
+private theorem reverse_append {a b : ℕ} (f : Fin a → RowSignal d e v M) (g : Fin b → RowSignal d e v M)
+    (hf : ∀ j, ReverseRow (f j)) (hg : ∀ j, ReverseRow (g j)) (t : Fin (a + b)) :
+    ReverseRow (fun n w i => Fin.append (fun j => f j n w i) (fun j => g j n w i) t) := by
+  induction t using Fin.addCases with
+  | left j => simpa only [Fin.append_left] using hf j
+  | right j => simpa only [Fin.append_right] using hg j
+
+/-- Unroll both register families through the terminal Moment of the actual network. -/
+private theorem reverse_feature (hN : N.Regular) (x : Input s d) :
+    ReverseRow (fun _ w i => feature N w x i) := by
+  let draw n (w : I n → ℝ) := bodyDraw N w x
+  let seed (a : Fin (s + v)) : RowSignal d e v M := fun n w i => (draw n w).1 i a
+  let row k (t : Fin k) : RowSignal d e v M := fun n w i => N.body.rows k 0 (draw n w) i t
+  let mom k (t : ℕ) : RowSignal d e v M := fun n w _ => N.body.momentAt k 0 (draw n w) t
+  have hs (a : Fin (s + v)) : ReverseRow (seed a) := by
+    induction a using Fin.addCases with
+    | left a =>
+      let f (j : Fin d) : RowSignal d e v M := fun _ w i => rowParameter w i (.inl (N.embed a,j))
+      have heq : seed (Fin.castAdd v a) = fun n w i => ∑ j, (x a j / Real.sqrt d) * f j n w i := by
+        funext n w i
+        simp only [seed, draw, bodyDraw, Fin.append_left, Training.hid, Ops.linear_apply,
+          one_div, Finset.sum_mul, f, rowParameter, div_eq_mul_inv]
+        exact Finset.sum_congr rfl fun _ _ => by ring
+      rw [heq]
+      exact reverse_linear _ f (fun j => reverse_raw (.inl (N.embed a,j)))
+    | right a =>
+      simpa only [seed, draw, bodyDraw, Fin.append_right, rowParameter] using
+        (reverse_raw (M := M) (.inr (.inl a) : RowKey d e v))
+  let gate k l (f : (Fin (0 + l) → ℝ) → (Fin ((s + v) + k) → ℝ) → ℝ) : RowSignal d e v M :=
+    fun n w i => f (Fin.append 0 (fun t : Fin l => mom k t n w i))
+      (Fin.append ((draw n w).1 i) (N.body.rows k 0 (draw n w) i))
+  have hgate k l (f : (Fin (0 + l) → ℝ) → (Fin ((s + v) + k) → ℝ) → ℝ)
+      (hf : RegularGate f) (hm : ∀ j : Fin l, ReverseRow (mom k j))
+      (hr : ∀ j : Fin k, ReverseRow (row k j)) : ReverseRow (gate k l f) := by
+    exact reverse_kernel hf _ _
+      (reverse_append (fun _ : Fin 0 => fun _ _ _ => 0) (fun j : Fin l => mom k j) Fin.elim0 hm)
+      (reverse_append seed (row k) hs hr)
+  have nextM k (hk : k ≤ K) (hm : ∀ j : Fin k, ReverseRow (mom k j))
+      (hr : ∀ j : Fin k, ReverseRow (row k j)) : ReverseRow (mom k k) := by
+    have eq : mom k k = meanRow (gate k k (N.body.ψ k)) := by
+      funext n w i
+      exact tape_moment_avg N.body (draw n w) (le_rfl : k ≤ k)
+    rw [eq]
+    exact reverse_mean (hgate k k _ (hN.momentGate k hk) hm hr)
+  have prefix (k : ℕ) (hk : k ≤ K) :
+      (∀ j : Fin k, ReverseRow (mom k j)) ∧ ∀ j : Fin k, ReverseRow (row k j) := by
+    induction k with
+    | zero => exact ⟨Fin.elim0, Fin.elim0⟩
+    | succ k ih =>
+      obtain ⟨hm,hr⟩ := ih (by omega)
+      constructor
+      · intro j
+        have eq : mom (k+1) j = mom k j := by
+          funext n w i
+          exact tape_moment_prefix N.body (draw n w) (Nat.le_succ k) j (Nat.le_of_lt_succ j.isLt)
+        rw [eq]
+        induction j using Fin.lastCases with
+        | last => exact nextM k (by omega) hm hr
+        | cast j => exact hm j
+      · intro j
+        induction j using Fin.lastCases with
+        | cast j =>
+          have eq : row (k+1) j.castSucc = row k j := by
+            funext n w i
+            exact tape_rows_prefix N.body (draw n w) (Nat.le_succ k) i j
+          rw [eq]
+          exact hr j
+        | last =>
+          cases hmat : N.body.mat k with
+          | none =>
+            have eq : row (k+1) (Fin.last k) = fun _ _ _ => 0 := by
+              funext n w i
+              exact N.body.rows_none hmat 0 (draw n w) i
+            rw [eq]
+            simpa only [Finset.univ_eq_empty, Finset.sum_empty] using
+              (reverse_linear (d := d) (e := e) (v := v) (M := M) (q := 0) Fin.elim0 Fin.elim0 Fin.elim0)
+          | some m =>
+            let z := gate k k (N.body.input k)
+            have hz := hgate k k _ (hN.inputGate k (by omega)) hm hr
+            have scale : ReverseRow (fun n w i => N.body.σ k * z n w i) := by
+              simpa only [Fin.sum_univ_one] using
+                (reverse_linear (q := 1) (fun _ => N.body.σ k) (fun _ => z) (fun _ => hz))
+            have eq : row (k+1) (Fin.last k) = matRow m (N.body.tr k) (fun n w i => N.body.σ k * z n w i) := by
+              funext n w i
+              cases ht : N.body.tr k <;>
+                simp only [row, Program.rows, IV.gvarsV, Fin.snoc_last, ht, Bool.false_eq_true,
+                  if_false, if_true, Ops.linear_apply, Ops.linearT_apply, blk, Program.matIndex,
+                  hmat, zeroExtend, Fin.snoc_castSucc, IV.inpV, fixed, matRow, z, gate, mom,
+                  draw, bodyDraw, MatSlot, one_div, div_eq_mul_inv, mul_comm]
+            rw [eq]
+            exact reverse_mat m _ scale
+  obtain ⟨hm,hr⟩ := prefix K le_rfl
+  have ht (j : Fin (K+1)) : ReverseRow (mom K j) := by
+    induction j using Fin.lastCases with
+    | last => exact nextM K le_rfl hm hr
+    | cast j => exact hm j
+  have empty : (Fin.elim0 : Fin 0 → ℝ) = 0 := Subsingleton.elim _ _
+  simpa only [feature, empty, gate, draw, mom] using hgate K (K+1) N.last hN.outputGate ht hr
+
+/-- A compiler instruction carries regularity of the two kernels it can execute. -/
+private structure RowInstr (M S k : ℕ) where
+  mat : Option (Fin M)
+  tr : Bool
+  input : Kernel 0 S k
+  moment : Kernel 0 S k
+  inputPL : Joint input
+  momentPL : Joint moment
+
+private abbrev RowPlan (M S : ℕ) := (k : ℕ) → RowInstr M S k
+
+private def rowProgram {S : ℕ} (p : RowPlan M S) : Program M S 0 where
+  mat k := (p k).mat
+  tr k := (p k).tr
+  σ _ := 1
+  φ k := (p k).input
+  ψ k := (p k).moment
+
+private abbrev RawSeeds (d e v : ℕ) := Fintype.card (RowKey d e v)
+
+private def rawLoading (a : Fin (RawSeeds d e v)) (j : RowKey d e v) : ℝ :=
+  if j = (Fintype.equivFin (RowKey d e v)).symm a then 1 else 0
+
+private def rawDraw (w : I n → ℝ) : Draw M (RawSeeds d e v) n :=
+  (fun i a => ∑ j, rawLoading a j * rowParameter w i j, fun j => w (.inr (.inl j)))
+
+private abbrev Agrees {S : ℕ} (p q : RowPlan M S) (h : ℕ) :=
+  ∀ t < h, p t = q t
+
+/-- A read remains available after any extension of the initialized prefix. -/
+private def ReadLater (p : RowPlan M (RawSeeds d e v)) (h : ℕ) (z : RowSignal d e v M) : Prop :=
+  ∀ k, h ≤ k → ∃ f : Kernel 0 (RawSeeds d e v) k, Joint f ∧
+    ∀ q, Agrees q p h → ∀ n (w : I n → ℝ) i,
+      f (Fin.append 0 fun t : Fin k => (rowProgram q).momentAt k 0 (rawDraw w) t)
+        (Fin.append ((rawDraw w).1 i) ((rowProgram q).rows k 0 (rawDraw w) i)) = z n w i
+
+/-- Compiling an operand may append instructions after any previously initialized prefix. -/
+private def CanEmit (z : RowSignal d e v M) : Prop :=
+  ∀ p h, ∃ q k, h ≤ k ∧ Agrees q p h ∧ ReadLater q k z
+
+/-- An already issued read can be retained when compiling the next operand. -/
+private theorem readLater_extend {p q : RowPlan M (RawSeeds d e v)} {h k : ℕ}
+    {z : RowSignal d e v M} (hz : ReadLater p h z) (hk : h ≤ k) (he : Agrees q p h) :
+    ReadLater q k z := by
+  intro l hl
+  obtain ⟨f,hf,ev⟩ := hz l (hk.trans hl)
+  exact ⟨f,hf,fun r hr => ev r (fun t ht => (hr t (ht.trans_le hk)).trans (he t ht))⟩
+
+/-- Emit a finite family sequentially and retain every operand in the resulting prefix. -/
+private theorem emit_family {q : ℕ} (z : Fin q → RowSignal d e v M) (hz : ∀ a, CanEmit (z a)) :
+    ∀ p h, ∃ r k, h ≤ k ∧ Agrees r p h ∧ ∀ a, ReadLater r k (z a) := by
+  induction q with
+  | zero => exact fun p h => ⟨p,h,le_rfl,fun _ _ => rfl,Fin.elim0⟩
+  | succ q ih =>
+    intro p h
+    obtain ⟨r,k,hk,he,hr⟩ := ih (fun a => z a.castSucc) (fun a => hz a.castSucc) p h
+    obtain ⟨r',l,hl,he',hlast⟩ := hz (Fin.last q) r k
+    exact ⟨r',l,hk.trans hl,fun t ht => (he' t (ht.trans_le hk)).trans (he t ht),
+      Fin.lastCases hlast (fun a => readLater_extend (hr a) hl he')⟩
+
+/-- A new matrix or Moment register is read at its own slot in every future extension. -/
+private theorem emit_register {z : RowSignal d e v M} (hz : CanEmit z) (m : Option (Fin M)) (tr : Bool) :
+    CanEmit (match m with | none => meanRow z | some a => matRow a tr z) := by
+  classical
+  intro p h
+  obtain ⟨q,k,hk,he,hr⟩ := hz p h
+  obtain ⟨f,hf,ev⟩ := hr k le_rfl
+  let op : RowInstr M (RawSeeds d e v) k := {
+    mat := m, tr := tr, input := f, inputPL := hf
+    moment := if m.isNone then f else fun _ _ => 0
+    momentPL := by split <;> first | exact hf | exact (GenX.plx_const 0).pl }
+  let r := Function.update q k op
+  have old : Agrees r q k := fun t ht => Function.update_of_ne (Nat.ne_of_lt ht) _ _
+  refine ⟨r,k+1,by omega,fun t ht => (old t (ht.trans_le hk)).trans (he t ht), ?_⟩
+  intro l hl
+  let j : Fin l := Fin.castLE hl (Fin.last k)
+  cases hm : m with
+  | none =>
+    let slot := Fin.natAdd 0 j
+    refine ⟨fun a _ => a slot, (GenX.plx_coord (Fin.castAdd (RawSeeds d e v + l) slot)).pl, ?_⟩
+    intro u hu n w i
+    have hop : u k = op := (hu k (Nat.lt_succ_self k)).trans (Function.update_self ..)
+    have hprior : Agrees u q k := fun t ht => (hu t (Nat.lt_succ_of_lt ht)).trans (old t ht)
+    have hψ : (rowProgram u).ψ k = f := by simp [rowProgram, hop, op, hm]
+    simp only [slot, Fin.append_right]
+    change (rowProgram u).momentAt l 0 (rawDraw w) k = _
+    rw [tape_moment_prefix _ _ (by omega : k ≤ l) k le_rfl,
+      tape_moment_avg _ _ (le_rfl : k ≤ k), hψ]
+    exact congrArg (fun t : ℝ => t / n) (Finset.sum_congr rfl fun b _ => ev u hprior n w b)
+  | some a =>
+    let slot := Fin.natAdd (RawSeeds d e v) j
+    refine ⟨fun _ b => b slot, (GenX.plx_coord (Fin.natAdd (0 + l) slot)).pl, ?_⟩
+    intro u hu n w i
+    have hop : u k = op := (hu k (Nat.lt_succ_self k)).trans (Function.update_self ..)
+    have hprior : Agrees u q k := fun t ht => (hu t (Nat.lt_succ_of_lt ht)).trans (old t ht)
+    have hin : (rowProgram u).input k = f := by simp [Program.input, rowProgram, hop, op, hm]
+    have hx : IV.inpV (rowProgram u).σ (fixed (rowProgram u).input 0) (fixed (rowProgram u).ψ 0)
+        (rawDraw w).1 ((rowProgram u).rows k 0 (rawDraw w)) = z n w := by
+      funext b
+      change 1 * (rowProgram u).input k _ _ = _
+      rw [one_mul, hin]
+      exact ev u hprior n w b
+    have hb : blk (zeroExtend (rawDraw w).2) ((rowProgram u).matIndex k) =
+        fun i l => w (MatSlot a i l) := by
+      funext b c
+      simp [blk, Program.matIndex, rowProgram, hop, op, hm, zeroExtend, rawDraw, MatSlot]
+    have htr : (rowProgram u).tr k = tr := congrArg RowInstr.tr hop
+    simp only [slot, Fin.append_right, j]
+    rw [tape_rows_prefix (rowProgram u) (rawDraw w) hl i (Fin.last k)]
+    simp only [Program.rows, IV.gvarsV, Fin.snoc_last]
+    rw [htr, hb, hx]
+    cases tr <;> simp only [matRow, Ops.linear_apply, Ops.linearT_apply, Bool.false_eq_true,
+      if_true, if_false, one_div, div_eq_mul_inv, mul_comm]
+
+/-- Pointwise gates compose terminal reads, and each nonlocal operation emits one instruction. -/
+private theorem compile_row {z : RowSignal d e v M} (hz : RowCode z) : CanEmit z := by
+  classical
+  induction hz with
+  | raw a =>
+    intro p h
+    refine ⟨p,h,le_rfl,fun _ _ => rfl, ?_⟩
+    intro k hk
+    let j := (Fintype.equivFin (RowKey d e v)) a
+    let slot := Fin.castAdd k j
+    refine ⟨fun _ b => b slot, (GenX.plx_coord (Fin.natAdd (0 + k) slot)).pl, ?_⟩
+    intro q hq n w i
+    simp [slot, j, rawDraw, rawLoading, ite_mul]
+  | gate g hg z hz ih =>
+    intro p h
+    obtain ⟨q,k,hk,he,hr⟩ := emit_family z ih p h
+    refine ⟨q,k,hk,he, ?_⟩
+    intro l hl
+    choose f hf ev using fun a => hr a l hl
+    refine ⟨fun m b => g (fun a => f a m b), ?_, ?_⟩
+    · obtain ⟨_,_,hg'⟩ := hg.pl
+      have hcomp : GenX.Plx (fun b => g (fun a => NoRank.stacked (f a) b)) :=
+        LocPL.comp_pl hg' (Θ := ℝ) (θ₀ := 0) (F := fun a _ b => NoRank.stacked (f a) b) (fun a => by
+          obtain ⟨_,_,hp⟩ := hf a
+          exact LocPL.of_pl hp)
+      exact hcomp.pl
+    · intro u hu n w i
+      exact congrArg g (funext fun a => ev a u hu n w i)
+  | mean _ ih => exact emit_register ih none false
+  | mat m tr _ ih => exact emit_register ih (some m) tr
+
+/-- Realize all factors in a common program and apply the physical training mask at its column reads. -/
+private theorem compile_pull (B : RowPull d e v M) : ∃ A : GradientTape d e v M,
+    ∀ n (w : I n → ℝ) j, A.entry w j = if trainable N j then B.coord w j / Real.sqrt n else 0 := by
+  classical
+  let Key := (Fin B.count ⊕ Fin B.count) ⊕ RowKey d e v
+  let index := Fintype.equivFin Key
+  let src : Key → RowSignal d e v M := Sum.elim (Sum.elim B.left B.right) B.col
+  have hc (j : Key) : RowCode (src j) := by
+    rcases j with (a | a) | a
+    · exact B.leftCode a
+    · exact B.rightCode a
+    · exact B.colCode a
+  let empty : RowPlan M (RawSeeds d e v) := fun _ =>
+    ⟨none,false,fun _ _ => 0,fun _ _ => 0,(GenX.plx_const 0).pl,(GenX.plx_const 0).pl⟩
+  obtain ⟨p,k,_,_,hr⟩ := emit_family (fun a => src (index.symm a))
+    (fun a => compile_row (hc (index.symm a))) empty 0
+  have hread (j : Key) : ReadLater p k (src j) := by simpa only [Equiv.symm_apply_apply] using hr (index j)
+  choose f hf ev using fun j => hread j k le_rfl
+  let read (j : Key) : Test 0 (RawSeeds d e v) k := tapeProject Fin.castSucc id (f j)
+  have hpl (j : Key) : Joint (read j) := tapeProject_joint _ _ (hf j)
+  let live : RowKey d e v → Bool
+    | .inr (.inl b) => N.trainVector b
+    | _ => true
+  let A : GradientTape d e v M := {
+    seeds := RawSeeds d e v, horizon := k, prog := rowProgram p, loading := rawLoading
+    inputs := fun t _ => by
+      cases hm : (p t).mat with
+      | none =>
+        simp only [Program.input, rowProgram, hm]
+        exact (GenX.plx_const 0).pl
+      | some _ =>
+        simpa only [Program.input, rowProgram, hm] using (p t).inputPL
+    moments := fun t _ => (p t).momentPL
+    uses := B.count, owner := B.owner
+    left := fun a => read (.inl (.inl a)), right := fun a => read (.inl (.inr a))
+    column := fun a => if live a then read (.inr a) else fun _ _ => 0
+    leftPL := fun a => hpl _, rightPL := fun a => hpl _
+    columnPL := fun a => by split <;> first | exact hpl _ | exact (GenX.plx_const 0).pl }
+  refine ⟨A, ?_⟩
+  intro n w j
+  have trim (u : Fin (k+1) → ℝ) :
+      Fin.append (0 : Fin 0 → ℝ) u ∘ Fin.castSucc =
+        Fin.append (0 : Fin 0 → ℝ) (fun t : Fin k => u t.castSucc) := by
+    funext a
+    induction a using Fin.addCases with
+    | left a => exact Fin.elim0 a
+    | right a =>
+      change Fin.append (0 : Fin 0 → ℝ) u (Fin.natAdd 0 a.castSucc) = _
+      simp only [Fin.append_right]
+  have run (j : Key) (i : Fin n) : A.signal (read j) w i = src j n w i := by
+    change f j (Fin.append 0 (fun t : Fin (k+1) => (rowProgram p).momentAt k 0 (rawDraw w) t) ∘ Fin.castSucc)
+      (Fin.append ((rawDraw w).1 i) ((rowProgram p).rows k 0 (rawDraw w) i)) = _
+    rw [trim]
+    exact ev j p (fun _ _ => rfl) n w i
+  rcases j with ⟨b,i,c⟩ | (⟨m,i,l⟩ | (⟨b,i⟩ | i))
+  · exact (congrArg (fun r : ℝ => r / Real.sqrt n) (run (.inr (.inl (b,c))) i))
+  · change (∑ t, if B.owner t = m then A.signal (read (.inl (.inl t))) w i *
+        A.signal (read (.inl (.inr t))) w l else 0) / n = B.coord w (MatSlot m i l) / Real.sqrt n
+    simp only [run, RowPull.coord, MatSlot, src, Sum.elim_inl, Sum.elim_inr, div_div,
+      Real.mul_self_sqrt (Nat.cast_nonneg n)]
+  · cases hb : N.trainVector b with
+    | false => simp [A, GradientTape.entry, GradientTape.signal, live, trainable, hb]
+    | true =>
+      simpa only [GradientTape.entry, A, live, hb, if_true, trainable, RowPull.coord, src,
+        Sum.elim_inr] using congrArg (fun r : ℝ => r / Real.sqrt n) (run (.inr (.inr (.inl b))) i)
+  · exact congrArg (fun r : ℝ => r / Real.sqrt n) (run (.inr (.inr (.inr ()))) i)
+
+/-- Chain rule at the physical parameter slots, prior to contracting the gradients [T:1360,1517-1585]. -/
+theorem executed_reverse_tape (hN : N.Regular) (x : Input s d) :
+    ∃ A : GradientTape d e v M, ∀ n (w : I n → ℝ) j, A.entry w j = direction N w x j := by
+  let z : RowSignal d e v M := fun _ w i => feature N w x i
+  let r : RowSignal d e v M := fun _ w i => rowParameter w i (.inr (.inr ()))
+  have hz := reverse_feature N hN x
+  have hr : ReverseRow r := reverse_raw (.inr (.inr ()))
+  obtain ⟨P,hP⟩ := hz.pull r hr.code
+  obtain ⟨Q,hQ⟩ := hr.pull z hz.code
+  obtain ⟨B,hB⟩ := rowPull_sum (![P,Q] : Fin 2 → RowPull d e v M)
+  obtain ⟨A,hA⟩ := compile_pull N B
+  refine ⟨A, ?_⟩
+  intro n w j
+  have h := (HasFDerivAt.fun_sum (u := Finset.univ) fun i _ =>
+    ((hr.diff n i w).hasFDerivAt.mul ((hz.diff n i w).hasFDerivAt))).mul_const (Real.sqrt n)⁻¹
+  have gradient : NTK.gradient (output N) w x j = B.coord w j / Real.sqrt n := by
+    rw [hB, Fin.sum_univ_two]
+    change fderiv ℝ (fun u => (∑ i, r n u i * z n u i) / Real.sqrt n) w (Pi.single j 1) =
+      (P.coord w j + Q.coord w j) / Real.sqrt n
+    simp only [div_eq_mul_inv]
+    rw [h.fderiv, hP, hQ]
+    simp only [ContinuousLinearMap.smul_apply, ContinuousLinearMap.sum_apply,
+      ContinuousLinearMap.add_apply, smul_eq_mul, Finset.sum_add_distrib, div_eq_mul_inv, mul_comm]
+  simp only [hA, direction, gradient]
 
 /-- The normalized empirical pairing of two columns. -/
 private def tapeAvg {n : ℕ} (f g : Fin n → ℝ) : ℝ := (∑ i, f i * g i) / n
