@@ -11,10 +11,11 @@ P401 (`results/pro_answers/verify/P401.md`, refereed), on the pre-norm ReLU-MLP 
   An engine build has a = 1.26: the theorem is vacuous there. No `Stated`, certificate or derived label follows.
 - Its a → 0 reference ρ°_t = V_t / (H_0 + V_t) is executed on the shipped path (`test_rho_t_follows_the_horizon_reference`,
   with Adam-cancelling, all-horizon-cancelling, unequal-schedule and strong-branch negative controls). It overshoots a
-  tuned run (0.56 against 0.42 at T = 5, 0.95 against 0.52 at T = 20, coherent end, L = 4): not a horizon estimate.
+  tuned run (P401's run, not asserted by a test: 0.56 against 0.42 at T = 5, 0.95 against 0.52 at T = 20, coherent
+  end, L = 4): not a horizon estimate.
 - Observed, not proved: ρ_T rose from T = 1 to 5 to 20 in every executed cell, both ends at L = 4, 16, 64 (this PR's
-  sweep and P401's re-run). At the coherent end ρ rises with depth (g ≈ −0.06, −0.02 at T = 5; −0.07, −0.02 at T = 20,
-  4 → 16 → 64), which `RunCoherence` admits.
+  sweep and P401's re-run; the g values are P401's, not asserted by a test). At the coherent end ρ rises with depth
+  (g ≈ −0.06, −0.02 at T = 5; −0.07, −0.02 at T = 20, 4 → 16 → 64), which `RunCoherence` admits.
 - Open: monotonicity at a tuned branch factor with one shared schedule and one-signed slopes.
 
 ## 2026-11-21 — The depth law's ρ = 0 end fails for a pre-norm ReLU-MLP stack under Adam at T = 1, 5, 20

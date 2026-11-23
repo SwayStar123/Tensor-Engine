@@ -14,6 +14,7 @@ multiplies it.
 """
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -22,11 +23,10 @@ from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, Stated
 from .errors import DerivationError
 from .exponents import Envelope, Mono
 from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, parameterize
-from .rational_power import at_most_one, log_float
+from .certified import Arithmetic, Interval, at_most_one, power, rounded
 
 OP_FACTOR = "op multiplier"             # the field of a derived op multiplier (`Derivation.factors`), keyed by its op
 INTERIOR = (Beta("1/4"), Beta("1/2"), Beta("3/4"))      # the betas the affinity is checked at
-ONE, ZERO = Fraction(1), Fraction(0)
 
 RUN_DEPTH_COHERENCE = Stated(
     "run depth coherence",
@@ -69,8 +69,8 @@ class RunCoherence:
             raise ValueError(f"rho = {self.rho} is outside [0, 1]")
 
     def at(self, depth: float, base_depth: int) -> float:
-        """rho_T at ``depth``, rho_0 (L / L0)^-g decided against 1 rigorously (`rational_power`); ValueError past 1 (a
-        positive drift below the base depth, a negative one above it) or where the comparison stays undecided."""
+        """rho_T at ``depth``, rho_0 (L / L0)^-g decided against 1 and rounded rigorously (`certified`); ValueError past
+        1 (a positive drift below the base depth, a negative one above it) or where it stays undecided."""
         if not all(d > 0 and not (isinstance(d, float) and math.isinf(d)) for d in (depth, base_depth)):
             raise ValueError("depths must be positive and finite")
         ratio = Fraction(depth) / base_depth
@@ -142,26 +142,23 @@ def _depth_units(graph) -> None:
                                   "depth units L^1")
 
 
-def _power(ratio: Fraction, log_ratio: float, e: Fraction) -> float:
-    """ratio^e: the float power where ratio is a normal float (exact for integer powers), else exp(e ln ratio)."""
-    as_float = float(ratio) if 2.0 ** -1022 <= ratio <= 2.0 ** 1023 else None
-    return as_float ** float(e) if as_float is not None else math.exp(float(e) * log_ratio)
+def _transfer(coherence: RunCoherence, base_depth: int, target_depth: int, e_ind: Fraction, e_coh: Fraction) -> float:
+    """L^e_ind (1 + (L - 1) rho_T)^(e_coh - e_ind) over the same at L0 as one certified expression: its log
+    e_ind ln r + (e_coh - e_ind) (ln S_L - ln S_0), r = L / L0, ln S = softplus(ln((L - 1) rho_0) - g ln r) (g = 0 at
+    L0), rounded once (`certified.rounded`)."""
+    r = Fraction(target_depth, base_depth)
+    if coherence.rho == 0 or e_coh == e_ind:
+        return power(r, e_ind)
 
-
-def _log_sums(coherence: RunCoherence, base_depth: int, target_depth: int) -> tuple[float, float]:
-    """ln(1 + (L - 1) rho) at the base and the target depth, each (L - 1) rho one certified log (`rational_power`):
-    (L0 - 1) rho_0 at the base, (L - 1) rho_0 (L / L0)^-g at the target, never a float of either depth (no overflow
-    at huge depths, no underflow of rho_T, no cancellation of separately rounded logs). ValueError where rho_T > 1."""
-    coherence.at(target_depth, base_depth)
-    if coherence.rho == 0:
-        return 0.0, 0.0
-
-    def log_sum(depth: int, y: Fraction, g: Fraction) -> float:      # ln(1 + e^t), t = ln((L - 1) rho_0 y^g)
+    def log_sum(a: Arithmetic, depth: int, drift: Fraction) -> Interval:
         if depth == 1:
-            return 0.0
-        t = log_float((depth - 1) * coherence.rho, y, g)
-        return t + math.log1p(math.exp(-t)) if t > 0 else math.log1p(math.exp(t))
-    return log_sum(base_depth, ONE, ZERO), log_sum(target_depth, Fraction(target_depth, base_depth), -coherence.drift)
+            return a.value(Fraction(0))
+        return a.softplus(a.sub(a.ln((depth - 1) * coherence.rho), a.mul(a.value(drift), a.ln(r))))
+
+    def log(a: Arithmetic) -> Interval:
+        sums = a.sub(log_sum(a, target_depth, coherence.drift), log_sum(a, base_depth, Fraction(0)))
+        return a.add(a.mul(a.value(e_ind), a.ln(r)), a.mul(a.value(e_coh - e_ind), sums))
+    return rounded(log)
 
 
 def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coherence: RunCoherence | None = None,
@@ -174,8 +171,8 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
         raise ValueError(f"depths must be at least 1, not {base_depth}, {target_depth}")
     _depth_units(derivation.graph)
     ratio = Fraction(target_depth, base_depth)
-    log_ratio = log_float(ratio, ONE, ZERO)
-    log_sums = None if coherence is None else _log_sums(coherence, base_depth, target_depth)
+    if coherence is not None:
+        coherence.at(target_depth, base_depth)
     ends = {how: _solution(derivation, optimizer, gauge, how)
             for how in (Coherence.ALIGNED, Coherence.INDEPENDENT) + INTERIOR}
     exponents = {how: found for how, (_, found) in ends.items()}
@@ -190,14 +187,13 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     if not_affine := sorted(k for k in keys if k not in undetermined and not all(affine(k, b) for b in INTERIOR)):
         raise DerivationError(f"depth exponents not affine in the blocks' change sum, so no finite-depth law: "
                               f"{not_affine}")
-    out = {}
+    out, bound = {}, functools.cache(lambda e: power(ratio, e))
     for key in sorted(keys - set(undetermined)):
         e_ind, e_coh = independent[key], coherent[key]
-        limits = tuple(_power(ratio, log_ratio, e) for e in (e_ind, e_coh))
+        limits = tuple(bound(e) for e in (e_ind, e_coh))
         factor = DepthFactor(e_ind, e_coh, None, (min(limits), max(limits)))
-        if log_sums is not None:
-            factor = replace(factor, ratio=_power(ratio, log_ratio, e_ind)
-                             * math.exp(float(e_coh - e_ind) * (log_sums[1] - log_sums[0])))
+        if coherence is not None:
+            factor = replace(factor, ratio=_transfer(coherence, base_depth, target_depth, e_ind, e_coh))
         out[key] = factor
     own = set(map(str, derivation.issues))
     extra = tuple(dict.fromkeys(s for d, _ in ends.values() for s in d.stated

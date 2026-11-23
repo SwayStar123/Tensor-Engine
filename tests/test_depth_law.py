@@ -230,11 +230,19 @@ def test_a_huge_exact_endpoint_is_admitted_and_its_neighbours_decided():
     assert RunCoherence(Fraction(1, 1 << HUGE), -HUGE + Fraction(1, 10 ** 55)).at(8, 4) == 1.0
 
 
-def test_an_exact_endpoint_behind_a_costly_root_is_refused_not_guessed():
-    """rho_0 = 1/3, g = -1/2001, L / L0 = 3^2001: rho_T = 1 exactly, but its 2001st root of a 3172-bit integer is past
-    ROOT_BUDGET, so the interval decides, cannot exclude 1 and refuses at the precision cap."""
+def test_an_exact_endpoint_is_decided_from_its_cheaper_side():
+    """Review 6: rho_0 = 1/3, g = -1/2001, L / L0 = 3^2001 is rho_T = 1 exactly; the root is taken from rho_0's side
+    (order 1), so it is admitted at once, not refused."""
+    start = time.perf_counter()
+    assert RunCoherence(Fraction(1, 3), Fraction(-1, 2001)).at(3 ** 2001, 1) == 1
+    assert time.perf_counter() - start < 1
+
+
+def test_an_exact_endpoint_behind_two_costly_roots_is_refused_not_guessed():
+    """rho_0 = 3^-2001, g = -2001/2003, L / L0 = 3^2003: rho_T = 1 exactly, both roots past ROOT_BUDGET, so the
+    interval decides, cannot exclude 1 and refuses at the precision cap."""
     with pytest.raises(ValueError, match="undecided at precision"):
-        RunCoherence(Fraction(1, 3), Fraction(-1, 2001)).at(3 ** 2001, 1)
+        RunCoherence(Fraction(1, 3 ** 2001), Fraction(-2001, 2003)).at(3 ** 2003, 1)
 
 
 @pytest.mark.parametrize("bits", (1100, 10 ** 5))
@@ -251,8 +259,8 @@ def test_the_transfer_keeps_huge_depths_relative(bits):
 
 
 def test_a_large_ratio_under_a_moderate_root_order_is_fast():
-    """The review-4 hang: L / L0 = (2^3003000 + 1) / 3 under g = -1/1001 (a 1001st root of a 3e6-bit integer) is past
-    ROOT_BUDGET, so the logs decide it: rho_T > 1, within seconds."""
+    """The review-4 hang: L / L0 = (2^3003000 + 1) / 3 under g = -1/1001: rho_0's side (root order 1) rejects equality
+    without the 1001st root of a 3e6-bit integer, and the logs decide rho_T > 1, within seconds."""
     start = time.perf_counter()
     with pytest.raises(ValueError, match="> 1"):
         RunCoherence(Fraction(1, 3), Fraction(-1, 1001)).at(2 ** 3003000 + 1, 3)

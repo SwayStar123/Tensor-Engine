@@ -357,7 +357,7 @@ def test_a_zero_init_last_map_writes_the_damped_sign_step(depth):
     sign(d) (1{a0 > 0} . a1), parallel in every block; Adam's eps damps a moved entry ij by eps / (|g_ij| + eps), so
     each write is within that damping's bound of it (roundoff: 1e-12 of the bound's scale), a bound below 1e-6 of the
     write."""
-    t, (d, rules) = traced(zero=True), end(Coherence.INDEPENDENT, zero=True)
+    d, _ = end(Coherence.INDEPENDENT, zero=True)
     (op,) = [op for op in d.graph.ops if op.param is not None and op.param.name == W_B]
     for seed in range(3):
         model, opt, x = build(Coherence.INDEPENDENT, WIDTH, depth, seed, zero=True)
@@ -389,12 +389,13 @@ def test_a_zero_init_last_map_writes_the_damped_sign_step(depth):
 # rescaled to c / sqrt(n), c = a / L; W_b's groups at lr c STEP / n and eps eps_hat / n, W_a's at lr train_first / n),
 # a linear loss of slope chi_t, the read normalized to RMS 1, against `horizon_rho` from the run's own constants.
 WEAK, STEP, HORIZON, HORIZON_DEPTH = 1e-3, 0.5, 6, 4
+RETURN = 0.1            # back at init: rho_t - rho_0 within this fraction of the mean first-step rise (prespecified)
 HORIZON_WIDTHS, CONTROL_WIDTH, DAMPINGS = (512, 2048), 1024, (0.5, 1e-8)
 
 
 def horizon(width, seed, chis, a=WEAK, eps_hat=0.5, etas=None, train_first=0.0, boost=None):
     """(executed rho_t, reference rho_t) for t = 0..len(chis); ``etas``: per-step lr multipliers; ``boost``: (step,
-    factor) on the last block's W_b lr at that step (an unequal schedule)."""
+    factor) on the last block's W_b lr at that step (an unequal schedule, which the reference does not model)."""
     depth, etas = HORIZON_DEPTH, [1.0] * len(chis) if etas is None else etas
     model, opt, x = build(Coherence.ALIGNED, width, depth, seed)
     c = a / depth
@@ -449,25 +450,37 @@ def test_rho_t_follows_the_horizon_reference(eps_hat):
     assert rms[1] < rms[0]
 
 
+def contrasts(runs, t, s=0):
+    """Per seed executed rho_t - rho_s, required finite."""
+    out = np.array([got[t] - got[s] for got, _ in runs])
+    assert np.isfinite(out).all()
+    return out
+
+
+def back_at_init(runs, t) -> tuple[bool, bool]:
+    """(the band of rho_t - rho_0 lies within +-RETURN of the mean first-step rise, it lies above that margin)."""
+    margin, moved = RETURN * contrasts(runs, 1).mean(), contrasts(runs, t)
+    return -margin < lower(moved) and upper(moved) < margin, lower(moved) > margin
+
+
 def test_an_adam_cancelling_pair_returns_rho_to_init():
-    """Negative control: slopes +1, -1 with lr_2 = lr_1 (1 + beta1) / (1 - beta1) cancel Adam's two steps, so rho_2 is
-    back at rho_0 (within Z), where the shared lr leaves it above."""
+    """Negative control for the floor rho_t >= rho_1: slopes +1, -1 with lr_2 = lr_1 (1 + beta1) / (1 - beta1) cancel
+    Adam's two steps, so rho_2 falls below rho_1 (paired, the band strictly below 0) and is back at rho_0 (equivalence
+    within RETURN of the rise); the shared lr leaves rho_2 above that margin."""
     b1 = BETAS[0]
     cancel = horizon_runs(CONTROL_WIDTH, chis=(1.0, -1.0), etas=(1.0, (1 + b1) / (1 - b1)))
-    shared = horizon_runs(CONTROL_WIDTH, chis=(1.0, -1.0))
-    back = np.array([got[2] - got[0] for got, _ in cancel])
-    assert lower(back) < 0 < upper(back)
-    assert lower(np.array([got[2] - got[0] for got, _ in shared])) > 0
+    assert upper(contrasts(cancel, 2, 1)) < 0
+    assert back_at_init(cancel, 2) == (True, False)
+    assert back_at_init(horizon_runs(CONTROL_WIDTH, chis=(1.0, -1.0)), 2) == (False, True)
 
 
 def test_the_all_horizon_cancellation_returns_rho_to_init_only_at_its_horizon():
-    """Negative control: slopes +1 then -k* (k* the sign-limit root at H = 4, constant lr, sign-like damping) return
-    rho to rho_0 at H = 4 (within Z), not at H = 2, 3."""
+    """Negative control: slopes +1 then -k* (k* the sign-limit root at H = 4, constant lr, sign-like damping): rho_4
+    falls below rho_1 (paired, strictly) and is back at rho_0 (within RETURN of the rise); at H = 2, 3 it is above."""
     k = cancelling_slope(BETAS, 4)
     runs = horizon_runs(CONTROL_WIDTH, eps_hat=DAMPINGS[1], chis=(1.0, -k, -k, -k))
-    moved = np.array([got - got[0] for got, _ in runs])
-    assert lower(moved[:, 4]) < 0 < upper(moved[:, 4])
-    assert lower(moved[:, 2]) > 0 and lower(moved[:, 3]) > 0
+    assert upper(contrasts(runs, 4, 1)) < 0
+    assert [back_at_init(runs, t) for t in (2, 3, 4)] == [(False, True), (False, True), (True, False)]
 
 
 def test_an_unequal_schedule_breaks_monotone_rho():
@@ -480,7 +493,11 @@ def test_an_unequal_schedule_breaks_monotone_rho():
 
 
 def test_a_strong_branch_with_a_trained_first_map_leaves_the_reference():
-    """Negative control for the weak-branch premise: a = 2 with W_a trained at STEP rejects the reference at Z at some
-    t <= HORIZON. The controls run at CONTROL_WIDTH, where each effect is far outside the seed spread."""
-    gaps = np.array([got - want for got, want in horizon_runs(CONTROL_WIDTH, a=2.0, train_first=STEP)])[:, 1:]
-    assert any(not lower(gaps[:, t]) < 0 < upper(gaps[:, t]) for t in range(HORIZON))
+    """Negative control for the weak-branch premise: a = 2 with W_a trained at STEP puts some t <= HORIZON's gap band
+    strictly on one side of 0, where the weak branch at the same width (CONTROL_WIDTH) keeps every band around 0."""
+    def bands(**changes):
+        gaps = np.array([got - want for got, want in horizon_runs(CONTROL_WIDTH, **changes)])[:, 1:]
+        assert np.isfinite(gaps).all()
+        return [(lower(gaps[:, t]), upper(gaps[:, t])) for t in range(HORIZON)]
+    assert all(low < 0 < high for low, high in bands())
+    assert any(low > 0 or high < 0 for low, high in bands(a=2.0, train_first=STEP))
