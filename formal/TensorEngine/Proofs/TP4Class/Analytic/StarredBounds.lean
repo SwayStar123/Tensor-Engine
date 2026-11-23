@@ -8,7 +8,7 @@ namespace TensorEngine.TP4Class.Analytic
 open Filter MeasureTheory Programs Programs.NoRank.Initial Programs.OuterRate
 open scoped BigOperators ENNReal Topology
 
-open private TensorEngine.Programs.OuterRate.exists_eventual_cutoffs from
+open private exists_eventual_cutoffs from
   TensorEngine.Proofs.Programs.OuterRate.Pathwise
 open private initFeature_snoc continuous_initFeature initReadoutJoin initReadoutJoin_mp from
   TensorEngine.Proofs.TP4Class.Analytic.Program
@@ -23,7 +23,7 @@ private theorem starUpper_of_vanishing_evaluation (N : Network k d) (ξ : Input 
     (hnz : ∀ᵐ z ∂widthLaw k d, ∀ᶠ n in atTop, initialLogit N ξ n (z n) ≠ 0)
     (s : Statistic k d) (hs : ∀ n, Measurable (s n)) : StarUpper N s := by
   classical
-  letI : IsProbabilityMeasure (widthLaw k d) := by
+  let _ : IsProbabilityMeasure (widthLaw k d) := by
     unfold widthLaw
     infer_instance
   let X (n : ℕ) (z : Samples k d) := |initialLogit N ξ n (z n)|
@@ -38,7 +38,7 @@ private theorem starUpper_of_vanishing_evaluation (N : Network k d) (ξ : Input 
     intro j
     filter_upwards [hzero] with z hz
     have ht : Tendsto (fun n => X n z * (j : ℝ)) atTop (𝓝 0) := by
-      simpa only [X, abs_zero, zero_mul] using (continuous_abs.continuousAt.tendsto.comp hz).mul_const (j : ℝ)
+      simpa only [X, abs_zero, zero_mul] using hz.abs.mul_const (j : ℝ)
     exact (ht.eventually_lt_const zero_lt_one).mono fun _ h => not_le.mpr h)
   obtain ⟨T, hT⟩ := exists_eventual_cutoffs (ρ := widthLaw k d) large hlarge (by
     intro j
@@ -83,13 +83,13 @@ private theorem initial_eval_ne_zero (N : Network k d) (hφ : Smooth N.act)
     change drawLaw k d n E = 0
     rw [← hJ.map_eq, Measure.map_apply hJ.measurable hE,
       Measure.prod_apply (hJ.measurable hE)]
-    refine le_antisymm ?_ (zero_le _)
+    refine nonpos_iff_eq_zero.mp ?_
     refine (lintegral_mono (g := fun _ => (0 : ℝ≥0∞)) fun p => ?_).trans_eq (by simp)
     let a := X (snocCol (p.1, fun _ => 0), p.2)
     have hfeat (v : Fin n → ℝ) : X (join (p, v)) = a :=
       congrFun (initFeature_snoc N ξ p.1 v p.2) (Fin.last k)
     by_cases h : a = 0
-    · have he : Prod.mk p ⁻¹' (join ⁻¹' E) = ∅ := Set.eq_empty_iff_forall_notMem.mpr
+    · have he : Prod.mk p ⁻¹' (initReadoutJoin ⁻¹' E) = ∅ := Set.eq_empty_iff_forall_notMem.mpr
         fun v hv => hv.1 ((hfeat v).trans h)
       simp [he]
     · let c := widthScale n (N.param.initCost (Fin.last _))
@@ -228,7 +228,7 @@ theorem shallow_tanh_starred_feature_learning (p : AbcParam 1) (hi : p.InitStabl
     simp [Weights.f, Ops.linear_apply, hall]
   have hid (v : Weights 0 1 n) : v.h Real.tanh 1 (Fin.last 0) i = v.input i 0 := by
     change v.h Real.tanh 1 0 i = _
-    simp [Weights.h, Fin.induction_zero, Training.hid, Ops.linear_apply, Fin.sum_univ_one]
+    simp [Weights.h, Fin.induction_zero, Training.hid, Ops.linear_apply]
   have hb : w.back Real.tanh 1 0 i = w.readout i * deriv Real.tanh (w.input i 0) := by
     change w.back Real.tanh 1 (Fin.last 0) i = _
     simp only [Weights.back, Fin.reverseInduction_last, hid]
@@ -261,7 +261,8 @@ theorem same_width_stability_counterexample :
     constructor
     · intro i
       have hbody : p.initCost i.castSucc = 0 := by
-        simp [p, AbcParam.initCost, Fin.castSucc_ne_last]
+        fin_cases i
+        simp [p, AbcParam.initCost]
       rw [hbody, show i = 0 from Subsingleton.elim _ _]
       norm_num [AbcParam.firstIndicator]
     · rw [hs]

@@ -412,8 +412,12 @@ theorem not_trivialInProbability_of_readout_tight (p : AbcParam (k + 1)) (d : �
     have hdiag : 0 < tangentKernel N ξ ξ := tangentKernel_unit_pos N hφ ha.2 ht
     have hstep : Programs.CvP (drawLaw k d) X (-(tangentKernel N ξ ξ)) := by
       intro ε hε
-      simpa only [X, u, probe, deriv_id, one_mul, mul_one, sub_neg_eq_add] using
-        (positive_r_residual N hφ hp hpos).error (probe ξ 1) 0 ξ ε hε
+      have h : Tendsto (fun n => drawLaw k d n
+          {z | ε ≤ |logits N u 1 ξ n z - initialLogit N ξ n z + tangentKernel N ξ ξ|}) atTop (𝓝 0) := by
+        have h' := (positive_r_residual N hφ hp hpos).error (probe ξ 1) 0 ξ ε hε
+        simp only [probe, deriv_id, one_mul, mul_one] at h'
+        exact h'
+      simpa only [X, sub_neg_eq_add] using h
     intro htriv
     have heq : -(tangentKernel N ξ ξ) = 0 := Programs.CvP.unique hstep (htriv u 1 ξ)
     exact hdiag.ne' (neg_eq_zero.mp heq)

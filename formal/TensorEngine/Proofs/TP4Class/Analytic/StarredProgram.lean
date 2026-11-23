@@ -268,17 +268,19 @@ theorem stable_of_pseudostable [NeZero d] (N : Network k d) (hφ : Smooth N.act)
     refine ⟨fun f => |f ξ| + B f + C f, ?_⟩
     filter_upwards [hB, hC] with z hzB hzC
     filter_upwards [hzB, hzC] with n hnB hnC
-    let w := state N u t (z n)
-    let w₀ := initWeights N.param (z n)
-    have hlog : logits N u t ξ n (z n) - initialLogit N ξ n (z n) =
-        readoutUpdate w₀ w N.act ξ + readoutOnFeatureChange w₀ w N.act ξ :=
-      logit_change w₀ w N.act ξ
-    have heq := sub_eq_iff_eq_add.mp hlog
-    rw [heq]
-    exact ((abs_add_le _ _).trans (add_le_add_right ((abs_add_le _ _).trans
-      (add_le_add hnB hnC)) _)).trans_eq (by
-      unfold initialHistory
-      ring)
+    have hlog : logits N u t ξ n (z n) =
+        readoutUpdate (initWeights N.param (z n)) (state N u t (z n)) N.act ξ +
+          readoutOnFeatureChange (initWeights N.param (z n)) (state N u t (z n)) N.act ξ +
+          initialLogit N ξ n (z n) :=
+      sub_eq_iff_eq_add.mp (logit_change (initWeights N.param (z n)) (state N u t (z n)) N.act ξ)
+    change |logits N u t ξ n (z n)| ≤ |initialLogit N ξ n (z n)| + B (initialHistory N z n) +
+      C (initialHistory N z n)
+    rw [hlog]
+    have h₁ := abs_add_le (readoutUpdate (initWeights N.param (z n)) (state N u t (z n)) N.act ξ +
+      readoutOnFeatureChange (initWeights N.param (z n)) (state N u t (z n)) N.act ξ) (initialLogit N ξ n (z n))
+    have h₂ := abs_add_le (readoutUpdate (initWeights N.param (z n)) (state N u t (z n)) N.act ξ)
+      (readoutOnFeatureChange (initWeights N.param (z n)) (state N u t (z n)) N.act ξ)
+    linarith
 
 /-- The whole uniform edge satisfies the same-width stability bounds [TP4:2532–2537]. -/
 theorem uniform_stable (k d : ℕ) [NeZero d] {t : ℝ} (ht : t ∈ Set.Icc (0 : ℝ) (1 / 2)) :
