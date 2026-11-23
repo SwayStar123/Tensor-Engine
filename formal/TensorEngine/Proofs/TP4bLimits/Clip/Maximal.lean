@@ -225,6 +225,509 @@ private inductive RowExpr {H d p : ℕ} : RowField H d p → Prop where
 private lemma RowExpr.congr {p : ℕ} {f g : RowField H d p} (hf : RowExpr f)
     (h : ∀ w i j, f w i j = g w i j) : RowExpr g := (funext fun w => funext fun i => funext (h w i)) ▸ hf
 
+private structure RowLine (H d p k : ℕ) where
+  step : PrimitiveStep H (d+1)
+  order : ℕ
+  kernel : Rows p × Slots k order → ℝ
+  regular : ∃ L q, Limits.PLn kernel L q
+
+private def RowLine.ofProgram {p : ℕ} (P : PrimitiveProgram H (d+1) p) (k : ℕ) :
+    RowLine H d p k :=
+  ⟨P.step k, P.order k, fun x => P.kernel x.1 k x.2.1 x.2.2, P.regular k⟩
+
+private def RowLine.register {p k r : ℕ} (f : Rows p × Slots k r → ℝ)
+    (hf : ∃ L q, Limits.PLn f L q) : RowLine H d p k := ⟨.register, r, f, hf⟩
+
+private def RowLine.zero {p k : ℕ} : RowLine H d p k :=
+  .register (r := 0) (fun _ => 0) ⟨0, 0, fun _ _ => by simp⟩
+
+private def RowLine.regValue {p k : ℕ} (l : RowLine H d p k) (w : MuSample H d p)
+    (x : Fin w.n → Rows (k+k)) (i : Fin w.n) : ℝ :=
+  (∑ b : Fin l.order → Fin w.n, match l.step with
+    | .input _ => (1 : ℝ)
+    | _ => l.kernel (w.c, x i, fun a => x (b a))) / (w.n : ℝ) ^ l.order
+
+private def vectorValue {p : ℕ} (s : PrimitiveStep H (d+1)) (w : MuSample H d p)
+    (h : Fin w.n → ℝ) : Fin w.n → ℝ :=
+  match s with
+  | .register => 0
+  | .input a => fun i => w.z.1 i a
+  | .matMul a tr scale =>
+    if tr then Ops.linearT (1 / Real.sqrt w.n) (Programs.blk w.z.2 a) (fun j => scale * h j)
+    else Ops.linear (1 / Real.sqrt w.n) (Programs.blk w.z.2 a) (fun j => scale * h j)
+
+private def snocRow {k : ℕ} (x : Rows (k+k)) (g h : ℝ) : Rows ((k+1)+(k+1)) :=
+  Fin.append (Fin.snoc (α := fun _ => ℝ) (fun a => x (Fin.castAdd k a)) g)
+    (Fin.snoc (α := fun _ => ℝ) (fun a => x (Fin.natAdd k a)) h)
+
+private def RowLine.next {p k : ℕ} (l : RowLine H d p k) (w : MuSample H d p)
+    (x : Fin w.n → Rows (k+k)) (i : Fin w.n) : Rows ((k+1)+(k+1)) :=
+  let h := l.regValue w x
+  snocRow (x i) (vectorValue l.step w h i) (h i)
+
+/-- The primitive evaluator appends one vector coordinate and its companion register. -/
+private lemma primitive_rows_succ {p : ℕ} (P : PrimitiveProgram H (d+1) p) (k : ℕ)
+    (w : MuSample H d p) : P.rows (k+1) w.c w.z =
+      (RowLine.ofProgram P k).next w (P.rows k w.c w.z) := by
+  let G := P.gvars w.c w.z k
+  let h := Programs.Outer.reg P.order (P.lineKernel w.c) G k
+  let g := vectorValue (P.step k) w h
+  have hg : P.gvars w.c w.z (k+1) = fun i => Fin.snoc (α := fun _ => ℝ) (G i) (g i) := rfl
+  have hh : (RowLine.ofProgram P k).regValue w (P.rows k w.c w.z) = h := by
+    funext i
+    rw [show h i = _ from Programs.Outer.reg_of_le P.order (P.lineKernel w.c) G le_rfl i] <;>
+      cases hs : P.step k <;>
+      simp only [RowLine.regValue, RowLine.ofProgram, PrimitiveProgram.lineKernel, hs]
+  funext i a
+  simp only [RowLine.next, hh]
+  change Programs.Outer.row P.order (P.lineKernel w.c) (P.gvars w.c w.z (k+1)) _ le_rfl i a =
+    snocRow (P.rows k w.c w.z i) (g i) (h i) a
+  rw [hg]
+  refine Fin.addCases (fun b => ?_) (fun b => ?_) a
+  · refine Fin.lastCases ?_ (fun j => ?_) b
+    · simp [Programs.Outer.row, snocRow]
+    · simp [Programs.Outer.row, snocRow, PrimitiveProgram.rows, G]
+  · have hr (b : ℕ) (hb : b ≤ k) := congrFun
+      (Programs.Outer.reg_snoc (r := P.order) (ψ := P.lineKernel w.c) G g b hb) i
+    refine Fin.lastCases ?_ (fun j => ?_) b
+    · simpa only [Programs.Outer.row, snocRow, Fin.append_right, Fin.snoc_last, Fin.val_last]
+        using hr k le_rfl
+    · simpa only [Programs.Outer.row, snocRow, Fin.append_right, Fin.snoc_castSucc,
+        Fin.val_castSucc, PrimitiveProgram.rows, G] using hr j j.isLt.le
+
+private inductive RowTape (H d p : ℕ) : ℕ → Type where
+  | nil : RowTape H d p 0
+  | snoc {k : ℕ} (t : RowTape H d p k) (l : RowLine H d p k) : RowTape H d p (k+1)
+
+private def RowTape.run {p : ℕ} (w : MuSample H d p) :
+    {k : ℕ} → RowTape H d p k → Fin w.n → Rows (k+k)
+  | _, .nil => fun _ => Fin.elim0
+  | _, .snoc t l => l.next w (t.run w)
+
+private def RowTape.line {p : ℕ} : {k : ℕ} → RowTape H d p k → (j : ℕ) → RowLine H d p j
+  | _, .nil, _ => .zero
+  | k+1, .snoc t l, j => if e : k = j then e ▸ l else t.line j
+
+private def RowTape.program {p k : ℕ} (t : RowTape H d p k) : PrimitiveProgram H (d+1) p where
+  step j := (t.line j).step
+  order j := (t.line j).order
+  kernel c j x y := (t.line j).kernel (c, x, y)
+  regular j := (t.line j).regular
+
+/-- Unused instructions after a tape have no effect on either half of its executed rows. -/
+private lemma RowTape.correct {p k : ℕ} (t : RowTape H d p k) (w : MuSample H d p)
+    (P : PrimitiveProgram H (d+1) p)
+    (hp : ∀ j < k, RowLine.ofProgram P j = t.line j) : P.rows k w.c w.z = t.run w := by
+  induction t with
+  | nil =>
+    funext i a
+    exact Fin.elim0 a
+  | @snoc k t l ih =>
+    have hl : RowLine.ofProgram P k = l := by simpa [RowTape.line] using hp k (Nat.lt_succ_self k)
+    have ht (j : ℕ) (hj : j < k) : RowLine.ofProgram P j = t.line j := by
+      simpa only [RowTape.line, dif_neg (Nat.ne_of_gt hj)] using hp j (Nat.lt_succ_of_lt hj)
+    change P.rows (k+1) w.c w.z = l.next w (t.run w)
+    rw [primitive_rows_succ, hl, ih ht]
+
+private structure RowPrefix (H d p : ℕ) where
+  length : ℕ
+  tape : RowTape H d p length
+
+private abbrev RowPrefix.Addr {p : ℕ} (S : RowPrefix H d p) := Fin (S.length + S.length)
+
+private abbrev RowPrefix.row {p : ℕ} (S : RowPrefix H d p) (w : MuSample H d p) := S.tape.run w
+
+private def RowPrefix.emit {p : ℕ} (S : RowPrefix H d p) (l : RowLine H d p S.length) :
+    RowPrefix H d p := ⟨S.length + 1, .snoc S.tape l⟩
+
+private def RowPrefix.Keeps {p : ℕ} (S T : RowPrefix H d p) : Prop :=
+  ∃ e : S.Addr → T.Addr, ∀ w i a, T.row w i (e a) = S.row w i a
+
+/-- A prefix already contains all of its own addresses. -/
+private lemma keeps_refl {p : ℕ} (S : RowPrefix H d p) : S.Keeps S := ⟨id, fun _ _ _ => rfl⟩
+
+/-- Compose the address maps of successive extensions. -/
+private lemma keeps_trans {p : ℕ} {S T U : RowPrefix H d p} (h : S.Keeps T) (h' : T.Keeps U) :
+    S.Keeps U := by
+  obtain ⟨a, ha⟩ := h
+  obtain ⟨b, hb⟩ := h'
+  exact ⟨b ∘ a, fun w i j => (hb w i (a j)).trans (ha w i j)⟩
+
+private def oldAddr {k : ℕ} : Fin (k+k) → Fin ((k+1)+(k+1)) :=
+  Fin.addCases (fun j => Fin.castAdd (k+1) j.castSucc) (fun j => Fin.natAdd (k+1) j.castSucc)
+
+private abbrev vecAddr (k : ℕ) := Fin.castAdd (k+1) (Fin.last k)
+private abbrev regAddr (k : ℕ) := Fin.natAdd (k+1) (Fin.last k)
+
+/-- Growing the two halves separately preserves both kinds of old coordinates. -/
+private lemma snocRow_old {k : ℕ} (x : Rows (k+k)) (g h : ℝ) (a : Fin (k+k)) :
+    snocRow x g h (oldAddr a) = x a := by
+  exact Fin.addCases (fun j => by simp [oldAddr, snocRow]) (fun j => by simp [oldAddr, snocRow]) a
+
+/-- Emitting a line preserves every previously stored value. -/
+private lemma keeps_emit {p : ℕ} (S : RowPrefix H d p) (l : RowLine H d p S.length) :
+    S.Keeps (S.emit l) := ⟨oldAddr, fun w i a => snocRow_old (S.row w i) _ _ a⟩
+
+private abbrev BuildRows {p : ℕ} (A : RowPrefix H d p → Prop) :=
+  ∀ S : RowPrefix H d p, ∃ T, S.Keeps T ∧ A T
+
+/-- Collect finitely many results, carrying each previous address through subsequent extensions. -/
+private lemma collect_rows {p : ℕ} {ι : Type} [Finite ι] (A : ι → RowPrefix H d p → Prop)
+    (keep : ∀ a {S T : RowPrefix H d p}, S.Keeps T → A a S → A a T)
+    (build : ∀ a, BuildRows (A a)) :
+    BuildRows (fun T => ∀ a, A a T) := by
+  classical
+  letI := Fintype.ofFinite ι
+  have aux (s : Finset ι) : BuildRows (fun T => ∀ a ∈ s, A a T) := by
+    induction s using Finset.induction_on with
+    | empty => exact fun S => ⟨S, keeps_refl S, by simp⟩
+    | @insert a s _ ih =>
+      intro S
+      obtain ⟨T, hST, hT⟩ := ih S
+      obtain ⟨U, hTU, ha⟩ := build a T
+      refine ⟨U, keeps_trans hST hTU, fun b hb => ?_⟩
+      rcases Finset.mem_insert.mp hb with rfl | hb
+      · exact ha
+      · exact keep b hTU (hT b hb)
+  intro S
+  obtain ⟨T, hST, hT⟩ := aux Finset.univ S
+  exact ⟨T, hST, fun a => hT a (Finset.mem_univ a)⟩
+
+/-- Replay an arbitrary probe kernel on selected host coordinates with its original zero scalars. -/
+private def RowLine.replay {p k s : ℕ} (l : RowLine H d 0 s)
+    (a : Fin (s+s) → Fin (k+k)) : RowLine H d p k :=
+  let pull (x : Rows p × Slots k l.order) : Rows 0 × Slots s l.order :=
+    (0, (fun b => x.2.1 (a b)), fun t b => x.2.2 t (a b))
+  let A : (Rows p × Slots k l.order) →+ (Rows 0 × Slots s l.order) :=
+    { toFun := pull
+      map_zero' := rfl
+      map_add' := fun _ _ => Prod.ext (Subsingleton.elim _ _) rfl }
+  { step := l.step
+    order := l.order
+    kernel := fun x => l.kernel (pull x)
+    regular := by
+      obtain ⟨L, q, hl⟩ := l.regular
+      refine ⟨|L|, q, hl.comp_hom A (fun x => ?_)⟩
+      change max ‖(0 : Rows 0)‖ (max _ _) ≤ ‖x‖
+      rw [norm_zero]
+      refine max_le (norm_nonneg _) (max_le ?_ ?_)
+      · exact (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2 fun b =>
+          (norm_le_pi_norm x.2.1 (a b)).trans ((norm_fst_le x.2).trans (norm_snd_le x))
+      · apply (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2
+        intro j
+        exact (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2 fun b =>
+          (norm_le_pi_norm (x.2.2 j) (a b)).trans
+            ((norm_le_pi_norm x.2.2 j).trans ((norm_snd_le x.2).trans (norm_snd_le x))) }
+
+/-- Extend a projection to the two newly appended coordinates. -/
+private def nextAddr {s k : ℕ} (a : Fin (s+s) → Fin (k+k)) :
+    Fin ((s+1)+(s+1)) → Fin ((k+1)+(k+1)) :=
+  Fin.addCases
+    (Fin.lastCases (vecAddr k) (fun j => oldAddr (a (Fin.castAdd s j))))
+    (Fin.lastCases (regAddr k) (fun j => oldAddr (a (Fin.natAdd s j))))
+
+/-- The extended projection also selects the new vector and register in their own halves. -/
+private lemma snocRow_project {s k : ℕ} (a : Fin (s+s) → Fin (k+k))
+    (x : Rows (s+s)) (y : Rows (k+k)) (ha : ∀ j, y (a j) = x j) (g h : ℝ)
+    (b : Fin ((s+1)+(s+1))) :
+    snocRow y g h (nextAddr a b) = snocRow x g h b := by
+  refine Fin.addCases (fun j => ?_) (fun j => ?_) b
+  · refine Fin.lastCases ?_ (fun u => ?_) j
+    · simp [nextAddr, vecAddr, snocRow]
+    · simp only [nextAddr, Fin.addCases_left, Fin.lastCases_castSucc, snocRow_old, ha] <;>
+        simp only [snocRow, Fin.append_left, Fin.snoc_castSucc]
+  · refine Fin.lastCases ?_ (fun u => ?_) j
+    · simp [nextAddr, regAddr, snocRow]
+    · simp only [nextAddr, Fin.addCases_right, Fin.lastCases_castSucc, snocRow_old, ha] <;>
+        simp only [snocRow, Fin.append_right, Fin.snoc_castSucc]
+
+/-- Replay both outputs of every probe line, including registers of arbitrary outer order. -/
+private lemma replay_probe {p : ℕ} (Q : PrimitiveProgram H (d+1) 0) (s : ℕ) :
+    BuildRows (p := p) (fun T => ∃ a : Fin (s+s) → T.Addr, ∀ w i j,
+      T.row w i (a j) = Q.rows s 0 w.z i j) := by
+  induction s with
+  | zero => exact fun S => ⟨S, keeps_refl S, Fin.elim0, fun _ _ j => Fin.elim0 j⟩
+  | succ s ih =>
+    intro S
+    obtain ⟨T, hST, a, ha⟩ := ih S
+    let l := RowLine.ofProgram Q s
+    let m : RowLine H d p T.length := l.replay a
+    refine ⟨T.emit m, keeps_trans hST (keeps_emit T m), nextAddr a, ?_⟩
+    intro w i b
+    let w₀ : MuSample H d 0 := ⟨w.n, w.pos, 0, w.z⟩
+    let x := Q.rows s 0 w.z
+    have hx (j : Fin w.n) : (fun u => T.row w j (a u)) = x j := funext (ha w j)
+    have hh : m.regValue w (T.row w) = l.regValue w₀ x := by
+      funext j
+      cases hs : l.step <;> simp only [m, RowLine.regValue, RowLine.replay, hs, hx, w₀]
+    have hg : vectorValue m.step w (m.regValue w (T.row w)) =
+        vectorValue l.step w₀ (l.regValue w₀ x) := by
+      change vectorValue l.step w _ = _
+      cases l.step <;> simp only [vectorValue, hh]
+    rw [primitive_rows_succ Q s w₀]
+    change snocRow (T.row w i) (vectorValue m.step w (m.regValue w (T.row w)) i)
+        (m.regValue w (T.row w) i) (nextAddr a b) =
+      snocRow (x i) (vectorValue l.step w₀ (l.regValue w₀ x) i) (l.regValue w₀ x i) b
+    rw [hg, hh]
+    exact snocRow_project a (x i) (T.row w i) (ha w i) _ _ b
+
+private def RowPrefix.Decodes {p : ℕ} (S : RowPrefix H d p) (v : RowField H d p) : Prop :=
+  ∃ D : PairKernel S.Addr, MuKernelPL D ∧ ∀ w i j, D (S.row w i) (S.row w j) = v w i j
+
+private def RowPrefix.Stores {p : ℕ} (S : RowPrefix H d p)
+    (v : (w : MuSample H d p) → Fin w.n → ℝ) : Prop :=
+  ∃ b : S.Addr, ∀ w i, S.row w i b = v w i
+
+/-- A decoder reads an extended prefix by composing with the address map on each row. -/
+private lemma preserves_decode {p : ℕ} {S T : RowPrefix H d p} {v : RowField H d p}
+    (hST : S.Keeps T) (hv : S.Decodes v) : T.Decodes v := by
+  obtain ⟨a, ha⟩ := hST
+  obtain ⟨D, hD, h⟩ := hv
+  refine ⟨fun x y => D (x ∘ a) (y ∘ a), fun x y hx hy =>
+    hD (fun j => x (a j)) (fun j => y (a j)) (fun j => hx (a j)) (fun j => hy (a j)), ?_⟩
+  have he w i : T.row w i ∘ a = S.row w i := funext (ha w i)
+  intro w i j
+  simpa only [he] using h w i j
+
+/-- Carry a stored coordinate through an extension. -/
+private lemma preserves_store {p : ℕ} {S T : RowPrefix H d p} {v}
+    (hST : S.Keeps T) (hv : S.Stores v) : T.Stores v := by
+  obtain ⟨a, ha⟩ := hST
+  obtain ⟨b, hb⟩ := hv
+  exact ⟨a b, fun w i => (ha w i b).trans (hb w i)⟩
+
+/-- A stored row value is decoded by projecting the anchor. -/
+private lemma decode_store {p : ℕ} {S : RowPrefix H d p} {v} (hv : S.Stores v) :
+    S.Decodes (fun w i _ => v w i) := by
+  obtain ⟨b, hb⟩ := hv
+  exact ⟨fun x _ => x b, fun _ _ hx _ => hx b, fun w i _ => hb w i⟩
+
+/-- A one-copy kernel reads the anchor and one complete copied row in the product sup norm. -/
+private def pairLine {p k : ℕ} (op : Option (Fin H × Bool))
+    (D : PairKernel (Fin (k+k))) (hD : MuKernelPL D) : RowLine H d p k where
+  step := match op with
+    | none => .register
+    | some (a, tr) => .matMul a tr 1
+  order := 1
+  kernel := fun x => D x.2.1 (x.2.2 0)
+  regular := by
+    let m := k+k
+    let A : (Rows p × Slots k 1) →+ Rows (m+m) :=
+      { toFun := fun x => Fin.append x.2.1 (x.2.2 0)
+        map_zero' := by
+          funext a
+          exact Fin.addCases (fun j => by simp) (fun j => by simp) a
+        map_add' := fun _ _ => by
+          funext a
+          exact Fin.addCases (fun j => by simp) (fun j => by simp) a }
+    have hA (x : Rows p × Slots k 1) : ‖A x‖ ≤ ‖x‖ := by
+      apply (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2
+      intro b
+      refine Fin.addCases (fun j => ?_) (fun j => ?_) b
+      · change ‖Fin.append x.2.1 (x.2.2 0) (Fin.castAdd m j)‖ ≤ ‖x‖
+        rw [Fin.append_left]
+        exact (norm_le_pi_norm x.2.1 j).trans ((norm_fst_le x.2).trans (norm_snd_le x))
+      · change ‖Fin.append x.2.1 (x.2.2 0) (Fin.natAdd m j)‖ ≤ ‖x‖
+        rw [Fin.append_right]
+        exact (norm_le_pi_norm (x.2.2 0) j).trans
+          ((norm_le_pi_norm x.2.2 0).trans ((norm_snd_le x.2).trans (norm_snd_le x)))
+    let f (u : Rows (m+m)) := D (fun j => u (Fin.castAdd m j)) (fun j => u (Fin.natAdd m j))
+    obtain ⟨L, q, hf⟩ := hD (fun j u => u (Fin.castAdd m j)) (fun j u => u (Fin.natAdd m j))
+      (fun j => Blocks.PLx.coord _) (fun j => Blocks.PLx.coord _)
+    have hpl : Limits.PLn f L q := hf
+    have he (x : Rows p × Slots k 1) : f (A x) = D x.2.1 (x.2.2 0) := by
+      change D (fun j => Fin.append x.2.1 (x.2.2 0) (Fin.castAdd m j))
+          (fun j => Fin.append x.2.1 (x.2.2 0) (Fin.natAdd m j)) = _
+      simp only [Fin.append_left, Fin.append_right]
+    exact ⟨|L|, q, by simpa only [he] using hpl.comp_hom A hA⟩
+
+/-- Evaluation at the unique copy coordinate reindexes the whole sum, collisions included. -/
+private lemma pairLine_reg {p k : ℕ} (op : Option (Fin H × Bool))
+    (D : PairKernel (Fin (k+k))) (hD : MuKernelPL D) (w : MuSample H d p)
+    (x : Fin w.n → Rows (k+k)) (i : Fin w.n) :
+    (pairLine op D hD).regValue w x i = (∑ j, D (x i) (x j)) / w.n := by
+  have hs : (∑ b : Fin 1 → Fin w.n, D (x i) (x (b 0))) = ∑ j, D (x i) (x j) :=
+    Fintype.sum_equiv (Equiv.funUnique (Fin 1) (Fin w.n)) _ _ fun _ => rfl
+  cases op with
+  | none => simp only [RowLine.regValue, pairLine, pow_one, hs]
+  | some op =>
+    obtain ⟨a, tr⟩ := op
+    simp only [RowLine.regValue, pairLine, pow_one, hs]
+
+/-- The newest outer register is the last coordinate in the second half. -/
+private lemma emit_reg {p : ℕ} (S : RowPrefix H d p) (l : RowLine H d p S.length) :
+    (S.emit l).Stores (fun w i => l.regValue w (S.row w) i) := by
+  refine ⟨regAddr S.length, fun w i => ?_⟩
+  change snocRow _ _ _ (Fin.natAdd (S.length+1) (Fin.last S.length)) = _
+  simp only [snocRow, Fin.append_right, Fin.snoc_last]
+
+/-- An input or matrix output occupies the newest coordinate in the first half. -/
+private lemma emit_vec {p : ℕ} (S : RowPrefix H d p) (l : RowLine H d p S.length) :
+    (S.emit l).Stores (fun w i => vectorValue l.step w (l.regValue w (S.row w)) i) := by
+  refine ⟨vecAddr S.length, fun w i => ?_⟩
+  change snocRow _ _ _ (Fin.castAdd (S.length+1) (Fin.last S.length)) = _
+  simp only [snocRow, Fin.append_left, Fin.snoc_last]
+
+/-- A row mean becomes an address usable by either operand of a later kernel. -/
+private lemma store_mean {p : ℕ} (S : RowPrefix H d p) {v : RowField H d p} (hv : S.Decodes v) :
+    ∃ T, S.Keeps T ∧ T.Stores (fun w i => (∑ j, v w i j) / w.n) := by
+  obtain ⟨D, hD, h⟩ := hv
+  let l : RowLine H d p S.length := pairLine none D hD
+  obtain ⟨b, hb⟩ := emit_reg S l
+  refine ⟨S.emit l, keeps_emit S l, b, fun w i => ?_⟩
+  simpa only [l, pairLine_reg, h] using hb w i
+
+/-- At positive width an unused copy leaves the anchor value intact. -/
+private lemma mean_const_row {n : ℕ} (hn : 0 < n) (c : ℝ) : (∑ _j : Fin n, c) / n = c := by
+  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+    mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn.ne' : (n : ℝ) ≠ 0)]
+
+/-- A matrix line supplies its diagonal operand to the original labelled matrix in either orientation. -/
+private lemma store_mat {p : ℕ} (S : RowPrefix H d p) {v : RowField H d p}
+    (hv : S.Decodes v) (a : Fin H) (tr : Bool) :
+    ∃ T, S.Keeps T ∧ T.Stores (fun w i => ∑ j, ((w.n : ℝ) ^ (-(1/2) : ℝ) *
+      (matrixEdge a tr i j : Edge H d w.n).noise w.z) * v w j j) := by
+  obtain ⟨D, hD, h⟩ := hv
+  let E : PairKernel S.Addr := fun x _ => D x x
+  have hE : MuKernelPL E := fun x _ hx _ => hD x x hx hx
+  let l : RowLine H d p S.length := pairLine (some (a, tr)) E hE
+  have hr (w : MuSample H d p) (i : Fin w.n) : l.regValue w (S.row w) i = v w i i := by
+    rw [pairLine_reg]
+    simpa only [E, h] using mean_const_row w.pos (D (S.row w i) (S.row w i))
+  obtain ⟨b, hb⟩ := emit_vec S l
+  refine ⟨S.emit l, keeps_emit S l, b, fun w i => ?_⟩
+  rw [hb]
+  have hpow : (w.n : ℝ) ^ (-(1/2) : ℝ) = 1 / Real.sqrt w.n := by
+    rw [Real.rpow_neg (Nat.cast_nonneg _), ← Real.sqrt_eq_rpow, one_div]
+  change vectorValue (.matMul a tr 1) w (l.regValue w (S.row w)) i = _
+  cases tr <;>
+    simp only [vectorValue, matrixEdge, Edge.noise, Programs.blk, Bool.false_eq_true, if_false,
+      if_pos rfl, if_true, Ops.linear_apply, Ops.linearT_apply, one_mul, hr, hpow, Finset.mul_sum,
+      Finset.sum_mul] <;>
+    exact Finset.sum_congr rfl fun _ _ => by ring
+
+/-- Polynomial growth of the derivative bounds the slope on the segment between two inputs. -/
+private lemma row_activation_pl {φ : ℝ → ℝ} (hd : Differentiable ℝ φ)
+    (h : Blocks.PLx (fun z : Rows 1 => deriv φ (z 0))) : Blocks.PLx (fun z : Rows 1 => φ (z 0)) := by
+  obtain ⟨L, q, h⟩ := h
+  have hpl : Limits.PLn (fun z : Rows 1 => deriv φ (z 0)) L q := h
+  refine ⟨|deriv φ 0| + |L|, q+1, fun u v => ?_⟩
+  let R := ‖u‖ + ‖v‖
+  have hR : 0 ≤ R := add_nonneg (norm_nonneg _) (norm_nonneg _)
+  have hb (t : ℝ) (ht : t ∈ Set.Icc (-R) R) :
+      ‖deriv φ t‖ ≤ (|deriv φ 0| + |L|) * (1 + ‖u‖ + ‖v‖) ^ (q+1) := by
+    have ht' : ‖(fun _ : Fin 1 => t)‖ ≤ R :=
+      (pi_norm_le_iff_of_nonneg hR).2 fun _ =>
+        (Real.norm_eq_abs t).le.trans (abs_le.mpr ht)
+    have hbase : 1 + ‖(fun _ : Fin 1 => t)‖ ≤ 1 + ‖u‖ + ‖v‖ := by
+      dsimp only [R] at ht'
+      linarith only [ht']
+    rw [Real.norm_eq_abs]
+    exact (hpl.growth (fun _ => t)).trans
+      (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbase _) (by positivity))
+  have hm (z : Rows 1) (hz : ‖z‖ ≤ R) : z 0 ∈ Set.Icc (-R) R := by
+    have hz' : |z 0| ≤ ‖z‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm z (0 : Fin 1)
+    exact abs_le.mp (hz'.trans hz)
+  have hs := (convex_Icc (-R) R).norm_image_sub_le_of_norm_deriv_le (fun x _ => hd x) hb
+    (hm v (le_add_of_nonneg_left (norm_nonneg u))) (hm u (le_add_of_nonneg_right (norm_nonneg v)))
+  rw [Real.norm_eq_abs, Real.norm_eq_abs] at hs
+  exact hs.trans (mul_le_mul_of_nonneg_left
+    (by simpa only [Pi.sub_apply, Real.norm_eq_abs] using norm_le_pi_norm (u-v) (0 : Fin 1))
+    (by positivity))
+
+private abbrev Lowerable {p : ℕ} (v : RowField H d p) :=
+  BuildRows (fun S => S.Decodes v)
+
+/-- Binary pointwise operations share the prefix produced for their first operand. -/
+private lemma lower_binary {p : ℕ} {f g : RowField H d p} (hf : Lowerable f) (hg : Lowerable g)
+    (op : ℝ → ℝ → ℝ) (hop : ∀ {k} {x y : Rows k → ℝ}, Blocks.PLx x → Blocks.PLx y →
+      Blocks.PLx (fun w => op (x w) (y w))) : Lowerable (fun w i j => op (f w i j) (g w i j)) := by
+  intro S
+  obtain ⟨T, hST, hT⟩ := hf S
+  obtain ⟨U, hTU, E, hE, he⟩ := hg T
+  obtain ⟨D, hD, hd⟩ := preserves_decode hTU hT
+  exact ⟨U, keeps_trans hST hTU, fun x y => op (D x y) (E x y),
+    fun x y hx hy => hop (hD x y hx hy) (hE x y hx hy), fun w i j => by rw [hd, he]⟩
+
+/-- Induct on the two-row syntax, retaining both operands until a mean or MatMul consumes one. -/
+private lemma lower_row_expr {p : ℕ} {v : RowField H d p} (hv : RowExpr v) : Lowerable v := by
+  classical
+  induction hv with
+  | @scalar f hf =>
+    intro S
+    obtain ⟨L, q, h⟩ := hf
+    have hpl : Limits.PLn f L q := h
+    let A : (Rows p × Slots S.length 0) →+ Rows p := AddMonoidHom.fst _ _
+    let l : RowLine H d p S.length := .register (r := 0) (fun x => f x.1)
+      ⟨|L|, q, hpl.comp_hom A norm_fst_le⟩
+    obtain ⟨b, hb⟩ := emit_reg S l
+    refine ⟨S.emit l, keeps_emit S l, decode_store (v := fun w _ => f w.c) ⟨b, ?_⟩⟩
+    intro w i
+    simpa [l, RowLine.register, RowLine.regValue] using hb w i
+  | input b =>
+    intro S
+    let l : RowLine H d p S.length := { RowLine.zero with step := .input b }
+    exact ⟨S.emit l, keeps_emit S l, decode_store (emit_vec S l)⟩
+  | probe A =>
+    intro S
+    obtain ⟨T, hST, a, ha⟩ := replay_probe A.program A.K S
+    refine ⟨T, hST, fun x _ => A.test (x ∘ a), fun x _ hx _ =>
+      Blocks.PLx.comp_pl A.regular (fun j => hx (a j)), fun w i _ => ?_⟩
+    exact congrArg A.test (funext (ha w i))
+  | @map r f hf v _ ih =>
+    intro S
+    obtain ⟨T, hST, hT⟩ := collect_rows (fun b T => T.Decodes (v b))
+      (fun _ => preserves_decode) ih S
+    choose D hD hd using hT
+    refine ⟨T, hST, fun x y => f (fun b => D b x y), fun x y hx hy =>
+      Blocks.PLx.comp_pl hf (fun b => hD b x y hx hy), fun w i j => ?_⟩
+    exact congrArg f (funext fun b => hd b w i j)
+  | @activation φ hd hφ v _ ih =>
+    intro S
+    obtain ⟨T, hST, D, hD, he⟩ := ih S
+    refine ⟨T, hST, fun x y => φ (D x y), ?_, fun w i j => congrArg φ (he w i j)⟩
+    intro k x y hx hy
+    exact Blocks.PLx.comp_pl (row_activation_pl hd hφ)
+      (s := fun _ w => D (fun b => x b w) (fun b => y b w)) (fun _ => hD x y hx hy)
+  | mul _ _ ih₁ ih₂ => exact lower_binary ih₁ ih₂ (· * ·) (fun hx hy => hx.mul hy)
+  | sub _ _ ih₁ ih₂ => exact lower_binary ih₁ ih₂ (· - ·) (fun hx hy => hx.sub hy)
+  | @sum r v _ ih =>
+    intro S
+    obtain ⟨T, hST, hT⟩ := collect_rows (fun b T => T.Decodes (v b))
+      (fun _ => preserves_decode) ih S
+    choose D hD hd using hT
+    exact ⟨T, hST, fun x y => ∑ b, D b x y, fun x y hx hy =>
+      Blocks.PLx.sum Finset.univ (fun b _ => hD b x y hx hy),
+      fun w i j => Finset.sum_congr rfl fun b _ => hd b w i j⟩
+  | swap _ ih =>
+    intro S
+    obtain ⟨T, hST, D, hD, he⟩ := ih S
+    exact ⟨T, hST, fun x y => D y x, fun x y hx hy => hD y x hy hx, fun w i j => he w j i⟩
+  | column _ ih =>
+    intro S
+    obtain ⟨T, hST, D, hD, he⟩ := ih S
+    exact ⟨T, hST, fun _ y => D y y, fun _ y _ hy => hD y y hy hy, fun w _ j => he w j j⟩
+  | mean _ ih =>
+    intro S
+    obtain ⟨T, hST, hd⟩ := ih S
+    obtain ⟨U, hTU, hu⟩ := store_mean T hd
+    exact ⟨U, keeps_trans hST hTU, decode_store hu⟩
+  | mat k tr _ ih =>
+    intro S
+    obtain ⟨T, hST, hd⟩ := ih S
+    obtain ⟨U, hTU, hu⟩ := store_mat T hd k tr
+    exact ⟨U, keeps_trans hST hTU, decode_store hu⟩
+
+/-- Materialize a diagonal without introducing any dependence on the copied row. -/
+private lemma store_diagonal {p : ℕ} {v : RowField H d p} (hv : RowExpr v) :
+    BuildRows (fun S => S.Stores (fun w i => v w i i)) := by
+  intro S
+  obtain ⟨T, hST, D, hD, hd⟩ := lower_row_expr hv S
+  have ht : T.Decodes (fun w i _ => v w i i) :=
+    ⟨fun x _ => D x x, fun x _ hx _ => hD x x hx hx, fun w i _ => hd w i i⟩
+  obtain ⟨U, hTU, b, hb⟩ := store_mean T ht
+  exact ⟨U, keeps_trans hST hTU, b, fun w i => (hb w i).trans (mean_const_row w.pos _)⟩
+
 /-- Lower a finite family of two-row expressions into one primitive program on the original draw. -/
 private lemma compile_row_exprs {p : ℕ} {ι : Type} [Finite ι] (v : ι → RowField H d p)
     (hv : ∀ a, RowExpr (v a)) (F : PairKernel ι) (hF : MuKernelPL F) :
@@ -233,13 +736,21 @@ private lemma compile_row_exprs {p : ℕ} {ι : Type} [Finite ι] (v : ι → Ro
         (∀ a, P.rows K w.c w.z i (addr a) = v a w i i) ∧
           P.rows K w.c w.z i result =
             (∑ j, F (fun a => v a w i i) (fun a => v a w j j)) / w.n := by
-  -- Keep a PL decoder on two rows for each operand. Append operand prefixes successively,
-  -- relabelling both halves of the row and retaining the original input and matrix labels.
-  -- Replay probe lines with their zero scalar tuple. Scalar reads, arithmetic and swaps
-  -- compose decoders; the mean-value bound from the PL derivative handles activation.
-  -- Materialize a mean by an order-one register and a matrix operand by its diagonal
-  -- decoder on the MatMul line. Finally store each diagonal and one order-one F register.
-  sorry
+  classical
+  let S₀ : RowPrefix H d p := ⟨0, .nil⟩
+  obtain ⟨S, _, hall⟩ := collect_rows (fun a T => T.Stores (fun w i => v a w i i))
+    (fun _ => preserves_store) (fun a => store_diagonal (hv a)) S₀
+  choose addr ha using hall
+  have hkernel : S.Decodes (fun w i j => F (fun a => v a w i i) (fun a => v a w j j)) := by
+    refine ⟨fun x y => F (x ∘ addr) (y ∘ addr), fun x y hx hy =>
+      hF (fun a => x (addr a)) (fun a => y (addr a)) (fun a => hx (addr a)) (fun a => hy (addr a)), ?_⟩
+    intro w i j
+    have he (b : Fin w.n) : S.row w b ∘ addr = fun a => v a w b b := funext fun a => ha a w b
+    simp only [he]
+  obtain ⟨T, ⟨e, he⟩, b, hb⟩ := store_mean S hkernel
+  refine ⟨T.tape.program, T.length, e ∘ addr, b, fun w i => ?_⟩
+  rw [T.tape.correct w T.tape.program (fun _ _ => rfl)]
+  exact ⟨fun a => (he w i (addr a)).trans (ha a w i), hb w i⟩
 
 private abbrev TensorField (H d p : ℕ) := (w : MuSample H d p) → Weights H d w.n
 
