@@ -42,8 +42,8 @@ class FrontendError(RuntimeError):
 
 
 class MissingScale(KeyError):
-    """A rule needs what the evaluation leaves unset (`rulelang` `Need`, its argument names what): a scale, an attribute
-    or a slot."""
+    """A rule needs what the evaluation leaves unset (`rulelang` `Need`; args: what, a scale, an attribute or a slot,
+    and the parameter of the op whose rule needs it, None for a parameter-free op)."""
 
 
 class UnsupportedMeasurementError(RuntimeError):

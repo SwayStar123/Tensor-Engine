@@ -324,7 +324,7 @@ def _eval_Case(node, env) -> list:
 def _eval_Need(node, env) -> list:
     terms = evaluate(node.e, env)
     if not terms:
-        raise MissingScale(node.what)
+        raise MissingScale(node.what, None if env.op.param is None else env.op.param.name)
     return terms
 
 

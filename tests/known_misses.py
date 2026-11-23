@@ -65,16 +65,17 @@ _V41_CHANGES = ("undiagnosed: joint change rows offset about -1/2 (mHC and compr
 _UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
 _FROZEN_ZERO = ("the derivation cannot evaluate a group's step alone: the other mHC bias parameters stay exactly "
                 "zero, which the bias rule's scale cannot express (`Need(grown)`)")
-# The release models' misses (tests/test_release_checks.py at its CPU sizes): (model, group, cause, todo, {check key:
-# measured}); each fails every coefficient of its model (`verification.failed`) and blocks the release.
+# The release models' misses (tests/test_release_checks.py at its CPU sizes): (model, group, cause, todo, category its
+# ratchet pins, {check key: measured}); each fails every coefficient of its model (`verification.failed`) and blocks
+# the release.
 _RELEASE = (
-    ("llama dense", "release conformance", _JOINT_LOGITS, _JOINT_TODO, {
+    ("llama dense", "release conformance", _JOINT_LOGITS, _JOINT_TODO, "miss", {
         ("width", "delta", "out.weight"): "slope -0.35 se 0.006 against +0.00",
     }),
-    ("llama gdn", "release conformance", _JOINT_LOGITS, _JOINT_TODO, {
+    ("llama gdn", "release conformance", _JOINT_LOGITS, _JOINT_TODO, "miss", {
         ("width", "delta", "out.weight"): "slope -0.45 se 0.007 against +0.00",
     }),
-    ("llama kda", "release conformance", _KDA_GATE, _RELEASE_TODO, {
+    ("llama kda", "release conformance", _KDA_GATE, _RELEASE_TODO, "miss", {
         ("width", "delta", "blocks.0.mixer.f_up.weight"): "slope -0.32 se 0.003 against +0.00",
         ("width", "delta", "blocks.0.mixer.decay_bias"): "slope -0.29 se 0.003 against +0.00",
         ("width", "delta", "bounded_decay"): "slope -0.34 se 0.004 against +0.00",
@@ -90,15 +91,15 @@ _RELEASE = (
         ("width", "delta", "bounded_decay_2"): "slope -0.50 se 0.011 against +0.00",
         ("width", "delta", "view_13"): "slope -0.50 se 0.011 against +0.00",
     }),
-    ("llama kda", "release conformance", _JOINT_LOGITS, _JOINT_TODO, {
+    ("llama kda", "release conformance", _JOINT_LOGITS, _JOINT_TODO, "miss", {
         ("width", "delta", "out.weight"): "slope -0.43 se 0.006 against +0.00",
     }),
-    ("deepseek_v41", "release conformance", _WRONG_EXPONENT, _RELEASE_TODO, {
+    ("deepseek_v41", "release conformance", _WRONG_EXPONENT, _RELEASE_TODO, "miss", {
         ('depth', 'grad', 'sinkhorn_2'): 'slope -0.45 se 0.023 against +0.00',
         ('depth', 'grad', 'sinkhorn_3'): 'slope -0.43 se 0.023 against +0.00',
         ('depth', 'param', 'enc.0.attn.hc.alpha_pre'): 'slope -1.05 se 0.109 against -2.00',
     }),
-    ("deepseek_v41", "release conformance", _V41_CHANGES, _RELEASE_TODO, {
+    ("deepseek_v41", "release conformance", _V41_CHANGES, _RELEASE_TODO, "miss", {
         ('width', 'delta', 'enc.0.attn.hc.fn.weight'): 'slope -0.33 se 0.003 against +0.00',
         ('width', 'delta', 'getitem_2'): 'slope -0.37 se 0.010 against +0.00',
         ('width', 'delta', 'mul'): 'slope -0.50 se 0.018 against +0.00',
@@ -135,7 +136,7 @@ _RELEASE = (
         ('width', 'delta', 'mul_27'): 'slope -0.49 se 0.009 against +0.00',
         ('width', 'delta', 'head.weight'): 'slope -0.41 se 0.003 against +0.00',
     }),
-    ("deepseek_v41", "release conformance", _UNDERPOWERED, _RELEASE_TODO, {
+    ("deepseek_v41", "release conformance", _UNDERPOWERED, _RELEASE_TODO, "underpowered", {
         ('depth', 'param', 'enc.0.attn.hc.alpha_post'):
             'slope -0.75 se 0.083 against -1.00: underpowered, needs ~108 seeds',
         ('depth', 'param', 'enc.0.attn.hc.alpha_res'):
@@ -245,7 +246,7 @@ _RELEASE = (
             'slope -0.63 se 0.061 against -0.50: underpowered, needs ~62 seeds',
         ('width', 'param', 'collapse.alpha'): 'slope -1.48 se 0.078 against -1.50: underpowered, needs ~96 seeds',
     }),
-    ("deepseek_v41", "release first step", _FROZEN_ZERO, _RELEASE_TODO, {
+    ("deepseek_v41", "release first step", _FROZEN_ZERO, _RELEASE_TODO, "undetermined", {
         ('width', 'delta', 'embed.weight -> embed.weight'): 'slope +0.00, no derived exponent',
         ('width', 'delta', 'enc.0.attn.hc.alpha_pre -> mul'): 'slope -0.06, no derived exponent',
         ('width', 'delta', 'enc.0.attn.hc.base_pre -> enc.0.attn.hc.base_pre'): 'slope +0.74, no derived exponent',
@@ -883,8 +884,8 @@ MISSES: tuple[Miss, ...] = (
          "todo P0.10.3 'Frontend reach'; "
          "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
          0.2189),
-    *(Miss(group, key, measured, cause, todo, model=model)
-      for model, group, cause, todo, found in _RELEASE for key, measured in found.items()),
+    *(Miss(group, key, measured, cause, todo, category, model=model)
+      for model, group, cause, todo, category, found in _RELEASE for key, measured in found.items()),
 )
 
 
