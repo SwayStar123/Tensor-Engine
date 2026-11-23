@@ -25,9 +25,10 @@ large source cannot dominate the weights), values the raw sources. With n = the 
   logit-change bound), times alpha_s (g . (v_s - h)) of the value path's size, so it never exceeds the value path and
   is left out.
 * the query's gradient: sum_s alpha_s (g . (v_s - h)) u_s, the adjoint of the weights' change (`logit_read`) with its
-  gains: weight 1/n times g times the sources summed as the state (no count over the sources: it is the state's own
-  depth sum) times the features' gain on g . v_s (coherent in training, independent at init: there a bound where a
-  norm follows the read, `QUERY_UPDATE`).
+  gains: weight 1/n times g times the sources' sum (no count over the sources: it is their own depth sum) times the
+  features' gain on g . v_s (coherent in training, independent at init). The sources' sum is the state where the loss
+  sees the read's scale; where it does not (a norm after the read), g is orthogonal to the state and the sum is the
+  writes' depth sum, which the solver passes as the stack's scale (`STATE_DIRECTION`, `solve.read_states`).
 """
 from __future__ import annotations
 
@@ -69,11 +70,27 @@ QUERY_UPDATE = Stated(
     "at every source moves no weight), so over their incoherent parts and at most a width's worth of sources the "
     "logit changes have O(1) l2 norm, and by Cauchy-Schwarz the init entries' re-weighting is within their "
     "CLT sum (bounded within the start by `depth_push`), its changes summed by channel (`rules.depth_coherence`). The "
-    "query's gradient, this read's adjoint, carries its gains (the weight, g, the state, no count over the sources); "
-    "under a norm after the read, g is orthogonal to the read, so at init it sees only the entries besides the one "
-    "carrying the state (the start): the state is then a bound. A read at block l is the state over l, read at the "
-    "representative block's l = L: under a norm after it the 1/l cancels in its query's gradient; without one the "
-    "early queries' gradients are up to L / l larger (`EARLY_READS`)")
+    "query's gradient, this read's adjoint, carries its gains (the weight, g, the sources' sum, no count over the "
+    "sources). Behind a norm the read's change along the read is invisible to the loss, so the state is a bound for "
+    "this change where the gradient reads the writes' sum (`STATE_DIRECTION`). A read at block l is the state over "
+    "l, read at the representative block's l = L: under a norm after it the 1/l cancels in its query's gradient; "
+    "without one the early queries' gradients are up to L / l larger (`EARLY_READS`)")
+
+
+STATE_DIRECTION = Stated(
+    "depth read direction",
+    "where the loss ignores a read's scale (a normaliser after it: not `solve.profiled_reads`) its gradient g is "
+    "orthogonal to the read (Euler), which at spread weights is the stack's state over n. The query's gradient "
+    "sum_s alpha_s (g . v_s) u_s then sees each source by its part orthogonal to the state: the start, which carries "
+    "the state alone, only through g . v_0 = -g . (the writes' sum). So the sources are read at the writes' depth sum "
+    "(`solve.read_states`), beside the in-block partial sum, not at the state. At init an equality for uncorrelated "
+    "entries (`depth_push.UNCORRELATED`; tied ones: one vector) and g isotropic in the state's complement, approached "
+    "from above in the depth: for uncorrelated writes summing to b beside a start of RMS a, (sum_s |P v_s|^2)^1/2 is "
+    "b (2 a^2 + b^2)^1/2 / (a^2 + b^2)^1/2. In training a bound (the writes' changes summed by channel), attained "
+    "once they have grown to the start; a stack whose update keeps no depth sum (a renormalised one) is read at its "
+    "state, a bound. A read at block l sees the l writes so far: read at the representative block's L, the early "
+    "queries' gradients are over-stated by up to (L / l)^1/2 at init (their mean square over the blocks is the "
+    "representative's up to a constant), L / l in coherent training")
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
@@ -123,12 +140,13 @@ FEATURES = Var("output_size")
 
 def source_read(how: str, stated: tuple[Stated, ...] = ()) -> Expr:
     """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s (alpha_s's gradient) sums over the features as
-    ``how``, under ``stated``; weighted 1/n, the sources sum as the state (`QUERY_UPDATE`)."""
+    ``how``, under ``stated``; weighted 1/n, the sources sum to the scale the solver reads the stack at (the state, or
+    the writes' depth sum where the loss ignores the read's scale: `STATE_DIRECTION`) or the partial sum."""
     features = Term(SumGains(FEATURES, how), 0, 1)
     return Sum(MaxOf(Each(Item("input"))), Under(stated, features, FEATURES) if stated else features, WEIGHT)
 
 
-# coherent in training, independent at init, there over uncorrelated sources (their sum: the state)
+# coherent in training, independent at init, there over uncorrelated sources (their sum)
 GRADIENT = Cat(source_read("aligned"), source_read("independent", (COEFFICIENT_GRADIENT_INDEPENDENCE,)))
 
 
@@ -201,6 +219,11 @@ class DepthRead(Primitive):
         """`EARLY_READS` where the loss sees this read's scale (`solve.profiled_reads`)."""
         from ..solve import profiled_reads       # cycle: solve imports the primitives
         return (EARLY_READS,) if op.output.name in profiled_reads(d.graph) else ()
+
+    def post_solve_premises(self, op, d, readers):
+        """`STATE_DIRECTION` where the loss ignores this read's scale (`solve.read_states`)."""
+        from ..solve import profiled_reads       # cycle: solve imports the primitives
+        return () if op.output.name in profiled_reads(d.graph) else (STATE_DIRECTION,)
 
     def eps_moment(self, op, ins):
         return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)
@@ -483,9 +506,57 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
     return Deviation("param", gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend)
 
 
+STATE_SHARE = ("at these depths a query's sources are not yet a dominant start beside its writes' sum "
+               "(`STATE_DIRECTION`): the share of their mean square orthogonal to the state, 1 - sum_s r_s^4 / "
+               "(sum_s r_s^2)^2 over uncorrelated sources of RMS r_s, falls to its depth exponent from above, and block "
+               "1's read of the start alone has no gradient")
+
+
+def state_share(model, read, seq: int) -> float:
+    """`STATE_SHARE`: 1/2 log of the mean, over the blocks' copies of ``read`` (a read after the blocks: its one), of
+    the share of its sources' mean square orthogonal to their sum, at their predicted RMS
+    (`GraphModel.predicted_rms`): the start, the entries written so far and the partial sum."""
+    from ..roles import blocks
+    start = stack_start(read.inputs[0])
+    block = blocks(model.graph)[start.output.name]
+    rms = model.predicted_rms(seq)
+    first = rms[start.inputs[0].name][0] ** 2
+    written = [[x ** 2 for x in entries] for entries in zip(*(rms[update.inputs[1].name] for update in block.updates))]
+    shares = []
+    for layer in range(len(written)) if read in block.ops else [len(written)]:
+        squares = [first, *(x for entries in written[:layer] for x in entries),
+                   *(rms[t.name][layer] ** 2 for t in read.inputs[1:])]
+        shares.append(1 - sum(x * x for x in squares) / sum(squares) ** 2)
+    return 0.5 * math.log(sum(shares) / len(shares))
+
+
+def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
+    """`STATE_SHARE`'s bend of each query's gradient slope along depth at a conformance case's settings (``kwargs``),
+    by query: the least-squares slope of `state_share` over the ratios, less the exponent it tends to (the writes'
+    depth sum over the state, `Primitive.depth_share`)."""
+    import numpy as np
+    from . import of
+    from ..parameterization import parameterize
+    from ..roles import blocks
+    from ..solve import derive_for
+    from ..torch_model import AxisRatios, GraphModel, Shape
+    d = derive_for(graph, optimizer, init_independent_of=kwargs.get("init_independent_of", ("depth",)))
+    rules_, ratios = parameterize(d, optimizer), kwargs.get("ratios", (1, 2, 4))
+    models = [GraphModel(graph, d, rules_, Shape(kwargs["base"], AxisRatios({"depth": float(ratio)}),
+                                                 kwargs.get("base_depth", {}))) for ratio in ratios]
+    bends = {}
+    for op in (op for op in graph.ops if op.kind == DepthRead.kind):
+        stream = stack_start(op.inputs[0]).output
+        writes = mono_max(of(update).depth_share(update, d).init for update in blocks(graph)[stream.name].updates)
+        slope = np.polyfit(np.log(ratios), [state_share(model, op, kwargs["seq"]) for model in models], 1)[0]
+        bends[op.param.name] = float(slope) - float((writes - d.forward[stream.name]).get("depth"))
+    return bends
+
+
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     """The known deviations along ``axes`` (`validate.Deviation`): along depth, the pushed stack's forward, recorded as
-    its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2); along width, the final gain's gradient
+    its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2), and each query's gradient
+    (`STATE_SHARE`: offset by its derived bend, `state_direction_bends`); along width, the final gain's gradient
     (`final_gain_mean`, at the case's settings ``kwargs``) and the head's change (also the plain transformer's)."""
     from ..calculus import ADAM
     from ..validate import Deviation
@@ -493,6 +564,9 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     (push,) = (op for op in g.ops if op.kind == "depth_push")
     entries = stack_depth(push.output).get("depth")
     depth = (Deviation("forward", push.output.name, "upper", _ENTRIES, axis="depth", offset=-float(entries) / 2),)
+    if "depth" in axes:
+        depth += tuple(Deviation("param", query, "lower", STATE_SHARE, axis="depth", offset=bend)
+                       for query, bend in state_direction_bends(g, ADAM, kwargs).items())
     if "width" not in axes:
         return depth if "depth" in axes else ()
     width = (final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))

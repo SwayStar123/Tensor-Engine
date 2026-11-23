@@ -9,6 +9,7 @@
   its gradient sums over the blocks (`solve._repeated_reads`), measured along depth;
 * `roles.blocks`: per-layer ops inside a block that do not read the stream are repeated with the block.
 """
+import math
 import re
 from dataclasses import replace
 from fractions import Fraction
@@ -490,6 +491,125 @@ def test_measured_earliest_gradients_are_the_representatives():
         old = exponent - float(gain.get("depth"))
         assert abs(mean.narrow().value - exponent) <= ATTNRES_SIZES + mean.band, (name, mean)
         assert mean.rejects(old, at=exponent), (name, mean)
+
+
+def _query_gradient_gap(d, read: str, sources: Mono) -> Mono:
+    """The derived gradient of ``read``'s query over its rule's at the stack read at ``sources``."""
+    op = d.graph.tensors[read].producer
+    return d.params[read].grad - d.grad[read] - rules.param_activation(op, [sources], d.assumptions)
+
+
+def _writes_and_state(d, scale: str) -> tuple[Mono, Mono]:
+    """The push's own depth sum of its writes (`Primitive.depth_share`: at init; in training its change's too) and the
+    stack's state, at the gradient scale ``scale``."""
+    push = d.graph.tensors["push"].producer
+    share = primitives.of(push).depth_share(push, d)
+    if scale == "init":
+        return share.init, d.forward["stack"]
+    return mono_max([share.init, share.change]), d.trained("stack")
+
+
+@pytest.mark.parametrize("scale", ["training", "init"])
+@pytest.mark.parametrize("norm", [True, False])
+def test_a_query_sees_the_writes_where_the_loss_ignores_its_reads_scale(scale, norm):
+    """`depth_read.STATE_DIRECTION`: under a norm the read's gradient is orthogonal to the state, so its query's
+    gradient reads the stack at its writes' depth sum; a read whose scale the loss sees, at the state. At init the two
+    differ along depth; in training the writes' changes reach the start."""
+    from tensor_engine.primitives.depth_read import STATE_DIRECTION
+    d = derive_for(_plain_stack(norm), ADAM, Assumptions(gradient_scale=scale))
+    writes, state = _writes_and_state(d, scale)
+    assert (writes != state) == (scale == "init")
+    assert _query_gradient_gap(d, "read", writes if norm else state) == Mono()
+    assert _query_gradient_gap(d, "read_out", writes) == Mono()          # the final read is under a norm in both
+    assert STATE_DIRECTION in d.stated
+
+
+def test_reading_the_state_behind_a_norm_is_caught(monkeypatch):
+    """The mutation `solve.read_states` corrects: the solver passing every query the stack's state moves the normed
+    reads' init gradients up by exactly the state over the writes' sum."""
+    from tensor_engine import solve
+    monkeypatch.setattr(solve, "read_states", lambda *args: {})
+    d = derive_for(_plain_stack(norm=True), ADAM, Assumptions(gradient_scale="init"))
+    writes, state = _writes_and_state(d, "init")
+    for read in ("read", "read_out"):
+        assert _query_gradient_gap(d, read, writes) == state - writes != Mono(), read
+
+
+def test_a_stack_whose_update_keeps_no_depth_sum_is_read_at_its_state():
+    """A renormalised residual writing a depth stack bounds no sum of its writes (`Residual.depth_share`: not
+    derived), so its reads' queries keep the state, the bound (`solve.read_states`)."""
+    g = Graph()
+    vocab, d_model = g.dim("vocab"), g.dim("d_model", width=1)
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d_model, "embed"), "stack", depth=L(1))
+    stack = g.residual(stack, g.linear(g.norm(g.depth_read(stack, "read"), "ln"), d_model, "W"), "res",
+                       normalized="step")
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
+    d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
+    for read in ("read", "read_out"):
+        assert _query_gradient_gap(d, read, d.forward["stack"]) == Mono(), read
+
+
+IDENTITY_SHAPE = ({"width": 2, "depth": 16}, {"stack": 2})       # d_model 64, 32 blocks
+
+
+def query_gradient_ratios(sets: int, first: int = 0) -> dict[str, dict[str, Mean]]:
+    """Over ``sets`` seeds from ``first`` at init (`attnres_graph` at its Adam parameterization and `IDENTITY_SHAPE`,
+    the conformance case's loss): per query, the log of its executed gradient's RMS (the blocks' mean square, as
+    `validate.measure`) over each reading's from the same pass's tensors, g isotropic in the read's complement over
+    near-orthogonal keys: "writes", sum_pos |g|^2 sum_s |P v_s|^2 / (n^2 (N - 1)) with P off the state
+    (`depth_read.STATE_DIRECTION`); "state", sum_pos |g|^2 |S|^2 / (n^2 N)."""
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import mean_loss
+    g, d = attnres_adam()
+    rules_ = parameterize(d, ADAM)
+    reads = [op for op in g.ops if op.kind == "depth_read"]
+    push = g.tensors["push"].producer
+    logs: dict[str, dict[str, list[float]]] = {op.param.name: {"writes": [], "state": []} for op in reads}
+    for k in range(first, first + sets):
+        torch.manual_seed(k)
+        model = GraphModel(g, d, rules_, Shape(dict(ATTNRES_BASE), AxisRatios(IDENTITY_SHAPE[0]), IDENTITY_SHAPE[1]))
+        logits, rec = model(torch.randint(0, 64, (4, 16)), record=True, retain_grad=True)
+        mean_loss(g, logits, torch.randint(0, 64, (4, 16)), 4).backward()
+        start, entries = rec["embed"][0].detach().double(), [x.detach().double() for x in rec[push.inputs[1].name]]
+        for op in reads:
+            name = op.param.name
+            grads = [p.grad for key, p in model.params.items() if key.rsplit("__", 1)[0] == name]
+            sums = {"measured": 0.0, "writes": 0.0, "state": 0.0}
+            for i, grad in enumerate(grads):
+                layer = i if len(grads) > 1 else len(entries)          # the read after the blocks mixes them all
+                partial = [rec[t.name][layer].detach().double() for t in op.inputs[1:]]
+                v = torch.stack([start, *entries[:layer], *partial], 2)           # batch, positions, sources, features
+                n, features = v.shape[2:]
+                state = v.sum(2)
+                along = (v * state.unsqueeze(2)).sum(-1) ** 2 / state.pow(2).sum(-1, keepdim=True)
+                g2 = rec[op.output.name][i].grad.double().pow(2).sum(-1)
+                sums["measured"] += grad.pow(2).mean().item()
+                sums["writes"] += (g2 * (v.pow(2).sum(-1) - along).sum(2)).sum().item() / (n * n * (features - 1))
+                sums["state"] += (g2 * state.pow(2).sum(-1)).sum().item() / (n * n * features)
+            for reading in logs[name]:
+                logs[name][reading].append(0.5 * math.log(sums["measured"] / sums[reading]))
+    return {name: {reading: Mean.of(values) for reading, values in by.items()} for name, by in logs.items()}
+
+
+def test_executed_query_gradients_are_their_sources_parts_orthogonal_to_the_state():
+    """Executor at init, per block (`query_gradient_ratios`): each query's gradient is the "writes" reading's, within
+    the window its two approximations leave: 0 for orthogonal keys, the keys' mean term 1/2 log(1 + (n + 1) / N) for
+    isotropic ones (n the most sources, N the features), widened by the seed sets' band (Student t). The window was
+    checked on held-out seeds 100-115 (+0.09 .. +0.20, se at most 0.03); these are seeds 0-7. The state reading fails
+    it, with power at its derived distance, the sources' share orthogonal to the state (`depth_read.state_share`)."""
+    from tensor_engine.primitives.depth_read import state_share
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tests.slope_null import SETS
+    g, d = attnres_adam()
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(dict(ATTNRES_BASE), AxisRatios(IDENTITY_SHAPE[0]),
+                                                          IDENTITY_SHAPE[1]))
+    sources = model.shape.blocks(g, "stack") + 2               # the start, every block's entry, a partial sum
+    mean_term = 0.5 * math.log1p((sources + 1) / model.ctx.numel(g.tensors["stack"].dims))
+    for name, by in query_gradient_ratios(SETS).items():
+        writes, state = by["writes"].narrow(), by["state"]
+        assert -writes.band <= writes.value <= mean_term + writes.band, (name, writes)
+        assert state.value < -state.band and state.rejects(0.0, at=state_share(model, g.tensors[name].producer, 16)), (
+            name, state)
 
 
 def test_readings_not_derived_are_stated():

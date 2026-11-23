@@ -436,8 +436,9 @@ before they are relied on.
     there (the embedding's change hides it). A norm after each read cancels the read's 1/l, so every entry, the earliest
     included, gets the representative's gradient (L^0 at init, measured flat); #287's earliest-entry reading applies
     only to reads whose scale the loss sees (stated, `EARLY_READS`). Random queries are stated (`RANDOM_QUERY`).
-    A query's gradient is its read's adjoint (weight × g × state, no count over the sources; at init a bound behind
-    a norm, which projects out the start). Findings log 2026-11-19, 2026-11-23.
+    A query's gradient is its read's adjoint (weight × g × the sources' sum, no count over the sources): the state
+    where the loss sees the read's scale, the writes' depth sum behind a norm, which projects out the start
+    (`STATE_DIRECTION`). Findings log 2026-11-19, 2026-11-23.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a

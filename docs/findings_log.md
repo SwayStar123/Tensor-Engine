@@ -8,14 +8,21 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `depth_read`'s query gradient sum_s alpha_s (g . (v_s - h)) u_s read each source at the stack's scale and summed the
 n sources again (n^1/2 at init, n in training). The stack's scale is its state, the sources' own depth sum, so that
 count is already in it: the gradient is the adjoint of the op's `logit_read` and carries its gains, weight 1/n × g ×
-state × the features' gain. General rule: a sum over a stream's entries of terms linear in them is the state's depth
-sum, never a second count gain.
-- AttnRes at init: `read_out` L^1/2 → L^0, in-block reads L^-1/2 → L^-1; the queries' Adam / Muon eps and SGD lr
-  follow (SGD in-block lr L^0 → L, `read_out` L^-1 → L^0). In training the over-statement was L.
-- At init this is a bound where a norm follows the read: g ⟂ h projects out the start, so the query sees only the
-  pushed entries (the sharp init law is open: todo O7b).
-- QUERY_UPDATE's "early queries' gradients over-stated by up to L" was false: under a norm the read's 1/l and the
-  norm's l cancel; without one the early queries' gradients are up to L / l larger (`EARLY_READS`).
+the sources' sum × the features' gain. General rule: a sum over a stream's entries of terms linear in them is their
+depth sum, never a second count gain.
+- Behind a scale-invariant consumer (a norm after the read) g ⟂ h, the state's direction, and v_0 = S - B gives
+  P v_0 = -P B: the start enters only through the writes. The query then reads the writes' depth sum B, not the state
+  (`STATE_DIRECTION`, `solve.read_states`: the push's own forward sum at init, its changes' sums too in training).
+  Where the loss sees the read's scale it reads the state.
+- AttnRes: init `read_out` L^1/2 → L^-1/2, in-block reads L^-1/2 → L^-3/2; training L → 1 and 1 → L^-1 (the writes
+  grow to the start). SGD lr follows the training gradient (in-block L^0 → L, `read_out` L^-1 → L^0); the queries'
+  Adam / Muon eps is sized at the smallest reading (`eps_readings`), the init one: L^-3/2 n^-1/2 and L^-1/2 n^-1/2.
+- The init exponent is approached from above: the sources' share orthogonal to the state, 1 - Σ r_s^4 / (Σ r_s^2)^2,
+  is derived per block from the predicted RMS (`depth_read.state_share`); per block the executed gradient is that
+  reading's within the keys' mean term, the state reading 0.5-0.8 above the measurement in log RMS at 32 blocks.
+- A read at block l sees the l writes so far: the representative reading over-states the early queries by up to
+  (L / l)^1/2 at init, L / l in coherent training (QUERY_UPDATE's earlier "up to L" had the wrong mechanism);
+  without a norm the early queries' gradients are up to L / l larger (`EARLY_READS`).
 - `sum_rule` read the query gradient's sum over the sources aligned in training; its coefficients sum to zero, so it
   is a CLT sum at either scale (an accumulation, no exponent moved).
 

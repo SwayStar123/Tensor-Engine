@@ -16,9 +16,9 @@ zero query is exactly that sum over n, claims.DEPTHMIX_UNIFORM_WEIGHTS):
   read of the representative block sends to the stack sums over its copies in the later blocks
   (`solve._repeated_reads`). A read at block l is the state over l; a normaliser after it cancels the 1/l, so the
   gradient it sends an entry is the same at every l and the representative's sum over the L copies bounds every
-  entry's (fewer later reads; the read's own gradient still goes as l, its query's not: `depth_read.QUERY_UPDATE`). Where none does
-  (`solve.profiled_reads`), the early reads weigh the early entries most: every gradient is read at theirs
-  (`earliest_gradient`, `EARLY_READS`).
+  entry's (fewer later reads; the read's own gradient still goes as l, its query's as the writes so far:
+  `depth_read.STATE_DIRECTION`). Where none does (`solve.profiled_reads`), the early reads weigh the early entries
+  most: every gradient is read at theirs (`earliest_gradient`, `EARLY_READS`).
 """
 from __future__ import annotations
 

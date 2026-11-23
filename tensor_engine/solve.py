@@ -1183,7 +1183,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
 
 
 def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales: dict, ctx, symmetry,
-                       zero: set[str]) -> tuple[set[str], set[Tensor]]:
+                       zero: set[str], seen: dict) -> tuple[set[str], set[Tensor]]:
     """`unattained_gradients` refined at the evaluated scales: a gradient (a tensor's, a parameter's) counts as
     attained only where its attained paths alone (`unattained_paths`' edges and uses left out) reach its whole value
     on every axis: a bounded or unattained path of at least an attained one's order sets the reading, which is then an
@@ -1200,7 +1200,7 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
 
     def reaches(part, whole) -> bool:       # a representation mismatch of equal scales errs unattained
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
-    own = _param_uses(graph, attained, acts, scratch)
+    own = _param_uses(graph, attained, acts, scratch, seen)
     params = {name for name, by in uses.items()
               if not reaches(mono_max(v for u, v in own.get(name, {}).items() if u not in cut), mono_max(by.values()))}
     tensors = {t for t in graph.tensors.values() if not reaches(attained.get(t), grad.get(t))}
@@ -6718,7 +6718,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry)
     params = {}
     geometry = param_geometry(graph)
-    uses = _param_uses(graph, grad, acts, ctx)
+    seen = read_states(graph, fwd, change, scales, ctx)
+    uses = _param_uses(graph, grad, acts, ctx, seen)
     from .onset import gradient_free, loss_ignored, loss_read, loss_upstream, untrained     # cycle: onset imports solve
     null = set() if symmetry is None else set(graph.params) - set(uses)
     # a reached parameter's uses zero at the copies' symmetric point: at the training scale the symmetry is the trained
@@ -6730,7 +6731,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         and op.output.name in loss_upstream(graph)} - loss_ignored(graph)
     broken: set[str] = set()
     if null or missing:
-        found = _param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx)
+        found = _param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx, seen)
         # zero at the copies' symmetric point only: the rule is the reading with the copies broken
         uses.update({name: by for name, by in found.items() if name in null})
         broken = {use for by in found.values() for use in by} & missing     # the parameter's gradient stays the same
@@ -6738,7 +6739,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                           "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry,
-                              {n for n, p in graph.params.items() if p.zero_init})
+                              {n for n, p in graph.params.items() if p.zero_init}, seen)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
@@ -6821,9 +6822,10 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
     return copies.Symmetry(flows, deviations, relative, invariances(graph).kinds)
 
 
-def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: set[str] | None = None) -> dict:
+def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: dict,
+                names: set[str] | None = None) -> dict:
     """By parameter, the gradient entry scale each of its uses a gradient reaches contributes (by the use's output name;
-    a shared parameter sums its uses), for ``names`` (default: all)."""
+    a shared parameter sums its uses), for ``names`` (default: all). ``seen``: `read_states`."""
     uses: dict[str, dict[str, Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
     shares = mean_shares(graph)         # a share not derived: `USE_POSITIONS` stated, read as one
@@ -6832,18 +6834,18 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
             continue
         g = grad[op.output]
         if g is not None:
-            activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
-                                                ctx.factor(op) if op.has_factor else ONE)
+            xs = [seen.get((id(op), i), acts[t]) for i, t in enumerate(op.inputs)]
+            activation = rules.param_activation(op, xs, ctx.assumptions, ctx.factor(op) if op.has_factor else ONE)
             share = shares[op.output.name]
             uses.setdefault(op.param.name, {})[op.output.name] = (g + activation + tied.get(op.param.name, ONE)
                                                                   + (ONE if share is None else share))
     return uses
 
 
-def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext) -> dict[str, Mono]:
+def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: dict) -> dict[str, Mono]:
     """Each parameter's gradient entry scale (the largest of its uses'). A parameter none of whose uses gets a gradient
     is absent."""
-    uses = _param_uses(graph, grad, acts, ctx)
+    uses = _param_uses(graph, grad, acts, ctx, seen)
     return {name: mono_max(values.values()) for name, values in uses.items()}
 
 
@@ -6857,7 +6859,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward)
     acts = _activations(a, fwd, change)
     grad, _ = _backward(d.graph, acts, scales, ctx)
-    param_grads = _param_grads(d.graph, grad, acts, ctx)
+    param_grads = _param_grads(d.graph, grad, acts, ctx, read_states(d.graph, fwd, change, scales, ctx))
     if ctx.issues:
         raise InvalidState("invalid training state: " + "; ".join(ctx.issues))
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
@@ -8278,9 +8280,69 @@ def profiled_reads(graph: Graph) -> frozenset[str]:
     (`depth_stack.EARLY_READS`)."""
     from .onset import loss_scale_invariant        # cycle: onset imports solve
     invariant = loss_scale_invariant(graph)
-    return frozenset(op.output.name for op in graph.ops if not _in_stream(op) and op.output.name not in invariant
-                     and any(t.producer is not None and _in_stream(t.producer)
-                             and keeps_history(graph.stream_of(t).producer) for t in op.inputs))
+    return frozenset(op.output.name for op, _, _ in _history_reads(graph) if op.output.name not in invariant)
+
+
+def _history_reads(graph: Graph):
+    """(op, input index, stream start) of every read of a history stream (`keeps_history`) by an op outside it."""
+    for op in graph.ops:
+        for i, t in enumerate(op.inputs):
+            if not _in_stream(op) and t.producer is not None and _in_stream(t.producer):
+                start = graph.stream_of(t).producer
+                if keeps_history(start):
+                    yield op, i, start
+
+
+class _Gaps(_EvalContext):
+    """Records what the rules require (each term less its bound) instead of checking it: the sweep's form of
+    `primitives.base._DepthReading`, which reads the same requirement off a finished derivation."""
+
+    def __init__(self, ctx: _EvalContext):
+        super().__init__(ctx.graph, ctx.assumptions, ctx.factors, like=ctx)
+        self.found: list = []
+
+    def require_le(self, expr, bound, why, at=None):
+        self.found.append(expr - bound)
+
+
+def _writes(graph: Graph, update: Op, fwd: dict, change: dict, scales: dict[str, ParamScales], ctx) -> Mono | None:
+    """The stream update's writes summed over the stream's depth: at init the sum its forward rule keeps within the
+    stream (`_evaluated_forward`: CLT, a part identical in every block coherently), at the training scale also their
+    changes' sums by channel (its change rule with no incoming stream change). Every requirement of an update's forward
+    rule is its depth bound, a reading of that sum less the stream (`Primitive.depth_rules`), so the sum is read off
+    the rule itself; None for an update that keeps none (a renormalised stream: no sum derived)."""
+    stream = update.inputs[0]
+    gaps = _Gaps(ctx)
+    _evaluated_forward(graph, update, fwd, scales, gaps)
+    if not gaps.found:
+        return None
+    terms = [gap + fwd[stream] for gap in gaps.found]
+    if ctx.assumptions.gradient_scale == GradientScale.TRAINING:
+        p = scales.get(update.param.name) if update.param else None
+        scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
+        scratch.deviations = ctx.deviations
+        moved = _delta_terms(update, [fwd[t] for t in rules.operands(update)], {**change, stream: NO_CHANGE}, p,
+                             None if p is None else ParamScales(p.sigma, None, p.grown), scratch)
+        terms += [t for found in moved.values() for t in found]
+    return mono_max(terms)
+
+
+def read_states(graph: Graph, fwd: dict, change: dict, scales: dict[str, ParamScales], ctx) -> dict:
+    """(id(op), input index) -> the scale at which the own parameter of a read of a history stream sees the stream,
+    where the loss ignores the read's scale (not `profiled_reads`): the read is the state's direction, its gradient
+    orthogonal to it (Euler), so the entry carrying the state alone (the start) drops out of g . v_s and what is left
+    is the updates' writes summed over the depth (`_writes`; `depth_read.STATE_DIRECTION`). A stream with an update
+    whose sum is not derived is left at its state, a bound."""
+    from .roles import blocks
+    profiled, found = profiled_reads(graph), blocks(graph)
+    out = {}
+    for op, i, start in _history_reads(graph):
+        block = found.get(start.output.name)
+        if op.output.name not in profiled and op.param is not None and block is not None:
+            writes = [_writes(graph, update, fwd, change, scales, ctx) for update in block.updates]
+            if None not in writes:
+                out[(id(op), i)] = mono_max(writes)
+    return out
 
 
 def _earliest(streams: dict, reads: dict) -> dict:

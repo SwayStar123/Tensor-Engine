@@ -1769,6 +1769,22 @@ def test_primitive_case_deviations_are_seen(kind):
     assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations(), case.allowance) == []
 
 
+def test_state_direction_bends_are_the_same_under_each_case_optimizer():
+    """A case's `depth_read.STATE_SHARE` offsets render Adam's init for all its runs: each query's bend is the same
+    under each optimizer the case runs."""
+    from tensor_engine.primitives.depth_read import STATE_SHARE, state_direction_bends
+    checked = 0
+    for kind, case in sorted(_cases().items()):
+        offsets = {} if case.deviations is tuple else {d.name: d.offset for d in case.deviations()
+                                                       if d.why == STATE_SHARE}
+        for opt in case.optimizers if offsets else ():
+            checked += 1
+            with _deriving(_plain_derivation(case), solve):
+                assert state_direction_bends(case.graph(), _optimizer(opt), dict(case.kwargs)) == pytest.approx(
+                    offsets, abs=1e-9), (kind, opt)
+    assert checked, "no case carries a query's finite-depth bend"
+
+
 # seeds of the fast routed run: the power rule's need on route experts / Muon
 ROUTED_FAST_SEEDS = powered_seeds(16)
 
